@@ -1,5 +1,16 @@
 // Compact formatting for dense tables.
 
+/** Whether a domain is a wildcard, *.example.com: every subdomain, no one page to open. */
+export const isWildcard = (hostname: string) => hostname.startsWith("*.");
+
+/**
+ * A value as one shell argument for a CLI hint: as it is when it is
+ * plain, else in single quotes ("?a=1&b=2" would end the command, and a
+ * shell expands "*.example.com").
+ */
+export const shellArg = (v: string) =>
+  /^[\w@%+=:,./-]+$/.test(v) ? v : `'${v.replaceAll("'", "'\\''")}'`;
+
 /** Time since `iso` as one unit: "now", "40s", "12m", "2h", "12d", "3 mo". */
 export function since(iso: string, now = Date.now()) {
   const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));

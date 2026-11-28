@@ -1019,10 +1019,11 @@ func (ep *envPlan) planDomains(line func(*[]apitypes.PlanChange, apitypes.PlanCh
 			}
 			continue
 		}
-		host, err := normalizeHostname(d.Hostname)
+		host, err := normalizeDomain(d.Hostname)
 		if err != nil {
 			return invalid("service %s: %v", service, err)
 		}
+		_, wild := wildcardParent(host)
 		redirect := ""
 		if d.RedirectTo != "" {
 			if redirect, err = normalizeHostname(d.RedirectTo); err != nil {
@@ -1041,6 +1042,9 @@ func (ep *envPlan) planDomains(line func(*[]apitypes.PlanChange, apitypes.PlanCh
 			line(&ep.changes, ch(apitypes.ChangeUpdate, host, "drops its staged removal"))
 			stage(domainStage{service: service, host: host, cancel: true})
 		case i >= 0:
+		case wild:
+			// Added from Cloudflare, which a plan doesn't do.
+			line(&ep.manual, ch(apitypes.ChangeAdd, host, fmt.Sprintf("a wildcard domain is added from Cloudflare: `dock domain add '%s' --service %s`", host, service)))
 		default:
 			c := ch(apitypes.ChangeAdd, host, "")
 			if redirect != "" {

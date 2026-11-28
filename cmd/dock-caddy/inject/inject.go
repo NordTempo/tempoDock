@@ -51,12 +51,15 @@ const gzipLevel = 5
 // Handler adds the script tag to pages on Hosts.
 type Handler struct {
 	// Hosts are the hostnames whose pages get the script; requests for
-	// other hosts pass through untouched.
+	// other hosts pass through untouched. A wildcard, *.example.com,
+	// covers every name one level under example.com.
 	Hosts []string `json:"hosts,omitempty"`
 	// Src is the script's address, a path on the page's own host.
 	Src string `json:"src,omitempty"`
 
 	hosts map[string]bool
+	// under are the wildcards' parents: "example.com" for *.example.com.
+	under map[string]bool
 }
 
 // CaddyModule registers the handler as http.handlers.dock_inject.
@@ -71,7 +74,15 @@ func (Handler) CaddyModule() caddy.ModuleInfo {
 func (h *Handler) Provision(caddy.Context) error {
 	h.hosts = make(map[string]bool, len(h.Hosts))
 	for _, host := range h.Hosts {
-		h.hosts[strings.ToLower(host)] = true
+		host = strings.ToLower(host)
+		if parent, ok := strings.CutPrefix(host, "*."); ok {
+			if h.under == nil {
+				h.under = map[string]bool{}
+			}
+			h.under[parent] = true
+			continue
+		}
+		h.hosts[host] = true
 	}
 	return nil
 }
@@ -127,13 +138,19 @@ func pageLoad(r *http.Request) bool {
 	return false
 }
 
-// ours reports whether r is for one of the hosts.
+// ours reports whether r is for one of the hosts, or a name a wildcard
+// among them covers.
 func (h *Handler) ours(r *http.Request) bool {
 	host := r.Host
 	if hp, _, err := net.SplitHostPort(host); err == nil {
 		host = hp
 	}
-	return h.hosts[strings.ToLower(host)]
+	host = strings.ToLower(host)
+	if h.hosts[host] {
+		return true
+	}
+	_, parent, ok := strings.Cut(host, ".")
+	return ok && h.under[parent]
 }
 
 // writer rewrites one response: it decides at WriteHeader whether the

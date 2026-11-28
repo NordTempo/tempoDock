@@ -316,7 +316,8 @@ func (c *Core) insertUptimeChecks(ctx context.Context, a Actor, ss svcScope, par
 
 // domainChecks are the auto checks (ADR 0059) of the service's verified
 // domains, those that don't redirect, on hosts it has no check of yet:
-// GET https://<host>/ with the default settings.
+// GET https://<host>/ with the default settings. A wildcard names no
+// page to check and gets none.
 func domainChecks(ss svcScope, domains []store.Domain, existing []store.UptimeCheck, by string) []store.CreateUptimeCheckParams {
 	checked := map[string]bool{}
 	for _, r := range existing {
@@ -326,7 +327,8 @@ func domainChecks(ss svcScope, domains []store.Domain, existing []store.UptimeCh
 	}
 	var out []store.CreateUptimeCheckParams
 	for _, d := range domains {
-		if d.VerifiedAt == nil || d.RedirectTo != "" || checked[d.Hostname] {
+		_, wild := wildcardParent(d.Hostname)
+		if d.VerifiedAt == nil || d.RedirectTo != "" || wild || checked[d.Hostname] {
 			continue
 		}
 		checked[d.Hostname] = true

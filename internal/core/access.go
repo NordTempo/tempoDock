@@ -180,6 +180,11 @@ func (c *Core) GrantAccess(ctx context.Context, a Actor, req apitypes.AccessGran
 		return apitypes.AccessGrant{}, invalid("this sign-in link is incomplete; open https://%s/ again to sign in", host)
 	}
 	d, err := c.store.GetDomainByHostname(ctx, host)
+	if label, _, _ := strings.Cut(host, "."); store.IsNotFound(err) && labelRe.MatchString(label) {
+		// A name a wildcard domain covers: one valid label in front, so
+		// the callback below goes to a name under it.
+		d, err = c.store.GetDomainByHostname(ctx, wildcardOf(host))
+	}
 	if store.IsNotFound(err) {
 		return apitypes.AccessGrant{}, notFound("%s is not a domain in Dock", host)
 	}
@@ -229,7 +234,8 @@ func (c *Core) GrantAccess(ctx context.Context, a Actor, req apitypes.AccessGran
 	}
 	q := url.Values{"grant": {grant}, "to": {access.LocalPath(req.To)}}
 	return apitypes.AccessGrant{
-		URL:      c.toDomain(ss, d, nil, ing).URL + access.CallbackPath + "?" + q.Encode(),
+		// host itself, which may be a name its wildcard domain covers.
+		URL:      strings.TrimSuffix(c.toDomain(ss, d, nil, ing).URL, d.Hostname) + host + access.CallbackPath + "?" + q.Encode(),
 		Hostname: host, Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
 	}, nil
 }

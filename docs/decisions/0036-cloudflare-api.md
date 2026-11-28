@@ -208,3 +208,35 @@ TTL; the backoff (up to 5 minutes) added to it.
 - **No link before it works.** The UI and the pull request comment show
   a preview address or a domain as text until it is active, so no
   browser caches the name's absence by visiting early.
+
+## Amendment (2026-11-28): wildcard domains
+
+Saile wanted `*.detoo.no` on one service: every subdomain of a zone,
+without adding each one. This lifts "no wildcard" from the decision for
+wildcards a user picks, on DNS Dock manages.
+
+- **Only `*.<zone>`**, one `*` as the whole first label, for a zone the
+  org's connections (or the platform's) hold. Cloudflare's Universal SSL
+  covers one level under the zone, so `*.sub.<zone>` is refused, and so
+  are `*.*.x`, a wildcard on DNS Dock doesn't manage (typed, it is taken
+  from Cloudflare anyway: `dock domain add '*.zone'` needs no
+  `--cloudflare`), one whose name is a server's base domain (it would
+  catch the platform's generated names), and a redirecting one. One
+  service per wildcard, like any hostname.
+- **Cloudflare.** One proxied CNAME, `*.<zone>`, to the server's tunnel,
+  with Dock's comment, through the same queue and ownership rules as any
+  domain's record. On an adopted tunnel the wildcard's route goes after
+  the exact hostname rules (cloudflared takes the first match), ahead of
+  other wildcards and the catch-all; on a tunnel Dock made, the catch-all
+  sends it to Caddy already. Removing the domain removes both.
+- **Caddy.** The wildcard is one of the service's route hostnames.
+  Routes with a wildcard render after every other route, on each
+  listener, so another service's exact hostname under it wins. It is
+  always tunnel-only, so no certificate: Cloudflare terminates TLS, also
+  on a direct server (no DNS-01 needed).
+- **Checks.** Its domain check visits `dock-check-<random>.<zone>` at the
+  zone's name servers, as for any tunnel hostname. Uptime auto-checks
+  skip it. Traffic, edge traces and Dock-login sign-ins for a name under
+  it fall back to the wildcard's service. Security headers and the
+  analytics script apply per service as before; Dock's HSTS has no
+  `includeSubDomains`, so the apex's headers never reach its subdomains.

@@ -47,8 +47,10 @@ type routeOverride struct {
 // applyRoutesLocked is applyRoutes for callers holding routesMu. override
 // maps service IDs to the release that replaces the active one, so a
 // cutover can switch traffic (and analytics tags) before the DB records
-// the new release as active.
+// the new release as active. It bumps routesChanged, so traffic maps
+// hostnames again.
 func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override map[int64]routeOverride) error {
+	c.routesChanged.Add(1)
 	rows, err := c.store.ListRoutableDomains(ctx, serverID)
 	if err != nil {
 		return err

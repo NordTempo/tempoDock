@@ -51,7 +51,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) error {
 // serve runs req through a dock_inject for example.com in front of a.
 func serve(t *testing.T, a *app, req *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
-	h := &Handler{Hosts: []string{"Example.com"}, Src: "/_dock/a/s.js"}
+	h := &Handler{Hosts: []string{"Example.com", "*.shop.example"}, Src: "/_dock/a/s.js"}
 	if err := h.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -201,6 +201,13 @@ func TestGzipsForVisitorsWhoTakeIt(t *testing.T) {
 	}
 }
 
+// TestWildcardHost injects into pages of a name a wildcard host covers.
+func TestWildcardHost(t *testing.T) {
+	if got := body(t, serve(t, &app{body: page}, visit("app.shop.example"))); !strings.Contains(got, "data-dock-auto") {
+		t.Errorf("not injected under the wildcard: %.200s", got)
+	}
+}
+
 func TestLeftAlone(t *testing.T) {
 	post := visit("example.com")
 	post.Method = http.MethodPost
@@ -213,6 +220,7 @@ func TestLeftAlone(t *testing.T) {
 		a   *app
 	}{
 		"other host":    {visit("other.com"), &app{body: page}},
+		"two under *":   {visit("a.b.shop.example"), &app{body: page}},
 		"post":          {post, &app{body: page}},
 		"fragment":      {fragment, &app{body: page}},
 		"range":         {ranged, &app{body: page}},

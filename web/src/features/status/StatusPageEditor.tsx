@@ -5,7 +5,7 @@ import { useIsAdmin, useSession } from "../../data/queries";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
-import { clock, day } from "../../ui/format";
+import { clock, day, shellArg } from "../../ui/format";
 import {
   Act,
   Button,
@@ -45,7 +45,6 @@ import {
   ScheduleMaintenanceDialog,
   windowText,
 } from "./IncidentEditor";
-import { shellArg } from "./OutsideChecks";
 import { impactText, Sources } from "./parts";
 
 /**

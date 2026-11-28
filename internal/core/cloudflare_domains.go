@@ -411,8 +411,9 @@ func (e routeTaken) Error() string { return string(e) }
 // addRoute makes sure an adopted tunnel sends host to service (the
 // server's Caddy): the first rule that matches host decides. When that is
 // the catch-all, or a wildcard, going elsewhere, a rule for host goes
-// first, and added is true. A rule for host itself going elsewhere is
-// someone's route: routeTaken.
+// first, and added is true; a wildcard host's rule goes after the exact
+// hostnames instead, which cloudflared must try before it. A rule for
+// host itself going elsewhere is someone's route: routeTaken.
 func (c *Core) addRoute(ctx context.Context, cc *cfConn, tunnelID, host, service string) (added bool, err error) {
 	cfg, err := cc.client.TunnelConfig(ctx, cc.row.AccountID, tunnelID)
 	if err != nil {
@@ -426,7 +427,16 @@ func (c *Core) addRoute(ctx context.Context, cc *cfConn, tunnelID, host, service
 			return false, routeTaken(fmt.Sprintf("the tunnel routes %s to %s already; remove that route in Cloudflare, then retry", host, rule.Service))
 		}
 	}
-	rules := append([]cloudflare.IngressRule{{Hostname: host, Service: service}}, cfg.Ingress...)
+	at := 0
+	if strings.HasPrefix(host, "*.") {
+		// After the last exact rule, wherever other wildcards are.
+		for i, r := range cfg.Ingress {
+			if r.Hostname != "" && !strings.HasPrefix(r.Hostname, "*.") {
+				at = i + 1
+			}
+		}
+	}
+	rules := slices.Insert(slices.Clone(cfg.Ingress), at, cloudflare.IngressRule{Hostname: host, Service: service})
 	if len(cfg.Ingress) == 0 {
 		rules = append(rules, cloudflare.IngressRule{Service: "http_status:404"}) // a catch-all is required
 	}

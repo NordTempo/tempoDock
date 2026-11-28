@@ -5,7 +5,7 @@ import type { components } from "../../api/schema";
 import { listenPort, useService } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
-import { ago, clock } from "../../ui/format";
+import { ago, clock, isWildcard } from "../../ui/format";
 import {
   Act,
   Button,
@@ -102,7 +102,11 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   // Verified domains that serve the service and have no check yet.
   const checked = new Set(checks.map((c) => new URL(c.url).hostname));
   const unchecked = domains.filter(
-    (d) => d.verified && !d.redirect_to && !checked.has(d.hostname),
+    (d) =>
+      d.verified &&
+      !d.redirect_to &&
+      !isWildcard(d.hostname) &&
+      !checked.has(d.hostname),
   );
   return (
     <div className="mt-5 flex flex-col gap-3">

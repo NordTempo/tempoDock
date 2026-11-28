@@ -163,6 +163,29 @@ proxied CNAME; both go when the domain is removed. A record Dock didn't
 make at that name is refused. Setup and tokens: [Tunnels managed by
 Dock](install.md#tunnels-managed-by-dock).
 
+### Wildcard domains
+
+`*.<zone>` sends every subdomain of a connected zone to one service:
+
+```sh
+dock domain add '*.example-apps.dev' -s web   # quoted, so the shell leaves the * alone
+```
+
+In the UI, add it from Cloudflare with `*` as the name. The domains table
+shows it as "every subdomain". It is always added from Cloudflare: Dock
+creates one proxied `*.<zone>` CNAME to the server's tunnel and, on an
+adopted tunnel, a wildcard route after its exact hostnames. Cloudflare's
+edge holds the certificate, so none is issued on the server. Hostnames
+other services have under the zone keep going to them; only names no
+domain has reach the wildcard. Your app reads the visited name from the
+`Host` header.
+
+Only one level under the zone itself: Cloudflare's free certificate
+covers `*.example-apps.dev`, not `*.shop.example-apps.dev`. A wildcard on
+DNS Dock doesn't manage, one over a server's base domain, and one that
+redirects are refused. Its check visits a random name under it; it gets
+no automatic uptime check (add one for a page with `dock uptime add`).
+
 ## Access
 
 By default anyone can open a service's domains. To keep one off the

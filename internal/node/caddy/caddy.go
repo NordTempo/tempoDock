@@ -373,10 +373,23 @@ func (p *Proxy) ApplyRoutes(ctx context.Context, routes []node.Route, certs []no
 	p.hosts.Store(&askSet{hosts: *routeHosts(routes), covered: certNames(certs), uploaded: uploadedLeaves(certs)})
 	p.setWakeKeys(routes)
 	traced := map[string]string{}
+	wildTraced := false
 	for _, r := range routes {
 		if r.Trace != "" && r.RedirectTo == "" && r.Stopped == "" {
 			for _, h := range r.Hostnames {
 				traced[strings.ToLower(h)] = r.Trace
+				wildTraced = wildTraced || node.WildcardHost(h)
+			}
+		}
+	}
+	if wildTraced {
+		// An exact hostname under a traced wildcard is its own route's:
+		// "" stops TraceToken falling back to the wildcard's token.
+		for _, r := range routes {
+			for _, h := range r.Hostnames {
+				if _, ok := traced[strings.ToLower(h)]; !ok && !node.WildcardHost(h) {
+					traced[strings.ToLower(h)] = ""
+				}
 			}
 		}
 	}
@@ -384,12 +397,18 @@ func (p *Proxy) ApplyRoutes(ctx context.Context, routes []node.Route, certs []no
 	return filesErr
 }
 
-// TraceToken is the trace token of the traced route serving host, or ""
+// TraceToken is the trace token of the traced route serving host (its
+// own or its wildcard's), or ""
 // when the last applied routes don't trace it: the trace ingest's edge
 // spans are attributed with it (ADR 0075).
 func (p *Proxy) TraceToken(host string) string {
 	if m := p.traced.Load(); m != nil {
-		return (*m)[host]
+		if t, ok := (*m)[host]; ok {
+			return t
+		}
+		if _, parent, ok := strings.Cut(host, "."); ok {
+			return (*m)["*."+parent] // a name a wildcard domain covers
+		}
 	}
 	return ""
 }

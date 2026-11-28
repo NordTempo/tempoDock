@@ -111,8 +111,10 @@ const (
 	// 0112, UploadedCertProtocol), which a domain check accepts from a CA
 	// the server doesn't trust. 41 adds configure-builder: settings for a
 	// builder kept in Dock's database, first how many builds run at once
-	// (ADR 0089 amendment 2026-11-28, ConfigureBuilderProtocol).
-	Protocol = 41
+	// (ADR 0089 amendment 2026-11-28, ConfigureBuilderProtocol). 42
+	// adds wildcard hostnames (*.zone) to apply-routes' routes (ADR 0036
+	// amendment, WildcardDomainProtocol).
+	Protocol = 42
 	// MinProtocol is the oldest minor version this control plane drives.
 	// Older nodes stay connected for hello only (StatusIncompatible).
 	MinProtocol = 1

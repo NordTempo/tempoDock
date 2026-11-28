@@ -430,6 +430,23 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 		viaTunnel = append(viaTunnel, markerRoute(opts.ServerMarker))
 	}
 	var counted map[string][]string // hostname → access logger, for counted routes
+	// Caddy tries routes in order, and *.example.com matches
+	// app.example.com too: wildcard hostnames get routes of their own,
+	// after every exact one, so another service's exact hostname under
+	// a wildcard wins.
+	if slices.ContainsFunc(routes, func(r node.Route) bool { return slices.ContainsFunc(r.Hostnames, node.WildcardHost) }) {
+		var exact, wild []node.Route
+		for _, r := range routes {
+			e, w := r.SplitWildcards()
+			if len(e.Hostnames) > 0 {
+				exact = append(exact, e)
+			}
+			if len(w.Hostnames) > 0 {
+				wild = append(wild, w)
+			}
+		}
+		routes = append(exact, wild...)
+	}
 	for _, r := range routes {
 		public := !r.TunnelOnly || opts.tunnel()
 		h := handler{
@@ -1101,7 +1118,7 @@ func validateRoutes(opts Options, routes []node.Route) error {
 			return fmt.Errorf("path prefix %q must look like /a/b/", r.PathPrefix)
 		}
 		for _, h := range r.Hostnames {
-			if !validHostname(h) {
+			if !validHostname(strings.TrimPrefix(h, "*.")) {
 				return fmt.Errorf("%q is not a valid hostname", h)
 			}
 			if seen[h] {

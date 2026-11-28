@@ -36,8 +36,10 @@ const (
 // goroutine uses it.
 type trafficState struct {
 	// hosts maps hostnames to their services, reloaded when a drained
-	// hostname is missing.
+	// hostname is missing and after routes changed (changed).
 	hosts map[string]store.ListTrafficHostsRow
+	// changed is Core.routesChanged when hosts was dropped last.
+	changed uint64
 	// hour is the hour paths are added to; when it changes, the hour
 	// before is trimmed.
 	hour int64
@@ -69,18 +71,28 @@ func (tr *trafficState) loadHosts(ctx context.Context, q *store.Queries) error {
 	return nil
 }
 
+// lookup finds the service host is counted for: its own domain, or the
+// wildcard domain covering it.
+func (tr *trafficState) lookup(host string) (store.ListTrafficHostsRow, bool) {
+	if row, ok := tr.hosts[host]; ok {
+		return row, true
+	}
+	row, ok := tr.hosts[wildcardOf(host)]
+	return row, ok
+}
+
 // addUp adds what one server drained to its services' counts. A hostname
 // counts only for a service on that server, so a server can't report
 // traffic for another's services.
 func (tr *trafficState) addUp(ctx context.Context, q *store.Queries, serverID int64, hosts []node.HostTraffic, reloaded *bool) error {
 	for _, h := range hosts {
-		row, ok := tr.hosts[h.Host]
+		row, ok := tr.lookup(h.Host)
 		if !ok && !*reloaded {
 			*reloaded = true
 			if err := tr.loadHosts(ctx, q); err != nil {
 				return err
 			}
-			row, ok = tr.hosts[h.Host]
+			row, ok = tr.lookup(h.Host)
 		}
 		if !ok || row.ServerID != serverID {
 			continue // a domain removed since, or not this server's
@@ -125,6 +137,9 @@ func (c *Core) trafficTick(ctx context.Context, col *collector, now time.Time, a
 		tr.hour = hour
 	}
 	clear(tr.services)
+	if n := c.routesChanged.Load(); n != tr.changed {
+		tr.hosts, tr.changed = nil, n // read again at the first drained hostname
+	}
 	reloaded := false
 	for i := range col.samples {
 		s := &col.samples[i]
