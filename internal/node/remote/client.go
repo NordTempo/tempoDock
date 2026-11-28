@@ -600,8 +600,24 @@ func (c *Client) ConfigureBuilder(ctx context.Context, s node.BuilderSettings) e
 		}
 		return err
 	}
+	if c.needProtocol(ctx, BuilderCapsProtocol, "take BuildKit caps from Dock") != nil {
+		s.MemoryMB, s.CPUs = 0, 0 // it keeps its config file's
+	}
 	_, err := unaryCall[empty](ctx, c, opConfigureBuilder, builderSettings(s))
 	return err
+}
+
+// BuilderCapsProtocol is the first protocol that takes BuildKit's caps
+// from the control plane and reports builder-status.
+const BuilderCapsProtocol = 43
+
+// BuilderStatus implements node.Builder.
+func (c *Client) BuilderStatus(ctx context.Context) (node.BuilderStatus, error) {
+	if err := c.needProtocol(ctx, BuilderCapsProtocol, "report its builder's state"); err != nil {
+		return node.BuilderStatus{}, err
+	}
+	r, err := unaryCall[builderStatus](ctx, c, opBuilderStatus, empty{})
+	return node.BuilderStatus(r), err
 }
 
 // HostStats implements node.Stats.

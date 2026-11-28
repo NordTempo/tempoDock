@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/NordTempo/tempoDock/internal/node"
 )
 
 // A build that starts while the limit is 1 runs alone, and keeps others
@@ -46,5 +48,41 @@ func TestGate(t *testing.T) {
 	blocked("limit 2 with two running")
 	if g.release() || !g.release() {
 		t.Fatal("release didn't count down to the last")
+	}
+}
+
+// New caps wait while a build runs, so BuildKit isn't recreated under it,
+// and take effect as the next build starts with none running; with no
+// build running they take effect at once.
+func TestCapsApplyWhenIdle(t *testing.T) {
+	b := &Builder{gate: newGate(), caps: caps{memoryMB: 2048}}
+	b.gate.starting = b.applyPending
+	bg := context.Background()
+	if err := b.ConfigureBuilder(bg, node.BuilderSettings{Parallel: 2, MemoryMB: 4096}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.capsNow(); got.memoryMB != 4096 {
+		t.Fatalf("idle: caps %+v", got)
+	}
+	if _, err := b.gate.acquire(bg, nil); err != nil {
+		t.Fatal(err)
+	}
+	_ = b.ConfigureBuilder(bg, node.BuilderSettings{Parallel: 2, MemoryMB: 6144, CPUs: 4})
+	if got := b.capsNow(); got.memoryMB != 4096 || b.pending == nil {
+		t.Fatalf("while building: caps %+v", got)
+	}
+	if _, err := b.gate.acquire(bg, nil); err != nil { // a second beside it
+		t.Fatal(err)
+	}
+	if got := b.capsNow(); got.memoryMB != 4096 {
+		t.Fatalf("a build beside a running one changed the caps: %+v", got)
+	}
+	b.gate.release()
+	b.gate.release()
+	if _, err := b.gate.acquire(bg, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.capsNow(); got != (caps{memoryMB: 6144, cpus: 4}) || b.pending != nil {
+		t.Fatalf("the next build alone: caps %+v", got)
 	}
 }

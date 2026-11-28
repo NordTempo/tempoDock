@@ -140,7 +140,12 @@ type Builder struct {
 	docker  *client.Client
 	cfg     config.BuildKit
 	workDir string
-	gate    *gate      // how many builds run at once
+	gate    *gate // how many builds run at once
+	// caps are BuildKit's caps in effect, pending the control plane's
+	// newer ones until no build runs (ConfigureBuilder); capsMu guards both.
+	capsMu  sync.Mutex
+	caps    caps
+	pending *caps
 	warmMu  sync.Mutex // one WarmBuilder at a time
 	// daemon makes ensureDaemon one at a time (a one-slot semaphore, so
 	// a canceled build stops waiting): builds side by side, a warm-up and
@@ -161,7 +166,9 @@ func New(docker *client.Client, cfg config.BuildKit, workDir string) *Builder {
 	b := &Builder{
 		docker: docker, cfg: cfg, workDir: workDir, gate: newGate(), daemon: make(chan struct{}, 1),
 		name: ContainerName, cacheVolume: CacheVolume,
+		caps: caps{memoryMB: cfg.MemoryMB, cpus: cfg.CPUs},
 	}
+	b.gate.starting = b.applyPending
 	b.idle = idler{after: idleStop, stop: b.stopIdle}
 	return b
 }
@@ -273,8 +280,8 @@ func releaseMemory() {
 // a build step killed by the OOM killer as ResourceExhausted. If BuildKit
 // itself was killed, the connection drops and the container restarts.
 func (b *Builder) explain(ctx context.Context, err error, started time.Time) error {
-	hint := fmt.Sprintf("the builder is capped at %d MB; raise [buildkit] memory_mb, "+
-		"or build this app in CI and deploy the image", b.cfg.MemoryMB)
+	hint := fmt.Sprintf("the builder is capped at %d MB, shared by the builds it runs at once; raise its memory "+
+		"(`dock builder update <server> --memory`), build fewer at once, or build this app in CI and deploy the image", b.capsNow().memoryMB)
 	if grpcerrors.Code(err) == codes.ResourceExhausted {
 		return fmt.Errorf("build ran out of memory (%s): %w", hint, err)
 	}

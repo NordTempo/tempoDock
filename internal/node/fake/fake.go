@@ -67,6 +67,7 @@ type Runtime struct {
 	routesHold   *routesHold
 	healthGate   chan struct{}
 	buildGate    chan struct{}
+	builderCaps  node.BuilderSettings // the last ConfigureBuilder
 	// passHealth, when set (PassHealthAfter), turns a started container's
 	// health from starting to healthy that long after it starts.
 	passHealth  time.Duration
@@ -1645,8 +1646,21 @@ func (r *Runtime) WarmBuilder(context.Context) error {
 func (r *Runtime) ConfigureBuilder(_ context.Context, s node.BuilderSettings) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.op("configure builder parallel=%d", s.Parallel)
+	r.builderCaps = s
+	if s.MemoryMB > 0 {
+		r.op("configure builder parallel=%d memory=%d cpus=%g", s.Parallel, s.MemoryMB, s.CPUs)
+	} else {
+		r.op("configure builder parallel=%d", s.Parallel)
+	}
 	return nil
+}
+
+// BuilderStatus implements node.Builder: BuildKit runs while a build is
+// held (HoldBuilds), with the caps last configured.
+func (r *Runtime) BuilderStatus(context.Context) (node.BuilderStatus, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return node.BuilderStatus{Running: r.buildGate != nil, MemoryMB: max(r.builderCaps.MemoryMB, 2048), CPUs: 2, Cores: 4}, nil
 }
 
 // ApplyRoutes implements node.Proxy, recorded as "routes <host->upstream

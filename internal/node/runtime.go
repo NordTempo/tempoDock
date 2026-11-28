@@ -526,10 +526,15 @@ type Builder interface {
 	// once. Core calls it for builders only; builds work without it.
 	WarmBuilder(ctx context.Context) error
 	// ConfigureBuilder applies the control plane's settings for this
-	// builder (its row in Dock's database): how many builds run at once.
-	// Core sends them when the server connects and when they change; a
-	// builder that never got them builds one at a time.
+	// builder (its row in Dock's database, ADR 0113): how many builds run
+	// at once and BuildKit's caps. Core sends them when the server
+	// connects and when they change; a builder that never got them builds
+	// one at a time under its config file's caps. New caps take effect
+	// when no build runs: BuildKit is recreated with them before the next.
 	ConfigureBuilder(ctx context.Context, s BuilderSettings) error
+	// BuilderStatus reports BuildKit's state on this server for the
+	// Builders page: whether it runs and the caps in effect.
+	BuilderStatus(ctx context.Context) (BuilderStatus, error)
 }
 
 // BuilderSettings are a builder's settings that live in Dock's database
@@ -538,6 +543,24 @@ type BuilderSettings struct {
 	// Parallel is how many builds may run at once (at least 1), sharing
 	// the BuildKit container's memory and CPU caps.
 	Parallel int
+	// MemoryMB and CPUs cap the BuildKit container. MemoryMB 0 keeps the
+	// config file's caps (a server whose caps Dock doesn't have yet);
+	// CPUs 0 is half the server's cores, at least two.
+	MemoryMB int
+	CPUs     float64
+}
+
+// BuilderStatus is BuildKit's state on a builder.
+type BuilderStatus struct {
+	// Running: the BuildKit container runs (it stops when idle a while).
+	Running bool
+	// MemoryMB and CPUs are the caps in effect (CPUs resolved from 0).
+	MemoryMB int
+	CPUs     float64
+	// Pending: newer caps wait for the builds running to end.
+	Pending bool
+	// Cores is the server's CPU count.
+	Cores int
 }
 
 // PruneImagesRequest says which images Containers.PruneImages may remove.
