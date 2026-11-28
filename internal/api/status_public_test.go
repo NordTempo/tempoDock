@@ -25,7 +25,7 @@ func testStatusPage() apitypes.PublicStatusPage {
 	for i := range days {
 		days[i] = apitypes.StatusDay{Date: time.Date(2026, 8, 13, 0, 0, 0, 0, time.UTC).AddDate(0, 0, i).Format(time.DateOnly), Uptime: &up}
 	}
-	days[89].Uptime = &part
+	days[89].Uptime, days[89].Outage, days[89].DownMinutes = &part, true, 7
 	days[0].Uptime = nil
 	return apitypes.PublicStatusPage{Title: "Acme <b>", Status: apitypes.StatusPartialOutage, ShowUptime: true,
 		GeneratedAt: time.Date(2026, 11, 10, 14, 6, 0, 0, time.UTC),
@@ -103,7 +103,7 @@ func TestStatusPagesServe(t *testing.T) {
 	}
 	body, _ := io.ReadAll(zr)
 	html := string(body)
-	for _, want := range []string{"Acme &lt;b&gt;", "Partial outage: API", "updated 14:06 UTC", "99.50%", `class="w" title="10 Nov: 99.50%, some probes failed"`, `title="13 Aug: no data"`, ">Idle<"} {
+	for _, want := range []string{"Acme &lt;b&gt;", "Partial outage: API", "updated 14:06 UTC", "99.50%", `class="r" title="10 Nov: 99.50%, 7 min down"`, `title="13 Aug: no data"`, ">Idle<"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("page has no %q", want)
 		}
@@ -167,8 +167,8 @@ func TestStatusPageMoved(t *testing.T) {
 	}
 }
 
-// A page hiding percentages shows no numbers, only whether a day had
-// failed probes.
+// A page hiding percentages shows no percentages, only how long a day
+// was down.
 func TestStatusPageHidesUptime(t *testing.T) {
 	page := testStatusPage()
 	page.ShowUptime = false
@@ -177,7 +177,7 @@ func TestStatusPageHidesUptime(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, html, _ := strings.Cut(string(b), "<main>")
-	if strings.Contains(html, "%") || !strings.Contains(html, `title="10 Nov: some probes failed"`) {
+	if strings.Contains(html, "%") || !strings.Contains(html, `title="10 Nov: 7 min down"`) {
 		t.Errorf("page shows numbers: %s", html)
 	}
 }
@@ -289,7 +289,7 @@ func TestStatusIncidentPages(t *testing.T) {
 	html := statusGet(h, host, "/", true).Body.String()
 	for _, want := range []string{`<a href="/incidents/4f2kqz7mna">API &lt;errors&gt;</a>`, "Affects API", "b-partial_outage",
 		`<a href="https://acme.example/post" rel="nofollow noopener">https://acme.example/post</a>.`, "Moving &lt;b&gt;traffic&lt;/b&gt;.",
-		"<time>14:02</time>", "· edited", `class="r" title="10 Nov: 99.50%, some probes failed, Jobs &#34;stuck&#34;"`, `href="/history"`,
+		"<time>14:02</time>", "· edited", `class="r" title="10 Nov: 99.50%, 7 min down, Jobs &#34;stuck&#34;"`, `href="/history"`,
 		`<span class="desc">10 Nov</span><a href="/incidents/4f2kqz7mna">API &lt;errors&gt;</a><span class="desc">Identified</span>`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("page has no %q", want)
@@ -368,9 +368,9 @@ func TestStatusMaintenancePage(t *testing.T) {
 	}
 }
 
-// A day's colour says what happened, not a percentage (ADR 0073, day
-// colours): a failed probe is amber, a check down red, maintenance blue
-// unless it was red, and the hover keeps the day's number.
+// A day's colour says how long it was confirmed down (ADR 0073, day
+// colours): under 5 minutes amber, 5 or more red, maintenance blue
+// unless it was red, and the hover gives the day's number and minutes.
 func TestStatusDayColours(t *testing.T) {
 	pct := func(v float64) *float64 { return &v }
 	for _, tc := range []struct {
@@ -379,19 +379,19 @@ func TestStatusDayColours(t *testing.T) {
 	}{
 		{apitypes.StatusDay{Date: "2026-11-10"}, "n", "10 Nov: no data"},
 		{apitypes.StatusDay{Date: "2026-11-10", Uptime: pct(100)}, "g", "10 Nov: 100%"},
-		{apitypes.StatusDay{Date: "2026-11-10", Uptime: pct(99.93)}, "w", "10 Nov: 99.93%, some probes failed"},
-		{apitypes.StatusDay{Date: "2026-11-10", Uptime: pct(99.93), Outage: true}, "r", "10 Nov: 99.93%, down"},
+		{apitypes.StatusDay{Date: "2026-11-10", Uptime: pct(99.79), Outage: true, DownMinutes: 3}, "w", "10 Nov: 99.79%, 3 min down"},
+		{apitypes.StatusDay{Date: "2026-11-10", Uptime: pct(99.65), Outage: true, DownMinutes: 5}, "r", "10 Nov: 99.65%, 5 min down"},
 		{apitypes.StatusDay{Date: "2026-11-10", Uptime: pct(100), Impact: apitypes.StatusDegraded, Incident: "Slow"}, "w", "10 Nov: 100%, Slow"},
 		{apitypes.StatusDay{Date: "2026-11-10", Uptime: pct(100), Impact: apitypes.StatusPartialOutage, Incident: "Errors"}, "r", "10 Nov: 100%, Errors"},
-		{apitypes.StatusDay{Date: "2026-11-10", Uptime: pct(99.5), Maintenance: true}, "b", "10 Nov: 99.50%, some probes failed, maintenance"},
-		{apitypes.StatusDay{Date: "2026-11-10", Uptime: pct(95), Outage: true, Maintenance: true}, "r", "10 Nov: 95.00%, down, maintenance"},
+		{apitypes.StatusDay{Date: "2026-11-10", Uptime: pct(99.9), Outage: true, DownMinutes: 1, Maintenance: true}, "b", "10 Nov: 99.90%, 1 min down, maintenance"},
+		{apitypes.StatusDay{Date: "2026-11-10", Uptime: pct(95), Outage: true, DownMinutes: 72, Maintenance: true}, "r", "10 Nov: 95.00%, 72 min down, maintenance"},
 	} {
 		if got := statusDayOf(tc.day, true); got.Class != tc.class || got.Title != tc.hint {
 			t.Errorf("%+v: %s %q, want %s %q", tc.day, got.Class, got.Title, tc.class, tc.hint)
 		}
 	}
-	// A page without numbers says whether probes failed.
-	if got := statusDayOf(apitypes.StatusDay{Date: "2026-11-10", Uptime: pct(99)}, false); got.Class != "w" || got.Title != "10 Nov: some probes failed" {
+	// A page without numbers says whether it was down, and for how long.
+	if got := statusDayOf(apitypes.StatusDay{Date: "2026-11-10", Uptime: pct(99), Outage: true, DownMinutes: 2}, false); got.Class != "w" || got.Title != "10 Nov: 2 min down" {
 		t.Errorf("without numbers: %+v", got)
 	}
 }

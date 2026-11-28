@@ -80,7 +80,10 @@ func TestUpdateUptimeCheck(t *testing.T) {
 	}{
 		{apitypes.UpdateUptimeCheckRequest{}, "nothing to change"},
 		{apitypes.UpdateUptimeCheckRequest{IntervalSeconds: new(10)}, "30 seconds to 1 hour"},
-		{apitypes.UpdateUptimeCheckRequest{IntervalSeconds: new(30)}, "longer than the check's timeout"},
+		{apitypes.UpdateUptimeCheckRequest{IntervalSeconds: new(30)}, "shorter than the interval"},
+		{apitypes.UpdateUptimeCheckRequest{CheckSettings: apitypes.CheckSettings{FailuresBeforeDown: 11}}, "1 to 10"},
+		{apitypes.UpdateUptimeCheckRequest{CheckSettings: apitypes.CheckSettings{RetrySeconds: 5}}, "10 to 60 seconds"},
+		{apitypes.UpdateUptimeCheckRequest{CheckSettings: apitypes.CheckSettings{SlowMs: new(30000)}}, "below the timeout"},
 	} {
 		if _, err := h.c.UpdateUptimeCheck(h.ctx, testSystem, web, chk.ID, tc.req); CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%+v: %v, want %q", tc.req, err, tc.want)
@@ -92,6 +95,14 @@ func TestUpdateUptimeCheck(t *testing.T) {
 	}
 	if got.ID != chk.ID || got.IntervalSeconds != 300 || got.ExpectStatus != "3xx" || got.TimeoutSeconds != 30 || len(got.Series) != 48 {
 		t.Fatalf("updated = %+v", got)
+	}
+	if chk.FailuresBeforeDown != 3 || chk.RetrySeconds != 20 || chk.SlowMs != 0 || !chk.ConfirmElsewhere {
+		t.Fatalf("new check's defaults = %+v", chk)
+	}
+	got, err = h.c.UpdateUptimeCheck(h.ctx, testSystem, web, chk.ID, apitypes.UpdateUptimeCheckRequest{TimeoutSeconds: new(5),
+		CheckSettings: apitypes.CheckSettings{FailuresBeforeDown: 5, RetrySeconds: 30, SlowMs: new(1500), ConfirmElsewhere: new(false)}})
+	if err != nil || got.TimeoutSeconds != 5 || got.FailuresBeforeDown != 5 || got.RetrySeconds != 30 || got.SlowMs != 1500 || got.ConfirmElsewhere || got.IntervalSeconds != 300 {
+		t.Fatalf("updated settings = %+v, %v", got, err)
 	}
 	if !slices.ContainsFunc(h.shopAudit(), func(e apitypes.AuditEvent) bool { return e.Action == "uptime.update" }) {
 		t.Error("no uptime.update audit event")
@@ -322,7 +333,7 @@ func TestUptimeRollsUpHoursAndTrims(t *testing.T) {
 	day := int64(40 * 24 * 3600)
 	now := time.Unix(day+30, 0)
 	probe := func(at int64, up int64) {
-		if err := h.store.AddUptimeProbe(h.ctx, store.AddUptimeProbeParams{CheckID: chk.ID, At: at, Up: up, LatencyMsSum: 100}); err != nil {
+		if err := h.store.AddUptimeProbe(h.ctx, store.AddUptimeProbeParams{CheckID: chk.ID, At: at, Up: up, Total: 1, LatencyMsSum: 100}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -334,6 +345,17 @@ func TestUptimeRollsUpHoursAndTrims(t *testing.T) {
 	probe(day-uptimeKeepMinute-60, 1)
 	if _, err := h.store.DB.Exec("INSERT INTO uptime_stats (check_id, res, at, up, total, latency_ms_sum) VALUES (?, 3600, ?, 1, 1, 1)", chk.ID, day-31*24*3600); err != nil {
 		t.Fatal(err)
+	}
+	// Events: a blip past its 7 days goes, a down of the same age stays
+	// (status pages show 90 days), and one past 90 days goes.
+	for _, e := range []struct {
+		kind string
+		age  time.Duration
+	}{{"blip", 8 * 24 * time.Hour}, {"blip", time.Hour}, {"down", 8 * 24 * time.Hour}, {"down", 91 * 24 * time.Hour}} {
+		at := now.Add(-e.age).UTC()
+		if _, err := h.store.DB.Exec("INSERT INTO uptime_events (check_id, kind, started_at, ended_at) VALUES (?, ?, ?, ?)", chk.ID, e.kind, at, at); err != nil {
+			t.Fatal(err)
+		}
 	}
 	rows := func(res int64) map[int64][2]int64 {
 		t.Helper()
@@ -365,6 +387,10 @@ func TestUptimeRollsUpHoursAndTrims(t *testing.T) {
 	}
 	if minutes := rows(uptimeMinute); len(minutes) != 3 {
 		t.Fatalf("minute rows after the trim = %v", minutes)
+	}
+	var blips, downs int
+	if err := h.store.DB.QueryRow("SELECT count(*) FILTER (WHERE kind = 'blip'), count(*) FILTER (WHERE kind = 'down') FROM uptime_events WHERE check_id = ?", chk.ID).Scan(&blips, &downs); err != nil || blips != 1 || downs != 1 {
+		t.Fatalf("events after the trim: %d blips, %d downs, %v; want 1 and 1", blips, downs, err)
 	}
 	if again, err := h.c.rollUptime(h.ctx, now.Add(20*time.Second), end); err != nil || again != 0 {
 		t.Fatalf("a second roll-up in the same minute: %d, %v", again, err)

@@ -1,6 +1,6 @@
 # 0055: Uptime checks from another server
 
-Status: accepted (decided by the agent); amended by [0059](0059-analytics-area-and-slimmer-service-page.md) (checks that set themselves up), [0070](0070-sleeping-environments.md) (checks pause while the environment sleeps), [0073](0073-public-status-pages.md) (day rows for 90 days) and [outside checks](#outside-checks) (2026-11-28)
+Status: accepted (decided by the agent); amended by [0059](0059-analytics-area-and-slimmer-service-page.md) (checks that set themselves up), [0070](0070-sleeping-environments.md) (checks pause while the environment sleeps), [0073](0073-public-status-pages.md) (day rows for 90 days), [outside checks](#outside-checks) (2026-11-28) and [confirmed downtime](#confirmed-downtime) (2026-11-28)
 
 ## Context
 
@@ -28,7 +28,7 @@ the server that serves it.
 | Where it runs | On an online server other than the environment's, chosen by the check's ID among the online candidates so checks spread out; the control plane when there is no other server, and always for a domain behind a password or a Dock login ([0030](0030-access-protection.md), "uptime probes"). The control plane's own probes run in process |
 | Runtime interface | `Probe(ProbeRequest) ProbeResult` over the node link as `probe` (protocol 19, `remote.ProbeProtocol`). Nodes below it aren't chosen to probe. The prober is `internal/node/uptime` |
 | Address check | Probes go to public sites only. The dialer, after DNS, refuses loopback, link-local, multicast, metadata, private (RFC 1918, ULA), CGNAT and tailnet addresses, which cover Docker's bridges, other apps' containers and LANs, and dials only ports 80 and 443. The server's own public address stays allowed: there it is Caddy, what a visitor reaches. The domain must be verified (its TXT record, ADR 0042), so its DNS is the owner's; removing it removes its checks. Errors are fixed phrases ("TLS: the certificate is invalid", "connection refused", from httpkit.NetErrorText), never raw dial or TLS errors, and a node's error is capped at 200 bytes without control characters |
-| Down | Two failed probes in a row open an `uptime_down` alert (critical) keyed `uptime:<check id>`; the next success resolves it (the channel's `resolved` notification is the recovery) |
+| Down | Two failed probes in a row open an `uptime_down` alert (critical) keyed `uptime:<check id>`; the next success resolves it (the channel's `resolved` notification is the recovery). Since [confirmed downtime](#confirmed-downtime): the check's failures in a row (default 3), retried, confirmed from a second server |
 | History | `uptime_stats`: per check, minute rows for 24 hours and hour rows for 30 days (probes up and total, latency sum). Percentages for 24 h, 7 d and 30 d come from them, the strip is the last day in 48 half-hour buckets; incidents are the check's alerts (by key, `alerts_key`) |
 | Where shown | The service's Uptime tab in the UI (checks, 24 h strip, percentages, last incidents), `dock status` (24 h percentage and current state per service), `dock uptime list` |
 
@@ -109,3 +109,23 @@ Dock too.
 | Org deleted | Its outside checks go with it |
 | Migration | 0143: `uptime_checks` rebuilt with `org_id` and a nullable `service_id`, and with `AUTOINCREMENT`, started past every check ID an alert names: a check's alerts (keyed `uptime:<id>`) outlive it, so its ID is never another check's, another organization's included |
 
+
+## Confirmed downtime
+
+Amendment, 2026-11-28 (asked by Saile, design approved in the thread).
+On prod (v0.77.0) status page days went amber after a single slow or
+failed probe, and red after two in a row, caused by a slow cache or the
+prober's own connection: three sites went red on one day, which pointed
+at the probing side. Only confirmed downtime counts now.
+
+| Topic | Decision |
+|---|---|
+| Down | A check is down after `failures` failed probes in a row (1 to 10, default 3). After a failure it is probed again `retry_s` later (10 to 60 s, default 20) instead of an interval later, until it is down or answers |
+| Second server | With `confirm` (default on), the failure that would make the check down is first repeated from a second server: the control plane when another server probed, else another server that may probe (by the check's ID, the environment's own server only when there is no other, since from there a network outage may not show). If that probe passes, the run is a **probe problem**: no down and no alert, and the check is up. With one server, or a protected domain (probed from the control plane only, ADR 0030), there is no second server: `confirm_unavailable` says why and the UI shows the option disabled |
+| Slow | `slow_ms` 0 (default): a slow answer is up. Above 0 (below the timeout): a slower answer is a failure. An answer past the timeout always is |
+| What counts | Downtime runs from the first failure of a run that got confirmed until the next success: a `down` row in `uptime_events`, opened when confirmed (at most one open per check, so a restart while down doesn't add one) and ended at the first success, which also covers a down left open before a restart. Statistics count only probes on the interval (retries never): a failed one is held in memory until its run ends, then added to the current minute's row (an hour's rollup can't have taken it yet) as down if confirmed, as up if not. Percentages, status pages, the component status and alerts see only confirmed downtime |
+| Blips and probe problems | Failures that stop before down are a **blip**; both are `uptime_events` rows shown in the check's history (`history` in the API, the History list on the service's Uptime section and on Status's Outside checks, `dock uptime list`), never on a public page or in an alert. Ones of the same kind within 10 minutes of the last are one row counted up (`count`), so a flapping site adds a few rows an hour. A probe problem names the server that failed and the one that passed, by name for operators, "the control plane" or "another server" otherwise (ADR 0027). Kept 7 days; downs 90 (status pages' days) |
+| Settings | Per check, service and outside alike: `failures_before_down`, `retry_seconds`, `slow_ms`, `confirm_elsewhere` and (now changeable in place) `timeout_seconds` on add and update in the API; `dock uptime add/update --failures --retry --slow --confirm` (and `--timeout` on update); the `outside_uptime_checks` tool; a check's **Advanced…** in the UI (and **Advanced** in the add forms) |
+| Idle | No new timer: a retry is the scheduler's one timer armed earlier, and exists only after a failure (performance.md) |
+| Migration | 0144: the four columns with their defaults (existing checks go from two failures to three), `uptime_events`, and a down per existing `uptime_down` alert of a check that still exists, from opening until `cleared_at` (alerts settle before resolving, ADR 0097) or `resolved_at`, so status pages recolour their history at once |
+| Not done | The 24-hour strip doesn't mark blips (they show in the history); a probe problem doesn't move the check to another prober |

@@ -1,0 +1,243 @@
+package core
+
+import (
+	"math"
+	"testing"
+	"time"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/node/remote"
+	"github.com/NordTempo/tempoDock/internal/store"
+)
+
+// A check is down only at its failures-th failure in a row; failures on
+// the interval are held back until then, retries never count, and a
+// success before then is a blip that releases them as up.
+func TestUptimeStep(t *testing.T) {
+	type probe struct {
+		up, regular bool
+		step        uptimeStep
+		held        int64
+	}
+	for name, probes := range map[string][]probe{
+		"blip": {
+			{false, true, stepFailing, 0},
+			{false, false, stepFailing, 0},
+			{true, true, stepBlip, 1},
+			{true, true, stepUp, 0},
+		},
+		"down and back": {
+			{false, true, stepFailing, 0},
+			{false, false, stepFailing, 0},
+			{false, true, stepDown, 1},
+			{false, true, stepStillDown, 0},
+			{true, true, stepRecovered, 0},
+		},
+	} {
+		st := &checkState{state: apitypes.UptimeUnknown}
+		for i, p := range probes {
+			step, held, _, _ := st.step(p.up, p.regular, time.Now(), 10, 3)
+			if step != p.step || held != p.held {
+				t.Errorf("%s, probe %d: step %d, %d held; want %d, %d held", name, i, step, held, p.step, p.held)
+			}
+		}
+	}
+}
+
+// uptimeEvents are a check's events of kind, oldest first.
+func (h *harness) uptimeEvents(checkID int64, kind string) []store.UptimeEvent {
+	h.t.Helper()
+	rows, err := h.store.DB.QueryContext(h.ctx, `SELECT id, started_at, ended_at, count, error, server, other FROM uptime_events WHERE check_id = ? AND kind = ? ORDER BY id`, checkID, kind)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []store.UptimeEvent
+	for rows.Next() {
+		e := store.UptimeEvent{CheckID: checkID, Kind: kind}
+		if err := rows.Scan(&e.ID, &e.StartedAt, &e.EndedAt, &e.Count, &e.Error, &e.Server, &e.Other); err != nil {
+			h.t.Fatal(err)
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// uptimeCounted is a check's probes in its minute rows: up and total.
+func (h *harness) uptimeCounted(checkID int64) (up, total int64) {
+	h.t.Helper()
+	if err := h.store.DB.QueryRowContext(h.ctx, `SELECT coalesce(sum(up), 0), coalesce(sum(total), 0) FROM uptime_stats WHERE check_id = ? AND res = 60`, checkID).
+		Scan(&up, &total); err != nil {
+		h.t.Fatal(err)
+	}
+	return up, total
+}
+
+// After a failure the scheduler retries retry_s later rather than an
+// interval later, and the third failure makes the check down: an alert
+// and a down event from the first failure. Retries don't count in the
+// statistics; the failure on the interval counts as down.
+func TestUptimeRetriesUntilDown(t *testing.T) {
+	h := newHarness(t)
+	h.fastUptime() // a second is a millisecond
+	web := h.uptimeService()
+	const url = "https://shop.example.com/health"
+	h.rt.SetProbe(url, node.ProbeResult{Status: 502, Error: "answered 502, expected 200"})
+	// Probed every 900 ms, retried every 10 ms.
+	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: url, IntervalSeconds: 900,
+		CheckSettings: apitypes.CheckSettings{RetrySeconds: 10}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.openAlert(uptimeKey(chk.ID), true)
+	if n := len(h.rt.Probed()); n != 3 {
+		t.Fatalf("down after %d probes, want 3 (one on the interval, two retries)", n)
+	}
+	if up, total := h.uptimeCounted(chk.ID); up != 0 || total != 1 {
+		t.Fatalf("counted %d of %d up, want the one probe on the interval, down", up, total)
+	}
+	downs := h.uptimeEvents(chk.ID, "down")
+	if len(downs) != 1 || downs[0].EndedAt != nil {
+		t.Fatalf("downs = %+v, want one open", downs)
+	}
+	h.rt.SetProbe(url, node.ProbeResult{Up: true, Status: 200})
+	h.waitState(web, chk.ID, apitypes.UptimeUp)
+	eventually(t, "the down to end", func() bool {
+		d := h.uptimeEvents(chk.ID, "down")
+		return len(d) == 1 && d[0].EndedAt != nil && !d[0].EndedAt.Before(d[0].StartedAt)
+	})
+}
+
+// A failure that stops before the check is down is a blip: no alert,
+// its probes count as up, and it is in the check's history.
+func TestUptimeBlipsDontCount(t *testing.T) {
+	h := newHarness(t)
+	web := h.uptimeService()
+	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: "https://shop.example.com/", IntervalSeconds: 3600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := h.webCheck(chk)
+	fail := node.ProbeResult{Status: 502, Error: "answered 502, expected 200"}
+	ok := node.ProbeResult{Up: true, Status: 200}
+	if !h.c.recordProbe(h.ctx, row, "edge", fail, time.Now(), true, nil) {
+		t.Fatal("a first failure asks for no retry")
+	}
+	if _, total := h.uptimeCounted(chk.ID); total != 0 {
+		t.Fatalf("a failure not yet confirmed counted: %d", total)
+	}
+	h.c.recordProbe(h.ctx, row, "edge", fail, time.Now(), false, nil)
+	h.c.recordProbe(h.ctx, row, "edge", ok, time.Now(), true, nil)
+	if up, total := h.uptimeCounted(chk.ID); up != 2 || total != 2 {
+		t.Fatalf("after a blip: %d of %d up, want 2 of 2", up, total)
+	}
+	got := h.waitState(web, chk.ID, apitypes.UptimeUp)
+	if got.Uptime24h == nil || *got.Uptime24h != 100 || len(got.Incidents) != 0 {
+		t.Fatalf("after a blip = %+v", got)
+	}
+	if hs := got.History; len(hs) != 1 || hs[0].Kind != apitypes.UptimeBlip || hs[0].Server != "edge" || hs[0].Error != fail.Error {
+		t.Fatalf("history = %+v, want one blip", hs)
+	}
+	// A second blip soon after is counted into the first.
+	h.c.recordProbe(h.ctx, row, "edge", fail, time.Now(), true, nil)
+	h.c.recordProbe(h.ctx, row, "edge", ok, time.Now(), true, nil)
+	if b := h.uptimeEvents(chk.ID, "blip"); len(b) != 1 || b[0].Count != 2 {
+		t.Fatalf("blips = %+v, want one counted twice", b)
+	}
+	h.openAlert(uptimeKey(chk.ID), false)
+}
+
+// With a second server, the failure that would make a check down is
+// repeated from it first; when that one passes, the failure was the
+// prober's: a probe problem in the history, no alert, no downtime.
+func TestUptimeConfirmFromAnotherServer(t *testing.T) {
+	p := newPool(t, poolServer{"cp", true, true, 8}, poolServer{"edge", false, false, 8})
+	edge := p.ids["edge"]
+	p.nodes.add(edge, p.rts[edge], remote.Hello{Protocol: remote.Protocol})
+	p.opts.UptimeSecond = time.Millisecond
+	p.restart()
+	web := p.uptimeService()
+	const url = "https://shop.example.com/"
+	p.rts[edge].SetProbe(url, node.ProbeResult{Error: "connection timed out"})
+	p.rt.SetProbe(url, node.ProbeResult{Up: true, Status: 200})
+	chk, err := p.c.AddUptimeCheck(p.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: url,
+		CheckSettings: apitypes.CheckSettings{FailuresBeforeDown: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chk.Server != "edge" || chk.ConfirmFrom != p.c.localName() || chk.ConfirmUnavailable != "" {
+		t.Fatalf("probed from %q, confirmed from %q (%q)", chk.Server, chk.ConfirmFrom, chk.ConfirmUnavailable)
+	}
+	eventually(t, "a probe problem", func() bool { return len(p.uptimeEvents(chk.ID, "probe_problem")) > 0 })
+	got := p.waitState(web, chk.ID, apitypes.UptimeUp)
+	if hs := got.History; len(hs) == 0 || hs[0].Kind != apitypes.UptimeProbeProblem || hs[0].Server != "edge" || hs[0].Other != p.c.localName() {
+		t.Fatalf("history = %+v", hs)
+	}
+	if len(p.uptimeEvents(chk.ID, "down")) != 0 || got.Uptime24h == nil || *got.Uptime24h != 100 {
+		t.Fatalf("a probe problem counted as down: %+v", got)
+	}
+	p.openAlert(uptimeKey(chk.ID), false)
+
+	// Without confirming, the same failure is down.
+	if _, err := p.c.UpdateUptimeCheck(p.ctx, testSystem, web, chk.ID, apitypes.UpdateUptimeCheckRequest{
+		CheckSettings: apitypes.CheckSettings{ConfirmElsewhere: new(false)}}); err != nil {
+		t.Fatal(err)
+	}
+	p.openAlert(uptimeKey(chk.ID), true)
+}
+
+// A status page colours its days by confirmed downs and counts them for
+// its percentages: a day's minutes down, and nothing for a day with
+// probes but no down, failed probes or not.
+func TestStatusDaysFromDowns(t *testing.T) {
+	h, checks := statusHarness(t)
+	if _, err := h.c.CreateStatusPage(h.ctx, testSystem, apitypes.CreateStatusPageRequest{Slug: "acme"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SetStatusComponents(h.ctx, testSystem, "acme", apitypes.SetStatusComponentsRequest{Components: []apitypes.StatusComponentInput{
+		{Name: "Web", Sources: []apitypes.StatusSourceRef{{Service: "shop/production/web"}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := h.store.GetStatusPage(h.ctx, store.GetStatusPageParams{OrgID: 1, Slug: "acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC()
+	today := at.Truncate(24 * time.Hour)
+	// Yesterday: probes, one of them failed, and 3 minutes down on each
+	// check at once (counted once); the day before: probes and 10
+	// minutes down.
+	y, b := today.Add(-24*time.Hour), today.Add(-48*time.Hour)
+	if _, err := h.store.DB.ExecContext(h.ctx, `INSERT INTO uptime_stats (check_id, res, at, up, total, latency_ms_sum) VALUES
+		(?, 3600, ?, 9, 10, 0), (?, 3600, ?, 10, 10, 0)`, checks[0].ID, y.Unix()+3600, checks[0].ID, b.Unix()+3600); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []struct {
+		check      int64
+		start, end time.Time
+	}{
+		{checks[0].ID, y.Add(time.Hour), y.Add(time.Hour + 3*time.Minute)},
+		{checks[1].ID, y.Add(time.Hour + time.Minute), y.Add(time.Hour + 2*time.Minute)},
+		{checks[0].ID, b.Add(time.Hour), b.Add(time.Hour + 10*time.Minute)},
+	} {
+		if _, err := h.store.DB.ExecContext(h.ctx, `INSERT INTO uptime_events (check_id, kind, started_at, ended_at) VALUES (?, 'down', ?, ?)`, d.check, d.start, d.end); err != nil {
+			t.Fatal(err)
+		}
+	}
+	comps, err := h.c.computeStatus(h.ctx, p, nil, at, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	days := comps[0].days
+	yd, bd := days[len(days)-2], days[len(days)-3]
+	if !yd.Outage || yd.DownMinutes != 3 || yd.Uptime == nil || math.Abs(*yd.Uptime-100*(1-180.0/86400)) > 1e-9 {
+		t.Errorf("yesterday = %+v, want 3 minutes down", yd)
+	}
+	if !bd.Outage || bd.DownMinutes != 10 {
+		t.Errorf("the day before = %+v, want 10 minutes down", bd)
+	}
+	if d := days[len(days)-4]; d.Uptime != nil || d.Outage {
+		t.Errorf("a day without probes = %+v", d)
+	}
+}

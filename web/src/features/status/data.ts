@@ -58,9 +58,13 @@ const statusKeys = {
 };
 
 /** An organization's outside uptime check (ADR 0055), its lists as arrays. */
-export type OutsideCheck = Omit<Schema["UptimeCheck"], "used_by" | "series"> & {
+export type OutsideCheck = Omit<
+  Schema["UptimeCheck"],
+  "used_by" | "series" | "history"
+> & {
   used_by: NonNullable<Schema["UptimeCheck"]["used_by"]>;
   series: NonNullable<Schema["UptimeCheck"]["series"]>;
+  history: NonNullable<Schema["UptimeCheck"]["history"]>;
 };
 
 /** The API's check, its lists as arrays. */
@@ -68,6 +72,7 @@ const toOutside = (c: Schema["UptimeCheck"]): OutsideCheck => ({
   ...c,
   used_by: c.used_by ?? [],
   series: c.series ?? [],
+  history: c.history ?? [],
 });
 
 /** The API's incident, its lists as arrays. */

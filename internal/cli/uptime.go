@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -97,6 +98,7 @@ status page components that show them.`,
 						}
 					}
 				}
+				printUptimeHistory(g, checks)
 				return nil
 			})
 		},
@@ -104,6 +106,55 @@ status page components that show them.`,
 	f.add(cmd, needService)
 	addOutsideFlag(cmd, &outside)
 	return cmd
+}
+
+// printUptimeHistory prints the newest blips and probe problems of
+// checks, at most five: failures that never counted as down.
+func printUptimeHistory(g *globals, checks []apitypes.UptimeCheck) {
+	type line struct {
+		at   time.Time
+		text string
+	}
+	var lines []line
+	for _, c := range checks {
+		for _, e := range c.History {
+			what := "blip"
+			if e.Kind == apitypes.UptimeProbeProblem {
+				what = "probe problem from " + e.Server + " (" + e.Other + " reached it)"
+			}
+			if e.Count > 1 {
+				what += fmt.Sprintf(", %d times", e.Count)
+			}
+			if e.Error != "" {
+				what += ": " + e.Error
+			}
+			lines = append(lines, line{e.EndedAt, fmt.Sprintf("  %s  %s  %s", ago(e.EndedAt), c.URL, what)})
+		}
+	}
+	if len(lines) == 0 {
+		return
+	}
+	slices.SortFunc(lines, func(a, b line) int { return b.at.Compare(a.at) })
+	_, _ = fmt.Fprintln(g.io.Out, "\nNot counted as down:")
+	for _, l := range lines[:min(len(lines), 5)] {
+		_, _ = fmt.Fprintln(g.io.Out, l.text)
+	}
+}
+
+// downRule says when a check is down: "down after 3 failures 20s apart,
+// confirmed from the control plane".
+func downRule(c apitypes.UptimeCheck) string {
+	s := fmt.Sprintf("down after %d failures %ds apart", c.FailuresBeforeDown, c.RetrySeconds)
+	if c.SlowMs > 0 {
+		s += fmt.Sprintf(", slower than %d ms fails", c.SlowMs)
+	}
+	switch {
+	case c.ConfirmFrom != "":
+		s += ", confirmed from " + c.ConfirmFrom
+	case c.ConfirmElsewhere && c.ConfirmUnavailable != "":
+		s += ", not confirmed elsewhere: " + c.ConfirmUnavailable
+	}
+	return s
 }
 
 // usedBy lists the components an outside check feeds as page/component,
@@ -148,19 +199,63 @@ func lastProbe(p *apitypes.UptimeProbe) string {
 	return s + ", " + ago(p.At)
 }
 
+// downFlags are an uptime command's flags for when a check is down
+// (ADR 0055, "Confirmed downtime").
+type downFlags struct {
+	failures    int
+	retry, slow time.Duration
+	confirm     bool
+}
+
+// add adds the flags to cmd.
+func (d *downFlags) add(cmd *cobra.Command) {
+	cmd.Flags().IntVar(&d.failures, "failures", 3, "failed probes in a row before the check is down, 1 to 10")
+	cmd.Flags().DurationVar(&d.retry, "retry", 20*time.Second, "how soon to probe again after a failure, 10s to 60s")
+	cmd.Flags().DurationVar(&d.slow, "slow", 0, "fail answers slower than this (below --timeout); 0 counts slow answers as up")
+	cmd.Flags().BoolVar(&d.confirm, "confirm", true, "repeat a failing probe from another server before the check is down")
+}
+
+// settings is what of d the command line set, or with all every flag.
+func (d *downFlags) settings(cmd *cobra.Command, all bool) (apitypes.CheckSettings, error) {
+	var s apitypes.CheckSettings
+	set := func(name string) bool { return all || cmd.Flags().Changed(name) }
+	if d.retry%time.Second != 0 || d.slow%time.Millisecond != 0 {
+		return s, &output.Error{Exit: output.ExitUsage, Message: "--retry is whole seconds and --slow whole milliseconds", Hint: "For example --retry 30s --slow 800ms."}
+	}
+	if set("failures") {
+		s.FailuresBeforeDown = d.failures
+	}
+	if set("retry") {
+		s.RetrySeconds = int(d.retry / time.Second)
+	}
+	if set("slow") {
+		s.SlowMs = new(int(d.slow / time.Millisecond))
+	}
+	if set("confirm") {
+		s.ConfirmElsewhere = new(d.confirm)
+	}
+	return s, nil
+}
+
 func newUptimeAddCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var status string
 	var interval, timeout time.Duration
 	var outside bool
+	var down downFlags
 	cmd := &cobra.Command{
 		Use:   "add <url>",
 		Short: "Probe a URL on one of the service's domains, or outside Dock",
 		Long: `Add an uptime check: Dock sends GET to the URL every --interval from another
 server (the control plane when there is no other) and expects --status
-within --timeout. Redirects aren't followed. Two failures in a row open an
-uptime_down alert; the next success resolves it. The URL's host must be one
-of the service's domains. Project admins only; at most 10 per service.
+within --timeout. Redirects aren't followed. After a failure it probes again
+every --retry; --failures in a row (the last one repeated from a second
+server with --confirm, when there is one) open an uptime_down alert, and the
+next success resolves it. Failures that stop sooner are a blip, and one the
+second server doesn't share a probe problem: in the check's history, never
+in its uptime or on status pages. --slow fails answers slower than that.
+The URL's host must be one of the service's domains. Project admins only;
+at most 10 per service.
 
 With --outside the check is the organization's, of a public site outside
 Dock (ports 80 and 443, every 60s or more), for status page components:
@@ -168,6 +263,7 @@ its alerts go to the organization's channels whether or not a page shows
 it. Organization admins only. An organization has at most 50 checks.`,
 		Example: `  dock uptime add https://shop.example.com/health -s web
   dock uptime add https://shop.example.com/ --status 3xx --interval 5m
+  dock uptime add https://shop.example.com/ --failures 5 --slow 2s
   dock uptime add https://api.stripe.com/healthcheck --outside`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -178,16 +274,21 @@ it. Organization admins only. An organization has at most 50 checks.`,
 			if interval%time.Second != 0 || timeout%time.Second != 0 {
 				return &output.Error{Exit: output.ExitUsage, Message: "--interval and --timeout are whole seconds", Hint: "For example --interval 90s --timeout 5s."}
 			}
+			settings, err := down.settings(cmd, true)
+			if err != nil {
+				return err
+			}
 			req := apitypes.AddUptimeCheckRequest{
 				URL: args[0], ExpectStatus: status,
 				IntervalSeconds: int(interval / time.Second), TimeoutSeconds: int(timeout / time.Second),
+				CheckSettings: settings,
 			}
 			c, err := send[apitypes.UptimeCheck](cmd.Context(), s, "POST", path, req)
 			if err != nil {
 				return err
 			}
 			return g.io.Print(c, func() error {
-				g.io.Successf("Added uptime check %d: %s every %ds from %s, expecting %s", c.ID, c.URL, c.IntervalSeconds, c.Server, c.ExpectStatus)
+				g.io.Successf("Added uptime check %d: %s every %ds from %s, expecting %s, %s", c.ID, c.URL, c.IntervalSeconds, c.Server, c.ExpectStatus, downRule(c))
 				return nil
 			})
 		},
@@ -196,6 +297,7 @@ it. Organization admins only. An organization has at most 50 checks.`,
 	cmd.Flags().StringVar(&status, "status", "200", "the status that means up: a code, 2xx or 3xx")
 	cmd.Flags().DurationVar(&interval, "interval", time.Minute, "how often to probe, 30s (60s outside) to 1h")
 	cmd.Flags().DurationVar(&timeout, "timeout", 10*time.Second, "how long a probe may take, 1s to 30s and below the interval")
+	down.add(cmd)
 	addOutsideFlag(cmd, &outside)
 	return cmd
 }
@@ -230,20 +332,24 @@ and removes them with the domain; this catches up domains from before.`,
 	return cmd
 }
 
-// newUptimeUpdateCmd is `dock uptime update`: a check's interval or
-// expected status, changed in place with its history kept.
+// newUptimeUpdateCmd is `dock uptime update`: a check's settings,
+// changed in place with its history kept.
 func newUptimeUpdateCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var status string
-	var interval time.Duration
+	var interval, timeout time.Duration
 	var outside bool
+	var down downFlags
 	cmd := &cobra.Command{
-		Use:   "update <id> [--interval 5m] [--status 2xx]",
-		Short: "Change an uptime check's interval or expected status",
-		Long: `Change a check in place: its history stays and the new interval applies at
-once. Project admins only; organization admins for --outside checks.`,
+		Use:   "update <id> [--interval 5m] [--status 2xx] [--failures 5] ...",
+		Short: "Change an uptime check's settings",
+		Long: `Change a check in place: its history stays and the new settings apply at
+once. Only the flags given change. Project admins only; organization admins
+for --outside checks.`,
 		Example: `  dock uptime update 3 --interval 5m
   dock uptime update 3 --status 3xx -s web
+  dock uptime update 3 --failures 5 --retry 30s --slow 1500ms
+  dock uptime update 3 --confirm=false
   dock uptime update 7 --outside --interval 5m`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -262,8 +368,17 @@ once. Project admins only; organization admins for --outside checks.`,
 			if cmd.Flags().Changed("status") {
 				req.ExpectStatus = &status
 			}
-			if req.IntervalSeconds == nil && req.ExpectStatus == nil {
-				return &output.Error{Exit: output.ExitUsage, Message: "nothing to change", Hint: "Give --interval, --status or both."}
+			if cmd.Flags().Changed("timeout") {
+				if timeout%time.Second != 0 {
+					return &output.Error{Exit: output.ExitUsage, Message: "--timeout is whole seconds", Hint: "For example --timeout 5s."}
+				}
+				req.TimeoutSeconds = new(int(timeout / time.Second))
+			}
+			if req.CheckSettings, err = down.settings(cmd, false); err != nil {
+				return err
+			}
+			if req == (apitypes.UpdateUptimeCheckRequest{}) {
+				return &output.Error{Exit: output.ExitUsage, Message: "nothing to change", Hint: "Give --interval, --status, --timeout, --failures, --retry, --slow or --confirm."}
 			}
 			s, path, _, err := uptimeOpen(g, f, outside)
 			if err != nil {
@@ -274,7 +389,7 @@ once. Project admins only; organization admins for --outside checks.`,
 				return err
 			}
 			return g.io.Print(c, func() error {
-				g.io.Successf("Uptime check %d: %s every %ds, expecting %s", c.ID, c.URL, c.IntervalSeconds, c.ExpectStatus)
+				g.io.Successf("Uptime check %d: %s every %ds, expecting %s, %s", c.ID, c.URL, c.IntervalSeconds, c.ExpectStatus, downRule(c))
 				return nil
 			})
 		},
@@ -282,6 +397,8 @@ once. Project admins only; organization admins for --outside checks.`,
 	f.add(cmd, needService)
 	cmd.Flags().StringVar(&status, "status", "", "the status that means up: a code, 2xx or 3xx")
 	cmd.Flags().DurationVar(&interval, "interval", 0, "how often to probe, 30s (60s outside) to 1h")
+	cmd.Flags().DurationVar(&timeout, "timeout", 0, "how long a probe may take, 1s to 30s and below the interval")
+	down.add(cmd)
 	addOutsideFlag(cmd, &outside)
 	return cmd
 }

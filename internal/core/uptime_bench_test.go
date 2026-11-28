@@ -28,6 +28,7 @@ func benchChecks(b *testing.B, bc *benchCore, n int) []store.ListUptimeScheduleR
 		}
 		out[i] = store.ListUptimeScheduleRow{
 			ID: r.ID, ServiceID: ss.svc.ID, Url: r.Url, ExpectStatus: r.ExpectStatus, IntervalS: r.IntervalS, TimeoutMs: r.TimeoutMs,
+			Failures: r.Failures, RetryS: r.RetryS, SlowMs: r.SlowMs, Confirm: r.Confirm,
 			ServerID: ss.env.ServerID, EnvironmentID: ss.env.ID, ProjectID: ss.project.ID, OrgID: ss.project.OrgID,
 			Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
 		}
@@ -49,11 +50,11 @@ func BenchmarkUptimeRecord(b *testing.B) {
 	chk := benchChecks(b, bc, 1)[0]
 	res := node.ProbeResult{Up: true, Status: 200, Latency: 42 * time.Millisecond}
 	at := time.Now()
-	bc.c.recordProbe(bc.ctx, chk, "edge", res, at)
+	bc.c.recordProbe(bc.ctx, chk, "edge", res, at, true, nil)
 	b.Run("io=sqlite", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			bc.c.recordProbe(bc.ctx, chk, "edge", res, at)
+			bc.c.recordProbe(bc.ctx, chk, "edge", res, at, true, nil)
 		}
 	})
 }
@@ -70,7 +71,7 @@ func BenchmarkUptimeRollup(b *testing.B) {
 	for _, chk := range checks {
 		for m := end - uptimeHour; m < end; m += uptimeMinute {
 			for range 2 {
-				if err := bc.c.store.AddUptimeProbe(bc.ctx, store.AddUptimeProbeParams{CheckID: chk.ID, At: m, Up: 1, LatencyMsSum: 40}); err != nil {
+				if err := bc.c.store.AddUptimeProbe(bc.ctx, store.AddUptimeProbeParams{CheckID: chk.ID, At: m, Up: 1, Total: 1, LatencyMsSum: 40}); err != nil {
 					b.Fatal(err)
 				}
 			}

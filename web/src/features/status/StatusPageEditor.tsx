@@ -383,10 +383,10 @@ function Components({
 }
 
 /**
- * The last 90 days in thin cells, by what happened (ADR 0073, as the
- * public page): red for an outage (a check down, or an outage incident),
- * blue for maintenance, amber when a probe failed or an incident degraded
- * it, green when every probe passed, gray without probes.
+ * The last 90 days in thin cells, by confirmed downtime (ADR 0073, as the
+ * public page): red for 5 minutes or more down or an outage incident,
+ * blue for maintenance, amber for less downtime or a degraded incident,
+ * green without either, gray without probes.
  */
 function DayBar({ days }: { days: StatusComponent["days"] }) {
   return (
@@ -395,7 +395,7 @@ function DayBar({ days }: { days: StatusComponent["days"] }) {
         <span
           key={d.date}
           className={`inline-block h-3.5 w-[2px] ${dayColor(d)}`}
-          title={`${d.date}: ${d.uptime === undefined ? "no probes" : percent(d.uptime)}${d.outage ? ", down" : d.uptime !== undefined && d.uptime < 100 ? ", some probes failed" : ""}${d.incident ? `, ${d.incident}` : ""}${d.maintenance ? ", maintenance" : ""}`}
+          title={`${d.date}: ${d.uptime === undefined ? "no probes" : percent(d.uptime)}${d.down_minutes ? `, ${d.down_minutes} min down` : ""}${d.incident ? `, ${d.incident}` : ""}${d.maintenance ? ", maintenance" : ""}`}
         />
       ))}
     </span>
@@ -404,11 +404,14 @@ function DayBar({ days }: { days: StatusComponent["days"] }) {
 
 /** A day's colour: what happened, worst first. */
 function dayColor(d: StatusComponent["days"][number]) {
-  if (d.outage || d.impact === "major_outage" || d.impact === "partial_outage")
+  if (
+    (d.down_minutes ?? 0) >= 5 ||
+    d.impact === "major_outage" ||
+    d.impact === "partial_outage"
+  )
     return "bg-fail";
   if (d.maintenance) return "bg-info";
-  if ((d.uptime !== undefined && d.uptime < 100) || d.impact === "degraded")
-    return "bg-warn";
+  if (d.outage || d.impact === "degraded") return "bg-warn";
   return d.uptime === undefined ? "bg-line" : "bg-ok";
 }
 

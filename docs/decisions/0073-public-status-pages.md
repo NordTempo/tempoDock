@@ -6,6 +6,8 @@ A picked by Saile, Postplan `mqr6y0crg60j`). Builds on
 [0037](0037-analytics.md) (public dashboards, whose serving it copies).
 Phases 1 to 5 of 5 are in; [Later phases](#later-phases) says what is left.
 [Renaming](#renaming-a-page) was added after (Saile, 2026-11-13).
+[Day colours](#day-colours) were amended twice on 2026-11-28, the
+second time for confirmed downtime (ADR 0055).
 Amended by [0087](0087-unguessable-generated-hostnames.md): a page's name
 is unique in its organization only, and its address is
 `status-<slug>-<random>`; the random part stays through renames, and
@@ -183,6 +185,35 @@ window never fail a check, so they open no alert.
 
 The dots and status text keep their colours: red `#dc3545` and blue
 `#1747f5` are under 4.5:1 on black, too dark for text.
+
+### Confirmed downtime
+
+Second amendment, 2026-11-28 (Saile). Coloured by an alert or a failed
+probe, days still went amber for a slow cache and red for two failures
+from a prober with a bad connection. Days now follow only confirmed
+downtime ([0055, confirmed downtime](0055-uptime-checks.md#confirmed-downtime)),
+with #541's colours:
+
+| Colour | When |
+|---|---|
+| Red | 5 minutes or more of confirmed downtime that day (a component's checks together, overlaps counted once), or an incident that was a partial or major outage |
+| Blue | A maintenance window ran that day, and it isn't red |
+| Amber | Confirmed downtime under 5 minutes, or a degraded incident |
+| Green | Probes, and no confirmed downtime |
+| Gray | No probes |
+
+A day's percentage is now the share of it (of the part gone, today)
+that no check was down, and the 90-day figure the same over the days
+with data: failed probes never lower it. `StatusDay` gains
+`down_minutes` (at least 1 for any downtime) beside `outage`; the hover
+gives the percentage and the minutes down, a page hiding percentages
+the minutes only. `StatusPageOutages` reads the checks' down events
+(`uptime_events`) instead of alerts, still one query: the events start
+at the first failure and end at the first success, which an alert,
+opened at confirmation and resolved after settling, doesn't say.
+Migration 0144 made a down of every existing `uptime_down` alert, so
+history recoloured at once: a day with only failed probes and no alert
+is green.
 
 ## Performance
 

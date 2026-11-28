@@ -119,7 +119,8 @@ type statusComponent struct {
 }
 
 // statusDay is a day of a bar: its colour class (g fine, w some downtime,
-// r more, n no probes) and what hovering it says.
+// r 5 minutes or more, b maintenance, n no probes) and what hovering it
+// says.
 type statusDay struct{ Class, Title string }
 
 // statusLabels are the words for each status.
@@ -438,43 +439,39 @@ func statusDate(d string) string {
 }
 
 // statusDayOf is a day's colour and hover text, escaped for an
-// attribute (ADR 0073, day colours, 2026-11-28): by what happened, not by
-// a percentage. Red for a confirmed outage (an uptime check down) or an
-// incident that was an outage, blue for maintenance otherwise, amber when
-// a probe failed or an incident degraded the component, green when every
-// probe passed, gray without probes. The hover gives the day's
-// percentage (or, on a page that hides them, whether probes failed) and
-// what happened.
+// attribute (ADR 0073, day colours): by confirmed downtime and
+// incidents, not by failed probes. Red for 5 minutes or more of
+// confirmed downtime or an incident that was an outage, blue for
+// maintenance otherwise, amber for less downtime or a degraded incident,
+// green without either, gray without probes. The hover gives the day's
+// percentage (on a page that hides them, whether it was down) and the
+// minutes down.
 func statusDayOf(d apitypes.StatusDay, numbers bool) statusDay {
 	date := statusDate(d.Date)
-	failed := d.Uptime != nil && *d.Uptime < 100
-	outage := d.Outage || d.Impact == apitypes.StatusPartialOutage || d.Impact == apitypes.StatusMajorOutage
+	down := d.Outage || d.DownMinutes > 0
 	out := statusDay{Class: "n"}
 	switch {
-	case outage:
+	case d.DownMinutes >= statusRedMinutes || d.Impact == apitypes.StatusPartialOutage || d.Impact == apitypes.StatusMajorOutage:
 		out.Class = "r"
 	case d.Maintenance:
 		out.Class = "b"
-	case failed || d.Impact == apitypes.StatusDegraded:
+	case down || d.Impact == apitypes.StatusDegraded:
 		out.Class = "w"
 	case d.Uptime != nil:
 		out.Class = "g"
 	}
+	mins := strconv.Itoa(max(d.DownMinutes, 1)) + " min down"
 	switch {
-	case d.Uptime == nil:
+	case d.Uptime == nil && !down:
 		out.Title = date + ": no data"
-	case numbers:
+	case numbers && d.Uptime != nil && down:
+		out.Title = date + ": " + statusPercent(*d.Uptime) + ", " + mins
+	case numbers && d.Uptime != nil:
 		out.Title = date + ": " + statusPercent(*d.Uptime)
-	case failed:
-		out.Title = date + ": some probes failed"
+	case down:
+		out.Title = date + ": " + mins
 	default:
-		out.Title = date + ": every probe passed"
-	}
-	switch {
-	case d.Outage:
-		out.Title += ", down"
-	case failed && numbers:
-		out.Title += ", some probes failed"
+		out.Title = date + ": no downtime"
 	}
 	if d.Incident != "" {
 		out.Title += ", " + template.HTMLEscapeString(d.Incident)
@@ -484,6 +481,10 @@ func statusDayOf(d apitypes.StatusDay, numbers bool) statusDay {
 	}
 	return out
 }
+
+// statusRedMinutes of confirmed downtime in a day make it red; less is
+// amber.
+const statusRedMinutes = 5
 
 // statusPercent shows 100% only for a perfect record and otherwise at
 // most 99.99%, so a single failed probe never rounds away.

@@ -11,6 +11,8 @@ import {
   Scroll,
   StateText,
 } from "../../ui/kit";
+import { AdvancedEdit, CheckHistory, DownFields } from "../uptime/Advanced";
+import { type DownSettings, defaultDown, downFlags } from "../uptime/data";
 import {
   CheckUrl,
   checkState,
@@ -30,7 +32,9 @@ import {
 
 // The organization's checks of sites outside Dock (ADR 0055), under its
 // status pages: what components show besides Dock's own services. Admins
-// add, change and remove them; the component dialog adds them too. Live
+// add, change and remove them (with their Advanced settings: when a
+// check counts as down); the component dialog adds them too. Their
+// history (incidents, blips, probe problems) is under the table. Live
 // state comes from uptime events (data/live.ts).
 
 /**
@@ -119,6 +123,7 @@ export function OutsideChecks() {
           </table>
         </Scroll>
       )}
+      <CheckHistory checks={checks} />
     </section>
   );
 }
@@ -137,91 +142,119 @@ function OutsideRow({
   fresh: boolean;
 }) {
   const remove = useRemoveOutsideCheck();
+  const update = useUpdateOutsideCheck();
   const [confirming, setConfirming] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   const p = c.last_probe;
   const cli = `dock uptime remove ${c.id} --outside`;
   return (
-    <tr className={fresh ? "[&>td]:bg-sel" : ""}>
-      <td>
-        <StateText state={checkState(c.state)} />
-      </td>
-      <td className="whitespace-nowrap" title={c.url}>
-        <CheckUrl url={c.url} />
-      </td>
-      <td className="whitespace-nowrap">
-        {admin ? (
-          <IntervalEdit
-            check={c}
-            useUpdate={useUpdateOutsideCheck}
-            target="--outside"
-            floor={floor}
-          />
-        ) : (
-          <span className="font-mono">{c.interval_seconds}s</span>
-        )}
-      </td>
-      <td className="whitespace-nowrap">
-        {admin ? (
-          <StatusEdit
-            check={c}
-            useUpdate={useUpdateOutsideCheck}
-            target="--outside"
-          />
-        ) : (
-          <span className="font-mono">{c.expect_status}</span>
-        )}
-      </td>
-      <td>
-        <Strip series={c.series} />
-      </td>
-      <td className="text-right font-mono">{percent(c.uptime_24h)}</td>
-      <td className="text-right font-mono">{percent(c.uptime_30d)}</td>
-      <td
-        className={`min-w-[120px] whitespace-normal ${p && !p.up ? "text-fail" : "text-mut"}`}
-      >
-        <LastProbe check={c} />
-      </td>
-      <td className="w-full min-w-[140px] whitespace-normal text-sec">
-        {usedBy(c) || <span className="text-mut">not used</span>}
-      </td>
-      <td className="w-px py-1 text-right whitespace-nowrap">
-        {admin && (
-          <MoreMenu label={`Check of ${c.url}`}>
-            {(close) => (
-              <MoreItem
-                close={close}
-                danger
-                cli={cli}
-                onClick={() => setConfirming(true)}
-              >
-                Remove check…
-              </MoreItem>
-            )}
-          </MoreMenu>
-        )}
-        {confirming && (
-          <Confirm
-            danger
-            action="Remove check"
-            title={`Remove the check of ${c.url}?`}
-            cli={cli}
-            pending={remove.isPending}
-            error={remove.error}
-            onConfirm={() =>
-              remove.mutate(c, { onSuccess: () => setConfirming(false) })
-            }
-            onCancel={() => {
-              remove.reset();
-              setConfirming(false);
-            }}
-          >
-            Dock stops probing it, and its history goes with it.
-            {c.used_by.length > 0 &&
-              ` These components no longer show it: ${usedBy(c)}.`}
-          </Confirm>
-        )}
-      </td>
-    </tr>
+    <>
+      <tr className={fresh ? "[&>td]:bg-sel" : ""}>
+        <td>
+          <StateText state={checkState(c.state)} />
+        </td>
+        <td className="whitespace-nowrap" title={c.url}>
+          <CheckUrl url={c.url} />
+        </td>
+        <td className="whitespace-nowrap">
+          {admin ? (
+            <IntervalEdit
+              check={c}
+              useUpdate={useUpdateOutsideCheck}
+              target="--outside"
+              floor={floor}
+            />
+          ) : (
+            <span className="font-mono">{c.interval_seconds}s</span>
+          )}
+        </td>
+        <td className="whitespace-nowrap">
+          {admin ? (
+            <StatusEdit
+              check={c}
+              useUpdate={useUpdateOutsideCheck}
+              target="--outside"
+            />
+          ) : (
+            <span className="font-mono">{c.expect_status}</span>
+          )}
+        </td>
+        <td>
+          <Strip series={c.series} />
+        </td>
+        <td className="text-right font-mono">{percent(c.uptime_24h)}</td>
+        <td className="text-right font-mono">{percent(c.uptime_30d)}</td>
+        <td
+          className={`min-w-[120px] whitespace-normal ${p && !p.up ? "text-fail" : "text-mut"}`}
+        >
+          <LastProbe check={c} />
+        </td>
+        <td className="w-full min-w-[140px] whitespace-normal text-sec">
+          {usedBy(c) || <span className="text-mut">not used</span>}
+        </td>
+        <td className="w-px py-1 text-right whitespace-nowrap">
+          {admin && (
+            <MoreMenu label={`Check of ${c.url}`}>
+              {(close) => (
+                <>
+                  <MoreItem
+                    close={close}
+                    cli={`dock uptime update ${c.id} --outside --failures <n>`}
+                    onClick={() => setAdvanced(true)}
+                  >
+                    Advanced…
+                  </MoreItem>
+                  <MoreItem
+                    close={close}
+                    danger
+                    cli={cli}
+                    onClick={() => setConfirming(true)}
+                  >
+                    Remove check…
+                  </MoreItem>
+                </>
+              )}
+            </MoreMenu>
+          )}
+          {confirming && (
+            <Confirm
+              danger
+              action="Remove check"
+              title={`Remove the check of ${c.url}?`}
+              cli={cli}
+              pending={remove.isPending}
+              error={remove.error}
+              onConfirm={() =>
+                remove.mutate(c, { onSuccess: () => setConfirming(false) })
+              }
+              onCancel={() => {
+                remove.reset();
+                setConfirming(false);
+              }}
+            >
+              Dock stops probing it, and its history goes with it.
+              {c.used_by.length > 0 &&
+                ` These components no longer show it: ${usedBy(c)}.`}
+            </Confirm>
+          )}
+        </td>
+      </tr>
+      {advanced && (
+        <tr>
+          <td colSpan={10} className="whitespace-normal">
+            <AdvancedEdit
+              check={c}
+              update={update}
+              cli={`dock uptime update ${c.id} --outside`}
+              onClose={() => {
+                update.reset();
+                setAdvanced(false);
+              }}
+            />
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
@@ -240,6 +273,8 @@ function AddOutside({
   const [url, setUrl] = useState("");
   const [status, setStatus] = useState("200");
   const [intervalS, setIntervalS] = useState(60);
+  const [down, setDown] = useState<DownSettings>(defaultDown);
+  const [advanced, setAdvanced] = useState(false);
   // The form opens from Check a URL, so its first field takes the focus.
   const urlField = useRef<HTMLInputElement>(null);
   useEffect(() => urlField.current?.focus(), []);
@@ -247,66 +282,85 @@ function AddOutside({
   return (
     <form
       aria-label="Check a URL outside Dock"
-      className="flex flex-wrap items-end gap-2.5"
+      className="flex flex-col gap-1.5"
       onKeyDown={(e) => e.key === "Escape" && onCancel()}
       onSubmit={(e) => {
         e.preventDefault();
         add.mutate(
-          { url: typed, expect_status: status, interval_seconds: intervalS },
+          {
+            url: typed,
+            expect_status: status,
+            interval_seconds: intervalS,
+            ...down,
+          },
           { onSuccess: (c) => onAdded(c.id) },
         );
       }}
     >
-      <label className="flex flex-col gap-1">
-        <span className="text-xs text-sec">URL</span>
-        <input
-          ref={urlField}
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://status.example.com/"
-          className={`field w-[320px] max-w-full font-mono ${control}`}
-        />
-      </label>
-      <label
-        className="flex flex-col gap-1"
-        title="The answer that counts as up"
-      >
-        <span className="text-xs text-sec">Up when it answers</span>
-        <input
-          value={status}
-          onChange={(e) => setStatus(e.target.value.trim())}
-          list="outside-check-statuses"
-          className={`field w-[96px] font-mono ${control}`}
-        />
-      </label>
-      <label className="flex flex-col gap-1">
-        <span className="text-xs text-sec">Every</span>
-        <select
-          value={intervalS}
-          onChange={(e) => setIntervalS(Number(e.target.value))}
-          className={`field min-w-[96px] ${control}`}
+      <span className="flex flex-wrap items-end gap-2.5">
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-sec">URL</span>
+          <input
+            ref={urlField}
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://status.example.com/"
+            className={`field w-[320px] max-w-full font-mono ${control}`}
+          />
+        </label>
+        <label
+          className="flex flex-col gap-1"
+          title="The answer that counts as up"
         >
-          {outsideIntervals.map(([s, label]) => (
-            <option key={s} value={s}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <Act
-        primary
-        type="submit"
-        className={control}
-        cli={`dock uptime add ${typed ? shellArg(typed) : "<url>"} --outside --status ${shellArg(status)} --interval ${intervalS}s`}
-        disabled={!typed || add.isPending}
-        reason={typed ? undefined : "type a URL first"}
-      >
-        Check a URL
-      </Act>
-      <Button className={control} onClick={onCancel}>
-        Cancel
-      </Button>
-      <ErrorText error={add.error} />
+          <span className="text-xs text-sec">Up when it answers</span>
+          <input
+            value={status}
+            onChange={(e) => setStatus(e.target.value.trim())}
+            list="outside-check-statuses"
+            className={`field w-[96px] font-mono ${control}`}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-sec">Every</span>
+          <select
+            value={intervalS}
+            onChange={(e) => setIntervalS(Number(e.target.value))}
+            className={`field min-w-[96px] ${control}`}
+          >
+            {outsideIntervals.map(([s, label]) => (
+              <option key={s} value={s}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Act
+          primary
+          type="submit"
+          className={control}
+          cli={[
+            `dock uptime add ${typed ? shellArg(typed) : "<url>"} --outside --status ${shellArg(status)} --interval ${intervalS}s`,
+            ...downFlags(down),
+          ].join(" ")}
+          disabled={!typed || add.isPending}
+          reason={typed ? undefined : "type a URL first"}
+        >
+          Check a URL
+        </Act>
+        <Button className={control} onClick={onCancel}>
+          Cancel
+        </Button>
+        <button
+          type="button"
+          className="lnk self-center"
+          aria-expanded={advanced}
+          onClick={() => setAdvanced(!advanced)}
+        >
+          {advanced ? "▾" : "▸"} Advanced
+        </button>
+        <ErrorText error={add.error} />
+      </span>
+      {advanced && <DownFields value={down} onChange={setDown} />}
     </form>
   );
 }

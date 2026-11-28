@@ -29,13 +29,25 @@ type uptimeEntry struct {
 	accessKey []byte
 	interval  time.Duration
 	due       time.Time
+	// retry, when set, is when the check is probed again after a failure
+	// (retry_s after it), before it is due: a probe that doesn't move
+	// due and isn't counted in the statistics.
+	retry time.Time
 }
 
-// uptimeHeap orders checks by when they are due (container/heap).
+// next is when the entry is probed next: its retry, or when it is due.
+func (e *uptimeEntry) next() time.Time {
+	if !e.retry.IsZero() && e.retry.Before(e.due) {
+		return e.retry
+	}
+	return e.due
+}
+
+// uptimeHeap orders checks by when they are probed next (container/heap).
 type uptimeHeap []*uptimeEntry
 
 func (h uptimeHeap) Len() int           { return len(h) }
-func (h uptimeHeap) Less(i, j int) bool { return h[i].due.Before(h[j].due) }
+func (h uptimeHeap) Less(i, j int) bool { return h[i].next().Before(h[j].next()) }
 func (h uptimeHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
 func (h *uptimeHeap) Push(x any)        { *h = append(*h, x.(*uptimeEntry)) }
 func (h *uptimeHeap) Pop() any {
@@ -54,7 +66,10 @@ func (h *uptimeHeap) Pop() any {
 // once and 2 per organization, uptimeState.inFlight; past that it is
 // skipped that round) and is next due an interval after it was due,
 // so a slow probe doesn't drift its schedule; a check whose probe still
-// runs when it is due again is skipped that once.
+// runs when it is due again is skipped that once. A check whose probe
+// failed and isn't down yet is retried retry_s later (uptimeState.wake
+// hands the time over), on the same timer: retries exist only after a
+// failure, so a healthy install has no more wake-ups than before.
 func (c *Core) scheduleUptime() {
 	defer c.wg.Done()
 	// Server events matter only while there are checks to place, so the
@@ -80,9 +95,16 @@ func (c *Core) scheduleUptime() {
 			}
 		}
 		now := time.Now()
-		for len(h) > 0 && !h[0].due.After(now) {
+		for len(h) > 0 && !h[0].next().After(now) {
 			e := h[0]
-			c.startProbe(e, servers)
+			if e.next() != e.due {
+				e.retry = time.Time{}
+				c.startProbe(e, servers, false)
+				heap.Fix(&h, 0)
+				continue
+			}
+			e.retry = time.Time{} // the probe on the interval is the next try
+			c.startProbe(e, servers, true)
 			e.due = e.due.Add(e.interval)
 			if !e.due.After(now) {
 				// Probes were missed (the machine slept): keep the phase.
@@ -100,7 +122,7 @@ func (c *Core) scheduleUptime() {
 		var wake <-chan time.Time
 		var serverEvents <-chan LiveEvent
 		if len(h) > 0 {
-			timer.Reset(time.Until(h[0].due))
+			timer.Reset(time.Until(h[0].next()))
 			wake = timer.C
 			serverEvents = sub.ch
 		}
@@ -111,6 +133,9 @@ func (c *Core) scheduleUptime() {
 		case <-c.uptime.kick:
 			timer.Stop()
 			reload = true
+		case <-c.uptime.wake:
+			timer.Stop()
+			c.takeRetries(h)
 		case <-serverEvents:
 			sub.takeLagged()
 			timer.Stop()
@@ -118,6 +143,26 @@ func (c *Core) scheduleUptime() {
 		case <-wake:
 		}
 	}
+}
+
+// takeRetries sets the retries recorded since the last call
+// (uptimeState.retries) on h's entries and restores its order. A retry
+// not before the check is due anyway is dropped: that probe is the retry.
+func (c *Core) takeRetries(h uptimeHeap) {
+	u := &c.uptime
+	u.mu.Lock()
+	retries := u.retries
+	u.retries = nil
+	u.mu.Unlock()
+	if len(retries) == 0 {
+		return
+	}
+	for _, e := range h {
+		if t, ok := retries[e.chk.ID]; ok && t.Before(e.due) {
+			e.retry = t
+		}
+	}
+	heap.Init(&h)
 }
 
 // loadUptime reads the checks to probe and the servers, keeping the due
@@ -163,7 +208,7 @@ func (c *Core) loadUptime(ctx context.Context, old uptimeHeap, now time.Time) (u
 			}
 		}
 		if p, ok := prev[r.ID]; ok && p.interval == e.interval {
-			e.due = p.due
+			e.due, e.retry = p.due, p.retry
 		} else {
 			e.due = now.Add(uptimeSpread(r.ID, e.interval))
 		}
@@ -214,8 +259,8 @@ func uptimeSpread(id int64, interval time.Duration) time.Duration {
 }
 
 // startProbe probes a due check in the background, unless its previous
-// probe still runs.
-func (c *Core) startProbe(e *uptimeEntry, servers []store.Server) {
+// probe still runs; regular: on its interval, not a retry.
+func (c *Core) startProbe(e *uptimeEntry, servers []store.Server, regular bool) {
 	chk := e.chk
 	u := &c.uptime
 	u.mu.Lock()
@@ -232,7 +277,7 @@ func (c *Core) startProbe(e *uptimeEntry, servers []store.Server) {
 	u.mu.Unlock()
 	srv := c.uptimeProber(servers, chk.ID, chk.ServerID, e.access != "")
 	c.wg.Add(1)
-	c.goCaught("probing an uptime check", func() { c.runProbe(e, srv) })
+	c.goCaught("probing an uptime check", func() { c.runProbe(e, srv, servers, regular) })
 }
 
 // probeCookie is the session a probe of e's check carries through its
@@ -260,21 +305,37 @@ func (c *Core) probeCookie(e *uptimeEntry) (string, error) {
 // probe (it went offline since it was chosen), the control plane does.
 // For a protected domain (uptimeEntry.access) srv is the control plane's
 // own server and the probe carries a session: it never crosses the node
-// link.
-func (c *Core) runProbe(e *uptimeEntry, srv store.Server) {
+// link. A failure that would make the check down is first repeated from
+// a second server (uptimeConfirmer) when the check says so; if that one
+// passes, the failure was the prober's (a probe problem). A failure that
+// doesn't make it down yet asks for a retry once the probe is done.
+func (c *Core) runProbe(e *uptimeEntry, srv store.Server, servers []store.Server, regular bool) {
 	chk := e.chk
+	retry := false
 	defer c.wg.Done()
 	defer func() {
 		u := &c.uptime
 		u.mu.Lock()
 		if st := u.checks[chk.ID]; st != nil {
 			st.running = false
+			if retry {
+				if u.retries == nil {
+					u.retries = map[int64]time.Time{}
+				}
+				u.retries[chk.ID] = time.Now().Add(time.Duration(chk.RetryS) * u.second)
+			}
 		}
 		u.inFlight--
 		if u.orgInFlight[chk.OrgID]--; u.orgInFlight[chk.OrgID] <= 0 {
 			delete(u.orgInFlight, chk.OrgID)
 		}
 		u.mu.Unlock()
+		if retry {
+			select {
+			case u.wake <- struct{}{}:
+			default:
+			}
+		}
 	}()
 	timeout := time.Duration(chk.TimeoutMs) * time.Millisecond
 	req := node.ProbeRequest{URL: chk.Url, ExpectStatus: int(chk.ExpectStatus), Timeout: timeout}
@@ -289,11 +350,7 @@ func (c *Core) runProbe(e *uptimeEntry, srv store.Server) {
 	ctx, cancel := context.WithTimeout(c.ctx, timeout+30*time.Second)
 	defer cancel()
 	at := time.Now()
-	rt := c.connected(srv.ID)
-	if rt == nil {
-		rt = offlineRuntime{errf(apitypes.CodeServerOffline, "the server is offline")}
-	}
-	res, err := rt.Probe(ctx, req)
+	res, err := c.probeOn(ctx, srv, req)
 	prober := srv.Name
 	if err != nil && !srv.Local {
 		c.log.Warn("uptime: probe on another server failed; the control plane probes", "check", chk.ID, "server", srv.Name, "err", err)
@@ -307,7 +364,54 @@ func (c *Core) runProbe(e *uptimeEntry, srv store.Server) {
 		c.log.Warn("uptime: probe", "check", chk.ID, "err", err)
 		return
 	}
-	c.recordProbe(c.ctx, chk, prober, res, at)
+	slowFails(&res, chk.SlowMs)
+	if !res.Up && chk.Confirm && c.wouldGoDown(chk) {
+		if other, ok := c.uptimeConfirmer(servers, chk.ID, chk.ServerID, e.access != "", prober); ok {
+			again, err := c.probeOn(ctx, other, req)
+			if c.ctx.Err() != nil {
+				return
+			}
+			if err == nil {
+				slowFails(&again, chk.SlowMs)
+			}
+			if err == nil && again.Up {
+				c.recordProbe(c.ctx, chk, other.Name, again, at, regular, &overridden{server: prober, err: res.Error})
+				return
+			}
+		}
+	}
+	retry = c.recordProbe(c.ctx, chk, prober, res, at, regular, nil)
+}
+
+// probeOn probes on srv: in process for the control plane's own server,
+// over its node link for another.
+func (c *Core) probeOn(ctx context.Context, srv store.Server, req node.ProbeRequest) (node.ProbeResult, error) {
+	rt := c.connected(srv.ID)
+	if rt == nil {
+		rt = offlineRuntime{errf(apitypes.CodeServerOffline, "the server is offline")}
+	}
+	return rt.Probe(ctx, req)
+}
+
+// slowFails fails an answer slower than slowMs (0: slow counts as up).
+func slowFails(res *node.ProbeResult, slowMs int64) {
+	if slowMs > 0 && res.Up && res.Latency.Milliseconds() > slowMs {
+		res.Up = false
+		res.Error = fmt.Sprintf("answered in %d ms, slower than %d ms", res.Latency.Milliseconds(), slowMs)
+	}
+}
+
+// wouldGoDown reports whether one more failure makes chk down: it isn't
+// down, and its failures in a row are one short. A muted check (ADR
+// 0073) never goes down.
+func (c *Core) wouldGoDown(chk store.ListUptimeScheduleRow) bool {
+	if c.checkMuted(chk.ID, chk.ServiceID) {
+		return false
+	}
+	c.uptime.mu.Lock()
+	defer c.uptime.mu.Unlock()
+	st := c.uptime.checks[chk.ID]
+	return st != nil && st.state != apitypes.UptimeDown && st.failures+1 >= chk.Failures
 }
 
 // uptimeProber picks the server that probes a check: among the online
@@ -319,6 +423,18 @@ func (c *Core) runProbe(e *uptimeEntry, srv store.Server) {
 // of a protected domain (protected) is always the control plane's: the
 // session its probe carries is made there and stays there.
 func (c *Core) uptimeProber(servers []store.Server, checkID, envServer int64, protected bool) store.Server {
+	local, cands := c.probeCandidates(servers, envServer, protected)
+	if len(cands) == 0 {
+		return local
+	}
+	return cands[checkID%int64(len(cands))]
+}
+
+// probeCandidates are the servers that may probe a check (sorted by ID)
+// and the control plane's own: every online server other than the
+// environment's (envServer), remote ones on a protocol with the probe
+// op; none for a protected check (protected).
+func (c *Core) probeCandidates(servers []store.Server, envServer int64, protected bool) (store.Server, []store.Server) {
 	var local store.Server
 	cands := make([]store.Server, 0, len(servers))
 	for _, s := range servers {
@@ -334,10 +450,30 @@ func (c *Core) uptimeProber(servers []store.Server, checkID, envServer int64, pr
 			cands = append(cands, s)
 		}
 	}
+	return local, cands
+}
+
+// uptimeConfirmer picks the second server a failing check's probe is
+// repeated from before it is down ("Confirmed downtime"): not the one
+// that probed (prober, by name), the control plane first, else another
+// server that may probe, by the check's ID; the environment's own server
+// (envServer) only when there is no other, since from there a network
+// outage may not show. ok is false when there is none: a single server,
+// or a protected check, which only the control plane probes.
+func (c *Core) uptimeConfirmer(servers []store.Server, checkID, envServer int64, protected bool, prober string) (store.Server, bool) {
+	_, cands := c.probeCandidates(servers, 0, protected)
+	cands = slices.DeleteFunc(cands, func(s store.Server) bool { return s.Name == prober })
 	if len(cands) == 0 {
-		return local
+		return store.Server{}, false
 	}
-	return cands[checkID%int64(len(cands))]
+	others := slices.DeleteFunc(slices.Clone(cands), func(s store.Server) bool { return s.ID == envServer })
+	if len(others) > 0 {
+		cands = others
+	}
+	if i := slices.IndexFunc(cands, func(s store.Server) bool { return s.Local }); i >= 0 {
+		return cands[i], true
+	}
+	return cands[checkID%int64(len(cands))], true
 }
 
 // uptimeTick runs on the statistics tick while checks exist and rolls
@@ -408,7 +544,8 @@ func (c *Core) rollUptimeDays(ctx context.Context, now time.Time, hourEnd, rolle
 // rollUptime rolls every hour after rolledTo that ended at least a
 // minute before now (so probes timed in it have been recorded) into hour
 // rows, then trims minute rows past a day and hour rows past 30 days, in
-// one transaction. It returns the end of the last hour rolled, 0 when
+// one transaction, with the uptime events past their keep. It returns
+// the end of the last hour rolled, 0 when
 // none was due: then it does nothing, so it works at most once an hour.
 // With rolledTo 0 (the first tick after a start) it rolls the hours
 // minute rows still cover, which gives the same rows again.
@@ -427,6 +564,10 @@ func (c *Core) rollUptime(ctx context.Context, now time.Time, rolledTo int64) (i
 			}
 		}
 		if err := q.PruneUptimeStats(ctx, store.PruneUptimeStatsParams{Res: uptimeMinute, At: now.Unix() - uptimeKeepMinute}); err != nil {
+			return err
+		}
+		others, downs := now.Add(-uptimeKeepEvents).UTC(), now.Add(-uptimeKeepDay*time.Second).UTC()
+		if err := q.PruneUptimeEvents(ctx, store.PruneUptimeEventsParams{OthersBefore: &others, DownsBefore: &downs}); err != nil {
 			return err
 		}
 		return q.PruneUptimeStats(ctx, store.PruneUptimeStatsParams{Res: uptimeHour, At: now.Unix() - uptimeKeepHour})

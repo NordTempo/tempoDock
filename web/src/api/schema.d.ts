@@ -7578,13 +7578,30 @@ export interface components {
             code: string;
         };
         AddUptimeCheckRequest: {
+            /** @description Confirm from another server before down; default true */
+            confirm_elsewhere?: boolean;
             /** @description A status code, or 2xx or 3xx; default 200 */
             expect_status?: string;
+            /**
+             * Format: int64
+             * @description Failed probes in a row before down, 1 to 10; default 3
+             */
+            failures_before_down?: number;
             /**
              * Format: int64
              * @description 30 to 3600 (outside checks 60 to 3600); default 60
              */
             interval_seconds?: number;
+            /**
+             * Format: int64
+             * @description Seconds to the next probe after a failure, 10 to 60; default 20
+             */
+            retry_seconds?: number;
+            /**
+             * Format: int64
+             * @description Fail answers slower than this many ms; 0 counts slow answers as up (default)
+             */
+            slow_ms?: number;
             /**
              * Format: int64
              * @description 1 to 30, below the interval; default 10
@@ -12993,6 +13010,8 @@ export interface components {
         StatusDay: {
             /** @example 2026-11-10 */
             date: string;
+            /** Format: int64 */
+            down_minutes?: number;
             /** @enum {string} */
             impact?: "degraded" | "partial_outage" | "major_outage";
             incident?: string;
@@ -13627,13 +13646,35 @@ export interface components {
             data: components["schemas"]["DataTokenAccess"];
         };
         UpdateUptimeCheckRequest: {
+            /** @description Confirm from another server before down; default true */
+            confirm_elsewhere?: boolean;
             /** @description A status code, or 2xx or 3xx */
             expect_status?: string;
+            /**
+             * Format: int64
+             * @description Failed probes in a row before down, 1 to 10; default 3
+             */
+            failures_before_down?: number;
             /**
              * Format: int64
              * @description 30 to 3600, longer than the timeout
              */
             interval_seconds?: number;
+            /**
+             * Format: int64
+             * @description Seconds to the next probe after a failure, 10 to 60; default 20
+             */
+            retry_seconds?: number;
+            /**
+             * Format: int64
+             * @description Fail answers slower than this many ms; 0 counts slow answers as up (default)
+             */
+            slow_ms?: number;
+            /**
+             * Format: int64
+             * @description 1 to 30, below the interval
+             */
+            timeout_seconds?: number;
         };
         UptimeBucket: {
             /** Format: date-time */
@@ -13645,19 +13686,29 @@ export interface components {
         };
         UptimeCheck: {
             auto: boolean;
+            confirm_elsewhere: boolean;
+            confirm_from?: string;
+            confirm_unavailable?: string;
             /** Format: date-time */
             created_at: string;
             created_by: string;
             /** @example 200 */
             expect_status: string;
             /** Format: int64 */
+            failures_before_down: number;
+            history: components["schemas"]["UptimeEvent"][] | null;
+            /** Format: int64 */
             id: number;
             incidents: components["schemas"]["UptimeIncident"][] | null;
             /** Format: int64 */
             interval_seconds: number;
             last_probe?: components["schemas"]["UptimeProbe"];
+            /** Format: int64 */
+            retry_seconds: number;
             series: components["schemas"]["UptimeBucket"][] | null;
             server: string;
+            /** Format: int64 */
+            slow_ms: number;
             /** @enum {string} */
             state: "up" | "down" | "unknown";
             /** Format: int64 */
@@ -13674,6 +13725,19 @@ export interface components {
         UptimeCheckUse: {
             component: string;
             page: string;
+        };
+        UptimeEvent: {
+            /** Format: int64 */
+            count: number;
+            /** Format: date-time */
+            ended_at: string;
+            error?: string;
+            /** @enum {string} */
+            kind: "blip" | "probe_problem";
+            other?: string;
+            server: string;
+            /** Format: date-time */
+            started_at: string;
         };
         UptimeIncident: {
             /** Format: int64 */
@@ -13696,6 +13760,7 @@ export interface components {
             up: boolean;
         };
         UptimeUpdate: {
+            history?: boolean;
             /** Format: int64 */
             id: number;
             last_probe?: components["schemas"]["UptimeProbe"];

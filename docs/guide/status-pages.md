@@ -46,11 +46,13 @@ Organization admins make and change pages; every member sees them.
 | Idle | its environment is asleep: not counted as downtime |
 
 The page's headline is its worst component. The bars show 90 UTC days,
-coloured by what happened: green when every probe passed, amber when a
-probe failed but the site wasn't down, red when it was down (two failed
-probes in a row, which raise an alert) or an incident was an outage,
-blue for maintenance, gray without probes. Hover a day for its
-percentage. `dock status-page update acme --show-uptime=false` hides
+coloured by confirmed downtime (an uptime check down, which raises an
+alert; [blips and probe problems](domains.md#uptime-checks) never count):
+green without any, amber for under 5 minutes in the day or a degraded
+incident, red for 5 minutes or more or an incident that was an outage,
+blue for maintenance unless red, gray without probes. Hover a day for its
+percentage and minutes down; the percentages are the share of the time
+not down. `dock status-page update acme --show-uptime=false` hides
 the percentages; the colours stay.
 
 A component added with `--manual` reads operational whatever its
@@ -73,8 +75,9 @@ component saves. Organization admins add them. Only public sites on
 ports 80 and 443, probed every 60 s or more; they count toward the
 organization's 50 uptime checks.
 
-An outside check that fails twice in a row raises an `uptime_down` alert
-to your organization's alert channels, whether or not a page shows it.
+An outside check is down by the same rules as a service's (3 failures in
+a row by default, retried and confirmed from a second server), and then
+raises an `uptime_down` alert to your organization's alert channels, whether or not a page shows it.
 Removing the check takes it off every component that shows it; Dock asks
 first and names them.
 

@@ -64,7 +64,9 @@ const (
 	// AlertAccessRequest: a token asks to change a locked environment
 	// (ADR 0044); deciding or expiring the request resolves it.
 	AlertAccessRequest AlertKind = "access_request"
-	// AlertUptimeDown: an uptime check failed twice in a row (ADR 0055).
+	// AlertUptimeDown: an uptime check failed its failures_before_down
+	// times in a row, confirmed from a second server when it may be (ADR
+	// 0055).
 	// Its next successful probe resolves it.
 	AlertUptimeDown AlertKind = "uptime_down"
 	// AlertMemory: a server's memory has stayed fuller than [alerts]

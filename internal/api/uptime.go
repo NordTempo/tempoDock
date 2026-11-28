@@ -25,7 +25,7 @@ func registerUptime(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "add-uptime-check", Method: http.MethodPost, Path: servicePathT + "/uptime-checks",
 		Summary:     "Add an uptime check",
-		Description: "A URL on one of the service's domains, probed with GET from another server (the control plane when there is none). Two failed probes in a row open an uptime_down alert. At most 10 per service. Scope: admin.",
+		Description: "A URL on one of the service's domains, probed with GET from another server (the control plane when there is none). After a failure it is retried; failures_before_down failures in a row (default 3, the last repeated from a second server when there is one) open an uptime_down alert. At most 10 per service. Scope: admin.",
 		Tags:        tags, DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
@@ -44,7 +44,7 @@ func registerUptime(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "update-uptime-check", Method: http.MethodPatch, Path: servicePathT + "/uptime-checks/{id}",
 		Summary:     "Change an uptime check",
-		Description: "Its interval or expected status, in place: the history stays and the new schedule applies at once. Scope: admin.",
+		Description: "Its interval, expected status, timeout or when it is down (failures_before_down, retry_seconds, slow_ms, confirm_elsewhere), in place: the history stays and the new settings apply at once. Scope: admin.",
 		Tags:        tags,
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
@@ -74,7 +74,7 @@ func registerUptime(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "add-outside-uptime-check", Method: http.MethodPost, Path: Prefix + "/outside-uptime-checks",
 		Summary:     "Add an outside uptime check",
-		Description: "A URL of a public site outside Dock (ports 80 and 443), probed with GET from one of the servers every 60 seconds or more. Two failed probes in a row open an uptime_down alert to the organization's channels, whether or not a status page shows it. Counts toward the organization's 50 checks. Organization admins.",
+		Description: "A URL of a public site outside Dock (ports 80 and 443), probed with GET from one of the servers every 60 seconds or more. failures_before_down failures in a row (default 3, retried and confirmed as for a service's check) open an uptime_down alert to the organization's channels, whether or not a status page shows it. Counts toward the organization's 50 checks. Organization admins.",
 		Tags:        tags, DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Body apitypes.AddUptimeCheckRequest
@@ -84,7 +84,7 @@ func registerUptime(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "update-outside-uptime-check", Method: http.MethodPatch, Path: Prefix + "/outside-uptime-checks/{id}",
 		Summary:     "Change an outside uptime check",
-		Description: "Its interval (60 to 3600 seconds) or expected status, in place. Organization admins.",
+		Description: "Its interval (60 to 3600 seconds), expected status, timeout or when it is down, in place. Organization admins.",
 		Tags:        tags,
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ID   int64 `path:"id"`
