@@ -133,6 +133,9 @@ type checkState struct {
 	// blip and problem are the check's last blip and probe problem
 	// recorded, for uptimeEventMerge.
 	blip, problem lastEvent
+	// endPending: ending the check's down failed to write, so the next
+	// success tries again.
+	endPending bool
 }
 
 // lastEvent is a recorded uptime event: its row and when it ended.
@@ -568,26 +571,48 @@ func (c *Core) UpdateUptimeCheck(ctx context.Context, a Actor, ref ServiceRef, i
 	if err != nil {
 		return apitypes.UptimeCheck{}, err
 	}
-	row, err := c.store.GetUptimeCheck(ctx, id)
-	if store.IsNotFound(err) || (err == nil && !ofService(row, ss)) {
-		return apitypes.UptimeCheck{}, notFound("uptime check %d not found on service %s; `dock uptime list` lists them", id, ss)
-	}
-	if err != nil {
-		return apitypes.UptimeCheck{}, err
-	}
-	params, err := checkUpdate(row, req, uptimeMinInterval)
-	if err != nil {
-		return apitypes.UptimeCheck{}, err
-	}
-	if params == uptimeSettingsOf(row) {
+	missing := notFound("uptime check %d not found on service %s; `dock uptime list` lists them", id, ss)
+	row, params, changed, err := c.updateCheck(ctx, id, req, uptimeMinInterval, func(r store.UptimeCheck) bool { return ofService(r, ss) }, missing)
+	if err != nil || !changed {
+		if err != nil {
+			return apitypes.UptimeCheck{}, err
+		}
 		return c.uptimeCheck(ctx, ss, a.Operator, id)
-	}
-	if _, err := c.store.UpdateUptimeCheck(ctx, params); err != nil {
-		return apitypes.UptimeCheck{}, err
 	}
 	c.audit(ctx, a, "uptime.update", &ss.project, &ss.env, ss.String(), fmt.Sprintf("changed uptime check %d of %s to %s", id, row.Url, checkSummary(params)))
 	c.kickUptime()
 	return c.uptimeCheck(ctx, ss, a.Operator, id)
+}
+
+// updateCheck changes check id by req (checkUpdate, an interval of at
+// least floor) in one transaction, read and write, so two changes at
+// once never undo each other. mine says whether the row is the caller's;
+// missing is the error when it isn't, or is gone. It returns the row as
+// it was, the settings and whether they changed.
+func (c *Core) updateCheck(ctx context.Context, id int64, req apitypes.UpdateUptimeCheckRequest, floor time.Duration,
+	mine func(store.UptimeCheck) bool, missing error) (store.UptimeCheck, uptimeSettings, bool, error) {
+	var row store.UptimeCheck
+	var params uptimeSettings
+	changed := false
+	err := c.store.Tx(ctx, func(q *store.Queries) error {
+		var err error
+		row, err = q.GetUptimeCheck(ctx, id)
+		if store.IsNotFound(err) || (err == nil && !mine(row)) {
+			return missing
+		}
+		if err != nil {
+			return err
+		}
+		if params, err = checkUpdate(row, req, floor); err != nil {
+			return err
+		}
+		if changed = params != uptimeSettingsOf(row); !changed {
+			return nil
+		}
+		_, err = q.UpdateUptimeCheck(ctx, params)
+		return err
+	})
+	return row, params, changed, err
 }
 
 // ofService reports whether r is one of ss's checks.
@@ -742,11 +767,8 @@ func (c *Core) checkResults(ctx context.Context, rows []store.UptimeCheck, envSe
 			if e.CheckID != r.ID {
 				continue
 			}
-			ev := apitypes.UptimeEvent{Kind: apitypes.UptimeEventKind(e.Kind), StartedAt: e.StartedAt, Count: int(e.Count),
+			ev := apitypes.UptimeEvent{Kind: apitypes.UptimeEventKind(e.Kind), StartedAt: e.StartedAt, EndedAt: e.EndedAt, Count: int(e.Count),
 				Error: e.Error, Server: c.serverLabel(e.Server, operator)}
-			if e.EndedAt != nil {
-				ev.EndedAt = *e.EndedAt
-			}
 			if e.Other != "" {
 				ev.Other = c.serverLabel(e.Other, operator)
 			}
@@ -948,11 +970,15 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 	}
 	step, held, heldLatency, run := st.step(res.Up, regular, at, res.Latency.Milliseconds(), chk.Failures)
 	since, failedOn, lastErr := st.since, st.failedOn, st.lastErr
+	endDown := res.Up && (before != apitypes.UptimeUp || st.endPending)
+	if endDown {
+		st.endPending = false
+	}
 	u.mu.Unlock()
 
-	if !muted && step != stepFailing { // a failing probe is held (step)
+	if step != stepFailing { // a failing probe is held (step)
 		var up, total, latency int64
-		if regular {
+		if regular && !muted { // a muted probe isn't counted; held ones are
 			total, latency = 1, res.Latency.Milliseconds()
 			if res.Up {
 				up = 1
@@ -968,11 +994,14 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 	history := false
 	switch step {
 	case stepUp, stepBlip, stepRecovered:
-		if before != apitypes.UptimeUp {
+		if endDown {
 			// Down, or unknown after a restart while a down was open.
-			end := at.UTC()
-			if err := c.store.EndUptimeDowns(ctx, store.EndUptimeDownsParams{CheckID: chk.ID, EndedAt: &end}); err != nil {
-				c.log.Warn("uptime: end a down", "check", chk.ID, "err", err)
+			if !c.endUptimeDowns(ctx, []int64{chk.ID}, at) {
+				u.mu.Lock()
+				if st := u.checks[chk.ID]; st != nil {
+					st.endPending = true
+				}
+				u.mu.Unlock()
 			}
 		}
 		// Through the alert engine, like every alert: its channels get the
@@ -991,19 +1020,34 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 		}
 	case stepFailing:
 		return true
-	case stepDown:
+	case stepDown, stepStillDown:
+		// Again while down, so a down whose first write failed is still
+		// recorded, from its first failure (one open per check: a no-op
+		// once it is).
 		err := c.store.OpenUptimeDown(ctx, store.OpenUptimeDownParams{CheckID: chk.ID, StartedAt: since.UTC(), Error: res.Error, Server: server})
 		if err != nil {
 			c.log.Warn("uptime: record a down", "check", chk.ID, "err", err)
 		}
-		c.signalAlert(ctx, uptimeDown(chk, c.serverLabel(server, false), res.Error, since))
-	case stepStillDown:
 		c.signalAlert(ctx, uptimeDown(chk, c.serverLabel(server, false), res.Error, since))
 	}
 	if state := c.checkState(chk.ID); state != before || history {
 		c.publishUptime(chk, state, probe, history)
 	}
 	return false
+}
+
+// endUptimeDowns ends the open downs of checks at t: each answered
+// again, or isn't probed any more (archived, asleep). It reports whether
+// every write went through; failures are logged.
+func (c *Core) endUptimeDowns(ctx context.Context, ids []int64, t time.Time) bool {
+	end, ok := t.UTC(), true
+	for _, id := range ids {
+		if err := c.store.EndUptimeDowns(ctx, store.EndUptimeDownsParams{CheckID: id, EndedAt: &end}); err != nil {
+			c.log.Warn("uptime: end a down", "check", id, "err", err)
+			ok = false
+		}
+	}
+	return ok
 }
 
 // addUptimeProbes adds probes to a check's row of the current minute:

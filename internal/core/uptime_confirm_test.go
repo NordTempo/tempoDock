@@ -74,6 +74,28 @@ func (h *harness) uptimeCounted(checkID int64) (up, total int64) {
 	return up, total
 }
 
+// Archiving a service stops its checks' downtime from counting: the
+// open down ends, as the scheduler stops probing it.
+func TestUptimeArchiveEndsDown(t *testing.T) {
+	h := newHarness(t)
+	h.fastUptime()
+	web := h.uptimeService()
+	const url = "https://shop.example.com/"
+	h.rt.SetProbe(url, node.ProbeResult{Status: 502, Error: "answered 502, expected 200"})
+	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: url, CheckSettings: apitypes.CheckSettings{RetrySeconds: 10}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.openAlert(uptimeKey(chk.ID), true)
+	if _, err := h.c.ArchiveService(h.ctx, testSystem, web); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the down to end", func() bool {
+		d := h.uptimeEvents(chk.ID, "down")
+		return len(d) == 1 && d[0].EndedAt != nil
+	})
+}
+
 // After a failure the scheduler retries retry_s later rather than an
 // interval later, and the third failure makes the check down: an alert
 // and a down event from the first failure. Retries don't count in the
@@ -84,8 +106,9 @@ func TestUptimeRetriesUntilDown(t *testing.T) {
 	web := h.uptimeService()
 	const url = "https://shop.example.com/health"
 	h.rt.SetProbe(url, node.ProbeResult{Status: 502, Error: "answered 502, expected 200"})
-	// Probed every 900 ms, retried every 10 ms.
-	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: url, IntervalSeconds: 900,
+	// Probed every 3.6 s, retried every 10 ms: the three probes come
+	// long before the next one on the interval, which would be counted.
+	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: url, IntervalSeconds: 3600,
 		CheckSettings: apitypes.CheckSettings{RetrySeconds: 10}})
 	if err != nil {
 		t.Fatal(err)

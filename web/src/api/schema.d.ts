@@ -13730,10 +13730,10 @@ export interface components {
             /** Format: int64 */
             count: number;
             /** Format: date-time */
-            ended_at: string;
+            ended_at?: string;
             error?: string;
             /** @enum {string} */
-            kind: "blip" | "probe_problem";
+            kind: "down" | "blip" | "probe_problem";
             other?: string;
             server: string;
             /** Format: date-time */

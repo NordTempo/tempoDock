@@ -199,18 +199,15 @@ func (c *Core) loadOutsideCheck(ctx context.Context, a Actor, id int64, action s
 // UpdateOutsideUptimeCheck changes an outside check's settings in
 // place, keeping its history. Organization admins.
 func (c *Core) UpdateOutsideUptimeCheck(ctx context.Context, a Actor, id int64, req apitypes.UpdateUptimeCheckRequest) (apitypes.UptimeCheck, error) {
-	row, err := c.loadOutsideCheck(ctx, a, id, "changing an outside uptime check")
+	if err := a.requireUnlimited(apitypes.ScopeAdmin, "changing an outside uptime check"); err != nil {
+		return apitypes.UptimeCheck{}, err
+	}
+	row, params, changed, err := c.updateCheck(ctx, id, req, uptimeOutsideMinInterval,
+		func(r store.UptimeCheck) bool { return r.OrgID != nil && *r.OrgID == a.OrgID }, outsideNotFound(id))
 	if err != nil {
 		return apitypes.UptimeCheck{}, err
 	}
-	params, err := checkUpdate(row, req, uptimeOutsideMinInterval)
-	if err != nil {
-		return apitypes.UptimeCheck{}, err
-	}
-	if params != uptimeSettingsOf(row) {
-		if _, err := c.store.UpdateUptimeCheck(ctx, params); err != nil {
-			return apitypes.UptimeCheck{}, err
-		}
+	if changed {
 		c.audit(ctx, a, "uptime.update", nil, nil, outsideTarget,
 			fmt.Sprintf("changed outside uptime check %d of %s to %s", id, row.Url, checkSummary(params)))
 		c.kickUptime()

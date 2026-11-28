@@ -3,7 +3,7 @@ import type { components } from "../../api/schema";
 import { clock, day, elapsed } from "../../ui/format";
 import { Act, Button, Check, ErrorText } from "../../ui/kit";
 import { Saved } from "../create/form";
-import { type DownSettings, downFlags } from "./data";
+import { type DownSettings, downFlags, downOf } from "./data";
 
 // When an uptime check counts as down (ADR 0055, "Confirmed downtime"):
 // its Advanced settings, for a service's checks and outside checks alike,
@@ -12,15 +12,6 @@ import { type DownSettings, downFlags } from "./data";
 type Schema = components["schemas"];
 type UptimeCheck = Schema["UptimeCheck"];
 type Patch = Schema["UpdateUptimeCheckRequest"];
-
-/** A check's current settings. */
-const downOf = (c: UptimeCheck): DownSettings => ({
-  timeout_seconds: c.timeout_seconds,
-  failures_before_down: c.failures_before_down,
-  retry_seconds: c.retry_seconds,
-  slow_ms: c.slow_ms,
-  confirm_elsewhere: c.confirm_elsewhere,
-});
 
 const label = "flex flex-col gap-1";
 const control = "h-[34px]";
@@ -150,7 +141,10 @@ export function AdvancedEdit({
   cli: string;
   onClose: () => void;
 }) {
-  const saved = downOf(c);
+  // What the form started from: the check when it opened, or as last
+  // saved here. Only fields changed since go in the patch, so a change
+  // made elsewhere meanwhile (the CLI, another tab) isn't undone.
+  const [saved, setSaved] = useState(() => downOf(c));
   const [draft, setDraft] = useState(saved);
   const flags = downFlags(draft, saved);
   const patch: Patch = {};
@@ -170,7 +164,11 @@ export function AdvancedEdit({
       onKeyDown={(e) => e.key === "Escape" && onClose()}
       onSubmit={(e) => {
         e.preventDefault();
-        if (flags.length) update.mutate({ id: c.id, ...patch });
+        if (flags.length)
+          update.mutate(
+            { id: c.id, ...patch },
+            { onSuccess: () => setSaved(draft) },
+          );
       }}
     >
       <span className="text-mut">
@@ -221,48 +219,50 @@ type Row = {
 };
 
 /**
- * A check's or checks' history, newest first: incidents (confirmed
- * downs), blips and probe problems, the latter labelled as not counted.
+ * A check's or checks' history, newest first: downs (from the first
+ * failure until it answered again), blips and probe problems, the latter
+ * labelled as not counted.
  */
 export function CheckHistory({
   checks,
   limit = 8,
 }: {
-  checks: Pick<UptimeCheck, "url" | "incidents" | "history">[];
+  checks: Pick<UptimeCheck, "url" | "history">[];
   limit?: number;
 }) {
-  const rows: Row[] = checks.flatMap((c) => [
-    ...(c.incidents ?? []).map(
-      (i): Row => ({
-        key: `i${i.alert_id}`,
-        at: i.opened_at,
-        url: c.url,
-        what: "down",
-        span: i.resolved_at
-          ? elapsed(Date.parse(i.resolved_at) - Date.parse(i.opened_at))
-          : "ongoing",
-        tone: "fail",
-        detail: i.message,
-      }),
-    ),
-    ...(c.history ?? []).map(
-      (e): Row => ({
-        key: `e${c.url}${e.started_at}${e.kind}`,
+  const rows: Row[] = checks.flatMap((c) =>
+    (c.history ?? []).map((e): Row => {
+      const span = e.ended_at
+        ? elapsed(Date.parse(e.ended_at) - Date.parse(e.started_at))
+        : "ongoing";
+      const times = e.count > 1 ? ` ×${e.count}` : "";
+      const err = e.error ? `${e.error}. ` : "";
+      const base = {
+        key: `${c.url}${e.started_at}${e.kind}`,
         at: e.started_at,
         url: c.url,
-        what:
-          e.kind === "blip"
-            ? `blip${e.count > 1 ? ` ×${e.count}` : ""}`
-            : `probe problem on ${e.server}${e.count > 1 ? ` ×${e.count}` : ""}`,
-        span: elapsed(Date.parse(e.ended_at) - Date.parse(e.started_at)),
-        tone: e.kind === "blip" ? "warn" : "mut",
-        detail:
-          e.kind === "blip"
-            ? `${e.error ? `${e.error}. ` : ""}Not counted: it answered before it was down.`
-            : `${e.error ? `${e.error}. ` : ""}${e.other ?? "Another server"} reached it, so it was the prober's side. Not counted.`,
-      }),
-    ),
-  ]);
+        span,
+      };
+      switch (e.kind) {
+        case "down":
+          return { ...base, what: "down", tone: "fail", detail: e.error };
+        case "blip":
+          return {
+            ...base,
+            what: `blip${times}`,
+            tone: "warn",
+            detail: `${err}Not counted: it answered before it was down.`,
+          };
+        default:
+          return {
+            ...base,
+            what: `probe problem on ${e.server}${times}`,
+            tone: "mut",
+            detail: `${err}${e.other ?? "Another server"} reached it, so it was the prober's side. Not counted.`,
+          };
+      }
+    }),
+  );
   rows.sort((a, b) => b.at.localeCompare(a.at));
   if (rows.length === 0) return null;
   const many = new Set(checks.map((c) => c.url)).size > 1;

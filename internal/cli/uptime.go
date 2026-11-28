@@ -118,6 +118,9 @@ func printUptimeHistory(g *globals, checks []apitypes.UptimeCheck) {
 	var lines []line
 	for _, c := range checks {
 		for _, e := range c.History {
+			if e.Kind == apitypes.UptimeDownEvent || e.EndedAt == nil {
+				continue // downs are incidents, above
+			}
 			what := "blip"
 			if e.Kind == apitypes.UptimeProbeProblem {
 				what = "probe problem from " + e.Server + " (" + e.Other + " reached it)"
@@ -128,7 +131,7 @@ func printUptimeHistory(g *globals, checks []apitypes.UptimeCheck) {
 			if e.Error != "" {
 				what += ": " + e.Error
 			}
-			lines = append(lines, line{e.EndedAt, fmt.Sprintf("  %s  %s  %s", ago(e.EndedAt), c.URL, what)})
+			lines = append(lines, line{*e.EndedAt, fmt.Sprintf("  %s  %s  %s", ago(*e.EndedAt), c.URL, what)})
 		}
 	}
 	if len(lines) == 0 {
@@ -222,10 +225,18 @@ func (d *downFlags) settings(cmd *cobra.Command, all bool) (apitypes.CheckSettin
 	if d.retry%time.Second != 0 || d.slow%time.Millisecond != 0 {
 		return s, &output.Error{Exit: output.ExitUsage, Message: "--retry is whole seconds and --slow whole milliseconds", Hint: "For example --retry 30s --slow 800ms."}
 	}
+	// The API reads 0 as "the default" or "unchanged": a 0 given here
+	// would be taken silently, so it is refused like any other bad value.
 	if set("failures") {
+		if d.failures < 1 || d.failures > 10 {
+			return s, &output.Error{Exit: output.ExitUsage, Message: fmt.Sprintf("--failures must be 1 to 10, not %d", d.failures), Hint: "For example --failures 3."}
+		}
 		s.FailuresBeforeDown = d.failures
 	}
 	if set("retry") {
+		if d.retry < 10*time.Second || d.retry > time.Minute {
+			return s, &output.Error{Exit: output.ExitUsage, Message: fmt.Sprintf("--retry must be 10s to 60s, not %s", d.retry), Hint: "For example --retry 20s."}
+		}
 		s.RetrySeconds = int(d.retry / time.Second)
 	}
 	if set("slow") {

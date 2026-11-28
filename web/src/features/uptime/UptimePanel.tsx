@@ -23,6 +23,8 @@ import {
   addCli,
   type DownSettings,
   defaultDown,
+  downFlags,
+  downOf,
   type NewUptimeCheck,
   type UptimeCheck,
   uptimeChecks,
@@ -677,13 +679,17 @@ function AddCheck({
   };
   const existing =
     req.url === "" ? [] : checks.filter((c) => sameUrl(c.url, req.url));
+  // The same URL, status, interval and down settings: nothing to add.
   const repeat = existing.some(
     (c) =>
       c.expect_status === req.expect_status &&
-      c.interval_seconds === req.interval_seconds,
+      c.interval_seconds === req.interval_seconds &&
+      downFlags(down, downOf(c)).length === 0,
   );
-  // The check the warning offers to change instead of adding a second.
+  // The check the warning offers to change instead of adding a second,
+  // and the down settings that would change on it.
   const first = existing[0];
+  const downChange = first ? downFlags(down, downOf(first)) : [];
   const update = useUpdateUptimeCheck(ref);
   return (
     <form
@@ -793,13 +799,14 @@ function AddCheck({
               small
               primary
               disabled={update.isPending}
-              title={`dock uptime update ${first.id} --interval ${intervalS}s --status ${status} -s ${ref.service} -e ${ref.environment}`}
+              title={`dock uptime update ${first.id} --interval ${intervalS}s --status ${status} ${downChange.join(" ")}${downChange.length ? " " : ""}-s ${ref.service} -e ${ref.environment}`}
               onClick={() =>
                 update.mutate(
                   {
                     id: first.id,
                     interval_seconds: intervalS,
                     expect_status: status,
+                    ...down,
                   },
                   {
                     onSuccess: () => {
@@ -814,6 +821,7 @@ function AddCheck({
             >
               Change the existing check to every {every(intervalS)}
               {status !== first.expect_status ? `, expects ${status}` : ""}
+              {downChange.length ? ", with these Advanced settings" : ""}
             </Button>
           )}
           <ErrorText error={update.error} />

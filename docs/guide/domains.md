@@ -295,9 +295,9 @@ this, **Check all domains** in its Settings › Health and uptime (or
   probe problems are in the check's history (the Uptime section's
   History, `dock uptime list`), never in its uptime percentages, on
   status pages or in alerts.
-- A slow answer counts as up unless you set `--slow` (a number of
-  milliseconds below the timeout): then a slower answer is a failure. An
-  answer past the timeout always is.
+- A slow answer counts as up unless you set `--slow` (a duration below
+  the timeout, such as `800ms` or `2s`; `0` turns it off): then a slower
+  answer is a failure. An answer past the timeout always is.
 - Interval 30 seconds to 1 hour (default 1 minute); timeout 1 to 30 seconds
   and below the interval (default 10 s); at most 10 checks per service.
   In the UI, the failures, retry interval, timeout, slow rule and

@@ -21463,6 +21463,7 @@
           },
           "kind": {
             "enum": [
+              "down",
               "blip",
               "probe_problem"
             ],
@@ -21482,7 +21483,6 @@
         "required": [
           "kind",
           "started_at",
-          "ended_at",
           "count",
           "server"
         ],

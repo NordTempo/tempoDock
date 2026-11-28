@@ -169,8 +169,8 @@ func (c *Core) takeRetries(h uptimeHeap) {
 // times of checks in old whose interval didn't change. A new check is
 // first due within its first interval, spread by its ID, so checks added
 // together (or every check, after a restart) don't fire together. The
-// state of checks that went is dropped and their open alerts resolved.
-// Three queries however many checks.
+// state of checks that went is dropped, and their open alerts and downs
+// end. Three queries however many checks, and a write per check gone.
 func (c *Core) loadUptime(ctx context.Context, old uptimeHeap, now time.Time) (uptimeHeap, []store.Server, error) {
 	rows, err := c.store.ListUptimeSchedule(ctx)
 	if err != nil {
@@ -218,10 +218,12 @@ func (c *Core) loadUptime(ctx context.Context, old uptimeHeap, now time.Time) (u
 	heap.Init(&h)
 
 	u := &c.uptime
+	var gone []int64
 	u.mu.Lock()
 	for id := range u.checks {
 		if !live[id] {
 			delete(u.checks, id)
+			gone = append(gone, id)
 		}
 	}
 	for _, e := range h {
@@ -240,12 +242,18 @@ func (c *Core) loadUptime(ctx context.Context, old uptimeHeap, now time.Time) (u
 		id, err := strconv.ParseInt(strings.TrimPrefix(key, "uptime:"), 10, 64)
 		if a.Kind == string(apitypes.AlertUptimeDown) && (err != nil || !live[id]) {
 			stale = append(stale, key)
+			if err == nil {
+				gone = append(gone, id)
+			}
 		}
 	}
 	c.alerts.mu.Unlock()
 	for _, key := range stale {
 		c.signalAlert(ctx, alertSignal{Key: key, Resolve: true, Gone: true})
 	}
+	// A check no longer probed (its service archived) isn't down from
+	// now on: status pages stop counting its open down.
+	c.endUptimeDowns(ctx, gone, now)
 	return h, servers, nil
 }
 

@@ -41,6 +41,15 @@ export const defaultDown: DownSettings = {
   confirm_elsewhere: true,
 };
 
+/** A check's current down settings. */
+export const downOf = (c: DownSettings): DownSettings => ({
+  timeout_seconds: c.timeout_seconds,
+  failures_before_down: c.failures_before_down,
+  retry_seconds: c.retry_seconds,
+  slow_ms: c.slow_ms,
+  confirm_elsewhere: c.confirm_elsewhere,
+});
+
 /** The CLI flags for settings that differ from base. */
 export function downFlags(s: DownSettings, base: DownSettings = defaultDown) {
   return [

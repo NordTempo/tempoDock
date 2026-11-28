@@ -298,10 +298,11 @@ func (q *Queries) ListOutsideUptimeChecks(ctx context.Context, orgID int64) ([]U
 
 const listOutsideUptimeEvents = `-- name: ListOutsideUptimeEvents :many
 SELECT ev.id, ev.check_id, ev.kind, ev.started_at, ev.ended_at, ev.count, ev.error, ev.server, ev.other FROM uptime_checks AS c
-CROSS JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind IN ('blip', 'probe_problem')
+CROSS JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind IN ('down', 'blip', 'probe_problem')
 WHERE c.org_id = +CAST(?1 AS INTEGER)
-  AND (SELECT count(*) FROM uptime_events AS newer WHERE newer.check_id = ev.check_id
-    AND newer.kind IN ('blip', 'probe_problem') AND newer.started_at > ev.started_at) < CAST(?2 AS INTEGER)
+  AND (SELECT 1 FROM uptime_events AS newer WHERE newer.check_id = ev.check_id
+    AND newer.kind IN ('down', 'blip', 'probe_problem') AND newer.started_at > ev.started_at
+    LIMIT 1 OFFSET CAST(?2 AS INTEGER) - 1) IS NULL
 `
 
 type ListOutsideUptimeEventsParams struct {
@@ -528,10 +529,11 @@ func (q *Queries) ListServiceUptimeChecks(ctx context.Context, serviceID int64) 
 
 const listUptimeEvents = `-- name: ListUptimeEvents :many
 SELECT ev.id, ev.check_id, ev.kind, ev.started_at, ev.ended_at, ev.count, ev.error, ev.server, ev.other FROM uptime_checks AS c
-CROSS JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind IN ('blip', 'probe_problem')
+CROSS JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind IN ('down', 'blip', 'probe_problem')
 WHERE c.service_id = +CAST(?1 AS INTEGER)
-  AND (SELECT count(*) FROM uptime_events AS newer WHERE newer.check_id = ev.check_id
-    AND newer.kind IN ('blip', 'probe_problem') AND newer.started_at > ev.started_at) < CAST(?2 AS INTEGER)
+  AND (SELECT 1 FROM uptime_events AS newer WHERE newer.check_id = ev.check_id
+    AND newer.kind IN ('down', 'blip', 'probe_problem') AND newer.started_at > ev.started_at
+    LIMIT 1 OFFSET CAST(?2 AS INTEGER) - 1) IS NULL
 `
 
 type ListUptimeEventsParams struct {
@@ -539,9 +541,10 @@ type ListUptimeEventsParams struct {
 	PerCheck  int64
 }
 
-// The newest per_check blips and probe problems of each of a service's
-// checks, in no order (sorted by the caller). Newer ones of a check are
-// counted through uptime_events_check.
+// The newest per_check events (downs, blips, probe problems) of each of
+// a service's checks, in no order (sorted by the caller): those with no
+// per_check-th newer one, looked for through uptime_events_check, which
+// reads at most per_check rows each.
 func (q *Queries) ListUptimeEvents(ctx context.Context, arg ListUptimeEventsParams) ([]UptimeEvent, error) {
 	rows, err := q.db.QueryContext(ctx, listUptimeEvents, arg.ServiceID, arg.PerCheck)
 	if err != nil {

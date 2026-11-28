@@ -111,8 +111,9 @@ type UptimeCheck struct {
 	// Incidents are the check's newest uptime_down alerts, newest first
 	// (at most 5).
 	Incidents []UptimeIncident `json:"incidents"`
-	// History is the check's newest blips and probe problems, newest
-	// first (at most 10): failures that never made it down.
+	// History is the check's newest downs, blips and probe problems,
+	// newest first (at most 10): a down from its first failure until it
+	// answered again, and the failures that never made it down.
 	History []UptimeEvent `json:"history"`
 	// UsedBy, for an outside check, is the status page components that
 	// show it, by page and name. Removing the check drops it from
@@ -157,22 +158,26 @@ type UptimeIncident struct {
 // UptimeEventKind is what an UptimeEvent was.
 type UptimeEventKind string
 
-// Uptime event kinds. A blip: failed probes that stopped before the
-// check was down. A probe problem: the probes failed until a second
-// server's passed, so the failure was the prober's side, not the site's.
+// Uptime event kinds. A down: confirmed downtime, the only kind that
+// counts. A blip: failed probes that stopped before the check was down.
+// A probe problem: the probes failed until a second server's passed, so
+// the failure was the prober's side, not the site's.
 const (
+	UptimeDownEvent    UptimeEventKind = "down"
 	UptimeBlip         UptimeEventKind = "blip"
 	UptimeProbeProblem UptimeEventKind = "probe_problem"
 )
 
-// UptimeEvent is failures of a check that never counted as down. Ones
-// close together are one event (Count).
+// UptimeEvent is a check's down, or failures of it that never counted
+// as down; blips and probe problems close together are one event
+// (Count).
 type UptimeEvent struct {
-	Kind      UptimeEventKind `json:"kind" enum:"blip,probe_problem"`
+	Kind      UptimeEventKind `json:"kind" enum:"down,blip,probe_problem"`
 	StartedAt time.Time       `json:"started_at"`
-	EndedAt   time.Time       `json:"ended_at"`
-	Count     int             `json:"count"`
-	Error     string          `json:"error,omitempty"`
+	// EndedAt is absent while a down lasts.
+	EndedAt *time.Time `json:"ended_at,omitempty"`
+	Count   int        `json:"count"`
+	Error   string     `json:"error,omitempty"`
 	// Server probed; Other, for a probe problem, is the server whose
 	// probe passed.
 	Server string `json:"server"`

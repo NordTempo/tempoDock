@@ -227,19 +227,22 @@ DELETE FROM uptime_events WHERE ended_at < +sqlc.arg(downs_before)
   OR (ended_at < +sqlc.arg(others_before) AND kind != 'down');
 
 -- name: ListUptimeEvents :many
--- The newest per_check blips and probe problems of each of a service's
--- checks, in no order (sorted by the caller). Newer ones of a check are
--- counted through uptime_events_check.
+-- The newest per_check events (downs, blips, probe problems) of each of
+-- a service's checks, in no order (sorted by the caller): those with no
+-- per_check-th newer one, looked for through uptime_events_check, which
+-- reads at most per_check rows each.
 SELECT ev.* FROM uptime_checks AS c
-CROSS JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind IN ('blip', 'probe_problem')
+CROSS JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind IN ('down', 'blip', 'probe_problem')
 WHERE c.service_id = +CAST(sqlc.arg(service_id) AS INTEGER)
-  AND (SELECT count(*) FROM uptime_events AS newer WHERE newer.check_id = ev.check_id
-    AND newer.kind IN ('blip', 'probe_problem') AND newer.started_at > ev.started_at) < CAST(sqlc.arg(per_check) AS INTEGER);
+  AND (SELECT 1 FROM uptime_events AS newer WHERE newer.check_id = ev.check_id
+    AND newer.kind IN ('down', 'blip', 'probe_problem') AND newer.started_at > ev.started_at
+    LIMIT 1 OFFSET CAST(sqlc.arg(per_check) AS INTEGER) - 1) IS NULL;
 
 -- name: ListOutsideUptimeEvents :many
 -- ListUptimeEvents for an organization's outside checks.
 SELECT ev.* FROM uptime_checks AS c
-CROSS JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind IN ('blip', 'probe_problem')
+CROSS JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind IN ('down', 'blip', 'probe_problem')
 WHERE c.org_id = +CAST(sqlc.arg(org_id) AS INTEGER)
-  AND (SELECT count(*) FROM uptime_events AS newer WHERE newer.check_id = ev.check_id
-    AND newer.kind IN ('blip', 'probe_problem') AND newer.started_at > ev.started_at) < CAST(sqlc.arg(per_check) AS INTEGER);
+  AND (SELECT 1 FROM uptime_events AS newer WHERE newer.check_id = ev.check_id
+    AND newer.kind IN ('down', 'blip', 'probe_problem') AND newer.started_at > ev.started_at
+    LIMIT 1 OFFSET CAST(sqlc.arg(per_check) AS INTEGER) - 1) IS NULL;

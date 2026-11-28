@@ -432,17 +432,21 @@ func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep boo
 	return true, errors.Join(errs...)
 }
 
-// resolveUptimeAlerts resolves a sleeping service's uptime alerts: its
-// checks are paused while it sleeps, and asleep is not down.
+// resolveUptimeAlerts resolves a sleeping service's uptime alerts and
+// ends their downs: its checks are paused while it sleeps, and asleep is
+// not down.
 func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
 	checks, err := c.store.ListServiceUptimeChecks(ctx, serviceID)
 	if err != nil {
 		return
 	}
 	t := time.Now()
-	for _, chk := range checks {
+	ids := make([]int64, len(checks))
+	for i, chk := range checks {
 		c.resolveAlertNow(ctx, uptimeKey(chk.ID), t)
+		ids[i] = chk.ID
 	}
+	c.endUptimeDowns(ctx, ids, t)
 }
 
 // wake wakes an asleep environment and returns once it is awake: every
