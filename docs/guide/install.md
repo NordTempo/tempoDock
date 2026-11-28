@@ -308,7 +308,7 @@ running).
 | `[buildkit] enabled` | `true` | No longer read: Dock decides which servers build (`dock builder add` / `remove`, [ADR 0113](../decisions/0113-builders-set-from-dock.md)). A new control plane starts as a builder when it is `true` |
 | `[buildkit] image` | `moby/buildkit:v0.34.1@sha256:9936…` | BuildKit image, pinned by digest |
 | `[buildkit] memory_mb` | `2048` | Read once: Dock takes it as the builder's memory cap, then its own setting wins (`dock builder update NAME --memory 4096`) |
-| `[buildkit] cpus` | `0` | Read once, like `memory_mb` (`dock builder update NAME --cpus 4`); 0 is half the server's cores, at least two |
+| `[buildkit] cpus` | `0` | Read once, like `memory_mb` (`dock builder update NAME --cpus 4`); 0 is half the server's cores, at least two. A node on a Dock from before builders were set in Dock (node protocol 43) keeps its file's `memory_mb` and `cpus` until it is upgraded |
 | `[buildkit] timeout_minutes` | `30` | Read once, on the control plane, as every builder's build timeout (`dock builder update NAME --timeout 60`). A release's build log stops at 16 MB |
 | `[backup] restic_image` | `restic/restic:0.18.1@sha256:39d9…` | Where backup jobs get the restic binary, pinned by digest. Retention is set with `dock backup configure`, the repository with `dock backup move` |
 | `[backup] snapshot_keep`, `snapshot_days` | `5`, `7` | [Volume snapshots](../decisions/0047-volume-snapshots.md) kept per service, and for how many days at most |

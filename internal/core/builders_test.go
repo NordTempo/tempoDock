@@ -124,6 +124,14 @@ func TestBuilderScopes(t *testing.T) {
 	if err := builds(es(shop.ID, apitypes.KindProduction, false)); err == nil {
 		t.Fatal("a limited builder with nothing left in its limit built")
 	}
+	// It says so, and an update that leaves the limit alone keeps it.
+	mem := 3072
+	if b, err := h.c.UpdateBuilder(h.ctx, op, cp.Name, apitypes.UpdateBuilderRequest{MemoryMB: &mem}); err != nil || !b.Limited || len(b.Only) != 0 {
+		t.Fatalf("after its limit's projects went: %+v, %v", b, err)
+	}
+	if err := builds(es(shop.ID, apitypes.KindProduction, false)); err == nil {
+		t.Fatal("an update without a limit widened the builder")
+	}
 	bad := []apitypes.BuilderScope{{Org: "nope"}}
 	if _, err := h.c.UpdateBuilder(h.ctx, op, cp.Name, apitypes.UpdateBuilderRequest{Only: &bad}); CodeOf(err) != apitypes.CodeNotFound {
 		t.Fatalf("an unknown org: %v", err)

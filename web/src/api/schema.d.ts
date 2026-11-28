@@ -8167,6 +8167,7 @@ export interface components {
             /** Format: double */
             effective_cpus?: number;
             from_file?: boolean;
+            limited?: boolean;
             /** @description The control plane's own server, which builds last */
             local?: boolean;
             /** Format: int64 */

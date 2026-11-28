@@ -217,10 +217,12 @@ function EditForm({
 function SaveButton({
   cli,
   disabled,
+  label = "Save",
   onClick,
 }: {
   cli: string;
   disabled?: boolean;
+  label?: string;
   onClick: () => void;
 }) {
   return (
@@ -232,7 +234,7 @@ function SaveButton({
       disabled={disabled}
       onClick={onClick}
     >
-      Save
+      {label}
     </Button>
   );
 }
@@ -442,11 +444,17 @@ function OnlyForm({ builder: b, save }: { builder: Builder; save: Save }) {
   };
   return (
     <div className="flex flex-col gap-2">
-      {only.length === 0 && (
-        <p className="text-mut">
-          Every org. Add an org, or org/project, to build only for those.
-        </p>
-      )}
+      {only.length === 0 &&
+        (b.limited ? (
+          <p className="text-warn-text">
+            It builds for no org now: the orgs and projects it was limited to
+            were deleted. Add one, or save with none to build for every org.
+          </p>
+        ) : (
+          <p className="text-mut">
+            Every org. Add an org, or org/project, to build only for those.
+          </p>
+        ))}
       {only.map((o) => (
         <div key={name(o)} className="flex items-center gap-3">
           <span className="font-mono">{name(o)}</span>
@@ -486,6 +494,9 @@ function OnlyForm({ builder: b, save }: { builder: Builder; save: Save }) {
           Add
         </Button>
         <SaveButton
+          label={
+            b.limited && only.length === 0 ? "Build for every org" : undefined
+          }
           cli={`dock builder update ${b.server} --only "${only.map(name).join(",")}"`}
           onClick={() => save({ only })}
         />

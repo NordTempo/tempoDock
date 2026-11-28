@@ -36,6 +36,9 @@ type Builder struct {
 	BuildsNonProduction bool           `json:"builds_non_production"`
 	BuildsPreviews      bool           `json:"builds_previews"`
 	Only                []BuilderScope `json:"only"`
+	// Limited: it builds only for Only, so with Only empty (its orgs and
+	// projects were deleted) for nobody. Only [] in an update ends it.
+	Limited bool `json:"limited,omitempty"`
 	// ScansProduction and ScansNonProduction are the kinds whose images
 	// it scans for vulnerabilities.
 	ScansProduction    bool `json:"scans_production"`

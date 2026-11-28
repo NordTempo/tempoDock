@@ -80,7 +80,7 @@ func toBuilder(s store.Server, limits []store.ListBuilderScopesRow, status apity
 		MemoryMB: int(s.BuildMemoryMb), CPUs: s.BuildCpus, MemoryBytes: s.MemoryBytes,
 		Parallel: max(int(s.ParallelBuilds), 1), TimeoutMinutes: int(s.BuildTimeoutMinutes),
 		BuildsProduction: s.BuildsProduction, BuildsNonProduction: s.BuildsNonProduction, BuildsPreviews: s.BuildsPreviews,
-		Only: only, ScansProduction: s.ScansProduction, ScansNonProduction: s.ScansNonProduction, FromFile: s.BuildFromFile,
+		Only: only, Limited: s.BuildsLimited, ScansProduction: s.ScansProduction, ScansNonProduction: s.ScansNonProduction, FromFile: s.BuildFromFile,
 	}
 }
 
@@ -158,9 +158,78 @@ func (c *Core) RemoveBuilder(ctx context.Context, a Actor, name string) error {
 	return err
 }
 
+// builderLimits is a builder's limit resolved: rows to write, and each
+// org or org/project as it was given.
+type builderLimits struct {
+	rows  []store.AddBuilderScopeParams
+	names []string
+}
+
 // setBuilder validates and writes srv's builder settings with req applied,
-// records them, and tells the server and the queues (builderChanged).
+// records them, and tells the server and the queues (builderChanged). The
+// row is read again inside the write's transaction, so a change made
+// meanwhile (another operator's limit) is built on, never undone.
 func (c *Core) setBuilder(ctx context.Context, a Actor, srv store.Server, builder bool, req apitypes.UpdateBuilderRequest, action string) (apitypes.Builder, error) {
+	var limits *builderLimits
+	if req.Only != nil {
+		rows, names, err := c.builderScopes(ctx, srv.ID, *req.Only)
+		if err != nil {
+			return apitypes.Builder{}, err
+		}
+		limits = &builderLimits{rows, names}
+	}
+	var before, next store.Server
+	var changes []string
+	err := c.store.Tx(ctx, func(q *store.Queries) error {
+		var err error
+		if before, err = q.GetServer(ctx, srv.ID); err != nil {
+			return err
+		}
+		var p store.UpdateBuilderSettingsParams
+		if p, changes, err = c.builderParams(before, builder, req, limits); err != nil {
+			return err
+		}
+		if len(changes) == 0 && !before.BuildFromFile {
+			next = before
+			return nil
+		}
+		if next, err = q.UpdateBuilderSettings(ctx, p); err != nil {
+			return err
+		}
+		if limits == nil {
+			return nil
+		}
+		if err := q.DeleteBuilderScopes(ctx, srv.ID); err != nil {
+			return err
+		}
+		for i, l := range limits.rows {
+			if err := q.AddBuilderScope(ctx, l); err != nil {
+				if store.IsUnique(err) {
+					return invalid("%s is in the list twice", limits.names[i])
+				}
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return apitypes.Builder{}, err
+	}
+	if len(changes) == 0 && !before.BuildFromFile {
+		return c.builderOf(ctx, next)
+	}
+	if len(changes) > 0 {
+		c.audit(ctx, a.platform(), action, nil, nil, "server "+srv.Name, fmt.Sprintf("server %s %s", srv.Name, strings.Join(changes, ", ")))
+	}
+	c.publishServer(ctx, srv.ID)
+	c.builderChanged(ctx, before, next)
+	return c.builderOf(ctx, next)
+}
+
+// builderParams is the write that applies req to srv, the server's row
+// as it is now, and what it changes in words. limits is req.Only resolved,
+// nil when req leaves the limit as it is.
+func (c *Core) builderParams(srv store.Server, builder bool, req apitypes.UpdateBuilderRequest, limits *builderLimits) (store.UpdateBuilderSettingsParams, []string, error) {
 	p := store.UpdateBuilderSettingsParams{
 		Builder: builder, BuildsProduction: srv.BuildsProduction, BuildsNonProduction: srv.BuildsNonProduction,
 		BuildsPreviews: srv.BuildsPreviews, ScansProduction: srv.ScansProduction, ScansNonProduction: srv.ScansNonProduction,
@@ -181,7 +250,7 @@ func (c *Core) setBuilder(ctx context.Context, a Actor, srv store.Server, builde
 	flag(&p.BuildsNonProduction, req.BuildsNonProduction, "non-production")
 	flag(&p.BuildsPreviews, req.BuildsPreviews, "previews")
 	if builder && !p.BuildsProduction && !p.BuildsNonProduction && !p.BuildsPreviews {
-		return apitypes.Builder{}, invalid("a builder builds production, non-production or previews; to build nothing on %s, remove it with `dock builder remove %s`", srv.Name, srv.Name)
+		return store.UpdateBuilderSettingsParams{}, nil, invalid("a builder builds production, non-production or previews; to build nothing on %s, remove it with `dock builder remove %s`", srv.Name, srv.Name)
 	}
 	scan := func(field *bool, to *bool, what string) {
 		if to != nil && *to != *field {
@@ -193,83 +262,44 @@ func (c *Core) setBuilder(ctx context.Context, a Actor, srv store.Server, builde
 	scan(&p.ScansNonProduction, req.ScansNonProduction, "non-production")
 	if n := req.MemoryMB; n != nil && int64(*n) != p.BuildMemoryMb {
 		if *n < 512 {
-			return apitypes.Builder{}, invalid("a builder needs at least 512 MB; most builds want 1 GB or more each")
+			return store.UpdateBuilderSettingsParams{}, nil, invalid("a builder needs at least 512 MB; most builds want 1 GB or more each")
 		}
 		p.BuildMemoryMb = int64(*n)
 		changes = append(changes, fmt.Sprintf("memory %d MB", *n))
 	}
 	if n := req.CPUs; n != nil && *n != p.BuildCpus {
 		if *n < 0 {
-			return apitypes.Builder{}, invalid("CPUs can't be negative; 0 is half the server's cores, at least two")
+			return store.UpdateBuilderSettingsParams{}, nil, invalid("CPUs can't be negative; 0 is half the server's cores, at least two")
 		}
 		p.BuildCpus = *n
 		changes = append(changes, fmt.Sprintf("%g CPUs", *n))
 	}
 	if n := req.Parallel; n != nil && int64(*n) != p.ParallelBuilds {
 		if *n < 1 || *n > maxParallelBuilds {
-			return apitypes.Builder{}, invalid("parallel builds go from 1 to %d; they share the builder's memory, so raise its memory with them", maxParallelBuilds)
+			return store.UpdateBuilderSettingsParams{}, nil, invalid("parallel builds go from 1 to %d; they share the builder's memory, so raise its memory with them", maxParallelBuilds)
 		}
 		if v, old := c.tooOldToParallel(srv); old && *n > 1 {
-			return apitypes.Builder{}, invalid("server %s runs dock %s, which builds one at a time; upgrade dock on it first", srv.Name, v)
+			return store.UpdateBuilderSettingsParams{}, nil, invalid("server %s runs dock %s, which builds one at a time; upgrade dock on it first", srv.Name, v)
 		}
 		p.ParallelBuilds = int64(*n)
 		changes = append(changes, fmt.Sprintf("runs %d builds at once", *n))
 	}
 	if n := req.TimeoutMinutes; n != nil && int64(*n) != p.BuildTimeoutMinutes {
 		if *n < 1 {
-			return apitypes.Builder{}, invalid("a build timeout is at least a minute")
+			return store.UpdateBuilderSettingsParams{}, nil, invalid("a build timeout is at least a minute")
 		}
 		p.BuildTimeoutMinutes = int64(*n)
 		changes = append(changes, fmt.Sprintf("build timeout %d min", *n))
 	}
-	var limits []store.AddBuilderScopeParams
-	var names []string
-	if req.Only != nil {
-		var err error
-		if limits, names, err = c.builderScopes(ctx, srv.ID, *req.Only); err != nil {
-			return apitypes.Builder{}, err
-		}
-		p.BuildsLimited = len(limits) > 0
-		if len(names) == 0 {
+	if limits != nil {
+		p.BuildsLimited = len(limits.rows) > 0
+		if len(limits.names) == 0 {
 			changes = append(changes, "builds for every org")
 		} else {
-			changes = append(changes, "builds only for "+strings.Join(names, ", "))
+			changes = append(changes, "builds only for "+strings.Join(limits.names, ", "))
 		}
 	}
-	if len(changes) == 0 && !srv.BuildFromFile {
-		return c.builderOf(ctx, srv)
-	}
-	var next store.Server
-	err := c.store.Tx(ctx, func(q *store.Queries) error {
-		var err error
-		if next, err = q.UpdateBuilderSettings(ctx, p); err != nil {
-			return err
-		}
-		if req.Only == nil {
-			return nil
-		}
-		if err := q.DeleteBuilderScopes(ctx, srv.ID); err != nil {
-			return err
-		}
-		for i, l := range limits {
-			if err := q.AddBuilderScope(ctx, l); err != nil {
-				if store.IsUnique(err) {
-					return invalid("%s is in the list twice", names[i])
-				}
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return apitypes.Builder{}, err
-	}
-	if len(changes) > 0 {
-		c.audit(ctx, a.platform(), action, nil, nil, "server "+srv.Name, fmt.Sprintf("server %s %s", srv.Name, strings.Join(changes, ", ")))
-	}
-	c.publishServer(ctx, srv.ID)
-	c.builderChanged(ctx, srv, next)
-	return c.builderOf(ctx, next)
+	return p, changes, nil
 }
 
 // builderScopes resolves a builder's limit, org or org/project names,

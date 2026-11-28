@@ -757,6 +757,8 @@ function invalidateForAudit(
       predicate: ({ queryKey: [root, , part] }) =>
         root === "project" && (part === "overview" || part === "placements"),
     });
+    // Builders are named after their server (features/builders/data.ts).
+    invalidate(["builders"]);
     return;
   }
   // Job changes reach the Jobs tab as job and run events, and change

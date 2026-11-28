@@ -2389,6 +2389,9 @@
           "from_file": {
             "type": "boolean"
           },
+          "limited": {
+            "type": "boolean"
+          },
           "local": {
             "description": "The control plane's own server, which builds last",
             "type": "boolean"

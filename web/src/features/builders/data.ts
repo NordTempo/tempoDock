@@ -70,11 +70,18 @@ export function kindsOf(b: Builder) {
   return kinds.length === 3 ? "everything" : kinds.join(", ");
 }
 
-/** A builder's limit: "enhet14, nordtempo/homepage"; "" for every org. */
-export const onlyOf = (b: Builder) =>
-  (b.only ?? [])
+/**
+ * A builder's limit: "enhet14, nordtempo/homepage"; "" for every org, and
+ * "no org" for a limited one whose orgs and projects were all deleted.
+ */
+export function onlyOf(b: Builder) {
+  const only = (b.only ?? [])
     .map((o) => (o.project ? `${o.org}/${o.project}` : o.org))
     .join(", ");
+  return (
+    only || (b.limited ? "no org: the ones it was limited to are gone" : "")
+  );
+}
 
 /** Memory in words: "6 GB", "1.5 GB", "768 MB". */
 export function mb(n: number) {
