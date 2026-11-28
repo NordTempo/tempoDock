@@ -460,11 +460,13 @@ func (c *Core) readDeletedAccess(ctx context.Context, d deletion) (deletedAccess
 	return out, nil
 }
 
-// afterDelete runs once a deletion's rows are gone: what the deleted
+// afterDelete runs once a deletion's rows are gone: the forwards of its
+// services stop listening (closeDeletedForwards), what the deleted
 // tokens hold open ends, and what the org's people do when grants there
 // went (access_watch.go); the sites' public addresses are free in the
 // index that checks new ones (analyticsSitesChanged).
 func (c *Core) afterDelete(ctx context.Context, d deletion, gone deletedAccess) {
+	c.closeDeletedForwards(ctx)
 	for _, id := range gone.tokens {
 		c.accessChanged(accessChange{tokenID: id})
 	}

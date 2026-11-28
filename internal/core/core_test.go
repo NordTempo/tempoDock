@@ -895,3 +895,27 @@ func eventually(t *testing.T, what string, ok func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// TestDeployPassesOverATakenPort: a host port something Dock doesn't
+// track listens on fails the container's bind; the deploy starts it on
+// another port, and later releases aren't handed that port again.
+func TestDeployPassesOverATakenPort(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
+	taken := int64(h.c.cfg.HostPorts.Min)
+	h.rt.Occupy(int(taken))
+	r1 := h.deploy(web, "app:1")
+	if r1.Status != apitypes.ReleaseActive {
+		t.Fatalf("release 1 = %s: %s", r1.Status, r1.Error)
+	}
+	want := fmt.Sprintf("Port %d on server %s is held by something Dock doesn't track; starting on port %d instead", taken, h.c.serverName(h.ctx, 1), taken+1)
+	if !slices.ContainsFunc(r1.Events, func(e apitypes.ReleaseEvent) bool { return e.Message == want }) {
+		t.Errorf("release 1's events = %+v, want %q", r1.Events, want)
+	}
+	// Release 1 holds the next port; release 2 is handed the one after,
+	// never the taken one.
+	r2 := h.deploy(web, "app:2")
+	if r2.Status != apitypes.ReleaseActive || slices.ContainsFunc(r2.Events, func(e apitypes.ReleaseEvent) bool { return strings.HasPrefix(e.Message, "Port ") }) {
+		t.Errorf("release 2 = %s, events %+v", r2.Status, r2.Events)
+	}
+}

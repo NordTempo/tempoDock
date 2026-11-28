@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"slices"
 	"sync"
@@ -51,6 +52,10 @@ type forwardState struct {
 	// (yet): the service each one's connections are for. They are taken
 	// for allocation (allocateHostPort) from the moment one is picked.
 	holding map[forwardKey]int64
+	// taken are host ports a container failed to bind: something Dock
+	// doesn't track listens there (takenPort). Kept until the daemon
+	// stops; at most the configured range per server.
+	taken map[forwardKey]bool
 }
 
 type forwardKey struct {
@@ -58,7 +63,7 @@ type forwardKey struct {
 }
 
 func newForwardState() forwardState {
-	return forwardState{open: map[forwardKey]net.Listener{}, holding: map[forwardKey]int64{}}
+	return forwardState{open: map[forwardKey]net.Listener{}, holding: map[forwardKey]int64{}, taken: map[forwardKey]bool{}}
 }
 
 // ensureForwards opens a listener for each of a server's forwards (and
@@ -106,6 +111,23 @@ func (c *Core) ensureForwards(ctx context.Context, serverID int64) {
 		}
 		c.fwd.open[k] = ln
 		c.goCounted("serving a forwarded port", func() { c.serveForward(k, ln, svcID) })
+	}
+}
+
+// closeDeletedForwards closes the listeners whose rows a deletion took
+// (an environment or project that once moved away, ADR 0078 and 0103):
+// each server with one open is brought in line with its rows. Left open,
+// a listener holds a port the store reads as free, and every release
+// handed that port fails to bind it.
+func (c *Core) closeDeletedForwards(ctx context.Context) {
+	c.fwd.mu.Lock()
+	servers := map[int64]bool{}
+	for k := range c.fwd.open {
+		servers[k.server] = true
+	}
+	c.fwd.mu.Unlock()
+	for _, id := range slices.Sorted(maps.Keys(servers)) {
+		c.ensureForwards(ctx, id)
 	}
 }
 
@@ -321,8 +343,8 @@ func (c *Core) holdPorts(serverID int64) map[int64]int64 {
 	return out
 }
 
-// heldPortsOn are the ports of a server that holds have taken, for host
-// port allocation.
+// heldPortsOn are the ports of a server that holds have taken, and those
+// found taken by something else (takenPort), for host port allocation.
 func (c *Core) heldPortsOn(serverID int64) []int64 {
 	c.fwd.holdMu.Lock()
 	defer c.fwd.holdMu.Unlock()
@@ -332,7 +354,20 @@ func (c *Core) heldPortsOn(serverID int64) []int64 {
 			out = append(out, k.port)
 		}
 	}
+	for k := range c.fwd.taken {
+		if k.server == serverID {
+			out = append(out, k.port)
+		}
+	}
 	return out
+}
+
+// takenPort remembers a host port of a server that a container could not
+// bind, so allocation passes it over from now on.
+func (c *Core) takenPort(serverID, port int64) {
+	c.fwd.holdMu.Lock()
+	defer c.fwd.holdMu.Unlock()
+	c.fwd.taken[forwardKey{serverID, port}] = true
 }
 
 // endPortHolds forgets the ports a server holds for services, those
