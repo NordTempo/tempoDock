@@ -82,25 +82,33 @@ tar:
 - **Variables at build time.** Dockerfile builds get every variable as a
   build arg (declare `ARG NAME` to use it). Railpack builds get them as
   secrets, so they don't end up in image layers.
+- **Builders are set in Dock** ([ADR 0113](../decisions/0113-builders-set-from-dock.md)):
+  the console's Builders page (Servers, Builders) or `dock builder`. Add
+  a builder by picking a server; each has its caps, parallel builds,
+  build timeout, the kinds it builds (production, non-production,
+  previews), an optional limit to some orgs or projects, and what it
+  scans. A build goes to the app's own server when it builds that kind
+  for that project, else another builder, the control plane last.
+  Without the registry, builds run where the app runs.
 - **One build at a time per builder, unless you raise it.** A second
   build waits ("Waiting for another build on this server to finish").
-  `dock server update NAME --parallel-builds N` (or the server's page in
-  the console) runs up to N at once (1 to 16). They share the builder's
-  memory cap, so each gets about `memory_mb / N`: keep that above about
-  1 GB. With more than one, each build pushes through Docker, a few
-  seconds slower than BuildKit's own push.
+  Parallel builds (`dock builder update NAME --parallel N`, 1 to 16)
+  share the builder's memory cap, so each gets about memory / N: keep
+  that above about 1 GB. With more than one, each build pushes through
+  Docker, a few seconds slower than BuildKit's own push.
 - **Capped.** BuildKit runs in its own container (`dock-buildkit`) with
-  `[buildkit] memory_mb` (default 2048) and `cpus` (default 0: half the
-  server's cores, at least two), and a quarter of the normal CPU weight,
-  so apps win any contention. A build that
-  needs more memory fails with `build_failed` and says so; running apps are
-  unaffected. Raise the cap or build in CI and deploy the image.
+  the builder's memory (2 GB by default, or a quarter of the server's
+  memory, 2 to 8 GB, for one added from the console) and CPUs (default:
+  half the server's cores, at least two), and a quarter of the normal CPU
+  weight, so apps win any contention. A build that needs more memory fails
+  with `build_failed` and says so; running apps are unaffected. Raise the
+  cap (`dock builder update NAME --memory MB`) or build in CI and deploy
+  the image. New caps take effect when nothing builds there.
 - **First Railpack build** downloads the version resolver Railpack plans
   with (mise, 55 MB, 150 MB unpacked) from its GitHub release to
   `/tmp/railpack`. Dock downloads it itself and uses it only when it
   matches the SHA-256 this Dock version was built with; a download that
   doesn't match fails the build and is not kept.
-- Servers with `[buildkit] enabled = false` reject source deploys.
 
 ### Build caches
 
@@ -314,7 +322,7 @@ finish in 30 minutes; deploy again").
 | Downloading the source from GitHub (a push) | 10 minutes, before the release exists |
 | Waiting for the platform registry (its images moving, a storage change) | 10 minutes |
 | Waiting for another build on the same builder | as long as a build may run |
-| The build and its push | `[buildkit] timeout_minutes` (30) |
+| The build and its push | the builder's build timeout (30 minutes; `dock builder update NAME --timeout 60`) |
 | Pulling the image | 30 minutes |
 | Starting the container | 5 minutes |
 | The pre-deploy command, the health check | the service's own timeouts |

@@ -1,6 +1,6 @@
 # 0014: Node protocol
 
-Status: accepted; updates over the link by [0028](0028-updates-from-the-console.md)
+Status: accepted; updates over the link by [0028](0028-updates-from-the-console.md); builder settings by [0113](0113-builders-set-from-dock.md)
 
 ## Context
 

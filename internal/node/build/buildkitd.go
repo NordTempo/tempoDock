@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -58,7 +57,8 @@ func (b *Builder) ensureDaemon(ctx context.Context, logs io.Writer) (*bkclient.C
 		return nil, ctx.Err()
 	}
 	defer func() { <-b.daemon }()
-	want := fmt.Sprintf("%s mem=%dMB cpus=%g", b.cfg.Image, b.cfg.MemoryMB, b.cpus())
+	c := b.capsNow()
+	want := fmt.Sprintf("%s mem=%dMB cpus=%g", b.cfg.Image, c.memoryMB, c.cpuCap())
 	if b.Network != "" {
 		want += " net=" + b.Network
 	}
@@ -70,12 +70,12 @@ func (b *Builder) ensureDaemon(ctx context.Context, logs io.Writer) (*bkclient.C
 	if b.Probe != "" && b.RelayDir != "" {
 		want += " relay" // mounts the relay's directories (relay.go)
 	}
-	mem := int64(b.cfg.MemoryMB) << 20
+	mem := int64(c.memoryMB) << 20
 
 	inspect, err := b.docker.ContainerInspect(ctx, b.name, client.ContainerInspectOptions{})
 	switch {
 	case cerrdefs.IsNotFound(err):
-		if err := b.createDaemon(ctx, want, logs); err != nil {
+		if err := b.createDaemon(ctx, want, c, logs); err != nil {
 			return nil, err
 		}
 	case err != nil:
@@ -103,7 +103,7 @@ func (b *Builder) ensureDaemon(ctx context.Context, logs io.Writer) (*bkclient.C
 			if _, err := b.docker.ContainerRemove(ctx, b.name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil {
 				return nil, fmt.Errorf("remove %s: %w", b.name, err)
 			}
-			if err := b.createDaemon(ctx, want, logs); err != nil {
+			if err := b.createDaemon(ctx, want, c, logs); err != nil {
 				return nil, err
 			}
 		}
@@ -116,20 +116,6 @@ func (b *Builder) ensureDaemon(ctx context.Context, logs io.Writer) (*bkclient.C
 		return nil, fmt.Errorf("start %s: %w", b.name, err)
 	}
 	return b.connect(ctx)
-}
-
-// cpus is the BuildKit container's CPU cap: [buildkit] cpus, or with 0
-// half this server's cores but at least two (all of them on a smaller
-// server). A Next.js build spends most of its time compiling, which
-// scales with cores: one core to two halves a warm build (ADR 0089). The
-// low CPU weight (cpuShares) already makes apps win any contention, so
-// the cap only keeps a build from taking a larger server whole.
-func (b *Builder) cpus() float64 {
-	if b.cfg.CPUs > 0 {
-		return b.cfg.CPUs
-	}
-	n := runtime.NumCPU()
-	return float64(min(n, max(2, n/2)))
 }
 
 // checkOwner refuses a BuildKit container (by its labels) this runtime
@@ -148,7 +134,7 @@ func (b *Builder) checkOwner(labels map[string]string) error {
 	return nil
 }
 
-func (b *Builder) createDaemon(ctx context.Context, configLabel string, logs io.Writer) error {
+func (b *Builder) createDaemon(ctx context.Context, configLabel string, c caps, logs io.Writer) error {
 	if _, err := b.docker.ImageInspect(ctx, b.cfg.Image); cerrdefs.IsNotFound(err) {
 		_, _ = fmt.Fprintf(logs, "pulling %s\n", b.cfg.Image)
 		pull, err := b.docker.ImagePull(ctx, b.cfg.Image, client.ImagePullOptions{})
@@ -175,7 +161,7 @@ func (b *Builder) createDaemon(ctx context.Context, configLabel string, logs io.
 		labels[node.LabelOwner] = b.Owner
 	}
 
-	mem := int64(b.cfg.MemoryMB) << 20
+	mem := int64(c.memoryMB) << 20
 	_, err := b.docker.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: b.name,
 		Config: &container.Config{
@@ -196,7 +182,7 @@ func (b *Builder) createDaemon(ctx context.Context, configLabel string, logs io.
 			Resources: container.Resources{
 				Memory:     mem,
 				MemorySwap: docker.NoSwap(mem), // hitting the cap fails the build instead of thrashing the disk
-				NanoCPUs:   int64(b.cpus() * 1e9),
+				NanoCPUs:   int64(c.cpuCap() * 1e9),
 				CPUShares:  cpuShares,
 			},
 		},

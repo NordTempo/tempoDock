@@ -7,8 +7,85 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 )
+
+const addBuilderScope = `-- name: AddBuilderScope :exec
+INSERT INTO builder_scopes (server_id, org_id, project_id) VALUES (?, ?, ?)
+`
+
+type AddBuilderScopeParams struct {
+	ServerID  int64
+	OrgID     int64
+	ProjectID *int64
+}
+
+func (q *Queries) AddBuilderScope(ctx context.Context, arg AddBuilderScopeParams) error {
+	_, err := q.db.ExecContext(ctx, addBuilderScope, arg.ServerID, arg.OrgID, arg.ProjectID)
+	return err
+}
+
+const adoptFileBuildCaps = `-- name: AdoptFileBuildCaps :one
+UPDATE servers SET build_memory_mb = ?1, build_cpus = ?2, build_from_file = 0
+WHERE id = +?3 AND build_from_file = 1
+RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited
+`
+
+type AdoptFileBuildCapsParams struct {
+	BuildMemoryMb int64
+	BuildCpus     float64
+	ID            int64
+}
+
+// Copies a server's [buildkit] caps from its config file, once: while
+// build_from_file is set (ADR 0113).
+func (q *Queries) AdoptFileBuildCaps(ctx context.Context, arg AdoptFileBuildCapsParams) (Server, error) {
+	row := q.db.QueryRowContext(ctx, adoptFileBuildCaps, arg.BuildMemoryMb, arg.BuildCpus, arg.ID)
+	var i Server
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Builder,
+		&i.Local,
+		&i.Status,
+		&i.LastSeenAt,
+		&i.CreatedAt,
+		&i.AcceptsProduction,
+		&i.AcceptsNonProduction,
+		&i.DisabledForPlacement,
+		&i.MemoryBytes,
+		&i.Version,
+		&i.KeyFingerprint,
+		&i.NextKeyFingerprint,
+		&i.RevokedAt,
+		&i.Ingress,
+		&i.PublicIps,
+		&i.TunnelHostname,
+		&i.DockerVersion,
+		&i.BaseDomain,
+		&i.ConnectedAt,
+		&i.DisconnectReason,
+		&i.PlainHttp,
+		&i.ScanDbBuiltAt,
+		&i.ScanError,
+		&i.ScanDbCheckedAt,
+		&i.ScanDbImport,
+		&i.ThroughTunnel,
+		&i.BuildsProduction,
+		&i.BuildsNonProduction,
+		&i.ScansProduction,
+		&i.ScansNonProduction,
+		&i.ParallelBuilds,
+		&i.BuildMemoryMb,
+		&i.BuildCpus,
+		&i.BuildTimeoutMinutes,
+		&i.BuildFromFile,
+		&i.BuildsPreviews,
+		&i.BuildsLimited,
+	)
+	return i, err
+}
 
 const clearArchivedHostPorts = `-- name: ClearArchivedHostPorts :exec
 UPDATE releases SET host_port = 0
@@ -198,6 +275,15 @@ func (q *Queries) CreatePromotedRelease(ctx context.Context, arg CreatePromotedR
 	return i, err
 }
 
+const deleteBuilderScopes = `-- name: DeleteBuilderScopes :exec
+DELETE FROM builder_scopes WHERE server_id = +?
+`
+
+func (q *Queries) DeleteBuilderScopes(ctx context.Context, serverID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteBuilderScopes, serverID)
+	return err
+}
+
 const deleteJoinToken = `-- name: DeleteJoinToken :execrows
 DELETE FROM join_tokens WHERE id = +?1 AND used_at IS NULL
 `
@@ -251,7 +337,7 @@ func (q *Queries) GetInstallID(ctx context.Context) (string, error) {
 }
 
 const getServerByFingerprint = `-- name: GetServerByFingerprint :one
-SELECT id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds FROM servers
+SELECT id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited FROM servers
 WHERE key_fingerprint = +CAST(?1 AS TEXT) OR next_key_fingerprint = +CAST(?1 AS TEXT)
 `
 
@@ -294,8 +380,60 @@ func (q *Queries) GetServerByFingerprint(ctx context.Context, fingerprint string
 		&i.ScansProduction,
 		&i.ScansNonProduction,
 		&i.ParallelBuilds,
+		&i.BuildMemoryMb,
+		&i.BuildCpus,
+		&i.BuildTimeoutMinutes,
+		&i.BuildFromFile,
+		&i.BuildsPreviews,
+		&i.BuildsLimited,
 	)
 	return i, err
+}
+
+const listBuilderScopes = `-- name: ListBuilderScopes :many
+SELECT s.server_id, s.org_id, s.project_id, o.slug AS org, COALESCE(p.name, '') AS project
+FROM builder_scopes s
+JOIN orgs o ON o.id = s.org_id
+LEFT JOIN projects p ON p.id = s.project_id
+ORDER BY s.server_id, o.slug, p.name
+`
+
+type ListBuilderScopesRow struct {
+	ServerID  int64
+	OrgID     int64
+	ProjectID *int64
+	Org       string
+	Project   string
+}
+
+// Every builder's limits to orgs and projects, with their names.
+func (q *Queries) ListBuilderScopes(ctx context.Context) ([]ListBuilderScopesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBuilderScopes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBuilderScopesRow
+	for rows.Next() {
+		var i ListBuilderScopesRow
+		if err := rows.Scan(
+			&i.ServerID,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.Org,
+			&i.Project,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listKeptDigests = `-- name: ListKeptDigests :many
@@ -529,6 +667,60 @@ func (q *Queries) ListRegistryServices(ctx context.Context, keep int64) ([]ListR
 	return items, nil
 }
 
+const listScopeTargets = `-- name: ListScopeTargets :many
+SELECT o.id AS org_id, o.slug, p.id AS project_id, COALESCE(p.name, '') AS project
+FROM orgs o
+LEFT JOIN projects p ON p.org_id = o.id
+WHERE o.slug IN (/*SLICE:slugs*/?)
+`
+
+type ListScopeTargetsRow struct {
+	OrgID     int64
+	Slug      string
+	ProjectID *int64
+	Project   string
+}
+
+// The orgs named in a builder's limit and their projects, in one query:
+// a limit resolves its org/project names from these.
+func (q *Queries) ListScopeTargets(ctx context.Context, slugs []string) ([]ListScopeTargetsRow, error) {
+	query := listScopeTargets
+	var queryParams []interface{}
+	if len(slugs) > 0 {
+		for _, v := range slugs {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:slugs*/?", strings.Repeat(",?", len(slugs))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:slugs*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListScopeTargetsRow
+	for rows.Next() {
+		var i ListScopeTargetsRow
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.Slug,
+			&i.ProjectID,
+			&i.Project,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveArchivedEnvironments = `-- name: MoveArchivedEnvironments :exec
 UPDATE environments SET server_id = ?1
 WHERE server_id = +?2 AND (archived_at IS NOT NULL OR EXISTS (
@@ -552,7 +744,7 @@ func (q *Queries) MoveArchivedEnvironments(ctx context.Context, arg MoveArchived
 const promoteServerKey = `-- name: PromoteServerKey :one
 UPDATE servers SET key_fingerprint = next_key_fingerprint, next_key_fingerprint = NULL
 WHERE id = +?1 AND next_key_fingerprint = +CAST(?2 AS TEXT)
-RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds
+RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited
 `
 
 type PromoteServerKeyParams struct {
@@ -599,6 +791,12 @@ func (q *Queries) PromoteServerKey(ctx context.Context, arg PromoteServerKeyPara
 		&i.ScansProduction,
 		&i.ScansNonProduction,
 		&i.ParallelBuilds,
+		&i.BuildMemoryMb,
+		&i.BuildCpus,
+		&i.BuildTimeoutMinutes,
+		&i.BuildFromFile,
+		&i.BuildsPreviews,
+		&i.BuildsLimited,
 	)
 	return i, err
 }
@@ -610,7 +808,7 @@ VALUES (?1, ?2, ?3, ?4, 0, 'offline', CAST(?5 AS TEXT),
 ON CONFLICT (name) DO UPDATE SET
     key_fingerprint = excluded.key_fingerprint, next_key_fingerprint = NULL, revoked_at = NULL
 WHERE servers.revoked_at IS NOT NULL AND servers.local = 0
-RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds
+RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited
 `
 
 type RegisterNodeServerParams struct {
@@ -668,6 +866,12 @@ func (q *Queries) RegisterNodeServer(ctx context.Context, arg RegisterNodeServer
 		&i.ScansProduction,
 		&i.ScansNonProduction,
 		&i.ParallelBuilds,
+		&i.BuildMemoryMb,
+		&i.BuildCpus,
+		&i.BuildTimeoutMinutes,
+		&i.BuildFromFile,
+		&i.BuildsPreviews,
+		&i.BuildsLimited,
 	)
 	return i, err
 }
@@ -675,7 +879,7 @@ func (q *Queries) RegisterNodeServer(ctx context.Context, arg RegisterNodeServer
 const revokeServer = `-- name: RevokeServer :one
 UPDATE servers SET key_fingerprint = NULL, next_key_fingerprint = NULL, revoked_at = ?1
 WHERE servers.id = +?2 AND servers.local = 0
-RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds
+RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited
 `
 
 type RevokeServerParams struct {
@@ -722,8 +926,26 @@ func (q *Queries) RevokeServer(ctx context.Context, arg RevokeServerParams) (Ser
 		&i.ScansProduction,
 		&i.ScansNonProduction,
 		&i.ParallelBuilds,
+		&i.BuildMemoryMb,
+		&i.BuildCpus,
+		&i.BuildTimeoutMinutes,
+		&i.BuildFromFile,
+		&i.BuildsPreviews,
+		&i.BuildsLimited,
 	)
 	return i, err
+}
+
+const setBuildTimeouts = `-- name: SetBuildTimeouts :exec
+UPDATE servers SET build_timeout_minutes = ?1
+`
+
+// Gives every server the control plane's [buildkit] timeout_minutes,
+// once, as the control plane adopts its own file's caps (ADR 0113): the
+// timeout was the control plane's for every builder.
+func (q *Queries) SetBuildTimeouts(ctx context.Context, minutes int64) error {
+	_, err := q.db.ExecContext(ctx, setBuildTimeouts, minutes)
+	return err
 }
 
 const setJoinTokenServer = `-- name: SetJoinTokenServer :exec
@@ -760,7 +982,7 @@ func (q *Queries) SetReleaseDigest(ctx context.Context, arg SetReleaseDigestPara
 
 const setServerBaseDomain = `-- name: SetServerBaseDomain :one
 UPDATE servers SET base_domain = ?1 WHERE id = +?2
-RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds
+RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited
 `
 
 type SetServerBaseDomainParams struct {
@@ -807,6 +1029,12 @@ func (q *Queries) SetServerBaseDomain(ctx context.Context, arg SetServerBaseDoma
 		&i.ScansProduction,
 		&i.ScansNonProduction,
 		&i.ParallelBuilds,
+		&i.BuildMemoryMb,
+		&i.BuildCpus,
+		&i.BuildTimeoutMinutes,
+		&i.BuildFromFile,
+		&i.BuildsPreviews,
+		&i.BuildsLimited,
 	)
 	return i, err
 }
@@ -834,7 +1062,7 @@ UPDATE servers SET
     memory_bytes = ?6, plain_http = ?7,
     connected_at = ?8, last_seen_at = ?8, disconnect_reason = ''
 WHERE id = +?9
-RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds
+RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited
 `
 
 type SetServerHelloParams struct {
@@ -898,6 +1126,12 @@ func (q *Queries) SetServerHello(ctx context.Context, arg SetServerHelloParams) 
 		&i.ScansProduction,
 		&i.ScansNonProduction,
 		&i.ParallelBuilds,
+		&i.BuildMemoryMb,
+		&i.BuildCpus,
+		&i.BuildTimeoutMinutes,
+		&i.BuildFromFile,
+		&i.BuildsPreviews,
+		&i.BuildsLimited,
 	)
 	return i, err
 }
@@ -922,14 +1156,105 @@ func (q *Queries) SetServerNextKey(ctx context.Context, arg SetServerNextKeyPara
 	return result.RowsAffected()
 }
 
+const updateBuilderSettings = `-- name: UpdateBuilderSettings :one
+UPDATE servers SET builder = ?1,
+    builds_production = ?2, builds_non_production = ?3,
+    builds_previews = ?4,
+    scans_production = ?5, scans_non_production = ?6,
+    parallel_builds = ?7, build_memory_mb = ?8,
+    build_cpus = ?9, build_timeout_minutes = ?10,
+    builds_limited = ?11, build_from_file = 0
+WHERE id = +?12
+RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited
+`
+
+type UpdateBuilderSettingsParams struct {
+	Builder             bool
+	BuildsProduction    bool
+	BuildsNonProduction bool
+	BuildsPreviews      bool
+	ScansProduction     bool
+	ScansNonProduction  bool
+	ParallelBuilds      int64
+	BuildMemoryMb       int64
+	BuildCpus           float64
+	BuildTimeoutMinutes int64
+	BuildsLimited       bool
+	ID                  int64
+}
+
+// A builder's settings (ADR 0113, `dock builder update`): whether it
+// builds, which kinds, its caps and timeout, parallel builds and what it
+// scans. They are Dock's from now on: build_from_file goes.
+func (q *Queries) UpdateBuilderSettings(ctx context.Context, arg UpdateBuilderSettingsParams) (Server, error) {
+	row := q.db.QueryRowContext(ctx, updateBuilderSettings,
+		arg.Builder,
+		arg.BuildsProduction,
+		arg.BuildsNonProduction,
+		arg.BuildsPreviews,
+		arg.ScansProduction,
+		arg.ScansNonProduction,
+		arg.ParallelBuilds,
+		arg.BuildMemoryMb,
+		arg.BuildCpus,
+		arg.BuildTimeoutMinutes,
+		arg.BuildsLimited,
+		arg.ID,
+	)
+	var i Server
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Builder,
+		&i.Local,
+		&i.Status,
+		&i.LastSeenAt,
+		&i.CreatedAt,
+		&i.AcceptsProduction,
+		&i.AcceptsNonProduction,
+		&i.DisabledForPlacement,
+		&i.MemoryBytes,
+		&i.Version,
+		&i.KeyFingerprint,
+		&i.NextKeyFingerprint,
+		&i.RevokedAt,
+		&i.Ingress,
+		&i.PublicIps,
+		&i.TunnelHostname,
+		&i.DockerVersion,
+		&i.BaseDomain,
+		&i.ConnectedAt,
+		&i.DisconnectReason,
+		&i.PlainHttp,
+		&i.ScanDbBuiltAt,
+		&i.ScanError,
+		&i.ScanDbCheckedAt,
+		&i.ScanDbImport,
+		&i.ThroughTunnel,
+		&i.BuildsProduction,
+		&i.BuildsNonProduction,
+		&i.ScansProduction,
+		&i.ScansNonProduction,
+		&i.ParallelBuilds,
+		&i.BuildMemoryMb,
+		&i.BuildCpus,
+		&i.BuildTimeoutMinutes,
+		&i.BuildFromFile,
+		&i.BuildsPreviews,
+		&i.BuildsLimited,
+	)
+	return i, err
+}
+
 const updateServerSettings = `-- name: UpdateServerSettings :one
 UPDATE servers SET base_domain = ?1, builder = ?2,
     through_tunnel = ?3,
     builds_production = ?4, builds_non_production = ?5,
-    scans_production = ?6, scans_non_production = ?7,
-    parallel_builds = ?8
-WHERE id = +?9
-RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds
+    builds_previews = ?6,
+    scans_production = ?7, scans_non_production = ?8,
+    parallel_builds = ?9
+WHERE id = +?10
+RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds, build_memory_mb, build_cpus, build_timeout_minutes, build_from_file, builds_previews, builds_limited
 `
 
 type UpdateServerSettingsParams struct {
@@ -938,6 +1263,7 @@ type UpdateServerSettingsParams struct {
 	ThroughTunnel       bool
 	BuildsProduction    bool
 	BuildsNonProduction bool
+	BuildsPreviews      bool
 	ScansProduction     bool
 	ScansNonProduction  bool
 	ParallelBuilds      int64
@@ -955,6 +1281,7 @@ func (q *Queries) UpdateServerSettings(ctx context.Context, arg UpdateServerSett
 		arg.ThroughTunnel,
 		arg.BuildsProduction,
 		arg.BuildsNonProduction,
+		arg.BuildsPreviews,
 		arg.ScansProduction,
 		arg.ScansNonProduction,
 		arg.ParallelBuilds,
@@ -995,6 +1322,12 @@ func (q *Queries) UpdateServerSettings(ctx context.Context, arg UpdateServerSett
 		&i.ScansProduction,
 		&i.ScansNonProduction,
 		&i.ParallelBuilds,
+		&i.BuildMemoryMb,
+		&i.BuildCpus,
+		&i.BuildTimeoutMinutes,
+		&i.BuildFromFile,
+		&i.BuildsPreviews,
+		&i.BuildsLimited,
 	)
 	return i, err
 }

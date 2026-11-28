@@ -54,6 +54,8 @@ const helpAt = {
   "/_app/$org/settings/cloudflare": "domains",
   "/_app/account": "access",
   "/_app/console": "servers",
+  "/_app/console/builders": "builders",
+  "/_app/console/builders_/$server": "builders",
   "/_app/console/email": "access",
 } as const satisfies Partial<Record<Prefixes<RouteId>, TopicId>>;
 

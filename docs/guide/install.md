@@ -305,11 +305,11 @@ running).
 | `[caddy] tunnel_port` | `7075` | Where a direct server's Caddy also serves its Cloudflare tunnel, on `127.0.0.1`, when Dock runs one next to the public IP ([Tunnels managed by Dock](#tunnels-managed-by-dock)). Only domains added from Cloudflare go that way, and Caddy listens there only while there are some. `0` turns it off. Changing it after a tunnel exists also needs the tunnel's route in Cloudflare changed |
 | `[caddy] traffic_listen` | `127.0.0.1:7074` | Loopback UDP address where Caddy sends the access log of service domains, counted for [traffic statistics](../decisions/0033-traffic-statistics.md). Must be a loopback IP; empty turns counting off |
 | `[caddy] upstreams_dir` | `/var/lib/dock-upstreams` | Where Dock keeps each service's container address for Caddy, which reads it per request, so switching a service to a new release reloads no config and drops no connection ([ADR 0091](../decisions/0091-switches-without-reloads.md)). install.sh makes it, writable by `dock` and readable by Caddy. Empty, or a directory Dock can't write, puts the addresses in Caddy's config, and every switch reloads it |
-| `[buildkit] enabled` | `true` | This server builds images. `false`: source deploys fail; deploy images instead |
+| `[buildkit] enabled` | `true` | No longer read: Dock decides which servers build (`dock builder add` / `remove`, [ADR 0113](../decisions/0113-builders-set-from-dock.md)). A new control plane starts as a builder when it is `true` |
 | `[buildkit] image` | `moby/buildkit:v0.34.1@sha256:9936…` | BuildKit image, pinned by digest |
-| `[buildkit] memory_mb` | `2048` | Hard memory cap for builds (no swap). Builds over it fail; apps are unaffected |
-| `[buildkit] cpus` | `0` | CPU cap for builds; 0 is half the server's cores, at least two (all of a smaller server). Builds also get a quarter of the normal CPU weight, so apps win any contention |
-| `[buildkit] timeout_minutes` | `30` | A build running longer fails, on any builder (read by the control plane). A release's build log stops at 16 MB |
+| `[buildkit] memory_mb` | `2048` | Read once: Dock takes it as the builder's memory cap, then its own setting wins (`dock builder update NAME --memory 4096`) |
+| `[buildkit] cpus` | `0` | Read once, like `memory_mb` (`dock builder update NAME --cpus 4`); 0 is half the server's cores, at least two. A node on a Dock from before builders were set in Dock (node protocol 43) keeps its file's `memory_mb` and `cpus` until it is upgraded |
+| `[buildkit] timeout_minutes` | `30` | Read once, on the control plane, as every builder's build timeout (`dock builder update NAME --timeout 60`). A release's build log stops at 16 MB |
 | `[backup] restic_image` | `restic/restic:0.18.1@sha256:39d9…` | Where backup jobs get the restic binary, pinned by digest. Retention is set with `dock backup configure`, the repository with `dock backup move` |
 | `[backup] snapshot_keep`, `snapshot_days` | `5`, `7` | [Volume snapshots](../decisions/0047-volume-snapshots.md) kept per service, and for how many days at most |
 | `[network] pool` | `10.213.0.0/16` | IPv4 range app networks get their addresses from, a /24 per environment. Keep it clear of your LAN and VPNs |
@@ -379,8 +379,9 @@ Alerts also come from failing health checks (`unhealthy`, [ADR
 (`uptime_down`, a check's confirmed downtime, [ADR
 0055](../decisions/0055-uptime-checks.md)); those have no settings here.
 
-Changing `[buildkit]` settings recreates the `dock-buildkit` container
-before the next build. So does finding its memory cap loosened: before each
+Changing a builder's caps in Dock (or `[buildkit] image`) recreates the
+`dock-buildkit` container before the next build that starts with none
+running. So does finding its memory cap loosened: before each
 build the daemon checks the container's cgroup, because with Docker's
 systemd cgroup driver a `systemctl daemon-reload` resets its swap limit to
 unlimited.
@@ -788,8 +789,8 @@ each node uses ("connected 3h ago via Tailscale").
 
    A builder builds images for the kinds it accepts. Once it has joined,
    it can take production's builds off the control plane too:
-   let it build production (`dock server update homelab --builds all`,
-   or Builds on the server's page). Production builds get production's
+   let it build production (`dock builder update homelab --builds all`,
+   or the Builders page in the console). Production builds get production's
    variables, so only do that for a server you trust with them. The
    control plane then builds only while no other builder is online.
 
@@ -798,8 +799,8 @@ each node uses ("connected 3h ago via Tailscale").
    control plane but scan everything on the homelab:
 
    ```sh
-   dock server update homelab --builds non-production --scans all
-   dock server update <control plane> --scans none
+   dock builder update homelab --builds non-production,previews --scans all
+   dock builder update <control plane> --scans none
    dock server prune <control plane>   # removes its database
    ```
 

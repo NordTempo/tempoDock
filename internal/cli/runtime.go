@@ -4,7 +4,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -115,8 +114,13 @@ func newRuntime(ctx context.Context, cfg config.Config, marker string, log *slog
 	if err != nil {
 		return nil, nil, ingests{}, err
 	}
-	var builder node.Builder = notBuilder{}
-	if cfg.BuildKit.Enabled {
+	var builder node.Builder
+	// Every server can build: Dock decides which do (ADR 0113), so
+	// [buildkit] enabled is no longer read. BuildKit runs only for builds.
+	if !cfg.BuildKit.Enabled {
+		log.Warn("[buildkit] enabled = false in the config file is no longer read: Dock decides which servers build (`dock builder add` / `dock builder remove`)")
+	}
+	{
 		cli, err := client.New(client.FromEnv)
 		if err != nil {
 			return nil, nil, ingests{}, fmt.Errorf("docker client: %w", err)
@@ -317,22 +321,6 @@ func publicIPs(cfg config.Config) []string {
 	}
 	return []string{cfg.PublicIP}
 }
-
-// notBuilder is the Builder of servers with [buildkit] enabled = false.
-type notBuilder struct{}
-
-func (notBuilder) Build(context.Context, node.BuildRequest) (node.Built, error) {
-	return node.Built{}, errors.New("this server doesn't build images ([buildkit] enabled = false); deploy a prebuilt image with --image instead")
-}
-
-// PruneBuildCache implements node.Builder: there is no build cache.
-func (notBuilder) PruneBuildCache(context.Context, int64) (node.PruneResult, error) {
-	return node.PruneResult{}, nil
-}
-
-func (notBuilder) WarmBuilder(context.Context) error { return nil }
-
-func (notBuilder) ConfigureBuilder(context.Context, node.BuilderSettings) error { return nil }
 
 // dockPorts are the TCP ports Dock listens on, or has Caddy listen on,
 // by this server's config: open on purpose, so the host checks' open

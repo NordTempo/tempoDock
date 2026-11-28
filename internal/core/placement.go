@@ -339,6 +339,9 @@ func (o offlineRuntime) WarmBuilder(context.Context) error { return o.err }
 func (o offlineRuntime) ConfigureBuilder(context.Context, node.BuilderSettings) error {
 	return o.err
 }
+func (o offlineRuntime) BuilderStatus(context.Context) (node.BuilderStatus, error) {
+	return node.BuilderStatus{}, o.err
+}
 func (o offlineRuntime) EnsureNetwork(context.Context, string, node.Labels) error { return o.err }
 func (o offlineRuntime) Resume(context.Context, string) error                     { return o.err }
 func (o offlineRuntime) OpenRequests(context.Context, []string) (int, error)      { return 0, o.err }

@@ -222,6 +222,12 @@ type BackupSetting struct {
 	Verify      bool
 }
 
+type BuilderScope struct {
+	ServerID  int64
+	OrgID     int64
+	ProjectID *int64
+}
+
 type Changeset struct {
 	ID           int64
 	ServiceID    int64
@@ -1056,6 +1062,12 @@ type Server struct {
 	ScansProduction      bool
 	ScansNonProduction   bool
 	ParallelBuilds       int64
+	BuildMemoryMb        int64
+	BuildCpus            float64
+	BuildTimeoutMinutes  int64
+	BuildFromFile        bool
+	BuildsPreviews       bool
+	BuildsLimited        bool
 }
 
 type ServerDrain struct {

@@ -34,8 +34,14 @@ type Facts struct {
 	// TunnelHostname is the CNAME target, <tunnel-id>.cfargotunnel.com
 	// (cloudflare_tunnel ingress only).
 	TunnelHostname string `json:"tunnel_hostname,omitempty"`
-	// Builder is true when the node runs BuildKit for builds.
+	// Builder is true when the node can run BuildKit for builds: every
+	// node since protocol 43 (ADR 0113: Dock decides which build).
 	Builder bool `json:"builder"`
+	// BuildMemoryMB and BuildCPUs are its config file's [buildkit] caps,
+	// which the control plane copies once into its settings for the
+	// server (protocol 43, ADR 0113).
+	BuildMemoryMB int     `json:"build_memory_mb,omitempty"`
+	BuildCPUs     float64 `json:"build_cpus,omitempty"`
 	// MemoryTotal is the machine's memory in bytes, for placement.
 	MemoryTotal uint64 `json:"memory_total"`
 	// PlainHTTP is true when the node's Caddy serves apps over http://
@@ -271,7 +277,17 @@ type (
 	}
 	// builderSettings is node.BuilderSettings.
 	builderSettings struct {
-		Parallel int `json:"parallel"`
+		Parallel int     `json:"parallel"`
+		MemoryMB int     `json:"memory_mb,omitempty"` // protocol 43
+		CPUs     float64 `json:"cpus,omitempty"`      // protocol 43
+	}
+	// builderStatus is node.BuilderStatus.
+	builderStatus struct {
+		Running  bool    `json:"running"`
+		MemoryMB int     `json:"memory_mb"`
+		CPUs     float64 `json:"cpus"`
+		Pending  bool    `json:"pending,omitempty"`
+		Cores    int     `json:"cores"`
 	}
 	pruneCacheRequest struct {
 		KeepBytes int64 `json:"keep_bytes"`

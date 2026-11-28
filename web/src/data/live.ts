@@ -757,6 +757,8 @@ function invalidateForAudit(
       predicate: ({ queryKey: [root, , part] }) =>
         root === "project" && (part === "overview" || part === "placements"),
     });
+    // Builders are named after their server (features/builders/data.ts).
+    invalidate(["builders"]);
     return;
   }
   // Job changes reach the Jobs tab as job and run events, and change
@@ -786,6 +788,12 @@ function invalidateForAudit(
   // Registry credentials (features/org/data.ts), set from the CLI too.
   if (audit.action.startsWith("org.registry_credential"))
     invalidate(["org", "registry-credentials"]);
+  // A builder added, changed or removed (ADR 0113, the CLI too): the
+  // Builders page and the servers, whose rows say what they build.
+  if (kind === "builder") {
+    invalidate(["builders"]);
+    invalidate(keys.servers);
+  }
   // Channels added, removed or alerts resolved (from the CLI too).
   if (kind === "alert") invalidate(["alerts"]);
   // The outside heartbeat set, removed or tested (ADR 0097).
@@ -839,6 +847,9 @@ function invalidateForAudit(
   // It also changes which uploaded certificate serves what (ADR 0112).
   if (kind === "domain") invalidate(["org", "certificates"]);
   // Servers count what is placed on them; previews are environments.
+  // `dock server update --builds`, --parallel-builds and --scans change
+  // a builder: the Builders page reads it again.
+  if (kind === "server") invalidate(["builders"]);
   if (kind === "server" || kind === "environment" || kind === "preview")
     invalidate(keys.servers);
   // The Security page lists every server (ADR 0109): a server that joined

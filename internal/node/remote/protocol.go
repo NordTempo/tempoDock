@@ -113,8 +113,10 @@ const (
 	// builder kept in Dock's database, first how many builds run at once
 	// (ADR 0089 amendment 2026-11-28, ConfigureBuilderProtocol). 42
 	// adds wildcard hostnames (*.zone) to apply-routes' routes (ADR 0036
-	// amendment, WildcardDomainProtocol).
-	Protocol = 42
+	// amendment, WildcardDomainProtocol). 43 adds BuildKit's caps to
+	// configure-builder, builder-status, and the file's caps in hello:
+	// builders set from Dock (ADR 0113, BuilderCapsProtocol).
+	Protocol = 43
 	// MinProtocol is the oldest minor version this control plane drives.
 	// Older nodes stay connected for hello only (StatusIncompatible).
 	MinProtocol = 1
@@ -193,6 +195,7 @@ const (
 	opBuild            = "build"
 	opWarmBuilder      = "warm-builder"      // protocol 32
 	opConfigureBuilder = "configure-builder" // protocol 41
+	opBuilderStatus    = "builder-status"    // protocol 43
 	opEnsureSidecar    = "ensure-sidecar"    // protocol 33
 	opRemoveSidecar    = "remove-sidecar"    // protocol 33
 	opApplyRoutes      = "apply-routes"

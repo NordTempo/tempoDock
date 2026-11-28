@@ -74,6 +74,7 @@ UPDATE servers SET last_seen_at = sqlc.arg(now), disconnect_reason = sqlc.arg(re
 UPDATE servers SET base_domain = sqlc.arg(base_domain), builder = sqlc.arg(builder),
     through_tunnel = sqlc.arg(through_tunnel),
     builds_production = sqlc.arg(builds_production), builds_non_production = sqlc.arg(builds_non_production),
+    builds_previews = sqlc.arg(builds_previews),
     scans_production = sqlc.arg(scans_production), scans_non_production = sqlc.arg(scans_non_production),
     parallel_builds = sqlc.arg(parallel_builds)
 WHERE id = +sqlc.arg(id)
@@ -84,6 +85,55 @@ RETURNING *;
 -- joins: the rest of its settings stay as the control plane has them.
 UPDATE servers SET base_domain = sqlc.arg(base_domain) WHERE id = +sqlc.arg(id)
 RETURNING *;
+
+-- name: UpdateBuilderSettings :one
+-- A builder's settings (ADR 0113, `dock builder update`): whether it
+-- builds, which kinds, its caps and timeout, parallel builds and what it
+-- scans. They are Dock's from now on: build_from_file goes.
+UPDATE servers SET builder = sqlc.arg(builder),
+    builds_production = sqlc.arg(builds_production), builds_non_production = sqlc.arg(builds_non_production),
+    builds_previews = sqlc.arg(builds_previews),
+    scans_production = sqlc.arg(scans_production), scans_non_production = sqlc.arg(scans_non_production),
+    parallel_builds = sqlc.arg(parallel_builds), build_memory_mb = sqlc.arg(build_memory_mb),
+    build_cpus = sqlc.arg(build_cpus), build_timeout_minutes = sqlc.arg(build_timeout_minutes),
+    builds_limited = sqlc.arg(builds_limited), build_from_file = 0
+WHERE id = +sqlc.arg(id)
+RETURNING *;
+
+-- name: AdoptFileBuildCaps :one
+-- Copies a server's [buildkit] caps from its config file, once: while
+-- build_from_file is set (ADR 0113).
+UPDATE servers SET build_memory_mb = sqlc.arg(build_memory_mb), build_cpus = sqlc.arg(build_cpus), build_from_file = 0
+WHERE id = +sqlc.arg(id) AND build_from_file = 1
+RETURNING *;
+
+-- name: SetBuildTimeouts :exec
+-- Gives every server the control plane's [buildkit] timeout_minutes,
+-- once, as the control plane adopts its own file's caps (ADR 0113): the
+-- timeout was the control plane's for every builder.
+UPDATE servers SET build_timeout_minutes = sqlc.arg(minutes);
+
+-- name: ListBuilderScopes :many
+-- Every builder's limits to orgs and projects, with their names.
+SELECT s.server_id, s.org_id, s.project_id, o.slug AS org, COALESCE(p.name, '') AS project
+FROM builder_scopes s
+JOIN orgs o ON o.id = s.org_id
+LEFT JOIN projects p ON p.id = s.project_id
+ORDER BY s.server_id, o.slug, p.name;
+
+-- name: ListScopeTargets :many
+-- The orgs named in a builder's limit and their projects, in one query:
+-- a limit resolves its org/project names from these.
+SELECT o.id AS org_id, o.slug, p.id AS project_id, COALESCE(p.name, '') AS project
+FROM orgs o
+LEFT JOIN projects p ON p.org_id = o.id
+WHERE o.slug IN (sqlc.slice(slugs));
+
+-- name: DeleteBuilderScopes :exec
+DELETE FROM builder_scopes WHERE server_id = +?;
+
+-- name: AddBuilderScope :exec
+INSERT INTO builder_scopes (server_id, org_id, project_id) VALUES (?, ?, ?);
 
 -- name: RevokeServer :one
 -- Forgets a remote server's keys, so its next handshake fails; it stays

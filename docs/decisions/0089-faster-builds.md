@@ -1,6 +1,6 @@
 # 0089: Faster builds: more cores, zstd layers, pinned Railpack images, cold previews
 
-Status: accepted (asked by Saile through the coordinator, 2026-11-17).
+Status: accepted (asked by Saile through the coordinator, 2026-11-17); amended by [0113](0113-builders-set-from-dock.md): its `[buildkit]` caps are set in Dock.
 Amends [0006](0006-every-way-to-build.md): the builder's CPU cap.
 Amended the same day: BuildKit pushes, and builders fetch Railpack's
 images ahead (below); that amends

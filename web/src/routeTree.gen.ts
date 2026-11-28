@@ -35,6 +35,7 @@ import { Route as AppConsoleAlertsRouteImport } from './routes/_app.console.aler
 import { Route as AppConsoleAnalyticsRouteImport } from './routes/_app.console.analytics'
 import { Route as AppConsoleAuditRouteImport } from './routes/_app.console.audit'
 import { Route as AppConsoleBackupsRouteImport } from './routes/_app.console.backups'
+import { Route as AppConsoleBuildersRouteImport } from './routes/_app.console.builders'
 import { Route as AppConsoleCloudflareRouteImport } from './routes/_app.console.cloudflare'
 import { Route as AppConsoleDataAccessRouteImport } from './routes/_app.console.data-access'
 import { Route as AppConsoleEmailRouteImport } from './routes/_app.console.email'
@@ -80,6 +81,7 @@ import { Route as AppOrgStatusPagesIndexRouteImport } from './routes/_app.$org.s
 import { Route as AppOrgStatusPagesSplatRouteImport } from './routes/_app.$org.status-pages.$'
 import { Route as AppOrgStatusIndexRouteImport } from './routes/_app.$org.status.index'
 import { Route as AppOrgStatusPageRouteImport } from './routes/_app.$org.status.$page'
+import { Route as AppConsoleBuildersServerRouteImport } from './routes/_app.console.builders_.$server'
 import { Route as AppConsoleServersServerRouteImport } from './routes/_app.console.servers_.$server'
 import { Route as AppOrgProjectEnvironmentIndexRouteImport } from './routes/_app.$org.$project.$environment.index'
 import { Route as AppOrgProjectEnvironmentServiceRouteImport } from './routes/_app.$org.$project.$environment.$service'
@@ -258,6 +260,11 @@ const AppConsoleAuditRoute = AppConsoleAuditRouteImport.update({
 const AppConsoleBackupsRoute = AppConsoleBackupsRouteImport.update({
   id: '/backups',
   path: '/backups',
+  getParentRoute: () => AppConsoleRoute,
+} as any)
+const AppConsoleBuildersRoute = AppConsoleBuildersRouteImport.update({
+  id: '/builders',
+  path: '/builders',
   getParentRoute: () => AppConsoleRoute,
 } as any)
 const AppConsoleCloudflareRoute = AppConsoleCloudflareRouteImport.update({
@@ -490,6 +497,12 @@ const AppOrgStatusPageRoute = AppOrgStatusPageRouteImport.update({
   path: '/status/$page',
   getParentRoute: () => AppOrgRoute,
 } as any)
+const AppConsoleBuildersServerRoute =
+  AppConsoleBuildersServerRouteImport.update({
+    id: '/builders_/$server',
+    path: '/builders/$server',
+    getParentRoute: () => AppConsoleRoute,
+  } as any)
 const AppConsoleServersServerRoute = AppConsoleServersServerRouteImport.update({
   id: '/servers_/$server',
   path: '/servers/$server',
@@ -813,6 +826,7 @@ export interface FileRoutesByFullPath {
   '/console/analytics': typeof AppConsoleAnalyticsRoute
   '/console/audit': typeof AppConsoleAuditRoute
   '/console/backups': typeof AppConsoleBackupsRoute
+  '/console/builders': typeof AppConsoleBuildersRoute
   '/console/cloudflare': typeof AppConsoleCloudflareRoute
   '/console/data-access': typeof AppConsoleDataAccessRoute
   '/console/email': typeof AppConsoleEmailRoute
@@ -853,6 +867,7 @@ export interface FileRoutesByFullPath {
   '/$org/settings/variables': typeof AppOrgSettingsVariablesRoute
   '/$org/status-pages/$': typeof AppOrgStatusPagesSplatRoute
   '/$org/status/$page': typeof AppOrgStatusPageRoute
+  '/console/builders/$server': typeof AppConsoleBuildersServerRoute
   '/console/servers/$server': typeof AppConsoleServersServerRoute
   '/$org/$project/': typeof AppOrgProjectIndexRoute
   '/$org/analytics/': typeof AppOrgAnalyticsIndexRoute
@@ -931,6 +946,7 @@ export interface FileRoutesByTo {
   '/console/analytics': typeof AppConsoleAnalyticsRoute
   '/console/audit': typeof AppConsoleAuditRoute
   '/console/backups': typeof AppConsoleBackupsRoute
+  '/console/builders': typeof AppConsoleBuildersRoute
   '/console/cloudflare': typeof AppConsoleCloudflareRoute
   '/console/data-access': typeof AppConsoleDataAccessRoute
   '/console/email': typeof AppConsoleEmailRoute
@@ -970,6 +986,7 @@ export interface FileRoutesByTo {
   '/$org/settings/variables': typeof AppOrgSettingsVariablesRoute
   '/$org/status-pages/$': typeof AppOrgStatusPagesSplatRoute
   '/$org/status/$page': typeof AppOrgStatusPageRoute
+  '/console/builders/$server': typeof AppConsoleBuildersServerRoute
   '/console/servers/$server': typeof AppConsoleServersServerRoute
   '/$org/$project': typeof AppOrgProjectIndexRoute
   '/$org/analytics': typeof AppOrgAnalyticsIndexRoute
@@ -1050,6 +1067,7 @@ export interface FileRoutesById {
   '/_app/console/analytics': typeof AppConsoleAnalyticsRoute
   '/_app/console/audit': typeof AppConsoleAuditRoute
   '/_app/console/backups': typeof AppConsoleBackupsRoute
+  '/_app/console/builders': typeof AppConsoleBuildersRoute
   '/_app/console/cloudflare': typeof AppConsoleCloudflareRoute
   '/_app/console/data-access': typeof AppConsoleDataAccessRoute
   '/_app/console/email': typeof AppConsoleEmailRoute
@@ -1090,6 +1108,7 @@ export interface FileRoutesById {
   '/_app/$org/settings/variables': typeof AppOrgSettingsVariablesRoute
   '/_app/$org/status-pages/$': typeof AppOrgStatusPagesSplatRoute
   '/_app/$org/status/$page': typeof AppOrgStatusPageRoute
+  '/_app/console/builders_/$server': typeof AppConsoleBuildersServerRoute
   '/_app/console/servers_/$server': typeof AppConsoleServersServerRoute
   '/_app/$org/$project/': typeof AppOrgProjectIndexRoute
   '/_app/$org/analytics/': typeof AppOrgAnalyticsIndexRoute
@@ -1174,6 +1193,7 @@ export interface FileRouteTypes {
     | '/console/analytics'
     | '/console/audit'
     | '/console/backups'
+    | '/console/builders'
     | '/console/cloudflare'
     | '/console/data-access'
     | '/console/email'
@@ -1214,6 +1234,7 @@ export interface FileRouteTypes {
     | '/$org/settings/variables'
     | '/$org/status-pages/$'
     | '/$org/status/$page'
+    | '/console/builders/$server'
     | '/console/servers/$server'
     | '/$org/$project/'
     | '/$org/analytics/'
@@ -1292,6 +1313,7 @@ export interface FileRouteTypes {
     | '/console/analytics'
     | '/console/audit'
     | '/console/backups'
+    | '/console/builders'
     | '/console/cloudflare'
     | '/console/data-access'
     | '/console/email'
@@ -1331,6 +1353,7 @@ export interface FileRouteTypes {
     | '/$org/settings/variables'
     | '/$org/status-pages/$'
     | '/$org/status/$page'
+    | '/console/builders/$server'
     | '/console/servers/$server'
     | '/$org/$project'
     | '/$org/analytics'
@@ -1410,6 +1433,7 @@ export interface FileRouteTypes {
     | '/_app/console/analytics'
     | '/_app/console/audit'
     | '/_app/console/backups'
+    | '/_app/console/builders'
     | '/_app/console/cloudflare'
     | '/_app/console/data-access'
     | '/_app/console/email'
@@ -1450,6 +1474,7 @@ export interface FileRouteTypes {
     | '/_app/$org/settings/variables'
     | '/_app/$org/status-pages/$'
     | '/_app/$org/status/$page'
+    | '/_app/console/builders_/$server'
     | '/_app/console/servers_/$server'
     | '/_app/$org/$project/'
     | '/_app/$org/analytics/'
@@ -1702,6 +1727,13 @@ declare module '@tanstack/react-router' {
       path: '/backups'
       fullPath: '/console/backups'
       preLoaderRoute: typeof AppConsoleBackupsRouteImport
+      parentRoute: typeof AppConsoleRoute
+    }
+    '/_app/console/builders': {
+      id: '/_app/console/builders'
+      path: '/builders'
+      fullPath: '/console/builders'
+      preLoaderRoute: typeof AppConsoleBuildersRouteImport
       parentRoute: typeof AppConsoleRoute
     }
     '/_app/console/cloudflare': {
@@ -2018,6 +2050,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/$org/status/$page'
       preLoaderRoute: typeof AppOrgStatusPageRouteImport
       parentRoute: typeof AppOrgRoute
+    }
+    '/_app/console/builders_/$server': {
+      id: '/_app/console/builders_/$server'
+      path: '/builders/$server'
+      fullPath: '/console/builders/$server'
+      preLoaderRoute: typeof AppConsoleBuildersServerRouteImport
+      parentRoute: typeof AppConsoleRoute
     }
     '/_app/console/servers_/$server': {
       id: '/_app/console/servers_/$server'
@@ -2683,6 +2722,7 @@ interface AppConsoleRouteChildren {
   AppConsoleAnalyticsRoute: typeof AppConsoleAnalyticsRoute
   AppConsoleAuditRoute: typeof AppConsoleAuditRoute
   AppConsoleBackupsRoute: typeof AppConsoleBackupsRoute
+  AppConsoleBuildersRoute: typeof AppConsoleBuildersRoute
   AppConsoleCloudflareRoute: typeof AppConsoleCloudflareRoute
   AppConsoleDataAccessRoute: typeof AppConsoleDataAccessRoute
   AppConsoleEmailRoute: typeof AppConsoleEmailRoute
@@ -2698,6 +2738,7 @@ interface AppConsoleRouteChildren {
   AppConsoleUpdatesRoute: typeof AppConsoleUpdatesRoute
   AppConsoleUsersRoute: typeof AppConsoleUsersRoute
   AppConsoleIndexRoute: typeof AppConsoleIndexRoute
+  AppConsoleBuildersServerRoute: typeof AppConsoleBuildersServerRoute
   AppConsoleServersServerRoute: typeof AppConsoleServersServerRoute
 }
 
@@ -2707,6 +2748,7 @@ const AppConsoleRouteChildren: AppConsoleRouteChildren = {
   AppConsoleAnalyticsRoute: AppConsoleAnalyticsRoute,
   AppConsoleAuditRoute: AppConsoleAuditRoute,
   AppConsoleBackupsRoute: AppConsoleBackupsRoute,
+  AppConsoleBuildersRoute: AppConsoleBuildersRoute,
   AppConsoleCloudflareRoute: AppConsoleCloudflareRoute,
   AppConsoleDataAccessRoute: AppConsoleDataAccessRoute,
   AppConsoleEmailRoute: AppConsoleEmailRoute,
@@ -2722,6 +2764,7 @@ const AppConsoleRouteChildren: AppConsoleRouteChildren = {
   AppConsoleUpdatesRoute: AppConsoleUpdatesRoute,
   AppConsoleUsersRoute: AppConsoleUsersRoute,
   AppConsoleIndexRoute: AppConsoleIndexRoute,
+  AppConsoleBuildersServerRoute: AppConsoleBuildersServerRoute,
   AppConsoleServersServerRoute: AppConsoleServersServerRoute,
 }
 

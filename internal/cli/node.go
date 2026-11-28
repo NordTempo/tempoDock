@@ -305,9 +305,11 @@ func runNode(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 // Docker and /proc are asked once; what can't be read is left empty.
 func nodeFacts(ctx context.Context, cfg config.Config) remote.Facts {
 	f := remote.Facts{
-		Ingress:    remote.Ingress(cfg.Ingress.Mode),
-		PublicIPs:  publicIPs(cfg),
-		Builder:    cfg.BuildKit.Enabled,
+		Ingress:   remote.Ingress(cfg.Ingress.Mode),
+		PublicIPs: publicIPs(cfg),
+		Builder:   true, // Dock decides which servers build (ADR 0113)
+		// The file's caps, which the control plane takes once.
+		BuildMemoryMB: cfg.BuildKit.MemoryMB, BuildCPUs: cfg.BuildKit.CPUs,
 		PlainHTTP:  cfg.Caddy.DisableTLS && cfg.Ingress.Mode == config.IngressDirect,
 		BaseDomain: strings.TrimPrefix(cfg.BaseDomain, "*."),
 		HTTPPort:   cfg.Caddy.HTTPPort,

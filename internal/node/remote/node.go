@@ -492,6 +492,10 @@ func (n *Node) runtimeRoutes(mux *http.ServeMux, rt node.Runtime) {
 	h(opConfigureBuilder, unary(func(ctx context.Context, a builderSettings) (empty, error) {
 		return empty{}, rt.ConfigureBuilder(ctx, node.BuilderSettings(a))
 	}))
+	h(opBuilderStatus, unary(func(ctx context.Context, _ empty) (builderStatus, error) {
+		s, err := rt.BuilderStatus(ctx)
+		return builderStatus(s), err
+	}))
 	h(opEnsureSidecar, unary(func(ctx context.Context, a sidecarRequest) (empty, error) {
 		return empty{}, rt.EnsureSidecar(ctx, a.node())
 	}))

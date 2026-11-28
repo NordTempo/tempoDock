@@ -202,44 +202,100 @@ func (c *Core) warmBuilder(ctx context.Context, serverID int64) {
 	})
 }
 
-// buildsKind reports whether an operator lets s build images for
-// environments of kind (ADR 0014 amendment): a production build gets
-// the environment's variables, so it runs only where that was chosen,
-// apart from where production is placed.
-func buildsKind(s store.Server, kind apitypes.EnvironmentKind) bool {
-	if kind == apitypes.KindProduction {
+// buildScopes are the builders' limits to orgs and projects (ADR 0113),
+// by server ID: a builder without any builds for every org.
+type buildScopes map[int64][]store.ListBuilderScopesRow
+
+// loadBuildScopes reads every builder's limits in one query.
+func (c *Core) loadBuildScopes(ctx context.Context) (buildScopes, error) {
+	rows, err := c.store.ListBuilderScopes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := buildScopes{}
+	for _, r := range rows {
+		out[r.ServerID] = append(out[r.ServerID], r)
+	}
+	return out, nil
+}
+
+// buildKind is what a builder must build for es: production, preview or
+// non-production (ADR 0113 adds previews apart from other non-production).
+func buildKind(es envScope) string {
+	switch {
+	case es.env.Kind == string(apitypes.KindProduction):
+		return "production"
+	case es.env.Preview:
+		return "preview"
+	}
+	return "non-production"
+}
+
+// buildsKind reports whether an operator lets s build images for es's
+// kind (ADR 0014 amendment): a production build gets the environment's
+// variables, so it runs only where that was chosen, apart from where
+// production is placed.
+func buildsKind(s store.Server, es envScope) bool {
+	switch buildKind(es) {
+	case "production":
 		return s.BuildsProduction
+	case "preview":
+		return s.BuildsPreviews
 	}
 	return s.BuildsNonProduction
 }
 
-// builderFor picks the server that builds source for an environment of
-// kind on target (ADR 0010): target itself when it is an online builder
-// for kind, else the oldest online builder for kind, which pushes the
-// image to the registry for target to pull. The control plane builds
-// last: only when no other builder for kind is online, so its server
-// keeps its CPU and memory for the platform and the apps on it. Without
-// a registry an image can't move between servers, so target builds, as
-// on single-server installs.
+// buildsFor reports whether s's limit to orgs and projects, if it has
+// one, takes es's project. A limited builder whose orgs and projects were
+// all deleted builds for nobody, never for every org: its builds get the
+// environment's secrets.
+func (b buildScopes) buildsFor(s store.Server, es envScope) bool {
+	if !s.BuildsLimited {
+		return true
+	}
+	for _, l := range b[s.ID] {
+		if l.OrgID == es.project.OrgID && (l.ProjectID == nil || *l.ProjectID == es.project.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+// builderFor picks the server that builds source for es on target (ADR
+// 0010): target itself when it is an online builder for es, else the
+// oldest online builder for es, which pushes the image to the registry
+// for target to pull. The control plane builds last: only when no other
+// builder for es is online, so its server keeps its CPU and memory for
+// the platform and the apps on it. Without a registry an image can't
+// move between servers, so target builds, as on single-server installs.
+// A builder is for es when it builds its kind (production, preview or
+// other non-production) and its limit, if any, takes es's project.
 //
 // A build receives the environment's variables (build args and secrets),
 // so it only runs on a builder an operator lets build that kind
 // (buildsKind): a server that builds only non-production never sees
 // production secrets (ADR 0014 amendment, compromised node).
-func (c *Core) builderFor(ctx context.Context, target store.Server, kind apitypes.EnvironmentKind) (store.Server, node.Runtime, error) {
-	words := kindWords(kind)
+func (c *Core) builderFor(ctx context.Context, target store.Server, es envScope) (store.Server, node.Runtime, error) {
+	kind := buildKind(es)
+	scopes, err := c.loadBuildScopes(ctx)
+	if err != nil {
+		return store.Server{}, nil, err
+	}
 	if c.reg == nil {
 		rt, err := c.runtimeFor(target.ID)
 		switch {
 		case err != nil:
 		case !target.Local && !c.canBuild(target):
-			err = invalid("server %s doesn't build images, and without the registry ([registry] enabled on the control plane) they can't come from another server; deploy a prebuilt image (--image) or make %s a builder", target.Name, target.Name)
-		case !buildsKind(target, kind):
-			err = invalid("server %s doesn't build %s images, and without the registry ([registry] enabled on the control plane) they can't come from another server; let it with `dock server update %s --builds all`, or deploy a prebuilt image (--image)", target.Name, words, target.Name)
+			err = invalid("server %s doesn't build images, and without the registry ([registry] enabled on the control plane) they can't come from another server; deploy a prebuilt image (--image) or make %s a builder (`dock builder add %s`)", target.Name, target.Name, target.Name)
+		case !buildsKind(target, es):
+			err = invalid("server %s doesn't build %s images, and without the registry ([registry] enabled on the control plane) they can't come from another server; let it with `dock builder update %s --builds all`, or deploy a prebuilt image (--image)", target.Name, kind, target.Name)
+		case !scopes.buildsFor(target, es):
+			err = invalid("server %s builds only for some orgs or projects, not this one, and without the registry they can't come from another server; widen it with `dock builder update %s --only \"\"`, or deploy a prebuilt image (--image)", target.Name, target.Name)
 		}
 		return target, rt, err
 	}
-	if !target.Local && c.canBuild(target) && buildsKind(target, kind) {
+	fits := func(s store.Server) bool { return buildsKind(s, es) && scopes.buildsFor(s, es) }
+	if !target.Local && c.canBuild(target) && fits(target) {
 		if rt := c.connected(target.ID); rt != nil {
 			return target, rt, nil
 		}
@@ -248,17 +304,19 @@ func (c *Core) builderFor(ctx context.Context, target store.Server, kind apitype
 	if err != nil {
 		return store.Server{}, nil, err
 	}
-	var offline, other []string
+	var offline, otherKind, otherScope []string
 	var local *store.Server
 	for _, s := range servers {
-		if !c.canBuild(s) {
+		switch {
+		case !c.canBuild(s):
 			continue
-		}
-		if !buildsKind(s, kind) {
-			other = append(other, s.Name)
+		case !buildsKind(s, es):
+			otherKind = append(otherKind, s.Name)
 			continue
-		}
-		if s.Local {
+		case !scopes.buildsFor(s, es):
+			otherScope = append(otherScope, s.Name)
+			continue
+		case s.Local:
 			local = &s
 			continue
 		}
@@ -275,13 +333,15 @@ func (c *Core) builderFor(ctx context.Context, target store.Server, kind apitype
 	}
 	switch {
 	case len(offline) > 0:
-		return store.Server{}, nil, errf(apitypes.CodeServerOffline, "no builder for %s is online (builders: %s); try again when one is back, or deploy a prebuilt image (--image)", words, strings.Join(offline, ", "))
-	case len(other) > 0 && kind == apitypes.KindProduction:
-		return store.Server{}, nil, invalid("production builds only run on servers that build production, so production secrets reach only servers you chose, and no builder does (builders: %s); let one with `dock server update <name> --builds all`, or deploy an image built in CI (--image)", strings.Join(other, ", "))
-	case len(other) > 0:
-		return store.Server{}, nil, invalid("no builder builds non-production images (builders: %s); let one with `dock server update <name> --builds all`, or deploy a prebuilt image (--image)", strings.Join(other, ", "))
+		return store.Server{}, nil, errf(apitypes.CodeServerOffline, "no builder for %s is online (builders: %s); try again when one is back, or deploy a prebuilt image (--image)", kind, strings.Join(offline, ", "))
+	case len(otherKind) > 0 && kind == "production":
+		return store.Server{}, nil, invalid("production builds only run on servers that build production, so production secrets reach only servers you chose, and no builder does (builders: %s); let one with `dock builder update <name> --builds all`, or deploy an image built in CI (--image)", strings.Join(otherKind, ", "))
+	case len(otherKind) > 0:
+		return store.Server{}, nil, invalid("no builder builds %s images (builders: %s); let one with `dock builder update <name> --builds all`, or deploy a prebuilt image (--image)", kind, strings.Join(otherKind, ", "))
+	case len(otherScope) > 0:
+		return store.Server{}, nil, invalid("no builder builds for this project: the ones for %s are limited to other orgs or projects (%s); widen one with `dock builder update <name> --only`, or deploy a prebuilt image (--image)", kind, strings.Join(otherScope, ", "))
 	}
-	return store.Server{}, nil, invalid("no server builds images; make one a builder with `dock server update <name> --builder`, or deploy a prebuilt image (--image)")
+	return store.Server{}, nil, invalid("no server builds images; make one a builder with `dock builder add <name>`, or deploy a prebuilt image (--image)")
 }
 
 // removeOldImages removes the images of a service's releases that fell

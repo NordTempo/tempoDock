@@ -67,8 +67,11 @@ func (noBuilder) PruneBuildCache(context.Context, int64) (node.PruneResult, erro
 	return node.PruneResult{}, nil
 }
 
-func (noBuilder) WarmBuilder(context.Context) error { return nil }
+func (noBuilder) WarmBuilder(context.Context) error                            { return nil }
 func (noBuilder) ConfigureBuilder(context.Context, node.BuilderSettings) error { return nil }
+func (noBuilder) BuilderStatus(context.Context) (node.BuilderStatus, error) {
+	return node.BuilderStatus{}, nil
+}
 
 // dockerHarness starts Core on the local Docker Engine with a temp data
 // dir. DB IDs start at a random high number, so container labels and names

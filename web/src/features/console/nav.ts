@@ -11,6 +11,7 @@ export type ConsolePage = {
   to:
     | "/console"
     | "/console/servers"
+    | "/console/builders"
     | "/console/security"
     | "/console/orgs"
     | "/console/features"
@@ -50,6 +51,7 @@ export const consoleNav: ConsoleEntry[] = [
     icon: "server",
     pages: [
       { to: "/console/servers", label: "Servers" },
+      { to: "/console/builders", label: "Builders" },
       { to: "/console/security", label: "Security" },
     ],
   },

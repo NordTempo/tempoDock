@@ -447,7 +447,7 @@ func (d *deployment) pullNow(ctx context.Context, ref string) (string, error) {
 // pulls it by digest.
 func (d *deployment) build(ctx context.Context) (string, error) {
 	c, ref := d.c, d.rel.ImageRef
-	builder, brt, err := c.builderFor(ctx, d.server, apitypes.EnvironmentKind(d.ss.env.Kind))
+	builder, brt, err := c.builderFor(ctx, d.server, d.ss.envScope)
 	if err != nil {
 		return "", step(apitypes.CodeBuildFailed, "%w", err)
 	}
@@ -481,7 +481,7 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 		}
 		// Each build ahead has its own deadlines, so this one waits at
 		// most about as long as they may run.
-		wait := stalledPhase{what: "waiting for other builds on " + where, limit: time.Duration(ahead) * c.buildTimeout(), code: apitypes.CodeBuildFailed,
+		wait := stalledPhase{what: "waiting for other builds on " + where, limit: time.Duration(ahead) * buildTimeout(builder), code: apitypes.CodeBuildFailed,
 			hint: "the build before it didn't end"}
 		if err := d.within(ctx, wait, func(ctx context.Context) error { return c.builds.wait(ctx, ticket) }); err != nil {
 			return "", err
@@ -513,7 +513,7 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 	} else {
 		d.event(ctx, "Building "+ref)
 	}
-	timeout := c.buildTimeout()
+	timeout := buildTimeout(builder)
 	bctx, cancel := context.WithTimeout(ctx, timeout)
 	built, err := brt.Build(bctx, req)
 	cancel()
@@ -561,16 +561,6 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 		return "", step(apitypes.CodeBuildFailed, "pull %s: %w", from, err)
 	}
 	return id, nil
-}
-
-// buildTimeout is how long a build may run ([buildkit] timeout_minutes,
-// 30 minutes if unset): a builder that hangs fails the deploy instead of
-// holding its build lock forever.
-func (c *Core) buildTimeout() time.Duration {
-	if m := c.cfg.BuildKit.TimeoutMinutes; m > 0 {
-		return time.Duration(m) * time.Minute
-	}
-	return 30 * time.Minute
 }
 
 // cutover switches traffic to the new release, records it as active, then
