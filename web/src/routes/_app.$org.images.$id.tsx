@@ -26,6 +26,7 @@ import {
   rescan,
   severityTone,
   total,
+  VulnId,
   WorstCounts,
 } from "../features/images/parts";
 import { UpdateMany, updateTargets } from "../features/images/UpdateMany";
@@ -472,7 +473,12 @@ function Group({
               <span className={severityTone(p.worst)}>{p.package}</span>{" "}
               {p.version}
               {p.fixed_in && <> → {p.fixed_in}</>}
-              {first && <> · {first}</>}
+              {first && (
+                <>
+                  {" "}
+                  · <VulnId id={first} />
+                </>
+              )}
               {p.kev && <Kev />}
               {more.length > 0 && (
                 <span className="text-faint" title={more.join(", ")}>
@@ -535,7 +541,7 @@ function FindingsTable({
               <tr key={`${f.id}:${f.package}:${f.version}`}>
                 <td className={severityTone(f.severity)}>{f.severity}</td>
                 <td className="font-mono">
-                  {f.id}
+                  <VulnId id={f.id} />
                   {f.kev && <Kev />}
                 </td>
                 <td className="font-mono break-all">{f.package}</td>

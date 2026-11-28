@@ -3,6 +3,7 @@ import { day } from "../../ui/format";
 import { Act, ErrorText, Panel } from "../../ui/kit";
 import type { VulnIgnore } from "./data";
 import { mayIgnore, useRemoveIgnore, where } from "./ignores";
+import { VulnId } from "./parts";
 
 // Ignores as a table, for the org's Ignores page (mock L1) and an
 // image's Ignored view (L2): what, where, why, until when and by whom,
@@ -45,7 +46,9 @@ export function IgnoresTable({
           <tbody>
             {ignores.map((ig) => (
               <tr key={ig.id} className={ig.expired ? "text-faint" : ""}>
-                <td className="font-mono">{ig.vulnerability}</td>
+                <td className="font-mono">
+                  <VulnId id={ig.vulnerability} />
+                </td>
                 <td className="font-mono">
                   {ig.package ? (
                     <>
