@@ -119,7 +119,7 @@ export function deploySteps(
     {
       name: "Build",
       state: state(0),
-      ms: span(buildStart, buildEnd ?? (current === 0 ? end : undefined)),
+      ms: span(buildStart, current === 0 ? end : buildEnd),
       detail:
         state(0) === "failed" ? (
           <span className="text-fail">{errorSummary(r)}</span>
