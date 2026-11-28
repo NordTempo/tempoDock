@@ -1,11 +1,14 @@
 // Which deploy step a failed or canceled release ended on. Pure, so
 // `pnpm check:unit` tests it (failedStep.unit.test.ts).
 
-/** The fields of a release that place its end on a step. */
-export type Ended = {
-  error?: string | null;
-  error_code?: string | null;
-  /** Progress events seen: "Built …", "Started container …", "Health check passed". */
+import type { Release } from "../../data/types.ts";
+
+/**
+ * What places a release's end on a step: its stored failure, and which
+ * progress events it reached. `built` means the image is ready on the
+ * release's server: built there, or built elsewhere and pulled since.
+ */
+export type Ended = Pick<Release, "error" | "error_code"> & {
   built: boolean;
   started: boolean;
   healthy: boolean;

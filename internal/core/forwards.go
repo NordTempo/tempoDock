@@ -75,6 +75,10 @@ func (c *Core) ensureForwards(ctx context.Context, serverID int64) {
 	if rt == nil {
 		return
 	}
+	// The rows are read under mu: a list read before another call closed
+	// a deleted forward's listener would open it again.
+	c.fwd.mu.Lock()
+	defer c.fwd.mu.Unlock()
 	rows, err := c.store.ListServerForwards(ctx, serverID)
 	if err != nil {
 		c.log.Error("list forwards", "server", serverID, "err", err)
@@ -84,8 +88,6 @@ func (c *Core) ensureForwards(ctx context.Context, serverID int64) {
 	for _, r := range rows {
 		want[r.HostPort] = r.ServiceID
 	}
-	c.fwd.mu.Lock()
-	defer c.fwd.mu.Unlock()
 	c.fwd.holdMu.Lock()
 	for k, id := range c.fwd.holding {
 		if k.server == serverID {

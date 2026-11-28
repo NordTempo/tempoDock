@@ -34,11 +34,16 @@ const stepOrder = [
 const upper = (s?: string) => (s ? s[0]?.toUpperCase() + s.slice(1) : "");
 
 const at = (r: Release, pattern: RegExp, last = false) => {
-  const event = last
-    ? r.events?.findLast((e) => pattern.test(e.message))
-    : r.events?.find((e) => pattern.test(e.message));
+  const events = r.events ?? [];
+  const match = (e: { message: string }) => pattern.test(e.message);
+  const index = last ? events.findLastIndex(match) : events.findIndex(match);
+  const event = events[index];
   return (
-    event && { time: Date.parse(event.created_at), message: event.message }
+    event && {
+      time: Date.parse(event.created_at),
+      message: event.message,
+      index,
+    }
   );
 };
 
@@ -79,7 +84,9 @@ export function deploySteps(
     current = endedStep({
       error: r.error,
       error_code: r.error_code,
-      built: !!built,
+      // Built elsewhere, the image is pulled after "Built": not ready
+      // until that pull is over.
+      built: !!built && !(phase && built.index < phase.index),
       started: !!started,
       healthy: !!healthy,
     });
