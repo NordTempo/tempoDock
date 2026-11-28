@@ -96,7 +96,7 @@ UPDATE servers SET builder = sqlc.arg(builder),
     scans_production = sqlc.arg(scans_production), scans_non_production = sqlc.arg(scans_non_production),
     parallel_builds = sqlc.arg(parallel_builds), build_memory_mb = sqlc.arg(build_memory_mb),
     build_cpus = sqlc.arg(build_cpus), build_timeout_minutes = sqlc.arg(build_timeout_minutes),
-    build_from_file = 0
+    builds_limited = sqlc.arg(builds_limited), build_from_file = 0
 WHERE id = +sqlc.arg(id)
 RETURNING *;
 
@@ -120,6 +120,14 @@ FROM builder_scopes s
 JOIN orgs o ON o.id = s.org_id
 LEFT JOIN projects p ON p.id = s.project_id
 ORDER BY s.server_id, o.slug, p.name;
+
+-- name: ListScopeTargets :many
+-- The orgs named in a builder's limit and their projects, in one query:
+-- a limit resolves its org/project names from these.
+SELECT o.id AS org_id, o.slug, p.id AS project_id, COALESCE(p.name, '') AS project
+FROM orgs o
+LEFT JOIN projects p ON p.org_id = o.id
+WHERE o.slug IN (sqlc.slice(slugs));
 
 -- name: DeleteBuilderScopes :exec
 DELETE FROM builder_scopes WHERE server_id = +?;

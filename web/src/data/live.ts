@@ -845,6 +845,9 @@ function invalidateForAudit(
   // It also changes which uploaded certificate serves what (ADR 0112).
   if (kind === "domain") invalidate(["org", "certificates"]);
   // Servers count what is placed on them; previews are environments.
+  // `dock server update --builds`, --parallel-builds and --scans change
+  // a builder: the Builders page reads it again.
+  if (kind === "server") invalidate(["builders"]);
   if (kind === "server" || kind === "environment" || kind === "preview")
     invalidate(keys.servers);
   // The Security page lists every server (ADR 0109): a server that joined

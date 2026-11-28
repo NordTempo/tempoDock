@@ -58,7 +58,7 @@ a builder is one server, and every reader already has the row.
   control plane's for every builder). A node reports its file's caps in
   hello (protocol 43) and the control plane copies them on its next
   connect. From then on the database wins, and a control plane whose
-  file says otherwise logs it at start. A node before 42 keeps its
+  file says otherwise logs it at start. A node before 43 keeps its
   file's caps and is sent none. Saving any builder setting ends the
   file's part too.
 - `[buildkit] image` stays in the file: it is pinned with each release
@@ -70,7 +70,9 @@ preview is a non-production environment; its builds can now go
 elsewhere). `dock server update --builds` still works; previews follow
 non-production there. An optional limit to orgs, or projects of them
 ("this server builds only enhet14 production"). No per-environment
-rows. `builderFor` keeps its order: the app's own server when it builds
+rows. A limited builder stays limited (`builds_limited`) when the orgs
+and projects it names are deleted: it then builds for nobody, never for
+every org, since a build gets the environment's secrets. `builderFor` keeps its order: the app's own server when it builds
 that kind for that project, then other builders that do, the control
 plane last. So a homelab that builds everything still builds production
 for the Hetzner control plane, which runs it from the registry.

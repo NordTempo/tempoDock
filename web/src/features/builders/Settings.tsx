@@ -71,6 +71,7 @@ export function BuilderSettings({ builder: b }: { builder: Builder }) {
         }
         form={(save) => (
           <NumberForm
+            label="CPUs"
             initial={b.cpus}
             step={0.5}
             min={0}
@@ -94,6 +95,7 @@ export function BuilderSettings({ builder: b }: { builder: Builder }) {
         }
         form={(save) => (
           <NumberForm
+            label="Build timeout"
             initial={b.timeout_minutes}
             step={1}
             min={1}
@@ -237,12 +239,14 @@ function SaveButton({
 
 function NumberForm({
   initial,
+  label,
   step,
   min,
   unit,
   cli,
   onSave,
 }: {
+  label: string;
   initial: number;
   step: number;
   min: number;
@@ -256,6 +260,7 @@ function NumberForm({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <input
+        aria-label={label}
         className="field w-24"
         type="number"
         step={step}
@@ -312,6 +317,7 @@ function MemoryForm({ builder: b, save }: { builder: Builder; save: Save }) {
     <div>
       <div className="flex flex-wrap items-center gap-2">
         <input
+          aria-label="Memory"
           className="field w-24"
           type="number"
           step={0.5}
@@ -345,6 +351,7 @@ function ParallelForm({ builder: b, save }: { builder: Builder; save: Save }) {
     <div>
       <div className="flex flex-wrap items-center gap-2">
         <select
+          aria-label="Parallel builds"
           className="field py-[3px]"
           value={n}
           onChange={(e) => setN(Number(e.target.value))}
@@ -424,9 +431,12 @@ function OnlyForm({ builder: b, save }: { builder: Builder; save: Save }) {
   const [text, setText] = useState("");
   const name = (o: BuilderScope) =>
     o.project ? `${o.org}/${o.project}` : o.org;
+  // Exactly "org" or "org/project": "a//b" or "a/" would quietly
+  // widen the limit to the whole org.
+  const parsed = /^([^/\s]+)(?:\/([^/\s]+))?$/.exec(text.trim());
   const add = () => {
-    const [org = "", project] = text.trim().split("/");
-    if (!org) return;
+    if (!parsed) return;
+    const [, org = "", project] = parsed;
     setOnly([...only, project ? { org, project } : { org }]);
     setText("");
   };
@@ -454,6 +464,7 @@ function OnlyForm({ builder: b, save }: { builder: Builder; save: Save }) {
       ))}
       <div className="flex flex-wrap items-center gap-2">
         <input
+          aria-label="Org or org/project"
           className="field w-60"
           placeholder="org or org/project"
           value={text}
@@ -465,7 +476,13 @@ function OnlyForm({ builder: b, save }: { builder: Builder; save: Save }) {
             }
           }}
         />
-        <Button small type="button" disabled={!text.trim()} onClick={add}>
+        <Button
+          small
+          type="button"
+          disabled={!parsed}
+          reason={text.trim() ? "Use org or org/project." : undefined}
+          onClick={add}
+        >
           Add
         </Button>
         <SaveButton
@@ -490,6 +507,7 @@ function ScansForm({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <select
+        aria-label="Scans"
         className="field py-[3px]"
         value={v}
         onChange={(e) => setV(e.target.value)}

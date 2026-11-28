@@ -1646,8 +1646,8 @@ func (r *Runtime) WarmBuilder(context.Context) error {
 func (r *Runtime) ConfigureBuilder(_ context.Context, s node.BuilderSettings) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.builderCaps = s
-	if s.MemoryMB > 0 {
+	if s.MemoryMB > 0 { // 0 keeps the caps it has, as a real builder does
+		r.builderCaps = s
 		r.op("configure builder parallel=%d memory=%d cpus=%g", s.Parallel, s.MemoryMB, s.CPUs)
 	} else {
 		r.op("configure builder parallel=%d", s.Parallel)
@@ -1660,7 +1660,14 @@ func (r *Runtime) ConfigureBuilder(_ context.Context, s node.BuilderSettings) er
 func (r *Runtime) BuilderStatus(context.Context) (node.BuilderStatus, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return node.BuilderStatus{Running: r.buildGate != nil, MemoryMB: max(r.builderCaps.MemoryMB, 2048), CPUs: 2, Cores: 4}, nil
+	st := node.BuilderStatus{Running: r.buildGate != nil, MemoryMB: 2048, CPUs: 2, Cores: 4}
+	if c := r.builderCaps; c.MemoryMB > 0 {
+		st.MemoryMB = c.MemoryMB
+		if c.CPUs > 0 {
+			st.CPUs = c.CPUs
+		}
+	}
+	return st, nil
 }
 
 // ApplyRoutes implements node.Proxy, recorded as "routes <host->upstream

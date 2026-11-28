@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -174,6 +177,32 @@ func (b *Builder) BuilderStatus(ctx context.Context) (node.BuilderStatus, error)
 		return out, fmt.Errorf("inspect %s: %w", b.name, err)
 	default:
 		out.Running = inspect.Container.State != nil && inspect.Container.State.Running
+		if mem, cpus, ok := labelCaps(inspect.Container.Config); ok {
+			// The container runs with the caps it was made with until
+			// the next build recreates it: those are in effect.
+			out.Pending = out.Pending || mem != c.memoryMB || cpus != c.cpuCap()
+			out.MemoryMB, out.CPUs = mem, cpus
+		}
 	}
 	return out, nil
+}
+
+// labelCaps reads the caps a BuildKit container was made with from its
+// config label (ensureDaemon's "image mem=NMB cpus=N ...").
+func labelCaps(cfg *container.Config) (memoryMB int, cpus float64, ok bool) {
+	if cfg == nil {
+		return 0, 0, false
+	}
+	var memOK, cpuOK bool
+	for f := range strings.FieldsSeq(cfg.Labels[labelConfig]) {
+		switch k, v, _ := strings.Cut(f, "="); k {
+		case "mem":
+			n, err := strconv.Atoi(strings.TrimSuffix(v, "MB"))
+			memoryMB, memOK = n, err == nil
+		case "cpus":
+			n, err := strconv.ParseFloat(v, 64)
+			cpus, cpuOK = n, err == nil
+		}
+	}
+	return memoryMB, cpus, memOK && cpuOK
 }

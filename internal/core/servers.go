@@ -235,13 +235,11 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 	set(&settings.Builder, req.Builder, "builds", "no longer builds")
 	set(&settings.BuildsProduction, req.BuildsProduction, "builds production", "no longer builds production")
 	set(&settings.BuildsNonProduction, req.BuildsNonProduction, "builds non-production", "no longer builds non-production")
-	if req.BuildsNonProduction != nil {
-		// --builds predates previews as a kind of their own (ADR 0113):
-		// they follow non-production here.
-		settings.BuildsPreviews = *req.BuildsNonProduction
-	}
-	if settings.Builder && !settings.BuildsProduction && !settings.BuildsNonProduction {
-		return apitypes.Server{}, invalid("a builder builds production, non-production or both; to build nothing here, turn it off with `dock server update %s --no-builder`", srv.Name)
+	// --builds predates previews as a kind of their own (ADR 0113): they
+	// follow non-production here.
+	set(&settings.BuildsPreviews, req.BuildsNonProduction, "builds previews", "no longer builds previews")
+	if settings.Builder && !settings.BuildsProduction && !settings.BuildsNonProduction && !settings.BuildsPreviews {
+		return apitypes.Server{}, invalid("a builder builds production, non-production or previews; to build nothing here, turn it off with `dock builder remove %s`", srv.Name)
 	}
 	set(&settings.ScansProduction, req.ScansProduction, "scans production", "no longer scans production")
 	set(&settings.ScansNonProduction, req.ScansNonProduction, "scans non-production", "no longer scans non-production")

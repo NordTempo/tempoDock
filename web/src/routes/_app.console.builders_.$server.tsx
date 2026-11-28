@@ -26,9 +26,8 @@ function BuilderPage() {
   const { server } = Route.useParams();
   const { tab } = Route.useSearch();
   const b = (useBuilders().builders ?? []).find((x) => x.server === server);
-  const queue = useQuery(queueQuery(true)).data?.builders?.find(
-    (x) => x.name === server,
-  );
+  const queueRead = useQuery(queueQuery(true));
+  const queue = queueRead.data?.builders?.find((x) => x.name === server);
   if (!b) throw notFound();
   const running = queue?.running ?? [];
   const waiting = queue?.waiting ?? [];
@@ -80,7 +79,13 @@ function BuilderPage() {
         ) : (
           <section aria-label="Builds" className="flex max-w-[860px] flex-col">
             {running.length === 0 && waiting.length === 0 && (
-              <p className="text-mut">Nothing builds or waits here now.</p>
+              <p className="text-mut">
+                {queueRead.data
+                  ? "Nothing builds or waits here now."
+                  : queueRead.isError
+                    ? "The queue couldn't be read; open the page again."
+                    : "Reading the queue."}
+              </p>
             )}
             {running.map((it) => (
               <Item

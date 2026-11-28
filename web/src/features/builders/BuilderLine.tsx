@@ -12,7 +12,23 @@ export function BuilderLine({ server }: { server: Server }) {
   const b = useQuery(buildersQuery()).data?.builders?.find(
     (x) => x.server === server.name,
   );
-  if (!server.builder || !b)
+  if (server.builder && !b) {
+    // Its settings are loading, or couldn't be read: it builds either way.
+    return (
+      <span>
+        <span className="text-mut">Builder</span> yes ·{" "}
+        <Link
+          to="/console/builders/$server"
+          params={{ server: server.name }}
+          search={{ tab: "settings" }}
+          className="text-info"
+        >
+          Builder settings ›
+        </Link>
+      </span>
+    );
+  }
+  if (!b)
     return (
       <span>
         <span className="text-mut">Builder</span> not a builder ·{" "}

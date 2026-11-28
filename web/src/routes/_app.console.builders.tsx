@@ -45,7 +45,8 @@ function Builders() {
   const data = useBuilders();
   const builders = data.builders ?? [];
   const registry = data.registry;
-  const queue = useQuery(queueQuery(true)).data;
+  const queueRead = useQuery(queueQuery(true));
+  const queue = queueRead.data;
   const [adding, setAdding] = useState(false);
   useShortcuts([
     { key: "n", label: "add builder", run: () => setAdding(true) },
@@ -68,7 +69,11 @@ function Builders() {
         after={
           <span className="text-mut">
             {builders.length} {builders.length === 1 ? "builder" : "builders"}
-            {` · ${building} building · ${waiting} waiting`}
+            {queue
+              ? ` · ${building} building · ${waiting} waiting`
+              : queueRead.isError
+                ? " · the queue couldn't be read"
+                : ""}
           </span>
         }
         actions={
@@ -107,7 +112,12 @@ function Builders() {
             </thead>
             <tbody>
               {builders.map((b) => (
-                <Row key={b.server} builder={b} queue={at(b.server)} />
+                <Row
+                  key={b.server}
+                  builder={b}
+                  queue={at(b.server)}
+                  known={!!queue}
+                />
               ))}
               {builders.length === 0 && (
                 <tr>
@@ -133,12 +143,15 @@ function Builders() {
   );
 }
 
+/** One builder; known is false until the queue was read, so "nothing" isn't claimed early. */
 function Row({
   builder: b,
   queue,
+  known,
 }: {
   builder: Builder;
   queue?: QueueBuilder;
+  known: boolean;
 }) {
   const running = queue?.running ?? [];
   const waiting = queue?.waiting ?? [];
@@ -192,7 +205,7 @@ function Row({
               )}
             </>
           ) : (
-            <span className="text-mut">nothing</span>
+            <span className="text-mut">{known ? "nothing" : "·"}</span>
           )}
         </td>
         <td className="py-2.5 text-right text-faint" aria-hidden>

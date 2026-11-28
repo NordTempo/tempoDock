@@ -67,7 +67,7 @@ func (noBuilder) PruneBuildCache(context.Context, int64) (node.PruneResult, erro
 	return node.PruneResult{}, nil
 }
 
-func (noBuilder) WarmBuilder(context.Context) error { return nil }
+func (noBuilder) WarmBuilder(context.Context) error                            { return nil }
 func (noBuilder) ConfigureBuilder(context.Context, node.BuilderSettings) error { return nil }
 func (noBuilder) BuilderStatus(context.Context) (node.BuilderStatus, error) {
 	return node.BuilderStatus{}, nil

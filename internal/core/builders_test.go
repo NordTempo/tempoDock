@@ -116,6 +116,14 @@ func TestBuilderScopes(t *testing.T) {
 	if err := builds(es(shop.ID, apitypes.KindNonProduction, false)); err != nil {
 		t.Fatalf("shop's staging: %v", err)
 	}
+	// Its last project deleted, the builder builds for nobody, not for
+	// every org: its builds get secrets.
+	if err := h.store.DeleteBuilderScopes(h.ctx, cp.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := builds(es(shop.ID, apitypes.KindProduction, false)); err == nil {
+		t.Fatal("a limited builder with nothing left in its limit built")
+	}
 	bad := []apitypes.BuilderScope{{Org: "nope"}}
 	if _, err := h.c.UpdateBuilder(h.ctx, op, cp.Name, apitypes.UpdateBuilderRequest{Only: &bad}); CodeOf(err) != apitypes.CodeNotFound {
 		t.Fatalf("an unknown org: %v", err)

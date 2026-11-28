@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/moby/moby/api/types/container"
+
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
@@ -84,5 +86,16 @@ func TestCapsApplyWhenIdle(t *testing.T) {
 	}
 	if got := b.capsNow(); got != (caps{memoryMB: 6144, cpus: 4}) || b.pending != nil {
 		t.Fatalf("the next build alone: caps %+v", got)
+	}
+}
+
+// A running container's caps come from the label it was made with.
+func TestLabelCaps(t *testing.T) {
+	cfg := &container.Config{Labels: map[string]string{labelConfig: "moby/buildkit:v0.34.1 mem=4096MB cpus=2.5 net=dock_build owner=/var/lib/dock"}}
+	if mem, cpus, ok := labelCaps(cfg); !ok || mem != 4096 || cpus != 2.5 {
+		t.Fatalf("labelCaps = %d, %g, %v", mem, cpus, ok)
+	}
+	if _, _, ok := labelCaps(&container.Config{}); ok {
+		t.Fatal("a container without the label has caps")
 	}
 }

@@ -322,7 +322,7 @@ finish in 30 minutes; deploy again").
 | Downloading the source from GitHub (a push) | 10 minutes, before the release exists |
 | Waiting for the platform registry (its images moving, a storage change) | 10 minutes |
 | Waiting for another build on the same builder | as long as a build may run |
-| The build and its push | the builder's build timeout (30 minutes; `dock builder update NAME --timeout`) |
+| The build and its push | the builder's build timeout (30 minutes; `dock builder update NAME --timeout 60`) |
 | Pulling the image | 30 minutes |
 | Starting the container | 5 minutes |
 | The pre-deploy command, the health check | the service's own timeouts |

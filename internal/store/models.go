@@ -1067,6 +1067,7 @@ type Server struct {
 	BuildTimeoutMinutes  int64
 	BuildFromFile        bool
 	BuildsPreviews       bool
+	BuildsLimited        bool
 }
 
 type ServerDrain struct {

@@ -246,13 +246,14 @@ func buildsKind(s store.Server, es envScope) bool {
 }
 
 // buildsFor reports whether s's limit to orgs and projects, if it has
-// one, takes es's project.
+// one, takes es's project. A limited builder whose orgs and projects were
+// all deleted builds for nobody, never for every org: its builds get the
+// environment's secrets.
 func (b buildScopes) buildsFor(s store.Server, es envScope) bool {
-	limits := b[s.ID]
-	if len(limits) == 0 {
+	if !s.BuildsLimited {
 		return true
 	}
-	for _, l := range limits {
+	for _, l := range b[s.ID] {
 		if l.OrgID == es.project.OrgID && (l.ProjectID == nil || *l.ProjectID == es.project.ID) {
 			return true
 		}

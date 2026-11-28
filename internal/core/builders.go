@@ -165,7 +165,7 @@ func (c *Core) setBuilder(ctx context.Context, a Actor, srv store.Server, builde
 		Builder: builder, BuildsProduction: srv.BuildsProduction, BuildsNonProduction: srv.BuildsNonProduction,
 		BuildsPreviews: srv.BuildsPreviews, ScansProduction: srv.ScansProduction, ScansNonProduction: srv.ScansNonProduction,
 		ParallelBuilds: max(srv.ParallelBuilds, 1), BuildMemoryMb: srv.BuildMemoryMb, BuildCpus: srv.BuildCpus,
-		BuildTimeoutMinutes: srv.BuildTimeoutMinutes, ID: srv.ID,
+		BuildTimeoutMinutes: srv.BuildTimeoutMinutes, BuildsLimited: srv.BuildsLimited, ID: srv.ID,
 	}
 	var changes []string
 	if builder != srv.Builder {
@@ -225,14 +225,11 @@ func (c *Core) setBuilder(ctx context.Context, a Actor, srv store.Server, builde
 	var limits []store.AddBuilderScopeParams
 	var names []string
 	if req.Only != nil {
-		for _, sc := range *req.Only {
-			l, err := c.builderScope(ctx, srv.ID, sc)
-			if err != nil {
-				return apitypes.Builder{}, err
-			}
-			limits = append(limits, l)
-			names = append(names, strings.TrimSuffix(sc.Org+"/"+sc.Project, "/"))
+		var err error
+		if limits, names, err = c.builderScopes(ctx, srv.ID, *req.Only); err != nil {
+			return apitypes.Builder{}, err
 		}
+		p.BuildsLimited = len(limits) > 0
 		if len(names) == 0 {
 			changes = append(changes, "builds for every org")
 		} else {
@@ -275,27 +272,48 @@ func (c *Core) setBuilder(ctx context.Context, a Actor, srv store.Server, builde
 	return c.builderOf(ctx, next)
 }
 
-// builderScope resolves one org or org/project of a builder's limit.
-func (c *Core) builderScope(ctx context.Context, server int64, sc apitypes.BuilderScope) (store.AddBuilderScopeParams, error) {
-	o, err := c.orgBySlug(ctx, sc.Org)
-	if store.IsNotFound(err) {
-		return store.AddBuilderScopeParams{}, notFound("no org %s; see `dock org list`", sc.Org)
+// builderScopes resolves a builder's limit, org or org/project names,
+// in one query, and names each as it was given.
+func (c *Core) builderScopes(ctx context.Context, server int64, only []apitypes.BuilderScope) ([]store.AddBuilderScopeParams, []string, error) {
+	if len(only) == 0 {
+		return nil, nil, nil
 	}
+	slugs := make([]string, 0, len(only))
+	for _, sc := range only {
+		slugs = append(slugs, sc.Org)
+	}
+	rows, err := c.store.ListScopeTargets(ctx, slugs)
 	if err != nil {
-		return store.AddBuilderScopeParams{}, err
+		return nil, nil, err
 	}
-	out := store.AddBuilderScopeParams{ServerID: server, OrgID: o.ID}
-	if sc.Project != "" {
-		p, err := c.store.GetProjectByName(ctx, store.GetProjectByNameParams{OrgID: o.ID, Name: sc.Project})
-		if store.IsNotFound(err) {
-			return out, notFound("no project %s in org %s", sc.Project, o.Slug)
+	type target struct{ org, project string }
+	orgs := map[string]int64{}
+	projects := map[target]int64{}
+	for _, r := range rows {
+		orgs[r.Slug] = r.OrgID
+		if r.ProjectID != nil {
+			projects[target{r.Slug, r.Project}] = *r.ProjectID
 		}
-		if err != nil {
-			return out, err
-		}
-		out.ProjectID = &p.ID
 	}
-	return out, nil
+	out := make([]store.AddBuilderScopeParams, 0, len(only))
+	names := make([]string, 0, len(only))
+	for _, sc := range only {
+		org, ok := orgs[sc.Org]
+		if !ok {
+			return nil, nil, notFound("no org %s; see `dock org list`", sc.Org)
+		}
+		l := store.AddBuilderScopeParams{ServerID: server, OrgID: org}
+		name := sc.Org
+		if sc.Project != "" {
+			id, ok := projects[target{sc.Org, sc.Project}]
+			if !ok {
+				return nil, nil, notFound("no project %s in org %s", sc.Project, sc.Org)
+			}
+			l.ProjectID, name = &id, sc.Org+"/"+sc.Project
+		}
+		out, names = append(out, l), append(names, name)
+	}
+	return out, names, nil
 }
 
 // builderOf is srv as a builder, without asking it for BuildKit's state.
