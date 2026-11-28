@@ -178,7 +178,7 @@ func TestIntegrationTunnelCheckDomain(t *testing.T) {
 	}
 
 	viaEdge(tc.proxy)
-	dc, err := tc.proxy.CheckDomain(context.Background(), "example.com")
+	dc, err := tc.proxy.CheckDomain(context.Background(), "example.com", "")
 	if err != nil || !dc.DNSOK || !dc.CertificateOK || dc.Error != "" {
 		t.Errorf("CheckDomain on this server = %+v, %v", dc, err)
 	}
@@ -191,7 +191,7 @@ func TestIntegrationTunnelCheckDomain(t *testing.T) {
 		t.Fatal(err)
 	}
 	viaEdge(other)
-	dc, err = other.CheckDomain(context.Background(), "example.com")
+	dc, err = other.CheckDomain(context.Background(), "example.com", "")
 	if err != nil || dc.DNSOK || dc.CertificateOK || !strings.Contains(dc.Error, "another Dock server") {
 		t.Errorf("CheckDomain on another server = %+v, %v", dc, err)
 	}

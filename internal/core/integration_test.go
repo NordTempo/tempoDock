@@ -34,7 +34,7 @@ import (
 type noProxy struct{}
 
 func (noProxy) ApplyRoutes(context.Context, []node.Route, []node.Certificate) error { return nil }
-func (noProxy) CheckDomain(context.Context, string) (node.DomainCheck, error) {
+func (noProxy) CheckDomain(context.Context, string, string) (node.DomainCheck, error) {
 	return node.DomainCheck{}, nil
 }
 func (noProxy) Forward(context.Context, int) (net.Listener, error) {

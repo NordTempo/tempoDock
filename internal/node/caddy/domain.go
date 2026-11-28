@@ -34,14 +34,15 @@ const certCheckTimeout = 30 * time.Second
 // DNS that points elsewhere may still reach this server through a proxy,
 // like a record proxied by Cloudflare; see checkProxied.
 //
-// In tunnel mode it requests https://<hostname>/ through Cloudflare; see
-// checkTunnel.
+// In tunnel mode, and for a hostname whose Cloudflare record the control
+// plane manages (zone set: its zone), it requests https://<hostname>/
+// through Cloudflare; see checkTunnel.
 //
 // Problems are reported in DomainCheck.Error; the returned error is only
 // set when ctx ends.
-func (p *Proxy) CheckDomain(ctx context.Context, hostname string) (node.DomainCheck, error) {
-	if p.opts.tunnel() {
-		return p.checkTunnel(ctx, hostname)
+func (p *Proxy) CheckDomain(ctx context.Context, hostname, zone string) (node.DomainCheck, error) {
+	if p.opts.tunnel() || zone != "" {
+		return p.checkTunnel(ctx, hostname, zone)
 	}
 	dc := node.DomainCheck{ExpectedIPs: p.opts.PublicIPs}
 
@@ -122,7 +123,7 @@ func (p *Proxy) checkProxied(ctx context.Context, hostname string, dc node.Domai
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, visitTimeout)
 	defer cancel()
-	resp, err := p.visit(reqCtx, hostname)
+	resp, err := p.visit(reqCtx, hostname, nil)
 	if ctx.Err() != nil {
 		return dc, ctx.Err()
 	}

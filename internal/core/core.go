@@ -173,6 +173,10 @@ type Core struct {
 	// checking holds, by domain ID, the check of a domain running now,
 	// closed when it ends (holdDomainCheck); guarded by checksMu.
 	checking map[int64]chan struct{}
+	// routed holds the hostnames whose Cloudflare record became ready
+	// since the domain checker's last round, which checks them every
+	// domainBurstEvery for a while (routeReady); guarded by checksMu.
+	routed map[string]bool
 	// composeSyncing holds, by Compose source ID, the sync running now,
 	// closed when it ends (holdComposeSync); composeWorkers the source's
 	// background worker, if one runs, and whether a push came while it

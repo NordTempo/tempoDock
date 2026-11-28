@@ -221,6 +221,9 @@ type (
 	}
 	domainRequest struct {
 		Hostname string `json:"hostname"`
+		// Zone is set for a hostname whose Cloudflare record Dock
+		// manages; optional, an older node ignores it.
+		Zone string `json:"zone,omitempty"`
 	}
 	containerStatsRequest struct {
 		IDs []string `json:"ids"`

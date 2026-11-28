@@ -11243,6 +11243,7 @@ export interface components {
             updated_by?: string;
         };
         PreviewURL: {
+            active: boolean;
             service: string;
             url: string;
         };

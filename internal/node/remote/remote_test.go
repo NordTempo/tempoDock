@@ -189,7 +189,7 @@ func TestCalls(t *testing.T) {
 	}
 	want := node.DomainCheck{ExpectedIPs: []string{"1.2.3.4"}, ResolvedIPs: []string{"5.6.7.8"}, Error: "points elsewhere"}
 	h.rt.SetDomainCheck(func(string) node.DomainCheck { return want })
-	if dc, err := h.client.CheckDomain(ctx, "web.example.com"); err != nil || !equalJSON(dc, want) {
+	if dc, err := h.client.CheckDomain(ctx, "web.example.com", ""); err != nil || !equalJSON(dc, want) {
 		t.Fatalf("check domain = %+v, %v", dc, err)
 	}
 

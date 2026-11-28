@@ -15,7 +15,7 @@ import {
   previewsCli,
   useSetEnvironmentPreviews,
 } from "./data";
-import { previewStates } from "./PreviewParts";
+import { PreviewAddress, previewStates } from "./PreviewParts";
 
 // A base environment's previews (ADR 0056, 0077) as a service that
 // builds pull requests shows them in its Settings › Source: the numbers
@@ -89,14 +89,7 @@ export function OpenPreviews({ env }: { env: EnvRef }) {
           <StateText state={previewStates[pv.status]} />
           <span className="truncate font-mono text-xs">
             {pv.urls[0] && (
-              <a
-                href={pv.urls[0].url}
-                target="_blank"
-                rel="noreferrer"
-                className="text-info"
-              >
-                {pv.urls[0].url.replace(/^https?:\/\//, "")}
-              </a>
+              <PreviewAddress url={pv.urls[0]} className="text-info" />
             )}
           </span>
           <span className="text-faint text-xs">{ago(pv.updated_at)}</span>

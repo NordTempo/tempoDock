@@ -173,7 +173,7 @@ func (c *Core) previewsOf(ctx context.Context, p store.Project, envID int64) ([]
 			if d.EnvironmentID != r.EnvironmentID || slices.ContainsFunc(pv.URLs, func(u apitypes.PreviewURL) bool { return u.Service == d.Service }) {
 				continue
 			}
-			pv.URLs = append(pv.URLs, apitypes.PreviewURL{Service: d.Service, URL: hostURL(d.Hostname, plain)})
+			pv.URLs = append(pv.URLs, apitypes.PreviewURL{Service: d.Service, URL: hostURL(d.Hostname, plain), Active: d.Status == string(apitypes.DomainActive)})
 		}
 		for _, d := range data {
 			if d.PreviewID == r.ID {

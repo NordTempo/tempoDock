@@ -162,7 +162,7 @@ func (c *Core) syncPreview(id int64) {
 			state, desc = "failure", "Preview "+out.Environment+" failed to deploy"
 		}
 		target := link
-		if len(out.URLs) > 0 {
+		if len(out.URLs) > 0 && out.URLs[0].Active {
 			target = out.URLs[0].URL
 		}
 		key := pv.HeadSha + " " + state + " " + target
@@ -247,7 +247,12 @@ func (c *Core) previewComment(p store.Project, pv apitypes.Preview, link string,
 		} else {
 			b.WriteString("| Service | Address |\n| --- | --- |\n")
 			for _, u := range pv.URLs {
-				fmt.Fprintf(&b, "| %s | %s |\n", u.Service, u.URL)
+				if u.Active {
+					fmt.Fprintf(&b, "| %s | %s |\n", u.Service, u.URL)
+				} else {
+					// Code, so GitHub doesn't link it before it resolves.
+					fmt.Fprintf(&b, "| %s | `%s` (setting up) |\n", u.Service, strings.TrimPrefix(strings.TrimPrefix(u.URL, "https://"), "http://"))
+				}
 			}
 		}
 		if pv.Status == apitypes.PreviewFailed {

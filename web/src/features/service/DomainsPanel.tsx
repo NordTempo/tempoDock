@@ -477,14 +477,20 @@ function DomainRow({
         className={`${fresh ? "[&>td]:bg-sel" : ""} ${waiting ? "[&>td]:border-b-transparent" : ""}`}
       >
         <td className="font-mono">
-          <a
-            href={d.url}
-            target="_blank"
-            rel="noreferrer"
-            className="no-underline hover:underline"
-          >
-            {d.hostname}
-          </a>
+          {/* A link only once it works: a visit before its DNS is
+              ready leaves "no such name" in the browser's cache. */}
+          {d.status === "active" ? (
+            <a
+              href={d.url}
+              target="_blank"
+              rel="noreferrer"
+              className="no-underline hover:underline"
+            >
+              {d.hostname}
+            </a>
+          ) : (
+            d.hostname
+          )}
         </td>
         <td>
           <StateText state={domainState(d)} />

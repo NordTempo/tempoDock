@@ -644,8 +644,11 @@ type Proxy interface {
 	// only sees a request once it ends.
 	OpenRequests(ctx context.Context, upstreams []string) (int, error)
 	// CheckDomain reports whether hostname's DNS points at this server and
-	// whether a valid certificate is being served for it.
-	CheckDomain(ctx context.Context, hostname string) (DomainCheck, error)
+	// whether a valid certificate is being served for it. zone, when set,
+	// is the Cloudflare zone in which the control plane manages hostname's
+	// record (ADR 0036): the check then asks that zone's name servers, not
+	// the server's caching resolver, and visits through the tunnel.
+	CheckDomain(ctx context.Context, hostname, zone string) (DomainCheck, error)
 	// Forward listens on 127.0.0.1:port, where this server's Caddy sends
 	// the requests of an environment that moved away (ADR 0063): the
 	// control plane accepts each connection and pipes it to the

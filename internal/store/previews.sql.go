@@ -821,7 +821,7 @@ func (q *Queries) ListOpenPreviews(ctx context.Context, projectID int64) ([]Prev
 }
 
 const listPreviewDomains = `-- name: ListPreviewDomains :many
-SELECT services.environment_id, services.name AS service, domains.hostname
+SELECT services.environment_id, services.name AS service, domains.hostname, domains.status
 FROM previews
 JOIN services ON services.environment_id = previews.environment_id
 JOIN domains ON domains.service_id = services.id
@@ -840,6 +840,7 @@ type ListPreviewDomainsRow struct {
 	EnvironmentID int64
 	Service       string
 	Hostname      string
+	Status        string
 }
 
 // The serving (not redirecting) domains of a project's open previews (or
@@ -853,7 +854,12 @@ func (q *Queries) ListPreviewDomains(ctx context.Context, arg ListPreviewDomains
 	var items []ListPreviewDomainsRow
 	for rows.Next() {
 		var i ListPreviewDomainsRow
-		if err := rows.Scan(&i.EnvironmentID, &i.Service, &i.Hostname); err != nil {
+		if err := rows.Scan(
+			&i.EnvironmentID,
+			&i.Service,
+			&i.Hostname,
+			&i.Status,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
