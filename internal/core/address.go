@@ -182,7 +182,7 @@ func hostRecords(host string, ing serverIngress) []apitypes.DNSRecord {
 // DNS lookup and one TLS handshake with the local Caddy; the first
 // handshake is what makes Caddy issue the certificate.
 func (c *Core) checkHost(ctx context.Context, host string, ing serverIngress) (apitypes.DomainStatus, string, node.DomainCheck) {
-	check, err := c.rt.CheckDomain(ctx, host)
+	check, err := c.rt.CheckDomain(ctx, host, "")
 	switch {
 	case err != nil:
 		return apitypes.DomainError, "could not check: " + err.Error(), check

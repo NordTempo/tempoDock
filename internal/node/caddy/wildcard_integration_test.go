@@ -74,7 +74,7 @@ func TestIntegrationWildcard(t *testing.T) {
 		t.Error("custom.test wasn't asked about")
 	}
 
-	dc, err := tc.proxy.CheckDomain(t.Context(), "web.apps.test")
+	dc, err := tc.proxy.CheckDomain(t.Context(), "web.apps.test", "")
 	if err != nil || !dc.CertificateOK {
 		t.Errorf("CheckDomain(web.apps.test) = %+v, %v", dc, err)
 	}
@@ -207,7 +207,7 @@ func TestIntegrationUploaded(t *testing.T) {
 		t.Errorf("covered names were asked about: %v", q)
 	}
 	for _, host := range []string{"intranet.corp.test", "web.apps.test"} {
-		if dc, err := tc.proxy.CheckDomain(t.Context(), host); err != nil || !dc.CertificateOK {
+		if dc, err := tc.proxy.CheckDomain(t.Context(), host, ""); err != nil || !dc.CertificateOK {
 			t.Errorf("CheckDomain(%s) = %+v, %v", host, dc, err)
 		}
 	}

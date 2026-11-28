@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -72,7 +73,7 @@ func TestCheckDomainTunnel(t *testing.T) {
 				return d.DialContext(ctx, network, cf.Listener.Addr().String())
 			}
 
-			dc, err := p.CheckDomain(context.Background(), "example.com")
+			dc, err := p.CheckDomain(context.Background(), "example.com", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,6 +82,94 @@ func TestCheckDomainTunnel(t *testing.T) {
 			}
 			if tc.errHas == "" && dc.Error != "" || !strings.Contains(dc.Error, tc.errHas) {
 				t.Errorf("Error = %q, want it to contain %q", dc.Error, tc.errHas)
+			}
+		})
+	}
+}
+
+// TestCheckDomainAtZoneServers looks a hostname up at its zone's own name
+// servers, not the server's resolver, and visits the address they give
+// with the hostname as SNI and Host. The zone comes from the control
+// plane, or is found above the hostname; without name servers to ask, or
+// for an unmanaged hostname they know no address of, the server's
+// resolver is used as before.
+func TestCheckDomainAtZoneServers(t *testing.T) {
+	var seen struct{ host, sni string }
+	edge := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen.host, seen.sni = r.Host, r.TLS.ServerName
+		w.Header().Set("CF-Ray", "8a1b2c3d4e5f-OSL")
+		w.Header().Set(MarkerHeader, "srv-1")
+	}))
+	edge.StartTLS()
+	t.Cleanup(edge.Close)
+	trusted := x509.NewCertPool()
+	trusted.AddCert(edge.Certificate()) // valid for *.example.com
+	notFound := &net.DNSError{Err: "no such host", Name: "web.example.com.", IsNotFound: true}
+
+	for name, tc := range map[string]struct {
+		ingress   Ingress
+		zone      string
+		ns        error        // from the NS lookup
+		addrs     []netip.Addr // from the zone's name server
+		lookupErr error
+		dialed    string // "" for no visit
+		ok        bool
+		errHas    string
+	}{
+		"zone from the control plane": {ingress: IngressDirect, zone: "example.com", addrs: []netip.Addr{netip.MustParseAddr("2606:4700::1"), netip.MustParseAddr("104.16.0.1")}, dialed: "104.16.0.1:443", ok: true},
+		"zone found above it":         {ingress: IngressCloudflareTunnel, addrs: []netip.Addr{netip.MustParseAddr("104.16.0.1")}, dialed: "104.16.0.1:443", ok: true},
+		"no such name yet":            {ingress: IngressCloudflareTunnel, zone: "example.com", lookupErr: notFound, errHas: "no DNS records yet"},
+		"only a private address":      {ingress: IngressCloudflareTunnel, zone: "example.com", addrs: []netip.Addr{netip.MustParseAddr("10.0.0.5")}, errHas: "no public address"},
+		"no name servers found":       {ingress: IngressCloudflareTunnel, ns: notFound, dialed: "web.example.com:443", ok: true},
+		"unmanaged, no address there": {ingress: IngressCloudflareTunnel, lookupErr: notFound, dialed: "web.example.com:443", ok: true}, // a CNAME out of the zone
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, err := New(Options{AdminSocket: "/x", Ingress: tc.ingress, HTTPPort: 8080, HTTPSPort: 8443, DisableTLS: true, ServerMarker: "srv-1", PublicIPs: []string{"203.0.113.1"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.rootCAs = trusted
+			p.lookupIP = func(context.Context, string) ([]net.IPAddr, error) {
+				t.Error("looked up through the server's resolver")
+				return nil, notFound
+			}
+			p.lookupNS = func(_ context.Context, name string) ([]*net.NS, error) {
+				if name != "example.com" {
+					t.Errorf("NS lookup of %s, want example.com", name)
+				}
+				if tc.ns != nil {
+					return nil, tc.ns
+				}
+				return []*net.NS{{Host: "ada.ns.cloudflare.com."}}, nil
+			}
+			p.lookupAt = func(_ context.Context, ns, host string) ([]netip.Addr, error) {
+				if ns != "ada.ns.cloudflare.com" || host != "web.example.com" {
+					t.Errorf("asked %s about %s", ns, host)
+				}
+				return tc.addrs, tc.lookupErr
+			}
+			var dialed string
+			p.dialPublic = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				if dialed == "" {
+					dialed = addr
+				}
+				var d net.Dialer
+				return d.DialContext(ctx, network, edge.Listener.Addr().String())
+			}
+			seen.host, seen.sni = "", ""
+
+			dc, err := p.CheckDomain(context.Background(), "web.example.com", tc.zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if dc.DNSOK != tc.ok || dc.CertificateOK != tc.ok || !strings.Contains(dc.Error, tc.errHas) {
+				t.Errorf("check = %+v; want ok %v, error with %q", dc, tc.ok, tc.errHas)
+			}
+			if dialed != tc.dialed {
+				t.Errorf("dialed %q, want %q", dialed, tc.dialed)
+			}
+			if tc.ok && (seen.host != "web.example.com" || seen.sni != "web.example.com") {
+				t.Errorf("edge saw Host %q, SNI %q", seen.host, seen.sni)
 			}
 		})
 	}

@@ -45,6 +45,36 @@ export function PullRequestLink({ pr }: { pr: PullRequestRef }) {
 }
 
 /**
+ * A preview service's address: a link once its domain is active, until
+ * then its hostname as text with "setting up", so no one's browser
+ * caches a lookup from before it resolves.
+ */
+export function PreviewAddress({
+  url: u,
+  className,
+}: {
+  url: Preview["urls"][number];
+  className: string;
+}) {
+  const host = u.url.replace(/^https?:\/\//, "");
+  return u.active ? (
+    <a
+      href={u.url}
+      target="_blank"
+      rel="noreferrer"
+      title={u.service}
+      className={`font-mono hover:underline ${className}`}
+    >
+      {host}
+    </a>
+  ) : (
+    <span title={u.service} className="font-mono">
+      {host} <span className="font-sans text-faint">setting up</span>
+    </span>
+  );
+}
+
+/**
  * The preview's status, addresses and head, from the project's previews;
  * releases and domains of the environment refetch them (data/live.ts).
  */
@@ -58,16 +88,7 @@ export function PreviewLine({ env }: { env: EnvRef }) {
     <p className="-mt-1 mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-mut">
       <StateText state={previewStates[preview.status]} />
       {preview.urls.map((u) => (
-        <a
-          key={u.service}
-          href={u.url}
-          target="_blank"
-          rel="noreferrer"
-          title={u.service}
-          className="font-mono text-info hover:underline"
-        >
-          {u.url.replace(/^https?:\/\//, "")}
-        </a>
+        <PreviewAddress key={u.service} url={u} className="text-info" />
       ))}
       <span className="font-mono">
         {preview.branch}

@@ -41,6 +41,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -277,6 +278,10 @@ type Proxy struct {
 	lookupIP   func(ctx context.Context, host string) ([]net.IPAddr, error)
 	rootCAs    *x509.CertPool // nil means the system roots
 	dialPublic func(ctx context.Context, network, addr string) (net.Conn, error)
+	// lookupNS and lookupAt find a zone's name servers and ask one of
+	// them (edgeAddrs).
+	lookupNS func(ctx context.Context, name string) ([]*net.NS, error)
+	lookupAt func(ctx context.Context, ns, host string) ([]netip.Addr, error)
 }
 
 var _ node.Proxy = (*Proxy)(nil)
@@ -306,6 +311,8 @@ func New(opts Options) (*Proxy, error) {
 		},
 		lookupIP:   net.DefaultResolver.LookupIPAddr,
 		dialPublic: d.DialContext,
+		lookupNS:   net.DefaultResolver.LookupNS,
+		lookupAt:   lookupAt,
 	}, nil
 }
 

@@ -579,7 +579,7 @@ func (n *Node) runtimeRoutes(mux *http.ServeMux, rt node.Runtime) {
 		return empty{}, rt.ApplyRoutes(ctx, fromWireRoutes(a.Routes), fromWireCertificates(a.Certificates))
 	}))
 	h(opCheckDomain, unary(func(ctx context.Context, a domainRequest) (wireDomainCheck, error) {
-		d, err := rt.CheckDomain(ctx, a.Hostname)
+		d, err := rt.CheckDomain(ctx, a.Hostname, a.Zone)
 		return toWireDomainCheck(d), err
 	}))
 	h(opHostStats, unary(func(ctx context.Context, _ empty) (wireHostStats, error) {

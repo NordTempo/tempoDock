@@ -211,10 +211,10 @@ func TestPreviewLifecycle(t *testing.T) {
 	var pv apitypes.Preview
 	waitFor(t, func() bool {
 		pv, err = h.c.GetPreview(h.ctx, testSystem, EnvRef{"shop", "pr-7"})
-		return err == nil && pv.Status == apitypes.PreviewLive
+		return err == nil && pv.Status == apitypes.PreviewLive && len(pv.URLs) == 1 && pv.URLs[0].Active
 	})
 	host := h.generatedHost(ServiceRef{"shop", "pr-7", "web"})
-	if len(pv.URLs) != 1 || pv.URLs[0] != (apitypes.PreviewURL{Service: "web", URL: "https://" + host}) || !generatedLike("web-shop-pr-7", "apps.test").MatchString(host) {
+	if len(pv.URLs) != 1 || pv.URLs[0] != (apitypes.PreviewURL{Service: "web", URL: "https://" + host, Active: true}) || !generatedLike("web-shop-pr-7", "apps.test").MatchString(host) {
 		t.Fatalf("preview %+v", pv)
 	}
 	// A project file leaves it out: pull requests make previews.

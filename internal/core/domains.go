@@ -528,6 +528,20 @@ func wildcardRecords(ing serverIngress) string {
 	return strings.Join(recs, " and ")
 }
 
+// routeReady tells the domain checker that hostname's Cloudflare record
+// and tunnel route are ready: its domain is checked at once and then
+// every domainBurstEvery for domainBurstFor, since it usually works
+// within seconds and the backoff would leave it waiting minutes.
+func (c *Core) routeReady(hostname string) {
+	c.checksMu.Lock()
+	if c.routed == nil {
+		c.routed = map[string]bool{}
+	}
+	c.routed[hostname] = true
+	c.checksMu.Unlock()
+	c.kickDomains()
+}
+
 func (c *Core) kickDomains() {
 	select {
 	case c.domainKick <- struct{}{}:
@@ -535,11 +549,15 @@ func (c *Core) kickDomains() {
 	}
 }
 
-// Domain checks back off from 5s to 5min per domain. With nothing pending
-// the checker sleeps until a domain is added.
+// Domain checks back off from 5s to 5min per domain, after a minute of
+// checks every 2s once a domain's Cloudflare record became ready
+// (routeReady). With nothing pending the checker sleeps until a domain is
+// added.
 const (
-	domainCheckMin = 5 * time.Second
-	domainCheckMax = 5 * time.Minute
+	domainCheckMin   = 5 * time.Second
+	domainCheckMax   = 5 * time.Minute
+	domainBurstEvery = 2 * time.Second
+	domainBurstFor   = time.Minute
 	// domainServerTimeout bounds one round of a server's checks; the
 	// ones it didn't reach run in the next round.
 	domainServerTimeout = time.Minute
@@ -559,6 +577,8 @@ func (c *Core) checkDomains() {
 		// verified is whether the domain was verified when last seen: one
 		// verified since (CheckDomainNow) starts over at the minimum.
 		verified bool
+		// burst is until when it is checked every domainBurstEvery.
+		burst time.Time
 	}
 	type check struct {
 		d store.Domain
@@ -566,6 +586,10 @@ func (c *Core) checkDomains() {
 	}
 	state := map[int64]*backoff{}
 	for {
+		c.checksMu.Lock()
+		routed := c.routed
+		c.routed = nil
+		c.checksMu.Unlock()
 		pending, err := c.store.ListPendingDomains(c.ctx)
 		if err != nil && c.ctx.Err() == nil {
 			c.log.Error("list pending domains", "err", err)
@@ -584,6 +608,9 @@ func (c *Core) checkDomains() {
 			if v := d.VerifiedAt != nil; v != b.verified {
 				b.verified, b.delay, b.next = v, domainCheckMin, time.Time{}
 			}
+			if routed[d.Hostname] {
+				b.burst, b.delay, b.next = time.Now().Add(domainBurstFor), domainBurstEvery, time.Time{}
+			}
 			if !time.Now().Before(b.next) {
 				var server int64
 				if ss, err := c.scopeOf(c.ctx, d.ServiceID); err == nil {
@@ -599,7 +626,13 @@ func (c *Core) checkDomains() {
 				// again after its delay like the rest, not at once.
 				c.safely("checking a domain", func() { c.checkDomain(ctx, ch.d, &ch.b.dnsOK) })
 				ch.b.next = time.Now().Add(ch.b.delay)
-				ch.b.delay = min(ch.b.delay*2, domainCheckMax)
+				switch {
+				case time.Now().Before(ch.b.burst): // stays at domainBurstEvery
+				case ch.b.delay < domainCheckMin:
+					ch.b.delay = domainCheckMin
+				default:
+					ch.b.delay = min(ch.b.delay*2, domainCheckMax)
+				}
 			}
 		})
 		var wake time.Time
@@ -706,12 +739,24 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 			return
 		}
 	}
-	check, err := c.runtime(ss.env.ServerID).CheckDomain(ctx, d.Hostname)
 	// A domain Dock routes through the server's tunnel (ADR 0036).
 	var route *store.CloudflareRecord
 	if r, rerr := c.store.GetCloudflareRecord(ctx, d.Hostname); rerr == nil && r.Want == cfPresent {
 		route = &r
 	}
+	var zone string
+	if route != nil {
+		if !recordReady(route.Status) {
+			// No lookup or visit before Cloudflare has the record and the
+			// tunnel's route: resolvers (a browser's too) would cache the
+			// "no such name" for up to half an hour.
+			*dnsOK = time.Time{}
+			c.saveDomainStatus(ctx, ss, ing, d, apitypes.DomainWaitingForDNS, routeSetupReason(*route), route)
+			return
+		}
+		zone = c.zoneName(route.ZoneID)
+	}
+	check, err := c.runtime(ss.env.ServerID).CheckDomain(ctx, d.Hostname, zone)
 	status := apitypes.DomainStatus(d.Status)
 	var reason string
 	switch {
@@ -724,8 +769,6 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 		status = apitypes.DomainWaitingForDNS
 		reason = check.Error
 		switch {
-		case route != nil && route.Status == "pending":
-			reason = "Dock is setting up its route through the server's Cloudflare tunnel"
 		case route != nil:
 			// The node's advice is for records to its IP; this one goes
 			// through the tunnel.
@@ -757,6 +800,15 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 	c.saveDomainStatus(ctx, ss, ing, d, status, reason, route)
 }
 
+// routeSetupReason is why a domain whose Cloudflare record isn't ready
+// waits: Dock is still making it, or what stopped it.
+func routeSetupReason(r store.CloudflareRecord) string {
+	if r.Status == "error" && r.Reason != waitingForTunnel {
+		return "Dock couldn't set up its route through the server's Cloudflare tunnel: " + r.Reason
+	}
+	return "Dock is setting up its route through the server's Cloudflare tunnel"
+}
+
 // saveDomainStatus stores a checked domain's status when it changed and
 // publishes the domain; route is its Cloudflare record, nil for none.
 func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngress, d store.Domain, status apitypes.DomainStatus, reason string, route *store.CloudflareRecord) {
@@ -764,6 +816,12 @@ func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngr
 		if err := c.store.UpdateDomainStatus(ctx, store.UpdateDomainStatusParams{Status: string(status), StatusReason: reason, ID: d.ID}); err != nil {
 			c.log.Error("update domain status", "domain", d.Hostname, "err", err)
 			return
+		}
+		if status == apitypes.DomainActive && ss.env.Preview {
+			// Its pull request comment and status link it now.
+			if pv, err := c.store.GetPreviewByEnvironment(ctx, ss.env.ID); err == nil && pv.ClosedAt == nil {
+				c.refreshPreview(pv.ID)
+			}
 		}
 		d.Status, d.StatusReason = string(status), reason
 	}

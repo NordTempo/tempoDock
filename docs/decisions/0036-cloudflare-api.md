@@ -183,3 +183,28 @@ one base domain, without reinstalling.
   it is on) gives records to whatever generated hostnames still lack one,
   changed or not, so a request that failed halfway is finished by its
   retry.
+
+## Amendment (2026-11-28): generated domains active in seconds
+
+On tunnel servers a new generated hostname sat in "waiting for DNS" for
+up to half an hour. Its check ran before Dock had made its record, and
+the server's resolver cached the "no such name" for the zone's negative
+TTL; the backoff (up to 5 minutes) added to it.
+
+- **No check before the record.** While a domain's record or tunnel
+  route isn't ready, Dock doesn't look the hostname up or visit it; the
+  domain says Dock is setting up its route (`checkDomain`).
+- **Asked at the zone.** For a hostname whose record Dock manages, and
+  any hostname on a server in tunnel mode, the check asks the zone's own
+  name servers (`edgeAddrs`: the zone comes from the control plane, or
+  the nearest name above the hostname with NS records) and visits a
+  public address they give, with the hostname as SNI and Host, still
+  looking for the server's marker header. Without an answer from them it
+  uses the server's resolver, as typed domains Dock doesn't manage
+  always do. The zone travels as an optional field of `check-domain`;
+  an older node ignores it.
+- **Checked every 2 s** for a minute once the record becomes ready
+  (`routeReady`), then on the usual backoff.
+- **No link before it works.** The UI and the pull request comment show
+  a preview address or a domain as text until it is active, so no
+  browser caches the name's absence by visiting early.

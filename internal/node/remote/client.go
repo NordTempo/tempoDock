@@ -535,8 +535,9 @@ func (c *Client) ApplyRoutes(ctx context.Context, routes []node.Route, certs []n
 const TunnelListenerProtocol = 9
 
 // CheckDomain implements node.Proxy.
-func (c *Client) CheckDomain(ctx context.Context, hostname string) (node.DomainCheck, error) {
-	r, err := unaryCall[wireDomainCheck](ctx, c, opCheckDomain, domainRequest{Hostname: hostname})
+// An older node ignores zone and checks as it always did.
+func (c *Client) CheckDomain(ctx context.Context, hostname, zone string) (node.DomainCheck, error) {
+	r, err := unaryCall[wireDomainCheck](ctx, c, opCheckDomain, domainRequest{Hostname: hostname, Zone: zone})
 	return r.node(), err
 }
 

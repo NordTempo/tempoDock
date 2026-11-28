@@ -379,7 +379,7 @@ func (o offlineRuntime) Build(context.Context, node.BuildRequest) (node.Built, e
 func (o offlineRuntime) ApplyRoutes(context.Context, []node.Route, []node.Certificate) error {
 	return o.err
 }
-func (o offlineRuntime) CheckDomain(context.Context, string) (node.DomainCheck, error) {
+func (o offlineRuntime) CheckDomain(context.Context, string, string) (node.DomainCheck, error) {
 	return node.DomainCheck{}, o.err
 }
 func (o offlineRuntime) Forward(context.Context, int) (net.Listener, error) { return nil, o.err }

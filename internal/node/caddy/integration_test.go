@@ -576,13 +576,13 @@ func TestIntegrationOnDemandAsk(t *testing.T) {
 		t.Errorf("ask endpoint saw %v, want ok.test and refused.test", q)
 	}
 
-	dc, err := tc.proxy.CheckDomain(ctx, "ok.test")
+	dc, err := tc.proxy.CheckDomain(ctx, "ok.test", "")
 	if err != nil || !dc.DNSOK || !dc.CertificateOK || dc.Error != "" {
 		t.Errorf("CheckDomain(ok.test) = %+v, %v", dc, err)
 	}
 	// No certificate served looks like a pending issuance to the node; core
 	// turns it into an error if it stays that way (certPatience).
-	dc, err = tc.proxy.CheckDomain(ctx, "refused.test")
+	dc, err = tc.proxy.CheckDomain(ctx, "refused.test", "")
 	if err != nil || !dc.DNSOK || dc.CertificateOK || dc.Error != "" {
 		t.Errorf("CheckDomain(refused.test) = %+v, %v", dc, err)
 	}

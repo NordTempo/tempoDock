@@ -13320,6 +13320,9 @@
       "PreviewURL": {
         "additionalProperties": false,
         "properties": {
+          "active": {
+            "type": "boolean"
+          },
           "service": {
             "type": "string"
           },
@@ -13329,7 +13332,8 @@
         },
         "required": [
           "service",
-          "url"
+          "url",
+          "active"
         ],
         "type": "object"
       },

@@ -72,7 +72,9 @@ type Runtime struct {
 	passHealth  time.Duration
 	stopGate    chan struct{}
 	domainCheck func(hostname string) node.DomainCheck
-	dialAddr    string
+	// domainChecks are the last 100 CheckDomain calls, "<hostname> zone=<zone>".
+	domainChecks []string
+	dialAddr     string
 	// forwards are Forward's listeners by the port asked for; each
 	// listens on a free loopback port (ForwardAddr).
 	forwards map[int]net.Listener
@@ -331,6 +333,14 @@ func (r *Runtime) HoldStops() (release func()) {
 			close(gate)
 		})
 	}
+}
+
+// DomainChecks returns the last 100 CheckDomain calls, each as
+// "<hostname> zone=<zone>".
+func (r *Runtime) DomainChecks() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.domainChecks)
 }
 
 // SetDomainCheck sets how CheckDomain answers. By default DNS and
@@ -1637,9 +1647,13 @@ func (r *Runtime) ApplyRoutes(ctx context.Context, routes []node.Route, certs []
 }
 
 // CheckDomain implements node.Proxy.
-func (r *Runtime) CheckDomain(_ context.Context, hostname string) (node.DomainCheck, error) {
+func (r *Runtime) CheckDomain(_ context.Context, hostname, zone string) (node.DomainCheck, error) {
 	r.mu.Lock()
 	fn := r.domainCheck
+	if len(r.domainChecks) == 100 { // `make dev` checks pending domains for as long as it runs
+		r.domainChecks = r.domainChecks[1:]
+	}
+	r.domainChecks = append(r.domainChecks, hostname+" zone="+zone)
 	r.mu.Unlock()
 	if fn != nil {
 		return fn(hostname), nil

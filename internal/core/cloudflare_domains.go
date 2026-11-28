@@ -218,11 +218,12 @@ func (c *Core) recordStep(ctx context.Context, cc *cfConn, r store.CloudflareRec
 	if err != nil || saved == 0 {
 		return false, err // saved == 0: asked for again meanwhile; the next step redoes it
 	}
-	if recordReady(res.Status) {
-		c.kickDomains() // its DNS check can pass now
+	became = recordReady(res.Status) && !recordReady(r.Status)
+	if became {
+		c.routeReady(r.Hostname) // its domain's check can pass now
 	}
 	c.publishRecord(ctx, r.Hostname)
-	return recordReady(res.Status) && !recordReady(r.Status), nil
+	return became, nil
 }
 
 // recordReady reports whether a record with status sends its hostname

@@ -149,7 +149,7 @@ ORDER BY services.environment_id, services.name;
 -- name: ListPreviewDomains :many
 -- The serving (not redirecting) domains of a project's open previews (or
 -- of one, with environment_id), by service.
-SELECT services.environment_id, services.name AS service, domains.hostname
+SELECT services.environment_id, services.name AS service, domains.hostname, domains.status
 FROM previews
 JOIN services ON services.environment_id = previews.environment_id
 JOIN domains ON domains.service_id = services.id

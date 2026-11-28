@@ -8,14 +8,19 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// visitTimeout bounds one visit request.
-const visitTimeout = 15 * time.Second
+// visitTimeout bounds one visit request; addrTryTimeout one connection
+// attempt to an edge address that isn't the last to try.
+const (
+	visitTimeout   = 15 * time.Second
+	addrTryTimeout = 4 * time.Second
+)
 
 // cloudflareCode finds Cloudflare's error code in its error pages: "error
 // code: 1033" in plain-text bodies, "Error 1033" in HTML ones.
@@ -27,11 +32,28 @@ var cloudflareCode = regexp.MustCompile(`[Ee]rror(?: code:)? ?(1\d{3})\b`)
 // work, so DNSOK and CertificateOK are set together; anything else explains
 // what answered instead. Redirects are not followed: they come from Caddy
 // and carry the marker too.
-func (p *Proxy) checkTunnel(ctx context.Context, hostname string) (node.DomainCheck, error) {
+//
+// The hostname is looked up at its zone's name servers (edgeAddrs; zone
+// as for CheckDomain), so a lookup made before its record existed isn't
+// what every later check sees. Without an answer from them, the server's
+// resolver is used; for a hostname the control plane doesn't manage also
+// when they know no address, as for a CNAME to a name outside the zone.
+func (p *Proxy) checkTunnel(ctx context.Context, hostname, zone string) (node.DomainCheck, error) {
 	var dc node.DomainCheck
+	addrs, err := p.edgeAddrs(ctx, hostname, zone)
+	var dnsErr *net.DNSError
+	switch {
+	case ctx.Err() != nil:
+		return dc, ctx.Err()
+	case errors.Is(err, errNoAuthority), zone == "" && errors.As(err, &dnsErr) && dnsErr.IsNotFound:
+		addrs = nil
+	case err != nil:
+		dc.Error = p.tunnelRequestError(hostname, err)
+		return dc, nil
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, visitTimeout)
 	defer cancel()
-	resp, err := p.visit(reqCtx, hostname)
+	resp, err := p.visit(reqCtx, hostname, addrs)
 	if err != nil {
 		if ctx.Err() != nil {
 			return dc, ctx.Err()
@@ -42,7 +64,7 @@ func (p *Proxy) checkTunnel(ctx context.Context, hostname string) (node.DomainCh
 	defer func() { _ = resp.Body.Close() }()
 
 	marker := resp.Header.Get(MarkerHeader)
-	if marker == p.opts.ServerMarker {
+	if marker != "" && marker == p.opts.ServerMarker {
 		dc.DNSOK, dc.CertificateOK = true, true
 		return dc, nil
 	}
@@ -71,8 +93,12 @@ func (p *Proxy) checkTunnel(ctx context.Context, hostname string) (node.DomainCh
 	case code != "":
 		dc.Error = fmt.Sprintf("Cloudflare answered %s with error %s; make it a proxied CNAME to %s", hostname, code, target)
 	case resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout:
+		port := p.opts.HTTPPort
+		if !p.opts.tunnel() {
+			port = p.opts.TunnelPort // a direct server's tunnel listener
+		}
 		dc.Error = fmt.Sprintf("Cloudflare reached a tunnel for %s, but no web server answered (%s); check that Caddy is running and cloudflared forwards to http://127.0.0.1:%d",
-			hostname, resp.Status, p.opts.HTTPPort)
+			hostname, resp.Status, port)
 	default:
 		dc.Error = fmt.Sprintf("%s goes through Cloudflare but not to this server (%s without this server's %s header); point it at %s",
 			hostname, resp.Status, MarkerHeader, target)
@@ -83,16 +109,45 @@ func (p *Proxy) checkTunnel(ctx context.Context, hostname string) (node.DomainCh
 // visit requests https://<hostname>/ the way a visitor would, through
 // public DNS and whatever proxy sits in front, so CheckDomain can look for
 // this server's marker header on the response. Redirects are not followed.
-// The caller closes the body.
-func (p *Proxy) visit(ctx context.Context, hostname string) (*http.Response, error) {
+// addrs, when set, are the addresses to connect to, in order, instead of
+// what the server's resolver says (edgeAddrs); TLS and the request still
+// name hostname. The caller closes the body.
+func (p *Proxy) visit(ctx context.Context, hostname string, addrs []netip.Addr) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+hostname+"/", nil)
 	if err != nil {
 		return nil, fmt.Errorf("%s is not a valid hostname: %w", hostname, err)
 	}
 	req.Header.Set("User-Agent", "dock-domain-check")
+	dial := p.dialPublic
+	if len(addrs) > 0 {
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			_, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			var errs []error
+			for i, a := range addrs {
+				// Each address but the last gets a bounded try, so one
+				// that drops packets leaves time for the next.
+				dctx, cancel := ctx, context.CancelFunc(func() {})
+				if i < len(addrs)-1 {
+					dctx, cancel = context.WithTimeout(ctx, addrTryTimeout)
+				}
+				conn, err := p.dialPublic(dctx, network, net.JoinHostPort(a.String(), port))
+				cancel()
+				if err == nil {
+					return conn, nil
+				}
+				if errs = append(errs, err); ctx.Err() != nil {
+					break
+				}
+			}
+			return nil, errors.Join(errs...)
+		}
+	}
 	client := &http.Client{
 		Transport: &http.Transport{
-			DialContext:     p.dialPublic,
+			DialContext:     dial,
 			TLSClientConfig: &tls.Config{RootCAs: p.rootCAs},
 			// Checks are rare; keep no idle connection around.
 			DisableKeepAlives: true,

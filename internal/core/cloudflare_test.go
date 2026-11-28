@@ -4,12 +4,15 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/cloudflare"
 	"github.com/NordTempo/tempoDock/internal/cloudflare/cloudflaretest"
+	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 )
 
@@ -614,5 +617,66 @@ func TestStatusPagesThroughTunnel(t *testing.T) {
 	})
 	if r := p.record(after.Address); r.Status != apitypes.DNSReady {
 		t.Fatalf("the page's own record went with its hostname: %+v", r)
+	}
+}
+
+// TestTunnelDomainWaitsForItsRecord checks a domain Dock routes through a
+// tunnel only once its record and route are ready (a lookup before then
+// is cached as "no such name" by resolvers), saying meanwhile that the
+// route is being set up. Then it is checked at its zone's name servers,
+// every 2 s instead of on the backoff, so it is active seconds later.
+func TestTunnelDomainWaitsForItsRecord(t *testing.T) {
+	p, cf := cfPool(t, "tempo.run")
+	lab := p.rts[p.ids["homelab"]]
+	creating, blocked := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(blocked) })
+	t.Cleanup(release) // before the fake Cloudflare's, which waits for its handler
+	cf.Mu.Lock()
+	cf.Fail = func(r *http.Request) (int, int) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/dns_records") {
+			cf.Fail = nil
+			close(creating)
+			<-blocked
+		}
+		return 0, 0
+	}
+	cf.Mu.Unlock()
+	var fails atomic.Int32
+	fails.Store(1) // the first check after the record is made doesn't pass yet
+	lab.SetDomainCheck(func(string) node.DomainCheck {
+		if fails.Add(-1) >= 0 {
+			return node.DomainCheck{Error: "not through the tunnel yet"}
+		}
+		return node.DomainCheck{DNSOK: true, CertificateOK: true}
+	})
+	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
+	if err := p.fromCloudflare(web, "shop.tempo.run"); err != nil {
+		t.Fatal(err)
+	}
+	domain := func() apitypes.Domain {
+		doms, err := p.c.ListDomains(p.ctx, testSystem, web)
+		if err != nil || len(doms) != 1 {
+			t.Fatalf("domains = %+v, %v", doms, err)
+		}
+		return doms[0]
+	}
+	<-creating
+	waitFor(t, func() bool { return strings.Contains(domain().StatusReason, "setting up its route") })
+	if checks := lab.DomainChecks(); len(checks) != 0 {
+		t.Fatalf("checked before its record was made: %v", checks)
+	}
+
+	release()
+	ready := time.Now()
+	// Without the 2 s rechecks, the second check would come 5 s after
+	// the first one, made when the domain was added, and 10 s after that.
+	for domain().Status != apitypes.DomainActive {
+		if time.Since(ready) > 8*time.Second {
+			t.Fatalf("not active 8 s after its record: %+v, checks %v", domain(), lab.DomainChecks())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if checks := lab.DomainChecks(); len(checks) != 2 || checks[0] != "shop.tempo.run zone=tempo.run" {
+		t.Fatalf("checks = %v; want two at the zone tempo.run", checks)
 	}
 }

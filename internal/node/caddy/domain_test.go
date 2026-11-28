@@ -42,7 +42,7 @@ func TestCheckDomainDNS(t *testing.T) {
 				return addrs, tc.lookupErr
 			}
 
-			dc, err := p.CheckDomain(context.Background(), "app.example.com")
+			dc, err := p.CheckDomain(context.Background(), "app.example.com", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -75,7 +75,7 @@ func TestCheckDomainNoCertificateYet(t *testing.T) {
 	p.lookupIP = func(context.Context, string) ([]net.IPAddr, error) {
 		return []net.IPAddr{{IP: net.ParseIP("203.0.113.7")}}, nil
 	}
-	dc, err := p.CheckDomain(context.Background(), "app.example.com")
+	dc, err := p.CheckDomain(context.Background(), "app.example.com", "")
 	if err != nil || !dc.DNSOK || dc.CertificateOK || dc.Error != "" {
 		t.Fatalf("check = %+v, %v", dc, err)
 	}
@@ -135,7 +135,7 @@ func TestCheckDomainProxied(t *testing.T) {
 				return d.DialContext(ctx, network, edge.Listener.Addr().String())
 			}
 
-			dc, err := p.CheckDomain(context.Background(), "example.com")
+			dc, err := p.CheckDomain(context.Background(), "example.com", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -165,7 +165,7 @@ func TestCheckDomainUploaded(t *testing.T) {
 		return []net.IPAddr{{IP: net.ParseIP("203.0.113.7")}}, nil
 	}
 	check := func() (bool, string) {
-		dc, err := p.CheckDomain(context.Background(), "example.com")
+		dc, err := p.CheckDomain(context.Background(), "example.com", "")
 		if err != nil {
 			t.Fatal(err)
 		}

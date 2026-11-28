@@ -216,6 +216,10 @@ type Preview struct {
 type PreviewURL struct {
 	Service string `json:"service"`
 	URL     string `json:"url"`
+	// Active is false while its domain waits for DNS or a certificate:
+	// shown as text then, not a link, so no one's browser caches a
+	// lookup from before the hostname resolves.
+	Active bool `json:"active"`
 }
 
 // PullRequestRef is the pull request a preview environment belongs to.
