@@ -909,6 +909,13 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 		if o.EndedAt != nil {
 			end = *o.EndedAt
 		}
+		// An archived service's checks aren't probed: a down still open
+		// (or ended at the scheduler's next reload) stops at the archive.
+		for _, arch := range []*time.Time{o.ArchivedAt, o.ProjectArchivedAt} {
+			if arch != nil && arch.Before(end) {
+				end = *arch
+			}
+		}
 		// A down that just began counts its first second.
 		spans[o.ComponentID] = append(spans[o.ComponentID], downSpan{o.StartedAt.Unix(), max(end.Unix(), o.StartedAt.Unix()+1)})
 	}

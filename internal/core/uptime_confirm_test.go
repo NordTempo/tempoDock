@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"math"
 	"testing"
 	"time"
@@ -128,6 +129,62 @@ func TestUptimeSleepEndsRun(t *testing.T) {
 	}
 }
 
+// A down's start or end that fails to write is written later with its
+// own time: a start before the end that follows it, an end before the
+// next down's start.
+func TestUptimeDownWritesRetry(t *testing.T) {
+	h := newHarness(t)
+	web := h.uptimeService()
+	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: "https://shop.example.com/", IntervalSeconds: 3600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := h.webCheck(chk)
+	fail := node.ProbeResult{Status: 502, Error: "answered 502, expected 200"}
+	ok := node.ProbeResult{Up: true, Status: 200}
+	broken, cancel := context.WithCancel(h.ctx) // every store write fails
+	cancel()
+	t0 := time.Now().Add(-time.Hour).Truncate(time.Second)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	span := func() [][2]time.Time {
+		var out [][2]time.Time
+		for _, d := range h.uptimeEvents(chk.ID, "down") {
+			e := time.Time{}
+			if d.EndedAt != nil {
+				e = d.EndedAt.UTC()
+			}
+			out = append(out, [2]time.Time{d.StartedAt.UTC(), e})
+		}
+		return out
+	}
+
+	// The start fails to write, and so does the end at minute 3; both go
+	// in at minute 10, with their own times.
+	for m := range row.Failures {
+		h.c.recordProbe(broken, row, "edge", fail, at(int(m)), true, nil)
+	}
+	h.c.recordProbe(broken, row, "edge", ok, at(3), true, nil)
+	if s := span(); len(s) != 0 {
+		t.Fatalf("downs written with a broken store: %v", s)
+	}
+	h.c.recordProbe(h.ctx, row, "edge", ok, at(10), true, nil)
+	if s := span(); len(s) != 1 || !s[0][0].Equal(at(0).UTC()) || !s[0][1].Equal(at(3).UTC()) {
+		t.Fatalf("downs = %v, want minute 0 to 3", s)
+	}
+
+	// The next down's end fails; a down after it still gets its own row.
+	for m := range row.Failures {
+		h.c.recordProbe(h.ctx, row, "edge", fail, at(20+int(m)), true, nil)
+	}
+	h.c.recordProbe(broken, row, "edge", ok, at(25), true, nil)
+	for m := range row.Failures {
+		h.c.recordProbe(h.ctx, row, "edge", fail, at(30+int(m)), true, nil)
+	}
+	if s := span(); len(s) != 3 || !s[1][1].Equal(at(25).UTC()) || !s[2][0].Equal(at(30).UTC()) || !s[2][1].IsZero() {
+		t.Fatalf("downs = %v, want minute 20 to 25 and one open from 30", s)
+	}
+}
+
 // After a failure the scheduler retries retry_s later rather than an
 // interval later, and the third failure makes the check down: an alert
 // and a down event from the first failure. Retries don't count in the
@@ -138,19 +195,25 @@ func TestUptimeRetriesUntilDown(t *testing.T) {
 	web := h.uptimeService()
 	const url = "https://shop.example.com/health"
 	h.rt.SetProbe(url, node.ProbeResult{Status: 502, Error: "answered 502, expected 200"})
-	// Probed every 3.6 s, retried every 10 ms: the three probes come
-	// long before the next one on the interval, which would be counted.
+	// Probed every 3.6 s, retried every 10 ms.
 	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: url, IntervalSeconds: 3600,
 		CheckSettings: apitypes.CheckSettings{RetrySeconds: 10}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.openAlert(uptimeKey(chk.ID), true)
-	if n := len(h.rt.Probed()); n != 3 {
-		t.Fatalf("down after %d probes, want 3 (one on the interval, two retries)", n)
-	}
-	if up, total := h.uptimeCounted(chk.ID); up != 0 || total != 1 {
-		t.Fatalf("counted %d of %d up, want the one probe on the interval, down", up, total)
+	// However slow the runner, the two retries are the only probes not
+	// counted: the first on the interval and any after the down count,
+	// all as down. Read until the counts and the probes agree.
+	var probes int
+	var up, total int64
+	eventually(t, "the probes on the interval counted", func() bool {
+		probes = len(h.rt.Probed())
+		up, total = h.uptimeCounted(chk.ID)
+		return probes >= 3 && total == int64(probes-2) && probes == len(h.rt.Probed())
+	})
+	if up != 0 {
+		t.Fatalf("counted %d of %d up after %d probes, want all down", up, total, probes)
 	}
 	downs := h.uptimeEvents(chk.ID, "down")
 	if len(downs) != 1 || downs[0].EndedAt != nil {
@@ -294,5 +357,43 @@ func TestStatusDaysFromDowns(t *testing.T) {
 	}
 	if d := days[len(days)-4]; d.Uptime != nil || d.Outage {
 		t.Errorf("a day without probes = %+v", d)
+	}
+}
+
+// An archived service's downtime stops counting on status pages at the
+// archive, however late its down is ended (the scheduler's next reload,
+// or not at all when that write fails).
+func TestStatusDownStopsAtArchive(t *testing.T) {
+	h, checks := statusHarness(t)
+	if _, err := h.c.CreateStatusPage(h.ctx, testSystem, apitypes.CreateStatusPageRequest{Slug: "acme"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.SetStatusComponents(h.ctx, testSystem, "acme", apitypes.SetStatusComponentsRequest{Components: []apitypes.StatusComponentInput{
+		{Name: "Web", Sources: []apitypes.StatusSourceRef{{Service: "shop/production/web"}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := h.store.GetStatusPage(h.ctx, store.GetStatusPageParams{OrgID: 1, Slug: "acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC()
+	// Down from an hour ago, still open; the service archived 40 minutes
+	// ago.
+	if _, err := h.store.DB.ExecContext(h.ctx, `INSERT INTO uptime_events (check_id, kind, started_at) VALUES (?, 'down', ?)`, checks[0].ID, at.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.DB.ExecContext(h.ctx, `UPDATE services SET archived_at = ? WHERE name = 'web'`, at.Add(-40*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	comps, err := h.c.computeStatus(h.ctx, p, nil, at, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	minutes := 0
+	for _, d := range comps[0].days {
+		minutes += d.DownMinutes
+	}
+	if minutes < 19 || minutes > 21 {
+		t.Fatalf("%d minutes down, want the 20 before the archive", minutes)
 	}
 }

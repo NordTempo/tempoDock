@@ -133,9 +133,17 @@ type checkState struct {
 	// blip and problem are the check's last blip and probe problem
 	// recorded, for uptimeEventMerge.
 	blip, problem lastEvent
-	// endPending: ending the check's down failed to write, so the next
-	// success tries again.
-	endPending bool
+	// downs are the starts and ends of downs not written yet, in order:
+	// a write that failed is tried again (flushDowns) with its own time.
+	downs []downWrite
+}
+
+// downWrite is a down's start (open, at its first failure) or end (at
+// the success that ended it) to write.
+type downWrite struct {
+	open        bool
+	at          time.Time
+	err, server string
 }
 
 // lastEvent is a recorded uptime event: its row and when it ended.
@@ -970,11 +978,15 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 	}
 	step, held, heldLatency, run := st.step(res.Up, regular, at, res.Latency.Milliseconds(), chk.Failures)
 	since, failedOn, lastErr := st.since, st.failedOn, st.lastErr
-	endDown := res.Up && (before != apitypes.UptimeUp || st.endPending)
-	if endDown {
-		st.endPending = false
+	switch {
+	case step == stepDown:
+		st.downs = append(st.downs, downWrite{open: true, at: since, err: res.Error, server: server})
+	case res.Up && before != apitypes.UptimeUp:
+		// Down, or unknown after a restart while a down was open.
+		st.downs = append(st.downs, downWrite{at: at})
 	}
 	u.mu.Unlock()
+	c.flushDowns(ctx, chk.ID)
 
 	if step != stepFailing { // a failing probe is held (step)
 		var up, total, latency int64
@@ -994,16 +1006,6 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 	history := false
 	switch step {
 	case stepUp, stepBlip, stepRecovered:
-		if endDown {
-			// Down, or unknown after a restart while a down was open.
-			if !c.endUptimeDowns(ctx, []int64{chk.ID}, at) {
-				u.mu.Lock()
-				if st := u.checks[chk.ID]; st != nil {
-					st.endPending = true
-				}
-				u.mu.Unlock()
-			}
-		}
 		// Through the alert engine, like every alert: its channels get the
 		// opening and the resolution.
 		c.signalAlert(ctx, alertSignal{Key: key, Resolve: true})
@@ -1021,13 +1023,6 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 	case stepFailing:
 		return true
 	case stepDown, stepStillDown:
-		// Again while down, so a down whose first write failed is still
-		// recorded, from its first failure (one open per check: a no-op
-		// once it is).
-		err := c.store.OpenUptimeDown(ctx, store.OpenUptimeDownParams{CheckID: chk.ID, StartedAt: since.UTC(), Error: res.Error, Server: server})
-		if err != nil {
-			c.log.Warn("uptime: record a down", "check", chk.ID, "err", err)
-		}
 		// The check may have gone (archived) since the state was read, and
 		// its downs ended (loadUptime) before this one was written.
 		u.mu.Lock()
@@ -1042,6 +1037,41 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 		c.publishUptime(chk, state, probe, history)
 	}
 	return false
+}
+
+// flushDowns writes a check's pending down starts and ends
+// (checkState.downs) in order, and stops at the first that fails: the
+// next probe tries it again, with the time it had, before anything
+// after it. Every probe calls it; with nothing pending it is a map
+// lookup.
+func (c *Core) flushDowns(ctx context.Context, checkID int64) {
+	u := &c.uptime
+	for {
+		u.mu.Lock()
+		st := u.checks[checkID]
+		if st == nil || len(st.downs) == 0 {
+			u.mu.Unlock()
+			return
+		}
+		w := st.downs[0]
+		u.mu.Unlock()
+		at := w.at.UTC()
+		var err error
+		if w.open {
+			err = c.store.OpenUptimeDown(ctx, store.OpenUptimeDownParams{CheckID: checkID, StartedAt: at, Error: w.err, Server: w.server})
+		} else {
+			err = c.store.EndUptimeDowns(ctx, store.EndUptimeDownsParams{CheckID: checkID, EndedAt: &at})
+		}
+		if err != nil {
+			c.log.Warn("uptime: record a down's start or end; the next probe tries again", "check", checkID, "err", err)
+			return
+		}
+		u.mu.Lock()
+		if st := u.checks[checkID]; st != nil && len(st.downs) > 0 && st.downs[0] == w {
+			st.downs = st.downs[1:]
+		}
+		u.mu.Unlock()
+	}
 }
 
 // endUptimeDowns ends the open downs of checks at t: each answered

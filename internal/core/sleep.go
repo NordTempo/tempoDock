@@ -448,7 +448,8 @@ func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
 	for i, chk := range checks {
 		ids[i] = chk.ID
 		if st := c.uptime.checks[chk.ID]; st != nil {
-			st.failures, st.held, st.heldLatency, st.endPending = 0, 0, 0, false
+			// A start not written yet is dropped: asleep, nothing is down.
+			st.failures, st.held, st.heldLatency, st.downs = 0, 0, 0, nil
 			st.state = apitypes.UptimeUnknown
 		}
 	}
