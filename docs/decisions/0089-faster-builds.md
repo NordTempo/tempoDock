@@ -237,7 +237,7 @@ one after another while most of it sat idle.
 **A builder runs as many builds at once as its parallel builds say**,
 1 (the default) to 16, all under its one BuildKit memory and CPU cap.
 The setting is the server's row in Dock's database (`parallel_builds`,
-migration 0144), set with `dock server update NAME --parallel-builds N`,
+migration 0145), set with `dock server update NAME --parallel-builds N`,
 the API and the server page in the console, never the config file. Core
 gives the builder that many slots (`buildSlots`: holders and a line per
 builder; raising it moves waiters in at once) and sends it to the server
