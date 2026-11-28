@@ -448,6 +448,7 @@ func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
 	ids := make([]int64, len(checks))
 	type held struct{ n, latency int64 }
 	helds := make([]held, len(checks))
+	var stateless []int64
 	c.uptime.mu.Lock()
 	for i, chk := range checks {
 		ids[i] = chk.ID
@@ -460,10 +461,16 @@ func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
 			if n := len(st.downs); n > 0 && st.downs[n-1].open {
 				st.downs = st.downs[:n-1]
 			}
+			// An open down ends now, queued like any end: if the write
+			// fails, the next probe after waking tries again, with this
+			// time.
+			st.downs = append(st.downs, downWrite{at: t})
 			st.failures, st.held, st.heldLatency = 0, 0, 0
 			st.state = apitypes.UptimeUnknown
 			// A probe running now belongs to the run before the sleep.
 			st.gen++
+		} else {
+			stateless = append(stateless, chk.ID)
 		}
 	}
 	c.uptime.mu.Unlock()
@@ -472,7 +479,7 @@ func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
 		c.resolveAlertNow(ctx, uptimeKey(id), t)
 		c.flushDowns(ctx, id)
 	}
-	c.endUptimeDowns(ctx, ids, t)
+	c.endUptimeDowns(ctx, stateless, t) // not scheduled: nothing to retry with
 }
 
 // wake wakes an asleep environment and returns once it is awake: every
