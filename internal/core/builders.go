@@ -185,6 +185,15 @@ func (c *Core) setBuilder(ctx context.Context, a Actor, srv store.Server, builde
 		if before, err = q.GetServer(ctx, srv.ID); err != nil {
 			return err
 		}
+		// What the caller checked on its earlier read, again on this one:
+		// a builder removed meanwhile isn't brought back by an update,
+		// and one added meanwhile isn't added twice.
+		switch {
+		case action == "builder.update" && !before.Builder:
+			return invalid("server %s isn't a builder; add it with `dock builder add %s`", srv.Name, srv.Name)
+		case action == "builder.add" && before.Builder:
+			return conflict("server %s is a builder already; change it with `dock builder update %s`", srv.Name, srv.Name)
+		}
 		var p store.UpdateBuilderSettingsParams
 		if p, changes, err = c.builderParams(before, builder, req, limits); err != nil {
 			return err
