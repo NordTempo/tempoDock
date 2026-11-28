@@ -402,7 +402,6 @@ func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redire
 	if err != nil {
 		return apitypes.DomainChange{}, err
 	}
-	c.domainsChanged.Add(1)
 	c.audit(ctx, a, "domain.add", &ss.project, &ss.env, ss.String(), "added domain "+host)
 	c.tellLosers(ctx, host, lost)
 	if zone != nil {
@@ -481,7 +480,6 @@ func (c *Core) RemoveDomain(ctx context.Context, a Actor, ref ServiceRef, hostna
 	if err != nil {
 		return err
 	}
-	c.domainsChanged.Add(1)
 	c.kickCloudflare()
 	if err := c.applyRoutes(ctx, ss.env.ServerID); err != nil {
 		c.log.Error("apply routes after removing domain", "domain", host, "err", err)

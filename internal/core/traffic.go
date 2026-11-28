@@ -36,9 +36,9 @@ const (
 // goroutine uses it.
 type trafficState struct {
 	// hosts maps hostnames to their services, reloaded when a drained
-	// hostname is missing.
+	// hostname is missing and after routes changed (changed).
 	hosts map[string]store.ListTrafficHostsRow
-	// changed is Core.domainsChanged when hosts was dropped last.
+	// changed is Core.routesChanged when hosts was dropped last.
 	changed uint64
 	// hour is the hour paths are added to; when it changes, the hour
 	// before is trimmed.
@@ -137,7 +137,7 @@ func (c *Core) trafficTick(ctx context.Context, col *collector, now time.Time, a
 		tr.hour = hour
 	}
 	clear(tr.services)
-	if n := c.domainsChanged.Load(); n != tr.changed {
+	if n := c.routesChanged.Load(); n != tr.changed {
 		tr.hosts, tr.changed = nil, n // read again at the first drained hostname
 	}
 	reloaded := false
