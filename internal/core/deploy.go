@@ -470,7 +470,7 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 		}
 		defer release()
 	}
-	ticket, ahead := c.builds.join(builder.ID, d.rel.ID, d.ss.project.OrgID)
+	ticket, ahead := c.builds.join(builder.ID, d.rel.ID, d.ss.project.OrgID, c.parallelBuilds(builder))
 	unlock := func() { c.builds.leave(ticket) }
 	defer unlock()
 	if ahead > 0 {

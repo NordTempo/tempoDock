@@ -235,7 +235,9 @@ registry operators allow. It isn't contained enough to add yet.
 ## Concurrency
 
 - One deploy at a time per service (lock in SQLite).
-- One build at a time per server, to protect RAM and CPU.
+- One build at a time per builder by default, to protect RAM and CPU;
+  an operator can run up to 16 at once under the same memory and CPU
+  caps (`--parallel-builds`).
 
 ## Keeping the box alive
 

@@ -327,8 +327,8 @@
     },
     "core.BenchmarkStatsTick50": {
       "ns_op": 458590,
-      "bytes_op": 88596,
-      "allocs_op": 958
+      "bytes_op": 89545,
+      "allocs_op": 971
     },
     "core.BenchmarkStatusPage100": {
       "ns_op": 14262027,

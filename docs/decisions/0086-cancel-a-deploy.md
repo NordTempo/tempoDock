@@ -95,7 +95,8 @@ a script can tell a deliberate stop from a broken build.
 ## Amended 2026-11-27: the deploy queue
 
 Canceling needs knowing what to cancel. Each builder builds one release
-at a time, so with a few services deploying at once (a promotion, a
+at a time (as many as its parallel builds since ADR 0089's 2026-11-28
+amendment), so with a few services deploying at once (a promotion, a
 batch of pushes, previews) a deploy could wait minutes at a builder with
 nothing saying behind what. There was no place to see what builds, what
 waits and for how long.

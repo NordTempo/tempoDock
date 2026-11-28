@@ -4,7 +4,9 @@ Status: accepted (asked by Saile through the coordinator, 2026-11-17).
 Amends [0006](0006-every-way-to-build.md): the builder's CPU cap.
 Amended the same day: BuildKit pushes, and builders fetch Railpack's
 images ahead (below); that amends
-[0084](0084-registry-storage-gateway.md)'s reads.
+[0084](0084-registry-storage-gateway.md)'s reads. Amended 2026-11-28:
+parallel builds (below), which amends [0014](0014-node-protocol.md)'s
+one build per builder and [0086](0086-cancel-a-deploy.md)'s queue.
 
 ## Context
 
@@ -224,3 +226,45 @@ through BuildKit, which pulls and unpacks it as a build step would.
   instead would make the control plane serve 460 MB to each new
   builder, from a bucket in bucket mode. That is no faster than
   ghcr.io, and it means another copy to keep in sync with the pins.
+
+## Amendment (2026-11-28): parallel builds
+
+Asked by Saile through the coordinator, as the first part of builders
+set from Dock rather than a config file. A builder ran one build at a
+time, so a homelab with 16 cores and 32 GB built a promotion's services
+one after another while most of it sat idle.
+
+**A builder runs as many builds at once as its parallel builds say**,
+1 (the default) to 16, all under its one BuildKit memory and CPU cap.
+The setting is the server's row in Dock's database (`parallel_builds`,
+migration 0144), set with `dock server update NAME --parallel-builds N`,
+the API and the server page in the console, never the config file. Core
+gives the builder that many slots (`buildSlots`: holders and a line per
+builder; raising it moves waiters in at once) and sends it to the server
+with `configure-builder` (protocol 41) at the control plane's start, on
+every connect (a restarted dock forgot it) and on a change. The node's
+gate (`build/gate.go`) lets as many builds through. A node before 41
+builds one at a time: core gives it one slot and refuses a higher
+setting while it's online.
+
+- **Memory is shared, not split.** BuildKit has one cgroup; N builds get
+  about `memory_mb / N` each when they all peak. The docs and the
+  confirmation say to keep that above about 1 GB.
+- **Only a build alone pushes through the relay.** The relay's property
+  (no build step reaches the registry) held because the relay opened
+  after the build's last step and builds ran one at a time. Beside
+  another build, a step of that build could reach the relay, or listen
+  on its address first and catch the push token. So a build that starts
+  while the limit is 1 runs alone (no other starts until it ends, even
+  if the limit goes up) and pushes through the relay as before; with
+  more than one, every build loads into Docker and Docker pushes: up to
+  about 5 s more per build (the unpack the 2026-11-17 amendment
+  measured), against minutes saved by not waiting. Steps in a network
+  namespace of their own (BuildKit's bridge mode) would lift this; not
+  now.
+- **ensureDaemon is one at a time**, so builds side by side, a warm-up
+  and a prune don't create or start the container together. The warm-up
+  no longer takes the build slot for that.
+- The deploy queue (0086) lists each builder's running builds
+  (`running`, oldest first; `building` stays the first, for older
+  clients) and `parallel`.

@@ -47,15 +47,7 @@ func (b *Builder) WarmBuilder(ctx context.Context) error {
 	if got, err := os.ReadFile(marker); err == nil && string(got) == want {
 		return nil
 	}
-	// The slot only for creating the container: a build that wants it
-	// meanwhile would otherwise find it half made.
-	select {
-	case b.sem <- struct{}{}:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 	bk, err := b.ensureDaemon(ctx, io.Discard)
-	<-b.sem
 	if err != nil {
 		return err
 	}

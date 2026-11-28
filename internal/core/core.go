@@ -668,6 +668,7 @@ func (c *Core) Start(ctx context.Context) error {
 	c.startScans(ctx)
 	// A new builder, or one updated to other Railpack images, fetches
 	// them now rather than in its first build.
+	c.configureBuilder(ctx, c.localID)
 	c.warmBuilder(ctx, c.localID)
 	c.checkLocalFirewall(ctx)
 	// Mail queued before a stop goes now; with none the sender exits.

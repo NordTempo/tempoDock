@@ -343,7 +343,11 @@ func builds(s apitypes.Server) string {
 	if !s.Builder {
 		return ""
 	}
-	return kindList(s.BuildsProduction, s.BuildsNonProduction)
+	kinds := kindList(s.BuildsProduction, s.BuildsNonProduction)
+	if s.ParallelBuilds > 1 {
+		kinds += fmt.Sprintf(" (%d at once)", s.ParallelBuilds)
+	}
+	return kinds
 }
 
 // scans describes which kinds' images a builder scans for
@@ -451,12 +455,14 @@ func newServerShowCmd(g *globals) *cobra.Command {
 func newServerUpdateCmd(g *globals) *cobra.Command {
 	var prod, noProd, nonProd, noNonProd, disable, enable, builder, noBuilder, tunnel, noTunnel bool
 	var baseDomain, buildKinds, scanKinds string
+	var parallel int
 	cmd := &cobra.Command{
 		Use:   "update <name>",
 		Short: "Change what a server accepts, builds and scans, its base domain and ingress (admin)",
 		Long: `Change which environment kinds a server accepts, whether it takes new
 placements, whether it builds images and for which kinds, which kinds'
-images it scans for vulnerabilities, and the base domain of the hostnames generated for services on it (` + "`--base-domain \"\"`" + `
+images it scans for vulnerabilities, how many builds it runs at once,
+and the base domain of the hostnames generated for services on it (` + "`--base-domain \"\"`" + `
 turns them off). Environments already on the server stay where they are.
 
 What a server builds is apart from what it accepts: a homelab that hosts
@@ -472,6 +478,12 @@ production while a homelab scans everything (--scans all on the homelab,
 while no other server scans it. --scans none leaves the database for
 ` + "`dock server prune`" + ` to remove.
 
+--parallel-builds runs that many builds at once on a builder (1 by default,
+at most 16). They share its BuildKit memory cap ([buildkit] memory_mb on
+the server), so each gets about memory_mb / N: under about 1 GB per build,
+builds start failing on memory. With more than one, builds push through
+Docker rather than straight from BuildKit, a few seconds more each.
+
 --tunnel sends a server installed direct through the Cloudflare tunnel Dock
 runs for it (` + "`dock server tunnel create`" + `), with no new install: its generated
 hostnames get their own records to the tunnel, so servers can share one base
@@ -481,6 +493,7 @@ until they point there too. --no-tunnel goes back.`,
 		Example: `  dock server update homelab --non-production --no-production
   dock server update homelab --builds all --base-domain example-apps.dev
   dock server update homelab --scans all
+  dock server update homelab --parallel-builds 3
   dock server update homelab --tunnel
   dock server update vps-2 --disable-placement`,
 		Args: cobra.ExactArgs(1),
@@ -523,8 +536,14 @@ until they point there too. --no-tunnel goes back.`,
 			if cmd.Flags().Changed("base-domain") {
 				req.BaseDomain = &baseDomain
 			}
+			if cmd.Flags().Changed("parallel-builds") {
+				if parallel < 1 || parallel > 16 {
+					return usageError("--parallel-builds goes from 1 to 16", "Pass --parallel-builds 2, for example.")
+				}
+				req.ParallelBuilds = &parallel
+			}
 			if req == (apitypes.UpdateServerRequest{}) {
-				return usageError("nothing to change", "Pass --production, --no-production, --non-production, --no-non-production, --disable-placement, --enable-placement, --builder, --no-builder, --builds, --scans, --base-domain, --tunnel or --no-tunnel.")
+				return usageError("nothing to change", "Pass --production, --no-production, --non-production, --no-non-production, --disable-placement, --enable-placement, --builder, --no-builder, --builds, --parallel-builds, --scans, --base-domain, --tunnel or --no-tunnel.")
 			}
 			s, err := g.connect()
 			if err != nil {
@@ -557,6 +576,7 @@ until they point there too. --no-tunnel goes back.`,
 	f.BoolVar(&builder, "builder", false, "build images here")
 	f.BoolVar(&noBuilder, "no-builder", false, "stop building images here")
 	f.StringVar(&buildKinds, "builds", "", "build images here for all, production or non-production environments")
+	f.IntVar(&parallel, "parallel-builds", 0, "run this many builds at once here (builders, 1 to 16)")
 	f.StringVar(&scanKinds, "scans", "", "scan images of all, production, non-production or no environments here (builders)")
 	f.StringVar(&baseDomain, "base-domain", "", "base of generated hostnames, <service>-<project>[-<env>]-<random>.<base>; needs wildcard DNS to this server, or a tunnel")
 	f.BoolVar(&tunnel, "tunnel", false, "send everything through the Cloudflare tunnel Dock runs for it")

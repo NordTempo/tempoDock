@@ -65,6 +65,10 @@ function scansOf(s: Server): Builds {
   return s.scans_non_production ? "non_production" : "off";
 }
 
+/** The parallel builds choices: 1 to 8, and the current one past them. */
+const parallelOptions = (now: number) =>
+  [...new Set([1, 2, 3, 4, 6, 8, now])].sort((a, b) => a - b);
+
 const acceptsField = {
   production: "accepts_production",
   non_production: "accepts_non_production",
@@ -417,6 +421,47 @@ export function useServerSwitches(server: Server) {
           </select>
         </span>
         {saved("scans_production", "scans_non_production")}
+      </span>
+    ),
+    // Only builders build: elsewhere there is nothing to run at once.
+    parallel: server.builder && (
+      <span className="inline-flex flex-wrap items-center gap-x-3">
+        <span>
+          <span className="text-mut">At once</span>{" "}
+          <select
+            aria-label={`How many builds ${name} runs at once`}
+            value={server.parallel_builds}
+            disabled={update.isPending}
+            onChange={(e) => {
+              const to = Number(e.target.value);
+              setAsk({
+                patch: { parallel_builds: to },
+                action:
+                  to === 1 ? "Build one at a time" : `Build ${to} at once`,
+                cli: `dock server update ${name} --parallel-builds ${to}`,
+                text: (
+                  <>
+                    Run {to === 1 ? "one build" : `${to} builds`} at once on{" "}
+                    <b className="font-mono font-medium">{name}</b>?{" "}
+                    <span className="text-mut">
+                      {to > 1
+                        ? `They share its build memory, about 1/${to} each: under about 1 GB a build, builds fail on memory. Each pushes through Docker, a few seconds more.`
+                        : "Builds running now finish first."}
+                    </span>
+                  </>
+                ),
+              });
+            }}
+            className="field py-[3px]"
+          >
+            {parallelOptions(server.parallel_builds).map((n) => (
+              <option key={n} value={n}>
+                {n === 1 ? "1 build" : `${n} builds`}
+              </option>
+            ))}
+          </select>
+        </span>
+        {saved("parallel_builds")}
       </span>
     ),
     confirm: ask && (

@@ -9,13 +9,17 @@ const queue: DeployQueue = {
     {
       label: "Builder 1",
       builds: "all",
-      building: {
-        ...ref,
-        release: 4,
-        status: "building",
-        queued_at: at,
-        since: at,
-      },
+      parallel: 2,
+      running: [
+        {
+          ...ref,
+          release: 4,
+          status: "building",
+          queued_at: at,
+          since: at,
+        },
+        { hidden: true, queued_at: at, since: at },
+      ],
       waiting: [
         { hidden: true, queued_at: at, since: at },
         {
@@ -49,7 +53,7 @@ test("the count leaves out others' releases", () => {
 test("a release that ends leaves the queue", () => {
   const next = withRelease(queue, ref, { number: 4, status: "active" });
   assert.ok(next && next !== "refetch");
-  assert.equal(next.builders?.[0]?.building, undefined);
+  assert.equal(next.builders?.[0]?.running?.length, 1);
   assert.equal(next.builders?.[0]?.waiting?.length, 2);
 });
 

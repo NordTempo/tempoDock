@@ -41,8 +41,8 @@ line. Cancel one with ` + "`dock release cancel`" + `. Needs read scope.`,
 				}
 				tb := g.io.Table("where", "#", "release", "step", "since", "by")
 				for _, b := range q.Builders {
-					if it := b.Building; it != nil {
-						tb.Row(queueRow(b.Label, "building", *it, it.Since)...)
+					for _, it := range b.Running {
+						tb.Row(queueRow(b.Label, "building", it, it.Since)...)
 					}
 					for i, it := range b.Waiting {
 						tb.Row(queueRow(b.Label, strconv.Itoa(i+1), it, it.QueuedAt)...)

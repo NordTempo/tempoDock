@@ -15,14 +15,19 @@ type DeployQueue struct {
 	Deploying []QueueItem `json:"deploying"`
 }
 
-// QueueBuilder is one builder's slot and line.
+// QueueBuilder is one builder's slots and line.
 type QueueBuilder struct {
 	// Label names it for everyone ("Builder 1", in the order servers
 	// joined); Name is the server's, for operators only.
 	Label string `json:"label"`
 	Name  string `json:"name,omitempty" doc:"The server's name; operators only"`
 	// Builds is which environments' images it builds.
-	Builds   BuildKinds  `json:"builds" enum:"all,production,non_production,none"`
+	Builds BuildKinds `json:"builds" enum:"all,production,non_production,none"`
+	// Parallel is how many builds it runs at once.
+	Parallel int `json:"parallel"`
+	// Running are the builds in its slots, oldest first; Building is the
+	// first of them, for clients from before parallel builds.
+	Running  []QueueItem `json:"running"`
 	Building *QueueItem  `json:"building,omitempty"`
 	Waiting  []QueueItem `json:"waiting"`
 }

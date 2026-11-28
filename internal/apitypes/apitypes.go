@@ -1322,6 +1322,9 @@ type Server struct {
 	// each scanner keeps a database of gigabytes.
 	ScansProduction    bool `json:"scans_production"`
 	ScansNonProduction bool `json:"scans_non_production"`
+	// ParallelBuilds is how many builds a builder runs at once, sharing
+	// its BuildKit memory and CPU caps.
+	ParallelBuilds int `json:"parallel_builds"`
 	// MemoryBytes is the server's total memory (0 until it reported it).
 	MemoryBytes int64 `json:"memory_bytes"`
 	// ReservedMemoryBytes is the sum of the memory limits of the services
@@ -1376,6 +1379,9 @@ type UpdateServerRequest struct {
 	// a builder scans; both off scans nothing there.
 	ScansProduction    *bool `json:"scans_production,omitempty"`
 	ScansNonProduction *bool `json:"scans_non_production,omitempty"`
+	// ParallelBuilds sets how many builds a builder runs at once (1 to
+	// 16); they share its BuildKit memory and CPU caps.
+	ParallelBuilds *int `json:"parallel_builds,omitempty" minimum:"1" maximum:"16"`
 	// BaseDomain is a domain like up.example.dev with a wildcard DNS
 	// record pointing at the server (or its tunnel); "" removes it.
 	BaseDomain *string `json:"base_domain,omitempty" maxLength:"253"`

@@ -264,3 +264,56 @@ func waitForRegistry(t *testing.T, u string) {
 		time.Sleep(100 * time.Millisecond)
 	}
 }
+
+// TestParallelBuildsPush: with two builds at once, both run their steps
+// side by side (the first waits for the second to connect to it) and
+// both push, through Docker, since neither runs alone (gate.go).
+func TestParallelBuildsPush(t *testing.T) {
+	docker := dockerClient(t)
+	suffix := make([]byte, 4)
+	_, _ = rand.Read(suffix)
+	name := "dock-partest-" + hex.EncodeToString(suffix)
+	realm := httptest.NewUnstartedServer(nil)
+	realm.Start()
+	t.Cleanup(realm.Close)
+	key, err := registry.LoadOrCreateKey(t.TempDir() + "/" + registry.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer := registry.NewSigner(key, registry.Config{Service: "dock-test-registry", Realm: realm.URL + "/token"})
+	realm.Config.Handler = signer.Handler()
+	regHost := strings.TrimPrefix(startRegistry(t, docker, name, signer), "http://")
+	b := newBuilder(t, docker, 1024)
+	b.name, b.cacheVolume = name+"-buildkit", name+"-buildkit-cache"
+	t.Cleanup(func() {
+		_, _ = docker.ContainerRemove(context.Background(), b.name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+		_, _ = docker.VolumeRemove(context.Background(), b.cacheVolume, client.VolumeRemoveOptions{Force: true})
+	})
+	if err := b.ConfigureBuilder(t.Context(), node.BuilderSettings{Parallel: 2}); err != nil {
+		t.Fatal(err)
+	}
+	const repo = "test/app"
+	steps := map[string]string{
+		// Steps share BuildKit's network namespace: one listens, the
+		// other connects, which only works while both run.
+		"listen":  "timeout 120 nc -l -p 9 -s 127.0.0.1",
+		"connect": "for i in $(seq 120); do nc -z -w 1 127.0.0.1 9 && exit 0; sleep 1; done; exit 1",
+	}
+	errs := make(chan error, len(steps))
+	for what, step := range steps {
+		go func() {
+			push := &node.PushTarget{Ref: regHost + "/" + repo + ":" + what, Token: signer.Mint("test builder", registry.PushTokenTTL, registry.Push(repo))}
+			src := map[string]string{"Dockerfile": "FROM busybox:latest\nRUN echo " + name + " && " + step + "\n"}
+			_, logs, err := build(t, b, node.BuildRequest{Source: sourceTar(t, src), Tag: name + "/" + what + ":1", Push: push})
+			if err != nil {
+				err = fmt.Errorf("%s: %w\n%s", what, err, tail(logs, 30))
+			}
+			errs <- err
+		}()
+	}
+	for range steps {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+}

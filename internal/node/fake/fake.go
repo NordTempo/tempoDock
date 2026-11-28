@@ -1640,6 +1640,15 @@ func (r *Runtime) WarmBuilder(context.Context) error {
 	return nil
 }
 
+// ConfigureBuilder implements node.Builder, recorded as "configure
+// builder parallel=<n>".
+func (r *Runtime) ConfigureBuilder(_ context.Context, s node.BuilderSettings) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.op("configure builder parallel=%d", s.Parallel)
+	return nil
+}
+
 // ApplyRoutes implements node.Proxy, recorded as "routes <host->upstream
 // ...>", followed by " certs <names>" when there are certificates.
 func (r *Runtime) ApplyRoutes(ctx context.Context, routes []node.Route, certs []node.Certificate) error {

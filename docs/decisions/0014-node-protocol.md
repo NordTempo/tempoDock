@@ -261,7 +261,8 @@ event.
 | Caddy `ask` on a remote `direct` server | Answered by the node from its last applied routes, not by the CP, so certificates still issue while the CP is down. |
 
 Concurrency moves from per control plane to per server: one build at a time
-per builder (`buildSem` keyed by server).
+per builder (`buildSem` keyed by server). (Amended 2026-11-28: as many as
+the builder's parallel builds, ADR 0089's amendment of that day.)
 
 ## 6. Ingress and base domain per server
 

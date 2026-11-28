@@ -332,6 +332,8 @@ func (notBuilder) PruneBuildCache(context.Context, int64) (node.PruneResult, err
 
 func (notBuilder) WarmBuilder(context.Context) error { return nil }
 
+func (notBuilder) ConfigureBuilder(context.Context, node.BuilderSettings) error { return nil }
+
 // dockPorts are the TCP ports Dock listens on, or has Caddy listen on,
 // by this server's config: open on purpose, so the host checks' open
 // port check leaves them out (ADR 0109). A setting a node doesn't use

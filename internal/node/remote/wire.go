@@ -269,6 +269,10 @@ type (
 		// MaxTotalBytes is LogLimits.MaxTotalBytes.
 		MaxTotalBytes int64 `json:"max_total_bytes,omitempty"`
 	}
+	// builderSettings is node.BuilderSettings.
+	builderSettings struct {
+		Parallel int `json:"parallel"`
+	}
 	pruneCacheRequest struct {
 		KeepBytes int64 `json:"keep_bytes"`
 	}
