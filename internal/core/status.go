@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -778,10 +779,10 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 	if err != nil {
 		return nil, err
 	}
-	// A day with a confirmed outage (an uptime_down alert, two failed
-	// probes in a row) is told from one with a failed probe by the
-	// alerts' history, not the stats: hour and day rows don't keep the
-	// probes' order.
+	// Days are coloured and their percentages worked out from the checks'
+	// confirmed downs (ADR 0073, day colours), not from probe counts:
+	// blips never count, and days from before blips were held back
+	// recolour at once.
 	outages, err := c.store.StatusPageOutages(ctx, store.StatusPageOutagesParams{PageID: p.ID, Since: ptr(time.Unix(since, 0))})
 	if err != nil {
 		return nil, err
@@ -901,42 +902,91 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 			st = worseStatus(st, t.worst)
 		}
 		out[i].status = st
-		var up, total int64
-		out[i].days = make([]apitypes.StatusDay, apitypes.StatusDays)
-		for d := range apitypes.StatusDays {
-			day := since + int64(d)*uptimeDay
-			sum := days[out[i].comp.ID][day]
-			up, total = up+sum.up, total+sum.total
-			out[i].days[d] = apitypes.StatusDay{Date: dates[d], Uptime: percent(sum.up, sum.total)}
-		}
-		out[i].uptime = percent(up, total)
 	}
+	spans := map[int64][]downSpan{}
 	for _, o := range outages {
-		i, ok := index[o.ComponentID]
-		if !ok {
+		end := at
+		if o.EndedAt != nil {
+			end = *o.EndedAt
+		}
+		// An archived service's checks aren't probed: a down still open
+		// (or ended at the scheduler's next reload) stops at the archive,
+		// and one a last probe recorded after it doesn't count.
+		archived := false
+		for _, arch := range []*time.Time{o.ArchivedAt, o.ProjectArchivedAt} {
+			if arch != nil && arch.Before(end) {
+				end, archived = *arch, true
+			}
+		}
+		if archived && !o.StartedAt.Before(end) {
 			continue
 		}
-		markOutage(out[i].days, since, o.OpenedAt, o.ResolvedAt, at)
+		// A down that just began counts its first second.
+		spans[o.ComponentID] = append(spans[o.ComponentID], downSpan{o.StartedAt.Unix(), max(end.Unix(), o.StartedAt.Unix()+1)})
+	}
+	for i := range out {
+		id := out[i].comp.ID
+		down := dayDowntime(spans[id], since, at.Unix())
+		out[i].days = make([]apitypes.StatusDay, apitypes.StatusDays)
+		var shown, up int64
+		for d := range apitypes.StatusDays {
+			day := since + int64(d)*uptimeDay
+			out[i].days[d] = apitypes.StatusDay{Date: dates[d]}
+			if days[id][day].total == 0 && down[d] == 0 {
+				continue // no probes and no downtime: no data
+			}
+			length := min(at.Unix()-day, uptimeDay)
+			if length <= 0 {
+				continue
+			}
+			dn := min(down[d], length)
+			shown, up = shown+length, up+length-dn
+			out[i].days[d].Uptime = percent(length-dn, length)
+			if dn > 0 {
+				out[i].days[d].Outage, out[i].days[d].DownMinutes = true, int(max(dn/60, 1))
+			}
+		}
+		out[i].uptime = percent(up, shown)
 	}
 	applyIncidents(out, incs, since, at)
 	return out, nil
 }
 
-// markOutage marks the days of days (since its first) that the outage
-// from opened to resolved (nil: still down at at) overlaps.
-func markOutage(days []apitypes.StatusDay, since int64, opened time.Time, resolved *time.Time, at time.Time) {
-	end := at
-	if resolved != nil {
-		end = *resolved
+// downSpan is a confirmed down from start until end, in unix seconds.
+type downSpan struct{ start, end int64 }
+
+// dayDowntime is how many seconds of each of the days from since (UTC
+// days, apitypes.StatusDays of them, up to now) the spans cover, a
+// second covered by several spans (checks down together) counted once.
+func dayDowntime(spans []downSpan, since, now int64) []int64 {
+	out := make([]int64, apitypes.StatusDays)
+	if len(spans) == 0 {
+		return out
 	}
-	first := max(int((opened.Unix()-since)/uptimeDay), 0)
-	last := min(int((end.Unix()-since)/uptimeDay), len(days)-1)
-	if resolved != nil && (end.Unix()-since)%uptimeDay == 0 {
-		last-- // resolved at midnight: the day starting then had none of it
+	slices.SortFunc(spans, func(a, b downSpan) int { return cmp.Compare(a.start, b.start) })
+	add := func(sp downSpan) {
+		for t := max(sp.start, since); t < min(sp.end, now); {
+			d := (t - since) / uptimeDay
+			if d >= int64(len(out)) {
+				return
+			}
+			next := min(since+(d+1)*uptimeDay, sp.end, now)
+			out[d] += next - t
+			t = next
+		}
 	}
-	for d := first; d <= last; d++ {
-		days[d].Outage = true
+	now++ // a down that began this second counts it
+	cur := spans[0]
+	for _, sp := range spans[1:] {
+		if sp.start <= cur.end {
+			cur.end = max(cur.end, sp.end)
+			continue
+		}
+		add(cur)
+		cur = sp
 	}
+	add(cur)
+	return out
 }
 
 // statusRank orders statuses from good to bad; idle ranks with
@@ -1062,7 +1112,8 @@ func (c *Core) PublicStatusPage(ctx context.Context, id int64) (apitypes.PublicS
 			pc.Days = make([]apitypes.StatusDay, len(cc.days))
 			for i, d := range cc.days {
 				// The colour of a day stays; its number goes.
-				pc.Days[i] = apitypes.StatusDay{Date: d.Date, Uptime: roundedDay(d.Uptime), Impact: d.Impact, Incident: d.Incident, Maintenance: d.Maintenance, Outage: d.Outage}
+				pc.Days[i] = apitypes.StatusDay{Date: d.Date, Uptime: roundedDay(d.Uptime), Impact: d.Impact, Incident: d.Incident, Maintenance: d.Maintenance,
+					Outage: d.Outage, DownMinutes: d.DownMinutes}
 			}
 		}
 		g := &out.Groups[len(out.Groups)-1]
@@ -1072,8 +1123,8 @@ func (c *Core) PublicStatusPage(ctx context.Context, id int64) (apitypes.PublicS
 }
 
 // roundedDay is a day's uptime reduced to what its colour shows, for a
-// page that hides percentages: 100 when every probe passed, else 99 (a
-// confirmed outage is the day's Outage, not its number).
+// page that hides percentages: 100 without downtime, else 99 (how long
+// it was down is the day's DownMinutes, not its number).
 func roundedDay(p *float64) *float64 {
 	if p == nil {
 		return nil

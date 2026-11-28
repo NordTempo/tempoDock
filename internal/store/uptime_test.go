@@ -7,7 +7,7 @@ import (
 
 // What uptime checks read and write goes through an index: the check
 // leads uptime_stats' key, rollups and trims go by time, incidents by
-// alert key. Grouping sorts a bounded set (a service's checks, an hour's
+// alert key, uptime events by check and kind. Grouping sorts a bounded set (a service's checks, an hour's
 // minute rows), so only scans of growing tables and sorts for ORDER BY
 // fail. The scheduler's list (ListUptimeSchedule) reads every check on
 // purpose, and its protected domains (ListProtectedDomains) every protected
@@ -34,7 +34,12 @@ func TestUptimeQueryPlans(t *testing.T) {
 		{"OutsideUptimeSeries", outsideUptimeSeries, []any{1, 0}, "s USING PRIMARY KEY (check_id=? AND res=? AND at>?)"},
 		{"ListOutsideUptimeIncidents", listOutsideUptimeIncidents, []any{1, 5}, "alerts USING INDEX alerts_key (key=?)"},
 		{"ListOutsideUptimeUses", listOutsideUptimeUses, []any{1}, "status_sources_check (check_id=?)"},
-		{"StatusPageOutages", statusPageOutages, []any{"2026-01-01", 1}, "a USING INDEX alerts_key (key=?)"},
+		{"StatusPageOutages", statusPageOutages, []any{"2026-01-01", 1}, "e USING INDEX uptime_events_check (check_id=? AND kind=?)"},
+		{"OpenUptimeDown", openUptimeDown, []any{1, "2026-01-01", "", "", 1}, "uptime_events USING INDEX uptime_events_check (check_id=? AND kind=?)"},
+		{"EndUptimeDowns", endUptimeDowns, []any{"2026-01-01", 1}, "uptime_events USING INDEX uptime_events_check (check_id=? AND kind=? AND started_at<?)"},
+		{"PruneUptimeEvents", pruneUptimeEvents, []any{"2026-01-01", "2026-01-01"}, "uptime_events_ended (ended_at<?)"},
+		{"ListUptimeEvents", listUptimeEvents, []any{1, 10}, "ev USING INDEX uptime_events_check (check_id=? AND kind=?)"},
+		{"ListOutsideUptimeEvents", listOutsideUptimeEvents, []any{1, 10}, "ev USING INDEX uptime_events_check (check_id=? AND kind=?)"},
 	} {
 		rows, err := f.s.DB.Query("EXPLAIN QUERY PLAN "+tc.sql, tc.args...)
 		if err != nil {
@@ -53,7 +58,7 @@ func TestUptimeQueryPlans(t *testing.T) {
 		all := strings.Join(plan, "; ")
 		t.Logf("%s: %s", tc.name, all)
 		if !strings.Contains(all, tc.want) || strings.Contains(all, "SCAN uptime_stats") || strings.Contains(all, "SCAN m") ||
-			strings.Contains(all+";", "SCAN s;") || strings.Contains(all, "SCAN s ") || strings.Contains(all, "SCAN alerts") || strings.Contains(all, "FOR ORDER BY") {
+			strings.Contains(all+";", "SCAN s;") || strings.Contains(all, "SCAN s ") || strings.Contains(all, "SCAN alerts") || strings.Contains(all, "SCAN uptime_events") || strings.Contains(all, "SCAN ev") || strings.Contains(all, "FOR ORDER BY") {
 			t.Errorf("%s: %s, want %s", tc.name, all, tc.want)
 		}
 	}

@@ -1465,6 +1465,22 @@ type UptimeCheck struct {
 	CreatedAt    time.Time
 	CreatedBy    string
 	Auto         bool
+	Failures     int64
+	RetryS       int64
+	SlowMs       int64
+	Confirm      bool
+}
+
+type UptimeEvent struct {
+	ID        int64
+	CheckID   int64
+	Kind      string
+	StartedAt time.Time
+	EndedAt   *time.Time
+	Count     int64
+	Error     string
+	Server    string
+	Other     string
 }
 
 type UptimeStat struct {

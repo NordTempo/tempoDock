@@ -10,10 +10,44 @@ import (
 	"time"
 )
 
+const addUptimeEvent = `-- name: AddUptimeEvent :one
+INSERT INTO uptime_events (check_id, kind, started_at, ended_at, count, error, server, other)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id
+`
+
+type AddUptimeEventParams struct {
+	CheckID   int64
+	Kind      string
+	StartedAt time.Time
+	EndedAt   *time.Time
+	Count     int64
+	Error     string
+	Server    string
+	Other     string
+}
+
+// A blip or probe problem that ended at ended_at.
+func (q *Queries) AddUptimeEvent(ctx context.Context, arg AddUptimeEventParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, addUptimeEvent,
+		arg.CheckID,
+		arg.Kind,
+		arg.StartedAt,
+		arg.EndedAt,
+		arg.Count,
+		arg.Error,
+		arg.Server,
+		arg.Other,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const addUptimeProbe = `-- name: AddUptimeProbe :exec
-INSERT INTO uptime_stats (check_id, res, at, up, total, latency_ms_sum) VALUES (?, 60, ?, ?, 1, ?)
+INSERT INTO uptime_stats (check_id, res, at, up, total, latency_ms_sum) VALUES (?, 60, ?, ?, ?, ?)
 ON CONFLICT (check_id, res, at) DO UPDATE SET
-  up = uptime_stats.up + excluded.up, total = uptime_stats.total + 1,
+  up = uptime_stats.up + excluded.up, total = uptime_stats.total + excluded.total,
   latency_ms_sum = uptime_stats.latency_ms_sum + excluded.latency_ms_sum
 `
 
@@ -21,15 +55,18 @@ type AddUptimeProbeParams struct {
 	CheckID      int64
 	At           int64
 	Up           int64
+	Total        int64
 	LatencyMsSum int64
 }
 
-// Adds one probe to its check's minute row.
+// Adds probes (total, up of them) to their check's minute row: one, or
+// the failed ones held back until a run of failures ended.
 func (q *Queries) AddUptimeProbe(ctx context.Context, arg AddUptimeProbeParams) error {
 	_, err := q.db.ExecContext(ctx, addUptimeProbe,
 		arg.CheckID,
 		arg.At,
 		arg.Up,
+		arg.Total,
 		arg.LatencyMsSum,
 	)
 	return err
@@ -55,9 +92,10 @@ func (q *Queries) CountOrgUptimeChecks(ctx context.Context, orgID int64) (int64,
 
 const createUptimeCheck = `-- name: CreateUptimeCheck :one
 
-INSERT INTO uptime_checks (service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto
+INSERT INTO uptime_checks (service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto,
+  failures, retry_s, slow_ms, confirm)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto, failures, retry_s, slow_ms, confirm
 `
 
 type CreateUptimeCheckParams struct {
@@ -70,6 +108,10 @@ type CreateUptimeCheckParams struct {
 	CreatedAt    time.Time
 	CreatedBy    string
 	Auto         bool
+	Failures     int64
+	RetryS       int64
+	SlowMs       int64
+	Confirm      bool
 }
 
 // Uptime checks (ADR 0055).
@@ -86,6 +128,10 @@ func (q *Queries) CreateUptimeCheck(ctx context.Context, arg CreateUptimeCheckPa
 		arg.CreatedAt,
 		arg.CreatedBy,
 		arg.Auto,
+		arg.Failures,
+		arg.RetryS,
+		arg.SlowMs,
+		arg.Confirm,
 	)
 	var i UptimeCheck
 	err := row.Scan(
@@ -99,6 +145,10 @@ func (q *Queries) CreateUptimeCheck(ctx context.Context, arg CreateUptimeCheckPa
 		&i.CreatedAt,
 		&i.CreatedBy,
 		&i.Auto,
+		&i.Failures,
+		&i.RetryS,
+		&i.SlowMs,
+		&i.Confirm,
 	)
 	return i, err
 }
@@ -124,8 +174,49 @@ func (q *Queries) DeleteUptimeCheck(ctx context.Context, id int64) error {
 	return err
 }
 
+const endUptimeDowns = `-- name: EndUptimeDowns :exec
+UPDATE uptime_events SET ended_at = ?1
+WHERE check_id = +?2 AND kind = 'down' AND ended_at IS NULL AND started_at <= +?1
+`
+
+type EndUptimeDownsParams struct {
+	EndedAt *time.Time
+	CheckID int64
+}
+
+// Ends a check's open down: it answered again. Never one that started
+// after ended_at.
+func (q *Queries) EndUptimeDowns(ctx context.Context, arg EndUptimeDownsParams) error {
+	_, err := q.db.ExecContext(ctx, endUptimeDowns, arg.EndedAt, arg.CheckID)
+	return err
+}
+
+const extendUptimeEvent = `-- name: ExtendUptimeEvent :exec
+UPDATE uptime_events SET ended_at = ?, count = count + 1, error = ?, server = ?, other = ? WHERE id = +?
+`
+
+type ExtendUptimeEventParams struct {
+	EndedAt *time.Time
+	Error   string
+	Server  string
+	Other   string
+	ID      int64
+}
+
+// Another blip or probe problem soon after the last: counted into its row.
+func (q *Queries) ExtendUptimeEvent(ctx context.Context, arg ExtendUptimeEventParams) error {
+	_, err := q.db.ExecContext(ctx, extendUptimeEvent,
+		arg.EndedAt,
+		arg.Error,
+		arg.Server,
+		arg.Other,
+		arg.ID,
+	)
+	return err
+}
+
 const getUptimeCheck = `-- name: GetUptimeCheck :one
-SELECT id, service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto FROM uptime_checks WHERE id = +?
+SELECT id, service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto, failures, retry_s, slow_ms, confirm FROM uptime_checks WHERE id = +?
 `
 
 func (q *Queries) GetUptimeCheck(ctx context.Context, id int64) (UptimeCheck, error) {
@@ -142,6 +233,10 @@ func (q *Queries) GetUptimeCheck(ctx context.Context, id int64) (UptimeCheck, er
 		&i.CreatedAt,
 		&i.CreatedBy,
 		&i.Auto,
+		&i.Failures,
+		&i.RetryS,
+		&i.SlowMs,
+		&i.Confirm,
 	)
 	return i, err
 }
@@ -160,7 +255,7 @@ func (q *Queries) LastUptimeDay(ctx context.Context) (int64, error) {
 }
 
 const listOutsideUptimeChecks = `-- name: ListOutsideUptimeChecks :many
-SELECT id, service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto FROM uptime_checks WHERE org_id = +CAST(?1 AS INTEGER) ORDER BY id
+SELECT id, service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto, failures, retry_s, slow_ms, confirm FROM uptime_checks WHERE org_id = +CAST(?1 AS INTEGER) ORDER BY id
 `
 
 // An organization's outside checks (no service), oldest first.
@@ -184,6 +279,58 @@ func (q *Queries) ListOutsideUptimeChecks(ctx context.Context, orgID int64) ([]U
 			&i.CreatedAt,
 			&i.CreatedBy,
 			&i.Auto,
+			&i.Failures,
+			&i.RetryS,
+			&i.SlowMs,
+			&i.Confirm,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOutsideUptimeEvents = `-- name: ListOutsideUptimeEvents :many
+SELECT ev.id, ev.check_id, ev.kind, ev.started_at, ev.ended_at, ev.count, ev.error, ev.server, ev.other FROM uptime_checks AS c
+CROSS JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind IN ('down', 'blip', 'probe_problem')
+WHERE c.org_id = +CAST(?1 AS INTEGER)
+  AND (SELECT 1 FROM uptime_events AS newer WHERE newer.check_id = ev.check_id
+    AND newer.kind IN ('down', 'blip', 'probe_problem') AND newer.started_at > ev.started_at
+    LIMIT 1 OFFSET CAST(?2 AS INTEGER) - 1) IS NULL
+`
+
+type ListOutsideUptimeEventsParams struct {
+	OrgID    int64
+	PerCheck int64
+}
+
+// ListUptimeEvents for an organization's outside checks.
+func (q *Queries) ListOutsideUptimeEvents(ctx context.Context, arg ListOutsideUptimeEventsParams) ([]UptimeEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listOutsideUptimeEvents, arg.OrgID, arg.PerCheck)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UptimeEvent
+	for rows.Next() {
+		var i UptimeEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.CheckID,
+			&i.Kind,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.Count,
+			&i.Error,
+			&i.Server,
+			&i.Other,
 		); err != nil {
 			return nil, err
 		}
@@ -340,7 +487,7 @@ func (q *Queries) ListProtectedDomains(ctx context.Context) ([]ListProtectedDoma
 }
 
 const listServiceUptimeChecks = `-- name: ListServiceUptimeChecks :many
-SELECT id, service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto FROM uptime_checks WHERE service_id = +CAST(?1 AS INTEGER) ORDER BY id
+SELECT id, service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto, failures, retry_s, slow_ms, confirm FROM uptime_checks WHERE service_id = +CAST(?1 AS INTEGER) ORDER BY id
 `
 
 func (q *Queries) ListServiceUptimeChecks(ctx context.Context, serviceID int64) ([]UptimeCheck, error) {
@@ -363,6 +510,61 @@ func (q *Queries) ListServiceUptimeChecks(ctx context.Context, serviceID int64) 
 			&i.CreatedAt,
 			&i.CreatedBy,
 			&i.Auto,
+			&i.Failures,
+			&i.RetryS,
+			&i.SlowMs,
+			&i.Confirm,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUptimeEvents = `-- name: ListUptimeEvents :many
+SELECT ev.id, ev.check_id, ev.kind, ev.started_at, ev.ended_at, ev.count, ev.error, ev.server, ev.other FROM uptime_checks AS c
+CROSS JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind IN ('down', 'blip', 'probe_problem')
+WHERE c.service_id = +CAST(?1 AS INTEGER)
+  AND (SELECT 1 FROM uptime_events AS newer WHERE newer.check_id = ev.check_id
+    AND newer.kind IN ('down', 'blip', 'probe_problem') AND newer.started_at > ev.started_at
+    LIMIT 1 OFFSET CAST(?2 AS INTEGER) - 1) IS NULL
+`
+
+type ListUptimeEventsParams struct {
+	ServiceID int64
+	PerCheck  int64
+}
+
+// The newest per_check events (downs, blips, probe problems) of each of
+// a service's checks, in no order (sorted by the caller): those with no
+// per_check-th newer one, looked for through uptime_events_check, which
+// reads at most per_check rows each.
+func (q *Queries) ListUptimeEvents(ctx context.Context, arg ListUptimeEventsParams) ([]UptimeEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listUptimeEvents, arg.ServiceID, arg.PerCheck)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UptimeEvent
+	for rows.Next() {
+		var i UptimeEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.CheckID,
+			&i.Kind,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.Count,
+			&i.Error,
+			&i.Server,
+			&i.Other,
 		); err != nil {
 			return nil, err
 		}
@@ -436,6 +638,7 @@ func (q *Queries) ListUptimeIncidents(ctx context.Context, arg ListUptimeInciden
 const listUptimeSchedule = `-- name: ListUptimeSchedule :many
 SELECT uptime_checks.id, CAST(coalesce(uptime_checks.service_id, 0) AS INTEGER) AS service_id,
   uptime_checks.url, uptime_checks.expect_status, uptime_checks.interval_s, uptime_checks.timeout_ms,
+  uptime_checks.failures, uptime_checks.retry_s, uptime_checks.slow_ms, uptime_checks.confirm,
   CAST(coalesce(environments.server_id, 0) AS INTEGER) AS server_id,
   CAST(coalesce(environments.id, 0) AS INTEGER) AS environment_id,
   CAST(coalesce(projects.id, 0) AS INTEGER) AS project_id,
@@ -456,6 +659,10 @@ type ListUptimeScheduleRow struct {
 	ExpectStatus  int64
 	IntervalS     int64
 	TimeoutMs     int64
+	Failures      int64
+	RetryS        int64
+	SlowMs        int64
+	Confirm       bool
 	ServerID      int64
 	EnvironmentID int64
 	ProjectID     int64
@@ -485,6 +692,10 @@ func (q *Queries) ListUptimeSchedule(ctx context.Context) ([]ListUptimeScheduleR
 			&i.ExpectStatus,
 			&i.IntervalS,
 			&i.TimeoutMs,
+			&i.Failures,
+			&i.RetryS,
+			&i.SlowMs,
+			&i.Confirm,
 			&i.ServerID,
 			&i.EnvironmentID,
 			&i.ProjectID,
@@ -504,6 +715,31 @@ func (q *Queries) ListUptimeSchedule(ctx context.Context) ([]ListUptimeScheduleR
 		return nil, err
 	}
 	return items, nil
+}
+
+const openUptimeDown = `-- name: OpenUptimeDown :exec
+INSERT INTO uptime_events (check_id, kind, started_at, error, server)
+SELECT ?1, 'down', ?2, ?3, ?4
+WHERE NOT EXISTS (SELECT 1 FROM uptime_events WHERE check_id = +?1 AND kind = 'down' AND ended_at IS NULL)
+`
+
+type OpenUptimeDownParams struct {
+	CheckID   int64
+	StartedAt time.Time
+	Error     string
+	Server    string
+}
+
+// A check's confirmed down from started_at, unless one is open already
+// (it was down before a restart).
+func (q *Queries) OpenUptimeDown(ctx context.Context, arg OpenUptimeDownParams) error {
+	_, err := q.db.ExecContext(ctx, openUptimeDown,
+		arg.CheckID,
+		arg.StartedAt,
+		arg.Error,
+		arg.Server,
+	)
+	return err
 }
 
 const outsideUptimeSeries = `-- name: OutsideUptimeSeries :many
@@ -627,6 +863,23 @@ func (q *Queries) OutsideUptimeTotals(ctx context.Context, arg OutsideUptimeTota
 	return items, nil
 }
 
+const pruneUptimeEvents = `-- name: PruneUptimeEvents :exec
+DELETE FROM uptime_events WHERE ended_at < +?1
+  OR (ended_at < +?2 AND kind != 'down')
+`
+
+type PruneUptimeEventsParams struct {
+	DownsBefore  *time.Time
+	OthersBefore *time.Time
+}
+
+// Downs ended before downs_before, blips and probe problems before
+// others_before.
+func (q *Queries) PruneUptimeEvents(ctx context.Context, arg PruneUptimeEventsParams) error {
+	_, err := q.db.ExecContext(ctx, pruneUptimeEvents, arg.DownsBefore, arg.OthersBefore)
+	return err
+}
+
 const pruneUptimeStats = `-- name: PruneUptimeStats :exec
 DELETE FROM uptime_stats WHERE res = +? AND at < +?
 `
@@ -681,19 +934,34 @@ func (q *Queries) RollupUptimeHour(ctx context.Context, arg RollupUptimeHourPara
 }
 
 const updateUptimeCheck = `-- name: UpdateUptimeCheck :one
-UPDATE uptime_checks SET interval_s = ?, expect_status = ? WHERE id = +?
-RETURNING id, service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto
+UPDATE uptime_checks SET interval_s = ?, expect_status = ?, timeout_ms = ?, failures = ?, retry_s = ?, slow_ms = ?, confirm = ?
+WHERE id = +?
+RETURNING id, service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto, failures, retry_s, slow_ms, confirm
 `
 
 type UpdateUptimeCheckParams struct {
 	IntervalS    int64
 	ExpectStatus int64
+	TimeoutMs    int64
+	Failures     int64
+	RetryS       int64
+	SlowMs       int64
+	Confirm      bool
 	ID           int64
 }
 
-// A check's interval and expected status, changed in place.
+// A check's settings, changed in place.
 func (q *Queries) UpdateUptimeCheck(ctx context.Context, arg UpdateUptimeCheckParams) (UptimeCheck, error) {
-	row := q.db.QueryRowContext(ctx, updateUptimeCheck, arg.IntervalS, arg.ExpectStatus, arg.ID)
+	row := q.db.QueryRowContext(ctx, updateUptimeCheck,
+		arg.IntervalS,
+		arg.ExpectStatus,
+		arg.TimeoutMs,
+		arg.Failures,
+		arg.RetryS,
+		arg.SlowMs,
+		arg.Confirm,
+		arg.ID,
+	)
 	var i UptimeCheck
 	err := row.Scan(
 		&i.ID,
@@ -706,6 +974,10 @@ func (q *Queries) UpdateUptimeCheck(ctx context.Context, arg UpdateUptimeCheckPa
 		&i.CreatedAt,
 		&i.CreatedBy,
 		&i.Auto,
+		&i.Failures,
+		&i.RetryS,
+		&i.SlowMs,
+		&i.Confirm,
 	)
 	return i, err
 }

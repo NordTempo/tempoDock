@@ -347,8 +347,8 @@
     },
     "core.BenchmarkUptimeRollup": {
       "ns_op": 2518515,
-      "bytes_op": 1852,
-      "allocs_op": 48
+      "bytes_op": 2501,
+      "allocs_op": 67
     },
     "data/mongo.BenchmarkAppendDocumentRow": {
       "ns_op": 97164.6,

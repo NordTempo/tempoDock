@@ -417,6 +417,8 @@ func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep boo
 	}
 	wg.Wait()
 	for i, r := range rows {
+		// Asleep from now on, stopped or not: its checks pause.
+		c.resolveUptimeAlerts(ctx, r.ServiceID)
 		ss, err := c.scopeOf(ctx, r.ServiceID)
 		if err != nil {
 			continue
@@ -426,23 +428,53 @@ func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep boo
 			continue // recovery stops it (settleSleep)
 		}
 		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceAsleep})
-		c.resolveUptimeAlerts(ctx, ss.svc.ID)
 	}
 	c.publishSleep(es, apitypes.SleepAsleep)
 	return true, errors.Join(errs...)
 }
 
-// resolveUptimeAlerts resolves a sleeping service's uptime alerts: its
-// checks are paused while it sleeps, and asleep is not down.
+// resolveUptimeAlerts resolves a sleeping service's uptime alerts, ends
+// their downs and forgets their runs of failures: its checks are paused
+// while it sleeps, asleep is not down, and a failure after it wakes
+// starts a new run then. Until probed again they are unknown.
 func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
+	// The sleep is committed: finish this even if the caller gave up.
+	ctx = context.WithoutCancel(ctx)
 	checks, err := c.store.ListServiceUptimeChecks(ctx, serviceID)
 	if err != nil {
 		return
 	}
 	t := time.Now()
-	for _, chk := range checks {
-		c.resolveAlertNow(ctx, uptimeKey(chk.ID), t)
+	ids := make([]int64, len(checks))
+	type held struct{ n, latency int64 }
+	helds := make([]held, len(checks))
+	var stateless []int64
+	c.uptime.mu.Lock()
+	for i, chk := range checks {
+		ids[i] = chk.ID
+		if st := c.uptime.checks[chk.ID]; st != nil {
+			// Failures not confirmed are released as up, as a blip's.
+			helds[i] = held{st.held, st.heldLatency}
+			// An open down ends now, queued like any end behind what is
+			// queued already (its own start too, if that isn't written
+			// yet): if a write fails, the next probe after waking tries
+			// again, with these times.
+			st.downs = append(st.downs, downWrite{at: t})
+			st.failures, st.held, st.heldLatency = 0, 0, 0
+			st.state = apitypes.UptimeUnknown
+			// A probe running now belongs to the run before the sleep.
+			st.gen++
+		} else {
+			stateless = append(stateless, chk.ID)
+		}
 	}
+	c.uptime.mu.Unlock()
+	for i, id := range ids {
+		c.addUptimeProbes(ctx, id, helds[i].n, helds[i].n, helds[i].latency)
+		c.resolveAlertNow(ctx, uptimeKey(id), t)
+		c.flushDowns(ctx, id)
+	}
+	c.endUptimeDowns(ctx, stateless, t) // not scheduled: nothing to retry with
 }
 
 // wake wakes an asleep environment and returns once it is awake: every

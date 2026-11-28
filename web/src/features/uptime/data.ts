@@ -11,13 +11,58 @@ import type { ServiceRef } from "../../data/types";
 
 type Schema = components["schemas"]["UptimeCheck"];
 /** A check, with the lists the API may send as null as arrays. */
-export type UptimeCheck = Omit<Schema, "series" | "incidents"> & {
+export type UptimeCheck = Omit<Schema, "series" | "incidents" | "history"> & {
   series: NonNullable<Schema["series"]>;
   incidents: NonNullable<Schema["incidents"]>;
+  history: NonNullable<Schema["history"]>;
 };
 export type NewUptimeCheck = components["schemas"]["AddUptimeCheckRequest"];
 type UptimeUpdate = components["schemas"]["UptimeUpdate"];
 type UptimeCheckPatch = components["schemas"]["UpdateUptimeCheckRequest"];
+
+/** The settings the Advanced section holds, as the API takes them. */
+export type DownSettings = Required<
+  Pick<
+    components["schemas"]["AddUptimeCheckRequest"],
+    | "timeout_seconds"
+    | "failures_before_down"
+    | "retry_seconds"
+    | "slow_ms"
+    | "confirm_elsewhere"
+  >
+>;
+
+/** A new check's settings by default, as the API's. */
+export const defaultDown: DownSettings = {
+  timeout_seconds: 10,
+  failures_before_down: 3,
+  retry_seconds: 20,
+  slow_ms: 0,
+  confirm_elsewhere: true,
+};
+
+/** A check's current down settings. */
+export const downOf = (c: DownSettings): DownSettings => ({
+  timeout_seconds: c.timeout_seconds,
+  failures_before_down: c.failures_before_down,
+  retry_seconds: c.retry_seconds,
+  slow_ms: c.slow_ms,
+  confirm_elsewhere: c.confirm_elsewhere,
+});
+
+/** The CLI flags for settings that differ from base. */
+export function downFlags(s: DownSettings, base: DownSettings = defaultDown) {
+  return [
+    s.timeout_seconds !== base.timeout_seconds &&
+      `--timeout ${s.timeout_seconds}s`,
+    s.failures_before_down !== base.failures_before_down &&
+      `--failures ${s.failures_before_down}`,
+    s.retry_seconds !== base.retry_seconds && `--retry ${s.retry_seconds}s`,
+    s.slow_ms !== base.slow_ms && `--slow ${s.slow_ms}ms`,
+    s.confirm_elsewhere !== base.confirm_elsewhere &&
+      `--confirm=${s.confirm_elsewhere}`,
+  ].filter((f) => f !== false);
+}
 
 const path =
   "/api/v1/projects/{project}/environments/{environment}/services/{service}/uptime-checks";
@@ -35,6 +80,7 @@ export const uptimeChecks = (ref: ServiceRef) =>
             ...c,
             series: c.series ?? [],
             incidents: c.incidents ?? [],
+            history: c.history ?? [],
           })),
       ),
   });
@@ -58,7 +104,7 @@ export const useCheckDomains = (ref: ServiceRef) =>
     () => [uptimeKey(ref), keys.overview(ref.project)],
   );
 
-/** Changes a check's interval or expected status in place. */
+/** Changes a check's settings in place. */
 export const useUpdateUptimeCheck = (ref: ServiceRef) =>
   useAction(
     ({ id, ...patch }: { id: number } & UptimeCheckPatch) =>
@@ -83,15 +129,17 @@ export const useRemoveUptimeCheck = (ref: ServiceRef) =>
   );
 
 /**
- * A check went up or down: patch its state and last probe into the list.
- * Returns the service's state as the overview sums it up: down while any
- * check is.
+ * A check went up or down: patch its state and last probe into the list;
+ * a blip or probe problem (history) refetches it. Returns the service's
+ * state as the overview sums it up: down while any check is.
  */
 export function applyUptimeEvent(
   queryClient: QueryClient,
   ref: ServiceRef,
   update: UptimeUpdate,
 ): UptimeUpdate["state"] {
+  if (update.history)
+    void queryClient.invalidateQueries({ queryKey: uptimeKey(ref) });
   const checks = queryClient.setQueryData<UptimeCheck[]>(
     uptimeKey(ref),
     (list) =>
@@ -119,9 +167,7 @@ export function addCli(ref: ServiceRef, req: NewUptimeCheck) {
     req.interval_seconds && req.interval_seconds !== 60
       ? `--interval ${req.interval_seconds}s`
       : "",
-    req.timeout_seconds && req.timeout_seconds !== 10
-      ? `--timeout ${req.timeout_seconds}s`
-      : "",
+    ...downFlags({ ...defaultDown, ...req }),
   ].filter(Boolean);
   return `dock uptime add ${req.url || "<url>"} ${flags.join(" ")}${flags.length ? " " : ""}-s ${ref.service} -e ${ref.environment}`;
 }

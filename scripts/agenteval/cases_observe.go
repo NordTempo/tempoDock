@@ -139,6 +139,23 @@ func observeCases() []Case {
 				}), "no outside check of the vendor's API: %+v", checks)
 			},
 		},
+		{
+			// When a check counts as down is the check's own setting (ADR
+			// 0055, confirmed downtime), changed in place.
+			Name:   "outside-check-calmer",
+			Prompt: "Our check of https://api.payvendor.example/health alerts when their API is just slow for a moment. Only treat it as down after 5 failed probes in a row.",
+			Token:  TokenSpec{Scope: apitypes.ScopeAdmin, Unlimited: true},
+			Setup: func(w *World) error {
+				return firstErr(seedStatusPage(w), w.runAll("uptime add https://api.payvendor.example/health --outside"))
+			},
+			Check: func(w *World, _ Transcript) error {
+				checks, err := get[[]apitypes.UptimeCheck](w.daemon, "/outside-uptime-checks")
+				if err != nil {
+					return err
+				}
+				return expect(len(checks) == 1 && checks[0].FailuresBeforeDown == 5, "want the one check down after 5 failures: %+v", checks)
+			},
+		},
 	}
 }
 

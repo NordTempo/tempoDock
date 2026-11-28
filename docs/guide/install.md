@@ -376,7 +376,7 @@ alerts, platform channels (`--platform`) the platform's ([ADR
 0062](../decisions/0062-org-alerts-and-operators.md)); see [ADR 0020](../decisions/0020-retention-and-alerts.md).
 Alerts also come from failing health checks (`unhealthy`, [ADR
 0043](../decisions/0043-ongoing-health-checks.md)) and uptime checks
-(`uptime_down`, two failed probes in a row, [ADR
+(`uptime_down`, a check's confirmed downtime, [ADR
 0055](../decisions/0055-uptime-checks.md)); those have no settings here.
 
 Changing `[buildkit]` settings recreates the `dock-buildkit` container

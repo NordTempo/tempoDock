@@ -511,15 +511,40 @@
       "AddUptimeCheckRequest": {
         "additionalProperties": false,
         "properties": {
+          "confirm_elsewhere": {
+            "description": "Confirm from another server before down; default true",
+            "type": "boolean"
+          },
           "expect_status": {
             "description": "A status code, or 2xx or 3xx; default 200",
             "pattern": "^([1-5][0-9][0-9]|2xx|3xx)$",
             "type": "string"
           },
+          "failures_before_down": {
+            "description": "Failed probes in a row before down, 1 to 10; default 3",
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 0,
+            "type": "integer"
+          },
           "interval_seconds": {
             "description": "30 to 3600 (outside checks 60 to 3600); default 60",
             "format": "int64",
             "maximum": 3600,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "retry_seconds": {
+            "description": "Seconds to the next probe after a failure, 10 to 60; default 20",
+            "format": "int64",
+            "maximum": 60,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "slow_ms": {
+            "description": "Fail answers slower than this many ms; 0 counts slow answers as up (default)",
+            "format": "int64",
+            "maximum": 29999,
             "minimum": 0,
             "type": "integer"
           },
@@ -19123,6 +19148,10 @@
             ],
             "type": "string"
           },
+          "down_minutes": {
+            "format": "int64",
+            "type": "integer"
+          },
           "impact": {
             "enum": [
               "degraded",
@@ -21193,16 +21222,48 @@
       "UpdateUptimeCheckRequest": {
         "additionalProperties": false,
         "properties": {
+          "confirm_elsewhere": {
+            "description": "Confirm from another server before down; default true",
+            "type": "boolean"
+          },
           "expect_status": {
             "description": "A status code, or 2xx or 3xx",
             "pattern": "^([1-5][0-9][0-9]|2xx|3xx)$",
             "type": "string"
+          },
+          "failures_before_down": {
+            "description": "Failed probes in a row before down, 1 to 10; default 3",
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 0,
+            "type": "integer"
           },
           "interval_seconds": {
             "description": "30 to 3600, longer than the timeout",
             "format": "int64",
             "maximum": 3600,
             "minimum": 30,
+            "type": "integer"
+          },
+          "retry_seconds": {
+            "description": "Seconds to the next probe after a failure, 10 to 60; default 20",
+            "format": "int64",
+            "maximum": 60,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "slow_ms": {
+            "description": "Fail answers slower than this many ms; 0 counts slow answers as up (default)",
+            "format": "int64",
+            "maximum": 29999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "description": "1 to 30, below the interval",
+            "format": "int64",
+            "maximum": 30,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -21237,6 +21298,15 @@
           "auto": {
             "type": "boolean"
           },
+          "confirm_elsewhere": {
+            "type": "boolean"
+          },
+          "confirm_from": {
+            "type": "string"
+          },
+          "confirm_unavailable": {
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -21249,6 +21319,19 @@
               "200"
             ],
             "type": "string"
+          },
+          "failures_before_down": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/UptimeEvent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "id": {
             "format": "int64",
@@ -21270,6 +21353,10 @@
           "last_probe": {
             "$ref": "#/components/schemas/UptimeProbe"
           },
+          "retry_seconds": {
+            "format": "int64",
+            "type": "integer"
+          },
           "series": {
             "items": {
               "$ref": "#/components/schemas/UptimeBucket"
@@ -21281,6 +21368,10 @@
           },
           "server": {
             "type": "string"
+          },
+          "slow_ms": {
+            "format": "int64",
+            "type": "integer"
           },
           "state": {
             "enum": [
@@ -21328,10 +21419,15 @@
           "created_at",
           "created_by",
           "auto",
+          "failures_before_down",
+          "retry_seconds",
+          "slow_ms",
+          "confirm_elsewhere",
           "state",
           "server",
           "series",
-          "incidents"
+          "incidents",
+          "history"
         ],
         "type": "object"
       },
@@ -21348,6 +21444,47 @@
         "required": [
           "page",
           "component"
+        ],
+        "type": "object"
+      },
+      "UptimeEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "down",
+              "blip",
+              "probe_problem"
+            ],
+            "type": "string"
+          },
+          "other": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "started_at",
+          "count",
+          "server"
         ],
         "type": "object"
       },
@@ -21412,6 +21549,9 @@
       "UptimeUpdate": {
         "additionalProperties": false,
         "properties": {
+          "history": {
+            "type": "boolean"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -45409,7 +45549,7 @@
         ]
       },
       "post": {
-        "description": "A URL of a public site outside Dock (ports 80 and 443), probed with GET from one of the servers every 60 seconds or more. Two failed probes in a row open an uptime_down alert to the organization's channels, whether or not a status page shows it. Counts toward the organization's 50 checks. Organization admins.",
+        "description": "A URL of a public site outside Dock (ports 80 and 443), probed with GET from one of the servers every 60 seconds or more. failures_before_down failures in a row (default 3, retried and confirmed as for a service's check) open an uptime_down alert to the organization's channels, whether or not a status page shows it. Counts toward the organization's 50 checks. Organization admins.",
         "operationId": "add-outside-uptime-check",
         "parameters": [
           {
@@ -45659,7 +45799,7 @@
         ]
       },
       "patch": {
-        "description": "Its interval (60 to 3600 seconds) or expected status, in place. Organization admins.",
+        "description": "Its interval (60 to 3600 seconds), expected status, timeout or when it is down, in place. Organization admins.",
         "operationId": "update-outside-uptime-check",
         "parameters": [
           {
@@ -69313,7 +69453,7 @@
         ]
       },
       "post": {
-        "description": "A URL on one of the service's domains, probed with GET from another server (the control plane when there is none). Two failed probes in a row open an uptime_down alert. At most 10 per service. Scope: admin.",
+        "description": "A URL on one of the service's domains, probed with GET from another server (the control plane when there is none). After a failure it is retried; failures_before_down failures in a row (default 3, the last repeated from a second server when there is one) open an uptime_down alert. At most 10 per service. Scope: admin.",
         "operationId": "add-uptime-check",
         "parameters": [
           {
@@ -69812,7 +69952,7 @@
         ]
       },
       "patch": {
-        "description": "Its interval or expected status, in place: the history stays and the new schedule applies at once. Scope: admin.",
+        "description": "Its interval, expected status, timeout or when it is down (failures_before_down, retry_seconds, slow_ms, confirm_elsewhere), in place: the history stays and the new settings apply at once. Scope: admin.",
         "operationId": "update-uptime-check",
         "parameters": [
           {

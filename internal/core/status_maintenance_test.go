@@ -27,6 +27,7 @@ func (h *harness) webCheck(chk apitypes.UptimeCheck) store.ListUptimeScheduleRow
 		h.t.Fatal(err)
 	}
 	r.ID, r.Url, r.OrgID, r.Project, r.Environment, r.Service = chk.ID, chk.URL, 1, "shop", "production", "web"
+	r.Failures, r.RetryS = uptimeDefaultFailures, int64(uptimeDefaultRetry/time.Second)
 	return r
 }
 
@@ -81,8 +82,8 @@ func TestStatusMaintenance(t *testing.T) {
 	}
 
 	chk := h.webCheck(checks[0])
-	for range uptimeFailures + 1 {
-		h.c.recordProbe(h.ctx, chk, "edge", node.ProbeResult{Error: "connection refused"}, time.Now())
+	for range chk.Failures + 1 {
+		h.c.recordProbe(h.ctx, chk, "edge", node.ProbeResult{Error: "connection refused"}, time.Now(), true, nil)
 	}
 	if state, last := h.c.checkStatus(chk.ID); state == apitypes.UptimeDown || last == nil {
 		t.Errorf("a muted check: %s, last probe %v", state, last)

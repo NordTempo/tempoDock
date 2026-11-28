@@ -3,16 +3,18 @@
 -- name: CreateUptimeCheck :one
 -- A service's check (service_id) or an organization's outside check
 -- (org_id), never both.
-INSERT INTO uptime_checks (service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO uptime_checks (service_id, org_id, url, expect_status, interval_s, timeout_ms, created_at, created_by, auto,
+  failures, retry_s, slow_ms, confirm)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetUptimeCheck :one
 SELECT * FROM uptime_checks WHERE id = +?;
 
 -- name: UpdateUptimeCheck :one
--- A check's interval and expected status, changed in place.
-UPDATE uptime_checks SET interval_s = ?, expect_status = ? WHERE id = +?
+-- A check's settings, changed in place.
+UPDATE uptime_checks SET interval_s = ?, expect_status = ?, timeout_ms = ?, failures = ?, retry_s = ?, slow_ms = ?, confirm = ?
+WHERE id = +?
 RETURNING *;
 
 -- name: DeleteUptimeCheck :exec
@@ -29,6 +31,7 @@ SELECT * FROM uptime_checks WHERE service_id = +CAST(sqlc.arg(service_id) AS INT
 -- service's part.
 SELECT uptime_checks.id, CAST(coalesce(uptime_checks.service_id, 0) AS INTEGER) AS service_id,
   uptime_checks.url, uptime_checks.expect_status, uptime_checks.interval_s, uptime_checks.timeout_ms,
+  uptime_checks.failures, uptime_checks.retry_s, uptime_checks.slow_ms, uptime_checks.confirm,
   CAST(coalesce(environments.server_id, 0) AS INTEGER) AS server_id,
   CAST(coalesce(environments.id, 0) AS INTEGER) AS environment_id,
   CAST(coalesce(projects.id, 0) AS INTEGER) AS project_id,
@@ -53,10 +56,11 @@ CROSS JOIN domains ON domains.service_id = service_access.service_id
 WHERE domains.verified_at IS NOT NULL AND domains.redirect_to = '';
 
 -- name: AddUptimeProbe :exec
--- Adds one probe to its check's minute row.
-INSERT INTO uptime_stats (check_id, res, at, up, total, latency_ms_sum) VALUES (?, 60, ?, ?, 1, ?)
+-- Adds probes (total, up of them) to their check's minute row: one, or
+-- the failed ones held back until a run of failures ended.
+INSERT INTO uptime_stats (check_id, res, at, up, total, latency_ms_sum) VALUES (?, 60, ?, ?, ?, ?)
 ON CONFLICT (check_id, res, at) DO UPDATE SET
-  up = uptime_stats.up + excluded.up, total = uptime_stats.total + 1,
+  up = uptime_stats.up + excluded.up, total = uptime_stats.total + excluded.total,
   latency_ms_sum = uptime_stats.latency_ms_sum + excluded.latency_ms_sum;
 
 -- name: RollupUptimeHour :exec
@@ -193,3 +197,53 @@ WHERE c.org_id = +CAST(sqlc.arg(org_id) AS INTEGER);
 -- An organization's outside checks, when it is deleted; their statistics
 -- and sources go with them.
 DELETE FROM uptime_checks WHERE org_id = +CAST(sqlc.arg(org_id) AS INTEGER);
+
+-- name: OpenUptimeDown :exec
+-- A check's confirmed down from started_at, unless one is open already
+-- (it was down before a restart).
+INSERT INTO uptime_events (check_id, kind, started_at, error, server)
+SELECT sqlc.arg(check_id), 'down', sqlc.arg(started_at), sqlc.arg(error), sqlc.arg(server)
+WHERE NOT EXISTS (SELECT 1 FROM uptime_events WHERE check_id = +sqlc.arg(check_id) AND kind = 'down' AND ended_at IS NULL);
+
+-- name: EndUptimeDowns :exec
+-- Ends a check's open down: it answered again. Never one that started
+-- after ended_at.
+UPDATE uptime_events SET ended_at = sqlc.arg(ended_at)
+WHERE check_id = +sqlc.arg(check_id) AND kind = 'down' AND ended_at IS NULL AND started_at <= +sqlc.arg(ended_at);
+
+-- name: AddUptimeEvent :one
+-- A blip or probe problem that ended at ended_at.
+INSERT INTO uptime_events (check_id, kind, started_at, ended_at, count, error, server, other)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id;
+
+-- name: ExtendUptimeEvent :exec
+-- Another blip or probe problem soon after the last: counted into its row.
+UPDATE uptime_events SET ended_at = ?, count = count + 1, error = ?, server = ?, other = ? WHERE id = +?;
+
+-- name: PruneUptimeEvents :exec
+-- Downs ended before downs_before, blips and probe problems before
+-- others_before.
+DELETE FROM uptime_events WHERE ended_at < +sqlc.arg(downs_before)
+  OR (ended_at < +sqlc.arg(others_before) AND kind != 'down');
+
+-- name: ListUptimeEvents :many
+-- The newest per_check events (downs, blips, probe problems) of each of
+-- a service's checks, in no order (sorted by the caller): those with no
+-- per_check-th newer one, looked for through uptime_events_check, which
+-- reads at most per_check rows each.
+SELECT ev.* FROM uptime_checks AS c
+CROSS JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind IN ('down', 'blip', 'probe_problem')
+WHERE c.service_id = +CAST(sqlc.arg(service_id) AS INTEGER)
+  AND (SELECT 1 FROM uptime_events AS newer WHERE newer.check_id = ev.check_id
+    AND newer.kind IN ('down', 'blip', 'probe_problem') AND newer.started_at > ev.started_at
+    LIMIT 1 OFFSET CAST(sqlc.arg(per_check) AS INTEGER) - 1) IS NULL;
+
+-- name: ListOutsideUptimeEvents :many
+-- ListUptimeEvents for an organization's outside checks.
+SELECT ev.* FROM uptime_checks AS c
+CROSS JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind IN ('down', 'blip', 'probe_problem')
+WHERE c.org_id = +CAST(sqlc.arg(org_id) AS INTEGER)
+  AND (SELECT 1 FROM uptime_events AS newer WHERE newer.check_id = ev.check_id
+    AND newer.kind IN ('down', 'blip', 'probe_problem') AND newer.started_at > ev.started_at
+    LIMIT 1 OFFSET CAST(sqlc.arg(per_check) AS INTEGER) - 1) IS NULL;

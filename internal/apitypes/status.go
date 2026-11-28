@@ -171,7 +171,8 @@ type StatusSource struct {
 // StatusDay is one UTC day of a component's history.
 type StatusDay struct {
 	Date string `json:"date" example:"2026-11-10"`
-	// Uptime is the share of probes that were up, nil without probes.
+	// Uptime is the share of the day no check was confirmed down, nil
+	// without probes.
 	Uptime *float64 `json:"uptime,omitempty"`
 	// Impact is the worst a published incident did to the component
 	// that day, Incident that incident's title.
@@ -179,10 +180,12 @@ type StatusDay struct {
 	Incident string          `json:"incident,omitempty"`
 	// Maintenance: a maintenance window ran that day.
 	Maintenance bool `json:"maintenance,omitempty"`
-	// Outage: one of the component's uptime checks was down that day (two
-	// failed probes in a row, an uptime_down alert), not just a failed
-	// probe. Days older than the alert history kept never have it.
-	Outage bool `json:"outage,omitempty"`
+	// Outage: one of the component's uptime checks was confirmed down
+	// that day, not just a failed probe; DownMinutes is for how long (any
+	// of them, at least 1 for some), from its first failed probe until it
+	// answered again. Uptime is the rest of the day.
+	Outage      bool `json:"outage,omitempty"`
+	DownMinutes int  `json:"down_minutes,omitempty"`
 }
 
 // PublicStatusPage is what a published page shows anyone: names people

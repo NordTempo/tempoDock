@@ -5,7 +5,7 @@ import type { components } from "../../api/schema";
 import { listenPort, useService } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
-import { ago, clock, day, elapsed } from "../../ui/format";
+import { ago, clock } from "../../ui/format";
 import {
   Act,
   Button,
@@ -18,8 +18,13 @@ import {
 } from "../../ui/kit";
 import { notify } from "../../ui/notice";
 import { Saved } from "../create/form";
+import { AdvancedEdit, CheckHistory, DownFields } from "./Advanced";
 import {
   addCli,
+  type DownSettings,
+  defaultDown,
+  downFlags,
+  downOf,
   type NewUptimeCheck,
   type UptimeCheck,
   uptimeChecks,
@@ -32,7 +37,8 @@ import {
 // A service's uptime checks (ADR 0055), in Settings' Health and uptime
 // section next to the health check they're easily confused with (ADR
 // 0099): one row per check with its state, last day's strip and
-// percentages, Add check, and the latest incidents. UptimeSummary is the
+// percentages, its Advanced settings (when it counts as down) under the
+// row, Add check, and the history: incidents, blips and probe problems. UptimeSummary is the
 // one line Metrics and the overview show; HealthOnServer is Dock's own
 // health check of the container (the view from inside, ADR 0059). Live
 // state comes from uptime events (data.ts).
@@ -98,16 +104,12 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const unchecked = domains.filter(
     (d) => d.verified && !d.redirect_to && !checked.has(d.hostname),
   );
-  const incidents = checks
-    .flatMap((c) => c.incidents.map((i) => ({ ...i, url: c.url })))
-    .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
-    .slice(0, 5);
   return (
     <div className="mt-5 flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h3 className="font-semibold">Uptime checks</h3>
         <span className="text-mut">
-          Probes from outside; two failures in a row raise an alert.
+          Probes from outside; only confirmed downtime alerts and counts.
         </span>
         {domains.length > 0 && (
           <span className="ml-auto flex flex-wrap items-center gap-2">
@@ -181,35 +183,7 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           </table>
         </Scroll>
       )}
-      {incidents.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <h3 className="font-semibold">Last incidents</h3>
-          <ul className="flex flex-col gap-1">
-            {incidents.map((i) => (
-              <li
-                key={i.alert_id}
-                className="flex flex-wrap gap-x-3 text-mut"
-                title={i.message}
-              >
-                <span className="font-mono text-fg">
-                  {day(i.opened_at)} {clock(i.opened_at)}
-                </span>
-                <span className={i.resolved_at ? "" : "text-fail"}>
-                  {i.resolved_at
-                    ? elapsed(
-                        Date.parse(i.resolved_at) - Date.parse(i.opened_at),
-                      )
-                    : "ongoing"}
-                </span>
-                {checks.length > 1 && (
-                  <span className="font-mono">{i.url}</span>
-                )}
-                <span className="min-w-0 flex-1 truncate">{i.message}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <CheckHistory checks={checks} />
     </div>
   );
 }
@@ -328,81 +302,109 @@ function CheckRow({
 }) {
   const remove = useRemoveUptimeCheck(ref);
   const [confirming, setConfirming] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   const p = c.last_probe;
   const useUpdate = () => useUpdateUptimeCheck(ref);
+  const update = useUpdate();
   const target = `-s ${ref.service} -e ${ref.environment}`;
   return (
-    <tr className={fresh ? "[&>td]:bg-sel" : ""}>
-      <td>
-        <StateText state={checkState(c.state)} />
-      </td>
-      <td
-        className="whitespace-nowrap"
-        title={`${c.url}, expects ${c.expect_status}`}
-      >
-        <CheckUrl url={c.url} />
-        {c.auto && (
-          <span
-            className="text-faint"
-            title="Added by Dock for a verified domain; goes with the domain"
-          >
-            {" "}
-            auto
-          </span>
-        )}
-      </td>
-      <td className="whitespace-nowrap">
-        <IntervalEdit check={c} useUpdate={useUpdate} target={target} />
-      </td>
-      <td className="whitespace-nowrap">
-        <StatusEdit check={c} useUpdate={useUpdate} target={target} />
-      </td>
-      <td>
-        <Strip series={c.series} />
-      </td>
-      <td className="text-right font-mono">{percent(c.uptime_24h)}</td>
-      <td className="text-right font-mono">{percent(c.uptime_7d)}</td>
-      <td className="text-right font-mono">{percent(c.uptime_30d)}</td>
-      <td
-        className={`w-full min-w-[120px] whitespace-normal ${p && !p.up ? "text-fail" : "text-mut"}`}
-      >
-        <LastProbe check={c} />
-      </td>
-      <td className="text-mut">{c.server}</td>
-      <td className="w-px py-1 text-right whitespace-nowrap">
-        <MoreMenu label={`Check of ${c.url}`}>
-          {(close) => (
-            <MoreItem
-              close={close}
-              danger
-              cli={`dock uptime remove ${c.id} -s ${ref.service} -e ${ref.environment}`}
-              onClick={() => setConfirming(true)}
+    <>
+      <tr className={fresh ? "[&>td]:bg-sel" : ""}>
+        <td>
+          <StateText state={checkState(c.state)} />
+        </td>
+        <td
+          className="whitespace-nowrap"
+          title={`${c.url}, expects ${c.expect_status}`}
+        >
+          <CheckUrl url={c.url} />
+          {c.auto && (
+            <span
+              className="text-faint"
+              title="Added by Dock for a verified domain; goes with the domain"
             >
-              Remove check…
-            </MoreItem>
+              {" "}
+              auto
+            </span>
           )}
-        </MoreMenu>
-        {confirming && (
-          <Confirm
-            danger
-            action="Remove check"
-            title={`Remove the check of ${c.url}?`}
-            cli={`dock uptime remove ${c.id} -s ${ref.service} -e ${ref.environment}`}
-            pending={remove.isPending}
-            error={remove.error}
-            onConfirm={() =>
-              remove.mutate(c.id, { onSuccess: () => setConfirming(false) })
-            }
-            onCancel={() => {
-              remove.reset();
-              setConfirming(false);
-            }}
-          >
-            Dock stops probing it, and its history goes with it.
-          </Confirm>
-        )}
-      </td>
-    </tr>
+        </td>
+        <td className="whitespace-nowrap">
+          <IntervalEdit check={c} useUpdate={useUpdate} target={target} />
+        </td>
+        <td className="whitespace-nowrap">
+          <StatusEdit check={c} useUpdate={useUpdate} target={target} />
+        </td>
+        <td>
+          <Strip series={c.series} />
+        </td>
+        <td className="text-right font-mono">{percent(c.uptime_24h)}</td>
+        <td className="text-right font-mono">{percent(c.uptime_7d)}</td>
+        <td className="text-right font-mono">{percent(c.uptime_30d)}</td>
+        <td
+          className={`w-full min-w-[120px] whitespace-normal ${p && !p.up ? "text-fail" : "text-mut"}`}
+        >
+          <LastProbe check={c} />
+        </td>
+        <td className="text-mut">{c.server}</td>
+        <td className="w-px py-1 text-right whitespace-nowrap">
+          <MoreMenu label={`Check of ${c.url}`}>
+            {(close) => (
+              <>
+                <MoreItem
+                  close={close}
+                  cli={`dock uptime update ${c.id} --failures <n> ${target}`}
+                  onClick={() => setAdvanced(true)}
+                >
+                  Advanced…
+                </MoreItem>
+                <MoreItem
+                  close={close}
+                  danger
+                  cli={`dock uptime remove ${c.id} -s ${ref.service} -e ${ref.environment}`}
+                  onClick={() => setConfirming(true)}
+                >
+                  Remove check…
+                </MoreItem>
+              </>
+            )}
+          </MoreMenu>
+          {confirming && (
+            <Confirm
+              danger
+              action="Remove check"
+              title={`Remove the check of ${c.url}?`}
+              cli={`dock uptime remove ${c.id} -s ${ref.service} -e ${ref.environment}`}
+              pending={remove.isPending}
+              error={remove.error}
+              onConfirm={() =>
+                remove.mutate(c.id, { onSuccess: () => setConfirming(false) })
+              }
+              onCancel={() => {
+                remove.reset();
+                setConfirming(false);
+              }}
+            >
+              Dock stops probing it, and its history goes with it.
+            </Confirm>
+          )}
+        </td>
+      </tr>
+      {advanced && (
+        <tr>
+          <td colSpan={11} className="whitespace-normal">
+            <AdvancedEdit
+              check={c}
+              update={update}
+              cli={`dock uptime update ${c.id} ${target}`}
+              onClose={() => {
+                update.reset();
+                setAdvanced(false);
+              }}
+            />
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
@@ -667,22 +669,27 @@ function AddCheck({
   useEffect(() => urlField.current?.focus(), []);
   const [status, setStatus] = useState("200");
   const [intervalS, setIntervalS] = useState(60);
-  const [timeoutS, setTimeoutS] = useState(10);
+  const [down, setDown] = useState<DownSettings>(defaultDown);
+  const [advanced, setAdvanced] = useState(false);
   const req: NewUptimeCheck = {
     url: url.trim(),
     expect_status: status,
     interval_seconds: intervalS,
-    timeout_seconds: timeoutS,
+    ...down,
   };
   const existing =
     req.url === "" ? [] : checks.filter((c) => sameUrl(c.url, req.url));
+  // The same URL, status, interval and down settings: nothing to add.
   const repeat = existing.some(
     (c) =>
       c.expect_status === req.expect_status &&
-      c.interval_seconds === req.interval_seconds,
+      c.interval_seconds === req.interval_seconds &&
+      downFlags(down, downOf(c)).length === 0,
   );
-  // The check the warning offers to change instead of adding a second.
+  // The check the warning offers to change instead of adding a second,
+  // and the down settings that would change on it.
   const first = existing[0];
+  const downChange = first ? downFlags(down, downOf(first)) : [];
   const update = useUpdateUptimeCheck(ref);
   return (
     <form
@@ -739,17 +746,6 @@ function AddCheck({
             ))}
           </select>
         </label>
-        <label className={fieldLabel}>
-          <span className="text-xs text-sec">Timeout, seconds</span>
-          <input
-            type="number"
-            min={1}
-            max={30}
-            value={timeoutS}
-            onChange={(e) => setTimeoutS(Number(e.target.value))}
-            className={`field w-[96px] font-mono ${control}`}
-          />
-        </label>
         {/* With a check of this URL already there, changing it is the
             primary (blind reviewers made duplicates otherwise); a second
             check stays possible. */}
@@ -772,8 +768,17 @@ function AddCheck({
         <Button className={control} onClick={onCancel}>
           Cancel
         </Button>
+        <button
+          type="button"
+          className="lnk self-center"
+          aria-expanded={advanced}
+          onClick={() => setAdvanced(!advanced)}
+        >
+          {advanced ? "▾" : "▸"} Advanced
+        </button>
         <ErrorText error={add.error} />
       </span>
+      {advanced && <DownFields value={down} onChange={setDown} />}
       {existing.length > 0 && (
         <span
           role="status"
@@ -794,13 +799,14 @@ function AddCheck({
               small
               primary
               disabled={update.isPending}
-              title={`dock uptime update ${first.id} --interval ${intervalS}s --status ${status} -s ${ref.service} -e ${ref.environment}`}
+              title={`dock uptime update ${first.id} --interval ${intervalS}s --status ${status} ${downChange.join(" ")}${downChange.length ? " " : ""}-s ${ref.service} -e ${ref.environment}`}
               onClick={() =>
                 update.mutate(
                   {
                     id: first.id,
                     interval_seconds: intervalS,
                     expect_status: status,
+                    ...down,
                   },
                   {
                     onSuccess: () => {
@@ -815,6 +821,7 @@ function AddCheck({
             >
               Change the existing check to every {every(intervalS)}
               {status !== first.expect_status ? `, expects ${status}` : ""}
+              {downChange.length ? ", with these Advanced settings" : ""}
             </Button>
           )}
           <ErrorText error={update.error} />

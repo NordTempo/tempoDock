@@ -148,11 +148,12 @@ FROM checks CROSS JOIN uptime_stats AS s
 GROUP BY checks.component_id, day;
 
 -- name: StatusPageOutages :many
--- When a page's components' uptime checks were down (ADR 0073, day
--- colours): their uptime_down alerts, open or resolved since since.
--- Resolved alerts are kept retention.alert_days (90 by default), the
--- page's days. Each check's alerts are read through alerts_key; a check
--- a component names twice comes twice, which marks the same days.
+-- When a page's components' uptime checks were confirmed down (ADR
+-- 0073, day colours): their down events, open or ended since since,
+-- kept as long as the page's days. Each check's are read through
+-- uptime_events_check; a check a component names twice comes twice,
+-- which the caller's merge of overlapping spans undoes. With when the
+-- check's service or project was archived: downtime stops counting then.
 WITH checks AS (
   SELECT src.component_id, src.check_id AS check_id
   FROM status_components AS sc JOIN status_sources AS src ON src.component_id = sc.id
@@ -163,9 +164,13 @@ WITH checks AS (
   JOIN uptime_checks AS uc ON uc.service_id = src.service_id
   WHERE sc.page_id = +sqlc.arg(page_id)
 )
-SELECT checks.component_id, a.opened_at, a.resolved_at
-FROM checks CROSS JOIN alerts AS a ON a.key = 'uptime:' || checks.check_id
-WHERE a.kind = 'uptime_down' AND (a.resolved_at IS NULL OR a.resolved_at >= +sqlc.arg(since));
+SELECT checks.component_id, e.started_at, e.ended_at, sv.archived_at, p.archived_at AS project_archived_at
+FROM checks CROSS JOIN uptime_events AS e ON e.check_id = checks.check_id AND e.kind = 'down'
+JOIN uptime_checks AS uc ON uc.id = checks.check_id
+LEFT JOIN services AS sv ON sv.id = uc.service_id
+LEFT JOIN environments AS en ON en.id = sv.environment_id
+LEFT JOIN projects AS p ON p.id = en.project_id
+WHERE e.ended_at IS NULL OR e.ended_at >= +sqlc.arg(since);
 
 -- name: ListStatusSourceCandidates :many
 -- Every live service of an organization's live projects that isn't a

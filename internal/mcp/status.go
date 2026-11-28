@@ -167,7 +167,14 @@ func (h *handler) addOutsideCheckTool(s *mcpkit.Server[core.Actor]) {
 			URL             string `json:"url,omitempty" maxLength:"2048" doc:"For add: http(s), ports 80 and 443."`
 			ExpectStatus    string `json:"expect_status,omitempty" pattern:"^([1-5][0-9][0-9]|2xx|3xx)$" doc:"Default 200."`
 			IntervalSeconds int    `json:"interval_seconds,omitempty" minimum:"0" maximum:"3600" doc:"60 to 3600, default 60."`
+			TimeoutSeconds  int    `json:"timeout_seconds,omitempty" minimum:"0" maximum:"30" doc:"1 to 30, default 10."`
+			// When it is down: only confirmed downtime alerts or counts.
+			FailuresBeforeDown int   `json:"failures_before_down,omitempty" minimum:"0" maximum:"10" doc:"Failures in a row before down, default 3."`
+			RetrySeconds       int   `json:"retry_seconds,omitempty" minimum:"0" maximum:"60" doc:"Retry after a failure, 10 to 60, default 20."`
+			SlowMs             *int  `json:"slow_ms,omitempty" minimum:"0" doc:"Fail answers slower than this; 0 (default): slow is up."`
+			ConfirmElsewhere   *bool `json:"confirm_elsewhere,omitempty" doc:"Repeat from a second server before down, default true."`
 		}) (mcpkit.Reply, error) {
+			settings := apitypes.CheckSettings{FailuresBeforeDown: in.FailuresBeforeDown, RetrySeconds: in.RetrySeconds, SlowMs: in.SlowMs, ConfirmElsewhere: in.ConfirmElsewhere}
 			switch in.Action {
 			case "list":
 				checks, err := h.core.ListOutsideUptimeChecks(ctx, c.Actor)
@@ -180,13 +187,17 @@ func (h *handler) addOutsideCheckTool(s *mcpkit.Server[core.Actor]) {
 				}
 				return mcpkit.Reply{Summary: fmt.Sprintf("%d outside uptime checks: %s.", len(checks), list(lines)), Data: checks}, nil
 			case "add":
-				ch, err := h.core.AddOutsideUptimeCheck(ctx, c.Actor, apitypes.AddUptimeCheckRequest{URL: in.URL, ExpectStatus: in.ExpectStatus, IntervalSeconds: in.IntervalSeconds})
+				ch, err := h.core.AddOutsideUptimeCheck(ctx, c.Actor, apitypes.AddUptimeCheckRequest{URL: in.URL, ExpectStatus: in.ExpectStatus,
+					IntervalSeconds: in.IntervalSeconds, TimeoutSeconds: in.TimeoutSeconds, CheckSettings: settings})
 				if err != nil {
 					return mcpkit.Reply{}, err
 				}
 				return mcpkit.Reply{Summary: "Added " + checkLine(ch) + ".", Data: ch}, nil
 			case "update":
-				req := apitypes.UpdateUptimeCheckRequest{}
+				req := apitypes.UpdateUptimeCheckRequest{CheckSettings: settings}
+				if in.TimeoutSeconds != 0 {
+					req.TimeoutSeconds = &in.TimeoutSeconds
+				}
 				if in.ExpectStatus != "" {
 					req.ExpectStatus = &in.ExpectStatus
 				}
@@ -210,7 +221,7 @@ func (h *handler) addOutsideCheckTool(s *mcpkit.Server[core.Actor]) {
 
 // checkLine is an uptime check in a phrase for the model.
 func checkLine(ch apitypes.UptimeCheck) string {
-	s := fmt.Sprintf("check %d of %s (%s, every %ds, expects %s", ch.ID, ch.URL, ch.State, ch.IntervalSeconds, ch.ExpectStatus)
+	s := fmt.Sprintf("check %d of %s (%s, every %ds, expects %s, down after %d failures", ch.ID, ch.URL, ch.State, ch.IntervalSeconds, ch.ExpectStatus, ch.FailuresBeforeDown)
 	if len(ch.UsedBy) > 0 {
 		uses := make([]string, len(ch.UsedBy))
 		for i, u := range ch.UsedBy {

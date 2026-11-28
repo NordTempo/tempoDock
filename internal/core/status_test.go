@@ -469,8 +469,8 @@ func TestStatusPagePermissions(t *testing.T) {
 }
 
 // Day rows sum a UTC day's hour rows once the day's last hour is rolled
-// up, rolling again changes nothing, and a page's history reads the day
-// the same whichever rows the reader takes it from. The statistics tick
+// up, rolling again changes nothing, and a page's history finds the day
+// whichever rows the reader takes it from. The statistics tick
 // runs in the harness too and may roll or move where reads switch from
 // day to hour rows at any moment, so the test reads only once both kinds
 // hold the day.
@@ -517,9 +517,11 @@ func TestStatusHistoryDays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The day has data, and no check was confirmed down: its failed
+	// probe was a blip, so the day is whole (ADR 0073, day colours).
 	d, want := comps[0].days[apitypes.StatusDays-3], before.Add(-24*time.Hour).Format(time.DateOnly)
-	if d.Date != want || d.Uptime == nil || *d.Uptime != 80 {
-		t.Fatalf("day = %s %v, want %s at 80%%", d.Date, d.Uptime, want)
+	if d.Date != want || d.Uptime == nil || *d.Uptime != 100 || d.Outage {
+		t.Fatalf("day = %+v, want %s at 100%%", d, want)
 	}
 }
 

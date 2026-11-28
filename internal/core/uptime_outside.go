@@ -68,13 +68,12 @@ func (c *Core) AddOutsideUptimeCheck(ctx context.Context, a Actor, req apitypes.
 		return apitypes.UptimeCheck{}, err
 	}
 	org := a.OrgID
-	params := store.CreateUptimeCheckParams{OrgID: &org, Url: u.String(), CreatedAt: now(), CreatedBy: a.Name}
-	if params.ExpectStatus, err = parseExpectStatus(req.ExpectStatus); err != nil {
+	set, err := newUptimeSettings(req, uptimeOutsideMinInterval)
+	if err != nil {
 		return apitypes.UptimeCheck{}, err
 	}
-	if params.IntervalS, params.TimeoutMs, err = checkTiming(req, uptimeOutsideMinInterval); err != nil {
-		return apitypes.UptimeCheck{}, err
-	}
+	params := createParams(set)
+	params.OrgID, params.Url, params.CreatedAt, params.CreatedBy = &org, u.String(), now(), a.Name
 	var row store.UptimeCheck
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		n, err := q.CountOrgUptimeChecks(ctx, org)
@@ -113,7 +112,7 @@ func (c *Core) ListOutsideUptimeChecks(ctx context.Context, a Actor) ([]apitypes
 }
 
 // outsideChecks is ListOutsideUptimeChecks after its permission check:
-// seven queries however many checks.
+// eight queries however many checks.
 func (c *Core) outsideChecks(ctx context.Context, a Actor) ([]apitypes.UptimeCheck, error) {
 	org := a.OrgID
 	rows, err := c.store.ListOutsideUptimeChecks(ctx, org)
@@ -132,6 +131,10 @@ func (c *Core) outsideChecks(ctx context.Context, a Actor) ([]apitypes.UptimeChe
 		return nil, err
 	}
 	incidents, err := c.store.ListOutsideUptimeIncidents(ctx, store.ListOutsideUptimeIncidentsParams{OrgID: org, PerCheck: uptimeIncidents})
+	if err != nil {
+		return nil, err
+	}
+	events, err := c.store.ListOutsideUptimeEvents(ctx, store.ListOutsideUptimeEventsParams{OrgID: org, PerCheck: uptimeHistory})
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +157,7 @@ func (c *Core) outsideChecks(ctx context.Context, a Actor) ([]apitypes.UptimeChe
 	for i, r := range incidents {
 		in[i] = store.ListUptimeIncidentsRow(r)
 	}
-	out, err := c.checkResults(ctx, rows, 0, a.Operator, n, t, s, in)
+	out, err := c.checkResults(ctx, rows, 0, a.Operator, n, checkHistory{t, s, in, events})
 	if err != nil {
 		return nil, err
 	}
@@ -193,23 +196,20 @@ func (c *Core) loadOutsideCheck(ctx context.Context, a Actor, id int64, action s
 	return row, err
 }
 
-// UpdateOutsideUptimeCheck changes an outside check's interval or
-// expected status in place, keeping its history. Organization admins.
+// UpdateOutsideUptimeCheck changes an outside check's settings in
+// place, keeping its history. Organization admins.
 func (c *Core) UpdateOutsideUptimeCheck(ctx context.Context, a Actor, id int64, req apitypes.UpdateUptimeCheckRequest) (apitypes.UptimeCheck, error) {
-	row, err := c.loadOutsideCheck(ctx, a, id, "changing an outside uptime check")
+	if err := a.requireUnlimited(apitypes.ScopeAdmin, "changing an outside uptime check"); err != nil {
+		return apitypes.UptimeCheck{}, err
+	}
+	row, params, changed, err := c.updateCheck(ctx, id, req, uptimeOutsideMinInterval,
+		func(r store.UptimeCheck) bool { return r.OrgID != nil && *r.OrgID == a.OrgID }, outsideNotFound(id))
 	if err != nil {
 		return apitypes.UptimeCheck{}, err
 	}
-	params, err := checkUpdate(row, req, uptimeOutsideMinInterval)
-	if err != nil {
-		return apitypes.UptimeCheck{}, err
-	}
-	if params.IntervalS != row.IntervalS || params.ExpectStatus != row.ExpectStatus {
-		if _, err := c.store.UpdateUptimeCheck(ctx, params); err != nil {
-			return apitypes.UptimeCheck{}, err
-		}
+	if changed {
 		c.audit(ctx, a, "uptime.update", nil, nil, outsideTarget,
-			fmt.Sprintf("changed outside uptime check %d of %s to every %ds, expecting %s", id, row.Url, params.IntervalS, expectStatusString(params.ExpectStatus)))
+			fmt.Sprintf("changed outside uptime check %d of %s to %s", id, row.Url, checkSummary(params)))
 		c.kickUptime()
 	}
 	return c.outsideCheck(ctx, a, id)

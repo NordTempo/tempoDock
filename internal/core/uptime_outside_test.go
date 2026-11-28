@@ -162,29 +162,26 @@ func (h *harness) eventuallyStatus(slug string, want apitypes.ComponentStatus) a
 	}
 }
 
-// An outage marks the days it spans; one resolved at midnight ends the
-// day before.
-func TestMarkOutage(t *testing.T) {
+// Downs are counted per day: split at midnight, overlapping ones once,
+// an open one until now.
+func TestDayDowntime(t *testing.T) {
 	since := int64(40 * uptimeDay)
-	at := time.Unix(since+3*uptimeDay+3600, 0)
-	day := func(d int, sec int64) time.Time { return time.Unix(since+int64(d)*uptimeDay+sec, 0) }
+	now := since + 3*uptimeDay + 3600
+	at := func(d int, sec int64) int64 { return since + int64(d)*uptimeDay + sec }
 	for _, tc := range []struct {
-		opened   time.Time
-		resolved *time.Time
-		want     []bool
+		spans []downSpan
+		want  []int64
 	}{
-		{day(1, 600), new(day(1, 900)), []bool{false, true, false, false}},
-		{day(0, 600), new(day(2, 0)), []bool{true, true, false, false}},
-		{day(2, 600), nil, []bool{false, false, true, true}},
+		{[]downSpan{{at(1, 600), at(1, 900)}}, []int64{0, 300, 0, 0}},
+		{[]downSpan{{at(0, uptimeDay-60), at(1, 60)}}, []int64{60, 60, 0, 0}},
+		// Two checks down together count once.
+		{[]downSpan{{at(2, 0), at(2, 600)}, {at(2, 300), at(2, 900)}, {at(2, 1000), at(2, 1060)}}, []int64{0, 0, 960, 0}},
+		// Still down: until now.
+		{[]downSpan{{at(3, 600), now}}, []int64{0, 0, 0, 3000}},
 	} {
-		days := make([]apitypes.StatusDay, 4)
-		markOutage(days, since, tc.opened, tc.resolved, at)
-		got := make([]bool, len(days))
-		for i, d := range days {
-			got[i] = d.Outage
-		}
+		got := dayDowntime(tc.spans, since, now)[:4]
 		if !slices.Equal(got, tc.want) {
-			t.Errorf("%v to %v: %v, want %v", tc.opened, tc.resolved, got, tc.want)
+			t.Errorf("%v: %v, want %v", tc.spans, got, tc.want)
 		}
 	}
 }
