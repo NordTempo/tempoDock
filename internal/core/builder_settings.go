@@ -49,7 +49,11 @@ func (c *Core) tooOldToParallel(s store.Server) (string, bool) {
 // One at a time per server (configuring), from the read on: of two calls,
 // the last reads the last setting, and the server and its slots end
 // with it.
+//
+// It doesn't end with the caller's context: a setting that was saved
+// reaches the server even when the request that saved it is gone.
 func (c *Core) configureBuilder(ctx context.Context, serverID int64) {
+	ctx = context.WithoutCancel(ctx)
 	defer c.configuring.hold(serverID)()
 	srv, err := c.store.GetServer(ctx, serverID)
 	if err != nil || !c.canBuild(srv) {
