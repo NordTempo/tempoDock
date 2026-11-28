@@ -960,3 +960,31 @@ func TestForwardLeavesOutOtherServersNames(t *testing.T) {
 		t.Errorf("homelab forwards %v, with web's name under cp's base", hosts)
 	}
 }
+
+// TestDeleteEnvironmentClosesItsForwards: deleting an environment that
+// moved away takes its forward's row and closes the listener on the
+// server it left. A listener left open holds a port the store reads as
+// free, and the next release there given that port can't bind it.
+func TestDeleteEnvironmentClosesItsForwards(t *testing.T) {
+	p, lab, _, _, _ := movePool(t)
+	staging := EnvRef{"shop", "staging"}
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
+		t.Fatal(err)
+	}
+	if m := p.waitMove(staging); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("move = %+v", m)
+	}
+	fwd := upstreamPort(t, lab.Routes(), "shop.example.com")
+	eventually(t, "homelab to forward web's port", func() bool { return lab.ForwardAddr(fwd) != "" })
+
+	if _, err := p.c.DeleteEnvironment(p.ctx, testSystem, staging, apitypes.DeleteEnvironmentRequest{Confirm: "staging"}); err != nil {
+		t.Fatal(err)
+	}
+	if lab.ForwardAddr(fwd) != "" {
+		t.Errorf("homelab still listens on port %d after its environment was deleted", fwd)
+	}
+	used, err := p.store.ListUsedHostPorts(p.ctx, p.ids["homelab"])
+	if err != nil || slices.Contains(used, int64(fwd)) {
+		t.Errorf("ports used on homelab = %v, %v; want %d free", used, err, fwd)
+	}
+}

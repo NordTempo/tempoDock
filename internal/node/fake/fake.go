@@ -78,6 +78,8 @@ type Runtime struct {
 	// forwards are Forward's listeners by the port asked for; each
 	// listens on a free loopback port (ForwardAddr).
 	forwards map[int]net.Listener
+	// occupied are host ports something outside Dock listens on (Occupy).
+	occupied map[int]bool
 	onJob    func(context.Context, node.JobSpec) (node.JobResult, error)
 	jobs     []node.JobSpec
 	// sidecars are EnsureSidecar's specs by name; sidecarErr fails it.
@@ -131,6 +133,7 @@ func New() *Runtime {
 		archives:   map[string]map[string]*fakeArchive{},
 		nextPort:   40000,
 		forwards:   map[int]net.Listener{},
+		occupied:   map[int]bool{},
 	}
 }
 
@@ -719,8 +722,12 @@ func (r *Runtime) Start(_ context.Context, spec node.ContainerSpec) (node.Contai
 	for _, c := range r.containers {
 		if c.Name == spec.Name {
 			r.mu.Unlock()
-			return node.Container{}, fmt.Errorf("container name %q already in use", spec.Name)
+			return node.Container{}, fmt.Errorf("container name %q is already in use", spec.Name)
 		}
+	}
+	if spec.Port != 0 && spec.HostPort != 0 && r.portBound(spec.HostPort) {
+		r.mu.Unlock()
+		return node.Container{}, fmt.Errorf("start container %s: failed to bind host port 127.0.0.1:%d/tcp: address already in use", spec.Name, spec.HostPort)
 	}
 	id := fmt.Sprintf("c%04d", r.nextID.Add(1))
 	c := &node.Container{
@@ -1205,6 +1212,29 @@ func (r *Runtime) Forward(_ context.Context, port int) (net.Listener, error) {
 	ln = &fakeListener{Listener: ln}
 	r.forwards[port] = ln
 	return ln, nil
+}
+
+// portBound reports whether a host port is bound on this server: by a
+// forward, a running container or something Occupy put there. Called
+// with mu held.
+func (r *Runtime) portBound(port int) bool {
+	if ln, ok := r.forwards[port]; (ok && !isClosed(ln)) || r.occupied[port] {
+		return true
+	}
+	for _, c := range r.containers {
+		if c.HostPort == port && c.State == node.StateRunning {
+			return true
+		}
+	}
+	return false
+}
+
+// Occupy makes a host port bound by something outside Dock, as a process
+// on a real server would: a container started on it fails to bind it.
+func (r *Runtime) Occupy(port int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.occupied[port] = true
 }
 
 // ForwardAddr is the address Forward(port) listens on, "" when none

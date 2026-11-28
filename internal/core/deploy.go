@@ -195,20 +195,9 @@ func (d *deployment) run(ctx context.Context) error {
 		}
 		d.oldStopped = true
 	}
-	var ctr node.Container
-	err = d.within(ctx, stalledPhase{what: "starting the container", limit: startWait, code: apitypes.CodeDeployFailed,
-		hint: "the server's Docker didn't answer in time"}, func(ctx context.Context) error {
-		var err error
-		ctr, err = d.rt.Start(ctx, c.containerSpec(d.ss, d.rel, d.cfg))
-		return err
-	})
+	ctr, err := d.startContainer(ctx)
 	if err != nil {
-		if strings.Contains(err.Error(), "already in use") {
-			// A container of the same name that no release owns (see
-			// orphanCheck): it is left alone.
-			return step(apitypes.CodeDeployFailed, "start container: %w; Dock doesn't manage that container (it predates a database restored from an older backup): a platform operator has to remove it with `docker rm -f` on the server, then deploy again", err)
-		}
-		return step(apitypes.CodeDeployFailed, "start container: %w", err)
+		return err
 	}
 	if err := c.store.SetReleaseContainer(ctx, store.SetReleaseContainerParams{ContainerID: ctr.ID, ID: d.rel.ID}); err != nil {
 		return err
@@ -229,6 +218,63 @@ func (d *deployment) run(ctx context.Context) error {
 	}
 	d.event(ctx, "Health check passed")
 	return d.cutover(ctx)
+}
+
+// portTries is how many host ports a deploy tries before it fails on
+// ports something else on the server holds.
+const portTries = 3
+
+// startContainer starts the release's container. A host port that
+// something Dock doesn't track holds (a process, a listener left from an
+// earlier daemon) fails the bind: the port is remembered as taken
+// (takenPort) and the release is given another, up to portTries ports.
+func (d *deployment) startContainer(ctx context.Context) (node.Container, error) {
+	c := d.c
+	where := func() string { return c.serverName(ctx, d.ss.env.ServerID) }
+	for try := 1; ; try++ {
+		var ctr node.Container
+		err := d.within(ctx, stalledPhase{what: "starting the container", limit: startWait, code: apitypes.CodeDeployFailed,
+			hint: "the server's Docker didn't answer in time"}, func(ctx context.Context) error {
+			var err error
+			ctr, err = d.rt.Start(ctx, c.containerSpec(d.ss, d.rel, d.cfg))
+			return err
+		})
+		switch {
+		case err == nil:
+			return ctr, nil
+		case strings.Contains(err.Error(), "container name ") && strings.Contains(err.Error(), "already in use"):
+			// A container of this name that no release owns (orphanCheck
+			// finds those of this one).
+			name := containerName(d.ss, d.rel.Number)
+			return ctr, step(apitypes.CodeDeployFailed, "start container: %w; no release owns that container, so Dock leaves it alone. A platform operator removes it on server %s with `docker rm -f %s`, then deploys again", err, where(), name)
+		case d.rel.HostPort == 0 || !portInUse(err):
+			return ctr, step(apitypes.CodeDeployFailed, "start container: %w", err)
+		}
+		port := d.rel.HostPort
+		c.takenPort(d.ss.env.ServerID, port)
+		if try == portTries {
+			return ctr, step(apitypes.CodeDeployFailed, "start container: %w; port %d on server %s is held by something Dock doesn't track, as were the ports tried before it. A platform operator finds what with `sudo ss -ltnp 'sport = :%d'` on that server", err, port, where(), port)
+		}
+		if err := c.store.Tx(ctx, func(q *store.Queries) error {
+			next, err := c.allocateHostPort(ctx, q, d.ss.env.ServerID)
+			if err != nil {
+				return err
+			}
+			d.rel.HostPort = next
+			return q.MoveReleaseServing(ctx, store.MoveReleaseServingParams{HostPort: next, ContainerID: d.rel.ContainerID, ID: d.rel.ID})
+		}); err != nil {
+			return ctr, err
+		}
+		d.event(ctx, fmt.Sprintf("Port %d on server %s is held by something Dock doesn't track; starting on port %d instead", port, where(), d.rel.HostPort))
+	}
+}
+
+// portInUse reports whether a container failed to start because its host
+// port is bound already (Docker's two wordings, the second when another
+// container of the same daemon has it).
+func portInUse(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "address already in use") || strings.Contains(msg, "port is already allocated")
 }
 
 // waitForMove holds a deploy while its environment moves to another
