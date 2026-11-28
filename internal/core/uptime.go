@@ -136,6 +136,10 @@ type checkState struct {
 	// downs are the starts and ends of downs not written yet, in order:
 	// a write that failed is tried again (flushDowns) with its own time.
 	downs []downWrite
+	// gen counts the runs a sleep ended (resolveUptimeAlerts); probeGen
+	// is gen when the running probe started: a probe from before a sleep
+	// says nothing about the run after it.
+	gen, probeGen int
 }
 
 // downWrite is a down's start (open, at its first failure) or end (at
@@ -964,6 +968,10 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 	st := u.checks[chk.ID]
 	if st == nil {
 		// Removed while it was probed.
+		u.mu.Unlock()
+		return false
+	}
+	if st.running && st.probeGen != st.gen {
 		u.mu.Unlock()
 		return false
 	}

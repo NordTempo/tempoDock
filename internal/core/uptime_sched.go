@@ -279,7 +279,7 @@ func (c *Core) startProbe(e *uptimeEntry, servers []store.Server, regular bool) 
 		u.mu.Unlock()
 		return
 	}
-	st.running = true
+	st.running, st.probeGen = true, st.gen
 	u.inFlight++
 	u.orgInFlight[chk.OrgID]++
 	u.mu.Unlock()

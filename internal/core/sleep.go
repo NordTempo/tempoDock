@@ -438,6 +438,8 @@ func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep boo
 // while it sleeps, asleep is not down, and a failure after it wakes
 // starts a new run then. Until probed again they are unknown.
 func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
+	// The sleep is committed: finish this even if the caller gave up.
+	ctx = context.WithoutCancel(ctx)
 	checks, err := c.store.ListServiceUptimeChecks(ctx, serviceID)
 	if err != nil {
 		return
@@ -452,15 +454,23 @@ func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
 		if st := c.uptime.checks[chk.ID]; st != nil {
 			// Failures not confirmed are released as up, as a blip's.
 			helds[i] = held{st.held, st.heldLatency}
-			// A start not written yet is dropped: asleep, nothing is down.
-			st.failures, st.held, st.heldLatency, st.downs = 0, 0, 0, nil
+			// The start of the down still running, if not written yet, is
+			// dropped: asleep, nothing is down. Writes of downs that ended
+			// stay queued, in order, with their own times.
+			if n := len(st.downs); n > 0 && st.downs[n-1].open {
+				st.downs = st.downs[:n-1]
+			}
+			st.failures, st.held, st.heldLatency = 0, 0, 0
 			st.state = apitypes.UptimeUnknown
+			// A probe running now belongs to the run before the sleep.
+			st.gen++
 		}
 	}
 	c.uptime.mu.Unlock()
 	for i, id := range ids {
 		c.addUptimeProbes(ctx, id, helds[i].n, helds[i].n, helds[i].latency)
 		c.resolveAlertNow(ctx, uptimeKey(id), t)
+		c.flushDowns(ctx, id)
 	}
 	c.endUptimeDowns(ctx, ids, t)
 }

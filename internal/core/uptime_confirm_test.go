@@ -113,12 +113,31 @@ func TestUptimeSleepEndsRun(t *testing.T) {
 	for range row.Failures {
 		h.c.recordProbe(h.ctx, row, "edge", fail, slept, true, nil)
 	}
-	h.c.resolveUptimeAlerts(h.ctx, h.serviceID(web))
+	// A probe runs as the environment goes to sleep, and the request that
+	// put it to sleep is gone by the time the checks are seen to.
+	h.c.uptime.mu.Lock()
+	st := h.c.uptime.checks[chk.ID]
+	st.running, st.probeGen = true, st.gen
+	h.c.uptime.mu.Unlock()
+	gone, cancel := context.WithCancel(h.ctx)
+	cancel()
+	h.c.resolveUptimeAlerts(gone, h.serviceID(web))
 	if d := h.uptimeEvents(chk.ID, "down"); len(d) != 1 || d[0].EndedAt == nil {
 		t.Fatalf("downs after sleep = %+v, want one ended", d)
 	}
 	if state, _ := h.c.checkStatus(chk.ID); state != apitypes.UptimeUnknown {
 		t.Fatalf("state asleep = %s, want unknown", state)
+	}
+	// The probe from before the sleep finishes: it counts for nothing.
+	if h.c.recordProbe(h.ctx, row, "edge", fail, slept, true, nil) {
+		t.Fatal("a probe from before the sleep asks for a retry")
+	}
+	h.c.uptime.mu.Lock()
+	st.running = false
+	failures := st.failures
+	h.c.uptime.mu.Unlock()
+	if failures != 0 {
+		t.Fatalf("a probe from before the sleep made %d failures", failures)
 	}
 	// Awake: one failure is the start of a new run, not still down.
 	if !h.c.recordProbe(h.ctx, row, "edge", fail, time.Now(), true, nil) {
