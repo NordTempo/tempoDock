@@ -391,6 +391,10 @@ func TestStatusDownStopsAtArchive(t *testing.T) {
 	if _, err := h.store.DB.ExecContext(h.ctx, `UPDATE services SET archived_at = ? WHERE name = 'web'`, at.Add(-40*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
+	// A down a last probe recorded after the archive counts nothing.
+	if _, err := h.store.DB.ExecContext(h.ctx, `INSERT INTO uptime_events (check_id, kind, started_at) VALUES (?, 'down', ?)`, checks[1].ID, at.Add(-10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	comps, err := h.c.computeStatus(h.ctx, p, nil, at, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -399,7 +403,7 @@ func TestStatusDownStopsAtArchive(t *testing.T) {
 	for _, d := range comps[0].days {
 		minutes += d.DownMinutes
 	}
-	if minutes < 19 || minutes > 21 {
+	if minutes < 19 || minutes > 20 {
 		t.Fatalf("%d minutes down, want the 20 before the archive", minutes)
 	}
 }
