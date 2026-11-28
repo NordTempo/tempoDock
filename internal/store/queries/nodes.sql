@@ -79,6 +79,12 @@ UPDATE servers SET base_domain = sqlc.arg(base_domain), builder = sqlc.arg(build
 WHERE id = +sqlc.arg(id)
 RETURNING *;
 
+-- name: SetServerBaseDomain :one
+-- Sets only a server's base domain, for a node that brings one when it
+-- joins: the rest of its settings stay as the control plane has them.
+UPDATE servers SET base_domain = sqlc.arg(base_domain) WHERE id = +sqlc.arg(id)
+RETURNING *;
+
 -- name: RevokeServer :one
 -- Forgets a remote server's keys, so its next handshake fails; it stays
 -- (with its environments) until it re-joins or is removed.

@@ -758,6 +758,59 @@ func (q *Queries) SetReleaseDigest(ctx context.Context, arg SetReleaseDigestPara
 	return err
 }
 
+const setServerBaseDomain = `-- name: SetServerBaseDomain :one
+UPDATE servers SET base_domain = ?1 WHERE id = +?2
+RETURNING id, name, builder, local, status, last_seen_at, created_at, accepts_production, accepts_non_production, disabled_for_placement, memory_bytes, version, key_fingerprint, next_key_fingerprint, revoked_at, ingress, public_ips, tunnel_hostname, docker_version, base_domain, connected_at, disconnect_reason, plain_http, scan_db_built_at, scan_error, scan_db_checked_at, scan_db_import, through_tunnel, builds_production, builds_non_production, scans_production, scans_non_production, parallel_builds
+`
+
+type SetServerBaseDomainParams struct {
+	BaseDomain string
+	ID         int64
+}
+
+// Sets only a server's base domain, for a node that brings one when it
+// joins: the rest of its settings stay as the control plane has them.
+func (q *Queries) SetServerBaseDomain(ctx context.Context, arg SetServerBaseDomainParams) (Server, error) {
+	row := q.db.QueryRowContext(ctx, setServerBaseDomain, arg.BaseDomain, arg.ID)
+	var i Server
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Builder,
+		&i.Local,
+		&i.Status,
+		&i.LastSeenAt,
+		&i.CreatedAt,
+		&i.AcceptsProduction,
+		&i.AcceptsNonProduction,
+		&i.DisabledForPlacement,
+		&i.MemoryBytes,
+		&i.Version,
+		&i.KeyFingerprint,
+		&i.NextKeyFingerprint,
+		&i.RevokedAt,
+		&i.Ingress,
+		&i.PublicIps,
+		&i.TunnelHostname,
+		&i.DockerVersion,
+		&i.BaseDomain,
+		&i.ConnectedAt,
+		&i.DisconnectReason,
+		&i.PlainHttp,
+		&i.ScanDbBuiltAt,
+		&i.ScanError,
+		&i.ScanDbCheckedAt,
+		&i.ScanDbImport,
+		&i.ThroughTunnel,
+		&i.BuildsProduction,
+		&i.BuildsNonProduction,
+		&i.ScansProduction,
+		&i.ScansNonProduction,
+		&i.ParallelBuilds,
+	)
+	return i, err
+}
+
 const setServerDisconnected = `-- name: SetServerDisconnected :exec
 UPDATE servers SET last_seen_at = ?1, disconnect_reason = ?2 WHERE id = +?3
 `

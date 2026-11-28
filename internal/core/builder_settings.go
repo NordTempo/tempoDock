@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -44,7 +45,12 @@ func (c *Core) tooOldToParallel(s store.Server) (string, bool) {
 // start, a server on connect (a restarted dock forgot them), and a change
 // in `dock server update`. Failures are logged: the server then builds
 // one at a time, and the next connect sends them again.
+//
+// One at a time per server (configuring), from the read on: of two calls,
+// the last reads the last setting, and the server and its slots end
+// with it.
 func (c *Core) configureBuilder(ctx context.Context, serverID int64) {
+	defer c.configuring.hold(serverID)()
 	srv, err := c.store.GetServer(ctx, serverID)
 	if err != nil || !c.canBuild(srv) {
 		return
@@ -61,4 +67,35 @@ func (c *Core) configureBuilder(ctx context.Context, serverID int64) {
 		n = 1
 	}
 	c.builds.setSlots(serverID, n)
+}
+
+// serverHolds serializes work per server: hold waits for the server's
+// previous holder and returns its release. Entries go when released.
+type serverHolds struct {
+	mu   sync.Mutex
+	held map[int64]chan struct{}
+}
+
+// hold waits until no one holds id, then holds it until release.
+func (h *serverHolds) hold(id int64) (release func()) {
+	for {
+		h.mu.Lock()
+		if h.held == nil {
+			h.held = map[int64]chan struct{}{}
+		}
+		busy, ok := h.held[id]
+		if !ok {
+			done := make(chan struct{})
+			h.held[id] = done
+			h.mu.Unlock()
+			return func() {
+				h.mu.Lock()
+				delete(h.held, id)
+				h.mu.Unlock()
+				close(done)
+			}
+		}
+		h.mu.Unlock()
+		<-busy
+	}
 }

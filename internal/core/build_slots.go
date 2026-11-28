@@ -18,15 +18,17 @@ import (
 type buildSlots struct {
 	mu     sync.Mutex
 	queues map[int64]*buildQueue // by builder server ID, while not empty
+	// slots is each builder's slot count, by server ID, as setSlots last
+	// set it (configureBuilder, the one writer); 1 when unset.
+	slots map[int64]int
 	// changed is called after the queue of a builder changed, outside mu,
 	// with the orgs of the releases in it then and before.
 	changed func(orgs []int64)
 }
 
 // buildQueue is one builder's slot holders and its waiters, oldest
-// first, and how many slots it has.
+// first.
 type buildQueue struct {
-	slots   int
 	holders []*buildTicket
 	waiting []*buildTicket
 }
@@ -51,10 +53,10 @@ type buildPlace struct {
 	since    time.Time
 }
 
-// join puts release in the queue of server, which has slots build slots
-// now: in a slot when one is free, else last in line. ahead is how many
-// builds come first: 0 when it holds a slot.
-func (b *buildSlots) join(server, release, org int64, slots int) (t *buildTicket, ahead int) {
+// join puts release in server's queue: in a slot when one is free, else
+// last in line. ahead is how many builds come first: 0 when it holds a
+// slot.
+func (b *buildSlots) join(server, release, org int64) (t *buildTicket, ahead int) {
 	t = &buildTicket{server: server, release: release, org: org, since: now(), ready: make(chan struct{})}
 	b.mu.Lock()
 	if b.queues == nil {
@@ -66,7 +68,7 @@ func (b *buildSlots) join(server, release, org int64, slots int) (t *buildTicket
 		b.queues[server] = q
 	}
 	q.waiting = append(q.waiting, t)
-	q.resize(slots)
+	q.fill(b.slotsOf(server))
 	ahead = slices.Index(q.waiting, t) + 1 // 0 once it holds a slot
 	orgs := q.orgs()
 	b.mu.Unlock()
@@ -99,7 +101,7 @@ func (b *buildSlots) leave(t *buildTicket) {
 	before := q.orgs()
 	if i := slices.Index(q.holders, t); i >= 0 {
 		q.holders = slices.Delete(q.holders, i, i+1)
-		q.resize(q.slots)
+		q.fill(b.slotsOf(t.server))
 	} else if i := slices.Index(q.waiting, t); i >= 0 {
 		q.waiting = slices.Delete(q.waiting, i, i+1)
 	}
@@ -110,27 +112,34 @@ func (b *buildSlots) leave(t *buildTicket) {
 	b.notify(before)
 }
 
-// setSlots changes how many builds server runs at once: waiters move into
-// new slots now; past a lower count, builds running finish and the next
-// waits for them.
+// setSlots sets how many builds server runs at once (at least 1):
+// waiters move into new slots now; past a lower count, builds running
+// finish and the next waits for them.
 func (b *buildSlots) setSlots(server int64, slots int) {
 	b.mu.Lock()
+	if b.slots == nil {
+		b.slots = map[int64]int{}
+	}
+	b.slots[server] = max(slots, 1)
 	q := b.queues[server]
 	if q == nil {
 		b.mu.Unlock()
 		return
 	}
-	q.resize(slots)
+	q.fill(b.slots[server])
 	orgs := q.orgs()
 	b.mu.Unlock()
 	b.notify(orgs)
 }
 
-// resize sets the queue's slot count (at least 1) and hands free slots
-// to the oldest waiters; mu is held.
-func (q *buildQueue) resize(slots int) {
-	q.slots = max(slots, 1)
-	for len(q.holders) < q.slots && len(q.waiting) > 0 {
+// slotsOf is server's slot count; mu is held.
+func (b *buildSlots) slotsOf(server int64) int {
+	return max(b.slots[server], 1)
+}
+
+// fill hands free slots, of slots, to the oldest waiters; mu is held.
+func (q *buildQueue) fill(slots int) {
+	for len(q.holders) < slots && len(q.waiting) > 0 {
 		next := q.waiting[0]
 		q.waiting = slices.Delete(q.waiting, 0, 1)
 		next.since = now()

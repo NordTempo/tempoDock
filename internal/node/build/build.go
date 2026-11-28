@@ -142,11 +142,11 @@ type Builder struct {
 	workDir string
 	gate    *gate      // how many builds run at once
 	warmMu  sync.Mutex // one WarmBuilder at a time
-	// daemonMu makes ensureDaemon one at a time: builds side by side, a
-	// warm-up and a prune would otherwise create or start the container
-	// together.
-	daemonMu sync.Mutex
-	idle     idler // stops the container once nothing uses it
+	// daemon makes ensureDaemon one at a time (a one-slot semaphore, so
+	// a canceled build stops waiting): builds side by side, a warm-up and
+	// a prune would otherwise create or start the container together.
+	daemon chan struct{}
+	idle   idler // stops the container once nothing uses it
 	// name and cacheVolume are the BuildKit container and its cache volume:
 	// ContainerName and CacheVolume, except in tests.
 	name, cacheVolume string
@@ -159,7 +159,7 @@ var _ node.Builder = (*Builder)(nil)
 // disk (not a tmpfs /tmp) since contexts can be large.
 func New(docker *client.Client, cfg config.BuildKit, workDir string) *Builder {
 	b := &Builder{
-		docker: docker, cfg: cfg, workDir: workDir, gate: newGate(),
+		docker: docker, cfg: cfg, workDir: workDir, gate: newGate(), daemon: make(chan struct{}, 1),
 		name: ContainerName, cacheVolume: CacheVolume,
 	}
 	b.idle = idler{after: idleStop, stop: b.stopIdle}

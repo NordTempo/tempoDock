@@ -52,8 +52,12 @@ const (
 // the platform that loosens it, since a build swapping past the cap
 // thrashes the disk.
 func (b *Builder) ensureDaemon(ctx context.Context, logs io.Writer) (*bkclient.Client, error) {
-	b.daemonMu.Lock()
-	defer b.daemonMu.Unlock()
+	select {
+	case b.daemon <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-b.daemon }()
 	want := fmt.Sprintf("%s mem=%dMB cpus=%g", b.cfg.Image, b.cfg.MemoryMB, b.cpus())
 	if b.Network != "" {
 		want += " net=" + b.Network

@@ -65,9 +65,8 @@ function scansOf(s: Server): Builds {
   return s.scans_non_production ? "non_production" : "off";
 }
 
-/** The parallel builds choices: 1 to 8, and the current one past them. */
-const parallelOptions = (now: number) =>
-  [...new Set([1, 2, 3, 4, 6, 8, now])].sort((a, b) => a - b);
+/** The parallel builds choices: 1 to 16, as the daemon allows. */
+const parallelOptions = Array.from({ length: 16 }, (_, i) => i + 1);
 
 const acceptsField = {
   production: "accepts_production",
@@ -454,7 +453,7 @@ export function useServerSwitches(server: Server) {
             }}
             className="field py-[3px]"
           >
-            {parallelOptions(server.parallel_builds).map((n) => (
+            {parallelOptions.map((n) => (
               <option key={n} value={n}>
                 {n === 1 ? "1 build" : `${n} builds`}
               </option>

@@ -41,7 +41,11 @@ line. Cancel one with ` + "`dock release cancel`" + `. Needs read scope.`,
 				}
 				tb := g.io.Table("where", "#", "release", "step", "since", "by")
 				for _, b := range q.Builders {
-					for _, it := range b.Running {
+					running := b.Running
+					if len(running) == 0 && b.Building != nil {
+						running = []apitypes.QueueItem{*b.Building} // a daemon from before parallel builds
+					}
+					for _, it := range running {
 						tb.Row(queueRow(b.Label, "building", it, it.Since)...)
 					}
 					for i, it := range b.Waiting {

@@ -126,10 +126,7 @@ func (s nodeStore) Join(ctx context.Context, req remote.JoinRequest) (remote.Ser
 			return err
 		}
 		if base := joinBaseDomain(srv, req.Hello); base != "" {
-			if srv, err = q.UpdateServerSettings(ctx, store.UpdateServerSettingsParams{
-				BaseDomain: base, Builder: srv.Builder, ThroughTunnel: srv.ThroughTunnel, BuildsProduction: srv.BuildsProduction, BuildsNonProduction: srv.BuildsNonProduction,
-				ScansProduction: srv.ScansProduction, ScansNonProduction: srv.ScansNonProduction, ID: srv.ID,
-			}); err != nil {
+			if srv, err = q.SetServerBaseDomain(ctx, store.SetServerBaseDomainParams{BaseDomain: base, ID: srv.ID}); err != nil {
 				return err
 			}
 		}
