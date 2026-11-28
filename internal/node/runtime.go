@@ -14,6 +14,7 @@ import (
 	"net"
 	"path"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -1272,6 +1273,33 @@ type Route struct {
 	// don't have them already, the app's own winning (ADR 0107); HSTS
 	// only where visitors are on HTTPS. Redirect routes ignore it.
 	SecurityHeaders bool
+}
+
+// WildcardHost reports whether h is a wildcard hostname, *.zone, which
+// matches every name one level under zone.
+func WildcardHost(h string) bool { return strings.HasPrefix(h, "*.") }
+
+// SplitWildcards splits r into the route of its exact hostnames and the
+// route of its wildcard ones, each with its own analytics hostnames;
+// either may have no hostnames. A proxy serves exact routes first, so
+// another route's exact hostname under a wildcard wins.
+func (r Route) SplitWildcards() (exact, wild Route) {
+	exact, wild = r, r
+	exact.Hostnames = slices.DeleteFunc(slices.Clone(r.Hostnames), WildcardHost)
+	wild.Hostnames = slices.DeleteFunc(slices.Clone(r.Hostnames), func(h string) bool { return !WildcardHost(h) })
+	exact.Analytics, wild.Analytics = nil, nil
+	for _, a := range r.Analytics {
+		e, w := a, a
+		e.Hostnames = slices.DeleteFunc(slices.Clone(a.Hostnames), WildcardHost)
+		w.Hostnames = slices.DeleteFunc(slices.Clone(a.Hostnames), func(h string) bool { return !WildcardHost(h) })
+		if len(e.Hostnames) > 0 {
+			exact.Analytics = append(exact.Analytics, e)
+		}
+		if len(w.Hostnames) > 0 {
+			wild.Analytics = append(wild.Analytics, w)
+		}
+	}
+	return exact, wild
 }
 
 // SecurityHeaders are the response headers a route with SecurityHeaders

@@ -12,7 +12,6 @@ import (
 	"os"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -522,7 +521,7 @@ func (c *Client) ApplyRoutes(ctx context.Context, routes []node.Route, certs []n
 			routes = slices.DeleteFunc(slices.Clone(routes), func(r node.Route) bool { return r.TunnelOnly })
 		}
 	}
-	if slices.ContainsFunc(routes, func(r node.Route) bool { return slices.ContainsFunc(r.Hostnames, wildcardHost) }) {
+	if slices.ContainsFunc(routes, func(r node.Route) bool { return slices.ContainsFunc(r.Hostnames, node.WildcardHost) }) {
 		if s, err := c.session(ctx); err != nil || s.hello.Protocol < WildcardDomainProtocol {
 			// Core refuses new wildcards there; these leave its other
 			// routes working.
@@ -543,26 +542,14 @@ func (c *Client) ApplyRoutes(ctx context.Context, routes []node.Route, certs []n
 	return err
 }
 
-// wildcardHost reports whether h is a wildcard hostname, *.zone.
-func wildcardHost(h string) bool { return strings.HasPrefix(h, "*.") }
-
 // withoutWildcards is routes without their wildcard hostnames, and
 // without routes left with none.
 func withoutWildcards(routes []node.Route) []node.Route {
 	out := make([]node.Route, 0, len(routes))
 	for _, r := range routes {
-		r.Hostnames = slices.DeleteFunc(slices.Clone(r.Hostnames), wildcardHost)
-		if len(r.Hostnames) == 0 {
-			continue
+		if exact, _ := r.SplitWildcards(); len(exact.Hostnames) > 0 {
+			out = append(out, exact)
 		}
-		var an []node.AnalyticsHosts
-		for _, a := range r.Analytics {
-			if a.Hostnames = slices.DeleteFunc(slices.Clone(a.Hostnames), wildcardHost); len(a.Hostnames) > 0 {
-				an = append(an, a)
-			}
-		}
-		r.Analytics = an
-		out = append(out, r)
 	}
 	return out
 }

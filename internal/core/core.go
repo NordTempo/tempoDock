@@ -253,6 +253,10 @@ type Core struct {
 	operators2FA atomic.Bool
 	// demoReady is set once the demo's user exists (demo.go).
 	demoReady atomic.Bool
+	// domainsAdded counts added domains, so traffic maps hostnames
+	// again (trafficTick): a wildcard's would otherwise count a newer
+	// exact hostname under it.
+	domainsAdded atomic.Uint64
 	// sso is single sign-on's flows in flight and the HTTP client that
 	// talks to identity providers (sso_signin.go).
 	sso ssoState

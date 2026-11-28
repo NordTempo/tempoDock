@@ -63,6 +63,9 @@ func normalizeDomain(h string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if len(probeName("*."+parent)) > 253 {
+		return "", invalid("%q is too long for a wildcard; its check visits a name under it, which must fit DNS's 253 characters", h)
+	}
 	return "*." + parent, nil
 }
 
@@ -399,6 +402,7 @@ func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redire
 	if err != nil {
 		return apitypes.DomainChange{}, err
 	}
+	c.domainsAdded.Add(1)
 	c.audit(ctx, a, "domain.add", &ss.project, &ss.env, ss.String(), "added domain "+host)
 	c.tellLosers(ctx, host, lost)
 	if zone != nil {

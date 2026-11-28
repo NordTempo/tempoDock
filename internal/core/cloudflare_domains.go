@@ -429,9 +429,11 @@ func (c *Core) addRoute(ctx context.Context, cc *cfConn, tunnelID, host, service
 	}
 	at := 0
 	if strings.HasPrefix(host, "*.") {
-		at = slices.IndexFunc(cfg.Ingress, func(r cloudflare.IngressRule) bool { return r.Hostname == "" || strings.HasPrefix(r.Hostname, "*.") })
-		if at < 0 {
-			at = len(cfg.Ingress)
+		// After the last exact rule, wherever other wildcards are.
+		for i, r := range cfg.Ingress {
+			if r.Hostname != "" && !strings.HasPrefix(r.Hostname, "*.") {
+				at = i + 1
+			}
 		}
 	}
 	rules := slices.Insert(slices.Clone(cfg.Ingress), at, cloudflare.IngressRule{Hostname: host, Service: service})

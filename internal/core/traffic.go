@@ -38,6 +38,8 @@ type trafficState struct {
 	// hosts maps hostnames to their services, reloaded when a drained
 	// hostname is missing.
 	hosts map[string]store.ListTrafficHostsRow
+	// added is Core.domainsAdded when hosts was dropped last.
+	added uint64
 	// hour is the hour paths are added to; when it changes, the hour
 	// before is trimmed.
 	hour int64
@@ -135,6 +137,9 @@ func (c *Core) trafficTick(ctx context.Context, col *collector, now time.Time, a
 		tr.hour = hour
 	}
 	clear(tr.services)
+	if n := c.domainsAdded.Load(); n != tr.added {
+		tr.hosts, tr.added = nil, n // read again at the first drained hostname
+	}
 	reloaded := false
 	for i := range col.samples {
 		s := &col.samples[i]

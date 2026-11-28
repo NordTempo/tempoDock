@@ -159,10 +159,10 @@ func TestRenderTunnel(t *testing.T) {
 	assertNotFound(t, srv.Routes[3])
 }
 
-// TestRenderWildcardLast puts a route with a wildcard hostname, and its
-// analytics route, after every exact one, on the tunnel listener too:
-// Caddy tries routes in order, and another service's exact hostname
-// under the wildcard must win.
+// TestRenderWildcardLast puts wildcard hostnames, and their analytics
+// routes, after every exact one, on the tunnel listener too, splitting a
+// route that has both: Caddy tries routes in order, and another
+// service's exact hostname under the wildcard must win.
 func TestRenderWildcardLast(t *testing.T) {
 	opts := testOptions()
 	opts.AnalyticsAddr, opts.TunnelPort = "127.0.0.1:7077", 7075
@@ -170,16 +170,20 @@ func TestRenderWildcardLast(t *testing.T) {
 		Hostnames: []string{"*.example.com", "example.com"}, Upstream: "127.0.0.1:20001", TunnelOnly: true,
 		Analytics: []node.AnalyticsHosts{{Hostnames: []string{"*.example.com"}, Tag: "1.2.3"}},
 	}
-	exact := node.Route{Hostnames: []string{"app.example.com"}, Upstream: "127.0.0.1:20002", TunnelOnly: true}
+	mixed := node.Route{Hostnames: []string{"app.example.com", "*.example.org"}, Upstream: "127.0.0.1:20002", TunnelOnly: true}
 	other := node.Route{Hostnames: []string{"shop.example.org"}, Upstream: "127.0.0.1:20003"}
-	cfg := render(t, opts, []node.Route{wild, exact, other})
+	cfg := render(t, opts, []node.Route{wild, mixed, other})
 	rs := cfg.Apps.HTTP.Servers[tunnelServer].Routes
 	var hosts []string
 	for _, r := range rs[:len(rs)-1] { // the 404 last
-		hosts = append(hosts, r.Match[0].Host[0])
+		hosts = append(hosts, strings.Join(r.Match[0].Host, ","))
 	}
-	if got := strings.Join(hosts, " "); got != "app.example.com shop.example.org *.example.com *.example.com" {
-		t.Fatalf("tunnel listener routes by host = %s; want exact ones, then the wildcard's analytics and route", got)
+	want := "example.com app.example.com shop.example.org *.example.com *.example.com *.example.org"
+	if got := strings.Join(hosts, " "); got != want {
+		t.Fatalf("tunnel listener routes by host = %s; want %s: exact ones, then the wildcards' analytics and routes", got, want)
+	}
+	if up := rs[4].Handle[len(rs[4].Handle)-1].Upstreams[0].Dial; up != "127.0.0.1:20001" {
+		t.Errorf("wildcard route goes to %s", up)
 	}
 }
 

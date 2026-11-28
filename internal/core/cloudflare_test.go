@@ -739,14 +739,19 @@ func TestWildcardDomain(t *testing.T) {
 }
 
 // TestWildcardTunnelRoute adds a wildcard's rule to an adopted tunnel
-// after its exact hostnames (Dock's and the tunnel's own), ahead of the
-// catch-all, so cloudflared keeps sending those where they went.
+// after its exact hostnames (Dock's and the tunnel's own, also behind
+// another wildcard), ahead of the catch-all, so cloudflared keeps
+// sending those where they went.
 func TestWildcardTunnelRoute(t *testing.T) {
 	p, cf := cfPool(t, "tempo.run")
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
 	dash := cf.AddTunnel("homelab", "cloudflare")
 	cf.Mu.Lock()
-	dash.Config = &cloudflare.TunnelConfig{Ingress: []cloudflare.IngressRule{{Hostname: "app.tempo.run", Service: "http://localhost:3000"}, {Service: "http_status:404"}}}
+	dash.Config = &cloudflare.TunnelConfig{Ingress: []cloudflare.IngressRule{
+		{Hostname: "*.other.dev", Service: "http://localhost:4000"},
+		{Hostname: "app.tempo.run", Service: "http://localhost:3000"},
+		{Service: "http_status:404"},
+	}}
 	cf.Mu.Unlock()
 	p.tunnelMode(dash.Hostname())
 	for _, host := range []string{"shop.tempo.run", "*.tempo.run"} {
@@ -761,7 +766,7 @@ func TestWildcardTunnelRoute(t *testing.T) {
 		got = append(got, r.Hostname)
 	}
 	cf.Mu.Unlock()
-	if s := strings.Join(got, " "); s != "shop.tempo.run app.tempo.run *.tempo.run " {
+	if s := strings.Join(got, " "); s != "shop.tempo.run *.other.dev app.tempo.run *.tempo.run " {
 		t.Fatalf("tunnel rules = %q", s)
 	}
 }
