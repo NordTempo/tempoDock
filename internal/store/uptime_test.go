@@ -36,7 +36,7 @@ func TestUptimeQueryPlans(t *testing.T) {
 		{"ListOutsideUptimeUses", listOutsideUptimeUses, []any{1}, "status_sources_check (check_id=?)"},
 		{"StatusPageOutages", statusPageOutages, []any{"2026-01-01", 1}, "e USING INDEX uptime_events_check (check_id=? AND kind=?)"},
 		{"OpenUptimeDown", openUptimeDown, []any{1, "2026-01-01", "", "", 1}, "uptime_events USING INDEX uptime_events_check (check_id=? AND kind=?)"},
-		{"EndUptimeDowns", endUptimeDowns, []any{"2026-01-01", 1}, "uptime_events USING INDEX uptime_events_check (check_id=? AND kind=?)"},
+		{"EndUptimeDowns", endUptimeDowns, []any{"2026-01-01", 1}, "uptime_events USING INDEX uptime_events_check (check_id=? AND kind=? AND started_at<?)"},
 		{"PruneUptimeEvents", pruneUptimeEvents, []any{"2026-01-01", "2026-01-01"}, "uptime_events_ended (ended_at<?)"},
 		{"ListUptimeEvents", listUptimeEvents, []any{1, 10}, "ev USING INDEX uptime_events_check (check_id=? AND kind=?)"},
 		{"ListOutsideUptimeEvents", listOutsideUptimeEvents, []any{1, 10}, "ev USING INDEX uptime_events_check (check_id=? AND kind=?)"},

@@ -136,6 +136,8 @@ type checkState struct {
 	// downs are the starts and ends of downs not written yet, in order:
 	// a write that failed is tried again (flushDowns) with its own time.
 	downs []downWrite
+	// flushing: a flushDowns of the check is writing, alone.
+	flushing bool
 	// gen counts the runs a sleep ended (resolveUptimeAlerts); probeGen
 	// is gen when the running probe started: a probe from before a sleep
 	// says nothing about the run after it.
@@ -1064,18 +1066,21 @@ func (c *Core) runEnded(checkID int64, gen int) bool {
 // (checkState.downs) in order, and stops at the first that fails: the
 // next probe tries it again, with the time it had, before anything
 // after it. Every probe calls it; with nothing pending it is a map
-// lookup.
+// lookup. One call writes a check's queue at a time: another finds it
+// busy and leaves what it queued to that one, so no write is made twice.
 func (c *Core) flushDowns(ctx context.Context, checkID int64) {
 	u := &c.uptime
-	for {
-		u.mu.Lock()
-		st := u.checks[checkID]
-		if st == nil || len(st.downs) == 0 {
-			u.mu.Unlock()
-			return
-		}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	st := u.checks[checkID]
+	if st == nil || st.flushing {
+		return
+	}
+	st.flushing = true
+	defer func() { st.flushing = false }() // under u.mu, as the loop ends
+	for len(st.downs) > 0 {
 		w := st.downs[0]
-		u.mu.Unlock()
+		u.mu.Unlock() // no store write under u.mu
 		at := w.at.UTC()
 		var err error
 		if w.open {
@@ -1083,15 +1088,14 @@ func (c *Core) flushDowns(ctx context.Context, checkID int64) {
 		} else {
 			err = c.store.EndUptimeDowns(ctx, store.EndUptimeDownsParams{CheckID: checkID, EndedAt: &at})
 		}
+		u.mu.Lock()
 		if err != nil {
 			c.log.Warn("uptime: record a down's start or end; the next probe tries again", "check", checkID, "err", err)
 			return
 		}
-		u.mu.Lock()
-		if st := u.checks[checkID]; st != nil && len(st.downs) > 0 && st.downs[0] == w {
+		if len(st.downs) > 0 && st.downs[0] == w {
 			st.downs = st.downs[1:]
 		}
-		u.mu.Unlock()
 	}
 }
 

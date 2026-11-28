@@ -455,15 +455,10 @@ func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
 		if st := c.uptime.checks[chk.ID]; st != nil {
 			// Failures not confirmed are released as up, as a blip's.
 			helds[i] = held{st.held, st.heldLatency}
-			// The start of the down still running, if not written yet, is
-			// dropped: asleep, nothing is down. Writes of downs that ended
-			// stay queued, in order, with their own times.
-			if n := len(st.downs); n > 0 && st.downs[n-1].open {
-				st.downs = st.downs[:n-1]
-			}
-			// An open down ends now, queued like any end: if the write
-			// fails, the next probe after waking tries again, with this
-			// time.
+			// An open down ends now, queued like any end behind what is
+			// queued already (its own start too, if that isn't written
+			// yet): if a write fails, the next probe after waking tries
+			// again, with these times.
 			st.downs = append(st.downs, downWrite{at: t})
 			st.failures, st.held, st.heldLatency = 0, 0, 0
 			st.state = apitypes.UptimeUnknown
