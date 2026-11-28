@@ -288,12 +288,11 @@ function PerBuild({
         className="flex h-1.5 gap-px overflow-hidden rounded-full"
         aria-hidden
       >
-        {Array.from({ length: Math.max(parallel, 1) }, (_, i) => (
-          <span
-            // biome-ignore lint/suspicious/noArrayIndexKey: equal segments, nothing to key by
-            key={i}
-            className={`flex-1 ${tight ? "bg-warn" : "bg-sec"}`}
-          />
+        {Array.from(
+          { length: Math.max(parallel, 1) },
+          (_, i) => `build-${i + 1}`,
+        ).map((id) => (
+          <span key={id} className={`flex-1 ${tight ? "bg-warn" : "bg-sec"}`} />
         ))}
       </div>
       <p className={tight ? "text-warn-text" : "text-mut"}>
