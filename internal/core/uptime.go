@@ -985,7 +985,7 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 		st.failedOn, st.lastErr = server, res.Error
 	}
 	step, held, heldLatency, run := st.step(res.Up, regular, at, res.Latency.Milliseconds(), chk.Failures)
-	since, failedOn, lastErr := st.since, st.failedOn, st.lastErr
+	since, failedOn, lastErr, gen := st.since, st.failedOn, st.lastErr, st.gen
 	switch {
 	case step == stepDown:
 		st.downs = append(st.downs, downWrite{open: true, at: since, err: res.Error, server: server})
@@ -1031,28 +1031,33 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 	case stepFailing:
 		return true
 	case stepDown, stepStillDown:
-		// The check may have gone (archived), or its environment gone to
-		// sleep, since the state was read, and its downs ended (loadUptime,
-		// resolveUptimeAlerts) before this one was written: end it too.
-		u.mu.Lock()
-		gone := u.checks[chk.ID] == nil
-		u.mu.Unlock()
-		if gone || c.isAsleep(chk.EnvironmentID) {
-			u.mu.Lock()
-			if st := u.checks[chk.ID]; st != nil { // asleep: a new run on waking
-				st.failures, st.downs, st.state = 0, nil, apitypes.UptimeUnknown
-			}
-			u.mu.Unlock()
+		// Raise the alert, then look again: an archive (the check gone,
+		// loadUptime) or a sleep (gen, resolveUptimeAlerts) since the
+		// state was read ended this run's down and alert, perhaps before
+		// the down or the alert above went in: end them too. One that
+		// comes after this look ends them itself.
+		if !c.runEnded(chk.ID, gen) {
+			c.signalAlert(ctx, uptimeDown(chk, c.serverLabel(server, false), res.Error, since))
+		}
+		if c.runEnded(chk.ID, gen) {
 			c.endUptimeDowns(ctx, []int64{chk.ID}, at)
 			c.resolveAlertNow(ctx, key, at)
-			break
 		}
-		c.signalAlert(ctx, uptimeDown(chk, c.serverLabel(server, false), res.Error, since))
 	}
 	if state := c.checkState(chk.ID); state != before || history {
 		c.publishUptime(chk, state, probe, history)
 	}
 	return false
+}
+
+// runEnded reports whether the run of failures a probe recorded in (gen,
+// checkState.gen when it did) was ended since: the check is gone, or a
+// sleep reset it.
+func (c *Core) runEnded(checkID int64, gen int) bool {
+	c.uptime.mu.Lock()
+	defer c.uptime.mu.Unlock()
+	st := c.uptime.checks[checkID]
+	return st == nil || st.gen != gen
 }
 
 // flushDowns writes a check's pending down starts and ends
