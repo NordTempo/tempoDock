@@ -96,6 +96,38 @@ func TestUptimeArchiveEndsDown(t *testing.T) {
 	})
 }
 
+// Putting a service to sleep ends its checks' downs and their runs of
+// failures: after waking, a failure starts a new run, so the time asleep
+// never counts as down.
+func TestUptimeSleepEndsRun(t *testing.T) {
+	h := newHarness(t)
+	web := h.uptimeService()
+	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: "https://shop.example.com/", IntervalSeconds: 3600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := h.webCheck(chk)
+	fail := node.ProbeResult{Status: 502, Error: "answered 502, expected 200"}
+	slept := time.Now().Add(-time.Hour)
+	for range row.Failures {
+		h.c.recordProbe(h.ctx, row, "edge", fail, slept, true, nil)
+	}
+	h.c.resolveUptimeAlerts(h.ctx, h.serviceID(web))
+	if d := h.uptimeEvents(chk.ID, "down"); len(d) != 1 || d[0].EndedAt == nil {
+		t.Fatalf("downs after sleep = %+v, want one ended", d)
+	}
+	if state, _ := h.c.checkStatus(chk.ID); state != apitypes.UptimeUnknown {
+		t.Fatalf("state asleep = %s, want unknown", state)
+	}
+	// Awake: one failure is the start of a new run, not still down.
+	if !h.c.recordProbe(h.ctx, row, "edge", fail, time.Now(), true, nil) {
+		t.Fatal("a first failure after waking asks for no retry")
+	}
+	if d := h.uptimeEvents(chk.ID, "down"); len(d) != 1 {
+		t.Fatalf("downs after waking = %+v, want the one before", d)
+	}
+}
+
 // After a failure the scheduler retries retry_s later rather than an
 // interval later, and the third failure makes the check down: an alert
 // and a down event from the first failure. Retries don't count in the

@@ -417,6 +417,8 @@ func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep boo
 	}
 	wg.Wait()
 	for i, r := range rows {
+		// Asleep from now on, stopped or not: its checks pause.
+		c.resolveUptimeAlerts(ctx, r.ServiceID)
 		ss, err := c.scopeOf(ctx, r.ServiceID)
 		if err != nil {
 			continue
@@ -426,15 +428,15 @@ func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep boo
 			continue // recovery stops it (settleSleep)
 		}
 		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceAsleep})
-		c.resolveUptimeAlerts(ctx, ss.svc.ID)
 	}
 	c.publishSleep(es, apitypes.SleepAsleep)
 	return true, errors.Join(errs...)
 }
 
-// resolveUptimeAlerts resolves a sleeping service's uptime alerts and
-// ends their downs: its checks are paused while it sleeps, and asleep is
-// not down.
+// resolveUptimeAlerts resolves a sleeping service's uptime alerts, ends
+// their downs and forgets their runs of failures: its checks are paused
+// while it sleeps, asleep is not down, and a failure after it wakes
+// starts a new run then. Until probed again they are unknown.
 func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
 	checks, err := c.store.ListServiceUptimeChecks(ctx, serviceID)
 	if err != nil {
@@ -442,9 +444,17 @@ func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
 	}
 	t := time.Now()
 	ids := make([]int64, len(checks))
+	c.uptime.mu.Lock()
 	for i, chk := range checks {
-		c.resolveAlertNow(ctx, uptimeKey(chk.ID), t)
 		ids[i] = chk.ID
+		if st := c.uptime.checks[chk.ID]; st != nil {
+			st.failures, st.held, st.heldLatency, st.endPending = 0, 0, 0, false
+			st.state = apitypes.UptimeUnknown
+		}
+	}
+	c.uptime.mu.Unlock()
+	for _, id := range ids {
+		c.resolveAlertNow(ctx, uptimeKey(id), t)
 	}
 	c.endUptimeDowns(ctx, ids, t)
 }

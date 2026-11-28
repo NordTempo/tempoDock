@@ -1028,6 +1028,14 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 		if err != nil {
 			c.log.Warn("uptime: record a down", "check", chk.ID, "err", err)
 		}
+		// The check may have gone (archived) since the state was read, and
+		// its downs ended (loadUptime) before this one was written.
+		u.mu.Lock()
+		gone := u.checks[chk.ID] == nil
+		u.mu.Unlock()
+		if gone {
+			c.endUptimeDowns(ctx, []int64{chk.ID}, at)
+		}
 		c.signalAlert(ctx, uptimeDown(chk, c.serverLabel(server, false), res.Error, since))
 	}
 	if state := c.checkState(chk.ID); state != before || history {
