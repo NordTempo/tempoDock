@@ -90,8 +90,9 @@ func TestCheckDomainTunnel(t *testing.T) {
 // TestCheckDomainAtZoneServers looks a hostname up at its zone's own name
 // servers, not the server's resolver, and visits the address they give
 // with the hostname as SNI and Host. The zone comes from the control
-// plane, or is found above the hostname; without name servers to ask,
-// the server's resolver is used as before.
+// plane, or is found above the hostname; without name servers to ask, or
+// for an unmanaged hostname they know no address of, the server's
+// resolver is used as before.
 func TestCheckDomainAtZoneServers(t *testing.T) {
 	var seen struct{ host, sni string }
 	edge := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -120,6 +121,7 @@ func TestCheckDomainAtZoneServers(t *testing.T) {
 		"no such name yet":            {ingress: IngressCloudflareTunnel, zone: "example.com", lookupErr: notFound, errHas: "no DNS records yet"},
 		"only a private address":      {ingress: IngressCloudflareTunnel, zone: "example.com", addrs: []netip.Addr{netip.MustParseAddr("10.0.0.5")}, errHas: "no public address"},
 		"no name servers found":       {ingress: IngressCloudflareTunnel, ns: notFound, dialed: "web.example.com:443", ok: true},
+		"unmanaged, no address there": {ingress: IngressCloudflareTunnel, lookupErr: notFound, dialed: "web.example.com:443", ok: true}, // a CNAME out of the zone
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, err := New(Options{AdminSocket: "/x", Ingress: tc.ingress, HTTPPort: 8080, HTTPSPort: 8443, DisableTLS: true, ServerMarker: "srv-1", PublicIPs: []string{"203.0.113.1"}})

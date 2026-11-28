@@ -15,8 +15,12 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// visitTimeout bounds one visit request.
-const visitTimeout = 15 * time.Second
+// visitTimeout bounds one visit request; addrTryTimeout one connection
+// attempt to an edge address that isn't the last to try.
+const (
+	visitTimeout   = 15 * time.Second
+	addrTryTimeout = 4 * time.Second
+)
 
 // cloudflareCode finds Cloudflare's error code in its error pages: "error
 // code: 1033" in plain-text bodies, "Error 1033" in HTML ones.
@@ -32,14 +36,16 @@ var cloudflareCode = regexp.MustCompile(`[Ee]rror(?: code:)? ?(1\d{3})\b`)
 // The hostname is looked up at its zone's name servers (edgeAddrs; zone
 // as for CheckDomain), so a lookup made before its record existed isn't
 // what every later check sees. Without an answer from them, the server's
-// resolver is used.
+// resolver is used; for a hostname the control plane doesn't manage also
+// when they know no address, as for a CNAME to a name outside the zone.
 func (p *Proxy) checkTunnel(ctx context.Context, hostname, zone string) (node.DomainCheck, error) {
 	var dc node.DomainCheck
 	addrs, err := p.edgeAddrs(ctx, hostname, zone)
+	var dnsErr *net.DNSError
 	switch {
 	case ctx.Err() != nil:
 		return dc, ctx.Err()
-	case errors.Is(err, errNoAuthority):
+	case errors.Is(err, errNoAuthority), zone == "" && errors.As(err, &dnsErr) && dnsErr.IsNotFound:
 		addrs = nil
 	case err != nil:
 		dc.Error = p.tunnelRequestError(hostname, err)
@@ -58,7 +64,7 @@ func (p *Proxy) checkTunnel(ctx context.Context, hostname, zone string) (node.Do
 	defer func() { _ = resp.Body.Close() }()
 
 	marker := resp.Header.Get(MarkerHeader)
-	if marker == p.opts.ServerMarker {
+	if marker != "" && marker == p.opts.ServerMarker {
 		dc.DNSOK, dc.CertificateOK = true, true
 		return dc, nil
 	}
@@ -120,8 +126,15 @@ func (p *Proxy) visit(ctx context.Context, hostname string, addrs []netip.Addr) 
 				return nil, err
 			}
 			var errs []error
-			for _, a := range addrs {
-				conn, err := p.dialPublic(ctx, network, net.JoinHostPort(a.String(), port))
+			for i, a := range addrs {
+				// Each address but the last gets a bounded try, so one
+				// that drops packets leaves time for the next.
+				dctx, cancel := ctx, context.CancelFunc(func() {})
+				if i < len(addrs)-1 {
+					dctx, cancel = context.WithTimeout(ctx, addrTryTimeout)
+				}
+				conn, err := p.dialPublic(dctx, network, net.JoinHostPort(a.String(), port))
+				cancel()
 				if err == nil {
 					return conn, nil
 				}
