@@ -82,8 +82,13 @@ tar:
 - **Variables at build time.** Dockerfile builds get every variable as a
   build arg (declare `ARG NAME` to use it). Railpack builds get them as
   secrets, so they don't end up in image layers.
-- **One build at a time per server.** A second build waits ("Waiting for
-  another build on this server to finish").
+- **One build at a time per builder, unless you raise it.** A second
+  build waits ("Waiting for another build on this server to finish").
+  `dock server update NAME --parallel-builds N` (or the server's page in
+  the console) runs up to N at once (1 to 16). They share the builder's
+  memory cap, so each gets about `memory_mb / N`: keep that above about
+  1 GB. With more than one, each build pushes through Docker, a few
+  seconds slower than BuildKit's own push.
 - **Capped.** BuildKit runs in its own container (`dock-buildkit`) with
   `[buildkit] memory_mb` (default 2048) and `cpus` (default 0: half the
   server's cores, at least two), and a quarter of the normal CPU weight,

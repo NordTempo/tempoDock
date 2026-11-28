@@ -11364,6 +11364,9 @@ export interface components {
             label: string;
             /** @description The server's name; operators only */
             name?: string;
+            /** Format: int64 */
+            parallel: number;
+            running: components["schemas"]["QueueItem"][] | null;
             waiting: components["schemas"]["QueueItem"][] | null;
         };
         QueueItem: {
@@ -11947,6 +11950,8 @@ export interface components {
             /** Format: int64 */
             memory_bytes: number;
             name: string;
+            /** Format: int64 */
+            parallel_builds: number;
             /**
              * Format: int64
              * @description Projects with environments placed here
@@ -13557,6 +13562,8 @@ export interface components {
             builds_production?: boolean;
             disabled_for_placement?: boolean;
             name?: string;
+            /** Format: int64 */
+            parallel_builds?: number;
             scans_non_production?: boolean;
             scans_production?: boolean;
             tunnel?: boolean;

@@ -1,9 +1,11 @@
 package core
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/node/remote"
 )
 
 // The deploy queue shows the release in the builder's slot and the ones
@@ -98,5 +100,75 @@ func TestDeployQueue(t *testing.T) {
 	}
 	if q := queue(testSystem); len(q.Builders) != 0 || len(q.Deploying) != 0 {
 		t.Fatalf("an idle queue: %+v", q)
+	}
+}
+
+// A builder with parallel builds runs that many at once and queues the
+// rest; raising it moves a waiter into the new slot at once. The setting
+// reaches the builder, stays within 1 to 16, and isn't set on a server
+// whose dock builds one at a time.
+func TestParallelBuilds(t *testing.T) {
+	h := newHarness(t)
+	local, err := h.store.GetLocalServer(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(n int) error {
+		_, err := h.c.UpdateServer(h.ctx, testSystem, local.Name, apitypes.UpdateServerRequest{ParallelBuilds: &n})
+		return err
+	}
+	for _, n := range []int{0, 17} {
+		if err := set(n); CodeOf(err) != apitypes.CodeValidation {
+			t.Fatalf("parallel builds %d: %v", n, err)
+		}
+	}
+	if err := set(2); err != nil {
+		t.Fatal(err)
+	}
+	waitOps(t, h.rt, "configure builder parallel=2")
+
+	release := h.rt.HoldBuilds()
+	defer release()
+	var refs []ServiceRef
+	for _, name := range []string{"web", "api", "worker"} {
+		ref := h.service(name, apitypes.CreateServiceRequest{})
+		if _, err := h.c.DeploySource(h.ctx, testSystem, ref, sourceTar("v1"), 1<<20); err != nil {
+			t.Fatal(err)
+		}
+		refs = append(refs, ref)
+	}
+	at := func(running, waiting int) func() bool {
+		return func() bool {
+			q, err := h.c.DeployQueue(h.ctx, testSystem)
+			if err != nil || len(q.Builders) != 1 {
+				return false
+			}
+			b := q.Builders[0]
+			return len(b.Running) == running && len(b.Waiting) == waiting && b.Building != nil
+		}
+	}
+	eventually(t, "two building and one waiting", at(2, 1))
+	if err := set(3); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "all three building", at(3, 0))
+
+	release()
+	for _, ref := range refs {
+		if r := h.wait(ref, 1); r.Status != apitypes.ReleaseActive {
+			t.Fatalf("%s: %s %s", ref, r.Status, r.Error)
+		}
+	}
+}
+
+// A remote builder whose dock is too old to be told builds one at a time:
+// parallel builds aren't set on it while it's online.
+func TestParallelBuildsNeedNewNode(t *testing.T) {
+	p, lab := labPool(t)
+	p.nodes.add(p.ids["homelab"], lab, remote.Hello{Protocol: remote.ConfigureBuilderProtocol - 1, Version: "v0.76.0", Facts: remote.Facts{Ingress: remote.IngressDirect}})
+	n := 2
+	_, err := p.c.UpdateServer(p.ctx, testSystem, "homelab", apitypes.UpdateServerRequest{ParallelBuilds: &n})
+	if CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "runs dock v0.76.0, which builds one at a time") {
+		t.Fatalf("parallel builds on an old node: %v", err)
 	}
 }

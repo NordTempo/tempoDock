@@ -563,6 +563,23 @@ func (c *Client) WarmBuilder(ctx context.Context) error {
 	return err
 }
 
+// ConfigureBuilderProtocol is the first protocol with configure-builder.
+const ConfigureBuilderProtocol = 41
+
+// ConfigureBuilder implements node.Builder. An older node builds one at
+// a time and is told nothing: core gives it one build slot (only
+// settings other than the defaults fail there).
+func (c *Client) ConfigureBuilder(ctx context.Context, s node.BuilderSettings) error {
+	if err := c.needProtocol(ctx, ConfigureBuilderProtocol, "build in parallel"); err != nil {
+		if s == (node.BuilderSettings{Parallel: 1}) {
+			return nil
+		}
+		return err
+	}
+	_, err := unaryCall[empty](ctx, c, opConfigureBuilder, builderSettings(s))
+	return err
+}
+
 // HostStats implements node.Stats.
 func (c *Client) HostStats(ctx context.Context) (node.HostStats, error) {
 	r, err := unaryCall[wireHostStats](ctx, c, opHostStats, empty{})

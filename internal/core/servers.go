@@ -199,7 +199,8 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 	settings := store.UpdateServerSettingsParams{
 		BaseDomain: srv.BaseDomain, Builder: srv.Builder, ThroughTunnel: srv.ThroughTunnel,
 		BuildsProduction: srv.BuildsProduction, BuildsNonProduction: srv.BuildsNonProduction,
-		ScansProduction: srv.ScansProduction, ScansNonProduction: srv.ScansNonProduction, ID: srv.ID,
+		ScansProduction: srv.ScansProduction, ScansNonProduction: srv.ScansNonProduction,
+		ParallelBuilds: srv.ParallelBuilds, ID: srv.ID,
 	}
 	if req.BaseDomain != nil {
 		base := strings.TrimPrefix(strings.TrimSpace(*req.BaseDomain), "*.")
@@ -240,6 +241,16 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 	set(&settings.ScansNonProduction, req.ScansNonProduction, "scans non-production", "no longer scans non-production")
 	if !settings.Builder && (deref(req.ScansProduction) || deref(req.ScansNonProduction)) {
 		return apitypes.Server{}, invalid("only builders scan images (they have the network the vulnerability database downloads through); make %s one with `dock server update %s --builder`", srv.Name, srv.Name)
+	}
+	if n := req.ParallelBuilds; n != nil && int64(*n) != settings.ParallelBuilds {
+		if *n < 1 || *n > maxParallelBuilds {
+			return apitypes.Server{}, invalid("parallel builds go from 1 to %d; they share the builder's memory, so raise its memory with them", maxParallelBuilds)
+		}
+		if v, old := c.tooOldToParallel(srv); old && *n > 1 {
+			return apitypes.Server{}, invalid("server %s runs dock %s, which builds one at a time; upgrade dock on it first", srv.Name, v)
+		}
+		settings.ParallelBuilds = int64(*n)
+		changes = append(changes, fmt.Sprintf("runs %d builds at once", *n))
 	}
 	if settings.BaseDomain != srv.BaseDomain {
 		changes = append(changes, fmt.Sprintf("base domain %q", settings.BaseDomain))
@@ -306,6 +317,9 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 		}
 		if settings.BaseDomain != srv.BaseDomain {
 			c.kickWildcards() // and the worker gets a wildcard for it
+		}
+		if settings.Builder && (!srv.Builder || settings.ParallelBuilds != srv.ParallelBuilds) {
+			c.configureBuilder(ctx, srv.ID)
 		}
 		if settings.Builder && !srv.Builder {
 			c.warmBuilder(ctx, srv.ID)
@@ -703,7 +717,7 @@ func (c *Core) toServer(r store.ListServerLoadsRow, usage bool, tunnels map[int6
 		DockerVersion: s.DockerVersion, BaseDomain: ing.baseDomain,
 		AcceptsProduction: s.AcceptsProduction, AcceptsNonProduction: s.AcceptsNonProduction,
 		BuildsProduction: s.BuildsProduction, BuildsNonProduction: s.BuildsNonProduction,
-		ScansProduction: s.ScansProduction, ScansNonProduction: s.ScansNonProduction,
+		ScansProduction: s.ScansProduction, ScansNonProduction: s.ScansNonProduction, ParallelBuilds: int(s.ParallelBuilds),
 		DisabledForPlacement: s.DisabledForPlacement, MemoryBytes: s.MemoryBytes, ReservedMemoryBytes: r.ReservedMb << 20,
 		Projects: int(r.Projects), Environments: int(r.Environments), ThroughTunnel: ing.listener,
 	}

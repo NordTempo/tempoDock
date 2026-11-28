@@ -489,6 +489,9 @@ func (n *Node) runtimeRoutes(mux *http.ServeMux, rt node.Runtime) {
 	h(opWarmBuilder, unary(func(ctx context.Context, _ empty) (empty, error) {
 		return empty{}, rt.WarmBuilder(ctx)
 	}))
+	h(opConfigureBuilder, unary(func(ctx context.Context, a builderSettings) (empty, error) {
+		return empty{}, rt.ConfigureBuilder(ctx, node.BuilderSettings(a))
+	}))
 	h(opEnsureSidecar, unary(func(ctx context.Context, a sidecarRequest) (empty, error) {
 		return empty{}, rt.EnsureSidecar(ctx, a.node())
 	}))

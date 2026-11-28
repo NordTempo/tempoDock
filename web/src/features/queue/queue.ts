@@ -49,7 +49,8 @@ export function withRelease(
     deploying: deploying.filter(keep).map(step),
     builders: builders.map((b) => ({
       ...b,
-      building: b.building && keep(b.building) ? step(b.building) : undefined,
+      running: (b.running ?? []).filter(keep).map(step),
+      building: undefined, // running is read; building is for older clients
       waiting: (b.waiting ?? []).filter(keep).map(step),
     })),
   };
@@ -59,7 +60,7 @@ export function withRelease(
 const queueItems = (queue: DeployQueue): QueueItem[] => [
   ...(queue.deploying ?? []),
   ...(queue.builders ?? []).flatMap((b) => [
-    ...(b.building ? [b.building] : []),
+    ...(b.running ?? []),
     ...(b.waiting ?? []),
   ]),
 ];
@@ -74,7 +75,7 @@ export function queueCount(queue: DeployQueue | undefined) {
   let waiting = 0;
   if (!queue) return { active, waiting };
   for (const b of queue.builders ?? []) {
-    if (b.building && !b.building.hidden) active++;
+    active += (b.running ?? []).filter((it) => !it.hidden).length;
     waiting += (b.waiting ?? []).filter((it) => !it.hidden).length;
   }
   for (const it of queue.deploying ?? []) {

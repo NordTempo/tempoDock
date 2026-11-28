@@ -335,7 +335,10 @@ func (o offlineRuntime) DiskUsage(context.Context, node.PruneImagesRequest) (nod
 func (o offlineRuntime) PruneBuildCache(context.Context, int64) (node.PruneResult, error) {
 	return node.PruneResult{}, o.err
 }
-func (o offlineRuntime) WarmBuilder(context.Context) error                        { return o.err }
+func (o offlineRuntime) WarmBuilder(context.Context) error { return o.err }
+func (o offlineRuntime) ConfigureBuilder(context.Context, node.BuilderSettings) error {
+	return o.err
+}
 func (o offlineRuntime) EnsureNetwork(context.Context, string, node.Labels) error { return o.err }
 func (o offlineRuntime) Resume(context.Context, string) error                     { return o.err }
 func (o offlineRuntime) OpenRequests(context.Context, []string) (int, error)      { return 0, o.err }

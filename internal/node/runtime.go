@@ -524,6 +524,19 @@ type Builder interface {
 	// set of them, so a call when they are fetched already returns at
 	// once. Core calls it for builders only; builds work without it.
 	WarmBuilder(ctx context.Context) error
+	// ConfigureBuilder applies the control plane's settings for this
+	// builder (its row in Dock's database): how many builds run at once.
+	// Core sends them when the server connects and when they change; a
+	// builder that never got them builds one at a time.
+	ConfigureBuilder(ctx context.Context, s BuilderSettings) error
+}
+
+// BuilderSettings are a builder's settings that live in Dock's database
+// rather than the server's config file.
+type BuilderSettings struct {
+	// Parallel is how many builds may run at once (at least 1), sharing
+	// the BuildKit container's memory and CPU caps.
+	Parallel int
 }
 
 // PruneImagesRequest says which images Containers.PruneImages may remove.

@@ -284,6 +284,8 @@ type Core struct {
 	deploys deployRuns
 	// builds is every builder's build slot and line (build_slots.go).
 	builds buildSlots
+	// configuring serializes configureBuilder per server.
+	configuring serverHolds
 	// uptime is the uptime checks' scheduler kick and state (uptime.go).
 	uptime uptimeState
 	// sleep holds the environments that sleep (sleep.go).
@@ -668,6 +670,7 @@ func (c *Core) Start(ctx context.Context) error {
 	c.startScans(ctx)
 	// A new builder, or one updated to other Railpack images, fetches
 	// them now rather than in its first build.
+	c.configureBuilder(ctx, c.localID)
 	c.warmBuilder(ctx, c.localID)
 	c.checkLocalFirewall(ctx)
 	// Mail queued before a stop goes now; with none the sender exits.

@@ -1055,6 +1055,7 @@ type Server struct {
 	BuildsNonProduction  bool
 	ScansProduction      bool
 	ScansNonProduction   bool
+	ParallelBuilds       int64
 }
 
 type ServerDrain struct {

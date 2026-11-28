@@ -109,8 +109,10 @@ const (
 	// adds exec: a shell in a running container (ADR 0111, ExecProtocol).
 	// 40 adds uploaded to apply-routes' certificates: the org's own (ADR
 	// 0112, UploadedCertProtocol), which a domain check accepts from a CA
-	// the server doesn't trust.
-	Protocol = 40
+	// the server doesn't trust. 41 adds configure-builder: settings for a
+	// builder kept in Dock's database, first how many builds run at once
+	// (ADR 0089 amendment 2026-11-28, ConfigureBuilderProtocol).
+	Protocol = 41
 	// MinProtocol is the oldest minor version this control plane drives.
 	// Older nodes stay connected for hello only (StatusIncompatible).
 	MinProtocol = 1
@@ -166,38 +168,39 @@ var (
 
 // Operations, served at POST /v1/<op>.
 const (
-	opHello         = "hello"
-	opPull          = "pull"
-	opHasImage      = "has-image"
-	opRemoveImage   = "remove-image"
-	opPruneImages   = "prune-images"
-	opPruneCache    = "prune-build-cache"
-	opEnsureNetwork = "ensure-network"
-	opRemoveNetwork = "remove-network" // protocol 3
-	opEnsureVolume  = "ensure-volume"
-	opRemoveVolume  = "remove-volume" // protocol 20
-	opStart         = "start"
-	opStop          = "stop"
-	opRestart       = "restart"
-	opRemove        = "remove"
-	opInspect       = "inspect"
-	opList          = "list"
-	opReleaseCtrs   = "release-containers"
-	opHealthCheck   = "health-check"
-	opLogs          = "logs"
-	opEvents        = "events"
-	opBuild         = "build"
-	opWarmBuilder   = "warm-builder"   // protocol 32
-	opEnsureSidecar = "ensure-sidecar" // protocol 33
-	opRemoveSidecar = "remove-sidecar" // protocol 33
-	opApplyRoutes   = "apply-routes"
-	opCheckDomain   = "check-domain"
-	opHostStats     = "host-stats"
-	opCtrStats      = "container-stats"
-	opDrainTraffic  = "drain-traffic" // protocol 6
-	opDiskUsage     = "disk-usage"    // protocol 7
-	opEnsureTunnel  = "ensure-tunnel" // protocol 8
-	opDial          = "dial"          // full duplex, raw bytes: see dial.go
+	opHello            = "hello"
+	opPull             = "pull"
+	opHasImage         = "has-image"
+	opRemoveImage      = "remove-image"
+	opPruneImages      = "prune-images"
+	opPruneCache       = "prune-build-cache"
+	opEnsureNetwork    = "ensure-network"
+	opRemoveNetwork    = "remove-network" // protocol 3
+	opEnsureVolume     = "ensure-volume"
+	opRemoveVolume     = "remove-volume" // protocol 20
+	opStart            = "start"
+	opStop             = "stop"
+	opRestart          = "restart"
+	opRemove           = "remove"
+	opInspect          = "inspect"
+	opList             = "list"
+	opReleaseCtrs      = "release-containers"
+	opHealthCheck      = "health-check"
+	opLogs             = "logs"
+	opEvents           = "events"
+	opBuild            = "build"
+	opWarmBuilder      = "warm-builder"      // protocol 32
+	opConfigureBuilder = "configure-builder" // protocol 41
+	opEnsureSidecar    = "ensure-sidecar"    // protocol 33
+	opRemoveSidecar    = "remove-sidecar"    // protocol 33
+	opApplyRoutes      = "apply-routes"
+	opCheckDomain      = "check-domain"
+	opHostStats        = "host-stats"
+	opCtrStats         = "container-stats"
+	opDrainTraffic     = "drain-traffic" // protocol 6
+	opDiskUsage        = "disk-usage"    // protocol 7
+	opEnsureTunnel     = "ensure-tunnel" // protocol 8
+	opDial             = "dial"          // full duplex, raw bytes: see dial.go
 	// Analytics (ADR 0037), protocol 10.
 	opSetAnalytics    = "set-analytics"
 	opTailSpool       = "tail-spool"

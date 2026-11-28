@@ -12,9 +12,9 @@ import (
 )
 
 // The deploy queue (ADR 0086, amended 2026-11-27): one place to see what
-// deploys wait for and run. Each builder builds one release at a time
-// (buildSlots); the view lists, per builder, the release in its slot and
-// the ones waiting in order, then the releases in flight that aren't at
+// deploys wait for and run. Each builder builds as many releases at once
+// as it has slots (buildSlots); the view lists, per builder, the releases
+// in its slots and the ones waiting in order, then the releases in flight that aren't at
 // a builder. It reads the in-flight releases in one query and the
 // servers in another, however many there are, and the builders' lines
 // from memory. Pages keep it live from deploy_queue and release events.
@@ -91,7 +91,8 @@ func (c *Core) deployQueue(ctx context.Context, a Actor, console bool) (apitypes
 	slices.SortFunc(order, func(x, y store.Server) int { return cmp.Compare(x.ID, y.ID) })
 	out := apitypes.DeployQueue{Builders: []apitypes.QueueBuilder{}, Deploying: []apitypes.QueueItem{}}
 	for i, s := range order {
-		b := apitypes.QueueBuilder{Label: "Builder " + strconv.Itoa(i+1), Builds: buildKinds(s), Waiting: []apitypes.QueueItem{}}
+		b := apitypes.QueueBuilder{Label: "Builder " + strconv.Itoa(i+1), Builds: buildKinds(s), Parallel: c.parallelBuilds(s),
+			Running: []apitypes.QueueItem{}, Waiting: []apitypes.QueueItem{}}
 		if console {
 			b.Name = s.Name
 		}
@@ -111,12 +112,18 @@ func (c *Core) deployQueue(ctx context.Context, a Actor, console bool) (apitypes
 		b := byID[p.server]
 		switch {
 		case at && b != nil && p.holding:
-			it := item(r, true)
-			b.Building = &it
+			b.Running = append(b.Running, item(r, true))
 		case at && b != nil:
 			lines[p.server] = append(lines[p.server], waiter{p.position, item(r, true)})
 		case console || r.OrgID == a.OrgID && a.canSee(r.OrgID, r.ProjectID, r.EnvironmentID):
 			out.Deploying = append(out.Deploying, item(r, false))
+		}
+	}
+	for i := range out.Builders {
+		b := &out.Builders[i]
+		slices.SortStableFunc(b.Running, func(x, y apitypes.QueueItem) int { return x.Since.Compare(y.Since) })
+		if len(b.Running) > 0 {
+			b.Building = &b.Running[0]
 		}
 	}
 	for id, line := range lines {
@@ -128,7 +135,7 @@ func (c *Core) deployQueue(ctx context.Context, a Actor, console bool) (apitypes
 	if !console {
 		// An org sees a builder only while one of its releases is there or
 		// someone else's is: what its next build would wait for.
-		out.Builders = slices.DeleteFunc(out.Builders, func(b apitypes.QueueBuilder) bool { return b.Building == nil && len(b.Waiting) == 0 })
+		out.Builders = slices.DeleteFunc(out.Builders, func(b apitypes.QueueBuilder) bool { return len(b.Running) == 0 && len(b.Waiting) == 0 })
 	}
 	return out, nil
 }

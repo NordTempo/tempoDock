@@ -110,7 +110,7 @@ const kinds: Record<QueueBuilder["builds"], string> = {
   none: "builds nothing now",
 };
 
-/** One builder: its build, then its line, others' runs folded to a count. */
+/** One builder: its builds, then its line, others' runs folded to a count. */
 function Builder({
   builder: b,
   console,
@@ -121,6 +121,7 @@ function Builder({
   now: number;
 }) {
   const line = b.waiting ?? [];
+  const running = b.running ?? [];
   // Others' releases in a row are one line: "2 releases of others".
   const groups: (QueueItem | number)[] = [];
   for (const it of line.slice(0, SHOWN)) {
@@ -134,30 +135,33 @@ function Builder({
     <section aria-label={b.name || b.label}>
       <h3 className="mt-4 mb-1 flex items-baseline gap-2">
         <span className="font-semibold">{b.name || b.label}</span>
-        <span className="text-xs text-mut">{kinds[b.builds]}</span>
+        <span className="text-xs text-mut">
+          {kinds[b.builds]}
+          {b.parallel > 1 && `, ${running.length} of ${b.parallel} at once`}
+        </span>
       </h3>
-      {b.building ? (
-        b.building.hidden ? (
-          <p className={rowClass}>
+      {running.length === 0 && <p className="py-1.5 text-mut">Idle</p>}
+      {running.map((it) =>
+        it.hidden ? (
+          // Others' releases have no name: when they joined keys them.
+          <p key={`others-${it.queued_at}-${it.since}`} className={rowClass}>
             <span aria-hidden className="pt-[7px]">
               <Dot />
             </span>
             <span className="col-span-2 text-mut">
-              Building a release of others, {elapsed(b.building.since, now)}
+              Building a release of others, {elapsed(it.since, now)}
             </span>
           </p>
         ) : (
           <Row
-            key={key(b.building)}
-            item={b.building}
+            key={key(it)}
+            item={it}
             mark={<Dot />}
             console={console}
             now={now}
             building
           />
-        )
-      ) : (
-        <p className="py-1.5 text-mut">Idle</p>
+        ),
       )}
       {groups.map((g) => {
         if (typeof g === "number") {

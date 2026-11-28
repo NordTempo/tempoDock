@@ -68,13 +68,21 @@ UPDATE servers SET last_seen_at = sqlc.arg(now), disconnect_reason = sqlc.arg(re
 
 -- name: UpdateServerSettings :one
 -- The control plane's own settings for a server (`dock server update`):
--- its base domain, whether it builds and for which kinds, which kinds it
--- scans, and whether it serves through its tunnel.
+-- its base domain, whether it builds and for which kinds, how many builds
+-- it runs at once, which kinds it scans, and whether it serves through
+-- its tunnel.
 UPDATE servers SET base_domain = sqlc.arg(base_domain), builder = sqlc.arg(builder),
     through_tunnel = sqlc.arg(through_tunnel),
     builds_production = sqlc.arg(builds_production), builds_non_production = sqlc.arg(builds_non_production),
-    scans_production = sqlc.arg(scans_production), scans_non_production = sqlc.arg(scans_non_production)
+    scans_production = sqlc.arg(scans_production), scans_non_production = sqlc.arg(scans_non_production),
+    parallel_builds = sqlc.arg(parallel_builds)
 WHERE id = +sqlc.arg(id)
+RETURNING *;
+
+-- name: SetServerBaseDomain :one
+-- Sets only a server's base domain, for a node that brings one when it
+-- joins: the rest of its settings stay as the control plane has them.
+UPDATE servers SET base_domain = sqlc.arg(base_domain) WHERE id = +sqlc.arg(id)
 RETURNING *;
 
 -- name: RevokeServer :one

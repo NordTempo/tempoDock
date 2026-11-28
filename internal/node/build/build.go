@@ -115,7 +115,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// Builder builds images in the capped BuildKit container, one at a time.
+// Builder builds images in the capped BuildKit container, as many at
+// once as ConfigureBuilder allows (one until then).
 type Builder struct {
 	// Network is the Docker network the BuildKit container (and so every
 	// build step) runs on. Empty means Docker's default bridge. The network
@@ -139,9 +140,13 @@ type Builder struct {
 	docker  *client.Client
 	cfg     config.BuildKit
 	workDir string
-	sem     chan struct{}
+	gate    *gate      // how many builds run at once
 	warmMu  sync.Mutex // one WarmBuilder at a time
-	idle    idler      // stops the container once nothing uses it
+	// daemon makes ensureDaemon one at a time (a one-slot semaphore, so
+	// a canceled build stops waiting): builds side by side, a warm-up and
+	// a prune would otherwise create or start the container together.
+	daemon chan struct{}
+	idle   idler // stops the container once nothing uses it
 	// name and cacheVolume are the BuildKit container and its cache volume:
 	// ContainerName and CacheVolume, except in tests.
 	name, cacheVolume string
@@ -154,7 +159,7 @@ var _ node.Builder = (*Builder)(nil)
 // disk (not a tmpfs /tmp) since contexts can be large.
 func New(docker *client.Client, cfg config.BuildKit, workDir string) *Builder {
 	b := &Builder{
-		docker: docker, cfg: cfg, workDir: workDir, sem: make(chan struct{}, 1),
+		docker: docker, cfg: cfg, workDir: workDir, gate: newGate(), daemon: make(chan struct{}, 1),
 		name: ContainerName, cacheVolume: CacheVolume,
 	}
 	b.idle = idler{after: idleStop, stop: b.stopIdle}
@@ -192,19 +197,12 @@ func (b *Builder) Build(ctx context.Context, req node.BuildRequest) (node.Built,
 		return node.Built{}, fmt.Errorf("unpack source: %w", err)
 	}
 
-	select {
-	case b.sem <- struct{}{}:
-	default:
-		_, _ = fmt.Fprintln(logs, "waiting for another build to finish")
-		select {
-		case b.sem <- struct{}{}:
-		case <-ctx.Done():
-			return node.Built{}, ctx.Err()
-		}
+	alone, err := b.gate.acquire(ctx, func() { _, _ = fmt.Fprintln(logs, "waiting for another build to finish") })
+	if err != nil {
+		return node.Built{}, err
 	}
 	defer func() {
-		<-b.sem
-		if len(b.sem) == 0 {
+		if b.gate.release() {
 			releaseMemory()
 		}
 	}()
@@ -224,7 +222,9 @@ func (b *Builder) Build(ctx context.Context, req node.BuildRequest) (node.Built,
 	started := time.Now()
 	froms := map[string]string{} // image -> digest, from FROM steps
 	var push *relayPush
-	if req.Push != nil {
+	// Only a build that runs alone pushes through the relay: a step of a
+	// build beside it could reach the relay while it is open (gate.go).
+	if req.Push != nil && alone {
 		if host := b.relayHost(req.Push); host != "" {
 			push = &relayPush{PushTarget: req.Push, host: host}
 		}

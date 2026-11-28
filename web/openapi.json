@@ -13721,6 +13721,19 @@
             "description": "The server's name; operators only",
             "type": "string"
           },
+          "parallel": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "running": {
+            "items": {
+              "$ref": "#/components/schemas/QueueItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "waiting": {
             "items": {
               "$ref": "#/components/schemas/QueueItem"
@@ -13734,6 +13747,8 @@
         "required": [
           "label",
           "builds",
+          "parallel",
+          "running",
           "waiting"
         ],
         "type": "object"
@@ -15600,6 +15615,10 @@
           "name": {
             "type": "string"
           },
+          "parallel_builds": {
+            "format": "int64",
+            "type": "integer"
+          },
           "projects": {
             "description": "Projects with environments placed here",
             "format": "int64",
@@ -15677,6 +15696,7 @@
           "builds_non_production",
           "scans_production",
           "scans_non_production",
+          "parallel_builds",
           "memory_bytes",
           "reserved_memory_bytes",
           "projects",
@@ -20951,6 +20971,12 @@
             "maxLength": 32,
             "minLength": 1,
             "type": "string"
+          },
+          "parallel_builds": {
+            "format": "int64",
+            "maximum": 16,
+            "minimum": 1,
+            "type": "integer"
           },
           "scans_non_production": {
             "type": "boolean"
