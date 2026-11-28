@@ -36,6 +36,7 @@ export const topicIds = [
   "access",
   "organizations",
   "servers",
+  "builders",
   "cli",
   "agents",
 ] as const;
@@ -896,6 +897,37 @@ export const topics: Record<TopicId, Topic> = {
     guide: "install",
     words:
       "server node placement drain update operator console security ssh firewall",
+    operator: true,
+  },
+
+  builders: {
+    title: "Builders",
+    group: "Organization",
+    what: "The servers that build images from source, their caps and what they build.",
+    do: [
+      {
+        what: "List builders",
+        cli: "dock builder list",
+        at: { console: true },
+      },
+      { what: "Make a server a builder", cli: "dock builder add homelab" },
+      {
+        what: "Build three at once",
+        cli: "dock builder update homelab --parallel 3 --memory 6144",
+      },
+      {
+        what: "Build only one org's production",
+        cli: "dock builder update edge-2 --builds production --only shop",
+      },
+    ],
+    watch: [
+      "Builds at once share the builder's memory: keep each above about 1 GB.",
+      "Production builds get production's secrets: let only servers you trust build them.",
+      "Without the registry, builds run where the app runs.",
+    ],
+    related: ["servers", "deploying"],
+    guide: "deploying",
+    words: "builder buildkit build parallel memory cpu timeout previews scans",
     operator: true,
   },
 

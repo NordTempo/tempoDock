@@ -531,8 +531,11 @@ func (c *Core) registerLocalServer(ctx context.Context) error {
 		srv, err = c.createLocalServer(ctx, now)
 	} else if err == nil {
 		srv, err = c.store.TouchLocalServer(ctx, store.TouchLocalServerParams{
-			Builder: c.cfg.BuildKit.Enabled, LastSeenAt: &now, Version: version.Version, ID: srv.ID,
+			LastSeenAt: &now, Version: version.Version, ID: srv.ID,
 		})
+	}
+	if err == nil {
+		srv, err = c.adoptLocalBuildCaps(ctx, srv)
 	}
 	if err != nil {
 		return fmt.Errorf("register local server: %w", err)

@@ -144,8 +144,25 @@ func (p *pool) withRegistry(reg Registry) {
 	}
 	p.nodes.add(lab, p.rts[lab], remote.Hello{Facts: remote.Facts{Ingress: remote.IngressDirect, Builder: true}})
 	p.opts.Registry = reg
-	p.opts.Config.BuildKit.Enabled = false // cp doesn't build
+	p.cpBuilds(false)
 	p.restart()
+}
+
+// cpBuilds sets whether the control plane's own server builds: Dock's
+// setting, not its config file's (ADR 0113).
+func (p *pool) cpBuilds(on bool) {
+	p.t.Helper()
+	cp, err := p.store.GetLocalServer(p.ctx)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if _, err := p.store.UpdateBuilderSettings(p.ctx, store.UpdateBuilderSettingsParams{
+		Builder: on, BuildsProduction: cp.BuildsProduction, BuildsNonProduction: cp.BuildsNonProduction, BuildsPreviews: cp.BuildsPreviews,
+		ScansProduction: cp.ScansProduction, ScansNonProduction: cp.ScansNonProduction, ParallelBuilds: cp.ParallelBuilds,
+		BuildMemoryMb: cp.BuildMemoryMb, BuildCpus: cp.BuildCpus, BuildTimeoutMinutes: cp.BuildTimeoutMinutes, ID: cp.ID,
+	}); err != nil {
+		p.t.Fatal(err)
+	}
 }
 
 func (p *pool) createService(env, name string, req apitypes.CreateServiceRequest) ServiceRef {
@@ -610,7 +627,7 @@ func TestProductionBuildsOnlyWhereAllowed(t *testing.T) {
 func TestControlPlaneBuildsLast(t *testing.T) {
 	p, lab := labPool(t)
 	p.withRegistry(&fakeRegistry{})
-	p.opts.Config.BuildKit.Enabled = true // cp builds too
+	p.cpBuilds(true) // cp builds too
 	p.restart()
 	p.buildsProduction("homelab")
 	web := p.createService("production", "web", apitypes.CreateServiceRequest{})
@@ -997,7 +1014,7 @@ func TestNodeInstallCommandPinsRelease(t *testing.T) {
 func TestControlPlaneScansLast(t *testing.T) {
 	p, _ := labPool(t)
 	p.withRegistry(&fakeRegistry{})
-	p.opts.Config.BuildKit.Enabled = true
+	p.cpBuilds(true)
 	p.restart()
 	// homelab scans only non-production: cp still scans production.
 	if got, _, _ := p.c.scanBuilders(p.ctx); len(got) != 2 || !got[0].Local || got[0].ScansNonProduction || !got[0].ScansProduction {
@@ -1019,7 +1036,7 @@ func TestControlPlaneScansLast(t *testing.T) {
 func TestScansApartFromBuilds(t *testing.T) {
 	p, _ := labPool(t)
 	p.withRegistry(&fakeRegistry{})
-	p.opts.Config.BuildKit.Enabled = true
+	p.cpBuilds(true)
 	p.restart()
 	cp, err := p.store.GetLocalServer(p.ctx)
 	if err != nil {
@@ -1073,7 +1090,7 @@ func (p *pool) scannerNames() []string {
 // plane keeps scanning its own though homelab builds every kind too.
 func TestControlPlaneScansItsOwnWithoutRegistry(t *testing.T) {
 	p, _ := labPool(t)
-	p.opts.Config.BuildKit.Enabled = true
+	p.cpBuilds(true)
 	p.restart()
 	on := true
 	if _, err := p.c.UpdateServer(p.ctx, testSystem, "homelab", apitypes.UpdateServerRequest{Builder: &on, ScansProduction: &on, ScansNonProduction: &on}); err != nil {

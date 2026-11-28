@@ -1317,6 +1317,8 @@ type Server struct {
 	// production build gets the environment's variables.
 	BuildsProduction    bool `json:"builds_production"`
 	BuildsNonProduction bool `json:"builds_non_production"`
+	// BuildsPreviews: it builds previews' images (ADR 0113).
+	BuildsPreviews bool `json:"builds_previews"`
 	// ScansProduction and ScansNonProduction say which kinds' images a
 	// builder scans for vulnerabilities, apart from which it builds:
 	// each scanner keeps a database of gigabytes.

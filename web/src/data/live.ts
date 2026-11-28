@@ -786,6 +786,12 @@ function invalidateForAudit(
   // Registry credentials (features/org/data.ts), set from the CLI too.
   if (audit.action.startsWith("org.registry_credential"))
     invalidate(["org", "registry-credentials"]);
+  // A builder added, changed or removed (ADR 0113, the CLI too): the
+  // Builders page and the servers, whose rows say what they build.
+  if (kind === "builder") {
+    invalidate(["builders"]);
+    invalidate(keys.servers);
+  }
   // Channels added, removed or alerts resolved (from the CLI too).
   if (kind === "alert") invalidate(["alerts"]);
   // The outside heartbeat set, removed or tested (ADR 0097).

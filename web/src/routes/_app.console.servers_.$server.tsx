@@ -10,6 +10,7 @@ import type {
   ServerUsage,
   StatsRange,
 } from "../data/types";
+import { BuilderLine } from "../features/builders/BuilderLine";
 import { DiskBreakdown, DiskSummary } from "../features/servers/DiskBreakdown";
 import { DrainSection } from "../features/servers/DrainSection";
 import { drainQuery } from "../features/servers/drain";
@@ -112,8 +113,7 @@ function ServerPage() {
   const detail = useServer(name);
   const { server } = detail;
   const live = useLiveServer(name);
-  const { accepts, placement, builder, parallel, scans, confirm, error } =
-    useServerSwitches(server);
+  const { accepts, placement, confirm, error } = useServerSwitches(server);
   const [renaming, setRenaming] = useState(false);
   // The rows opened by hand; Drain opens from the bar's button too.
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
@@ -234,9 +234,7 @@ function ServerPage() {
                 <span className="text-mut">Accepts</span> {accepts}
               </span>
               {placement}
-              {builder}
-              {parallel}
-              {scans}
+              <BuilderLine server={server} />
             </div>
             {confirm}
             <ErrorText error={error} />

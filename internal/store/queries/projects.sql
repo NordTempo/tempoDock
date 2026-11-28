@@ -7,7 +7,9 @@ VALUES (sqlc.arg(name), sqlc.arg(accepts_production), sqlc.arg(accepts_non_produ
 RETURNING *;
 
 -- name: TouchLocalServer :one
-UPDATE servers SET builder = ?, status = 'online', last_seen_at = ?, version = ? WHERE id = +?
+-- Marks the control plane's own server online at start. Whether it
+-- builds is Dock's setting (ADR 0113), not its config file's.
+UPDATE servers SET status = 'online', last_seen_at = ?, version = ? WHERE id = +?
 RETURNING *;
 
 -- name: GetLocalServer :one

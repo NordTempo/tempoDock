@@ -1,0 +1,328 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/store"
+)
+
+// Builders set from Dock (ADR 0113): the console's Builders page and
+// `dock builder`. A builder is a server with builder set; its caps, build
+// timeout, parallel builds, kinds, limit to orgs or projects and scans
+// are its row in Dock's database, sent to it over the node link
+// (configureBuilder). Servers' names are the platform's (ADR 0027), so
+// every operation here is a platform one.
+
+// builderStatusTimeout bounds asking each builder for BuildKit's state
+// when the Builders page lists them; one that doesn't answer is unknown.
+const builderStatusTimeout = 3 * time.Second
+
+// ListBuilders lists the builders with BuildKit's state on each, asked of
+// them side by side. Platform viewers and operators.
+func (c *Core) ListBuilders(ctx context.Context, a Actor) (apitypes.Builders, error) {
+	if err := a.requirePlatform(PlatformView, "listing servers"); err != nil {
+		return apitypes.Builders{}, err
+	}
+	servers, err := c.store.ListServers(ctx)
+	if err != nil {
+		return apitypes.Builders{}, err
+	}
+	scopes, err := c.loadBuildScopes(ctx)
+	if err != nil {
+		return apitypes.Builders{}, err
+	}
+	var builders []store.Server
+	for _, s := range servers {
+		if s.Builder && s.RevokedAt == nil {
+			builders = append(builders, s)
+		}
+	}
+	type answer struct {
+		st node.BuilderStatus
+		ok bool
+	}
+	answers := make([]answer, len(builders))
+	fanOut(ctx, len(builders), builderStatusTimeout, func(ctx context.Context, i int) {
+		if rt := c.connected(builders[i].ID); rt != nil {
+			st, err := rt.BuilderStatus(ctx)
+			answers[i] = answer{st, err == nil}
+		}
+	})
+	out := apitypes.Builders{Registry: c.reg != nil, Builders: make([]apitypes.Builder, 0, len(builders))}
+	for i, s := range builders {
+		b := toBuilder(s, scopes[s.ID], c.serverStatus(s))
+		b.Parallel = c.parallelBuilds(s)
+		if an := answers[i]; an.ok {
+			b.BuildKit = apitypes.BuildKitStopped
+			if an.st.Running {
+				b.BuildKit = apitypes.BuildKitRunning
+			}
+			b.EffectiveCPUs, b.Cores, b.Pending = an.st.CPUs, an.st.Cores, an.st.Pending
+		}
+		out.Builders = append(out.Builders, b)
+	}
+	return out, nil
+}
+
+// toBuilder converts a builder's row and its limits.
+func toBuilder(s store.Server, limits []store.ListBuilderScopesRow, status apitypes.ServerStatus) apitypes.Builder {
+	only := make([]apitypes.BuilderScope, 0, len(limits))
+	for _, l := range limits {
+		only = append(only, apitypes.BuilderScope{Org: l.Org, Project: l.Project})
+	}
+	return apitypes.Builder{
+		Server: s.Name, Local: s.Local, Status: status, BuildKit: apitypes.BuildKitUnknown,
+		MemoryMB: int(s.BuildMemoryMb), CPUs: s.BuildCpus, MemoryBytes: s.MemoryBytes,
+		Parallel: max(int(s.ParallelBuilds), 1), TimeoutMinutes: int(s.BuildTimeoutMinutes),
+		BuildsProduction: s.BuildsProduction, BuildsNonProduction: s.BuildsNonProduction, BuildsPreviews: s.BuildsPreviews,
+		Only: only, ScansProduction: s.ScansProduction, ScansNonProduction: s.ScansNonProduction, FromFile: s.BuildFromFile,
+	}
+}
+
+// AddBuilder makes a server a builder: Dock turns building on there, with
+// req's settings, and memory sized from the server when unset (and not
+// kept from when it built before). Operators.
+func (c *Core) AddBuilder(ctx context.Context, a Actor, req apitypes.AddBuilderRequest) (apitypes.Builder, error) {
+	if err := a.requirePlatform(ServersManage, "managing servers"); err != nil {
+		return apitypes.Builder{}, err
+	}
+	srv, err := c.loadServer(ctx, req.Server)
+	if err != nil {
+		return apitypes.Builder{}, err
+	}
+	switch {
+	case srv.Builder:
+		return apitypes.Builder{}, conflict("server %s is a builder already; change it with `dock builder update %s`", srv.Name, srv.Name)
+	case srv.RevokedAt != nil:
+		return apitypes.Builder{}, invalid("server %s is revoked; join it again before it builds", srv.Name)
+	}
+	if !srv.Local && c.nodes != nil {
+		if st := c.nodes.State(srv.ID); st.Hello.Protocol > 0 && !st.Hello.Builder {
+			return apitypes.Builder{}, invalid("server %s runs dock %s, whose config file turns building off ([buildkit] enabled = false); upgrade dock on it, and Dock decides from then on", srv.Name, st.Hello.Version)
+		}
+	}
+	u := req.UpdateBuilderRequest
+	if u.MemoryMB == nil && srv.BuildFromFile {
+		mb := sizedBuildMemory(srv.MemoryBytes)
+		u.MemoryMB = &mb
+	}
+	if u.BuildsProduction == nil && u.BuildsNonProduction == nil && u.BuildsPreviews == nil {
+		on := true
+		u.BuildsProduction, u.BuildsNonProduction, u.BuildsPreviews = &on, &on, &on
+	}
+	return c.setBuilder(ctx, a, srv, true, u, "builder.add")
+}
+
+// sizedBuildMemory is a new builder's memory cap from its server's: a
+// quarter, 2 to 8 GB, in 512 MB steps (2 GB when it hasn't reported it).
+func sizedBuildMemory(serverBytes int64) int {
+	mb := int(serverBytes>>20) / 4 / 512 * 512
+	return min(max(mb, 2048), 8192)
+}
+
+// UpdateBuilder changes a builder's settings. Operators.
+func (c *Core) UpdateBuilder(ctx context.Context, a Actor, name string, req apitypes.UpdateBuilderRequest) (apitypes.Builder, error) {
+	if err := a.requirePlatform(ServersManage, "managing servers"); err != nil {
+		return apitypes.Builder{}, err
+	}
+	srv, err := c.loadServer(ctx, name)
+	if err != nil {
+		return apitypes.Builder{}, err
+	}
+	if !srv.Builder {
+		return apitypes.Builder{}, invalid("server %s isn't a builder; add it with `dock builder add %s`", srv.Name, srv.Name)
+	}
+	return c.setBuilder(ctx, a, srv, true, req, "builder.update")
+}
+
+// RemoveBuilder stops a server building: builds running there finish,
+// new ones go to other builders. Its settings stay for if it builds
+// again. Operators.
+func (c *Core) RemoveBuilder(ctx context.Context, a Actor, name string) error {
+	if err := a.requirePlatform(ServersManage, "managing servers"); err != nil {
+		return err
+	}
+	srv, err := c.loadServer(ctx, name)
+	if err != nil {
+		return err
+	}
+	if !srv.Builder {
+		return nil
+	}
+	_, err = c.setBuilder(ctx, a, srv, false, apitypes.UpdateBuilderRequest{}, "builder.remove")
+	return err
+}
+
+// setBuilder validates and writes srv's builder settings with req applied,
+// records them, and tells the server and the queues (builderChanged).
+func (c *Core) setBuilder(ctx context.Context, a Actor, srv store.Server, builder bool, req apitypes.UpdateBuilderRequest, action string) (apitypes.Builder, error) {
+	p := store.UpdateBuilderSettingsParams{
+		Builder: builder, BuildsProduction: srv.BuildsProduction, BuildsNonProduction: srv.BuildsNonProduction,
+		BuildsPreviews: srv.BuildsPreviews, ScansProduction: srv.ScansProduction, ScansNonProduction: srv.ScansNonProduction,
+		ParallelBuilds: max(srv.ParallelBuilds, 1), BuildMemoryMb: srv.BuildMemoryMb, BuildCpus: srv.BuildCpus,
+		BuildTimeoutMinutes: srv.BuildTimeoutMinutes, ID: srv.ID,
+	}
+	var changes []string
+	if builder != srv.Builder {
+		changes = append(changes, map[bool]string{true: "builds", false: "no longer builds"}[builder])
+	}
+	flag := func(field *bool, to *bool, what string) {
+		if to != nil && *to != *field {
+			*field = *to
+			changes = append(changes, map[bool]string{true: "builds ", false: "no longer builds "}[*to]+what)
+		}
+	}
+	flag(&p.BuildsProduction, req.BuildsProduction, "production")
+	flag(&p.BuildsNonProduction, req.BuildsNonProduction, "non-production")
+	flag(&p.BuildsPreviews, req.BuildsPreviews, "previews")
+	if builder && !p.BuildsProduction && !p.BuildsNonProduction && !p.BuildsPreviews {
+		return apitypes.Builder{}, invalid("a builder builds production, non-production or previews; to build nothing on %s, remove it with `dock builder remove %s`", srv.Name, srv.Name)
+	}
+	scan := func(field *bool, to *bool, what string) {
+		if to != nil && *to != *field {
+			*field = *to
+			changes = append(changes, map[bool]string{true: "scans ", false: "no longer scans "}[*to]+what)
+		}
+	}
+	scan(&p.ScansProduction, req.ScansProduction, "production")
+	scan(&p.ScansNonProduction, req.ScansNonProduction, "non-production")
+	if n := req.MemoryMB; n != nil && int64(*n) != p.BuildMemoryMb {
+		if *n < 512 {
+			return apitypes.Builder{}, invalid("a builder needs at least 512 MB; most builds want 1 GB or more each")
+		}
+		p.BuildMemoryMb = int64(*n)
+		changes = append(changes, fmt.Sprintf("memory %d MB", *n))
+	}
+	if n := req.CPUs; n != nil && *n != p.BuildCpus {
+		if *n < 0 {
+			return apitypes.Builder{}, invalid("CPUs can't be negative; 0 is half the server's cores, at least two")
+		}
+		p.BuildCpus = *n
+		changes = append(changes, fmt.Sprintf("%g CPUs", *n))
+	}
+	if n := req.Parallel; n != nil && int64(*n) != p.ParallelBuilds {
+		if *n < 1 || *n > maxParallelBuilds {
+			return apitypes.Builder{}, invalid("parallel builds go from 1 to %d; they share the builder's memory, so raise its memory with them", maxParallelBuilds)
+		}
+		if v, old := c.tooOldToParallel(srv); old && *n > 1 {
+			return apitypes.Builder{}, invalid("server %s runs dock %s, which builds one at a time; upgrade dock on it first", srv.Name, v)
+		}
+		p.ParallelBuilds = int64(*n)
+		changes = append(changes, fmt.Sprintf("runs %d builds at once", *n))
+	}
+	if n := req.TimeoutMinutes; n != nil && int64(*n) != p.BuildTimeoutMinutes {
+		if *n < 1 {
+			return apitypes.Builder{}, invalid("a build timeout is at least a minute")
+		}
+		p.BuildTimeoutMinutes = int64(*n)
+		changes = append(changes, fmt.Sprintf("build timeout %d min", *n))
+	}
+	var limits []store.AddBuilderScopeParams
+	var names []string
+	if req.Only != nil {
+		for _, sc := range *req.Only {
+			l, err := c.builderScope(ctx, srv.ID, sc)
+			if err != nil {
+				return apitypes.Builder{}, err
+			}
+			limits = append(limits, l)
+			names = append(names, strings.TrimSuffix(sc.Org+"/"+sc.Project, "/"))
+		}
+		if len(names) == 0 {
+			changes = append(changes, "builds for every org")
+		} else {
+			changes = append(changes, "builds only for "+strings.Join(names, ", "))
+		}
+	}
+	if len(changes) == 0 && !srv.BuildFromFile {
+		return c.builderOf(ctx, srv)
+	}
+	var next store.Server
+	err := c.store.Tx(ctx, func(q *store.Queries) error {
+		var err error
+		if next, err = q.UpdateBuilderSettings(ctx, p); err != nil {
+			return err
+		}
+		if req.Only == nil {
+			return nil
+		}
+		if err := q.DeleteBuilderScopes(ctx, srv.ID); err != nil {
+			return err
+		}
+		for i, l := range limits {
+			if err := q.AddBuilderScope(ctx, l); err != nil {
+				if store.IsUnique(err) {
+					return invalid("%s is in the list twice", names[i])
+				}
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return apitypes.Builder{}, err
+	}
+	if len(changes) > 0 {
+		c.audit(ctx, a.platform(), action, nil, nil, "server "+srv.Name, fmt.Sprintf("server %s %s", srv.Name, strings.Join(changes, ", ")))
+	}
+	c.publishServer(ctx, srv.ID)
+	c.builderChanged(ctx, srv, next)
+	return c.builderOf(ctx, next)
+}
+
+// builderScope resolves one org or org/project of a builder's limit.
+func (c *Core) builderScope(ctx context.Context, server int64, sc apitypes.BuilderScope) (store.AddBuilderScopeParams, error) {
+	o, err := c.orgBySlug(ctx, sc.Org)
+	if store.IsNotFound(err) {
+		return store.AddBuilderScopeParams{}, notFound("no org %s; see `dock org list`", sc.Org)
+	}
+	if err != nil {
+		return store.AddBuilderScopeParams{}, err
+	}
+	out := store.AddBuilderScopeParams{ServerID: server, OrgID: o.ID}
+	if sc.Project != "" {
+		p, err := c.store.GetProjectByName(ctx, store.GetProjectByNameParams{OrgID: o.ID, Name: sc.Project})
+		if store.IsNotFound(err) {
+			return out, notFound("no project %s in org %s", sc.Project, o.Slug)
+		}
+		if err != nil {
+			return out, err
+		}
+		out.ProjectID = &p.ID
+	}
+	return out, nil
+}
+
+// builderOf is srv as a builder, without asking it for BuildKit's state.
+func (c *Core) builderOf(ctx context.Context, srv store.Server) (apitypes.Builder, error) {
+	scopes, err := c.loadBuildScopes(ctx)
+	if err != nil {
+		return apitypes.Builder{}, err
+	}
+	b := toBuilder(srv, scopes[srv.ID], c.serverStatus(srv))
+	b.Parallel = c.parallelBuilds(srv)
+	return b, nil
+}
+
+// builderChanged follows a change to whether srv builds, what, and how:
+// the server gets its settings and slots, a new builder fetches what
+// builds need, and queued scans may have a scanner now, or another one.
+func (c *Core) builderChanged(ctx context.Context, before, after store.Server) {
+	if after.Builder {
+		c.configureBuilder(ctx, after.ID)
+	}
+	if after.Builder && !before.Builder {
+		c.warmBuilder(ctx, after.ID)
+	}
+	if after.Builder != before.Builder || after.ScansProduction != before.ScansProduction || after.ScansNonProduction != before.ScansNonProduction {
+		if err := c.store.UnparkImageScans(ctx); err != nil {
+			c.log.Warn("make queued scans due", "err", err)
+		}
+		c.kickScans()
+	}
+}

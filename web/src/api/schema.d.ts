@@ -916,6 +916,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/builders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List builders
+         * @description The servers that build images, with BuildKit's state on each, its caps, parallel builds, build timeout, what it builds and scans, and whether images can move between servers (the registry). Operators only.
+         */
+        get: operations["list-builders"];
+        put?: never;
+        /**
+         * Add a builder
+         * @description Makes a server a builder: Dock turns building on there. Unset, it builds every kind for every org, one at a time, with memory sized from the server. Operators only.
+         */
+        post: operations["add-builder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builders/{server}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a builder
+         * @description Stops a server building: builds running there finish, new ones go to other builders. Its settings stay for if it builds again. Operators only.
+         */
+        delete: operations["remove-builder"];
+        options?: never;
+        head?: never;
+        /**
+         * Update a builder
+         * @description Changes a builder's memory and CPU caps, parallel builds, build timeout, the kinds it builds, its limit to orgs or projects, and what it scans. New caps take effect when no build runs there. Operators only.
+         */
+        patch: operations["update-builder"];
+        trace?: never;
+    };
     "/api/v1/cloudflare": {
         parameters: {
             query?: never;
@@ -7527,6 +7575,23 @@ export interface components {
             /** @enum {string} */
             role: "read" | "deploy" | "admin";
         };
+        AddBuilderRequest: {
+            builds_non_production?: boolean;
+            builds_previews?: boolean;
+            builds_production?: boolean;
+            /** Format: double */
+            cpus?: number;
+            /** Format: int64 */
+            memory_mb?: number;
+            only?: components["schemas"]["BuilderScope"][];
+            /** Format: int64 */
+            parallel?: number;
+            scans_non_production?: boolean;
+            scans_production?: boolean;
+            server: string;
+            /** Format: int64 */
+            timeout_minutes?: number;
+        };
         AddCertificateRequest: {
             chain: string;
             domain?: string;
@@ -8088,6 +8153,44 @@ export interface components {
              */
             seq: number;
             text: string;
+        };
+        Builder: {
+            /** @enum {string} */
+            buildkit: "running" | "stopped" | "unknown";
+            builds_non_production: boolean;
+            builds_previews: boolean;
+            builds_production: boolean;
+            /** Format: int64 */
+            cores?: number;
+            /** Format: double */
+            cpus: number;
+            /** Format: double */
+            effective_cpus?: number;
+            from_file?: boolean;
+            /** @description The control plane's own server, which builds last */
+            local?: boolean;
+            /** Format: int64 */
+            memory_bytes: number;
+            /** Format: int64 */
+            memory_mb: number;
+            only: components["schemas"]["BuilderScope"][] | null;
+            /** Format: int64 */
+            parallel: number;
+            pending?: boolean;
+            scans_non_production: boolean;
+            scans_production: boolean;
+            server: string;
+            status: string;
+            /** Format: int64 */
+            timeout_minutes: number;
+        };
+        BuilderScope: {
+            org: string;
+            project?: string;
+        };
+        Builders: {
+            builders: components["schemas"]["Builder"][] | null;
+            registry: boolean;
         };
         CLILogin: {
             client_name: string;
@@ -11922,6 +12025,7 @@ export interface components {
             /** @description Source builds may run here */
             builder: boolean;
             builds_non_production: boolean;
+            builds_previews: boolean;
             builds_production: boolean;
             /** Format: date-time */
             connected_at?: string;
@@ -13448,6 +13552,22 @@ export interface components {
             enabled?: boolean;
             /** Format: int64 */
             hour?: number;
+        };
+        UpdateBuilderRequest: {
+            builds_non_production?: boolean;
+            builds_previews?: boolean;
+            builds_production?: boolean;
+            /** Format: double */
+            cpus?: number;
+            /** Format: int64 */
+            memory_mb?: number;
+            only?: components["schemas"]["BuilderScope"][];
+            /** Format: int64 */
+            parallel?: number;
+            scans_non_production?: boolean;
+            scans_production?: boolean;
+            /** Format: int64 */
+            timeout_minutes?: number;
         };
         UpdateCloudflareRedirectRequest: {
             keep_path?: boolean;
@@ -18537,6 +18657,380 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-builders": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Builders"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "add-builder": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddBuilderRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Builder"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "remove-builder": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Server name */
+                server: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "update-builder": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Server name */
+                server: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBuilderRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Builder"];
                 };
             };
             /** @description Bad Request */

@@ -27,7 +27,7 @@ line means a later record added to it without changing what it decided.
 | [0011](0011-stateful-services-and-databases.md) | Stateful services and databases | superseded in part by [0047](0047-volume-snapshots.md) |
 | [0012](0012-name-tempo-dock.md) | Name: Tempo Dock, CLI `dock` | accepted |
 | [0013](0013-homelab-ingress-cloudflare-tunnel.md) | Homelab ingress through Cloudflare Tunnel | superseded in part by [0036](0036-cloudflare-api.md) |
-| [0014](0014-node-protocol.md) | Node protocol | accepted |
+| [0014](0014-node-protocol.md) | Node protocol | accepted; amended by [0113](0113-builders-set-from-dock.md) (builder settings from Dock) |
 | [0015](0015-server-pools-and-placement.md) | Server pools, placement and the admin dashboard | superseded in part by [0025](0025-platform-console.md), [0053](0053-moving-environments.md) |
 | [0016](0016-database-panel.md) | Database panel | superseded in part by [0023](0023-connect-tunnels.md), [0024](0024-tempobase-standalone.md) |
 | [0017](0017-mcp-endpoint.md) | MCP endpoint | accepted |
@@ -102,7 +102,7 @@ line means a later record added to it without changing what it decided.
 | [0086](0086-cancel-a-deploy.md) | Cancel a deploy: any step before the cutover, the serving release keeps serving, `canceled` is no failure | accepted |
 | [0087](0087-unguessable-generated-hostnames.md) | Generated hostnames nobody can guess: a random part in new ones, status page names per organization, plain HTTP alike for every host; what CT logs still show | accepted |
 | [0088](0088-signed-releases.md) | Signed releases: Ed25519 over `SHA256SUMS`, keys built into dock, checked on every download path from v0.56.0; build-provenance attestations | accepted |
-| [0089](0089-faster-builds.md) | Faster builds: half the server's cores (at least two) by default, zstd layers, Railpack images pinned, a hint for Dockerfiles without `.next/cache`, previews keep cold cache mounts; amended: BuildKit pushes through a relay, builders fetch Railpack's images ahead | accepted |
+| [0089](0089-faster-builds.md) | Faster builds: half the server's cores (at least two) by default, zstd layers, Railpack images pinned, a hint for Dockerfiles without `.next/cache`, previews keep cold cache mounts; amended: BuildKit pushes through a relay, builders fetch Railpack's images ahead | accepted; amended by [0113](0113-builders-set-from-dock.md) (builder settings from Dock) |
 | [0090](0090-wildcard-certificates.md) | Wildcard certificates for generated hostnames: `*.<base>` over ACME DNS-01 through Cloudflare, sent to servers with their routes, no CT log entries or TLS oracle | accepted; amended by [0112](0112-uploaded-certificates.md) (uploads share its worker) |
 | [0091](0091-switches-without-reloads.md) | Traffic switches without Caddy reloads: each service's upstream in a file Caddy reads per request, and a move's hold on a fresh port | accepted |
 | [0092](0092-preview-database-copies.md) | Previews start with a copy of the base's database: empty, newest snapshot, copy, or masked (sensitive columns replaced while the base is read); forks get none unless allowed; refresh from base | accepted |
@@ -126,6 +126,7 @@ line means a later record added to it without changing what it decided.
 | [0110](0110-mongodb.md) | MongoDB as a first-class database: the `mongodb` template (`mongo:8.0`, `MONGODB_URI`), mongodump backups, restores into a new service without `admin`, drills, unmasked preview copies, compose import; no point-in-time restore; the Data panel next | accepted |
 | [0111](0111-shells-in-running-containers.md) | Shells in running containers: `dock exec` in the active release's container, the new `shell` permission above deploy, audited, refused by the lock without a request, ended with its caller's access, what it started stopped after where Dock can (best effort); node protocol 39 | accepted |
 | [0112](0112-uploaded-certificates.md) | Uploaded certificates: an org's own chain and key serve its verified domains the names cover (the one that expires last wins), sealed, alerts 30 and 7 days before expiry on the wildcard worker's timer, then back to Let's Encrypt | accepted |
+| [0113](0113-builders-set-from-dock.md) | Builders set from Dock: a console Builders page, add a builder on a server, caps, timeout, parallel builds, kinds with previews and a limit to orgs or projects in the database (sent over configure-builder, applied when idle, copied once from `[buildkit]`), scans on the builder | accepted |
 
 ## Template
 

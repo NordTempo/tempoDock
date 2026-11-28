@@ -133,6 +133,7 @@ func newAPI(mux *http.ServeMux, s *Server) huma.API {
 	registerOrgSettings(s, a)
 	registerGroups(s, a)
 	registerServers(s, a)
+	registerBuilders(s, a)
 	registerAlerts(s, a)
 	registerHeartbeat(s, a)
 	registerErrors(s, a)

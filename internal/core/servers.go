@@ -199,6 +199,7 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 	settings := store.UpdateServerSettingsParams{
 		BaseDomain: srv.BaseDomain, Builder: srv.Builder, ThroughTunnel: srv.ThroughTunnel,
 		BuildsProduction: srv.BuildsProduction, BuildsNonProduction: srv.BuildsNonProduction,
+		BuildsPreviews:  srv.BuildsPreviews,
 		ScansProduction: srv.ScansProduction, ScansNonProduction: srv.ScansNonProduction,
 		ParallelBuilds: srv.ParallelBuilds, ID: srv.ID,
 	}
@@ -234,6 +235,11 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 	set(&settings.Builder, req.Builder, "builds", "no longer builds")
 	set(&settings.BuildsProduction, req.BuildsProduction, "builds production", "no longer builds production")
 	set(&settings.BuildsNonProduction, req.BuildsNonProduction, "builds non-production", "no longer builds non-production")
+	if req.BuildsNonProduction != nil {
+		// --builds predates previews as a kind of their own (ADR 0113):
+		// they follow non-production here.
+		settings.BuildsPreviews = *req.BuildsNonProduction
+	}
 	if settings.Builder && !settings.BuildsProduction && !settings.BuildsNonProduction {
 		return apitypes.Server{}, invalid("a builder builds production, non-production or both; to build nothing here, turn it off with `dock server update %s --no-builder`", srv.Name)
 	}
@@ -318,20 +324,9 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 		if settings.BaseDomain != srv.BaseDomain {
 			c.kickWildcards() // and the worker gets a wildcard for it
 		}
-		if settings.Builder && (!srv.Builder || settings.ParallelBuilds != srv.ParallelBuilds) {
-			c.configureBuilder(ctx, srv.ID)
-		}
-		if settings.Builder && !srv.Builder {
-			c.warmBuilder(ctx, srv.ID)
-		}
-		if settings.Builder != srv.Builder || settings.ScansProduction != srv.ScansProduction || settings.ScansNonProduction != srv.ScansNonProduction {
-			// Queued scans may have a scanner now, or another one, and
-			// those parked for their image's server are due again.
-			if err := c.store.UnparkImageScans(ctx); err != nil {
-				c.log.Warn("make queued scans due", "err", err)
-			}
-			c.kickScans()
-		}
+		after := srv
+		after.Builder, after.ScansProduction, after.ScansNonProduction = settings.Builder, settings.ScansProduction, settings.ScansNonProduction
+		c.builderChanged(ctx, srv, after)
 		if srv.Local && settings.BaseDomain != srv.BaseDomain {
 			c.publicSitesChanged(ctx) // stats-<site>.<base domain> moved
 			c.statusPagesChanged(ctx) // and status pages' addresses
@@ -716,7 +711,7 @@ func (c *Core) toServer(r store.ListServerLoadsRow, usage bool, tunnels map[int6
 		KeyFingerprint: deref(s.KeyFingerprint), Ingress: ing.mode, PublicIPs: ing.publicIPs, TunnelHostname: ing.tunnel,
 		DockerVersion: s.DockerVersion, BaseDomain: ing.baseDomain,
 		AcceptsProduction: s.AcceptsProduction, AcceptsNonProduction: s.AcceptsNonProduction,
-		BuildsProduction: s.BuildsProduction, BuildsNonProduction: s.BuildsNonProduction,
+		BuildsProduction: s.BuildsProduction, BuildsNonProduction: s.BuildsNonProduction, BuildsPreviews: s.BuildsPreviews,
 		ScansProduction: s.ScansProduction, ScansNonProduction: s.ScansNonProduction, ParallelBuilds: int(s.ParallelBuilds),
 		DisabledForPlacement: s.DisabledForPlacement, MemoryBytes: s.MemoryBytes, ReservedMemoryBytes: r.ReservedMb << 20,
 		Projects: int(r.Projects), Environments: int(r.Environments), ThroughTunnel: ing.listener,
