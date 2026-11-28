@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useIsAdmin } from "../../data/queries";
+import { shellArg } from "../../ui/format";
 import {
   Act,
   Button,
@@ -36,13 +37,6 @@ import {
 // check counts as down); the component dialog adds them too. Their
 // history (incidents, blips, probe problems) is under the table. Live
 // state comes from uptime events (data/live.ts).
-
-/**
- * A value as one shell argument for a CLI hint: as it is when it is
- * plain, else in single quotes ("?a=1&b=2" would end the command).
- */
-export const shellArg = (v: string) =>
-  /^[\w@%+=:,./-]+$/.test(v) ? v : `'${v.replaceAll("'", "'\\''")}'`;
 
 /** Outside checks are probed at most once a minute. */
 const floor = 60;

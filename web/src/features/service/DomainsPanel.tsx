@@ -11,7 +11,7 @@ import { listenPort, servicePath, useService } from "../../data/queries";
 import type { Domain, ServiceRef } from "../../data/types";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
-import { ago, isoDay } from "../../ui/format";
+import { ago, isoDay, isWildcard, shellArg } from "../../ui/format";
 import {
   Act,
   Button,
@@ -292,7 +292,7 @@ function DnsSteps({
           )}
           <Act
             small
-            cli={`dock domain check ${domain.hostname} -s ${ref.service} -e ${ref.environment}`}
+            cli={`dock domain check ${shellArg(domain.hostname)} -s ${ref.service} -e ${ref.environment}`}
             disabled={check.isPending}
             onClick={() => check.mutate({ ref, hostname: domain.hostname })}
           >
@@ -479,7 +479,7 @@ function DomainRow({
         <td className="font-mono">
           {/* A link only once it works: a visit before its DNS is
               ready leaves "no such name" in the browser's cache. */}
-          {d.status === "active" ? (
+          {d.status === "active" && !isWildcard(d.hostname) ? (
             <a
               href={d.url}
               target="_blank"
@@ -490,6 +490,9 @@ function DomainRow({
             </a>
           ) : (
             d.hostname
+          )}
+          {isWildcard(d.hostname) && (
+            <span className="ml-2 font-sans text-mut">every subdomain</span>
           )}
         </td>
         <td>
@@ -510,7 +513,7 @@ function DomainRow({
                 <MoreItem
                   close={close}
                   danger
-                  cli={`dock domain remove ${d.hostname} -s ${ref.service} -e ${ref.environment}`}
+                  cli={`dock domain remove ${shellArg(d.hostname)} -s ${ref.service} -e ${ref.environment}`}
                   onClick={() => setConfirming(true)}
                 >
                   Remove {d.hostname}…
@@ -522,7 +525,7 @@ function DomainRow({
             <Confirm
               danger
               action={`Remove ${d.hostname}`}
-              cli={`dock domain remove ${d.hostname} -s ${ref.service} -e ${ref.environment}`}
+              cli={`dock domain remove ${shellArg(d.hostname)} -s ${ref.service} -e ${ref.environment}`}
               pending={remove.isPending}
               error={remove.error}
               onConfirm={() =>

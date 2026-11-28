@@ -430,6 +430,13 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 		viaTunnel = append(viaTunnel, markerRoute(opts.ServerMarker))
 	}
 	var counted map[string][]string // hostname → access logger, for counted routes
+	// Caddy tries routes in order, and *.example.com matches
+	// app.example.com too: routes with a wildcard hostname go after the
+	// rest, so another service's exact hostname under it wins.
+	if slices.ContainsFunc(routes, wildcardRoute) {
+		routes = slices.Clone(routes)
+		slices.SortStableFunc(routes, func(a, b node.Route) int { return cmp.Compare(btoi(wildcardRoute(a)), btoi(wildcardRoute(b))) })
+	}
 	for _, r := range routes {
 		public := !r.TunnelOnly || opts.tunnel()
 		h := handler{
@@ -1101,7 +1108,7 @@ func validateRoutes(opts Options, routes []node.Route) error {
 			return fmt.Errorf("path prefix %q must look like /a/b/", r.PathPrefix)
 		}
 		for _, h := range r.Hostnames {
-			if !validHostname(h) {
+			if !validHostname(strings.TrimPrefix(h, "*.")) {
 				return fmt.Errorf("%q is not a valid hostname", h)
 			}
 			if seen[h] {
@@ -1111,6 +1118,19 @@ func validateRoutes(opts Options, routes []node.Route) error {
 		}
 	}
 	return nil
+}
+
+// wildcardRoute reports whether r serves a wildcard hostname (*.example.com).
+func wildcardRoute(r node.Route) bool {
+	return slices.ContainsFunc(r.Hostnames, func(h string) bool { return strings.HasPrefix(h, "*.") })
+}
+
+// btoi is 1 for true, for sorting by a condition.
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // validWakeKey reports whether key is an environment key: digits only, so

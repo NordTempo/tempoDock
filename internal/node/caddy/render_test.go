@@ -159,6 +159,30 @@ func TestRenderTunnel(t *testing.T) {
 	assertNotFound(t, srv.Routes[3])
 }
 
+// TestRenderWildcardLast puts a route with a wildcard hostname, and its
+// analytics route, after every exact one, on the tunnel listener too:
+// Caddy tries routes in order, and another service's exact hostname
+// under the wildcard must win.
+func TestRenderWildcardLast(t *testing.T) {
+	opts := testOptions()
+	opts.AnalyticsAddr, opts.TunnelPort = "127.0.0.1:7077", 7075
+	wild := node.Route{
+		Hostnames: []string{"*.example.com", "example.com"}, Upstream: "127.0.0.1:20001", TunnelOnly: true,
+		Analytics: []node.AnalyticsHosts{{Hostnames: []string{"*.example.com"}, Tag: "1.2.3"}},
+	}
+	exact := node.Route{Hostnames: []string{"app.example.com"}, Upstream: "127.0.0.1:20002", TunnelOnly: true}
+	other := node.Route{Hostnames: []string{"shop.example.org"}, Upstream: "127.0.0.1:20003"}
+	cfg := render(t, opts, []node.Route{wild, exact, other})
+	rs := cfg.Apps.HTTP.Servers[tunnelServer].Routes
+	var hosts []string
+	for _, r := range rs[:len(rs)-1] { // the 404 last
+		hosts = append(hosts, r.Match[0].Host[0])
+	}
+	if got := strings.Join(hosts, " "); got != "app.example.com shop.example.org *.example.com *.example.com" {
+		t.Fatalf("tunnel listener routes by host = %s; want exact ones, then the wildcard's analytics and route", got)
+	}
+}
+
 func TestRenderMarkerDirect(t *testing.T) {
 	opts := testOptions()
 	opts.ServerMarker = "srv-2"
@@ -209,6 +233,8 @@ func TestRenderRejectsBadInput(t *testing.T) {
 		"duplicate hostname": {routes: []node.Route{{Hostnames: []string{"a.com"}, Upstream: up}, {Hostnames: []string{"a.com"}, Upstream: up}}},
 		"placeholder":        {routes: []node.Route{{Hostnames: []string{"{env.X}"}, Upstream: up}}},
 		"upper case":         {routes: []node.Route{{Hostnames: []string{"A.com"}, Upstream: up}}},
+		"two wildcards":      {routes: []node.Route{{Hostnames: []string{"*.*.a.com"}, Upstream: up}}},
+		"inner wildcard":     {routes: []node.Route{{Hostnames: []string{"a.*.com"}, Upstream: up}}},
 		"bad redirect":       {routes: []node.Route{{Hostnames: []string{"a.com"}, RedirectTo: "b.com/{uri}"}}},
 		"missing ask URL":    {opts: func(o *Options) { o.AskURL = "" }},
 		"missing socket":     {opts: func(o *Options) { o.AdminSocket = "" }},

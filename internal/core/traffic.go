@@ -69,18 +69,28 @@ func (tr *trafficState) loadHosts(ctx context.Context, q *store.Queries) error {
 	return nil
 }
 
+// lookup finds the service host is counted for: its own domain, or the
+// wildcard domain covering it.
+func (tr *trafficState) lookup(host string) (store.ListTrafficHostsRow, bool) {
+	if row, ok := tr.hosts[host]; ok {
+		return row, true
+	}
+	row, ok := tr.hosts[wildcardOf(host)]
+	return row, ok
+}
+
 // addUp adds what one server drained to its services' counts. A hostname
 // counts only for a service on that server, so a server can't report
 // traffic for another's services.
 func (tr *trafficState) addUp(ctx context.Context, q *store.Queries, serverID int64, hosts []node.HostTraffic, reloaded *bool) error {
 	for _, h := range hosts {
-		row, ok := tr.hosts[h.Host]
+		row, ok := tr.lookup(h.Host)
 		if !ok && !*reloaded {
 			*reloaded = true
 			if err := tr.loadHosts(ctx, q); err != nil {
 				return err
 			}
-			row, ok = tr.hosts[h.Host]
+			row, ok = tr.lookup(h.Host)
 		}
 		if !ok || row.ServerID != serverID {
 			continue // a domain removed since, or not this server's

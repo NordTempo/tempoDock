@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -486,6 +487,11 @@ const WildcardProtocol = 31
 // 0112).
 const UploadedCertProtocol = 40
 
+// WildcardDomainProtocol is the first node protocol whose routes take a
+// wildcard hostname, *.zone (ADR 0036, 2026-11-28 amendment): an older
+// node refuses the whole set.
+const WildcardDomainProtocol = 42
+
 // ApplyRoutes implements node.Proxy. An older node gets no certificates:
 // it keeps issuing on demand, and a key never goes where it isn't used.
 // One before UploadedCertProtocol gets no uploaded ones: it would report
@@ -516,6 +522,13 @@ func (c *Client) ApplyRoutes(ctx context.Context, routes []node.Route, certs []n
 			routes = slices.DeleteFunc(slices.Clone(routes), func(r node.Route) bool { return r.TunnelOnly })
 		}
 	}
+	if slices.ContainsFunc(routes, func(r node.Route) bool { return slices.ContainsFunc(r.Hostnames, wildcardHost) }) {
+		if s, err := c.session(ctx); err != nil || s.hello.Protocol < WildcardDomainProtocol {
+			// Core refuses new wildcards there; these leave its other
+			// routes working.
+			routes = withoutWildcards(routes)
+		}
+	}
 	if slices.ContainsFunc(routes, func(r node.Route) bool { return len(r.Analytics) > 0 }) {
 		if s, err := c.session(ctx); err == nil && s.hello.Protocol < AnalyticsProtocol {
 			// An older node would route events to an ingest it doesn't
@@ -528,6 +541,30 @@ func (c *Client) ApplyRoutes(ctx context.Context, routes []node.Route, certs []n
 	}
 	_, err := unaryCall[empty](ctx, c, opApplyRoutes, routesRequest{Routes: toWireRoutes(routes), Certificates: toWireCertificates(certs)})
 	return err
+}
+
+// wildcardHost reports whether h is a wildcard hostname, *.zone.
+func wildcardHost(h string) bool { return strings.HasPrefix(h, "*.") }
+
+// withoutWildcards is routes without their wildcard hostnames, and
+// without routes left with none.
+func withoutWildcards(routes []node.Route) []node.Route {
+	out := make([]node.Route, 0, len(routes))
+	for _, r := range routes {
+		r.Hostnames = slices.DeleteFunc(slices.Clone(r.Hostnames), wildcardHost)
+		if len(r.Hostnames) == 0 {
+			continue
+		}
+		var an []node.AnalyticsHosts
+		for _, a := range r.Analytics {
+			if a.Hostnames = slices.DeleteFunc(slices.Clone(a.Hostnames), wildcardHost); len(a.Hostnames) > 0 {
+				an = append(an, a)
+			}
+		}
+		r.Analytics = an
+		out = append(out, r)
+	}
+	return out
 }
 
 // TunnelListenerProtocol is the first protocol whose direct nodes run a

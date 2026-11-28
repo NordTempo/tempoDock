@@ -189,7 +189,7 @@ func (c *Core) CheckDomainNow(ctx context.Context, a Actor, ref ServiceRef, host
 	if err != nil {
 		return apitypes.Domain{}, err
 	}
-	host, err := normalizeHostname(hostname)
+	host, err := normalizeDomain(hostname)
 	if err != nil {
 		return apitypes.Domain{}, err
 	}

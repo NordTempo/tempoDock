@@ -119,9 +119,14 @@ organization has proved is refused.
 and has Dock set up all it needs: it routes the hostname through the
 server's Cloudflare tunnel (creating or adopting one) and creates its
 proxied CNAME. On a direct server, the tunnel runs next to the public IP and
-serves only such domains. A record Dock didn't make at that name is refused.`,
+serves only such domains. A record Dock didn't make at that name is refused.
+
+A wildcard, *.<zone>, serves every subdomain of a connected zone that no
+other domain names. It is always added from Cloudflare: one proxied
+wildcard CNAME to the tunnel. Quote it so the shell leaves the * alone.`,
 		Example: `  dock domain add shop.example.com -s web
-  dock domain add shop.tempo.run -s web --cloudflare`,
+  dock domain add shop.tempo.run -s web --cloudflare
+  dock domain add '*.tempo.run' -s web`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return g.addDomain(cmd.Context(), f, "/domains", apitypes.AddDomainRequest{Hostname: args[0], RedirectTo: redirect, Cloudflare: fromCloudflare})

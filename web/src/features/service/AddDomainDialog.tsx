@@ -4,6 +4,7 @@ import { useAddDomain } from "../../data/mutations";
 import { queries } from "../../data/queries";
 import type { Domain, ServiceRef } from "../../data/types";
 import { Dialog } from "../../ui/Dialog";
+import { shellArg } from "../../ui/format";
 import { useCloudflareZones } from "../cloudflare/data";
 import { Footer, invalid, useValidation } from "../create/form";
 import { defaultName, defaultZone, takenBy } from "./defaultZone";
@@ -172,7 +173,7 @@ export default function AddDomainDialog({
                       data-autofocus
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="shop, or empty for the zone"
+                      placeholder="shop, * for every subdomain, or empty for the zone"
                       className={`field min-w-0 flex-[1_1_180px] font-mono ${invalid(hostError)}`}
                     />
                     <span className="text-mut">.</span>
@@ -222,7 +223,7 @@ export default function AddDomainDialog({
           problem={v.problem([!host && "a hostname"], !!hostError)}
           error={add.error}
           cli={[
-            `dock domain add ${host || "<host>"}${target ? ` --redirect-to ${target}` : ""}${fromCloudflare ? " --cloudflare" : ""} ${flags}`,
+            `dock domain add ${host ? shellArg(host) : "<host>"}${target ? ` --redirect-to ${target}` : ""}${fromCloudflare ? " --cloudflare" : ""} ${flags}`,
           ]}
           onClose={onClose}
         />

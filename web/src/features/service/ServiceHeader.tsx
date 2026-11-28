@@ -22,7 +22,7 @@ import type { ServiceRef, ServiceView } from "../../data/types";
 import { type Shortcut, useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
-import { ago, plural, since } from "../../ui/format";
+import { ago, isWildcard, plural, since } from "../../ui/format";
 import {
   Act,
   Confirm,
@@ -511,7 +511,9 @@ export function StatusSentence({ view }: { view: ServiceView }) {
       </>
     );
   } else {
-    const domain = view.domains.find((d) => d.status === "active");
+    const domain = view.domains.find(
+      (d) => d.status === "active" && !isWildcard(d.hostname),
+    );
     // Until its ongoing health check first passes it is starting, as the
     // header and sidebar say.
     const starting = status.health === "starting";

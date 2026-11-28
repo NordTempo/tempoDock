@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Dialog } from "../../ui/Dialog";
+import { shellArg } from "../../ui/format";
 import { Button, DialogFoot, ErrorText } from "../../ui/kit";
 import { type HostCheck, useDismissFinding } from "./data";
 
@@ -61,9 +62,4 @@ export default function DismissFinding({
       </form>
     </Dialog>
   );
-}
-
-/** One shell argument, single-quoted where it needs to be, so a copied command passes it exactly. */
-function shellArg(s: string) {
-  return /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`;
 }

@@ -125,6 +125,28 @@ func TestIntegrationTunnel(t *testing.T) {
 	}
 }
 
+// TestIntegrationTunnelWildcard serves a wildcard route's subdomains
+// through the tunnel, while another service's exact hostname under it,
+// listed first or not, still reaches that service.
+func TestIntegrationTunnelWildcard(t *testing.T) {
+	tc := startTunnelCaddy(t, nil)
+	err := tc.proxy.ApplyRoutes(context.Background(), []node.Route{
+		{Hostnames: []string{"*.a.test"}, Upstream: backend(t, "W")},
+		{Hostnames: []string{"app.a.test"}, Upstream: backend(t, "APP")},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for host, want := range map[string]string{"shop.a.test": "W", "dock-check-x1.a.test": "W", "app.a.test": "APP"} {
+		if code, _, body := do(t, tc.client, cloudflaredRequest(t, tc.url("http", host, "/"))); code != 200 || body != want {
+			t.Errorf("%s: got %d %q, want %q", host, code, body, want)
+		}
+	}
+	if code, _, _ := do(t, tc.client, cloudflaredRequest(t, tc.url("http", "deep.shop.a.test", "/"))); code != 404 {
+		t.Errorf("two levels under the wildcard: %d, want 404", code)
+	}
+}
+
 // TestIntegrationTunnelUntrustedPeer binds Caddy beyond loopback (tests
 // only) to show forwarding headers from any other peer are replaced.
 func TestIntegrationTunnelUntrustedPeer(t *testing.T) {

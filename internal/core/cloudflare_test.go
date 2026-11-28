@@ -14,6 +14,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/cloudflare/cloudflaretest"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // cfPool is labPool with a fake Cloudflare holding zones and a connection
@@ -678,5 +679,89 @@ func TestTunnelDomainWaitsForItsRecord(t *testing.T) {
 	}
 	if checks := lab.DomainChecks(); len(checks) != 2 || checks[0] != "shop.tempo.run zone=tempo.run" {
 		t.Fatalf("checks = %v; want two at the zone tempo.run", checks)
+	}
+}
+
+// TestWildcardDomain adds *.tempo.run to a service: from Cloudflare even
+// when typed, as one proxied CNAME to the tunnel, checked at a random
+// name under it. Wildcards Dock can't serve are refused with why, and
+// removing it removes its record.
+func TestWildcardDomain(t *testing.T) {
+	p, cf := cfPool(t, "tempo.run")
+	lab := p.rts[p.ids["homelab"]]
+	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
+	for host, want := range map[string]string{
+		"*.shop.tempo.run": "covers *.tempo.run only",
+		"*.example.com":    "isn't in a Cloudflare zone",
+		"*.*.tempo.run":    "single *",
+		"a.*.tempo.run":    "single *",
+	} {
+		if err := p.fromCloudflare(web, host); CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v; want %q", host, err, want)
+		}
+	}
+	if _, err := p.c.AddDomain(p.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "*.tempo.run", RedirectTo: "tempo.run"}); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("wildcard redirect: %v", err)
+	}
+	if _, err := p.c.AddDomain(p.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "*.Tempo.run"}); err != nil {
+		t.Fatal(err)
+	}
+	if r := p.record("*.tempo.run"); r.Status != apitypes.DNSReady {
+		t.Fatalf("record = %+v", r)
+	}
+	if recs := cf.Named("*.tempo.run"); len(recs) != 1 || recs[0].Type != "CNAME" || !recs[0].Proxied {
+		t.Fatalf("Cloudflare has %+v", recs)
+	}
+	waitFor(t, func() bool {
+		doms, err := p.c.ListDomains(p.ctx, testSystem, web)
+		return err == nil && len(doms) == 1 && doms[0].Status == apitypes.DomainActive
+	})
+	at := time.Now()
+	if got := domainChecks(svcScope{}, []store.Domain{{Hostname: "*.tempo.run", VerifiedAt: &at}}, nil, "test"); len(got) != 0 {
+		t.Errorf("uptime checks of a wildcard: %+v", got)
+	}
+	checks := lab.DomainChecks()
+	if len(checks) == 0 || !strings.HasPrefix(checks[0], "dock-check-") || !strings.HasSuffix(checks[0], ".tempo.run zone=tempo.run") {
+		t.Fatalf("checks = %v; want a random name under tempo.run", checks)
+	}
+
+	if err := p.c.RemoveDomain(p.ctx, testSystem, web, "*.tempo.run"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(cf.Named("*.tempo.run")) == 0 })
+	base := "tempo.run"
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, "homelab", apitypes.UpdateServerRequest{BaseDomain: &base}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.fromCloudflare(web, "*.tempo.run"); CodeOf(err) != apitypes.CodeHostnameTaken {
+		t.Errorf("wildcard over the base domain: %v", err)
+	}
+}
+
+// TestWildcardTunnelRoute adds a wildcard's rule to an adopted tunnel
+// after its exact hostnames (Dock's and the tunnel's own), ahead of the
+// catch-all, so cloudflared keeps sending those where they went.
+func TestWildcardTunnelRoute(t *testing.T) {
+	p, cf := cfPool(t, "tempo.run")
+	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
+	dash := cf.AddTunnel("homelab", "cloudflare")
+	cf.Mu.Lock()
+	dash.Config = &cloudflare.TunnelConfig{Ingress: []cloudflare.IngressRule{{Hostname: "app.tempo.run", Service: "http://localhost:3000"}, {Service: "http_status:404"}}}
+	cf.Mu.Unlock()
+	p.tunnelMode(dash.Hostname())
+	for _, host := range []string{"shop.tempo.run", "*.tempo.run"} {
+		if err := p.fromCloudflare(web, host); err != nil {
+			t.Fatalf("%s: %v", host, err)
+		}
+		p.record(host)
+	}
+	cf.Mu.Lock()
+	var got []string
+	for _, r := range dash.Config.Ingress {
+		got = append(got, r.Hostname)
+	}
+	cf.Mu.Unlock()
+	if s := strings.Join(got, " "); s != "shop.tempo.run app.tempo.run *.tempo.run " {
+		t.Fatalf("tunnel rules = %q", s)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -43,6 +44,44 @@ func normalizeHostname(h string) (string, error) {
 		return "", invalid("%q is not a valid hostname (all-numeric top-level label %q)", h, tld)
 	}
 	return h, nil
+}
+
+// normalizeDomain is normalizeHostname for a service's domain, which may
+// also be a wildcard: *.<name>, one "*" as the whole first label, which
+// covers every name one level under <name> (ADR 0036, 2026-11-28
+// amendment). Where a wildcard may be used is AddDomain's to decide.
+func normalizeDomain(h string) (string, error) {
+	h = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h)), ".")
+	parent, wild := wildcardParent(h)
+	if strings.Contains(parent, "*") {
+		return "", invalid("%q is not a valid domain; a wildcard has a single * as its first label, like *.example.com", h)
+	}
+	if !wild {
+		return normalizeHostname(h)
+	}
+	parent, err := normalizeHostname(parent)
+	if err != nil {
+		return "", err
+	}
+	return "*." + parent, nil
+}
+
+// wildcardParent returns the name a wildcard domain covers the
+// subdomains of ("example.com" for "*.example.com"), and whether host is
+// a wildcard. Not a wildcard, it returns host.
+func wildcardParent(host string) (string, bool) {
+	if parent, ok := strings.CutPrefix(host, "*."); ok {
+		return parent, true
+	}
+	return host, false
+}
+
+// wildcardOf is the wildcard domain that would cover host: "*.b.c" for
+// "a.b.c". Lookups by a visitor's hostname (traffic, sign-ins) fall back
+// to it.
+func wildcardOf(host string) string {
+	_, parent, _ := strings.Cut(host, ".")
+	return "*." + parent
 }
 
 // ListDomains returns a service's domains with their status and the DNS
@@ -130,9 +169,17 @@ func (c *Core) AddDomain(ctx context.Context, a Actor, ref ServiceRef, req apity
 	if err != nil {
 		return apitypes.DomainChange{}, err
 	}
-	host, err := normalizeHostname(req.Hostname)
+	host, err := normalizeDomain(req.Hostname)
 	if err != nil {
 		return apitypes.DomainChange{}, err
+	}
+	if _, wild := wildcardParent(host); wild {
+		// Only on DNS Dock manages: it makes the one record and route
+		// every subdomain needs, through the tunnel (no certificate).
+		req.Cloudflare = true
+		if req.RedirectTo != "" {
+			return apitypes.DomainChange{}, invalid("a wildcard domain can't redirect; add it without a redirect, or redirect single hostnames")
+		}
 	}
 	redirect := ""
 	if req.RedirectTo != "" {
@@ -173,11 +220,42 @@ func (c *Core) cloudflareZoneFor(ctx context.Context, a Actor, ss svcScope, host
 	if err != nil {
 		return nil, err
 	}
+	if err := c.checkWildcard(srv, ss.project.OrgID, host); err != nil {
+		return nil, err
+	}
 	z, err := c.prepareCloudflareDomain(ctx, a, srv, ss.project.OrgID, host)
 	if err != nil {
 		return nil, err
 	}
 	return &z, nil
+}
+
+// checkWildcard refuses a wildcard domain Dock can't serve: one that
+// isn't *.<zone> for a Cloudflare zone org may use (Universal SSL's
+// certificate covers one level under the zone, and Dock must make the
+// record), one over a server's base domain, whose generated names are
+// the platform's, or one on a node too old to route it. Anything else
+// passes.
+func (c *Core) checkWildcard(srv store.Server, org int64, host string) error {
+	parent, wild := wildcardParent(host)
+	if !wild {
+		return nil
+	}
+	if srv.ID != c.localID && c.nodes != nil && c.nodes.State(srv.ID).Hello.Protocol < remote.WildcardDomainProtocol {
+		return invalid("server %s runs an older dock, which can't route wildcard domains; upgrade dock on it, then add %s again", srv.Name, host)
+	}
+	ing := c.ingressOf(srv)
+	if slices.Contains(c.reservedBases(ing), parent) {
+		return errf(apitypes.CodeHostnameTaken, "%s would cover every generated domain under the base domain %s; use a wildcard of your own zone", host, parent)
+	}
+	z, ok := c.zoneFor(org, parent)
+	switch {
+	case !ok:
+		return invalid("a wildcard domain needs DNS Dock manages, and %s isn't in a Cloudflare zone this organization may use; connect its zone (`dock cloudflare add`), or add single hostnames", parent)
+	case z.Name != parent:
+		return invalid("%s is below the zone %s; Cloudflare's certificate covers *.%s only, so use that, or add single hostnames under %s", host, z.Name, z.Name, parent)
+	}
+	return nil
 }
 
 // GenerateDomain gives a service a hostname under the base domain of its
@@ -378,7 +456,7 @@ func (c *Core) RemoveDomain(ctx context.Context, a Actor, ref ServiceRef, hostna
 	if err != nil {
 		return err
 	}
-	host, err := normalizeHostname(hostname)
+	host, err := normalizeDomain(hostname)
 	if err != nil {
 		return err
 	}
@@ -502,8 +580,9 @@ func (c *Core) toDomain(ss svcScope, d store.Domain, siblings []store.Domain, in
 			out.DNSRecords = append(out.DNSRecords, apitypes.DNSRecord{Type: ipRecordType(ip), Name: d.Hostname, Value: ip})
 		}
 	}
-	// Subdomains can CNAME to a generated domain instead (apexes can't).
-	if strings.Count(d.Hostname, ".") >= 2 {
+	// Subdomains can CNAME to a generated domain instead (apexes and
+	// wildcards, whose record Dock makes, can't).
+	if _, wild := wildcardParent(d.Hostname); !wild && strings.Count(d.Hostname, ".") >= 2 {
 		for _, s := range siblings {
 			if s.Generated {
 				out.DNSRecords = append(out.DNSRecords, apitypes.DNSRecord{Type: "CNAME", Name: d.Hostname, Value: s.Hostname})
@@ -756,7 +835,7 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 		}
 		zone = c.zoneName(route.ZoneID)
 	}
-	check, err := c.runtime(ss.env.ServerID).CheckDomain(ctx, d.Hostname, zone)
+	check, err := c.runtime(ss.env.ServerID).CheckDomain(ctx, probeName(d.Hostname), zone)
 	status := apitypes.DomainStatus(d.Status)
 	var reason string
 	switch {
@@ -798,6 +877,16 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 		c.checksMu.Unlock()
 	}
 	c.saveDomainStatus(ctx, ss, ing, d, status, reason, route)
+}
+
+// probeName is the name a domain's check visits: the domain itself, or
+// for a wildcard a random name it covers, dock-check-<random>.<parent>,
+// new on every check so no cache has seen it.
+func probeName(host string) string {
+	if parent, wild := wildcardParent(host); wild {
+		return "dock-check-" + newHostKey() + "." + parent
+	}
+	return host
 }
 
 // routeSetupReason is why a domain whose Cloudflare record isn't ready
