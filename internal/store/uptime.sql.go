@@ -176,7 +176,7 @@ func (q *Queries) DeleteUptimeCheck(ctx context.Context, id int64) error {
 
 const endUptimeDowns = `-- name: EndUptimeDowns :exec
 UPDATE uptime_events SET ended_at = ?1
-WHERE check_id = +?2 AND kind = 'down' AND ended_at IS NULL AND started_at <= ?1
+WHERE check_id = +?2 AND kind = 'down' AND ended_at IS NULL AND started_at <= +?1
 `
 
 type EndUptimeDownsParams struct {

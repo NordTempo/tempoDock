@@ -209,7 +209,7 @@ WHERE NOT EXISTS (SELECT 1 FROM uptime_events WHERE check_id = +sqlc.arg(check_i
 -- Ends a check's open down: it answered again. Never one that started
 -- after ended_at.
 UPDATE uptime_events SET ended_at = sqlc.arg(ended_at)
-WHERE check_id = +sqlc.arg(check_id) AND kind = 'down' AND ended_at IS NULL AND started_at <= sqlc.arg(ended_at);
+WHERE check_id = +sqlc.arg(check_id) AND kind = 'down' AND ended_at IS NULL AND started_at <= +sqlc.arg(ended_at);
 
 -- name: AddUptimeEvent :one
 -- A blip or probe problem that ended at ended_at.
