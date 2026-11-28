@@ -3,7 +3,7 @@
 Status: accepted (asked by Saile through the coordinator, 2026-11-28;
 mock A of three, with B's memory-per-build bar). Amends
 [0014](0014-node-protocol.md) (configure-builder carries BuildKit's
-caps, builder-status, the file's caps in hello: protocol 42) and
+caps, builder-status, the file's caps in hello: protocol 43) and
 [0089](0089-faster-builds.md) (the caps it set in `[buildkit]` are
 Dock's now). Builds on its 2026-11-28 amendment, parallel builds.
 
@@ -46,7 +46,7 @@ when it is false); BuildKit only runs while there are builds.
 `builder_scopes` table, migration 0146. Not a builders table of its own:
 a builder is one server, and every reader already has the row.
 
-- They reach the node with `configure-builder` (protocol 42 adds the
+- They reach the node with `configure-builder` (protocol 43 adds the
   caps): at the control plane's start, on every connect and on a
   change. A node applies new caps when no build runs: right away when
   idle, or as the next build starts with none running (the gate's
@@ -56,7 +56,7 @@ a builder is one server, and every reader already has the row.
   still its file's. The control plane copies its own `[buildkit]`
   caps at start, and its `timeout_minutes` into every server (it was the
   control plane's for every builder). A node reports its file's caps in
-  hello (protocol 42) and the control plane copies them on its next
+  hello (protocol 43) and the control plane copies them on its next
   connect. From then on the database wins, and a control plane whose
   file says otherwise logs it at start. A node before 42 keeps its
   file's caps and is sent none. Saving any builder setting ends the
