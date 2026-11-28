@@ -406,4 +406,16 @@ func TestStatusDownStopsAtArchive(t *testing.T) {
 	if minutes < 19 || minutes > 20 {
 		t.Fatalf("%d minutes down, want the 20 before the archive", minutes)
 	}
+	// Alone, the down recorded after the archive leaves no downtime.
+	if _, err := h.store.DB.ExecContext(h.ctx, `DELETE FROM uptime_events WHERE check_id = ?`, checks[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if comps, err = h.c.computeStatus(h.ctx, p, nil, at, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range comps[0].days {
+		if d.Outage || d.DownMinutes != 0 {
+			t.Fatalf("%+v: a down after the archive counted", d)
+		}
+	}
 }
