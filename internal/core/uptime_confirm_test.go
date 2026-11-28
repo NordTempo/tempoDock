@@ -127,6 +127,12 @@ func TestUptimeSleepEndsRun(t *testing.T) {
 	if d := h.uptimeEvents(chk.ID, "down"); len(d) != 1 {
 		t.Fatalf("downs after waking = %+v, want the one before", d)
 	}
+	// That failure was held back; sleeping again releases it as up.
+	upBefore, totalBefore := h.uptimeCounted(chk.ID)
+	h.c.resolveUptimeAlerts(h.ctx, h.serviceID(web))
+	if up, total := h.uptimeCounted(chk.ID); up != upBefore+1 || total != totalBefore+1 {
+		t.Fatalf("after a second sleep counted %d of %d, want %d of %d", up, total, upBefore+1, totalBefore+1)
+	}
 }
 
 // A down's start or end that fails to write is written later with its

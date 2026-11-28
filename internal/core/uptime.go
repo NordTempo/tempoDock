@@ -1023,13 +1023,21 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 	case stepFailing:
 		return true
 	case stepDown, stepStillDown:
-		// The check may have gone (archived) since the state was read, and
-		// its downs ended (loadUptime) before this one was written.
+		// The check may have gone (archived), or its environment gone to
+		// sleep, since the state was read, and its downs ended (loadUptime,
+		// resolveUptimeAlerts) before this one was written: end it too.
 		u.mu.Lock()
 		gone := u.checks[chk.ID] == nil
 		u.mu.Unlock()
-		if gone {
+		if gone || c.isAsleep(chk.EnvironmentID) {
+			u.mu.Lock()
+			if st := u.checks[chk.ID]; st != nil { // asleep: a new run on waking
+				st.failures, st.downs, st.state = 0, nil, apitypes.UptimeUnknown
+			}
+			u.mu.Unlock()
 			c.endUptimeDowns(ctx, []int64{chk.ID}, at)
+			c.resolveAlertNow(ctx, key, at)
+			break
 		}
 		c.signalAlert(ctx, uptimeDown(chk, c.serverLabel(server, false), res.Error, since))
 	}

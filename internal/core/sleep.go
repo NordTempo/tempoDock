@@ -444,17 +444,22 @@ func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
 	}
 	t := time.Now()
 	ids := make([]int64, len(checks))
+	type held struct{ n, latency int64 }
+	helds := make([]held, len(checks))
 	c.uptime.mu.Lock()
 	for i, chk := range checks {
 		ids[i] = chk.ID
 		if st := c.uptime.checks[chk.ID]; st != nil {
+			// Failures not confirmed are released as up, as a blip's.
+			helds[i] = held{st.held, st.heldLatency}
 			// A start not written yet is dropped: asleep, nothing is down.
 			st.failures, st.held, st.heldLatency, st.downs = 0, 0, 0, nil
 			st.state = apitypes.UptimeUnknown
 		}
 	}
 	c.uptime.mu.Unlock()
-	for _, id := range ids {
+	for i, id := range ids {
+		c.addUptimeProbes(ctx, id, helds[i].n, helds[i].n, helds[i].latency)
 		c.resolveAlertNow(ctx, uptimeKey(id), t)
 	}
 	c.endUptimeDowns(ctx, ids, t)
