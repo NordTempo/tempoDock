@@ -4,6 +4,7 @@ import { useNow } from "../../ui/clock";
 import { elapsed } from "../../ui/format";
 import { Glyph } from "../../ui/kit";
 import { inFlight } from "../../ui/status";
+import { endedStep } from "./failedStep";
 import { errorSummary } from "./releases";
 
 type StepState =
@@ -72,22 +73,16 @@ export function deploySteps(
   const canceled = r.status === "canceled";
   const ended = failed || canceled;
 
-  // Which step the release is on, or failed on: the stored failure
-  // (code, else the error's own words) decides over progress events, so
-  // this page and the deploy window name the same cause.
+  // Which step the release is on, or ended on (endedStep).
   let current = Math.max(0, stepOrder.indexOf(r.status) - 1);
   if (ended) {
-    const error = r.error ?? "";
-    current =
-      r.error_code === "build_failed" || /^(build|pull)/i.test(error)
-        ? 0
-        : r.error_code === "health_check_failed" || /^health check/i.test(error)
-          ? 2
-          : !started
-            ? 0
-            : !healthy
-              ? 2
-              : 3;
+    current = endedStep({
+      error: r.error,
+      error_code: r.error_code,
+      built: !!built,
+      started: !!started,
+      healthy: !!healthy,
+    });
   }
   if (r.status === "active" || r.status === "superseded") current = 4;
   const state = (i: number): StepState =>
@@ -133,10 +128,12 @@ export function deploySteps(
     {
       name: "Start",
       state: state(1),
-      ms: span(buildEnd, started?.time),
+      ms: span(buildEnd, started?.time ?? (current === 1 ? end : undefined)),
       // The container's name (dock_p1_e1_s1_r8) only in its title.
       detail:
-        state(1) === "canceled" ? (
+        state(1) === "failed" ? (
+          <span className="text-fail">{errorSummary(r)}</span>
+        ) : state(1) === "canceled" ? (
           <span className="text-mut">{upper(r.error)}</span>
         ) : container ? (
           <span className="text-mut" title={container}>
