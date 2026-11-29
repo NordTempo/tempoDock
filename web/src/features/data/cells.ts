@@ -225,6 +225,11 @@ export function filterText(f: DataFilter) {
   return `${f.column} ${opLabels[f.op]} ${value}`;
 }
 
+/** `dock db rows --where` for a MongoDB find filter, quoted for the shell. */
+export function whereFlag(where: string) {
+  return `--where '${where.replaceAll("'", "'\\''")}'`;
+}
+
 /** `dock db rows --filter` for a filter: col=value, col=op:value, col=is_null. */
 export function filterFlag(f: DataFilter) {
   const rhs =

@@ -162,6 +162,8 @@ export function Grid({
   onFollow,
   onEdit,
   onDeleteRow,
+  onDetails,
+  onEscape,
   onNearEnd,
 }: {
   columns: GridCol[];
@@ -182,6 +184,12 @@ export function Grid({
   onEdit?: (row: number, column: string, value: string) => void;
   /** Delete or Backspace on a selected cell or row (edit mode). */
   onDeleteRow?: (row: number) => void;
+  /** Space on a selected cell: open that row's details (edit mode, where
+   * a click doesn't). */
+  onDetails?: (row: number) => void;
+  /** Escape in the grid, which keeps the key from the page: close what
+   * it opened (the row's details). */
+  onEscape?: () => void;
   /** The last rows came into view: time to load the next page. */
   onNearEnd?: () => void;
 }) {
@@ -312,6 +320,9 @@ export function Grid({
             : undefined
         }
         onCellClicked={([col, row]) => {
+          // A click on the cell already selected changes no selection;
+          // it still asks for its row (its details, outside edit mode).
+          onSelectRow?.(row);
           const column = columns[col];
           if (column?.link && onFollow && rows[row]?.[col] !== null)
             onFollow(row, column.name);
@@ -325,6 +336,18 @@ export function Grid({
               }
             : undefined
         }
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onEscape?.();
+          // The selected cell's row, or the selected row (Shift+Space).
+          const row = selection.current?.cell[1] ?? selection.rows.first();
+          // Plain Space only: Shift and Ctrl+Space select rows and columns.
+          const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+          if (onDetails && plain && e.key === " " && row !== undefined) {
+            e.cancel();
+            e.preventDefault();
+            onDetails(row);
+          }
+        }}
         // Delete stages the row's deletion instead of clearing cells.
         onDelete={(sel) => {
           const row = sel.current?.cell[1] ?? sel.rows.first();

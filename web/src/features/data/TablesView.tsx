@@ -4,13 +4,26 @@ import { useShortcuts } from "../../shell/keys";
 import { plural } from "../../ui/format";
 import { type TableQuery, useCli, useDataSource, useTableRows } from "./api";
 import { isBson } from "./bson";
-import { cellInput, filterFlag, rowCount, rowKey, tableName } from "./cells";
+import {
+  cellInput,
+  filterFlag,
+  rowCount,
+  rowKey,
+  tableName,
+  whereFlag,
+} from "./cells";
 import { DocumentDrawer } from "./DocumentDrawer";
-import { editsReducer, noEdits, rowId, toChanges } from "./edits";
+import {
+  type EditAction,
+  editsReducer,
+  noEdits,
+  rowId,
+  toChanges,
+} from "./edits";
 import { engines } from "./engines";
 import { FilterBar } from "./FilterBar";
 import { Grid, type GridCol } from "./Grid";
-import { Btn, Head, Kbd } from "./kit";
+import { Btn, CopyBtn, Head, Kbd } from "./kit";
 import { type EditActions, ReviewPanel } from "./ReviewPanel";
 import { RowDrawer } from "./RowDrawer";
 import type { DataFilter, DataInfo, DataTable } from "./types";
@@ -55,6 +68,16 @@ export function TablesView({
   });
   const [edits, dispatch] = useReducer(editsReducer, noEdits);
   const [selected, setSelected] = useState<number | null>(null);
+  // The row whose details are open. Outside edit mode it follows the
+  // selection; in edit mode a click is for cells and Space (or Details)
+  // opens them, so the grid never narrows under a double-click.
+  const [details, setDetails] = useState<number | null>(null);
+  // Stages an edit, insert, delete or restore. Open details close, so the
+  // pending changes show what was just staged.
+  const stage = (action: EditAction) => {
+    dispatch(action);
+    setDetails(null);
+  };
   const [adding, setAdding] = useState(false);
   // The new-row form, open in edit mode.
   const [addingRow, setAddingRow] = useState(false);
@@ -129,8 +152,15 @@ export function TablesView({
       (fk) => fk.columns?.length === 1 && fk.columns[0] === column,
     );
   const canEdit = editing && table.editable && !!actions;
+  // Turning edit mode on closes the details: editing starts with the
+  // grid at full width.
+  const [wasEditing, setWasEditing] = useState(canEdit);
+  if (canEdit !== wasEditing) {
+    setWasEditing(canEdit);
+    if (canEdit) setDetails(null);
+  }
   const changes = toChanges(name, edits);
-  const selectedRow = selected === null ? undefined : data[selected];
+  const detailsRow = details === null ? undefined : data[details];
   const selectedKey = selected === null ? null : keyAtRow(selected);
   const selectedDeleted = !!selectedKey && !!edits[rowId(selectedKey)]?.deleted;
   function keyAtRow(row: number) {
@@ -182,6 +212,7 @@ export function TablesView({
   const rowsCli = cli(
     [
       `dock db rows ${name}`,
+      query.where && whereFlag(query.where),
       ...filters.map(filterFlag).filter(Boolean),
       query.order && `--order ${query.order}`,
       revealed.size > 0 && "--reveal",
@@ -206,239 +237,260 @@ export function TablesView({
   const review = canEdit && actions && changes.length > 0;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <Head
-          crumb={table.schema}
-          title={table.name}
-          actions={
-            <>
-              <span className="mr-2 hidden font-mono text-2xs text-(--g-mut) xl:inline">
-                {rowsCli}
-              </span>
-              <Btn aria-pressed={adding} onClick={() => setAdding(!adding)}>
-                Filter <Kbd>/</Kbd>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <Head
+        crumb={table.schema}
+        title={table.name}
+        actions={
+          <>
+            {canEdit && (
+              <Btn
+                ghost
+                disabled={selected === null}
+                title={selected === null ? "Select a cell first" : undefined}
+                onClick={() => setDetails(selected)}
+              >
+                Details <Kbd>Space</Kbd>
               </Btn>
-              {/* Edit mode's row actions, beside the keys that do the same. */}
-              {canEdit && (
-                <>
-                  <Btn
-                    aria-pressed={addingRow}
-                    onClick={() => setAddingRow(!addingRow)}
-                  >
-                    Add row
-                  </Btn>
-                  <Btn
-                    disabled={selectedKey === null}
-                    title={
-                      selectedKey === null
-                        ? "Select a row first"
-                        : "Or press Delete"
-                    }
-                    onClick={() =>
-                      selectedKey &&
-                      dispatch({
-                        type: selectedDeleted ? "restore" : "delete",
-                        key: selectedKey,
-                      })
-                    }
-                  >
-                    {selectedDeleted ? "Restore row" : "Delete row"}
-                  </Btn>
-                </>
-              )}
-              {onEditing && table.editable && (
-                <Btn aria-pressed={editing} onClick={() => onEditing(!editing)}>
-                  {editing ? "Editing" : "Edit"} <Kbd>E</Kbd>
-                </Btn>
-              )}
-            </>
-          }
-        >
-          <span className="text-xs text-(--g-mut)">
-            {count}
-            {canCount && (
+            )}
+            <Btn aria-pressed={adding} onClick={() => setAdding(!adding)}>
+              Filter <Kbd>/</Kbd>
+            </Btn>
+            {/* Edit mode's row actions, beside the keys that do the same. */}
+            {canEdit && (
               <>
-                {" "}
+                <Btn
+                  aria-pressed={addingRow}
+                  onClick={() => setAddingRow(!addingRow)}
+                >
+                  Add row
+                </Btn>
+                <Btn
+                  disabled={selectedKey === null}
+                  title={
+                    selectedKey === null
+                      ? "Select a row first"
+                      : "Or press Delete"
+                  }
+                  onClick={() =>
+                    selectedKey &&
+                    stage({
+                      type: selectedDeleted ? "restore" : "delete",
+                      key: selectedKey,
+                    })
+                  }
+                >
+                  {selectedDeleted ? "Restore row" : "Delete row"}
+                </Btn>
+              </>
+            )}
+            {rowsCli && <CopyBtn text={rowsCli} label="CLI" />}
+            {onEditing && table.editable && (
+              <Btn aria-pressed={editing} onClick={() => onEditing(!editing)}>
+                {editing ? "Editing" : "Edit"} <Kbd>E</Kbd>
+              </Btn>
+            )}
+          </>
+        }
+      >
+        <span className="text-xs text-(--g-mut)">
+          {count}
+          {canCount && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="g-lnk"
+                disabled={exact.isFetching}
+                title={cli(`dock db rows ${name} --count`)}
+                onClick={() => setCounting(true)}
+              >
+                {exact.isFetching ? "counting" : "count"}
+              </button>
+            </>
+          )}
+          {exact.error && (
+            <span className="text-(--g-fail)"> {exact.error.message}</span>
+          )}
+          {!table.editable &&
+            (pk.length ? ", a view" : ", no primary key: can't be edited")}
+        </span>
+      </Head>
+      {isBson(table.columns?.[0]?.type_name ?? "") && (
+        <WhereBar
+          where={query.where ?? ""}
+          onWhere={(where) => onQuery({ ...query, where: where || undefined })}
+        />
+      )}
+      <FilterBar
+        columns={table.columns ?? []}
+        filters={filters}
+        order={query.order}
+        adding={adding}
+        onAdding={setAdding}
+        onFilters={(next: DataFilter[]) => onQuery({ ...query, filters: next })}
+        onOrder={(order) => onQuery({ ...query, order })}
+      />
+      {sensitive.length > 0 && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 pt-3 text-xs text-(--g-mut)">
+          <span>Sensitive</span>
+          {sensitive.map((c) => (
+            <span key={c} className="inline-flex items-center gap-1.5">
+              <span className="font-mono text-(--g-code)">{c}</span>
+              {canReveal ? (
                 <button
                   type="button"
                   className="g-lnk"
-                  disabled={exact.isFetching}
-                  title={cli(`dock db rows ${name} --count`)}
-                  onClick={() => setCounting(true)}
+                  aria-pressed={revealed.has(c)}
+                  onClick={() => toggleReveal(c)}
                 >
-                  {exact.isFetching ? "counting" : "count"}
+                  {revealed.has(c) ? "Hide" : "Reveal"}
                 </button>
-              </>
-            )}
-            {exact.error && (
-              <span className="text-(--g-fail)"> {exact.error.message}</span>
-            )}
-            {!table.editable &&
-              (pk.length ? ", a view" : ", no primary key: can't be edited")}
-          </span>
-        </Head>
-        {isBson(table.columns?.[0]?.type_name ?? "") && (
-          <WhereBar
-            where={query.where ?? ""}
-            onWhere={(where) =>
-              onQuery({ ...query, where: where || undefined })
-            }
-          />
-        )}
-        <FilterBar
-          columns={table.columns ?? []}
-          filters={filters}
-          order={query.order}
-          adding={adding}
-          onAdding={setAdding}
-          onFilters={(next: DataFilter[]) =>
-            onQuery({ ...query, filters: next })
-          }
-          onOrder={(order) => onQuery({ ...query, order })}
-        />
-        {sensitive.length > 0 && (
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 pt-3 text-xs text-(--g-mut)">
-            <span>Sensitive</span>
-            {sensitive.map((c) => (
-              <span key={c} className="inline-flex items-center gap-1.5">
-                <span className="font-mono text-(--g-code)">{c}</span>
-                {canReveal ? (
-                  <button
-                    type="button"
-                    className="g-lnk"
-                    aria-pressed={revealed.has(c)}
-                    onClick={() => toggleReveal(c)}
-                  >
-                    {revealed.has(c) ? "Hide" : "Reveal"}
-                  </button>
-                ) : (
-                  "masked"
-                )}
-              </span>
-            ))}
-            <span>
-              {canReveal ? "each reveal is audited" : "your access masks them"}
+              ) : (
+                "masked"
+              )}
             </span>
-          </p>
-        )}
-        {editing && canEdit && (
-          <p className="px-5 pt-3 text-xs text-(--g-mut)">
-            Double-click a cell to change it. Nothing is written until you
-            commit.
-          </p>
-        )}
-        {canEdit && addingRow && (
-          <AddRow
-            columns={(table.columns ?? []).filter((c) => !c.generated)}
-            onAdd={(values) => {
-              dispatch({ type: "insert", values });
-              setAddingRow(false);
-            }}
-            onCancel={() => setAddingRow(false)}
-          />
-        )}
-        <div className="relative mt-3 min-h-[300px] flex-1 px-3">
-          {rows.error ? (
-            <p className="px-2 text-(--g-fail)">{rows.error.message}</p>
-          ) : rows.isPending ? (
-            <p className="px-2 text-(--g-mut)">Loading {name}</p>
-          ) : (
-            <Grid
-              columns={gridColumns}
-              rows={data}
-              selected={selected}
-              staged={(row, column) => {
-                const key = keyAt(row);
-                const edit = key ? edits[rowId(key)] : undefined;
-                return edit && column in edit.new
-                  ? edit.new[column]
-                  : undefined;
-              }}
-              deleted={(row) => {
-                const key = keyAt(row);
-                return !!key && !!edits[rowId(key)]?.deleted;
-              }}
-              onSelectRow={setSelected}
-              onSort={sortBy}
-              onFollow={follow}
-              onEdit={
-                canEdit
-                  ? (row, column, value) => {
-                      const key = keyAt(row);
-                      const old = cellInput(
-                        data[row]?.[names.indexOf(column)] ?? null,
-                      );
-                      if (key && old !== undefined) {
-                        dispatch({ type: "set", key, column, old, value });
+          ))}
+          <span>
+            {canReveal ? "each reveal is audited" : "your access masks them"}
+          </span>
+        </p>
+      )}
+      {editing && canEdit && (
+        <p className="px-5 pt-3 text-xs text-(--g-mut)">
+          Click a cell, then type or double-click to change it. Space shows the
+          row's details. Nothing is written until you commit.
+        </p>
+      )}
+      {canEdit && addingRow && (
+        <AddRow
+          columns={(table.columns ?? []).filter((c) => !c.generated)}
+          onAdd={(values) => {
+            stage({ type: "insert", values });
+            setAddingRow(false);
+          }}
+          onCancel={() => setAddingRow(false)}
+        />
+      )}
+      {/* The side pane (details, or the review) opens beside the grid,
+          under the full-width header, so the header never wraps for it. */}
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="relative mt-3 min-h-[300px] flex-1 px-3">
+            {rows.error ? (
+              <p className="px-2 text-(--g-fail)">{rows.error.message}</p>
+            ) : rows.isPending ? (
+              <p className="px-2 text-(--g-mut)">Loading {name}</p>
+            ) : (
+              <Grid
+                columns={gridColumns}
+                rows={data}
+                selected={details}
+                staged={(row, column) => {
+                  const key = keyAt(row);
+                  const edit = key ? edits[rowId(key)] : undefined;
+                  return edit && column in edit.new
+                    ? edit.new[column]
+                    : undefined;
+                }}
+                deleted={(row) => {
+                  const key = keyAt(row);
+                  return !!key && !!edits[rowId(key)]?.deleted;
+                }}
+                onSelectRow={(row) => {
+                  setSelected(row);
+                  if (!canEdit) setDetails(row);
+                }}
+                onDetails={canEdit ? setDetails : undefined}
+                onEscape={() => setDetails(null)}
+                onSort={sortBy}
+                // In edit mode a click is for the cell, a link too.
+                onFollow={canEdit ? undefined : follow}
+                onEdit={
+                  canEdit
+                    ? (row, column, value) => {
+                        const key = keyAt(row);
+                        const old = cellInput(
+                          data[row]?.[names.indexOf(column)] ?? null,
+                        );
+                        if (key && old !== undefined) {
+                          stage({ type: "set", key, column, old, value });
+                        }
                       }
-                    }
-                  : undefined
+                    : undefined
+                }
+                onDeleteRow={
+                  canEdit
+                    ? (row) => {
+                        const key = keyAt(row);
+                        if (key) stage({ type: "delete", key });
+                      }
+                    : undefined
+                }
+                onNearEnd={() => {
+                  if (rows.hasNextPage && !rows.isFetchingNextPage)
+                    rows.fetchNextPage();
+                }}
+              />
+            )}
+          </div>
+          <p className="flex justify-between px-5 py-2.5 text-xs text-(--g-mut)">
+            <span>
+              {rows.isFetchingNextPage
+                ? `${plural(loaded, "row")}, loading the next page`
+                : rows.hasNextPage
+                  ? `${plural(loaded, "row")} loaded, more as you scroll`
+                  : rows.isSuccess && `all ${plural(loaded, noun)}`}
+            </span>
+            {editing && !table.editable && (
+              <span>This table can't be edited</span>
+            )}
+          </p>
+        </div>
+        {/* Details asked for (Space, Details) show over the pending changes,
+            which stay mounted, hidden, so a commit in flight and the
+            reviewer's message survive; closing the details, or the next
+            edit, brings them back. */}
+        {review && (
+          <div className={detailsRow ? "hidden" : "contents"}>
+            <ReviewPanel
+              table={table.name}
+              body={{ changes }}
+              // A proposal writes nothing: its approver confirms instead.
+              confirmCommit={
+                info.access.confirm_commit && info.access.level !== "propose"
               }
-              onDeleteRow={
-                canEdit
-                  ? (row) => {
-                      const key = keyAt(row);
-                      if (key) dispatch({ type: "delete", key });
-                    }
-                  : undefined
-              }
-              onNearEnd={() => {
-                if (rows.hasNextPage && !rows.isFetchingNextPage)
-                  rows.fetchNextPage();
+              propose={info.access.level === "propose"}
+              actions={actions}
+              onRestore={(key) => dispatch({ type: "restore", key })}
+              onDiscard={() => dispatch({ type: "discard" })}
+              onCommitted={() => {
+                dispatch({ type: "discard" });
+                rows.refetch();
               }}
             />
-          )}
-        </div>
-        <p className="flex justify-between px-5 py-2.5 text-xs text-(--g-mut)">
-          <span>
-            {rows.isFetchingNextPage
-              ? `${plural(loaded, "row")}, loading the next page`
-              : rows.hasNextPage
-                ? `${plural(loaded, "row")} loaded, more as you scroll`
-                : rows.isSuccess && `all ${plural(loaded, noun)}`}
-          </span>
-          {editing && !table.editable && (
-            <span>This table can't be edited</span>
-          )}
-        </p>
+          </div>
+        )}
+        {detailsRow &&
+          (isBson(columns[0]?.type_name ?? "") ? (
+            <DocumentDrawer
+              table={table}
+              columns={columns}
+              row={detailsRow}
+              onClose={() => setDetails(null)}
+            />
+          ) : (
+            <RowDrawer
+              table={table}
+              columns={columns}
+              row={detailsRow}
+              onOpen={(target, next) =>
+                onQuery({ table: target, filters: next })
+              }
+              onClose={() => setDetails(null)}
+            />
+          ))}
       </div>
-      {review ? (
-        <ReviewPanel
-          table={table.name}
-          body={{ changes }}
-          // A proposal writes nothing: its approver confirms instead.
-          confirmCommit={
-            info.access.confirm_commit && info.access.level !== "propose"
-          }
-          propose={info.access.level === "propose"}
-          actions={actions}
-          onRestore={(key) => dispatch({ type: "restore", key })}
-          onDiscard={() => dispatch({ type: "discard" })}
-          onCommitted={() => {
-            dispatch({ type: "discard" });
-            rows.refetch();
-          }}
-        />
-      ) : (
-        selectedRow &&
-        (isBson(columns[0]?.type_name ?? "") ? (
-          <DocumentDrawer
-            table={table}
-            columns={columns}
-            row={selectedRow}
-            onClose={() => setSelected(null)}
-          />
-        ) : (
-          <RowDrawer
-            table={table}
-            columns={columns}
-            row={selectedRow}
-            onOpen={(target, next) => onQuery({ table: target, filters: next })}
-            onClose={() => setSelected(null)}
-          />
-        ))
-      )}
     </div>
   );
 }
