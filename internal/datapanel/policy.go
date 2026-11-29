@@ -13,16 +13,16 @@ import (
 // checks the level each operation needs against it.
 
 // RequireLevel checks a permission allows level, saying why not and what
-// would allow it: a grant, unless what holds it back is a rule no grant
-// lifts (a token on production, a locked environment), where a person
-// approves instead.
+// would allow it: a grant, unless it needs write and a rule no grant
+// lifts holds a token at propose (production, a locked environment),
+// where a person approves instead.
 func RequireLevel(perm apitypes.DataPermission, need apitypes.DataLevel, action string) error {
 	if perm.Level.Includes(need) {
 		return nil
 	}
 	next := fmt.Sprintf("Someone who manages members gives it in Settings › Data access, or with `dock group grant <group> data:%s`", need)
 	for _, s := range perm.Why {
-		if s.Source == apitypes.PermissionProduction || s.Source == apitypes.PermissionLocked {
+		if need.Includes(apitypes.LevelWrite) && (s.Source == apitypes.PermissionProduction || s.Source == apitypes.PermissionLocked) {
 			next = "No grant lifts that for a token: propose the change, and someone who approves there commits it"
 		}
 	}

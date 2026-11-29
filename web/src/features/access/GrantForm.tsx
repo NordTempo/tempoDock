@@ -1,5 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useProjects, useProjectTree } from "../../data/queries";
+import { queries, useProjects } from "../../data/queries";
 import { Act, ErrorText } from "../../ui/kit";
 import {
   type GrantRequest,
@@ -51,7 +52,6 @@ export function GrantForm({
       )
     : allOwn;
   const projects = useProjects();
-  const tree = useProjectTree();
   const [chosen, setRole] = useState("");
   // The role the select shows: one that left the lists since (an org's
   // role removed elsewhere) is no choice, so nothing is granted with it.
@@ -64,7 +64,13 @@ export function GrantForm({
   const [environment, setEnvironment] = useState("");
   const [kinds, setKinds] = useState<Kind[]>([]);
   const [hours, setHours] = useState(0);
-  const envs = tree.find((p) => p.project.name === project)?.environments ?? [];
+  // Only the picked project's environments: one overview, not every one.
+  const envs =
+    useQuery({
+      ...queries.overview(project),
+      enabled: project !== "",
+      select: (o) => o.environments,
+    }).data ?? [];
   const grant: GrantRequest = {
     role,
     project: project || undefined,

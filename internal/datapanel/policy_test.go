@@ -25,4 +25,11 @@ func TestRequireLevelSaysWhatToDo(t *testing.T) {
 	if RequireLevel(capped, apitypes.LevelPropose, "proposing") != nil {
 		t.Error("propose refused at propose")
 	}
+	// Below the cap a grant still helps: schema in a locked environment.
+	locked := apitypes.DataPermission{Level: apitypes.LevelSchema, Why: []apitypes.DataPermissionStep{
+		{Source: apitypes.PermissionLocked, Detail: "environment shop/production is locked"},
+	}}
+	if err := RequireLevel(locked, apitypes.LevelRead, "reading"); err == nil || !strings.Contains(err.Error(), "data:read") {
+		t.Errorf("read under a lock: %v", err)
+	}
 }
