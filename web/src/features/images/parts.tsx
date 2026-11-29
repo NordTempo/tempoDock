@@ -48,6 +48,27 @@ export function Kev() {
   );
 }
 
+/**
+ * A vulnerability's ID (CVE, GHSA, GO, DSA and the rest) as a link to its
+ * osv.dev page in a new tab: osv.dev knows every kind the scanner reports.
+ * It keeps the text's colour and underlines on hover, and a click on it
+ * doesn't reach a clickable row around it.
+ */
+export function VulnId({ id }: { id: string }) {
+  return (
+    <a
+      href={`https://osv.dev/vulnerability/${encodeURIComponent(id)}`}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="font-mono hover:text-inherit hover:underline"
+      title={`${id} on osv.dev`}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {id}
+    </a>
+  );
+}
+
 /** "2 critical 5 high" in their colours, leaving out the zeros. */
 export function WorstCounts({ counts }: { counts: Counts }) {
   return (
