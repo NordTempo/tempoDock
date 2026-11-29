@@ -326,5 +326,9 @@ func (s *Store) dropOldestEventDay(ctx context.Context, today time.Time) (bool, 
 		}
 		deleted += res.Deleted
 	}
+	// Bot counts of the day go too, also of sites that only had bots.
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM bot_days WHERE day < $1::DATE", before); err != nil {
+		return deleted > 0, err
+	}
 	return deleted > 0, nil
 }

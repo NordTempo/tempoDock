@@ -335,6 +335,15 @@ func (s *Store) Handler() http.Handler {
 			kept = append(kept, e)
 		}
 		s.events = kept
+		// Bot hits go too, by whole days, as the store's bot_days.
+		day := q.Before - q.Before%86_400_000
+		bots := s.bots[:0]
+		for _, e := range s.bots {
+			if e.Site != q.Site || e.Time >= day {
+				bots = append(bots, e)
+			}
+		}
+		s.bots = bots
 		s.mu.Unlock()
 		reply(w, analytics.PruneResult{Deleted: n})
 	}))

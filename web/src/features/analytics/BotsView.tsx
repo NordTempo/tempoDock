@@ -118,13 +118,23 @@ export function BotsView({
             className="flex flex-wrap gap-3 text-xs"
             onKeyDown={(e) => {
               const last = groups.length - 1;
-              const next = {
-                ArrowRight: group === last ? 0 : group + 1,
-                ArrowLeft: group === 0 ? last : group - 1,
-                Home: 0,
-                End: last,
-              }[e.key];
-              if (next === undefined) return;
+              let next: number;
+              switch (e.key) {
+                case "ArrowRight":
+                  next = group === last ? 0 : group + 1;
+                  break;
+                case "ArrowLeft":
+                  next = group === 0 ? last : group - 1;
+                  break;
+                case "Home":
+                  next = 0;
+                  break;
+                case "End":
+                  next = last;
+                  break;
+                default:
+                  return;
+              }
               e.preventDefault();
               setGroup(next);
               document.getElementById(`bots-tab-${next}`)?.focus();
