@@ -1,7 +1,7 @@
 # Agent eval
 
-How well AI agents use Tempo Dock. Agents are a primary user (ADR 0017,
-[docs/guide/agents.md](../../docs/guide/agents.md)), and unlike UI taste
+How well AI agents use Tempo Dock. Agents are a primary user
+([docs/guide/agents.md](../../docs/guide/agents.md)), and unlike UI taste
 their experience is measurable: give a real model a task and a scoped
 token, then check what it left behind.
 
@@ -11,7 +11,7 @@ make agent-eval AGENT_EVAL_FLAGS='-cases rollback|diagnose'
 go run ./scripts/agenteval -mode cli                    # the CLI with --json instead
 go run ./scripts/agenteval -model claude-opus-5-5 -runs 3
 go run ./scripts/agenteval -dry                         # setup and checks, no model
-go run ./scripts/agenteval -enforce                     # grants decide (ADR 0080), not scopes
+go run ./scripts/agenteval -enforce                     # grants decide, not scopes
 go run ./scripts/agenteval -list
 go run ./scripts/agenteval -tools                       # each MCP tool's size, largest first
 ```

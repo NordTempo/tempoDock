@@ -4,7 +4,7 @@ Postgres, MySQL, MariaDB, Redis, Valkey and MongoDB come as templates: a regular
 image, a volume, generated credentials and defaults tuned for a small
 server. Every service with a volume is backed up daily with restic, and a
 database restores into a new service by default, not over the live one;
-once it checks out, the environment switches to it in one step.
+once you've checked it, you switch the environment to it in one step.
 
 ## Add a database
 

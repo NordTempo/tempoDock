@@ -1,24 +1,40 @@
 #!/bin/sh
-# Fails when a doc people read cites an architecture decision record.
+# Fails when something people read cites an architecture decision record.
 # ADRs are records for agents and contributors, and a later one can
-# overrule an earlier one, so the docs (docs/ outside decisions/, the
-# README files, the site, the in-app help and the API reference, read from
-# web/openapi.json) say what Dock does today instead. AGENTS.md files,
-# code comments and scripts may cite them.
+# overrule an earlier one, so the docs say what Dock does today instead.
+# AGENTS.md files, code comments and scripts may cite them.
 #
-#   scripts/ci/no-adr-refs.sh    # in CI (the changes job) and make lint
+# Checked: every markdown file but docs/decisions/, AGENTS.md and
+# CLAUDE.md files and third_party/; the design pages under docs/; the
+# site's source; the API reference (web/openapi.json). With --ui, the
+# built UI in web/dist instead: the bundle has no comments, so a hit there
+# is copy someone sees (the web job runs it after pnpm build).
+#
+#   scripts/ci/no-adr-refs.sh         # in CI (the changes job) and make lint
+#   scripts/ci/no-adr-refs.sh --ui    # after a UI build
 set -eu
 
 # "ADR 0093", "ADRs 0053", "[0093](decisions/0093-...)"; the leading
 # non-word keeps base64 in the design sources from matching.
 pattern='(^|[^A-Za-z0-9_])ADRs? ?[0-9]{2,4}|decisions/[0-9]'
+hint="Say what Dock does today in plain words instead of citing an ADR (AGENTS.md)."
+
+cd "$(git rev-parse --show-toplevel)"
+
+if [ "${1:-}" = --ui ]; then
+	if grep -rnoE ".{0,60}($pattern).{0,40}" web/dist; then
+		echo >&2
+		echo "The UI's copy cites ADRs. $hint" >&2
+		exit 1
+	fi
+	exit 0
+fi
 
 if git grep -nE "$pattern" -- \
-	'docs/*.md' 'docs/*.html' \
-	':!docs/decisions' ':!docs/tempobase' \
-	README.md CONTRIBUTING.md SECURITY.md \
-	'site/src' 'web/src/features/help' web/openapi.json; then
+	'*.md' 'docs/*.html' 'site/src' web/openapi.json \
+	':!docs/decisions' ':!AGENTS.md' ':!**/AGENTS.md' \
+	':!CLAUDE.md' ':!**/CLAUDE.md' ':!third_party'; then
 	echo >&2
-	echo "These docs cite ADRs. Say what Dock does today in plain words instead (AGENTS.md)." >&2
+	echo "These docs cite ADRs. $hint" >&2
 	exit 1
 fi
