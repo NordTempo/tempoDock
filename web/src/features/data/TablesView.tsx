@@ -365,7 +365,7 @@ export function TablesView({
               <Grid
                 columns={gridColumns}
                 rows={data}
-                selected={selected}
+                selected={details}
                 staged={(row, column) => {
                   const key = keyAt(row);
                   const edit = key ? edits[rowId(key)] : undefined;
@@ -394,6 +394,8 @@ export function TablesView({
                         );
                         if (key && old !== undefined) {
                           dispatch({ type: "set", key, column, old, value });
+                          // The pending changes show the edit just made.
+                          setDetails(null);
                         }
                       }
                     : undefined
@@ -426,7 +428,9 @@ export function TablesView({
             )}
           </p>
         </div>
-        {review ? (
+        {/* Details asked for (Space, Details) show over the pending changes;
+            closing them, or the next edit, brings the changes back. */}
+        {review && !detailsRow ? (
           <ReviewPanel
             table={table.name}
             body={{ changes }}

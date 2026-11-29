@@ -335,8 +335,11 @@ export function Grid({
         }
         onKeyDown={(e) => {
           if (e.key === "Escape") onEscape?.();
-          const row = selection.current?.cell[1];
-          if (onDetails && e.key === " " && row !== undefined) {
+          // The selected cell's row, or the selected row (Shift+Space).
+          const row = selection.current?.cell[1] ?? selection.rows.first();
+          // Plain Space only: Shift and Ctrl+Space select rows and columns.
+          const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+          if (onDetails && plain && e.key === " " && row !== undefined) {
             e.cancel();
             e.preventDefault();
             onDetails(row);
