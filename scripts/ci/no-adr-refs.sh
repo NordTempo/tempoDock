@@ -22,6 +22,7 @@ hint="Say what Dock does today in plain words instead of citing an ADR (AGENTS.m
 cd "$(git rev-parse --show-toplevel)"
 
 if [ "${1:-}" = --ui ]; then
+	[ -d web/dist/assets ] || { echo "no web/dist/assets: build the UI first (pnpm build)" >&2; exit 1; }
 	if grep -rnoE ".{0,60}($pattern).{0,40}" web/dist; then
 		echo >&2
 		echo "The UI's copy cites ADRs. $hint" >&2
