@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in Dock doesn't work as it should.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Dock version
+      description: The output of `dock version`.
+      placeholder: dock v0.78.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Server OS
+      placeholder: Ubuntu 24.04, amd64
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you did, and what Dock did.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: From `journalctl -u dock` (`dock-node` on other servers) or the console. Remove secrets first.
+      render: text
