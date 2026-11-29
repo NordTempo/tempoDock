@@ -801,17 +801,12 @@ function invalidateForAudit(
   // Channels added, removed or moved (from the CLI too): the channel
   // lists, and whether the org has one (the setup hint), not the alerts.
   // A channel added can only make that true: read it again only while
-  // it says false, unless this page added it and patched it already
-  // (useCreateAlertChannel).
+  // it says false.
   if (audit.action.startsWith("alert.channel_")) {
     invalidate(alertKeys.channels("org"));
     invalidate(alertKeys.channels("platform"));
     const status = queryClient.getQueryData<VulnAlertStatus>(alertKeys.vulns);
-    if (
-      audit.action !== "alert.channel_add" ||
-      (status?.has_channels === false &&
-        !refetchedOnSettle(alertKeys.channels("org")))
-    )
+    if (audit.action !== "alert.channel_add" || status?.has_channels === false)
       invalidate(alertKeys.vulns);
   } else if (kind === "alert") invalidate(["alerts"]);
   // The vulnerability alert setting changed (`dock alerts vulns`).

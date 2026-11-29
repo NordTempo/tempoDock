@@ -2,7 +2,6 @@ import {
   type QueryClient,
   queryOptions,
   useQuery,
-  useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { ApiError, api, body, done, list } from "../../api/client";
@@ -180,36 +179,24 @@ export const useResolveAlert = () =>
 
 /**
  * Adds a channel. It changes the scope's channel list and, for an org,
- * whether it has one, which is patched here rather than refetched: the
- * setup hint (SetupHint.tsx) goes as soon as the answer is in. A read of
- * it still in flight is cancelled first, so its older answer can't bring
- * the hint back.
+ * whether it has one (the setup hint, SetupHint.tsx), not the alerts:
+ * those two are read again once the call ends, failed or not, so the
+ * hint follows what the server holds for the org shown by then.
  */
-export function useCreateAlertChannel(scope: AlertScope) {
-  const queryClient = useQueryClient();
-  return useAction(
-    async (input: NewAlertChannel) => {
-      const created = await body(
+export const useCreateAlertChannel = (scope: AlertScope) =>
+  useAction(
+    (input: NewAlertChannel) =>
+      body(
         api.POST("/api/v1/alerts/channels", {
           params: { query: scopeQuery(scope) },
           body: input,
         }),
-      );
-      if (scope === "org") {
-        // A read that started before the channel existed would put false
-        // back: drop it, then patch, or read again when nothing is cached.
-        await queryClient.cancelQueries({ queryKey: alertKeys.vulns });
-        if (queryClient.getQueryData(alertKeys.vulns))
-          queryClient.setQueryData<VulnAlertStatus>(alertKeys.vulns, (s) =>
-            s ? { ...s, has_channels: true } : s,
-          );
-        else queryClient.invalidateQueries({ queryKey: alertKeys.vulns });
-      }
-      return created;
-    },
-    () => [alertKeys.channels(scope), ["audit"]],
+      ),
+    () =>
+      scope === "org"
+        ? [alertKeys.channels(scope), alertKeys.vulns, ["audit"]]
+        : [alertKeys.channels(scope), ["audit"]],
   );
-}
 
 export const useRemoveAlertChannel = (scope: AlertScope) =>
   useAlertAction((channel: string) =>
