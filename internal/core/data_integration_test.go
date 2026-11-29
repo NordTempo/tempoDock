@@ -307,6 +307,7 @@ func TestIntegrationDataReads(t *testing.T) {
 	if _, err := h.c.GrantAgent(h.ctx, admin, "bot", apitypes.GrantRequest{Role: "data:read", Kinds: []string{"other", "previews"}}); err != nil {
 		t.Fatal(err)
 	}
+	bot = h.fresh(bot)
 	if page, err := h.c.DataRows(h.ctx, bot, db, apitypes.DataPageRequest{Table: "public.orders", Order: "-id", Limit: 2}); err != nil || len(page.Rows) != 2 {
 		t.Fatalf("token rows: %+v %v", page, err)
 	}
@@ -334,12 +335,14 @@ func TestIntegrationDataChangesets(t *testing.T) {
 	if _, err := h.c.SetupData(h.ctx, admin, db); err != nil {
 		t.Fatal(err)
 	}
-	// policy gives Developers a Data panel level in production.
+	// policy gives Developers a Data panel level in production, as dev
+	// and dev2's next requests see it.
 	policy := func(level apitypes.DataLevel) {
 		t.Helper()
 		if _, err := h.c.GrantGroup(h.ctx, admin, "Developers", apitypes.GrantRequest{Role: "data:" + string(level), Kinds: []string{"production"}}); err != nil {
 			t.Fatal(err)
 		}
+		dev, dev2 = h.fresh(dev), h.fresh(dev2)
 	}
 	s := func(v string) *string { return &v }
 	pay := func(id string) apitypes.DataChangeset {
@@ -444,6 +447,7 @@ func TestIntegrationDataChangesets(t *testing.T) {
 	if _, err := h.c.GrantAgent(h.ctx, admin, "bot", apitypes.GrantRequest{Role: "data:write", Kinds: []string{"production"}}); err != nil {
 		t.Fatal(err)
 	}
+	bot = h.fresh(bot)
 	policy(apitypes.LevelWrite)
 	proposal, err := h.c.CreateDataChangeset(h.ctx, bot, db, apitypes.DataChangesetRequest{Changes: []apitypes.DataChange{{
 		Op: apitypes.DataChangeInsert, Table: "public.orders", New: map[string]*string{"id": s("100"), "status": s("new")},
