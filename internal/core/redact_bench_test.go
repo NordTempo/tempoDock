@@ -15,7 +15,7 @@ func benchEnv() map[string]string {
 		"PORT": "8080", "DOCK_SERVICE": "web", "DOCK_PROJECT": "shop", "NODE_ENV": "production", "LOG_LEVEL": "info",
 		"DATABASE_URL": "postgres://shop:Zx8vQ2mN4pL7wR1t@postgres:5432/shop?sslmode=disable",
 		"REDIS_URL":    "redis://:aS9dF3gH6jK2@redis:6379/0",
-		"STRIPE_KEY":   "sk_live_51HxQ2bK8mN3pL9rT4vW7yZ0aC5dE6fG",
+		"STRIPE_KEY":   "sk_fake_51HxQ2bK8mN3pL9rT4vW7yZ0aC5dE6fG",
 		"SESSION_KEY":  "c2VjcmV0LXNlc3Npb24ta2V5LWZvci1iZW5jaA",
 	}
 	for i := range 11 {
