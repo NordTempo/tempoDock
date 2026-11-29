@@ -1,6 +1,7 @@
 # Contributing
 
-Thanks for helping. Issues and pull requests are welcome.
+Thanks for helping. Issues and pull requests are welcome. Everyone
+taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Setup
 

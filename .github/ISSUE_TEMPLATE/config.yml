@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security issue
+    url: https://github.com/NordTempo/tempoDock/security/advisories/new
+    about: Report vulnerabilities privately, never in an issue. See SECURITY.md.
