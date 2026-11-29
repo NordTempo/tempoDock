@@ -88,7 +88,7 @@ minted before it started.
   `--old-server-becomes-node` removes its container.
 - Pulls from a bucket cost a request to it per blob instead of a disk
   read. Measured locally (MinIO on the same machine, `scripts/registry-spike.sh`,
-  docs/experience.md) the difference is under a second for a 281 MB image;
+  docs/measurements.md) the difference is under a second for a 281 MB image;
   against a real bucket it depends on the provider and the distance, and
   Saile measures Hetzner next.
 - Garbage collection lists the bucket and is slower than on disk; it runs
