@@ -479,9 +479,9 @@ while no other server scans it. --scans none leaves the database for
 ` + "`dock server prune`" + ` to remove.
 
 --parallel-builds runs that many builds at once on a builder (1 by default,
-at most 16). They share its BuildKit memory cap ([buildkit] memory_mb on
-the server), so each gets about memory_mb / N: under about 1 GB per build,
-builds start failing on memory. With more than one, builds push through
+at most 16; ` + "`dock builder update --parallel`" + ` is the same). They share
+the builder's memory cap (` + "`dock builder update --memory`" + `), so each gets
+about memory / N: under about 1 GB per build, builds start failing on memory. With more than one, builds push through
 Docker rather than straight from BuildKit, a few seconds more each.
 
 --tunnel sends a server installed direct through the Cloudflare tunnel Dock

@@ -155,7 +155,7 @@ export const topics: Record<TopicId, Topic> = {
     watch: [
       "A release gets traffic once its health check answers; a failed one leaves the old one serving.",
       "Services with a volume are down a few seconds per release: one copy can use a volume at a time.",
-      "A builder builds one release at a time; the top bar's count opens what builds and what waits.",
+      "A builder builds one release at a time unless set to more; the top bar's count opens what builds and what waits.",
     ],
     related: ["services", "previews", "logs"],
     guide: "deploying#how-a-release-goes-live",

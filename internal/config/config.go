@@ -378,18 +378,22 @@ type Caddy struct {
 	UpstreamsDir string `toml:"upstreams_dir"`
 }
 
-// BuildKit configures the capped build container.
+// BuildKit configures the capped build container. Which servers build
+// and their caps are set in Dock (`dock builder`, ADR 0113); the caps
+// here are only copied into Dock once.
 type BuildKit struct {
-	// Enabled marks this server as a builder.
+	// Enabled is no longer read, except that a new control plane starts
+	// as a builder when it is true. A false value logs a warning.
 	Enabled bool `toml:"enabled"`
-	// Image is the BuildKit image to run.
+	// Image is the BuildKit image to run, moved with Dock's updates.
 	Image string `toml:"image"`
-	// MemoryMB and CPUs cap the BuildKit container. CPUs 0 lets the
+	// MemoryMB and CPUs are the builder's first caps, copied into Dock
+	// once (a node reports them when it connects). CPUs 0 lets the
 	// builder pick: half the server's cores, at least two.
 	MemoryMB int     `toml:"memory_mb"`
 	CPUs     float64 `toml:"cpus"`
-	// TimeoutMinutes fails a build that runs longer, on any builder.
-	// Read by the control plane.
+	// TimeoutMinutes is copied once, by the control plane, as every
+	// builder's build timeout.
 	TimeoutMinutes int `toml:"timeout_minutes"`
 }
 

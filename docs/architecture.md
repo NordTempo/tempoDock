@@ -66,7 +66,9 @@ User            accounts: password, passkeys/TOTP, SSO identities; operator flag
 Org             members (user + role), invites, org variables, settings
 Token           hashed, with scope, org, optional project/environment limits
 Server          a node: accepts production and/or non-production, disabled
-                for placement, total memory, version, builder flag, ingress
+                for placement, total memory, version, ingress, and its
+                builder settings (kinds, caps, parallel builds, scans, a
+                limit to orgs or projects; ADR 0113)
 ServerStat      1-minute (24 h) and 10-minute (7 d) points per server
 ServiceStat     the same per service, across releases
 
@@ -81,7 +83,9 @@ Project         belongs to an org
          ├─ Domain         hostname → service port, TLS and verification status
          ├─ Volume         named Docker volume + mount path; snapshots, backups
          ├─ Job, Run       scheduled jobs and one-off commands
-         ├─ UptimeCheck    probed from another server
+         ├─ UptimeCheck    probed from another server; the failure that would
+         │                 make it down is first repeated from a second server,
+         │                 when there is one and confirming is on
          └─ Release        immutable snapshot, one per deploy or config change
              └─ Event      build/deploy progress, status changes
 
@@ -355,9 +359,14 @@ The rules and every timer are in [performance](performance.md).
 
 [ADR 0037](decisions/0037-analytics.md), [0059](decisions/0059-analytics-area-and-slimmer-service-page.md).
 
+- A site belongs to one service and counts its verified domains
+  ([ADR 0104](decisions/0104-analytics-belong-to-the-service.md)).
 - Caddy routes `/_dock/a/*` on analytics-enabled hostnames to an ingest
   listener on loopback in every daemon. Events go to a capped spool on
   that server first.
+- Dock's own Caddy build (`cmd/dock-caddy`, with the `dock_inject`
+  handler) adds the script tag to those hostnames' pages, so the app
+  changes nothing ([ADR 0106](decisions/0106-dock-adds-the-analytics-script.md)).
 - The store, `dock-analytics` (its own Go module with CGO and DuckDB,
   `cmd/dock-analytics`), runs as a container on one server, started the
   first time analytics is turned on. `dock` never links DuckDB
@@ -406,11 +415,11 @@ refresh checks; air-gapped installs import the database instead.
 | Process | Managed by | Restarting it affects |
 |---|---|---|
 | Docker Engine | systemd | Everything (rare) |
-| Caddy (`dock-caddy.service`) | systemd, `caddy run --resume` | Traffic, briefly |
+| Caddy (`dock-caddy.service`, Dock's own build from `cmd/dock-caddy`) | systemd, `caddy run --resume` | Traffic, briefly |
 | dock daemon (`dock.service` running `serve`, or `dock-node.service` running `node`) | systemd | Only the API/UI, or that node's link to the control plane |
 | Updater (`dock admin update`, root) | systemd, `dock-update.service` started by `dock-update.path` when the daemon asks | Runs only during an update |
 | App firewall (`dock-firewall.service`) | systemd, oneshot as root | Nothing; it installs the rules |
-| BuildKit (builder servers only) | Docker, capped CPU/RAM | Only builds |
+| BuildKit (builders, while they build; stopped after 5 idle minutes) | Docker, capped CPU/RAM | Only builds |
 | Registry (control plane server only) | Docker | Image pushes and pulls |
 | cloudflared (tunnel servers): `dock-cloudflared.service`, or the `dock-cloudflared` container Dock runs | systemd or Docker | Traffic through the tunnel |
 | Analytics store (one server, when analytics is on) | Docker, 512 MB limit | Dashboards; events wait in the spools |
@@ -456,6 +465,8 @@ cmd/tempobase/       tempoBase's entry point
 cmd/dock-analytics/  the analytics store: its own module (CGO, DuckDB), run as a container
 cmd/dock-probe/      the health probe Docker runs inside app containers (embedded in dock)
 cmd/dock-sync/       copies volumes between servers in job containers (embedded in dock)
+cmd/dock-caddy/      Dock's Caddy build: its own module, Caddy plus the analytics script handler
+cmd/dock-demo/       the public demo's entrypoint: a fake-runtime dock, reset every hour
 internal/apitypes/   the API's JSON contract; no server dependencies, so the CLI imports it
 internal/api/        HTTP handlers (Huma), auth, SSE, the MCP mount, loopback endpoints
 internal/mcp/        the MCP endpoint's tools, over core
@@ -473,7 +484,7 @@ internal/backup/     restic jobs; internal/cpbackup the control plane's own back
 internal/update/     finding and verifying releases; internal/updater applies them
 internal/cloudflare/ the slice of Cloudflare's API Dock uses
 internal/datapanel/  the Data panel's rules behind a Host interface; Dock and tempoBase
-internal/data/       database engines for the Data panel (data/pg: Postgres); data/conncache their connection cache
+internal/data/       database engines for the Data panel (pg, mysql, redis, mongo); data/conncache their connection cache
 internal/tempobase/  tempoBase's server: config, auth, connections, its SQLite store
 internal/repoconfig/ dock.toml; internal/projectfile project files; internal/compose import
 internal/secrets/    AES-GCM encryption of values at rest, key file

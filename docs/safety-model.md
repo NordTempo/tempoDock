@@ -155,8 +155,10 @@ stay open.
   servers that accept only production, a runaway staging app or build can't
   starve production. (A lone server accepts both until a second one joins.)
 - A production build gets the environment's variables, so it runs only on
-  builders an operator lets build production, which by default are the
-  servers that accept production. Its image is scanned only on builders
+  builders an operator lets build production: a server added with
+  `--builder` builds production only if it accepts production, and one
+  added from the Builders page (or `dock builder add`) builds every kind,
+  so narrow it with `dock builder update --builds` when it shouldn't. Its image is scanned only on builders
   an operator lets scan production, set apart from building.
 - Server and account administration (accepted kinds, pins, statistics,
   password resets) is for operators only; members see their environment's
@@ -237,7 +239,7 @@ registry operators allow. It isn't contained enough to add yet.
 - One deploy at a time per service (lock in SQLite).
 - One build at a time per builder by default, to protect RAM and CPU;
   an operator can run up to 16 at once under the same memory and CPU
-  caps (`--parallel-builds`).
+  caps (`dock builder update --parallel`).
 
 ## Keeping the box alive
 

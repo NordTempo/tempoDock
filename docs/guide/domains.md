@@ -108,9 +108,13 @@ domain and remove the old. Examples with `base_domain = "apps.example.com"`:
 | `web` in `shop/production` | `web-shop-k7m2q9x.apps.example.com` |
 | `web` in `shop/staging` | `web-shop-staging-p4fz2ma.apps.example.com` |
 
-Needs `base_domain` in the server's `config.toml` and one wildcard record,
-`*.apps.example.com A <public_ip>`. Without it the command fails with a hint
-to add your own domain.
+Needs a base domain for the server (`base_domain` in its `config.toml`, or
+`dock server update NAME --base-domain apps.example.com`) and one wildcard record,
+`*.apps.example.com A <public_ip>`. A server behind a Cloudflare tunnel
+Dock runs needs no wildcard when the base domain is in a connected zone:
+Dock gives each generated hostname its own record to the tunnel, and the
+domain turns active within seconds. Without a base domain
+the command fails with a hint to add your own domain.
 
 ## Redirects
 

@@ -171,13 +171,14 @@ instead; that is your login, so don't hand it to an agent.
 
 | Tools | |
 |---|---|
-| Look | `whoami`, `list_projects`, `project_overview`, `export_project`, `service_status`, `service_stats`, `list_releases`, `release_details`, `diagnose`, `logs`, `list_servers`, `list_alerts` (the org's; `platform` for operators), `status_pages`, `list_errors`, `traces` (a service's traces, slowest since a release; with `trace`, one trace's spans), `metrics` (a service's app metrics: its charts' latest, lowest and highest; with `name`, one metric split by an attribute), `list_vulnerabilities` (what is vulnerable in live images and the fix), `list_registry_credentials` (admin; hosts and usernames only), `audit_log` |
+| Look | `whoami`, `list_projects`, `project_overview`, `export_project`, `service_status`, `service_stats`, `list_releases`, `release_details`, `diagnose`, `logs`, `list_servers`, `host_checks` (a server's host security findings; operators and platform viewers), `list_alerts` (the org's; `platform` for operators), `status_pages`, `list_errors`, `traces` (a service's traces, slowest since a release; with `trace`, one trace's spans), `metrics` (a service's app metrics: its charts' latest, lowest and highest; with `name`, one metric split by an attribute), `list_vulnerabilities` (what is vulnerable in live images and the fix), `list_registry_credentials` (admin; hosts and usernames only), `audit_log` |
 | Ship | `deploy_image`, `redeploy`, `cancel_deploy`, `stop_service`, `start_service`, `rollback`, `promote`, `clone_environment`, `wait_for_release`, `run_command`, `list_runs` |
 | Jobs | `list_jobs` (with `job`, its latest runs), `set_job`, `run_job`, `remove_job` |
-| Previews | `get_previews`, `get_preview` |
+| Templates | `list_templates` (with `name`, its services and inputs), `use_template` (`plan` only says what it creates) |
+| Previews and sleep | `get_previews`, `get_preview`, `refresh_preview_data` (copy a preview's databases from its base again), `sleep_environment`, `wake_environment` |
 | Status pages | `status_incident_open` (a draft unless told to post), `status_incident_update` (post, publish a draft, resolve, or change a draft's words), `status_maintenance` (schedule, start, complete, extend, cancel), `outside_uptime_checks` (list, add, update or remove the organization's checks of sites outside Dock; admin) |
 | Configure | `create_service`, `update_service`, `set_pre_deploy_command`, `list_variables`, `set_variables`, `show_changes`, `apply_changes`, `discard_changes`, `list_domains`, `add_domain` (without hostname: a generated one), `check_domain`, `remove_domain` |
-| Volumes | `list_volumes`, `add_volume`, `list_snapshots`, `create_snapshot`, `restore_snapshot` (into a new service only) |
+| Volumes | `list_volumes`, `add_volume`, `list_snapshots`, `create_snapshot`, `restore_snapshot` (into a new service only), `restore_to_time` (a Postgres database as it was at a moment, into a new service) |
 | Project files | `plan_project_file`, `apply_project_file`, `import_compose` |
 | Analytics | `analytics`: a site's stats, a breakdown, browser errors, Web Vitals, replays (listed only; watched in the UI), goals or funnels, or the project's sites |
 | Data | `data_status`, `data_schema`, `data_rows`, `data_keys` (Redis; with `key`, one key), `data_query`, `data_insights`, `data_cancel`, `propose_data_changes` |
@@ -226,6 +227,8 @@ instead; that is your login, so don't hand it to an agent.
 - **Not over MCP**, each for a reason:
   - Source deploys: use `dock deploy`; uploading a build context through
     a tool call would buffer it.
+  - A shell in the running container (`dock exec`): `run_command` runs
+    commands in a new container instead and leaves the serving one alone.
   - Archiving services and projects, removing volumes, deleting
     snapshots, in-place restores: they throw data away, so a person does
     them.
