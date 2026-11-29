@@ -320,6 +320,9 @@ export function Grid({
             : undefined
         }
         onCellClicked={([col, row]) => {
+          // A click on the cell already selected changes no selection;
+          // it still asks for its row (its details, outside edit mode).
+          onSelectRow?.(row);
           const column = columns[col];
           if (column?.link && onFollow && rows[row]?.[col] !== null)
             onFollow(row, column.name);

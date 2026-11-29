@@ -4,7 +4,14 @@ import { useShortcuts } from "../../shell/keys";
 import { plural } from "../../ui/format";
 import { type TableQuery, useCli, useDataSource, useTableRows } from "./api";
 import { isBson } from "./bson";
-import { cellInput, filterFlag, rowCount, rowKey, tableName } from "./cells";
+import {
+  cellInput,
+  filterFlag,
+  rowCount,
+  rowKey,
+  tableName,
+  whereFlag,
+} from "./cells";
 import { DocumentDrawer } from "./DocumentDrawer";
 import {
   type EditAction,
@@ -205,6 +212,7 @@ export function TablesView({
   const rowsCli = cli(
     [
       `dock db rows ${name}`,
+      query.where && whereFlag(query.where),
       ...filters.map(filterFlag).filter(Boolean),
       query.order && `--order ${query.order}`,
       revealed.size > 0 && "--reveal",
