@@ -17,6 +17,7 @@ import {
   StateText,
 } from "../../ui/kit";
 import { notify } from "../../ui/notice";
+import { AlertSetupHint } from "../alerts/SetupHint";
 import { Saved } from "../create/form";
 import { AdvancedEdit, CheckHistory, DownFields } from "./Advanced";
 import {
@@ -129,6 +130,7 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           </span>
         )}
       </div>
+      {checks.length > 0 && <AlertSetupHint about="down" />}
       <datalist id="uptime-statuses">
         <option value="200" />
         <option value="2xx" />

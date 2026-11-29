@@ -341,13 +341,17 @@ func (c *Core) recheckVulnAlerts(ctx context.Context, org int64) {
 	c.alertUses(context.WithoutCancel(ctx), uses, vulnRecheck, nil)
 }
 
-// VulnAlertSetting is the org's vulnerability alert setting. Scope: read.
-func (c *Core) VulnAlertSetting(ctx context.Context, a Actor) (apitypes.VulnAlertSettings, error) {
+// VulnAlertSetting is the org's vulnerability alert setting, and whether
+// it has an alert channel to send alerts to. Scope: read.
+func (c *Core) VulnAlertSetting(ctx context.Context, a Actor) (apitypes.VulnAlertStatus, error) {
 	if err := a.require(apitypes.ScopeRead, "reading alert settings"); err != nil {
-		return apitypes.VulnAlertSettings{}, err
+		return apitypes.VulnAlertStatus{}, err
 	}
-	s, err := c.store.GetOrgVulnAlerts(ctx, a.OrgID)
-	return apitypes.VulnAlertSettings{Alert: apitypes.VulnAlerts(s)}, err
+	s, err := c.store.GetOrgVulnAlertStatus(ctx, a.OrgID)
+	return apitypes.VulnAlertStatus{
+		VulnAlertSettings: apitypes.VulnAlertSettings{Alert: apitypes.VulnAlerts(s.VulnAlerts)},
+		HasChannels:       s.HasChannels,
+	}, err
 }
 
 // SetVulnAlerts sets which new vulnerabilities in live images alert:

@@ -794,8 +794,21 @@ function invalidateForAudit(
     invalidate(["builders"]);
     invalidate(keys.servers);
   }
-  // Channels added, removed or alerts resolved (from the CLI too).
-  if (kind === "alert") invalidate(["alerts"]);
+  // Channels added, removed or moved (from the CLI too): the channel
+  // lists, and whether the org has one (the setup hint), not the alerts.
+  // A read of the flag in flight may have started before the change, and
+  // an invalidate would reuse it: cancel it, then read again. A call from
+  // this page reads it itself once it ends.
+  if (audit.action.startsWith("alert.channel_")) {
+    invalidate(alertKeys.channels("org"));
+    invalidate(alertKeys.channels("platform"));
+    if (!refetchedOnSettle(alertKeys.vulns))
+      void queryClient
+        .cancelQueries({ queryKey: alertKeys.vulns })
+        .then(() => invalidate(alertKeys.vulns));
+  } else if (kind === "alert") invalidate(["alerts"]);
+  // The vulnerability alert setting changed (`dock alerts vulns`).
+  if (audit.action === "alerts.vulns") invalidate(alertKeys.vulns);
   // The outside heartbeat set, removed or tested (ADR 0097).
   if (kind === "heartbeat") invalidate(alertKeys.heartbeat);
   // A status page or one of its incidents made, changed or removed (ADR

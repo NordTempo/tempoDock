@@ -24,6 +24,8 @@ export type Severity = Alert["severity"];
 export type Heartbeat = Schemas["Heartbeat"];
 /** Which new vulnerabilities in live images alert (ADR 0074). */
 export type VulnAlerts = Schemas["VulnAlertSettings"]["alert"];
+/** The vulnerability setting, and whether the org has an alert channel. */
+export type VulnAlertStatus = Schemas["VulnAlertStatus"];
 /** Whose alerts: the current org's, or the platform's. */
 export type AlertScope = "org" | "platform";
 
@@ -33,6 +35,10 @@ const HISTORY_LIMIT = 100;
 /** The API's query for a scope: platform=true for the platform's. */
 export const scopeQuery = (scope: AlertScope) =>
   scope === "platform" ? { platform: true } : {};
+
+/** The CLI flag that picks the scope: --platform for the platform's. */
+export const scopeFlag = (scope: AlertScope) =>
+  scope === "platform" ? " --platform" : "";
 
 export const alertKeys = {
   /** Open alerts, as the API orders them. */
@@ -171,14 +177,25 @@ export const useResolveAlert = () =>
     body(api.POST("/api/v1/alerts/{id}/resolve", { params: { path: { id } } })),
   );
 
+/**
+ * Adds a channel. It changes the scope's channel list and, for an org,
+ * whether it has one (the setup hint, SetupHint.tsx), not the alerts:
+ * those two are read again once the call ends, failed or not, so the
+ * hint follows what the server holds for the org shown by then.
+ */
 export const useCreateAlertChannel = (scope: AlertScope) =>
-  useAlertAction((input: NewAlertChannel) =>
-    body(
-      api.POST("/api/v1/alerts/channels", {
-        params: { query: scopeQuery(scope) },
-        body: input,
-      }),
-    ),
+  useAction(
+    (input: NewAlertChannel) =>
+      body(
+        api.POST("/api/v1/alerts/channels", {
+          params: { query: scopeQuery(scope) },
+          body: input,
+        }),
+      ),
+    () =>
+      scope === "org"
+        ? [alertKeys.channels(scope), alertKeys.vulns, ["audit"]]
+        : [alertKeys.channels(scope), ["audit"]],
   );
 
 export const useRemoveAlertChannel = (scope: AlertScope) =>

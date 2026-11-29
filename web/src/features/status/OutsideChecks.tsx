@@ -12,6 +12,7 @@ import {
   Scroll,
   StateText,
 } from "../../ui/kit";
+import { AlertSetupHint } from "../alerts/SetupHint";
 import { AdvancedEdit, CheckHistory, DownFields } from "../uptime/Advanced";
 import { type DownSettings, defaultDown, downFlags } from "../uptime/data";
 import {
@@ -70,6 +71,7 @@ export function OutsideChecks() {
           </span>
         )}
       </div>
+      <AlertSetupHint about="down" />
       <datalist id="outside-check-statuses">
         <option value="200" />
         <option value="2xx" />

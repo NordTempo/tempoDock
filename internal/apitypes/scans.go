@@ -336,3 +336,11 @@ const (
 type VulnAlertSettings struct {
 	Alert VulnAlerts `json:"alert" enum:"critical,high,off"`
 }
+
+// VulnAlertStatus is the org's vulnerability alert setting as read, with
+// whether the org has an alert channel: without one, alerts only reach
+// the Inbox, which the UI says where they matter (Images, Status).
+type VulnAlertStatus struct {
+	VulnAlertSettings
+	HasChannels bool `json:"has_channels"`
+}

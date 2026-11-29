@@ -257,7 +257,7 @@ export interface paths {
         };
         /**
          * Get the vulnerability alert setting
-         * @description Which new vulnerabilities in live images alert: critical, high (and critical), or off. Scope: read.
+         * @description Which new vulnerabilities in live images alert: critical, high (and critical), or off; and whether the organization has an alert channel (without one, alerts only reach the Inbox). Scope: read.
          */
         get: operations["get-vulnerability-alerts"];
         /**
@@ -14068,6 +14068,11 @@ export interface components {
             /** @enum {string} */
             alert: "critical" | "high" | "off";
         };
+        VulnAlertStatus: {
+            /** @enum {string} */
+            alert: "critical" | "high" | "off";
+            has_channels: boolean;
+        };
         VulnIgnore: {
             /** @description Who made it */
             by: string;
@@ -15634,7 +15639,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VulnAlertSettings"];
+                    "application/json": components["schemas"]["VulnAlertStatus"];
                 };
             };
             /** @description Bad Request */

@@ -880,3 +880,27 @@ func TestRegistryBucketAlert(t *testing.T) {
 	h.c.RegistryBucketChanged(h.ctx, &apitypes.RegistryBucket{State: "healthy"})
 	h.openAlert(registryBucketAlertKey, false)
 }
+
+// The vulnerability alert setting says whether the org has a channel of
+// its own (the UI's "alerts only reach the Inbox" hint); the platform's
+// channels don't count.
+func TestVulnAlertSettingHasChannels(t *testing.T) {
+	h := newHarness(t)
+	h.c.AllowLoopbackAlertChannels(true)
+	has := func() bool {
+		t.Helper()
+		s, err := h.c.VulnAlertSetting(h.ctx, testSystem)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.HasChannels
+	}
+	h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "ops", Kind: apitypes.ChannelSlack, URL: "http://127.0.0.1:1/hook"})
+	if has() {
+		t.Fatal("a platform channel counted as the org's")
+	}
+	h.channel(apitypes.CreateAlertChannelRequest{Name: "ops", Kind: apitypes.ChannelSlack, URL: "http://127.0.0.1:1/hook"})
+	if !has() {
+		t.Fatal("the org's channel didn't count")
+	}
+}
