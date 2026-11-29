@@ -217,7 +217,11 @@ func (o *IO) PrintError(err error) {
 		_ = json.NewEncoder(o.Err).Encode(v)
 		return
 	}
-	line(o.Err, paint(o.ErrColor, red, "error:")+" "+err.Error())
+	msg := err.Error()
+	if e.Human != "" {
+		msg = e.Human
+	}
+	line(o.Err, paint(o.ErrColor, red, "error:")+" "+msg)
 	if e.Hint != "" {
 		line(o.Err, e.Hint)
 	}

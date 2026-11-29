@@ -160,6 +160,9 @@ func newDomainGenerateCmd(g *globals) *cobra.Command {
 //	Point DNS:  A  shop.example.com  →  203.0.113.10
 //	Waiting for the TXT record... ok. Waiting for DNS... ok. Issuing certificate... ok.
 //	https://shop.example.com is live.
+//
+// When the service had to be redeployed to publish its port, that release
+// is followed first, and its failure is the command's.
 func (g *globals) addDomain(ctx context.Context, f domainFlags, path string, body any) error {
 	s, t, err := g.open(f.targetFlags, needService)
 	if err != nil {
@@ -201,6 +204,22 @@ func (g *globals) addDomain(ctx context.Context, f domainFlags, path string, bod
 		}
 		if dc.Release != nil {
 			g.io.Progressf("Redeploying %s to publish its port (release %d)", d.Service, dc.Release.Number)
+		}
+	}
+	// The redeploy that publishes the port goes first: the domain only
+	// serves once it is live, and a failed one is the command's failure:
+	// its error only, in JSON (--json and --json-file alike), with the end
+	// of its output for a reader in the terminal.
+	if w != nil && dc.Release != nil {
+		rels, err := w.follow(ctx, []apitypes.Release{*dc.Release})
+		if err != nil {
+			return interrupted(err, rels)
+		}
+		if st := rels[0].Status; st == apitypes.ReleaseFailed || st == apitypes.ReleaseCanceled {
+			if !g.io.JSON {
+				g.printLastOutput(g.viewRelease(ctx, s, rels[0], defaultLogLines))
+			}
+			return releaseFailure(ctx, s, rels[0])
 		}
 	}
 	// With --json the caller is a script or an agent: a domain waiting for
@@ -248,6 +267,9 @@ func (g *globals) waitForDomain(ctx context.Context, w *watcher, t target, d api
 			}
 		}
 	}
+	// Events from before the wait (while a redeploy was followed) went
+	// unread, so start from the domain as it is now.
+	refetch()
 	open := "" // the step printed without its "ok." yet
 	step := func(name string) {
 		if open == name || g.io.JSON {

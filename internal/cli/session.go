@@ -26,6 +26,9 @@ type session struct {
 	cfg    userConfig
 	server clientconfig.Resolved
 	link   *clientconfig.Link
+	// said is the last progress line follow printed for each release, so
+	// releaseFailure doesn't repeat a reason the reader just saw.
+	said map[releaseKey]string
 }
 
 // connect resolves the server for the current directory and fails early,

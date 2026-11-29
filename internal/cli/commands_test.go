@@ -344,10 +344,17 @@ func TestDeployFailureExitCodes(t *testing.T) {
 		t.Fatalf("health check failure: exit %d\nstdout %s\nstderr %s", code, stdout, stderr)
 	}
 
+	// Followed in a terminal, the reason is printed once, by the live
+	// progress; the error after it doesn't repeat it.
+	code, _, stderr = exec(t, "deploy", "-p", "shop", "-e", "production", "-s", "web")
+	if code != int(output.ExitDeployFailed) || strings.Count(stderr, "connection refused") != 1 || !strings.Contains(stderr, "release 3 of web failed\n") {
+		t.Fatalf("followed failure: exit %d\n%s", code, stderr)
+	}
+
 	srv.rt.FailHealthCheck(nil)
 	srv.rt.FailBuild(errors.New("npm ERR! missing script: build"))
 	code, _, stderr = exec(t, "deploy", "-p", "shop", "-e", "production", "-s", "web")
-	if code != int(output.ExitDeployFailed) || !strings.Contains(stderr, "npm ERR!") || !strings.Contains(stderr, "dock logs --build --release 3") {
+	if code != int(output.ExitDeployFailed) || !strings.Contains(stderr, "npm ERR!") || !strings.Contains(stderr, "dock logs --build --release 4") {
 		t.Fatalf("build failure: exit %d\n%s", code, stderr)
 	}
 }
@@ -414,7 +421,8 @@ func TestJSONFile(t *testing.T) {
 	srv.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("connection refused") })
 	code, _, stderr = exec(t, "deploy", "-p", "shop", "-e", "production", "-s", "web", "--json-file", file)
 	if l := read(); code != int(output.ExitDeployFailed) || len(l) != 2 || l[0].Number != 2 || l[0].Status != apitypes.ReleaseFailed ||
-		!strings.Contains(string(l[1].Error), `"code":"health_check_failed"`) || !strings.Contains(stderr, "connection refused") {
+		!strings.Contains(string(l[1].Error), `"code":"health_check_failed"`) || !strings.Contains(string(l[1].Error), "connection refused") ||
+		!strings.Contains(stderr, "connection refused") {
 		t.Fatalf("failed deploy: exit %d %+v\n%s", code, l, stderr)
 	}
 

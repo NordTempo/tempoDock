@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -139,8 +140,15 @@ func (w *watcher) follow(ctx context.Context, rels []apitypes.Release) ([]apityp
 					io.Detail(prefix(ev.Service) + ev.BuildLog.Text)
 				}
 			case apitypes.EventReleaseEvent:
-				if _, ok := open[releaseKey{ev.Service, ev.ReleaseEvent.ReleaseNumber}]; ok {
+				k := releaseKey{ev.Service, ev.ReleaseEvent.ReleaseNumber}
+				if _, ok := open[k]; ok {
 					io.Progressf("%s%s", prefix(ev.Service), ev.ReleaseEvent.Message)
+					if !io.JSON {
+						if w.s.said == nil {
+							w.s.said = map[releaseKey]string{}
+						}
+						w.s.said[k] = ev.ReleaseEvent.Message
+					}
 				}
 			case apitypes.EventRelease:
 				k := releaseKey{ev.Service, ev.Release.Number}
@@ -196,7 +204,8 @@ func firstFailure(ctx context.Context, s *session, rels []apitypes.Release) erro
 
 // releaseFailure explains a failed or canceled release and what to do
 // next, or returns nil when r went live. A canceled one (ADR 0086) exits
-// deploy_canceled, not deploy_failed: nothing went wrong.
+// deploy_canceled, not deploy_failed: nothing went wrong. A failure whose
+// reason follow just printed leaves it out of the terminal's message.
 func releaseFailure(ctx context.Context, s *session, r apitypes.Release) error {
 	if r.Status != apitypes.ReleaseFailed && r.Status != apitypes.ReleaseCanceled {
 		return nil
@@ -235,12 +244,18 @@ func releaseFailure(ctx context.Context, s *session, r apitypes.Release) error {
 	if code == "" {
 		code = apitypes.CodeDeployFailed
 	}
-	return &output.Error{
+	e := &output.Error{
 		Exit:    output.ExitDeployFailed,
 		Code:    string(code),
 		Message: fmt.Sprintf("release %d of %s failed: %s", r.Number, r.Service, r.Error),
 		Hint:    serving + " " + see,
 	}
+	if r.Error != "" && strings.Contains(s.said[releaseKey{r.Service, r.Number}], r.Error) {
+		// The live progress just printed this reason; the terminal says it
+		// once, the JSON (--json-file) keeps it.
+		e.Human = fmt.Sprintf("release %d of %s failed", r.Number, r.Service)
+	}
+	return e
 }
 
 // deployInProgress gives a deploy_in_progress error a hint that waits for
@@ -319,12 +334,7 @@ func (g *globals) finishRelease(ctx context.Context, s *session, r apitypes.Rele
 		case apitypes.ReleaseSuperseded:
 			g.io.Successf("Release %d of %s went live and has since been superseded", r.Number, r.Service)
 		case apitypes.ReleaseFailed:
-			if v.Logs != nil && len(v.Logs.Container) > 0 {
-				g.io.Progressf("Last output of release %d:", r.Number)
-				for _, l := range v.Logs.Container {
-					g.io.Detail(l)
-				}
-			}
+			g.printLastOutput(v)
 		}
 		return nil
 	})
@@ -332,6 +342,18 @@ func (g *globals) finishRelease(ctx context.Context, s *session, r apitypes.Rele
 		return err
 	}
 	return releaseFailure(ctx, s, r)
+}
+
+// printLastOutput prints the end of a failed release's output for a
+// reader in the terminal; JSON carries it in the release view instead.
+func (g *globals) printLastOutput(v releaseView) {
+	if v.Logs == nil || len(v.Logs.Container) == 0 {
+		return
+	}
+	g.io.Progressf("Last output of release %d:", v.Number)
+	for _, l := range v.Logs.Container {
+		g.io.Detail(l)
+	}
 }
 
 // printLive says that r is live and lists the URLs it serves.
