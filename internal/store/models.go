@@ -781,17 +781,18 @@ type MetricDashboard struct {
 }
 
 type Org struct {
-	ID               int64
-	Slug             string
-	Name             string
-	CreatedAt        time.Time
-	LockProduction   int64
-	RequestTtlHours  int64
-	RequireTwoFactor bool
-	SuspendedAt      *time.Time
-	SuspendedBy      string
-	DeletedAt        *time.Time
-	VulnAlerts       string
+	ID                int64
+	Slug              string
+	Name              string
+	CreatedAt         time.Time
+	LockProduction    int64
+	RequestTtlHours   int64
+	RequireTwoFactor  bool
+	SuspendedAt       *time.Time
+	SuspendedBy       string
+	DeletedAt         *time.Time
+	VulnAlerts        string
+	DataPolicyPending int64
 }
 
 type OrgInvite struct {

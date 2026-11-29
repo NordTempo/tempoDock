@@ -14,7 +14,6 @@ import {
   useState,
 } from "react";
 import { settling, useAction } from "../../data/action";
-import type { PolicyRule } from "./policy";
 import type { ChangeBody, CommitOptions, EditActions } from "./ReviewPanel";
 import type {
   DataCancelRequest,
@@ -46,7 +45,6 @@ import type {
   DataSavedQuery,
   DataSchema,
   DataStatementOrder,
-  DataSubject,
   SaveDataQueryRequest,
 } from "./types";
 import { dataLimits } from "./types";
@@ -155,8 +153,8 @@ export type DataWords = {
 
 /**
  * One database's endpoints and how to talk about it: its query key prefix,
- * CLI flags for command hints (absent: no hints), the role names, the name
- * a production commit confirms, and the effective policy where it lives.
+ * CLI flags for command hints (absent: no hints), the role names and the
+ * name a production commit confirms.
  */
 export type DataSource = DataEndpoints & {
   key: readonly unknown[];
@@ -164,13 +162,6 @@ export type DataSource = DataEndpoints & {
   roles: DataRoles;
   confirmName: string;
   words: DataWords;
-  /** The policy's subjects in the host's words ("read users", "viewers"). */
-  subjectNames: Record<DataSubject, string>;
-  /** The effective policy for this database (the sensitive columns note). */
-  policy: {
-    queryKey: readonly unknown[];
-    queryFn: () => Promise<{ effective: readonly PolicyRule[] | null }>;
-  };
 };
 
 /** Provide with `<DataSourceContext value={source}>` around the panel. */
@@ -248,12 +239,6 @@ export function useInsights(order: DataStatementOrder) {
     refetchOnWindowFocus: false,
     placeholderData: (prev) => prev,
   });
-}
-
-/** The effective policy where the database lives. */
-export function useDataPolicy() {
-  const { policy } = useDataSource();
-  return useQuery({ queryKey: [...policy.queryKey], queryFn: policy.queryFn });
 }
 
 /**

@@ -8,18 +8,11 @@ import { ago } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { Actor, actorKind, Confirm, Menu, menuItem, Panel } from "../../ui/kit";
 import { AgentAccess } from "../access/AgentAccess";
-import { useSaveTokenData } from "../data/dockPolicy";
-import {
-  TokenDataEditor,
-  tokenDataFlags,
-  tokenDataText,
-} from "../data/TokenData";
 
 /**
- * Tokens: the name opens its activity; data access shows under it only
- * where it differs from the data policy; changing data access (admins)
- * and revoking are in the row's menu. `mine` leaves out who created
- * them, for the caller's own on their account.
+ * Tokens: the name opens its activity; its grants and groups (database
+ * access among them, admins) and revoking are in the row's menu. `mine`
+ * leaves out who created them, for the caller's own on their account.
  */
 export function TokenTable({
   tokens,
@@ -90,9 +83,7 @@ function TokenRow({
   const org = useOrg();
   const operator = useIsOperator();
   const [confirming, setConfirming] = useState(false);
-  const [editingData, setEditingData] = useState(false);
   const [access, setAccess] = useState(false);
-  const saveData = useSaveTokenData();
   const expired =
     !!token.expires_at && Date.parse(token.expires_at) < Date.now();
   const dead = !!token.revoked_at || expired;
@@ -111,11 +102,6 @@ function TokenRow({
           </Link>
           {mine && token.origin === "cli_login" && (
             <span className="text-mut"> via dock login</span>
-          )}
-          {token.data && (
-            <span className="block text-2xs text-sec">
-              data: {tokenDataText(token.data)}
-            </span>
           )}
         </td>
         <td className="py-2">
@@ -186,19 +172,6 @@ function TokenRow({
                       Grants and groups
                     </button>
                   )}
-                  {admin && !dead && (
-                    <button
-                      type="button"
-                      className={menuItem}
-                      role="menuitem"
-                      onClick={() => {
-                        close();
-                        setEditingData(true);
-                      }}
-                    >
-                      Change data access
-                    </button>
-                  )}
                   {!token.revoked_at && (
                     <button
                       type="button"
@@ -254,27 +227,6 @@ function TokenRow({
           </td>
         </tr>
       )}
-      {editingData && (
-        <tr>
-          <td colSpan={mine ? 6 : 7}>
-            <TokenDataEditor
-              data={token.data}
-              cap={tokenCap}
-              cli={(data) =>
-                data
-                  ? `dock token update ${token.id} ${tokenDataFlags(data)}`
-                  : `dock token update ${token.id} --data-clear`
-              }
-              onSave={(data) => saveData(token.id, data)}
-              onDone={() => setEditingData(false)}
-            />
-          </td>
-        </tr>
-      )}
     </>
   );
 }
-
-/** What caps a token's own data access in Dock. */
-export const tokenCap =
-  "never more than a user with its scope, or than its creator has. On production, its writes wait for an admin's approval.";

@@ -37,7 +37,6 @@ import { Route as AppConsoleAuditRouteImport } from './routes/_app.console.audit
 import { Route as AppConsoleBackupsRouteImport } from './routes/_app.console.backups'
 import { Route as AppConsoleBuildersRouteImport } from './routes/_app.console.builders'
 import { Route as AppConsoleCloudflareRouteImport } from './routes/_app.console.cloudflare'
-import { Route as AppConsoleDataAccessRouteImport } from './routes/_app.console.data-access'
 import { Route as AppConsoleEmailRouteImport } from './routes/_app.console.email'
 import { Route as AppConsoleFeaturesRouteImport } from './routes/_app.console.features'
 import { Route as AppConsoleGithubRouteImport } from './routes/_app.console.github'
@@ -270,11 +269,6 @@ const AppConsoleBuildersRoute = AppConsoleBuildersRouteImport.update({
 const AppConsoleCloudflareRoute = AppConsoleCloudflareRouteImport.update({
   id: '/cloudflare',
   path: '/cloudflare',
-  getParentRoute: () => AppConsoleRoute,
-} as any)
-const AppConsoleDataAccessRoute = AppConsoleDataAccessRouteImport.update({
-  id: '/data-access',
-  path: '/data-access',
   getParentRoute: () => AppConsoleRoute,
 } as any)
 const AppConsoleEmailRoute = AppConsoleEmailRouteImport.update({
@@ -828,7 +822,6 @@ export interface FileRoutesByFullPath {
   '/console/backups': typeof AppConsoleBackupsRoute
   '/console/builders': typeof AppConsoleBuildersRoute
   '/console/cloudflare': typeof AppConsoleCloudflareRoute
-  '/console/data-access': typeof AppConsoleDataAccessRoute
   '/console/email': typeof AppConsoleEmailRoute
   '/console/features': typeof AppConsoleFeaturesRoute
   '/console/github': typeof AppConsoleGithubRoute
@@ -948,7 +941,6 @@ export interface FileRoutesByTo {
   '/console/backups': typeof AppConsoleBackupsRoute
   '/console/builders': typeof AppConsoleBuildersRoute
   '/console/cloudflare': typeof AppConsoleCloudflareRoute
-  '/console/data-access': typeof AppConsoleDataAccessRoute
   '/console/email': typeof AppConsoleEmailRoute
   '/console/features': typeof AppConsoleFeaturesRoute
   '/console/github': typeof AppConsoleGithubRoute
@@ -1069,7 +1061,6 @@ export interface FileRoutesById {
   '/_app/console/backups': typeof AppConsoleBackupsRoute
   '/_app/console/builders': typeof AppConsoleBuildersRoute
   '/_app/console/cloudflare': typeof AppConsoleCloudflareRoute
-  '/_app/console/data-access': typeof AppConsoleDataAccessRoute
   '/_app/console/email': typeof AppConsoleEmailRoute
   '/_app/console/features': typeof AppConsoleFeaturesRoute
   '/_app/console/github': typeof AppConsoleGithubRoute
@@ -1195,7 +1186,6 @@ export interface FileRouteTypes {
     | '/console/backups'
     | '/console/builders'
     | '/console/cloudflare'
-    | '/console/data-access'
     | '/console/email'
     | '/console/features'
     | '/console/github'
@@ -1315,7 +1305,6 @@ export interface FileRouteTypes {
     | '/console/backups'
     | '/console/builders'
     | '/console/cloudflare'
-    | '/console/data-access'
     | '/console/email'
     | '/console/features'
     | '/console/github'
@@ -1435,7 +1424,6 @@ export interface FileRouteTypes {
     | '/_app/console/backups'
     | '/_app/console/builders'
     | '/_app/console/cloudflare'
-    | '/_app/console/data-access'
     | '/_app/console/email'
     | '/_app/console/features'
     | '/_app/console/github'
@@ -1741,13 +1729,6 @@ declare module '@tanstack/react-router' {
       path: '/cloudflare'
       fullPath: '/console/cloudflare'
       preLoaderRoute: typeof AppConsoleCloudflareRouteImport
-      parentRoute: typeof AppConsoleRoute
-    }
-    '/_app/console/data-access': {
-      id: '/_app/console/data-access'
-      path: '/data-access'
-      fullPath: '/console/data-access'
-      preLoaderRoute: typeof AppConsoleDataAccessRouteImport
       parentRoute: typeof AppConsoleRoute
     }
     '/_app/console/email': {
@@ -2724,7 +2705,6 @@ interface AppConsoleRouteChildren {
   AppConsoleBackupsRoute: typeof AppConsoleBackupsRoute
   AppConsoleBuildersRoute: typeof AppConsoleBuildersRoute
   AppConsoleCloudflareRoute: typeof AppConsoleCloudflareRoute
-  AppConsoleDataAccessRoute: typeof AppConsoleDataAccessRoute
   AppConsoleEmailRoute: typeof AppConsoleEmailRoute
   AppConsoleFeaturesRoute: typeof AppConsoleFeaturesRoute
   AppConsoleGithubRoute: typeof AppConsoleGithubRoute
@@ -2750,7 +2730,6 @@ const AppConsoleRouteChildren: AppConsoleRouteChildren = {
   AppConsoleBackupsRoute: AppConsoleBackupsRoute,
   AppConsoleBuildersRoute: AppConsoleBuildersRoute,
   AppConsoleCloudflareRoute: AppConsoleCloudflareRoute,
-  AppConsoleDataAccessRoute: AppConsoleDataAccessRoute,
   AppConsoleEmailRoute: AppConsoleEmailRoute,
   AppConsoleFeaturesRoute: AppConsoleFeaturesRoute,
   AppConsoleGithubRoute: AppConsoleGithubRoute,

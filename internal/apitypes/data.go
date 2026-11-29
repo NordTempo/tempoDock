@@ -58,7 +58,7 @@ const (
 	AuditDataReject  = "data.reject"
 	AuditDataReveal  = "data.reveal" // sensitive values revealed in a page; throttled like data.browse
 	AuditDataSetup   = "data.setup"  // Dock roles created or rotated
-	AuditDataPolicy  = "data.policy" // a data access policy or token override changed
+	AuditDataPolicy  = "data.policy" // sensitive columns or keys marked (before ADR 0115 also the data access policy)
 )
 
 // DataEngine is a database engine the panel supports.
@@ -190,99 +190,19 @@ const (
 	SensitiveVisible DataSensitivity = "visible"
 )
 
-// DataSubject is who a data policy rule applies to. Admins are not a
-// subject: they can always do everything (level write, sensitive visible).
-type DataSubject string
-
-// Data policy subjects.
-const (
-	SubjectReadUsers   DataSubject = "role:read"
-	SubjectDeployUsers DataSubject = "role:deploy"
-	// SubjectTokens is every API token without its own override.
-	SubjectTokens DataSubject = "tokens"
-)
-
-// DataPolicyScope is where a data policy is set. The most specific one
-// wins per subject and environment kind: environment, then project, then default, then the built-in defaults.
-type DataPolicyScope string
-
-// Data policy scopes.
-const (
-	PolicyBuiltIn     DataPolicyScope = "built_in"
-	PolicyDefault     DataPolicyScope = "default"
-	PolicyProject     DataPolicyScope = "project"
-	PolicyEnvironment DataPolicyScope = "environment"
-	// PolicyPlatform: the platform's default (ADR 0062), set by
-	// operators, in place of the built-in one.
-	PolicyPlatform DataPolicyScope = "platform"
-)
-
-// DataPolicyRule sets one subject's access to databases in environments of
-// one kind. Built-in defaults: role:read none everywhere; role:deploy read
-// on non-production and none on production; tokens none everywhere; all of
-// them masked.
-type DataPolicyRule struct {
-	Subject DataSubject `json:"subject" enum:"role:read,role:deploy,tokens"`
-	// Kind is the environment kind the rule covers. In an environment's
-	// policy it must be that environment's kind.
-	Kind      EnvironmentKind `json:"kind" enum:"production,non_production"`
-	Level     DataLevel       `json:"level" enum:"none,schema,read,propose,write"`
-	Sensitive DataSensitivity `json:"sensitive" enum:"masked,visible"`
-	// From says which policy the rule comes from. Only set in
-	// DataPolicy.Effective.
-	From DataPolicyScope `json:"from,omitempty" enum:"built_in,platform,default,project,environment" readOnly:"true"`
-}
-
-// DataPolicy is the data access policy at one scope.
-type DataPolicy struct {
-	Scope       DataPolicyScope `json:"scope" enum:"default,project,environment"`
-	Project     string          `json:"project,omitempty"`
-	Environment string          `json:"environment,omitempty"`
-	// Rules are the rules set at this scope; anything not covered is
-	// inherited.
-	Rules []DataPolicyRule `json:"rules"`
-	// Effective is the resolved rule for every subject and kind (for an
-	// environment: its own kind only), with From saying where each comes
-	// from.
-	Effective []DataPolicyRule `json:"effective"`
-}
-
-// UpdateDataPolicyRequest replaces the rules set at one scope. At most one
-// rule per subject and kind; no rules means inherit everything. Admin only.
-type UpdateDataPolicyRequest struct {
-	Rules []DataPolicyRule `json:"rules"`
-}
-
-// DataTokenAccess is a token's own data access, overriding the policy's
-// tokens rule. It is capped by what the policy allows users with the
-// token's scope and by its creator's current role, so a token never gets
-// more than a person in its place would.
-type DataTokenAccess struct {
-	// Nullable in the schema, so UpdateTokenRequest can send data: null.
-	_             struct{}        `nullable:"true"`
-	Production    DataLevel       `json:"production" enum:"none,schema,read,propose,write"`
-	NonProduction DataLevel       `json:"non_production" enum:"none,schema,read,propose,write"`
-	Sensitive     DataSensitivity `json:"sensitive" enum:"masked,visible"`
-}
-
-// UpdateTokenRequest changes a token. Data replaces its data access
-// override; null removes it, so the token follows the policy again.
-type UpdateTokenRequest struct {
-	Data *DataTokenAccess `json:"data"`
-}
-
 // DataPermissionSource is what decided one step of a DataPermission.
 type DataPermissionSource string
 
 // Data permission sources.
 const (
-	// PermissionAdmin: admins can do everything.
-	PermissionAdmin DataPermissionSource = "admin"
-	// PermissionPolicy: a policy rule (Step.Policy says which).
-	PermissionPolicy DataPermissionSource = "policy"
-	// PermissionToken: the token's own override.
-	PermissionToken DataPermissionSource = "token"
-	// PermissionCap: lowered to what the token's scope or creator allows.
+	// PermissionGrants: the Data panel permissions of the caller's groups
+	// and grants in the database's environment (ADR 0115).
+	PermissionGrants DataPermissionSource = "grants"
+	// PermissionRole: the caller's role, in an organization whose groups
+	// aren't made yet.
+	PermissionRole DataPermissionSource = "role"
+	// PermissionCap: lowered to what a token's creator holds, or by a
+	// suspended organization.
 	PermissionCap DataPermissionSource = "cap"
 	// PermissionProduction: tokens only propose on production.
 	PermissionProduction DataPermissionSource = "production"
@@ -295,13 +215,14 @@ const (
 type DataPermission struct {
 	Level     DataLevel       `json:"level" enum:"none,schema,read,propose,write"`
 	Sensitive DataSensitivity `json:"sensitive" enum:"masked,visible"`
-	// Approve: may commit or reject other people's changesets (admins).
+	// Approve: may commit or reject other people's changesets
+	// (data.approve: Approver, Full access).
 	Approve bool `json:"approve"`
-	// Manage: may set up data access, mark sensitive columns and change
-	// the policy (admins).
+	// Manage: may set up data access and mark sensitive columns (Data
+	// panel full).
 	Manage bool `json:"manage"`
-	// ConfirmCommit: the environment or connection is production, so
-	// commits must send its name as confirm.
+	// ConfirmCommit: the environment is production, so commits must send
+	// its name as confirm.
 	ConfirmCommit bool `json:"confirm_commit"`
 	// Why lists the steps that decided Level and Sensitive, in order.
 	Why []DataPermissionStep `json:"why"`
@@ -309,15 +230,16 @@ type DataPermission struct {
 
 // DataPermissionStep is one step in deciding a DataPermission.
 type DataPermissionStep struct {
-	Source DataPermissionSource `json:"source" enum:"admin,policy,token,cap,production,locked"`
-	// Policy and Subject name the rule, for policy steps.
-	Policy    DataPolicyScope `json:"policy,omitempty" enum:"built_in,platform,default,project,environment,connection"`
-	Subject   DataSubject     `json:"subject,omitempty" enum:"role:read,role:deploy,tokens"`
-	Level     DataLevel       `json:"level" enum:"none,schema,read,propose,write"`
-	Sensitive DataSensitivity `json:"sensitive" enum:"masked,visible"`
-	// Detail says it in words, e.g. "project shop: role:deploy may read
-	// non-production".
+	Source    DataPermissionSource `json:"source" enum:"grants,role,cap,production,locked"`
+	Level     DataLevel            `json:"level" enum:"none,schema,read,propose,write"`
+	Sensitive DataSensitivity      `json:"sensitive" enum:"masked,visible"`
+	// Detail says it in words, e.g. "your groups and grants give read,
+	// sensitive columns masked in shop/staging".
 	Detail string `json:"detail"`
+	// From are the grants that give it, for a grants step in a
+	// database's status: "Developers: data:read on the org (other,
+	// previews)".
+	From []string `json:"from,omitempty"`
 }
 
 // DataStatus is whether the panel can use a database right now.
@@ -850,16 +772,4 @@ type DataHistoryEntry struct {
 	AuditID   int64     `json:"audit_id"`
 	CreatedAt time.Time `json:"created_at"`
 	AuditDetail
-}
-
-// PlatformDataPolicy is the platform's part of the data access policy
-// (ADR 0062): Defaults apply where an org set nothing (in place of the
-// built-in rules), Ceilings are the most any org rule or token gives a
-// subject in an environment kind. Org admins keep full access. Either
-// list may be empty: then the built-in defaults, and no ceiling.
-type PlatformDataPolicy struct {
-	Defaults []DataPolicyRule `json:"defaults"`
-	Ceilings []DataPolicyRule `json:"ceilings"`
-	// BuiltIn are Dock's own defaults, for reference.
-	BuiltIn []DataPolicyRule `json:"built_in" readOnly:"true"`
 }

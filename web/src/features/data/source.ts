@@ -3,7 +3,6 @@ import type { components } from "../../api/schema";
 import { keys } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import type { DataSource } from "./api";
-import { policyQuery, subjectNames } from "./dockPolicy";
 import { frames } from "./ndjson";
 import type { DataPage, DataReferences, DataRow } from "./types";
 import { dataLimits } from "./types";
@@ -51,8 +50,6 @@ export function serviceSource(ref: ServiceRef): DataSource {
         "Dock adds pg_stat_statements to the start command. The change waits to apply and goes live with the next deploy, which restarts the database for a few seconds.",
       stagesQueryStats: true,
     },
-    subjectNames,
-    policy: policyQuery({ project: ref.project, environment: ref.environment }),
 
     info: () => body(api.GET(P, params)),
     setup: () => body(api.POST(`${P}/setup` as const, params)),

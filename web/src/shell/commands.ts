@@ -609,7 +609,6 @@ const consoleCli: Partial<Record<ConsolePage["to"], string>> = {
   "/console/users": "dock user list",
   "/console/sign-in": "dock sso list",
   "/console/email": "dock email",
-  "/console/data-access": "dock db policy show",
   "/console/alerts": "dock alerts --platform",
   "/console/audit": "dock audit",
   "/console/github": "dock github",
@@ -720,9 +719,9 @@ const orgSettingSections = [
   {
     to: "/$org/settings/data-access",
     label: "Data access",
-    admin: false,
-    cli: "dock db policy show",
-    words: "database policy data panel",
+    admin: true,
+    cli: "dock can",
+    words: "database data panel sensitive columns grants who can read write",
   },
   {
     to: "/$org/settings/archived",

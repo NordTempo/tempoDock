@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -22,13 +21,11 @@ import (
 // doesn't set panic through the nil embedded interface.
 type fakeData struct {
 	dataCore
-	rows     func(apitypes.DataPageRequest) (apitypes.DataPage, error)
-	refs     func(apitypes.DataReferencesRequest) ([]apitypes.DataReferences, error)
-	query    func(apitypes.DataQueryRequest) (core.Stream[apitypes.DataQueryFrame], error)
-	info     func(core.Actor) (apitypes.DataInfo, error)
-	create   func(apitypes.DataChangesetRequest) (apitypes.DataChangeset, error)
-	token    func(int64, apitypes.UpdateTokenRequest) (apitypes.Token, error)
-	policyAt func(core.EnvRef) (apitypes.DataPolicy, error)
+	rows   func(apitypes.DataPageRequest) (apitypes.DataPage, error)
+	refs   func(apitypes.DataReferencesRequest) ([]apitypes.DataReferences, error)
+	query  func(apitypes.DataQueryRequest) (core.Stream[apitypes.DataQueryFrame], error)
+	info   func(core.Actor) (apitypes.DataInfo, error)
+	create func(apitypes.DataChangesetRequest) (apitypes.DataChangeset, error)
 }
 
 func (f *fakeData) DataInfo(_ context.Context, a core.Actor, _ core.ServiceRef) (apitypes.DataInfo, error) {
@@ -49,14 +46,6 @@ func (f *fakeData) DataQuery(_ context.Context, _ core.Actor, _ core.ServiceRef,
 
 func (f *fakeData) CreateDataChangeset(_ context.Context, _ core.Actor, _ core.ServiceRef, req apitypes.DataChangesetRequest) (apitypes.DataChangeset, error) {
 	return f.create(req)
-}
-
-func (f *fakeData) UpdateToken(_ context.Context, _ core.Actor, id int64, req apitypes.UpdateTokenRequest) (apitypes.Token, error) {
-	return f.token(id, req)
-}
-
-func (f *fakeData) GetDataPolicy(_ context.Context, _ core.Actor, ref core.EnvRef) (apitypes.DataPolicy, error) {
-	return f.policyAt(ref)
 }
 
 // withData points the fixture at a server whose data endpoints call fd;
@@ -166,42 +155,6 @@ func TestDataChangesetStatus(t *testing.T) {
 	}
 }
 
-func TestUpdateTokenDataNull(t *testing.T) {
-	f := newFixture(t)
-	var got []apitypes.UpdateTokenRequest
-	f.withData(&fakeData{token: func(id int64, req apitypes.UpdateTokenRequest) (apitypes.Token, error) {
-		got = append(got, req)
-		return apitypes.Token{ID: id, Data: req.Data}, nil
-	}})
-	for _, body := range []string{`{"data":{"production":"none","non_production":"read","sensitive":"masked"}}`, `{"data":null}`} {
-		res, b := f.doRaw("admin", "PATCH", "/api/v1/tokens/3", body)
-		if res.StatusCode != 200 {
-			t.Fatalf("%s = %d %s", body, res.StatusCode, b)
-		}
-	}
-	if len(got) != 2 || got[0].Data == nil || got[0].Data.NonProduction != apitypes.LevelRead || got[1].Data != nil {
-		t.Errorf("core got %+v", got)
-	}
-}
-
-func TestDataPolicyScopes(t *testing.T) {
-	f := newFixture(t)
-	var got []core.EnvRef
-	f.withData(&fakeData{policyAt: func(ref core.EnvRef) (apitypes.DataPolicy, error) {
-		got = append(got, ref)
-		return apitypes.DataPolicy{Rules: []apitypes.DataPolicyRule{}}, nil
-	}})
-	for _, p := range []string{"/api/v1/data-policy", "/api/v1/projects/shop/data-policy", shopProd + "/data-policy"} {
-		if res, body := f.do("read", "GET", p, nil); res.StatusCode != 200 {
-			t.Fatalf("%s = %d %s", p, res.StatusCode, body)
-		}
-	}
-	want := []core.EnvRef{{}, {Project: "shop"}, {Project: "shop", Environment: "production"}}
-	if len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
-		t.Errorf("scopes = %+v, want %+v", got, want)
-	}
-}
-
 // queryStream returns a stream that sends batches, then returns err.
 func queryStream(err error, batches ...[]apitypes.DataQueryFrame) core.Stream[apitypes.DataQueryFrame] {
 	return func(ctx context.Context, ready func(), send func(...apitypes.DataQueryFrame) error) error {
@@ -303,17 +256,14 @@ func TestDataQueryNDJSON(t *testing.T) {
 	})
 }
 
-// doRaw sends body as is, for JSON a Go value can't express.
-func (f *fixture) doRaw(token, method, path, body string) (result, []byte) {
-	f.t.Helper()
-	req, _ := http.NewRequest(method, f.srv.URL+path, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+f.tokens[token])
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		f.t.Fatal(err)
+// An access request filed before an upgrade for an operation this Dock no
+// longer has says what to do instead when approved.
+func TestReplayOfARetiredOperation(t *testing.T) {
+	s := &Server{replays: map[string]func(context.Context, core.Actor, json.RawMessage) (json.RawMessage, error){}}
+	if _, err := s.replay(context.Background(), core.System, "set-environment-data-policy", nil); err == nil || !strings.Contains(err.Error(), "Data panel role") {
+		t.Errorf("retired data policy: %v", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	b, _ := io.ReadAll(resp.Body)
-	return result{StatusCode: resp.StatusCode, Header: resp.Header}, b
+	if _, err := s.replay(context.Background(), core.System, "no-such-op", nil); err == nil || !strings.Contains(err.Error(), "reject the request") {
+		t.Errorf("unknown operation: %v", err)
+	}
 }

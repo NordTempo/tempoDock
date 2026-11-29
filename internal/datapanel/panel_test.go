@@ -17,6 +17,12 @@ import (
 	"github.com/NordTempo/tempoDock/internal/secrets"
 )
 
+// Sensitive-column visibilities, short.
+const (
+	masked  = apitypes.SensitiveMasked
+	visible = apitypes.SensitiveVisible
+)
+
 // fakeHost is an in-memory Host for one database; its handle is the
 // database's name.
 type fakeHost struct {

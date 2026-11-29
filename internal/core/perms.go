@@ -2,8 +2,8 @@ package core
 
 // The org's permission model (ADR 0080): a fixed list of permissions,
 // built-in area roles that bundle them with levels, and the groups every
-// org starts with. Phase 3 only computes it beside today's checks (the
-// shadow, shadow.go); phase 4 makes it decide.
+// org starts with. The Data panel's permissions decide data access like
+// any other (ADR 0115).
 
 // Perm is one permission. Its value is an index into permTable and a bit
 // in Perms; names are the stable identifiers stored and shown.
@@ -216,6 +216,9 @@ var areaRoles = []areaRole{
 		{"write", permsOf(PermDataWrite)},
 		{"full", permsOf(PermDataSensitive)},
 	}},
+	// Sensitive columns on their own, beside a Data panel level below
+	// full: "read, with the sensitive columns visible".
+	{"sensitive", "Sensitive columns", []roleLevel{{"", permsOf(PermDataSensitive)}}},
 	{"domains", "Domains", []roleLevel{
 		{"view", permsOf(PermDomainsRead)},
 		{"edit", permsOf(PermDomainsWrite, PermCertificatesManage)},
@@ -278,9 +281,9 @@ func mustRole(key, level string) Perms {
 }
 
 // Seeded groups (ADR 0080): what Admins, Developers and Viewers hold
-// outside the Data panel, which they hold per environment kind from the
-// org's data policy (shadow.go). Developers and Viewers are exactly
-// today's deploy and read; the shadow and its tests hold them to that.
+// outside the Data panel, which Developers hold outside production only
+// (seededGroup.data). Developers and Viewers are exactly the deploy and
+// read roles; the shadow and its tests hold them to that.
 var (
 	seedAdmins  = mustRole("full", "")
 	seedViewers = mustRole("deploy", "view") | mustRole("variables", "view") | mustRole("logs", "view") |

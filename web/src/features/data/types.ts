@@ -11,17 +11,6 @@ export type DataPermission = Schemas["DataPermission"];
 export type DataPermissionStep = Schemas["DataPermissionStep"];
 export type DataLevel = DataPermission["level"];
 export type DataSensitivity = DataPermission["sensitive"];
-export type DataPolicyRule = Schemas["DataPolicyRule"];
-export type DataSubject = DataPolicyRule["subject"];
-export type DataEnvironmentKind = DataPolicyRule["kind"];
-export type DataPolicyScope = NonNullable<DataPolicyRule["from"]>;
-export type DataPolicy = Schemas["DataPolicy"];
-export type UpdateDataPolicyRequest = Schemas["UpdateDataPolicyRequest"];
-
-/** A token's own data access; null follows the policy's tokens rule. */
-export type DataTokenAccess = Schemas["DataTokenAccess"];
-/** PATCH /tokens/{id}. */
-export type UpdateTokenRequest = Schemas["UpdateTokenRequest"];
 /** GET /audit/{id}/detail: the SQL behind a data.* event. */
 export type AuditDetail = Schemas["AuditDetail"];
 

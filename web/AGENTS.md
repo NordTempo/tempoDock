@@ -82,7 +82,7 @@ tests/          dev-only browser fixtures (`*.html`, with `*.test.ts(x)`
 `src/features/data/` (style G, `g.css`) reaches its server only through a
 `DataSource` (`api.ts`) given by `DataSourceContext`: Dock's is
 `source.ts`, the fixtures bring their own. Keep the panel's components
-free of Dock's bindings (`source.ts`, `dockPolicy.ts`, `PolicyPage.tsx`).
+free of Dock's bindings (`source.ts`).
 
 `pnpm check` typechecks, runs Biome and fails if the generated API client
 or the committed recorder is stale.

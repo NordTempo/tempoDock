@@ -124,7 +124,7 @@ password, pointed at the local port (audited as data.reveal).`,
 func connectHint(err error) error {
 	e, ok := errors.AsType[*output.Error](err)
 	if p, isProblem := errors.AsType[*apiclient.Problem](err); ok && isProblem && p.Status == http.StatusForbidden {
-		e.Hint = "`dock db status` shows your data access and why; tunnels need level write with sensitive visible. An admin changes it with `dock db policy set` or on your token."
+		e.Hint = "`dock db status` shows your data access and why; tunnels need Data panel full (write with sensitive columns visible), which someone who manages members gives in Settings › Data access. An API token never opens one to production: use your own `dock login` there."
 	}
 	return err
 }

@@ -4399,9 +4399,6 @@
       "CreateTokenRequest": {
         "additionalProperties": false,
         "properties": {
-          "data": {
-            "$ref": "#/components/schemas/DataTokenAccess"
-          },
           "environment": {
             "description": "Requires project",
             "type": "string"
@@ -5014,6 +5011,50 @@
           "ref_schema",
           "ref_table",
           "ref_columns"
+        ],
+        "type": "object"
+      },
+      "DataGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "type": "boolean"
+          },
+          "grant": {
+            "$ref": "#/components/schemas/Grant"
+          },
+          "holder": {
+            "type": "string"
+          },
+          "holder_kind": {
+            "enum": [
+              "group",
+              "person",
+              "token"
+            ],
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "none",
+              "schema",
+              "read",
+              "propose",
+              "write"
+            ],
+            "type": "string"
+          },
+          "sensitive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "grant",
+          "holder",
+          "holder_kind",
+          "level",
+          "sensitive",
+          "approve"
         ],
         "type": "object"
       },
@@ -5800,6 +5841,15 @@
           "detail": {
             "type": "string"
           },
+          "from": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "level": {
             "enum": [
               "none",
@@ -5807,17 +5857,6 @@
               "read",
               "propose",
               "write"
-            ],
-            "type": "string"
-          },
-          "policy": {
-            "enum": [
-              "built_in",
-              "platform",
-              "default",
-              "project",
-              "environment",
-              "connection"
             ],
             "type": "string"
           },
@@ -5830,20 +5869,11 @@
           },
           "source": {
             "enum": [
-              "admin",
-              "policy",
-              "token",
+              "grants",
+              "role",
               "cap",
               "production",
               "locked"
-            ],
-            "type": "string"
-          },
-          "subject": {
-            "enum": [
-              "role:read",
-              "role:deploy",
-              "tokens"
             ],
             "type": "string"
           }
@@ -5853,104 +5883,6 @@
           "level",
           "sensitive",
           "detail"
-        ],
-        "type": "object"
-      },
-      "DataPolicy": {
-        "additionalProperties": false,
-        "properties": {
-          "effective": {
-            "items": {
-              "$ref": "#/components/schemas/DataPolicyRule"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "environment": {
-            "type": "string"
-          },
-          "project": {
-            "type": "string"
-          },
-          "rules": {
-            "items": {
-              "$ref": "#/components/schemas/DataPolicyRule"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "scope": {
-            "enum": [
-              "default",
-              "project",
-              "environment"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "scope",
-          "rules",
-          "effective"
-        ],
-        "type": "object"
-      },
-      "DataPolicyRule": {
-        "additionalProperties": false,
-        "properties": {
-          "from": {
-            "enum": [
-              "built_in",
-              "platform",
-              "default",
-              "project",
-              "environment"
-            ],
-            "readOnly": true,
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "production",
-              "non_production"
-            ],
-            "type": "string"
-          },
-          "level": {
-            "enum": [
-              "none",
-              "schema",
-              "read",
-              "propose",
-              "write"
-            ],
-            "type": "string"
-          },
-          "sensitive": {
-            "enum": [
-              "masked",
-              "visible"
-            ],
-            "type": "string"
-          },
-          "subject": {
-            "enum": [
-              "role:read",
-              "role:deploy",
-              "tokens"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "subject",
-          "kind",
-          "level",
-          "sensitive"
         ],
         "type": "object"
       },
@@ -6577,47 +6509,6 @@
           "index_scans"
         ],
         "type": "object"
-      },
-      "DataTokenAccess": {
-        "additionalProperties": false,
-        "properties": {
-          "non_production": {
-            "enum": [
-              "none",
-              "schema",
-              "read",
-              "propose",
-              "write"
-            ],
-            "type": "string"
-          },
-          "production": {
-            "enum": [
-              "none",
-              "schema",
-              "read",
-              "propose",
-              "write"
-            ],
-            "type": "string"
-          },
-          "sensitive": {
-            "enum": [
-              "masked",
-              "visible"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "production",
-          "non_production",
-          "sensitive"
-        ],
-        "type": [
-          "object",
-          "null"
-        ]
       },
       "DataUnavailable": {
         "additionalProperties": false,
@@ -13017,45 +12908,6 @@
         "required": [
           "kind",
           "action"
-        ],
-        "type": "object"
-      },
-      "PlatformDataPolicy": {
-        "additionalProperties": false,
-        "properties": {
-          "built_in": {
-            "items": {
-              "$ref": "#/components/schemas/DataPolicyRule"
-            },
-            "readOnly": true,
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "ceilings": {
-            "items": {
-              "$ref": "#/components/schemas/DataPolicyRule"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "defaults": {
-            "items": {
-              "$ref": "#/components/schemas/DataPolicyRule"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "defaults",
-          "ceilings",
-          "built_in"
         ],
         "type": "object"
       },
@@ -20126,9 +19978,6 @@
           "created_by": {
             "type": "string"
           },
-          "data": {
-            "$ref": "#/components/schemas/DataTokenAccess"
-          },
           "environment": {
             "type": "string"
           },
@@ -20896,24 +20745,6 @@
         },
         "type": "object"
       },
-      "UpdateDataPolicyRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "rules": {
-            "items": {
-              "$ref": "#/components/schemas/DataPolicyRule"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "rules"
-        ],
-        "type": "object"
-      },
       "UpdateDatabaseSettingsRequest": {
         "additionalProperties": false,
         "properties": {
@@ -21481,18 +21312,6 @@
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "UpdateTokenRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/DataTokenAccess"
-          }
-        },
-        "required": [
-          "data"
-        ],
         "type": "object"
       },
       "UpdateUptimeCheckRequest": {
@@ -31236,234 +31055,6 @@
         ]
       }
     },
-    "/api/v1/console/data-policy": {
-      "get": {
-        "description": "What applies where an organization set nothing (in place of Dock's built-in rules), and the most any organization's rule or token gives a subject in an environment kind. Organizations set their own rules within it. Operators only.",
-        "operationId": "get-platform-data-policy",
-        "parameters": [
-          {
-            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
-            "in": "query",
-            "name": "org",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformDataPolicy"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "summary": "The platform's data access default and ceiling",
-        "tags": [
-          "console"
-        ]
-      },
-      "put": {
-        "description": "Replaces both lists. A default above its ceiling is refused; organization rules above a new ceiling are capped where they apply. Operators only.",
-        "operationId": "set-platform-data-policy",
-        "parameters": [
-          {
-            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
-            "in": "query",
-            "name": "org",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlatformDataPolicy"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformDataPolicy"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "423": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Locked"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "summary": "Set the platform's data access default and ceiling",
-        "tags": [
-          "console"
-        ]
-      }
-    },
     "/api/v1/console/deploy-queue": {
       "get": {
         "description": "The deploy queue of every organization, builders named, each release with its organization and ID. Commits show by SHA only. Platform viewers and operators.",
@@ -35175,10 +34766,10 @@
         ]
       }
     },
-    "/api/v1/data-policy": {
+    "/api/v1/data-access": {
       "get": {
-        "description": "The rules every project inherits, and the effective rule per subject and environment kind with where it comes from.",
-        "operationId": "get-default-data-policy",
+        "description": "Every grant that gives access to the data in database services (Data panel levels, Sensitive columns, Approver, Full access, or an organization's own role with any of them), with the group, person or token it is for. Change them like any grant. Needs members.read.",
+        "operationId": "list-data-grants",
         "parameters": [
           {
             "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
@@ -35194,7 +34785,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DataPolicy"
+                  "items": {
+                    "$ref": "#/components/schemas/DataGrant"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 }
               }
             },
@@ -35269,127 +34866,9 @@
             "session": []
           }
         ],
-        "summary": "Default data policy",
+        "summary": "Who has access to databases' data",
         "tags": [
-          "data"
-        ]
-      },
-      "put": {
-        "description": "Replaces the default rules; subjects and kinds left out use the built-in defaults. Admin.",
-        "operationId": "set-default-data-policy",
-        "parameters": [
-          {
-            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
-            "in": "query",
-            "name": "org",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateDataPolicyRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DataPolicy"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "summary": "Set the default data policy",
-        "tags": [
-          "data"
+          "access"
         ]
       }
     },
@@ -42297,7 +41776,7 @@
     },
     "/api/v1/org": {
       "delete": {
-        "description": "Only without projects (archived ones count). Its members, invites, variables, registry credentials and data policy go and its tokens are revoked; its audit log stays. Scope: admin, unlimited.",
+        "description": "Only without projects (archived ones count). Its members, invites, variables, registry credentials go and its tokens are revoked; its audit log stays. Scope: admin, unlimited.",
         "operationId": "delete-org",
         "parameters": [
           {
@@ -49264,276 +48743,6 @@
         ]
       }
     },
-    "/api/v1/projects/{project}/data-policy": {
-      "get": {
-        "description": "The project's own rules and the effective rules for it.",
-        "operationId": "get-project-data-policy",
-        "parameters": [
-          {
-            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
-            "in": "query",
-            "name": "org",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Project name",
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "description": "Project name",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Expected project identity for linked clients",
-            "in": "header",
-            "name": "Dock-Project-ID",
-            "schema": {
-              "description": "Expected project identity for linked clients",
-              "format": "int64",
-              "minimum": 1,
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DataPolicy"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "summary": "Project data policy",
-        "tags": [
-          "data"
-        ]
-      },
-      "put": {
-        "description": "Replaces the project's rules; anything left out is inherited from the default. Admin.",
-        "operationId": "set-project-data-policy",
-        "parameters": [
-          {
-            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
-            "in": "query",
-            "name": "org",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Project name",
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "description": "Project name",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Expected project identity for linked clients",
-            "in": "header",
-            "name": "Dock-Project-ID",
-            "schema": {
-              "description": "Expected project identity for linked clients",
-              "format": "int64",
-              "minimum": 1,
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateDataPolicyRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DataPolicy"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "summary": "Set a project's data policy",
-        "tags": [
-          "data"
-        ]
-      }
-    },
     "/api/v1/projects/{project}/environments": {
       "get": {
         "operationId": "list-environments",
@@ -51673,296 +50882,6 @@
         "summary": "Sync a followed Compose file now",
         "tags": [
           "compose"
-        ]
-      }
-    },
-    "/api/v1/projects/{project}/environments/{environment}/data-policy": {
-      "get": {
-        "description": "The environment's own rules and the effective rules for its kind.",
-        "operationId": "get-environment-data-policy",
-        "parameters": [
-          {
-            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
-            "in": "query",
-            "name": "org",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Project name",
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "description": "Project name",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Expected project identity for linked clients",
-            "in": "header",
-            "name": "Dock-Project-ID",
-            "schema": {
-              "description": "Expected project identity for linked clients",
-              "format": "int64",
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Environment name",
-            "in": "path",
-            "name": "environment",
-            "required": true,
-            "schema": {
-              "description": "Environment name",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DataPolicy"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "summary": "Environment data policy",
-        "tags": [
-          "data"
-        ]
-      },
-      "put": {
-        "description": "Replaces the environment's rules, which may only name its own kind; anything left out is inherited from the project. Admin.",
-        "operationId": "set-environment-data-policy",
-        "parameters": [
-          {
-            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
-            "in": "query",
-            "name": "org",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Project name",
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "description": "Project name",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Expected project identity for linked clients",
-            "in": "header",
-            "name": "Dock-Project-ID",
-            "schema": {
-              "description": "Expected project identity for linked clients",
-              "format": "int64",
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Environment name",
-            "in": "path",
-            "name": "environment",
-            "required": true,
-            "schema": {
-              "description": "Environment name",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateDataPolicyRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DataPolicy"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "summary": "Set an environment's data policy",
-        "tags": [
-          "data"
         ]
       }
     },
@@ -58660,7 +57579,7 @@
     },
     "/api/v1/projects/{project}/environments/{environment}/services/{service}/data/insights/queries/enable": {
       "post": {
-        "description": "Creates the pg_stat_statements extension as the owner when the server loads it (state on). For a Postgres template database whose start command doesn't load it yet, it stages that change instead (state staged; needs deploy): it applies with the next deploy, which restarts the database, and Dock creates the extension then. Otherwise admin.",
+        "description": "Creates the pg_stat_statements extension as the owner when the server loads it (state on). For a Postgres template database whose start command doesn't load it yet, it stages that change instead (state staged; needs deploy): it applies with the next deploy, which restarts the database, and Dock creates the extension then. Needs Data panel full.",
         "operationId": "enable-data-query-stats",
         "parameters": [
           {
@@ -84344,143 +83263,6 @@
           }
         ],
         "summary": "Revoke a token",
-        "tags": [
-          "tokens"
-        ]
-      },
-      "patch": {
-        "description": "Sets the token's own data access (`data`), or removes it with `data: null` so the token follows the data policy's tokens rule. Scope: admin, unlimited.",
-        "operationId": "update-token",
-        "parameters": [
-          {
-            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
-            "in": "query",
-            "name": "org",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "int64",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateTokenRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Token"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "423": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Locked"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "session": []
-          }
-        ],
-        "summary": "Change a token",
         "tags": [
           "tokens"
         ]

@@ -217,6 +217,13 @@ func registerGroups(s *Server, a huma.API) {
 		return reply(s.core.MemberGrants(ctx, actor))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "list-data-grants", Method: http.MethodGet, Path: Prefix + "/data-access",
+		Summary: "Who has access to databases' data", Tags: tags,
+		Description: "Every grant that gives access to the data in database services (Data panel levels, Sensitive columns, Approver, Full access, or an organization's own role with any of them), with the group, person or token it is for. Change them like any grant. Needs members.read.",
+	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[[]apitypes.DataGrant], error) {
+		return reply(s.core.DataGrants(ctx, actor))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "grant-member", Method: http.MethodPost, Path: Prefix + "/members/{member}/grants",
 		Summary: "Give one member a role at a place", Tags: tags, DefaultStatus: http.StatusCreated,
 		Description: "A one-off grant, not through a group. Needs members.manage.",

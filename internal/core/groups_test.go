@@ -263,3 +263,11 @@ func TestAccessModelShadowsThenEnforces(t *testing.T) {
 		t.Fatalf("Me = %+v", ola.Me())
 	}
 }
+
+// grantGroup gives one of the test org's groups a role, as the system.
+func (h *harness) grantGroup(group string, req apitypes.GrantRequest) {
+	h.t.Helper()
+	if _, err := h.c.GrantGroup(h.ctx, testSystem, group, req); err != nil {
+		h.t.Fatal(err)
+	}
+}

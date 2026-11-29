@@ -14,14 +14,14 @@ export function ShadowNote() {
     return (
       <p className="text-mut">
         For now each member's role decides what they can do; groups and grants
-        don't apply yet.
+        don't apply yet, except Data panel roles, which decide data access.
       </p>
     );
   }
   return (
     <p className="text-warn-text">
-      Groups and grants don't apply yet: roles decide until you enforce the
-      permission model in{" "}
+      Groups and grants don't apply yet, but for data access: roles decide until
+      you enforce the permission model in{" "}
       <Link
         to="/console/users"
         hash="access-diff"

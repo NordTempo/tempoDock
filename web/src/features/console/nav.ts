@@ -21,7 +21,6 @@ export type ConsolePage = {
     | "/console/users"
     | "/console/tokens"
     | "/console/sign-in"
-    | "/console/data-access"
     | "/console/github"
     | "/console/cloudflare"
     | "/console/email"
@@ -81,7 +80,6 @@ export const consoleNav: ConsoleEntry[] = [
       { to: "/console/users", label: "Users" },
       { to: "/console/tokens", label: "Tokens" },
       { to: "/console/sign-in", label: "Sign-in" },
-      { to: "/console/data-access", label: "Data access" },
     ],
   },
   {

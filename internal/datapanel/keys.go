@@ -144,10 +144,10 @@ func (p *Panel[D]) Key(ctx context.Context, a Actor, db *Database[D], req apityp
 }
 
 // SetSensitiveKeys replaces a key-value database's sensitive key
-// patterns. Admins (Manage); audited as data.policy.
+// patterns. Needs Manage (Data panel full); audited as data.policy.
 func (p *Panel[D]) SetSensitiveKeys(ctx context.Context, a Actor, db *Database[D], req apitypes.SetSensitiveKeysRequest) ([]string, error) {
 	if !db.Perm.Manage {
-		return nil, forbidden("marking sensitive keys is for admins (%s)", Why(db.Perm))
+		return nil, forbidden("marking sensitive keys needs Data panel full here (%s)", Why(db.Perm))
 	}
 	tg, err := p.load(ctx, db)
 	if err != nil {

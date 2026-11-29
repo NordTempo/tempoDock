@@ -266,8 +266,8 @@
     },
     "core.BenchmarkListImagesIgnored": {
       "ns_op": 447894,
-      "bytes_op": 132543,
-      "allocs_op": 2107
+      "bytes_op": 138313,
+      "allocs_op": 2131
     },
     "core.BenchmarkNewRedactor/values=20": {
       "ns_op": 13100.6,
@@ -326,8 +326,8 @@
     },
     "core.BenchmarkStatsTick50": {
       "ns_op": 458590,
-      "bytes_op": 89545,
-      "allocs_op": 971
+      "bytes_op": 90001,
+      "allocs_op": 984
     },
     "core.BenchmarkStatusPage100": {
       "ns_op": 14262027,
@@ -363,11 +363,6 @@
       "ns_op": 75476,
       "bytes_op": 123,
       "allocs_op": 0
-    },
-    "datapanel.BenchmarkDecide": {
-      "ns_op": 503.3,
-      "bytes_op": 240,
-      "allocs_op": 7
     },
     "errparse.BenchmarkAssembler": {
       "ns_op": 83.84,

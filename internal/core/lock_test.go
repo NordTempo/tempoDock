@@ -96,7 +96,7 @@ func TestLockedDataProposes(t *testing.T) {
 	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
 		t.Fatal(err)
 	}
-	agent := Actor{Kind: "token", OrgID: 1, Name: "agent", TokenID: 9, Scope: apitypes.ScopeAdmin}
+	agent := h.token(testSystem, apitypes.CreateTokenRequest{Name: "agent", Scope: apitypes.ScopeAdmin})
 	es, err := h.c.loadEnv(h.ctx, 1, EnvRef{"shop", "staging"})
 	if err != nil {
 		t.Fatal(err)

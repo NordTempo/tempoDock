@@ -56,8 +56,8 @@ func TestOrgsMigrationMovesAnInstallIntoOneOrg(t *testing.T) {
 			t.Errorf("token %d: org %v operator %v, %v; want %+v", id, tok.OrgID, tok.Operator, err, want)
 		}
 	}
-	if rules, err := s.ListDataPolicyRules(ctx, ListDataPolicyRulesParams{OrgID: 1}); err != nil || len(rules) != 1 || rules[0].Subject != "tokens" {
-		t.Errorf("default rules = %+v, %v", rules, err)
+	if rules, err := s.ListOrgDataPolicyRules(ctx, 1); err != nil || len(rules) != 2 || rules[0].Subject != "tokens" || rules[0].ProjectID != nil {
+		t.Errorf("rules = %+v, %v", rules, err)
 	}
 	org := int64(1)
 	if evs, err := s.ListAuditEvents(ctx, ListAuditEventsParams{OrgID: &org, BeforeID: math.MaxInt64, MaxRows: 10}); err != nil || len(evs) != 1 {

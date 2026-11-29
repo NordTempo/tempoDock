@@ -39,8 +39,9 @@ Valkey or MongoDB): tables, keys or collections, schema, rows,
 read-only SQL, query history, saved queries and changesets, and how the
 database is doing (health, queries, sessions, storage).
 
-What you may do is the data access policy's decision (dock db status says
-what you have and why). Queries run as Dock's read-only role; changes go
+What you may do is what your groups and grants give you there: a Data
+panel level (schema < read < propose < write < full) and Sensitive columns
+(dock db status says what you have and from where). Queries run as Dock's read-only role; changes go
 through changesets that are committed in one transaction, and production
 commits need --confirm <environment>.`,
 	})
@@ -80,7 +81,7 @@ func dataHint(err error) error {
 	}
 	switch p.Status {
 	case http.StatusForbidden:
-		e.Hint = "`dock db status` shows your data access and why; an admin changes it with `dock db policy set` or on your token."
+		e.Hint = "`dock db status` shows your data access and where it comes from; the error names the Data panel level missing, which someone who manages members gives in Settings › Data access."
 	case http.StatusServiceUnavailable:
 		e.Hint = "The database must be running and reachable: check `dock status` and `dock db status`."
 	}
@@ -115,6 +116,9 @@ func newDBStatusCmd(g *globals) *cobra.Command {
 			}
 			for _, step := range info.Access.Why {
 				_, _ = fmt.Fprintln(g.io.Out, "  "+output.GlyphPending+" "+step.Detail)
+				for _, from := range step.From {
+					_, _ = fmt.Fprintln(g.io.Out, "      "+from)
+				}
 			}
 			return nil
 		})
@@ -141,7 +145,7 @@ func newDBSetupCmd(g *globals) *cobra.Command {
 	var yes bool
 	cmd := dbCmd(g, &cobra.Command{
 		Use:   "setup",
-		Short: "Create or rotate Dock's database roles (admin)",
+		Short: "Create or rotate Dock's database roles (Data panel full)",
 		Long: `Create Dock's least-privilege roles (dock_reader, dock_writer) in the
 database with the owner's credentials, or rotate their passwords. Writes to
 the database, so it asks first; --yes skips the question.`,
@@ -1034,7 +1038,7 @@ func newDBChangesCmd(g *globals) *cobra.Command {
 		Use:   "changes",
 		Short: "Changesets: list, show, commit (approve) or reject",
 		Long: `Changesets are row changes committed in one transaction. Proposals (from
-callers with level propose) wait as pending until an admin commits or
+callers with level propose) wait as pending until an approver commits or
 rejects them; pending changesets expire after 7 days.`,
 	})
 	var status string
@@ -1103,7 +1107,7 @@ the environment (asked for on a terminal).`,
 	var reason string
 	reject := dbCmd(g, &cobra.Command{
 		Use:   "reject <id> [--reason TEXT]",
-		Short: "Reject a pending changeset (admins, or its author withdrawing it)",
+		Short: "Reject a pending changeset (approvers, or its author withdrawing it)",
 		Args:  cobra.ExactArgs(1),
 	}, func(ctx context.Context, s *session, _ target, data string, args []string) error {
 		id, err := changesetID(args[0])
@@ -1220,7 +1224,7 @@ value you saw (every op but the pushes).
 
 --dry-run shows the SQL without storing anything. Otherwise the changeset is
 stored and committed in one transaction when your access allows writing, or
-left pending for an admin when it allows proposing (or with --propose).
+left pending for an approver when it allows proposing (or with --propose).
 Production commits need --confirm <environment>.`,
 		Example: `  dock db apply -f changes.json --dry-run
   dock db apply -f changes.json -m "fix order 1041 total" --confirm production`,
@@ -1248,7 +1252,7 @@ Production commits need --confirm <environment>.`,
 		if !info.Access.Level.Includes(apitypes.LevelPropose) {
 			return &output.Error{Exit: output.ExitAuth, Code: string(apitypes.CodeForbidden),
 				Message: fmt.Sprintf("changing data needs level propose; you have %s on %s", info.Access.Level, t),
-				Hint:    "`dock db status` shows why; an admin changes it with `dock db policy set` or on your token."}
+				Hint:    "`dock db status` shows why; someone who manages members gives Data panel propose in Settings › Data access (`dock grant <email> data:propose`)."}
 		}
 		commit := !propose && info.Access.Level.Includes(apitypes.LevelWrite)
 		if commit && info.Access.ConfirmCommit && confirm == "" {
@@ -1264,7 +1268,7 @@ Production commits need --confirm <environment>.`,
 		if !commit {
 			return g.io.Print(cs, func() error {
 				g.io.Successf("Proposed changeset %d (%s)", cs.ID, plural(len(cs.Changes)+len(cs.KeyChanges), "change"))
-				g.io.Progressf("An admin commits it with `dock db changes commit %d`.", cs.ID)
+				g.io.Progressf("Someone who approves here commits it with `dock db changes commit %d`.", cs.ID)
 				return nil
 			})
 		}
@@ -1279,7 +1283,7 @@ Production commits need --confirm <environment>.`,
 	cmd.Flags().StringVarP(&file, "file", "f", "", "JSON file with the changes (- for stdin)")
 	cmd.Flags().StringVarP(&message, "message", "m", "", "why, for reviewers")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show the SQL without storing anything")
-	cmd.Flags().BoolVar(&propose, "propose", false, "only propose: leave the changeset pending for an admin")
+	cmd.Flags().BoolVar(&propose, "propose", false, "only propose: leave the changeset pending for an approver")
 	cmd.Flags().StringVar(&confirm, "confirm", "", "the environment's name, required to commit on production")
 	return cmd
 }
@@ -1316,208 +1320,32 @@ func (g *globals) readChanges(file string) (apitypes.DataChangesetRequest, error
 	return req, nil
 }
 
-// policyPath is the data policy's path at the scope the flags name: the
-// default without --project.
-func policyPath(project, env string) (string, string, error) {
-	switch {
-	case project == "" && env != "":
-		return "", "", usageError("--environment needs --project", "")
-	case env != "":
-		t := target{Project: project, Environment: env}
-		return t.envPath() + "/data-policy", "environment " + t.String(), nil
-	case project != "":
-		t := target{Project: project}
-		return t.projectPath() + "/data-policy", "project " + project, nil
-	}
-	return apiPrefix + "/data-policy", "default policy", nil
-}
-
-func newDBPolicyCmd(g *globals) *cobra.Command {
-	cmd := group(&cobra.Command{
-		Use:   "policy",
-		Short: "Show or change the data access policy",
-		Long: `The data access policy decides, per subject (users with role read, users
-with role deploy, tokens) and environment kind, a level (none < schema <
-read < propose < write) and whether sensitive columns are masked or visible.
-It is set as a default with project and environment overrides; the most
-specific rule wins. Admins can always do everything.
-
---project and --environment pick the scope (the default without them); the
-directory's link is not used.`,
-	})
-	var project, env string
-	scopeFlags := func(c *cobra.Command) {
-		c.Flags().StringVarP(&project, "project", "p", "", "a project's policy")
-		c.Flags().StringVarP(&env, "environment", "e", "", "an environment's policy (with --project)")
-	}
-	show := &cobra.Command{
-		Use:   "show [-p PROJECT [-e ENV]]",
-		Short: "The rules at one scope and the effective rule for each subject and kind",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			path, title, err := policyPath(project, env)
-			if err != nil {
-				return err
-			}
-			s, err := g.connect()
-			if err != nil {
-				return err
-			}
-			p, err := get[apitypes.DataPolicy](cmd.Context(), s, path)
-			if err != nil {
-				return err
-			}
-			return g.io.Print(p, func() error { return printPolicy(g.io, title, p) })
+// newDBPolicyCmd answers the `dock db policy` of Docks before ADR 0115
+// with what replaced it. Hidden; scripts and agents that remember it get
+// the grant to use instead.
+func newDBPolicyCmd(_ *globals) *cobra.Command {
+	return &cobra.Command{
+		Use:    "policy",
+		Short:  "Replaced by Data panel grants",
+		Hidden: true,
+		// Whatever the old command took is accepted, so the answer is
+		// this message; global flags (--json) still parse.
+		Args:               cobra.ArbitraryArgs,
+		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: true},
+		RunE: func(*cobra.Command, []string) error {
+			return usageError("the data access policy is gone: data access is a Data panel grant like any other",
+				"Give a group, a person or a token a level where it applies, e.g. `dock group grant Developers data:read --kinds other,previews`, `dock grant kari@example.com data:write -p shop -e staging` or `dock token grant ci data:read`; add `sensitive` for sensitive columns. Grants only add: to give less, end the wider grant first (Settings › Data access, or `dock grant revoke <id>` with the ID `dock group show` or `dock grant list` prints). `dock db status` and `dock can` show what someone has and from where.")
 		},
 	}
-	scopeFlags(show)
-
-	var replace bool
-	set := &cobra.Command{
-		Use:   "set SUBJECT.KIND=LEVEL[,SENSITIVE]... [-p PROJECT [-e ENV]] [--replace]",
-		Short: "Change rules at one scope (admin)",
-		Long: `Set rules at one scope. SUBJECT is read, deploy or tokens (users with that
-role, or tokens without their own access); KIND is production or
-non-production; LEVEL is none, schema, read, propose or write, or inherit to
-remove the rule; SENSITIVE is masked (default) or visible.
-
-Rules not named stay as they are; --replace drops them, so the scope inherits
-everything not named.`,
-		Example: `  dock db policy set deploy.production=read
-  dock db policy set tokens.non-production=propose -p shop
-  dock db policy set deploy.production=inherit -p shop -e production`,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 && !replace {
-				return usageError("no rules given", "Pass rules like deploy.production=read, or --replace to clear the scope.")
-			}
-			changes := make([]policyChange, 0, len(args))
-			for _, a := range args {
-				c, err := parsePolicyRule(a)
-				if err != nil {
-					return err
-				}
-				changes = append(changes, c)
-			}
-			path, title, err := policyPath(project, env)
-			if err != nil {
-				return err
-			}
-			s, err := g.connect()
-			if err != nil {
-				return err
-			}
-			var rules []apitypes.DataPolicyRule
-			if !replace {
-				cur, err := get[apitypes.DataPolicy](cmd.Context(), s, path)
-				if err != nil {
-					return err
-				}
-				rules = cur.Rules
-			}
-			for _, c := range changes {
-				rules = slices.DeleteFunc(rules, func(r apitypes.DataPolicyRule) bool { return r.Subject == c.rule.Subject && r.Kind == c.rule.Kind })
-				if !c.inherit {
-					rules = append(rules, c.rule)
-				}
-			}
-			if rules == nil {
-				rules = []apitypes.DataPolicyRule{}
-			}
-			p, err := send[apitypes.DataPolicy](cmd.Context(), s, http.MethodPut, path, apitypes.UpdateDataPolicyRequest{Rules: rules})
-			if err != nil {
-				return err
-			}
-			return g.io.Print(p, func() error {
-				g.io.Successf("Updated the %s", title)
-				return printPolicy(g.io, title, p)
-			})
-		},
-	}
-	scopeFlags(set)
-	set.Flags().BoolVar(&replace, "replace", false, "drop the scope's rules that aren't named")
-	cmd.AddCommand(show, set)
-	return cmd
-}
-
-// policyChange is one parsed `policy set` argument.
-type policyChange struct {
-	rule    apitypes.DataPolicyRule
-	inherit bool
-}
-
-// parsePolicyRule reads SUBJECT.KIND=LEVEL[,SENSITIVE].
-func parsePolicyRule(s string) (policyChange, error) {
-	bad := func(what string) (policyChange, error) {
-		return policyChange{}, usageError(fmt.Sprintf("invalid rule %q: %s", s, what),
-			"Use SUBJECT.KIND=LEVEL[,SENSITIVE], e.g. deploy.production=read or tokens.non-production=propose,masked.")
-	}
-	lhs, rhs, ok := strings.Cut(s, "=")
-	subject, kind, ok2 := strings.Cut(lhs, ".")
-	if !ok || !ok2 {
-		return bad("missing . or =")
-	}
-	var c policyChange
-	switch strings.TrimPrefix(subject, "role:") {
-	case "read":
-		c.rule.Subject = apitypes.SubjectReadUsers
-	case "deploy":
-		c.rule.Subject = apitypes.SubjectDeployUsers
-	case "tokens":
-		c.rule.Subject = apitypes.SubjectTokens
-	default:
-		return bad("the subject is read, deploy or tokens")
-	}
-	switch kind {
-	case "production":
-		c.rule.Kind = apitypes.KindProduction
-	case "non-production", "non_production":
-		c.rule.Kind = apitypes.KindNonProduction
-	default:
-		return bad("the kind is production or non-production")
-	}
-	level, sensitive, _ := strings.Cut(rhs, ",")
-	if level == "inherit" {
-		c.inherit = true
-		return c, nil
-	}
-	c.rule.Level = apitypes.DataLevel(level)
-	if !slices.Contains(dataLevels, c.rule.Level) {
-		return bad("the level is none, schema, read, propose, write or inherit")
-	}
-	c.rule.Sensitive = apitypes.SensitiveMasked
-	if sensitive != "" {
-		c.rule.Sensitive = apitypes.DataSensitivity(sensitive)
-		if c.rule.Sensitive != apitypes.SensitiveMasked && c.rule.Sensitive != apitypes.SensitiveVisible {
-			return bad("sensitive is masked or visible")
-		}
-	}
-	return c, nil
-}
-
-var dataLevels = []apitypes.DataLevel{apitypes.LevelNone, apitypes.LevelSchema, apitypes.LevelRead, apitypes.LevelPropose, apitypes.LevelWrite}
-
-// printPolicy prints the effective rules at a scope, marking where each
-// comes from.
-func printPolicy(o *output.IO, title string, p apitypes.DataPolicy) error {
-	_, _ = fmt.Fprintln(o.Out, title)
-	t := o.Table("subject", "kind", "level", "sensitive", "from")
-	for _, r := range p.Effective {
-		from := string(r.From)
-		if r.From == p.Scope {
-			from += " (set here)"
-		}
-		t.Row(string(r.Subject), string(r.Kind), string(r.Level), string(r.Sensitive), strings.ReplaceAll(from, "_", "-"))
-	}
-	return t.Flush()
 }
 
 func newDBSensitiveCmd(g *globals) *cobra.Command {
 	cmd := group(&cobra.Command{
 		Use:   "sensitive",
-		Short: "Columns whose values are masked (admin)",
+		Short: "Columns whose values are masked (Data panel full to change)",
 		Long: `Sensitive columns are masked in table pages. Callers whose data access
-says masked (everyone but admins, by default) never see them; callers with
-visible reveal them with ` + "`dock db rows TABLE --reveal`" + `, which is audited.`,
+says masked (all but those with Data panel full or Sensitive columns) never
+see them; callers with visible reveal them with ` + "`dock db rows TABLE --reveal`" + `, which is audited.`,
 	})
 	list := dbCmd(g, &cobra.Command{
 		Use:     "list",

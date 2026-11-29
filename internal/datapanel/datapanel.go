@@ -1,5 +1,5 @@
-// Package datapanel is the database panel's logic without a host: the
-// data access policy, setup of the panel's roles, grants syncs, sealed
+// Package datapanel is the database panel's logic without a host: level
+// checks against the host's data permission, setup of the panel's roles, grants syncs, sealed
 // page cursors, reveals, changesets and the audit of data actions. Tempo
 // Dock's core (internal/core, where a database is a service) is its host.
 //

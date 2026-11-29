@@ -10,7 +10,7 @@ import (
 )
 
 // Data tools (ADR 0016): the database panel for agents. The host's
-// operations check the data access policy
+// operations check the caller's data access (Data panel grants)
 // on every call and audit queries, browsing and changesets; these tools
 // add tighter caps, since results go into a model's context.
 
@@ -243,7 +243,7 @@ func DataTools[A, R, L any](s *Server[A], ops datapanel.Ops[A, R], locate func(*
 	addCancelTool(s, ops, locate, name)
 
 	addLocatedTool(s, "propose_data_changes", "Propose data changes",
-		"Change rows (or Redis keys) as one changeset: pending for an admin's approval; commit applies it at once with write access outside production. Updates carry the old values read.",
+		"Change rows (or Redis keys) as one changeset: pending until someone who approves commits it; commit applies it at once with write access outside production. Updates carry the old values read.",
 		Destructive, func(ctx context.Context, c *Call[A], loc L, in struct {
 			Changes    []apitypes.DataChange    `json:"changes,omitempty" doc:"key: primary key values (update, delete); old: the values you read (update); new: values to set. Values are text, or null."`
 			KeyChanges []apitypes.DataKeyChange `json:"key_changes,omitempty" doc:"Redis instead of changes; old is {type, value} as read (all but pushes)."`
@@ -266,9 +266,9 @@ func DataTools[A, R, L any](s *Server[A], ops datapanel.Ops[A, R], locate func(*
 			case in.DryRun:
 				return Reply{Summary: fmt.Sprintf("Preview of %d changes; nothing stored.", len(cs.Changes)+len(cs.KeyChanges)), Data: cs}, nil
 			case !in.Commit:
-				return Reply{Summary: fmt.Sprintf("Changeset %d proposed: pending until an admin approves it.", cs.ID), Data: cs}, nil
+				return Reply{Summary: fmt.Sprintf("Changeset %d proposed: pending until someone who approves here commits it.", cs.ID), Data: cs}, nil
 			case cs.ConfirmCommit:
-				return Reply{Summary: fmt.Sprintf("Changeset %d proposed, not committed: %s is production, so an admin must approve it.", cs.ID, name(ref)), Data: cs}, nil
+				return Reply{Summary: fmt.Sprintf("Changeset %d proposed, not committed: %s is production, so someone who approves there must commit it.", cs.ID, name(ref)), Data: cs}, nil
 			}
 			done, err := ops.CommitDataChangeset(ctx, c.Actor, ref, cs.ID, apitypes.DataCommitRequest{})
 			if err == nil {

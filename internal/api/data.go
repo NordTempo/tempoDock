@@ -13,8 +13,8 @@ import (
 )
 
 // Database panel endpoints (ADR 0016): everything under
-// /services/{s}/data, the data access policy at its three scopes, and a
-// token's data access override. Core checks the caller's data permission.
+// /services/{s}/data. Core checks the caller's data permission (its Data
+// panel grants, ADR 0115).
 
 // dataCore is the part of core the data endpoints call. *core.Core is the
 // real one; handler tests swap in a fake through Server.data.
@@ -39,9 +39,6 @@ type dataCore interface {
 	DeleteSavedQuery(ctx context.Context, a core.Actor, ref core.ServiceRef, id int64) error
 	SetSensitiveColumns(ctx context.Context, a core.Actor, ref core.ServiceRef, req apitypes.SetSensitiveColumnsRequest) ([]apitypes.DataColumnRef, error)
 	SetSensitiveKeys(ctx context.Context, a core.Actor, ref core.ServiceRef, req apitypes.SetSensitiveKeysRequest) ([]string, error)
-	GetDataPolicy(ctx context.Context, a core.Actor, ref core.EnvRef) (apitypes.DataPolicy, error)
-	SetDataPolicy(ctx context.Context, a core.Actor, ref core.EnvRef, req apitypes.UpdateDataPolicyRequest) (apitypes.DataPolicy, error)
-	UpdateToken(ctx context.Context, a core.Actor, id int64, req apitypes.UpdateTokenRequest) (apitypes.Token, error)
 	GetAuditDetail(ctx context.Context, a core.Actor, id int64) (apitypes.AuditDetail, error)
 	DataInsights(ctx context.Context, a core.Actor, ref core.ServiceRef, req apitypes.DataInsightsRequest) (apitypes.DataInsights, error)
 	CancelDataSession(ctx context.Context, a core.Actor, ref core.ServiceRef, session string, req apitypes.DataCancelRequest) (apitypes.DataCancelResult, error)
@@ -320,18 +317,6 @@ func registerData(s *Server, a huma.API) {
 		return reply(s.dataAPI().SetSensitiveKeys(ctx, actor, in.ref(), in.Body))
 	})
 
-	registerDataPolicy(s, a)
-
-	authed(s, a, huma.Operation{
-		OperationID: "update-token", Method: http.MethodPatch, Path: Prefix + "/tokens/{id}",
-		Summary: "Change a token", Tags: []string{"tokens"},
-		Description: "Sets the token's own data access (`data`), or removes it with `data: null` so the token follows the data policy's tokens rule. Scope: admin, unlimited.",
-	}, func(ctx context.Context, actor core.Actor, in *struct {
-		ID   int64 `path:"id"`
-		Body apitypes.UpdateTokenRequest
-	}) (*out[apitypes.Token], error) {
-		return reply(s.dataAPI().UpdateToken(ctx, actor, in.ID, in.Body))
-	})
 	authed(s, a, huma.Operation{
 		OperationID: "get-audit-detail", Method: http.MethodGet, Path: Prefix + "/audit/{id}/detail",
 		Summary: "Audit event detail", Tags: []string{"audit"},
@@ -340,62 +325,6 @@ func registerData(s *Server, a huma.API) {
 		ID int64 `path:"id" doc:"The event's detail_id"`
 	}) (*out[apitypes.AuditDetail], error) {
 		return reply(s.dataAPI().GetAuditDetail(ctx, actor, in.ID))
-	})
-}
-
-// registerDataPolicy registers GET and PUT of the data access policy at its
-// three scopes: default, project and environment.
-func registerDataPolicy(s *Server, a huma.API) {
-	tags := []string{"data"}
-	authed(s, a, huma.Operation{
-		OperationID: "get-default-data-policy", Method: http.MethodGet, Path: Prefix + "/data-policy",
-		Summary: "Default data policy", Tags: tags,
-		Description: "The rules every project inherits, and the effective rule per subject and environment kind with where it comes from.",
-	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[apitypes.DataPolicy], error) {
-		return reply(s.dataAPI().GetDataPolicy(ctx, actor, core.EnvRef{}))
-	})
-	authed(s, a, huma.Operation{
-		OperationID: "set-default-data-policy", Method: http.MethodPut, Path: Prefix + "/data-policy",
-		Summary: "Set the default data policy", Tags: tags,
-		Description: "Replaces the default rules; subjects and kinds left out use the built-in defaults. Admin.",
-	}, func(ctx context.Context, actor core.Actor, in *struct {
-		Body apitypes.UpdateDataPolicyRequest
-	}) (*out[apitypes.DataPolicy], error) {
-		return reply(s.dataAPI().SetDataPolicy(ctx, actor, core.EnvRef{}, in.Body))
-	})
-	authed(s, a, huma.Operation{
-		OperationID: "get-project-data-policy", Method: http.MethodGet, Path: projectPathT + "/data-policy",
-		Summary: "Project data policy", Tags: tags,
-		Description: "The project's own rules and the effective rules for it.",
-	}, func(ctx context.Context, actor core.Actor, in *ProjectPath) (*out[apitypes.DataPolicy], error) {
-		return reply(s.dataAPI().GetDataPolicy(ctx, actor, core.EnvRef{Project: in.Project}))
-	})
-	authed(s, a, huma.Operation{
-		OperationID: "set-project-data-policy", Method: http.MethodPut, Path: projectPathT + "/data-policy",
-		Summary: "Set a project's data policy", Tags: tags,
-		Description: "Replaces the project's rules; anything left out is inherited from the default. Admin.",
-	}, func(ctx context.Context, actor core.Actor, in *struct {
-		ProjectPath
-		Body apitypes.UpdateDataPolicyRequest
-	}) (*out[apitypes.DataPolicy], error) {
-		return reply(s.dataAPI().SetDataPolicy(ctx, actor, core.EnvRef{Project: in.Project}, in.Body))
-	})
-	authed(s, a, huma.Operation{
-		OperationID: "get-environment-data-policy", Method: http.MethodGet, Path: envPathT + "/data-policy",
-		Summary: "Environment data policy", Tags: tags,
-		Description: "The environment's own rules and the effective rules for its kind.",
-	}, func(ctx context.Context, actor core.Actor, in *EnvPath) (*out[apitypes.DataPolicy], error) {
-		return reply(s.dataAPI().GetDataPolicy(ctx, actor, in.ref()))
-	})
-	authed(s, a, huma.Operation{
-		OperationID: "set-environment-data-policy", Method: http.MethodPut, Path: envPathT + "/data-policy",
-		Summary: "Set an environment's data policy", Tags: tags,
-		Description: "Replaces the environment's rules, which may only name its own kind; anything left out is inherited from the project. Admin.",
-	}, func(ctx context.Context, actor core.Actor, in *struct {
-		EnvPath
-		Body apitypes.UpdateDataPolicyRequest
-	}) (*out[apitypes.DataPolicy], error) {
-		return reply(s.dataAPI().SetDataPolicy(ctx, actor, in.ref(), in.Body))
 	})
 }
 

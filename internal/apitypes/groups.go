@@ -55,7 +55,8 @@ type Grant struct {
 	Kinds     []string   `json:"kinds,omitempty" enum:"production,other,previews"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	// Via says why it exists when no one gave it directly: operator (a
-	// joined operator's), role (a role whose group was removed).
+	// joined operator's), role (a role whose group was removed), data
+	// policy (made from the data access policy Dock had before).
 	Via string `json:"via,omitempty"`
 	// User is the person a one-off grant is for (members' list).
 	User string `json:"user,omitempty"`
@@ -163,4 +164,22 @@ type AgentSetting struct {
 type AgentSettings struct {
 	Agent    int64          `json:"agent,omitempty"`
 	Settings []AgentSetting `json:"settings"`
+}
+
+// DataGrant is a grant that gives access to databases' data (Data panel
+// roles, Sensitive columns, Approver, Full access or an org's own role
+// holding any of them), with whom it is for: Settings › Data access lists
+// them.
+type DataGrant struct {
+	Grant Grant `json:"grant"`
+	// Holder is the group's name, the person's email or the token's name.
+	Holder     string `json:"holder"`
+	HolderKind string `json:"holder_kind" enum:"group,person,token"`
+	// Level is the Data panel level it gives; none for a grant that only
+	// shows sensitive columns or approves.
+	Level DataLevel `json:"level" enum:"none,schema,read,propose,write"`
+	// Sensitive: it shows sensitive columns. Approve: it approves other
+	// people's changesets.
+	Sensitive bool `json:"sensitive"`
+	Approve   bool `json:"approve"`
 }

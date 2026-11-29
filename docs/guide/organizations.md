@@ -29,8 +29,8 @@ dock org member role ana@example.com admin
 dock org member remove ana@example.com
 ```
 
-Reading or changing database data has its own rules, the data access
-policy ([Data](data.md#who-may-do-what)). An admin can require two-factor
+Reading or changing database data is a role like the others, the Data
+panel's ([Data](data.md#who-may-do-what)). An admin can require two-factor
 sign-in for every member (`dock org two-factor on`, see
 [Two-factor sign-in](two-factor.md)).
 
@@ -61,17 +61,19 @@ dock role create "Release manager" --include deploy:edit,variables:edit --permis
 dock group grant Leads "Release manager"
 ```
 
-The same is in Settings › Members, Groups and Roles. On a new install
-groups and grants decide from the start. An install that had people
-before groups keeps deciding by role, with groups only showing what would
-change, until the platform's operator switches the permission model
-(`dock platform access-model enforce`).
+The same is in Settings › Members, Groups and Roles, and Settings › Data
+access lists every grant that gives access to databases' data. On a new
+install groups and grants decide from the start. An install that had
+people before groups keeps deciding by role, with groups only showing what
+would change, until the platform's operator switches the permission model
+(`dock platform access-model enforce`); data access follows groups and
+grants either way.
 
 ## Tokens
 
 Tokens act for CI, scripts and agents. Each has a role of its own and can
-be limited to one project or environment; production data access is set
-apart (`--data-production`).
+be limited to one project or environment. Database access is a grant of
+its own (`dock token grant ci data:read`).
 
 ```sh
 dock token create ci --scope deploy --project shop
@@ -93,5 +95,5 @@ stopped. See [Agents](agents.md).
 | GitHub | The organization's own GitHub Apps and its installations of the platform's, for deploys on push and previews (`dock github app create`, `dock github install`) |
 | Cloudflare | Connections that create DNS records and redirects (`dock cloudflare add`) |
 | Registries | Credentials for private images (`dock registry login`) |
-| Data access | The data access policy |
+| Data access | Who can read or change databases' data, from groups and grants (`dock group grant`, `dock grant`) |
 | Activity | Every change, by whom (`dock audit`) |

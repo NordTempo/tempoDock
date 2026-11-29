@@ -93,36 +93,6 @@ func (q *Queries) AddAuditEventWithDetail(ctx context.Context, arg AddAuditEvent
 	return i, err
 }
 
-const addDataPolicyRule = `-- name: AddDataPolicyRule :exec
-INSERT INTO data_policy_rules (org_id, project_id, environment_id, subject, kind, level, sensitive)
-VALUES (?, ?, ?, ?, ?, ?, ?)
-`
-
-type AddDataPolicyRuleParams struct {
-	OrgID         int64
-	ProjectID     *int64
-	EnvironmentID *int64
-	Subject       string
-	Kind          string
-	Level         string
-	Sensitive     string
-}
-
-// NULL project_id and environment_id add to the default policy; a second
-// rule for the same scope, subject and kind is a unique violation.
-func (q *Queries) AddDataPolicyRule(ctx context.Context, arg AddDataPolicyRuleParams) error {
-	_, err := q.db.ExecContext(ctx, addDataPolicyRule,
-		arg.OrgID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.Subject,
-		arg.Kind,
-		arg.Level,
-		arg.Sensitive,
-	)
-	return err
-}
-
 const addSensitiveColumn = `-- name: AddSensitiveColumn :exec
 INSERT INTO sensitive_columns (service_id, schema_name, table_name, column_name) VALUES (?, ?, ?, ?)
 ON CONFLICT DO NOTHING
@@ -309,26 +279,6 @@ func (q *Queries) DecideChangeset(ctx context.Context, arg DecideChangesetParams
 		&i.KeyChanges,
 	)
 	return i, err
-}
-
-const deleteDataPolicyRules = `-- name: DeleteDataPolicyRules :exec
-DELETE FROM data_policy_rules
-WHERE org_id = +?1
-  AND coalesce(project_id, 0) = +CAST(?2 AS INTEGER)
-  AND coalesce(environment_id, 0) = +CAST(?3 AS INTEGER)
-`
-
-type DeleteDataPolicyRulesParams struct {
-	OrgID         int64
-	ProjectID     int64
-	EnvironmentID int64
-}
-
-// Removes the rules at one scope (see ListDataPolicyRules); replacing a
-// scope's policy is this plus AddDataPolicyRule per rule in one transaction.
-func (q *Queries) DeleteDataPolicyRules(ctx context.Context, arg DeleteDataPolicyRulesParams) error {
-	_, err := q.db.ExecContext(ctx, deleteDataPolicyRules, arg.OrgID, arg.ProjectID, arg.EnvironmentID)
-	return err
 }
 
 const deleteSavedQuery = `-- name: DeleteSavedQuery :execrows
@@ -543,54 +493,6 @@ func (q *Queries) ListChangesets(ctx context.Context, arg ListChangesetsParams) 
 	return items, nil
 }
 
-const listDataPolicyRules = `-- name: ListDataPolicyRules :many
-SELECT id, org_id, project_id, environment_id, subject, kind, level, sensitive FROM data_policy_rules
-WHERE org_id = +?1
-  AND coalesce(project_id, 0) = +CAST(?2 AS INTEGER)
-  AND coalesce(environment_id, 0) = +CAST(?3 AS INTEGER)
-ORDER BY subject, kind
-`
-
-type ListDataPolicyRulesParams struct {
-	OrgID         int64
-	ProjectID     int64
-	EnvironmentID int64
-}
-
-// The rules set at exactly one scope: project_id and environment_id 0 for
-// the default, environment_id 0 for a project.
-func (q *Queries) ListDataPolicyRules(ctx context.Context, arg ListDataPolicyRulesParams) ([]DataPolicyRule, error) {
-	rows, err := q.db.QueryContext(ctx, listDataPolicyRules, arg.OrgID, arg.ProjectID, arg.EnvironmentID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []DataPolicyRule
-	for rows.Next() {
-		var i DataPolicyRule
-		if err := rows.Scan(
-			&i.ID,
-			&i.OrgID,
-			&i.ProjectID,
-			&i.EnvironmentID,
-			&i.Subject,
-			&i.Kind,
-			&i.Level,
-			&i.Sensitive,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listDataQueryHistory = `-- name: ListDataQueryHistory :many
 SELECT audit_events.id AS audit_id, audit_events.created_at, audit_details.id, audit_details.sql, audit_details."rows", audit_details.duration_ms, audit_details.outcome
 FROM audit_events
@@ -649,56 +551,6 @@ func (q *Queries) ListDataQueryHistory(ctx context.Context, arg ListDataQueryHis
 			&i.AuditDetail.Rows,
 			&i.AuditDetail.DurationMs,
 			&i.AuditDetail.Outcome,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listEffectiveDataPolicyRules = `-- name: ListEffectiveDataPolicyRules :many
-SELECT id, org_id, project_id, environment_id, subject, kind, level, sensitive FROM data_policy_rules
-WHERE org_id = +?1
-  AND coalesce(project_id, 0) IN (0, +CAST(?2 AS INTEGER))
-  AND coalesce(environment_id, 0) IN (0, +CAST(?3 AS INTEGER))
-`
-
-type ListEffectiveDataPolicyRulesParams struct {
-	OrgID         int64
-	ProjectID     int64
-	EnvironmentID int64
-}
-
-// Every rule that can apply in one environment (or, with environment_id 0,
-// one project): the default's, the project's and the environment's, every
-// subject and kind. Per subject and kind the most specific wins: core picks
-// the row with environment_id set, then project_id set, then the default,
-// then the built-in defaults. Unordered: at most 18 rows.
-func (q *Queries) ListEffectiveDataPolicyRules(ctx context.Context, arg ListEffectiveDataPolicyRulesParams) ([]DataPolicyRule, error) {
-	rows, err := q.db.QueryContext(ctx, listEffectiveDataPolicyRules, arg.OrgID, arg.ProjectID, arg.EnvironmentID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []DataPolicyRule
-	for rows.Next() {
-		var i DataPolicyRule
-		if err := rows.Scan(
-			&i.ID,
-			&i.OrgID,
-			&i.ProjectID,
-			&i.EnvironmentID,
-			&i.Subject,
-			&i.Kind,
-			&i.Level,
-			&i.Sensitive,
 		); err != nil {
 			return nil, err
 		}
@@ -978,36 +830,6 @@ func (q *Queries) SetServiceDatabaseSettings(ctx context.Context, arg SetService
 		&i.Database,
 	)
 	return i, err
-}
-
-const setTokenDataAccess = `-- name: SetTokenDataAccess :execrows
-UPDATE tokens SET
-    data_production = ?1,
-    data_non_production = ?2,
-    data_sensitive = ?3
-WHERE id = ?4
-`
-
-type SetTokenDataAccessParams struct {
-	DataProduction    *string
-	DataNonProduction *string
-	DataSensitive     *string
-	ID                int64
-}
-
-// Sets a token's own data access; NULLs for all three make it follow the
-// policy's tokens rule again.
-func (q *Queries) SetTokenDataAccess(ctx context.Context, arg SetTokenDataAccessParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setTokenDataAccess,
-		arg.DataProduction,
-		arg.DataNonProduction,
-		arg.DataSensitive,
-		arg.ID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const updateSavedQuery = `-- name: UpdateSavedQuery :one

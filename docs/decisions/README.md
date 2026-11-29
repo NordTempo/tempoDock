@@ -32,7 +32,7 @@ line means a later record added to it without changing what it decided.
 | [0013](0013-homelab-ingress-cloudflare-tunnel.md) | Homelab ingress through Cloudflare Tunnel | superseded in part by [0036](0036-cloudflare-api.md) |
 | [0014](0014-node-protocol.md) | Node protocol | accepted; amended by [0113](0113-builders-set-from-dock.md) (builder settings from Dock) |
 | [0015](0015-server-pools-and-placement.md) | Server pools, placement and the admin dashboard | superseded in part by [0025](0025-platform-console.md), [0053](0053-moving-environments.md) |
-| [0016](0016-database-panel.md) | Database panel | superseded in part by [0023](0023-connect-tunnels.md), [0024](0024-tempobase-standalone.md) |
+| [0016](0016-database-panel.md) | Database panel | superseded in part by [0023](0023-connect-tunnels.md), [0024](0024-tempobase-standalone.md), [0115](0115-data-access-in-grants.md) |
 | [0017](0017-mcp-endpoint.md) | MCP endpoint | accepted |
 | [0018](0018-git-push-deploy.md) | GitHub push-to-deploy | superseded in part by [0031](0031-github-app.md); amended by [0086](0086-cancel-a-deploy.md) |
 | [0019](0019-templates-and-backups.md) | Database templates and backups | superseded in part by [0039](0039-backups-on-storage-connections.md), [0061](0061-one-restore-model.md); amended by [0069](0069-database-insights.md), [0093](0093-point-in-time-restore.md) (base backups and WAL for Postgres) |
@@ -78,7 +78,7 @@ line means a later record added to it without changing what it decided.
 | [0059](0059-analytics-area-and-slimmer-service-page.md) | An Analytics area, a slimmer service page, project settings and uptime checks that set themselves up | superseded in part by [0076](0076-service-page-in-nine-tabs.md) |
 | [0060](0060-invite-links-signed-out.md) | Invite links work signed out, with a sign-up step | accepted; amended by [0065](0065-sign-in-is-the-platforms.md), [0079](0079-dock-sends-its-own-email.md) |
 | [0061](0061-one-restore-model.md) | One restore model: restore points, a restored service, and switching to it | accepted; amended by [0093](0093-point-in-time-restore.md) (restore to a time) |
-| [0062](0062-org-alerts-and-operators.md) | Alerts belong to the org, operators run the platform | superseded in part by [0065](0065-sign-in-is-the-platforms.md), [0066](0066-github-apps-for-many-orgs.md), [0080](0080-permissions-roles-groups-and-agents.md) |
+| [0062](0062-org-alerts-and-operators.md) | Alerts belong to the org, operators run the platform | superseded in part by [0065](0065-sign-in-is-the-platforms.md), [0066](0066-github-apps-for-many-orgs.md), [0080](0080-permissions-roles-groups-and-agents.md), [0115](0115-data-access-in-grants.md) |
 | [0063](0063-moves-without-downtime-and-server-drains.md) | Moves without downtime, and draining a server | accepted; amended by [0091](0091-switches-without-reloads.md) (the hold's fresh port) |
 | [0064](0064-changing-an-org-slug.md) | Changing an organization's slug | accepted |
 | [0065](0065-sign-in-is-the-platforms.md) | Sign-in is the platform's | accepted; amended by [0081](0081-named-identity-providers.md) (named providers) |
@@ -96,7 +96,7 @@ line means a later record added to it without changing what it decided.
 | [0077](0077-previews-belong-to-services.md) | Previews belong to services | accepted; amended by [0092](0092-preview-database-copies.md) (database copies) |
 | [0078](0078-deleting-archived-projects.md) | Renaming and deleting archived projects | accepted |
 | [0079](0079-dock-sends-its-own-email.md) | Dock sends its own email: the platform's SMTP server, an outbox, invites first | accepted; built, except the rows marked Later |
-| [0080](0080-permissions-roles-groups-and-agents.md) | Permissions, roles, groups and agents: area roles, groups as job functions, personal agents, protected environments, the platform apart | accepted; all seven phases built |
+| [0080](0080-permissions-roles-groups-and-agents.md) | Permissions, roles, groups and agents: area roles, groups as job functions, personal agents, protected environments, the platform apart | accepted; all seven phases built; superseded in part by [0115](0115-data-access-in-grants.md) |
 | [0081](0081-named-identity-providers.md) | Named identity providers: Microsoft, GitLab, Okta, Auth0, Keycloak and Authentik by a tenant, domain or realm | accepted |
 | [0082](0082-open-source-license.md) | Open source under the AGPL, with a trademark policy and a CLA; CI safe for a public repo | accepted; public since 2026-11-16 at 0.x |
 | [0083](0083-app-templates.md) | App templates: a catalog of apps as project file fragments with inputs, embedded and pinned | accepted; first catalog built |
@@ -131,6 +131,7 @@ line means a later record added to it without changing what it decided.
 | [0112](0112-uploaded-certificates.md) | Uploaded certificates: an org's own chain and key serve its verified domains the names cover (the one that expires last wins), sealed, alerts 30 and 7 days before expiry on the wildcard worker's timer, then back to Let's Encrypt | accepted |
 | [0113](0113-builders-set-from-dock.md) | Builders set from Dock: a console Builders page, add a builder on a server, caps, timeout, parallel builds, kinds with previews and a limit to orgs or projects in the database (sent over configure-builder, applied when idle, copied once from `[buildkit]`), scans on the builder | accepted |
 | [0114](0114-remove-standalone-tempobase.md) | Remove standalone tempoBase: nobody ran it; its binary, UI, image and release assets go, the Data panel in Dock is unchanged | accepted |
+| [0115](0115-data-access-in-grants.md) | Data access is a grant: the Data panel role decides, a Sensitive columns role, Developers read outside production; the data access policy, token overrides and the platform's default and ceiling go, each org's policy converted into grants once | accepted |
 
 ## Template
 

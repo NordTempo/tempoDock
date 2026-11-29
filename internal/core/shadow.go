@@ -130,7 +130,6 @@ var actionPerms = map[actionKey]Perm{
 	{apitypes.ScopeDeploy, "changing database settings"}:                                 PermConfigWrite,
 	{apitypes.ScopeDeploy, "changing service settings"}:                                  PermConfigWrite,
 	{apitypes.ScopeAdmin, "changing the analytics defaults"}:                             PermAnalyticsManage,
-	{apitypes.ScopeAdmin, "changing the data access policy"}:                             PermMembersManage,
 	{apitypes.ScopeAdmin, "changing the organization's lock settings"}:                   PermOrgSettings,
 	{apitypes.ScopeAdmin, "changing the organization's sign-in policy"}:                  PermOrgSettings,
 	{apitypes.ScopeAdmin, "changing when an environment sleeps"}:                         PermEnvManage,
@@ -232,7 +231,6 @@ var actionPerms = map[actionKey]Perm{
 	{apitypes.ScopeRead, "reading the GitHub source"}:                            PermEnvView,
 	{apitypes.ScopeRead, "reading the analytics defaults"}:                       PermAnalyticsRead,
 	{apitypes.ScopeRead, "reading the audit log"}:                                PermActivityRead,
-	{apitypes.ScopeRead, "reading the data access policy"}:                       PermEnvView,
 	{apitypes.ScopeRead, "reading the organization"}:                             PermEnvView,
 	{apitypes.ScopeAdmin, "reading the organization's GitHub App installations"}: PermConnectionsManage,
 	{apitypes.ScopeRead, "reading the organization's lock settings"}:             PermEnvView,
@@ -495,62 +493,6 @@ func (a Actor) shadow(need apitypes.Scope, action string, project, env int64, ki
 		recordShadow(a, key, place, old, model, " ("+perm.String()+")")
 	}
 }
-
-// shadowData compares a person's data access in an environment (a user,
-// or a `dock login` acting for one) with the model's: their seeded group
-// holds, per environment kind, what the org's default rule for their role
-// gives (else the platform's default, else Dock's built-in), and a
-// project's or environment's rule that gives more is one more grant
-// there. Grants only add, so where today a more specific rule gives less,
-// the two disagree: that rule can't move into the model as it is.
-// Agents' data access is their tokens' own, compared once phase 4 moves
-// it into their grants.
-func shadowData(in permissionInput, got apitypes.DataPermission) {
-	a := in.actor
-	// People's data access stays on the data policy until it moves into
-	// grants; this keeps finding the rules that can't.
-	if a.Kind == "system" || a.platformOnly || a.OrgID == 0 || isAgent(a) || rank(a.dataScope()) >= rank(apitypes.ScopeAdmin) {
-		return
-	}
-	subject := subjectOf(a.dataScope())
-	model := in.platform.builtIn(subject, in.kind)
-	for _, r := range in.rules.scoped() {
-		if r.Subject != subject || r.Kind != in.kind {
-			continue
-		}
-		if r.From == apitypes.PolicyDefault {
-			// The org's default replaces the built-in one.
-			model.Level, model.Sensitive = r.Level, r.Sensitive
-		}
-	}
-	for _, r := range in.rules.scoped() {
-		if r.Subject != subject || r.Kind != in.kind || r.From == apitypes.PolicyDefault {
-			continue
-		}
-		if !model.Level.Includes(r.Level) {
-			model.Level = r.Level
-		}
-		if r.Sensitive == apitypes.SensitiveVisible {
-			model.Sensitive = apitypes.SensitiveVisible
-		}
-	}
-	capped := in.platform.capPermission(apitypes.DataPermission{Level: model.Level, Sensitive: model.Sensitive}, false, subject, in.kind)
-	if capped.Level != got.Level || capped.Sensitive != got.Sensitive {
-		key := actionKey{a.Scope, "data access in a " + string(in.kind) + " environment"}
-		why := fmt.Sprintf(" (today %s, sensitive %s; the model %s, sensitive %s", got.Level, got.Sensitive, capped.Level, capped.Sensitive)
-		if capped.Level.Includes(got.Level) {
-			// More in the model: a specific rule gives less than a wider
-			// one, which grants can't say.
-			why += "; " + loweringRule
-		}
-		recordShadow(a, key, in.project+"/"+in.env, true, false, why+")")
-	}
-}
-
-// loweringRule marks a disagreement from a data policy rule that gives
-// less than a wider one: the migration's preflight stops on these, so
-// they are reported, not a fault of the model (TestMain skips them).
-const loweringRule = "a lowering rule: the migration's preflight stops on it"
 
 // AccessDisagreements is ShadowReport for an operator (platform.view):
 // whether the permission model agreed with every check since the daemon

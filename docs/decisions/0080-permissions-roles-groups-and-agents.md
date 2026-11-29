@@ -1,7 +1,9 @@
 # 0080: Permissions, roles, groups and agents
 
 Status: accepted (decided by Saile, 2026-11-14, from the plan the agent
-wrote; built in phases). As each phase ships, the records it changes get
+wrote; built in phases); superseded in part by
+[0115](0115-data-access-in-grants.md) (Data panel roles decide data
+access; the data policy is gone). As each phase ships, the records it changes get
 "superseded in part by 0080" in their status lines: [0027](0027-organizations.md)
 (roles per membership), [0038](0038-own-tokens.md) (who creates tokens),
 [0044](0044-environment-lock.md) (the lock), the data access policy of

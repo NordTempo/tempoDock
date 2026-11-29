@@ -11,7 +11,7 @@ reasons behind it, see the [docs index](../../README.md#docs).
 | [Variables](variables.md) | Shared vs service variables, references, staged changes, secrets |
 | [Domains](domains.md) | Custom, generated and wildcard domains, DNS, TLS and your own certificates, redirects, access, security headers, uptime checks |
 | [Previews](previews.md) | An environment per pull request, cloned from staging, archived when it closes |
-| [Data](data.md) | Browsing, querying and changing database data; the data access policy |
+| [Data](data.md) | Browsing, querying and changing database data; who may do what |
 | [Templates](templates.md) | Apps (Umami, n8n, Forgejo, ...) and databases in one step: their services, secrets and a domain |
 | [Databases and backups](databases.md) | Postgres, MySQL, Redis, MongoDB and other templates, image updates, daily backups, off-box repository, restore into a new service and switch to it |
 | [Two-factor sign-in](two-factor.md) | Authenticator apps, recovery codes, confirming sensitive actions, requiring it, getting back in |

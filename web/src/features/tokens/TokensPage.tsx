@@ -13,10 +13,8 @@ import {
   Page,
 } from "../../ui/kit";
 import { useValidation } from "../create/form";
-import { TokenDataFields, tokenDataFlags } from "../data/TokenData";
-import type { DataTokenAccess } from "../data/types";
 import { OrgSettingsBar } from "../org/SettingsBar";
-import { TokenTable, tokenCap } from "./TokenTable";
+import { TokenTable } from "./TokenTable";
 
 /**
  * The organization's tokens with create and revoke, in its settings
@@ -251,7 +249,6 @@ function CreateToken({
     days < 0 && !(expires >= 1),
     "Enter a whole number of days, 1 or more.",
   );
-  const [data, setData] = useState<DataTokenAccess>(null);
   const environments =
     tree
       .find((p) => p.project.name === project)
@@ -261,7 +258,6 @@ function CreateToken({
     project && `-p ${project}`,
     project && environment && `-e ${environment}`,
     expires > 0 && `--expires ${expires}d`,
-    tokenDataFlags(data),
   ]
     .filter(Boolean)
     .join(" ");
@@ -282,7 +278,6 @@ function CreateToken({
               ...(project && { project }),
               ...(project && environment && { environment }),
               ...(expires > 0 && { expires_in_days: expires }),
-              ...(data && { data }),
             },
             {
               onSuccess: ({ token, secret }) => {
@@ -404,7 +399,11 @@ function CreateToken({
             )}
           </label>
         </div>
-        <TokenDataFields value={data} onChange={setData} cap={tokenCap} />
+        <p className="text-xs text-mut">
+          A read or deploy token gets no database access until it is given a
+          Data panel role: Grants and groups in its row, or Settings › Data
+          access.
+        </p>
         <DialogFoot
           className="mt-0"
           cli={cli}

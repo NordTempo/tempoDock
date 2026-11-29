@@ -91,8 +91,7 @@ func TestConnectPermissions(t *testing.T) {
 	h, db, web, _ := connectFixture(t)
 	admin := h.user("admin@x", apitypes.ScopeAdmin)
 	dev := h.user("dev@x", apitypes.ScopeDeploy)
-	full := apitypes.DataTokenAccess{Production: apitypes.LevelWrite, NonProduction: apitypes.LevelWrite, Sensitive: apitypes.SensitiveVisible}
-	agent := h.token(admin, apitypes.CreateTokenRequest{Name: "agent", Scope: apitypes.ScopeDeploy, Data: &full})
+	agent := h.token(admin, apitypes.CreateTokenRequest{Name: "agent", Scope: apitypes.ScopeDeploy})
 	adminAgent := h.token(admin, apitypes.CreateTokenRequest{Name: "admin-agent", Scope: apitypes.ScopeAdmin})
 
 	check := func(name string, a Actor, ref ServiceRef, confirm string, want apitypes.ErrorCode) {
@@ -108,21 +107,15 @@ func TestConnectPermissions(t *testing.T) {
 	check("admin token, non-production", adminAgent, web, "", "")
 	check("admin token on production: write acts as propose", adminAgent, db, "production", apitypes.CodeForbidden)
 	check("deploy user by default (read, masked)", dev, web, "", apitypes.CodeForbidden)
-	check("agent capped by deploy users' default", agent, web, "", apitypes.CodeForbidden)
+	check("agent without a data grant", agent, web, "", apitypes.CodeForbidden)
 
-	setRules := func(sens apitypes.DataSensitivity) {
-		t.Helper()
-		var rules []apitypes.DataPolicyRule
-		for _, kind := range []apitypes.EnvironmentKind{apitypes.KindProduction, apitypes.KindNonProduction} {
-			rules = append(rules, apitypes.DataPolicyRule{Subject: apitypes.SubjectDeployUsers, Kind: kind, Level: apitypes.LevelWrite, Sensitive: sens})
-		}
-		if _, err := h.c.SetDataPolicy(h.ctx, testSystem, EnvRef{}, apitypes.UpdateDataPolicyRequest{Rules: rules}); err != nil {
-			t.Fatal(err)
-		}
+	h.grantGroup("Developers", apitypes.GrantRequest{Role: "data:write"})
+	check("deploy user with write, masked", h.fresh(dev), web, "", apitypes.CodeForbidden)
+	h.grantGroup("Developers", apitypes.GrantRequest{Role: "sensitive"})
+	if _, err := h.c.GrantAgent(h.ctx, admin, "agent", apitypes.GrantRequest{Role: "data:full"}); err != nil {
+		t.Fatal(err)
 	}
-	setRules(apitypes.SensitiveMasked)
-	check("deploy user with write, masked", dev, web, "", apitypes.CodeForbidden)
-	setRules(apitypes.SensitiveVisible)
+	dev, agent = h.fresh(dev), h.fresh(agent)
 	check("deploy user with write, visible", dev, web, "", "")
 	check("deploy user with write, visible, production", dev, db, "production", "")
 	check("agent with write, visible, non-production", agent, web, "", "")
@@ -275,7 +268,7 @@ func TestTunnelLimit(t *testing.T) {
 // A service that isn't a database Dock runs has no connection URL of its
 // own: `dock connect --show-url` shows one of its variables, and which
 // one is a setting whoever deploys can change. So it is shown only to
-// someone who may reveal variables there, whatever the data policy lets
+// someone who may reveal variables there, whatever their data access lets
 // them do; connecting without it stays as it was.
 func TestConnectURLOfAnAppIsAVariable(t *testing.T) {
 	h, _, web, _ := connectFixture(t)
@@ -288,12 +281,9 @@ func TestConnectURLOfAnAppIsAVariable(t *testing.T) {
 	h.setVars(api, map[string]string{"SIGNING_KEY": "other-service-secret"})
 
 	dev := h.user("dev@x", apitypes.ScopeDeploy)
-	// The org lets deploy members write non-production data, unmasked.
-	if _, err := h.c.SetDataPolicy(h.ctx, testSystem, EnvRef{}, apitypes.UpdateDataPolicyRequest{Rules: []apitypes.DataPolicyRule{
-		{Subject: apitypes.SubjectDeployUsers, Kind: apitypes.KindNonProduction, Level: apitypes.LevelWrite, Sensitive: apitypes.SensitiveVisible},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	// The org lets Developers write non-production data, unmasked.
+	h.grantGroup("Developers", apitypes.GrantRequest{Role: "data:full", Kinds: []string{"other", "previews"}})
+	dev = h.fresh(dev)
 	// A deploy member can't reveal secret values.
 	if _, err := h.c.ListVariables(h.ctx, dev, web.Env(), web.Service, true); CodeOf(err) != apitypes.CodeForbidden {
 		t.Fatalf("a deploy member revealed variables: %v", err)
