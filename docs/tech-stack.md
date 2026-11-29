@@ -1,6 +1,6 @@
 # Tech stack
 
-The chosen technologies at a glance. The reasoning lives in the linked
+The technologies Dock is built on. The reasoning is in the linked
 decision records.
 
 | Area | Choice | Decision |
@@ -25,32 +25,27 @@ decision records.
 
 ## Supporting choices
 
-These follow from the above and don't need their own records.
-
 | Area | Choice |
 |---|---|
-| CLI framework | Cobra |
-| Docker | Official Go SDK (`github.com/moby/moby/client`) |
-| Zero-config builds | Railpack (Railway's open-source builder) when there is no Dockerfile |
+| CLI | Cobra |
+| Docker | The official Go SDK (`github.com/moby/moby/client`) |
+| Builds without a Dockerfile | Railpack |
 | Node link | TLS 1.3 with pinned keys and reverse HTTP/2, standard library only |
-| UI | React, Vite, Tailwind, TanStack Router, TanStack Query; CodeMirror and Glide Data Grid in the Data panel, rrweb for session replays (route-split) |
-| UI API client | `openapi-typescript` + `openapi-fetch`, generated from the spec |
+| UI | React, Vite, Tailwind, TanStack Router and Query; CodeMirror, Glide Data Grid and rrweb, route-split. API client generated from the spec (`openapi-typescript`, `openapi-fetch`) |
 | Secrets at rest | AES-GCM, key file on disk (`0600`), outside the database |
-| Host networking for the API | Tailscale (recommended), or a public address through Caddy |
+| Reaching the API | Tailscale, or a public address through Caddy |
 | Tunnels | cloudflared, run by Dock or by systemd |
 | Landing page | Astro, static, deployed on Dock (`site/`) |
-| Go tooling | `gofmt`, `goimports`, `go vet`, `golangci-lint` |
-| UI tooling | pnpm, TypeScript strict, Biome |
-| CI | GitHub Actions on self-hosted runners: lint, unit, race and Docker integration tests, the analytics module, `make perf`, the UI and generated files |
+| Tooling | `gofmt`, `goimports`, `go vet`, `golangci-lint`; pnpm, strict TypeScript, Biome; GitHub Actions |
 
 ## Rejected
 
-- **TypeScript / Bun on the server:** shares types with the UI natively, but
-  costs RAM and needs a runtime or a large compiled binary. See 0001.
-- **Rust:** smallest footprint, but much slower iteration. See 0001.
-- **Kubernetes / k3s, Swarm, Nomad:** an orchestration layer we don't need on
-  one server, with real overhead.
-- **Postgres for platform state:** another service to run and back up, for data
-  that fits easily in SQLite.
-- **Convex or any hosted backend:** conflicts with owning our data and running
-  fully self-hosted.
+- **TypeScript or Bun on the server:** more RAM, and a runtime or a large
+  binary to ship ([0001](decisions/0001-go-for-daemon-and-cli.md)).
+- **Rust:** a smaller footprint, but slower iteration (0001).
+- **An orchestrator (Kubernetes, k3s, Swarm, Nomad):** a layer one server
+  doesn't need, with real overhead.
+- **Postgres for platform state:** another service to run and back up,
+  for data that fits in SQLite.
+- **A hosted backend:** conflicts with owning the data and running fully
+  self-hosted.

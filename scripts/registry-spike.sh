@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Times pushing and pulling a ~300 MB image, then a one-layer change, to a
 # registry:3 on local disk and to one on S3-compatible storage (ADR 0034).
-# The numbers go in docs/experience.md.
+# The numbers go in docs/measurements.md.
 #
 #   scripts/registry-spike.sh                # local disk vs a MinIO container
 #   S3_ENDPOINT=https://fsn1.your-objectstorage.com S3_REGION=fsn1 S3_BUCKET=dock-spike \
