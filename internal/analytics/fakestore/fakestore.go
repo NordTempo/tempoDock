@@ -1012,11 +1012,12 @@ func (s *Store) botsOf(q analytics.BotsQuery) analytics.BotsResult {
 	days := map[int64]int64{}
 	from := q.From - q.From%86_400_000
 	for _, e := range s.bots {
-		if e.Site != q.Site || e.Time < from || e.Time >= q.To {
+		day := e.Time - e.Time%86_400_000
+		if e.Site != q.Site || day < from || day >= q.To {
 			continue
 		}
 		rows[analytics.BotRow{Bot: e.Name, Reason: e.Reason}]++
-		days[e.Time-e.Time%86_400_000]++
+		days[day]++
 	}
 	var res analytics.BotsResult
 	for r, n := range rows {
