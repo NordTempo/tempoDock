@@ -1131,9 +1131,6 @@ type Token struct {
 	Org string `json:"org,omitempty"`
 	// User is the person a `dock login` acts for, in the platform's list.
 	User string `json:"user,omitempty"`
-	// Data is the token's own database access; without it the token
-	// follows the data policy's tokens rule (ADR 0016).
-	Data *DataTokenAccess `json:"data,omitempty"`
 }
 
 // CreateTokenRequest creates a token, optionally limited to one project or
@@ -1147,8 +1144,6 @@ type CreateTokenRequest struct {
 	// Operator is refused since ADR 0080: an operator makes a platform
 	// token in the console (CreatePlatformTokenRequest).
 	Operator bool `json:"operator,omitempty" doc:"Refused: platform tokens are made in the console (dock platform token create)"`
-	// Data overrides the data policy's tokens rule for this token.
-	Data *DataTokenAccess `json:"data,omitempty"`
 }
 
 // CreatedToken is returned once, on creation. Secret is never shown again.

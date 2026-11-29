@@ -175,7 +175,7 @@ func (c *Core) ConnectInfo(ctx context.Context, a Actor, ref ServiceRef, req Con
 		if t.url == "" {
 			return apitypes.ConnectInfo{}, invalid("%s has no connection URL (DATABASE_URL, REDIS_URL or the database_url_variable setting); connect without --show-url and log in with your own credentials", ss)
 		}
-		// A database Dock runs shows its URL to whoever the data policy
+		// A database Dock runs shows its URL to whoever their data access
 		// lets connect. Any other service's URL is one of its variables,
 		// and which one is a setting anyone who deploys can change: it
 		// is shown to someone who may reveal variables there.

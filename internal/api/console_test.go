@@ -60,7 +60,6 @@ func TestConsoleIgnoresTheCurrentOrg(t *testing.T) {
 		"/api/v1/console/orgs/acme/members",
 		"/api/v1/console/orgs/acme/invites",
 		"/api/v1/console/users",
-		"/api/v1/console/data-policy",
 		"/api/v1/alerts?platform=true",
 		"/api/v1/alerts?platform=true&all=true",
 		"/api/v1/alerts/channels?platform=true",

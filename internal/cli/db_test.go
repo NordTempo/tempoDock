@@ -230,52 +230,13 @@ func TestDBApply(t *testing.T) {
 	}
 }
 
-func TestDBPolicySetMerges(t *testing.T) {
+// `dock db policy` is gone; whoever still runs it is told which grant
+// to make instead.
+func TestDBPolicyPointsToGrants(t *testing.T) {
 	setup(t)
-	path := "/api/v1/projects/shop/data-policy"
-	api := newFakeAPI(t, map[string]http.HandlerFunc{
-		"GET " + path: jsonReply(apitypes.DataPolicy{Scope: apitypes.PolicyProject, Rules: []apitypes.DataPolicyRule{
-			{Subject: apitypes.SubjectTokens, Kind: apitypes.KindProduction, Level: apitypes.LevelSchema, Sensitive: apitypes.SensitiveMasked},
-			{Subject: apitypes.SubjectDeployUsers, Kind: apitypes.KindProduction, Level: apitypes.LevelRead, Sensitive: apitypes.SensitiveMasked},
-		}}),
-		"PUT " + path: jsonReply(apitypes.DataPolicy{Scope: apitypes.PolicyProject}),
-	})
-	if code, _, stderr := exec(t, "db", "policy", "set", "-p", "shop", "tokens.non-production=propose,visible", "deploy.production=inherit"); code != 0 {
-		t.Fatalf("policy set = %d %s", code, stderr)
-	}
-	var req apitypes.UpdateDataPolicyRequest
-	_ = json.Unmarshal([]byte(api.bodies["PUT "+path]), &req)
-	if len(req.Rules) != 2 || req.Rules[0].Subject != apitypes.SubjectTokens || req.Rules[0].Kind != apitypes.KindProduction ||
-		req.Rules[1].Kind != apitypes.KindNonProduction || req.Rules[1].Level != apitypes.LevelPropose || req.Rules[1].Sensitive != apitypes.SensitiveVisible {
-		t.Errorf("PUT rules = %+v", req.Rules)
-	}
-	if code, _, _ := exec(t, "db", "policy", "set", "admins.production=write"); code != int(output.ExitUsage) {
-		t.Errorf("unknown subject = %d, want usage", code)
-	}
-}
-
-func TestTokenDataFlags(t *testing.T) {
-	setup(t)
-	api := newFakeAPI(t, map[string]http.HandlerFunc{
-		"GET /api/v1/tokens": jsonReply([]apitypes.Token{{ID: 7, Data: &apitypes.DataTokenAccess{
-			Production: apitypes.LevelNone, NonProduction: apitypes.LevelSchema, Sensitive: apitypes.SensitiveMasked}}}),
-		"PATCH /api/v1/tokens/7": jsonReply(apitypes.Token{ID: 7}),
-		"POST /api/v1/tokens":    jsonReply(apitypes.CreatedToken{}),
-	})
-	exec(t, "token", "update", "7", "--data-non-production", "read")
-	if got := api.bodies["PATCH /api/v1/tokens/7"]; got != `{"data":{"production":"none","non_production":"read","sensitive":"masked"}}` {
-		t.Errorf("update body = %s", got)
-	}
-	exec(t, "token", "update", "7", "--data-clear")
-	if got := api.bodies["PATCH /api/v1/tokens/7"]; got != `{"data":null}` {
-		t.Errorf("clear body = %s", got)
-	}
-	exec(t, "token", "create", "agent", "--scope", "deploy", "--data-production", "propose")
-	if got := api.bodies["POST /api/v1/tokens"]; !strings.Contains(got, `"data":{"production":"propose","non_production":"none","sensitive":"masked"}`) {
-		t.Errorf("create body = %s", got)
-	}
-	if code, _, _ := exec(t, "token", "update", "7", "--data-production", "all"); code != int(output.ExitUsage) {
-		t.Errorf("invalid level = %d, want usage", code)
+	code, _, stderr := exec(t, "db", "policy", "set", "deploy.production=read")
+	if code != int(output.ExitUsage) || !strings.Contains(stderr, "dock group grant Developers data:read") {
+		t.Errorf("db policy = %d %s", code, stderr)
 	}
 }
 

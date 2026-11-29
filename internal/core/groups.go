@@ -20,20 +20,27 @@ type seededGroup struct {
 	// role is the org role whose members it holds ("" for Approvers).
 	role  apitypes.Scope
 	roles []string
+	// data is the Data panel role it holds outside production (other
+	// environments and previews), "" for none (ADR 0115).
+	data string
 }
+
+// seedDataKinds are the environment kinds a seeded group's data role
+// covers: everything but production.
+const seedDataKinds = int64(kindOther | kindPreviews)
 
 // seededGroups are the groups every org starts with: Developers and
 // Viewers hold exactly what today's deploy and read do (the shadow of
 // phase 3 checked it on every check), Admins everything.
 var seededGroups = []seededGroup{
-	{"admins", "Admins", apitypes.ScopeAdmin, []string{"full"}},
+	{"admins", "Admins", apitypes.ScopeAdmin, []string{"full"}, ""},
 	{"developers", "Developers", apitypes.ScopeDeploy, []string{
 		"deploy:edit", "variables:edit", "logs:edit", "domains:edit", "status_pages:post", "alerts:resolve", "analytics:edit", "activity:view",
-	}},
+	}, "data:read"},
 	{"viewers", "Viewers", apitypes.ScopeRead, []string{
 		"deploy:view", "variables:view", "logs:view", "domains:view", "status_pages:view", "alerts:view", "analytics:view", "activity:view",
-	}},
-	{"approvers", "Approvers", "", []string{"approver"}},
+	}, ""},
+	{"approvers", "Approvers", "", []string{"approver"}, ""},
 }
 
 // rolePerms is what a built-in role name holds: "deploy:edit",
@@ -73,6 +80,11 @@ func seedGroups(ctx context.Context, q *store.Queries, orgID int64) error {
 		}
 		for _, r := range sg.roles {
 			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, GroupID: &g.ID, Role: r, Kinds: allKinds, GrantedBy: "system"}); err != nil {
+				return err
+			}
+		}
+		if sg.data != "" {
+			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, GroupID: &g.ID, Role: sg.data, Kinds: seedDataKinds, GrantedBy: "system"}); err != nil {
 				return err
 			}
 		}
@@ -140,6 +152,11 @@ func placeInRoleGroup(ctx context.Context, q *store.Queries, orgID, userID int64
 		}
 		for _, r := range sg.roles {
 			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, UserID: &userID, Role: r, Kinds: allKinds, Via: ptr("role"), GrantedBy: by}); err != nil {
+				return err
+			}
+		}
+		if sg.data != "" {
+			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, UserID: &userID, Role: sg.data, Kinds: seedDataKinds, Via: ptr("role"), GrantedBy: by}); err != nil {
 				return err
 			}
 		}
@@ -224,8 +241,7 @@ func envKind(e store.Environment) uint8 {
 // loadAccess reads what a person holds in the actor's org (one query) and
 // makes it the actor's access, with Scope as its summary: the role whose
 // seeded group the person holds all of on the whole org (read when none),
-// for what still speaks in roles (the data policy's subjects, the web
-// UI). An org not seeded yet keeps deciding by role, and so does everyone
+// for what still speaks in roles (the web UI). An org not seeded yet keeps deciding by role, and so does everyone
 // while the model only watches (shadow): then the grants are kept for the
 // shadow to answer from.
 func (c *Core) loadAccess(ctx context.Context, a Actor) (Actor, error) {
@@ -259,8 +275,6 @@ func (c *Core) loadAccess(ctx context.Context, a Actor) (Actor, error) {
 			return a, err
 		}
 		cp := capOf(settings, rules, true)
-		// The data policy judges the agent as its person (dataScope).
-		cp.person = summaryOf(orgWide(entries))
 		entries, a.agent = cp.capEntries(entries), &cp
 	}
 	if !c.enforceGrants.Load() {
@@ -298,8 +312,8 @@ func orgWide(entries []grantEntry) Perms {
 
 // summaryOf is the role that org-wide permissions amount to: admin with
 // all of the seeded Admins group, deploy with all of Developers, else
-// read. The Data panel's permissions don't count: the data policy decides
-// them (and an agent's setting caps them there).
+// read. The Data panel's permissions don't count: Developers hold them
+// outside production only, and an org may change them freely.
 func summaryOf(org Perms) apitypes.Scope {
 	switch admins, devs := seedPerms("admins")&^dataPerms, seedPerms("developers")&^dataPerms; {
 	case org&admins == admins:
@@ -471,12 +485,21 @@ func (a Actor) approves(projectID, envID int64, kind uint8) bool {
 
 // Holds reports whether the actor holds p anywhere in its org: a person
 // whose grants decide, from them; anyone else (tokens, a person while the
-// model only watches), from their scope's seeded group. The Data panel's
-// permissions follow the data policy, not this. For listing what an actor
-// could do (MCP's tools/list); each check still decides at its place.
+// model only watches), from their scope's seeded group, but the Data
+// panel's permissions from their grants in either mode (dataHeld). For
+// listing what an actor could do (MCP's tools/list); each check still
+// decides at its place.
 func (a Actor) Holds(p Perm) bool {
 	if dataPerms.has(p) && !a.hasGrants {
-		return true
+		if !a.watchGrants {
+			return true // an org without groups yet; the panel decides
+		}
+		for _, g := range a.grants {
+			if g.perms.has(p) {
+				return true
+			}
+		}
+		return false
 	}
 	if !a.hasGrants {
 		return seededPerms(a.Scope).has(p)

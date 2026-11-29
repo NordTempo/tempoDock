@@ -81,78 +81,6 @@ func openBefore(t *testing.T, suffix string, rows ...string) string {
 	return path
 }
 
-// The effective lookup returns the default's, the project's and the
-// environment's rules and nothing from other scopes; each scope holds one
-// rule per subject and kind.
-func TestDataPolicyLookup(t *testing.T) {
-	ctx := context.Background()
-	f := newDataFixture(t)
-	s := f.s
-	other, _ := s.CreateProject(ctx, CreateProjectParams{OrgID: f.project.OrgID, Name: "other"})
-	pid, sid, pid2, prodID, org := f.project.ID, f.staging.ID, other.ID, f.prod.ID, f.project.OrgID
-
-	add := func(p, e *int64, subject, kind, level string) {
-		t.Helper()
-		err := s.AddDataPolicyRule(ctx, AddDataPolicyRuleParams{OrgID: org, ProjectID: p, EnvironmentID: e, Subject: subject, Kind: kind, Level: level, Sensitive: "masked"})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	add(nil, nil, "role:deploy", "non_production", "schema")
-	add(nil, nil, "tokens", "non_production", "none")
-	add(&pid, nil, "role:deploy", "non_production", "read")
-	add(&pid, &sid, "role:deploy", "non_production", "write")
-	add(&pid, &prodID, "role:deploy", "production", "read")
-	add(&pid2, nil, "role:deploy", "non_production", "none")
-
-	scopes := func(rules []DataPolicyRule) string {
-		var out []string
-		for _, r := range rules {
-			out = append(out, r.Subject+"/"+r.Kind+"="+r.Level)
-		}
-		sort.Strings(out)
-		return strings.Join(out, " ")
-	}
-	for _, tc := range []struct {
-		name string
-		p, e int64
-		want string
-	}{
-		{"staging", pid, sid, "role:deploy/non_production=read role:deploy/non_production=schema role:deploy/non_production=write tokens/non_production=none"},
-		{"project", pid, 0, "role:deploy/non_production=read role:deploy/non_production=schema tokens/non_production=none"},
-		{"default", 0, 0, "role:deploy/non_production=schema tokens/non_production=none"},
-	} {
-		rules, err := s.ListEffectiveDataPolicyRules(ctx, ListEffectiveDataPolicyRulesParams{OrgID: org, ProjectID: tc.p, EnvironmentID: tc.e})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := scopes(rules); got != tc.want {
-			t.Errorf("%s: effective = %s\nwant %s", tc.name, got, tc.want)
-		}
-	}
-
-	at, _ := s.ListDataPolicyRules(ctx, ListDataPolicyRulesParams{OrgID: org, ProjectID: pid})
-	if got := scopes(at); got != "role:deploy/non_production=read" {
-		t.Errorf("project rules = %s", got)
-	}
-
-	// One rule per scope, subject and kind, the default included.
-	for _, scope := range [][2]*int64{{nil, nil}, {&pid, nil}, {&pid, &sid}} {
-		err := s.AddDataPolicyRule(ctx, AddDataPolicyRuleParams{OrgID: org, ProjectID: scope[0], EnvironmentID: scope[1], Subject: "role:deploy", Kind: "non_production", Level: "none", Sensitive: "masked"})
-		if !IsUnique(err) {
-			t.Errorf("duplicate rule at %v: err = %v, want unique violation", scope, err)
-		}
-	}
-
-	if err := s.DeleteDataPolicyRules(ctx, DeleteDataPolicyRulesParams{OrgID: org, ProjectID: pid}); err != nil {
-		t.Fatal(err)
-	}
-	rules, _ := s.ListEffectiveDataPolicyRules(ctx, ListEffectiveDataPolicyRulesParams{OrgID: org, ProjectID: pid, EnvironmentID: sid})
-	if got := scopes(rules); got != "role:deploy/non_production=schema role:deploy/non_production=write tokens/non_production=none" {
-		t.Errorf("after clearing the project's rules: %s", got)
-	}
-}
-
 // A pending changeset is decided once; expired ones can't be decided and
 // the sweep marks them.
 func TestChangesetLifecycle(t *testing.T) {
@@ -297,9 +225,6 @@ func TestDataQueryPlans(t *testing.T) {
 	f := newDataFixture(t)
 	now := time.Now()
 	checkPlans(t, f.s, []planCase{
-		{"ListDataPolicyRules", listDataPolicyRules, []any{1, 1, 2}},
-		{"ListEffectiveDataPolicyRules", listEffectiveDataPolicyRules, []any{1, 1, 2}},
-		{"DeleteDataPolicyRules", deleteDataPolicyRules, []any{1, 1, 2}},
 		{"GetDataAccess", getDataAccess, []any{1}},
 		{"SetDataGrantsSyncedHash", setDataGrantsSyncedHash, []any{"h", 1}},
 		{"ListSensitiveColumns", listSensitiveColumns, []any{1}},
@@ -316,7 +241,8 @@ func TestDataQueryPlans(t *testing.T) {
 		{"GetAuditEventByDetail", getAuditEventByDetail, []any{1}},
 		{"ListDataQueryHistory", listDataQueryHistory, []any{f.staging.ID, "staging/postgres", 1, nil, math.MaxInt64, 50}},
 		{"SetServiceDatabaseSettings", setServiceDatabaseSettings, []any{"", "", 1}},
-		{"SetTokenDataAccess", setTokenDataAccess, []any{nil, nil, nil, 1}},
+		{"ListOrgDataPolicyRules", listOrgDataPolicyRules, []any{1}},
+		{"ListOrgAgentTokens", listOrgAgentTokens, []any{1}},
 	})
 }
 

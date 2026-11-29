@@ -10,44 +10,12 @@ import (
 	"time"
 )
 
-const addPlatformDataPolicyRule = `-- name: AddPlatformDataPolicyRule :exec
-INSERT INTO platform_data_policy (rule, subject, kind, level, sensitive) VALUES (?, ?, ?, ?, ?)
-`
-
-type AddPlatformDataPolicyRuleParams struct {
-	Rule      string
-	Subject   string
-	Kind      string
-	Level     string
-	Sensitive string
-}
-
-func (q *Queries) AddPlatformDataPolicyRule(ctx context.Context, arg AddPlatformDataPolicyRuleParams) error {
-	_, err := q.db.ExecContext(ctx, addPlatformDataPolicyRule,
-		arg.Rule,
-		arg.Subject,
-		arg.Kind,
-		arg.Level,
-		arg.Sensitive,
-	)
-	return err
-}
-
 const deleteOrgSiteDefaults = `-- name: DeleteOrgSiteDefaults :exec
 DELETE FROM org_site_defaults WHERE org_id = +?
 `
 
 func (q *Queries) DeleteOrgSiteDefaults(ctx context.Context, orgID int64) error {
 	_, err := q.db.ExecContext(ctx, deleteOrgSiteDefaults, orgID)
-	return err
-}
-
-const deletePlatformDataPolicy = `-- name: DeletePlatformDataPolicy :exec
-DELETE FROM platform_data_policy
-`
-
-func (q *Queries) DeletePlatformDataPolicy(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, deletePlatformDataPolicy)
 	return err
 }
 
@@ -71,8 +39,8 @@ const listPlatformDataPolicy = `-- name: ListPlatformDataPolicy :many
 SELECT rule, subject, kind, level, sensitive FROM platform_data_policy ORDER BY rule, subject, kind
 `
 
-// The platform's data access default and ceiling (a few rows): read on
-// start and after each change, then kept in memory.
+// The platform's data access default from before ADR 0115, read only
+// when an org's policy turns into grants (a few rows).
 func (q *Queries) ListPlatformDataPolicy(ctx context.Context) ([]PlatformDataPolicy, error) {
 	rows, err := q.db.QueryContext(ctx, listPlatformDataPolicy)
 	if err != nil {

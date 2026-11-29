@@ -36,11 +36,11 @@ func newAccessDiffCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "access-diff",
 		Short: "Where the new permission model disagreed with today's checks (platform.view)",
-		Long: `The permission model of ADR 0080 watches before it decides: beside every
-check it computes its own answer and counts where it differs, since the
-daemon started. No output means it agreed with every check. A data policy
-rule that gives less than a wider one shows as a lowering rule: the
-migration to the model stops on those until the rule is removed.`,
+		Long: `In shadow mode the permission model watches before it decides: beside
+every check it computes its own answer from groups and grants and counts
+where it differs, since the daemon started. No output means it agreed with
+every check. Data access isn't compared: groups and grants decide it in
+both modes.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, err := g.connect()

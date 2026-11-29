@@ -169,7 +169,7 @@ const instructions = `Tempo Dock deploys Docker apps to your own servers. You ac
 - Tools that start releases wait for them; for one still deploying, wait_for_release.
 - Variables, settings and volumes are staged until apply_changes, or apply on the staging tool. Secret values are write-only.
 - A locked environment turns a change into an access request a person approves or rejects: tell the user, then wait_for_request; don't retry. Any tool takes reason, the approver reads it; request_access asks first.
-- Data tools follow the data access policy: data_status says what you may do and why (without access it is the only data tool listed). Tokens never write production data.
+- Data tools follow your Data panel grants: data_status says what you may do and which grants give it (without access it is the only data tool listed). Tokens never write production data.
 - Only a person archives services or projects, deletes snapshots, locks environments or creates tokens, and nothing deletes volumes: say so; don't work around it (e.g. with run_command).
 - Every change is audited. dock://docs/agents is the full guide.`
 

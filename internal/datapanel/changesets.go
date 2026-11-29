@@ -412,7 +412,7 @@ func (p *Panel[D]) Commit(ctx context.Context, a Actor, db *Database[D], id int6
 			return apitypes.DataChangeset{}, err
 		}
 	} else if !db.Perm.Approve {
-		return apitypes.DataChangeset{}, forbidden("committing someone else's changeset approves it, which only admins can do (%s)", Why(db.Perm))
+		return apitypes.DataChangeset{}, forbidden("committing someone else's changeset approves it, which needs the Approver role or Full access here (%s)", Why(db.Perm))
 	}
 	if db.Perm.ConfirmCommit && req.Confirm != db.ConfirmName {
 		return apitypes.DataChangeset{}, invalid("%s is production: confirm with %s (%s) to commit", db.Name, p.words.ConfirmWhat, db.ConfirmName)
@@ -503,7 +503,7 @@ func (p *Panel[D]) Reject(ctx context.Context, a Actor, db *Database[D], id int6
 		return apitypes.DataChangeset{}, err
 	}
 	if !isAuthor(a, cs) && !db.Perm.Approve {
-		return apitypes.DataChangeset{}, forbidden("only admins and its author can reject changeset %d", id)
+		return apitypes.DataChangeset{}, forbidden("only its author, and those with the Approver role or Full access here, can reject changeset %d", id)
 	}
 	tg, err := p.sensitiveTarget(ctx, db)
 	if err != nil {

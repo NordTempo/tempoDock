@@ -53,8 +53,9 @@ func (c *Core) grantTokens(ctx context.Context) error {
 // what it holds (one query); capped by the org's agent rules unless it
 // bypasses them (orgRules, kept in memory); and makes it
 // its access while grants decide; in shadow mode the shadow answers from
-// it. Its Scope, for what still speaks in scopes (the data policy, whose
-// requests it lists), stays the token's own until its grants are its own:
+// it, and its data access follows it (dataHeld). Its Scope, for what still
+// speaks in scopes (whose requests it lists), stays the token's own until
+// its grants are its own:
 // then, while grants decide, it is what they amount to at its limit's
 // place (ownScope), so narrowing a token narrows that too. reach is the
 // environment kinds its limit covers (an environment's own).
@@ -103,7 +104,7 @@ func (c *Core) loadTokenAccess(ctx context.Context, a Actor, t store.Token, reac
 // place (project 0 the org, env 0 a project; kinds as covers takes them):
 // the highest whose seeded roles they hold there, read when neither. The
 // Data panel's permissions don't count, as for a person's summary
-// (loadAccess): the data policy decides them, from this.
+// (loadAccess).
 func ownScope(grants []grantEntry, project, env int64, kinds uint8) apitypes.Scope {
 	for _, s := range []apitypes.Scope{apitypes.ScopeAdmin, apitypes.ScopeDeploy} {
 		if entriesCover(grants, scopePerms(s)&^dataPerms, project, env, kinds) {

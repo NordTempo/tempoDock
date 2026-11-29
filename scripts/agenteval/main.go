@@ -58,8 +58,8 @@ type TokenSpec struct {
 	Project, Environment string
 	// AllEnvs limits the token to the project only; Unlimited to nothing.
 	AllEnvs, Unlimited bool
-	// Data are `dock token create` flags for data access, e.g.
-	// --data-non-production write.
+	// Data are the Data panel roles the token is given (`dock token
+	// grant`), e.g. data:write.
 	Data []string
 }
 

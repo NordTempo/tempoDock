@@ -30,7 +30,7 @@ func registerOrgSettings(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "delete-org", Method: http.MethodDelete, Path: orgPath,
 		Summary: "Delete the organization", Tags: tags, DefaultStatus: http.StatusNoContent,
-		Description: "Only without projects (archived ones count). Its members, invites, variables, registry credentials and data policy go and its tokens are revoked; its audit log stays. Scope: admin, unlimited.",
+		Description: "Only without projects (archived ones count). Its members, invites, variables, registry credentials go and its tokens are revoked; its audit log stays. Scope: admin, unlimited.",
 	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*struct{}, error) {
 		return nil, s.core.DeleteOrg(ctx, actor)
 	})

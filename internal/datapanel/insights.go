@@ -215,11 +215,11 @@ func (f *flights) do(ctx context.Context, k flightKey, fn func() (apitypes.DataI
 
 // EnableQueryStats creates the query stats extension in the database, as
 // the owner, when its server loads it. It writes to the user's database,
-// so it is for admins (Manage), like setup. A server that doesn't load it
+// so it needs Manage (Data panel full), like setup. A server that doesn't load it
 // gets the host's words on what to change (Words.QueryStatsHint).
 func (p *Panel[D]) EnableQueryStats(ctx context.Context, a Actor, db *Database[D]) (apitypes.DataQueryStatsResult, error) {
 	if !db.Perm.Manage {
-		return apitypes.DataQueryStatsResult{}, forbidden("turning on query stats is for admins (%s)", Why(db.Perm))
+		return apitypes.DataQueryStatsResult{}, forbidden("turning on query stats needs Data panel full here (%s)", Why(db.Perm))
 	}
 	tg, err := p.load(ctx, db)
 	if err != nil {
@@ -241,11 +241,11 @@ func (p *Panel[D]) EnableQueryStats(ctx context.Context, a Actor, db *Database[D
 	return apitypes.DataQueryStatsResult{State: "on", Detail: "Query stats are on; statements count from now."}, nil
 }
 
-// ResetQueryStats sets the query stats back to zero. Admins (Manage);
+// ResetQueryStats sets the query stats back to zero. Needs Manage;
 // audited as data.stats_reset.
 func (p *Panel[D]) ResetQueryStats(ctx context.Context, a Actor, db *Database[D]) error {
 	if !db.Perm.Manage {
-		return forbidden("resetting query stats is for admins (%s)", Why(db.Perm))
+		return forbidden("resetting query stats needs Data panel full here (%s)", Why(db.Perm))
 	}
 	tg, err := p.load(ctx, db)
 	if err != nil {

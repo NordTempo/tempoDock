@@ -62,248 +62,6 @@ func (h *harness) setVars(ref ServiceRef, vars map[string]string) {
 	}
 }
 
-func rule(scope apitypes.DataPolicyScope, subject apitypes.DataSubject, kind apitypes.EnvironmentKind, level apitypes.DataLevel, sens apitypes.DataSensitivity) store.DataPolicyRule {
-	r := store.DataPolicyRule{Subject: string(subject), Kind: string(kind), Level: string(level), Sensitive: string(sens)}
-	one := int64(1)
-	switch scope {
-	case apitypes.PolicyEnvironment:
-		r.ProjectID, r.EnvironmentID = &one, &one
-	case apitypes.PolicyProject:
-		r.ProjectID = &one
-	}
-	return r
-}
-
-func TestDecidePermission(t *testing.T) {
-	const (
-		prod    = apitypes.KindProduction
-		nonProd = apitypes.KindNonProduction
-		masked  = apitypes.SensitiveMasked
-		visible = apitypes.SensitiveVisible
-	)
-	role := func(s apitypes.Scope) *apitypes.Scope { return &s }
-	lvl := func(l apitypes.DataLevel) *string { s := string(l); return &s }
-	user := func(s apitypes.Scope) Actor { return Actor{Kind: "user", OrgID: 1, Name: "u@x", UserID: 1, Scope: s} }
-	agent := func(s apitypes.Scope) Actor { return Actor{Kind: "token", OrgID: 1, Name: "bot", TokenID: 1, Scope: s} }
-	cliLogin := func(s apitypes.Scope) Actor {
-		return Actor{Kind: "token", OrgID: 1, Name: "cli", TokenID: 2, Scope: s, Email: "u@x"}
-	}
-	override := func(prodLevel, nonProdLevel apitypes.DataLevel, sens apitypes.DataSensitivity) *store.Token {
-		s := string(sens)
-		return &store.Token{Name: "bot", CreatedBy: "admin@x", DataProduction: lvl(prodLevel), DataNonProduction: lvl(nonProdLevel), DataSensitive: &s}
-	}
-	plain := &store.Token{Name: "bot", CreatedBy: "admin@x"}
-	layered := policyRules{
-		rule(apitypes.PolicyDefault, apitypes.SubjectDeployUsers, nonProd, apitypes.LevelPropose, masked),
-		rule(apitypes.PolicyProject, apitypes.SubjectDeployUsers, nonProd, apitypes.LevelWrite, visible),
-		rule(apitypes.PolicyEnvironment, apitypes.SubjectDeployUsers, prod, apitypes.LevelSchema, masked),
-		rule(apitypes.PolicyDefault, apitypes.SubjectDeployUsers, prod, apitypes.LevelWrite, masked),
-		rule(apitypes.PolicyDefault, apitypes.SubjectTokens, nonProd, apitypes.LevelWrite, visible),
-		rule(apitypes.PolicyProject, apitypes.SubjectReadUsers, nonProd, apitypes.LevelRead, visible),
-	}
-	deployWritesProd := policyRules{rule(apitypes.PolicyProject, apitypes.SubjectDeployUsers, prod, apitypes.LevelWrite, visible)}
-
-	for _, tc := range []struct {
-		name    string
-		in      permissionInput
-		level   apitypes.DataLevel
-		sens    apitypes.DataSensitivity
-		approve bool
-		sources []apitypes.DataPermissionSource
-	}{
-		{"admin user", permissionInput{actor: user(apitypes.ScopeAdmin), kind: prod},
-			apitypes.LevelWrite, visible, true, []apitypes.DataPermissionSource{"admin"}},
-		{"admin token on production only proposes", permissionInput{actor: agent(apitypes.ScopeAdmin), kind: prod},
-			apitypes.LevelPropose, visible, false, []apitypes.DataPermissionSource{"admin", "production"}},
-		{"admin token writes non-production", permissionInput{actor: agent(apitypes.ScopeAdmin), kind: nonProd},
-			apitypes.LevelWrite, visible, true, []apitypes.DataPermissionSource{"admin"}},
-		{"admin dock login token writes production", permissionInput{actor: cliLogin(apitypes.ScopeAdmin), kind: prod},
-			apitypes.LevelWrite, visible, true, []apitypes.DataPermissionSource{"admin"}},
-		{"built-in: deploy reads non-production", permissionInput{actor: user(apitypes.ScopeDeploy), kind: nonProd},
-			apitypes.LevelRead, masked, false, []apitypes.DataPermissionSource{"policy"}},
-		{"built-in: deploy gets nothing on production", permissionInput{actor: user(apitypes.ScopeDeploy), kind: prod},
-			apitypes.LevelNone, masked, false, []apitypes.DataPermissionSource{"policy"}},
-		{"built-in: read users get nothing", permissionInput{actor: user(apitypes.ScopeRead), kind: nonProd},
-			apitypes.LevelNone, masked, false, []apitypes.DataPermissionSource{"policy"}},
-		{"built-in: tokens get nothing", permissionInput{actor: agent(apitypes.ScopeDeploy), token: plain, kind: nonProd},
-			apitypes.LevelNone, masked, false, []apitypes.DataPermissionSource{"policy"}},
-		{"project beats default", permissionInput{actor: user(apitypes.ScopeDeploy), kind: nonProd, rules: layered},
-			apitypes.LevelWrite, visible, false, []apitypes.DataPermissionSource{"policy"}},
-		{"environment beats default", permissionInput{actor: user(apitypes.ScopeDeploy), kind: prod, rules: layered},
-			apitypes.LevelSchema, masked, false, []apitypes.DataPermissionSource{"policy"}},
-		{"tokens rule capped by the token's scope", permissionInput{actor: agent(apitypes.ScopeRead), token: plain, kind: nonProd, rules: layered},
-			apitypes.LevelRead, visible, false, []apitypes.DataPermissionSource{"policy", "cap"}},
-		{"tokens rule within its scope", permissionInput{actor: agent(apitypes.ScopeDeploy), token: plain, kind: nonProd, rules: layered},
-			apitypes.LevelWrite, visible, false, []apitypes.DataPermissionSource{"policy"}},
-		{"override capped by scope", permissionInput{actor: agent(apitypes.ScopeDeploy), token: override(apitypes.LevelWrite, apitypes.LevelWrite, visible), kind: nonProd},
-			apitypes.LevelRead, masked, false, []apitypes.DataPermissionSource{"token", "cap"}},
-		{"override write on production proposes", permissionInput{actor: agent(apitypes.ScopeDeploy), token: override(apitypes.LevelWrite, apitypes.LevelNone, visible), kind: prod, rules: deployWritesProd},
-			apitypes.LevelPropose, visible, false, []apitypes.DataPermissionSource{"token", "production"}},
-		{"override capped by its creator's role", permissionInput{actor: agent(apitypes.ScopeDeploy), token: override(apitypes.LevelWrite, apitypes.LevelNone, visible), creator: role(apitypes.ScopeRead), kind: prod, rules: deployWritesProd},
-			apitypes.LevelNone, masked, false, []apitypes.DataPermissionSource{"token", "cap"}},
-		{"admin creators don't cap", permissionInput{actor: agent(apitypes.ScopeDeploy), token: override(apitypes.LevelRead, apitypes.LevelNone, masked), creator: role(apitypes.ScopeAdmin), kind: prod, rules: deployWritesProd},
-			apitypes.LevelRead, masked, false, []apitypes.DataPermissionSource{"token"}},
-		{"dock login token is its user", permissionInput{actor: cliLogin(apitypes.ScopeDeploy), token: plain, creator: role(apitypes.ScopeDeploy), kind: prod, rules: deployWritesProd},
-			apitypes.LevelWrite, visible, false, []apitypes.DataPermissionSource{"policy"}},
-		{"dock login token capped by its user's current role", permissionInput{actor: cliLogin(apitypes.ScopeDeploy), token: plain, creator: role(apitypes.ScopeRead), kind: nonProd, rules: layered},
-			apitypes.LevelRead, visible, false, []apitypes.DataPermissionSource{"policy", "cap"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			tc.in.project, tc.in.env = "shop", "staging"
-			got := decidePermission(tc.in)
-			var sources []apitypes.DataPermissionSource
-			for _, s := range got.Why {
-				sources = append(sources, s.Source)
-			}
-			if got.Level != tc.level || got.Sensitive != tc.sens || got.Approve != tc.approve || got.Manage != (tc.in.actor.Scope == apitypes.ScopeAdmin) ||
-				got.ConfirmCommit != (tc.in.kind == prod) || strings.Join(toStrings(sources), ",") != strings.Join(toStrings(tc.sources), ",") {
-				t.Fatalf("got %s/%s approve=%t confirm=%t why=%v; want %s/%s approve=%t %v", got.Level, got.Sensitive, got.Approve, got.ConfirmCommit, sources, tc.level, tc.sens, tc.approve, tc.sources)
-			}
-			last := got.Why[len(got.Why)-1]
-			if last.Level != got.Level || last.Sensitive != got.Sensitive || last.Detail == "" {
-				t.Fatalf("last step %+v doesn't match %s/%s", last, got.Level, got.Sensitive)
-			}
-		})
-	}
-}
-
-func toStrings[T ~string](s []T) []string {
-	out := make([]string, len(s))
-	for i, v := range s {
-		out[i] = string(v)
-	}
-	return out
-}
-
-func TestDataPolicyScopes(t *testing.T) {
-	h := newHarness(t)
-	h.service("db", apitypes.CreateServiceRequest{Image: "postgres:17"})
-	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
-		t.Fatal(err)
-	}
-	admin := h.user("admin@x", apitypes.ScopeAdmin)
-	deploy := h.user("dev@x", apitypes.ScopeDeploy)
-	staging := EnvRef{"shop", "staging"}
-	set := func(a Actor, ref EnvRef, rules ...apitypes.DataPolicyRule) error {
-		_, err := h.c.SetDataPolicy(h.ctx, a, ref, apitypes.UpdateDataPolicyRequest{Rules: rules})
-		return err
-	}
-	r := func(s apitypes.DataSubject, k apitypes.EnvironmentKind, l apitypes.DataLevel) apitypes.DataPolicyRule {
-		return apitypes.DataPolicyRule{Subject: s, Kind: k, Level: l, Sensitive: apitypes.SensitiveMasked}
-	}
-
-	if err := set(deploy, EnvRef{}, r(apitypes.SubjectDeployUsers, apitypes.KindProduction, apitypes.LevelRead)); CodeOf(err) != apitypes.CodeForbidden {
-		t.Fatalf("deploy user sets policy: %v", err)
-	}
-	for _, bad := range [][]apitypes.DataPolicyRule{
-		{r("role:admin", apitypes.KindProduction, apitypes.LevelRead)},
-		{r(apitypes.SubjectTokens, apitypes.KindProduction, "everything")},
-		{r(apitypes.SubjectTokens, apitypes.KindProduction, apitypes.LevelRead), r(apitypes.SubjectTokens, apitypes.KindProduction, apitypes.LevelNone)},
-	} {
-		if err := set(admin, EnvRef{}, bad...); CodeOf(err) != apitypes.CodeValidation {
-			t.Fatalf("%+v: %v", bad, err)
-		}
-	}
-	if err := set(admin, staging, r(apitypes.SubjectTokens, apitypes.KindProduction, apitypes.LevelRead)); CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "non-production") {
-		t.Fatalf("production rule on staging: %v", err)
-	}
-
-	if err := set(admin, EnvRef{}, r(apitypes.SubjectDeployUsers, apitypes.KindNonProduction, apitypes.LevelPropose), r(apitypes.SubjectTokens, apitypes.KindNonProduction, apitypes.LevelSchema)); err != nil {
-		t.Fatal(err)
-	}
-	if err := set(admin, EnvRef{Project: "shop"}, r(apitypes.SubjectDeployUsers, apitypes.KindNonProduction, apitypes.LevelWrite)); err != nil {
-		t.Fatal(err)
-	}
-	if err := set(admin, staging, r(apitypes.SubjectDeployUsers, apitypes.KindNonProduction, apitypes.LevelSchema)); err != nil {
-		t.Fatal(err)
-	}
-
-	pol, err := h.c.GetDataPolicy(h.ctx, deploy, staging)
-	if err != nil {
-		t.Fatal(err)
-	}
-	from := map[apitypes.DataSubject]apitypes.DataPolicyRule{}
-	for _, e := range pol.Effective {
-		if e.Kind != apitypes.KindNonProduction {
-			t.Fatalf("environment policy shows another kind: %+v", e)
-		}
-		from[e.Subject] = e
-	}
-	if pol.Scope != apitypes.PolicyEnvironment || len(pol.Rules) != 1 || len(pol.Effective) != 3 ||
-		from[apitypes.SubjectDeployUsers].From != apitypes.PolicyEnvironment || from[apitypes.SubjectDeployUsers].Level != apitypes.LevelSchema ||
-		from[apitypes.SubjectTokens].From != apitypes.PolicyDefault || from[apitypes.SubjectReadUsers].From != apitypes.PolicyBuiltIn {
-		t.Fatalf("staging policy: %+v", pol)
-	}
-	proj, _ := h.c.GetDataPolicy(h.ctx, deploy, EnvRef{Project: "shop"})
-	if len(proj.Effective) != 6 {
-		t.Fatalf("project policy: %+v", proj)
-	}
-
-	es, _ := h.c.loadEnv(h.ctx, 1, staging)
-	perm, err := h.c.dataPermission(h.ctx, deploy, es)
-	if err != nil || perm.Level != apitypes.LevelSchema || perm.Why[0].Detail != "environment shop/staging: role:deploy gets schema on non-production, sensitive masked" {
-		t.Fatalf("deploy user on staging: %+v %v", perm, err)
-	}
-	// Clearing the environment's rules falls back to the project's.
-	if err := set(admin, staging); err != nil {
-		t.Fatal(err)
-	}
-	if perm, _ := h.c.dataPermission(h.ctx, deploy, es); perm.Level != apitypes.LevelWrite || perm.Why[0].Policy != apitypes.PolicyProject {
-		t.Fatalf("after clearing staging: %+v", perm)
-	}
-	evs, _ := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: apitypes.AuditDataPolicy})
-	if len(evs) != 4 || !strings.Contains(evs[0].Summary, "cleared the data access policy of shop/staging") {
-		t.Fatalf("policy audit: %+v", evs)
-	}
-}
-
-func TestTokenDataAccess(t *testing.T) {
-	h := newHarness(t)
-	h.service("db", apitypes.CreateServiceRequest{Image: "postgres:17"})
-	admin := h.user("admin@x", apitypes.ScopeAdmin)
-	deploy := h.user("dev@x", apitypes.ScopeDeploy)
-	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
-		t.Fatal(err)
-	}
-	es, _ := h.c.loadEnv(h.ctx, 1, EnvRef{"shop", "staging"})
-
-	read := apitypes.DataTokenAccess{Production: apitypes.LevelNone, NonProduction: apitypes.LevelRead, Sensitive: apitypes.SensitiveMasked}
-	if _, err := h.c.createToken(h.ctx, admin, apitypes.CreateTokenRequest{Name: "bad", Scope: apitypes.ScopeDeploy, Data: &apitypes.DataTokenAccess{Production: "all", NonProduction: apitypes.LevelRead, Sensitive: apitypes.SensitiveMasked}}); CodeOf(err) != apitypes.CodeValidation {
-		t.Fatalf("bad level: %v", err)
-	}
-	bot := h.token(admin, apitypes.CreateTokenRequest{Name: "bot", Scope: apitypes.ScopeDeploy, Data: &read})
-	if perm, err := h.c.dataPermission(h.ctx, bot, es); err != nil || perm.Level != apitypes.LevelRead || perm.Why[0].Source != apitypes.PermissionToken {
-		t.Fatalf("token with read override: %+v %v", perm, err)
-	}
-	toks, _ := h.c.ListTokens(h.ctx, admin)
-	if toks[len(toks)-1].Data == nil || *toks[len(toks)-1].Data != read {
-		t.Fatalf("listed token data: %+v", toks[len(toks)-1].Data)
-	}
-
-	// A token created by a deploy user is capped by what deploy users get.
-	write := apitypes.DataTokenAccess{Production: apitypes.LevelWrite, NonProduction: apitypes.LevelWrite, Sensitive: apitypes.SensitiveVisible}
-	devBot := h.token(deploy, apitypes.CreateTokenRequest{Name: "dev-bot", Scope: apitypes.ScopeDeploy, Data: &write})
-	perm, _ := h.c.dataPermission(h.ctx, devBot, es)
-	if perm.Level != apitypes.LevelRead || perm.Sensitive != apitypes.SensitiveMasked || perm.Why[len(perm.Why)-1].Source != apitypes.PermissionCap {
-		t.Fatalf("capped token: %+v", perm)
-	}
-
-	if _, err := h.c.UpdateToken(h.ctx, deploy, bot.TokenID, apitypes.UpdateTokenRequest{}); CodeOf(err) != apitypes.CodeForbidden {
-		t.Fatalf("deploy user updates token: %v", err)
-	}
-	updated, err := h.c.UpdateToken(h.ctx, admin, bot.TokenID, apitypes.UpdateTokenRequest{Data: nil})
-	if err != nil || updated.Data != nil {
-		t.Fatalf("clear override: %+v %v", updated, err)
-	}
-	if perm, _ := h.c.dataPermission(h.ctx, bot, es); perm.Level != apitypes.LevelNone || perm.Why[0].Subject != apitypes.SubjectTokens {
-		t.Fatalf("token following the policy: %+v", perm)
-	}
-	evs, _ := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: apitypes.AuditDataPolicy})
-	if len(evs) != 1 || evs[0].Target != "token bot" || !strings.Contains(evs[0].Summary, "follows the data policy") {
-		t.Fatalf("audit: %+v", evs)
-	}
-}
-
 func TestDatabaseDetection(t *testing.T) {
 	for _, tc := range []struct {
 		image, setting string
@@ -464,7 +222,7 @@ func TestDataInfoWithoutAccess(t *testing.T) {
 	if err != nil || info.Status != apitypes.DataReady || info.ServerVersion != "17.2" || info.Access.Level != apitypes.LevelNone || info.Access.Manage {
 		t.Fatalf("info: %+v %v", info, err)
 	}
-	if _, err := h.c.DataSchema(h.ctx, deploy, db, ""); CodeOf(err) != apitypes.CodeForbidden || !strings.Contains(err.Error(), "role:deploy gets none on production") {
+	if _, err := h.c.DataSchema(h.ctx, deploy, db, ""); CodeOf(err) != apitypes.CodeForbidden || !strings.Contains(err.Error(), "your groups and grants give no access in shop/production") {
 		t.Fatalf("schema without access: %v", err)
 	}
 	if _, err := h.c.SetupData(h.ctx, deploy, db); CodeOf(err) != apitypes.CodeForbidden {
@@ -562,11 +320,8 @@ func fakeDatabase(t *testing.T) (*harness, *pageEngine, ServiceRef, svcScope) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.c.SetDataPolicy(h.ctx, testSystem, EnvRef{}, apitypes.UpdateDataPolicyRequest{Rules: []apitypes.DataPolicyRule{
-		{Subject: apitypes.SubjectDeployUsers, Kind: apitypes.KindProduction, Level: apitypes.LevelRead, Sensitive: apitypes.SensitiveMasked},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	// Developers read production too.
+	h.grantGroup("Developers", apitypes.GrantRequest{Role: "data:read", Kinds: []string{"production"}})
 	// A mark the database can't match would mask nothing: refused.
 	for _, col := range []apitypes.DataColumnRef{{Schema: "public", Table: "orders", Column: "email"}, {Schema: "public", Table: "customers", Column: "mail"}} {
 		if _, err := h.c.SetSensitiveColumns(h.ctx, testSystem, db, apitypes.SetSensitiveColumnsRequest{Columns: []apitypes.DataColumnRef{col}}); CodeOf(err) != apitypes.CodeValidation {
@@ -750,12 +505,12 @@ func TestDataReveal(t *testing.T) {
 	admin := h.user("admin@x", apitypes.ScopeAdmin)
 	dev := h.user("dev@x", apitypes.ScopeDeploy)
 	viewer := h.user("viewer@x", apitypes.ScopeRead)
-	if _, err := h.c.SetDataPolicy(h.ctx, admin, EnvRef{}, apitypes.UpdateDataPolicyRequest{Rules: []apitypes.DataPolicyRule{
-		{Subject: apitypes.SubjectDeployUsers, Kind: apitypes.KindProduction, Level: apitypes.LevelRead, Sensitive: apitypes.SensitiveVisible},
-		{Subject: apitypes.SubjectReadUsers, Kind: apitypes.KindProduction, Level: apitypes.LevelRead, Sensitive: apitypes.SensitiveMasked},
-	}}); err != nil {
-		t.Fatal(err)
+	// Developers read production and see its sensitive columns; Viewers
+	// read it masked.
+	for _, g := range []struct{ group, role string }{{"Developers", "data:read"}, {"Developers", "sensitive"}, {"Viewers", "data:read"}} {
+		h.grantGroup(g.group, apitypes.GrantRequest{Role: g.role, Kinds: []string{"production"}})
 	}
+	dev, viewer = h.fresh(dev), h.fresh(viewer)
 	if _, err := h.c.SetSensitiveColumns(h.ctx, admin, db, apitypes.SetSensitiveColumnsRequest{Columns: []apitypes.DataColumnRef{
 		{Schema: "public", Table: "customers", Column: "email"}, {Schema: "public", Table: "customers", Column: "password_hash"},
 	}}); err != nil {
@@ -809,7 +564,7 @@ func TestDataReveal(t *testing.T) {
 
 	_, before := eng.last()
 	err := rows(viewer, "public.customers", true)
-	if CodeOf(err) != apitypes.CodeForbidden || !strings.Contains(err.Error(), "needs sensitive visible") || !strings.Contains(err.Error(), "role:read gets read on production, sensitive masked") {
+	if CodeOf(err) != apitypes.CodeForbidden || !strings.Contains(err.Error(), "needs Data panel full or Sensitive columns") || !strings.Contains(err.Error(), "your groups and grants give read, sensitive columns masked") {
 		t.Fatalf("masked caller reveals: %v", err)
 	}
 	if _, after := eng.last(); after != before || len(reveals()) != 1 {
@@ -950,9 +705,13 @@ func TestTokenDataFollowsItsCreatorByID(t *testing.T) {
 		t.Fatal(err)
 	}
 	es, _ := h.c.loadEnv(h.ctx, 1, EnvRef{"shop", "staging"})
-	read := apitypes.DataTokenAccess{Production: apitypes.LevelNone, NonProduction: apitypes.LevelRead, Sensitive: apitypes.SensitiveMasked}
+	read := apitypes.GrantRequest{Role: "data:read", Kinds: []string{"other"}}
 
-	bot := h.token(lead, apitypes.CreateTokenRequest{Name: "bot", Scope: apitypes.ScopeDeploy, Data: &read})
+	bot := h.token(lead, apitypes.CreateTokenRequest{Name: "bot", Scope: apitypes.ScopeDeploy})
+	if _, err := h.c.GrantAgent(h.ctx, admin, "bot", read); err != nil {
+		t.Fatal(err)
+	}
+	bot = h.fresh(bot)
 	if perm, err := h.c.dataPermission(h.ctx, bot, es); err != nil || perm.Level != apitypes.LevelRead {
 		t.Fatalf("an admin's token: %+v %v", perm, err)
 	}
@@ -969,7 +728,14 @@ func TestTokenDataFollowsItsCreatorByID(t *testing.T) {
 
 	// dev's token, then dev is lowered to read and an admin takes over
 	// the email address the token was created under.
-	devBot := h.token(dev, apitypes.CreateTokenRequest{Name: "dev-bot", Scope: apitypes.ScopeDeploy, Data: &read})
+	devBot := h.token(dev, apitypes.CreateTokenRequest{Name: "dev-bot", Scope: apitypes.ScopeDeploy})
+	if _, err := h.c.GrantAgent(h.ctx, admin, "dev-bot", read); err != nil {
+		t.Fatal(err)
+	}
+	devBot = h.fresh(devBot)
+	if perm, err := h.c.dataPermission(h.ctx, devBot, es); err != nil || perm.Level != apitypes.LevelRead {
+		t.Fatalf("a developer's token: %+v %v", perm, err)
+	}
 	if _, err := h.c.SetMemberRole(h.ctx, admin, dev.UserID, apitypes.SetMemberRoleRequest{Role: apitypes.ScopeRead}); err != nil {
 		t.Fatal(err)
 	}
@@ -979,6 +745,6 @@ func TestTokenDataFollowsItsCreatorByID(t *testing.T) {
 	h.user("dev@x", apitypes.ScopeAdmin)
 	perm, err = h.c.dataPermission(h.ctx, devBot, es)
 	if err != nil || perm.Level != apitypes.LevelNone || perm.Why[len(perm.Why)-1].Source != apitypes.PermissionCap {
-		t.Fatalf("capped by its creator's read role, not by who holds the email: %+v %v", perm, err)
+		t.Fatalf("capped by its creator's grants as a viewer, not by who holds the email: %+v %v", perm, err)
 	}
 }

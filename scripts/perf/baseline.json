@@ -364,11 +364,6 @@
       "bytes_op": 123,
       "allocs_op": 0
     },
-    "datapanel.BenchmarkDecide": {
-      "ns_op": 503.3,
-      "bytes_op": 240,
-      "allocs_op": 7
-    },
     "errparse.BenchmarkAssembler": {
       "ns_op": 83.84,
       "bytes_op": 0,

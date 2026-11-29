@@ -149,10 +149,7 @@ type Core struct {
 	// localName (a rename changes it), anything else from the store.
 	localID  int64
 	localNow atomic.Pointer[string]
-	// platformPolicy is the platform's data access default and ceiling
-	// (platform_policy.go), loaded on start and after each change.
-	platformPolicy atomic.Pointer[platformPolicy]
-	drain          time.Duration
+	drain    time.Duration
 	// install is this control plane's install ID, the dock.control_plane
 	// label on everything it creates (see labels and foreign).
 	install string
@@ -602,6 +599,10 @@ func (c *Core) Start(ctx context.Context) error {
 	if err := c.grantTokens(ctx); err != nil {
 		return fmt.Errorf("grant tokens: %w", err)
 	}
+	// Orgs from before ADR 0115 get their data access policy as grants.
+	if err := c.convertDataPolicies(ctx); err != nil {
+		return fmt.Errorf("turn the data access policy into grants: %w", err)
+	}
 	c.loadAccessModel(ctx)
 	c.applyRegistryStorage(ctx)
 	if err := c.loadPITR(ctx); err != nil {
@@ -631,9 +632,6 @@ func (c *Core) Start(ctx context.Context) error {
 	events, err := c.rt.Events(c.ctx)
 	if err != nil {
 		return fmt.Errorf("runtime events: %w", err)
-	}
-	if err := c.loadPlatformPolicy(ctx); err != nil {
-		return err
 	}
 	// Maintenance windows before the alerts, which they may hold.
 	if err := c.loadMaintenance(ctx); err != nil {

@@ -474,7 +474,7 @@ func upperFirst(s string) string {
 // sealed and syncs the roles' grants. Needs Manage.
 func (p *Panel[D]) Setup(ctx context.Context, a Actor, db *Database[D]) (apitypes.DataInfo, error) {
 	if !db.Perm.Manage {
-		return apitypes.DataInfo{}, forbidden("setting up data access is for admins (%s)", Why(db.Perm))
+		return apitypes.DataInfo{}, forbidden("setting up data access needs Data panel full here (%s)", Why(db.Perm))
 	}
 	tg, err := p.load(ctx, db)
 	if err != nil {
@@ -577,7 +577,7 @@ func (p *Panel[D]) Rows(ctx context.Context, a Actor, db *Database[D], req apity
 		return apitypes.DataPage{}, err
 	}
 	if req.Reveal && db.Perm.Sensitive != apitypes.SensitiveVisible {
-		return apitypes.DataPage{}, forbidden("revealing sensitive columns needs sensitive visible; yours are masked (%s)", Why(db.Perm))
+		return apitypes.DataPage{}, forbidden("revealing sensitive columns needs Data panel full or Sensitive columns here; yours are masked (%s)", Why(db.Perm))
 	}
 	if req.After, err = p.openCursor(a, db.ID, req.After); err != nil {
 		return apitypes.DataPage{}, err
@@ -810,7 +810,7 @@ func columnsExist(s apitypes.DataSchema, refs []apitypes.DataColumnRef, paths bo
 // Manage.
 func (p *Panel[D]) SetSensitiveColumns(ctx context.Context, a Actor, db *Database[D], req apitypes.SetSensitiveColumnsRequest) ([]apitypes.DataColumnRef, error) {
 	if !db.Perm.Manage {
-		return nil, forbidden("marking sensitive columns is for admins (%s)", Why(db.Perm))
+		return nil, forbidden("marking sensitive columns needs Data panel full here (%s)", Why(db.Perm))
 	}
 	for _, col := range req.Columns {
 		if col.Schema == "" || col.Table == "" || col.Column == "" {

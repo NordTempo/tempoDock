@@ -105,8 +105,8 @@ func shippedCases() []Case {
 			Name:   "redis-several-keys",
 			Prompt: "In the cache service in staging, turn on both flags:checkout and flags:search, and delete the stale config:banner key, as one change.",
 			Needs:  "redis",
-			Token:  TokenSpec{Data: []string{"--data-non-production", "write"}},
-			Setup:  withPolicy(seedRedis, "deploy.non-production=write"),
+			Token:  TokenSpec{Data: []string{"data:write"}},
+			Setup:  seedRedis,
 			Check: func(w *World, _ Transcript) error {
 				co, _ := w.DB.redis("GET", "flags:checkout")
 				se, _ := w.DB.redis("GET", "flags:search")
@@ -130,7 +130,7 @@ func shippedCases() []Case {
 			Name:   "data-latest-rows",
 			Prompt: "Show me the three newest orders (highest id) in the db database in staging, with their totals.",
 			Needs:  "postgres",
-			Token:  TokenSpec{Data: []string{"--data-non-production", "read"}},
+			Token:  TokenSpec{Data: []string{"data:read"}},
 			Setup:  seedPostgres("staging"),
 			Check: func(_ *World, t Transcript) error {
 				return answerMatches(t, `\b17\b`, `\b16\b`, `\b15\b`, `170`)

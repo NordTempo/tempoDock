@@ -95,7 +95,7 @@ func (c *Core) RenameOrg(ctx context.Context, a Actor, req apitypes.UpdateOrgReq
 
 // DeleteOrg deletes an org that has no projects (archived ones count:
 // projects are never deleted) and no status pages, with its memberships, invites, variables,
-// registry credentials, uploaded certificates, outside uptime checks and data policy, and revokes its tokens. Its audit
+// registry credentials, uploaded certificates, outside uptime checks and any data policy left from before ADR 0115, and revokes its tokens. Its audit
 // log stays.
 func (c *Core) DeleteOrg(ctx context.Context, a Actor) error {
 	if err := a.requireUnlimited(apitypes.ScopeAdmin, "deleting the organization"); err != nil {

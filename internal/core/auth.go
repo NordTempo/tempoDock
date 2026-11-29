@@ -17,7 +17,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -655,10 +654,6 @@ func (c *Core) createToken(ctx context.Context, a Actor, req apitypes.CreateToke
 	if !validScope(req.Scope) {
 		return apitypes.CreatedToken{}, invalid("scope must be read, deploy or admin")
 	}
-	dataAccess, err := tokenDataParams(0, req.Data)
-	if err != nil {
-		return apitypes.CreatedToken{}, err
-	}
 	if req.Operator {
 		if err := a.requirePlatform(AccountsManage, "creating an operator token"); err != nil {
 			return apitypes.CreatedToken{}, err
@@ -707,7 +702,7 @@ func (c *Core) createToken(ctx context.Context, a Actor, req apitypes.CreateToke
 	secret, hash := newSecret(tokenPrefix)
 	params.Hash = hash
 	var t store.Token
-	err = c.store.Tx(ctx, func(q *store.Queries) error {
+	err := c.store.Tx(ctx, func(q *store.Queries) error {
 		var err error
 		if t, err = q.CreateToken(ctx, params); err != nil {
 			return err
@@ -717,22 +712,13 @@ func (c *Core) createToken(ctx context.Context, a Actor, req apitypes.CreateToke
 			return err
 		}
 		t.Granted = true
-		if req.Data == nil {
-			return nil
-		}
-		dataAccess.ID = t.ID
-		t.DataProduction, t.DataNonProduction, t.DataSensitive = dataAccess.DataProduction, dataAccess.DataNonProduction, dataAccess.DataSensitive
-		_, err = q.SetTokenDataAccess(ctx, dataAccess)
-		return err
+		return nil
 	})
 	if err != nil {
 		return apitypes.CreatedToken{}, err
 	}
 	out := toToken(ctx, newNames(c.store), t)
 	summary := fmt.Sprintf("created %s token %q (id %d)", t.Scope, t.Name, t.ID)
-	if req.Data != nil {
-		summary += "; " + datapanel.DescribeTokenAccess(req.Data)
-	}
 	c.audit(ctx, a, "token.create", p, e, "token "+t.Name, summary)
 	return apitypes.CreatedToken{Token: out, Secret: secret}, nil
 }
@@ -1152,7 +1138,7 @@ func toToken(ctx context.Context, names *names, t store.Token) apitypes.Token {
 	out := apitypes.Token{
 		ID: t.ID, Name: t.Name, Scope: apitypes.Scope(t.Scope), CreatedBy: t.CreatedBy, CreatedAt: t.CreatedAt,
 		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, Origin: t.Origin,
-		Operator: t.Operator, Platform: deref(t.Platform), Data: tokenData(t), RulesBypass: t.RulesBypass,
+		Operator: t.Operator, Platform: deref(t.Platform), RulesBypass: t.RulesBypass,
 	}
 	if t.ProjectID != nil {
 		out.Project = names.project(ctx, *t.ProjectID)

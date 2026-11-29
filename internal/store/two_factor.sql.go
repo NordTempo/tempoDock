@@ -292,7 +292,7 @@ func (q *Queries) SetOperatorsTwoFactor(ctx context.Context, arg SetOperatorsTwo
 }
 
 const setOrgRequireTwoFactor = `-- name: SetOrgRequireTwoFactor :one
-UPDATE orgs SET require_two_factor = ? WHERE id = +? RETURNING id, slug, name, created_at, lock_production, request_ttl_hours, require_two_factor, suspended_at, suspended_by, deleted_at, vuln_alerts
+UPDATE orgs SET require_two_factor = ? WHERE id = +? RETURNING id, slug, name, created_at, lock_production, request_ttl_hours, require_two_factor, suspended_at, suspended_by, deleted_at, vuln_alerts, data_policy_pending
 `
 
 type SetOrgRequireTwoFactorParams struct {
@@ -315,6 +315,7 @@ func (q *Queries) SetOrgRequireTwoFactor(ctx context.Context, arg SetOrgRequireT
 		&i.SuspendedBy,
 		&i.DeletedAt,
 		&i.VulnAlerts,
+		&i.DataPolicyPending,
 	)
 	return i, err
 }

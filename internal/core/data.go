@@ -15,8 +15,8 @@ import (
 
 // Database panel (ADR 0016). These are the operations the API, CLI and
 // MCP endpoint call. Each resolves the service to a datapanel.Database
-// (dataDB: visibility, detection and the actor's data permission from the
-// policy in data_policy.go) and hands it to the shared panel (ADR 0024),
+// (dataDB: visibility, detection and the actor's data permission from
+// their grants, data_access.go) and hands it to the shared panel (ADR 0024),
 // which checks the level, talks to the database through the engine and
 // audits what it did. Dock's side of the panel (dialing the container,
 // the store) is data_host.go and data_target.go.
@@ -24,13 +24,13 @@ import (
 // DataWords are Dock's words in the data panel's messages and API docs.
 var DataWords = datapanel.Words{
 	Product:          "Dock",
-	SetupHint:        "an admin can run `dock db setup`",
+	SetupHint:        "someone with Data panel full can run `dock db setup`",
 	LoginFailedHint:  "If POSTGRES_PASSWORD changed after the database was created, set database_url_variable to a variable with the current postgres:// URL",
 	SetupAction:      "Set up data access (`dock db setup`)",
 	ConfirmWhat:      "the environment's name",
 	Database:         "service",
 	QueryStatsHint:   "add `-c shared_preload_libraries=pg_stat_statements` to the service's start command (Build & run) and deploy it, which restarts the database",
-	EnableQueryStats: "For a Postgres template database whose start command doesn't load it yet, it stages that change instead (state staged; needs deploy): it applies with the next deploy, which restarts the database, and Dock creates the extension then. Otherwise admin.",
+	EnableQueryStats: "For a Postgres template database whose start command doesn't load it yet, it stages that change instead (state staged; needs deploy): it applies with the next deploy, which restarts the database, and Dock creates the extension then. Needs Data panel full.",
 }
 
 // ErrDataNotImplemented was returned by the phase 1 stubs. Nothing returns
@@ -49,6 +49,13 @@ func (c *Core) DataInfo(ctx context.Context, a Actor, ref ServiceRef) (apitypes.
 	info, err := c.panel.Info(ctx, panelActor(a), db)
 	if err != nil {
 		return info, err
+	}
+	if len(info.Access.Why) > 0 && info.Access.Why[0].Source == apitypes.PermissionGrants {
+		// Name the grants behind the caller's access, for whoever wants
+		// to change it.
+		if info.Access.Why[0].From, err = c.dataSources(ctx, a, db.Host.ss.envScope); err != nil {
+			return info, err
+		}
 	}
 	info.UsedBy, err = c.usedBy(ctx, db.Host.ss)
 	return info, err

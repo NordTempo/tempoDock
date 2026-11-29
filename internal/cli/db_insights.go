@@ -134,7 +134,7 @@ func newDBQueriesEnableCmd(g *globals) *cobra.Command {
 doesn't load pg_stat_statements yet, this stages the change (deploy): it
 waits to apply and goes live with the next deploy, which restarts the
 database; Dock then creates the extension. Otherwise it creates the
-extension as the owner (admin), which needs the server to load it.`,
+extension as the owner (Data panel full), which needs the server to load it.`,
 		Args: cobra.NoArgs,
 	}, func(ctx context.Context, s *session, t target, data string, _ []string) error {
 		res, err := send[apitypes.DataQueryStatsResult](ctx, s, http.MethodPost, data+"/insights/queries/enable", nil)
@@ -155,7 +155,7 @@ func newDBQueriesResetCmd(g *globals) *cobra.Command {
 	var yes bool
 	cmd := dbCmd(g, &cobra.Command{
 		Use:   "reset [--yes]",
-		Short: "Set query stats back to zero (admin)",
+		Short: "Set query stats back to zero (Data panel full)",
 		Args:  cobra.NoArgs,
 	}, func(ctx context.Context, s *session, t target, data string, _ []string) error {
 		if !yes {

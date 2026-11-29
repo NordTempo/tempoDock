@@ -51,9 +51,9 @@ func jsonOf[T any](w *World, args ...string) (T, error) {
 }
 
 // token creates an API token as the admin and returns its secret. project
-// and env may be empty (no limit); extra are more `dock token create` flags.
-func (w *World) token(scope apitypes.Scope, project, env string, extra ...string) (string, error) {
-	args := append([]string{"token", "create", "agent", "--scope", string(scope)}, extra...)
+// and env may be empty (no limit); data are Data panel roles to give it.
+func (w *World) token(scope apitypes.Scope, project, env string, data ...string) (string, error) {
+	args := []string{"token", "create", "agent", "--scope", string(scope)}
 	if project != "" {
 		args = append(args, "--project", project)
 	}
@@ -63,7 +63,15 @@ func (w *World) token(scope apitypes.Scope, project, env string, extra ...string
 	v, err := jsonOf[struct {
 		Secret string `json:"secret"`
 	}](w, args...)
-	return v.Secret, err
+	if err != nil {
+		return "", err
+	}
+	for _, role := range data {
+		if err := w.run("token", "grant", "agent", role); err != nil {
+			return "", err
+		}
+	}
+	return v.Secret, nil
 }
 
 // seedShop creates the standard world most cases start from: project shop
