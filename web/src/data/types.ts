@@ -57,8 +57,6 @@ export type SettingChange = Schemas["SettingChange"];
 export type ServiceStaging = Schemas["ServiceStaging"];
 export type DomainStaging = Schemas["DomainStaging"];
 export type Token = Schemas["Token"];
-/** A token's own database access, overriding the data policy (ADR 0016). */
-export type TokenDataAccess = NonNullable<Schemas["DataTokenAccess"]>;
 export type NewToken = Schemas["CreateTokenRequest"];
 export type NewUser = Schemas["CreateUserRequest"];
 export type User = Schemas["User"];

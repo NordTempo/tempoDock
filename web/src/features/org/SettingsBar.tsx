@@ -57,6 +57,8 @@ export const settingsGroups: { label: string; sections: Section[] }[] = [
       { to: "/$org/settings/members", label: "Members", admin: true },
       { to: "/$org/settings/groups", label: "Groups", admin: true },
       { to: "/$org/settings/roles", label: "Roles", admin: true },
+      // Who has access to databases' data: grants of the Data panel roles.
+      { to: "/$org/settings/data-access", label: "Data access", admin: true },
       { to: "/$org/settings/tokens", label: "Tokens", admin: true },
       { to: "/$org/settings/agents", label: "Agent rules", admin: true },
     ],
@@ -84,7 +86,6 @@ export const settingsGroups: { label: string; sections: Section[] }[] = [
   {
     label: "Policies",
     sections: [
-      { to: "/$org/settings/data-access", label: "Data access", admin: false },
       {
         to: "/$org/settings/analytics",
         label: "Analytics defaults",

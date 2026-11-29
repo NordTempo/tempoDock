@@ -14,10 +14,13 @@ export type AreaRole = components["schemas"]["AreaRole"];
 export type EffectiveAccess = components["schemas"]["EffectiveAccess"];
 export type Role = components["schemas"]["Role"];
 export type RoleRequest = components["schemas"]["RoleRequest"];
+/** A grant that gives access to databases' data, with whom it is for. */
+export type DataGrant = components["schemas"]["DataGrant"];
 
 const keys = {
   groups: ["access", "groups"] as const,
   grants: ["access", "grants"] as const,
+  dataGrants: ["access", "data-grants"] as const,
   roles: ["access", "roles"] as const,
   customRoles: ["access", "custom-roles"] as const,
   access: (who: string) => ["access", "effective", who] as const,
@@ -35,6 +38,12 @@ export const accessQueries = {
     queryOptions({
       queryKey: keys.grants,
       queryFn: () => list(api.GET("/api/v1/grants")),
+    }),
+  /** Every grant that gives data access (Settings › Data access). */
+  dataGrants: () =>
+    queryOptions({
+      queryKey: keys.dataGrants,
+      queryFn: () => list(api.GET("/api/v1/data-access")),
     }),
   roles: () =>
     queryOptions({
@@ -187,6 +196,19 @@ export const useGrantMember = () =>
       ),
     touched,
     (v) => `Gave ${v.member} ${v.grant.role}`,
+  );
+
+export const useGrantAgent = () =>
+  useAction(
+    ({ token, grant }: { token: string; grant: GrantRequest }) =>
+      body(
+        api.POST("/api/v1/tokens/{token}/grants", {
+          params: { path: { token } },
+          body: grant,
+        }),
+      ),
+    touched,
+    (v) => `Gave ${v.token} ${v.grant.role}`,
   );
 
 export const useRevokeGrant = () =>

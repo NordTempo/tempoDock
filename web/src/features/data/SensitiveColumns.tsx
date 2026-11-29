@@ -1,11 +1,10 @@
-import { useCli, useDataPolicy, useDataSource, useSetSensitive } from "./api";
+import { useCli, useDataSource, useSetSensitive } from "./api";
 import { Btn, ErrorText } from "./kit";
-import { kindNames } from "./policy";
-import type { DataColumnRef, DataPolicyRule, DataTable } from "./types";
+import type { DataColumnRef, DataTable } from "./types";
 
-// Marking sensitive columns (ADR 0016 section 5), admins only: which
-// columns are marked, what that means for whom here, and suggestions by
-// column name. PUT /data/sensitive-columns replaces the whole list, so
+// Marking sensitive columns (ADR 0016 section 5), with Data panel full:
+// which columns are marked, what that means, and suggestions by column
+// name. PUT /data/sensitive-columns replaces the whole list, so
 // every change sends the current marks plus or minus some.
 
 /** Names that suggest personal or secret data. */
@@ -51,16 +50,10 @@ export function useSensitiveMarks(tables: readonly DataTable[]) {
 
 export type SensitiveMarks = ReturnType<typeof useSensitiveMarks>;
 
-/** What a policy rule means for sensitive values, in a few words. */
-function seesText(rule: DataPolicyRule) {
-  if (rule.level === "none" || rule.level === "schema") return "no rows";
-  return rule.sensitive === "visible" ? "visible after a reveal" : "masked";
-}
-
 /**
- * The Sensitive columns section of the Schema tab: what masking means,
- * who sees what for this database (its effective policy), the marked
- * columns and suggestions by name across the whole schema.
+ * The Sensitive columns section of the Schema tab: what masking means
+ * and who sees through it, the marked columns and suggestions by name
+ * across the whole schema.
  */
 export function SensitiveSection({
   tables,
@@ -69,10 +62,8 @@ export function SensitiveSection({
   tables: readonly DataTable[];
   marks: SensitiveMarks;
 }) {
-  const { roles, subjectNames } = useDataSource();
-  const policy = useDataPolicy();
+  const { roles } = useDataSource();
   const cliHint = useCli();
-  const rules = policy.data?.effective ?? [];
   const markedKeys = new Set(marks.marked.map(refKey));
   const suggested = columnsWhere(
     tables,
@@ -123,21 +114,11 @@ export function SensitiveSection({
             them per column in Tables, and each reveal is audited (data.reveal).
             Views need their own marks.
           </p>
-          <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-0.5">
-            <dt>admins</dt>
-            <dd className="text-(--g-text)">visible after a reveal</dd>
-            {rules.map((r) => (
-              <div key={r.subject} className="contents">
-                <dt>{subjectNames[r.subject]}</dt>
-                <dd>
-                  <span className="text-(--g-text)">{seesText(r)}</span> (
-                  {r.level} on {kindNames[r.kind]}
-                  {r.subject === "tokens" && ", unless a token has its own"})
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {policy.error && <ErrorText error={policy.error} />}
+          <p>
+            Data panel full and the Sensitive columns role show them, after a
+            reveal; everyone else sees them masked. Settings › Data access says
+            who has which.
+          </p>
         </div>
       </details>
       <ErrorText error={marks.error} />

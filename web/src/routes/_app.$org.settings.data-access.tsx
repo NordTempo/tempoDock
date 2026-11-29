@@ -1,30 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
-import type { PolicyScope } from "../features/data/dockPolicy";
-import { PolicyPage } from "../features/data/PolicyPage";
+import { DataAccessPage } from "../features/access/DataAccessPage";
+import { accessQueries } from "../features/access/data";
+import { orgQueries } from "../features/org/data";
 
-const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
-
-// The org's data access policy (ADR 0016), in its settings (ADR 0062):
-// /acme/settings/data-access for the org's default, ?project=shop for a
-// project's rules, &environment=staging for one environment's. The
-// platform's default and ceiling are the console's.
+// Settings › Data access: who can read or change the data in the org's
+// database services, from their groups' and their own grants.
 export const Route = createFileRoute("/_app/$org/settings/data-access")({
-  validateSearch: (search: Record<string, unknown>): PolicyScope => {
-    const project = text(search.project);
-    return {
-      project,
-      environment: project ? text(search.environment) : undefined,
-    };
-  },
-  component: DataPolicy,
+  loader: ({ context: { queryClient } }) =>
+    Promise.all([
+      queryClient.ensureQueryData(accessQueries.dataGrants()),
+      queryClient.ensureQueryData(accessQueries.groups()),
+      queryClient.ensureQueryData(accessQueries.roles()),
+      queryClient.ensureQueryData(accessQueries.customRoles()),
+      queryClient.ensureQueryData(orgQueries.members()),
+    ]),
+  component: DataAccessPage,
 });
-
-function DataPolicy() {
-  const navigate = Route.useNavigate();
-  return (
-    <PolicyPage
-      scope={Route.useSearch()}
-      onScope={(search) => navigate({ search })}
-    />
-  );
-}

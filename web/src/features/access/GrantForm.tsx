@@ -27,15 +27,29 @@ export function GrantForm({
   pending,
   error,
   onGrant,
+  only,
 }: {
   /** The CLI command before the role and flags. */
   cli: string;
   pending: boolean;
   error: Error | null;
   onGrant: (g: GrantRequest) => void;
+  /**
+   * Offer only these built-in roles (by key) and the org's own roles that
+   * hold a permission starting with perms ("data."); every role without.
+   */
+  only?: { roles: readonly string[]; perms: string };
 }) {
-  const roles = useRoles();
-  const own = useCustomRoles();
+  const allRoles = useRoles();
+  const allOwn = useCustomRoles();
+  const roles = only
+    ? allRoles.filter((r) => only.roles.includes(r.key))
+    : allRoles;
+  const own = only
+    ? allOwn.filter((r) =>
+        (r.holds ?? []).some((p) => p.startsWith(only.perms)),
+      )
+    : allOwn;
   const projects = useProjects();
   const tree = useProjectTree();
   const [role, setRole] = useState("");

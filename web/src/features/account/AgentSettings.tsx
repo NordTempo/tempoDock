@@ -1,10 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api, body } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useAction } from "../../data/mutations";
-import { useOrg } from "../../shell/location";
 import { ErrorBlock } from "../../ui/ErrorBlock";
 import { AgentMatrix } from "../access/AgentMatrix";
 import { useOwnTokens } from "../tokens/data";
@@ -38,7 +36,6 @@ function useAgentSettings(agent: number) {
 
 export function AgentSettings() {
   const agents = liveAgents(useOwnTokens());
-  const org = useOrg();
   const [picked, setAgent] = useState(0);
   // An agent revoked while picked is no longer one: back to all of them.
   const agent = agents.some((t) => t.id === picked) ? picked : 0;
@@ -61,11 +58,9 @@ export function AgentSettings() {
       </label>
       <Matrix key={agent} agent={agent} />
       <p className="text-mut">
-        In the Data panel your agents get what{" "}
-        <Link to="/$org/settings/data-access" params={{ org }}>
-          the data access policy
-        </Link>{" "}
-        gives you, up to the level set here.
+        In the Data panel your agents get what your Data panel grants give you,
+        up to the level set here; below full, sensitive columns stay masked for
+        them.
       </p>
     </div>
   );

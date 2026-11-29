@@ -767,6 +767,13 @@ function invalidateForAudit(
   const [kind] = audit.action.split(".");
   if (kind === "project") invalidate(keys.projects);
   if (kind === "token") invalidate(keys.tokens);
+  // Grants decide data access: an open Data panel's access may differ.
+  if (kind === "access" || kind === "group" || kind === "agent")
+    queryClient.invalidateQueries({
+      queryKey: ["data"],
+      predicate: (q) =>
+        q.queryKey[4] === "info" && !refetchedOnSettle(q.queryKey),
+    });
   if (kind === "user") invalidate(keys.users);
   // An org created, changed or acted on by the operator (the console's
   // Organizations page, for operators).
@@ -1001,12 +1008,8 @@ function invalidateForData(
   // As in invalidateForAudit, a call from this page refetches its own.
   const unclaimed = (queryKey: QueryKey) => !refetchedOnSettle(queryKey);
   if (audit.action === "data.policy") {
-    // A policy or a token's override changed: anyone's access may differ.
-    for (const queryKey of [keys.dataPolicy, keys.tokens])
-      queryClient.invalidateQueries({
-        queryKey,
-        predicate: (q) => unclaimed(q.queryKey),
-      });
+    // Sensitive columns were marked (or data access moved into grants):
+    // what the panel shows may differ.
     queryClient.invalidateQueries({
       queryKey: ["data"],
       predicate: (q) => q.queryKey[4] === "info" && unclaimed(q.queryKey),

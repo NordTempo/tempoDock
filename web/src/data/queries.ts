@@ -124,8 +124,6 @@ export const keys = {
   // audit events its own reads cause mustn't refetch table pages. Live
   // events refresh its parts selectively (./live.ts).
   data: (s: ServiceRef) => ["data", s.project, s.environment, s.service],
-  /** Every scope's data access policy. */
-  dataPolicy: ["data-policy"],
   tokens: ["tokens"],
   users: ["users"],
   audit: (filter: AuditFilter) => ["audit", filter],

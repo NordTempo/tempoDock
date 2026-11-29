@@ -109,7 +109,7 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "data.connect": ["open tunnel", "opened a tunnel to"],
   "data.disconnect": ["close tunnel", "closed a tunnel to"],
   "data.insights": ["look at database health", "looked at the health of"],
-  "data.policy": ["change data policy", "changed the data policy of"],
+  "data.policy": ["change data access", "changed data access of"],
   "data.propose": ["propose data changes", "proposed data changes to"],
   "data.query": ["run SQL", "ran SQL on"],
   "data.reject": ["reject data changes", "rejected data changes to"],

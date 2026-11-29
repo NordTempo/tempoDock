@@ -437,7 +437,7 @@ export const topics: Record<TopicId, Topic> = {
       },
     ],
     watch: [
-      "The data access policy decides who may read or change production data.",
+      "Data panel roles, granted like any other, decide who may read or change data; Settings › Data access lists them.",
       "Sensitive columns stay masked until revealed, and every reveal is audited.",
     ],
     related: ["backups", "access", "jobs"],
