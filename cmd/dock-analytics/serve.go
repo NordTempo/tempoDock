@@ -193,6 +193,7 @@ func (a *api) handler() http.Handler {
 	mux.Handle("POST "+analytics.VitalsPath, a.auth(query(a, a.s.Vitals)))
 	mux.Handle("POST "+analytics.TrafficPath, a.auth(query(a, a.s.Traffic)))
 	mux.Handle("POST "+analytics.GoalsPath, a.auth(query(a, a.s.Goals)))
+	mux.Handle("POST "+analytics.BotsPath, a.auth(query(a, a.s.Bots)))
 	mux.Handle("POST "+analytics.FunnelPath, a.auth(query(a, a.s.Funnel)))
 	mux.Handle("POST "+analytics.ReplayWritePath, a.auth(a.writeReplay))
 	mux.Handle("POST "+analytics.ReplaysPath, a.auth(query(a, a.s.Replays)))

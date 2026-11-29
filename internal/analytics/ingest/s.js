@@ -29,6 +29,15 @@
   function send(k, x) {
     if (c.c > 1 && !ok) return;
     var e = { k: k, u: l.href, w: screen.width, h: screen.height, l: n.language }, i;
+    // What the page sees of automation, for the ingest's bot check (ADR
+    // 0116): 1 navigator.webdriver, 2 a test driver's globals, 4 no
+    // outer window (headless; a prerendered page has none yet either).
+    var a = (n.webdriver ? 1 : 0) |
+      (w.callPhantom || w._phantom || w.__nightmare || w.domAutomation || w.domAutomationController ||
+        w._Selenium_IDE_Recorder || w.__selenium_unwrapped || w.__webdriver_evaluate || w.__driver_evaluate ||
+        w.Cypress || w.__playwright__binding__ ? 2 : 0) |
+      (!w.outerWidth && !w.outerHeight && d.visibilityState != "prerender" ? 4 : 0);
+    if (a) e.a = a;
     for (i in x) e[i] = x[i];
     if (k === 1 && first) {
       e.r = d.referrer;

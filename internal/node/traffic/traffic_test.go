@@ -143,3 +143,26 @@ func TestCounterSendsTracedRequests(t *testing.T) {
 		}
 	}
 }
+
+// TestCounterCountsBots counts requests by the bot their user agent names
+// and leaves browsers and lines without a user agent field out of them.
+func TestCounterCountsBots(t *testing.T) {
+	c := NewCounter()
+	withUA := func(ua string) []byte {
+		return fmt.Appendf(nil, `{"request":{"method":"GET","host":"a.example.com","uri":"/"},"size":500,"status":200,"ua":%q}`, ua)
+	}
+	for range 3 {
+		c.Add(withUA("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)"))
+	}
+	c.Add(withUA("curl/8.5.0"))
+	c.Add(withUA("Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"))
+	c.Add(line("a.example.com", "GET", "/", 200)) // a config without log_append
+	got, _ := c.DrainTraffic(context.Background())
+	if len(got) != 1 || got[0].Requests != 6 {
+		t.Fatalf("drain = %+v", got)
+	}
+	want := []node.BotCount{{ID: "gptbot", Requests: 3, Bytes: 1500}, {ID: "curl", Requests: 1, Bytes: 500}}
+	if fmt.Sprint(got[0].Bots) != fmt.Sprint(want) {
+		t.Errorf("bots = %+v, want %+v", got[0].Bots, want)
+	}
+}

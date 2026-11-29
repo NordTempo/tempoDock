@@ -5893,6 +5893,26 @@ export interface paths {
         patch: operations["update-site"];
         trace?: never;
     };
+    "/api/v1/projects/{project}/sites/{site}/bots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What bots did on a site
+         * @description Each bot's requests at Dock's proxy to the site's service, by hour, including crawlers that never run the script, and the page loads left out of the site's visits as bots', by bot, network and reason, counted per day. Filters don't apply.
+         */
+        get: operations["get-site-bots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/sites/{site}/breakdown": {
         parameters: {
             query?: never;
@@ -8064,6 +8084,47 @@ export interface components {
             updated_by?: string;
             verify: boolean;
         };
+        Bot: {
+            id: string;
+            /** @enum {string} */
+            kind: "ai-training" | "ai-search" | "ai-agent" | "search" | "seo" | "preview" | "monitor" | "scanner" | "automation" | "client" | "other";
+            name: string;
+            operator?: string;
+        };
+        BotDay: {
+            /** Format: int64 */
+            bots: number;
+            /**
+             * Format: int64
+             * @description Unix ms, the day's start, UTC
+             */
+            day: number;
+            /** Format: int64 */
+            requests: number;
+        };
+        BotLeftOut: {
+            bot?: components["schemas"]["Bot"];
+            /** Format: int64 */
+            hits: number;
+            network?: components["schemas"]["BotNetwork"];
+            /**
+             * @description user_agent: a bot's user agent; automation: the browser said it was automated; headers: headers every browser sends were missing; signs: weaker signs added up; network: a crawler's or scanner's network; hosting: a hosting provider's network, with signs of automation
+             * @enum {string}
+             */
+            reason: "user_agent" | "automation" | "headers" | "signs" | "network" | "hosting";
+        };
+        BotNetwork: {
+            crawler: boolean;
+            id: string;
+            name: string;
+        };
+        BotRequests: {
+            bot: components["schemas"]["Bot"];
+            /** Format: int64 */
+            bytes: number;
+            /** Format: int64 */
+            requests: number;
+        };
         BuildLogLine: {
             /** Format: int64 */
             release: number;
@@ -9244,6 +9305,12 @@ export interface components {
             reason: string;
             /** @enum {string} */
             view: "overview" | "queries" | "sessions" | "tables" | "indexes" | "keys";
+        };
+        DayCount: {
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            day: number;
         };
         DecideAccessRequest: {
             /** @description Shown to the requester and in the audit log */
@@ -12650,6 +12717,25 @@ export interface components {
             public_urls?: string[] | null;
             service: string;
             settings: components["schemas"]["SiteSettings"];
+        };
+        SiteBots: {
+            /**
+             * Format: int64
+             * @description Unix ms
+             */
+            from: number;
+            left_out: components["schemas"]["BotLeftOut"][] | null;
+            left_out_days: components["schemas"]["DayCount"][] | null;
+            request_days: components["schemas"]["BotDay"][] | null;
+            requests: components["schemas"]["BotRequests"][] | null;
+            site: string;
+            store_error?: string;
+            store_online: boolean;
+            /**
+             * Format: int64
+             * @description Unix ms
+             */
+            to: number;
         };
         SiteBreakdown: {
             dimension: string;
@@ -48799,6 +48885,108 @@ export interface operations {
             };
             /** @description Locked */
             423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-site-bots": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+                /** @description A range ending now; default 30d */
+                range?: "24h" | "7d" | "30d" | "90d" | "12m" | "";
+                /** @description Start of a custom range, Unix ms (with to) */
+                from?: number;
+                /** @description End of a custom range, Unix ms */
+                to?: number;
+                /** @description dimension:op:value, op is, is_not or contains; repeat for more */
+                filter?: string[] | null;
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Site name */
+                site: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteBots"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

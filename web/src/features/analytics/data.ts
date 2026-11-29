@@ -674,3 +674,22 @@ export function useCheckSite(project: string, site: string) {
     () => [],
   );
 }
+
+export type SiteBots = Schemas["SiteBots"];
+
+/** What bots did on a site in a range (ADR 0116); filters don't apply. */
+export const siteBotsQuery = (
+  project: string,
+  site: string,
+  range: StatsRange,
+) =>
+  queryOptions({
+    queryKey: ["analytics", "bots", project, site, range],
+    queryFn: () =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/bots", {
+          params: { path: { project, site }, query: { range } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });

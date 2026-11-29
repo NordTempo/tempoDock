@@ -112,6 +112,7 @@ import { Route as AppOrgProjectEnvironmentServiceVariablesRouteImport } from './
 import { Route as AppOrgProjectSettingsVariablesIndexRouteImport } from './routes/_app.$org.$project.settings.variables.index'
 import { Route as AppOrgProjectSettingsVariablesEnvironmentRouteImport } from './routes/_app.$org.$project.settings.variables.$environment'
 import { Route as AppOrgAnalyticsProjectSiteIndexRouteImport } from './routes/_app.$org.analytics.$project.$site.index'
+import { Route as AppOrgAnalyticsProjectSiteBotsRouteImport } from './routes/_app.$org.analytics.$project.$site.bots'
 import { Route as AppOrgAnalyticsProjectSiteErrorsRouteImport } from './routes/_app.$org.analytics.$project.$site.errors'
 import { Route as AppOrgAnalyticsProjectSiteFunnelsRouteImport } from './routes/_app.$org.analytics.$project.$site.funnels'
 import { Route as AppOrgAnalyticsProjectSiteGlobeRouteImport } from './routes/_app.$org.analytics.$project.$site.globe'
@@ -681,6 +682,12 @@ const AppOrgAnalyticsProjectSiteIndexRoute =
     path: '/',
     getParentRoute: () => AppOrgAnalyticsProjectSiteRoute,
   } as any)
+const AppOrgAnalyticsProjectSiteBotsRoute =
+  AppOrgAnalyticsProjectSiteBotsRouteImport.update({
+    id: '/bots',
+    path: '/bots',
+    getParentRoute: () => AppOrgAnalyticsProjectSiteRoute,
+  } as any)
 const AppOrgAnalyticsProjectSiteErrorsRoute =
   AppOrgAnalyticsProjectSiteErrorsRouteImport.update({
     id: '/errors',
@@ -896,6 +903,7 @@ export interface FileRoutesByFullPath {
   '/$org/$project/$environment/$service/uptime': typeof AppOrgProjectEnvironmentServiceUptimeRoute
   '/$org/$project/$environment/$service/variables': typeof AppOrgProjectEnvironmentServiceVariablesRoute
   '/$org/$project/settings/variables/$environment': typeof AppOrgProjectSettingsVariablesEnvironmentRoute
+  '/$org/analytics/$project/$site/bots': typeof AppOrgAnalyticsProjectSiteBotsRoute
   '/$org/analytics/$project/$site/errors': typeof AppOrgAnalyticsProjectSiteErrorsRoute
   '/$org/analytics/$project/$site/funnels': typeof AppOrgAnalyticsProjectSiteFunnelsRoute
   '/$org/analytics/$project/$site/globe': typeof AppOrgAnalyticsProjectSiteGlobeRoute
@@ -1010,6 +1018,7 @@ export interface FileRoutesByTo {
   '/$org/$project/$environment/$service/uptime': typeof AppOrgProjectEnvironmentServiceUptimeRoute
   '/$org/$project/$environment/$service/variables': typeof AppOrgProjectEnvironmentServiceVariablesRoute
   '/$org/$project/settings/variables/$environment': typeof AppOrgProjectSettingsVariablesEnvironmentRoute
+  '/$org/analytics/$project/$site/bots': typeof AppOrgAnalyticsProjectSiteBotsRoute
   '/$org/analytics/$project/$site/errors': typeof AppOrgAnalyticsProjectSiteErrorsRoute
   '/$org/analytics/$project/$site/funnels': typeof AppOrgAnalyticsProjectSiteFunnelsRoute
   '/$org/analytics/$project/$site/globe': typeof AppOrgAnalyticsProjectSiteGlobeRoute
@@ -1135,6 +1144,7 @@ export interface FileRoutesById {
   '/_app/$org/$project/$environment/$service/uptime': typeof AppOrgProjectEnvironmentServiceUptimeRoute
   '/_app/$org/$project/$environment/$service/variables': typeof AppOrgProjectEnvironmentServiceVariablesRoute
   '/_app/$org/$project/settings/variables/$environment': typeof AppOrgProjectSettingsVariablesEnvironmentRoute
+  '/_app/$org/analytics/$project/$site/bots': typeof AppOrgAnalyticsProjectSiteBotsRoute
   '/_app/$org/analytics/$project/$site/errors': typeof AppOrgAnalyticsProjectSiteErrorsRoute
   '/_app/$org/analytics/$project/$site/funnels': typeof AppOrgAnalyticsProjectSiteFunnelsRoute
   '/_app/$org/analytics/$project/$site/globe': typeof AppOrgAnalyticsProjectSiteGlobeRoute
@@ -1260,6 +1270,7 @@ export interface FileRouteTypes {
     | '/$org/$project/$environment/$service/uptime'
     | '/$org/$project/$environment/$service/variables'
     | '/$org/$project/settings/variables/$environment'
+    | '/$org/analytics/$project/$site/bots'
     | '/$org/analytics/$project/$site/errors'
     | '/$org/analytics/$project/$site/funnels'
     | '/$org/analytics/$project/$site/globe'
@@ -1374,6 +1385,7 @@ export interface FileRouteTypes {
     | '/$org/$project/$environment/$service/uptime'
     | '/$org/$project/$environment/$service/variables'
     | '/$org/$project/settings/variables/$environment'
+    | '/$org/analytics/$project/$site/bots'
     | '/$org/analytics/$project/$site/errors'
     | '/$org/analytics/$project/$site/funnels'
     | '/$org/analytics/$project/$site/globe'
@@ -1498,6 +1510,7 @@ export interface FileRouteTypes {
     | '/_app/$org/$project/$environment/$service/uptime'
     | '/_app/$org/$project/$environment/$service/variables'
     | '/_app/$org/$project/settings/variables/$environment'
+    | '/_app/$org/analytics/$project/$site/bots'
     | '/_app/$org/analytics/$project/$site/errors'
     | '/_app/$org/analytics/$project/$site/funnels'
     | '/_app/$org/analytics/$project/$site/globe'
@@ -2256,6 +2269,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppOrgAnalyticsProjectSiteIndexRouteImport
       parentRoute: typeof AppOrgAnalyticsProjectSiteRoute
     }
+    '/_app/$org/analytics/$project/$site/bots': {
+      id: '/_app/$org/analytics/$project/$site/bots'
+      path: '/bots'
+      fullPath: '/$org/analytics/$project/$site/bots'
+      preLoaderRoute: typeof AppOrgAnalyticsProjectSiteBotsRouteImport
+      parentRoute: typeof AppOrgAnalyticsProjectSiteRoute
+    }
     '/_app/$org/analytics/$project/$site/errors': {
       id: '/_app/$org/analytics/$project/$site/errors'
       path: '/errors'
@@ -2602,6 +2622,7 @@ const AppOrgProjectEnvironmentServiceRouteWithChildren =
   )
 
 interface AppOrgAnalyticsProjectSiteRouteChildren {
+  AppOrgAnalyticsProjectSiteBotsRoute: typeof AppOrgAnalyticsProjectSiteBotsRoute
   AppOrgAnalyticsProjectSiteErrorsRoute: typeof AppOrgAnalyticsProjectSiteErrorsRoute
   AppOrgAnalyticsProjectSiteFunnelsRoute: typeof AppOrgAnalyticsProjectSiteFunnelsRoute
   AppOrgAnalyticsProjectSiteGlobeRoute: typeof AppOrgAnalyticsProjectSiteGlobeRoute
@@ -2614,6 +2635,7 @@ interface AppOrgAnalyticsProjectSiteRouteChildren {
 
 const AppOrgAnalyticsProjectSiteRouteChildren: AppOrgAnalyticsProjectSiteRouteChildren =
   {
+    AppOrgAnalyticsProjectSiteBotsRoute: AppOrgAnalyticsProjectSiteBotsRoute,
     AppOrgAnalyticsProjectSiteErrorsRoute:
       AppOrgAnalyticsProjectSiteErrorsRoute,
     AppOrgAnalyticsProjectSiteFunnelsRoute:

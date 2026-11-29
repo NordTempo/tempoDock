@@ -27,51 +27,76 @@ import (
 // licence asks.
 const Attribution = "IP Geolocation by DB-IP"
 
-// fileName is the database in the directory.
-const fileName = "dbip-city-lite.mmdb"
+// The databases in the directory: DB-IP's IP to City Lite and IP to ASN
+// Lite (the network an address is in, for the bot check, ADR 0116), with
+// the month each is from in a file next to it.
+const (
+	fileName     = "dbip-city-lite.mmdb"
+	monthFile    = "month"
+	asnFileName  = "dbip-asn-lite.mmdb"
+	asnMonthFile = "asn-month"
+)
 
-// DownloadURL is where a month's database is, by year and month.
-const DownloadURL = "https://download.db-ip.com/free/dbip-city-lite-%04d-%02d.mmdb.gz"
+// DownloadURL and ASNDownloadURL are where a month's databases are, by
+// year and month.
+const (
+	DownloadURL    = "https://download.db-ip.com/free/dbip-city-lite-%04d-%02d.mmdb.gz"
+	ASNDownloadURL = "https://download.db-ip.com/free/dbip-asn-lite-%04d-%02d.mmdb.gz"
+)
 
-// maxDownload caps the download (the database is about 130 MB).
+// maxDownload caps a download (the city database is about 130 MB).
 const maxDownload = 1 << 30
 
-// DB is the current database; it is safe for concurrent use and may have
+// DB is the current databases; it is safe for concurrent use and may have
 // none yet.
 type DB struct {
 	dir string
-	// url is DownloadURL; tests change it.
-	url string
 	// updating serializes Update, so two downloads don't race.
 	updating sync.Mutex
 
-	mu     sync.RWMutex
-	reader *maxminddb.Reader
+	mu        sync.RWMutex
+	city, asn dataset
+}
+
+// dataset is one of the databases: where it comes from, and the one
+// there is.
+type dataset struct {
+	// url is DownloadURL or ASNDownloadURL; tests change it.
+	url             string
+	file, monthFile string
+	reader          *maxminddb.Reader
 	// month is the database's month, "2026-10"; "" for none.
 	month string
 }
 
-// Open loads the database in dir, if there is one.
+// Open loads the databases in dir, those there are.
 func Open(dir string) (*DB, error) {
-	db := &DB{dir: dir, url: DownloadURL}
-	path := filepath.Join(dir, fileName)
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return db, nil
+	db := &DB{dir: dir,
+		city: dataset{url: DownloadURL, file: fileName, monthFile: monthFile},
+		asn:  dataset{url: ASNDownloadURL, file: asnFileName, monthFile: asnMonthFile},
 	}
-	r, err := maxminddb.Open(path)
-	if err != nil {
-		return db, fmt.Errorf("open %s: %w", path, err)
+	var errs []error
+	for _, d := range []*dataset{&db.city, &db.asn} {
+		path := filepath.Join(dir, d.file)
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		r, err := maxminddb.Open(path)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("open %s: %w", path, err))
+			continue
+		}
+		month, _ := os.ReadFile(filepath.Join(dir, d.monthFile))
+		d.reader, d.month = r, string(month)
 	}
-	month, _ := os.ReadFile(filepath.Join(dir, "month"))
-	db.reader, db.month = r, string(month)
-	return db, nil
+	return db, errors.Join(errs...)
 }
 
-// Month is the database's month, "" for none.
+// Month is the city database's month, "" for none.
 func (db *DB) Month() string {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
-	return db.month
+	return db.city.month
 }
 
 // record is the part of a city record the store keeps.
@@ -87,8 +112,13 @@ type record struct {
 	} `maxminddb:"city"`
 }
 
+// asnRecord is the part of an ASN record the store reads.
+type asnRecord struct {
+	ASN uint32 `maxminddb:"autonomous_system_number"`
+}
+
 // Locate implements store.Locator: the prefix's country (ISO code),
-// region and city, empty when unknown or without a database.
+// region, city and network, empty when unknown or without a database.
 func (db *DB) Locate(prefix string) store.Location {
 	a, err := netip.ParseAddr(prefix)
 	if err != nil {
@@ -96,52 +126,66 @@ func (db *DB) Locate(prefix string) store.Location {
 	}
 	db.mu.RLock()
 	defer db.mu.RUnlock()
-	if db.reader == nil {
-		return store.Location{}
+	var loc store.Location
+	if db.city.reader != nil {
+		var r record
+		if err := db.city.reader.Lookup(a).Decode(&r); err == nil {
+			loc = store.Location{Country: r.Country.ISOCode, City: r.City.Names["en"]}
+			if len(r.Subdivisions) > 0 {
+				loc.Region = r.Subdivisions[0].Names["en"]
+			}
+		}
 	}
-	var r record
-	if err := db.reader.Lookup(a).Decode(&r); err != nil {
-		return store.Location{}
-	}
-	loc := store.Location{Country: r.Country.ISOCode, City: r.City.Names["en"]}
-	if len(r.Subdivisions) > 0 {
-		loc.Region = r.Subdivisions[0].Names["en"]
+	if db.asn.reader != nil {
+		var r asnRecord
+		if err := db.asn.reader.Lookup(a).Decode(&r); err == nil {
+			loc.ASN = r.ASN
+		}
 	}
 	return loc
 }
 
-// Update makes sure the database is the one of t's month: it downloads it
+// Update makes sure the databases are t's month's: it downloads each
 // (falling back to the month before, which DB-IP serves until the new one
-// is out) unless it has it already, and swaps it in. It reports the month
-// it has.
+// is out) unless it has it already, and swaps it in. It reports the city
+// database's month; a failed ASN download only shows in the error.
 func (db *DB) Update(ctx context.Context, t time.Time) (string, error) {
 	db.updating.Lock()
 	defer db.updating.Unlock()
-	want := t.UTC().Format("2006-01")
-	if db.Month() == want {
-		return want, nil
-	}
 	if err := os.MkdirAll(db.dir, 0o700); err != nil {
 		return db.Month(), err
+	}
+	cityErr := db.update(ctx, &db.city, t)
+	asnErr := db.update(ctx, &db.asn, t)
+	return db.Month(), errors.Join(cityErr, asnErr)
+}
+
+// update brings one database to t's month, or the month before.
+func (db *DB) update(ctx context.Context, d *dataset, t time.Time) error {
+	db.mu.RLock()
+	have := d.month
+	db.mu.RUnlock()
+	if have == t.UTC().Format("2006-01") {
+		return nil
 	}
 	var errs []error
 	for _, m := range []time.Time{t.UTC(), t.UTC().AddDate(0, -1, 0)} {
 		month := m.Format("2006-01")
-		if month == db.Month() {
-			return month, nil // last month's is what there is
+		if month == have {
+			return nil // last month's is what there is
 		}
-		err := db.download(ctx, fmt.Sprintf(db.url, m.Year(), int(m.Month())), month)
+		err := db.download(ctx, d, fmt.Sprintf(d.url, m.Year(), int(m.Month())), month)
 		if err == nil {
-			return month, nil
+			return nil
 		}
 		errs = append(errs, err)
 	}
-	return db.Month(), errors.Join(errs...)
+	return errors.Join(errs...)
 }
 
 // download fetches url into the directory as month's database and swaps
 // it in once it opens.
-func (db *DB) download(ctx context.Context, url, month string) error {
+func (db *DB) download(ctx context.Context, d *dataset, url, month string) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -178,16 +222,16 @@ func (db *DB) download(ctx context.Context, url, month string) error {
 	if err != nil {
 		return fmt.Errorf("the download from %s isn't a database: %w", url, err)
 	}
-	if err := os.Rename(tmp.Name(), filepath.Join(db.dir, fileName)); err != nil {
+	if err := os.Rename(tmp.Name(), filepath.Join(db.dir, d.file)); err != nil {
 		_ = r.Close()
 		return err
 	}
 	db.mu.Lock()
-	old := db.reader
-	db.reader, db.month = r, month
+	old := d.reader
+	d.reader, d.month = r, month
 	db.mu.Unlock()
 	if old != nil {
 		_ = old.Close()
 	}
-	return os.WriteFile(filepath.Join(db.dir, "month"), []byte(month), 0o600)
+	return os.WriteFile(filepath.Join(db.dir, d.monthFile), []byte(month), 0o600)
 }

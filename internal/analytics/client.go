@@ -236,6 +236,17 @@ func (c *Client) Goals(ctx context.Context, q GoalsQuery) ([]GoalResult, error) 
 	return res, c.post(ctx, GoalsPath, q, &res)
 }
 
+// Bots implements Store. A store older than this client (see Dashboard)
+// counted no bots: it answers an empty result.
+func (c *Client) Bots(ctx context.Context, q BotsQuery) (BotsResult, error) {
+	var res BotsResult
+	err := c.post(ctx, BotsPath, q, &res)
+	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
+		return BotsResult{}, nil
+	}
+	return res, err
+}
+
 // Funnel implements Store.
 func (c *Client) Funnel(ctx context.Context, q FunnelQuery) ([]FunnelStep, error) {
 	var res []FunnelStep

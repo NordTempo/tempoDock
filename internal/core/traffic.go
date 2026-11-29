@@ -30,6 +30,9 @@ const (
 	trafficKeepHours = 30 * 24 * 60 * 60
 	// trafficTopPaths is how many paths ServiceTraffic lists.
 	trafficTopPaths = 20
+	// maxTrafficBots bounds a service's bots in a tick: above the
+	// catalog's size (internal/analytics/bots).
+	maxTrafficBots = 512
 )
 
 // trafficState is the collector's traffic memory; only the tick's
@@ -51,8 +54,10 @@ type trafficState struct {
 // hostnames.
 type serviceTraffic struct {
 	host   store.ListTrafficHostsRow
-	counts node.HostTraffic // without Paths
+	counts node.HostTraffic // without Paths and Bots
 	paths  map[trafficPathKey]*node.PathCount
+	// bots are each bot's requests (ADR 0116), by ID; nil without any.
+	bots map[string]*node.BotCount
 }
 
 // trafficPathKey is a path's method and path.
@@ -121,6 +126,23 @@ func (tr *trafficState) addUp(ctx context.Context, q *store.Queries, serverID in
 				sum.Latency[i] += n
 			}
 		}
+		// A node sends each bot once per hostname; more than the catalog
+		// holds would be a node gone wrong.
+		for _, b := range h.Bots[:min(len(h.Bots), maxTrafficBots)] {
+			sum := st.bots[b.ID]
+			if sum == nil {
+				if len(st.bots) >= maxTrafficBots {
+					continue
+				}
+				if st.bots == nil {
+					st.bots = map[string]*node.BotCount{}
+				}
+				sum = &node.BotCount{ID: b.ID}
+				st.bots[b.ID] = sum
+			}
+			sum.Requests += b.Requests
+			sum.Bytes += b.Bytes
+		}
 	}
 	return nil
 }
@@ -184,6 +206,14 @@ func (c *Core) trafficTick(ctx context.Context, col *collector, now time.Time, a
 					return err
 				}
 			}
+			for _, b := range st.bots {
+				err := q.AddTrafficBot(ctx, store.AddTrafficBotParams{
+					ServiceID: id, At: tr.hour, Bot: b.ID, Requests: toInt64(b.Requests), Bytes: toInt64(b.Bytes),
+				})
+				if err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	})
@@ -206,6 +236,9 @@ func (c *Core) trafficNewHour(ctx context.Context, hour, now int64) error {
 			if err := q.PruneTrafficStats(ctx, p); err != nil {
 				return err
 			}
+		}
+		if err := q.PruneTrafficBots(ctx, now-trafficKeepHours); err != nil {
+			return err
 		}
 		return q.PruneTrafficPaths(ctx, now-trafficKeepHours)
 	})

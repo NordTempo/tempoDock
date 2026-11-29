@@ -28,6 +28,34 @@ const (
 	// KindVitals is a page load's Web Vitals (phase A2), sent once as the
 	// page is hidden; Vitals holds them.
 	KindVitals Kind = 5
+	// KindBot is a page load left out of visits as a bot's (ADR 0116):
+	// Name is the bot's ID when Dock knows it (internal/analytics/bots)
+	// and Reason why it was left out. The store only counts these, per
+	// site, day, bot and reason.
+	KindBot Kind = 6
+)
+
+// BotReason is why a hit was left out as a bot's. Stored with the counts:
+// values never change meaning.
+type BotReason uint8
+
+const (
+	// BotUserAgent: the user agent is a bot's.
+	BotUserAgent BotReason = 1
+	// BotAutomation: the browser says it is driven by automation
+	// (navigator.webdriver, a driver's globals).
+	BotAutomation BotReason = 2
+	// BotHeaders: the request lacks headers every browser sends.
+	BotHeaders BotReason = 3
+	// BotSigns: weaker signs added up (a headless window, a test
+	// screen size, a years-old browser).
+	BotSigns BotReason = 4
+	// BotNetwork: it came from a network that only runs crawlers and
+	// scanners. The store decides this one, from the address's network.
+	BotNetwork BotReason = 5
+	// BotHosting: it came from a hosting provider's network and showed
+	// signs of automation too (store).
+	BotHosting BotReason = 6
 )
 
 // Event is one thing a visitor did on a site, as the ingest records it and
@@ -90,7 +118,17 @@ type Event struct {
 	Error *ErrorInfo `json:"er,omitempty"`
 	// Vitals are a KindVitals' measurements; nil otherwise.
 	Vitals *Vitals `json:"vt,omitempty"`
+	// Reason is why a KindBot was left out.
+	Reason BotReason `json:"br,omitempty"`
+	// Signs is how automated a kept event looked, too little to leave it
+	// out alone: the store leaves out events from a hosting network with
+	// HostingSigns or more.
+	Signs uint8 `json:"bs,omitempty"`
 }
+
+// HostingSigns is the Signs that, from a hosting provider's network, make
+// an event a bot's (BotHosting).
+const HostingSigns = 2
 
 // ErrorInfo is what an error event carries besides its message.
 type ErrorInfo struct {

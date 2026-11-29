@@ -805,7 +805,8 @@ func TestIntegrationAccess(t *testing.T) {
 }
 
 // Caddy accepts the traffic log config and sends a line per request of a
-// counted route, without who sent it, and none for other hostnames.
+// counted route, without who sent it but with the user agent for the bot
+// counts (ADR 0116), and none for other hostnames.
 func TestIntegrationTraffic(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -854,7 +855,10 @@ func TestIntegrationTraffic(t *testing.T) {
 		if err != nil {
 			t.Fatalf("line %d: %v", i, err)
 		}
-		for _, field := range []string{`"remote_ip"`, `"client_ip"`, `"headers"`, `"ua"`, "Go-http-client"} {
+		if !bytes.Contains(buf[:n], []byte(`"ua":"Go-http-client/1.1"`)) {
+			t.Errorf("line has no user agent: %s", buf[:n])
+		}
+		for _, field := range []string{`"remote_ip"`, `"client_ip"`, `"headers"`} {
 			if bytes.Contains(buf[:n], []byte(field)) {
 				t.Errorf("line has %s: %s", field, buf[:n])
 			}
@@ -867,6 +871,10 @@ func TestIntegrationTraffic(t *testing.T) {
 	}
 	if p := got[0].Paths; len(p) != 1 || p[0].Path != "/items/:id" || p[0].Method != "GET" {
 		t.Errorf("paths = %+v", p)
+	}
+	// Go's client is a bot by its user agent.
+	if b := got[0].Bots; len(b) != 1 || b[0].ID != "go-http-client" || b[0].Requests != 3 {
+		t.Errorf("bots = %+v", b)
 	}
 }
 

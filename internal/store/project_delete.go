@@ -93,6 +93,7 @@ var projectDeletes = []rowDelete{
 	{"metric_dashboards", `service_id IN {services}`, ``},
 	{"traffic_stats", `service_id IN {services}`, ``},
 	{"traffic_paths", `service_id IN {services}`, ``},
+	{"traffic_bots", `service_id IN {services}`, ``},
 	{"variables", `environment_id IN {envs}`, ``},
 	{"site_funnels", `site_id IN {sites}`, ``},
 	{"site_goals", `site_id IN {sites}`, ``},

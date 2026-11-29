@@ -30,10 +30,12 @@ import (
 type Store struct {
 	token string
 
-	mu      sync.Mutex
-	events  []analytics.Event
-	errs    []analytics.Event
-	vitals  []analytics.Event
+	mu     sync.Mutex
+	events []analytics.Event
+	errs   []analytics.Event
+	vitals []analytics.Event
+	// bots are the bot hits written, KindBot events.
+	bots    []analytics.Event
 	groups  map[[2]uint64]bool
 	replays []analytics.ReplayChunk
 	cursors map[string]uint64
@@ -138,6 +140,14 @@ func (s *Store) Handler() http.Handler {
 			d.Breakdowns[dim] = s.breakdown(analytics.BreakdownQuery{Query: q.Query, Dimension: dim, Limit: q.Limit})
 		}
 		reply(w, d)
+	}))
+	mux.HandleFunc("POST "+analytics.BotsPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.BotsQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.botsOf(q))
 	}))
 	mux.HandleFunc("POST "+analytics.LivePath, s.auth(func(w http.ResponseWriter, r *http.Request) {
 		var q analytics.LiveQuery
@@ -436,6 +446,8 @@ func (s *Store) write(w http.ResponseWriter, r *http.Request) {
 			}
 		case e.Kind == analytics.KindVitals && e.Vitals != nil:
 			s.vitals = append(s.vitals, e)
+		case e.Kind == analytics.KindBot:
+			s.bots = append(s.bots, e)
 		default:
 			s.events = append(s.events, e)
 		}
@@ -978,4 +990,32 @@ func (s *Store) errorSeries(q analytics.ErrorsQuery) ([]analytics.CountPoint, in
 	}
 	slices.SortFunc(out, func(a, b analytics.CountPoint) int { return int(a.T - b.T) })
 	return out, int64(len(visitors))
+}
+
+// botsOf counts the bot hits in q's range as the store does.
+func (s *Store) botsOf(q analytics.BotsQuery) analytics.BotsResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows := map[analytics.BotRow]int64{}
+	days := map[int64]int64{}
+	for _, e := range s.bots {
+		if e.Site != q.Site || e.Time < q.From || e.Time >= q.To {
+			continue
+		}
+		rows[analytics.BotRow{Bot: e.Name, Reason: e.Reason}]++
+		days[e.Time-e.Time%86_400_000]++
+	}
+	var res analytics.BotsResult
+	for r, n := range rows {
+		r.Hits = n
+		res.Rows = append(res.Rows, r)
+	}
+	slices.SortFunc(res.Rows, func(a, b analytics.BotRow) int {
+		return cmp.Or(cmp.Compare(b.Hits, a.Hits), strings.Compare(a.Bot, b.Bot), cmp.Compare(a.Reason, b.Reason))
+	})
+	for d, n := range days {
+		res.Days = append(res.Days, analytics.BotDay{Day: d, Hits: n})
+	}
+	slices.SortFunc(res.Days, func(a, b analytics.BotDay) int { return cmp.Compare(a.Day, b.Day) })
+	return res
 }

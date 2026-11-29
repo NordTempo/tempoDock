@@ -8,16 +8,6 @@ type Agent struct {
 	OS, OSVersion           string
 	// Device is desktop, mobile or tablet.
 	Device string
-	// Bot is set for crawlers, monitors, previewers and HTTP libraries:
-	// their requests aren't visits.
-	Bot bool
-}
-
-// botMarks are lower-case fragments only automated clients send.
-var botMarks = []string{
-	"bot", "crawl", "spider", "slurp", "headless", "lighthouse", "pingdom", "monitor",
-	"preview", "facebookexternalhit", "curl/", "wget/", "python-", "go-http-client",
-	"httpclient", "java/", "okhttp", "axios/", "node-fetch", "phantomjs", "scrapy",
 }
 
 // browsers are checked in order: Chromium-based browsers also say Chrome
@@ -31,17 +21,9 @@ var browsers = []struct{ mark, name string }{
 
 // ParseAgent reads a user agent string. It knows the common browsers and
 // systems and calls the rest "Other"; it allocates nothing but its
-// result's strings, which point into ua.
+// result's strings, which point into ua. Whether it is a bot's is the
+// bots package's to say (botCheck).
 func ParseAgent(ua string) Agent {
-	if ua == "" {
-		return Agent{Bot: true}
-	}
-	lower := strings.ToLower(ua)
-	for _, m := range botMarks {
-		if strings.Contains(lower, m) {
-			return Agent{Bot: true}
-		}
-	}
 	var a Agent
 	a.Browser = "Other"
 	for _, b := range browsers {

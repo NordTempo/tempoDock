@@ -811,6 +811,15 @@ type wireHostTraffic struct {
 	Bytes      uint64                `json:"bytes"`
 	DurationMS int64                 `json:"duration_ms"`
 	Paths      capped[wirePathCount] `json:"paths,omitempty"`
+	// Bots are new with the bot counts (ADR 0116); older nodes send
+	// none.
+	Bots capped[wireBotCount] `json:"bots,omitempty"`
+}
+
+type wireBotCount struct {
+	ID       string `json:"id"`
+	Requests uint64 `json:"requests"`
+	Bytes    uint64 `json:"bytes"`
 }
 
 type wirePathCount struct {
@@ -833,6 +842,9 @@ func toWireTraffic(hs []node.HostTraffic) []wireHostTraffic {
 		for j, p := range h.Paths {
 			out[i].Paths[j] = wirePathCount{Method: p.Method, Path: p.Path, Requests: p.Requests, Errors: p.Errors, Latency: p.Latency[:]}
 		}
+		for _, b := range h.Bots {
+			out[i].Bots = append(out[i].Bots, wireBotCount(b))
+		}
 	}
 	return out
 }
@@ -847,6 +859,9 @@ func fromWireTraffic(ws []wireHostTraffic) []node.HostTraffic {
 		for j, p := range w.Paths {
 			out[i].Paths[j] = node.PathCount{Method: p.Method, Path: p.Path, Requests: p.Requests, Errors: p.Errors}
 			copy(out[i].Paths[j].Latency[:], p.Latency)
+		}
+		for _, b := range w.Bots {
+			out[i].Bots = append(out[i].Bots, node.BotCount(b))
 		}
 	}
 	return out

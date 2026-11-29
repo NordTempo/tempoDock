@@ -135,6 +135,22 @@ func writeVisits(path string, at visitsFor, now time.Time) error {
 			},
 		})
 	}
+	// Page loads left out as bots' (the Bots view): a crawler with a
+	// browser's engine, an automated browser and scrapers without the
+	// headers browsers send.
+	for _, b := range []struct {
+		name   string
+		reason analytics.BotReason
+		n      int
+	}{
+		{"headless-chrome", analytics.BotUserAgent, 120}, {"gptbot", analytics.BotUserAgent, 40},
+		{"", analytics.BotAutomation, 75}, {"", analytics.BotHeaders, 30}, {"", analytics.BotSigns, 12},
+	} {
+		for range b.n {
+			out = append(out, analytics.Event{Time: end - r.Int64N(24*3600*1000), Site: at.Site, Service: at.Service,
+				Kind: analytics.KindBot, Name: b.name, Reason: b.reason})
+		}
+	}
 	slices.SortFunc(out, func(a, b analytics.Event) int { return int(a.Time - b.Time) })
 
 	f, err := os.Create(path)

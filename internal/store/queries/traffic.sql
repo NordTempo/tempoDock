@@ -74,3 +74,30 @@ SELECT method, path, CAST(sum(requests) AS INTEGER) AS requests, CAST(sum(errors
        CAST(sum(lat9) AS INTEGER) AS lat9
 FROM traffic_paths WHERE service_id = +? AND at >= +?
 GROUP BY method, path ORDER BY 3 DESC, path, method LIMIT +?;
+
+-- AddTrafficBot adds to a bot's requests to a service in an hour.
+-- name: AddTrafficBot :exec
+INSERT INTO traffic_bots (service_id, at, bot, requests, bytes) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (service_id, at, bot) DO UPDATE SET requests = requests + excluded.requests, bytes = bytes + excluded.bytes;
+
+-- name: PruneTrafficBots :exec
+DELETE FROM traffic_bots WHERE at < +?;
+
+-- TrafficBots is each bot's requests to a service in a range of hours,
+-- most first.
+-- name: TrafficBots :many
+SELECT bot, CAST(sum(requests) AS INTEGER) AS requests, CAST(sum(bytes) AS INTEGER) AS bytes
+FROM traffic_bots WHERE service_id = +sqlc.arg(service_id) AND at >= +sqlc.arg(since) AND at < +sqlc.arg(until)
+GROUP BY bot ORDER BY 2 DESC, bot LIMIT +sqlc.arg(lim);
+
+-- TrafficBotDays is a service's requests per UTC day in a range of hours:
+-- from bots, and all of them (the hour points).
+-- name: TrafficBotDays :many
+SELECT d.day, CAST(coalesce(b.requests, 0) AS INTEGER) AS bots, CAST(d.requests AS INTEGER) AS requests
+FROM (SELECT ts.at - ts.at % 86400 AS day, sum(ts.requests) AS requests FROM traffic_stats AS ts
+      WHERE ts.service_id = +sqlc.arg(service_id) AND ts.res = 3600 AND ts.at >= +sqlc.arg(since) AND ts.at < +sqlc.arg(until)
+      GROUP BY 1) AS d
+LEFT JOIN (SELECT tb.at - tb.at % 86400 AS day, sum(tb.requests) AS requests FROM traffic_bots AS tb
+           WHERE tb.service_id = +sqlc.arg(service_id) AND tb.at >= +sqlc.arg(since) AND tb.at < +sqlc.arg(until)
+           GROUP BY 1) AS b ON b.day = d.day
+ORDER BY d.day;

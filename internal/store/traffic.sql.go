@@ -52,6 +52,31 @@ func (q *Queries) AddTraffic(ctx context.Context, arg AddTrafficParams) error {
 	return err
 }
 
+const addTrafficBot = `-- name: AddTrafficBot :exec
+INSERT INTO traffic_bots (service_id, at, bot, requests, bytes) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (service_id, at, bot) DO UPDATE SET requests = requests + excluded.requests, bytes = bytes + excluded.bytes
+`
+
+type AddTrafficBotParams struct {
+	ServiceID int64
+	At        int64
+	Bot       string
+	Requests  int64
+	Bytes     int64
+}
+
+// AddTrafficBot adds to a bot's requests to a service in an hour.
+func (q *Queries) AddTrafficBot(ctx context.Context, arg AddTrafficBotParams) error {
+	_, err := q.db.ExecContext(ctx, addTrafficBot,
+		arg.ServiceID,
+		arg.At,
+		arg.Bot,
+		arg.Requests,
+		arg.Bytes,
+	)
+	return err
+}
+
 const addTrafficPath = `-- name: AddTrafficPath :exec
 INSERT INTO traffic_paths (service_id, at, method, path, requests, errors, lat0, lat1, lat2, lat3, lat4, lat5, lat6, lat7, lat8, lat9)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -215,6 +240,15 @@ func (q *Queries) ListTrafficStats(ctx context.Context, arg ListTrafficStatsPara
 	return items, nil
 }
 
+const pruneTrafficBots = `-- name: PruneTrafficBots :exec
+DELETE FROM traffic_bots WHERE at < +?
+`
+
+func (q *Queries) PruneTrafficBots(ctx context.Context, at int64) error {
+	_, err := q.db.ExecContext(ctx, pruneTrafficBots, at)
+	return err
+}
+
 const pruneTrafficPaths = `-- name: PruneTrafficPaths :exec
 DELETE FROM traffic_paths WHERE at < +?
 `
@@ -297,6 +331,103 @@ func (q *Queries) TopTrafficPaths(ctx context.Context, arg TopTrafficPathsParams
 			&i.Lat8,
 			&i.Lat9,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const trafficBotDays = `-- name: TrafficBotDays :many
+SELECT d.day, CAST(coalesce(b.requests, 0) AS INTEGER) AS bots, CAST(d.requests AS INTEGER) AS requests
+FROM (SELECT ts.at - ts.at % 86400 AS day, sum(ts.requests) AS requests FROM traffic_stats AS ts
+      WHERE ts.service_id = +?1 AND ts.res = 3600 AND ts.at >= +?2 AND ts.at < +?3
+      GROUP BY 1) AS d
+LEFT JOIN (SELECT tb.at - tb.at % 86400 AS day, sum(tb.requests) AS requests FROM traffic_bots AS tb
+           WHERE tb.service_id = +?1 AND tb.at >= +?2 AND tb.at < +?3
+           GROUP BY 1) AS b ON b.day = d.day
+ORDER BY d.day
+`
+
+type TrafficBotDaysParams struct {
+	ServiceID int64
+	Since     int64
+	Until     int64
+}
+
+type TrafficBotDaysRow struct {
+	Day      int64
+	Bots     int64
+	Requests int64
+}
+
+// TrafficBotDays is a service's requests per UTC day in a range of hours:
+// from bots, and all of them (the hour points).
+func (q *Queries) TrafficBotDays(ctx context.Context, arg TrafficBotDaysParams) ([]TrafficBotDaysRow, error) {
+	rows, err := q.db.QueryContext(ctx, trafficBotDays, arg.ServiceID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TrafficBotDaysRow
+	for rows.Next() {
+		var i TrafficBotDaysRow
+		if err := rows.Scan(&i.Day, &i.Bots, &i.Requests); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const trafficBots = `-- name: TrafficBots :many
+SELECT bot, CAST(sum(requests) AS INTEGER) AS requests, CAST(sum(bytes) AS INTEGER) AS bytes
+FROM traffic_bots WHERE service_id = +?1 AND at >= +?2 AND at < +?3
+GROUP BY bot ORDER BY 2 DESC, bot LIMIT +?4
+`
+
+type TrafficBotsParams struct {
+	ServiceID int64
+	Since     int64
+	Until     int64
+	Lim       int64
+}
+
+type TrafficBotsRow struct {
+	Bot      string
+	Requests int64
+	Bytes    int64
+}
+
+// TrafficBots is each bot's requests to a service in a range of hours,
+// most first.
+func (q *Queries) TrafficBots(ctx context.Context, arg TrafficBotsParams) ([]TrafficBotsRow, error) {
+	rows, err := q.db.QueryContext(ctx, trafficBots,
+		arg.ServiceID,
+		arg.Since,
+		arg.Until,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TrafficBotsRow
+	for rows.Next() {
+		var i TrafficBotsRow
+		if err := rows.Scan(&i.Bot, &i.Requests, &i.Bytes); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

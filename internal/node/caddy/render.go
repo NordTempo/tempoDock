@@ -180,6 +180,10 @@ type handler struct {
 	// Hosts and Src configure dock_inject (scriptInject).
 	Hosts []string `json:"hosts,omitempty"`
 	Src   string   `json:"src,omitempty"`
+	// Key and Value add a field to the request's access log line
+	// (log_append).
+	Key   string `json:"key,omitempty"`
+	Value string `json:"value,omitempty"`
 }
 
 // loadBalancing is reverse_proxy's retry settings: Caddy tries the
@@ -501,6 +505,9 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 			for _, h := range r.Hostnames {
 				counted[h] = []string{trafficLogger}
 			}
+			// The user agent, for the traffic counter's bot counts (ADR
+			// 0116): first, so refused requests carry it too.
+			handle = append(handle, handler{Handler: "log_append", Key: "ua", Value: "{http.request.header.User-Agent}"})
 		}
 		if r.ClientIPHeader != "" && r.RedirectTo == "" {
 			// The client's address as this server determined it: the peer,
@@ -737,8 +744,9 @@ const trafficLogger = "dock"
 
 // trafficLogging sends the access log of counted routes to addr over UDP,
 // one line per datagram, and keeps it out of Caddy's own log. Only what
-// the traffic counter reads is encoded: the request line, status, size and
-// duration, never who sent the request. While nothing listens at addr
+// the traffic counter reads is encoded: the request line, status, size,
+// duration and user agent (log_append on the route), never who sent the
+// request. While nothing listens at addr
 // (the node restarting), Caddy writes the lines it can't send to its
 // stderr, the journal.
 func trafficLogging(addr string) *logging {

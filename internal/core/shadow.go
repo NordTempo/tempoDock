@@ -77,6 +77,7 @@ var actionPerms = map[actionKey]Perm{
 	{apitypes.ScopeRead, "reading a site's analytics"}:                          PermAnalyticsRead,
 	{apitypes.ScopeRead, "reading a site's funnels"}:                            PermAnalyticsRead,
 	{apitypes.ScopeRead, "reading a site's goals"}:                              PermAnalyticsRead,
+	{apitypes.ScopeRead, "reading a site's bots"}:                               PermAnalyticsRead,
 	{apitypes.ScopeRead, "reading a site's tracking"}:                           PermAnalyticsRead,
 	{apitypes.ScopeAdmin, "reading alert channels"}:                             PermAlertsManage,
 	{apitypes.ScopeRead, "reading alerts"}:                                      PermAlertsRead,
