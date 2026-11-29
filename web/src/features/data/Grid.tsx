@@ -162,6 +162,8 @@ export function Grid({
   onFollow,
   onEdit,
   onDeleteRow,
+  onDetails,
+  onEscape,
   onNearEnd,
 }: {
   columns: GridCol[];
@@ -182,6 +184,12 @@ export function Grid({
   onEdit?: (row: number, column: string, value: string) => void;
   /** Delete or Backspace on a selected cell or row (edit mode). */
   onDeleteRow?: (row: number) => void;
+  /** Space on a selected cell: open that row's details (edit mode, where
+   * a click doesn't). */
+  onDetails?: (row: number) => void;
+  /** Escape in the grid, which keeps the key from the page: close what
+   * it opened (the row's details). */
+  onEscape?: () => void;
   /** The last rows came into view: time to load the next page. */
   onNearEnd?: () => void;
 }) {
@@ -325,6 +333,15 @@ export function Grid({
               }
             : undefined
         }
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onEscape?.();
+          const row = selection.current?.cell[1];
+          if (onDetails && e.key === " " && row !== undefined) {
+            e.cancel();
+            e.preventDefault();
+            onDetails(row);
+          }
+        }}
         // Delete stages the row's deletion instead of clearing cells.
         onDelete={(sel) => {
           const row = sel.current?.cell[1] ?? sel.rows.first();

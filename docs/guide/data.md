@@ -200,6 +200,11 @@ you saw, so if someone changed the row meanwhile nothing is written and the
 conflict is listed (exit 5). At most 500 rows per changeset; tables need a
 primary key.
 
+In the web UI, **Edit** (E) on a table makes its cells editable: click a
+cell and type, or double-click it. While editing, a click doesn't open the
+row's details; Space does, and Escape closes them. The changes wait beside
+the table, with their SQL, until you commit or discard them.
+
 ```json
 {
   "message": "fix the total of order 1041",
