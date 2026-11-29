@@ -8,11 +8,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { currentOrg } from "../api/client";
 import { useEventStream } from "../api/events";
 import type { components } from "../api/schema";
-import {
-  alertKeys,
-  applyAlertEvent,
-  type VulnAlertStatus,
-} from "../features/alerts/data";
+import { alertKeys, applyAlertEvent } from "../features/alerts/data";
 import { backupSettingsKey } from "../features/backups/settings";
 import { applyRedirectEvent, cloudflareKey } from "../features/cloudflare/data";
 import { applyEmailEvent } from "../features/console/email";
@@ -800,15 +796,16 @@ function invalidateForAudit(
   }
   // Channels added, removed or moved (from the CLI too): the channel
   // lists, and whether the org has one (the setup hint), not the alerts.
-  // A channel added can only make that true: read it again unless it
-  // already says so (a read in flight with nothing cached yet may have
-  // started before the channel existed).
+  // A read of the flag in flight may have started before the change, and
+  // an invalidate would reuse it: cancel it, then read again. A call from
+  // this page reads it itself once it ends.
   if (audit.action.startsWith("alert.channel_")) {
     invalidate(alertKeys.channels("org"));
     invalidate(alertKeys.channels("platform"));
-    const status = queryClient.getQueryData<VulnAlertStatus>(alertKeys.vulns);
-    if (audit.action !== "alert.channel_add" || status?.has_channels !== true)
-      invalidate(alertKeys.vulns);
+    if (!refetchedOnSettle(alertKeys.vulns))
+      void queryClient
+        .cancelQueries({ queryKey: alertKeys.vulns })
+        .then(() => invalidate(alertKeys.vulns));
   } else if (kind === "alert") invalidate(["alerts"]);
   // The vulnerability alert setting changed (`dock alerts vulns`).
   if (audit.action === "alerts.vulns") invalidate(alertKeys.vulns);
