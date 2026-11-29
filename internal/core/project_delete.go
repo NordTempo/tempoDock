@@ -113,9 +113,11 @@ func (c *Core) DeleteProject(ctx context.Context, a Actor, name string, req apit
 
 // What a failed delete leaves, for deleteFailed: while what is on the
 // servers goes, and once it went.
+// Snapshot rows go with their files (deleteSnapshots), so a snapshot
+// may be gone from Dock too; everything else of it is still there.
 const (
-	leftRemoving = "what was removed from its servers before this stays removed, but nothing was deleted from Dock yet; deleting again picks up where this stopped"
-	leftRemoved  = "its containers, networks and volumes are gone from its servers, but nothing was deleted from Dock yet; deleting again picks up where this stopped"
+	leftRemoving = "what was removed from its servers before this stays removed (volume snapshots from Dock too), but the rest of it is still in Dock; deleting again picks up where this stopped"
+	leftRemoved  = "its containers, networks, volumes and volume snapshots are gone from its servers, but the rest of it is still in Dock; deleting again picks up where this stopped"
 )
 
 // deleteFailed is a failed step of deleting a project or an environment

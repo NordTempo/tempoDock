@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -76,6 +77,32 @@ func TestProjectDeletesCoverForeignKeys(t *testing.T) {
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Each unlink seeks the rows that point into the deleted set through an
+// index: none scans its table.
+func TestDeleteUnlinksPlan(t *testing.T) {
+	st := openTest(t)
+	unlinks, _ := deleteStatements(`(SELECT value FROM json_each(?1))`, false)
+	for i, q := range unlinks {
+		rows, err := st.DB.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+q, "[1]")
+		if err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		var plan []string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			plan = append(plan, detail)
+		}
+		_ = rows.Close()
+		if table := deleteUnlinks[i][0]; slices.ContainsFunc(plan, func(step string) bool { return strings.HasPrefix(step, "SCAN "+table) }) {
+			t.Errorf("%s scans %s: %s", q, table, strings.Join(plan, "; "))
+		}
 	}
 }
 
