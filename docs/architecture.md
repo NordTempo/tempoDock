@@ -83,8 +83,8 @@ Project         belongs to an org
          ├─ Domain         hostname → service port, TLS and verification status
          ├─ Volume         named Docker volume + mount path; snapshots, backups
          ├─ Job, Run       scheduled jobs and one-off commands
-         ├─ UptimeCheck    probed from another server, a failure confirmed
-         │                 from a second one before it counts
+         ├─ UptimeCheck    probed from another server; a failure is confirmed
+         │                 from a second one before it counts, unless turned off
          └─ Release        immutable snapshot, one per deploy or config change
              └─ Event      build/deploy progress, status changes
 

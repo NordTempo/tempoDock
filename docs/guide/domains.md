@@ -109,7 +109,7 @@ domain and remove the old. Examples with `base_domain = "apps.example.com"`:
 | `web` in `shop/staging` | `web-shop-staging-p4fz2ma.apps.example.com` |
 
 Needs a base domain for the server (`base_domain` in its `config.toml`, or
-`dock server update NAME --base-domain`) and one wildcard record,
+`dock server update NAME --base-domain apps.example.com`) and one wildcard record,
 `*.apps.example.com A <public_ip>`. A server behind a Cloudflare tunnel
 Dock runs needs no wildcard when the base domain is in a connected zone:
 Dock gives each generated hostname its own record to the tunnel, and the
