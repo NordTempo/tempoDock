@@ -50,7 +50,7 @@ func registerOperator(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "set-platform-role", Method: http.MethodPut, Path: Prefix + "/console/users/{id}/platform-role",
 		Summary: "Give a user a platform role, or take it away", Tags: tags,
-		Description: "operator runs the platform, viewer reads the console, none is neither (ADR 0080). The platform keeps at least one operator who can sign in. A person signed in recently, not a token. Needs accounts.manage.",
+		Description: "operator runs the platform, viewer reads the console, none is neither. The platform keeps at least one operator who can sign in. A person signed in recently, not a token. Needs accounts.manage.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ID   int64 `path:"id"`
 		Body apitypes.SetPlatformRoleRequest
@@ -60,7 +60,7 @@ func registerOperator(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "list-platform-tokens", Method: http.MethodGet, Path: Prefix + "/console/tokens",
 		Summary: "List the platform's tokens", Tags: tags,
-		Description: "Platform tokens, platform logins (`dock login --platform`) and legacy tokens that are both an organization's and the platform's, newest first (ADR 0080). Needs platform.view.",
+		Description: "Platform tokens, platform logins (`dock login --platform`) and legacy tokens that are both an organization's and the platform's, newest first. Needs platform.view.",
 	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[[]apitypes.Token], error) {
 		return reply(s.core.ListPlatformTokens(ctx, actor))
 	})
@@ -94,14 +94,14 @@ func registerOperator(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "access-diff", Method: http.MethodGet, Path: Prefix + "/console/access-diff",
 		Summary: "Where the permission model disagreed with today's checks", Tags: tags,
-		Description: "ADR 0080 phase 3: the permission model computes its own answer beside every check and counts where it differs, since the daemon started. Empty means it agreed with everything; a lowering data rule shows here and stops the migration. Needs platform.view.",
+		Description: "The permission model (groups and grants) computes its own answer beside every check and counts where it differs, since the daemon started. Empty means it agreed with everything; a lowering data rule shows here and stops the migration. Needs platform.view.",
 	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[[]apitypes.AccessDisagreement], error) {
 		return reply(s.core.AccessDisagreements(ctx, actor))
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "get-access-model", Method: http.MethodGet, Path: Prefix + "/console/access-model",
 		Summary: "Whether the permission model decides", Tags: tags,
-		Description: "ADR 0080: shadow (the default) keeps people's roles deciding while the model answers beside them from their groups and grants, counting disagreements (access-diff); enforce lets groups and grants decide. Needs platform.view.",
+		Description: "Shadow (the default) keeps people's roles deciding while the model answers beside them from their groups and grants, counting disagreements (access-diff); enforce lets groups and grants decide. Needs platform.view.",
 	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[apitypes.AccessModel], error) {
 		return reply(s.core.AccessModel(ctx, actor))
 	})

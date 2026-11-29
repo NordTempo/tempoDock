@@ -546,7 +546,7 @@ type CreateServiceRequest struct {
 	PreDeployCommand               string `json:"pre_deploy_command,omitempty"`
 	PreDeployTimeoutSeconds        int    `json:"pre_deploy_timeout_seconds,omitempty" minimum:"0" maximum:"3600"`
 	PreDeploySnapshot              bool   `json:"pre_deploy_snapshot,omitempty"`
-	SecurityHeaders                *bool  `json:"security_headers,omitempty" doc:"Add security headers to responses that lack them (ADR 0107); on when omitted"`
+	SecurityHeaders                *bool  `json:"security_headers,omitempty" doc:"Add security headers to responses that lack them; on when omitted"`
 }
 
 // UpdateServiceRequest stages settings changes. Only fields that are set
@@ -565,7 +565,7 @@ type UpdateServiceRequest struct {
 	PreDeployCommand          *string  `json:"pre_deploy_command,omitempty" doc:"Empty string removes it"`
 	PreDeployTimeoutSeconds   *int     `json:"pre_deploy_timeout_seconds,omitempty" minimum:"0" maximum:"3600"`
 	PreDeploySnapshot         *bool    `json:"pre_deploy_snapshot,omitempty"`
-	SecurityHeaders           *bool    `json:"security_headers,omitempty" doc:"Add security headers to responses that lack them (ADR 0107)"`
+	SecurityHeaders           *bool    `json:"security_headers,omitempty" doc:"Add security headers to responses that lack them"`
 	Apply                     bool     `json:"apply,omitempty" doc:"Also apply all staged changes in the environment"`
 
 	HealthCheckIntervalSeconds     *int `json:"health_check_interval_seconds,omitempty" minimum:"-1" maximum:"3600"`

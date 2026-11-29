@@ -213,7 +213,7 @@ func registerAuth(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "get-my-email", Method: http.MethodGet, Path: Prefix + "/me/email",
 		Summary: "Which optional mail you get", Tags: []string{"auth"},
-		Description: "Mail you may turn off (ADR 0079): access requests waiting for you to decide. Users only.",
+		Description: "Mail you may turn off: access requests waiting for you to decide. Users only.",
 	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[apitypes.MyEmail], error) {
 		return reply(s.core.MyEmail(ctx, actor))
 	})

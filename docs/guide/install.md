@@ -1373,7 +1373,8 @@ As above, with these differences:
 ### With a Cloudflare Tunnel
 
 The node link never goes through Cloudflare: nodes dial the control
-plane's node port over Tailscale wherever its apps are served.
+plane's node port directly, over Tailscale first and its public address
+otherwise ([add a server](#add-a-server)), wherever its apps are served.
 
 | Old server | New server | What to do |
 |---|---|---|

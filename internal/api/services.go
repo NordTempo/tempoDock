@@ -58,7 +58,7 @@ func registerServices(s *Server, a huma.API) {
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "stop-service", Method: http.MethodPost, Path: servicePathT + "/stop",
-		Summary: "Stop a service", Description: "Its domains answer 503, then its container is removed. The active release, volumes, domains and variables are kept. Stopping a stopped service changes nothing. Refused while a deploy is in progress. Start it again with `/start` or any deploy (ADR 0050). Scope: deploy.",
+		Summary: "Stop a service", Description: "Its domains answer 503, then its container is removed. The active release, volumes, domains and variables are kept. Stopping a stopped service changes nothing. Refused while a deploy is in progress. Start it again with `/start` or any deploy. Scope: deploy.",
 		Tags: tags,
 	}, func(ctx context.Context, actor core.Actor, in *ServicePath) (*out[apitypes.Service], error) {
 		return reply(s.core.StopService(ctx, actor, in.ref()))
@@ -100,7 +100,7 @@ func registerDomains(s *Server, a huma.API) {
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "add-domain", Method: http.MethodPost, Path: servicePathT + "/domains",
-		Summary: "Add a domain", Description: "Any hostname, unique across all services. A custom hostname routes once its TXT record (verification) proves the org controls it, unless it needs none: generated, under the server's base domain, from Cloudflare, or added by an operator (ADR 0042). Another org's verified hostname is refused (hostname_taken). DNS can be set up before or after. With cloudflare, a hostname in a zone connected to Dock, which Dock routes through the server's Cloudflare tunnel (creating or adopting it) with a proxied CNAME (ADR 0036): on a direct server it is served to the tunnel only, next to the public IP; a record Dock didn't make at that name is refused (hostname_taken). Scope: deploy.",
+		Summary: "Add a domain", Description: "Any hostname, unique across all services. A custom hostname routes once its TXT record (verification) proves the org controls it, unless it needs none: generated, under the server's base domain, from Cloudflare, or added by an operator. Another org's verified hostname is refused (hostname_taken). DNS can be set up before or after. With cloudflare, a hostname in a zone connected to Dock, which Dock routes through the server's Cloudflare tunnel (creating or adopting it) with a proxied CNAME: on a direct server it is served to the tunnel only, next to the public IP; a record Dock didn't make at that name is refused (hostname_taken). Scope: deploy.",
 		Tags: tags, DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
@@ -137,7 +137,7 @@ func registerDomains(s *Server, a huma.API) {
 	tags = []string{"access"}
 	authed(s, a, huma.Operation{
 		OperationID: "get-access", Method: http.MethodGet, Path: servicePathT + "/access",
-		Summary: "Who can open the service", Description: "Covers all of the service's domains (ADR 0030).", Tags: tags,
+		Summary: "Who can open the service", Description: "Covers all of the service's domains.", Tags: tags,
 	}, func(ctx context.Context, actor core.Actor, in *ServicePath) (*out[apitypes.Access], error) {
 		return reply(s.core.ServiceAccess(ctx, actor, in.ref()))
 	})

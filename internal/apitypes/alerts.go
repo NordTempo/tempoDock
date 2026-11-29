@@ -220,7 +220,7 @@ type CreateAlertChannelRequest struct {
 	// Secret signs webhook deliveries; when empty one is generated and
 	// returned once in CreatedAlertChannel.
 	Secret string   `json:"secret,omitempty" maxLength:"256" doc:"webhook: HMAC-SHA256 signing key; generated when empty"`
-	To     []string `json:"to,omitempty" maxItems:"20" doc:"email: the recipients; Dock's email server sends (dock email, ADR 0079)"`
+	To     []string `json:"to,omitempty" maxItems:"20" doc:"email: the recipients; Dock's email server sends (dock email)"`
 	// User and Token are a pushover channel's user (or group) key and
 	// application token.
 	User  string `json:"user,omitempty" maxLength:"64" doc:"pushover: the user or group key. Stored encrypted, never returned"`

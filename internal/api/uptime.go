@@ -36,7 +36,7 @@ func registerUptime(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "check-domains", Method: http.MethodPost, Path: servicePathT + "/uptime-checks/domains",
 		Summary:     "Check every domain",
-		Description: "Adds an uptime check of https://<domain>/ for each of the service's verified domains that has none, marked auto (ADR 0059), and returns the service's checks. Scope: admin.",
+		Description: "Adds an uptime check of https://<domain>/ for each of the service's verified domains that has none, marked auto, and returns the service's checks. Scope: admin.",
 		Tags:        tags,
 	}, func(ctx context.Context, actor core.Actor, in *ServicePath) (*out[[]apitypes.UptimeCheck], error) {
 		return reply(s.core.CheckDomains(ctx, actor, in.ref()))

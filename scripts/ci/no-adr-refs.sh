@@ -2,8 +2,9 @@
 # Fails when a doc people read cites an architecture decision record.
 # ADRs are records for agents and contributors, and a later one can
 # overrule an earlier one, so the docs (docs/ outside decisions/, the
-# README files, the site and the in-app help) say what Dock does today
-# instead. AGENTS.md files, code comments and scripts may cite them.
+# README files, the site, the in-app help and the API reference, read from
+# web/openapi.json) say what Dock does today instead. AGENTS.md files,
+# code comments and scripts may cite them.
 #
 #   scripts/ci/no-adr-refs.sh    # in CI (the changes job) and make lint
 set -eu
@@ -16,7 +17,7 @@ if git grep -nE "$pattern" -- \
 	'docs/*.md' 'docs/*.html' \
 	':!docs/decisions' ':!docs/tempobase' \
 	README.md CONTRIBUTING.md SECURITY.md \
-	'site/src' 'web/src/features/help'; then
+	'site/src' 'web/src/features/help' web/openapi.json; then
 	echo >&2
 	echo "These docs cite ADRs. Say what Dock does today in plain words instead (AGENTS.md)." >&2
 	exit 1

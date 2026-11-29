@@ -27,7 +27,7 @@ func registerAnalytics(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "set-analytics", Method: http.MethodPut, Path: Prefix + "/analytics/enabled",
 		Summary: "Turn Dock Analytics on or off", Tags: tags,
-		Description: "On runs the store on the analytics server again, on the data it kept, and the servers' ingests take events again. Off stops the store's container and the ingests keep nothing, and a site's first domain doesn't turn it on again; with remove_data the store's data (every site's events, replays and errors) goes too. 409 while the store starts or moves; the analytics server must be online. ADR 0101. Operators only.",
+		Description: "On runs the store on the analytics server again, on the data it kept, and the servers' ingests take events again. Off stops the store's container and the ingests keep nothing, and a site's first domain doesn't turn it on again; with remove_data the store's data (every site's events, replays and errors) goes too. 409 while the store starts or moves; the analytics server must be online. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Body apitypes.AnalyticsSwitch
 	}) (*out[apitypes.AnalyticsStatus], error) {
@@ -378,7 +378,7 @@ func registerSites(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "enable-service-analytics", Method: http.MethodPut, Path: servicePathT + "/analytics",
 		Summary: "Count a service's visits", Tags: tags,
-		Description: "Its domains that don't redirect count for its site (ADR 0104): the one it had before, with that history, else a new one named after it. Its pages then need <script src=\"/_dock/a/s.js\" defer></script>. The first site starts the analytics store. Needs deploy.",
+		Description: "Its domains that don't redirect count for its site: the one it had before, with that history, else a new one named after it. Its pages then need <script src=\"/_dock/a/s.js\" defer></script>. The first site starts the analytics store. Needs deploy.",
 	}, func(ctx context.Context, actor core.Actor, in *ServicePath) (*out[apitypes.Site], error) {
 		return reply(s.core.EnableServiceAnalytics(ctx, actor, in.ref()))
 	})

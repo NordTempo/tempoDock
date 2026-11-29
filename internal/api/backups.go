@@ -41,7 +41,7 @@ func registerBackups(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "move-backups", Method: http.MethodPost, Path: Prefix + "/backup/move",
 		Summary: "Move the backups to a storage connection", Tags: tags, DefaultStatus: http.StatusAccepted,
-		Description: "Copies every repository holding backups (each server's local one, or the current bucket's) into a folder of the connection's bucket with restic, checks the copy, points each backup at its copy so it stays restorable, makes the bucket where new backups go, and empties the sources (ADR 0039). Runs in the background: the answer is the settings with the move running; backup.moved or backup.move_failed is audited at the end. Backups and restores started meanwhile are refused (409); scheduled ones wait. A failure before the switch changes nothing. Operators only.",
+		Description: "Copies every repository holding backups (each server's local one, or the current bucket's) into a folder of the connection's bucket with restic, checks the copy, points each backup at its copy so it stays restorable, makes the bucket where new backups go, and empties the sources. Runs in the background: the answer is the settings with the move running; backup.moved or backup.move_failed is audited at the end. Backups and restores started meanwhile are refused (409); scheduled ones wait. A failure before the switch changes nothing. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Body apitypes.MoveBackupsRequest
 	}) (*out[apitypes.BackupSettings], error) {
@@ -57,7 +57,7 @@ func registerBackups(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "update-backup-checks", Method: http.MethodPut, Path: Prefix + "/backup/checks",
 		Summary: "Turn the weekly backup checks on or off", Tags: tags,
-		Description: "Once a week, in the backup hour, every repository is checked (restic check with 1 GB of its data read back) and every template database's newest snapshot is restored into a throwaway service, queried and removed (ADR 0096). `enabled` turns both on or off; they are on by default. Operators only.",
+		Description: "Once a week, in the backup hour, every repository is checked (restic check with 1 GB of its data read back) and every template database's newest snapshot is restored into a throwaway service, queried and removed. `enabled` turns both on or off; they are on by default. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Body apitypes.UpdateBackupChecksRequest
 	}) (*out[apitypes.BackupSettings], error) {
@@ -107,7 +107,7 @@ func registerBackups(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "set-backup-pitr", Method: http.MethodPut, Path: servicePathT + "/backups/pitr",
 		Summary: "Turn a database's point-in-time restore on or off", Tags: tags,
-		Description: "Postgres template databases with backups on a storage connection (ADR 0093): continuous WAL archiving next to the backups and a daily base backup, so the database restores to any moment of the last `days` days. Turning it on or off restarts the database once. Backups are the platform's: operators only.",
+		Description: "Postgres template databases with backups on a storage connection: continuous WAL archiving next to the backups and a daily base backup, so the database restores to any moment of the last `days` days. Turning it on or off restarts the database once. Backups are the platform's: operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
 		Body apitypes.SetPITRRequest
@@ -117,14 +117,14 @@ func registerBackups(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "run-backup-drill", Method: http.MethodPost, Path: servicePathT + "/backups/drill",
 		Summary: "Run a database's restore drill now", Tags: tags, DefaultStatus: http.StatusAccepted,
-		Description: "Restores a template database's newest snapshot into a throwaway service `<name>-drill`, queries it and removes it (ADR 0096), in the background: the answer is the drill, running, and list-backups shows it as `drill` when it ends. Run by hand, a snapshot over the weekly drill's 2 GB cap is restored too. Backups are the platform's: operators only.",
+		Description: "Restores a template database's newest snapshot into a throwaway service `<name>-drill`, queries it and removes it, in the background: the answer is the drill, running, and list-backups shows it as `drill` when it ends. Run by hand, a snapshot over the weekly drill's 2 GB cap is restored too. Backups are the platform's: operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *ServicePath) (*out[apitypes.BackupCheck], error) {
 		return reply(s.core.RunBackupDrill(ctx, actor, in.ref()))
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "restore-backup", Method: http.MethodPost, Path: servicePathT + "/backups/restore",
 		Summary: "Restore a backup or a time", Tags: tags, DefaultStatus: http.StatusAccepted,
-		Description: "A template database: creates a new service from the template with the snapshot's data; the live service is never touched. Any other service with volumes restores its volume backup (ADR 0095) with `in_place`: it stops, a safety snapshot keeps what its volumes hold, the volumes the backup holds are replaced, and it starts again; or with `as`, into a new service that is a copy of it, which leaves it untouched. With `to_time` instead of `snapshot`, restores a Postgres database with point-in-time restore as it was at that moment (ADR 0093): a time outside the restorable window, or one the WAL archive doesn't reach (a missing segment), is refused with the times it can reach (the `ranges` of list-backups' `pitr`). `to_latest` instead of a time restores the newest moment the archive holds, for a stopped database too; the restore's `to_time` says which it was. `in_place` restores the time into the database itself: it stops, a safety snapshot keeps what it holds, and it starts on the restored data. Answers with the service at once; the restore finishes in the background. Scope: deploy.",
+		Description: "A template database: creates a new service from the template with the snapshot's data; the live service is never touched. Any other service with volumes restores its volume backup with `in_place`: it stops, a safety snapshot keeps what its volumes hold, the volumes the backup holds are replaced, and it starts again; or with `as`, into a new service that is a copy of it, which leaves it untouched. With `to_time` instead of `snapshot`, restores a Postgres database with point-in-time restore as it was at that moment: a time outside the restorable window, or one the WAL archive doesn't reach (a missing segment), is refused with the times it can reach (the `ranges` of list-backups' `pitr`). `to_latest` instead of a time restores the newest moment the archive holds, for a stopped database too; the restore's `to_time` says which it was. `in_place` restores the time into the database itself: it stops, a safety snapshot keeps what it holds, and it starts on the restored data. Answers with the service at once; the restore finishes in the background. Scope: deploy.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
 		Body apitypes.RestoreBackupRequest

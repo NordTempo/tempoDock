@@ -66,7 +66,7 @@ func registerDemo(s *Server, a huma.API) {
 	public(a, huma.Operation{
 		OperationID: "demo-status", Method: http.MethodGet, Path: Prefix + "/auth/demo",
 		Summary: "Whether the demo is ready", Tags: tags,
-		Description: "Only on the public demo (ADR 0100), 404 elsewhere. 503 while it is being seeded: the demo's health check, so a new demo takes traffic once it is ready.",
+		Description: "Only on the public demo, 404 elsewhere. 503 while it is being seeded: the demo's health check, so a new demo takes traffic once it is ready.",
 		Errors:      []int{http.StatusNotFound, http.StatusServiceUnavailable},
 	}, func(ctx context.Context, _ *struct{}) (*out[apitypes.DemoStatus], error) {
 		ready, err := s.core.DemoReady(ctx)
@@ -81,7 +81,7 @@ func registerDemo(s *Server, a huma.API) {
 	public(a, huma.Operation{
 		OperationID: "demo-sign-in", Method: http.MethodPost, Path: Prefix + "/auth/demo",
 		Summary: "Sign in to the demo", Tags: tags,
-		Description: "Only on the public demo (ADR 0100): sets a session cookie for the demo's shared account, no password needed. 404 elsewhere, 503 while the demo is starting.",
+		Description: "Only on the public demo: sets a session cookie for the demo's shared account, no password needed. 404 elsewhere, 503 while the demo is starting.",
 		Errors:      []int{http.StatusNotFound, http.StatusServiceUnavailable},
 	}, func(ctx context.Context, in *demoInput) (*loginOutput, error) {
 		res, err := s.core.DemoSignIn(ctx, in.client.ip)

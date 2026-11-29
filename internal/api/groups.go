@@ -74,7 +74,7 @@ func registerGroups(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "get-agent-settings", Method: http.MethodGet, Path: Prefix + "/me/agent-settings",
 		Summary: "What your agents may do", Tags: tags,
-		Description: "ADR 0080: what your `dock login` tokens may use of your access in this organization, per area role and environment kind, and where they ask you first. agent 0 is all of them; an agent's ID its own narrowing.",
+		Description: "What your `dock login` tokens may use of your access in this organization, per area role and environment kind, and where they ask you first. agent 0 is all of them; an agent's ID its own narrowing.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Agent int64 `query:"agent" doc:"One agent's narrowing; 0 or none for all your agents"`
 	}) (*out[apitypes.AgentSettings], error) {
@@ -90,7 +90,7 @@ func registerGroups(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "agent-access", Method: http.MethodGet, Path: Prefix + "/tokens/{token}/access",
 		Summary: "An org agent's grants and groups", Tags: tags,
-		Description: "ADR 0080: an organization's token is an org agent; its scope and limit became grants, and admins add more or put it in groups. token is its name or ID. Needs agents.manage.",
+		Description: "An organization's token is an org agent; its scope and limit became grants, and admins add more or put it in groups. token is its name or ID. Needs agents.manage.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Token string `path:"token" doc:"The token's name or ID"`
 	}) (*out[apitypes.AgentAccess], error) {
@@ -126,7 +126,7 @@ func registerGroups(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "get-agent-rules", Method: http.MethodGet, Path: Prefix + "/agent-rules",
 		Summary: "The organization's agent rules", Tags: tags,
-		Description: "ADR 0080: per area role and environment kind, the most any agent (a person's `dock login` or one of the organization's tokens) may use, and whether its changes there ask an approver first. all is no rule. Needs members.read.",
+		Description: "Per area role and environment kind, the most any agent (a person's `dock login` or one of the organization's tokens) may use, and whether its changes there ask an approver first. all is no rule. Needs members.read.",
 	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[apitypes.AgentSettings], error) {
 		return reply(s.core.AgentRules(ctx, actor))
 	})

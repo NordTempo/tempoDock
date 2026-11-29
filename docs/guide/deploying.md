@@ -651,8 +651,8 @@ dock env move staging --status         # the running or latest move
 Operators move an environment when a server joins or is retired,
 without downtime; the UI has the same in the environment's settings. Everything is checked
 first: the server accepts the environment's kind, both servers are online
-and on protocol 21, and the target has the memory, disk, images and
-Cloudflare tunnels. Then:
+and run Dock 0.34.0 or later (`dock update apply` updates them), and the
+target has the memory, disk, images and Cloudflare tunnels. Then:
 
 | Step | What happens |
 |---|---|

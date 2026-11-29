@@ -47,21 +47,21 @@ func registerServers(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "get-server-disk", Method: http.MethodGet, Path: serverPathT + "/disk",
 		Summary: "Where a server's disk goes", Tags: tags,
-		Description: "The filesystem of Docker's data root split into parts: services' volumes, images (running, for rollbacks, shared layers, not Dock's), images a prune removes, BuildKit's cache, Dock's own data and the rest (ADR 0035). Read when asked: Docker sizes every image and volume, which takes seconds. Operators only.",
+		Description: "The filesystem of Docker's data root split into parts: services' volumes, images (running, for rollbacks, shared layers, not Dock's), images a prune removes, BuildKit's cache, Dock's own data and the rest. Read when asked: Docker sizes every image and volume, which takes seconds. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *ServerPath) (*out[apitypes.ServerDisk], error) {
 		return reply(s.core.ServerDisk(ctx, actor, in.Server))
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "list-host-checks", Method: http.MethodGet, Path: Prefix + "/host-checks",
 		Summary: "Every server's host checks", Tags: tags,
-		Description: "Each server's last read-only security check of its host, by server name, for the console's Security page (ADR 0109). Operators and platform viewers only.",
+		Description: "Each server's last read-only security check of its host, by server name, for the console's Security page. Operators and platform viewers only.",
 	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[[]apitypes.HostChecks], error) {
 		return reply(s.core.ListHostChecks(ctx, actor))
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "get-host-checks", Method: http.MethodGet, Path: serverPathT + "/host-checks",
 		Summary: "A server's host checks", Tags: tags,
-		Description: "The last read-only security check of the server's host (ADR 0109): SSH that takes passwords or root, ports open to the internet that Dock didn't open, Docker's API on TCP, containers holding the Docker socket, security updates and reboots waiting, automatic updates and firewalls. Each finding says what to do, findings first and worst first. Servers check about once a day. Operators and platform viewers only.",
+		Description: "The last read-only security check of the server's host: SSH that takes passwords or root, ports open to the internet that Dock didn't open, Docker's API on TCP, containers holding the Docker socket, security updates and reboots waiting, automatic updates and firewalls. Each finding says what to do, findings first and worst first. Servers check about once a day. Operators and platform viewers only.",
 	}, func(ctx context.Context, actor core.Actor, in *ServerPath) (*out[apitypes.HostChecks], error) {
 		return reply(s.core.HostChecks(ctx, actor, in.Server))
 	})
@@ -95,7 +95,7 @@ func registerServers(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "prune-server", Method: http.MethodPost, Path: serverPathT + "/prune",
 		Summary: "Prune a server's disk now", Tags: tags,
-		Description: "Frees disk on a server (ADR 0035 amendment 2), one target at a time or several. Safe ones, run without targets and by Dock itself once the disk passes prune_disk_percent: `images` (images of archived services, out of rollback windows, and Dock's replaced images), `scanner` (cut-off downloads left in the vulnerability database) and `cache` (BuildKit's cache above [retention] build_cache_keep_mb). Asked for by name: `rollbacks` (rollback images the registry has too, but the active release's and the one before), `all-cache` (all of BuildKit's cache) and `scan-db` (the whole vulnerability database, downloaded again before the next scan). Running apps and volumes are never touched. A prune that partly failed answers with what it freed and its error. 409 while the server is being pruned. Operators only.",
+		Description: "Frees disk on a server, one target at a time or several. Safe ones, run without targets and by Dock itself once the disk passes prune_disk_percent: `images` (images of archived services, out of rollback windows, and Dock's replaced images), `scanner` (cut-off downloads left in the vulnerability database) and `cache` (BuildKit's cache above [retention] build_cache_keep_mb). Asked for by name: `rollbacks` (rollback images the registry has too, but the active release's and the one before), `all-cache` (all of BuildKit's cache) and `scan-db` (the whole vulnerability database, downloaded again before the next scan). Running apps and volumes are never touched. A prune that partly failed answers with what it freed and its error. 409 while the server is being pruned. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServerPath
 		Body *apitypes.ServerPruneRequest
@@ -140,7 +140,7 @@ func registerServers(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "set-server-tunnel", Method: http.MethodPost, Path: serverPathT + "/tunnel",
 		Summary: "Have Dock run a server's Cloudflare tunnel", Tags: tags,
-		Description: "For a tunnel server, or a direct server next to its public IP (ADR 0036). create: Dock creates a tunnel in the background, routes it to the server's Caddy and has the server run it. " +
+		Description: "For a tunnel server, or a direct server next to its public IP. create: Dock creates a tunnel in the background, routes it to the server's Caddy and has the server run it. " +
 			"adopt: Dock takes over the tunnel the server runs already; its routes stay. Adding a domain from Cloudflare does this when needed. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServerPath

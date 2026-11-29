@@ -106,7 +106,7 @@ func registerProjects(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "delete-project", Method: http.MethodDelete, Path: projectPathT,
 		Summary: "Delete an archived project", Tags: tags,
-		Description: "Deletes an archived project for good (ADR 0078): its containers, networks, volumes and volume snapshots on its servers, its sites' analytics events, " +
+		Description: "Deletes an archived project for good: its containers, networks, volumes and volume snapshots on its servers, its sites' analytics events, " +
 			"and everything Dock knows of it, which frees its name and its domains. Its activity stays in the audit log; its backups stay in their restic repositories (`notes` says where). " +
 			"`confirm` is the project's name. Every server it has something on must be online. Scope: admin, unlimited; a session needs a recent sign-in.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
@@ -149,7 +149,7 @@ func registerProjects(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "delete-environment", Method: http.MethodDelete, Path: envPathT,
 		Summary: "Delete an environment", Tags: tags,
-		Description: "Deletes an environment for good (ADR 0103): its services are archived, then its containers, network, volumes and volume snapshots on its server, its sites' analytics events " +
+		Description: "Deletes an environment for good: its services are archived, then its containers, network, volumes and volume snapshots on its server, its sites' analytics events " +
 			"and everything Dock knows of it go, which frees its name and its domains. Closed previews cloned from it go too. Its activity stays in the audit log; its backups stay in their restic repositories (`notes` says where). " +
 			"`confirm` is the environment's name. Refused for the project's only environment, a preview (close it instead) and an environment with open previews. Every server it has something on must be online. " +
 			"Scope: admin, unlimited; a session needs a recent sign-in.",
@@ -296,7 +296,7 @@ func registerProjects(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "switch-references", Method: http.MethodPost, Path: servicePathT + "/switch-references",
 		Summary:     "Switch references to another service",
-		Description: "Rewrites every `${{service.KEY}}` reference to this service in the environment's variables to `${{to.KEY}}` and applies it: the services using it get config releases (ADR 0061, \"use the restored database\"). Switching back is the same call the other way. `to` must be a live service of the environment with every referenced key. Refused while the environment has other staged changes. `dry_run` only lists the services that would change. Scope: deploy.",
+		Description: "Rewrites every `${{service.KEY}}` reference to this service in the environment's variables to `${{to.KEY}}` and applies it: the services using it get config releases. Switching back is the same call the other way. `to` must be a live service of the environment with every referenced key. Refused while the environment has other staged changes. `dry_run` only lists the services that would change. Scope: deploy.",
 		Tags:        tags,
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
