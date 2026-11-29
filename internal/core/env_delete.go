@@ -55,13 +55,14 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	if req.Confirm != e.Name {
 		return apitypes.EnvironmentDeleted{}, invalid("type the environment's name, %s, to confirm deleting it and everything in it", e.Name)
 	}
+	what := "environment " + es.String()
 	d, err := c.loadDeletion(ctx, p)
 	if err != nil {
-		return apitypes.EnvironmentDeleted{}, err
+		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "reading what it has", err, "")
 	}
 	pvs, err := c.store.ListProjectPreviewEnvironments(ctx, p.ID)
 	if err != nil {
-		return apitypes.EnvironmentDeleted{}, err
+		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "reading its previews", err, "")
 	}
 	ids, open := []int64{e.ID}, 0
 	for _, pv := range pvs {
@@ -85,10 +86,10 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	if left := remainingEnvs(d.envs, pvs, e.ID); left == 0 {
 		return apitypes.EnvironmentDeleted{}, onlyEnvironment(es)
 	}
-	d = d.of("environment "+es.String(), ids)
+	d = d.of(what, ids)
 	for _, x := range d.envs {
 		if err := c.notMoving(ctx, envScope{p, x}, "delete the environment"); err != nil {
-			return apitypes.EnvironmentDeleted{}, err
+			return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "checking for moves", err, "")
 		}
 	}
 	// No backup, snapshot or restore of its services runs meanwhile.
@@ -107,7 +108,7 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	// Snapshots are read again under the claims, which no new one
 	// passes: one that finished since loadDeletion has files to remove.
 	if err := c.reloadSnapshots(ctx, &d); err != nil {
-		return apitypes.EnvironmentDeleted{}, err
+		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "reading its volume snapshots", err, "")
 	}
 	if err := c.serversOnline(ctx, a, d); err != nil {
 		return apitypes.EnvironmentDeleted{}, err
@@ -117,34 +118,35 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	// records go, and their containers stop before anything is removed.
 	notes, err := c.archiveForDelete(ctx, d)
 	if err != nil {
-		return apitypes.EnvironmentDeleted{}, err
+		// One transaction: nothing was archived.
+		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "archiving its services", err, "")
 	}
 	// A wake (or sleep) that read the services before the archive may
 	// still start (or stop) their containers: it ends before anything is
 	// removed. One starting now finds no live service to wake.
 	for _, x := range d.envs {
 		if err := c.sleepSettled(ctx, x.ID); err != nil {
-			return apitypes.EnvironmentDeleted{}, err
+			return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "waiting for a wake or sleep to end", err, leftArchived+", but nothing was removed yet; deleting again picks up where this stopped")
 		}
 	}
-	if err := c.removeProjectResources(ctx, d); err != nil {
-		return apitypes.EnvironmentDeleted{}, fmt.Errorf("%w; its services are archived but nothing was deleted from Dock yet, so deleting again picks up where this stopped", err)
+	if err := c.removeProjectResources(ctx, a, d); err != nil {
+		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "removing what it has on its servers", err, leftArchived+"; "+leftRemoving)
 	}
 	// Its servers' routes are rendered from the store again, which
 	// holds no route of an archived service: finishArchive's render may
 	// have failed, or been an earlier attempt's.
 	for _, sid := range d.servers() {
 		if err := c.applyRoutes(ctx, sid); err != nil {
-			return apitypes.EnvironmentDeleted{}, fmt.Errorf("remove the routes of %s: %w; nothing was deleted from Dock yet, so deleting again picks up where this stopped", es, err)
+			return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "removing its routes", err, leftArchived+"; "+leftRemoved)
 		}
 	}
 	notes = append(notes, c.deleteProjectAnalytics(ctx, d.sites)...)
 	gone, err := c.readDeletedAccess(ctx, d)
 	if err != nil {
-		return apitypes.EnvironmentDeleted{}, err
+		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "reading its tokens and grants", err, leftArchived+"; "+leftRemoved)
 	}
 	if err := c.deleteEnvironmentRows(ctx, es, d); err != nil {
-		return apitypes.EnvironmentDeleted{}, err
+		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "deleting its rows", err, leftArchived+"; "+leftRemoved)
 	}
 	c.afterDelete(ctx, d, gone)
 	notes = append(notes, keptBackupNotes(d.backups)...)
@@ -158,13 +160,17 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	c.kickBackups()
 	c.maybePruneRegistry()
 	out := apitypes.EnvironmentDeleted{Project: p.Name, Environment: e.Name, Services: len(d.svcs), Volumes: d.volumes(), Previews: len(ids) - 1, Notes: notes}
-	what := fmt.Sprintf("deleted environment %s for good: %s, %s and their history", e.Name, count(out.Services, "service"), count(out.Volumes, "volume"))
+	summary := fmt.Sprintf("deleted environment %s for good: %s, %s and their history", e.Name, count(out.Services, "service"), count(out.Volumes, "volume"))
 	if out.Previews > 0 {
-		what += ", with " + count(out.Previews, "closed preview")
+		summary += ", with " + count(out.Previews, "closed preview")
 	}
-	c.audit(ctx, a, "environment.delete", &p, &e, es.String(), archiveSummary(what+"; its activity stays", notes))
+	c.audit(ctx, a, "environment.delete", &p, &e, es.String(), archiveSummary(summary+"; its activity stays", notes))
 	return out, nil
 }
+
+// leftArchived is what a delete that failed after archiveForDelete
+// leaves of the environment's services, for deleteFailed.
+const leftArchived = "its services are archived and stopped"
 
 // holdEnvDelete takes the project's envDeletes hold and checks that no
 // environment of the project is moving, in one write transaction. beginMove checks the hold and

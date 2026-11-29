@@ -88,7 +88,8 @@ func TestIntegrationDeleteProject(t *testing.T) {
 
 // Deleting an environment with a running stateful service stops it and
 // leaves no container, volume or network of that environment on a real
-// Docker Engine, while the project's other environment keeps running.
+// Docker Engine, while the project's other environment keeps running what
+// was promoted from it.
 //
 // Not parallel: its archive prunes the archived image by ID on the
 // Docker daemon all harnesses share, which removes it under a parallel
@@ -109,16 +110,25 @@ func TestIntegrationDeleteEnvironment(t *testing.T) {
 		if _, err := c.CreateService(ctx, testSystem, ref.Env(), loop); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := c.AddVolume(ctx, testSystem, ref, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data"}); err != nil {
-			t.Fatal(err)
-		}
-		rel, err := c.DeployImage(ctx, testSystem, ref, apitypes.DeployImageRequest{Image: "alpine:latest"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if r := waitRelease(t, c, ref, rel.Number); r.Status != apitypes.ReleaseActive {
-			t.Fatalf("release %d of %s: %s %s", r.Number, ref, r.Status, r.Error)
-		}
+	}
+	if _, err := c.AddVolume(ctx, testSystem, db, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data"}); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := c.DeployImage(ctx, testSystem, db, apitypes.DeployImageRequest{Image: "alpine:latest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := waitRelease(t, c, db, rel.Number); r.Status != apitypes.ReleaseActive {
+		t.Fatalf("release %d of %s: %s %s", r.Number, db, r.Status, r.Error)
+	}
+	// Production runs what was promoted from staging: its release points
+	// at staging's, which go.
+	res, err := c.Promote(ctx, testSystem, project, apitypes.PromoteRequest{From: "staging", To: "production"})
+	if err != nil || len(res.Promoted) != 1 {
+		t.Fatalf("promote: %+v, %v", res, err)
+	}
+	if r := waitRelease(t, c, keep, res.Promoted[0].Release.Number); r.Status != apitypes.ReleaseActive {
+		t.Fatalf("promoted release %d: %s %s", r.Number, r.Status, r.Error)
 	}
 	ss, err := c.loadService(ctx, 1, db)
 	if err != nil {

@@ -62,11 +62,11 @@ func (c *Core) DeleteProject(ctx context.Context, a Actor, name string, req apit
 	}
 	d, err := c.loadDeletion(ctx, p)
 	if err != nil {
-		return apitypes.ProjectDeleted{}, err
+		return apitypes.ProjectDeleted{}, c.deleteFailed(d.what, "reading what it has", err, "")
 	}
 	for _, e := range d.envs {
 		if err := c.notMoving(ctx, envScope{p, e}, "delete the project"); err != nil {
-			return apitypes.ProjectDeleted{}, err
+			return apitypes.ProjectDeleted{}, c.deleteFailed(d.what, "checking for moves", err, "")
 		}
 	}
 	// No backup, snapshot or restore of its services runs meanwhile.
@@ -85,17 +85,17 @@ func (c *Core) DeleteProject(ctx context.Context, a Actor, name string, req apit
 	if err := c.serversOnline(ctx, a, d); err != nil {
 		return apitypes.ProjectDeleted{}, err
 	}
-	if err := c.removeProjectResources(ctx, d); err != nil {
-		return apitypes.ProjectDeleted{}, fmt.Errorf("%w; nothing was deleted from Dock yet, so deleting again picks up where this stopped", err)
+	if err := c.removeProjectResources(ctx, a, d); err != nil {
+		return apitypes.ProjectDeleted{}, c.deleteFailed(d.what, "removing what it has on its servers", err, "the project stays archived, and "+leftRemoving)
 	}
 	notes := c.deleteProjectAnalytics(ctx, d.sites)
 	previews := c.previewsToTell(ctx, d)
 	gone, err := c.readDeletedAccess(ctx, d)
 	if err != nil {
-		return apitypes.ProjectDeleted{}, err
+		return apitypes.ProjectDeleted{}, c.deleteFailed(d.what, "reading its tokens and grants", err, leftRemoved)
 	}
 	if err := c.deleteProjectRows(ctx, p, d); err != nil {
-		return apitypes.ProjectDeleted{}, err
+		return apitypes.ProjectDeleted{}, c.deleteFailed(d.what, "deleting its rows", err, leftRemoved)
 	}
 	c.afterDelete(ctx, d, gone)
 	notes = append(notes, keptBackupNotes(d.backups)...)
@@ -109,6 +109,35 @@ func (c *Core) DeleteProject(ctx context.Context, a Actor, name string, req apit
 	c.audit(ctx, a, "project.delete", &p, nil, p.Name, archiveSummary(fmt.Sprintf("deleted archived project %s for good: %s, %s, %s and their history; its activity stays",
 		p.Name, count(out.Environments, "environment"), count(out.Services, "service"), count(out.Volumes, "volume")), notes))
 	return out, nil
+}
+
+// What a failed delete leaves, for deleteFailed: while what is on the
+// servers goes, and once it went.
+// Snapshot rows go with their files (deleteSnapshots), so a snapshot
+// may be gone from Dock too; everything else of it is still there.
+const (
+	leftRemoving = "what was removed from its servers before this stays removed (volume snapshots from Dock too), but the rest of it is still in Dock; deleting again picks up where this stopped"
+	leftRemoved  = "its containers, networks, volumes and volume snapshots are gone from its servers, but the rest of it is still in Dock; deleting again picks up where this stopped"
+)
+
+// deleteFailed is a failed step of deleting a project or an environment
+// (what), as its caller sees it: the step, the cause, and left, what the
+// failure leaves and what to do next ("" before anything changed). A
+// coded cause (a refusal, a server gone) keeps its code, with left
+// added. Anything else is logged in full and reaches the caller as an
+// internal error with its text: it comes from the store or a server's
+// runtime and names the statement, container, network or volume that
+// failed, never a variable's value, and only an org admin deletes.
+func (c *Core) deleteFailed(what, step string, err error, left string) error {
+	if ce, ok := errors.AsType[*Error](err); ok {
+		if left == "" {
+			return err
+		}
+		return &Error{Code: ce.Code, Msg: err.Error() + "; " + left, Release: ce.Release, Refusal: ce.Refusal}
+	}
+	c.log.Error("delete failed", "what", what, "step", step, "err", err)
+	return errf(apitypes.CodeInternal, "deleting %s stopped at %s: %v; %s", what, step, err,
+		cmp.Or(left, "nothing was changed, so deleting again starts over"))
 }
 
 // deletion is what deleting a project, or some of its environments
@@ -259,59 +288,73 @@ func (c *Core) serversOnline(ctx context.Context, a Actor, d deletion) error {
 // server after another: its containers (found by label, so ones Dock lost
 // track of go too), then its environments' networks, its volumes and its
 // snapshots' files. Each is idempotent: one already gone counts as
-// removed, so a delete that failed halfway can run again.
-func (c *Core) removeProjectResources(ctx context.Context, d deletion) error {
-	p := d.project
-	pid := strconv.FormatInt(p.ID, 10)
+// removed, so a delete that failed halfway can run again. An error names
+// the server for those who see server names (a seesServers).
+func (c *Core) removeProjectResources(ctx context.Context, a Actor, d deletion) error {
 	for _, sid := range d.servers() {
 		rt := c.connected(sid)
 		if rt == nil {
 			return conflict("a server of %s went offline; delete it again once the server is back", d.what)
 		}
-		ctrs, err := rt.List(ctx)
-		if err != nil {
-			return fmt.Errorf("list the containers on a server of %s: %w", d.what, err)
-		}
-		var mine []node.Container
-		for _, ct := range ctrs {
-			if d.owns(ct.Labels) && !c.foreign(ct.Labels) {
-				mine = append(mine, ct)
+		if err := c.removeFromServer(ctx, d, sid, rt); err != nil {
+			where := "its server"
+			if s, serr := c.store.GetServer(ctx, sid); serr == nil && a.serverName(s.Name) != "" {
+				where = "server " + s.Name
 			}
+			return fmt.Errorf("on %s: %w", where, err)
 		}
-		if err := c.awaitRemovals(ctx, mine); err != nil {
-			return fmt.Errorf("wait for the containers of %s to stop: %w", d.what, err)
+	}
+	return nil
+}
+
+// removeFromServer removes what the deletion has on server sid, reached
+// through rt, for removeProjectResources.
+func (c *Core) removeFromServer(ctx context.Context, d deletion, sid int64, rt node.Runtime) error {
+	p := d.project
+	pid := strconv.FormatInt(p.ID, 10)
+	ctrs, err := rt.List(ctx)
+	if err != nil {
+		return fmt.Errorf("list the containers of %s: %w", d.what, err)
+	}
+	var mine []node.Container
+	for _, ct := range ctrs {
+		if d.owns(ct.Labels) && !c.foreign(ct.Labels) {
+			mine = append(mine, ct)
 		}
-		if err := c.removeContainers(ctx, sid, mine, node.RemoveOptions{}); err != nil {
-			return fmt.Errorf("remove the containers of %s: %w", d.what, err)
+	}
+	if err := c.awaitRemovals(ctx, mine); err != nil {
+		return fmt.Errorf("wait for the containers of %s to stop: %w", d.what, err)
+	}
+	if err := c.removeContainers(ctx, sid, mine, node.RemoveOptions{}); err != nil {
+		return fmt.Errorf("remove the containers of %s: %w", d.what, err)
+	}
+	for _, e := range d.envs {
+		if e.ServerID != sid {
+			continue
 		}
-		for _, e := range d.envs {
-			if e.ServerID != sid {
-				continue
-			}
-			es := envScope{p, e}
-			labels := node.Labels{ControlPlane: c.install, Project: pid, Environment: strconv.FormatInt(e.ID, 10)}
-			if err := rt.RemoveNetwork(ctx, networkName(es), labels); err != nil && !errors.Is(err, node.ErrNotFound) {
-				return fmt.Errorf("remove the network of %s: %w", es, err)
-			}
+		es := envScope{p, e}
+		labels := node.Labels{ControlPlane: c.install, Project: pid, Environment: strconv.FormatInt(e.ID, 10)}
+		if err := rt.RemoveNetwork(ctx, networkName(es), labels); err != nil && !errors.Is(err, node.ErrNotFound) {
+			return fmt.Errorf("remove the network of %s: %w", es, err)
 		}
-		for _, v := range d.vols {
-			ss := d.service(v.ServiceID)
-			if ss.env.ServerID != sid {
-				continue // staged ones never exist; a moved environment's old server keeps its copy (ADR 0053)
-			}
-			if err := rt.RemoveVolume(ctx, v.DockerName, c.labels(ss, 0)); err != nil && !errors.Is(err, node.ErrNotFound) {
-				return fmt.Errorf("remove volume %s of %s: %w", v.Name, ss, err)
-			}
+	}
+	for _, v := range d.vols {
+		ss := d.service(v.ServiceID)
+		if ss.env.ServerID != sid {
+			continue // staged ones never exist; a moved environment's old server keeps its copy (ADR 0053)
 		}
-		var snaps []store.VolumeSnapshot
-		for _, s := range d.snaps {
-			if s.ServerID == sid {
-				snaps = append(snaps, s)
-			}
+		if err := rt.RemoveVolume(ctx, v.DockerName, c.labels(ss, 0)); err != nil && !errors.Is(err, node.ErrNotFound) {
+			return fmt.Errorf("remove volume %s of %s: %w", v.Name, ss, err)
 		}
-		if err := c.deleteSnapshots(ctx, sid, snaps); err != nil {
-			return fmt.Errorf("delete the volume snapshots of %s: %w", d.what, err)
+	}
+	var snaps []store.VolumeSnapshot
+	for _, s := range d.snaps {
+		if s.ServerID == sid {
+			snaps = append(snaps, s)
 		}
+	}
+	if err := c.deleteSnapshots(ctx, sid, snaps); err != nil {
+		return fmt.Errorf("delete the volume snapshots of %s: %w", d.what, err)
 	}
 	return nil
 }

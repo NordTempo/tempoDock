@@ -32,6 +32,10 @@ migrates it; `stmts.go` prepares each query on first use and reuses it.
   deleted environments' sets, `project` for rows tied to the project
   itself. `TestProjectDeletesCoverForeignKeys` catches a
   missing one with a foreign key; one without needs you to remember.
+  A foreign key can also point from an environment that stays into one
+  that goes (a release promoted from staging): select the rows by that
+  key too, unlink it in `deleteUnlinks`, or say in the test's
+  `sameEnvironment` why its rows can't.
 
 ## Queries
 

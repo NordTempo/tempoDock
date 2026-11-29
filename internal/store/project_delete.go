@@ -36,9 +36,18 @@ var deleteSets = []string{
 // fails for one with a foreign key that is missing. Tables whose foreign
 // keys cascade (error issues, uptime checks, log drains, ...) are listed
 // anyway, so the list reads as the whole set.
+//
+// Deleting some environments leaves the project's others, whose rows may
+// point at rows that go: a statement selects its rows by every such
+// foreign key (`col IN {set}`), or the key goes in deleteUnlinks. The
+// test fails for a key that does neither and isn't in sameEnvironment
+// (project_delete_test.go), which lists the keys whose rows can only
+// point within their own environment.
 var projectDeletes = []rowDelete{
 	{"alerts", `service_id IN {services}`, `project_id = +?1`},
-	{"access_requests", `environment_id IN {envs}`, `project_id = +?1`},
+	// A token's requests go with it, whatever they were filed under.
+	{"access_requests", `environment_id IN {envs} OR token_id IN (SELECT id FROM tokens WHERE environment_id IN {envs})`,
+		`project_id = +?1 OR token_id IN (SELECT id FROM tokens WHERE project_id = +?1)`},
 	// Tokens limited to the project or environment: without it they could
 	// do nothing, and dropping the limit would widen them.
 	{"tokens", `environment_id IN {envs}`, `project_id = +?1`},
@@ -96,10 +105,21 @@ var projectDeletes = []rowDelete{
 	{"projects", ``, `id = +?1`},
 }
 
-// deleteStatements are projectDeletes as statements over envs, the
-// subquery of the environments that go (its parameter is ?1); whole adds
-// the project's own rows.
-func deleteStatements(envs string, whole bool) (unlink string, stmts []string) {
+// deleteUnlinks are the foreign keys whose rows stay when what they point
+// at goes, set to NULL first: a backup restored into a service of another
+// project or environment, and a release promoted from one of the deleted
+// environments' releases (`dock promote staging production`), which keeps
+// its source 'promote' and its image digest. Each is table, column and
+// the set it points into.
+var deleteUnlinks = [][3]string{
+	{"backups", "restored_to", "{services}"},
+	{"releases", "promoted_from_release_id", "{releases}"},
+}
+
+// deleteStatements are deleteUnlinks and projectDeletes as statements
+// over envs, the subquery of the environments that go (its parameter is
+// ?1); whole adds the project's own rows.
+func deleteStatements(envs string, whole bool) (unlinks, stmts []string) {
 	r := strings.NewReplacer(deleteSets...)
 	expand := func(where string) string {
 		// Sets refer to sets: replace until none is left.
@@ -118,36 +138,39 @@ func deleteStatements(envs string, whole bool) (unlink string, stmts []string) {
 		}
 		stmts = append(stmts, "DELETE FROM "+d.table+" WHERE "+expand(where))
 	}
-	return `UPDATE backups SET restored_to = NULL WHERE restored_to IN ` + expand("{services}"), stmts
+	for _, u := range deleteUnlinks {
+		unlinks = append(unlinks, "UPDATE "+u[0]+" SET "+u[1]+" = NULL WHERE "+u[1]+" IN "+expand(u[2]))
+	}
+	return unlinks, stmts
 }
 
 // DeleteProject deletes a project and every row that belongs to it
 // (projectDeletes) in one transaction, after check, which runs in it
 // first and stops the delete with an error. The statements run
 // unprepared, outside the statement cache: a delete is rare, and caching
-// its fifty statements would keep them for the daemon's life. A backup
-// restored from one of its services into another project's keeps its
-// row, unlinked.
+// its fifty statements would keep them for the daemon's life. What
+// another project keeps of it (deleteUnlinks) is unlinked.
 func (s *Store) DeleteProject(ctx context.Context, projectID int64, check func(q *Queries) error) error {
-	unlink, stmts := deleteStatements(`(SELECT id FROM environments WHERE project_id = +?1)`, true)
-	return s.deleteRows(ctx, unlink, stmts, projectID, check)
+	unlinks, stmts := deleteStatements(`(SELECT id FROM environments WHERE project_id = +?1)`, true)
+	return s.deleteRows(ctx, append(unlinks, stmts...), projectID, check)
 }
 
 // DeleteEnvironments deletes environments of one project and every row
 // that belongs to them, as DeleteProject does for a whole project; the
-// project's own rows stay.
+// project's own rows stay, and its other environments' rows that point
+// at the deleted ones are unlinked (deleteUnlinks).
 func (s *Store) DeleteEnvironments(ctx context.Context, envIDs []int64, check func(q *Queries) error) error {
 	ids, err := json.Marshal(envIDs)
 	if err != nil {
 		return err
 	}
-	unlink, stmts := deleteStatements(`(SELECT value FROM json_each(?1))`, false)
-	return s.deleteRows(ctx, unlink, stmts, string(ids), check)
+	unlinks, stmts := deleteStatements(`(SELECT value FROM json_each(?1))`, false)
+	return s.deleteRows(ctx, append(unlinks, stmts...), string(ids), check)
 }
 
-// deleteRows runs check, unlink and stmts in one transaction, each with
-// arg as ?1.
-func (s *Store) deleteRows(ctx context.Context, unlink string, stmts []string, arg any, check func(q *Queries) error) error {
+// deleteRows runs check and stmts in one transaction, each statement with
+// arg as ?1. A failed statement is named in the error.
+func (s *Store) deleteRows(ctx context.Context, stmts []string, arg any, check func(q *Queries) error) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
@@ -155,9 +178,6 @@ func (s *Store) deleteRows(ctx context.Context, unlink string, stmts []string, a
 	defer func() { _ = tx.Rollback() }()
 	if err := check(New(txStmts{tx: tx, s: s.stmts})); err != nil {
 		return err
-	}
-	if _, err := tx.ExecContext(ctx, unlink, arg); err != nil {
-		return fmt.Errorf("unlink restored backups: %w", err)
 	}
 	for _, q := range stmts {
 		if _, err := tx.ExecContext(ctx, q, arg); err != nil {
