@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -139,8 +140,15 @@ func (w *watcher) follow(ctx context.Context, rels []apitypes.Release) ([]apityp
 					io.Detail(prefix(ev.Service) + ev.BuildLog.Text)
 				}
 			case apitypes.EventReleaseEvent:
-				if _, ok := open[releaseKey{ev.Service, ev.ReleaseEvent.ReleaseNumber}]; ok {
+				k := releaseKey{ev.Service, ev.ReleaseEvent.ReleaseNumber}
+				if _, ok := open[k]; ok {
 					io.Progressf("%s%s", prefix(ev.Service), ev.ReleaseEvent.Message)
+					if !io.JSON {
+						if w.s.said == nil {
+							w.s.said = map[releaseKey]string{}
+						}
+						w.s.said[k] = ev.ReleaseEvent.Message
+					}
 				}
 			case apitypes.EventRelease:
 				k := releaseKey{ev.Service, ev.Release.Number}
@@ -196,7 +204,8 @@ func firstFailure(ctx context.Context, s *session, rels []apitypes.Release) erro
 
 // releaseFailure explains a failed or canceled release and what to do
 // next, or returns nil when r went live. A canceled one (ADR 0086) exits
-// deploy_canceled, not deploy_failed: nothing went wrong.
+// deploy_canceled, not deploy_failed: nothing went wrong. A failure whose
+// reason follow just printed leaves the reason out of the message.
 func releaseFailure(ctx context.Context, s *session, r apitypes.Release) error {
 	if r.Status != apitypes.ReleaseFailed && r.Status != apitypes.ReleaseCanceled {
 		return nil
@@ -235,10 +244,15 @@ func releaseFailure(ctx context.Context, s *session, r apitypes.Release) error {
 	if code == "" {
 		code = apitypes.CodeDeployFailed
 	}
+	msg := fmt.Sprintf("release %d of %s failed: %s", r.Number, r.Service, r.Error)
+	if r.Error != "" && strings.Contains(s.said[releaseKey{r.Service, r.Number}], r.Error) {
+		// The live progress just printed this reason; say it once.
+		msg = fmt.Sprintf("release %d of %s failed", r.Number, r.Service)
+	}
 	return &output.Error{
 		Exit:    output.ExitDeployFailed,
 		Code:    string(code),
-		Message: fmt.Sprintf("release %d of %s failed: %s", r.Number, r.Service, r.Error),
+		Message: msg,
 		Hint:    serving + " " + see,
 	}
 }

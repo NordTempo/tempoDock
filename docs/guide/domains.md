@@ -18,6 +18,9 @@ https://shop.example.com is live.
 DNS can be set before or after adding. The command waits up to
 `--timeout` (default 5 minutes; `--detach` returns at once); still waiting
 after that is not an error, the server keeps checking. Status updates live.
+A service's first domain redeploys it so its port is published; the
+command follows that release first, and when it fails, the command fails
+like a deploy (exit 6) and says why.
 
 ### Proving control
 
