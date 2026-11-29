@@ -6,7 +6,13 @@ import { type TableQuery, useCli, useDataSource, useTableRows } from "./api";
 import { isBson } from "./bson";
 import { cellInput, filterFlag, rowCount, rowKey, tableName } from "./cells";
 import { DocumentDrawer } from "./DocumentDrawer";
-import { editsReducer, noEdits, rowId, toChanges } from "./edits";
+import {
+  type EditAction,
+  editsReducer,
+  noEdits,
+  rowId,
+  toChanges,
+} from "./edits";
 import { engines } from "./engines";
 import { FilterBar } from "./FilterBar";
 import { Grid, type GridCol } from "./Grid";
@@ -59,6 +65,12 @@ export function TablesView({
   // selection; in edit mode a click is for cells and Space (or Details)
   // opens them, so the grid never narrows under a double-click.
   const [details, setDetails] = useState<number | null>(null);
+  // Stages an edit, insert, delete or restore. Open details close, so the
+  // pending changes show what was just staged.
+  const stage = (action: EditAction) => {
+    dispatch(action);
+    setDetails(null);
+  };
   const [adding, setAdding] = useState(false);
   // The new-row form, open in edit mode.
   const [addingRow, setAddingRow] = useState(false);
@@ -254,7 +266,7 @@ export function TablesView({
                   }
                   onClick={() =>
                     selectedKey &&
-                    dispatch({
+                    stage({
                       type: selectedDeleted ? "restore" : "delete",
                       key: selectedKey,
                     })
@@ -346,7 +358,7 @@ export function TablesView({
         <AddRow
           columns={(table.columns ?? []).filter((c) => !c.generated)}
           onAdd={(values) => {
-            dispatch({ type: "insert", values });
+            stage({ type: "insert", values });
             setAddingRow(false);
           }}
           onCancel={() => setAddingRow(false)}
@@ -393,9 +405,7 @@ export function TablesView({
                           data[row]?.[names.indexOf(column)] ?? null,
                         );
                         if (key && old !== undefined) {
-                          dispatch({ type: "set", key, column, old, value });
-                          // The pending changes show the edit just made.
-                          setDetails(null);
+                          stage({ type: "set", key, column, old, value });
                         }
                       }
                     : undefined
@@ -404,7 +414,7 @@ export function TablesView({
                   canEdit
                     ? (row) => {
                         const key = keyAt(row);
-                        if (key) dispatch({ type: "delete", key });
+                        if (key) stage({ type: "delete", key });
                       }
                     : undefined
                 }
