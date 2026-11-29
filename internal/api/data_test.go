@@ -255,3 +255,15 @@ func TestDataQueryNDJSON(t *testing.T) {
 		}
 	})
 }
+
+// An access request filed before an upgrade for an operation this Dock no
+// longer has says what to do instead when approved.
+func TestReplayOfARetiredOperation(t *testing.T) {
+	s := &Server{replays: map[string]func(context.Context, core.Actor, json.RawMessage) (json.RawMessage, error){}}
+	if _, err := s.replay(context.Background(), core.System, "set-environment-data-policy", nil); err == nil || !strings.Contains(err.Error(), "Data panel role") {
+		t.Errorf("retired data policy: %v", err)
+	}
+	if _, err := s.replay(context.Background(), core.System, "no-such-op", nil); err == nil || !strings.Contains(err.Error(), "reject the request") {
+		t.Errorf("unknown operation: %v", err)
+	}
+}

@@ -1,7 +1,8 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTokens } from "../../data/queries";
-import { Act, ErrorText, Page } from "../../ui/kit";
+import { until } from "../../ui/format";
+import { Act, Button, ErrorText, Page } from "../../ui/kit";
 import { orgQueries } from "../org/data";
 import { OrgSettingsBar } from "../org/SettingsBar";
 import {
@@ -30,6 +31,17 @@ const dataRoles = {
   perms: "data.",
 } as const;
 
+/** Rows shown before "Show all": the page stays light in a big org. */
+const shownRows = 200;
+
+/** Grants this page ends: those made for data access only. Full access
+ * and an org's own roles give more than that. */
+const endsHere = (g: DataGrant["grant"]) =>
+  !g.custom &&
+  (g.role.startsWith("data:") ||
+    g.role === "sensitive" ||
+    g.role === "approver");
+
 /** Whom a new grant is for, as the holder select's value: "group:Developers". */
 type Holder = `${DataGrant["holder_kind"]}:${string}`;
 
@@ -37,6 +49,8 @@ export function DataAccessPage() {
   const grants = useSuspenseQuery(accessQueries.dataGrants()).data;
   const roleName = useRoleName();
   const revoke = useRevokeGrant();
+  const [all, setAll] = useState(false);
+  const shown = all ? grants : grants.slice(0, shownRows);
   return (
     <>
       <OrgSettingsBar />
@@ -55,7 +69,7 @@ export function DataAccessPage() {
               </tr>
             </thead>
             <tbody>
-              {grants.map((g) => (
+              {shown.map((g) => (
                 <tr key={g.grant.id}>
                   <td className="py-2">
                     {g.holder_kind === "token" ? `◇ ${g.holder}` : g.holder}
@@ -79,31 +93,43 @@ export function DataAccessPage() {
                   <td className="py-2">
                     {g.approve ? "yes" : <span className="text-faint">no</span>}
                   </td>
-                  <td className="py-2 text-sec">{grantPlace(g.grant)}</td>
+                  <td className="py-2 text-sec">
+                    {grantPlace(g.grant)}
+                    {g.grant.expires_at && (
+                      <span
+                        className="text-mut"
+                        title={new Date(g.grant.expires_at).toLocaleString()}
+                      >
+                        {" "}
+                        for {until(g.grant.expires_at)}
+                      </span>
+                    )}
+                  </td>
                   <td className="py-2 text-mut" title={g.grant.role}>
                     {roleName(g.grant.role)}
                     {g.grant.via === "data policy" && " (from the old policy)"}
                   </td>
                   <td className="py-2 text-right">
-                    {/* Only a grant made for data access ends here: Full
-                        access or an org's own role gives more than that. */}
-                    {!g.grant.custom &&
-                      (g.grant.role.startsWith("data:") ||
-                        g.grant.role === "sensitive") && (
-                        <Act
-                          small
-                          cli={`dock grant revoke ${g.grant.id}`}
-                          disabled={revoke.isPending}
-                          onClick={() => revoke.mutate(g.grant.id)}
-                        >
-                          End
-                        </Act>
-                      )}
+                    {endsHere(g.grant) && (
+                      <Act
+                        small
+                        cli={`dock grant revoke ${g.grant.id}`}
+                        disabled={revoke.isPending}
+                        onClick={() => revoke.mutate(g.grant.id)}
+                      >
+                        End
+                      </Act>
+                    )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {shown.length < grants.length && (
+            <Button small className="mt-2" onClick={() => setAll(true)}>
+              Show all {grants.length}
+            </Button>
+          )}
           {grants.length === 0 && (
             <p className="py-2 text-mut">
               Nobody has access to databases' data yet.
@@ -160,7 +186,15 @@ function GiveDataAccess() {
   const grantGroup = useGrantGroup();
   const grantMember = useGrantMember();
   const grantAgent = useGrantAgent();
-  const [kind, name] = splitHolder(holder);
+  const options = new Set<string>([
+    ...groups.map((g) => `group:${g.name}`),
+    ...members.map((m) => `person:${m.email}`),
+    ...tokens.map((t) => `token:${t.name}`),
+  ]);
+  // One that left the list since (a revoked token, a removed member) is
+  // no choice: pick again.
+  const picked = options.has(holder) ? holder : "";
+  const [kind, name] = picked ? splitHolder(picked) : ["group" as const, ""];
   const action =
     kind === "group"
       ? grantGroup
@@ -179,9 +213,10 @@ function GiveDataAccess() {
         <span className="text-xs text-faint">Give data access to</span>
         <select
           className="field"
-          value={holder}
+          value={picked}
           onChange={(e) => setHolder(e.target.value as Holder)}
         >
+          {!picked && <option value="">Pick who</option>}
           <optgroup label="Groups">
             {groups.map((g) => (
               <option key={g.id} value={`group:${g.name}`}>
@@ -207,19 +242,21 @@ function GiveDataAccess() {
           )}
         </select>
       </label>
-      <GrantForm
-        key={holder}
-        cli={cli}
-        only={dataRoles}
-        pending={action.isPending}
-        error={action.error}
-        onGrant={(grant) => {
-          if (kind === "group") grantGroup.mutate({ group: name, grant });
-          else if (kind === "person")
-            grantMember.mutate({ member: name, grant });
-          else grantAgent.mutate({ token: name, grant });
-        }}
-      />
+      {picked && (
+        <GrantForm
+          key={picked}
+          cli={cli}
+          only={dataRoles}
+          pending={action.isPending}
+          error={action.error}
+          onGrant={(grant) => {
+            if (kind === "group") grantGroup.mutate({ group: name, grant });
+            else if (kind === "person")
+              grantMember.mutate({ member: name, grant });
+            else grantAgent.mutate({ token: name, grant });
+          }}
+        />
+      )}
     </section>
   );
 }

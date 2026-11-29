@@ -153,6 +153,10 @@ func TestDataAccessFromGrants(t *testing.T) {
 	if _, err := h.c.DataGrants(h.ctx, dev); CodeOf(err) != apitypes.CodeForbidden {
 		t.Errorf("a developer listed the data grants: %v", err)
 	}
+	limited := h.token(testSystem, apitypes.CreateTokenRequest{Name: "shop-admin", Scope: apitypes.ScopeAdmin, Project: "shop"})
+	if _, err := h.c.DataGrants(h.ctx, limited); CodeOf(err) != apitypes.CodeForbidden {
+		t.Errorf("a token limited to one project listed the org's data grants: %v", err)
+	}
 }
 
 // An org agent holds what its grants give, no more than its creator holds

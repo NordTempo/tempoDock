@@ -81,7 +81,7 @@ func dataHint(err error) error {
 	}
 	switch p.Status {
 	case http.StatusForbidden:
-		e.Hint = "`dock db status` shows your data access and where it comes from; someone who manages members gives more in Settings › Data access (`dock group grant <group> data:read`)."
+		e.Hint = "`dock db status` shows your data access and where it comes from; the error names the Data panel level missing, which someone who manages members gives in Settings › Data access."
 	case http.StatusServiceUnavailable:
 		e.Hint = "The database must be running and reachable: check `dock status` and `dock db status`."
 	}
@@ -1325,13 +1325,16 @@ func (g *globals) readChanges(file string) (apitypes.DataChangesetRequest, error
 // the grant to use instead.
 func newDBPolicyCmd(_ *globals) *cobra.Command {
 	return &cobra.Command{
-		Use:                "policy",
-		Short:              "Replaced by Data panel grants",
-		Hidden:             true,
-		DisableFlagParsing: true,
+		Use:    "policy",
+		Short:  "Replaced by Data panel grants",
+		Hidden: true,
+		// Whatever the old command took is accepted, so the answer is
+		// this message; global flags (--json) still parse.
+		Args:               cobra.ArbitraryArgs,
+		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: true},
 		RunE: func(*cobra.Command, []string) error {
 			return usageError("the data access policy is gone: data access is a Data panel grant like any other",
-				"Give a group, a person or a token a level where it applies, e.g. `dock group grant Developers data:read --kinds other,previews`, `dock grant kari@example.com data:write -p shop -e staging` or `dock token grant ci data:read`; add `sensitive` for sensitive columns. `dock db status` and `dock can` show what someone has and from where.")
+				"Give a group, a person or a token a level where it applies, e.g. `dock group grant Developers data:read --kinds other,previews`, `dock grant kari@example.com data:write -p shop -e staging` or `dock token grant ci data:read`; add `sensitive` for sensitive columns. Grants only add: to give less, end the wider grant first (Settings › Data access, or `dock grant revoke <id>` with the ID `dock group show` or `dock grant list` prints). `dock db status` and `dock can` show what someone has and from where.")
 		},
 	}
 }

@@ -48,11 +48,21 @@ type Server struct {
 	replays map[string]func(context.Context, core.Actor, json.RawMessage) (json.RawMessage, error)
 }
 
+// retiredOps are operations an access request filed before an upgrade
+// may name that this Dock no longer has, with what to do instead.
+var retiredOps = map[string]string{
+	// ADR 0115: data access is a grant.
+	"set-environment-data-policy": "the data access policy is gone; reject the request and give a Data panel role instead, in Settings › Data access or with `dock group grant <group> data:read -p <project> -e <environment>`",
+}
+
 // replay is the API's core.Replayer.
 func (s *Server) replay(ctx context.Context, a core.Actor, op string, args json.RawMessage) (json.RawMessage, error) {
 	run, ok := s.replays[op]
 	if !ok {
-		return nil, fmt.Errorf("API operation %q can't run again", op)
+		if instead, retired := retiredOps[op]; retired {
+			return nil, errors.New(instead)
+		}
+		return nil, fmt.Errorf("API operation %q can't run again: this Dock no longer has it, so reject the request", op)
 	}
 	return run(ctx, a, args)
 }

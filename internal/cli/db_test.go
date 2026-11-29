@@ -234,9 +234,14 @@ func TestDBApply(t *testing.T) {
 // to make instead.
 func TestDBPolicyPointsToGrants(t *testing.T) {
 	setup(t)
-	code, _, stderr := exec(t, "db", "policy", "set", "deploy.production=read")
+	code, _, stderr := exec(t, "db", "policy", "set", "deploy.production=read", "-p", "shop")
 	if code != int(output.ExitUsage) || !strings.Contains(stderr, "dock group grant Developers data:read") {
 		t.Errorf("db policy = %d %s", code, stderr)
+	}
+	// --json still parses: the answer is a JSON error.
+	code, stdout, stderr := exec(t, "db", "policy", "show", "--json")
+	if code != int(output.ExitUsage) || !strings.Contains(stdout+stderr, `"error"`) {
+		t.Errorf("db policy --json = %d %s %s", code, stdout, stderr)
 	}
 }
 

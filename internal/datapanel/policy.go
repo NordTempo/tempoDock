@@ -1,6 +1,7 @@
 package datapanel
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -12,12 +13,20 @@ import (
 // checks the level each operation needs against it.
 
 // RequireLevel checks a permission allows level, saying why not and what
-// would allow it.
+// would allow it: a grant, unless what holds it back is a rule no grant
+// lifts (a token on production, a locked environment), where a person
+// approves instead.
 func RequireLevel(perm apitypes.DataPermission, need apitypes.DataLevel, action string) error {
 	if perm.Level.Includes(need) {
 		return nil
 	}
-	return Errorf(apitypes.CodeForbidden, "%s needs Data panel %s; you have %s (%s). Someone who manages members gives it in Settings › Data access, or with `dock group grant <group> data:%s`", action, need, perm.Level, Why(perm), need)
+	next := fmt.Sprintf("Someone who manages members gives it in Settings › Data access, or with `dock group grant <group> data:%s`", need)
+	for _, s := range perm.Why {
+		if s.Source == apitypes.PermissionProduction || s.Source == apitypes.PermissionLocked {
+			next = "No grant lifts that for a token: propose the change, and someone who approves there commits it"
+		}
+	}
+	return Errorf(apitypes.CodeForbidden, "%s needs Data panel %s; you have %s (%s). %s", action, need, perm.Level, Why(perm), next)
 }
 
 // Why joins a permission's explanation into one line.

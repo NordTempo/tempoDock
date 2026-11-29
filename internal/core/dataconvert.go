@@ -40,20 +40,26 @@ func (c *Core) convertDataPolicies(ctx context.Context) error {
 		return err
 	}
 	for _, orgID := range orgs {
-		var done []string
+		// The audit event is written with the grants, so a conversion is
+		// never without its record, and a failure leaves the org pending
+		// for the next start. Nothing listens for events yet at start.
 		err := c.store.Tx(ctx, func(q *store.Queries) error {
-			var err error
-			if done, err = convertOrgData(ctx, q, orgID, platform); err != nil {
+			done, err := convertOrgData(ctx, q, orgID, platform)
+			if err != nil {
 				return err
+			}
+			if len(done) > 0 {
+				if _, err := q.AddAuditEvent(ctx, store.AddAuditEventParams{
+					OrgID: &orgID, Actor: System.Name, ActorKind: System.Kind, Action: apitypes.AuditDataPolicy, Target: "data access",
+					Summary: "data access moved from the data access policy into groups and grants: " + strings.Join(done, "; "), CreatedAt: now(),
+				}); err != nil {
+					return err
+				}
 			}
 			return q.SetOrgDataPolicyConverted(ctx, orgID)
 		})
 		if err != nil {
 			return fmt.Errorf("org %d: %w", orgID, err)
-		}
-		if len(done) > 0 {
-			c.audit(ctx, System.InOrg(orgID), apitypes.AuditDataPolicy, nil, nil, "data access",
-				"data access moved from the data access policy into groups and grants: "+strings.Join(done, "; "))
 		}
 	}
 	return nil

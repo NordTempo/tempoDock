@@ -284,9 +284,10 @@ func (c *Core) dataSources(ctx context.Context, a Actor, es envScope) ([]string,
 
 // DataGrants lists the org's grants that give access to databases' data,
 // with whom each is for, groups' first: what Settings › Data access shows
-// and changes. Four queries.
+// and changes. Four queries. The list covers the whole org, so a token
+// limited to a project or an environment can't read it.
 func (c *Core) DataGrants(ctx context.Context, a Actor) ([]apitypes.DataGrant, error) {
-	if err := a.require(apitypes.ScopeAdmin, "reading groups"); err != nil {
+	if err := a.requireUnlimited(apitypes.ScopeAdmin, "reading groups"); err != nil {
 		return nil, err
 	}
 	rows, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: a.OrgID, Now: ptr(now().Unix())})

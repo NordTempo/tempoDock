@@ -52,7 +52,14 @@ export function GrantForm({
     : allOwn;
   const projects = useProjects();
   const tree = useProjectTree();
-  const [role, setRole] = useState("");
+  const [chosen, setRole] = useState("");
+  // The role the select shows: one that left the lists since (an org's
+  // role removed elsewhere) is no choice, so nothing is granted with it.
+  const offered = new Set([
+    ...own.map((r) => r.name),
+    ...roles.flatMap((r) => (r.levels ?? []).map((l) => l.role)),
+  ]);
+  const role = offered.has(chosen) ? chosen : "";
   const [project, setProject] = useState("");
   const [environment, setEnvironment] = useState("");
   const [kinds, setKinds] = useState<Kind[]>([]);
