@@ -23,9 +23,9 @@ against main's) names it in its description with the reason.
 Checked by `make perf` ([scripts/perf](../scripts/perf)). Product targets are
 in [experience](experience.md#performance-targets); the budgets keep
 headroom below them, except idle memory: its budget (32 MB) is measured
-with Dock Analytics on and sits above the 30 MB target. Dock and tempoBase
-are measured with `GOMAXPROCS=4`, a small server, so a runner's core count
-doesn't move their memory. The daemon is measured with analytics turned
+with Dock Analytics on and sits above the 30 MB target. Dock is
+measured with `GOMAXPROCS=4`, a small server, so a runner's core count
+doesn't move its memory. The daemon is measured with analytics turned
 on.
 
 "Measured" is CI's `perf-artifacts` job on `main` at 226b1597
@@ -83,30 +83,6 @@ gives back. The budget keeps 2 MB above main's typical median; raise it
 rest, the Go heap is about 15 MB of spans for a 10 MB live heap, mostly
 Huma's schemas of the API types (validation needs them) and compiled
 regexps, and the Go runtime's own metadata is about 6 MB.
-
-### tempoBase
-
-tempoBase, the standalone Data panel server ([ADR
-0024](decisions/0024-tempobase-standalone.md)), has no runtime, statistics
-tick or event stream, so its budgets are tighter. `make perf` builds
-`bin/tempobase` and runs the checks `tempobase-binary`, `tempobase-daemon`
-and `tempobase-ui`. Measured as above (CI, 2026-11-10).
-
-| What | Budget | Measured |
-|---|---|---|
-| Binary (linux/amd64, UI embedded) | ≤ 21 MB (20 MB until database insights, ADR 0069), and baseline + 3% (`tempobase_binary_bytes`) | 18.9 MB, its UI embedded gzipped |
-| Idle memory, after start, a login and a connection list | ≤ 20 MB anonymous RSS | 10.2 MB (four SQLite connections, #285) |
-| Idle CPU | ≤ 1 clock tick in 30 s | 0 |
-| Idle wake-ups | ≤ 0.1/s | 0.03/s (Go's forced GC is ~0.01/s) |
-| API read p95 (`/me`, `/connections`), 8 clients, 50 connections and 20 users | ≤ 10 ms | 0.6 ms, 2.6 ms |
-| Postgres connections 65 s after use (`-tempobase-pg URL`, CI's `postgres:17`) | 0 | 0 (1 right after use) |
-| UI initial JS (entry + modulepreloads, gzip) | ≤ 120 KB | 116.7 KB (11 files) |
-| UI initial CSS (gzip, Dock's `index.css`) | ≤ 30 KB | 5.4 KB |
-| UI initial fonts (style G uses system fonts) | ≤ 100 KB | 0 |
-| Imports (`make tempobase-deps`, CI's lint job) | no `core`, `api`, `store`, `node`, `mcp`, `cli`, Docker, BuildKit or gRPC | passes |
-
-tempoBase runs with `GOMEMLIMIT=48MiB`, as its image and
-`deploy/tempobase/tempobase.service` set it.
 
 ### Dock Analytics' store
 
@@ -226,12 +202,11 @@ its time is the disk's fsync).
 ## Running it
 
 ```sh
-make perf                        # builds both UIs, dock, dock-analytics and tempobase, checks everything
+make perf                        # builds the UI, dock and dock-analytics, checks everything
 make perf-bench                  # only the Go benchmarks; builds nothing
 make perf-artifacts              # everything but the benchmarks (CI's perf-artifacts job)
-make perf PERF_FLAGS='-checks daemon,ui'      # only some checks: binary,cli,daemon,served-ui,ui,bench,analytics,traces,tempobase-binary,tempobase-daemon,tempobase-ui
+make perf PERF_FLAGS='-checks daemon,ui'      # only some checks: binary,cli,daemon,served-ui,ui,bench,analytics,traces
 make perf PERF_FLAGS='-skip bench'            # all but some
-make perf PERF_FLAGS='-tempobase-pg postgres://postgres:pw@127.0.0.1:5432/postgres?sslmode=disable'  # also tempoBase's Postgres idle close
 make perf PERF_FLAGS='-idle 5s'               # shorter idle windows while iterating
 make perf PERF_FLAGS='-soft-timing'           # timing budgets warn instead of failing (CI)
 make perf-baseline               # re-record binary sizes and benchmarks
@@ -239,7 +214,7 @@ go run ./scripts/perf -update-baseline -rerecord 'BenchmarkFoo$|BenchmarkBar'  #
 go test -run '^$' -bench . -benchmem ./internal/core   # one package's benchmarks
 ```
 
-Dock's daemon, the analytics and trace stores and tempoBase are checked side by
+Dock's daemon and the analytics and trace stores are checked side by
 side: start-up, seeding and anything timed run one at a time, while idle
 windows and waits overlap (an idle window counts only its own process's
 CPU, wake-ups and memory). The CLI's start-up and the benchmarks run
@@ -367,9 +342,7 @@ event driven: Docker's event stream, the in-process event bus and SSE.
   reused for 15 minutes. Nothing checks in the background.
 
 Everything periodic or retried on a timer: in the daemon (control plane
-and node), the CLI, the analytics store and the browser. tempoBase has
-only the data connection idle close and its audit prune: no statistics
-tick, no session sweeper, no changeset timer. One-shot timeouts that
+and node), the CLI, the analytics store and the browser. One-shot timeouts that
 bound a single request or call (a `context.WithTimeout`, a long poll's
 end) are not listed.
 
@@ -437,8 +410,7 @@ end) are not listed.
 | CLI update wait | `internal/cli/update.go` | 2 s | `dock update apply` waits for an update | one GET |
 | CLI backup and snapshot wait | `internal/cli/backup.go`, `snapshots.go` | 2 s | `dock backup run`/`restore`/`check` (or `run --control-plane`) or `dock volume snapshot` / `snapshot restore` waits for a run | one GET |
 | CLI long polls | `internal/cli/login_browser.go`, `request.go` | one request held up to 30 s by the server, then the next; 2 s after a lost connection (login) | `dock login` waits for the browser, or `dock request wait` for a decision | one request per 30 s; the server answers at once on the event, nothing polls inside it |
-| Data connection idle close | `internal/data/conncache` (every engine) | once, 60 s after last use | a database connection is open (Dock and tempoBase) | one timer per connection |
-| tempoBase audit prune | `internal/tempobase` | at most hourly, inline when an event is written; no timer | something is being audited | one indexed delete of events past `audit_retention_days`, at most 1000 |
+| Data connection idle close | `internal/data/conncache` (every engine) | once, 60 s after last use | a database connection is open | one timer per connection |
 | Git push retry | `internal/core/git.go` | once, 10 s | a queued push waits for a busy upload slot (ADR 0018) | one timer, then one worker step |
 | Loop restart after a panic | `internal/core/caught.go` (`goLoop`) | once, 1 s doubling to 1 min | a background loop (domain checks, uptime scheduling) ended in a panic and waits to be started again | one timer; none while the loop runs |
 | Health follow (browser) | `web/src/features/data/HealthView.tsx` | 5 s | a person turned on Follow in the Data panel's Health tab, Sessions view, and the page is visible; it stops after 10 minutes or on leaving the view (ADR 0069) | one insights request: a few catalog queries on the database as `dock_monitor`, 2 to 16 ms each; nothing in the daemon between requests |

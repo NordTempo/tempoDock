@@ -61,6 +61,3 @@ nothing, and a connection opened after it makes SQLite's `-wal` and
 Tests open a migrated database with `storetest.Open(t, path)`: it
 migrates once per test binary and copies the result, which is far faster
 than `store.Open` on an empty file (seconds under `-race`).
-
-`internal/tempobase/tbstore` is tempoBase's store and follows the same
-rules (`go generate ./internal/tempobase/tbstore`).

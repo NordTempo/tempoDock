@@ -45,9 +45,9 @@ func (e *Engine) Setup(ctx context.Context, t data.Target, owner, reader, writer
 	if err != nil {
 		return info, err
 	}
-	for _, sql := range grantsSQL(e.roles, dbs) {
+	for _, sql := range grantsSQL(dbs) {
 		if err := c.exec(ctx, sql); err != nil {
-			return info, fmt.Errorf("grant %s and %s their privileges as %s: %w", e.roles.Reader, e.roles.Writer, owner.User, err)
+			return info, fmt.Errorf("grant %s and %s their privileges as %s: %w", data.RoleReader, data.RoleWriter, owner.User, err)
 		}
 	}
 	e.Forget(t.ServiceID)
@@ -90,13 +90,13 @@ func userDatabases(ctx context.Context, c *conn, database string) ([]string, err
 // later, so an app migrating as the owner needs no sync. Neither gets
 // anything on mysql.* (password hashes), nor EXECUTE (stored functions
 // that could change session state), nor FILE (INTO OUTFILE, LOAD_FILE).
-func grantsSQL(roles data.Roles, dbs []string) []string {
+func grantsSQL(dbs []string) []string {
 	var out []string
 	for _, db := range dbs {
 		q := quoteIdent(db) + ".*"
 		out = append(out,
-			"GRANT SELECT, SHOW VIEW ON "+q+" TO "+user(roles.Reader),
-			"GRANT SELECT, INSERT, UPDATE, DELETE ON "+q+" TO "+user(roles.Writer))
+			"GRANT SELECT, SHOW VIEW ON "+q+" TO "+user(data.RoleReader),
+			"GRANT SELECT, INSERT, UPDATE, DELETE ON "+q+" TO "+user(data.RoleWriter))
 	}
 	return out
 }
@@ -121,14 +121,14 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 		return "", fmt.Errorf("read schema: %w", err)
 	}
 	schema := markSensitive(cat, sensitive)
-	stmts := grantsSQL(e.roles, dbs)
+	stmts := grantsSQL(dbs)
 	if t.ReaderMasked.User != "" {
-		stmts = append(stmts, "REVOKE ALL PRIVILEGES, GRANT OPTION FROM "+user(e.roles.ReaderMasked))
-		stmts = append(stmts, maskedGrantsSQL(e.roles, schema.Tables)...)
+		stmts = append(stmts, "REVOKE ALL PRIVILEGES, GRANT OPTION FROM "+user(data.RoleReaderMasked))
+		stmts = append(stmts, maskedGrantsSQL(schema.Tables)...)
 	}
 	for _, sql := range stmts {
 		if err := c.exec(ctx, sql); err != nil {
-			return "", fmt.Errorf("grant %s, %s and %s their privileges as %s: %w", e.roles.Reader, e.roles.Writer, e.roles.ReaderMasked, owner.User, err)
+			return "", fmt.Errorf("grant %s, %s and %s their privileges as %s: %w", data.RoleReader, data.RoleWriter, data.RoleReaderMasked, owner.User, err)
 		}
 	}
 	e.mu.Lock()
@@ -144,7 +144,7 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 // table when nothing in it is sensitive, else its other columns (none
 // left: nothing). Revoked first, so marks taken away take effect. While
 // any column is sensitive it gets no views (maskedViews).
-func maskedGrantsSQL(roles data.Roles, tables []apitypes.DataTable) []string {
+func maskedGrantsSQL(tables []apitypes.DataTable) []string {
 	views := maskedViews(tables)
 	var out []string
 	for _, tb := range tables {
@@ -163,9 +163,9 @@ func maskedGrantsSQL(roles data.Roles, tables []apitypes.DataTable) []string {
 		}
 		switch {
 		case !masked:
-			out = append(out, "GRANT SELECT ON "+target+" TO "+user(roles.ReaderMasked))
+			out = append(out, "GRANT SELECT ON "+target+" TO "+user(data.RoleReaderMasked))
 		case len(cols) > 0:
-			out = append(out, "GRANT SELECT ("+strings.Join(cols, ", ")+") ON "+target+" TO "+user(roles.ReaderMasked))
+			out = append(out, "GRANT SELECT ("+strings.Join(cols, ", ")+") ON "+target+" TO "+user(data.RoleReaderMasked))
 		}
 	}
 	return out

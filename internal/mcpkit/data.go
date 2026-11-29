@@ -9,8 +9,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 )
 
-// Data tools (ADR 0016, 0024): the database panel for agents, the same in
-// Dock and tempoBase. The host's operations check the data access policy
+// Data tools (ADR 0016): the database panel for agents. The host's
+// operations check the data access policy
 // on every call and audit queries, browsing and changesets; these tools
 // add tighter caps, since results go into a model's context.
 
@@ -85,8 +85,8 @@ func capRows(rows []apitypes.DataRow) ([]apitypes.DataRow, bool) {
 
 // DataTools registers the data tools (data_status, data_schema,
 // data_rows, data_query, data_insights, data_cancel, propose_data_changes) over a host's panel
-// operations. L is the host's locator input (Dock's service, tempoBase's
-// connection), whose properties every data tool takes; locate resolves it
+// operations. L is the host's locator input (Dock's service), whose
+// properties every data tool takes; locate resolves it
 // to the host's database reference for the caller, and name says how
 // messages name that database.
 func DataTools[A, R, L any](s *Server[A], ops datapanel.Ops[A, R], locate func(*Call[A], L) (R, error), name func(R) string) {

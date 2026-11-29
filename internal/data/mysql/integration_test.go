@@ -83,7 +83,7 @@ var seedSQL = []string{
 func seed(t data.Target) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	e := New(Options{})
+	e := New()
 	defer e.Close()
 	c, _, err := e.ownerConn(ctx, t, owner)
 	if err != nil {
@@ -124,7 +124,7 @@ func target(s *mysqltest.Server, id int64) data.Target {
 func each(t *testing.T, fn func(t *testing.T, e *Engine, tg data.Target)) {
 	for i, s := range servers {
 		t.Run(s.Image, func(t *testing.T) {
-			e := New(Options{})
+			e := New()
 			t.Cleanup(e.Close)
 			fn(t, e, target(s, int64(i+1)))
 		})

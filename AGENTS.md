@@ -72,7 +72,6 @@ Go version: `go.mod`. Node 24, pnpm. Run `make lint`, `go vet ./...`,
 
 ```
 cmd/dock/              entry point
-cmd/tempobase/         tempoBase's entry point (ADR 0024)
 cmd/dock-analytics/    the analytics store (ADR 0037): its own Go module with
                        CGO and DuckDB, run as a container; dock never links it
 cmd/dock-probe/        health probe run inside app containers (ADR 0043)
@@ -90,11 +89,10 @@ internal/store/        SQLite: migrations/*.sql, queries/*.sql, sqlc output
                        (*.sql.go); storetest opens migrated test databases
 internal/node/         runtime interface; docker/, build/, caddy/, remote/, fake/
 internal/cli/          Cobra commands, human and --json output
-internal/datapanel/    the Data panel's rules, shared by core and tempoBase
+internal/datapanel/    the Data panel's rules, which core hosts
 internal/data/         database engines for the panel (data/pg), one connection
                        cache for all of them (data/conncache)
-internal/tempobase/    tempoBase's server: App, tbhttp, tbstore, tbmcp
-internal/httpkit/      HTTP plumbing shared by both servers; mcpkit the same for MCP
+internal/httpkit/      HTTP plumbing for the API; mcpkit the same for MCP
 internal/analytics/    Dock Analytics' events, store interface and client;
                        standard library only (make analytics-deps)
 internal/registry/     the platform image registry next to the control plane;
@@ -118,9 +116,9 @@ internal/compose/      Docker Compose to project file (`dock import compose`)
 internal/cron/         cron expressions for scheduled jobs (ADR 0054)
 internal/runframe/     stream framing for `dock run` (ADR 0048)
 internal/version/      the build version (-ldflags)
-web/                   React + Vite + Tailwind + TanStack Router/Query; web/tempobase
+web/                   React + Vite + Tailwind + TanStack Router/Query
 site/                  the landing page (Astro, static), deployed on Dock
-deploy/                install.sh, systemd units, analytics and tempoBase packaging
+deploy/                install.sh, systemd units, analytics and demo packaging
 dev/                   config for `make dev` (state in .data/)
 scripts/               perf/ (the `make perf` checker and baseline), ci/, release/
 docs/                  design docs and the user guide; decisions/ holds the ADRs
@@ -129,7 +127,7 @@ e2e/                   scenarios against a live server, and the nightly run (e2e
 
 Some directories have their own AGENTS.md with the rules for working
 there: `internal/core`, `internal/store`, `internal/node`, `internal/cli`,
-`internal/tempobase`, `web` and `site`. Read the one for the directory you change.
+`web` and `site`. Read the one for the directory you change.
 
 - `core` depends on `store` and the `node.Runtime` interface, never on
   Docker or HTTP. Every core operation takes the calling `Actor` and checks
@@ -171,7 +169,7 @@ there: `internal/core`, `internal/store`, `internal/node`, `internal/cli`,
   splitting); data access in `web/src/data` (queries, mutations, live
   events); features in `web/src/features`.
 - UI: follow `docs/design/README.md`, the T3 style: style A for the app,
-  style G for the data panel and tempoBase, with the mockups in
+  style G for the data panel, with the mockups in
   `docs/design/t3-style/`. Dark near-black backgrounds, information
   dense, no decorative chrome, no em dashes in copy.
 

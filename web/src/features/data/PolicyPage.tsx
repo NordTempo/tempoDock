@@ -14,7 +14,7 @@ import { PolicyEditor } from "./PolicyEditor";
 import { kindNames, kinds } from "./policy";
 
 /**
- * The rules editor is the data panel's (style G, shared with tempoBase).
+ * The rules editor is the data panel's (style G).
  * On the org's settings page its tokens take style A's values, so it reads as
  * part of the app: the app's fonts, a black page, a white primary,
  * the table on the page under a hairline.

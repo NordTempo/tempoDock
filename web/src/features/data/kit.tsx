@@ -2,8 +2,7 @@ import { type ComponentProps, type ReactNode, useState } from "react";
 import { CliHint } from "../../ui/CliHint";
 import "./g.css";
 
-// Style G's small parts (./g.css), for the data panel in Dock and for
-// tempoBase, which shares nothing else of Dock's UI kit.
+// Style G's small parts (./g.css), for the data panel in Dock.
 
 type BtnProps = ComponentProps<"button"> & {
   primary?: boolean;
@@ -39,7 +38,7 @@ export function Btn({
 
 /**
  * An action button with its `dock` CLI equivalent shown on hover; a plain
- * button where the host has no CLI (tempoBase).
+ * button without one.
  */
 export function Act({ cli, ...props }: BtnProps & { cli?: string }) {
   if (cli === undefined) return <Btn {...props} />;

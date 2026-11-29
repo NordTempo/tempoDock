@@ -11,7 +11,8 @@ const kindMark: Partial<Record<DataTable["kind"], string>> = {
 
 /**
  * The table list: tables grouped by schema with row counts, and a filter
- * (`/`). In the panel's left column in Dock, in the sidebar in tempoBase. `selected` and `onSelect` use "schema.name".
+ * (`/`), in the panel's left column. `selected` and `onSelect` use
+ * "schema.name".
  */
 export function TableList({
   noun = "table",

@@ -10,8 +10,7 @@ import { type NoticeTone, notify } from "../ui/notice";
 // Every call that changes something goes through useAction (Biome refuses
 // useMutation elsewhere), or settling for one that isn't a mutation. It
 // names the cache subtrees the call changes, refetched once it ends; live
-// events (./live.ts) refetch the same subtrees on other pages. Nothing
-// here is Dock-specific: the data panel, shared with tempoBase, uses it.
+// events (./live.ts) refetch the same subtrees on other pages.
 
 // The subtrees of calls still waiting for their answer. Every mutation is
 // audited and the server publishes the audit event before it answers, so

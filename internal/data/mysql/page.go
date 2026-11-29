@@ -196,7 +196,7 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 	if err != nil {
 		return apitypes.DataPage{}, err
 	}
-	comment := actorComment(e.app, c.Actor)
+	comment := actorComment(data.AppName, c.Actor)
 	page, err := runPage(ctx, cn.Conn, comment, plan)
 	if err != nil {
 		return page, err
@@ -614,7 +614,7 @@ func (e *Engine) References(ctx context.Context, t data.Target, c data.Call, req
 			fks = append(fks, in)
 		}
 	}
-	comment := actorComment(e.app, c.Actor)
+	comment := actorComment(data.AppName, c.Actor)
 	values, err := referencedValues(ctx, cn.Conn, comment, tm, req.Key, fks)
 	if err != nil {
 		return nil, err

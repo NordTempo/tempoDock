@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Builds every release artifact into dist/ from the built UIs (web/dist and
-# web/tempobase/dist):
+# Builds every release artifact into dist/ from the built UI (web/dist):
 #
 #   dock-linux-{amd64,arm64}            server binary with the UI, dock-probe and dock-sync embedded
 #   dock-cli-{darwin,linux}-{arm64,amd64}  CLI only (-tags dockcli)
@@ -10,13 +9,10 @@
 #   install.sh                          deploy/install.sh on its own, for `curl | sudo bash`:
 #                                       it fetches and checks the rest of its release
 #   install-cli.sh                      CLI installer for laptops and CI
-#   tempobase-linux-{amd64,arm64}       tempoBase with its UI embedded (ADR 0024);
-#                                       the release workflow builds its image from them
-#   tempobase-darwin-arm64              tempoBase for local trials on a Mac
 #   SHA256SUMS                          checksums of all of the above
 #
 # Run it through `make release-local VERSION=v0.0.0-dev`, which builds the
-# UIs first; the release workflow (.github/workflows/release.yml) runs the
+# UI first; the release workflow (.github/workflows/release.yml) runs the
 # same target and uploads dist/. Builds are reproducible: the same commit
 # and toolchain give the same bytes. Needs GNU tar.
 set -euo pipefail
@@ -24,12 +20,6 @@ set -euo pipefail
 version="${1:?usage: scripts/release/build.sh VERSION}"
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 [[ -f web/dist/index.html ]] || { echo "error: build the UI first (make web)" >&2; exit 1; }
-# tempoBase ships once cmd/tempobase exists; then its UI must be built too.
-tempobase=false
-if [[ -d cmd/tempobase ]]; then
-  tempobase=true
-  [[ -f web/tempobase/dist/index.html ]] || { echo "error: build tempoBase's UI first (make web)" >&2; exit 1; }
-fi
 
 # The commit's time, so the tarball is the same on every build.
 SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
@@ -39,10 +29,10 @@ ldflags="-s -w -buildid= -X github.com/NordTempo/tempoDock/internal/version.Vers
 rm -rf dist
 mkdir dist
 
-# build NAME GOOS GOARCH [TAGS] [PKG] builds PKG (./cmd/dock) into dist/NAME.
+# build NAME GOOS GOARCH [TAGS] builds ./cmd/dock into dist/NAME.
 build() {
   echo "dist/$1"
-  GOOS="$2" GOARCH="$3" go build -trimpath -tags "${4:-}" -ldflags "$ldflags" -o "dist/$1" "${5:-./cmd/dock}"
+  GOOS="$2" GOARCH="$3" go build -trimpath -tags "${4:-}" -ldflags "$ldflags" -o "dist/$1" ./cmd/dock
 }
 # dock embeds dock-probe (ADR 0043) and dock-sync (ADR 0063) from
 # internal/node/probe for its own architecture: build them right before
@@ -68,17 +58,12 @@ done
 for platform in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
   build "dock-cli-${platform%/*}-${platform#*/}" "${platform%/*}" "${platform#*/}" dockcli
 done
-if $tempobase; then
-  for platform in linux/amd64 linux/arm64 darwin/arm64; do
-    build "tempobase-${platform%/*}-${platform#*/}" "${platform%/*}" "${platform#*/}" "" ./cmd/tempobase
-  done
-fi
 
 echo "dist/dock-install-$version.tar.gz"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage" "$probe.gz" "$sync.gz"' EXIT
 cp -R deploy "$stage/deploy"
-rm -rf "$stage/deploy/tempobase" "$stage/deploy/demo" # tempoBase's and the demo's images, not Dock's install
+rm -rf "$stage/deploy/demo" # the demo's image, not Dock's install
 # install.sh downloads this version when DOCK_BINARY isn't given.
 printf '%s\n' "$version" > "$stage/deploy/VERSION"
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \

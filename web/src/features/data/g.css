@@ -1,6 +1,6 @@
 /*
- * Style G (docs/design/README.md, mockups G1 to G9): the data panel in Dock
- * and all of tempoBase. Everything is scoped to `.g`, so Dock's own theme
+ * Style G (docs/design/README.md, mockups G1 to G9): the data panel in
+ * Dock. Everything is scoped to `.g`, so Dock's own theme
  * (style A, src/index.css) is untouched. Components use the tokens below
  * through Tailwind's variable shorthand (`text-(--g-mut)`) or the classes
  * here. In the components layer: beats Dock's base styles, loses to

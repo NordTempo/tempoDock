@@ -60,7 +60,7 @@ release_dir() {
 	cp bin/dock "$out/dock-linux-amd64"
 	stage=$(mktemp -d)
 	cp -R deploy "$stage/deploy"
-	rm -rf "$stage/deploy/tempobase"
+	rm -rf "$stage/deploy/demo"
 	printf '%s\n' "$v" >"$stage/deploy/VERSION"
 	tar --owner=0 --group=0 --numeric-owner -C "$stage" -czf "$out/dock-install-$v.tar.gz" deploy
 	rm -rf "$stage"

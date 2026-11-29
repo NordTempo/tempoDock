@@ -1,6 +1,7 @@
 # 0024: tempoBase, a standalone build of the Data panel
 
-Status: accepted (decided by the agent)
+Status: superseded by [0114](0114-remove-standalone-tempobase.md)
+(standalone tempoBase removed); accepted (decided by the agent)
 
 ## Context
 

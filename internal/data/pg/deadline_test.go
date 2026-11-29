@@ -52,7 +52,7 @@ func silentServer(t *testing.T) (dial func(context.Context) (net.Conn, error)) {
 // answering, and gives its connection's place in the cache back: on a
 // cached connection (Status, Schema) and on the owner's (Check).
 func TestCallsEndWhenTheServerStopsAnswering(t *testing.T) {
-	e := New(Options{})
+	e := New()
 	defer e.Close()
 	e.callTimeout = 200 * time.Millisecond
 	login := data.Credentials{User: "dock_reader", Password: "pw"}

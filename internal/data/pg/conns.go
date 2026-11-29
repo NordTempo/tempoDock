@@ -163,9 +163,8 @@ func credentials(t data.Target, role data.Role) (data.Credentials, error) {
 	return cred, nil
 }
 
-// connect opens one connection to t through t.Dial, with TLS when t.TLS
-// is set (falling back to plaintext with t.TLSOptional). Nothing comes
-// from the environment (PG* variables): host, TLS, timeouts and session
+// connect opens one connection to t through t.Dial, without TLS (a
+// private network). Nothing comes from the environment (PG* variables): host, TLS, timeouts and session
 // settings are fixed here. Results come back in text format, so the
 // session settings pin the text output that apitypes.DataRow promises
 // (ISO dates in UTC, hex bytea).
@@ -176,18 +175,12 @@ func (e *Engine) connect(ctx context.Context, t data.Target, cred data.Credentia
 	}
 	cfg.User, cfg.Password, cfg.Database = cred.User, cred.Password, t.Database
 	cfg.TLSConfig, cfg.Fallbacks, cfg.ValidateConnect, cfg.AfterConnect = nil, nil, nil, nil
-	if t.TLS != nil {
-		cfg.TLSConfig = t.TLS
-		if t.TLSOptional {
-			cfg.Fallbacks = []*pgconn.FallbackConfig{{Host: cfg.Host, Port: cfg.Port}}
-		}
-	}
 	cfg.ConnectTimeout = connectTimeout
 	dial := t.Dial
 	cfg.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }
 	cfg.LookupFunc = func(_ context.Context, host string) ([]string, error) { return []string{host}, nil }
 	cfg.RuntimeParams = map[string]string{
-		"application_name": e.app,
+		"application_name": data.AppName,
 		"DateStyle":        "ISO, MDY",
 		"IntervalStyle":    "postgres",
 		"TimeZone":         "UTC",
@@ -274,7 +267,7 @@ func (e *Engine) readLocked(ctx context.Context, t data.Target, role data.Role, 
 		return err
 	}
 	defer e.release(cn)
-	if err := simpleExec(ctx, cn.Conn, beginSQL(true, timeout, lock, 0, appName(e.app, c.Actor))); err != nil {
+	if err := simpleExec(ctx, cn.Conn, beginSQL(true, timeout, lock, 0, appName(data.AppName, c.Actor))); err != nil {
 		cn.Broken = true
 		return dbError(err)
 	}

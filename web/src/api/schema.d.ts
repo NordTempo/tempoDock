@@ -9139,17 +9139,16 @@ export interface components {
             subject?: "role:read" | "role:deploy" | "tokens";
         };
         DataPolicy: {
-            connection?: string;
             effective: components["schemas"]["DataPolicyRule"][] | null;
             environment?: string;
             project?: string;
             rules: components["schemas"]["DataPolicyRule"][] | null;
             /** @enum {string} */
-            scope: "default" | "project" | "environment" | "connection";
+            scope: "default" | "project" | "environment";
         };
         DataPolicyRule: {
             /** @enum {string} */
-            readonly from?: "built_in" | "platform" | "default" | "project" | "environment" | "connection";
+            readonly from?: "built_in" | "platform" | "default" | "project" | "environment";
             /** @enum {string} */
             kind: "production" | "non_production";
             /** @enum {string} */

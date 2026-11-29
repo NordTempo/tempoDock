@@ -203,8 +203,7 @@ const (
 )
 
 // DataPolicyScope is where a data policy is set. The most specific one
-// wins per subject and environment kind: environment (tempoBase:
-// connection), then project, then default, then the built-in defaults.
+// wins per subject and environment kind: environment, then project, then default, then the built-in defaults.
 type DataPolicyScope string
 
 // Data policy scopes.
@@ -213,9 +212,6 @@ const (
 	PolicyDefault     DataPolicyScope = "default"
 	PolicyProject     DataPolicyScope = "project"
 	PolicyEnvironment DataPolicyScope = "environment"
-	// PolicyConnection is tempoBase's per-connection scope (ADR 0024);
-	// Dock never uses it.
-	PolicyConnection DataPolicyScope = "connection"
 	// PolicyPlatform: the platform's default (ADR 0062), set by
 	// operators, in place of the built-in one.
 	PolicyPlatform DataPolicyScope = "platform"
@@ -234,17 +230,14 @@ type DataPolicyRule struct {
 	Sensitive DataSensitivity `json:"sensitive" enum:"masked,visible"`
 	// From says which policy the rule comes from. Only set in
 	// DataPolicy.Effective.
-	From DataPolicyScope `json:"from,omitempty" enum:"built_in,platform,default,project,environment,connection" readOnly:"true"`
+	From DataPolicyScope `json:"from,omitempty" enum:"built_in,platform,default,project,environment" readOnly:"true"`
 }
 
 // DataPolicy is the data access policy at one scope.
 type DataPolicy struct {
-	Scope       DataPolicyScope `json:"scope" enum:"default,project,environment,connection"`
+	Scope       DataPolicyScope `json:"scope" enum:"default,project,environment"`
 	Project     string          `json:"project,omitempty"`
 	Environment string          `json:"environment,omitempty"`
-	// Connection names tempoBase's connection for scope connection; Dock
-	// never sets it.
-	Connection string `json:"connection,omitempty"`
 	// Rules are the rules set at this scope; anything not covered is
 	// inherited.
 	Rules []DataPolicyRule `json:"rules"`

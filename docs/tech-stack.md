@@ -17,7 +17,7 @@ decision records.
 | Service config | Platform DB, plus optional `dock.toml` in the repo; whole projects as TOML project files | [0007](decisions/0007-config-db-plus-repo-file.md), [0049](decisions/0049-apply-and-compose-import.md) |
 | Tenancy | Organizations with members and roles, platform operators, internal node boundary | [0008](decisions/0008-keep-doors-open.md), [0027](decisions/0027-organizations.md) |
 | Agents | MCP endpoint over core (official Go SDK) | [0017](decisions/0017-mcp-endpoint.md) |
-| Data panel | Postgres (pgx), MySQL/MariaDB, Redis/Valkey and MongoDB; the standalone tempoBase binary for Postgres | [0016](decisions/0016-database-panel.md), [0072](decisions/0072-mysql-and-redis-in-the-data-panel.md), [0110](decisions/0110-mongodb.md), [0024](decisions/0024-tempobase-standalone.md) |
+| Data panel | Postgres (pgx), MySQL/MariaDB, Redis/Valkey and MongoDB, inside Dock | [0016](decisions/0016-database-panel.md), [0072](decisions/0072-mysql-and-redis-in-the-data-panel.md), [0110](decisions/0110-mongodb.md), [0114](decisions/0114-remove-standalone-tempobase.md) |
 | Web analytics | DuckDB in its own binary and container (`dock-analytics`, CGO), never linked into `dock` | [0037](decisions/0037-analytics.md) |
 | Image registry | CNCF Distribution (`registry:3`) next to the control plane, on disk or S3-compatible storage | [0014](decisions/0014-node-protocol.md), [0034](decisions/0034-registry-object-storage.md) |
 | Backups | restic in job containers, to the server or a storage connection | [0019](decisions/0019-templates-and-backups.md), [0039](decisions/0039-backups-on-storage-connections.md) |

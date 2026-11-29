@@ -1,8 +1,7 @@
 import type { DataPanelView } from "./DataPanel";
 import type { DataFilter, DataInsightView } from "./types";
 
-// The panel's view in a route's search params, shared by Dock's Data tab
-// and tempoBase's connection page:
+// The panel's view in the Data tab's search params:
 // ?tab=sql&table=public.orders&order=-total&filter=[...], ?tab=health&insight=queries,
 // and for Redis ?db=0&match=user:*&type=hash&key=user:1
 

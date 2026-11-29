@@ -15,9 +15,9 @@ import type {
   DataSubject,
 } from "./types";
 
-// One scope's data access rules (ADR 0016 section 4), shared by Dock's
-// policy page (default, project, environment) and tempoBase's (default,
-// connection). Style G: render inside a `.g` element.
+// One scope's data access rules (ADR 0016 section 4) on Dock's policy
+// page (default, project, environment). Style G: render inside a `.g`
+// element.
 
 /**
  * A policy at one scope: its rules and the effective ones, each saying
@@ -269,25 +269,4 @@ function resultText(
     case "write":
       return `can read and write, ${rows}`;
   }
-}
-
-/** What the levels and sensitive settings mean, behind a disclosure (tempoBase). */
-export function PolicyLegend() {
-  return (
-    <details className="text-(--g-dim)">
-      <summary className="w-fit cursor-pointer">What the levels mean</summary>
-      <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-0.5">
-        {levels.map((l) => (
-          <div key={l} className="contents">
-            <dt className="font-mono text-(--g-text)">{l}</dt>
-            <dd>{levelNotes[l]}</dd>
-          </div>
-        ))}
-        <dt className="font-mono text-(--g-text)">masked</dt>
-        <dd>sensitive columns are never shown</dd>
-        <dt className="font-mono text-(--g-text)">visible</dt>
-        <dd>sensitive columns show after an audited reveal</dd>
-      </dl>
-    </details>
-  );
 }

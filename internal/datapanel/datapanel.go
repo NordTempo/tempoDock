@@ -1,9 +1,7 @@
-// Package datapanel is the database panel's logic without a host (ADR
-// 0024): the data access policy, setup of the panel's roles, grants
-// syncs, sealed page cursors, reveals, changesets and the audit of data
-// actions. Two hosts embed it: Tempo Dock (internal/core, where a
-// database is a service) and tempoBase (internal/tempobase, where it is a
-// saved connection).
+// Package datapanel is the database panel's logic without a host: the
+// data access policy, setup of the panel's roles, grants syncs, sealed
+// page cursors, reveals, changesets and the audit of data actions. Tempo
+// Dock's core (internal/core, where a database is a service) is its host.
 //
 // A host resolves a request to a Database (it checks the caller may see
 // it and decides their permission with Decide), then calls the Panel.
@@ -11,13 +9,12 @@
 // state through the Host: setup records, sensitive columns, saved
 // queries, changesets and audit events live in the host's store.
 //
-// The package must not import a host's packages (core, api, store, node,
-// tempobase): tempoBase's binary links it without Dock's daemon.
+// The package must not import its host's packages (core, api, store,
+// node): core depends on it.
 package datapanel
 
 import (
 	"context"
-	"crypto/tls"
 	"log/slog"
 	"net"
 	"strconv"
@@ -30,7 +27,7 @@ import (
 
 // Actor is the caller as the panel sees it: a name for the audit log and
 // application_name, and IDs that key cursors, throttles and authorship.
-// Hosts convert their own actor (core.Actor, tempobase.Actor) to it.
+// The host converts its own actor (core.Actor) to it.
 type Actor struct {
 	// Kind is "user", "token" or "system".
 	Kind string
@@ -44,19 +41,19 @@ type Actor struct {
 
 // Database is one database resolved for one call: the host has checked
 // the caller may see it and decided their permission. D is the host's
-// own handle (Dock: the service with its project and environment;
-// tempoBase: the connection row), passed back to the Host untouched.
+// own handle (Dock: the service with its project and environment),
+// passed back to the Host untouched.
 type Database[D any] struct {
-	// ID is the host's stable ID for the database (service ID, connection
-	// ID). It keys the engine's connections and schema cache, sealed
-	// cursors, the browse throttle and every Host store call.
+	// ID is the host's stable ID for the database (the service's ID). It
+	// keys the engine's connections and schema cache, sealed cursors, the
+	// browse throttle and every Host store call.
 	ID int64
-	// Name is how messages name it: "shop/staging/postgres", "orders".
+	// Name is how messages name it: "shop/staging/postgres".
 	Name       string
 	Engine     apitypes.DataEngine
 	DetectedBy apitypes.DataDetection
 	// ConfirmName is what a production commit must confirm with: the
-	// environment's name in Dock, the connection's name in tempoBase.
+	// environment's name in Dock.
 	ConfirmName string
 	// Perm is the caller's permission here, from Decide.
 	Perm apitypes.DataPermission
@@ -66,16 +63,8 @@ type Database[D any] struct {
 // Conn is how to reach a database right now, from Host.Connect.
 type Conn struct {
 	// Dial opens a raw connection: Dock dials the service's container
-	// through its node runtime, tempoBase dials the connection's host and
-	// port.
+	// through its node runtime.
 	Dial func(ctx context.Context) (net.Conn, error)
-	// TLS, when set, is negotiated over Dial's connection. Dock leaves it
-	// nil (a private bridge network); tempoBase sets it from the
-	// connection's TLS mode.
-	TLS *tls.Config
-	// TLSOptional falls back to plaintext when the server refuses TLS
-	// (libpq's sslmode=prefer).
-	TLSOptional bool
 	// Database is the database name to connect to.
 	Database string
 	// Owner logs in for setup and grants syncs only; it never reaches a
@@ -91,17 +80,17 @@ type Words struct {
 	// set up for X; ": "an admin can run `dock db setup`".
 	SetupHint string
 	// LoginFailedHint follows an owner login failure: Dock points at
-	// database_url_variable, tempoBase at the connection's URL.
+	// database_url_variable.
 	LoginFailedHint string
 	// SetupAction is how an admin sets up, in "Not set up. <SetupAction>
 	// to create Dock's roles in the database.": "Set up data access
 	// (`dock db setup`)".
 	SetupAction string
 	// ConfirmWhat is what a production commit confirms with: "the
-	// environment's name", "the connection's name".
+	// environment's name".
 	ConfirmWhat string
 	// Database is what a database is to the host, in API docs ("per user
-	// and service"): "service", "connection".
+	// and service"): "service".
 	Database string
 	// QueryStatsHint says how to make the server load pg_stat_statements,
 	// after "the server doesn't load pg_stat_statements; ".
@@ -118,10 +107,7 @@ type Options[D any] struct {
 	// of another engine is refused with a validation error.
 	Engines []data.Engine
 	// Box seals role passwords and page cursors.
-	Box *secrets.Box
-	// Roles are the role names the panel creates and logs in as; they
-	// must match the engine's.
-	Roles  data.Roles
+	Box    *secrets.Box
 	Words  Words
 	Logger *slog.Logger
 }
@@ -134,8 +120,7 @@ type Stream[T any] func(ctx context.Context, ready func(), send func(...T) error
 
 // Ops is the data panel as a host exposes it to its API and MCP endpoint:
 // actor A asks about database R. Dock's *core.Core is
-// Ops[core.Actor, core.ServiceRef]; tempoBase's host is
-// Ops[tempobase.Actor, string] (the connection's name). The HTTP handlers
+// Ops[core.Actor, core.ServiceRef]. The HTTP handlers
 // and the MCP data tools are written against it.
 type Ops[A, R any] interface {
 	DataInfo(ctx context.Context, a A, ref R) (apitypes.DataInfo, error)

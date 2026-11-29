@@ -82,7 +82,7 @@ var owner = data.Credentials{User: "postgres", Password: ownerPassword}
 
 // connect opens one uncached connection as cred, with Dock's settings.
 func connect(ctx context.Context, t data.Target, cred data.Credentials) (*pgx.Conn, error) {
-	return New(Options{}).connect(ctx, t, cred)
+	return New().connect(ctx, t, cred)
 }
 
 const seedSQL = `
@@ -154,14 +154,14 @@ func seed() error {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	e := New(Options{})
+	e := New()
 	defer e.Close()
 	_, err := e.Setup(ctx, t, owner, t.Reader, t.Writer)
 	return err
 }
 
 func newEngine(t *testing.T) *Engine {
-	e := New(Options{})
+	e := New()
 	t.Cleanup(e.Close)
 	return e
 }
@@ -1077,5 +1077,24 @@ func TestReferencesMasked(t *testing.T) {
 	}
 	if _, err := e.SyncGrants(ctx, tg, owner, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestCheck: Check reports the server for an owner that can set up, and
+// says why not for one that can't, without changing anything.
+func TestCheck(t *testing.T) {
+	ctx := ctxT(t)
+	e := newEngine(t)
+	info, err := e.Check(ctx, target(0), owner)
+	if err != nil || info.VersionNum < 170000 {
+		t.Fatalf("superuser: %+v %v", info, err)
+	}
+	ownerExec(t, ctx, "CREATE ROLE plain LOGIN PASSWORD 'plain-pw'")
+	t.Cleanup(func() { ownerExec(t, ctxT(t), "DROP ROLE plain") })
+	if info, err := e.Check(ctx, target(0), data.Credentials{User: "plain", Password: "plain-pw"}); !errors.Is(err, data.ErrCannotSetUp) || info.VersionNum == 0 {
+		t.Fatalf("plain owner: %+v %v", info, err)
+	}
+	if _, err := e.Check(ctx, target(0), data.Credentials{User: "postgres", Password: "wrong"}); !errors.Is(err, data.ErrLoginFailed) {
+		t.Fatalf("wrong password: %v", err)
 	}
 }

@@ -79,7 +79,7 @@ func cells(t *testing.T, row apitypes.DataRow) []any {
 // Setup creates the users; the reader browses collections and pages of
 // documents, filtered; a second Setup rotates the passwords.
 func TestBrowse(t *testing.T) {
-	e := mongo.New(mongo.Options{})
+	e := mongo.New()
 	defer e.Close()
 	tg := setUp(t, e, 1)
 	ctx := t.Context()
@@ -170,7 +170,7 @@ func TestBrowse(t *testing.T) {
 // The console runs reads in the shell's words, refuses what writes, and
 // the reader couldn't write anyway.
 func TestConsole(t *testing.T) {
-	e := mongo.New(mongo.Options{})
+	e := mongo.New()
 	defer e.Close()
 	tg := setUp(t, e, 2)
 	query := func(text string) (cols []string, rows [][]any, errMsg string) {
@@ -218,7 +218,7 @@ func TestConsole(t *testing.T) {
 // A change is one document's: it applies when the document still holds
 // the old values, and is a conflict with the current values when not.
 func TestChanges(t *testing.T) {
-	e := mongo.New(mongo.Options{})
+	e := mongo.New()
 	defer e.Close()
 	tg := setUp(t, e, 3)
 	ctx := t.Context()
@@ -263,7 +263,7 @@ func TestChanges(t *testing.T) {
 // A page's find filter ANDs with its filters, and can't reach a masked
 // field, not even through $expr.
 func TestWhere(t *testing.T) {
-	e := mongo.New(mongo.Options{})
+	e := mongo.New()
 	defer e.Close()
 	tg := setUp(t, e, 4)
 	ctx := t.Context()
@@ -286,7 +286,7 @@ func TestWhere(t *testing.T) {
 // an edit guarded by a value the field still holds inside an array is a
 // conflict, not a write.
 func TestBatchesAndExactGuards(t *testing.T) {
-	e := mongo.New(mongo.Options{})
+	e := mongo.New()
 	defer e.Close()
 	tg := setUp(t, e, 5)
 	ctx := t.Context()

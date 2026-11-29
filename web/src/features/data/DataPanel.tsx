@@ -99,24 +99,20 @@ function canText(level: DataLevel, engine: DataEngine) {
 
 /**
  * The database panel (style G) inside a DataSourceContext: a Dock
- * service's Data tab or a tempoBase connection. A bar with the tabs
+ * service's Data tab. A bar with the tabs
  * (Tables, SQL, Schema, Changes) and the caller's access and why, then the
  * tab. Controlled: `view` and `onView` carry everything that belongs in the
  * URL. Edit mode is per mount, off by default, never remembered.
- * `tableList` false leaves the table list to the host (tempoBase shows it
- * in its sidebar).
  */
 export function DataPanel({
   view,
   onView,
   className = "h-[calc(100vh-240px)] min-h-[480px]",
-  tableList = true,
 }: {
   view: DataPanelView;
   onView: (next: DataPanelView) => void;
   /** Sizing classes for the panel. */
   className?: string;
-  tableList?: boolean;
 }) {
   const { confirmName } = useDataSource();
   const info = useDataInfo();
@@ -307,16 +303,14 @@ export function DataPanel({
         )
       ) : (
         <div className="flex min-h-0 flex-1">
-          {tableList && (
-            <div className="flex w-[240px] shrink-0 flex-col border-r border-(--g-line) bg-(--g-side) p-2">
-              <TableList
-                noun={engine.nouns.table}
-                tables={tables}
-                selected={selectedName}
-                onSelect={openTable}
-              />
-            </div>
-          )}
+          <div className="flex w-[240px] shrink-0 flex-col border-r border-(--g-line) bg-(--g-side) p-2">
+            <TableList
+              noun={engine.nouns.table}
+              tables={tables}
+              selected={selectedName}
+              onSelect={openTable}
+            />
+          </div>
           {!selected ? (
             <p className="p-5 text-(--g-mut)">
               This database has no tables yet.

@@ -22,7 +22,7 @@ import (
 )
 
 // daemon is a server under test with a temp data dir: `dock serve` on the
-// fake runtime, or `tempobase serve` (tempobase.go).
+// fake runtime.
 type daemon struct {
 	cmd  *exec.Cmd
 	dir  string

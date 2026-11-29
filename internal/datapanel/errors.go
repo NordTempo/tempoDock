@@ -10,7 +10,7 @@ import (
 // Error is an error a caller sees, with a machine-readable code that the
 // API maps to an HTTP status and the MCP endpoint to a tool error.
 // Messages say what to do next. Dock's core.Error is an alias of it, so
-// both hosts and the Panel raise and match one type.
+// core and the Panel raise and match one type.
 type Error struct {
 	Code apitypes.ErrorCode
 	Msg  string

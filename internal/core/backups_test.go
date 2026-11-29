@@ -428,7 +428,7 @@ func (e *forgetEngine) Close() {}
 func TestRestorePostgresIntoNewService(t *testing.T) {
 	h := newHarness(t)
 	forgets := &forgetEngine{}
-	h.opts.DataEngines = []data.Engine{pg.New(pg.Options{}), forgets}
+	h.opts.DataEngines = []data.Engine{pg.New(), forgets}
 	h.restart()
 	db := h.templateDB("db", apitypes.TemplatePostgres)
 	snap := "dddd4444dddd4444"

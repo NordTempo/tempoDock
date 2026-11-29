@@ -519,7 +519,7 @@ func (e *pageEngine) References(context.Context, data.Target, data.Call, apitype
 	return nil, nil
 }
 
-func (e *pageEngine) Redact(sql string) string { return pg.New(pg.Options{}).Redact(sql) }
+func (e *pageEngine) Redact(sql string) string { return pg.New().Redact(sql) }
 
 func (e *pageEngine) RereadSchema(int64) bool { return false }
 

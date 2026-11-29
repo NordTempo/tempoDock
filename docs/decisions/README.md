@@ -37,7 +37,7 @@ line means a later record added to it without changing what it decided.
 | [0021](0021-control-plane-backup-and-move.md) | Control plane backup, restore and move | accepted |
 | [0022](0022-clone-and-export.md) | Clone an environment, export a project's config | superseded in part by [0049](0049-apply-and-compose-import.md) |
 | [0023](0023-connect-tunnels.md) | `dock connect` tunnels | accepted |
-| [0024](0024-tempobase-standalone.md) | tempoBase, a standalone build of the Data panel | accepted |
+| [0024](0024-tempobase-standalone.md) | tempoBase, a standalone build of the Data panel | superseded by [0114](0114-remove-standalone-tempobase.md) |
 | [0025](0025-platform-console.md) | The platform console is Dock's admin panel | superseded in part by [0027](0027-organizations.md), [0038](0038-own-tokens.md), [0062](0062-org-alerts-and-operators.md) |
 | [0026](0026-ui-cli-parity.md) | Everything the CLI does, the UI does | accepted |
 | [0027](0027-organizations.md) | Organizations and the platform operator | superseded in part by [0062](0062-org-alerts-and-operators.md), [0064](0064-changing-an-org-slug.md), [0065](0065-sign-in-is-the-platforms.md), [0080](0080-permissions-roles-groups-and-agents.md) |
@@ -127,6 +127,7 @@ line means a later record added to it without changing what it decided.
 | [0111](0111-shells-in-running-containers.md) | Shells in running containers: `dock exec` in the active release's container, the new `shell` permission above deploy, audited, refused by the lock without a request, ended with its caller's access, what it started stopped after where Dock can (best effort); node protocol 39 | accepted |
 | [0112](0112-uploaded-certificates.md) | Uploaded certificates: an org's own chain and key serve its verified domains the names cover (the one that expires last wins), sealed, alerts 30 and 7 days before expiry on the wildcard worker's timer, then back to Let's Encrypt | accepted |
 | [0113](0113-builders-set-from-dock.md) | Builders set from Dock: a console Builders page, add a builder on a server, caps, timeout, parallel builds, kinds with previews and a limit to orgs or projects in the database (sent over configure-builder, applied when idle, copied once from `[buildkit]`), scans on the builder | accepted |
+| [0114](0114-remove-standalone-tempobase.md) | Remove standalone tempoBase: nobody ran it; its binary, UI, image and release assets go, the Data panel in Dock is unchanged | accepted |
 
 ## Template
 

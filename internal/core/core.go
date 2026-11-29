@@ -464,7 +464,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		c.waitTXT = acmedns.WaitTXT
 	}
 	if c.data == nil {
-		c.data = []data.Engine{pg.New(pg.Options{}), mysql.New(mysql.Options{}), redis.New(redis.Options{}), mongo.New(mongo.Options{})}
+		c.data = []data.Engine{pg.New(), mysql.New(), redis.New(), mongo.New()}
 	}
 	if c.lookupTXT == nil {
 		c.lookupTXT = net.DefaultResolver.LookupTXT

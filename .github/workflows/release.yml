@@ -3,13 +3,12 @@ name: release
 # Pushing a v* tag checks that the tagged commit passed CI on main (it
 # doesn't run the checks again) alongside the release build (make
 # release-local, see scripts/release/build.sh), then publishes a
-# GitHub Release with generated notes: dock and tempobase from the same
-# commit, one version (ADR 0024). Tags with a "-" (v0.2.0-rc.1) are marked
-# as pre-releases, so "latest" never points at them. tempoBase's image goes
-# to ghcr.io/nordtempo/tempobase, the public demo's (ADR 0100) to
-# ghcr.io/nordtempo/dock-demo. Dock Analytics' store (ADR 0037) ships as
-# dock-analytics-linux-{amd64,arm64} in the release, which a Dock of the
-# same version downloads when analytics runs.
+# GitHub Release with generated notes. Tags with a "-" (v0.2.0-rc.1) are
+# marked as pre-releases, so "latest" never points at them. The public
+# demo's image (ADR 0100) goes to ghcr.io/nordtempo/dock-demo. Dock
+# Analytics' store (ADR 0037) ships as dock-analytics-linux-{amd64,arm64}
+# in the release, which a Dock of the same version downloads when
+# analytics runs.
 #
 # SHA256SUMS is signed (SHA256SUMS.sig, ADR 0088) before anything is
 # published, with RELEASE_SIGNING_KEY from the protected `release`
@@ -70,7 +69,7 @@ jobs:
           package_json_file: web/package.json
       - run: make release-local VERSION="$VERSION"
       # Artifact uploads strip executable bits; tar preserves them for the
-      # tempoBase image's entrypoint and the release binaries.
+      # release binaries.
       - name: Archive release artifacts
         run: tar -C dist -cf "$RUNNER_TEMP/release-artifacts.tar" .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -187,9 +186,7 @@ jobs:
           path: dist
           retention-days: 1
 
-      # tempoBase's image (deploy/tempobase/Dockerfile) from the binaries
-      # just released. Only on a v* tag, and only once the release has
-      # tempoBase binaries (cmd/tempobase exists).
+      # Buildx and ghcr.io for the demo image below. Only on a v* tag.
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: startsWith(github.ref, 'refs/tags/v')
@@ -199,15 +196,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Publish the tempoBase image
-        if: startsWith(github.ref, 'refs/tags/v') && hashFiles('dist/tempobase-linux-amd64') != ''
-        run: |
-          image=ghcr.io/nordtempo/tempobase
-          tags=(--tag "$image:$GITHUB_REF_NAME")
-          [[ "$GITHUB_REF_NAME" == *-* ]] || tags+=(--tag "$image:latest")
-          docker buildx build --platform linux/amd64,linux/arm64 --push \
-            --file deploy/tempobase/Dockerfile "${tags[@]}" dist
-
       # The public demo's image (deploy/demo/Dockerfile, ADR 0100): the
       # dock binaries just released with dock-demo, built from the
       # repository with dist/ in it. Only on a v* tag.

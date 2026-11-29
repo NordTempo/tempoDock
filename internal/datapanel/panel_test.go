@@ -227,7 +227,7 @@ func newTestPanel(t *testing.T) (*Panel[string], *fakeHost, *fakeEngine) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, eng := &fakeHost{}, &fakeEngine{pg: pg.New(pg.Options{})}
+	h, eng := &fakeHost{}, &fakeEngine{pg: pg.New()}
 	return New(Options[string]{Host: h, Engines: []data.Engine{eng}, Box: box, Words: Words{Product: "Test", SetupHint: "set it up"}}), h, eng
 }
 

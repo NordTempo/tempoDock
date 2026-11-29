@@ -12,8 +12,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 )
 
-// connOps is a tempoBase-shaped host: the actor is a name, a database is
-// a connection name. Only DataInfo is implemented.
+// connOps is a minimal host: the actor is a name, a database is a
+// connection name. Only DataInfo is implemented.
 type connOps struct {
 	datapanel.Ops[string, string]
 	gotActor, gotRef string

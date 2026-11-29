@@ -129,7 +129,7 @@ func (e *Engine) sessions(ctx context.Context, mon *cached) ([]apitypes.DataSess
 		if users, ok := od.Get("effectiveUsers"); ok && len(asArray(users)) > 0 {
 			s.User = docStr(asArray(users)[0], "user")
 		}
-		if strings.HasPrefix(s.Application, e.app) {
+		if strings.HasPrefix(s.Application, data.AppName) {
 			s.Kind = "dock"
 		}
 		if active, _ := od.Get("active"); active == true {

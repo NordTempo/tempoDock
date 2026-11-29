@@ -51,8 +51,6 @@ var systemDBs = map[string]bool{"admin": true, "config": true, "local": true}
 // concurrent use.
 type Engine struct {
 	conns *conncache.Cache[*conn]
-	roles data.Roles
-	app   string
 
 	mu      sync.Mutex
 	schemas map[int64]*catalog
@@ -62,15 +60,6 @@ type Engine struct {
 	closed bool
 }
 
-// Options configure an engine; the zero Options is Tempo Dock's.
-type Options struct {
-	// Roles are the user names; zero means data.DockRoles.
-	Roles data.Roles
-	// AppName names Dock's connections (the hello's application); ""
-	// means "dock".
-	AppName string
-}
-
 var (
 	_ data.Engine      = (*Engine)(nil)
 	_ data.Tables      = (*Engine)(nil)
@@ -78,14 +67,8 @@ var (
 )
 
 // New returns an engine. It opens nothing until the first call.
-func New(o Options) *Engine {
-	if o.Roles == (data.Roles{}) {
-		o.Roles = data.DockRoles
-	}
-	if o.AppName == "" {
-		o.AppName = "dock"
-	}
-	e := &Engine{roles: o.Roles, app: o.AppName, schemas: map[int64]*catalog{}}
+func New() *Engine {
+	e := &Engine{schemas: map[int64]*catalog{}}
 	e.conns = conncache.New(conncache.Options[*conn]{
 		Reusable: func(c *conn) bool { return !c.Broken() },
 		Close:    func(c *conn, _ bool) { _ = c.Close() },
@@ -162,7 +145,7 @@ func (e *Engine) open(ctx context.Context, t data.Target, cred data.Credentials)
 	// A caller that gives up cuts the login short too.
 	stop := context.AfterFunc(ctx, func() { _ = nc.SetDeadline(time.Now()) })
 	c := &conn{Conn: wire.New(nc)}
-	hello, err := c.Handshake(e.app, cred.User, cred.Password, authDB)
+	hello, err := c.Handshake(data.AppName, cred.User, cred.Password, authDB)
 	if !stop() && err == nil {
 		err = ctx.Err() // the cut may land after the deadline is cleared below
 	}
@@ -324,7 +307,7 @@ func (e *Engine) Status(ctx context.Context, t data.Target) (data.ServerInfo, er
 // userRoles are each of Dock's users' built-in roles.
 func (e *Engine) userRoles(role data.Role) wire.A {
 	name := map[data.Role]string{
-		e.roles.Reader: "readAnyDatabase", e.roles.Writer: "readWriteAnyDatabase", e.roles.Monitor: "clusterMonitor",
+		data.RoleReader: "readAnyDatabase", data.RoleWriter: "readWriteAnyDatabase", data.RoleMonitor: "clusterMonitor",
 	}[role]
 	return wire.A{wire.D{{Key: "role", Value: name}, {Key: "db", Value: authDB}}}
 }

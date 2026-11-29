@@ -561,7 +561,7 @@
 
   /*
    * The data panel inside Dock (style G in A's shell): Dock's font and
-   * white primary buttons, so it reads as the same app. tempoBase keeps G.
+   * white primary buttons, so it reads as the same app.
    */
   .dock-g .g {
     --g-sans: var(--font-sans);

@@ -8,8 +8,8 @@
 // goroutine: an idle engine holds nothing but the timers of connections
 // still open.
 //
-// Every read runs as the reader role (Options.Roles; Dock's dock_reader,
-// masked references and SQL as dock_reader_masked) in a READ ONLY
+// Every read runs as the reader role (dock_reader; masked references and
+// SQL as dock_reader_masked) in a READ ONLY
 // transaction that is rolled back afterwards; commits run as the writer
 // (dock_writer) in one transaction. The roles hold
 // explicit grants on the user schemas only, never the system catalogs
@@ -52,22 +52,6 @@ type Engine struct {
 	countTimeout time.Duration
 	// callTimeout bounds a call whose context has no deadline (bound).
 	callTimeout time.Duration
-
-	// roles are the role names the engine creates and logs in as; app
-	// is application_name's prefix (Options).
-	roles data.Roles
-	app   string
-}
-
-// Options configure an engine; the zero Options is Tempo Dock's.
-type Options struct {
-	// Roles are the role names in the user's database; zero means
-	// data.DockRoles. tempoBase passes data.TempoBaseRoles, so both
-	// products can manage one database.
-	Roles data.Roles
-	// AppName prefixes application_name ("<AppName>:<actor>"); "" means
-	// "dock".
-	AppName string
 }
 
 var (
@@ -77,20 +61,12 @@ var (
 
 // New returns an engine with the limits of package data. It opens nothing
 // until the first call.
-func New(o Options) *Engine {
-	if o.Roles == (data.Roles{}) {
-		o.Roles = data.DockRoles
-	}
-	if o.AppName == "" {
-		o.AppName = "dock"
-	}
+func New() *Engine {
 	e := &Engine{
 		schemas:      map[int64]*catalog{},
 		schemaTTL:    data.SchemaTTL,
 		countTimeout: exactCountTimeout,
 		callTimeout:  data.CallTimeout,
-		roles:        o.Roles,
-		app:          o.AppName,
 	}
 	e.conns = e.newCache(0, 0)
 	return e
@@ -116,7 +92,7 @@ func (e *Engine) Status(ctx context.Context, t data.Target) (data.ServerInfo, er
 	var num int
 	var readsAll, masked bool
 	err = cn.Conn.QueryRow(ctx, "SELECT current_setting('server_version_num')::int, pg_has_role(current_user, 'pg_read_all_data', 'MEMBER'), to_regrole($1) IS NOT NULL",
-		string(e.roles.ReaderMasked)).Scan(&num, &readsAll, &masked)
+		string(data.RoleReaderMasked)).Scan(&num, &readsAll, &masked)
 	if err != nil {
 		cn.Broken = true
 		return data.ServerInfo{}, fmt.Errorf("%w: %w", data.ErrUnreachable, err)
@@ -126,10 +102,10 @@ func (e *Engine) Status(ctx context.Context, t data.Target) (data.ServerInfo, er
 		return info, unsupported(info)
 	}
 	if readsAll {
-		return info, fmt.Errorf("%w: %s still has pg_read_all_data from an older setup, which also reads password hashes; run setup again", data.ErrNotSetUp, e.roles.Reader)
+		return info, fmt.Errorf("%w: %s still has pg_read_all_data from an older setup, which also reads password hashes; run setup again", data.ErrNotSetUp, data.RoleReader)
 	}
 	if t.ReaderMasked.User != "" && !masked {
-		return info, fmt.Errorf("%w: %s is missing; run setup again", data.ErrNotSetUp, e.roles.ReaderMasked)
+		return info, fmt.Errorf("%w: %s is missing; run setup again", data.ErrNotSetUp, data.RoleReaderMasked)
 	}
 	return info, nil
 }

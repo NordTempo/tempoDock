@@ -25,13 +25,9 @@ reviews:
   # Generated or vendored: reviewed through their sources instead.
   path_filters:
     - "!internal/store/**/*.sql.go"
-    - "!internal/tempobase/tbstore/**/*.sql.go"
     - "!web/openapi.json"
     - "!web/src/api/schema.d.ts"
     - "!web/src/routeTree.gen.ts"
-    - "!web/tempobase/openapi.json"
-    - "!web/tempobase/src/api/schema.d.ts"
-    - "!web/tempobase/src/routeTree.gen.ts"
     - "!internal/analytics/ingest/recorder/r.js"
     - "!**/pnpm-lock.yaml"
     - "!**/go.sum"
@@ -66,9 +62,9 @@ knowledge_base:
     # names the code it governs.
     filePatterns:
       - files: docs/performance.md
-        applyTo: "cmd/**,internal/**,web/src/**,web/tempobase/src/**"
+        applyTo: "cmd/**,internal/**,web/src/**"
       - files: docs/design/README.md
-        applyTo: "web/src/**,web/tempobase/src/**"
+        applyTo: "web/src/**"
 
 chat:
   # Pull requests from forks are untrusted input (AGENTS.md); only org

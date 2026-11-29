@@ -55,7 +55,7 @@ func (drillEngine) References(context.Context, data.Target, data.Call, apitypes.
 	return nil, nil
 }
 
-func (drillEngine) Redact(sql string) string { return pg.New(pg.Options{}).Redact(sql) }
+func (drillEngine) Redact(sql string) string { return pg.New().Redact(sql) }
 func (drillEngine) RereadSchema(int64) bool  { return false }
 func (drillEngine) Forget(int64)             {}
 func (drillEngine) Close()                   {}

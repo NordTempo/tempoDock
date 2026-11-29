@@ -62,18 +62,6 @@ type Engine struct {
 	// is dropped with its last connection or by Forget.
 	schemas   map[int64]*catalog
 	schemaTTL time.Duration
-
-	roles data.Roles
-	app   string
-}
-
-// Options configure an engine; the zero Options is Tempo Dock's.
-type Options struct {
-	// Roles are the user names in the server; zero means data.DockRoles.
-	Roles data.Roles
-	// AppName names Dock in connection attributes and statement comments;
-	// "" means "dock".
-	AppName string
 }
 
 var (
@@ -83,14 +71,8 @@ var (
 
 // New returns an engine with the limits of package data. It opens nothing
 // until the first call.
-func New(o Options) *Engine {
-	if o.Roles == (data.Roles{}) {
-		o.Roles = data.DockRoles
-	}
-	if o.AppName == "" {
-		o.AppName = "dock"
-	}
-	e := &Engine{schemas: map[int64]*catalog{}, schemaTTL: data.SchemaTTL, roles: o.Roles, app: o.AppName}
+func New() *Engine {
+	e := &Engine{schemas: map[int64]*catalog{}, schemaTTL: data.SchemaTTL}
 	e.conns = e.newCache(0, 0)
 	return e
 }
@@ -182,8 +164,7 @@ func (e *Engine) dialWire(ctx context.Context, t data.Target, cred data.Credenti
 	_ = nc.SetDeadline(deadline)
 	c, err := wire.Connect(nc, wire.Config{
 		User: cred.User, Password: cred.Password, Database: database,
-		TLS: t.TLS, TLSOptional: t.TLSOptional,
-		Attributes: map[string]string{"program_name": e.app},
+		Attributes: map[string]string{"program_name": data.AppName},
 	})
 	if err != nil {
 		return nil, err

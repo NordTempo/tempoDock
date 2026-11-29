@@ -53,10 +53,8 @@ import { dataLimits } from "./types";
 
 // Data access for the database panel. Components only use the hooks below;
 // the hooks call the DataSource from context, which is bound to one
-// database: a Dock service (./source.ts) or a tempoBase connection
-// (web/tempobase/src/data/source.ts). Every method mirrors one endpoint
-// under that database's /data (ADR 0016 section 8, ADR 0024 section 3);
-// both hosts send the same types.
+// database: a Dock service (./source.ts) or a fixture. Every method
+// mirrors one endpoint under that database's /data (ADR 0016 section 8).
 
 /** The data endpoints of one database. */
 export type DataEndpoints = {
@@ -134,7 +132,7 @@ export type DataEndpoints = {
 /** The panel's database roles, as messages name them. */
 export type DataRoles = { reader: string; writer: string; masked: string };
 
-/** What the panel says about its host where Dock and tempoBase differ. */
+/** What the panel says about its host. */
 export type DataWords = {
   /** Who holds the roles and their passwords: "Dock". */
   product: string;

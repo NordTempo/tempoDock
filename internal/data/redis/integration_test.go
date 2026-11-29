@@ -106,7 +106,7 @@ func seed(s *redistest.Server, t data.Target) error {
 			return fmt.Errorf("command %d: %w", i, err)
 		}
 	}
-	e := New(Options{})
+	e := New()
 	defer e.Close()
 	_, err = e.Setup(t0(), t, owner, t.Reader, t.Writer)
 	return err
@@ -116,7 +116,7 @@ func seed(s *redistest.Server, t data.Target) error {
 func each(t *testing.T, fn func(t *testing.T, e *Engine, s *redistest.Server, tg data.Target)) {
 	for i, s := range servers {
 		t.Run(s.Image, func(t *testing.T) {
-			e := New(Options{})
+			e := New()
 			t.Cleanup(e.Close)
 			fn(t, e, s, target(s, int64(i+1)))
 		})

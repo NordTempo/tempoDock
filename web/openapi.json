@@ -5859,9 +5859,6 @@
       "DataPolicy": {
         "additionalProperties": false,
         "properties": {
-          "connection": {
-            "type": "string"
-          },
           "effective": {
             "items": {
               "$ref": "#/components/schemas/DataPolicyRule"
@@ -5890,8 +5887,7 @@
             "enum": [
               "default",
               "project",
-              "environment",
-              "connection"
+              "environment"
             ],
             "type": "string"
           }
@@ -5912,8 +5908,7 @@
               "platform",
               "default",
               "project",
-              "environment",
-              "connection"
+              "environment"
             ],
             "readOnly": true,
             "type": "string"

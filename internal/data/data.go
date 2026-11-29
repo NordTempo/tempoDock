@@ -15,7 +15,6 @@ package data
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -111,20 +110,11 @@ const (
 	RoleMonitor Role = "dock_monitor"
 )
 
-// Roles names the roles a host creates in a user's database. Dock and
-// tempoBase use different names (ADR 0024), so both can manage one
-// database without rotating each other's passwords. Engines are built
-// with one set (pg.Options.Roles) and keep calling them by Dock's names
-// (RoleReader, ...) inside.
-type Roles struct {
-	Reader, Writer, ReaderMasked, Monitor Role
-}
-
-// DockRoles are Tempo Dock's roles; TempoBaseRoles are tempoBase's.
-var (
-	DockRoles      = Roles{Reader: RoleReader, Writer: RoleWriter, ReaderMasked: RoleReaderMasked, Monitor: RoleMonitor}
-	TempoBaseRoles = Roles{Reader: "tempobase_reader", Writer: "tempobase_writer", ReaderMasked: "tempobase_reader_masked", Monitor: "tempobase_monitor"}
-)
+// AppName names Dock's connections in a user's database: Postgres's
+// application_name prefix ("dock:<actor>"), MySQL's program_name and
+// statement comments, Redis's CLIENT SETNAME, MongoDB's hello. Insights
+// use it to tell Dock's own sessions apart.
+const AppName = "dock"
 
 // Credentials log in to a database. They never leave the daemon: String
 // leaves out the password and JSON leaves it out entirely.
@@ -137,19 +127,14 @@ func (c Credentials) String() string { return c.User }
 
 // Target is one database, as the panel resolved it.
 type Target struct {
-	// ServiceID is the database's ID (Dock: the service's, tempoBase: the
-	// connection's); it keys the connection cache and the schema cache.
+	// ServiceID is the service's ID; it keys the connection cache and the
+	// schema cache.
 	ServiceID int64
-	// Dial opens a raw connection to the database: in Dock
-	// node.Runtime.Dial bound to the service's running container and port,
-	// in tempoBase a TCP dial of the connection's host. Engines use it for
-	// every connection, including Postgres cancel requests.
+	// Dial opens a raw, plaintext connection to the database:
+	// node.Runtime.Dial bound to the service's running container and port
+	// on a private network. Engines use it for every connection, including
+	// Postgres cancel requests.
 	Dial func(ctx context.Context) (net.Conn, error)
-	// TLS, when set, is negotiated over Dial's connection; nil is
-	// plaintext (Dock's private networks). TLSOptional falls back to
-	// plaintext when the server refuses TLS (sslmode=prefer).
-	TLS         *tls.Config
-	TLSOptional bool
 	// Database is the database name to connect to.
 	Database string
 	// Reader and Writer are the Dock roles' credentials (stored encrypted

@@ -77,7 +77,7 @@ func (e *Engine) Query(ctx context.Context, t data.Target, c data.Call, req apit
 
 	s := stream{send: send, limit: int64(limit)}
 	stop := c0.watch(qctx)
-	qerr := c0.Query(actorComment(e.app, c.Actor)+req.SQL, s.header, s.row, nil)
+	qerr := c0.Query(actorComment(data.AppName, c.Actor)+req.SQL, s.header, s.row, nil)
 	stop()
 	if errors.Is(qerr, errCapped) {
 		qerr = nil
