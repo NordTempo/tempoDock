@@ -181,7 +181,9 @@ export const useResolveAlert = () =>
 /**
  * Adds a channel. It changes the scope's channel list and, for an org,
  * whether it has one, which is patched here rather than refetched: the
- * setup hint (SetupHint.tsx) goes as soon as the answer is in.
+ * setup hint (SetupHint.tsx) goes as soon as the answer is in. A read of
+ * it still in flight is cancelled first, so its older answer can't bring
+ * the hint back.
  */
 export function useCreateAlertChannel(scope: AlertScope) {
   const queryClient = useQueryClient();
@@ -193,10 +195,16 @@ export function useCreateAlertChannel(scope: AlertScope) {
           body: input,
         }),
       );
-      if (scope === "org")
-        queryClient.setQueryData<VulnAlertStatus>(alertKeys.vulns, (s) =>
-          s ? { ...s, has_channels: true } : s,
-        );
+      if (scope === "org") {
+        // A read that started before the channel existed would put false
+        // back: drop it, then patch, or read again when nothing is cached.
+        await queryClient.cancelQueries({ queryKey: alertKeys.vulns });
+        if (queryClient.getQueryData(alertKeys.vulns))
+          queryClient.setQueryData<VulnAlertStatus>(alertKeys.vulns, (s) =>
+            s ? { ...s, has_channels: true } : s,
+          );
+        else queryClient.invalidateQueries({ queryKey: alertKeys.vulns });
+      }
       return created;
     },
     () => [alertKeys.channels(scope), ["audit"]],
