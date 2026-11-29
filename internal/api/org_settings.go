@@ -90,7 +90,7 @@ func registerOrgSettings(s *Server, a huma.API) {
 	public(a, huma.Operation{
 		OperationID: "get-invite", Method: http.MethodGet, Path: Prefix + "/invites/{code}",
 		Summary: "Look at an invite", Tags: tags,
-		Description: "For whoever holds its link, signed in or not (ADR 0060): the organization, the role, the email invited, who invited and until when. A code that is unknown, used, revoked or expired is 404. Rate limited per client IP like logins.",
+		Description: "For whoever holds its link, signed in or not: the organization, the role, the email invited, who invited and until when. A code that is unknown, used, revoked or expired is 404. Rate limited per client IP like logins.",
 		Errors:      []int{http.StatusNotFound, http.StatusTooManyRequests},
 	}, func(ctx context.Context, in *inviteInput) (*out[apitypes.InviteInfo], error) {
 		info, err := s.core.Invite(ctx, in.Code, in.client.ip)
@@ -102,7 +102,7 @@ func registerOrgSettings(s *Server, a huma.API) {
 	public(a, huma.Operation{
 		OperationID: "invite-signup", Method: http.MethodPost, Path: Prefix + "/invites/{code}/signup",
 		Summary: "Create an account from an invite", Tags: tags,
-		Description: "For someone invited without an account (ADR 0060): creates the account for the invite's email with this name and password (at least 12 characters), accepts the invite and signs in, setting the session cookie as a login does. Refused (409) when the email has an account (sign in and accept instead) and (403) when the organization requires its single sign-on. Rate limited like logins.",
+		Description: "For someone invited without an account: creates the account for the invite's email with this name and password (at least 12 characters), accepts the invite and signs in, setting the session cookie as a login does. Refused (409) when the email has an account (sign in and accept instead) and (403) when the organization requires its single sign-on. Rate limited like logins.",
 		Errors:      []int{http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests},
 	}, func(ctx context.Context, in *inviteSignUpInput) (*loginOutput, error) {
 		res, err := s.core.SignUpWithInvite(ctx, in.Code, in.Body, in.client.ip)
@@ -162,7 +162,7 @@ func registerOrgSettings(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "list-certificates", Method: http.MethodGet, Path: orgPath + "/certificates",
 		Summary: "List uploaded certificates", Tags: tags,
-		Description: "The TLS certificates the organization uploaded for its domains (ADR 0112), newest first, with the domains each serves now and its expiry. Keys are never returned. Scope: deploy, unlimited; certificates.manage (domains edit on the whole org).",
+		Description: "The TLS certificates the organization uploaded for its domains, newest first, with the domains each serves now and its expiry. Keys are never returned. Scope: deploy, unlimited; certificates.manage (domains edit on the whole org).",
 	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[[]apitypes.Certificate], error) {
 		return reply(s.core.ListCertificates(ctx, actor))
 	})

@@ -101,7 +101,7 @@ export interface paths {
         };
         /**
          * The organization's agent rules
-         * @description ADR 0080: per area role and environment kind, the most any agent (a person's `dock login` or one of the organization's tokens) may use, and whether its changes there ask an approver first. all is no rule. Needs members.read.
+         * @description Per area role and environment kind, the most any agent (a person's `dock login` or one of the organization's tokens) may use, and whether its changes there ask an approver first. all is no rule. Needs members.read.
          */
         get: operations["get-agent-rules"];
         /**
@@ -346,7 +346,7 @@ export interface paths {
         get?: never;
         /**
          * Turn Dock Analytics on or off
-         * @description On runs the store on the analytics server again, on the data it kept, and the servers' ingests take events again. Off stops the store's container and the ingests keep nothing, and a site's first domain doesn't turn it on again; with remove_data the store's data (every site's events, replays and errors) goes too. 409 while the store starts or moves; the analytics server must be online. ADR 0101. Operators only.
+         * @description On runs the store on the analytics server again, on the data it kept, and the servers' ingests take events again. Off stops the store's container and the ingests keep nothing, and a site's first domain doesn't turn it on again; with remove_data the store's data (every site's events, replays and errors) goes too. 409 while the store starts or moves; the analytics server must be online. Operators only.
          */
         put: operations["set-analytics"];
         post?: never;
@@ -593,13 +593,13 @@ export interface paths {
         };
         /**
          * Whether the demo is ready
-         * @description Only on the public demo (ADR 0100), 404 elsewhere. 503 while it is being seeded: the demo's health check, so a new demo takes traffic once it is ready.
+         * @description Only on the public demo, 404 elsewhere. 503 while it is being seeded: the demo's health check, so a new demo takes traffic once it is ready.
          */
         get: operations["demo-status"];
         put?: never;
         /**
          * Sign in to the demo
-         * @description Only on the public demo (ADR 0100): sets a session cookie for the demo's shared account, no password needed. 404 elsewhere, 503 while the demo is starting.
+         * @description Only on the public demo: sets a session cookie for the demo's shared account, no password needed. 404 elsewhere, 503 while the demo is starting.
          */
         post: operations["demo-sign-in"];
         delete?: never;
@@ -846,7 +846,7 @@ export interface paths {
         get?: never;
         /**
          * Turn the weekly backup checks on or off
-         * @description Once a week, in the backup hour, every repository is checked (restic check with 1 GB of its data read back) and every template database's newest snapshot is restored into a throwaway service, queried and removed (ADR 0096). `enabled` turns both on or off; they are on by default. Operators only.
+         * @description Once a week, in the backup hour, every repository is checked (restic check with 1 GB of its data read back) and every template database's newest snapshot is restored into a throwaway service, queried and removed. `enabled` turns both on or off; they are on by default. Operators only.
          */
         put: operations["update-backup-checks"];
         post?: never;
@@ -907,7 +907,7 @@ export interface paths {
         put?: never;
         /**
          * Move the backups to a storage connection
-         * @description Copies every repository holding backups (each server's local one, or the current bucket's) into a folder of the connection's bucket with restic, checks the copy, points each backup at its copy so it stays restorable, makes the bucket where new backups go, and empties the sources (ADR 0039). Runs in the background: the answer is the settings with the move running; backup.moved or backup.move_failed is audited at the end. Backups and restores started meanwhile are refused (409); scheduled ones wait. A failure before the switch changes nothing. Operators only.
+         * @description Copies every repository holding backups (each server's local one, or the current bucket's) into a folder of the connection's bucket with restic, checks the copy, points each backup at its copy so it stays restorable, makes the bucket where new backups go, and empties the sources. Runs in the background: the answer is the settings with the move running; backup.moved or backup.move_failed is audited at the end. Backups and restores started meanwhile are refused (409); scheduled ones wait. A failure before the switch changes nothing. Operators only.
          */
         post: operations["move-backups"];
         delete?: never;
@@ -1169,7 +1169,7 @@ export interface paths {
         };
         /**
          * Where the permission model disagreed with today's checks
-         * @description ADR 0080 phase 3: the permission model computes its own answer beside every check and counts where it differs, since the daemon started. Empty means it agreed with everything; a lowering data rule shows here and stops the migration. Needs platform.view.
+         * @description The permission model (groups and grants) computes its own answer beside every check and counts where it differs, since the daemon started. Empty means it agreed with everything; a lowering data rule shows here and stops the migration. Needs platform.view.
          */
         get: operations["access-diff"];
         put?: never;
@@ -1189,7 +1189,7 @@ export interface paths {
         };
         /**
          * Whether the permission model decides
-         * @description ADR 0080: shadow (the default) keeps people's roles deciding while the model answers beside them from their groups and grants, counting disagreements (access-diff); enforce lets groups and grants decide. Needs platform.view.
+         * @description Shadow (the default) keeps people's roles deciding while the model answers beside them from their groups and grants, counting disagreements (access-diff); enforce lets groups and grants decide. Needs platform.view.
          */
         get: operations["get-access-model"];
         /**
@@ -1497,7 +1497,7 @@ export interface paths {
         };
         /**
          * List the platform's tokens
-         * @description Platform tokens, platform logins (`dock login --platform`) and legacy tokens that are both an organization's and the platform's, newest first (ADR 0080). Needs platform.view.
+         * @description Platform tokens, platform logins (`dock login --platform`) and legacy tokens that are both an organization's and the platform's, newest first. Needs platform.view.
          */
         get: operations["list-platform-tokens"];
         put?: never;
@@ -1602,7 +1602,7 @@ export interface paths {
         get?: never;
         /**
          * Give a user a platform role, or take it away
-         * @description operator runs the platform, viewer reads the console, none is neither (ADR 0080). The platform keeps at least one operator who can sign in. A person signed in recently, not a token. Needs accounts.manage.
+         * @description operator runs the platform, viewer reads the console, none is neither. The platform keeps at least one operator who can sign in. A person signed in recently, not a token. Needs accounts.manage.
          */
         put: operations["set-platform-role"];
         post?: never;
@@ -1799,7 +1799,7 @@ export interface paths {
         };
         /**
          * List the optional features and what they take
-         * @description Image scanning, Dock Analytics and tracing: whether each is on, the servers it runs on, its memory now and at most, and its data on disk (ADR 0101). Memory comes from the last statistics sample and disk from each server's last disk reading; a server never read is read in the background and its numbers come with the next request. Operators only.
+         * @description Image scanning, Dock Analytics and tracing: whether each is on, the servers it runs on, its memory now and at most, and its data on disk. Memory comes from the last statistics sample and disk from each server's last disk reading; a server never read is read in the background and its numbers come with the next request. Operators only.
          */
         get: operations["list-features"];
         put?: never;
@@ -2213,7 +2213,7 @@ export interface paths {
         };
         /**
          * Every server's host checks
-         * @description Each server's last read-only security check of its host, by server name, for the console's Security page (ADR 0109). Operators and platform viewers only.
+         * @description Each server's last read-only security check of its host, by server name, for the console's Security page. Operators and platform viewers only.
          */
         get: operations["list-host-checks"];
         put?: never;
@@ -2301,7 +2301,7 @@ export interface paths {
         };
         /**
          * Look at an invite
-         * @description For whoever holds its link, signed in or not (ADR 0060): the organization, the role, the email invited, who invited and until when. A code that is unknown, used, revoked or expired is 404. Rate limited per client IP like logins.
+         * @description For whoever holds its link, signed in or not: the organization, the role, the email invited, who invited and until when. A code that is unknown, used, revoked or expired is 404. Rate limited per client IP like logins.
          */
         get: operations["get-invite"];
         put?: never;
@@ -2343,7 +2343,7 @@ export interface paths {
         put?: never;
         /**
          * Create an account from an invite
-         * @description For someone invited without an account (ADR 0060): creates the account for the invite's email with this name and password (at least 12 characters), accepts the invite and signs in, setting the session cookie as a login does. Refused (409) when the email has an account (sign in and accept instead) and (403) when the organization requires its single sign-on. Rate limited like logins.
+         * @description For someone invited without an account: creates the account for the invite's email with this name and password (at least 12 characters), accepts the invite and signs in, setting the session cookie as a login does. Refused (409) when the email has an account (sign in and accept instead) and (403) when the organization requires its single sign-on. Rate limited like logins.
          */
         post: operations["invite-signup"];
         delete?: never;
@@ -2382,7 +2382,7 @@ export interface paths {
         };
         /**
          * What your agents may do
-         * @description ADR 0080: what your `dock login` tokens may use of your access in this organization, per area role and environment kind, and where they ask you first. agent 0 is all of them; an agent's ID its own narrowing.
+         * @description What your `dock login` tokens may use of your access in this organization, per area role and environment kind, and where they ask you first. agent 0 is all of them; an agent's ID its own narrowing.
          */
         get: operations["get-agent-settings"];
         /**
@@ -2406,7 +2406,7 @@ export interface paths {
         };
         /**
          * Which optional mail you get
-         * @description Mail you may turn off (ADR 0079): access requests waiting for you to decide. Users only.
+         * @description Mail you may turn off: access requests waiting for you to decide. Users only.
          */
         get: operations["get-my-email"];
         /**
@@ -2739,7 +2739,7 @@ export interface paths {
         };
         /**
          * List uploaded certificates
-         * @description The TLS certificates the organization uploaded for its domains (ADR 0112), newest first, with the domains each serves now and its expiry. Keys are never returned. Scope: deploy, unlimited; certificates.manage (domains edit on the whole org).
+         * @description The TLS certificates the organization uploaded for its domains, newest first, with the domains each serves now and its expiry. Keys are never returned. Scope: deploy, unlimited; certificates.manage (domains edit on the whole org).
          */
         get: operations["list-certificates"];
         put?: never;
@@ -3428,7 +3428,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an archived project
-         * @description Deletes an archived project for good (ADR 0078): its containers, networks, volumes and volume snapshots on its servers, its sites' analytics events, and everything Dock knows of it, which frees its name and its domains. Its activity stays in the audit log; its backups stay in their restic repositories (`notes` says where). `confirm` is the project's name. Every server it has something on must be online. Scope: admin, unlimited; a session needs a recent sign-in.
+         * @description Deletes an archived project for good: its containers, networks, volumes and volume snapshots on its servers, its sites' analytics events, and everything Dock knows of it, which frees its name and its domains. Its activity stays in the audit log; its backups stay in their restic repositories (`notes` says where). `confirm` is the project's name. Every server it has something on must be online. Scope: admin, unlimited; a session needs a recent sign-in.
          */
         delete: operations["delete-project"];
         options?: never;
@@ -3538,7 +3538,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an environment
-         * @description Deletes an environment for good (ADR 0103): its services are archived, then its containers, network, volumes and volume snapshots on its server, its sites' analytics events and everything Dock knows of it go, which frees its name and its domains. Closed previews cloned from it go too. Its activity stays in the audit log; its backups stay in their restic repositories (`notes` says where). `confirm` is the environment's name. Refused for the project's only environment, a preview (close it instead) and an environment with open previews. Every server it has something on must be online. Scope: admin, unlimited; a session needs a recent sign-in.
+         * @description Deletes an environment for good: its services are archived, then its containers, network, volumes and volume snapshots on its server, its sites' analytics events and everything Dock knows of it go, which frees its name and its domains. Closed previews cloned from it go too. Its activity stays in the audit log; its backups stay in their restic repositories (`notes` says where). `confirm` is the environment's name. Refused for the project's only environment, a preview (close it instead) and an environment with open previews. Every server it has something on must be online. Scope: admin, unlimited; a session needs a recent sign-in.
          */
         delete: operations["delete-environment"];
         options?: never;
@@ -3837,7 +3837,7 @@ export interface paths {
         put?: never;
         /**
          * Move an environment to another server
-         * @description Checks everything first and refuses with the reason: the target accepts the environment's kind, both servers are online, the target has the memory and disk, every active release's image can reach it, and domains routed through Cloudflare have a tunnel on it. Then answers with the move, running, and works in the background (ADR 0063): volumes copy in passes while their services run; then requests are held for a few seconds while every service stops on the source, the last changes copy and are checked, and the target starts. No write is lost, and the old server forwards what still reaches it. A move whose final copy wouldn't fit max_hold fails before anything stops. A failure before the switch rolls back and leaves the environment where it was. Progress is published as environment_move events; environment.moved or environment.move_failed is audited at the end. Operators only, and the environment's lock applies.
+         * @description Checks everything first and refuses with the reason: the target accepts the environment's kind, both servers are online, the target has the memory and disk, every active release's image can reach it, and domains routed through Cloudflare have a tunnel on it. Then answers with the move, running, and works in the background: volumes copy in passes while their services run; then requests are held for a few seconds while every service stops on the source, the last changes copy and are checked, and the target starts. No write is lost, and the old server forwards what still reaches it. A move whose final copy wouldn't fit max_hold fails before anything stops. A failure before the switch rolls back and leaves the environment where it was. Progress is published as environment_move events; environment.moved or environment.move_failed is audited at the end. Operators only, and the environment's lock applies.
          */
         post: operations["move-environment"];
         delete?: never;
@@ -3897,7 +3897,7 @@ export interface paths {
         put?: never;
         /**
          * Copy a preview's databases from its base again
-         * @description Each database whose base service copies its data into previews is stopped, emptied and filled again as at the preview's creation (ADR 0092); then the preview's other services restart. The base is only read. Answers at once; the preview's databases show how it goes. Scope: deploy.
+         * @description Each database whose base service copies its data into previews is stopped, emptied and filled again as at the preview's creation; then the preview's other services restart. The base is only read. Answers at once; the preview's databases show how it goes. Scope: deploy.
          */
         post: operations["refresh-preview-data"];
         delete?: never;
@@ -3984,7 +3984,7 @@ export interface paths {
         };
         /**
          * Who can open the service
-         * @description Covers all of the service's domains (ADR 0030).
+         * @description Covers all of the service's domains.
          */
         get: operations["get-access"];
         /**
@@ -4009,7 +4009,7 @@ export interface paths {
         get?: never;
         /**
          * Count a service's visits
-         * @description Its domains that don't redirect count for its site (ADR 0104): the one it had before, with that history, else a new one named after it. Its pages then need <script src="/_dock/a/s.js" defer></script>. The first site starts the analytics store. Needs deploy.
+         * @description Its domains that don't redirect count for its site: the one it had before, with that history, else a new one named after it. Its pages then need <script src="/_dock/a/s.js" defer></script>. The first site starts the analytics store. Needs deploy.
          */
         put: operations["enable-service-analytics"];
         post?: never;
@@ -4158,7 +4158,7 @@ export interface paths {
         put?: never;
         /**
          * Run a database's restore drill now
-         * @description Restores a template database's newest snapshot into a throwaway service `<name>-drill`, queries it and removes it (ADR 0096), in the background: the answer is the drill, running, and list-backups shows it as `drill` when it ends. Run by hand, a snapshot over the weekly drill's 2 GB cap is restored too. Backups are the platform's: operators only.
+         * @description Restores a template database's newest snapshot into a throwaway service `<name>-drill`, queries it and removes it, in the background: the answer is the drill, running, and list-backups shows it as `drill` when it ends. Run by hand, a snapshot over the weekly drill's 2 GB cap is restored too. Backups are the platform's: operators only.
          */
         post: operations["run-backup-drill"];
         delete?: never;
@@ -4177,7 +4177,7 @@ export interface paths {
         get?: never;
         /**
          * Turn a database's point-in-time restore on or off
-         * @description Postgres template databases with backups on a storage connection (ADR 0093): continuous WAL archiving next to the backups and a daily base backup, so the database restores to any moment of the last `days` days. Turning it on or off restarts the database once. Backups are the platform's: operators only.
+         * @description Postgres template databases with backups on a storage connection: continuous WAL archiving next to the backups and a daily base backup, so the database restores to any moment of the last `days` days. Turning it on or off restarts the database once. Backups are the platform's: operators only.
          */
         put: operations["set-backup-pitr"];
         post?: never;
@@ -4198,7 +4198,7 @@ export interface paths {
         put?: never;
         /**
          * Restore a backup or a time
-         * @description A template database: creates a new service from the template with the snapshot's data; the live service is never touched. Any other service with volumes restores its volume backup (ADR 0095) with `in_place`: it stops, a safety snapshot keeps what its volumes hold, the volumes the backup holds are replaced, and it starts again; or with `as`, into a new service that is a copy of it, which leaves it untouched. With `to_time` instead of `snapshot`, restores a Postgres database with point-in-time restore as it was at that moment (ADR 0093): a time outside the restorable window, or one the WAL archive doesn't reach (a missing segment), is refused with the times it can reach (the `ranges` of list-backups' `pitr`). `to_latest` instead of a time restores the newest moment the archive holds, for a stopped database too; the restore's `to_time` says which it was. `in_place` restores the time into the database itself: it stops, a safety snapshot keeps what it holds, and it starts on the restored data. Answers with the service at once; the restore finishes in the background. Scope: deploy.
+         * @description A template database: creates a new service from the template with the snapshot's data; the live service is never touched. Any other service with volumes restores its volume backup with `in_place`: it stops, a safety snapshot keeps what its volumes hold, the volumes the backup holds are replaced, and it starts again; or with `as`, into a new service that is a copy of it, which leaves it untouched. With `to_time` instead of `snapshot`, restores a Postgres database with point-in-time restore as it was at that moment: a time outside the restorable window, or one the WAL archive doesn't reach (a missing segment), is refused with the times it can reach (the `ranges` of list-backups' `pitr`). `to_latest` instead of a time restores the newest moment the archive holds, for a stopped database too; the restore's `to_time` says which it was. `in_place` restores the time into the database itself: it stops, a safety snapshot keeps what it holds, and it starts on the restored data. Answers with the service at once; the restore finishes in the background. Scope: deploy.
          */
         post: operations["restore-backup"];
         delete?: never;
@@ -4764,7 +4764,7 @@ export interface paths {
         put?: never;
         /**
          * Add a domain
-         * @description Any hostname, unique across all services. A custom hostname routes once its TXT record (verification) proves the org controls it, unless it needs none: generated, under the server's base domain, from Cloudflare, or added by an operator (ADR 0042). Another org's verified hostname is refused (hostname_taken). DNS can be set up before or after. With cloudflare, a hostname in a zone connected to Dock, which Dock routes through the server's Cloudflare tunnel (creating or adopting it) with a proxied CNAME (ADR 0036): on a direct server it is served to the tunnel only, next to the public IP; a record Dock didn't make at that name is refused (hostname_taken). Scope: deploy.
+         * @description Any hostname, unique across all services. A custom hostname routes once its TXT record (verification) proves the org controls it, unless it needs none: generated, under the server's base domain, from Cloudflare, or added by an operator. Another org's verified hostname is refused (hostname_taken). DNS can be set up before or after. With cloudflare, a hostname in a zone connected to Dock, which Dock routes through the server's Cloudflare tunnel (creating or adopting it) with a proxied CNAME: on a direct server it is served to the tunnel only, next to the public IP; a record Dock didn't make at that name is refused (hostname_taken). Scope: deploy.
          */
         post: operations["add-domain"];
         delete?: never;
@@ -5018,7 +5018,7 @@ export interface paths {
         };
         /**
          * Service logs
-         * @description Output of the active release's container (or `release`), read from the runtime. An earlier release's container is gone; its output was kept on its server when the container was removed (ADR 0046), and is read from there: `follow` ends after it. `logs_kept` on a release says it can be read.
+         * @description Output of the active release's container (or `release`), read from the runtime. An earlier release's container is gone; its output was kept on its server when the container was removed, and is read from there: `follow` ends after it. `logs_kept` on a release says it can be read.
          *
          *     Server-Sent Events. A first `ready` event means the stream is live: anything that happens after it is delivered. A final `end` event marks a clean end of the stream; an `error` event carries a problem document. Comment lines are heartbeats.
          */
@@ -5040,7 +5040,7 @@ export interface paths {
         };
         /**
          * What a service does in previews
-         * @description Whether pull requests into its branch build it in a preview, forks too, which of its variables' literal values previews copy, and whether its volumes start from its newest snapshot (ADR 0077). Scope: read.
+         * @description Whether pull requests into its branch build it in a preview, forks too, which of its variables' literal values previews copy, and whether its volumes start from its newest snapshot. Scope: read.
          */
         get: operations["get-service-previews"];
         /**
@@ -5172,7 +5172,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a deploy
-         * @description Stops a release that is deploying, at any step before traffic moves to it (ADR 0086). What it started is removed, it reads as canceled, the release that served keeps serving, and the changes it carried are staged again. Answers once it is canceled, with the release. 409 if it already finished or is switching traffic. Scope: deploy.
+         * @description Stops a release that is deploying, at any step before traffic moves to it. What it started is removed, it reads as canceled, the release that served keeps serving, and the changes it carried are staged again. Answers once it is canceled, with the release. 409 if it already finished or is switching traffic. Scope: deploy.
          */
         post: operations["cancel-release"];
         delete?: never;
@@ -5462,7 +5462,7 @@ export interface paths {
         put?: never;
         /**
          * Stop a service
-         * @description Its domains answer 503, then its container is removed. The active release, volumes, domains and variables are kept. Stopping a stopped service changes nothing. Refused while a deploy is in progress. Start it again with `/start` or any deploy (ADR 0050). Scope: deploy.
+         * @description Its domains answer 503, then its container is removed. The active release, volumes, domains and variables are kept. Stopping a stopped service changes nothing. Refused while a deploy is in progress. Start it again with `/start` or any deploy. Scope: deploy.
          */
         post: operations["stop-service"];
         delete?: never;
@@ -5482,7 +5482,7 @@ export interface paths {
         put?: never;
         /**
          * Switch references to another service
-         * @description Rewrites every `${{service.KEY}}` reference to this service in the environment's variables to `${{to.KEY}}` and applies it: the services using it get config releases (ADR 0061, "use the restored database"). Switching back is the same call the other way. `to` must be a live service of the environment with every referenced key. Refused while the environment has other staged changes. `dry_run` only lists the services that would change. Scope: deploy.
+         * @description Rewrites every `${{service.KEY}}` reference to this service in the environment's variables to `${{to.KEY}}` and applies it: the services using it get config releases. Switching back is the same call the other way. `to` must be a live service of the environment with every referenced key. Refused while the environment has other staged changes. `dry_run` only lists the services that would change. Scope: deploy.
          */
         post: operations["switch-references"];
         delete?: never;
@@ -5586,7 +5586,7 @@ export interface paths {
         put?: never;
         /**
          * Check every domain
-         * @description Adds an uptime check of https://<domain>/ for each of the service's verified domains that has none, marked auto (ADR 0059), and returns the service's checks. Scope: admin.
+         * @description Adds an uptime check of https://<domain>/ for each of the service's verified domains that has none, marked auto, and returns the service's checks. Scope: admin.
          */
         post: operations["check-domains"];
         delete?: never;
@@ -6348,7 +6348,7 @@ export interface paths {
         put?: never;
         /**
          * Move the registry's images to other storage
-         * @description Copies the registry's images to the control plane's disk (to local) or a storage connection's bucket (to s3) in the background, then switches the registry over and deletes the old copy (ADR 0034). The registry serves them read-only meanwhile, and builds and pulls wait. Answers with the registry, its migration running; registry.migrated or registry.migrate_failed is audited at the end. 409 while builds or pulls use the registry, or a prune or migration runs. Operators only.
+         * @description Copies the registry's images to the control plane's disk (to local) or a storage connection's bucket (to s3) in the background, then switches the registry over and deletes the old copy. The registry serves them read-only meanwhile, and builds and pulls wait. Answers with the registry, its migration running; registry.migrated or registry.migrate_failed is audited at the end. 409 while builds or pulls use the registry, or a prune or migration runs. Operators only.
          */
         post: operations["migrate-registry"];
         delete?: never;
@@ -6511,7 +6511,7 @@ export interface paths {
         get: operations["get-scanning"];
         /**
          * Turn image scanning on or off
-         * @description Off stops a running scan at once and starts none; findings already made stay. With remove_database, off also removes every builder's vulnerability database (3.4 GB each), which turning it on downloads again (ADR 0101). Operators only.
+         * @description Off stops a running scan at once and starts none; findings already made stay. With remove_database, off also removes every builder's vulnerability database (3.4 GB each), which turning it on downloads again. Operators only.
          */
         put: operations["set-scanning"];
         post?: never;
@@ -6602,7 +6602,7 @@ export interface paths {
         };
         /**
          * Where a server's disk goes
-         * @description The filesystem of Docker's data root split into parts: services' volumes, images (running, for rollbacks, shared layers, not Dock's), images a prune removes, BuildKit's cache, Dock's own data and the rest (ADR 0035). Read when asked: Docker sizes every image and volume, which takes seconds. Operators only.
+         * @description The filesystem of Docker's data root split into parts: services' volumes, images (running, for rollbacks, shared layers, not Dock's), images a prune removes, BuildKit's cache, Dock's own data and the rest. Read when asked: Docker sizes every image and volume, which takes seconds. Operators only.
          */
         get: operations["get-server-disk"];
         put?: never;
@@ -6686,7 +6686,7 @@ export interface paths {
         };
         /**
          * A server's host checks
-         * @description The last read-only security check of the server's host (ADR 0109): SSH that takes passwords or root, ports open to the internet that Dock didn't open, Docker's API on TCP, containers holding the Docker socket, security updates and reboots waiting, automatic updates and firewalls. Each finding says what to do, findings first and worst first. Servers check about once a day. Operators and platform viewers only.
+         * @description The last read-only security check of the server's host: SSH that takes passwords or root, ports open to the internet that Dock didn't open, Docker's API on TCP, containers holding the Docker socket, security updates and reboots waiting, automatic updates and firewalls. Each finding says what to do, findings first and worst first. Servers check about once a day. Operators and platform viewers only.
          */
         get: operations["get-host-checks"];
         put?: never;
@@ -6752,7 +6752,7 @@ export interface paths {
         put?: never;
         /**
          * Prune a server's disk now
-         * @description Frees disk on a server (ADR 0035 amendment 2), one target at a time or several. Safe ones, run without targets and by Dock itself once the disk passes prune_disk_percent: `images` (images of archived services, out of rollback windows, and Dock's replaced images), `scanner` (cut-off downloads left in the vulnerability database) and `cache` (BuildKit's cache above [retention] build_cache_keep_mb). Asked for by name: `rollbacks` (rollback images the registry has too, but the active release's and the one before), `all-cache` (all of BuildKit's cache) and `scan-db` (the whole vulnerability database, downloaded again before the next scan). Running apps and volumes are never touched. A prune that partly failed answers with what it freed and its error. 409 while the server is being pruned. Operators only.
+         * @description Frees disk on a server, one target at a time or several. Safe ones, run without targets and by Dock itself once the disk passes prune_disk_percent: `images` (images of archived services, out of rollback windows, and Dock's replaced images), `scanner` (cut-off downloads left in the vulnerability database) and `cache` (BuildKit's cache above [retention] build_cache_keep_mb). Asked for by name: `rollbacks` (rollback images the registry has too, but the active release's and the one before), `all-cache` (all of BuildKit's cache) and `scan-db` (the whole vulnerability database, downloaded again before the next scan). Running apps and volumes are never touched. A prune that partly failed answers with what it freed and its error. 409 while the server is being pruned. Operators only.
          */
         post: operations["prune-server"];
         delete?: never;
@@ -6854,7 +6854,7 @@ export interface paths {
         put?: never;
         /**
          * Have Dock run a server's Cloudflare tunnel
-         * @description For a tunnel server, or a direct server next to its public IP (ADR 0036). create: Dock creates a tunnel in the background, routes it to the server's Caddy and has the server run it. adopt: Dock takes over the tunnel the server runs already; its routes stay. Adding a domain from Cloudflare does this when needed. Operators only.
+         * @description For a tunnel server, or a direct server next to its public IP. create: Dock creates a tunnel in the background, routes it to the server's Caddy and has the server run it. adopt: Dock takes over the tunnel the server runs already; its routes stay. Adding a domain from Cloudflare does this when needed. Operators only.
          */
         post: operations["set-server-tunnel"];
         delete?: never;
@@ -7224,7 +7224,7 @@ export interface paths {
         };
         /**
          * An org agent's grants and groups
-         * @description ADR 0080: an organization's token is an org agent; its scope and limit became grants, and admins add more or put it in groups. token is its name or ID. Needs agents.manage.
+         * @description An organization's token is an org agent; its scope and limit became grants, and admins add more or put it in groups. token is its name or ID. Needs agents.manage.
          */
         get: operations["agent-access"];
         put?: never;
@@ -8590,7 +8590,7 @@ export interface components {
             renotify_minutes?: number;
             /** @description webhook: HMAC-SHA256 signing key; generated when empty */
             secret?: string;
-            /** @description email: the recipients; Dock's email server sends (dock email, ADR 0079) */
+            /** @description email: the recipients; Dock's email server sends (dock email) */
             to?: string[] | null;
             /** @description pushover: the application's API token. Stored encrypted, never returned */
             token?: string;
@@ -8725,7 +8725,7 @@ export interface components {
             pre_deploy_snapshot?: boolean;
             /** Format: int64 */
             pre_deploy_timeout_seconds?: number;
-            /** @description Add security headers to responses that lack them (ADR 0107); on when omitted */
+            /** @description Add security headers to responses that lack them; on when omitted */
             security_headers?: boolean;
             start_command?: string;
             /**
@@ -12926,7 +12926,7 @@ export interface components {
             waits_for_consent: boolean;
         };
         SiteSettings: {
-            /** @description Dock adds the analytics script to the site's pages (ADR 0106); off, or with consent none, the pages load /_dock/a/s.js themselves */
+            /** @description Dock adds the analytics script to the site's pages; off, or with consent none, the pages load /_dock/a/s.js themselves */
             auto_script?: boolean;
             /**
              * @description What waits for the visitor's consent (dock.consent(true) in the page): replay (the default), all, or none for sites that load the script only after consent
@@ -13716,7 +13716,7 @@ export interface components {
             pre_deploy_snapshot?: boolean;
             /** Format: int64 */
             pre_deploy_timeout_seconds?: number;
-            /** @description Add security headers to responses that lack them (ADR 0107) */
+            /** @description Add security headers to responses that lack them */
             security_headers?: boolean;
             start_command?: string;
         };

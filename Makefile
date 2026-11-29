@@ -101,6 +101,7 @@ lint:
 	scripts/ci/suppressions.sh
 	scripts/ci/changes_test.sh
 	scripts/ci/no-binaries_test.sh
+	scripts/ci/no-adr-refs.sh
 
 ## generate: sqlc queries and the UI's API client
 generate:

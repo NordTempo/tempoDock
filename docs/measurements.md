@@ -31,7 +31,7 @@ Known limits found in the spike:
 - Railpack downloads a 150 MB version-resolver binary to `/tmp/railpack` on
   the first zero-config build.
 
-## Registry storage (ADR 0034)
+## Registry storage
 
 `scripts/registry-spike.sh` on the development VM (Debian 13, 8 vCPU,
 32 GB RAM, Docker 29), 2026-10-30. No real bucket was available, so the

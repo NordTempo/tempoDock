@@ -3,10 +3,8 @@
 Postgres, MySQL, MariaDB, Redis, Valkey and MongoDB come as templates: a regular service with a pinned
 image, a volume, generated credentials and defaults tuned for a small
 server. Every service with a volume is backed up daily with restic, and a
-database restores into a new service, never over the live one; once it
-checks out, the environment switches to it in one step. Design:
-[ADR 0019](../decisions/0019-templates-and-backups.md) and
-[ADR 0061](../decisions/0061-one-restore-model.md).
+database restores into a new service by default, not over the live one;
+once you've checked it, you switch the environment to it in one step.
 
 ## Add a database
 
@@ -114,8 +112,7 @@ masked, for a service's newest 20 runs, to anyone with deploy access.
 Out of the box each server keeps a local restic repository in a Docker
 volume: **not off-box**. Losing the server loses them. Send them to any
 S3-compatible bucket (AWS S3, Hetzner, Cloudflare R2, Backblaze B2, MinIO,
-Garage): add it once as a storage connection, then move the backups there
-([ADR 0039](../decisions/0039-backups-on-storage-connections.md)):
+Garage): add it once as a storage connection, then move the backups there:
 
 ```sh
 printf %s "$SECRET" | dock storage add hetzner-backups --endpoint https://hel1.your-objectstorage.com \
@@ -151,8 +148,7 @@ app network.
 ### Checked backups
 
 A backup that was written is not yet one that restores. Once a week, in
-the backup hour and after that night's backups, Dock proves both
-([ADR 0096](../decisions/0096-checked-backups.md)):
+the backup hour and after that night's backups, Dock proves both:
 
 - **Repository check**: `restic check` on every repository holding
   backups (the bucket, or each server's local one): the whole structure,
@@ -272,7 +268,7 @@ log (WAL) to a small archiver next to the database, which stores it,
 encrypted, beside the backups; a base backup joins each daily dump (a
 `dock backup run` by hand takes the dump alone). It
 needs backups on a storage connection ([Where backups go](#where-backups-go)),
-and an operator turns it on per database ([ADR 0093](../decisions/0093-point-in-time-restore.md)):
+and an operator turns it on per database:
 
 ```sh
 dock backup pitr on db --days 7     # restarts db once, then takes a base backup
@@ -348,7 +344,7 @@ To recover:
 
 A snapshot is a quick copy of a service's volumes on its own server, for
 the minutes before something risky: a migration, a bulk edit, a
-`dock run` ([ADR 0047](../decisions/0047-volume-snapshots.md)). It works for
+`dock run`. It works for
 any service with a volume.
 
 ```sh

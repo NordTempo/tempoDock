@@ -4,7 +4,6 @@ Dock sends its own mail through one SMTP server that operators set up for
 the whole Dock: invites, password reset links, security notices, alert
 email and access requests.
 Organizations don't set a sender of their own. Dock never receives mail.
-The design is [ADR 0079](../decisions/0079-dock-sends-its-own-email.md).
 
 ## Setting it up
 

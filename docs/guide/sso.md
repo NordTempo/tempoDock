@@ -5,9 +5,7 @@ GitLab, Okta, Auth0, Keycloak, Authentik, or any other identity provider
 that speaks OpenID Connect. The sign-in page shows a **Continue with** button for each,
 next to the email and password form. Providers are the platform's:
 operators set them up once for the whole Dock, and organizations still
-decide who is a member. The design is [ADR 0065](../decisions/0065-sign-in-is-the-platforms.md),
-amending [ADR 0058](../decisions/0058-sso-oidc.md); the named providers
-are [ADR 0081](../decisions/0081-named-identity-providers.md).
+decide who is a member.
 
 ## Adding a provider
 
@@ -181,8 +179,7 @@ within three seconds.
 Not built yet:
 
 - **Group or role mapping.** A provider says who someone is; membership
-  and roles come from invites and admins (ADR 0065 dropped mapping on
-  purpose).
+  and roles come from invites and admins, on purpose.
 - **Back-channel logout.** Ending someone's session at the provider, or
   disabling them there, doesn't end their Dock sessions: those last up
   to 30 days. Disable the account in Dock (Console, Users) to cut them

@@ -25,7 +25,7 @@ func registerPreviews(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "get-service-previews", Method: http.MethodGet, Path: servicePathT + "/previews",
 		Summary: "What a service does in previews", Tags: tags,
-		Description: "Whether pull requests into its branch build it in a preview, forks too, which of its variables' literal values previews copy, and whether its volumes start from its newest snapshot (ADR 0077). Scope: read.",
+		Description: "Whether pull requests into its branch build it in a preview, forks too, which of its variables' literal values previews copy, and whether its volumes start from its newest snapshot. Scope: read.",
 	}, func(ctx context.Context, actor core.Actor, in *ServicePath) (*out[apitypes.ServicePreviews], error) {
 		return reply(s.core.GetServicePreviews(ctx, actor, in.ref()))
 	})
@@ -74,7 +74,7 @@ func registerPreviews(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "refresh-preview-data", Method: http.MethodPost, Path: envPathT + "/preview/refresh-data",
 		Summary: "Copy a preview's databases from its base again", Tags: tags,
-		Description: "Each database whose base service copies its data into previews is stopped, emptied and filled again as at the preview's creation (ADR 0092); then the preview's other services restart. The base is only read. Answers at once; the preview's databases show how it goes. Scope: deploy.",
+		Description: "Each database whose base service copies its data into previews is stopped, emptied and filled again as at the preview's creation; then the preview's other services restart. The base is only read. Answers at once; the preview's databases show how it goes. Scope: deploy.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		EnvPath
 		Body apitypes.RefreshPreviewDataRequest

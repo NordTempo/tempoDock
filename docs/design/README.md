@@ -43,15 +43,13 @@ starts from these files.
 | G9 Activity | `t3-style/data/G9-activity.html` |
 
 Later files hold the mocks a feature's direction was picked from:
-`environment-lock.html` (ADR 0044), `jobs.html` (ADR 0054),
-`run-command.html` (ADR 0048) and `container-terminal.html` (ADR 0111,
-A picked). `ui-direction.html` is the superseded v2
+`environment-lock.html`, `jobs.html`, `run-command.html` and
+`container-terminal.html` (A picked). `ui-direction.html` is the superseded v2
 direction.
 
 B1 and B2 are structure references (what the operator console holds, which
 navigation each role sees); style them as A. The console Dock builds is
-B2 for operators ([ADR 0025](../decisions/0025-platform-console.md),
-[ADR 0027](../decisions/0027-organizations.md)); the workspace switcher
+B2 for operators; the workspace switcher
 of the boards is the organization switcher.
 
 ## Tokens
@@ -118,7 +116,7 @@ it on its own, from when it also shipped as a standalone server.
 
 ## Structure (2026-11 redesign)
 
-- **Navigation** (ADR 0076, option 3; ADR 0099). A top bar across every
+- **Navigation**. A top bar across every
   page: the organization switcher (the Platform console in it for
   operators), the organization's views (Projects, Errors, Analytics,
   Images, Status pages), one search (the palette, Cmd+K: pages, settings
@@ -140,7 +138,7 @@ it on its own, from when it also shipped as a standalone server.
   (Errors, Analytics, Images, Status pages, Inbox, Settings) have the
   full width; Settings' left column is its list of sections. Sticky bars sit under the top bar
   (`--shell-top`). There is no second command bar.
-- **One shape at every level** (ADR 0099). Org, project, service and
+- **One shape at every level**. Org, project, service and
   server pages: a header with the name, its state, one primary button
   (plus at most one everyday action beside it, Restart on a service) and
   a `···` menu (`MoreMenu` in `ui/kit.tsx`) holding every other action in
@@ -164,7 +162,7 @@ it on its own, from when it also shipped as a standalone server.
   activity, and a release opens under it in the shell. Requests' views
   (Traffic, Visitors, Traces) are underlined links under it, each with
   its own URL. The list is `web/src/features/service/tabs.ts`.
-- **Settings** (ADR 0099). A service's Settings is one page in one
+- **Settings**. A service's Settings is one page in one
   column (860px at most, so a value and its chevron stay close), in
   sections named after the job: Source, Running, Deploys, Health and
   uptime, Domains, Backups, Archive (`SettingsSection` in
@@ -208,7 +206,7 @@ it on its own, from when it also shipped as a standalone server.
   saved first ("waiting to apply") and go live together with Apply. A
   service's header holds the count and Apply (Ctrl Enter) in its action
   row; the count (A) opens a review drawer from the right with the list,
-  the downtime warning and Discard. Nothing pushes the page (ADR 0076).
+  the downtime warning and Discard. Nothing pushes the page.
   Where applying stops a service for a moment, Apply opens the review
   first. Shared variables, with no service header, keep the review as a
   panel on the page.
@@ -231,7 +229,7 @@ it on its own, from when it also shipped as a standalone server.
   only inside running text is it a link. Segmented choices (ranges,
   views) are underlined like the section tabs. Key hints stay on buttons
   (a blind trial that hid them lost discoverability).
-- **A failure is said once** (ADR 0076). On a service's Overview,
+- **A failure is said once**. On a service's Overview,
   everything that needs a look is one "Needs attention" list under the
   status line: a row each (a fresh failed deploy, vulnerabilities in the
   live image, a down uptime check, a domain), a coloured mark, what is

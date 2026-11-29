@@ -19,8 +19,7 @@
 
 - The daemon is the only thing that talks to Docker, BuildKit and Caddy.
 - The CLI, the UI and the MCP endpoint only talk to core through the API.
-- Agents use the CLI, the API or MCP ([ADR 0017](decisions/0017-mcp-endpoint.md))
-  with a scoped token.
+- Agents use the CLI, the API or MCP with a scoped token.
 - This shows a single server. With more servers, the others run only a
   node runtime (`dock node`). See [Servers](#servers).
 
@@ -34,13 +33,9 @@ over the node link.
 
 This keeps the core testable with a fake runtime (`internal/node/fake`,
 also behind `make dev`), makes remote servers a transport detail, and is
-where a hosted control plane would split later. See
-[ADR 0008](decisions/0008-keep-doors-open.md).
+where a hosted control plane would split later.
 
 ## Tenancy: organizations and operators
-
-[ADR 0027](decisions/0027-organizations.md), [0062](decisions/0062-org-alerts-and-operators.md),
-[0065](decisions/0065-sign-in-is-the-platforms.md).
 
 - **Organizations** own projects, API tokens, org variables
   (`${{org.KEY}}`), the data access policy, alert channels, Cloudflare
@@ -55,8 +50,8 @@ where a hosted control plane would split later. See
   updates, the public address, sign-in (passwords, SSO providers, the
   two-factor policy), accounts and platform alerts. They administer every
   org without being a member; such actions go into both audit logs.
-- The **platform console** (`/console` in the UI) is the operators' area
-  ([ADR 0025](decisions/0025-platform-console.md)). Accounts and sign-in
+- The **platform console** (`/console` in the UI) is the operators' area.
+  Accounts and sign-in
   are the platform's, not an org's.
 
 ## Data model
@@ -68,7 +63,7 @@ Token           hashed, with scope, org, optional project/environment limits
 Server          a node: accepts production and/or non-production, disabled
                 for placement, total memory, version, ingress, and its
                 builder settings (kinds, caps, parallel builds, scans, a
-                limit to orgs or projects; ADR 0113)
+                limit to orgs or projects)
 ServerStat      1-minute (24 h) and 10-minute (7 d) points per server
 ServiceStat     the same per service, across releases
 
@@ -94,7 +89,7 @@ AuditEvent      who did what, when, with which token (per org, and the platform'
 
 Around this sit alerts, error issues, access requests, analytics sites,
 GitHub and Cloudflare connections and backup runs; their shapes are in
-`internal/store/migrations` and the ADRs.
+`internal/store/migrations`.
 
 - A **Release** stores the image reference and the fully resolved config
   (variables, ports, limits, mounts, health check). Rolling back starts an old
@@ -102,10 +97,10 @@ GitHub and Cloudflare connections and backup runs; their shapes are in
 - **Variable references** like `${{postgres.DATABASE_URL}}` and
   `${{org.KEY}}` are resolved when a release is created, so every release
   is self-contained. Values are sealed with AES-GCM before they reach
-  SQLite, bound to their row and column ([ADR 0041](decisions/0041-sealed-values-bound-to-their-place.md)).
-- Where settings come from (repo file vs DB) is described in
-  [ADR 0007](decisions/0007-config-db-plus-repo-file.md) and
-  [dock.toml](dock-toml.md). A whole project's config can be exported and
+  SQLite, bound to their row and column.
+- Settings live in the database; a repo's [dock.toml](dock-toml.md) can
+  set how its code builds and runs, and wins where it does. A whole
+  project's config can be exported and
   applied as a [project file](project-file.md).
 - **Staged changes.** Setting variables, changing service settings and adding
   volumes or domains are staged next to the live values.
@@ -120,7 +115,7 @@ GitHub and Cloudflare connections and backup runs; their shapes are in
   the services that reference a changed variable, as an apply does), and
   a failed one puts the image setting back; shared variables wait for an
   explicit apply because they affect every service.
-- **Locked environments** ([ADR 0044](decisions/0044-environment-lock.md)):
+- **Locked environments**:
   tokens can't change anything in them; what they try becomes an access
   request a person approves. The check is core's `checkEnv`. See the
   [safety model](safety-model.md#locked-environments).
@@ -141,19 +136,17 @@ queued → building → starting → health_checking → active → superseded
    Railpack), or an image pull. Build logs stream to clients and are kept
    as a file per release.
 3. **starting:** the pre-deploy command, if any, runs in a one-off
-   container of the new image ([ADR 0045](decisions/0045-pre-deploy-command.md)),
+   container of the new image,
    after a snapshot when asked. Then the new container starts next to the
    old one, on the environment's network, with resource limits.
 4. **health_checking:** HTTP path or TCP port until it passes or times out.
-   A Postgres template must also accept connections
-   ([ADR 0043](decisions/0043-ongoing-health-checks.md)): its port is open
+   A Postgres template must also accept connections: its port is open
    while it starts up or recovers.
 5. **active:** switch the Caddy route (the service's upstream file, so
-   Caddy doesn't reload, [ADR 0091](decisions/0091-switches-without-reloads.md)),
+   Caddy doesn't reload),
    drain the old container for 12 s and stop it (the old release becomes `superseded`). From here Docker
    runs `dock-probe` inside the container as the ongoing health check;
-   core restarts the service when it keeps failing
-   ([ADR 0043](decisions/0043-ongoing-health-checks.md)).
+   core restarts the service when it keeps failing.
    **failed:** stop the new container. The old one never stopped serving.
 6. Write an AuditEvent, release the lock, publish events to SSE subscribers.
 
@@ -166,25 +159,20 @@ until its container is confirmed removed.
 
 **Stateful services** (any service with a volume, including databases) use a
 recreate strategy instead: stop the old container, then start the new one,
-because two processes must never share a volume. See
-[ADR 0011](decisions/0011-stateful-services-and-databases.md).
+because two processes must never share a volume.
 
 Other ways a release starts: rollback, restart, `service start`, a config
 apply, `dock promote` (an image by digest, no rebuild) and preview
 environments, which clone a base environment per GitHub pull request and
-deploy its commits ([ADR 0056](decisions/0056-preview-environments.md)).
+deploy its commits.
 GitHub pushes arrive through a GitHub App: the platform's, shared by every
 org with installations assigned to orgs, or an org's own, whose
-installations on its owner account are that org's
-([ADR 0031](decisions/0031-github-app.md), [0066](decisions/0066-github-apps-for-many-orgs.md), [0105](decisions/0105-github-apps-per-org.md)),
-or through a per-service webhook ([ADR 0018](decisions/0018-git-push-deploy.md)).
+installations on its owner account are that org's,
+or through a per-service webhook.
 GitHub delivers to `/hooks/github/` on `[hooks] public_host` or Dock's
 public address; Caddy routes only that path to a loopback listener.
 
 ## Servers
-
-Details in [ADR 0010](decisions/0010-environments-on-servers.md) and the
-node protocol, [ADR 0014](decisions/0014-node-protocol.md).
 
 ```
  control plane server                      other servers
@@ -203,9 +191,8 @@ node protocol, [ADR 0014](decisions/0014-node-protocol.md).
   private network. See [Placement](#placement).
 - Builds run only on builder servers. Images go to the registry next to
   the control plane (CNCF Distribution in a container, on local disk or a
-  storage connection's bucket, [ADR 0034](decisions/0034-registry-object-storage.md),
-  reached through the daemon's storage gateway, which takes pushes onto
-  local disk first, [ADR 0084](decisions/0084-registry-storage-gateway.md));
+  storage connection's bucket, reached through the daemon's storage
+  gateway, which takes pushes onto local disk first);
   nodes push and pull through a proxy on their own loopback that tunnels
   over the link, so image references are the same everywhere.
   `dock promote` ships a tested image to production without rebuilding.
@@ -216,12 +203,9 @@ node protocol, [ADR 0014](decisions/0014-node-protocol.md).
 - Environments move between servers with their volumes, and a server can
   be drained, without downtime: volumes copy in passes while services
   serve, then requests are held for a few seconds for the switch; the old
-  server forwards the service's port for a while
-  ([ADR 0053](decisions/0053-moving-environments.md), [0063](decisions/0063-moves-without-downtime-and-server-drains.md)).
+  server forwards the service's port for a while.
 
 ## Placement
-
-Details in [ADR 0015](decisions/0015-server-pools-and-placement.md).
 
 - Every environment is **production** or **non-production**, decided when
   it's created (`production` by name, or explicitly) and never changed.
@@ -252,20 +236,16 @@ Details in [ADR 0015](decisions/0015-server-pools-and-placement.md).
   off private networks and the host ([safety model](safety-model.md#network-isolation)).
 - Public firewall: 22, 80, 443. The daemon's API and UI listen on a private
   address (Tailscale or loopback). An operator can also give Dock a public
-  address: Caddy serves it over HTTPS and proxies it to a loopback listener
-  ([ADR 0029](decisions/0029-public-address.md)).
+  address: Caddy serves it over HTTPS and proxies it to a loopback listener.
 - A server's ingress is `direct` (a public IP) or `tunnel`: cloudflared
   carries public traffic from Cloudflare to Caddy, either as
-  `dock-cloudflared.service` with a tunnel made in Cloudflare's dashboard
-  ([ADR 0013](decisions/0013-homelab-ingress-cloudflare-tunnel.md)) or as
+  `dock-cloudflared.service` with a tunnel made in Cloudflare's dashboard, or as
   a `dock-cloudflared` container whose tunnel the control plane creates or
-  adopts through a Cloudflare connection ([ADR 0036](decisions/0036-cloudflare-api.md)).
+  adopts through a Cloudflare connection.
 
 ## Domains
 
-Users add domains from the CLI or UI; nobody edits proxy config. Details in
-[ADR 0009](decisions/0009-dynamic-domains-and-tls.md) and
-[0042](decisions/0042-domain-verification.md).
+Users add domains from the CLI or UI; nobody edits proxy config.
 
 ```
 CLI / UI ──add domain──▶ API ──▶ Domain row in SQLite
@@ -285,15 +265,13 @@ Caddy ──"is this hostname ours?"──▶ daemon ask endpoint ──▶ yes:
   it; generated hostnames, Cloudflare ones and operators' need none.
 - Domains from a connected Cloudflare zone get their proxied CNAME and
   tunnel route made by Dock; Cloudflare connections can also hold
-  redirects at Cloudflare's edge ([ADR 0068](decisions/0068-redirects-on-cloudflare-zones.md)).
+  redirects at Cloudflare's edge.
 - DNS can be set up before or after adding the domain; status updates live.
 - Release cutovers use the same render-and-load path.
-- A service's domains can require a password or a Dock login
-  ([ADR 0030](decisions/0030-access-protection.md)).
+- A service's domains can require a password or a Dock login.
 - Requests to service domains are counted on each server from Caddy's
   access log and collected with the minute statistics: requests, errors,
-  time taken and the most requested paths
-  ([ADR 0033](decisions/0033-traffic-statistics.md), [0040](decisions/0040-traffic-counts-requests.md)).
+  time taken and the most requested paths.
 
 ## Docker as the runtime source of truth
 
@@ -335,7 +313,7 @@ The rules and every timer are in [performance](performance.md).
   server or service live samples every 3 seconds, and only while someone
   watches. Alerts, retention, traffic, error issues and health restarts
   ride on the same tick.
-- Uptime checks ([ADR 0055](decisions/0055-uptime-checks.md)) have their
+- Uptime checks have their
   own scheduler: one goroutine with a heap of checks and one timer to the
   next due one, armed only while checks exist. Another server probes over
   the node link (`probe`); each result is one upsert into the minute's row
@@ -344,8 +322,7 @@ The rules and every timer are in [performance](performance.md).
   the container exists. When dock removes a container (a release
   replaced or failed, drift, an archive), it stops it, has its server
   stream the whole Docker log through gzip into
-  `<data dir>/logs/<service>/<release>.jsonl.gz`, then removes it
-  ([ADR 0046](decisions/0046-log-history-and-drains.md)). The release
+  `<data dir>/logs/<service>/<release>.jsonl.gz`, then removes it. The release
   records that server (`logs_server_id`), and an earlier release's logs
   are read from there, through the node link for a remote server. Each
   service keeps `[logs] keep_mb_per_service`, each server
@@ -357,16 +334,13 @@ The rules and every timer are in [performance](performance.md).
 
 ## Dock Analytics
 
-[ADR 0037](decisions/0037-analytics.md), [0059](decisions/0059-analytics-area-and-slimmer-service-page.md).
-
-- A site belongs to one service and counts its verified domains
-  ([ADR 0104](decisions/0104-analytics-belong-to-the-service.md)).
+- A site belongs to one service and counts its verified domains.
 - Caddy routes `/_dock/a/*` on analytics-enabled hostnames to an ingest
   listener on loopback in every daemon. Events go to a capped spool on
   that server first.
 - Dock's own Caddy build (`cmd/dock-caddy`, with the `dock_inject`
   handler) adds the script tag to those hostnames' pages, so the app
-  changes nothing ([ADR 0106](decisions/0106-dock-adds-the-analytics-script.md)).
+  changes nothing.
 - The store, `dock-analytics` (its own Go module with CGO and DuckDB,
   `cmd/dock-analytics`), runs as a container on one server, started the
   first time analytics is turned on. `dock` never links DuckDB
@@ -377,8 +351,7 @@ The rules and every timer are in [performance](performance.md).
 
 ## Image scanning
 
-[ADR 0074](decisions/0074-image-vulnerability-scanning.md). Every live
-image is scanned for vulnerabilities on a builder, never next to a build
+Every live image is scanned for vulnerabilities on a builder, never next to a build
 or deploy: each build, deploy, wake and move counts itself busy, a scan
 starts only after a quiet minute, one at a time, and a busy cancel kills
 its job container. Syft makes the image's SBOM once, inside a container of
@@ -396,14 +369,13 @@ refresh checks; air-gapped installs import the database instead.
 ## Backups and updates
 
 - Stateful services are backed up daily by restic job containers, to a
-  repository on the service's server or in a storage connection's bucket
-  ([ADR 0019](decisions/0019-templates-and-backups.md), [0039](decisions/0039-backups-on-storage-connections.md)).
-  Volume snapshots stay on the server ([ADR 0047](decisions/0047-volume-snapshots.md));
-  restores follow one model ([ADR 0061](decisions/0061-one-restore-model.md)).
+  repository on the service's server or in a storage connection's bucket.
+  Volume snapshots stay on the server. A database restores into a new
+  service the environment can switch to; other services restore in place
+  or into a copy.
 - The control plane backs itself up daily the same way, and `dock admin
-  backup` / `restore` move it to another server
-  ([ADR 0021](decisions/0021-control-plane-backup-and-move.md)).
-- Updates ([ADR 0028](decisions/0028-updates-from-the-console.md)): the
+  backup` / `restore` move it to another server.
+- Updates: the
   daemon finds releases at `[updates] source` (GitHub releases, or a
   directory), downloads and verifies one, and a root updater (`dock admin
   update`, started by `dock-update.path`) swaps the binary and units,

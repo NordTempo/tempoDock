@@ -2,11 +2,9 @@
 
 A status page tells the people who use your apps how they are doing:
 each part of your product, its status now and its last 90 days. Dock
-builds it from the [uptime checks](../decisions/0055-uptime-checks.md)
+builds it from the [uptime checks](domains.md#uptime-checks)
 it already runs and serves it at `status-<name>-<random>.<base domain>`
-([ADR 0073](../decisions/0073-public-status-pages.md); the random part,
-[ADR 0087](../decisions/0087-unguessable-generated-hostnames.md), keeps
-anyone from finding it by guessing).
+(the random part keeps anyone from finding it by guessing).
 
 ## Make one
 

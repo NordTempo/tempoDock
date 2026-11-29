@@ -123,7 +123,7 @@ function TokenRow({
           {token.operator && (
             <span
               className="block text-2xs text-warn"
-              title="From before platform tokens (ADR 0080): it also runs the platform until an operator splits it in Console › Tokens"
+              title="From before platform tokens: it also runs the platform until an operator splits it in Console › Tokens"
             >
               also runs the platform
             </span>

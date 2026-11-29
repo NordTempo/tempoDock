@@ -74,8 +74,7 @@ for about 20 minutes, waiting longer when Slack asks (`Retry-After`); an
 answer that can't change, like Slack's 404 for a removed webhook, isn't
 retried and marks the channel broken: its error says what Slack said,
 and an alert stays open until a test or a delivery works again, or the
-channel is removed. Alerts are kept calm ([ADR
-0097](../decisions/0097-outside-heartbeat-and-calmer-alerts.md)): an
+channel is removed. Alerts are kept calm: an
 unhealthy, uptime down, crash loop or server offline alert resolves only
 once its condition has stayed clear for `[alerts] settle_minutes`
 (3 by default), so a service that flaps sends one message when it opens

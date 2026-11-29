@@ -22,8 +22,7 @@ after that is not an error, the server keeps checking. Status updates live.
 ### Proving control
 
 A custom hostname is routed and gets a certificate only once a TXT record
-proves your organization controls it
-([ADR 0042](../decisions/0042-domain-verification.md)): create
+proves your organization controls it: create
 `_dock-challenge.<hostname>` with the value `dock domain add` printed (also in
 `verification` in the API, and in the UI). Until it is there the domain is
 `waiting_for_dns` and the reason says which record is missing. Hostnames
@@ -97,7 +96,7 @@ dock domain generate
 Gives the service `<service>-<project>[-<environment>]-<random>.<base_domain>`
 instantly, with no DNS work. The environment part is left out for
 `production`. The random part (7 characters) keeps others from finding
-your services by guessing names ([ADR 0087](../decisions/0087-unguessable-generated-hostnames.md));
+your services by guessing names;
 it is made once, so redeploys, renames and moves between servers with the
 same base domain keep the hostname. Hostnames generated before it keep
 working unchanged; to swap one for an unguessable one, generate a new
@@ -128,8 +127,7 @@ redirect that Dock's other redirects would lead back from (a loop) is
 refused.
 
 A hostname in a connected Cloudflare zone can also redirect to any URL at
-Cloudflare's edge, with no service and no server involved
-([ADR 0068](../decisions/0068-redirects-on-cloudflare-zones.md)). Dock
+Cloudflare's edge, with no service and no server involved. Dock
 makes a Single Redirect rule and a proxied placeholder record, both marked
 as its own; the token needs Zone › Dynamic URL Redirects › Edit (called
 Single Redirect in older token screens). Keep the hostname one label
@@ -153,7 +151,7 @@ A redirect belongs to the level its connection is on: an organization's
 ## Domains from Cloudflare
 
 With a Cloudflare connection (`dock cloudflare add`, Settings › Cloudflare
-or the console, [ADR 0036](../decisions/0036-cloudflare-api.md)), a
+or the console), a
 hostname in one of its zones needs no DNS work:
 
 ```sh
@@ -235,8 +233,6 @@ Notes:
   replaced, and so is `X_Dock_User`, which some app servers read as the
   same header.
 
-See [ADR 0030](../decisions/0030-access-protection.md).
-
 ## Security headers
 
 Dock's proxy adds these to a service's responses that don't set them,
@@ -268,15 +264,13 @@ In the UI it is the Security headers row under the domain list on
 Settings, Domains. `[deploy] security_headers = false` in
 [dock.toml](../dock-toml.md) turns it off from the repository. A server
 whose dock is older than the control plane's serves the routes without
-them until it is updated. See
-[ADR 0107](../decisions/0107-security-headers.md).
+them until it is updated.
 
 ## Uptime checks
 
 An uptime check fetches a URL on one of the service's domains from outside
 the server that serves it, so "production is down" reaches you within a
-minute or two, even when the container still runs ([ADR
-0055](../decisions/0055-uptime-checks.md)).
+minute or two, even when the container still runs.
 
 ```sh
 dock uptime add https://shop.example.com/health          # GET every minute, expects 200
@@ -287,7 +281,7 @@ dock uptime domains                                      # a check of every veri
 dock uptime remove 3
 ```
 
-Dock adds a check by itself ([ADR 0059](../decisions/0059-analytics-area-and-slimmer-service-page.md)):
+Dock adds a check by itself:
 `GET https://<domain>/` every minute, expecting 200, marked `auto`, when a
 domain that serves the service (not a redirect) is verified, or at the
 service's first live release for domains verified before it. A domain
@@ -354,8 +348,7 @@ probe problems for 7 days, downs for 90.
   service. Unknown hostnames are refused, so pointing a random domain at the
   server can't trigger issuance.
 - On a direct server, every plain-HTTP request redirects to HTTPS, known
-  hostname or not, so port 80 doesn't tell which hostnames exist
-  ([ADR 0087](../decisions/0087-unguessable-generated-hostnames.md)).
+  hostname or not, so port 80 doesn't tell which hostnames exist.
   Through a tunnel, unknown hosts get a small 404 page.
 - Set `[caddy] acme_email` to get CA notices.
 - If the daemon is down, existing certificates keep working; new domains
@@ -369,8 +362,7 @@ A certificate for each generated hostname would publish every one of them
 in [certificate-transparency logs](https://crt.sh), where anyone can list
 them. So when a direct server's base domain is in a zone of one of the
 platform's Cloudflare connections (Console › Cloudflare), Dock gets one
-certificate for `*.<base domain>` and `<base domain>` instead
-([ADR 0090](../decisions/0090-wildcard-certificates.md)):
+certificate for `*.<base domain>` and `<base domain>` instead:
 
 - It asks Let's Encrypt over ACME DNS-01: Dock adds two TXT records at
   `_acme-challenge.<base domain>`, marked as its own, and deletes them
@@ -400,8 +392,7 @@ protocol 31 keeps a certificate per hostname until it is upgraded.
 
 ### Your own certificates
 
-For names Let's Encrypt can't cover, upload a certificate
-([ADR 0112](../decisions/0112-uploaded-certificates.md)): a Cloudflare
+For names Let's Encrypt can't cover, upload a certificate: a Cloudflare
 origin certificate (SSL mode Full (strict)), one from an internal or
 corporate CA for LAN or Tailscale names, or one your company requires.
 

@@ -38,7 +38,7 @@ The CLI always names the image (`dock deploy --image <ref>`); the API's
 ### Private registries
 
 An image from a private registry is pulled with the organization's
-credentials for its registry host ([ADR 0051](../decisions/0051-registry-credentials.md)).
+credentials for its registry host.
 An admin adds them once, in Settings › Registries or with the CLI:
 
 ```sh
@@ -82,7 +82,7 @@ tar:
 - **Variables at build time.** Dockerfile builds get every variable as a
   build arg (declare `ARG NAME` to use it). Railpack builds get them as
   secrets, so they don't end up in image layers.
-- **Builders are set in Dock** ([ADR 0113](../decisions/0113-builders-set-from-dock.md)):
+- **Builders are set in Dock**:
   the console's Builders page (Servers, Builders) or `dock builder`. Add
   a builder by picking a server; each has its caps, parallel builds,
   build timeout, the kinds it builds (production, non-production,
@@ -168,7 +168,7 @@ Docker rotated it (30 MB per container) is gone.
 ### Log drains
 
 A log drain sends the output of every service in an environment somewhere
-else as the services write it ([ADR 0046](../decisions/0046-log-history-and-drains.md)).
+else as the services write it.
 Admins add them with `dock logs drain add` or under **Log drains** in the
 project's **Settings**, **Variables**, under the environment's shared
 variables:
@@ -254,8 +254,7 @@ port is open, before the app is ready.
 
 The same check keeps running after the release is live: Docker runs it
 inside the container every 30 seconds, with `dock-probe`, a small probe
-Dock mounts into the container, so it works in any image ([ADR
-0043](../decisions/0043-ongoing-health-checks.md)). Workers without a port
+Dock mounts into the container, so it works in any image. Workers without a port
 have nothing to probe and get no ongoing check.
 
 After 3 failed probes in a row the service is unhealthy: `dock status`,
@@ -332,8 +331,7 @@ collects unused layers) never holds a build: a build that needs the
 registry stops the collection, and the next prune finishes it. While a
 release waits for the registry or a build slot, its progress says so.
 
-**Why it failed.** Dock keeps a diagnosis of every failed release
-([ADR 0071](../decisions/0071-deploy-diagnosis.md)), captured as it
+**Why it failed.** Dock keeps a diagnosis of every failed release, captured as it
 fails: the likely cause from a small set of rules (the app listening on
 another port than the one checked, an out-of-memory kill, a start command
 the image lacks, a variable the app needs and the release doesn't set, a
@@ -348,7 +346,7 @@ for 30 days.
 
 **What's in the image.** Once a release is live and no build or deploy
 has run for a minute, Dock scans its image for known vulnerabilities on a
-builder ([ADR 0074](../decisions/0074-image-vulnerability-scanning.md)):
+builder:
 Syft lists every package, Grype matches them against its database. A scan
 never slows a deploy: one that arrives stops it, and it runs again later.
 The service's overview says so only while the live image has critical or
@@ -394,8 +392,7 @@ dock release cancel 42       # that one, if it still deploys
 ```
 
 Any step before traffic moves can be canceled: queued, building (pushing
-and pulling too), the pre-deploy command, starting, the health check
-([ADR 0086](../decisions/0086-cancel-a-deploy.md)). The service's page
+and pulling too), the pre-deploy command, starting, the health check. The service's page
 has a Cancel action while a release deploys, and agents call MCP
 `cancel_deploy`. It needs the deploy permission, like deploying.
 
@@ -508,15 +505,14 @@ exits with the command's exit code.
 
 | | |
 |---|---|
-| Who | Scope `deploy` on the environment. A locked environment refuses tokens like any change (ADR 0044) |
+| Who | Scope `deploy` on the environment. A locked environment refuses tokens like any change |
 | Volumes | A database's volume is never mounted (connect over the network). Another stateful service's volumes are mounted read-only (`--volumes read`, the default), not at all with `--volumes none`, or writable with `--volumes write`, next to the running service: only for storage that takes a second writer. One writer per service at a time. A writer first takes a [snapshot](databases.md#snapshots) of the volumes (the run shows its ID); a failed snapshot refuses the run, and `--no-snapshot` skips it |
 | Limits | `--timeout`, default 1 hour, at most 24 hours; 4 runs per service at once. `--detach` runs it in the background (`dock runs show <id>` for its output) |
 | Record | Audited as `service.run` with the command and exit code. The service's last 50 runs keep their status and the last 16 KB of output, except terminal sessions, which keep no output |
 | Secrets | The service's secret values are masked in the output, live and kept, for anyone who can't reveal them (admins can), as in logs. Code you run still reads them, so running needs deploy |
 
 The service's Run tab in the UI runs commands too (without a terminal),
-and agents have the MCP tool `run_command`. Design: [ADR
-0048](../decisions/0048-one-off-commands.md).
+and agents have the MCP tool `run_command`.
 
 ## Open a shell in the running container
 
@@ -534,8 +530,7 @@ level; admin with a plain scope), a locked environment refuses
 tokens, and every session is in the audit log (`service.exec`) with the
 release it ran in. When a session ends, Dock stops what it started in the
 container where it can (the image needs `sh`, `tr` and `grep`); don't
-count on it to end background work. Design: [ADR
-0111](../decisions/0111-shells-in-running-containers.md).
+count on it to end background work.
 
 ## Stop and start
 
@@ -555,8 +550,7 @@ Scheduled backups skip it.
 `dock restart`, and follows it. The service runs again once that release
 passes its health check; if it fails, the service stays stopped. Any
 deploy to a stopped service also starts it when its release goes live. A server whose node is older than the control
-plane answers `502` instead of the `503` page until it updates
-([ADR 0050](../decisions/0050-stop-start-service.md)).
+plane answers `502` instead of the `503` page until it updates.
 
 ## Scheduled jobs
 
@@ -588,7 +582,6 @@ read in the job's timezone (default UTC).
 Jobs can live in `dock.toml` as `[[jobs]]` ([reference](../dock-toml.md));
 they follow the active release. The service's Jobs tab edits them in the
 UI, and agents have `list_jobs` (with `job`, its runs), `set_job`, `run_job` and `remove_job`.
-Design: [ADR 0054](../decisions/0054-scheduled-jobs.md).
 
 ## Promote
 
@@ -597,8 +590,7 @@ dock promote staging production              # every service running in staging
 dock promote staging production -s web,api   # only these
 ```
 
-Deploys what is serving in one environment to another of the same project
-([ADR 0014](../decisions/0014-node-protocol.md#4-registry-and-promotion)).
+Deploys what is serving in one environment to another of the same project.
 For each service, production gets a new release with the exact image of
 staging's active release, pulled by digest from the registry, and
 production's own variables and settings. Nothing is rebuilt, and a later
@@ -634,7 +626,7 @@ dock environment clone production staging --deploy     # and run the same images
 ```
 
 Creates a new environment with the source's services, settings, variables
-and volumes as they are live there ([ADR 0022](../decisions/0022-clone-and-export.md)).
+and volumes as they are live there.
 It is placed like `dock environment create`: the kind comes from `--kind`
 or the name, and it goes to the project's server for that kind.
 
@@ -656,13 +648,11 @@ dock env move staging --to homelab     # asks first, then follows each step
 dock env move staging --status         # the running or latest move
 ```
 
-Operators move an environment when a server joins or is retired
-([ADR 0053](../decisions/0053-moving-environments.md), without downtime
-since [ADR 0063](../decisions/0063-moves-without-downtime-and-server-drains.md));
-the UI has the same in the environment's settings. Everything is checked
+Operators move an environment when a server joins or is retired,
+without downtime; the UI has the same in the environment's settings. Everything is checked
 first: the server accepts the environment's kind, both servers are online
-and on protocol 21, and the target has the memory, disk, images and
-Cloudflare tunnels. Then:
+and run Dock 0.34.0 or later (`dock update apply` updates them), and the
+target has the memory, disk, images and Cloudflare tunnels. Then:
 
 | Step | What happens |
 |---|---|
@@ -708,8 +698,7 @@ diffs well in git.
 ## Config as code: `dock apply FILE`
 
 The export is also a project file you can apply
-([ADR 0049](../decisions/0049-apply-and-compose-import.md), format in
-[project files](../project-file.md)):
+(format in [project files](../project-file.md)):
 
 ```sh
 dock project export shop > dock.project.toml   # edit it, commit it
@@ -749,8 +738,7 @@ dock import compose -p shop --apply          # create it
 dock import compose -p shop --prune --stage  # later: update it, to review
 ```
 
-`dock import compose` converts a Compose file into a project file
-([ADR 0049](../decisions/0049-apply-and-compose-import.md)) and shows its
+`dock import compose` converts a Compose file into a project file and shows its
 plan; nothing changes without `--apply` (or `--stage`). In the UI: New
 project › From Compose, and Update from Compose in an environment's
 Settings.
@@ -771,7 +759,7 @@ dock compose status -p shop -e production
 ```
 
 An environment can follow a Compose file in a repository the
-organization's GitHub App reads ([ADR 0108](../decisions/0108-following-a-compose-file.md)).
+organization's GitHub App reads.
 Each push to its branch that changes the file (or its `.env`, or an
 `env_file` it reads) is converted and planned, and the changes are staged
 in the environment for review: nothing runs until someone applies them
@@ -799,8 +787,7 @@ warning, never dropped silently.
 
 Connect a service to a GitHub repository and branch, and every push to it
 deploys the service from source: the commit's files (or a subdirectory's)
-go through exactly the pipeline of `dock deploy`, `dock.toml` included
-([ADR 0018](../decisions/0018-git-push-deploy.md)).
+go through exactly the pipeline of `dock deploy`, `dock.toml` included.
 To run your tests first and deploy only when they pass, deploy from
 your workflow instead ([GitHub Actions](github-actions.md)).
 
@@ -825,15 +812,13 @@ the UI or `dock git deploy` by a person isn't held.
 
 ### Through Dock's GitHub App
 
-With a GitHub App installed for the org
-([ADR 0031](../decisions/0031-github-app.md)), connecting needs nothing
+With a GitHub App installed for the org, connecting needs nothing
 on GitHub: no webhook, no token, private repositories included, and
 commit statuses are on. One push deploys every service of the repository
 whose branch and directory it touches.
 
 An App is the platform's, made by an operator for every org, or an
-org's own, made by its admins
-([ADR 0105](../decisions/0105-github-apps-per-org.md)):
+org's own, made by its admins:
 
 ```sh
 dock address set dock.example.com     # GitHub delivers pushes here (operator, once)
@@ -877,7 +862,7 @@ a repository goes through its own first, and `dock github install` takes
 A platform App is private by default too: only the GitHub account that
 owns it (yours, or `--owner acme`) can install it. With `dock github app
 create --platform --public`, any GitHub account can, so each org deploys
-from its own ([ADR 0066](../decisions/0066-github-apps-for-many-orgs.md)).
+from its own.
 Each installation is assigned to one org, and only that org's services
 can read its repositories. An install link is yours alone: it opens in the
 browser you are signed in to Dock with, so sending it to someone else
@@ -889,7 +874,7 @@ install`. When someone else owns the GitHub account, they install the
 App on GitHub and an operator assigns it. Installations made on GitHub directly are assigned by an
 operator with `dock github assign <id> <org>`.
 
-A platform App made before Dock kept its client secret (ADR 0066) lets
+A platform App made before Dock kept its client secret lets
 only operators' install links work. `dock github status` shows the
 callback URL to add in the App's settings on GitHub; generate a client
 secret there, then `printf %s "$SECRET" | dock github app secret <slug>`.
@@ -1014,7 +999,7 @@ domains. Its activity stays in the audit log. Its backups stay in their
 restic repository: the answer names the repository and the tags that find
 them, should you want them gone too. Only an archived project can be
 deleted, by an admin of the whole organization, with every server it is on
-online. It can't be undone ([ADR 0078](../decisions/0078-deleting-archived-projects.md)).
+online. It can't be undone.
 
 ## Delete an environment
 
@@ -1035,7 +1020,7 @@ repository; the answer says where. It takes an admin of the whole
 organization, with its server online, and can't be undone. The project's
 only environment can't be deleted (archive the project instead), a
 preview is closed rather than deleted, and open previews cloned from it
-are closed first ([ADR 0103](../decisions/0103-deleting-environments.md)).
+are closed first.
 
 ## Rename a project
 

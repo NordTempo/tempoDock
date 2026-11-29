@@ -95,5 +95,4 @@ request: [CONTRIBUTING.md](CONTRIBUTING.md).
 [AGPL-3.0](LICENSE). Apps you deploy on Dock stay your own programs, not
 covered by it. Copyright Elias Skauge Eriksen (ENK), publishing as
 NordTempo. Names and logos: [TRADEMARKS.md](TRADEMARKS.md). Contributions:
-the [CLA](CLA.md). Security issues: [SECURITY.md](SECURITY.md). Why:
-[ADR 0082](docs/decisions/0082-open-source-license.md).
+the [CLA](CLA.md). Security issues: [SECURITY.md](SECURITY.md).

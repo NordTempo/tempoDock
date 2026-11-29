@@ -45,6 +45,11 @@ Two checks keep that visible: CI's perf comment on every pull request
 budget in `scripts/ci/suppressions.sh` (`make lint`). Fix the code before
 raising the budget.
 
+What people read (markdown outside docs/decisions/ and AGENTS.md, the
+site, UI copy and help, API descriptions) never cites ADRs: it says what
+Dock does today, in plain words (`scripts/ci/no-adr-refs.sh`). ADRs are
+records for agents, cited in code comments and AGENTS.md.
+
 ## Commands
 
 ```sh
