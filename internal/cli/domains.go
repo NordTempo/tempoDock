@@ -207,17 +207,19 @@ func (g *globals) addDomain(ctx context.Context, f domainFlags, path string, bod
 		}
 	}
 	// The redeploy that publishes the port goes first: the domain only
-	// serves once it is live, and a failed one is the command's failure.
+	// serves once it is live, and a failed one is the command's failure:
+	// its error only, in JSON (--json and --json-file alike), with the end
+	// of its output for a reader in the terminal.
 	if w != nil && dc.Release != nil {
 		rels, err := w.follow(ctx, []apitypes.Release{*dc.Release})
 		if err != nil {
 			return interrupted(err, rels)
 		}
 		if st := rels[0].Status; st == apitypes.ReleaseFailed || st == apitypes.ReleaseCanceled {
-			if g.io.JSON {
-				return releaseFailure(ctx, s, rels[0])
+			if !g.io.JSON {
+				g.printLastOutput(g.viewRelease(ctx, s, rels[0], defaultLogLines))
 			}
-			return g.finishRelease(ctx, s, rels[0])
+			return releaseFailure(ctx, s, rels[0])
 		}
 	}
 	// With --json the caller is a script or an agent: a domain waiting for

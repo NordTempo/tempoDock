@@ -334,12 +334,7 @@ func (g *globals) finishRelease(ctx context.Context, s *session, r apitypes.Rele
 		case apitypes.ReleaseSuperseded:
 			g.io.Successf("Release %d of %s went live and has since been superseded", r.Number, r.Service)
 		case apitypes.ReleaseFailed:
-			if v.Logs != nil && len(v.Logs.Container) > 0 {
-				g.io.Progressf("Last output of release %d:", r.Number)
-				for _, l := range v.Logs.Container {
-					g.io.Detail(l)
-				}
-			}
+			g.printLastOutput(v)
 		}
 		return nil
 	})
@@ -347,6 +342,18 @@ func (g *globals) finishRelease(ctx context.Context, s *session, r apitypes.Rele
 		return err
 	}
 	return releaseFailure(ctx, s, r)
+}
+
+// printLastOutput prints the end of a failed release's output for a
+// reader in the terminal; JSON carries it in the release view instead.
+func (g *globals) printLastOutput(v releaseView) {
+	if v.Logs == nil || len(v.Logs.Container) == 0 {
+		return
+	}
+	g.io.Progressf("Last output of release %d:", v.Number)
+	for _, l := range v.Logs.Container {
+		g.io.Detail(l)
+	}
 }
 
 // printLive says that r is live and lists the URLs it serves.

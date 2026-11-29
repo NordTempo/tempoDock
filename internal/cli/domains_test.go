@@ -2,6 +2,8 @@ package cli
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -46,5 +48,13 @@ func TestDomainAddFollowsItsRedeploy(t *testing.T) {
 	if code != int(output.ExitDeployFailed) || !strings.Contains(stderr, "Redeploying web to publish its port (release 2)") ||
 		!strings.Contains(stderr, "release 2 of web failed") || strings.Contains(stdout+stderr, "is live") {
 		t.Fatalf("domain add with a failing redeploy: exit %d\nstdout %s\nstderr %s", code, stdout, stderr)
+	}
+
+	// --json-file gets what --json prints: the error alone, no release.
+	file := filepath.Join(t.TempDir(), "out.json")
+	exec(t, "domain", "add", "www.shop.example.com", "-p", "shop", "-e", "production", "-s", "web", "--json-file", file)
+	b, err := os.ReadFile(file)
+	if err != nil || strings.Count(string(b), "\n") != 1 || !strings.HasPrefix(string(b), `{"error":`) {
+		t.Fatalf("--json-file of a failed domain add: %v\n%s", err, b)
 	}
 }
