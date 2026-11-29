@@ -1165,6 +1165,8 @@ https_port = 443
 disable_tls = ${DISABLE_TLS:-false}
 
 [buildkit]
+# Which servers build, and their caps, are set in Dock (dock builder).
+# memory_mb and cpus are read once, as this builder's first caps.
 enabled = true
 image = "$BUILDKIT_IMAGE"
 memory_mb = 2048

@@ -1,6 +1,6 @@
 # Databases and backups
 
-Postgres and Redis come as templates: a regular service with a pinned
+Postgres, MySQL, MariaDB, Redis, Valkey and MongoDB come as templates: a regular service with a pinned
 image, a volume, generated credentials and defaults tuned for a small
 server. Every service with a volume is backed up daily with restic, and a
 database restores into a new service, never over the live one; once it
