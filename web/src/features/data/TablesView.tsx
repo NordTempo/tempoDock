@@ -404,7 +404,8 @@ export function TablesView({
                 onDetails={canEdit ? setDetails : undefined}
                 onEscape={() => setDetails(null)}
                 onSort={sortBy}
-                onFollow={follow}
+                // In edit mode a click is for the cell, a link too.
+                onFollow={canEdit ? undefined : follow}
                 onEdit={
                   canEdit
                     ? (row, column, value) => {
@@ -446,27 +447,31 @@ export function TablesView({
             )}
           </p>
         </div>
-        {/* Details asked for (Space, Details) show over the pending changes;
-            closing them, or the next edit, brings the changes back. */}
-        {review && !detailsRow ? (
-          <ReviewPanel
-            table={table.name}
-            body={{ changes }}
-            // A proposal writes nothing: its approver confirms instead.
-            confirmCommit={
-              info.access.confirm_commit && info.access.level !== "propose"
-            }
-            propose={info.access.level === "propose"}
-            actions={actions}
-            onRestore={(key) => dispatch({ type: "restore", key })}
-            onDiscard={() => dispatch({ type: "discard" })}
-            onCommitted={() => {
-              dispatch({ type: "discard" });
-              rows.refetch();
-            }}
-          />
-        ) : (
-          detailsRow &&
+        {/* Details asked for (Space, Details) show over the pending changes,
+            which stay mounted, hidden, so a commit in flight and the
+            reviewer's message survive; closing the details, or the next
+            edit, brings them back. */}
+        {review && (
+          <div className={detailsRow ? "hidden" : "contents"}>
+            <ReviewPanel
+              table={table.name}
+              body={{ changes }}
+              // A proposal writes nothing: its approver confirms instead.
+              confirmCommit={
+                info.access.confirm_commit && info.access.level !== "propose"
+              }
+              propose={info.access.level === "propose"}
+              actions={actions}
+              onRestore={(key) => dispatch({ type: "restore", key })}
+              onDiscard={() => dispatch({ type: "discard" })}
+              onCommitted={() => {
+                dispatch({ type: "discard" });
+                rows.refetch();
+              }}
+            />
+          </div>
+        )}
+        {detailsRow &&
           (isBson(columns[0]?.type_name ?? "") ? (
             <DocumentDrawer
               table={table}
@@ -484,8 +489,7 @@ export function TablesView({
               }
               onClose={() => setDetails(null)}
             />
-          ))
-        )}
+          ))}
       </div>
     </div>
   );
