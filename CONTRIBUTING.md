@@ -11,11 +11,9 @@ only needed for integration tests and real deploys; the analytics store
 
 ```sh
 make dev               # daemon on an in-memory fake runtime, API on 127.0.0.1:7070
-make web && make build # build both UIs, then bin/dock with its UI embedded
+make web && make build # build the UI, then bin/dock with it embedded
 make build-cli         # bin/dock-cli: the client alone (no daemon)
-make build-tempobase   # bin/tempobase with its UI embedded
 make build-analytics   # bin/dock-analytics, the analytics store (CGO)
-make tempobase-deps    # tempobase links none of Dock's daemon packages
 make test              # unit tests
 make test-integration  # against the local Docker Engine, Caddy and BuildKit
 make test-analytics lint-analytics  # the analytics store's module

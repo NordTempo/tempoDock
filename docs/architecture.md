@@ -429,39 +429,10 @@ refresh checks; air-gapped installs import the database instead.
 Upgrading the platform means swapping the binary and restarting the systemd
 unit. Apps and routing are unaffected.
 
-## tempoBase, a second binary
-
-The Data panel also ships on its own as `tempobase`
-([ADR 0024](decisions/0024-tempobase-standalone.md)): a small server for
-people who only want to browse, query and safely change Postgres data.
-
-```
- browser / agent                 tempobase (one Go binary)
-┌──────────────┐               ┌────────────────────────────────────┐
-│ UI, MCP, API │──────────────▶│ HTTP API, embedded UI, MCP         │
-└──────────────┘               │ datapanel (shared with Dock)       │──▶ Postgres
-                               │ its own SQLite: users, connections │
-                               └────────────────────────────────────┘
-```
-
-- The panel's rules (policy, setup, changesets, masking, cursors, audit
-  summaries) live once, in `internal/datapanel`, behind a generic `Host`
-  interface. Dock's core and tempoBase each implement it over their own
-  store, so a fix lands in both. `internal/httpkit` and `internal/mcpkit`
-  are the HTTP and MCP plumbing both servers share.
-- tempoBase never links Dock's daemon: no `core`, `api`, `store`, `node`,
-  `mcp` or `cli`, no Docker, BuildKit or gRPC. `make tempobase-deps`
-  checks it in CI.
-- One web project with two entries (`web/` and `web/tempobase/`) sharing
-  `features/data`. Dock's UI is style A and tempoBase's style G, on
-  system fonts ([design](design/README.md)). One version and one release
-  for both binaries; the image is `ghcr.io/nordtempo/tempobase`.
-
 ## Code layout
 
 ```
 cmd/dock/            entry point: CLI commands, `dock serve`, `dock node`, `dock admin`
-cmd/tempobase/       tempoBase's entry point
 cmd/dock-analytics/  the analytics store: its own module (CGO, DuckDB), run as a container
 cmd/dock-probe/      the health probe Docker runs inside app containers (embedded in dock)
 cmd/dock-sync/       copies volumes between servers in job containers (embedded in dock)
@@ -483,15 +454,13 @@ internal/analytics/  analytics events, store interface, client and ingest (stdli
 internal/backup/     restic jobs; internal/cpbackup the control plane's own backup
 internal/update/     finding and verifying releases; internal/updater applies them
 internal/cloudflare/ the slice of Cloudflare's API Dock uses
-internal/datapanel/  the Data panel's rules behind a Host interface; Dock and tempoBase
+internal/datapanel/  the Data panel's rules (policy, setup, changesets, masking, cursors) behind a Host interface core implements
 internal/data/       database engines for the Data panel (pg, mysql, redis, mongo); data/conncache their connection cache
-internal/tempobase/  tempoBase's server: config, auth, connections, its SQLite store
 internal/repoconfig/ dock.toml; internal/projectfile project files; internal/compose import
 internal/secrets/    AES-GCM encryption of values at rest, key file
 web/                 React app; build output embedded into the binary
-web/tempobase/       tempoBase's app, sharing web/src/features/data
 site/                the landing page (Astro, static), deployed on Dock
-docs/                design docs; docs/guide is Dock's guide, docs/tempobase tempoBase's
+docs/                design docs; docs/guide is Dock's guide
 ```
 
 - `core` depends on the `store` package and the `node.Runtime` interface,

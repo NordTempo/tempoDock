@@ -8,7 +8,7 @@ starts from these files.
 | Where | Style | Mockups |
 |---|---|---|
 | Dock: projects, services, variables, members, servers, admin | A (T3 style) | `t3-style/app/` |
-| Data panel in Dock, and tempoBase standalone (ADR 0024) | G (T3 style) | `t3-style/data/` |
+| Data panel in Dock | G (T3 style) | `t3-style/data/` |
 
 ## Files
 
@@ -79,7 +79,7 @@ variables once, not as literals in components.
 | Layout | sidebar 248px with the organization switcher, search, project tree and the organization's pages; main column with a 52px header bar and 24px 28px content, one width for every page (max 1400px) |
 | Root size | 14px, so Tailwind's spacing scale is 14/16 of the usual: a size that must be exact (24px targets) is written in px |
 
-### G: data panel and tempoBase
+### G: data panel
 
 | Token | Value |
 |---|---|
@@ -98,8 +98,8 @@ variables once, not as literals in components.
 | Heights | 28 to 32px rows and controls, 36px header controls |
 
 Inside Dock, the data panel keeps G's grid, editor and review screens but
-sits in A's shell (sidebar, header, colours for status). tempoBase uses G
-for everything.
+sits in A's shell (sidebar, header, colours for status). The mockups show
+it on its own, from when it also shipped as a standalone server.
 
 ## Rules that still apply
 
@@ -259,5 +259,4 @@ for everything.
 A uses Inter and JetBrains Mono. Ship them self-hosted as Latin-subset
 woff2 with `font-display: swap`, loaded by the shell CSS, not by route
 chunks, and count them in the initial-load budget (`make perf`). Fall back to
-the system stacks. G uses system fonts only, which keeps tempoBase's
-first load small.
+the system stacks. G uses system fonts only.

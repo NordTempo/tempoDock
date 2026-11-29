@@ -68,9 +68,7 @@ state is one SQLite file. Apps keep serving while Dock restarts or
 updates. [Budgets](docs/performance.md)
 
 Dock is at 0.x and runs NordTempo's production
-([releases](https://github.com/NordTempo/tempoDock/releases)). The Data
-panel also ships alone as [tempoBase](docs/tempobase/README.md), a small
-server for browsing and safely changing Postgres data.
+([releases](https://github.com/NordTempo/tempoDock/releases)).
 
 ## Docs
 

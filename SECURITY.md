@@ -67,7 +67,7 @@ worth reporting, as above.
 
 In scope: the `dock` binary (daemon, CLI, node runtime), the embedded web UI,
 the MCP endpoint, the helper binaries in `cmd/`, the install script and the
-update path, and `tempobase`.
+update path.
 
 What Dock promises, and what it doesn't, is in the
 [safety model](docs/safety-model.md). Apps you deploy on Dock, and the
