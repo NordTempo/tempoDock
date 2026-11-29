@@ -47,16 +47,6 @@ const (
 // safe for concurrent use.
 type Engine struct {
 	conns *conncache.Cache[*conn]
-	roles data.Roles
-	app   string
-}
-
-// Options configure an engine; the zero Options is Tempo Dock's.
-type Options struct {
-	// Roles are the ACL user names; zero means data.DockRoles.
-	Roles data.Roles
-	// AppName names Dock's connections (CLIENT SETNAME); "" means "dock".
-	AppName string
 }
 
 var (
@@ -65,15 +55,8 @@ var (
 )
 
 // New returns an engine. It opens nothing until the first call.
-func New(o Options) *Engine {
-	if o.Roles == (data.Roles{}) {
-		o.Roles = data.DockRoles
-	}
-	if o.AppName == "" {
-		o.AppName = "dock"
-	}
+func New() *Engine {
 	return &Engine{
-		roles: o.Roles, app: o.AppName,
 		conns: conncache.New(conncache.Options[*conn]{
 			Reusable: func(c *conn) bool { return !c.Broken() && c.Pending() == 0 },
 			Close:    func(c *conn, _ bool) { _ = c.Close() },
@@ -144,10 +127,10 @@ func (e *Engine) open(ctx context.Context, t data.Target, cred data.Credentials,
 	deadline, _ := ctx.Deadline()
 	_ = nc.SetDeadline(deadline)
 	c := &conn{Conn: resp.New(nc)}
-	hello := []string{"HELLO", "2", "AUTH", cmp.Or(cred.User, "default"), cred.Password, "SETNAME", e.app}
+	hello := []string{"HELLO", "2", "AUTH", cmp.Or(cred.User, "default"), cred.Password, "SETNAME", data.AppName}
 	if cred.Password == "" && cmp.Or(cred.User, "default") == "default" {
 		// A server without requirepass: the default user needs no AUTH.
-		hello = []string{"HELLO", "2", "SETNAME", e.app}
+		hello = []string{"HELLO", "2", "SETNAME", data.AppName}
 	}
 	cmds := [][]string{hello}
 	if noTouch {
@@ -362,11 +345,11 @@ func aclRules(name data.Role, password string, keys bool, cmds ...[]string) []st
 // has its login).
 func (e *Engine) users(t data.Target) [][]string {
 	out := [][]string{
-		aclRules(e.roles.Reader, t.Reader.Password, true, aclConnection, aclReader),
-		aclRules(e.roles.Writer, t.Writer.Password, true, aclConnection, aclWriter),
+		aclRules(data.RoleReader, t.Reader.Password, true, aclConnection, aclReader),
+		aclRules(data.RoleWriter, t.Writer.Password, true, aclConnection, aclWriter),
 	}
 	if t.Monitor.User != "" {
-		out = append(out, aclRules(e.roles.Monitor, t.Monitor.Password, false, aclConnection, aclMonitor))
+		out = append(out, aclRules(data.RoleMonitor, t.Monitor.Password, false, aclConnection, aclMonitor))
 	}
 	return out
 }
@@ -424,7 +407,7 @@ func (e *Engine) EnsureMonitor(ctx context.Context, t data.Target, owner data.Cr
 		return err
 	}
 	defer func() { _ = c.Close() }()
-	if err := e.applyUsers(c, [][]string{aclRules(e.roles.Monitor, t.Monitor.Password, false, aclConnection, aclMonitor)}); err != nil {
+	if err := e.applyUsers(c, [][]string{aclRules(data.RoleMonitor, t.Monitor.Password, false, aclConnection, aclMonitor)}); err != nil {
 		return err
 	}
 	e.conns.Drop(func(k conncache.Key) bool { return k.ID == t.ServiceID && k.Role == data.RoleMonitor })

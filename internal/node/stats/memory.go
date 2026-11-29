@@ -37,7 +37,6 @@ var platformUnits = map[string]string{
 	"dock-firewall.service":    "dock",
 	"dock-caddy.service":       "Caddy",
 	"dock-cloudflared.service": "cloudflared",
-	"tempobase.service":        "tempoBase",
 	"docker.service":           "Docker engine",
 	"docker.socket":            "Docker engine",
 	"containerd.service":       "Docker engine",

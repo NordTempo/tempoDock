@@ -3,7 +3,7 @@
 // (Claude Code and others) operate Dock with their scoped tokens.
 //
 // The transport, tool registry, docs resources and data tools are
-// internal/mcpkit's, shared with tempoBase (ADR 0024); this package adds
+// internal/mcpkit's; this package adds
 // Dock's authentication, platform tools and guide. Every POST's bearer
 // token resolves to a core.Actor exactly as the API's does, and every tool
 // calls internal/core with that actor, so core's permission checks and

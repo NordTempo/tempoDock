@@ -2,9 +2,8 @@
 // a table: binary size, CLI start-up, daemon idle memory and CPU (also with
 // SSE clients connected), API read latency on a seeded daemon, UI bundle
 // sizes, and Go benchmarks compared with a checked-in baseline; and the same
-// for tempoBase, the standalone Data panel server (tempobase.go), Dock
-// Analytics' store (analytics.go) and the trace store (traces.go). It exits
-// non-zero when anything is over budget.
+// for Dock Analytics' store (analytics.go) and the trace store (traces.go).
+// It exits non-zero when anything is over budget.
 //
 // Run it through make, which builds the UIs and binaries first:
 //
@@ -88,10 +87,6 @@ type options struct {
 	// analytics is the analytics store's binary (ADR 0037).
 	analytics string
 
-	// tempobase and tempobaseDist are tempoBase's binary and built UI;
-	// tempobasePG is a Postgres URL for its connection check (optional).
-	tempobase, tempobaseDist, tempobasePG string
-
 	// speed is how much slower this machine is than the one that recorded
 	// the baseline (1 if unknown or faster). API latency budgets scale with
 	// it, so a slow CI runner gets proportionally more time.
@@ -109,15 +104,12 @@ type options struct {
 
 func main() {
 	var o options
-	checks := "binary,cli,daemon,served-ui,ui,bench,analytics,traces,tempobase-binary,tempobase-daemon,tempobase-ui"
+	checks := "binary,cli,daemon,served-ui,ui,bench,analytics,traces"
 	flag.StringVar(&o.dock, "dock", "bin/dock", "dock binary to measure (built with the UI embedded)")
 	flag.StringVar(&o.dist, "dist", "web/dist", "built UI")
 	flag.StringVar(&o.analytics, "analytics", "bin/dock-analytics", "dock-analytics binary to measure (make build-analytics)")
-	flag.StringVar(&o.tempobase, "tempobase", "bin/tempobase", "tempobase binary to measure (built with its UI embedded)")
-	flag.StringVar(&o.tempobaseDist, "tempobase-dist", "web/tempobase/dist", "tempoBase's built UI")
-	flag.StringVar(&o.tempobasePG, "tempobase-pg", "", "Postgres URL (owner with CREATEROLE) for tempoBase's idle connection check; skipped when empty")
 	flag.StringVar(&o.baseline, "baseline", "scripts/perf/baseline.json", "baseline for binary sizes and benchmarks")
-	flag.StringVar(&checks, "checks", checks, "comma-separated checks to run: binary, cli, daemon (idle and API latency), served-ui (the UI as the daemon serves it), ui, bench, analytics, traces, tempobase-binary, tempobase-daemon, tempobase-ui")
+	flag.StringVar(&checks, "checks", checks, "comma-separated checks to run: binary, cli, daemon (idle and API latency), served-ui (the UI as the daemon serves it), ui, bench, analytics, traces")
 	// CI runs bench on its own (make perf-bench) and everything else with
 	// -skip bench (make perf-artifacts), so a new check joins the second
 	// job without listing it anywhere.
@@ -152,7 +144,7 @@ func main() {
 		os.Exit(1)
 	}
 	o.speed = 1
-	timesAPI := slices.Contains(o.checks, "daemon") || slices.Contains(o.checks, "tempobase-daemon") || slices.Contains(o.checks, "analytics") || slices.Contains(o.checks, "traces")
+	timesAPI := slices.Contains(o.checks, "daemon") || slices.Contains(o.checks, "analytics") || slices.Contains(o.checks, "traces")
 	if timesAPI && base.CalibrationNs > 0 {
 		o.speed = max(1, min(calibrate(), calibrate(), calibrate())/base.CalibrationNs)
 	}
@@ -173,19 +165,18 @@ func main() {
 }
 
 // checkFuncs are the checks by name, and stages the order they run in. The
-// groups of a stage run side by side under a gate: Dock's daemon, the
-// analytics store and tempoBase are separate processes, and most of their
+// groups of a stage run side by side under a gate: Dock's daemon and the
+// analytics store are separate processes, and most of their
 // checks' time is idle windows and waits that can overlap. The CLI's
 // start-up and the benchmarks are timed alone, before and after them.
 var (
 	checkFuncs = map[string]func(options, *table) error{
 		"binary": checkBinary, "cli": checkCLI, "daemon": checkDaemon, "served-ui": checkServedUI, "ui": checkUI, "bench": checkBench,
-		"analytics": checkAnalytics, "traces": checkTraces, "tempobase-binary": checkTempobaseBinary,
-		"tempobase-daemon": checkTempobaseDaemon, "tempobase-ui": checkTempobaseUI,
+		"analytics": checkAnalytics, "traces": checkTraces,
 	}
 	stages = [][][]string{
 		{{"binary", "cli"}},
-		{{"daemon", "served-ui", "ui"}, {"analytics", "traces"}, {"tempobase-binary", "tempobase-daemon", "tempobase-ui"}},
+		{{"daemon", "served-ui", "ui"}, {"analytics", "traces"}},
 		{{"bench"}},
 	}
 )

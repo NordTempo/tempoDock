@@ -1,10 +1,7 @@
-// Package datahttp holds what the data panel's HTTP endpoints share
-// between Tempo Dock and tempoBase (ADR 0024): request caps, query
-// parameter parsing, the error statuses, the NDJSON stream of a query and
-// the operations' summaries and descriptions. Huma can't embed a generic
-// path type, so each host registers its own handlers (Dock under
-// /services/{s}/data, tempoBase under /connections/{c}/data) and calls
-// these.
+// Package datahttp holds the data panel's HTTP plumbing: request caps,
+// query parameter parsing, the error statuses, the NDJSON stream of a
+// query and the operations' summaries and descriptions. Dock's API
+// registers the handlers under /services/{s}/data and calls these.
 package datahttp
 
 import (
@@ -89,14 +86,14 @@ func QueryResponses(a huma.API) map[string]*huma.Response {
 
 // Describe returns the summary and description of a data operation by
 // its OperationID, in the host's words (w.Product, w.Database,
-// w.ConfirmWhat) and with its role names. Both hosts use the same
-// OperationIDs; unknown ones get empty strings.
-func Describe(id string, roles data.Roles, w datapanel.Words) (summary, description string) {
+// w.ConfirmWhat) and with its role names. Unknown OperationIDs get empty
+// strings.
+func Describe(id string, w datapanel.Words) (summary, description string) {
 	switch id {
 	case "get-data":
 		return "Database panel state", "Engine, version, status (ready, setup_needed, unsupported, unreachable, not_running) and the caller's data access with the steps that decided it."
 	case "setup-data":
-		return "Set up data access", "Creates (or rotates) " + w.Product + "'s least-privilege roles " + string(roles.Reader) + " and " + string(roles.Writer) +
+		return "Set up data access", "Creates (or rotates) " + w.Product + "'s least-privilege roles " + string(data.RoleReader) + " and " + string(data.RoleWriter) +
 			" in the database, using the owner's credentials. Writes to the user's database. Admin."
 	case "get-data-schema":
 		return "Database schema", "Tables, columns, keys, foreign keys, indexes and constraints, from one catalog query cached for 60 s. Level schema."
@@ -111,9 +108,9 @@ func Describe(id string, roles data.Roles, w datapanel.Words) (summary, descript
 	case "get-data-references":
 		return "Rows referencing a row", "For each incoming foreign key, the first rows that reference the row with primary key `key`, and filters that open them. Level read."
 	case "data-query":
-		return "Run a read-only SQL statement", "Runs one statement as " + string(roles.Reader) + " in a READ ONLY transaction; several statements in one string are refused. " +
+		return "Run a read-only SQL statement", "Runs one statement as " + string(data.RoleReader) + " in a READ ONLY transaction; several statements in one string are refused. " +
 			"Results are capped by `limit` (default 10 000, at most 100 000) and 64 MB, cells over 8 KB are truncated. Level read; masked callers' SQL runs as " +
-			string(roles.ReaderMasked) + ", which can't select sensitive columns." + queryDoc
+			string(data.RoleReaderMasked) + ", which can't select sensitive columns." + queryDoc
 	case "get-data-history":
 		return "Your query history", "The caller's own queries on this database (their data.query audit events), newest first. Page back with `before`, the last entry's audit_id."
 	case "list-saved-queries":
@@ -141,7 +138,7 @@ func Describe(id string, roles data.Roles, w datapanel.Words) (summary, descript
 	case "set-sensitive-keys":
 		return "Set sensitive keys", "Replaces a key-value database's sensitive key patterns (Redis globs, e.g. session:*): matching keys are listed by pattern and read only with an audited reveal. Admin."
 	case "get-data-insights":
-		return "How the database is doing", "Reads the database's own statistics on demand, as " + string(roles.Monitor) + " (a member of pg_monitor that runs only " + w.Product + "'s fixed queries): " +
+		return "How the database is doing", "Reads the database's own statistics on demand, as " + string(data.RoleMonitor) + " (a member of pg_monitor that runs only " + w.Product + "'s fixed queries): " +
 			"connections against the limit, cache hit ratio and size (overview); the top statements from pg_stat_statements (queries); sessions with what blocks them (sessions); " +
 			"table and index sizes and use (tables, indexes); and hints about what needs a look. Nothing is stored. " +
 			"Overview, tables and indexes need level schema; queries and sessions read, with statement values redacted for callers who see sensitive columns masked. " +
@@ -268,8 +265,7 @@ func (w *ndjsonWriter) problem(err error) {
 	_ = json.NewEncoder(w.hctx.BodyWriter()).Encode(ae)
 }
 
-// InsightsQuery is the insights endpoint's query parameters; both hosts
-// embed it.
+// InsightsQuery is the insights endpoint's query parameters.
 type InsightsQuery struct {
 	View  []apitypes.DataInsightView  `query:"view" enum:"overview,queries,sessions,tables,indexes,keys" doc:"Views to read, comma separated (keys: Redis only; tables and indexes: SQL only); default every view the database has that you may see"`
 	Order apitypes.DataStatementOrder `query:"order" enum:"total,mean,calls,rows" doc:"Order of the queries view: total time (default), mean time, calls or rows"`
@@ -281,7 +277,7 @@ func (q InsightsQuery) Request() apitypes.DataInsightsRequest {
 	return apitypes.DataInsightsRequest{Views: q.View, Order: q.Order, Limit: q.Limit}
 }
 
-// KeysQuery is get-data-keys' query parameters, shared by both hosts.
+// KeysQuery is get-data-keys' query parameters.
 type KeysQuery struct {
 	DB    int    `query:"db" minimum:"0" maximum:"1024" doc:"Logical database; default 0"`
 	Match string `query:"match" doc:"SCAN glob, e.g. user:*; empty matches every key"`
@@ -295,7 +291,7 @@ func (q KeysQuery) Request() apitypes.DataKeysRequest {
 	return apitypes.DataKeysRequest{DB: q.DB, Match: q.Match, Type: q.Type, After: q.After, Limit: q.Limit}
 }
 
-// KeyQuery is get-data-key's query parameters, shared by both hosts.
+// KeyQuery is get-data-key's query parameters.
 type KeyQuery struct {
 	DB     int    `query:"db" minimum:"0" maximum:"1024" doc:"Logical database; default 0"`
 	Key    string `query:"key" required:"true" doc:"The key's name (hex when hex is set)"`

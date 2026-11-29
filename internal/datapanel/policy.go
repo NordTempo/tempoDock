@@ -7,10 +7,9 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// The data access policy (ADR 0016 section 4, ADR 0024 section 2): admins
-// set, per subject and environment kind, a level and sensitive-column
-// visibility at a host's scopes (Dock: default, project, environment;
-// tempoBase: default, connection). Per subject and kind the most specific
+// The data access policy (ADR 0016 section 4): admins set, per subject and
+// environment kind, a level and sensitive-column visibility at Dock's
+// scopes (default, project, environment). Per subject and kind the most specific
 // rule wins, then the host's built-in default. A host loads a caller's
 // PolicyInput and Decide turns it into an apitypes.DataPermission with the
 // steps that decided it.
@@ -30,8 +29,7 @@ type BuiltIn func(apitypes.DataSubject, apitypes.EnvironmentKind) apitypes.DataP
 // PolicyInput is everything that decides one caller's permission on one
 // database.
 type PolicyInput struct {
-	// Kind is the database's environment kind: Dock's environment kind,
-	// tempoBase's per-connection production flag.
+	// Kind is the database's environment kind.
 	Kind apitypes.EnvironmentKind
 	// Admin callers can do everything (write, sensitive visible, approve,
 	// manage). An admin agent still only proposes on production.
@@ -65,8 +63,7 @@ type TokenInput struct {
 	// Caps are rules that bound the token, applied in order: a token
 	// never gets more than a person in its place would. Dock: the token's
 	// scope's subject (agents), then its creator's current role unless
-	// the creator is an admin. tempoBase: the creator's current role
-	// unless admin.
+	// the creator is an admin.
 	Caps []Cap
 }
 
@@ -190,7 +187,7 @@ func (in PolicyInput) scopeWords(from apitypes.DataPolicyScope) string {
 // scopeRank orders scopes by specificity: the most specific rule wins.
 func scopeRank(from apitypes.DataPolicyScope) int {
 	switch from {
-	case apitypes.PolicyEnvironment, apitypes.PolicyConnection:
+	case apitypes.PolicyEnvironment:
 		return 3
 	case apitypes.PolicyProject:
 		return 2

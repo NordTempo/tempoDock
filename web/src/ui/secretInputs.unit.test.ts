@@ -15,7 +15,7 @@ const web = join(dirname(fileURLToPath(import.meta.url)), "../..");
 // offer to save the secret.
 test("every password input sets autoComplete, and not to off", () => {
   const missing: string[] = [];
-  const files = globSync(["src/**/*.tsx", "tempobase/src/**/*.tsx"], {
+  const files = globSync(["src/**/*.tsx"], {
     cwd: web,
   });
   assert.ok(files.length > 100, "the scan found the UI's files");

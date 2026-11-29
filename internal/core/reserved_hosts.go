@@ -20,7 +20,7 @@ import (
 var reservedBaseLabels = map[string]bool{
 	// Dock's own and likely addresses.
 	"dock": true, "console": true, "registry": true, "api": true, "admin": true,
-	"hooks": true, "status": true, "stats": true, "analytics": true, "tempobase": true,
+	"hooks": true, "status": true, "stats": true, "analytics": true,
 	"auth": true, "login": true, "sso": true, "git": true, "preview": true, "previews": true,
 	// The web and its conventions.
 	"www": true, "localhost": true, "wpad": true, "isatap": true,

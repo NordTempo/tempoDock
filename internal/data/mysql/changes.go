@@ -84,7 +84,7 @@ func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes
 		}
 		return res, err
 	}
-	comment := actorComment(e.app, c.Actor)
+	comment := actorComment(data.AppName, c.Actor)
 	if err := w.exec(ctx, "START TRANSACTION"); err != nil {
 		return fail(fmt.Errorf("%w: %w", data.ErrUnreachable, err))
 	}

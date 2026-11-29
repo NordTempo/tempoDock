@@ -156,7 +156,7 @@ func TestCatalog(t *testing.T) {
 // SchemaReread old, so a name that doesn't exist can't make every call
 // read the catalog.
 func TestRereadSchema(t *testing.T) {
-	e := New(Options{})
+	e := New()
 	e.schemas[1] = &catalog{readAt: time.Now()}
 	if e.RereadSchema(1) || e.schemas[1] == nil {
 		t.Fatal("a catalog read a moment ago was dropped")

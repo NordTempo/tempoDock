@@ -14,7 +14,7 @@ const (
 	visible = apitypes.SensitiveVisible
 )
 
-// tbBuiltIn is a tempoBase-like host's built-in rules: viewers read,
+// tbBuiltIn is a host's own built-in rules: viewers read,
 // editors write, tokens get nothing.
 func tbBuiltIn(s apitypes.DataSubject, k apitypes.EnvironmentKind) apitypes.DataPolicyRule {
 	level := apitypes.LevelNone
@@ -39,13 +39,12 @@ func sources(p apitypes.DataPermission) string {
 	return strings.Join(out, ",")
 }
 
-// TestDecide covers the decision on a host with connection scopes and
-// its own built-in rules; Dock's mapping is tested in core.
+// TestDecide covers the decision on a host with its own built-in rules; Dock's mapping is tested in core.
 func TestDecide(t *testing.T) {
-	scope := func(s apitypes.DataPolicyScope) string { return "connection orders" }
+	scope := func(s apitypes.DataPolicyScope) string { return "environment prod" }
 	rules := []apitypes.DataPolicyRule{
 		rule(apitypes.PolicyDefault, apitypes.SubjectTokens, prod, apitypes.LevelWrite, visible),
-		rule(apitypes.PolicyConnection, apitypes.SubjectTokens, prod, apitypes.LevelRead, visible),
+		rule(apitypes.PolicyEnvironment, apitypes.SubjectTokens, prod, apitypes.LevelRead, visible),
 		rule(apitypes.PolicyDefault, apitypes.SubjectDeployUsers, nonProd, apitypes.LevelPropose, masked),
 	}
 	viewerCap := []Cap{{Subject: apitypes.SubjectReadUsers, Why: "capped by its creator's current role viewer: "}}
@@ -62,8 +61,8 @@ func TestDecide(t *testing.T) {
 			"built-in default: role:deploy gets write on production, sensitive masked"},
 		{"default beats built-in", PolicyInput{Kind: nonProd, Subject: apitypes.SubjectDeployUsers, Rules: rules}, apitypes.LevelPropose, masked, "policy",
 			"default policy: role:deploy gets propose on non-production, sensitive masked"},
-		{"connection beats default", PolicyInput{Kind: prod, Agent: true, Token: &TokenInput{Name: "bot"}, Rules: rules}, apitypes.LevelRead, visible, "policy",
-			"connection orders: tokens gets read on production, sensitive visible"},
+		{"environment beats default", PolicyInput{Kind: prod, Agent: true, Token: &TokenInput{Name: "bot"}, Rules: rules}, apitypes.LevelRead, visible, "policy",
+			"environment prod: tokens gets read on production, sensitive visible"},
 		{"creator caps the token", PolicyInput{Kind: prod, Agent: true, Token: &TokenInput{Name: "bot", Caps: viewerCap}, Rules: rules}, apitypes.LevelRead, masked, "policy,cap",
 			"capped by its creator's current role viewer: built-in default: role:read gets read on production, sensitive masked"},
 		{"override write on production proposes", PolicyInput{Kind: prod, Agent: true, Token: &TokenInput{Name: "bot", Override: &apitypes.DataTokenAccess{
@@ -98,11 +97,11 @@ func TestValidateRules(t *testing.T) {
 			t.Errorf("%+v: %v", bad, err)
 		}
 	}
-	err := ValidateRules([]apitypes.DataPolicyRule{r(apitypes.SubjectTokens, nonProd, apitypes.LevelRead)}, prod, "connection orders")
-	if err == nil || err.Error() != "connection orders is production; its data policy can only have production rules" {
+	err := ValidateRules([]apitypes.DataPolicyRule{r(apitypes.SubjectTokens, nonProd, apitypes.LevelRead)}, prod, "environment prod")
+	if err == nil || err.Error() != "environment prod is production; its data policy can only have production rules" {
 		t.Fatalf("other kind: %v", err)
 	}
-	if err := ValidateRules([]apitypes.DataPolicyRule{r(apitypes.SubjectTokens, prod, apitypes.LevelRead)}, prod, "connection orders"); err != nil {
+	if err := ValidateRules([]apitypes.DataPolicyRule{r(apitypes.SubjectTokens, prod, apitypes.LevelRead)}, prod, "environment prod"); err != nil {
 		t.Fatal(err)
 	}
 }

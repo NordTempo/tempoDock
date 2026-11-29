@@ -37,9 +37,6 @@ func budgetChanges(o options, old, cur baseline) []row {
 	if slices.Contains(o.checks, "binary") && old.BinaryBytes > 0 {
 		change("binary size budget", limit(old.BinaryBytes, 0), limit(cur.BinaryBytes, 0))
 	}
-	if slices.Contains(o.checks, "tempobase-binary") && old.TempobaseBinaryBytes > 0 {
-		change("tempobase binary size budget", limit(old.TempobaseBinaryBytes, tempobaseBinaryBudget), limit(cur.TempobaseBinaryBytes, tempobaseBinaryBudget))
-	}
 	if slices.Contains(o.checks, "bench") {
 		var raised []string
 		for _, name := range slices.Sorted(maps.Keys(cur.Benchmarks)) {

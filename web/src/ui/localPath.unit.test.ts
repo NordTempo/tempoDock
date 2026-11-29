@@ -1,4 +1,4 @@
-// Where the sign-in pages (Dock's and tempoBase's) send the browser on to.
+// Where the sign-in pages send the browser on to.
 // Run by `pnpm check:unit` (node --test): pure functions, no browser.
 import assert from "node:assert/strict";
 import { test } from "node:test";

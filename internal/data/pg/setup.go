@@ -65,7 +65,7 @@ type roleSpec struct {
 // re-running it is safe. Setup then drops the service's cached
 // connections and schema.
 func (e *Engine) Setup(ctx context.Context, t data.Target, owner, reader, writer data.Credentials) (data.ServerInfo, error) {
-	specs, err := roleSpecs(e.roles, reader, writer, t.ReaderMasked)
+	specs, err := roleSpecs(reader, writer, t.ReaderMasked)
 	if err != nil {
 		return data.ServerInfo{}, err
 	}
@@ -75,7 +75,7 @@ func (e *Engine) Setup(ctx context.Context, t data.Target, owner, reader, writer
 	}
 	defer func() { _ = pg.Close(context.Background()) }()
 
-	existing, err := existingRoles(ctx, pg, e.roles)
+	existing, err := existingRoles(ctx, pg)
 	if err != nil {
 		return info, fmt.Errorf("read roles: %w", err)
 	}
@@ -83,7 +83,7 @@ func (e *Engine) Setup(ctx context.Context, t data.Target, owner, reader, writer
 	if err != nil {
 		return info, fmt.Errorf("read schemas: %w", err)
 	}
-	stmts := append(setupSQL(specs, existing, t.Database), grantsSQL(e.roles, schemas)...)
+	stmts := append(setupSQL(specs, existing, t.Database), grantsSQL(schemas)...)
 	err = pgx.BeginFunc(ctx, pg, func(tx pgx.Tx) error {
 		for _, s := range stmts {
 			if _, err := tx.Exec(ctx, s); err != nil {
@@ -98,7 +98,7 @@ func (e *Engine) Setup(ctx context.Context, t data.Target, owner, reader, writer
 	if t.Monitor.User != "" {
 		// Best effort: insights create the monitor on first use when this
 		// fails, and say why if that fails too.
-		_ = ensureMonitor(ctx, pg, e.roles.Monitor, t.Monitor.Password, t.Database)
+		_ = ensureMonitor(ctx, pg, data.RoleMonitor, t.Monitor.Password, t.Database)
 	}
 	e.Forget(t.ServiceID)
 	return info, nil
@@ -146,7 +146,7 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 		return "", err
 	}
 	defer func() { _ = pg.Close(context.Background()) }()
-	existing, err := existingRoles(ctx, pg, e.roles)
+	existing, err := existingRoles(ctx, pg)
 	if err != nil {
 		return "", fmt.Errorf("read roles: %w", err)
 	}
@@ -172,11 +172,11 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 		}
 		leaks = leakingViews(deps, marks)
 	}
-	stmts := membershipSQL(e.roles, existing)
-	stmts = append(stmts, grantsSQL(e.roles, schemas)...)
-	stmts = append(stmts, maskedGrantsSQL(e.roles, schema.Tables, leaks)...)
+	stmts := membershipSQL(existing)
+	stmts = append(stmts, grantsSQL(schemas)...)
+	stmts = append(stmts, maskedGrantsSQL(schema.Tables, leaks)...)
 	if err := simpleExec(ctx, pg, "BEGIN;\n"+strings.Join(stmts, ";\n")+";\nCOMMIT"); err != nil {
-		return "", fmt.Errorf("grant %s, %s and %s their privileges as %s: %w", e.roles.Reader, e.roles.Writer, e.roles.ReaderMasked, owner.User, err)
+		return "", fmt.Errorf("grant %s, %s and %s their privileges as %s: %w", data.RoleReader, data.RoleWriter, data.RoleReaderMasked, owner.User, err)
 	}
 	e.mu.Lock()
 	if !e.closed {
@@ -208,9 +208,9 @@ func userSchemas(ctx context.Context, pg *pgx.Conn) ([]string, error) {
 // on schemas, relations and sequences the owner creates later, so an app
 // migrating as the owner needs no sync. dock_reader_masked gets nothing
 // here (maskedGrantsSQL).
-func grantsSQL(roles data.Roles, schemas []string) []string {
-	r := pgx.Identifier{string(roles.Reader)}.Sanitize()
-	w := pgx.Identifier{string(roles.Writer)}.Sanitize()
+func grantsSQL(schemas []string) []string {
+	r := pgx.Identifier{string(data.RoleReader)}.Sanitize()
+	w := pgx.Identifier{string(data.RoleWriter)}.Sanitize()
 	out := make([]string, 0, 5*len(schemas)+5)
 	for _, name := range schemas {
 		s := pgx.Identifier{name}.Sanitize()
@@ -230,9 +230,9 @@ func grantsSQL(roles data.Roles, schemas []string) []string {
 }
 
 // membershipSQL revokes every role membership the existing roles hold.
-func membershipSQL(roles data.Roles, existing map[string]existingRole) []string {
+func membershipSQL(existing map[string]existingRole) []string {
 	var out []string
-	for _, name := range []data.Role{roles.Reader, roles.Writer, roles.ReaderMasked} {
+	for _, name := range []data.Role{data.RoleReader, data.RoleWriter, data.RoleReaderMasked} {
 		for _, m := range existing[string(name)].MemberOf {
 			out = append(out, "REVOKE "+pgx.Identifier{m}.Sanitize()+" FROM "+pgx.Identifier{string(name)}.Sanitize())
 		}
@@ -303,8 +303,8 @@ func leakingViews(deps []viewDep, marks map[colRef]bool) map[relRef]bool {
 
 // maskedGrantsSQL renders the masked reader's statements for tables with
 // their sensitive columns marked; leaks (leakingViews) get none.
-func maskedGrantsSQL(roles data.Roles, tables []apitypes.DataTable, leaks map[relRef]bool) []string {
-	role := pgx.Identifier{string(roles.ReaderMasked)}.Sanitize()
+func maskedGrantsSQL(tables []apitypes.DataTable, leaks map[relRef]bool) []string {
+	role := pgx.Identifier{string(data.RoleReaderMasked)}.Sanitize()
 	var out []string
 	var schema string
 	for _, t := range tables {
@@ -331,7 +331,7 @@ func maskedGrantsSQL(roles data.Roles, tables []apitypes.DataTable, leaks map[re
 
 // roleSpecs describes the roles setup creates, with SCRAM verifiers of
 // the new passwords; the masked reader only when masked has a user.
-func roleSpecs(roles data.Roles, reader, writer, masked data.Credentials) ([]roleSpec, error) {
+func roleSpecs(reader, writer, masked data.Credentials) ([]roleSpec, error) {
 	rv, err := scramVerifier(reader.Password)
 	if err != nil {
 		return nil, fmt.Errorf("reader password: %w", err)
@@ -346,12 +346,12 @@ func roleSpecs(roles data.Roles, reader, writer, masked data.Credentials) ([]rol
 	}
 	specs := []roleSpec{
 		{
-			name:     roles.Reader,
+			name:     data.RoleReader,
 			verifier: rv,
 			settings: readSettings,
 		},
 		{
-			name:     roles.Writer,
+			name:     data.RoleWriter,
 			verifier: wv,
 			settings: [][2]string{
 				{"statement_timeout", fmt.Sprint(data.WriteStatementTimeout.Milliseconds())},
@@ -364,13 +364,13 @@ func roleSpecs(roles data.Roles, reader, writer, masked data.Credentials) ([]rol
 		if err != nil {
 			return nil, fmt.Errorf("masked reader password: %w", err)
 		}
-		specs = append(specs, roleSpec{name: roles.ReaderMasked, verifier: mv, settings: readSettings})
+		specs = append(specs, roleSpec{name: data.RoleReaderMasked, verifier: mv, settings: readSettings})
 	}
 	return specs, nil
 }
 
 // existingRoles reads which of the roles already exist.
-func existingRoles(ctx context.Context, pg *pgx.Conn, roles data.Roles) (map[string]existingRole, error) {
+func existingRoles(ctx context.Context, pg *pgx.Conn) (map[string]existingRole, error) {
 	rows, err := pg.Query(ctx, `
 SELECT r.rolname,
        r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls,
@@ -379,7 +379,7 @@ FROM pg_roles r
 LEFT JOIN pg_auth_members m ON m.member = r.oid
 LEFT JOIN pg_roles g ON g.oid = m.roleid
 WHERE r.rolname = ANY($1)
-GROUP BY 1, 2`, []string{string(roles.Reader), string(roles.Writer), string(roles.ReaderMasked)})
+GROUP BY 1, 2`, []string{string(data.RoleReader), string(data.RoleWriter), string(data.RoleReaderMasked)})
 	if err != nil {
 		return nil, err
 	}

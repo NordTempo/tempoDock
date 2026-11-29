@@ -6,11 +6,7 @@
       "!dist",
       "!src/routeTree.gen.ts",
       "!src/api/schema.d.ts",
-      "!openapi.json",
-      "!tempobase/dist",
-      "!tempobase/src/routeTree.gen.ts",
-      "!tempobase/src/api/schema.d.ts",
-      "!tempobase/openapi.json"
+      "!openapi.json"
     ]
   },
   "formatter": { "indentStyle": "space" },
@@ -35,7 +31,7 @@
   },
   "overrides": [
     {
-      "includes": ["src/data/action.ts", "tempobase/**"],
+      "includes": ["src/data/action.ts"],
       "linter": { "rules": { "style": { "noRestrictedImports": "off" } } }
     }
   ],

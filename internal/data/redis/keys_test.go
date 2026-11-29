@@ -123,7 +123,7 @@ func TestScanKeysMatchPagesDoNotDependOnMaskedKeys(t *testing.T) {
 		}
 		all = append(all, "user:"+strconv.Itoa(i))
 	}
-	e := New(Options{})
+	e := New()
 	defer e.Close()
 	tg := data.Target{ServiceID: 1, Database: "0", Dial: scanServer(t, all), Reader: data.Credentials{User: "dock_reader", Password: "pw"}}
 	// scan reads every page under match at one key a page.

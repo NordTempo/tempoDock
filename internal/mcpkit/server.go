@@ -1,5 +1,5 @@
-// Package mcpkit is the MCP server both Tempo Dock and tempoBase serve
-// (ADR 0017, 0024): the part of MCP Streamable HTTP they need, stateless,
+// Package mcpkit is the MCP server Tempo Dock serves (ADR 0017): the part
+// of MCP Streamable HTTP it needs, stateless,
 // a tool registry with Huma schemas, docs resources and the database
 // panel's data tools. A host supplies how a bearer token becomes its
 // actor A and registers its tools; every tool calls the host's own

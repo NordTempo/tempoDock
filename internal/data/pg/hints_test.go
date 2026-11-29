@@ -34,7 +34,7 @@ func TestHints(t *testing.T) {
 		Tables: []apitypes.DataTableStats{{Schema: "public", Name: "events", EstimatedRows: 50_000, SeqScans: 1204, SeqRowsRead: 1204 * 38_000, IndexScans: 10, AnalyzedAt: at(time.Hour)}},
 	}
 	ev := evidence{dupGroups: map[string]string{"public.orders_status2": "g", "public.orders_status": "g"}}
-	got := New(Options{}).hints(&in, ev, now)
+	got := New().hints(&in, ev, now)
 
 	want := []struct {
 		level   string
@@ -62,7 +62,7 @@ func TestHints(t *testing.T) {
 	}
 
 	in.Since = at(2 * 24 * time.Hour)
-	for _, h := range New(Options{}).hints(&in, ev, now) {
+	for _, h := range New().hints(&in, ev, now) {
 		if h.Kind == apitypes.HintUnusedIndex {
 			t.Errorf("unused index flagged on two days of counters: %+v", h)
 		}

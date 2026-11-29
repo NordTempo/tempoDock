@@ -364,8 +364,7 @@ func (s *Server) authedOp(op huma.Operation, newIn func() any, call authedCall) 
 	}
 	if op.Method != http.MethodGet && !slices.Contains(op.Errors, http.StatusLocked) && !slices.Contains(op.Tags, "data") {
 		// Any change can meet a locked environment (ADR 0044). The Data
-		// panel's operations keep tempoBase's contract: their writes are
-		// capped at proposing instead.
+		// panel's writes are capped at proposing instead.
 		op.Errors = append(slices.Clone(op.Errors), http.StatusLocked)
 	}
 	// A change a locked environment refuses becomes an access request

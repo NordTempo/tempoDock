@@ -395,8 +395,8 @@ func (ic *insightCall) sessions() error {
 	case ic.mon.mariadb:
 		timeCol = "TIME_MS"
 	}
-	dock := map[string]bool{string(ic.e.roles.Reader): true, string(ic.e.roles.Writer): true,
-		string(ic.e.roles.ReaderMasked): true, string(ic.e.roles.Monitor): true}
+	dock := map[string]bool{string(data.RoleReader): true, string(data.RoleWriter): true,
+		string(data.RoleReaderMasked): true, string(data.RoleMonitor): true}
 	ic.out.Sessions = []apitypes.DataSession{}
 	now := ic.st.now
 	err = ic.mon.query(ic.ctx, "SELECT ID, USER, HOST, DB, COMMAND, "+timeCol+", STATE, INFO FROM "+src+

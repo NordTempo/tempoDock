@@ -97,9 +97,6 @@ jobs:
             echo "::error::Generated files are out of date: run make generate and commit the result."
             exit 1
           fi
-      # tempoBase must not link Dock's daemon (ADR 0024); skips until
-      # cmd/tempobase exists.
-      - run: make tempobase-deps
       # dock must not link DuckDB (ADR 0037).
       - run: make analytics-deps
       # Dock's Caddy, its own module (ADR 0106).
@@ -190,8 +187,8 @@ jobs:
 
   # Performance budgets (docs/performance.md): binary size, CLI start-up,
   # daemon idle memory/CPU/wake-ups, API latency, UI bundle and benchmarks
-  # against scripts/perf/baseline.json, for Dock and tempoBase, and the
-  # analytics store's idle cost, dashboards and ingest. Two jobs: the Go
+  # against scripts/perf/baseline.json, and the analytics store's idle
+  # cost, dashboards and ingest. Two jobs: the Go
   # benchmarks, which need no builds, and everything else, which builds
   # the UIs and binaries (and so checks that they build). Each builds its
   # own inputs, so they run alongside the Go and web checks.
@@ -199,18 +196,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
-    # For tempoBase's check that it closes Postgres connections after use.
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: perf
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
     steps:
       # Two commits deep: HEAD^1 is the base this change is compared with
       # (a pull request's merge commit's first parent, or main before a
@@ -231,11 +216,9 @@ jobs:
       # are enforced locally (make perf). Sizes, memory and allocs still fail.
       # A change to the UI alone checks only what the UI moves: the
       # binaries (which embed it) and the bundles, as built and as served.
-      - run: make perf-artifacts PERF_FLAGS="-soft-timing -base-rev HEAD^1 -markdown $RUNNER_TEMP/perf.md -tempobase-pg $PERF_PG_URL $UI_ONLY"
+      - run: make perf-artifacts PERF_FLAGS="-soft-timing -base-rev HEAD^1 -markdown $RUNNER_TEMP/perf.md $UI_ONLY"
         env:
-          # The throwaway service above, not a secret.
-          PERF_PG_URL: postgres://postgres:perf@127.0.0.1:5432/postgres?sslmode=disable
-          UI_ONLY: ${{ needs.changes.outputs.go != 'true' && '-checks binary,served-ui,ui,tempobase-binary,tempobase-ui' || '' }}
+          UI_ONLY: ${{ needs.changes.outputs.go != 'true' && '-checks binary,served-ui,ui' || '' }}
       # The results as Markdown, for the job summary and perf-comment.
       - if: ${{ !cancelled() }}
         run: if [ -f "$RUNNER_TEMP/perf.md" ]; then cat "$RUNNER_TEMP/perf.md" >> "$GITHUB_STEP_SUMMARY"; fi
@@ -361,8 +344,8 @@ jobs:
           cache: true
           cache_dependency_path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      # Typecheck, Biome, the clients against web/openapi.json and
-      # web/tempobase/openapi.json, and the recorder against its build.
+      # Typecheck, Biome, the client against web/openapi.json, and the
+      # recorder against its build.
       - run: pnpm check
       - run: pnpm build
 

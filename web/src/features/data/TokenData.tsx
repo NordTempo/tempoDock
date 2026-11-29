@@ -4,8 +4,7 @@ import { Button, ErrorText } from "../../ui/kit";
 import { levels, sensitivities } from "./policy";
 import type { DataTokenAccess } from "./types";
 
-// A token's own database access (ADR 0016 section 4), on Dock's and
-// tempoBase's Tokens pages.
+// A token's own database access (ADR 0016 section 4), on the Tokens page.
 
 type Access = NonNullable<DataTokenAccess>;
 

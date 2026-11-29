@@ -369,7 +369,7 @@ func (e *Engine) sessions(c *conn, in info) ([]apitypes.DataSession, bool, error
 		}
 		flags := f["flags"]
 		switch {
-		case f["name"] == e.app || slices.Contains([]string{string(e.roles.Reader), string(e.roles.Writer), string(e.roles.Monitor)}, f["user"]):
+		case f["name"] == data.AppName || slices.Contains([]string{string(data.RoleReader), string(data.RoleWriter), string(data.RoleMonitor)}, f["user"]):
 			s.Kind = "dock"
 		case strings.ContainsAny(flags, "SMP"):
 			s.Kind = "background" // replication links, pub/sub

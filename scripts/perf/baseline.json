@@ -2,7 +2,6 @@
   "about": "Recorded by `make perf-baseline` (scripts/perf). Commit it with the change that moved the numbers; see docs/performance.md.",
   "go": "go1.27.4",
   "binary_bytes": 68464800,
-  "tempobase_binary_bytes": 19869856,
   "calibration_ns": 354541.53232979815,
   "benchmarks": {
     "analytics.BenchmarkClientDashboard/store=current": {
@@ -499,16 +498,6 @@
       "ns_op": 32764,
       "bytes_op": 39251,
       "allocs_op": 289
-    },
-    "tempobase.BenchmarkAuthenticateSession": {
-      "ns_op": 12601,
-      "bytes_op": 2424,
-      "allocs_op": 67
-    },
-    "tempobase/tbhttp.BenchmarkListConnections": {
-      "ns_op": 667019,
-      "bytes_op": 263508,
-      "allocs_op": 2338
     },
     "traces.BenchmarkIngestMetrics": {
       "ns_op": 216000,

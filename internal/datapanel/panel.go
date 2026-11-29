@@ -29,7 +29,6 @@ type Panel[D any] struct {
 	// engines are Options.Engines by Kind.
 	engines map[apitypes.DataEngine]data.Engine
 	box     *secrets.Box
-	roles   data.Roles
 	words   Words
 	log     *slog.Logger
 	// browse throttles data.browse and data.reveal events; deciding keeps
@@ -40,12 +39,8 @@ type Panel[D any] struct {
 	flights flights
 }
 
-// New returns a Panel. Zero Roles are Dock's (data.DockRoles); a nil
-// Logger is slog.Default.
+// New returns a Panel. A nil Logger is slog.Default.
 func New[D any](o Options[D]) *Panel[D] {
-	if o.Roles == (data.Roles{}) {
-		o.Roles = data.DockRoles
-	}
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
@@ -53,7 +48,7 @@ func New[D any](o Options[D]) *Panel[D] {
 	for _, e := range o.Engines {
 		engines[e.Kind()] = e
 	}
-	return &Panel[D]{host: o.Host, engines: engines, box: o.Box, roles: o.Roles, words: o.Words, log: o.Logger}
+	return &Panel[D]{host: o.Host, engines: engines, box: o.Box, words: o.Words, log: o.Logger}
 }
 
 // Forget drops the engines' connections and schema caches for a database
@@ -219,7 +214,7 @@ func (p *Panel[D]) connect(ctx context.Context, tg *target[D]) error {
 // passwords once set up.
 func (p *Panel[D]) useConn(tg *target[D], conn Conn) error {
 	tg.conn = conn
-	tg.t = data.Target{ServiceID: tg.db.ID, Dial: conn.Dial, TLS: conn.TLS, TLSOptional: conn.TLSOptional, Database: conn.Database}
+	tg.t = data.Target{ServiceID: tg.db.ID, Dial: conn.Dial, Database: conn.Database}
 	if tg.access != nil {
 		readerAAD, writerAAD := accessAADs(tg.db.ID)
 		reader, err := p.box.Open(tg.access.ReaderSecret, readerAAD)
@@ -238,10 +233,10 @@ func (p *Panel[D]) useConn(tg *target[D], conn Conn) error {
 // setRoles puts the roles' logins on the target; the masked reader's
 // password is derived from the reader's.
 func (p *Panel[D]) setRoles(tg *target[D], reader, writer string) {
-	tg.t.Reader = data.Credentials{User: string(p.roles.Reader), Password: reader}
-	tg.t.Writer = data.Credentials{User: string(p.roles.Writer), Password: writer}
-	tg.t.ReaderMasked = data.Credentials{User: string(p.roles.ReaderMasked), Password: p.derivedPassword(reader, p.roles.ReaderMasked)}
-	tg.t.Monitor = data.Credentials{User: string(p.roles.Monitor), Password: p.derivedPassword(reader, p.roles.Monitor)}
+	tg.t.Reader = data.Credentials{User: string(data.RoleReader), Password: reader}
+	tg.t.Writer = data.Credentials{User: string(data.RoleWriter), Password: writer}
+	tg.t.ReaderMasked = data.Credentials{User: string(data.RoleReaderMasked), Password: p.derivedPassword(reader, data.RoleReaderMasked)}
+	tg.t.Monitor = data.Credentials{User: string(data.RoleMonitor), Password: p.derivedPassword(reader, data.RoleMonitor)}
 }
 
 // loadSensitive loads the database's sensitive columns, or for a
@@ -506,7 +501,7 @@ func (p *Panel[D]) Setup(ctx context.Context, a Actor, db *Database[D]) (apitype
 	}
 	tg.access = &acc
 	p.audit(ctx, a, db, apitypes.AuditDataSetup, fmt.Sprintf("set up data access on %s: created or rotated %s, %s, %s and %s",
-		apitypes.ServerLabel(db.Engine, srv.Version), p.roles.Reader, p.roles.Writer, p.roles.ReaderMasked, p.roles.Monitor), nil)
+		apitypes.ServerLabel(db.Engine, srv.Version), data.RoleReader, data.RoleWriter, data.RoleReaderMasked, data.RoleMonitor), nil)
 	if err := p.loadSensitive(ctx, tg); err != nil {
 		return apitypes.DataInfo{}, err
 	}

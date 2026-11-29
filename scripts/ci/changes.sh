@@ -15,7 +15,7 @@
 # the recorder script the UI builds into internal/analytics. So do the UI
 # files Go tests read (routes, the browser's pack, the help topics) and the
 # site's install scripts, which Go tests run. Docs
-# a binary embeds (the guide, tempoBase's) set go; other markdown and
+# a binary embeds (the guide) set go; other markdown and
 # docs/ set nothing. changes_test.sh checks all of it: every file Go
 # embeds or a test reads by relative path must set go. A change to .github/
 # runs everything, and so does anything this can't diff.
@@ -63,8 +63,8 @@ while IFS= read -r f; do
 		site=true
 		;;
 	site/*) site=true ;;
-	internal/apitypes/* | internal/api/* | internal/tempobase/tbhttp/* | \
-		web/openapi.json | web/src/api/* | web/tempobase/openapi.json | web/tempobase/src/api/* | \
+	internal/apitypes/* | internal/api/* | \
+		web/openapi.json | web/src/api/* | \
 		internal/analytics/ingest/recorder/*)
 		go=true
 		web=true
@@ -79,14 +79,14 @@ while IFS= read -r f; do
 		web=true
 		;;
 	*.go) go=true ;;
-	# Embedded in the binaries (//go:embed): the in-app guide, tempoBase's
-	# docs, the built UIs' directories. The site builds its docs pages
+	# Embedded in the binaries (//go:embed): the in-app guide and the built
+	# UI's directory. The site builds its docs pages
 	# from the guide too (site/src/content.config.ts).
 	docs/guide/*)
 		go=true
 		site=true
 		;;
-	docs/tempobase/* | web/dist/* | web/tempobase/dist/*) go=true ;;
+	web/dist/*) go=true ;;
 	docs/* | *.md) ;;
 	web/*) web=true ;;
 	*) go=true ;;

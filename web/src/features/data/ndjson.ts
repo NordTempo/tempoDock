@@ -2,8 +2,7 @@ import type { DataQueryFrame } from "./types";
 
 /**
  * Splits an NDJSON body into parsed lines as it arrives: the data panel's
- * POST /data/query frames (both hosts stream the same framing, ADR 0016
- * section 8) by default, or any other line type T. Only newly read text
+ * POST /data/query frames (ADR 0016 section 8) by default, or any other line type T. Only newly read text
  * is searched for line ends, so a line spanning many reads (a replay
  * chunk) costs one pass. The caller's abort signal closes the request;
  * for a query the server then cancels it.

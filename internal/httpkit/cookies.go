@@ -11,9 +11,6 @@ import (
 // *.example.com) can't set one with Domain=example.com for the server to
 // read before its own. Plain HTTP (a tailnet address, `make dev`) can't
 // use the prefix and keeps the bare names.
-//
-// Both servers name their cookies here, so neither can drift from the
-// other: Dock's API (internal/api) and tempoBase's (tbhttp).
 
 // HostPrefix is the cookie name prefix browsers lock to the host.
 const HostPrefix = "__Host-"

@@ -1,7 +1,6 @@
-// Package httpkit is HTTP plumbing shared by Tempo Dock's API and
-// tempoBase's (ADR 0024): the embedded SPA handler, security headers and
-// the CSRF guard, and a token-bucket limiter. It knows nothing about
-// either product's domain.
+// Package httpkit is HTTP plumbing for Tempo Dock's API: the embedded SPA
+// handler, security headers and the CSRF guard, and a token-bucket
+// limiter. It knows nothing about Dock's domain.
 package httpkit
 
 import (

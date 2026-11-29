@@ -9,7 +9,6 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core"
-	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/datapanel/datahttp"
 )
 
@@ -91,7 +90,7 @@ func registerData(s *Server, a huma.API) {
 	dataOp := func(op huma.Operation, more ...string) huma.Operation {
 		op.Tags = tags
 		op.Errors = dataErrors
-		op.Summary, op.Description = datahttp.Describe(op.OperationID, data.DockRoles, core.DataWords)
+		op.Summary, op.Description = datahttp.Describe(op.OperationID, core.DataWords)
 		op.Description += strings.Join(more, "")
 		return op
 	}
@@ -407,7 +406,7 @@ func registerDataQuery(s *Server, a huma.API) {
 		Tags: []string{"data"}, Errors: dataErrors, MaxBodyBytes: datahttp.SQLBodyBytes,
 		Responses: datahttp.QueryResponses(a),
 	}
-	op.Summary, op.Description = datahttp.Describe(op.OperationID, data.DockRoles, core.DataWords)
+	op.Summary, op.Description = datahttp.Describe(op.OperationID, core.DataWords)
 	authed(s, a, op, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
 		Body apitypes.DataQueryRequest

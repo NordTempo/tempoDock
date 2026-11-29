@@ -430,7 +430,7 @@ func sessionID(pid int64, start time.Time) string {
 // application_name.
 func (e *Engine) sessionKind(backendType, app string) string {
 	switch {
-	case backendType == "client backend" && strings.HasPrefix(app, e.app+":"):
+	case backendType == "client backend" && strings.HasPrefix(app, data.AppName+":"):
 		return "dock"
 	case backendType == "client backend":
 		return "client"
@@ -517,14 +517,14 @@ func readIndexes(ctx context.Context, pg *pgx.Conn, out *apitypes.DataInsights, 
 // It drops the monitor's cached connections, whose password may be old.
 func (e *Engine) EnsureMonitor(ctx context.Context, t data.Target, owner data.Credentials) error {
 	if t.Monitor.User == "" {
-		return fmt.Errorf("%w: no credentials for %s", data.ErrNotSetUp, e.roles.Monitor)
+		return fmt.Errorf("%w: no credentials for %s", data.ErrNotSetUp, data.RoleMonitor)
 	}
 	pg, _, err := e.ownerConn(ctx, t, owner)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = pg.Close(context.Background()) }()
-	if err := ensureMonitor(ctx, pg, e.roles.Monitor, t.Monitor.Password, t.Database); err != nil {
+	if err := ensureMonitor(ctx, pg, data.RoleMonitor, t.Monitor.Password, t.Database); err != nil {
 		return err
 	}
 	e.conns.Drop(func(k conncache.Key) bool { return k.ID == t.ServiceID && k.Role == data.RoleMonitor })

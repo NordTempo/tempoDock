@@ -136,7 +136,7 @@ func rowServer(t *testing.T, cell, settings int) (dial func(context.Context) (ne
 // nothing; a large row under it is read and its cell cut as before.
 func TestQueryRowSizeIsBounded(t *testing.T) {
 	query := func(cell int) (frames []apitypes.DataQueryFrame, allocated int64) {
-		e := New(Options{})
+		e := New()
 		defer e.Close()
 		tg := data.Target{ServiceID: 1, Dial: oneRowServer(t, cell), Database: "app", Reader: data.Credentials{User: "dock_reader", Password: "pw"}}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -193,7 +193,7 @@ func TestQueryRowSizeIsBounded(t *testing.T) {
 // stays with the daemon; a smaller answer leaves the connection cached.
 func TestQueryAnswerSizeIsBounded(t *testing.T) {
 	query := func(settings int) (failed *apitypes.DataQueryError, cached int, held int64) {
-		e := New(Options{})
+		e := New()
 		defer e.Close()
 		tg := data.Target{ServiceID: 1, Dial: rowServer(t, 1, settings), Database: "app", Reader: data.Credentials{User: "dock_reader", Password: "pw"}}
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

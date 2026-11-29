@@ -13,7 +13,7 @@ import (
 // Dock's own cookies (the session, a pending sign-in, a single sign-on's
 // or GitHub install's browser binding) take the __Host- prefix over
 // HTTPS, so an app on a sibling hostname can't set one for Dock to read
-// before its own (httpkit.CookieName, shared with tempoBase).
+// before its own (httpkit.CookieName).
 //
 // The session also authenticates from its bare name over HTTPS, but only
 // for sessions signed in before the prefix (core.AuthenticateSession's

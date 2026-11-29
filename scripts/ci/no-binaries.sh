@@ -38,7 +38,7 @@ fi
 # big_ok PATH: may be over max_bytes (generated, reviewed by its generator).
 big_ok() {
 	case "$1" in
-	web/openapi.json | web/src/api/schema.d.ts | web/tempobase/openapi.json | web/tempobase/src/api/schema.d.ts) return 0 ;;
+	web/openapi.json | web/src/api/schema.d.ts) return 0 ;;
 	docs/design/source/*.html) return 0 ;;
 	esac
 	return 1
