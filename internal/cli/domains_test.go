@@ -42,9 +42,9 @@ func TestDomainAddFollowsItsRedeploy(t *testing.T) {
 	ok[apitypes.Release](t, "deploy", "-p", "shop", "-e", "production", "-s", "web")
 
 	srv.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("connection refused") })
-	code, _, stderr := exec(t, "domain", "add", "shop.example.com", "-p", "shop", "-e", "production", "-s", "web")
+	code, stdout, stderr := exec(t, "domain", "add", "shop.example.com", "-p", "shop", "-e", "production", "-s", "web")
 	if code != int(output.ExitDeployFailed) || !strings.Contains(stderr, "Redeploying web to publish its port (release 2)") ||
-		!strings.Contains(stderr, "release 2 of web failed") || strings.Contains(stderr, "is live") {
-		t.Fatalf("domain add with a failing redeploy: exit %d\n%s", code, stderr)
+		!strings.Contains(stderr, "release 2 of web failed") || strings.Contains(stdout+stderr, "is live") {
+		t.Fatalf("domain add with a failing redeploy: exit %d\nstdout %s\nstderr %s", code, stdout, stderr)
 	}
 }

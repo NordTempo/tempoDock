@@ -421,7 +421,8 @@ func TestJSONFile(t *testing.T) {
 	srv.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("connection refused") })
 	code, _, stderr = exec(t, "deploy", "-p", "shop", "-e", "production", "-s", "web", "--json-file", file)
 	if l := read(); code != int(output.ExitDeployFailed) || len(l) != 2 || l[0].Number != 2 || l[0].Status != apitypes.ReleaseFailed ||
-		!strings.Contains(string(l[1].Error), `"code":"health_check_failed"`) || !strings.Contains(stderr, "connection refused") {
+		!strings.Contains(string(l[1].Error), `"code":"health_check_failed"`) || !strings.Contains(string(l[1].Error), "connection refused") ||
+		!strings.Contains(stderr, "connection refused") {
 		t.Fatalf("failed deploy: exit %d %+v\n%s", code, l, stderr)
 	}
 

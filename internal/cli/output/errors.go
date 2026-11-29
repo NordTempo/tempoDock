@@ -56,6 +56,9 @@ type Error struct {
 	// sentences or short phrases; commands in backticks.
 	Message string
 	Hint    string
+	// Human, when set, replaces Message in the terminal only: a shorter
+	// one for a reader who just saw the details. JSON keeps Message.
+	Human string
 	// Err is the underlying cause, if any.
 	Err error
 }

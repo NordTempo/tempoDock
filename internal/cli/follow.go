@@ -205,7 +205,7 @@ func firstFailure(ctx context.Context, s *session, rels []apitypes.Release) erro
 // releaseFailure explains a failed or canceled release and what to do
 // next, or returns nil when r went live. A canceled one (ADR 0086) exits
 // deploy_canceled, not deploy_failed: nothing went wrong. A failure whose
-// reason follow just printed leaves the reason out of the message.
+// reason follow just printed leaves it out of the terminal's message.
 func releaseFailure(ctx context.Context, s *session, r apitypes.Release) error {
 	if r.Status != apitypes.ReleaseFailed && r.Status != apitypes.ReleaseCanceled {
 		return nil
@@ -244,17 +244,18 @@ func releaseFailure(ctx context.Context, s *session, r apitypes.Release) error {
 	if code == "" {
 		code = apitypes.CodeDeployFailed
 	}
-	msg := fmt.Sprintf("release %d of %s failed: %s", r.Number, r.Service, r.Error)
-	if r.Error != "" && strings.Contains(s.said[releaseKey{r.Service, r.Number}], r.Error) {
-		// The live progress just printed this reason; say it once.
-		msg = fmt.Sprintf("release %d of %s failed", r.Number, r.Service)
-	}
-	return &output.Error{
+	e := &output.Error{
 		Exit:    output.ExitDeployFailed,
 		Code:    string(code),
-		Message: msg,
+		Message: fmt.Sprintf("release %d of %s failed: %s", r.Number, r.Service, r.Error),
 		Hint:    serving + " " + see,
 	}
+	if r.Error != "" && strings.Contains(s.said[releaseKey{r.Service, r.Number}], r.Error) {
+		// The live progress just printed this reason; the terminal says it
+		// once, the JSON (--json-file) keeps it.
+		e.Human = fmt.Sprintf("release %d of %s failed", r.Number, r.Service)
+	}
+	return e
 }
 
 // deployInProgress gives a deploy_in_progress error a hint that waits for
