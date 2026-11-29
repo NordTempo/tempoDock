@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -124,6 +125,33 @@ func TestDataAccessFromGrants(t *testing.T) {
 	want := []string{"Approvers: approver on the org", "Viewers: data:read on shop/staging", "Viewers: sensitive on shop"}
 	if !slices.Equal(from, want) {
 		t.Errorf("sources = %q, want %q", from, want)
+	}
+
+	// Settings › Data access lists every grant that gives data access,
+	// groups first: not Viewers' deploy:view, which gives none.
+	grants, err := h.c.DataGrants(h.ctx, testSystem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []string
+	for _, g := range grants {
+		rows = append(rows, fmt.Sprintf("%s %s %s %s sensitive=%v approve=%v", g.HolderKind, g.Holder, g.Grant.Role, g.Level, g.Sensitive, g.Approve))
+	}
+	for _, want := range []string{
+		"group Admins full write sensitive=true approve=true",
+		"group Developers data:read read sensitive=false approve=false",
+		"group Viewers sensitive none sensitive=true approve=false",
+		"group Approvers approver none sensitive=false approve=true",
+	} {
+		if !slices.Contains(rows, want) {
+			t.Errorf("data grants lack %q: %q", want, rows)
+		}
+	}
+	if slices.ContainsFunc(rows, func(r string) bool { return strings.Contains(r, "deploy:") }) {
+		t.Errorf("a grant without data access is listed: %q", rows)
+	}
+	if _, err := h.c.DataGrants(h.ctx, dev); CodeOf(err) != apitypes.CodeForbidden {
+		t.Errorf("a developer listed the data grants: %v", err)
 	}
 }
 
