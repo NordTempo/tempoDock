@@ -69,6 +69,13 @@ func TestBotsLeftOut(t *testing.T) {
 	if len(res.Days) != 1 || res.Days[0] != (analytics.BotDay{Day: day0.UnixMilli(), Hits: 5}) {
 		t.Errorf("days %+v", res.Days)
 	}
+	// Pruning the site's events takes its bot counts too.
+	if _, err := s.Prune(ctx, analytics.PruneQuery{Site: 1, Before: day0.Add(24 * time.Hour).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := s.Bots(ctx, analytics.BotsQuery{Query: dayQuery}); err != nil || len(res.Rows) != 0 {
+		t.Errorf("after a prune: %+v, %v", res, err)
+	}
 	// Another site sees none of them.
 	other := dayQuery
 	other.Site = 2

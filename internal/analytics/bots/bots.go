@@ -188,8 +188,13 @@ func isWord(c byte) bool {
 }
 
 // cacheSize bounds a Cache: user agents repeat, so a few thousand cover
-// nearly every request; past it the cache starts over.
-const cacheSize = 4096
+// nearly every request; past it the cache starts over. A user agent
+// longer than cacheKeyMax is matched without being kept, so the cache
+// holds at most about 2 MB of them.
+const (
+	cacheSize   = 4096
+	cacheKeyMax = 512
+)
 
 // Cache remembers Match's answers by user agent. It is safe for
 // concurrent use; the zero value is ready.
@@ -212,6 +217,9 @@ func (c *Cache) Match(ua string) (Bot, bool) {
 		return r.bot, r.ok
 	}
 	b, ok := Match(ua)
+	if len(ua) > cacheKeyMax {
+		return b, ok
+	}
 	c.mu.Lock()
 	if c.m == nil || len(c.m) >= cacheSize {
 		c.m = make(map[string]result, 256)

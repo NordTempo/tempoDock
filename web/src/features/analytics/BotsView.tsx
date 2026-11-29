@@ -112,13 +112,33 @@ export function BotsView({
           <h3 id="readers" className="text-sm font-semibold">
             Who reads the site
           </h3>
-          <div role="tablist" className="flex flex-wrap gap-3 text-xs">
+          <div
+            role="tablist"
+            aria-label="What bots do"
+            className="flex flex-wrap gap-3 text-xs"
+            onKeyDown={(e) => {
+              const last = groups.length - 1;
+              const next = {
+                ArrowRight: group === last ? 0 : group + 1,
+                ArrowLeft: group === 0 ? last : group - 1,
+                Home: 0,
+                End: last,
+              }[e.key];
+              if (next === undefined) return;
+              e.preventDefault();
+              setGroup(next);
+              document.getElementById(`bots-tab-${next}`)?.focus();
+            }}
+          >
             {groups.map(([label], i) => (
               <button
                 key={label}
+                id={`bots-tab-${i}`}
                 type="button"
                 role="tab"
                 aria-selected={i === group}
+                aria-controls="bots-readers"
+                tabIndex={i === group ? 0 : -1}
                 onClick={() => setGroup(i)}
                 className="min-h-[24px] text-mut aria-selected:text-fg aria-selected:underline aria-selected:underline-offset-4"
               >
@@ -127,7 +147,13 @@ export function BotsView({
             ))}
           </div>
         </div>
-        <Readers rows={rows} />
+        <div
+          id="bots-readers"
+          role="tabpanel"
+          aria-labelledby={`bots-tab-${group}`}
+        >
+          <Readers rows={rows} />
+        </div>
       </section>
 
       <section aria-labelledby="left-out" className="flex flex-col gap-1.5">

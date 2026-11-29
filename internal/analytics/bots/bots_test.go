@@ -129,3 +129,15 @@ func TestRequired(t *testing.T) {
 		}
 	}
 }
+
+// A user agent past cacheKeyMax is matched but never kept.
+func TestCacheKeepsNoLongUserAgents(t *testing.T) {
+	var c Cache
+	long := "Mozilla/5.0 " + strings.Repeat("x", cacheKeyMax)
+	if _, ok := c.Match(long); ok != func() bool { _, ok := Match(long); return ok }() {
+		t.Error("the cache answers differently for a long user agent")
+	}
+	if len(c.m) != 0 {
+		t.Errorf("kept %d long user agents", len(c.m))
+	}
+}

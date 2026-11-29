@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql/driver"
+	"errors"
 	"slices"
 	"time"
 
@@ -18,7 +19,7 @@ import (
 // signs of automation (Event.Signs). Either way only a count is kept.
 
 // botsSchema holds the counts: a row per UTC day, site, bot, network and
-// reason. Bot is the catalog's ID ("" when no user agent named it),
+// reason, pruned with the site's events (Prune). Bot is the catalog's ID ("" when no user agent named it),
 // network the network's ID for the network reasons.
 const botsSchema = `
 CREATE TABLE IF NOT EXISTS bot_days (
@@ -129,7 +130,7 @@ func (s *Store) Bots(ctx context.Context, q analytics.BotsQuery) (analytics.Bots
 		r.Reason = analytics.BotReason(reason)
 		res.Rows = append(res.Rows, r)
 	}
-	if err := rows.Close(); err != nil {
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return res, err
 	}
 	days, err := s.db.QueryContext(ctx, `SELECT day, sum(hits)::BIGINT FROM bot_days

@@ -44,8 +44,9 @@ func (in *Ingest) botCheck(h http.Header, ua string, agent Agent, b *beacon, pag
 	if h.Get("Accept-Language") == "" {
 		headers += 3
 	}
-	// Chrome sends Sec-Fetch-* to secure pages since version 76.
-	if agent.Browser == "Chrome" && version >= 76 && page.Scheme == "https" && h.Get("Sec-Fetch-Site") == "" {
+	// Chrome sends Sec-Fetch-* to secure pages since version 76; on iOS
+	// it is WebKit, which sends them only from iOS 16.4, so it is left out.
+	if agent.Browser == "Chrome" && agent.OS != "iOS" && version >= 76 && page.Scheme == "https" && h.Get("Sec-Fetch-Site") == "" {
 		headers += 2
 	}
 	weak := 0

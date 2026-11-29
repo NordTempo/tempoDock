@@ -340,7 +340,7 @@ func (s *Store) Handler() http.Handler {
 	}))
 	mux.HandleFunc("GET "+analytics.SnapshotPath, s.auth(func(w http.ResponseWriter, _ *http.Request) {
 		s.mu.Lock()
-		b, err := json.Marshal(snapshot{Events: s.events, Cursors: s.cursors})
+		b, err := json.Marshal(snapshot{Events: s.events, Bots: s.bots, Cursors: s.cursors})
 		events := len(s.events)
 		s.mu.Unlock()
 		if err != nil {
@@ -358,9 +358,11 @@ func (s *Store) Handler() http.Handler {
 	return mux
 }
 
-// snapshot is the fake's database file: its events and cursors as JSON.
+// snapshot is the fake's database file: its events, bot hits and
+// cursors as JSON.
 type snapshot struct {
 	Events  []analytics.Event `json:"events"`
+	Bots    []analytics.Event `json:"bots,omitempty"`
 	Cursors map[string]uint64 `json:"cursors"`
 }
 
@@ -379,11 +381,11 @@ func (s *Store) restore(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.events) > 0 {
+	if len(s.events) > 0 || len(s.bots) > 0 {
 		http.Error(w, "this store holds events; only an empty store takes another's data", http.StatusConflict)
 		return
 	}
-	s.events, s.cursors = snap.Events, snap.Cursors
+	s.events, s.bots, s.cursors = snap.Events, snap.Bots, snap.Cursors
 	if s.cursors == nil {
 		s.cursors = map[string]uint64{}
 	}
@@ -992,14 +994,16 @@ func (s *Store) errorSeries(q analytics.ErrorsQuery) ([]analytics.CountPoint, in
 	return out, int64(len(visitors))
 }
 
-// botsOf counts the bot hits in q's range as the store does.
+// botsOf counts the bot hits in q's range as the store does: per day, a
+// day counting whole when any of it is in the range.
 func (s *Store) botsOf(q analytics.BotsQuery) analytics.BotsResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rows := map[analytics.BotRow]int64{}
 	days := map[int64]int64{}
+	from := q.From - q.From%86_400_000
 	for _, e := range s.bots {
-		if e.Site != q.Site || e.Time < q.From || e.Time >= q.To {
+		if e.Site != q.Site || e.Time < from || e.Time >= q.To {
 			continue
 		}
 		rows[analytics.BotRow{Bot: e.Name, Reason: e.Reason}]++
