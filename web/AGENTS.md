@@ -72,6 +72,7 @@ tests/          dev-only browser fixtures (`*.html`, with `*.test.ts(x)`
   parent's isn't right, and a new feature a topic in `topics.ts`, short:
   the rows' `dock` commands are run against the real CLI in
   `internal/cli`'s tests and the guide links against `docs/guide`.
+  Help text and UI copy never cite ADRs; say what Dock does.
 - Styling per `docs/design/README.md`: style A, Tailwind theme tokens
   instead of literal colors, no em dashes in copy, no repainting
   animations.

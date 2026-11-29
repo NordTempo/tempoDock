@@ -38,8 +38,7 @@ does the same for `install-cli.sh`.
 `install.sh` then downloads the release's
 install tarball (`deploy/`: the script and the systemd units) and the
 `dock-linux-<arch>` binary, checks both against the release's
-`SHA256SUMS` and that file's signature
-([ADR 0088](../decisions/0088-signed-releases.md)), and runs. Piped like
+`SHA256SUMS` and that file's signature, and runs. Piped like
 this the signature check is required: it needs OpenSSL 3, which Debian 12,
 Ubuntu 22.04 and later have (`DOCK_REQUIRE_SIGNATURE=0` accepts
 `SHA256SUMS` alone). A download cut short runs nothing: the whole script is
@@ -85,8 +84,7 @@ it in Console › Tokens (`dock platform token split`) once you have other
 credentials. Operators run the platform: servers, backups and user
 accounts, with a platform login (`dock login --platform`) beside their org
 login; an organization's admins manage its projects, members' roles and
-tokens ([ADR 0027](../decisions/0027-organizations.md),
-[ADR 0080](../decisions/0080-permissions-roles-groups-and-agents.md)).
+tokens (see [organizations](organizations.md)).
 
 A given release: `DOCK_VERSION=<version>` after `sudo` installs that
 version, and so does its own `releases/download/<version>/install.sh`. Running the script again is safe ([What it installs](#what-it-installs)).
@@ -254,7 +252,7 @@ the others also change an existing config, touching only their own keys.
 | Daemon data | `/var/lib/dock` (0700): `dock.db`, `secret.key`, `link.key` (what nodes trust), `registry.key`, `builds/`, `uploads/`, `update/` (staged releases) |
 | Updater data | `/var/lib/dock-update` (root, 0700): the release being applied, the binary and units it replaced, and the backup taken before the last update |
 | Caddy data | `/var/lib/dock-caddy`: certificates and the last loaded config |
-| Upstream files | `/var/lib/dock-upstreams` (dock:dock-caddy, 2750): one file per service with its container's address, which Caddy reads per request ([ADR 0091](../decisions/0091-switches-without-reloads.md)); dock writes it again on start |
+| Upstream files | `/var/lib/dock-upstreams` (dock:dock-caddy, 2750): one file per service with its container's address, which Caddy reads per request; dock writes it again on start |
 | Caddy admin socket | `/run/dock-caddy/admin.sock` (dock-caddy:dock-caddy, 0660: only the daemon can change routing) |
 | Kernel setting | `/etc/sysctl.d/90-dock.conf`: `net.ipv4.tcp_migrate_req = 1`, so Caddy reloads hand queued connections over instead of resetting them |
 | BuildKit image | `moby/buildkit:v0.34.1`, pinned by digest, pulled now; the `dock-buildkit` container is created before the first build |
@@ -303,15 +301,15 @@ running).
 | `[caddy] acme_directory` | empty (Let's Encrypt) | ACME directory for base domains' wildcard certificates ([domains](domains.md#wildcard-certificates-for-generated-hostnames)) |
 | `[caddy] disable_tls` | `false` | Serve every route over plain HTTP |
 | `[caddy] tunnel_port` | `7075` | Where a direct server's Caddy also serves its Cloudflare tunnel, on `127.0.0.1`, when Dock runs one next to the public IP ([Tunnels managed by Dock](#tunnels-managed-by-dock)). Only domains added from Cloudflare go that way, and Caddy listens there only while there are some. `0` turns it off. Changing it after a tunnel exists also needs the tunnel's route in Cloudflare changed |
-| `[caddy] traffic_listen` | `127.0.0.1:7074` | Loopback UDP address where Caddy sends the access log of service domains, counted for [traffic statistics](../decisions/0033-traffic-statistics.md). Must be a loopback IP; empty turns counting off |
-| `[caddy] upstreams_dir` | `/var/lib/dock-upstreams` | Where Dock keeps each service's container address for Caddy, which reads it per request, so switching a service to a new release reloads no config and drops no connection ([ADR 0091](../decisions/0091-switches-without-reloads.md)). install.sh makes it, writable by `dock` and readable by Caddy. Empty, or a directory Dock can't write, puts the addresses in Caddy's config, and every switch reloads it |
-| `[buildkit] enabled` | `true` | No longer read: Dock decides which servers build (`dock builder add` / `remove`, [ADR 0113](../decisions/0113-builders-set-from-dock.md)). A new control plane starts as a builder when it is `true` |
+| `[caddy] traffic_listen` | `127.0.0.1:7074` | Loopback UDP address where Caddy sends the access log of service domains, counted for traffic statistics. Must be a loopback IP; empty turns counting off |
+| `[caddy] upstreams_dir` | `/var/lib/dock-upstreams` | Where Dock keeps each service's container address for Caddy, which reads it per request, so switching a service to a new release reloads no config and drops no connection. install.sh makes it, writable by `dock` and readable by Caddy. Empty, or a directory Dock can't write, puts the addresses in Caddy's config, and every switch reloads it |
+| `[buildkit] enabled` | `true` | No longer read: Dock decides which servers build (the console's Builders page, or `dock builder add` / `remove`). A new control plane starts as a builder when it is `true` |
 | `[buildkit] image` | `moby/buildkit:v0.34.1@sha256:9936…` | BuildKit image, pinned by digest |
 | `[buildkit] memory_mb` | `2048` | Read once: Dock takes it as the builder's memory cap, then its own setting wins (`dock builder update NAME --memory 4096`) |
 | `[buildkit] cpus` | `0` | Read once, like `memory_mb` (`dock builder update NAME --cpus 4`); 0 is half the server's cores, at least two. A node on a Dock from before builders were set in Dock (node protocol 43) keeps its file's `memory_mb` and `cpus` until it is upgraded |
 | `[buildkit] timeout_minutes` | `30` | Read once, on the control plane, as every builder's build timeout (`dock builder update NAME --timeout 60`). A release's build log stops at 16 MB |
 | `[backup] restic_image` | `restic/restic:0.18.1@sha256:39d9…` | Where backup jobs get the restic binary, pinned by digest. Retention is set with `dock backup configure`, the repository with `dock backup move` |
-| `[backup] snapshot_keep`, `snapshot_days` | `5`, `7` | [Volume snapshots](../decisions/0047-volume-snapshots.md) kept per service, and for how many days at most |
+| `[backup] snapshot_keep`, `snapshot_days` | `5`, `7` | [Volume snapshots](databases.md#snapshots) kept per service, and for how many days at most |
 | `[network] pool` | `10.213.0.0/16` | IPv4 range app networks get their addresses from, a /24 per environment. Keep it clear of your LAN and VPNs |
 | `[network] allow_private` | `[]` | Private CIDRs apps and builds may reach and servers may pull images from, e.g. `["192.168.10.20/32"]` for a NAS. See [App firewall](#app-firewall) |
 | `[defaults] memory_mb` | `512` | Memory limit for services that don't set one |
@@ -352,7 +350,7 @@ running).
 | `[alerts] memory_warning_percent`, `memory_critical_percent`, `memory_minutes` | `90`, `97`, `5` | A server's memory use above this for this many minutes raises a warning or critical alert |
 | `[alerts] cpu_percent`, `cpu_minutes` | `90`, `15` | A server's CPUs busier than this for this many minutes raise a warning; `0` never |
 | `[alerts] settle_minutes` | `3` | How long an unhealthy, uptime down, crash loop or server offline alert's condition must stay clear before the alert resolves; if it comes back sooner it is the same alert, counted again. `0` resolves at once |
-| `[analytics] ingest_listen` | `127.0.0.1:7077` | Loopback address Caddy sends [Dock Analytics](../decisions/0037-analytics.md) events to. Must be loopback; empty turns the ingest off |
+| `[analytics] ingest_listen` | `127.0.0.1:7077` | Loopback address Caddy sends [Dock Analytics](watching.md#analytics) events to. Must be loopback; empty turns the ingest off |
 | `[analytics] stats_listen` | `127.0.0.1:7078` | Loopback address of sites' public dashboards. Empty turns them off |
 | `[status] listen` | `127.0.0.1:7079` | Loopback address of [status pages](status-pages.md). Empty turns them off. Control plane only |
 | `[analytics] spool_max_mb` | `256` | Events waiting for the store, at most; past it the oldest go. At least `16` |
@@ -362,22 +360,19 @@ running).
 | `[traces] ingest_listen`, `spool_max_mb`, `metrics_spool_max_mb` | `127.0.0.1:4318`, `128`, `64` | This server's trace ingest (OTLP/HTTP) on loopback, which takes spans and app metrics while tracing is on (empty turns it off), and the caps on spans and on metric points waiting for the trace store; past either the oldest go |
 | `[traces] service_day_spans`, `org_day_spans`, `error_day_spans`, `max_gb` | `2000000`, `5000000`, `200000`, `4` | Control plane: spans a service and an org keep a day; past either only spans with an error are kept, up to `error_day_spans` a service. `max_gb` caps the trace store's data; past it the oldest day goes early, first for an organization that holds more than half of it, and with only today left the organizations at an equal share or more keep no new spans until it fits again |
 | `[traces] metric_series`, `metric_names` | `2000`, `200` | Control plane: the app metrics' series and metric names a service keeps a day; past either its new series are cut (the series it already sent go on) |
-| `[scan] syft_image`, `grype_image` | `anchore/syft:v1.57.1@sha256:0321…`, `anchore/grype:v0.121.3@sha256:1311…` | The image scanners, pinned by digest ([ADR 0074](../decisions/0074-image-vulnerability-scanning.md)). Builders pull them the first time they scan |
+| `[scan] syft_image`, `grype_image` | `anchore/syft:v1.57.1@sha256:0321…`, `anchore/grype:v0.121.3@sha256:1311…` | The image scanners, pinned by digest. Builders pull them the first time they scan |
 | `[scan] memory_mb`, `quiet_seconds` | `1024`, `60` | Each scan job's memory limit, and how long no build, deploy, wake or move may have run before a scan starts. Console › Features or `dock scanning off [--remove-database]` turns scanning off, keeping or removing its 3.4 GB database |
 | `[scan] offline` | `false` | For installs without internet access: builders never download a vulnerability database or check base images; import one with `dock scanning import FILE` (a Grype database archive) |
-| `[previews] copy_max_mb` | `2048` | The largest database a preview copies from its base ([ADR 0092](../decisions/0092-preview-database-copies.md)); a larger one starts empty |
+| `[previews] copy_max_mb` | `2048` | The largest database a preview copies from its base; a larger one starts empty |
 | `[updates] source` | `github.com/NordTempo/tempoDock` | Where [updates](#upgrading) come from: a GitHub repository's releases, or an absolute path to a directory of releases (`<dir>/<version>/` with the release's assets and an optional `notes.md`), for a mirror or an air-gapped install. Control plane only |
-| `[updates] trusted_keys` | none | Ed25519 public keys (base64) whose signatures count as Dock's, for releases you build and sign yourself ([ADR 0088](../decisions/0088-signed-releases.md)). Only with a directory `source` on the control plane; on a node, for what its control plane sends. Set it in this file only |
+| `[updates] trusted_keys` | none | Ed25519 public keys (base64) whose signatures count as Dock's, for releases you build and sign yourself. Only with a directory `source` on the control plane; on a node, for what its control plane sends. Set it in this file only |
 | `[updates] token_file` | `/etc/dock/github-token` | A GitHub token that can read the repository's releases, used when the file exists. Only releases in a private repository need one |
 
 Where alerts are sent (webhook, Slack, email) is set with `dock alerts
 channel add`, not in this file: an organization's channels get its
-alerts, platform channels (`--platform`) the platform's ([ADR
-0062](../decisions/0062-org-alerts-and-operators.md)); see [ADR 0020](../decisions/0020-retention-and-alerts.md).
-Alerts also come from failing health checks (`unhealthy`, [ADR
-0043](../decisions/0043-ongoing-health-checks.md)) and uptime checks
-(`uptime_down`, a check's confirmed downtime, [ADR
-0055](../decisions/0055-uptime-checks.md)); those have no settings here.
+alerts, platform channels (`--platform`) the platform's (see [alerts](watching.md#alerts)).
+Alerts also come from failing health checks (`unhealthy`) and uptime checks
+(`uptime_down`, a check's confirmed downtime); those have no settings here.
 
 Changing a builder's caps in Dock (or `[buildkit] image`) recreates the
 `dock-buildkit` container before the next build that starts with none
@@ -422,7 +417,7 @@ Tailscale.
 
 Dock itself can be served at a hostname, over HTTPS, by the control
 plane's Caddy, so people open invite links and CI deploys without joining
-the tailnet ([ADR 0029](../decisions/0029-public-address.md)). Set it in
+the tailnet. Set it in
 the console (System → Address) or as an operator:
 
 ```sh
@@ -509,8 +504,7 @@ go unnoticed until the service runs again.
 
 ### Cloudflare Tunnel
 
-For servers without a public IP or open ports, like a homelab
-([ADR 0013](../decisions/0013-homelab-ingress-cloudflare-tunnel.md)).
+For servers without a public IP or open ports, like a homelab.
 `cloudflared` dials out to Cloudflare and hands every request to Caddy, which
 listens in plain HTTP on `127.0.0.1:80` only. Cloudflare's edge terminates
 TLS, so apps are still `https://`. Nothing listens publicly and the home IP
@@ -567,8 +561,7 @@ tunnelled hostname resolves to Cloudflare, not to the server.
 ### Tunnels managed by Dock
 
 With a Cloudflare connection, Dock creates (or takes over) a tunnel
-server's tunnel and routes domains you add from Cloudflare through it
-([ADR 0036](../decisions/0036-cloudflare-api.md)). It is optional:
+server's tunnel and routes domains you add from Cloudflare through it. It is optional:
 without one, everything above still applies. Dock only uses tunnels: it
 never points DNS at an IP and makes no wildcard record.
 
@@ -680,8 +673,7 @@ servers that accept the kind and why each is out (offline or disabled).
 An environment moves to another server with its volumes, snapshots and
 domains, without downtime: see [moving an
 environment](deploying.md#move-an-environment-to-another-server). To
-empty a server for maintenance or before removing it, drain it
-([ADR 0063](../decisions/0063-moves-without-downtime-and-server-drains.md)):
+empty a server for maintenance or before removing it, drain it:
 
 ```sh
 dock server drain hetzner-1 --dry-run                 # the plan: each environment and its target
@@ -706,12 +698,11 @@ the most recently created.
 
 A node runs apps and builds for the control plane: Docker, Caddy, BuildKit
 and `dock node`, but no API, UI or database. It dials out to the control
-plane over TLS with pinned keys ([ADR 0014](../decisions/0014-node-protocol.md)),
+plane over TLS with pinned keys,
 so it works behind NAT and needs no inbound ports. Images travel over the
 same link, so nodes need nothing else.
 
-A node reaches the control plane over whatever works
-([ADR 0102](../decisions/0102-nodes-over-any-network.md)): it tries the
+A node reaches the control plane over whatever works: it tries the
 control plane's Tailscale address first, then its public address. The
 link pins keys on both sides, so the public path is as safe; Tailscale
 only keeps port 7443 off the internet. The server page shows which path
@@ -865,8 +856,7 @@ enabled = false` and `docker rm -f dock-registry`.
 
 The registry can keep its images in any S3-compatible bucket instead of
 the control plane's disk: AWS S3, Hetzner Object Storage, Cloudflare R2,
-Backblaze B2, MinIO or Garage
-([ADR 0034](../decisions/0034-registry-object-storage.md)). The disk stays
+Backblaze B2, MinIO or Garage. The disk stays
 small, and a control plane restored on a new server rolls back at once,
 with no `--include-registry`. Pulls still go through the registry, so
 nodes need nothing new. Use a bucket of its own (or one no other Dock
@@ -909,8 +899,7 @@ region; R2's is `https://<account>.r2.cloudflarestorage.com` with region
 
 ##### Slow or degraded buckets
 
-The registry reaches its bucket through the daemon's storage gateway
-([ADR 0084](../decisions/0084-registry-storage-gateway.md)). A push lands
+The registry reaches its bucket through the daemon's storage gateway. A push lands
 on the control plane's disk first, in the spool, and uploads to the
 bucket in the background with retries, so a slow or partly failing
 bucket doesn't fail or hang deploys. Pulls read what was just pushed from
@@ -952,8 +941,7 @@ the `/stats/live` streams), it samples every 3 seconds, and stops when they
 leave. Service memory is the working set, the same number `docker stats`
 shows.
 
-A server's page in the console also shows where its disk goes
-([ADR 0035](../decisions/0035-server-disk-breakdown.md)): services'
+A server's page in the console also shows where its disk goes: services'
 volumes, images (running, kept for rollbacks, shared layers, not Dock's),
 images a prune would remove, BuildKit's cache, Dock's own data and the
 rest. Docker sizes every image and volume for it, which takes a few
@@ -982,7 +970,7 @@ dock server prune ubuntu-4gb-nbg1-1 --only scanner     # one part
 
 About once a day every server reads its own host for security problems
 and the console's **Servers > Security** tab lists what it found, worst
-first, across every server ([ADR 0109](../decisions/0109-host-security-checks.md)):
+first, across every server:
 SSH that takes passwords or lets root in with one, ports open to the
 internet that Dock didn't open, Docker's API on TCP, containers holding
 the Docker socket, security updates and reboots waiting, automatic
@@ -1007,7 +995,7 @@ dock server checks restore ubuntu-4gb-nbg1-1 host_firewall
 Vulnerability scanning, Dock Analytics and tracing take memory and disk a
 small server may want back. Console › **Features** lists each with the
 servers it runs on, its memory now (or at most) and its data on disk, and
-switches it on and off ([ADR 0101](../decisions/0101-features-on-and-off.md)).
+switches it on and off.
 Off stops its containers and jobs at once and asks whether to keep its
 data: scanning's vulnerability database (3.4 GB on each builder,
 downloaded again when turned on; with `[scan] offline`, import one again
@@ -1036,14 +1024,12 @@ dock update apply v0.4.0 --detach
 ```
 
 Apps and routing keep running; the API is down for a few seconds while
-the control plane restarts. What happens
-([ADR 0028](../decisions/0028-updates-from-the-console.md)):
+the control plane restarts. What happens:
 
 1. The control plane downloads the release (its binary for every server's
    architecture, the install tarball, `SHA256SUMS` and its signature) and
    refuses a release whose signature isn't Dock's and any file that
-   doesn't match `SHA256SUMS`
-   ([ADR 0088](../decisions/0088-signed-releases.md)).
+   doesn't match `SHA256SUMS`.
 2. It asks its updater: `dock-update.service`, which runs as root,
    started by `dock-update.path`. The updater copies the release out of
    the daemon's reach and checks it again, signature included, stops `dock`, writes a control
@@ -1119,8 +1105,7 @@ matching CLI on laptops and in CI with `dock self-update` ([The CLI](#the-cli));
 ## Backups
 
 The control plane backs itself up every day at the install's backup hour
-(default 03:00), into the same restic repository as the databases
-([ADR 0021](../decisions/0021-control-plane-backup-and-move.md)). Out of
+(default 03:00), into the same restic repository as the databases. Out of
 the box that repository is a Docker volume on this server, not off-box:
 configure an S3 repository ([databases and backups](databases.md#where-backups-go))
 and keep its password outside the platform.
@@ -1189,8 +1174,7 @@ chmod 600 dock.tar
 ## The server is gone
 
 The only server is lost: disk, provider or account. Everything comes back
-from the backup bucket onto a fresh server, in two commands
-([ADR 0098](../decisions/0098-recovering-a-lost-server.md)). It works when
+from the backup bucket onto a fresh server, in two commands. It works when
 backups went to an S3 repository; a local repository was lost with the
 server.
 
@@ -1389,8 +1373,7 @@ As above, with these differences:
 ### With a Cloudflare Tunnel
 
 The node link never goes through Cloudflare: nodes dial the control
-plane's node port over Tailscale wherever its apps are served
-([ADR 0013](../decisions/0013-homelab-ingress-cloudflare-tunnel.md)).
+plane's node port over Tailscale wherever its apps are served.
 
 | Old server | New server | What to do |
 |---|---|---|

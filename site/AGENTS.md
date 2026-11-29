@@ -19,7 +19,8 @@ docker build site   # the image, built from site/ as Dock builds it
   illustrations are computed in the component frontmatter (`src/iso.ts`).
 - Numbers on the page come from `docs/performance.md`; change them together.
 - Terminal examples use real CLI commands and messages.
-- Copy: short sentences, no em dashes. True black, white text, the
+- Copy: short sentences, no em dashes, no ADR citations (they are for
+  agents; say what Dock does). True black, white text, the
   feature colours from `src/styles/global.css`.
 - The docs (`/docs`, `/docs/<guide>`) are `docs/guide/*.md`, rendered at
   build time from where they are (`src/content.config.ts`): never copy

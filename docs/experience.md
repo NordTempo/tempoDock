@@ -58,8 +58,7 @@ https://shop.example.com is live.
 ```
 
 - Any number of hostnames per service, added or removed at any time. A
-  custom one needs the TXT record once
-  ([ADR 0042](decisions/0042-domain-verification.md)).
+  custom one needs the TXT record once.
 - `dock domain generate` gives a hostname under the base domain at once,
   with no DNS work.
 - The UI shows each domain's state and the exact DNS records to create.

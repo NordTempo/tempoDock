@@ -2,10 +2,7 @@
 
 Browse, query and change the data in a database service: the **Data** tab
 on the service page, or `dock db` in the terminal. Both use the same API
-and the same permissions, and everything is in the audit log. The design
-is [ADR 0016](../decisions/0016-database-panel.md); MySQL and MariaDB are
-[ADR 0072](../decisions/0072-mysql-and-redis-in-the-data-panel.md), MongoDB
-[ADR 0110](../decisions/0110-mongodb.md).
+and the same permissions, and everything is in the audit log.
 
 Postgres 14 or newer, MySQL 8.0 or newer and MariaDB 10.6 or newer, Redis
 7.0 or newer and Valkey 7.2 or newer, MongoDB 6.0 or newer. Redis has
@@ -429,8 +426,7 @@ service) keeps the source's marks.
 For psql, TablePlus, pg_dump, redis-cli and the like, `dock connect` opens a
 port on `127.0.0.1` and carries every connection to the service's private
 port through the API. The service never gets a public port. It works for
-any service with a port, on any server, and runs until Ctrl-C. The design
-is [ADR 0023](../decisions/0023-connect-tunnels.md).
+any service with a port, on any server, and runs until Ctrl-C.
 
 ```sh
 dock connect db                        # 127.0.0.1:5432, or a free port if that's taken

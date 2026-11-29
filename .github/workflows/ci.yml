@@ -56,6 +56,8 @@ jobs:
       - run: scripts/ci/no-binaries.sh
         env:
           BEFORE: ${{ github.event.before }}
+      # The docs people read say what Dock does, without citing ADRs.
+      - run: scripts/ci/no-adr-refs.sh
 
   # The Go checks run as parallel jobs, each with only the setup it needs.
   lint:

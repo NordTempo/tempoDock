@@ -86,7 +86,7 @@ regexps, and the Go runtime's own metadata is about 6 MB.
 
 ### Dock Analytics' store
 
-`dock-analytics` ([ADR 0037](decisions/0037-analytics.md)) runs in its own
+`dock-analytics` runs in its own
 container on the analytics server, so it has budgets of its own. The
 `analytics` check builds it (`make build-analytics`, CGO), seeds 1M
 events (a busy site's year, plus most page loads' Web Vitals and 1% with
@@ -182,8 +182,7 @@ columns every row paid for, a point took 32 bytes. Seeding writes
 ### Traffic switches
 
 A switch to a new release rewrites the service's upstream file and loads
-an unchanged config, which Caddy answers without a reload ([ADR
-0091](decisions/0091-switches-without-reloads.md)). Caddy reads that
+an unchanged config, which Caddy answers without a reload. Caddy reads that
 file on every request. That cost is Caddy's, fixed by its version and
 the one file read per request, so it has no budget: measure it again
 when Caddy is upgraded, or when anything else would read a file per
@@ -228,7 +227,7 @@ alone.
   the access check for login-protected services, traffic counting, a
   site dashboard's deploy markers (`BenchmarkListSiteDeploys`), a status
   page served from its cache, rendered and read (`BenchmarkStatusServe`,
-  `BenchmarkRenderStatusPage`, `BenchmarkStatusPage100`, ADR 0073), and
+  `BenchmarkRenderStatusPage`, `BenchmarkStatusPage100`), and
 error issues (`BenchmarkAssembler` and `BenchmarkErrorFollowerLine`, a
 log line without an error: 130 and 80 ns, no allocation;
 `BenchmarkErrorsWrite50`, a tick's write of 100 issues; `BenchmarkListErrors`,
@@ -302,7 +301,7 @@ An idle daemon does nothing: 0 CPU and almost no wake-ups. Live data is
 event driven: Docker's event stream, the in-process event bus and SSE.
 
 - The statistics tick (below) is the one always-on periodic job; alerts,
-  retention and the other per-minute work ride on it (ADR 0020). The only
+  retention and the other per-minute work ride on it. The only
   other always-armed timer is the backup scheduler's, which fires once a
   day. `make perf` measures idle windows
   between two ticks and budgets the tick with `BenchmarkStatsTick50`.
@@ -313,16 +312,14 @@ event driven: Docker's event stream, the in-process event bus and SSE.
 - Prefer a timer to the next deadline over a fixed ticker; prefer backoff
   over a fixed retry interval.
 - Resource stats and logs are read only while someone is viewing them.
-- Log followers ([ADR 0046](decisions/0046-log-history-and-drains.md),
-  [ADR 0062](decisions/0062-org-alerts-and-operators.md#one-place-for-errors))
-  have no timer: each running service container has one Logs stream,
+- Log followers have no timer: each running service container has one Logs stream,
   which blocks until the container writes. Every line is read for
   errors as it arrives (`BenchmarkErrorFollowerLine`: a lock and a byte
   scan, no allocation); found errors wait in a bounded sink for the
   statistics tick, which writes them. A remote server's lines cross its
   node link, one HTTP/2 stream per container, at most 150 per server
   outside environments with drains.
-- Status pages ([ADR 0073](decisions/0073-public-status-pages.md)) have
+- Status pages have
   no timer: an uptime, alert or sleep event, or an incident's change,
   adds one to a generation counter, and a page (its incident pages,
   history and feed alike) is rendered only when someone views it after
@@ -330,15 +327,13 @@ event driven: Docker's event stream, the in-process event bus and SSE.
   A view is served from gzipped bytes in memory, without a query. An
   uptime_down or crash loop alert opening costs one indexed query for
   the components it would draft an incident on.
-- Maintenance windows (ADR 0073) start and end on the statistics tick:
+- Maintenance windows start and end on the statistics tick:
   with none scheduled or in progress, the step is one zero-time check.
-- Traffic counting ([ADR 0033](decisions/0033-traffic-statistics.md))
-  has no timer: the counter blocks on its UDP socket until Caddy sends a
+- Traffic counting has no timer: the counter blocks on its UDP socket until Caddy sends a
   line, and the stats tick drains it. Caddy never waits for it.
   `BenchmarkCounterAdd` is the cost per request, `BenchmarkTrafficTick50`
   the tick's traffic step.
-- Release checks ([ADR 0028](decisions/0028-updates-from-the-console.md))
-  run when an operator opens the console or runs `dock update`, and are
+- Release checks run when an operator opens the console or runs `dock update`, and are
   reused for 15 minutes. Nothing checks in the background.
 
 Everything periodic or retried on a timer: in the daemon (control plane
@@ -348,31 +343,31 @@ end) are not listed.
 
 | What | Where | Interval | Runs only while | Cost |
 |---|---|---|---|---|
-| Statistics tick | `internal/core/stats.go` | 1 min, on the minute | always (ADR 0015) | a few file reads per server and container, plus one `memory.stat` per systemd unit and container for the memory breakdown (ADR 0032, `BenchmarkHostStats`), one transaction, one `usage` event per server and per environment (`BenchmarkStatsTick50`) |
-| Traffic on the tick | `internal/core/traffic.go` | with the statistics tick | always (ADR 0033) | one drain per server; with requests, one transaction and one `traffic` event per environment (`BenchmarkTrafficTick50`, ~14 ms on CI for 50 busy services and their 2,500 paths, each with its errors and ten latency buckets since #278); at each new hour a trim and prune |
-| Alerts on the tick | `internal/core/alerts.go` | with the statistics tick | always (ADR 0020) | in memory: disk, memory and CPU use (from the samples just taken, ADR 0062) and offline time per server, quiet crash loops, and a pass over the open alerts for those that stayed clear for `[alerts] settle_minutes` (ADR 0097; one indexed write and its notifications per alert that resolves); one reminder query only while alerts are open (part of `BenchmarkStatsTick50`). Connection alerts (Cloudflare, GitHub App, storage, registry) have no timer: they open and resolve on calls Dock makes anyway |
-| Error issues on the tick | `internal/core/errors_ingest.go` | with the statistics tick | always (ADR 0062) | in memory: ends errors that waited 2 s for their next line (a lock per follower) and expires day-old error alerts; with errors since the last tick, one transaction of a few indexed statements per issue (`BenchmarkErrorsWrite50`, ~2.6 ms for 100 issues in 50 services) and an alert per new or regressed issue (at most 3 open per service). A minute without errors writes nothing |
-| Sleep pass on the tick | `internal/core/sleep.go` | with the statistics tick | an environment may sleep or is asleep (ADR 0070); with none, one map length check | in memory: the environments of services with requests this minute start their idle time over, then one map walk (`BenchmarkSleepPass50`, ~1.2 µs, no allocation for 50). For an environment idle past its setting, in the background: two indexed reads, one `OpenRequests` (Caddy's admin API) and, if nothing is open, the sleep: a transaction, a route load and a `docker stop` per service |
-| Wake hold | `internal/node/caddy/wake.go` (`WakeHandler`), on the control plane and on nodes | once per held request: 3 s for a page load, 30 s otherwise | a request reached an asleep environment's wake check (ADR 0070) | one timer and a channel wait per request, at most 256 per environment; on a node, one wake event over the link per environment at most every 2 s. The wake itself is one per environment however many wait: a `docker start` and the deploy's health check per service, a transaction and a route load |
-| Maintenance windows on the tick | `internal/core/status_maintenance.go` | with the statistics tick | a status page's maintenance window is scheduled or in progress (ADR 0073); with none, one zero-time check | one time comparison with the next boundary; at a boundary a transaction per window, a reload of the windows (one query) and the alerts it held sent |
-| Host checks on the tick | `internal/core/hostchecks.go` | with the statistics tick; a check per server about once a day, and on Check now | always (ADR 0109); with none due, a mutex and one time comparison per online server, no query | in the background: one `check-host` call to the server, which reads a few config files and `/proc/net/tcp`, lists running containers once and runs `apt-get --simulate dist-upgrade` (about a second of CPU, in the daemon's cgroup); then one read and one write of the server's row, a dismissals read and its alert |
-| Health restarts on the tick | `internal/core/health.go` | with the statistics tick | always (ADR 0043) | in memory: one map walk; for an unhealthy service whose backoff ran out, an inspect, two queries and a restart |
-| Outside heartbeat on the tick | `internal/core/heartbeat.go` | with the statistics tick; a ping every 1 to 60 min (default 5) | an operator set a heartbeat (ADR 0097); with none, or none due, one mutex and a time comparison, no query | one GET in its own goroutine (15 s at most, no retries, no idle connection kept), its outcome kept in memory; the setting is read once on start. A node's "control plane unreachable for 5 minutes" log line has no timer either: the reconnect loop checks when it wakes for its backoff |
-| Ongoing health probe | Docker, inside each app container (`cmd/dock-probe`) | 30 s per container (`health_check_interval_seconds`); 2 s during a start period | a service with something to probe runs (ADR 0043) | one exec of dock-probe by Docker: a connect and at most one HTTP request, ~4 MB for a few ms in the app's cgroup. Nothing in the daemon: it reads the result from Docker's event stream |
-| WAL archiving (point-in-time restore) | Postgres's `archive_command` (`dock-probe wal-push`) and the archiver sidecar (the dock binary, `dock __wal serve`), next to each database with it on | per finished WAL segment, at most one a minute while the database writes (`archive_timeout` 60 s); the archiver's health check every 30 s | a Postgres database with point-in-time restore on (ADR 0093) | one upload of the segment (gzip, sealed, one S3 PUT) by the archiver, ~20 MB of memory in its own container; a health check reads `pg_wal/archive_status`. Measured on e2e servers (`e2e/pitr.sh`): an idle database uploads nothing, and its archiver takes about 0.13% of a core (the health check) and 10 MB. Nothing in the daemon: health arrives as Docker events, the window is read from the archiver when the Backups page asks (turned off, or stopped with no archiver left, from one listing of the generation in the bucket) |
-| Retention pass | `internal/core/retention.go` | at most hourly, on the statistics tick | always (ADR 0020) | three indexed reads when nothing is due, and three indexed statements on error issues (quiet ones resolve, old resolved ones and counts go; ADR 0062), one indexed delete of deploy diagnoses past `build_log_days` (ADR 0071) (`BenchmarkRetentionPass`, ~50 µs); otherwise batches of 200 deletes, 10 per kind. In the background, one service ID list and one `prune-logs` call per online server: a directory listing per service with log history (ADR 0046) |
+| Statistics tick | `internal/core/stats.go` | 1 min, on the minute | always | a few file reads per server and container, plus one `memory.stat` per systemd unit and container for the memory breakdown (`BenchmarkHostStats`), one transaction, one `usage` event per server and per environment (`BenchmarkStatsTick50`) |
+| Traffic on the tick | `internal/core/traffic.go` | with the statistics tick | always | one drain per server; with requests, one transaction and one `traffic` event per environment (`BenchmarkTrafficTick50`, ~14 ms on CI for 50 busy services and their 2,500 paths, each with its errors and ten latency buckets since #278); at each new hour a trim and prune |
+| Alerts on the tick | `internal/core/alerts.go` | with the statistics tick | always | in memory: disk, memory and CPU use (from the samples just taken) and offline time per server, quiet crash loops, and a pass over the open alerts for those that stayed clear for `[alerts] settle_minutes` (one indexed write and its notifications per alert that resolves); one reminder query only while alerts are open (part of `BenchmarkStatsTick50`). Connection alerts (Cloudflare, GitHub App, storage, registry) have no timer: they open and resolve on calls Dock makes anyway |
+| Error issues on the tick | `internal/core/errors_ingest.go` | with the statistics tick | always | in memory: ends errors that waited 2 s for their next line (a lock per follower) and expires day-old error alerts; with errors since the last tick, one transaction of a few indexed statements per issue (`BenchmarkErrorsWrite50`, ~2.6 ms for 100 issues in 50 services) and an alert per new or regressed issue (at most 3 open per service). A minute without errors writes nothing |
+| Sleep pass on the tick | `internal/core/sleep.go` | with the statistics tick | an environment may sleep or is asleep; with none, one map length check | in memory: the environments of services with requests this minute start their idle time over, then one map walk (`BenchmarkSleepPass50`, ~1.2 µs, no allocation for 50). For an environment idle past its setting, in the background: two indexed reads, one `OpenRequests` (Caddy's admin API) and, if nothing is open, the sleep: a transaction, a route load and a `docker stop` per service |
+| Wake hold | `internal/node/caddy/wake.go` (`WakeHandler`), on the control plane and on nodes | once per held request: 3 s for a page load, 30 s otherwise | a request reached an asleep environment's wake check | one timer and a channel wait per request, at most 256 per environment; on a node, one wake event over the link per environment at most every 2 s. The wake itself is one per environment however many wait: a `docker start` and the deploy's health check per service, a transaction and a route load |
+| Maintenance windows on the tick | `internal/core/status_maintenance.go` | with the statistics tick | a status page's maintenance window is scheduled or in progress; with none, one zero-time check | one time comparison with the next boundary; at a boundary a transaction per window, a reload of the windows (one query) and the alerts it held sent |
+| Host checks on the tick | `internal/core/hostchecks.go` | with the statistics tick; a check per server about once a day, and on Check now | always; with none due, a mutex and one time comparison per online server, no query | in the background: one `check-host` call to the server, which reads a few config files and `/proc/net/tcp`, lists running containers once and runs `apt-get --simulate dist-upgrade` (about a second of CPU, in the daemon's cgroup); then one read and one write of the server's row, a dismissals read and its alert |
+| Health restarts on the tick | `internal/core/health.go` | with the statistics tick | always | in memory: one map walk; for an unhealthy service whose backoff ran out, an inspect, two queries and a restart |
+| Outside heartbeat on the tick | `internal/core/heartbeat.go` | with the statistics tick; a ping every 1 to 60 min (default 5) | an operator set a heartbeat; with none, or none due, one mutex and a time comparison, no query | one GET in its own goroutine (15 s at most, no retries, no idle connection kept), its outcome kept in memory; the setting is read once on start. A node's "control plane unreachable for 5 minutes" log line has no timer either: the reconnect loop checks when it wakes for its backoff |
+| Ongoing health probe | Docker, inside each app container (`cmd/dock-probe`) | 30 s per container (`health_check_interval_seconds`); 2 s during a start period | a service with something to probe runs | one exec of dock-probe by Docker: a connect and at most one HTTP request, ~4 MB for a few ms in the app's cgroup. Nothing in the daemon: it reads the result from Docker's event stream |
+| WAL archiving (point-in-time restore) | Postgres's `archive_command` (`dock-probe wal-push`) and the archiver sidecar (the dock binary, `dock __wal serve`), next to each database with it on | per finished WAL segment, at most one a minute while the database writes (`archive_timeout` 60 s); the archiver's health check every 30 s | a Postgres database with point-in-time restore on | one upload of the segment (gzip, sealed, one S3 PUT) by the archiver, ~20 MB of memory in its own container; a health check reads `pg_wal/archive_status`. Measured on e2e servers (`e2e/pitr.sh`): an idle database uploads nothing, and its archiver takes about 0.13% of a core (the health check) and 10 MB. Nothing in the daemon: health arrives as Docker events, the window is read from the archiver when the Backups page asks (turned off, or stopped with no archiver left, from one listing of the generation in the bucket) |
+| Retention pass | `internal/core/retention.go` | at most hourly, on the statistics tick | always | three indexed reads when nothing is due, and three indexed statements on error issues (quiet ones resolve, old resolved ones and counts go), one indexed delete of deploy diagnoses past `build_log_days` (`BenchmarkRetentionPass`, ~50 µs); otherwise batches of 200 deletes, 10 per kind. In the background, one service ID list and one `prune-logs` call per online server: a directory listing per service with log history |
 | Disk prune | `internal/core/retention.go`, `prune.go` | at most hourly per server, on the statistics tick, and after an archive (images only) | a server's Docker disk is past `prune_disk_percent` | one query of the server's releases, an image and container list and removals, a job sizing and removing the scanner's leftovers and a BuildKit prune on builders, in the background |
-| Alert grouping window | `internal/core/alerts_notify.go` (`groupWindow`) | once, 10 s after a channel's sender starts | a webhook or Slack alert channel got a notification while nothing was queued for it (ADR 0097); the sender exits when its queue is empty | one one-shot timer per channel with something queued; then everything queued goes out as one group (Slack: one POST for all of it; a webhook: one POST per notification) |
-| Alert delivery retry | `internal/core/alerts_notify.go` | 0, 10 s, 1 min, 5 min, 15 min | a channel, or a status page's update hook (ADR 0073), has something queued | one HTTP POST per attempt; a Slack channel's group is one delivery, retried as one. Email channels queue in Dock's email outbox instead (ADR 0079) |
-| Log drain batch | `internal/core/drains_deliver.go` | once, 1 s after a sender starts on a batch (sooner when 1,000 lines are queued) | a log drain has lines queued (ADR 0046); the sender exits when its queue is empty | one HTTP POST, or one syslog write, per batch of up to 1,000 lines; per line a follower pays one non-blocking enqueue per drain (`BenchmarkDrainEnqueue`) and the sender one encode (`BenchmarkDrainEncodeHTTP`, `BenchmarkDrainEncodeLoki`, `BenchmarkDrainEncodeSyslog`, per 1,000 lines). The HTTP client keeps one idle connection per drain host, closed 90 s after the last batch |
+| Alert grouping window | `internal/core/alerts_notify.go` (`groupWindow`) | once, 10 s after a channel's sender starts | a webhook or Slack alert channel got a notification while nothing was queued for it; the sender exits when its queue is empty | one one-shot timer per channel with something queued; then everything queued goes out as one group (Slack: one POST for all of it; a webhook: one POST per notification) |
+| Alert delivery retry | `internal/core/alerts_notify.go` | 0, 10 s, 1 min, 5 min, 15 min | a channel, or a status page's update hook, has something queued | one HTTP POST per attempt; a Slack channel's group is one delivery, retried as one. Email channels queue in Dock's email outbox instead |
+| Log drain batch | `internal/core/drains_deliver.go` | once, 1 s after a sender starts on a batch (sooner when 1,000 lines are queued) | a log drain has lines queued; the sender exits when its queue is empty | one HTTP POST, or one syslog write, per batch of up to 1,000 lines; per line a follower pays one non-blocking enqueue per drain (`BenchmarkDrainEnqueue`) and the sender one encode (`BenchmarkDrainEncodeHTTP`, `BenchmarkDrainEncodeLoki`, `BenchmarkDrainEncodeSyslog`, per 1,000 lines). The HTTP client keeps one idle connection per drain host, closed 90 s after the last batch |
 | Log drain retry | `internal/core/drains_deliver.go` | 1 s, doubling to 1 min | a log drain's endpoint fails; new lines past its queue (10,000 lines, 4 MB) are dropped and counted meanwhile | one delivery attempt of the same batch |
 | Live statistics | `internal/core/stats.go` | 3 s | someone watches a server or service live | the same reads for what is watched |
 | SSE heartbeat | `internal/api/streams.go` | 25 s | an SSE stream is open | one small write per stream |
-| Domain DNS/TLS checks | `internal/core/domains.go` | 5 s, backing off to 5 min; every 2 s for the first minute after a domain's Cloudflare record becomes ready (`routeReady`) | a domain is pending | a DNS lookup and TLS dial per domain; for one not yet verified, a TXT lookup from the control plane instead (ADR 0042). A domain whose Cloudflare record isn't ready gets two indexed reads and no lookup; once it is, an NS lookup of its zone and one question to the zone's name server, then one HTTPS visit (ADR 0036) |
-| Cloudflare queue | `internal/core/cloudflare_queue.go` | once, at the earliest retry (5 s, backing off to 5 min per row); after a 429, at its `Retry-After` (5 min without one) | a tunnel or a domain through one is pending a retry (ADR 0036); otherwise it sleeps until kicked | one to five Cloudflare API calls per row, one at a time |
-| Certificates (wildcards and uploads) | `internal/core/wildcards.go`, `certificates.go` | once, at the earliest wildcard renewal (a third of a certificate's lifetime before it ends: 30 days for a 90-day one), retry (5 min doubling to 6 h) or expiry, or an uploaded certificate's next expiry stage (30 and 7 days before it ends, and the end; ADR 0112) | a direct server's base domain is in a platform Cloudflare zone (ADR 0090), or an org uploaded a certificate; without either there is no timer, and it fires weeks apart (years, for a long origin certificate) | for a wildcard, one ACME order: two TXT records, a 2 s check of the zone's name servers for at most 2 min (`acmedns.WaitTXT`, only during an order), the CA's validation, a route load on the base's servers; for uploads, two queries (the uploads, their orgs' verified domains), an alert write per certificate that changes stage, and a route load on every server when one expired (again 5 min later while a reload or a server's load fails) |
-| Registry restart wait | `internal/registry/platform.go` | every 100 ms, up to 1 min | the registry restarted for a storage change or migration (ADR 0034) | one `GET /v2/` per step until it answers, about a second |
-| Registry upload retry | `internal/registry/gateway/upload.go` | once per object, 5 s doubling to 2 min (all at once when a call to the bucket succeeds) | an object in the registry's spool failed to upload to its bucket (ADR 0084); an empty spool has no timer and no uploader goroutine | one upload attempt of that object (a PUT, or its remaining 32 MB parts) |
+| Domain DNS/TLS checks | `internal/core/domains.go` | 5 s, backing off to 5 min; every 2 s for the first minute after a domain's Cloudflare record becomes ready (`routeReady`) | a domain is pending | a DNS lookup and TLS dial per domain; for one not yet verified, a TXT lookup from the control plane instead. A domain whose Cloudflare record isn't ready gets two indexed reads and no lookup; once it is, an NS lookup of its zone and one question to the zone's name server, then one HTTPS visit |
+| Cloudflare queue | `internal/core/cloudflare_queue.go` | once, at the earliest retry (5 s, backing off to 5 min per row); after a 429, at its `Retry-After` (5 min without one) | a tunnel or a domain through one is pending a retry; otherwise it sleeps until kicked | one to five Cloudflare API calls per row, one at a time |
+| Certificates (wildcards and uploads) | `internal/core/wildcards.go`, `certificates.go` | once, at the earliest wildcard renewal (a third of a certificate's lifetime before it ends: 30 days for a 90-day one), retry (5 min doubling to 6 h) or expiry, or an uploaded certificate's next expiry stage (30 and 7 days before it ends, and the end) | a direct server's base domain is in a platform Cloudflare zone, or an org uploaded a certificate; without either there is no timer, and it fires weeks apart (years, for a long origin certificate) | for a wildcard, one ACME order: two TXT records, a 2 s check of the zone's name servers for at most 2 min (`acmedns.WaitTXT`, only during an order), the CA's validation, a route load on the base's servers; for uploads, two queries (the uploads, their orgs' verified domains), an alert write per certificate that changes stage, and a route load on every server when one expired (again 5 min later while a reload or a server's load fails) |
+| Registry restart wait | `internal/registry/platform.go` | every 100 ms, up to 1 min | the registry restarted for a storage change or migration | one `GET /v2/` per step until it answers, about a second |
+| Registry upload retry | `internal/registry/gateway/upload.go` | once per object, 5 s doubling to 2 min (all at once when a call to the bucket succeeds) | an object in the registry's spool failed to upload to its bucket; an empty spool has no timer and no uploader goroutine | one upload attempt of that object (a PUT, or its remaining 32 MB parts) |
 | Registry bucket probe | `internal/registry/gateway/health.go` | once, 1 min doubling to 5 min | the bucket is degraded or failing and nothing else calls it (no upload runs, queues or waits a retry); a healthy bucket is never probed | one `ListObjectsV2` of one key |
 | Registry gateway deadlines | `internal/registry/gateway` | per bucket request: 20 s to the first byte, then 1 min without progress | a request to the bucket runs | one timer per request, reset on reads |
 | Fake health pass | `internal/node/fake/fake.go` (PassHealthAfter) | once, 1 s after a container starts or restarts | `make dev` only (DOCK_FAKE_RUNTIME=1), for a container with a health check | one timer per start; then one health_status event |
@@ -384,61 +379,61 @@ end) are not listed.
 | Docker event stream reconnect | `internal/node/docker/events.go` | 0.5 s doubling to 30 s | the stream failed | one reconnect |
 | Docker disk usage retry | `internal/node/docker/disk.go` | 500 ms, at most 3 tries | a disk breakdown or prune met a container removed meanwhile | one `system df` |
 | Caddy admin retry | `internal/node/caddy/caddy.go` | 100, 200, 400, 800 ms | Caddy's admin socket can't be reached (Caddy restarting) | one request |
-| Registry migration upload retry | `internal/registry/migrate.go` | 1 s, then 2 s | one object of a migration to or from a bucket failed (ADR 0034) | one upload |
+| Registry migration upload retry | `internal/registry/migrate.go` | 1 s, then 2 s | one object of a migration to or from a bucket failed | one upload |
 | BuildKit idle stop | `internal/node/build/idle.go` | once, 5 min after BuildKit's last use (a build, the warm-up, a prune) | a builder used BuildKit since it last stopped; while one uses it, or once it stopped, there is no timer | one inspect and a `docker stop` of the BuildKit container: buildkitd keeps the memory builds grew it to (314 MB on prod with 13 projects, 15 MB fresh), and the next build starts it again in about 0.25 s |
 | BuildKit readiness | `internal/node/build/buildkitd.go` | 250 ms | BuildKit is starting for a build | one gRPC call |
-| Registry relay start | `internal/node/build/relay.go` | once, at most 10 s | a build that pushes starts its export (ADR 0089 amendment) | one timer, stopped once dock-probe relay listens in the BuildKit container |
+| Registry relay start | `internal/node/build/relay.go` | once, at most 10 s | a build that pushes starts its export | one timer, stopped once dock-probe relay listens in the BuildKit container |
 | Node event stream retry | `internal/node/remote/client.go` | 1 s | a node's event stream failed | one reconnect |
 | Node reconnect | `internal/node/remote/node.go` | jittered backoff, 1 s doubling to 30 s | a node lost its control plane | one dial (it rereads the control plane's address, so `dock node set-control-plane` needs no restart) |
 | Node link keepalive | `internal/node/remote` (`DefaultKeepAlive`) | after 15 s of silence on the link | a node is connected | one HTTP/2 ping each way, and TCP keepalives; an unanswered ping closes the link after 15 s more |
 | Registry tunnel wait | `internal/node/remote/registry.go` | once, up to 10 s | a registry connection on a node waits for a free tunnel | one timer per waiting connection |
-| Uptime scheduler | `internal/core/uptime_sched.go` | once, at the next due check: each check's interval, 30 s at the least (ADR 0055); after a failed probe, until the check is down or answers, also its retry interval (10 to 60 s, default 20) on the same timer | uptime checks exist; with none the goroutine waits on its kick channel and no timer is armed. Retries exist only after a failure: a healthy install wakes no more than before | one goroutine and one timer; per probe one HTTP GET (on another server over the node link, or in process) and one upsert (`BenchmarkUptimeRecord`, ~18 µs); a probe of a domain behind a password or a Dock login also signs its one-minute session (one AES-GCM open and one HMAC, microseconds; ADR 0030). A failure that would make the check down is probed once more from a second server; a blip, probe problem or down adds an indexed write to `uptime_events`. A reload is three queries however many checks |
-| Uptime rollups on the tick | `internal/core/uptime_sched.go` | with the statistics tick; works at most once an hour | uptime checks exist | an hour's minute rows into hour rows, two trims and the old uptime events' trim in one transaction (`BenchmarkUptimeRollup`, ~4 ms for 50 checks at 30 s); once a day also the day's hour rows into day rows for status pages and a trim (ADR 0073), one statement each |
-| Snapshot claim wait | `internal/core/snapshots.go` | once, up to 5 min | an automatic snapshot (before a pre-deploy command or a `dock run` writing volumes, ADR 0047) waits for a backup, snapshot or restore of the service to end | one timer; the claim's release wakes it, nothing polls |
-| Backup scheduler | `internal/core/backups_schedule.go` | once, at the next due backup (daily per stateful service, and daily for the control plane itself, ADR 0021); 10 min after its own query failed | always: the control plane's own daily backup keeps it armed | one goroutine and one timer; a pass is four queries, then one job container per due backup. Each pass also deletes volume snapshots past their age (ADR 0047): one indexed query, and a job per server only when one is due. The control plane's backup is a `VACUUM INTO` of the database streamed with the keys and build logs into one restic job. The weekly repository checks and restore drills (ADR 0096) ride on the same pass, after its backups: three indexed queries a pass when none is due; once a week one `restic check` job per repository reading at most 1 GB of data, and one throwaway database per template database (snapshots up to 2 GB), one at a time |
-| Job scheduler | `internal/core/jobs_schedule.go` | once, at the next due job of any service (ADR 0054); 1 min after its own query failed | an enabled job exists: with none there is no goroutine or timer (one pass at start, then it exits until a job is set) | one goroutine and one timer for every job; a pass is one query and a cron step per job (`BenchmarkJobPass`), then one job container per due job |
-| Email sender | `internal/core/email_send.go` | once, at the earliest queued retry (30 s to 2 h) or the next free slot of the 60-a-minute limit; 1 min after its own query failed | mail is queued (ADR 0079): with none there is no goroutine or timer; an insert or a settings change kicks it, and start kicks it once | one goroutine and one timer; a pass is one indexed query, one SMTP connection for up to 20 mails and one update per mail |
-| Environment move retry | `internal/core/env_move.go` (startMove) | 5 s doubling to 5 min | only while a move's rollback or clean-up keeps failing (ADR 0053) | one goroutine per such move, ended by success, a server it waits for, or shutdown |
-| Move hold drain | `internal/core/env_move.go` (moveStop) | once, 1 s | a move's hold pointed its services' routes at fresh ports (ADR 0091) | one timer per move; requests sent to the source's containers before that finish |
-| Move hold waits for commands | `internal/core/env_move.go` (moveStop) | 1 s, up to 5 min | a move's hold starts while a command runs in the environment (ADR 0063) | one map read under a lock |
-| Held connection wait | `internal/core/forwards.go` (waitHold) | once, up to 60 s per connection | a connection reaches a port a move's hold listens on, or a forward of a held service (ADR 0063) | one timer and a channel wait per connection; the hold's end wakes them all |
-| Shell open window | `internal/core/exec.go` (`shellWindow`) | once, when the environment's open window ends; moved when a lock change opens, extends or shortens it | a `dock exec` session while its locked environment is open for a while (ADR 0111); any other session has no timer but its 24 h bound | one timer per such session; firing reads the environment and checks the session's actor (two queries) |
-| Drain busy wait | `internal/core/server_drains.go` | once, 15 s | a drain's next move is kept from starting by a deploy, backup or snapshot (ADR 0063) | one move pre-flight |
-| Forward claim timeout | `internal/node/remote/forward.go` | once, 10 s per accepted connection | a node forwards a moved service's port (ADR 0063) | one timer per connection until the control plane claims it, normally at once |
-| Update pickup | `internal/core/update.go` | once, 30 s after asking | the control plane asked its updater for an update (ADR 0028) | one timer and one stat; the updater normally stops the daemon first |
+| Uptime scheduler | `internal/core/uptime_sched.go` | once, at the next due check: each check's interval, 30 s at the least; after a failed probe, until the check is down or answers, also its retry interval (10 to 60 s, default 20) on the same timer | uptime checks exist; with none the goroutine waits on its kick channel and no timer is armed. Retries exist only after a failure: a healthy install wakes no more than before | one goroutine and one timer; per probe one HTTP GET (on another server over the node link, or in process) and one upsert (`BenchmarkUptimeRecord`, ~18 µs); a probe of a domain behind a password or a Dock login also signs its one-minute session (one AES-GCM open and one HMAC, microseconds). A failure that would make the check down is probed once more from a second server; a blip, probe problem or down adds an indexed write to `uptime_events`. A reload is three queries however many checks |
+| Uptime rollups on the tick | `internal/core/uptime_sched.go` | with the statistics tick; works at most once an hour | uptime checks exist | an hour's minute rows into hour rows, two trims and the old uptime events' trim in one transaction (`BenchmarkUptimeRollup`, ~4 ms for 50 checks at 30 s); once a day also the day's hour rows into day rows for status pages and a trim, one statement each |
+| Snapshot claim wait | `internal/core/snapshots.go` | once, up to 5 min | an automatic snapshot (before a pre-deploy command or a `dock run` writing volumes) waits for a backup, snapshot or restore of the service to end | one timer; the claim's release wakes it, nothing polls |
+| Backup scheduler | `internal/core/backups_schedule.go` | once, at the next due backup (daily per stateful service, and daily for the control plane itself); 10 min after its own query failed | always: the control plane's own daily backup keeps it armed | one goroutine and one timer; a pass is four queries, then one job container per due backup. Each pass also deletes volume snapshots past their age: one indexed query, and a job per server only when one is due. The control plane's backup is a `VACUUM INTO` of the database streamed with the keys and build logs into one restic job. The weekly repository checks and restore drills ride on the same pass, after its backups: three indexed queries a pass when none is due; once a week one `restic check` job per repository reading at most 1 GB of data, and one throwaway database per template database (snapshots up to 2 GB), one at a time |
+| Job scheduler | `internal/core/jobs_schedule.go` | once, at the next due job of any service; 1 min after its own query failed | an enabled job exists: with none there is no goroutine or timer (one pass at start, then it exits until a job is set) | one goroutine and one timer for every job; a pass is one query and a cron step per job (`BenchmarkJobPass`), then one job container per due job |
+| Email sender | `internal/core/email_send.go` | once, at the earliest queued retry (30 s to 2 h) or the next free slot of the 60-a-minute limit; 1 min after its own query failed | mail is queued: with none there is no goroutine or timer; an insert or a settings change kicks it, and start kicks it once | one goroutine and one timer; a pass is one indexed query, one SMTP connection for up to 20 mails and one update per mail |
+| Environment move retry | `internal/core/env_move.go` (startMove) | 5 s doubling to 5 min | only while a move's rollback or clean-up keeps failing | one goroutine per such move, ended by success, a server it waits for, or shutdown |
+| Move hold drain | `internal/core/env_move.go` (moveStop) | once, 1 s | a move's hold pointed its services' routes at fresh ports | one timer per move; requests sent to the source's containers before that finish |
+| Move hold waits for commands | `internal/core/env_move.go` (moveStop) | 1 s, up to 5 min | a move's hold starts while a command runs in the environment | one map read under a lock |
+| Held connection wait | `internal/core/forwards.go` (waitHold) | once, up to 60 s per connection | a connection reaches a port a move's hold listens on, or a forward of a held service | one timer and a channel wait per connection; the hold's end wakes them all |
+| Shell open window | `internal/core/exec.go` (`shellWindow`) | once, when the environment's open window ends; moved when a lock change opens, extends or shortens it | a `dock exec` session while its locked environment is open for a while; any other session has no timer but its 24 h bound | one timer per such session; firing reads the environment and checks the session's actor (two queries) |
+| Drain busy wait | `internal/core/server_drains.go` | once, 15 s | a drain's next move is kept from starting by a deploy, backup or snapshot | one move pre-flight |
+| Forward claim timeout | `internal/node/remote/forward.go` | once, 10 s per accepted connection | a node forwards a moved service's port | one timer per connection until the control plane claims it, normally at once |
+| Update pickup | `internal/core/update.go` | once, 30 s after asking | the control plane asked its updater for an update | one timer and one stat; the updater normally stops the daemon first |
 | Updater health check | `internal/updater/system.go` | 1 s, up to 90 s | the root updater applies an update or rolls one back (its own process, not the daemon) | one HTTP GET to the local API, or one small file read on a node |
 | CLI update wait | `internal/cli/update.go` | 2 s | `dock update apply` waits for an update | one GET |
 | CLI backup and snapshot wait | `internal/cli/backup.go`, `snapshots.go` | 2 s | `dock backup run`/`restore`/`check` (or `run --control-plane`) or `dock volume snapshot` / `snapshot restore` waits for a run | one GET |
 | CLI long polls | `internal/cli/login_browser.go`, `request.go` | one request held up to 30 s by the server, then the next; 2 s after a lost connection (login) | `dock login` waits for the browser, or `dock request wait` for a decision | one request per 30 s; the server answers at once on the event, nothing polls inside it |
 | Data connection idle close | `internal/data/conncache` (every engine) | once, 60 s after last use | a database connection is open | one timer per connection |
-| Git push retry | `internal/core/git.go` | once, 10 s | a queued push waits for a busy upload slot (ADR 0018) | one timer, then one worker step |
+| Git push retry | `internal/core/git.go` | once, 10 s | a queued push waits for a busy upload slot | one timer, then one worker step |
 | Loop restart after a panic | `internal/core/caught.go` (`goLoop`) | once, 1 s doubling to 1 min | a background loop (domain checks, uptime scheduling) ended in a panic and waits to be started again | one timer; none while the loop runs |
-| Health follow (browser) | `web/src/features/data/HealthView.tsx` | 5 s | a person turned on Follow in the Data panel's Health tab, Sessions view, and the page is visible; it stops after 10 minutes or on leaving the view (ADR 0069) | one insights request: a few catalog queries on the database as `dock_monitor`, 2 to 16 ms each; nothing in the daemon between requests |
+| Health follow (browser) | `web/src/features/data/HealthView.tsx` | 5 s | a person turned on Follow in the Data panel's Health tab, Sessions view, and the page is visible; it stops after 10 minutes or on leaving the view | one insights request: a few catalog queries on the database as `dock_monitor`, 2 to 16 ms each; nothing in the daemon between requests |
 | Log stream reconnect (browser) | `web/src/api/events.ts` | once per lost connection, backing off 1 s to 30 s, at most 6 tries in a row | a followed log or build log lost its connection | one timer, then one EventSource that replays the backlog |
 | Not live delay (browser) | `web/src/shell/NotLive.tsx` | once per lost live connection, 2 s after it drops | the event stream is down; back before then, the timer is cleared | one timer, then one render of the strip |
 | Running step clock (browser) | `web/src/ui/clock.ts` (`useNow`) | 1 s, one timer for the whole page | a release in flight is on screen (its steps, the overview's progress header) and the tab is visible | one state update; the step table and header re-render their text |
 | Replay player clock (browser) | `web/src/features/analytics/ReplayPlayer.tsx` | 250 ms | a session replay is playing | one state update |
-| Session recorder flush (visitor's browser) | `web/src/recorder/recorder.ts` (`/_dock/a/r.js`) | 5 s | a sampled page load of a site that records is open (ADR 0037) | one POST of the recorded chunk, when there is one |
+| Session recorder flush (visitor's browser) | `web/src/recorder/recorder.ts` (`/_dock/a/r.js`) | 5 s | a sampled page load of a site that records is open | one POST of the recorded chunk, when there is one |
 | CLI deploy follow refetch | `internal/cli/follow.go` | 15 s | `dock deploy` is following releases | one GET per open release |
 | CLI domain wait | `internal/cli/domains.go` | 10 s | `dock domain add` waits for DNS | one GET |
-| Analytics spool tail | `internal/node/collect` | once, a second after the first event that arrives while the tail is caught up | events, replay chunks or spans wait to go to the control plane (ADR 0037); each spool has its own tail | one timer; then one spool read of up to 1,000 events |
+| Analytics spool tail | `internal/node/collect` | once, a second after the first event that arrives while the tail is caught up | events, replay chunks or spans wait to go to the control plane; each spool has its own tail | one timer; then one spool read of up to 1,000 events |
 | Analytics forwarder retry | `internal/core/analytics.go` | 1 s, doubling to 30 s | the store doesn't answer or a write fails | one cursor request to the store |
 | Trace spools' forwarder retry | `internal/core/traces_forward.go` | 1 s, doubling to 30 s | tracing is on and the trace store doesn't answer or a write fails (one forwarder a server's spans spool, one its metrics spool) | one cursor request to the trace store; per batch one indexed query (the server's environments) and one write |
 | Analytics alerts | `internal/core/analytics_alerts.go` | with the statistics tick; the traffic check once an hour | analytics is on | in memory: spikes that calmed down, new-error alerts a day old; once an hour one store query for every site's page views in an hour and the 7 days before. Errors are counted per forwarded batch (`BenchmarkAnalyticsWritten`, 52 µs for 1,000 events with 10 errors; a batch without errors is one `bytes.Contains`) |
 | Analytics salts | `internal/core/analytics.go` | with the statistics tick | always; does nothing on the same UTC day | at midnight: two inserts, a delete, one call per server; then the store's daily retention (one delete per site) and location database check (a download on a month's first day) |
 | Analytics store start | `internal/core/analytics_store.go` | 250 ms, doubling to 5 s, for at most 2 minutes | a start or move of the store waits for it to answer | one health request to the store |
-| Analytics live view | `internal/core/analytics_live.go` | 30 s, or 2 s while the site's events arrive | someone watches a site live (ADR 0037) | one live query to the analytics store, one SSE write per viewer when the view changed |
-| Analytics store trim | `cmd/dock-analytics/serve.go` | once, a minute after the last request | the store was asked something (ADR 0037) | a checkpoint and two `SET memory_limit`, then `debug.FreeOSMemory` |
-| Scan quiet wait | `internal/core/scans.go` (`runScans`) | once, `[scan] quiet_seconds` (60) after the last build, deploy, wake or move ends; reset by the next | live images wait for a scan or scans are queued (ADR 0074); with none the scanner goroutine exits and no timer is armed | one goroutine and one timer; then one query for live releases without a scan, one for the next scan, and one job container on a builder |
-| Scan database refresh | `internal/core/scans.go` (`kickScanRefresh`, from the retention pass) | daily per scanning builder, at the first quiet minute | a builder has a vulnerability database it last refreshed a day ago (ADR 0074) | no timer and no query: each scanner pass notes when the next builder is due, and the hourly retention pass starts the scanner once that time has passed; then a `grype db update` job (about 200 MB when there is a newer database) and a match from the stored SBOM for each live image matched against an older one; then one manifest request per live base image, through the builder's Docker, to see whether its tag moved (ADR 0074 phase 3) |
+| Analytics live view | `internal/core/analytics_live.go` | 30 s, or 2 s while the site's events arrive | someone watches a site live | one live query to the analytics store, one SSE write per viewer when the view changed |
+| Analytics store trim | `cmd/dock-analytics/serve.go` | once, a minute after the last request | the store was asked something | a checkpoint and two `SET memory_limit`, then `debug.FreeOSMemory` |
+| Scan quiet wait | `internal/core/scans.go` (`runScans`) | once, `[scan] quiet_seconds` (60) after the last build, deploy, wake or move ends; reset by the next | live images wait for a scan or scans are queued; with none the scanner goroutine exits and no timer is armed | one goroutine and one timer; then one query for live releases without a scan, one for the next scan, and one job container on a builder |
+| Scan database refresh | `internal/core/scans.go` (`kickScanRefresh`, from the retention pass) | daily per scanning builder, at the first quiet minute | a builder has a vulnerability database it last refreshed a day ago | no timer and no query: each scanner pass notes when the next builder is due, and the hourly retention pass starts the scanner once that time has passed; then a `grype db update` job (about 200 MB when there is a newer database) and a match from the stored SBOM for each live image matched against an older one; then one manifest request per live base image, through the builder's Docker, to see whether its tag moved |
 | Scan retry | `internal/core/scans.go` | 10 min doubling to 24 h, at most 5 attempts | a scan failed (a preempted one isn't failed) | one timer to the earliest retry |
-| Scan jobs | Docker on a builder (`internal/node/docker/scan.go`) | per queued image, one at a time platform-wide | nothing has been busy for the quiet period (ADR 0074) | one container at CPU shares 2, at most 1 CPU and `[scan] memory_mb`, no network: an SBOM (alpine 2 s, a node app 3.3 s) then a match (about 10 s, under 256 MB); killed by any build, deploy, wake or move. The daemon streams the SBOM to disk and writes the findings in one transaction (`BenchmarkScanFindingsWrite`, about 9 ms for 2,000). The first scan on a builder downloads Grype's database (about 200 MB, 3.4 GB on disk), or with `[scan] offline` imports the one an operator uploaded (`dock scanning import`) as a step of its own |
+| Scan jobs | Docker on a builder (`internal/node/docker/scan.go`) | per queued image, one at a time platform-wide | nothing has been busy for the quiet period | one container at CPU shares 2, at most 1 CPU and `[scan] memory_mb`, no network: an SBOM (alpine 2 s, a node app 3.3 s) then a match (about 10 s, under 256 MB); killed by any build, deploy, wake or move. The daemon streams the SBOM to disk and writes the findings in one transaction (`BenchmarkScanFindingsWrite`, about 9 ms for 2,000). The first scan on a builder downloads Grype's database (about 200 MB, 3.4 GB on disk), or with `[scan] offline` imports the one an operator uploaded (`dock scanning import`) as a step of its own |
 | Trace sampler release | `internal/traces/sample.go` | once, two minutes after the last span, re-armed for what is left while spans still arrive | the server's ingest took spans | one timer; frees the ring of dropped spans (up to 4 MB), the trace decisions (up to about 3 MB: dropped and kept apart, so a flood can't push out a rescued trace) and the per-service state |
-| Caddy's span batch | `dock-caddy.service` (`OTEL_BSP_SCHEDULE_DELAY`) | once a day, or when 512 spans fill a batch | always, in Caddy, while a route is traced (ADR 0075) | one export to the `none` exporter: nothing |
+| Caddy's span batch | `dock-caddy.service` (`OTEL_BSP_SCHEDULE_DELAY`) | once a day, or when 512 spans fill a batch | always, in Caddy, while a route is traced | one export to the `none` exporter: nothing |
 | Trace store trim | `cmd/dock-analytics/serve.go` (`api.serve`), in `dock-analytics traces` | once, a minute after the last request | the trace store was asked something | a checkpoint and two `SET memory_limit`, then `debug.FreeOSMemory`, as for the analytics store |
 | Analytics rollups | `cmd/dock-analytics/store/rollup.go` | no timer: woken by a write that brings events for a finished day, or the first write of a new day | there are days to roll up | per site and day, one transaction of about 25 grouped inserts (0.27 s for a day of a 100M-event-a-year site) |
-| Demo reset | `cmd/dock-demo/main.go` (`demo.loop`), in the public demo's container only | 1 h (`-reset`) | always, in the demo image (ADR 0100); never in `dock` | stops the demo daemon, empties its data dir and seeds a new one through the API: about 2 s of downtime and 1.3 s of seeding an hour |
-| Demo disk check | `cmd/dock-demo/main.go` (`demo.run`), in the public demo's container only | 1 min | always, in the demo image (ADR 0100); never in `dock` | walks the demo's data dir (a database, logs, a few uploads) and resets early past `-max-disk-mb` (1 GB): the data dir is on the disk the server's apps use |
+| Demo reset | `cmd/dock-demo/main.go` (`demo.loop`), in the public demo's container only | 1 h (`-reset`) | always, in the demo image; never in `dock` | stops the demo daemon, empties its data dir and seeds a new one through the API: about 2 s of downtime and 1.3 s of seeding an hour |
+| Demo disk check | `cmd/dock-demo/main.go` (`demo.run`), in the public demo's container only | 1 min | always, in the demo image; never in `dock` | walks the demo's data dir (a database, logs, a few uploads) and resets early past `-max-disk-mb` (1 GB): the data dir is on the disk the server's apps use |
 
 ## SQLite
 
@@ -499,7 +494,7 @@ end) are not listed.
   or is keyed by something finite and removed when it goes away (a
   subscription, a deploy). App logs are read from Docker while their
   container exists. A removed container's log is streamed once into a
-  gzip archive on its server (ADR 0046), bounded per service by `[logs]`,
+  gzip archive on its server, bounded per service by `[logs]`,
   and read back line by line; a tail keeps only its N lines in memory
   (`BenchmarkArchivedLogsTail`). No timer of its own: archiving happens
   when a container is removed, pruning on the hourly retention pass.
@@ -519,8 +514,8 @@ end) are not listed.
   (`BenchmarkIngestEventParallel/parallel=8`).
 - Those are rates, and a rate kept up all day is a disk: one address
   at its limits is about 14 GB of events and 157 GB of replay chunks a
-  day. So the analytics store bounds totals (`cmd/dock-analytics/store/budget.go`,
-  ADR 0037): a site keeps 1,000,000 events and 1 GB of replay chunks per
+  day. So the analytics store bounds totals
+  (`cmd/dock-analytics/store/budget.go`): a site keeps 1,000,000 events and 1 GB of replay chunks per
   UTC day (`[analytics] site_day_events`, `site_day_replay_mb`), which
   the per-site rate reaches in about two and a half minutes of events and
   four of chunks, and the store's database and replay files stay within
@@ -539,13 +534,13 @@ end) are not listed.
   deliveries are read one at a time, 4 in all, and cut after 3 s
   without a byte. The read deadlines are the connections' own: no timer
   of Dock's.
-- Error issues ([ADR 0062](decisions/0062-org-alerts-and-operators.md#one-place-for-errors)):
+- Error issues:
   a follower keeps at most one error being assembled (50 lines, 8 KB)
   and a reference to its last line; the sink between two ticks holds at
   most 50 fingerprints per service and 2,000 in all, dropping and
   counting past them; a tick opens at most 10 issues per service, and a
   service has at most 1,000.
-- Edge spans (ADR 0075) cost Caddy nothing measurable (its tracing
+- Edge spans cost Caddy nothing measurable (its tracing
   handler exports nothing, and `OTEL_BSP_SCHEDULE_DELAY` in
   `dock-caddy.service` keeps its batch span processor from waking every
   5 s: once a day, or when a batch of 512 fills) and the daemon one span
@@ -562,13 +557,13 @@ end) are not listed.
   SDKs don't send again, so an app never waits and nothing queues. Each
   span is cut on the way in: a name of 256 bytes, 64 attributes in 4 KB,
   values of 1 KB (2 KB for URLs and statements, 8 KB for an exception's
-  stack), 16 events in 12 KB. The sampler (ADR 0075) holds a ring of dropped spans of
+  stack), 16 events in 12 KB. The sampler holds a ring of dropped spans of
   at most 4 MB, two generations of at most 32k trace decisions and a few
   counters per service, all freed two minutes after the last span. Kept
   spans go to the spans spool, capped
   on its own (`[traces] spool_max_mb`, 128), so spans never push out
   page views.
-- App metrics (ADR 0075, phase 6) take the same ingest, under the same
+- App metrics take the same ingest, under the same
   body and decoder caps, and keep no state per series: Dock asks SDKs
   for delta temporality. A service may send 100 points a second past a
   burst of 4,000 (two exports of 2,000 series); a metric's export is cut
@@ -579,8 +574,7 @@ end) are not listed.
   pushes out spans. The series caps (2,000 series and 200 names a
   service a day) are the trace store's, which sees every server's
   points: today's series in memory, a number and a name each.
-- Deploy diagnoses ([ADR 0071](decisions/0071-deploy-diagnosis.md))
-  are captured only when a release fails, or once per crash loop or
+- Deploy diagnoses are captured only when a release fails, or once per crash loop or
   unhealthy alert (in a goroutine of its own, never the alert engine's):
   two node calls within 5 s, a 60-line container tail and a 40-line
   build tail (lines cut at 400 bytes), stored as at most 48 KB, 20 per
@@ -607,8 +601,7 @@ end) are not listed.
   helper the same way before calling it from every handler:
   `go tool nm -size -sort size` on a build without `-s -w`.
 - Measure a new dependency with `go run ./scripts/perf -checks binary`
-  before adding it ([ADR 0072](decisions/0072-mysql-and-redis-in-the-data-panel.md)
-  ruled one out on its 1.9 MB).
+  before adding it: a MySQL driver was ruled out on its 1.9 MB.
 
 ## CLI
 

@@ -141,7 +141,7 @@ Dock through tools instead of the CLI: no install, no output parsing. It is
 one endpoint for the whole platform, data included, at `/api/v1/mcp`
 (Streamable HTTP). It takes the same scoped token, and every tool goes
 through the same permission checks and audit as the API: a tool can do
-exactly what the token can. Design: [ADR 0017](../decisions/0017-mcp-endpoint.md).
+exactly what the token can.
 
 `dock mcp` prints the config for your current context. In the repository,
 with the agent's token in `DOCK_TOKEN`:

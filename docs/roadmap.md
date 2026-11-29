@@ -3,8 +3,8 @@
 Dock is at 0.x and runs NordTempo's production. Milestones M0 to M6 are
 done, from the first deploy loop to the open-source release on
 2026-11-16. What shipped is in the
-[releases](https://github.com/NordTempo/tempoDock/releases) and the
-[decisions](decisions/README.md); this page is what's left.
+[releases](https://github.com/NordTempo/tempoDock/releases); this page is
+what's left.
 
 ## Backlog
 

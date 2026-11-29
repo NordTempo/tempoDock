@@ -4,10 +4,7 @@ Every pull request can get its own environment, `pr-<number>`, cloned
 from the environment of the services it changes, such as `staging`,
 built from the pull request's head commit and given its own addresses. It
 follows new commits and is archived, with its containers, volumes and
-addresses, when the pull request closes
-([ADR 0056](../decisions/0056-preview-environments.md),
-[ADR 0077](../decisions/0077-previews-belong-to-services.md),
-[ADR 0092](../decisions/0092-preview-database-copies.md)).
+addresses, when the pull request closes.
 
 ## Turn them on
 

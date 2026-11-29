@@ -1,8 +1,7 @@
 # dock.toml
 
 An optional file at the root of a repo that holds the settings belonging to
-the code: how to build it and how to run it
-([ADR 0007](decisions/0007-config-db-plus-repo-file.md)). It is read on every
+the code: how to build it and how to run it. It is read on every
 source deploy (`dock deploy` or a git push); an image deploy has none. A field set here wins over the platform's stored value and shows as
 locked in the UI; a field left out falls back to the platform.
 
@@ -29,7 +28,7 @@ port = 3000
 health_check_path = "/healthz"
 # How long a new release may take to pass. Go duration: "30s", "2m".
 health_check_timeout = "60s"
-# The ongoing check while the release runs (ADR 0043): it probes what the
+# The ongoing check while the release runs: it probes what the
 # deploy's check does, and a service that keeps failing is restarted.
 # Time between probes, or "off". Default 30s.
 health_check_interval = "30s"
@@ -49,7 +48,7 @@ pre_deploy_snapshot = true
 # Dock's security headers on responses that lack them (on for new services).
 security_headers = true
 
-# Scheduled jobs (ADR 0054), one [[jobs]] table each: a command from the
+# Scheduled jobs, one [[jobs]] table each: a command from the
 # release's image on a cron schedule. See "Jobs" below.
 [[jobs]]
 name = "nightly-cleanup"
@@ -91,8 +90,7 @@ nothing. To use the platform's value, leave the key out.
 
 ## Jobs
 
-`[[jobs]]` are the service's scheduled jobs
-([ADR 0054](decisions/0054-scheduled-jobs.md)), at most 50. Each runs its
+`[[jobs]]` are the service's scheduled jobs, at most 50. Each runs its
 command like [`dock run`](cli.md#dock-run): in a new container from the
 service's active image, with its variables and private network, without
 volumes. The schedule is five fields (minute, hour, day of month, month,

@@ -20,7 +20,7 @@ version before reporting, and stay on it.
 ## Verifying a release
 
 From v0.56.0 on, every release's `SHA256SUMS` is signed with Dock's
-release key ([ADR 0088](docs/decisions/0088-signed-releases.md)), in
+release key, in
 `SHA256SUMS.sig`, and every file has a GitHub build-provenance
 attestation. Dock checks the signature itself: `dock update apply`, the
 console's Updates page, the root updater and `dock self-update` refuse a

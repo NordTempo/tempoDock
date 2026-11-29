@@ -14,15 +14,14 @@ access goes through the daemon's API, which enforces permissions.
 | `deploy` | Deploy, rollback, restart, set variables, add domains, run commands |
 | `admin` | Archive services and projects, delete archived projects (unlimited), manage members, tokens and locks, read secret values |
 
-- Scopes act within one organization ([0027](decisions/0027-organizations.md)).
+- Scopes act within one organization.
   Tokens can also be limited to specific projects and environments, so an
   agent can deploy `myapp/staging` but not `myapp/production`.
 - Tokens are stored hashed, have a name, and can expire.
 - Users have a role per organization that maps to the same scopes; the
   check is the same code path tokens use. Running the platform (servers,
   storage, backups, accounts, sign-in, updates) needs an **operator**,
-  a user or token with the operator flag, not an org role
-  ([0062](decisions/0062-org-alerts-and-operators.md)).
+  a user or token with the operator flag, not an org role.
 - **Two kinds of token, two lifetimes.** A token from `dock login` acts for
   the user who approved it: every request checks that user, so it stops
   working the moment they are disabled or deleted, and its scope is capped
@@ -62,7 +61,7 @@ access goes through the daemon's API, which enforces permissions.
 ## People sign in with a second factor
 
 The UI controls production, so a password shouldn't be enough
-([0057](decisions/0057-two-factor-sign-in.md), [guide](guide/two-factor.md)).
+([guide](guide/two-factor.md)).
 
 - Users add a passkey or an authenticator app; signing in then needs the
   passkey, a code from the app or a one-time recovery code. A passkey with
@@ -85,21 +84,20 @@ The UI controls production, so a password shouldn't be enough
 - **Archiving a service** (`admin`) stops it and removes its routes; its
   volumes and records stay. There is no hard delete of a service.
 - **Volumes are never deleted as a side effect** of any other operation.
-  The one exception is a closed preview environment's volumes
-  ([0056](decisions/0056-preview-environments.md)); after a move, the old
+  The one exception is a closed preview environment's volumes;
+  after a move, the old
   server's volumes stay until someone removes them.
 - **Deleting a project** is the one operation whose point is deleting
   volumes and history, so it takes three things: the project must be
   archived first, its name typed again, and an unlimited admin with a
-  recent sign-in. Its activity and its backups stay
-  ([0078](decisions/0078-deleting-archived-projects.md)).
+  recent sign-in. Its activity and its backups stay.
 - **Staged changes:** variables, settings, volumes and domains are staged
   and shown (`dock changes`, the UI's bar) before they go live together.
 - Client flags like `--yes` skip confirmation prompts, never permission checks.
 
 ## Locked environments
 
-An admin can lock an environment ([0044](decisions/0044-environment-lock.md)),
+An admin can lock an environment,
 typically production once people use it. Tokens (API tokens, `dock login`
 tokens, MCP: every agent) can still read everything in it, but every change
 they try is refused with `environment_locked`: deploys, rollbacks,
@@ -141,7 +139,7 @@ stay open.
 - Certificates are only issued for hostnames that exist in the DB, so pointing
   a random domain at the server can't trigger certificate issuance.
 - A custom hostname routes only after a TXT record proves the organization
-  controls it ([0042](decisions/0042-domain-verification.md)), so one org
+  controls it, so one org
   can't claim another's domain.
 - Only the daemon can change proxy config (Unix socket, not a network port).
 
@@ -250,9 +248,8 @@ registry operators allow. It isn't contained enough to add yet.
 - **Builds are capped** in their own BuildKit container (CPU, RAM, low priority).
 - **Disk hygiene:** log rotation via the `local` log driver, automatic pruning of
   images outside the rollback window and of old build cache, retention of
-  build logs and the audit log, disk usage alerts
-  ([0020](decisions/0020-retention-and-alerts.md)).
-- **Alerts** ([0062](decisions/0062-org-alerts-and-operators.md)): an
+  build logs and the audit log, disk usage alerts.
+- **Alerts**: an
   organization's (failed deploys, crash loops, unhealthy services, failed
   backups and jobs, uptime, domains) go to its channels; the platform's
   (full disks, memory, CPU, offline servers, failed updates) to the
@@ -274,20 +271,17 @@ Visible in the UI and CLI (`dock audit`, `--platform`).
 
 ## Backups
 
-- Every stateful service is backed up daily with restic
-  ([0019](decisions/0019-templates-and-backups.md)): template databases with
+- Every stateful service is backed up daily with restic: template databases with
   their own tool (`pg_dump`, Redis snapshots), other volumes file by file.
-- Off-box once an operator moves them to a storage connection's bucket
-  ([0039](decisions/0039-backups-on-storage-connections.md)); until then
+- Off-box once an operator moves them to a storage connection's bucket; until then
   backups stay on the server and say "not off-box" wherever they show.
-- A template database restores into a new service, never over the live
-  one; switching to it is an explicit `dock service switch-references`
-  ([0061](decisions/0061-one-restore-model.md)). Restoring a snapshot in
-  place takes a safety snapshot first.
+- A template database restores into a new service by default, leaving the
+  live one untouched; switching to it is an explicit `dock service
+  switch-references`. A restore in place is asked for explicitly
+  (`--in-place`) and takes a safety snapshot first.
 - Restore is tested, not assumed: the integration suite backs up and restores
   Postgres and Redis on real Docker.
-- The control plane backs itself up daily into the same repository
-  ([0021](decisions/0021-control-plane-backup-and-move.md)): a consistent
+- The control plane backs itself up daily into the same repository: a consistent
   SQLite snapshot (`VACUUM INTO`, never the live WAL file), the keys and the
   config. `dock admin backup` writes the same archive to a file, 0600; it
   holds every secret, and says so.

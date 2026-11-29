@@ -1,7 +1,10 @@
 # Decisions
 
-Architecture decision records: context, decision, consequences. Records are
-history and are not rewritten. A detail settled later in the same area is a
+Architecture decision records: context, decision, consequences. They are
+records for agents and contributors, not docs for people using Dock: the
+docs and the code describe what Dock does today, and never cite a record.
+Records are history and are not rewritten, so two of them can disagree;
+on the same topic, the later record wins. A detail settled later in the same area is a
 dated "Amendment" section at the end of the record. A decision made
 differently later gets a new record, and the old record's status line points
 at it. So a record says what was decided then and why; what Dock does today

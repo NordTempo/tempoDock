@@ -45,6 +45,10 @@ Two checks keep that visible: CI's perf comment on every pull request
 budget in `scripts/ci/suppressions.sh` (`make lint`). Fix the code before
 raising the budget.
 
+Human docs (docs/ outside decisions/, the README files, the site, the
+in-app help) never cite ADRs: they say what Dock does today, in plain
+words (`scripts/ci/no-adr-refs.sh`). ADRs are records for agents.
+
 ## Commands
 
 ```sh

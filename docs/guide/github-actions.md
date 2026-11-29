@@ -20,8 +20,7 @@ dock token create github-shop-staging \
   --scope deploy --project shop --environment staging --json
 ```
 
-That is the least it needs: deploy on `shop/staging` and nothing else
-([ADR 0080](../decisions/0080-permissions-roles-groups-and-agents.md)). It
+That is the least it needs: deploy on `shop/staging` and nothing else. It
 can't touch production, other projects, tokens or members. The secret in
 the output is shown once.
 
@@ -193,8 +192,7 @@ cancel the deploy too, add a step that runs when the job is canceled;
 The action asks the server its version (`/api/v1/health`) and installs
 that release's `dock-cli` for the runner, Linux or macOS. It checks the
 download against the release's `SHA256SUMS`, and that file's signature
-against Dock's release key, which the action carries itself
-([ADR 0088](../decisions/0088-signed-releases.md)): a release swapped on
+against Dock's release key, which the action carries itself: a release swapped on
 GitHub doesn't install. A server on a development build gets the latest
 release. `version` pins one.
 
@@ -212,6 +210,5 @@ signature check uses Homebrew's OpenSSL 3; on a runner without it, run
 
 A token in a secret lives until it expires or is revoked. Trusting
 GitHub's OpenID Connect tokens instead, so a workflow of one repository
-and branch deploys with no stored secret at all, is designed in
-[ADR 0094](../decisions/0094-deploying-from-github-actions.md) and not
+and branch deploys with no stored secret at all, is planned but not
 built yet.
