@@ -214,10 +214,11 @@ instead; that is your login, so don't hand it to an agent.
   `forbidden` means stop and report, `deploy_in_progress` means call
   `wait_for_release`, then retry. Its `release` field (in the API's error
   too) names the release that is deploying.
-- **Data** follows the [data access policy](data.md): tokens get nothing
-  until an admin grants it. `propose_data_changes` stores a changeset for
-  an admin to approve, and commits it only on non-production with `write`
-  access; never on production.
+- **Data** follows the token's [Data panel grants](data.md#who-may-do-what):
+  tokens get nothing until an admin grants it (`dock token grant ci
+  data:read`). `propose_data_changes` stores a changeset for someone to
+  approve, and commits it only on non-production with `write` access;
+  never on production.
 - **Docs**: every guide page is a resource, `dock://docs/<page>`
   (`dock://docs/agents` is this page), so an agent can read how Dock works
   and explain it to you.
@@ -295,9 +296,10 @@ dock agent set logs=view --agent 42                   # narrow one agent only
 ```
 
 - With no setting, agents may use everything you have but approving.
-- In the Data panel your agents get what the data access policy gives
-  you ([data](data.md)), up to the `data` level you set here: an admin's
-  agent with `data=all` opens tunnels as the admin does.
+- In the Data panel your agents get what your Data panel grants give you
+  ([data](data.md)), up to the `data` level you set here: an admin's agent
+  with `data=all` opens tunnels as the admin does. Below `full`, sensitive
+  columns stay masked for them.
 - An agent may tighten its setting itself; loosening it takes you, signed
   in on the Account page.
 - A change where you asked to be asked becomes an access request that

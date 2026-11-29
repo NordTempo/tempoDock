@@ -36,7 +36,8 @@ the database never gets a public port.
 
 ## Set up access
 
-Dock never browses as the database owner. An admin creates two
+Dock never browses as the database owner. Someone with Data panel `full`
+(admins have it) creates two
 least-privilege roles once (template databases get them automatically):
 
 ```sh
@@ -136,7 +137,7 @@ dock db query 'ZRANGE board 0 9 REV WITHSCORES' --db 0
   **Commands** is the console.
 - Key names need level `read`, like rows: they often hold IDs and
   emails.
-- Sensitive keys are patterns an admin marks (`dock db sensitive set
+- Sensitive keys are patterns marked with Data panel `full` (`dock db sensitive set
   --keys 'session:*'`, which replaces the list `dock db sensitive list`
   shows, or Sensitive keys in the Keys view). Callers who
   see sensitive values masked get matching keys by pattern, not name, and
@@ -219,12 +220,12 @@ dock db apply -f changes.json                           # commit (level write) o
 dock db apply -f changes.json --confirm production      # production asks for its name
 dock db changes list --status pending
 dock db changes show 12
-dock db changes commit 12 --confirm production          # admins approve proposals
+dock db changes commit 12 --confirm production          # approvers approve proposals
 dock db changes reject 12 --reason "use the refund flow"
 ```
 
-With level `propose`, `apply` stores the changeset as pending and an admin
-commits or rejects it. Pending changesets expire after 7 days.
+With level `propose`, `apply` stores the changeset as pending and someone
+with Approver or Full access there commits or rejects it. Pending changesets expire after 7 days.
 
 ### Redis keys
 
@@ -269,39 +270,40 @@ pattern deletes.
 
 ## Who may do what
 
-A **data access policy** decides, per subject and environment kind, a level
-and whether sensitive columns are visible:
+Data access is granted like everything else in an organization: with a
+role, to a group, a person or a token, on the organization, a project or
+one environment, for the environment kinds you pick (see
+[organizations](organizations.md)). The **Data panel** role has levels
+that add up:
 
 | Level | Allows |
 |---|---|
-| `none` | Nothing |
 | `schema` | Tables, columns, relations; no rows |
 | `read` | Browsing and read-only SQL |
-| `propose` | Changesets an admin approves |
+| `propose` | Changesets someone approves |
 | `write` | Committing one's own changesets |
+| `full` | Also seeing sensitive columns, setting the panel up and marking them |
 
-Subjects are users with role `read`, users with role `deploy`, and `tokens`.
-Admins can always do everything, and only they approve proposals, run
-setup, mark sensitive columns and change the policy. Built-in defaults:
+Two more roles count here: **Sensitive columns** shows them beside a level
+below full (`read` with the sensitive columns visible), and **Approver**
+(like Full access) approves other people's changesets.
 
-| Subject | Non-production | Production |
-|---|---|---|
-| `role:read` | `none` | `none` |
-| `role:deploy` | `read` | `none` |
-| `tokens` | `none` | `none` |
-
-Sensitive columns are masked for all of them. Change the policy as a
-default, per project or per environment; the most specific rule wins:
+Every organization starts with Developers on `data:read` outside
+production (other environments and previews), Viewers with nothing, and
+Admins with everything through Full access. Change it in
+**Settings › Data access**, which lists every grant that gives data access,
+or from the terminal:
 
 ```sh
-dock db policy show                                   # the default
-dock db policy show -p shop -e production             # what applies there, and from where
-dock db policy set deploy.production=read -p shop
-dock db policy set tokens.non-production=read,masked
-dock db policy set deploy.production=inherit -p shop  # remove a rule
+dock group grant Developers data:read --kinds production    # Developers read production too
+dock grant kari@example.com data:write -p shop -e staging   # one person, one environment
+dock group grant Oncall sensitive --kinds production        # see sensitive columns there
+dock token grant ci data:read --kinds other,previews        # an agent
+dock grant revoke 42                                        # end a grant
 ```
 
-`dock db status` shows your effective access with the steps that decided it.
+`dock db status` shows your access with the grants that give it, and
+`dock can <email>` someone else's in every environment.
 
 ## How the database is doing
 
@@ -340,7 +342,8 @@ Queries view (`dock db queries enable`) stages the start command change; it
 goes live with your next deploy, which restarts the database for a few
 seconds, and Dock creates the extension then. Dock never applies it on its
 own. Other Postgres services need `-c shared_preload_libraries=pg_stat_statements`
-in their start command, then an admin creates the extension the same way.
+in their start command, then someone with Data panel `full` creates the
+extension the same way.
 Without `pg_monitor` (some managed services refuse the grant) the monitor
 still reads sizes and counts, but not other roles' statement texts; the
 views say so.
@@ -380,23 +383,23 @@ so by default only admins can on production, and tokens never can there;
 ending a session on production asks for the environment's name. They run
 as the database owner, are audited as `data.cancel` and `data.terminate`,
 and only hit the query you saw: a session that moved on is left alone.
-Admins can reset the query stats (`dock db queries reset`).
+Data panel `full` resets the query stats (`dock db queries reset`).
 
 ## Agents
 
-Agents get nothing until you grant it, either in the policy's `tokens` rule
-or on the token itself:
+An organization's tokens get no data access until it is granted, on the
+token or through a group it is in:
 
 ```sh
-dock token create claude-shop --scope deploy --project shop \
-  --data-non-production read --data-production none
-dock token update 7 --data-non-production propose
-dock token update 7 --data-clear                      # follow the policy again
+dock token create claude-shop --scope deploy --project shop
+dock token grant claude-shop data:propose --kinds other,previews
 ```
 
-A token never gets more than a user with its scope would, and on production
-`write` acts as `propose`: an agent's changes to production data always wait
-for a human to approve the exact SQL. Agents use the same commands with
+A token never gets more than the person who made it holds there now, and
+none once they leave the organization. On production `write` acts as
+`propose`: an agent's changes to production data always wait for a human
+to approve the exact SQL. Your own agents (`dock login`) use your access,
+as far as your agent setting lets them. Agents use the same commands with
 `--json`; see [agents](agents.md).
 
 ## Sensitive columns
@@ -406,10 +409,10 @@ dock db sensitive set users.password_hash users.email   # replaces the list
 dock db sensitive list
 ```
 
-Table pages show sensitive columns as `(masked)`. Callers whose policy says
-`masked` never see them: their SQL runs as `dock_reader_masked`, which
-Postgres doesn't let select them. Callers with `visible` (admins always)
-reveal them per table, `dock db rows users --reveal` or Reveal in the Data
+Table pages show sensitive columns as `(masked)`. Callers without Data
+panel `full` or the Sensitive columns role there never see them: their SQL
+runs as `dock_reader_masked`, which Postgres doesn't let select them.
+Callers with either (admins always) reveal them per table, `dock db rows users --reveal` or Reveal in the Data
 tab, and each reveal is audited (`data.reveal`). Their SQL isn't masked;
 every statement is in the audit log anyway. The Schema tab suggests
 columns to mark from their names (email, password, token, phone, ...).
@@ -437,10 +440,10 @@ dock connect db -e production --confirm production
 ```
 
 - A tunnel is raw access: no masking, no changesets, and the SQL you run
-  isn't in Dock's audit log. So it needs level `write` with sensitive
-  `visible` in that environment. By default only admins have that; an
-  admin can grant it, e.g. `dock db policy set
-  deploy.non-production=write,visible -p shop`.
+  isn't in Dock's audit log. So it needs Data panel `full` (or `write` and
+  Sensitive columns) in that environment. By default only admins have
+  that; grant it with e.g. `dock grant kari@example.com data:full -p shop
+  -e staging`.
 - API tokens (agents) never open tunnels to production, whatever their
   scope (`write` acts as `propose` there). Use `dock login` for that.
 - Production needs `--confirm <environment>`.

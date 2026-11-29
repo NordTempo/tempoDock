@@ -38,7 +38,7 @@ where a hosted control plane would split later.
 ## Tenancy: organizations and operators
 
 - **Organizations** own projects, API tokens, org variables
-  (`${{org.KEY}}`), the data access policy, alert channels, Cloudflare
+  (`${{org.KEY}}`), groups and grants (data access among them), alert channels, Cloudflare
   connections, registry credentials, GitHub installations and the audit
   log. A user is a member of one or more with a role (`read`, `deploy`,
   `admin`); an API token belongs to one org.
