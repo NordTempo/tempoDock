@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -101,6 +102,60 @@ func TestDeleteEnvironment(t *testing.T) {
 	}
 	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "staging.example.com"}); err != nil {
 		t.Errorf("the deleted environment's hostname: %v", err)
+	}
+}
+
+// Deleting an environment whose releases were promoted to another one
+// keeps the promoted releases. A step that fails says which step, what
+// failed and why, and that the services are archived; deleting again
+// from there finishes.
+func TestDeleteEnvironmentPromotedFromAndRetried(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
+	h.deploy(web, "app:1")
+	staging := EnvRef{"shop", "staging"}
+	if _, err := h.c.CreateEnvironment(h.ctx, testSystem, "shop", apitypes.CreateEnvironmentRequest{Name: "staging"}); err != nil {
+		t.Fatal(err)
+	}
+	api := ServiceRef{"shop", "staging", "web"}
+	if _, err := h.c.CreateService(h.ctx, testSystem, staging, apitypes.CreateServiceRequest{Name: "web", Port: 8080}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.AddVolume(h.ctx, testSystem, api, apitypes.AddVolumeRequest{Name: "files", MountPath: "/files"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.c.ApplyChanges(h.ctx, testSystem, staging); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(api, "app:2")
+	res, err := h.c.Promote(h.ctx, testSystem, "shop", apitypes.PromoteRequest{From: "staging", To: "production"})
+	if err != nil || len(res.Promoted) != 1 {
+		t.Fatalf("promote: %+v, %v", res, err)
+	}
+	if rel := h.wait(web, res.Promoted[0].Release.Number); rel.Status != apitypes.ReleaseActive {
+		t.Fatalf("promoted release: %s %s", rel.Status, rel.Error)
+	}
+	confirm := apitypes.DeleteEnvironmentRequest{Confirm: "staging"}
+
+	h.rt.FailRemoveVolume(errors.New("volume is in use"))
+	_, err = h.c.DeleteEnvironment(h.ctx, testSystem, staging, confirm)
+	wantCode(t, "a volume that can't be removed", err, apitypes.CodeInternal)
+	for _, want := range []string{"removing what it has on its servers", "remove volume files of shop/staging/web", "volume is in use", "its services are archived and stopped", "deleting again picks up"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q doesn't say %q", err, want)
+		}
+	}
+	if svc, err := h.c.GetService(h.ctx, testSystem, api); err != nil || svc.ArchivedAt == nil {
+		t.Fatalf("staging's service after the failed delete = %+v, %v; want archived", svc, err)
+	}
+
+	h.rt.FailRemoveVolume(nil)
+	if _, err := h.c.DeleteEnvironment(h.ctx, testSystem, staging, confirm); err != nil {
+		t.Fatalf("deleting again: %v", err)
+	}
+	rels, err := h.c.ListReleases(h.ctx, testSystem, web, 10)
+	if err != nil || len(rels) != 2 || rels[0].Source != apitypes.SourcePromote || rels[0].Status != apitypes.ReleaseActive {
+		t.Errorf("production's releases = %+v, %v; want the promoted one active", rels, err)
 	}
 }
 

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -23,13 +24,24 @@ func openTest(t *testing.T) *Store {
 
 // Every table with a foreign key into one projectDeletes empties must be
 // emptied too, or cascade or unlink: otherwise deleting a project fails on
-// the first row it holds.
+// the first row it holds. Deleting some environments keeps the others'
+// rows, so a statement also selects its rows by each foreign key into the
+// rows that go (deleteSets), or the key is unlinked, or its rows only
+// point within their own environment (sameEnvironment): otherwise a row
+// of a kept environment blocks the delete, as releases promoted from a
+// deleted environment did.
 func TestProjectDeletesCoverForeignKeys(t *testing.T) {
 	st := openTest(t)
-	deleted := map[string]bool{}
+	where := map[string]rowDelete{}
 	for _, d := range projectDeletes {
-		deleted[d.table] = true
+		where[d.table] = d
 	}
+	unlinked := map[string]bool{}
+	for _, u := range deleteUnlinks {
+		unlinked[u[0]+"."+u[1]] = true
+	}
+	// The set each parent's deleted rows are, as a statement selects them.
+	sets := map[string]string{"environments": "{envs}", "services": "{services}", "releases": "{releases}", "sites": "{sites}", "environment_moves": "{moves}"}
 	rows, err := st.DB.QueryContext(t.Context(), `SELECT m.name, f."from", f."table", f.on_delete
 		FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table'`)
 	if err != nil {
@@ -41,14 +53,44 @@ func TestProjectDeletesCoverForeignKeys(t *testing.T) {
 		if err := rows.Scan(&table, &col, &parent, &onDelete); err != nil {
 			t.Fatal(err)
 		}
-		unlinked := table == "backups" && col == "restored_to" // DeleteProject's UPDATE
-		if deleted[parent] && !deleted[table] && !unlinked && onDelete != "CASCADE" && onDelete != "SET NULL" {
-			t.Errorf("%s.%s references %s, which deleting a project empties: add %s to projectDeletes", table, col, parent, table)
+		key := table + "." + col
+		child, listed := where[table]
+		_, emptied := where[parent]
+		switch {
+		case !emptied || unlinked[key] || onDelete == "CASCADE" || onDelete == "SET NULL":
+		case !listed:
+			t.Errorf("%s references %s, which deleting a project empties: add %s to projectDeletes", key, parent, table)
+		case parent == "projects":
+			// Only a whole project's delete removes it.
+			if !strings.Contains(child.project, col+" = +?1") {
+				t.Errorf("%s references projects, but %s's project clause doesn't select by it", key, table)
+			}
+		case sameEnvironment[key] != "":
+		case sets[parent] != "" && strings.Contains(child.where, col+" IN "+sets[parent]),
+			sets[parent] == "" && strings.Contains(child.where, col+" IN "),
+			key == "environments.id":
+		default:
+			t.Errorf("%s references %s: a row of an environment that stays may point at a deleted one; select %s's rows by %s too, unlink it (deleteUnlinks) or say in sameEnvironment why it can't",
+				key, parent, table, col)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// sameEnvironment are the foreign keys between projectDeletes' tables
+// whose rows only point within their own environment, so selecting them
+// by another key takes all of them; each says why.
+var sameEnvironment = map[string]string{
+	"variables.service_id":                 "a variable is its service's environment's",
+	"sites.service_id":                     "a site is in its service's environment (MoveSite sets both)",
+	"previews.base_environment_id":         "an open preview refuses the delete, a closed one goes with its base",
+	"preview_data.service_id":              "a preview's data is copied into its own services",
+	"preview_data.from_service_id":         "a preview's data comes from its base, which goes with it",
+	"environment_move_services.release_id": "a move carries its environment's releases",
+	"service_runs.release_id":              "a run runs its own service's release",
+	"service_runs.job_id":                  "a run is its own service's job's",
 }
 
 // DeleteProject leaves no row of the project and nothing dangling, keeps
@@ -158,6 +200,12 @@ func TestDeleteEnvironments(t *testing.T) {
 		return e
 	}
 	keep, gone, preview := seed("production"), seed("staging"), seed("pr-1")
+	// Production's release was promoted from staging's.
+	if _, err := st.DB.ExecContext(ctx, `UPDATE releases SET promoted_from_release_id =
+		(SELECT r.id FROM releases r JOIN services s ON s.id = r.service_id WHERE s.environment_id = ?2)
+		WHERE service_id IN (SELECT id FROM services WHERE environment_id = ?1)`, keep.ID, gone.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.DB.ExecContext(ctx, `INSERT INTO previews (project_id, environment_id, base_environment_id, repo, number, title, author, html_url, head_branch, head_sha, created_at, updated_at, pr_updated_at)
 		VALUES (?, ?, ?, 'o/r', 1, 't', 'a', 'u', 'b', 's', 0, 0, 0)`, p.ID, preview.ID, gone.ID); err != nil {
 		t.Fatal(err)
@@ -176,6 +224,9 @@ func TestDeleteEnvironments(t *testing.T) {
 		if n := count("SELECT count(*) FROM " + table); n != 1 {
 			t.Errorf("%s has %d rows, want only %s's", table, n, keep.Name)
 		}
+	}
+	if n := count("SELECT count(*) FROM releases WHERE promoted_from_release_id IS NOT NULL"); n != 0 {
+		t.Errorf("%d releases still point at a deleted one", n)
 	}
 	if n := count("SELECT count(*) FROM previews"); n != 0 {
 		t.Errorf("previews has %d rows", n)

@@ -59,6 +59,8 @@ type Runtime struct {
 	stopErr    error
 	restartErr error
 	resumeErr  error
+	// removeVolumeErr fails RemoveVolume (FailRemoveVolume).
+	removeVolumeErr error
 	// openRequests is what OpenRequests answers (SetOpenRequests).
 	openRequests int
 	healthErr    func(node.ContainerSpec) error
@@ -146,6 +148,10 @@ func (r *Runtime) FailPull(err error) { r.mu.Lock(); r.pullErr = err; r.mu.Unloc
 
 // FailStart makes every Start return err.
 func (r *Runtime) FailStart(err error) { r.mu.Lock(); r.startErr = err; r.mu.Unlock() }
+
+// FailRemoveVolume makes every RemoveVolume return err, keeping the
+// volume (nil to succeed again).
+func (r *Runtime) FailRemoveVolume(err error) { r.mu.Lock(); r.removeVolumeErr = err; r.mu.Unlock() }
 
 // FailStop makes every Stop return err, leaving the container running.
 func (r *Runtime) FailStop(err error) { r.mu.Lock(); r.stopErr = err; r.mu.Unlock() }
@@ -687,6 +693,9 @@ func (r *Runtime) RemoveVolume(_ context.Context, name string, labels node.Label
 	have, ok := r.volumes[name]
 	if !ok || !have.Matches(labels) {
 		return fmt.Errorf("volume %s: %w", name, node.ErrNotFound)
+	}
+	if r.removeVolumeErr != nil {
+		return r.removeVolumeErr
 	}
 	for id, spec := range r.specs {
 		if slices.ContainsFunc(spec.Mounts, func(m node.Mount) bool { return m.Volume == name }) {
