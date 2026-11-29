@@ -11,7 +11,6 @@ done, from the first deploy loop to the open-source release on
 - Object storage buckets for apps, and an S3-compatible bucket as a
   template.
 - NATS and RabbitMQ templates.
-- Shareable project templates.
 - Replicas of a service on one server.
 - `dock run --local` with an environment's variables.
 - Agent sandboxes: an environment per branch or task, with a TTL.
