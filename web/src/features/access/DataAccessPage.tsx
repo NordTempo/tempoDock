@@ -63,6 +63,8 @@ export function DataAccessPage() {
                   <td className="py-2">
                     {g.level === "none" ? (
                       <span className="text-faint">-</span>
+                    ) : g.level === "write" && g.sensitive ? (
+                      "full"
                     ) : (
                       g.level
                     )}
