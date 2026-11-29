@@ -51,6 +51,8 @@ type Store interface {
 	// (phase A4).
 	Goals(ctx context.Context, q GoalsQuery) ([]GoalResult, error)
 	Funnel(ctx context.Context, q FunnelQuery) ([]FunnelStep, error)
+	// Bots counts the page loads left out as bots' (ADR 0116).
+	Bots(ctx context.Context, q BotsQuery) (BotsResult, error)
 }
 
 // PruneQuery names the raw events Prune deletes: a site's events and

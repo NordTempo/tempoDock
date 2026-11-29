@@ -96,7 +96,7 @@ Measured as above (CI, 2026-11-10); a timed row shows its slowest range.
 
 | What | Budget | Measured |
 |---|---|---|
-| Browser script `/_dock/a/s.js`, gzipped | core ≤ 2 KB; errors and Web Vitals ≤ 2 KB more | 1.0 KB; 1.0 KB more |
+| Browser script `/_dock/a/s.js`, gzipped | core ≤ 2 KB; errors and Web Vitals ≤ 2 KB more | 1.2 KB; 0.8 KB more (whole-line comments are stripped when it is built) |
 | Session recorder `/_dock/a/r.js` (sampled page loads of sites that record), gzipped | ≤ 50 KB | 22.9 KB |
 | Idle memory, after start | ≤ 60 MB anonymous RSS | 46.2 MB |
 | Idle CPU, wake-ups | ≤ 1 tick in 30 s, ≤ 0.1/s | 0, 0.03/s |
@@ -332,7 +332,10 @@ event driven: Docker's event stream, the in-process event bus and SSE.
 - Traffic counting has no timer: the counter blocks on its UDP socket until Caddy sends a
   line, and the stats tick drains it. Caddy never waits for it.
   `BenchmarkCounterAdd` is the cost per request, `BenchmarkTrafficTick50`
-  the tick's traffic step.
+  the tick's traffic step. Each line carries the user agent for the bot
+  counts; the counter matches it through a bounded cache (4,096 user
+  agents, about 25 ns a hit, 6.5 µs a miss: `bots.BenchmarkMatchBrowser`)
+  and counts at most the catalogue's bots per hostname.
 - Release checks run when an operator opens the console or runs `dock update`, and are
   reused for 15 minutes. Nothing checks in the background.
 

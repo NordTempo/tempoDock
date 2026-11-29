@@ -48,6 +48,7 @@ func benchIngest(b *testing.B, body string) {
 	r.Header.Set(TagHeader, "3.40.981")
 	r.Header.Set(ClientIPHeader, "203.0.113.77")
 	r.Header.Set("User-Agent", chromeMac)
+	browserHeaders(r.Header)
 	w := httptest.NewRecorder()
 	body2 := strings.NewReader(body)
 	b.ReportAllocs()
@@ -77,6 +78,7 @@ func BenchmarkIngestEventParallel(b *testing.B) {
 			r.Header.Set(TagHeader, "3.40.981")
 			r.Header.Set(ClientIPHeader, "203.0.113."+strconv.Itoa(int(client.Add(1))))
 			r.Header.Set("User-Agent", chromeMac)
+			browserHeaders(r.Header)
 			w := httptest.NewRecorder()
 			rd := strings.NewReader(pageview)
 			for pb.Next() {
@@ -124,6 +126,7 @@ func benchReplay(b *testing.B, size int) {
 	r.Header.Set(TagHeader, "3.40.981")
 	r.Header.Set(ClientIPHeader, "203.0.113.77")
 	r.Header.Set("User-Agent", chromeMac)
+	browserHeaders(r.Header)
 	r.ContentLength = int64(len(body))
 	w := httptest.NewRecorder()
 	rd := bytes.NewReader(body)

@@ -114,7 +114,7 @@ func appendVitals(c driver.Conn, events []analytics.Event, locate Locator) error
 	for i := range events {
 		e := &events[i]
 		v := e.Vitals
-		loc := lookup(locate, e.IPPrefix)
+		loc := place(locate, e)
 		err := a.AppendRow(time.UnixMilli(e.Time).UTC(), uint32(e.Site), uint32(e.Service), uint32(e.Release), e.Hostname, e.Path,
 			loc.Country, e.Browser, e.BrowserVersion, e.OS, e.Device,
 			ms(v.LCP), ms(v.INP), score(v.CLS), ms(v.FCP), ms(v.TTFB))
@@ -151,6 +151,15 @@ func lookup(locate Locator, prefix string) Location {
 	return locate(prefix)
 }
 
+// place is where an event came from: looked up from its prefix, or what
+// leaveOutBots already looked up (and dropped the prefix of).
+func place(locate Locator, e *analytics.Event) Location {
+	if e.IPPrefix == "" {
+		return Location{Country: e.Country, Region: e.Region, City: e.City}
+	}
+	return lookup(locate, e.IPPrefix)
+}
+
 // groupKey names an error group: its site and fingerprint.
 type groupKey struct {
 	site int64
@@ -172,7 +181,7 @@ func (s *Store) appendErrors(ctx context.Context, c driver.Conn, ex driver.Exece
 	for i := range events {
 		e := &events[i]
 		er := e.Error
-		loc := lookup(locate, e.IPPrefix)
+		loc := place(locate, e)
 		err := a.AppendRow(time.UnixMilli(e.Time).UTC(), uint32(e.Site), uint32(e.Service), uint32(e.Release), e.Hostname, e.Path,
 			er.Group, er.Type, e.Name, er.Frame, er.Stack, e.Visitor, s.sessions.peek(e.Site, e.Visitor, e.Time),
 			loc.Country, e.Browser, e.BrowserVersion, e.OS, e.Device)

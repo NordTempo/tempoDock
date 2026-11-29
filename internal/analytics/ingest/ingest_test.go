@@ -48,6 +48,7 @@ func post(in *Ingest, host, body, ua, ip string) *httptest.ResponseRecorder {
 	r.Header.Set(TagHeader, "3.40.981")
 	r.Header.Set(ClientIPHeader, ip)
 	r.Header.Set("User-Agent", ua)
+	browserHeaders(r.Header)
 	w := httptest.NewRecorder()
 	in.ServeHTTP(w, r)
 	return w
@@ -139,13 +140,17 @@ func TestEventsNotKept(t *testing.T) {
 			t.Errorf("%s: status %d, want %d", name, w.Code, c.status)
 		}
 	}
-	if ev := spooled(t, sp); len(ev) != 0 {
-		t.Errorf("%d events kept", len(ev))
+	// The bots' page loads are counted as bot hits, never as visits.
+	for _, e := range spooled(t, sp) {
+		if e.Kind != analytics.KindBot || e.Reason != analytics.BotUserAgent || e.Visitor != 0 {
+			t.Errorf("kept %+v", e)
+		}
 	}
 	// Without the routing table's tag, it didn't come through Caddy.
 	r := httptest.NewRequest(http.MethodPost, EventPath, strings.NewReader(page))
 	r.Host = "shop.example.com"
 	r.Header.Set("User-Agent", chromeMac)
+	browserHeaders(r.Header)
 	w := httptest.NewRecorder()
 	in.ServeHTTP(w, r)
 	if w.Code != http.StatusBadRequest {
@@ -321,7 +326,6 @@ func TestParseAgent(t *testing.T) {
 		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0":           {Browser: "Edge", BrowserVersion: "130", OS: "Windows", Device: "desktop"},
 		"Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Safari/537.36":      {Browser: "Samsung Internet", BrowserVersion: "25", OS: "Android", OSVersion: "14", Device: "tablet"},
 		"Mozilla/5.0 (X11; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0":                                                                  {Browser: "Firefox", BrowserVersion: "131", OS: "Linux", Device: "desktop"},
-		"curl/8.5.0": {Bot: true},
 	} {
 		if got := ParseAgent(ua); got != want {
 			t.Errorf("%s\n got %+v\nwant %+v", ua, got, want)
@@ -337,6 +341,9 @@ func TestChannel(t *testing.T) {
 		{"news.ycombinator.com", "", "", ChannelSocial},
 		{"t.co", "", "", ChannelSocial},
 		{"blog.example.org", "", "", ChannelReferral},
+		{"chatgpt.com", "", "", ChannelAI},
+		{"gemini.google.com", "", "", ChannelAI},
+		{"www.perplexity.ai", "", "", ChannelAI},
 		{"www.google.com", "google", "cpc", ChannelPaid},
 		{"", "newsletter", "email", ChannelEmail},
 		{"", "partner", "", ChannelReferral},
@@ -413,6 +420,7 @@ func postChunk(in *Ingest, query, ip, ua string, body io.Reader, size int64) int
 	r.Header.Set(TagHeader, "3.40.981")
 	r.Header.Set(ClientIPHeader, ip)
 	r.Header.Set("User-Agent", ua)
+	browserHeaders(r.Header)
 	w := httptest.NewRecorder()
 	in.ServeHTTP(w, r)
 	return w.Code
@@ -595,4 +603,11 @@ func TestLimiterIPv6(t *testing.T) {
 	if !l.allow(now, true, 3, "2001:db8:1:3::1", 100) {
 		t.Error("the next /64 was limited")
 	}
+}
+
+// browserHeaders sets the headers a browser's beacon carries, which the
+// bot check expects of a visitor.
+func browserHeaders(h http.Header) {
+	h.Set("Accept-Language", "nb-NO,nb;q=0.9,en;q=0.8")
+	h.Set("Sec-Fetch-Site", "same-origin")
 }

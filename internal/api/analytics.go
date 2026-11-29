@@ -315,6 +315,20 @@ func registerSites(s *Server, a huma.API) {
 		return reply(s.core.SiteGoals(ctx, actor, in.Project, in.Site, q))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "get-site-bots", Method: http.MethodGet, Path: sitesPath + "/{site}/bots",
+		Summary: "What bots did on a site", Tags: tags,
+		Description: "Each bot's requests at Dock's proxy to the site's service, by hour, including crawlers that never run the script, and the page loads left out of the site's visits as bots', by bot, network and reason, counted per day. Filters don't apply.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		StatsParams
+	}) (*out[apitypes.SiteBots], error) {
+		q, err := in.query()
+		if err != nil {
+			return nil, err
+		}
+		return reply(s.core.SiteBots(ctx, actor, in.Project, in.Site, q))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "add-site-goal", Method: http.MethodPost, Path: sitesPath + "/{site}/goals",
 		Summary: "Add a goal to a site", Tags: tags, DefaultStatus: http.StatusCreated,
 		Description: "A page (a path, * matching anything) or a custom event (its name). At most 20 per site. Needs deploy.",

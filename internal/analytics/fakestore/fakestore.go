@@ -30,10 +30,12 @@ import (
 type Store struct {
 	token string
 
-	mu      sync.Mutex
-	events  []analytics.Event
-	errs    []analytics.Event
-	vitals  []analytics.Event
+	mu     sync.Mutex
+	events []analytics.Event
+	errs   []analytics.Event
+	vitals []analytics.Event
+	// bots are the bot hits written, KindBot events.
+	bots    []analytics.Event
 	groups  map[[2]uint64]bool
 	replays []analytics.ReplayChunk
 	cursors map[string]uint64
@@ -138,6 +140,14 @@ func (s *Store) Handler() http.Handler {
 			d.Breakdowns[dim] = s.breakdown(analytics.BreakdownQuery{Query: q.Query, Dimension: dim, Limit: q.Limit})
 		}
 		reply(w, d)
+	}))
+	mux.HandleFunc("POST "+analytics.BotsPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.BotsQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.botsOf(q))
 	}))
 	mux.HandleFunc("POST "+analytics.LivePath, s.auth(func(w http.ResponseWriter, r *http.Request) {
 		var q analytics.LiveQuery
@@ -325,12 +335,21 @@ func (s *Store) Handler() http.Handler {
 			kept = append(kept, e)
 		}
 		s.events = kept
+		// Bot hits go too, by whole days, as the store's bot_days.
+		day := q.Before - q.Before%86_400_000
+		bots := s.bots[:0]
+		for _, e := range s.bots {
+			if e.Site != q.Site || e.Time >= day {
+				bots = append(bots, e)
+			}
+		}
+		s.bots = bots
 		s.mu.Unlock()
 		reply(w, analytics.PruneResult{Deleted: n})
 	}))
 	mux.HandleFunc("GET "+analytics.SnapshotPath, s.auth(func(w http.ResponseWriter, _ *http.Request) {
 		s.mu.Lock()
-		b, err := json.Marshal(snapshot{Events: s.events, Cursors: s.cursors})
+		b, err := json.Marshal(snapshot{Events: s.events, Bots: s.bots, Cursors: s.cursors})
 		events := len(s.events)
 		s.mu.Unlock()
 		if err != nil {
@@ -348,9 +367,11 @@ func (s *Store) Handler() http.Handler {
 	return mux
 }
 
-// snapshot is the fake's database file: its events and cursors as JSON.
+// snapshot is the fake's database file: its events, bot hits and
+// cursors as JSON.
 type snapshot struct {
 	Events  []analytics.Event `json:"events"`
+	Bots    []analytics.Event `json:"bots,omitempty"`
 	Cursors map[string]uint64 `json:"cursors"`
 }
 
@@ -369,11 +390,11 @@ func (s *Store) restore(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.events) > 0 {
+	if len(s.events) > 0 || len(s.bots) > 0 {
 		http.Error(w, "this store holds events; only an empty store takes another's data", http.StatusConflict)
 		return
 	}
-	s.events, s.cursors = snap.Events, snap.Cursors
+	s.events, s.bots, s.cursors = snap.Events, snap.Bots, snap.Cursors
 	if s.cursors == nil {
 		s.cursors = map[string]uint64{}
 	}
@@ -436,6 +457,8 @@ func (s *Store) write(w http.ResponseWriter, r *http.Request) {
 			}
 		case e.Kind == analytics.KindVitals && e.Vitals != nil:
 			s.vitals = append(s.vitals, e)
+		case e.Kind == analytics.KindBot:
+			s.bots = append(s.bots, e)
 		default:
 			s.events = append(s.events, e)
 		}
@@ -978,4 +1001,35 @@ func (s *Store) errorSeries(q analytics.ErrorsQuery) ([]analytics.CountPoint, in
 	}
 	slices.SortFunc(out, func(a, b analytics.CountPoint) int { return int(a.T - b.T) })
 	return out, int64(len(visitors))
+}
+
+// botsOf counts the bot hits in q's range as the store does: per day, a
+// day counting whole when any of it is in the range.
+func (s *Store) botsOf(q analytics.BotsQuery) analytics.BotsResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows := map[analytics.BotRow]int64{}
+	days := map[int64]int64{}
+	from := q.From - q.From%86_400_000
+	for _, e := range s.bots {
+		day := e.Time - e.Time%86_400_000
+		if e.Site != q.Site || day < from || day >= q.To {
+			continue
+		}
+		rows[analytics.BotRow{Bot: e.Name, Reason: e.Reason}]++
+		days[day]++
+	}
+	var res analytics.BotsResult
+	for r, n := range rows {
+		r.Hits = n
+		res.Rows = append(res.Rows, r)
+	}
+	slices.SortFunc(res.Rows, func(a, b analytics.BotRow) int {
+		return cmp.Or(cmp.Compare(b.Hits, a.Hits), strings.Compare(a.Bot, b.Bot), cmp.Compare(a.Reason, b.Reason))
+	})
+	for d, n := range days {
+		res.Days = append(res.Days, analytics.BotDay{Day: d, Hits: n})
+	}
+	slices.SortFunc(res.Days, func(a, b analytics.BotDay) int { return cmp.Compare(a.Day, b.Day) })
+	return res
 }

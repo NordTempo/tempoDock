@@ -14,6 +14,16 @@
       "bytes_op": 587444,
       "allocs_op": 1989
     },
+    "analytics/bots.BenchmarkCacheMatch": {
+      "ns_op": 32.4,
+      "bytes_op": 0,
+      "allocs_op": 0
+    },
+    "analytics/bots.BenchmarkMatchBrowser": {
+      "ns_op": 8459.2,
+      "bytes_op": 130,
+      "allocs_op": 1
+    },
     "analytics/ingest.BenchmarkIngestError": {
       "ns_op": 7736,
       "bytes_op": 1219,
@@ -56,8 +66,8 @@
     },
     "api.BenchmarkNewAPI": {
       "ns_op": 29381792,
-      "bytes_op": 14566779,
-      "allocs_op": 150250
+      "bytes_op": 14799194,
+      "allocs_op": 152760
     },
     "api.BenchmarkPublicPage": {
       "ns_op": 4753,
@@ -431,8 +441,8 @@
     },
     "node/traffic.BenchmarkCounterAdd": {
       "ns_op": 1320,
-      "bytes_op": 200,
-      "allocs_op": 5
+      "bytes_op": 264,
+      "allocs_op": 6
     },
     "pack.BenchmarkWrite": {
       "ns_op": 12597384,

@@ -28,17 +28,18 @@ func TestUpdateKeepsWhatItHasOnAFailedDownload(t *testing.T) {
 	defer srv.Close()
 	dir := t.TempDir()
 	db, _ := Open(dir)
-	db.url = srv.URL + "/%04d-%02d"
+	db.city.url = srv.URL + "/%04d-%02d"
+	db.asn.url = srv.URL + "/asn-%04d-%02d"
 	at := time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC)
-	if month, err := db.Update(context.Background(), at); err == nil || month != "" || asked != 2 {
-		t.Errorf("a bad download: month %q, err %v, %d asks (this month's, then last month's)", month, err, asked)
+	if month, err := db.Update(context.Background(), at); err == nil || month != "" || asked != 4 {
+		t.Errorf("a bad download: month %q, err %v, %d asks (this month's, then last month's, of each database)", month, err, asked)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Errorf("a failed download left %v", entries)
 	}
 	// Already this month's: nothing is downloaded.
-	db.month = "2026-10"
-	if month, err := db.Update(context.Background(), at); err != nil || month != "2026-10" || asked != 2 {
+	db.city.month, db.asn.month = "2026-10", "2026-10"
+	if month, err := db.Update(context.Background(), at); err != nil || month != "2026-10" || asked != 4 {
 		t.Errorf("current: %q, %v, %d asks", month, err, asked)
 	}
 }

@@ -225,7 +225,7 @@ CREATE TABLE IF NOT EXISTS cursors (
 
 // migrate creates the tables.
 func (s *Store) migrate(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, schema+rollupSchema+errorsSchema+replaySchema); err != nil {
+	if _, err := s.db.ExecContext(ctx, schema+rollupSchema+errorsSchema+replaySchema+botsSchema); err != nil {
 		return fmt.Errorf("create analytics tables: %w", err)
 	}
 	return nil
@@ -234,6 +234,9 @@ func (s *Store) migrate(ctx context.Context) error {
 // Location is where an event came from, looked up from its IP prefix.
 type Location struct {
 	Country, Region, City string
+	// ASN is the network the address is in (an autonomous system's
+	// number), 0 when unknown: what the bot check reads (bots.go).
+	ASN uint32
 }
 
 // Locator looks up an IP prefix's location. The store calls it for every
@@ -281,6 +284,8 @@ func (s *Store) write(ctx context.Context, source string, position uint64, event
 	if err := s.budgetFor(ctx, today); err != nil {
 		return res, today, false, fmt.Errorf("write analytics events: %w", err)
 	}
+	// Bots go first: their hits are only counted, outside the budget.
+	events, botHits := leaveOutBots(events, locate)
 	sp := &spend{used: s.budget.events, limit: lim.SiteDayEvents}
 	events = eventsWithin(events, sp)
 
@@ -318,6 +323,9 @@ func (s *Store) write(ctx context.Context, source string, position uint64, event
 			if position <= cur {
 				return nil // written before
 			}
+		}
+		if err := writeBotHits(ctx, ex, botHits); err != nil {
+			return err
 		}
 		if len(regular) > 0 {
 			if err := s.append(c, regular, locate); err != nil {
@@ -407,10 +415,7 @@ func (s *Store) append(c driver.Conn, events []analytics.Event, locate Locator) 
 	}
 	for i := range events {
 		e := &events[i]
-		var loc Location
-		if locate != nil && e.IPPrefix != "" {
-			loc = locate(e.IPPrefix)
-		}
+		loc := place(locate, e)
 		ts := time.UnixMilli(e.Time).UTC()
 		m := s.sessions.assign(e.Site, e.Visitor, e.Time, e.Kind == analytics.KindPageview, source{
 			referrer: e.Referrer, channel: e.Channel, utmSource: e.UTMSource, utmMedium: e.UTMMedium,

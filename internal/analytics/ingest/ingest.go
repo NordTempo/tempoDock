@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
+	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/analytics/spool"
 )
 
@@ -96,6 +97,8 @@ type Ingest struct {
 
 	stats  Stats
 	limits limiter
+	// bots remembers which user agents are bots'.
+	bots bots.Cache
 	// replaying counts replay chunks in flight, up to maxReplays.
 	replaying atomic.Int32
 
@@ -182,9 +185,9 @@ func (in *Ingest) script(v scriptVariant) *builtScript {
 func buildScript(v scriptVariant) *builtScript {
 	var ev []byte
 	if v.errors {
-		ev = bytes.TrimSpace(evScript)
+		ev = bytes.TrimSpace(stripComments(evScript))
 	}
-	src := bytes.Replace(coreScript, []byte(evMarker), ev, 1)
+	src := bytes.Replace(stripComments(coreScript), []byte(evMarker), ev, 1)
 	var config []string
 	if v.replay > 0 {
 		config = append(config, `"r":`+strconv.Itoa(v.replay))
@@ -277,6 +280,9 @@ type beacon struct {
 	Stack string `json:"s"`
 	// A page load's vitals.
 	Vitals *beaconVitals `json:"v"`
+	// Signals are what the page saw of automation (signal* bits), sent
+	// only when there is any.
+	Signals int `json:"a"`
 }
 
 // beaconVitals are the vitals the script sends; -1 is unmeasured.
@@ -396,11 +402,14 @@ func (in *Ingest) event(r *http.Request, body []byte, e *analytics.Event) (keep,
 		e.Vitals = b.Vitals.clean()
 	}
 
-	agent := ParseAgent(r.Header.Get("User-Agent"))
-	if agent.Bot {
+	ua := r.Header.Get("User-Agent")
+	agent := ParseAgent(ua)
+	reason, bot, signs := in.botCheck(r.Header, ua, agent, &b, u)
+	if reason != 0 {
 		in.stats.Bots.Add(1)
-		return false, true
+		return in.botHit(r, u, site, service, reason, bot, e), true
 	}
+	e.Signs = signs
 	t := in.now()
 	salt, ok := in.Salts.get(Day(t))
 	if !ok {
@@ -588,4 +597,17 @@ func cmpStr(s, def string) string {
 		return def
 	}
 	return s
+}
+
+// stripComments drops the scripts' whole-line // comments, which explain
+// them here but cost every visitor bytes. The scripts never put // after
+// code on a line, so nothing else needs parsing.
+func stripComments(src []byte) []byte {
+	out := make([]byte, 0, len(src))
+	for line := range bytes.Lines(src) {
+		if !bytes.HasPrefix(bytes.TrimSpace(line), []byte("//")) {
+			out = append(out, line...)
+		}
+	}
+	return out
 }

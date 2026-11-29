@@ -121,8 +121,8 @@ func (in *Ingest) replayChunk(r *http.Request) (ch analytics.ReplayChunk, status
 		in.stats.Excluded.Add(1) // turned off; a cached s.js may still load the recorder
 		return ch, http.StatusAccepted
 	}
-	agent := ParseAgent(r.Header.Get("User-Agent"))
-	if agent.Bot {
+	ua := r.Header.Get("User-Agent")
+	if _, bot := in.bots.Match(ua); bot {
 		in.stats.Bots.Add(1)
 		return ch, http.StatusAccepted
 	}
@@ -147,9 +147,10 @@ func (in *Ingest) replayChunk(r *http.Request) (ch analytics.ReplayChunk, status
 		in.stats.Limited.Add(1)
 		return ch, http.StatusTooManyRequests
 	}
+	agent := ParseAgent(ua)
 	return analytics.ReplayChunk{
 		Time: t.UnixMilli(), Site: site, Service: service, Release: release, Hostname: host, Path: path,
-		Visitor: visitorID(salt, site, ip, r.Header.Get("User-Agent")), Segment: segment, Seq: uint32(seq),
+		Visitor: visitorID(salt, site, ip, ua), Segment: segment, Seq: uint32(seq),
 		First: first, Last: last, Clock: clock, Events: events, IPPrefix: ipPrefix(ip),
 		Browser: agent.Browser, OS: agent.OS, Device: agent.Device,
 	}, 0

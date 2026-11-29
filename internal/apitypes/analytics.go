@@ -700,3 +700,68 @@ const (
 	CheckFail CheckResult = "fail"
 	CheckSkip CheckResult = "skip"
 )
+
+// SiteBots is what bots did on a site in a range (ADR 0116): the page
+// loads left out of its visits, and each known bot's requests at Dock's
+// proxy, which counts the crawlers that never run the script too.
+type SiteBots struct {
+	Site string `json:"site"`
+	From int64  `json:"from" doc:"Unix ms"`
+	To   int64  `json:"to" doc:"Unix ms"`
+	// LeftOut is the page loads left out of visits, by bot, network and
+	// reason, most first. Counted per day: a day counts whole when any of
+	// it is in the range.
+	LeftOut     []BotLeftOut `json:"left_out"`
+	LeftOutDays []DayCount   `json:"left_out_days"`
+	// Requests is each bot's requests at the proxy to the site's
+	// service, most first, counted per hour.
+	Requests    []BotRequests `json:"requests"`
+	RequestDays []BotDay      `json:"request_days"`
+	StoreOnline bool          `json:"store_online"`
+	StoreError  string        `json:"store_error,omitempty"`
+}
+
+// Bot is a bot Dock recognises by its user agent; ID "other" is one
+// isbot's patterns caught that Dock has no name for.
+type Bot struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Operator string `json:"operator,omitempty"`
+	Kind     string `json:"kind" enum:"ai-training,ai-search,ai-agent,search,seo,preview,monitor,scanner,automation,client,other"`
+}
+
+// BotNetwork is a network a bot hit came from: a crawler's or scanner's,
+// or a hosting provider's.
+type BotNetwork struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Crawler bool   `json:"crawler"`
+}
+
+// BotLeftOut is the page loads left out for one bot, network and reason.
+type BotLeftOut struct {
+	Bot     *Bot        `json:"bot,omitempty"`
+	Network *BotNetwork `json:"network,omitempty"`
+	Reason  string      `json:"reason" enum:"user_agent,automation,headers,signs,network,hosting" doc:"user_agent: a bot's user agent; automation: the browser said it was automated; headers: headers every browser sends were missing; signs: weaker signs added up; network: a crawler's or scanner's network; hosting: a hosting provider's network, with signs of automation"`
+	Hits    int64       `json:"hits"`
+}
+
+// BotRequests is one bot's requests at the proxy and the bytes sent back.
+type BotRequests struct {
+	Bot      Bot   `json:"bot"`
+	Requests int64 `json:"requests"`
+	Bytes    int64 `json:"bytes"`
+}
+
+// DayCount is a day's count; Day is its start, Unix ms, UTC.
+type DayCount struct {
+	Day   int64 `json:"day"`
+	Count int64 `json:"count"`
+}
+
+// BotDay is a day's requests at the proxy: from bots, and all of them.
+type BotDay struct {
+	Day      int64 `json:"day" doc:"Unix ms, the day's start, UTC"`
+	Bots     int64 `json:"bots"`
+	Requests int64 `json:"requests"`
+}

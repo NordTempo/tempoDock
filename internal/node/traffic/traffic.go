@@ -27,6 +27,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
@@ -51,6 +52,8 @@ const (
 type Counter struct {
 	mu    sync.Mutex
 	hosts map[string]*hostCount
+	// bots remembers which user agents are bots' (ADR 0116).
+	bots bots.Cache
 	// addr is where Listen listens.
 	addr net.Addr
 	// edge gets traced requests (OnEdge).
@@ -61,6 +64,9 @@ type Counter struct {
 type hostCount struct {
 	node.HostTraffic
 	paths map[pathKey]*pathCount
+	// bots are each bot's requests and bytes, by ID: at most the
+	// catalog's bots, a couple of hundred.
+	bots map[string]*[2]uint64
 }
 
 // pathCount is one path's counts since the last drain.
@@ -94,6 +100,10 @@ type accessLine struct {
 	TS      float64 `json:"ts"`
 	TraceID string  `json:"traceID"`
 	SpanID  string  `json:"spanID"`
+	// UA is the request's user agent, which Caddy's log_append adds for
+	// the bot counts (ADR 0116); nil from a config without it, which
+	// counts no bots. Only which bot it is gets counted.
+	UA *string `json:"ua"`
 }
 
 // Edge is a traced request, from its access log line: what the trace
@@ -158,6 +168,21 @@ func (c *Counter) Add(line []byte) {
 	if class == 3 {
 		p.errors++
 	}
+	if l.UA == nil {
+		return
+	}
+	if bot, ok := c.bots.Match(*l.UA); ok {
+		if h.bots == nil {
+			h.bots = map[string]*[2]uint64{}
+		}
+		n := h.bots[bot.ID]
+		if n == nil {
+			n = new([2]uint64)
+			h.bots[bot.ID] = n
+		}
+		n[0]++
+		n[1] += l.Size
+	}
 }
 
 // countPath adds a request to key and returns its counts, making room
@@ -208,6 +233,12 @@ func (c *Counter) DrainTraffic(context.Context) ([]node.HostTraffic, error) {
 			return cmp.Or(cmp.Compare(b.Requests, a.Requests), strings.Compare(a.Path, b.Path), strings.Compare(a.Method, b.Method))
 		})
 		t.Paths = t.Paths[:min(len(t.Paths), DrainPaths)]
+		for id, n := range h.bots {
+			t.Bots = append(t.Bots, node.BotCount{ID: id, Requests: n[0], Bytes: n[1]})
+		}
+		slices.SortFunc(t.Bots, func(a, b node.BotCount) int {
+			return cmp.Or(cmp.Compare(b.Requests, a.Requests), strings.Compare(a.ID, b.ID))
+		})
 		out = append(out, t)
 	}
 	slices.SortFunc(out, func(a, b node.HostTraffic) int { return strings.Compare(a.Host, b.Host) })

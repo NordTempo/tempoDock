@@ -185,7 +185,7 @@ type seedWriter struct{ s *Store }
 func (w seedWriter) Write(ctx context.Context, source string, pos uint64, events []analytics.Event) (int, error) {
 	n, _, err := w.s.Write(ctx, source, pos, events, func(p string) Location {
 		c, r, city := bench.SeedLocator(p)
-		return Location{c, r, city}
+		return Location{Country: c, Region: r, City: city}
 	})
 	return n, err
 }

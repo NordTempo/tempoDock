@@ -10,6 +10,8 @@ const (
 	ChannelEmail    = "email"
 	ChannelPaid     = "paid"
 	ChannelReferral = "referral"
+	// ChannelAI is a visit from an AI assistant's answer.
+	ChannelAI = "ai"
 )
 
 // searchEngines and socialSites are matched against a referrer's
@@ -19,6 +21,16 @@ var (
 	searchEngines = []string{"google", "bing", "duckduckgo", "yahoo", "yandex", "baidu", "ecosia", "kagi", "qwant", "startpage", "brave", "naver", "seznam"}
 	socialSites   = []string{"facebook", "instagram", "twitter", "x", "t", "linkedin", "lnkd", "reddit", "youtube", "tiktok", "pinterest", "mastodon", "threads", "bsky", "ycombinator", "news.ycombinator", "discord", "telegram", "whatsapp", "snapchat", "vk", "weibo", "quora", "tumblr"}
 )
+
+// aiAssistants are the hostnames of AI assistants whose answers link to
+// sites, without "www.": checked before search engines, since some live
+// on a search engine's domain (gemini.google.com).
+var aiAssistants = map[string]bool{
+	"chatgpt.com": true, "chat.openai.com": true, "perplexity.ai": true, "claude.ai": true,
+	"gemini.google.com": true, "bard.google.com": true, "copilot.microsoft.com": true, "you.com": true,
+	"phind.com": true, "poe.com": true, "chat.deepseek.com": true, "meta.ai": true, "grok.com": true,
+	"chat.mistral.ai": true, "chat.qwen.ai": true, "kimi.com": true,
+}
 
 // Channel says where a visit came from: its UTM medium first (what the
 // site's own links say), then its referrer's hostname.
@@ -40,6 +52,9 @@ func Channel(referrer, utmSource, utmMedium string) string {
 	h := strings.TrimPrefix(strings.TrimPrefix(referrer, "www."), "m.")
 	if strings.HasPrefix(h, "mail.") || strings.Contains(h, "outlook.") {
 		return ChannelEmail
+	}
+	if aiAssistants[h] {
+		return ChannelAI
 	}
 	for _, label := range []string{siteLabel(h), h[:max(0, strings.LastIndexByte(h, '.'))]} {
 		for _, s := range searchEngines {

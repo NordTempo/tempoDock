@@ -1,0 +1,75 @@
+// The analytics script (internal/analytics/ingest/s.js) run against a stub
+// page, for what only the browser side decides: an automated page loads
+// no session recorder, and a beacon carries the page's automation signs.
+// Run by `pnpm check:unit` (node --test).
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+
+const source = readFileSync(
+  join(import.meta.dirname, "../../../internal/analytics/ingest/s.js"),
+  "utf8",
+);
+
+/** Runs the script on a page that records every load, and says what it did. */
+function load(page: { webdriver?: boolean; driver?: boolean; outer?: number }) {
+  const loaded: string[] = [];
+  const beacons: string[] = [];
+  const document = {
+    currentScript: null,
+    referrer: "",
+    visibilityState: "visible",
+    querySelector: () => null,
+    addEventListener: () => {},
+    createElement: () => ({}) as { src?: string },
+    head: { appendChild: (el: { src?: string }) => loaded.push(el.src ?? "") },
+  };
+  const window: Record<string, unknown> = {
+    document,
+    location: { href: "https://shop.example.com/", host: "shop.example.com" },
+    navigator: {
+      language: "nb-NO",
+      webdriver: page.webdriver ?? false,
+      sendBeacon: (_: string, body: string) => beacons.push(body) > 0,
+    },
+    screen: { width: 1512, height: 982 },
+    history: { pushState: () => {} },
+    addEventListener: () => {},
+    CompressionStream: class {},
+    outerWidth: page.outer ?? 1512,
+    outerHeight: page.outer ?? 982,
+    JSON,
+    Math: { ...Math, random: () => 0 },
+    String,
+  };
+  if (page.driver) window.__playwright__binding__ = {};
+  window.window = window;
+  // Every page load records (r: 100), as a site sampling all of them.
+  runInNewContext(source.replace("/*c*/{}", '{"r":100}'), window);
+  return { loaded, beacons: beacons.map((b) => JSON.parse(b)) };
+}
+
+test("a sampled page with consent loads the recorder", () => {
+  const { loaded, beacons } = load({});
+  assert.deepEqual(loaded, ["/_dock/a/r.js"]);
+  assert.equal(beacons[0].a, undefined);
+});
+
+test("an automated page loads no recorder and says why", () => {
+  for (const [page, sign] of [
+    [{ webdriver: true }, 1],
+    [{ driver: true }, 2],
+  ] as const) {
+    const { loaded, beacons } = load(page);
+    assert.deepEqual(loaded, [], JSON.stringify(page));
+    assert.equal(beacons[0].a, sign);
+  }
+});
+
+test("a page without an outer window is a sign, not a reason to stop", () => {
+  const { loaded, beacons } = load({ outer: 0 });
+  assert.deepEqual(loaded, ["/_dock/a/r.js"]);
+  assert.equal(beacons[0].a, 4);
+});

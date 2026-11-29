@@ -727,6 +727,17 @@ type HostTraffic struct {
 	// Paths are the most requested method and path pairs, most first,
 	// with IDs in paths replaced by ":id".
 	Paths []PathCount
+	// Bots are the requests of each bot Dock recognises by its user
+	// agent (internal/analytics/bots, ADR 0116), most first.
+	Bots []BotCount
+}
+
+// BotCount is one bot's requests to a hostname and the bytes sent back;
+// ID is internal/analytics/bots' ID.
+type BotCount struct {
+	ID       string
+	Requests uint64
+	Bytes    uint64
 }
 
 // PathCount is how often one method and path was requested, how many of

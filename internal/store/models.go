@@ -1436,6 +1436,14 @@ type Token struct {
 	RulesBypass       bool
 }
 
+type TrafficBot struct {
+	ServiceID int64
+	At        int64
+	Bot       string
+	Requests  int64
+	Bytes     int64
+}
+
 type TrafficPath struct {
 	ServiceID int64
 	At        int64

@@ -352,10 +352,10 @@ func (s *Store) loadRollupState(ctx context.Context) error {
 // prune of a long history doesn't hold writes up for long.
 const pruneStep = 7 * day
 
-// Prune deletes a site's raw events before q.Before (Unix ms), a week at
-// a time from the oldest, letting writes in between; but never from a day
-// that isn't rolled up yet, so the day's totals stay. The space is reused
-// after the next checkpoint.
+// Prune deletes a site's raw events and bot counts before q.Before (Unix
+// ms), events a week at a time from the oldest, letting writes in
+// between; but never from a day that isn't rolled up yet, so the day's
+// totals stay. The space is reused after the next checkpoint.
 func (s *Store) Prune(ctx context.Context, q analytics.PruneQuery) (analytics.PruneResult, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -374,6 +374,11 @@ func (s *Store) Prune(ctx context.Context, q analytics.PruneQuery) (analytics.Pr
 	n, err := s.pruneTable(ctx, "events", q.Site, before)
 	out.Deleted = n
 	if err != nil {
+		return out, err
+	}
+	// The site's bot counts go with its events (ADR 0116): kept as long,
+	// and reclaimed with them when the store is over its size.
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM bot_days WHERE site_id = $1 AND day < $2::DATE", uint32(q.Site), time.UnixMilli(q.Before).UTC()); err != nil {
 		return out, err
 	}
 	var errorsBefore time.Time

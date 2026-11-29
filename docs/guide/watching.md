@@ -182,6 +182,19 @@ dock analytics site set shop --replay on # a site's own settings
 dock analytics site set shop --consent all # nothing before consent
 ```
 
+**Bots.** Visits only count people. A page load is left out when its
+user agent is a bot's (about 150 named ones, and isbot's patterns for
+the rest), when the browser says it is automated, when it lacks headers
+every browser sends, or when weaker signs add up, such as a headless
+window or a test screen size. Hits from scanner networks are left out
+too, and hits from hosting providers' networks that also look automated;
+someone on a VPN still counts. Left-out page loads are only counted, per
+day. A site's **Bots** view shows each bot's requests at Dock's proxy,
+crawlers that never run the script included, grouped by what they do (AI
+training, AI search, search, link previews, monitoring), and what was
+left out of visits and why. Visits from AI assistants' answers count as
+their own channel, `ai`.
+
 The top bar's **Analytics** has every site; a service's Requests tab
 shows its own site's visitors.
 
