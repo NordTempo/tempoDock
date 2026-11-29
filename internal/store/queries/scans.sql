@@ -281,6 +281,13 @@ DELETE FROM vuln_ignores WHERE expires_at < +sqlc.arg(cutoff);
 -- name: GetOrgVulnAlerts :one
 SELECT vuln_alerts FROM orgs WHERE id = +sqlc.arg(id);
 
+-- name: GetOrgVulnAlertStatus :one
+-- The setting and whether the org has an alert channel to send it to,
+-- for the UI's "alerts only reach the Inbox" hint.
+SELECT vuln_alerts,
+  CAST(EXISTS (SELECT 1 FROM alert_channels WHERE coalesce(alert_channels.org_id, 0) = +CAST(sqlc.arg(id) AS INTEGER)) AS BOOLEAN) AS has_channels
+FROM orgs WHERE orgs.id = +sqlc.arg(id);
+
 -- name: SetOrgVulnAlerts :exec
 UPDATE orgs SET vuln_alerts = ? WHERE id = +sqlc.arg(id);
 

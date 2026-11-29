@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { AlertSetupHint } from "../features/alerts/SetupHint";
 import {
   type ImageListItem,
   imageQueries,
@@ -27,7 +28,8 @@ import { Button, Page, PageBar, Panel } from "../ui/kit";
 // The org's images in use (ADR 0074, mock I1): one row per image however
 // many services run it, worst first as the API sorts them, with counts by
 // severity, and (image updates, mock A) what a newer image of the tag it
-// follows offers: Update, or Update all of them.
+// follows offers: Update, or Update all of them. Above the table, for
+// admins, a row when vulnerability alerts are off or reach no channel.
 // /acme/images?everywhere=1&show=vulnerable
 type Show = "vulnerable" | "updates" | "unscanned";
 type Search = { everywhere?: true; show?: Show };
@@ -161,6 +163,7 @@ function Images() {
             </button>
           </span>
         </div>
+        <AlertSetupHint about="vulnerabilities" />
         {rows.length === 0 ? (
           <p className="border-t border-line pt-3 text-mut">
             {images.length === 0

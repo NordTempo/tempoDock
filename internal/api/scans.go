@@ -138,8 +138,8 @@ func registerScans(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "get-vulnerability-alerts", Method: http.MethodGet, Path: Prefix + "/alerts/vulnerabilities",
 		Summary: "Get the vulnerability alert setting", Tags: []string{"alerts"},
-		Description: "Which new vulnerabilities in live images alert: critical, high (and critical), or off. Scope: read.",
-	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[apitypes.VulnAlertSettings], error) {
+		Description: "Which new vulnerabilities in live images alert: critical, high (and critical), or off; and whether the organization has an alert channel (without one, alerts only reach the Inbox). Scope: read.",
+	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[apitypes.VulnAlertStatus], error) {
 		return reply(s.core.VulnAlertSetting(ctx, actor))
 	})
 	authed(s, a, huma.Operation{

@@ -8,7 +8,11 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { currentOrg } from "../api/client";
 import { useEventStream } from "../api/events";
 import type { components } from "../api/schema";
-import { alertKeys, applyAlertEvent } from "../features/alerts/data";
+import {
+  alertKeys,
+  applyAlertEvent,
+  type VulnAlertStatus,
+} from "../features/alerts/data";
 import { backupSettingsKey } from "../features/backups/settings";
 import { applyRedirectEvent, cloudflareKey } from "../features/cloudflare/data";
 import { applyEmailEvent } from "../features/console/email";
@@ -794,8 +798,24 @@ function invalidateForAudit(
     invalidate(["builders"]);
     invalidate(keys.servers);
   }
-  // Channels added, removed or alerts resolved (from the CLI too).
-  if (kind === "alert") invalidate(["alerts"]);
+  // Channels added, removed or moved (from the CLI too): the channel
+  // lists, and whether the org has one (the setup hint), not the alerts.
+  // A channel added can only make that true: read it again only while
+  // it says false, unless this page added it and patched it already
+  // (useCreateAlertChannel).
+  if (audit.action.startsWith("alert.channel_")) {
+    invalidate(alertKeys.channels("org"));
+    invalidate(alertKeys.channels("platform"));
+    const status = queryClient.getQueryData<VulnAlertStatus>(alertKeys.vulns);
+    if (
+      audit.action !== "alert.channel_add" ||
+      (status?.has_channels === false &&
+        !refetchedOnSettle(alertKeys.channels("org")))
+    )
+      invalidate(alertKeys.vulns);
+  } else if (kind === "alert") invalidate(["alerts"]);
+  // The vulnerability alert setting changed (`dock alerts vulns`).
+  if (audit.action === "alerts.vulns") invalidate(alertKeys.vulns);
   // The outside heartbeat set, removed or tested (ADR 0097).
   if (kind === "heartbeat") invalidate(alertKeys.heartbeat);
   // A status page or one of its incidents made, changed or removed (ADR

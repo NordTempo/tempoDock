@@ -22426,6 +22426,27 @@
         ],
         "type": "object"
       },
+      "VulnAlertStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "alert": {
+            "enum": [
+              "critical",
+              "high",
+              "off"
+            ],
+            "type": "string"
+          },
+          "has_channels": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "has_channels",
+          "alert"
+        ],
+        "type": "object"
+      },
       "VulnIgnore": {
         "additionalProperties": false,
         "properties": {
@@ -24599,7 +24620,7 @@
     },
     "/api/v1/alerts/vulnerabilities": {
       "get": {
-        "description": "Which new vulnerabilities in live images alert: critical, high (and critical), or off. Scope: read.",
+        "description": "Which new vulnerabilities in live images alert: critical, high (and critical), or off; and whether the organization has an alert channel (without one, alerts only reach the Inbox). Scope: read.",
         "operationId": "get-vulnerability-alerts",
         "parameters": [
           {
@@ -24616,7 +24637,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VulnAlertSettings"
+                  "$ref": "#/components/schemas/VulnAlertStatus"
                 }
               }
             },

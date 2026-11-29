@@ -89,6 +89,7 @@ func TestOrgAlertQueryPlans(t *testing.T) {
 		{"GetAlertChannel", getAlertChannel, []any{1, "ops"}},
 		{"ListNoticedChannels", listNoticedChannels, []any{1}},
 		{"AlertServiceOrg", alertServiceOrg, []any{1}},
+		{"GetOrgVulnAlertStatus", getOrgVulnAlertStatus, []any{1}},
 	})
 }
 

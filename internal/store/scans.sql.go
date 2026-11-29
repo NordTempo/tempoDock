@@ -280,6 +280,26 @@ func (q *Queries) GetImageScanByKey(ctx context.Context, imageKey string) (Image
 	return i, err
 }
 
+const getOrgVulnAlertStatus = `-- name: GetOrgVulnAlertStatus :one
+SELECT vuln_alerts,
+  CAST(EXISTS (SELECT 1 FROM alert_channels WHERE coalesce(alert_channels.org_id, 0) = +CAST(?1 AS INTEGER)) AS BOOLEAN) AS has_channels
+FROM orgs WHERE orgs.id = +?1
+`
+
+type GetOrgVulnAlertStatusRow struct {
+	VulnAlerts  string
+	HasChannels bool
+}
+
+// The setting and whether the org has an alert channel to send it to,
+// for the UI's "alerts only reach the Inbox" hint.
+func (q *Queries) GetOrgVulnAlertStatus(ctx context.Context, id int64) (GetOrgVulnAlertStatusRow, error) {
+	row := q.db.QueryRowContext(ctx, getOrgVulnAlertStatus, id)
+	var i GetOrgVulnAlertStatusRow
+	err := row.Scan(&i.VulnAlerts, &i.HasChannels)
+	return i, err
+}
+
 const getOrgVulnAlerts = `-- name: GetOrgVulnAlerts :one
 SELECT vuln_alerts FROM orgs WHERE id = +?1
 `
