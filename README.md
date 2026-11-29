@@ -36,8 +36,10 @@ anything. Homebrew, more servers and other options: the
 ```sh
 cd ~/code/shop
 dock project create shop
-dock deploy -p shop -e production -s web   # build, health check, then traffic
-dock domain add shop.example.com           # TLS once DNS points at the server
+# build, health check, then traffic
+dock deploy -p shop -e production -s web
+# TLS once DNS points at the server
+dock domain add shop.example.com -p shop -e production -s web
 ```
 
 Any repo with a Dockerfile, or one [Railpack](https://railpack.com) can
