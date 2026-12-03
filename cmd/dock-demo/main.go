@@ -9,6 +9,13 @@
 // daemon exits on its own (Dock then starts the container again).
 //
 //	dock-demo -config /demo/config.toml -dock /usr/local/bin/dock
+//
+// With -seed it only seeds a daemon someone else started, as the seed
+// user with that password, and exits: web/scripts/shots.ts runs it so
+// screenshots show the demo's projects. No demo user is created, so the
+// daemon stays an ordinary one.
+//
+//	dock-demo -seed http://127.0.0.1:7070 -password ... -spool /tmp/spool.jsonl
 package main
 
 import (
@@ -37,10 +44,20 @@ func main() {
 	content := flag.String("content", "/demo", "directory with the demo's logs.txt and findings.jsonl")
 	reset := flag.Duration("reset", time.Hour, "how often the demo starts again from its seed")
 	maxDisk := flag.Int64("max-disk-mb", 1024, "start again early when the data dir grows past this")
+	seedURL := flag.String("seed", "", "only seed the running daemon at this URL as "+seedUser+", then exit")
+	password := flag.String("password", "", "with -seed: "+seedUser+"'s password, from `dock admin bootstrap`")
+	spool := flag.String("spool", "", "with -seed: the daemon's DOCK_FAKE_SPOOL, for the shop's visits")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	if *seedURL != "" {
+		if err := seed(ctx, log, seedConfig{URL: *seedURL, Password: *password, Spool: *spool}); err != nil {
+			log.Error("seed", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	d := demo{log: log, configPath: *configPath, dock: *dock, content: *content, maxDisk: *maxDisk << 20}
 	if err := d.loop(ctx, *reset); err != nil {
 		log.Error("demo", "err", err)
