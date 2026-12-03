@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -336,5 +337,37 @@ func TestRestoreInPlaceAfterRacingStop(t *testing.T) {
 	}
 	if running := h.rt.Running(); len(running) != 0 {
 		t.Fatalf("the restore started the stopped service: running %v", running)
+	}
+}
+
+// A stop waits while recovery starts the service again
+// (startInterruptedService), so recovery has either started it before
+// the stop removes it or reads it stopped and leaves it. Found by
+// TestPropertyMovesAndDrains: recovery started a service stopped just
+// after it looked.
+func TestStopWaitsForRecoveryStartingTheService(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 3000})
+	h.deploy(web, "app:1")
+	release, ok := h.c.holdStart(h.ctx, h.serviceID(web))
+	if !ok {
+		t.Fatal("no hold")
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.c.StopService(h.ctx, testSystem, web)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("stopped while recovery starts it (%v)", err)
+	case <-time.After(50 * time.Millisecond): // it may not end, so no event to wait for
+	}
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := h.rt.Running(); len(got) != 0 {
+		t.Errorf("running = %v", got)
 	}
 }

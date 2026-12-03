@@ -245,7 +245,7 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 	// The move holds the claims and the start holds until its driver
 	// returns (startMove), so such a one finds them taken; once it
 	// returns, the open move row refuses them.
-	release, err := c.claimMoving(svcs)
+	release, err := c.claimMoving(ctx, svcs)
 	if err != nil {
 		return apitypes.EnvironmentMove{}, err
 	}
@@ -319,7 +319,7 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 // claimMoving claims a move's services (claimService) and their start
 // holds (holdStart), or none: busy if a backup, snapshot or restore, a
 // deploy or recovery holds one. release ends them.
-func (c *Core) claimMoving(svcs []movingService) (release func(), err error) {
+func (c *Core) claimMoving(ctx context.Context, svcs []movingService) (release func(), err error) {
 	var ends []func()
 	release = func() {
 		for _, end := range ends {
@@ -333,7 +333,7 @@ func (c *Core) claimMoving(svcs []movingService) (release func(), err error) {
 			return nil, busy("a backup, snapshot or restore of %s is running, or the backups are moving; move the environment once that finishes", s.ss)
 		}
 		ends = append(ends, func() { c.releaseService(id) })
-		unhold, ok := c.tryHoldStart(id)
+		unhold, ok := c.holdStartSoon(ctx, id)
 		if !ok {
 			release()
 			return nil, busy("%s is being deployed or started again; move the environment once that finishes", s.ss)

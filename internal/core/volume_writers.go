@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -122,7 +123,7 @@ type startHolds struct {
 // outcome is recorded, and recovery (startInterruptedService) from its
 // look for a deploy in flight until the active release runs again; a
 // move holds its services' from its start until its driver returns
-// (claimMoving). Otherwise a deploy made between the two would start its
+// (claimMoving), and a stop while it removes the container (StopService). Otherwise a deploy made between the two would start its
 // container, and recovery the old release's next to it, on the same
 // volumes, or recovery would start a service a move just stopped.
 func (c *Core) holdStart(ctx context.Context, serviceID int64) (release func(), ok bool) {
@@ -137,6 +138,18 @@ func (c *Core) holdStart(ctx context.Context, serviceID int64) (release func(), 
 			return nil, false
 		}
 	}
+}
+
+// startHoldWait bounds how long a stop or a move waits for a service's
+// start hold: a deploy keeps it a moment past its outcome (deploy), and
+// recovery for one start.
+const startHoldWait = 10 * time.Second
+
+// holdStartSoon is holdStart waiting at most startHoldWait.
+func (c *Core) holdStartSoon(ctx context.Context, serviceID int64) (release func(), ok bool) {
+	ctx, cancel := context.WithTimeout(ctx, startHoldWait)
+	defer cancel()
+	return c.holdStart(ctx, serviceID)
 }
 
 // tryHoldStart is holdStart without the wait: false while another path

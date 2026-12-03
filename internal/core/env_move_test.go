@@ -1100,6 +1100,60 @@ func TestStopWaitsForAMove(t *testing.T) {
 	}
 }
 
+// A stop that waited for the start hold while a move ran stops the
+// service where the move left it, not where it was when the stop began.
+// Found by TestPropertyMovesAndDrains.
+func TestStopAfterAMoveStopsTheServiceWhereItIsNow(t *testing.T) {
+	p, lab, db, web, _ := movePool(t)
+	// The move takes db's start hold, then waits for web's (recovery
+	// starting web holds it); it moves services in name order.
+	unhold, ok := p.c.holdStart(p.ctx, p.serviceID(web))
+	if !ok {
+		t.Fatal("no hold")
+	}
+	moved := make(chan error, 1)
+	go func() {
+		_, err := p.c.MoveEnvironment(p.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")})
+		moved <- err
+	}()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		release, free := p.c.tryHoldStart(p.serviceID(db))
+		if !free {
+			break // the move holds it
+		}
+		release()
+		if time.Now().After(deadline) {
+			t.Fatal("the move never took db's start hold")
+		}
+	}
+	// No move recorded yet: the stop waits for db's start hold.
+	stopped := make(chan error, 1)
+	go func() {
+		_, err := p.c.StopService(p.ctx, testSystem, db)
+		stopped <- err
+	}()
+	select {
+	case err := <-stopped:
+		t.Fatalf("stopped while the move holds db (%v)", err)
+	case <-time.After(50 * time.Millisecond): // it may not end, so no event to wait for
+	}
+	unhold()
+	if err := <-moved; err != nil {
+		t.Fatal(err)
+	}
+	if m := p.waitMove(EnvRef{"shop", "staging"}); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("move = %+v", m)
+	}
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+	for _, rt := range []*fake.Runtime{p.rt, lab} {
+		if got := envContainers(rt, p.ctr(db, 0)[:len(p.ctr(db, 0))-1]); len(got) != 0 {
+			t.Errorf("db still runs: %v", got)
+		}
+	}
+}
+
 // A deploy canceled while it waits for its environment's move ends at
 // once: the move holds its services' start holds until it is done, and a
 // deploy waits for one only when recovery left it a service to start.
