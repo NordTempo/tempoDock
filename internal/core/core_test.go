@@ -34,10 +34,14 @@ import (
 var testSystem = System.InOrg(1)
 
 // Waits whose length isn't what a test checks are a few milliseconds in
-// tests: a drain's batch, a watched site's next load.
+// tests: a drain's batch, a watched site's next load, a move's hold
+// letting requests finish, a server drain trying a busy environment
+// again.
 func init() {
 	drainBatchWait = 5 * time.Millisecond
 	liveRefreshEvery = 5 * time.Millisecond
+	moveDrain = 5 * time.Millisecond
+	drainBusyWait = 20 * time.Millisecond
 }
 
 type harness struct {

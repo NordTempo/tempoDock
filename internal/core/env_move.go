@@ -1063,8 +1063,9 @@ const moveRunsWait = 5 * time.Minute
 
 // moveDrain is how long a hold lets requests already sent to the source's
 // containers finish before they stop, once the routes point at the hold's
-// ports: one timer per move. It counts toward the hold's time.
-const moveDrain = time.Second
+// ports: one timer per move. It counts toward the hold's time. A var only
+// so tests can shorten it.
+var moveDrain = time.Second
 
 // moveStop starts the hold, the fence after which nothing writes to the
 // source: new commands are refused (moveHolds), the ones running end

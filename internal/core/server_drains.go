@@ -31,8 +31,9 @@ func newServerDrainState() serverDrainState { return serverDrainState{driving: m
 
 // drainBusyWait is how long a drain waits before trying again a move a
 // deploy, backup or snapshot of the environment keeps from starting: a
-// timer that exists only while a drain waits for one.
-const drainBusyWait = 15 * time.Second
+// timer that exists only while a drain waits for one. A var only so
+// tests can shorten it.
+var drainBusyWait = 15 * time.Second
 
 // DrainServer drains a server, or with req.DryRun answers with the plan:
 // each environment, the server it goes to and its data, and the

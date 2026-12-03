@@ -46,14 +46,16 @@ func TestTraceTools(t *testing.T) {
 		b, _ := json.Marshal(sp)
 		f.rt.AppendSpans(b)
 	}
+	// Until the spans are in the store (they arrive in the background).
+	const want = "POST /orders 900 ms (r1, error)"
 	var res called
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		res = call(t, s, "traces", map[string]any{"service": "web", "since_release": 1, "slowest": true})
-		if strings.Contains(res.summary, "1 traces") || time.Now().After(deadline) {
+		if strings.Contains(res.summary, want) || time.Now().After(deadline) {
 			break
 		}
 	}
-	if !strings.Contains(res.summary, "POST /orders 900 ms (r1, error)") {
+	if !strings.Contains(res.summary, want) {
 		t.Fatalf("traces = %q", res.summary)
 	}
 	got := call(t, s, "traces", map[string]any{"service": "web", "trace": analytics.TraceID{15: 7}.String()})
