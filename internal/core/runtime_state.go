@@ -430,37 +430,50 @@ func (c *Core) startInterrupted(ctx context.Context, serverID int64, rt node.Run
 		if blocked[id] {
 			continue
 		}
-		if _, err := c.store.GetInFlightRelease(ctx, id); err == nil {
-			// A deploy started since the server came back owns the
-			// service: it stops the old release itself, and restarts it
-			// if it fails. The row stays for the next pass.
-			continue
-		}
-		ss, err := c.scopeOf(ctx, id)
-		if err != nil {
-			return err
-		}
-		if c.restoreWriting(ss, "start it") != nil {
-			// A restore writes its volumes and starts it again itself
-			// once done; the row stays for the next pass.
-			continue
-		}
-		active, err := c.store.GetActiveRelease(ctx, id)
-		switch {
-		case err == nil:
-			if isOffline(c.ensureRunning(ctx, ss, active)) {
-				continue
-			}
-		case !store.IsNotFound(err):
-			return err
-		}
-		// Started (or it couldn't be, which is drift), or there is nothing
-		// to start: the service was archived or never went live.
-		if err := c.store.DeleteEnsureRunning(ctx, id); err != nil {
+		if err := c.startInterruptedService(ctx, id); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// startInterruptedService starts service id's active release again if
+// nothing else does and clears its row (startInterrupted). Under the
+// service's start hold (holdStart): a stateful deploy made since must
+// not start its container next to this one.
+func (c *Core) startInterruptedService(ctx context.Context, id int64) error {
+	release, ok := c.tryHoldStart(id)
+	if !ok {
+		return nil // a deploy owns the service; the row stays for the next pass
+	}
+	defer release()
+	if _, err := c.store.GetInFlightRelease(ctx, id); err == nil {
+		// A deploy started since the server came back owns the
+		// service: it stops the old release itself, and restarts it
+		// if it fails. The row stays for the next pass.
+		return nil
+	}
+	ss, err := c.scopeOf(ctx, id)
+	if err != nil {
+		return err
+	}
+	if c.restoreWriting(ss, "start it") != nil {
+		// A restore writes its volumes and starts it again itself
+		// once done; the row stays for the next pass.
+		return nil
+	}
+	active, err := c.store.GetActiveRelease(ctx, id)
+	switch {
+	case err == nil:
+		if isOffline(c.ensureRunning(ctx, ss, active)) {
+			return nil
+		}
+	case !store.IsNotFound(err):
+		return err
+	}
+	// Started (or it couldn't be, which is drift), or there is nothing
+	// to start: the service was archived or never went live.
+	return c.store.DeleteEnsureRunning(ctx, id)
 }
 
 // sweepRetired removes a server's containers of failed and superseded

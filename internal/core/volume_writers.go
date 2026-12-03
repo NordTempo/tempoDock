@@ -108,3 +108,56 @@ func (c *Core) holdWritingRun(ss svcScope) (func(), error) {
 		c.volumes.mu.Unlock()
 	}, nil
 }
+
+// startHolds are the services whose containers a path is starting
+// outside a deploy's own flow, or a stateful deploy is replacing.
+type startHolds struct {
+	mu   sync.Mutex
+	held map[int64]chan struct{}
+}
+
+// holdStart waits until nothing else starts serviceID's container and
+// claims that; release ends the claim. False if ctx ends first. A
+// stateful deploy holds it from stopping the old release until its
+// outcome is recorded, and recovery (startInterruptedService) from its
+// look for a deploy in flight until the active release runs again.
+// Otherwise a deploy made between the two would start its container, and
+// recovery the old release's next to it, on the same volumes.
+func (c *Core) holdStart(ctx context.Context, serviceID int64) (release func(), ok bool) {
+	for {
+		release, running := c.claimStart(serviceID)
+		if release != nil {
+			return release, true
+		}
+		select {
+		case <-running:
+		case <-ctx.Done():
+			return nil, false
+		}
+	}
+}
+
+// tryHoldStart is holdStart without the wait: false while another path
+// holds it.
+func (c *Core) tryHoldStart(serviceID int64) (release func(), ok bool) {
+	release, _ = c.claimStart(serviceID)
+	return release, release != nil
+}
+
+// claimStart claims serviceID's start hold, or returns the channel the
+// holder closes when it ends.
+func (c *Core) claimStart(serviceID int64) (release func(), held <-chan struct{}) {
+	c.starts.mu.Lock()
+	defer c.starts.mu.Unlock()
+	if running, busy := c.starts.held[serviceID]; busy {
+		return nil, running
+	}
+	done := make(chan struct{})
+	c.starts.held[serviceID] = done
+	return func() {
+		c.starts.mu.Lock()
+		delete(c.starts.held, serviceID)
+		c.starts.mu.Unlock()
+		close(done)
+	}, nil
+}
