@@ -1,0 +1,5 @@
+language js
+
+`refetchInterval` as $name where {
+  register_diagnostic(span=$name, message="Nothing polls: live data comes from src/data/live.ts events, which patch or invalidate the query cache. Drop refetchInterval.")
+}

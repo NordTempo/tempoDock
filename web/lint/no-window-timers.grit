@@ -1,0 +1,14 @@
+language js
+
+`$host.$timer` where {
+  $host <: or {
+    `window`,
+    `globalThis`,
+    `self`
+  },
+  $timer <: or {
+    `setInterval`,
+    `setTimeout`
+  },
+  register_diagnostic(span=$timer, message="Timers go through src/ui/hooks.ts (useTimeout, useDelayed, useInterval), which clear on unmount. Nothing polls: live data comes from src/data/live.ts events.")
+}
