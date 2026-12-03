@@ -93,7 +93,10 @@ export function DomainsPanel({
           onAdded={(d) => {
             setAdded(d.hostname);
             // Its first DNS check hasn't come back yet: say so once it has.
-            if (d.status === "added" && !d.dns && !d.verification)
+            if (d.status === "added" && !d.dns && !d.verification) {
+              // Until the overview lists it, it waits; removed after
+              // that, the watch ends.
+              let listed = false;
               watchQuery(
                 client,
                 queries.overview(ref.project).queryKey,
@@ -101,8 +104,9 @@ export function DomainsPanel({
                   const now = findService(overview, ref)?.domains.find(
                     (x) => x.hostname === d.hostname,
                   );
-                  // Not listed yet, or still checking.
-                  if (!now || now.status === "added") return false;
+                  if (!now) return listed;
+                  listed = true;
+                  if (now.status === "added") return false;
                   notify(
                     addedNotice(now, ref.service),
                     now.status === "error" ? "fail" : "ok",
@@ -110,7 +114,7 @@ export function DomainsPanel({
                   return true;
                 },
               );
-            else
+            } else
               notify(
                 addedNotice(d, ref.service),
                 d.status === "error" ? "fail" : "ok",

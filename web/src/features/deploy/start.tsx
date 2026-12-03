@@ -90,8 +90,6 @@ export function useDropTarget(
     (e) => {
       if (!files(e)) return;
       e.preventDefault();
-      // A drag that ended while this was off left the count behind.
-      if (!over) depth.current = 0;
       depth.current++;
       setOver(true);
     },
@@ -130,7 +128,12 @@ export function useDropTarget(
     },
     on,
   );
-  if (!enabled && over) setOver(false);
+  // Off: no drag is counted. A drag that ended while off left its count
+  // behind; clearing it here is idempotent, so safe while rendering.
+  if (!enabled) {
+    depth.current = 0;
+    if (over) setOver(false);
+  }
   return enabled && over;
 }
 

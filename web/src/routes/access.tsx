@@ -35,14 +35,16 @@ function Access() {
   const logout = useLogout();
   const grant = useQuery({
     queryKey: ["access-grant", host, to, n],
-    // Granted: on to the service at once.
-    queryFn: async () => {
+    // Granted: on to the service at once, unless the page was left (or
+    // asked for another grant) meanwhile, which aborts the request.
+    queryFn: async ({ signal }) => {
       const grant = await body(
         api.POST("/api/v1/access/grants", {
           body: { hostname: host, to, nonce: n },
+          signal,
         }),
       );
-      if (grant.url) window.location.replace(grant.url);
+      if (grant.url && !signal.aborted) window.location.replace(grant.url);
       return grant;
     },
     enabled: host !== "",

@@ -1,4 +1,12 @@
-import { Fragment, memo, useCallback, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   LOG_CAP,
   type LogStream,
@@ -160,7 +168,7 @@ export function LogsPane({
   const releases = useReleases(ref);
   const input = useRef<HTMLInputElement>(null);
   const controls = useRef<HTMLDivElement>(null);
-  const body = useRef<HTMLTableSectionElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [seen, setSeen] = useState<readonly [number, number] | null>(null);
@@ -244,12 +252,19 @@ export function LogsPane({
     const to = Number(rows[last]?.dataset.at);
     setSeen((was) => (was?.[0] === from && was[1] === to ? was : [from, to]));
   };
-  // New lines grow the rows: following keeps the newest in view, and the
-  // outline moves.
-  const rows = useResizeObserver<HTMLTableSectionElement>(() => {
+  // After the lines change, following keeps the newest in view and the
+  // outline moves: on a new newest line (the marker below, keyed by it,
+  // also at the cap where the height stays) and on any change of the
+  // pane's size (lines, the chart above them, a filter, the window).
+  const settle = useEffectEvent(() => {
     if (filter.follow && followable) toEnd();
     outline();
-  }, body);
+  });
+  const pane = useResizeObserver<HTMLDivElement>(settle, body);
+  const newest = shown.at(-1)?.line.key;
+  const newestLine = useCallback((el: HTMLSpanElement | null) => {
+    if (el) settle();
+  }, []);
   /** Follows (or pauses); following starts at the newest line. */
   const follow = (on: boolean) => {
     onFilter({ ...filter, follow: on });
@@ -350,7 +365,7 @@ export function LogsPane({
   ) : null;
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div ref={pane} className="flex flex-1 flex-col">
       <div
         ref={controls}
         className="z-[5] border-b border-line bg-page px-4 sm:px-7 md:sticky md:top-[calc(var(--shell-top)+var(--service-top,112px))]"
@@ -537,7 +552,7 @@ export function LogsPane({
           <div role="log" aria-label={`r${release} logs`}>
             <table className="table-fixed font-mono text-xs">
               {cols}
-              <tbody ref={rows}>
+              <tbody>
                 {shown.map((row) => (
                   <LogTableRow
                     key={row.line.key}
@@ -551,6 +566,7 @@ export function LogsPane({
           </div>
         )
       )}
+      <span key={newest} ref={newestLine} hidden />
       <div className="flex-1" />
       <div
         ref={foot}

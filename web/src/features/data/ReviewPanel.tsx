@@ -276,6 +276,8 @@ export function ReviewPanel({
     queryKey: [...source.key, "changeset-sql", body],
     queryFn: () => actions.renderSql(body),
     retry: false,
+    // The draft's preview leaves with the panel.
+    gcTime: 0,
   });
 
   const tooMany = count > dataLimits.changesetRows;

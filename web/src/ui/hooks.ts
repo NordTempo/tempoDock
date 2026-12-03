@@ -180,9 +180,10 @@ export function useDelayed(on: boolean, ms: number) {
  * React reruns the component at once with the new state, before painting.
  */
 export function useChanged<T>(value: T) {
-  const [seen, setSeen] = useState(value);
+  // Wrapped: React would call a function value as an initializer or updater.
+  const [seen, setSeen] = useState(() => value);
   if (Object.is(seen, value)) return false;
-  setSeen(value);
+  setSeen(() => value);
   return true;
 }
 
