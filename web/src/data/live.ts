@@ -1142,9 +1142,13 @@ type StreamState = {
   error: string | null;
 };
 
+// One empty list for every fresh stream: a new [] per render would look
+// like new lines to whatever compares them (LogsPane's useChanged).
+const noLines: LogLine[] = [];
+
 const fresh = (url: string | null): StreamState => ({
   url,
-  lines: [],
+  lines: noLines,
   ended: false,
   error: null,
 });

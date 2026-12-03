@@ -137,7 +137,13 @@ export default function SwitchDialog({
               : "Switch"
           }
           pending={run.isPending || plan.isPending}
-          disabled={staged > 0 || !plan.isSuccess || services.length === 0}
+          // Only on the plan shown: not while a newer one is on its way.
+          disabled={
+            staged > 0 ||
+            !plan.isSuccess ||
+            plan.isFetching ||
+            services.length === 0
+          }
           reason={
             staged > 0
               ? "Apply or discard the changes waiting to apply first."

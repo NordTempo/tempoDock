@@ -172,12 +172,15 @@ export function useDelayed(on: boolean, ms: number) {
 }
 
 /**
- * The value from the previous render where it differs from `value`, for
- * resetting state when a prop changes without an effect:
+ * Whether `value` differs from the previous render's, for resetting state
+ * when a prop changes without an effect:
  *
  *   if (useChanged(chart) && !chart) setPick(null);
  *
  * React reruns the component at once with the new state, before painting.
+ * `value` must be the same between renders until it really changes (a
+ * primitive, a prop, a memoized value): one made fresh on every render
+ * (`[]`, `{...}`) changes every time and loops until React gives up.
  */
 export function useChanged<T>(value: T) {
   // Wrapped: React would call a function value as an initializer or updater.
