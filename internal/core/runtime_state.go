@@ -445,13 +445,44 @@ func (c *Core) startInterrupted(ctx context.Context, serverID int64, rt node.Run
 func (c *Core) startInterruptedService(ctx context.Context, id int64) error {
 	release, ok := c.tryHoldStart(id)
 	if !ok {
-		return nil // a deploy owns the service; the row stays for the next pass
+		return nil // a deploy owns the service and finishes this (finishInterrupted)
 	}
 	defer release()
+	return c.startInterruptedHeld(ctx, id)
+}
+
+// finishInterrupted does for a service what recovery left to the deploy
+// that just finished (startInterruptedService): a restart cut an earlier
+// deploy short, and this one may have failed before it stopped the
+// release that serves, which then still doesn't run. The deploy calls it
+// under its start hold (holdStart).
+func (c *Core) finishInterrupted(ctx context.Context, ss svcScope) {
+	ids, err := c.store.ListEnsureRunning(ctx, ss.env.ServerID)
+	if err != nil || !slices.Contains(ids, ss.svc.ID) {
+		return
+	}
+	if err := c.startInterruptedHeld(ctx, ss.svc.ID); err != nil {
+		c.log.Error("start an interrupted service again", "service", ss.String(), "err", err)
+	}
+}
+
+// leftToDeploy says whether recovery left ss to its deploy to start
+// again (finishInterrupted): it has a row, and no move of its
+// environment holds it, which starts it itself.
+func (c *Core) leftToDeploy(ctx context.Context, ss svcScope) bool {
+	ids, err := c.store.ListEnsureRunning(ctx, ss.env.ServerID)
+	if err != nil || !slices.Contains(ids, ss.svc.ID) {
+		return false
+	}
+	_, err = c.store.GetOpenEnvironmentMove(ctx, ss.env.ID)
+	return store.IsNotFound(err)
+}
+
+// startInterruptedHeld is startInterruptedService under the hold.
+func (c *Core) startInterruptedHeld(ctx context.Context, id int64) error {
 	if _, err := c.store.GetInFlightRelease(ctx, id); err == nil {
-		// A deploy started since the server came back owns the
-		// service: it stops the old release itself, and restarts it
-		// if it fails. The row stays for the next pass.
+		// A deploy started since the server came back owns the service
+		// and finishes this once it ends (finishInterrupted).
 		return nil
 	}
 	ss, err := c.scopeOf(ctx, id)

@@ -99,6 +99,19 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		c.pitrAfterActive(ctx, d.ss, d.spec.pitrOff)
 		c.kickBackups() // it may be newly stateful
 	}
+	if c.ctx.Err() == nil {
+		// What recovery left to this deploy (startInterruptedService),
+		// under the start hold: one that failed early never took it, and
+		// waits for it only when something was left.
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		if d.unhold == nil && c.leftToDeploy(fctx, d.ss) {
+			d.unhold, _ = c.holdStart(fctx, d.ss.svc.ID)
+		}
+		if d.unhold != nil {
+			c.finishInterrupted(fctx, d.ss)
+		}
+		cancel()
+	}
 	if d.unhold != nil {
 		d.unhold()
 	}

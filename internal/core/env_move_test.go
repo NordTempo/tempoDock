@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -1069,6 +1070,31 @@ func TestStopWaitsForAMove(t *testing.T) {
 	p.waitMove(EnvRef{"shop", "staging"})
 	if _, err := p.c.StopService(p.ctx, testSystem, web); err != nil {
 		t.Fatalf("stop after the move: %v", err)
+	}
+}
+
+// A deploy canceled while it waits for its environment's move ends at
+// once: the move holds its services' start holds until it is done, and a
+// deploy waits for one only when recovery left it a service to start.
+// Found by TestPropertyMovesAndDrains.
+func TestCancelWhileWaitingForAMove(t *testing.T) {
+	p, _, _, web, _ := movePool(t)
+	release := holdMoveAt(p, apitypes.MoveSync)
+	defer release()
+	if _, err := p.c.DeployImage(p.ctx, testSystem, web, apitypes.DeployImageRequest{Image: "app:2"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
+	defer cancel()
+	rel, err := p.c.CancelRelease(ctx, testSystem, web, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("the cancel waited for the move; release %d is %s", rel.Number, rel.Status)
+	}
+	if rel.Status != apitypes.ReleaseCanceled {
+		t.Errorf("release %d is %s", rel.Number, rel.Status)
 	}
 }
 

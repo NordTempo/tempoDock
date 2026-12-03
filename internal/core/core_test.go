@@ -1037,3 +1037,37 @@ func TestStatefulDeployWaitsForRecoveryStartingTheService(t *testing.T) {
 		t.Errorf("running = %v", got)
 	}
 }
+
+// A deploy that recovery left a service to (a remote server's reconnect
+// procedure found it deploying) starts the service's release again when
+// it fails before it replaced it, as recovery would have: a failed pull
+// never stopped anything, and the release a restart cut short had.
+// Found by TestPropertyMovesAndDrains.
+func TestDeployFinishesWhatRecoveryLeftIt(t *testing.T) {
+	p, lab, db, _, _ := movePool(t)
+	ss, err := p.c.serviceFor(p.ctx, testSystem, db, apitypes.ScopeRead, "testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := p.store.GetActiveRelease(p.ctx, ss.svc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A restart cut a deploy of db short after it stopped release 1, and
+	// homelab's reconnect procedure hasn't come to it.
+	if err := p.c.removeReleaseContainers(p.ctx, ss, active.ID, keepData); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.AddEnsureRunning(p.ctx, ss.svc.ID); err != nil {
+		t.Fatal(err)
+	}
+	lab.FailPull(errors.New("registry unreachable"))
+	if r := p.deploy(db, "postgres:18"); r.Status != apitypes.ReleaseFailed {
+		t.Fatalf("release = %s", r.Status)
+	}
+	// The row goes once the release runs: wait for both.
+	eventually(t, "release 1 running again, and no row left", func() bool {
+		rows, err := p.store.ListEnsureRunning(p.ctx, p.ids["homelab"])
+		return err == nil && len(rows) == 0 && slices.Contains(lab.Running(), p.ctr(db, 1))
+	})
+}
