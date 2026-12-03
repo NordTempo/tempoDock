@@ -152,11 +152,16 @@ export const useSwitchReferences = () =>
 export const switchPlanQuery = (ref: ServiceRef, to: string) =>
   queryOptions({
     queryKey: [...keys.service(ref), "switch-plan", to],
-    queryFn: () =>
+    // Takes the signal: closing the dialog aborts a dry run still running.
+    queryFn: ({ signal }) =>
       body(
         api.POST(
           "/api/v1/projects/{project}/environments/{environment}/services/{service}/switch-references",
-          { params: { path: servicePath(ref) }, body: { to, dry_run: true } },
+          {
+            params: { path: servicePath(ref) },
+            body: { to, dry_run: true },
+            signal,
+          },
         ),
       ),
     retry: false,

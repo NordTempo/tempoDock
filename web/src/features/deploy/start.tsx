@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useMemo, useState, useSyncExternalStore } from "react";
 import type { ServiceRef } from "../../data/types";
 import { useEventListener } from "../../ui/hooks";
 
@@ -80,7 +80,9 @@ export function useDropTarget(
 ) {
   const [over, setOver] = useState(false);
   // dragenter and dragleave fire for every element crossed; count them.
-  const depth = useRef(0);
+  // A fresh count each time it turns on: a drag that ended while it was
+  // off left its count behind.
+  const depth = useMemo(() => ({ current: 0 }), [enabled]);
   const files = (e: DragEvent) =>
     e.dataTransfer?.types.includes("Files") ?? false;
   const on = { enabled };
@@ -128,12 +130,7 @@ export function useDropTarget(
     },
     on,
   );
-  // Off: no drag is counted. A drag that ended while off left its count
-  // behind; clearing it here is idempotent, so safe while rendering.
-  if (!enabled) {
-    depth.current = 0;
-    if (over) setOver(false);
-  }
+  if (!enabled && over) setOver(false);
   return enabled && over;
 }
 

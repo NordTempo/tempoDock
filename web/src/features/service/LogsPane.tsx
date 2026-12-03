@@ -253,16 +253,17 @@ export function LogsPane({
     setSeen((was) => (was?.[0] === from && was[1] === to ? was : [from, to]));
   };
   // After the lines change, following keeps the newest in view and the
-  // outline moves: on a new newest line (the marker below, keyed by it,
-  // also at the cap where the height stays) and on any change of the
-  // pane's size (lines, the chart above them, a filter, the window).
+  // outline moves: on every change of the shown lines (the marker below,
+  // a new element each time, also when the height stays) and on any
+  // change of the pane's size (the chart above the lines, the window).
   const settle = useEffectEvent(() => {
     if (filter.follow && followable) toEnd();
     outline();
   });
   const pane = useResizeObserver<HTMLDivElement>(settle, body);
-  const newest = shown.at(-1)?.line.key;
-  const newestLine = useCallback((el: HTMLSpanElement | null) => {
+  const [shownAt, setShownAt] = useState(0);
+  if (useChanged(shown)) setShownAt((n) => n + 1);
+  const linesChanged = useCallback((el: HTMLSpanElement | null) => {
     if (el) settle();
   }, []);
   /** Follows (or pauses); following starts at the newest line. */
@@ -566,7 +567,7 @@ export function LogsPane({
           </div>
         )
       )}
-      <span key={newest} ref={newestLine} hidden />
+      <span key={shownAt} ref={linesChanged} hidden />
       <div className="flex-1" />
       <div
         ref={foot}
