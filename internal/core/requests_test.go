@@ -226,9 +226,11 @@ func TestAskFirst(t *testing.T) {
 }
 
 // waitFor waits in the background, as the admin, for request id to be
-// decided, and returns where its answer arrives.
+// decided, and returns where its answer arrives once the waiter has
+// subscribed, so what decides it next wakes it.
 func (h *requestHarness) waitFor(id int64) <-chan apitypes.AccessRequest {
 	got := make(chan apitypes.AccessRequest, 1)
+	before := h.c.bus.subscriptions()
 	go func() {
 		r, err := h.c.WaitRequest(h.ctx, h.admin, id, 5*time.Second)
 		if err != nil {
@@ -236,6 +238,7 @@ func (h *requestHarness) waitFor(id int64) <-chan apitypes.AccessRequest {
 		}
 		got <- r
 	}()
+	eventually(h.t, "the waiter to subscribe", func() bool { return h.c.bus.subscriptions() > before })
 	return got
 }
 
@@ -247,7 +250,6 @@ func TestRequestEndsWhenTokenRevoked(t *testing.T) {
 	r := h.ask("1", "")
 	h.openAlert(requestAlertKey(r.Request), true)
 	waiter := h.waitFor(r.Request)
-	time.Sleep(20 * time.Millisecond) // let the waiter subscribe
 	if err := h.c.RevokeToken(h.ctx, testSystem, h.agent.TokenID); err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +311,6 @@ func TestRequestEndsWhenUnlocked(t *testing.T) {
 		r := h.ask("1", "")
 		h.openAlert(requestAlertKey(r.Request), true)
 		waiter := h.waitFor(r.Request)
-		time.Sleep(20 * time.Millisecond) // let the waiter subscribe
 		if _, err := h.c.UnlockEnvironment(h.ctx, h.admin, EnvRef{"shop", "production"}, apitypes.UnlockEnvironmentRequest{Minutes: minutes}); err != nil {
 			t.Fatal(err)
 		}

@@ -1,4 +1,4 @@
-package main
+package checks
 
 import (
 	"go/ast"
@@ -24,7 +24,7 @@ var timerCalls = []string{"time.NewTicker", "time.Tick", "time.NewTimer", "time.
 // hosts, and an idle daemon must stay idle. One-shot timeouts are written
 // as context.WithTimeout (or time.After in a select) and aren't listed.
 func TestEveryTimerIsListed(t *testing.T) {
-	root := filepath.Join("..", "..")
+	root := filepath.Join("..", "..", "..")
 	doc, err := os.ReadFile(filepath.Join(root, "docs", "performance.md"))
 	if err != nil {
 		t.Fatal(err)

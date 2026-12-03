@@ -68,7 +68,11 @@ func TestCLILoginApprovedTokenIsReturnedOnce(t *testing.T) {
 	// The wait answers on approval, long before its 30s timeout.
 	started := time.Now()
 	waiting := h.waitCLILogin(s.DeviceCode)
-	time.Sleep(20 * time.Millisecond) // let it park
+	eventually(t, "the wait to park", func() bool {
+		h.c.cliLogins.mu.Lock()
+		defer h.c.cliLogins.mu.Unlock()
+		return len(h.c.cliLogins.waiters) > 0
+	})
 	if err := h.c.DecideCLILogin(h.ctx, ada, s.UserCode, "203.0.113.1", true); err != nil {
 		t.Fatal(err)
 	}

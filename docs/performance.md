@@ -344,7 +344,7 @@ Everything periodic or retried on a timer: in the daemon (control plane
 and node), the CLI, the analytics store and the browser. A Go file that
 calls `time.NewTicker`, `Tick`, `NewTimer`, `AfterFunc` or core's
 `afterCaught` is named in a row's Where column (`TestEveryTimerIsListed`
-in `scripts/perf` fails otherwise); a bare file name there is in the
+in `scripts/ci/checks` fails otherwise); a bare file name there is in the
 directory of the path before it. A `context.WithTimeout` or a
 `time.After` in a select bounding one call is not listed.
 

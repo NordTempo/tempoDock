@@ -36,3 +36,11 @@ func TestBusSharesEncodingAndDrainsBatches(t *testing.T) {
 		t.Fatal("drain left events or the lagged flag behind")
 	}
 }
+
+// subscriptions is the number of open subscriptions: a test waits for it
+// to grow to know a waiter subscribed before publishing what wakes it.
+func (b *bus) subscriptions() int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return len(b.subs)
+}
