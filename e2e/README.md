@@ -73,8 +73,10 @@ GitHub's runners):
 1. checks out main's newest commit whose `ci` run passed, in
    `~/.cache/dock-nightly/src`, runs `make perf-bench` with timing
    budgets enforced against the baseline (CI judges a pull request's
-   timings only against its base, docs/performance.md), and builds it
-   into a directory release (`v<next patch>-nightly.<date>.g<sha>`);
+   timings only against its base, docs/performance.md) and
+   `make test-property` long (thousands of core's random sequences where
+   CI runs a hundred, some under the race detector), and builds it into
+   a directory release (`v<next patch>-nightly.<date>.g<sha>`);
 2. starts the `e2e-nightly` slot (a control plane and two nodes) with the
    latest published release;
 3. points the control plane's `[updates] source` at the build and runs

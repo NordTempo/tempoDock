@@ -1,7 +1,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/NordTempo/tempoDock/internal/version.Version=$(VERSION)
 
-.PHONY: build probe build-cli build-analytics test-analytics lint-analytics analytics-binary caddy-binary test-caddy lint-caddy analytics-deps release-local web test test-race test-integration lint generate dev perf perf-bench perf-artifacts perf-baseline agent-eval
+.PHONY: build probe build-cli build-analytics test-analytics lint-analytics analytics-binary caddy-binary test-caddy lint-caddy analytics-deps release-local web test test-race test-property test-integration lint generate dev perf perf-bench perf-artifacts perf-baseline agent-eval
 
 ## build: the single static binary (UI embedded if web/dist is built, and
 ## dock-probe)
@@ -89,6 +89,15 @@ ifdef SHARD
 else
 	go test -race -timeout 30m $(RACE_PKGS)
 endif
+
+## test-property: core's property tests (internal/core/property_test.go):
+## PROPERTY_RUNS random sequences of deploys, moves, drains, restores and
+## restarts each, invariants checked after every step; RACE=1 runs them
+## under the race detector. CI's property job runs a short one, the
+## nightly a long one. A failure prints its seed (DOCK_PROPERTY_SEED).
+PROPERTY_RUNS ?= 50
+test-property:
+	DOCK_PROPERTY_RUNS=$(PROPERTY_RUNS) go test $(if $(RACE),-race) -count=1 -timeout 60m -run '^TestProperty' ./internal/core
 
 ## test-integration: tests against a real Docker Engine (and Caddy, BuildKit)
 test-integration: probe
