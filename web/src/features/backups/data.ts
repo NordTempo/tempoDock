@@ -166,6 +166,7 @@ export const switchPlanQuery = (ref: ServiceRef, to: string) =>
       ),
     retry: false,
     // Each opening asks again: the switch must match what it showed.
+    staleTime: 0,
     gcTime: 0,
   });
 

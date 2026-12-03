@@ -141,7 +141,7 @@ export default function SwitchDialog({
           disabled={
             staged > 0 ||
             !plan.isSuccess ||
-            plan.isFetching ||
+            plan.fetchStatus !== "idle" ||
             services.length === 0
           }
           reason={

@@ -703,8 +703,9 @@ export const useAuditLog = (filter: AuditFilter = {}) =>
  * A query for secret values while `enabled`. Values live in memory only
  * while on screen: hidden, this component stops observing the query, and
  * gcTime 0 drops it once no component does (a disabled observer would
- * keep it, data and all). Leaving drops it the same way, so revealing
- * again is a fresh read, which may ask to confirm (revealRequest).
+ * keep it, data and all), cancelling a reveal still on its way. Leaving
+ * drops it the same way, so revealing again is a fresh read, which may
+ * ask to confirm (revealRequest).
  *
  * Several components may read the same values, each with its own
  * `enabled`. A disabled one gets no data, even when another put it in
@@ -716,8 +717,18 @@ export function useRevealedQuery<T, K extends QueryKey>(
   options: UseQueryOptions<T, Error, T, K> & { queryKey: K },
   enabled: boolean,
 ) {
+  const { queryFn } = options;
   const { data, error } = useQuery({
     ...options,
+    // Reading the signal tells the query to cancel a reveal still on its
+    // way once nothing shows it, so its values never land in the cache.
+    queryFn:
+      typeof queryFn === "function"
+        ? (context) => {
+            void context.signal;
+            return queryFn(context);
+          }
+        : queryFn,
     enabled,
     gcTime: 0,
     subscribed: enabled,
