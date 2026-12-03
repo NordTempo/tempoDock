@@ -69,7 +69,6 @@ then the feature folders it uses.
 | Tokens | `/$org/settings/tokens` | org | Access and tokens | routes/_app.$org.settings.tokens.tsx, features/tokens | `dock token create ci --scope deploy --project {project}`, `dock token revoke 7`, `dock token create agent --scope deploy --project {project}` |
 | Variables | `/$org/settings/variables` | org | Variables | routes/_app.$org.settings.variables.tsx, features/org | `dock org env set SENTRY_DSN=https://example` |
 | Status | `/$org/status` | org | Status pages | routes/_app.$org.status.index.tsx, features/status | `dock status-page create status` |
-| status pages › one | `/$org/status-pages/$` | org | Getting around | routes/_app.$org.status-pages.$.tsx |  |
 | status › one | `/$org/status/$page` | org | Status pages | routes/_app.$org.status.$page.tsx, features/status |  |
 | status › incidents › one | `/$org/status/$page/incidents/$incident` | org | Status pages | routes/_app.$org.status.$page_.incidents.$incident.tsx, features/status |  |
 | access | `/access` | signed out |  | routes/access.tsx |  |
@@ -112,27 +111,28 @@ Routes that only redirect, so old links keep working.
 | `/` | `/$org` |
 | `/$org/$project/$environment/$service/analytics` | `/$org/$project/$environment/$service/requests/visitors` |
 | `/$org/$project/$environment/$service/analytics/$` | `/$org/$project/$environment/$service/errors` |
-| `/$org/$project/$environment/$service/audit` | `/$org/$project/$environment/$service/history` |
+| `/$org/$project/$environment/$service/audit` | `/$org/$project/$environment/$service/history#activity` |
 | `/$org/$project/$environment/$service/backups` | `/$org/$project/$environment/$service/settings` |
 | `/$org/$project/$environment/$service/build` | `/$org/$project/$environment/$service/settings` |
-| `/$org/$project/$environment/$service/domains` | `/$org/$project/$environment/$service/settings` |
+| `/$org/$project/$environment/$service/domains` | `/$org/$project/$environment/$service/settings#domains` |
 | `/$org/$project/$environment/$service/releases` | `/$org/$project/$environment/$service/history` |
 | `/$org/$project/$environment/$service/releases/$number` | `/$org/$project/$environment/$service/history/$number` |
 | `/$org/$project/$environment/$service/resources` | `/$org/$project/$environment/$service/metrics` |
-| `/$org/$project/$environment/$service/run` | `/$org/$project/$environment/$service/jobs` |
+| `/$org/$project/$environment/$service/run` | `/$org/$project/$environment/$service/jobs#run` |
 | `/$org/$project/$environment/$service/settings/backups` | `/$org/$project/$environment/$service/settings` |
-| `/$org/$project/$environment/$service/settings/domains` | `/$org/$project/$environment/$service/settings` |
+| `/$org/$project/$environment/$service/settings/domains` | `/$org/$project/$environment/$service/settings#domains` |
 | `/$org/$project/$environment/$service/traffic` | `/$org/$project/$environment/$service/requests` |
-| `/$org/$project/$environment/$service/uptime` | `/$org/$project/$environment/$service/metrics` |
-| `/$org/$project/settings/log-drains` | `/$org/$project/settings` |
+| `/$org/$project/$environment/$service/uptime` | `/$org/$project/$environment/$service/metrics#uptime` |
+| `/$org/$project/settings/log-drains` | `/$org/$project/settings#log-drains` |
 | `/$org/$project/settings/previews` | `/$org/$project/project-settings` |
-| `/$org/$project/settings/variables` | `/$org/$project/settings` |
-| `/$org/$project/settings/variables/$environment` | `/$org/$project/settings` |
+| `/$org/$project/settings/variables` | `/$org/$project/settings#variables` |
+| `/$org/$project/settings/variables/$environment` | `/$org/$project/settings#variables` |
 | `/$org/alerts` | `/$org/inbox` |
 | `/$org/analytics/$project/$site/errors` | `/$org/errors` |
 | `/$org/audit` | `/$org/settings/activity` |
 | `/$org/requests` | `/$org/inbox` |
 | `/$org/status-pages` | `/$org/status` |
+| `/$org/status-pages/$` | `computed in routes/_app.$org.status-pages.$.tsx` |
 
 ## Settings sections
 

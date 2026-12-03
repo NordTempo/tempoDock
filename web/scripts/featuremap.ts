@@ -66,16 +66,18 @@ const routes: Route[] = [
 
 /**
  * Where an old address sends people: a route with no component whose
- * beforeLoad throws a redirect.
+ * beforeLoad throws a redirect, to a route (and #section) or to an href
+ * it computes.
  */
 function redirectOf(file: string) {
   const text = read(join(src, file));
-  if (/\bcomponent\b/.test(text)) return undefined;
-  const m =
-    /throw redirect\(\{\s*to: "([^"]+)"[^}]*?(?:hash: "([^"]+)")?[^}]*\}/.exec(
-      text,
-    );
-  return m?.[1] && (m[2] ? `${m[1]}#${m[2]}` : m[1]);
+  const at = text.indexOf("throw redirect({");
+  if (at < 0 || /\bcomponent\b/.test(text)) return undefined;
+  const call = text.slice(at, text.indexOf("});", at));
+  const to = /\bto: "([^"]+)"/.exec(call)?.[1];
+  const hash = /\bhash: "([^"]+)"/.exec(call)?.[1];
+  if (!to) return `computed in ${file}`;
+  return hash ? `${to}#${hash}` : to;
 }
 
 /** The feature folders a source file imports, statically or lazily. */

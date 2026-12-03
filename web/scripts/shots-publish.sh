@@ -31,7 +31,7 @@ git update-ref -d "$ref" 2>/dev/null || true
 raw=https://raw.githubusercontent.com/$repo/$commit
 {
 	echo "### Screenshots ($(git rev-parse --short HEAD))"
-	[[ -n ${NOTE:-} ]] && printf '\n%s\n' "$NOTE"
+	if [[ -n ${NOTE:-} ]]; then printf '\n%s\n' "$NOTE"; fi
 	for f in "$dir"/*.desktop.png "$dir"/*.phone.png; do
 		name=$(basename "$f" .png)
 		route=${name%.*}
@@ -42,5 +42,7 @@ raw=https://raw.githubusercontent.com/$repo/$commit
 		[[ -f $dir/$route.phone.png ]] && printf '<img src="%s/%s.phone.png" width="190">' "$raw" "$route"
 		echo
 	done
-	[[ -f $dir/flow.webm ]] && printf '\nVideo: [flow.webm](%s/flow.webm)\n' "$raw"
+	if [[ -f $dir/flow.webm ]]; then
+		printf '\nVideo: [flow.webm](%s/flow.webm)\n' "$raw"
+	fi
 } | gh pr comment "$pr" --body-file -

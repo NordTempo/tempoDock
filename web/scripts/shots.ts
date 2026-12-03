@@ -6,7 +6,7 @@
  * signs in and shoots each route at desktop and phone width, dark. It
  * stops only the processes it started. Usage (from the repo root):
  *
- *   node web/scripts/shots.ts /$org/$project/$environment/$service/logs /acme/inbox
+ *   node web/scripts/shots.ts '/$org/$project/$environment/$service/logs' /acme/inbox
  *   node web/scripts/shots.ts --help
  *
  * Routes are paths as in docs/feature-map.md: $org, $project,
@@ -110,6 +110,10 @@ const viewports = [
   { name: "phone", width: 390, height: 844, scale: 2, mobile: true },
 ].filter((v) => !flags.only || v.name === flags.only);
 if (viewports.length === 0) fail("--only is desktop or phone");
+
+// Emptied first, so a run that fails early leaves no older shots behind.
+rmSync(flags.out, { recursive: true, force: true });
+mkdirSync(flags.out, { recursive: true });
 
 // Everything this run started, stopped on exit by process group; once
 // exiting, their deaths are expected.
@@ -422,7 +426,6 @@ if (flags.ui === "dev") {
 const profile = join(state, "chrome");
 start("chrome", chromium(), [
   "--headless",
-  "--no-sandbox",
   "--disable-gpu",
   "--hide-scrollbars",
   "--remote-debugging-port=0",
@@ -491,8 +494,13 @@ async function open(url: string) {
   const loaded = page.once("Page.loadEventFired");
   // The last page's requests end with it, some without saying so.
   inFlight.clear();
-  await page.send("Page.navigate", { url });
-  await loaded;
+  const nav = await page.send<{ loaderId?: string; errorText?: string }>(
+    "Page.navigate",
+    { url },
+  );
+  if (nav.errorText) fail(`${url}: ${nav.errorText}`);
+  // Only a new document fires load; a #section on the same page doesn't.
+  if (nav.loaderId) await Promise.race([loaded, sleep(15_000)]);
   const until = Date.now() + 15_000;
   while (inFlight.size > 0 || Date.now() - lastChange < 500) {
     if (Date.now() > until) {
@@ -524,8 +532,6 @@ if (signIn.result.value >= 300) fail(`sign-in answered ${signIn.result.value}`);
 
 // --- The shots --------------------------------------------------------------
 
-rmSync(flags.out, { recursive: true, force: true });
-mkdirSync(flags.out, { recursive: true });
 const slug = (route: string) =>
   route.replace(/^\/+|\/+$/g, "").replace(/[^\w.-]+/g, "-") || "index";
 
