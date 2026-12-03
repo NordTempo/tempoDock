@@ -84,5 +84,6 @@ tests/          dev-only browser fixtures (`*.html`, with `*.test.ts(x)`
 `source.ts`, the fixtures bring their own. Keep the panel's components
 free of Dock's bindings (`source.ts`).
 
-`pnpm check` typechecks, runs Biome and fails if the generated API client
-or the committed recorder is stale.
+`pnpm check` typechecks, runs Biome and fails if the generated API client,
+the committed recorder or `docs/feature-map.md` (`scripts/featuremap.ts`,
+from help, the routes and the console's navigation) is stale.

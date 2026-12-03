@@ -87,6 +87,8 @@ while IFS= read -r f; do
 		site=true
 		;;
 	web/dist/*) go=true ;;
+	# Generated from web/src; the web job's pnpm check fails when stale.
+	docs/feature-map.md) web=true ;;
 	docs/* | *.md) ;;
 	web/*) web=true ;;
 	*) go=true ;;

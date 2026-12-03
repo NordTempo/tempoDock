@@ -30,6 +30,7 @@ internal/api/api.go go=true web=true site=false
 docs/guide/agents.md go=true web=false site=true
 docs/guide/guide_test.go go=true web=false site=false
 docs/decisions/0001-one-binary.md go=false web=false site=false
+docs/feature-map.md go=false web=true site=false
 site/src/pages/index.astro go=false web=false site=true
 site/public/install.sh go=true web=false site=true
 EOF2
