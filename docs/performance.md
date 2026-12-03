@@ -306,7 +306,8 @@ event driven: Docker's event stream, the in-process event bus and SSE.
   day. `make perf` measures idle windows
   between two ticks and budgets the tick with `BenchmarkStatsTick50`.
 - No polling, tickers or timers without a written justification in a doc
-  comment, and an entry in the table below with its interval and cost.
+  comment, and an entry in the table below with its interval and cost
+  (`TestEveryTimerIsListed`).
 - Periodic work runs only while it has a reason to (a deploy in progress, a
   domain waiting for DNS, a client connected), and stops by itself.
 - Prefer a timer to the next deadline over a fixed ticker; prefer backoff
@@ -340,9 +341,12 @@ event driven: Docker's event stream, the in-process event bus and SSE.
   reused for 15 minutes. Nothing checks in the background.
 
 Everything periodic or retried on a timer: in the daemon (control plane
-and node), the CLI, the analytics store and the browser. One-shot timeouts that
-bound a single request or call (a `context.WithTimeout`, a long poll's
-end) are not listed.
+and node), the CLI, the analytics store and the browser. A Go file that
+calls `time.NewTicker`, `Tick`, `NewTimer`, `AfterFunc` or core's
+`afterCaught` is named in a row's Where column (`TestEveryTimerIsListed`
+in `scripts/perf` fails otherwise); a bare file name there is in the
+directory of the path before it. A `context.WithTimeout` or a
+`time.After` in a select bounding one call is not listed.
 
 | What | Where | Interval | Runs only while | Cost |
 |---|---|---|---|---|
@@ -372,7 +376,7 @@ end) are not listed.
 | Registry restart wait | `internal/registry/platform.go` | every 100 ms, up to 1 min | the registry restarted for a storage change or migration | one `GET /v2/` per step until it answers, about a second |
 | Registry upload retry | `internal/registry/gateway/upload.go` | once per object, 5 s doubling to 2 min (all at once when a call to the bucket succeeds) | an object in the registry's spool failed to upload to its bucket; an empty spool has no timer and no uploader goroutine | one upload attempt of that object (a PUT, or its remaining 32 MB parts) |
 | Registry bucket probe | `internal/registry/gateway/health.go` | once, 1 min doubling to 5 min | the bucket is degraded or failing and nothing else calls it (no upload runs, queues or waits a retry); a healthy bucket is never probed | one `ListObjectsV2` of one key |
-| Registry gateway deadlines | `internal/registry/gateway` | per bucket request: 20 s to the first byte, then 1 min without progress | a request to the bucket runs | one timer per request, reset on reads |
+| Registry gateway deadlines | `internal/registry/gateway/objects.go`, `read.go`, `upload.go` (`newWatchdog`, `sleep`) | per bucket request: 20 s to the first byte, then 1 min without progress | a request to the bucket runs | one timer per request, reset on reads |
 | Fake health pass | `internal/node/fake/fake.go` (PassHealthAfter) | once, 1 s after a container starts or restarts | `make dev` only (DOCK_FAKE_RUNTIME=1), for a container with a health check | one timer per start; then one health_status event |
 | Health check | `internal/node/docker/health.go` | at once, then 50, 100, 200, 400 ms, then 1 s | a release is health checking | one inspect + HTTP/TCP probe (a Postgres template: one startup message and its answer on that connection) |
 | Cutover drain | `internal/core/deploy.go` | once, 12 s after a cutover | a release was replaced | one timer |
@@ -408,7 +412,10 @@ end) are not listed.
 | CLI update wait | `internal/cli/update.go` | 2 s | `dock update apply` waits for an update | one GET |
 | CLI backup and snapshot wait | `internal/cli/backup.go`, `snapshots.go` | 2 s | `dock backup run`/`restore`/`check` (or `run --control-plane`) or `dock volume snapshot` / `snapshot restore` waits for a run | one GET |
 | CLI long polls | `internal/cli/login_browser.go`, `request.go` | one request held up to 30 s by the server, then the next; 2 s after a lost connection (login) | `dock login` waits for the browser, or `dock request wait` for a decision | one request per 30 s; the server answers at once on the event, nothing polls inside it |
-| Data connection idle close | `internal/data/conncache` (every engine) | once, 60 s after last use | a database connection is open | one timer per connection |
+| Long-poll ends | `internal/core/cli_login.go`, `requests.go`, `runs.go` (`WaitCLILogin`, `WaitRequest`, `WaitRun`) | once per held request: the caller's wait (30 s for a login), or a request's expiry if sooner | a client (the CLI, an agent over MCP) waits for a login, an access request's decision or a run's end | one timer per held request; the event, the decision or the run's end wakes it, nothing polls |
+| Trace read slot wait | `internal/core/traces_read.go` (`traceReadSlot`) | once, up to 10 s | a trace read waits for one of the few read slots | one timer per waiting read, then a busy error |
+| Base backup stop deadline | `internal/walarchive/base.go` | once, 15 min (`StopTimeout`) | the WAL archiver takes a base backup and waits for `pg_backup_stop` to see its WAL archived | one timer in the archiver's container; nothing in the daemon |
+| Data connection idle close | `internal/data/conncache/conncache.go` (every engine) | once, 60 s after last use | a database connection is open | one timer per connection |
 | Git push retry | `internal/core/git.go` | once, 10 s | a queued push waits for a busy upload slot | one timer, then one worker step |
 | Loop restart after a panic | `internal/core/caught.go` (`goLoop`) | once, 1 s doubling to 1 min | a background loop (domain checks, uptime scheduling) ended in a panic and waits to be started again | one timer; none while the loop runs |
 | Health follow (browser) | `web/src/features/data/HealthView.tsx` | 5 s | a person turned on Follow in the Data panel's Health tab, Sessions view, and the page is visible; it stops after 10 minutes or on leaving the view | one insights request: a few catalog queries on the database as `dock_monitor`, 2 to 16 ms each; nothing in the daemon between requests |
@@ -419,7 +426,7 @@ end) are not listed.
 | Session recorder flush (visitor's browser) | `web/src/recorder/recorder.ts` (`/_dock/a/r.js`) | 5 s | a sampled page load of a site that records is open | one POST of the recorded chunk, when there is one |
 | CLI deploy follow refetch | `internal/cli/follow.go` | 15 s | `dock deploy` is following releases | one GET per open release |
 | CLI domain wait | `internal/cli/domains.go` | 10 s | `dock domain add` waits for DNS | one GET |
-| Analytics spool tail | `internal/node/collect` | once, a second after the first event that arrives while the tail is caught up | events, replay chunks or spans wait to go to the control plane; each spool has its own tail | one timer; then one spool read of up to 1,000 events |
+| Analytics spool tail | `internal/node/collect/collect.go` | once, a second after the first event that arrives while the tail is caught up | events, replay chunks or spans wait to go to the control plane; each spool has its own tail | one timer; then one spool read of up to 1,000 events |
 | Analytics forwarder retry | `internal/core/analytics.go` | 1 s, doubling to 30 s | the store doesn't answer or a write fails | one cursor request to the store |
 | Trace spools' forwarder retry | `internal/core/traces_forward.go` | 1 s, doubling to 30 s | tracing is on and the trace store doesn't answer or a write fails (one forwarder a server's spans spool, one its metrics spool) | one cursor request to the trace store; per batch one indexed query (the server's environments) and one write |
 | Analytics alerts | `internal/core/analytics_alerts.go` | with the statistics tick; the traffic check once an hour | analytics is on | in memory: spikes that calmed down, new-error alerts a day old; once an hour one store query for every site's page views in an hour and the 7 days before. Errors are counted per forwarded batch (`BenchmarkAnalyticsWritten`, 52 µs for 1,000 events with 10 errors; a batch without errors is one `bytes.Contains`) |
