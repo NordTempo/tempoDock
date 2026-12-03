@@ -440,7 +440,8 @@ func (c *Core) startInterrupted(ctx context.Context, serverID int64, rt node.Run
 // startInterruptedService starts service id's active release again if
 // nothing else does and clears its row (startInterrupted). Under the
 // service's start hold (holdStart): a stateful deploy made since must
-// not start its container next to this one.
+// not start its container next to this one, nor a move begun since
+// find it starting after its fence.
 func (c *Core) startInterruptedService(ctx context.Context, id int64) error {
 	release, ok := c.tryHoldStart(id)
 	if !ok {
@@ -455,6 +456,13 @@ func (c *Core) startInterruptedService(ctx context.Context, id int64) error {
 	}
 	ss, err := c.scopeOf(ctx, id)
 	if err != nil {
+		return err
+	}
+	if _, err := c.store.GetOpenEnvironmentMove(ctx, ss.env.ID); err == nil {
+		// The move stops and starts it, and a rollback starts it again
+		// on the source; the row stays for the next pass.
+		return nil
+	} else if !store.IsNotFound(err) {
 		return err
 	}
 	if c.restoreWriting(ss, "start it") != nil {

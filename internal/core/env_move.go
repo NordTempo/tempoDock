@@ -239,10 +239,12 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 		return apitypes.EnvironmentMove{}, err
 	}
 	// Backups, snapshots and restores look for a move, then claim their
-	// service: one that looked just before this move is recorded would
-	// write the volumes while it copies them. The move holds the claims
-	// until its driver returns (startMove), so such a one finds them
-	// taken; once it returns, the open move row refuses them.
+	// service, and recovery looks, then starts it (startInterruptedService):
+	// one that looked just before this move is recorded would write the
+	// volumes while it copies them, or start the service after its fence.
+	// The move holds the claims and the start holds until its driver
+	// returns (startMove), so such a one finds them taken; once it
+	// returns, the open move row refuses them.
 	release, err := c.claimMoving(svcs)
 	if err != nil {
 		return apitypes.EnvironmentMove{}, err
@@ -314,21 +316,29 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 	return out, err
 }
 
-// claimMoving claims a move's services (claimService) or none, busy if
-// a backup, snapshot or restore holds one. release ends the claims.
+// claimMoving claims a move's services (claimService) and their start
+// holds (holdStart), or none: busy if a backup, snapshot or restore, a
+// deploy or recovery holds one. release ends them.
 func (c *Core) claimMoving(svcs []movingService) (release func(), err error) {
-	var claimed []int64
+	var ends []func()
 	release = func() {
-		for _, id := range claimed {
-			c.releaseService(id)
+		for _, end := range ends {
+			end()
 		}
 	}
 	for _, s := range svcs {
-		if !c.claimService(s.ss.svc.ID) {
+		id := s.ss.svc.ID
+		if !c.claimService(id) {
 			release()
 			return nil, busy("a backup, snapshot or restore of %s is running, or the backups are moving; move the environment once that finishes", s.ss)
 		}
-		claimed = append(claimed, s.ss.svc.ID)
+		ends = append(ends, func() { c.releaseService(id) })
+		unhold, ok := c.tryHoldStart(id)
+		if !ok {
+			release()
+			return nil, busy("%s is being deployed or started again; move the environment once that finishes", s.ss)
+		}
+		ends = append(ends, unhold)
 	}
 	return release, nil
 }

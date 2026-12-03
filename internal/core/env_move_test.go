@@ -1071,3 +1071,41 @@ func TestStopWaitsForAMove(t *testing.T) {
 		t.Fatalf("stop after the move: %v", err)
 	}
 }
+
+// Recovery leaves a service whose environment moves to the move, which
+// stops and starts it: started on the source after the move's fence,
+// what it wrote there would be lost. Found by TestPropertyMovesAndDrains.
+func TestRecoveryLeavesAMovingServiceToTheMove(t *testing.T) {
+	p, lab, db, _, data := movePool(t)
+	release := holdMoveAt(p, apitypes.MoveSync)
+	// A restart cut a deploy of db short on homelab: its release must
+	// start again there.
+	id := p.serviceID(db)
+	ss, err := p.c.serviceFor(p.ctx, testSystem, db, apitypes.ScopeRead, "testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := p.store.GetActiveRelease(p.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.c.removeReleaseContainers(p.ctx, ss, active.ID, keepData); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.AddEnsureRunning(p.ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.c.startInterrupted(p.ctx, p.ids["homelab"], lab); err != nil {
+		t.Fatal(err)
+	}
+	if got := envContainers(lab, p.ctr(db, 0)[:len(p.ctr(db, 0))-1]); len(got) != 0 {
+		t.Errorf("recovery started %v during the move", got)
+	}
+	release()
+	if m := p.waitMove(EnvRef{"shop", "staging"}); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("move = %+v", m)
+	}
+	if got := p.rt.VolumeData(p.volume(db, "data")); !bytes.Equal(got, data) {
+		t.Errorf("db's data on cp = %q", got)
+	}
+}
