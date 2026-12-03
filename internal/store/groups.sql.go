@@ -338,7 +338,7 @@ func (q *Queries) GetGroupByName(ctx context.Context, arg GetGroupByNameParams) 
 }
 
 const getRoleByName = `-- name: GetRoleByName :one
-SELECT id, org_id, name, description, parts, created_by, created_at FROM roles WHERE org_id = +? AND name = ? COLLATE NOCASE
+SELECT id, org_id, name, description, parts, created_by, created_at FROM roles WHERE org_id = +? AND name = +? COLLATE NOCASE
 `
 
 type GetRoleByNameParams struct {

@@ -139,7 +139,7 @@ INSERT INTO roles (org_id, name, description, parts, created_by) VALUES (?, ?, ?
 RETURNING *;
 
 -- name: GetRoleByName :one
-SELECT * FROM roles WHERE org_id = +? AND name = ? COLLATE NOCASE;
+SELECT * FROM roles WHERE org_id = +? AND name = +? COLLATE NOCASE;
 
 -- name: ListRoles :many
 SELECT * FROM roles WHERE org_id = +? ORDER BY name;

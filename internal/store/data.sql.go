@@ -417,7 +417,7 @@ func (q *Queries) GetChangeset(ctx context.Context, arg GetChangesetParams) (Cha
 }
 
 const getDataAccess = `-- name: GetDataAccess :one
-SELECT service_id, server_version, reader_secret, writer_secret, grants_synced_hash, set_up_at, set_up_by, engine FROM data_access WHERE service_id = ?
+SELECT service_id, server_version, reader_secret, writer_secret, grants_synced_hash, set_up_at, set_up_by, engine FROM data_access WHERE service_id = +?
 `
 
 func (q *Queries) GetDataAccess(ctx context.Context, serviceID int64) (DataAccess, error) {
@@ -761,7 +761,7 @@ func (q *Queries) SaveQuery(ctx context.Context, arg SaveQueryParams) (SavedQuer
 }
 
 const setDataGrantsSyncedHash = `-- name: SetDataGrantsSyncedHash :exec
-UPDATE data_access SET grants_synced_hash = ? WHERE service_id = ?
+UPDATE data_access SET grants_synced_hash = ? WHERE service_id = +?
 `
 
 type SetDataGrantsSyncedHashParams struct {
