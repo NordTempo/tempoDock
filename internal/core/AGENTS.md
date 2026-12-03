@@ -2,8 +2,8 @@
 
 Dock's domain logic. It reads and writes through `internal/store`, reaches
 servers only through `node.Runtime` (`runtimeFor`), and knows nothing about
-HTTP or Docker. The API, the MCP endpoint and admin commands are thin
-callers of the exported methods here.
+serving HTTP or Docker (depguard in `.golangci.yml`). The API, the MCP
+endpoint and admin commands are thin callers of the exported methods here.
 
 ## Shape of an operation
 
@@ -20,39 +20,23 @@ func (c *Core) DoThing(ctx context.Context, a Actor, req apitypes.DoThingRequest
 }
 ```
 
-- Every exported operation takes the `Actor` and checks it itself. Never
-  rely on the API to have checked, and never on `a.OrgID` alone: it says
-  where the middleware placed the caller (a platform credential too), not
-  that they hold anything there. `TestEveryOperationChecksItsActor` fails
-  for an operation that reaches no check.
-- A check's scope and action name a permission (ADR 0080): add the pair
-  to `actionPerms` (shadow.go) with the check, or people are refused it.
-  Write the action as a literal or a constant (a loader may pass it on);
-  `TestEveryCheckHasAPermission` follows them to every call site and
-  fails on one it can't read or that has no permission.
-- Locked environments (ADR 0044): `checkEnv` refuses tokens any change
-  (scope above read) in a locked environment. That one check is the lock;
-  don't add per-operation lock code. So an operation that changes
-  anything in an environment must load it through `envFor` /
-  `serviceFor` (or call `checkEnv`) with the scope it really needs,
-  never read scope plus a separate check. If it can't (an operator action
-  that loads the service with read), call `a.checkLock`. A project-wide
-  change that touches every environment calls `checkProjectLocks`.
-  `internal/api`'s `TestLockedEnvironmentRefusesTokens` walks every
-  mutating API operation under an environment and fails for one that
-  skips the lock.
+- Every exported operation takes the `Actor` and checks it itself
+  (`TestEveryOperationChecksItsActor`); each check's scope and action
+  name a permission in `actionPerms`, shadow.go (`TestEveryCheckHasAPermission`;
+  write the action as a literal or a constant so it can follow it).
+- Locked environments (ADR 0044): `checkEnv` is the lock; don't add
+  per-operation lock code (`TestLockedEnvironmentRefusesTokens` in
+  `internal/api` says what to call instead).
 - Org scoping (ADR 0027): look projects up within `a.OrgID`. A user or
   token must never see or name another org's projects, tokens, policy or
   audit events, including through live events (`canSee`). Operators
   administer every org without membership (ADR 0062); an operator's
   action on an org is recorded in both logs with `c.auditBoth`.
 - What an operation leaves open past its call (a `Stream`, an attached
-  run, a tunnel) ends with its actor's access (access_watch.go): return
-  every `Stream` through `held`, register anything else with
-  `c.access.watch`, and call `c.accessChanged` after any write that ends
-  or changes what a user, a token or an org's members may do.
-  `TestEveryStreamIsHeld` fails for a stream that isn't held and for a
-  caller of `endUserAccess` that doesn't say so.
+  run, a tunnel) ends with its actor's access (access_watch.go): a
+  `Stream` goes through `held` (`TestEveryStreamIsHeld`), anything else
+  is registered with `c.access.watch`, and a write that changes what a
+  user, a token or an org's members may do calls `c.accessChanged`.
 - Sensitive actions (revealing secrets, creating tokens, unlocking an
   environment, managing accounts, 2FA and SSO settings) also call
   `a.requireRecent`: the session must have re-authenticated within
@@ -72,18 +56,13 @@ func (c *Core) DoThing(ctx context.Context, a Actor, req apitypes.DoThingRequest
 - Secret values (variables, org variables, connection URLs) are sealed
   with `c.box` before they reach the store, bound to their column and
   row: a new sealed column goes in `sealedColumns` (sealed.go, ADR 0041).
-- Background goroutines are counted in `c.wg` so `Close` waits for them.
-  A new ticker or timer needs a doc comment saying why and a row in
-  docs/performance.md.
-  Nothing above a goroutine recovers a panic in it, so start every one
-  through caught.go's helpers, whatever starts it: `c.goCaught(what, fn)`
-  for a bare `go`, `c.goCounted` for `c.wg.Go`, `goIn` or `goErr` for a
-  local WaitGroup, `goGroup` for an errgroup, `c.afterCaught` for
-  `time.AfterFunc` (`TestEveryGoroutineRecovers` fails on any of those
-  forms outside `goAllowed`, which takes a reason). A panic then
-  ends that goroutine only, so a long-lived loop also recovers per item
-  inside (`caught`, `c.safely`, or `defer recovered` where a closure per
-  event would cost), or starts with `c.goLoop`, which starts it again.
+- Background goroutines are counted in `c.wg` so `Close` waits for them,
+  and start through caught.go's helpers (`TestEveryGoroutineRecovers`
+  names them). A timer needs a row in docs/performance.md
+  (`TestEveryTimerIsListed`).
+  A recovered panic ends that goroutine only, so a long-lived loop also
+  recovers per item inside (`caught`, `c.safely`, or `defer recovered`
+  where a closure per event would cost), or starts with `c.goLoop`.
   A recovered worker returns nothing, so mind what it was to leave
   behind: clear a flag or release a claim in a defer, give side-by-side
   workers an error slot (`goErr`: an unset slot must not read as
@@ -103,7 +82,7 @@ func (c *Core) DoThing(ctx context.Context, a Actor, req apitypes.DoThingRequest
   hangs. Claim the thing first (a per-key hold, like `alertEngine.hold` or
   `holdDomainCheck`), read under the mutex, write without it, then store
   the result under it again. Tests wait on a barrier (`alertsHandled`),
-  never a sleep.
+  never a sleep (`TestUnitTestsDontSleep`).
 - Deploys: one per service at a time (`startRelease`, backed by a unique
   index), persisted as a state machine so recovery can fail it cleanly
   after a crash. Read `releases.go` and `deploy.go` before changing the

@@ -440,7 +440,7 @@ func TestEveryOperationChecksItsActor(t *testing.T) {
 			continue
 		}
 		if !reachesCheck(fd, checks, true) {
-			t.Errorf("Core.%s takes an Actor and never checks it: start with a.require, a loader (envFor, serviceFor, projectFor) or requirePlatform, or list it in uncheckedOperations with the reason", name)
+			t.Errorf("Core.%s takes an Actor and never checks it; never rely on the API having checked, or on a.OrgID alone (it says where the caller was placed, not what they hold). Start with a.require, a loader (envFor, serviceFor, projectFor) or requirePlatform, or list it in uncheckedOperations with the reason", name)
 		}
 	}
 	for name := range uncheckedOperations {

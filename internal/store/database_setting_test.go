@@ -33,7 +33,7 @@ func TestDatabaseEnginesMigration(t *testing.T) {
 	}
 	for _, engine := range apitypes.DataEngines {
 		if _, err := s.SetServiceDatabaseSettings(ctx, SetServiceDatabaseSettingsParams{ID: 3, Database: string(engine)}); err != nil {
-			t.Fatalf("set %s: %v", engine, err)
+			t.Fatalf("set %s: %v. A CHECK that lists apitypes.DataEngines must list all of them: widen it in a new migration", engine, err)
 		}
 	}
 	if _, err := s.SetServiceDatabaseSettings(ctx, SetServiceDatabaseSettingsParams{ID: 3, Database: "oracle"}); err == nil {
@@ -68,7 +68,7 @@ func TestDataAccessEnginesMigration(t *testing.T) {
 	}
 	for _, engine := range apitypes.DataEngines {
 		if err := upsert(2, string(engine)); err != nil {
-			t.Fatalf("set up %s: %v", engine, err)
+			t.Fatalf("set up %s: %v. A CHECK that lists apitypes.DataEngines must list all of them: widen it in a new migration", engine, err)
 		}
 	}
 	if err := upsert(2, "oracle"); err == nil {

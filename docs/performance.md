@@ -466,19 +466,21 @@ directory of the path before it. A `context.WithTimeout` or a
   of SQLite memory for queries it never runs. A transaction that meets a query for the first
   time runs it unprepared and has it prepared in the background, since
   preparing needs a second connection. Don't build SQL strings at runtime.
-- **The re-prepare pitfall.** The SQLite in `modernc.org/sqlite` is built
-  with `SQLITE_ENABLE_STAT4`, so the planner looks at bound values for
-  `column = ?` on an indexed column, for `LIMIT ?` and for `LIKE ?`, and
-  then re-prepares (re-parses and re-plans) the statement on every
-  execution. That costs about as much as not preparing at all, and the
+- **The re-prepare pitfall.** SQLite's planner looks at a bound value
+  for `LIMIT ?`, `LIKE ?`, a parameter it compares with a partial
+  index's `WHERE` (any `col = ?` on a table with a partial index), and,
+  with `SQLITE_ENABLE_STAT4` statistics, `column = ?` on an indexed
+  column. It then re-prepares (re-parses and re-plans) the statement on
+  every execution. That costs about as much as not preparing at all, and the
   parser's allocations go through modernc's libc `malloc`, which has one
   global lock: concurrent requests serialize on it
   (`BenchmarkPreparedQuery`: 31 µs/op with 8 clients for `= ?`, 8 µs/op for
   `= +?`). Write `column = +?` (the index is still used) and `LIMIT +?`, or
   `CAST(? AS INTEGER)` if sqlc can't infer a type through the unary plus;
   match a prefix with a range (`action >= ? AND action < ?`) instead of
-  `LIKE ?`. Range comparisons on the rowid (`id < ?`) are fine. Check with a
-  CPU profile: `_sqlite3Reprepare` must not show up.
+  `LIKE ?`. Range comparisons on the rowid (`id < ?`) are fine.
+  `TestNoQueryIsReprepared` runs every generated query on the migrated
+  schema and fails on one SQLite re-prepares.
 - **Short transactions.** Writes take the lock up front (`_txlock=immediate`);
   never hold a transaction across a runtime call, a build or network I/O.
 

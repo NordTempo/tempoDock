@@ -14,11 +14,8 @@ daemon's dependencies (Docker, BuildKit, Caddy, SQLite, Huma).
 - A file that imports `core`, `api`, `store`, `node` or another daemon
   package starts with `//go:build !dockcli` and is reached only through
   `serverCommands()` (`server_cmds.go`; `cli_only.go` is the client's
-  empty version).
-- Client commands import `apitypes`, `clientconfig`, `cli/apiclient`,
-  `cli/output` and small leaf packages (`pack`, `repoconfig`,
-  `projectfile`, `cron`, `runframe`, `version`), nothing heavier. Check
-  with `go list -tags dockcli -deps ./cmd/dock`.
+  empty version). `TestClientBuildStaysSmall` (`scripts/ci/checks`)
+  holds the client to a short list of packages.
 - Nothing runs at start-up that `--help` doesn't need: no network, no
   config reads in `init`.
 

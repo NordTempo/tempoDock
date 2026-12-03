@@ -16,10 +16,10 @@ import (
 //   - param: the same SQL on a raw prepared statement.
 //   - plus-param: `environment_id = +?`.
 //
-// The SQLite in modernc.org/sqlite (built with SQLITE_ENABLE_STAT4) looks
-// at bound values while planning `column = ?` on an indexed column, which
-// marks the statement to be re-prepared (re-parsed and re-planned) on every
-// bind. That undoes what preparing saves, and the parser's many small
+// services has a partial index, and SQLite's planner checks a bound
+// `column = ?` against its WHERE, which marks the statement to be
+// re-prepared (re-parsed and re-planned) on every bind
+// (TestNoQueryIsReprepared). That undoes what preparing saves, and the parser's many small
 // allocations go through modernc's libc malloc, which has one global lock,
 // so concurrent queries serialize on it. A unary plus on the parameter
 // avoids the re-prepare. See docs/performance.md.

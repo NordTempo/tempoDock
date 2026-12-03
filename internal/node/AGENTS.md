@@ -1,8 +1,8 @@
 # internal/node
 
 The boundary between the control plane and a server. Core only sees
-`node.Runtime` (`runtime.go`); nothing outside this tree imports Docker,
-BuildKit or Caddy.
+`node.Runtime` (`runtime.go`) and never imports Docker, BuildKit or Caddy
+(depguard in `.golangci.yml`).
 
 ```
 runtime.go   the interface, specs, labels; read its doc comments first
@@ -63,9 +63,9 @@ durations travel as milliseconds.
   start, infrastructure, tests) are removed with `RemoveVolumes: true`,
   or their volumes pile up on the disk.
 - No polling: follow Docker's event stream. Periodic work (stats
-  samples, uptime probes) is scheduled by core and listed in
-  docs/performance.md; stats read files, not the Docker API (except once
-  per new container, to name it in the memory breakdown).
+  samples, uptime probes) is scheduled by core (`TestEveryTimerIsListed`);
+  stats read files, not the Docker API (except once per new container,
+  to name it in the memory breakdown).
 - Stream logs, build output and image layers; never read them whole.
 - Real-Docker tests are `integration_test.go` / `*_integration_test.go`
   behind `//go:build integration` (`make test-integration`).

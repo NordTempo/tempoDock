@@ -19,12 +19,12 @@ import (
 
 // TestNoQueryIsReprepared runs every generated query on the migrated
 // schema and fails for one SQLite re-prepares on each call. It does that
-// when the planner reads a bound value: a parameter compared with an
-// indexed column that a partial index or a collation makes it look at,
-// IN (?, ...), LIKE ?, LIMIT ?. modernc's SQLite then re-parses and
-// re-plans the statement on every execution, which costs what preparing
-// saved, through a libc malloc with one global lock
-// (BenchmarkPreparedQuery, docs/performance.md).
+// when the planner reads a bound value: LIMIT ?, LIKE ?, or any
+// parameter it compares with a partial index's WHERE (col = ? on a table
+// with a partial index). modernc's SQLite then re-parses and re-plans the
+// statement on every execution, which costs what preparing saved,
+// through a libc malloc with one global lock (BenchmarkPreparedQuery,
+// docs/performance.md).
 func TestNoQueryIsReprepared(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "dock.db")
 	if err := storetest.Open(t, path).Close(); err != nil {
@@ -45,12 +45,11 @@ func TestNoQueryIsReprepared(t *testing.T) {
 		t.Cleanup(func() { libc.Xfree(tls, p) })
 		return p
 	}
-	out := libc.Xmalloc(tls, 8)
-	defer libc.Xfree(tls, out)
+	out := uintptr(unsafe.Pointer(&sqliteOut))
 	if rc := sqlite3.Xsqlite3_open_v2(tls, cstr(path), out, sqlite3.SQLITE_OPEN_READWRITE, 0); rc != sqlite3.SQLITE_OK {
 		t.Fatalf("open %s: %d", path, rc)
 	}
-	db := *(*uintptr)(unsafe.Pointer(out))
+	db := sqliteOut
 	defer sqlite3.Xsqlite3_close_v2(tls, db)
 	exec := func(sql string) {
 		if rc := sqlite3.Xsqlite3_exec(tls, db, cstr(sql), 0, 0, 0); rc != sqlite3.SQLITE_OK {
@@ -63,7 +62,7 @@ func TestNoQueryIsReprepared(t *testing.T) {
 			t.Errorf("%s (%s): prepare: %d", q.name, q.file, rc)
 			continue
 		}
-		stmt := *(*uintptr)(unsafe.Pointer(out))
+		stmt := sqliteOut
 		// Binding a parameter the plan depends on marks the statement
 		// expired; the next step re-prepares it. One run, rolled back,
 		// shows it.
@@ -83,6 +82,12 @@ func TestNoQueryIsReprepared(t *testing.T) {
 		}
 	}
 }
+
+// sqliteOut receives the handles SQLite hands back through a pointer.
+// modernc's C is Go and writes through the address directly; a package
+// variable stays where it is, where a local could sit on a stack that
+// moves during the call.
+var sqliteOut uintptr
 
 // generatedQuery is one query sqlc generated: its name, its source file in
 // queries/ and its SQL as the store runs it.
