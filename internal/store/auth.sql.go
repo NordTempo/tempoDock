@@ -259,7 +259,7 @@ func (q *Queries) GetOrgMember(ctx context.Context, arg GetOrgMemberParams) (Get
 }
 
 const getOrgTokenByName = `-- name: GetOrgTokenByName :one
-SELECT id, name, hash, scope, project_id, environment_id, created_by, created_at, expires_at, last_used_at, revoked_at, origin, data_production, data_non_production, data_sensitive, user_id, org_id, operator, two_factor, platform, granted, own_grants, rules_bypass FROM tokens WHERE org_id = +?1 AND name = ?2 AND revoked_at IS NULL AND origin = 'manual'
+SELECT id, name, hash, scope, project_id, environment_id, created_by, created_at, expires_at, last_used_at, revoked_at, origin, data_production, data_non_production, data_sensitive, user_id, org_id, operator, two_factor, platform, granted, own_grants, rules_bypass FROM tokens WHERE org_id = +?1 AND name = +?2 AND revoked_at IS NULL AND origin = 'manual'
 ORDER BY id DESC LIMIT 1
 `
 

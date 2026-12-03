@@ -166,5 +166,5 @@ WHERE org_members.org_id = +sqlc.arg(org_id) AND org_members.user_id = +sqlc.arg
 -- GetOrgTokenByName is an org's active manual token by name, the newest
 -- when several share it.
 -- name: GetOrgTokenByName :one
-SELECT * FROM tokens WHERE org_id = +sqlc.arg(org_id) AND name = sqlc.arg(name) AND revoked_at IS NULL AND origin = 'manual'
+SELECT * FROM tokens WHERE org_id = +sqlc.arg(org_id) AND name = +sqlc.arg(name) AND revoked_at IS NULL AND origin = 'manual'
 ORDER BY id DESC LIMIT 1;

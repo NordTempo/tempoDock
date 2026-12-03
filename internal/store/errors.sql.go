@@ -28,7 +28,7 @@ func (q *Queries) AddErrorCount(ctx context.Context, arg AddErrorCountParams) er
 
 const autoResolveErrorIssues = `-- name: AutoResolveErrorIssues :execrows
 UPDATE error_issues SET resolved_at = ?1, resolved_by = '', regressed_at = NULL
-WHERE resolved_at IS NULL AND last_seen < ?2
+WHERE resolved_at IS NULL AND last_seen < +?2
 `
 
 type AutoResolveErrorIssuesParams struct {
@@ -482,7 +482,7 @@ const listOrgErrorCounts = `-- name: ListOrgErrorCounts :many
 SELECT c.issue_id, c.hour, c.count
 FROM error_issues i
 JOIN error_counts c ON c.issue_id = i.id AND c.hour >= +?1
-WHERE i.org_id = +?2 AND i.last_seen >= ?3
+WHERE i.org_id = +?2 AND i.last_seen >= +?3
 `
 
 type ListOrgErrorCountsParams struct {
@@ -818,7 +818,7 @@ func (q *Queries) PruneErrorCounts(ctx context.Context, hour int64) (int64, erro
 }
 
 const pruneErrorIssues = `-- name: PruneErrorIssues :execrows
-DELETE FROM error_issues WHERE resolved_at IS NOT NULL AND last_seen < ?
+DELETE FROM error_issues WHERE resolved_at IS NOT NULL AND last_seen < +?
 `
 
 // Resolved issues not seen since cutoff go, with their counts.

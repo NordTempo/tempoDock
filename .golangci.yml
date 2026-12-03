@@ -7,7 +7,59 @@ linters:
     - unconvert
     - bodyclose
     - nolintlint
+    - depguard
   settings:
+    # The package boundaries the architecture rests on. Each desc says
+    # where the code belongs instead.
+    depguard:
+      rules:
+        core:
+          files:
+            - "**/internal/core/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/moby
+              desc: "core reaches servers only through node.Runtime (runtimeFor): add a Runtime method (internal/node/AGENTS.md) instead of calling Docker"
+            - pkg: github.com/NordTempo/tempoDock/internal/node/docker
+              desc: "core reaches servers only through node.Runtime (runtimeFor): add a Runtime method instead"
+            - pkg: github.com/NordTempo/tempoDock/internal/node/build
+              desc: "core reaches builders only through node.Runtime: add a Runtime method instead"
+            - pkg: github.com/NordTempo/tempoDock/internal/node/caddy
+              desc: "core reaches Caddy only through node.Runtime (routes): add a Runtime method instead"
+            - pkg: github.com/danielgtaylor/huma
+              desc: "core knows nothing about serving HTTP: handlers live in internal/api and call core's exported methods"
+            - pkg: github.com/NordTempo/tempoDock/internal/api$
+              desc: "internal/api calls core, never the other way round: return apitypes values and datapanel errors from core"
+            - pkg: github.com/NordTempo/tempoDock/internal/mcp$
+              desc: "internal/mcp calls core, never the other way round"
+            - pkg: github.com/NordTempo/tempoDock/internal/cli$
+              desc: "the CLI calls core (server commands) or the API, never the other way round"
+        apitypes:
+          files:
+            - "**/internal/apitypes/**"
+          list-mode: strict
+          allow:
+            - $gostd
+            - github.com/pelletier/go-toml/v2
+          deny:
+            - pkg: github.com
+              desc: "the client-only CLI build (-tags dockcli) imports apitypes: keep it the API's JSON contract with no server code; put logic in core or api"
+        analytics:
+          # The analytics store's own module (cmd/dock-analytics) imports
+          # these, and dock links them: standard library only.
+          files:
+            - "**/internal/analytics/*.go"
+            - "**/internal/analytics/bots/*.go"
+            - "!$test"
+          list-mode: strict
+          allow:
+            - $gostd
+          deny:
+            - pkg: github.com
+              desc: "cmd/dock-analytics (a CGO module) and dock both link this package: standard library only; put the rest in internal/analytics/ingest or the store's module"
+            - pkg: golang.org
+              desc: "cmd/dock-analytics (a CGO module) and dock both link this package: standard library only"
+    # A //nolint names
     # A //nolint names its linter and says why (scripts/ci/suppressions.sh
     # keeps their number on a budget).
     nolintlint:

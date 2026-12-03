@@ -180,11 +180,11 @@ func TestLockedEnvironmentRefusesTokens(t *testing.T) {
 			case resp.StatusCode == http.StatusLocked && p.Code == apitypes.CodeEnvironmentLocked:
 				locked++
 			case resp.StatusCode != http.StatusForbidden:
-				t.Errorf("%s %s (%s) as %s: %d %s, want 423 environment_locked", op.method, op.path, op.id, tok, resp.StatusCode, body)
+				t.Errorf("%s %s (%s) as %s: %d %s, want 423 environment_locked. checkEnv is the lock: load the environment in core through envFor or serviceFor with the scope the change needs (never read scope and a separate check), or call a.checkLock where it loads with read; a project-wide change calls checkProjectLocks", op.method, op.path, op.id, tok, resp.StatusCode, body)
 			}
 		}
 		if locked == 0 {
-			t.Errorf("%s %s (%s): no token met the lock", op.method, op.path, op.id)
+			t.Errorf("%s %s (%s): no token met the lock. checkEnv is the lock: load the environment in core through envFor or serviceFor with the scope the change needs (never read scope and a separate check), or call a.checkLock where it loads with read; a project-wide change calls checkProjectLocks", op.method, op.path, op.id)
 		}
 	}
 	// Reads stay allowed.

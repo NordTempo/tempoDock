@@ -10,7 +10,7 @@ WHERE id = sqlc.arg(id)
 RETURNING *;
 
 -- name: GetDataAccess :one
-SELECT * FROM data_access WHERE service_id = ?;
+SELECT * FROM data_access WHERE service_id = +?;
 
 -- name: UpsertDataAccess :one
 -- Records a setup or rotation: new sealed role passwords and who did it.
@@ -24,7 +24,7 @@ ON CONFLICT (service_id) DO UPDATE SET
 RETURNING *;
 
 -- name: SetDataGrantsSyncedHash :exec
-UPDATE data_access SET grants_synced_hash = ? WHERE service_id = ?;
+UPDATE data_access SET grants_synced_hash = ? WHERE service_id = +?;
 
 -- name: ListSensitiveColumns :many
 SELECT schema_name, table_name, column_name FROM sensitive_columns

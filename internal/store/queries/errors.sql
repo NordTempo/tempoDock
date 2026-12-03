@@ -102,7 +102,7 @@ LIMIT +sqlc.arg(max_rows);
 SELECT c.issue_id, c.hour, c.count
 FROM error_issues i
 JOIN error_counts c ON c.issue_id = i.id AND c.hour >= +sqlc.arg(since_hour)
-WHERE i.org_id = +sqlc.arg(org_id) AND i.last_seen >= sqlc.arg(seen_since);
+WHERE i.org_id = +sqlc.arg(org_id) AND i.last_seen >= +sqlc.arg(seen_since);
 
 -- name: ListErrorFacets :many
 -- An org's open issues per live service: how many, how many are new or
@@ -149,11 +149,11 @@ WHERE id = +? AND resolved_at IS NULL;
 -- name: AutoResolveErrorIssues :execrows
 -- Open issues without an occurrence since cutoff resolve by themselves.
 UPDATE error_issues SET resolved_at = sqlc.arg(now), resolved_by = '', regressed_at = NULL
-WHERE resolved_at IS NULL AND last_seen < sqlc.arg(cutoff);
+WHERE resolved_at IS NULL AND last_seen < +sqlc.arg(cutoff);
 
 -- name: PruneErrorIssues :execrows
 -- Resolved issues not seen since cutoff go, with their counts.
-DELETE FROM error_issues WHERE resolved_at IS NOT NULL AND last_seen < ?;
+DELETE FROM error_issues WHERE resolved_at IS NOT NULL AND last_seen < +?;
 
 -- name: PruneErrorCounts :execrows
 DELETE FROM error_counts WHERE hour < +?;

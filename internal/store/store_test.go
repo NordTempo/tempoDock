@@ -48,7 +48,7 @@ func TestMigrationNumbers(t *testing.T) {
 		}
 		switch {
 		case n < want:
-			t.Errorf("migration %s shares number %04d with another; give the newer one the next free number", base, n)
+			t.Errorf("migration %s shares number %04d with another; give the newer one the next free number. Never renumber one that has been on main: installs ran it. If two reached main with one number, renumber the later one and add it to renumbered (store.go)", base, n)
 		case n > want:
 			t.Errorf("migration %s leaves a gap: %04d is missing", base, want)
 		}
