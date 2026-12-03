@@ -1,12 +1,14 @@
 import type { FitAddon } from "@xterm/addon-fit";
 import type { Terminal } from "@xterm/xterm";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { api, body } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useAction } from "../../data/mutations";
 import { servicePath, useService, useWhyNot } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { clock } from "../../ui/format";
+import { useMountEffect } from "../../ui/hooks";
 import { Act, Button, ErrorText } from "../../ui/kit";
 import { Frame, FrameReader, frame, resizeFrame } from "./frames";
 
@@ -67,7 +69,7 @@ export function ShellPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
 
   // One terminal for the tab's life; a session writes into it. xterm.js
   // and its stylesheet load here, so no other page pays for them.
-  useEffect(() => {
+  useMountEffect(() => {
     let gone = false;
     let cleanup = () => {};
     void Promise.all([
@@ -101,7 +103,9 @@ export function ShellPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         t.open(box.current);
         fit.fit();
         term.current = { t, fit };
-        setReady(true);
+        // Once the terminal is there, Connect has focus: Enter opens the shell.
+        flushSync(() => setReady(true));
+        document.getElementById(connectId)?.focus();
         // Fits to the box when the window or the layout changes it.
         const seen = new ResizeObserver(() => fit.fit());
         seen.observe(box.current);
@@ -125,7 +129,7 @@ export function ShellPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       socket.current?.close();
       cleanup();
     };
-  }, []);
+  });
 
   const connect = async () => {
     const tt = term.current;
@@ -176,11 +180,6 @@ export function ShellPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       setSession({ at: "ended", end, byYou: leaving.current });
     };
   };
-
-  // Once the terminal is there, Connect has focus: Enter opens the shell.
-  useEffect(() => {
-    if (ready) document.getElementById(connectId)?.focus();
-  }, [ready, connectId]);
 
   const reason = service.active_release
     ? denied

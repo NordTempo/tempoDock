@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { ServiceRef } from "../../data/types";
 import { useShortcuts } from "../../shell/keys";
+import { focusOnMount, useTimeout } from "../../ui/hooks";
 import { Act, ErrorText } from "../../ui/kit";
 import { useCancelRelease, useConsoleCancelRelease } from "./data";
 
@@ -31,13 +32,12 @@ export function CancelDeploy({
       ? member.mutate({ ref, number }, { onSettled })
       : operator.mutate({ id: releaseId, number }, { onSettled });
   const [asking, setAsking] = useState(false);
-  const no = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!asking) return;
-    no.current?.focus(); // the safe answer
-    const timer = setTimeout(() => setAsking(false), 8000);
-    return () => clearTimeout(timer);
-  }, [asking]);
+  // The question goes away by itself after a while.
+  const expire = useTimeout();
+  const ask = () => {
+    setAsking(true);
+    expire.start(() => setAsking(false), 8000);
+  };
   useShortcuts(
     shortcut
       ? [
@@ -45,7 +45,7 @@ export function CancelDeploy({
             key: "x",
             label: "cancel deploy",
             disabled: cancel.isPending,
-            run: () => setAsking(true),
+            run: ask,
           },
         ]
       : [],
@@ -71,7 +71,7 @@ export function CancelDeploy({
           title={`Stop ${r} before traffic moves to it; the serving release keeps serving`}
           onClick={() => {
             cancel.reset();
-            setAsking(true);
+            ask();
           }}
         >
           Cancel {r} {shortcut && <kbd>X</kbd>}
@@ -100,7 +100,8 @@ export function CancelDeploy({
       </button>
       <span className="text-faint">·</span>
       <button
-        ref={no}
+        // The safe answer has the focus.
+        ref={focusOnMount}
         type="button"
         className="-my-1 underline decoration-faint underline-offset-2 hover:decoration-current"
         onClick={() => setAsking(false)}

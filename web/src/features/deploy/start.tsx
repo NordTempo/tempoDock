@@ -1,12 +1,6 @@
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useEffectEvent,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { lazy, Suspense, useRef, useState, useSyncExternalStore } from "react";
 import type { ServiceRef } from "../../data/types";
+import { useEventListener } from "../../ui/hooks";
 
 // What the shell needs to start a deploy: opening the Deploy window from
 // anywhere (the service header, the palette, a release page), reading a
@@ -85,50 +79,59 @@ export function useDropTarget(
   onDrop: (dropped: Dropped) => void,
 ) {
   const [over, setOver] = useState(false);
-  const handle = useEffectEvent(onDrop);
-  useEffect(() => {
-    if (!enabled) return;
-    // dragenter and dragleave fire for every element crossed; count them.
-    let depth = 0;
-    const files = (e: DragEvent) =>
-      e.dataTransfer?.types.includes("Files") ?? false;
-    const enter = (e: DragEvent) => {
+  // dragenter and dragleave fire for every element crossed; count them.
+  const depth = useRef(0);
+  const files = (e: DragEvent) =>
+    e.dataTransfer?.types.includes("Files") ?? false;
+  const on = { enabled };
+  useEventListener(
+    window,
+    "dragenter",
+    (e) => {
       if (!files(e)) return;
       e.preventDefault();
-      depth++;
+      // A drag that ended while this was off left the count behind.
+      if (!over) depth.current = 0;
+      depth.current++;
       setOver(true);
-    };
-    const over = (e: DragEvent) => {
+    },
+    on,
+  );
+  useEventListener(
+    window,
+    "dragover",
+    (e) => {
       if (!files(e) || !e.dataTransfer) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
-    };
-    const leave = (e: DragEvent) => {
+    },
+    on,
+  );
+  useEventListener(
+    window,
+    "dragleave",
+    (e) => {
       if (!files(e)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setOver(false);
-    };
-    const drop = (e: DragEvent) => {
+      depth.current = Math.max(0, depth.current - 1);
+      if (depth.current === 0) setOver(false);
+    },
+    on,
+  );
+  useEventListener(
+    window,
+    "drop",
+    (e) => {
       if (!files(e) || !e.dataTransfer) return;
       e.preventDefault();
-      depth = 0;
+      depth.current = 0;
       setOver(false);
       const dropped = readDrop(e.dataTransfer);
-      if (dropped) handle(dropped);
-    };
-    window.addEventListener("dragenter", enter);
-    window.addEventListener("dragover", over);
-    window.addEventListener("dragleave", leave);
-    window.addEventListener("drop", drop);
-    return () => {
-      window.removeEventListener("dragenter", enter);
-      window.removeEventListener("dragover", over);
-      window.removeEventListener("dragleave", leave);
-      window.removeEventListener("drop", drop);
-      setOver(false);
-    };
-  }, [enabled]);
-  return over;
+      if (dropped) onDrop(dropped);
+    },
+    on,
+  );
+  if (!enabled && over) setOver(false);
+  return enabled && over;
 }
 
 /** Shown over the page while a folder is dragged over it. */

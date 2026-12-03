@@ -141,9 +141,26 @@ export const useSwitchReferences = () =>
           { params: { path: servicePath(ref) }, body: input },
         ),
       ),
-    ({ ref, dry_run }) =>
-      dry_run ? [] : [keys.project(ref.project), ["audit"]],
+    ({ ref }) => [keys.project(ref.project), ["audit"]],
   );
+
+/**
+ * What switching `ref`'s references to `to` would move: a dry run of the
+ * switch, which changes nothing. Under the service's key, so a change to
+ * the environment reads it again.
+ */
+export const switchPlanQuery = (ref: ServiceRef, to: string) =>
+  queryOptions({
+    queryKey: [...keys.service(ref), "switch-plan", to],
+    queryFn: () =>
+      body(
+        api.POST(
+          "/api/v1/projects/{project}/environments/{environment}/services/{service}/switch-references",
+          { params: { path: servicePath(ref) }, body: { to, dry_run: true } },
+        ),
+      ),
+    retry: false,
+  });
 
 /**
  * Turns a database's point-in-time restore on or off, or sets its days

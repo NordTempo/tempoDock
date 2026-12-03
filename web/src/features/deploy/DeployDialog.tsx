@@ -1,12 +1,6 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import {
-  type FormEvent,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { api, body } from "../../api/client";
 import { useBuildLog } from "../../data/live";
 import { serviceWide, useAction } from "../../data/mutations";
@@ -20,6 +14,7 @@ import type { ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
 import { plural, size } from "../../ui/format";
+import { useMountEffect } from "../../ui/hooks";
 import { Act, Button, DialogFoot, ErrorText, StateText } from "../../ui/kit";
 import { failurePhrase, releaseState, stepPhrase } from "../../ui/status";
 import {
@@ -304,21 +299,20 @@ function FolderDeploy({
     }
   };
 
-  const startDropped = useEffectEvent(() => {
-    if (!dropped) return;
-    void run(
-      "folder" in dropped
-        ? { folder: fromDirectoryEntry(dropped.folder) }
-        : { file: dropped.file },
-    );
-  });
-  useEffect(() => {
-    startDropped();
+  // Opened by a drop: deploy what was dropped. Closing stops the upload.
+  useMountEffect(() => {
+    if (dropped) {
+      void run(
+        "folder" in dropped
+          ? { folder: fromDirectoryEntry(dropped.folder) }
+          : { file: dropped.file },
+      );
+    }
     return () => {
       abort.current?.abort();
       cancelAnimationFrame(frame.current);
     };
-  }, []);
+  });
 
   const working = phase.step === "packing" || phase.step === "uploading";
   const cli = `dock deploy ${phase.step === "choose" || phase.step === "failed" ? "<dir>" : phase.name} -s ${ref.service} -e ${ref.environment}`;

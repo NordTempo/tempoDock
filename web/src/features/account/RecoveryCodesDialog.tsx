@@ -1,4 +1,5 @@
 import { Dialog } from "../../ui/Dialog";
+import { downloadText } from "../../ui/download";
 import { Button, CopyButton } from "../../ui/kit";
 
 /**
@@ -13,15 +14,12 @@ export default function RecoveryCodesDialog({
   onClose: () => void;
 }) {
   const text = `${codes.join("\n")}\n`;
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `dock-recovery-codes-${window.location.hostname}.txt`;
-    a.click();
-    // After the click has started the download.
-    setTimeout(() => URL.revokeObjectURL(url));
-  };
+  const download = () =>
+    downloadText(
+      `dock-recovery-codes-${window.location.hostname}.txt`,
+      text,
+      "text/plain",
+    );
   return (
     <Dialog title="Recovery codes" onClose={onClose}>
       <div className="flex flex-col gap-3.5">

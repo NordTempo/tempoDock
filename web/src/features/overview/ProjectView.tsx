@@ -1,9 +1,8 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
 import { queries, serviceRef, useSession } from "../../data/queries";
 import { useShortcuts } from "../../shell/keys";
-import { rememberProject, useOrg } from "../../shell/location";
+import { useOrg } from "../../shell/location";
 import { Button, Page } from "../../ui/kit";
 import { canCreateEnvironment } from "../create/access";
 import { openCreate } from "../create/open";
@@ -39,8 +38,6 @@ export function ProjectView({
   );
   const session = useSession();
   const deploying = env?.services.filter((s) => s.deploying) ?? [];
-
-  useEffect(() => rememberProject(project), [project]);
 
   const watch = deploying[0];
   useShortcuts(

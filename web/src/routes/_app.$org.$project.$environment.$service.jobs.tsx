@@ -1,11 +1,11 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
-import { useEffect } from "react";
 import { servicePath } from "../data/queries";
 import { jobQueries } from "../features/jobs/data";
 import { JobsPanel } from "../features/jobs/JobsPanel";
 import { runQueries } from "../features/runs/data";
 import { RunPanel } from "../features/runs/RunPanel";
+import { useLinkedTarget } from "../ui/hooks";
 import { SectionHead } from "../ui/kit";
 
 // A service's Jobs tab (ADR 0076): what runs in its image besides the
@@ -29,12 +29,11 @@ function JobsTab() {
   const jobs = useSuspenseQuery(jobQueries.list(ref)).data;
   const hash = useLocation({ select: (l) => l.hash });
   // Arriving at #run (the header menu's Run a command): the box has focus.
-  useEffect(() => {
-    if (hash !== "run") return;
+  useLinkedTarget(hash === "run" ? hash : undefined, () =>
     document
       .querySelector<HTMLElement>("#run input, #run textarea")
-      ?.focus({ preventScroll: false });
-  }, [hash]);
+      ?.focus({ preventScroll: false }),
+  );
   return (
     <>
       {/* Headings keep their own margin; the gap is between what's under them. */}

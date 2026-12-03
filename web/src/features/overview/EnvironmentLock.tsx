@@ -1,6 +1,6 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { api, body } from "../../api/client";
 import { useAction } from "../../data/mutations";
 import { envPath, keys, useIsAdmin } from "../../data/queries";
@@ -330,6 +330,16 @@ export function LockPill({
 }
 
 /**
+ * A ref callback for the lock form, opened by clicking Lock: the reason
+ * is the first thing to type, and the whole form (with what locking
+ * does) is on screen.
+ */
+const showLockForm = (form: HTMLFormElement | null) => {
+  form?.querySelector("input")?.focus({ preventScroll: true });
+  form?.scrollIntoView({ block: "nearest" });
+};
+
+/**
  * Asks for an optional reason and locks an unlocked environment. It opens
  * right under the environment's heading and scrolls itself into view, so
  * it is seen next to the Lock button that opened it.
@@ -346,18 +356,10 @@ export function LockForm({
   // For agents by default, as the CLI: the full freeze is a choice (ADR
   // 0044, amended 2026-11-26).
   const [people, setPeople] = useState(false);
-  // Opened by clicking Lock: the reason is the first thing to type, and the
-  // whole form (with what locking does) is on screen.
-  const form = useRef<HTMLFormElement>(null);
-  const reasonField = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    reasonField.current?.focus({ preventScroll: true });
-    form.current?.scrollIntoView({ block: "nearest" });
-  }, []);
   const cli = `dock environment lock ${ref.environment}${reason.trim() ? ` --reason ${JSON.stringify(reason.trim())}` : ""}${people ? " --people" : ""}`;
   return (
     <form
-      ref={form}
+      ref={showLockForm}
       className={`${strip} scroll-mb-4`}
       onSubmit={(e) => {
         e.preventDefault();
@@ -373,7 +375,6 @@ export function LockForm({
       <input
         aria-label="Reason (optional)"
         placeholder="Reason (optional)"
-        ref={reasonField}
         value={reason}
         onChange={(e) => setReason(e.target.value)}
         className="field min-w-0 flex-[1_1_220px] py-[3px] text-fg"

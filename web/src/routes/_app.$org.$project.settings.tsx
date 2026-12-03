@@ -1,9 +1,7 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
-import { useEffect } from "react";
 import { queries, useProjectOverview } from "../data/queries";
 import { defaultEnvironment } from "../features/overview/load";
 import { ProjectHeader } from "../features/overview/ProjectHeader";
-import { rememberProject } from "../shell/location";
 
 // A project's Settings tab (ADR 0059, 0099): the project page's header,
 // then the settings of one environment, the one ?env= names (the
@@ -21,7 +19,6 @@ function ProjectSettings() {
   const { project } = Route.useParams();
   const { env } = Route.useSearch();
   const overview = useProjectOverview(project);
-  useEffect(() => rememberProject(project), [project]);
   const environment = overview.environments.some(
     (e) => e.environment.name === env,
   )

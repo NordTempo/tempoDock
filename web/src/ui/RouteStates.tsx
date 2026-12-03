@@ -9,10 +9,11 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { Fragment, useEffect } from "react";
+import { Fragment } from "react";
 import { liveStatus, reconnectLive } from "../data/liveStatus";
 import { serviceTabs } from "../features/service/tabs";
 import { ErrorBlock } from "./ErrorBlock";
+import { useMountEffect } from "./hooks";
 
 // Words after /<org>/ that are pages of the organization, not projects.
 const orgPages: Record<string, string> = {
@@ -364,6 +365,16 @@ export function NotFound() {
 }
 
 /**
+ * A page whose queries were dropped while it loaded: it loads again.
+ * Invalidating gives the match a new state, which resets the boundary.
+ */
+function Reload() {
+  const router = useRouter();
+  useMountEffect(() => void router.invalidate());
+  return <Bar title="Loading…" />;
+}
+
+/**
  * A route that failed to load, in place of the page so the sidebar stays
  * usable. Try again refetches the failed queries and reruns the loaders,
  * and reopens the live stream if it gave up meanwhile. A 404 from the API
@@ -374,12 +385,7 @@ export function NotFound() {
 export function RouteError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   const queries = useQueryErrorResetBoundary();
-  // Invalidating gives the match a new state, which resets this boundary.
-  const cancelled = isCancelledError(error);
-  useEffect(() => {
-    if (cancelled) void router.invalidate();
-  }, [cancelled, router]);
-  if (cancelled) return <Bar title="Loading…" />;
+  if (isCancelledError(error)) return <Reload />;
   if (
     typeof error === "object" &&
     error &&

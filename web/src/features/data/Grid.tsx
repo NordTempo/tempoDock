@@ -14,13 +14,7 @@ import {
   textCellRenderer,
 } from "@glideapps/glide-data-grid";
 import "@glideapps/glide-data-grid/dist/index.css";
-import {
-  type ComponentProps,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { type ComponentProps, useCallback, useMemo, useState } from "react";
 import { bsonText, isBson } from "./bson";
 import { type CellKind, cellKind, cellText, isNumericType } from "./cells";
 import type { DataCell, DataResultColumn, DataRow } from "./types";
@@ -107,15 +101,13 @@ export type GridCol = DataResultColumn & {
   editable?: boolean;
 };
 
-/** Glide's overlay editor renders into #portal; make sure there is one. */
-function usePortal(enabled: boolean) {
-  useEffect(() => {
-    if (!enabled || document.getElementById("portal")) return;
-    const el = document.createElement("div");
-    el.id = "portal";
-    el.style.cssText = "position:fixed;left:0;top:0;z-index:50";
-    document.body.append(el);
-  }, [enabled]);
+// Glide's overlay editor renders into #portal: the grid's module brings
+// one, as it loads only with the Data panel.
+if (!document.getElementById("portal")) {
+  const el = document.createElement("div");
+  el.id = "portal";
+  el.style.cssText = "position:fixed;left:0;top:0;z-index:50";
+  document.body.append(el);
 }
 
 // Glide types each renderer by its cell kind but takes them as one array of
@@ -193,7 +185,6 @@ export function Grid({
   /** The last rows came into view: time to load the next page. */
   onNearEnd?: () => void;
 }) {
-  usePortal(!!onEdit);
   const [selection, setSelection] = useState<GridSelection>(noSelection);
   const gridColumns = useMemo<GridColumn[]>(
     () =>

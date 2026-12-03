@@ -2,9 +2,10 @@ import "@rrweb/replay/dist/style.css";
 import { Replayer } from "@rrweb/replay";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useOrg } from "../../shell/location";
 import { day } from "../../ui/format";
+import { useInterval, useMountEffect, useResizeObserver } from "../../ui/hooks";
 import { Button } from "../../ui/kit";
 import {
   loadRecording,
@@ -59,16 +60,27 @@ export function ReplayPlayer({
 }) {
   const org = useOrg();
   const { data: replay, error } = useQuery(replayQuery(project, site, id));
-  const [events, setEvents] = useState<RecordedEvent[]>();
-  const [loadError, setLoadError] = useState<string>();
-  useEffect(() => {
-    if (!replay) return;
-    const ctl = new AbortController();
-    loadRecording(project, site, replay, ctl.signal).then(setEvents, (e) => {
-      if (!ctl.signal.aborted) setLoadError(String(e.message ?? e));
-    });
-    return () => ctl.abort();
-  }, [project, site, replay]);
+  // The recording, read again when its segments change. Big: compared by
+  // key, not by value, and dropped once the page leaves it.
+  const recording = useQuery({
+    queryKey: [
+      "analytics",
+      "recording",
+      project,
+      site,
+      replay?.id,
+      replay?.segment_list,
+    ],
+    queryFn: ({ signal }) =>
+      replay ? loadRecording(project, site, replay, signal) : [],
+    enabled: !!replay,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+    structuralSharing: false,
+    retry: false,
+  });
+  const events = recording.data;
+  const loadError = recording.error?.message;
 
   return (
     <div className="flex flex-col gap-3">
@@ -98,7 +110,14 @@ export function ReplayPlayer({
         <p className="text-fail">{error?.message ?? loadError}</p>
       )}
       {replay && events ? (
-        <Player replay={replay} events={events} at={at} atTime={atTime} />
+        // A new recording or start point is a new player.
+        <Player
+          key={`${recording.dataUpdatedAt} ${at} ${atTime}`}
+          replay={replay}
+          events={events}
+          at={at}
+          atTime={atTime}
+        />
       ) : (
         !(error || loadError) && <p className="text-mut">Loading…</p>
       )}
@@ -167,19 +186,17 @@ function Player({
   atTime?: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const frame = useRef<HTMLDivElement>(null);
   const player = useRef<Replayer>(null);
   const [playing, setPlaying] = useState(false);
   const [now, setNow] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [skipIdle, setSkipIdle] = useState(true);
   const [size, setSize] = useState({ width: 1280, height: 800 });
-  const [scale, setScale] = useState(1);
   const [tab, setTab] = useState<Tab>("all");
   const start = events[0]?.timestamp ?? 0;
   const total = (events[events.length - 1]?.timestamp ?? start) - start;
 
-  useEffect(() => {
+  useMountEffect(() => {
     if (!host.current || events.length < 2) return;
     const r = new Replayer(events, {
       root: host.current,
@@ -204,28 +221,20 @@ function Player({
       r.destroy();
       player.current = null;
     };
-  }, [events, at, atTime, start, total]);
+  });
 
   // Fit the recorded viewport into the frame.
-  useEffect(() => {
-    const el = frame.current;
-    if (!el) return;
-    const fit = () => setScale(Math.min(1, el.clientWidth / size.width));
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [size]);
+  const [width, setWidth] = useState(0);
+  const fitFrame = useResizeObserver<HTMLDivElement>((el) =>
+    setWidth(el.clientWidth),
+  );
+  const scale = width ? Math.min(1, width / size.width) : 1;
 
   // The clock moves only while playing.
-  useEffect(() => {
-    if (!playing) return;
-    const t = setInterval(
-      () => setNow(player.current?.getCurrentTime() ?? 0),
-      250,
-    );
-    return () => clearInterval(t);
-  }, [playing]);
+  useInterval(
+    () => setNow(player.current?.getCurrentTime() ?? 0),
+    playing ? 250 : null,
+  );
 
   const seek = (ms: number, play = playing) => {
     const r = player.current;
@@ -274,7 +283,7 @@ function Player({
           </span>
         </div>
         <div
-          ref={frame}
+          ref={fitFrame}
           className="relative overflow-hidden border-x border-line bg-page"
           style={{ height: size.height * scale }}
         >

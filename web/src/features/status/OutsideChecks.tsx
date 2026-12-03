@@ -1,7 +1,8 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useIsAdmin } from "../../data/queries";
 import { shellArg } from "../../ui/format";
+import { focusOnMount } from "../../ui/hooks";
 import {
   Act,
   Button,
@@ -271,9 +272,6 @@ function AddOutside({
   const [intervalS, setIntervalS] = useState(60);
   const [down, setDown] = useState<DownSettings>(defaultDown);
   const [advanced, setAdvanced] = useState(false);
-  // The form opens from Check a URL, so its first field takes the focus.
-  const urlField = useRef<HTMLInputElement>(null);
-  useEffect(() => urlField.current?.focus(), []);
   const typed = url.trim();
   return (
     <form
@@ -297,7 +295,8 @@ function AddOutside({
         <label className="flex flex-col gap-1">
           <span className="text-xs text-sec">URL</span>
           <input
-            ref={urlField}
+            // The form opens from Check a URL: the URL takes the focus.
+            ref={focusOnMount}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://status.example.com/"

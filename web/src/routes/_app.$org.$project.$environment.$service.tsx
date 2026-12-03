@@ -4,7 +4,6 @@ import {
   Outlet,
   useMatches,
 } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
 import {
   findService,
   queries,
@@ -17,8 +16,8 @@ import {
   useDropTarget,
 } from "../features/deploy/start";
 import { ServiceBar, ServiceTabs } from "../features/service/ServiceHeader";
-import { rememberProject } from "../shell/location";
 import { RoutePending } from "../shell/Shell";
+import { useResizeObserver } from "../ui/hooks";
 import { Page } from "../ui/kit";
 
 // Service layout: header bar and tabs stay put while tabs swap below.
@@ -56,23 +55,14 @@ function ServiceLayout() {
   const ownLayout =
     tab === "/_app/$org/$project/$environment/$service/variables" ||
     tab === "/_app/$org/$project/$environment/$service/logs";
-  useEffect(() => rememberProject(ref.project), [ref.project]);
   // The header's height as --service-top, so a tab's own sticky bar
   // (Logs' controls) sits right under it however the header wraps.
-  const header = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = header.current;
-    if (!el) return;
-    const root = document.documentElement.style;
-    const observer = new ResizeObserver(() =>
-      root.setProperty("--service-top", `${el.offsetHeight}px`),
-    );
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      root.removeProperty("--service-top");
-    };
-  }, []);
+  const header = useResizeObserver<HTMLDivElement>((el) =>
+    document.documentElement.style.setProperty(
+      "--service-top",
+      `${el.offsetHeight}px`,
+    ),
+  );
   // Each drop opens a fresh Deploy window (hosted by the shell).
   const dragging = useDropTarget(useCanDeploy(ref), (dropped) =>
     openDeploy(ref, { dropped }),

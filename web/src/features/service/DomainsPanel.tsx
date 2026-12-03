@@ -1,5 +1,6 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import { api, body } from "../../api/client";
 import {
   useAction,
@@ -7,8 +8,15 @@ import {
   useRemoveDomain,
 } from "../../data/mutations";
 import { domainNeedsAttention } from "../../data/problems";
-import { listenPort, servicePath, useService } from "../../data/queries";
+import {
+  findService,
+  listenPort,
+  queries,
+  servicePath,
+  useService,
+} from "../../data/queries";
 import type { Domain, ServiceRef } from "../../data/types";
+import { watchQuery } from "../../data/watch";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { ago, isoDay, isWildcard, shellArg } from "../../ui/format";
@@ -69,17 +77,10 @@ export function DomainsPanel({
   const { service, domains } = useService(ref);
   const port = listenPort(service);
   const [added, setAdded] = useState<string | null>(null);
-  // A domain added here whose first DNS check hasn't come back yet.
-  const [checking, setChecking] = useState<string | null>(null);
+  const client = useQueryClient();
   const waiting = domains.filter(
     (d) => domainNeedsAttention(d) || d.verification || d.status === "added",
   );
-  useEffect(() => {
-    const d = checking && domains.find((x) => x.hostname === checking);
-    if (!d || d.status === "added") return;
-    notify(addedNotice(d, ref.service), d.status === "error" ? "fail" : "ok");
-    setChecking(null);
-  }, [checking, domains, ref.service]);
 
   return (
     <SettingsSection
@@ -91,8 +92,24 @@ export function DomainsPanel({
           hasGenerated={domains.some((d) => d.generated)}
           onAdded={(d) => {
             setAdded(d.hostname);
+            // Its first DNS check hasn't come back yet: say so once it has.
             if (d.status === "added" && !d.dns && !d.verification)
-              setChecking(d.hostname);
+              watchQuery(
+                client,
+                queries.overview(ref.project).queryKey,
+                (overview) => {
+                  const now = findService(overview, ref)?.domains.find(
+                    (x) => x.hostname === d.hostname,
+                  );
+                  // Not listed yet, or still checking.
+                  if (!now || now.status === "added") return false;
+                  notify(
+                    addedNotice(now, ref.service),
+                    now.status === "error" ? "fail" : "ok",
+                  );
+                  return true;
+                },
+              );
             else
               notify(
                 addedNotice(d, ref.service),

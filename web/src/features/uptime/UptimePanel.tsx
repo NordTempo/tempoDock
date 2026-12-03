@@ -1,11 +1,12 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { components } from "../../api/schema";
 import { listenPort, useService } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { ago, clock, isWildcard } from "../../ui/format";
+import { focusOnMount } from "../../ui/hooks";
 import {
   Act,
   Button,
@@ -670,9 +671,6 @@ function AddCheck({
 }) {
   const add = useAddUptimeCheck(ref);
   const [url, setUrl] = useState("");
-  // The form opens from Add check, so its first field takes the focus.
-  const urlField = useRef<HTMLInputElement>(null);
-  useEffect(() => urlField.current?.focus(), []);
   const [status, setStatus] = useState("200");
   const [intervalS, setIntervalS] = useState(60);
   const [down, setDown] = useState<DownSettings>(defaultDown);
@@ -722,7 +720,8 @@ function AddCheck({
         <label className={fieldLabel}>
           <span className="text-xs text-sec">URL</span>
           <input
-            ref={urlField}
+            // The form opens from Add check: the URL takes the focus.
+            ref={focusOnMount}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder={`https://${host}/`}

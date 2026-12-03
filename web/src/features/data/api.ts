@@ -8,12 +8,12 @@ import {
   createContext,
   use,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { settling, useAction } from "../../data/action";
+import { useMountEffect } from "../../ui/hooks";
 import type { ChangeBody, CommitOptions, EditActions } from "./ReviewPanel";
 import type {
   DataCancelRequest,
@@ -534,7 +534,8 @@ export function useQueryRunner() {
   const [result, setResult] = useState<QueryRun | null>(null);
   const controller = useRef<AbortController | null>(null);
 
-  useEffect(() => () => controller.current?.abort(), []);
+  // Leaving stops a query still running.
+  useMountEffect(() => () => controller.current?.abort());
 
   const run = useCallback(
     async (sql: string, options: QueryOptions = {}) => {

@@ -1,5 +1,5 @@
-import { Link } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useState } from "react";
+import { Link, useLocation } from "@tanstack/react-router";
+import { type ReactNode, useState } from "react";
 import { api, body } from "../../api/client";
 import type { components } from "../../api/schema";
 import {
@@ -30,6 +30,7 @@ import type {
 } from "../../data/types";
 import { modKey } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
+import { useLinkedTarget } from "../../ui/hooks";
 import { Act, Button, Check, ErrorText } from "../../ui/kit";
 import { SettingsSection } from "../../ui/sections";
 import { ServiceAnalyticsPanel } from "../analytics/ServiceAnalyticsPanel";
@@ -102,10 +103,10 @@ export function SettingsPanel({
   // ?edit=port (a failed release's fix) opens that editor: bring its
   // section into view once. Else the address's #hash (a search result)
   // names the section, which only exists once the page has rendered.
-  useEffect(() => {
-    const id = edit ? sectionOf(edit) : location.hash.slice(1);
-    if (id) document.getElementById(id)?.scrollIntoView();
-  }, [edit]);
+  const hash = useLocation({ select: (l) => l.hash });
+  useLinkedTarget(edit ? sectionOf(edit) : hash, (id) =>
+    document.getElementById(id)?.scrollIntoView(),
+  );
   // One row of settings: its fields edit together in one small form.
   const row = (
     label: string,

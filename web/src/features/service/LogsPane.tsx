@@ -1,12 +1,4 @@
-import {
-  Fragment,
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { Fragment, memo, useCallback, useMemo, useRef, useState } from "react";
 import {
   LOG_CAP,
   type LogStream,
@@ -17,6 +9,12 @@ import { useReleases, useService } from "../../data/queries";
 import type { LogLine, ServiceRef } from "../../data/types";
 import { useShortcuts } from "../../shell/keys";
 import { clockSec, since } from "../../ui/format";
+import {
+  useChanged,
+  useEventListener,
+  useMountEffect,
+  useResizeObserver,
+} from "../../ui/hooks";
 import { CopyButton } from "../../ui/kit";
 import { LogChart } from "./LogChart";
 import { type LogLevel, logLevel, namedLevel } from "./logLevel";
@@ -127,6 +125,10 @@ function matcher(query: string): (text: string) => boolean {
   return (text) => text.toLowerCase().includes(needle);
 }
 
+/** Scrolls the window to the newest line, at the end of the page. */
+const toEnd = () =>
+  window.scrollTo({ top: document.documentElement.scrollHeight });
+
 /** Where the sticky controls end on screen, so a jump lands under them. */
 function stuckBottom(el: HTMLElement | null) {
   if (!el) return 0;
@@ -194,7 +196,7 @@ export function LogsPane({
     {
       key: "f",
       label: "follow",
-      run: () => onFilter({ ...filter, follow: !filter.follow }),
+      run: () => follow(!filter.follow),
     },
     { key: "/", run: () => input.current?.focus() },
   ]);
@@ -217,37 +219,21 @@ export function LogsPane({
     return { shown: out.reverse(), counts };
   }, [stream.lines, filter.level, filter.query, range]);
 
-  // Following keeps the newest line in view.
-  const newest = shown.at(-1)?.line.key;
-  useEffect(() => {
-    if (filter.follow && followable && newest) {
-      window.scrollTo({ top: document.documentElement.scrollHeight });
-    }
-  }, [filter.follow, followable, newest]);
-  // A new range reads from its start.
-  const [from, to] = range ?? [];
-  useEffect(() => {
-    if (from !== undefined) window.scrollTo({ top: 0 });
-  }, [from, to]);
-
   // The stream's newest line when following stopped, to count what came
   // since. The whole stream, not the shown lines, so a filter changed
   // while paused counts nothing. Another source drops the mark: its
   // lines aren't the ones counted from.
   const [mark, setMark] = useState<string | undefined>();
-  const markRef = useRef(stream.lines[0]?.key);
-  markRef.current = stream.lines[0]?.key;
-  useEffect(() => {
-    setMark(filter.follow ? undefined : markRef.current);
-  }, [filter.follow]);
-  useEffect(() => setMark(undefined), [release, filter.build]);
+  if (useChanged(filter.follow))
+    setMark(filter.follow ? undefined : stream.lines[0]?.key);
+  if (useChanged(`${release} ${filter.build}`)) setMark(undefined);
   const markAt = mark ? stream.lines.findIndex((l) => l.key === mark) : -1;
   // A mark the stream no longer keeps means more came than it holds.
   const evicted = mark !== undefined && markAt < 0;
   const fresh = evicted ? stream.lines.length : Math.max(markAt, 0);
 
   // The time range on screen, which the chart outlines.
-  const outline = useCallback(() => {
+  const outline = () => {
     const rows = body.current?.querySelectorAll<HTMLElement>("tr[data-at]");
     if (!rows?.length) return setSeen(null);
     const top = stuckBottom(controls.current);
@@ -257,36 +243,41 @@ export function LogsPane({
     const from = Number(rows[first]?.dataset.at);
     const to = Number(rows[last]?.dataset.at);
     setSeen((was) => (was?.[0] === from && was[1] === to ? was : [from, to]));
-  }, []);
-  // New lines move it too.
-  useEffect(outline, [outline, shown]);
+  };
+  // New lines grow the rows: following keeps the newest in view, and the
+  // outline moves.
+  const rows = useResizeObserver<HTMLTableSectionElement>(() => {
+    if (filter.follow && followable) toEnd();
+    outline();
+  }, body);
+  /** Follows (or pauses); following starts at the newest line. */
+  const follow = (on: boolean) => {
+    onFilter({ ...filter, follow: on });
+    if (on) toEnd();
+  };
 
   // Scrolling decides following: up pauses it, the end resumes it. Only
   // scrolling does: a page that grows under a paused view stays paused.
   // One measure per frame, on scroll only.
-  const latest = useRef({ filter, onFilter, followable });
-  latest.current = { filter, onFilter, followable };
-  useEffect(() => {
-    let frame = 0;
-    const measure = () => {
-      frame = 0;
-      const doc = document.documentElement;
-      const atEnd = window.innerHeight + window.scrollY >= doc.scrollHeight - 4;
-      const { filter, onFilter, followable } = latest.current;
-      if (followable && atEnd !== filter.follow) {
-        onFilter({ ...filter, follow: atEnd });
-      }
-      outline();
-    };
-    const onScroll = () => {
-      frame ||= requestAnimationFrame(measure);
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      cancelAnimationFrame(frame);
-    };
-  }, [outline]);
+  const frame = useRef(0);
+  useEventListener(
+    window,
+    "scroll",
+    () => {
+      frame.current ||= requestAnimationFrame(() => {
+        frame.current = 0;
+        const doc = document.documentElement;
+        const atEnd =
+          window.innerHeight + window.scrollY >= doc.scrollHeight - 4;
+        if (followable && atEnd !== filter.follow) {
+          onFilter({ ...filter, follow: atEnd });
+        }
+        outline();
+      });
+    },
+    { passive: true },
+  );
+  useMountEffect(() => () => cancelAnimationFrame(frame.current));
 
   const jump = (at: number) => {
     const row = [
@@ -491,7 +482,7 @@ export function LogsPane({
             <button
               type="button"
               aria-pressed={filter.follow}
-              onClick={() => onFilter({ ...filter, follow: !filter.follow })}
+              onClick={() => follow(!filter.follow)}
               className="flex items-center gap-1.5 text-xs text-sec hover:text-fg"
             >
               <span className={filter.follow ? "text-ok" : "text-mut"}>●</span>
@@ -505,9 +496,11 @@ export function LogsPane({
               lines={shown}
               seen={seen}
               onJump={jump}
-              onRange={(from, to) =>
-                onFilter({ ...filter, range: [from, to], follow: false })
-              }
+              onRange={(from, to) => {
+                onFilter({ ...filter, range: [from, to], follow: false });
+                // A new range reads from its start.
+                window.scrollTo({ top: 0 });
+              }}
             />
             {shown.length > 0 && (
               <table className="-mx-4 w-[calc(100%+2rem)] table-fixed sm:-mx-7 sm:w-[calc(100%+3.5rem)]">
@@ -544,7 +537,7 @@ export function LogsPane({
           <div role="log" aria-label={`r${release} logs`}>
             <table className="table-fixed font-mono text-xs">
               {cols}
-              <tbody ref={body}>
+              <tbody ref={rows}>
                 {shown.map((row) => (
                   <LogTableRow
                     key={row.line.key}
@@ -566,7 +559,7 @@ export function LogsPane({
         {followable && !filter.follow && shown.length > 0 && (
           <button
             type="button"
-            onClick={() => onFilter({ ...filter, follow: true })}
+            onClick={() => follow(true)}
             className="btn pri sm absolute right-4 -top-12 rounded-full sm:right-7"
           >
             ↓{" "}

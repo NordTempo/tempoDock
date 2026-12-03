@@ -1,4 +1,18 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
+
+/**
+ * Opens the dialog as it appears (a ref callback). React's autoFocus runs
+ * before showModal, which then focuses the first focusable element (the
+ * close button): focus the first field instead.
+ */
+const showModal = (d: HTMLDialogElement | null) => {
+  if (!d || d.open) return;
+  d.showModal();
+  (
+    d.querySelector<HTMLElement>("[autofocus], [data-autofocus]") ??
+    d.querySelector<HTMLElement>("input:not([type=hidden]), select, textarea")
+  )?.focus();
+};
 
 /**
  * A modal window on the native <dialog>: focus trap, Esc to close and the
@@ -24,21 +38,9 @@ export function Dialog({
   bare?: boolean;
   className?: string;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  // React's autoFocus runs before showModal, which then focuses the first
-  // focusable element (the close button). Focus the first field instead.
-  useEffect(() => {
-    const d = ref.current;
-    if (!d || d.open) return;
-    d.showModal();
-    (
-      d.querySelector<HTMLElement>("[autofocus], [data-autofocus]") ??
-      d.querySelector<HTMLElement>("input:not([type=hidden]), select, textarea")
-    )?.focus();
-  }, []);
   return (
     <dialog
-      ref={ref}
+      ref={showModal}
       aria-label={title}
       onClose={onClose}
       onCancel={(e) => {

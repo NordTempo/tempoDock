@@ -4,7 +4,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffectEvent, useRef, useState } from "react";
 import { currentOrg } from "../api/client";
 import { useEventStream } from "../api/events";
 import type { components } from "../api/schema";
@@ -31,6 +31,7 @@ import { storageKey } from "../features/storage/data";
 import { applyUpdateEvent } from "../features/update/data";
 import { applyUptimeEvent } from "../features/uptime/data";
 import { useOrg } from "../shell/location";
+import { useMountEffect } from "../ui/hooks";
 import { refetchedOnSettle } from "./action";
 import { recordLiveEvent } from "./feed";
 import { setLiveStatus, useLiveAttempt } from "./liveStatus";
@@ -1164,7 +1165,7 @@ function useLineStream<T>(
   });
   const frame = useRef(0);
 
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useMountEffect(() => () => cancelAnimationFrame(frame.current));
 
   const flush = () => {
     frame.current = 0;

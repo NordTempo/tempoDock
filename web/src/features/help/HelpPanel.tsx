@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useRef, useState } from "react";
 import { useSeesPlatform } from "../../data/queries";
 import {
   isTyping,
@@ -9,6 +9,7 @@ import {
   useLegend,
 } from "../../shell/keys";
 import { useCurrentContext, useOrg } from "../../shell/location";
+import { useMountEffect, useRestoreFocus } from "../../ui/hooks";
 import { closeHelp, type HelpState, openHelp } from "./open";
 import { matchTopics } from "./search";
 import { fillCli, helpLink, TopicBody, TopicList, topicItem } from "./Topic";
@@ -34,14 +35,8 @@ export default function HelpPanel({ pick }: { pick: HelpState["pick"] }) {
   const operator = useSeesPlatform();
 
   // Focus moves into the panel and back to where it was when it closes.
-  const [previous] = useState(() => document.activeElement);
-  useEffect(() => {
-    panel.current?.focus();
-    return () => {
-      if (previous instanceof HTMLElement && previous.isConnected)
-        previous.focus();
-    };
-  }, [previous]);
+  useRestoreFocus();
+  useMountEffect(() => panel.current?.focus());
 
   // Esc closes, unless a dialog takes it or it cancels a field on the page.
   useKeydown((event) => {

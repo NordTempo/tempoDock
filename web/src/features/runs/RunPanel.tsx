@@ -1,6 +1,6 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useState } from "react";
 import {
   useCanDeploy,
   useDeployBlock,
@@ -391,15 +391,16 @@ function RunDetail({
   );
 }
 
+/** A ref callback: scrolled to its end when it appears. */
+const scrollToEnd = (el: HTMLElement | null) => {
+  if (el) el.scrollTop = el.scrollHeight;
+};
+
 /** A run's output tail, scrolled to its end: the last lines matter most. */
 export function Output({ text }: { text: string }) {
-  const pre = useRef<HTMLPreElement>(null);
-  useLayoutEffect(() => {
-    if (pre.current) pre.current.scrollTop = pre.current.scrollHeight;
-  }, []);
   return (
     <pre
-      ref={pre}
+      ref={scrollToEnd}
       className="max-h-96 overflow-auto rounded-ctl border border-line bg-side px-3 py-2.5 font-mono text-xs whitespace-pre-wrap wrap-anywhere text-sec"
     >
       {text}

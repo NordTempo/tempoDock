@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { api, body } from "../../api/client";
 import { useAction } from "../../data/mutations";
 import { keys } from "../../data/queries";
 import type { Environment } from "../../data/types";
 import { bytes, since } from "../../ui/format";
+import { focusOnMount } from "../../ui/hooks";
 import { Act, Button, ErrorText, StateText } from "../../ui/kit";
 
 // Sleeping environments (ADR 0070, mock A): an asleep environment's
@@ -144,8 +145,6 @@ export function SleepForm({
 }) {
   const set = useSetSleep();
   // Opened from the menu: the choice is the first thing to make.
-  const select = useRef<HTMLSelectElement>(null);
-  useEffect(() => select.current?.focus(), []);
   const ref = { project: environment.project, environment: environment.name };
   const current = environment.sleep?.after_minutes ?? 0;
   const [pick, setPick] = useState(
@@ -169,7 +168,7 @@ export function SleepForm({
       <label htmlFor={`sleep-${environment.id}`}>Sleep after</label>
       <select
         id={`sleep-${environment.id}`}
-        ref={select}
+        ref={focusOnMount}
         value={pick}
         onChange={(e) => setPick(e.target.value)}
         className="field py-[3px] font-mono text-xs"
