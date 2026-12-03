@@ -50,7 +50,9 @@ read_by_go() {
 			grep -oE '"\.\.", ("\.\.", )*"[^"]+"(, "[^"]+")*' "$f" | sed 's/", "/\//g' | tr -d '"'
 		} | while read -r rel; do
 			p=$(realpath -m --relative-to="$root" "$d/$rel")
-			case "$p" in ../*) continue ;; esac
+			# Outside the repo, or the repo root itself: a test that walks
+			# the whole tree (httpkit's scan of Go files) reads no one file.
+			case "$p" in ../* | .) continue ;; esac
 			git ls-files "$p" | head -n 1
 		done
 	done | sort -u
