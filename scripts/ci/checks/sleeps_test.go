@@ -106,19 +106,45 @@ func inBubble(stack []ast.Node) bool {
 	return false
 }
 
-// inLoop reports whether the node at the top of stack is in a for loop
-// of its own function: a poll that checks its condition again after each
-// sleep, up to a deadline, the way eventually does.
+// inLoop reports whether the node at the top of stack is in a loop of
+// its own function that polls: one with a condition, or one that can
+// leave early (a break or return), so it checks something again after
+// each sleep, up to a deadline, the way eventually does. A loop that only
+// repeats a fixed wait isn't one.
 func inLoop(stack []ast.Node) bool {
 	for i := len(stack) - 1; i >= 0; i-- {
-		switch stack[i].(type) {
-		case *ast.ForStmt, *ast.RangeStmt:
-			return true
+		switch n := stack[i].(type) {
+		case *ast.ForStmt:
+			if n.Cond != nil || exits(n.Body) {
+				return true
+			}
+		case *ast.RangeStmt:
+			if exits(n.Body) {
+				return true
+			}
 		case *ast.FuncLit, *ast.FuncDecl:
 			return false
 		}
 	}
 	return false
+}
+
+// exits reports whether body has a break or return of its own (not in a
+// nested function literal).
+func exits(body *ast.BlockStmt) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ReturnStmt:
+			found = true
+		case *ast.BranchStmt:
+			found = found || n.Tok == token.BREAK
+		}
+		return !found
+	})
+	return found
 }
 
 // isCall reports whether n is a call of pkg.name.
