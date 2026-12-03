@@ -1169,7 +1169,11 @@ function useLineStream<T>(
   });
   const frame = useRef(0);
 
-  useMountEffect(() => () => cancelAnimationFrame(frame.current));
+  // Cleared too: a frame cancelled but still marked would block the next.
+  useMountEffect(() => () => {
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+  });
 
   const flush = () => {
     frame.current = 0;

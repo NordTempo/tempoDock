@@ -256,9 +256,16 @@ export function LogsPane({
   // outline moves: on every change of the shown lines (the marker below,
   // a new element each time, also when the height stays) and on any
   // change of the pane's size (the chart above the lines, the window).
-  const settle = useEffectEvent(() => {
+  // In the next frame, once per frame: after the router's own scroll
+  // reset on arrival, which would otherwise read as scrolling up.
+  const settled = useRef(0);
+  const settleNow = useEffectEvent(() => {
+    settled.current = 0;
     if (filter.follow && followable) toEnd();
     outline();
+  });
+  const settle = useEffectEvent(() => {
+    settled.current ||= requestAnimationFrame(() => settleNow());
   });
   const pane = useResizeObserver<HTMLDivElement>(settle, body);
   const [shownAt, setShownAt] = useState(0);
@@ -293,7 +300,13 @@ export function LogsPane({
     },
     { passive: true },
   );
-  useMountEffect(() => () => cancelAnimationFrame(frame.current));
+  // Cleared too: a frame cancelled but still marked would block the next.
+  useMountEffect(() => () => {
+    cancelAnimationFrame(frame.current);
+    cancelAnimationFrame(settled.current);
+    frame.current = 0;
+    settled.current = 0;
+  });
 
   const jump = (at: number) => {
     const row = [

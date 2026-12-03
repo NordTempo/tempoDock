@@ -311,6 +311,7 @@ function FolderDeploy({
     return () => {
       abort.current?.abort();
       cancelAnimationFrame(frame.current);
+      frame.current = 0;
     };
   });
 

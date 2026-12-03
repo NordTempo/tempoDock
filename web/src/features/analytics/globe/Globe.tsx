@@ -134,7 +134,12 @@ export default function Globe({
   };
   // Redraw after every render: the data, the highlight or the size changed.
   useEffect(later);
-  useMountEffect(() => () => cancelAnimationFrame(queued.current));
+  // Cleared too: a frame cancelled but still marked would block the next
+  // (StrictMode mounts twice in development).
+  useMountEffect(() => () => {
+    cancelAnimationFrame(queued.current);
+    queued.current = 0;
+  });
 
   // The canvas is as wide as its column, up to 560px.
   const column = useResizeObserver<HTMLDivElement>((el) =>
