@@ -99,7 +99,7 @@ internal/data/         database engines for the panel (data/pg), one connection
                        cache for all of them (data/conncache)
 internal/httpkit/      HTTP plumbing for the API; mcpkit the same for MCP
 internal/analytics/    Dock Analytics' events, store interface and client;
-                       standard library only (make analytics-deps)
+                       standard library only (depguard)
 internal/registry/     the platform image registry next to the control plane;
                        gateway/ its storage gateway in front of a bucket (ADR 0084)
 internal/s3/           the small S3 client behind the registry and backups

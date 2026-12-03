@@ -55,14 +55,12 @@ test-caddy:
 lint-caddy:
 	cd cmd/dock-caddy && golangci-lint run ./... && go vet ./...
 
-## analytics-deps: fail if cmd/dock links DuckDB or CGO code, or if
-## internal/analytics (which dock links) imports anything outside the
-## standard library (ADR 0037). CI runs it.
+## analytics-deps: fail if cmd/dock links DuckDB or CGO code (ADR 0037).
+## CI runs it. depguard (make lint) keeps internal/analytics, which dock
+## and the analytics store's module both link, to the standard library.
 analytics-deps:
 	@deps="$$(CGO_ENABLED=0 go list -deps ./cmd/dock)" || exit 1; \
 	if printf '%s\n' "$$deps" | grep -qi duckdb; then echo "cmd/dock links DuckDB (ADR 0037)" >&2; exit 1; fi; \
-	bad="$$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./internal/analytics | grep -v '^github.com/NordTempo/tempoDock/internal/analytics$$')"; \
-	if [ -n "$$bad" ]; then printf 'internal/analytics imports more than the standard library:\n%s\n' "$$bad" >&2; exit 1; fi; \
 	echo "analytics-deps: ok, dock links no DuckDB"
 
 ## release-local: every release artifact into dist/ without publishing
