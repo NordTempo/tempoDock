@@ -373,7 +373,7 @@ func TestEndedMoveIsNotDrivenAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.c.startMove(row.ID)
+	p.c.startMove(row.ID, func() {})
 	eventually(t, "the second driver to end", idle)
 	if m, err := p.c.EnvironmentMoveStatus(p.ctx, testSystem, staging); err != nil || m.Status != apitypes.MoveFailed {
 		t.Fatalf("move after a second driver = %+v, %v", m, err)
@@ -986,5 +986,88 @@ func TestDeleteEnvironmentClosesItsForwards(t *testing.T) {
 	used, err := p.store.ListUsedHostPorts(p.ctx, p.ids["homelab"])
 	if err != nil || slices.Contains(used, int64(fwd)) {
 		t.Errorf("ports used on homelab = %v, %v; want %d free", used, err, fwd)
+	}
+}
+
+// A release that goes live between a move's pre-flight and its start (a
+// deploy quicker than the volumes' measuring) refuses the move, which a
+// drain tries again: the move would start the release it read, which
+// no longer serves, on the target, next to the one that does on the
+// source. Found by TestPropertyMovesAndDrains.
+func TestMoveRefusesAReleaseThatWentLiveMeanwhile(t *testing.T) {
+	p, lab, db, _, _ := movePool(t)
+	var once sync.Once
+	lab.OnJob(func(spec node.JobSpec) (node.JobResult, error) {
+		if spec.Script != moveSizeScript {
+			return node.JobResult{}, fake.ErrDefault
+		}
+		once.Do(func() { p.deploy(db, "postgres:17.1") })
+		return node.JobResult{Output: "dock-move: kib 4\n"}, nil
+	})
+	_, err := p.c.MoveEnvironment(p.ctx, testSystem, db.Env(), apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")})
+	wantCode(t, "a move whose database went live again meanwhile", err, apitypes.CodeConflict)
+	if !isBusy(err) {
+		t.Errorf("a drain pauses on %v instead of trying again", err)
+	}
+	if s := p.server("shop", "staging"); s != "homelab" {
+		t.Fatalf("staging is on %s", s)
+	}
+	if got := envContainers(lab, p.ctr(db, 0)[:len(p.ctr(db, 0))-1]); !slices.Equal(got, []string{p.ctr(db, 2)}) {
+		t.Errorf("db runs %v on homelab", got)
+	}
+}
+
+// holdMoveAt starts moving staging to cp and holds the move before step
+// until the returned func is called (or the test ends).
+func holdMoveAt(p *pool, step apitypes.MoveStep) (release func()) {
+	p.t.Helper()
+	at, gate := make(chan struct{}), make(chan struct{})
+	var once, closed sync.Once
+	release = func() { closed.Do(func() { close(gate) }) }
+	p.t.Cleanup(release)
+	p.c.moves.hook = func(_ int64, s apitypes.MoveStep) {
+		if s == step {
+			once.Do(func() { close(at); <-gate })
+		}
+	}
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
+		p.t.Fatal(err)
+	}
+	<-at
+	return release
+}
+
+// A backup, snapshot or restore looks for a move, then claims its
+// service: the move holds its services' claims while it runs, so one
+// that looked just before the move began can't claim them after. Found
+// by TestPropertyMovesAndDrains.
+func TestMoveHoldsItsServicesClaims(t *testing.T) {
+	p, _, db, _, _ := movePool(t)
+	release := holdMoveAt(p, apitypes.MoveSync)
+	id := p.serviceID(db)
+	if p.c.claimService(id) {
+		t.Fatal("a backup claimed a service while it moves")
+	}
+	release()
+	if m := p.waitMove(EnvRef{"shop", "staging"}); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("move = %+v", m)
+	}
+	eventually(t, "the move to free its services", func() bool { return p.c.claimService(id) })
+	p.c.releaseService(id)
+}
+
+// Stopping a service waits for its environment's move, which stops and
+// starts it as it was when the move began. Found by
+// TestPropertyMovesAndDrains: the move started the stopped service on
+// the target.
+func TestStopWaitsForAMove(t *testing.T) {
+	p, _, _, web, _ := movePool(t)
+	release := holdMoveAt(p, apitypes.MoveSync)
+	_, err := p.c.StopService(p.ctx, testSystem, web)
+	wantCode(t, "a stop during a move", err, apitypes.CodeConflict)
+	release()
+	p.waitMove(EnvRef{"shop", "staging"})
+	if _, err := p.c.StopService(p.ctx, testSystem, web); err != nil {
+		t.Fatalf("stop after the move: %v", err)
 	}
 }

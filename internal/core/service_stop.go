@@ -46,6 +46,13 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 		if r, err := q.GetInFlightRelease(ctx, ss.svc.ID); err == nil {
 			return deployInProgress(ss, r)
 		}
+		// A move stops and starts the service itself, as it was when the
+		// move began (beginMove checks again in its own transaction).
+		if _, err := q.GetOpenEnvironmentMove(ctx, ss.env.ID); err == nil {
+			return conflict("%s is moving to another server; stop it once the move ends (`dock env move %s --status`)", ss.envScope, ss.env.Name)
+		} else if !store.IsNotFound(err) {
+			return err
+		}
 		svc, err := q.GetService(ctx, ss.svc.ID)
 		if err != nil {
 			return err

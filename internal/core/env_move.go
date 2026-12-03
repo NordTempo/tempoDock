@@ -238,6 +238,15 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 	if _, err := c.checkMove(ctx, es, from, to, src, dst, svcs); err != nil {
 		return apitypes.EnvironmentMove{}, err
 	}
+	// Backups, snapshots and restores look for a move, then claim their
+	// service: one that looked just before this move is recorded would
+	// write the volumes while it copies them. The move holds the claims
+	// until its driver returns (startMove), so such a one finds them
+	// taken; once it returns, the open move row refuses them.
+	release, err := c.claimMoving(svcs)
+	if err != nil {
+		return apitypes.EnvironmentMove{}, err
+	}
 
 	var row store.EnvironmentMove
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
@@ -263,6 +272,12 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 			if r, err := q.GetInFlightRelease(ctx, s.ss.svc.ID); err == nil {
 				return deployInProgress(s.ss, r)
 			}
+			// And one that started and finished since, or a stop: the
+			// move would start a release that no longer serves, next to
+			// the one that does.
+			if err := unchangedSince(ctx, q, s); err != nil {
+				return err
+			}
 			var relID *int64
 			var port int64
 			if s.rel != nil {
@@ -283,6 +298,7 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 		return nil
 	})
 	if err != nil {
+		release()
 		return apitypes.EnvironmentMove{}, err
 	}
 	a := o.actor
@@ -291,12 +307,52 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 	}
 	c.audit(ctx, a, "environment.move", &es.project, &es.env, es.String(), "moving to another server")
 	out, err := c.toMove(ctx, es, row)
-	if err != nil {
-		return out, err
+	if err == nil {
+		c.publishMove(es, out)
 	}
-	c.publishMove(es, out)
-	c.startMove(row.ID)
-	return out, nil
+	c.startMove(row.ID, release)
+	return out, err
+}
+
+// claimMoving claims a move's services (claimService) or none, busy if
+// a backup, snapshot or restore holds one. release ends the claims.
+func (c *Core) claimMoving(svcs []movingService) (release func(), err error) {
+	var claimed []int64
+	release = func() {
+		for _, id := range claimed {
+			c.releaseService(id)
+		}
+	}
+	for _, s := range svcs {
+		if !c.claimService(s.ss.svc.ID) {
+			release()
+			return nil, busy("a backup, snapshot or restore of %s is running, or the backups are moving; move the environment once that finishes", s.ss)
+		}
+		claimed = append(claimed, s.ss.svc.ID)
+	}
+	return release, nil
+}
+
+// unchangedSince refuses a move whose service s changed since
+// moveServices read it: another release went live, or it was stopped
+// or started.
+func unchangedSince(ctx context.Context, q *store.Queries, s movingService) error {
+	svc, err := q.GetService(ctx, s.ss.svc.ID)
+	if err != nil {
+		return err
+	}
+	active, err := q.GetActiveRelease(ctx, s.ss.svc.ID)
+	if err != nil && !store.IsNotFound(err) {
+		return err
+	}
+	was := int64(0)
+	if s.rel != nil {
+		was = s.rel.ID
+	}
+	if active.ID != was || (svc.StoppedAt == nil) != (s.ss.svc.StoppedAt == nil) {
+		return busy("%s changed while the move was being checked; move the environment again", s.ss)
+	}
+	return nil
 }
 
 // preflightMove is the part of a move's pre-flight that needs no job:
@@ -529,11 +585,13 @@ func (c *Core) imageReaches(ctx context.Context, rel *store.Release, rt node.Run
 }
 
 // startMove drives a move in the background unless a goroutine does
-// already.
-func (c *Core) startMove(id int64) {
+// already, and calls release once it stops driving it (at once if
+// another goroutine drives it).
+func (c *Core) startMove(id int64, release func()) {
 	c.moves.mu.Lock()
 	if c.moves.driving[id] {
 		c.moves.mu.Unlock()
+		release()
 		return
 	}
 	c.moves.driving[id] = true
@@ -544,6 +602,7 @@ func (c *Core) startMove(id int64) {
 			delete(c.moves.driving, id)
 			c.moves.mu.Unlock()
 		}()
+		defer release()
 		// A move copies volumes and holds requests: no image scan runs
 		// next to it (ADR 0074).
 		c.scanBusy()
@@ -589,7 +648,7 @@ func (c *Core) resumeMoves(ctx context.Context, restarted bool) {
 				continue
 			}
 		}
-		c.startMove(m.ID)
+		c.startMove(m.ID, func() {})
 	}
 	if restarted {
 		c.moves.mu.Lock()
