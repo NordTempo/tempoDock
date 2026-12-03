@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -17,6 +18,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // movePool is labPool with the control plane taking non-production too,
@@ -987,6 +989,31 @@ func TestDeleteEnvironmentClosesItsForwards(t *testing.T) {
 	used, err := p.store.ListUsedHostPorts(p.ctx, p.ids["homelab"])
 	if err != nil || slices.Contains(used, int64(fwd)) {
 		t.Errorf("ports used on homelab = %v, %v; want %d free", used, err, fwd)
+	}
+}
+
+// A move frees the host ports its services' retired releases hold on the
+// source: the source's sweep counts only the environments still there,
+// so after the move nothing else would. Found by TestPropertyMovesAndDrains.
+func TestMoveFreesRetiredPorts(t *testing.T) {
+	p, lab, _, web, _ := movePool(t)
+	// Release 1's container fails to stop once release 2 is live: it
+	// keeps its port until a sweep sees the container gone.
+	lab.FailStop(errors.New("daemon busy"))
+	p.deploy(web, "app:2")
+	lab.FailStop(nil)
+	old, err := p.store.GetReleaseByNumber(p.ctx, store.GetReleaseByNumberParams{ServiceID: p.serviceID(web), Number: 1})
+	if err != nil || old.Status != string(apitypes.ReleaseSuperseded) || old.HostPort == 0 {
+		t.Fatalf("release 1 = %s holding port %d (%v); want superseded with its port", old.Status, old.HostPort, err)
+	}
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
+		t.Fatal(err)
+	}
+	if m := p.waitMove(EnvRef{"shop", "staging"}); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("move = %+v", m)
+	}
+	if old, err = p.store.GetRelease(p.ctx, old.ID); err != nil || old.HostPort != 0 {
+		t.Errorf("release 1 still holds port %d after the move (%v)", old.HostPort, err)
 	}
 }
 

@@ -1383,6 +1383,31 @@ func serviceIDs(svcs []movingService) []int64 {
 	return ids
 }
 
+// freeRetiredPorts frees the host ports of svcs' failed and superseded
+// releases on server, in q's transaction.
+func freeRetiredPorts(ctx context.Context, q *store.Queries, server int64, svcs []movingService) error {
+	ids, err := q.ListRetiredPortHolders(ctx, server)
+	if err != nil {
+		return err
+	}
+	moving := map[int64]bool{}
+	for _, s := range svcs {
+		moving[s.ss.svc.ID] = true
+	}
+	for _, id := range ids {
+		rel, err := q.GetRelease(ctx, id)
+		if err != nil {
+			return err
+		}
+		if moving[rel.ServiceID] {
+			if err := q.ClearReleaseHostPort(ctx, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // moveSwitch points the environment at the target in one transaction:
 // the environment's server, each active release's container and host
 // port there, the project's placement for the kind, Dock's Cloudflare
@@ -1406,6 +1431,13 @@ func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentM
 	holdPorts := c.holdPorts(m.FromServerID)
 	var retargeted []string
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
+		// The ports the services' retired releases still hold on the
+		// source (a removal a restart cut short, before its sweep) are
+		// numbers there, not on the target: no sweep of the source
+		// counts them once the environment is gone from it.
+		if err := freeRetiredPorts(ctx, q, m.FromServerID, svcs); err != nil {
+			return err
+		}
 		if err := q.SetEnvironmentServer(ctx, store.SetEnvironmentServerParams{ServerID: m.ToServerID, ID: es.env.ID}); err != nil {
 			return err
 		}
