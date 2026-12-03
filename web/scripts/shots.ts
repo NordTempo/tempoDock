@@ -41,7 +41,8 @@ const usage = `node web/scripts/shots.ts [flags] [route ...]
 Screenshots of each route at desktop (1440x900) and phone (390x844) width,
 dark mode, into --out as <route>.desktop.png and <route>.phone.png.
 
-  --out DIR         where the images go (default .data/shots, emptied first)
+  --out DIR         where the images go (default .data/shots; older shots
+                    there are removed first)
   --ui dev|built    dev: Vite serves web/src (default); built: the UI in
                     web/dist, embedded at build (run make web first)
   --param k=v       a route parameter: org, project, environment, service
@@ -111,9 +112,14 @@ const viewports = [
 ].filter((v) => !flags.only || v.name === flags.only);
 if (viewports.length === 0) fail("--only is desktop or phone");
 
-// Emptied first, so a run that fails early leaves no older shots behind.
-rmSync(flags.out, { recursive: true, force: true });
+// Older shots go first, so a run that fails early leaves none behind.
+// Only this script's own files: --out may be any directory.
 mkdirSync(flags.out, { recursive: true });
+for (const f of readdirSync(flags.out)) {
+  if (/\.(desktop|phone)\.png$|^flow\.webm$/.test(f)) {
+    rmSync(join(flags.out, f));
+  }
+}
 
 // Everything this run started, stopped on exit by process group; once
 // exiting, their deaths are expected.

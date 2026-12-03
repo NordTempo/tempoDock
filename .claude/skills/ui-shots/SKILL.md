@@ -24,7 +24,7 @@ node web/scripts/shots.ts '/$org/$project/$environment/$service/shell' '/console
 ```
 
 - Each route is shot at desktop and phone width into `.data/shots/`
-  (`<route>.desktop.png`, `<route>.phone.png`; emptied each run). Look at
+  (`<route>.desktop.png`, `<route>.phone.png`; older shots are removed each run). Look at
   them (Read the PNGs) before you attach them: you are the first reviewer.
 - `$org/$project/$environment/$service` become the seed's `acme/shop/production/web`;
   `--param service=db` picks another (shop has web, api, worker, db, cache).
