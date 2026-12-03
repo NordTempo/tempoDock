@@ -1,15 +1,33 @@
-# Tempo Dock
+<p align="center">
+  <img src="site/public/favicon.svg" alt="Tempo Dock" width="96">
+</p>
 
-Deploy your apps to servers you own. One binary, `dock`, is the CLI, the
-web UI and the server. Built for you and your teams, and safe to hand to
-agents.
+<h1 align="center">Tempo Dock</h1>
 
-[Try the demo](https://demo.nordtempo.com) ·
-[Docs](https://dock.nordtempo.com/docs) ·
-[Install](https://dock.nordtempo.com/docs/install) ·
-[dock.nordtempo.com](https://dock.nordtempo.com)
+<p align="center">
+  <strong>Deploy your apps to servers you own.</strong><br>
+  One binary, <code>dock</code>, is the CLI, the web UI and the server.
+  Built for you and your teams, and safe to hand to agents.
+</p>
 
-![The projects page: what needs you, every service in every environment, recent deploys](https://dock.nordtempo.com/readme/overview.jpg)
+<p align="center">
+  <a href="https://demo.nordtempo.com">Demo</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#what-you-get">Features</a> ·
+  <a href="https://dock.nordtempo.com/docs">Docs</a> ·
+  <a href="https://dock.nordtempo.com">Website</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/NordTempo/tempoDock/releases"><img src="https://img.shields.io/github/v/release/NordTempo/tempoDock" alt="Latest release"></a>
+  <a href="https://github.com/NordTempo/tempoDock/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/NordTempo/tempoDock/ci.yml?branch=main&label=ci" alt="CI status"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/NordTempo/tempoDock" alt="Go version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/NordTempo/tempoDock" alt="License"></a>
+</p>
+
+<p align="center">
+  <img src="https://dock.nordtempo.com/readme/overview.jpg" alt="The projects page: what needs you, every service in every environment, recent deploys" width="100%">
+</p>
 
 ## Install
 
