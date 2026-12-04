@@ -368,6 +368,32 @@ func TestRestoreRefusesWhileAMoveIsOpen(t *testing.T) {
 	}
 }
 
+// A restore into a new service that gets its claim while a move waits
+// for a server (the move hands its claims back then) is refused before it
+// makes the new service, and leaves the claim free. Found in review.
+func TestRestoreClaimRefusesAWaitingMove(t *testing.T) {
+	p, _, db, _, _ := movePool(t)
+	release := holdMoveAt(p, apitypes.MoveCopy)
+	defer release()
+	ss, err := p.c.scopeOf(p.ctx, p.serviceID(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := p.store.GetOpenEnvironmentMove(p.ctx, ss.env.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.c.releaseMoving(m.ID) // as its driver does when it waits for a server
+	err = p.c.claimRestore(p.ctx, ss, errors.New("claimed"))
+	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(fmt.Sprint(err), "is moving") {
+		t.Fatalf("claimRestore during a move = %v", err)
+	}
+	if !p.c.claimService(ss.svc.ID) {
+		t.Fatal("the refused restore kept the claim")
+	}
+	p.c.releaseService(ss.svc.ID)
+}
+
 // A move that rolled back stays rolled back when its driver is started
 // once more: a resume lists the open moves and may get to one only after
 // it ended.

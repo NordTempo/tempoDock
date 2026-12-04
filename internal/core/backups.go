@@ -110,6 +110,22 @@ func (c *Core) claimService(serviceID int64) bool {
 	return true
 }
 
+// claimRestore claims ss for a restore into a new service, or returns
+// busy, and refuses while ss's environment moves, before the new service
+// is made. The caller's notMoving before it isn't enough: a move hands
+// its claims back while it waits for a server, and lockForRestore would
+// refuse only once the new service exists.
+func (c *Core) claimRestore(ctx context.Context, ss svcScope, busy error) error {
+	if !c.claimService(ss.svc.ID) {
+		return busy
+	}
+	if err := c.notMoving(ctx, ss.envScope, "restore"); err != nil {
+		c.releaseService(ss.svc.ID)
+		return err
+	}
+	return nil
+}
+
 // claimServiceWait claims a service like claimService, waiting for the
 // claim holding it to be released until ctx ends (false). Releases wake
 // it; nothing polls.
