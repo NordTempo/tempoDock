@@ -23,7 +23,9 @@ changes in a single-page app carry nothing.
 **The spool says which server.** The control plane forwards each
 server's spool to the store under the source `server:<id>`
 (`analytics.ServerSource`); the store stamps every event it writes with
-that server (`Event.Server`), never one a writer sends. Both are new
+that server (`Event.Server`, `analytics.AnsweredBy`), never one a writer
+sends. The bench's seed is the one exception: it has no spool, so its
+events say their own server; any other source's events get none. Both are new
 `events` columns, `server_id` and `first_byte`, added on start with 0
 for earlier events. The server is the one whose Caddy took the request,
 the one the visitor's connection reached.
@@ -38,7 +40,8 @@ over a year of 1M events on the perf machine, inside the 200 ms budget
 
 **Servers are placed by their public address.** The control plane asks
 the store's location database (`/v1/locate`) where each server's public
-addresses are, once per address per run. A server without one (behind a
+addresses are, once per address while a server has it, and only for the
+servers that answered the site. A server without one (behind a
 tunnel) has no place and draws no lines; it is still listed.
 
 **Names stay with operators.** As elsewhere, an organization doesn't see
@@ -58,6 +61,11 @@ number: Dock can't know what a server there would answer in.
 
 - Visits counted before this have no server or wait: the layer fills in
   as page loads arrive.
+- These are the first columns added to `events`, so a store binary older
+  than this can't append to a database this one opened. Dock doesn't
+  downgrade (ADR 0028), but a failed update's rollback could run the old
+  store on it: its writes then fail and events wait in each server's
+  spool (256 MB each) until the next update starts this store again.
 - The script grows by one field on the first page view (1.3 KB gzipped).
 - A server's place is where its address's network is registered, which
   for some hosting providers is their head office, not the data centre.

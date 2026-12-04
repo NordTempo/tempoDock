@@ -71,8 +71,10 @@ const useServers = (
   site: string,
   range: StatsRange,
   filters: readonly Filter[],
+  enabled: boolean,
 ) =>
   useQuery({
+    enabled,
     queryKey: [
       "analytics",
       "servers",
@@ -132,12 +134,20 @@ export function GlobeView({
     250,
   );
   const places = usePlaces(project, site, range, filters);
-  const servers = useServers(project, site, range, filters);
-  const error = countries.error ?? places.error ?? servers.error;
+  // Only Servers draws them; the other modes don't wait on or fail with them.
+  const servers = useServers(project, site, range, filters, mode === "servers");
+  const error =
+    countries.error ??
+    places.error ??
+    (mode === "servers" ? servers.error : null);
   // While a new range loads, the map keeps the last one's cities; they
   // aren't the new range's, so clicking one doesn't filter.
   const pickPlace = (p: Place) => {
-    if (places.isPlaceholderData || servers.isPlaceholderData) return;
+    if (
+      places.isPlaceholderData ||
+      (mode === "servers" && servers.isPlaceholderData)
+    )
+      return;
     onPick("city", { value: p.city, visitors: p.visitors, count: p.visitors });
   };
   const list =

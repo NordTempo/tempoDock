@@ -14,7 +14,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -349,7 +348,7 @@ func (s *Store) write(ctx context.Context, source string, position uint64, event
 			return err
 		}
 		if len(regular) > 0 {
-			if err := s.append(c, regular, locate, analytics.SourceServer(source)); err != nil {
+			if err := s.append(c, regular, locate, source); err != nil {
 				return err
 			}
 			var err error
@@ -429,9 +428,9 @@ func (s *Store) Cursor(ctx context.Context, source string) (uint64, error) {
 }
 
 // append writes events with DuckDB's appender, in the open transaction on
-// c, assigning sessions and locations, and server, the server they came
-// through, when the source names one (else the events' own, a seed's).
-func (s *Store) append(c driver.Conn, events []analytics.Event, locate Locator, server int64) error {
+// c, assigning sessions and locations, and the server they came through
+// (analytics.AnsweredBy the source they are from).
+func (s *Store) append(c driver.Conn, events []analytics.Event, locate Locator, from string) error {
 	a, err := duckdb.NewAppenderFromConn(c, "", "events")
 	if err != nil {
 		return err
@@ -450,7 +449,7 @@ func (s *Store) append(c driver.Conn, events []analytics.Event, locate Locator, 
 			e.Visitor, m.session, loc.Country, loc.Region, loc.City,
 			e.Browser, e.BrowserVersion, e.OS, e.OSVersion, e.Device, e.ScreenW, e.ScreenH, e.Language, e.Props,
 			m.entry, m.engaged, uint32(min(m.grew, 1<<31)), time.UnixMilli(m.start).UTC(),
-			uint32(cmp.Or(server, e.Server)), e.FirstByte)
+			uint32(analytics.AnsweredBy(from, *e)), e.FirstByte)
 		if err != nil {
 			_ = a.Close()
 			return err

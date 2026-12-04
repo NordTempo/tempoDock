@@ -470,9 +470,8 @@ func (s *Store) write(w http.ResponseWriter, r *http.Request) {
 	}
 	s.cursors[source] = pos
 	var res analytics.WriteResult
-	server := analytics.SourceServer(source)
 	for _, e := range batch {
-		e.Server = cmp.Or(server, e.Server)
+		e.Server = analytics.AnsweredBy(source, e)
 		switch {
 		case e.Kind == analytics.KindError && e.Error != nil:
 			s.errs = append(s.errs, e)

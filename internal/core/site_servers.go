@@ -49,7 +49,14 @@ func (c *Core) SiteServers(ctx context.Context, a Actor, project, name string, q
 	for _, srv := range servers {
 		byID[srv.ID] = srv
 	}
-	where := c.locateServers(ctx, cl, servers)
+	// Only the servers that answered are placed: the rest aren't shown.
+	answered := make([]store.Server, 0, len(res.Servers))
+	for _, l := range res.Servers {
+		if srv, ok := byID[l.Server]; ok {
+			answered = append(answered, srv)
+		}
+	}
+	where := c.locateServers(ctx, cl, answered)
 	out := apitypes.SiteServers{Routes: make([]apitypes.Route, len(res.Routes)), Servers: make([]apitypes.SiteServer, 0, len(res.Servers))}
 	for i, r := range res.Routes {
 		out.Routes[i] = apitypes.Route{Country: r.Country, Region: r.Region, City: r.City, Lat: r.Lat, Lon: r.Lon,
@@ -105,7 +112,7 @@ func (c *Core) locateServers(ctx context.Context, cl *analytics.Client, servers 
 	}
 	c.analytics.mu.Lock()
 	defer c.analytics.mu.Unlock()
-	// Only the servers' addresses now: one a server no longer has goes.
+	// Only the asked servers' addresses now: one no server here has goes.
 	kept := make(map[string]analytics.Located, len(c.analytics.located)+len(asked))
 	for _, list := range ips {
 		for _, ip := range list {

@@ -58,7 +58,7 @@ func Seed(ctx context.Context, w Writer, opts SeedOptions) (int, error) {
 			return nil
 		}
 		pos++
-		n, err := w.Write(ctx, "seed", pos, batch)
+		n, err := w.Write(ctx, analytics.SeedSource, pos, batch)
 		written += n
 		batch = batch[:0]
 		return err

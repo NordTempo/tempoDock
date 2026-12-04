@@ -36,8 +36,12 @@ func TestServers(t *testing.T) {
 	if _, _, err := s.Write(ctx, analytics.ServerSource(9), 1, []analytics.Event{view(5, "192.0.2.0", 20)}, locate); err != nil {
 		t.Fatal(err)
 	}
-	// A seed's source names no server: its events keep their own.
-	if _, _, err := s.Write(ctx, "seed", 1, []analytics.Event{view(6, "198.51.100.0", 500)}, locate); err != nil {
+	// A seed's events keep their own server; another source's claim is
+	// ignored (a write without a server's spool counts for none).
+	if _, _, err := s.Write(ctx, analytics.SeedSource, 1, []analytics.Event{view(6, "198.51.100.0", 500)}, locate); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Write(ctx, "elsewhere", 1, []analytics.Event{view(7, "198.51.100.0", 900)}, locate); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Servers(ctx, analytics.ServersQuery{Query: dayQuery})
