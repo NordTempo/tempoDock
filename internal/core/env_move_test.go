@@ -1080,8 +1080,16 @@ func TestMoveHoldsItsServicesClaims(t *testing.T) {
 	if m := p.waitMove(EnvRef{"shop", "staging"}); m.Status != apitypes.MoveSucceeded {
 		t.Fatalf("move = %+v", m)
 	}
-	eventually(t, "the move to free its services", func() bool { return p.c.claimService(id) })
+	// Free once it reads as ended: a move straight back isn't busy.
+	if !p.c.claimService(id) {
+		t.Fatal("a move that ended still claims its services")
+	}
 	p.c.releaseService(id)
+	unhold, ok := p.c.tryHoldStart(id)
+	if !ok {
+		t.Fatal("a move that ended still holds its services' start")
+	}
+	unhold()
 }
 
 // Stopping a service waits for its environment's move, which stops and

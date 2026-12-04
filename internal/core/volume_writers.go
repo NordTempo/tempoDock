@@ -122,8 +122,9 @@ type startHolds struct {
 // stateful deploy holds it from stopping the old release until its
 // outcome is recorded, and recovery (startInterruptedService) from its
 // look for a deploy in flight until the active release runs again; a
-// move holds its services' from its start until its driver returns
-// (claimMoving), and a stop while it removes the container (StopService). Otherwise a deploy made between the two would start its
+// move holds its services' from its start until it records its end or
+// its driver returns (claimMoving), and a stop while it removes the
+// container (StopService). Otherwise a deploy made between the two would start its
 // container, and recovery the old release's next to it, on the same
 // volumes, or recovery would start a service a move just stopped.
 func (c *Core) holdStart(ctx context.Context, serviceID int64) (release func(), ok bool) {

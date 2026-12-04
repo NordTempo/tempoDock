@@ -39,8 +39,9 @@ import (
 // moveState is the in-memory side of moves.
 type moveState struct {
 	mu sync.Mutex
-	// driving holds the moves a goroutine works on now.
-	driving map[int64]bool
+	// driving holds the moves a goroutine works on now, each with what
+	// ends the claims and start holds it took (releaseMoving).
+	driving map[int64]func()
 	// hook, when set (tests), runs before each step of a move.
 	hook func(id int64, step apitypes.MoveStep)
 	// deployHook, when set (tests), runs as a deploy starts, before it
@@ -65,7 +66,7 @@ type moveState struct {
 }
 
 func newMoveState() moveState {
-	return moveState{driving: map[int64]bool{}, held: map[int64]bool{}, holdEnded: make(chan struct{}), ended: make(chan struct{}), holdUnit: time.Second}
+	return moveState{driving: map[int64]func(){}, held: map[int64]bool{}, holdEnded: make(chan struct{}), ended: make(chan struct{}), holdUnit: time.Second}
 }
 
 // heldServices returns a copy of the services in a hold.
@@ -242,9 +243,9 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 	// service, and recovery looks, then starts it (startInterruptedService):
 	// one that looked just before this move is recorded would write the
 	// volumes while it copies them, or start the service after its fence.
-	// The move holds the claims and the start holds until its driver
-	// returns (startMove), so such a one finds them taken; once it
-	// returns, the open move row refuses them.
+	// The move holds the claims and the start holds until it records its
+	// end or its driver returns (startMove), so such a one finds them
+	// taken; after that, the open move row refuses them.
 	release, err := c.claimMoving(ctx, svcs)
 	if err != nil {
 		return apitypes.EnvironmentMove{}, err
@@ -595,24 +596,24 @@ func (c *Core) imageReaches(ctx context.Context, rel *store.Release, rt node.Run
 }
 
 // startMove drives a move in the background unless a goroutine does
-// already, and calls release once it stops driving it (at once if
-// another goroutine drives it).
+// already, and calls release once the move records its end or the
+// goroutine stops driving it (at once if another goroutine drives it).
 func (c *Core) startMove(id int64, release func()) {
 	c.moves.mu.Lock()
-	if c.moves.driving[id] {
+	if _, ok := c.moves.driving[id]; ok {
 		c.moves.mu.Unlock()
 		release()
 		return
 	}
-	c.moves.driving[id] = true
+	c.moves.driving[id] = release
 	c.moves.mu.Unlock()
 	c.goCounted("moving an environment", func() {
 		defer func() {
+			c.releaseMoving(id)
 			c.moves.mu.Lock()
 			delete(c.moves.driving, id)
 			c.moves.mu.Unlock()
 		}()
-		defer release()
 		// A move copies volumes and holds requests: no image scan runs
 		// next to it (ADR 0074).
 		c.scanBusy()
@@ -633,6 +634,22 @@ func (c *Core) startMove(id int64, release func()) {
 			}
 		}
 	})
+}
+
+// releaseMoving ends the claims and start holds move id's driver took
+// (claimMoving), once. A move calls it just before it records its end:
+// until then it is open, which refuses what the claims keep out, and
+// whoever reads it ended finds its services free (a move straight back).
+func (c *Core) releaseMoving(id int64) {
+	c.moves.mu.Lock()
+	release := c.moves.driving[id]
+	if release != nil {
+		c.moves.driving[id] = func() {}
+	}
+	c.moves.mu.Unlock()
+	if release != nil {
+		release()
+	}
 }
 
 // resumeMoves picks up every move that hasn't ended: at start (a move a
@@ -1585,6 +1602,7 @@ func (c *Core) cleanupMove(ctx context.Context, es envScope, m store.Environment
 			notes = append(notes, fmt.Sprintf("the old copies of %d snapshots on %s couldn't be removed (%v); they take disk there until the server goes", len(snaps), from.Name, err))
 		}
 	}
+	c.releaseMoving(m.ID)
 	if err := c.store.FinishEnvironmentMove(ctx, store.FinishEnvironmentMoveParams{
 		Status: string(apitypes.MoveSucceeded), Step: string(apitypes.MoveDone), Notes: strings.Join(notes, "\n"), FinishedAt: ptr(now()), ID: m.ID,
 	}); err != nil {
@@ -1818,6 +1836,7 @@ func (c *Core) rollbackMove(ctx context.Context, es envScope, m store.Environmen
 			notes = fmt.Sprintf("the volumes it made on %s stay there, possibly with a partial copy (a new move empties them first); remove them there with `docker volume rm %s` if you won't move again", to.Name, strings.Join(vols, " "))
 		}
 	}
+	c.releaseMoving(m.ID)
 	if err := c.store.FinishEnvironmentMove(ctx, store.FinishEnvironmentMoveParams{
 		Status: string(apitypes.MoveFailed), Step: m.Step, Error: msg, Notes: notes, FinishedAt: ptr(now()), ID: m.ID,
 	}); err != nil {
