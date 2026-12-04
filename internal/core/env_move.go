@@ -270,16 +270,16 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 		if err != nil {
 			return err
 		}
+		// A deploy that started and finished since, or a stop: the move
+		// would start a release that no longer serves, next to the one
+		// that does.
+		if err := unchangedSince(ctx, q, es.env.ID, svcs); err != nil {
+			return err
+		}
 		for _, s := range svcs {
 			// Again in the transaction: a deploy that started since.
 			if r, err := q.GetInFlightRelease(ctx, s.ss.svc.ID); err == nil {
 				return deployInProgress(s.ss, r)
-			}
-			// And one that started and finished since, or a stop: the
-			// move would start a release that no longer serves, next to
-			// the one that does.
-			if err := unchangedSince(ctx, q, s); err != nil {
-				return err
 			}
 			var relID *int64
 			var port int64
@@ -346,24 +346,34 @@ func (c *Core) claimMoving(ctx context.Context, svcs []movingService) (release f
 	return release, nil
 }
 
-// unchangedSince refuses a move whose service s changed since
-// moveServices read it: another release went live, or it was stopped
-// or started.
-func unchangedSince(ctx context.Context, q *store.Queries, s movingService) error {
-	svc, err := q.GetService(ctx, s.ss.svc.ID)
+// unchangedSince refuses a move whose services changed since
+// moveServices read them: another release went live, or one was stopped
+// or started. Two reads for all of them, in q's transaction.
+func unchangedSince(ctx context.Context, q *store.Queries, env int64, svcs []movingService) error {
+	now, err := q.ListServices(ctx, env)
 	if err != nil {
 		return err
 	}
-	active, err := q.GetActiveRelease(ctx, s.ss.svc.ID)
-	if err != nil && !store.IsNotFound(err) {
+	stopped := map[int64]bool{}
+	for _, svc := range now {
+		stopped[svc.ID] = svc.StoppedAt != nil
+	}
+	actives, err := q.ListEnvironmentActiveReleases(ctx, env)
+	if err != nil {
 		return err
 	}
-	was := int64(0)
-	if s.rel != nil {
-		was = s.rel.ID
+	active := map[int64]int64{}
+	for _, r := range actives {
+		active[r.ServiceID] = r.Number
 	}
-	if active.ID != was || (svc.StoppedAt == nil) != (s.ss.svc.StoppedAt == nil) {
-		return busy("%s changed while the move was being checked; move the environment again", s.ss)
+	for _, s := range svcs {
+		was := int64(0)
+		if s.rel != nil {
+			was = s.rel.Number
+		}
+		if active[s.ss.svc.ID] != was || stopped[s.ss.svc.ID] != (s.ss.svc.StoppedAt != nil) {
+			return busy("%s changed while the move was being checked; move the environment again", s.ss)
+		}
 	}
 	return nil
 }
@@ -1779,6 +1789,11 @@ func (c *Core) rollbackMove(ctx context.Context, es envScope, m store.Environmen
 	var errs []error
 	for _, s := range svcs {
 		if !s.runs() {
+			continue
+		}
+		// A restore writing its volumes (one that looked for a move just
+		// before this one began) starts it itself once it is done.
+		if c.restoreWriting(s.ss, "start it") != nil {
 			continue
 		}
 		if err := c.ensureRunning(ctx, s.ss, *s.rel); err != nil {

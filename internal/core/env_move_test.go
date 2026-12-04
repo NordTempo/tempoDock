@@ -347,6 +347,40 @@ func TestMoveEnvironmentRollsBack(t *testing.T) {
 	})
 }
 
+// A rolled back move leaves a service whose volumes a restore writes to
+// that restore, which starts it once done: started by the rollback, it
+// would write the volumes during the copy. Found in review.
+func TestMoveRollbackLeavesARestoringServiceToTheRestore(t *testing.T) {
+	p, lab, db, web, _ := movePool(t)
+	p.rt.FailHealthCheck(func(spec node.ContainerSpec) error {
+		if strings.HasPrefix(spec.Name, p.envPrefix(db)) {
+			return errNotRunning
+		}
+		return nil
+	})
+	id := p.serviceID(db)
+	p.c.moves.hook = func(_ int64, s apitypes.MoveStep) {
+		if s == apitypes.MoveCopy { // a restore that looked before the move began
+			p.c.volumes.mu.Lock()
+			p.c.volumes.restoring[id] = volumeRestore{what: "the restore of snapshot 1", watch: "dock snapshots"}
+			p.c.volumes.mu.Unlock()
+		}
+	}
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
+		t.Fatal(err)
+	}
+	if m := p.waitMove(EnvRef{"shop", "staging"}); m.Status != apitypes.MoveFailed {
+		t.Fatalf("move = %+v", m)
+	}
+	p.c.unlockVolumes(id)
+	if got := envContainers(lab, p.ctr(db, 0)[:len(p.ctr(db, 0))-1]); len(got) != 0 {
+		t.Errorf("the rollback started %v while a restore writes its volumes", got)
+	}
+	if got := envContainers(lab, p.ctr(web, 0)[:len(p.ctr(web, 0))-1]); len(got) != 1 {
+		t.Errorf("web on homelab = %v", got)
+	}
+}
+
 // A move that rolled back stays rolled back when its driver is started
 // once more: a resume lists the open moves and may get to one only after
 // it ended.
@@ -1000,7 +1034,13 @@ func TestMoveFreesRetiredPorts(t *testing.T) {
 	// Release 1's container fails to stop once release 2 is live: it
 	// keeps its port until a sweep sees the container gone.
 	lab.FailStop(errors.New("daemon busy"))
-	p.deploy(web, "app:2")
+	r2 := p.deploy(web, "app:2")
+	// Release 1 retires after release 2 went live: wait for its failed
+	// stop before the failure ends.
+	eventually(t, "release 1's stop to fail", func() bool {
+		events, _ := p.store.ListReleaseEvents(p.ctx, r2.ID)
+		return slices.ContainsFunc(events, func(e store.ReleaseEvent) bool { return strings.HasPrefix(e.Message, "Could not stop release 1") })
+	})
 	lab.FailStop(nil)
 	old, err := p.store.GetReleaseByNumber(p.ctx, store.GetReleaseByNumberParams{ServiceID: p.serviceID(web), Number: 1})
 	if err != nil || old.Status != string(apitypes.ReleaseSuperseded) || old.HostPort == 0 {
@@ -1061,7 +1101,12 @@ func holdMoveAt(p *pool, step apitypes.MoveStep) (release func()) {
 	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
 		p.t.Fatal(err)
 	}
-	<-at
+	select {
+	case <-at:
+	case <-time.After(10 * time.Second):
+		m, err := p.c.EnvironmentMoveStatus(p.ctx, testSystem, EnvRef{"shop", "staging"})
+		p.t.Fatalf("the move never reached %s: %+v, %v", step, m, err)
+	}
 	return release
 }
 
