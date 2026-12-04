@@ -50,13 +50,11 @@ func (c *Core) SiteServers(ctx context.Context, a Actor, project, name string, q
 		byID[srv.ID] = srv
 	}
 	// Only the servers that answered are placed: the rest aren't shown.
-	answered := make([]store.Server, 0, len(res.Servers))
+	answered := make(map[int64]bool, len(res.Servers))
 	for _, l := range res.Servers {
-		if srv, ok := byID[l.Server]; ok {
-			answered = append(answered, srv)
-		}
+		answered[l.Server] = true
 	}
-	where := c.locateServers(ctx, cl, answered)
+	where := c.locateServers(ctx, cl, servers, answered)
 	out := apitypes.SiteServers{Routes: make([]apitypes.Route, len(res.Routes)), Servers: make([]apitypes.SiteServer, 0, len(res.Servers))}
 	for i, r := range res.Routes {
 		out.Routes[i] = apitypes.Route{Country: r.Country, Region: r.Region, City: r.City, Lat: r.Lat, Lon: r.Lon,
@@ -84,15 +82,19 @@ func (c *Core) SiteServers(ctx context.Context, a Actor, project, name string, q
 // kept while a server has it; one the store couldn't place is asked
 // again next time (the store may be older than Locate, or its location
 // database not loaded yet). A server without a public address (one
-// behind a tunnel) has no place.
-func (c *Core) locateServers(ctx context.Context, cl *analytics.Client, servers []store.Server) map[int64]analytics.Located {
+// behind a tunnel) has no place. Only the servers in which are asked
+// for and returned; the cache keeps every installed server's.
+func (c *Core) locateServers(ctx context.Context, cl *analytics.Client, servers []store.Server, which map[int64]bool) map[int64]analytics.Located {
 	ips := make(map[int64][]string, len(servers))
 	for _, srv := range servers {
 		ips[srv.ID] = c.installedIngress(srv).publicIPs
 	}
 	var ask []string
 	c.analytics.mu.Lock()
-	for _, list := range ips {
+	for id, list := range ips {
+		if !which[id] {
+			continue
+		}
 		for _, ip := range list {
 			if _, ok := c.analytics.located[ip]; !ok && !slices.Contains(ask, ip) {
 				ask = append(ask, ip)
@@ -112,7 +114,7 @@ func (c *Core) locateServers(ctx context.Context, cl *analytics.Client, servers 
 	}
 	c.analytics.mu.Lock()
 	defer c.analytics.mu.Unlock()
-	// Only the asked servers' addresses now: one no server here has goes.
+	// Every installed server's placed addresses: one no server has goes.
 	kept := make(map[string]analytics.Located, len(c.analytics.located)+len(found))
 	for _, list := range ips {
 		for _, ip := range list {
@@ -129,6 +131,9 @@ func (c *Core) locateServers(ctx context.Context, cl *analytics.Client, servers 
 	c.analytics.located = kept
 	out := map[int64]analytics.Located{}
 	for id, list := range ips {
+		if !which[id] {
+			continue
+		}
 		for _, ip := range list {
 			if l := kept[ip]; l.Lat != 0 || l.Lon != 0 {
 				out[id] = l
