@@ -33,6 +33,10 @@
     {
       "includes": ["src/data/action.ts"],
       "linter": { "rules": { "style": { "noRestrictedImports": "off" } } }
+    },
+    {
+      "includes": ["src/features/audit/AuditTable.tsx"],
+      "assist": { "actions": { "source": { "useSortedKeys": "on" } } }
     }
   ],
   "assist": { "actions": { "source": { "organizeImports": "on" } } }
