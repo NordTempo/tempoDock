@@ -46,7 +46,7 @@ func (c *Core) lockForRestore(ctx context.Context, ss svcScope, r volumeRestore)
 	// A move hands its claims back while it waits for a server, and a
 	// restore that waited for the claim gets it then: the move's rollback
 	// would start the service during the copy. A restore into a new
-	// service is refused before it makes one (claimRestore).
+	// service is refused before it makes one (claimWhere).
 	if err := c.notMoving(ctx, ss.envScope, "restore"); err != nil {
 		return err
 	}

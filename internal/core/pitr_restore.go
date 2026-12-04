@@ -225,7 +225,7 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	if err := validName("service", name); err != nil {
 		return apitypes.RestoreResult{}, err
 	}
-	if err := c.claimRestore(ctx, ss, conflict("a backup or restore of %s is already running; wait for it to finish", ss)); err != nil {
+	if err := c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is already running; wait for it to finish", ss), "restore"); err != nil {
 		return apitypes.RestoreResult{}, err
 	}
 	// The data files hold the source's credentials, so the new service

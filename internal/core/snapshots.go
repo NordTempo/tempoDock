@@ -289,8 +289,8 @@ func (c *Core) startSnapshot(ctx context.Context, a Actor, ss svcScope, trigger 
 	if err := c.notMoving(ctx, ss.envScope, "take a snapshot"); err != nil {
 		return store.VolumeSnapshot{}, nil, err
 	}
-	if !c.claimWithin(ctx, ss.svc.ID, wait) {
-		return store.VolumeSnapshot{}, nil, conflict("a backup, snapshot or restore of %s is running; wait for it to finish", ss)
+	if err := c.claimWhere(ctx, ss, wait, conflict("a backup, snapshot or restore of %s is running; wait for it to finish", ss), "take a snapshot"); err != nil {
+		return store.VolumeSnapshot{}, nil, err
 	}
 	row, err := c.store.CreateSnapshot(ctx, store.CreateSnapshotParams{
 		ServiceID: ss.svc.ID, ServerID: ss.env.ServerID, Trigger: string(trigger), Volumes: strings.Join(volumeNames(vols), " "),
@@ -735,7 +735,7 @@ func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbTem
 	if err := c.notMoving(ctx, ss.envScope, "restore a snapshot"); err != nil {
 		return apitypes.SnapshotRestoreResult{}, err
 	}
-	if err := c.claimRestore(ctx, ss, conflict("a backup, snapshot or restore of %s is running; wait for it to finish", ss)); err != nil {
+	if err := c.claimWhere(ctx, ss, 0, conflict("a backup, snapshot or restore of %s is running; wait for it to finish", ss), "restore"); err != nil {
 		return apitypes.SnapshotRestoreResult{}, err
 	}
 	to, err := c.createFromTemplate(ctx, a, ss.envScope, name, t, templateOptions{noDeploy: true, image: ss.svc.Image, keep: keep, marksFrom: ss.svc.ID})

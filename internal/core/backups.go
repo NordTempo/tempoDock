@@ -110,16 +110,25 @@ func (c *Core) claimService(serviceID int64) bool {
 	return true
 }
 
-// claimRestore claims ss for a restore into a new service, or returns
-// busy, and refuses while ss's environment moves, before the new service
-// is made. The caller's notMoving before it isn't enough: a move hands
-// its claims back while it waits for a server, and lockForRestore would
-// refuse only once the new service exists.
-func (c *Core) claimRestore(ctx context.Context, ss svcScope, busy error) error {
-	if !c.claimService(ss.svc.ID) {
+// claimWhere claims ss for a backup, snapshot or restore of its volumes
+// on the server ss was read on, waiting up to wait for another claim to
+// end (busy if it doesn't). The caller's notMoving came before the claim,
+// and a move may have begun, handed its claims back while it waits for a
+// server, or even finished since. Under the claim no move begins, so it
+// checks again then that none is open and the environment is where ss
+// says, before the caller records or makes anything.
+func (c *Core) claimWhere(ctx context.Context, ss svcScope, wait time.Duration, busy error, what string) error {
+	if !c.claimWithin(ctx, ss.svc.ID, wait) {
 		return busy
 	}
-	if err := c.notMoving(ctx, ss.envScope, "restore"); err != nil {
+	err := c.notMoving(ctx, ss.envScope, what)
+	if err == nil {
+		var env store.Environment
+		if env, err = c.store.GetEnvironment(ctx, ss.env.ID); err == nil && env.ServerID != ss.env.ServerID {
+			err = conflict("%s moved to another server meanwhile; %s again", ss.envScope, what)
+		}
+	}
+	if err != nil {
 		c.releaseService(ss.svc.ID)
 		return err
 	}
@@ -657,8 +666,8 @@ func (c *Core) startBackup(ctx context.Context, a Actor, ss svcScope, trigger st
 	if err := c.notMoving(ctx, ss.envScope, "back it up"); err != nil {
 		return store.Backup{}, err
 	}
-	if !c.claimService(ss.svc.ID) {
-		return store.Backup{}, conflict("a backup or restore of %s is already running; wait for it to finish", ss)
+	if err := c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is already running; wait for it to finish", ss), "back it up"); err != nil {
+		return store.Backup{}, err
 	}
 	row, err := c.store.CreateBackup(ctx, store.CreateBackupParams{
 		ServiceID: ss.svc.ID, Operation: "backup", Kind: string(kind), Trigger: trigger,

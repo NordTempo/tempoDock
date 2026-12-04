@@ -368,28 +368,37 @@ func TestRestoreRefusesWhileAMoveIsOpen(t *testing.T) {
 	}
 }
 
-// A restore into a new service that gets its claim while a move waits
-// for a server (the move hands its claims back then) is refused before it
-// makes the new service, and leaves the claim free. Found in review.
-func TestRestoreClaimRefusesAWaitingMove(t *testing.T) {
+// A backup, snapshot or restore that gets its claim after a move began
+// is refused before it records or makes anything: while the move waits
+// for a server (it hands its claims back then), and once the move has
+// finished, as the environment is no longer where the caller read it.
+// Found in review.
+func TestClaimRefusesAMoveSinceTheCallerLooked(t *testing.T) {
 	p, _, db, _, _ := movePool(t)
-	release := holdMoveAt(p, apitypes.MoveCopy)
-	defer release()
 	ss, err := p.c.scopeOf(p.ctx, p.serviceID(db))
 	if err != nil {
 		t.Fatal(err)
 	}
+	release := holdMoveAt(p, apitypes.MoveCopy)
 	m, err := p.store.GetOpenEnvironmentMove(p.ctx, ss.env.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.c.releaseMoving(m.ID) // as its driver does when it waits for a server
-	err = p.c.claimRestore(p.ctx, ss, errors.New("claimed"))
+	err = p.c.claimWhere(p.ctx, ss, 0, errors.New("claimed"), "restore")
 	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(fmt.Sprint(err), "is moving") {
-		t.Fatalf("claimRestore during a move = %v", err)
+		t.Fatalf("claimWhere during a move = %v", err)
+	}
+	release()
+	if m := p.waitMove(EnvRef{"shop", "staging"}); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("move = %+v", m)
+	}
+	err = p.c.claimWhere(p.ctx, ss, 0, errors.New("claimed"), "restore")
+	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(fmt.Sprint(err), "moved to another server") {
+		t.Fatalf("claimWhere after a move = %v", err)
 	}
 	if !p.c.claimService(ss.svc.ID) {
-		t.Fatal("the refused restore kept the claim")
+		t.Fatal("a refused claim was kept")
 	}
 	p.c.releaseService(ss.svc.ID)
 }

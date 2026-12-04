@@ -46,7 +46,7 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 	if err != nil {
 		return apitypes.RestoreResult{}, err
 	}
-	if err := c.claimRestore(ctx, ss, conflict("a backup or restore of %s is already running; wait for it to finish", ss)); err != nil {
+	if err := c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is already running; wait for it to finish", ss), "restore"); err != nil {
 		return apitypes.RestoreResult{}, err
 	}
 	to, err := c.copyVolumeService(ctx, ss, name)

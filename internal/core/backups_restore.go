@@ -73,7 +73,7 @@ func (c *Core) restoreBackup(ctx context.Context, a Actor, ref ServiceRef, req a
 	if err := c.notMoving(ctx, ss.envScope, "restore"); err != nil {
 		return apitypes.RestoreResult{}, nil, err
 	}
-	if err := c.claimRestore(ctx, ss, conflict("a backup or restore of %s is already running; wait for it to finish", ss)); err != nil {
+	if err := c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is already running; wait for it to finish", ss), "restore"); err != nil {
 		return apitypes.RestoreResult{}, nil, err
 	}
 	r := &restore{c: c, from: ss, t: t, snapshot: from.SnapshotID, done: make(chan error, 1)}

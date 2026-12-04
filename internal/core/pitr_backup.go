@@ -37,8 +37,8 @@ func (c *Core) startBase(ctx context.Context, a Actor, ss svcScope, trigger stri
 	if err := c.notMoving(ctx, ss.envScope, "back it up"); err != nil {
 		return store.Backup{}, err
 	}
-	if !c.claimService(ss.svc.ID) {
-		return store.Backup{}, conflict("a backup or restore of %s is already running; wait for it to finish", ss)
+	if err := c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is already running; wait for it to finish", ss), "back it up"); err != nil {
+		return store.Backup{}, err
 	}
 	row, err := c.store.CreateBackup(ctx, store.CreateBackupParams{
 		ServiceID: ss.svc.ID, Operation: "backup", Kind: string(apitypes.BackupPITR), Trigger: trigger,
