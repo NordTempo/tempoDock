@@ -444,7 +444,13 @@ function Row({
       {inner}
     </button>
   ) : (
-    <div className={cls}>{inner}</div>
+    <div
+      className={cls}
+      onPointerEnter={() => onHover?.(true)}
+      onPointerLeave={() => onHover?.(false)}
+    >
+      {inner}
+    </div>
   );
 }
 

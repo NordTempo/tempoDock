@@ -74,8 +74,8 @@ func (c *Core) SiteServers(ctx context.Context, a Actor, project, name string, q
 
 // locateServers returns where the store's location database puts each
 // server, by its first public address it can place. Addresses are asked
-// once per daemon run, those it couldn't place included; a server
-// without a public address (one behind a tunnel) has no place.
+// once while a server has them, those it couldn't place included; a
+// server without a public address (one behind a tunnel) has no place.
 func (c *Core) locateServers(ctx context.Context, cl *analytics.Client, servers []store.Server) map[int64]analytics.Located {
 	ips := make(map[int64][]string, len(servers))
 	for _, srv := range servers {
@@ -91,29 +91,40 @@ func (c *Core) locateServers(ctx context.Context, cl *analytics.Client, servers 
 		}
 	}
 	c.analytics.mu.Unlock()
+	// The store places MaxLocate addresses a request; a batch that failed
+	// is asked again next time, the others are kept, placed or not.
+	var asked []string
 	var found []analytics.Located
-	if len(ask) > 0 {
-		var err error
-		if found, err = cl.Locate(ctx, analytics.LocateQuery{IPs: ask}); err != nil {
+	for batch := range slices.Chunk(ask, analytics.MaxLocate) {
+		got, err := cl.Locate(ctx, analytics.LocateQuery{IPs: batch})
+		if err != nil {
 			c.log.Warn("analytics: locate the servers for the map", "err", err)
-			ask = nil // asked again next time
+			continue
 		}
+		asked, found = append(asked, batch...), append(found, got...)
 	}
 	c.analytics.mu.Lock()
 	defer c.analytics.mu.Unlock()
-	if c.analytics.located == nil {
-		c.analytics.located = map[string]analytics.Located{}
+	// Only the servers' addresses now: one a server no longer has goes.
+	kept := make(map[string]analytics.Located, len(c.analytics.located)+len(asked))
+	for _, list := range ips {
+		for _, ip := range list {
+			if l, ok := c.analytics.located[ip]; ok {
+				kept[ip] = l
+			}
+		}
 	}
-	for _, ip := range ask {
-		c.analytics.located[ip] = analytics.Located{}
+	for _, ip := range asked {
+		kept[ip] = analytics.Located{}
 	}
 	for _, l := range found {
-		c.analytics.located[l.IP] = l
+		kept[l.IP] = l
 	}
+	c.analytics.located = kept
 	out := map[int64]analytics.Located{}
 	for id, list := range ips {
 		for _, ip := range list {
-			if l := c.analytics.located[ip]; l.Lat != 0 || l.Lon != 0 {
+			if l := kept[ip]; l.Lat != 0 || l.Lon != 0 {
 				out[id] = l
 				break
 			}

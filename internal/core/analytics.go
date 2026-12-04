@@ -91,7 +91,7 @@ type analyticsState struct {
 	// located are where the store's location database puts servers'
 	// public addresses, by address, for the map (site_servers.go); an
 	// address it can't place has its zero value. Guarded by mu; one entry
-	// per address a server has had.
+	// per address a server has now.
 	located map[string]analytics.Located
 }
 

@@ -33,7 +33,7 @@ func TestSiteServers(t *testing.T) {
 	eventually(t, "the store to have the visits", func() bool {
 		var err error
 		got, err = h.c.SiteServers(h.ctx, testSystem, "shop", "shop.example.com", q)
-		return err == nil && len(got.Routes) == 1
+		return err == nil && len(got.Routes) == 1 && got.Routes[0].Visitors == 3
 	})
 	local := h.c.localID
 	if r := got.Routes[0]; r != (apitypes.Route{Country: "NO", Region: "Oslo", City: "Oslo", Lat: 59.91, Lon: 10.75, Visitors: 3, Server: local, FirstByteMs: 50}) {
