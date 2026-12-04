@@ -33,6 +33,7 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "agent.grant": ["grant to token", "gave a role to"],
   "alert.channel_add": ["add alert channel", "added"],
   "alert.channel_remove": ["remove alert channel", "removed"],
+  "alert.channel_test": ["test alert channel", "sent a test alert to"],
   "alert.resolve": ["resolve alert", "resolved"],
   "analytics.defaults": ["change analytics defaults", "changed"],
   "analytics.disable": ["turn off analytics", "turned off analytics for"],
@@ -41,6 +42,8 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "analytics.funnel_remove": ["remove funnel", "removed a funnel from"],
   "analytics.goal_add": ["add goal", "added a goal to"],
   "analytics.goal_remove": ["remove goal", "removed a goal from"],
+  "analytics.off": ["turn off Dock Analytics", "turned off"],
+  "analytics.on": ["turn on Dock Analytics", "turned on"],
   "analytics.move": ["move analytics store", "started moving analytics to"],
   "analytics.moved": ["analytics store moved", "moved analytics to"],
   "analytics.move_failed": [
@@ -149,6 +152,7 @@ const words: Record<string, readonly [label: string, past: string]> = {
     "disconnect GitHub account",
     "disconnected GitHub account",
   ],
+  "job.apply": ["apply project file jobs", "applied project file jobs to"],
   "job.disable": ["disable job", "disabled job"],
   "job.enable": ["enable job", "enabled job"],
   "job.remove": ["remove job", "removed job"],
@@ -346,6 +350,10 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "user.recovery_codes": ["new recovery codes", "made new recovery codes for"],
   "user.reset_password": ["reset password", "reset the password of"],
   "user.sso_link": ["link identity", "linked an identity to"],
+  "user.sso_takeover": [
+    "take over invited account",
+    "took over the invited account",
+  ],
   "user.sso_refused": ["refused sign-in", "was refused a sign-in through"],
   "user.update": ["update user", "updated user"],
   "variables.set": ["stage variables", "staged variables for"],
@@ -362,6 +370,12 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "cloudflare.redirect_add": ["add redirect", "added a redirect on"],
   "cloudflare.redirect_remove": ["remove redirect", "removed a redirect on"],
   "cloudflare.redirect_update": ["change redirect", "changed a redirect on"],
+  "control_plane.recovered": ["recovery finished", "finished recovering the"],
+  "control_plane.recovery": ["start recovery", "started recovering the"],
+  "control_plane.recovery_ended": [
+    "end recovery mode",
+    "ended recovery mode on the",
+  ],
   "control_plane.restore": [
     "restore control plane",
     "restored the control plane from",
