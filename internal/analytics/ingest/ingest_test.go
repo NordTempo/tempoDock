@@ -75,7 +75,7 @@ func spooled(t *testing.T, sp *spool.Spool) []analytics.Event {
 func TestPageview(t *testing.T) {
 	in, sp := newIngest(t)
 	w := post(in, "shop.example.com",
-		`{"k":1,"u":"https://shop.example.com/pricing?utm_source=newsletter&utm_medium=email","r":"https://www.google.com/search?q=x","w":1440,"h":900,"l":"nb-NO"}`,
+		`{"k":1,"u":"https://shop.example.com/pricing?utm_source=newsletter&utm_medium=email","r":"https://www.google.com/search?q=x","w":1440,"h":900,"l":"nb-NO","f":84}`,
 		chromeMac, "203.0.113.77")
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
@@ -89,7 +89,7 @@ func TestPageview(t *testing.T) {
 		Time: now.UnixMilli(), Site: 3, Service: 40, Release: 981, Hostname: "shop.example.com", Kind: analytics.KindPageview,
 		Path: "/pricing", Referrer: "www.google.com", Channel: ChannelEmail, UTMSource: "newsletter", UTMMedium: "email",
 		Visitor: e.Visitor, IPPrefix: "203.0.113.0", Browser: "Chrome", BrowserVersion: "130", OS: "macOS", OSVersion: "10",
-		Device: "desktop", ScreenW: 1440, ScreenH: 900, Language: "nb-NO",
+		Device: "desktop", ScreenW: 1440, ScreenH: 900, Language: "nb-NO", FirstByte: 84,
 	}
 	if e != want {
 		t.Errorf("event = %+v\nwant    %+v", e, want)

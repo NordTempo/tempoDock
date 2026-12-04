@@ -116,6 +116,9 @@ func writeVisits(path string, at visitsFor, now time.Time) error {
 		if ref.channel == "email" {
 			e.UTMSource, e.UTMMedium, e.UTMCampaign = "newsletter", "email", "november"
 		}
+		// The wait for the page's first byte grows with the distance to the
+		// demo's server in Frankfurt (deploy/demo: 203.0.113.10).
+		e.FirstByte = uint32(max(15, 25+distanceKm(pl.lat, pl.lon, 50.11, 8.68)/45+r.NormFloat64()*12))
 		out = append(out, e)
 		if e.Path == "/cart" && r.Float64() < 0.5 {
 			ev := e
@@ -186,4 +189,12 @@ func writeVisits(path string, at visitsFor, now time.Time) error {
 		return err
 	}
 	return f.Close()
+}
+
+// distanceKm is the great-circle distance between two points, in km.
+func distanceKm(lat1, lon1, lat2, lon2 float64) float64 {
+	rad := math.Pi / 180
+	dLat, dLon := (lat2-lat1)*rad, (lon2-lon1)*rad
+	a := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
+	return 6371 * 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
 }

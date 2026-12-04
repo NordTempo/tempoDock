@@ -351,7 +351,7 @@ writeFileSync(
 listen = ${local(api)}
 internal_listen = ${local(internal)}
 public_listen = ${local(pub)}
-public_ip = "127.0.0.1"
+public_ip = "203.0.113.10"
 base_domain = "localhost"
 [caddy]
 admin_socket = "${state}/caddy.sock"

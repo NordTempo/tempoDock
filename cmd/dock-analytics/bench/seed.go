@@ -6,6 +6,7 @@ package bench
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -57,7 +58,7 @@ func Seed(ctx context.Context, w Writer, opts SeedOptions) (int, error) {
 			return nil
 		}
 		pos++
-		n, err := w.Write(ctx, "seed", pos, batch)
+		n, err := w.Write(ctx, analytics.SeedSource, pos, batch)
 		written += n
 		batch = batch[:0]
 		return err
@@ -233,6 +234,12 @@ func (g *gen) session(out []analytics.Event, d time.Time, day int) []analytics.E
 	// The country goes in the IP prefix's place: the bench's locator
 	// reads it back (seedLocator).
 	e.IPPrefix = cc + "/" + strconv.FormatUint(g.cities.Uint64(), 10)
+	// Two servers answer; the second is further from most visitors.
+	e.Server = 1 + r.Int64N(2)
+	wait := 80 * math.Exp(r.NormFloat64()*0.6)
+	if e.Server == 2 {
+		wait += 120
+	}
 
 	pages := 1
 	for r.Float64() < 0.55 && pages < 12 {
@@ -244,6 +251,8 @@ func (g *gen) session(out []analytics.Event, d time.Time, day int) []analytics.E
 		pv.Path = g.pathNames[g.paths.Uint64()]
 		if i > 0 {
 			pv.Referrer = ""
+		} else {
+			pv.FirstByte = uint32(wait)
 		}
 		pv.Time = t
 		out = append(out, pv)
@@ -299,13 +308,18 @@ func (g *gen) session(out []analytics.Event, d time.Time, day int) []analytics.E
 }
 
 // SeedLocator turns the seed's stand-in prefixes ("NO/3") into a country,
-// region and city, as the GeoIP lookup would.
-func SeedLocator(prefix string) (country, region, city string) {
+// region and city, as the GeoIP lookup would, with coordinates made up
+// from the prefix (the same each time).
+func SeedLocator(prefix string) (country, region, city string, lat, lon float64) {
 	for i := range len(prefix) {
 		if prefix[i] == '/' {
 			cc, n := prefix[:i], prefix[i+1:]
-			return cc, cc + "-R" + fmt.Sprint(len(n)%3), cc + " City " + n
+			h := fnv.New64a()
+			_, _ = h.Write([]byte(prefix))
+			x := h.Sum64()
+			return cc, cc + "-R" + fmt.Sprint(len(n)%3), cc + " City " + n,
+				float64(x%11000)/100 - 50, float64(x/11000%36000)/100 - 180
 		}
 	}
-	return "", "", ""
+	return "", "", "", 0, 0
 }

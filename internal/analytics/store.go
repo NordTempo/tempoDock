@@ -56,6 +56,11 @@ type Store interface {
 	// Places lists the cities a site's visitors were in, with their
 	// coordinates (ADR 0117).
 	Places(ctx context.Context, q PlacesQuery) ([]Place, error)
+	// Servers lists which servers answered a site's visitors, city by
+	// city, and how fast (ADR 0118).
+	Servers(ctx context.Context, q ServersQuery) (ServersResult, error)
+	// Locate places addresses: Dock's servers, on the map (ADR 0118).
+	Locate(ctx context.Context, q LocateQuery) ([]Located, error)
 }
 
 // PruneQuery names the raw events Prune deletes: a site's events and

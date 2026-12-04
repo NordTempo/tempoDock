@@ -34,6 +34,10 @@
     for (i in x) e[i] = x[i];
     if (k === 1 && first) {
       e.r = d.referrer;
+      // The wait for the page's first byte, for the map's Servers layer;
+      // a prerendered page counts from when it was shown.
+      var t = w.performance && performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+      if (t && t.responseStart - (t.activationStart || 0) > 0) e.f = Math.round(t.responseStart - (t.activationStart || 0));
       first = false;
     }
     var b = JSON.stringify(e);

@@ -343,6 +343,20 @@ func registerSites(s *Server, a huma.API) {
 		return reply(s.core.SitePlaces(ctx, actor, in.Project, in.Site, q))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "get-site-servers", Method: http.MethodGet, Path: sitesPath + "/{site}/servers",
+		Summary: "The servers that answered a site's visitors", Tags: tags,
+		Description: "Which servers answered the range's visitors, city by city, with the median wait for a page's first byte, and where each server is, for the map's Servers layer. Takes the dashboard's filters.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		StatsParams
+	}) (*out[apitypes.SiteServers], error) {
+		q, err := in.query()
+		if err != nil {
+			return nil, err
+		}
+		return reply(s.core.SiteServers(ctx, actor, in.Project, in.Site, q))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "add-site-goal", Method: http.MethodPost, Path: sitesPath + "/{site}/goals",
 		Summary: "Add a goal to a site", Tags: tags, DefaultStatus: http.StatusCreated,
 		Description: "A page (a path, * matching anything) or a custom event (its name). At most 20 per site. Needs deploy.",

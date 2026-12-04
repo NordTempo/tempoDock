@@ -34,6 +34,17 @@ type ErrorsQuerier interface {
 	Funnel(ctx context.Context, q analytics.FunnelQuery) ([]analytics.FunnelStep, error)
 }
 
+// MapQuerier is a store with the Globe's map: its cities and the servers
+// that answered them (the SQLite comparison has neither).
+type MapQuerier interface {
+	Places(ctx context.Context, q analytics.PlacesQuery) ([]analytics.Place, error)
+	Servers(ctx context.Context, q analytics.ServersQuery) (analytics.ServersResult, error)
+}
+
+// Map is the Filter name of the Globe view's timings: its cities and
+// the servers that answered them.
+const Map = "map"
+
 // GoalsAndFunnels is the Filter name of the goals view's timings: five
 // goals and a three-step funnel.
 const GoalsAndFunnels = "goals and funnels"
@@ -183,6 +194,19 @@ func Run(ctx context.Context, q Querier, opts Options) ([]Result, error) {
 			return out, fmt.Errorf("%s, %s: %w", rg.Name, GoalsAndFunnels, err)
 		}
 		res.Range, res.Filter = rg.Name, GoalsAndFunnels
+		out = append(out, report(opts, res))
+		mq, ok := q.(MapQuerier)
+		if !ok {
+			continue
+		}
+		res, err = timeJobs(ctx, []job{
+			{"places", func() error { _, err := mq.Places(ctx, analytics.PlacesQuery{Query: base}); return err }},
+			{"servers", func() error { _, err := mq.Servers(ctx, analytics.ServersQuery{Query: base}); return err }},
+		}, opts)
+		if err != nil {
+			return out, fmt.Errorf("%s, %s: %w", rg.Name, Map, err)
+		}
+		res.Range, res.Filter = rg.Name, Map
 		out = append(out, report(opts, res))
 	}
 	return out, nil

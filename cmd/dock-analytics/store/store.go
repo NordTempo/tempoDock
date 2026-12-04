@@ -227,9 +227,19 @@ CREATE TABLE IF NOT EXISTS cursors (
 );
 `
 
+// columnsSince are the events' columns added after the table was
+// created, appended in this order: a store made before them gets them on
+// start, with their zero values on its earlier events.
+const columnsSince = `
+-- The server that answered, and the wait for the page's first byte in
+-- milliseconds (servers.go); 0 when unknown.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS server_id UINTEGER DEFAULT 0;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS first_byte UINTEGER DEFAULT 0;
+`
+
 // migrate creates the tables.
 func (s *Store) migrate(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, schema+rollupSchema+errorsSchema+replaySchema+botsSchema+placesSchema); err != nil {
+	if _, err := s.db.ExecContext(ctx, schema+columnsSince+rollupSchema+errorsSchema+replaySchema+botsSchema+placesSchema); err != nil {
 		return fmt.Errorf("create analytics tables: %w", err)
 	}
 	return nil
@@ -338,7 +348,7 @@ func (s *Store) write(ctx context.Context, source string, position uint64, event
 			return err
 		}
 		if len(regular) > 0 {
-			if err := s.append(c, regular, locate); err != nil {
+			if err := s.append(c, regular, locate, source); err != nil {
 				return err
 			}
 			var err error
@@ -418,8 +428,9 @@ func (s *Store) Cursor(ctx context.Context, source string) (uint64, error) {
 }
 
 // append writes events with DuckDB's appender, in the open transaction on
-// c, assigning sessions and locations.
-func (s *Store) append(c driver.Conn, events []analytics.Event, locate Locator) error {
+// c, assigning sessions and locations, and the server they came through
+// (analytics.AnsweredBy the source they are from).
+func (s *Store) append(c driver.Conn, events []analytics.Event, locate Locator, from string) error {
 	a, err := duckdb.NewAppenderFromConn(c, "", "events")
 	if err != nil {
 		return err
@@ -437,7 +448,8 @@ func (s *Store) append(c driver.Conn, events []analytics.Event, locate Locator) 
 			e.Name, e.Path, src.referrer, src.channel, src.utmSource, src.utmMedium, src.utmCampaign, src.utmTerm, src.utmContent,
 			e.Visitor, m.session, loc.Country, loc.Region, loc.City,
 			e.Browser, e.BrowserVersion, e.OS, e.OSVersion, e.Device, e.ScreenW, e.ScreenH, e.Language, e.Props,
-			m.entry, m.engaged, uint32(min(m.grew, 1<<31)), time.UnixMilli(m.start).UTC())
+			m.entry, m.engaged, uint32(min(m.grew, 1<<31)), time.UnixMilli(m.start).UTC(),
+			uint32(analytics.AnsweredBy(from, *e)), e.FirstByte)
 		if err != nil {
 			_ = a.Close()
 			return err
