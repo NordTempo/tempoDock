@@ -44,7 +44,7 @@
           "options": {
             "deniedGlobals": {
               "setInterval": "Nothing polls: live data comes from src/data/live.ts events. A clock the user started uses useInterval, a running duration useNow (src/ui/clock.ts).",
-              "setTimeout": "Use useTimeout or useDelayed (src/ui/hooks.ts): they clear on unmount. Nothing polls: live data comes from src/data/live.ts events."
+              "setTimeout": "Use useTimeout or useDelayed (src/ui/hooks.ts): they clear on unmount. Nothing polls: live data comes from src/data/live.ts events. A Node script (scripts/) imports setTimeout from node:timers/promises."
             }
           }
         }
