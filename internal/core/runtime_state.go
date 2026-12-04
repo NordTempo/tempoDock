@@ -441,11 +441,24 @@ func (c *Core) startInterrupted(ctx context.Context, serverID int64, rt node.Run
 // nothing else does and clears its row (startInterrupted). Under the
 // service's start hold (holdStart): a stateful deploy made since must
 // not start its container next to this one, nor a move begun since
-// find it starting after its fence.
+// find it starting after its fence. While another path holds it, this
+// waits in the background and finishes the row once it ends: a deploy
+// usually has (finishInterrupted), but a stop canceled before it
+// stopped anything, or a move rolled back, leaves it.
 func (c *Core) startInterruptedService(ctx context.Context, id int64) error {
 	release, ok := c.tryHoldStart(id)
 	if !ok {
-		return nil // a deploy owns the service and finishes this (finishInterrupted)
+		c.goCounted("starting an interrupted service once its start hold ends", func() {
+			release, ok := c.holdStart(c.ctx, id)
+			if !ok {
+				return // the daemon stops; its next start sees the row
+			}
+			defer release()
+			if ss, err := c.scopeOf(c.ctx, id); err == nil {
+				c.finishInterrupted(c.ctx, ss)
+			}
+		})
+		return nil
 	}
 	defer release()
 	return c.startInterruptedHeld(ctx, id)
@@ -455,7 +468,8 @@ func (c *Core) startInterruptedService(ctx context.Context, id int64) error {
 // that just finished (startInterruptedService): a restart cut an earlier
 // deploy short, and this one may have failed before it stopped the
 // release that serves, which then still doesn't run. The deploy calls it
-// under its start hold (holdStart).
+// under its start hold (holdStart), and so does recovery once a hold it
+// found taken ends (startInterruptedService).
 func (c *Core) finishInterrupted(ctx context.Context, ss svcScope) {
 	ids, err := c.store.ListEnsureRunning(ctx, ss.env.ServerID)
 	if err != nil || !slices.Contains(ids, ss.svc.ID) {

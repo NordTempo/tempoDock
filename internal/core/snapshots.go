@@ -653,6 +653,16 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 		}
 		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceStopped})
 	}
+	// And a leftover of a failed or superseded release, which would write
+	// the volumes while they are copied (removeLeftovers).
+	if err := c.removeLeftovers(ctx, ss, c.runtime(ss.env.ServerID), active.ID); err != nil {
+		c.failSafety(ctx, safety, "a leftover container of the service couldn't be removed")
+		err = fmt.Errorf("remove the leftover containers of %s, so nothing was restored: %w", ss, c.nodeErr(ss.env.ServerID, err))
+		if running {
+			err = errors.Join(err, c.restartRelease(ctx, ss, active))
+		}
+		return err
+	}
 	start := func() error {
 		if !running {
 			return nil

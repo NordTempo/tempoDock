@@ -522,4 +522,16 @@ func TestSnapshotRestoreInPlaceRemovesLeftovers(t *testing.T) {
 	if got := h.rt.Running(); !slices.Equal(got, []string{h.ctr(app, 1)}) {
 		t.Errorf("running = %v", got)
 	}
+	// Gone before anything copies the volumes, not only once it's done.
+	ops := h.rt.Ops()
+	removed := -1 // the last removal by that name: the failed deploy's comes first
+	for i, op := range ops {
+		if op == "remove "+h.ctr(app, 2) {
+			removed = i
+		}
+	}
+	copied := slices.IndexFunc(ops, func(op string) bool { return strings.Contains(op, "_restore_") })
+	if removed < 0 || copied < 0 || removed > copied {
+		t.Errorf("the leftover went at %d, the restore copied at %d: %q", removed, copied, ops)
+	}
 }

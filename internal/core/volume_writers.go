@@ -115,10 +115,14 @@ func (c *Core) holdWritingRun(ss svcScope) (func(), error) {
 type startHolds struct {
 	mu   sync.Mutex
 	held map[int64]chan struct{}
+	// waiting, when set (tests), is told each time holdStart has to wait
+	// for a service's hold: a barrier at the contested hold.
+	waiting func(serviceID int64)
 }
 
 // holdStart waits until nothing else starts serviceID's container and
-// claims that; release ends the claim. False if ctx ends first. A
+// claims that; release ends the claim. False once ctx ended, even with
+// the hold free. A
 // stateful deploy holds it from stopping the old release until its
 // outcome is recorded, and recovery (startInterruptedService) from its
 // look for a deploy in flight until the active release runs again; a
@@ -128,17 +132,23 @@ type startHolds struct {
 // container, and recovery the old release's next to it, on the same
 // volumes, or recovery would start a service a move just stopped.
 func (c *Core) holdStart(ctx context.Context, serviceID int64) (release func(), ok bool) {
-	for {
+	for ctx.Err() == nil {
 		release, running := c.claimStart(serviceID)
 		if release != nil {
 			return release, true
 		}
+		c.starts.mu.Lock()
+		waiting := c.starts.waiting
+		c.starts.mu.Unlock()
+		if waiting != nil {
+			waiting(serviceID)
+		}
 		select {
 		case <-running:
 		case <-ctx.Done():
-			return nil, false
 		}
 	}
+	return nil, false
 }
 
 // startHoldWait bounds how long a stop or a move waits for a service's

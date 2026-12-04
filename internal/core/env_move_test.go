@@ -1108,50 +1108,48 @@ func TestStopWaitsForAMove(t *testing.T) {
 	}
 }
 
-// A stop that waited for the start hold while a move ran stops the
-// service where the move left it, not where it was when the stop began.
-// Found by TestPropertyMovesAndDrains.
+// A stop that waited for the start hold stops the service where it is
+// once it has the hold: a move that ended meanwhile left it on another
+// server. Found by TestPropertyMovesAndDrains.
 func TestStopAfterAMoveStopsTheServiceWhereItIsNow(t *testing.T) {
-	p, lab, db, web, _ := movePool(t)
-	// The move takes db's start hold, then waits for web's (recovery
-	// starting web holds it); it moves services in name order.
-	unhold, ok := p.c.holdStart(p.ctx, p.serviceID(web))
+	p, lab, db, _, _ := movePool(t)
+	id := p.serviceID(db)
+	unhold, ok := p.c.holdStart(p.ctx, id) // recovery starting db
 	if !ok {
 		t.Fatal("no hold")
 	}
-	moved := make(chan error, 1)
-	go func() {
-		_, err := p.c.MoveEnvironment(p.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")})
-		moved <- err
-	}()
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
-		release, free := p.c.tryHoldStart(p.serviceID(db))
-		if !free {
-			break // the move holds it
-		}
-		release()
-		if time.Now().After(deadline) {
-			t.Fatal("the move never took db's start hold")
-		}
-	}
-	// No move recorded yet: the stop waits for db's start hold.
+	waits := p.startWaits()
 	stopped := make(chan error, 1)
 	go func() {
 		_, err := p.c.StopService(p.ctx, testSystem, db)
 		stopped <- err
 	}()
-	select {
-	case err := <-stopped:
-		t.Fatalf("stopped while the move holds db (%v)", err)
-	case <-time.After(50 * time.Millisecond): // it may not end, so no event to wait for
-	}
-	unhold()
-	if err := <-moved; err != nil {
+	waitedFor(t, waits, id)
+	// Meanwhile staging moves to cp, as a move's switch leaves it (a
+	// move holds the start holds itself, and frees them just before it
+	// records its end, so a stop gets them in either order).
+	from, err := p.c.serviceFor(p.ctx, testSystem, db, apitypes.ScopeRead, "testing")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if m := p.waitMove(EnvRef{"shop", "staging"}); m.Status != apitypes.MoveSucceeded {
-		t.Fatalf("move = %+v", m)
+	active, err := p.store.GetActiveRelease(p.ctx, id)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if err := p.c.removeReleaseContainers(p.ctx, from, active.ID, keepData); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.SetEnvironmentServer(p.ctx, store.SetEnvironmentServerParams{ServerID: p.ids["cp"], ID: from.env.ID}); err != nil {
+		t.Fatal(err)
+	}
+	to, err := p.c.serviceFor(p.ctx, testSystem, db, apitypes.ScopeRead, "testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.c.restartRelease(p.ctx, to, active); err != nil {
+		t.Fatal(err)
+	}
+	unhold()
 	if err := <-stopped; err != nil {
 		t.Fatal(err)
 	}

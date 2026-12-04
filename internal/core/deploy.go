@@ -85,6 +85,13 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		defer func() { _ = os.Remove(spec.upload) }()
 	}
 	d := &deployment{c: c, ss: ss, rel: rel, rt: c.runtime(ss.env.ServerID), spec: spec, cancel: run}
+	// The start hold goes even if what follows panics (goCaught recovers
+	// it): held, it would refuse every later deploy, stop and move.
+	defer func() {
+		if d.unhold != nil {
+			d.unhold()
+		}
+	}()
 	err := d.run(ctx)
 	if by, canceled := run.finish(); canceled && err != nil {
 		err = &canceledError{msg: "canceled by " + by}
@@ -113,7 +120,8 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		cancel()
 	}
 	if d.unhold != nil {
-		d.unhold()
+		d.unhold() // before anyone hears the outcome
+		d.unhold = nil
 	}
 	if spec.done != nil {
 		spec.done(err == nil)
@@ -1132,13 +1140,18 @@ func (c *Core) removeLeftovers(ctx context.Context, ss svcScope, rt node.Runtime
 	if err != nil {
 		return err
 	}
+	// By release: usually none, and one per release, read once.
 	want := c.labels(ss, 0)
-	var errs []error
+	byRelease := map[int64][]node.Container{}
 	for _, ct := range ctrs {
 		id, err := strconv.ParseInt(ct.Labels.Release, 10, 64)
 		if err != nil || id == keep || c.foreign(ct.Labels) || !ct.Labels.Matches(want) {
 			continue
 		}
+		byRelease[id] = append(byRelease[id], ct)
+	}
+	var errs []error
+	for id, cs := range byRelease {
 		rel, err := c.store.GetRelease(ctx, id)
 		if store.IsNotFound(err) || (err == nil && rel.ServiceID != ss.svc.ID) {
 			continue // reconcile reports a container of no release
@@ -1155,7 +1168,8 @@ func (c *Core) removeLeftovers(ctx context.Context, ss svcScope, rt node.Runtime
 			continue
 		}
 		c.releaseEvent(ctx, ss, rel, fmt.Sprintf("Removing leftover container of release %d (%s)", rel.Number, rel.Status))
-		if err := c.removeContainer(ctx, ss.env.ServerID, ct.ID, opts); err != nil {
+		// Its port stays taken until all of them are gone, as in retire.
+		if err := c.removeContainers(ctx, ss.env.ServerID, cs, opts); err != nil {
 			errs = append(errs, err)
 			continue
 		}

@@ -353,19 +353,21 @@ func TestStopWaitsForRecoveryStartingTheService(t *testing.T) {
 	if !ok {
 		t.Fatal("no hold")
 	}
+	waits := h.startWaits()
 	done := make(chan error, 1)
 	go func() {
 		_, err := h.c.StopService(h.ctx, testSystem, web)
 		done <- err
 	}()
+	waitedFor(t, waits, h.serviceID(web))
+	release()
 	select {
 	case err := <-done:
-		t.Fatalf("stopped while recovery starts it (%v)", err)
-	case <-time.After(50 * time.Millisecond): // it may not end, so no event to wait for
-	}
-	release()
-	if err := <-done; err != nil {
-		t.Fatal(err)
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stop never ended")
 	}
 	if got := h.rt.Running(); len(got) != 0 {
 		t.Errorf("running = %v", got)
