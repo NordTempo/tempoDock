@@ -42,8 +42,15 @@ type moveState struct {
 	// driving holds the moves a goroutine works on now, each with what
 	// ends the claims and start holds it took (releaseMoving).
 	driving map[int64]func()
+	// beginning holds the environments beginMove records a move of now:
+	// it starts that move's driver itself, with the claims it took, so a
+	// reconnect's resumeMoves leaves it alone.
+	beginning map[int64]bool
 	// hook, when set (tests), runs before each step of a move.
 	hook func(id int64, step apitypes.MoveStep)
+	// beginHook, when set (tests), runs as beginMove is about to start
+	// the driver of the move it recorded.
+	beginHook func(id int64)
 	// deployHook, when set (tests), runs as a deploy starts, before it
 	// looks for a move of its environment.
 	deployHook func()
@@ -66,7 +73,7 @@ type moveState struct {
 }
 
 func newMoveState() moveState {
-	return moveState{driving: map[int64]func(){}, held: map[int64]bool{}, holdEnded: make(chan struct{}), ended: make(chan struct{}), holdUnit: time.Second}
+	return moveState{driving: map[int64]func(){}, beginning: map[int64]bool{}, held: map[int64]bool{}, holdEnded: make(chan struct{}), ended: make(chan struct{}), holdUnit: time.Second}
 }
 
 // heldServices returns a copy of the services in a hold.
@@ -250,6 +257,15 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 	if err != nil {
 		return apitypes.EnvironmentMove{}, err
 	}
+	c.moves.mu.Lock()
+	c.moves.beginning[es.env.ID] = true
+	c.moves.mu.Unlock()
+	// Once startMove registered the driver, which resumeMoves then sees.
+	defer func() {
+		c.moves.mu.Lock()
+		delete(c.moves.beginning, es.env.ID)
+		c.moves.mu.Unlock()
+	}()
 
 	var row store.EnvironmentMove
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
@@ -314,6 +330,9 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 		c.publishMove(es, out)
 	} else {
 		out.ID = row.ID // it moves all the same, and a drain follows it by ID
+	}
+	if c.moves.beginHook != nil {
+		c.moves.beginHook(row.ID)
 	}
 	c.startMove(row.ID, release)
 	return out, err
@@ -686,6 +705,12 @@ func (c *Core) resumeMoves(ctx context.Context, restarted bool) {
 		return
 	}
 	for _, m := range rows {
+		c.moves.mu.Lock()
+		beginning := c.moves.beginning[m.EnvironmentID]
+		c.moves.mu.Unlock()
+		if beginning {
+			continue // beginMove starts it, holding its services
+		}
 		if restarted && m.Status == string(apitypes.MoveRunning) && moveBeforeSwitch(apitypes.MoveStep(m.Step)) {
 			msg := fmt.Sprintf("the daemon restarted during the move (%s); it rolled back", m.Step)
 			if err := c.store.SetEnvironmentMoveStatus(ctx, store.SetEnvironmentMoveStatusParams{Status: string(apitypes.MoveRollingBack), Error: msg, ID: m.ID}); err != nil {

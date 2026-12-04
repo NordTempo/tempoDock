@@ -1137,6 +1137,30 @@ func TestMoveHoldsItsServicesClaims(t *testing.T) {
 	unhold()
 }
 
+// A server that reconnects as beginMove records a move leaves that move
+// to beginMove, which starts its driver with the claims: a resumed driver
+// holds none, and could end the move while beginMove still held them.
+// Found in review.
+func TestReconnectLeavesAMoveBeingBegunToItsBeginning(t *testing.T) {
+	p, _, _, _, _ := movePool(t)
+	var driven bool
+	p.c.moves.beginHook = func(id int64) {
+		p.c.resumeMoves(p.ctx, false) // the reconnect
+		p.c.moves.mu.Lock()
+		_, driven = p.c.moves.driving[id]
+		p.c.moves.mu.Unlock()
+	}
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
+		t.Fatal(err)
+	}
+	if driven {
+		t.Error("the reconnect drove a move beginMove was about to start")
+	}
+	if m := p.waitMove(EnvRef{"shop", "staging"}); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("move = %+v", m)
+	}
+}
+
 // Stopping a service waits for its environment's move, which stops and
 // starts it as it was when the move began. Found by
 // TestPropertyMovesAndDrains: the move started the stopped service on
