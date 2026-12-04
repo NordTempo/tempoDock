@@ -58,6 +58,7 @@ func leaveOutBots(events []analytics.Event, locate Locator) (kept []analytics.Ev
 		if locate != nil && e.IPPrefix != "" {
 			loc := locate(e.IPPrefix)
 			e.Country, e.Region, e.City, e.IPPrefix = loc.Country, loc.Region, loc.City, ""
+			e.Lat, e.Lon = loc.Lat, loc.Lon
 			if n, ok := bots.NetworkOf(loc.ASN); ok && (n.Crawler || e.Signs >= analytics.HostingSigns) {
 				if e.Kind == analytics.KindPageview {
 					reason := analytics.BotHosting

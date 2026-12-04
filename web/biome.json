@@ -6,7 +6,8 @@
       "!dist",
       "!src/routeTree.gen.ts",
       "!src/api/schema.d.ts",
-      "!openapi.json"
+      "!openapi.json",
+      "!src/features/analytics/globe/**/*.json"
     ]
   },
   "formatter": { "indentStyle": "space" },

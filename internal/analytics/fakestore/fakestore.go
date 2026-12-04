@@ -149,6 +149,14 @@ func (s *Store) Handler() http.Handler {
 		}
 		reply(w, s.botsOf(q))
 	}))
+	mux.HandleFunc("POST "+analytics.PlacesPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.PlacesQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.places(q))
+	}))
 	mux.HandleFunc("POST "+analytics.LivePath, s.auth(func(w http.ResponseWriter, r *http.Request) {
 		var q analytics.LiveQuery
 		if json.UnmarshalRead(r.Body, &q) != nil {
@@ -821,6 +829,39 @@ func (s *Store) breakdown(q analytics.BreakdownQuery) []analytics.Row {
 		return strings.Compare(a.Value, b.Value)
 	})
 	return out[:min(len(out), max(q.Limit, 1))]
+}
+
+// places is the range's cities with coordinates, by most visitors, as
+// the store's Places: events carry their city's coordinates here.
+func (s *Store) places(q analytics.PlacesQuery) []analytics.Place {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	type key struct{ country, region, city string }
+	type place struct {
+		lat, lon float64
+		visitors map[uint64]bool
+	}
+	at := map[key]*place{}
+	for _, e := range s.events {
+		if e.City == "" || e.Lat == 0 && e.Lon == 0 || !matches(e, q.Query) {
+			continue
+		}
+		k := key{e.Country, e.Region, e.City}
+		p := at[k]
+		if p == nil {
+			p = &place{lat: e.Lat, lon: e.Lon, visitors: map[uint64]bool{}}
+			at[k] = p
+		}
+		p.visitors[e.Visitor] = true
+	}
+	out := make([]analytics.Place, 0, len(at))
+	for k, p := range at {
+		out = append(out, analytics.Place{Country: k.country, Region: k.region, City: k.city, Lat: p.lat, Lon: p.lon, Visitors: int64(len(p.visitors))})
+	}
+	slices.SortFunc(out, func(a, b analytics.Place) int {
+		return cmp.Or(cmp.Compare(b.Visitors, a.Visitors), strings.Compare(a.City, b.City))
+	})
+	return out[:min(len(out), analytics.MaxPlaces)]
 }
 
 // matches says whether e is the query's site, in its range, and passes

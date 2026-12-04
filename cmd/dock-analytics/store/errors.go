@@ -155,7 +155,7 @@ func lookup(locate Locator, prefix string) Location {
 // leaveOutBots already looked up (and dropped the prefix of).
 func place(locate Locator, e *analytics.Event) Location {
 	if e.IPPrefix == "" {
-		return Location{Country: e.Country, Region: e.Region, City: e.City}
+		return Location{Country: e.Country, Region: e.Region, City: e.City, Lat: e.Lat, Lon: e.Lon}
 	}
 	return lookup(locate, e.IPPrefix)
 }

@@ -231,8 +231,9 @@ func (s *Store) setBuiltThrough(t time.Time) {
 	s.rolledTo = t
 }
 
-// rollupDims are the dimensions rolled up: all of them.
-var rollupDims = analytics.Dimensions
+// rollupDims are the dimensions rolled up: all of them, and the cities
+// for Places.
+var rollupDims = append(analytics.Dimensions[:len(analytics.Dimensions):len(analytics.Dimensions)], dimPlace)
 
 // buildDay rolls up one day for sites in one transaction, replacing what
 // was there. The events are read in the transaction's snapshot; if a

@@ -53,6 +53,9 @@ type Store interface {
 	Funnel(ctx context.Context, q FunnelQuery) ([]FunnelStep, error)
 	// Bots counts the page loads left out as bots' (ADR 0116).
 	Bots(ctx context.Context, q BotsQuery) (BotsResult, error)
+	// Places lists the cities a site's visitors were in, with their
+	// coordinates (ADR 0117).
+	Places(ctx context.Context, q PlacesQuery) ([]Place, error)
 }
 
 // PruneQuery names the raw events Prune deletes: a site's events and

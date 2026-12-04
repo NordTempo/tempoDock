@@ -1,150 +1,580 @@
-import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type GeoPermissibleObjects,
+  type GeoProjection,
+  geoArea,
+  geoCentroid,
+  geoContains,
+  geoDistance,
+  geoGraticule10,
+  geoNaturalEarth1,
+  geoOrthographic,
+  geoPath,
+} from "d3-geo";
+import type { Feature, FeatureCollection, Geometry } from "geojson";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { feature } from "topojson-client";
 import { useMountEffect, useResizeObserver } from "../../../ui/hooks";
-import type { AnalyticsRow } from "../data";
+import type { AnalyticsRow, Place } from "../data";
 import { count, country } from "../parts";
 import { centres } from "./centres";
-import { land } from "./land";
-import { clampPitch, facing, landDots, turn, type View, vec } from "./sphere";
+import world50 from "./world-50m.json?url";
+import world110 from "./world-110m.json?url";
 
-// Where a site's visitors are, as dots on a globe (Saile's pick,
-// 2026-11-13): the land as a field of dots, a dot per country sized by
-// its visitors. Canvas 2D and no library, loaded with the site's Globe
-// view. It never animates: it draws when its data or highlight change
-// and while dragged or turned with the arrow keys, once per frame at most.
+// Where a site's visitors are, on a map (ADR 0117; the whole-page mock
+// Saile picked on 2026-11-29): a globe or a flat map of the countries, a
+// dot per city in Visitors, countries shaded by visitors in Areas.
+// Zoomed in, each country in view is drawn by its regions (states,
+// counties), fetched then, and shaded by the visitors of the cities in
+// them. Canvas 2D with d3-geo, loaded with the site's Globe view. It never
+// animates: it draws when its data, size or highlight change and while
+// dragged, once per frame at most.
 
-const dots = landDots(land);
+/** What the map shows: cities as dots, or countries and regions shaded. */
+export type MapMode = "visitors" | "areas";
 
-/** Theme colours, read once: the canvas can't use Tailwind's classes. */
-function palette() {
-  const css = getComputedStyle(document.documentElement);
-  const v = (name: string) => css.getPropertyValue(`--color-${name}`).trim();
-  return {
-    sphere: v("panel"),
-    rim: v("line"),
-    near: v("dash"),
-    far: v("edge"),
-    dot: v("info"),
-    on: v("fg"),
-  };
+/** What is under the pointer or picked in the list beside the map. */
+export type Spot =
+  | { kind: "country"; code: string }
+  | { kind: "place"; key: string }
+  | { kind: "region"; code: string };
+
+/** A place's key in a Spot: its country, region and city. */
+export const placeKey = (p: Place) =>
+  `${p.country}|${p.region ?? ""}|${p.city}`;
+
+const same = (a: Spot | null, b: Spot | null) =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.kind === b.kind &&
+    (a.kind === "place"
+      ? a.key === (b as typeof a).key
+      : a.code === (b as typeof a).code));
+
+/** A country or region as drawn: its outline and what labels it. */
+type Area = {
+  /** ISO 3166-1 alpha-2 for a country, ISO 3166-2 for a region. */
+  code: string;
+  name: string;
+  country: string;
+  shape: Feature<Geometry>;
+  centre: [number, number];
+  /** Its area in steradians, for which labels fit. */
+  size: number;
+};
+
+type Topology = Parameters<typeof feature>[0];
+
+/** The areas of a TopoJSON file's one object. */
+function areas(topo: Topology, object: string, region: boolean): Area[] {
+  // The files are ours (scripts/globe): features with geometry.
+  const fc = feature(topo, object) as
+    | Feature<Geometry>
+    | FeatureCollection<Geometry>;
+  const list = "features" in fc ? fc.features : [fc];
+  // Largest first: labels go to the areas they fit best.
+  return list
+    .flatMap((f): Area[] => {
+      const props = (f.properties ?? {}) as { n?: string; c?: string };
+      const code = region ? (props.c ?? "") : String(f.id ?? "");
+      if (!code || !f.geometry) return [];
+      const at = region ? undefined : centres[code];
+      return [
+        {
+          code,
+          name: region ? (props.n ?? code) : country(code),
+          country: region ? code.slice(0, 2) : code,
+          shape: f,
+          centre: at ? [at[1], at[0]] : geoCentroid(f),
+          size: geoArea(f),
+        },
+      ];
+    })
+    .sort((a, b) => b.size - a.size);
 }
 
-/** A view's pitch at 60%: the globe's curve shows above and below. */
-const tipped = (v: View): View => ({ ...v, pitch: v.pitch * 0.6 });
+// The map's data, fetched once per page load and kept: the world at two
+// levels of detail, and each country's regions when first zoomed in on.
+const regionFiles = import.meta.glob<string>("./regions/*.json", {
+  query: "?url",
+  import: "default",
+  eager: true,
+});
+const loaded = new Map<string, Area[] | "loading" | "failed">();
+
+/** Fetches a map file once; `done` runs when it arrives. */
+function load(
+  key: string,
+  url: string | undefined,
+  read: (t: Topology) => Area[],
+  done: () => void,
+) {
+  if (loaded.has(key) || !url) return;
+  loaded.set(key, "loading");
+  fetch(url)
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
+    .then((t: Topology) => loaded.set(key, read(t)))
+    .catch(() => loaded.set(key, "failed"))
+    .finally(done);
+}
+const got = (key: string) => {
+  const v = loaded.get(key);
+  return Array.isArray(v) ? v : undefined;
+};
+
+// Map colours: the page's black, a blue-black sea, grey land; the
+// visitors in the UI's info blue.
+const C = {
+  sea: "#060b14",
+  land: "#16181d",
+  hover: "#20242c",
+  border: "#2f343d",
+  region: "#262a33",
+  grid: "rgba(255,255,255,0.035)",
+  rim: "rgba(147,197,253,0.35)",
+  label: "rgba(228,228,231,0.8)",
+  small: "rgba(185,185,193,0.72)",
+  dot: "#93c5fd",
+  halo: "rgba(147,197,253,0.16)",
+  on: "#dbeafe",
+};
+
+/** A shade of blue for a share of the most visitors. */
+export const shade = (t: number) =>
+  `rgba(147,197,253,${(0.12 + 0.78 * Math.sqrt(Math.max(0, Math.min(1, t)))).toFixed(2)})`;
+
+/** Zoom past which countries are drawn by their regions. */
+const DETAIL = 2.6;
+const ZMIN = 0.8;
+const ZMAX = 64;
+/** Regions are fetched for at most this many countries in view. */
+const MAX_DETAIL = 8;
+
+type View = {
+  /** The point in the middle, [lon, lat]. */
+  centre: [number, number];
+  zoom: number;
+};
+
+/** The map's projection for a view and size. */
+function projection(
+  flat: boolean,
+  v: View,
+  w: number,
+  h: number,
+): GeoProjection {
+  if (flat) {
+    const p = geoNaturalEarth1()
+      .rotate([-v.centre[0], 0])
+      .scale((w / 6.2) * v.zoom)
+      .translate([w / 2, h / 2])
+      .precision(0.3);
+    // Moves the view's latitude to the middle, but never so far that
+    // the map's top or bottom edge comes into view (when it is taller
+    // than the view; else it sits in the middle).
+    const y = p([v.centre[0], v.centre[1]])?.[1] ?? h / 2;
+    const top = p([v.centre[0], 90])?.[1] ?? 0;
+    const bottom = p([v.centre[0], -90])?.[1] ?? h;
+    let dy = h / 2 - y;
+    if (bottom - top <= h) dy = h / 2 - (top + bottom) / 2;
+    else dy = Math.min(-top, Math.max(h - bottom, dy));
+    return p.translate([w / 2, h / 2 + dy]);
+  }
+  return geoOrthographic()
+    .rotate([-v.centre[0], -v.centre[1]])
+    .scale(Math.min(w, h) * 0.45 * v.zoom)
+    .translate([w / 2, h / 2])
+    .clipAngle(90)
+    .precision(0.3);
+}
+
+/** A dot drawn this frame, for finding what is under the pointer. */
+type Drawn = { x: number; y: number; r: number; spot: Spot };
 
 export default function Globe({
-  rows,
+  countries,
+  places,
+  mode,
+  flat,
   hover,
   onHover,
   onPick,
 }: {
   /** Countries by ISO code, with their visitors. */
-  rows: AnalyticsRow[];
-  /** The country highlighted, from here or the list beside it. */
-  hover: string | null;
-  onHover: (code: string | null) => void;
-  /** A dot was clicked: filter by its country. */
-  onPick: (row: AnalyticsRow) => void;
+  countries: AnalyticsRow[];
+  /** Cities with coordinates, most visitors first. */
+  places: Place[];
+  mode: MapMode;
+  flat: boolean;
+  /** What is highlighted, from the map or the list beside it. */
+  hover: Spot | null;
+  onHover: (s: Spot | null) => void;
+  /** A city was clicked: filter by it. */
+  onPick: (p: Place) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const points = useMemo(() => {
-    const most = Math.max(1, ...rows.map((r) => r.visitors));
-    return rows.flatMap((row) => {
-      const c = centres[row.value];
-      return c
-        ? [{ row, at: vec(c[0], c[1]), size: Math.sqrt(row.visitors / most) }]
-        : [];
-    });
-  }, [rows]);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  // Bumped as map files arrive, to draw them.
+  const [, setFiles] = useState(0);
+  const arrived = () => setFiles((n) => n + 1);
   const view = useRef<View | null>(null);
-  // Faces the visitors when they first arrive, tipped towards the equator
-  // so a northern audience doesn't put the pole in the middle; after that,
-  // where it was turned.
-  view.current ??= points.length
-    ? tipped(facing(points.map((p) => ({ at: p.at, weight: p.row.visitors }))))
-    : null;
-  const [size, setSize] = useState(0);
-  // What the last frame drew, for finding the dot under the pointer.
-  const drawn = useRef<{ code: string; x: number; y: number; r: number }[]>([]);
+  // Opens on the visitors: on the country with most of them, a little
+  // towards the equator so the countries around it show too.
+  if (!view.current && countries.length) {
+    const c = centres[countries[0]?.value ?? ""];
+    view.current = { centre: c ? [c[1], c[0] * 0.8] : [10, 30], zoom: 1.5 };
+  }
+  /** The view now: handlers read it, not a render's copy. */
+  const current = (): View => view.current ?? { centre: [10, 30], zoom: 1 };
+  // Zooming renders again, for what shows the zoom (the regions hint).
+  const [, setZoomed] = useState(0);
+  const drawn = useRef<Drawn[]>([]);
   const queued = useRef(0);
-  const colours = useMemo(palette, []);
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(
+    null,
+  );
+
+  useMountEffect(() => {
+    load("world-110m", world110, (t) => areas(t, "countries", false), arrived);
+    return () => {
+      cancelAnimationFrame(queued.current);
+      queued.current = 0;
+    };
+  });
+
+  const byCountry = new Map(countries.map((r) => [r.value, r.visitors]));
+  const mostCountry = Math.max(1, ...countries.map((r) => r.visitors));
+  const mostPlace = Math.max(1, ...places.map((p) => p.visitors));
+  const placed = new Set(places.map((p) => p.country));
+  // Each country's visitors by region, worked out once per list of
+  // places, not per frame.
+  const counted = useRef<{
+    places: Place[];
+    by: Map<string, Map<string, number>>;
+  }>({ places, by: new Map() });
+  if (counted.current.places !== places)
+    counted.current = { places, by: new Map() };
+  const regionCounts = (cc: string, rs: Area[]) => {
+    let m = counted.current.by.get(cc);
+    if (!m) {
+      m = new Map();
+      for (const pl of places) {
+        const r = pl.country === cc ? regionOf(rs, pl) : undefined;
+        if (r) m.set(r.code, (m.get(r.code) ?? 0) + pl.visitors);
+      }
+      counted.current.by.set(cc, m);
+    }
+    return m;
+  };
 
   const draw = () => {
     queued.current = 0;
+    const v = current();
     const el = canvas.current;
     const g = el?.getContext("2d");
-    if (!el || !g || !size) return;
+    const { w, h } = size;
+    if (!el || !g || !w || !h) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (el.width !== size * dpr) {
-      el.width = size * dpr;
-      el.height = size * dpr;
+    if (el.width !== Math.round(w * dpr) || el.height !== Math.round(h * dpr)) {
+      el.width = Math.round(w * dpr);
+      el.height = Math.round(h * dpr);
     }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, size, size);
-    const r = size / 2 - 4;
-    const c = size / 2;
-    const v = view.current ?? { yaw: 0, pitch: 0.5 };
-    g.beginPath();
-    g.arc(c, c, r, 0, 2 * Math.PI);
-    g.fillStyle = colours.sphere;
-    g.fill();
-    g.strokeStyle = colours.rim;
-    g.lineWidth = 1;
-    g.stroke();
-    const dot = Math.max(1.2, size / 220);
-    for (const d of dots) {
-      const [x, y, z] = turn(d, v);
-      if (z <= 0) continue;
-      g.fillStyle = z > 0.25 ? colours.near : colours.far;
-      g.fillRect(c + x * r - dot / 2, c - y * r - dot / 2, dot, dot);
-    }
-    const scale = size / 340;
-    const seen = points
-      .map((p) => {
-        const [x, y, z] = turn(p.at, v);
-        return {
-          code: p.row.value,
-          x: c + x * r,
-          y: c - y * r,
-          z,
-          r: (2.5 + 11 * p.size) * scale,
-        };
-      })
-      .filter((p) => p.z > 0.02)
-      // Big dots first, so small ones on top stay visible.
-      .sort((a, b) => b.r - a.r);
-    for (const p of seen) {
-      const on = p.code === hover;
+    g.clearRect(0, 0, w, h);
+    const p = projection(flat, v, w, h);
+    const path = geoPath(p, g);
+    const fill = (o: GeoPermissibleObjects, colour: string) => {
       g.beginPath();
-      g.arc(p.x, p.y, p.r, 0, 2 * Math.PI);
-      g.globalAlpha = 0.28;
-      g.fillStyle = colours.dot;
+      path(o);
+      g.fillStyle = colour;
       g.fill();
-      g.globalAlpha = 1;
-      g.lineWidth = on ? 2 : 1;
-      g.strokeStyle = on ? colours.on : colours.dot;
+    };
+    const stroke = (
+      o: GeoPermissibleObjects,
+      colour: string,
+      width: number,
+    ) => {
+      g.beginPath();
+      path(o);
+      g.strokeStyle = colour;
+      g.lineWidth = width;
       g.stroke();
+    };
+    fill({ type: "Sphere" }, C.sea);
+    if (!flat) stroke({ type: "Sphere" }, C.rim, 1.2);
+    stroke(geoGraticule10(), C.grid, 0.6);
+
+    // The middle of the globe, and whether a point faces the viewer.
+    const middle: [number, number] = [v.centre[0], v.centre[1]];
+    const facing = (ll: [number, number], margin = 1.5) =>
+      flat || geoDistance(ll, middle) < margin;
+    const detail = v.zoom >= DETAIL;
+    if (v.zoom >= 1.8) {
+      load("world-50m", world50, (t) => areas(t, "countries", false), arrived);
     }
-    drawn.current = seen;
+    const world =
+      (v.zoom >= 1.8 && got("world-50m")) || got("world-110m") || [];
+
+    // Zoomed in: the countries in view nearest the middle get their
+    // regions, those with visitors first.
+    const detailed = new Map<string, Area[]>();
+    if (detail) {
+      const near = world
+        .filter((a) => facing(a.centre, 1.2) && inView(p, a.centre, w, h, a))
+        .sort(
+          (a, b) =>
+            Number(byCountry.has(b.code)) - Number(byCountry.has(a.code)) ||
+            geoDistance(a.centre, middle) - geoDistance(b.centre, middle),
+        )
+        .slice(0, MAX_DETAIL);
+      for (const a of near) {
+        const key = `regions/${a.code}`;
+        load(
+          key,
+          regionFiles[`./regions/${a.code}.json`],
+          (t) => areas(t, "regions", true),
+          arrived,
+        );
+        const rs = got(key);
+        if (rs) detailed.set(a.code, rs);
+      }
+    }
+    // Each region's visitors, and the most in its country.
+    const regionVisitors = new Map<string, number>();
+    const mostRegion = new Map<string, number>();
+    for (const [cc, rs] of detailed) {
+      const m = regionCounts(cc, rs);
+      for (const [code, n] of m) regionVisitors.set(code, n);
+      mostRegion.set(cc, Math.max(1, ...m.values()));
+    }
+
+    for (const a of world) {
+      if (!facing(a.centre, 2.2) && a.size < 0.5) continue;
+      let colour = C.land;
+      const n = byCountry.get(a.code);
+      if (mode === "areas" && n && !detailed.has(a.code)) {
+        colour = shade(n / mostCountry);
+      }
+      if (hover?.kind === "country" && hover.code === a.code) {
+        colour = mode === "areas" && n ? C.on : C.hover;
+      }
+      fill(a.shape, colour);
+    }
+    for (const [cc, rs] of detailed) {
+      for (const r of rs) {
+        let colour = C.land;
+        const n = regionVisitors.get(r.code);
+        if (mode === "areas" && n)
+          colour = shade(n / (mostRegion.get(cc) ?? 1));
+        if (hover?.kind === "region" && hover.code === r.code) {
+          colour = mode === "areas" && n ? C.on : C.hover;
+        }
+        fill(r.shape, colour);
+        stroke(r.shape, C.region, 0.7);
+      }
+    }
+    for (const a of world) stroke(a.shape, C.border, detail ? 1.1 : 0.7);
+
+    const boxes: [number, number, number, number][] = [];
+    const free = (b: [number, number, number, number]) => {
+      if (
+        boxes.some(
+          (o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1],
+        )
+      )
+        return false;
+      boxes.push(b);
+      return true;
+    };
+    const at = (ll: [number, number]) => {
+      if (!facing(ll)) return null;
+      const q = p(ll);
+      return q && q[0] > -20 && q[0] < w + 20 && q[1] > -20 && q[1] < h + 20
+        ? q
+        : null;
+    };
+    const dots: Drawn[] = [];
+    const grow = Math.min(2.2, v.zoom ** 0.35);
+    if (mode === "visitors") {
+      // Countries whose visitors have no city with coordinates yet (seen
+      // before Dock kept them) get a dot at their middle.
+      const spots = [
+        ...places.map((pl) => ({
+          ll: [pl.lon, pl.lat] as [number, number],
+          n: pl.visitors,
+          most: mostPlace,
+          spot: { kind: "place", key: placeKey(pl) } as Spot,
+        })),
+        ...countries.flatMap((r) => {
+          const c = centres[r.value];
+          return c && !placed.has(r.value)
+            ? [
+                {
+                  ll: [c[1], c[0]] as [number, number],
+                  n: r.visitors,
+                  most: mostCountry,
+                  spot: { kind: "country", code: r.value } as Spot,
+                },
+              ]
+            : [];
+        }),
+      ].sort((a, b) => b.n / b.most - a.n / a.most);
+      for (const s of spots) {
+        const q = at(s.ll);
+        if (!q) continue;
+        const r = (2 + 8 * Math.sqrt(s.n / s.most)) * grow;
+        const on = same(hover, s.spot);
+        g.beginPath();
+        g.arc(q[0], q[1], r + 3, 0, 2 * Math.PI);
+        g.fillStyle = C.halo;
+        g.fill();
+        g.beginPath();
+        g.arc(q[0], q[1], r, 0, 2 * Math.PI);
+        g.fillStyle = on ? "#fff" : C.dot;
+        g.fill();
+        g.lineWidth = 1.5;
+        g.strokeStyle = "#000";
+        g.stroke();
+        dots.push({ x: q[0], y: q[1], r, spot: s.spot });
+      }
+    }
+    // Labels: cities once zoomed in, then regions, then countries, each
+    // where it doesn't cover another.
+    g.textBaseline = "middle";
+    if (v.zoom >= 2.2) {
+      g.font = "500 12px Inter, system-ui, sans-serif";
+      g.textAlign = "left";
+      for (const pl of places) {
+        const q = at([pl.lon, pl.lat]);
+        if (!q) continue;
+        const r =
+          mode === "visitors"
+            ? (2 + 8 * Math.sqrt(pl.visitors / mostPlace)) * grow
+            : 4;
+        const tw = g.measureText(pl.city).width;
+        if (!free([q[0] + r + 3, q[1] - 8, q[0] + r + 7 + tw, q[1] + 8]))
+          continue;
+        if (mode === "areas") {
+          g.beginPath();
+          g.arc(q[0], q[1], 2.5, 0, 2 * Math.PI);
+          g.fillStyle = "#fafafa";
+          g.fill();
+        }
+        g.fillStyle = "#fafafa";
+        g.fillText(pl.city, q[0] + r + 5, q[1]);
+      }
+    }
+    const scale = p.scale() ** 2;
+    const label = (a: Area, min: number, font: string, colour: string) => {
+      if (a.size * scale < min || !facing(a.centre, 1.4)) return;
+      const q = p(a.centre);
+      if (!q || q[0] < 0 || q[0] > w || q[1] < 0 || q[1] > h) return;
+      g.font = font;
+      const tw = g.measureText(a.name).width + 6;
+      if (!free([q[0] - tw / 2, q[1] - 8, q[0] + tw / 2, q[1] + 8])) return;
+      g.textAlign = "center";
+      g.fillStyle = colour;
+      g.fillText(a.name, q[0], q[1]);
+    };
+    for (const rs of detailed.values()) {
+      for (const r of rs) {
+        label(r, 2200, "11px Inter, system-ui, sans-serif", C.small);
+      }
+    }
+    for (const a of world) {
+      if (detailed.has(a.code) || a.name.length > 18) continue;
+      label(a, 900, "500 11.5px Inter, system-ui, sans-serif", C.label);
+    }
+    drawn.current = dots;
   };
   // The frame draws with the newest props, not those of the render that asked.
   const latest = useRef(draw);
   latest.current = draw;
-  const later = () => {
+  const redraw = () => {
     queued.current ||= requestAnimationFrame(() => latest.current());
   };
   // Redraw after every render: the data, the highlight or the size changed.
-  useEffect(later);
-  // Cleared too: a frame cancelled but still marked would block the next
-  // (StrictMode mounts twice in development).
-  useMountEffect(() => () => {
-    cancelAnimationFrame(queued.current);
-    queued.current = 0;
-  });
+  useEffect(redraw);
 
-  // The canvas is as wide as its column, up to 560px.
-  const column = useResizeObserver<HTMLDivElement>((el) =>
-    setSize(Math.min(560, Math.floor(el.clientWidth))),
+  const box = useResizeObserver<HTMLDivElement>((el) =>
+    setSize({ w: Math.floor(el.clientWidth), h: Math.floor(el.clientHeight) }),
   );
+
+  const zoomTo = (zoom: number, centre?: [number, number]) => {
+    view.current = {
+      centre: centre ?? current().centre,
+      zoom: Math.max(ZMIN, Math.min(ZMAX, zoom)),
+    };
+    setTip(null);
+    setZoomed((n) => n + 1);
+    redraw();
+  };
+  // Wheel zooms the map, not the page: a listener that isn't passive.
+  const wheel = (el: HTMLCanvasElement | null) => {
+    canvas.current = el;
+    if (!el) return;
+    const on = (e: WheelEvent) => {
+      e.preventDefault();
+      const z = view.current?.zoom ?? 1;
+      zoomTo(z * (e.deltaY < 0 ? 1.15 : 1 / 1.15), view.current?.centre);
+    };
+    el.addEventListener("wheel", on, { passive: false });
+    return () => el.removeEventListener("wheel", on);
+  };
+
+  /** The coordinates under the pointer, if on the map. */
+  const lonLat = (e: PointerEvent | React.MouseEvent) => {
+    const b = e.currentTarget.getBoundingClientRect();
+    const ll = projection(flat, current(), size.w, size.h).invert?.([
+      e.clientX - b.left,
+      e.clientY - b.top,
+    ]);
+    if (!ll || Number.isNaN(ll[0])) return null;
+    if (!flat && geoDistance(ll, current().centre) > Math.PI / 2) return null;
+    return ll;
+  };
+  /** What is under the pointer: a dot, then a region, then a country. */
+  const hit = (e: PointerEvent | React.MouseEvent): Spot | null => {
+    const b = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - b.left;
+    const y = e.clientY - b.top;
+    const dot = [...drawn.current]
+      .reverse()
+      .find((d) => (d.x - x) ** 2 + (d.y - y) ** 2 <= Math.max(49, d.r ** 2));
+    if (dot) return dot.spot;
+    const ll = lonLat(e);
+    if (!ll) return null;
+    const world =
+      (current().zoom >= 1.8 && got("world-50m")) || got("world-110m") || [];
+    const c = world.find((a) => geoContains(a.shape, ll));
+    if (!c) return null;
+    const r =
+      current().zoom >= DETAIL
+        ? got(`regions/${c.code}`)?.find((a) => geoContains(a.shape, ll))
+        : undefined;
+    return r
+      ? { kind: "region", code: r.code }
+      : { kind: "country", code: c.code };
+  };
+  const describe = (s: Spot): string => {
+    if (s.kind === "place") {
+      const pl = places.find((pl) => placeKey(pl) === s.key);
+      if (!pl) return "";
+      const where = [pl.city, pl.region, country(pl.country)]
+        .filter((x, i, all) => x && all.indexOf(x) === i)
+        .join(", ");
+      return `${where} · ${visitors(pl.visitors)}`;
+    }
+    if (s.kind === "country") {
+      const n = byCountry.get(s.code);
+      return `${country(s.code)} · ${n ? visitors(n) : "no visitors"}`;
+    }
+    const rs = got(`regions/${s.code.slice(0, 2)}`) ?? [];
+    const r = rs.find((a) => a.code === s.code);
+    if (!r) return "";
+    const n = regionCounts(r.country, rs).get(r.code);
+    return `${r.name}, ${country(r.country)} · ${n ? visitors(n) : "no visitors"}`;
+  };
 
   const drag = useRef<{
     x: number;
@@ -152,39 +582,22 @@ export default function Globe({
     from: View;
     moved: boolean;
   } | null>(null);
-  const hit = (e: PointerEvent) => {
-    const box = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - box.left;
-    const y = e.clientY - box.top;
-    // Topmost first: drawn last.
-    return [...drawn.current]
-      .reverse()
-      .find((p) => (p.x - x) ** 2 + (p.y - y) ** 2 <= Math.max(36, p.r ** 2));
-  };
-  const turnBy = (dx: number, dy: number, from: View) => {
-    view.current = {
-      yaw: from.yaw + dx,
-      pitch: clampPitch(from.pitch + dy),
-    };
-    later();
-  };
-  const shown = hover ? points.find((p) => p.row.value === hover) : undefined;
 
   return (
-    <div ref={column} className="flex w-full max-w-[560px] flex-col gap-1.5">
+    <div ref={box} className="absolute inset-0">
       <canvas
-        ref={canvas}
+        ref={wheel}
         tabIndex={0}
         role="img"
-        aria-label="Visitors by country on a globe. The arrow keys turn it; the list beside it has the same numbers."
-        style={{ width: size, height: size }}
-        className="cursor-grab touch-none rounded-full active:cursor-grabbing"
+        aria-label="Visitors on a map. Drag to turn it, scroll or use + and - to zoom, the arrow keys to move; the list beside it has the same numbers."
+        style={{ width: size.w, height: size.h }}
+        className="block cursor-grab touch-none active:cursor-grabbing"
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           drag.current = {
             x: e.clientX,
             y: e.clientY,
-            from: view.current ?? { yaw: 0, pitch: 0.5 },
+            from: current(),
             moved: false,
           };
         }}
@@ -194,47 +607,157 @@ export default function Globe({
             const dx = e.clientX - d.x;
             const dy = e.clientY - d.y;
             d.moved ||= Math.abs(dx) + Math.abs(dy) > 3;
-            if (d.moved) turnBy(dx * 0.006, dy * 0.006, d.from);
+            if (!d.moved) return;
+            // Degrees per pixel at this zoom.
+            const k = flat
+              ? 360 / ((size.w / 6.2) * d.from.zoom * 2 * Math.PI)
+              : 57.3 / (Math.min(size.w, size.h) * 0.45 * d.from.zoom);
+            view.current = {
+              zoom: d.from.zoom,
+              centre: [
+                d.from.centre[0] - dx * k,
+                Math.max(-80, Math.min(80, d.from.centre[1] + dy * k)),
+              ],
+            };
+            setTip(null);
+            redraw();
             return;
           }
-          const code = hit(e)?.code ?? null;
-          if (code !== hover) onHover(code);
+          const s = hit(e);
+          if (!same(s, hover)) onHover(s);
+          const b = e.currentTarget.getBoundingClientRect();
+          const text = s ? describe(s) : "";
+          setTip(
+            text ? { x: e.clientX - b.left, y: e.clientY - b.top, text } : null,
+          );
         }}
         onPointerUp={(e) => {
           const d = drag.current;
           drag.current = null;
-          if (d?.moved) return;
-          const code = hit(e)?.code;
-          const row = points.find((p) => p.row.value === code)?.row;
-          if (row) onPick(row);
+          if (!d || d.moved) return;
+          const s = hit(e);
+          if (s?.kind === "place") {
+            const pl = places.find((pl) => placeKey(pl) === s.key);
+            if (pl) onPick(pl);
+          }
+        }}
+        onDoubleClick={(e) => {
+          const ll = lonLat(e);
+          if (ll) zoomTo(current().zoom * 2, ll);
         }}
         onPointerCancel={() => {
           drag.current = null;
         }}
         onPointerLeave={() => {
+          setTip(null);
           if (!drag.current && hover) onHover(null);
         }}
         onKeyDown={(e) => {
-          const step = {
-            ArrowLeft: [-0.17, 0],
-            ArrowRight: [0.17, 0],
-            ArrowUp: [0, 0.17],
-            ArrowDown: [0, -0.17],
-          }[e.key];
-          if (!step) return;
-          e.preventDefault();
-          turnBy(
-            step[0] ?? 0,
-            step[1] ?? 0,
-            view.current ?? { yaw: 0, pitch: 0.5 },
-          );
+          const step = 12 / current().zoom;
+          const move: Record<string, [number, number]> = {
+            ArrowLeft: [-step, 0],
+            ArrowRight: [step, 0],
+            ArrowUp: [0, step],
+            ArrowDown: [0, -step],
+          };
+          const m = move[e.key];
+          if (m) {
+            e.preventDefault();
+            zoomTo(current().zoom, [
+              current().centre[0] + m[0],
+              Math.max(-80, Math.min(80, current().centre[1] + m[1])),
+            ]);
+          } else if (e.key === "+" || e.key === "=") {
+            zoomTo(current().zoom * 1.6);
+          } else if (e.key === "-") {
+            zoomTo(current().zoom / 1.6);
+          }
         }}
       />
-      <span className="min-h-[18px] text-xs text-faint">
-        {shown
-          ? `${country(shown.row.value)}: ${count(shown.row.visitors)} ${shown.row.visitors === 1 ? "visitor" : "visitors"}`
-          : "Drag to turn it."}
-      </span>
+      {tip && (
+        <div
+          className="pointer-events-none absolute z-10 rounded-ctl border border-line bg-page/90 px-2 py-1 text-xs whitespace-nowrap"
+          style={{ left: tip.x + 12, top: tip.y + 12 }}
+        >
+          {tip.text}
+        </div>
+      )}
+      <div className="absolute top-14 left-4 z-[2] flex flex-col items-center gap-1">
+        <ZoomButton
+          label="Zoom in"
+          onClick={() => zoomTo(current().zoom * 1.6)}
+        >
+          +
+        </ZoomButton>
+        <ZoomButton
+          label="Zoom out"
+          onClick={() => zoomTo(current().zoom / 1.6)}
+        >
+          −
+        </ZoomButton>
+        {current().zoom >= DETAIL && (
+          <span className="text-[11px] text-mut">regions</span>
+        )}
+      </div>
     </div>
+  );
+}
+
+/**
+ * The region a city is in: the one the location database names, else the
+ * one whose outline holds it, else the nearest. A coastal city can fall
+ * just outside its simplified outline.
+ */
+function regionOf(rs: Area[], pl: Place): Area | undefined {
+  const name = pl.region?.toLowerCase();
+  const ll: [number, number] = [pl.lon, pl.lat];
+  return (
+    (name && rs.find((r) => r.name.toLowerCase() === name)) ||
+    rs.find((r) => geoContains(r.shape, ll)) ||
+    rs.reduce<Area | undefined>(
+      (best, r) =>
+        !best || geoDistance(r.centre, ll) < geoDistance(best.centre, ll)
+          ? r
+          : best,
+      undefined,
+    )
+  );
+}
+
+/** Whether an area's middle is on screen, or the area covers the screen. */
+function inView(
+  p: GeoProjection,
+  ll: [number, number],
+  w: number,
+  h: number,
+  a: Area,
+) {
+  const q = p(ll);
+  if (q && q[0] >= 0 && q[0] <= w && q[1] >= 0 && q[1] <= h) return true;
+  const mid = p.invert?.([w / 2, h / 2]);
+  return !!mid && geoContains(a.shape, mid);
+}
+
+const visitors = (n: number) =>
+  `${count(n)} ${n === 1 ? "visitor" : "visitors"}`;
+
+function ZoomButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className="grid size-7 place-items-center rounded-ctl border border-edge bg-page text-[15px] text-sec hover:text-fg"
+    >
+      {children}
+    </button>
   );
 }

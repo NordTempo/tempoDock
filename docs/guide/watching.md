@@ -195,6 +195,15 @@ training, AI search, search, link previews, monitoring), and what was
 left out of visits and why. Visits from AI assistants' answers count as
 their own channel, `ai`.
 
+**Globe.** A site's **Globe** view puts its visitors on a globe or a
+flat map: in **Visitors** each city is a dot sized by its visitors, in
+**Areas** countries are shaded by theirs. Zoom in (scroll, double-click
+or +) and each country in view is drawn by its regions (states,
+counties, provinces), shaded by the visitors of the cities in them.
+Clicking a city filters the site by it; the list beside the map does the
+same. Cities get their place on the map as visitors arrive from them:
+visits counted before then show at their country's middle.
+
 The top bar's **Analytics** has every site; a service's Requests tab
 shows its own site's visitors.
 

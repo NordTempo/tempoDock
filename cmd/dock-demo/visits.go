@@ -42,7 +42,12 @@ func pick[T any](r *rand.Rand, xs []weighted[T]) T {
 }
 
 type referrer struct{ host, channel string }
-type place struct{ country, city string }
+
+// place is a city, its region and its coordinates.
+type place struct {
+	country, region, city string
+	lat, lon              float64
+}
 type agent struct{ browser, os, device string }
 
 // The shop's traffic: what visitors open, where they come from, where
@@ -57,8 +62,19 @@ var (
 		{referrer{"newsletter", "email"}, 6},
 	}
 	places = []weighted[place]{
-		{place{"NO", "Oslo"}, 30}, {place{"SE", "Stockholm"}, 12}, {place{"DE", "Berlin"}, 15}, {place{"US", "New York"}, 20},
-		{place{"GB", "London"}, 10}, {place{"NL", "Amsterdam"}, 6}, {place{"FR", "Paris"}, 7},
+		{place{"NO", "Oslo", "Oslo", 59.91, 10.75}, 22}, {place{"NO", "Vestland", "Bergen", 60.39, 5.32}, 7},
+		{place{"NO", "Trøndelag", "Trondheim", 63.43, 10.39}, 4}, {place{"NO", "Rogaland", "Stavanger", 58.97, 5.73}, 3},
+		{place{"NO", "Troms", "Tromsø", 69.65, 18.96}, 1}, {place{"SE", "Stockholm", "Stockholm", 59.33, 18.07}, 9},
+		{place{"SE", "Västra Götaland", "Gothenburg", 57.71, 11.97}, 3}, {place{"DK", "Capital Region", "Copenhagen", 55.68, 12.57}, 5},
+		{place{"DE", "Berlin", "Berlin", 52.52, 13.4}, 9}, {place{"DE", "Bavaria", "Munich", 48.14, 11.58}, 4},
+		{place{"DE", "Hamburg", "Hamburg", 53.55, 10}, 2}, {place{"US", "New York", "New York", 40.71, -74.01}, 10},
+		{place{"US", "California", "San Francisco", 37.77, -122.42}, 6}, {place{"US", "Washington", "Seattle", 47.61, -122.33}, 3},
+		{place{"US", "Texas", "Austin", 30.27, -97.74}, 2}, {place{"CA", "Ontario", "Toronto", 43.65, -79.38}, 2},
+		{place{"GB", "England", "London", 51.51, -0.13}, 8}, {place{"GB", "Scotland", "Edinburgh", 55.95, -3.19}, 2},
+		{place{"NL", "North Holland", "Amsterdam", 52.37, 4.9}, 6}, {place{"FR", "Île-de-France", "Paris", 48.86, 2.35}, 6},
+		{place{"ES", "Madrid", "Madrid", 40.42, -3.7}, 2}, {place{"JP", "Tokyo", "Tokyo", 35.68, 139.69}, 2},
+		{place{"AU", "New South Wales", "Sydney", -33.87, 151.21}, 1}, {place{"BR", "São Paulo", "São Paulo", -23.55, -46.63}, 1},
+		{place{"IN", "Karnataka", "Bengaluru", 12.97, 77.59}, 2},
 	}
 	agents = []weighted[agent]{
 		{agent{"Chrome", "Mac OS", "desktop"}, 40}, {agent{"Safari", "iOS", "mobile"}, 25}, {agent{"Firefox", "Linux", "desktop"}, 10},
@@ -95,7 +111,7 @@ func writeVisits(path string, at visitsFor, now time.Time) error {
 			Time: t, Site: at.Site, Service: at.Service, Release: at.Release, Hostname: at.Host,
 			Kind: analytics.KindPageview, Path: pick(r, paths), Visitor: visitors[r.IntN(len(visitors))],
 			Browser: ag.browser, OS: ag.os, Device: ag.device, Language: "en",
-			Country: pl.country, City: pl.city, Channel: ref.channel, Referrer: ref.host,
+			Country: pl.country, Region: pl.region, City: pl.city, Lat: pl.lat, Lon: pl.lon, Channel: ref.channel, Referrer: ref.host,
 		}
 		if ref.channel == "email" {
 			e.UTMSource, e.UTMMedium, e.UTMCampaign = "newsletter", "email", "november"

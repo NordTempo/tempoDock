@@ -133,6 +133,7 @@ line means a later record added to it without changing what it decided.
 | [0114](0114-remove-standalone-tempobase.md) | Remove standalone tempoBase: nobody ran it; its binary, UI, image and release assets go, the Data panel in Dock is unchanged | accepted |
 | [0115](0115-data-access-in-grants.md) | Data access is a grant: the Data panel role decides, a Sensitive columns role, Developers read outside production; the data access policy, token overrides and the platform's default and ceiling go, each org's policy converted into grants once | accepted |
 | [0116](0116-recognising-bots.md) | Recognising bots: a shared catalogue of named bots plus isbot's patterns, the page's automation signs and missing headers scored at the ingest, hosting and scanner networks at the store; left-out page loads counted per day, each bot's requests counted at the proxy, a Bots view; an `ai` channel | accepted |
+| [0117](0117-analytics-map.md) | The analytics map: d3-geo over Natural Earth, a globe or a flat map, countries shaded or cities as dots, each country's regions fetched when zoomed in; the store keeps each city's coordinates once and rolls visitors up by city | accepted |
 
 ## Template
 

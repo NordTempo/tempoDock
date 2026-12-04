@@ -110,6 +110,10 @@ type record struct {
 	City struct {
 		Names map[string]string `maxminddb:"names"`
 	} `maxminddb:"city"`
+	Location struct {
+		Latitude  float64 `maxminddb:"latitude"`
+		Longitude float64 `maxminddb:"longitude"`
+	} `maxminddb:"location"`
 }
 
 // asnRecord is the part of an ASN record the store reads.
@@ -118,7 +122,7 @@ type asnRecord struct {
 }
 
 // Locate implements store.Locator: the prefix's country (ISO code),
-// region, city and network, empty when unknown or without a database.
+// region, city with its coordinates, and network, empty when unknown or without a database.
 func (db *DB) Locate(prefix string) store.Location {
 	a, err := netip.ParseAddr(prefix)
 	if err != nil {
@@ -130,7 +134,8 @@ func (db *DB) Locate(prefix string) store.Location {
 	if db.city.reader != nil {
 		var r record
 		if err := db.city.reader.Lookup(a).Decode(&r); err == nil {
-			loc = store.Location{Country: r.Country.ISOCode, City: r.City.Names["en"]}
+			loc = store.Location{Country: r.Country.ISOCode, City: r.City.Names["en"],
+				Lat: r.Location.Latitude, Lon: r.Location.Longitude}
 			if len(r.Subdivisions) > 0 {
 				loc.Region = r.Subdivisions[0].Names["en"]
 			}
