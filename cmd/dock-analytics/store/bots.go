@@ -55,6 +55,9 @@ func leaveOutBots(events []analytics.Event, locate Locator) (kept []analytics.Ev
 			hits = addHit(hits, &e, e.Name, "", e.Reason)
 			continue
 		}
+		// Coordinates come from the store's own lookup, never from the
+		// writer: they go into places, which every site shares.
+		e.Lat, e.Lon = 0, 0
 		if locate != nil && e.IPPrefix != "" {
 			loc := locate(e.IPPrefix)
 			e.Country, e.Region, e.City, e.IPPrefix = loc.Country, loc.Region, loc.City, ""

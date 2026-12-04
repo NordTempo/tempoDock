@@ -10,7 +10,8 @@ import (
 )
 
 // TestPlaces writes page views from three cities, one of them located
-// before the store kept coordinates, and reads the range's places from
+// before the store kept coordinates, and one whose writer sent its own
+// (which the store never keeps), and reads the range's places from
 // the raw events and again once the day is rolled up.
 func TestPlaces(t *testing.T) {
 	s := open(t)
@@ -34,6 +35,9 @@ func TestPlaces(t *testing.T) {
 		from(at(3, 2*time.Hour, "/"), "198.51.100.0"),
 		from(at(4, 2*time.Hour, "/"), "203.0.113.0"),
 	}
+	sent := at(5, 2*time.Hour, "/")
+	sent.Country, sent.Region, sent.City, sent.Lat, sent.Lon = "DK", "Hovedstaden", "Copenhagen", 1, 1
+	batch = append(batch, sent)
 	if _, _, err := s.Write(ctx, "server-1", 1, batch, locate); err != nil {
 		t.Fatal(err)
 	}

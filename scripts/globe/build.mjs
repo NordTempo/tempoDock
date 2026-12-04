@@ -10,7 +10,8 @@
 //     a tool, not a dependency) to a tenth of their points, fetched when
 //     the map zooms in on the country. Properties: n the English name,
 //     c the ISO 3166-2 code. Regions since merged are merged (merged), and
-//     a few filed under the wrong country are moved (moved).
+//     a few filed under the wrong country are moved (moved) or misnamed
+//     renamed (renamed).
 //   - centres.ts: a point inside each country's mainland, by ISO code.
 //
 // Run once, commit the output:
@@ -74,6 +75,13 @@ const merges = Object.entries(merged)
   )
   .join("; ");
 
+// renamed are regions whose English name Natural Earth has wrong, by
+// ISO 3166-2 code.
+const renamed = { "RU-ALT": "Altai Krai" };
+const renames = Object.entries(renamed)
+  .map(([code, name]) => `if (iso_3166_2 == ${JSON.stringify(code)}) { n = ${JSON.stringify(name)} }`)
+  .join("; ");
+
 // moved are regions Natural Earth files under the country that controls
 // them, by ISO 3166-2 code: the map files them under the country the code
 // names, as the location database does.
@@ -114,7 +122,7 @@ execFileSync(
     "-filter",
     'iso_a2 && iso_a2 != "-1" && iso_a2 != "-99"',
     "-each",
-    `n = name_en || name; c = iso_3166_2; ${moves}; ${merges}`,
+    `n = name_en || name; c = iso_3166_2; ${renames}; ${moves}; ${merges}`,
     "-dissolve",
     "c",
     "copy-fields=n,iso_a2",

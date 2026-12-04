@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 )
@@ -94,18 +96,63 @@ func writePlaces(ctx context.Context, ex driver.ExecerContext, places map[placeK
 // fillPlaces adds the cities to days rolled up before rollups had them,
 // from the days' events while retention keeps them, so Places counts
 // those days too. The first BuildRollups of a run calls it, in the
-// builder's goroutine, so it never runs beside buildDay; a day it
-// already filled, or rolled up since, has its rows and is left alone.
-// Writes only mark days stale, and a stale day is rebuilt whole.
+// builder's goroutine, so it never runs beside buildDay. It finds the
+// days without city rows, then fills one day at a time, as buildDay
+// rolls up, to keep its memory to a day's events; a day filled, or
+// rolled up since, has its rows and isn't found again. Writes only mark
+// days stale, and a stale day is rebuilt whole.
 func (s *Store) fillPlaces(ctx context.Context) error {
+	days, err := s.daysWithoutPlaces(ctx)
+	if err != nil {
+		return err
+	}
+	for i := 0; i < len(days); {
+		j := i
+		var p params
+		var ids []string
+		for ; j < len(days) && days[j].day.Equal(days[i].day); j++ {
+			ids = append(ids, p.add(uint32(days[j].site)))
+		}
+		dayP := p.add(days[i].day)
+		lo, hi := p.add(days[i].day), p.add(days[i].day.Add(day))
+		scope := "site_id IN (" + strings.Join(ids, ", ") + ") AND ts >= " + lo + " AND ts < " + hi
+		if err := s.fillDay(ctx, rollupSQL(dimPlace, dayP, scope), p); err != nil {
+			return fmt.Errorf("%s: %w", days[i].day.Format(time.DateOnly), err)
+		}
+		i = j
+	}
+	return nil
+}
+
+// daysWithoutPlaces lists the rolled-up days with no city rows, by day.
+func (s *Store) daysWithoutPlaces(ctx context.Context) ([]siteDay, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO rollups
-SELECT d.day, e.site_id, '`+string(dimPlace)+`', `+placeExpr+`, count(DISTINCT e.visitor_id), count(*)
-FROM rollup_days d JOIN events e ON e.site_id = d.site_id AND e.ts >= d.day AND e.ts < d.day + INTERVAL 1 DAY
-WHERE NOT d.stale AND NOT EXISTS (
-    SELECT 1 FROM rollups r WHERE r.site_id = d.site_id AND r.day = d.day AND r.dim = '`+string(dimPlace)+`')
-GROUP BY d.day, e.site_id, `+placeExpr)
+	rows, err := s.db.QueryContext(ctx, `SELECT site_id, day::TIMESTAMP AS day FROM rollup_days WHERE NOT stale
+EXCEPT SELECT DISTINCT site_id, day::TIMESTAMP FROM rollups WHERE dim = '`+string(dimPlace)+`'
+ORDER BY day, site_id`)
+	if err != nil {
+		return nil, err
+	}
+	var out []siteDay
+	for rows.Next() {
+		var sd siteDay
+		var site uint32
+		if err := rows.Scan(&site, &sd.day); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		sd.site = int64(site)
+		out = append(out, sd)
+	}
+	return out, errors.Join(rows.Err(), rows.Close())
+}
+
+// fillDay writes one day's city rows.
+func (s *Store) fillDay(ctx context.Context, sel string, p params) error {
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	_, err := s.db.ExecContext(ctx, "INSERT INTO rollups "+sel, p...)
 	return err
 }
 

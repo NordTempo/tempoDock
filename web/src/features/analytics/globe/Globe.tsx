@@ -729,17 +729,20 @@ export default function Globe({
 }
 
 /**
- * The region a city is in: the one the location database names, else the
- * one whose outline holds it, else the nearest. A coastal city can fall
- * just outside its simplified outline.
+ * The region a city is in: of the regions the location database's name
+ * matches (a city and the region around it can share one, Moscow's), or
+ * of all if none does, the one whose outline holds it, else the nearest.
+ * A coastal city can fall just outside its simplified outline.
  */
 function regionOf(rs: Area[], pl: Place): Area | undefined {
   const name = pl.region?.toLowerCase();
+  const named = name ? rs.filter((r) => r.name.toLowerCase() === name) : [];
+  const among = named.length ? named : rs;
+  if (among.length === 1) return among[0];
   const ll: [number, number] = [pl.lon, pl.lat];
   return (
-    (name && rs.find((r) => r.name.toLowerCase() === name)) ||
-    rs.find((r) => geoContains(r.shape, ll)) ||
-    rs.reduce<Area | undefined>(
+    among.find((r) => geoContains(r.shape, ll)) ??
+    among.reduce<Area | undefined>(
       (best, r) =>
         !best || geoDistance(r.centre, ll) < geoDistance(best.centre, ll)
           ? r

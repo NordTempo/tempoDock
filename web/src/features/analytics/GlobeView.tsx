@@ -50,7 +50,7 @@ const usePlaces = (
 
 /** Rows the list beside the map shows; the map has them all. */
 const LISTED = 14;
-/** Rows it shows when asked for more, a long list's cap. */
+/** Rows each "Show more" adds, so a long list grows only on request. */
 const MORE = 100;
 
 export function GlobeView({
@@ -197,9 +197,9 @@ function Side({
   onCountry: (row: AnalyticsRow) => void;
   onPlace: (p: Place) => void;
 }) {
-  // The list shows the top cities, more on request: the map's dots can't
-  // be reached from the keyboard.
-  const [all, setAll] = useState(false);
+  // The list shows the top cities, more on request, up to all of them:
+  // the map's dots can't be reached from the keyboard.
+  const [shown, setShown] = useState(LISTED);
   if (mode === "visitors") {
     if (loading) {
       return (
@@ -223,7 +223,7 @@ function Side({
     return (
       <>
         <Head label="Cities" />
-        {places.slice(0, all ? MORE : LISTED).map((p) => {
+        {places.slice(0, shown).map((p) => {
           const key = placeKey(p);
           return (
             <Row
@@ -237,15 +237,13 @@ function Side({
             />
           );
         })}
-        {places.length > LISTED && (
+        {places.length > shown && (
           <button
             type="button"
             className="mt-1 text-xs text-mut hover:text-fg"
-            onClick={() => setAll(!all)}
+            onClick={() => setShown(shown + MORE)}
           >
-            {all
-              ? "Show fewer"
-              : `Show ${count(Math.min(MORE, places.length))}`}
+            Show {count(Math.min(MORE, places.length - shown))} more
           </button>
         )}
       </>

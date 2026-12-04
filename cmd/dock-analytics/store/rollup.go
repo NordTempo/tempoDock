@@ -175,11 +175,14 @@ func (s *Store) RunRollups(ctx context.Context, logf func(string, ...any)) {
 // write that brought them kicks it); any other failure stops the pass
 // there, so later days wait.
 func (s *Store) BuildRollups(ctx context.Context) error {
+	// A failed fill doesn't hold up the rollups; the next pass tries again.
+	var fillErr error
 	if !s.placesFilled.Load() {
-		if err := s.fillPlaces(ctx); err != nil {
-			return fmt.Errorf("add cities to earlier rollups: %w", err)
+		if fillErr = s.fillPlaces(ctx); fillErr != nil {
+			fillErr = fmt.Errorf("add cities to earlier rollups: %w", fillErr)
+		} else {
+			s.placesFilled.Store(true)
 		}
-		s.placesFilled.Store(true)
 	}
 	work, err := s.rollupWork(ctx)
 	if err != nil {
@@ -199,7 +202,7 @@ func (s *Store) BuildRollups(ctx context.Context) error {
 		i = j
 	}
 	s.setBuiltThrough(today)
-	return nil
+	return fillErr
 }
 
 // rollupWork lists the site days to roll up: the stale ones, and those

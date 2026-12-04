@@ -48,9 +48,10 @@ turned or panned by dragging, zoomed by scrolling, double-clicking, the
 visitors (countries without cities yet get one at their middle). Areas
 shades countries by their visitors and, zoomed in, the regions of up to
 eight countries in view by the visitors of the cities in them: a city
-belongs to the region the location database names, else the one whose
-outline holds it, else the nearest (a coastal city can fall just outside
-a simplified outline). The list beside the map has the top cities, or
+belongs to the region the location database names (among regions
+sharing that name, a city's and the one around it, the one whose outline
+holds it), else the one whose outline holds it, else the nearest (a
+coastal city can fall just outside a simplified outline). The list beside the map has the top cities, or
 the top countries and regions, and lights the same thing on the map.
 Clicking a city filters by it.
 
