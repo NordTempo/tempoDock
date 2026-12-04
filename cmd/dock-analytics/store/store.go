@@ -79,6 +79,10 @@ type Store struct {
 	// newGroups those the open write adds once it commits.
 	known     map[groupKey]struct{}
 	newGroups []groupKey
+	// places are the cities written since the store started (places.go).
+	places map[placeKey]struct{}
+	// placesFilled is set once fillPlaces has run.
+	placesFilled atomic.Bool
 	// budget is what each site has used today (budget.go).
 	budget budgets
 	// sizing is held by the one keepWithin that runs.
@@ -111,7 +115,7 @@ func Open(ctx context.Context, path string, opts Options) (*Store, error) {
 	db := sql.OpenDB(connector)
 	s := &Store{
 		path: path, db: db, connector: connector, memoryLimit: memoryLimit, sessions: newSessions(),
-		staleGen: map[siteDay]int{}, kick: make(chan struct{}, 1), now: time.Now,
+		staleGen: map[siteDay]int{}, places: map[placeKey]struct{}{}, kick: make(chan struct{}, 1), now: time.Now,
 	}
 	if err := s.migrate(ctx); err != nil {
 		_ = s.Close()
@@ -225,7 +229,7 @@ CREATE TABLE IF NOT EXISTS cursors (
 
 // migrate creates the tables.
 func (s *Store) migrate(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, schema+rollupSchema+errorsSchema+replaySchema+botsSchema); err != nil {
+	if _, err := s.db.ExecContext(ctx, schema+rollupSchema+errorsSchema+replaySchema+botsSchema+placesSchema); err != nil {
 		return fmt.Errorf("create analytics tables: %w", err)
 	}
 	return nil
@@ -234,6 +238,8 @@ func (s *Store) migrate(ctx context.Context) error {
 // Location is where an event came from, looked up from its IP prefix.
 type Location struct {
 	Country, Region, City string
+	// Lat and Lon are the city's coordinates (places.go).
+	Lat, Lon float64
 	// ASN is the network the address is in (an autonomous system's
 	// number), 0 when unknown: what the bot check reads (bots.go).
 	ASN uint32
@@ -299,6 +305,7 @@ func (s *Store) write(ctx context.Context, source string, position uint64, event
 	var written int
 	var news []analytics.NewError
 	regular, errs, vitals := splitKinds(events)
+	places := s.newPlaces(regular)
 	err = conn.Raw(func(dc any) error {
 		c := dc.(driver.Conn)
 		ex := dc.(driver.ExecerContext)
@@ -325,6 +332,9 @@ func (s *Store) write(ctx context.Context, source string, position uint64, event
 			}
 		}
 		if err := writeBotHits(ctx, ex, botHits); err != nil {
+			return err
+		}
+		if err := writePlaces(ctx, ex, places); err != nil {
 			return err
 		}
 		if len(regular) > 0 {
@@ -363,6 +373,7 @@ func (s *Store) write(ctx context.Context, source string, position uint64, event
 		for _, k := range s.newGroups {
 			s.known[k] = struct{}{}
 		}
+		s.knowPlaces(places)
 		written = len(events)
 		res.Rejected, res.OverBudget = sp.rejected, s.commit(sp)
 		return nil

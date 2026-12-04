@@ -765,3 +765,21 @@ type BotDay struct {
 	Bots     int64 `json:"bots"`
 	Requests int64 `json:"requests"`
 }
+
+// SitePlaces is the cities a site's visitors were in, with coordinates,
+// for the Globe's map (ADR 0117).
+type SitePlaces struct {
+	// Places are the cities with most visitors first, at most 1,000.
+	// Cities located before Dock kept coordinates are left out.
+	Places []Place `json:"places"`
+}
+
+// Place is a city and its visitors in the range.
+type Place struct {
+	Country  string  `json:"country" doc:"ISO 3166-1 alpha-2 code"`
+	Region   string  `json:"region,omitempty"`
+	City     string  `json:"city"`
+	Lat      float64 `json:"lat" doc:"Degrees north"`
+	Lon      float64 `json:"lon" doc:"Degrees east"`
+	Visitors int64   `json:"visitors"`
+}

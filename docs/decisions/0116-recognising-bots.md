@@ -10,7 +10,7 @@ bot's when its user agent contained one of 21 words ("bot", "crawl",
 driving a real Chrome with a browser's user agent ran the script and
 counted as a visitor, and since Dock adds the script to every page
 itself ([0106](0106-dock-adds-the-analytics-script.md)), every such page
-load reached the ingest. Saile compared a site's numbers with the tool he
+load reached the ingest. Saile compared a site's numbers with the tool they
 used before and found Dock's clearly higher.
 
 Two things were also missing: what the left-out hits were (they were

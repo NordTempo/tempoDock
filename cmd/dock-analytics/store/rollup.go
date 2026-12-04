@@ -175,6 +175,15 @@ func (s *Store) RunRollups(ctx context.Context, logf func(string, ...any)) {
 // write that brought them kicks it); any other failure stops the pass
 // there, so later days wait.
 func (s *Store) BuildRollups(ctx context.Context) error {
+	// A failed fill doesn't hold up the rollups; the next pass tries again.
+	var fillErr error
+	if !s.placesFilled.Load() {
+		if fillErr = s.fillPlaces(ctx); fillErr != nil {
+			fillErr = fmt.Errorf("add cities to earlier rollups: %w", fillErr)
+		} else {
+			s.placesFilled.Store(true)
+		}
+	}
 	work, err := s.rollupWork(ctx)
 	if err != nil {
 		return err
@@ -193,7 +202,7 @@ func (s *Store) BuildRollups(ctx context.Context) error {
 		i = j
 	}
 	s.setBuiltThrough(today)
-	return nil
+	return fillErr
 }
 
 // rollupWork lists the site days to roll up: the stale ones, and those
@@ -231,8 +240,9 @@ func (s *Store) setBuiltThrough(t time.Time) {
 	s.rolledTo = t
 }
 
-// rollupDims are the dimensions rolled up: all of them.
-var rollupDims = analytics.Dimensions
+// rollupDims are the dimensions rolled up: all of them, and the cities
+// for Places.
+var rollupDims = append(analytics.Dimensions[:len(analytics.Dimensions):len(analytics.Dimensions)], dimPlace)
 
 // buildDay rolls up one day for sites in one transaction, replacing what
 // was there. The events are read in the transaction's snapshot; if a

@@ -32,6 +32,7 @@ import {
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
 const repo = resolve(import.meta.dirname, "../..");
@@ -193,8 +194,6 @@ function freePort(): Promise<number> {
   });
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 /** Waits until url answers 200, for up to `seconds`. */
 async function waitFor(url: string, seconds: number) {
   for (let i = 0; i < seconds * 5; i++) {
@@ -340,6 +339,9 @@ const [storeA, storeT, otlp, registry, gateway, hooks, http, https] =
 const local = (p?: number) => `"127.0.0.1:${p}"`;
 const data = join(state, "data");
 mkdirSync(join(state, "releases"), { recursive: true });
+// The analytics store must exist as a file for analytics to start; the
+// fake runtime runs its own store in its place.
+writeFileSync(join(state, "no-store"), "");
 const config = join(state, "config.toml");
 // Every listener on a free port, so this never meets `make dev` or
 // another run on the same machine.

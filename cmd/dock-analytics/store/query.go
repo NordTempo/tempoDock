@@ -46,6 +46,7 @@ var columns = map[analytics.Dimension]column{
 	analytics.DimOutbound:       {"name", analytics.KindOutbound, false},
 	analytics.DimService:        {"service_id::VARCHAR", 0, false},
 	analytics.DimRelease:        {"release_id::VARCHAR", 0, false},
+	dimPlace:                    {placeExpr, 0, true},
 }
 
 // The entry page is the path of the event marked entry, a session's first

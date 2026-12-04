@@ -128,6 +128,8 @@ export const useBreakdown = (
     enabled,
   });
 
+export type Place = Schemas["Place"];
+
 /** An analytics mutation: refetches analytics, the audit log and `also`. */
 const useAnalyticsAction = <Vars, Data>(
   mutationFn: (vars: Vars) => Promise<Data>,

@@ -1,24 +1,154 @@
-// Generates the analytics globe's data (web/src/features/analytics/globe/):
-// land.ts, the land as rows of dots every 1.5 degrees, and centres.ts, a
-// point inside each country by ISO code. Both come from Natural Earth via
-// world-atlas (public domain); ISO numeric codes map to alpha-2 with
-// i18n-iso-countries' codes.json (MIT). Run once, commit the output:
+// Generates the analytics map's data (web/src/features/analytics/globe/),
+// all from Natural Earth (public domain):
+//
+//   - world-110m.json and world-50m.json: the countries as TopoJSON, from
+//     world-atlas, with ISO alpha-2 codes as their IDs (numeric codes map
+//     with i18n-iso-countries' codes.json, MIT). The map draws the first
+//     whole and the second once zoomed in.
+//   - regions/<CC>.json: each country's first-level regions (states,
+//     counties, provinces), simplified with mapshaper (run through npx;
+//     a tool, not a dependency) to a tenth of their points, fetched when
+//     the map zooms in on the country. Properties: n the English name,
+//     c the ISO 3166-2 code. Regions since merged are merged (merged), and
+//     a few filed under the wrong country are moved (moved) or misnamed
+//     renamed (renamed).
+//   - centres.ts: a point inside each country's mainland, by ISO code.
+//
+// Run once, commit the output:
 //
 //   cd "$(mktemp -d)" && npm pack world-atlas@2 i18n-iso-countries@7 &&
-//     for f in *.tgz; do mkdir "${f%.tgz}" && tar xzf "$f" -C "${f%.tgz}"; done
+//     for f in *.tgz; do mkdir "${f%.tgz}" && tar xzf "$f" -C "${f%.tgz}"; done &&
+//     curl -LO https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_1_states_provinces.geojson
 //   node scripts/globe/build.mjs <that dir>/world-atlas-*/package \
-//     <that dir>/i18n-iso-countries-*/package/codes.json
-import { readFileSync, writeFileSync } from "node:fs";
+//     <that dir>/i18n-iso-countries-*/package/codes.json \
+//     <that dir>/ne_10m_admin_1_states_provinces.geojson
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const [atlas, codesFile] = process.argv.slice(2);
-if (!atlas || !codesFile) {
-  console.error("usage: node scripts/globe/build.mjs <world-atlas dir> <codes.json>");
+const [atlas, codesFile, admin1] = process.argv.slice(2);
+if (!atlas || !codesFile || !admin1) {
+  console.error("usage: node scripts/globe/build.mjs <world-atlas dir> <codes.json> <admin-1 geojson>");
   process.exit(2);
 }
 const out = join(dirname(fileURLToPath(import.meta.url)), "../../web/src/features/analytics/globe");
-const STEP = 1.5;
+// The UI's own d3-geo and topojson-client.
+const web = createRequire(join(out, "../../../../package.json"));
+const { geoContains } = web("d3-geo");
+const { feature, mergeArcs } = web("topojson-client");
+
+const alpha2 = new Map(JSON.parse(readFileSync(codesFile, "utf8")).map(([a2, , num]) => [num, a2]));
+const named = { Kosovo: "XK" };
+
+// The world: world-atlas's countries with alpha-2 IDs and no properties
+// (the UI names countries itself), and without its land object.
+for (const res of ["110m", "50m"]) {
+  const topo = JSON.parse(readFileSync(join(atlas, `countries-${res}.json`), "utf8"));
+  delete topo.objects.land;
+  topo.objects.countries.geometries = topo.objects.countries.geometries.map((g) => {
+    const { properties, ...rest } = g;
+    return { ...rest, id: alpha2.get(g.id) ?? named[properties?.name] ?? "" };
+  });
+  moveCrimea(topo);
+  writeFileSync(join(out, `world-${res}.json`), JSON.stringify(topo));
+}
+
+// merged are regions Natural Earth still draws apart that have since
+// become one, by country: the new region's ISO 3166-2 code, name and
+// the old regions' names.
+const merged = {
+  NO: [
+    ["NO-34", "Innlandet", ["Hedmark", "Oppland"]],
+    ["NO-42", "Agder", ["Aust-Agder", "Vest-Agder"]],
+    ["NO-46", "Vestland", ["Hordaland", "Sogn og Fjordane"]],
+    ["NO-50", "Trøndelag", ["Nord-Trøndelag", "Sør-Trøndelag"]],
+  ],
+};
+const merges = Object.entries(merged)
+  .flatMap(([cc, list]) =>
+    list.map(
+      ([code, name, old]) =>
+        `if (iso_a2 == ${JSON.stringify(cc)} && ${JSON.stringify(old)}.indexOf(name) >= 0) { n = ${JSON.stringify(name)}; c = ${JSON.stringify(code)} }`,
+    ),
+  )
+  .join("; ");
+
+// renamed are regions whose English name Natural Earth has wrong, by
+// ISO 3166-2 code.
+const renamed = { "RU-ALT": "Altai Krai" };
+const renames = Object.entries(renamed)
+  .map(([code, name]) => `if (iso_3166_2 == ${JSON.stringify(code)}) { n = ${JSON.stringify(name)} }`)
+  .join("; ");
+
+// moved are regions Natural Earth files under the country that controls
+// them, by ISO 3166-2 code: the map files them under the country the code
+// names, as the location database does.
+const moved = ["UA-43", "UA-40"];
+const moves = `if (${JSON.stringify(moved)}.indexOf(iso_3166_2) >= 0) { iso_a2 = iso_3166_2.slice(0, 2) }`;
+
+/**
+ * Moves Crimea's polygon from Russia's outline to Ukraine's, so the
+ * countries agree with the regions (moved) and the location database.
+ */
+function moveCrimea(topo) {
+  const geoms = topo.objects.countries.geometries;
+  const ru = geoms.find((g) => g.id === "RU");
+  const ua = geoms.find((g) => g.id === "UA");
+  const polys = ru.type === "MultiPolygon" ? ru.arcs : [ru.arcs];
+  const k = polys.findIndex((arcs) =>
+    geoContains(feature(topo, { type: "Polygon", arcs }), [34.1, 44.95]),
+  );
+  if (k < 0) throw new Error("Crimea isn't one of Russia's polygons");
+  const merged = mergeArcs(topo, [ua, { type: "Polygon", arcs: polys[k] }]);
+  ua.type = merged.type;
+  ua.arcs = merged.arcs;
+  ru.arcs = polys.filter((_, i) => i !== k);
+}
+
+// Regions: one TopoJSON file per country, simplified together so that
+// neighbours keep their shared borders.
+const regions = join(out, "regions");
+rmSync(regions, { recursive: true, force: true });
+mkdirSync(regions);
+execFileSync(
+  "npx",
+  [
+    "-y",
+    "mapshaper@0.6.102",
+    "-i",
+    admin1,
+    "-filter",
+    'iso_a2 && iso_a2 != "-1" && iso_a2 != "-99"',
+    "-each",
+    `n = name_en || name; c = iso_3166_2; ${renames}; ${moves}; ${merges}`,
+    "-dissolve",
+    "c",
+    "copy-fields=n,iso_a2",
+    "-simplify",
+    "10%",
+    "weighted",
+    "keep-shapes",
+    "-split",
+    "iso_a2",
+    "-filter-fields",
+    "n,c",
+    "-o",
+    `${regions}/`,
+    "format=topojson",
+    "singles",
+    "quantization=10000",
+  ],
+  { stdio: "inherit" },
+);
+// Each file's one object is named "regions", whatever the country.
+for (const f of readdirSync(regions)) {
+  const topo = JSON.parse(readFileSync(join(regions, f), "utf8"));
+  const [obj] = Object.values(topo.objects);
+  topo.objects = { regions: obj };
+  writeFileSync(join(regions, f), JSON.stringify(topo));
+}
 
 /** A TopoJSON file's polygons as rings of [lon, lat], per geometry. */
 function polygons(file, object) {
@@ -47,58 +177,8 @@ function polygons(file, object) {
   }));
 }
 
-// Land: each row of latitude has dots in proportion to its length, so
-// they sit evenly on the sphere. A row is run lengths, water first, in
-// base 36 joined by ".".
-const rings = polygons("land-110m.json", "land").flatMap((g) => g.polys.flat());
-const inside = (x, y) => {
-  let c = false;
-  for (const r of rings) {
-    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-      const [xi, yi] = r[i];
-      const [xj, yj] = r[j];
-      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
-    }
-  }
-  return c;
-};
-const rows = [];
-let dots = 0;
-for (let lat = 90 - STEP / 2; lat > -90; lat -= STEP) {
-  const n = Math.max(1, Math.round((360 / STEP) * Math.cos((lat * Math.PI) / 180)));
-  const runs = [];
-  let cur = false;
-  let len = 0;
-  for (let k = 0; k < n; k++) {
-    const v = inside(-180 + (k + 0.5) * (360 / n), lat);
-    if (v) dots++;
-    if (v === cur) len++;
-    else {
-      runs.push(len);
-      cur = v;
-      len = 1;
-    }
-  }
-  runs.push(len);
-  rows.push(runs.map((r) => r.toString(36)).join("."));
-}
-writeFileSync(
-  join(out, "land.ts"),
-  `// Generated by scripts/globe/build.mjs from Natural Earth (public domain); do not edit.
-
-/** The land as dots: rows of latitude from the north, run lengths of water and land. */
-export const land = {
-  step: ${STEP},
-  dots: ${dots},
-  rows: "${rows.join(",")}",
-} as const;
-`,
-);
-
 // Centres: the area-weighted centre of each country's largest polygon
 // (its mainland), areas measured with longitude shrunk by latitude.
-const alpha2 = new Map(JSON.parse(readFileSync(codesFile, "utf8")).map(([a2, , num]) => [num, a2]));
-const named = { Kosovo: "XK" };
 const centres = {};
 // Some territories share their country's code (Ashmore and Cartier
 // Islands are AU's 036): the largest polygon of any of them wins.
@@ -147,4 +227,4 @@ ${sorted.map((k) => `  ${k}: [${centres[k][0]}, ${centres[k][1]}],`).join("\n")}
 };
 `,
 );
-console.error(`land: ${rows.length} rows, ${dots} dots; centres: ${sorted.length} countries`);
+console.error(`centres: ${sorted.length} countries; regions: ${readdirSync(regions).length} countries`);

@@ -111,6 +111,10 @@ type Event struct {
 	Country string `json:"cc,omitempty"`
 	Region  string `json:"rg,omitempty"`
 	City    string `json:"ci,omitempty"`
+	// Lat and Lon are the city's coordinates, which the store keeps once
+	// per city for the Globe's map (ADR 0117); 0 when unknown.
+	Lat float64 `json:"la,omitempty"`
+	Lon float64 `json:"lo,omitempty"`
 	// Props are a custom event's properties: a JSON object of string,
 	// number and boolean values, at most MaxProps of them.
 	Props string `json:"pr,omitempty"`

@@ -247,6 +247,17 @@ func (c *Client) Bots(ctx context.Context, q BotsQuery) (BotsResult, error) {
 	return res, err
 }
 
+// Places implements Store. A store older than this client kept no
+// coordinates: it answers no places.
+func (c *Client) Places(ctx context.Context, q PlacesQuery) ([]Place, error) {
+	var res []Place
+	err := c.post(ctx, PlacesPath, q, &res)
+	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
+		return nil, nil
+	}
+	return res, err
+}
+
 // Funnel implements Store.
 func (c *Client) Funnel(ctx context.Context, q FunnelQuery) ([]FunnelStep, error) {
 	var res []FunnelStep
