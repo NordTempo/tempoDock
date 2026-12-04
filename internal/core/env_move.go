@@ -42,10 +42,12 @@ type moveState struct {
 	// driving holds the moves a goroutine works on now, each with what
 	// ends the claims and start holds it took (releaseMoving).
 	driving map[int64]func()
-	// beginning holds the environments beginMove records a move of now:
-	// it starts that move's driver itself, with the claims it took, so a
-	// reconnect's resumeMoves leaves it alone.
-	beginning map[int64]bool
+	// beginning holds the environments beginMove records a move of now,
+	// each with the call's own number (begun counts them): it starts that
+	// move's driver itself, with the claims it took, so a reconnect's
+	// resumeMoves leaves it alone. A call clears only its own number.
+	beginning map[int64]uint64
+	begun     uint64
 	// hook, when set (tests), runs before each step of a move.
 	hook func(id int64, step apitypes.MoveStep)
 	// beginHook, when set (tests), runs as beginMove is about to start
@@ -73,7 +75,7 @@ type moveState struct {
 }
 
 func newMoveState() moveState {
-	return moveState{driving: map[int64]func(){}, beginning: map[int64]bool{}, held: map[int64]bool{}, holdEnded: make(chan struct{}), ended: make(chan struct{}), holdUnit: time.Second}
+	return moveState{driving: map[int64]func(){}, beginning: map[int64]uint64{}, held: map[int64]bool{}, holdEnded: make(chan struct{}), ended: make(chan struct{}), holdUnit: time.Second}
 }
 
 // heldServices returns a copy of the services in a hold.
@@ -258,12 +260,17 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 		return apitypes.EnvironmentMove{}, err
 	}
 	c.moves.mu.Lock()
-	c.moves.beginning[es.env.ID] = true
+	c.moves.begun++
+	begun := c.moves.begun
+	c.moves.beginning[es.env.ID] = begun
 	c.moves.mu.Unlock()
 	// Once startMove registered the driver, which resumeMoves then sees.
+	// The move may have ended by then and another begun.
 	defer func() {
 		c.moves.mu.Lock()
-		delete(c.moves.beginning, es.env.ID)
+		if c.moves.beginning[es.env.ID] == begun {
+			delete(c.moves.beginning, es.env.ID)
+		}
 		c.moves.mu.Unlock()
 	}()
 
@@ -706,7 +713,7 @@ func (c *Core) resumeMoves(ctx context.Context, restarted bool) {
 	}
 	for _, m := range rows {
 		c.moves.mu.Lock()
-		beginning := c.moves.beginning[m.EnvironmentID]
+		_, beginning := c.moves.beginning[m.EnvironmentID]
 		c.moves.mu.Unlock()
 		if beginning {
 			continue // beginMove starts it, holding its services
