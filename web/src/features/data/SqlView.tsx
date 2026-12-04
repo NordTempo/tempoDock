@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { modKey, useKeydown } from "../../shell/keys";
+import { downloadText } from "../../ui/download";
 import { clock, day, plural } from "../../ui/format";
 import {
   type QueryOptions,
@@ -42,16 +43,6 @@ const shellQuote = (s: string) =>
 /** Row caps and timeouts to pick from; the first is the default. */
 const rowLimits = [dataLimits.queryRows, 1_000, 100_000];
 const timeouts = [10, 30, 60];
-
-/** Saves text as a file through the browser. */
-function download(name: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 /**
  * Read-only SQL (G3): saved queries on the left, the editor (Mod-Enter
@@ -302,7 +293,7 @@ export default function SqlView({
                       `dock db query ${shellQuote(result.sql)}${flags ? ` ${flags}` : ""} --csv > result.csv`,
                     )}
                     onClick={() =>
-                      download(
+                      downloadText(
                         "result.csv",
                         toCsv(result.columns, result.rows),
                         "text/csv",

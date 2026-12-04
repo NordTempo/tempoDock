@@ -11,6 +11,10 @@
   },
   "formatter": { "indentStyle": "space" },
   "css": { "parser": { "tailwindDirectives": true } },
+  "plugins": [
+    "./lint/no-refetch-interval.grit",
+    "./lint/no-window-timers.grit"
+  ],
   "linter": {
     "rules": {
       "suspicious": { "noExplicitAny": "error" },
@@ -22,7 +26,24 @@
               "@tanstack/react-query": {
                 "importNames": ["useMutation"],
                 "message": "Use useAction (src/data/action.ts): it names what the call changes, so the page that made it fetches that once instead of again from its audit event."
+              },
+              "react": {
+                "importNames": [
+                  "useEffect",
+                  "useLayoutEffect",
+                  "useInsertionEffect"
+                ],
+                "message": "Use a named hook from src/ui/hooks.ts (useMountEffect, useEventListener, useResizeObserver, useRestoreFocus, focusOnMount, useLinkedTarget, useTimeout, useDelayed, useInterval, useChanged). Most effects are something else: derive a value while rendering (useChanged to reset state when a prop changes), fetch with useQuery, act in the event handler that changed the state (watchQuery in src/data/watch.ts to say so once an action settles), or key the component."
               }
+            }
+          }
+        },
+        "noRestrictedGlobals": {
+          "level": "error",
+          "options": {
+            "deniedGlobals": {
+              "setInterval": "Nothing polls: live data comes from src/data/live.ts events. A clock the user started uses useInterval, a running duration useNow (src/ui/clock.ts).",
+              "setTimeout": "Use useTimeout or useDelayed (src/ui/hooks.ts): they clear on unmount. Nothing polls: live data comes from src/data/live.ts events."
             }
           }
         }
@@ -33,6 +54,45 @@
     {
       "includes": ["src/data/action.ts"],
       "linter": { "rules": { "style": { "noRestrictedImports": "off" } } }
+    },
+    {
+      "includes": [
+        "src/ui/hooks.ts",
+        "src/shell/keys.ts",
+        "src/api/events.ts",
+        "src/features/data/SqlEditor.tsx",
+        "src/features/analytics/globe/Globe.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@tanstack/react-query": {
+                    "importNames": ["useMutation"],
+                    "message": "Use useAction (src/data/action.ts)."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "src/ui/hooks.ts",
+        "src/ui/clock.ts",
+        "src/ui/notice.tsx",
+        "src/ui/download.ts",
+        "src/api/events.ts",
+        "src/recorder/**",
+        "**/*.test.ts",
+        "**/*.test.tsx"
+      ],
+      "linter": { "rules": { "style": { "noRestrictedGlobals": "off" } } }
     }
   ],
   "assist": { "actions": { "source": { "organizeImports": "on" } } }

@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, body, done, list, withOrg } from "../../api/client";
 import { useEventStream } from "../../api/events";
 import type { components } from "../../api/schema";
@@ -241,9 +241,8 @@ export function useSiteLive(project: string, site: string) {
     null,
   );
   const lost = failed?.site === site ? failed.error : null;
-  useEffect(() => {
-    if (!visible) setFailed(null);
-  }, [visible]);
+  // A hidden tab forgets the failure: showing it again opens a new stream.
+  if (!visible && failed) setFailed(null);
   useEventStream<SiteLive>(
     visible && !lost
       ? `/api/v1/projects/${encodeURIComponent(project)}/sites/${encodeURIComponent(site)}/live`

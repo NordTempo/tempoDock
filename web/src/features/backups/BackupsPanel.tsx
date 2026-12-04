@@ -1,5 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import {
   useBackupSchedule,
   useRestoreBackup,
@@ -14,6 +14,7 @@ import {
 import type { ServiceBackups, ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { ago, clock, day, plural, size, until } from "../../ui/format";
+import { useLinkedTarget } from "../../ui/hooks";
 import {
   Act,
   actorLabel,
@@ -155,8 +156,7 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   // #backup-<id> (a failed backup's alert links there): scroll to its row
   // and open its log, once per hash.
   const hash = useLocation({ select: (l) => l.hash });
-  // Points change with live events; only the hash decides when this runs.
-  useEffect(() => {
+  useLinkedTarget(hash, (hash) => {
     const id = /^backup-(\d+)$/.exec(hash)?.[1];
     const point = id
       ? points.find((p) => p.kind === "backup" && p.run.id === Number(id))
@@ -164,7 +164,7 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
     if (!point) return;
     document.getElementById(hash)?.scrollIntoView({ block: "center" });
     setOpen({ what: "log", point });
-  }, [hash]);
+  });
 
   return (
     <SettingsSection

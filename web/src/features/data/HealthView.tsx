@@ -1,13 +1,8 @@
-import {
-  type ReactNode,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useAction } from "../../data/action";
 import { useShortcuts } from "../../shell/keys";
 import { clockSec, elapsed } from "../../ui/format";
+import { useInterval } from "../../ui/hooks";
 import { useCli, useDataSource, useInsights } from "./api";
 import { byteSize } from "./cells";
 import { type DataEngine, engines } from "./engines";
@@ -952,18 +947,18 @@ function Sessions({
 
 /** Follow: refresh every followEvery while the page is visible, at most followFor. */
 function useFollow(refresh: () => void) {
-  const [on, setOn] = useState(false);
-  const tick = useEffectEvent(refresh);
-  useEffect(() => {
-    if (!on) return;
-    const started = Date.now();
-    const timer = setInterval(() => {
-      if (Date.now() - started > followFor) setOn(false);
-      else if (document.visibilityState === "visible") tick();
-    }, followEvery);
-    return () => clearInterval(timer);
-  }, [on]);
-  return { on, toggle: () => setOn((v) => !v) };
+  const [since, setSince] = useState<number | null>(null);
+  useInterval(
+    () => {
+      if (since !== null && Date.now() - since > followFor) setSince(null);
+      else if (document.visibilityState === "visible") refresh();
+    },
+    since === null ? null : followEvery,
+  );
+  return {
+    on: since !== null,
+    toggle: () => setSince((s) => (s === null ? Date.now() : null)),
+  };
 }
 
 /** Sessions with each blocked one under its blocker, roots first. */

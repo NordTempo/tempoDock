@@ -1,9 +1,8 @@
 import {
   type ComponentProps,
   type ReactNode,
-  useEffect,
+  useCallback,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -11,6 +10,7 @@ import type { AuditEvent, EnvironmentLock } from "../data/types";
 import { CliHint } from "./CliHint";
 import { Dialog } from "./Dialog";
 import { clock } from "./format";
+import { useEventListener, useTimeout } from "./hooks";
 import { Icon } from "./icons";
 import { type GlyphChar, type State, toneText } from "./status";
 
@@ -199,6 +199,7 @@ export function CopyButton({
   primary?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
+  const reset = useTimeout();
   return (
     <Button
       small
@@ -207,7 +208,7 @@ export function CopyButton({
       onClick={async () => {
         await navigator.clipboard.writeText(text);
         setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
+        reset.start(() => setCopied(false), 1500);
       }}
     >
       {copied ? "Copied" : label}
@@ -222,6 +223,7 @@ export function CopyButton({
  */
 function CopyCommand({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
+  const reset = useTimeout();
   return (
     <button
       type="button"
@@ -231,7 +233,7 @@ function CopyCommand({ text }: { text: string }) {
       onClick={async () => {
         await navigator.clipboard.writeText(text);
         setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
+        reset.start(() => setCopied(false), 1500);
       }}
     >
       {copied ? "Copied" : "Copy command"}
@@ -649,39 +651,51 @@ export function Menu({
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   // Kept inside the viewport: a wide popup lined up with a button near the
-  // other edge (the lock pill on a phone) would start off screen.
-  useLayoutEffect(() => {
-    const el = popup.current;
-    if (!at || !el) return;
-    const edge = 8;
-    const box = el.getBoundingClientRect();
-    const room = document.documentElement.clientWidth - edge;
-    if (box.left < edge) el.style.translate = `${edge - box.left}px`;
-    else if (box.right > room) el.style.translate = `${room - box.right}px`;
-    if (dialog) el.focus({ preventScroll: true });
-  }, [at, dialog]);
+  // other edge (the lock pill on a phone) would start off screen. Placed
+  // as it appears (a ref callback, again for a new `at`).
+  const place = useCallback(
+    (el: HTMLDivElement | null) => {
+      popup.current = el;
+      if (!at || !el) return;
+      const edge = 8;
+      const box = el.getBoundingClientRect();
+      const room = document.documentElement.clientWidth - edge;
+      if (box.left < edge) el.style.translate = `${edge - box.left}px`;
+      else if (box.right > room) el.style.translate = `${room - box.right}px`;
+      if (dialog) el.focus({ preventScroll: true });
+    },
+    [at, dialog],
+  );
   // An action in a dialog closes it and leaves focus where it was opened;
   // a Confirm or a page it opens takes focus after this.
   const close = () => {
     setAt(null);
     if (dialog) trigger.current?.focus();
   };
-  useEffect(() => {
-    if (!at) return;
-    const close = () => setAt(null);
-    // Scrolling inside the popup (a capped one) leaves it open.
-    const onScroll = (event: Event) => {
-      const inside =
-        event.target instanceof Node && popup.current?.contains(event.target);
-      if (!inside) close();
-    };
-    const onMouse = (event: MouseEvent) => {
-      const inside =
-        event.target instanceof Node && root.current?.contains(event.target);
-      if (!inside) close();
-    };
-    // Esc closes; the arrow keys move between the items (role="menuitem").
-    const onKey = (event: KeyboardEvent) => {
+  // Only an open popup listens.
+  const open = { enabled: !!at };
+  const dismiss = () => setAt(null);
+  const inside = (target: EventTarget | null, el: HTMLElement | null) =>
+    target instanceof Node && !!el?.contains(target);
+  // Scrolling inside the popup (a capped one) leaves it open.
+  useEventListener(
+    window,
+    "scroll",
+    (event) => inside(event.target, popup.current) || dismiss(),
+    { ...open, capture: true },
+  );
+  useEventListener(window, "resize", dismiss, open);
+  useEventListener(
+    document,
+    "mousedown",
+    (event) => inside(event.target, root.current) || dismiss(),
+    open,
+  );
+  // Esc closes; the arrow keys move between the items (role="menuitem").
+  useEventListener(
+    document,
+    "keydown",
+    (event) => {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         const items = [
           ...(popup.current?.querySelectorAll<HTMLElement>(
@@ -698,20 +712,11 @@ export function Menu({
       if (event.key !== "Escape") return;
       // Only the menu: a <dialog> around it would cancel on the same key.
       event.preventDefault();
-      close();
+      dismiss();
       trigger.current?.focus();
-    };
-    document.addEventListener("mousedown", onMouse);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("mousedown", onMouse);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [at]);
+    },
+    open,
+  );
   return (
     <span ref={root} className={`relative ${className}`}>
       <button
@@ -729,7 +734,7 @@ export function Menu({
       </button>
       {at && (
         <div
-          ref={popup}
+          ref={place}
           // Spread: Biome reads a role it can't know statically as none,
           // and then refuses the label both roles take.
           {...{ role: dialog ? "dialog" : "menu", "aria-label": label }}

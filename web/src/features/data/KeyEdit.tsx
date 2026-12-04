@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { focusOnMount } from "../../ui/hooks";
 import { Btn } from "./kit";
 import type { DataCell, DataKeyChange } from "./types";
 
@@ -136,12 +137,10 @@ export function EditCell({
   onCancel: () => void;
 }) {
   const [text, setText] = useState(value);
-  const ref = useRef<HTMLInputElement>(null);
-  // Opened by a click on the value, so it takes the focus.
-  useEffect(() => ref.current?.focus(), []);
   return (
     <input
-      ref={ref}
+      // Opened by a click on the value, so it takes the focus.
+      ref={focusOnMount}
       className="g-field w-full font-mono"
       aria-label="New value"
       value={text}

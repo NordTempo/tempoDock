@@ -1,10 +1,5 @@
-import {
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useCallback, useState } from "react";
+import { useEventListener, useTimeout } from "./hooks";
 
 /** How long the pointer rests on an action before its CLI line shows. */
 const hoverMs = 450;
@@ -24,44 +19,42 @@ export function CliHint({
   children: ReactNode;
 }) {
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
-  const hint = useRef<HTMLSpanElement>(null);
-  const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const wait = useTimeout();
   const hide = () => {
-    clearTimeout(wait.current);
+    wait.clear();
     setAnchor(null);
   };
-  useEffect(() => () => clearTimeout(wait.current), []);
 
-  useLayoutEffect(() => {
-    if (!anchor || !hint.current) return;
-    const { clientWidth, clientHeight } = document.documentElement;
-    // clientWidth excludes classic scrollbars, unlike CSS viewport units.
-    hint.current.style.maxWidth = `${Math.max(0, Math.min(600, clientWidth - 16))}px`;
-    const { width, height } = hint.current.getBoundingClientRect();
-    hint.current.style.left = `${Math.max(8, Math.min(anchor.left, clientWidth - width - 8))}px`;
-    hint.current.style.top = `${
-      anchor.bottom + height + 12 <= clientHeight
-        ? anchor.bottom + 4
-        : Math.max(8, anchor.top - height - 4)
-    }px`;
-  }, [anchor, cli]);
+  // Placed when it appears: a ref callback, which React calls again for a
+  // new anchor, and a new text is a new element (its key).
+  const place = useCallback(
+    (hint: HTMLSpanElement | null) => {
+      if (!anchor || !hint) return;
+      const { clientWidth, clientHeight } = document.documentElement;
+      // clientWidth excludes classic scrollbars, unlike CSS viewport units.
+      hint.style.maxWidth = `${Math.max(0, Math.min(600, clientWidth - 16))}px`;
+      const { width, height } = hint.getBoundingClientRect();
+      hint.style.left = `${Math.max(8, Math.min(anchor.left, clientWidth - width - 8))}px`;
+      hint.style.top = `${
+        anchor.bottom + height + 12 <= clientHeight
+          ? anchor.bottom + 4
+          : Math.max(8, anchor.top - height - 4)
+      }px`;
+    },
+    [anchor],
+  );
 
   // Only an open hint listens; scrolling or resizing invalidates its anchor.
-  useEffect(() => {
-    if (!anchor) return;
-    const close = () => setAnchor(null);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-    };
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [anchor]);
+  const open = { enabled: !!anchor };
+  const close = () => setAnchor(null);
+  useEventListener(window, "scroll", close, { ...open, capture: true });
+  useEventListener(window, "resize", close, open);
+  useEventListener(
+    window,
+    "keydown",
+    (event) => event.key === "Escape" && close(),
+    open,
+  );
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: observes the child button, not a separate control
@@ -69,8 +62,7 @@ export function CliHint({
       className={className}
       onMouseEnter={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
-        clearTimeout(wait.current);
-        wait.current = setTimeout(() => setAnchor(rect), hoverMs);
+        wait.start(() => setAnchor(rect), hoverMs);
       }}
       onMouseLeave={hide}
       onPointerDown={hide}
@@ -85,7 +77,8 @@ export function CliHint({
       {children}
       {anchor && (
         <span
-          ref={hint}
+          key={cli}
+          ref={place}
           className="cli pointer-events-none fixed z-50 w-max [overflow-wrap:anywhere]"
           style={{ left: 8, top: 8 }}
         >

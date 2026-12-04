@@ -1,13 +1,7 @@
-import {
-  lazy,
-  type ReactNode,
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import { useShortcuts } from "../../shell/keys";
 import { ago } from "../../ui/format";
+import { useEventListener } from "../../ui/hooks";
 import {
   useChangesets,
   useCli,
@@ -358,20 +352,21 @@ export function DataPanel({
 function WhyLink({ info }: { info: DataInfo }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => {
+  useEventListener(
+    document,
+    "mousedown",
+    (e) => {
       if (e.target instanceof Node && !box.current?.contains(e.target))
         setOpen(false);
-    };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
+    },
+    { enabled: open },
+  );
+  useEventListener(
+    document,
+    "keydown",
+    (e) => e.key === "Escape" && setOpen(false),
+    { enabled: open },
+  );
   return (
     <span ref={box} className="relative">
       <button

@@ -1,5 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect } from "react";
 import { useChanges } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
@@ -8,7 +8,7 @@ import { ago, clock, day, plural } from "../../ui/format";
 import { Button, ErrorText } from "../../ui/kit";
 import { notify } from "../../ui/notice";
 import { Footer } from "../create/form";
-import { useSwitchReferences } from "./data";
+import { switchPlanQuery, useSwitchReferences } from "./data";
 
 /**
  * "Use db-restored" and switching back (ADR 0061): a dry run lists the
@@ -31,15 +31,9 @@ export default function SwitchDialog({
 }) {
   const org = useOrg();
   const staged = useChanges(ref).count;
-  const plan = useSwitchReferences();
+  const plan = useQuery(switchPlanQuery(ref, to));
   const run = useSwitchReferences();
   const from = ref.service;
-  // The dry run once per pair (a fresh ref object each render isn't one).
-  const { mutate: dryRun } = plan;
-  const { project, environment, service } = ref;
-  useEffect(() => {
-    dryRun({ ref: { project, environment, service }, to, dry_run: true });
-  }, [dryRun, project, environment, service, to]);
   const services = plan.data?.services ?? [];
   const cli = `dock service switch-references ${from} --to ${to} -e ${ref.environment}`;
 
@@ -143,7 +137,13 @@ export default function SwitchDialog({
               : "Switch"
           }
           pending={run.isPending || plan.isPending}
-          disabled={staged > 0 || !plan.isSuccess || services.length === 0}
+          // Only on the plan shown: not while a newer one is on its way.
+          disabled={
+            staged > 0 ||
+            !plan.isSuccess ||
+            plan.fetchStatus !== "idle" ||
+            services.length === 0
+          }
           reason={
             staged > 0
               ? "Apply or discard the changes waiting to apply first."

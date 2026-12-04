@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
 import { Icon } from "../../ui/icons";
-import { closeHelp, useHelpOpen } from "../help/open";
+import { closeHelp, helpOpen, subscribeHelp } from "../help/open";
 import { queueQuery } from "./data";
 import { queueCount } from "./queue";
 
@@ -18,8 +18,15 @@ const listeners = new Set<() => void>();
 
 function set(next: boolean) {
   open = next;
+  // Wide windows make room for the panel instead of covering the page.
+  document.documentElement.classList.toggle("queue-open", next);
   for (const listener of listeners) listener();
 }
+
+// Help opening closes the queue: one column at a time.
+subscribeHelp(() => {
+  if (open && helpOpen()) set(false);
+});
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
@@ -46,14 +53,6 @@ const QueuePanel = lazy(() => import("./QueuePanel"));
  */
 export function QueueHost({ console }: { console: boolean }) {
   const shown = useQueueOpen();
-  const help = useHelpOpen();
-  useEffect(() => {
-    if (help) closeQueue();
-  }, [help]);
-  // Wide windows make room for the panel instead of covering the page.
-  useEffect(() => {
-    document.documentElement.classList.toggle("queue-open", shown);
-  }, [shown]);
   if (!shown) return null;
   return (
     <Suspense fallback={null}>

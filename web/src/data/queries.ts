@@ -1,5 +1,4 @@
 import {
-  hashKey,
   type QueryClient,
   type QueryFunctionContext,
   type QueryKey,
@@ -7,11 +6,9 @@ import {
   type UseQueryOptions,
   useQueries,
   useQuery,
-  useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
-import { useEffect } from "react";
 import {
   ApiError,
   api,
@@ -704,31 +701,38 @@ export const useAuditLog = (filter: AuditFilter = {}) =>
 
 /**
  * A query for secret values while `enabled`. Values live in memory only
- * while on screen: hiding them drops them from the cache (a disabled
- * query keeps its data), and so does leaving (gcTime 0), so revealing
- * again is a fresh read, which may ask to confirm (revealRequest).
+ * while on screen: hidden, this component stops observing the query, and
+ * gcTime 0 drops it once no component does (a disabled observer would
+ * keep it, data and all), cancelling a reveal still on its way. Leaving
+ * drops it the same way, so revealing again is a fresh read, which may
+ * ask to confirm (revealRequest).
  *
  * Several components may read the same values, each with its own
  * `enabled`. A disabled one gets no data, even when another put it in
- * the cache, and drops it only once no component shows it: dropping it
- * from under one that does made that one refetch, which re-rendered the
- * other, which dropped it again, hundreds of times a second.
+ * the cache, and never drops it from under one that shows it: that made
+ * the other refetch, which re-rendered this one, which dropped it again,
+ * hundreds of times a second.
  */
 export function useRevealedQuery<T, K extends QueryKey>(
   options: UseQueryOptions<T, Error, T, K> & { queryKey: K },
   enabled: boolean,
 ) {
-  const queryClient = useQueryClient();
-  const { data, error } = useQuery({ ...options, enabled, gcTime: 0 });
-  // A string, so the effect runs when `enabled` flips, not every render.
-  // After useQuery, whose own effect has already disabled its observer.
-  const hash = hashKey(options.queryKey);
-  useEffect(() => {
-    if (enabled) return;
-    const cache = queryClient.getQueryCache();
-    const query = cache.get(hash);
-    if (query && !query.isActive()) cache.remove(query);
-  }, [enabled, queryClient, hash]);
+  const { queryFn } = options;
+  const { data, error } = useQuery({
+    ...options,
+    // Reading the signal tells the query to cancel a reveal still on its
+    // way once nothing shows it, so its values never land in the cache.
+    queryFn:
+      typeof queryFn === "function"
+        ? (context) => {
+            void context.signal;
+            return queryFn(context);
+          }
+        : queryFn,
+    enabled,
+    gcTime: 0,
+    subscribed: enabled,
+  });
   return enabled ? { data, error } : { data: undefined, error: null };
 }
 

@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useEffect } from "react";
 import { api, body } from "../api/client";
 import { useLogout } from "../data/mutations";
 import { queries, useSession } from "../data/queries";
@@ -36,21 +35,23 @@ function Access() {
   const logout = useLogout();
   const grant = useQuery({
     queryKey: ["access-grant", host, to, n],
-    queryFn: () =>
-      body(
+    // Granted: on to the service at once, unless the page was left (or
+    // asked for another grant) meanwhile, which aborts the request.
+    queryFn: async ({ signal }) => {
+      const grant = await body(
         api.POST("/api/v1/access/grants", {
           body: { hostname: host, to, nonce: n },
+          signal,
         }),
-      ),
+      );
+      if (grant.url && !signal.aborted) window.location.replace(grant.url);
+      return grant;
+    },
     enabled: host !== "",
     retry: false,
     // A grant lasts a minute; never reuse one.
     gcTime: 0,
   });
-  const url = grant.data?.url;
-  useEffect(() => {
-    if (url) window.location.replace(url);
-  }, [url]);
 
   return (
     <div className="flex min-h-screen flex-col items-center px-4 pt-[16vh] pb-10">

@@ -1,10 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { useRollback } from "../../data/mutations";
 import { domainNeedsAttention } from "../../data/problems";
 import {
   envPath,
+  findService,
   listenPort,
   queries,
   serviceRef as refOf,
@@ -18,6 +19,7 @@ import {
   useWhyNot,
 } from "../../data/queries";
 import type { ServiceRef, ServiceView } from "../../data/types";
+import { watchQuery } from "../../data/watch";
 
 import { type Shortcut, useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
@@ -613,8 +615,7 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   // One primary per view: while changes wait, the header's Apply is it.
   const waiting = useChanges(ref).count > 0;
   const restart = useRestartService();
-  // The release a restart started, until it serves or fails.
-  const [restarting, setRestarting] = useState<number | null>(null);
+  const client = useQueryClient();
   const rollback = useRollback();
   const stop = useStopService();
   const start = useStartService();
@@ -648,46 +649,50 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       {
         onSuccess: (r) => {
           notify(`Restarting ${ref.service}…`, "info");
-          setRestarting(r.number);
           setConfirming(null);
+          watchQuery(
+            client,
+            queries.overview(ref.project).queryKey,
+            (overview) => restartSettled(r.number, findService(overview, ref)),
+          );
         },
       },
     );
-  const askRestart = () =>
-    production ? setConfirming("restart") : doRestart();
-
   // Once the restart's release serves (its health check passed) or fails,
   // say so: the same "starting until healthy" as the header and overview.
-  const health = service.status.health;
-  useEffect(() => {
-    if (restarting === null) return;
-    if (service.active_release === restarting && health !== "starting") {
+  const restartSettled = (number: number, view: ServiceView | undefined) => {
+    if (!view) return true;
+    const { service, latest_release: latest } = view;
+    const health = service.status.health;
+    if (service.active_release === number && health !== "starting") {
       notify(
         health === "unhealthy"
-          ? `r${restarting} runs but fails its health check`
-          : `r${restarting} serving`,
+          ? `r${number} runs but fails its health check`
+          : `r${number} serving`,
         health === "unhealthy" ? "fail" : "ok",
       );
-      setRestarting(null);
-    } else if (latest?.number === restarting && latest.status === "canceled") {
-      setRestarting(null); // the cancel said so itself
-    } else if (latest?.number === restarting && latest.status === "failed") {
-      const failed = restarting;
-      notify(
-        `r${failed} ${failurePhrase(latest)}${service.active_release ? `, r${service.active_release} still serving` : ""}`,
-        "fail",
-        {
-          label: "See why",
-          run: () =>
-            navigate({
-              to: "/$org/$project/$environment/$service/history/$number",
-              params: { org, ...ref, number: String(failed) },
-            }),
-        },
-      );
-      setRestarting(null);
+      return true;
     }
-  }, [restarting, service.active_release, health, latest, navigate, org, ref]);
+    if (latest?.number !== number) return false;
+    // A cancel says so itself.
+    if (latest.status === "canceled") return true;
+    if (latest.status !== "failed") return false;
+    notify(
+      `r${number} ${failurePhrase(latest)}${service.active_release ? `, r${service.active_release} still serving` : ""}`,
+      "fail",
+      {
+        label: "See why",
+        run: () =>
+          navigate({
+            to: "/$org/$project/$environment/$service/history/$number",
+            params: { org, ...ref, number: String(number) },
+          }),
+      },
+    );
+    return true;
+  };
+  const askRestart = () =>
+    production ? setConfirming("restart") : doRestart();
 
   // A GitHub deploy queues behind a running one; the window says what applies.
   const canDeploy = mayDeploy && !blocked;

@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef } from "react";
 import { canDeploy, useSession } from "../../data/queries";
 import { isTyping, useKeydown } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { useNow } from "../../ui/clock";
 import { plural } from "../../ui/format";
+import { useMountEffect, useRestoreFocus } from "../../ui/hooks";
 import { stepPhrase } from "../../ui/status";
 import { CancelDeploy } from "../service/CancelDeploy";
 import { queueQuery } from "./data";
@@ -31,14 +32,8 @@ export default function QueuePanel({ console }: { console: boolean }) {
   const { active, waiting } = queueCount(data);
 
   // Focus moves into the panel and back to where it was when it closes.
-  const [previous] = useState(() => document.activeElement);
-  useEffect(() => {
-    panel.current?.focus();
-    return () => {
-      if (previous instanceof HTMLElement && previous.isConnected)
-        previous.focus();
-    };
-  }, [previous]);
+  useRestoreFocus();
+  useMountEffect(() => panel.current?.focus());
   useKeydown((event) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (document.querySelector("dialog:modal")) return;

@@ -1,7 +1,6 @@
 import {
   type KeyboardEvent,
   type PointerEvent,
-  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -76,9 +75,7 @@ export function LogChart({
   const [pick, setPick] = useState<Pick | null>(null);
   // Bars that go away take their pointer handlers with them: drop the
   // pick, or a drag cut short would block the next one.
-  useEffect(() => {
-    if (!chart) setPick(null);
-  }, [chart]);
+  if (!chart && pick) setPick(null);
   if (!chart) return null;
   const { start, span, bars, most } = chart;
   const height = (n: number) => `${(n / most) * 100}%`;

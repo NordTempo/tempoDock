@@ -1,4 +1,5 @@
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useMountEffect, useResizeObserver } from "../../../ui/hooks";
 import type { AnalyticsRow } from "../data";
 import { count, country } from "../parts";
 import { centres } from "./centres";
@@ -131,21 +132,19 @@ export default function Globe({
   const later = () => {
     queued.current ||= requestAnimationFrame(() => latest.current());
   };
-  // Redraw when the data, the highlight or the size change.
+  // Redraw after every render: the data, the highlight or the size changed.
   useEffect(later);
-  useEffect(() => () => cancelAnimationFrame(queued.current), []);
+  // Cleared too: a frame cancelled but still marked would block the next
+  // (StrictMode mounts twice in development).
+  useMountEffect(() => () => {
+    cancelAnimationFrame(queued.current);
+    queued.current = 0;
+  });
 
-  // The canvas is as wide as its column, up to 560px: no listener while
-  // the size holds still.
-  useEffect(() => {
-    const el = canvas.current?.parentElement;
-    if (!el) return;
-    const fit = () => setSize(Math.min(560, Math.floor(el.clientWidth)));
-    fit();
-    const watch = new ResizeObserver(fit);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
+  // The canvas is as wide as its column, up to 560px.
+  const column = useResizeObserver<HTMLDivElement>((el) =>
+    setSize(Math.min(560, Math.floor(el.clientWidth))),
+  );
 
   const drag = useRef<{
     x: number;
@@ -172,7 +171,7 @@ export default function Globe({
   const shown = hover ? points.find((p) => p.row.value === hover) : undefined;
 
   return (
-    <div className="flex w-full max-w-[560px] flex-col gap-1.5">
+    <div ref={column} className="flex w-full max-w-[560px] flex-col gap-1.5">
       <canvas
         ref={canvas}
         tabIndex={0}

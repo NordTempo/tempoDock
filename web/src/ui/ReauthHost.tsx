@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { registerReauthPrompt } from "../api/reauth";
+import { useMountEffect } from "./hooks";
 
 // Kept out of the initial bundle: the form loads when a step-up asks.
 const ReauthDialog = lazy(() => import("../features/account/ReauthDialog"));
@@ -11,12 +12,10 @@ const ReauthDialog = lazy(() => import("../features/account/ReauthDialog"));
  */
 export function ReauthHost() {
   const [answer, setAnswer] = useState<(ok: boolean) => void>();
-  useEffect(
-    () =>
-      registerReauthPrompt(
-        () => new Promise<boolean>((resolve) => setAnswer(() => resolve)),
-      ),
-    [],
+  useMountEffect(() =>
+    registerReauthPrompt(
+      () => new Promise<boolean>((resolve) => setAnswer(() => resolve)),
+    ),
   );
   if (!answer) return null;
   const done = (ok: boolean) => {

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { queries, useProjectOverview, useSession } from "../data/queries";
 import { defaultEnvironment } from "../features/overview/load";
 import { Placements } from "../features/overview/Placements";
@@ -9,7 +9,6 @@ import {
   Export,
   ProjectName,
 } from "../features/overview/ProjectSettings";
-import { rememberProject } from "../shell/location";
 import { Page } from "../ui/kit";
 import { SettingRow } from "../ui/sections";
 
@@ -43,7 +42,6 @@ function ProjectSettings() {
   const session = useSession();
   const [applying, setApplying] = useState(false);
   const [saving, setSaving] = useState(false);
-  useEffect(() => rememberProject(project), [project]);
   const environment = overview.environments.some(
     (e) => e.environment.name === env,
   )

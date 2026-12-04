@@ -1,6 +1,11 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { lazy, memo, Suspense, useEffect, useMemo, useState } from "react";
+import {
+  createFileRoute,
+  Link,
+  Navigate,
+  notFound,
+} from "@tanstack/react-router";
+import { lazy, memo, Suspense, useMemo, useState } from "react";
 import { ApiError } from "../api/client";
 import { queries, useServer, useServers } from "../data/queries";
 import type {
@@ -123,13 +128,8 @@ function ServerPage() {
       if (!next.delete(id)) next.add(id);
       return next;
     });
-  // Renamed elsewhere: the list has the new name (by ID); follow it.
   const listed = useServers().find((s) => s.id === server.id)?.name;
-  useEffect(() => {
-    if (server.id > 0 && listed && listed !== name) {
-      navigate({ params: { server: listed }, search: true, replace: true });
-    }
-  }, [server.id, listed, name, navigate]);
+  const renamed = server.id > 0 && listed && listed !== name ? listed : null;
   // What the server is, under its status: "dock 0.27.0 · control plane".
   const facts = [
     server.version && `dock ${server.version}`,
@@ -148,6 +148,15 @@ function ServerPage() {
 
   return (
     <>
+      {/* Renamed elsewhere: the list has the new name (by ID); follow it. */}
+      {renamed && (
+        <Navigate
+          from={Route.fullPath}
+          params={{ server: renamed }}
+          search
+          replace
+        />
+      )}
       <PageBar
         parent={
           <Link to="/console/servers" className="hover:text-fg">

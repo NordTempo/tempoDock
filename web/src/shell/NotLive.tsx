@@ -1,10 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
 import {
   type LiveStatus,
   reconnectLive,
   useLiveStatus,
 } from "../data/liveStatus";
+import { useDelayed } from "../ui/hooks";
 
 /** How long the stream is down before the strip shows: a blip says nothing. */
 export const NOT_LIVE_DELAY = 2000;
@@ -61,15 +61,5 @@ export function NotLive() {
  */
 function useShownStatus(): LiveStatus {
   const status = useLiveStatus();
-  const down = status !== "live";
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    if (!down) return;
-    const timer = setTimeout(() => setLate(true), NOT_LIVE_DELAY);
-    return () => {
-      clearTimeout(timer);
-      setLate(false);
-    };
-  }, [down]);
-  return down && late ? status : "live";
+  return useDelayed(status !== "live", NOT_LIVE_DELAY) ? status : "live";
 }

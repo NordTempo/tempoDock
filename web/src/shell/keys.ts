@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { useEventListener } from "../ui/hooks";
 
 export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 export const modKey = isMac ? "⌘" : "Ctrl ";
@@ -27,12 +28,7 @@ export function isModEnter(event: KeyboardEvent) {
 
 /** Window keydown listener for the lifetime of the component. */
 export function useKeydown(handler: (event: KeyboardEvent) => void) {
-  const onKey = useEffectEvent(handler);
-  useEffect(() => {
-    const listener = (event: KeyboardEvent) => onKey(event);
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
-  }, []);
+  useEventListener(window, "keydown", handler);
 }
 
 /**
@@ -78,7 +74,7 @@ let sequenceUntil = 0;
  * with Cmd, Ctrl or Alt held, or behind an open modal (a confirmation).
  */
 export function useShortcuts(shortcuts: Shortcut[]) {
-  const onKey = useEffectEvent((event: KeyboardEvent) => {
+  useKeydown((event) => {
     if (event.defaultPrevented || isTyping(event)) return;
     if (document.querySelector("dialog:modal")) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -105,12 +101,6 @@ export function useShortcuts(shortcuts: Shortcut[]) {
     .filter((s) => s.label)
     .map((s) => `${s.key}\u0000${s.label}`)
     .join("\u0001");
-
-  useEffect(() => {
-    const listener = (event: KeyboardEvent) => onKey(event);
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
-  }, []);
 
   useEffect(() => {
     if (!signature) return;

@@ -1,11 +1,12 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useState } from "react";
 import { useIsAdmin, useSession } from "../../data/queries";
 import { useShortcuts } from "../../shell/keys";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
 import { clock, day, shellArg } from "../../ui/format";
+import { focusOnMount } from "../../ui/hooks";
 import {
   Act,
   Button,
@@ -1137,11 +1138,6 @@ function OutsideSources({
   const [url, setUrl] = useState("");
   const [status, setStatus] = useState("200");
   const typed = url.trim();
-  // Opened by "+ Check a URL", so the URL takes the focus.
-  const urlField = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (open) urlField.current?.focus();
-  }, [open]);
   const stage = () => {
     if (!typed) return;
     onStage({ url: typed, expect_status: status.trim() || "200" });
@@ -1208,7 +1204,8 @@ function OutsideSources({
         <div className="flex flex-col gap-1 py-1 pl-6">
           <span className="flex items-center gap-2">
             <input
-              ref={urlField}
+              // Opened by "+ Check a URL", so the URL takes the focus.
+              ref={focusOnMount}
               aria-label="URL to check"
               className="field min-w-0 flex-1 py-[3px] font-mono text-sm"
               placeholder="https://status.example.com/"

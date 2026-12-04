@@ -10,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import { isUnauthorized } from "./api/client";
 import { signedOut } from "./data/mutations";
 import { routeTree } from "./routeTree.gen";
+import { rememberProject } from "./shell/location";
 import { ReauthHost } from "./ui/ReauthHost";
 import { NotFound, RouteError } from "./ui/RouteStates";
 import "./index.css";
@@ -40,6 +41,21 @@ const router = createRouter({
   // Route errors render in place, so the sidebar stays usable.
   defaultErrorComponent: RouteError,
   defaultNotFoundComponent: NotFound,
+});
+
+// Pages outside any project open the project last looked at. On
+// navigation, not in a page's render: a hovered link's preload changes
+// nothing.
+router.subscribe("onResolved", () => {
+  for (const match of router.state.matches) {
+    if (
+      match.routeId.startsWith("/_app/$org/$project/") &&
+      "project" in match.params
+    ) {
+      rememberProject(match.params.project);
+      return;
+    }
+  }
 });
 
 declare module "@tanstack/react-router" {

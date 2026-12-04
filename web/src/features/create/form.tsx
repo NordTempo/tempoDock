@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button, DialogFoot, ErrorText } from "../../ui/kit";
 
 // Shared parts of forms: a label column, name rules as core has them, the
@@ -140,14 +141,8 @@ const list = (items: readonly string[]) =>
  * Wrong values show as typed; missing ones only after a submit.
  */
 export function useValidation() {
-  // Failed submits so far; each one focuses the first marked field again.
-  const [tries, setTries] = useState(0);
+  const [tried, setTried] = useState(false);
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (tries === 0) return;
-    form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [tries]);
-  const tried = tries > 0;
   return {
     form,
     tried,
@@ -156,8 +151,13 @@ export function useValidation() {
       tried && empty ? message : undefined,
     /** Lets a submit go on when `ok`; otherwise marks the form. */
     check: (ok: boolean) => {
-      if (!ok) setTries((t) => t + 1);
-      return ok;
+      if (ok) return true;
+      // Each failed submit marks the fields, then focuses the first one.
+      flushSync(() => setTried(true));
+      form.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus();
+      return false;
     },
     /**
      * The footer's line after a failed submit: what is still missing

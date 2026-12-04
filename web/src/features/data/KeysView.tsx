@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useShortcuts } from "../../shell/keys";
+import { useChanged } from "../../ui/hooks";
 import {
   useCli,
   useDataSource,
@@ -116,7 +117,9 @@ export default function KeysView({
   const source = useDataSource();
   const canEdit = editing && !!actions;
   const matchRef = useRef<HTMLInputElement>(null);
-  useEffect(() => setMatch(view.match ?? ""), [view.match]);
+  // The field is a draft of view.match: a new match from elsewhere (a
+  // prefix picked below) replaces it.
+  if (useChanged(view.match)) setMatch(view.match ?? "");
 
   /** Stage a change; a key's new TTL replaces one staged before. */
   const stage = (c: DataKeyChange) =>

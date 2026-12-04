@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
 import { isTyping, useKeydown } from "../../shell/keys";
 import type { TopicId } from "./topics";
 
@@ -18,10 +18,13 @@ const listeners = new Set<() => void>();
 
 function set(next: HelpState) {
   state = next;
+  // Wide windows make room for the panel instead of covering the page.
+  document.documentElement.classList.toggle("help-open", next.open);
   for (const listener of listeners) listener();
 }
 
-const subscribe = (listener: () => void) => {
+/** Calls `listener` on every change of help's state (the queue closes on open). */
+export const subscribeHelp = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
@@ -37,7 +40,10 @@ export const closeHelp = () => set({ open: false, pick: null });
 
 /** Whether the help panel is open, for the top bar's ? button. */
 export const useHelpOpen = () =>
-  useSyncExternalStore(subscribe, () => state.open);
+  useSyncExternalStore(subscribeHelp, () => state.open);
+
+/** Whether the help panel is open now, outside React. */
+export const helpOpen = () => state.open;
 
 // The panel and every topic load on the first ?, not with the shell.
 const HelpPanel = lazy(() => import("./HelpPanel"));
@@ -47,7 +53,7 @@ const HelpPanel = lazy(() => import("./HelpPanel"));
  * toggles it. The shell mounts it once.
  */
 export function HelpHost() {
-  const current = useSyncExternalStore(subscribe, () => state);
+  const current = useSyncExternalStore(subscribeHelp, () => state);
   useKeydown((event) => {
     if (event.key !== "?" || isTyping(event) || event.defaultPrevented) return;
     if (document.querySelector("dialog:modal")) return;
@@ -55,10 +61,6 @@ export function HelpHost() {
     if (state.open) closeHelp();
     else openHelp();
   });
-  // Wide windows make room for the panel instead of covering the page.
-  useEffect(() => {
-    document.documentElement.classList.toggle("help-open", current.open);
-  }, [current.open]);
   if (!current.open) return null;
   return (
     <Suspense fallback={null}>

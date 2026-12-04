@@ -1,11 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
   type KeyboardEvent,
   type ReactNode,
   use,
-  useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import { useSeesPlatform } from "../data/queries";
@@ -13,6 +12,7 @@ import { CreateHost } from "../features/create/open";
 import { DeployHost } from "../features/deploy/start";
 import { openHelp } from "../features/help/open";
 import { Dialog } from "../ui/Dialog";
+import { useRestoreFocus } from "../ui/hooks";
 import { Icon } from "../ui/icons";
 import { ErrorText } from "../ui/kit";
 import { toneText } from "../ui/status";
@@ -67,12 +67,16 @@ type HelpSearch = typeof import("../features/help/search");
  * stay out of the shell's bundle (they load with the help panel).
  */
 function useHelpSearch(wanted: boolean) {
-  const [search, setSearch] = useState<HelpSearch | null>(null);
-  useEffect(() => {
-    if (wanted && !search)
-      void import("../features/help/search").then(setSearch);
-  }, [wanted, search]);
-  return search;
+  const { data } = useQuery({
+    queryKey: ["help-search"],
+    queryFn: (): Promise<HelpSearch> => import("../features/help/search"),
+    enabled: wanted,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: Number.POSITIVE_INFINITY,
+    // A module, not data to compare.
+    structuralSharing: false,
+  });
+  return data ?? null;
 }
 
 /** The best three help topics for the query, as rows that open them. */
@@ -114,7 +118,6 @@ function Palette({
   const [busy, setBusy] = useState(false);
   // A rollback runs on a second Enter, after the footer says what it does.
   const [armed, setArmed] = useState<string | null>(null);
-  const list = useRef<HTMLDivElement>(null);
 
   const help = useHelpSearch(query !== "");
   const operator = useSeesPlatform();
@@ -145,19 +148,7 @@ function Palette({
   const selected = rows[Math.min(index, rows.length - 1)];
 
   // Hand focus back to wherever it was when the palette opened.
-  // Taken while rendering: the dialog focuses its input before effects run.
-  const [previous] = useState(() => document.activeElement);
-  useEffect(() => {
-    return () => {
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, [previous]);
-
-  useEffect(() => {
-    list.current
-      ?.querySelector("[aria-selected=true]")
-      ?.scrollIntoView({ block: "nearest" });
-  });
+  useRestoreFocus();
 
   async function run(command: Command | undefined) {
     if (!command || busy) return;
@@ -239,7 +230,6 @@ function Palette({
         </div>
 
         <div
-          ref={list}
           id="palette-list"
           role="listbox"
           aria-label="Results"
@@ -301,6 +291,10 @@ function Palette({
   );
 }
 
+/** A ref callback: scrolls the row into the list's view when it appears. */
+const reveal = (el: HTMLElement | null) =>
+  el?.scrollIntoView({ block: "nearest" });
+
 function Item({
   id,
   command,
@@ -320,6 +314,8 @@ function Item({
       id={id}
       role="option"
       aria-selected={selected}
+      // The selected row stays in view as the keys move it.
+      ref={selected ? reveal : undefined}
       tabIndex={-1}
       onMouseMove={onHover}
       onClick={onRun}

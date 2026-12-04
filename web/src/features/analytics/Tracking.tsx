@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
 import type { components } from "../../api/schema";
 import { useOrg } from "../../shell/location";
 import { ago } from "../../ui/format";
+import { useMountEffect } from "../../ui/hooks";
 import { Act, CopyButton, ErrorText, StateText } from "../../ui/kit";
 import type { State } from "../../ui/status";
 import { type SiteTracking, siteTrackingQuery, useCheckSite } from "./data";
@@ -76,32 +76,34 @@ const problems: SiteTracking["state"][] = [
   "blocked",
 ];
 
-/**
- * The tracking chip: a button that opens the checklist. A site that isn't
- * active gets its pages checked once here when check_due.
- */
-export function TrackingChip({
-  project,
-  site,
-  open,
-  onToggle,
-}: {
+type ChipProps = {
   project: string;
   site: string;
   open: boolean;
   onToggle: () => void;
-}) {
-  const tracking = useQuery(siteTrackingQuery(project, site));
+};
+
+/**
+ * The tracking chip: a button that opens the checklist. A site that isn't
+ * active gets its pages checked once here when check_due.
+ */
+export function TrackingChip(props: ChipProps) {
+  const t = useQuery(siteTrackingQuery(props.project, props.site)).data;
+  // Mounted once the state is known, so it asks for a check once per site.
+  return t ? <Chip key={props.site} {...props} tracking={t} /> : null;
+}
+
+function Chip({
+  project,
+  site,
+  open,
+  onToggle,
+  tracking: t,
+}: ChipProps & { tracking: SiteTracking }) {
   const check = useCheckSite(project, site);
-  const asked = useRef<string | null>(null);
-  const t = tracking.data;
-  useEffect(() => {
-    if (t?.check_due && t.state !== "active" && asked.current !== site) {
-      asked.current = site;
-      check.mutate();
-    }
-  }, [t, site, check]);
-  if (!t) return null;
+  useMountEffect(() => {
+    if (t.check_due && t.state !== "active") check.mutate();
+  });
   return (
     <button
       type="button"

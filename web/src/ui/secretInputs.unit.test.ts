@@ -35,5 +35,9 @@ test("every password input sets autoComplete, and not to off", () => {
       }
     }
   }
-  assert.deepEqual(missing, []);
+  assert.deepEqual(
+    missing,
+    [],
+    'A password input sets autoComplete: "new-password" for a secret typed into a form, "current-password" or "one-time-code" where somebody signs in; never "off", which browsers ignore there.',
+  );
 });

@@ -4,7 +4,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffectEvent, useRef, useState } from "react";
 import { currentOrg } from "../api/client";
 import { useEventStream } from "../api/events";
 import type { components } from "../api/schema";
@@ -31,6 +31,7 @@ import { storageKey } from "../features/storage/data";
 import { applyUpdateEvent } from "../features/update/data";
 import { applyUptimeEvent } from "../features/uptime/data";
 import { useOrg } from "../shell/location";
+import { useMountEffect } from "../ui/hooks";
 import { refetchedOnSettle } from "./action";
 import { recordLiveEvent } from "./feed";
 import { setLiveStatus, useLiveAttempt } from "./liveStatus";
@@ -1141,9 +1142,13 @@ type StreamState = {
   error: string | null;
 };
 
+// One empty list for every fresh stream: a new [] per render would look
+// like new lines to whatever compares them (LogsPane's useChanged).
+const noLines: LogLine[] = [];
+
 const fresh = (url: string | null): StreamState => ({
   url,
-  lines: [],
+  lines: noLines,
   ended: false,
   error: null,
 });
@@ -1164,7 +1169,11 @@ function useLineStream<T>(
   });
   const frame = useRef(0);
 
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  // Cleared too: a frame cancelled but still marked would block the next.
+  useMountEffect(() => () => {
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+  });
 
   const flush = () => {
     frame.current = 0;

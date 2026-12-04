@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
 import { plural } from "../../ui/format";
 import { useCli, useDataSource } from "./api";
 import { Act, Btn, ErrorText } from "./kit";
@@ -254,9 +255,9 @@ export function ReviewPanel({
   onDiscard: () => void;
   onCommitted: () => void;
 }) {
-  const { confirmName } = useDataSource();
+  const source = useDataSource();
+  const { confirmName } = source;
   const cli = useCli();
-  const [sql, setSql] = useState<{ text?: string; error?: Error }>({});
   const [confirm, setConfirm] = useState("");
   const [committing, setCommitting] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -266,24 +267,18 @@ export function ReviewPanel({
   const proposing = propose || proposeOnly;
   // A proposal writes nothing: its approver confirms instead.
   const confirming = confirmCommit && !proposeOnly;
-  const signature = JSON.stringify(body);
   const count = (body.changes?.length ?? 0) + (body.key_changes?.length ?? 0);
   // Redis' changes run as commands, not SQL.
   const keyed = !!body.key_changes?.length;
 
-  useEffect(() => {
-    let current = true;
-    setSql({});
-    actions.renderSql(body).then(
-      (text) => current && setSql({ text }),
-      (e: unknown) =>
-        current &&
-        setSql({ error: e instanceof Error ? e : new Error(String(e)) }),
-    );
-    return () => {
-      current = false;
-    };
-  }, [signature, actions]);
+  // The exact SQL, from a dry run of the same changes.
+  const sql = useQuery({
+    queryKey: [...source.key, "changeset-sql", body],
+    queryFn: () => actions.renderSql(body),
+    retry: false,
+    // The draft's preview leaves with the panel.
+    gcTime: 0,
+  });
 
   const tooMany = count > dataLimits.changesetRows;
   const confirmed = !confirming || confirm === confirmName;
@@ -328,9 +323,9 @@ export function ReviewPanel({
         onRestore={onRestoreKey}
       />
       <ShowSql label={keyed ? "Show commands" : "Show SQL"}>
-        {sql.text ?? (sql.error ? "" : "Rendering")}
+        {sql.data ?? (sql.error ? "" : "Rendering")}
       </ShowSql>
-      <ErrorText error={sql.error ?? null} />
+      <ErrorText error={sql.error} />
       {tooMany && (
         <p className="text-(--g-fail)">
           At most {dataLimits.changesetRows} changes per changeset. Commit in
@@ -378,7 +373,7 @@ export function ReviewPanel({
                   confirming ? ` --confirm ${confirmName}` : ""
                 }`,
               )}
-              disabled={!confirmed || tooMany || committing || !sql.text}
+              disabled={!confirmed || tooMany || committing || !sql.data}
               onClick={commit}
             >
               {verb} {plural(count, "change")}

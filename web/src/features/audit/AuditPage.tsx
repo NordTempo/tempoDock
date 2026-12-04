@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { queries, useAuditLog } from "../../data/queries";
 import type { AuditEvent } from "../../data/types";
 import { csv } from "../../ui/csv";
+import { downloadText } from "../../ui/download";
 import { Act, actorLabel, Button, Page, PageBar } from "../../ui/kit";
 import { OrgSettingsBar } from "../org/SettingsBar";
 import { AuditTable } from "./AuditTable";
@@ -67,15 +68,6 @@ function toCsv(events: AuditEvent[]) {
       ].map((v) => v ?? ""),
     ),
   ]);
-}
-
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
 /**
@@ -155,7 +147,10 @@ export function AuditPage({
   ).length;
 
   const exportCsv = (
-    <Button small onClick={() => download("dock-audit.csv", toCsv(shown))}>
+    <Button
+      small
+      onClick={() => downloadText("dock-audit.csv", toCsv(shown), "text/csv")}
+    >
       Export CSV
     </Button>
   );

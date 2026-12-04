@@ -21,7 +21,7 @@ import {
   placeholder,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import type { DataEngine } from "./engines";
 import type { DataTable } from "./types";
 
@@ -126,10 +126,8 @@ export function SqlEditor({
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const lang = useRef(new Compartment());
-  const latest = useRef({ onChange, onRun });
-  useLayoutEffect(() => {
-    latest.current = { onChange, onRun };
-  });
+  const changed = useEffectEvent(onChange);
+  const run = useEffectEvent(onRun);
 
   useEffect(() => {
     if (!host.current) return;
@@ -145,7 +143,7 @@ export function SqlEditor({
             {
               key: "Mod-Enter",
               run: () => {
-                latest.current.onRun();
+                run();
                 return true;
               },
             },
@@ -162,7 +160,7 @@ export function SqlEditor({
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ "aria-label": "SQL" }),
           EditorView.updateListener.of((u) => {
-            if (u.docChanged) latest.current.onChange(u.state.doc.toString());
+            if (u.docChanged) changed(u.state.doc.toString());
           }),
         ],
       }),
