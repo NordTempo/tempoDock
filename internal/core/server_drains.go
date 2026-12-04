@@ -31,8 +31,9 @@ func newServerDrainState() serverDrainState { return serverDrainState{driving: m
 
 // drainBusyWait is how long a drain waits before trying again a move a
 // deploy, backup or snapshot of the environment keeps from starting: a
-// timer that exists only while a drain waits for one.
-const drainBusyWait = 15 * time.Second
+// timer that exists only while a drain waits for one. A var only so
+// tests can shorten it.
+var drainBusyWait = 15 * time.Second
 
 // DrainServer drains a server, or with req.DryRun answers with the plan:
 // each environment, the server it goes to and its data, and the
@@ -559,6 +560,10 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 	return added, nil
 }
 
+// errDrainStopped refuses a drain's move once the drain was paused or
+// cancelled (beginMove, in its transaction).
+var errDrainStopped = errors.New("the drain was paused or cancelled")
+
 // startDrainMove starts the move of a drain's next environment, waiting
 // out a deploy, backup or snapshot that keeps it from starting, and
 // pauses the drain when it can't start.
@@ -583,8 +588,10 @@ func (c *Core) startDrainMove(ctx context.Context, d store.ServerDrain, row stor
 	}
 	m, err := c.beginMove(ctx, es, to, moveOpts{maxHold: int(d.MaxHoldS), drainID: &d.ID, by: d.CreatedBy})
 	switch {
-	case err == nil:
+	case err == nil || m.ID != 0: // started, even if reading it back failed
 		return c.setDrainItem(ctx, d, it, apitypes.DrainMoving, &m.ID, "")
+	case errors.Is(err, errDrainStopped):
+		return nil // the driver reads the drain again and stops
 	case CodeOf(err) == apitypes.CodeServerOffline:
 		return errDrainWaits
 	case CodeOf(err) == apitypes.CodeDeployInProgress || isBusy(err):

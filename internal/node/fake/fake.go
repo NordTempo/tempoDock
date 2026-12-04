@@ -49,7 +49,6 @@ type Runtime struct {
 	// change, waking Logs followers.
 	changed  chan struct{}
 	subs     []chan node.ContainerEvent
-	nextID   atomic.Int64
 	nextPort int
 
 	buildErr   error
@@ -84,7 +83,9 @@ type Runtime struct {
 	// occupied are host ports something outside Dock listens on (Occupy).
 	occupied map[int]bool
 	onJob    func(context.Context, node.JobSpec) (node.JobResult, error)
-	jobs     []node.JobSpec
+	// onRunning is WatchRunning's function.
+	onRunning func(running []node.Container)
+	jobs      []node.JobSpec
 	// sidecars are EnsureSidecar's specs by name; sidecarErr fails it.
 	sidecars   map[string]node.SidecarSpec
 	sidecarErr error
@@ -428,6 +429,35 @@ func (r *Runtime) addLogs(name, stream string, lines []string) {
 	r.notifyLocked()
 }
 
+// containerIDs numbers the containers of every fake runtime in the
+// process: like Docker's, an ID names one container on any server (the
+// control plane keys its removals by ID alone).
+var containerIDs atomic.Int64
+
+// WatchRunning calls fn with every running container each time the set
+// may have changed (a start, stop, pause or event), so a test can check
+// what must never run side by side at any moment, not only when it looks.
+// fn runs with the runtime's lock held and must not call the runtime.
+func (r *Runtime) WatchRunning(fn func(running []node.Container)) {
+	r.mu.Lock()
+	r.onRunning = fn
+	r.mu.Unlock()
+}
+
+// runningLocked calls WatchRunning's function (r.mu held).
+func (r *Runtime) runningLocked() {
+	if r.onRunning == nil {
+		return
+	}
+	var running []node.Container
+	for _, c := range r.containers {
+		if c.State == node.StateRunning {
+			running = append(running, *c)
+		}
+	}
+	r.onRunning(running)
+}
+
 // notifyLocked wakes Logs followers (r.mu held).
 func (r *Runtime) notifyLocked() {
 	if r.changed != nil {
@@ -481,6 +511,7 @@ func (r *Runtime) Emit(ev node.ContainerEvent) {
 		case "health_status":
 			c.Health = ev.Health
 		}
+		r.runningLocked()
 	}
 	r.notifyLocked()
 	r.sendLocked(ev)
@@ -721,8 +752,12 @@ func (r *Runtime) Networks() []string {
 	return slices.Sorted(maps.Keys(r.networks))
 }
 
-// Start implements node.Containers.
-func (r *Runtime) Start(_ context.Context, spec node.ContainerSpec) (node.Container, error) {
+// Start implements node.Containers. Like Docker's client, it starts
+// nothing once ctx ended.
+func (r *Runtime) Start(ctx context.Context, spec node.ContainerSpec) (node.Container, error) {
+	if err := ctx.Err(); err != nil {
+		return node.Container{}, err
+	}
 	r.mu.Lock()
 	r.op("start %s", spec.Name)
 	if r.startErr != nil {
@@ -739,7 +774,7 @@ func (r *Runtime) Start(_ context.Context, spec node.ContainerSpec) (node.Contai
 		r.mu.Unlock()
 		return node.Container{}, fmt.Errorf("start container %s: failed to bind host port 127.0.0.1:%d/tcp: address already in use", spec.Name, spec.HostPort)
 	}
-	id := fmt.Sprintf("c%04d", r.nextID.Add(1))
+	id := fmt.Sprintf("c%04d", containerIDs.Add(1))
 	c := &node.Container{
 		ID:        id,
 		Name:      spec.Name,
@@ -765,6 +800,9 @@ func (r *Runtime) Start(_ context.Context, spec node.ContainerSpec) (node.Contai
 	}
 	r.containers[id] = c
 	r.specs[id] = spec
+	if !exit {
+		r.runningLocked()
+	}
 	r.logs[id] = append(r.logs[id], demoLogs()...)
 	if n, err := strconv.Atoi(spec.Env["DEMO_CRASH_LOOP"]); err == nil && !exit {
 		r.demoCrashLoop(id, n)
@@ -808,6 +846,7 @@ func (r *Runtime) Stop(ctx context.Context, id string, _ time.Duration) error {
 	}
 	if c.State == node.StateRunning {
 		c.State, c.ExitCode = node.StateExited, 0
+		r.runningLocked()
 		r.notifyLocked()
 		r.sendLocked(node.ContainerEvent{ContainerID: id, Labels: c.Labels, Action: "die"})
 	}
@@ -869,6 +908,7 @@ func (r *Runtime) Resume(_ context.Context, id string) error {
 		c.Health, c.HealthOutput = node.HealthStarting, ""
 		r.passHealthLater(id, c.StartedAt)
 	}
+	r.runningLocked()
 	r.notifyLocked()
 	r.sendLocked(node.ContainerEvent{ContainerID: id, Labels: c.Labels, Action: "start"})
 	return nil
@@ -1537,6 +1577,7 @@ func (r *Runtime) pauseLocked(spec node.JobSpec) ([]string, error) {
 	for _, id := range spec.Pause {
 		if c := r.containers[id]; c.State == node.StateRunning {
 			c.State = node.StatePaused
+			r.runningLocked()
 			r.op("pause %s", id)
 			r.sendLocked(node.ContainerEvent{ContainerID: id, Labels: c.Labels, Action: "pause"})
 			paused = append(paused, id)
@@ -1552,6 +1593,7 @@ func (r *Runtime) unpause(ids []string) {
 	for _, id := range ids {
 		if c, ok := r.containers[id]; ok && c.State == node.StatePaused {
 			c.State = node.StateRunning
+			r.runningLocked()
 			r.op("unpause %s", id)
 			r.sendLocked(node.ContainerEvent{ContainerID: id, Labels: c.Labels, Action: "unpause"})
 		}

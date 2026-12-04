@@ -113,6 +113,7 @@ Use the harness in `core_test.go`: `newHarness(t)` gives a Core on the
 fake runtime and a temp SQLite with org 1, `testSystem` acts in it, and
 `restart` / `crash` simulate daemon restarts. Test behaviour through
 exported methods, including the permission denials for each scope.
+Deploys, moves, drains, restores and recovery have property tests too: `make test-property` (`property_test.go`).
 
 A test passes on a slow, loaded runner too. What has made tests fail
 there for no fault of the code:

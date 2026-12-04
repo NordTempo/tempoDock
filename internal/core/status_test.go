@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -19,8 +20,10 @@ import (
 func statusHarness(t *testing.T) (*harness, []apitypes.UptimeCheck) {
 	t.Helper()
 	h := newHarness(t)
-	h.c.cfg.BaseDomain = "dock.example.net"
-	h.c.cfg.Status.Listen = "127.0.0.1:7079"
+	h.reconfigure(func(c *config.Config) {
+		c.BaseDomain = "dock.example.net"
+		c.Status.Listen = "127.0.0.1:7079"
+	})
 	web := h.uptimeService()
 	h.service("worker", apitypes.CreateServiceRequest{})
 	var checks []apitypes.UptimeCheck

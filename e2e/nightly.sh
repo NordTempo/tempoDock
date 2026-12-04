@@ -5,8 +5,9 @@
 #   1. checks out main's newest commit whose ci run passed, runs its Go
 #      benchmarks strictly against scripts/perf/baseline.json (make
 #      perf-bench: CI judges a pull request's timings only against its base,
-#      so a slowdown spread over several changes shows here), and builds it
-#      into a directory release (the shape `dock update` reads, ADR 0028);
+#      so a slowdown spread over several changes shows here) and core's
+#      property tests long (make test-property), and builds it into a
+#      directory release (the shape `dock update` reads, ADR 0028);
 #   2. starts fresh servers in their own e2e/vm slot (e2e-nightly: a control
 #      plane and two nodes) and installs the latest published release on
 #      them, as a user would;
@@ -140,6 +141,10 @@ inner() {
 	# Timing budgets enforced, as on a quiet machine (the heavy lock is
 	# held); a failure is reported like a scenario's, and the night goes on.
 	((${#ONLY[@]})) || step perf-bench perf_bench
+	# Core's property tests, long: many more random sequences than CI's
+	# short run, and some under the race detector. A failure's log names
+	# the seed that replays it.
+	((${#ONLY[@]})) || step property property_tests
 	step build build_release "$nv" || return 1
 	step down e2e/vm/down.sh
 	step up env E2E_RELEASE="$latest" e2e/vm/up.sh "$NODES" || return 1
@@ -204,6 +209,11 @@ perf_bench() {
 	printf '\nover budget:\n'
 	grep -E '  (FAIL|warn)$' "$out"
 	return $rc
+}
+
+# property_tests runs core's property tests long (make test-property).
+property_tests() {
+	make test-property PROPERTY_RUNS=2000 && make test-property PROPERTY_RUNS=100 RACE=1
 }
 
 # build_release VERSION builds this checkout into $RUN_DIR/release/VERSION

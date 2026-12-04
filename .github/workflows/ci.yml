@@ -113,6 +113,20 @@ jobs:
       - uses: ./.github/actions/setup-go
       - run: make test
 
+  # Core's property tests: random sequences of deploys, moves, drains,
+  # restores and restarts against the invariants they promise
+  # (internal/core/property_test.go). A short run here, beside the other
+  # jobs; the nightly runs a long one. A failure prints the seed that
+  # replays it.
+  property:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+      - run: make test-property
+
   # The binaries and UIs are built by perf's artifacts job, which measures
   # them, so this job only runs the integration tests.
   integration:

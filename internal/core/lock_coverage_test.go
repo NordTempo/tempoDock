@@ -17,7 +17,7 @@ import (
 func TestLockCoverage(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
-	drain := h.addDrain(apitypes.AddLogDrainRequest{Kind: apitypes.DrainHTTP, URL: newDrainReceiver(h, false).srv.URL + "/ingest"})
+	drain := h.addDrain(apitypes.AddLogDrainRequest{Kind: apitypes.DrainHTTP, URL: newDrainReceiver(h).srv.URL + "/ingest"})
 	h.lock("production")
 	agent := Actor{Kind: "token", OrgID: 1, Name: "agent", TokenID: 9, Scope: apitypes.ScopeAdmin}
 	prod := web.Env()

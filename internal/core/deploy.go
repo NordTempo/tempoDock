@@ -55,6 +55,8 @@ type deployment struct {
 	// stalled is the step that ran out of its deadline, for the
 	// diagnosis; nil when none did (deploy_phases.go).
 	stalled *stalledPhase
+	// unhold ends a stateful deploy's holdStart; nil without one.
+	unhold func()
 }
 
 type stepError struct {
@@ -83,6 +85,13 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		defer func() { _ = os.Remove(spec.upload) }()
 	}
 	d := &deployment{c: c, ss: ss, rel: rel, rt: c.runtime(ss.env.ServerID), spec: spec, cancel: run}
+	// The start hold goes even if what follows panics (goCaught recovers
+	// it): held, it would refuse every later deploy, stop and move.
+	defer func() {
+		if d.unhold != nil {
+			d.unhold()
+		}
+	}()
 	err := d.run(ctx)
 	if by, canceled := run.finish(); canceled && err != nil {
 		err = &canceledError{msg: "canceled by " + by}
@@ -91,11 +100,28 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		d.log.Close()
 	}
 	if err != nil {
-		d.fail(ctx, err)
+		d.fail(ctx, err) // starts a stateful service's old release again
 	} else {
 		c.afterActive(ctx, d.ss)
 		c.pitrAfterActive(ctx, d.ss, d.spec.pitrOff)
 		c.kickBackups() // it may be newly stateful
+	}
+	if c.ctx.Err() == nil {
+		// What recovery left to this deploy (startInterruptedService),
+		// under the start hold: one that failed early never took it, and
+		// waits for it only when something was left.
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		if d.unhold == nil && c.leftToDeploy(fctx, d.ss) {
+			d.unhold, _ = c.holdStart(fctx, d.ss.svc.ID)
+		}
+		if d.unhold != nil {
+			c.finishInterrupted(fctx, d.ss)
+		}
+		cancel()
+	}
+	if d.unhold != nil {
+		d.unhold() // before anyone hears the outcome
+		d.unhold = nil
 	}
 	if spec.done != nil {
 		spec.done(err == nil)
@@ -182,6 +208,19 @@ func (d *deployment) run(ctx context.Context) error {
 		return err
 	}
 	d.stateful = len(d.cfg.Mounts) > 0
+	if d.stateful {
+		// Until its outcome is recorded (deploy), nothing else starts
+		// one of the service's containers (holdStart), and none left
+		// behind runs (removeLeftovers).
+		release, ok := c.holdStart(ctx, d.ss.svc.ID)
+		if !ok {
+			return ctx.Err()
+		}
+		d.unhold = release
+		if err := c.removeLeftovers(ctx, d.ss, d.rt, d.rel.ID); err != nil {
+			return step(apitypes.CodeDeployFailed, "remove the leftover containers of %s: %w", d.ss, c.nodeErr(d.ss.env.ServerID, err))
+		}
+	}
 	for _, m := range d.cfg.Mounts {
 		if err := d.rt.EnsureVolume(ctx, m.DockerName, c.labels(d.ss, 0)); err != nil {
 			return step(apitypes.CodeDeployFailed, "create volume %s: %w", m.Volume, err)
@@ -848,14 +887,21 @@ func (d *deployment) publish(ctx context.Context) {
 func (d *deployment) event(ctx context.Context, msg string) { d.c.releaseEvent(ctx, d.ss, d.rel, msg) }
 
 // restartRelease starts an existing release's container again (after a
-// stateful deploy failed, or when recovery finds it missing) and reads
-// the new container's health.
+// stateful deploy failed, when recovery finds it missing, after a
+// restore) and reads the new container's health. A stateful release's
+// leftovers go first (removeLeftovers).
 func (c *Core) restartRelease(ctx context.Context, ss svcScope, rel store.Release) error {
 	cfg, err := c.openConfig(rel)
 	if err != nil {
 		return err
 	}
-	ctr, err := c.runtime(ss.env.ServerID).Start(ctx, c.containerSpec(ss, rel, cfg))
+	rt := c.runtime(ss.env.ServerID)
+	if len(cfg.Mounts) > 0 {
+		if err := c.removeLeftovers(ctx, ss, rt, rel.ID); err != nil {
+			return fmt.Errorf("remove the leftover containers of %s: %w", ss, err)
+		}
+	}
+	ctr, err := rt.Start(ctx, c.containerSpec(ss, rel, cfg))
 	if err != nil {
 		return err
 	}
@@ -1079,6 +1125,55 @@ func (c *Core) removeReleaseContainers(ctx context.Context, ss svcScope, release
 			continue
 		}
 		errs = append(errs, c.removeContainer(ctx, serverID, id, opts))
+	}
+	return errors.Join(errs...)
+}
+
+// removeLeftovers removes the containers of ss's failed and superseded
+// releases still on its server, except release keep's. A restart leaves
+// a deploy's container until the server's reconnect procedure removes it
+// (startInterrupted), which on a remote server runs in the background:
+// whatever starts a stateful service's container calls this first (a
+// deploy, restartRelease), so two never run on the same volumes.
+func (c *Core) removeLeftovers(ctx context.Context, ss svcScope, rt node.Runtime, keep int64) error {
+	ctrs, err := rt.List(ctx)
+	if err != nil {
+		return err
+	}
+	// By release: usually none, and one per release, read once.
+	want := c.labels(ss, 0)
+	byRelease := map[int64][]node.Container{}
+	for _, ct := range ctrs {
+		id, err := strconv.ParseInt(ct.Labels.Release, 10, 64)
+		if err != nil || id == keep || c.foreign(ct.Labels) || !ct.Labels.Matches(want) {
+			continue
+		}
+		byRelease[id] = append(byRelease[id], ct)
+	}
+	var errs []error
+	for id, cs := range byRelease {
+		rel, err := c.store.GetRelease(ctx, id)
+		if store.IsNotFound(err) || (err == nil && rel.ServiceID != ss.svc.ID) {
+			continue // reconcile reports a container of no release
+		}
+		if err != nil {
+			return err
+		}
+		opts := keepData // it went live, so it may hold the service's data
+		switch rel.Status {
+		case string(apitypes.ReleaseFailed):
+			opts = node.RemoveOptions{}
+		case string(apitypes.ReleaseSuperseded):
+		default:
+			continue
+		}
+		c.releaseEvent(ctx, ss, rel, fmt.Sprintf("Removing leftover container of release %d (%s)", rel.Number, rel.Status))
+		// Its port stays taken until all of them are gone, as in retire.
+		if err := c.removeContainers(ctx, ss.env.ServerID, cs, opts); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		c.freePort(ctx, rel.ID)
 	}
 	return errors.Join(errs...)
 }

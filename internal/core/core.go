@@ -278,6 +278,9 @@ type Core struct {
 	// volumes keeps restores apart from the other writers of a service's
 	// volumes (volume_writers.go).
 	volumes volumeWriters
+	// starts keeps recovery from starting a stateful service's release
+	// next to a deploy's (holdStart).
+	starts startHolds
 	// runs counts one-off commands in flight (runs.go).
 	runs runState
 	// execTickets are the exec tickets not yet redeemed (exec_ticket.go).
@@ -434,6 +437,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		sso:             newSSOState(),
 		backups:         newBackupState(),
 		volumes:         newVolumeWriters(),
+		starts:          startHolds{held: map[int64]chan struct{}{}},
 		uptime:          newUptimeState(),
 		runs:            runState{running: map[int64]int{}, oneOff: map[int64]int{}, ended: map[int64]chan struct{}{}},
 		jobs:            newJobState(),

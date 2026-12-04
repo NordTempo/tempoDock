@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -34,10 +35,14 @@ import (
 var testSystem = System.InOrg(1)
 
 // Waits whose length isn't what a test checks are a few milliseconds in
-// tests: a drain's batch, a watched site's next load.
+// tests: a drain's batch, a watched site's next load, a move's hold
+// letting requests finish, a server drain trying a busy environment
+// again.
 func init() {
 	drainBatchWait = 5 * time.Millisecond
 	liveRefreshEvery = 5 * time.Millisecond
+	moveDrain = 5 * time.Millisecond
+	drainBusyWait = 20 * time.Millisecond
 }
 
 type harness struct {
@@ -126,6 +131,15 @@ func (h *harness) start() *Core {
 		h.t.Fatal(err)
 	}
 	return c
+}
+
+// reconfigure restarts h's daemon with change made to its config. A test
+// that writes h.c.cfg instead races the daemon's background work, which
+// reads it.
+func (h *harness) reconfigure(change func(*config.Config)) {
+	h.t.Helper()
+	change(&h.opts.Config)
+	h.restart()
 }
 
 // restart stops the daemon gracefully and starts a new one on the same
@@ -896,6 +910,37 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	}
 }
 
+// startWaits tells, on the channel it returns, the service of each start
+// hold a path has to wait for (startHolds.waiting): a barrier at the hold.
+func (h *harness) startWaits() <-chan int64 {
+	waits := make(chan int64, 64)
+	h.c.starts.mu.Lock()
+	h.c.starts.waiting = func(id int64) {
+		select {
+		case waits <- id:
+		default:
+		}
+	}
+	h.c.starts.mu.Unlock()
+	return waits
+}
+
+// waitedFor waits until a path waits for service id's start hold.
+func waitedFor(t *testing.T, waits <-chan int64, id int64) {
+	t.Helper()
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case got := <-waits:
+			if got == id {
+				return
+			}
+		case <-timeout:
+			t.Fatalf("nothing waited for service %d's start hold", id)
+		}
+	}
+}
+
 // TestDeployPassesOverATakenPort: a host port something Dock doesn't
 // track listens on fails the container's bind; the deploy starts it on
 // another port, and later releases aren't handed that port again.
@@ -918,4 +963,193 @@ func TestDeployPassesOverATakenPort(t *testing.T) {
 	if r2.Status != apitypes.ReleaseActive || slices.ContainsFunc(r2.Events, func(e apitypes.ReleaseEvent) bool { return strings.HasPrefix(e.Message, "Port ") }) {
 		t.Errorf("release 2 = %s, events %+v", r2.Status, r2.Events)
 	}
+}
+
+// A stateful deploy removes its service's leftover containers before it
+// starts its own. A restart leaves a cut-short deploy's container until
+// its server's reconnect procedure removes it, which on a remote server
+// runs in the background, so the next deploy may come first: it must not
+// start a second container on the volumes. Found by
+// TestPropertyMovesAndDrains.
+func TestStatefulDeployRemovesLeftovers(t *testing.T) {
+	h := newHarness(t)
+	db := h.service("db", apitypes.CreateServiceRequest{Port: 5432})
+	if _, err := h.c.AddVolume(h.ctx, testSystem, db, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data"}); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(db, "postgres:17")
+	h.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("not ready") })
+	h.deploy(db, "postgres:broken")
+	h.rt.FailHealthCheck(nil)
+	// What a restart leaves of release 2 until the reconnect: its container.
+	ss, err := h.c.serviceFor(h.ctx, testSystem, db, apitypes.ScopeRead, "testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := h.store.GetReleaseByNumber(h.ctx, store.GetReleaseByNumberParams{ServiceID: ss.svc.ID, Number: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.rt.AddContainer(node.Container{ID: "left", Name: h.ctr(db, 2), Labels: h.c.labels(ss, r2.ID), State: node.StateRunning})
+	var mu sync.Mutex
+	var both []string
+	h.rt.WatchRunning(func(running []node.Container) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(running) > 1 && both == nil {
+			for _, c := range running {
+				both = append(both, c.Name)
+			}
+		}
+	})
+
+	if r3 := h.deploy(db, "postgres:17.1"); r3.Status != apitypes.ReleaseActive {
+		t.Fatalf("release 3 = %s: %s", r3.Status, r3.Error)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if both != nil {
+		t.Errorf("%v ran at once", both)
+	}
+	if got := h.rt.Running(); !slices.Equal(got, []string{h.ctr(db, 3)}) {
+		t.Errorf("running = %v", got)
+	}
+}
+
+// A stateful deploy waits while recovery starts its service's active
+// release again (startInterrupted, on a remote server's reconnect), then
+// replaces it: it never starts its container next to the one recovery
+// started on the same volumes. Found by TestPropertyMovesAndDrains.
+func TestStatefulDeployWaitsForRecoveryStartingTheService(t *testing.T) {
+	h := newHarness(t)
+	db := h.service("db", apitypes.CreateServiceRequest{Port: 5432})
+	if _, err := h.c.AddVolume(h.ctx, testSystem, db, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data"}); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(db, "postgres:17")
+	ss, err := h.c.serviceFor(h.ctx, testSystem, db, apitypes.ScopeRead, "testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1, err := h.store.GetActiveRelease(h.ctx, ss.svc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Recovery found release 1 cut short, and is about to start it again.
+	if err := h.c.removeReleaseContainers(h.ctx, ss, r1.ID, keepData); err != nil {
+		t.Fatal(err)
+	}
+	release, ok := h.c.holdStart(h.ctx, ss.svc.ID)
+	if !ok {
+		t.Fatal("no hold")
+	}
+	var mu sync.Mutex
+	var both []string
+	h.rt.WatchRunning(func(running []node.Container) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(running) > 1 && both == nil {
+			for _, c := range running {
+				both = append(both, c.Name)
+			}
+		}
+	})
+
+	waits := h.startWaits()
+	rel, err := h.c.DeployImage(h.ctx, testSystem, db, apitypes.DeployImageRequest{Image: "postgres:17.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitedFor(t, waits, ss.svc.ID) // the deploy, before it stops anything
+	if err := h.c.restartRelease(h.ctx, ss, r1); err != nil {
+		t.Fatal(err)
+	}
+	release()
+
+	if r2 := h.wait(db, rel.Number); r2.Status != apitypes.ReleaseActive {
+		t.Fatalf("release 2 = %s: %s", r2.Status, r2.Error)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if both != nil {
+		t.Errorf("%v ran at once", both)
+	}
+	if got := h.rt.Running(); !slices.Equal(got, []string{h.ctr(db, 2)}) {
+		t.Errorf("running = %v", got)
+	}
+}
+
+// A deploy that recovery left a service to (a remote server's reconnect
+// procedure found it deploying) starts the service's release again when
+// it fails before it replaced it, as recovery would have: a failed pull
+// never stopped anything, and the release a restart cut short had.
+// Found by TestPropertyMovesAndDrains.
+func TestDeployFinishesWhatRecoveryLeftIt(t *testing.T) {
+	p, lab, db, _, _ := movePool(t)
+	ss, err := p.c.serviceFor(p.ctx, testSystem, db, apitypes.ScopeRead, "testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := p.store.GetActiveRelease(p.ctx, ss.svc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A restart cut a deploy of db short after it stopped release 1, and
+	// homelab's reconnect procedure hasn't come to it.
+	if err := p.c.removeReleaseContainers(p.ctx, ss, active.ID, keepData); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.AddEnsureRunning(p.ctx, ss.svc.ID); err != nil {
+		t.Fatal(err)
+	}
+	lab.FailPull(errors.New("registry unreachable"))
+	if r := p.deploy(db, "postgres:18"); r.Status != apitypes.ReleaseFailed {
+		t.Fatalf("release = %s", r.Status)
+	}
+	// The row goes once the release runs: wait for both.
+	eventually(t, "release 1 running again, and no row left", func() bool {
+		rows, err := p.store.ListEnsureRunning(p.ctx, p.ids["homelab"])
+		return err == nil && len(rows) == 0 && slices.Contains(lab.Running(), p.ctr(db, 1))
+	})
+}
+
+// Recovery that finds a service's start hold taken finishes the service
+// once the hold ends: a stop canceled before it stopped anything leaves
+// it to start again. Found in review.
+func TestRecoveryStartsAServiceOnceItsHoldEnds(t *testing.T) {
+	h := newHarness(t)
+	db := h.service("db", apitypes.CreateServiceRequest{Port: 5432})
+	if _, err := h.c.AddVolume(h.ctx, testSystem, db, apitypes.AddVolumeRequest{Name: "data", MountPath: "/data"}); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(db, "postgres:17")
+	ss, err := h.c.serviceFor(h.ctx, testSystem, db, apitypes.ScopeRead, "testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := h.store.GetActiveRelease(h.ctx, ss.svc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A restart cut a deploy short after it stopped release 1.
+	if err := h.c.removeReleaseContainers(h.ctx, ss, active.ID, keepData); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.AddEnsureRunning(h.ctx, ss.svc.ID); err != nil {
+		t.Fatal(err)
+	}
+	stop, ok := h.c.holdStart(h.ctx, ss.svc.ID) // a stop, about to be canceled
+	if !ok {
+		t.Fatal("no hold")
+	}
+	waits := h.startWaits()
+	if err := h.c.startInterruptedService(h.ctx, ss.svc.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitedFor(t, waits, ss.svc.ID)
+	stop()
+	eventually(t, "release 1 running again, and no row left", func() bool {
+		rows, err := h.store.ListEnsureRunning(h.ctx, ss.env.ServerID)
+		return err == nil && len(rows) == 0 && slices.Contains(h.rt.Running(), h.ctr(db, 1))
+	})
 }

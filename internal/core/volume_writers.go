@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -39,8 +40,16 @@ func newVolumeWriters() volumeWriters {
 }
 
 // lockForRestore shuts every other writer out of ss's volumes for restore
-// r, or says what writes them now. unlockVolumes ends it.
+// r, or says what writes them now. unlockVolumes ends it. The caller
+// holds the service's claim, so no move begins while the restore runs.
 func (c *Core) lockForRestore(ctx context.Context, ss svcScope, r volumeRestore) error {
+	// A move hands its claims back while it waits for a server, and a
+	// restore that waited for the claim gets it then: the move's rollback
+	// would start the service during the copy. A restore into a new
+	// service is refused before it makes one (claimWhere).
+	if err := c.notMoving(ctx, ss.envScope, "restore"); err != nil {
+		return err
+	}
 	id := ss.svc.ID
 	marked := false
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
@@ -106,5 +115,83 @@ func (c *Core) holdWritingRun(ss svcScope) (func(), error) {
 		c.volumes.mu.Lock()
 		delete(c.volumes.running, id)
 		c.volumes.mu.Unlock()
+	}, nil
+}
+
+// startHolds are the services whose containers a path is starting
+// outside a deploy's own flow, or a stateful deploy is replacing.
+type startHolds struct {
+	mu   sync.Mutex
+	held map[int64]chan struct{}
+	// waiting, when set (tests), is told each time holdStart has to wait
+	// for a service's hold: a barrier at the contested hold.
+	waiting func(serviceID int64)
+}
+
+// holdStart waits until nothing else starts serviceID's container and
+// claims that; release ends the claim. False once ctx ended, even with
+// the hold free. A
+// stateful deploy holds it from stopping the old release until its
+// outcome is recorded, and recovery (startInterruptedService) from its
+// look for a deploy in flight until the active release runs again; a
+// move holds its services' from its start until it records its end or
+// its driver returns (claimMoving), and a stop while it removes the
+// container (StopService). Otherwise a deploy made between the two would start its
+// container, and recovery the old release's next to it, on the same
+// volumes, or recovery would start a service a move just stopped.
+func (c *Core) holdStart(ctx context.Context, serviceID int64) (release func(), ok bool) {
+	for ctx.Err() == nil {
+		release, running := c.claimStart(serviceID)
+		if release != nil {
+			return release, true
+		}
+		c.starts.mu.Lock()
+		waiting := c.starts.waiting
+		c.starts.mu.Unlock()
+		if waiting != nil {
+			waiting(serviceID)
+		}
+		select {
+		case <-running:
+		case <-ctx.Done():
+		}
+	}
+	return nil, false
+}
+
+// startHoldWait bounds how long a stop or a move waits for a service's
+// start hold: a deploy keeps it a moment past its outcome (deploy), and
+// recovery for one start.
+const startHoldWait = 10 * time.Second
+
+// holdStartSoon is holdStart waiting at most startHoldWait.
+func (c *Core) holdStartSoon(ctx context.Context, serviceID int64) (release func(), ok bool) {
+	ctx, cancel := context.WithTimeout(ctx, startHoldWait)
+	defer cancel()
+	return c.holdStart(ctx, serviceID)
+}
+
+// tryHoldStart is holdStart without the wait: false while another path
+// holds it.
+func (c *Core) tryHoldStart(serviceID int64) (release func(), ok bool) {
+	release, _ = c.claimStart(serviceID)
+	return release, release != nil
+}
+
+// claimStart claims serviceID's start hold, or returns the channel the
+// holder closes when it ends.
+func (c *Core) claimStart(serviceID int64) (release func(), held <-chan struct{}) {
+	c.starts.mu.Lock()
+	defer c.starts.mu.Unlock()
+	if running, busy := c.starts.held[serviceID]; busy {
+		return nil, running
+	}
+	done := make(chan struct{})
+	c.starts.held[serviceID] = done
+	return func() {
+		c.starts.mu.Lock()
+		delete(c.starts.held, serviceID)
+		c.starts.mu.Unlock()
+		close(done)
 	}, nil
 }

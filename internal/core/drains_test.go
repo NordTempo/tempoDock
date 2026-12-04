@@ -34,37 +34,27 @@ type drainLineJSON struct {
 	Release     int64     `json:"release"`
 }
 
-// drainReceiver is an http drain's endpoint on 127.0.0.1; block holds
-// every request until it is closed.
+// drainReceiver is an http drain's endpoint on 127.0.0.1.
 type drainReceiver struct {
 	srv     *httptest.Server
 	mu      sync.Mutex
 	lines   []drainLineJSON
 	headers []http.Header
-	block   chan struct{}
 }
 
-func newDrainReceiver(h *harness, blocked bool) *drainReceiver {
+func newDrainReceiver(h *harness) *drainReceiver {
 	h.c.AllowLoopbackLogDrains(true)
-	k := &drainReceiver{block: make(chan struct{})}
-	if !blocked {
-		close(k.block)
-	}
+	k := &drainReceiver{}
 	k.srv = httptest.NewServer(k.handler(h))
 	h.t.Cleanup(k.srv.Close)
-	if blocked {
-		// Runs before srv.Close, which waits for handlers.
-		h.t.Cleanup(func() { close(k.block) })
-	}
 	return k
 }
 
-// handler records the lines posted to it, once k.block is closed.
+// handler records the lines posted to it.
 func (k *drainReceiver) handler(h *harness) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		<-k.block
-		// A delivery cut short (the drain gave up or the test ended while
-		// the request was held) was never delivered: skip its partial body.
+		// A delivery cut short (the drain gave up, or the test ended) was
+		// never delivered: skip its partial body.
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			return
@@ -111,7 +101,7 @@ func TestLogDrainDeliversLabelledLines(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "nginx:1")
-	k := newDrainReceiver(h, false)
+	k := newDrainReceiver(h)
 	d := h.addDrain(apitypes.AddLogDrainRequest{
 		Kind: apitypes.DrainHTTP, URL: k.srv.URL + "/ingest", Headers: map[string]string{"X-Ingest-Key": "s3cret"},
 	})
@@ -186,7 +176,7 @@ func TestLogDrainFollowsQuickRestart(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "nginx:1")
-	k := newDrainReceiver(h, false)
+	k := newDrainReceiver(h)
 	h.addDrain(apitypes.AddLogDrainRequest{Kind: apitypes.DrainHTTP, URL: k.srv.URL})
 	ctr := h.containerID(web, 1)
 	h.rt.AddLogs(h.ctr(web, 1), "first run")
@@ -217,22 +207,6 @@ func TestLogDrainFollowsQuickRestart(t *testing.T) {
 	}
 }
 
-// A release's secret values are masked in what drains get, as `dock logs`
-// masks them for those who can't reveal them: a drain has no actor.
-func TestLogDrainMasksSecrets(t *testing.T) {
-	h := newHarness(t)
-	web := h.service("web", apitypes.CreateServiceRequest{})
-	h.set(web.Env(), "web", map[string]string{"STRIPE_KEY": "sk_live_51abcdef"}, false)
-	h.deploy(web, "nginx:1")
-	k := newDrainReceiver(h, false)
-	h.addDrain(apitypes.AddLogDrainRequest{Kind: apitypes.DrainHTTP, URL: k.srv.URL})
-	h.rt.AddLogs(h.ctr(web, 1), "charging with sk_live_51abcdef now")
-	eventually(t, "the line", func() bool { return len(k.texts()) == 1 })
-	if got := k.texts()[0]; got != "charging with "+secretMask+" now" {
-		t.Fatalf("drained %q", got)
-	}
-}
-
 // containerID is the ID of a service release's container.
 func (h *harness) containerID(ref ServiceRef, number int64) string {
 	h.t.Helper()
@@ -253,26 +227,6 @@ func (h *harness) followed(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.follows[id] != nil
-}
-
-// A sink that doesn't answer never holds up the follower: once the queue
-// is full, new lines are dropped and counted.
-func TestLogDrainDropsWhenTheSinkIsStuck(t *testing.T) {
-	h := newHarness(t)
-	web := h.service("web", apitypes.CreateServiceRequest{})
-	h.deploy(web, "nginx:1")
-	k := newDrainReceiver(h, true)
-	h.addDrain(apitypes.AddLogDrainRequest{Kind: apitypes.DrainHTTP, URL: k.srv.URL})
-
-	lines := make([]string, drainQueueLines+drainBatchLines+500)
-	for i := range lines {
-		lines[i] = "line " + strconv.Itoa(i)
-	}
-	h.rt.AddLogs(h.ctr(web, 1), lines...)
-	eventually(t, "lines to be dropped", func() bool {
-		list, err := h.c.ListLogDrains(h.ctx, testSystem, EnvRef{"shop", "production"})
-		return err == nil && list[0].Status.Dropped >= 500
-	})
 }
 
 // Drains never reach the server itself or cloud metadata: literal
@@ -301,7 +255,7 @@ func TestLogDrainsNeverReachTheServer(t *testing.T) {
 
 	// Added while loopback was allowed (as a name would resolve), refused
 	// when connecting.
-	k := newDrainReceiver(h, false)
+	k := newDrainReceiver(h)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -708,7 +662,7 @@ func TestLogDrainStuckSinkHoldsUpNothing(t *testing.T) {
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.deploy(web, "nginx:1")
 	stuck := newStuckReceiver(h)
-	ok := newDrainReceiver(h, false)
+	ok := newDrainReceiver(h)
 	s := h.addDrain(apitypes.AddLogDrainRequest{Kind: apitypes.DrainHTTP, Name: "stuck", URL: stuck.srv.URL})
 	healthy := h.addDrain(apitypes.AddLogDrainRequest{Kind: apitypes.DrainHTTP, Name: "ok", URL: ok.srv.URL})
 
@@ -776,8 +730,7 @@ func TestLogDrainRecoversWhenTheSinkComesBack(t *testing.T) {
 	if ln, err = net.Listen("tcp", addr); err != nil {
 		t.Skipf("the port was taken meanwhile: %v", err)
 	}
-	k := &drainReceiver{block: make(chan struct{})}
-	close(k.block)
+	k := &drainReceiver{}
 	k.srv = httptest.NewUnstartedServer(k.handler(h))
 	_ = k.srv.Listener.Close()
 	k.srv.Listener = ln
@@ -799,7 +752,7 @@ func TestLogDrainMasksOnEveryPath(t *testing.T) {
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	h.set(web.Env(), "web", map[string]string{"STRIPE_KEY": "sk_live_old"}, false)
 	h.deploy(web, "nginx:1")
-	k := newDrainReceiver(h, false)
+	k := newDrainReceiver(h)
 	h.addDrain(apitypes.AddLogDrainRequest{Kind: apitypes.DrainHTTP, URL: k.srv.URL})
 	h.rt.AddLogs(h.ctr(web, 1), "added sk_live_old")
 	eventually(t, "the line", func() bool { return len(k.texts()) == 1 })

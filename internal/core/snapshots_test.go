@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -489,5 +490,48 @@ func TestSnapshotFinishedFreesTheService(t *testing.T) {
 		if err := h.c.DeleteSnapshot(h.ctx, testSystem, app, s.ID); err != nil {
 			t.Fatalf("delete once the restore reads done: %v", err)
 		}
+	}
+}
+
+// An in-place restore starts the service again without a leftover
+// container of a deploy a restart cut short next to it: on a remote
+// server that container waits for the reconnect procedure, which may
+// come later. Found by TestPropertyMovesAndDrains.
+func TestSnapshotRestoreInPlaceRemovesLeftovers(t *testing.T) {
+	h := newHarness(t)
+	h.snapshotJobs(nil)
+	app := h.volumeService("app")
+	s := h.snapshot(app)
+	h.rt.FailHealthCheck(func(node.ContainerSpec) error { return errors.New("not ready") })
+	h.deploy(app, "app:broken")
+	h.rt.FailHealthCheck(nil)
+	ss, err := h.c.serviceFor(h.ctx, testSystem, app, apitypes.ScopeRead, "testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := h.store.GetReleaseByNumber(h.ctx, store.GetReleaseByNumberParams{ServiceID: ss.svc.ID, Number: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.rt.AddContainer(node.Container{ID: "left", Name: h.ctr(app, 2), Labels: h.c.labels(ss, r2.ID), State: node.StateRunning})
+
+	res := h.restoreSnapshot(app, s.ID, apitypes.RestoreSnapshotRequest{InPlace: true})
+	if r := h.waitRestore(app, res.Restore.ID); r.Status != apitypes.BackupSucceeded {
+		t.Fatalf("restore = %+v", r)
+	}
+	if got := h.rt.Running(); !slices.Equal(got, []string{h.ctr(app, 1)}) {
+		t.Errorf("running = %v", got)
+	}
+	// Gone before anything copies the volumes, not only once it's done.
+	ops := h.rt.Ops()
+	removed := -1 // the last removal by that name: the failed deploy's comes first
+	for i, op := range ops {
+		if op == "remove "+h.ctr(app, 2) {
+			removed = i
+		}
+	}
+	copied := slices.IndexFunc(ops, func(op string) bool { return strings.Contains(op, "_restore_") })
+	if removed < 0 || copied < 0 || removed > copied {
+		t.Errorf("the leftover went at %d, the restore copied at %d: %q", removed, copied, ops)
 	}
 }

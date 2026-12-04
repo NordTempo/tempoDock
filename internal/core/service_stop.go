@@ -32,6 +32,23 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
 		return apitypes.Service{}, err
 	}
+	// Both again in the transaction, after the start hold. A move holds
+	// it while it runs: refused now, a stop doesn't wait for one.
+	if r, err := c.store.GetInFlightRelease(ctx, ss.svc.ID); err == nil {
+		return apitypes.Service{}, deployInProgress(ss, r)
+	}
+	if _, err := c.store.GetOpenEnvironmentMove(ctx, ss.env.ID); err == nil {
+		return apitypes.Service{}, moving(ss)
+	} else if !store.IsNotFound(err) {
+		return apitypes.Service{}, err
+	}
+	// Recovery starting the service again (startInterruptedService)
+	// either is done or sees the stop: it starts it under this hold.
+	release, ok := c.holdStartSoon(ctx, ss.svc.ID)
+	if !ok {
+		return apitypes.Service{}, conflict("%s is being deployed or started again; stop it once that finishes", ss)
+	}
+	defer release()
 	var active store.Release
 	var stopped bool
 	// One transaction with the in-flight check, which startRelease makes
@@ -46,6 +63,20 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 		if r, err := q.GetInFlightRelease(ctx, ss.svc.ID); err == nil {
 			return deployInProgress(ss, r)
 		}
+		// A move stops and starts the service itself, as it was when the
+		// move began (beginMove checks again in its own transaction).
+		if _, err := q.GetOpenEnvironmentMove(ctx, ss.env.ID); err == nil {
+			return moving(ss)
+		} else if !store.IsNotFound(err) {
+			return err
+		}
+		// The environment as it is now: a move that ended while this stop
+		// waited for the start hold left it on another server.
+		env, err := q.GetEnvironment(ctx, ss.env.ID)
+		if err != nil {
+			return err
+		}
+		ss.env = env
 		svc, err := q.GetService(ctx, ss.svc.ID)
 		if err != nil {
 			return err
@@ -135,4 +166,10 @@ func (c *Core) forgetContainer(ctx context.Context, releaseID int64) {
 	if err := c.store.SetReleaseContainer(ctx, store.SetReleaseContainerParams{ContainerID: "", ID: releaseID}); err != nil {
 		c.log.Error("forget the stopped release's container", "release", releaseID, "err", err)
 	}
+}
+
+// moving refuses to stop a service while its environment moves: the
+// move stops and starts it itself, as it was when the move began.
+func moving(ss svcScope) error {
+	return conflict("%s is moving to another server; stop it once the move ends (`dock env move %s --status`)", ss.envScope, ss.env.Name)
 }

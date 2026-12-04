@@ -289,8 +289,8 @@ func (c *Core) startSnapshot(ctx context.Context, a Actor, ss svcScope, trigger 
 	if err := c.notMoving(ctx, ss.envScope, "take a snapshot"); err != nil {
 		return store.VolumeSnapshot{}, nil, err
 	}
-	if !c.claimWithin(ctx, ss.svc.ID, wait) {
-		return store.VolumeSnapshot{}, nil, conflict("a backup, snapshot or restore of %s is running; wait for it to finish", ss)
+	if err := c.claimWhere(ctx, ss, wait, conflict("a backup, snapshot or restore of %s is running; wait for it to finish", ss), "take a snapshot"); err != nil {
+		return store.VolumeSnapshot{}, nil, err
 	}
 	row, err := c.store.CreateSnapshot(ctx, store.CreateSnapshotParams{
 		ServiceID: ss.svc.ID, ServerID: ss.env.ServerID, Trigger: string(trigger), Volumes: strings.Join(volumeNames(vols), " "),
@@ -653,6 +653,16 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 		}
 		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceStopped})
 	}
+	// And a leftover of a failed or superseded release, which would write
+	// the volumes while they are copied (removeLeftovers).
+	if err := c.removeLeftovers(ctx, ss, c.runtime(ss.env.ServerID), active.ID); err != nil {
+		c.failSafety(ctx, safety, "a leftover container of the service couldn't be removed")
+		err = fmt.Errorf("remove the leftover containers of %s, so nothing was restored: %w", ss, c.nodeErr(ss.env.ServerID, err))
+		if running {
+			err = errors.Join(err, c.restartRelease(ctx, ss, active))
+		}
+		return err
+	}
 	start := func() error {
 		if !running {
 			return nil
@@ -725,8 +735,8 @@ func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbTem
 	if err := c.notMoving(ctx, ss.envScope, "restore a snapshot"); err != nil {
 		return apitypes.SnapshotRestoreResult{}, err
 	}
-	if !c.claimService(ss.svc.ID) {
-		return apitypes.SnapshotRestoreResult{}, conflict("a backup, snapshot or restore of %s is running; wait for it to finish", ss)
+	if err := c.claimWhere(ctx, ss, 0, conflict("a backup, snapshot or restore of %s is running; wait for it to finish", ss), "restore"); err != nil {
+		return apitypes.SnapshotRestoreResult{}, err
 	}
 	to, err := c.createFromTemplate(ctx, a, ss.envScope, name, t, templateOptions{noDeploy: true, image: ss.svc.Image, keep: keep, marksFrom: ss.svc.ID})
 	if err != nil {
