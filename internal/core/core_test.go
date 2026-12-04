@@ -133,6 +133,15 @@ func (h *harness) start() *Core {
 	return c
 }
 
+// reconfigure restarts h's daemon with change made to its config. A test
+// that writes h.c.cfg instead races the daemon's background work, which
+// reads it.
+func (h *harness) reconfigure(change func(*config.Config)) {
+	h.t.Helper()
+	change(&h.opts.Config)
+	h.restart()
+}
+
 // restart stops the daemon gracefully and starts a new one on the same
 // database and runtime.
 func (h *harness) restart() {

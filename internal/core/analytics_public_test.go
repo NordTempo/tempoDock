@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -16,7 +17,7 @@ import (
 // the site's own domain, as a public domain.
 func TestPublicAddressesAreUnique(t *testing.T) {
 	h := newHarness(t)
-	h.c.cfg.BaseDomain = "dock.example.net"
+	h.reconfigure(func(c *config.Config) { c.BaseDomain = "dock.example.net" })
 	countingSite(h)
 	on, off := true, false
 	org, err := h.store.CreateOrg(h.ctx, store.CreateOrgParams{Slug: "other", Name: "other"})
@@ -92,7 +93,7 @@ func TestPublicAddressesAreUnique(t *testing.T) {
 // the oldest first: it keeps an address that two names share.
 func TestPublicAddressesAssignedOldestFirst(t *testing.T) {
 	h := newHarness(t)
-	h.c.cfg.BaseDomain = "dock.example.net"
+	h.reconfigure(func(c *config.Config) { c.BaseDomain = "dock.example.net" })
 	for i, host := range []string{"shop-example.com", "shop.example.com"} {
 		svc := h.service(fmt.Sprint("web", i), apitypes.CreateServiceRequest{Port: 8080})
 		h.domain(svc, host)
@@ -105,7 +106,6 @@ func TestPublicAddressesAssignedOldestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.restart()
-	h.c.cfg.BaseDomain = "dock.example.net"
 	on := true
 	for name, want := range map[string]string{"shop-example.com": "https://stats-shop-example-com.dock.example.net", "shop.example.com": "https://stats-shop-example-com-2.dock.example.net"} {
 		site, err := h.c.UpdateSite(h.ctx, testSystem, "shop", name, apitypes.UpdateSiteRequest{Settings: apitypes.SiteSettings{Public: &on}})
@@ -117,7 +117,7 @@ func TestPublicAddressesAssignedOldestFirst(t *testing.T) {
 
 func TestPublicDashboards(t *testing.T) {
 	h := newHarness(t)
-	h.c.cfg.BaseDomain = "dock.example.net"
+	h.reconfigure(func(c *config.Config) { c.BaseDomain = "dock.example.net" })
 	countingSite(h)
 	if got := publicSlug("Shop.Example.com"); got != "shop-example-com" {
 		t.Errorf("slug = %q", got)
