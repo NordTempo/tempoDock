@@ -112,6 +112,7 @@ func (tr *trafficState) addUp(ctx context.Context, q *store.Queries, serverID in
 			st.counts.Status[i] += n
 		}
 		st.counts.Bytes += h.Bytes
+		st.counts.Documents += h.Documents
 		st.counts.Duration += h.Duration
 		for _, p := range h.Paths[:min(len(h.Paths), traffic.DrainPaths)] {
 			k := trafficPathKey{p.Method, p.Path}
@@ -186,6 +187,7 @@ func (c *Core) trafficTick(ctx context.Context, col *collector, now time.Time, a
 				Status2xx: toInt64(st.counts.Status[0]), Status3xx: toInt64(st.counts.Status[1]),
 				Status4xx: toInt64(st.counts.Status[2]), Status5xx: toInt64(st.counts.Status[3]),
 				Bytes: toInt64(st.counts.Bytes), DurationMs: st.counts.Duration.Milliseconds(),
+				Documents: toInt64(st.counts.Documents),
 			}
 			if err := q.AddTraffic(ctx, p); err != nil {
 				return err

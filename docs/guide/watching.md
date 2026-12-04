@@ -203,6 +203,9 @@ enough to matter; visitors are shown but not judged. A release that
 looks worse has **Roll back** next to it. Under the chart, the latest
 releases each get the same comparison, up to a week each side, and the
 chart shades the times the service's uptime checks saw it down.
+Under Visitors, **+ about N the script missed** estimates the visitors
+the script didn't count (blocked, or gone before it ran), from the
+pages Dock's proxy saw browsers load in the last 30 days.
 
 ```sh
 dock analytics releases shop             # what each release did to visits

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -192,8 +193,47 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 		for _, dim := range dashboardDimensions {
 			out.Breakdowns[string(dim)] = c.toRows(ctx, dim, d.Breakdowns[dim])
 		}
+		if len(q.Filters) == 0 && from >= (t.Unix()-trafficKeepHours)*1000 {
+			out.Missed = c.siteMissed(ctx, cl, s, from, to)
+		}
 	}
 	return storeAnswer(out, err)
+}
+
+const (
+	// missedLoads is the fewest script page loads the missed estimate
+	// is made from.
+	missedLoads = 50
+	// missedCoverage is the smallest share of the proxy's page loads the
+	// script must have seen: below it the script is likelier left off
+	// some pages than blocked, and no estimate is shown.
+	missedCoverage = 0.5
+)
+
+// siteMissed estimates the visitors the analytics script missed in
+// [from, to) (Unix ms; ADR 0119), from the first hour in it that the
+// proxy counted pages browsers loaded on the site's service (older
+// nodes and configs didn't): those loads past the script's own, at the
+// script's visitors per page load. 0 when it can't tell; an error only
+// leaves the estimate out.
+func (c *Core) siteMissed(ctx context.Context, cl *analytics.Client, s siteScope, from, to int64) int64 {
+	if s.site.ServiceID == nil {
+		return 0
+	}
+	hour := from / 1000 / 3600 * 3600
+	docs, err := c.store.TrafficDocuments(ctx, store.TrafficDocumentsParams{ServiceID: *s.site.ServiceID, Since: hour, Until: to / 1000})
+	if err != nil || docs.Documents < missedLoads {
+		return 0
+	}
+	got, err := cl.Compare(ctx, analytics.CompareQuery{Site: s.site.ID, Windows: []analytics.Window{{From: docs.Since * 1000, To: to}}})
+	if err != nil || len(got) != 1 {
+		return 0
+	}
+	w := got[0]
+	if w.PageLoads < missedLoads || float64(w.PageLoads) < missedCoverage*float64(docs.Documents) || docs.Documents <= w.PageLoads {
+		return 0
+	}
+	return int64(math.Round(float64(docs.Documents-w.PageLoads) * float64(w.Visitors) / float64(w.PageLoads)))
 }
 
 // storeAnswer keeps a dashboard with an unreachable store as an answer

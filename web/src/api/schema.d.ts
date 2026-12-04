@@ -13140,6 +13140,11 @@ export interface components {
              */
             from: number;
             markers: components["schemas"]["SiteMarker"][] | null;
+            /**
+             * Format: int64
+             * @description about how many visitors the script didn't count; 0 when unknown
+             */
+            missed?: number;
             notice?: string;
             outages: components["schemas"]["SiteOutage"][] | null;
             overview: components["schemas"]["AnalyticsOverview"];

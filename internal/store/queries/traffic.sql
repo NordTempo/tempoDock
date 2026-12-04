@@ -13,8 +13,8 @@ WHERE domains.redirect_to = '' AND domains.verified_at IS NOT NULL;
 
 -- AddTraffic adds to a service's point: a new minute, or the hour so far.
 -- name: AddTraffic :exec
-INSERT INTO traffic_stats (service_id, res, at, requests, status_2xx, status_3xx, status_4xx, status_5xx, bytes, duration_ms)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO traffic_stats (service_id, res, at, requests, status_2xx, status_3xx, status_4xx, status_5xx, bytes, duration_ms, documents)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (service_id, res, at) DO UPDATE SET
     requests = requests + excluded.requests,
     status_2xx = status_2xx + excluded.status_2xx,
@@ -22,7 +22,8 @@ ON CONFLICT (service_id, res, at) DO UPDATE SET
     status_4xx = status_4xx + excluded.status_4xx,
     status_5xx = status_5xx + excluded.status_5xx,
     bytes = bytes + excluded.bytes,
-    duration_ms = duration_ms + excluded.duration_ms;
+    duration_ms = duration_ms + excluded.duration_ms,
+    documents = documents + excluded.documents;
 
 -- name: AddTrafficPath :exec
 INSERT INTO traffic_paths (service_id, at, method, path, requests, errors, lat0, lat1, lat2, lat3, lat4, lat5, lat6, lat7, lat8, lat9)
@@ -101,3 +102,11 @@ LEFT JOIN (SELECT tb.at - tb.at % 86400 AS day, sum(tb.requests) AS requests FRO
            WHERE tb.service_id = +sqlc.arg(service_id) AND tb.at >= +sqlc.arg(since) AND tb.at < +sqlc.arg(until)
            GROUP BY 1) AS b ON b.day = d.day
 ORDER BY d.day;
+
+-- TrafficDocuments is the pages browsers loaded from a service in a range
+-- of hours (ADR 0119), counted from the first hour that has any: hours
+-- before it were counted by a node or proxy config without them.
+-- name: TrafficDocuments :one
+SELECT CAST(coalesce(sum(documents), 0) AS INTEGER) AS documents, CAST(coalesce(min(at), 0) AS INTEGER) AS since
+FROM traffic_stats
+WHERE service_id = +sqlc.arg(service_id) AND res = 3600 AND at >= +sqlc.arg(since) AND at < +sqlc.arg(until) AND documents > 0;

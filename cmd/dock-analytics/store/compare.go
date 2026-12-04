@@ -10,7 +10,7 @@ import (
 )
 
 // Compare implements analytics.Store (ADR 0119): a site's visitors,
-// sessions, bounces, goal conversions and LCP over each of q's windows,
+// sessions, bounces, goal conversions, page loads and LCP over each of q's windows,
 // in their order. Two scans, events and vitals, each joined to the
 // windows, reading only the days from the first window's start to the
 // last one's end; counts are approximate as for filtered queries.
@@ -44,6 +44,7 @@ func (s *Store) Compare(ctx context.Context, q analytics.CompareQuery) ([]analyt
 		return with, on
 	}
 	out := make([]analytics.WindowStats, len(q.Windows))
+	pageview := strconv.Itoa(int(analytics.KindPageview))
 	var p params
 	with, on := windows(&p, "events")
 	converted := "0"
@@ -62,7 +63,8 @@ func (s *Store) Compare(ctx context.Context, q analytics.CompareQuery) ([]analyt
 	// its second page view (engaged) only if the session began there too.
 	rows, err := s.db.QueryContext(ctx, with+`
 SELECT w.i, approx_count_distinct(visitor_id)::BIGINT,
-       count(*) FILTER (WHERE entry), count(*) FILTER (WHERE engaged AND session_start >= w.f), `+converted+`::BIGINT
+       count(*) FILTER (WHERE entry), count(*) FILTER (WHERE engaged AND session_start >= w.f), `+converted+`::BIGINT,
+       count(*) FILTER (WHERE kind = `+pageview+` AND first_byte > 0)
 FROM w LEFT JOIN events ON `+on+`
 GROUP BY w.i`, p...)
 	if err != nil {
@@ -72,7 +74,7 @@ GROUP BY w.i`, p...)
 		var i int
 		var st analytics.WindowStats
 		var engaged int64
-		if err := rows.Scan(&i, &st.Visitors, &st.Sessions, &engaged, &st.Converted); err != nil {
+		if err := rows.Scan(&i, &st.Visitors, &st.Sessions, &engaged, &st.Converted, &st.PageLoads); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}

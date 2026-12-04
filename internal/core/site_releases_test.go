@@ -103,3 +103,52 @@ func TestReleaseVerdict(t *testing.T) {
 		}
 	}
 }
+
+// TestSiteMissed estimates the visitors the script missed: 60 visitors
+// loaded a page each while the proxy saw 80 page loads, so about 20
+// more. Too few script loads for the proxy's, or a filter, and there is
+// no estimate.
+func TestSiteMissed(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
+	h.deploy(web, "nginx:1")
+	h.domain(web, "shop.example.com")
+	if _, err := h.c.EnableServiceAnalytics(h.ctx, testSystem, web); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := analyticsRoute(h, "shop.example.com")
+	var siteID, svcID int64
+	_, _ = fmt.Sscanf(r.Tag, "%d.%d", &siteID, &svcID)
+	hour := now().Truncate(time.Hour)
+	for v := range 60 {
+		h.rt.AppendSpool(fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"k":1,"p":"/","v":%d,"fb":80}`, hour.UnixMilli(), siteID, svcID, v))
+		// a single-page app's route change: no page load
+		h.rt.AppendSpool(fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"k":1,"p":"/docs","v":%d}`, hour.UnixMilli()+1000, siteID, svcID, v))
+	}
+	documents := func(n int) {
+		t.Helper()
+		if _, err := h.store.DB.ExecContext(h.ctx, `INSERT INTO traffic_stats (service_id, res, at, requests, status_2xx, status_3xx, status_4xx, status_5xx, bytes, duration_ms, documents)
+			VALUES (?, 3600, ?, ?, 0, 0, 0, 0, 0, 0, ?) ON CONFLICT (service_id, res, at) DO UPDATE SET documents = excluded.documents`, svcID, hour.Unix(), n, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	documents(80)
+	var got apitypes.SiteStats
+	eventually(t, "the store to have the visits", func() bool {
+		var err error
+		got, err = h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", StatsQuery{Range: "24h"})
+		return err == nil && got.Overview.Pageviews == 120
+	})
+	if got.Missed != 20 {
+		t.Errorf("missed %d, want 20", got.Missed)
+	}
+	documents(130)
+	if got, _ = h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", StatsQuery{Range: "24h"}); got.Missed != 0 {
+		t.Errorf("missed %d with the script on fewer than half the page loads, want none", got.Missed)
+	}
+	documents(80)
+	q := StatsQuery{Range: "24h", Filters: []analytics.Filter{{Dimension: analytics.DimPage, Op: analytics.OpIs, Value: "/"}}}
+	if got, _ = h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", q); got.Missed != 0 {
+		t.Errorf("missed %d with a filter, want none", got.Missed)
+	}
+}

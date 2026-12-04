@@ -38,6 +38,12 @@ type WindowStats struct {
 	// -1 with no samples; LCPSamples, the page loads that measured it.
 	LCP        float64 `json:"lcp"`
 	LCPSamples int64   `json:"lcp_samples"`
+	// PageLoads are the page views that loaded a page, not a single-page
+	// app's route change: the first of each load, which carries its wait
+	// for the first byte. The proxy's count of pages browsers loaded is
+	// set against them, for the visitors the script missed. An older
+	// store sends none.
+	PageLoads int64 `json:"page_loads,omitempty"`
 }
 
 // ComparePath is the store's API for comparing windows: POST with a

@@ -858,6 +858,10 @@ func TestIntegrationTraffic(t *testing.T) {
 		if !bytes.Contains(buf[:n], []byte(`"ua":"Go-http-client/1.1"`)) {
 			t.Errorf("line has no user agent: %s", buf[:n])
 		}
+		// Go's client sends neither Sec-Fetch-Dest nor Sec-Purpose.
+		if !bytes.Contains(buf[:n], []byte(`"dest":""`)) || !bytes.Contains(buf[:n], []byte(`"purpose":""`)) {
+			t.Errorf("line has no fetch destination: %s", buf[:n])
+		}
 		for _, field := range []string{`"remote_ip"`, `"client_ip"`, `"headers"`} {
 			if bytes.Contains(buf[:n], []byte(field)) {
 				t.Errorf("line has %s: %s", field, buf[:n])

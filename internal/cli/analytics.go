@@ -890,8 +890,12 @@ func printSiteStats(g *globals, st apitypes.SiteStats) error {
 		g.io.Warnf("%s", st.Notice)
 	}
 	o, p := st.Overview, st.Previous
+	visitors := itoa(o.Visitors) + change(o.Visitors, p.Visitors)
+	if st.Missed > 0 {
+		visitors += " (+ about " + itoa(st.Missed) + " the script missed)"
+	}
 	err := g.io.Fields(
-		"visitors", itoa(o.Visitors)+change(o.Visitors, p.Visitors),
+		"visitors", visitors,
 		"page views", itoa(o.Pageviews)+change(o.Pageviews, p.Pageviews),
 		"sessions", itoa(o.Sessions)+change(o.Sessions, p.Sessions),
 		"bounce rate", fmt.Sprintf("%.0f%%", o.BounceRate*100),

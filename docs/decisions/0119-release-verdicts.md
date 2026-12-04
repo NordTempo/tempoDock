@@ -1,8 +1,9 @@
-# 0119: Release verdicts and outages in analytics
+# 0119: Release verdicts, outages and missed visitors in analytics
 
 Status: accepted (Saile, 2026-11-29: the whole-page mock v3, its
 Overview opens with the latest release's verdict and Roll back, a
-Releases table under the chart and outage bands on it)
+Releases table under the chart, outage bands on it and "+ about N the
+script missed" under Visitors)
 
 ## Context
 
@@ -56,6 +57,25 @@ of the service's uptime checks in the range (`ListSiteDowns`), drawn as
 red bands with how long they lasted. Blips and probe problems are left
 out: they weren't outages.
 
+**Visitors the script missed.** Dock's proxy sees every page a browser
+loads, the script only those where it ran: blockers and visitors who
+leave before it loads go uncounted. Caddy adds the request's
+`Sec-Fetch-Dest` and `Sec-Purpose` to each counted line (next to the
+user agent of ADR 0116), and the traffic counter counts page loads:
+GETs answered 2xx that a browser fetched as a document, not a prefetch,
+not from a bot. They are a column of the hour points
+(`traffic_stats.documents`), kept 30 days, and a new field on the
+node's drain that older nodes leave out. The store's compare also
+counts the script's page loads: page views carrying the wait for the
+first byte, which only the first view of a load sends. Without filters
+and within the proxy's 30 days, `SiteStats` sets the two against each
+other from the first hour that has proxy page loads, and turns the
+difference into visitors at the script's visitors per page load. No
+estimate under 50 page loads, or when the script saw fewer than half
+of the proxy's: then it is likelier missing from pages than blocked.
+It costs one more store request, only for sites whose service has
+proxy page loads.
+
 `dock analytics releases <site>` prints the same table.
 
 ## Consequences
@@ -67,3 +87,7 @@ out: they weren't outages.
   says too early rather than guess.
 - Estimating the visits an outage lost is left out: the chart shows the
   dip.
+- The missed estimate is rough: a browser without `Sec-Fetch-Dest`
+  (Safari before 16.4) isn't counted at the proxy, a reload counts at
+  both ends, and a visitor who blocks the script may load more or fewer
+  pages than one who doesn't.

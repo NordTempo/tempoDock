@@ -133,6 +133,15 @@ function Main({
           label="Visitors"
           value={count(o.visitors)}
           change={changes.visitors}
+          note={
+            stats.missed
+              ? {
+                  text: `+ about ${count(stats.missed)} the script missed`,
+                  title:
+                    "Pages browsers loaded that the analytics script didn't report, from Dock's proxy: blocked, or closed before it ran",
+                }
+              : undefined
+          }
           on={metric === "visitors"}
           onClick={() => setMetric("visitors")}
         />

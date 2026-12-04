@@ -730,6 +730,10 @@ type HostTraffic struct {
 	// Bots are the requests of each bot Dock recognises by its user
 	// agent (internal/analytics/bots, ADR 0116), most first.
 	Bots []BotCount
+	// Documents are the pages browsers loaded (ADR 0119): GETs answered
+	// 2xx that the browser fetched as a document, bots' left out. The
+	// analytics script's page loads are set against them.
+	Documents uint64
 }
 
 // BotCount is one bot's requests to a hostname and the bytes sent back;

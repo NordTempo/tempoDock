@@ -191,6 +191,12 @@ type SiteStats struct {
 	// Notice says what the numbers leave out: filters over a range
 	// reaching past the site's event retention see only what is kept.
 	Notice string `json:"notice,omitempty"`
+	// Missed is about how many visitors the analytics script didn't
+	// count (blocked, or left before it loaded): the pages browsers
+	// loaded at the proxy past the script's page loads, in visitors.
+	// 0 when it isn't known: with filters, past the proxy's 30 days of
+	// counts, or with too few page loads.
+	Missed int64 `json:"missed,omitempty" doc:"about how many visitors the script didn't count; 0 when unknown"`
 }
 
 // AnalyticsOverview is a range's headline numbers.

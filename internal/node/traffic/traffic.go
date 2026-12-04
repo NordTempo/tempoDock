@@ -4,8 +4,8 @@
 // Caddy writes an access log line for each request to a counted route and
 // sends it, one UDP datagram per line, to a loopback port the node listens
 // on (Listen). The Counter parses each line and adds it to the hostname's
-// counts: requests, status classes, bytes, time taken and the most
-// requested paths. Lines are dropped once counted; nothing is written to
+// counts: requests, status classes, bytes, time taken, the most
+// requested paths, bots' requests and pages browsers loaded. Lines are dropped once counted; nothing is written to
 // disk. The control plane drains the counts
 // once a minute (node.Traffic).
 //
@@ -104,6 +104,30 @@ type accessLine struct {
 	// the bot counts (ADR 0116); nil from a config without it, which
 	// counts no bots. Only which bot it is gets counted.
 	UA *string `json:"ua"`
+	// Document and Prefetch are what the request's Sec-Fetch-Dest and
+	// Sec-Purpose, which log_append adds for the page loads (ADR 0119),
+	// say: a browser opening a page, and fetching one ahead of time.
+	Document document `json:"dest"`
+	Prefetch said     `json:"purpose"`
+}
+
+// document reads "dest" as whether it is a page load, without keeping
+// the string: one fewer allocation per line.
+type document bool
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (d *document) UnmarshalJSON(b []byte) error {
+	*d = string(b) == `"document"`
+	return nil
+}
+
+// said reads a field as whether it says anything, without keeping it.
+type said bool
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (s *said) UnmarshalJSON(b []byte) error {
+	*s = string(b) != `""` && string(b) != "null"
+	return nil
 }
 
 // Edge is a traced request, from its access log line: what the trace
@@ -171,7 +195,11 @@ func (c *Counter) Add(line []byte) {
 	if l.UA == nil {
 		return
 	}
-	if bot, ok := c.bots.Match(*l.UA); ok {
+	bot, isBot := c.bots.Match(*l.UA)
+	if !isBot && bool(l.Document) && !bool(l.Prefetch) && key.method == "GET" && l.Status < 300 && (l.Status >= 200 || l.Status == 0) {
+		h.Documents++
+	}
+	if isBot {
 		if h.bots == nil {
 			h.bots = map[string]*[2]uint64{}
 		}

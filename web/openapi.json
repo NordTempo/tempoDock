@@ -19283,6 +19283,11 @@
               "null"
             ]
           },
+          "missed": {
+            "description": "about how many visitors the script didn't count; 0 when unknown",
+            "format": "int64",
+            "type": "integer"
+          },
           "notice": {
             "type": "string"
           },

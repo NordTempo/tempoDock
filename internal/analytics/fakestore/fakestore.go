@@ -952,16 +952,20 @@ func (s *Store) compare(q analytics.CompareQuery) []analytics.WindowStats {
 	for _, sp := range q.Windows {
 		in := analytics.Query{Site: q.Site, From: sp.From, To: sp.To}
 		visitors, converted := map[uint64]bool{}, map[uint64]bool{}
+		var loads int64
 		for _, e := range s.events {
 			if !matches(e, in) {
 				continue
 			}
 			visitors[e.Visitor] = true
+			if e.Kind == analytics.KindPageview && e.FirstByte > 0 {
+				loads++
+			}
 			if slices.ContainsFunc(q.Goals, func(g analytics.GoalSpec) bool { return reaches(e, g) }) {
 				converted[e.Visitor] = true
 			}
 		}
-		st := analytics.WindowStats{Visitors: int64(len(visitors)), Converted: int64(len(converted)), LCP: -1}
+		st := analytics.WindowStats{Visitors: int64(len(visitors)), Converted: int64(len(converted)), LCP: -1, PageLoads: loads}
 		n, bounce, _ := sessionsOf(s.events, in)
 		st.Sessions, st.Bounced = n, int64(math.Round(bounce*float64(n)))
 		var lcp []float64
