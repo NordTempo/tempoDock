@@ -46,6 +46,20 @@ func (q *Queries) AddReleaseEvent(ctx context.Context, arg AddReleaseEventParams
 	return i, err
 }
 
+const clearEnvironmentRetiredHostPorts = `-- name: ClearEnvironmentRetiredHostPorts :exec
+UPDATE releases SET host_port = 0
+WHERE host_port > 0 AND status IN ('failed', 'superseded')
+  AND service_id IN (SELECT id FROM services WHERE environment_id = +?)
+`
+
+// Frees the ports an environment's failed and superseded releases hold
+// on the server it leaves (a move's switch): the sweep there counts only
+// the environments still on it.
+func (q *Queries) ClearEnvironmentRetiredHostPorts(ctx context.Context, environmentID int64) error {
+	_, err := q.db.ExecContext(ctx, clearEnvironmentRetiredHostPorts, environmentID)
+	return err
+}
+
 const clearReleaseHostPort = `-- name: ClearReleaseHostPort :exec
 UPDATE releases SET host_port = 0 WHERE id = +? AND status IN ('failed', 'superseded')
 `

@@ -584,7 +584,7 @@ func (c *Core) startDrainMove(ctx context.Context, d store.ServerDrain, row stor
 	}
 	m, err := c.beginMove(ctx, es, to, moveOpts{maxHold: int(d.MaxHoldS), drainID: &d.ID, by: d.CreatedBy})
 	switch {
-	case err == nil:
+	case err == nil || m.ID != 0: // started, even if reading it back failed
 		return c.setDrainItem(ctx, d, it, apitypes.DrainMoving, &m.ID, "")
 	case CodeOf(err) == apitypes.CodeServerOffline:
 		return errDrainWaits

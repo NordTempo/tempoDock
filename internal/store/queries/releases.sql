@@ -80,6 +80,14 @@ SELECT server_forwards.host_port FROM server_forwards WHERE server_forwards.serv
 -- Frees a retired release's port once its containers are gone.
 UPDATE releases SET host_port = 0 WHERE id = +? AND status IN ('failed', 'superseded');
 
+-- name: ClearEnvironmentRetiredHostPorts :exec
+-- Frees the ports an environment's failed and superseded releases hold
+-- on the server it leaves (a move's switch): the sweep there counts only
+-- the environments still on it.
+UPDATE releases SET host_port = 0
+WHERE host_port > 0 AND status IN ('failed', 'superseded')
+  AND service_id IN (SELECT id FROM services WHERE environment_id = +?);
+
 -- name: ListRetiredPortHolders :many
 -- Failed or superseded releases on one server that still hold a host port.
 SELECT releases.id FROM releases
