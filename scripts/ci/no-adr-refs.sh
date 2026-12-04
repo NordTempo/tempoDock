@@ -17,7 +17,7 @@ set -eu
 # "ADR 0093", "ADRs 0053", "[0093](decisions/0093-...)"; the leading
 # non-word keeps base64 in the design sources from matching.
 pattern='(^|[^A-Za-z0-9_])ADRs? ?[0-9]{2,4}|decisions/[0-9]'
-hint="Say what Dock does today in plain words instead of citing an ADR (AGENTS.md)."
+hint="Say what Dock does today in plain words instead of citing an ADR."
 
 cd "$(git rev-parse --show-toplevel)"
 

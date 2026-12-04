@@ -399,7 +399,7 @@ func TestEnvPermsCheckedAtTheirPlace(t *testing.T) {
 	}
 }
 
-// Every operation checks its caller (internal/core/AGENTS.md): an
+// Every operation checks its caller: an
 // exported Core method that takes an Actor reaches one of the Actor's
 // checks, itself or through what it hands the actor to, or acts on the
 // caller's own account and may refuse (it reads who the actor is: their
