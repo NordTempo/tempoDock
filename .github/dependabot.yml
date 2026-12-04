@@ -1,4 +1,4 @@
-# The workflows' actions are pinned by commit SHA (AGENTS.md), which
+# The workflows' actions are pinned by commit SHA (TestEveryActionIsPinned), which
 # nothing else would ever move: Dependabot proposes the newer SHAs, all
 # in one pull request a week, so the pins don't age silently and CI isn't
 # spent on a pull request per action.

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useShortcuts } from "../../shell/keys";
-import { isoDay } from "../../ui/format";
+import { isoDay, plural } from "../../ui/format";
 import {
   Act,
   Button,
@@ -83,13 +83,13 @@ export function CertificatesPage() {
 function EndingLine({ cert: c }: { cert: Certificate }) {
   const left = daysLeft(c.not_after);
   const n = c.domains.length;
-  const what = `${c.names[0]} ${left < 0 ? `expired on ${isoDay(c.not_after)}` : `expires in ${left} day${left === 1 ? "" : "s"}`}`;
+  const what = `${c.names[0]} ${left < 0 ? `expired on ${isoDay(c.not_after)}` : `expires in ${plural(left, "day")}`}`;
   return (
     <p
       role="status"
       className={`rounded-ctl border px-3 py-2 ${left < 0 ? "border-fail-edge bg-fail-bg text-fail" : "border-warn-edge bg-stage-bg text-warn-text"}`}
     >
-      {what} and serves {n} domain{n === 1 ? "" : "s"}.{" "}
+      {what} and serves {plural(n, "domain")}.{" "}
       {left < 0
         ? "They get Let's Encrypt certificates where it can issue them; upload a renewed certificate."
         : "Upload its renewal: the one that expires last takes over at once."}
@@ -132,7 +132,7 @@ function Expiry({ cert: c }: { cert: Certificate }) {
       ? "expired"
       : left >= 730
         ? `${Math.floor(left / 365)} years`
-        : `${left} day${left === 1 ? "" : "s"}`;
+        : plural(left, "day");
   const tone =
     c.status === "expired"
       ? "text-fail"

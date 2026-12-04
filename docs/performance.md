@@ -239,8 +239,10 @@ the analytics ingest and spool (`BenchmarkIngestEvent`,
 chunk, `BenchmarkIngestReplayMax` 3-10 KB for a full 384 KB one: bodies
 and lines come from a pool of their own) and the
 forwarder's error counting for alerts (`BenchmarkAnalyticsWritten`), and
-masking secret values in logs (`BenchmarkRedactLine`, `BenchmarkRedactBuildLog`), a deploy diagnosis's rules (`BenchmarkDiagnoseRules`, ~20 µs), and image scanning's hook on every build, deploy, wake and move (`BenchmarkScanBusy`, 47 ns, no allocation), a match's write (`BenchmarkScanFindingsWrite`) and the Images page (`BenchmarkListImages`, 0.18 ms for 180 live releases; `BenchmarkListImagesIgnored`, 0.45 ms with 20 ignores in force), and the trace ingest (`BenchmarkIngestProto512`, an SDK's batch of 512 spans with their attributes: about 3 µs and 28 allocations a span, token, decoding, caps and masking included; `BenchmarkIngestMetrics`, an export of 256 metric points: about 0.7 µs and 6 allocations a point). Use
-  `b.Loop()` and `b.ReportAllocs()`, seed realistic data (the core
+masking secret values in logs (`BenchmarkRedactLine`, `BenchmarkRedactBuildLog`), a deploy diagnosis's rules (`BenchmarkDiagnoseRules`, ~20 µs), and image scanning's hook on every build, deploy, wake and move (`BenchmarkScanBusy`, 47 ns, no allocation), a match's write (`BenchmarkScanFindingsWrite`) and the Images page (`BenchmarkListImages`, 0.18 ms for 180 live releases; `BenchmarkListImagesIgnored`, 0.45 ms with 20 ignores in force), and the trace ingest (`BenchmarkIngestProto512`, an SDK's batch of 512 spans with their attributes: about 3 µs and 28 allocations a span, token, decoding, caps and masking included; `BenchmarkIngestMetrics`, an export of 256 metric points: about 0.7 µs and 6 allocations a point). Put
+  a package's benchmarks in a `*_bench_test.go` file, which is how `make
+  perf` finds them, loop with `b.Loop()` (`TestEveryBenchmarkRunsInPerf`),
+  seed realistic data (the core
   benchmarks use a 60-service project), and add one for every new hot
   path.
 - **Comparing across machines.** A fixed pure-Go workload is timed next to
@@ -458,7 +460,8 @@ directory of the path before it. A `context.WithTimeout` or a
 - **An index for every filter and order.** Run `EXPLAIN QUERY PLAN` on every
   new or changed query against a seeded database. No `SCAN` of a table that
   grows (releases, events, audit, variables, domains) and no `USE TEMP
-  B-TREE FOR ORDER BY` on one. Paginate with `id < ?`, never `OFFSET`.
+  B-TREE FOR ORDER BY` on one (`TestNoQueryScansAGrowingTable` fails on a
+  full scan). Paginate with `id < ?`, never `OFFSET`.
 - **Prepared statements.** sqlc queries are prepared on first use and
   reused (`internal/store/stmts.go`), once per connection they run on, and
   the pool keeps all connections open. Not up front: preparing every query
@@ -659,19 +662,3 @@ directory of the path before it. A `context.WithTimeout` or a
   `bin/dock` is about 1 MB smaller. Hashed files under `/assets/` with `Cache-Control:
   public, max-age=31536000, immutable`, and `index.html` with `no-cache`
   and an ETag. The "UI initial JS as served" row of `make perf` checks it.
-
-## Reviewer checklist
-
-- [ ] `make perf` passes (CI's perf jobs), or the PR explains a baseline
-      update. The PR's perf comment has no unexplained **warn** rows.
-- [ ] New periodic work has a doc comment, stops when idle, and is in the
-      table above.
-- [ ] New queries: no N+1, an index for the filter, `EXPLAIN QUERY PLAN`
-      checked, `= +?` / `LIMIT +?` for parameters.
-- [ ] Nothing buffers an upload, log or image in memory; new caches are
-      bounded.
-- [ ] Live data comes from events; nothing polls.
-- [ ] A new hot path has a benchmark in a `*_bench_test.go` file.
-- [ ] UI: new dependencies justified, initial JS within budget, long lists
-      capped, no repainting animations.
-- [ ] CLI: nothing new runs at start-up.

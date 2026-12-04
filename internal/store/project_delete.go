@@ -33,7 +33,8 @@ var deleteSets = []string{
 //
 // A new table holding a project's, environment's, service's, release's
 // or site's ID gets a statement here; TestProjectDeletesCoverForeignKeys
-// fails for one with a foreign key that is missing. Tables whose foreign
+// fails for one with a foreign key that is missing, and
+// TestProjectDeletesCoverIDColumns for one without. Tables whose foreign
 // keys cascade (error issues, uptime checks, log drains, ...) are listed
 // anyway, so the list reads as the whole set.
 //
@@ -73,6 +74,7 @@ var projectDeletes = []rowDelete{
 	{"backup_schedules", `service_id IN {services}`, ``},
 	{"pitr", `service_id IN {services}`, ``},
 	{"backup_checks", `service_id IN {services}`, ``},
+	{"backup_logs", `service_id IN {services}`, ``},
 	{"backups", `service_id IN {services}`, ``},
 	{"volume_snapshot_restores", `service_id IN {services} OR to_service_id IN {services}`, ``},
 	{"volume_snapshots", `service_id IN {services}`, ``},

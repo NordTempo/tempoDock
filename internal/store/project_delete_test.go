@@ -80,6 +80,46 @@ func TestProjectDeletesCoverForeignKeys(t *testing.T) {
 	}
 }
 
+// keptOnDelete are the tables with a project's, environment's or
+// service's ID and no foreign key that deleting a project leaves on
+// purpose, with why.
+var keptOnDelete = map[string]string{
+	"audit_events":  "the audit log outlives what it names",
+	"service_stats": "ages out with the stats' retention; IDs are never reused",
+}
+
+// TestProjectDeletesCoverIDColumns fails for a table that holds a
+// project's, environment's, service's, release's or site's ID without a
+// foreign key (which TestProjectDeletesCoverForeignKeys checks) and isn't
+// in projectDeletes: its rows would outlive what they belong to.
+func TestProjectDeletesCoverIDColumns(t *testing.T) {
+	st := openTest(t)
+	listed := map[string]bool{}
+	for _, d := range projectDeletes {
+		listed[d.table] = true
+	}
+	rows, err := st.DB.QueryContext(t.Context(), `SELECT m.name, c.name FROM sqlite_master m, pragma_table_info(m.name) c
+		WHERE m.type = 'table' AND c.name IN ('project_id', 'environment_id', 'service_id', 'release_id', 'site_id')
+		AND NOT EXISTS (SELECT 1 FROM pragma_foreign_key_list(m.name) f WHERE f."from" = c.name)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var table, col string
+		if err := rows.Scan(&table, &col); err != nil {
+			t.Fatal(err)
+		}
+		if _, kept := keptOnDelete[table]; !listed[table] && !kept {
+			t.Errorf("%s.%s holds an ID that deleting a project removes, with no foreign key: add %s to projectDeletes "+
+				"(project_delete.go), or to keptOnDelete with why its rows may stay", table, col, table)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Each unlink seeks the rows that point into the deleted set through an
 // index: none scans its table.
 func TestDeleteUnlinksPlan(t *testing.T) {
