@@ -101,10 +101,11 @@ lint:
 	scripts/ci/no-binaries_test.sh
 	scripts/ci/no-adr-refs.sh
 
-## generate: sqlc queries and the UI's API client
+## generate: sqlc queries, the UI's API client, the recorder and
+## docs/feature-map.md
 generate:
 	go generate ./...
-	cd web && pnpm gen:api && pnpm build:recorder
+	cd web && pnpm gen:api && pnpm build:recorder && pnpm gen:featuremap
 
 ## dev: run the daemon locally on a fake runtime (no Docker), config in dev/
 dev:

@@ -30,6 +30,7 @@ internal/api/api.go go=true web=true site=false
 docs/guide/agents.md go=true web=false site=true
 docs/guide/guide_test.go go=true web=false site=false
 docs/decisions/0001-one-binary.md go=false web=false site=false
+docs/feature-map.md go=false web=true site=false
 site/src/pages/index.astro go=false web=false site=true
 site/public/install.sh go=true web=false site=true
 EOF2
@@ -49,7 +50,9 @@ read_by_go() {
 			grep -oE '"\.\.", ("\.\.", )*"[^"]+"(, "[^"]+")*' "$f" | sed 's/", "/\//g' | tr -d '"'
 		} | while read -r rel; do
 			p=$(realpath -m --relative-to="$root" "$d/$rel")
-			case "$p" in ../*) continue ;; esac
+			# Outside the repo, or the repo root itself: a test that walks
+			# the whole tree (httpkit's scan of Go files) reads no one file.
+			case "$p" in ../* | .) continue ;; esac
 			git ls-files "$p" | head -n 1
 		done
 	done | sort -u

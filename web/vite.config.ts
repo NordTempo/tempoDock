@@ -17,8 +17,9 @@ export default defineConfig({
     tailwindcss(),
   ],
   server: {
-    // The daemon's default listen address (`platform serve`).
-    proxy: { "/api": "http://127.0.0.1:7070" },
+    // The daemon's default listen address (`dock serve`); DOCK_API points
+    // it at another one (web/scripts/shots.ts runs its own daemon).
+    proxy: { "/api": process.env.DOCK_API ?? "http://127.0.0.1:7070" },
   },
   build: {
     outDir: "dist",

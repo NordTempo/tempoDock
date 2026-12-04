@@ -30,7 +30,7 @@ const (
 type seedConfig struct {
 	URL      string
 	Password string
-	// DemoUser is [demo] user, created last.
+	// DemoUser is [demo] user, created last; none when empty (-seed).
 	DemoUser string
 	// Spool is DOCK_FAKE_SPOOL: seed writes the shop's visits there
 	// before analytics starts reading it.
@@ -63,6 +63,10 @@ func seed(ctx context.Context, log *slog.Logger, sc seedConfig) error {
 		return s.err
 	}
 	// Last: the demo is ready once its user exists.
+	if sc.DemoUser == "" {
+		log.Info("seeded", "took", time.Since(start).Round(time.Millisecond))
+		return nil
+	}
 	if err := c.do(ctx, http.MethodPost, "/users", apitypes.CreateUserRequest{
 		Email: sc.DemoUser, Name: "Demo", Password: rand.Text(), Role: apitypes.ScopeAdmin, Operator: true,
 	}, nil); err != nil {
