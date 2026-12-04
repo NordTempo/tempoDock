@@ -77,12 +77,14 @@ function areas(topo: Topology, object: string, region: boolean): Area[] {
     .flatMap((f): Area[] => {
       const props = (f.properties ?? {}) as { n?: string; c?: string };
       const code = region ? (props.c ?? "") : String(f.id ?? "");
-      if (!code || !f.geometry) return [];
+      // A country without a code (Northern Cyprus) is drawn as land but
+      // never named or hovered.
+      if ((region && !code) || !f.geometry) return [];
       const at = region ? undefined : centres[code];
       return [
         {
           code,
-          name: region ? (props.n ?? code) : country(code),
+          name: region ? (props.n ?? code) : code && country(code),
           country: region ? code.slice(0, 2) : code,
           shape: f,
           centre: at ? [at[1], at[0]] : geoCentroid(f),
@@ -95,27 +97,38 @@ function areas(topo: Topology, object: string, region: boolean): Area[] {
 
 // The map's data, fetched once per page load and kept: the world at two
 // levels of detail, and each country's regions when first zoomed in on.
+// no-inline: a small file would become a data: URL, which the UI's CSP
+// (connect-src 'self') doesn't let it fetch.
 const regionFiles = import.meta.glob<string>("./regions/*.json", {
-  query: "?url",
+  query: "?url&no-inline",
   import: "default",
   eager: true,
 });
-const loaded = new Map<string, Area[] | "loading" | "failed">();
+// A file being fetched holds the maps waiting for it.
+const loaded = new Map<string, Area[] | Set<() => void>>();
 
-/** Fetches a map file once; `done` runs when it arrives. */
+/**
+ * Fetches a map file once; `done` runs when it arrives. A failed fetch is
+ * forgotten, so the next draw that needs the file asks again.
+ */
 function load(
   key: string,
   url: string | undefined,
   read: (t: Topology) => Area[],
   done: () => void,
 ) {
-  if (loaded.has(key) || !url) return;
-  loaded.set(key, "loading");
+  const v = loaded.get(key);
+  if (v instanceof Set) v.add(done);
+  if (v || !url) return;
+  const waiting = new Set([done]);
+  loaded.set(key, waiting);
   fetch(url)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
-    .then((t: Topology) => loaded.set(key, read(t)))
-    .catch(() => loaded.set(key, "failed"))
-    .finally(done);
+    .then((t: Topology) => {
+      loaded.set(key, read(t));
+      for (const f of waiting) f();
+    })
+    .catch(() => loaded.delete(key));
 }
 const got = (key: string) => {
   const v = loaded.get(key);
@@ -229,6 +242,8 @@ export default function Globe({
   // Zooming renders again, for what shows the zoom (the regions hint).
   const [, setZoomed] = useState(0);
   const drawn = useRef<Drawn[]>([]);
+  // The countries drawn by their regions this frame, for the pointer.
+  const drawnRegions = useRef(new Set<string>());
   const queued = useRef(0);
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(
     null,
@@ -482,10 +497,11 @@ export default function Globe({
       }
     }
     for (const a of world) {
-      if (detailed.has(a.code) || a.name.length > 18) continue;
+      if (!a.code || detailed.has(a.code) || a.name.length > 18) continue;
       label(a, 900, "500 11.5px Inter, system-ui, sans-serif", C.label);
     }
     drawn.current = dots;
+    drawnRegions.current = new Set(detailed.keys());
   };
   // The frame draws with the newest props, not those of the render that asked.
   const latest = useRef(draw);
@@ -525,12 +541,15 @@ export default function Globe({
   /** The coordinates under the pointer, if on the map. */
   const lonLat = (e: PointerEvent | React.MouseEvent) => {
     const b = e.currentTarget.getBoundingClientRect();
-    const ll = projection(flat, current(), size.w, size.h).invert?.([
-      e.clientX - b.left,
-      e.clientY - b.top,
-    ]);
+    const x = e.clientX - b.left;
+    const y = e.clientY - b.top;
+    const p = projection(flat, current(), size.w, size.h);
+    // Off the globe's disc, the orthographic inverse gives a point on its
+    // far side or nothing at all.
+    if (!flat && Math.hypot(x - size.w / 2, y - size.h / 2) > p.scale())
+      return null;
+    const ll = p.invert?.([x, y]);
     if (!ll || Number.isNaN(ll[0])) return null;
-    if (!flat && geoDistance(ll, current().centre) > Math.PI / 2) return null;
     return ll;
   };
   /** What is under the pointer: a dot, then a region, then a country. */
@@ -546,12 +565,11 @@ export default function Globe({
     if (!ll) return null;
     const world =
       (current().zoom >= 1.8 && got("world-50m")) || got("world-110m") || [];
-    const c = world.find((a) => geoContains(a.shape, ll));
+    const c = world.find((a) => a.code && geoContains(a.shape, ll));
     if (!c) return null;
-    const r =
-      current().zoom >= DETAIL
-        ? got(`regions/${c.code}`)?.find((a) => geoContains(a.shape, ll))
-        : undefined;
+    const r = drawnRegions.current.has(c.code)
+      ? got(`regions/${c.code}`)?.find((a) => geoContains(a.shape, ll))
+      : undefined;
     return r
       ? { kind: "region", code: r.code }
       : { kind: "country", code: c.code };
@@ -582,6 +600,8 @@ export default function Globe({
     from: View;
     moved: boolean;
   } | null>(null);
+  /** Whether the last press dragged the map, so its click picks nothing. */
+  const moved = useRef(false);
 
   return (
     <div ref={box} className="absolute inset-0">
@@ -631,10 +651,14 @@ export default function Globe({
             text ? { x: e.clientX - b.left, y: e.clientY - b.top, text } : null,
           );
         }}
-        onPointerUp={(e) => {
-          const d = drag.current;
+        onPointerUp={() => {
+          moved.current = !!drag.current?.moved;
           drag.current = null;
-          if (!d || d.moved) return;
+        }}
+        // A click on a city filters by it; a double click elsewhere zooms
+        // in there. The second click of a double click does nothing.
+        onClick={(e) => {
+          if (moved.current || e.detail > 1) return;
           const s = hit(e);
           if (s?.kind === "place") {
             const pl = places.find((pl) => placeKey(pl) === s.key);
@@ -642,6 +666,7 @@ export default function Globe({
           }
         }}
         onDoubleClick={(e) => {
+          if (hit(e)?.kind === "place") return;
           const ll = lonLat(e);
           if (ll) zoomTo(current().zoom * 2, ll);
         }}

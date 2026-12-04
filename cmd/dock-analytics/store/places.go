@@ -91,6 +91,24 @@ func writePlaces(ctx context.Context, ex driver.ExecerContext, places map[placeK
 	return err
 }
 
+// fillPlaces adds the cities to days rolled up before rollups had them,
+// from the days' events while retention keeps them, so Places counts
+// those days too. The first BuildRollups of a run calls it, in the
+// builder's goroutine, so it never runs beside buildDay; a day it
+// already filled, or rolled up since, has its rows and is left alone.
+// Writes only mark days stale, and a stale day is rebuilt whole.
+func (s *Store) fillPlaces(ctx context.Context) error {
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	_, err := s.db.ExecContext(ctx, `INSERT INTO rollups
+SELECT d.day, e.site_id, '`+string(dimPlace)+`', `+placeExpr+`, count(DISTINCT e.visitor_id), count(*)
+FROM rollup_days d JOIN events e ON e.site_id = d.site_id AND e.ts >= d.day AND e.ts < d.day + INTERVAL 1 DAY
+WHERE NOT d.stale AND NOT EXISTS (
+    SELECT 1 FROM rollups r WHERE r.site_id = d.site_id AND r.day = d.day AND r.dim = '`+string(dimPlace)+`')
+GROUP BY d.day, e.site_id, `+placeExpr)
+	return err
+}
+
 // knowPlaces remembers places once their write has committed.
 func (s *Store) knowPlaces(places map[placeKey][2]float64) {
 	if len(s.places)+len(places) > maxKnownPlaces {

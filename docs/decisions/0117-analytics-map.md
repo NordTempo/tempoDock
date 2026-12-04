@@ -37,7 +37,8 @@ regions from the 1:10m admin-1 data, simplified with mapshaper to a
 tenth of their points: 240 files, 1.7 MB in all (0.6 MB gzipped), each
 fetched when the map zooms in on its country. Regions Natural Earth
 still draws apart that have since merged are merged (Norway's 2020
-counties). The files are hashed assets the daemon serves with the UI;
+counties), and Crimea and Sevastopol are filed under Ukraine, as their
+ISO codes and the location database have them. The files are hashed assets the daemon serves with the UI;
 none is in the JavaScript. `d3-geo` and `topojson-client` (ISC) draw
 them on a canvas: an orthographic globe or a Natural Earth flat map,
 turned or panned by dragging, zoomed by scrolling, double-clicking, the
@@ -67,4 +68,8 @@ don't yet. It is the next change.
   never pruned.
 - Region names on the map are Natural Earth's; the list beside it uses
   the location database's. They mostly agree, and the shading follows
-  the cities, not the names.
+  the cities, not the names. Natural Earth 5.1.2 predates some recent
+  regions (Ghana's 2019 split, North Kalimantan, Kazakhstan's 2022
+  regions): their cities shade the older region that holds them.
+- Regions are shaded against the busiest region of their own country,
+  which the legend says.

@@ -175,6 +175,12 @@ func (s *Store) RunRollups(ctx context.Context, logf func(string, ...any)) {
 // write that brought them kicks it); any other failure stops the pass
 // there, so later days wait.
 func (s *Store) BuildRollups(ctx context.Context) error {
+	if !s.placesFilled.Load() {
+		if err := s.fillPlaces(ctx); err != nil {
+			return fmt.Errorf("add cities to earlier rollups: %w", err)
+		}
+		s.placesFilled.Store(true)
+	}
 	work, err := s.rollupWork(ctx)
 	if err != nil {
 		return err

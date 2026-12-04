@@ -9,7 +9,8 @@
 //     counties, provinces), simplified with mapshaper (run through npx;
 //     a tool, not a dependency) to a tenth of their points, fetched when
 //     the map zooms in on the country. Properties: n the English name,
-//     c the ISO 3166-2 code. Regions since merged are merged (merged).
+//     c the ISO 3166-2 code. Regions since merged are merged (merged), and
+//     a few filed under the wrong country are moved (moved).
 //   - centres.ts: a point inside each country's mainland, by ISO code.
 //
 // Run once, commit the output:
@@ -21,6 +22,7 @@
 //     <that dir>/i18n-iso-countries-*/package/codes.json \
 //     <that dir>/ne_10m_admin_1_states_provinces.geojson
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,6 +33,10 @@ if (!atlas || !codesFile || !admin1) {
   process.exit(2);
 }
 const out = join(dirname(fileURLToPath(import.meta.url)), "../../web/src/features/analytics/globe");
+// The UI's own d3-geo and topojson-client.
+const web = createRequire(join(out, "../../../../package.json"));
+const { geoContains } = web("d3-geo");
+const { feature, mergeArcs } = web("topojson-client");
 
 const alpha2 = new Map(JSON.parse(readFileSync(codesFile, "utf8")).map(([a2, , num]) => [num, a2]));
 const named = { Kosovo: "XK" };
@@ -44,6 +50,7 @@ for (const res of ["110m", "50m"]) {
     const { properties, ...rest } = g;
     return { ...rest, id: alpha2.get(g.id) ?? named[properties?.name] ?? "" };
   });
+  moveCrimea(topo);
   writeFileSync(join(out, `world-${res}.json`), JSON.stringify(topo));
 }
 
@@ -67,6 +74,31 @@ const merges = Object.entries(merged)
   )
   .join("; ");
 
+// moved are regions Natural Earth files under the country that controls
+// them, by ISO 3166-2 code: the map files them under the country the code
+// names, as the location database does.
+const moved = ["UA-43", "UA-40"];
+const moves = `if (${JSON.stringify(moved)}.indexOf(iso_3166_2) >= 0) { iso_a2 = iso_3166_2.slice(0, 2) }`;
+
+/**
+ * Moves Crimea's polygon from Russia's outline to Ukraine's, so the
+ * countries agree with the regions (moved) and the location database.
+ */
+function moveCrimea(topo) {
+  const geoms = topo.objects.countries.geometries;
+  const ru = geoms.find((g) => g.id === "RU");
+  const ua = geoms.find((g) => g.id === "UA");
+  const polys = ru.type === "MultiPolygon" ? ru.arcs : [ru.arcs];
+  const k = polys.findIndex((arcs) =>
+    geoContains(feature(topo, { type: "Polygon", arcs }), [34.1, 44.95]),
+  );
+  if (k < 0) throw new Error("Crimea isn't one of Russia's polygons");
+  const merged = mergeArcs(topo, [ua, { type: "Polygon", arcs: polys[k] }]);
+  ua.type = merged.type;
+  ua.arcs = merged.arcs;
+  ru.arcs = polys.filter((_, i) => i !== k);
+}
+
 // Regions: one TopoJSON file per country, simplified together so that
 // neighbours keep their shared borders.
 const regions = join(out, "regions");
@@ -82,7 +114,7 @@ execFileSync(
     "-filter",
     'iso_a2 && iso_a2 != "-1" && iso_a2 != "-99"',
     "-each",
-    `n = name_en || name; c = iso_3166_2; ${merges}`,
+    `n = name_en || name; c = iso_3166_2; ${moves}; ${merges}`,
     "-dissolve",
     "c",
     "copy-fields=n,iso_a2",

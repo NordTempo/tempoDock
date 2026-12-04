@@ -81,6 +81,8 @@ type Store struct {
 	newGroups []groupKey
 	// places are the cities written since the store started (places.go).
 	places map[placeKey]struct{}
+	// placesFilled is set once fillPlaces has run.
+	placesFilled atomic.Bool
 	// budget is what each site has used today (budget.go).
 	budget budgets
 	// sizing is held by the one keepWithin that runs.

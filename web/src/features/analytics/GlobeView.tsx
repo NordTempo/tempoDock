@@ -50,6 +50,8 @@ const usePlaces = (
 
 /** Rows the list beside the map shows; the map has them all. */
 const LISTED = 14;
+/** Rows it shows when asked for more, a long list's cap. */
+const MORE = 100;
 
 export function GlobeView({
   project,
@@ -78,13 +80,18 @@ export function GlobeView({
   );
   const places = usePlaces(project, site, range, filters);
   const error = countries.error ?? places.error;
-  const pickPlace = (p: Place) =>
+  // While a new range loads, the map keeps the last one's cities; they
+  // aren't the new range's, so clicking one doesn't filter.
+  const pickPlace = (p: Place) => {
+    if (places.isPlaceholderData) return;
     onPick("city", { value: p.city, visitors: p.visitors, count: p.visitors });
+  };
   const list = (
     <Side
       mode={mode}
       countries={countries.data ?? []}
       places={places.data ?? []}
+      loading={places.isPending}
       hover={hover}
       onHover={setHover}
       onCountry={(row) => onPick("country", row)}
@@ -152,7 +159,9 @@ export function GlobeView({
               }}
             />
             more visitors
-            <span className="text-off">· zoom in for regions</span>
+            <span className="text-off">
+              · zoom in for regions, shaded within their country
+            </span>
           </div>
         )}
       </div>
@@ -173,6 +182,7 @@ function Side({
   mode,
   countries,
   places,
+  loading,
   hover,
   onHover,
   onCountry,
@@ -181,12 +191,24 @@ function Side({
   mode: MapMode;
   countries: AnalyticsRow[];
   places: Place[];
+  loading: boolean;
   hover: Spot | null;
   onHover: (s: Spot | null) => void;
   onCountry: (row: AnalyticsRow) => void;
   onPlace: (p: Place) => void;
 }) {
+  // The list shows the top cities, more on request: the map's dots can't
+  // be reached from the keyboard.
+  const [all, setAll] = useState(false);
   if (mode === "visitors") {
+    if (loading) {
+      return (
+        <>
+          <Head label="Cities" />
+          <p className="py-1 text-sm text-mut">Loading cities</p>
+        </>
+      );
+    }
     if (places.length === 0) {
       return (
         <>
@@ -201,7 +223,7 @@ function Side({
     return (
       <>
         <Head label="Cities" />
-        {places.slice(0, LISTED).map((p) => {
+        {places.slice(0, all ? MORE : LISTED).map((p) => {
           const key = placeKey(p);
           return (
             <Row
@@ -215,6 +237,17 @@ function Side({
             />
           );
         })}
+        {places.length > LISTED && (
+          <button
+            type="button"
+            className="mt-1 text-xs text-mut hover:text-fg"
+            onClick={() => setAll(!all)}
+          >
+            {all
+              ? "Show fewer"
+              : `Show ${count(Math.min(MORE, places.length))}`}
+          </button>
+        )}
       </>
     );
   }

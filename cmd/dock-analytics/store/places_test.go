@@ -61,6 +61,20 @@ func TestPlaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("rolled up")
+	// A day rolled up before rollups had cities gets them on the next
+	// start, from its events.
+	if _, err := s.db.Exec("DELETE FROM rollups WHERE dim = 'place'"); err != nil {
+		t.Fatal(err)
+	}
+	s.placesFilled.Store(false)
+	if err := s.BuildRollups(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check("rolled up before cities")
+	if err := s.BuildRollups(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check("filled once")
 	var n int
 	if err := s.db.QueryRow("SELECT count(*) FROM places").Scan(&n); err != nil || n != 2 {
 		t.Errorf("%d places kept (%v), want Oslo and Bergen once each", n, err)
