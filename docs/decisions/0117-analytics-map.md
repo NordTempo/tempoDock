@@ -27,8 +27,11 @@ dimension, `place` (`country|region|city`), rolled up daily like the
 others, and adds the coordinates: at most 1,000 cities, most visitors
 first, with the dashboard's filters. Cities located before this have no
 coordinates until a visitor arrives from them again; their countries
-show at their middle meanwhile. Days rolled up before this have no
-`place` rows.
+show at their middle meanwhile. Days rolled up before this got no
+`place` rows: the store's first rollup pass after the upgrade fills them,
+a day at a time, from the events retention still keeps. A day whose
+events were already pruned keeps its other rollups but has no cities,
+and the map counts none for it.
 
 **A map from Natural Earth, drawn with d3-geo.** `scripts/globe/build.mjs`
 writes the countries at 1:110m (100 KB, drawn whole) and 1:50m (735 KB,
