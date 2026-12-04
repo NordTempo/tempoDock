@@ -282,6 +282,17 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 		if _, deleting := c.envDeletes.Load(es.project.ID); deleting {
 			return busy("an environment of project %s is being deleted; move %s once that finishes", es.project.Name, es.env.Name)
 		}
+		// A drain paused or cancelled while this waited for the claims
+		// starts no more moves.
+		if o.drainID != nil {
+			d, err := q.GetServerDrain(ctx, *o.drainID)
+			if err != nil {
+				return err
+			}
+			if d.Status != string(apitypes.DrainRunning) {
+				return errDrainStopped
+			}
+		}
 		var err error
 		row, err = q.CreateEnvironmentMove(ctx, store.CreateEnvironmentMoveParams{
 			EnvironmentID: es.env.ID, FromServerID: from.ID, ToServerID: to.ID, MaxHoldS: int64(o.maxHold),

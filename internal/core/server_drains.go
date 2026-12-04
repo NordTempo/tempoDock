@@ -560,6 +560,10 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 	return added, nil
 }
 
+// errDrainStopped refuses a drain's move once the drain was paused or
+// cancelled (beginMove, in its transaction).
+var errDrainStopped = errors.New("the drain was paused or cancelled")
+
 // startDrainMove starts the move of a drain's next environment, waiting
 // out a deploy, backup or snapshot that keeps it from starting, and
 // pauses the drain when it can't start.
@@ -586,6 +590,8 @@ func (c *Core) startDrainMove(ctx context.Context, d store.ServerDrain, row stor
 	switch {
 	case err == nil || m.ID != 0: // started, even if reading it back failed
 		return c.setDrainItem(ctx, d, it, apitypes.DrainMoving, &m.ID, "")
+	case errors.Is(err, errDrainStopped):
+		return nil // the driver reads the drain again and stops
 	case CodeOf(err) == apitypes.CodeServerOffline:
 		return errDrainWaits
 	case CodeOf(err) == apitypes.CodeDeployInProgress || isBusy(err):

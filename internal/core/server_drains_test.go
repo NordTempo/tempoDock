@@ -65,6 +65,41 @@ func TestDrainServer(t *testing.T) {
 	}
 }
 
+// A drain cancelled while its next move waits for a service's start
+// hold starts no move: the move reads the drain again as it records
+// itself. Found in review.
+func TestCancelledDrainStartsNoMoveThatWaited(t *testing.T) {
+	p, _, db, _, _ := movePool(t)
+	waits := p.startWaits()
+	id := p.serviceID(db)
+	release, ok := p.c.holdStart(p.ctx, id)
+	if !ok {
+		t.Fatal("hold db's start")
+	}
+	if _, err := p.c.DrainServer(p.ctx, testSystem, "homelab", apitypes.DrainServerRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	waitedFor(t, waits, id)
+	if _, err := p.c.CancelServerDrain(p.ctx, testSystem, "homelab"); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if d := p.waitDrain("homelab"); d.Status != apitypes.DrainCancelled {
+		t.Fatalf("drain = %+v", d)
+	}
+	eventually(t, "the drain's driver ends", func() bool {
+		p.c.drains.mu.Lock()
+		defer p.c.drains.mu.Unlock()
+		return len(p.c.drains.driving) == 0
+	})
+	if m, err := p.store.GetOpenEnvironmentMove(p.ctx, p.envID("staging")); err == nil {
+		t.Fatalf("the cancelled drain started move %+v", m)
+	}
+	if p.server("shop", "staging") != "homelab" {
+		t.Errorf("staging moved to %s", p.server("shop", "staging"))
+	}
+}
+
 // TestDrainServerPausesAndSkips: an environment that can't move stays
 // where it was and pauses the drain; resuming with skip leaves it there
 // and finishes. A kind drain stops the server taking that kind.
