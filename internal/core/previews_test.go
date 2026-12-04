@@ -221,8 +221,13 @@ func TestPreviewLifecycle(t *testing.T) {
 	if ex, err := h.c.ExportProject(h.ctx, testSystem, "shop"); err != nil || slices.ContainsFunc(ex.Environments, func(e apitypes.EnvironmentExport) bool { return strings.HasPrefix(e.Name, "pr-") }) {
 		t.Fatalf("export: %+v, %v", ex.Environments, err)
 	}
-	waitFor(t, func() bool { return strings.Contains(pc.only(t), "**live**") })
-	if body := pc.only(t); !strings.Contains(body, "https://"+host) || !strings.Contains(body, "sleeps after 30 min without traffic") {
+	// Live comes first; the address once its domain is ready (setting up
+	// until then), in an edit of the same comment.
+	waitFor(t, func() bool {
+		body := pc.only(t)
+		return strings.Contains(body, "**live**") && strings.Contains(body, "https://"+host)
+	})
+	if body := pc.only(t); !strings.Contains(body, "sleeps after 30 min without traffic") {
 		t.Fatalf("comment %q", body)
 	}
 	waitFor(t, func() bool {
