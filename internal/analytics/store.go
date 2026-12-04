@@ -61,6 +61,9 @@ type Store interface {
 	Servers(ctx context.Context, q ServersQuery) (ServersResult, error)
 	// Locate places addresses: Dock's servers, on the map (ADR 0118).
 	Locate(ctx context.Context, q LocateQuery) ([]Located, error)
+	// Compare counts a site's numbers over several spans: the time
+	// before and after each release (ADR 0119).
+	Compare(ctx context.Context, q CompareQuery) ([]WindowStats, error)
 }
 
 // PruneQuery names the raw events Prune deletes: a site's events and

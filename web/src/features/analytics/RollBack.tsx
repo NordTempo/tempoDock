@@ -1,0 +1,29 @@
+import { useReleases } from "../../data/queries";
+import type { ServiceRef } from "../../data/types";
+import { RollbackConfirm } from "../service/ReleasesTable";
+
+/**
+ * The service's rollback confirm, from a release verdict: loaded when
+ * Roll back is pressed, with the service's releases it needs.
+ */
+export default function RollBack({
+  serviceRef,
+  to,
+  onDone,
+}: {
+  serviceRef: ServiceRef;
+  to: number;
+  onDone: () => void;
+}) {
+  const releases = useReleases(serviceRef);
+  const target = releases.find((r) => r.number === to);
+  if (!target) return null;
+  return (
+    <RollbackConfirm
+      serviceRef={serviceRef}
+      target={target}
+      serving={releases.find((r) => r.status === "active")}
+      onDone={onDone}
+    />
+  );
+}

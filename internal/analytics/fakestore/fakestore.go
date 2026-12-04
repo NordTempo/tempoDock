@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -172,6 +173,14 @@ func (s *Store) Handler() http.Handler {
 			return
 		}
 		reply(w, locate(q))
+	}))
+	mux.HandleFunc("POST "+analytics.ComparePath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.CompareQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.compare(q))
 	}))
 	mux.HandleFunc("POST "+analytics.LivePath, s.auth(func(w http.ResponseWriter, r *http.Request) {
 		var q analytics.LiveQuery
@@ -931,6 +940,41 @@ func (s *Store) servers(q analytics.ServersQuery) analytics.ServersResult {
 	})
 	slices.SortFunc(out.Servers, func(a, b analytics.ServerLoad) int { return cmp.Compare(b.Visitors, a.Visitors) })
 	out.Routes = out.Routes[:min(len(out.Routes), analytics.MaxRoutes)]
+	return out
+}
+
+// compare is each window's numbers, as the store's Compare, with exact
+// counts and the fake's sessions.
+func (s *Store) compare(q analytics.CompareQuery) []analytics.WindowStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]analytics.WindowStats, 0, len(q.Windows))
+	for _, sp := range q.Windows {
+		in := analytics.Query{Site: q.Site, From: sp.From, To: sp.To}
+		visitors, converted := map[uint64]bool{}, map[uint64]bool{}
+		for _, e := range s.events {
+			if !matches(e, in) {
+				continue
+			}
+			visitors[e.Visitor] = true
+			if slices.ContainsFunc(q.Goals, func(g analytics.GoalSpec) bool { return reaches(e, g) }) {
+				converted[e.Visitor] = true
+			}
+		}
+		st := analytics.WindowStats{Visitors: int64(len(visitors)), Converted: int64(len(converted)), LCP: -1}
+		n, bounce, _ := sessionsOf(s.events, in)
+		st.Sessions, st.Bounced = n, int64(math.Round(bounce*float64(n)))
+		var lcp []float64
+		for _, e := range s.vitals {
+			if matches(e, in) && e.Vitals.LCP >= 0 {
+				lcp = append(lcp, e.Vitals.LCP)
+			}
+		}
+		if len(lcp) > 0 {
+			st.LCP, st.LCPSamples = p75(lcp), int64(len(lcp))
+		}
+		out = append(out, st)
+	}
 	return out
 }
 

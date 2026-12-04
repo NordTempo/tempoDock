@@ -81,7 +81,7 @@ old store is removed when that server is back.`,
 	}
 	cmd.AddCommand(server, newAnalyticsSwitchCmd(g, true), newAnalyticsSwitchCmd(g, false))
 	cmd.AddCommand(newAnalyticsEnableCmd(g), newAnalyticsDisableCmd(g), newAnalyticsMoveCmd(g), newAnalyticsSitesCmd(g),
-		newAnalyticsStatsCmd(g), newAnalyticsCheckCmd(g), newAnalyticsErrorsCmd(g), newAnalyticsVitalsCmd(g), newAnalyticsReplaysCmd(g), newAnalyticsGoalsCmd(g), newAnalyticsFunnelsCmd(g), newAnalyticsSiteCmd(g), newAnalyticsDefaultsCmd(g))
+		newAnalyticsStatsCmd(g), newAnalyticsCheckCmd(g), newAnalyticsErrorsCmd(g), newAnalyticsVitalsCmd(g), newAnalyticsReplaysCmd(g), newAnalyticsGoalsCmd(g), newAnalyticsFunnelsCmd(g), newAnalyticsReleasesCmd(g), newAnalyticsSiteCmd(g), newAnalyticsDefaultsCmd(g))
 	return cmd
 }
 
@@ -536,6 +536,70 @@ func goalStepFlag(v string) (apitypes.GoalStep, error) {
 		return apitypes.GoalStep{}, usageError(fmt.Sprintf("%q isn't a goal", v), "a goal or step looks like page:/pricing (* matches anything) or event:signup")
 	}
 	return apitypes.GoalStep{Kind: kind, Match: match}, nil
+}
+
+// newAnalyticsReleasesCmd is `dock analytics releases`: what each of the
+// latest releases did to a site's visits (ADR 0119).
+func newAnalyticsReleasesCmd(g *globals) *cobra.Command {
+	var f targetFlags
+	cmd := &cobra.Command{
+		Use:   "releases <site>",
+		Short: "What each of the latest releases did to a site's visits",
+		Long: `Compare the time after each of the latest releases of a site's service
+(until the next release, now or a week later) with as long a time before
+it: visitors, bounce rate, the share of visitors reaching a goal and the
+pages' largest contentful paint. The verdict weighs only changes past
+chance: worse, better, mixed, about the same, or too early while either
+side has fewer than 30 sessions.`,
+		Example: `  dock analytics releases shop.example.com
+  dock rollback 41 -s web -e production   # when the latest looks worse`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, t, err := g.open(f, needProject)
+			if err != nil {
+				return err
+			}
+			st, err := get[apitypes.SiteReleases](cmd.Context(), s, t.projectPath()+"/sites/"+url.PathEscape(args[0])+"/releases")
+			if err != nil {
+				return err
+			}
+			return g.io.Print(st, func() error {
+				if !st.StoreOnline {
+					g.io.Warnf("%s", st.StoreError)
+				}
+				if len(st.Releases) == 0 {
+					g.io.Detail("No releases of " + st.Service + " went live yet.")
+					return nil
+				}
+				pct := func(r float64) string { return fmt.Sprintf("%.1f%%", r*100) }
+				lcp := func(ms float64) string {
+					if ms < 0 {
+						return "n/a"
+					}
+					return fmt.Sprintf("%.0fms", ms)
+				}
+				head := []string{"RELEASE", "WENT LIVE", "WINDOW", "VISITORS", "BOUNCE", "LCP P75"}
+				if st.Goals {
+					head = append(head, "GOAL RATE")
+				}
+				tb := g.io.Table(append(head, "VERDICT")...)
+				for _, r := range st.Releases {
+					b, a := r.Before, r.After
+					row := []string{"r" + itoa(r.Number), r.At.Local().Format("Jan 2 15:04"),
+						(time.Duration(r.WindowMS) * time.Millisecond).Round(time.Minute).String(),
+						itoa(b.Visitors) + " -> " + itoa(a.Visitors), pct(b.BounceRate) + " -> " + pct(a.BounceRate),
+						lcp(b.LCPMs) + " -> " + lcp(a.LCPMs)}
+					if st.Goals {
+						row = append(row, pct(b.GoalRate)+" -> "+pct(a.GoalRate))
+					}
+					tb.Row(append(row, r.Verdict)...)
+				}
+				return tb.Flush()
+			})
+		},
+	}
+	f.add(cmd, needProject)
+	return cmd
 }
 
 func newAnalyticsGoalsCmd(g *globals) *cobra.Command {

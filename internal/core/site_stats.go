@@ -156,11 +156,14 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 		return apitypes.SiteStats{}, err
 	}
 	out := apitypes.SiteStats{Site: s.site.Name, From: from, To: to, Bucket: "day", Series: []apitypes.AnalyticsPoint{},
-		Breakdowns: map[string][]apitypes.AnalyticsRow{}, Markers: []apitypes.SiteMarker{}}
+		Breakdowns: map[string][]apitypes.AnalyticsRow{}, Markers: []apitypes.SiteMarker{}, Outages: []apitypes.SiteOutage{}}
 	if to-from <= 2*24*time.Hour.Milliseconds() {
 		out.Bucket = "hour"
 	}
 	if out.Markers, err = c.siteMarkers(ctx, s.site.ID, from, to); err != nil {
+		return out, err
+	}
+	if out.Outages, err = c.siteOutages(ctx, s.site.ID, from, to); err != nil {
 		return out, err
 	}
 	// Daily totals outlive the raw events; filters read raw events only.

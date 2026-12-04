@@ -135,6 +135,7 @@ line means a later record added to it without changing what it decided.
 | [0116](0116-recognising-bots.md) | Recognising bots: a shared catalogue of named bots plus isbot's patterns, the page's automation signs and missing headers scored at the ingest, hosting and scanner networks at the store; left-out page loads counted per day, each bot's requests counted at the proxy, a Bots view; an `ai` channel | accepted |
 | [0117](0117-analytics-map.md) | The analytics map: d3-geo over Natural Earth, a globe or a flat map, countries shaded or cities as dots, each country's regions fetched when zoomed in; the store keeps each city's coordinates once and rolls visitors up by city | accepted |
 | [0118](0118-analytics-servers-layer.md) | The map's Servers layer: the first page view carries the wait for the page's first byte, the store stamps events with the server whose spool they came through, a line from each city to its server coloured by the median wait, servers placed by their public address and named for operators only | accepted |
+| [0119](0119-release-verdicts.md) | Release verdicts: the time after each of the latest releases against as long before it, compared in one store request, changes counted past chance (two-proportion z at 99%, LCP by a fifth and 200 ms), Roll back next to a worse one, outage bands from uptime downs | accepted |
 
 ## Template
 

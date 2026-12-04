@@ -26,6 +26,7 @@ import {
   Kpi,
   points,
 } from "./parts";
+import { ReleasesTable, ReleaseVerdict } from "./Releases";
 
 // A site's dashboard (ADR 0037, mock C): the numbers against the period
 // before, the chart with deploys and domain moves, the breakdowns, and a
@@ -60,9 +61,11 @@ export function Dashboard({
       {stats?.notice && <p className="text-mut">{stats.notice}</p>}
       <div className="grid gap-x-8 gap-y-6 min-[1400px]:grid-cols-[minmax(0,1fr)_300px]">
         <div className="flex min-w-0 flex-col gap-6">
+          <ReleaseVerdict project={project} site={site} />
           {stats ? (
             <Main
               project={project}
+              info={site}
               site={site.name}
               stats={stats}
               range={range}
@@ -92,6 +95,7 @@ type Metric = "visitors" | "pageviews";
 
 function Main({
   project,
+  info,
   site,
   stats,
   range,
@@ -99,6 +103,7 @@ function Main({
   onPick,
 }: {
   project: string;
+  info: Site;
   site: string;
   stats: SiteStats;
   range: StatsRange;
@@ -162,6 +167,7 @@ function Main({
         </p>
       )}
       <Chart stats={stats} metric={metric} />
+      <ReleasesTable project={project} site={info} />
       <div className="grid gap-x-6 gap-y-6 lg:grid-cols-2">
         <Breakdown
           {...panel}
@@ -247,6 +253,22 @@ function Chart({ stats, metric }: { stats: SiteStats; metric: Metric }) {
     return out;
   }, [stats, metric, step, start]);
   const markers = useMemo(() => chartMarkers(stats.markers), [stats.markers]);
+  // Outages from the service's uptime checks; one still open runs to now.
+  const bands = useMemo(
+    () =>
+      (stats.outages ?? []).map((o) => {
+        const from = Date.parse(o.from);
+        const to = o.to ? Date.parse(o.to) : stats.to;
+        return {
+          from,
+          to,
+          label: o.to
+            ? `down ${Math.max(1, Math.round((to - from) / 60_000))} min`
+            : `down since ${clock(o.from)}`,
+        };
+      }),
+    [stats.outages, stats.to],
+  );
   return (
     <LineChart
       title={`${metric === "visitors" ? "Visitors" : "Page views"} per ${stats.bucket}`}
@@ -257,6 +279,7 @@ function Chart({ stats, metric }: { stats: SiteStats; metric: Metric }) {
       max={niceMax(Math.max(4, ...points.map((p) => p.v)))}
       format={charted}
       markers={markers}
+      bands={bands}
       empty="Nothing counted in this range."
       roomy
     />

@@ -22,6 +22,11 @@ type Props = {
    * roomy chart ("r44").
    */
   markers?: readonly { t: number; label: string; short?: string }[];
+  /**
+   * Spans shaded across the plot, like outages: label is what hovering
+   * them says, and what stands at their top in a roomy chart.
+   */
+  bands?: readonly { from: number; to: number; label: string }[];
   /** Values marked with a dashed line across, like thresholds. */
   guides?: readonly { v: number; label: string; tone: "ok" | "fail" }[];
   /** What an empty chart says. */
@@ -55,6 +60,7 @@ export const LineChart = memo(function LineChart({
   maxNote,
   format,
   markers,
+  bands,
   guides,
   empty = "No points yet. One is recorded every minute.",
   roomy = false,
@@ -117,7 +123,14 @@ export const LineChart = memo(function LineChart({
   // The markers in the hovered point's bucket, said with its value.
   const step = resolution * 1000;
   const marked = point
-    ? (markers ?? []).filter((m) => m.t >= point.t && m.t < point.t + step)
+    ? [
+        ...(markers ?? []).filter(
+          (m) => m.t >= point.t && m.t < point.t + step,
+        ),
+        ...(bands ?? [])
+          .filter((b) => b.from < point.t + step && b.to >= point.t)
+          .map((b) => ({ t: b.from, label: b.label })),
+      ]
     : [];
   // Grid fractions from the top; dates as fractions across.
   const rows = roomy ? steps(max) : [0, 0.5, 1];
@@ -227,6 +240,30 @@ export const LineChart = memo(function LineChart({
               vectorEffect="non-scaling-stroke"
             />
           </svg>
+          {bands?.map((b) => {
+            const left = Math.max(0, xOf(b.from) / W);
+            const right = Math.min(1, xOf(b.to) / W);
+            return (
+              <span
+                key={`${b.from} ${b.label}`}
+                title={b.label}
+                className="absolute inset-y-0 min-w-0.5 bg-fail/25"
+                style={{
+                  left: `${left * 100}%`,
+                  width: `${Math.max(0, right - left) * 100}%`,
+                }}
+              >
+                {roomy && (
+                  <span
+                    // Inside the plot, under the markers' labels above it.
+                    className={`absolute top-1 text-2xs text-fail whitespace-nowrap ${left > 0.85 ? "right-1.5" : "left-1.5"}`}
+                  >
+                    {b.label}
+                  </span>
+                )}
+              </span>
+            );
+          })}
           {guides?.map((g) => (
             <span
               key={g.label}

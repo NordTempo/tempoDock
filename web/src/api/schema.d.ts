@@ -6161,6 +6161,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/sites/{site}/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How each release changed a site's visits
+         * @description The latest 16 releases of the site's service that went live, newest first. Each sets the time after it (until the next release, now or a week later) against as long a time before it: visitors, bounce rate, the share of visitors reaching any goal and LCP's 75th percentile, with a verdict (better, worse, mixed, same, or early while either side has fewer than 30 sessions) and the changes past chance.
+         */
+        get: operations["get-site-releases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/sites/{site}/replays": {
         parameters: {
             query?: never;
@@ -11686,6 +11706,11 @@ export interface components {
             /** @enum {string} */
             status: "queued" | "building" | "starting" | "health_checking" | "active" | "failed" | "superseded" | "canceled";
         };
+        ReleaseChange: {
+            /** @enum {string} */
+            metric: "bounce_rate" | "goal_rate" | "lcp";
+            worse: boolean;
+        };
         ReleaseConfig: {
             /** Format: double */
             cpus: number;
@@ -11703,6 +11728,20 @@ export interface components {
             security_headers?: boolean;
             start_command: string;
             variable_keys: string[] | null;
+        };
+        ReleaseCounts: {
+            /** Format: double */
+            bounce_rate: number;
+            /** Format: double */
+            goal_rate: number;
+            /** Format: double */
+            lcp_ms: number;
+            /** Format: int64 */
+            lcp_samples: number;
+            /** Format: int64 */
+            sessions: number;
+            /** Format: int64 */
+            visitors: number;
         };
         ReleaseEvent: {
             /** Format: date-time */
@@ -12958,6 +12997,12 @@ export interface components {
             kind: "deploy" | "added" | "moved" | "removed";
             message: string;
         };
+        SiteOutage: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string | null;
+        };
         SitePlaces: {
             places: components["schemas"]["Place"][] | null;
         };
@@ -12972,6 +13017,32 @@ export interface components {
         SitePublic: {
             addresses: components["schemas"]["PublicAddress"][] | null;
             public: boolean;
+        };
+        SiteRelease: {
+            active: boolean;
+            after: components["schemas"]["ReleaseCounts"];
+            /** Format: date-time */
+            at: string;
+            before: components["schemas"]["ReleaseCounts"];
+            changes: components["schemas"]["ReleaseChange"][] | null;
+            commit?: string;
+            message?: string;
+            /** Format: int64 */
+            number: number;
+            source: string;
+            /** @enum {string} */
+            verdict: "better" | "worse" | "mixed" | "same" | "early";
+            /** Format: int64 */
+            window_ms: number;
+        };
+        SiteReleases: {
+            environment: string;
+            goals: boolean;
+            releases: components["schemas"]["SiteRelease"][] | null;
+            service: string;
+            site: string;
+            store_error?: string;
+            store_online: boolean;
         };
         SiteReplays: {
             /**
@@ -13070,6 +13141,7 @@ export interface components {
             from: number;
             markers: components["schemas"]["SiteMarker"][] | null;
             notice?: string;
+            outages: components["schemas"]["SiteOutage"][] | null;
             overview: components["schemas"]["AnalyticsOverview"];
             previous: components["schemas"]["AnalyticsOverview"];
             series: components["schemas"]["AnalyticsPoint"][] | null;
@@ -50442,6 +50514,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SitePublic"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-site-releases": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Site name */
+                site: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteReleases"];
                 };
             };
             /** @description Bad Request */

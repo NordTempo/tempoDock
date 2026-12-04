@@ -357,6 +357,13 @@ func registerSites(s *Server, a huma.API) {
 		return reply(s.core.SiteServers(ctx, actor, in.Project, in.Site, q))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "get-site-releases", Method: http.MethodGet, Path: sitesPath + "/{site}/releases",
+		Summary: "How each release changed a site's visits", Tags: tags,
+		Description: "The latest 16 releases of the site's service that went live, newest first. Each sets the time after it (until the next release, now or a week later) against as long a time before it: visitors, bounce rate, the share of visitors reaching any goal and LCP's 75th percentile, with a verdict (better, worse, mixed, same, or early while either side has fewer than 30 sessions) and the changes past chance.",
+	}, func(ctx context.Context, actor core.Actor, in *SitePath) (*out[apitypes.SiteReleases], error) {
+		return reply(s.core.SiteReleases(ctx, actor, in.Project, in.Site))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "add-site-goal", Method: http.MethodPost, Path: sitesPath + "/{site}/goals",
 		Summary: "Add a goal to a site", Tags: tags, DefaultStatus: http.StatusCreated,
 		Description: "A page (a path, * matching anything) or a custom event (its name). At most 20 per site. Needs deploy.",

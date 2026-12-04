@@ -182,6 +182,8 @@ type SiteStats struct {
 	// Breakdowns are keyed by dimension (page, referrer, country, ...).
 	Breakdowns map[string][]AnalyticsRow `json:"breakdowns"`
 	Markers    []SiteMarker              `json:"markers"`
+	// Outages are when the service's uptime checks saw it down.
+	Outages []SiteOutage `json:"outages"`
 	// StoreOnline is false while the analytics store can't be reached;
 	// the numbers are then empty and events wait on each server.
 	StoreOnline bool   `json:"store_online"`
@@ -223,6 +225,69 @@ type SiteMarker struct {
 	At      time.Time `json:"at"`
 	Kind    string    `json:"kind" enum:"deploy,added,moved,removed"`
 	Message string    `json:"message"`
+}
+
+// SiteOutage is a span the site's uptime checks saw its service down,
+// for a band on the chart (ADR 0119). To is null while it lasts.
+type SiteOutage struct {
+	From time.Time  `json:"from"`
+	To   *time.Time `json:"to"`
+}
+
+// SiteReleases sets the time after each of the latest releases of a
+// site's service against as long a time before it (ADR 0119).
+type SiteReleases struct {
+	Site        string `json:"site"`
+	Environment string `json:"environment"`
+	Service     string `json:"service"`
+	// Goals says the site has goals, so goal rates count.
+	Goals bool `json:"goals"`
+	// Releases are newest first.
+	Releases    []SiteRelease `json:"releases"`
+	StoreOnline bool          `json:"store_online"`
+	StoreError  string        `json:"store_error,omitempty"`
+}
+
+// SiteRelease is one release's comparison: After runs from when it went
+// live until the next release, now or a week later, whichever is first;
+// Before is as long, up to when it went live.
+type SiteRelease struct {
+	Number  int64     `json:"number"`
+	Source  string    `json:"source"`
+	Commit  string    `json:"commit,omitempty"`
+	Message string    `json:"message,omitempty"`
+	At      time.Time `json:"at"`
+	// Active is the release serving now.
+	Active   bool          `json:"active"`
+	WindowMS int64         `json:"window_ms"`
+	Before   ReleaseCounts `json:"before"`
+	After    ReleaseCounts `json:"after"`
+	// Verdict weighs the changes not down to chance: worse or better when
+	// they all go one way, mixed when they don't, same when none is
+	// clear, early while either side has too few sessions to tell.
+	Verdict string `json:"verdict" enum:"better,worse,mixed,same,early"`
+	// Changes are the clear ones, worse first.
+	Changes []ReleaseChange `json:"changes"`
+}
+
+// ReleaseCounts are one side of a release's comparison.
+type ReleaseCounts struct {
+	Visitors   int64   `json:"visitors"`
+	Sessions   int64   `json:"sessions"`
+	BounceRate float64 `json:"bounce_rate"`
+	// GoalRate is the share of visitors who reached any of the site's
+	// goals; 0 without goals.
+	GoalRate float64 `json:"goal_rate"`
+	// LCPMs is the 75th percentile of the largest contentful paint, -1
+	// without samples.
+	LCPMs      float64 `json:"lcp_ms"`
+	LCPSamples int64   `json:"lcp_samples"`
+}
+
+// ReleaseChange is a clear change in one of a release's numbers.
+type ReleaseChange struct {
+	Metric string `json:"metric" enum:"bounce_rate,goal_rate,lcp"`
+	Worse  bool   `json:"worse"`
 }
 
 // SiteBreakdown is the top values of one dimension.
