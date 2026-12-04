@@ -40,8 +40,10 @@ over a year of 1M events on the perf machine, inside the 200 ms budget
 
 **Servers are placed by their public address.** The control plane asks
 the store's location database (`/v1/locate`) where each server's public
-addresses are, once per address while a server has it, and only for the
-servers that answered the site. A server without one (behind a
+addresses are, only for the servers that answered the site, and keeps
+an address it placed while a server has it; one it couldn't place is
+asked again next time, since the store may not have loaded its location
+database yet. A server without one (behind a
 tunnel) has no place and draws no lines; it is still listed.
 
 **Names stay with operators.** As elsewhere, an organization doesn't see

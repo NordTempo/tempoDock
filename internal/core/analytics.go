@@ -89,9 +89,9 @@ type analyticsState struct {
 	// mu; one entry per server.
 	pushing map[int64]*sync.Mutex
 	// located are where the store's location database puts servers'
-	// public addresses, by address, for the map (site_servers.go); an
-	// address it can't place has its zero value. Guarded by mu; one entry
-	// per address a server has now.
+	// public addresses, by address, for the map (site_servers.go): only
+	// placed ones, so the rest are asked again. Guarded by mu; at most
+	// one entry per address a server has now.
 	located map[string]analytics.Located
 }
 
