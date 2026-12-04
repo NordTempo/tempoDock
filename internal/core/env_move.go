@@ -1816,11 +1816,6 @@ func (c *Core) rollbackMove(ctx context.Context, es envScope, m store.Environmen
 		if !s.runs() {
 			continue
 		}
-		// A restore writing its volumes (one that looked for a move just
-		// before this one began) starts it itself once it is done.
-		if c.restoreWriting(s.ss, "start it") != nil {
-			continue
-		}
 		if err := c.ensureRunning(ctx, s.ss, *s.rel); err != nil {
 			errs = append(errs, fmt.Errorf("start %s again on the source: %w", s.ss.svc.Name, err))
 		}

@@ -347,37 +347,24 @@ func TestMoveEnvironmentRollsBack(t *testing.T) {
 	})
 }
 
-// A rolled back move leaves a service whose volumes a restore writes to
-// that restore, which starts it once done: started by the rollback, it
-// would write the volumes during the copy. Found in review.
-func TestMoveRollbackLeavesARestoringServiceToTheRestore(t *testing.T) {
-	p, lab, db, web, _ := movePool(t)
-	p.rt.FailHealthCheck(func(spec node.ContainerSpec) error {
-		if strings.HasPrefix(spec.Name, p.envPrefix(db)) {
-			return errNotRunning
-		}
-		return nil
-	})
-	id := p.serviceID(db)
-	p.c.moves.hook = func(_ int64, s apitypes.MoveStep) {
-		if s == apitypes.MoveCopy { // a restore that looked before the move began
-			p.c.volumes.mu.Lock()
-			p.c.volumes.restoring[id] = volumeRestore{what: "the restore of snapshot 1", watch: "dock snapshots"}
-			p.c.volumes.mu.Unlock()
-		}
-	}
-	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, EnvRef{"shop", "staging"}, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
+// A restore that holds its service's claim still refuses while the
+// environment moves: a move hands its claims back while it waits for a
+// server, and its rollback would start the service during the copy.
+// Found in review.
+func TestRestoreRefusesWhileAMoveIsOpen(t *testing.T) {
+	p, _, db, _, _ := movePool(t)
+	release := holdMoveAt(p, apitypes.MoveCopy)
+	defer release()
+	ss, err := p.c.scopeOf(p.ctx, p.serviceID(db))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if m := p.waitMove(EnvRef{"shop", "staging"}); m.Status != apitypes.MoveFailed {
-		t.Fatalf("move = %+v", m)
+	err = p.c.lockForRestore(p.ctx, ss, snapshotRestore(1))
+	if err == nil {
+		p.c.unlockVolumes(ss.svc.ID)
 	}
-	p.c.unlockVolumes(id)
-	if got := envContainers(lab, p.ctr(db, 0)[:len(p.ctr(db, 0))-1]); len(got) != 0 {
-		t.Errorf("the rollback started %v while a restore writes its volumes", got)
-	}
-	if got := envContainers(lab, p.ctr(web, 0)[:len(p.ctr(web, 0))-1]); len(got) != 1 {
-		t.Errorf("web on homelab = %v", got)
+	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(fmt.Sprint(err), "is moving") {
+		t.Fatalf("lockForRestore during a move = %v", err)
 	}
 }
 
