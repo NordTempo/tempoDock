@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"strconv"
 	"sync"
 	"time"
 
@@ -89,6 +88,11 @@ type analyticsState struct {
 	// rules from reading them to handing them over (pushSalts). Guarded by
 	// mu; one entry per server.
 	pushing map[int64]*sync.Mutex
+	// located are where the store's location database puts servers'
+	// public addresses, by address, for the map (site_servers.go); an
+	// address it can't place has its zero value. Guarded by mu; one entry
+	// per address a server has had.
+	located map[string]analytics.Located
 }
 
 // analyticsMinMemory is the least the store's container may get.
@@ -103,7 +107,7 @@ type spoolOf struct {
 // analyticsSource names a server's spool in the store's cursors:
 // "server:1" and "replay:server:1".
 func analyticsSource(sp spoolOf) string {
-	src := "server:" + strconv.FormatInt(sp.server, 10)
+	src := analytics.ServerSource(sp.server)
 	if sp.spool != node.SpoolEvents {
 		src = string(sp.spool) + ":" + src
 	}

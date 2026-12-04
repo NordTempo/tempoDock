@@ -157,6 +157,22 @@ func (s *Store) Handler() http.Handler {
 		}
 		reply(w, s.places(q))
 	}))
+	mux.HandleFunc("POST "+analytics.ServersPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.ServersQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.servers(q))
+	}))
+	mux.HandleFunc("POST "+analytics.LocatePath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.LocateQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, locate(q))
+	}))
 	mux.HandleFunc("POST "+analytics.LivePath, s.auth(func(w http.ResponseWriter, r *http.Request) {
 		var q analytics.LiveQuery
 		if json.UnmarshalRead(r.Body, &q) != nil {
@@ -454,7 +470,9 @@ func (s *Store) write(w http.ResponseWriter, r *http.Request) {
 	}
 	s.cursors[source] = pos
 	var res analytics.WriteResult
+	server := analytics.SourceServer(source)
 	for _, e := range batch {
+		e.Server = cmp.Or(server, e.Server)
 		switch {
 		case e.Kind == analytics.KindError && e.Error != nil:
 			s.errs = append(s.errs, e)
@@ -862,6 +880,96 @@ func (s *Store) places(q analytics.PlacesQuery) []analytics.Place {
 		return cmp.Or(cmp.Compare(b.Visitors, a.Visitors), strings.Compare(a.City, b.City))
 	})
 	return out[:min(len(out), analytics.MaxPlaces)]
+}
+
+// servers is the range's routes and servers, as the store's Servers,
+// with exact medians.
+func (s *Store) servers(q analytics.ServersQuery) analytics.ServersResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	type key struct {
+		server                int64
+		country, region, city string
+	}
+	type tally struct {
+		lat, lon float64
+		visitors map[uint64]bool
+		waits    []uint32
+	}
+	add := func(m map[key]*tally, k key, e analytics.Event) {
+		t := m[k]
+		if t == nil {
+			t = &tally{lat: e.Lat, lon: e.Lon, visitors: map[uint64]bool{}}
+			m[k] = t
+		}
+		t.visitors[e.Visitor] = true
+		if e.FirstByte > 0 {
+			t.waits = append(t.waits, e.FirstByte)
+		}
+	}
+	routes, servers := map[key]*tally{}, map[key]*tally{}
+	for _, e := range s.events {
+		if e.Kind != analytics.KindPageview || e.Server == 0 || !matches(e, q.Query) {
+			continue
+		}
+		add(servers, key{server: e.Server}, e)
+		if e.City != "" && (e.Lat != 0 || e.Lon != 0) {
+			add(routes, key{e.Server, e.Country, e.Region, e.City}, e)
+		}
+	}
+	out := analytics.ServersResult{Routes: []analytics.Route{}, Servers: []analytics.ServerLoad{}}
+	for k, t := range routes {
+		out.Routes = append(out.Routes, analytics.Route{
+			Place:  analytics.Place{Country: k.country, Region: k.region, City: k.city, Lat: t.lat, Lon: t.lon, Visitors: int64(len(t.visitors))},
+			Server: k.server, FirstByte: median(t.waits),
+		})
+	}
+	for k, t := range servers {
+		out.Servers = append(out.Servers, analytics.ServerLoad{Server: k.server, Visitors: int64(len(t.visitors)), FirstByte: median(t.waits)})
+	}
+	slices.SortFunc(out.Routes, func(a, b analytics.Route) int {
+		return cmp.Or(cmp.Compare(b.Visitors, a.Visitors), strings.Compare(a.City, b.City), cmp.Compare(a.Server, b.Server))
+	})
+	slices.SortFunc(out.Servers, func(a, b analytics.ServerLoad) int { return cmp.Compare(b.Visitors, a.Visitors) })
+	out.Routes = out.Routes[:min(len(out.Routes), analytics.MaxRoutes)]
+	return out
+}
+
+// median is the middle of vs (the mean of the two middles), 0 for none.
+func median(vs []uint32) uint32 {
+	if len(vs) == 0 {
+		return 0
+	}
+	slices.Sort(vs)
+	n := len(vs)
+	if n%2 == 1 {
+		return vs[n/2]
+	}
+	return (vs[n/2-1] + vs[n/2]) / 2
+}
+
+// documentation are where the fake store puts servers: the address
+// ranges kept for documentation (RFC 5737) stand for Frankfurt, Helsinki
+// and Ashburn, and nothing else is placed. The demo's server is
+// 203.0.113.10.
+var documentation = map[string]analytics.Located{
+	"203.0.113.":  {Country: "DE", City: "Frankfurt am Main", Lat: 50.11, Lon: 8.68},
+	"198.51.100.": {Country: "FI", City: "Helsinki", Lat: 60.17, Lon: 24.94},
+	"192.0.2.":    {Country: "US", City: "Ashburn", Lat: 39.04, Lon: -77.49},
+}
+
+// locate answers a LocateQuery from documentation.
+func locate(q analytics.LocateQuery) []analytics.Located {
+	out := []analytics.Located{}
+	for _, ip := range q.IPs[:min(len(q.IPs), analytics.MaxLocate)] {
+		for prefix, l := range documentation {
+			if strings.HasPrefix(ip, prefix) {
+				l.IP = ip
+				out = append(out, l)
+			}
+		}
+	}
+	return out
 }
 
 // matches says whether e is the query's site, in its range, and passes

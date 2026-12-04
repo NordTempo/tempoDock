@@ -774,6 +774,44 @@ type SitePlaces struct {
 	Places []Place `json:"places"`
 }
 
+// SiteServers is which servers answered a site's visitors, city by
+// city, and how fast, for the map's Servers layer (ADR 0118).
+type SiteServers struct {
+	// Routes are the cities with most visitors first, at most 1,000, each
+	// with the server that answered them.
+	Routes []Route `json:"routes"`
+	// Servers are the servers that answered visitors in the range, most
+	// first.
+	Servers []SiteServer `json:"servers"`
+}
+
+// Route is a city's visitors that one server answered.
+type Route struct {
+	Country     string  `json:"country" doc:"ISO 3166-1 alpha-2 code"`
+	Region      string  `json:"region,omitempty"`
+	City        string  `json:"city"`
+	Lat         float64 `json:"lat" doc:"Degrees north"`
+	Lon         float64 `json:"lon" doc:"Degrees east"`
+	Visitors    int64   `json:"visitors"`
+	Server      int64   `json:"server" doc:"The server's ID, as in servers"`
+	FirstByteMs uint32  `json:"first_byte_ms" doc:"Median wait for a page's first byte, in milliseconds, as visitors' browsers measured it; 0 when none was measured"`
+}
+
+// SiteServer is a server that answered a site's visitors.
+type SiteServer struct {
+	ID int64 `json:"id"`
+	// Name is the server's name for platform operators, else "the
+	// control plane" or "another server".
+	Name        string   `json:"name"`
+	Removed     bool     `json:"removed,omitempty" doc:"The server has since been removed"`
+	Country     string   `json:"country,omitempty" doc:"Where its public address is, when known"`
+	City        string   `json:"city,omitempty"`
+	Lat         *float64 `json:"lat,omitempty"`
+	Lon         *float64 `json:"lon,omitempty"`
+	Visitors    int64    `json:"visitors"`
+	FirstByteMs uint32   `json:"first_byte_ms" doc:"Median wait for a page's first byte, in milliseconds; 0 when none was measured"`
+}
+
 // Place is a city and its visitors in the range.
 type Place struct {
 	Country  string  `json:"country" doc:"ISO 3166-1 alpha-2 code"`

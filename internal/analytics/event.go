@@ -115,6 +115,15 @@ type Event struct {
 	// per city for the Globe's map (ADR 0117); 0 when unknown.
 	Lat float64 `json:"la,omitempty"`
 	Lon float64 `json:"lo,omitempty"`
+	// FirstByte is how long a page load waited for the first byte of the
+	// page, in milliseconds, as the browser measured it (navigation
+	// timing's responseStart): sent with a page load's first page view
+	// only, 0 otherwise. The map's Servers layer shows it (ADR 0118).
+	FirstByte uint32 `json:"fb,omitempty"`
+	// Server is the Dock server whose spool the event came through, the
+	// one that answered the visitor. The store fills it from the
+	// forwarder's source (SourceServer); 0 when unknown.
+	Server int64 `json:"sr,omitempty"`
 	// Props are a custom event's properties: a JSON object of string,
 	// number and boolean values, at most MaxProps of them.
 	Props string `json:"pr,omitempty"`

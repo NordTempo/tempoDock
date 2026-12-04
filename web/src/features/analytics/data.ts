@@ -129,6 +129,8 @@ export const useBreakdown = (
   });
 
 export type Place = Schemas["Place"];
+export type Route = Schemas["Route"];
+export type SiteServer = Schemas["SiteServer"];
 
 /** An analytics mutation: refetches analytics, the audit log and `also`. */
 const useAnalyticsAction = <Vars, Data>(

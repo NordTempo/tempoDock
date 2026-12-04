@@ -14,7 +14,7 @@ import type { Feature, FeatureCollection, Geometry } from "geojson";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { feature } from "topojson-client";
 import { useMountEffect, useResizeObserver } from "../../../ui/hooks";
-import type { AnalyticsRow, Place } from "../data";
+import type { AnalyticsRow, Place, Route, SiteServer } from "../data";
 import { count, country } from "../parts";
 import { centres } from "./centres";
 import world50 from "./world-50m.json?url";
@@ -22,34 +22,61 @@ import world110 from "./world-110m.json?url";
 
 // Where a site's visitors are, on a map (ADR 0117; the whole-page mock
 // Saile picked on 2026-11-29): a globe or a flat map of the countries, a
-// dot per city in Visitors, countries shaded by visitors in Areas.
+// dot per city in Visitors, countries shaded by visitors in Areas, and in
+// Servers (ADR 0118) a line from each city to the server that answered
+// it, coloured by how long its pages waited for their first byte.
 // Zoomed in, each country in view is drawn by its regions (states,
 // counties), fetched then, and shaded by the visitors of the cities in
 // them. Canvas 2D with d3-geo, loaded with the site's Globe view. It never
 // animates: it draws when its data, size or highlight change and while
 // dragged, once per frame at most.
 
-/** What the map shows: cities as dots, or countries and regions shaded. */
-export type MapMode = "visitors" | "areas";
+/**
+ * What the map shows: cities with lines to the servers that answered
+ * them, cities as dots, or countries and regions shaded.
+ */
+export type MapMode = "servers" | "visitors" | "areas";
 
 /** What is under the pointer or picked in the list beside the map. */
 export type Spot =
   | { kind: "country"; code: string }
   | { kind: "place"; key: string }
-  | { kind: "region"; code: string };
+  | { kind: "region"; code: string }
+  | { kind: "route"; key: string }
+  | { kind: "server"; id: number };
 
 /** A place's key in a Spot: its country, region and city. */
 export const placeKey = (p: Place) =>
   `${p.country}|${p.region ?? ""}|${p.city}`;
 
+/** A route's key in a Spot: its city and server. */
+export const routeKey = (r: Route) => `${placeKey(r)}|${r.server}`;
+
+const spotId = (s: Spot) =>
+  s.kind === "server"
+    ? String(s.id)
+    : s.kind === "place" || s.kind === "route"
+      ? s.key
+      : s.code;
+
 const same = (a: Spot | null, b: Spot | null) =>
-  a === b ||
-  (!!a &&
-    !!b &&
-    a.kind === b.kind &&
-    (a.kind === "place"
-      ? a.key === (b as typeof a).key
-      : a.code === (b as typeof a).code));
+  a === b || (!!a && !!b && a.kind === b.kind && spotId(a) === spotId(b));
+
+/** Waits for the first byte under FAST read as fast, from SLOW as slow. */
+export const FAST = 200;
+export const SLOW = 500;
+
+/** How a median wait for the first byte reads; none when unmeasured. */
+export const speed = (ms: number) =>
+  ms <= 0 ? "none" : ms < FAST ? "ok" : ms < SLOW ? "warn" : "fail";
+
+/** speed's colours on the map: the UI's ok, warn and fail. */
+const SPEED: Record<ReturnType<typeof speed>, string> = {
+  ok: "#4ade80",
+  warn: "#fbbf24",
+  fail: "#f87171",
+  none: "#93c5fd",
+};
 
 /** A country or region as drawn: its outline and what labels it. */
 type Area = {
@@ -207,6 +234,8 @@ type Drawn = { x: number; y: number; r: number; spot: Spot };
 export default function Globe({
   countries,
   places,
+  routes,
+  servers,
   mode,
   flat,
   hover,
@@ -217,6 +246,10 @@ export default function Globe({
   countries: AnalyticsRow[];
   /** Cities with coordinates, most visitors first. */
   places: Place[];
+  /** Each city's visitors by the server that answered them (Servers). */
+  routes: Route[];
+  /** The servers that answered, with where they are when known. */
+  servers: SiteServer[];
   mode: MapMode;
   flat: boolean;
   /** What is highlighted, from the map or the list beside it. */
@@ -258,6 +291,15 @@ export default function Globe({
   });
 
   const byCountry = new Map(countries.map((r) => [r.value, r.visitors]));
+  // Where each server is, when its address could be placed.
+  const serverAt = new Map(
+    servers.flatMap((s) =>
+      s.lat != null && s.lon != null
+        ? [[s.id, [s.lon, s.lat] as [number, number]] as const]
+        : [],
+    ),
+  );
+  const mostRoute = Math.max(1, ...routes.map((r) => r.visitors));
   const mostCountry = Math.max(1, ...countries.map((r) => r.visitors));
   const mostPlace = Math.max(1, ...places.map((p) => p.visitors));
   const placed = new Set(places.map((p) => p.country));
@@ -410,17 +452,50 @@ export default function Globe({
     };
     const dots: Drawn[] = [];
     const grow = Math.min(2.2, v.zoom ** 0.35);
-    if (mode === "visitors") {
+    if (mode === "servers") {
+      // Quietest first, so the busiest lines are on top; lit ones last.
+      const lit = (r: Route) =>
+        same(hover, { kind: "route", key: routeKey(r) }) ||
+        same(hover, { kind: "server", id: r.server });
+      const lines = [...routes].reverse().sort((a, b) => +lit(a) - +lit(b));
+      for (const r of lines) {
+        const to = serverAt.get(r.server);
+        if (!to) continue;
+        const on = lit(r);
+        g.globalAlpha = on ? 0.95 : 0.35;
+        stroke(
+          {
+            type: "LineString",
+            coordinates: [[r.lon, r.lat], to],
+          },
+          SPEED[speed(r.first_byte_ms)],
+          (0.6 + 1.6 * Math.sqrt(r.visitors / mostRoute)) * (on ? 1.6 : 1),
+        );
+      }
+      g.globalAlpha = 1;
+    }
+    if (mode === "servers" || mode === "visitors") {
       // Countries whose visitors have no city with coordinates yet (seen
       // before Dock kept them) get a dot at their middle.
+      const cities =
+        mode === "servers"
+          ? routes.map((r) => ({
+              ll: [r.lon, r.lat] as [number, number],
+              n: r.visitors,
+              most: mostRoute,
+              spot: { kind: "route", key: routeKey(r) } as Spot,
+              colour: SPEED[speed(r.first_byte_ms)],
+            }))
+          : places.map((pl) => ({
+              ll: [pl.lon, pl.lat] as [number, number],
+              n: pl.visitors,
+              most: mostPlace,
+              spot: { kind: "place", key: placeKey(pl) } as Spot,
+              colour: C.dot,
+            }));
       const spots = [
-        ...places.map((pl) => ({
-          ll: [pl.lon, pl.lat] as [number, number],
-          n: pl.visitors,
-          most: mostPlace,
-          spot: { kind: "place", key: placeKey(pl) } as Spot,
-        })),
-        ...countries.flatMap((r) => {
+        ...cities,
+        ...(mode === "visitors" ? countries : []).flatMap((r) => {
           const c = centres[r.value];
           return c && !placed.has(r.value)
             ? [
@@ -429,6 +504,7 @@ export default function Globe({
                   n: r.visitors,
                   most: mostCountry,
                   spot: { kind: "country", code: r.value } as Spot,
+                  colour: C.dot,
                 },
               ]
             : [];
@@ -445,12 +521,40 @@ export default function Globe({
         g.fill();
         g.beginPath();
         g.arc(q[0], q[1], r, 0, 2 * Math.PI);
-        g.fillStyle = on ? "#fff" : C.dot;
+        g.fillStyle = on ? "#fff" : s.colour;
         g.fill();
         g.lineWidth = 1.5;
         g.strokeStyle = "#000";
         g.stroke();
         dots.push({ x: q[0], y: q[1], r, spot: s.spot });
+      }
+    }
+    // The servers, as squares over the cities, named beside.
+    if (mode === "servers") {
+      g.font = "600 12px Inter, system-ui, sans-serif";
+      g.textAlign = "left";
+      g.textBaseline = "middle";
+      for (const s of servers) {
+        const ll = serverAt.get(s.id);
+        const q = ll && at(ll);
+        if (!q) continue;
+        const on = same(hover, { kind: "server", id: s.id });
+        const half = on ? 7 : 5.5;
+        g.fillStyle = "#fafafa";
+        g.strokeStyle = "#000";
+        g.lineWidth = 2;
+        g.fillRect(q[0] - half, q[1] - half, 2 * half, 2 * half);
+        g.strokeRect(q[0] - half, q[1] - half, 2 * half, 2 * half);
+        const tw = g.measureText(s.name).width;
+        if (free([q[0] + half + 3, q[1] - 8, q[0] + half + 7 + tw, q[1] + 8])) {
+          g.fillText(s.name, q[0] + half + 5, q[1]);
+        }
+        dots.push({
+          x: q[0],
+          y: q[1],
+          r: half + 2,
+          spot: { kind: "server", id: s.id },
+        });
       }
     }
     // Labels: cities once zoomed in, then regions, then countries, each
@@ -574,7 +678,26 @@ export default function Globe({
       ? { kind: "region", code: r.code }
       : { kind: "country", code: c.code };
   };
+  const serverName = (id: number) => {
+    const s = servers.find((s) => s.id === id);
+    return s ? s.name : "a server";
+  };
   const describe = (s: Spot): string => {
+    if (s.kind === "route") {
+      const r = routes.find((r) => routeKey(r) === s.key);
+      if (!r) return "";
+      const wait = r.first_byte_ms ? ` · ${r.first_byte_ms} ms first byte` : "";
+      return `${r.city}, ${country(r.country)} to ${serverName(r.server)} · ${visitors(r.visitors)}${wait}`;
+    }
+    if (s.kind === "server") {
+      const sv = servers.find((x) => x.id === s.id);
+      if (!sv) return "";
+      const where = sv.city ? ` in ${sv.city}` : "";
+      const wait = sv.first_byte_ms
+        ? ` · ${sv.first_byte_ms} ms first byte`
+        : "";
+      return `${sv.name}${where} · ${visitors(sv.visitors)}${wait}`;
+    }
     if (s.kind === "place") {
       const pl = places.find((pl) => placeKey(pl) === s.key);
       if (!pl) return "";
@@ -660,13 +783,17 @@ export default function Globe({
         onClick={(e) => {
           if (moved.current || e.detail > 1) return;
           const s = hit(e);
-          if (s?.kind === "place") {
-            const pl = places.find((pl) => placeKey(pl) === s.key);
-            if (pl) onPick(pl);
-          }
+          const pl =
+            s?.kind === "place"
+              ? places.find((pl) => placeKey(pl) === s.key)
+              : s?.kind === "route"
+                ? routes.find((r) => routeKey(r) === s.key)
+                : undefined;
+          if (pl) onPick(pl);
         }}
         onDoubleClick={(e) => {
-          if (hit(e)?.kind === "place") return;
+          const on = hit(e)?.kind;
+          if (on === "place" || on === "route") return;
           const ll = lonLat(e);
           if (ll) zoomTo(current().zoom * 2, ll);
         }}

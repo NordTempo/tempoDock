@@ -195,6 +195,8 @@ func (a *api) handler() http.Handler {
 	mux.Handle("POST "+analytics.GoalsPath, a.auth(query(a, a.s.Goals)))
 	mux.Handle("POST "+analytics.BotsPath, a.auth(query(a, a.s.Bots)))
 	mux.Handle("POST "+analytics.PlacesPath, a.auth(query(a, a.s.Places)))
+	mux.Handle("POST "+analytics.ServersPath, a.auth(query(a, a.s.Servers)))
+	mux.Handle("POST "+analytics.LocatePath, a.auth(query(a, a.locateIPs)))
 	mux.Handle("POST "+analytics.FunnelPath, a.auth(query(a, a.s.Funnel)))
 	mux.Handle("POST "+analytics.ReplayWritePath, a.auth(a.writeReplay))
 	mux.Handle("POST "+analytics.ReplaysPath, a.auth(query(a, a.s.Replays)))
@@ -602,4 +604,20 @@ func query[Q, R any](a *api, run func(context.Context, Q) (R, error)) http.Handl
 func reply(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.MarshalWrite(w, v)
+}
+
+// locateIPs answers a LocateQuery from the location database: where
+// Dock's servers are, for the map (ADR 0118). Addresses the database
+// can't place are left out, as are those past MaxLocate.
+func (a *api) locateIPs(_ context.Context, q analytics.LocateQuery) ([]analytics.Located, error) {
+	ips := q.IPs[:min(len(q.IPs), analytics.MaxLocate)]
+	out := make([]analytics.Located, 0, len(ips))
+	for _, ip := range ips {
+		loc := a.locate(ip)
+		if loc.Lat == 0 && loc.Lon == 0 {
+			continue
+		}
+		out = append(out, analytics.Located{IP: ip, Country: loc.Country, City: loc.City, Lat: loc.Lat, Lon: loc.Lon})
+	}
+	return out, nil
 }

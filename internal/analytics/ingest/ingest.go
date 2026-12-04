@@ -283,6 +283,9 @@ type beacon struct {
 	// Signals are what the page saw of automation (signal* bits), sent
 	// only when there is any.
 	Signals int `json:"a"`
+	// FirstByte is a page load's wait for the page's first byte, in
+	// milliseconds, sent with its first page view.
+	FirstByte int `json:"f"`
 }
 
 // beaconVitals are the vitals the script sends; -1 is unmeasured.
@@ -354,6 +357,10 @@ const (
 	maxMessage  = 500
 	maxType     = 80
 	maxStack    = 4 << 10
+	// maxFirstByte is the longest wait for a page's first byte kept, in
+	// milliseconds; a longer one is a stalled or resumed page, not a
+	// server's answer.
+	maxFirstByte = 60_000
 )
 
 // event fills e with the event a request carries. ok is false for a
@@ -375,6 +382,10 @@ func (in *Ingest) event(r *http.Request, body []byte, e *analytics.Event) (keep,
 	}
 	*e = analytics.Event{Site: site, Service: service, Release: release, Hostname: host, Kind: analytics.Kind(b.Kind)}
 	switch e.Kind {
+	case analytics.KindPageview:
+		if b.FirstByte > 0 && b.FirstByte <= maxFirstByte {
+			e.FirstByte = uint32(b.FirstByte)
+		}
 	case analytics.KindEvent:
 		if b.Name == "" {
 			return false, false

@@ -6221,6 +6221,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/sites/{site}/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The servers that answered a site's visitors
+         * @description Which servers answered the range's visitors, city by city, with the median wait for a page's first byte, and where each server is, for the map's Servers layer. Takes the dashboard's filters.
+         */
+        get: operations["get-site-servers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/sites/{site}/stats": {
         parameters: {
             query?: never;
@@ -11881,6 +11901,34 @@ export interface components {
             reason?: string;
             service: string;
         };
+        Route: {
+            city: string;
+            /** @description ISO 3166-1 alpha-2 code */
+            country: string;
+            /**
+             * Format: int32
+             * @description Median wait for a page's first byte, in milliseconds, as visitors' browsers measured it; 0 when none was measured
+             */
+            first_byte_ms: number;
+            /**
+             * Format: double
+             * @description Degrees north
+             */
+            lat: number;
+            /**
+             * Format: double
+             * @description Degrees east
+             */
+            lon: number;
+            region?: string;
+            /**
+             * Format: int64
+             * @description The server's ID, as in servers
+             */
+            server: number;
+            /** Format: int64 */
+            visitors: number;
+        };
         RunCommandRequest: {
             /** @description Run with /bin/sh -c in the service's active image, its variables and its environment's private network */
             command: string;
@@ -12944,6 +12992,31 @@ export interface components {
              */
             to: number;
             waits_for_consent: boolean;
+        };
+        SiteServer: {
+            city?: string;
+            /** @description Where its public address is, when known */
+            country?: string;
+            /**
+             * Format: int32
+             * @description Median wait for a page's first byte, in milliseconds; 0 when none was measured
+             */
+            first_byte_ms: number;
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            lat?: number;
+            /** Format: double */
+            lon?: number;
+            name: string;
+            /** @description The server has since been removed */
+            removed?: boolean;
+            /** Format: int64 */
+            visitors: number;
+        };
+        SiteServers: {
+            routes: components["schemas"]["Route"][] | null;
+            servers: components["schemas"]["SiteServer"][] | null;
         };
         SiteSettings: {
             /** @description Dock adds the analytics script to the site's pages; off, or with consent none, the pages load /_dock/a/s.js themselves */
@@ -50635,6 +50708,108 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-site-servers": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+                /** @description A range ending now; default 30d */
+                range?: "24h" | "7d" | "30d" | "90d" | "12m" | "";
+                /** @description Start of a custom range, Unix ms (with to) */
+                from?: number;
+                /** @description End of a custom range, Unix ms */
+                to?: number;
+                /** @description dimension:op:value, op is, is_not or contains; repeat for more */
+                filter?: string[] | null;
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Site name */
+                site: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteServers"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -258,6 +258,28 @@ func (c *Client) Places(ctx context.Context, q PlacesQuery) ([]Place, error) {
 	return res, err
 }
 
+// Servers implements Store. A store older than this client knew no
+// servers: it answers an empty result.
+func (c *Client) Servers(ctx context.Context, q ServersQuery) (ServersResult, error) {
+	var res ServersResult
+	err := c.post(ctx, ServersPath, q, &res)
+	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
+		return ServersResult{}, nil
+	}
+	return res, err
+}
+
+// Locate implements Store. A store older than this client places
+// nothing.
+func (c *Client) Locate(ctx context.Context, q LocateQuery) ([]Located, error) {
+	var res []Located
+	err := c.post(ctx, LocatePath, q, &res)
+	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
+		return nil, nil
+	}
+	return res, err
+}
+
 // Funnel implements Store.
 func (c *Client) Funnel(ctx context.Context, q FunnelQuery) ([]FunnelStep, error) {
 	var res []FunnelStep

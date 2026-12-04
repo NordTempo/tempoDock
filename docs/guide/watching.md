@@ -196,7 +196,10 @@ left out of visits and why. Visits from AI assistants' answers count as
 their own channel, `ai`.
 
 **Globe.** A site's **Globe** view puts its visitors on a globe or a
-flat map: in **Visitors** each city is a dot sized by its visitors, in
+flat map. **Servers** draws a line from each city to the server that
+answered it, coloured by how long its pages waited for their first byte
+(green under 200 ms, amber to 500 ms, red over), and lists your servers
+and the slowest places. In **Visitors** each city is a dot sized by its visitors, in
 **Areas** countries are shaded by theirs. Zoom in (scroll, double-click
 or +) and each country in view is drawn by its regions (states,
 counties, provinces), shaded by the visitors of the cities in them.
