@@ -94,6 +94,10 @@ type Event struct {
 	// Visitor is hash(daily salt, site, IP, user agent): the same person
 	// on the same day, and nothing that names them (ADR 0037, cookieless).
 	Visitor uint64 `json:"v"`
+	// Person is hash(yearly salt, site, IP, user agent) for a site that
+	// remembers visitors (ADR 0122): the same person across the days of a
+	// UTC year. 0 for every other site; counts keep using Visitor.
+	Person uint64 `json:"pn,omitempty"`
 	// IPPrefix is the client's address cut to /24 (IPv6 /48), for the
 	// location lookup only. The store never keeps it.
 	IPPrefix       string `json:"ip,omitempty"`

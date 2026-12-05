@@ -74,6 +74,11 @@ type Store interface {
 	Pages(ctx context.Context, q PagesQuery) ([]PageStats, error)
 	Events(ctx context.Context, q EventsQuery) ([]EventStats, error)
 	EventProps(ctx context.Context, q EventPropsQuery) ([]EventProp, error)
+	// Users answers the people seen in a range, User one person's active
+	// days and Retention who came back (ADR 0122).
+	Users(ctx context.Context, q UsersQuery) ([]User, error)
+	User(ctx context.Context, q UserQuery) ([]int64, error)
+	Retention(ctx context.Context, q RetentionQuery) ([]Cohort, error)
 }
 
 // PruneQuery names the raw events Prune deletes: a site's events and

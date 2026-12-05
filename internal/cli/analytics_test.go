@@ -84,6 +84,15 @@ func TestAnalyticsSiteCommands(t *testing.T) {
 	if e := ok[apitypes.SiteEventProps](t, "analytics", "events", "shop.example.com", "signup", "-p", "shop"); e.Event != "signup" {
 		t.Errorf("event props = %+v", e)
 	}
+	if u := ok[apitypes.SiteUsers](t, "analytics", "users", "shop.example.com", "-p", "shop"); !u.Daily {
+		t.Errorf("users before --remember-visitors = %+v, want daily", u)
+	}
+	if s := ok[apitypes.Site](t, "analytics", "site", "set", "shop.example.com", "-p", "shop", "--remember-visitors", "on"); !*s.Settings.RememberVisitors {
+		t.Errorf("--remember-visitors on: %+v", s.Settings)
+	}
+	if r := ok[apitypes.SiteRetention](t, "analytics", "retention", "shop.example.com", "-p", "shop", "--range", "90d"); !r.Remembers || r.Bucket != "week" {
+		t.Errorf("retention = %+v, want weeks", r)
+	}
 	if code, _, stderr := exec(t, "analytics", "goals", "add", "shop.example.com", "Signup", "event:signup", "-p", "shop"); code != 0 {
 		t.Fatalf("goals add: %s", stderr)
 	}

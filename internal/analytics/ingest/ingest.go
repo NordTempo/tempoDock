@@ -446,6 +446,11 @@ func (in *Ingest) event(r *http.Request, body []byte, e *analytics.Event) (keep,
 	}
 	e.Time = t.UnixMilli()
 	e.Visitor = visitorID(salt, site, ip, r.Header.Get("User-Agent"))
+	if in.Rules.remembers(site) {
+		if ys, ok := in.Salts.year(t.UTC().Year()); ok {
+			e.Person = visitorID(ys, site, ip, r.Header.Get("User-Agent"))
+		}
+	}
 	e.IPPrefix = ipPrefix(ip)
 	e.Path = path
 	if strings.Contains(u.RawQuery, "utm_") {

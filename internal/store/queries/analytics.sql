@@ -36,3 +36,13 @@ INSERT INTO analytics_salts (day, salt) VALUES (?, ?) ON CONFLICT (day) DO NOTHI
 
 -- name: DeleteAnalyticsSaltsBefore :exec
 DELETE FROM analytics_salts WHERE day < +sqlc.arg(day);
+
+-- ListAnalyticsYearSalts returns the yearly salts of year and later.
+-- name: ListAnalyticsYearSalts :many
+SELECT year, salt FROM analytics_year_salts WHERE year >= +sqlc.arg(year) ORDER BY year;
+
+-- name: AddAnalyticsYearSalt :exec
+INSERT INTO analytics_year_salts (year, salt) VALUES (?, ?) ON CONFLICT (year) DO NOTHING;
+
+-- name: DeleteAnalyticsYearSaltsBefore :exec
+DELETE FROM analytics_year_salts WHERE year < +sqlc.arg(year);

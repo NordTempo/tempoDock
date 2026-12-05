@@ -81,7 +81,7 @@ old store is removed when that server is back.`,
 	}
 	cmd.AddCommand(server, newAnalyticsSwitchCmd(g, true), newAnalyticsSwitchCmd(g, false))
 	cmd.AddCommand(newAnalyticsEnableCmd(g), newAnalyticsDisableCmd(g), newAnalyticsMoveCmd(g), newAnalyticsSitesCmd(g),
-		newAnalyticsStatsCmd(g), newAnalyticsCheckCmd(g), newAnalyticsErrorsCmd(g), newAnalyticsVitalsCmd(g), newAnalyticsReplaysCmd(g), newAnalyticsSessionsCmd(g), newAnalyticsJourneysCmd(g), newAnalyticsPagesCmd(g), newAnalyticsEventsCmd(g), newAnalyticsGoalsCmd(g), newAnalyticsFunnelsCmd(g), newAnalyticsReleasesCmd(g), newAnalyticsSiteCmd(g), newAnalyticsDefaultsCmd(g))
+		newAnalyticsStatsCmd(g), newAnalyticsCheckCmd(g), newAnalyticsErrorsCmd(g), newAnalyticsVitalsCmd(g), newAnalyticsReplaysCmd(g), newAnalyticsSessionsCmd(g), newAnalyticsJourneysCmd(g), newAnalyticsPagesCmd(g), newAnalyticsEventsCmd(g), newAnalyticsUsersCmd(g), newAnalyticsRetentionCmd(g), newAnalyticsGoalsCmd(g), newAnalyticsFunnelsCmd(g), newAnalyticsReleasesCmd(g), newAnalyticsSiteCmd(g), newAnalyticsDefaultsCmd(g))
 	return cmd
 }
 
@@ -749,6 +749,148 @@ retention.`,
 	return cmd
 }
 
+// newAnalyticsUsersCmd is `dock analytics users`: the people a site saw,
+// or the days one of them was seen on (ADR 0122).
+func newAnalyticsUsersCmd(g *globals) *cobra.Command {
+	var f targetFlags
+	var sq statsQuery
+	var limit int
+	cmd := &cobra.Command{
+		Use:   "users <site> [<id>]",
+		Short: "The people a site saw, or the days one of them came",
+		Long: `List the people a site saw over a range, the most sessions first, with
+when they were first and last seen. A site knows a person for the
+calendar year once Remember visitors is on (dock analytics site set
+--remember-visitors on); until then a person is one of today's visitors.
+Name a person's ID to list the days they were seen on.`,
+		Example: `  dock analytics users shop.example.com --range 30d
+  dock analytics users shop.example.com 3f2a9c0d81b4e657`,
+		Args: cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, t, err := g.open(f, needProject)
+			if err != nil {
+				return err
+			}
+			q := sq.values()
+			path := t.projectPath() + "/sites/" + url.PathEscape(args[0]) + "/users"
+			if len(args) == 2 {
+				d, err := get[apitypes.SiteUserDays](cmd.Context(), s, path+"/"+url.PathEscape(args[1])+"?"+q.Encode())
+				if err != nil {
+					return err
+				}
+				return g.io.Print(d, func() error {
+					if !d.StoreOnline {
+						g.io.Warnf("%s", d.StoreError)
+						return nil
+					}
+					tb := g.io.Table("DAY")
+					for _, day := range d.Days {
+						tb.Row(time.UnixMilli(day).UTC().Format(time.DateOnly))
+					}
+					return tb.Flush()
+				})
+			}
+			q.Set("limit", strconv.Itoa(limit))
+			l, err := get[apitypes.SiteUsers](cmd.Context(), s, path+"?"+q.Encode())
+			if err != nil {
+				return err
+			}
+			return g.io.Print(l, func() error {
+				if !l.StoreOnline {
+					g.io.Warnf("%s", l.StoreError)
+					return nil
+				}
+				if l.Daily {
+					g.io.Warnf("today's visitors only: the site doesn't remember visitors (--remember-visitors on)")
+				}
+				if l.Notice != "" {
+					g.io.Warnf("%s", l.Notice)
+				}
+				tb := g.io.Table("ID", "SESSIONS", "VIEWS", "FIRST SEEN", "LAST SEEN", "CHANNEL", "COUNTRY", "BROWSER")
+				for _, u := range l.Users {
+					tb.Row(u.ID, itoa(u.Sessions), itoa(u.Pageviews), ago(time.UnixMilli(u.FirstSeen)), ago(time.UnixMilli(u.LastSeen)),
+						dash(u.Channel), dash(u.Country), dash(u.Browser))
+				}
+				return tb.Flush()
+			})
+		},
+	}
+	f.add(cmd, needProject)
+	sq.add(cmd)
+	cmd.Flags().IntVar(&limit, "limit", 50, "at most this many people")
+	return cmd
+}
+
+// newAnalyticsRetentionCmd is `dock analytics retention`: how many of
+// each day's or week's new people came back (ADR 0122).
+func newAnalyticsRetentionCmd(g *globals) *cobra.Command {
+	var f targetFlags
+	var sq statsQuery
+	var bucket string
+	cmd := &cobra.Command{
+		Use:   "retention <site>",
+		Short: "How many of each day's or week's new people came back",
+		Long: `Group the people first seen in each day or week of a range, and show
+the share of them seen again in each one after: at most 16 periods.
+Needs Remember visitors on (dock analytics site set --remember-visitors
+on), and counts people from when it was turned on.`,
+		Example: `  dock analytics retention shop.example.com --range 7d
+  dock analytics retention shop.example.com --range 90d --bucket week`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, t, err := g.open(f, needProject)
+			if err != nil {
+				return err
+			}
+			q := sq.values()
+			if bucket != "" {
+				q.Set("bucket", bucket)
+			}
+			r, err := get[apitypes.SiteRetention](cmd.Context(), s, t.projectPath()+"/sites/"+url.PathEscape(args[0])+"/retention?"+q.Encode())
+			if err != nil {
+				return err
+			}
+			return g.io.Print(r, func() error {
+				if r.Notice != "" {
+					g.io.Warnf("%s", r.Notice)
+				}
+				if !r.Remembers {
+					return nil
+				}
+				if !r.StoreOnline {
+					g.io.Warnf("%s", r.StoreError)
+					return nil
+				}
+				periods := 0
+				for _, k := range r.Cohorts {
+					periods = max(periods, len(k.Active))
+				}
+				head := []string{strings.ToUpper(r.Bucket), "PEOPLE"}
+				for i := 1; i < periods; i++ {
+					head = append(head, "+"+strconv.Itoa(i))
+				}
+				tb := g.io.Table(head...)
+				for _, k := range r.Cohorts {
+					row := []string{time.UnixMilli(k.Start).UTC().Format(time.DateOnly), itoa(k.Size)}
+					for i := 1; i < periods; i++ {
+						cell := ""
+						if i < len(k.Active) {
+							cell = share(k.Active[i], k.Size)
+						}
+						row = append(row, cell)
+					}
+					tb.Row(row...)
+				}
+				return tb.Flush()
+			})
+		},
+	}
+	f.add(cmd, needProject)
+	sq.add(cmd)
+	cmd.Flags().StringVar(&bucket, "bucket", "", "day or week (days up to 16 of them, weeks past that)")
+	return cmd
+}
+
 // newAnalyticsEventsCmd is `dock analytics events`: a site's custom
 // events, or one event's properties (ADR 0121).
 func newAnalyticsEventsCmd(g *globals) *cobra.Command {
@@ -1302,7 +1444,7 @@ then its certificate. Turn the dashboard on with
 // siteSettingFlags set a site's (or the defaults') settings from flags.
 type siteSettingFlags struct {
 	replay, maskText, errors, public    string
-	autoScript                          string
+	autoScript, remember                string
 	publicDomain, publicErrors, consent string
 	sample, events, replays, errorsDays int
 	paths, ips, reset                   []string
@@ -1317,6 +1459,7 @@ func (sf *siteSettingFlags) add(cmd *cobra.Command) {
 	fl.StringVar(&sf.maskText, "mask-text", "", "mask all text in replays: on or off (field values are always masked)")
 	fl.StringVar(&sf.errors, "errors", "", "collect errors and Web Vitals: on or off (phase A2)")
 	fl.StringVar(&sf.autoScript, "auto-script", "", "Dock adds the analytics script to the site's pages: on (the default) or off, when the pages load /_dock/a/s.js themselves (as they do with --consent none)")
+	fl.StringVar(&sf.remember, "remember-visitors", "", "know a visitor for the calendar year, for Users and Retention: on or off (the default: a visitor is a new hash every day)")
 	fl.IntVar(&sf.events, "event-retention-days", 0, "days raw events are kept (daily totals stay)")
 	fl.IntVar(&sf.replays, "replay-retention-days", 0, "days replays are kept")
 	fl.IntVar(&sf.errorsDays, "error-retention-days", 0, "days errors are kept")
@@ -1356,7 +1499,7 @@ func (sf *siteSettingFlags) request(cmd *cobra.Command) (apitypes.UpdateSiteRequ
 	for flag, p := range map[string]struct {
 		v   string
 		dst **bool
-	}{"replay": {sf.replay, &set.Replay}, "mask-text": {sf.maskText, &set.MaskAllText}, "errors": {sf.errors, &set.ErrorsAndVitals}, "auto-script": {sf.autoScript, &set.AutoScript}, "public": {sf.public, &set.Public}, "public-errors": {sf.publicErrors, &set.PublicErrors}} {
+	}{"replay": {sf.replay, &set.Replay}, "mask-text": {sf.maskText, &set.MaskAllText}, "errors": {sf.errors, &set.ErrorsAndVitals}, "auto-script": {sf.autoScript, &set.AutoScript}, "remember-visitors": {sf.remember, &set.RememberVisitors}, "public": {sf.public, &set.Public}, "public-errors": {sf.publicErrors, &set.PublicErrors}} {
 		if err := onOff(flag, p.v, p.dst); err != nil {
 			return req, err
 		}
@@ -1538,6 +1681,7 @@ func printSettings(g *globals, s, overrides apitypes.SiteSettings) error {
 		"mask all text", mark(o.MaskAllText != nil, b(s.MaskAllText)),
 		"errors and vitals", mark(o.ErrorsAndVitals != nil, b(s.ErrorsAndVitals)),
 		"script added by Dock", mark(o.AutoScript != nil, b(s.AutoScript)),
+		"remember visitors", mark(o.RememberVisitors != nil, b(s.RememberVisitors)),
 		"events kept", mark(o.EventRetentionDays != nil, n(s.EventRetentionDays)+" days"),
 		"replays kept", mark(o.ReplayRetentionDays != nil, n(s.ReplayRetentionDays)+" days"),
 		"errors kept", mark(o.ErrorRetentionDays != nil, n(s.ErrorRetentionDays)+" days"),

@@ -33,6 +33,13 @@ export const fields = [
     placeholder: "203.0.113.7\n10.0.0.0/8",
   },
   {
+    key: "remember_visitors",
+    kind: "switch",
+    flag: "--remember-visitors",
+    label: "Remember visitors",
+    help: "Knows a visitor for the year, for Users and Retention.",
+  },
+  {
     key: "event_retention_days",
     kind: "days",
     flag: "--event-retention-days",

@@ -1,7 +1,7 @@
 {
   "about": "Recorded by `make perf-baseline` (scripts/perf). Commit it with the change that moved the numbers; see docs/performance.md.",
   "go": "go1.27.4",
-  "binary_bytes": 68464800,
+  "binary_bytes": 70643872,
   "calibration_ns": 354541.53232979815,
   "benchmarks": {
     "analytics.BenchmarkClientDashboard/store=current": {
@@ -66,8 +66,8 @@
     },
     "api.BenchmarkNewAPI": {
       "ns_op": 29381792,
-      "bytes_op": 15204026,
-      "allocs_op": 156794
+      "bytes_op": 15359669,
+      "allocs_op": 158507
     },
     "api.BenchmarkPublicPage": {
       "ns_op": 4753,

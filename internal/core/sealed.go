@@ -44,6 +44,8 @@ var (
 	// sealedCertificateKey is an uploaded certificate's key (ADR 0112).
 	sealedCertificateKey = secrets.Column{Table: "custom_certificates", Name: "key", Key: []string{"org_id", "fingerprint"}}
 	sealedAnalyticsSalt  = secrets.Column{Table: "analytics_salts", Name: "salt", Key: []string{"day"}}
+	// sealedYearSalt is a yearly salt (ADR 0122).
+	sealedYearSalt       = secrets.Column{Table: "analytics_year_salts", Name: "salt", Key: []string{"year"}}
 	sealedBackupKeys     = secrets.Column{Table: "backup_settings", Name: "credentials"}
 	sealedBackupPassword = secrets.Column{Table: "backup_settings", Name: "password"}
 	sealedAnalyticsToken = secrets.Column{Table: "analytics_settings", Name: "token"}
@@ -75,7 +77,7 @@ var (
 		sealedBackupPassword, sealedAnalyticsToken, sealedAppKey, sealedAppWebhookSecret, sealedAppClientSecret,
 		sealedDataReader, sealedDataWriter, sealedRequestArgs, sealedLogDrain, sealedRegistrySecret, sealedUserFactor,
 		sealedSSOSecret, sealedSessionIDToken, sealedStatusHook, sealedEmailPassword, sealedEmailBody, sealedWildcardKey, sealedACMEKey,
-		sealedHeartbeatURL, sealedCertificateKey,
+		sealedHeartbeatURL, sealedCertificateKey, sealedYearSalt,
 	}
 )
 
@@ -191,6 +193,11 @@ func accessKeyAAD(serviceID int64) secrets.AAD {
 // saltAAD binds an analytics day's salt.
 func saltAAD(day int64) secrets.AAD {
 	return sealedAnalyticsSalt.AAD(strconv.FormatInt(day, 10))
+}
+
+// yearSaltAAD binds a yearly salt to its year.
+func yearSaltAAD(year int64) secrets.AAD {
+	return sealedYearSalt.AAD(strconv.FormatInt(year, 10))
 }
 
 // appKeyAAD, appWebhookSecretAAD and appClientSecretAAD bind a GitHub
