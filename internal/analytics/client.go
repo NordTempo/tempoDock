@@ -280,6 +280,17 @@ func (c *Client) Locate(ctx context.Context, q LocateQuery) ([]Located, error) {
 	return res, err
 }
 
+// Compare implements Store. A store older than this client compares
+// nothing: it answers no spans.
+func (c *Client) Compare(ctx context.Context, q CompareQuery) ([]WindowStats, error) {
+	var res []WindowStats
+	err := c.post(ctx, ComparePath, q, &res)
+	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
+		return nil, nil
+	}
+	return res, err
+}
+
 // Funnel implements Store.
 func (c *Client) Funnel(ctx context.Context, q FunnelQuery) ([]FunnelStep, error) {
 	var res []FunnelStep

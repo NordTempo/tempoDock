@@ -195,6 +195,23 @@ training, AI search, search, link previews, monitoring), and what was
 left out of visits and why. Visits from AI assistants' answers count as
 their own channel, `ai`.
 
+**Releases.** The Overview opens with the latest release of the site's
+service: the time since it went live against as long a time before,
+with a verdict. Bounce rate and the share of visitors reaching a goal
+count when they changed past chance and by enough to matter; how fast
+pages paint (LCP) counts when it moved by a fifth and at least 200 ms,
+with 30 samples each side; visitors are shown but not judged. A release that
+looks worse has **Roll back** next to it. Under the chart, the latest
+releases each get the same comparison, up to a week each side, and the
+chart shades the times the service's uptime checks saw it down.
+Under Visitors, **+ about N the script missed** estimates the visitors
+the script didn't count (blocked, or gone before it ran), from the
+pages Dock's proxy saw browsers load in the last 30 days.
+
+```sh
+dock analytics releases shop             # what each release did to visits
+```
+
 **Globe.** A site's **Globe** view puts its visitors on a globe or a
 flat map. **Servers** draws a line from each city to the server that
 answered it, coloured by how long its pages waited for their first byte

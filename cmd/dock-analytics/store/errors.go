@@ -368,7 +368,7 @@ ORDER BY e.n DESC, e.last DESC LIMIT `+strconv.Itoa(limit), p...)
 		index[grp] = len(out.Groups)
 		out.Groups = append(out.Groups, g)
 	}
-	if err := rows.Close(); err != nil {
+	if err := finish(rows); err != nil {
 		return out, err
 	}
 	// The totals: new groups are those whose first error ever is in the
@@ -472,7 +472,7 @@ FROM errors WHERE `+w+` GROUP BY v ORDER BY n DESC, v LIMIT `+strconv.Itoa(error
 			}
 			out = append(out, r)
 		}
-		if err := rows.Close(); err != nil {
+		if err := finish(rows); err != nil {
 			return d, err
 		}
 		switch dim {
@@ -516,7 +516,7 @@ FROM (SELECT * FROM errors WHERE `+w+` ORDER BY ts DESC LIMIT `+strconv.Itoa(ana
 		}
 		d.Recent = append(d.Recent, o)
 	}
-	if err := rows.Close(); err != nil || width == "" {
+	if err := finish(rows); err != nil || width == "" {
 		return d, err
 	}
 	series, err := s.db.QueryContext(ctx, `SELECT epoch_ms(time_bucket(`+width+`, ts)) AS b, count(*) FROM errors WHERE `+w+` GROUP BY b ORDER BY b`, p...)
@@ -633,7 +633,7 @@ GROUP BY v ORDER BY n DESC, v`, p...)
 			}
 			out.Breakdowns[d] = append(out.Breakdowns[d], r)
 		}
-		if err := rows.Close(); err != nil {
+		if err := finish(rows); err != nil {
 			return out, err
 		}
 	}

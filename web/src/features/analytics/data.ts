@@ -52,6 +52,10 @@ type Schemas = components["schemas"];
 export type Site = Schemas["Site"];
 export type SiteStats = Schemas["SiteStats"];
 export type SiteMarker = Schemas["SiteMarker"];
+export type SiteOutage = Schemas["SiteOutage"];
+export type SiteReleases = Schemas["SiteReleases"];
+export type SiteRelease = Schemas["SiteRelease"];
+export type ReleaseCounts = Schemas["ReleaseCounts"];
 export type SiteSettings = Schemas["SiteSettings"];
 export type SiteLive = Schemas["SiteLive"];
 export type AnalyticsRow = Schemas["AnalyticsRow"];
@@ -90,6 +94,18 @@ export const siteStatsQuery = (
  * One dimension's top values, for a panel tab the dashboard doesn't load
  * (exit pages, cities, ...). Loads when the tab is shown.
  */
+/** How each of the latest releases changed the site's visits (ADR 0119). */
+export const siteReleasesQuery = (project: string, site: string) =>
+  queryOptions({
+    queryKey: ["analytics", "releases", project, site],
+    queryFn: () =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/releases", {
+          params: { path: { project, site } },
+        }),
+      ),
+  });
+
 export const useBreakdown = (
   project: string,
   site: string,

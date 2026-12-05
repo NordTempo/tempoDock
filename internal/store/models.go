@@ -1474,6 +1474,7 @@ type TrafficStat struct {
 	Status5xx  int64
 	Bytes      int64
 	DurationMs int64
+	Documents  int64
 }
 
 type UptimeCheck struct {

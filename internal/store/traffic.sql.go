@@ -10,8 +10,8 @@ import (
 )
 
 const addTraffic = `-- name: AddTraffic :exec
-INSERT INTO traffic_stats (service_id, res, at, requests, status_2xx, status_3xx, status_4xx, status_5xx, bytes, duration_ms)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO traffic_stats (service_id, res, at, requests, status_2xx, status_3xx, status_4xx, status_5xx, bytes, duration_ms, documents)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (service_id, res, at) DO UPDATE SET
     requests = requests + excluded.requests,
     status_2xx = status_2xx + excluded.status_2xx,
@@ -19,7 +19,8 @@ ON CONFLICT (service_id, res, at) DO UPDATE SET
     status_4xx = status_4xx + excluded.status_4xx,
     status_5xx = status_5xx + excluded.status_5xx,
     bytes = bytes + excluded.bytes,
-    duration_ms = duration_ms + excluded.duration_ms
+    duration_ms = duration_ms + excluded.duration_ms,
+    documents = documents + excluded.documents
 `
 
 type AddTrafficParams struct {
@@ -33,6 +34,7 @@ type AddTrafficParams struct {
 	Status5xx  int64
 	Bytes      int64
 	DurationMs int64
+	Documents  int64
 }
 
 // AddTraffic adds to a service's point: a new minute, or the hour so far.
@@ -48,6 +50,7 @@ func (q *Queries) AddTraffic(ctx context.Context, arg AddTrafficParams) error {
 		arg.Status5xx,
 		arg.Bytes,
 		arg.DurationMs,
+		arg.Documents,
 	)
 	return err
 }
@@ -439,6 +442,33 @@ func (q *Queries) TrafficBots(ctx context.Context, arg TrafficBotsParams) ([]Tra
 		return nil, err
 	}
 	return items, nil
+}
+
+const trafficDocuments = `-- name: TrafficDocuments :one
+SELECT CAST(coalesce(sum(documents), 0) AS INTEGER) AS documents, CAST(coalesce(min(at), 0) AS INTEGER) AS since
+FROM traffic_stats
+WHERE service_id = +?1 AND res = 3600 AND at >= +?2 AND at < +?3 AND documents > 0
+`
+
+type TrafficDocumentsParams struct {
+	ServiceID int64
+	Since     int64
+	Until     int64
+}
+
+type TrafficDocumentsRow struct {
+	Documents int64
+	Since     int64
+}
+
+// TrafficDocuments is the pages browsers loaded from a service in a range
+// of hours (ADR 0119), counted from the first hour that has any: hours
+// before it were counted by a node or proxy config without them.
+func (q *Queries) TrafficDocuments(ctx context.Context, arg TrafficDocumentsParams) (TrafficDocumentsRow, error) {
+	row := q.db.QueryRowContext(ctx, trafficDocuments, arg.ServiceID, arg.Since, arg.Until)
+	var i TrafficDocumentsRow
+	err := row.Scan(&i.Documents, &i.Since)
+	return i, err
 }
 
 const trafficTotals = `-- name: TrafficTotals :one

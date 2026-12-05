@@ -384,7 +384,7 @@ FROM counted`+errorsOnly+` ORDER BY s DESC LIMIT `+strconv.Itoa(limit), p...)
 		out = append(out, r)
 		visitors = append(visitors, v)
 	}
-	if err := rows.Close(); err != nil || len(out) == 0 {
+	if err := finish(rows); err != nil || len(out) == 0 {
 		return out, err
 	}
 	return out, s.replayMarks(ctx, q.Site, out, visitors)
@@ -486,7 +486,7 @@ func (s *Store) Replay(ctx context.Context, q analytics.ReplayQuery) (analytics.
 		r.release = int64(rel)
 		all = append(all, r)
 	}
-	if err := rows.Close(); err != nil {
+	if err := finish(rows); err != nil {
 		return analytics.ReplayDetail{}, err
 	}
 	session := stitch(all, id)

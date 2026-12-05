@@ -45,6 +45,31 @@ type MapQuerier interface {
 // the servers that answered them.
 const Map = "map"
 
+// ReleasesQuerier is a store that compares releases' windows (the
+// SQLite comparison can't).
+type ReleasesQuerier interface {
+	Compare(ctx context.Context, q analytics.CompareQuery) ([]analytics.WindowStats, error)
+}
+
+// Releases is the Filter name of the Releases table's timing: sixteen
+// releases' before and after windows, with goals.
+const Releases = "releases"
+
+// releaseWindows are a Releases table's windows over [from, to):
+// sixteen releases evenly apart, each with as long a time before and
+// after it as the gap to the next one, at most a week.
+func releaseWindows(from, to int64) []analytics.Window {
+	n := int64(analytics.MaxWindows / 2)
+	gap := (to - from) / (n + 1)
+	length := min(gap, 7*24*time.Hour.Milliseconds())
+	out := make([]analytics.Window, 0, 2*n)
+	for i := int64(1); i <= n; i++ {
+		at := from + i*gap
+		out = append(out, analytics.Window{From: at - length, To: at}, analytics.Window{From: at, To: at + length})
+	}
+	return out
+}
+
 // GoalsAndFunnels is the Filter name of the goals view's timings: five
 // goals and a three-step funnel.
 const GoalsAndFunnels = "goals and funnels"
@@ -207,6 +232,19 @@ func Run(ctx context.Context, q Querier, opts Options) ([]Result, error) {
 			return out, fmt.Errorf("%s, %s: %w", rg.Name, Map, err)
 		}
 		res.Range, res.Filter = rg.Name, Map
+		out = append(out, report(opts, res))
+		rq, ok := q.(ReleasesQuerier)
+		if !ok {
+			continue
+		}
+		res, err = timeJobs(ctx, []job{{"compare", func() error {
+			_, err := rq.Compare(ctx, analytics.CompareQuery{Site: base.Site, Windows: releaseWindows(base.From, base.To), Goals: benchGoals})
+			return err
+		}}}, opts)
+		if err != nil {
+			return out, fmt.Errorf("%s, %s: %w", rg.Name, Releases, err)
+		}
+		res.Range, res.Filter = rg.Name, Releases
 		out = append(out, report(opts, res))
 	}
 	return out, nil

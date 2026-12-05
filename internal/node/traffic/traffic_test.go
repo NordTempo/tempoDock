@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -164,5 +165,32 @@ func TestCounterCountsBots(t *testing.T) {
 	want := []node.BotCount{{ID: "gptbot", Requests: 3, Bytes: 1500}, {ID: "curl", Requests: 1, Bytes: 500}}
 	if fmt.Sprint(got[0].Bots) != fmt.Sprint(want) {
 		t.Errorf("bots = %+v, want %+v", got[0].Bots, want)
+	}
+}
+
+// TestCounterCountsPageLoads counts the pages browsers opened: GETs
+// answered 2xx fetched as a document, not prefetched, not from bots.
+func TestCounterCountsPageLoads(t *testing.T) {
+	c := NewCounter()
+	req := func(method string, status int, ua, dest string) []byte {
+		dest, purpose, _ := strings.Cut(dest, "/")
+		return fmt.Appendf(nil, `{"request":{"method":%q,"host":"a.example.com","uri":"/"},"status":%d,"ua":%q,"dest":%q,"purpose":%q}`, method, status, ua, dest, purpose)
+	}
+	firefox := "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"
+	c.Add(req("GET", 200, firefox, "document/"))
+	c.Add(req("GET", 0, firefox, "document/")) // Go wrote the 200 itself
+	for _, l := range [][]byte{
+		req("GET", 200, firefox, "document/prefetch"),
+		req("GET", 200, firefox, "script/"),
+		req("GET", 304, firefox, "document/"),
+		req("GET", 404, firefox, "document/"),
+		req("POST", 200, firefox, "document/"),
+		req("GET", 200, "curl/8.5.0", "document/"),
+	} {
+		c.Add(l)
+	}
+	got, _ := c.DrainTraffic(context.Background())
+	if len(got) != 1 || got[0].Documents != 2 {
+		t.Fatalf("drain = %+v, want 2 page loads", got)
 	}
 }

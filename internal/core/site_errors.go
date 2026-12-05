@@ -112,7 +112,7 @@ func (c *Core) SiteErrors(ctx context.Context, a Actor, project, name string, q 
 		out.StoreError = analyticsOff
 		return out, nil
 	}
-	if out.Markers, err = c.siteMarkers(ctx, r.site.site.ID, r.query.From, r.query.To); err != nil {
+	if out.Markers, _, err = c.siteMarkers(ctx, r.site.site, r.query.From, r.query.To); err != nil {
 		return out, err
 	}
 	prev := r.query
@@ -265,7 +265,7 @@ func (c *Core) SiteVitals(ctx context.Context, a Actor, project, name string, v 
 	}
 	none := apitypes.VitalStat{P75: -1}
 	out.All = apitypes.VitalsRow{LCP: none, INP: none, CLS: none, FCP: none, TTFB: none}
-	if out.Markers, err = c.siteMarkers(ctx, r.site.site.ID, r.query.From, r.query.To); err != nil {
+	if out.Markers, _, err = c.siteMarkers(ctx, r.site.site, r.query.From, r.query.To); err != nil {
 		return out, err
 	}
 	if r.cl == nil {

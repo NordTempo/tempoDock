@@ -814,6 +814,9 @@ type wireHostTraffic struct {
 	// Bots are new with the bot counts (ADR 0116); older nodes send
 	// none.
 	Bots capped[wireBotCount] `json:"bots,omitempty"`
+	// Documents are new with page loads (ADR 0119); older nodes send
+	// none.
+	Documents uint64 `json:"documents,omitempty"`
 }
 
 type wireBotCount struct {
@@ -836,7 +839,7 @@ func toWireTraffic(hs []node.HostTraffic) []wireHostTraffic {
 	out := make([]wireHostTraffic, len(hs))
 	for i, h := range hs {
 		out[i] = wireHostTraffic{
-			Host: h.Host, Requests: h.Requests, Status: h.Status, Bytes: h.Bytes,
+			Host: h.Host, Requests: h.Requests, Status: h.Status, Bytes: h.Bytes, Documents: h.Documents,
 			DurationMS: h.Duration.Milliseconds(), Paths: make([]wirePathCount, len(h.Paths)),
 		}
 		for j, p := range h.Paths {
@@ -853,7 +856,7 @@ func fromWireTraffic(ws []wireHostTraffic) []node.HostTraffic {
 	out := make([]node.HostTraffic, len(ws))
 	for i, w := range ws {
 		out[i] = node.HostTraffic{
-			Host: w.Host, Requests: w.Requests, Status: w.Status, Bytes: w.Bytes,
+			Host: w.Host, Requests: w.Requests, Status: w.Status, Bytes: w.Bytes, Documents: w.Documents,
 			Duration: time.Duration(w.DurationMS) * time.Millisecond, Paths: make([]node.PathCount, len(w.Paths)),
 		}
 		for j, p := range w.Paths {

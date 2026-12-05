@@ -506,8 +506,14 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 				counted[h] = []string{trafficLogger}
 			}
 			// The user agent, for the traffic counter's bot counts (ADR
-			// 0116): first, so refused requests carry it too.
-			handle = append(handle, handler{Handler: "log_append", Key: "ua", Value: "{http.request.header.User-Agent}"})
+			// 0116), and what the browser loads the response as and why,
+			// for its page loads (ADR 0119; a prefetch says so in
+			// Sec-Purpose): first, so refused requests carry them. A
+			// value is one placeholder: log_append doesn't expand one
+			// inside other text.
+			handle = append(handle, handler{Handler: "log_append", Key: "ua", Value: "{http.request.header.User-Agent}"},
+				handler{Handler: "log_append", Key: "dest", Value: "{http.request.header.Sec-Fetch-Dest}"},
+				handler{Handler: "log_append", Key: "purpose", Value: "{http.request.header.Sec-Purpose}"})
 		}
 		if r.ClientIPHeader != "" && r.RedirectTo == "" {
 			// The client's address as this server determined it: the peer,

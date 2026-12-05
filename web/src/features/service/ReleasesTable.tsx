@@ -169,7 +169,7 @@ export function ReleasesTable({
                       !servesCopyOf(serving, r) && (
                         <Button
                           small
-                          title={`dock rollback ${r.number} -s ${ref.service} -e ${ref.environment}`}
+                          title={`dock rollback ${r.number} -p ${ref.project} -s ${ref.service} -e ${ref.environment}`}
                           aria-label={`Roll back to r${r.number}`}
                           onClick={() => setConfirming(r.number)}
                         >
@@ -250,7 +250,7 @@ export function RollbackConfirm({
       danger={losses.length > 0}
       title={`Roll back ${ref.service} to r${target.number}?`}
       action={`Roll back to r${target.number}`}
-      cli={`dock rollback ${target.number} -s ${ref.service} -e ${ref.environment}`}
+      cli={`dock rollback ${target.number} -p ${ref.project} -s ${ref.service} -e ${ref.environment}`}
       pending={blocked || rollback.isPending}
       error={rollback.error}
       onConfirm={() =>

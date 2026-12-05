@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -111,6 +112,13 @@ type params []any
 func (p *params) add(v any) string {
 	*p = append(*p, v)
 	return "$" + strconv.Itoa(len(*p))
+}
+
+// finish closes rows read to the end and returns what went wrong: an
+// error that ended the reading early (rows.Next only says it stopped),
+// or closing. Read loops that keep going after one result set end with it.
+func finish(rows *sql.Rows) error {
+	return errors.Join(rows.Err(), rows.Close())
 }
 
 // addU64 binds a UBIGINT (a fingerprint, segment or visitor ID) and
@@ -422,7 +430,7 @@ GROUP BY visitor_id LIMIT `+strconv.Itoa(analytics.MaxLiveVisitors), uint32(q.Si
 		}
 		out.Visitors = append(out.Visitors, v)
 	}
-	if err := rows.Close(); err != nil {
+	if err := finish(rows); err != nil {
 		return out, err
 	}
 	rows, err = s.db.QueryContext(ctx, `SELECT epoch_ms(ts), service_id, release_id, hostname, kind, name, path, referrer, country, city, browser, os, device, visitor_id

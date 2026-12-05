@@ -49,18 +49,20 @@ const (
 	analyticsRecorderBudget = 50 << 10
 )
 
-// errorsAndVitals, goalsAndFunnels and globeMap are bench.ErrorsAndVitals,
-// bench.GoalsAndFunnels and bench.Map: other views' timings (the bench is
-// in the store's own module).
+// errorsAndVitals, goalsAndFunnels, globeMap and releases are
+// bench.ErrorsAndVitals, bench.GoalsAndFunnels, bench.Map and
+// bench.Releases: other views' timings (the bench is in the store's own
+// module).
 const (
 	errorsAndVitals = "errors and vitals"
 	goalsAndFunnels = "goals and funnels"
 	globeMap        = "map"
+	releases        = "releases"
 )
 
 // filtered reports whether r is a filtered dashboard's timing.
 func filtered(r analyticsResult) bool {
-	return r.Filter != "none" && r.Filter != errorsAndVitals && r.Filter != goalsAndFunnels && r.Filter != globeMap
+	return r.Filter != "none" && r.Filter != errorsAndVitals && r.Filter != goalsAndFunnels && r.Filter != globeMap && r.Filter != releases
 }
 
 // analyticsResult is one line of `dock-analytics bench -json`.
@@ -156,6 +158,7 @@ func checkAnalytics(o options, t *table) error {
 		{"analytics errors and vitals p95, 1M events, every range", analyticsErrorsViewBudget, func(r analyticsResult) bool { return r.Filter == errorsAndVitals }},
 		{"analytics goals and funnels p95, 1M events, every range", analyticsErrorsViewBudget, func(r analyticsResult) bool { return r.Filter == goalsAndFunnels }},
 		{"analytics map (cities and servers) p95, 1M events, every range", analyticsErrorsViewBudget, func(r analyticsResult) bool { return r.Filter == globeMap }},
+		{"analytics releases (16 compared) p95, 1M events, every range", analyticsErrorsViewBudget, func(r analyticsResult) bool { return r.Filter == releases }},
 	} {
 		w := worst(c.keep)
 		budget, text := scaledBudget(c.budget, o.speed)

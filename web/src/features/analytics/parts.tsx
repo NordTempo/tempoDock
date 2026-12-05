@@ -99,10 +99,13 @@ export function Kpi({
   change,
   on,
   onClick,
+  note,
 }: {
   label: string;
   value: string;
   change?: Change;
+  /** A quiet line under the change, with its explanation on hover. */
+  note?: { text: string; title: string };
   /** The metric the chart shows; set only for those it can show. */
   on?: boolean;
   onClick?: () => void;
@@ -120,6 +123,11 @@ export function Kpi({
           title={change.long}
         >
           {change.text}
+        </span>
+      )}
+      {note && (
+        <span className="block truncate text-xs text-mut" title={note.title}>
+          {note.text}
         </span>
       )}
     </>
