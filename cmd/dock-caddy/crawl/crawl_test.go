@@ -50,6 +50,8 @@ func serve(t *testing.T, h *Handler, ua, path string) (*httptest.ResponseRecorde
 func TestCrawlRules(t *testing.T) {
 	minutes = &window{}
 	h := handler(t)
+	at := time.Unix(600, 0) // the start of a minute: no rollover mid-test
+	h.now = func() time.Time { return at }
 	const gpt = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)"
 	if w, reached := serve(t, h, gpt, "/"); w.Code != http.StatusForbidden || reached {
 		t.Errorf("GPTBot: %d, reached %v", w.Code, reached)
@@ -82,14 +84,20 @@ func TestCrawlRules(t *testing.T) {
 func TestWindowStartsOverEachMinute(t *testing.T) {
 	m := &window{}
 	at := time.Unix(600, 0)
-	if _, ok := m.take("k", 1, at); !ok {
+	clock := func(d time.Duration) func() time.Time { return func() time.Time { return at.Add(d) } }
+	if _, ok := m.take("k", 1, clock(0)); !ok {
 		t.Fatal("first request refused")
 	}
-	if wait, ok := m.take("k", 1, at.Add(15*time.Second)); ok || wait != 45 {
+	if wait, ok := m.take("k", 1, clock(15*time.Second)); ok || wait != 45 {
 		t.Errorf("second in the minute: ok %v, wait %d", ok, wait)
 	}
-	if _, ok := m.take("k", 1, at.Add(time.Minute)); !ok {
+	if _, ok := m.take("k", 1, clock(time.Minute)); !ok {
 		t.Error("the next minute's first request was refused")
+	}
+	// A request that read the clock before the minute turned doesn't
+	// start the new minute over.
+	if _, ok := m.take("k", 1, clock(59*time.Second)); ok {
+		t.Error("a late request from the minute before got a new allowance")
 	}
 }
 

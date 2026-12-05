@@ -120,12 +120,19 @@ ORDER BY releases.finished_at
 LIMIT 200;
 
 -- ListAnalyticsServices returns, for routing, the counted services on a
--- server's environments with their live site and its settings.
+-- server's environments with their live site and its settings, then
+-- those of the services the server forwards since they moved away
+-- (forwarded), whose crawler rules its proxy still applies.
 -- name: ListAnalyticsServices :many
-SELECT sites.service_id, sites.id AS site_id, sites.settings
+SELECT sites.service_id, sites.id AS site_id, sites.settings, CAST(0 AS BOOLEAN) AS forwarded
 FROM sites
 JOIN environments ON environments.id = sites.environment_id
-WHERE environments.server_id = +? AND sites.archived_at IS NULL AND sites.service_id IS NOT NULL;
+WHERE environments.server_id = +sqlc.arg(server_id) AND sites.archived_at IS NULL AND sites.service_id IS NOT NULL
+UNION ALL
+SELECT sites.service_id, sites.id, sites.settings, CAST(1 AS BOOLEAN)
+FROM server_forwards
+JOIN sites ON sites.service_id = server_forwards.service_id AND sites.archived_at IS NULL
+WHERE server_forwards.server_id = +sqlc.arg(server_id);
 
 -- ListLiveSites returns every live site with its settings, for the
 -- ingest's per-site rules.

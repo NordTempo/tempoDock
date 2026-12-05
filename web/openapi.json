@@ -18385,6 +18385,15 @@
       "SiteBots": {
         "additionalProperties": false,
         "properties": {
+          "companies": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "from": {
             "description": "Unix ms",
             "format": "int64",
@@ -18449,6 +18458,7 @@
           "left_out_days",
           "requests",
           "request_days",
+          "companies",
           "store_online"
         ],
         "type": "object"

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/fake"
@@ -1311,5 +1312,44 @@ func TestRecoveryLeavesAMovingServiceToTheMove(t *testing.T) {
 	}
 	if got := p.rt.VolumeData(p.volume(db, "data")); !bytes.Equal(got, data) {
 		t.Errorf("db's data on cp = %q", got)
+	}
+}
+
+// TestForwardKeepsCrawlerRules: the server a service moved away from
+// still applies its site's crawler rules on the forward, which reaches
+// the app without the new server's proxy, but counts nothing there
+// (ADR 0123).
+func TestForwardKeepsCrawlerRules(t *testing.T) {
+	p, lab, _, web, _ := movePool(t)
+	site, err := p.c.EnableServiceAnalytics(p.ctx, testSystem, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := map[string]string{"ai-training": "block"}
+	if _, err := p.c.UpdateSite(p.ctx, testSystem, "shop", site.Name, apitypes.UpdateSiteRequest{Settings: apitypes.SiteSettings{Crawlers: &block}}); err != nil {
+		t.Fatal(err)
+	}
+	staging := EnvRef{"shop", "staging"}
+	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
+		t.Fatal(err)
+	}
+	if m := p.waitMove(staging); m.Status != apitypes.MoveSucceeded {
+		t.Fatalf("move = %+v", m)
+	}
+	if err := p.c.applyRoutes(p.ctx, p.ids["homelab"]); err != nil {
+		t.Fatal(err)
+	}
+	route := func(rt *fake.Runtime) node.Route {
+		i := slices.IndexFunc(rt.Routes(), func(r node.Route) bool { return slices.Contains(r.Hostnames, "shop.example.com") })
+		if i < 0 {
+			t.Fatalf("no route for shop.example.com: %+v", rt.Routes())
+		}
+		return rt.Routes()[i]
+	}
+	if r := route(lab); r.Crawlers["ai-training"] != bots.Block || len(r.Analytics) != 0 {
+		t.Errorf("homelab's forward: crawlers %v, analytics %+v", r.Crawlers, r.Analytics)
+	}
+	if r := route(p.rt); r.Crawlers["ai-training"] != bots.Block || len(r.Analytics) == 0 {
+		t.Errorf("cp's route: crawlers %v, analytics %+v", r.Crawlers, r.Analytics)
 	}
 }

@@ -2,6 +2,7 @@ package bots
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -26,6 +27,11 @@ const SlowPerMinute = 60
 // An operator's rule wins over its bots' kind's; a bot with neither is
 // allowed. Bots the catalog doesn't name (Other, Empty) have no rules.
 type Rules map[string]Action
+
+// Operators are the companies rules can name, sorted.
+func Operators() []string {
+	return slices.Sorted(maps.Keys(operators))
+}
 
 // Kinds are the kinds rules can name, in the order the UI lists them.
 var Kinds = []Kind{KindAITraining, KindAISearch, KindAIAgent, KindSearch, KindSEO, KindPreview, KindMonitor, KindScanner, KindAutomation, KindClient}
@@ -61,7 +67,7 @@ func (r Rules) Check() error {
 
 // Of is what the rules do with b's requests.
 func (r Rules) Of(b Bot) Action {
-	if b.Operator == dockOperator {
+	if b.Operator == dockOperator || b.ID == Other.ID || b.ID == Empty.ID {
 		return Allow
 	}
 	if a, ok := r[b.Operator]; ok && b.Operator != "" {

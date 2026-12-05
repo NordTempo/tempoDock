@@ -64,8 +64,8 @@ type Counter struct {
 type hostCount struct {
 	node.HostTraffic
 	paths map[pathKey]*pathCount
-	// bots are each bot's requests, bytes, and requests refused and
-	// slowed by crawler rules, by ID: at most the catalog's bots, a
+	// bots are each bot's requests, bytes served, and requests refused
+	// and slowed by crawler rules, by ID: at most the catalog's bots, a
 	// couple of hundred.
 	bots map[string]*[4]uint64
 }
@@ -235,8 +235,11 @@ func (c *Counter) Add(line []byte) {
 			h.bots[bot.ID] = n
 		}
 		n[0]++
-		n[1] += l.Size
-		if l.Crawl != crawlServed {
+		if l.Crawl == crawlServed {
+			// What the bot was served: a refusal's few bytes would skew
+			// the bandwidth a refusal saves, which is estimated by it.
+			n[1] += l.Size
+		} else {
 			n[1+l.Crawl]++
 		}
 	}

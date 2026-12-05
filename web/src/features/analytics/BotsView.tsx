@@ -5,6 +5,7 @@ import { size } from "../../ui/format";
 import { ErrorText, Fact, Facts, Panel } from "../../ui/kit";
 import { shellQuote } from "../../ui/shellQuote";
 import {
+  type Site,
   type SiteBots,
   type StatsRange,
   siteBotsQuery,
@@ -24,7 +25,7 @@ type Day = NonNullable<SiteBots["request_days"]>[number];
 type Kind = BotRequests["bot"]["kind"];
 type Action = BotRequests["action"];
 /** A site's crawler rules: a kind or a company to an action. */
-type Rules = Record<string, string>;
+type Rules = NonNullable<Site["settings"]["crawlers"]>;
 
 const actions: [Action, string][] = [
   ["allow", "Allow"],
@@ -159,6 +160,7 @@ export function BotsView({
         site={site}
         rules={rules}
         requests={requests}
+        companies={data.companies ?? []}
         canEdit={canEdit}
       />
 
@@ -337,12 +339,15 @@ function CrawlerRules({
   site,
   rules,
   requests,
+  companies: known,
   canEdit,
 }: {
   project: string;
   site: string;
   rules: Rules;
   requests: BotRequests[];
+  /** Every company rules can name. */
+  companies: string[];
   canEdit: boolean;
 }) {
   const org = useOrg();
@@ -358,9 +363,11 @@ function CrawlerRules({
   const companies = Object.keys(rules)
     .filter((k) => !ruleKinds.some(([kind]) => kind === k))
     .sort();
-  const seenCompanies = [
-    ...new Set(requests.map((r) => r.bot.operator ?? "")),
-  ].filter((c) => c && c !== "Dock" && !(c in rules));
+  // The range's companies first, then the rest Dock knows.
+  const seen = new Set(requests.map((r) => r.bot.operator ?? ""));
+  const choices = known
+    .filter((c) => !(c in rules))
+    .sort((a, b) => Number(seen.has(b)) - Number(seen.has(a)));
   /** What the range's bots of a kind or company were, and what was done. */
   const summary = (match: (r: BotRequests) => boolean) => {
     const rows = requests.filter(match);
@@ -467,7 +474,7 @@ function CrawlerRules({
           </tbody>
         </table>
       </Panel>
-      {canEdit && seenCompanies.length > 0 && (
+      {canEdit && choices.length > 0 && (
         <label className="flex items-center gap-2 text-xs text-mut">
           A rule for one company
           <select
@@ -476,7 +483,7 @@ function CrawlerRules({
             onChange={(e) => e.target.value && set(e.target.value, "block")}
           >
             <option value="">Choose…</option>
-            {seenCompanies.sort().map((c) => (
+            {choices.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>

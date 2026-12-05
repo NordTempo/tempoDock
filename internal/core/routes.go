@@ -98,11 +98,13 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 	}
 	// A counted service's site, by service (ADR 0104), whether its
 	// pages get the script from Caddy (ADR 0106), and its crawler rules
-	// (ADR 0123).
+	// (ADR 0123). A service this server forwards since it moved away
+	// keeps its crawler rules here, but is counted where it runs.
 	type countedSite struct {
-		id       int64
-		script   bool
-		crawlers bots.Rules
+		id        int64
+		script    bool
+		crawlers  bots.Rules
+		forwarded bool
 	}
 	siteOf := make(map[int64]countedSite, len(counted))
 	if len(counted) > 0 {
@@ -111,10 +113,14 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 			return err
 		}
 		for _, s := range counted {
-			if s.ServiceID != nil {
-				set := mergeSettings(defaults, siteOverrides(store.Site{Settings: s.Settings}))
-				siteOf[*s.ServiceID] = countedSite{s.SiteID, addsScript(set), crawlerRules(set)}
+			if s.ServiceID == nil {
+				continue
 			}
+			if _, ok := siteOf[*s.ServiceID]; ok && s.Forwarded {
+				continue // back here and still forwarded: the running one wins
+			}
+			set := mergeSettings(defaults, siteOverrides(store.Site{Settings: s.Settings}))
+			siteOf[*s.ServiceID] = countedSite{s.SiteID, addsScript(set), crawlerRules(set), s.Forwarded}
 		}
 	}
 	traced, err := c.edgeTraced(ctx, rows, override)
@@ -173,7 +179,9 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 			r.Hostnames = append(r.Hostnames, d.Hostname)
 			// A stopped service's 503 page has no analytics script.
 			if site, ok := siteOf[d.ServiceID]; ok && !stopped {
-				addAnalyticsHost(r, d.Hostname, fmt.Sprintf("%d.%d.%d", site.id, d.ServiceID, release), site.script)
+				if !site.forwarded {
+					addAnalyticsHost(r, d.Hostname, fmt.Sprintf("%d.%d.%d", site.id, d.ServiceID, release), site.script)
+				}
 				r.Crawlers = site.crawlers
 			}
 		}

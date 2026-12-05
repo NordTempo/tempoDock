@@ -745,7 +745,7 @@ type BotCount struct {
 	Requests uint64
 	Bytes    uint64
 	// Refused and Slowed are the requests crawler rules answered 403 and
-	// 429 (ADR 0123), among Requests.
+	// 429 (ADR 0123), among Requests; Bytes are the other requests'.
 	Refused, Slowed uint64
 }
 

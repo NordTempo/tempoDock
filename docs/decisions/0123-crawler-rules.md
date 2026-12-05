@@ -24,6 +24,10 @@ default and a site's own value, and applies to every hostname of the
 site's service. Dock's own bots (its uptime probes) are never touched,
 and bots the catalog doesn't name (isbot's patterns, no user agent) have
 no rules: matching them needs the full check, too slow for every request.
+A server that forwards a service since it moved away
+([0063](0063-moves-without-downtime-and-server-drains.md)) applies its rules too, since the
+forward reaches the app without the new server's Caddy; a change to them
+applies routes on every server.
 
 **Dock's Caddy applies them.** A new handler in `cmd/dock-caddy`,
 `dock_crawl`, runs first in a route that has rules, after the access log
@@ -39,11 +43,12 @@ one allocation a request (`BenchmarkCrawlBrowser`).
 - **Slow**: 60 requests a minute per bot, per service, per server, then
   429 with `Retry-After` to the next minute. A fixed window kept in the
   handler's package, so it survives config reloads, and started over
-  each minute, so it holds only the keys one minute saw.
+  each minute, so it holds only the keys one minute saw. The clock is
+  read under its lock, so the minute only moves forward.
 
 Either adds `crawl` to the request's access log line. The traffic
 counter counts each bot's refused and slowed requests beside its
-requests (`traffic_bots.refused`, `.slowed`, migration 0152), and the
+requests, and its bytes from served requests only (`traffic_bots.refused`, `.slowed`, migration 0152), and the
 Bots view shows them, a bandwidth saved estimate (refused requests at
 the bot's bytes per served request), and the rules with Allow, Slow and
 Block per kind and per company.

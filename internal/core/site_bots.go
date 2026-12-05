@@ -28,7 +28,7 @@ func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q St
 	}
 	out := apitypes.SiteBots{Site: s.site.Name, From: query.From, To: query.To,
 		LeftOut: []apitypes.BotLeftOut{}, LeftOutDays: []apitypes.DayCount{},
-		Requests: []apitypes.BotRequests{}, RequestDays: []apitypes.BotDay{}}
+		Requests: []apitypes.BotRequests{}, RequestDays: []apitypes.BotDay{}, Companies: bots.Operators()}
 	if s.site.ServiceID != nil {
 		// Hours whose start is in the range, as the traffic counts keep.
 		since, until := query.From/1000, (query.To+999)/1000

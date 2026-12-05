@@ -35,6 +35,11 @@ func TestRules(t *testing.T) {
 	if b, _ := Match(both); b.ID != "chatgpt-user" || proxyAction(training.Tokens(), both) != Allow {
 		t.Errorf("%s: matched %s, the proxy %s", both, b.ID, proxyAction(training.Tokens(), both))
 	}
+	// A request without a user agent is the client kind's, but the proxy
+	// can't tell it from a browser's without the full check: no rules.
+	if a := (Rules{"client": Block}).Of(Empty); a != Allow {
+		t.Errorf("no user agent: %s", a)
+	}
 	if (Rules{"googlebot": Block}).Check() == nil {
 		t.Error("a bot's ID was taken for a kind or company")
 	}

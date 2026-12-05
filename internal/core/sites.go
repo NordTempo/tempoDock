@@ -809,9 +809,14 @@ func (c *Core) UpdateSite(ctx context.Context, a Actor, project, name string, re
 		return apitypes.Site{}, err
 	}
 	c.analyticsSitesChanged(ctx)
-	if touchesRoutes(req.Settings, req.Reset) {
+	switch {
+	case req.Settings.Crawlers != nil || slices.Contains(req.Reset, "crawlers"):
+		// Servers that forward the service since it moved away apply
+		// its crawler rules too.
+		c.applyAllRoutes(ctx)
+	case touchesRoutes(req.Settings, req.Reset):
 		if err := c.applyRoutes(ctx, s.env.ServerID); err != nil {
-			c.log.Error("apply routes after changing a site's script or crawler rules", "site", newName, "err", err)
+			c.log.Error("apply routes after changing a site's script", "site", newName, "err", err)
 		}
 	}
 	c.audit(ctx, a, "analytics.site", &s.project, &s.env, "site "+newName, "changed site "+newName)

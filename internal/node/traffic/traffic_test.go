@@ -164,7 +164,7 @@ func TestCounterCountsBots(t *testing.T) {
 	if len(got) != 1 || got[0].Requests != 6 {
 		t.Fatalf("drain = %+v", got)
 	}
-	want := []node.BotCount{{ID: "gptbot", Requests: 3, Bytes: 1500, Refused: 1, Slowed: 1}, {ID: "curl", Requests: 1, Bytes: 500}}
+	want := []node.BotCount{{ID: "gptbot", Requests: 3, Bytes: 500, Refused: 1, Slowed: 1}, {ID: "curl", Requests: 1, Bytes: 500}}
 	if fmt.Sprint(got[0].Bots) != fmt.Sprint(want) {
 		t.Errorf("bots = %+v, want %+v", got[0].Bots, want)
 	}

@@ -44,6 +44,9 @@ type Handler struct {
 	// bot's minute carries over a config change; empty shares one count
 	// per bot among the routes without one.
 	Key string `json:"key,omitempty"`
+
+	// now is the clock, time.Now unless a test sets it.
+	now func() time.Time
 }
 
 // Bot is a catalog line with what to do with its requests.
@@ -93,7 +96,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyht
 		return next.ServeHTTP(w, r)
 	}
 	if b.Action == slow {
-		wait, ok := minutes.take(h.Key+" "+b.ID, h.PerMinute, time.Now())
+		clock := h.now
+		if clock == nil {
+			clock = time.Now
+		}
+		wait, ok := minutes.take(h.Key+" "+b.ID, h.PerMinute, clock)
 		if ok {
 			return next.ServeHTTP(w, r)
 		}
@@ -146,13 +153,15 @@ type window struct {
 	counts map[string]int
 }
 
-// take counts a request for key at now and reports whether it is within
-// limit this minute; if not, how many seconds are left of it.
-func (m *window) take(key string, limit int, now time.Time) (wait int, ok bool) {
-	minute := now.Unix() / 60
+// take counts a request for key now and reports whether it is within
+// limit this minute; if not, how many seconds are left of it. The clock
+// is read under the lock, so the minute only moves forward: a request
+// can't start an earlier minute over and drop a later one's counts.
+func (m *window) take(key string, limit int, clock func() time.Time) (wait int, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if minute != m.minute || m.counts == nil {
+	now := clock()
+	if minute := now.Unix() / 60; minute > m.minute || m.counts == nil {
 		m.minute, m.counts = minute, map[string]int{}
 	}
 	n := m.counts[key]

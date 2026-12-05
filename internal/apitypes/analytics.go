@@ -808,8 +808,11 @@ type SiteBots struct {
 	// service, most first, counted per hour.
 	Requests    []BotRequests `json:"requests"`
 	RequestDays []BotDay      `json:"request_days"`
-	StoreOnline bool          `json:"store_online"`
-	StoreError  string        `json:"store_error,omitempty"`
+	// Companies are those crawler rules can name, whether or not they
+	// sent requests in the range.
+	Companies   []string `json:"companies"`
+	StoreOnline bool     `json:"store_online"`
+	StoreError  string   `json:"store_error,omitempty"`
 }
 
 // Bot is a bot Dock recognises by its user agent; ID "other" is one

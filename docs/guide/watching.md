@@ -217,7 +217,8 @@ or blocks bots by what they do (AI training, AI search, search, SEO...)
 or by company, before a request reaches the site: a blocked bot gets a
 403 (its `/robots.txt` is still served) and a slowed one 60 requests a
 minute per server, then a 429. A company's rule wins over its kind's.
-Blocked bots never wake a sleeping environment or reach a login page.
+A blocked bot's other requests never wake a sleeping environment or
+reach a login page; its `/robots.txt` goes through like anyone's.
 The view counts the requests refused and slowed, and the bandwidth that
 saved. From the CLI, `dock analytics site set shop.example.com --crawler
 ai-training=block --crawler OpenAI=allow`; `dock analytics defaults set`

@@ -13083,6 +13083,7 @@ export interface components {
             settings: components["schemas"]["SiteSettings"];
         };
         SiteBots: {
+            companies: string[] | null;
             /**
              * Format: int64
              * @description Unix ms
