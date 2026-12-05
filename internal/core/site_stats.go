@@ -164,7 +164,15 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 	if out.Markers, err = c.siteMarkers(ctx, s.site, from, to); err != nil {
 		return out, err
 	}
-	out.Outages = c.siteOutages(ctx, s.site, from, to)
+	// Before the site's latest move its service was another: its outages
+	// and releases then weren't this site's.
+	moved := lastMove(out.Markers).UnixMilli()
+	out.Outages = c.siteOutages(ctx, s.site, max(from, moved), to)
+	for i, o := range out.Outages {
+		if o.From.UnixMilli() < moved {
+			out.Outages[i].From = time.UnixMilli(moved).UTC()
+		}
+	}
 	// Daily totals outlive the raw events; filters read raw events only.
 	if len(q.Filters) > 0 {
 		defaults, err := c.siteDefaults(ctx)
@@ -340,6 +348,17 @@ func (c *Core) toRows(ctx context.Context, d analytics.Dimension, rows []analyti
 	return out
 }
 
+// lastMove is when the latest of markers (oldest first) moved the site
+// to another service, or the zero time.
+func lastMove(markers []apitypes.SiteMarker) time.Time {
+	for _, m := range slices.Backward(markers) {
+		if m.Kind == "moved" {
+			return m.At
+		}
+	}
+	return time.Time{}
+}
+
 // siteMarkers are a site's markers in [from, to), oldest first: its own
 // (hostnames added, moved, removed) and its services' deploys.
 func (c *Core) siteMarkers(ctx context.Context, site store.Site, from, to int64) ([]apitypes.SiteMarker, error) {
@@ -359,8 +378,9 @@ func (c *Core) siteMarkers(ctx context.Context, site store.Site, from, to int64)
 			return nil, err
 		}
 	}
+	moved := lastMove(out)
 	for _, d := range deploys {
-		if d.FinishedAt != nil {
+		if d.FinishedAt != nil && !d.FinishedAt.Before(moved) {
 			out = append(out, apitypes.SiteMarker{At: *d.FinishedAt, Kind: "deploy", Message: d.ServiceName + " r" + strconv.FormatInt(d.Number, 10)})
 		}
 	}

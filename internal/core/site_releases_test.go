@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -58,13 +59,6 @@ func TestSiteReleases(t *testing.T) {
 	if r1.Number != 1 || r1.Active || r1.WindowMS != 2*time.Hour.Milliseconds() || r1.Verdict != "early" || r1.Before.Sessions != 0 || r1.After.Sessions != 40 {
 		t.Errorf("r1 %+v, want two hours until r2, nobody the two before: early", r1)
 	}
-	// After a move the site's visits before it were another service's.
-	if err := h.store.AddSiteMarker(h.ctx, store.AddSiteMarkerParams{SiteID: siteID, At: t0.Add(-80 * time.Minute), Kind: "moved", Message: "moved"}); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := h.c.SiteReleases(h.ctx, testSystem, "shop", "shop.example.com"); err != nil || len(got.Releases) != 1 || got.Releases[0].WindowMS != (20*time.Minute).Milliseconds() {
-		t.Errorf("after a move %+v %v, want r2 alone, looking back 20 minutes to the move", got.Releases, err)
-	}
 
 	check, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: "https://shop.example.com/"})
 	if err != nil {
@@ -104,6 +98,26 @@ func TestSiteReleases(t *testing.T) {
 	}
 	if len(stats.Outages) != 100 || !stats.Outages[0].From.Equal(lasting) || stats.Outages[0].To != nil {
 		t.Errorf("%d outages %+v; want 100, the lasting one first", len(stats.Outages), stats.Outages)
+	}
+
+	// After a move the site's visits, releases and outages before it were
+	// another service's.
+	moved := t0.Add(-80 * time.Minute).Truncate(time.Second)
+	r2At := t0.Add(-time.Hour)
+	if err := h.store.AddSiteMarker(h.ctx, store.AddSiteMarkerParams{SiteID: siteID, At: moved, Kind: "moved", Message: "moved"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := h.c.SiteReleases(h.ctx, testSystem, "shop", "shop.example.com"); err != nil || len(got.Releases) != 1 || got.Releases[0].WindowMS != r2At.Sub(moved).Milliseconds() {
+		t.Errorf("after a move %+v %v, want r2 alone, looking back 20 minutes to the move", got.Releases, err)
+	}
+	if stats, err = h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", StatsQuery{Range: "24h"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(stats.Outages) != 1 || !stats.Outages[0].From.Equal(moved) || stats.Outages[0].To != nil {
+		t.Errorf("after a move %+v, want the lasting down alone, from the move", stats.Outages)
+	}
+	if slices.ContainsFunc(stats.Markers, func(m apitypes.SiteMarker) bool { return m.Kind == "deploy" && m.At.Before(moved) }) {
+		t.Errorf("markers %+v, want no deploys from before the move", stats.Markers)
 	}
 }
 
