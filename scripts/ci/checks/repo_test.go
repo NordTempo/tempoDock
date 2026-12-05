@@ -208,8 +208,8 @@ func TestEveryActionIsPinned(t *testing.T) {
 		}
 		var doc struct {
 			Jobs map[string]struct {
-				Uses  string
-				Steps []actionStep
+				actionStep `yaml:",inline"`
+				Steps      []actionStep
 			}
 			Runs struct{ Steps []actionStep }
 		}
@@ -245,7 +245,7 @@ func TestEveryActionIsPinned(t *testing.T) {
 			}
 		}
 		for job, j := range doc.Jobs {
-			check("job "+job, actionStep{Uses: j.Uses})
+			check("job "+job, j.actionStep)
 			for i, step := range j.Steps {
 				check(fmt.Sprintf("job %s, step %d", job, i+1), step)
 			}
