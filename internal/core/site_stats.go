@@ -388,12 +388,17 @@ func (c *Core) siteMarkers(ctx context.Context, site store.Site, from, to int64)
 	}
 	var deploys []store.ListSiteDeploysRow
 	if site.ServiceID != nil {
-		if deploys, err = c.store.ListSiteDeploys(ctx, store.ListSiteDeploysParams{ServiceID: *site.ServiceID, FromAt: &f, ToAt: &t}); err != nil {
+		// From the move on: the query keeps the oldest 200.
+		df := f
+		if moved.After(df) {
+			df = moved
+		}
+		if deploys, err = c.store.ListSiteDeploys(ctx, store.ListSiteDeploysParams{ServiceID: *site.ServiceID, FromAt: &df, ToAt: &t}); err != nil {
 			return nil, moved, err
 		}
 	}
 	for _, d := range deploys {
-		if d.FinishedAt != nil && !d.FinishedAt.Before(moved) {
+		if d.FinishedAt != nil {
 			out = append(out, apitypes.SiteMarker{At: *d.FinishedAt, Kind: "deploy", Message: d.ServiceName + " r" + strconv.FormatInt(d.Number, 10)})
 		}
 	}
