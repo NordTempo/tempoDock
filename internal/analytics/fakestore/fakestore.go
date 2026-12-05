@@ -1386,7 +1386,7 @@ func (s *Store) sessionEvents(q analytics.SessionQuery) []analytics.SessionEvent
 			continue
 		}
 		for _, e := range es {
-			out = append(out, analytics.SessionEvent{At: e.Time, Kind: e.Kind, Name: e.Name, Path: e.Path, Props: string(e.Props),
+			out = append(out, analytics.SessionEvent{At: e.Time, Kind: e.Kind, Name: e.Name, Path: e.Path, Props: e.Props,
 				FirstByte: e.FirstByte, Server: e.Server, Release: e.Release})
 		}
 	}
