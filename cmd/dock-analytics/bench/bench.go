@@ -371,12 +371,13 @@ func Run(ctx context.Context, q Querier, opts Options) ([]Result, error) {
 		}
 		res.Range, res.Filter = rg.Name, UsersView
 		out = append(out, report(opts, res))
+		// The last 16 days or weeks, as the view asks for them.
 		bucket, width := analytics.BucketDay, int64(86_400_000)
-		if (base.To-base.From)/width > analytics.MaxCohorts {
+		if analytics.Periods(base.From, base.To, bucket) > analytics.MaxCohorts {
 			bucket, width = analytics.BucketWeek, 7*width
 		}
 		cq := base
-		cq.From = max(base.From, base.To-analytics.MaxCohorts*width)
+		cq.From = max(base.From, analytics.PeriodStart(base.To-1, bucket)-(analytics.MaxCohorts-1)*width)
 		res, err = timeJobs(ctx, []job{
 			{"retention", func() error {
 				_, err := uq.Retention(ctx, analytics.RetentionQuery{Query: cq, Bucket: bucket})

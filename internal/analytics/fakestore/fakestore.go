@@ -1723,9 +1723,6 @@ func (s *Store) users(q analytics.UsersQuery) []analytics.User {
 			u = &analytics.User{ID: fmt.Sprintf("%016x", id), FirstSeen: e.Time, Channel: e.Channel}
 			by[id], visits[id] = u, map[uint64]bool{}
 		}
-		if e.Time < u.FirstSeen {
-			u.FirstSeen, u.Channel = e.Time, e.Channel
-		}
 		if e.Time >= u.LastSeen {
 			u.LastSeen, u.Country, u.City, u.Browser, u.OS, u.Device = e.Time, e.Country, e.City, e.Browser, e.OS, e.Device
 		}
@@ -1734,11 +1731,10 @@ func (s *Store) users(q analytics.UsersQuery) []analytics.User {
 		}
 		visits[id][e.Visitor] = true
 	}
-	if !q.Daily {
-		for _, e := range s.events {
-			if u := by[e.Person]; u != nil && e.Site == q.Site && e.Time < u.FirstSeen {
-				u.FirstSeen = e.Time
-			}
+	// First seen and how, before the range's end and whatever the filters.
+	for _, e := range s.events {
+		if u := by[personOf(e, q.Daily)]; u != nil && e.Site == q.Site && e.Time < q.To && e.Time < u.FirstSeen {
+			u.FirstSeen, u.Channel = e.Time, e.Channel
 		}
 	}
 	out := []analytics.User{}
@@ -1788,6 +1784,12 @@ func (s *Store) retention(q analytics.RetentionQuery) []analytics.Cohort {
 			first[e.Person] = e.Time
 		}
 	}
+	size := map[int64]int64{}
+	for _, f := range first {
+		if f >= q.From {
+			size[period(f)]++
+		}
+	}
 	active := map[int64]map[int64]map[uint64]bool{}
 	for _, e := range s.events {
 		f, ok := first[e.Person]
@@ -1804,12 +1806,11 @@ func (s *Store) retention(q analytics.RetentionQuery) []analytics.Cohort {
 		active[c][b][e.Person] = true
 	}
 	out := []analytics.Cohort{}
-	for _, c := range slices.Sorted(maps.Keys(active)) {
-		k := analytics.Cohort{Start: c, Active: make([]int64, (period(q.To-1)-c)/width+1)}
+	for _, c := range slices.Sorted(maps.Keys(size)) {
+		k := analytics.Cohort{Start: c, Size: size[c], Active: make([]int64, (period(q.To-1)-c)/width+1)}
 		for b, people := range active[c] {
 			k.Active[(b-c)/width] = int64(len(people))
 		}
-		k.Size = k.Active[0]
 		out = append(out, k)
 	}
 	return out

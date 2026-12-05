@@ -13651,7 +13651,7 @@ export interface components {
         };
         SiteUser: {
             browser: string;
-            /** @description How they first came in the range */
+            /** @description How they first came, with first_seen */
             channel: string;
             city: string;
             country: string;

@@ -21,8 +21,8 @@ func personColumn(daily bool) string {
 }
 
 // Users implements analytics.Store (ADR 0122): the people seen in q's
-// range, the most sessions first. A second query reads when the listed
-// people were first seen before the range, in the raw events kept.
+// range, the most sessions first. A second query reads when and how the
+// listed people first came, in all the raw events kept, unfiltered.
 func (s *Store) Users(ctx context.Context, q analytics.UsersQuery) ([]analytics.User, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -35,12 +35,18 @@ func (s *Store) Users(ctx context.Context, q analytics.UsersQuery) ([]analytics.
 	}
 	col := personColumn(q.Daily)
 	var p params
-	// Sessions are the ones that began in the range (their entry page
-	// view): a count, where distinct session IDs would hash them all. The
-	// last place and device come in one arg_max.
-	rows, err := s.db.QueryContext(ctx, `SELECT id, f, l, n, v, ch, x.country, x.city, x.browser, x.os, x.device FROM (
-    SELECT `+col+` AS id, epoch_ms(min(ts)) AS f, epoch_ms(max(ts)) AS l, count(*) FILTER (WHERE entry) AS n,
-           count(*) FILTER (WHERE kind = `+strconv.Itoa(int(analytics.KindPageview))+`) AS v, arg_min(channel, ts) AS ch,
+	// Sessions are the ones that began in the range. Unfiltered, each has
+	// one entry page view to count, where distinct session IDs would hash
+	// them all; a filter can leave a session's entry out, so it counts the
+	// distinct sessions of the events left. The last place and device come
+	// in one arg_max.
+	sessions := "count(*) FILTER (WHERE entry)"
+	if len(q.Filters) > 0 {
+		sessions = "count(DISTINCT session_id) FILTER (WHERE session_start >= " + p.add(time.UnixMilli(q.From).UTC()) + ")"
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id, f, ch, l, n, v, x.country, x.city, x.browser, x.os, x.device FROM (
+    SELECT `+col+` AS id, epoch_ms(min(ts)) AS f, arg_min(channel, ts) AS ch, epoch_ms(max(ts)) AS l, `+sessions+` AS n,
+           count(*) FILTER (WHERE kind = `+strconv.Itoa(int(analytics.KindPageview))+`) AS v,
            arg_max({'country': country, 'city': city, 'browser': browser, 'os': os, 'device': device}, ts) AS x
     FROM events WHERE `+where(&p, q.Query, q.From, q.To)+` AND `+col+` <> 0
     GROUP BY 1 ORDER BY n DESC, l DESC, id LIMIT `+strconv.Itoa(limit)+`
@@ -53,8 +59,8 @@ func (s *Store) Users(ctx context.Context, q analytics.UsersQuery) ([]analytics.
 	for rows.Next() {
 		var id uint64
 		var u analytics.User
-		if err := rows.Scan(&id, &u.FirstSeen, &u.LastSeen, &u.Sessions, &u.Pageviews,
-			&u.Channel, &u.Country, &u.City, &u.Browser, &u.OS, &u.Device); err != nil {
+		if err := rows.Scan(&id, &u.FirstSeen, &u.Channel, &u.LastSeen, &u.Sessions, &u.Pageviews,
+			&u.Country, &u.City, &u.Browser, &u.OS, &u.Device); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -65,22 +71,30 @@ func (s *Store) Users(ctx context.Context, q analytics.UsersQuery) ([]analytics.
 	if err := finish(rows); err != nil {
 		return nil, err
 	}
-	if q.Daily || len(out) == 0 {
+	if len(out) == 0 {
 		return out, nil
 	}
-	return out, s.firstSeen(ctx, q.Site, q.From, index, out)
+	// Unfiltered, the range's first events are already read: only the
+	// days before it are left. A filter can leave the first ones out, so
+	// it reads up to the range's end.
+	before := q.From
+	if len(q.Filters) > 0 {
+		before = q.To
+	}
+	return out, s.firstSeen(ctx, col, q.Site, before, index, out)
 }
 
-// firstSeen moves each listed person's FirstSeen back to their first
-// event before from, when there is one.
-func (s *Store) firstSeen(ctx context.Context, site, from int64, index map[uint64]int, out []analytics.User) error {
+// firstSeen moves each listed person's FirstSeen and Channel to their
+// first event before before, whatever the filters, when it is earlier:
+// the same person shows the same first visit in every view.
+func (s *Store) firstSeen(ctx context.Context, col string, site, before int64, index map[uint64]int, out []analytics.User) error {
 	var p params
 	in := make([]string, 0, len(index))
 	for id := range index {
 		in = append(in, p.addU64(id))
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT person_id, epoch_ms(min(ts)) FROM events
-WHERE site_id = `+p.add(uint32(site))+` AND ts < `+p.add(time.UnixMilli(from).UTC())+` AND person_id IN (`+strings.Join(in, ", ")+`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+col+`, epoch_ms(min(ts)), arg_min(channel, ts) FROM events
+WHERE site_id = `+p.add(uint32(site))+` AND ts < `+p.add(time.UnixMilli(before).UTC())+` AND `+col+` IN (`+strings.Join(in, ", ")+`)
 GROUP BY 1`, p...)
 	if err != nil {
 		return err
@@ -89,11 +103,12 @@ GROUP BY 1`, p...)
 	for rows.Next() {
 		var id uint64
 		var first int64
-		if err := rows.Scan(&id, &first); err != nil {
+		var channel string
+		if err := rows.Scan(&id, &first, &channel); err != nil {
 			return err
 		}
-		if i, ok := index[id]; ok {
-			out[i].FirstSeen = first
+		if i, ok := index[id]; ok && first < out[i].FirstSeen {
+			out[i].FirstSeen, out[i].Channel = first, channel
 		}
 	}
 	return rows.Err()
@@ -107,7 +122,7 @@ func (s *Store) User(ctx context.Context, q analytics.UserQuery) ([]int64, error
 	if q.To <= q.From {
 		return nil, badQuery("the range is empty: from %d is not before to %d", q.From, q.To)
 	}
-	if (q.To-q.From)/86_400_000 > analytics.MaxActiveDays {
+	if q.To-q.From > analytics.MaxActiveDays*86_400_000 {
 		return nil, badQuery("at most %d days", analytics.MaxActiveDays)
 	}
 	id, err := strconv.ParseUint(q.ID, 16, 64)
@@ -146,7 +161,8 @@ var retentionWidths = map[analytics.Bucket]struct {
 // Retention implements analytics.Store (ADR 0122): q's cohorts, oldest
 // first. A person's cohort is the period of their first event in the raw
 // events kept, unfiltered, so a person first seen before the range is in
-// none; q's filters narrow which of their periods count as active.
+// none, and a cohort's size is all of its people; q's filters narrow
+// which of their periods count as active.
 func (s *Store) Retention(ctx context.Context, q analytics.RetentionQuery) ([]analytics.Cohort, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -157,7 +173,7 @@ func (s *Store) Retention(ctx context.Context, q analytics.RetentionQuery) ([]an
 	if !ok {
 		return nil, badQuery("unknown bucket %q; use day or week", q.Bucket)
 	}
-	if (q.To-q.From+w.ms-1)/w.ms > analytics.MaxCohorts {
+	if analytics.Periods(q.From, q.To, q.Bucket) > analytics.MaxCohorts {
 		return nil, badQuery("at most %d %ss; use a shorter range or week", analytics.MaxCohorts, q.Bucket)
 	}
 	var p params
@@ -169,8 +185,11 @@ func (s *Store) Retention(ctx context.Context, q analytics.RetentionQuery) ([]an
 ), act AS (
     SELECT DISTINCT person_id, time_bucket(`+w.sql+`, ts) AS b FROM events WHERE `+where(&p, q.Query, q.From, q.To)+` AND person_id <> 0
 )
-SELECT epoch_ms(time_bucket(`+w.sql+`, f)) AS c, epoch_ms(b), count(*) FROM firsts JOIN act USING (person_id)
-WHERE b >= time_bucket(`+w.sql+`, f) GROUP BY 1, 2 ORDER BY 1, 2`, p...)
+SELECT epoch_ms(time_bucket(`+w.sql+`, f)) AS c, -1::BIGINT, count(*) FROM firsts GROUP BY 1
+UNION ALL
+SELECT epoch_ms(time_bucket(`+w.sql+`, f)), epoch_ms(b), count(*) FROM firsts JOIN act USING (person_id)
+WHERE b >= time_bucket(`+w.sql+`, f) GROUP BY 1, 2
+ORDER BY 1, 2`, p...)
 	if err != nil {
 		return nil, err
 	}
@@ -181,8 +200,9 @@ WHERE b >= time_bucket(`+w.sql+`, f) GROUP BY 1, 2 ORDER BY 1, 2`, p...)
 			_ = rows.Close()
 			return nil, err
 		}
-		if len(out) == 0 || out[len(out)-1].Start != c {
-			out = append(out, analytics.Cohort{Start: c})
+		if b < 0 { // the cohort's size, before its periods
+			out = append(out, analytics.Cohort{Start: c, Size: n})
+			continue
 		}
 		k := &out[len(out)-1]
 		i := int((b - c) / w.ms)
@@ -199,7 +219,6 @@ WHERE b >= time_bucket(`+w.sql+`, f) GROUP BY 1, 2 ORDER BY 1, 2`, p...)
 		for n := int((last-out[i].Start)/w.ms) + 1; len(out[i].Active) < n; {
 			out[i].Active = append(out[i].Active, 0)
 		}
-		out[i].Size = out[i].Active[0]
 	}
 	return out, nil
 }

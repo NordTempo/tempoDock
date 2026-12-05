@@ -21,11 +21,17 @@ func TestSiteUsersAndRetention(t *testing.T) {
 	r, _ := analyticsRoute(h, "shop.example.com")
 	var site, svc, rel int64
 	_, _ = fmt.Sscanf(r.Tag, "%d.%d.%d", &site, &svc, &rel)
-	ms := now().UnixMilli() - 60_000
+	// Today's visitors are the current UTC day's: the visits sit at its
+	// start, and a run that would cross midnight is skipped.
+	day := now().Truncate(24 * time.Hour)
+	if day.Add(24*time.Hour).Sub(now()) < time.Minute {
+		t.Skip("too close to midnight UTC for today's visitors")
+	}
+	ms := day.UnixMilli()
 	ev := func(v, person, off int64) []byte {
 		return fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"rl":%d,"k":1,"p":"/","v":%d,"pn":%d}`, ms+off, site, svc, rel, v, person)
 	}
-	h.rt.AppendSpool(ev(1, 7, 0), ev(3, 7, 5_000), ev(2, 8, 10_000))
+	h.rt.AppendSpool(ev(1, 7, 0), ev(3, 7, 1), ev(2, 8, 2))
 	q := StatsQuery{From: now().Add(-72 * time.Hour).UnixMilli(), To: now().Add(time.Hour).UnixMilli()}
 	var users apitypes.SiteUsers
 	eventually(t, "the store to have the visits", func() bool {

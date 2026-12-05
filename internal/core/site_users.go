@@ -88,7 +88,10 @@ func (c *Core) SiteUser(ctx context.Context, a Actor, project, name, id string, 
 		return apitypes.SiteUserDays{}, err
 	}
 	if remember {
-		query.From = max(query.From, query.To-analytics.MaxActiveDays*24*time.Hour.Milliseconds())
+		// The last MaxActiveDays UTC dates, the one with To's last
+		// moment included.
+		first := analytics.PeriodStart(query.To-1, analytics.BucketDay) - (analytics.MaxActiveDays-1)*24*time.Hour.Milliseconds()
+		query.From = max(query.From, first)
 	} else {
 		query.From, query.To = today()
 	}
@@ -117,20 +120,20 @@ func (c *Core) SiteRetention(ctx context.Context, a Actor, project, name string,
 	if err != nil {
 		return apitypes.SiteRetention{}, err
 	}
-	day := 24 * time.Hour.Milliseconds()
-	periods := func(width int64) int64 { return (query.To - query.From + width - 1) / width }
+	// Periods count the UTC days or weeks the range touches, partial
+	// ones included, as the store groups them.
+	periods := func(b string) int64 { return analytics.Periods(query.From, query.To, analytics.Bucket(b)) }
 	switch bucket {
 	case "":
 		bucket = "day"
-		if periods(day) > analytics.MaxCohorts {
+		if periods(bucket) > analytics.MaxCohorts {
 			bucket = "week"
 		}
 	case "day", "week":
 	default:
 		return apitypes.SiteRetention{}, invalid("unknown bucket %q; use day or week", bucket)
 	}
-	width := map[string]int64{"day": day, "week": 7 * day}[bucket]
-	if periods(width) > analytics.MaxCohorts {
+	if periods(bucket) > analytics.MaxCohorts {
 		return apitypes.SiteRetention{}, invalid("retention shows at most %d %ss; pick a shorter range", analytics.MaxCohorts, bucket)
 	}
 	out := apitypes.SiteRetention{Site: s.site.Name, From: query.From, To: query.To, Bucket: bucket, Cohorts: []apitypes.SiteCohort{}}

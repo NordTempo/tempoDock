@@ -64,7 +64,8 @@ func (c *Collector) SetAnalytics(_ context.Context, cfg node.AnalyticsConfig) er
 		now = c.Now
 	}
 	// Salts first: without them nothing is counted, while a rules error
-	// only keeps the old rules.
+	// only keeps the old rules. Core sends no yearly salts with no rules
+	// (ADR 0122), so kept rules never remember visitors.
 	if err := c.Salts.Set(cfg.Salts, cfg.YearSalts, now()); err != nil {
 		return err
 	}

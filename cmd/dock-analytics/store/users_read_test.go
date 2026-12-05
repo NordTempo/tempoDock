@@ -63,6 +63,23 @@ func TestUsersAndRetention(t *testing.T) {
 	if err != nil || len(byWeek) != 1 || byWeek[0].Start != day0.UnixMilli() || !slices.Equal(byWeek[0].Active, []int64{2, 1}) {
 		t.Errorf("by week %+v (%v), want a and c, a back in week 2", byWeek, err)
 	}
+	// A page filter keeps a session whose entry it leaves out, the first
+	// visit, and every cohort's size.
+	pricing := q
+	pricing.Filters = []analytics.Filter{{Dimension: analytics.DimPage, Op: analytics.OpIs, Value: "/pricing"}}
+	if f, err := s.Users(ctx, analytics.UsersQuery{Query: pricing}); err != nil || len(f) != 1 || f[0].Sessions != 1 ||
+		f[0].FirstSeen != day0.Add(time.Hour).UnixMilli() {
+		t.Errorf("users on /pricing %+v (%v), want a with one session", f, err)
+	}
+	if f, err := s.Retention(ctx, analytics.RetentionQuery{Query: pricing, Bucket: analytics.BucketDay}); err != nil || len(f) != 2 ||
+		f[1].Size != 1 || f[1].Active[0] != 0 {
+		t.Errorf("retention on /pricing %+v (%v), want c's cohort of 1, not active on /pricing", f, err)
+	}
+	// Sixteen days from noon touch 17 UTC days.
+	noon := analytics.Query{Site: 1, From: day0.Add(12 * time.Hour).UnixMilli(), To: day0.Add(16*day + 12*time.Hour).UnixMilli()}
+	if _, err := s.Retention(ctx, analytics.RetentionQuery{Query: noon, Bucket: analytics.BucketDay}); err == nil {
+		t.Error("17 days of cohorts were read")
+	}
 	q.To = day0.Add(30 * day).UnixMilli()
 	if _, err := s.Retention(ctx, analytics.RetentionQuery{Query: q, Bucket: analytics.BucketDay}); err == nil {
 		t.Error("30 day cohorts were read")

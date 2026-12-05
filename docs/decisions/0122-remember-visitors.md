@@ -28,20 +28,26 @@ salt for this UTC year and the next, seals them in
 with the daily salts (`year_salts` on the wire, no protocol bump: an
 older server ignores it and sends no people). Older years' salts are
 deleted, so a person can't be followed across 1 January, and an
-event's year is its own UTC time's, so servers agree.
+event's year is its own UTC time's, so servers agree. Yearly salts go
+out only with the sites' rules: when the rules can't be read, a server
+keeps its old ones but gets no yearly salts, so it never remembers
+visitors for a site that may just have turned it off. A failure to make
+a yearly salt is logged and never holds up the daily salts.
 
 **The store keeps a `person_id` column** (UBIGINT, default 0), added in
 place. `/v1/users` groups the range's events by it (or by `visitor_id`
-for a site that doesn't remember, `daily`): sessions, page views, the
-first channel and the last place and device, the most sessions first,
-at most 200; a second query moves each listed person's first seen back
-to their first event before the range, as far as raw events go.
-`/v1/user` lists the UTC days one person was seen on (at most 90).
-`/v1/retention` puts each person in the day or week (Monday) of their
-first event in the raw events kept, unfiltered, and counts the distinct
-people of each cohort seen in it and each later period of the range,
-at most 16 periods; filters narrow which events count as being seen.
-People first seen before the range belong to no cohort.
+for a site that doesn't remember, `daily`): the sessions that began in
+the range (their entry page views; distinct session IDs when a filter
+can leave entries out), page views, and the last place and device, the
+most sessions first, at most 200. First seen and its channel are the
+person's first event in the raw events kept, whatever the filters, so a
+person shows the same first visit in every view. `/v1/user` lists the
+UTC days one person was seen on (at most 90). `/v1/retention` puts each
+person in the day or week (Monday) of their first event in the raw
+events kept, unfiltered; a cohort's size is all of its people, and its
+periods count those seen in them, filters narrowing which events count.
+At most 16 periods, partial ones at the range's ends included. People
+first seen before the range belong to no cohort.
 
 **Without the setting.** Users lists today's daily visitors, and
 Retention has no cohorts and says what to turn on. Both read with

@@ -160,7 +160,7 @@ function Profile({
   daily: boolean;
 }) {
   const end = Math.floor((to - 1) / day) * day + day;
-  const { data } = useQuery({
+  const { data, error } = useQuery({
     ...siteUserQuery(project, site, u.id, custom(end - 35 * day, end)),
     enabled: !daily,
   });
@@ -191,18 +191,26 @@ function Profile({
       {!daily && (
         <>
           <span className="mt-2 text-xs text-mut">Days seen, last 5 weeks</span>
-          <div className="grid max-w-56 grid-cols-7 gap-0.5">
-            {Array.from({ length: 35 }, (_, i) => {
-              const d = end - (35 - i) * day;
-              return (
-                <i
-                  key={d}
-                  title={new Date(d).toISOString().slice(0, 10)}
-                  className={`block h-3 rounded-xs ${active.has(d) ? "bg-info" : "bg-soft"}`}
-                />
-              );
-            })}
-          </div>
+          {error ? (
+            <p className="text-warn-text">Couldn't read their days.</p>
+          ) : !data ? (
+            <p className="text-mut">Loading…</p>
+          ) : !data.store_online ? (
+            <p className="text-warn-text">{data.store_error}</p>
+          ) : (
+            <div className="grid max-w-56 grid-cols-7 gap-0.5">
+              {Array.from({ length: 35 }, (_, i) => {
+                const d = end - (35 - i) * day;
+                return (
+                  <i
+                    key={d}
+                    title={new Date(d).toISOString().slice(0, 10)}
+                    className={`block h-3 rounded-xs ${active.has(d) ? "bg-info" : "bg-soft"}`}
+                  />
+                );
+              })}
+            </div>
+          )}
         </>
       )}
     </Panel>

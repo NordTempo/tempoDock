@@ -24,10 +24,9 @@ type UsersQuery struct {
 }
 
 // User is one person in a range: the sessions that began in it and their
-// page views in it,
-// when they were first seen (in the store's raw events, so up to the
-// event retention before the range) and last seen, and where and on what
-// they were last.
+// page views in it, when and how they first came (in all the raw events
+// kept, whatever the filters), when they were last seen, and where and on
+// what they were last.
 type User struct {
 	// ID is the person's (or daily visitor's) hash as 16 hex digits.
 	ID        string `json:"id"`
@@ -35,7 +34,7 @@ type User struct {
 	LastSeen  int64  `json:"last_seen"`
 	Sessions  int64  `json:"sessions"`
 	Pageviews int64  `json:"pageviews"`
-	// Channel is how they first came in the range.
+	// Channel is how they first came, with FirstSeen.
 	Channel string `json:"channel"`
 	Country string `json:"country"`
 	City    string `json:"city"`
@@ -74,9 +73,20 @@ func PeriodStart(t int64, b Bucket) int64 {
 	return t - (t%day+day)%day
 }
 
+// Periods is how many periods of bucket b (day or week) the range
+// [from, to) touches, partial ones at either end included.
+func Periods(from, to int64, b Bucket) int64 {
+	width := int64(86_400_000)
+	if b == BucketWeek {
+		width *= 7
+	}
+	return (PeriodStart(to-1, b)-PeriodStart(from, b))/width + 1
+}
+
 // Cohort is the people first seen in the period starting at Start, and
 // how many of them were seen in that period and each one after up to the
-// range's end, in order: Active[0] is Size.
+// range's end, in order. Size is all of them; Active[0] is Size unless
+// filters leave some of their first period out.
 type Cohort struct {
 	Start  int64   `json:"start"`
 	Size   int64   `json:"size"`

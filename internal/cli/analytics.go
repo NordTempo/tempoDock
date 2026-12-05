@@ -834,7 +834,7 @@ func newAnalyticsRetentionCmd(g *globals) *cobra.Command {
 the share of them seen again in each one after: at most 16 periods.
 Needs Remember visitors on (dock analytics site set --remember-visitors
 on), and counts people from when it was turned on.`,
-		Example: `  dock analytics retention shop.example.com --range 14d
+		Example: `  dock analytics retention shop.example.com --range 7d
   dock analytics retention shop.example.com --range 90d --bucket week`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

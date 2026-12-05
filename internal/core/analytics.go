@@ -368,29 +368,11 @@ func (c *Core) rotateSalts(ctx context.Context, t time.Time) {
 			return
 		}
 	}
-	// This year's and next year's salts for person IDs (ADR 0122), made
-	// once each; next year's is there before the year turns.
-	year := int64(t.UTC().Year())
-	for _, y := range []int64{year, year + 1} {
-		salt := make([]byte, ingest.SaltBytes)
-		_, _ = rand.Read(salt)
-		sealed, err := c.box.Seal(salt, yearSaltAAD(y))
-		if err == nil {
-			err = c.store.AddAnalyticsYearSalt(ctx, store.AddAnalyticsYearSaltParams{Year: y, Salt: sealed})
-		}
-		if err != nil {
-			c.log.Error("analytics: make a yearly salt", "err", err)
-			return
-		}
-	}
 	if err := c.store.DeleteAnalyticsSaltsBefore(ctx, today); err != nil {
 		c.log.Error("analytics: delete old salts", "err", err)
 		return
 	}
-	if err := c.store.DeleteAnalyticsYearSaltsBefore(ctx, year); err != nil {
-		c.log.Error("analytics: delete old yearly salts", "err", err)
-		return
-	}
+	c.rotateYearSalts(ctx, t)
 	c.analytics.mu.Lock()
 	c.analytics.saltDay = today
 	c.analytics.mu.Unlock()
@@ -409,6 +391,29 @@ func (c *Core) rotateSalts(ctx context.Context, t time.Time) {
 		if !s.Local && c.online(s.ID) {
 			c.pushSalts(s.ID)
 		}
+	}
+}
+
+// rotateYearSalts makes this year's and next year's salts for person IDs
+// (ADR 0122), once each, so next year's is there before the year turns,
+// and deletes older years'. A failure is logged and left for the next
+// day's rotation: it never holds up the daily salts, and a missing yearly
+// salt only means no person IDs.
+func (c *Core) rotateYearSalts(ctx context.Context, t time.Time) {
+	year := int64(t.UTC().Year())
+	for _, y := range []int64{year, year + 1} {
+		salt := make([]byte, ingest.SaltBytes)
+		_, _ = rand.Read(salt)
+		sealed, err := c.box.Seal(salt, yearSaltAAD(y))
+		if err == nil {
+			err = c.store.AddAnalyticsYearSalt(ctx, store.AddAnalyticsYearSaltParams{Year: y, Salt: sealed})
+		}
+		if err != nil {
+			c.log.Error("analytics: make a yearly salt", "err", err)
+		}
+	}
+	if err := c.store.DeleteAnalyticsYearSaltsBefore(ctx, year); err != nil {
+		c.log.Error("analytics: delete old yearly salts", "err", err)
 	}
 }
 
@@ -457,8 +462,10 @@ func (c *Core) pushLock(serverID int64) *sync.Mutex {
 // analyticsConfig is what every server's ingest gets: the salts of today
 // and later, and each live site's excluded paths, ignored addresses,
 // whether it collects errors and Web Vitals, and how it records replays.
-// When only the rules can't be read it returns the salts, Sites nil, and
-// the error.
+// When only the rules can't be read it returns the daily salts, Sites
+// and YearSalts nil, and the error: a server keeps its rules but drops its
+// yearly salts, so it never remembers visitors on rules it can't confirm
+// (a site may just have turned Remember visitors off).
 func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error) {
 	rows, err := c.store.ListAnalyticsSalts(ctx, ingest.Day(now()))
 	if err != nil {
@@ -478,12 +485,6 @@ func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error
 	if err != nil {
 		return cfg, err
 	}
-	cfg.YearSalts = make(map[int][]byte, len(years))
-	for _, r := range years {
-		if salt, err := c.box.Open(r.Salt, yearSaltAAD(r.Year)); err == nil {
-			cfg.YearSalts[int(r.Year)] = salt
-		}
-	}
 	sites, err := c.store.ListLiveSites(ctx)
 	if err != nil {
 		return cfg, err
@@ -491,6 +492,12 @@ func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error
 	defaults, err := c.siteDefaults(ctx)
 	if err != nil {
 		return cfg, err
+	}
+	cfg.YearSalts = make(map[int][]byte, len(years))
+	for _, r := range years {
+		if salt, err := c.box.Open(r.Salt, yearSaltAAD(r.Year)); err == nil {
+			cfg.YearSalts[int(r.Year)] = salt
+		}
 	}
 	cfg.Sites = map[int64]node.SiteRules{}
 	for _, s := range sites {

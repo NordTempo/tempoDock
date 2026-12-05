@@ -671,8 +671,9 @@ export const topics: Record<TopicId, Topic> = {
         what: "Know returning visitors for the year",
         cli: "dock analytics site set shop --remember-visitors on",
       },
+      { what: "The people who came", cli: "dock analytics users shop" },
       {
-        what: "Who came, and who came back",
+        what: "How many new visitors came back",
         cli: "dock analytics retention shop",
       },
       { what: "Watch a visitor's session", cli: "dock analytics replays shop" },

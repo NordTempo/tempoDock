@@ -3,6 +3,7 @@ import { ErrorBlock } from "../../ui/ErrorBlock";
 import { Panel } from "../../ui/kit";
 import { type Filter, type StatsRange, siteRetentionQuery } from "./data";
 import { count } from "./parts";
+import { bounds } from "./ranges";
 import { NeedsRemember } from "./UsersView";
 
 // A site's retention (ADR 0122): the people first seen in each day or
@@ -29,10 +30,46 @@ export function RetentionView({
   bucket?: "day" | "week";
   onBucket: (b: "day" | "week") => void;
 }) {
+  // Days fit while the range touches at most 16 UTC days, partial ones
+  // included, as the API counts them; past that Days isn't asked for.
+  const [from, to] = bounds(range);
+  const fitsDays =
+    Math.floor((to - 1) / day) - Math.floor(from / day) < maxPeriods;
+  const asked = bucket === "day" && !fitsDays ? undefined : bucket;
   const { data, error, refetch } = useQuery(
-    siteRetentionQuery(project, site, range, filters, bucket),
+    siteRetentionQuery(project, site, range, filters, asked),
   );
-  if (error) return <ErrorBlock error={error} onRetry={() => refetch()} />;
+  const shown = data?.bucket ?? asked;
+  const controls = (
+    <div className="flex items-center gap-3">
+      <h2 className="font-semibold">Who comes back</h2>
+      <span className="seg ml-auto">
+        {(["day", "week"] as const).map((b) => (
+          <button
+            key={b}
+            type="button"
+            aria-pressed={shown === b}
+            disabled={b === "day" && !fitsDays}
+            title={
+              b === "day" && !fitsDays
+                ? `Days need a range of ${maxPeriods} days or less`
+                : undefined
+            }
+            onClick={() => onBucket(b)}
+          >
+            {b === "day" ? "Days" : "Weeks"}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+  if (error)
+    return (
+      <div className="flex flex-col gap-3">
+        {controls}
+        <ErrorBlock error={error} onRetry={() => refetch()} />
+      </div>
+    );
   if (!data) return <p className="text-mut">Loading…</p>;
   if (!data.remembers)
     return (
@@ -47,31 +84,10 @@ export function RetentionView({
   // Each column's offset from the cohort's own period: 0, 1, 2...
   const offsets = Array.from({ length: periods }, (_, i) => i);
   const word = data.bucket === "week" ? "Week" : "Day";
-  const fitsDays = (data.to - data.from) / day <= maxPeriods;
   return (
     <div className="flex flex-col gap-3">
       {data.notice && <p className="text-xs text-mut">{data.notice}</p>}
-      <div className="flex items-center gap-3">
-        <h2 className="font-semibold">Who comes back</h2>
-        <span className="seg ml-auto">
-          {(["day", "week"] as const).map((b) => (
-            <button
-              key={b}
-              type="button"
-              aria-pressed={data.bucket === b}
-              disabled={b === "day" && !fitsDays}
-              title={
-                b === "day" && !fitsDays
-                  ? `Days need a range of ${maxPeriods} days or less`
-                  : undefined
-              }
-              onClick={() => onBucket(b)}
-            >
-              {b === "day" ? "Days" : "Weeks"}
-            </button>
-          ))}
-        </span>
-      </div>
+      {controls}
       <Panel className="overflow-x-auto">
         <table className="tabular-nums">
           <thead>

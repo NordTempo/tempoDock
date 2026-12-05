@@ -20111,7 +20111,7 @@
             "type": "string"
           },
           "channel": {
-            "description": "How they first came in the range",
+            "description": "How they first came, with first_seen",
             "type": "string"
           },
           "city": {
