@@ -314,13 +314,17 @@ func (s *Store) Journeys(ctx context.Context, q analytics.JourneysQuery) ([]anal
 		// Any of the session's events may match, its later ones too.
 		matched = " AND session_id IN (SELECT session_id FROM events WHERE " + where(&p, q.Query, q.From, tailMs) + ")"
 	}
+	// A page view of the page before it (a reload, or a link to the same
+	// page) is no step: of twice the steps' first page views, those that
+	// repeat the one before are left out, then the steps taken.
 	rows, err := s.db.QueryContext(ctx, `WITH s AS (
-    SELECT arg_min(path, ts, `+strconv.Itoa(q.Steps)+`) AS pages FROM events
+    SELECT arg_min(path, ts, `+strconv.Itoa(2*q.Steps)+`) AS seen FROM events
     WHERE site_id = `+site+` AND ts >= `+lo+` AND ts < `+tail+` AND session_start >= `+lo+` AND session_start < `+hi+`
       AND kind = `+strconv.Itoa(int(analytics.KindPageview))+matched+`
     GROUP BY session_id
 )
-SELECT pages, count(*) FROM s GROUP BY pages ORDER BY 2 DESC, pages LIMIT `+strconv.Itoa(limit), p...)
+SELECT list_filter(seen, lambda x, i: i = 1 OR x <> seen[i - 1])[1:`+strconv.Itoa(q.Steps)+`] AS pages, count(*)
+FROM s GROUP BY pages ORDER BY 2 DESC, pages LIMIT `+strconv.Itoa(limit), p...)
 	if err != nil {
 		return nil, err
 	}

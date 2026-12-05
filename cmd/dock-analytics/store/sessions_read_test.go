@@ -158,11 +158,12 @@ func TestSessionWindowReadsLateEvents(t *testing.T) {
 }
 
 // TestJourneys counts the paths of the sessions' first pages: two took
-// / then /pricing, one / alone, one /blog then / then /pricing.
+// / then /pricing (one reloading / first, which is no step), one / alone,
+// one /blog then / then /pricing.
 func TestJourneys(t *testing.T) {
 	s := open(t)
 	write(t, s, "server-1", 1,
-		at(1, time.Hour, "/"), at(1, time.Hour+time.Minute, "/pricing"),
+		at(1, time.Hour, "/"), at(1, time.Hour+30*time.Second, "/"), at(1, time.Hour+time.Minute, "/pricing"),
 		at(2, 2*time.Hour, "/"), at(2, 2*time.Hour+time.Minute, "/pricing"), at(2, 2*time.Hour+2*time.Minute, "/docs"),
 		at(3, 3*time.Hour, "/"),
 		at(4, 4*time.Hour, "/blog"), at(4, 4*time.Hour+time.Minute, "/"), at(4, 4*time.Hour+2*time.Minute, "/pricing"),
