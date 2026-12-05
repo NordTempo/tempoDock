@@ -1352,4 +1352,19 @@ func TestForwardKeepsCrawlerRules(t *testing.T) {
 	if r := route(p.rt); r.Crawlers["ai-training"] != bots.Block || len(r.Analytics) == 0 {
 		t.Errorf("cp's route: crawlers %v, analytics %+v", r.Crawlers, r.Analytics)
 	}
+
+	// Changing the rules, or turning analytics off, reaches the forward.
+	slow := map[string]string{"ai-training": "slow"}
+	if _, err := p.c.UpdateSite(p.ctx, testSystem, "shop", site.Name, apitypes.UpdateSiteRequest{Settings: apitypes.SiteSettings{Crawlers: &slow}}); err != nil {
+		t.Fatal(err)
+	}
+	if r := route(lab); r.Crawlers["ai-training"] != bots.Slow {
+		t.Errorf("homelab's forward after the change: crawlers %v", r.Crawlers)
+	}
+	if err := p.c.DisableServiceAnalytics(p.ctx, testSystem, web); err != nil {
+		t.Fatal(err)
+	}
+	if r := route(lab); len(r.Crawlers) != 0 {
+		t.Errorf("homelab's forward with analytics off: crawlers %v", r.Crawlers)
+	}
 }

@@ -264,6 +264,29 @@ func addAnalyticsHost(r *node.Route, hostname, tag string, script bool) {
 	r.Analytics = append(r.Analytics, node.AnalyticsHosts{Hostnames: []string{hostname}, Tag: tag, Script: script})
 }
 
+// applySiteRoutes applies the routes a change to sites touches: those of
+// the servers in on, where the services run, and of every server that
+// forwards one of services since it moved away, as forwards carry their
+// service's crawler rules. A server that fails keeps its routes until its
+// next change, and says so in the log.
+func (c *Core) applySiteRoutes(ctx context.Context, on []int64, services ...int64) {
+	servers := slices.Clone(on)
+	for _, id := range services {
+		fwd, err := c.store.ListServiceForwardServers(ctx, id)
+		if err != nil {
+			c.log.Error("list the servers forwarding a service", "service", id, "err", err)
+			continue
+		}
+		servers = append(servers, fwd...)
+	}
+	slices.Sort(servers)
+	for _, srv := range slices.Compact(servers) {
+		if err := c.applyRoutes(ctx, srv); err != nil {
+			c.log.Error("apply routes after changing sites", "server", srv, "err", err)
+		}
+	}
+}
+
 // applyAllRoutes applies the routes of every online server, for a change
 // that touches all of them (tracing on or off). A server that fails keeps
 // its routes until its next change, and says so in the log.

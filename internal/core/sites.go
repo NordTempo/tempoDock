@@ -522,9 +522,7 @@ func (c *Core) EnableServiceAnalytics(ctx context.Context, a Actor, ref ServiceR
 	}
 	// Every time, so turning it on again repairs routes an earlier call
 	// failed to apply; routes that don't change reload nothing.
-	if err := c.applyRoutes(ctx, ss.env.ServerID); err != nil {
-		c.log.Error("apply routes after turning analytics on", "service", ss.String(), "err", err)
-	}
+	c.applySiteRoutes(ctx, []int64{ss.env.ServerID}, ss.svc.ID)
 	return c.GetSite(ctx, a, ss.project.Name, site.Name)
 }
 
@@ -548,9 +546,7 @@ func (c *Core) DisableServiceAnalytics(ctx context.Context, a Actor, ref Service
 		return err
 	}
 	c.analyticsSitesChanged(ctx)
-	if err := c.applyRoutes(ctx, ss.env.ServerID); err != nil {
-		c.log.Error("apply routes after turning analytics off", "service", ss.String(), "err", err)
-	}
+	c.applySiteRoutes(ctx, []int64{ss.env.ServerID}, ss.svc.ID)
 	c.audit(ctx, a, "analytics.disable", &ss.project, &ss.env, ss.String(), "analytics off for "+ss.svc.Name+" (site "+site.Name+")")
 	return nil
 }
@@ -621,14 +617,11 @@ func (c *Core) MoveSite(ctx context.Context, a Actor, project, name string, req 
 		return apitypes.Site{}, err
 	}
 	c.analyticsSitesChanged(ctx)
-	for _, srv := range []int64{s.env.ServerID, ts.env.ServerID} {
-		if err := c.applyRoutes(ctx, srv); err != nil {
-			c.log.Error("apply routes after moving a site", "site", newName, "err", err)
-		}
-		if ts.env.ServerID == s.env.ServerID {
-			break
-		}
+	moved := []int64{ts.svc.ID}
+	if s.site.ServiceID != nil {
+		moved = append(moved, *s.site.ServiceID)
 	}
+	c.applySiteRoutes(ctx, []int64{s.env.ServerID, ts.env.ServerID}, moved...)
 	c.audit(ctx, a, "analytics.site_move", &ts.project, &ts.env, "site "+newName, "moved site "+s.site.Name+" from "+from+" to "+ts.String())
 	return c.GetSite(ctx, a, ts.project.Name, newName)
 }
@@ -809,15 +802,12 @@ func (c *Core) UpdateSite(ctx context.Context, a Actor, project, name string, re
 		return apitypes.Site{}, err
 	}
 	c.analyticsSitesChanged(ctx)
-	switch {
-	case req.Settings.Crawlers != nil || slices.Contains(req.Reset, "crawlers"):
-		// Servers that forward the service since it moved away apply
-		// its crawler rules too.
-		c.applyAllRoutes(ctx)
-	case touchesRoutes(req.Settings, req.Reset):
-		if err := c.applyRoutes(ctx, s.env.ServerID); err != nil {
-			c.log.Error("apply routes after changing a site's script", "site", newName, "err", err)
+	if touchesRoutes(req.Settings, req.Reset) {
+		var svc []int64
+		if s.site.ServiceID != nil {
+			svc = append(svc, *s.site.ServiceID)
 		}
+		c.applySiteRoutes(ctx, []int64{s.env.ServerID}, svc...)
 	}
 	c.audit(ctx, a, "analytics.site", &s.project, &s.env, "site "+newName, "changed site "+newName)
 	return c.GetSite(ctx, a, project, newName)
