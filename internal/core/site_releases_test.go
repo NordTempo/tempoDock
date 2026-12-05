@@ -74,6 +74,29 @@ func TestSiteReleases(t *testing.T) {
 	if len(stats.Outages) != 1 || !stats.Outages[0].From.Equal(down) || stats.Outages[0].To == nil || !stats.Outages[0].To.Equal(down.Add(6*time.Minute)) {
 		t.Errorf("outages %+v, want the six minutes down", stats.Outages)
 	}
+	// A second check down since before 100 newer downs of the first: the
+	// bands keep 100, the one that lasts among them.
+	other, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: "https://shop.example.com/health"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lasting := t0.Add(-20 * time.Hour).Truncate(time.Second)
+	if _, err := h.store.DB.ExecContext(h.ctx, "INSERT INTO uptime_events (check_id, kind, started_at) VALUES (?, 'down', ?)", other.ID, lasting); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 100 {
+		at := t0.Add(-10*time.Hour + time.Duration(i)*time.Minute).Truncate(time.Second)
+		if _, err := h.store.DB.ExecContext(h.ctx, "INSERT INTO uptime_events (check_id, kind, started_at, ended_at) VALUES (?, 'down', ?, ?)",
+			check.ID, at, at.Add(30*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if stats, err = h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", StatsQuery{Range: "24h"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(stats.Outages) != 100 || !stats.Outages[0].From.Equal(lasting) || stats.Outages[0].To != nil {
+		t.Errorf("%d outages %+v; want 100, the lasting one first", len(stats.Outages), stats.Outages)
+	}
 }
 
 // TestReleaseVerdict weighs changes: past chance and big enough, one

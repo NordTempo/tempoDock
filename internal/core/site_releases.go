@@ -188,8 +188,9 @@ func proportionZ(x1, n1, x2, n2 int64) (z, diff float64) {
 }
 
 // siteOutages are the downs of the site's service's uptime checks that
-// overlap [from, to) (Unix ms), oldest first: the chart's bands, the
-// latest 100. A failed read only leaves the bands out, not the stats.
+// overlap [from, to) (Unix ms), oldest first: the chart's bands, at most
+// 100, every current one kept. A failed read only leaves the bands out,
+// not the stats.
 func (c *Core) siteOutages(ctx context.Context, site store.Site, from, to int64) []apitypes.SiteOutage {
 	out := []apitypes.SiteOutage{}
 	if site.ServiceID == nil {
@@ -201,8 +202,9 @@ func (c *Core) siteOutages(ctx context.Context, site store.Site, from, to int64)
 		c.log.Warn("reading a site's outages", "site", site.ID, "err", err)
 		return out
 	}
-	for _, d := range slices.Backward(downs) {
+	for _, d := range downs {
 		out = append(out, apitypes.SiteOutage{From: d.StartedAt, To: d.EndedAt})
 	}
+	slices.SortFunc(out, func(a, b apitypes.SiteOutage) int { return a.From.Compare(b.From) })
 	return out
 }

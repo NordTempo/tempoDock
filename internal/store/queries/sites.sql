@@ -219,9 +219,9 @@ ORDER BY releases.finished_at DESC
 LIMIT +sqlc.arg(max);
 
 -- ListSiteDowns returns the confirmed downs of a site's service's uptime
--- checks that overlap [from, to), newest first (so one that lasts is
--- never cut off): the chart's outage bands (ADR 0119). ended_at is null
--- while one lasts.
+-- checks that overlap [from, to): those that last first, then the
+-- newest, so the limit never cuts off a current one on any check. The
+-- chart's outage bands (ADR 0119); ended_at is null while one lasts.
 -- name: ListSiteDowns :many
 SELECT ev.started_at, ev.ended_at
 FROM uptime_checks AS c
@@ -229,5 +229,5 @@ JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind = 'down'
 WHERE c.service_id = +sqlc.arg(service_id)
   AND ev.started_at < +sqlc.arg(to_at)
   AND (ev.ended_at IS NULL OR ev.ended_at >= +sqlc.arg(from_at))
-ORDER BY ev.started_at DESC
+ORDER BY ev.ended_at IS NULL DESC, ev.started_at DESC
 LIMIT 100;
