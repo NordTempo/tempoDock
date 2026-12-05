@@ -27,6 +27,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/NordTempo/tempoDock/internal/access"
+	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/traffic"
 )
@@ -1065,6 +1066,77 @@ func TestIntegrationScriptInject(t *testing.T) {
 	}
 	if _, _, body := tc.get(t, tc.url("http", "admin.test", "/")); strings.Contains(body, "script") {
 		t.Errorf("admin.test / = %q, without the script", body)
+	}
+}
+
+// A route's crawler rules (ADR 0123): on Dock's Caddy a blocked bot gets
+// a 403 but its robots.txt, a browser goes through, and the access log
+// line says what was refused, which the traffic counter counts. A Caddy
+// without dock_crawl serves everyone.
+func TestIntegrationCrawlers(t *testing.T) {
+	bin, err := exec.LookPath("caddy")
+	if err != nil {
+		t.Skip("caddy binary not on PATH")
+	}
+	mods, err := exec.Command(bin, "list-modules").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	docks := strings.Contains(string(mods), crawlModule)
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	tc := startCaddyWith(t, func(o *Options) {
+		o.DisableTLS, o.TrafficAddr = true, conn.LocalAddr().String()
+	})
+	tc.applyRoutes(t, []node.Route{{Hostnames: []string{"shop.test"}, Upstream: backend(t, "app"), Traffic: true,
+		Crawlers: bots.Rules{"ai-training": bots.Block}}})
+	const gpt = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)"
+	status := func(path, ua string) int {
+		req, _ := http.NewRequest("GET", tc.url("http", "shop.test", path), nil)
+		req.Header.Set("User-Agent", ua)
+		resp, err := tc.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	want := http.StatusForbidden
+	if !docks {
+		want = http.StatusOK
+	}
+	if got := status("/", gpt); got != want {
+		t.Errorf("GPTBot / = %d, want %d (Dock's Caddy: %v)", got, want, docks)
+	}
+	if got := status("/robots.txt", gpt); got != http.StatusOK {
+		t.Errorf("GPTBot /robots.txt = %d", got)
+	}
+	if got := status("/", "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"); got != http.StatusOK {
+		t.Errorf("a browser = %d", got)
+	}
+	counter := traffic.NewCounter()
+	buf := make([]byte, 64<<10)
+	for i := range 3 {
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		n, _, err := conn.ReadFrom(buf)
+		if err != nil {
+			t.Fatalf("line %d: %v", i, err)
+		}
+		counter.Add(buf[:n])
+	}
+	got, _ := counter.DrainTraffic(context.Background())
+	if len(got) != 1 || len(got[0].Bots) != 1 {
+		t.Fatalf("counted %+v", got)
+	}
+	refused := uint64(0)
+	if docks {
+		refused = 1
+	}
+	if b := got[0].Bots[0]; b.ID != "gptbot" || b.Requests != 2 || b.Refused != refused {
+		t.Errorf("GPTBot counted %+v, want 2 requests, %d refused", b, refused)
 	}
 }
 

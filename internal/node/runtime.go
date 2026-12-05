@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 )
 
 // Runtime is everything the control plane needs from one server.
@@ -742,6 +744,9 @@ type BotCount struct {
 	ID       string
 	Requests uint64
 	Bytes    uint64
+	// Refused and Slowed are the requests crawler rules answered 403 and
+	// 429 (ADR 0123), among Requests.
+	Refused, Slowed uint64
 }
 
 // PathCount is how often one method and path was requested, how many of
@@ -1311,6 +1316,11 @@ type Route struct {
 	// don't have them already, the app's own winning (ADR 0107); HSTS
 	// only where visitors are on HTTPS. Redirect routes ignore it.
 	SecurityHeaders bool
+	// Crawlers are the route's site's crawler rules (ADR 0123): Dock's
+	// Caddy blocks or slows the bots they name before anything else
+	// (dock_crawl). A stock Caddy, and an older node, serve them all.
+	// Redirect and stopped routes ignore it.
+	Crawlers bots.Rules
 }
 
 // WildcardHost reports whether h is a wildcard hostname, *.zone, which

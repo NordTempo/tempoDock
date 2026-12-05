@@ -93,6 +93,12 @@ func TestAnalyticsSiteCommands(t *testing.T) {
 	if r := ok[apitypes.SiteRetention](t, "analytics", "retention", "shop.example.com", "-p", "shop", "--range", "90d"); !r.Remembers || r.Bucket != "week" {
 		t.Errorf("retention = %+v, want weeks", r)
 	}
+	if s := ok[apitypes.Site](t, "analytics", "site", "set", "shop.example.com", "-p", "shop", "--crawler", "ai-training=block", "--crawler", "OpenAI=allow"); len(*s.Settings.Crawlers) != 2 || (*s.Settings.Crawlers)["OpenAI"] != "allow" {
+		t.Errorf("--crawler: %+v", s.Settings.Crawlers)
+	}
+	if code, _, stderr := exec(t, "analytics", "site", "set", "shop.example.com", "-p", "shop", "--crawler", "ai-training"); code == 0 || !strings.Contains(stderr, "ai-training=block") {
+		t.Errorf("--crawler without an action: %d %s", code, stderr)
+	}
 	if code, _, stderr := exec(t, "analytics", "goals", "add", "shop.example.com", "Signup", "event:signup", "-p", "shop"); code != 0 {
 		t.Fatalf("goals add: %s", stderr)
 	}

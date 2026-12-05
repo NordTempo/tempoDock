@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -95,11 +96,13 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 	if err != nil {
 		return err
 	}
-	// A counted service's site, by service (ADR 0104), and whether its
-	// pages get the script from Caddy (ADR 0106).
+	// A counted service's site, by service (ADR 0104), whether its
+	// pages get the script from Caddy (ADR 0106), and its crawler rules
+	// (ADR 0123).
 	type countedSite struct {
-		id     int64
-		script bool
+		id       int64
+		script   bool
+		crawlers bots.Rules
 	}
 	siteOf := make(map[int64]countedSite, len(counted))
 	if len(counted) > 0 {
@@ -109,8 +112,8 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 		}
 		for _, s := range counted {
 			if s.ServiceID != nil {
-				o := siteOverrides(store.Site{Settings: s.Settings})
-				siteOf[*s.ServiceID] = countedSite{s.SiteID, addsScript(mergeSettings(defaults, o))}
+				set := mergeSettings(defaults, siteOverrides(store.Site{Settings: s.Settings}))
+				siteOf[*s.ServiceID] = countedSite{s.SiteID, addsScript(set), crawlerRules(set)}
 			}
 		}
 	}
@@ -171,6 +174,7 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 			// A stopped service's 503 page has no analytics script.
 			if site, ok := siteOf[d.ServiceID]; ok && !stopped {
 				addAnalyticsHost(r, d.Hostname, fmt.Sprintf("%d.%d.%d", site.id, d.ServiceID, release), site.script)
+				r.Crawlers = site.crawlers
 			}
 		}
 	}

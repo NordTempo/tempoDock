@@ -37,8 +37,15 @@ func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q St
 		if err != nil {
 			return out, err
 		}
+		defaults, err := c.siteDefaults(ctx)
+		if err != nil {
+			return out, err
+		}
+		rules := crawlerRules(mergeSettings(defaults, siteOverrides(s.site)))
 		for _, r := range rows {
-			out.Requests = append(out.Requests, apitypes.BotRequests{Bot: botInfo(bots.ByID(r.Bot)), Requests: r.Requests, Bytes: r.Bytes})
+			b := bots.ByID(r.Bot)
+			out.Requests = append(out.Requests, apitypes.BotRequests{Bot: botInfo(b), Requests: r.Requests, Bytes: r.Bytes,
+				Refused: r.Refused, Slowed: r.Slowed, Action: string(rules.Of(b))})
 		}
 		days, err := c.store.TrafficBotDays(ctx, store.TrafficBotDaysParams{ServiceID: *s.site.ServiceID, Since: since, Until: until})
 		if err != nil {

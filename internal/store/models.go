@@ -1447,6 +1447,8 @@ type TrafficBot struct {
 	Bot       string
 	Requests  int64
 	Bytes     int64
+	Refused   int64
+	Slowed    int64
 }
 
 type TrafficPath struct {

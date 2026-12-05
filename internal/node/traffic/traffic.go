@@ -64,9 +64,10 @@ type Counter struct {
 type hostCount struct {
 	node.HostTraffic
 	paths map[pathKey]*pathCount
-	// bots are each bot's requests and bytes, by ID: at most the
-	// catalog's bots, a couple of hundred.
-	bots map[string]*[2]uint64
+	// bots are each bot's requests, bytes, and requests refused and
+	// slowed by crawler rules, by ID: at most the catalog's bots, a
+	// couple of hundred.
+	bots map[string]*[4]uint64
 }
 
 // pathCount is one path's counts since the last drain.
@@ -109,6 +110,31 @@ type accessLine struct {
 	// say: a browser opening a page, and fetching one ahead of time.
 	Document document `json:"dest"`
 	Prefetch said     `json:"purpose"`
+	// Crawl is what Dock's Caddy did with a bot's request by the site's
+	// crawler rules (dock_crawl, ADR 0123): refused or slowed it.
+	Crawl crawl `json:"crawl"`
+}
+
+// crawl reads "crawl" (block or slow), without keeping the string.
+type crawl uint8
+
+const (
+	crawlServed crawl = iota
+	crawlBlocked
+	crawlSlowed
+)
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (c *crawl) UnmarshalJSON(b []byte) error {
+	switch string(b) {
+	case `"block"`:
+		*c = crawlBlocked
+	case `"slow"`:
+		*c = crawlSlowed
+	default:
+		*c = crawlServed
+	}
+	return nil
 }
 
 // document reads "dest" as whether it is a page load, without keeping
@@ -201,15 +227,18 @@ func (c *Counter) Add(line []byte) {
 	}
 	if isBot {
 		if h.bots == nil {
-			h.bots = map[string]*[2]uint64{}
+			h.bots = map[string]*[4]uint64{}
 		}
 		n := h.bots[bot.ID]
 		if n == nil {
-			n = new([2]uint64)
+			n = new([4]uint64)
 			h.bots[bot.ID] = n
 		}
 		n[0]++
 		n[1] += l.Size
+		if l.Crawl != crawlServed {
+			n[1+l.Crawl]++
+		}
 	}
 }
 
@@ -262,7 +291,7 @@ func (c *Counter) DrainTraffic(context.Context) ([]node.HostTraffic, error) {
 		})
 		t.Paths = t.Paths[:min(len(t.Paths), DrainPaths)]
 		for id, n := range h.bots {
-			t.Bots = append(t.Bots, node.BotCount{ID: id, Requests: n[0], Bytes: n[1]})
+			t.Bots = append(t.Bots, node.BotCount{ID: id, Requests: n[0], Bytes: n[1], Refused: n[2], Slowed: n[3]})
 		}
 		slices.SortFunc(t.Bots, func(a, b node.BotCount) int {
 			return cmp.Or(cmp.Compare(b.Requests, a.Requests), strings.Compare(a.ID, b.ID))

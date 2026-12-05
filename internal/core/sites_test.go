@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
+	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
@@ -92,6 +93,48 @@ func TestSiteAutoScript(t *testing.T) {
 	}
 	if script() {
 		t.Error("the platform's default turned it off; the route still adds the script")
+	}
+}
+
+// A site's crawler rules go to its service's route, the site's own over
+// the platform's defaults; rules for what Dock doesn't know are refused
+// (ADR 0123).
+func TestSiteCrawlerRules(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
+	h.deploy(web, "nginx:1")
+	h.domain(web, "shop.example.com")
+	site := h.countVisits(web)
+	rules := func() bots.Rules {
+		for _, r := range h.rt.Routes() {
+			if slices.Contains(r.Hostnames, "shop.example.com") {
+				return r.Crawlers
+			}
+		}
+		t.Fatal("no route")
+		return nil
+	}
+	if r := rules(); r != nil {
+		t.Fatalf("rules by default: %v", r)
+	}
+	training := map[string]string{"ai-training": "block"}
+	if _, err := h.c.SetSiteDefaults(h.ctx, testSystem, apitypes.SiteSettings{Crawlers: &training}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if r := rules(); r["ai-training"] != bots.Block {
+		t.Errorf("the platform's default isn't on the route: %v", r)
+	}
+	own := map[string]string{"ai-training": "slow", "Meta": "block"}
+	if _, err := h.c.UpdateSite(h.ctx, testSystem, "shop", site.Name, apitypes.UpdateSiteRequest{Settings: apitypes.SiteSettings{Crawlers: &own}}); err != nil {
+		t.Fatal(err)
+	}
+	if r := rules(); len(r) != 2 || r["ai-training"] != bots.Slow || r["Meta"] != bots.Block {
+		t.Errorf("the site's own rules aren't on the route: %v", r)
+	}
+	for _, bad := range []map[string]string{{"gptbot": "block"}, {"Meta": "drop"}, {"Dock": "block"}} {
+		if _, err := h.c.UpdateSite(h.ctx, testSystem, "shop", site.Name, apitypes.UpdateSiteRequest{Settings: apitypes.SiteSettings{Crawlers: &bad}}); err == nil {
+			t.Errorf("%v was taken", bad)
+		}
 	}
 }
 

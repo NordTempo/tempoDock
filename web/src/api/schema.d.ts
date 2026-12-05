@@ -8379,11 +8379,20 @@ export interface components {
             name: string;
         };
         BotRequests: {
+            /**
+             * @description What the site's crawler rules do with this bot now
+             * @enum {string}
+             */
+            action: "allow" | "slow" | "block";
             bot: components["schemas"]["Bot"];
             /** Format: int64 */
             bytes: number;
             /** Format: int64 */
+            refused: number;
+            /** Format: int64 */
             requests: number;
+            /** Format: int64 */
+            slowed: number;
         };
         BuildLogLine: {
             /** Format: int64 */
@@ -13576,6 +13585,10 @@ export interface components {
              * @enum {string}
              */
             consent?: "none" | "replay" | "all";
+            /** @description What Dock's proxy does with bots, by kind (ai-training, ai-search, ai-agent, search, seo, preview, monitor, scanner, automation, client) or by company (OpenAI, Meta...): allow, slow (60 requests a minute, then 429) or block (403; /robots.txt is still served). A company's rule wins over its bots' kind's */
+            crawlers?: {
+                [key: string]: string;
+            };
             /** Format: int64 */
             error_retention_days?: number;
             /** @description Collect errors and Web Vitals (phase A2) */

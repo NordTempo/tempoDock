@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
@@ -589,6 +590,49 @@ func TestRenderScriptInject(t *testing.T) {
 		r node.Route
 	}{"stopped": {opts, stopped}, "redirect": {opts, redirect}, "stock Caddy": {stock, route}, "no ingest": {testOptions(), route}} {
 		if h := inject(c.o, c.r); h != nil {
+			t.Errorf("%s: %+v", name, h)
+		}
+	}
+}
+
+// A route with crawler rules gets dock_crawl ahead of its access check,
+// with the catalog's lines up to the last bot it blocks or slows;
+// redirects, stopped routes and a Caddy without the handler don't.
+func TestRenderCrawlers(t *testing.T) {
+	opts := testOptions()
+	opts.AccessURL = "http://127.0.0.1:7071/internal/caddy/access"
+	route := node.Route{Hostnames: []string{"shop.example.com"}, Upstream: "127.0.0.1:20001", Key: "s40",
+		Access: &node.Access{Key: []byte{1}, LoginURL: "https://dock.example.com/access"}, Crawlers: bots.Rules{"OpenAI": bots.Block}}
+	crawl := func(o Options, r node.Route) *handler {
+		for _, r := range render(t, o, []node.Route{r}).Apps.HTTP.Servers["https"].Routes {
+			for i, h := range r.Handle {
+				if h.Handler == "dock_crawl" {
+					if i != 0 || r.Handle[1].Handler != "headers" {
+						t.Errorf("dock_crawl at %d of %+v", i, r.Handle)
+					}
+					return &h
+				}
+			}
+		}
+		return nil
+	}
+	h := crawl(opts, route)
+	if h == nil || h.Key != "s40" || h.PerMinute != bots.SlowPerMinute || len(h.Bots) != 3 || h.Bots[2].ID != "gptbot" || h.Bots[2].Action != bots.Block {
+		t.Fatalf("dock_crawl = %+v", h)
+	}
+	stopped := route
+	stopped.Upstream, stopped.Stopped = "", "web"
+	redirect := route
+	redirect.Upstream, redirect.RedirectTo = "", "example.com"
+	allowed := route
+	allowed.Crawlers = bots.Rules{"OpenAI": bots.Allow}
+	old := opts
+	old.noCrawl = true
+	for name, c := range map[string]struct {
+		o Options
+		r node.Route
+	}{"stopped": {opts, stopped}, "redirect": {opts, redirect}, "allowed": {opts, allowed}, "older Caddy": {old, route}} {
+		if h := crawl(c.o, c.r); h != nil {
 			t.Errorf("%s: %+v", name, h)
 		}
 	}

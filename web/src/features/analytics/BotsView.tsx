@@ -1,19 +1,50 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { useOrg } from "../../shell/location";
 import { size } from "../../ui/format";
-import { Fact, Facts, Panel } from "../../ui/kit";
-import { type SiteBots, type StatsRange, siteBotsQuery } from "./data";
+import { ErrorText, Fact, Facts, Panel } from "../../ui/kit";
+import { shellQuote } from "../../ui/shellQuote";
+import {
+  type SiteBots,
+  type StatsRange,
+  siteBotsQuery,
+  useUpdateSite,
+} from "./data";
 import { count } from "./parts";
 
 // A site's Bots view (ADR 0116): who reads the site at Dock's proxy, by
 // bot and company, crawlers that never run the script included, and the
 // page loads left out of the site's visits, by why. The site's filters
-// don't apply: bots keep no pages or sources.
+// don't apply: bots keep no pages or sources. Its crawler rules (ADR
+// 0123) allow, slow or block bots at the proxy, by kind or company.
 
 type BotRequests = NonNullable<SiteBots["requests"]>[number];
 type LeftOut = NonNullable<SiteBots["left_out"]>[number];
 type Day = NonNullable<SiteBots["request_days"]>[number];
 type Kind = BotRequests["bot"]["kind"];
+type Action = BotRequests["action"];
+/** A site's crawler rules: a kind or a company to an action. */
+type Rules = Record<string, string>;
+
+const actions: [Action, string][] = [
+  ["allow", "Allow"],
+  ["slow", "Slow"],
+  ["block", "Block"],
+];
+
+/** The kinds rules name, in the order the panel lists them, by name. */
+const ruleKinds: [Kind, string][] = [
+  ["ai-training", "AI training"],
+  ["ai-search", "AI search"],
+  ["ai-agent", "AI agents"],
+  ["search", "Search"],
+  ["seo", "SEO"],
+  ["preview", "Link previews"],
+  ["monitor", "Monitoring"],
+  ["scanner", "Scanners"],
+  ["automation", "Automated browsers"],
+  ["client", "HTTP clients"],
+];
 
 /** The kinds' groups, as the tabs over the table show them. */
 const groups: [label: string, kinds: Kind[]][] = [
@@ -58,10 +89,15 @@ export function BotsView({
   project,
   site,
   range,
+  rules,
+  canEdit,
 }: {
   project: string;
   site: string;
   range: StatsRange;
+  /** The site's crawler rules, its own or the defaults. */
+  rules: Rules;
+  canEdit: boolean;
 }) {
   const { data, error } = useQuery(siteBotsQuery(project, site, range));
   const [group, setGroup] = useState(0);
@@ -76,6 +112,14 @@ export function BotsView({
         .filter((r) => isAI(r.bot.kind))
         .reduce((n, r) => n + r.requests, 0),
       left: leftOut.reduce((n, r) => n + r.hits, 0),
+      refused: requests.reduce((n, r) => n + r.refused, 0),
+      slowed: requests.reduce((n, r) => n + r.slowed, 0),
+      // What the refused requests would have taken, at the bytes per
+      // request the bot was served.
+      saved: requests.reduce((n, r) => {
+        const served = r.requests - r.refused - r.slowed;
+        return served > 0 ? n + (r.refused * r.bytes) / served : n;
+      }, 0),
     }),
     [days, requests, leftOut],
   );
@@ -98,12 +142,25 @@ export function BotsView({
           </Fact>
           <Fact label="From AI companies">{count(totals.ai)}</Fact>
           <Fact label="Left out of visits">{count(totals.left)}</Fact>
+          <Fact label="Refused at the proxy">{count(totals.refused)}</Fact>
+          <Fact label="Slowed down">{count(totals.slowed)}</Fact>
+          {totals.saved > 0 && (
+            <Fact label="Bandwidth saved">{size(totals.saved)}</Fact>
+          )}
         </Facts>
         <p className="text-xs text-mut">
           Dock serves the site, so it counts bots at its proxy, crawlers that
           never run the script included. None of them reach the site's visits.
         </p>
       </div>
+
+      <CrawlerRules
+        project={project}
+        site={site}
+        rules={rules}
+        requests={requests}
+        canEdit={canEdit}
+      />
 
       <RequestDays days={days} />
 
@@ -203,6 +260,7 @@ function Readers({ rows }: { rows: BotRequests[] }) {
             <th>Does</th>
             <th className="w-24 text-right">Requests</th>
             <th className="w-20 text-right">Sent</th>
+            <th className="w-32 text-right">At the proxy</th>
           </tr>
         </thead>
         <tbody>
@@ -225,11 +283,14 @@ function Readers({ rows }: { rows: BotRequests[] }) {
               </td>
               <td className="text-right">{count(r.requests)}</td>
               <td className="text-right text-mut">{size(r.bytes)}</td>
+              <td className="whitespace-nowrap text-right">
+                <ProxyCell row={r} />
+              </td>
             </tr>
           ))}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={4} className="text-mut">
+              <td colSpan={5} className="text-mut">
                 None in this range.
               </td>
             </tr>
@@ -237,6 +298,197 @@ function Readers({ rows }: { rows: BotRequests[] }) {
         </tbody>
       </table>
     </Panel>
+  );
+}
+
+/** What the proxy does with a bot now, and did in the range. */
+function ProxyCell({ row }: { row: BotRequests }) {
+  const done = [
+    row.refused > 0 && `${count(row.refused)} refused`,
+    row.slowed > 0 && `${count(row.slowed)} slowed`,
+  ].filter(Boolean);
+  const now =
+    row.action === "block"
+      ? "Blocked"
+      : row.action === "slow"
+        ? "Slowed"
+        : done.length > 0
+          ? "Allowed"
+          : "";
+  return (
+    <>
+      <span className={row.action === "allow" ? "text-mut" : "text-warn"}>
+        {now}
+      </span>
+      {done.length > 0 && (
+        <span className="text-mut"> · {done.join(", ")}</span>
+      )}
+    </>
+  );
+}
+
+/**
+ * The site's crawler rules: one row per kind of bot, then the companies
+ * with a rule of their own, which wins over their bots' kind's. A change
+ * applies at the proxy at once.
+ */
+function CrawlerRules({
+  project,
+  site,
+  rules,
+  requests,
+  canEdit,
+}: {
+  project: string;
+  site: string;
+  rules: Rules;
+  requests: BotRequests[];
+  canEdit: boolean;
+}) {
+  const org = useOrg();
+  const update = useUpdateSite();
+  const save = (next: Rules) =>
+    update.mutate({ project, site, change: { settings: { crawlers: next } } });
+  const set = (key: string, action: Action) =>
+    save({ ...rules, [key]: action });
+  const drop = (key: string) => {
+    const { [key]: _, ...rest } = rules;
+    save(rest);
+  };
+  const companies = Object.keys(rules)
+    .filter((k) => !ruleKinds.some(([kind]) => kind === k))
+    .sort();
+  const seenCompanies = [
+    ...new Set(requests.map((r) => r.bot.operator ?? "")),
+  ].filter((c) => c && c !== "Dock" && !(c in rules));
+  /** What the range's bots of a kind or company were, and what was done. */
+  const summary = (match: (r: BotRequests) => boolean) => {
+    const rows = requests.filter(match);
+    const refused = rows.reduce((n, r) => n + r.refused, 0);
+    const slowed = rows.reduce((n, r) => n + r.slowed, 0);
+    const names = rows.map((r) => r.bot.name);
+    return {
+      names:
+        names.length > 3
+          ? `${names.slice(0, 3).join(", ")} +${names.length - 3}`
+          : names.join(", "),
+      done: [
+        refused > 0 && `${count(refused)} refused`,
+        slowed > 0 && `${count(slowed)} slowed`,
+      ]
+        .filter(Boolean)
+        .join(", "),
+    };
+  };
+  const row = (
+    key: string,
+    label: string,
+    action: Action,
+    match: (r: BotRequests) => boolean,
+    company: boolean,
+  ) => {
+    const s = summary(match);
+    return (
+      <tr key={key}>
+        <td className="max-w-0 truncate">
+          {label}
+          {s.names && (
+            <span className="hidden text-mut sm:inline"> · {s.names}</span>
+          )}
+        </td>
+        <td className="whitespace-nowrap text-right text-mut">{s.done}</td>
+        <td className="w-48 whitespace-nowrap text-right">
+          {canEdit ? (
+            <span className="seg">
+              {actions.map(([a, word]) => (
+                <button
+                  key={a}
+                  type="button"
+                  aria-pressed={a === action}
+                  aria-label={`${word} ${label}`}
+                  disabled={update.isPending}
+                  onClick={() => a !== action && set(key, a)}
+                >
+                  {word}
+                </button>
+              ))}
+              {company && (
+                <button
+                  type="button"
+                  aria-label={`Remove ${label}'s rule`}
+                  disabled={update.isPending}
+                  onClick={() => drop(key)}
+                >
+                  ×
+                </button>
+              )}
+            </span>
+          ) : (
+            <span className={action === "allow" ? "text-mut" : "text-warn"}>
+              {actions.find(([a]) => a === action)?.[1]}
+            </span>
+          )}
+        </td>
+      </tr>
+    );
+  };
+  return (
+    <section aria-labelledby="rules" className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 id="rules" className="text-sm font-semibold">
+          At the proxy
+        </h3>
+        <span className="text-xs text-mut">
+          Slow: 60 requests a minute per server, then 429. Block: 403,
+          robots.txt still served.
+        </span>
+      </div>
+      <Panel>
+        <table className="tabular-nums">
+          <tbody>
+            {ruleKinds.map(([k, label]) =>
+              row(
+                k,
+                label,
+                (rules[k] as Action | undefined) ?? "allow",
+                (r) => r.bot.kind === k,
+                false,
+              ),
+            )}
+            {companies.map((c) =>
+              row(
+                c,
+                c,
+                (rules[c] as Action | undefined) ?? "allow",
+                (r) => r.bot.operator === c,
+                true,
+              ),
+            )}
+          </tbody>
+        </table>
+      </Panel>
+      {canEdit && seenCompanies.length > 0 && (
+        <label className="flex items-center gap-2 text-xs text-mut">
+          A rule for one company
+          <select
+            value=""
+            disabled={update.isPending}
+            onChange={(e) => e.target.value && set(e.target.value, "block")}
+          >
+            <option value="">Choose…</option>
+            {seenCompanies.sort().map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <ErrorText error={update.error} />
+      <p className="font-mono text-xs text-faint">
+        {`dock analytics site set ${shellQuote(site)} --org ${shellQuote(org)} -p ${shellQuote(project)} --crawler ai-training=block`}
+      </p>
+    </section>
   );
 }
 

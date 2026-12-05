@@ -99,6 +99,11 @@
       "bytes_op": 2778,
       "allocs_op": 18
     },
+    "cmd/dock-caddy/crawl.BenchmarkCrawlBrowser": {
+      "ns_op": 1152.5,
+      "bytes_op": 128,
+      "allocs_op": 1
+    },
     "cmd/dock-caddy/inject.BenchmarkInject/encoding=": {
       "ns_op": 1385.5,
       "bytes_op": 776,
