@@ -73,7 +73,9 @@ pnpm format             # Biome fixes
 ```
 
 Go version: `go.mod`. Node 24, pnpm. Run `make lint`, `go vet ./...`,
-`make test` and (for UI changes) `pnpm check` before committing.
+`make test`, (for UI changes) `pnpm check` and (for `cmd/dock-analytics`,
+its own module that `make test` skips) `make test-analytics
+lint-analytics` before committing.
 
 A pull request that changes what people see in the UI carries
 screenshots: `node web/scripts/shots.ts <route>...` shoots routes on a

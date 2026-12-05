@@ -123,7 +123,7 @@ ORDER BY st DESC LIMIT `+strconv.Itoa(limit+1), p...)
 		out.Sessions = append(out.Sessions, x)
 		visitors = append(visitors, v)
 	}
-	if err := rows.Close(); err != nil {
+	if err := finish(rows); err != nil {
 		return analytics.SessionsResult{}, err
 	}
 	if len(out.Sessions) > limit {
