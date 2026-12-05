@@ -202,6 +202,24 @@ func TestSiteMissed(t *testing.T) {
 	if got, err := h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", before); err != nil || got.Missed != 20 {
 		t.Fatalf("missed %d %v before any move, want 20", got.Missed, err)
 	}
+	// A move early in the range's first hour, before the range starts,
+	// or half a second into it: the proxy's hour holds loads from before.
+	for _, tc := range []struct {
+		name     string
+		at, from time.Time
+	}{
+		{"before the range in its hour", hour.Add(10 * time.Minute), hour.Add(30 * time.Minute)},
+		{"half a second into the hour", hour.Add(500 * time.Millisecond), hour},
+	} {
+		_, _ = h.store.DB.ExecContext(h.ctx, "DELETE FROM site_markers WHERE site_id = ?", siteID)
+		if err := h.store.AddSiteMarker(h.ctx, store.AddSiteMarkerParams{SiteID: siteID, At: tc.at, Kind: "moved", Message: "moved"}); err != nil {
+			t.Fatal(err)
+		}
+		q := StatsQuery{From: tc.from.UnixMilli(), To: before.To}
+		if got, err := h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", q); err != nil || got.Missed != 0 {
+			t.Errorf("%s: missed %d %v, want none", tc.name, got.Missed, err)
+		}
+	}
 	if err := h.store.AddSiteMarker(h.ctx, store.AddSiteMarkerParams{SiteID: siteID, At: now(), Kind: "moved", Message: "moved"}); err != nil {
 		t.Fatal(err)
 	}
