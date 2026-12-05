@@ -196,4 +196,12 @@ func TestSiteMissed(t *testing.T) {
 	if got, _ = h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", q); got.Missed != 0 {
 		t.Errorf("missed %d with a filter, want none", got.Missed)
 	}
+	// The site moved here within the hour: the proxy's loads then were
+	// partly another service's.
+	if err := h.store.AddSiteMarker(h.ctx, store.AddSiteMarkerParams{SiteID: siteID, At: hour.Add(30 * time.Minute), Kind: "moved", Message: "moved"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", StatsQuery{Range: "24h"}); got.Missed != 0 {
+		t.Errorf("missed %d across a move, want none", got.Missed)
+	}
 }

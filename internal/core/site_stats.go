@@ -200,7 +200,7 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 			out.Breakdowns[string(dim)] = c.toRows(ctx, dim, d.Breakdowns[dim])
 		}
 		if len(q.Filters) == 0 && from >= (t.Unix()-trafficKeepHours)*1000 {
-			out.Missed = c.siteMissed(ctx, cl, s, from, to)
+			out.Missed = c.siteMissed(ctx, cl, s, from, to, moved)
 		}
 	}
 	return storeAnswer(out, err)
@@ -220,15 +220,20 @@ const (
 // [from, to) (Unix ms; ADR 0119), from the first hour in it that the
 // proxy counted pages browsers loaded on the site's service (older
 // nodes and configs didn't) to its last whole hour: those loads past
-// the script's own, at the script's visitors per page load. 0 when it can't tell; an error only
-// leaves the estimate out.
-func (c *Core) siteMissed(ctx context.Context, cl *analytics.Client, s siteScope, from, to int64) int64 {
+// the script's own, at the script's visitors per page load. It starts
+// no earlier than the first whole hour after the site's latest move
+// (moved, Unix ms): the proxy's counts before it were another
+// service's. 0 when it can't tell; an error only leaves the estimate out.
+func (c *Core) siteMissed(ctx context.Context, cl *analytics.Client, s siteScope, from, to, moved int64) int64 {
 	if s.site.ServiceID == nil {
 		return 0
 	}
 	// The proxy counts by the hour: both sides end where the range's last
 	// whole hour does.
 	hour, until := from/1000/3600*3600, to/1000/3600*3600
+	if m := moved / 1000; m > hour {
+		hour = (m + 3599) / 3600 * 3600
+	}
 	if until <= hour {
 		return 0
 	}
