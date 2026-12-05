@@ -38,7 +38,8 @@ daily ones are kept in a file): each hand-out carries them, the one on
 connect included, so a restart can't bring them back beside rules the
 control plane has since changed, and until then events get no person
 ID while counts go on. A failure to make a yearly salt is logged and
-never holds up the daily salts.
+never holds up the daily salts, nor reading them the rules: those go
+out without yearly salts.
 
 **The store keeps a `person_id` column** (UBIGINT, default 0), added in
 place. `/v1/users` groups the range's events by it (or by `visitor_id`
@@ -66,8 +67,9 @@ reversed without the salt, and the salt is gone after the year.
 Turning the setting off stops new yearly hashes but doesn't wipe the
 kept ones: they go with their events, after the event retention, and
 the guide says so. A policy regenerated after turning it off drops the
-sentence, so a site that turns it off keeps the sentence until its
-event retention has passed.
+sentence, so a site that turns it off keeps the sentence a few days
+past its event retention (servers get the change when it reaches them,
+and the daily prune removes events after the cutoff).
 
 **Names.** The UI names a person from their hash (adjective, noun and
 two hex digits) so a row is easy to talk about; there are no avatars.

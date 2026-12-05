@@ -433,7 +433,7 @@ func (c *Core) pushSalts(serverID int64) {
 		defer cancel()
 		cfg, err := c.analyticsConfig(ctx)
 		if err != nil {
-			c.log.Error("analytics: read site rules; the servers keep the ones they have", "err", err)
+			c.log.Error("analytics: hand-out incomplete", "err", err)
 		}
 		if cfg.Salts == nil {
 			return
@@ -462,10 +462,11 @@ func (c *Core) pushLock(serverID int64) *sync.Mutex {
 // analyticsConfig is what every server's ingest gets: the salts of today
 // and later, and each live site's excluded paths, ignored addresses,
 // whether it collects errors and Web Vitals, and how it records replays.
-// When only the rules can't be read it returns the daily salts, Sites
-// and YearSalts nil, and the error: a server keeps its rules but drops its
+// When the rules can't be read it returns the daily salts, Sites and
+// YearSalts nil, and the error: a server keeps its rules but drops its
 // yearly salts, so it never remembers visitors on rules it can't confirm
-// (a site may just have turned Remember visitors off).
+// (a site may just have turned Remember visitors off). When only the
+// yearly salts can't be read, the rules still go out, without them.
 func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error) {
 	rows, err := c.store.ListAnalyticsSalts(ctx, ingest.Day(now()))
 	if err != nil {
@@ -481,23 +482,13 @@ func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error
 			cfg.Salts[r.Day] = salt
 		}
 	}
-	years, err := c.store.ListAnalyticsYearSalts(ctx, int64(now().UTC().Year()))
-	if err != nil {
-		return cfg, err
-	}
 	sites, err := c.store.ListLiveSites(ctx)
 	if err != nil {
-		return cfg, err
+		return cfg, fmt.Errorf("read site rules; the servers keep the ones they have: %w", err)
 	}
 	defaults, err := c.siteDefaults(ctx)
 	if err != nil {
-		return cfg, err
-	}
-	cfg.YearSalts = make(map[int][]byte, len(years))
-	for _, r := range years {
-		if salt, err := c.box.Open(r.Salt, yearSaltAAD(r.Year)); err == nil {
-			cfg.YearSalts[int(r.Year)] = salt
-		}
+		return cfg, fmt.Errorf("read site rules; the servers keep the ones they have: %w", err)
 	}
 	cfg.Sites = map[int64]node.SiteRules{}
 	for _, s := range sites {
@@ -514,6 +505,16 @@ func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error
 		}
 		if len(r.ExcludedPaths) > 0 || len(r.IgnoredIPs) > 0 || r.ErrorsOff || r.ReplayPercent > 0 || r.Consent != "" || r.Remember {
 			cfg.Sites[s.ID] = r
+		}
+	}
+	years, err := c.store.ListAnalyticsYearSalts(ctx, int64(now().UTC().Year()))
+	if err != nil {
+		return cfg, fmt.Errorf("read the yearly salts; no visitor is remembered until they are handed out: %w", err)
+	}
+	cfg.YearSalts = make(map[int][]byte, len(years))
+	for _, r := range years {
+		if salt, err := c.box.Open(r.Salt, yearSaltAAD(r.Year)); err == nil {
+			cfg.YearSalts[int(r.Year)] = salt
 		}
 	}
 	return cfg, nil
