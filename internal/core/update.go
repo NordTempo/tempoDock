@@ -383,10 +383,14 @@ func (c *Core) updateControlPlane(r update.Request) {
 		return
 	case <-time.After(pickupTimeout):
 	}
-	if !update.Exists(dir, update.RequestFile) {
+	// Withdrawn by a rename, as the updater claims it: exactly one of the
+	// two wins. If the updater did, changes stay held until it stops this
+	// daemon or reports back.
+	withdrawn := filepath.Join(dir, ".withdrawn-"+update.RequestFile)
+	if err := os.Rename(filepath.Join(dir, update.RequestFile), withdrawn); err != nil {
 		return
 	}
-	_ = update.RemoveIfExists(dir, update.RequestFile)
+	_ = os.Remove(withdrawn)
 	c.endUpdate(errors.New("the updater didn't start; check it is installed and enabled: sudo systemctl enable --now dock-update.path"), r)
 }
 
