@@ -18,6 +18,7 @@ import {
   Page,
   Panel,
 } from "../../ui/kit";
+import { shellQuote } from "../../ui/shellQuote";
 import { nameProblem, Saved, toName, useValidation } from "../create/form";
 import {
   orgQueries,
@@ -81,7 +82,7 @@ export function GeneralPage() {
                         small
                         primary
                         type="submit"
-                        cli={`dock org rename ${JSON.stringify(name.trim())}`}
+                        cli={`dock org rename ${shellQuote(name.trim())}`}
                         disabled={rename.isPending || name.trim() === org.name}
                         reason={
                           rename.isSuccess ? undefined : "nothing changed yet"

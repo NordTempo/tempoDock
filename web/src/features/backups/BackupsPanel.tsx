@@ -29,6 +29,7 @@ import {
   StateText,
 } from "../../ui/kit";
 import { SettingsSection } from "../../ui/sections";
+import { shellQuote } from "../../ui/shellQuote";
 import type { State } from "../../ui/status";
 import { Saved } from "../create/form";
 import { backupWhat, hourLabel } from "./backups";
@@ -431,7 +432,7 @@ function TakeSnapshot({
 }) {
   const take = useTakeSnapshot();
   const [note, setNote] = useState("");
-  const cli = `dock volume snapshot -s ${ref.service} -e ${ref.environment}${note.trim() ? ` --note ${JSON.stringify(note.trim())}` : ""}`;
+  const cli = `dock volume snapshot -s ${ref.service} -e ${ref.environment}${note.trim() ? ` --note ${shellQuote(note.trim())}` : ""}`;
   return (
     <Confirm
       title={`Take a snapshot of ${ref.service} in ${ref.environment}?`}

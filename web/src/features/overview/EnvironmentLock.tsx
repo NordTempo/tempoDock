@@ -14,6 +14,7 @@ import { useOrg } from "../../shell/location";
 import { ago, clock, day, plural } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { Act, Button, Confirm, ErrorText, lockHolds, Menu } from "../../ui/kit";
+import { shellQuote } from "../../ui/shellQuote";
 import { isPending, useRequestsIfAdmin } from "../requests/data";
 
 // An environment's lock on the project overview (ADR 0044): a pill in the
@@ -356,7 +357,7 @@ export function LockForm({
   // For agents by default, as the CLI: the full freeze is a choice (ADR
   // 0044, amended 2026-11-26).
   const [people, setPeople] = useState(false);
-  const cli = `dock environment lock ${ref.environment}${reason.trim() ? ` --reason ${JSON.stringify(reason.trim())}` : ""}${people ? " --people" : ""}`;
+  const cli = `dock environment lock ${ref.environment}${reason.trim() ? ` --reason ${shellQuote(reason.trim())}` : ""}${people ? " --people" : ""}`;
   return (
     <form
       ref={showLockForm}

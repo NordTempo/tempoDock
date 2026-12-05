@@ -143,6 +143,20 @@ func TestSessionPagesAndLateMatches(t *testing.T) {
 	}
 }
 
+// TestSessionWindowReadsLateEvents reads a window that starts a minute
+// before a session, whose late event is older than the window: the
+// session still counts it.
+func TestSessionWindowReadsLateEvents(t *testing.T) {
+	s := open(t)
+	write(t, s, "server-1", 1, at(6, time.Minute, "/start"))
+	write(t, s, "server-1", 2, at(6, -time.Minute, "/earlier"))
+	week := analytics.SessionsQuery{Query: analytics.Query{Site: 1, From: day0.Add(-6 * 24 * time.Hour).UnixMilli(), To: dayQuery.To}}
+	page, err := s.sessionPage(context.Background(), week, day0.UnixMilli(), dayQuery.To, nil, 10)
+	if err != nil || len(page.sessions) != 1 || page.sessions[0].Pages != 2 || page.sessions[0].Entry != "/earlier" {
+		t.Errorf("window from midnight: %+v (%v), want one session of 2 pages from /earlier", page.sessions, err)
+	}
+}
+
 // TestJourneys counts the paths of the sessions' first pages: two took
 // / then /pricing, one / alone, one /blog then / then /pricing.
 func TestJourneys(t *testing.T) {

@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useOrgs } from "../../data/queries";
+import { shellQuote } from "../../ui/shellQuote";
 import {
   autofocus,
   Field,
@@ -82,7 +83,7 @@ export function NewOrg({ onClose }: { onClose: () => void }) {
         problem={v.problem([!slug && "a slug"], !!problem)}
         error={create.error}
         cli={[
-          `dock org create ${slug || "<slug>"}${name.trim() ? ` --name ${JSON.stringify(name.trim())}` : ""}`,
+          `dock org create ${slug || "<slug>"}${name.trim() ? ` --name ${shellQuote(name.trim())}` : ""}`,
         ]}
         onClose={onClose}
       />

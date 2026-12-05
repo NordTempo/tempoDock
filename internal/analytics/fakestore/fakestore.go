@@ -1273,28 +1273,49 @@ func (s *Store) botsOf(q analytics.BotsQuery) analytics.BotsResult {
 	return res
 }
 
-// visits splits a site's events and browser errors into sessions as the
-// fake keeps them: a visitor's events with no gap over sessionGap, oldest
-// first in each. A session's ID is its visitor and start,
+// visits splits a site's events into sessions as the fake keeps them: a
+// visitor's events with no gap over sessionGap, oldest first in each, its
+// browser errors joined to the session they came after (they don't move
+// its bounds, as in the store). A session's ID is its visitor and start,
 // "visitor-start".
 func (s *Store) visits(site int64) [][]analytics.Event {
 	byVisitor := map[uint64][]analytics.Event{}
-	for _, e := range slices.Concat(s.events, s.errs) {
+	for _, e := range s.events {
 		if e.Site == site && e.Kind != analytics.KindVitals && e.Kind != analytics.KindBot {
 			byVisitor[e.Visitor] = append(byVisitor[e.Visitor], e)
 		}
 	}
 	var out [][]analytics.Event
-	for _, es := range byVisitor {
+	mine := map[uint64][]int{} // a visitor's sessions, by index in out
+	for v, es := range byVisitor {
 		slices.SortFunc(es, func(a, b analytics.Event) int { return cmp.Compare(a.Time, b.Time) })
 		start := 0
 		for i := range es {
 			if i > 0 && es[i].Time-es[i-1].Time > sessionGap {
-				out = append(out, es[start:i])
+				mine[v] = append(mine[v], len(out))
+				out = append(out, slices.Clone(es[start:i]))
 				start = i
 			}
 		}
-		out = append(out, es[start:])
+		mine[v] = append(mine[v], len(out))
+		out = append(out, slices.Clone(es[start:]))
+	}
+	for _, e := range s.errs {
+		if e.Site != site {
+			continue
+		}
+		at := -1
+		for _, i := range mine[e.Visitor] {
+			if out[i][0].Time <= e.Time && (at < 0 || out[i][0].Time > out[at][0].Time) {
+				at = i
+			}
+		}
+		if at >= 0 {
+			out[at] = append(out[at], e)
+		}
+	}
+	for _, es := range out {
+		slices.SortStableFunc(es, func(a, b analytics.Event) int { return cmp.Compare(a.Time, b.Time) })
 	}
 	return out
 }
@@ -1322,10 +1343,15 @@ func (s *Store) sessionList(q analytics.SessionsQuery) analytics.SessionsResult 
 	}
 	out := analytics.SessionsResult{Sessions: []analytics.Session{}}
 	for _, es := range s.visits(q.Site) {
-		first, last := es[0], es[len(es)-1]
-		if first.Time < q.From || first.Time >= q.To || !anyMatches(es, q.Query) ||
-			!slices.ContainsFunc(es, func(e analytics.Event) bool { return e.Kind != analytics.KindError }) {
-			continue // errors alone aren't a session, as in the store
+		// Sessions start with an event, not an error; errors don't end one.
+		first, last := es[0], es[0]
+		for _, e := range es {
+			if e.Kind != analytics.KindError {
+				last = e
+			}
+		}
+		if first.Time < q.From || first.Time >= q.To || !anyMatches(es, q.Query) {
+			continue
 		}
 		if at, id, ok := analytics.ParseSessionCursor(q.Before); ok && cmp.Or(cmp.Compare(first.Time, at), strings.Compare(visitID(es), id)) >= 0 {
 			continue

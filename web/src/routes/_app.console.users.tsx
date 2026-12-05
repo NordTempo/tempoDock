@@ -43,6 +43,7 @@ import {
   Panel,
 } from "../ui/kit";
 import { notify } from "../ui/notice";
+import { shellQuote } from "../ui/shellQuote";
 
 // User accounts, the platform's (ADR 0062): every account, the orgs it
 // belongs to and owns, and who operates the platform. Roles in an org are
@@ -632,7 +633,7 @@ function AddUser({ onClose }: { onClose: () => void }) {
         <Act
           primary
           type="submit"
-          cli={`dock user create --email ${email.trim() || "<email>"} --name ${JSON.stringify(name.trim() || "<name>")} --role ${role}${operator ? " --operator" : ""}`}
+          cli={`dock user create --email ${shellQuote(email.trim() || "<email>")} --name ${shellQuote(name.trim() || "<name>")} --role ${role}${operator ? " --operator" : ""}`}
           disabled={create.isPending}
         >
           Add user

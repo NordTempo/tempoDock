@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ErrorBlock } from "../../ui/ErrorBlock";
 import { Act, Button, Confirm, ErrorText } from "../../ui/kit";
+import { shellQuote } from "../../ui/shellQuote";
 import {
   type Filter,
   type Funnel,
@@ -69,7 +70,7 @@ export function FunnelsView({
             <Act
               small
               danger
-              cli={`dock analytics funnels remove ${site} ${JSON.stringify(current.name)}`}
+              cli={`dock analytics funnels remove ${site} ${shellQuote(current.name)}`}
               disabled={remove.isPending}
               onClick={() => setAsking(true)}
             >
@@ -106,7 +107,7 @@ export function FunnelsView({
             <Confirm
               danger
               action={`Remove ${current.name}`}
-              cli={`dock analytics funnels remove ${site} ${JSON.stringify(current.name)}`}
+              cli={`dock analytics funnels remove ${site} ${shellQuote(current.name)}`}
               pending={remove.isPending}
               error={remove.error}
               onConfirm={() =>
@@ -250,7 +251,7 @@ function Editor({
   const set = (i: number, step: Partial<GoalStep>) =>
     setSteps((s) => s.map((x, j) => (j === i ? { ...x, ...step } : x)));
   const ready = name && steps.length >= 2 && steps.every((s) => s.match);
-  const cli = `dock analytics funnels add ${site} ${JSON.stringify(name || "Name")} ${steps.map((s) => `${s.kind}:${s.match || "?"}`).join(" ")}`;
+  const cli = `dock analytics funnels add ${shellQuote(site)} ${shellQuote(name || "Name")} ${steps.map((s) => shellQuote(`${s.kind}:${s.match || "?"}`)).join(" ")}`;
   return (
     <form
       className="flex flex-col gap-2"

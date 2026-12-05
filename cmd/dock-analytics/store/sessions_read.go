@@ -98,14 +98,18 @@ func (s *Store) sessionPage(ctx context.Context, q analytics.SessionsQuery, from
 	}
 	site := p.add(uint32(q.Site))
 	lo, hi := p.add(time.UnixMilli(from).UTC()), p.add(time.UnixMilli(to).UTC())
+	// A session's events are read from a day before the window (a late
+	// event can be older than the session's start; never before the
+	// range, as a whole-range read) to a day after it.
+	headMs := max(q.From, from-sessionTail.Milliseconds())
 	tailMs := time.UnixMilli(to).Add(sessionTail).UnixMilli()
-	tail := p.add(time.UnixMilli(tailMs).UTC())
-	// Sessions that began in the range, read with their later events.
-	scope := "site_id = " + site + " AND ts >= " + lo + " AND ts < " + tail + " AND session_start >= " + lo + " AND session_start < " + hi
+	head, tail := p.add(time.UnixMilli(headMs).UTC()), p.add(time.UnixMilli(tailMs).UTC())
+	// Sessions that began in the window, read with their events around it.
+	scope := "site_id = " + site + " AND ts >= " + head + " AND ts < " + tail + " AND session_start >= " + lo + " AND session_start < " + hi
 	matched := ""
 	if len(q.Filters) > 0 {
 		// Any of the session's events may match, its later ones too.
-		matched = " AND session_id IN (SELECT session_id FROM events WHERE " + where(&p, q.Query, from, tailMs) + ")"
+		matched = " AND session_id IN (SELECT session_id FROM events WHERE " + where(&p, q.Query, headMs, tailMs) + ")"
 	}
 	goal := "false"
 	if len(q.Goals) > 0 {
@@ -155,7 +159,7 @@ func (s *Store) sessionPage(ctx context.Context, q analytics.SessionsQuery, from
 ),
 er AS (
     SELECT session_id, count(*) AS errs FROM errors
-    WHERE site_id = `+site+` AND ts >= `+lo+` AND ts < `+tail+` AND session_id IN (SELECT session_id FROM e)
+    WHERE site_id = `+site+` AND ts >= `+head+` AND ts < `+tail+` AND session_id IN (SELECT session_id FROM e)
     GROUP BY session_id
 ),
 s AS (SELECT e.*, coalesce(er.errs, 0) AS errs FROM e LEFT JOIN er USING (session_id))

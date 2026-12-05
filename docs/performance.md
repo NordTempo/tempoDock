@@ -106,7 +106,7 @@ Measured as above (CI, 2026-11-10); a timed row shows its slowest range.
 | Ingest over HTTP, batches of 1,000 | ≥ 5,000 events/s | 37k events/s (a batch writes up to three tables) |
 | Errors and Web Vitals views p95, 1M events, every range (error groups with their series; vitals overall, by page and device, and LCP over time) | ≤ 200 ms | 119 ms (a year) |
 | Goals and funnels p95, 1M events, every range (five goals and a three-step funnel) | ≤ 200 ms | 74 ms (a year) |
-| Sessions and journeys p95, 1M events, every range (a page of 50 sessions with their replays and the newest one's events; four-step paths) | ≤ 200 ms | 125 ms (a year) |
+| Sessions and journeys p95, 1M events, every range (a page of 50 sessions with their replays and the newest one's events; four-step paths) | ≤ 200 ms | 130 ms (a year) |
 | Peak anonymous memory through all of it and 10 s past the ingest burst | ≤ 512 MB (the container's limit) | 220.8 MB (VmHWM 263.8 MB; #285) |
 
 The peak is anonymous RSS, polled every 100 ms (`scripts/perf/peak.go`),

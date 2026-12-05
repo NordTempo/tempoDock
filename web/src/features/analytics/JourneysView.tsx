@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useOrg } from "../../shell/location";
 import { ErrorBlock } from "../../ui/ErrorBlock";
 import { Act, ErrorText, Panel } from "../../ui/kit";
+import { shellQuote } from "../../ui/shellQuote";
 import {
   type AnalyticsSearch,
   type Filter,
@@ -321,7 +322,7 @@ function Paths({
               {canEdit && (
                 <Act
                   small
-                  cli={`dock analytics funnels add ${site} ${JSON.stringify(name)} ${pages.map((p) => `page:${p}`).join(" ")}`}
+                  cli={`dock analytics funnels add ${shellQuote(site)} ${shellQuote(name)} ${pages.map((p) => shellQuote(`page:${p}`)).join(" ")}`}
                   disabled={add.isPending}
                   title={`Add a funnel named "${name}" with these pages as its steps`}
                   onClick={() =>
