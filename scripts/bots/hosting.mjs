@@ -39,8 +39,8 @@ writeFileSync(
 package bots
 
 // hosting are the networks ipverse's AS metadata classes as hosting
-// providers, but for transit and access networks, sorted. An array, not a map: static data, nothing to build
-// when dock starts.
+// providers, but for transit and access networks, sorted. An array, not
+// a map: static data, nothing to build when dock starts.
 var hosting = [...]uint32{
 ${lines.join("\n")}
 }
