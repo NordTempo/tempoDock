@@ -152,6 +152,10 @@ the range before it, the same days a year before, or nothing.
 dock analytics stats shop --range 7d --compare year
 ```
 
+**Replays** load the page's own images and fonts through Dock, from the
+site's hostnames, as they are now; images and fonts from other hosts
+don't show.
+
 **Consent.** Session replay needs the visitor's consent, so by default it
 waits for it: a page records only once your consent banner calls
 `dock.consent(true)`. Most sites run the rest without a banner, but

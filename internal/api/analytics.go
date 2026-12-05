@@ -430,6 +430,34 @@ func registerSites(s *Server, a huma.API) {
 		}}, nil
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "get-site-asset", Method: http.MethodGet, Path: sitesPath + "/{site}/asset",
+		Summary: "An image or font of a site's pages, for its replays", Tags: tags,
+		Description: "Fetches url, which must be on one of the site's hostnames, from this server (public addresses only, no redirects, 5 seconds, up to 8 MB) and passes it on when it is an image or a font. Replays load a page's images and fonts through it. Scope: read, with permission to watch the site's replays.",
+		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
+		Responses: map[string]*huma.Response{"200": {
+			Description: "the image or font",
+			Content:     map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}},
+		}},
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		URL string `query:"url" required:"true" maxLength:"4096" doc:"The image's or font's address, on one of the site's hostnames"`
+	}) (*huma.StreamResponse, error) {
+		body, typ, err := s.core.SiteAsset(ctx, actor, in.Project, in.Site, in.URL)
+		if err != nil {
+			return nil, err
+		}
+		return &huma.StreamResponse{Body: func(hctx huma.Context) {
+			defer func() { _ = body.Close() }()
+			hctx.SetHeader("Content-Type", typ)
+			// Cached unlike the rest of the API: an image holds no
+			// secrets. The guard's nosniff and policy (default-src
+			// 'none') stay, so an SVG opened on its own runs nothing.
+			hctx.SetHeader("Cache-Control", "private, max-age=3600")
+			hctx.SetStatus(http.StatusOK)
+			_, _ = io.Copy(hctx.BodyWriter(), body)
+		}}, nil
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "get-site-public", Method: http.MethodGet, Path: sitesPath + "/{site}/public",
 		Summary: "Where a site's public dashboard is, and whether it works yet", Tags: tags,
 		Description: "Each address with the DNS records it needs and its status (DNS, then the certificate), checked now.",

@@ -14,16 +14,19 @@ import {
   type RecordedEvent,
   type ReplayDetail,
   replayQuery,
+  siteAssetPath,
   siteReplaysQuery,
   sitesQuery,
 } from "./data";
 import { replayFilters } from "./ReplaysView";
 import { resolveRange } from "./ranges";
+import { assetRewriter } from "./replayAssets";
 
 // The session replay player (ADR 0037, phase A3, mock A): rrweb's
 // replayer scaled into the page, a scrubber with the visit's page views
 // and errors on it, and a column with the timeline following playback.
-// Loading the recording is audited; the column says so.
+// Loading the recording is audited; the column says so. Its images and
+// fonts load through Dock (replayAssets).
 
 type Item = NonNullable<ReplayDetail["timeline"]>[number];
 
@@ -62,6 +65,13 @@ export function ReplayPlayer({
 }) {
   const org = useOrg();
   const { data: replay, error } = useQuery(replayQuery(project, site, id));
+  const hosts = useSuspenseQuery({
+    ...sitesQuery(project),
+    select: (all) =>
+      (all.find((s) => s.name === site)?.hostnames ?? []).map(
+        (h) => h.hostname,
+      ),
+  }).data;
   // The recording, read again when its segments change. Big: compared by
   // key, not by value, and dropped once the page leaves it.
   const recording = useQuery({
@@ -73,8 +83,13 @@ export function ReplayPlayer({
       replay?.id,
       replay?.segment_list,
     ],
-    queryFn: ({ signal }) =>
-      replay ? loadRecording(project, site, replay, signal) : [],
+    queryFn: async ({ signal }) =>
+      replay
+        ? assetRewriter(
+            siteAssetPath(project, site),
+            hosts,
+          )(await loadRecording(project, site, replay, signal))
+        : [],
     enabled: !!replay,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,

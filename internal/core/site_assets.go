@@ -1,0 +1,105 @@
+package core
+
+import (
+	"context"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/version"
+)
+
+// A replay's images and fonts (ADR 0124). The console's
+// Content-Security-Policy keeps its pages, the replay's frame included,
+// from loading anything from other hosts, so a recorded page's images
+// and fonts never showed. The player asks for them here instead, and
+// the daemon fetches them from the site's own hostnames with the
+// tracking check's guarded client: public addresses only, no redirects,
+// streamed and capped, within the client's 5 seconds.
+
+// siteAssetMax caps one image or font; a larger one is refused when its
+// length is known, cut off when it isn't.
+const siteAssetMax = 8 << 20
+
+// siteAssetTypes are the media types a replay may load: images and fonts.
+// SVG is an image here too; the API's own policy keeps its scripts from
+// running when it is opened directly.
+var siteAssetTypes = []string{
+	"application/font-woff", "application/font-woff2", "application/vnd.ms-fontobject",
+	"application/x-font-otf", "application/x-font-ttf", "application/x-font-woff",
+}
+
+// SiteAsset fetches an image or font of one of the site's pages for its
+// replays: raw must be an http or https URL on one of the site's
+// hostnames. The caller closes the body. Scope: read, and the replays
+// permission, as the replays themselves.
+func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string) (io.ReadCloser, string, error) {
+	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "watching a site's replays")
+	if err != nil {
+		return nil, "", err
+	}
+	hosts, err := c.store.ListSiteHostnames(ctx, []int64{s.site.ID})
+	if err != nil {
+		return nil, "", err
+	}
+	names := make([]string, 0, len(hosts))
+	for _, h := range hosts {
+		// Only the environment the caller was allowed to read.
+		if h.EnvironmentID == s.site.EnvironmentID {
+			names = append(names, h.Hostname)
+		}
+	}
+	return c.fetchSiteAsset(ctx, names, raw)
+}
+
+// fetchSiteAsset fetches raw when it is on one of hosts (a hostname, or
+// host:port in tests), and returns its body and media type.
+func (c *Core) fetchSiteAsset(ctx context.Context, hosts []string, raw string) (io.ReadCloser, string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+		return nil, "", invalid("%q isn't an http or https address", raw)
+	}
+	if !slices.Contains(hosts, strings.ToLower(u.Host)) {
+		return nil, "", notFound("%s isn't one of the site's hostnames; a replay loads images only from those", u.Host)
+	}
+	u.Fragment = ""
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, "", invalid("%q isn't an http or https address", raw)
+	}
+	req.Header.Set("Accept", "image/*,font/*")
+	req.Header.Set("User-Agent", "dock-replay/"+version.Version)
+	res, err := c.tracking.client.Do(req)
+	if err != nil {
+		return nil, "", notFound("can't load %s from this server: %s", u.Host, c.errorLine(err))
+	}
+	fail := func(format string, args ...any) (io.ReadCloser, string, error) {
+		_ = res.Body.Close()
+		return nil, "", notFound(format, args...)
+	}
+	if res.StatusCode != http.StatusOK {
+		return fail("%s answered %d", u.Host, res.StatusCode)
+	}
+	if res.ContentLength > siteAssetMax {
+		return fail("%s is %d MB; a replay loads images up to %d MB", u.Path, res.ContentLength>>20, siteAssetMax>>20)
+	}
+	typ, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	if !assetType(typ) {
+		return fail("%s is %s, not an image or font", u.Path, strconv.Quote(typ))
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{io.LimitReader(res.Body, siteAssetMax), res.Body}, typ, nil
+}
+
+// assetType reports whether a replay may load a response of media type
+// typ: an image or a font.
+func assetType(typ string) bool {
+	return strings.HasPrefix(typ, "image/") || strings.HasPrefix(typ, "font/") || slices.Contains(siteAssetTypes, typ)
+}
