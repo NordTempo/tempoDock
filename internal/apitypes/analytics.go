@@ -994,3 +994,81 @@ type Journey struct {
 	Pages    []string `json:"pages"`
 	Sessions int64    `json:"sessions"`
 }
+
+// SitePages is a site's pages in a range, the most visited first.
+type SitePages struct {
+	Site   string     `json:"site"`
+	From   int64      `json:"from" doc:"Unix ms"`
+	To     int64      `json:"to" doc:"Unix ms"`
+	Bucket string     `json:"bucket" enum:"hour,day" doc:"Each page's series' bucket"`
+	Pages  []SitePage `json:"pages"`
+	// Notice says when the range reaches past the site's event retention,
+	// which pages see no further than.
+	Notice      string `json:"notice,omitempty"`
+	StoreOnline bool   `json:"store_online"`
+	StoreError  string `json:"store_error,omitempty"`
+}
+
+// SitePage is one page in a range.
+type SitePage struct {
+	Path     string `json:"path"`
+	Visitors int64  `json:"visitors" doc:"About 2% off"`
+	Views    int64  `json:"views"`
+	Entries  int64  `json:"entries" doc:"Sessions that began on it"`
+	Bounces  int64  `json:"bounces" doc:"Sessions that began on it and saw no other page"`
+	Exits    int64  `json:"exits" doc:"Views no other page view followed in their session"`
+	// TimeOnPageMs is the mean time to the session's next page view, over
+	// the views that had one.
+	TimeOnPageMs int64 `json:"time_on_page_ms"`
+	// LCPMs is the 75th percentile of its Largest Contentful Paint, 0
+	// when no page load measured it.
+	LCPMs  float64      `json:"lcp_ms,omitempty"`
+	Series []CountPoint `json:"series" doc:"Visitors per bucket"`
+}
+
+// SiteEvents is a site's custom events in a range, the most frequent
+// first.
+type SiteEvents struct {
+	Site   string      `json:"site"`
+	From   int64       `json:"from" doc:"Unix ms"`
+	To     int64       `json:"to" doc:"Unix ms"`
+	Bucket string      `json:"bucket" enum:"hour,day" doc:"Each event's series' bucket"`
+	Events []SiteEvent `json:"events"`
+	// Compared is false when the range before couldn't be read: each
+	// event's Previous is then unknown, not zero.
+	Compared bool   `json:"compared"`
+	Notice   string `json:"notice,omitempty"`
+	// StoreOnline is false when the analytics store didn't answer.
+	StoreOnline bool   `json:"store_online"`
+	StoreError  string `json:"store_error,omitempty"`
+}
+
+// SiteEvent is one custom event in a range.
+type SiteEvent struct {
+	Name     string `json:"name"`
+	Count    int64  `json:"count"`
+	Visitors int64  `json:"visitors" doc:"About 2% off"`
+	// Previous is its count in the range of the same length just before.
+	Previous int64        `json:"previous"`
+	Series   []CountPoint `json:"series" doc:"Count per bucket"`
+}
+
+// SiteEventProps is how often one custom event carried each value of
+// each of its properties in a range, the most frequent first.
+type SiteEventProps struct {
+	Site        string          `json:"site"`
+	Event       string          `json:"event"`
+	From        int64           `json:"from" doc:"Unix ms"`
+	To          int64           `json:"to" doc:"Unix ms"`
+	Props       []SiteEventProp `json:"props"`
+	StoreOnline bool            `json:"store_online"`
+	StoreError  string          `json:"store_error,omitempty"`
+}
+
+// SiteEventProp is one property value of a custom event.
+type SiteEventProp struct {
+	Key      string `json:"key"`
+	Value    string `json:"value" doc:"The value as text"`
+	Count    int64  `json:"count"`
+	Visitors int64  `json:"visitors" doc:"About 2% off"`
+}

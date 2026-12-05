@@ -114,9 +114,11 @@ import { Route as AppOrgProjectSettingsVariablesEnvironmentRouteImport } from '.
 import { Route as AppOrgAnalyticsProjectSiteIndexRouteImport } from './routes/_app.$org.analytics.$project.$site.index'
 import { Route as AppOrgAnalyticsProjectSiteBotsRouteImport } from './routes/_app.$org.analytics.$project.$site.bots'
 import { Route as AppOrgAnalyticsProjectSiteErrorsRouteImport } from './routes/_app.$org.analytics.$project.$site.errors'
+import { Route as AppOrgAnalyticsProjectSiteEventsRouteImport } from './routes/_app.$org.analytics.$project.$site.events'
 import { Route as AppOrgAnalyticsProjectSiteFunnelsRouteImport } from './routes/_app.$org.analytics.$project.$site.funnels'
 import { Route as AppOrgAnalyticsProjectSiteGlobeRouteImport } from './routes/_app.$org.analytics.$project.$site.globe'
 import { Route as AppOrgAnalyticsProjectSiteJourneysRouteImport } from './routes/_app.$org.analytics.$project.$site.journeys'
+import { Route as AppOrgAnalyticsProjectSitePagesRouteImport } from './routes/_app.$org.analytics.$project.$site.pages'
 import { Route as AppOrgAnalyticsProjectSiteSessionsRouteImport } from './routes/_app.$org.analytics.$project.$site.sessions'
 import { Route as AppOrgAnalyticsProjectSiteSettingsRouteImport } from './routes/_app.$org.analytics.$project.$site.settings'
 import { Route as AppOrgAnalyticsProjectSiteVitalsRouteImport } from './routes/_app.$org.analytics.$project.$site.vitals'
@@ -696,6 +698,12 @@ const AppOrgAnalyticsProjectSiteErrorsRoute =
     path: '/errors',
     getParentRoute: () => AppOrgAnalyticsProjectSiteRoute,
   } as any)
+const AppOrgAnalyticsProjectSiteEventsRoute =
+  AppOrgAnalyticsProjectSiteEventsRouteImport.update({
+    id: '/events',
+    path: '/events',
+    getParentRoute: () => AppOrgAnalyticsProjectSiteRoute,
+  } as any)
 const AppOrgAnalyticsProjectSiteFunnelsRoute =
   AppOrgAnalyticsProjectSiteFunnelsRouteImport.update({
     id: '/funnels',
@@ -712,6 +720,12 @@ const AppOrgAnalyticsProjectSiteJourneysRoute =
   AppOrgAnalyticsProjectSiteJourneysRouteImport.update({
     id: '/journeys',
     path: '/journeys',
+    getParentRoute: () => AppOrgAnalyticsProjectSiteRoute,
+  } as any)
+const AppOrgAnalyticsProjectSitePagesRoute =
+  AppOrgAnalyticsProjectSitePagesRouteImport.update({
+    id: '/pages',
+    path: '/pages',
     getParentRoute: () => AppOrgAnalyticsProjectSiteRoute,
   } as any)
 const AppOrgAnalyticsProjectSiteSessionsRoute =
@@ -919,9 +933,11 @@ export interface FileRoutesByFullPath {
   '/$org/$project/settings/variables/$environment': typeof AppOrgProjectSettingsVariablesEnvironmentRoute
   '/$org/analytics/$project/$site/bots': typeof AppOrgAnalyticsProjectSiteBotsRoute
   '/$org/analytics/$project/$site/errors': typeof AppOrgAnalyticsProjectSiteErrorsRoute
+  '/$org/analytics/$project/$site/events': typeof AppOrgAnalyticsProjectSiteEventsRoute
   '/$org/analytics/$project/$site/funnels': typeof AppOrgAnalyticsProjectSiteFunnelsRoute
   '/$org/analytics/$project/$site/globe': typeof AppOrgAnalyticsProjectSiteGlobeRoute
   '/$org/analytics/$project/$site/journeys': typeof AppOrgAnalyticsProjectSiteJourneysRoute
+  '/$org/analytics/$project/$site/pages': typeof AppOrgAnalyticsProjectSitePagesRoute
   '/$org/analytics/$project/$site/sessions': typeof AppOrgAnalyticsProjectSiteSessionsRoute
   '/$org/analytics/$project/$site/settings': typeof AppOrgAnalyticsProjectSiteSettingsRoute
   '/$org/analytics/$project/$site/vitals': typeof AppOrgAnalyticsProjectSiteVitalsRoute
@@ -1036,9 +1052,11 @@ export interface FileRoutesByTo {
   '/$org/$project/settings/variables/$environment': typeof AppOrgProjectSettingsVariablesEnvironmentRoute
   '/$org/analytics/$project/$site/bots': typeof AppOrgAnalyticsProjectSiteBotsRoute
   '/$org/analytics/$project/$site/errors': typeof AppOrgAnalyticsProjectSiteErrorsRoute
+  '/$org/analytics/$project/$site/events': typeof AppOrgAnalyticsProjectSiteEventsRoute
   '/$org/analytics/$project/$site/funnels': typeof AppOrgAnalyticsProjectSiteFunnelsRoute
   '/$org/analytics/$project/$site/globe': typeof AppOrgAnalyticsProjectSiteGlobeRoute
   '/$org/analytics/$project/$site/journeys': typeof AppOrgAnalyticsProjectSiteJourneysRoute
+  '/$org/analytics/$project/$site/pages': typeof AppOrgAnalyticsProjectSitePagesRoute
   '/$org/analytics/$project/$site/sessions': typeof AppOrgAnalyticsProjectSiteSessionsRoute
   '/$org/analytics/$project/$site/settings': typeof AppOrgAnalyticsProjectSiteSettingsRoute
   '/$org/analytics/$project/$site/vitals': typeof AppOrgAnalyticsProjectSiteVitalsRoute
@@ -1164,9 +1182,11 @@ export interface FileRoutesById {
   '/_app/$org/$project/settings/variables/$environment': typeof AppOrgProjectSettingsVariablesEnvironmentRoute
   '/_app/$org/analytics/$project/$site/bots': typeof AppOrgAnalyticsProjectSiteBotsRoute
   '/_app/$org/analytics/$project/$site/errors': typeof AppOrgAnalyticsProjectSiteErrorsRoute
+  '/_app/$org/analytics/$project/$site/events': typeof AppOrgAnalyticsProjectSiteEventsRoute
   '/_app/$org/analytics/$project/$site/funnels': typeof AppOrgAnalyticsProjectSiteFunnelsRoute
   '/_app/$org/analytics/$project/$site/globe': typeof AppOrgAnalyticsProjectSiteGlobeRoute
   '/_app/$org/analytics/$project/$site/journeys': typeof AppOrgAnalyticsProjectSiteJourneysRoute
+  '/_app/$org/analytics/$project/$site/pages': typeof AppOrgAnalyticsProjectSitePagesRoute
   '/_app/$org/analytics/$project/$site/sessions': typeof AppOrgAnalyticsProjectSiteSessionsRoute
   '/_app/$org/analytics/$project/$site/settings': typeof AppOrgAnalyticsProjectSiteSettingsRoute
   '/_app/$org/analytics/$project/$site/vitals': typeof AppOrgAnalyticsProjectSiteVitalsRoute
@@ -1292,9 +1312,11 @@ export interface FileRouteTypes {
     | '/$org/$project/settings/variables/$environment'
     | '/$org/analytics/$project/$site/bots'
     | '/$org/analytics/$project/$site/errors'
+    | '/$org/analytics/$project/$site/events'
     | '/$org/analytics/$project/$site/funnels'
     | '/$org/analytics/$project/$site/globe'
     | '/$org/analytics/$project/$site/journeys'
+    | '/$org/analytics/$project/$site/pages'
     | '/$org/analytics/$project/$site/sessions'
     | '/$org/analytics/$project/$site/settings'
     | '/$org/analytics/$project/$site/vitals'
@@ -1409,9 +1431,11 @@ export interface FileRouteTypes {
     | '/$org/$project/settings/variables/$environment'
     | '/$org/analytics/$project/$site/bots'
     | '/$org/analytics/$project/$site/errors'
+    | '/$org/analytics/$project/$site/events'
     | '/$org/analytics/$project/$site/funnels'
     | '/$org/analytics/$project/$site/globe'
     | '/$org/analytics/$project/$site/journeys'
+    | '/$org/analytics/$project/$site/pages'
     | '/$org/analytics/$project/$site/sessions'
     | '/$org/analytics/$project/$site/settings'
     | '/$org/analytics/$project/$site/vitals'
@@ -1536,9 +1560,11 @@ export interface FileRouteTypes {
     | '/_app/$org/$project/settings/variables/$environment'
     | '/_app/$org/analytics/$project/$site/bots'
     | '/_app/$org/analytics/$project/$site/errors'
+    | '/_app/$org/analytics/$project/$site/events'
     | '/_app/$org/analytics/$project/$site/funnels'
     | '/_app/$org/analytics/$project/$site/globe'
     | '/_app/$org/analytics/$project/$site/journeys'
+    | '/_app/$org/analytics/$project/$site/pages'
     | '/_app/$org/analytics/$project/$site/sessions'
     | '/_app/$org/analytics/$project/$site/settings'
     | '/_app/$org/analytics/$project/$site/vitals'
@@ -2309,6 +2335,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppOrgAnalyticsProjectSiteErrorsRouteImport
       parentRoute: typeof AppOrgAnalyticsProjectSiteRoute
     }
+    '/_app/$org/analytics/$project/$site/events': {
+      id: '/_app/$org/analytics/$project/$site/events'
+      path: '/events'
+      fullPath: '/$org/analytics/$project/$site/events'
+      preLoaderRoute: typeof AppOrgAnalyticsProjectSiteEventsRouteImport
+      parentRoute: typeof AppOrgAnalyticsProjectSiteRoute
+    }
     '/_app/$org/analytics/$project/$site/funnels': {
       id: '/_app/$org/analytics/$project/$site/funnels'
       path: '/funnels'
@@ -2328,6 +2361,13 @@ declare module '@tanstack/react-router' {
       path: '/journeys'
       fullPath: '/$org/analytics/$project/$site/journeys'
       preLoaderRoute: typeof AppOrgAnalyticsProjectSiteJourneysRouteImport
+      parentRoute: typeof AppOrgAnalyticsProjectSiteRoute
+    }
+    '/_app/$org/analytics/$project/$site/pages': {
+      id: '/_app/$org/analytics/$project/$site/pages'
+      path: '/pages'
+      fullPath: '/$org/analytics/$project/$site/pages'
+      preLoaderRoute: typeof AppOrgAnalyticsProjectSitePagesRouteImport
       parentRoute: typeof AppOrgAnalyticsProjectSiteRoute
     }
     '/_app/$org/analytics/$project/$site/sessions': {
@@ -2664,9 +2704,11 @@ const AppOrgProjectEnvironmentServiceRouteWithChildren =
 interface AppOrgAnalyticsProjectSiteRouteChildren {
   AppOrgAnalyticsProjectSiteBotsRoute: typeof AppOrgAnalyticsProjectSiteBotsRoute
   AppOrgAnalyticsProjectSiteErrorsRoute: typeof AppOrgAnalyticsProjectSiteErrorsRoute
+  AppOrgAnalyticsProjectSiteEventsRoute: typeof AppOrgAnalyticsProjectSiteEventsRoute
   AppOrgAnalyticsProjectSiteFunnelsRoute: typeof AppOrgAnalyticsProjectSiteFunnelsRoute
   AppOrgAnalyticsProjectSiteGlobeRoute: typeof AppOrgAnalyticsProjectSiteGlobeRoute
   AppOrgAnalyticsProjectSiteJourneysRoute: typeof AppOrgAnalyticsProjectSiteJourneysRoute
+  AppOrgAnalyticsProjectSitePagesRoute: typeof AppOrgAnalyticsProjectSitePagesRoute
   AppOrgAnalyticsProjectSiteSessionsRoute: typeof AppOrgAnalyticsProjectSiteSessionsRoute
   AppOrgAnalyticsProjectSiteSettingsRoute: typeof AppOrgAnalyticsProjectSiteSettingsRoute
   AppOrgAnalyticsProjectSiteVitalsRoute: typeof AppOrgAnalyticsProjectSiteVitalsRoute
@@ -2680,11 +2722,14 @@ const AppOrgAnalyticsProjectSiteRouteChildren: AppOrgAnalyticsProjectSiteRouteCh
     AppOrgAnalyticsProjectSiteBotsRoute: AppOrgAnalyticsProjectSiteBotsRoute,
     AppOrgAnalyticsProjectSiteErrorsRoute:
       AppOrgAnalyticsProjectSiteErrorsRoute,
+    AppOrgAnalyticsProjectSiteEventsRoute:
+      AppOrgAnalyticsProjectSiteEventsRoute,
     AppOrgAnalyticsProjectSiteFunnelsRoute:
       AppOrgAnalyticsProjectSiteFunnelsRoute,
     AppOrgAnalyticsProjectSiteGlobeRoute: AppOrgAnalyticsProjectSiteGlobeRoute,
     AppOrgAnalyticsProjectSiteJourneysRoute:
       AppOrgAnalyticsProjectSiteJourneysRoute,
+    AppOrgAnalyticsProjectSitePagesRoute: AppOrgAnalyticsProjectSitePagesRoute,
     AppOrgAnalyticsProjectSiteSessionsRoute:
       AppOrgAnalyticsProjectSiteSessionsRoute,
     AppOrgAnalyticsProjectSiteSettingsRoute:

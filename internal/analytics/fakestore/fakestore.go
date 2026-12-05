@@ -209,6 +209,30 @@ func (s *Store) Handler() http.Handler {
 		}
 		reply(w, s.sessionEvents(q))
 	}))
+	mux.HandleFunc("POST "+analytics.PagesPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.PagesQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.pages(q))
+	}))
+	mux.HandleFunc("POST "+analytics.EventsPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.EventsQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.customEvents(q))
+	}))
+	mux.HandleFunc("POST "+analytics.EventPropsPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.EventPropsQuery
+		if json.UnmarshalRead(r.Body, &q) != nil || q.Event == "" {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.eventProps(q))
+	}))
 	mux.HandleFunc("POST "+analytics.JourneysPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
 		var q analytics.JourneysQuery
 		if json.UnmarshalRead(r.Body, &q) != nil {
@@ -1465,6 +1489,185 @@ func (s *Store) journeys(q analytics.JourneysQuery) []analytics.Journey {
 	}
 	slices.SortFunc(out, func(a, b analytics.Journey) int {
 		return cmp.Or(cmp.Compare(b.Sessions, a.Sessions), slices.Compare(a.Pages, b.Pages))
+	})
+	return out[:min(len(out), max(q.Limit, 1))]
+}
+
+// bucketMs is a series bucket's width in ms, 0 for none.
+func bucketMs(b analytics.Bucket) int64 {
+	return map[analytics.Bucket]int64{analytics.BucketMinute: 60_000, analytics.BucketHour: 3_600_000, analytics.BucketDay: 86_400_000}[b]
+}
+
+// series adds one to key's point at t, in buckets of width (none for 0),
+// counting each visitor once a point when visitor isn't 0.
+type series struct {
+	width  int64
+	points map[string]map[int64]map[uint64]int64
+}
+
+func (sr *series) add(key string, t int64, visitor uint64) {
+	if sr.width == 0 {
+		return
+	}
+	if sr.points == nil {
+		sr.points = map[string]map[int64]map[uint64]int64{}
+	}
+	if sr.points[key] == nil {
+		sr.points[key] = map[int64]map[uint64]int64{}
+	}
+	b := t - t%sr.width
+	if sr.points[key][b] == nil {
+		sr.points[key][b] = map[uint64]int64{}
+	}
+	sr.points[key][b][visitor]++
+}
+
+// of is key's points, oldest first: distinct visitors when byVisitor,
+// else events.
+func (sr *series) of(key string, byVisitor bool) []analytics.CountPoint {
+	var out []analytics.CountPoint
+	for b, vs := range sr.points[key] {
+		n := int64(len(vs))
+		if !byVisitor {
+			n = 0
+			for _, c := range vs {
+				n += c
+			}
+		}
+		out = append(out, analytics.CountPoint{T: b, Count: n})
+	}
+	slices.SortFunc(out, func(a, b analytics.CountPoint) int { return cmp.Compare(a.T, b.T) })
+	return out
+}
+
+// pages is q's pages as the store's Pages: each view's next page view is
+// found among all its session's views, then q's filters narrow them.
+func (s *Store) pages(q analytics.PagesQuery) []analytics.PageStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	by := map[string]*analytics.PageStats{}
+	visitors := map[string]map[uint64]bool{}
+	sr := series{width: bucketMs(q.Bucket)}
+	for _, es := range s.visits(q.Site) {
+		var views []analytics.Event
+		for _, e := range es {
+			if e.Kind == analytics.KindPageview {
+				views = append(views, e)
+			}
+		}
+		for i, e := range views {
+			if !matches(e, q.Query) {
+				continue
+			}
+			x := by[e.Path]
+			if x == nil {
+				x = &analytics.PageStats{Path: e.Path}
+				by[e.Path], visitors[e.Path] = x, map[uint64]bool{}
+			}
+			x.Views++
+			visitors[e.Path][e.Visitor] = true
+			sr.add(e.Path, e.Time, e.Visitor)
+			last := i == len(views)-1
+			if i == 0 {
+				x.Entries++
+				if last {
+					x.Bounces++
+				}
+			}
+			if last {
+				x.Exits++
+			} else {
+				x.TimeOnPage += views[i+1].Time - e.Time // a sum until the end
+			}
+		}
+	}
+	lcp := map[string][]float64{}
+	for _, e := range s.vitals {
+		if e.Vitals != nil && e.Vitals.LCP > 0 && by[e.Path] != nil && matches(e, q.Query) {
+			lcp[e.Path] = append(lcp[e.Path], e.Vitals.LCP)
+		}
+	}
+	out := []analytics.PageStats{}
+	for path, x := range by {
+		if ls := lcp[path]; len(ls) > 0 {
+			slices.Sort(ls)
+			x.LCP = ls[(len(ls)*3+3)/4-1]
+		}
+		x.Visitors = int64(len(visitors[path]))
+		if n := x.Views - x.Exits; n > 0 {
+			x.TimeOnPage /= n
+		}
+		x.Series = sr.of(path, true)
+		out = append(out, *x)
+	}
+	slices.SortFunc(out, func(a, b analytics.PageStats) int {
+		return cmp.Or(cmp.Compare(b.Visitors, a.Visitors), cmp.Compare(b.Views, a.Views), strings.Compare(a.Path, b.Path))
+	})
+	return out[:min(len(out), max(q.Limit, 1))]
+}
+
+// customEvents is q's custom events as the store's Events.
+func (s *Store) customEvents(q analytics.EventsQuery) []analytics.EventStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	by := map[string]*analytics.EventStats{}
+	visitors := map[string]map[uint64]bool{}
+	sr := series{width: bucketMs(q.Bucket)}
+	for _, e := range s.events {
+		if e.Kind != analytics.KindEvent || !matches(e, q.Query) || (len(q.Names) > 0 && !slices.Contains(q.Names, e.Name)) {
+			continue
+		}
+		x := by[e.Name]
+		if x == nil {
+			x = &analytics.EventStats{Name: e.Name}
+			by[e.Name], visitors[e.Name] = x, map[uint64]bool{}
+		}
+		x.Count++
+		visitors[e.Name][e.Visitor] = true
+		sr.add(e.Name, e.Time, e.Visitor)
+	}
+	out := []analytics.EventStats{}
+	for name, x := range by {
+		x.Visitors = int64(len(visitors[name]))
+		x.Series = sr.of(name, false)
+		out = append(out, *x)
+	}
+	slices.SortFunc(out, func(a, b analytics.EventStats) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.Name, b.Name))
+	})
+	return out[:min(len(out), max(q.Limit, 1))]
+}
+
+// eventProps is q's event's properties as the store's EventProps.
+func (s *Store) eventProps(q analytics.EventPropsQuery) []analytics.EventProp {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	type kv struct{ k, v string }
+	count := map[kv]int64{}
+	visitors := map[kv]map[uint64]bool{}
+	for _, e := range s.events {
+		if e.Kind != analytics.KindEvent || e.Name != q.Event || e.Props == "" || !matches(e, q.Query) {
+			continue
+		}
+		var props map[string]any
+		if json.Unmarshal([]byte(e.Props), &props) != nil {
+			continue
+		}
+		for k, v := range props {
+			x := kv{k, fmt.Sprint(v)}
+			count[x]++
+			if visitors[x] == nil {
+				visitors[x] = map[uint64]bool{}
+			}
+			visitors[x][e.Visitor] = true
+		}
+	}
+	out := []analytics.EventProp{}
+	for x, n := range count {
+		out = append(out, analytics.EventProp{Key: x.k, Value: x.v, Count: n, Visitors: int64(len(visitors[x]))})
+	}
+	slices.SortFunc(out, func(a, b analytics.EventProp) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.Key, b.Key), strings.Compare(a.Value, b.Value))
 	})
 	return out[:min(len(out), max(q.Limit, 1))]
 }

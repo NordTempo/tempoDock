@@ -131,6 +131,17 @@ func (p *params) addU64(v uint64) string {
 // where is the WHERE clause for q's site and filters over events in
 // [from, to) (Unix ms), binding its values to p. q must be checked.
 func where(p *params, q analytics.Query, from, to int64) string {
+	return filtered(p, q, from, to, false)
+}
+
+// eventWhere is where for reads of custom events: a page filter keeps the
+// events sent on that page, not only its page views.
+func eventWhere(p *params, q analytics.Query, from, to int64) string {
+	return filtered(p, q, from, to, true)
+}
+
+// filtered is where; onAnyKind lets a page filter match any kind of event.
+func filtered(p *params, q analytics.Query, from, to int64, onAnyKind bool) string {
 	site, lo, hi := p.add(uint32(q.Site)), p.add(time.UnixMilli(from).UTC()), p.add(time.UnixMilli(to).UTC())
 	scope := "site_id = " + site + " AND ts >= " + lo + " AND ts < " + hi
 	var b strings.Builder
@@ -155,7 +166,7 @@ func where(p *params, q analytics.Query, from, to int64) string {
 			continue
 		}
 		c := columns[f.Dimension]
-		if c.kind != 0 {
+		if c.kind != 0 && (!onAnyKind || f.Dimension != analytics.DimPage) {
 			fmt.Fprintf(&b, " AND kind = %d", c.kind)
 		}
 		b.WriteString(" AND " + c.expr + cmp)

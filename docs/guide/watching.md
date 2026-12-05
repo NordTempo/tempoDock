@@ -189,6 +189,8 @@ dock analytics vitals shop               # LCP, INP, CLS at p75
 dock analytics replays shop              # sessions, with --errors for the ones that failed
 dock analytics sessions shop --only goal # visits one by one; give one's ID for its events
 dock analytics journeys shop --steps 3   # the paths visitors took through the pages
+dock analytics pages shop                # time on each page, bounces, exits, LCP
+dock analytics events shop signup        # custom events, or one event's properties
 dock analytics goals add shop signup page:/welcome
 dock analytics funnels add shop checkout page:/cart page:/pay page:/done
 dock analytics site set shop --replay on # a site's own settings
@@ -234,6 +236,16 @@ order, each page with the server that answered it, how long it waited
 and the release that served it. **Journeys** draws the paths visits
 took through the first 2 to 5 pages, with the most common paths beside
 it; each opens its sessions or becomes a funnel.
+
+**Pages and events.** **Pages** lists each page with its visitors over
+the range, views, the mean time until the visit's next page, its bounce
+rate (visits that began there and saw nothing else), its exit rate (the
+share of its views that ended a visit) and how fast it paints (LCP at
+p75). **Events** lists the custom events pages send with
+`dock.track("signup", { plan: "pro" })`, each with its count over the
+range and its change against the range before; pick one to count each
+value of each of its properties. Both read single events, so they see
+as far back as the site's event retention.
 
 **Globe.** A site's **Globe** view puts its visitors on a globe or a
 flat map. **Servers** draws a line from each city to the server that

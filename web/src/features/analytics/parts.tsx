@@ -159,3 +159,59 @@ export const chartMarkers = (
     label: `${m.kind}: ${m.message}`,
     short: m.kind === "deploy" ? m.message.split(" ").at(-1) : m.kind,
   }));
+
+/**
+ * Values as a line over a faint area, scaled to the largest and
+ * stretched to its box. Nothing under two values.
+ */
+export function Spark({
+  values,
+  className,
+}: {
+  values: readonly number[];
+  className: string;
+}) {
+  if (values.length < 2) return <span className={className} />;
+  const max = Math.max(1, ...values);
+  const w = values.length - 1;
+  const line = values
+    .map((v, i) => `${i ? "L" : "M"}${i} ${(1 - v / max) * 29 + 1}`)
+    .join("");
+  return (
+    <svg
+      viewBox={`0 0 ${w} 30`}
+      preserveAspectRatio="none"
+      aria-hidden
+      className={`text-info ${className}`}
+    >
+      <path d={`${line}L${w} 30L0 30Z`} fill="currentColor" opacity={0.12} />
+      <path
+        d={line}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.25}
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
+
+const bucketMs = { hour: 3_600_000, day: 86_400_000 } as const;
+
+/**
+ * A sparse series (only the buckets with counts) as one value per
+ * bucket from..to, zeros where it has none.
+ */
+export function filled(
+  series: readonly { t: number; count: number }[],
+  from: number,
+  to: number,
+  bucket: keyof typeof bucketMs,
+): number[] {
+  const w = bucketMs[bucket];
+  const at = new Map(series.map((p) => [p.t, p.count]));
+  const out: number[] = [];
+  for (let t = from - (from % w); t < to; t += w) out.push(at.get(t) ?? 0);
+  return out;
+}

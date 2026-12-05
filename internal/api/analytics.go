@@ -299,6 +299,52 @@ func registerSites(s *Server, a huma.API) {
 		return reply(s.core.SiteJourneys(ctx, actor, in.Project, in.Site, q, in.Steps, in.Limit))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "list-site-pages", Method: http.MethodGet, Path: sitesPath + "/{site}/pages",
+		Summary: "A site's pages", Tags: tags,
+		Description: "Each page's visitors, views, entries, bounces, exits, time on page and LCP in the range, the most visited first, with its visitors per hour or day. Filters narrow the page views counted. Reads raw events, so no further back than the site's event retention.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		StatsParams
+		Limit int `query:"limit" minimum:"1" maximum:"200" default:"100"`
+	}) (*out[apitypes.SitePages], error) {
+		q, err := in.query()
+		if err != nil {
+			return nil, err
+		}
+		return reply(s.core.SitePages(ctx, actor, in.Project, in.Site, q, in.Limit))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "list-site-events", Method: http.MethodGet, Path: sitesPath + "/{site}/events",
+		Summary: "A site's custom events", Tags: tags,
+		Description: "Each custom event's count and visitors in the range, the most frequent first, with its count per hour or day and in the range just before. Reads raw events, so no further back than the site's event retention.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		StatsParams
+		Limit int `query:"limit" minimum:"1" maximum:"200" default:"100"`
+	}) (*out[apitypes.SiteEvents], error) {
+		q, err := in.query()
+		if err != nil {
+			return nil, err
+		}
+		return reply(s.core.SiteEvents(ctx, actor, in.Project, in.Site, q, in.Limit))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "list-site-event-props", Method: http.MethodGet, Path: sitesPath + "/{site}/events/{event}/props",
+		Summary: "A custom event's properties", Tags: tags,
+		Description: "How often the event carried each value of each of its properties in the range, the most frequent first. Values read as text.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		StatsParams
+		Event string `path:"event" doc:"The event's name"`
+		Limit int    `query:"limit" minimum:"1" maximum:"200" default:"100"`
+	}) (*out[apitypes.SiteEventProps], error) {
+		q, err := in.query()
+		if err != nil {
+			return nil, err
+		}
+		return reply(s.core.SiteEventProps(ctx, actor, in.Project, in.Site, in.Event, q, in.Limit))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "get-site-replay", Method: http.MethodGet, Path: sitesPath + "/{site}/replays/{replay}",
 		Summary: "One session replay", Tags: tags,
 		Description: "Its page loads and its timeline: page views, custom events and errors. The recording itself is /events.",

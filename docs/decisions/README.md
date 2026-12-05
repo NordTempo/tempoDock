@@ -137,6 +137,7 @@ line means a later record added to it without changing what it decided.
 | [0118](0118-analytics-servers-layer.md) | The map's Servers layer: the first page view carries the wait for the page's first byte, the store stamps events with the server whose spool they came through, a line from each city to its server coloured by the median wait, servers placed by their public address and named for operators only | accepted |
 | [0119](0119-release-verdicts.md) | Release verdicts: the time after each of the latest releases against as long before it, compared in one store request, changes counted past chance (two-proportion z at 99%, LCP by a fifth and 200 ms), Roll back next to a worse one, outage bands from uptime downs | accepted |
 | [0120](0120-sessions-and-journeys.md) | Sessions and journeys: a site's sessions from raw events with flags, one session's events with the server and release behind each page, and the paths of sessions' first pages | accepted |
+| [0121](0121-pages-and-events.md) | Pages and events: each page's time on page, bounces, exits and LCP from raw page views, custom events with their change, and one event's properties by value | accepted |
 
 ## Template
 

@@ -69,6 +69,11 @@ type Store interface {
 	Sessions(ctx context.Context, q SessionsQuery) (SessionsResult, error)
 	Session(ctx context.Context, q SessionQuery) ([]SessionEvent, error)
 	Journeys(ctx context.Context, q JourneysQuery) ([]Journey, error)
+	// Pages answers each page's visits and Events each custom event's
+	// count; EventProps one event's properties (ADR 0121).
+	Pages(ctx context.Context, q PagesQuery) ([]PageStats, error)
+	Events(ctx context.Context, q EventsQuery) ([]EventStats, error)
+	EventProps(ctx context.Context, q EventPropsQuery) ([]EventProp, error)
 }
 
 // PruneQuery names the raw events Prune deletes: a site's events and

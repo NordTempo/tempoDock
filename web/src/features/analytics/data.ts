@@ -639,6 +639,109 @@ export const siteJourneysQuery = (
     placeholderData: (prev, q) => (q?.queryKey[6] === steps ? prev : undefined),
   });
 
+export type SitePage = Schemas["SitePage"];
+export type SiteEvent = Schemas["SiteEvent"];
+
+/** A site's pages for a range and filters, the most visited first. */
+export const sitePagesQuery = (
+  project: string,
+  site: string,
+  range: StatsRange,
+  filters: readonly Filter[],
+) =>
+  queryOptions({
+    queryKey: [
+      "analytics",
+      "pages",
+      project,
+      site,
+      range,
+      filters.map(filterParam),
+    ],
+    queryFn: () =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/pages", {
+          params: {
+            path: { project, site },
+            query: {
+              ...rangeQuery(range),
+              filter: filters.map(filterParam),
+              limit: 100,
+            },
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+
+/** A site's custom events for a range and filters, the most frequent first. */
+export const siteEventsQuery = (
+  project: string,
+  site: string,
+  range: StatsRange,
+  filters: readonly Filter[],
+) =>
+  queryOptions({
+    queryKey: [
+      "analytics",
+      "events",
+      project,
+      site,
+      range,
+      filters.map(filterParam),
+    ],
+    queryFn: () =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/events", {
+          params: {
+            path: { project, site },
+            query: {
+              ...rangeQuery(range),
+              filter: filters.map(filterParam),
+              limit: 200,
+            },
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+
+/** One custom event's property values for a range and filters. */
+export const siteEventPropsQuery = (
+  project: string,
+  site: string,
+  event: string,
+  range: StatsRange,
+  filters: readonly Filter[],
+) =>
+  queryOptions({
+    queryKey: [
+      "analytics",
+      "event-props",
+      project,
+      site,
+      event,
+      range,
+      filters.map(filterParam),
+    ],
+    queryFn: () =>
+      body(
+        api.GET(
+          "/api/v1/projects/{project}/sites/{site}/events/{event}/props",
+          {
+            params: {
+              path: { project, site, event },
+              query: {
+                ...rangeQuery(range),
+                filter: filters.map(filterParam),
+                limit: 200,
+              },
+            },
+          },
+        ),
+      ),
+  });
+
 export type SiteGoals = Schemas["SiteGoals"];
 export type Goal = Schemas["Goal"];
 export type GoalStep = Schemas["GoalStep"];
