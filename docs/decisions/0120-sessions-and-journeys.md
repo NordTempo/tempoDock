@@ -44,8 +44,11 @@ Other pages) beside the most common paths, each a link to its sessions
 (filtered by entry page) and, for people who may deploy, Save as funnel.
 
 **Permissions.** Both read with analytics read permission, like the
-dashboard. Session events don't include replays; watching one still
-takes replay permission and is audited.
+dashboard. Which sessions have a replay (the replay flag and each
+session's replay ID) follows replay permission, as the replay list does;
+without it the IDs are left out and the flag is refused. Session events
+don't include replays; watching one still takes replay permission and is
+audited.
 
 ## Consequences
 

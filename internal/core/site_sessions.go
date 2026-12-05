@@ -31,6 +31,12 @@ func (c *Core) SiteSessions(ctx context.Context, a Actor, project, name string, 
 			return apitypes.SiteSessions{}, invalid("%q isn't a session flag; use long, bounced, goal, replay, slow or error", f)
 		}
 	}
+	// Which sessions have a replay is the replay list's to tell: the
+	// replay flag and IDs follow its permission.
+	replayErr := a.checkEnvAccess(apitypes.ScopeRead, "reading a site's replays", s.project, s.env)
+	if replayErr != nil && slices.Contains(flags, analytics.FlagReplay) {
+		return apitypes.SiteSessions{}, replayErr
+	}
 	query, err := c.statsQuery(ctx, s, q)
 	if err != nil {
 		return apitypes.SiteSessions{}, err
@@ -52,6 +58,9 @@ func (c *Core) SiteSessions(ctx context.Context, a Actor, project, name string, 
 	}
 	out.Next = res.Next
 	for _, x := range res.Sessions {
+		if replayErr != nil {
+			x.Replay = ""
+		}
 		out.Sessions = append(out.Sessions, apitypes.SiteSession{ID: x.ID + "-" + strconv.FormatInt(x.Start, 10), Visitor: x.Visitor, Start: x.Start, End: x.End,
 			Pages: x.Pages, Events: x.Events, Errors: x.Errors, Entry: x.Entry, Exit: x.Exit, Channel: x.Channel, Referrer: x.Referrer,
 			Country: x.Country, Region: x.Region, City: x.City, Browser: x.Browser, OS: x.OS, Device: x.Device, Screen: x.Screen,
