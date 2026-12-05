@@ -169,7 +169,7 @@ export function ReleaseVerdict({
           <Act
             small
             danger
-            cli={`dock rollback ${previous.number} -s ${site.service} -e ${site.environment}`}
+            cli={`dock rollback ${previous.number} -s ${data.service} -e ${environment}`}
             onClick={() => setRolling(true)}
           >
             Roll back to r{previous.number}

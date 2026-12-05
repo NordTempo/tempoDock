@@ -22,7 +22,10 @@ until the next release went live, now, or a week later, whichever is
 first; its before is as long, up to when it went live. The same hours
 before keep the day's shape mostly out of a short window, and a week at
 most keeps the season out of a long one. The latest 16 releases that
-went live are compared (`ListSiteReleases`, newest first).
+went live are compared (`ListSiteReleases`, newest first). A site that
+moved to its service (a `moved` marker) kept its analytics ID, so its
+visits before the move were another service's: no window reaches back
+past the latest move, and releases from before it aren't compared.
 
 **One store request.** The store's `/v1/compare` takes up to 32 windows
 and the site's goals, and answers each window's visitors, sessions that

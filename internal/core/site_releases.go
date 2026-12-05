@@ -34,7 +34,9 @@ const (
 // SiteReleases compares the time after each of the latest releases of a
 // site's service with as long a time before it (ADR 0119): visitors,
 // bounce rate, goal rate and LCP, with a verdict. One query for the
-// releases, one for the goals, one store request for every window. An
+// releases, one for the goals, one for a move, one store request for
+// every window. Releases from before the site moved to its service aren't
+// compared: its visits then were another service's. An
 // unreachable store gives the releases without numbers and StoreOnline
 // false.
 func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) (apitypes.SiteReleases, error) {
@@ -65,10 +67,23 @@ func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) 
 		specs[i] = analytics.GoalSpec{Kind: analytics.GoalKind(g.Kind), Match: g.Match}
 	}
 	t := now()
+	moved, err := c.siteMovedAt(ctx, s.site.ID, rows, t)
+	if err != nil {
+		return out, err
+	}
 	windows := make([]analytics.Window, 0, 2*len(rows))
 	for i, r := range rows {
 		at := *r.FinishedAt
+		// The site counted another service's visits before it moved here:
+		// releases from then aren't compared, later ones look back no
+		// further than the move.
+		if !at.After(moved) {
+			break
+		}
 		end := at.Add(releaseWindow)
+		if !moved.IsZero() {
+			end = at.Add(min(releaseWindow, at.Sub(moved)))
+		}
 		if t.Before(end) {
 			end = t
 		}
@@ -110,6 +125,25 @@ func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) 
 		r.Verdict, r.Changes = releaseVerdict(before, after, out.Goals)
 	}
 	return out, nil
+}
+
+// siteMovedAt is when the site last moved to another service within the
+// releases' windows, or the zero time when it didn't.
+func (c *Core) siteMovedAt(ctx context.Context, site int64, rows []store.ListSiteReleasesRow, t time.Time) (time.Time, error) {
+	if len(rows) == 0 {
+		return time.Time{}, nil
+	}
+	markers, err := c.store.ListSiteMarkers(ctx, store.ListSiteMarkersParams{SiteID: site, FromAt: rows[len(rows)-1].FinishedAt.Add(-releaseWindow), ToAt: t})
+	if err != nil {
+		return time.Time{}, err
+	}
+	var moved time.Time
+	for _, m := range markers {
+		if m.Kind == "moved" {
+			moved = m.At
+		}
+	}
+	return moved, nil
 }
 
 // releaseCounts are a window's numbers as rates.

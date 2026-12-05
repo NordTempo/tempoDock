@@ -7,6 +7,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // TestSiteReleases compares two releases: r2 went live an hour ago and
@@ -56,6 +57,13 @@ func TestSiteReleases(t *testing.T) {
 	}
 	if r1.Number != 1 || r1.Active || r1.WindowMS != 2*time.Hour.Milliseconds() || r1.Verdict != "early" || r1.Before.Sessions != 0 || r1.After.Sessions != 40 {
 		t.Errorf("r1 %+v, want two hours until r2, nobody the two before: early", r1)
+	}
+	// After a move the site's visits before it were another service's.
+	if err := h.store.AddSiteMarker(h.ctx, store.AddSiteMarkerParams{SiteID: siteID, At: t0.Add(-80 * time.Minute), Kind: "moved", Message: "moved"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := h.c.SiteReleases(h.ctx, testSystem, "shop", "shop.example.com"); err != nil || len(got.Releases) != 1 || got.Releases[0].WindowMS != (20*time.Minute).Milliseconds() {
+		t.Errorf("after a move %+v %v, want r2 alone, looking back 20 minutes to the move", got.Releases, err)
 	}
 
 	check, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: "https://shop.example.com/"})
