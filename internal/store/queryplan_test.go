@@ -165,29 +165,42 @@ func partialIndexes(t *testing.T, path string) map[string]bool {
 	return out
 }
 
-// sqlWord splits a query into words, dropping punctuation and spaces.
-var sqlWord = regexp.MustCompile(`\w+`)
+// sqlToken splits a query into words and commas, dropping other
+// punctuation and spaces.
+var sqlToken = regexp.MustCompile(`\w+|,`)
 
 // tableAliases maps each alias a query declares (`FROM table alias`,
-// `JOIN table AS alias`) to its table, since a plan names a table by its
-// alias.
+// `JOIN table AS alias`, `FROM a x, b y`) to its table, since a plan
+// names a table by its alias.
 func tableAliases(sql string) map[string]string {
 	out := map[string]string{}
-	words := sqlWord.FindAllString(sql, -1)
-	for i := 0; i+2 < len(words); i++ {
-		if kw := strings.ToUpper(words[i]); kw != "FROM" && kw != "JOIN" {
-			continue
-		}
-		alias := words[i+2]
-		if strings.EqualFold(alias, "AS") && i+3 < len(words) {
-			alias = words[i+3]
-		}
-		switch strings.ToUpper(alias) {
+	toks := sqlToken.FindAllString(sql, -1)
+	keyword := func(tok string) bool {
+		switch strings.ToUpper(tok) {
 		case "WHERE", "ON", "JOIN", "LEFT", "INNER", "GROUP", "ORDER", "LIMIT", "USING", "SET", "VALUES", "CROSS",
-			"UNION", "NATURAL", "OUTER", "HAVING", "WINDOW", "RETURNING", "EXCEPT", "INTERSECT", "SELECT":
+			"UNION", "NATURAL", "OUTER", "HAVING", "WINDOW", "RETURNING", "EXCEPT", "INTERSECT", "SELECT", ",":
+			return true
+		}
+		return false
+	}
+	inFrom := false // in a FROM list, where a comma starts the next table
+	for i := 0; i+1 < len(toks); i++ {
+		switch tok := strings.ToUpper(toks[i]); {
+		case tok == "FROM" || tok == "JOIN" || tok == "," && inFrom:
+			inFrom = inFrom || tok == "FROM"
+		default:
+			if keyword(tok) && tok != "," {
+				inFrom = false
+			}
 			continue
 		}
-		out[alias] = words[i+1]
+		table, j := toks[i+1], i+2
+		if j < len(toks) && strings.EqualFold(toks[j], "AS") {
+			j++
+		}
+		if j < len(toks) && !keyword(toks[j]) && !keyword(table) {
+			out[toks[j]] = table
+		}
 	}
 	return out
 }

@@ -67,24 +67,23 @@ func TestEveryMigrationSaysWhatItIsFor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := ""
-	bodies := map[string]string{}
+	// A name may be quoted ("t", `t`, [t]); so far is every migration up
+	// to the one being checked, since a later one's references didn't
+	// exist when it ran.
+	drop := regexp.MustCompile(`(?i)\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?["` + "`" + `\[]?(\w+)`)
+	soFar := ""
 	for _, name := range names {
 		b, err := migrations.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		bodies[name] = string(b)
-		all += string(b)
-	}
-	drop := regexp.MustCompile(`(?i)\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(\w+)`)
-	for _, name := range names {
-		body := bodies[name]
+		body := string(b)
+		soFar += body
 		if !strings.HasPrefix(body, "--") {
 			t.Errorf("%s: start with a comment saying what the migration is for (and its ADR)", name)
 		}
 		for _, m := range drop.FindAllStringSubmatch(body, -1) {
-			referenced := regexp.MustCompile(`(?i)REFERENCES\s+` + m[1] + `\b`).MatchString(all)
+			referenced := regexp.MustCompile(`(?i)REFERENCES\s+["` + "`" + `\[]?` + m[1] + `\b`).MatchString(soFar)
 			if referenced && !strings.HasPrefix(body, fkOffMarker) {
 				t.Errorf("%s drops %s, which other tables reference: make %q its first line so it runs with foreign keys off "+
 					"and commits only if foreign_key_check is clean (see 0022_orgs.sql)", name, m[1], strings.TrimSpace(fkOffMarker))
