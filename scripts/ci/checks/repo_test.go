@@ -2,6 +2,7 @@ package checks
 
 import (
 	"bytes"
+	"fmt"
 	"go/ast"
 	"go/build/constraint"
 	"go/parser"
@@ -13,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v2"
 )
 
 // repoRoot is the repository root, seen from this package.
@@ -180,67 +183,82 @@ func needsIntegration(t *testing.T, rel string, src []byte) bool {
 	return withTag
 }
 
-// TestEveryActionIsPinned fails for a workflow step that uses an action by
-// tag or branch: a tag can be moved to other code, a commit SHA can't.
-// It also keeps caches out of release.yml, which builds from clean
-// downloads so a poisoned cache can't reach a signed release: no
-// actions/cache, no local action (ours put Go's caches on the runner
-// host), setup-go with `cache: false` and no `cache:` input set to
-// anything else. What a `run:` script does there is left to review.
+// TestEveryActionIsPinned fails for a step, in a workflow or one of our
+// composite actions, that uses an action by tag or branch: a tag can be
+// moved to other code, a commit SHA can't. It also keeps caches out of
+// release.yml, which builds from clean downloads so a poisoned cache
+// can't reach a signed release: no actions/cache, no local action (ours
+// put Go's caches on the runner host), setup-go with `cache: false` and
+// no `cache:` input set to anything else. What a `run:` script does
+// there is left to review.
 func TestEveryActionIsPinned(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join(repoRoot, ".github", "workflows", "*.y*ml"))
-	if err != nil || len(files) == 0 {
+	workflows, err := filepath.Glob(filepath.Join(repoRoot, ".github", "workflows", "*.y*ml"))
+	if err != nil || len(workflows) == 0 {
 		t.Fatalf("no workflows found: %v", err)
 	}
-	uses := regexp.MustCompile(`^\s*(?:-\s+)?uses:\s*([^\s#]+)`)
+	actions, err := filepath.Glob(filepath.Join(repoRoot, ".github", "actions", "*", "action.y*ml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	pinned := regexp.MustCompile(`@[0-9a-f]{40}$`)
-	for _, f := range files {
+	for _, f := range append(workflows, actions...) {
 		src, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		name := filepath.Base(f)
-		lines := strings.Split(string(src), "\n")
-		for i, line := range lines {
-			m := uses.FindStringSubmatch(line)
-			if m == nil {
-				continue
+		var doc struct {
+			Jobs map[string]struct {
+				Uses  string
+				Steps []actionStep
 			}
-			m[1] = strings.Trim(m[1], `"'`)
-			local := strings.HasPrefix(m[1], "./")
-			if !local && !pinned.MatchString(m[1]) {
-				t.Errorf("%s:%d: pin %s to a full commit SHA, with the tag in a comment (uses: owner/action@<sha> # v1.2.3)", name, i+1, m[1])
+			Runs struct{ Steps []actionStep }
+		}
+		if err := yaml.Unmarshal(src, &doc); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		name, _ := filepath.Rel(repoRoot, f)
+		release := filepath.Base(f) == "release.yml"
+		check := func(where string, step actionStep) {
+			if step.Uses == "" {
+				return
 			}
-			if name != "release.yml" {
-				continue
+			local := strings.HasPrefix(step.Uses, "./")
+			if !local && !pinned.MatchString(step.Uses) {
+				t.Errorf("%s (%s): pin %s to a full commit SHA, with the tag in a comment (uses: owner/action@<sha> # v1.2.3)",
+					name, where, step.Uses)
 			}
-			if local {
-				t.Errorf("release.yml:%d: release jobs use no local actions (ours cache on the runner host); use the pinned action itself", i+1)
+			if !release {
+				return
 			}
-			if c := stepCache(lines[i+1:]); c != "" && c != "false" {
-				t.Errorf("release.yml:%d: release jobs use no caches; drop `cache: %s`", i+1, c)
+			cache, set := step.With["cache"]
+			off := set && fmt.Sprint(cache) == "false"
+			switch {
+			case local:
+				t.Errorf("%s (%s): release jobs use no local actions (ours cache on the runner host); use the pinned action itself",
+					name, where)
+			case strings.Contains(step.Uses, "actions/cache"):
+				t.Errorf("%s (%s): release jobs use no caches; download clean instead", name, where)
+			case set && !off:
+				t.Errorf("%s (%s): release jobs use no caches; drop `cache: %v`", name, where, cache)
+			case strings.Contains(step.Uses, "actions/setup-go") && !off:
+				t.Errorf("%s (%s): setup-go caches by default; give it `cache: false`", name, where)
 			}
-			if strings.Contains(m[1], "actions/cache") {
-				t.Errorf("release.yml:%d: release jobs use no caches; download clean instead", i+1)
+		}
+		for job, j := range doc.Jobs {
+			check("job "+job, actionStep{Uses: j.Uses})
+			for i, step := range j.Steps {
+				check(fmt.Sprintf("job %s, step %d", job, i+1), step)
 			}
-			if !local && strings.Contains(m[1], "actions/setup-go") && stepCache(lines[i+1:]) != "false" {
-				t.Errorf("release.yml:%d: setup-go caches by default; give it `cache: false`", i+1)
-			}
+		}
+		for i, step := range doc.Runs.Steps {
+			check(fmt.Sprintf("step %d", i+1), step)
 		}
 	}
 }
 
-// stepCache is the cache: input of the step starting after a uses:
-// line, or "" when it sets none.
-func stepCache(rest []string) string {
-	for _, l := range rest {
-		s := strings.TrimSpace(l)
-		if strings.HasPrefix(s, "- ") {
-			return ""
-		}
-		if v, ok := strings.CutPrefix(s, "cache:"); ok {
-			return strings.Trim(strings.TrimSpace(v), `"'`)
-		}
-	}
-	return ""
+// actionStep is the part of a workflow or composite action step the
+// pinning check reads.
+type actionStep struct {
+	Uses string
+	With map[string]any
 }
