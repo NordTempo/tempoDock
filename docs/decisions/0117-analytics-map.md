@@ -25,9 +25,13 @@ cities it has written so a batch only writes new ones. Events stay as
 they were. `Places` breaks a range down by city through a store-only
 dimension, `place` (`country|region|city`), rolled up daily like the
 others, and adds the coordinates: at most 1,000 cities, most visitors
-first, with the dashboard's filters. Cities located before this have no
-coordinates until a visitor arrives from them again; their countries
-show at their middle meanwhile. Days rolled up before this got no
+first, with the dashboard's filters. Cities located before this get
+theirs by name (2026-12-05, after Saile saw a map of country dots): the
+rollup builder lists the rolled-up cities `places` lacks and asks the
+location database for them in one walk of its records (`geo.Cities`,
+each record read once, about a second and 16 MB), at start and after a
+new database; those it can't place show at their country's middle and
+are asked for again next time. Days rolled up before this got no
 `place` rows: the store's first rollup pass after the upgrade fills them,
 a day at a time, from the events retention still keeps. A day whose
 events were already pruned keeps its other rollups but has no cities,
@@ -45,12 +49,19 @@ ISO codes and the location database have them. The files are hashed assets the d
 none is in the JavaScript. `d3-geo` and `topojson-client` (ISC) draw
 them on a canvas: an orthographic globe or a Natural Earth flat map,
 turned or panned by dragging, zoomed by scrolling, double-clicking, the
-+ and - buttons or keys, up to 64 times.
++ and - buttons or keys, up to 64 times. The land (fills and borders)
+is drawn into a layer of its own, again only when the view, data or map
+files change; a new highlight copies it and draws the highlighted area,
+dots, lines and labels on top (hovering zoomed in to regions went from
+about 150 ms a move to within a frame). A country's dot without cities
+sits at its mainland's centre, or where that is near its edge (Norway's
+is on the Swedish border), at the point farthest inside it.
 
 **Two ways to show visitors.** Visitors puts a dot per city, sized by its
 visitors (countries without cities yet get one at their middle). Areas
 shades countries by their visitors and, zoomed in, the regions of up to
-eight countries in view by the visitors of the cities in them: a city
+eight countries in view by the visitors of the cities in them (a country
+none of whose cities could be placed keeps its own shade): a city
 belongs to the region the location database names (among regions
 sharing that name, a city's and the one around it, the one whose outline
 holds it), else the one whose outline holds it, else the nearest (a

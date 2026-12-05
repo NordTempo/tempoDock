@@ -177,8 +177,56 @@ function polygons(file, object) {
   }));
 }
 
+/** Whether a point is inside a ring (even-odd). */
+function inside(ring, [x, y]) {
+  let in_ = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) in_ = !in_;
+  }
+  return in_;
+}
+
+/** The distance from a point to a ring's nearest edge. */
+function edgeDistance(ring, [x, y]) {
+  let best = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [x0, y0] = ring[j];
+    const [x1, y1] = ring[i];
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const t = dx || dy ? Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy))) : 0;
+    best = Math.min(best, Math.hypot(x - x0 - t * dx, y - y0 - t * dy));
+  }
+  return best;
+}
+
+/** The point inside a ring farthest from its edges, on a grid refined twice. */
+function farthestInside(ring) {
+  const xs = ring.map((p) => p[0]);
+  const ys = ring.map((p) => p[1]);
+  let [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  let best = null;
+  for (let round = 0; round < 3; round++) {
+    const step = Math.max(x1 - x0, y1 - y0) / 40;
+    for (let x = x0; x <= x1; x += step) {
+      for (let y = y0; y <= y1; y += step) {
+        if (!inside(ring, [x, y])) continue;
+        const d = edgeDistance(ring, [x, y]);
+        if (!best || d > best.d) best = { x, y, d };
+      }
+    }
+    if (!best) break;
+    [x0, x1, y0, y1] = [best.x - 2 * step, best.x + 2 * step, best.y - 2 * step, best.y + 2 * step];
+  }
+  return best ? [best.x, best.y] : ring[0];
+}
+
 // Centres: the area-weighted centre of each country's largest polygon
-// (its mainland), areas measured with longitude shrunk by latitude.
+// (its mainland), areas measured with longitude shrunk by latitude; when
+// that is outside it or near its edge, the point inside it farthest from
+// its edges.
 const centres = {};
 // Some territories share their country's code (Ashmore and Cartier
 // Islands are AU's 036): the largest polygon of any of them wins.
@@ -208,7 +256,15 @@ for (const c of polygons("countries-50m.json", "countries")) {
     }
     if (a === 0) continue;
     if (!best || Math.abs(a) > Math.abs(best.a)) {
-      best = { a, x: cx / (3 * a) / k, y: cy / (3 * a) };
+      // A bent mainland's centre can fall outside it or on its edge
+      // (Norway's is on the Swedish border): then the point inside it
+      // farthest from its edges.
+      const scaled = outer.map(([x, y]) => [x * k, y]);
+      const c = [cx / (3 * a), cy / (3 * a)];
+      const far = farthestInside(scaled);
+      const [x, y] =
+        inside(scaled, c) && edgeDistance(scaled, c) >= edgeDistance(scaled, far) / 2 ? c : far;
+      best = { a, x: x / k, y };
     }
   }
   if (!best || Math.abs(best.a) <= (areas[code] ?? 0)) continue;

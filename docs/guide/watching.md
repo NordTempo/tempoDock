@@ -250,8 +250,9 @@ seconds, bounced, reached a goal, have a replay, waited a second or more
 for a page, or hit a browser error. Opening one shows what it did in
 order, each page with the server that answered it, how long it waited
 and the release that served it. **Journeys** draws the paths visits
-took through the first 2 to 5 pages, with the most common paths beside
-it; each opens its sessions or becomes a funnel.
+took through the first 2 to 5 pages (a page opened again right after
+itself, such as a reload, is one step), with the most common paths
+beside it; each opens its sessions or becomes a funnel.
 
 **Pages and events.** **Pages** lists each page with its visitors over
 the range, views, the mean time until the visit's next page, its bounce
@@ -281,16 +282,17 @@ events, at the daily prune after the event retention, so keep the
 policy's sentence a few days past that.
 
 **Globe.** A site's **Globe** view puts its visitors on a globe or a
-flat map. **Servers** draws a line from each city to the server that
-answered it, coloured by how long its pages waited for their first byte
-(green under 200 ms, amber to 500 ms, red over), and lists your servers
-and the slowest places. In **Visitors** each city is a dot sized by its visitors, in
-**Areas** countries are shaded by theirs. Zoom in (scroll, double-click
-or +) and each country in view is drawn by its regions (states,
-counties, provinces), shaded by the visitors of the cities in them.
-Clicking a city filters the site by it; the list beside the map does the
-same. Cities get their place on the map as visitors arrive from them:
-visits counted before then show at their country's middle.
+flat map. In **Visitors** each city is a dot sized by its visitors, in
+**Areas** countries are shaded by theirs. **Servers** draws a line from
+each city to the server that answered it, coloured by how long its pages
+waited for their first byte (green under 200 ms, amber to 500 ms, red
+over), and lists your servers and the slowest places. Zoom in (scroll,
+double-click or +) and each country in view is drawn by its regions
+(states, counties, provinces), shaded by the visitors of the cities in
+them. Clicking a city filters the site by it; the list beside the map
+does the same. Cities are placed with the location database; a country
+none of whose cities it can place shows as one dot at its middle, for
+all its visitors.
 
 The top bar's **Analytics** has every site; a service's Requests tab
 shows its own site's visitors.

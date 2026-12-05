@@ -202,7 +202,38 @@ func (s *Store) BuildRollups(ctx context.Context) error {
 		i = j
 	}
 	s.setBuiltThrough(today)
+	// After the days, so the cities they rolled up are asked for too.
+	if fillErr == nil {
+		fillErr = s.fillCities(ctx)
+	}
 	return fillErr
+}
+
+// fillCities runs the current registration's next batch of
+// FillCoordinates (FindCities): a full batch wakes the next pass at once,
+// the last one marks the registration done.
+func (s *Store) fillCities(ctx context.Context) error {
+	find := s.cities.Load()
+	if find == nil || find == s.citiesDone.Load() {
+		return nil
+	}
+	if s.citiesFor != find {
+		s.citiesFor, s.citiesAfter = find, ""
+	}
+	_, next, err := s.FillCoordinates(ctx, *find, s.citiesAfter)
+	switch {
+	case err != nil:
+		return fmt.Errorf("place cities seen before the store kept coordinates: %w", err)
+	case next != "":
+		s.citiesAfter = next
+		select {
+		case s.kick <- struct{}{}:
+		default:
+		}
+	default:
+		s.citiesDone.Store(find)
+	}
+	return nil
 }
 
 // rollupWork lists the site days to roll up: the stale ones, and those

@@ -1,7 +1,8 @@
 # 0118: The map's Servers layer
 
 Status: accepted (Saile, 2026-11-29: the whole-page mock v3, the globe
-opens on Servers)
+opens on Servers; Saile, 2026-12-05: it opens on Visitors, Servers is
+the third tab)
 
 ## Context
 
