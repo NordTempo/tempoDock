@@ -84,26 +84,41 @@ func (s *Salts) Set(days map[int64][]byte, years map[int][]byte, now time.Time) 
 			stored["y"+strconv.Itoa(y)] = v
 		}
 	}
-	b, err := json.Marshal(stored)
-	if err != nil {
+	if err := s.save(stored); err != nil {
+		// The yearly salts may be ones the control plane just took away
+		// (ADR 0122): stop making person IDs until a Set lands.
+		s.DropYears()
 		return err
-	}
-	if s.path != "" {
-		if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-			return err
-		}
-		tmp := s.path + ".tmp"
-		if err := os.WriteFile(tmp, b, 0o600); err != nil {
-			return err
-		}
-		if err := os.Rename(tmp, s.path); err != nil {
-			return err
-		}
 	}
 	s.mu.Lock()
 	s.days, s.years = keep, keepYears
 	s.mu.Unlock()
 	return nil
+}
+
+// save writes stored to the salts file, when there is one.
+func (s *Salts) save(stored map[string][]byte) error {
+	b, err := json.Marshal(stored)
+	if err != nil || s.path == "" {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+// DropYears forgets the yearly salts in memory, so no event gets a
+// person ID until the next Set: for a server that couldn't apply the
+// rules that came with them (ADR 0122).
+func (s *Salts) DropYears() {
+	s.mu.Lock()
+	s.years = nil
+	s.mu.Unlock()
 }
 
 // get returns day's salt.

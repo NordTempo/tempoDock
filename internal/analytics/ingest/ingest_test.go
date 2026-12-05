@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -644,5 +646,34 @@ func TestRememberVisitors(t *testing.T) {
 	post(in, "shop.example.com", body, chromeMac, "203.0.113.77")
 	if ev := spooled(t, sp); ev[2].Person != 0 {
 		t.Errorf("a site that doesn't remember kept person %d", ev[2].Person)
+	}
+
+	// Rules that couldn't be applied (the collector drops the yearly
+	// salts), and salts that couldn't be saved, both stop person IDs.
+	years := map[int][]byte{now.Year(): bytes.Repeat([]byte{2}, SaltBytes)}
+	days := map[int64][]byte{Day(tomorrow): bytes.Repeat([]byte{3}, SaltBytes)}
+	if err := rules.Set(map[int64]node.SiteRules{3: {Remember: true}}); err != nil {
+		t.Fatal(err)
+	}
+	in.Salts.DropYears()
+	post(in, "shop.example.com", body, chromeMac, "203.0.113.77")
+	dir := filepath.Join(t.TempDir(), "salts")
+	saved, err := OpenSalts(filepath.Join(dir, "salts.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saved.Set(days, years, tomorrow); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"x", nil, 0o600); err != nil || os.RemoveAll(dir) != nil || os.Rename(dir+"x", dir) != nil {
+		t.Fatal("replace the salts' directory with a file", err)
+	}
+	if err := saved.Set(days, years, tomorrow); err == nil {
+		t.Fatal("salts saved into a file")
+	}
+	in.Salts = saved
+	post(in, "shop.example.com", body, chromeMac, "203.0.113.77")
+	if ev := spooled(t, sp); len(ev) != 5 || ev[3].Person != 0 || ev[4].Person != 0 {
+		t.Errorf("events %+v: want no person without applied rules or saved salts", ev[3:])
 	}
 }

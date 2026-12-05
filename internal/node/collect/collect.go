@@ -75,7 +75,13 @@ func (c *Collector) SetAnalytics(_ context.Context, cfg node.AnalyticsConfig) er
 	if c.Rules == nil || cfg.Sites == nil {
 		return nil
 	}
-	return c.Rules.Set(cfg.Sites)
+	if err := c.Rules.Set(cfg.Sites); err != nil {
+		// The old rules stay, and may remember visitors for a site that
+		// stopped: no person IDs until rules land.
+		c.Salts.DropYears()
+		return err
+	}
+	return nil
 }
 
 // TailSpool implements node.Analytics. While behind it reads batch after
