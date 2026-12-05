@@ -28,10 +28,12 @@ import (
 // password, so a single sign-on with the email later takes it over
 // rather than joining it (ssoUser).
 func (c *Core) SignUpWithInvite(ctx context.Context, code string, req apitypes.InviteSignUpRequest, clientIP string) (LoginResult, error) {
-	// A rollback would lose the account (UpdateHold).
-	if err := c.UpdateHold(); err != nil {
+	// A rollback would lose the account (BeginChange).
+	done, err := c.BeginChange()
+	if err != nil {
 		return LoginResult{}, err
 	}
+	defer done()
 	t := now()
 	row, err := c.openInvite(ctx, code)
 	var allowed bool

@@ -44,7 +44,7 @@ const (
 	// changes are taken again.
 	holdLimit = 25 * time.Minute
 	// drainWait bounds how long the hold waits for changes admitted
-	// before it (BeginChange) to finish before asking the updater.
+	// before it (BeginChange) to finish; past it the update stops.
 	drainWait = time.Minute
 	// nodeOnlineWait is how long a node that is offline when its turn
 	// comes may take to connect (nodes reconnect within 30 s of a control
@@ -363,7 +363,9 @@ func (c *Core) updateControlPlane(r update.Request) {
 			return
 		case <-drained:
 		case <-time.After(drainWait):
-			c.log.Warn("update: changes started before the hold are still running; a rollback would lose them", "after", drainWait)
+			// Its backup could miss them: stop here, changing nothing.
+			c.endUpdate(fmt.Errorf("changes started before the update were still running after %s; try again once they are done", drainWait), r)
+			return
 		}
 	}
 	dir := update.Dir(c.cfg.DataDir)
@@ -391,9 +393,9 @@ func (c *Core) updateControlPlane(r update.Request) {
 // this daemon or reports a failure, for at most holdLimit. The backup,
 // taken while this daemon runs, is the rollback point, so a change
 // accepted after it would be lost on a rollback. The API and MCP hold
-// every operation that can change something (BeginChange), and the
-// public ones whose loss would matter (an invite's sign-up, a password
-// reset) call it; reads, sign-ins and webhooks carry on.
+// every operation that can change something, and so do the public ones
+// whose loss would matter (an invite's sign-up, a password reset), all
+// through BeginChange; reads, sign-ins and webhooks carry on.
 func (c *Core) UpdateHold() error {
 	u := &c.updates
 	u.mu.Lock()
