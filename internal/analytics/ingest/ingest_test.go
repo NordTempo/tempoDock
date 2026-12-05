@@ -35,7 +35,7 @@ func newIngest(t testing.TB) (*Ingest, *spool.Spool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := salts.Set(map[int64][]byte{Day(now): bytes.Repeat([]byte{1}, SaltBytes)}, now); err != nil {
+	if err := salts.Set(map[int64][]byte{Day(now): bytes.Repeat([]byte{1}, SaltBytes)}, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	return &Ingest{Spool: sp, Salts: salts, Now: func() time.Time { return now }}, sp
@@ -187,7 +187,7 @@ func TestSaltsKeepTodayAndLater(t *testing.T) {
 	}
 	salt := bytes.Repeat([]byte{7}, SaltBytes)
 	today := Day(now)
-	if err := s.Set(map[int64][]byte{today - 1: salt, today: salt, today + 1: salt}, now); err != nil {
+	if err := s.Set(map[int64][]byte{today - 1: salt, today: salt, today + 1: salt}, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	s, err = OpenSalts(path)
@@ -610,4 +610,39 @@ func TestLimiterIPv6(t *testing.T) {
 func browserHeaders(h http.Header) {
 	h.Set("Accept-Language", "nb-NO,nb;q=0.9,en;q=0.8")
 	h.Set("Sec-Fetch-Site", "same-origin")
+}
+
+// TestRememberVisitors keeps a person ID across days for a site that
+// remembers visitors, with the daily visitor ID still changing, and none
+// for a site that doesn't (ADR 0122).
+func TestRememberVisitors(t *testing.T) {
+	in, sp := newIngest(t)
+	rules, err := OpenRules("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rules.Set(map[int64]node.SiteRules{3: {Remember: true}}); err != nil {
+		t.Fatal(err)
+	}
+	in.Rules = rules
+	tomorrow := now.Add(24 * time.Hour)
+	if err := in.Salts.Set(map[int64][]byte{Day(now): bytes.Repeat([]byte{1}, SaltBytes), Day(tomorrow): bytes.Repeat([]byte{3}, SaltBytes)},
+		map[int][]byte{now.Year(): bytes.Repeat([]byte{2}, SaltBytes)}, now); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"k":1,"u":"https://shop.example.com/"}`
+	post(in, "shop.example.com", body, chromeMac, "203.0.113.77")
+	in.Now = func() time.Time { return tomorrow }
+	post(in, "shop.example.com", body, chromeMac, "203.0.113.77")
+	ev := spooled(t, sp)
+	if len(ev) != 2 || ev[0].Person == 0 || ev[0].Person != ev[1].Person || ev[0].Visitor == ev[1].Visitor || ev[0].Person == ev[0].Visitor {
+		t.Fatalf("events %+v: want one person on two days, two daily visitors", ev)
+	}
+	if err := rules.Set(map[int64]node.SiteRules{3: {}}); err != nil {
+		t.Fatal(err)
+	}
+	post(in, "shop.example.com", body, chromeMac, "203.0.113.77")
+	if ev := spooled(t, sp); ev[2].Person != 0 {
+		t.Errorf("a site that doesn't remember kept person %d", ev[2].Person)
+	}
 }

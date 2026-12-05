@@ -132,6 +132,11 @@ type AnalyticsSetting struct {
 	TurnedOff          bool
 }
 
+type AnalyticsYearSalt struct {
+	Year int64
+	Salt []byte
+}
+
 type AuditDetail struct {
 	ID         int64
 	Sql        string

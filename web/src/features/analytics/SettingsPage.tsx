@@ -52,7 +52,12 @@ const sections: { id: string; title: string; keys: Key[] }[] = [
   {
     id: "set-collection",
     title: "Collection",
-    keys: ["excluded_paths", "ignored_ips", "errors_and_vitals"],
+    keys: [
+      "excluded_paths",
+      "ignored_ips",
+      "errors_and_vitals",
+      "remember_visitors",
+    ],
   },
   {
     id: "set-replay",

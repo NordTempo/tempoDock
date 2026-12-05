@@ -99,6 +99,22 @@ const (
 	EventsView = "events"
 )
 
+// UsersQuerier is a store that reads people and cohorts (the SQLite
+// comparison can't).
+type UsersQuerier interface {
+	Users(ctx context.Context, q analytics.UsersQuery) ([]analytics.User, error)
+	User(ctx context.Context, q analytics.UserQuery) ([]int64, error)
+	Retention(ctx context.Context, q analytics.RetentionQuery) ([]analytics.Cohort, error)
+}
+
+// UsersView and RetentionView are the Filter names of the Users and
+// Retention views' timings: 100 people with one's days; cohorts by week
+// (by day up to 16 days).
+const (
+	UsersView     = "users"
+	RetentionView = "retention"
+)
+
 // GoalsAndFunnels is the Filter name of the goals view's timings: five
 // goals and a three-step funnel.
 const GoalsAndFunnels = "goals and funnels"
@@ -334,6 +350,43 @@ func Run(ctx context.Context, q Querier, opts Options) ([]Result, error) {
 			return out, fmt.Errorf("%s, %s: %w", rg.Name, EventsView, err)
 		}
 		res.Range, res.Filter = rg.Name, EventsView
+		out = append(out, report(opts, res))
+		uq, ok := q.(UsersQuerier)
+		if !ok {
+			continue
+		}
+		res, err = timeJobs(ctx, []job{
+			{"users", func() error {
+				_, err := uq.Users(ctx, analytics.UsersQuery{Query: base, Limit: 100})
+				return err
+			}},
+			{"user", func() error {
+				from := max(base.From, base.To-analytics.MaxActiveDays*86_400_000)
+				_, err := uq.User(ctx, analytics.UserQuery{Site: base.Site, ID: "0000000000000001", From: from, To: base.To})
+				return err
+			}},
+		}, opts)
+		if err != nil {
+			return out, fmt.Errorf("%s, %s: %w", rg.Name, UsersView, err)
+		}
+		res.Range, res.Filter = rg.Name, UsersView
+		out = append(out, report(opts, res))
+		bucket, width := analytics.BucketDay, int64(86_400_000)
+		if (base.To-base.From)/width > analytics.MaxCohorts {
+			bucket, width = analytics.BucketWeek, 7*width
+		}
+		cq := base
+		cq.From = max(base.From, base.To-analytics.MaxCohorts*width)
+		res, err = timeJobs(ctx, []job{
+			{"retention", func() error {
+				_, err := uq.Retention(ctx, analytics.RetentionQuery{Query: cq, Bucket: bucket})
+				return err
+			}},
+		}, opts)
+		if err != nil {
+			return out, fmt.Errorf("%s, %s: %w", rg.Name, RetentionView, err)
+		}
+		res.Range, res.Filter = rg.Name, RetentionView
 		out = append(out, report(opts, res))
 	}
 	return out, nil

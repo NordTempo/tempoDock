@@ -191,6 +191,8 @@ dock analytics sessions shop --only goal # visits one by one; give one's ID for 
 dock analytics journeys shop --steps 3   # the paths visitors took through the pages
 dock analytics pages shop                # time on each page, bounces, exits, LCP
 dock analytics events shop signup        # custom events, or one event's properties
+dock analytics users shop                # the people who came, the most sessions first
+dock analytics retention shop            # how many of each week's new visitors came back
 dock analytics goals add shop signup page:/welcome
 dock analytics funnels add shop checkout page:/cart page:/pay page:/done
 dock analytics site set shop --replay on # a site's own settings
@@ -246,6 +248,20 @@ p75). **Events** lists the custom events pages send with
 range and its change against the range before; pick one to count each
 value of each of its properties. Both read single events, so they see
 as far back as the site's event retention.
+
+**Users and retention.** By default a visitor is a hash that changes
+every day, so nobody is the same person tomorrow. Turn on **Remember
+visitors** in a site's settings (`--remember-visitors on`) and the hash
+lasts the calendar year instead: still no cookies and nothing stored in
+the browser, and it starts over on 1 January. Counts don't change; a
+visitor still counts once a day. **Users** then lists the people seen in
+the range, the most sessions first, each with a name made from the hash,
+when they were first and last seen, and the days they came in the last
+five weeks. **Retention** groups people by the day or week they were
+first seen and shows the share of each group seen again in each one
+after. People count from when the setting was turned on. Without it,
+Users lists today's visitors and Retention is empty. The privacy policy
+text mentions it while it is on.
 
 **Globe.** A site's **Globe** view puts its visitors on a globe or a
 flat map. **Servers** draws a line from each city to the server that

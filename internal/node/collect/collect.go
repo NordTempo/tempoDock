@@ -65,7 +65,7 @@ func (c *Collector) SetAnalytics(_ context.Context, cfg node.AnalyticsConfig) er
 	}
 	// Salts first: without them nothing is counted, while a rules error
 	// only keeps the old rules.
-	if err := c.Salts.Set(cfg.Salts, now()); err != nil {
+	if err := c.Salts.Set(cfg.Salts, cfg.YearSalts, now()); err != nil {
 		return err
 	}
 	if c.TraceKey != nil {

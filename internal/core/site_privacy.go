@@ -31,6 +31,10 @@ func sitePrivacy(set apitypes.SiteSettings) apitypes.SitePrivacy {
 			Why: "Nothing is stored on the device; a visitor is a hash that changes daily."},
 		{Name: "Custom events", Consent: basics, Why: "As long as dock.track sends no names, emails or IDs."},
 	}}
+	if *set.RememberVisitors {
+		p.Features = append(p.Features, apitypes.PrivacyFeature{Name: "Remembered visitors", Consent: basics,
+			Why: "A visitor keeps one hash of their address and browser until the year ends, to see who comes back. Nothing is stored on the device."})
+	}
 	if *set.ErrorsAndVitals {
 		why := "Finding problems and measuring speed. Error messages can hold personal data."
 		if *set.Public && *set.PublicErrors {

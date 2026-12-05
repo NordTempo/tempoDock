@@ -31,6 +31,8 @@ type siteRules struct {
 	// consent is what the script holds back until dock.consent(true):
 	// 0 nothing, consentReplay or consentAll.
 	consent uint8
+	// remember hashes a person ID with the yearly salt too (ADR 0122).
+	remember bool
 }
 
 // What a site's script holds back until the page calls dock.consent(true)
@@ -86,7 +88,8 @@ func (r *Rules) Set(sites map[int64]node.SiteRules) error {
 func (r *Rules) load(sites map[int64]node.SiteRules) {
 	m := make(map[int64]siteRules, len(sites))
 	for id, s := range sites {
-		sr := siteRules{paths: s.ExcludedPaths, errorsOff: s.ErrorsOff, replayPercent: min(max(s.ReplayPercent, 0), 100), maskAllText: s.MaskAllText}
+		sr := siteRules{paths: s.ExcludedPaths, errorsOff: s.ErrorsOff, replayPercent: min(max(s.ReplayPercent, 0), 100), maskAllText: s.MaskAllText,
+			remember: s.Remember}
 		switch s.Consent {
 		case "replay":
 			sr.consent = consentReplay
@@ -184,4 +187,10 @@ func globMatch(pattern, s string) bool {
 		s = s[i+len(p):]
 	}
 	return strings.HasSuffix(s, last)
+}
+
+// remembers reports whether a site remembers visitors across days.
+func (r *Rules) remembers(site int64) bool {
+	sr, _ := r.site(site)
+	return sr.remember
 }

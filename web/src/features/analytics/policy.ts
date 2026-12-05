@@ -20,6 +20,8 @@ const words = {
     collect:
       "We collect the page you visit, the site you came from, campaign tags in the link, the links you follow to other sites, your browser, operating system, device, screen size and language, and your approximate location.",
     errors: " We also collect errors on our pages and how fast they load.",
+    remember:
+      " To see who comes back, the same is done with a second value that changes every year, so you stay the same visitor until the year ends.",
     replay: (maskText: boolean) =>
       `With your consent, we record a share of visits to see how the site is used. What you type is masked${maskText ? ", and so is all text on the page" : ""}.`,
     kept: (events: number, errors?: number, replays?: number) =>
@@ -35,6 +37,8 @@ const words = {
     collect:
       "Vi samler inn siden du besøker, nettstedet du kom fra, kampanjemerker i lenken, lenkene du følger til andre nettsteder, nettleser, operativsystem, enhet, skjermstørrelse og språk, og omtrent hvor du er.",
     errors: " Vi samler også inn feil på sidene våre og hvor raskt de lastes.",
+    remember:
+      " For å se hvem som kommer tilbake, gjøres det samme med en annen verdi som byttes hvert år, så du er samme besøkende til året er omme.",
     replay: (maskText: boolean) =>
       `Med ditt samtykke tar vi opp en andel av besøkene for å se hvordan nettstedet brukes. Det du skriver, maskeres${maskText ? ", og det gjør all tekst på siden også" : ""}.`,
     kept: (events: number, errors?: number, replays?: number) =>
@@ -55,7 +59,7 @@ export function policyText(site: Site, lang: PolicyLanguage): string[] {
   const replay = !!s.replay;
   const host = site.hostnames?.[0]?.hostname ?? site.name;
   return [
-    w.count(host, all),
+    w.count(host, all) + (s.remember_visitors ? w.remember : ""),
     w.collect + (errors ? w.errors : ""),
     ...(replay ? [w.replay(!!s.mask_all_text)] : []),
     w.kept(

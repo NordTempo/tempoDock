@@ -368,8 +368,27 @@ func (c *Core) rotateSalts(ctx context.Context, t time.Time) {
 			return
 		}
 	}
+	// This year's and next year's salts for person IDs (ADR 0122), made
+	// once each; next year's is there before the year turns.
+	year := int64(t.UTC().Year())
+	for _, y := range []int64{year, year + 1} {
+		salt := make([]byte, ingest.SaltBytes)
+		_, _ = rand.Read(salt)
+		sealed, err := c.box.Seal(salt, yearSaltAAD(y))
+		if err == nil {
+			err = c.store.AddAnalyticsYearSalt(ctx, store.AddAnalyticsYearSaltParams{Year: y, Salt: sealed})
+		}
+		if err != nil {
+			c.log.Error("analytics: make a yearly salt", "err", err)
+			return
+		}
+	}
 	if err := c.store.DeleteAnalyticsSaltsBefore(ctx, today); err != nil {
 		c.log.Error("analytics: delete old salts", "err", err)
+		return
+	}
+	if err := c.store.DeleteAnalyticsYearSaltsBefore(ctx, year); err != nil {
+		c.log.Error("analytics: delete old yearly salts", "err", err)
 		return
 	}
 	c.analytics.mu.Lock()
@@ -455,6 +474,16 @@ func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error
 			cfg.Salts[r.Day] = salt
 		}
 	}
+	years, err := c.store.ListAnalyticsYearSalts(ctx, int64(now().UTC().Year()))
+	if err != nil {
+		return cfg, err
+	}
+	cfg.YearSalts = make(map[int][]byte, len(years))
+	for _, r := range years {
+		if salt, err := c.box.Open(r.Salt, yearSaltAAD(r.Year)); err == nil {
+			cfg.YearSalts[int(r.Year)] = salt
+		}
+	}
 	sites, err := c.store.ListLiveSites(ctx)
 	if err != nil {
 		return cfg, err
@@ -466,7 +495,8 @@ func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error
 	cfg.Sites = map[int64]node.SiteRules{}
 	for _, s := range sites {
 		set := mergeSettings(defaults, siteOverrides(store.Site{Settings: s.Settings}))
-		r := node.SiteRules{ExcludedPaths: *set.ExcludedPaths, IgnoredIPs: *set.IgnoredIPs, ErrorsOff: !*set.ErrorsAndVitals}
+		r := node.SiteRules{ExcludedPaths: *set.ExcludedPaths, IgnoredIPs: *set.IgnoredIPs, ErrorsOff: !*set.ErrorsAndVitals,
+			Remember: *set.RememberVisitors}
 		if *set.Replay {
 			r.ReplayPercent, r.MaskAllText = *set.ReplaySampleRate, *set.MaskAllText
 		}
@@ -475,7 +505,7 @@ func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error
 		if *set.Consent == apitypes.ConsentAll || (*set.Consent == apitypes.ConsentReplay && r.ReplayPercent > 0) {
 			r.Consent = *set.Consent
 		}
-		if len(r.ExcludedPaths) > 0 || len(r.IgnoredIPs) > 0 || r.ErrorsOff || r.ReplayPercent > 0 || r.Consent != "" {
+		if len(r.ExcludedPaths) > 0 || len(r.IgnoredIPs) > 0 || r.ErrorsOff || r.ReplayPercent > 0 || r.Consent != "" || r.Remember {
 			cfg.Sites[s.ID] = r
 		}
 	}

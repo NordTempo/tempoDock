@@ -184,6 +184,16 @@ func (g *gen) session(out []analytics.Event, d time.Time, day int) []analytics.E
 	release := service*1000 + int64(day/3)
 
 	e := analytics.Event{Site: site, Service: service, Release: release, Hostname: host, Visitor: visitor}
+	if site == MainSite {
+		// The main site remembers visitors (ADR 0122): three sessions in
+		// ten come from 20,000 people who return across the year, the rest
+		// from people seen once. Drawn from the visitor, so the seed's other
+		// draws stay as they were.
+		e.Person = visitor ^ 0x9e3779b97f4a7c15
+		if visitor%10 < 3 {
+			e.Person = 1 + visitor%20000
+		}
+	}
 	cc := g.countries[g.countryZipf.Uint64()]
 	e.Language = languages[r.IntN(len(languages))]
 	x := r.Float64()

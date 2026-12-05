@@ -992,6 +992,9 @@ type wireTunnelSpec struct {
 // setAnalyticsRequest is node.AnalyticsConfig.
 type setAnalyticsRequest struct {
 	Salts map[int64][]byte `json:"salts"`
+	// YearSalts are new with ADR 0122; an older node ignores them and
+	// keeps no person IDs.
+	YearSalts map[int][]byte `json:"year_salts,omitempty"`
 	// Sites null keeps the server's rules; {} clears them.
 	Sites map[int64]wireSiteRules `json:"sites"`
 	// TraceKey is the trace ingest's key while tracing is on (protocol
@@ -1011,6 +1014,8 @@ type wireSiteRules struct {
 	// Consent is new with ADR 0085; an older node ignores it and records
 	// at load, as before.
 	Consent string `json:"consent,omitempty"`
+	// Remember is new with ADR 0122; an older node ignores it.
+	Remember bool `json:"remember,omitempty"`
 }
 
 type tailSpoolRequest struct {

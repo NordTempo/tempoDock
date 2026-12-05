@@ -21,8 +21,9 @@ import (
 type fakeAnalytics struct {
 	mu sync.Mutex
 	// spools are the events' and the replay spool's lines (node.Spool).
-	spools map[node.Spool]*fakeSpool
-	salts  map[int64][]byte
+	spools    map[node.Spool]*fakeSpool
+	salts     map[int64][]byte
+	yearSalts map[int][]byte
 	// traceKey is the trace ingest's key SetAnalytics handed over.
 	traceKey []byte
 	sites    map[int64]node.SiteRules
@@ -120,6 +121,13 @@ func (r *Runtime) Acked(which node.Spool) uint64 {
 	return r.analytics.spool(which).acked
 }
 
+// AnalyticsYearSalts are the yearly salts SetAnalytics last handed over.
+func (r *Runtime) AnalyticsYearSalts() map[int][]byte {
+	r.analytics.mu.Lock()
+	defer r.analytics.mu.Unlock()
+	return maps.Clone(r.analytics.yearSalts)
+}
+
 // AnalyticsSalts are the salts SetAnalytics last handed over.
 func (r *Runtime) AnalyticsSalts() map[int64][]byte {
 	r.analytics.mu.Lock()
@@ -181,6 +189,7 @@ func (r *Runtime) SetAnalytics(_ context.Context, cfg node.AnalyticsConfig) erro
 		return a.failSet
 	}
 	a.salts = maps.Clone(cfg.Salts)
+	a.yearSalts = maps.Clone(cfg.YearSalts)
 	a.traceKey = bytes.Clone(cfg.TraceKey)
 	if cfg.Sites != nil {
 		a.sites = maps.Clone(cfg.Sites)

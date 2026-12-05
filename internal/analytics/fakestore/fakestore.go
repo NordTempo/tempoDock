@@ -233,6 +233,30 @@ func (s *Store) Handler() http.Handler {
 		}
 		reply(w, s.eventProps(q))
 	}))
+	mux.HandleFunc("POST "+analytics.UsersPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.UsersQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.users(q))
+	}))
+	mux.HandleFunc("POST "+analytics.UserPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.UserQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.userDays(q))
+	}))
+	mux.HandleFunc("POST "+analytics.RetentionPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.RetentionQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.retention(q))
+	}))
 	mux.HandleFunc("POST "+analytics.JourneysPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
 		var q analytics.JourneysQuery
 		if json.UnmarshalRead(r.Body, &q) != nil {
@@ -1670,4 +1694,122 @@ func (s *Store) eventProps(q analytics.EventPropsQuery) []analytics.EventProp {
 		return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.Key, b.Key), strings.Compare(a.Value, b.Value))
 	})
 	return out[:min(len(out), max(q.Limit, 1))]
+}
+
+// personOf is e's person for a users query: its Person, or its Visitor
+// when daily.
+func personOf(e analytics.Event, daily bool) uint64 {
+	if daily {
+		return e.Visitor
+	}
+	return e.Person
+}
+
+// users is q's people as the store's Users. A person's sessions are their
+// daily visitors here, close enough for a fake.
+func (s *Store) users(q analytics.UsersQuery) []analytics.User {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	by := map[uint64]*analytics.User{}
+	visits := map[uint64]map[uint64]bool{}
+	for _, e := range s.events {
+		id := personOf(e, q.Daily)
+		if id == 0 || !matches(e, q.Query) {
+			continue
+		}
+		u := by[id]
+		if u == nil {
+			u = &analytics.User{ID: fmt.Sprintf("%016x", id), FirstSeen: e.Time, Channel: e.Channel}
+			by[id], visits[id] = u, map[uint64]bool{}
+		}
+		if e.Time < u.FirstSeen {
+			u.FirstSeen, u.Channel = e.Time, e.Channel
+		}
+		if e.Time >= u.LastSeen {
+			u.LastSeen, u.Country, u.City, u.Browser, u.OS, u.Device = e.Time, e.Country, e.City, e.Browser, e.OS, e.Device
+		}
+		if e.Kind == analytics.KindPageview {
+			u.Pageviews++
+		}
+		visits[id][e.Visitor] = true
+	}
+	if !q.Daily {
+		for _, e := range s.events {
+			if u := by[e.Person]; u != nil && e.Site == q.Site && e.Time < u.FirstSeen {
+				u.FirstSeen = e.Time
+			}
+		}
+	}
+	out := []analytics.User{}
+	for id, u := range by {
+		u.Sessions = int64(len(visits[id]))
+		out = append(out, *u)
+	}
+	slices.SortFunc(out, func(a, b analytics.User) int {
+		return cmp.Or(cmp.Compare(b.Sessions, a.Sessions), cmp.Compare(b.LastSeen, a.LastSeen), strings.Compare(a.ID, b.ID))
+	})
+	limit := q.Limit
+	if limit <= 0 || limit > analytics.MaxUsers {
+		limit = analytics.MaxUsers
+	}
+	return out[:min(len(out), limit)]
+}
+
+// userDays is q's person's days as the store's User.
+func (s *Store) userDays(q analytics.UserQuery) []int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id, err := strconv.ParseUint(q.ID, 16, 64)
+	days := map[int64]bool{}
+	for _, e := range s.events {
+		if err == nil && e.Site == q.Site && e.Time >= q.From && e.Time < q.To && personOf(e, q.Daily) == id {
+			days[e.Time-e.Time%86_400_000] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(days))
+}
+
+// retention is q's cohorts as the store's Retention.
+func (s *Store) retention(q analytics.RetentionQuery) []analytics.Cohort {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	width := int64(86_400_000)
+	if q.Bucket == analytics.BucketWeek {
+		width *= 7
+	}
+	period := func(t int64) int64 { return analytics.PeriodStart(t, q.Bucket) }
+	first := map[uint64]int64{}
+	for _, e := range s.events {
+		if e.Person == 0 || e.Site != q.Site || e.Time >= q.To {
+			continue
+		}
+		if f, ok := first[e.Person]; !ok || e.Time < f {
+			first[e.Person] = e.Time
+		}
+	}
+	active := map[int64]map[int64]map[uint64]bool{}
+	for _, e := range s.events {
+		f, ok := first[e.Person]
+		if e.Person == 0 || !ok || f < q.From || !matches(e, q.Query) {
+			continue
+		}
+		c, b := period(f), period(e.Time)
+		if active[c] == nil {
+			active[c] = map[int64]map[uint64]bool{}
+		}
+		if active[c][b] == nil {
+			active[c][b] = map[uint64]bool{}
+		}
+		active[c][b][e.Person] = true
+	}
+	out := []analytics.Cohort{}
+	for _, c := range slices.Sorted(maps.Keys(active)) {
+		k := analytics.Cohort{Start: c, Active: make([]int64, (period(q.To-1)-c)/width+1)}
+		for b, people := range active[c] {
+			k.Active[(b-c)/width] = int64(len(people))
+		}
+		k.Size = k.Active[0]
+		out = append(out, k)
+	}
+	return out
 }
