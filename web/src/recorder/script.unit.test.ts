@@ -14,7 +14,12 @@ const source = readFileSync(
 );
 
 /** Runs the script on a page that records every load, and says what it did. */
-function load(page: { webdriver?: boolean; driver?: boolean; outer?: number }) {
+function load(page: {
+  webdriver?: boolean;
+  driver?: boolean;
+  outer?: number;
+  headless?: boolean;
+}) {
   const loaded: string[] = [];
   const beacons: string[] = [];
   const document = {
@@ -32,12 +37,14 @@ function load(page: { webdriver?: boolean; driver?: boolean; outer?: number }) {
     navigator: {
       language: "nb-NO",
       webdriver: page.webdriver ?? false,
+      plugins: page.headless ? [] : [{ name: "PDF Viewer" }],
       sendBeacon: (_: string, body: string) => beacons.push(body) > 0,
     },
     screen: { width: 1512, height: 982 },
     history: { pushState: () => {} },
     addEventListener: () => {},
     CompressionStream: class {},
+    chrome: page.headless ? undefined : {},
     outerWidth: page.outer ?? 1512,
     outerHeight: page.outer ?? 982,
     JSON,
@@ -72,4 +79,10 @@ test("a page without an outer window is a sign, not a reason to stop", () => {
   const { loaded, beacons } = load({ outer: 0 });
   assert.deepEqual(loaded, ["/_dock/a/r.js"]);
   assert.equal(beacons[0].a, 4);
+});
+
+test("a Chrome without its own globals or plugins says so", () => {
+  const { loaded, beacons } = load({ headless: true });
+  assert.deepEqual(loaded, ["/_dock/a/r.js"]);
+  assert.equal(beacons[0].a, 8 | 16);
 });

@@ -8368,10 +8368,10 @@ export interface components {
             hits: number;
             network?: components["schemas"]["BotNetwork"];
             /**
-             * @description user_agent: a bot's user agent; automation: the browser said it was automated; headers: headers every browser sends were missing; signs: weaker signs added up; network: a crawler's or scanner's network; hosting: a hosting provider's network, with signs of automation
+             * @description user_agent: a bot's user agent; automation: the browser said it was automated; headers: headers every browser sends were missing; signs: weaker signs added up; network: a crawler's or scanner's network; hosting: a hosting provider's network, with signs of automation; rate: its address loaded over 120 pages a minute
              * @enum {string}
              */
-            reason: "user_agent" | "automation" | "headers" | "signs" | "network" | "hosting";
+            reason: "user_agent" | "automation" | "headers" | "signs" | "network" | "hosting" | "rate";
         };
         BotNetwork: {
             crawler: boolean;

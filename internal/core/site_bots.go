@@ -89,6 +89,7 @@ func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q St
 var botReasons = map[analytics.BotReason]string{
 	analytics.BotUserAgent: "user_agent", analytics.BotAutomation: "automation", analytics.BotHeaders: "headers",
 	analytics.BotSigns: "signs", analytics.BotNetwork: "network", analytics.BotHosting: "hosting",
+	analytics.BotRate: "rate",
 }
 
 // botInfo is a catalog bot in the API.

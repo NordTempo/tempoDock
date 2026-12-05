@@ -56,6 +56,9 @@ const (
 	// BotHosting: it came from a hosting provider's network and showed
 	// signs of automation too (store).
 	BotHosting BotReason = 6
+	// BotRate: its address loaded pages faster than a person can, over
+	// 120 a minute.
+	BotRate BotReason = 7
 )
 
 // Event is one thing a visitor did on a site, as the ingest records it and

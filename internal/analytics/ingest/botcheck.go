@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 )
@@ -20,7 +21,23 @@ const (
 	// signalNoWindow: no outer window around the page, as in a headless
 	// browser (not sent while the page is prerendered).
 	signalNoWindow = 4
+	// signalNoChrome: no window.chrome, which every Chrome has but an
+	// older headless one; weighed only for Chrome off iOS.
+	signalNoChrome = 8
+	// signalNoPlugins: navigator.plugins is empty, as in headless
+	// browsers; every desktop browser lists its PDF viewer. Weighed only
+	// for desktops.
+	signalNoPlugins = 16
 )
+
+// chrome120 is when Chrome 120 shipped; about 12 stable releases follow
+// a year (four weeks apart, but for a gap over the new year).
+var chrome120 = time.Date(2023, 12, 5, 0, 0, 0, 0, time.UTC)
+
+// chromeAt is about Chrome's stable major version at t, give or take one.
+func chromeAt(t time.Time) int {
+	return 120 + int(t.Sub(chrome120)/(time.Duration(365.25*24/12*float64(time.Hour))))
+}
 
 // botScore is the score of headers and signs that makes a hit a bot's.
 // No single weak sign reaches it: it takes two (ADR 0116).
@@ -32,7 +49,7 @@ const botScore = 5
 // ID when its user agent names it. A hit that isn't a bot's comes back
 // with signs, its score so far, for the store to weigh with the
 // network it came from.
-func (in *Ingest) botCheck(h http.Header, ua string, agent Agent, b *beacon, page *url.URL) (reason analytics.BotReason, bot string, signs uint8) {
+func (in *Ingest) botCheck(h http.Header, ua string, agent Agent, b *beacon, page *url.URL, t time.Time) (reason analytics.BotReason, bot string, signs uint8) {
 	if known, ok := in.bots.Match(ua); ok {
 		return analytics.BotUserAgent, known.ID, 0
 	}
@@ -53,6 +70,12 @@ func (in *Ingest) botCheck(h http.Header, ua string, agent Agent, b *beacon, pag
 	if b.Signals&signalNoWindow != 0 {
 		weak += 2
 	}
+	if b.Signals&signalNoChrome != 0 && agent.Browser == "Chrome" && agent.OS != "iOS" {
+		weak += 2
+	}
+	if b.Signals&signalNoPlugins != 0 && agent.Device == "desktop" {
+		weak++
+	}
 	switch w, ht := b.Width, b.Height; {
 	case w == 800 && ht == 600: // headless Chrome's and PhantomJS's default
 		weak += 3
@@ -61,8 +84,11 @@ func (in *Ingest) botCheck(h http.Header, ua string, agent Agent, b *beacon, pag
 	case w < 200 || ht < 200 || w > 8192 || ht > 8192:
 		weak += 3
 	}
-	if (agent.Browser == "Chrome" || agent.Browser == "Firefox") && version > 0 && version < 70 {
+	switch {
+	case (agent.Browser == "Chrome" || agent.Browser == "Firefox") && version > 0 && version < 70:
 		weak += 3 // years out of date: an old engine in a scraper
+	case agent.Browser == "Chrome" && agent.OS != "iOS" && version > 0 && version < chromeAt(t)-15:
+		weak += 2 // over a year out of date, when Chrome updates itself
 	}
 	switch {
 	case headers+weak < botScore:

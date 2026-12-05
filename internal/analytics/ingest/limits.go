@@ -39,7 +39,12 @@ const (
 	// empty window.
 	replayBytesPerSite = 4 << 20
 
-	// ipSlots is the size of the address table: 16 KB. Addresses that
+	// pagesPerMinute: page loads in a minute from one address past which
+	// they are a crawler's (analytics.BotRate). A person loads a page
+	// every few seconds at most; 120 leaves room for a busy office's NAT.
+	pagesPerMinute = 120
+
+	// ipSlots is the size of the address table: 32 KB. Addresses that
 	// hash to the same slot share one limit, which at these limits only
 	// matters to a flood.
 	ipSlots = 2048
@@ -60,10 +65,13 @@ type limiter struct {
 	sites map[int64]siteUse
 }
 
-// ipUse counts what the addresses of one slot had kept in a second.
+// ipUse counts what the addresses of one slot had kept in a second, and
+// their page loads in a minute.
 type ipUse struct {
 	second          uint32
 	events, replays uint16
+	minute          uint32
+	pages           uint32
 }
 
 // siteUse counts the bytes of a site's events and replay chunks kept in
@@ -86,7 +94,7 @@ func (l *limiter) allow(t time.Time, replay bool, site int64, ip string, n int64
 	}
 	u := &l.ips[slot(key, l.seed)]
 	if u.second != sec {
-		*u = ipUse{second: sec}
+		u.second, u.events, u.replays = sec, 0, 0
 	}
 	s, known := l.sites[site]
 	if s.second != sec {
@@ -109,6 +117,25 @@ func (l *limiter) allow(t time.Time, replay bool, site int64, ip string, n int64
 	}
 	l.sites[site] = s
 	return true
+}
+
+// burst counts a page load from ip in the minute t is in and reports
+// whether the address has loaded more than pagesPerMinute pages in it,
+// as only a crawler does. A window starts lazily, as allow's do.
+func (l *limiter) burst(t time.Time, ip string) bool {
+	key := addrKey(ip)
+	minute := uint32(t.Unix() / 60)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.seed == 0 {
+		l.seed = rand.Uint64() | 1
+	}
+	u := &l.ips[slot(key, l.seed)]
+	if u.minute != minute {
+		u.minute, u.pages = minute, 0
+	}
+	u.pages++
+	return u.pages > pagesPerMinute
 }
 
 // addrKey is what a client address is counted by: an IPv4 address, or

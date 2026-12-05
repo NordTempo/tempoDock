@@ -62,13 +62,16 @@
   }, true);
   // automated is what the page sees of automation, for the ingest's bot
   // check (ADR 0116): 1 navigator.webdriver, 2 a test driver's globals,
-  // 4 no outer window (headless; a prerendered page has none yet either).
+  // 4 no outer window (headless; a prerendered page has none yet either),
+  // 8 no window.chrome, 16 no plugins (the ingest weighs these two only
+  // for the browsers that have them).
   function automated() {
     return (n.webdriver ? 1 : 0) |
       (w.callPhantom || w._phantom || w.__nightmare || w.domAutomation || w.domAutomationController ||
         w._Selenium_IDE_Recorder || w.__selenium_unwrapped || w.__webdriver_evaluate || w.__driver_evaluate ||
         w.Cypress || w.__playwright__binding__ ? 2 : 0) |
-      (!w.outerWidth && !w.outerHeight && !d.prerendering && d.visibilityState != "prerender" ? 4 : 0);
+      (!w.outerWidth && !w.outerHeight && !d.prerendering && d.visibilityState != "prerender" ? 4 : 0) |
+      (w.chrome ? 0 : 8) | (n.plugins && !n.plugins.length ? 16 : 0);
   }
   // record loads the recorder on a sampled page load once there is
   // consent; an automated page records nothing, as the ingest keeps
