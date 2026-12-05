@@ -196,12 +196,16 @@ func TestSiteMissed(t *testing.T) {
 	if got, _ = h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", q); got.Missed != 0 {
 		t.Errorf("missed %d with a filter, want none", got.Missed)
 	}
-	// The site moved here within the hour: the proxy's loads then were
-	// partly another service's.
-	if err := h.store.AddSiteMarker(h.ctx, store.AddSiteMarkerParams{SiteID: siteID, At: hour.Add(30 * time.Minute), Kind: "moved", Message: "moved"}); err != nil {
+	// A range that ends before the site moved here: the proxy's loads
+	// then were another service's.
+	before := StatsQuery{From: hour.Add(-time.Hour).UnixMilli(), To: hour.Add(time.Hour).UnixMilli()}
+	if got, err := h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", before); err != nil || got.Missed != 20 {
+		t.Fatalf("missed %d %v before any move, want 20", got.Missed, err)
+	}
+	if err := h.store.AddSiteMarker(h.ctx, store.AddSiteMarkerParams{SiteID: siteID, At: now(), Kind: "moved", Message: "moved"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ = h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", StatsQuery{Range: "24h"}); got.Missed != 0 {
-		t.Errorf("missed %d across a move, want none", got.Missed)
+	if got, err := h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", before); err != nil || got.Missed != 0 {
+		t.Errorf("missed %d %v in a range before a move, want none", got.Missed, err)
 	}
 }

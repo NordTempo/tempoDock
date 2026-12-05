@@ -161,16 +161,22 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 	if to-from <= 2*24*time.Hour.Milliseconds() {
 		out.Bucket = "hour"
 	}
-	if out.Markers, err = c.siteMarkers(ctx, s.site, from, to); err != nil {
+	var movedAt time.Time
+	if out.Markers, movedAt, err = c.siteMarkers(ctx, s.site, from, to); err != nil {
 		return out, err
 	}
 	// Before the site's latest move its service was another: its outages
-	// and releases then weren't this site's.
-	moved := lastMove(out.Markers).UnixMilli()
-	out.Outages = c.siteOutages(ctx, s.site, max(from, moved), to)
+	// then weren't this site's, none at all in a range before the move.
+	moved := movedAt.UnixMilli()
+	if movedAt.IsZero() {
+		moved = 0
+	}
+	if moved < to {
+		out.Outages = c.siteOutages(ctx, s.site, max(from, moved), to)
+	}
 	for i, o := range out.Outages {
 		if o.From.UnixMilli() < moved {
-			out.Outages[i].From = time.UnixMilli(moved).UTC()
+			out.Outages[i].From = movedAt
 		}
 	}
 	// Daily totals outlive the raw events; filters read raw events only.
@@ -231,8 +237,8 @@ func (c *Core) siteMissed(ctx context.Context, cl *analytics.Client, s siteScope
 	// The proxy counts by the hour: both sides end where the range's last
 	// whole hour does.
 	hour, until := from/1000/3600*3600, to/1000/3600*3600
-	if m := moved / 1000; m > hour {
-		hour = (m + 3599) / 3600 * 3600
+	if moved > hour*1000 {
+		hour = (moved + 3_599_999) / 3_600_000 * 3600
 	}
 	if until <= hour {
 		return 0
@@ -353,37 +359,38 @@ func (c *Core) toRows(ctx context.Context, d analytics.Dimension, rows []analyti
 	return out
 }
 
-// lastMove is when the latest of markers (oldest first) moved the site
-// to another service, or the zero time.
-func lastMove(markers []apitypes.SiteMarker) time.Time {
-	for _, m := range slices.Backward(markers) {
-		if m.Kind == "moved" {
-			return m.At
-		}
-	}
-	return time.Time{}
-}
-
 // siteMarkers are a site's markers in [from, to), oldest first: its own
-// (hostnames added, moved, removed) and its services' deploys.
-func (c *Core) siteMarkers(ctx context.Context, site store.Site, from, to int64) ([]apitypes.SiteMarker, error) {
+// (hostnames added, moved, removed) and its services' deploys. moved is
+// when the site last moved to its service, if that was after from (even
+// after to), else the zero time: before it the service was another, so
+// its deploys then aren't marked.
+func (c *Core) siteMarkers(ctx context.Context, site store.Site, from, to int64) (out []apitypes.SiteMarker, moved time.Time, err error) {
 	// The range is in milliseconds; its last one counts whole.
 	f, t := time.UnixMilli(from).UTC(), time.UnixMilli(to).Add(time.Millisecond).UTC()
-	ms, err := c.store.ListSiteMarkers(ctx, store.ListSiteMarkersParams{SiteID: site.ID, FromAt: f, ToAt: t})
-	if err != nil {
-		return nil, err
+	// Read on to now for a move after the range.
+	until := now().Add(time.Millisecond)
+	if t.After(until) {
+		until = t
 	}
-	out := []apitypes.SiteMarker{}
+	ms, err := c.store.ListSiteMarkers(ctx, store.ListSiteMarkersParams{SiteID: site.ID, FromAt: f, ToAt: until})
+	if err != nil {
+		return nil, moved, err
+	}
+	out = []apitypes.SiteMarker{}
 	for _, m := range ms {
-		out = append(out, apitypes.SiteMarker{At: m.At, Kind: m.Kind, Message: m.Message})
+		if m.Kind == "moved" {
+			moved = m.At
+		}
+		if m.At.Before(t) {
+			out = append(out, apitypes.SiteMarker{At: m.At, Kind: m.Kind, Message: m.Message})
+		}
 	}
 	var deploys []store.ListSiteDeploysRow
 	if site.ServiceID != nil {
 		if deploys, err = c.store.ListSiteDeploys(ctx, store.ListSiteDeploysParams{ServiceID: *site.ServiceID, FromAt: &f, ToAt: &t}); err != nil {
-			return nil, err
+			return nil, moved, err
 		}
 	}
-	moved := lastMove(out)
 	for _, d := range deploys {
 		if d.FinishedAt != nil && !d.FinishedAt.Before(moved) {
 			out = append(out, apitypes.SiteMarker{At: *d.FinishedAt, Kind: "deploy", Message: d.ServiceName + " r" + strconv.FormatInt(d.Number, 10)})
@@ -391,5 +398,5 @@ func (c *Core) siteMarkers(ctx context.Context, site store.Site, from, to int64)
 	}
 	// The chart labels them left to right, skipping ones too close.
 	slices.SortStableFunc(out, func(a, b apitypes.SiteMarker) int { return a.At.Compare(b.At) })
-	return out, nil
+	return out, moved, nil
 }
