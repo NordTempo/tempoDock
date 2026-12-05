@@ -1,5 +1,11 @@
 package bots
 
+import (
+	"slices"
+	"strconv"
+	"strings"
+)
+
 // Network is an autonomous system (a network on the internet) the bot
 // check knows. A Crawler network runs only crawlers and scanners, so
 // anything from it is a bot's; any other listed network is a hosting
@@ -11,19 +17,31 @@ type Network struct {
 	Crawler  bool
 }
 
-// NetworkOf returns the network an AS number belongs to, ok false for one
-// the list doesn't name (where people browse from).
+// NetworkOf returns the network an AS number belongs to: one the list
+// below names, else any other hosting provider's (hosting.go, ID "as"
+// and its number), ok false for others (where people browse from).
 func NetworkOf(asn uint32) (Network, bool) {
-	n, ok := networks[asn]
-	return n, ok
+	if n, ok := networks[asn]; ok {
+		return n, true
+	}
+	if _, ok := slices.BinarySearch(hosting[:], asn); ok {
+		id := strconv.FormatUint(uint64(asn), 10)
+		return Network{ID: "as" + id, Name: "AS" + id}, true
+	}
+	return Network{}, false
 }
 
-// NetworkByID returns a listed network by its ID, named by the ID when
-// the list no longer has it.
+// NetworkByID returns a network by its ID, named by the ID when the list
+// no longer has it.
 func NetworkByID(id string) Network {
 	for _, n := range networks {
 		if n.ID == id {
 			return n
+		}
+	}
+	if n, ok := strings.CutPrefix(id, "as"); ok {
+		if _, err := strconv.ParseUint(n, 10, 32); err == nil {
+			return Network{ID: id, Name: "AS" + n}
 		}
 	}
 	return Network{ID: id, Name: id}
