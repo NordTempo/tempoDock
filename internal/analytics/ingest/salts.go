@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -19,9 +18,12 @@ import (
 // today's and tomorrow's; a day's salt is deleted once the day is over,
 // so nobody, Dock included, can recompute yesterday's visitor IDs. A
 // yearly salt, made and deleted the same way per UTC year, hashes the
-// person IDs of sites that remember visitors (ADR 0122). They are kept in
-// a file (0600) so a server restarted while the control plane is
-// unreachable still counts visitors.
+// person IDs of sites that remember visitors (ADR 0122). The daily ones
+// are kept in a file (0600) so a server restarted while the control plane
+// is unreachable still counts visitors. The yearly ones live in memory
+// only: they come with every hand-out, the one on connect included, so
+// a restart never brings back yearly salts beside rules the control plane
+// may since have changed, and until then events just get no person ID.
 type Salts struct {
 	path  string
 	mu    sync.RWMutex
@@ -50,14 +52,7 @@ func OpenSalts(path string) (*Salts, error) {
 		return nil, err
 	}
 	for k, v := range stored {
-		if len(v) != SaltBytes {
-			continue
-		}
-		if y, ok := strings.CutPrefix(k, "y"); ok {
-			if n, err := strconv.Atoi(y); err == nil {
-				s.years[n] = v
-			}
-		} else if d, err := strconv.ParseInt(k, 10, 64); err == nil {
+		if d, err := strconv.ParseInt(k, 10, 64); err == nil && len(v) == SaltBytes {
 			s.days[d] = v
 		}
 	}
@@ -66,7 +61,7 @@ func OpenSalts(path string) (*Salts, error) {
 
 // Set replaces the salts with days (UTC day number to salt) and years
 // (UTC year to salt), keeping only today's, this year's and later ones,
-// and saves them.
+// and saves the days.
 func (s *Salts) Set(days map[int64][]byte, years map[int][]byte, now time.Time) error {
 	today, year := Day(now), now.UTC().Year()
 	keep := map[int64][]byte{}
@@ -81,12 +76,10 @@ func (s *Salts) Set(days map[int64][]byte, years map[int][]byte, now time.Time) 
 	for y, v := range years {
 		if y >= year && len(v) == SaltBytes {
 			keepYears[y] = v
-			stored["y"+strconv.Itoa(y)] = v
 		}
 	}
 	if err := s.save(stored); err != nil {
-		// The yearly salts may be ones the control plane just took away
-		// (ADR 0122): stop making person IDs until a Set lands.
+		// A hand-out that didn't land whole: no person IDs until one does.
 		s.dropYears()
 		return err
 	}
@@ -112,13 +105,19 @@ func (s *Salts) save(stored map[string][]byte) error {
 	return os.Rename(tmp, s.path)
 }
 
-// dropYears forgets the yearly salts in memory, so no event gets a
-// person ID until the next Set: for salts that couldn't be saved, which
-// may be ones the control plane just took away (ADR 0122).
+// dropYears forgets the yearly salts, so no event gets a person ID until
+// the next Set.
 func (s *Salts) dropYears() {
 	s.mu.Lock()
 	s.years = nil
 	s.mu.Unlock()
+}
+
+// Remembers reports whether an event at t can get a person ID: whether
+// there is a yearly salt for its UTC year.
+func (s *Salts) Remembers(t time.Time) bool {
+	_, ok := s.year(t.UTC().Year())
+	return ok
 }
 
 // get returns day's salt.

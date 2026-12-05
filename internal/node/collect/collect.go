@@ -63,12 +63,12 @@ func (c *Collector) SetAnalytics(_ context.Context, cfg node.AnalyticsConfig) er
 	if c.Now != nil {
 		now = c.Now
 	}
-	// Rules first, so the yearly salts are kept, in memory and on disk,
-	// only beside the rules they came with (ADR 0122): old rules that a
+	// Rules first, so the yearly salts (kept in memory only) are only
+	// ever beside the rules they came with (ADR 0122): old rules that a
 	// failed update leaves may remember visitors for a site that stopped,
-	// so they get no yearly salts, now or after a restart. Core sends none
-	// when it couldn't read the rules. The daily salts go in either way:
-	// without them nothing is counted.
+	// so they get no yearly salts. Core sends none when it couldn't read
+	// the rules. The daily salts go in either way: without them nothing is
+	// counted.
 	years := cfg.YearSalts
 	var rulesErr error
 	if c.Rules != nil && cfg.Sites != nil {

@@ -262,7 +262,8 @@ first seen and shows the share of each group seen again in each one
 after. People count from when the setting was turned on. Without it,
 Users lists today's visitors and Retention is empty. The privacy policy
 text mentions it while it is on. Turning it off stops new yearly hashes;
-the ones already kept go with their events, after the event retention.
+the ones already kept go with their events, after the event retention,
+so keep the policy's sentence about them until then.
 
 **Globe.** A site's **Globe** view puts its visitors on a globe or a
 flat map. **Servers** draws a line from each city to the server that
