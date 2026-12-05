@@ -290,8 +290,9 @@ over), and lists your servers and the slowest places. Zoom in (scroll,
 double-click or +) and each country in view is drawn by its regions
 (states, counties, provinces), shaded by the visitors of the cities in
 them. Clicking a city filters the site by it; the list beside the map
-does the same. Cities are placed with the location database; one it
-can't place shows at its country's middle.
+does the same. Cities are placed with the location database; a country
+none of whose cities it can place shows as one dot at its middle, for
+all its visitors.
 
 The top bar's **Analytics** has every site; a service's Requests tab
 shows its own site's visitors.

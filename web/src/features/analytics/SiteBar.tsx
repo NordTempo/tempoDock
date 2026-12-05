@@ -50,7 +50,9 @@ export function SiteFacts({
 }: {
   project: string;
   site: Site;
-  checklist: Checklist;
+  /** The tracking chip's checklist; without one (Settings, which shows
+   * the state itself) there is no chip. */
+  checklist?: Checklist;
   /** Say it is a site and link its settings (a service's view). */
   named?: boolean;
 }) {
@@ -67,12 +69,14 @@ export function SiteFacts({
         {hostnames.length} {hostnames.length === 1 ? "hostname" : "hostnames"} ·{" "}
         {services.size} {services.size === 1 ? "service" : "services"}
       </span>
-      <TrackingChip
-        project={project}
-        site={site.name}
-        open={checklist.open}
-        onToggle={checklist.toggle}
-      />
+      {checklist && (
+        <TrackingChip
+          project={project}
+          site={site.name}
+          open={checklist.open}
+          onToggle={checklist.toggle}
+        />
+      )}
       {site.privacy.needs_consent && (
         <Link
           to="/$org/analytics/$project/$site/settings"

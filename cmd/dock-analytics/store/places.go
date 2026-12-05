@@ -225,7 +225,6 @@ type CityFinder func(ctx context.Context, want map[City]bool) (map[City][2]float
 // new location database is in.
 func (s *Store) FindCities(find CityFinder) {
 	s.cities.Store(&find)
-	s.citiesFilled.Store(false)
 	select {
 	case s.kick <- struct{}{}:
 	default:
@@ -237,15 +236,16 @@ func (s *Store) FindCities(find CityFinder) {
 // kept coordinates, which the Globe would otherwise leave off its map.
 // Those find can't place are asked for again on the next call. The
 // rollup builder calls it after fillPlaces (FindCities). It returns how
-// many it placed.
-func (s *Store) FillCoordinates(ctx context.Context, find CityFinder) (int, error) {
+// many it placed, and more when it asked for a full batch
+// (maxKnownPlaces) and placed some: the next pass asks for the rest.
+func (s *Store) FillCoordinates(ctx context.Context, find CityFinder) (placed int, more bool, err error) {
 	want, err := s.citiesWithoutCoordinates(ctx)
 	if err != nil || len(want) == 0 {
-		return 0, err
+		return 0, false, err
 	}
 	found, err := find(ctx, want)
 	if len(found) == 0 {
-		return 0, err
+		return 0, false, err
 	}
 	places := make(map[placeKey][2]float64, len(found))
 	for c, ll := range found {
@@ -257,7 +257,7 @@ func (s *Store) FillCoordinates(ctx context.Context, find CityFinder) (int, erro
 	defer s.gate.RUnlock()
 	conn, cerr := s.db.Conn(ctx)
 	if cerr != nil {
-		return 0, errors.Join(err, cerr)
+		return 0, false, errors.Join(err, cerr)
 	}
 	defer func() { _ = conn.Close() }()
 	werr := conn.Raw(func(c any) error {
@@ -268,9 +268,9 @@ func (s *Store) FillCoordinates(ctx context.Context, find CityFinder) (int, erro
 		return writePlaces(ctx, ex, places)
 	})
 	if werr != nil {
-		return 0, errors.Join(err, werr)
+		return 0, false, errors.Join(err, werr)
 	}
-	return len(places), err
+	return len(places), len(want) >= maxKnownPlaces && len(places) > 0, err
 }
 
 // citiesWithoutCoordinates lists the cities rolled up that the places

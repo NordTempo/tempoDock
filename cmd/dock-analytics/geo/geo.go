@@ -182,11 +182,15 @@ func (db *DB) Cities(ctx context.Context, want map[store.City]bool) (map[store.C
 		if n++; n%65536 == 0 && ctx.Err() != nil {
 			return found, ctx.Err()
 		}
+		// An offset past the bitmap (the file at the path was replaced
+		// since this reader opened it) is read, just not deduplicated.
 		off := res.Offset()
-		if off/64 >= uintptr(len(seen)) || seen[off/64]&(1<<(off%64)) != 0 {
-			continue
+		if w := off / 64; w < uintptr(len(seen)) {
+			if seen[w]&(1<<(off%64)) != 0 {
+				continue
+			}
+			seen[w] |= 1 << (off % 64)
 		}
-		seen[off/64] |= 1 << (off % 64)
 		var cc string
 		if err := res.DecodePath(&cc, "country", "iso_code"); err != nil || !countries[cc] {
 			continue

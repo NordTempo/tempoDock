@@ -316,7 +316,9 @@ func (s *Store) Journeys(ctx context.Context, q analytics.JourneysQuery) ([]anal
 	}
 	// A page view of the page before it (a reload, or a link to the same
 	// page) is no step: of twice the steps' first page views, those that
-	// repeat the one before are left out, then the steps taken.
+	// repeat the one before are left out, then the steps taken. The bound
+	// keeps each session's state fixed (arg_min's top N); a session that
+	// repeats pages more than that shows fewer steps, as if it left.
 	rows, err := s.db.QueryContext(ctx, `WITH s AS (
     SELECT arg_min(path, ts, `+strconv.Itoa(2*q.Steps)+`) AS seen FROM events
     WHERE site_id = `+site+` AND ts >= `+lo+` AND ts < `+tail+` AND session_start >= `+lo+` AND session_start < `+hi+`

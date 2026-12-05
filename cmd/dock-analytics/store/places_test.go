@@ -105,4 +105,12 @@ func TestPlaces(t *testing.T) {
 	if err := s.BuildRollups(ctx); err != nil || asked != nil {
 		t.Errorf("a second pass asked for %v (%v), want nothing", asked, err)
 	}
+	// A new location database (another FindCities) asks for the rest.
+	s.FindCities(func(_ context.Context, want map[City]bool) (map[City][2]float64, error) {
+		asked = want
+		return nil, nil
+	})
+	if err := s.BuildRollups(ctx); err != nil || !maps.Equal(asked, map[City]bool{{"DK", "Hovedstaden", "Copenhagen"}: true}) {
+		t.Errorf("a new database asked for %v (%v), want Copenhagen", asked, err)
+	}
 }

@@ -84,10 +84,12 @@ type Store struct {
 	// placesFilled is set once fillPlaces has run.
 	placesFilled atomic.Bool
 	// cities looks up the coordinates of cities rolled up without them
-	// (FindCities); nil without a location database.
+	// (FindCities); nil without a location database. Each call stores a
+	// new one, so a fill knows which registration it finished.
 	cities atomic.Pointer[CityFinder]
-	// citiesFilled is set once FillCoordinates has run with cities.
-	citiesFilled atomic.Bool
+	// citiesDone is the registration whose fill has finished: a fill
+	// that ran while a newer one arrived leaves that one to do.
+	citiesDone atomic.Pointer[CityFinder]
 	// budget is what each site has used today (budget.go).
 	budget budgets
 	// sizing is held by the one keepWithin that runs.

@@ -154,7 +154,11 @@ export function SitePage({
         title={<span className="font-mono">{site.name}</span>}
         after={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
-            <SiteFacts project={project} site={site} checklist={checklist} />
+            <SiteFacts
+              project={project}
+              site={site}
+              checklist={onSettings ? undefined : checklist}
+            />
           </span>
         }
         actions={

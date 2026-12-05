@@ -184,11 +184,11 @@ func (s *Store) BuildRollups(ctx context.Context) error {
 			s.placesFilled.Store(true)
 		}
 	}
-	if find := s.cities.Load(); find != nil && fillErr == nil && !s.citiesFilled.Load() {
-		if _, err := s.FillCoordinates(ctx, *find); err != nil {
+	if find := s.cities.Load(); find != nil && fillErr == nil && find != s.citiesDone.Load() {
+		if _, more, err := s.FillCoordinates(ctx, *find); err != nil {
 			fillErr = fmt.Errorf("place cities seen before the store kept coordinates: %w", err)
-		} else {
-			s.citiesFilled.Store(true)
+		} else if !more {
+			s.citiesDone.Store(find)
 		}
 	}
 	work, err := s.rollupWork(ctx)
