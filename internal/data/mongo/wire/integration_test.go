@@ -48,7 +48,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	dec, _ := wire.ParseDecimal128("249.00")
 	doc := wire.D{
 		{Key: "_id", Value: wire.ObjectID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},

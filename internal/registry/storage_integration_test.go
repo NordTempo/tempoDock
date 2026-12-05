@@ -154,7 +154,9 @@ func TestStorageInBucket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = docker.ContainerRemove(context.Background(), gc.ID, client.ContainerRemoveOptions{Force: true}) })
+	t.Cleanup(func() {
+		_, _ = docker.ContainerRemove(context.Background(), gc.ID, client.ContainerRemoveOptions{Force: true})
+	})
 	if _, err := docker.ContainerStart(ctx, gc.ID, client.ContainerStartOptions{}); err != nil {
 		t.Fatal(err)
 	}

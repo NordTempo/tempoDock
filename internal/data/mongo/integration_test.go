@@ -50,7 +50,7 @@ func setUp(t *testing.T, e *mongo.Engine, id int64) data.Target {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	docs, err := wire.ParseJSON(`[
 		{_id: 1, status: "open", total: NumberDecimal("249.00"), customer: {email: "ada@example.com", name: "Ada"}},
 		{_id: 2, status: "paid", total: NumberDecimal("10.50"), customer: {email: "bob@example.com", name: "Bob"}, coupon: "X"},

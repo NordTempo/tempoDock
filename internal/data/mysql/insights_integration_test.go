@@ -81,7 +81,7 @@ func TestInsights(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, s := range ins.Sessions {
-				switch int64(s.PID) {
+				switch s.PID {
 				case int64(waiter.ID):
 					w = s
 				case int64(holder.ID):
