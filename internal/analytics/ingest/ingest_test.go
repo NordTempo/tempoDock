@@ -22,7 +22,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-const chromeMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+// chromeMac is a current Chrome at now (chromeAt).
+const chromeMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
 
 var now = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 
@@ -59,7 +60,7 @@ func post(in *Ingest, host, body, ua, ip string) *httptest.ResponseRecorder {
 // spooled reads back what the ingest appended.
 func spooled(t *testing.T, sp *spool.Spool) []analytics.Event {
 	t.Helper()
-	b, err := sp.Read(0, 100)
+	b, err := sp.Read(0, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func TestPageview(t *testing.T) {
 	want := analytics.Event{
 		Time: now.UnixMilli(), Site: 3, Service: 40, Release: 981, Hostname: "shop.example.com", Kind: analytics.KindPageview,
 		Path: "/pricing", Referrer: "www.google.com", Channel: ChannelEmail, UTMSource: "newsletter", UTMMedium: "email",
-		Visitor: e.Visitor, IPPrefix: "203.0.113.0", Browser: "Chrome", BrowserVersion: "130", OS: "macOS", OSVersion: "10",
+		Visitor: e.Visitor, IPPrefix: "203.0.113.0", Browser: "Chrome", BrowserVersion: "156", OS: "macOS", OSVersion: "10",
 		Device: "desktop", ScreenW: 1440, ScreenH: 900, Language: "nb-NO", FirstByte: 84,
 	}
 	if e != want {
@@ -323,7 +324,7 @@ func TestVitalsEvent(t *testing.T) {
 
 func TestParseAgent(t *testing.T) {
 	for ua, want := range map[string]Agent{
-		chromeMac: {Browser: "Chrome", BrowserVersion: "130", OS: "macOS", OSVersion: "10", Device: "desktop"},
+		chromeMac: {Browser: "Chrome", BrowserVersion: "156", OS: "macOS", OSVersion: "10", Device: "desktop"},
 		"Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1": {Browser: "Safari", BrowserVersion: "17", OS: "iOS", OSVersion: "17", Device: "mobile"},
 		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0":           {Browser: "Edge", BrowserVersion: "130", OS: "Windows", Device: "desktop"},
 		"Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Safari/537.36":      {Browser: "Samsung Internet", BrowserVersion: "25", OS: "Android", OSVersion: "14", Device: "tablet"},

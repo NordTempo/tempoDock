@@ -38,14 +38,24 @@ a test driver's globals), which the script now sends as `a`; or a score
 of 5 from missing headers every browser sends (Accept-Language 3,
 Chrome 76+ without Sec-Fetch-Site on https 2) and weaker signs (no outer
 window 2, an 800x600 screen 3, 1024x768 2, a screen under 200 or over
-8,192 pixels 3, Chrome or Firefox older than 70 3). No single weak sign
-reaches 5. A kept event carries its score as `Signs`.
+8,192 pixels 3, Chrome or Firefox older than 70 3, Chrome off iOS more
+than 15 releases behind the current one 2, Chrome without `window.chrome`
+2, a desktop browser listing no plugins 1). No single weak sign reaches
+5. A kept event carries its score as `Signs`. One address loading more
+than 120 pages a minute is left out as `rate`, and so are its other
+beacons that minute, uncounted. Each slot of the ingest's address table
+counts one address's page loads (another address in the slot starts
+over, so two never add up to a burst); the table grows from 16 to 48 KB.
 
 **The store adds the network.** It downloads DB-IP's IP to ASN Lite (CC
 BY 4.0) next to the city database each month and looks up each event's
 /24 once. A curated list names hosting providers (AWS, Google Cloud,
 Azure, Hetzner, OVH, DigitalOcean...) and networks that only run
-scanners and crawlers (Censys, Driftnet, ONYPHE, ByteDance...). Anything
+scanners and crawlers (Censys, Driftnet, ONYPHE, ByteDance...); every
+other network ipverse's as-metadata (CC0) classes as hosting is one too,
+generated into a sorted list by `scripts/bots/hosting.mjs` (about 9,700,
+binary searched). Its transit and access-provider networks are left out:
+the hosting class holds some ISPs, Telenor Norge among them. Anything
 from a scanner network is a bot's; from a hosting network, an event with
 `Signs` of 2 or more is. Someone browsing through a VPN on a hosting
 network still counts unless their browser also looks automated.

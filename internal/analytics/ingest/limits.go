@@ -39,9 +39,15 @@ const (
 	// empty window.
 	replayBytesPerSite = 4 << 20
 
-	// ipSlots is the size of the address table: 16 KB. Addresses that
-	// hash to the same slot share one limit, which at these limits only
-	// matters to a flood.
+	// pagesPerMinute: page loads in a minute from one address past which
+	// they are a crawler's (analytics.BotRate). A person loads a page
+	// every few seconds at most; 120 leaves room for a busy office's NAT.
+	pagesPerMinute = 120
+
+	// ipSlots is the size of the address table: 48 KB. Addresses that
+	// hash to the same slot share one per-second limit, which at these
+	// limits only matters to a flood; page loads a minute are counted for
+	// one address a slot (ipUse.key), so a crawler never marks another.
 	ipSlots = 2048
 	// maxSites caps the sites the limiter keeps an entry for; past it
 	// they are all forgotten. Sites come from Caddy's routing table, so a
@@ -60,10 +66,15 @@ type limiter struct {
 	sites map[int64]siteUse
 }
 
-// ipUse counts what the addresses of one slot had kept in a second.
+// ipUse counts what the addresses of one slot had kept in a second, and
+// the page loads in a minute of the one address key names.
 type ipUse struct {
 	second          uint32
 	events, replays uint16
+	minute          uint32
+	pages           uint32
+	// key is the address whose pages are counted (addrKey).
+	key uint64
 }
 
 // siteUse counts the bytes of a site's events and replay chunks kept in
@@ -86,7 +97,7 @@ func (l *limiter) allow(t time.Time, replay bool, site int64, ip string, n int64
 	}
 	u := &l.ips[slot(key, l.seed)]
 	if u.second != sec {
-		*u = ipUse{second: sec}
+		u.second, u.events, u.replays = sec, 0, 0
 	}
 	s, known := l.sites[site]
 	if s.second != sec {
@@ -109,6 +120,33 @@ func (l *limiter) allow(t time.Time, replay bool, site int64, ip string, n int64
 	}
 	l.sites[site] = s
 	return true
+}
+
+// burst reports whether ip has loaded more than pagesPerMinute pages in
+// the minute t is in, as only a crawler does; page counts a page load
+// first, and without it the answer is for the address's other beacons.
+// A window starts lazily, as allow's do. Another address in the slot
+// starts the count over for itself: two addresses never add up, and a
+// crawler sharing a slot is missed rather than a person marked.
+func (l *limiter) burst(t time.Time, ip string, page bool) bool {
+	key := addrKey(ip)
+	minute := uint32(t.Unix() / 60)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.seed == 0 {
+		l.seed = rand.Uint64() | 1
+	}
+	u := &l.ips[slot(key, l.seed)]
+	if u.minute != minute || u.key != key {
+		if !page {
+			return false
+		}
+		u.minute, u.key, u.pages = minute, key, 0
+	}
+	if page {
+		u.pages++
+	}
+	return u.pages > pagesPerMinute
 }
 
 // addrKey is what a client address is counted by: an IPv4 address, or

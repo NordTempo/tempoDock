@@ -82,6 +82,7 @@ const reasonWords: Record<LeftOut["reason"], string> = {
   signs: "Signs of automation",
   network: "Scanner network",
   hosting: "Hosting network and signs",
+  rate: "Too many pages a minute",
 };
 
 const isAI = (k: Kind) => k.startsWith("ai-");

@@ -415,13 +415,18 @@ func (in *Ingest) event(r *http.Request, body []byte, e *analytics.Event) (keep,
 
 	ua := r.Header.Get("User-Agent")
 	agent := ParseAgent(ua)
-	reason, bot, signs := in.botCheck(r.Header, ua, agent, &b, u)
+	t := in.now()
+	ip := r.Header.Get(ClientIPHeader)
+	reason, bot, signs := in.botCheck(r.Header, ua, agent, &b, u, t)
+	// A crawler's other beacons go with its page loads, uncounted.
+	if reason == 0 && in.limits.burst(t, ip, e.Kind == analytics.KindPageview) {
+		reason = analytics.BotRate
+	}
 	if reason != 0 {
 		in.stats.Bots.Add(1)
 		return in.botHit(r, u, site, service, reason, bot, e), true
 	}
 	e.Signs = signs
-	t := in.now()
 	salt, ok := in.Salts.get(Day(t))
 	if !ok {
 		// The control plane hasn't handed out today's salt yet: there is
@@ -434,7 +439,6 @@ func (in *Ingest) event(r *http.Request, body []byte, e *analytics.Event) (keep,
 		in.stats.Excluded.Add(1)
 		return false, true
 	}
-	ip := r.Header.Get(ClientIPHeader)
 	path := cut(cmpStr(u.EscapedPath(), "/"), maxPath)
 	if in.Rules.skip(site, path, ip) {
 		in.stats.Excluded.Add(1)

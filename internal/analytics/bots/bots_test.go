@@ -1,6 +1,8 @@
 package bots
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -139,5 +141,39 @@ func TestCacheKeepsNoLongUserAgents(t *testing.T) {
 	}
 	if len(c.m) != 0 {
 		t.Errorf("kept %d long user agents", len(c.m))
+	}
+}
+
+// TestNetworkOf names listed networks, finds other hosting providers in
+// the generated list, and leaves the networks people browse from alone.
+func TestNetworkOf(t *testing.T) {
+	for _, c := range []struct {
+		asn  uint32
+		id   string
+		ok   bool
+		name string
+	}{
+		{asn: 16509, id: "aws", ok: true, name: "Amazon Web Services"},
+		{asn: 3320, ok: false}, // Deutsche Telekom
+		{asn: 2119, ok: false}, // Telenor Norge
+	} {
+		n, ok := NetworkOf(c.asn)
+		if ok != c.ok || n.ID != c.id || ok && n.Name != c.name {
+			t.Errorf("NetworkOf(%d) = %+v, %v; want %q %q, %v", c.asn, n, ok, c.id, c.name, c.ok)
+		}
+	}
+	if !slices.IsSorted(hosting[:]) {
+		t.Fatal("hosting isn't sorted: run scripts/bots/hosting.mjs")
+	}
+	// A hosting network the list below doesn't name.
+	for _, asn := range hosting {
+		if _, named := networks[asn]; named {
+			continue
+		}
+		n, ok := NetworkOf(asn)
+		if want := "as" + strconv.FormatUint(uint64(asn), 10); !ok || n.ID != want || NetworkByID(want).Name != n.Name {
+			t.Errorf("NetworkOf(%d) = %+v, %v; want %s, named alike by NetworkByID", asn, n, ok, want)
+		}
+		break
 	}
 }

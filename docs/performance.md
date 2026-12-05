@@ -530,8 +530,10 @@ directory of the path before it. A `context.WithTimeout` or a
   900 KB each, so 3.5 MB in all. Per address (IPv6: per /64) and second,
   50 events and 5 replay chunks are kept; per site and second, 2 MB of
   events and 4 MB of chunks. Past them an event gets the usual 202 and a
-  chunk 429. The counts are a 16 KB table and an entry per site, reset
-  by the first request of a new second, without a timer
+  chunk 429. The same table counts an address's page loads a minute
+  (past 120 they are a crawler's). The counts are a 48 KB table and an
+  entry per site, reset by the first request of a new second or minute,
+  without a timer
   (`BenchmarkIngestEventParallel/parallel=8`).
 - Those are rates, and a rate kept up all day is a disk: one address
   at its limits is about 14 GB of events and 157 GB of replay chunks a
