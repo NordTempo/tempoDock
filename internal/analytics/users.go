@@ -23,7 +23,8 @@ type UsersQuery struct {
 	Limit int  `json:"limit"`
 }
 
-// User is one person in a range: their sessions and page views in it,
+// User is one person in a range: the sessions that began in it and their
+// page views in it,
 // when they were first seen (in the store's raw events, so up to the
 // event retention before the range) and last seen, and where and on what
 // they were last.

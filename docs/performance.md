@@ -108,7 +108,7 @@ Measured as above (CI, 2026-11-10); a timed row shows its slowest range.
 | Goals and funnels p95, 1M events, every range (five goals and a three-step funnel) | ≤ 200 ms | 74 ms (a year) |
 | Sessions and journeys p95, 1M events, every range (a page of 50 sessions with their replays and the newest one's events; four-step paths) | ≤ 200 ms | 130 ms (a year) |
 | Pages or Events view p95, 1M events, every range (100 pages with their visitors per day and LCP; events with theirs, the range before and one event's properties) | ≤ 200 ms | 153 ms (a year, Pages) |
-| Users or Retention view p95, 1M events, every range (100 people with their first seen and one person's days; cohorts by day, or by week past 16 days) | ≤ 200 ms | 153 ms (a year, Users) |
+| Users or Retention view p95, 1M events, every range (100 people with their first seen and one person's days; cohorts by day, or by week past 16 days) | ≤ 200 ms | 141 ms (a year, Users) |
 | Peak anonymous memory through all of it and 10 s past the ingest burst | ≤ 512 MB (the container's limit) | 220.8 MB (VmHWM 263.8 MB; #285) |
 
 The peak is anonymous RSS, polled every 100 ms (`scripts/perf/peak.go`),

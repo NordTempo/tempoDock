@@ -13671,7 +13671,10 @@ export interface components {
             os: string;
             /** Format: int64 */
             pageviews: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Sessions that began in the range
+             */
             sessions: number;
         };
         SiteUserDays: {

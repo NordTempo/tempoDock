@@ -35,11 +35,16 @@ func (s *Store) Users(ctx context.Context, q analytics.UsersQuery) ([]analytics.
 	}
 	col := personColumn(q.Daily)
 	var p params
-	rows, err := s.db.QueryContext(ctx, `SELECT `+col+`, epoch_ms(min(ts)), epoch_ms(max(ts)), count(DISTINCT session_id),
-       count(*) FILTER (WHERE kind = `+strconv.Itoa(int(analytics.KindPageview))+`),
-       arg_min(channel, ts), arg_max(country, ts), arg_max(city, ts), arg_max(browser, ts), arg_max(os, ts), arg_max(device, ts)
-FROM events WHERE `+where(&p, q.Query, q.From, q.To)+` AND `+col+` <> 0
-GROUP BY 1 ORDER BY 4 DESC, 3 DESC, 1 LIMIT `+strconv.Itoa(limit), p...)
+	// Sessions are the ones that began in the range (their entry page
+	// view): a count, where distinct session IDs would hash them all. The
+	// last place and device come in one arg_max.
+	rows, err := s.db.QueryContext(ctx, `SELECT id, f, l, n, v, ch, x.country, x.city, x.browser, x.os, x.device FROM (
+    SELECT `+col+` AS id, epoch_ms(min(ts)) AS f, epoch_ms(max(ts)) AS l, count(*) FILTER (WHERE entry) AS n,
+           count(*) FILTER (WHERE kind = `+strconv.Itoa(int(analytics.KindPageview))+`) AS v, arg_min(channel, ts) AS ch,
+           arg_max({'country': country, 'city': city, 'browser': browser, 'os': os, 'device': device}, ts) AS x
+    FROM events WHERE `+where(&p, q.Query, q.From, q.To)+` AND `+col+` <> 0
+    GROUP BY 1 ORDER BY n DESC, l DESC, id LIMIT `+strconv.Itoa(limit)+`
+) ORDER BY n DESC, l DESC, id`, p...)
 	if err != nil {
 		return nil, err
 	}

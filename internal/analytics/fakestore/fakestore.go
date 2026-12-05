@@ -1706,7 +1706,8 @@ func personOf(e analytics.Event, daily bool) uint64 {
 }
 
 // users is q's people as the store's Users. A person's sessions are their
-// daily visitors here, close enough for a fake.
+// daily visitors here, close enough for a fake for the store's sessions
+// that began in the range.
 func (s *Store) users(q analytics.UsersQuery) []analytics.User {
 	s.mu.Lock()
 	defer s.mu.Unlock()

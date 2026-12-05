@@ -20145,6 +20145,7 @@
             "type": "integer"
           },
           "sessions": {
+            "description": "Sessions that began in the range",
             "format": "int64",
             "type": "integer"
           }

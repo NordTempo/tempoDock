@@ -1094,7 +1094,7 @@ type SiteUser struct {
 	ID        string `json:"id" doc:"The person's hash, 16 hex digits"`
 	FirstSeen int64  `json:"first_seen" doc:"Unix ms; as far back as the site's event retention"`
 	LastSeen  int64  `json:"last_seen" doc:"Unix ms"`
-	Sessions  int64  `json:"sessions"`
+	Sessions  int64  `json:"sessions" doc:"Sessions that began in the range"`
 	Pageviews int64  `json:"pageviews"`
 	Channel   string `json:"channel" doc:"How they first came in the range"`
 	Country   string `json:"country"`
