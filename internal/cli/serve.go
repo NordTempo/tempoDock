@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -152,6 +153,21 @@ func serve(ctx context.Context, cfg config.Config, configPath string) error {
 		}
 		opts.Registry = reg
 	}
+	// Caddy holds requests for the control plane's own routes while this
+	// daemon is down (an update's restart). Their listeners are bound
+	// before core starts, so the held requests connect at once and wait
+	// in the backlog until they are served: a Caddy reload while core
+	// starts (its routes, applied again) can't end them, as it would end
+	// Caddy's retries.
+	held := map[string]net.Listener{}
+	for _, addr := range heldAddrs(cfg) {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			return fmt.Errorf("listen on %s: %w", addr, err)
+		}
+		defer func() { _ = ln.Close() }()
+		held[addr] = ln
+	}
 	c, hub, err := startCore(ctx, opts, linkID)
 	if err != nil {
 		return err
@@ -218,6 +234,10 @@ func serve(ctx context.Context, cfg config.Config, configPath string) error {
 	}
 	errc := make(chan error, len(servers)+1)
 	for _, srv := range servers {
+		if ln := held[srv.Addr]; ln != nil {
+			go func() { errc <- srv.Serve(ln) }()
+			continue
+		}
 		go func() { errc <- srv.ListenAndServe() }()
 	}
 	if hub != nil {
@@ -252,6 +272,17 @@ func serve(ctx context.Context, cfg config.Config, configPath string) error {
 		err = nil
 	}
 	return err
+}
+
+// heldAddrs are the listeners Caddy's Hold routes for the control plane
+// reach (core's withControlRoutes): Dock's public address, its webhooks,
+// sites' public dashboards and status pages.
+func heldAddrs(cfg config.Config) []string {
+	addrs := []string{cfg.PublicListen, cfg.Analytics.StatsListen, cfg.Status.Listen}
+	if cfg.Hooks.PublicHost != "" {
+		addrs = append(addrs, cfg.Hooks.Listen)
+	}
+	return slices.DeleteFunc(addrs, func(a string) bool { return a == "" })
 }
 
 // startCore creates and starts core and, with [node] listen set, the node

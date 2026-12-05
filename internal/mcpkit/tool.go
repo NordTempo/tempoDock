@@ -332,9 +332,11 @@ func (s *Server[A]) Call(ctx context.Context, a A, name string, args json.RawMes
 // model can read, not protocol errors.
 func (s *Server[A]) run(ctx context.Context, t *tool[A], c *Call[A], args json.RawMessage) toolResult {
 	if !t.Annotations.ReadOnly && s.o.Hold != nil {
-		if err := s.o.Hold(); err != nil {
+		done, err := s.o.Hold()
+		if err != nil {
 			return s.fail(err)
 		}
+		defer done()
 	}
 	ctx, args = s.takeReason(ctx, t, args)
 	r, err := t.run(ctx, c, args)

@@ -74,7 +74,7 @@ func Handler(c *core.Core, opts Options) http.Handler {
 			mcpkit.DataKeyTools(s, c, serviceOf)
 		},
 		Refused: h.refused,
-		Hold:    c.UpdateHold,
+		Hold:    c.BeginChange,
 		Docs: mcpkit.Docs{
 			FS: guide.Pages, URI: "dock://docs/",
 			IndexDescription: "Index of the Tempo Dock guide and the words it uses (project, environment, service, release, ...).",

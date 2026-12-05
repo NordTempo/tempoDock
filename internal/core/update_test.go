@@ -198,22 +198,29 @@ func TestUpdateControlPlaneThenNodes(t *testing.T) {
 	}
 }
 
-// Changes are held from the updater's request, so its backup has every
-// change the daemon accepted, until the updater reports back.
+// Changes are held before the updater's request, which waits for the
+// ones already admitted, so its backup has every change the daemon
+// accepted; the hold lasts until the updater reports back.
 func TestUpdateHoldsChanges(t *testing.T) {
 	p, _ := updatePool(t)
-	if err := p.c.UpdateHold(); err != nil {
+	done, err := p.c.BeginChange()
+	if err != nil {
 		t.Fatalf("held before an update: %v", err)
 	}
 	if _, err := p.c.StartUpdate(p.ctx, testSystem, apitypes.StartUpdateRequest{}); err != nil {
 		t.Fatal(err)
 	}
+	eventually(t, "the hold", func() bool { return p.c.UpdateHold() != nil })
+	if _, err := p.c.BeginChange(); CodeOf(err) != apitypes.CodeUpdating || !strings.Contains(err.Error(), "v1.1.0") {
+		t.Fatalf("BeginChange in the hold = %v", err)
+	}
 	dir := update.Dir(p.opts.Config.DataDir)
+	if update.Exists(dir, update.RequestFile) {
+		t.Fatal("the updater was asked while an admitted change still ran")
+	}
+	done()
 	var req update.Request
 	eventually(t, "the request", func() bool { return update.ReadJSON(dir, update.RequestFile, &req) == nil })
-	if err := p.c.UpdateHold(); CodeOf(err) != apitypes.CodeUpdating || !strings.Contains(err.Error(), "v1.1.0") {
-		t.Fatalf("UpdateHold with the request written = %v", err)
-	}
 
 	// The updater failed before it stopped the daemon: changes go on.
 	if err := update.WriteJSON(dir, update.ResultFile, update.Result{

@@ -406,9 +406,11 @@ func (s *Server) serveAuthed(ctx context.Context, op *huma.Operation, replayable
 		return nil, err
 	}
 	if changes(op) {
-		if err := s.core.UpdateHold(); err != nil {
+		done, err := s.core.BeginChange()
+		if err != nil {
 			return nil, s.problem(err)
 		}
+		defer done()
 	}
 	actor := actorFrom(ctx)
 	if p, ok := in.(interface{ expectedProjectID() int64 }); ok {

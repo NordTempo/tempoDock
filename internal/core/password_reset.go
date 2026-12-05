@@ -100,6 +100,10 @@ func (c *Core) PasswordReset(ctx context.Context, code, clientIP string) (apityp
 // email it proves for the first time loses the second factors, recovery
 // codes and tokens set up on it before (dropSetUp).
 func (c *Core) ResetPasswordWithLink(ctx context.Context, code string, req apitypes.PasswordResetRequest, clientIP string) error {
+	// A rollback would bring the old password back (UpdateHold).
+	if err := c.UpdateHold(); err != nil {
+		return err
+	}
 	if !c.loginLimit.AllowIP(clientIP, now()) {
 		return errf(apitypes.CodeRateLimited, "too many attempts; wait a minute and try again")
 	}

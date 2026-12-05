@@ -498,7 +498,7 @@ function Progress({ st }: { st: UpdateStatus }) {
         ? done(`Control plane on ${run.version}, healthy`)
         : stage === "applying"
           ? current(
-              "Backing up and updating the control plane; changes wait until it is back",
+              "Backing up and updating the control plane; changes are refused until it is back, so retry them then",
             )
           : waiting("Back up and update the control plane")),
     },
