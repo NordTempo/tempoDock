@@ -736,7 +736,7 @@ retention.`,
 					if p.LCPMs > 0 {
 						lcp = msString(p.LCPMs)
 					}
-					tb.Row(p.Path, itoa(p.Visitors), itoa(p.Views), (time.Duration(p.TimeOnPageMs) * time.Millisecond).Round(time.Second).String(),
+					tb.Row(oneLine(p.Path), itoa(p.Visitors), itoa(p.Views), (time.Duration(p.TimeOnPageMs) * time.Millisecond).Round(time.Second).String(),
 						share(p.Bounces, p.Entries), share(p.Exits, p.Views), lcp)
 				}
 				return tb.Flush()
@@ -784,7 +784,7 @@ Name an event to count each value of each of its properties instead.`,
 					}
 					tb := g.io.Table("PROPERTY", "VALUE", "COUNT", "VISITORS")
 					for _, p := range l.Props {
-						tb.Row(p.Key, cut(oneLine(p.Value), 60), itoa(p.Count), itoa(p.Visitors))
+						tb.Row(oneLine(p.Key), cut(oneLine(p.Value), 60), itoa(p.Count), itoa(p.Visitors))
 					}
 					return tb.Flush()
 				})
@@ -803,7 +803,11 @@ Name an event to count each value of each of its properties instead.`,
 				}
 				tb := g.io.Table("EVENT", "COUNT", "VISITORS")
 				for _, e := range l.Events {
-					tb.Row(e.Name, itoa(e.Count)+change(e.Count, e.Previous), itoa(e.Visitors))
+					n := itoa(e.Count)
+					if l.Compared {
+						n += change(e.Count, e.Previous)
+					}
+					tb.Row(oneLine(e.Name), n, itoa(e.Visitors))
 				}
 				return tb.Flush()
 			})

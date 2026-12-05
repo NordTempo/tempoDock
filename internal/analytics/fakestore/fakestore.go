@@ -1582,8 +1582,8 @@ func (s *Store) pages(q analytics.PagesQuery) []analytics.PageStats {
 		}
 	}
 	lcp := map[string][]float64{}
-	for _, e := range s.events {
-		if e.Kind == analytics.KindVitals && e.Vitals != nil && e.Vitals.LCP > 0 && by[e.Path] != nil && matches(e, q.Query) {
+	for _, e := range s.vitals {
+		if e.Vitals != nil && e.Vitals.LCP > 0 && by[e.Path] != nil && matches(e, q.Query) {
 			lcp[e.Path] = append(lcp[e.Path], e.Vitals.LCP)
 		}
 	}
@@ -1614,7 +1614,7 @@ func (s *Store) customEvents(q analytics.EventsQuery) []analytics.EventStats {
 	visitors := map[string]map[uint64]bool{}
 	sr := series{width: bucketMs(q.Bucket)}
 	for _, e := range s.events {
-		if e.Kind != analytics.KindEvent || !matches(e, q.Query) {
+		if e.Kind != analytics.KindEvent || !matches(e, q.Query) || (len(q.Names) > 0 && !slices.Contains(q.Names, e.Name)) {
 			continue
 		}
 		x := by[e.Name]

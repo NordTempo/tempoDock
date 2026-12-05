@@ -17,7 +17,9 @@ object of at most 30 values); nothing read them back.
 **Pages come from raw page views.** `/v1/pages` reads each page view's
 next page view in its session (`lead(ts) OVER (PARTITION BY
 session_id ORDER BY ts)`) over all of the site's page views in the
-range and a session gap past it, so a range's last views find theirs.
+range and a day past it, as sessions are read: custom events can keep a
+session going past a session gap without a page view, so a range's last
+views still find theirs.
 Filters narrow the views counted afterwards, so filtering by `/pricing`
 doesn't turn every view into an exit. Per page: visitors (approximate,
 as filtered dashboards are), views, entries (the `entry` flag), bounces
@@ -26,7 +28,7 @@ mean time to the next view over the views that had one. A second query
 reads the listed pages' visitors per bucket: daily ones from the page
 rollups for whole rolled-up days (a day's visitors are its own) and raw
 page views for the rest, hourly ones from raw page views. At most 200
-pages; the UI asks for 100 (a year's 1M events: about 140 ms).
+pages; the UI asks for 100 (a year's 1M events: about 150 ms).
 
 **LCP per page comes with the pages.** The same request reads the
 listed pages' LCP at p75 from the vitals table, as the Vitals view's
@@ -34,9 +36,12 @@ page breakdown does. A filter on a dimension Web Vitals don't keep
 (referrer, channel, UTM) leaves LCP out rather than the pages.
 
 **Events count raw custom events.** `/v1/events` counts each event name
-and its visitors, with counts per bucket, at most 200. Core reads the
-range of the same length just before too (without series) for each
-event's change; Compare's year and none options are the dashboard's
+and its visitors, with counts per bucket, at most 200. A page filter
+keeps the events sent on that page (elsewhere it means page views).
+Core then reads the same names in the range of the same length just
+before (without series) for each event's change, whatever their rank
+was then; when that read fails the change is unknown (`compared`
+false), not "new". Compare's year and none options are the dashboard's
 only.
 
 **Properties are read from the JSON.** `/v1/event-props` takes one

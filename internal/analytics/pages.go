@@ -48,11 +48,13 @@ type PageStats struct {
 
 // EventsQuery asks for a site's custom events in a range, the most
 // frequent first: at most Limit, each with its count per Bucket ("" for
-// none).
+// none), and only those in Names when it has any (at most MaxEvents). A
+// page filter keeps the events sent on that page.
 type EventsQuery struct {
 	Query
-	Bucket Bucket `json:"bucket,omitempty"`
-	Limit  int    `json:"limit"`
+	Bucket Bucket   `json:"bucket,omitempty"`
+	Limit  int      `json:"limit"`
+	Names  []string `json:"names,omitempty"`
 }
 
 // EventStats is one custom event in a range.

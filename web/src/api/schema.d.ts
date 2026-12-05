@@ -13170,6 +13170,7 @@ export interface components {
              * @enum {string}
              */
             bucket: "hour" | "day";
+            compared: boolean;
             events: components["schemas"]["SiteEvent"][] | null;
             /**
              * Format: int64

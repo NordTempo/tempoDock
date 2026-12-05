@@ -38,7 +38,17 @@ func TestPages(t *testing.T) {
 	if pricing.Views != 2 || pricing.Entries != 1 || pricing.Bounces != 1 || pricing.Exits != 2 || pricing.TimeOnPage != 0 || pricing.LCP != 0 {
 		t.Errorf("/pricing = %+v, want 2 views, an entry, a bounce, 2 exits, no time", pricing)
 	}
-	if days, err := s.Pages(ctx, analytics.PagesQuery{Query: dayQuery, Bucket: analytics.BucketDay}); err != nil || len(days) != 2 ||
+	// A custom event keeps a session going past a session gap after the
+	// range: /late's next page view is still found.
+	late := at(4, 23*time.Hour+59*time.Minute, "/late")
+	mid := at(4, 24*time.Hour+20*time.Minute, "/late")
+	mid.Kind, mid.Name = analytics.KindEvent, "read"
+	write(t, s, "server-2", 1, late, mid, at(4, 24*time.Hour+40*time.Minute, "/next"))
+	if got, err := s.Pages(ctx, analytics.PagesQuery{Query: dayQuery}); err != nil || len(got) != 3 || got[2].Path != "/late" ||
+		got[2].Exits != 0 || got[2].TimeOnPage != 41*60_000 {
+		t.Errorf("pages with /late: %+v (%v), want /late with no exit and 41 minutes", got, err)
+	}
+	if days, err := s.Pages(ctx, analytics.PagesQuery{Query: dayQuery, Bucket: analytics.BucketDay}); err != nil || len(days) != 3 ||
 		len(days[0].Series) != 1 || days[0].Series[0].Count != 2 {
 		t.Errorf("by day: %+v (%v), want the day's 2 visitors", days, err)
 	}
@@ -60,7 +70,7 @@ func TestEvents(t *testing.T) {
 		return e
 	}
 	write(t, s, "server-1", 1,
-		ev(1, time.Hour, "signup", `{"plan":"pro","seats":3,"a.b":"x"}`),
+		ev(1, time.Hour, "signup", `{"plan":"pro","seats":3,"a.b":"x","b\\":"y"}`),
 		ev(2, 2*time.Hour, "signup", `{"plan":"free","q\"t":true}`),
 		ev(2, 2*time.Hour+time.Second, "click", ``),
 	)
@@ -73,12 +83,21 @@ func TestEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]bool{"plan=pro": true, "plan=free": true, "seats=3": true, "a.b=x": true, `q"t=true`: true}
+	want := map[string]bool{"plan=pro": true, "plan=free": true, "seats=3": true, "a.b=x": true, `q"t=true`: true, `b\=y`: true}
 	for _, p := range props {
 		delete(want, p.Key+"="+p.Value)
 	}
-	if len(props) != 5 || len(want) != 0 {
+	if len(props) != 6 || len(want) != 0 {
 		t.Errorf("props %+v, missing %v", props, want)
+	}
+	// A page filter keeps the events sent on that page.
+	q := dayQuery
+	q.Filters = []analytics.Filter{{Dimension: analytics.DimPage, Op: analytics.OpIs, Value: "/"}}
+	if on, err := s.Events(ctx, analytics.EventsQuery{Query: q}); err != nil || len(on) != 2 {
+		t.Errorf("events on /: %+v (%v), want both", on, err)
+	}
+	if named, err := s.Events(ctx, analytics.EventsQuery{Query: dayQuery, Names: []string{"click"}}); err != nil || len(named) != 1 || named[0].Name != "click" {
+		t.Errorf("events named click: %+v (%v)", named, err)
 	}
 	if _, err := s.EventProps(ctx, analytics.EventPropsQuery{Query: dayQuery}); err == nil {
 		t.Error("properties of no event were read")

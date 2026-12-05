@@ -75,14 +75,21 @@ func (c *Core) SiteEvents(ctx context.Context, a Actor, project, name string, q 
 	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
-	// The range before counts every event, so one that fell out of the
-	// top still shows its change.
-	prev := query
-	prev.From, prev.To = query.From-(query.To-query.From), query.From
+	// The range before counts the events listed, whatever their rank was
+	// then. Unread, their change is unknown rather than "new".
 	before := map[string]int64{}
-	if p, err := cl.Events(ctx, analytics.EventsQuery{Query: prev, Limit: analytics.MaxEvents}); err == nil {
-		for _, e := range p {
-			before[e.Name] = e.Count
+	if len(events) > 0 {
+		prev := query
+		prev.From, prev.To = query.From-(query.To-query.From), query.From
+		names := make([]string, len(events))
+		for i, e := range events {
+			names[i] = e.Name
+		}
+		if p, err := cl.Events(ctx, analytics.EventsQuery{Query: prev, Names: names, Limit: analytics.MaxEvents}); err == nil {
+			out.Compared = true
+			for _, e := range p {
+				before[e.Name] = e.Count
+			}
 		}
 	}
 	for _, e := range events {

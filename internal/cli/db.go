@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
@@ -797,9 +798,20 @@ func (p *queryPrinter) writeLine(cells []string) {
 	_ = p.out.WriteByte('\n')
 }
 
-var oneLineReplacer = strings.NewReplacer("\t", " ", "\n", " ", "\r", " ")
-
-func oneLine(s string) string { return oneLineReplacer.Replace(s) }
+// oneLine is s for one row of a table: tabs and line breaks become
+// spaces, and other control characters U+FFFD, so text a visitor or a
+// database sent can't move the cursor or clear the terminal.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t' || r == '\n' || r == '\r':
+			return ' '
+		case unicode.IsControl(r):
+			return '\uFFFD'
+		}
+		return r
+	}, s)
+}
 
 // cut shortens s to at most n runes, ending in "…" when it was longer.
 func cut(s string, n int) string {

@@ -1034,7 +1034,10 @@ type SiteEvents struct {
 	To     int64       `json:"to" doc:"Unix ms"`
 	Bucket string      `json:"bucket" enum:"hour,day" doc:"Each event's series' bucket"`
 	Events []SiteEvent `json:"events"`
-	Notice string      `json:"notice,omitempty"`
+	// Compared is false when the range before couldn't be read: each
+	// event's Previous is then unknown, not zero.
+	Compared bool   `json:"compared"`
+	Notice   string `json:"notice,omitempty"`
 	// StoreOnline is false when the analytics store didn't answer.
 	StoreOnline bool   `json:"store_online"`
 	StoreError  string `json:"store_error,omitempty"`

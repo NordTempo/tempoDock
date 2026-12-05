@@ -12,8 +12,9 @@ import (
 // Pages implements analytics.Store (ADR 0121): q's pages, the most
 // visited first, each with its entries, bounces, exits and time on page.
 // Each page view's next one in its session is read over all the site's
-// page views (and a session gap past the range, where a range's last
-// views find theirs), then q's filters narrow what is counted. A second
+// page views (and a day past the range, as sessions are: custom events
+// can keep a session going past a session gap without a page view), then
+// q's filters narrow what is counted. A second
 // query reads the listed pages' visitors per bucket (pageDays for days).
 func (s *Store) Pages(ctx context.Context, q analytics.PagesQuery) ([]analytics.PageStats, error) {
 	s.gate.RLock()
@@ -32,7 +33,7 @@ func (s *Store) Pages(ctx context.Context, q analytics.PagesQuery) ([]analytics.
 	var p params
 	pv := strconv.Itoa(int(analytics.KindPageview))
 	views := "site_id = " + p.add(uint32(q.Site)) + " AND ts >= " + p.add(time.UnixMilli(q.From).UTC()) +
-		" AND ts < " + p.add(time.UnixMilli(q.To).Add(SessionGap).UTC()) + " AND kind = " + pv
+		" AND ts < " + p.add(time.UnixMilli(q.To).Add(sessionTail).UTC()) + " AND kind = " + pv
 	rows, err := s.db.QueryContext(ctx, `WITH pv AS (
     SELECT *, lead(ts) OVER (PARTITION BY session_id ORDER BY ts) AS nx FROM events WHERE `+views+`
 )
@@ -69,7 +70,7 @@ GROUP BY path ORDER BY 2 DESC, 3 DESC, path LIMIT `+strconv.Itoa(limit), p...)
 	}
 	add := func(i int, pt analytics.CountPoint) { out[i].Series = append(out[i].Series, pt) }
 	if q.Bucket != analytics.BucketDay {
-		return out, s.keyedSeries(ctx, q.Query, width, "path", "approx_count_distinct(visitor_id)", "kind = "+pv, index, add)
+		return out, s.keyedSeries(ctx, where, q.Query, width, "path", "approx_count_distinct(visitor_id)", "kind = "+pv, index, add)
 	}
 	return out, s.pageDays(ctx, q.Query, index, add)
 }
@@ -161,14 +162,25 @@ func (s *Store) Events(ctx context.Context, q analytics.EventsQuery) ([]analytic
 	if err != nil {
 		return nil, err
 	}
+	if len(q.Names) > analytics.MaxEvents {
+		return nil, badQuery("at most %d event names", analytics.MaxEvents)
+	}
 	limit := q.Limit
 	if limit <= 0 || limit > analytics.MaxEvents {
 		limit = analytics.MaxEvents
 	}
 	var p params
 	ev := "kind = " + strconv.Itoa(int(analytics.KindEvent))
+	names := ""
+	if len(q.Names) > 0 {
+		in := make([]string, len(q.Names))
+		for i, n := range q.Names {
+			in[i] = p.add(n)
+		}
+		names = " AND name IN (" + strings.Join(in, ", ") + ")"
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT name, count(*), approx_count_distinct(visitor_id) FROM events
-WHERE `+where(&p, q.Query, q.From, q.To)+` AND `+ev+`
+WHERE `+eventWhere(&p, q.Query, q.From, q.To)+` AND `+ev+names+`
 GROUP BY name ORDER BY 2 DESC, name LIMIT `+strconv.Itoa(limit), p...)
 	if err != nil {
 		return nil, err
@@ -190,22 +202,23 @@ GROUP BY name ORDER BY 2 DESC, name LIMIT `+strconv.Itoa(limit), p...)
 	if width == "" || len(out) == 0 {
 		return out, nil
 	}
-	return out, s.keyedSeries(ctx, q.Query, width, "name", "count(*)", ev, index, func(i int, pt analytics.CountPoint) {
+	return out, s.keyedSeries(ctx, eventWhere, q.Query, width, "name", "count(*)", ev, index, func(i int, pt analytics.CountPoint) {
 		out[i].Series = append(out[i].Series, pt)
 	})
 }
 
 // keyedSeries reads agg per bucket of width for each value of col in
-// index (events matching q and cond), oldest first, and hands each point
+// index (events matching q through w, and cond), oldest first, and hands each point
 // to add with the value's index.
-func (s *Store) keyedSeries(ctx context.Context, q analytics.Query, width, col, agg, cond string, index map[string]int, add func(int, analytics.CountPoint)) error {
+func (s *Store) keyedSeries(ctx context.Context, w func(*params, analytics.Query, int64, int64) string, q analytics.Query, width, col, agg, cond string,
+	index map[string]int, add func(int, analytics.CountPoint)) error {
 	var p params
 	in := make([]string, 0, len(index))
 	for k := range index {
 		in = append(in, p.add(k))
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+col+`, epoch_ms(time_bucket(`+width+`, ts)) AS b, `+agg+` FROM events
-WHERE `+where(&p, q, q.From, q.To)+` AND `+cond+` AND `+col+` IN (`+strings.Join(in, ", ")+`)
+WHERE `+w(&p, q, q.From, q.To)+` AND `+cond+` AND `+col+` IN (`+strings.Join(in, ", ")+`)
 GROUP BY 1, b ORDER BY b`, p...)
 	if err != nil {
 		return err
@@ -227,7 +240,8 @@ GROUP BY 1, b ORDER BY b`, p...)
 // EventProps implements analytics.Store (ADR 0121): how often q's event
 // carried each value of each of its properties, the most frequent first.
 // Properties are the JSON object dock.track sent; a value is read as
-// text.
+// text. A key is quoted in the JSON path with its backslashes and quotes
+// escaped, so any key reads its own value.
 func (s *Store) EventProps(ctx context.Context, q analytics.EventPropsQuery) ([]analytics.EventProp, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -242,10 +256,10 @@ func (s *Store) EventProps(ctx context.Context, q analytics.EventPropsQuery) ([]
 		limit = analytics.MaxEventProps
 	}
 	var p params
-	rows, err := s.db.QueryContext(ctx, `SELECT k, coalesce(json_extract_string(props, '$."' || replace(k, '"', '\"') || '"'), '') AS v,
+	rows, err := s.db.QueryContext(ctx, `SELECT k, coalesce(json_extract_string(props, '$."' || replace(replace(k, '\', '\\'), '"', '\"') || '"'), '') AS v,
        count(*), approx_count_distinct(visitor_id)
 FROM (SELECT props, visitor_id, unnest(json_keys(props)) AS k FROM events
-      WHERE `+where(&p, q.Query, q.From, q.To)+` AND kind = `+strconv.Itoa(int(analytics.KindEvent))+`
+      WHERE `+eventWhere(&p, q.Query, q.From, q.To)+` AND kind = `+strconv.Itoa(int(analytics.KindEvent))+`
         AND name = `+p.add(q.Event)+` AND props <> '')
 GROUP BY k, v ORDER BY 3 DESC, k, v LIMIT `+strconv.Itoa(limit), p...)
 	if err != nil {

@@ -18926,6 +18926,9 @@
             ],
             "type": "string"
           },
+          "compared": {
+            "type": "boolean"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/SiteEvent"
@@ -18964,6 +18967,7 @@
           "to",
           "bucket",
           "events",
+          "compared",
           "store_online"
         ],
         "type": "object"

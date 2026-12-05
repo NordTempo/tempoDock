@@ -39,9 +39,13 @@ export function EventsView({
   if (!data.store_online)
     return <p className="text-warn-text">{data.store_error}</p>;
   const events = data.events ?? [];
+  const notice = data.notice && (
+    <p className="text-xs text-mut">{data.notice}</p>
+  );
   if (events.length === 0)
     return (
       <div className="flex flex-col gap-2 text-mut">
+        {notice}
         <p>No custom events in this range.</p>
         <p>
           A page sends one with{" "}
@@ -55,7 +59,7 @@ export function EventsView({
   const picked = events.find((e) => e.name === event) ?? events[0];
   return (
     <div className="flex flex-col gap-3">
-      {data.notice && <p className="text-xs text-mut">{data.notice}</p>}
+      {notice}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <Panel>
           <table className="tabular-nums">
@@ -79,6 +83,7 @@ export function EventsView({
                     data.bucket,
                   )}
                   picked={e.name === picked?.name}
+                  compared={data.compared}
                   onPick={() => onEvent(e.name)}
                 />
               ))}
@@ -106,14 +111,17 @@ function EventRow({
   e,
   values,
   picked,
+  compared,
   onPick,
 }: {
   e: SiteEvent;
   values: number[];
   picked: boolean;
+  /** Whether the range before was read: without it, no change shows. */
+  compared: boolean;
   onPick: () => void;
 }) {
-  const change = delta(e.count, e.previous);
+  const change = compared ? delta(e.count, e.previous) : undefined;
   return (
     <tr
       aria-selected={picked}
@@ -137,7 +145,7 @@ function EventRow({
         className={`text-right ${!change || change.quiet ? "text-mut" : change.up ? "text-ok" : "text-fail"}`}
         title={change?.long}
       >
-        {change?.text ?? (e.count && !e.previous ? "new" : "-")}
+        {change?.text ?? (compared && !e.previous ? "new" : "-")}
       </td>
     </tr>
   );
@@ -164,7 +172,7 @@ function Props({
   if (error) return <ErrorBlock error={error} onRetry={() => refetch()} />;
   const props = data?.props ?? [];
   const keys = [...new Set(props.map((p) => p.key))];
-  const shown = key && keys.includes(key) ? key : keys[0];
+  const shown = key !== undefined && keys.includes(key) ? key : keys[0];
   const rows = props.filter((p) => p.key === shown);
   const most = Math.max(1, ...rows.map((r) => r.count));
   return (
@@ -174,7 +182,10 @@ function Props({
         <span className="font-normal text-mut">properties</span>
       </h2>
       {!data && <p className="text-mut">Loading…</p>}
-      {data && keys.length === 0 && (
+      {data && !data.store_online && (
+        <p className="text-warn-text">{data.store_error}</p>
+      )}
+      {data?.store_online && keys.length === 0 && (
         <p className="text-mut">It carried no properties in this range.</p>
       )}
       {keys.length > 1 && (
@@ -187,7 +198,7 @@ function Props({
               onClick={() => setKey(k)}
               className="font-mono"
             >
-              {k}
+              {k || "(empty)"}
             </button>
           ))}
         </span>
@@ -196,7 +207,7 @@ function Props({
         <table className="tabular-nums">
           <thead>
             <tr>
-              <th className="font-mono">{shown}</th>
+              <th className="font-mono">{shown || "(empty)"}</th>
               <th className="w-20 text-right">Visitors</th>
               <th className="w-20 text-right">Count</th>
             </tr>
