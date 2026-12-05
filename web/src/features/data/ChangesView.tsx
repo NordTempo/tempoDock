@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ago, plural, until } from "../../ui/format";
+import { shellQuote } from "../../ui/shellQuote";
 import {
   useChangesets,
   useCli,
@@ -390,7 +391,7 @@ function Changeset({
               />
               <Act
                 cli={cli(
-                  `dock db changes reject ${c.id}${reason.trim() ? ` --reason ${JSON.stringify(reason.trim())}` : ""}`,
+                  `dock db changes reject ${c.id}${reason.trim() ? ` --reason ${shellQuote(reason.trim())}` : ""}`,
                 )}
                 disabled={busy}
                 onClick={() =>

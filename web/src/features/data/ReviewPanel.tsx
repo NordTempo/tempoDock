@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { plural } from "../../ui/format";
+import { shellQuote } from "../../ui/shellQuote";
 import { useCli, useDataSource } from "./api";
 import { Act, Btn, ErrorText } from "./kit";
 import type { DataChange, DataChangesetRequest, DataKeyChange } from "./types";
@@ -369,7 +370,7 @@ export function ReviewPanel({
               primary
               className="h-8 w-full"
               cli={cli(
-                `dock db apply -f changes.json${message.trim() ? ` -m ${JSON.stringify(message.trim())}` : ""}${proposing ? " --propose" : ""}${
+                `dock db apply -f changes.json${message.trim() ? ` -m ${shellQuote(message.trim())}` : ""}${proposing ? " --propose" : ""}${
                   confirming ? ` --confirm ${confirmName}` : ""
                 }`,
               )}

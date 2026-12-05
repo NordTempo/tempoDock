@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { useOrg } from "../../shell/location";
 import { Act, Button, CopyButton, ErrorText, SectionHead } from "../../ui/kit";
+import { shellQuote } from "../../ui/shellQuote";
 import {
   type Site,
   type SiteSettings,
@@ -636,8 +637,15 @@ function Hostnames({ project, site }: { project: string; site: Site }) {
 }
 
 /** The CLI command a goal's form stands for. */
-const goalCli = (site: string, name: string, kind: string, match: string) =>
-  `dock analytics goals add ${site} ${JSON.stringify(name || "Name")} ${kind}:${match || (kind === "page" ? "/path" : "event")}`;
+const goalCli = (
+  org: string,
+  project: string,
+  site: string,
+  name: string,
+  kind: string,
+  match: string,
+) =>
+  `dock analytics goals add ${shellQuote(site)} ${shellQuote(name || "Name")} ${shellQuote(`${kind}:${match || (kind === "page" ? "/path" : "event")}`)} --org ${shellQuote(org)} -p ${shellQuote(project)}`;
 
 /**
  * The site's goals, with their visitors over 30 days, to remove; and the
@@ -652,6 +660,7 @@ function Goals({
   site: string;
   canEdit: boolean;
 }) {
+  const org = useOrg();
   const { data, error } = useQuery(siteGoalsQuery(project, site, "30d", []));
   const remove = useRemoveGoal();
   const goals = data?.goals ?? [];
@@ -670,7 +679,7 @@ function Goals({
             {canEdit && (
               <Act
                 small
-                cli={`dock analytics goals remove ${site} ${JSON.stringify(g.name)}`}
+                cli={`dock analytics goals remove ${shellQuote(site)} ${shellQuote(g.name)} --org ${shellQuote(org)} -p ${shellQuote(project)}`}
                 disabled={remove.isPending}
                 onClick={() => remove.mutate({ project, site, goal: g.name })}
               >
@@ -699,6 +708,7 @@ function Goals({
 
 /** A new goal: its name, page or event, and what it matches. */
 function GoalForm({ project, site }: { project: string; site: string }) {
+  const org = useOrg();
   const [name, setName] = useState("");
   const [kind, setKind] = useState<"page" | "event">("event");
   const [match, setMatch] = useState("");
@@ -749,7 +759,7 @@ function GoalForm({ project, site }: { project: string; site: string }) {
         <Act
           small
           type="submit"
-          cli={goalCli(site, name, kind, match)}
+          cli={goalCli(org, project, site, name, kind, match)}
           disabled={!name || !match || add.isPending}
         >
           Add goal

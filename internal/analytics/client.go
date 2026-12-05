@@ -442,3 +442,34 @@ type StoreError struct {
 
 // Error implements error.
 func (e *StoreError) Error() string { return "analytics store: " + e.Message }
+
+// Sessions implements Store. A store older than this client has no
+// sessions to list.
+func (c *Client) Sessions(ctx context.Context, q SessionsQuery) (SessionsResult, error) {
+	var res SessionsResult
+	err := c.post(ctx, SessionsPath, q, &res)
+	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
+		return SessionsResult{}, nil
+	}
+	return res, err
+}
+
+// Session implements Store.
+func (c *Client) Session(ctx context.Context, q SessionQuery) ([]SessionEvent, error) {
+	var res []SessionEvent
+	err := c.post(ctx, SessionPath, q, &res)
+	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
+		return nil, nil
+	}
+	return res, err
+}
+
+// Journeys implements Store.
+func (c *Client) Journeys(ctx context.Context, q JourneysQuery) ([]Journey, error) {
+	var res []Journey
+	err := c.post(ctx, JourneysPath, q, &res)
+	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
+		return nil, nil
+	}
+	return res, err
+}

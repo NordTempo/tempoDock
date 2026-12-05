@@ -151,6 +151,17 @@ export const analyticsSearch = (
       : undefined,
 });
 
+/** The flags the Sessions view narrows to (?only=). */
+export const sessionFlags = [
+  "long",
+  "bounced",
+  "goal",
+  "replay",
+  "slow",
+  "error",
+] as const;
+export type SessionFlag = (typeof sessionFlags)[number];
+
 /** The device classes a view can narrow to (?device=). */
 export const devices: readonly string[] = ["desktop", "mobile", "tablet"];
 

@@ -256,6 +256,49 @@ func registerSites(s *Server, a huma.API) {
 		return reply(s.core.SiteReplays(ctx, actor, in.Project, in.Site, q, in.Errors, in.Limit))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "list-site-sessions", Method: http.MethodGet, Path: sitesPath + "/{site}/sessions",
+		Summary: "A site's sessions", Tags: tags,
+		Description: "Visits that began in the range and match the filters, newest first: a visitor's events with no gap over 30 minutes. A session matches a filter when any of its events does. Page back with before.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		StatsParams
+		Only   []string `query:"only,explode" doc:"Only sessions that are long (over 30 s), bounced, reached a goal, have a replay, had a slow page (a first byte over 1 s) or an error; repeat for all of several" enum:"long,bounced,goal,replay,slow,error"`
+		Before string   `query:"before" doc:"The next of the page before, to page back to older sessions"`
+		Limit  int      `query:"limit" minimum:"1" maximum:"100" default:"50"`
+	}) (*out[apitypes.SiteSessions], error) {
+		q, err := in.query()
+		if err != nil {
+			return nil, err
+		}
+		return reply(s.core.SiteSessions(ctx, actor, in.Project, in.Site, q, in.Only, in.Before, in.Limit))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "get-site-session", Method: http.MethodGet, Path: sitesPath + "/{site}/sessions/{session}",
+		Summary: "One session's events", Tags: tags,
+		Description: "Its page views, each with the server that answered it and the release that served it, custom events, outbound clicks and errors, oldest first.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		Session string `path:"session" doc:"Its ID, as the list gave it"`
+	}) (*out[apitypes.SiteSessionEvents], error) {
+		return reply(s.core.SiteSession(ctx, actor, in.Project, in.Site, in.Session))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "list-site-journeys", Method: http.MethodGet, Path: sitesPath + "/{site}/journeys",
+		Summary: "The paths a site's visitors took", Tags: tags,
+		Description: "The first page views of sessions that began in the range, step by step, the most common paths first.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		StatsParams
+		Steps int `query:"steps" minimum:"2" maximum:"5" default:"4" doc:"Page views per path"`
+		Limit int `query:"limit" minimum:"1" maximum:"200" default:"100"`
+	}) (*out[apitypes.SiteJourneys], error) {
+		q, err := in.query()
+		if err != nil {
+			return nil, err
+		}
+		return reply(s.core.SiteJourneys(ctx, actor, in.Project, in.Site, q, in.Steps, in.Limit))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "get-site-replay", Method: http.MethodGet, Path: sitesPath + "/{site}/replays/{replay}",
 		Summary: "One session replay", Tags: tags,
 		Description: "Its page loads and its timeline: page views, custom events and errors. The recording itself is /events.",

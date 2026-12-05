@@ -187,6 +187,8 @@ dock analytics stats shop                # visitors, pages, sources
 dock analytics errors shop               # browser errors, grouped
 dock analytics vitals shop               # LCP, INP, CLS at p75
 dock analytics replays shop              # sessions, with --errors for the ones that failed
+dock analytics sessions shop --only goal # visits one by one; give one's ID for its events
+dock analytics journeys shop --steps 3   # the paths visitors took through the pages
 dock analytics goals add shop signup page:/welcome
 dock analytics funnels add shop checkout page:/cart page:/pay page:/done
 dock analytics site set shop --replay on # a site's own settings
@@ -222,6 +224,16 @@ pages Dock's proxy saw browsers load in the last 30 days.
 ```sh
 dock analytics releases shop             # what each release did to visits
 ```
+
+**Sessions and journeys.** **Sessions** lists a site's visits one by
+one, newest first: where from, the pages they entered and left on, how
+long they stayed. Flags narrow the list to visits that stayed over 30
+seconds, bounced, reached a goal, have a replay, waited a second or more
+for a page, or hit a browser error. Opening one shows what it did in
+order, each page with the server that answered it, how long it waited
+and the release that served it. **Journeys** draws the paths visits
+took through the first 2 to 5 pages, with the most common paths beside
+it; each opens its sessions or becomes a funnel.
 
 **Globe.** A site's **Globe** view puts its visitors on a globe or a
 flat map. **Servers** draws a line from each city to the server that

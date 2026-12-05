@@ -1,4 +1,5 @@
 import {
+  infiniteQueryOptions,
   keepPreviousData,
   type QueryKey,
   queryOptions,
@@ -21,6 +22,7 @@ import {
   type Filter,
   filterParam,
   type PickedRange,
+  type SessionFlag,
   type StatsRange,
   type Vital,
 } from "./loaders";
@@ -37,7 +39,9 @@ export {
   orgAnalyticsDefaultsQuery,
   type PickedRange,
   parseFilter,
+  type SessionFlag,
   type StatsRange,
+  sessionFlags,
   siteRange,
   sitesQuery,
   statsRanges,
@@ -530,6 +534,109 @@ export const siteReplaysQuery = (
         }),
       ),
     placeholderData: keepPreviousData,
+  });
+
+export type SiteSession = Schemas["SiteSession"];
+export type SessionEvent = Schemas["SessionEvent"];
+export type Journey = Schemas["Journey"];
+
+/**
+ * A site's sessions for a range and filters, newest first, with every
+ * flag in only; each page older than the one before.
+ */
+export const siteSessionsQuery = (
+  project: string,
+  site: string,
+  range: StatsRange,
+  filters: readonly Filter[],
+  only: readonly SessionFlag[],
+) =>
+  infiniteQueryOptions({
+    queryKey: [
+      "analytics",
+      "sessions",
+      project,
+      site,
+      range,
+      filters.map(filterParam),
+      only,
+    ],
+    queryFn: ({ pageParam }) =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/sessions", {
+          params: {
+            path: { project, site },
+            query: {
+              ...rangeQuery(range),
+              filter: filters.map(filterParam),
+              only: [...only],
+              before: pageParam || undefined,
+              limit: 50,
+            },
+          },
+        }),
+      ),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.next || undefined,
+    // At most 500 sessions in the list: older pages drop the newest ones,
+    // which Newest sessions reads again.
+    maxPages: 10,
+    placeholderData: keepPreviousData,
+  });
+
+/** One session's events, oldest first. */
+export const siteSessionQuery = (
+  project: string,
+  site: string,
+  session: string,
+) =>
+  queryOptions({
+    queryKey: ["analytics", "session", project, site, session],
+    queryFn: () =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/sessions/{session}", {
+          params: { path: { project, site, session } },
+        }),
+      ),
+    // A live session gains events, and none of them reach the page as
+    // they come: opening it again after half a minute reads it again.
+    staleTime: 30_000,
+  });
+
+/** The paths a site's sessions took, steps page views long. */
+export const siteJourneysQuery = (
+  project: string,
+  site: string,
+  range: StatsRange,
+  filters: readonly Filter[],
+  steps: number,
+) =>
+  queryOptions({
+    queryKey: [
+      "analytics",
+      "journeys",
+      project,
+      site,
+      range,
+      filters.map(filterParam),
+      steps,
+    ],
+    queryFn: () =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/journeys", {
+          params: {
+            path: { project, site },
+            query: {
+              ...rangeQuery(range),
+              filter: filters.map(filterParam),
+              steps,
+              limit: 100,
+            },
+          },
+        }),
+      ),
+    // Another step count's paths would draw past the diagram's columns.
+    placeholderData: (prev, q) => (q?.queryKey[6] === steps ? prev : undefined),
   });
 
 export type SiteGoals = Schemas["SiteGoals"];

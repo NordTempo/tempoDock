@@ -81,7 +81,7 @@ old store is removed when that server is back.`,
 	}
 	cmd.AddCommand(server, newAnalyticsSwitchCmd(g, true), newAnalyticsSwitchCmd(g, false))
 	cmd.AddCommand(newAnalyticsEnableCmd(g), newAnalyticsDisableCmd(g), newAnalyticsMoveCmd(g), newAnalyticsSitesCmd(g),
-		newAnalyticsStatsCmd(g), newAnalyticsCheckCmd(g), newAnalyticsErrorsCmd(g), newAnalyticsVitalsCmd(g), newAnalyticsReplaysCmd(g), newAnalyticsGoalsCmd(g), newAnalyticsFunnelsCmd(g), newAnalyticsReleasesCmd(g), newAnalyticsSiteCmd(g), newAnalyticsDefaultsCmd(g))
+		newAnalyticsStatsCmd(g), newAnalyticsCheckCmd(g), newAnalyticsErrorsCmd(g), newAnalyticsVitalsCmd(g), newAnalyticsReplaysCmd(g), newAnalyticsSessionsCmd(g), newAnalyticsJourneysCmd(g), newAnalyticsGoalsCmd(g), newAnalyticsFunnelsCmd(g), newAnalyticsReleasesCmd(g), newAnalyticsSiteCmd(g), newAnalyticsDefaultsCmd(g))
 	return cmd
 }
 
@@ -532,6 +532,166 @@ func printReplay(g *globals, d apitypes.ReplayDetail) error {
 		tb.Row("+"+it.At.Sub(d.Start).Round(time.Second).String(), it.Kind, it.Path, dash(cut(oneLine(it.Name), 80)))
 	}
 	return tb.Flush()
+}
+
+// newAnalyticsSessionsCmd is `dock analytics sessions`: a site's visits
+// one by one, or one visit's events (ADR 0120).
+func newAnalyticsSessionsCmd(g *globals) *cobra.Command {
+	var f targetFlags
+	var sq statsQuery
+	var only []string
+	var before string
+	var limit int
+	cmd := &cobra.Command{
+		Use:   "sessions <site> [<session>]",
+		Short: "A site's sessions; or one session's events",
+		Long: `List a site's visits over a range, newest first: a visitor's events with
+no gap over 30 minutes, where they came from and what they did. A session
+matches a filter when any of its events does. Given a session, show its
+events in order: page views with the server that answered each, custom
+events, outbound clicks and errors.`,
+		Example: `  dock analytics sessions shop.example.com --only goal --only slow
+  dock analytics sessions shop.example.com 1234567890-1733390000000`,
+		Args: cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, t, err := g.open(f, needProject)
+			if err != nil {
+				return err
+			}
+			path := t.projectPath() + "/sites/" + url.PathEscape(args[0]) + "/sessions"
+			if len(args) == 2 {
+				d, err := get[apitypes.SiteSessionEvents](cmd.Context(), s, path+"/"+url.PathEscape(args[1]))
+				if err != nil {
+					return err
+				}
+				return g.io.Print(d, func() error { return printSessionEvents(g, d) })
+			}
+			q := sq.values()
+			q.Set("limit", strconv.Itoa(limit))
+			for _, o := range only {
+				q.Add("only", o)
+			}
+			if before != "" {
+				q.Set("before", before)
+			}
+			list, err := get[apitypes.SiteSessions](cmd.Context(), s, path+"?"+q.Encode())
+			if err != nil {
+				return err
+			}
+			return g.io.Print(list, func() error { return printSessions(g, list) })
+		},
+	}
+	f.add(cmd, needProject)
+	sq.add(cmd)
+	cmd.Flags().StringArrayVar(&only, "only", nil, "only sessions that are long, bounced, goal, replay, slow or error; repeat for all of several")
+	cmd.Flags().StringVar(&before, "before", "", "page back: the cursor a page before printed")
+	cmd.Flags().IntVar(&limit, "limit", 50, "at most this many sessions")
+	return cmd
+}
+
+// printSessions prints sessions as a table.
+func printSessions(g *globals, l apitypes.SiteSessions) error {
+	if !l.StoreOnline {
+		g.io.Warnf("%s", l.StoreError)
+		return nil
+	}
+	if len(l.Sessions) == 0 {
+		g.io.Detail("No sessions in this range.")
+		return nil
+	}
+	tb := g.io.Table("SESSION", "STARTED", "LENGTH", "PAGES", "ENTRY", "EXIT", "WHERE", "FLAGS")
+	for _, x := range l.Sessions {
+		tb.Row(x.ID, time.UnixMilli(x.Start).Local().Format("Jan 2 15:04"), (time.Duration(x.End-x.Start) * time.Millisecond).Round(time.Second).String(),
+			itoa(x.Pages), x.Entry, x.Exit, dash(strings.TrimSpace(x.City+" "+x.Country)), dash(sessionFlags(x)))
+	}
+	if err := tb.Flush(); err != nil {
+		return err
+	}
+	if l.Next != "" {
+		g.io.Detail("More sessions match: --before " + l.Next)
+	}
+	return nil
+}
+
+// sessionFlags names what a session did of the flags --only takes.
+func sessionFlags(x apitypes.SiteSession) string {
+	var out []string
+	if x.Goal {
+		out = append(out, "goal")
+	}
+	if x.SlowestByteMs >= 1000 {
+		out = append(out, "slow")
+	}
+	if x.Errors > 0 {
+		out = append(out, "error")
+	}
+	if x.Replay != "" {
+		out = append(out, "replay")
+	}
+	return strings.Join(out, ",")
+}
+
+// printSessionEvents prints a session's events in order.
+func printSessionEvents(g *globals, d apitypes.SiteSessionEvents) error {
+	if len(d.Events) == 0 {
+		return nil
+	}
+	start := d.Events[0].At
+	tb := g.io.Table("AT", "WHAT", "PAGE", "DETAIL")
+	for _, e := range d.Events {
+		detail := cut(oneLine(e.Name), 60)
+		if e.FirstByteMs > 0 {
+			detail = fmt.Sprintf("%d ms from %s", e.FirstByteMs, dash(e.Server))
+		}
+		tb.Row("+"+(time.Duration(e.At-start)*time.Millisecond).Round(time.Second).String(), e.Kind, e.Path, dash(detail))
+	}
+	return tb.Flush()
+}
+
+// newAnalyticsJourneysCmd is `dock analytics journeys`: the paths a site's
+// sessions took through its pages (ADR 0120).
+func newAnalyticsJourneysCmd(g *globals) *cobra.Command {
+	var f targetFlags
+	var sq statsQuery
+	var steps, limit int
+	cmd := &cobra.Command{
+		Use:   "journeys <site>",
+		Short: "The paths a site's visitors took through its pages",
+		Long: `Count the first page views of a site's sessions over a range, step by
+step, the most common paths first. A path shorter than the steps means
+the visitors left there.`,
+		Example: `  dock analytics journeys shop.example.com --steps 3 --range 30d`,
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, t, err := g.open(f, needProject)
+			if err != nil {
+				return err
+			}
+			q := sq.values()
+			q.Set("steps", strconv.Itoa(steps))
+			q.Set("limit", strconv.Itoa(limit))
+			j, err := get[apitypes.SiteJourneys](cmd.Context(), s, t.projectPath()+"/sites/"+url.PathEscape(args[0])+"/journeys?"+q.Encode())
+			if err != nil {
+				return err
+			}
+			return g.io.Print(j, func() error {
+				if !j.StoreOnline {
+					g.io.Warnf("%s", j.StoreError)
+					return nil
+				}
+				tb := g.io.Table("SESSIONS", "PATH")
+				for _, p := range j.Journeys {
+					tb.Row(itoa(p.Sessions), strings.Join(p.Pages, " > "))
+				}
+				return tb.Flush()
+			})
+		},
+	}
+	f.add(cmd, needProject)
+	sq.add(cmd)
+	cmd.Flags().IntVar(&steps, "steps", 4, "page views per path, 2 to 5")
+	cmd.Flags().IntVar(&limit, "limit", 20, "at most this many paths")
+	return cmd
 }
 
 // goalStepFlag reads "page:/pricing" or "event:signup".
