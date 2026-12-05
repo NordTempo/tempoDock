@@ -2446,6 +2446,15 @@
       "BotRequests": {
         "additionalProperties": false,
         "properties": {
+          "action": {
+            "description": "What the site's crawler rules do with this bot now",
+            "enum": [
+              "allow",
+              "slow",
+              "block"
+            ],
+            "type": "string"
+          },
           "bot": {
             "$ref": "#/components/schemas/Bot"
           },
@@ -2453,7 +2462,15 @@
             "format": "int64",
             "type": "integer"
           },
+          "refused": {
+            "format": "int64",
+            "type": "integer"
+          },
           "requests": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "slowed": {
             "format": "int64",
             "type": "integer"
           }
@@ -2461,7 +2478,10 @@
         "required": [
           "bot",
           "requests",
-          "bytes"
+          "bytes",
+          "refused",
+          "slowed",
+          "action"
         ],
         "type": "object"
       },
@@ -18365,6 +18385,15 @@
       "SiteBots": {
         "additionalProperties": false,
         "properties": {
+          "companies": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "from": {
             "description": "Unix ms",
             "format": "int64",
@@ -18429,6 +18458,7 @@
           "left_out_days",
           "requests",
           "request_days",
+          "companies",
           "store_online"
         ],
         "type": "object"
@@ -19895,6 +19925,13 @@
               "all"
             ],
             "type": "string"
+          },
+          "crawlers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What Dock's proxy does with bots, by kind (ai-training, ai-search, ai-agent, search, seo, preview, monitor, scanner, automation, client) or by company (OpenAI, Meta...): allow, slow (60 requests a minute, then 429) or block (403; /robots.txt is still served). A company's rule wins over its bots' kind's",
+            "type": "object"
           },
           "error_retention_days": {
             "format": "int64",

@@ -78,16 +78,18 @@ GROUP BY method, path ORDER BY 3 DESC, path, method LIMIT +?;
 
 -- AddTrafficBot adds to a bot's requests to a service in an hour.
 -- name: AddTrafficBot :exec
-INSERT INTO traffic_bots (service_id, at, bot, requests, bytes) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (service_id, at, bot) DO UPDATE SET requests = requests + excluded.requests, bytes = bytes + excluded.bytes;
+INSERT INTO traffic_bots (service_id, at, bot, requests, bytes, refused, slowed) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (service_id, at, bot) DO UPDATE SET requests = requests + excluded.requests, bytes = bytes + excluded.bytes,
+    refused = refused + excluded.refused, slowed = slowed + excluded.slowed;
 
 -- name: PruneTrafficBots :exec
 DELETE FROM traffic_bots WHERE at < +?;
 
 -- TrafficBots is each bot's requests to a service in a range of hours,
--- most first.
+-- most first, with those crawler rules refused and slowed.
 -- name: TrafficBots :many
-SELECT bot, CAST(sum(requests) AS INTEGER) AS requests, CAST(sum(bytes) AS INTEGER) AS bytes
+SELECT bot, CAST(sum(requests) AS INTEGER) AS requests, CAST(sum(bytes) AS INTEGER) AS bytes,
+       CAST(sum(refused) AS INTEGER) AS refused, CAST(sum(slowed) AS INTEGER) AS slowed
 FROM traffic_bots WHERE service_id = +sqlc.arg(service_id) AND at >= +sqlc.arg(since) AND at < +sqlc.arg(until)
 GROUP BY bot ORDER BY 2 DESC, bot LIMIT +sqlc.arg(lim);
 

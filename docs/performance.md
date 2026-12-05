@@ -340,6 +340,12 @@ event driven: Docker's event stream, the in-process event bus and SSE.
   counts; the counter matches it through a bounded cache (4,096 user
   agents, about 25 ns a hit, 6.5 µs a miss: `bots.BenchmarkMatchBrowser`)
   and counts at most the catalogue's bots per hostname.
+- Crawler rules run in Caddy (`dock_crawl`), only on routes whose site
+  slows or blocks something: one lower-casing of the user agent and a
+  substring check per catalogue line up to the last ruled bot, about
+  1 µs and one allocation a request (`crawl.BenchmarkCrawlBrowser`). A
+  slowed bot's count is a map entry for the current minute; the map
+  starts over each minute, with no timer.
 - Release checks run when an operator opens the console or runs `dock update`, and are
   reused for 15 minutes. Nothing checks in the background.
 

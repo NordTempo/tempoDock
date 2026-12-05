@@ -240,7 +240,8 @@ func (s *seeder) analytics(spool string) {
 	}
 	site := "/projects/shop/sites/" + url.PathEscape(sites[0].Name)
 	remember := true
-	s.call(http.MethodPatch, site, apitypes.UpdateSiteRequest{Settings: apitypes.SiteSettings{RememberVisitors: &remember}}, nil)
+	crawlers := map[string]string{"ai-training": "block", "seo": "slow"}
+	s.call(http.MethodPatch, site, apitypes.UpdateSiteRequest{Settings: apitypes.SiteSettings{RememberVisitors: &remember, Crawlers: &crawlers}}, nil)
 	s.call(http.MethodPost, site+"/funnels", apitypes.CreateFunnelRequest{Name: "Checkout", Steps: []apitypes.GoalStep{
 		{Kind: "page", Match: "/products"}, {Kind: "page", Match: "/cart"}, {Kind: "event", Match: "purchase"},
 	}}, nil)

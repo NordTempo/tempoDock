@@ -139,6 +139,7 @@ line means a later record added to it without changing what it decided.
 | [0120](0120-sessions-and-journeys.md) | Sessions and journeys: a site's sessions from raw events with flags, one session's events with the server and release behind each page, and the paths of sessions' first pages | accepted |
 | [0121](0121-pages-and-events.md) | Pages and events: each page's time on page, bounces, exits and LCP from raw page views, custom events with their change, and one event's properties by value | accepted |
 | [0122](0122-remember-visitors.md) | Remember visitors: a second, yearly visitor hash a site can turn on, the people it saw with their days, and retention cohorts by day or week | accepted |
+| [0123](0123-crawler-rules.md) | Crawler rules: allow, slow or block bots by kind or company at Dock's proxy, with refused and slowed requests counted | accepted |
 
 ## Template
 

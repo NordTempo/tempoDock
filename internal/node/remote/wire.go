@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
@@ -716,6 +717,9 @@ type wireRoute struct {
 	// SecurityHeaders is new in protocol 37 (ADR 0107);
 	// older nodes ignore it and serve the route without them.
 	SecurityHeaders bool `json:"security_headers,omitempty"`
+	// Crawlers is new with crawler rules (ADR 0123); nodes before them
+	// ignore it and serve every bot, so it needs no protocol version.
+	Crawlers bots.Rules `json:"crawlers,omitempty"`
 }
 
 // wireAnalyticsHosts is node.AnalyticsHosts.
@@ -740,7 +744,7 @@ func toWireRoutes(rs []node.Route) []wireRoute {
 	out := make([]wireRoute, len(rs))
 	for i, r := range rs {
 		out[i] = wireRoute{Hostnames: r.Hostnames, Upstream: r.Upstream, RedirectTo: r.RedirectTo, PathPrefix: r.PathPrefix, Traffic: r.Traffic, TunnelOnly: r.TunnelOnly, Stopped: r.Stopped, Hold: r.Hold,
-			Wake: r.Wake, QuietProbes: r.QuietProbes, Trace: r.Trace, Key: r.Key, SecurityHeaders: r.SecurityHeaders}
+			Wake: r.Wake, QuietProbes: r.QuietProbes, Trace: r.Trace, Key: r.Key, SecurityHeaders: r.SecurityHeaders, Crawlers: r.Crawlers}
 		if a := r.Access; a != nil {
 			out[i].Access = &wireAccess{Username: a.Username, PasswordHash: a.PasswordHash, Key: a.Key, LoginURL: a.LoginURL, ProbeKey: a.ProbeKey}
 		}
@@ -774,7 +778,7 @@ func fromWireRoutes(ws []wireRoute) []node.Route {
 	out := make([]node.Route, len(ws))
 	for i, w := range ws {
 		out[i] = node.Route{Hostnames: w.Hostnames, Upstream: w.Upstream, RedirectTo: w.RedirectTo, PathPrefix: w.PathPrefix, Traffic: w.Traffic, TunnelOnly: w.TunnelOnly, Stopped: w.Stopped, Hold: w.Hold,
-			Wake: w.Wake, QuietProbes: w.QuietProbes, Trace: w.Trace, Key: w.Key, SecurityHeaders: w.SecurityHeaders}
+			Wake: w.Wake, QuietProbes: w.QuietProbes, Trace: w.Trace, Key: w.Key, SecurityHeaders: w.SecurityHeaders, Crawlers: w.Crawlers}
 		if a := w.Access; a != nil {
 			out[i].Access = &node.Access{Username: a.Username, PasswordHash: a.PasswordHash, Key: a.Key, LoginURL: a.LoginURL, ProbeKey: a.ProbeKey}
 		}
@@ -823,6 +827,10 @@ type wireBotCount struct {
 	ID       string `json:"id"`
 	Requests uint64 `json:"requests"`
 	Bytes    uint64 `json:"bytes"`
+	// Refused and Slowed are new with crawler rules (ADR 0123); a
+	// control plane before them ignores them.
+	Refused uint64 `json:"refused,omitempty"`
+	Slowed  uint64 `json:"slowed,omitempty"`
 }
 
 type wirePathCount struct {

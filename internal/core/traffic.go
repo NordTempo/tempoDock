@@ -143,6 +143,8 @@ func (tr *trafficState) addUp(ctx context.Context, q *store.Queries, serverID in
 			}
 			sum.Requests += b.Requests
 			sum.Bytes += b.Bytes
+			sum.Refused += b.Refused
+			sum.Slowed += b.Slowed
 		}
 	}
 	return nil
@@ -211,6 +213,7 @@ func (c *Core) trafficTick(ctx context.Context, col *collector, now time.Time, a
 			for _, b := range st.bots {
 				err := q.AddTrafficBot(ctx, store.AddTrafficBotParams{
 					ServiceID: id, At: tr.hour, Bot: b.ID, Requests: toInt64(b.Requests), Bytes: toInt64(b.Bytes),
+					Refused: toInt64(b.Refused), Slowed: toInt64(b.Slowed),
 				})
 				if err != nil {
 					return err

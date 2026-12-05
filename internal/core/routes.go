@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -95,11 +96,15 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 	if err != nil {
 		return err
 	}
-	// A counted service's site, by service (ADR 0104), and whether its
-	// pages get the script from Caddy (ADR 0106).
+	// A counted service's site, by service (ADR 0104), whether its
+	// pages get the script from Caddy (ADR 0106), and its crawler rules
+	// (ADR 0123). A service this server forwards since it moved away
+	// keeps its crawler rules here, but is counted where it runs.
 	type countedSite struct {
-		id     int64
-		script bool
+		id        int64
+		script    bool
+		crawlers  bots.Rules
+		forwarded bool
 	}
 	siteOf := make(map[int64]countedSite, len(counted))
 	if len(counted) > 0 {
@@ -108,10 +113,14 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 			return err
 		}
 		for _, s := range counted {
-			if s.ServiceID != nil {
-				o := siteOverrides(store.Site{Settings: s.Settings})
-				siteOf[*s.ServiceID] = countedSite{s.SiteID, addsScript(mergeSettings(defaults, o))}
+			if s.ServiceID == nil {
+				continue
 			}
+			if _, ok := siteOf[*s.ServiceID]; ok && s.Forwarded {
+				continue // back here and still forwarded: the running one wins
+			}
+			set := mergeSettings(defaults, siteOverrides(store.Site{Settings: s.Settings}))
+			siteOf[*s.ServiceID] = countedSite{s.SiteID, addsScript(set), crawlerRules(set), s.Forwarded}
 		}
 	}
 	traced, err := c.edgeTraced(ctx, rows, override)
@@ -170,7 +179,10 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 			r.Hostnames = append(r.Hostnames, d.Hostname)
 			// A stopped service's 503 page has no analytics script.
 			if site, ok := siteOf[d.ServiceID]; ok && !stopped {
-				addAnalyticsHost(r, d.Hostname, fmt.Sprintf("%d.%d.%d", site.id, d.ServiceID, release), site.script)
+				if !site.forwarded {
+					addAnalyticsHost(r, d.Hostname, fmt.Sprintf("%d.%d.%d", site.id, d.ServiceID, release), site.script)
+				}
+				r.Crawlers = site.crawlers
 			}
 		}
 	}
@@ -250,6 +262,29 @@ func addAnalyticsHost(r *node.Route, hostname, tag string, script bool) {
 		}
 	}
 	r.Analytics = append(r.Analytics, node.AnalyticsHosts{Hostnames: []string{hostname}, Tag: tag, Script: script})
+}
+
+// applySiteRoutes applies the routes a change to sites touches: those of
+// the servers in on, where the services run, and of every server that
+// forwards one of services since it moved away, as forwards carry their
+// service's crawler rules. A server that fails keeps its routes until its
+// next change, and says so in the log.
+func (c *Core) applySiteRoutes(ctx context.Context, on []int64, services ...int64) {
+	servers := slices.Clone(on)
+	for _, id := range services {
+		fwd, err := c.store.ListServiceForwardServers(ctx, id)
+		if err != nil {
+			c.log.Error("list the servers forwarding a service", "service", id, "err", err)
+			continue
+		}
+		servers = append(servers, fwd...)
+	}
+	slices.Sort(servers)
+	for _, srv := range slices.Compact(servers) {
+		if err := c.applyRoutes(ctx, srv); err != nil {
+			c.log.Error("apply routes after changing sites", "server", srv, "err", err)
+		}
+	}
 }
 
 // applyAllRoutes applies the routes of every online server, for a change

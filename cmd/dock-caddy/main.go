@@ -11,6 +11,7 @@ import (
 	caddycmd "github.com/caddyserver/caddy/v2/cmd"
 	_ "github.com/caddyserver/caddy/v2/modules/standard"
 
+	_ "github.com/NordTempo/tempoDock/cmd/dock-caddy/crawl"
 	_ "github.com/NordTempo/tempoDock/cmd/dock-caddy/inject"
 )
 

@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/NordTempo/tempoDock/internal/access"
+	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/analytics/ingest"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
@@ -181,9 +182,20 @@ type handler struct {
 	Hosts []string `json:"hosts,omitempty"`
 	Src   string   `json:"src,omitempty"`
 	// Key and Value add a field to the request's access log line
-	// (log_append).
+	// (log_append). Key also names dock_crawl's route.
 	Key   string `json:"key,omitempty"`
 	Value string `json:"value,omitempty"`
+	// Bots and PerMinute configure dock_crawl (crawlRules).
+	Bots      []crawlBot `json:"bots,omitempty"`
+	PerMinute int        `json:"per_minute,omitempty"`
+}
+
+// crawlBot is a dock_crawl catalog line (cmd/dock-caddy/crawl).
+type crawlBot struct {
+	Token  string      `json:"token"`
+	ID     string      `json:"id"`
+	Name   string      `json:"name"`
+	Action bots.Action `json:"action"`
 }
 
 // loadBalancing is reverse_proxy's retry settings: Caddy tries the
@@ -521,6 +533,11 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 			set := &headerOps{Set: map[string][]string{r.ClientIPHeader: {"{http.vars.client_ip}"}}}
 			handle = append(handle, handler{Handler: "headers", Request: set})
 		}
+		if crawl := crawlRules(opts, r); crawl != nil {
+			// Before the access and wake checks: a blocked bot never asks
+			// for a login or wakes an environment.
+			handle = append(handle, *crawl)
+		}
 		if r.Access != nil && r.RedirectTo == "" {
 			if r.Access.Login() {
 				handle = append(handle, loginAccess(opts.accessCheck, r.Access)...)
@@ -816,6 +833,25 @@ func scriptInject(opts Options, r node.Route) *handler {
 		return nil
 	}
 	return &handler{Handler: "dock_inject", Hosts: hosts, Src: ingest.ScriptPath}
+}
+
+// crawlRules is the dock_crawl handler (cmd/dock-caddy/crawl, ADR 0123)
+// that blocks and slows the bots r's crawler rules name, or nil when they
+// name none, for a route that redirects or is stopped, and on a Caddy
+// without the handler (Options.noCrawl).
+func crawlRules(opts Options, r node.Route) *handler {
+	if opts.noCrawl || r.RedirectTo != "" || r.Stopped != "" {
+		return nil
+	}
+	tokens := r.Crawlers.Tokens()
+	if len(tokens) == 0 {
+		return nil
+	}
+	h := &handler{Handler: "dock_crawl", Key: r.Key, PerMinute: bots.SlowPerMinute, Bots: make([]crawlBot, len(tokens))}
+	for i, t := range tokens {
+		h.Bots[i] = crawlBot(t)
+	}
+	return h
 }
 
 // headersHTTPS and headersHTTP are the handlers of a route with

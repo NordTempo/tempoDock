@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
+	"github.com/NordTempo/tempoDock/internal/analytics/bots"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -34,11 +35,11 @@ type siteScope struct {
 func defaultSiteSettings() apitypes.SiteSettings {
 	f, t := false, true
 	sample, events, replays, errs := 20, 396, 30, 90
-	paths, ips, domain, consent := []string{}, []string{}, "", apitypes.ConsentReplay
+	paths, ips, domain, consent, crawlers := []string{}, []string{}, "", apitypes.ConsentReplay, map[string]string{}
 	return apitypes.SiteSettings{
 		Consent: &consent, Replay: &f, ReplaySampleRate: &sample, MaskAllText: &f, ErrorsAndVitals: &t, AutoScript: &t, RememberVisitors: &f,
 		EventRetentionDays: &events, ReplayRetentionDays: &replays, ErrorRetentionDays: &errs,
-		ExcludedPaths: &paths, IgnoredIPs: &ips, Public: &f, PublicDomain: &domain, PublicErrors: &f,
+		ExcludedPaths: &paths, IgnoredIPs: &ips, Public: &f, PublicDomain: &domain, PublicErrors: &f, Crawlers: &crawlers,
 	}
 }
 
@@ -64,6 +65,7 @@ func mergeSettings(base, o apitypes.SiteSettings) apitypes.SiteSettings {
 		ExcludedPaths:       over(base.ExcludedPaths, o.ExcludedPaths), IgnoredIPs: over(base.IgnoredIPs, o.IgnoredIPs),
 		Public: over(base.Public, o.Public), PublicDomain: over(base.PublicDomain, o.PublicDomain),
 		PublicErrors: over(base.PublicErrors, o.PublicErrors),
+		Crawlers:     over(base.Crawlers, o.Crawlers),
 	}
 }
 
@@ -101,6 +103,8 @@ func resetSettings(s *apitypes.SiteSettings, names []string) error {
 			s.PublicDomain = nil
 		case "public_errors":
 			s.PublicErrors = nil
+		case "crawlers":
+			s.Crawlers = nil
 		default:
 			return invalid("%q is not a site setting; see `dock analytics site set --help`", n)
 		}
@@ -115,11 +119,25 @@ func addsScript(s apitypes.SiteSettings) bool {
 	return *s.AutoScript && *s.Consent != apitypes.ConsentNone
 }
 
-// touchesAutoScript reports whether a change sets or resets auto_script
-// or consent, which decide what the routes carry (addsScript): they are
-// applied again after it.
-func touchesAutoScript(set apitypes.SiteSettings, reset []string) bool {
-	return set.AutoScript != nil || set.Consent != nil || slices.Contains(reset, "auto_script") || slices.Contains(reset, "consent")
+// touchesRoutes reports whether a change sets or resets auto_script or
+// consent, which decide whether the routes add the script (addsScript),
+// or the crawler rules they carry: they are applied again after it.
+func touchesRoutes(set apitypes.SiteSettings, reset []string) bool {
+	return set.AutoScript != nil || set.Consent != nil || set.Crawlers != nil ||
+		slices.ContainsFunc(reset, func(n string) bool { return n == "auto_script" || n == "consent" || n == "crawlers" })
+}
+
+// crawlerRules are a site's crawler rules (ADR 0123) as the proxy takes
+// them; nil for none.
+func crawlerRules(s apitypes.SiteSettings) bots.Rules {
+	if s.Crawlers == nil || len(*s.Crawlers) == 0 {
+		return nil
+	}
+	r := make(bots.Rules, len(*s.Crawlers))
+	for k, v := range *s.Crawlers {
+		r[k] = bots.Action(v)
+	}
+	return r
 }
 
 // checkSettings refuses settings the ingest can't apply.
@@ -143,6 +161,14 @@ func checkSettings(s apitypes.SiteSettings) error {
 			if !strings.HasPrefix(path, "/") || len(path) > 200 {
 				return invalid("excluded path %q must start with / (and * matches anything), at most 200 characters", path)
 			}
+		}
+	}
+	if s.Crawlers != nil {
+		if len(*s.Crawlers) > 100 {
+			return invalid("at most 100 crawler rules")
+		}
+		if err := crawlerRules(s).Check(); err != nil {
+			return invalid("crawler rule %v", err)
 		}
 	}
 	if ips := s.IgnoredIPs; ips != nil {
@@ -496,9 +522,7 @@ func (c *Core) EnableServiceAnalytics(ctx context.Context, a Actor, ref ServiceR
 	}
 	// Every time, so turning it on again repairs routes an earlier call
 	// failed to apply; routes that don't change reload nothing.
-	if err := c.applyRoutes(ctx, ss.env.ServerID); err != nil {
-		c.log.Error("apply routes after turning analytics on", "service", ss.String(), "err", err)
-	}
+	c.applySiteRoutes(ctx, []int64{ss.env.ServerID}, ss.svc.ID)
 	return c.GetSite(ctx, a, ss.project.Name, site.Name)
 }
 
@@ -522,9 +546,7 @@ func (c *Core) DisableServiceAnalytics(ctx context.Context, a Actor, ref Service
 		return err
 	}
 	c.analyticsSitesChanged(ctx)
-	if err := c.applyRoutes(ctx, ss.env.ServerID); err != nil {
-		c.log.Error("apply routes after turning analytics off", "service", ss.String(), "err", err)
-	}
+	c.applySiteRoutes(ctx, []int64{ss.env.ServerID}, ss.svc.ID)
 	c.audit(ctx, a, "analytics.disable", &ss.project, &ss.env, ss.String(), "analytics off for "+ss.svc.Name+" (site "+site.Name+")")
 	return nil
 }
@@ -595,14 +617,11 @@ func (c *Core) MoveSite(ctx context.Context, a Actor, project, name string, req 
 		return apitypes.Site{}, err
 	}
 	c.analyticsSitesChanged(ctx)
-	for _, srv := range []int64{s.env.ServerID, ts.env.ServerID} {
-		if err := c.applyRoutes(ctx, srv); err != nil {
-			c.log.Error("apply routes after moving a site", "site", newName, "err", err)
-		}
-		if ts.env.ServerID == s.env.ServerID {
-			break
-		}
+	moved := []int64{ts.svc.ID}
+	if s.site.ServiceID != nil {
+		moved = append(moved, *s.site.ServiceID)
 	}
+	c.applySiteRoutes(ctx, []int64{s.env.ServerID, ts.env.ServerID}, moved...)
 	c.audit(ctx, a, "analytics.site_move", &ts.project, &ts.env, "site "+newName, "moved site "+s.site.Name+" from "+from+" to "+ts.String())
 	return c.GetSite(ctx, a, ts.project.Name, newName)
 }
@@ -783,10 +802,12 @@ func (c *Core) UpdateSite(ctx context.Context, a Actor, project, name string, re
 		return apitypes.Site{}, err
 	}
 	c.analyticsSitesChanged(ctx)
-	if touchesAutoScript(req.Settings, req.Reset) {
-		if err := c.applyRoutes(ctx, s.env.ServerID); err != nil {
-			c.log.Error("apply routes after changing a site's auto_script", "site", newName, "err", err)
+	if touchesRoutes(req.Settings, req.Reset) {
+		var svc []int64
+		if s.site.ServiceID != nil {
+			svc = append(svc, *s.site.ServiceID)
 		}
+		c.applySiteRoutes(ctx, []int64{s.env.ServerID}, svc...)
 	}
 	c.audit(ctx, a, "analytics.site", &s.project, &s.env, "site "+newName, "changed site "+newName)
 	return c.GetSite(ctx, a, project, newName)
@@ -841,7 +862,7 @@ func (c *Core) SetSiteDefaults(ctx context.Context, a Actor, set apitypes.SiteSe
 		return apitypes.SiteSettings{}, err
 	}
 	c.analyticsSitesChanged(ctx)
-	if touchesAutoScript(set, reset) {
+	if touchesRoutes(set, reset) {
 		c.applyAllRoutes(ctx)
 	}
 	c.audit(ctx, a.platform(), "analytics.defaults", nil, nil, "analytics defaults", "changed the analytics defaults for sites")

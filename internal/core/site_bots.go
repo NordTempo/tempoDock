@@ -28,7 +28,7 @@ func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q St
 	}
 	out := apitypes.SiteBots{Site: s.site.Name, From: query.From, To: query.To,
 		LeftOut: []apitypes.BotLeftOut{}, LeftOutDays: []apitypes.DayCount{},
-		Requests: []apitypes.BotRequests{}, RequestDays: []apitypes.BotDay{}}
+		Requests: []apitypes.BotRequests{}, RequestDays: []apitypes.BotDay{}, Companies: bots.Operators()}
 	if s.site.ServiceID != nil {
 		// Hours whose start is in the range, as the traffic counts keep.
 		since, until := query.From/1000, (query.To+999)/1000
@@ -37,8 +37,15 @@ func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q St
 		if err != nil {
 			return out, err
 		}
+		defaults, err := c.siteDefaults(ctx)
+		if err != nil {
+			return out, err
+		}
+		rules := crawlerRules(mergeSettings(defaults, siteOverrides(s.site)))
 		for _, r := range rows {
-			out.Requests = append(out.Requests, apitypes.BotRequests{Bot: botInfo(bots.ByID(r.Bot)), Requests: r.Requests, Bytes: r.Bytes})
+			b := bots.ByID(r.Bot)
+			out.Requests = append(out.Requests, apitypes.BotRequests{Bot: botInfo(b), Requests: r.Requests, Bytes: r.Bytes,
+				Refused: r.Refused, Slowed: r.Slowed, Action: string(rules.Of(b))})
 		}
 		days, err := c.store.TrafficBotDays(ctx, store.TrafficBotDaysParams{ServiceID: *s.site.ServiceID, Since: since, Until: until})
 		if err != nil {

@@ -56,8 +56,9 @@ func (q *Queries) AddTraffic(ctx context.Context, arg AddTrafficParams) error {
 }
 
 const addTrafficBot = `-- name: AddTrafficBot :exec
-INSERT INTO traffic_bots (service_id, at, bot, requests, bytes) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (service_id, at, bot) DO UPDATE SET requests = requests + excluded.requests, bytes = bytes + excluded.bytes
+INSERT INTO traffic_bots (service_id, at, bot, requests, bytes, refused, slowed) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (service_id, at, bot) DO UPDATE SET requests = requests + excluded.requests, bytes = bytes + excluded.bytes,
+    refused = refused + excluded.refused, slowed = slowed + excluded.slowed
 `
 
 type AddTrafficBotParams struct {
@@ -66,6 +67,8 @@ type AddTrafficBotParams struct {
 	Bot       string
 	Requests  int64
 	Bytes     int64
+	Refused   int64
+	Slowed    int64
 }
 
 // AddTrafficBot adds to a bot's requests to a service in an hour.
@@ -76,6 +79,8 @@ func (q *Queries) AddTrafficBot(ctx context.Context, arg AddTrafficBotParams) er
 		arg.Bot,
 		arg.Requests,
 		arg.Bytes,
+		arg.Refused,
+		arg.Slowed,
 	)
 	return err
 }
@@ -396,7 +401,8 @@ func (q *Queries) TrafficBotDays(ctx context.Context, arg TrafficBotDaysParams) 
 }
 
 const trafficBots = `-- name: TrafficBots :many
-SELECT bot, CAST(sum(requests) AS INTEGER) AS requests, CAST(sum(bytes) AS INTEGER) AS bytes
+SELECT bot, CAST(sum(requests) AS INTEGER) AS requests, CAST(sum(bytes) AS INTEGER) AS bytes,
+       CAST(sum(refused) AS INTEGER) AS refused, CAST(sum(slowed) AS INTEGER) AS slowed
 FROM traffic_bots WHERE service_id = +?1 AND at >= +?2 AND at < +?3
 GROUP BY bot ORDER BY 2 DESC, bot LIMIT +?4
 `
@@ -412,10 +418,12 @@ type TrafficBotsRow struct {
 	Bot      string
 	Requests int64
 	Bytes    int64
+	Refused  int64
+	Slowed   int64
 }
 
 // TrafficBots is each bot's requests to a service in a range of hours,
-// most first.
+// most first, with those crawler rules refused and slowed.
 func (q *Queries) TrafficBots(ctx context.Context, arg TrafficBotsParams) ([]TrafficBotsRow, error) {
 	rows, err := q.db.QueryContext(ctx, trafficBots,
 		arg.ServiceID,
@@ -430,7 +438,13 @@ func (q *Queries) TrafficBots(ctx context.Context, arg TrafficBotsParams) ([]Tra
 	var items []TrafficBotsRow
 	for rows.Next() {
 		var i TrafficBotsRow
-		if err := rows.Scan(&i.Bot, &i.Requests, &i.Bytes); err != nil {
+		if err := rows.Scan(
+			&i.Bot,
+			&i.Requests,
+			&i.Bytes,
+			&i.Refused,
+			&i.Slowed,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -137,21 +137,22 @@ type SiteHostname struct {
 // SiteSettings are a site's settings (ADR 0037). In Site.Settings every
 // field is set; in overrides and in requests, nil means "the default".
 type SiteSettings struct {
-	Consent             *string   `json:"consent,omitempty" enum:"none,replay,all" doc:"What waits for the visitor's consent (dock.consent(true) in the page): replay (the default), all, or none for sites that load the script only after consent"`
-	Replay              *bool     `json:"replay,omitempty" doc:"Record sessions (phase A3); off by default"`
-	ReplaySampleRate    *int      `json:"replay_sample_rate,omitempty" minimum:"1" maximum:"100" doc:"Percent of page loads recorded"`
-	MaskAllText         *bool     `json:"mask_all_text,omitempty" doc:"Mask all text in replays; field values are always masked"`
-	ErrorsAndVitals     *bool     `json:"errors_and_vitals,omitempty" doc:"Collect errors and Web Vitals (phase A2)"`
-	RememberVisitors    *bool     `json:"remember_visitors,omitempty" doc:"Recognise a visitor across the days of a year (a yearly hash of their address and browser; nothing stored on the device), for the Users and Retention views; off by default"`
-	AutoScript          *bool     `json:"auto_script,omitempty" doc:"Dock adds the analytics script to the site's pages; off, or with consent none, the pages load /_dock/a/s.js themselves"`
-	EventRetentionDays  *int      `json:"event_retention_days,omitempty" minimum:"1" maximum:"3650" doc:"Days raw events are kept; daily totals stay"`
-	ReplayRetentionDays *int      `json:"replay_retention_days,omitempty" minimum:"1" maximum:"3650"`
-	ErrorRetentionDays  *int      `json:"error_retention_days,omitempty" minimum:"1" maximum:"3650"`
-	ExcludedPaths       *[]string `json:"excluded_paths,omitempty" maxItems:"50" doc:"Paths not counted; * matches any run of characters"`
-	IgnoredIPs          *[]string `json:"ignored_ips,omitempty" maxItems:"50" doc:"Addresses or CIDR ranges whose visits aren't counted"`
-	Public              *bool     `json:"public,omitempty" doc:"A public, read-only dashboard (phase A4): at stats-<site>-<random>.<base domain> and public_domain"`
-	PublicDomain        *string   `json:"public_domain,omitempty" maxLength:"253" doc:"A domain of your own for the public dashboard, e.g. stats.example.com; empty for none. Per site, not a default"`
-	PublicErrors        *bool     `json:"public_errors,omitempty" doc:"Show error groups (type, message, count; no stack traces) on the public dashboard"`
+	Consent             *string            `json:"consent,omitempty" enum:"none,replay,all" doc:"What waits for the visitor's consent (dock.consent(true) in the page): replay (the default), all, or none for sites that load the script only after consent"`
+	Replay              *bool              `json:"replay,omitempty" doc:"Record sessions (phase A3); off by default"`
+	ReplaySampleRate    *int               `json:"replay_sample_rate,omitempty" minimum:"1" maximum:"100" doc:"Percent of page loads recorded"`
+	MaskAllText         *bool              `json:"mask_all_text,omitempty" doc:"Mask all text in replays; field values are always masked"`
+	ErrorsAndVitals     *bool              `json:"errors_and_vitals,omitempty" doc:"Collect errors and Web Vitals (phase A2)"`
+	RememberVisitors    *bool              `json:"remember_visitors,omitempty" doc:"Recognise a visitor across the days of a year (a yearly hash of their address and browser; nothing stored on the device), for the Users and Retention views; off by default"`
+	AutoScript          *bool              `json:"auto_script,omitempty" doc:"Dock adds the analytics script to the site's pages; off, or with consent none, the pages load /_dock/a/s.js themselves"`
+	EventRetentionDays  *int               `json:"event_retention_days,omitempty" minimum:"1" maximum:"3650" doc:"Days raw events are kept; daily totals stay"`
+	ReplayRetentionDays *int               `json:"replay_retention_days,omitempty" minimum:"1" maximum:"3650"`
+	ErrorRetentionDays  *int               `json:"error_retention_days,omitempty" minimum:"1" maximum:"3650"`
+	ExcludedPaths       *[]string          `json:"excluded_paths,omitempty" maxItems:"50" doc:"Paths not counted; * matches any run of characters"`
+	IgnoredIPs          *[]string          `json:"ignored_ips,omitempty" maxItems:"50" doc:"Addresses or CIDR ranges whose visits aren't counted"`
+	Public              *bool              `json:"public,omitempty" doc:"A public, read-only dashboard (phase A4): at stats-<site>-<random>.<base domain> and public_domain"`
+	PublicDomain        *string            `json:"public_domain,omitempty" maxLength:"253" doc:"A domain of your own for the public dashboard, e.g. stats.example.com; empty for none. Per site, not a default"`
+	PublicErrors        *bool              `json:"public_errors,omitempty" doc:"Show error groups (type, message, count; no stack traces) on the public dashboard"`
+	Crawlers            *map[string]string `json:"crawlers,omitempty" doc:"What Dock's proxy does with bots, by kind (ai-training, ai-search, ai-agent, search, seo, preview, monitor, scanner, automation, client) or by company (OpenAI, Meta...): allow, slow (60 requests a minute, then 429) or block (403; /robots.txt is still served). A company's rule wins over its bots' kind's"`
 }
 
 // UpdateSiteRequest renames a site or changes its settings.
@@ -807,8 +808,11 @@ type SiteBots struct {
 	// service, most first, counted per hour.
 	Requests    []BotRequests `json:"requests"`
 	RequestDays []BotDay      `json:"request_days"`
-	StoreOnline bool          `json:"store_online"`
-	StoreError  string        `json:"store_error,omitempty"`
+	// Companies are those crawler rules can name, whether or not they
+	// sent requests in the range.
+	Companies   []string `json:"companies"`
+	StoreOnline bool     `json:"store_online"`
+	StoreError  string   `json:"store_error,omitempty"`
 }
 
 // Bot is a bot Dock recognises by its user agent; ID "other" is one
@@ -841,6 +845,11 @@ type BotRequests struct {
 	Bot      Bot   `json:"bot"`
 	Requests int64 `json:"requests"`
 	Bytes    int64 `json:"bytes"`
+	// Refused and Slowed are the requests the site's crawler rules
+	// answered 403 and 429, among Requests.
+	Refused int64  `json:"refused"`
+	Slowed  int64  `json:"slowed"`
+	Action  string `json:"action" enum:"allow,slow,block" doc:"What the site's crawler rules do with this bot now"`
 }
 
 // DayCount is a day's count; Day is its start, Unix ms, UTC.

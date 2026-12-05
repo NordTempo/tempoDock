@@ -8,6 +8,7 @@ go 1.27.4
 require (
 	github.com/caddyserver/caddy/v2 v2.11.7
 	github.com/klauspost/compress v1.20.1
+	go.uber.org/zap v1.28.0
 )
 
 require (
@@ -152,7 +153,6 @@ require (
 	go.step.sm/crypto v0.91.0 // indirect
 	go.uber.org/automaxprocs v1.6.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
-	go.uber.org/zap v1.28.0 // indirect
 	go.uber.org/zap/exp v0.3.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
