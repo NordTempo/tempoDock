@@ -3,12 +3,13 @@ import { servicePath } from "../data/queries";
 import { Dashboard } from "../features/analytics/Dashboard";
 import {
   type AnalyticsChange,
-  analyticsSearch,
   applyChange,
   parseFilter,
   siteRange,
-  sitesQuery,
 } from "../features/analytics/data";
+// The route's own options come from loaders, not data: what they import
+// stays in the first bundle.
+import { analyticsSearch, sitesQuery } from "../features/analytics/loaders";
 import { ServiceSite } from "../features/analytics/ServiceSite";
 
 // Requests' Visitors view: the dashboard of the site the service's
@@ -31,7 +32,9 @@ function Visitors() {
   const range = search.range ?? siteRange.get();
   const filters = (search.f ?? []).flatMap((f) => parseFilter(f) ?? []);
   const onChange = (change: AnalyticsChange) => {
-    if (change.range) siteRange.set(change.range);
+    // A range of its own is the link's; the named one picked stays.
+    if (change.range && !change.range.includes(".."))
+      siteRange.set(change.range);
     navigate({ search: (s) => applyChange(s, change), replace: true });
   };
   return (
@@ -39,14 +42,16 @@ function Visitors() {
       serviceRef={ref}
       site={search.site}
       range={range}
+      cmp={search.cmp}
       filters={filters}
       onChange={onChange}
     >
-      {(site) => (
+      {(site, resolved) => (
         <Dashboard
           project={ref.project}
           site={site}
-          range={range}
+          range={resolved}
+          cmp={search.cmp}
           filters={filters}
           onPick={(dimension, row) =>
             onChange({

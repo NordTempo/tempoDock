@@ -145,15 +145,17 @@ func registerSites(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "get-site-stats", Method: http.MethodGet, Path: sitesPath + "/{site}/stats",
 		Summary: "A site's dashboard", Tags: tags,
-		Description: "Visitors, page views, sessions, bounce rate and session length for a range and the one before it, the series, the top values of the dashboard's dimensions, and deploys and domain moves as markers. With the analytics server offline the numbers are empty and store_online is false.",
+		Description: "Visitors, page views, sessions, bounce rate and session length for a range and the one it is compared with (the range before it by default), the series, the top values of the dashboard's dimensions, and deploys and domain moves as markers. With the analytics server offline the numbers are empty and store_online is false.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		SitePath
 		StatsParams
+		Compare string `query:"compare" enum:"previous,year,none," doc:"What the overview is compared with (previous): the range just before, the same range a year before, or nothing"`
 	}) (*out[apitypes.SiteStats], error) {
 		q, err := in.query()
 		if err != nil {
 			return nil, err
 		}
+		q.Compare = in.Compare
 		return reply(s.core.SiteStats(ctx, actor, in.Project, in.Site, q))
 	})
 	authed(s, a, huma.Operation{
@@ -362,6 +364,17 @@ func registerSites(s *Server, a huma.API) {
 		Description: "The latest 16 releases of the site's service that went live, newest first. Each sets the time after it (until the next release, now or a week later) against as long a time before it: visitors, bounce rate, the share of visitors reaching any goal and LCP's 75th percentile, with a verdict (better, worse, mixed, same, or early while either side has fewer than 30 sessions) and the changes that count: rates past chance, LCP by a fifth and 200 ms.",
 	}, func(ctx context.Context, actor core.Actor, in *SitePath) (*out[apitypes.SiteReleases], error) {
 		return reply(s.core.SiteReleases(ctx, actor, in.Project, in.Site))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "get-site-calendar", Method: http.MethodGet, Path: sitesPath + "/{site}/calendar",
+		Summary: "A site's releases and outages by date", Tags: tags,
+		Description: "The releases of the site's service that went live in [from, to) and the outages its uptime checks saw there, at most 100 days, and the three latest releases that went live: what the date picker marks and offers.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		From int64 `query:"from" required:"true" doc:"Unix ms"`
+		To   int64 `query:"to" required:"true" doc:"Unix ms"`
+	}) (*out[apitypes.SiteCalendar], error) {
+		return reply(s.core.SiteCalendar(ctx, actor, in.Project, in.Site, in.From, in.To))
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "add-site-goal", Method: http.MethodPost, Path: sitesPath + "/{site}/goals",

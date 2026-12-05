@@ -24,6 +24,7 @@ import Globe, {
   speed,
 } from "./globe/Globe";
 import { count, country } from "./parts";
+import { rangeQuery } from "./ranges";
 
 // A site's Globe view (ADR 0117): its visitors on a globe or a flat map,
 // with the servers that answered them and how fast (Servers, ADR 0118),
@@ -55,7 +56,7 @@ const usePlaces = (
         api.GET("/api/v1/projects/{project}/sites/{site}/places", {
           params: {
             path: { project, site },
-            query: { range, filter: filters.map(filterParam) },
+            query: { ...rangeQuery(range), filter: filters.map(filterParam) },
           },
         }),
       ).then((p) => p.places),
@@ -88,7 +89,7 @@ const useServers = (
         api.GET("/api/v1/projects/{project}/sites/{site}/servers", {
           params: {
             path: { project, site },
-            query: { range, filter: filters.map(filterParam) },
+            query: { ...rangeQuery(range), filter: filters.map(filterParam) },
           },
         }),
       ),

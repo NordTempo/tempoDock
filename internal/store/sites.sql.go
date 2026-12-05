@@ -324,6 +324,19 @@ func (q *Queries) LastArchivedSiteOfService(ctx context.Context, serviceID *int6
 	return i, err
 }
 
+const latestSiteMove = `-- name: LatestSiteMove :one
+SELECT at FROM site_markers WHERE site_id = +?1 AND kind = 'moved' ORDER BY at DESC LIMIT 1
+`
+
+// LatestSiteMove returns when a site last moved to another service:
+// before it, its service was another, whose history isn't the site's.
+func (q *Queries) LatestSiteMove(ctx context.Context, siteID int64) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, latestSiteMove, siteID)
+	var at time.Time
+	err := row.Scan(&at)
+	return at, err
+}
+
 const listAllSites = `-- name: ListAllSites :many
 SELECT id, settings FROM sites ORDER BY id
 `

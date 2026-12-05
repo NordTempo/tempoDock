@@ -2,15 +2,17 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useOrg } from "../../shell/location";
-import { RangeSwitch } from "../stats/parts";
+import { DatePicker } from "./DatePicker";
 import {
+  type AnalyticsChange,
+  type CompareTo,
   type Filter,
+  type PickedRange,
   type Site,
   type SiteStats,
   type StatsRange,
   siteStatsQuery,
   siteTrackingQuery,
-  statsRanges,
 } from "./data";
 import { shown } from "./parts";
 import { TrackingChecklist, TrackingChip, trackingOpens } from "./Tracking";
@@ -24,11 +26,13 @@ export function SiteBar({
   project,
   sites = [],
   site,
+  picked,
   range,
+  cmp,
   filters,
   labels,
   onSite,
-  onRange,
+  onDates,
   onFilters,
   named = true,
 }: {
@@ -41,12 +45,15 @@ export function SiteBar({
   /** The sites to choose from, when there are others. */
   sites?: Site[];
   site: Site;
+  /** The range as the URL keeps it, and what it queries. */
+  picked: PickedRange;
   range: StatsRange;
+  cmp?: CompareTo;
   filters: Filter[];
   /** Labels of filtered values (services, releases) from rows clicked. */
   labels: Record<string, string>;
   onSite?: (name: string) => void;
-  onRange: (range: StatsRange) => void;
+  onDates: (change: Pick<AnalyticsChange, "range" | "cmp">) => void;
   onFilters: (filters: Filter[]) => void;
 }) {
   const org = useOrg();
@@ -54,7 +61,7 @@ export function SiteBar({
   // are loaded.
   const queryClient = useQueryClient();
   const stats = queryClient.getQueryData<SiteStats>(
-    siteStatsQuery(project, site.name, range, filters).queryKey,
+    siteStatsQuery(project, site.name, range, filters, cmp).queryKey,
   );
   const hostnames = site.hostnames ?? [];
   // The checklist opens by itself when something is wrong, until toggled.
@@ -126,7 +133,14 @@ export function SiteBar({
           </a>
         )}
         <span className="ml-auto">
-          <RangeSwitch value={range} options={statsRanges} onChange={onRange} />
+          <DatePicker
+            project={project}
+            site={site}
+            value={picked}
+            resolved={range}
+            cmp={cmp}
+            onChange={onDates}
+          />
         </span>
       </div>
       {showChecklist && (

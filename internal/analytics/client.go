@@ -102,6 +102,14 @@ func (c *Client) Dashboard(ctx context.Context, q DashboardQuery) (Dashboard, er
 	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
 		return c.dashboardParts(ctx, q)
 	}
+	// A store older than Compare compared with the range before: the
+	// comparison asked for is read on its own.
+	if err == nil && res.Compare != q.Compare {
+		res.Previous, res.Compare = Overview{}, q.Compare
+		if prev, ok := q.Previous(); ok {
+			res.Previous, err = c.Overview(ctx, prev)
+		}
+	}
 	return res, err
 }
 
@@ -117,11 +125,16 @@ const partsParallel = 4
 func (c *Client) dashboardParts(ctx context.Context, q DashboardQuery) (Dashboard, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	var d Dashboard
+	d := Dashboard{Compare: q.Compare}
 	rows := make([][]Row, len(q.Dimensions))
 	jobs := []func() error{
 		func() (err error) { d.Overview, err = c.Overview(ctx, q.Query); return err },
-		func() (err error) { d.Previous, err = c.Overview(ctx, q.Previous()); return err },
+		func() (err error) {
+			if prev, ok := q.Previous(); ok {
+				d.Previous, err = c.Overview(ctx, prev)
+			}
+			return err
+		},
 		func() (err error) {
 			d.Series, err = c.Series(ctx, SeriesQuery{Query: q.Query, Bucket: q.Bucket})
 			return err

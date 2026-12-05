@@ -8,7 +8,9 @@ import {
   type AnalyticsChange,
   type AnalyticsRow,
   applyChange,
+  type CompareTo,
   type Filter,
+  type PickedRange,
   parseFilter,
   type Site,
   type StatsRange,
@@ -16,6 +18,7 @@ import {
   sitesQuery,
 } from "./data";
 import type { AnalyticsSearch } from "./loaders";
+import { resolveRange } from "./ranges";
 import { SiteBar } from "./SiteBar";
 
 // A site's page in the Analytics area (ADR 0059, layout C): its name and
@@ -38,7 +41,10 @@ const views = [
 type SiteView = {
   project: string;
   site: Site;
+  /** The range as views query it; the URL may name a calendar range. */
   range: StatsRange;
+  /** What the overview is compared with, unless the range before. */
+  cmp?: CompareTo;
   filters: Filter[];
   /** May add and remove goals and funnels (deploy in its environment). */
   canEdit: boolean;
@@ -90,18 +96,26 @@ export function SitePage({
       </Page>
     );
   }
-  const range = search.range ?? siteRange.get();
+  const picked: PickedRange = search.range ?? siteRange.get();
+  const range = resolveRange(picked, site.created_at);
   const filters = (search.f ?? []).flatMap((f) => parseFilter(f) ?? []);
   const onChange = (change: AnalyticsChange) => {
     // The view's own search (a vital, a funnel) stays.
-    if (change.range) siteRange.set(change.range);
-    const { range, f } = applyChange(search, change);
-    navigate({ to: ".", search: (s) => ({ ...s, range, f }), replace: true });
+    // A range of its own is the link's; the named one picked stays.
+    if (change.range && !change.range.includes(".."))
+      siteRange.set(change.range);
+    const { range, cmp, f } = applyChange(search, change);
+    navigate({
+      to: ".",
+      search: (s) => ({ ...s, range, cmp, f }),
+      replace: true,
+    });
   };
   const view: SiteView = {
     project,
     site,
     range,
+    cmp: search.cmp,
     filters,
     canEdit: canDeploy(session, { project, environment: site.environment }),
     onChange,
@@ -120,7 +134,7 @@ export function SitePage({
     },
   };
   // Switching view keeps the range and filters.
-  const kept = { range: search.range, f: search.f };
+  const kept = { range: search.range, cmp: search.cmp, f: search.f };
   return (
     <>
       <PageBar
@@ -177,10 +191,12 @@ export function SitePage({
               project={project}
               named={false}
               site={site}
+              picked={picked}
               range={range}
+              cmp={search.cmp}
               filters={filters}
               labels={labels}
-              onRange={(r) => onChange({ range: r })}
+              onDates={onChange}
               onFilters={(f) => onChange({ filters: f })}
             />
           )}

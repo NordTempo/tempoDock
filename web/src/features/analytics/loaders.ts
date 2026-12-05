@@ -8,15 +8,43 @@ import { remembered } from "../../data/remembered";
 // bundle (only their components are split off), so this stays small and
 // data.ts, which re-exports it, loads with the views.
 
-/** The named ranges a dashboard offers, ending now. */
+/** The ranges the API names, ending now. */
 export const statsRanges = ["24h", "7d", "30d", "90d", "12m"] as const;
-export type StatsRange = (typeof statsRanges)[number];
+/** The ranges the date picker names that the browser works out in its own
+ * time zone: calendar days, months and years, and the site's whole life. */
+export const calendarRanges = [
+  "today",
+  "yesterday",
+  "month",
+  "lastmonth",
+  "year",
+  "all",
+] as const;
+/** A range of its own: Unix ms from..to, to left out for now. */
+export type CustomRange = `${number}..${number}` | `${number}..`;
+/** A range as views query it: one the API names, or one of its own. */
+export type StatsRange = (typeof statsRanges)[number] | CustomRange;
+/** A range as the URL keeps it: also the picker's calendar ranges. */
+export type PickedRange = StatsRange | (typeof calendarRanges)[number];
+
+const presets: readonly PickedRange[] = [...statsRanges, ...calendarRanges];
+
+/** Whether s is a range the URL may keep. */
+const isPicked = (s: unknown): s is PickedRange =>
+  typeof s === "string" &&
+  (presets.includes(s as PickedRange) || /^\d+\.\.(\d+)?$/.test(s));
 
 /**
  * A site's range last picked on this browser, 30d until one is: the
  * Analytics area's site pages and a service's Visitors view share it.
+ * Only named ranges are remembered: a range of its own is a link's.
  */
-export const siteRange = remembered("analytics.site.range", statsRanges, "30d");
+export const siteRange = remembered("analytics.site.range", presets, "30d");
+
+/** What a dashboard's overview is compared with, as the URL keeps it
+ * (?cmp=): the range before it unless one of these. */
+export const compares = ["year", "none"] as const;
+export type CompareTo = (typeof compares)[number];
 
 /** A filter as the API takes it: "dimension:op:value". */
 export type Filter = {
@@ -97,7 +125,8 @@ export const analyticsDefaultsQuery = () =>
 /** The search every analytics view shares: the site, range and filters. */
 export type AnalyticsSearch = {
   site?: string;
-  range?: StatsRange;
+  range?: PickedRange;
+  cmp?: CompareTo;
   f?: string[];
 };
 
@@ -111,9 +140,8 @@ export const analyticsSearch = (
   s: Record<string, unknown>,
 ): AnalyticsSearch => ({
   site: typeof s.site === "string" ? s.site : undefined,
-  range: statsRanges.includes(s.range as StatsRange)
-    ? (s.range as StatsRange)
-    : undefined,
+  range: isPicked(s.range) ? s.range : undefined,
+  cmp: compares.includes(s.cmp as CompareTo) ? (s.cmp as CompareTo) : undefined,
   // One filter may come as a plain string (?f=country:is:NO), more as a list.
   f:
     Array.isArray(s.f) || typeof s.f === "string"

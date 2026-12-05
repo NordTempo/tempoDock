@@ -17,11 +17,20 @@ import (
 
 // StatsQuery is what a site's dashboard asks for: a named range ending
 // now (24h, 7d, 30d, 90d, 12m), or From and To (Unix ms) for a custom
-// one, and filters.
+// one, and filters. Compare is what the dashboard's overview is
+// compared with: "previous" (or empty), "year" or "none"; other views
+// leave it.
 type StatsQuery struct {
 	Range    string
 	From, To int64
 	Filters  []analytics.Filter
+	Compare  string
+}
+
+// compares maps StatsQuery.Compare to the store's.
+var compares = map[string]analytics.Compare{
+	"": analytics.ComparePrevious, "previous": analytics.ComparePrevious,
+	"year": analytics.CompareYear, "none": analytics.CompareNone,
 }
 
 // ParseFilters reads filters written as dimension:op:value
@@ -151,6 +160,10 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 	if q.Filters, err = c.serviceFilters(ctx, s, q.Filters); err != nil {
 		return apitypes.SiteStats{}, err
 	}
+	compare, ok := compares[q.Compare]
+	if !ok {
+		return apitypes.SiteStats{}, invalid("compare %q isn't one of previous, year, none", q.Compare)
+	}
 	t := now()
 	from, to, err := q.span(t)
 	if err != nil {
@@ -165,19 +178,10 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 	if out.Markers, movedAt, err = c.siteMarkers(ctx, s.site, from, to); err != nil {
 		return out, err
 	}
-	// Before the site's latest move its service was another: its outages
-	// then weren't this site's, none at all in a range before the move.
-	moved := movedAt.UnixMilli()
-	if movedAt.IsZero() {
-		moved = 0
-	}
-	if moved < to {
-		out.Outages = c.siteOutages(ctx, s.site, max(from, moved), to)
-	}
-	for i, o := range out.Outages {
-		if o.From.UnixMilli() < moved {
-			out.Outages[i].From = movedAt
-		}
+	out.Outages = c.siteOutages(ctx, s.site, from, to, movedAt)
+	moved := int64(0)
+	if !movedAt.IsZero() {
+		moved = movedAt.UnixMilli()
 	}
 	// Daily totals outlive the raw events; filters read raw events only.
 	if len(q.Filters) > 0 {
@@ -196,7 +200,7 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 		return out, nil
 	}
 	d, err := cl.Dashboard(ctx, analytics.DashboardQuery{Query: analytics.Query{Site: s.site.ID, From: from, To: to, Filters: q.Filters},
-		Bucket: analytics.Bucket(out.Bucket), Dimensions: dashboardDimensions, Limit: dashboardRows})
+		Bucket: analytics.Bucket(out.Bucket), Dimensions: dashboardDimensions, Limit: dashboardRows, Compare: compare})
 	if err == nil {
 		out.Overview, out.Previous = toOverview(d.Overview), toOverview(d.Previous)
 		for _, p := range d.Series {
@@ -361,30 +365,22 @@ func (c *Core) toRows(ctx context.Context, d analytics.Dimension, rows []analyti
 
 // siteMarkers are a site's markers in [from, to), oldest first: its own
 // (hostnames added, moved, removed) and its services' deploys. moved is
-// when the site last moved to its service, if that was after from (even
-// after to), else the zero time: before it the service was another, so
-// its deploys then aren't marked. A move in the hour before from counts
-// too: the proxy counts whole hours.
+// when the site last moved to its service (siteMoved), whenever that
+// was: before it the service was another, so its deploys then aren't
+// marked.
 func (c *Core) siteMarkers(ctx context.Context, site store.Site, from, to int64) (out []apitypes.SiteMarker, moved time.Time, err error) {
 	// The range is in milliseconds; its last one counts whole.
 	f, t := time.UnixMilli(from).UTC(), time.UnixMilli(to).Add(time.Millisecond).UTC()
-	// Read on to now for a move after the range.
-	until := now().Add(time.Millisecond)
-	if t.After(until) {
-		until = t
+	if moved, err = c.siteMoved(ctx, site.ID); err != nil {
+		return nil, moved, err
 	}
-	ms, err := c.store.ListSiteMarkers(ctx, store.ListSiteMarkersParams{SiteID: site.ID, FromAt: f.Truncate(time.Hour), ToAt: until})
+	ms, err := c.store.ListSiteMarkers(ctx, store.ListSiteMarkersParams{SiteID: site.ID, FromAt: f, ToAt: t})
 	if err != nil {
 		return nil, moved, err
 	}
 	out = []apitypes.SiteMarker{}
 	for _, m := range ms {
-		if m.Kind == "moved" {
-			moved = m.At
-		}
-		if !m.At.Before(f) && m.At.Before(t) {
-			out = append(out, apitypes.SiteMarker{At: m.At, Kind: m.Kind, Message: m.Message})
-		}
+		out = append(out, apitypes.SiteMarker{At: m.At, Kind: m.Kind, Message: m.Message})
 	}
 	var deploys []store.ListSiteDeploysRow
 	if site.ServiceID != nil {

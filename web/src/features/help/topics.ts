@@ -641,6 +641,10 @@ export const topics: Record<TopicId, Topic> = {
         at: { o: "analytics" },
       },
       { what: "Visitors and top pages", cli: "dock analytics stats shop" },
+      {
+        what: "Compare with a year before",
+        cli: "dock analytics stats shop --compare year",
+      },
       { what: "Browser errors, grouped", cli: "dock analytics errors shop" },
       { what: "Web Vitals", cli: "dock analytics vitals shop" },
       {
