@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"database/sql"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -165,37 +166,62 @@ func partialIndexes(t *testing.T, path string) map[string]bool {
 	return out
 }
 
-// sqlToken splits a query into words and commas, dropping other
-// punctuation and spaces.
-var sqlToken = regexp.MustCompile(`\w+|,`)
+// sqlToken splits a query into words, commas and parentheses, dropping
+// other punctuation and spaces.
+var sqlToken = regexp.MustCompile(`\w+|[,()]`)
 
 // sqlComment matches a block or line comment, whose punctuation isn't
 // the query's.
 var sqlComment = regexp.MustCompile(`(?s)/\*.*?\*/|--[^\n]*`)
 
 // tableAliases maps each alias a query declares (`FROM table alias`,
-// `JOIN table AS alias`, `FROM a x, b y`) to its table, since a plan
-// names a table by its alias.
+// `JOIN table AS alias`, `FROM a x JOIN b y ON ..., c z`) to its table,
+// since a plan names a table by its alias.
 func tableAliases(sql string) map[string]string {
 	out := map[string]string{}
 	toks := sqlToken.FindAllString(sqlComment.ReplaceAllString(sql, " "), -1)
 	keyword := func(tok string) bool {
 		switch strings.ToUpper(tok) {
 		case "WHERE", "ON", "JOIN", "LEFT", "INNER", "GROUP", "ORDER", "LIMIT", "USING", "SET", "VALUES", "CROSS",
-			"UNION", "NATURAL", "OUTER", "HAVING", "WINDOW", "RETURNING", "EXCEPT", "INTERSECT", "SELECT", ",":
+			"UNION", "NATURAL", "OUTER", "HAVING", "WINDOW", "RETURNING", "EXCEPT", "INTERSECT", "SELECT",
+			"AND", "OR", "NOT", "IS", "IN", ",", "(", ")":
 			return true
 		}
 		return false
 	}
-	inFrom := false // in a FROM list, where a comma starts the next table
+	// froms holds the parenthesis depth of each FROM list still open; a
+	// comma at the innermost one's depth starts its next table.
+	var froms []int
+	depth := 0
 	for i := 0; i+1 < len(toks); i++ {
-		switch tok := strings.ToUpper(toks[i]); {
-		case tok == "FROM" || tok == "JOIN" || tok == "," && inFrom:
-			inFrom = inFrom || tok == "FROM"
-		default:
-			if keyword(tok) && tok != "," {
-				inFrom = false
+		tok := strings.ToUpper(toks[i])
+		inFrom := len(froms) > 0 && froms[len(froms)-1] == depth
+		switch tok {
+		case "(":
+			depth++
+			continue
+		case ")":
+			depth--
+			for len(froms) > 0 && froms[len(froms)-1] > depth {
+				froms = froms[:len(froms)-1]
 			}
+			continue
+		case "FROM":
+			if !inFrom {
+				froms = append(froms, depth)
+			}
+		case "JOIN":
+		case ",":
+			if !inFrom {
+				continue
+			}
+		case "WHERE", "GROUP", "ORDER", "LIMIT", "HAVING", "WINDOW", "RETURNING", "UNION", "EXCEPT", "INTERSECT",
+			"SET", "VALUES":
+			if inFrom {
+				froms = froms[:len(froms)-1]
+			}
+			continue
+		default:
 			continue
 		}
 		table, j := toks[i+1], i+2
@@ -207,6 +233,24 @@ func tableAliases(sql string) map[string]string {
 		}
 	}
 	return out
+}
+
+// TestTableAliases covers the FROM and JOIN forms tableAliases reads.
+func TestTableAliases(t *testing.T) {
+	for q, want := range map[string]map[string]string{
+		"SELECT * FROM services s, audit_events a WHERE a.x IN (1, 2)":                    {"s": "services", "a": "audit_events"},
+		"SELECT e.* FROM services JOIN audit_events e ON 1=1":                             {"e": "audit_events"},
+		"FROM services s JOIN projects p ON p.id = s.project_id, audit_events a":          {"s": "services", "p": "projects", "a": "audit_events"},
+		"FROM services s JOIN projects p ON p.id IN (1, 2), audit_events a":               {"s": "services", "p": "projects", "a": "audit_events"},
+		"SELECT a, b c FROM t AS x GROUP BY a, b":                                         {"x": "t"},
+		"SELECT * FROM t x WHERE id IN (SELECT max(id) FROM u v GROUP BY a, b)":           {"x": "t", "v": "u"},
+		"SELECT a.* FROM audit_events a /* , sqlite_schema a */":                          {"a": "audit_events"},
+		"FROM a x JOIN (SELECT id FROM b y WHERE k = 1) z ON z.id = x.id, audit_events e": {"x": "a", "y": "b", "e": "audit_events"},
+	} {
+		if got := tableAliases(q); !maps.Equal(got, want) {
+			t.Errorf("%s: got %v, want %v", q, got, want)
+		}
+	}
 }
 
 // createdTables names every table a migration creates.
