@@ -43,6 +43,7 @@ jobs:
       go: ${{ steps.diff.outputs.go }}
       web: ${{ steps.diff.outputs.web }}
       site: ${{ steps.diff.outputs.site }}
+      dev: ${{ steps.diff.outputs.dev }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,21 +67,29 @@ jobs:
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Go's and the UI's lint suppressions against their budget, and the
-      # classification that picks the jobs (changes.sh).
-      - run: scripts/ci/suppressions.sh
-      - run: scripts/ci/changes_test.sh
-      - run: scripts/ci/no-binaries_test.sh
       - id: go
         uses: ./.github/actions/setup-go
+      # The week number keys golangci-lint's cache, so it starts afresh
+      # each week instead of growing (golangci-lint-action's scheme).
       - name: Install golangci-lint
-        run: tar -xzf "$(scripts/ci/fetch-release.sh golangci/golangci-lint v2.15.0 golangci-lint-2.15.0-linux-amd64.tar.gz 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea)" -C "$RUNNER_TEMP" --strip-components=1 golangci-lint-2.15.0-linux-amd64/golangci-lint && echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+        id: golangci
+        run: |
+          tar -xzf "$(scripts/ci/fetch-release.sh golangci/golangci-lint v2.15.0 golangci-lint-2.15.0-linux-amd64.tar.gz 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea)" -C "$RUNNER_TEMP" --strip-components=1 golangci-lint-2.15.0-linux-amd64/golangci-lint && echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          echo "week=$(($(date +%s) / 604800))" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - if: steps.go.outputs.host-cache != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          install-mode: none
-          skip-cache: ${{ steps.go.outputs.host-cache == 'true' }}
+          path: ~/.cache/golangci-lint
+          key: golangci-lint-${{ runner.os }}-${{ steps.golangci.outputs.week }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            golangci-lint-${{ runner.os }}-${{ steps.golangci.outputs.week }}-
+      # make check's static part on everything (scripts/check): golangci-lint,
+      # go vet, the scripts/ci checks (lint suppressions against their
+      # budget, changes.sh's classification), analytics-deps (dock must not
+      # link DuckDB) and Dock's Caddy, its own module.
+      - run: make lint
       # Go's generated files (sqlc's code, the OpenAPI specs) match the
       # source; the web job checks the UI's clients against the specs.
       - name: Install sqlc
@@ -96,13 +105,9 @@ jobs:
           if [ -n "$(git status --porcelain)" ]; then
             git status --short
             git diff
-            echo "::error::Generated files are out of date: run make generate and commit the result."
+            echo "::error::Generated files are out of date: run make check and commit the result."
             exit 1
           fi
-      # dock must not link DuckDB (ADR 0037).
-      - run: make analytics-deps
-      # Dock's Caddy, its own module (ADR 0106).
-      - run: make lint-caddy
 
   test:
     needs: changes
@@ -367,6 +372,36 @@ jobs:
       # UI copy never cites ADRs; the bundle has no comments to trip on.
       - run: scripts/ci/no-adr-refs.sh --ui
         working-directory: .
+
+  # make check on a Mac, as people and agents run it there: bash 3.2, BSD
+  # tools, no flock, and only Go, Node and pnpm installed (golangci-lint
+  # and sqlc come through go run). A trivial change to a Go package and to
+  # the UI, badly formatted so the auto-fix runs too. Only when the local
+  # checks change (changes.sh's dev): the Makefile or scripts/.
+  macos:
+    needs: changes
+    if: needs.changes.outputs.dev == 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+          cache: true
+          cache_dependency_path: web/pnpm-lock.yaml
+      - name: make check on a trivial change
+        run: |
+          printf '\nvar _   =   0\n' >> internal/pack/pack.go
+          printf '\n\n' >> web/src/main.tsx
+          make check BASE=HEAD
+          grep -qx 'var _ = 0' internal/pack/pack.go
+          git diff --exit-code web/src/main.tsx
+        env:
+          DOCK_HEAVY_LOCK: ${{ runner.temp }}/heavy.lock
 
   # The landing page (site/): types, Biome, a static build, and the image
   # Dock deploys it from, so a base image bump that breaks it fails here.

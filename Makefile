@@ -1,7 +1,17 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/NordTempo/tempoDock/internal/version.Version=$(VERSION)
 
-.PHONY: build probe build-cli build-analytics test-analytics lint-analytics analytics-binary caddy-binary test-caddy lint-caddy analytics-deps release-local web test test-race test-property test-integration lint generate dev perf perf-bench perf-artifacts perf-baseline agent-eval
+.PHONY: build probe build-cli build-analytics test-analytics lint-analytics analytics-binary caddy-binary test-caddy lint-caddy analytics-deps release-local web check hooks test test-race test-property test-integration lint generate dev perf perf-bench perf-artifacts perf-baseline agent-eval
+
+## Heavy targets on a host several people or agents share: with
+## DOCK_HEAVY_LOCK set to a lock file path, each recipe line of these
+## targets and their prerequisites waits for that lock (scripts/check/
+## locked.sh); make check takes it itself. Unset, nothing locks. TMPDIR
+## and GOFLAGS (say -p=2) come from the environment as usual.
+HEAVY := test test-race test-property test-integration test-analytics test-caddy perf perf-bench perf-artifacts perf-baseline
+ifneq ($(DOCK_HEAVY_LOCK),)
+$(HEAVY): SHELL := $(CURDIR)/scripts/check/locked.sh
+endif
 
 ## build: the single static binary (UI embedded if web/dist is built, and
 ## dock-probe)
@@ -103,12 +113,21 @@ test-property:
 test-integration: probe
 	go test -tags integration -count=1 ./...
 
+## check: is my change good? Formats, regenerates, lints and tests what
+## the change touches against origin/main, printing ok/FAIL per step
+## (scripts/check). FULL=1 checks everything; BASE=<rev> compares with
+## another base
+check:
+	@go run ./scripts/check $(if $(FULL),-full) $(if $(BASE),-base '$(BASE)')
+
+## hooks: an opt-in git pre-push hook that runs make check
+hooks:
+	@go run ./scripts/check hooks
+
+## lint: make check's static part on everything: golangci-lint, go vet,
+## the scripts/ci checks, analytics-deps and Dock's Caddy (CI's lint job)
 lint:
-	golangci-lint run ./...
-	scripts/ci/suppressions.sh
-	scripts/ci/changes_test.sh
-	scripts/ci/no-binaries_test.sh
-	scripts/ci/no-adr-refs.sh
+	@go run ./scripts/check -full -static-only
 
 ## generate: sqlc queries, the UI's API client, the recorder and
 ## docs/feature-map.md

@@ -10,14 +10,15 @@ only needed for integration tests and real deploys; the analytics store
 (`cmd/dock-analytics`, its own module) also needs a C compiler.
 
 ```sh
+make check             # format, regenerate, lint and test what your change touches
+make check FULL=1      # all of it, whatever changed
+make hooks             # optional: run make check before every git push
 make dev               # daemon on an in-memory fake runtime, API on 127.0.0.1:7070
 make web && make build # build the UI, then bin/dock with it embedded
 make build-cli         # bin/dock-cli: the client alone (no daemon)
 make build-analytics   # bin/dock-analytics, the analytics store (CGO)
 make test              # unit tests
 make test-integration  # against the local Docker Engine, Caddy and BuildKit
-make test-analytics lint-analytics  # the analytics store's module
-make lint
 make generate          # sqlc queries, OpenAPI spec and the UI's API client
 make perf              # performance budgets (docs/performance.md)
 ```
@@ -34,8 +35,7 @@ and [`install-cli.sh`](scripts/release/install-cli.sh) on bare servers.
   ([SECURITY.md](SECURITY.md)).
 - **Checks:** [AGENTS.md](AGENTS.md) holds the rules for people and
   coding agents alike: performance budgets, conventions, tests. Run
-  `make lint`, `go vet ./...`, `make test` and, for UI changes,
-  `cd web && pnpm check` before you open a pull request.
+  `make check FULL=1` before you open a pull request.
 - **Bigger changes:** open an issue first, so we can agree on the approach
   before you build it. Design decisions are recorded in
   [docs/decisions](docs/decisions).

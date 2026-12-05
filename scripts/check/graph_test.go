@@ -1,0 +1,124 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// testGraph is a small module: core imports store, api imports core,
+// cli's tests import api, and docs/guide embeds its markdown.
+func testGraph() *graph {
+	pkgs := []*pkg{
+		{ImportPath: "m/store", Dir: "internal/store"},
+		{ImportPath: "m/core", Dir: "internal/core", Imports: []string{"m/store"}},
+		{ImportPath: "m/api", Dir: "internal/api", Imports: []string{"m/core", "fmt"}},
+		{ImportPath: "m/cli", Dir: "internal/cli", XTestImports: []string{"m/api"}},
+		{ImportPath: "m/guide", Dir: "docs/guide"},
+	}
+	g := &graph{pkgs: map[string]*pkg{}, reads: map[string][]string{
+		"docs/guide":   {"docs/guide/agents.md"},
+		"internal/cli": {"web/src/routes"},
+	}}
+	for _, p := range pkgs {
+		g.pkgs[p.Dir] = p
+	}
+	return g
+}
+
+func TestAffectedPackages(t *testing.T) {
+	g := testGraph()
+	for _, tc := range []struct {
+		name     string
+		files    []string
+		changed  []string
+		affected []string
+	}{
+		{"a Go file: its package and direct importers", []string{"internal/store/x.go"},
+			[]string{"internal/store"}, []string{"internal/core", "internal/store"}},
+		{"importers by tests count", []string{"internal/api/a_test.go"},
+			[]string{"internal/api"}, []string{"internal/api", "internal/cli"}},
+		{"an embedded file", []string{"docs/guide/agents.md"},
+			[]string{"docs/guide"}, []string{"docs/guide"}},
+		{"a file under a directory a test reads", []string{"web/src/routes/_app.tsx"},
+			[]string{"internal/cli"}, []string{"internal/cli"}},
+		{"testdata", []string{"internal/core/testdata/plan.json"},
+			[]string{"internal/core"}, []string{"internal/api", "internal/core"}},
+		{"nothing Go reads", []string{"web/src/app.tsx", "README.md", "Makefile"}, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed, all := g.changedPackages(tc.files)
+			if all {
+				t.Fatal("all packages, want some")
+			}
+			if !slices.Equal(changed, tc.changed) {
+				t.Errorf("changed %v, want %v", changed, tc.changed)
+			}
+			if got := g.affected(changed); !slices.Equal(got, tc.affected) {
+				t.Errorf("affected %v, want %v", got, tc.affected)
+			}
+		})
+	}
+	if _, all := g.changedPackages([]string{"go.sum"}); !all {
+		t.Error("go.sum: want all packages")
+	}
+}
+
+func TestPkgReads(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "internal", "core")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := `package core
+var a = "../../web/src/routes"
+var b = filepath.Join("..", "..", "docs", "guide")
+var c = filepath.Join("..", "..", "..")
+var d = "../../.."
+`
+	if err := os.WriteFile(filepath.Join(dir, "x_test.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reads, err := pkgReads(root, &pkg{Dir: "internal/core", TestGoFiles: []string{"x_test.go"}, EmbedFiles: []string{"seed/a.sql"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"docs/guide", "internal/core/seed/a.sql", "web/src/routes"}
+	if !slices.Equal(reads, want) {
+		t.Errorf("reads %v, want %v", reads, want)
+	}
+}
+
+// TestToolVersionsMatchCI keeps make check's golangci-lint and sqlc at the
+// versions CI installs.
+func TestToolVersionsMatchCI(t *testing.T) {
+	ci, err := os.ReadFile("../../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"golangci/golangci-lint v" + golangciVersion + " ", "sqlc-dev/sqlc v" + sqlcVersion + " "} {
+		if !strings.Contains(string(ci), want) {
+			t.Errorf("ci.yml installs no %q: set golangciVersion and sqlcVersion in scripts/check/runner.go to CI's versions", strings.TrimSpace(want))
+		}
+	}
+}
+
+// TestGeneratorsAreKnown fails when a //go:generate directive appears that
+// make check's generate step doesn't run.
+func TestGeneratorsAreKnown(t *testing.T) {
+	known := []string{
+		"internal/store/store.go://go:generate sqlc generate",
+		"web/embed.go://go:generate go run ../cmd/dock openapi -o openapi.json",
+	}
+	out, err := git("../..", "grep", "--untracked", "--full-name", "-e", "^//go:generate ", "--", "*.go", ":!third_party")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range lines(out) {
+		if !slices.Contains(known, d) {
+			t.Errorf("%s: make check doesn't run this generator: add it to generate in scripts/check/main.go and to known here", d)
+		}
+	}
+}

@@ -1,0 +1,102 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// change is what the work in progress touches: the files that differ from
+// the base (committed, staged, unstaged or untracked) and which parts of
+// the repository they reach, as scripts/ci/changes.sh decides for CI.
+type change struct {
+	base              string // the commit the files are compared with
+	label             string // how to name it: origin/main, or BASE
+	files             []string
+	goCode, web, site bool
+}
+
+// findChange compares the working tree with base, or by default with its
+// merge base with origin/main (then upstream/main, then main).
+func findChange(root, base string) (change, error) {
+	label := base
+	if base == "" {
+		for _, ref := range []string{"origin/main", "upstream/main", "main"} {
+			if mb, err := git(root, "merge-base", "HEAD", ref); err == nil {
+				base, label = mb, ref
+				break
+			}
+		}
+		if base == "" {
+			return change{}, errors.New("no origin/main to compare with: git fetch origin main, or pass BASE=<rev>; FULL=1 checks everything")
+		}
+	} else if _, err := git(root, "rev-parse", "--verify", "--quiet", base+"^{commit}"); err != nil {
+		return change{}, fmt.Errorf("BASE=%s is not a commit", base)
+	}
+	diff, err := git(root, "diff", "--name-only", "--no-renames", base)
+	if err != nil {
+		return change{}, err
+	}
+	untracked, err := git(root, "ls-files", "--others", "--exclude-standard")
+	if err != nil {
+		return change{}, err
+	}
+	files := slices.Concat(lines(diff), lines(untracked))
+	slices.Sort(files)
+	c := change{base: base, label: label, files: slices.Compact(files)}
+	if len(c.files) == 0 {
+		return c, nil
+	}
+	c.goCode, c.web, c.site, err = classify(root, c.files)
+	return c, err
+}
+
+// classify runs scripts/ci/changes.sh on files: whether they reach Go,
+// the UI and the landing page.
+func classify(root string, files []string) (goCode, web, site bool, err error) {
+	cmd := exec.Command("sh", filepath.Join(root, "scripts/ci/changes.sh"))
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "CHANGES_FILES=-", "GITHUB_OUTPUT=/dev/stdout")
+	cmd.Stdin = strings.NewReader(strings.Join(files, "\n") + "\n")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return false, false, false, fmt.Errorf("scripts/ci/changes.sh: %w: %s", err, stderr.String())
+	}
+	for _, l := range lines(string(out)) {
+		k, v, _ := strings.Cut(l, "=")
+		switch k {
+		case "go":
+			goCode = v == "true"
+		case "web":
+			web = v == "true"
+		case "site":
+			site = v == "true"
+		}
+	}
+	return goCode, web, site, nil
+}
+
+// git runs a git command in dir and returns its trimmed output.
+func git(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// lines splits output into its non-empty lines.
+func lines(s string) []string {
+	return slices.DeleteFunc(strings.Split(s, "\n"), func(l string) bool { return l == "" })
+}
