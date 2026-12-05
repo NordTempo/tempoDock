@@ -56,11 +56,12 @@ func (s *Store) Compare(ctx context.Context, q analytics.CompareQuery) ([]analyt
 		}
 		converted = "approx_count_distinct(visitor_id) FILTER (WHERE " + strings.Join(either, " OR ") + ")"
 	}
-	// A session counts in the window it began in: its entry there, and
-	// its second page view (engaged) only if the session began there too.
+	// A session counts in the window it began in: its entry and its
+	// second page view (engaged) only if it began there (a custom event
+	// can start it before its first page view).
 	rows, err := s.db.QueryContext(ctx, perWindow(&p, "events", func(f string) string {
-		return "approx_count_distinct(visitor_id)::BIGINT, count(*) FILTER (WHERE entry), count(*) FILTER (WHERE engaged AND session_start >= " +
-			f + "), " + converted + "::BIGINT, count(*) FILTER (WHERE kind = " + pageview + " AND first_byte > 0)"
+		return "approx_count_distinct(visitor_id)::BIGINT, count(*) FILTER (WHERE entry AND session_start >= " + f +
+			"), count(*) FILTER (WHERE engaged AND session_start >= " + f + "), " + converted + "::BIGINT, count(*) FILTER (WHERE kind = " + pageview + " AND first_byte > 0)"
 	}), p...)
 	if err != nil {
 		return nil, err

@@ -108,7 +108,7 @@ SELECT * FROM site_markers WHERE site_id = +sqlc.arg(site_id) AND at >= +sqlc.ar
 SELECT releases.number, releases.finished_at, services.name AS service_name
 FROM releases
 JOIN services ON services.id = releases.service_id
-WHERE releases.service_id = (SELECT sites.service_id FROM sites WHERE sites.id = +sqlc.arg(site_id))
+WHERE releases.service_id = +sqlc.arg(service_id)
   AND releases.status IN ('active', 'superseded')
   AND releases.finished_at >= +sqlc.arg(from_at) AND releases.finished_at < +sqlc.arg(to_at)
 ORDER BY releases.finished_at
@@ -212,21 +212,22 @@ ORDER BY projects.name, sites.name, sites.id;
 -- name: ListSiteReleases :many
 SELECT releases.number, releases.status, releases.source, releases.finished_at, releases.commit_sha, releases.commit_message
 FROM releases
-WHERE releases.service_id = (SELECT sites.service_id FROM sites WHERE sites.id = +sqlc.arg(site_id))
+WHERE releases.service_id = +sqlc.arg(service_id)
   AND releases.status IN ('active', 'superseded')
   AND releases.finished_at IS NOT NULL
 ORDER BY releases.finished_at DESC
 LIMIT +sqlc.arg(max);
 
 -- ListSiteDowns returns the confirmed downs of a site's service's uptime
--- checks that overlap [from, to), oldest first: the chart's outage bands
--- (ADR 0119). ended_at is null while one lasts.
+-- checks that overlap [from, to), newest first (so one that lasts is
+-- never cut off): the chart's outage bands (ADR 0119). ended_at is null
+-- while one lasts.
 -- name: ListSiteDowns :many
 SELECT ev.started_at, ev.ended_at
 FROM uptime_checks AS c
 JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind = 'down'
-WHERE c.service_id = (SELECT sites.service_id FROM sites WHERE sites.id = +sqlc.arg(site_id))
+WHERE c.service_id = +sqlc.arg(service_id)
   AND ev.started_at < +sqlc.arg(to_at)
   AND (ev.ended_at IS NULL OR ev.ended_at >= +sqlc.arg(from_at))
-ORDER BY ev.started_at
+ORDER BY ev.started_at DESC
 LIMIT 100;

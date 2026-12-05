@@ -583,7 +583,7 @@ const listSiteDeploys = `-- name: ListSiteDeploys :many
 SELECT releases.number, releases.finished_at, services.name AS service_name
 FROM releases
 JOIN services ON services.id = releases.service_id
-WHERE releases.service_id = (SELECT sites.service_id FROM sites WHERE sites.id = +?1)
+WHERE releases.service_id = +?1
   AND releases.status IN ('active', 'superseded')
   AND releases.finished_at >= +?2 AND releases.finished_at < +?3
 ORDER BY releases.finished_at
@@ -591,9 +591,9 @@ LIMIT 200
 `
 
 type ListSiteDeploysParams struct {
-	SiteID int64
-	FromAt *time.Time
-	ToAt   *time.Time
+	ServiceID int64
+	FromAt    *time.Time
+	ToAt      *time.Time
 }
 
 type ListSiteDeploysRow struct {
@@ -605,7 +605,7 @@ type ListSiteDeploysRow struct {
 // ListSiteDeploys returns the releases of a site's service that went
 // live in [from, to), oldest first: deploy markers.
 func (q *Queries) ListSiteDeploys(ctx context.Context, arg ListSiteDeploysParams) ([]ListSiteDeploysRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSiteDeploys, arg.SiteID, arg.FromAt, arg.ToAt)
+	rows, err := q.db.QueryContext(ctx, listSiteDeploys, arg.ServiceID, arg.FromAt, arg.ToAt)
 	if err != nil {
 		return nil, err
 	}
@@ -631,17 +631,17 @@ const listSiteDowns = `-- name: ListSiteDowns :many
 SELECT ev.started_at, ev.ended_at
 FROM uptime_checks AS c
 JOIN uptime_events AS ev ON ev.check_id = c.id AND ev.kind = 'down'
-WHERE c.service_id = (SELECT sites.service_id FROM sites WHERE sites.id = +?1)
+WHERE c.service_id = +?1
   AND ev.started_at < +?2
   AND (ev.ended_at IS NULL OR ev.ended_at >= +?3)
-ORDER BY ev.started_at
+ORDER BY ev.started_at DESC
 LIMIT 100
 `
 
 type ListSiteDownsParams struct {
-	SiteID int64
-	ToAt   time.Time
-	FromAt *time.Time
+	ServiceID *int64
+	ToAt      time.Time
+	FromAt    *time.Time
 }
 
 type ListSiteDownsRow struct {
@@ -650,10 +650,11 @@ type ListSiteDownsRow struct {
 }
 
 // ListSiteDowns returns the confirmed downs of a site's service's uptime
-// checks that overlap [from, to), oldest first: the chart's outage bands
-// (ADR 0119). ended_at is null while one lasts.
+// checks that overlap [from, to), newest first (so one that lasts is
+// never cut off): the chart's outage bands (ADR 0119). ended_at is null
+// while one lasts.
 func (q *Queries) ListSiteDowns(ctx context.Context, arg ListSiteDownsParams) ([]ListSiteDownsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSiteDowns, arg.SiteID, arg.ToAt, arg.FromAt)
+	rows, err := q.db.QueryContext(ctx, listSiteDowns, arg.ServiceID, arg.ToAt, arg.FromAt)
 	if err != nil {
 		return nil, err
 	}
@@ -846,7 +847,7 @@ func (q *Queries) ListSiteMarkers(ctx context.Context, arg ListSiteMarkersParams
 const listSiteReleases = `-- name: ListSiteReleases :many
 SELECT releases.number, releases.status, releases.source, releases.finished_at, releases.commit_sha, releases.commit_message
 FROM releases
-WHERE releases.service_id = (SELECT sites.service_id FROM sites WHERE sites.id = +?1)
+WHERE releases.service_id = +?1
   AND releases.status IN ('active', 'superseded')
   AND releases.finished_at IS NOT NULL
 ORDER BY releases.finished_at DESC
@@ -854,8 +855,8 @@ LIMIT +?2
 `
 
 type ListSiteReleasesParams struct {
-	SiteID int64
-	Max    int64
+	ServiceID int64
+	Max       int64
 }
 
 type ListSiteReleasesRow struct {
@@ -870,7 +871,7 @@ type ListSiteReleasesRow struct {
 // ListSiteReleases returns the latest releases of a site's service that
 // went live, newest first: what its Releases table compares (ADR 0119).
 func (q *Queries) ListSiteReleases(ctx context.Context, arg ListSiteReleasesParams) ([]ListSiteReleasesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSiteReleases, arg.SiteID, arg.Max)
+	rows, err := q.db.QueryContext(ctx, listSiteReleases, arg.ServiceID, arg.Max)
 	if err != nil {
 		return nil, err
 	}

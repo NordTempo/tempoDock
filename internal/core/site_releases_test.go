@@ -119,7 +119,7 @@ func TestSiteMissed(t *testing.T) {
 	r, _ := analyticsRoute(h, "shop.example.com")
 	var siteID, svcID int64
 	_, _ = fmt.Sscanf(r.Tag, "%d.%d", &siteID, &svcID)
-	hour := now().Truncate(time.Hour)
+	hour := now().Truncate(time.Hour).Add(-time.Hour) // a whole hour: the estimate ends at the last one
 	for v := range 60 {
 		h.rt.AppendSpool(fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"k":1,"p":"/","v":%d,"fb":80}`, hour.UnixMilli(), siteID, svcID, v))
 		// a single-page app's route change: no page load

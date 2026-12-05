@@ -17,7 +17,18 @@ export default function RollBack({
 }) {
   const releases = useReleases(serviceRef);
   const target = releases.find((r) => r.number === to);
-  if (!target) return null;
+  // Past the releases loaded (failed deploys count too): the Releases
+  // tab has them all.
+  if (!target)
+    return (
+      <p className="mt-2 text-mut">
+        r{to} isn't among the service's latest releases; roll back from its
+        Releases tab.{" "}
+        <button type="button" className="btn sm" onClick={onDone}>
+          Close
+        </button>
+      </p>
+    );
   return (
     <RollbackConfirm
       serviceRef={serviceRef}

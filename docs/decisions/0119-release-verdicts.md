@@ -71,8 +71,9 @@ node's drain that older nodes leave out. The store's compare also
 counts the script's page loads: page views carrying the wait for the
 first byte, which only the first view of a load sends. Without filters
 and within the proxy's 30 days, `SiteStats` sets the two against each
-other from the first hour that has proxy page loads, and turns the
-difference into visitors at the script's visitors per page load. No
+other from the first hour that has proxy page loads to the range's
+last whole hour (the proxy counts by the hour, so both sides end
+there), and turns the difference into visitors at the script's visitors per page load. No
 estimate under 50 page loads, or when the script saw fewer than half
 of the proxy's: then it is likelier missing from pages than blocked.
 It costs one more store request, only for sites whose service has

@@ -548,9 +548,10 @@ func newAnalyticsReleasesCmd(g *globals) *cobra.Command {
 		Long: `Compare the time after each of the latest releases of a site's service
 (until the next release, now or a week later) with as long a time before
 it: visitors, bounce rate, the share of visitors reaching a goal and the
-pages' largest contentful paint. The verdict weighs only changes past
-chance: worse, better, mixed, about the same, or too early while either
-side has fewer than 30 sessions.`,
+pages' largest contentful paint. The verdict weighs bounce and goal
+rates that changed past chance, and paint that moved by a fifth and at
+least 200 ms: worse, better, mixed, about the same, or too early while
+either side has fewer than 30 sessions.`,
 		Example: `  dock analytics releases shop.example.com
   dock rollback 41 -s web -e production   # when the latest looks worse`,
 		Args: cobra.ExactArgs(1),

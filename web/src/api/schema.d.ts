@@ -6170,7 +6170,7 @@ export interface paths {
         };
         /**
          * How each release changed a site's visits
-         * @description The latest 16 releases of the site's service that went live, newest first. Each sets the time after it (until the next release, now or a week later) against as long a time before it: visitors, bounce rate, the share of visitors reaching any goal and LCP's 75th percentile, with a verdict (better, worse, mixed, same, or early while either side has fewer than 30 sessions) and the changes past chance.
+         * @description The latest 16 releases of the site's service that went live, newest first. Each sets the time after it (until the next release, now or a week later) against as long a time before it: visitors, bounce rate, the share of visitors reaching any goal and LCP's 75th percentile, with a verdict (better, worse, mixed, same, or early while either side has fewer than 30 sessions) and the changes that count: rates past chance, LCP by a fifth and 200 ms.
          */
         get: operations["get-site-releases"];
         put?: never;

@@ -161,12 +161,10 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 	if to-from <= 2*24*time.Hour.Milliseconds() {
 		out.Bucket = "hour"
 	}
-	if out.Markers, err = c.siteMarkers(ctx, s.site.ID, from, to); err != nil {
+	if out.Markers, err = c.siteMarkers(ctx, s.site, from, to); err != nil {
 		return out, err
 	}
-	if out.Outages, err = c.siteOutages(ctx, s.site.ID, from, to); err != nil {
-		return out, err
-	}
+	out.Outages = c.siteOutages(ctx, s.site, from, to)
 	// Daily totals outlive the raw events; filters read raw events only.
 	if len(q.Filters) > 0 {
 		defaults, err := c.siteDefaults(ctx)
@@ -213,19 +211,24 @@ const (
 // siteMissed estimates the visitors the analytics script missed in
 // [from, to) (Unix ms; ADR 0119), from the first hour in it that the
 // proxy counted pages browsers loaded on the site's service (older
-// nodes and configs didn't): those loads past the script's own, at the
-// script's visitors per page load. 0 when it can't tell; an error only
+// nodes and configs didn't) to its last whole hour: those loads past
+// the script's own, at the script's visitors per page load. 0 when it can't tell; an error only
 // leaves the estimate out.
 func (c *Core) siteMissed(ctx context.Context, cl *analytics.Client, s siteScope, from, to int64) int64 {
 	if s.site.ServiceID == nil {
 		return 0
 	}
-	hour := from / 1000 / 3600 * 3600
-	docs, err := c.store.TrafficDocuments(ctx, store.TrafficDocumentsParams{ServiceID: *s.site.ServiceID, Since: hour, Until: to / 1000})
+	// The proxy counts by the hour: both sides end where the range's last
+	// whole hour does.
+	hour, until := from/1000/3600*3600, to/1000/3600*3600
+	if until <= hour {
+		return 0
+	}
+	docs, err := c.store.TrafficDocuments(ctx, store.TrafficDocumentsParams{ServiceID: *s.site.ServiceID, Since: hour, Until: until})
 	if err != nil || docs.Documents < missedLoads {
 		return 0
 	}
-	got, err := cl.Compare(ctx, analytics.CompareQuery{Site: s.site.ID, Windows: []analytics.Window{{From: docs.Since * 1000, To: to}}})
+	got, err := cl.Compare(ctx, analytics.CompareQuery{Site: s.site.ID, Windows: []analytics.Window{{From: docs.Since * 1000, To: until * 1000}}})
 	if err != nil || len(got) != 1 {
 		return 0
 	}
@@ -339,10 +342,10 @@ func (c *Core) toRows(ctx context.Context, d analytics.Dimension, rows []analyti
 
 // siteMarkers are a site's markers in [from, to), oldest first: its own
 // (hostnames added, moved, removed) and its services' deploys.
-func (c *Core) siteMarkers(ctx context.Context, siteID, from, to int64) ([]apitypes.SiteMarker, error) {
+func (c *Core) siteMarkers(ctx context.Context, site store.Site, from, to int64) ([]apitypes.SiteMarker, error) {
 	// The range is in milliseconds; its last one counts whole.
 	f, t := time.UnixMilli(from).UTC(), time.UnixMilli(to).Add(time.Millisecond).UTC()
-	ms, err := c.store.ListSiteMarkers(ctx, store.ListSiteMarkersParams{SiteID: siteID, FromAt: f, ToAt: t})
+	ms, err := c.store.ListSiteMarkers(ctx, store.ListSiteMarkersParams{SiteID: site.ID, FromAt: f, ToAt: t})
 	if err != nil {
 		return nil, err
 	}
@@ -350,9 +353,11 @@ func (c *Core) siteMarkers(ctx context.Context, siteID, from, to int64) ([]apity
 	for _, m := range ms {
 		out = append(out, apitypes.SiteMarker{At: m.At, Kind: m.Kind, Message: m.Message})
 	}
-	deploys, err := c.store.ListSiteDeploys(ctx, store.ListSiteDeploysParams{SiteID: siteID, FromAt: &f, ToAt: &t})
-	if err != nil {
-		return nil, err
+	var deploys []store.ListSiteDeploysRow
+	if site.ServiceID != nil {
+		if deploys, err = c.store.ListSiteDeploys(ctx, store.ListSiteDeploysParams{ServiceID: *site.ServiceID, FromAt: &f, ToAt: &t}); err != nil {
+			return nil, err
+		}
 	}
 	for _, d := range deploys {
 		if d.FinishedAt != nil {

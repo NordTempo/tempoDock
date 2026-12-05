@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
@@ -47,7 +48,10 @@ func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) 
 			out.Service = svc.Name
 		}
 	}
-	rows, err := c.store.ListSiteReleases(ctx, store.ListSiteReleasesParams{SiteID: s.site.ID, Max: releasesCompared})
+	if s.site.ServiceID == nil {
+		return out, nil
+	}
+	rows, err := c.store.ListSiteReleases(ctx, store.ListSiteReleasesParams{ServiceID: *s.site.ServiceID, Max: releasesCompared})
 	if err != nil {
 		return out, err
 	}
@@ -184,16 +188,21 @@ func proportionZ(x1, n1, x2, n2 int64) (z, diff float64) {
 }
 
 // siteOutages are the downs of the site's service's uptime checks that
-// overlap [from, to) (Unix ms), oldest first: the chart's bands.
-func (c *Core) siteOutages(ctx context.Context, siteID, from, to int64) ([]apitypes.SiteOutage, error) {
+// overlap [from, to) (Unix ms), oldest first: the chart's bands, the
+// latest 100. A failed read only leaves the bands out, not the stats.
+func (c *Core) siteOutages(ctx context.Context, site store.Site, from, to int64) []apitypes.SiteOutage {
+	out := []apitypes.SiteOutage{}
+	if site.ServiceID == nil {
+		return out
+	}
 	f := time.UnixMilli(from).UTC()
-	downs, err := c.store.ListSiteDowns(ctx, store.ListSiteDownsParams{SiteID: siteID, FromAt: &f, ToAt: time.UnixMilli(to).UTC()})
+	downs, err := c.store.ListSiteDowns(ctx, store.ListSiteDownsParams{ServiceID: site.ServiceID, FromAt: &f, ToAt: time.UnixMilli(to).UTC()})
 	if err != nil {
-		return nil, err
+		c.log.Warn("reading a site's outages", "site", site.ID, "err", err)
+		return out
 	}
-	out := make([]apitypes.SiteOutage, len(downs))
-	for i, d := range downs {
-		out[i] = apitypes.SiteOutage{From: d.StartedAt, To: d.EndedAt}
+	for _, d := range slices.Backward(downs) {
+		out = append(out, apitypes.SiteOutage{From: d.StartedAt, To: d.EndedAt})
 	}
-	return out, nil
+	return out
 }
