@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useOrg } from "../../shell/location";
 import { ErrorBlock } from "../../ui/ErrorBlock";
-import { Panel } from "../../ui/kit";
+import { Act, ErrorText, Panel } from "../../ui/kit";
 import {
   type AnalyticsSearch,
   type Filter,
@@ -282,7 +282,7 @@ function Paths({
       {paths.map((j) => {
         const pages = j.pages ?? [];
         const entry = pages[0] ?? "";
-        const name = `${entry} to ${pages.at(-1)}`.slice(0, 60);
+        const name = funnelName(pages);
         return (
           <div
             key={pages.join("\u0000")}
@@ -314,14 +314,14 @@ function Paths({
                     }),
                   ],
                 }}
-                className="text-xs hover:text-fg"
+                className="btn sm"
               >
                 Sessions
               </Link>
               {canEdit && (
-                <button
-                  type="button"
-                  className="text-xs hover:text-fg"
+                <Act
+                  small
+                  cli={`dock analytics funnels add ${site} ${JSON.stringify(name)} ${pages.map((p) => `page:${p}`).join(" ")}`}
                   disabled={add.isPending}
                   title={`Add a funnel named "${name}" with these pages as its steps`}
                   onClick={() =>
@@ -346,12 +346,24 @@ function Paths({
                   }
                 >
                   Save as funnel
-                </button>
+                </Act>
               )}
             </span>
           </div>
         );
       })}
+      <ErrorText error={add.error} />
     </div>
   );
+}
+
+/**
+ * A funnel's name for a path: its pages in order, or its first and last
+ * when they don't fit the 60 characters a name has, so that two paths
+ * only share a name when they share their ends.
+ */
+function funnelName(pages: string[]): string {
+  const all = pages.join(" > ");
+  if (all.length <= 60) return all;
+  return `${pages[0]} > ... > ${pages.at(-1)}`.slice(0, 60).trim();
 }

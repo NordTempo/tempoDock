@@ -1,5 +1,10 @@
 package analytics
 
+import (
+	"strconv"
+	"strings"
+)
+
 // Sessions and journeys (ADR 0120): a site's visits one by one, newest
 // first, each with what it did; and the paths sessions took through the
 // site's pages, step by step. Both read raw events, so they see as far
@@ -36,15 +41,15 @@ const MaxSessions = 100
 
 // SessionsQuery asks for a site's sessions that began in the range and
 // match the filters (a session matches when any of its events does),
-// newest first: at most Limit, before Before (Unix ms, 0 for none) to
-// page back, and with every one of Only. Goals are what FlagGoal and
-// Session.Goal mean.
+// newest first: at most Limit, after the cursor Before (the page before's
+// Next, empty for the newest) to page back, and with every one of Only.
+// Goals are what FlagGoal and Session.Goal mean.
 type SessionsQuery struct {
 	Query
 	Only   []SessionFlag `json:"only,omitempty"`
 	Goals  []GoalSpec    `json:"goals,omitempty"`
 	Limit  int           `json:"limit"`
-	Before int64         `json:"before,omitempty"`
+	Before string        `json:"before,omitempty"`
 }
 
 // Session is one visit: when, where from, what it did. ID and Visitor
@@ -83,9 +88,10 @@ type Session struct {
 // SessionsResult is a SessionsQuery's answer.
 type SessionsResult struct {
 	Sessions []Session `json:"sessions"`
-	// More says older sessions match too: ask again with Before set to
-	// the last one's Start.
-	More bool `json:"more"`
+	// Next is set when older sessions match too: ask again with Before
+	// set to it. It is the last session's start and ID, "ms-id", so
+	// sessions that began in the same millisecond page apart.
+	Next string `json:"next,omitempty"`
 }
 
 // MaxSessionEvents caps the events a SessionQuery answers.
@@ -144,3 +150,17 @@ const (
 	SessionPath  = "/v1/session"
 	JourneysPath = "/v1/journeys"
 )
+
+// SessionCursor is SessionsResult.Next for a page that ends with a
+// session that began at start (the store's order key, Unix ms) with ID id.
+func SessionCursor(start int64, id string) string {
+	return strconv.FormatInt(start, 10) + "-" + id
+}
+
+// ParseSessionCursor splits a SessionsQuery.Before into its start and ID;
+// ok is false for one SessionCursor didn't make.
+func ParseSessionCursor(c string) (start int64, id string, ok bool) {
+	ms, id, found := strings.Cut(c, "-")
+	start, err := strconv.ParseInt(ms, 10, 64)
+	return start, id, found && err == nil && id != ""
+}

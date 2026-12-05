@@ -263,7 +263,7 @@ func registerSites(s *Server, a huma.API) {
 		SitePath
 		StatsParams
 		Only   []string `query:"only,explode" doc:"Only sessions that are long (over 30 s), bounced, reached a goal, have a replay, had a slow page (a first byte over 1 s) or an error; repeat for all of several" enum:"long,bounced,goal,replay,slow,error"`
-		Before int64    `query:"before" doc:"Only sessions that began before this, Unix ms: the last one's start, to page back"`
+		Before string   `query:"before" doc:"The next of the page before, to page back to older sessions"`
 		Limit  int      `query:"limit" minimum:"1" maximum:"100" default:"50"`
 	}) (*out[apitypes.SiteSessions], error) {
 		q, err := in.query()

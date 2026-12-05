@@ -16,10 +16,10 @@ import (
 // like the rest of a site's analytics.
 
 // SiteSessions returns a site's sessions that began in a range and
-// match its filters, newest first: at most limit, older than before
-// (Unix ms, 0 for the newest) and with every flag in only. An
+// match its filters, newest first: at most limit, past before (the page
+// before's next, empty for the newest) and with every flag in only. An
 // unreachable store gives none and StoreOnline false.
-func (c *Core) SiteSessions(ctx context.Context, a Actor, project, name string, q StatsQuery, only []string, before int64, limit int) (apitypes.SiteSessions, error) {
+func (c *Core) SiteSessions(ctx context.Context, a Actor, project, name string, q StatsQuery, only []string, before string, limit int) (apitypes.SiteSessions, error) {
 	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "reading a site's sessions")
 	if err != nil {
 		return apitypes.SiteSessions{}, err
@@ -50,7 +50,7 @@ func (c *Core) SiteSessions(ctx context.Context, a Actor, project, name string, 
 	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
-	out.More = res.More
+	out.Next = res.Next
 	for _, x := range res.Sessions {
 		out.Sessions = append(out.Sessions, apitypes.SiteSession{ID: x.ID + "-" + strconv.FormatInt(x.Start, 10), Visitor: x.Visitor, Start: x.Start, End: x.End,
 			Pages: x.Pages, Events: x.Events, Errors: x.Errors, Entry: x.Entry, Exit: x.Exit, Channel: x.Channel, Referrer: x.Referrer,

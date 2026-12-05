@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
@@ -37,16 +38,16 @@ func TestSiteSessions(t *testing.T) {
 	var got apitypes.SiteSessions
 	eventually(t, "the store to have the visits", func() bool {
 		var err error
-		got, err = h.c.SiteSessions(h.ctx, testSystem, "shop", "shop.example.com", q, nil, 0, 10)
+		got, err = h.c.SiteSessions(h.ctx, testSystem, "shop", "shop.example.com", q, nil, "", 10)
 		return err == nil && len(got.Sessions) == 2
 	})
 	if s := got.Sessions[1]; s.Entry != "/" || s.Exit != "/pricing" || s.Pages != 2 || s.Events != 1 || !s.Goal {
 		t.Errorf("first visit = %+v, want / to /pricing with the goal", s)
 	}
-	if only, err := h.c.SiteSessions(h.ctx, testSystem, "shop", "shop.example.com", q, []string{"goal"}, 0, 10); err != nil || len(only.Sessions) != 1 {
+	if only, err := h.c.SiteSessions(h.ctx, testSystem, "shop", "shop.example.com", q, []string{"goal"}, "", 10); err != nil || len(only.Sessions) != 1 {
 		t.Errorf("goal sessions = %+v, %v; want one", only.Sessions, err)
 	}
-	if _, err := h.c.SiteSessions(h.ctx, testSystem, "shop", "shop.example.com", q, []string{"tall"}, 0, 10); CodeOf(err) != apitypes.CodeValidation {
+	if _, err := h.c.SiteSessions(h.ctx, testSystem, "shop", "shop.example.com", q, []string{"tall"}, "", 10); CodeOf(err) != apitypes.CodeValidation {
 		t.Errorf("an unknown flag gave %v", err)
 	}
 
@@ -68,6 +69,11 @@ func TestSiteSessions(t *testing.T) {
 	j, err := h.c.SiteJourneys(h.ctx, testSystem, "shop", "shop.example.com", q, 2, 10)
 	if err != nil || j.Sessions != 2 || len(j.Journeys) != 2 || len(j.Journeys[0].Pages) != 1 || len(j.Journeys[1].Pages) != 2 {
 		t.Errorf("journeys = %+v, %v; want / and / > /pricing", j, err)
+	}
+	pricing := q
+	pricing.Filters = []analytics.Filter{{Dimension: analytics.DimPage, Op: analytics.OpIs, Value: "/pricing"}}
+	if j, err := h.c.SiteJourneys(h.ctx, testSystem, "shop", "shop.example.com", pricing, 2, 10); err != nil || len(j.Journeys) != 1 {
+		t.Errorf("journeys by /pricing = %+v, %v; want / > /pricing alone", j, err)
 	}
 	if _, err := h.c.SiteJourneys(h.ctx, testSystem, "shop", "shop.example.com", q, 9, 10); CodeOf(err) != apitypes.CodeValidation {
 		t.Errorf("9 steps gave %v", err)

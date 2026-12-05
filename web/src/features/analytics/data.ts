@@ -570,15 +570,14 @@ export const siteSessionsQuery = (
               ...rangeQuery(range),
               filter: filters.map(filterParam),
               only: [...only],
-              before: pageParam,
+              before: pageParam || undefined,
               limit: 50,
             },
           },
         }),
       ),
-    initialPageParam: 0,
-    getNextPageParam: (last) =>
-      last.more ? last.sessions?.at(-1)?.start : undefined,
+    initialPageParam: "",
+    getNextPageParam: (last) => last.next || undefined,
     placeholderData: keepPreviousData,
   });
 
@@ -596,7 +595,9 @@ export const siteSessionQuery = (
           params: { path: { project, site, session } },
         }),
       ),
-    staleTime: Number.POSITIVE_INFINITY,
+    // A live session gains events, and none of them reach the page as
+    // they come: opening it again after half a minute reads it again.
+    staleTime: 30_000,
   });
 
 /** The paths a site's sessions took, steps page views long. */
@@ -631,7 +632,8 @@ export const siteJourneysQuery = (
           },
         }),
       ),
-    placeholderData: keepPreviousData,
+    // Another step count's paths would draw past the diagram's columns.
+    placeholderData: (prev, q) => (q?.queryKey[6] === steps ? prev : undefined),
   });
 
 export type SiteGoals = Schemas["SiteGoals"];

@@ -31,6 +31,9 @@ const flagLabels: Record<SessionFlag, string> = {
   error: "Had an error",
 };
 
+/** Pages of 50 the list loads before it asks for an earlier range. */
+const maxPages = 10;
+
 /** A first byte this slow (ms) marks a page, as the store's slow flag does. */
 const slowByte = 1000;
 
@@ -114,7 +117,7 @@ export function SessionsView({
           )}
         </div>
       )}
-      {hasNextPage && (
+      {hasNextPage && (data?.pages.length ?? 0) < maxPages && (
         <button
           type="button"
           className="btn sm self-start"
@@ -123,6 +126,11 @@ export function SessionsView({
         >
           Older sessions
         </button>
+      )}
+      {hasNextPage && (data?.pages.length ?? 0) >= maxPages && (
+        <p className="text-xs text-mut">
+          Pick an earlier range for older sessions.
+        </p>
       )}
     </div>
   );

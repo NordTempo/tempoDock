@@ -27,12 +27,16 @@ func TestSessionList(t *testing.T) {
 		at(3, 3*time.Hour, "/"), at(3, 3*time.Hour+10*time.Second, "/pricing"),
 	)
 	ctx := context.Background()
+	// The one-page visit's recording starts after its only page view.
+	if _, _, err := s.WriteReplay(ctx, "replay:server:1", 1, []analytics.ReplayChunk{chunk(1, 77, 0, time.Hour+10*time.Second, "[]")}, nil); err != nil {
+		t.Fatal(err)
+	}
 	goal := []analytics.GoalSpec{{Kind: analytics.GoalEvent, Match: "purchase"}}
 	got, err := s.Sessions(ctx, analytics.SessionsQuery{Query: dayQuery, Goals: goal})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Sessions) != 3 || got.More {
+	if len(got.Sessions) != 3 || got.Next != "" {
 		t.Fatalf("sessions %+v, want 3 and no more", got)
 	}
 	v3, v2, v1 := got.Sessions[0], got.Sessions[1], got.Sessions[2]
@@ -42,8 +46,8 @@ func TestSessionList(t *testing.T) {
 	if v2.Pages != 3 || v2.Events != 1 || v2.Errors != 1 || !v2.Goal || v2.SlowestByte != 1500 || v2.End-v2.Start != 70_000 || v2.Exit != "/thanks" {
 		t.Errorf("second %+v, want 3 pages, an event, an error, the goal, a slow page, 70 s", v2)
 	}
-	if v1.Pages != 1 || v1.Entry != "/blog" || v1.Exit != "/blog" {
-		t.Errorf("oldest %+v, want one page of /blog", v1)
+	if v1.Pages != 1 || v1.Entry != "/blog" || v1.Exit != "/blog" || v1.Replay == "" {
+		t.Errorf("oldest %+v, want one page of /blog with its replay", v1)
 	}
 	for _, c := range []struct {
 		only []analytics.SessionFlag
@@ -52,7 +56,7 @@ func TestSessionList(t *testing.T) {
 		{[]analytics.SessionFlag{analytics.FlagBounced}, 1},
 		{[]analytics.SessionFlag{analytics.FlagLong}, 1},
 		{[]analytics.SessionFlag{analytics.FlagGoal, analytics.FlagSlow, analytics.FlagError}, 1},
-		{[]analytics.SessionFlag{analytics.FlagReplay}, 0},
+		{[]analytics.SessionFlag{analytics.FlagReplay}, 1},
 	} {
 		got, err := s.Sessions(ctx, analytics.SessionsQuery{Query: dayQuery, Goals: goal, Only: c.only})
 		if err != nil || len(got.Sessions) != c.want {
@@ -66,11 +70,11 @@ func TestSessionList(t *testing.T) {
 		t.Errorf("filtered by /thanks: %+v (%v), want the 3-page session", got, err)
 	}
 	page, err := s.Sessions(ctx, analytics.SessionsQuery{Query: dayQuery, Limit: 2})
-	if err != nil || len(page.Sessions) != 2 || !page.More {
+	if err != nil || len(page.Sessions) != 2 || page.Next == "" {
 		t.Fatalf("first page %+v (%v), want 2 and more", page, err)
 	}
-	rest, err := s.Sessions(ctx, analytics.SessionsQuery{Query: dayQuery, Limit: 2, Before: page.Sessions[1].Start})
-	if err != nil || len(rest.Sessions) != 1 || rest.More || rest.Sessions[0].Entry != "/blog" {
+	rest, err := s.Sessions(ctx, analytics.SessionsQuery{Query: dayQuery, Limit: 2, Before: page.Next})
+	if err != nil || len(rest.Sessions) != 1 || rest.Next != "" || rest.Sessions[0].Entry != "/blog" {
 		t.Errorf("next page %+v (%v), want the /blog session", rest, err)
 	}
 	if _, err := s.Sessions(ctx, analytics.SessionsQuery{Query: dayQuery, Only: []analytics.SessionFlag{"tall"}}); err == nil {
@@ -93,6 +97,49 @@ func TestSessionList(t *testing.T) {
 		if kinds[i] != want[i] {
 			t.Errorf("event %d is kind %d, want %d", i, kinds[i], want[i])
 		}
+	}
+}
+
+// TestSessionPagesAndLateMatches pages one at a time through two
+// sessions that began in the same millisecond and a later one, and finds
+// a session that began before midnight by a page it reached after.
+func TestSessionPagesAndLateMatches(t *testing.T) {
+	s := open(t)
+	write(t, s, "server-1", 1,
+		at(1, time.Hour, "/a"), at(2, time.Hour, "/b"), at(3, 2*time.Hour, "/c"),
+		at(4, 24*time.Hour-time.Minute, "/"), at(4, 24*time.Hour+time.Minute, "/thanks"),
+	)
+	ctx := context.Background()
+	seen := map[string]bool{}
+	before := ""
+	for range 5 {
+		page, err := s.Sessions(ctx, analytics.SessionsQuery{Query: dayQuery, Limit: 1, Before: before})
+		if err != nil || len(page.Sessions) != 1 {
+			t.Fatalf("page after %q: %+v (%v)", before, page, err)
+		}
+		seen[page.Sessions[0].Entry] = true
+		if before = page.Next; before == "" {
+			break
+		}
+	}
+	if len(seen) != 4 {
+		t.Errorf("paged through %v, want all 4 sessions", seen)
+	}
+	// A week reads back past the newest day for a full page.
+	week := analytics.Query{Site: 1, From: day0.Add(-6 * 24 * time.Hour).UnixMilli(), To: dayQuery.To}
+	write(t, s, "server-1", 2, at(5, -5*24*time.Hour, "/old"))
+	if got, err := s.Sessions(ctx, analytics.SessionsQuery{Query: week, Limit: 10}); err != nil || len(got.Sessions) != 5 || got.Sessions[4].Entry != "/old" {
+		t.Errorf("a week: %+v (%v), want 5 sessions ending with /old", got, err)
+	}
+	q := dayQuery
+	q.Filters = []analytics.Filter{{Dimension: analytics.DimPage, Op: analytics.OpIs, Value: "/thanks"}}
+	got, err := s.Sessions(ctx, analytics.SessionsQuery{Query: q})
+	if err != nil || len(got.Sessions) != 1 || got.Sessions[0].Pages != 2 {
+		t.Errorf("filtered by /thanks: %+v (%v), want the session that reached it after midnight", got, err)
+	}
+	j, err := s.Journeys(ctx, analytics.JourneysQuery{Query: q, Steps: 2})
+	if err != nil || len(j) != 1 || len(j[0].Pages) != 2 {
+		t.Errorf("journeys by /thanks: %+v (%v), want / then /thanks", j, err)
 	}
 }
 

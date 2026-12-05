@@ -19472,8 +19472,9 @@
             "format": "int64",
             "type": "integer"
           },
-          "more": {
-            "type": "boolean"
+          "next": {
+            "description": "Set when older sessions match too: pass it as before for the next page",
+            "type": "string"
           },
           "sessions": {
             "items": {
@@ -19504,7 +19505,6 @@
           "from",
           "to",
           "sessions",
-          "more",
           "store_online"
         ],
         "type": "object"
@@ -77862,14 +77862,13 @@
             }
           },
           {
-            "description": "Only sessions that began before this, Unix ms: the last one's start, to page back",
+            "description": "The next of the page before, to page back to older sessions",
             "explode": false,
             "in": "query",
             "name": "before",
             "schema": {
-              "description": "Only sessions that began before this, Unix ms: the last one's start, to page back",
-              "format": "int64",
-              "type": "integer"
+              "description": "The next of the page before, to page back to older sessions",
+              "type": "string"
             }
           },
           {

@@ -918,9 +918,9 @@ type SiteSessions struct {
 	From     int64         `json:"from" doc:"Unix ms"`
 	To       int64         `json:"to" doc:"Unix ms"`
 	Sessions []SiteSession `json:"sessions"`
-	// More says older sessions match too: ask again with before set to
-	// the last one's start.
-	More        bool   `json:"more"`
+	// Next is set when older sessions match too: ask again with before
+	// set to it.
+	Next        string `json:"next,omitempty" doc:"Set when older sessions match too: pass it as before for the next page"`
 	StoreOnline bool   `json:"store_online"`
 	StoreError  string `json:"store_error,omitempty"`
 }

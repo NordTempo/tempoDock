@@ -70,6 +70,19 @@ func releaseWindows(from, to int64) []analytics.Window {
 	return out
 }
 
+// SessionsQuerier is a store that lists sessions, reads one and counts
+// the paths they took (the SQLite comparison can't).
+type SessionsQuerier interface {
+	Sessions(ctx context.Context, q analytics.SessionsQuery) (analytics.SessionsResult, error)
+	Session(ctx context.Context, q analytics.SessionQuery) ([]analytics.SessionEvent, error)
+	Journeys(ctx context.Context, q analytics.JourneysQuery) ([]analytics.Journey, error)
+}
+
+// SessionsAndJourneys is the Filter name of the Sessions and Journeys
+// views' timings: a page of sessions with their replays looked up, the
+// newest one's events, and four-step paths.
+const SessionsAndJourneys = "sessions and journeys"
+
 // GoalsAndFunnels is the Filter name of the goals view's timings: five
 // goals and a three-step funnel.
 const GoalsAndFunnels = "goals and funnels"
@@ -245,6 +258,30 @@ func Run(ctx context.Context, q Querier, opts Options) ([]Result, error) {
 			return out, fmt.Errorf("%s, %s: %w", rg.Name, Releases, err)
 		}
 		res.Range, res.Filter = rg.Name, Releases
+		out = append(out, report(opts, res))
+		sq, ok := q.(SessionsQuerier)
+		if !ok {
+			continue
+		}
+		res, err = timeJobs(ctx, []job{
+			{"sessions", func() error {
+				page, err := sq.Sessions(ctx, analytics.SessionsQuery{Query: base, Goals: benchGoals, Limit: 50})
+				if err != nil || len(page.Sessions) == 0 {
+					return err
+				}
+				x := page.Sessions[0]
+				_, err = sq.Session(ctx, analytics.SessionQuery{Site: base.Site, Session: x.ID, At: x.Start})
+				return err
+			}},
+			{"journeys", func() error {
+				_, err := sq.Journeys(ctx, analytics.JourneysQuery{Query: base, Steps: 4, Limit: 100})
+				return err
+			}},
+		}, opts)
+		if err != nil {
+			return out, fmt.Errorf("%s, %s: %w", rg.Name, SessionsAndJourneys, err)
+		}
+		res.Range, res.Filter = rg.Name, SessionsAndJourneys
 		out = append(out, report(opts, res))
 	}
 	return out, nil

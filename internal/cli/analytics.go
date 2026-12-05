@@ -540,7 +540,7 @@ func newAnalyticsSessionsCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var sq statsQuery
 	var only []string
-	var before int64
+	var before string
 	var limit int
 	cmd := &cobra.Command{
 		Use:   "sessions <site> [<session>]",
@@ -571,8 +571,8 @@ events, outbound clicks and errors.`,
 			for _, o := range only {
 				q.Add("only", o)
 			}
-			if before > 0 {
-				q.Set("before", strconv.FormatInt(before, 10))
+			if before != "" {
+				q.Set("before", before)
 			}
 			list, err := get[apitypes.SiteSessions](cmd.Context(), s, path+"?"+q.Encode())
 			if err != nil {
@@ -584,7 +584,7 @@ events, outbound clicks and errors.`,
 	f.add(cmd, needProject)
 	sq.add(cmd)
 	cmd.Flags().StringArrayVar(&only, "only", nil, "only sessions that are long, bounced, goal, replay, slow or error; repeat for all of several")
-	cmd.Flags().Int64Var(&before, "before", 0, "only sessions that began before this, Unix ms (the last one's start, to page back)")
+	cmd.Flags().StringVar(&before, "before", "", "page back: the cursor a page before printed")
 	cmd.Flags().IntVar(&limit, "limit", 50, "at most this many sessions")
 	return cmd
 }
@@ -607,8 +607,8 @@ func printSessions(g *globals, l apitypes.SiteSessions) error {
 	if err := tb.Flush(); err != nil {
 		return err
 	}
-	if l.More {
-		g.io.Detail(fmt.Sprintf("More sessions match: --before %d", l.Sessions[len(l.Sessions)-1].Start))
+	if l.Next != "" {
+		g.io.Detail("More sessions match: --before " + l.Next)
 	}
 	return nil
 }

@@ -16,8 +16,7 @@ const sessionTail = 24 * time.Hour
 
 // Sessions implements analytics.Store (ADR 0120): the sessions that began
 // in q's range with an event matching its filters, newest first, each
-// added up from all its events. One scan of the range's events (and its
-// tail) grouped by session, its errors joined, and the replay chunks of
+// added up from all its events (sessionPage), and the replay chunks of
 // the sessions listed looked up after.
 func (s *Store) Sessions(ctx context.Context, q analytics.SessionsQuery) (analytics.SessionsResult, error) {
 	s.gate.RLock()
@@ -33,21 +32,80 @@ func (s *Store) Sessions(ctx context.Context, q analytics.SessionsQuery) (analyt
 		limit = analytics.MaxSessions
 	}
 	to := q.To
-	if q.Before > 0 && q.Before < to {
-		to = q.Before
+	var cur *sessionCursor
+	if q.Before != "" {
+		at, id, ok := analytics.ParseSessionCursor(q.Before)
+		bid, err := strconv.ParseUint(id, 10, 64)
+		if !ok || err != nil {
+			return analytics.SessionsResult{}, badQuery("before %q isn't a page's next", q.Before)
+		}
+		cur, to = &sessionCursor{at, bid}, min(to, at+1)
 	}
 	if to <= q.From {
 		return analytics.SessionsResult{Sessions: []analytics.Session{}}, nil
 	}
+	// The newest sessions are read from the newest day first, then eight
+	// times as far back each time the page isn't full: a year of a busy
+	// site is mostly never read.
+	var page sessionPage
+	for span := sessionWindow.Milliseconds(); ; span *= 8 {
+		from := max(q.From, to-span)
+		var err error
+		if page, err = s.sessionPage(ctx, q, from, to, cur, limit); err != nil {
+			return analytics.SessionsResult{}, err
+		}
+		if len(page.sessions) > limit || from == q.From {
+			break
+		}
+	}
+	out := analytics.SessionsResult{Sessions: page.sessions}
+	visitors := page.visitors
+	if len(out.Sessions) > limit {
+		out.Sessions, visitors = out.Sessions[:limit], visitors[:limit]
+		out.Next = analytics.SessionCursor(page.keys[limit-1], out.Sessions[limit-1].ID)
+	}
+	return out, s.sessionReplays(ctx, q.Site, out.Sessions, visitors)
+}
+
+// sessionWindow is how far back Sessions first reads.
+const sessionWindow = 24 * time.Hour
+
+// sessionCursor is a SessionsQuery.Before: the last session's start
+// (Unix ms) and ID.
+type sessionCursor struct {
+	at int64
+	id uint64
+}
+
+// sessionPage is the sessions one window gave, with each one's order key
+// (its start, Unix ms) and visitor.
+type sessionPage struct {
+	sessions []analytics.Session
+	keys     []int64
+	visitors []uint64
+}
+
+// sessionPage reads up to limit+1 of the sessions that began in [from,
+// to) and come after cur (nil for none), newest first. One scan of the
+// window's events (and its tail) grouped by session, its errors joined.
+func (s *Store) sessionPage(ctx context.Context, q analytics.SessionsQuery, from, to int64, cur *sessionCursor, limit int) (sessionPage, error) {
 	var p params
+	var only []string
+	if cur != nil {
+		// Past the cursor, in the order the page was read: start, then ID.
+		atp := p.add(cur.at)
+		only = append(only, "(k < "+atp+" OR (k = "+atp+" AND session_id < "+p.addU64(cur.id)+"))")
+	}
 	site := p.add(uint32(q.Site))
-	lo, hi := p.add(time.UnixMilli(q.From).UTC()), p.add(time.UnixMilli(to).UTC())
-	tail := p.add(time.UnixMilli(to).Add(sessionTail).UTC())
+	lo, hi := p.add(time.UnixMilli(from).UTC()), p.add(time.UnixMilli(to).UTC())
+	tailMs := time.UnixMilli(to).Add(sessionTail).UnixMilli()
+	tail := p.add(time.UnixMilli(tailMs).UTC())
 	// Sessions that began in the range, read with their later events.
 	scope := "site_id = " + site + " AND ts >= " + lo + " AND ts < " + tail + " AND session_start >= " + lo + " AND session_start < " + hi
 	matched := ""
 	if len(q.Filters) > 0 {
-		matched = " AND session_id IN (SELECT session_id FROM events WHERE " + where(&p, q.Query, q.From, to) + ")"
+		// Any of the session's events may match, its later ones too.
+		matched = " AND session_id IN (SELECT session_id FROM events WHERE " + where(&p, q.Query, from, tailMs) + ")"
 	}
 	goal := "false"
 	if len(q.Goals) > 0 {
@@ -55,13 +113,12 @@ func (s *Store) Sessions(ctx context.Context, q analytics.SessionsQuery) (analyt
 		for _, g := range q.Goals {
 			cond, err := goalSQL(&p, g)
 			if err != nil {
-				return analytics.SessionsResult{}, err
+				return sessionPage{}, err
 			}
 			either = append(either, cond)
 		}
 		goal = "bool_or(" + strings.Join(either, " OR ") + ")"
 	}
-	var only []string
 	for _, f := range q.Only {
 		switch f {
 		case analytics.FlagLong:
@@ -75,9 +132,9 @@ func (s *Store) Sessions(ctx context.Context, q analytics.SessionsQuery) (analyt
 		case analytics.FlagError:
 			only = append(only, "errs > 0")
 		case analytics.FlagReplay:
-			only = append(only, "EXISTS (SELECT 1 FROM replay_chunks r WHERE r.site_id = "+site+" AND r.visitor_id = s.v AND r.ts_last >= s.st AND r.ts_first <= s.en)")
+			only = append(only, "EXISTS (SELECT 1 FROM replay_chunks r WHERE r.site_id = "+site+" AND r.visitor_id = s.v AND r.ts_last >= s.st AND r.ts_first <= s.en + "+replayLate+")")
 		default:
-			return analytics.SessionsResult{}, badQuery("unknown session flag %q; use %s", f, flagList())
+			return sessionPage{}, badQuery("unknown session flag %q; use %s", f, flagList())
 		}
 	}
 	filter := ""
@@ -86,7 +143,7 @@ func (s *Store) Sessions(ctx context.Context, q analytics.SessionsQuery) (analyt
 	}
 	pv := strconv.Itoa(int(analytics.KindPageview))
 	rows, err := s.db.QueryContext(ctx, `WITH e AS (
-    SELECT session_id, any_value(visitor_id) AS v, min(ts) AS st, max(ts) AS en,
+    SELECT session_id, epoch_ms(min(session_start)) AS k, any_value(visitor_id) AS v, min(ts) AS st, max(ts) AS en,
            count(*) FILTER (WHERE kind = `+pv+`) AS pages, count(*) FILTER (WHERE kind = `+strconv.Itoa(int(analytics.KindEvent))+`) AS evs,
            arg_min(path, ts) FILTER (WHERE kind = `+pv+`) AS entry, arg_max(path, ts) FILTER (WHERE kind = `+pv+`) AS exit,
            arg_min(channel, ts) AS channel, arg_min(referrer, ts) AS referrer, arg_min(country, ts) AS country,
@@ -102,34 +159,31 @@ er AS (
     GROUP BY session_id
 ),
 s AS (SELECT e.*, coalesce(er.errs, 0) AS errs FROM e LEFT JOIN er USING (session_id))
-SELECT session_id, v, epoch_ms(st), epoch_ms(en), pages, evs, errs, coalesce(entry, ''), coalesce(exit, ''), channel, referrer,
+SELECT session_id, k, v, epoch_ms(st), epoch_ms(en), pages, evs, errs, coalesce(entry, ''), coalesce(exit, ''), channel, referrer,
        country, region, city, browser, os, device, screen, slow, goal
 FROM s`+filter+`
-ORDER BY st DESC LIMIT `+strconv.Itoa(limit+1), p...)
+ORDER BY k DESC, session_id DESC LIMIT `+strconv.Itoa(limit+1), p...)
 	if err != nil {
-		return analytics.SessionsResult{}, err
+		return sessionPage{}, err
 	}
-	out := analytics.SessionsResult{Sessions: []analytics.Session{}}
-	var visitors []uint64
+	out := sessionPage{sessions: []analytics.Session{}}
 	for rows.Next() {
 		var x analytics.Session
 		var id, v uint64
-		if err := rows.Scan(&id, &v, &x.Start, &x.End, &x.Pages, &x.Events, &x.Errors, &x.Entry, &x.Exit, &x.Channel, &x.Referrer,
+		var k int64
+		if err := rows.Scan(&id, &k, &v, &x.Start, &x.End, &x.Pages, &x.Events, &x.Errors, &x.Entry, &x.Exit, &x.Channel, &x.Referrer,
 			&x.Country, &x.Region, &x.City, &x.Browser, &x.OS, &x.Device, &x.Screen, &x.SlowestByte, &x.Goal); err != nil {
 			_ = rows.Close()
-			return analytics.SessionsResult{}, err
+			return sessionPage{}, err
 		}
 		x.ID, x.Visitor = strconv.FormatUint(id, 10), strconv.FormatUint(v, 10)
-		out.Sessions = append(out.Sessions, x)
-		visitors = append(visitors, v)
+		out.sessions = append(out.sessions, x)
+		out.visitors, out.keys = append(out.visitors, v), append(out.keys, k)
 	}
 	if err := finish(rows); err != nil {
-		return analytics.SessionsResult{}, err
+		return sessionPage{}, err
 	}
-	if len(out.Sessions) > limit {
-		out.Sessions, out.More, visitors = out.Sessions[:limit], true, visitors[:limit]
-	}
-	return out, s.sessionReplays(ctx, q.Site, out.Sessions, visitors)
+	return out, nil
 }
 
 // flagList is the session flags, for an error.
@@ -141,9 +195,16 @@ func flagList() string {
 	return strings.Join(names, ", ")
 }
 
+// replayLate is how long after a session's last event its replay may
+// begin, in SQL: the recorder loads after the page view it follows, so a
+// one-page visit's recording starts after the visit's only event. A
+// session gap, since the visitor's next session can't begin sooner.
+var replayLate = "INTERVAL " + strconv.Itoa(int(SessionGap.Minutes())) + " MINUTE"
+
 // sessionReplays sets each listed session's replay: the first recorded
-// segment of its visitor in its time, which names the replay stitched
-// from it (Replays). One query over the list's visitors and span.
+// segment of its visitor in its time (or begun up to a session gap after
+// it, replayLate), which names the replay stitched from it (Replays). One
+// query over the list's visitors and span.
 func (s *Store) sessionReplays(ctx context.Context, site int64, out []analytics.Session, visitors []uint64) error {
 	if len(out) == 0 {
 		return nil
@@ -156,9 +217,12 @@ func (s *Store) sessionReplays(ctx context.Context, site int64, out []analytics.
 		in = append(in, p.addU64(v))
 		lo, hi = min(lo, out[i].Start), max(hi, out[i].End)
 	}
-	from, to := time.UnixMilli(lo).UTC(), time.UnixMilli(hi).UTC()
+	late := SessionGap.Milliseconds()
+	from, to := time.UnixMilli(lo).UTC(), time.UnixMilli(hi+late).UTC()
+	// A chunk's day is its own start's, so one begun the day before can
+	// reach into a session after midnight.
 	rows, err := s.db.QueryContext(ctx, `SELECT visitor_id, segment, ts_first, ts_last FROM replay_chunks
-WHERE site_id = `+sp+` AND day >= `+p.add(from.Truncate(24*time.Hour))+` AND day <= `+p.add(to)+`
+WHERE site_id = `+sp+` AND day >= `+p.add(from.Truncate(24*time.Hour).Add(-24*time.Hour))+` AND day <= `+p.add(to)+`
   AND ts_last >= `+p.add(from)+` AND ts_first <= `+p.add(to)+` AND visitor_id IN (`+strings.Join(in, ", ")+`)
 ORDER BY ts_first`, p...)
 	if err != nil {
@@ -172,7 +236,7 @@ ORDER BY ts_first`, p...)
 			return err
 		}
 		for i := range out {
-			if visitors[i] == v && out[i].Replay == "" && last.UnixMilli() >= out[i].Start && first.UnixMilli() <= out[i].End {
+			if visitors[i] == v && out[i].Replay == "" && last.UnixMilli() >= out[i].Start && first.UnixMilli() <= out[i].End+late {
 				out[i].Replay = groupHex(seg)
 			}
 		}
@@ -220,7 +284,9 @@ ORDER BY 1 LIMIT `+strconv.Itoa(analytics.MaxSessionEvents), p...)
 
 // Journeys implements analytics.Store (ADR 0120): each matching session's
 // first q.Steps page views as a path, the most taken first. One scan of
-// the range's page views, grouped by session, then by path.
+// the range's page views, grouped by session, then by path: arg_min with
+// a count keeps only each session's first pages, where a list of all its
+// pages ran a year of a busy site out of memory.
 func (s *Store) Journeys(ctx context.Context, q analytics.JourneysQuery) ([]analytics.Journey, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -237,13 +303,15 @@ func (s *Store) Journeys(ctx context.Context, q analytics.JourneysQuery) ([]anal
 	var p params
 	site := p.add(uint32(q.Site))
 	lo, hi := p.add(time.UnixMilli(q.From).UTC()), p.add(time.UnixMilli(q.To).UTC())
-	tail := p.add(time.UnixMilli(q.To).Add(sessionTail).UTC())
+	tailMs := time.UnixMilli(q.To).Add(sessionTail).UnixMilli()
+	tail := p.add(time.UnixMilli(tailMs).UTC())
 	matched := ""
 	if len(q.Filters) > 0 {
-		matched = " AND session_id IN (SELECT session_id FROM events WHERE " + where(&p, q.Query, q.From, q.To) + ")"
+		// Any of the session's events may match, its later ones too.
+		matched = " AND session_id IN (SELECT session_id FROM events WHERE " + where(&p, q.Query, q.From, tailMs) + ")"
 	}
 	rows, err := s.db.QueryContext(ctx, `WITH s AS (
-    SELECT list(path ORDER BY ts)[1:`+strconv.Itoa(q.Steps)+`] AS pages FROM events
+    SELECT arg_min(path, ts, `+strconv.Itoa(q.Steps)+`) AS pages FROM events
     WHERE site_id = `+site+` AND ts >= `+lo+` AND ts < `+tail+` AND session_start >= `+lo+` AND session_start < `+hi+`
       AND kind = `+strconv.Itoa(int(analytics.KindPageview))+matched+`
     GROUP BY session_id

@@ -16,7 +16,10 @@ export const Route = createFileRoute(
     const steps = Number(s.steps);
     return {
       ...analyticsSearch(s),
-      steps: steps >= 2 && steps <= 5 && steps !== 4 ? steps : undefined,
+      steps:
+        Number.isInteger(steps) && steps >= 2 && steps <= 5 && steps !== 4
+          ? steps
+          : undefined,
     };
   },
   component: Journeys,

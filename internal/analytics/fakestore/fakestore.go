@@ -1273,12 +1273,13 @@ func (s *Store) botsOf(q analytics.BotsQuery) analytics.BotsResult {
 	return res
 }
 
-// visits splits a site's events into sessions as the fake keeps them: a
-// visitor's events with no gap over sessionGap, oldest first in each. A
-// session's ID is its visitor and start, "visitor-start".
+// visits splits a site's events and browser errors into sessions as the
+// fake keeps them: a visitor's events with no gap over sessionGap, oldest
+// first in each. A session's ID is its visitor and start,
+// "visitor-start".
 func (s *Store) visits(site int64) [][]analytics.Event {
 	byVisitor := map[uint64][]analytics.Event{}
-	for _, e := range s.events {
+	for _, e := range slices.Concat(s.events, s.errs) {
 		if e.Site == site && e.Kind != analytics.KindVitals && e.Kind != analytics.KindBot {
 			byVisitor[e.Visitor] = append(byVisitor[e.Visitor], e)
 		}
@@ -1298,6 +1299,13 @@ func (s *Store) visits(site int64) [][]analytics.Event {
 	return out
 }
 
+// anyMatches says whether any of a session's events matches q's filters,
+// at any time: a session matches as a whole, as in the store.
+func anyMatches(es []analytics.Event, q analytics.Query) bool {
+	q.From, q.To = es[0].Time, es[len(es)-1].Time+1
+	return slices.ContainsFunc(es, func(e analytics.Event) bool { return matches(e, q) })
+}
+
 // visitID names a session of visits; core adds its start.
 func visitID(es []analytics.Event) string {
 	return strconv.FormatUint(es[0].Visitor, 10) + "-" + strconv.FormatInt(es[0].Time, 10)
@@ -1308,10 +1316,6 @@ func visitID(es []analytics.Event) string {
 func (s *Store) sessionList(q analytics.SessionsQuery) analytics.SessionsResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	to := q.To
-	if q.Before > 0 && q.Before < to {
-		to = q.Before
-	}
 	limit := q.Limit
 	if limit <= 0 || limit > analytics.MaxSessions {
 		limit = analytics.MaxSessions
@@ -1319,12 +1323,11 @@ func (s *Store) sessionList(q analytics.SessionsQuery) analytics.SessionsResult 
 	out := analytics.SessionsResult{Sessions: []analytics.Session{}}
 	for _, es := range s.visits(q.Site) {
 		first, last := es[0], es[len(es)-1]
-		if first.Time < q.From || first.Time >= to {
-			continue
+		if first.Time < q.From || first.Time >= q.To || !anyMatches(es, q.Query) ||
+			!slices.ContainsFunc(es, func(e analytics.Event) bool { return e.Kind != analytics.KindError }) {
+			continue // errors alone aren't a session, as in the store
 		}
-		in := q.Query
-		in.From, in.To = first.Time, last.Time+1
-		if !slices.ContainsFunc(es, func(e analytics.Event) bool { return matches(e, in) }) {
+		if at, id, ok := analytics.ParseSessionCursor(q.Before); ok && cmp.Or(cmp.Compare(first.Time, at), strings.Compare(visitID(es), id)) >= 0 {
 			continue
 		}
 		x := analytics.Session{ID: visitID(es), Visitor: strconv.FormatUint(first.Visitor, 10), Start: first.Time, End: last.Time,
@@ -1369,9 +1372,13 @@ func (s *Store) sessionList(q analytics.SessionsQuery) analytics.SessionsResult 
 			out.Sessions = append(out.Sessions, x)
 		}
 	}
-	slices.SortFunc(out.Sessions, func(a, b analytics.Session) int { return cmp.Compare(b.Start, a.Start) })
+	slices.SortFunc(out.Sessions, func(a, b analytics.Session) int {
+		return cmp.Or(cmp.Compare(b.Start, a.Start), strings.Compare(b.ID, a.ID))
+	})
 	if len(out.Sessions) > limit {
-		out.Sessions, out.More = out.Sessions[:limit], true
+		out.Sessions = out.Sessions[:limit]
+		last := out.Sessions[limit-1]
+		out.Next = analytics.SessionCursor(last.Start, last.ID)
 	}
 	return out
 }
@@ -1386,8 +1393,12 @@ func (s *Store) sessionEvents(q analytics.SessionQuery) []analytics.SessionEvent
 			continue
 		}
 		for _, e := range es {
-			out = append(out, analytics.SessionEvent{At: e.Time, Kind: e.Kind, Name: e.Name, Path: e.Path, Props: e.Props,
-				FirstByte: e.FirstByte, Server: e.Server, Release: e.Release})
+			x := analytics.SessionEvent{At: e.Time, Kind: e.Kind, Name: e.Name, Path: e.Path, Props: e.Props,
+				FirstByte: e.FirstByte, Server: e.Server, Release: e.Release}
+			if e.Error != nil {
+				x.Name, x.Props, x.FirstByte, x.Server = e.Error.Type, e.Name, 0, 0
+			}
+			out = append(out, x)
 		}
 	}
 	return out
@@ -1400,7 +1411,7 @@ func (s *Store) journeys(q analytics.JourneysQuery) []analytics.Journey {
 	defer s.mu.Unlock()
 	count := map[string]*analytics.Journey{}
 	for _, es := range s.visits(q.Site) {
-		if es[0].Time < q.From || es[0].Time >= q.To {
+		if es[0].Time < q.From || es[0].Time >= q.To || !anyMatches(es, q.Query) {
 			continue
 		}
 		var pages []string
