@@ -77,7 +77,7 @@ func (s *Store) Compare(ctx context.Context, q analytics.CompareQuery) ([]analyt
 		st.Bounced = max(st.Sessions-engaged, 0)
 		out[i] = st
 	}
-	if err := rows.Close(); err != nil {
+	if err := finish(rows); err != nil {
 		return nil, err
 	}
 	p = nil

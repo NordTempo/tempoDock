@@ -137,12 +137,15 @@ export function ReleaseVerdict({
 }) {
   const data = useSiteReleases(project, site.name);
   const org = useOrg();
-  const mayDeploy = useCanDeploy({ project, environment: site.environment });
+  // The service and environment the verdict compared, from its own answer:
+  // Roll back acts on them, not on what the site record says now.
+  const environment = data?.environment ?? site.environment;
+  const mayDeploy = useCanDeploy({ project, environment });
   const [rolling, setRolling] = useState(false);
   const [r, previous] = data?.releases ?? [];
-  if (!data?.store_online || !r) return null;
+  if (!data?.store_online || !r || !data.service) return null;
   if (Date.now() - Date.parse(r.at) > 7 * 86_400_000) return null;
-  const ref = { project, environment: site.environment, service: site.service };
+  const ref = { project, environment, service: data.service };
   const bad = r.verdict === "worse" || r.verdict === "mixed";
   const canRollBack = bad && r.active && mayDeploy && previous !== undefined;
   return (
