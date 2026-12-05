@@ -87,7 +87,7 @@ func (s *Salts) Set(days map[int64][]byte, years map[int][]byte, now time.Time) 
 	if err := s.save(stored); err != nil {
 		// The yearly salts may be ones the control plane just took away
 		// (ADR 0122): stop making person IDs until a Set lands.
-		s.DropYears()
+		s.dropYears()
 		return err
 	}
 	s.mu.Lock()
@@ -112,10 +112,10 @@ func (s *Salts) save(stored map[string][]byte) error {
 	return os.Rename(tmp, s.path)
 }
 
-// DropYears forgets the yearly salts in memory, so no event gets a
-// person ID until the next Set: for a server that couldn't apply the
-// rules that came with them (ADR 0122).
-func (s *Salts) DropYears() {
+// dropYears forgets the yearly salts in memory, so no event gets a
+// person ID until the next Set: for salts that couldn't be saved, which
+// may be ones the control plane just took away (ADR 0122).
+func (s *Salts) dropYears() {
 	s.mu.Lock()
 	s.years = nil
 	s.mu.Unlock()

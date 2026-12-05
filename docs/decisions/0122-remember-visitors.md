@@ -31,9 +31,10 @@ deleted, so a person can't be followed across 1 January, and an
 event's year is its own UTC time's, so servers agree. Yearly salts go
 out only with the sites' rules: when the rules can't be read, a server
 keeps its old ones but gets no yearly salts, so it never remembers
-visitors for a site that may just have turned it off. A server that
-can't save the salts or the rules it got drops its yearly salts the same
-way. A failure to make a yearly salt is logged and never holds up the
+visitors for a site that may just have turned it off. A server sets the
+rules before the salts and keeps no yearly salts, in memory or on disk,
+when the rules don't save, so a restart can't bring them back beside old
+rules; salts that don't save are dropped from memory too. A failure to make a yearly salt is logged and never holds up the
 daily salts.
 
 **The store keeps a `person_id` column** (UBIGINT, default 0), added in
