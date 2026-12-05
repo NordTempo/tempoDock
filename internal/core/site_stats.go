@@ -365,30 +365,22 @@ func (c *Core) toRows(ctx context.Context, d analytics.Dimension, rows []analyti
 
 // siteMarkers are a site's markers in [from, to), oldest first: its own
 // (hostnames added, moved, removed) and its services' deploys. moved is
-// when the site last moved to its service, if that was after from (even
-// after to), else the zero time: before it the service was another, so
-// its deploys then aren't marked. A move in the hour before from counts
-// too: the proxy counts whole hours.
+// when the site last moved to its service (siteMoved), whenever that
+// was: before it the service was another, so its deploys then aren't
+// marked.
 func (c *Core) siteMarkers(ctx context.Context, site store.Site, from, to int64) (out []apitypes.SiteMarker, moved time.Time, err error) {
 	// The range is in milliseconds; its last one counts whole.
 	f, t := time.UnixMilli(from).UTC(), time.UnixMilli(to).Add(time.Millisecond).UTC()
-	// Read on to now for a move after the range.
-	until := now().Add(time.Millisecond)
-	if t.After(until) {
-		until = t
+	if moved, err = c.siteMoved(ctx, site.ID); err != nil {
+		return nil, moved, err
 	}
-	ms, err := c.store.ListSiteMarkers(ctx, store.ListSiteMarkersParams{SiteID: site.ID, FromAt: f.Truncate(time.Hour), ToAt: until})
+	ms, err := c.store.ListSiteMarkers(ctx, store.ListSiteMarkersParams{SiteID: site.ID, FromAt: f, ToAt: t})
 	if err != nil {
 		return nil, moved, err
 	}
 	out = []apitypes.SiteMarker{}
 	for _, m := range ms {
-		if m.Kind == "moved" {
-			moved = m.At
-		}
-		if !m.At.Before(f) && m.At.Before(t) {
-			out = append(out, apitypes.SiteMarker{At: m.At, Kind: m.Kind, Message: m.Message})
-		}
+		out = append(out, apitypes.SiteMarker{At: m.At, Kind: m.Kind, Message: m.Message})
 	}
 	var deploys []store.ListSiteDeploysRow
 	if site.ServiceID != nil {

@@ -316,6 +316,15 @@ func TestSiteCalendar(t *testing.T) {
 	if got, err = h.c.SiteCalendar(h.ctx, testSystem, "shop", "shop.example.com", t0.AddDate(0, 0, -30).UnixMilli(), t0.UnixMilli()); err != nil || len(got.Latest) != 1 || got.Latest[0].Number != 2 || len(got.Releases) != 1 {
 		t.Errorf("after a move %+v %v, want r2 alone", got, err)
 	}
+	// Down since before the move, which was before the calendar's months:
+	// the outage there starts at the move.
+	if _, err := h.store.DB.ExecContext(h.ctx, "INSERT INTO uptime_events (check_id, kind, started_at) VALUES (?, 'down', ?)", check.ID, t0.AddDate(0, 0, -20)); err != nil {
+		t.Fatal(err)
+	}
+	got, err = h.c.SiteCalendar(h.ctx, testSystem, "shop", "shop.example.com", t0.AddDate(0, 0, -5).UnixMilli(), t0.UnixMilli())
+	if err != nil || !slices.ContainsFunc(got.Outages, func(o apitypes.SiteOutage) bool { return o.To == nil && o.From.Equal(t0.AddDate(0, 0, -10)) }) {
+		t.Errorf("outages %+v %v, want the lasting one from the move", got.Outages, err)
+	}
 	if _, err := h.c.SiteCalendar(h.ctx, testSystem, "shop", "shop.example.com", t0.AddDate(0, 0, -101).UnixMilli(), t0.UnixMilli()); CodeOf(err) != apitypes.CodeValidation {
 		t.Errorf("101 days: %v, want invalid", err)
 	}

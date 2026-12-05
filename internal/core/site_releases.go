@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"math"
 	"slices"
 	"time"
@@ -67,7 +69,7 @@ func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) 
 		specs[i] = analytics.GoalSpec{Kind: analytics.GoalKind(g.Kind), Match: g.Match}
 	}
 	t := now()
-	moved, err := c.siteMovedAt(ctx, s.site.ID, rows, t)
+	moved, err := c.siteMoved(ctx, s.site.ID)
 	if err != nil {
 		return out, err
 	}
@@ -125,25 +127,6 @@ func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) 
 		r.Verdict, r.Changes = releaseVerdict(before, after, out.Goals)
 	}
 	return out, nil
-}
-
-// siteMovedAt is when the site last moved to another service within the
-// releases' windows, or the zero time when it didn't.
-func (c *Core) siteMovedAt(ctx context.Context, site int64, rows []store.ListSiteReleasesRow, t time.Time) (time.Time, error) {
-	if len(rows) == 0 {
-		return time.Time{}, nil
-	}
-	markers, err := c.store.ListSiteMarkers(ctx, store.ListSiteMarkersParams{SiteID: site, FromAt: rows[len(rows)-1].FinishedAt.Add(-releaseWindow), ToAt: t})
-	if err != nil {
-		return time.Time{}, err
-	}
-	var moved time.Time
-	for _, m := range markers {
-		if m.Kind == "moved" {
-			moved = m.At
-		}
-	}
-	return moved, nil
 }
 
 // releaseCounts are a window's numbers as rates.
@@ -252,17 +235,15 @@ func (c *Core) siteOutages(ctx context.Context, site store.Site, from, to int64,
 	return out
 }
 
-// siteMovedSince is when the site last moved to its service, if after
-// from, or the zero time.
-func (c *Core) siteMovedSince(ctx context.Context, site int64, from time.Time) (time.Time, error) {
-	ms, err := c.store.ListSiteMarkers(ctx, store.ListSiteMarkersParams{SiteID: site, FromAt: from, ToAt: now().Add(time.Millisecond)})
-	var moved time.Time
-	for _, m := range ms {
-		if m.Kind == "moved" {
-			moved = m.At
-		}
+// siteMoved is when the site last moved to its service, or the zero
+// time: its service's releases, outages and visits before then aren't
+// the site's.
+func (c *Core) siteMoved(ctx context.Context, site int64) (time.Time, error) {
+	at, err := c.store.LatestSiteMove(ctx, site)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
 	}
-	return moved, err
+	return at, err
 }
 
 // maxUnixMs is the last millisecond of year 9999, the latest bound a
@@ -297,12 +278,7 @@ func (c *Core) SiteCalendar(ctx context.Context, a Actor, project, name string, 
 	if err != nil {
 		return out, err
 	}
-	// The move is looked for back to the oldest release offered too.
-	since := f
-	if len(latest) > 0 && latest[len(latest)-1].FinishedAt.Before(since) {
-		since = *latest[len(latest)-1].FinishedAt
-	}
-	moved, err := c.siteMovedSince(ctx, s.site.ID, since)
+	moved, err := c.siteMoved(ctx, s.site.ID)
 	if err != nil {
 		return out, err
 	}

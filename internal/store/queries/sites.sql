@@ -98,6 +98,11 @@ ORDER BY domains.generated, domains.hostname;
 -- name: AddSiteMarker :exec
 INSERT INTO site_markers (site_id, at, kind, message) VALUES (?, ?, ?, ?);
 
+-- LatestSiteMove returns when a site last moved to another service:
+-- before it, its service was another, whose history isn't the site's.
+-- name: LatestSiteMove :one
+SELECT at FROM site_markers WHERE site_id = +sqlc.arg(site_id) AND kind = 'moved' ORDER BY at DESC LIMIT 1;
+
 -- ListSiteMarkers returns a site's markers in [from, to), oldest first.
 -- name: ListSiteMarkers :many
 SELECT * FROM site_markers WHERE site_id = +sqlc.arg(site_id) AND at >= +sqlc.arg(from_at) AND at < +sqlc.arg(to_at) ORDER BY at;
