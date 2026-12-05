@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"io/fs"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -53,6 +54,42 @@ func TestMigrationNumbers(t *testing.T) {
 			t.Errorf("migration %s leaves a gap: %04d is missing", base, want)
 		}
 		want = n + 1
+	}
+}
+
+// TestEveryMigrationSaysWhatItIsFor fails for a migration that doesn't
+// open with a comment saying what it is for, and for one that drops a
+// table other tables reference (a rebuild) without fkOffMarker as its
+// first line: with foreign keys on, dropping the old table cascades into
+// the rows that point at it.
+func TestEveryMigrationSaysWhatItIsFor(t *testing.T) {
+	names, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := ""
+	bodies := map[string]string{}
+	for _, name := range names {
+		b, err := migrations.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bodies[name] = string(b)
+		all += string(b)
+	}
+	drop := regexp.MustCompile(`(?i)DROP TABLE (?:IF EXISTS )?(\w+)`)
+	for _, name := range names {
+		body := bodies[name]
+		if !strings.HasPrefix(body, "--") {
+			t.Errorf("%s: start with a comment saying what the migration is for (and its ADR)", name)
+		}
+		for _, m := range drop.FindAllStringSubmatch(body, -1) {
+			referenced := regexp.MustCompile(`(?i)REFERENCES\s+` + m[1] + `\b`).MatchString(all)
+			if referenced && !strings.HasPrefix(body, fkOffMarker) {
+				t.Errorf("%s drops %s, which other tables reference: make %q its first line so it runs with foreign keys off "+
+					"and commits only if foreign_key_check is clean (see 0022_orgs.sql)", name, m[1], strings.TrimSpace(fkOffMarker))
+			}
+		}
 	}
 }
 
