@@ -234,18 +234,19 @@ func (s *Store) FindCities(find CityFinder) {
 // FillCoordinates gives the cities the rollups count but the places table
 // has no coordinates for theirs, from find: cities seen before the store
 // kept coordinates, which the Globe would otherwise leave off its map.
-// Those find can't place are asked for again on the next call. The
-// rollup builder calls it after fillPlaces (FindCities). It returns how
-// many it placed, and more when it asked for a full batch
-// (maxKnownPlaces) and placed some: the next pass asks for the rest.
-func (s *Store) FillCoordinates(ctx context.Context, find CityFinder) (placed int, more bool, err error) {
-	want, err := s.citiesWithoutCoordinates(ctx)
+// It reads them in name order after after, maxKnownPlaces at a time, and
+// returns how many it placed and, when the batch was full, the name to
+// go on after (next); "" when it has seen them all. Those find can't
+// place are asked for again on the next round (FindCities). The rollup
+// builder calls it after fillPlaces.
+func (s *Store) FillCoordinates(ctx context.Context, find CityFinder, after string) (placed int, next string, err error) {
+	want, next, err := s.citiesWithoutCoordinates(ctx, after)
 	if err != nil || len(want) == 0 {
-		return 0, false, err
+		return 0, next, err
 	}
 	found, err := find(ctx, want)
-	if len(found) == 0 {
-		return 0, false, err
+	if err != nil || len(found) == 0 {
+		return 0, next, err
 	}
 	places := make(map[placeKey][2]float64, len(found))
 	for c, ll := range found {
@@ -255,45 +256,53 @@ func (s *Store) FillCoordinates(ctx context.Context, find CityFinder) (placed in
 	}
 	s.gate.RLock()
 	defer s.gate.RUnlock()
-	conn, cerr := s.db.Conn(ctx)
-	if cerr != nil {
-		return 0, false, errors.Join(err, cerr)
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return 0, next, err
 	}
 	defer func() { _ = conn.Close() }()
-	werr := conn.Raw(func(c any) error {
+	err = conn.Raw(func(c any) error {
 		ex, ok := c.(driver.ExecerContext)
 		if !ok {
 			return errors.New("the database connection can't execute statements")
 		}
 		return writePlaces(ctx, ex, places)
 	})
-	if werr != nil {
-		return 0, false, errors.Join(err, werr)
+	if err != nil {
+		return 0, next, err
 	}
-	return len(places), len(want) >= maxKnownPlaces && len(places) > 0, err
+	return len(places), next, nil
 }
 
 // citiesWithoutCoordinates lists the cities rolled up that the places
-// table doesn't have, at most maxKnownPlaces.
-func (s *Store) citiesWithoutCoordinates(ctx context.Context) (map[City]bool, error) {
+// table doesn't have, in name order after after, at most maxKnownPlaces,
+// and the last one's name when there may be more.
+func (s *Store) citiesWithoutCoordinates(ctx context.Context, after string) (map[City]bool, string, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT value FROM rollups WHERE dim = '`+string(dimPlace)+`'
-EXCEPT SELECT `+placeExpr+` FROM places LIMIT `+strconv.Itoa(maxKnownPlaces))
+	rows, err := s.db.QueryContext(ctx, `SELECT value FROM (
+    SELECT DISTINCT value FROM rollups WHERE dim = '`+string(dimPlace)+`'
+        AND split_part(value, '|', 1) <> '' AND split_part(value, '|', 3) <> ''
+    EXCEPT SELECT `+placeExpr+` FROM places
+) WHERE value > $1 ORDER BY value LIMIT `+strconv.Itoa(maxKnownPlaces), after)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	want := map[City]bool{}
+	n, last := 0, ""
 	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
+		if err := rows.Scan(&last); err != nil {
 			_ = rows.Close()
-			return nil, err
+			return nil, "", err
 		}
-		parts := strings.SplitN(v, "|", 3)
-		if len(parts) == 3 && parts[0] != "" && parts[2] != "" {
+		n++
+		parts := strings.SplitN(last, "|", 3)
+		if len(parts) == 3 {
 			want[City{parts[0], parts[1], parts[2]}] = true
 		}
 	}
-	return want, errors.Join(rows.Err(), rows.Close())
+	if n < maxKnownPlaces {
+		last = ""
+	}
+	return want, last, errors.Join(rows.Err(), rows.Close())
 }

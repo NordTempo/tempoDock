@@ -90,6 +90,11 @@ type Store struct {
 	// citiesDone is the registration whose fill has finished: a fill
 	// that ran while a newer one arrived leaves that one to do.
 	citiesDone atomic.Pointer[CityFinder]
+	// citiesFor and citiesAfter are the registration being filled and
+	// the city name its next batch starts after; the rollup builder's
+	// own, as passes are serial.
+	citiesFor   *CityFinder
+	citiesAfter string
 	// budget is what each site has used today (budget.go).
 	budget budgets
 	// sizing is held by the one keepWithin that runs.

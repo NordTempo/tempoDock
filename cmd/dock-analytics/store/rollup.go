@@ -185,9 +185,21 @@ func (s *Store) BuildRollups(ctx context.Context) error {
 		}
 	}
 	if find := s.cities.Load(); find != nil && fillErr == nil && find != s.citiesDone.Load() {
-		if _, more, err := s.FillCoordinates(ctx, *find); err != nil {
+		if s.citiesFor != find {
+			s.citiesFor, s.citiesAfter = find, ""
+		}
+		_, next, err := s.FillCoordinates(ctx, *find, s.citiesAfter)
+		switch {
+		case err != nil:
 			fillErr = fmt.Errorf("place cities seen before the store kept coordinates: %w", err)
-		} else if !more {
+		case next != "":
+			// More to read: the next pass, right after this one.
+			s.citiesAfter = next
+			select {
+			case s.kick <- struct{}{}:
+			default:
+			}
+		default:
 			s.citiesDone.Store(find)
 		}
 	}
