@@ -2,6 +2,7 @@ import {
   type GeoPermissibleObjects,
   type GeoProjection,
   geoArea,
+  geoBounds,
   geoCentroid,
   geoContains,
   geoDistance,
@@ -29,7 +30,10 @@ import world110 from "./world-110m.json?url";
 // counties), fetched then, and shaded by the visitors of the cities in
 // them. Canvas 2D with d3-geo, loaded with the site's Globe view. It never
 // animates: it draws when its data, size or highlight change and while
-// dragged, once per frame at most.
+// dragged, once per frame at most. The land (countries, regions and their
+// borders) is drawn into a layer of its own, again only when the view or
+// the data change, so a new highlight costs a copy of it and the dots,
+// lines and labels on top.
 
 /**
  * What the map shows: cities with lines to the servers that answered
@@ -88,7 +92,21 @@ type Area = {
   centre: [number, number];
   /** Its area in steradians, for which labels fit. */
   size: number;
+  /** Its bounding box, [[west, south], [east, north]], west past east
+   * when it crosses the antimeridian: checked before its outline. */
+  bounds: [[number, number], [number, number]];
 };
+
+/** Whether a point may be in an area: inside its bounding box. */
+function near(a: Area, [x, y]: [number, number]) {
+  const [[w, s], [e, n]] = a.bounds;
+  if (y < s || y > n) return false;
+  return w <= e ? x >= w && x <= e : x >= w || x <= e;
+}
+
+/** Whether a point is in an area. */
+const contains = (a: Area, ll: [number, number]) =>
+  near(a, ll) && geoContains(a.shape, ll);
 
 type Topology = Parameters<typeof feature>[0];
 
@@ -116,6 +134,7 @@ function areas(topo: Topology, object: string, region: boolean): Area[] {
           shape: f,
           centre: at ? [at[1], at[0]] : geoCentroid(f),
           size: geoArea(f),
+          bounds: geoBounds(f),
         },
       ];
     })
@@ -196,6 +215,26 @@ type View = {
   zoom: number;
 };
 
+/** Fills and strokes GeoJSON on a canvas, projected with p. */
+function pen(g: CanvasRenderingContext2D, p: GeoProjection) {
+  const path = geoPath(p, g);
+  return {
+    fill: (o: GeoPermissibleObjects, colour: string) => {
+      g.beginPath();
+      path(o);
+      g.fillStyle = colour;
+      g.fill();
+    },
+    stroke: (o: GeoPermissibleObjects, colour: string, width: number) => {
+      g.beginPath();
+      path(o);
+      g.strokeStyle = colour;
+      g.lineWidth = width;
+      g.stroke();
+    },
+  };
+}
+
 /** The map's projection for a view and size. */
 function projection(
   flat: boolean,
@@ -261,7 +300,7 @@ export default function Globe({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   // Bumped as map files arrive, to draw them.
-  const [, setFiles] = useState(0);
+  const [files, setFiles] = useState(0);
   const arrived = () => setFiles((n) => n + 1);
   const view = useRef<View | null>(null);
   // Opens on the visitors: on the country with most of them, a little
@@ -278,9 +317,21 @@ export default function Globe({
   // The countries drawn by their regions this frame, for the pointer.
   const drawnRegions = useRef(new Set<string>());
   const queued = useRef(0);
-  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(
+  // The land as last drawn, and what it was drawn for.
+  const land = useRef<{ key: unknown[]; layer: HTMLCanvasElement } | null>(
     null,
   );
+  // The tooltip, moved with the pointer without rendering.
+  const tipEl = useRef<HTMLDivElement>(null);
+  const setTip = (t: { x: number; y: number; text: string } | null) => {
+    const el = tipEl.current;
+    if (!el) return;
+    el.hidden = !t;
+    if (!t) return;
+    el.textContent = t.text;
+    el.style.left = `${t.x + 12}px`;
+    el.style.top = `${t.y + 12}px`;
+  };
 
   useMountEffect(() => {
     load("world-110m", world110, (t) => areas(t, "countries", false), arrived);
@@ -336,30 +387,8 @@ export default function Globe({
       el.width = Math.round(w * dpr);
       el.height = Math.round(h * dpr);
     }
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, w, h);
     const p = projection(flat, v, w, h);
-    const path = geoPath(p, g);
-    const fill = (o: GeoPermissibleObjects, colour: string) => {
-      g.beginPath();
-      path(o);
-      g.fillStyle = colour;
-      g.fill();
-    };
-    const stroke = (
-      o: GeoPermissibleObjects,
-      colour: string,
-      width: number,
-    ) => {
-      g.beginPath();
-      path(o);
-      g.strokeStyle = colour;
-      g.lineWidth = width;
-      g.stroke();
-    };
-    fill({ type: "Sphere" }, C.sea);
-    if (!flat) stroke({ type: "Sphere" }, C.rim, 1.2);
-    stroke(geoGraticule10(), C.grid, 0.6);
+    const { fill, stroke } = pen(g, p);
 
     // The middle of the globe, and whether a point faces the viewer.
     const middle: [number, number] = [v.centre[0], v.centre[1]];
@@ -402,35 +431,90 @@ export default function Globe({
     for (const [cc, rs] of detailed) {
       const m = regionCounts(cc, rs);
       for (const [code, n] of m) regionVisitors.set(code, n);
-      mostRegion.set(cc, Math.max(1, ...m.values()));
+      mostRegion.set(cc, Math.max(0, ...m.values()));
     }
 
-    for (const a of world) {
-      if (!facing(a.centre, 2.2) && a.size < 0.5) continue;
-      let colour = C.land;
+    // A country is shaded by its regions once they are drawn, unless none
+    // of its visitors could be put in one: then it keeps its own shade.
+    const byRegions = (cc: string) => (mostRegion.get(cc) ?? 0) > 0;
+    const countryColour = (a: Area) => {
       const n = byCountry.get(a.code);
-      if (mode === "areas" && n && !detailed.has(a.code)) {
-        colour = shade(n / mostCountry);
+      return mode === "areas" && n && !byRegions(a.code)
+        ? shade(n / mostCountry)
+        : C.land;
+    };
+    const regionColour = (r: Area) => {
+      const n = regionVisitors.get(r.code);
+      return mode === "areas" && n
+        ? shade(n / (mostRegion.get(r.country) ?? 1))
+        : null;
+    };
+
+    // The land, drawn again only when what it shows changed.
+    const key = [
+      w,
+      h,
+      dpr,
+      flat,
+      mode,
+      ...v.centre,
+      v.zoom,
+      countries,
+      places,
+      files,
+    ];
+    let drawnLand = land.current;
+    if (!drawnLand || key.some((k, i) => k !== drawnLand?.key[i])) {
+      const layer = drawnLand?.layer ?? document.createElement("canvas");
+      layer.width = el.width;
+      layer.height = el.height;
+      const lg = layer.getContext("2d");
+      if (!lg) return;
+      lg.setTransform(dpr, 0, 0, dpr, 0, 0);
+      lg.clearRect(0, 0, w, h);
+      const l = pen(lg, p);
+      l.fill({ type: "Sphere" }, C.sea);
+      if (!flat) l.stroke({ type: "Sphere" }, C.rim, 1.2);
+      l.stroke(geoGraticule10(), C.grid, 0.6);
+      for (const a of world) {
+        if (!facing(a.centre, 2.2) && a.size < 0.5) continue;
+        l.fill(a.shape, countryColour(a));
       }
-      if (hover?.kind === "country" && hover.code === a.code) {
-        colour = mode === "areas" && n ? C.on : C.hover;
-      }
-      fill(a.shape, colour);
-    }
-    for (const [cc, rs] of detailed) {
-      for (const r of rs) {
-        let colour = C.land;
-        const n = regionVisitors.get(r.code);
-        if (mode === "areas" && n)
-          colour = shade(n / (mostRegion.get(cc) ?? 1));
-        if (hover?.kind === "region" && hover.code === r.code) {
-          colour = mode === "areas" && n ? C.on : C.hover;
+      for (const rs of detailed.values()) {
+        for (const r of rs) {
+          const colour = regionColour(r);
+          if (colour) l.fill(r.shape, colour);
+          l.stroke(r.shape, C.region, 0.7);
         }
-        fill(r.shape, colour);
+      }
+      for (const a of world) l.stroke(a.shape, C.border, detail ? 1.1 : 0.7);
+      drawnLand = land.current = { key, layer };
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, el.width, el.height);
+    g.drawImage(drawnLand.layer, 0, 0);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // The highlighted country or region, over the land.
+    if (hover?.kind === "country") {
+      const a = world.find((a) => a.code === hover.code);
+      if (a) {
+        const n = byCountry.get(a.code);
+        fill(a.shape, mode === "areas" && n ? C.on : C.hover);
+        for (const r of detailed.get(a.code) ?? []) {
+          stroke(r.shape, C.region, 0.7);
+        }
+        stroke(a.shape, C.border, detail ? 1.1 : 0.7);
+      }
+    } else if (hover?.kind === "region") {
+      const r = detailed
+        .get(hover.code.slice(0, 2))
+        ?.find((r) => r.code === hover.code);
+      if (r) {
+        fill(r.shape, mode === "areas" && regionColour(r) ? C.on : C.hover);
         stroke(r.shape, C.region, 0.7);
       }
     }
-    for (const a of world) stroke(a.shape, C.border, detail ? 1.1 : 0.7);
 
     const boxes: [number, number, number, number][] = [];
     const free = (b: [number, number, number, number]) => {
@@ -669,10 +753,10 @@ export default function Globe({
     if (!ll) return null;
     const world =
       (current().zoom >= 1.8 && got("world-50m")) || got("world-110m") || [];
-    const c = world.find((a) => a.code && geoContains(a.shape, ll));
+    const c = world.find((a) => a.code && contains(a, ll));
     if (!c) return null;
     const r = drawnRegions.current.has(c.code)
-      ? got(`regions/${c.code}`)?.find((a) => geoContains(a.shape, ll))
+      ? got(`regions/${c.code}`)?.find((a) => contains(a, ll))
       : undefined;
     return r
       ? { kind: "region", code: r.code }
@@ -826,14 +910,11 @@ export default function Globe({
           }
         }}
       />
-      {tip && (
-        <div
-          className="pointer-events-none absolute z-10 rounded-ctl border border-line bg-page/90 px-2 py-1 text-xs whitespace-nowrap"
-          style={{ left: tip.x + 12, top: tip.y + 12 }}
-        >
-          {tip.text}
-        </div>
-      )}
+      <div
+        ref={tipEl}
+        hidden
+        className="pointer-events-none absolute z-10 rounded-ctl border border-line bg-page/90 px-2 py-1 text-xs whitespace-nowrap"
+      />
       <div className="absolute top-14 left-4 z-[2] flex flex-col items-center gap-1">
         <ZoomButton
           label="Zoom in"
@@ -868,7 +949,7 @@ function regionOf(rs: Area[], pl: Place): Area | undefined {
   if (among.length === 1) return among[0];
   const ll: [number, number] = [pl.lon, pl.lat];
   return (
-    among.find((r) => geoContains(r.shape, ll)) ??
+    among.find((r) => contains(r, ll)) ??
     among.reduce<Area | undefined>(
       (best, r) =>
         !best || geoDistance(r.centre, ll) < geoDistance(best.centre, ll)
@@ -890,7 +971,7 @@ function inView(
   const q = p(ll);
   if (q && q[0] >= 0 && q[0] <= w && q[1] >= 0 && q[1] <= h) return true;
   const mid = p.invert?.([w / 2, h / 2]);
-  return !!mid && geoContains(a.shape, mid);
+  return !!mid && contains(a, mid);
 }
 
 const visitors = (n: number) =>

@@ -122,7 +122,7 @@ export function GlobeView({
   filters: Filter[];
   onPick: (dimension: string, row: AnalyticsRow) => void;
 }) {
-  const [mode, setMode] = useState<MapMode>("servers");
+  const [mode, setMode] = useState<MapMode>("visitors");
   const [flat, setFlat] = useState(false);
   const [hover, setHover] = useState<Spot | null>(null);
   const countries = useBreakdown(
@@ -191,9 +191,9 @@ export function GlobeView({
           <fieldset className="seg" aria-label="Show">
             {(
               [
-                ["servers", "Servers"],
                 ["visitors", "Visitors"],
                 ["areas", "Areas"],
+                ["servers", "Servers"],
               ] as const
             ).map(([m, label]) => (
               <button
