@@ -182,8 +182,11 @@ func needsIntegration(t *testing.T, rel string, src []byte) bool {
 
 // TestEveryActionIsPinned fails for a workflow step that uses an action by
 // tag or branch: a tag can be moved to other code, a commit SHA can't.
-// It also keeps caches out of release jobs, which build from clean
-// downloads so a poisoned cache can't reach a signed release.
+// It also keeps caches out of release.yml, which builds from clean
+// downloads so a poisoned cache can't reach a signed release: no
+// actions/cache, no local action (ours put Go's caches on the runner
+// host), setup-go with `cache: false` and no `cache:` input set to
+// anything else. What a `run:` script does there is left to review.
 func TestEveryActionIsPinned(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(repoRoot, ".github", "workflows", "*.y*ml"))
 	if err != nil || len(files) == 0 {
@@ -204,36 +207,40 @@ func TestEveryActionIsPinned(t *testing.T) {
 				continue
 			}
 			m[1] = strings.Trim(m[1], `"'`)
-			if strings.HasPrefix(m[1], "./") {
-				continue
-			}
-			if !pinned.MatchString(m[1]) {
+			local := strings.HasPrefix(m[1], "./")
+			if !local && !pinned.MatchString(m[1]) {
 				t.Errorf("%s:%d: pin %s to a full commit SHA, with the tag in a comment (uses: owner/action@<sha> # v1.2.3)", name, i+1, m[1])
 			}
 			if name != "release.yml" {
 				continue
 			}
+			if local {
+				t.Errorf("release.yml:%d: release jobs use no local actions (ours cache on the runner host); use the pinned action itself", i+1)
+			}
+			if c := stepCache(lines[i+1:]); c != "" && c != "false" {
+				t.Errorf("release.yml:%d: release jobs use no caches; drop `cache: %s`", i+1, c)
+			}
 			if strings.Contains(m[1], "actions/cache") {
 				t.Errorf("release.yml:%d: release jobs use no caches; download clean instead", i+1)
 			}
-			if strings.Contains(m[1], "actions/setup-go") && !setsCacheOff(lines[i+1:]) {
+			if !local && strings.Contains(m[1], "actions/setup-go") && stepCache(lines[i+1:]) != "false" {
 				t.Errorf("release.yml:%d: setup-go caches by default; give it `cache: false`", i+1)
 			}
 		}
 	}
 }
 
-// setsCacheOff reports whether the step starting after a uses: line sets
-// cache: false before the next step.
-func setsCacheOff(rest []string) bool {
+// stepCache is the cache: input of the step starting after a uses:
+// line, or "" when it sets none.
+func stepCache(rest []string) string {
 	for _, l := range rest {
 		s := strings.TrimSpace(l)
 		if strings.HasPrefix(s, "- ") {
-			return false
+			return ""
 		}
-		if s == "cache: false" {
-			return true
+		if v, ok := strings.CutPrefix(s, "cache:"); ok {
+			return strings.Trim(strings.TrimSpace(v), `"'`)
 		}
 	}
-	return false
+	return ""
 }

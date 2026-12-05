@@ -169,12 +169,16 @@ func partialIndexes(t *testing.T, path string) map[string]bool {
 // punctuation and spaces.
 var sqlToken = regexp.MustCompile(`\w+|,`)
 
+// sqlComment matches a block or line comment, whose punctuation isn't
+// the query's.
+var sqlComment = regexp.MustCompile(`(?s)/\*.*?\*/|--[^\n]*`)
+
 // tableAliases maps each alias a query declares (`FROM table alias`,
 // `JOIN table AS alias`, `FROM a x, b y`) to its table, since a plan
 // names a table by its alias.
 func tableAliases(sql string) map[string]string {
 	out := map[string]string{}
-	toks := sqlToken.FindAllString(sql, -1)
+	toks := sqlToken.FindAllString(sqlComment.ReplaceAllString(sql, " "), -1)
 	keyword := func(tok string) bool {
 		switch strings.ToUpper(tok) {
 		case "WHERE", "ON", "JOIN", "LEFT", "INNER", "GROUP", "ORDER", "LIMIT", "USING", "SET", "VALUES", "CROSS",
