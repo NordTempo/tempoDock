@@ -265,6 +265,10 @@ func (c *Core) siteMovedSince(ctx context.Context, site int64, from time.Time) (
 	return moved, err
 }
 
+// maxUnixMs is the last millisecond of year 9999, the latest bound a
+// range may have.
+const maxUnixMs = 253402300799999
+
 // calendarSpan is the longest range SiteCalendar marks: the picker's two
 // months, with room.
 const calendarSpan = 100 * 24 * time.Hour
@@ -279,7 +283,9 @@ func (c *Core) SiteCalendar(ctx context.Context, a Actor, project, name string, 
 	if err != nil {
 		return apitypes.SiteCalendar{}, err
 	}
-	if to <= from || to-from > calendarSpan.Milliseconds() {
+	// Bounds before 1970 or past year 9999 are refused before subtracting:
+	// far apart, the difference would overflow.
+	if from < 0 || to > maxUnixMs || to <= from || to-from > calendarSpan.Milliseconds() {
 		return apitypes.SiteCalendar{}, invalid("the calendar's range must be from before to, at most %d days", int(calendarSpan.Hours()/24))
 	}
 	out := apitypes.SiteCalendar{Releases: []apitypes.CalendarRelease{}, Outages: []apitypes.SiteOutage{}, Latest: []apitypes.CalendarRelease{}}

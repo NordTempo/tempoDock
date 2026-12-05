@@ -9,11 +9,15 @@ const DAY = 86_400_000;
 /** Midnight starting t's day, in the browser's time zone. */
 export const dayStart = (t: number) => new Date(t).setHours(0, 0, 0, 0);
 
-/** Midnight starting the day after t's. */
-export const nextDay = (t: number) => {
+/** Midnight starting the day n days after t's (before, for a negative n):
+ * by the calendar, as a day around a clock change isn't 24 hours. */
+export const dayAfter = (t: number, n: number) => {
   const d = new Date(t);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime();
 };
+
+/** Midnight starting the day after t's. */
+export const nextDay = (t: number) => dayAfter(t, 1);
 
 /** A range of its own: from..to, or from.. to run until now. */
 export const custom = (from: number, to?: number): CustomRange =>
@@ -33,7 +37,7 @@ export function resolveRange(r: PickedRange, created: string): StatsRange {
     case "today":
       return custom(today);
     case "yesterday":
-      return custom(today - DAY, today);
+      return custom(dayAfter(today, -1), today);
     case "month":
       return custom(new Date(y, m, 1).getTime());
     case "lastmonth":

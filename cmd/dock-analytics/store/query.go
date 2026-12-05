@@ -395,6 +395,7 @@ func (s *Store) Dashboard(ctx context.Context, q analytics.DashboardQuery) (anal
 	if d.Overview, err = s.Overview(ctx, q.Query); err != nil {
 		return d, err
 	}
+	d.Compare = q.Compare
 	if prev, ok := q.Previous(); ok {
 		if d.Previous, err = s.Overview(ctx, prev); err != nil {
 			return d, err

@@ -9,7 +9,7 @@ import {
   type StatsRange,
   siteCalendarQuery,
 } from "./data";
-import { bounds, custom, dayStart, length, nextDay } from "./ranges";
+import { bounds, custom, dayAfter, dayStart, length, nextDay } from "./ranges";
 
 // The site's date picker (Saile's pick: A): ‹ the range › in the bar, the
 // arrows stepping by its length. It opens on named ranges with their
@@ -215,15 +215,20 @@ function Panel({
     const t = Date.parse(outage.from);
     releases.push([
       `Around the outage, ${date(t)}`,
-      custom(dayStart(t) - DAY, nextDay(t) + DAY),
+      custom(dayAfter(t, -1), dayAfter(t, 2)),
     ]);
   }
   const last = pick.last ?? pick.first;
+  // Days not touched keep the range as it is: a comparison changed alone
+  // leaves "Last 24 hours" running until now.
+  const [touched, setTouched] = useState(false);
   const apply = () => {
+    if (!touched) return pickRange(value);
     const end = nextDay(last);
     pickRange(end > Date.now() ? custom(pick.first) : custom(pick.first, end));
   };
-  const onDay = (t: number) =>
+  const onDay = (t: number) => {
+    setTouched(true);
     setPick(
       pick.last !== null
         ? { first: t, last: null }
@@ -231,6 +236,7 @@ function Panel({
           ? { first: t, last: pick.first }
           : { first: pick.first, last: t },
     );
+  };
   const marks = { releases: cal?.releases ?? [], outages: cal?.outages ?? [] };
   return (
     <div className="grid text-sm sm:grid-cols-[180px_auto]">

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -68,4 +69,43 @@ func diffCalls(before, after map[string]int) map[string]int {
 		}
 	}
 	return out
+}
+
+// A comparison with a year before reads that year's visitors; a store
+// from before Compare answers with the range before, so the year is read
+// on its own.
+func TestSiteStatsCompareYear(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
+	h.deploy(web, "nginx:1")
+	h.domain(web, "shop.example.com")
+	if _, err := h.c.EnableServiceAnalytics(h.ctx, testSystem, web); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := analyticsRoute(h, "shop.example.com")
+	var siteID, svcID int64
+	_, _ = fmt.Sscanf(r.Tag, "%d.%d", &siteID, &svcID)
+	view := func(at time.Time, visitor int) {
+		h.rt.AppendSpool(fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"k":1,"p":"/","v":%d}`, at.UnixMilli(), siteID, svcID, visitor))
+	}
+	t0 := now()
+	view(t0.Add(-time.Minute), 1)
+	view(t0.Add(-25*time.Hour), 4)                // the range before
+	view(t0.AddDate(-1, 0, 0).Add(-time.Hour), 2) // a year ago
+	view(t0.AddDate(-1, 0, 0).Add(-2*time.Hour), 3)
+	q := StatsQuery{Range: "24h", Compare: "year"}
+	var st apitypes.SiteStats
+	eventually(t, "a year before to count two visitors", func() bool {
+		var err error
+		st, err = h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", q)
+		return err == nil && st.Overview.Visitors == 1 && st.Previous.Visitors == 2
+	})
+	h.rt.AnalyticsStore().SetCompareless(true)
+	if old, err := h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", q); err != nil || old.Previous.Visitors != 2 {
+		t.Errorf("from a store without Compare: previous %+v, %v; want the year's two visitors", old.Previous, err)
+	}
+	q.Compare = "none"
+	if none, err := h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", q); err != nil || none.Previous.Visitors != 0 {
+		t.Errorf("no comparison from a store without Compare: previous %+v, %v; want none", none.Previous, err)
+	}
 }

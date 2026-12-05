@@ -162,8 +162,10 @@ func (q DashboardQuery) Previous() (Query, bool) {
 	case CompareNone:
 		return prev, false
 	case CompareYear:
+		// As long as the range: shifting each end apart could fold a
+		// range around 29 February to nothing.
 		prev.From = time.UnixMilli(q.From).AddDate(-1, 0, 0).UnixMilli()
-		prev.To = time.UnixMilli(q.To).AddDate(-1, 0, 0).UnixMilli()
+		prev.To = prev.From + (q.To - q.From)
 	default:
 		prev.From, prev.To = q.From-(q.To-q.From), q.From
 	}
@@ -174,7 +176,11 @@ func (q DashboardQuery) Previous() (Query, bool) {
 type Dashboard struct {
 	Overview Overview `json:"overview"`
 	Previous Overview `json:"previous"`
-	Series   []Point  `json:"series"`
+	// Compare is what Previous was compared with, as the query asked; a
+	// store older than DashboardQuery.Compare leaves it out and compares
+	// with the range before.
+	Compare Compare `json:"compare,omitempty"`
+	Series  []Point `json:"series"`
 	// Breakdowns has the rows of each of the query's dimensions.
 	Breakdowns map[Dimension][]Row `json:"breakdowns"`
 }

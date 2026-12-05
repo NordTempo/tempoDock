@@ -44,6 +44,9 @@ type Store struct {
 	down bool
 	// old makes DashboardPath answer 404, as a store from before it.
 	old bool
+	// compareless makes DashboardPath ignore Compare, as a store from
+	// before it: the range before, and no Compare in the answer.
+	compareless bool
 	// calls counts the requests to each path.
 	calls map[string]int
 }
@@ -64,6 +67,14 @@ func (s *Store) Events() []analytics.Event {
 func (s *Store) SetDown(down bool) {
 	s.mu.Lock()
 	s.down = down
+	s.mu.Unlock()
+}
+
+// SetCompareless makes DashboardPath ignore the query's Compare, as a
+// store from before it (true), or follow it again.
+func (s *Store) SetCompareless(on bool) {
+	s.mu.Lock()
+	s.compareless = on
 	s.mu.Unlock()
 }
 
@@ -135,7 +146,12 @@ func (s *Store) Handler() http.Handler {
 			http.Error(w, "bad query", http.StatusBadRequest)
 			return
 		}
-		d := analytics.Dashboard{Overview: s.overview(q.Query),
+		s.mu.Lock()
+		if s.compareless {
+			q.Compare = analytics.ComparePrevious
+		}
+		s.mu.Unlock()
+		d := analytics.Dashboard{Overview: s.overview(q.Query), Compare: q.Compare,
 			Series: s.series(analytics.SeriesQuery{Query: q.Query, Bucket: q.Bucket}), Breakdowns: map[analytics.Dimension][]analytics.Row{}}
 		if prev, ok := q.Previous(); ok {
 			d.Previous = s.overview(prev)
