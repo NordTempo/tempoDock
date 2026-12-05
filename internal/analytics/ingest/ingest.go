@@ -418,7 +418,8 @@ func (in *Ingest) event(r *http.Request, body []byte, e *analytics.Event) (keep,
 	t := in.now()
 	ip := r.Header.Get(ClientIPHeader)
 	reason, bot, signs := in.botCheck(r.Header, ua, agent, &b, u, t)
-	if reason == 0 && e.Kind == analytics.KindPageview && in.limits.burst(t, ip) {
+	// A crawler's other beacons go with its page loads, uncounted.
+	if reason == 0 && in.limits.burst(t, ip, e.Kind == analytics.KindPageview) {
 		reason = analytics.BotRate
 	}
 	if reason != 0 {

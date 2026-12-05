@@ -44,9 +44,10 @@ const (
 	// every few seconds at most; 120 leaves room for a busy office's NAT.
 	pagesPerMinute = 120
 
-	// ipSlots is the size of the address table: 32 KB. Addresses that
-	// hash to the same slot share one limit, which at these limits only
-	// matters to a flood.
+	// ipSlots is the size of the address table: 40 KB. Addresses that
+	// hash to the same slot share one per-second limit, which at these
+	// limits only matters to a flood; page loads a minute are counted for
+	// one address a slot (ipUse.tag), so a crawler never marks another.
 	ipSlots = 2048
 	// maxSites caps the sites the limiter keeps an entry for; past it
 	// they are all forgotten. Sites come from Caddy's routing table, so a
@@ -66,12 +67,15 @@ type limiter struct {
 }
 
 // ipUse counts what the addresses of one slot had kept in a second, and
-// their page loads in a minute.
+// the page loads in a minute of the one address tag names.
 type ipUse struct {
 	second          uint32
 	events, replays uint16
 	minute          uint32
-	pages           uint32
+	// tag is the address whose pages are counted: an IPv4 address whole,
+	// a fold of an IPv6 /64.
+	tag   uint32
+	pages uint32
 }
 
 // siteUse counts the bytes of a site's events and replay chunks kept in
@@ -119,11 +123,15 @@ func (l *limiter) allow(t time.Time, replay bool, site int64, ip string, n int64
 	return true
 }
 
-// burst counts a page load from ip in the minute t is in and reports
-// whether the address has loaded more than pagesPerMinute pages in it,
-// as only a crawler does. A window starts lazily, as allow's do.
-func (l *limiter) burst(t time.Time, ip string) bool {
+// burst reports whether ip has loaded more than pagesPerMinute pages in
+// the minute t is in, as only a crawler does; page counts a page load
+// first, and without it the answer is for the address's other beacons.
+// A window starts lazily, as allow's do. Another address in the slot
+// starts the count over for itself: two addresses never add up, and a
+// crawler sharing a slot is missed rather than a person marked.
+func (l *limiter) burst(t time.Time, ip string, page bool) bool {
 	key := addrKey(ip)
+	tag := uint32(key ^ key>>32)
 	minute := uint32(t.Unix() / 60)
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -131,10 +139,15 @@ func (l *limiter) burst(t time.Time, ip string) bool {
 		l.seed = rand.Uint64() | 1
 	}
 	u := &l.ips[slot(key, l.seed)]
-	if u.minute != minute {
-		u.minute, u.pages = minute, 0
+	if u.minute != minute || u.tag != tag {
+		if !page {
+			return false
+		}
+		u.minute, u.tag, u.pages = minute, tag, 0
 	}
-	u.pages++
+	if page {
+		u.pages++
+	}
 	return u.pages > pagesPerMinute
 }
 

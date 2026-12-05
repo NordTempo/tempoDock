@@ -42,8 +42,10 @@ window 2, an 800x600 screen 3, 1024x768 2, a screen under 200 or over
 than 15 releases behind the current one 2, Chrome without `window.chrome`
 2, a desktop browser listing no plugins 1). No single weak sign reaches
 5. A kept event carries its score as `Signs`. One address loading more
-than 120 pages a minute is left out as `rate`; the counter shares the
-ingest's per-address table, so it costs no memory of its own.
+than 120 pages a minute is left out as `rate`, and so are its other
+beacons that minute, uncounted. Each slot of the ingest's address table
+counts one address's page loads (another address in the slot starts
+over, so two never add up to a burst); the table grows from 16 to 40 KB.
 
 **The store adds the network.** It downloads DB-IP's IP to ASN Lite (CC
 BY 4.0) next to the city database each month and looks up each event's

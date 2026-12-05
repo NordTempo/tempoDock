@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -100,8 +101,9 @@ func TestChromeAt(t *testing.T) {
 // minute as a crawler's, and starts over the next minute.
 func TestBurst(t *testing.T) {
 	in, sp := newIngest(t)
-	load := func(ip string) {
-		r := httptest.NewRequest(http.MethodPost, EventPath, strings.NewReader(`{"k":1,"u":"https://shop.example.com/","w":1512,"h":982}`))
+	in.limits.seed = 1 // the addresses below get slots of their own
+	send := func(body, ip string) {
+		r := httptest.NewRequest(http.MethodPost, EventPath, strings.NewReader(body))
 		r.Host = "shop.example.com"
 		r.Header.Set(TagHeader, "3.40.981")
 		r.Header.Set(ClientIPHeader, ip)
@@ -109,24 +111,66 @@ func TestBurst(t *testing.T) {
 		browserHeaders(r.Header)
 		in.ServeHTTP(httptest.NewRecorder(), r)
 	}
+	load := func(ip string) { send(`{"k":1,"u":"https://shop.example.com/","w":1512,"h":982}`, ip) }
+	track := func(ip string) { send(`{"k":2,"n":"signup","u":"https://shop.example.com/","w":1512,"h":982}`, ip) }
 	// Spread over the minute, under the per-second limit.
 	for i := range pagesPerMinute + 1 {
 		in.Now = func() time.Time { return now.Add(time.Duration(i) * 400 * time.Millisecond) }
 		load("203.0.113.77")
 	}
 	load("198.51.100.4")
+	// The crawler's custom event goes with its page loads, uncounted; a
+	// person's is kept.
+	track("203.0.113.77")
+	track("198.51.100.4")
 	in.Now = func() time.Time { return now.Add(time.Minute) }
 	load("203.0.113.77")
-	var visits, rate int
+	var visits, rate, tracked int
 	for _, e := range spooled(t, sp) {
 		switch {
+		case e.Kind == analytics.KindEvent:
+			tracked++
 		case e.Kind == analytics.KindPageview:
 			visits++
 		case e.Kind == analytics.KindBot && e.Reason == analytics.BotRate:
 			rate++
 		}
 	}
-	if visits != pagesPerMinute+2 || rate != 1 {
-		t.Errorf("%d page views and %d bursts, want %d and 1", visits, rate, pagesPerMinute+2)
+	if visits != pagesPerMinute+2 || rate != 1 || tracked != 1 {
+		t.Errorf("%d page views, %d bursts and %d custom events, want %d, 1 and 1", visits, rate, tracked, pagesPerMinute+2)
+	}
+}
+
+// Two addresses in one slot of the table never add up to a burst: the
+// slot counts one address's page loads at a time.
+func TestBurstPerAddress(t *testing.T) {
+	var l limiter
+	l.seed = 1
+	a := "10.0.0.22"
+	b := ""
+	for i := range 1 << 16 {
+		ip := fmt.Sprintf("10.1.%d.%d", i>>8, i&255)
+		if slot(addrKey(ip), 1) == slot(addrKey(a), 1) {
+			b = ip
+			break
+		}
+	}
+	if b == "" {
+		t.Fatal("no address shares 10.0.0.22's slot")
+	}
+	for i := range pagesPerMinute {
+		ip := a
+		if i%2 == 1 {
+			ip = b
+		}
+		if l.burst(now, ip, true) {
+			t.Fatalf("page %d from %s: a burst, though neither address loaded %d", i, ip, pagesPerMinute)
+		}
+	}
+	for range pagesPerMinute {
+		l.burst(now, a, true)
+	}
+	if !l.burst(now, a, true) || !l.burst(now, a, false) || l.burst(now, b, false) {
+		t.Fatal("an address past the limit in its own slot is a burst, and only it")
 	}
 }
