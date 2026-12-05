@@ -101,8 +101,9 @@ export const siteStatsQuery = (
           },
         }),
       ),
-    // Changing the range or a filter keeps the old numbers up meanwhile.
-    placeholderData: keepPreviousData,
+    // Changing the range or a filter keeps the old numbers up meanwhile;
+    // changing the comparison doesn't, as they'd show under its new label.
+    placeholderData: (prev, q) => (q?.queryKey[6] === cmp ? prev : undefined),
   });
 
 /**

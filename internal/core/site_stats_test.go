@@ -90,9 +90,12 @@ func TestSiteStatsCompareYear(t *testing.T) {
 	}
 	t0 := now()
 	view(t0.Add(-time.Minute), 1)
-	view(t0.Add(-25*time.Hour), 4)                // the range before
-	view(t0.AddDate(-1, 0, 0).Add(-time.Hour), 2) // a year ago
-	view(t0.AddDate(-1, 0, 0).Add(-2*time.Hour), 3)
+	view(t0.Add(-25*time.Hour), 4) // the range before
+	// A year before the range's start, as the store shifts it (around 29
+	// February the end isn't a year before the end).
+	year := t0.Add(-24*time.Hour).AddDate(-1, 0, 0)
+	view(year.Add(time.Hour), 2)
+	view(year.Add(2*time.Hour), 3)
 	q := StatsQuery{Range: "24h", Compare: "year"}
 	var st apitypes.SiteStats
 	eventually(t, "a year before to count two visitors", func() bool {
