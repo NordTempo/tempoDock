@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -134,8 +135,8 @@ func TestIntegrationTestsAreTagged(t *testing.T) {
 }
 
 // needsIntegration reports whether a file's build constraint leaves it
-// out of every platform's build without the integration tag, and in at
-// least one platform's with it.
+// out of the build without the integration tag whatever the other tags
+// are (platform, cgo, ...), and in it with the tag for some of them.
 func needsIntegration(t *testing.T, rel string, src []byte) bool {
 	var expr constraint.Expr
 	for _, line := range strings.Split(string(src), "\n") {
@@ -154,27 +155,27 @@ func needsIntegration(t *testing.T, rel string, src []byte) bool {
 	if expr == nil {
 		return false
 	}
-	withTag := false
-	for _, goos := range []string{"linux", "darwin", "windows", "freebsd"} {
-		for _, goarch := range []string{"amd64", "arm64"} {
-			builds := func(integration bool) bool {
-				return expr.Eval(func(tag string) bool {
-					switch tag {
-					case "integration":
-						return integration
-					case goos, goarch:
-						return true
-					case "unix":
-						return goos != "windows"
-					}
-					return false
-				})
-			}
-			if builds(false) {
-				return false
-			}
-			withTag = withTag || builds(true)
+	var others []string
+	expr.Eval(func(tag string) bool {
+		if tag != "integration" && !slices.Contains(others, tag) {
+			others = append(others, tag)
 		}
+		return false
+	})
+	withTag := false
+	for set := range 1 << len(others) {
+		builds := func(integration bool) bool {
+			return expr.Eval(func(tag string) bool {
+				if tag == "integration" {
+					return integration
+				}
+				return set&(1<<slices.Index(others, tag)) != 0
+			})
+		}
+		if builds(false) {
+			return false
+		}
+		withTag = withTag || builds(true)
 	}
 	return withTag
 }
