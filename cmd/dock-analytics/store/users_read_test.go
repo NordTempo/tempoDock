@@ -22,8 +22,10 @@ func TestUsersAndRetention(t *testing.T) {
 		e.Person = person
 		return e
 	}
+	early := seen(b, -3*day, "/")
+	early.Channel = "search"
 	write(t, s, "server-1", 1,
-		seen(b, -3*day, "/"),
+		early,
 		seen(a, 0, "/"), seen(a, 0, "/pricing"),
 		seen(a, day, "/"), seen(b, day, "/"), seen(c, day, "/"),
 		seen(a, 7*day, "/"),
@@ -38,9 +40,16 @@ func TestUsersAndRetention(t *testing.T) {
 	if u := users[0]; u.ID != "800000000000000a" || u.Sessions != 3 || u.Pageviews != 4 || u.FirstSeen != day0.Add(time.Hour).UnixMilli() {
 		t.Errorf("first user %+v, want a with 3 sessions and 4 page views, first seen on day 0", u)
 	}
-	if i := slices.IndexFunc(users, func(u analytics.User) bool { return u.ID == "000000000000000b" }); i < 0 ||
-		users[i].FirstSeen != day0.Add(-3*day+time.Hour).UnixMilli() {
-		t.Errorf("users %+v, want b first seen 3 days before the range", users)
+	// b came from search before the range and directly in it: first seen
+	// and its channel are the search visit's, filtered or not.
+	home := q
+	home.Filters = []analytics.Filter{{Dimension: analytics.DimPage, Op: analytics.OpIs, Value: "/"}}
+	for _, query := range []analytics.Query{q, home} {
+		got, err := s.Users(ctx, analytics.UsersQuery{Query: query})
+		i := slices.IndexFunc(got, func(u analytics.User) bool { return u.ID == "000000000000000b" })
+		if err != nil || i < 0 || got[i].FirstSeen != day0.Add(-3*day+time.Hour).UnixMilli() || got[i].Channel != "search" {
+			t.Errorf("users %+v (%v) with %v, want b first seen 3 days before the range, from search", got, err, query.Filters)
+		}
 	}
 	if daily, err := s.Users(ctx, analytics.UsersQuery{Query: q, Daily: true}); err != nil || len(daily) != 5 {
 		t.Errorf("daily users %+v (%v), want 5 daily visitors", daily, err)
