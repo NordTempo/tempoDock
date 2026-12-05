@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
@@ -231,6 +232,34 @@ func TestUpdateHoldsChanges(t *testing.T) {
 	p.c.UpdateFinished(p.ctx)
 	if err := p.c.UpdateHold(); err != nil {
 		t.Errorf("held after the update failed: %v", err)
+	}
+}
+
+// A change admitted before the hold that outlasts drainWait stops the
+// update before the updater is asked: its backup could miss the change.
+func TestUpdateStopsForUnfinishedChanges(t *testing.T) {
+	p, _ := updatePool(t)
+	p.c.updates.drainWait = time.Millisecond
+	done, err := p.c.BeginChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	if _, err := p.c.StartUpdate(p.ctx, testSystem, apitypes.StartUpdateRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the update to stop", func() bool {
+		st, err := p.c.UpdateStatus(p.ctx, testSystem, false)
+		return err == nil && st.Running == nil && st.Last != nil
+	})
+	if update.Exists(update.Dir(p.opts.Config.DataDir), update.RequestFile) {
+		t.Error("the updater was asked anyway")
+	}
+	if err := p.c.UpdateHold(); err != nil {
+		t.Errorf("still held: %v", err)
+	}
+	if evs := p.platformAudit("platform.update_failed"); len(evs) != 1 || !strings.Contains(evs[0].Summary, "still running") {
+		t.Errorf("platform.update_failed %+v", evs)
 	}
 }
 

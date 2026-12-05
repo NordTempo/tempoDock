@@ -68,6 +68,8 @@ type updates struct {
 	src update.Source
 	// pathUnit is update.PathUnit; tests point it elsewhere.
 	pathUnit string
+	// drainWait is drainWait; tests shorten it.
+	drainWait time.Duration
 
 	// checkMu makes one check at a time; the others wait for it.
 	checkMu sync.Mutex
@@ -99,7 +101,7 @@ func newUpdates(o Options) updates {
 	if src == nil {
 		src = update.NewSource(o.Config.Updates.Source, o.Config.Updates.TokenFile)
 	}
-	return updates{src: src, pathUnit: cmp.Or(o.UpdaterUnit, update.PathUnit), nodes: map[int64]nodeUpdate{}}
+	return updates{src: src, pathUnit: cmp.Or(o.UpdaterUnit, update.PathUnit), drainWait: drainWait, nodes: map[int64]nodeUpdate{}}
 }
 
 // UpdateStatus describes updating Dock: this version, the newer releases
@@ -362,9 +364,9 @@ func (c *Core) updateControlPlane(r update.Request) {
 		case <-c.ctx.Done():
 			return
 		case <-drained:
-		case <-time.After(drainWait):
+		case <-time.After(u.drainWait):
 			// Its backup could miss them: stop here, changing nothing.
-			c.endUpdate(fmt.Errorf("changes started before the update were still running after %s; try again once they are done", drainWait), r)
+			c.endUpdate(fmt.Errorf("changes started before the update were still running after %s; try again once they are done", u.drainWait), r)
 			return
 		}
 	}
