@@ -287,8 +287,10 @@ func TestRequestExpiryWakesWaiter(t *testing.T) {
 	if _, err := h.store.DB.ExecContext(h.ctx, "UPDATE access_requests SET expires_at = ? WHERE id = ?", now().Add(100*time.Millisecond), r.Request); err != nil {
 		t.Fatal(err)
 	}
-	if got := <-h.waitFor(r.Request); got.Status != apitypes.RequestExpired {
-		t.Fatalf("waiter got %s", got.Status)
+	// No waitFor barrier: the request may run out before the waiter is
+	// seen subscribed, and a waiter that reads it expired returns at once.
+	if got, err := h.c.WaitRequest(h.ctx, h.admin, r.Request, 5*time.Second); err != nil || got.Status != apitypes.RequestExpired {
+		t.Fatalf("waiter got %s %v", got.Status, err)
 	}
 	if err := h.c.expireRequests(h.ctx, now()); err != nil {
 		t.Fatal(err)
