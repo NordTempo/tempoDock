@@ -1275,8 +1275,8 @@ func (s *Store) botsOf(q analytics.BotsQuery) analytics.BotsResult {
 
 // visits splits a site's events into sessions as the fake keeps them: a
 // visitor's events with no gap over sessionGap, oldest first in each, its
-// browser errors joined to the session they came after (they don't move
-// its bounds, as in the store). A session's ID is its visitor and start,
+// browser errors joined to the session they came during or up to a gap
+// after (they don't move its bounds, as in the store). A session's ID is its visitor and start,
 // "visitor-start".
 func (s *Store) visits(site int64) [][]analytics.Event {
 	byVisitor := map[uint64][]analytics.Event{}
@@ -1300,13 +1300,17 @@ func (s *Store) visits(site int64) [][]analytics.Event {
 		mine[v] = append(mine[v], len(out))
 		out = append(out, slices.Clone(es[start:]))
 	}
+	ends := make([]int64, len(out)) // each session's last event
+	for i, es := range out {
+		ends[i] = es[len(es)-1].Time
+	}
 	for _, e := range s.errs {
 		if e.Site != site {
 			continue
 		}
 		at := -1
 		for _, i := range mine[e.Visitor] {
-			if out[i][0].Time <= e.Time && (at < 0 || out[i][0].Time > out[at][0].Time) {
+			if out[i][0].Time <= e.Time && e.Time <= ends[i]+sessionGap && (at < 0 || out[i][0].Time > out[at][0].Time) {
 				at = i
 			}
 		}

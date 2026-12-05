@@ -637,8 +637,14 @@ function Hostnames({ project, site }: { project: string; site: Site }) {
 }
 
 /** The CLI command a goal's form stands for. */
-const goalCli = (site: string, name: string, kind: string, match: string) =>
-  `dock analytics goals add ${shellQuote(site)} ${shellQuote(name || "Name")} ${shellQuote(`${kind}:${match || (kind === "page" ? "/path" : "event")}`)}`;
+const goalCli = (
+  project: string,
+  site: string,
+  name: string,
+  kind: string,
+  match: string,
+) =>
+  `dock analytics goals add ${shellQuote(site)} ${shellQuote(name || "Name")} ${shellQuote(`${kind}:${match || (kind === "page" ? "/path" : "event")}`)} -p ${shellQuote(project)}`;
 
 /**
  * The site's goals, with their visitors over 30 days, to remove; and the
@@ -671,7 +677,7 @@ function Goals({
             {canEdit && (
               <Act
                 small
-                cli={`dock analytics goals remove ${site} ${shellQuote(g.name)}`}
+                cli={`dock analytics goals remove ${shellQuote(site)} ${shellQuote(g.name)} -p ${shellQuote(project)}`}
                 disabled={remove.isPending}
                 onClick={() => remove.mutate({ project, site, goal: g.name })}
               >
@@ -750,7 +756,7 @@ function GoalForm({ project, site }: { project: string; site: string }) {
         <Act
           small
           type="submit"
-          cli={goalCli(site, name, kind, match)}
+          cli={goalCli(project, site, name, kind, match)}
           disabled={!name || !match || add.isPending}
         >
           Add goal
