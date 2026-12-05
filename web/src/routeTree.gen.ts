@@ -119,8 +119,10 @@ import { Route as AppOrgAnalyticsProjectSiteFunnelsRouteImport } from './routes/
 import { Route as AppOrgAnalyticsProjectSiteGlobeRouteImport } from './routes/_app.$org.analytics.$project.$site.globe'
 import { Route as AppOrgAnalyticsProjectSiteJourneysRouteImport } from './routes/_app.$org.analytics.$project.$site.journeys'
 import { Route as AppOrgAnalyticsProjectSitePagesRouteImport } from './routes/_app.$org.analytics.$project.$site.pages'
+import { Route as AppOrgAnalyticsProjectSiteRetentionRouteImport } from './routes/_app.$org.analytics.$project.$site.retention'
 import { Route as AppOrgAnalyticsProjectSiteSessionsRouteImport } from './routes/_app.$org.analytics.$project.$site.sessions'
 import { Route as AppOrgAnalyticsProjectSiteSettingsRouteImport } from './routes/_app.$org.analytics.$project.$site.settings'
+import { Route as AppOrgAnalyticsProjectSiteUsersRouteImport } from './routes/_app.$org.analytics.$project.$site.users'
 import { Route as AppOrgAnalyticsProjectSiteVitalsRouteImport } from './routes/_app.$org.analytics.$project.$site.vitals'
 import { Route as AppOrgStatusPageIncidentsIncidentRouteImport } from './routes/_app.$org.status.$page_.incidents.$incident'
 import { Route as AppOrgProjectEnvironmentServiceAnalyticsSplatRouteImport } from './routes/_app.$org.$project.$environment.$service.analytics_.$'
@@ -728,6 +730,12 @@ const AppOrgAnalyticsProjectSitePagesRoute =
     path: '/pages',
     getParentRoute: () => AppOrgAnalyticsProjectSiteRoute,
   } as any)
+const AppOrgAnalyticsProjectSiteRetentionRoute =
+  AppOrgAnalyticsProjectSiteRetentionRouteImport.update({
+    id: '/retention',
+    path: '/retention',
+    getParentRoute: () => AppOrgAnalyticsProjectSiteRoute,
+  } as any)
 const AppOrgAnalyticsProjectSiteSessionsRoute =
   AppOrgAnalyticsProjectSiteSessionsRouteImport.update({
     id: '/sessions',
@@ -738,6 +746,12 @@ const AppOrgAnalyticsProjectSiteSettingsRoute =
   AppOrgAnalyticsProjectSiteSettingsRouteImport.update({
     id: '/settings',
     path: '/settings',
+    getParentRoute: () => AppOrgAnalyticsProjectSiteRoute,
+  } as any)
+const AppOrgAnalyticsProjectSiteUsersRoute =
+  AppOrgAnalyticsProjectSiteUsersRouteImport.update({
+    id: '/users',
+    path: '/users',
     getParentRoute: () => AppOrgAnalyticsProjectSiteRoute,
   } as any)
 const AppOrgAnalyticsProjectSiteVitalsRoute =
@@ -938,8 +952,10 @@ export interface FileRoutesByFullPath {
   '/$org/analytics/$project/$site/globe': typeof AppOrgAnalyticsProjectSiteGlobeRoute
   '/$org/analytics/$project/$site/journeys': typeof AppOrgAnalyticsProjectSiteJourneysRoute
   '/$org/analytics/$project/$site/pages': typeof AppOrgAnalyticsProjectSitePagesRoute
+  '/$org/analytics/$project/$site/retention': typeof AppOrgAnalyticsProjectSiteRetentionRoute
   '/$org/analytics/$project/$site/sessions': typeof AppOrgAnalyticsProjectSiteSessionsRoute
   '/$org/analytics/$project/$site/settings': typeof AppOrgAnalyticsProjectSiteSettingsRoute
+  '/$org/analytics/$project/$site/users': typeof AppOrgAnalyticsProjectSiteUsersRoute
   '/$org/analytics/$project/$site/vitals': typeof AppOrgAnalyticsProjectSiteVitalsRoute
   '/$org/status/$page/incidents/$incident': typeof AppOrgStatusPageIncidentsIncidentRoute
   '/$org/$project/$environment/$service/': typeof AppOrgProjectEnvironmentServiceIndexRoute
@@ -1057,8 +1073,10 @@ export interface FileRoutesByTo {
   '/$org/analytics/$project/$site/globe': typeof AppOrgAnalyticsProjectSiteGlobeRoute
   '/$org/analytics/$project/$site/journeys': typeof AppOrgAnalyticsProjectSiteJourneysRoute
   '/$org/analytics/$project/$site/pages': typeof AppOrgAnalyticsProjectSitePagesRoute
+  '/$org/analytics/$project/$site/retention': typeof AppOrgAnalyticsProjectSiteRetentionRoute
   '/$org/analytics/$project/$site/sessions': typeof AppOrgAnalyticsProjectSiteSessionsRoute
   '/$org/analytics/$project/$site/settings': typeof AppOrgAnalyticsProjectSiteSettingsRoute
+  '/$org/analytics/$project/$site/users': typeof AppOrgAnalyticsProjectSiteUsersRoute
   '/$org/analytics/$project/$site/vitals': typeof AppOrgAnalyticsProjectSiteVitalsRoute
   '/$org/status/$page/incidents/$incident': typeof AppOrgStatusPageIncidentsIncidentRoute
   '/$org/$project/$environment/$service': typeof AppOrgProjectEnvironmentServiceIndexRoute
@@ -1187,8 +1205,10 @@ export interface FileRoutesById {
   '/_app/$org/analytics/$project/$site/globe': typeof AppOrgAnalyticsProjectSiteGlobeRoute
   '/_app/$org/analytics/$project/$site/journeys': typeof AppOrgAnalyticsProjectSiteJourneysRoute
   '/_app/$org/analytics/$project/$site/pages': typeof AppOrgAnalyticsProjectSitePagesRoute
+  '/_app/$org/analytics/$project/$site/retention': typeof AppOrgAnalyticsProjectSiteRetentionRoute
   '/_app/$org/analytics/$project/$site/sessions': typeof AppOrgAnalyticsProjectSiteSessionsRoute
   '/_app/$org/analytics/$project/$site/settings': typeof AppOrgAnalyticsProjectSiteSettingsRoute
+  '/_app/$org/analytics/$project/$site/users': typeof AppOrgAnalyticsProjectSiteUsersRoute
   '/_app/$org/analytics/$project/$site/vitals': typeof AppOrgAnalyticsProjectSiteVitalsRoute
   '/_app/$org/status/$page_/incidents/$incident': typeof AppOrgStatusPageIncidentsIncidentRoute
   '/_app/$org/$project/$environment/$service/': typeof AppOrgProjectEnvironmentServiceIndexRoute
@@ -1317,8 +1337,10 @@ export interface FileRouteTypes {
     | '/$org/analytics/$project/$site/globe'
     | '/$org/analytics/$project/$site/journeys'
     | '/$org/analytics/$project/$site/pages'
+    | '/$org/analytics/$project/$site/retention'
     | '/$org/analytics/$project/$site/sessions'
     | '/$org/analytics/$project/$site/settings'
+    | '/$org/analytics/$project/$site/users'
     | '/$org/analytics/$project/$site/vitals'
     | '/$org/status/$page/incidents/$incident'
     | '/$org/$project/$environment/$service/'
@@ -1436,8 +1458,10 @@ export interface FileRouteTypes {
     | '/$org/analytics/$project/$site/globe'
     | '/$org/analytics/$project/$site/journeys'
     | '/$org/analytics/$project/$site/pages'
+    | '/$org/analytics/$project/$site/retention'
     | '/$org/analytics/$project/$site/sessions'
     | '/$org/analytics/$project/$site/settings'
+    | '/$org/analytics/$project/$site/users'
     | '/$org/analytics/$project/$site/vitals'
     | '/$org/status/$page/incidents/$incident'
     | '/$org/$project/$environment/$service'
@@ -1565,8 +1589,10 @@ export interface FileRouteTypes {
     | '/_app/$org/analytics/$project/$site/globe'
     | '/_app/$org/analytics/$project/$site/journeys'
     | '/_app/$org/analytics/$project/$site/pages'
+    | '/_app/$org/analytics/$project/$site/retention'
     | '/_app/$org/analytics/$project/$site/sessions'
     | '/_app/$org/analytics/$project/$site/settings'
+    | '/_app/$org/analytics/$project/$site/users'
     | '/_app/$org/analytics/$project/$site/vitals'
     | '/_app/$org/status/$page_/incidents/$incident'
     | '/_app/$org/$project/$environment/$service/'
@@ -2370,6 +2396,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppOrgAnalyticsProjectSitePagesRouteImport
       parentRoute: typeof AppOrgAnalyticsProjectSiteRoute
     }
+    '/_app/$org/analytics/$project/$site/retention': {
+      id: '/_app/$org/analytics/$project/$site/retention'
+      path: '/retention'
+      fullPath: '/$org/analytics/$project/$site/retention'
+      preLoaderRoute: typeof AppOrgAnalyticsProjectSiteRetentionRouteImport
+      parentRoute: typeof AppOrgAnalyticsProjectSiteRoute
+    }
     '/_app/$org/analytics/$project/$site/sessions': {
       id: '/_app/$org/analytics/$project/$site/sessions'
       path: '/sessions'
@@ -2382,6 +2415,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/$org/analytics/$project/$site/settings'
       preLoaderRoute: typeof AppOrgAnalyticsProjectSiteSettingsRouteImport
+      parentRoute: typeof AppOrgAnalyticsProjectSiteRoute
+    }
+    '/_app/$org/analytics/$project/$site/users': {
+      id: '/_app/$org/analytics/$project/$site/users'
+      path: '/users'
+      fullPath: '/$org/analytics/$project/$site/users'
+      preLoaderRoute: typeof AppOrgAnalyticsProjectSiteUsersRouteImport
       parentRoute: typeof AppOrgAnalyticsProjectSiteRoute
     }
     '/_app/$org/analytics/$project/$site/vitals': {
@@ -2709,8 +2749,10 @@ interface AppOrgAnalyticsProjectSiteRouteChildren {
   AppOrgAnalyticsProjectSiteGlobeRoute: typeof AppOrgAnalyticsProjectSiteGlobeRoute
   AppOrgAnalyticsProjectSiteJourneysRoute: typeof AppOrgAnalyticsProjectSiteJourneysRoute
   AppOrgAnalyticsProjectSitePagesRoute: typeof AppOrgAnalyticsProjectSitePagesRoute
+  AppOrgAnalyticsProjectSiteRetentionRoute: typeof AppOrgAnalyticsProjectSiteRetentionRoute
   AppOrgAnalyticsProjectSiteSessionsRoute: typeof AppOrgAnalyticsProjectSiteSessionsRoute
   AppOrgAnalyticsProjectSiteSettingsRoute: typeof AppOrgAnalyticsProjectSiteSettingsRoute
+  AppOrgAnalyticsProjectSiteUsersRoute: typeof AppOrgAnalyticsProjectSiteUsersRoute
   AppOrgAnalyticsProjectSiteVitalsRoute: typeof AppOrgAnalyticsProjectSiteVitalsRoute
   AppOrgAnalyticsProjectSiteIndexRoute: typeof AppOrgAnalyticsProjectSiteIndexRoute
   AppOrgAnalyticsProjectSiteReplaysReplayRoute: typeof AppOrgAnalyticsProjectSiteReplaysReplayRoute
@@ -2730,10 +2772,13 @@ const AppOrgAnalyticsProjectSiteRouteChildren: AppOrgAnalyticsProjectSiteRouteCh
     AppOrgAnalyticsProjectSiteJourneysRoute:
       AppOrgAnalyticsProjectSiteJourneysRoute,
     AppOrgAnalyticsProjectSitePagesRoute: AppOrgAnalyticsProjectSitePagesRoute,
+    AppOrgAnalyticsProjectSiteRetentionRoute:
+      AppOrgAnalyticsProjectSiteRetentionRoute,
     AppOrgAnalyticsProjectSiteSessionsRoute:
       AppOrgAnalyticsProjectSiteSessionsRoute,
     AppOrgAnalyticsProjectSiteSettingsRoute:
       AppOrgAnalyticsProjectSiteSettingsRoute,
+    AppOrgAnalyticsProjectSiteUsersRoute: AppOrgAnalyticsProjectSiteUsersRoute,
     AppOrgAnalyticsProjectSiteVitalsRoute:
       AppOrgAnalyticsProjectSiteVitalsRoute,
     AppOrgAnalyticsProjectSiteIndexRoute: AppOrgAnalyticsProjectSiteIndexRoute,

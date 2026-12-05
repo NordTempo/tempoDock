@@ -220,9 +220,10 @@ func (s *seeder) people() {
 	s.call(http.MethodPost, "/orgs", apitypes.CreateOrgRequest{Slug: "side-projects", Name: "Side projects"}, nil)
 }
 
-// analytics writes a day of the shop's visits to the spool, then turns
-// analytics on for its web service, which starts the collector reading
-// them.
+// analytics writes a day of the shop's visits (and its returning
+// visitors' 8 weeks before) to the spool, then turns analytics on for its
+// web service, which starts the collector reading them, and has the site
+// remember visitors.
 func (s *seeder) analytics(spool string) {
 	if s.err != nil {
 		return
@@ -238,6 +239,8 @@ func (s *seeder) analytics(spool string) {
 		return
 	}
 	site := "/projects/shop/sites/" + url.PathEscape(sites[0].Name)
+	remember := true
+	s.call(http.MethodPatch, site, apitypes.UpdateSiteRequest{Settings: apitypes.SiteSettings{RememberVisitors: &remember}}, nil)
 	s.call(http.MethodPost, site+"/funnels", apitypes.CreateFunnelRequest{Name: "Checkout", Steps: []apitypes.GoalStep{
 		{Kind: "page", Match: "/products"}, {Kind: "page", Match: "/cart"}, {Kind: "event", Match: "purchase"},
 	}}, nil)

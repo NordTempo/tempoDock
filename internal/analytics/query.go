@@ -93,6 +93,9 @@ const (
 	BucketMinute Bucket = "minute"
 	BucketHour   Bucket = "hour"
 	BucketDay    Bucket = "day"
+	// BucketWeek is retention's only (UTC weeks from Monday); series
+	// don't take it.
+	BucketWeek Bucket = "week"
 )
 
 // SeriesQuery asks for visitors and page views over time.

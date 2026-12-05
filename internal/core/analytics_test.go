@@ -103,6 +103,13 @@ func TestAnalyticsSalts(t *testing.T) {
 	h.restart()
 	eventually(t, "the salts after a restart", func() bool { return string(h.rt.AnalyticsSalts()[today]) == string(first) })
 
+	// Yearly salts (ADR 0122): this year's and next year's, checked before
+	// the next day, which may be next year.
+	year := now().UTC().Year()
+	if y := h.rt.AnalyticsYearSalts(); len(y[year]) != ingest.SaltBytes || len(y[year+1]) != ingest.SaltBytes {
+		t.Fatalf("yearly salts on the server: %d", len(y))
+	}
+
 	// The next day: yesterday's salt is gone everywhere.
 	h.c.rotateSalts(h.ctx, now().AddDate(0, 0, 1))
 	eventually(t, "the next day's salts", func() bool {
@@ -114,6 +121,14 @@ func TestAnalyticsSalts(t *testing.T) {
 	if err != nil || len(rows) != 2 || rows[0].Day != today+1 {
 		t.Errorf("salts kept: %+v, %v", rows, err)
 	}
+
+	// Last year's yearly salt goes once the year turns.
+	h.c.rotateSalts(h.ctx, now().AddDate(1, 0, 0))
+	eventually(t, "next year's salts", func() bool {
+		y := h.rt.AnalyticsYearSalts()
+		_, old := y[year]
+		return !old && len(y[year+2]) == ingest.SaltBytes
+	})
 }
 
 func TestAnalyticsNeedsAnOperator(t *testing.T) {

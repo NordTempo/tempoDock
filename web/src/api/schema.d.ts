@@ -6341,6 +6341,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/sites/{site}/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A site's retention
+         * @description The people first seen in each day or week of the range, and how many came back in each one after: at most 16 periods. Needs the site to remember visitors.
+         */
+        get: operations["get-site-retention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/sites/{site}/servers": {
         parameters: {
             query?: never;
@@ -6433,6 +6453,46 @@ export interface paths {
          * @description active when an event arrived in the last 24 hours; otherwise waiting, quiet or stopped from the last 30 days, or what the newest check of its pages found wrong (no_script, wrong_host, blocked). check_due asks for a check. Two store queries; nothing is fetched from the site.
          */
         get: operations["get-site-tracking"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/sites/{site}/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A site's users
+         * @description The people seen in the range, the most sessions first, with when they were first and last seen and where and on what they were last. A site that remembers visitors knows a person for the calendar year; one that doesn't lists today's visitors only (daily). Reads raw events, so no further back than the site's event retention.
+         */
+        get: operations["list-site-users"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project}/sites/{site}/users/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The days a person was seen
+         * @description The days in the last 90 of the range on which the person was seen.
+         */
+        get: operations["get-site-user"];
         put?: never;
         post?: never;
         delete?: never;
@@ -13058,6 +13118,17 @@ export interface components {
             result: "ok" | "fail" | "skip";
             text: string;
         };
+        SiteCohort: {
+            /** @description How many were seen in the period and each one after, in order; active[0] is size */
+            active: number[] | null;
+            /** Format: int64 */
+            size: number;
+            /**
+             * Format: int64
+             * @description The period's start, Unix ms
+             */
+            start: number;
+        };
         SiteError: {
             browsers: components["schemas"]["AnalyticsRow"][] | null;
             /** @enum {string} */
@@ -13378,6 +13449,27 @@ export interface components {
             to: number;
             waits_for_consent: boolean;
         };
+        SiteRetention: {
+            /** @enum {string} */
+            bucket: "day" | "week";
+            cohorts: components["schemas"]["SiteCohort"][] | null;
+            /**
+             * Format: int64
+             * @description Unix ms
+             */
+            from: number;
+            notice?: string;
+            /** @description The site remembers visitors; without it there are no cohorts */
+            remembers: boolean;
+            site: string;
+            store_error?: string;
+            store_online: boolean;
+            /**
+             * Format: int64
+             * @description Unix ms
+             */
+            to: number;
+        };
         SiteServer: {
             city?: string;
             /** @description Where its public address is, when known */
@@ -13505,6 +13597,8 @@ export interface components {
             public_domain?: string;
             /** @description Show error groups (type, message, count; no stack traces) on the public dashboard */
             public_errors?: boolean;
+            /** @description Recognise a visitor across the days of a year (a yearly hash of their address and browser; nothing stored on the device), for the Users and Retention views; off by default */
+            remember_visitors?: boolean;
             /** @description Record sessions (phase A3); off by default */
             replay?: boolean;
             /** Format: int64 */
@@ -13554,6 +13648,71 @@ export interface components {
             /** @enum {string} */
             state: "active" | "waiting" | "quiet" | "stopped" | "no_script" | "wrong_host" | "blocked" | "unknown";
             store_error?: string;
+        };
+        SiteUser: {
+            browser: string;
+            /** @description How they first came, with first_seen */
+            channel: string;
+            city: string;
+            country: string;
+            device: string;
+            /**
+             * Format: int64
+             * @description Unix ms; as far back as the site's event retention
+             */
+            first_seen: number;
+            /** @description The person's hash, 16 hex digits */
+            id: string;
+            /**
+             * Format: int64
+             * @description Unix ms
+             */
+            last_seen: number;
+            os: string;
+            /** Format: int64 */
+            pageviews: number;
+            /**
+             * Format: int64
+             * @description Sessions that began in the range
+             */
+            sessions: number;
+        };
+        SiteUserDays: {
+            /** @description Each day's start, Unix ms, oldest first */
+            days: number[] | null;
+            /**
+             * Format: int64
+             * @description Unix ms
+             */
+            from: number;
+            id: string;
+            site: string;
+            store_error?: string;
+            store_online: boolean;
+            /**
+             * Format: int64
+             * @description Unix ms
+             */
+            to: number;
+        };
+        SiteUsers: {
+            /** @description The site doesn't remember visitors: each person is one of today's visitors, whatever the range asked */
+            daily: boolean;
+            /**
+             * Format: int64
+             * @description Unix ms
+             */
+            from: number;
+            notice?: string;
+            site: string;
+            store_error?: string;
+            store_online: boolean;
+            /**
+             * Format: int64
+             * @description Unix ms
+             */
+            to: number;
+            users: components["schemas"]["SiteUser"][] | null;
         };
         SiteVitals: {
             all: components["schemas"]["VitalsRow"];
@@ -51807,6 +51966,110 @@ export interface operations {
             };
         };
     };
+    "get-site-retention": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+                /** @description A range ending now; default 30d */
+                range?: "24h" | "7d" | "30d" | "90d" | "12m" | "";
+                /** @description Start of a custom range, Unix ms (with to) */
+                from?: number;
+                /** @description End of a custom range, Unix ms */
+                to?: number;
+                /** @description dimension:op:value, op is, is_not or contains; repeat for more */
+                filter?: string[] | null;
+                /** @description Days up to 16 of them, weeks past that, when not given */
+                bucket?: "day" | "week";
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Site name */
+                site: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteRetention"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     "get-site-servers": {
         parameters: {
             query?: {
@@ -52243,6 +52506,213 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiteTracking"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-site-users": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+                /** @description A range ending now; default 30d */
+                range?: "24h" | "7d" | "30d" | "90d" | "12m" | "";
+                /** @description Start of a custom range, Unix ms (with to) */
+                from?: number;
+                /** @description End of a custom range, Unix ms */
+                to?: number;
+                /** @description dimension:op:value, op is, is_not or contains; repeat for more */
+                filter?: string[] | null;
+                limit?: number;
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Site name */
+                site: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteUsers"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-site-user": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+                /** @description A range ending now; default 30d */
+                range?: "24h" | "7d" | "30d" | "90d" | "12m" | "";
+                /** @description Start of a custom range, Unix ms (with to) */
+                from?: number;
+                /** @description End of a custom range, Unix ms */
+                to?: number;
+                /** @description dimension:op:value, op is, is_not or contains; repeat for more */
+                filter?: string[] | null;
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Site name */
+                site: string;
+                /** @description The person's ID, as users lists it */
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteUserDays"];
                 };
             };
             /** @description Bad Request */

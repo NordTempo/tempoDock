@@ -63,18 +63,26 @@ func (c *Collector) SetAnalytics(_ context.Context, cfg node.AnalyticsConfig) er
 	if c.Now != nil {
 		now = c.Now
 	}
-	// Salts first: without them nothing is counted, while a rules error
-	// only keeps the old rules.
-	if err := c.Salts.Set(cfg.Salts, now()); err != nil {
-		return err
+	// Rules first, so the yearly salts (kept in memory only) are only
+	// ever beside the rules they came with (ADR 0122): old rules that a
+	// failed update leaves may remember visitors for a site that stopped,
+	// so they get no yearly salts. Core sends none when it couldn't read
+	// the rules. The daily salts go in either way: without them nothing is
+	// counted.
+	years := cfg.YearSalts
+	var rulesErr error
+	if c.Rules != nil && cfg.Sites != nil {
+		if rulesErr = c.Rules.Set(cfg.Sites); rulesErr != nil {
+			years = nil
+		}
+	}
+	if err := c.Salts.Set(cfg.Salts, years, now()); err != nil {
+		return errors.Join(err, rulesErr)
 	}
 	if c.TraceKey != nil {
 		c.TraceKey.Set(cfg.TraceKey)
 	}
-	if c.Rules == nil || cfg.Sites == nil {
-		return nil
-	}
-	return c.Rules.Set(cfg.Sites)
+	return rulesErr
 }
 
 // TailSpool implements node.Analytics. While behind it reads batch after

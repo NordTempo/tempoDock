@@ -24,6 +24,20 @@ func (q *Queries) AddAnalyticsSalt(ctx context.Context, arg AddAnalyticsSaltPara
 	return err
 }
 
+const addAnalyticsYearSalt = `-- name: AddAnalyticsYearSalt :exec
+INSERT INTO analytics_year_salts (year, salt) VALUES (?, ?) ON CONFLICT (year) DO NOTHING
+`
+
+type AddAnalyticsYearSaltParams struct {
+	Year int64
+	Salt []byte
+}
+
+func (q *Queries) AddAnalyticsYearSalt(ctx context.Context, arg AddAnalyticsYearSaltParams) error {
+	_, err := q.db.ExecContext(ctx, addAnalyticsYearSalt, arg.Year, arg.Salt)
+	return err
+}
+
 const createAnalyticsSettings = `-- name: CreateAnalyticsSettings :exec
 INSERT INTO analytics_settings (id, token, server_id, updated_by, updated_at) VALUES (1, ?, ?, ?, ?)
 ON CONFLICT (id) DO NOTHING
@@ -54,6 +68,15 @@ DELETE FROM analytics_salts WHERE day < +?1
 
 func (q *Queries) DeleteAnalyticsSaltsBefore(ctx context.Context, day int64) error {
 	_, err := q.db.ExecContext(ctx, deleteAnalyticsSaltsBefore, day)
+	return err
+}
+
+const deleteAnalyticsYearSaltsBefore = `-- name: DeleteAnalyticsYearSaltsBefore :exec
+DELETE FROM analytics_year_salts WHERE year < +?1
+`
+
+func (q *Queries) DeleteAnalyticsYearSaltsBefore(ctx context.Context, year int64) error {
+	_, err := q.db.ExecContext(ctx, deleteAnalyticsYearSaltsBefore, year)
 	return err
 }
 
@@ -95,6 +118,34 @@ func (q *Queries) ListAnalyticsSalts(ctx context.Context, day int64) ([]Analytic
 	for rows.Next() {
 		var i AnalyticsSalt
 		if err := rows.Scan(&i.Day, &i.Salt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAnalyticsYearSalts = `-- name: ListAnalyticsYearSalts :many
+SELECT year, salt FROM analytics_year_salts WHERE year >= +?1 ORDER BY year
+`
+
+// ListAnalyticsYearSalts returns the yearly salts of year and later.
+func (q *Queries) ListAnalyticsYearSalts(ctx context.Context, year int64) ([]AnalyticsYearSalt, error) {
+	rows, err := q.db.QueryContext(ctx, listAnalyticsYearSalts, year)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AnalyticsYearSalt
+	for rows.Next() {
+		var i AnalyticsYearSalt
+		if err := rows.Scan(&i.Year, &i.Salt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

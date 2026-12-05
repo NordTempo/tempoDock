@@ -623,7 +623,7 @@ func (n *Node) runtimeRoutes(mux *http.ServeMux, rt node.Runtime) {
 	h(opRunJobStream, serveRunJobStream(rt))
 	h(opExec, serveExec(rt))
 	h(opSetAnalytics, unary(func(ctx context.Context, a setAnalyticsRequest) (empty, error) {
-		cfg := node.AnalyticsConfig{Salts: a.Salts, TraceKey: a.TraceKey}
+		cfg := node.AnalyticsConfig{Salts: a.Salts, YearSalts: a.YearSalts, TraceKey: a.TraceKey}
 		if a.Sites != nil {
 			cfg.Sites = make(map[int64]node.SiteRules, len(a.Sites))
 			for id, r := range a.Sites {

@@ -138,6 +138,7 @@ line means a later record added to it without changing what it decided.
 | [0119](0119-release-verdicts.md) | Release verdicts: the time after each of the latest releases against as long before it, compared in one store request, changes counted past chance (two-proportion z at 99%, LCP by a fifth and 200 ms), Roll back next to a worse one, outage bands from uptime downs | accepted |
 | [0120](0120-sessions-and-journeys.md) | Sessions and journeys: a site's sessions from raw events with flags, one session's events with the server and release behind each page, and the paths of sessions' first pages | accepted |
 | [0121](0121-pages-and-events.md) | Pages and events: each page's time on page, bounces, exits and LCP from raw page views, custom events with their change, and one event's properties by value | accepted |
+| [0122](0122-remember-visitors.md) | Remember visitors: a second, yearly visitor hash a site can turn on, the people it saw with their days, and retention cohorts by day or week | accepted |
 
 ## Template
 

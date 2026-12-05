@@ -1475,6 +1475,9 @@ const SpoolBatchEvents = 1000
 type AnalyticsConfig struct {
 	// Salts are by UTC day number (days since 1970-01-01).
 	Salts map[int64][]byte
+	// YearSalts are by UTC year: the person IDs of sites that remember
+	// visitors (ADR 0122).
+	YearSalts map[int][]byte
 	// Sites are the rules of every live site, by site ID, for the
 	// ingest. A site missing here has none; nil keeps the rules the
 	// server has (the control plane couldn't read them).
@@ -1497,6 +1500,8 @@ type SiteRules struct {
 	ReplayPercent int      `json:",omitempty"`
 	MaskAllText   bool     `json:",omitempty"`
 	Consent       string   `json:",omitempty"`
+	// Remember hashes a person ID with the yearly salt too (ADR 0122).
+	Remember bool `json:",omitempty"`
 }
 
 // SpoolBatch is events read from a spool.

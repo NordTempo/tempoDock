@@ -929,7 +929,7 @@ func (c *Client) SetAnalytics(ctx context.Context, cfg node.AnalyticsConfig) err
 	if err := c.needProtocol(ctx, AnalyticsProtocol, "collect analytics"); err != nil {
 		return err
 	}
-	req := setAnalyticsRequest{Salts: cfg.Salts, TraceKey: cfg.TraceKey}
+	req := setAnalyticsRequest{Salts: cfg.Salts, YearSalts: cfg.YearSalts, TraceKey: cfg.TraceKey}
 	if cfg.Sites != nil {
 		req.Sites = make(map[int64]wireSiteRules, len(cfg.Sites))
 		for id, r := range cfg.Sites {

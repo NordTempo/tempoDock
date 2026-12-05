@@ -263,12 +263,7 @@ func (c *Client) Bots(ctx context.Context, q BotsQuery) (BotsResult, error) {
 // Places implements Store. A store older than this client kept no
 // coordinates: it answers no places.
 func (c *Client) Places(ctx context.Context, q PlacesQuery) ([]Place, error) {
-	var res []Place
-	err := c.post(ctx, PlacesPath, q, &res)
-	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
-		return nil, nil
-	}
-	return res, err
+	return optional[[]Place](ctx, c, PlacesPath, q)
 }
 
 // Servers implements Store. A store older than this client knew no
@@ -285,23 +280,13 @@ func (c *Client) Servers(ctx context.Context, q ServersQuery) (ServersResult, er
 // Locate implements Store. A store older than this client places
 // nothing.
 func (c *Client) Locate(ctx context.Context, q LocateQuery) ([]Located, error) {
-	var res []Located
-	err := c.post(ctx, LocatePath, q, &res)
-	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
-		return nil, nil
-	}
-	return res, err
+	return optional[[]Located](ctx, c, LocatePath, q)
 }
 
 // Compare implements Store. A store older than this client compares
 // nothing: it answers no spans.
 func (c *Client) Compare(ctx context.Context, q CompareQuery) ([]WindowStats, error) {
-	var res []WindowStats
-	err := c.post(ctx, ComparePath, q, &res)
-	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
-		return nil, nil
-	}
-	return res, err
+	return optional[[]WindowStats](ctx, c, ComparePath, q)
 }
 
 // Funnel implements Store.
@@ -456,53 +441,58 @@ func (c *Client) Sessions(ctx context.Context, q SessionsQuery) (SessionsResult,
 
 // Session implements Store.
 func (c *Client) Session(ctx context.Context, q SessionQuery) ([]SessionEvent, error) {
-	var res []SessionEvent
-	err := c.post(ctx, SessionPath, q, &res)
-	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
-		return nil, nil
-	}
-	return res, err
+	return optional[[]SessionEvent](ctx, c, SessionPath, q)
 }
 
 // Journeys implements Store.
 func (c *Client) Journeys(ctx context.Context, q JourneysQuery) ([]Journey, error) {
-	var res []Journey
-	err := c.post(ctx, JourneysPath, q, &res)
-	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
-		return nil, nil
-	}
-	return res, err
+	return optional[[]Journey](ctx, c, JourneysPath, q)
 }
 
 // Pages implements Store. A store older than this client answers no
 // pages (see Dashboard).
 func (c *Client) Pages(ctx context.Context, q PagesQuery) ([]PageStats, error) {
-	var res []PageStats
-	err := c.post(ctx, PagesPath, q, &res)
-	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
-		return nil, nil
-	}
-	return res, err
+	return optional[[]PageStats](ctx, c, PagesPath, q)
 }
 
 // Events implements Store. A store older than this client answers no
 // events.
 func (c *Client) Events(ctx context.Context, q EventsQuery) ([]EventStats, error) {
-	var res []EventStats
-	err := c.post(ctx, EventsPath, q, &res)
-	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
-		return nil, nil
-	}
-	return res, err
+	return optional[[]EventStats](ctx, c, EventsPath, q)
 }
 
 // EventProps implements Store. A store older than this client answers
 // no properties.
 func (c *Client) EventProps(ctx context.Context, q EventPropsQuery) ([]EventProp, error) {
-	var res []EventProp
-	err := c.post(ctx, EventPropsPath, q, &res)
+	return optional[[]EventProp](ctx, c, EventPropsPath, q)
+}
+
+// Users implements Store. A store older than this client answers no
+// people.
+func (c *Client) Users(ctx context.Context, q UsersQuery) ([]User, error) {
+	return optional[[]User](ctx, c, UsersPath, q)
+}
+
+// User implements Store. A store older than this client answers no
+// days.
+func (c *Client) User(ctx context.Context, q UserQuery) ([]int64, error) {
+	return optional[[]int64](ctx, c, UserPath, q)
+}
+
+// Retention implements Store. A store older than this client answers no
+// cohorts.
+func (c *Client) Retention(ctx context.Context, q RetentionQuery) ([]Cohort, error) {
+	return optional[[]Cohort](ctx, c, RetentionPath, q)
+}
+
+// optional posts q to path for a T, answering T's zero value when the
+// store is older than the path (404 or 405).
+func optional[T any](ctx context.Context, c *Client, path string, q any) (T, error) {
+	var res T
+	err := c.post(ctx, path, q, &res)
 	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
-		return nil, nil
+		var zero T
+		return zero, nil
 	}
 	return res, err
 }

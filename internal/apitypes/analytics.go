@@ -142,6 +142,7 @@ type SiteSettings struct {
 	ReplaySampleRate    *int      `json:"replay_sample_rate,omitempty" minimum:"1" maximum:"100" doc:"Percent of page loads recorded"`
 	MaskAllText         *bool     `json:"mask_all_text,omitempty" doc:"Mask all text in replays; field values are always masked"`
 	ErrorsAndVitals     *bool     `json:"errors_and_vitals,omitempty" doc:"Collect errors and Web Vitals (phase A2)"`
+	RememberVisitors    *bool     `json:"remember_visitors,omitempty" doc:"Recognise a visitor across the days of a year (a yearly hash of their address and browser; nothing stored on the device), for the Users and Retention views; off by default"`
 	AutoScript          *bool     `json:"auto_script,omitempty" doc:"Dock adds the analytics script to the site's pages; off, or with consent none, the pages load /_dock/a/s.js themselves"`
 	EventRetentionDays  *int      `json:"event_retention_days,omitempty" minimum:"1" maximum:"3650" doc:"Days raw events are kept; daily totals stay"`
 	ReplayRetentionDays *int      `json:"replay_retention_days,omitempty" minimum:"1" maximum:"3650"`
@@ -1071,4 +1072,70 @@ type SiteEventProp struct {
 	Value    string `json:"value" doc:"The value as text"`
 	Count    int64  `json:"count"`
 	Visitors int64  `json:"visitors" doc:"About 2% off"`
+}
+
+// SiteUsers is the people a site saw in a range, the most sessions
+// first. A site that remembers visitors knows a person for the UTC year;
+// one that doesn't has Daily set, and its people are today's visitors.
+type SiteUsers struct {
+	Site  string     `json:"site"`
+	From  int64      `json:"from" doc:"Unix ms"`
+	To    int64      `json:"to" doc:"Unix ms"`
+	Daily bool       `json:"daily" doc:"The site doesn't remember visitors: each person is one of today's visitors, whatever the range asked"`
+	Users []SiteUser `json:"users"`
+	// Notice says when the range reaches past the site's event retention.
+	Notice      string `json:"notice,omitempty"`
+	StoreOnline bool   `json:"store_online"`
+	StoreError  string `json:"store_error,omitempty"`
+}
+
+// SiteUser is one person in a range.
+type SiteUser struct {
+	ID        string `json:"id" doc:"The person's hash, 16 hex digits"`
+	FirstSeen int64  `json:"first_seen" doc:"Unix ms; as far back as the site's event retention"`
+	LastSeen  int64  `json:"last_seen" doc:"Unix ms"`
+	Sessions  int64  `json:"sessions" doc:"Sessions that began in the range"`
+	Pageviews int64  `json:"pageviews"`
+	Channel   string `json:"channel" doc:"How they first came, with first_seen"`
+	Country   string `json:"country"`
+	City      string `json:"city"`
+	Browser   string `json:"browser"`
+	OS        string `json:"os"`
+	Device    string `json:"device"`
+}
+
+// SiteUserDays is the UTC days one person was seen on.
+type SiteUserDays struct {
+	Site        string  `json:"site"`
+	ID          string  `json:"id"`
+	From        int64   `json:"from" doc:"Unix ms"`
+	To          int64   `json:"to" doc:"Unix ms"`
+	Days        []int64 `json:"days" doc:"Each day's start, Unix ms, oldest first"`
+	StoreOnline bool    `json:"store_online"`
+	StoreError  string  `json:"store_error,omitempty"`
+}
+
+// SiteRetention is a site's cohorts in a range, oldest first: the people
+// first seen in each day or week, and how many came back in each one
+// after. It needs the site to remember visitors; Remembers says whether
+// it does.
+type SiteRetention struct {
+	Site      string       `json:"site"`
+	From      int64        `json:"from" doc:"Unix ms"`
+	To        int64        `json:"to" doc:"Unix ms"`
+	Bucket    string       `json:"bucket" enum:"day,week"`
+	Remembers bool         `json:"remembers" doc:"The site remembers visitors; without it there are no cohorts"`
+	Cohorts   []SiteCohort `json:"cohorts"`
+	// Notice says what limits the cohorts: Remember visitors off, or the
+	// event retention.
+	Notice      string `json:"notice,omitempty"`
+	StoreOnline bool   `json:"store_online"`
+	StoreError  string `json:"store_error,omitempty"`
+}
+
+// SiteCohort is the people first seen in one day or week.
+type SiteCohort struct {
+	Start  int64   `json:"start" doc:"The period's start, Unix ms"`
+	Size   int64   `json:"size"`
+	Active []int64 `json:"active" doc:"How many were seen in the period and each one after, in order; active[0] is size"`
 }

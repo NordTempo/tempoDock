@@ -36,7 +36,7 @@ func defaultSiteSettings() apitypes.SiteSettings {
 	sample, events, replays, errs := 20, 396, 30, 90
 	paths, ips, domain, consent := []string{}, []string{}, "", apitypes.ConsentReplay
 	return apitypes.SiteSettings{
-		Consent: &consent, Replay: &f, ReplaySampleRate: &sample, MaskAllText: &f, ErrorsAndVitals: &t, AutoScript: &t,
+		Consent: &consent, Replay: &f, ReplaySampleRate: &sample, MaskAllText: &f, ErrorsAndVitals: &t, AutoScript: &t, RememberVisitors: &f,
 		EventRetentionDays: &events, ReplayRetentionDays: &replays, ErrorRetentionDays: &errs,
 		ExcludedPaths: &paths, IgnoredIPs: &ips, Public: &f, PublicDomain: &domain, PublicErrors: &f,
 	}
@@ -57,6 +57,7 @@ func mergeSettings(base, o apitypes.SiteSettings) apitypes.SiteSettings {
 		Replay:  over(base.Replay, o.Replay), ReplaySampleRate: over(base.ReplaySampleRate, o.ReplaySampleRate),
 		MaskAllText: over(base.MaskAllText, o.MaskAllText), ErrorsAndVitals: over(base.ErrorsAndVitals, o.ErrorsAndVitals),
 		AutoScript:          over(base.AutoScript, o.AutoScript),
+		RememberVisitors:    over(base.RememberVisitors, o.RememberVisitors),
 		EventRetentionDays:  over(base.EventRetentionDays, o.EventRetentionDays),
 		ReplayRetentionDays: over(base.ReplayRetentionDays, o.ReplayRetentionDays),
 		ErrorRetentionDays:  over(base.ErrorRetentionDays, o.ErrorRetentionDays),
@@ -82,6 +83,8 @@ func resetSettings(s *apitypes.SiteSettings, names []string) error {
 			s.ErrorsAndVitals = nil
 		case "auto_script":
 			s.AutoScript = nil
+		case "remember_visitors":
+			s.RememberVisitors = nil
 		case "event_retention_days":
 			s.EventRetentionDays = nil
 		case "replay_retention_days":

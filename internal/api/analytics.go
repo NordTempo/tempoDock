@@ -345,6 +345,51 @@ func registerSites(s *Server, a huma.API) {
 		return reply(s.core.SiteEventProps(ctx, actor, in.Project, in.Site, in.Event, q, in.Limit))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "list-site-users", Method: http.MethodGet, Path: sitesPath + "/{site}/users",
+		Summary: "A site's users", Tags: tags,
+		Description: "The people seen in the range, the most sessions first, with when they were first and last seen and where and on what they were last. A site that remembers visitors knows a person for the calendar year; one that doesn't lists today's visitors only (daily). Reads raw events, so no further back than the site's event retention.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		StatsParams
+		Limit int `query:"limit" minimum:"1" maximum:"200" default:"100"`
+	}) (*out[apitypes.SiteUsers], error) {
+		q, err := in.query()
+		if err != nil {
+			return nil, err
+		}
+		return reply(s.core.SiteUsers(ctx, actor, in.Project, in.Site, q, in.Limit))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "get-site-user", Method: http.MethodGet, Path: sitesPath + "/{site}/users/{user}",
+		Summary: "The days a person was seen", Tags: tags,
+		Description: "The days in the last 90 of the range on which the person was seen.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		StatsParams
+		User string `path:"user" doc:"The person's ID, as users lists it"`
+	}) (*out[apitypes.SiteUserDays], error) {
+		q, err := in.query()
+		if err != nil {
+			return nil, err
+		}
+		return reply(s.core.SiteUser(ctx, actor, in.Project, in.Site, in.User, q))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "get-site-retention", Method: http.MethodGet, Path: sitesPath + "/{site}/retention",
+		Summary: "A site's retention", Tags: tags,
+		Description: "The people first seen in each day or week of the range, and how many came back in each one after: at most 16 periods. Needs the site to remember visitors.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		StatsParams
+		Bucket string `query:"bucket" enum:"day,week" doc:"Days up to 16 of them, weeks past that, when not given"`
+	}) (*out[apitypes.SiteRetention], error) {
+		q, err := in.query()
+		if err != nil {
+			return nil, err
+		}
+		return reply(s.core.SiteRetention(ctx, actor, in.Project, in.Site, q, in.Bucket))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "get-site-replay", Method: http.MethodGet, Path: sitesPath + "/{site}/replays/{replay}",
 		Summary: "One session replay", Tags: tags,
 		Description: "Its page loads and its timeline: page views, custom events and errors. The recording itself is /events.",

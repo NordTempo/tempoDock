@@ -94,7 +94,9 @@ var (
 // writeVisits writes the last 24 hours of the shop's visits before now
 // to path, as the ingest's JSON lines (DOCK_FAKE_SPOOL): about 4,200
 // pageviews by 900 visitors, add-to-cart and purchase events, web vitals
-// and a few dozen frontend errors. The same seed gives the same visits.
+// and a few dozen frontend errors, and the visits of 600 earlier people
+// in the 8 weeks before, a fifth of the day's visitors among them
+// (returning). The same seed gives the same visits.
 func writeVisits(path string, at visitsFor, now time.Time) error {
 	r := rand.New(rand.NewPCG(7, 7))
 	end := now.UnixMilli()
@@ -170,6 +172,7 @@ func writeVisits(path string, at visitsFor, now time.Time) error {
 				Kind: analytics.KindBot, Name: b.name, Reason: b.reason})
 		}
 	}
+	out = append(out, returning(at, visitors, out, end)...)
 	slices.SortFunc(out, func(a, b analytics.Event) int { return int(a.Time - b.Time) })
 
 	f, err := os.Create(path)
@@ -197,4 +200,46 @@ func distanceKm(lat1, lon1, lat2, lon2 float64) float64 {
 	dLat, dLon := (lat2-lat1)*rad, (lon2-lon1)*rad
 	a := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
 	return 6371 * 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
+}
+
+// returning gives the day's visitors a person each, as a site that
+// remembers visitors does (ADR 0122), and writes the visits 600 earlier
+// people made over the 8 weeks before: a first visit, then each later day
+// with a chance that fades, for the Users and Retention views. A fifth of
+// the day's visitors are earlier people back. Its own random source keeps
+// the day's visits as they were.
+func returning(at visitsFor, visitors []uint64, day []analytics.Event, end int64) []analytics.Event {
+	r := rand.New(rand.NewPCG(8, 8))
+	const dayMs = 24 * 3600 * 1000
+	const earlier = 600
+	person := make(map[uint64]uint64, len(visitors))
+	for i, v := range visitors {
+		person[v] = uint64(len(visitors)) + 1 + uint64(i)
+		if r.Float64() < 0.2 {
+			person[v] = 1 + r.Uint64N(earlier)
+		}
+	}
+	for i := range day {
+		day[i].Person = person[day[i].Visitor]
+	}
+	var out []analytics.Event
+	for i := range earlier {
+		ref, pl, ag := pick(r, referrers), pick(r, places), pick(r, agents)
+		first := 1 + r.IntN(56)
+		for d := first; d >= 1; d-- {
+			if d != first && r.Float64() > 0.06+0.3/float64(first-d+1) {
+				continue
+			}
+			t := end - int64(d)*dayMs + r.Int64N(dayMs)
+			for k := range 1 + r.IntN(3) {
+				out = append(out, analytics.Event{
+					Time: t + int64(k)*40_000, Site: at.Site, Service: at.Service, Release: at.Release, Hostname: at.Host,
+					Kind: analytics.KindPageview, Path: pick(r, paths), Visitor: uint64(i)<<20 | uint64(d), Person: uint64(i) + 1,
+					Browser: ag.browser, OS: ag.os, Device: ag.device, Language: "en",
+					Country: pl.country, Region: pl.region, City: pl.city, Lat: pl.lat, Lon: pl.lon, Channel: ref.channel, Referrer: ref.host,
+				})
+			}
+		}
+	}
+	return out
 }

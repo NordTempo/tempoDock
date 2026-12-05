@@ -742,6 +742,92 @@ export const siteEventPropsQuery = (
       ),
   });
 
+export type SiteUser = Schemas["SiteUser"];
+export type SiteCohort = Schemas["SiteCohort"];
+
+/** The people a site saw in a range, the most sessions first. */
+export const siteUsersQuery = (
+  project: string,
+  site: string,
+  range: StatsRange,
+  filters: readonly Filter[],
+) =>
+  queryOptions({
+    queryKey: [
+      "analytics",
+      "users",
+      project,
+      site,
+      range,
+      filters.map(filterParam),
+    ],
+    queryFn: () =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/users", {
+          params: {
+            path: { project, site },
+            query: {
+              ...rangeQuery(range),
+              filter: filters.map(filterParam),
+              limit: 100,
+            },
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+
+/** The days one person was seen on in a range. */
+export const siteUserQuery = (
+  project: string,
+  site: string,
+  user: string,
+  range: StatsRange,
+) =>
+  queryOptions({
+    queryKey: ["analytics", "user", project, site, user, range],
+    queryFn: () =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/users/{user}", {
+          params: { path: { project, site, user }, query: rangeQuery(range) },
+        }),
+      ),
+  });
+
+/** A site's cohorts by day or week (the API picks when not given). */
+export const siteRetentionQuery = (
+  project: string,
+  site: string,
+  range: StatsRange,
+  filters: readonly Filter[],
+  bucket?: "day" | "week",
+) =>
+  queryOptions({
+    queryKey: [
+      "analytics",
+      "retention",
+      project,
+      site,
+      range,
+      filters.map(filterParam),
+      bucket,
+    ],
+    queryFn: () =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/retention", {
+          params: {
+            path: { project, site },
+            query: {
+              ...rangeQuery(range),
+              filter: filters.map(filterParam),
+              bucket,
+            },
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+
 export type SiteGoals = Schemas["SiteGoals"];
 export type Goal = Schemas["Goal"];
 export type GoalStep = Schemas["GoalStep"];

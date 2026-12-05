@@ -235,6 +235,9 @@ const columnsSince = `
 -- milliseconds (servers.go); 0 when unknown.
 ALTER TABLE events ADD COLUMN IF NOT EXISTS server_id UINTEGER DEFAULT 0;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS first_byte UINTEGER DEFAULT 0;
+-- The person across a year's days, for sites that remember visitors
+-- (ADR 0122); 0 for the rest.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS person_id UBIGINT DEFAULT 0;
 `
 
 // migrate creates the tables.
@@ -449,7 +452,7 @@ func (s *Store) append(c driver.Conn, events []analytics.Event, locate Locator, 
 			e.Visitor, m.session, loc.Country, loc.Region, loc.City,
 			e.Browser, e.BrowserVersion, e.OS, e.OSVersion, e.Device, e.ScreenW, e.ScreenH, e.Language, e.Props,
 			m.entry, m.engaged, uint32(min(m.grew, 1<<31)), time.UnixMilli(m.start).UTC(),
-			uint32(analytics.AnsweredBy(from, *e)), e.FirstByte)
+			uint32(analytics.AnsweredBy(from, *e)), e.FirstByte, e.Person)
 		if err != nil {
 			_ = a.Close()
 			return err
