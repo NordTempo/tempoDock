@@ -120,5 +120,7 @@ What a rollback can still lose besides what the new version wrote: the
 daemon's own background writes between the backup and its stop (a
 container's state, a probe's result), a few seconds' worth, which the
 old version finds again from Docker and its next probes; a sign-in's
-session; and a deploy a webhook started in it, which the next push
-starts again.
+session; a deploy a webhook started in it, which the next push starts
+again; and a deploy that was still running when the backup was taken:
+the restored daemon finds it in flight and fails it, even if it went
+live before the stop, so it needs deploying again.
