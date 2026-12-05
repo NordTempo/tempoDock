@@ -98,4 +98,7 @@ proxy page loads.
 - The missed estimate is rough: a browser without `Sec-Fetch-Dest`
   (Safari before 16.4) isn't counted at the proxy, a reload counts at
   both ends, and a visitor who blocks the script may load more or fewer
-  pages than one who doesn't.
+  pages than one who doesn't. The fetch headers are the client's own, so
+  forged document requests can bias it; the coverage floor caps that at
+  twice the script's loads before the estimate goes away, and nothing
+  acts on it.
