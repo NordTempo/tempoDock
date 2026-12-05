@@ -258,7 +258,8 @@ func TestUpdateStopsForUnfinishedChanges(t *testing.T) {
 	if err := p.c.UpdateHold(); err != nil {
 		t.Errorf("still held: %v", err)
 	}
-	if evs := p.platformAudit("platform.update_failed"); len(evs) != 1 || !strings.Contains(evs[0].Summary, "still running") {
+	eventually(t, "the failure audited", func() bool { return len(p.platformAudit("platform.update_failed")) == 1 })
+	if evs := p.platformAudit("platform.update_failed"); !strings.Contains(evs[0].Summary, "still running") {
 		t.Errorf("platform.update_failed %+v", evs)
 	}
 }

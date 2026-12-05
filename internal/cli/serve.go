@@ -235,6 +235,9 @@ func serve(ctx context.Context, cfg config.Config, configPath string) error {
 	errc := make(chan error, len(servers)+1)
 	for _, srv := range servers {
 		if ln := held[srv.Addr]; ln != nil {
+			// One server per listener: another on the same address (a
+			// misconfiguration) fails to bind, as without the held ones.
+			delete(held, srv.Addr)
 			go func() { errc <- srv.Serve(ln) }()
 			continue
 		}
