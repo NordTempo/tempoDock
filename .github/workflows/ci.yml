@@ -86,7 +86,7 @@ jobs:
           restore-keys: |
             golangci-lint-${{ runner.os }}-${{ steps.golangci.outputs.week }}-
       # make check's static part on everything (scripts/check): golangci-lint,
-      # go vet, the scripts/ci checks (lint suppressions against their
+      # go vet (for macOS too), the scripts/ci checks (lint suppressions against their
       # budget, changes.sh's classification), analytics-deps (dock must not
       # link DuckDB) and Dock's Caddy, its own module.
       - run: make lint

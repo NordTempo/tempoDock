@@ -317,6 +317,13 @@ func (c *checker) static(p plan) {
 			return count(p.testDirs, "package"), c.cmd(l, ".", append([]string{"go", "vet"}, pkgArgs(p.testDirs)...)...)
 		})
 	}
+	if p.full {
+		// People build and test on Macs too, where syscall types differ
+		// (Statfs_t.Bsize is a uint32): Linux CI alone missed that.
+		c.step("vet macos", func(l *bytes.Buffer) (string, error) {
+			return "", c.cmd(l, ".", "env", "GOOS=darwin", "GOARCH=arm64", "go", "vet", "./...")
+		})
+	}
 	c.step("ci scripts", func(l *bytes.Buffer) (string, error) {
 		scripts := [][]string{
 			{"scripts/ci/suppressions.sh"},

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -114,7 +115,9 @@ func TestNodeJoinAndRun(t *testing.T) {
 	nodeCtx, stopNode := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { done <- runNode(nodeCtx, ncfg, quiet) }()
-	if s := waitServer(t, "homelab", apitypes.ServerOnline); s.Ingress != apitypes.IngressDirect || s.MemoryBytes == 0 {
+	// Memory comes from /proc (internal/node/stats): servers run Linux,
+	// elsewhere it reads zero.
+	if s := waitServer(t, "homelab", apitypes.ServerOnline); s.Ingress != apitypes.IngressDirect || s.MemoryBytes == 0 && runtime.GOOS == "linux" {
 		t.Errorf("facts from hello: %+v", s)
 	}
 

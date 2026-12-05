@@ -124,8 +124,9 @@ check:
 hooks:
 	@go run ./scripts/check hooks
 
-## lint: make check's static part on everything: golangci-lint, go vet,
-## the scripts/ci checks, analytics-deps and Dock's Caddy (CI's lint job)
+## lint: make check's static part on everything: golangci-lint, go vet
+## (for macOS too), the scripts/ci checks, analytics-deps and Dock's
+## Caddy (CI's lint job)
 lint:
 	@go run ./scripts/check -full -static-only
 

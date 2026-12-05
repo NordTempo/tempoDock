@@ -385,11 +385,13 @@ func diskStat(path string) (free, total int64, err error) {
 	if err := syscall.Statfs(path, &st); err != nil {
 		return 0, 0, fmt.Errorf("statfs %s: %w", path, err)
 	}
-	if st.Bsize <= 0 || st.Blocks > math.MaxInt64 || st.Bavail > st.Blocks {
+	// Bsize is an int64 on Linux and a uint32 on macOS; a negative one
+	// turns huge here and fails the bound below.
+	bsize := uint64(st.Bsize)
+	if bsize == 0 || st.Blocks > math.MaxInt64/bsize || st.Bavail > st.Blocks {
 		return 0, 0, fmt.Errorf("statfs %s: implausible block counts", path)
 	}
-	blocks, avail := int64(st.Blocks), int64(st.Bavail)
-	return avail * st.Bsize, blocks * st.Bsize, nil
+	return int64(st.Bavail * bsize), int64(st.Blocks * bsize), nil
 }
 
 // Close stops the uploader's and the probe's timers and waits for
