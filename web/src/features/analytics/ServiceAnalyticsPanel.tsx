@@ -32,7 +32,7 @@ export function ServiceAnalyticsPanel({
   const counted = mine.length > 0;
   const count = useCountVisits();
   const stop = useStopCounting();
-  const flags = `-p ${ref.project} -s ${ref.service} -e ${ref.environment}`;
+  const flags = `--org ${org} -p ${ref.project} -s ${ref.service} -e ${ref.environment}`;
   const why = canDeploy ? undefined : "needs deploy";
   return (
     <SettingsSection
@@ -151,8 +151,9 @@ function MoveSite({
   const [picked, setPicked] = useState("");
   const [confirming, setConfirming] = useState(false);
   const move = useMoveSite();
+  const org = useOrg();
   const to = free.find((t) => `${t.environment}/${t.service}` === picked);
-  const cli = `dock analytics move ${site} --to ${to?.service ?? "<service>"} -e ${to?.environment ?? ref.environment} -p ${ref.project}`;
+  const cli = `dock analytics move ${site} --to ${to?.service ?? "<service>"} -e ${to?.environment ?? ref.environment} --org ${org} -p ${ref.project}`;
   if (free.length === 0) {
     return (
       <span className="text-mut">

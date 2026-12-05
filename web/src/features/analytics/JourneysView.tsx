@@ -322,7 +322,7 @@ function Paths({
               {canEdit && (
                 <Act
                   small
-                  cli={`dock analytics funnels add ${shellQuote(site)} ${shellQuote(name)} ${pages.map((p) => shellQuote(`page:${p}`)).join(" ")} -p ${shellQuote(project)}`}
+                  cli={`dock analytics funnels add ${shellQuote(site)} ${shellQuote(name)} ${pages.map((p) => shellQuote(`page:${p}`)).join(" ")} --org ${shellQuote(org)} -p ${shellQuote(project)}`}
                   disabled={add.isPending}
                   title={`Add a funnel named "${name}" with these pages as its steps`}
                   onClick={() =>

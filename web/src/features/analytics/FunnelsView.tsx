@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useOrg } from "../../shell/location";
 import { ErrorBlock } from "../../ui/ErrorBlock";
 import { Act, Button, Confirm, ErrorText } from "../../ui/kit";
 import { shellQuote } from "../../ui/shellQuote";
@@ -36,6 +37,7 @@ export function FunnelsView({
   onSelect: (name: string | undefined) => void;
   canEdit: boolean;
 }) {
+  const org = useOrg();
   const {
     data: funnels,
     error,
@@ -70,7 +72,7 @@ export function FunnelsView({
             <Act
               small
               danger
-              cli={`dock analytics funnels remove ${shellQuote(site)} ${shellQuote(current.name)} -p ${shellQuote(project)}`}
+              cli={`dock analytics funnels remove ${shellQuote(site)} ${shellQuote(current.name)} --org ${shellQuote(org)} -p ${shellQuote(project)}`}
               disabled={remove.isPending}
               onClick={() => setAsking(true)}
             >
@@ -107,7 +109,7 @@ export function FunnelsView({
             <Confirm
               danger
               action={`Remove ${current.name}`}
-              cli={`dock analytics funnels remove ${shellQuote(site)} ${shellQuote(current.name)} -p ${shellQuote(project)}`}
+              cli={`dock analytics funnels remove ${shellQuote(site)} ${shellQuote(current.name)} --org ${shellQuote(org)} -p ${shellQuote(project)}`}
               pending={remove.isPending}
               error={remove.error}
               onConfirm={() =>
@@ -238,6 +240,7 @@ function Editor({
   funnel?: Funnel;
   onDone: (saved?: string) => void;
 }) {
+  const org = useOrg();
   const [name, setName] = useState(funnel?.name ?? "");
   const [steps, setSteps] = useState<GoalStep[]>(
     funnel?.steps ?? [
@@ -251,7 +254,7 @@ function Editor({
   const set = (i: number, step: Partial<GoalStep>) =>
     setSteps((s) => s.map((x, j) => (j === i ? { ...x, ...step } : x)));
   const ready = name && steps.length >= 2 && steps.every((s) => s.match);
-  const cli = `dock analytics funnels add ${shellQuote(site)} ${shellQuote(name || "Name")} ${steps.map((s) => shellQuote(`${s.kind}:${s.match || "?"}`)).join(" ")} -p ${shellQuote(project)}`;
+  const cli = `dock analytics funnels add ${shellQuote(site)} ${shellQuote(name || "Name")} ${steps.map((s) => shellQuote(`${s.kind}:${s.match || "?"}`)).join(" ")} --org ${shellQuote(org)} -p ${shellQuote(project)}`;
   return (
     <form
       className="flex flex-col gap-2"
