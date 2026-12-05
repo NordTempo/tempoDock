@@ -49,9 +49,11 @@ the endpoint answers 404 there before fetching anything.
 
 **Safe to open on its own.** The response carries `nosniff` and the
 API's policy (`default-src 'none'`), so an SVG opened at its address
-runs nothing and loads nothing. Unlike the rest of the API it may be
-cached, for an hour and only by the browser (`private`), so the same
-replay watched again fetches nothing.
+runs nothing and loads nothing. Like the rest of the API it is
+`no-store`: its address names no account, so a cached copy could reach
+another account signed in to the same browser. A replay watched again
+fetches its images again. Sending one may take 30 seconds; a client
+that stops reading gives its fetch slot back then.
 
 ## Consequences
 
@@ -66,6 +68,3 @@ replay watched again fetches nothing.
   either; the same later step would cover them.
 - A site behind Dock login protection answers the daemon with its login
   page, which isn't an image: those replays stay without images.
-- The browser keeps a fetched image for an hour without asking again:
-  someone whose access is revoked still sees images already in their
-  own browser's cache, never new ones.

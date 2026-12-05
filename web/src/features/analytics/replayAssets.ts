@@ -68,16 +68,14 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
       : text;
   // Each candidate's address is the run of non-space after the start or
   // a comma (a data URL keeps its own commas); trailing commas part it
-  // from the next. Everything else stays as recorded.
+  // from the next and stay outside the match, for the next candidate.
+  // Everything else stays as recorded.
   const srcset = (text: string) =>
     text.replace(
-      /(^|,)(\s*)(\S+)/g,
+      /(^|,)(\s*)(\S*[^\s,])/g,
       (whole, lead: string, gap: string, u: string) => {
-        const bare = u.replace(/,+$/, "");
-        const to = url(bare);
-        return to === bare
-          ? whole
-          : `${lead}${gap}${to}${u.slice(bare.length)}`;
+        const to = url(u);
+        return to === u ? whole : `${lead}${gap}${to}`;
       },
     );
   // An attribute's value, by its name; tag is the element's, when known.

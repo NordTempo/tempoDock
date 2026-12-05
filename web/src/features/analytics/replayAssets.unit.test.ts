@@ -72,6 +72,7 @@ test("data URLs in a srcset, fragments, !important styles and SVG image changes"
     attributes: { href: sprite },
   };
   const srcsetAttrs = { srcset: `data:image/png;base64,AAAA 1x, ${img} 2x` };
+  const bare = { srcset: `${img}, ${img} 2x` };
   const style = { background: [`url(${img})`, "important"] };
   const change = {
     id: 7,
@@ -86,6 +87,7 @@ test("data URLs in a srcset, fragments, !important styles and SVG image changes"
         source: 0,
         attributes: [
           { id: 9, attributes: srcsetAttrs },
+          { id: 9, attributes: bare },
           { id: 9, attributes: { style } },
           change,
           link,
@@ -102,6 +104,7 @@ test("data URLs in a srcset, fragments, !important styles and SVG image changes"
     srcsetAttrs.srcset,
     `data:image/png;base64,AAAA 1x, ${proxy(img)} 2x`,
   );
+  assert.equal(bare.srcset, `${proxy(img)}, ${proxy(img)} 2x`);
   assert.deepEqual(style.background, [`url(${proxy(img)})`, "important"]);
   assert.equal(change.attributes.href, proxy(img));
   assert.equal(link.attributes.href, img);

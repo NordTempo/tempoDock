@@ -5,8 +5,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -105,6 +107,10 @@ func (p StatsParams) query() (core.StatsQuery, error) {
 }
 
 const sitesPath = projectPathT + "/sites"
+
+// assetWriteTimeout bounds sending one replay image or font (up to 8 MB):
+// a client that stops reading gives its fetch slot back by then.
+const assetWriteTimeout = 30 * time.Second
 
 // registerSites registers Dock Analytics' sites (ADR 0037).
 func registerSites(s *Server, a huma.API) {
@@ -448,11 +454,16 @@ func registerSites(s *Server, a huma.API) {
 		}
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {
 			defer func() { _ = body.Close() }()
+			// A client that stops reading gives up the fetch's slot
+			// (core's siteAssetsAtOnce) after assetWriteTimeout.
+			_, w := humago.Unwrap(hctx)
+			rc := http.NewResponseController(w)
+			_ = rc.SetWriteDeadline(time.Now().Add(assetWriteTimeout))
+			defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
+			// The guard's no-store stays: the address names no account,
+			// so a cached copy could reach another account in the same
+			// browser.
 			hctx.SetHeader("Content-Type", typ)
-			// Cached unlike the rest of the API: an image holds no
-			// secrets. The guard's nosniff and policy (default-src
-			// 'none') stay, so an SVG opened on its own runs nothing.
-			hctx.SetHeader("Cache-Control", "private, max-age=3600")
 			hctx.SetStatus(http.StatusOK)
 			_, _ = io.Copy(hctx.BodyWriter(), body)
 		}}, nil
