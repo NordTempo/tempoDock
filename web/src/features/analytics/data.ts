@@ -22,6 +22,7 @@ import {
   type Filter,
   filterParam,
   type PickedRange,
+  type SessionFlag,
   type StatsRange,
   type Vital,
 } from "./loaders";
@@ -38,7 +39,9 @@ export {
   orgAnalyticsDefaultsQuery,
   type PickedRange,
   parseFilter,
+  type SessionFlag,
   type StatsRange,
+  sessionFlags,
   siteRange,
   sitesQuery,
   statsRanges,
@@ -536,15 +539,6 @@ export const siteReplaysQuery = (
 export type SiteSession = Schemas["SiteSession"];
 export type SessionEvent = Schemas["SessionEvent"];
 export type Journey = Schemas["Journey"];
-export const sessionFlags = [
-  "long",
-  "bounced",
-  "goal",
-  "replay",
-  "slow",
-  "error",
-] as const;
-export type SessionFlag = (typeof sessionFlags)[number];
 
 /**
  * A site's sessions for a range and filters, newest first, with every

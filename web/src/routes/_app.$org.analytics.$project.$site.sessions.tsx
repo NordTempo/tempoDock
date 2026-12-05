@@ -1,8 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { type SessionFlag, sessionFlags } from "../features/analytics/data";
+// The route's own options come from loaders, not data: what they import
+// stays in the first bundle.
 import {
   type AnalyticsSearch,
   analyticsSearch,
+  type SessionFlag,
+  sessionFlags,
 } from "../features/analytics/loaders";
 import { SessionsView } from "../features/analytics/SessionsView";
 import { useSiteView } from "../features/analytics/SitePage";
