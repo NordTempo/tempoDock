@@ -10,10 +10,11 @@ import (
 )
 
 // Compare implements analytics.Store (ADR 0119): a site's visitors,
-// sessions, bounces, goal conversions, page loads and LCP over each of q's windows,
-// in their order. Two scans, events and vitals, each joined to the
-// windows, reading only the days from the first window's start to the
-// last one's end; counts are approximate as for filtered queries.
+// sessions, bounces, goal conversions, page loads and LCP over each of
+// q's windows, in their order. A scan per window and table, read
+// together as one query each for events and vitals: each scan reads
+// only its window's days, where joining the events to the windows cost
+// five times as long. Counts are approximate as for filtered queries.
 func (s *Store) Compare(ctx context.Context, q analytics.CompareQuery) ([]analytics.WindowStats, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -23,30 +24,26 @@ func (s *Store) Compare(ctx context.Context, q analytics.CompareQuery) ([]analyt
 	if len(q.Goals) > analytics.MaxGoals {
 		return nil, badQuery("at most %d goals", analytics.MaxGoals)
 	}
-	lo, hi := q.Windows[0].From, q.Windows[0].To
 	for _, w := range q.Windows {
 		if w.To <= w.From {
 			return nil, badQuery("the window is empty: from %d is not before to %d", w.From, w.To)
 		}
-		lo, hi = min(lo, w.From), max(hi, w.To)
 	}
-	// The windows as a table (i, f, t), and the scan's bounds on the
-	// joined table's site and time, so it reads only their days.
-	windows := func(p *params, table string) (with, on string) {
-		rows := make([]string, len(q.Windows))
+	// perWindow is the query: sel, the window's columns, for each window
+	// (its index and bounds bound as f and t) over the table's rows in it.
+	perWindow := func(p *params, table string, sel func(f string) string) string {
+		site := p.add(uint32(q.Site))
+		parts := make([]string, len(q.Windows))
 		for i, w := range q.Windows {
-			rows[i] = "(" + strconv.Itoa(i) + ", " + p.add(time.UnixMilli(w.From).UTC()) + "::TIMESTAMP, " +
-				p.add(time.UnixMilli(w.To).UTC()) + "::TIMESTAMP)"
+			f, t := p.add(time.UnixMilli(w.From).UTC()), p.add(time.UnixMilli(w.To).UTC())
+			parts[i] = "SELECT " + strconv.Itoa(i) + ", " + sel(f) + " FROM " + table + " WHERE site_id = " + site +
+				" AND ts >= " + f + " AND ts < " + t
 		}
-		with = "WITH w(i, f, t) AS (VALUES " + strings.Join(rows, ", ") + ")"
-		on = table + ".site_id = " + p.add(uint32(q.Site)) + " AND " + table + ".ts >= " + p.add(time.UnixMilli(lo).UTC()) +
-			" AND " + table + ".ts < " + p.add(time.UnixMilli(hi).UTC()) + " AND " + table + ".ts >= w.f AND " + table + ".ts < w.t"
-		return with, on
+		return strings.Join(parts, "\nUNION ALL ")
 	}
 	out := make([]analytics.WindowStats, len(q.Windows))
 	pageview := strconv.Itoa(int(analytics.KindPageview))
 	var p params
-	with, on := windows(&p, "events")
 	converted := "0"
 	if len(q.Goals) > 0 {
 		var either []string
@@ -61,12 +58,10 @@ func (s *Store) Compare(ctx context.Context, q analytics.CompareQuery) ([]analyt
 	}
 	// A session counts in the window it began in: its entry there, and
 	// its second page view (engaged) only if the session began there too.
-	rows, err := s.db.QueryContext(ctx, with+`
-SELECT w.i, approx_count_distinct(visitor_id)::BIGINT,
-       count(*) FILTER (WHERE entry), count(*) FILTER (WHERE engaged AND session_start >= w.f), `+converted+`::BIGINT,
-       count(*) FILTER (WHERE kind = `+pageview+` AND first_byte > 0)
-FROM w LEFT JOIN events ON `+on+`
-GROUP BY w.i`, p...)
+	rows, err := s.db.QueryContext(ctx, perWindow(&p, "events", func(f string) string {
+		return "approx_count_distinct(visitor_id)::BIGINT, count(*) FILTER (WHERE entry), count(*) FILTER (WHERE engaged AND session_start >= " +
+			f + "), " + converted + "::BIGINT, count(*) FILTER (WHERE kind = " + pageview + " AND first_byte > 0)"
+	}), p...)
 	if err != nil {
 		return nil, err
 	}
@@ -85,9 +80,7 @@ GROUP BY w.i`, p...)
 		return nil, err
 	}
 	p = nil
-	with, on = windows(&p, "vitals")
-	rows, err = s.db.QueryContext(ctx, with+`
-SELECT w.i, `+p75("lcp")+`, count(lcp) FROM w LEFT JOIN vitals ON `+on+` GROUP BY w.i`, p...)
+	rows, err = s.db.QueryContext(ctx, perWindow(&p, "vitals", func(string) string { return p75("lcp") + ", count(lcp)" }), p...)
 	if err != nil {
 		return nil, err
 	}
