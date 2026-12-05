@@ -76,11 +76,16 @@ func (c *Core) SiteEvents(ctx context.Context, a Actor, project, name string, q 
 		return out, err
 	}
 	// The range before counts the events listed, whatever their rank was
-	// then. Unread, their change is unknown rather than "new".
+	// then. Unread, or past the event retention, their change is unknown
+	// rather than "new".
 	before := map[string]int64{}
-	if len(events) > 0 {
-		prev := query
-		prev.From, prev.To = query.From-(query.To-query.From), query.From
+	prev := query
+	prev.From, prev.To = query.From-(query.To-query.From), query.From
+	_, cutoff, err := c.eventRetention(ctx, s)
+	if err != nil {
+		return out, err
+	}
+	if len(events) > 0 && prev.From >= cutoff {
 		names := make([]string, len(events))
 		for i, e := range events {
 			names[i] = e.Name
@@ -152,13 +157,20 @@ func countPoints(ps []analytics.CountPoint) []apitypes.CountPoint {
 // site's event retention, which views over raw events see no further
 // than; empty when it doesn't.
 func (c *Core) retentionNotice(ctx context.Context, s siteScope, from int64) (string, error) {
-	defaults, err := c.siteDefaults(ctx)
-	if err != nil {
+	days, cutoff, err := c.eventRetention(ctx, s)
+	if err != nil || from >= cutoff {
 		return "", err
 	}
-	days := *mergeSettings(defaults, siteOverrides(s.site)).EventRetentionDays
-	if from < now().AddDate(0, 0, -days).UnixMilli() {
-		return fmt.Sprintf("this view only sees the last %d days, the site's event retention", days), nil
+	return fmt.Sprintf("this view only sees the last %d days, the site's event retention", days), nil
+}
+
+// eventRetention is the site's event retention in days and the Unix ms
+// before which its raw events are gone.
+func (c *Core) eventRetention(ctx context.Context, s siteScope) (int, int64, error) {
+	defaults, err := c.siteDefaults(ctx)
+	if err != nil {
+		return 0, 0, err
 	}
-	return "", nil
+	days := *mergeSettings(defaults, siteOverrides(s.site)).EventRetentionDays
+	return days, now().AddDate(0, 0, -days).UnixMilli(), nil
 }

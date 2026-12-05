@@ -40,8 +40,8 @@ and its visitors, with counts per bucket, at most 200. A page filter
 keeps the events sent on that page (elsewhere it means page views).
 Core then reads the same names in the range of the same length just
 before (without series) for each event's change, whatever their rank
-was then; when that read fails the change is unknown (`compared`
-false), not "new". Compare's year and none options are the dashboard's
+was then; when that read fails, or that range starts past the site's
+event retention, the change is unknown (`compared` false), not "new". Compare's year and none options are the dashboard's
 only.
 
 **Properties are read from the JSON.** `/v1/event-props` takes one

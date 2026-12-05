@@ -50,6 +50,12 @@ func TestSitePagesAndEvents(t *testing.T) {
 	if err != nil || len(events.Events) != 1 || events.Events[0].Count != 2 || events.Events[0].Previous != 0 || !events.Compared {
 		t.Fatalf("events = %+v, %v; want signup twice, none before", events, err)
 	}
+	// The year before a year reaches past the event retention: its
+	// change is unknown, not "new".
+	year := StatsQuery{From: now().AddDate(-1, 0, 0).UnixMilli(), To: now().Add(time.Hour).UnixMilli()}
+	if long, err := h.c.SiteEvents(h.ctx, testSystem, "shop", "shop.example.com", year, 10); err != nil || long.Compared {
+		t.Errorf("a year's events = %+v, %v; want no comparison", long, err)
+	}
 	props, err := h.c.SiteEventProps(h.ctx, testSystem, "shop", "shop.example.com", "signup", q, 10)
 	if err != nil || len(props.Props) != 2 || props.Props[0].Key != "plan" {
 		t.Errorf("props = %+v, %v; want plan's two values", props.Props, err)
