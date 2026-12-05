@@ -1,4 +1,5 @@
 import {
+  infiniteQueryOptions,
   keepPreviousData,
   type QueryKey,
   queryOptions,
@@ -525,6 +526,113 @@ export const siteReplaysQuery = (
               filter: filters.map(filterParam),
               errors: errorsOnly,
               limit: 200,
+            },
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+
+export type SiteSession = Schemas["SiteSession"];
+export type SessionEvent = Schemas["SessionEvent"];
+export type Journey = Schemas["Journey"];
+export const sessionFlags = [
+  "long",
+  "bounced",
+  "goal",
+  "replay",
+  "slow",
+  "error",
+] as const;
+export type SessionFlag = (typeof sessionFlags)[number];
+
+/**
+ * A site's sessions for a range and filters, newest first, with every
+ * flag in only; each page older than the one before.
+ */
+export const siteSessionsQuery = (
+  project: string,
+  site: string,
+  range: StatsRange,
+  filters: readonly Filter[],
+  only: readonly SessionFlag[],
+) =>
+  infiniteQueryOptions({
+    queryKey: [
+      "analytics",
+      "sessions",
+      project,
+      site,
+      range,
+      filters.map(filterParam),
+      only,
+    ],
+    queryFn: ({ pageParam }) =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/sessions", {
+          params: {
+            path: { project, site },
+            query: {
+              ...rangeQuery(range),
+              filter: filters.map(filterParam),
+              only: [...only],
+              before: pageParam,
+              limit: 50,
+            },
+          },
+        }),
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (last) =>
+      last.more ? last.sessions?.at(-1)?.start : undefined,
+    placeholderData: keepPreviousData,
+  });
+
+/** One session's events, oldest first. */
+export const siteSessionQuery = (
+  project: string,
+  site: string,
+  session: string,
+) =>
+  queryOptions({
+    queryKey: ["analytics", "session", project, site, session],
+    queryFn: () =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/sessions/{session}", {
+          params: { path: { project, site, session } },
+        }),
+      ),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** The paths a site's sessions took, steps page views long. */
+export const siteJourneysQuery = (
+  project: string,
+  site: string,
+  range: StatsRange,
+  filters: readonly Filter[],
+  steps: number,
+) =>
+  queryOptions({
+    queryKey: [
+      "analytics",
+      "journeys",
+      project,
+      site,
+      range,
+      filters.map(filterParam),
+      steps,
+    ],
+    queryFn: () =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/journeys", {
+          params: {
+            path: { project, site },
+            query: {
+              ...rangeQuery(range),
+              filter: filters.map(filterParam),
+              steps,
+              limit: 100,
             },
           },
         }),

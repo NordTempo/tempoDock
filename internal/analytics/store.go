@@ -64,6 +64,11 @@ type Store interface {
 	// Compare counts a site's numbers over several spans: the time
 	// before and after each release (ADR 0119).
 	Compare(ctx context.Context, q CompareQuery) ([]WindowStats, error)
+	// Sessions lists a site's visits newest first, Session one visit's
+	// events and Journeys the paths sessions took (ADR 0120).
+	Sessions(ctx context.Context, q SessionsQuery) (SessionsResult, error)
+	Session(ctx context.Context, q SessionQuery) ([]SessionEvent, error)
+	Journeys(ctx context.Context, q JourneysQuery) ([]Journey, error)
 }
 
 // PruneQuery names the raw events Prune deletes: a site's events and

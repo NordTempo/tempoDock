@@ -31,6 +31,8 @@ import { SiteBar } from "./SiteBar";
 const views = [
   ["Overview", "/$org/analytics/$project/$site"],
   ["Globe", "/$org/analytics/$project/$site/globe"],
+  ["Sessions", "/$org/analytics/$project/$site/sessions"],
+  ["Journeys", "/$org/analytics/$project/$site/journeys"],
   ["Vitals", "/$org/analytics/$project/$site/vitals"],
   ["Funnels", "/$org/analytics/$project/$site/funnels"],
   ["Replays", "/$org/analytics/$project/$site/replays"],
@@ -169,7 +171,10 @@ export function SitePage({
           </div>
         </nav>
         <Page>
-          <nav aria-label="Site" className="flex gap-3 text-sm sm:hidden">
+          <nav
+            aria-label="Site"
+            className="-mx-4 flex gap-3 overflow-x-auto whitespace-nowrap px-4 text-sm sm:hidden"
+          >
             {views.map(([label, to]) => (
               <Link
                 key={to}
@@ -180,7 +185,7 @@ export function SitePage({
                   exact: to === views[0][1],
                   includeSearch: false,
                 }}
-                className="text-mut aria-[current=page]:text-fg"
+                className="shrink-0 text-mut aria-[current=page]:text-fg"
               >
                 {label}
               </Link>

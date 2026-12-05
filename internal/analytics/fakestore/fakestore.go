@@ -193,6 +193,30 @@ func (s *Store) Handler() http.Handler {
 		}
 		reply(w, locate(q))
 	}))
+	mux.HandleFunc("POST "+analytics.SessionsPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.SessionsQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.sessionList(q))
+	}))
+	mux.HandleFunc("POST "+analytics.SessionPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.SessionQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.sessionEvents(q))
+	}))
+	mux.HandleFunc("POST "+analytics.JourneysPath, s.auth(func(w http.ResponseWriter, r *http.Request) {
+		var q analytics.JourneysQuery
+		if json.UnmarshalRead(r.Body, &q) != nil {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		reply(w, s.journeys(q))
+	}))
 	mux.HandleFunc("POST "+analytics.ComparePath, s.auth(func(w http.ResponseWriter, r *http.Request) {
 		var q analytics.CompareQuery
 		if json.UnmarshalRead(r.Body, &q) != nil {
@@ -1247,4 +1271,159 @@ func (s *Store) botsOf(q analytics.BotsQuery) analytics.BotsResult {
 	}
 	slices.SortFunc(res.Days, func(a, b analytics.BotDay) int { return cmp.Compare(a.Day, b.Day) })
 	return res
+}
+
+// visits splits a site's events into sessions as the fake keeps them: a
+// visitor's events with no gap over sessionGap, oldest first in each. A
+// session's ID is its visitor and start, "visitor-start".
+func (s *Store) visits(site int64) [][]analytics.Event {
+	byVisitor := map[uint64][]analytics.Event{}
+	for _, e := range s.events {
+		if e.Site == site && e.Kind != analytics.KindVitals && e.Kind != analytics.KindBot {
+			byVisitor[e.Visitor] = append(byVisitor[e.Visitor], e)
+		}
+	}
+	var out [][]analytics.Event
+	for _, es := range byVisitor {
+		slices.SortFunc(es, func(a, b analytics.Event) int { return cmp.Compare(a.Time, b.Time) })
+		start := 0
+		for i := range es {
+			if i > 0 && es[i].Time-es[i-1].Time > sessionGap {
+				out = append(out, es[start:i])
+				start = i
+			}
+		}
+		out = append(out, es[start:])
+	}
+	return out
+}
+
+// visitID names a session of visits; core adds its start.
+func visitID(es []analytics.Event) string {
+	return strconv.FormatUint(es[0].Visitor, 10) + "-" + strconv.FormatInt(es[0].Time, 10)
+}
+
+// sessionList is the sessions that began in q's range, as the store's
+// Sessions, newest first; the fake keeps no replays.
+func (s *Store) sessionList(q analytics.SessionsQuery) analytics.SessionsResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	to := q.To
+	if q.Before > 0 && q.Before < to {
+		to = q.Before
+	}
+	limit := q.Limit
+	if limit <= 0 || limit > analytics.MaxSessions {
+		limit = analytics.MaxSessions
+	}
+	out := analytics.SessionsResult{Sessions: []analytics.Session{}}
+	for _, es := range s.visits(q.Site) {
+		first, last := es[0], es[len(es)-1]
+		if first.Time < q.From || first.Time >= to {
+			continue
+		}
+		in := q.Query
+		in.From, in.To = first.Time, last.Time+1
+		if !slices.ContainsFunc(es, func(e analytics.Event) bool { return matches(e, in) }) {
+			continue
+		}
+		x := analytics.Session{ID: visitID(es), Visitor: strconv.FormatUint(first.Visitor, 10), Start: first.Time, End: last.Time,
+			Channel: first.Channel, Referrer: first.Referrer, Country: first.Country, Region: first.Region, City: first.City,
+			Browser: first.Browser, OS: first.OS, Device: first.Device}
+		for _, e := range es {
+			switch e.Kind {
+			case analytics.KindPageview:
+				if x.Pages == 0 {
+					x.Entry = e.Path
+				}
+				x.Pages++
+				x.Exit = e.Path
+				x.SlowestByte = max(x.SlowestByte, e.FirstByte)
+			case analytics.KindEvent:
+				x.Events++
+			case analytics.KindError:
+				x.Errors++
+			}
+			if slices.ContainsFunc(q.Goals, func(g analytics.GoalSpec) bool { return reaches(e, g) }) {
+				x.Goal = true
+			}
+		}
+		keep := true
+		for _, f := range q.Only {
+			switch f {
+			case analytics.FlagLong:
+				keep = keep && x.End-x.Start > 30_000
+			case analytics.FlagBounced:
+				keep = keep && x.Pages <= 1
+			case analytics.FlagGoal:
+				keep = keep && x.Goal
+			case analytics.FlagSlow:
+				keep = keep && x.SlowestByte >= analytics.SlowFirstByte
+			case analytics.FlagError:
+				keep = keep && x.Errors > 0
+			case analytics.FlagReplay:
+				keep = false
+			}
+		}
+		if keep {
+			out.Sessions = append(out.Sessions, x)
+		}
+	}
+	slices.SortFunc(out.Sessions, func(a, b analytics.Session) int { return cmp.Compare(b.Start, a.Start) })
+	if len(out.Sessions) > limit {
+		out.Sessions, out.More = out.Sessions[:limit], true
+	}
+	return out
+}
+
+// sessionEvents is one session's events, as the store's Session.
+func (s *Store) sessionEvents(q analytics.SessionQuery) []analytics.SessionEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []analytics.SessionEvent{}
+	for _, es := range s.visits(q.Site) {
+		if visitID(es) != q.Session {
+			continue
+		}
+		for _, e := range es {
+			out = append(out, analytics.SessionEvent{At: e.Time, Kind: e.Kind, Name: e.Name, Path: e.Path, Props: string(e.Props),
+				FirstByte: e.FirstByte, Server: e.Server, Release: e.Release})
+		}
+	}
+	return out
+}
+
+// journeys is the paths of q's sessions' first page views, as the
+// store's Journeys.
+func (s *Store) journeys(q analytics.JourneysQuery) []analytics.Journey {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	count := map[string]*analytics.Journey{}
+	for _, es := range s.visits(q.Site) {
+		if es[0].Time < q.From || es[0].Time >= q.To {
+			continue
+		}
+		var pages []string
+		for _, e := range es {
+			if e.Kind == analytics.KindPageview && len(pages) < q.Steps {
+				pages = append(pages, e.Path)
+			}
+		}
+		if len(pages) == 0 {
+			continue
+		}
+		key := strings.Join(pages, "\x00")
+		if count[key] == nil {
+			count[key] = &analytics.Journey{Pages: pages}
+		}
+		count[key].Sessions++
+	}
+	out := []analytics.Journey{}
+	for _, j := range count {
+		out = append(out, *j)
+	}
+	slices.SortFunc(out, func(a, b analytics.Journey) int {
+		return cmp.Or(cmp.Compare(b.Sessions, a.Sessions), slices.Compare(a.Pages, b.Pages))
+	})
+	return out[:min(len(out), max(q.Limit, 1))]
 }

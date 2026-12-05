@@ -910,3 +910,87 @@ type Place struct {
 	Lon      float64 `json:"lon" doc:"Degrees east"`
 	Visitors int64   `json:"visitors"`
 }
+
+// SiteSessions is a site's visits that began in a range and match its
+// filters, newest first.
+type SiteSessions struct {
+	Site     string        `json:"site"`
+	From     int64         `json:"from" doc:"Unix ms"`
+	To       int64         `json:"to" doc:"Unix ms"`
+	Sessions []SiteSession `json:"sessions"`
+	// More says older sessions match too: ask again with before set to
+	// the last one's start.
+	More        bool   `json:"more"`
+	StoreOnline bool   `json:"store_online"`
+	StoreError  string `json:"store_error,omitempty"`
+}
+
+// SiteSession is one visit: a visitor's events with no gap over 30
+// minutes.
+type SiteSession struct {
+	ID      string `json:"id"`
+	Visitor string `json:"visitor" doc:"The visitor's daily hash, in decimal"`
+	Start   int64  `json:"start" doc:"Its first event, Unix ms"`
+	End     int64  `json:"end" doc:"Its last event, Unix ms"`
+	Pages   int64  `json:"pages" doc:"Page views"`
+	Events  int64  `json:"events" doc:"Custom events"`
+	Errors  int64  `json:"errors" doc:"Browser errors"`
+	Entry   string `json:"entry" doc:"Its first page"`
+	Exit    string `json:"exit" doc:"Its last page"`
+	Channel string `json:"channel,omitempty"`
+	// Referrer is the site it came from, empty for none.
+	Referrer string `json:"referrer,omitempty"`
+	Country  string `json:"country,omitempty"`
+	Region   string `json:"region,omitempty"`
+	City     string `json:"city,omitempty"`
+	Browser  string `json:"browser,omitempty"`
+	OS       string `json:"os,omitempty"`
+	Device   string `json:"device,omitempty"`
+	Screen   string `json:"screen,omitempty" doc:"Width x height"`
+	// SlowestByteMs is its slowest page's wait for the first byte, 0
+	// when none was measured.
+	SlowestByteMs uint32 `json:"slowest_byte_ms,omitempty"`
+	Goal          bool   `json:"goal" doc:"It reached one of the site's goals"`
+	Replay        string `json:"replay,omitempty" doc:"The replay recorded in it"`
+}
+
+// SiteSessionEvents is one session's events, oldest first.
+type SiteSessionEvents struct {
+	Site    string         `json:"site"`
+	Session string         `json:"session"`
+	Events  []SessionEvent `json:"events"`
+}
+
+// SessionEvent is one event of a session.
+type SessionEvent struct {
+	At    int64  `json:"at" doc:"Unix ms"`
+	Kind  string `json:"kind" enum:"pageview,event,outbound,error"`
+	Name  string `json:"name,omitempty" doc:"An event's name, an outbound click's address or an error's type"`
+	Path  string `json:"path"`
+	Props string `json:"props,omitempty" doc:"An event's properties, a JSON object"`
+	// FirstByteMs is a page load's wait for its first byte, and Server
+	// the server that answered it.
+	FirstByteMs uint32 `json:"first_byte_ms,omitempty"`
+	Server      string `json:"server,omitempty"`
+	Release     string `json:"release,omitempty" doc:"The release that served the page (\"web r41\")"`
+}
+
+// SiteJourneys is the paths a site's sessions took through its pages.
+type SiteJourneys struct {
+	Site     string    `json:"site"`
+	From     int64     `json:"from" doc:"Unix ms"`
+	To       int64     `json:"to" doc:"Unix ms"`
+	Steps    int       `json:"steps"`
+	Journeys []Journey `json:"journeys"`
+	// Sessions adds up the journeys' sessions.
+	Sessions    int64  `json:"sessions"`
+	StoreOnline bool   `json:"store_online"`
+	StoreError  string `json:"store_error,omitempty"`
+}
+
+// Journey is a session's first pages, up to the steps asked, and how
+// many sessions took them; fewer pages than steps means they left there.
+type Journey struct {
+	Pages    []string `json:"pages"`
+	Sessions int64    `json:"sessions"`
+}

@@ -651,6 +651,14 @@ export const topics: Record<TopicId, Topic> = {
         what: "What each release did to visits",
         cli: "dock analytics releases shop",
       },
+      {
+        what: "Visits one by one, with what each did",
+        cli: "dock analytics sessions shop",
+      },
+      {
+        what: "The paths visitors took",
+        cli: "dock analytics journeys shop",
+      },
       { what: "Watch a visitor's session", cli: "dock analytics replays shop" },
       {
         what: "Hold everything until consent",
