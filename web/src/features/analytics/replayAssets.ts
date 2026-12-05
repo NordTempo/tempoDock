@@ -8,6 +8,7 @@
 
 /** A serialized DOM node, as far as the rewriter reads it. */
 type Node = {
+  id?: number;
   type?: number;
   tagName?: string;
   attributes?: Record<string, unknown>;
@@ -20,7 +21,7 @@ type Node = {
 type Incremental = {
   source?: number;
   adds?: { node?: Node; rule?: string }[];
-  attributes?: { attributes?: Record<string, unknown> }[];
+  attributes?: { id?: number; attributes?: Record<string, unknown> }[];
   set?: { value?: string };
   styles?: { rules?: { rule?: string }[] }[];
 };
@@ -44,12 +45,16 @@ const cssURL = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g;
 export function assetRewriter(endpoint: string, hosts: string[]) {
   const on = new Set(hosts.map((h) => h.toLowerCase()));
   const sep = endpoint.includes("?") ? "&" : "?";
+  // A fragment (an SVG sprite's #id) stays on the proxied address, for
+  // the browser; the daemon fetches the file without it.
   const url = (raw: string) => {
     if (!/^https?:\/\//i.test(raw)) return raw;
     try {
-      return on.has(new URL(raw).host)
-        ? `${endpoint}${sep}url=${encodeURIComponent(raw)}`
-        : raw;
+      const u = new URL(raw);
+      if (!on.has(u.host)) return raw;
+      const hash = u.hash;
+      u.hash = "";
+      return `${endpoint}${sep}url=${encodeURIComponent(u.href)}${hash}`;
     } catch {
       return raw;
     }
@@ -61,22 +66,31 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
           return to === u.trim() ? whole : `url(${q}${to}${q})`;
         })
       : text;
+  // Each candidate's address is the run of non-space after the start or
+  // a comma (a data URL keeps its own commas); trailing commas part it
+  // from the next. Everything else stays as recorded.
   const srcset = (text: string) =>
-    text
-      .split(",")
-      .map((part) => {
-        const [u = "", ...rest] = part.trim().split(/\s+/);
-        return [url(u), ...rest].join(" ");
-      })
-      .join(", ");
+    text.replace(
+      /(^|,)(\s*)(\S+)/g,
+      (whole, lead: string, gap: string, u: string) => {
+        const bare = u.replace(/,+$/, "");
+        const to = url(bare);
+        return to === bare
+          ? whole
+          : `${lead}${gap}${to}${u.slice(bare.length)}`;
+      },
+    );
   // An attribute's value, by its name; tag is the element's, when known.
   const attr = (name: string, value: unknown, tag?: string): unknown => {
     if (typeof value !== "string") {
-      // A style change names properties: each value may hold url().
+      // A style change names properties: each value, or [value,
+      // priority] for !important, may hold url().
       if (name === "style" && value && typeof value === "object") {
         for (const [k, v] of Object.entries(value)) {
           if (typeof v === "string")
             (value as Record<string, unknown>)[k] = css(v);
+          else if (Array.isArray(v) && typeof v[0] === "string")
+            v[0] = css(v[0]);
         }
       }
       return value;
@@ -100,9 +114,14 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
     if (!a) return;
     for (const [k, v] of Object.entries(a)) a[k] = attr(k, v, tag);
   };
+  // SVG <image> nodes by id: a later change names only the id, and only
+  // an image's href is something the page loads.
+  const images = new Set<number>();
   const walk = (node: Node | undefined) => {
     if (!node) return;
-    if (node.type === 2) attrs(node.attributes, node.tagName?.toLowerCase());
+    const tag = node.type === 2 ? node.tagName?.toLowerCase() : undefined;
+    if (tag === "image" && node.id !== undefined) images.add(node.id);
+    if (node.type === 2) attrs(node.attributes, tag);
     else if (node.isStyle && node.textContent)
       node.textContent = css(node.textContent);
     for (const child of node.childNodes ?? []) walk(child);
@@ -120,7 +139,13 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
       switch (d.source) {
         case mutation:
           for (const add of d.adds ?? []) walk(add.node);
-          for (const change of d.attributes ?? []) attrs(change.attributes);
+          for (const change of d.attributes ?? [])
+            attrs(
+              change.attributes,
+              change.id !== undefined && images.has(change.id)
+                ? "image"
+                : undefined,
+            );
           break;
         case styleSheetRule:
           for (const add of d.adds ?? [])

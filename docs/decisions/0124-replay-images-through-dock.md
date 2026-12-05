@@ -32,12 +32,20 @@ stay blocked.
 **Bounded like the tracking check.** The address must be on one of the
 site's hostnames in the environment the caller may read, compared with
 its port, so a recording can't send the daemon anywhere else. It uses
-the tracking check's client: public addresses only (the egress guard
-after DNS), no redirects followed, 5 seconds. A response must be 200,
-an image or font media type and at most 8 MB (refused by its length,
-cut off past it). It is streamed, never held. Scope read, as replays:
-whoever may watch a replay may load what it shows. A GET, so the public
-demo allows it, and its sites' hostnames aren't reachable anyway.
+the tracking check's client and its egress guard after DNS: public
+addresses, plus the private ranges the operator lets apps reach
+(`[network] allow_private`), which any deployer reaches with an app
+already; never this server or link-local addresses. No redirects are
+followed, and each fetch has 5 seconds. A response must be 200, an
+image or font media type and at most 8 MB (refused by its length, cut
+off past it). It is streamed, never held. At most 8 fetches run at
+once on the daemon; more wait their turn, so a replay with many images
+can't pile up connections. Scope read with the replays permission: who
+may watch a replay may load what it shows.
+
+**Not in the public demo.** The demo connects nowhere a visitor points
+it ([0100](0100-public-demo.md)), and its sites aren't real hosts, so
+the endpoint answers 404 there before fetching anything.
 
 **Safe to open on its own.** The response carries `nosniff` and the
 API's policy (`default-src 'none'`), so an SVG opened at its address
@@ -58,3 +66,6 @@ replay watched again fetches nothing.
   either; the same later step would cover them.
 - A site behind Dock login protection answers the daemon with its login
   page, which isn't an image: those replays stay without images.
+- The browser keeps a fetched image for an hour without asking again:
+  someone whose access is revoked still sees images already in their
+  own browser's cache, never new ones.

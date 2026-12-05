@@ -60,3 +60,49 @@ test("other hosts, data URLs and a lookalike host stay as recorded", () => {
   ]);
   assert.deepEqual(attributes, recorded);
 });
+
+test("data URLs in a srcset, fragments, !important styles and SVG image changes", () => {
+  const rewrite = assetRewriter("/asset", ["shop.example.com"]);
+  const sprite = "https://shop.example.com/icons.svg#check";
+  const img = "https://shop.example.com/a.png";
+  const image = {
+    id: 7,
+    type: 2,
+    tagName: "image",
+    attributes: { href: sprite },
+  };
+  const srcsetAttrs = { srcset: `data:image/png;base64,AAAA 1x, ${img} 2x` };
+  const style = { background: [`url(${img})`, "important"] };
+  const change = {
+    id: 7,
+    attributes: { href: img } as Record<string, unknown>,
+  };
+  const link = { id: 8, attributes: { href: img } as Record<string, unknown> };
+  rewrite([
+    { type: 2, data: { node: { type: 0, childNodes: [image] } } },
+    {
+      type: 3,
+      data: {
+        source: 0,
+        attributes: [
+          { id: 9, attributes: srcsetAttrs },
+          { id: 9, attributes: { style } },
+          change,
+          link,
+        ],
+      },
+    },
+  ]);
+  const proxy = (u: string) => `/asset?url=${encodeURIComponent(u)}`;
+  assert.equal(
+    image.attributes.href,
+    `${proxy("https://shop.example.com/icons.svg")}#check`,
+  );
+  assert.equal(
+    srcsetAttrs.srcset,
+    `data:image/png;base64,AAAA 1x, ${proxy(img)} 2x`,
+  );
+  assert.deepEqual(style.background, [`url(${proxy(img)})`, "important"]);
+  assert.equal(change.attributes.href, proxy(img));
+  assert.equal(link.attributes.href, img);
+});

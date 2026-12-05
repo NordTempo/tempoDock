@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/version"
@@ -22,9 +23,15 @@ import (
 // tracking check's guarded client: public addresses only, no redirects,
 // streamed and capped, within the client's 5 seconds.
 
-// siteAssetMax caps one image or font; a larger one is refused when its
-// length is known, cut off when it isn't.
-const siteAssetMax = 8 << 20
+const (
+	// siteAssetMax caps one image or font; a larger one is refused when
+	// its length is known, cut off when it isn't.
+	siteAssetMax = 8 << 20
+	// siteAssetsAtOnce caps the fetches in flight across all sites; more
+	// wait their turn, so a replay with many images can't pile up
+	// connections on the daemon or the site.
+	siteAssetsAtOnce = 8
+)
 
 // siteAssetTypes are the media types a replay may load: images and fonts.
 // SVG is an image here too; the API's own policy keeps its scripts from
@@ -42,6 +49,11 @@ func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string
 	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "watching a site's replays")
 	if err != nil {
 		return nil, "", err
+	}
+	// The demo's sites aren't real hosts, and the demo connects nowhere a
+	// visitor points it.
+	if c.Demo() {
+		return nil, "", notFound("the demo's sites aren't real, so its replays load no images")
 	}
 	hosts, err := c.store.ListSiteHostnames(ctx, []int64{s.site.ID})
 	if err != nil {
@@ -74,12 +86,20 @@ func (c *Core) fetchSiteAsset(ctx context.Context, hosts []string, raw string) (
 	}
 	req.Header.Set("Accept", "image/*,font/*")
 	req.Header.Set("User-Agent", "dock-replay/"+version.Version)
+	select {
+	case c.tracking.assets <- struct{}{}:
+	case <-ctx.Done():
+		return nil, "", ctx.Err()
+	}
+	release := func() { <-c.tracking.assets }
 	res, err := c.tracking.client.Do(req)
 	if err != nil {
+		release()
 		return nil, "", notFound("can't load %s from this server: %s", u.Host, c.errorLine(err))
 	}
 	fail := func(format string, args ...any) (io.ReadCloser, string, error) {
 		_ = res.Body.Close()
+		release()
 		return nil, "", notFound(format, args...)
 	}
 	if res.StatusCode != http.StatusOK {
@@ -92,10 +112,23 @@ func (c *Core) fetchSiteAsset(ctx context.Context, hosts []string, raw string) (
 	if !assetType(typ) {
 		return fail("%s is %s, not an image or font", u.Path, strconv.Quote(typ))
 	}
-	return struct {
-		io.Reader
-		io.Closer
-	}{io.LimitReader(res.Body, siteAssetMax), res.Body}, typ, nil
+	return &assetBody{Reader: io.LimitReader(res.Body, siteAssetMax), body: res.Body, release: release}, typ, nil
+}
+
+// assetBody is a fetched asset's body, capped at siteAssetMax, that
+// gives its fetch slot back when closed.
+type assetBody struct {
+	io.Reader
+	body    io.Closer
+	release func()
+	once    sync.Once
+}
+
+// Close closes the response and frees its slot, once.
+func (b *assetBody) Close() error {
+	err := b.body.Close()
+	b.once.Do(b.release)
+	return err
 }
 
 // assetType reports whether a replay may load a response of media type
