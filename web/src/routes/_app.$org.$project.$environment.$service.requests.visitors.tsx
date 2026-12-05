@@ -3,12 +3,13 @@ import { servicePath } from "../data/queries";
 import { Dashboard } from "../features/analytics/Dashboard";
 import {
   type AnalyticsChange,
-  analyticsSearch,
   applyChange,
   parseFilter,
   siteRange,
-  sitesQuery,
 } from "../features/analytics/data";
+// The route's own options come from loaders, not data: what they import
+// stays in the first bundle.
+import { analyticsSearch, sitesQuery } from "../features/analytics/loaders";
 import { ServiceSite } from "../features/analytics/ServiceSite";
 
 // Requests' Visitors view: the dashboard of the site the service's
