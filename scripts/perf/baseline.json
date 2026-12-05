@@ -66,8 +66,8 @@
     },
     "api.BenchmarkNewAPI": {
       "ns_op": 29381792,
-      "bytes_op": 15042723,
-      "allocs_op": 155002
+      "bytes_op": 15204026,
+      "allocs_op": 156794
     },
     "api.BenchmarkPublicPage": {
       "ns_op": 4753,
