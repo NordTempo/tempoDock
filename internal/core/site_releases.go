@@ -223,11 +223,16 @@ func proportionZ(x1, n1, x2, n2 int64) (z, diff float64) {
 
 // siteOutages are the downs of the site's service's uptime checks that
 // overlap [from, to) (Unix ms), oldest first: the chart's bands, at most
-// 100, every current one kept. A failed read only leaves the bands out,
+// 100, every current one kept. Before the site's latest move (moved, or
+// the zero time) its service was another: no outages then, and one going
+// on at the move starts there. A failed read only leaves the bands out,
 // not the stats.
-func (c *Core) siteOutages(ctx context.Context, site store.Site, from, to int64) []apitypes.SiteOutage {
+func (c *Core) siteOutages(ctx context.Context, site store.Site, from, to int64, moved time.Time) []apitypes.SiteOutage {
 	out := []apitypes.SiteOutage{}
-	if site.ServiceID == nil {
+	if !moved.IsZero() {
+		from = max(from, moved.UnixMilli())
+	}
+	if site.ServiceID == nil || from >= to {
 		return out
 	}
 	f := time.UnixMilli(from).UTC()
@@ -237,8 +242,81 @@ func (c *Core) siteOutages(ctx context.Context, site store.Site, from, to int64)
 		return out
 	}
 	for _, d := range downs {
-		out = append(out, apitypes.SiteOutage{From: d.StartedAt, To: d.EndedAt})
+		o := apitypes.SiteOutage{From: d.StartedAt, To: d.EndedAt}
+		if o.From.Before(moved) {
+			o.From = moved
+		}
+		out = append(out, o)
 	}
 	slices.SortFunc(out, func(a, b apitypes.SiteOutage) int { return a.From.Compare(b.From) })
 	return out
+}
+
+// siteMovedSince is when the site last moved to its service, if after
+// from, or the zero time.
+func (c *Core) siteMovedSince(ctx context.Context, site int64, from time.Time) (time.Time, error) {
+	ms, err := c.store.ListSiteMarkers(ctx, store.ListSiteMarkersParams{SiteID: site, FromAt: from, ToAt: now().Add(time.Millisecond)})
+	var moved time.Time
+	for _, m := range ms {
+		if m.Kind == "moved" {
+			moved = m.At
+		}
+	}
+	return moved, err
+}
+
+// calendarSpan is the longest range SiteCalendar marks: the picker's two
+// months, with room.
+const calendarSpan = 100 * 24 * time.Hour
+
+// SiteCalendar returns the releases of a site's service that went live
+// in [from, to) (Unix ms, at most calendarSpan) and the outages of its
+// uptime checks there, for the date picker's calendar, and the latest
+// releases, for its release ranges. Releases and outages from before the
+// site moved to its service are left out.
+func (c *Core) SiteCalendar(ctx context.Context, a Actor, project, name string, from, to int64) (apitypes.SiteCalendar, error) {
+	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "reading a site's analytics")
+	if err != nil {
+		return apitypes.SiteCalendar{}, err
+	}
+	if to <= from || to-from > calendarSpan.Milliseconds() {
+		return apitypes.SiteCalendar{}, invalid("the calendar's range must be from before to, at most %d days", int(calendarSpan.Hours()/24))
+	}
+	out := apitypes.SiteCalendar{Releases: []apitypes.CalendarRelease{}, Outages: []apitypes.SiteOutage{}, Latest: []apitypes.CalendarRelease{}}
+	if s.site.ServiceID == nil {
+		return out, nil
+	}
+	f, t := time.UnixMilli(from).UTC(), time.UnixMilli(to).UTC()
+	latest, err := c.store.ListSiteReleases(ctx, store.ListSiteReleasesParams{ServiceID: *s.site.ServiceID, Max: 3})
+	if err != nil {
+		return out, err
+	}
+	// The move is looked for back to the oldest release offered too.
+	since := f
+	if len(latest) > 0 && latest[len(latest)-1].FinishedAt.Before(since) {
+		since = *latest[len(latest)-1].FinishedAt
+	}
+	moved, err := c.siteMovedSince(ctx, s.site.ID, since)
+	if err != nil {
+		return out, err
+	}
+	for _, r := range latest {
+		if r.FinishedAt.After(moved) {
+			out.Latest = append(out.Latest, apitypes.CalendarRelease{Number: r.Number, At: *r.FinishedAt})
+		}
+	}
+	if moved.After(f) {
+		f = moved
+	}
+	rows, err := c.store.ListSiteDeploys(ctx, store.ListSiteDeploysParams{ServiceID: *s.site.ServiceID, FromAt: &f, ToAt: &t})
+	if err != nil {
+		return out, err
+	}
+	for _, r := range rows {
+		if r.FinishedAt != nil {
+			out.Releases = append(out.Releases, apitypes.CalendarRelease{Number: r.Number, At: *r.FinishedAt})
+		}
+	}
+	out.Outages = c.siteOutages(ctx, s.site, from, to, moved)
+	return out, nil
 }

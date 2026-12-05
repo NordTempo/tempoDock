@@ -135,8 +135,11 @@ func (s *Store) Handler() http.Handler {
 			http.Error(w, "bad query", http.StatusBadRequest)
 			return
 		}
-		d := analytics.Dashboard{Overview: s.overview(q.Query), Previous: s.overview(q.Previous()),
+		d := analytics.Dashboard{Overview: s.overview(q.Query),
 			Series: s.series(analytics.SeriesQuery{Query: q.Query, Bucket: q.Bucket}), Breakdowns: map[analytics.Dimension][]analytics.Row{}}
+		if prev, ok := q.Previous(); ok {
+			d.Previous = s.overview(prev)
+		}
 		for _, dim := range q.Dimensions {
 			d.Breakdowns[dim] = s.breakdown(analytics.BreakdownQuery{Query: q.Query, Dimension: dim, Limit: q.Limit})
 		}

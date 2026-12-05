@@ -141,6 +141,17 @@ person counts once a day and nothing names them. A site also gets browser
 errors, Web Vitals, goals, funnels and, where turned on, session replays
 of a sampled share of page loads.
 
+**Dates.** The range above a site's views opens on named ranges (keys
+T, Y, W, M and A pick today, yesterday, 7 days, 30 days and all time),
+ranges from the service's latest releases and its latest outage, and two
+months to pick days on, marked where a release went live or the service
+was down. ‹ and › step by the range's length. The numbers compare with
+the range before it, the same days a year before, or nothing.
+
+```sh
+dock analytics stats shop --range 7d --compare year
+```
+
 **Consent.** Session replay needs the visitor's consent, so by default it
 waits for it: a page records only once your consent banner calls
 `dock.consent(true)`. Most sites run the rest without a banner, but

@@ -5930,6 +5930,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/sites/{site}/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A site's releases and outages by date
+         * @description The releases of the site's service that went live in [from, to) and the outages its uptime checks saw there, at most 100 days, and the three latest releases that went live: what the date picker marks and offers.
+         */
+        get: operations["get-site-calendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/sites/{site}/check": {
         parameters: {
             query?: never;
@@ -6270,7 +6290,7 @@ export interface paths {
         };
         /**
          * A site's dashboard
-         * @description Visitors, page views, sessions, bounce rate and session length for a range and the one before it, the series, the top values of the dashboard's dimensions, and deploys and domain moves as markers. With the analytics server offline the numbers are empty and store_online is false.
+         * @description Visitors, page views, sessions, bounce rate and session length for a range and the one it is compared with (the range before it by default), the series, the top values of the dashboard's dimensions, and deploys and domain moves as markers. With the analytics server offline the numbers are empty and store_online is false.
          */
         get: operations["get-site-stats"];
         put?: never;
@@ -8298,6 +8318,12 @@ export interface components {
         };
         CLILoginWaitRequest: {
             device_code: string;
+        };
+        CalendarRelease: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            number: number;
         };
         Certificate: {
             /** Format: date-time */
@@ -12865,6 +12891,11 @@ export interface components {
         SiteBreakdown: {
             dimension: string;
             rows: components["schemas"]["AnalyticsRow"][] | null;
+        };
+        SiteCalendar: {
+            latest: components["schemas"]["CalendarRelease"][] | null;
+            outages: components["schemas"]["SiteOutage"][] | null;
+            releases: components["schemas"]["CalendarRelease"][] | null;
         };
         SiteCheck: {
             /** Format: date-time */
@@ -49301,6 +49332,104 @@ export interface operations {
             };
         };
     };
+    "get-site-calendar": {
+        parameters: {
+            query: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+                /** @description Unix ms */
+                from: number;
+                /** @description Unix ms */
+                to: number;
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Site name */
+                site: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteCalendar"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     "check-site-tracking": {
         parameters: {
             query?: {
@@ -51021,6 +51150,8 @@ export interface operations {
                 to?: number;
                 /** @description dimension:op:value, op is, is_not or contains; repeat for more */
                 filter?: string[] | null;
+                /** @description What the overview is compared with (previous): the range just before, the same range a year before, or nothing */
+                compare?: "previous" | "year" | "none" | "";
             };
             header?: {
                 /** @description Expected project identity for linked clients */

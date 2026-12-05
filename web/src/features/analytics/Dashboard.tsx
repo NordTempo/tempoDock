@@ -7,6 +7,7 @@ import { niceMax } from "../traffic/series";
 import { BreakdownTable } from "./BreakdownTable";
 import {
   type AnalyticsRow,
+  type CompareTo,
   type Filter,
   type Site,
   type SiteStats,
@@ -27,6 +28,7 @@ import {
   points,
 } from "./parts";
 import { ReleasesTable, ReleaseVerdict } from "./Releases";
+import { length } from "./ranges";
 
 // A site's dashboard (ADR 0037, mock C): the numbers against the period
 // before, the chart with deploys and domain moves, the breakdowns, and a
@@ -37,12 +39,15 @@ export function Dashboard({
   project,
   site,
   range,
+  cmp,
   filters,
   onPick,
 }: {
   project: string;
   site: Site;
   range: StatsRange;
+  /** What the numbers are compared with, unless the range before. */
+  cmp?: CompareTo;
   filters: Filter[];
   /** A value was clicked: filter by it (row carries its label). */
   onPick: (dimension: string, row: AnalyticsRow) => void;
@@ -51,7 +56,7 @@ export function Dashboard({
     data: stats,
     error,
     refetch,
-  } = useQuery(siteStatsQuery(project, site.name, range, filters));
+  } = useQuery(siteStatsQuery(project, site.name, range, filters, cmp));
   return (
     <div className="flex flex-col gap-4">
       {error && <ErrorBlock error={error} onRetry={() => refetch()} />}
@@ -69,6 +74,7 @@ export function Dashboard({
               site={site.name}
               stats={stats}
               range={range}
+              cmp={cmp}
               filters={filters}
               onPick={onPick}
             />
@@ -99,6 +105,7 @@ function Main({
   site,
   stats,
   range,
+  cmp,
   filters,
   onPick,
 }: {
@@ -107,6 +114,7 @@ function Main({
   site: string;
   stats: SiteStats;
   range: StatsRange;
+  cmp?: CompareTo;
   filters: Filter[];
   onPick: (dimension: string, row: AnalyticsRow) => void;
 }) {
@@ -114,16 +122,19 @@ function Main({
   const o = stats.overview;
   const p = stats.previous;
   const panel = { project, site, stats, range, filters, onPick };
+  // What the changes are against, for each tile's hover.
+  const against =
+    cmp === "year" ? "a year before" : `previous ${length(range)}`;
   const changes = {
-    visitors: delta(o.visitors, p.visitors, range),
-    pageviews: delta(o.pageviews, p.pageviews, range),
-    sessions: delta(o.sessions, p.sessions, range),
+    visitors: delta(o.visitors, p.visitors, against),
+    pageviews: delta(o.pageviews, p.pageviews, against),
+    sessions: delta(o.sessions, p.sessions, against),
     bounce:
       o.sessions && p.sessions
-        ? points(o.bounce_rate, p.bounce_rate, range)
+        ? points(o.bounce_rate, p.bounce_rate, against)
         : undefined,
-    duration: delta(o.duration_ms, p.duration_ms, range, duration),
-    events: delta(o.events, p.events, range),
+    duration: delta(o.duration_ms, p.duration_ms, against, duration),
+    events: delta(o.events, p.events, against),
   };
   return (
     <>
@@ -172,10 +183,14 @@ function Main({
       {/* Said once, and only when a tile shows a change. */}
       {Object.values(changes).some(Boolean) && (
         <p className="-mt-2 text-xs text-faint">
-          Changes compare with the previous {range}.
+          Changes compare with{" "}
+          {cmp === "year"
+            ? "the same days a year before"
+            : `the previous ${length(range)}`}
+          .
         </p>
       )}
-      <Chart stats={stats} metric={metric} />
+      <Chart stats={stats} metric={metric} ended={/\.\.\d/.test(range)} />
       <ReleasesTable project={project} site={info} />
       <div className="grid gap-x-6 gap-y-6 lg:grid-cols-2">
         <Breakdown
@@ -248,7 +263,16 @@ function Main({
  * starts at the first bucket's start, so the partial first hour or day
  * shows; a range with nothing in it shows the empty text, not a flat line.
  */
-function Chart({ stats, metric }: { stats: SiteStats; metric: Metric }) {
+function Chart({
+  stats,
+  metric,
+  ended,
+}: {
+  stats: SiteStats;
+  metric: Metric;
+  /** The range ended before now: picked days with an end. */
+  ended: boolean;
+}) {
   const step = stats.bucket === "hour" ? 3_600_000 : 86_400_000;
   const start = stats.from - (stats.from % step);
   const points = useMemo(() => {
@@ -284,6 +308,7 @@ function Chart({ stats, metric }: { stats: SiteStats; metric: Metric }) {
       points={points}
       from={start}
       to={stats.to}
+      ended={ended}
       resolution={step / 1000}
       max={niceMax(Math.max(4, ...points.map((p) => p.v)))}
       format={charted}

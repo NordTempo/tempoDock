@@ -280,12 +280,13 @@ func newAnalyticsSitesCmd(g *globals) *cobra.Command {
 
 func newAnalyticsStatsCmd(g *globals) *cobra.Command {
 	var f targetFlags
-	var r string
+	var r, compare string
 	var filters []string
 	cmd := &cobra.Command{
 		Use:   "stats <site>",
 		Short: "A site's visitors, page views, sources and more over a range",
 		Example: `  dock analytics stats shop.example.com --range 7d
+  dock analytics stats shop.example.com --compare year
   dock analytics stats shop.example.com --filter country:is:NO --filter page:contains:/blog`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -294,6 +295,9 @@ func newAnalyticsStatsCmd(g *globals) *cobra.Command {
 				return err
 			}
 			q := url.Values{"range": {r}}
+			if compare != "" {
+				q.Set("compare", compare)
+			}
 			for _, fl := range filters {
 				q.Add("filter", fl)
 			}
@@ -306,6 +310,7 @@ func newAnalyticsStatsCmd(g *globals) *cobra.Command {
 	}
 	f.add(cmd, needProject)
 	cmd.Flags().StringVar(&r, "range", "30d", "24h, 7d, 30d, 90d or 12m")
+	cmd.Flags().StringVar(&compare, "compare", "", "what the changes are against: previous (the range before), year or none")
 	cmd.Flags().StringArrayVar(&filters, "filter", nil, "dimension:op:value (op is, is_not or contains); repeat for more")
 	return cmd
 }

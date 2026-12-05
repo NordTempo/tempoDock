@@ -61,11 +61,11 @@ export type Change = {
 export function delta(
   now: number,
   before: number,
-  period = "period",
+  against = "previous period",
   fmt: (n: number) => string = count,
 ): Change | undefined {
   if (!before) return undefined;
-  const vs = ` vs previous ${period}`;
+  const vs = ` vs ${against}`;
   const pct = Math.round(((now - before) / before) * 100);
   if (pct > 999) {
     const text = `+${fmt(now - before)}`;
@@ -76,12 +76,16 @@ export function delta(
 }
 
 /** A rate's change in percentage points; a lower bounce rate is good. */
-export function points(now: number, before: number, period = "period"): Change {
+export function points(
+  now: number,
+  before: number,
+  against = "previous period",
+): Change {
   const pts = Math.round((now - before) * 100);
   const text = `${pts > 0 ? "+" : pts < 0 ? "−" : "±"}${Math.abs(pts)} pts`;
   return {
     text,
-    long: `${text} vs previous ${period}`,
+    long: `${text} vs ${against}`,
     up: pts <= 0,
     quiet: Math.abs(pts) < 2,
   };

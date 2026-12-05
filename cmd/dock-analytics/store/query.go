@@ -395,8 +395,10 @@ func (s *Store) Dashboard(ctx context.Context, q analytics.DashboardQuery) (anal
 	if d.Overview, err = s.Overview(ctx, q.Query); err != nil {
 		return d, err
 	}
-	if d.Previous, err = s.Overview(ctx, q.Previous()); err != nil {
-		return d, err
+	if prev, ok := q.Previous(); ok {
+		if d.Previous, err = s.Overview(ctx, prev); err != nil {
+			return d, err
+		}
 	}
 	if d.Series, err = s.Series(ctx, analytics.SeriesQuery{Query: q.Query, Bucket: q.Bucket}); err != nil {
 		return d, err

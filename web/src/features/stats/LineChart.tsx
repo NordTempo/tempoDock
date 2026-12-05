@@ -31,6 +31,8 @@ type Props = {
   guides?: readonly { v: number; label: string; tone: "ok" | "fail" }[];
   /** What an empty chart says. */
   empty?: string;
+  /** The range ended before now (days picked in the past). */
+  ended?: boolean;
   /**
    * The Analytics tab's look: taller and blue, with a gridline and value
    * every quarter, five dates, the markers' short labels, and no dot on
@@ -63,6 +65,7 @@ export const LineChart = memo(function LineChart({
   bands,
   guides,
   empty = "No points yet. One is recorded every minute.",
+  ended = false,
   roomy = false,
 }: Props) {
   const span = Math.max(1, to - from);
@@ -115,9 +118,12 @@ export const LineChart = memo(function LineChart({
   // the same date), dates past that.
   const tick = (t: number) =>
     span > 2 * rangeDay ? day(new Date(t).toISOString()) : clockOf(t);
+  // A range that ended ends at its date, and its latest point is its
+  // last, not now's.
+  const latest = ended ? "last" : "now";
 
   const described = stats.last
-    ? `${title}: now ${format(stats.last.v)}, average ${format(stats.avg ?? 0)}, peak ${format(stats.peak?.v ?? 0)}`
+    ? `${title}: ${latest} ${format(stats.last.v)}, average ${format(stats.avg ?? 0)}, peak ${format(stats.peak?.v ?? 0)}`
     : `${title}: no data yet`;
 
   // The markers in the hovered point's bucket, said with its value.
@@ -163,8 +169,8 @@ export const LineChart = memo(function LineChart({
         <span className="font-medium">{title}</span>
         {stats.last && (
           <span className="text-xs text-mut tabular-nums">
-            now <span className="text-fg">{format(stats.last.v)}</span> · avg{" "}
-            {format(stats.avg ?? 0)} · peak {format(stats.peak?.v ?? 0)}
+            {latest} <span className="text-fg">{format(stats.last.v)}</span> ·
+            avg {format(stats.avg ?? 0)} · peak {format(stats.peak?.v ?? 0)}
           </span>
         )}
       </figcaption>
@@ -342,7 +348,7 @@ export const LineChart = memo(function LineChart({
               {tick(from + span * f)}
             </span>
           ))}
-          <span className="absolute right-0">now</span>
+          <span className="absolute right-0">{ended ? tick(to) : "now"}</span>
         </div>
       </div>
     </figure>

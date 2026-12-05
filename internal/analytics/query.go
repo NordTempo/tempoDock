@@ -1,5 +1,7 @@
 package analytics
 
+import "time"
+
 // Dimension is something events can be broken down and filtered by.
 type Dimension string
 
@@ -126,21 +128,46 @@ type Row struct {
 }
 
 // DashboardQuery asks for a whole dashboard at once: Query's overview, the
-// overview of the range of the same length just before it, its series in
+// overview of the range it is compared with (Compare), its series in
 // Bucket and the top Limit values of each of Dimensions.
 type DashboardQuery struct {
 	Query
 	Bucket     Bucket      `json:"bucket"`
 	Dimensions []Dimension `json:"dimensions"`
 	Limit      int         `json:"limit"`
+	// Compare is what the overview is compared with: the range of the
+	// same length just before it (empty), or a year before (CompareYear),
+	// or nothing (CompareNone). A store older than it compares with the
+	// range before.
+	Compare Compare `json:"compare,omitempty"`
 }
 
-// Previous is q's range moved back by its length: what a dashboard
-// compares its overview with.
-func (q DashboardQuery) Previous() Query {
+// Compare is what a dashboard compares its overview with.
+type Compare string
+
+const (
+	// ComparePrevious is the range of the same length just before.
+	ComparePrevious Compare = ""
+	// CompareYear is the same range a year before.
+	CompareYear Compare = "year"
+	// CompareNone compares with nothing: no previous overview.
+	CompareNone Compare = "none"
+)
+
+// Previous is the range q's overview is compared with, false when it is
+// compared with nothing (CompareNone).
+func (q DashboardQuery) Previous() (Query, bool) {
 	prev := q.Query
-	prev.From, prev.To = q.From-(q.To-q.From), q.From
-	return prev
+	switch q.Compare {
+	case CompareNone:
+		return prev, false
+	case CompareYear:
+		prev.From = time.UnixMilli(q.From).AddDate(-1, 0, 0).UnixMilli()
+		prev.To = time.UnixMilli(q.To).AddDate(-1, 0, 0).UnixMilli()
+	default:
+		prev.From, prev.To = q.From-(q.To-q.From), q.From
+	}
+	return prev, true
 }
 
 // Dashboard answers a DashboardQuery.

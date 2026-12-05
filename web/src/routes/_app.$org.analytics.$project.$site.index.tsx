@@ -8,12 +8,13 @@ export const Route = createFileRoute("/_app/$org/analytics/$project/$site/")({
 });
 
 function Overview() {
-  const { project, site, range, filters, onPick } = useSiteView();
+  const { project, site, range, cmp, filters, onPick } = useSiteView();
   return (
     <Dashboard
       project={project}
       site={site}
       range={range}
+      cmp={cmp}
       filters={filters}
       onPick={onPick}
     />

@@ -233,6 +233,24 @@ type SiteMarker struct {
 	Message string    `json:"message"`
 }
 
+// SiteCalendar is what the date picker marks on its calendar and offers
+// as ranges: the releases of the site's service that went live in a
+// range and the outages its uptime checks saw there, and the latest
+// releases that went live, whenever that was.
+type SiteCalendar struct {
+	Releases []CalendarRelease `json:"releases"`
+	Outages  []SiteOutage      `json:"outages"`
+	// Latest are the three newest releases that went live, newest first.
+	Latest []CalendarRelease `json:"latest"`
+}
+
+// CalendarRelease is a release of the site's service and when it went
+// live.
+type CalendarRelease struct {
+	Number int64     `json:"number"`
+	At     time.Time `json:"at"`
+}
+
 // SiteOutage is a span the site's uptime checks saw its service down,
 // for a band on the chart (ADR 0119). To is null while it lasts.
 type SiteOutage struct {

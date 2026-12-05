@@ -1,6 +1,6 @@
 import "@rrweb/replay/dist/style.css";
 import { Replayer } from "@rrweb/replay";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import { useOrg } from "../../shell/location";
@@ -9,14 +9,16 @@ import { useInterval, useMountEffect, useResizeObserver } from "../../ui/hooks";
 import { Button } from "../../ui/kit";
 import {
   loadRecording,
+  type PickedRange,
   parseFilter,
   type RecordedEvent,
   type ReplayDetail,
   replayQuery,
-  type StatsRange,
   siteReplaysQuery,
+  sitesQuery,
 } from "./data";
 import { replayFilters } from "./ReplaysView";
+import { resolveRange } from "./ranges";
 
 // The session replay player (ADR 0037, phase A3, mock A): rrweb's
 // replayer scaled into the page, a scrubber with the visit's page views
@@ -52,7 +54,7 @@ export function ReplayPlayer({
   atTime?: number;
   /** The list this replay was opened from, for Previous and Next. */
   list?: {
-    range?: StatsRange;
+    range?: PickedRange;
     f?: string[];
     errors?: boolean;
     device?: string;
@@ -138,15 +140,25 @@ function Walk({
   project: string;
   site: string;
   current: string;
-  list: { range?: StatsRange; f?: string[]; errors?: boolean; device?: string };
+  list: {
+    range?: PickedRange;
+    f?: string[];
+    errors?: boolean;
+    device?: string;
+  };
 }) {
   const org = useOrg();
   const filters = (list.f ?? []).flatMap((f) => parseFilter(f) ?? []);
+  // The list's range as it queried it: a calendar range from the site.
+  const created = useSuspenseQuery({
+    ...sitesQuery(project),
+    select: (all) => all.find((s) => s.name === site)?.created_at ?? "",
+  }).data;
   const { data } = useQuery(
     siteReplaysQuery(
       project,
       site,
-      list.range ?? "30d",
+      resolveRange(list.range ?? "30d", created),
       replayFilters(filters, list.device),
       !!list.errors,
     ),

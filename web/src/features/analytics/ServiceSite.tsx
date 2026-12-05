@@ -5,12 +5,15 @@ import type { ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import {
   type AnalyticsChange,
+  type CompareTo,
   type Filter,
+  type PickedRange,
   type Site,
   type SiteSettings,
   type StatsRange,
   sitesQuery,
 } from "./data";
+import { resolveRange } from "./ranges";
 import { SiteBar } from "./SiteBar";
 
 // The site a service's hostnames count for (ADR 0037), with the bar every
@@ -38,18 +41,21 @@ export const sitesOf = (all: Site[], ref: ServiceRef) =>
 export function ServiceSite({
   serviceRef: ref,
   site: picked,
-  range,
+  range: chosen,
+  cmp,
   filters,
   onChange,
   children,
 }: {
   serviceRef: ServiceRef;
   site?: string;
-  range: StatsRange;
+  /** The range as the URL keeps it. */
+  range: PickedRange;
+  cmp?: CompareTo;
   filters: Filter[];
   onChange: (change: AnalyticsChange) => void;
-  /** The view of the site. */
-  children: (site: Site) => ReactNode;
+  /** The view of the site, for the range as it queries. */
+  children: (site: Site, range: StatsRange) => ReactNode;
 }) {
   const org = useOrg();
   const { data: all } = useSuspenseQuery(sitesQuery(ref.project));
@@ -71,20 +77,23 @@ export function ServiceSite({
       </p>
     );
   }
+  const range = resolveRange(chosen, site.created_at);
   return (
     <div className="flex flex-col gap-4">
       <SiteBar
         project={ref.project}
         sites={sites}
         site={site}
+        picked={chosen}
         range={range}
+        cmp={cmp}
         filters={filters}
         labels={{}}
         onSite={(name) => onChange({ site: name, filters: [] })}
-        onRange={(r) => onChange({ range: r })}
+        onDates={onChange}
         onFilters={(f) => onChange({ filters: f })}
       />
-      {children(site)}
+      {children(site, range)}
     </div>
   );
 }

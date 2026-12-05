@@ -227,3 +227,96 @@ func TestSiteMissed(t *testing.T) {
 		t.Errorf("missed %d %v in a range before a move, want none", got.Missed, err)
 	}
 }
+
+// TestSiteStatsCompare compares a day's overview with the day before,
+// the same day a year before, or nothing.
+func TestSiteStatsCompare(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
+	h.deploy(web, "nginx:1")
+	h.domain(web, "shop.example.com")
+	if _, err := h.c.EnableServiceAnalytics(h.ctx, testSystem, web); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := analyticsRoute(h, "shop.example.com")
+	var siteID, svcID int64
+	_, _ = fmt.Sscanf(r.Tag, "%d.%d", &siteID, &svcID)
+	t0 := now().Add(-time.Hour)
+	views := func(at time.Time, n int) {
+		for v := range n {
+			h.rt.AppendSpool(fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"k":1,"p":"/","v":%d}`, at.UnixMilli(), siteID, svcID, v))
+		}
+	}
+	views(t0, 3)
+	views(t0.AddDate(0, 0, -1), 2)
+	views(t0.AddDate(-1, 0, 0), 1)
+	read := func(compare string) apitypes.SiteStats {
+		t.Helper()
+		got, err := h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", StatsQuery{Range: "24h", Compare: compare})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	eventually(t, "the store to have the visits", func() bool { return read("").Previous.Pageviews == 2 && read("").Overview.Pageviews == 3 })
+	if got := read("year"); got.Previous.Pageviews != 1 {
+		t.Errorf("a year before: %d page views, want 1", got.Previous.Pageviews)
+	}
+	if got := read("none"); got.Previous != (apitypes.AnalyticsOverview{}) || got.Overview.Pageviews != 3 {
+		t.Errorf("no comparison: previous %+v, overview %+v", got.Previous, got.Overview)
+	}
+	if _, err := h.c.SiteStats(h.ctx, testSystem, "shop", "shop.example.com", StatsQuery{Compare: "week"}); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("compare week: %v, want invalid", err)
+	}
+}
+
+// TestSiteCalendar marks the releases and outages in a range and offers
+// the latest releases whatever the range.
+func TestSiteCalendar(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
+	h.deploy(web, "nginx:1")
+	h.domain(web, "shop.example.com")
+	if _, err := h.c.EnableServiceAnalytics(h.ctx, testSystem, web); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(web, "nginx:2")
+	r, _ := analyticsRoute(h, "shop.example.com")
+	var siteID, svcID int64
+	_, _ = fmt.Sscanf(r.Tag, "%d.%d", &siteID, &svcID)
+	t0 := now().Truncate(time.Second)
+	finishedAt(t, h, releaseID(t, h, svcID, 1), t0.AddDate(0, 0, -40))
+	finishedAt(t, h, releaseID(t, h, svcID, 2), t0.AddDate(0, 0, -3))
+	check, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: "https://shop.example.com/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	down := t0.AddDate(0, 0, -2)
+	if _, err := h.store.DB.ExecContext(h.ctx, "INSERT INTO uptime_events (check_id, kind, started_at, ended_at) VALUES (?, 'down', ?, ?)",
+		check.ID, down, down.Add(6*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.c.SiteCalendar(h.ctx, testSystem, "shop", "shop.example.com", t0.AddDate(0, 0, -30).UnixMilli(), t0.UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Releases) != 1 || got.Releases[0].Number != 2 || !got.Releases[0].At.Equal(t0.AddDate(0, 0, -3)) {
+		t.Errorf("releases %+v, want r2 three days ago", got.Releases)
+	}
+	if len(got.Outages) != 1 || !got.Outages[0].From.Equal(down) {
+		t.Errorf("outages %+v, want the one two days ago", got.Outages)
+	}
+	if len(got.Latest) != 2 || got.Latest[0].Number != 2 || got.Latest[1].Number != 1 {
+		t.Errorf("latest %+v, want r2 then r1", got.Latest)
+	}
+	// Since the site moved here ten days ago, r1 was another service's.
+	if err := h.store.AddSiteMarker(h.ctx, store.AddSiteMarkerParams{SiteID: siteID, At: t0.AddDate(0, 0, -10), Kind: "moved", Message: "moved"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = h.c.SiteCalendar(h.ctx, testSystem, "shop", "shop.example.com", t0.AddDate(0, 0, -30).UnixMilli(), t0.UnixMilli()); err != nil || len(got.Latest) != 1 || got.Latest[0].Number != 2 || len(got.Releases) != 1 {
+		t.Errorf("after a move %+v %v, want r2 alone", got, err)
+	}
+	if _, err := h.c.SiteCalendar(h.ctx, testSystem, "shop", "shop.example.com", t0.AddDate(0, 0, -101).UnixMilli(), t0.UnixMilli()); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("101 days: %v, want invalid", err)
+	}
+}

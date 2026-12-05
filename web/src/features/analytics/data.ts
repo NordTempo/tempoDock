@@ -17,8 +17,10 @@ import { usePageVisible } from "../stats/live";
 import {
   type AnalyticsSearch,
   analyticsKey,
+  type CompareTo,
   type Filter,
   filterParam,
+  type PickedRange,
   type StatsRange,
   type Vital,
 } from "./loaders";
@@ -29,9 +31,11 @@ export {
   analyticsKey,
   analyticsSearch,
   analyticsStatusQuery,
+  type CompareTo,
   type Filter,
   filterParam,
   orgAnalyticsDefaultsQuery,
+  type PickedRange,
   parseFilter,
   type StatsRange,
   siteRange,
@@ -41,6 +45,8 @@ export {
   type Vital,
   vitals,
 } from "./loaders";
+
+import { rangeQuery } from "./ranges";
 
 // Dock Analytics (ADR 0037): sites, their dashboards and settings, the
 // install's defaults and the analytics server. analytics.* audit events
@@ -61,12 +67,16 @@ export type SiteLive = Schemas["SiteLive"];
 export type AnalyticsRow = Schemas["AnalyticsRow"];
 export type AnalyticsStatus = Schemas["AnalyticsStatus"];
 
-/** A site's dashboard for a range and filters. */
+/**
+ * A site's dashboard for a range and filters, its overview compared with
+ * the range before (or what cmp says).
+ */
 export const siteStatsQuery = (
   project: string,
   site: string,
   range: StatsRange,
   filters: readonly Filter[],
+  cmp?: CompareTo,
 ) =>
   queryOptions({
     queryKey: [
@@ -76,13 +86,18 @@ export const siteStatsQuery = (
       site,
       range,
       filters.map(filterParam),
+      cmp,
     ],
     queryFn: () =>
       body(
         api.GET("/api/v1/projects/{project}/sites/{site}/stats", {
           params: {
             path: { project, site },
-            query: { range, filter: filters.map(filterParam) },
+            query: {
+              ...rangeQuery(range),
+              filter: filters.map(filterParam),
+              compare: cmp,
+            },
           },
         }),
       ),
@@ -94,6 +109,26 @@ export const siteStatsQuery = (
  * One dimension's top values, for a panel tab the dashboard doesn't load
  * (exit pages, cities, ...). Loads when the tab is shown.
  */
+/**
+ * The site's releases and outages in [from, to), for the date picker's
+ * calendar, and its latest releases.
+ */
+export const siteCalendarQuery = (
+  project: string,
+  site: string,
+  from: number,
+  to: number,
+) =>
+  queryOptions({
+    queryKey: ["analytics", "calendar", project, site, from, to],
+    queryFn: () =>
+      body(
+        api.GET("/api/v1/projects/{project}/sites/{site}/calendar", {
+          params: { path: { project, site }, query: { from, to } },
+        }),
+      ),
+  });
+
 /** How each of the latest releases changed the site's visits (ADR 0119). */
 export const siteReleasesQuery = (project: string, site: string) =>
   queryOptions({
@@ -134,7 +169,7 @@ export const useBreakdown = (
             path: { project, site },
             query: {
               dimension,
-              range,
+              ...rangeQuery(range),
               limit,
               filter: filters.map(filterParam),
             },
@@ -358,7 +393,9 @@ export async function loadRecording(
 /** A change a view makes to the shared search. */
 export type AnalyticsChange = {
   site?: string;
-  range?: StatsRange;
+  range?: PickedRange;
+  /** null compares with the range before again. */
+  cmp?: CompareTo | null;
   filters?: Filter[];
 };
 
@@ -374,6 +411,7 @@ export function applyChange<S extends AnalyticsSearch>(
   const next = { ...s };
   if ("site" in change) next.site = change.site;
   if (change.range) next.range = change.range;
+  if (change.cmp !== undefined) next.cmp = change.cmp ?? undefined;
   if (change.filters)
     next.f = change.filters.length
       ? change.filters.map(filterParam)
@@ -384,7 +422,7 @@ export function applyChange<S extends AnalyticsSearch>(
 /** The shared search of a site, range and filters, for links. */
 export const searchOf = (
   site: string,
-  range: StatsRange,
+  range: PickedRange,
   filters: readonly Filter[],
 ): AnalyticsSearch => ({
   site,
@@ -433,7 +471,7 @@ export const siteVitalsQuery = (
           params: {
             path: { project, site },
             query: {
-              range,
+              ...rangeQuery(range),
               filter: filters.map(filterParam),
               dimension: ["page", "device", "browser", "country"],
               metric,
@@ -482,7 +520,7 @@ export const siteReplaysQuery = (
           params: {
             path: { project, site },
             query: {
-              range,
+              ...rangeQuery(range),
               filter: filters.map(filterParam),
               errors: errorsOnly,
               limit: 200,
@@ -520,7 +558,7 @@ export const siteGoalsQuery = (
         api.GET("/api/v1/projects/{project}/sites/{site}/goals", {
           params: {
             path: { project, site },
-            query: { range, filter: filters.map(filterParam) },
+            query: { ...rangeQuery(range), filter: filters.map(filterParam) },
           },
         }),
       ),
@@ -578,7 +616,7 @@ export const siteFunnelQuery = (
         api.GET("/api/v1/projects/{project}/sites/{site}/funnels/{funnel}", {
           params: {
             path: { project, site, funnel },
-            query: { range, filter: filters.map(filterParam) },
+            query: { ...rangeQuery(range), filter: filters.map(filterParam) },
           },
         }),
       ),
@@ -707,7 +745,7 @@ export const siteBotsQuery = (
     queryFn: () =>
       body(
         api.GET("/api/v1/projects/{project}/sites/{site}/bots", {
-          params: { path: { project, site }, query: { range } },
+          params: { path: { project, site }, query: rangeQuery(range) },
         }),
       ),
     placeholderData: keepPreviousData,

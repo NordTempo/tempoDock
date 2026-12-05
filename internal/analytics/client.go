@@ -121,7 +121,12 @@ func (c *Client) dashboardParts(ctx context.Context, q DashboardQuery) (Dashboar
 	rows := make([][]Row, len(q.Dimensions))
 	jobs := []func() error{
 		func() (err error) { d.Overview, err = c.Overview(ctx, q.Query); return err },
-		func() (err error) { d.Previous, err = c.Overview(ctx, q.Previous()); return err },
+		func() (err error) {
+			if prev, ok := q.Previous(); ok {
+				d.Previous, err = c.Overview(ctx, prev)
+			}
+			return err
+		},
 		func() (err error) {
 			d.Series, err = c.Series(ctx, SeriesQuery{Query: q.Query, Bucket: q.Bucket})
 			return err

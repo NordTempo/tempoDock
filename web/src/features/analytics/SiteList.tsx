@@ -231,7 +231,12 @@ function Metric({
   const now = site.overview?.[metric];
   const change =
     now !== undefined &&
-    delta(now, site.previous?.[metric] ?? 0, range, compact.format);
+    delta(
+      now,
+      site.previous?.[metric] ?? 0,
+      `previous ${range}`,
+      compact.format,
+    );
   return (
     <span className="min-w-0 tabular-nums">
       <span className="block text-xs text-mut">{label}</span>

@@ -17,11 +17,20 @@ import (
 
 // StatsQuery is what a site's dashboard asks for: a named range ending
 // now (24h, 7d, 30d, 90d, 12m), or From and To (Unix ms) for a custom
-// one, and filters.
+// one, and filters. Compare is what the dashboard's overview is
+// compared with: "previous" (or empty), "year" or "none"; other views
+// leave it.
 type StatsQuery struct {
 	Range    string
 	From, To int64
 	Filters  []analytics.Filter
+	Compare  string
+}
+
+// compares maps StatsQuery.Compare to the store's.
+var compares = map[string]analytics.Compare{
+	"": analytics.ComparePrevious, "previous": analytics.ComparePrevious,
+	"year": analytics.CompareYear, "none": analytics.CompareNone,
 }
 
 // ParseFilters reads filters written as dimension:op:value
@@ -151,6 +160,10 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 	if q.Filters, err = c.serviceFilters(ctx, s, q.Filters); err != nil {
 		return apitypes.SiteStats{}, err
 	}
+	compare, ok := compares[q.Compare]
+	if !ok {
+		return apitypes.SiteStats{}, invalid("compare %q isn't one of previous, year, none", q.Compare)
+	}
 	t := now()
 	from, to, err := q.span(t)
 	if err != nil {
@@ -165,19 +178,10 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 	if out.Markers, movedAt, err = c.siteMarkers(ctx, s.site, from, to); err != nil {
 		return out, err
 	}
-	// Before the site's latest move its service was another: its outages
-	// then weren't this site's, none at all in a range before the move.
-	moved := movedAt.UnixMilli()
-	if movedAt.IsZero() {
-		moved = 0
-	}
-	if moved < to {
-		out.Outages = c.siteOutages(ctx, s.site, max(from, moved), to)
-	}
-	for i, o := range out.Outages {
-		if o.From.UnixMilli() < moved {
-			out.Outages[i].From = movedAt
-		}
+	out.Outages = c.siteOutages(ctx, s.site, from, to, movedAt)
+	moved := int64(0)
+	if !movedAt.IsZero() {
+		moved = movedAt.UnixMilli()
 	}
 	// Daily totals outlive the raw events; filters read raw events only.
 	if len(q.Filters) > 0 {
@@ -196,7 +200,7 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 		return out, nil
 	}
 	d, err := cl.Dashboard(ctx, analytics.DashboardQuery{Query: analytics.Query{Site: s.site.ID, From: from, To: to, Filters: q.Filters},
-		Bucket: analytics.Bucket(out.Bucket), Dimensions: dashboardDimensions, Limit: dashboardRows})
+		Bucket: analytics.Bucket(out.Bucket), Dimensions: dashboardDimensions, Limit: dashboardRows, Compare: compare})
 	if err == nil {
 		out.Overview, out.Previous = toOverview(d.Overview), toOverview(d.Previous)
 		for _, p := range d.Series {
