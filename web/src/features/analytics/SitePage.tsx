@@ -4,6 +4,7 @@ import { createContext, useContext, useState } from "react";
 import { canDeploy, useSession } from "../../data/queries";
 import { useOrg } from "../../shell/location";
 import { Page, PageBar } from "../../ui/kit";
+import { DatePicker } from "./DatePicker";
 import {
   type AnalyticsChange,
   type AnalyticsRow,
@@ -19,12 +20,12 @@ import {
 } from "./data";
 import type { AnalyticsSearch } from "./loaders";
 import { resolveRange } from "./ranges";
-import { SiteBar } from "./SiteBar";
+import { SiteBar, SiteFacts, useChecklist } from "./SiteBar";
 
 // A site's page in the Analytics area (ADR 0059, layout C): its name and
-// project in the header bar, its views down a side menu (the page's only
-// left column), the range and filters
-// they share above the view. Settings is a view too, without the range.
+// project in the header bar with what it counts and the range, its views
+// down a side menu (the page's only left column), the filters they share
+// above the view. Settings is a view too, without the range.
 // The views read the site, range and filters from useSiteView.
 
 /** A site's views, down the side menu. */
@@ -85,6 +86,7 @@ export function SitePage({
     select: (all) => all.find((s) => s.name === name),
   }).data;
   const [labels, setLabels] = useState<Record<string, string>>({});
+  const checklist = useChecklist(project, name);
   // Settings has no range or filters: no bar above it.
   const onSettings = !!useMatch({
     from: "/_app/$org/analytics/$project/$site/settings",
@@ -150,6 +152,23 @@ export function SitePage({
           </Link>
         }
         title={<span className="font-mono">{site.name}</span>}
+        after={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
+            <SiteFacts project={project} site={site} checklist={checklist} />
+          </span>
+        }
+        actions={
+          !onSettings && (
+            <DatePicker
+              project={project}
+              site={site}
+              value={picked}
+              resolved={range}
+              cmp={search.cmp}
+              onChange={onChange}
+            />
+          )
+        }
       />
       <div className="flex flex-1">
         <nav
@@ -198,7 +217,7 @@ export function SitePage({
           {!onSettings && (
             <SiteBar
               project={project}
-              named={false}
+              checklist={checklist}
               site={site}
               picked={picked}
               range={range}
