@@ -40,7 +40,10 @@ const (
 	// provider confirms who it is by signing in through it again (ADR
 	// 0065).
 	CodeSSORequired ErrorCode = "sso_required"
-	CodeInternal    ErrorCode = "internal"
+	// CodeUpdating means Dock is updating itself and takes no changes
+	// until the new version runs (HTTP 503): try again in a minute.
+	CodeUpdating ErrorCode = "updating"
+	CodeInternal ErrorCode = "internal"
 )
 
 // Release failure codes (Release.ErrorCode). Release.Error has the details.

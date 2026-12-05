@@ -61,7 +61,7 @@ Stable; never renumbered.
 | 4 | `not_found` | The project, service, context, link, ... doesn't exist, or `promote` found nothing to promote |
 | 5 | `conflict` | Already exists, another operation (e.g. a deploy) holds the lock, or the environment is locked (`environment_locked`) |
 | 6 | `deploy_failed` | Build or health check failed. Traffic was not switched |
-| 7 | `unreachable` | Could not reach the server (or its proxy answered 502/503/504), or the server an environment is placed on is offline (`server_offline`) |
+| 7 | `unreachable` | Could not reach the server (or its proxy answered 502/503/504), the server an environment is placed on is offline (`server_offline`), or Dock is updating itself and takes no changes for a minute (`updating`) |
 | 8 | `incompatible` | CLI and server versions don't work together |
 | 9 | `moved` | `dock serve` only: this control plane moved to another server (`dock admin backup --move`); systemd doesn't restart it |
 | 10 | `deploy_canceled` | Someone canceled the deploy before it went live (`dock release cancel`). Traffic was not switched |

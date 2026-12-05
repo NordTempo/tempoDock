@@ -235,7 +235,8 @@ func (c *Core) describeAddress(ctx context.Context) (apitypes.Address, error) {
 // public dashboards to [analytics] stats_listen and published status
 // pages to [status] listen, both with the client's address. A domain
 // with the same hostname (added before the setting) keeps it, and that
-// route is left out.
+// route is left out. All of them hold requests while the daemon
+// restarts (an update), instead of answering 502.
 func (c *Core) withControlRoutes(serverID int64, routes []node.Route) []node.Route {
 	if serverID != c.localID {
 		return routes
@@ -279,6 +280,9 @@ func (c *Core) withControlRoutes(serverID int64, routes []node.Route) []node.Rou
 		if len(hosts) > 0 {
 			own = append(own, node.Route{Hostnames: hosts, Upstream: listen, ClientIPHeader: ClientIPHeader})
 		}
+	}
+	for i := range own {
+		own[i].Hold = true
 	}
 	return append(routes, own...)
 }

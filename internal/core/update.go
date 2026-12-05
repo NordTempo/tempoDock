@@ -37,6 +37,9 @@ const (
 	// pickupTimeout is how long the updater has to take a request before
 	// the control plane withdraws it: dock-update.path isn't running.
 	pickupTimeout = 30 * time.Second
+	// holdLimit bounds the hold on changes (UpdateHold): an updater that
+	// never stops this daemon or reports back can't keep them refused.
+	holdLimit = 5 * time.Minute
 	// nodeOnlineWait is how long a node that is offline when its turn
 	// comes may take to connect (nodes reconnect within 30 s of a control
 	// plane restart) before it is skipped.
@@ -69,6 +72,9 @@ type updates struct {
 	checkErr  error
 	// running is the update this daemon is driving; nil when none.
 	running *apitypes.UpdateRun
+	// holdSince is when running reached UpdateApplying, which holds
+	// changes (UpdateHold).
+	holdSince time.Time
 	// last is the control plane's last update result.
 	last *update.Result
 	// nodes are the node update states since the daemon started, by
@@ -323,12 +329,17 @@ func (c *Core) updateControlPlane(r update.Request) {
 		c.endUpdate(fmt.Errorf("download %s: %w", r.Version, err), r)
 		return
 	}
+	// Changes are held from before the updater can start, so none is
+	// accepted after its backup.
+	c.updates.mu.Lock()
+	c.updates.holdSince = now()
+	c.updates.mu.Unlock()
+	c.setStage(apitypes.UpdateApplying)
 	dir := update.Dir(c.cfg.DataDir)
 	if err := update.WriteJSON(dir, update.RequestFile, r, nil); err != nil {
 		c.endUpdate(fmt.Errorf("ask the updater: %w", err), r)
 		return
 	}
-	c.setStage(apitypes.UpdateApplying)
 	c.log.Info("update staged; the updater takes over", "version", r.Version)
 	// The updater renames the request as it starts, then stops this
 	// daemon. A request still there after pickupTimeout was never seen.
@@ -342,6 +353,23 @@ func (c *Core) updateControlPlane(r update.Request) {
 	}
 	_ = update.RemoveIfExists(dir, update.RequestFile)
 	c.endUpdate(errors.New("the updater didn't start; check it is installed and enabled: sudo systemctl enable --now dock-update.path"), r)
+}
+
+// UpdateHold refuses changes while the updater backs up and replaces
+// this control plane (ADR 0028): from its request until the updater stops
+// this daemon or reports a failure, for at most holdLimit. The backup,
+// taken while this daemon runs, is the rollback point, so a change
+// accepted after it would be lost on a rollback. The API and MCP call it
+// before every operation that can change something; reads carry on.
+func (c *Core) UpdateHold() error {
+	u := &c.updates
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	r := u.running
+	if r == nil || r.Stage != apitypes.UpdateApplying || now().Sub(u.holdSince) >= holdLimit {
+		return nil
+	}
+	return errf(apitypes.CodeUpdating, "Dock is updating to %s and takes no changes until it is back, in a minute or two. Try again then.", r.Version)
 }
 
 // stage downloads release v for this server and for every node it

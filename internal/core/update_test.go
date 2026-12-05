@@ -198,6 +198,35 @@ func TestUpdateControlPlaneThenNodes(t *testing.T) {
 	}
 }
 
+// Changes are held from the updater's request, so its backup has every
+// change the daemon accepted, until the updater reports back.
+func TestUpdateHoldsChanges(t *testing.T) {
+	p, _ := updatePool(t)
+	if err := p.c.UpdateHold(); err != nil {
+		t.Fatalf("held before an update: %v", err)
+	}
+	if _, err := p.c.StartUpdate(p.ctx, testSystem, apitypes.StartUpdateRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	dir := update.Dir(p.opts.Config.DataDir)
+	var req update.Request
+	eventually(t, "the request", func() bool { return update.ReadJSON(dir, update.RequestFile, &req) == nil })
+	if err := p.c.UpdateHold(); CodeOf(err) != apitypes.CodeUpdating || !strings.Contains(err.Error(), "v1.1.0") {
+		t.Fatalf("UpdateHold with the request written = %v", err)
+	}
+
+	// The updater failed before it stopped the daemon: changes go on.
+	if err := update.WriteJSON(dir, update.ResultFile, update.Result{
+		Request: req, From: "v1.0.0", Status: update.Failed, Error: "SHA256SUMS mismatch", StartedAt: now(), FinishedAt: now(),
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	p.c.UpdateFinished(p.ctx)
+	if err := p.c.UpdateHold(); err != nil {
+		t.Errorf("held after the update failed: %v", err)
+	}
+}
+
 // A rolled-back update is audited as failed, and the old version doesn't
 // go on to the nodes.
 func TestUpdateRolledBack(t *testing.T) {

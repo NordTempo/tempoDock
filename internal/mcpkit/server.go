@@ -77,6 +77,10 @@ type Options[A any] struct {
 	// the call and its arguments, and returns the error to render (Dock
 	// files an access request for a change a locked environment refused).
 	Refused func(ctx context.Context, a A, tool *ToolInfo, args json.RawMessage, err error) error
+	// Hold, when set, runs before every tool that isn't read-only; an
+	// error refuses the call before it starts (Dock holds changes while it
+	// updates itself).
+	Hold func() error
 	// Hints tell the model what to do next after an error with that code,
 	// where the message doesn't.
 	Hints  map[apitypes.ErrorCode]string

@@ -198,7 +198,8 @@ func TestRunUpdatesControlPlane(t *testing.T) {
 	if res.Status != update.Succeeded || res.From != "v1.0.0" || res.Version != "v1.1.0" || res.RequestedBy != "saile" {
 		t.Fatalf("result %+v", res)
 	}
-	want := "stop dock.service,backup,install,healthy v1.1.0,notify"
+	// The backup comes first, while the daemon runs and holds changes.
+	want := "backup,stop dock.service,install,healthy v1.1.0,notify"
 	if got := strings.Join(f.calls, ","); got != want {
 		t.Errorf("calls %s, want %s", got, want)
 	}

@@ -1293,8 +1293,9 @@ type Route struct {
 	// a move's hold (ADR 0063) a service's port is closed from its
 	// container's stop until the control plane listens on it, which holds
 	// the connections itself (a reload of Caddy ends its retries, not a
-	// connection it made), and a forwarded route's listener only accepts
-	// once the target serves.
+	// connection it made), a forwarded route's listener only accepts
+	// once the target serves, and the control plane's own routes wait
+	// out its daemon's restart (an update).
 	Hold bool
 	// Wake, when set, is the key of the asleep environment the route
 	// belongs to: before proxying, after its access check, Caddy asks

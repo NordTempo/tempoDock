@@ -498,7 +498,7 @@ function Progress({ st }: { st: UpdateStatus }) {
         ? done(`Control plane on ${run.version}, healthy`)
         : stage === "applying"
           ? current(
-              "Backing up and updating the control plane; the console reconnects when it is back",
+              "Backing up and updating the control plane; changes wait until it is back",
             )
           : waiting("Back up and update the control plane")),
     },
@@ -566,8 +566,8 @@ function Progress({ st }: { st: UpdateStatus }) {
         </ul>
       </Panel>
       <p className="mt-2.5 text-xs text-mut">
-        Apps keep running. While the control plane restarts the console loses
-        the API for a few seconds and reconnects on its own.
+        Apps keep running. The console stays readable but takes no changes until
+        the update is done; during the restart pages wait a few seconds.
       </p>
     </section>
   );
