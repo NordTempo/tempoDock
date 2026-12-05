@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -135,8 +134,8 @@ func TestIntegrationTestsAreTagged(t *testing.T) {
 }
 
 // needsIntegration reports whether a file's build constraint leaves it
-// out of a build without the integration tag and in one with it, on the
-// platform the tests run on.
+// out of every platform's build without the integration tag, and in at
+// least one platform's with it.
 func needsIntegration(t *testing.T, rel string, src []byte) bool {
 	var expr constraint.Expr
 	for _, line := range strings.Split(string(src), "\n") {
@@ -155,18 +154,29 @@ func needsIntegration(t *testing.T, rel string, src []byte) bool {
 	if expr == nil {
 		return false
 	}
-	with := func(integration bool) bool {
-		return expr.Eval(func(tag string) bool {
-			switch tag {
-			case "integration":
-				return integration
-			case runtime.GOOS, runtime.GOARCH, "unix":
-				return true
+	withTag := false
+	for _, goos := range []string{"linux", "darwin", "windows", "freebsd"} {
+		for _, goarch := range []string{"amd64", "arm64"} {
+			builds := func(integration bool) bool {
+				return expr.Eval(func(tag string) bool {
+					switch tag {
+					case "integration":
+						return integration
+					case goos, goarch:
+						return true
+					case "unix":
+						return goos != "windows"
+					}
+					return false
+				})
 			}
-			return false
-		})
+			if builds(false) {
+				return false
+			}
+			withTag = withTag || builds(true)
+		}
 	}
-	return with(true) && !with(false)
+	return withTag
 }
 
 // TestEveryActionIsPinned fails for a workflow step that uses an action by
