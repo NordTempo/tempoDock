@@ -210,3 +210,90 @@ WHERE `+placeExpr+` IN (SELECT unnest(string_split($1, chr(10))))`, strings.Join
 	}
 	return out, nil
 }
+
+// City is a city as the store names it: its country's ISO code, region
+// and name, as the location database gave them.
+type City struct{ Country, Region, City string }
+
+// CityFinder looks cities up by name (geo.DB.Cities), leaving out those
+// it can't place.
+type CityFinder func(ctx context.Context, want map[City]bool) (map[City][2]float64, error)
+
+// FindCities has the rollup builder place the cities it counts without
+// coordinates with find (FillCoordinates): on its next pass, which this
+// starts, and again after each call. serve calls it at start and when a
+// new location database is in.
+func (s *Store) FindCities(find CityFinder) {
+	s.cities.Store(&find)
+	s.citiesFilled.Store(false)
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
+}
+
+// FillCoordinates gives the cities the rollups count but the places table
+// has no coordinates for theirs, from find: cities seen before the store
+// kept coordinates, which the Globe would otherwise leave off its map.
+// Those find can't place are asked for again on the next call. The
+// rollup builder calls it after fillPlaces (FindCities). It returns how
+// many it placed.
+func (s *Store) FillCoordinates(ctx context.Context, find CityFinder) (int, error) {
+	want, err := s.citiesWithoutCoordinates(ctx)
+	if err != nil || len(want) == 0 {
+		return 0, err
+	}
+	found, err := find(ctx, want)
+	if len(found) == 0 {
+		return 0, err
+	}
+	places := make(map[placeKey][2]float64, len(found))
+	for c, ll := range found {
+		if ll != [2]float64{} {
+			places[placeKey{c.Country, c.Region, c.City}] = ll
+		}
+	}
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	conn, cerr := s.db.Conn(ctx)
+	if cerr != nil {
+		return 0, errors.Join(err, cerr)
+	}
+	defer func() { _ = conn.Close() }()
+	werr := conn.Raw(func(c any) error {
+		ex, ok := c.(driver.ExecerContext)
+		if !ok {
+			return errors.New("the database connection can't execute statements")
+		}
+		return writePlaces(ctx, ex, places)
+	})
+	if werr != nil {
+		return 0, errors.Join(err, werr)
+	}
+	return len(places), err
+}
+
+// citiesWithoutCoordinates lists the cities rolled up that the places
+// table doesn't have, at most maxKnownPlaces.
+func (s *Store) citiesWithoutCoordinates(ctx context.Context) (map[City]bool, error) {
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT value FROM rollups WHERE dim = '`+string(dimPlace)+`'
+EXCEPT SELECT `+placeExpr+` FROM places LIMIT `+strconv.Itoa(maxKnownPlaces))
+	if err != nil {
+		return nil, err
+	}
+	want := map[City]bool{}
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		parts := strings.SplitN(v, "|", 3)
+		if len(parts) == 3 && parts[0] != "" && parts[2] != "" {
+			want[City{parts[0], parts[1], parts[2]}] = true
+		}
+	}
+	return want, errors.Join(rows.Err(), rows.Close())
+}

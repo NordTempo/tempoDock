@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -82,5 +83,26 @@ func TestPlaces(t *testing.T) {
 	var n int
 	if err := s.db.QueryRow("SELECT count(*) FROM places").Scan(&n); err != nil || n != 2 {
 		t.Errorf("%d places kept (%v), want Oslo and Bergen once each", n, err)
+	}
+
+	// Stockholm, located before the store kept coordinates, gets them
+	// from the location database by its name; Copenhagen, which it can't
+	// place, is asked for again only on the next FindCities.
+	var asked map[City]bool
+	s.FindCities(func(_ context.Context, want map[City]bool) (map[City][2]float64, error) {
+		asked = want
+		return map[City][2]float64{{"SE", "Stockholm", "Stockholm"}: {59.33, 18.07}}, nil
+	})
+	if err := s.BuildRollups(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(asked, map[City]bool{{"SE", "Stockholm", "Stockholm"}: true, {"DK", "Hovedstaden", "Copenhagen"}: true}) {
+		t.Errorf("asked for %v, want Stockholm and Copenhagen", asked)
+	}
+	want = append(want, analytics.Place{Country: "SE", Region: "Stockholm", City: "Stockholm", Lat: 59.33, Lon: 18.07, Visitors: 1})
+	check("placed by name")
+	asked = nil
+	if err := s.BuildRollups(ctx); err != nil || asked != nil {
+		t.Errorf("a second pass asked for %v (%v), want nothing", asked, err)
 	}
 }

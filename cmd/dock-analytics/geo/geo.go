@@ -150,6 +150,68 @@ func (db *DB) Locate(prefix string) store.Location {
 	return loc
 }
 
+// Cities finds the coordinates of the cities in want, named as Locate
+// names them, for cities the store counted before it kept coordinates
+// (store.FillCoordinates). It walks the city database once, reading only
+// the country of records in a country not wanted, and stops when it has
+// them all; those it doesn't find are left out. About a second and 16 MB
+// for the whole database.
+func (db *DB) Cities(ctx context.Context, want map[store.City]bool) (map[store.City][2]float64, error) {
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	if db.city.reader == nil || len(want) == 0 {
+		return nil, nil
+	}
+	countries := map[string]bool{}
+	for c := range want {
+		countries[c.Country] = true
+	}
+	found := map[store.City][2]float64{}
+	// Many networks share a record: each is read once. Records are inside
+	// the file, so a bit per byte of it covers their offsets (16 MB).
+	st, err := os.Stat(filepath.Join(db.dir, db.city.file))
+	if err != nil {
+		return nil, err
+	}
+	seen := make([]uint64, st.Size()/64+1)
+	n := 0
+	for res := range db.city.reader.Networks() {
+		if err := res.Err(); err != nil {
+			return found, err
+		}
+		if n++; n%65536 == 0 && ctx.Err() != nil {
+			return found, ctx.Err()
+		}
+		off := res.Offset()
+		if off/64 >= uintptr(len(seen)) || seen[off/64]&(1<<(off%64)) != 0 {
+			continue
+		}
+		seen[off/64] |= 1 << (off % 64)
+		var cc string
+		if err := res.DecodePath(&cc, "country", "iso_code"); err != nil || !countries[cc] {
+			continue
+		}
+		var r record
+		if err := res.Decode(&r); err != nil {
+			continue
+		}
+		c := store.City{Country: cc, City: r.City.Names["en"]}
+		if len(r.Subdivisions) > 0 {
+			c.Region = r.Subdivisions[0].Names["en"]
+		}
+		if !want[c] {
+			continue
+		}
+		if _, ok := found[c]; !ok {
+			found[c] = [2]float64{r.Location.Latitude, r.Location.Longitude}
+			if len(found) == len(want) {
+				break
+			}
+		}
+	}
+	return found, nil
+}
+
 // Update makes sure the databases are t's month's: it downloads each
 // (falling back to the month before, which DB-IP serves until the new one
 // is out) unless it has it already, and swaps it in. It reports the city

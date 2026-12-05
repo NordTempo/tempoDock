@@ -71,6 +71,8 @@ func serveCmd(ctx context.Context, args []string) error {
 		log.Error("location database: events get no location until it is downloaded again", "err", err)
 	}
 	a.locate = a.geo.Locate
+	// Cities counted before the store kept coordinates get them by name.
+	s.FindCities(a.geo.Cities)
 	log.Info("dock-analytics listening", "version", version, "addr", *listen, "db", sf.db)
 	return a.serve(ctx, *listen, a.handler())
 }
@@ -487,7 +489,12 @@ func (a *api) updateGeoIP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no location database directory", http.StatusInternalServerError)
 		return
 	}
+	before := a.geo.Month()
 	month, err := a.geo.Update(r.Context(), time.Now())
+	if month != before {
+		// A new database may place cities the last one couldn't.
+		a.s.FindCities(a.geo.Cities)
+	}
 	if err != nil && month == "" {
 		a.log.Error("location database", "err", err)
 		http.Error(w, "the location database couldn't be downloaded: "+err.Error(), http.StatusBadGateway)
