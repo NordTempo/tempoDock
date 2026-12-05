@@ -578,6 +578,9 @@ export const siteSessionsQuery = (
       ),
     initialPageParam: "",
     getNextPageParam: (last) => last.next || undefined,
+    // At most 500 sessions in the list: older pages drop the newest ones,
+    // which Newest sessions reads again.
+    maxPages: 10,
     placeholderData: keepPreviousData,
   });
 

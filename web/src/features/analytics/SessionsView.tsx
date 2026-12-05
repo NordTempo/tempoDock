@@ -1,4 +1,8 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useOrg } from "../../shell/location";
@@ -31,9 +35,6 @@ const flagLabels: Record<SessionFlag, string> = {
   error: "Had an error",
 };
 
-/** Pages of 50 the list loads before it asks for an earlier range. */
-const maxPages = 10;
-
 /** A first byte this slow (ms) marks a page, as the store's slow flag does. */
 const slowByte = 1000;
 
@@ -54,8 +55,10 @@ export function SessionsView({
   only: SessionFlag[];
   onOnly: (only: SessionFlag[]) => void;
 }) {
+  const query = siteSessionsQuery(project, site, range, filters, only);
   const { data, error, refetch, hasNextPage, fetchNextPage, isFetching } =
-    useInfiniteQuery(siteSessionsQuery(project, site, range, filters, only));
+    useInfiniteQuery(query);
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState<string>();
   if (error) return <ErrorBlock error={error} onRetry={() => refetch()} />;
   const first = data?.pages[0];
@@ -117,21 +120,30 @@ export function SessionsView({
           )}
         </div>
       )}
-      {hasNextPage && (data?.pages.length ?? 0) < maxPages && (
-        <button
-          type="button"
-          className="btn sm self-start"
-          disabled={isFetching}
-          onClick={() => fetchNextPage()}
-        >
-          Older sessions
-        </button>
-      )}
-      {hasNextPage && (data?.pages.length ?? 0) >= maxPages && (
-        <p className="text-xs text-mut">
-          Pick an earlier range for older sessions.
-        </p>
-      )}
+      <div className="flex gap-2">
+        {hasNextPage && (
+          <button
+            type="button"
+            className="btn sm"
+            disabled={isFetching}
+            onClick={() => fetchNextPage()}
+          >
+            Older sessions
+          </button>
+        )}
+        {data && data.pageParams[0] !== "" && (
+          <button
+            type="button"
+            className="btn sm"
+            disabled={isFetching}
+            onClick={() =>
+              queryClient.resetQueries({ queryKey: query.queryKey })
+            }
+          >
+            Newest sessions
+          </button>
+        )}
+      </div>
     </div>
   );
 }
