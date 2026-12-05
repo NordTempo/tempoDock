@@ -531,7 +531,7 @@ directory of the path before it. A `context.WithTimeout` or a
   50 events and 5 replay chunks are kept; per site and second, 2 MB of
   events and 4 MB of chunks. Past them an event gets the usual 202 and a
   chunk 429. The same table counts an address's page loads a minute
-  (past 120 they are a crawler's). The counts are a 40 KB table and an
+  (past 120 they are a crawler's). The counts are a 48 KB table and an
   entry per site, reset by the first request of a new second or minute,
   without a timer
   (`BenchmarkIngestEventParallel/parallel=8`).

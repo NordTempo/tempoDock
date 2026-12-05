@@ -44,10 +44,10 @@ const (
 	// every few seconds at most; 120 leaves room for a busy office's NAT.
 	pagesPerMinute = 120
 
-	// ipSlots is the size of the address table: 40 KB. Addresses that
+	// ipSlots is the size of the address table: 48 KB. Addresses that
 	// hash to the same slot share one per-second limit, which at these
 	// limits only matters to a flood; page loads a minute are counted for
-	// one address a slot (ipUse.tag), so a crawler never marks another.
+	// one address a slot (ipUse.key), so a crawler never marks another.
 	ipSlots = 2048
 	// maxSites caps the sites the limiter keeps an entry for; past it
 	// they are all forgotten. Sites come from Caddy's routing table, so a
@@ -67,15 +67,14 @@ type limiter struct {
 }
 
 // ipUse counts what the addresses of one slot had kept in a second, and
-// the page loads in a minute of the one address tag names.
+// the page loads in a minute of the one address key names.
 type ipUse struct {
 	second          uint32
 	events, replays uint16
 	minute          uint32
-	// tag is the address whose pages are counted: an IPv4 address whole,
-	// a fold of an IPv6 /64.
-	tag   uint32
-	pages uint32
+	pages           uint32
+	// key is the address whose pages are counted (addrKey).
+	key uint64
 }
 
 // siteUse counts the bytes of a site's events and replay chunks kept in
@@ -131,7 +130,6 @@ func (l *limiter) allow(t time.Time, replay bool, site int64, ip string, n int64
 // crawler sharing a slot is missed rather than a person marked.
 func (l *limiter) burst(t time.Time, ip string, page bool) bool {
 	key := addrKey(ip)
-	tag := uint32(key ^ key>>32)
 	minute := uint32(t.Unix() / 60)
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -139,11 +137,11 @@ func (l *limiter) burst(t time.Time, ip string, page bool) bool {
 		l.seed = rand.Uint64() | 1
 	}
 	u := &l.ips[slot(key, l.seed)]
-	if u.minute != minute || u.tag != tag {
+	if u.minute != minute || u.key != key {
 		if !page {
 			return false
 		}
-		u.minute, u.tag, u.pages = minute, tag, 0
+		u.minute, u.key, u.pages = minute, key, 0
 	}
 	if page {
 		u.pages++

@@ -173,4 +173,18 @@ func TestBurstPerAddress(t *testing.T) {
 	if !l.burst(now, a, true) || !l.burst(now, a, false) || l.burst(now, b, false) {
 		t.Fatal("an address past the limit in its own slot is a burst, and only it")
 	}
+	// IPv6 /64s that differ only in bits a 32-bit fold would lose are
+	// told apart too.
+	var v6 limiter
+	v6.seed = 1
+	x, y := "2001:ddb:0:63::1", "2001:df3:0:4b::1"
+	if slot(addrKey(x), 1) != slot(addrKey(y), 1) {
+		t.Fatal("the two /64s no longer share a slot; pick two that do")
+	}
+	for range pagesPerMinute + 1 {
+		v6.burst(now, x, true)
+	}
+	if v6.burst(now, y, false) {
+		t.Fatal("another /64 took a crawler's burst")
+	}
 }

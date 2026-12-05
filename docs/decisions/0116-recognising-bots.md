@@ -45,7 +45,7 @@ than 15 releases behind the current one 2, Chrome without `window.chrome`
 than 120 pages a minute is left out as `rate`, and so are its other
 beacons that minute, uncounted. Each slot of the ingest's address table
 counts one address's page loads (another address in the slot starts
-over, so two never add up to a burst); the table grows from 16 to 40 KB.
+over, so two never add up to a burst); the table grows from 16 to 48 KB.
 
 **The store adds the network.** It downloads DB-IP's IP to ASN Lite (CC
 BY 4.0) next to the city database each month and looks up each event's
