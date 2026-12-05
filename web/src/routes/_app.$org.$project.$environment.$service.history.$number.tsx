@@ -297,8 +297,8 @@ function ReleasePage() {
           <Act
             cli={
               buildFailed
-                ? `dock logs --build -r ${release.number} -s ${ref.service} -e ${ref.environment}`
-                : `dock logs -r ${release.number} -s ${ref.service} -e ${ref.environment}`
+                ? `dock logs --build -r ${release.number} -p ${ref.project} -s ${ref.service} -e ${ref.environment}`
+                : `dock logs -r ${release.number} -p ${ref.project} -s ${ref.service} -e ${ref.environment}`
             }
             onClick={() => openLogs(buildFailed)}
           >
@@ -338,7 +338,7 @@ function ReleasePage() {
           )}
           {release.status === "superseded" && mayDeploy && !rollingBack && (
             <Act
-              cli={`dock rollback ${release.number} -s ${ref.service} -e ${ref.environment}`}
+              cli={`dock rollback ${release.number} -p ${ref.project} -s ${ref.service} -e ${ref.environment}`}
               disabled={alreadyServing || !!view.deploying || !!blocked}
               reason={
                 alreadyServing
@@ -458,7 +458,7 @@ function DeployAgain({
   onOpen: () => void;
 }) {
   const ref = servicePath(Route.useParams());
-  const flags = `-s ${ref.service} -e ${ref.environment}`;
+  const flags = `-p ${ref.project} -s ${ref.service} -e ${ref.environment}`;
   // An image release with commit metadata still retries as an image.
   const commit = release.source === "image" ? undefined : release.commit;
   if (commit) {
