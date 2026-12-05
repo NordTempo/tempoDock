@@ -5,9 +5,9 @@
 // sends it, one UDP datagram per line, to a loopback port the node listens
 // on (Listen). The Counter parses each line and adds it to the hostname's
 // counts: requests, status classes, bytes, time taken, the most
-// requested paths, bots' requests and pages browsers loaded. Lines are dropped once counted; nothing is written to
-// disk. The control plane drains the counts
-// once a minute (node.Traffic).
+// requested paths, bots' requests and pages browsers loaded. Lines are
+// dropped once counted; nothing is written to disk. The control plane
+// drains the counts once a minute (node.Traffic).
 //
 // UDP keeps the cost off the apps: Caddy never waits for the node, and a
 // node that is down or behind loses lines instead of slowing requests.

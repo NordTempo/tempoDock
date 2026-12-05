@@ -77,7 +77,7 @@ func TestEveryMigrationSaysWhatItIsFor(t *testing.T) {
 		bodies[name] = string(b)
 		all += string(b)
 	}
-	drop := regexp.MustCompile(`(?i)DROP TABLE (?:IF EXISTS )?(\w+)`)
+	drop := regexp.MustCompile(`(?i)\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(\w+)`)
 	for _, name := range names {
 		body := bodies[name]
 		if !strings.HasPrefix(body, "--") {

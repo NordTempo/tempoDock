@@ -3,12 +3,14 @@ package checks
 import (
 	"bytes"
 	"go/ast"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -120,10 +122,9 @@ func TestEveryBenchmarkRunsInPerf(t *testing.T) {
 // Docker), and one with the tag is named so, which is how people and
 // TestUnitTestsDontSleep tell them apart.
 func TestIntegrationTestsAreTagged(t *testing.T) {
-	tag := regexp.MustCompile(`(?m)^//go:build\s+(?:[^\n]*\s)?integration\b`)
 	goTestFiles(t, func(rel string, src []byte) {
 		named := strings.HasSuffix(rel, "integration_test.go")
-		tagged := tag.Match(src)
+		tagged := needsIntegration(t, rel, src)
 		switch {
 		case named && !tagged:
 			t.Errorf("%s: add //go:build integration as its first line; make test-integration runs it against real Docker", rel)
@@ -133,12 +134,47 @@ func TestIntegrationTestsAreTagged(t *testing.T) {
 	})
 }
 
+// needsIntegration reports whether a file's build constraint leaves it
+// out of a build without the integration tag and in one with it, on the
+// platform the tests run on.
+func needsIntegration(t *testing.T, rel string, src []byte) bool {
+	var expr constraint.Expr
+	for _, line := range strings.Split(string(src), "\n") {
+		if strings.HasPrefix(line, "package ") {
+			break
+		}
+		if constraint.IsGoBuild(line) {
+			e, err := constraint.Parse(line)
+			if err != nil {
+				t.Errorf("%s: %v", rel, err)
+				return false
+			}
+			expr = e
+		}
+	}
+	if expr == nil {
+		return false
+	}
+	with := func(integration bool) bool {
+		return expr.Eval(func(tag string) bool {
+			switch tag {
+			case "integration":
+				return integration
+			case runtime.GOOS, runtime.GOARCH, "unix":
+				return true
+			}
+			return false
+		})
+	}
+	return with(true) && !with(false)
+}
+
 // TestEveryActionIsPinned fails for a workflow step that uses an action by
 // tag or branch: a tag can be moved to other code, a commit SHA can't.
 // It also keeps caches out of release jobs, which build from clean
 // downloads so a poisoned cache can't reach a signed release.
 func TestEveryActionIsPinned(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join(repoRoot, ".github", "workflows", "*.yml"))
+	files, err := filepath.Glob(filepath.Join(repoRoot, ".github", "workflows", "*.y*ml"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no workflows found: %v", err)
 	}
@@ -153,7 +189,11 @@ func TestEveryActionIsPinned(t *testing.T) {
 		lines := strings.Split(string(src), "\n")
 		for i, line := range lines {
 			m := uses.FindStringSubmatch(line)
-			if m == nil || strings.HasPrefix(m[1], "./") {
+			if m == nil {
+				continue
+			}
+			m[1] = strings.Trim(m[1], `"'`)
+			if strings.HasPrefix(m[1], "./") {
 				continue
 			}
 			if !pinned.MatchString(m[1]) {

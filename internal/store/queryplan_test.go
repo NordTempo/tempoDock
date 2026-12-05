@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -33,26 +34,29 @@ var growingTables = map[string]bool{
 // scansAllowed are the queries that read a growing table whole on purpose,
 // with why that is fine. Keep it short: an index is almost always the fix.
 var scansAllowed = map[string]string{
-	"ListOpenAlerts":        "read once when the daemon starts",
-	"ListCarriedVariables":  "runs once per database, to reseal values",
-	"DetachBaseBackupsWAL":  "runs once after a backup move",
-	"ListOldestAuditEvents": "reads in id order and stops at its LIMIT",
-	"ListEmail":             "reads in id order and stops at its LIMIT",
-	"ListKeptDigests":       "registry pruning, at most hourly, reads each release once",
-	"EmailCounts":           "the console's email settings, on view; retention trims the outbox",
+	"ListOpenAlerts":             "read once when the daemon starts",
+	"ListCarriedVariables":       "runs once per database, to reseal values",
+	"DetachBaseBackupsWAL":       "runs once after a backup move",
+	"ListOldestAuditEvents":      "reads in id order and stops at its LIMIT",
+	"ListEmail":                  "reads in id order and stops at its LIMIT",
+	"ListKeptDigests":            "registry pruning, at most hourly, reads each release once",
+	"EmailCounts":                "the console's email settings, on view; retention trims the outbox",
+	"ListBackupRepositories":     "the Backups page's repositories, on view; a few rows per service and day",
+	"ListLatestScheduledBackups": "the backup scheduler, once per pass when a backup falls due",
 }
 
 // TestNoQueryScansAGrowingTable runs EXPLAIN QUERY PLAN on every generated
-// query against the migrated schema and fails for a full SCAN of a table
-// in growingTables. Scanning a partial
-// index (SCAN x USING INDEX open_rows) is fine: it reads only the open
-// subset.
+// query against the migrated schema and fails for a SCAN of a table in
+// growingTables, bare or through an index that covers every row. Scanning
+// a partial index (SCAN x USING INDEX open_rows) is fine: it reads only
+// the open subset.
 func TestNoQueryScansAGrowingTable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "dock.db")
 	if err := storetest.Open(t, path).Close(); err != nil {
 		t.Fatal(err)
 	}
 	explain := queryPlanner(t, path)
+	partial := partialIndexes(t, path)
 
 	created := createdTables(t)
 	for g := range growingTables {
@@ -74,6 +78,9 @@ func TestNoQueryScansAGrowingTable(t *testing.T) {
 		for _, detail := range explain(q) {
 			m := fullScan.FindStringSubmatch(detail)
 			if m == nil {
+				continue
+			}
+			if m[2] != "" && partial[m[2]] {
 				continue
 			}
 			table := m[1]
@@ -126,25 +133,61 @@ func queryPlanner(t *testing.T, path string) func(generatedQuery) []string {
 	}
 }
 
-// fullScan matches a plan step that reads a whole table: SCAN with no
-// index. A scan of an index may be of a partial one, which the plan
-// doesn't say, so it passes.
-var fullScan = regexp.MustCompile(`^SCAN (\w+)$`)
+// fullScan matches a plan step that reads a table in full: SCAN, with no
+// index or through one (m[2]), which may be partial: the plan doesn't say.
+var fullScan = regexp.MustCompile(`^SCAN (\w+)(?: USING (?:COVERING )?INDEX (\w+))?$`)
 
-// aliasRef matches `FROM table alias` and `JOIN table alias`, the forms
-// the queries use.
-var aliasRef = regexp.MustCompile(`(?i)\b(?:FROM|JOIN)\s+(\w+)\s+(?:AS\s+)?(\w+)`)
+// partialIndexes names the indexes in the database at path that have a
+// WHERE clause, so scanning one reads only its subset.
+func partialIndexes(t *testing.T, path string) map[string]bool {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	rows, err := db.Query(`SELECT il.name FROM sqlite_master, pragma_index_list(sqlite_master.name) AS il
+		WHERE sqlite_master.type = 'table' AND il.partial = 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		out[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
 
-// tableAliases maps each alias a query declares to its table, since a
-// plan names a table by its alias.
+// sqlWord splits a query into words, dropping punctuation and spaces.
+var sqlWord = regexp.MustCompile(`\w+`)
+
+// tableAliases maps each alias a query declares (`FROM table alias`,
+// `JOIN table AS alias`) to its table, since a plan names a table by its
+// alias.
 func tableAliases(sql string) map[string]string {
 	out := map[string]string{}
-	for _, m := range aliasRef.FindAllStringSubmatch(sql, -1) {
-		switch strings.ToUpper(m[2]) {
-		case "WHERE", "ON", "JOIN", "LEFT", "INNER", "GROUP", "ORDER", "LIMIT", "USING", "SET", "VALUES", "CROSS", "UNION":
+	words := sqlWord.FindAllString(sql, -1)
+	for i := 0; i+2 < len(words); i++ {
+		if kw := strings.ToUpper(words[i]); kw != "FROM" && kw != "JOIN" {
 			continue
 		}
-		out[m[2]] = m[1]
+		alias := words[i+2]
+		if strings.EqualFold(alias, "AS") && i+3 < len(words) {
+			alias = words[i+3]
+		}
+		switch strings.ToUpper(alias) {
+		case "WHERE", "ON", "JOIN", "LEFT", "INNER", "GROUP", "ORDER", "LIMIT", "USING", "SET", "VALUES", "CROSS",
+			"UNION", "NATURAL", "OUTER", "HAVING", "WINDOW", "RETURNING", "EXCEPT", "INTERSECT", "SELECT":
+			continue
+		}
+		out[alias] = words[i+1]
 	}
 	return out
 }
