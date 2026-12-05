@@ -659,6 +659,14 @@ export const topics: Record<TopicId, Topic> = {
         what: "The paths visitors took",
         cli: "dock analytics journeys shop",
       },
+      {
+        what: "Time on each page, bounces and exits",
+        cli: "dock analytics pages shop",
+      },
+      {
+        what: "Custom events and their properties",
+        cli: "dock analytics events shop signup",
+      },
       { what: "Watch a visitor's session", cli: "dock analytics replays shop" },
       {
         what: "Hold everything until consent",
@@ -676,7 +684,8 @@ export const topics: Record<TopicId, Topic> = {
     ],
     related: ["errors", "requests", "status-pages"],
     guide: "watching#analytics",
-    words: "visitors pageviews vitals lcp replay funnel goal site",
+    words:
+      "visitors pageviews vitals lcp replay funnel goal site events track bounce exit",
   },
 
   "status-pages": {

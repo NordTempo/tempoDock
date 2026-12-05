@@ -83,6 +83,22 @@ type SessionsQuerier interface {
 // newest one's events, and four-step paths.
 const SessionsAndJourneys = "sessions and journeys"
 
+// PagesQuerier is a store that reads pages and custom events (the SQLite
+// comparison can't).
+type PagesQuerier interface {
+	Pages(ctx context.Context, q analytics.PagesQuery) ([]analytics.PageStats, error)
+	Events(ctx context.Context, q analytics.EventsQuery) ([]analytics.EventStats, error)
+	EventProps(ctx context.Context, q analytics.EventPropsQuery) ([]analytics.EventProp, error)
+}
+
+// PagesView and EventsView are the Filter names of the Pages and Events
+// views' timings: the pages with their series and LCP; the events
+// with theirs and the range before, and one event's properties.
+const (
+	PagesView  = "pages"
+	EventsView = "events"
+)
+
 // GoalsAndFunnels is the Filter name of the goals view's timings: five
 // goals and a three-step funnel.
 const GoalsAndFunnels = "goals and funnels"
@@ -282,6 +298,42 @@ func Run(ctx context.Context, q Querier, opts Options) ([]Result, error) {
 			return out, fmt.Errorf("%s, %s: %w", rg.Name, SessionsAndJourneys, err)
 		}
 		res.Range, res.Filter = rg.Name, SessionsAndJourneys
+		out = append(out, report(opts, res))
+		pq, ok := q.(PagesQuerier)
+		if !ok {
+			continue
+		}
+		prev := base
+		prev.From, prev.To = base.From-(base.To-base.From), base.From
+		res, err = timeJobs(ctx, []job{
+			{"pages", func() error {
+				_, err := pq.Pages(ctx, analytics.PagesQuery{Query: base, Bucket: rg.Bucket, Limit: 100})
+				return err
+			}},
+		}, opts)
+		if err != nil {
+			return out, fmt.Errorf("%s, %s: %w", rg.Name, PagesView, err)
+		}
+		res.Range, res.Filter = rg.Name, PagesView
+		out = append(out, report(opts, res))
+		res, err = timeJobs(ctx, []job{
+			{"events", func() error {
+				_, err := pq.Events(ctx, analytics.EventsQuery{Query: base, Bucket: rg.Bucket, Limit: 200})
+				return err
+			}},
+			{"events before", func() error {
+				_, err := pq.Events(ctx, analytics.EventsQuery{Query: prev, Limit: 200})
+				return err
+			}},
+			{"event props", func() error {
+				_, err := pq.EventProps(ctx, analytics.EventPropsQuery{Query: base, Event: "signup", Limit: 200})
+				return err
+			}},
+		}, opts)
+		if err != nil {
+			return out, fmt.Errorf("%s, %s: %w", rg.Name, EventsView, err)
+		}
+		res.Range, res.Filter = rg.Name, EventsView
 		out = append(out, report(opts, res))
 	}
 	return out, nil

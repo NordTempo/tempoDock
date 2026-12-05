@@ -1,0 +1,58 @@
+package core
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+)
+
+// TestSitePagesAndEvents reads two visits' pages (entries, bounces, exits
+// and time on page), their custom events, and one event's properties.
+func TestSitePagesAndEvents(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
+	h.deploy(web, "nginx:1")
+	h.domain(web, "shop.example.com")
+	if _, err := h.c.EnableServiceAnalytics(h.ctx, testSystem, web); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := analyticsRoute(h, "shop.example.com")
+	var site, svc, rel int64
+	_, _ = fmt.Sscanf(r.Tag, "%d.%d.%d", &site, &svc, &rel)
+	ms := now().UnixMilli() - 60_000
+	ev := func(v, off int64, k int, path, name, props string) []byte {
+		return fmt.Appendf(nil, `{"t":%d,"s":%d,"sv":%d,"rl":%d,"k":%d,"p":%q,"n":%q,"v":%d,"pr":%q}`,
+			ms+off, site, svc, rel, k, path, name, v, props)
+	}
+	h.rt.AppendSpool(ev(1, 0, 1, "/", "", ""), ev(1, 6_000, 1, "/pricing", "", ""),
+		ev(1, 9_000, 2, "/pricing", "signup", `{"plan":"pro"}`), ev(2, 20_000, 1, "/", "", ""),
+		ev(2, 21_000, 2, "/", "signup", `{"plan":"free"}`))
+	q := StatsQuery{From: now().Add(-time.Hour).UnixMilli(), To: now().Add(time.Hour).UnixMilli()}
+	var pages apitypes.SitePages
+	eventually(t, "the store to have the visits", func() bool {
+		var err error
+		pages, err = h.c.SitePages(h.ctx, testSystem, "shop", "shop.example.com", q, 10)
+		return err == nil && len(pages.Pages) == 2
+	})
+	home := pages.Pages[0]
+	if home.Path != "/" || home.Visitors != 2 || home.Entries != 2 || home.Bounces != 1 || home.Exits != 1 || home.TimeOnPageMs != 6_000 {
+		t.Errorf("/ = %+v, want two entries, one bounce, one exit, 6s on it", home)
+	}
+	if len(home.Series) == 0 || pages.Bucket != "hour" {
+		t.Errorf("series = %+v in %s buckets, want hours", home.Series, pages.Bucket)
+	}
+
+	events, err := h.c.SiteEvents(h.ctx, testSystem, "shop", "shop.example.com", q, 10)
+	if err != nil || len(events.Events) != 1 || events.Events[0].Count != 2 || events.Events[0].Previous != 0 {
+		t.Fatalf("events = %+v, %v; want signup twice, none before", events.Events, err)
+	}
+	props, err := h.c.SiteEventProps(h.ctx, testSystem, "shop", "shop.example.com", "signup", q, 10)
+	if err != nil || len(props.Props) != 2 || props.Props[0].Key != "plan" {
+		t.Errorf("props = %+v, %v; want plan's two values", props.Props, err)
+	}
+	if _, err := h.c.SiteEventProps(h.ctx, testSystem, "shop", "shop.example.com", "", q, 10); CodeOf(err) != apitypes.CodeValidation {
+		t.Errorf("no event gave %v", err)
+	}
+}

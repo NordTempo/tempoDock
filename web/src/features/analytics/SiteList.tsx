@@ -6,7 +6,7 @@ import { useOrg } from "../../shell/location";
 import { Icon } from "../../ui/icons";
 import { SectionHead } from "../../ui/kit";
 import type { OrgSitesRange } from "./loaders";
-import { delta } from "./parts";
+import { delta, Spark } from "./parts";
 
 // The Analytics area's sites (ADR 0059) in two views the page bar
 // switches between: rows by project, or tiles. Each site shows its
@@ -260,10 +260,7 @@ function Metric({
   );
 }
 
-/**
- * Visitors per bucket as a line over a faint area, scaled to the busiest
- * bucket and stretched to its box. Nothing while there is no series.
- */
+/** Visitors per bucket, stretched to its box. */
 function Sparkline({
   series,
   className,
@@ -271,28 +268,10 @@ function Sparkline({
   series: OrgSite["series"];
   className: string;
 }) {
-  if (!series || series.length < 2) return <span className={className} />;
-  const max = Math.max(1, ...series.map((p) => p.visitors));
-  const w = series.length - 1;
-  const line = series
-    .map((p, i) => `${i ? "L" : "M"}${i} ${(1 - p.visitors / max) * 29 + 1}`)
-    .join("");
   return (
-    <svg
-      viewBox={`0 0 ${w} 30`}
-      preserveAspectRatio="none"
-      aria-hidden
-      className={`text-info ${className}`}
-    >
-      <path d={`${line}L${w} 30L0 30Z`} fill="currentColor" opacity={0.12} />
-      <path
-        d={line}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.25}
-        strokeLinejoin="round"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
+    <Spark
+      values={(series ?? []).map((p) => p.visitors)}
+      className={className}
+    />
   );
 }

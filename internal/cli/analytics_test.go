@@ -78,6 +78,12 @@ func TestAnalyticsSiteCommands(t *testing.T) {
 	if e := ok[apitypes.SiteErrors](t, "analytics", "errors", "shop.example.com", "-p", "shop", "--range", "24h"); e.Site != "shop.example.com" || !e.Collecting || e.Bucket != "hour" {
 		t.Errorf("errors = %+v", e)
 	}
+	if p := ok[apitypes.SitePages](t, "analytics", "pages", "shop.example.com", "-p", "shop", "--range", "24h"); p.Site != "shop.example.com" || p.Bucket != "hour" {
+		t.Errorf("pages = %+v", p)
+	}
+	if e := ok[apitypes.SiteEventProps](t, "analytics", "events", "shop.example.com", "signup", "-p", "shop"); e.Event != "signup" {
+		t.Errorf("event props = %+v", e)
+	}
 	if code, _, stderr := exec(t, "analytics", "goals", "add", "shop.example.com", "Signup", "event:signup", "-p", "shop"); code != 0 {
 		t.Fatalf("goals add: %s", stderr)
 	}

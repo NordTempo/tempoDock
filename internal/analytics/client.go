@@ -473,3 +473,36 @@ func (c *Client) Journeys(ctx context.Context, q JourneysQuery) ([]Journey, erro
 	}
 	return res, err
 }
+
+// Pages implements Store. A store older than this client answers no
+// pages (see Dashboard).
+func (c *Client) Pages(ctx context.Context, q PagesQuery) ([]PageStats, error) {
+	var res []PageStats
+	err := c.post(ctx, PagesPath, q, &res)
+	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
+		return nil, nil
+	}
+	return res, err
+}
+
+// Events implements Store. A store older than this client answers no
+// events.
+func (c *Client) Events(ctx context.Context, q EventsQuery) ([]EventStats, error) {
+	var res []EventStats
+	err := c.post(ctx, EventsPath, q, &res)
+	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
+		return nil, nil
+	}
+	return res, err
+}
+
+// EventProps implements Store. A store older than this client answers
+// no properties.
+func (c *Client) EventProps(ctx context.Context, q EventPropsQuery) ([]EventProp, error) {
+	var res []EventProp
+	err := c.post(ctx, EventPropsPath, q, &res)
+	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
+		return nil, nil
+	}
+	return res, err
+}

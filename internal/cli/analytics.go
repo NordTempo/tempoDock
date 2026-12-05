@@ -81,7 +81,7 @@ old store is removed when that server is back.`,
 	}
 	cmd.AddCommand(server, newAnalyticsSwitchCmd(g, true), newAnalyticsSwitchCmd(g, false))
 	cmd.AddCommand(newAnalyticsEnableCmd(g), newAnalyticsDisableCmd(g), newAnalyticsMoveCmd(g), newAnalyticsSitesCmd(g),
-		newAnalyticsStatsCmd(g), newAnalyticsCheckCmd(g), newAnalyticsErrorsCmd(g), newAnalyticsVitalsCmd(g), newAnalyticsReplaysCmd(g), newAnalyticsSessionsCmd(g), newAnalyticsJourneysCmd(g), newAnalyticsGoalsCmd(g), newAnalyticsFunnelsCmd(g), newAnalyticsReleasesCmd(g), newAnalyticsSiteCmd(g), newAnalyticsDefaultsCmd(g))
+		newAnalyticsStatsCmd(g), newAnalyticsCheckCmd(g), newAnalyticsErrorsCmd(g), newAnalyticsVitalsCmd(g), newAnalyticsReplaysCmd(g), newAnalyticsSessionsCmd(g), newAnalyticsJourneysCmd(g), newAnalyticsPagesCmd(g), newAnalyticsEventsCmd(g), newAnalyticsGoalsCmd(g), newAnalyticsFunnelsCmd(g), newAnalyticsReleasesCmd(g), newAnalyticsSiteCmd(g), newAnalyticsDefaultsCmd(g))
 	return cmd
 }
 
@@ -691,6 +691,127 @@ the visitors left there.`,
 	sq.add(cmd)
 	cmd.Flags().IntVar(&steps, "steps", 4, "page views per path, 2 to 5")
 	cmd.Flags().IntVar(&limit, "limit", 20, "at most this many paths")
+	return cmd
+}
+
+// newAnalyticsPagesCmd is `dock analytics pages`: each page's visitors,
+// time on it, bounces and exits (ADR 0121).
+func newAnalyticsPagesCmd(g *globals) *cobra.Command {
+	var f targetFlags
+	var sq statsQuery
+	var limit int
+	cmd := &cobra.Command{
+		Use:   "pages <site>",
+		Short: "A site's pages: visitors, time on page, bounces and exits",
+		Long: `List a site's pages over a range, the most visited first: visitors,
+views, the mean time to the next page, the share of sessions that began
+there and saw nothing else (bounce), the share of views that ended a
+session (exit), and the 75th percentile of the largest contentful
+paint. Reads raw events, so no further back than the site's event
+retention.`,
+		Example: `  dock analytics pages shop.example.com --range 30d`,
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, t, err := g.open(f, needProject)
+			if err != nil {
+				return err
+			}
+			q := sq.values()
+			q.Set("limit", strconv.Itoa(limit))
+			l, err := get[apitypes.SitePages](cmd.Context(), s, t.projectPath()+"/sites/"+url.PathEscape(args[0])+"/pages?"+q.Encode())
+			if err != nil {
+				return err
+			}
+			return g.io.Print(l, func() error {
+				if !l.StoreOnline {
+					g.io.Warnf("%s", l.StoreError)
+					return nil
+				}
+				if l.Notice != "" {
+					g.io.Warnf("%s", l.Notice)
+				}
+				tb := g.io.Table("PAGE", "VISITORS", "VIEWS", "TIME", "BOUNCE", "EXIT", "LCP")
+				for _, p := range l.Pages {
+					lcp := "-"
+					if p.LCPMs > 0 {
+						lcp = msString(p.LCPMs)
+					}
+					tb.Row(p.Path, itoa(p.Visitors), itoa(p.Views), (time.Duration(p.TimeOnPageMs) * time.Millisecond).Round(time.Second).String(),
+						share(p.Bounces, p.Entries), share(p.Exits, p.Views), lcp)
+				}
+				return tb.Flush()
+			})
+		},
+	}
+	f.add(cmd, needProject)
+	sq.add(cmd)
+	cmd.Flags().IntVar(&limit, "limit", 50, "at most this many pages")
+	return cmd
+}
+
+// newAnalyticsEventsCmd is `dock analytics events`: a site's custom
+// events, or one event's properties (ADR 0121).
+func newAnalyticsEventsCmd(g *globals) *cobra.Command {
+	var f targetFlags
+	var sq statsQuery
+	var limit int
+	cmd := &cobra.Command{
+		Use:   "events <site> [<event>]",
+		Short: "A site's custom events, or one event's properties",
+		Long: `List the custom events a site's pages sent with dock.track over a range,
+the most frequent first, with the change against the range just before.
+Name an event to count each value of each of its properties instead.`,
+		Example: `  dock analytics events shop.example.com --range 7d
+  dock analytics events shop.example.com signup`,
+		Args: cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, t, err := g.open(f, needProject)
+			if err != nil {
+				return err
+			}
+			q := sq.values()
+			q.Set("limit", strconv.Itoa(limit))
+			path := t.projectPath() + "/sites/" + url.PathEscape(args[0]) + "/events"
+			if len(args) == 2 {
+				l, err := get[apitypes.SiteEventProps](cmd.Context(), s, path+"/"+url.PathEscape(args[1])+"/props?"+q.Encode())
+				if err != nil {
+					return err
+				}
+				return g.io.Print(l, func() error {
+					if !l.StoreOnline {
+						g.io.Warnf("%s", l.StoreError)
+						return nil
+					}
+					tb := g.io.Table("PROPERTY", "VALUE", "COUNT", "VISITORS")
+					for _, p := range l.Props {
+						tb.Row(p.Key, cut(oneLine(p.Value), 60), itoa(p.Count), itoa(p.Visitors))
+					}
+					return tb.Flush()
+				})
+			}
+			l, err := get[apitypes.SiteEvents](cmd.Context(), s, path+"?"+q.Encode())
+			if err != nil {
+				return err
+			}
+			return g.io.Print(l, func() error {
+				if !l.StoreOnline {
+					g.io.Warnf("%s", l.StoreError)
+					return nil
+				}
+				if l.Notice != "" {
+					g.io.Warnf("%s", l.Notice)
+				}
+				tb := g.io.Table("EVENT", "COUNT", "VISITORS")
+				for _, e := range l.Events {
+					tb.Row(e.Name, itoa(e.Count)+change(e.Count, e.Previous), itoa(e.Visitors))
+				}
+				return tb.Flush()
+			})
+		},
+	}
+	f.add(cmd, needProject)
+	sq.add(cmd)
+	cmd.Flags().IntVar(&limit, "limit", 50, "at most this many events or property values")
 	return cmd
 }
 

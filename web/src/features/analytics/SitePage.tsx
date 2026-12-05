@@ -33,6 +33,8 @@ const views = [
   ["Globe", "/$org/analytics/$project/$site/globe"],
   ["Sessions", "/$org/analytics/$project/$site/sessions"],
   ["Journeys", "/$org/analytics/$project/$site/journeys"],
+  ["Pages", "/$org/analytics/$project/$site/pages"],
+  ["Events", "/$org/analytics/$project/$site/events"],
   ["Vitals", "/$org/analytics/$project/$site/vitals"],
   ["Funnels", "/$org/analytics/$project/$site/funnels"],
   ["Replays", "/$org/analytics/$project/$site/replays"],
