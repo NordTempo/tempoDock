@@ -131,7 +131,7 @@ hooks:
 lint:
 	@go run ./scripts/check -full -static-only
 
-## generate: sqlc queries, the UI's API client, the recorder and
+## generate: sqlc queries, the UI's API client, the recorder, the ADR index and
 ## docs/feature-map.md
 generate:
 	go generate ./...
