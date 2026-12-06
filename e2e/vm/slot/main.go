@@ -363,9 +363,10 @@ func run(args []string) error {
 	}
 	// One place per user that never moves: the passwd entry's home, not
 	// $HOME or XDG_CACHE_HOME, which differ between shells.
-	u, err := user.Current()
+	// LookupId, unlike Current, never falls back to $HOME.
+	u, err := user.LookupId(strconv.Itoa(os.Getuid()))
 	if err != nil {
-		return err
+		return fmt.Errorf("no passwd entry for uid %d, to keep the slot locks under: %w", os.Getuid(), err)
 	}
 	h := host{tmp: "/tmp", locks: filepath.Join(u.HomeDir, ".cache", "dock-e2e-slots"), isUp: dockerHas}
 
