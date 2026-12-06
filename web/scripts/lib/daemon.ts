@@ -372,24 +372,41 @@ export async function locked<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   try {
     return await fn(dir);
   } finally {
-    if (readOr(join(lock, "pid"), "") === String(process.pid)) {
-      dropLock(lock, dir);
-    }
+    // Under the guard, so a recovery that read this lock's pid can't
+    // see it released and drop the next owner's in its place.
+    const release = () => {
+      if (readOr(join(lock, "pid"), "") === String(process.pid)) {
+        dropLock(lock, dir);
+      }
+    };
+    while (!guarded(dir, release)) await sleep(10);
   }
 }
 
 /**
- * Removes a dead owner's lock, one waiter at a time: only the holder of
- * lock.recover removes it, after reading its pid again. While the guard
- * is held nobody else can take or drop the stale lock, so it is still
- * the dead owner's however long the holder pauses. Only its holder
- * removes the guard; one whose holder died (inside a few milliseconds of
- * work) is reported, not taken over, since taking it over would race
- * the same way. False when another waiter is recovering.
+ * Removes a dead owner's lock, under the guard (lock.recover). Owners
+ * release theirs under it too, so while the guard is held the lock can
+ * neither be released nor taken: the pid read and found dead here is
+ * still the lock's owner when it is dropped, however long this pauses.
+ * False when another process holds the guard.
  */
 function recoverStale(dir: string, lock: string) {
+  return guarded(dir, () => {
+    const pid = Number(readOr(join(lock, "pid"), "0"));
+    if (pid && !running(pid)) dropLock(lock, dir);
+  });
+}
+
+/**
+ * Runs fn holding lock.recover, which recovering a stale lock and
+ * releasing one both take. The guard is published like the lock, its
+ * pid already inside, and only its holder removes it; one whose holder
+ * died (inside a few milliseconds of work) is reported, not taken over,
+ * since taking it over would race the same way. False, without running
+ * fn, while another process holds it.
+ */
+function guarded(dir: string, fn: () => void) {
   const recover = join(dir, "lock.recover");
-  // Published like the lock, pid already inside, so a guard never lacks one.
   const mine = join(dir, `lock.recover.${process.pid}`);
   rmSync(mine, { recursive: true, force: true });
   mkdirSync(mine);
@@ -407,8 +424,7 @@ function recoverStale(dir: string, lock: string) {
     return false;
   }
   try {
-    const pid = Number(readOr(join(lock, "pid"), "0"));
-    if (pid && !running(pid)) dropLock(lock, dir);
+    fn();
   } finally {
     dropLock(recover, dir);
   }
