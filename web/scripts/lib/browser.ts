@@ -242,8 +242,6 @@ export class Page {
   #committed = true;
   /** The document being navigated away from, whose requests aren't this route's. */
   #leaving = "";
-  /** The top frame's id: an iframe's #section commits nothing. */
-  #topFrame = "";
   #lastChange = Date.now();
 
   private constructor(cdp: Cdp, chrome: ChildProcess) {
@@ -292,13 +290,8 @@ export class Page {
     // A new document (Vite reloading after optimizing a dependency, say)
     // ends the old one's requests without a word.
     cdp.on("Page.frameNavigated", (p) => {
-      const frame = p.frame as {
-        id: string;
-        parentId?: string;
-        loaderId?: string;
-      };
+      const frame = p.frame as { parentId?: string; loaderId?: string };
       if (!frame.parentId) {
-        this.#topFrame = frame.id;
         this.#committed = true;
         this.#document = String(frame.loaderId);
         this.#lastChange = Date.now();
@@ -330,10 +323,6 @@ export class Page {
         error: String(p.errorText),
         canceled: p.canceled === true,
       });
-    });
-    // A #section stays in its document: nothing new to wait for.
-    cdp.on("Page.navigatedWithinDocument", (p) => {
-      if (p.frameId === this.#topFrame) this.#committed = true;
     });
     cdp.on("Runtime.exceptionThrown", (p) => {
       if (!this.#committed) return;
@@ -412,9 +401,8 @@ export class Page {
       }),
     ]);
     const { frameTree } = await page.cdp.send<{
-      frameTree: { frame: { id: string; loaderId: string } };
+      frameTree: { frame: { loaderId: string } };
     }>("Page.getFrameTree");
-    page.#topFrame = frameTree.frame.id;
     page.#document = frameTree.frame.loaderId;
     return page;
   }
@@ -469,7 +457,8 @@ export class Page {
     if (nav.errorText) throw new Error(`${url}: ${nav.errorText}`);
     if (nav.loaderId && !this.#document) this.#document = nav.loaderId;
     // No loader: a same-document navigation, which commits at once and
-    // stays in the document it left.
+    // stays in the document it left. Only this reply says so: the old
+    // document's own pushState looks the same as an event.
     if (!nav.loaderId) {
       this.#committed = true;
       this.#document ||= this.#leaving;
