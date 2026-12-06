@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -28,7 +29,7 @@ func TestEveryReadLoopFinishes(t *testing.T) {
 			if err != nil || !strings.Contains(string(src), ".Next()") {
 				return err
 			}
-			f, err := parser.ParseFile(fset, p, src, parser.SkipObjectResolution)
+			f, err := parser.ParseFile(fset, p, src, 0)
 			if err != nil {
 				return err
 			}
@@ -55,21 +56,19 @@ func TestEveryReadLoopFinishes(t *testing.T) {
 // unfinishedReads returns the variables in body assigned a query's rows
 // that are read with Next but not asked Err (see
 // TestEveryReadLoopFinishes), each at the assignment. A query's rows are
-// followed up to the next plain = to the same name.
+// followed up to the next assignment to the same variable, told apart
+// from others of the same name by the parser's scopes.
 func unfinishedReads(body *ast.BlockStmt) []*ast.Ident {
 	type assign struct {
 		name  *ast.Ident
 		query bool
-		// redeclares is a :=, which may declare a new variable in an
-		// inner block rather than replace this one.
-		redeclares bool
 	}
 	var assigns []assign
 	ast.Inspect(body, func(n ast.Node) bool {
 		if a, ok := n.(*ast.AssignStmt); ok {
 			for _, l := range a.Lhs {
-				if id, ok := l.(*ast.Ident); ok && id.Name != "_" {
-					assigns = append(assigns, assign{id, isQuery(a.Rhs[0]), a.Tok == token.DEFINE})
+				if id, ok := l.(*ast.Ident); ok && id.Obj != nil {
+					assigns = append(assigns, assign{id, isQuery(a.Rhs[0])})
 				}
 			}
 		}
@@ -80,9 +79,13 @@ func unfinishedReads(body *ast.BlockStmt) []*ast.Ident {
 		if !a.query {
 			continue
 		}
+		is := func(e ast.Expr) bool {
+			id, ok := e.(*ast.Ident)
+			return ok && id.Obj == a.name.Obj
+		}
 		end := body.End()
 		for _, later := range assigns[i+1:] {
-			if later.name.Name == a.name.Name && !later.redeclares {
+			if is(later.name) {
 				end = later.name.Pos()
 				break
 			}
@@ -94,23 +97,13 @@ func unfinishedReads(body *ast.BlockStmt) []*ast.Ident {
 			}
 			switch n := n.(type) {
 			case *ast.CallExpr:
-				switch method(n, a.name.Name) {
-				case "Next":
-					next = next || len(n.Args) == 0
-				case "Err":
-					asked = true
+				if sel, ok := n.Fun.(*ast.SelectorExpr); ok && is(sel.X) {
+					next = next || sel.Sel.Name == "Next" && len(n.Args) == 0
+					asked = asked || sel.Sel.Name == "Err"
 				}
-				for _, arg := range n.Args {
-					if id, ok := arg.(*ast.Ident); ok && id.Name == a.name.Name {
-						asked = true
-					}
-				}
+				asked = asked || slices.ContainsFunc(n.Args, is)
 			case *ast.ReturnStmt:
-				for _, r := range n.Results {
-					if id, ok := r.(*ast.Ident); ok && id.Name == a.name.Name {
-						asked = true
-					}
-				}
+				asked = asked || slices.ContainsFunc(n.Results, is)
 			}
 			return true
 		})
@@ -132,15 +125,26 @@ func isQuery(e ast.Expr) bool {
 	return ok && (sel.Sel.Name == "Query" && len(call.Args) >= 1 || sel.Sel.Name == "QueryContext" && len(call.Args) >= 2)
 }
 
-// method returns the name of the method call calls on the variable
-// name, or "".
-func method(call *ast.CallExpr, name string) string {
-	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok {
-		return ""
+func TestUnfinishedReadsFollowsTheVariable(t *testing.T) {
+	cases := map[string]struct {
+		body string
+		want int
+	}{
+		"never asked":          {"rows, _ := db.Query(q); for rows.Next() {}", 1},
+		"asked":                {"rows, _ := db.Query(q); for rows.Next() {}; return rows.Err()", 0},
+		"handed on":            {"rows, _ := db.Query(q); for rows.Next() {}; return finish(rows)", 0},
+		"inner rows assigned":  {"rows, _ := db.Query(q); for rows.Next() {}; { rows := 0; rows = 1; _ = rows }; return rows.Err()", 0},
+		"replaced by :=":       {"rows, _ := db.Query(q); for rows.Next() {}; rows, err := db.Query(q); _ = err; return rows.Err()", 1},
+		"replaced by =":        {"rows, _ := db.Query(q); for rows.Next() {}; rows, _ = db.Query(q); return rows.Err()", 1},
+		"next with a dest arg": {"rows, _ := db.Query(q); for rows.Next(dest) == nil {}", 0},
 	}
-	if id, ok := sel.X.(*ast.Ident); ok && id.Name == name {
-		return sel.Sel.Name
+	for name, c := range cases {
+		f, err := parser.ParseFile(token.NewFileSet(), "x.go", "package x\nfunc f() error {"+c.body+"}", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := unfinishedReads(f.Decls[0].(*ast.FuncDecl).Body); len(got) != c.want {
+			t.Errorf("%s: got %d unfinished reads, want %d", name, len(got), c.want)
+		}
 	}
-	return ""
 }
