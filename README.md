@@ -25,9 +25,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/NordTempo/tempoDock" alt="License"></a>
 </p>
 
-<p align="center">
-  <img src="https://dock.nordtempo.com/readme/overview.jpg" alt="The projects page: what needs you, every service in every environment, recent deploys" width="100%">
-</p>
+VIDEO_URL
 
 ## Install
 
