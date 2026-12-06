@@ -53,18 +53,11 @@ const (
 // server could read it.
 const MongoPassword = "DOCK_MONGO_PASSWORD"
 
-// mongoAuth writes the password of DOCK_DB_USER to a config file the
-// MongoDB tools read (--config), as YAML in single quotes, and sets $AT to
-// how they reach the server: as that user, of the admin database, where
-// the image's entrypoint creates its root user. dbcopy has the same.
 const mongoAuth = `umask 077
 printf "password: '%s'\n" "$(printf '%s' "$` + MongoPassword + `" | sed "s/'/''/g")" > /tmp/dock-mongo.yaml
 AT="--host=$DOCK_DB_HOST --port=$DOCK_DB_PORT --authenticationDatabase=admin --config=/tmp/dock-mongo.yaml"
 `
 
-// mongoReady waits for a new MongoDB to answer on its network. Until it
-// does, the image's entrypoint is still creating the root user, on a
-// server that listens on its loopback alone; ping needs no login.
 const mongoReady = `i=0
 until mongosh --quiet --host "$DOCK_DB_HOST" --port "$DOCK_DB_PORT" --eval 'db.runCommand({ping: 1}).ok' >/dev/null 2>&1; do
   i=$((i + 1)); [ "$i" -lt 120 ] || { echo "dock: the new database didn't accept connections in 2 minutes" >&2; exit 1; }
@@ -88,41 +81,21 @@ const (
 	// PostgresHeaderLen is the header's length in bytes, its newline
 	// included: `tail -c +22` of the stream is the roles and the dump.
 	PostgresHeaderLen = len(PostgresMagic) + 1 + len(pgLenZeros) + 1
-	// pgLenZeros is as many zeros as the header's length has digits:
-	// 1<digits> - 1<zeros> reads the length as decimal in a shell,
-	// whatever its leading zeros.
+
 	pgLenZeros = "000000000000"
-	// pgLenPattern matches the header's digits in a shell case.
+
 	pgLenPattern = "[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]"
-	// pgRolesFile holds the roles SQL in a backup or restore job; small,
-	// unlike the dump, which only ever streams.
+
 	pgRolesFile = "/tmp/dock-roles.sql"
-	// pgHeadFile holds the first PostgresHeaderLen bytes of the stream in
-	// a restore job.
+
 	pgHeadFile = "/tmp/dock-pg-head"
 )
 
-// pgRoles dumps the server's roles, without passwords, into pgRolesFile
-// before a backup, so the header can say how long they are. A failure
-// fails the job (set -e) before anything is saved.
 const pgRoles = `pg_dumpall --roles-only --no-role-passwords -l "$PGDATABASE" > ` + pgRolesFile + `
 `
 
-// pgStream is the command restic backs up the output of: the header, the
-// roles, then pg_dump, which streams. It runs under sh -c in single
-// quotes, so it holds none; each step failing fails it, and the backup.
 const pgStream = `printf "` + PostgresMagic + ` %012d\n" "$(wc -c < ` + pgRolesFile + `)" && cat ` + pgRolesFile + ` && exec pg_dump -Fc`
 
-// pgUnpack restores a Postgres snapshot's stream from its stdin, in one
-// pass. dd with bs=1 takes the header and the roles byte for byte and
-// leaves the rest in the pipe for pg_restore, which head doesn't promise
-// (busybox's reads ahead). With the header, the roles SQL runs through
-// psql without ON_ERROR_STOP, so a role that exists already (the new
-// service's owner) is skipped and the missing ones are created, without
-// passwords. The job connects as the template's owner, POSTGRES_USER of
-// the official image: a superuser, which creating roles needs. Without
-// the header the bytes read are put back in front of the stream, and it
-// restores as it always did.
 const pgUnpack = `{
   dd bs=1 count=21 of=` + pgHeadFile + ` 2>/dev/null
   H="$(tr -cd 'A-Z0-9 ' < ` + pgHeadFile + `)"
@@ -138,20 +111,11 @@ const pgUnpack = `{
 }
 `
 
-// mysqlTools picks the client and dump tools of a MySQL or MariaDB image
-// (MariaDB's are mariadb and mariadb-dump) and how they reach the server;
-// the password is MYSQL_PWD, which both read.
 const mysqlTools = `CLIENT="$(command -v mariadb || command -v mysql)"
 DUMP="$(command -v mariadb-dump || command -v mysqldump)"
 AT="-h $DOCK_DB_HOST -P $DOCK_DB_PORT -u root"
 `
 
-// mysqlNames makes the script's arguments ("$@") the database names in
-// $DBS, one a line as the client prints them. The names are the
-// tenant's: each stays one argument whatever it holds (spaces aren't
-// split, nothing is matched against files), so no part of a name is read
-// as an option of the dump tool, and a name that starts with a dash,
-// which the tool would read as one, stops the job. dbcopy has the same.
 const mysqlNames = `set -f
 IFS='
 '
@@ -297,8 +261,6 @@ type Source struct {
 // (or with "doesn't exist" for a new one); only that probe has a
 // deadline, the work after it runs as long as its data takes.
 const (
-	// reachTimeout is how long, in seconds, the first read of a
-	// repository may take.
 	reachTimeout = "60"
 	// UnreachableExit is a job's exit code when a repository didn't
 	// answer within reachTimeout; its last output line says which. The
@@ -307,25 +269,6 @@ const (
 	unreachableExit = "75"
 )
 
-// shell sets up a job's shell (pipefail where it has it) and its two
-// functions. $R is restic with the repository's options
-// (DOCK_RESTIC_OPTS: the bucket addressing), unquoted on use so they
-// split into arguments.
-//
-// reach REPOSITORY PASSWORD checks the repository answers, leaving
-// restic's exit code of reading its config in $rc (0: it exists), and
-// fails the job with UnreachableExit when the probe is cut off: timeout's
-// 124, or the killed restic's 137 where busybox's timeout execs it in
-// place.
-//
-// unstale REPOSITORY PASSWORD removes the stale locks of a repository
-// that exists: those of a restic that ended without releasing them (a
-// job container removed while it ran, as RunJob does when its caller
-// gives up), which restic never ignores, so one left behind fails every
-// exclusive lock (check, prune) until removed. restic's unlock removes
-// only a lock nothing refreshed for 30 minutes (or of a dead process on
-// the same host), so a live job's lock stays. A failure is logged, not
-// fatal: the job's own lock then says what holds it.
 const shell = `set -eu
 if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
 R="` + BinDir + `/restic ${DOCK_RESTIC_OPTS:-}"
@@ -345,23 +288,13 @@ unstale() {
 }
 `
 
-// prelude starts every job that works on its repository: the shell,
-// then reach and unstale on the job's repository.
 const prelude = shell + `reach "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD"
 unstale "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD"
 `
 
-// initRepo creates the repository if its config couldn't be read (the
-// prelude's $rc). A wrong password then fails init with restic's own
-// message.
 const initRepo = `[ "$rc" = 0 ] || $R init >/dev/null
 `
 
-// retention prunes the service's snapshots and lists what is left, after
-// SnapshotsMarker: the scheduled ones (DOCK_TAG) by the daily, weekly and
-// monthly rule, and a service's manual ones (DOCK_MANUAL_TAG, when set)
-// down to the last KeepManual. Failing to prune doesn't fail the backup:
-// the snapshot is already written.
 const retention = `if ! $R forget --quiet --retry-lock ` + RetryLock + ` --tag "$DOCK_TAG" --group-by tags --keep-daily "$DOCK_KEEP_DAILY" --keep-weekly "$DOCK_KEEP_WEEKLY" --keep-monthly "$DOCK_KEEP_MONTHLY" --prune >/dev/null; then
   echo "dock: retention (forget --prune) failed; older snapshots are kept" >&2
 fi
@@ -374,14 +307,11 @@ echo ` + SnapshotsMarker + `
 $R snapshots --json --retry-lock ` + RetryLock + ` --tag "$DOCK_TAG" ${DOCK_MANUAL_TAG:+--tag "$DOCK_MANUAL_TAG"} || true
 `
 
-// keepManual is KeepManual for the script, spelt out to stay a constant.
 const keepManual = "5"
 
 // SnapshotsMarker precedes the snapshot list in a backup's output.
 const SnapshotsMarker = "dock-snapshots:"
 
-// backupFlags are the flags of every backup. A manual backup of a service
-// is tagged DOCK_SNAPSHOT_TAG (ManualTag) instead of DOCK_TAG.
 const backupFlags = `--json --quiet --retry-lock ` + RetryLock + ` --host ` + Host + ` --tag "${DOCK_SNAPSHOT_TAG:-$DOCK_TAG}"`
 
 // BackupScript is the job script for src: dump with the database's own
@@ -392,32 +322,24 @@ func BackupScript(kind apitypes.BackupKind) (string, error) {
 	var run string
 	switch kind {
 	case apitypes.BackupPostgres:
-		// --stdin-from-command fails the backup when its command fails:
-		// pgStream exits non-zero if the roles or pg_dump do.
+
 		run = pgRoles + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(PostgresFile, "/") + ` --stdin-from-command -- sh -c '` + pgStream + `' sh
 rm -f ` + pgRolesFile + `
 `
 	case apitypes.BackupRedis:
-		// redis-cli --rdb fetches a consistent snapshot over the
-		// replication protocol. It goes to a file first: written to a
-		// pipe, it keeps a trailing EOF marker Redis can't load.
+
 		run = `redis-cli -h "$DOCK_DB_HOST" -p "$DOCK_DB_PORT" --rdb /tmp/dock.rdb >/dev/null
 $R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(RedisFile, "/") + ` --stdin-from-command -- cat /tmp/dock.rdb
 rm -f /tmp/dock.rdb
 `
 	case apitypes.BackupMySQL:
-		// Every database but the server's own: a restore goes into a new
-		// server with its own users and root password, which a dump of
-		// the mysql schema would overwrite.
+
 		run = mysqlTools + `DBS="$($CLIENT $AT -N -e 'SHOW DATABASES' | grep -Ev '^(information_schema|performance_schema|mysql|sys)$')"
 [ -n "$DBS" ] || { echo "dock: the server has no databases to back up" >&2; exit 1; }
 ` + mysqlNames + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(MySQLFile, "/") + ` --stdin-from-command -- $DUMP $AT --single-transaction --routines --triggers --events --databases "$@"
 `
 	case apitypes.BackupMongoDB:
-		// Every database, as one archive stream. A standalone server has
-		// no oplog, so the dump isn't one moment in time: writes while it
-		// runs can leave it inconsistent, within a collection too (ADR
-		// 0110).
+
 		run = mongoAuth + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(MongoFile, "/") + ` --stdin-from-command -- mongodump $AT --username="$DOCK_DB_USER" --archive --quiet
 rm -f /tmp/dock-mongo.yaml
 `
@@ -477,9 +399,6 @@ func BackupEnv(src Source, repo Repo, ret Retention, manual bool) map[string]str
 	return env
 }
 
-// dbEnv is how a job reaches the database: libpq's PG* variables for
-// pg_dump and pg_restore, REDISCLI_AUTH for redis-cli, MYSQL_PWD for the
-// MySQL and MariaDB tools, MongoPassword for the MongoDB tools.
 func dbEnv(src Source) map[string]string {
 	switch src.Kind {
 	case apitypes.BackupPostgres:
@@ -575,7 +494,6 @@ type Result struct {
 	Kept []string
 }
 
-// summary is restic's backup summary message (--json).
 type summary struct {
 	MessageType string `json:"message_type"`
 	SnapshotID  string `json:"snapshot_id"`
@@ -661,11 +579,6 @@ func NextDue(hour int, since, now time.Time, loc *time.Location) time.Time {
 // MoveMarker precedes a snapshot listing in a move job's output.
 const MoveMarker = "dock-move-snapshots:"
 
-// listSnapshots prints a repository's snapshots after MoveMarker as one
-// "original" (when the snapshot is a copy) and "id" token each, in that
-// order: restic's JSON lists original before id, and nothing else in it
-// has those keys. Kept this small, thousands of snapshots fit in a job's
-// output (node.MaxJobOutput), which the full JSON doesn't.
 const listSnapshots = `echo ` + MoveMarker + `
 $R snapshots --json --retry-lock ` + RetryLock + ` | grep -oE '"(original|id)":"[0-9a-f]{64}"' || true
 `

@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// maxSkew is how far a signed request's time may be from ours, as S3
-// allows.
 const maxSkew = 15 * time.Minute
 
 // Verify checks req's AWS Signature Version 4 header signature against
@@ -36,7 +34,7 @@ func Verify(req *http.Request, accessKeyID, secret string, now time.Time) (paylo
 			sig = v
 		}
 	}
-	// Credential is <key ID>/<day>/<region>/s3/aws4_request.
+
 	parts := strings.Split(cred, "/")
 	if len(parts) != 5 || parts[3] != "s3" || parts[4] != "aws4_request" || sig == "" || signed == "" {
 		return "", errors.New("s3: malformed authorization header")
@@ -82,8 +80,6 @@ func Verify(req *http.Request, accessKeyID, secret string, now time.Time) (paylo
 	return payload, nil
 }
 
-// canonicalValue is a header's value as SigV4 signs it: values joined
-// with commas, trimmed, runs of spaces collapsed.
 func canonicalValue(vs []string) string {
 	out := make([]string, len(vs))
 	for i, v := range vs {

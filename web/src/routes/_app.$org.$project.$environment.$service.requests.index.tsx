@@ -46,7 +46,6 @@ function TrafficTab() {
   const range = Route.useSearch().range ?? trafficRange.get();
   const navigate = Route.useNavigate();
   const { domains } = useService(ref);
-  // Traffic events append each new minute to the 24h view (data/live.ts).
   const { data: traffic, dataUpdatedAt } = useSuspenseQuery(
     queries.serviceTraffic(ref, range),
   );

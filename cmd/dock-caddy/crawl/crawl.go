@@ -45,7 +45,6 @@ type Handler struct {
 	// per bot among the routes without one.
 	Key string `json:"key,omitempty"`
 
-	// now is the clock, time.Now unless a test sets it.
 	now func() time.Time
 }
 
@@ -57,7 +56,6 @@ type Bot struct {
 	Action string `json:"action"`
 }
 
-// The actions, as internal/analytics/bots names them.
 const (
 	allow = "allow"
 	slow  = "slow"
@@ -112,7 +110,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyht
 	return respond(w, http.StatusForbidden, "This site doesn't serve "+b.Name+". Its /robots.txt says what it allows.\n")
 }
 
-// match is the bot whose token ua contains first, or nil.
 func (h *Handler) match(ua string) *Bot {
 	if ua == "" || len(h.Bots) == 0 {
 		return nil
@@ -126,8 +123,6 @@ func (h *Handler) match(ua string) *Bot {
 	return nil
 }
 
-// logField adds crawl=action to the request's access log line, as
-// log_append does.
 func logField(r *http.Request, action string) {
 	if extra, ok := r.Context().Value(caddyhttp.ExtraLogFieldsCtxKey).(*caddyhttp.ExtraLogFields); ok {
 		extra.Add(zap.String("crawl", action))
@@ -142,9 +137,6 @@ func respond(w http.ResponseWriter, status int, body string) error {
 	return err
 }
 
-// minutes counts slowed bots' requests in the current minute, by route
-// key and bot, for every handler: kept across config reloads, and
-// started over each minute, so it holds at most the keys one minute saw.
 var minutes = &window{}
 
 type window struct {
@@ -153,10 +145,6 @@ type window struct {
 	counts map[string]int
 }
 
-// take counts a request for key now and reports whether it is within
-// limit this minute; if not, how many seconds are left of it. The clock
-// is read under the lock, so the minute only moves forward: a request
-// can't start an earlier minute over and drop a later one's counts.
 func (m *window) take(key string, limit int, clock func() time.Time) (wait int, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

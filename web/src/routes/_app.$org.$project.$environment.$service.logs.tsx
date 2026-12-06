@@ -11,25 +11,16 @@ type LogSearch = {
   build?: boolean;
   level?: "warn" | "error";
   q?: string;
-  /** Present (false) only when following is off. */
   follow?: boolean;
-  /** Backlog lines, when not the default 500; 0 for all. */
   tail?: number;
   since?: string;
-  /** A range picked on the chart, in ms; both or neither. */
   from?: number;
   to?: number;
 };
 
-/** A time a Date can hold, in ms (ECMAScript's ±8.64e15). */
 const isTime = (ms: unknown): ms is number =>
   typeof ms === "number" && Number.isFinite(ms) && Math.abs(ms) <= 8.64e15;
 
-/**
- * A chart range from the address, when both ends are times and in order.
- * Both keys always: a route's search is its validateSearch's result laid
- * over the raw parameters, so one left out keeps its raw value.
- */
 function rangeOf({ from, to }: Record<string, unknown>) {
   return isTime(from) && isTime(to) && from < to
     ? { from, to }
@@ -86,7 +77,6 @@ function LogsTab() {
         : null,
   };
 
-  // The same view from a terminal.
   const cli = [
     "dock logs",
     filter.build && "--build",
@@ -100,7 +90,6 @@ function LogsTab() {
 
   return (
     <LogsPane
-      // A fresh stream per deploy step: the container may not exist yet.
       key={`${deploying?.number}:${deploying?.status}`}
       serviceRef={ref}
       filter={filter}
@@ -118,7 +107,6 @@ function LogsTab() {
             to: next.range?.[1],
           },
           replace: true,
-          // The window scrolls the log: a filter change keeps its place.
           resetScroll: false,
         })
       }

@@ -20,11 +20,8 @@ import (
 // "replay/". The old store streams a Snapshot, the new one Receives it
 // next to its own database and the next Open puts it in place.
 
-// snapshotDB is the database's name in a snapshot.
 const snapshotDB = "analytics.duckdb"
 
-// snapshotFile is a file a snapshot carries: its name in the stream and
-// its path and size on disk.
 type snapshotFile struct {
 	name, path string
 	size       int64
@@ -39,9 +36,7 @@ func (s *Store) Snapshot(ctx context.Context, start func(size, events int64), w 
 	if s.path == "" {
 		return errors.New("an in-memory store has no file to copy")
 	}
-	// The gate before writeMu, as Write takes them; the gate only for the
-	// checkpoint, so a trim waiting for it doesn't hold queries up for
-	// the whole copy.
+
 	s.gate.RLock()
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -60,8 +55,7 @@ func (s *Store) Snapshot(ctx context.Context, start func(size, events int64), w 
 	if err != nil {
 		return err
 	}
-	// The stream's size up front: each file a 512-byte header and its
-	// data padded to 512, then two empty blocks.
+
 	size := int64(1024)
 	for _, f := range files {
 		size += 512 + (f.size+511)/512*512
@@ -76,8 +70,6 @@ func (s *Store) Snapshot(ctx context.Context, start func(size, events int64), w 
 	return tw.Close()
 }
 
-// snapshotFiles lists what a snapshot carries: the database, then every
-// replay file.
 func (s *Store) snapshotFiles() ([]snapshotFile, error) {
 	st, err := os.Stat(s.path)
 	if err != nil {
@@ -106,7 +98,6 @@ func (s *Store) snapshotFiles() ([]snapshotFile, error) {
 	return files, err
 }
 
-// copyInto writes one file into a snapshot.
 func copyInto(tw *tar.Writer, f snapshotFile) error {
 	if len(f.name) > 100 {
 		return fmt.Errorf("%s: a snapshot's names are at most 100 bytes", f.name)
@@ -129,8 +120,6 @@ type Received struct {
 	SHA256 string
 }
 
-// pending is where a received database waits for the next Open, and
-// pendingReplay its replay files.
 func pending(path string) string       { return path + ".restore" }
 func pendingReplay(path string) string { return filepath.Join(filepath.Dir(path), "replay.restore") }
 
@@ -169,7 +158,7 @@ func Receive(path string, r io.Reader) (Received, error) {
 			return Received{}, fmt.Errorf("write the received %s: %w", hdr.Name, err)
 		}
 	}
-	// The tar ends before its padding blocks; hash them too.
+
 	if _, err := io.Copy(io.Discard, counted); err != nil {
 		return Received{}, err
 	}
@@ -188,7 +177,6 @@ func Receive(path string, r io.Reader) (Received, error) {
 	return Received{Bytes: counted.n, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
 }
 
-// writeFile writes r to dst, creating its directory, and syncs it.
 func writeFile(dst string, r io.Reader) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
@@ -207,7 +195,6 @@ func writeFile(dst string, r io.Reader) error {
 	return err
 }
 
-// countingReader counts what it reads.
 type countingReader struct {
 	r io.Reader
 	n int64
@@ -219,10 +206,6 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// applyReceived puts a received database in place of path's, with its
-// write-ahead log gone (the snapshot was checkpointed), and its replay
-// files in place of the replay directory. Open calls it before DuckDB
-// opens the file.
 func applyReceived(path string) error {
 	if _, err := os.Stat(pending(path)); errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -242,6 +225,6 @@ func applyReceived(path string) error {
 	if err := os.Rename(pending(path), path); err != nil {
 		return fmt.Errorf("put the received database in place: %w", err)
 	}
-	// The spill directory belongs to the old file's queries.
+
 	return os.RemoveAll(filepath.Clean(path + ".tmp"))
 }

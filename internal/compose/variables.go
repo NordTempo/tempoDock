@@ -184,9 +184,7 @@ func (c *converter) templateVariables(s *svc) {
 			delete(s.vars, "MONGO_INITDB_ROOT_PASSWORD")
 			c.warn(s, "MONGO_INITDB_ROOT_PASSWORD", "The mongodb template generates its own password, so this value isn't used. Other services' variables that held it now reference %s, unless another service had the same one.", ref(s.name, "MONGO_INITDB_ROOT_PASSWORD"))
 		}
-		// MONGODB_URI holds the user as it is, unescaped: keep one only
-		// when it is known now and safe in a URL as written (MongoDB wants
-		// $ : / ? # [ ] @ and % escaped).
+
 		if _, set := s.vars["MONGO_INITDB_ROOT_USERNAME"]; set {
 			switch v, ok := get("MONGO_INITDB_ROOT_USERNAME"); {
 			case ok && v == "root":
@@ -274,7 +272,7 @@ func (c *converter) rewrite(key string, v *variable) (string, string) {
 	mentions := func(words ...string) bool {
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(upper, w) })
 	}
-	// MONGODB_PASSWORD says DB too: Mongo and Redis keys are theirs.
+
 	if mentions("DB", "PG", "POSTGRES", "DATABASE") && !mentions("MONGO", "REDIS") {
 		field := ""
 		switch {
@@ -325,8 +323,7 @@ func (c *converter) rewrite(key string, v *variable) (string, string) {
 			return r, fmt.Sprintf("matches %s's password in the Compose file, so it now references %s.", match[0].compose, r)
 		}
 		if len(match) > 1 {
-			// Kept as written, which no generated password matches: say
-			// which references to choose from.
+
 			refs := make([]string, len(match))
 			for i, t := range match {
 				refs[i] = ref(t.name, templatePasswords[t.out.Template].field)
@@ -372,8 +369,7 @@ func (c *converter) rewriteURL(value string, u urlParts) (string, string) {
 		r := ref(t.name, "REDIS_URL") + u.rest
 		return r, fmt.Sprintf("points at %s, so it now uses the redis template's REDIS_URL: %s.", t.compose, r)
 	case t.out.Template == apitypes.TemplateMongoDB && u.scheme == "mongodb":
-		// The app's database and other options stay; the root user is
-		// in admin, whatever authSource the old user had.
+
 		path, query, _ := strings.Cut(u.rest, "?")
 		opts := []string{}
 		for o := range strings.SplitSeq(query, "&") {

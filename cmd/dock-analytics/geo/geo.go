@@ -44,28 +44,24 @@ const (
 	ASNDownloadURL = "https://download.db-ip.com/free/dbip-asn-lite-%04d-%02d.mmdb.gz"
 )
 
-// maxDownload caps a download (the city database is about 130 MB).
 const maxDownload = 1 << 30
 
 // DB is the current databases; it is safe for concurrent use and may have
 // none yet.
 type DB struct {
 	dir string
-	// updating serializes Update, so two downloads don't race.
+
 	updating sync.Mutex
 
 	mu        sync.RWMutex
 	city, asn dataset
 }
 
-// dataset is one of the databases: where it comes from, and the one
-// there is.
 type dataset struct {
-	// url is DownloadURL or ASNDownloadURL; tests change it.
 	url             string
 	file, monthFile string
 	reader          *maxminddb.Reader
-	// month is the database's month, "2026-10"; "" for none.
+
 	month string
 }
 
@@ -99,7 +95,6 @@ func (db *DB) Month() string {
 	return db.city.month
 }
 
-// record is the part of a city record the store keeps.
 type record struct {
 	Country struct {
 		ISOCode string `maxminddb:"iso_code"`
@@ -116,7 +111,6 @@ type record struct {
 	} `maxminddb:"location"`
 }
 
-// asnRecord is the part of an ASN record the store reads.
 type asnRecord struct {
 	ASN uint32 `maxminddb:"autonomous_system_number"`
 }
@@ -167,8 +161,7 @@ func (db *DB) Cities(ctx context.Context, want map[store.City]bool) (map[store.C
 		countries[c.Country] = true
 	}
 	found := map[store.City][2]float64{}
-	// Many networks share a record: each is read once. Records are inside
-	// the file, so a bit per byte of it covers their offsets (16 MB).
+
 	st, err := os.Stat(filepath.Join(db.dir, db.city.file))
 	if err != nil {
 		return nil, err
@@ -182,8 +175,7 @@ func (db *DB) Cities(ctx context.Context, want map[store.City]bool) (map[store.C
 		if n++; n%65536 == 0 && ctx.Err() != nil {
 			return found, ctx.Err()
 		}
-		// An offset past the bitmap (the file at the path was replaced
-		// since this reader opened it) is read, just not deduplicated.
+
 		off := res.Offset()
 		if w := off / 64; w < uintptr(len(seen)) {
 			if seen[w]&(1<<(off%64)) != 0 {
@@ -231,7 +223,6 @@ func (db *DB) Update(ctx context.Context, t time.Time) (string, error) {
 	return db.Month(), errors.Join(cityErr, asnErr)
 }
 
-// update brings one database to t's month, or the month before.
 func (db *DB) update(ctx context.Context, d *dataset, t time.Time) error {
 	db.mu.RLock()
 	have := d.month
@@ -243,7 +234,7 @@ func (db *DB) update(ctx context.Context, d *dataset, t time.Time) error {
 	for _, m := range []time.Time{t.UTC(), t.UTC().AddDate(0, -1, 0)} {
 		month := m.Format("2006-01")
 		if month == have {
-			return nil // last month's is what there is
+			return nil
 		}
 		err := db.download(ctx, d, fmt.Sprintf(d.url, m.Year(), int(m.Month())), month)
 		if err == nil {
@@ -254,8 +245,6 @@ func (db *DB) update(ctx context.Context, d *dataset, t time.Time) error {
 	return errors.Join(errs...)
 }
 
-// download fetches url into the directory as month's database and swaps
-// it in once it opens.
 func (db *DB) download(ctx context.Context, d *dataset, url, month string) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
@@ -287,8 +276,7 @@ func (db *DB) download(ctx context.Context, d *dataset, url, month string) error
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	// The reader maps the file, so it stays valid across the rename; the
-	// old one keeps its own file until it is closed after the swap.
+
 	r, err := maxminddb.Open(tmp.Name())
 	if err != nil {
 		return fmt.Errorf("the download from %s isn't a database: %w", url, err)

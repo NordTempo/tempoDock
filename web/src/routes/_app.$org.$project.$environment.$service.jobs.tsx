@@ -28,7 +28,6 @@ function JobsTab() {
   const ref = servicePath(Route.useParams());
   const jobs = useSuspenseQuery(jobQueries.list(ref)).data;
   const hash = useLocation({ select: (l) => l.hash });
-  // Arriving at #run (the header menu's Run a command): the box has focus.
   useLinkedTarget(hash === "run" ? hash : undefined, () =>
     document
       .querySelector<HTMLElement>("#run input, #run textarea")
@@ -36,7 +35,6 @@ function JobsTab() {
   );
   return (
     <>
-      {/* Headings keep their own margin; the gap is between what's under them. */}
       <section id="run" aria-labelledby="run-head">
         <SectionHead id="run-head">Run a command</SectionHead>
         <div className="flex flex-col gap-3">

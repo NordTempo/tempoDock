@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	_ "modernc.org/sqlite" // the comparison engine, Dock's own SQLite
+	_ "modernc.org/sqlite"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 )
@@ -71,8 +71,7 @@ language TEXT, props TEXT, entry INTEGER, engaged INTEGER, grew_ms INTEGER)`,
 		if err := rows.Scan(ptrs...); err != nil {
 			return n, err
 		}
-		// SQLite's INTEGER is signed: visitor and session IDs go in as
-		// their bit patterns.
+
 		for i, v := range vals {
 			if u, ok := v.(uint64); ok {
 				vals[i] = int64(u)
@@ -103,8 +102,6 @@ language TEXT, props TEXT, entry INTEGER, engaged INTEGER, grew_ms INTEGER)`,
 	return n, err
 }
 
-// sqliteExpr is each dimension's column in SQLite, and the kind it is
-// about.
 var sqliteExpr = map[analytics.Dimension]struct {
 	expr string
 	kind int
@@ -115,7 +112,6 @@ var sqliteExpr = map[analytics.Dimension]struct {
 	analytics.DimService: {"CAST(service_id AS TEXT)", 0},
 }
 
-// where is SQLite's WHERE clause for q.
 func (s *SQLite) where(q analytics.Query) (string, []any) {
 	args := []any{q.Site, q.From, q.To}
 	w := "site_id = +? AND ts >= ? AND ts < ?"

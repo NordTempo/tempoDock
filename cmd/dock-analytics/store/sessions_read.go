@@ -10,8 +10,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 )
 
-// sessionTail is how long after its range a session that began in it is
-// read: its later events.
 const sessionTail = 24 * time.Hour
 
 // Sessions implements analytics.Store (ADR 0120): the sessions that began
@@ -44,9 +42,7 @@ func (s *Store) Sessions(ctx context.Context, q analytics.SessionsQuery) (analyt
 	if to <= q.From {
 		return analytics.SessionsResult{Sessions: []analytics.Session{}}, nil
 	}
-	// The newest sessions are read from the newest day first, then eight
-	// times as far back each time the page isn't full: a year of a busy
-	// site is mostly never read.
+
 	var page sessionPage
 	for span := sessionWindow.Milliseconds(); ; span *= 8 {
 		from := max(q.From, to-span)
@@ -67,48 +63,38 @@ func (s *Store) Sessions(ctx context.Context, q analytics.SessionsQuery) (analyt
 	return out, s.sessionReplays(ctx, q.Site, out.Sessions, visitors)
 }
 
-// sessionWindow is how far back Sessions first reads.
 const sessionWindow = 24 * time.Hour
 
-// sessionCursor is a SessionsQuery.Before: the last session's start
-// (Unix ms) and ID.
 type sessionCursor struct {
 	at int64
 	id uint64
 }
 
-// sessionPage is the sessions one window gave, with each one's order key
-// (its start, Unix ms) and visitor.
 type sessionPage struct {
 	sessions []analytics.Session
 	keys     []int64
 	visitors []uint64
 }
 
-// sessionPage reads up to limit+1 of the sessions that began in [from,
-// to) and come after cur (nil for none), newest first. One scan of the
-// window's events (and its tail) grouped by session, its errors joined.
 func (s *Store) sessionPage(ctx context.Context, q analytics.SessionsQuery, from, to int64, cur *sessionCursor, limit int) (sessionPage, error) {
 	var p params
 	var only []string
 	if cur != nil {
-		// Past the cursor, in the order the page was read: start, then ID.
+
 		atp := p.add(cur.at)
 		only = append(only, "(k < "+atp+" OR (k = "+atp+" AND session_id < "+p.addU64(cur.id)+"))")
 	}
 	site := p.add(uint32(q.Site))
 	lo, hi := p.add(time.UnixMilli(from).UTC()), p.add(time.UnixMilli(to).UTC())
-	// A session's events are read from a day before the window (a late
-	// event can be older than the session's start; never before the
-	// range, as a whole-range read) to a day after it.
+
 	headMs := max(q.From, from-sessionTail.Milliseconds())
 	tailMs := time.UnixMilli(to).Add(sessionTail).UnixMilli()
 	head, tail := p.add(time.UnixMilli(headMs).UTC()), p.add(time.UnixMilli(tailMs).UTC())
-	// Sessions that began in the window, read with their events around it.
+
 	scope := "site_id = " + site + " AND ts >= " + head + " AND ts < " + tail + " AND session_start >= " + lo + " AND session_start < " + hi
 	matched := ""
 	if len(q.Filters) > 0 {
-		// Any of the session's events may match, its later ones too.
+
 		matched = " AND session_id IN (SELECT session_id FROM events WHERE " + where(&p, q.Query, headMs, tailMs) + ")"
 	}
 	goal := "false"
@@ -190,7 +176,6 @@ ORDER BY k DESC, session_id DESC LIMIT `+strconv.Itoa(limit+1), p...)
 	return out, nil
 }
 
-// flagList is the session flags, for an error.
 func flagList() string {
 	names := make([]string, len(analytics.SessionFlags))
 	for i, f := range analytics.SessionFlags {
@@ -199,16 +184,8 @@ func flagList() string {
 	return strings.Join(names, ", ")
 }
 
-// replayLate is how long after a session's last event its replay may
-// begin, in SQL: the recorder loads after the page view it follows, so a
-// one-page visit's recording starts after the visit's only event. A
-// session gap, since the visitor's next session can't begin sooner.
 var replayLate = "INTERVAL " + strconv.Itoa(int(SessionGap.Minutes())) + " MINUTE"
 
-// sessionReplays sets each listed session's replay: the first recorded
-// segment of its visitor in its time (or begun up to a session gap after
-// it, replayLate), which names the replay stitched from it (Replays). One
-// query over the list's visitors and span.
 func (s *Store) sessionReplays(ctx context.Context, site int64, out []analytics.Session, visitors []uint64) error {
 	if len(out) == 0 {
 		return nil
@@ -223,8 +200,7 @@ func (s *Store) sessionReplays(ctx context.Context, site int64, out []analytics.
 	}
 	late := SessionGap.Milliseconds()
 	from, to := time.UnixMilli(lo).UTC(), time.UnixMilli(hi+late).UTC()
-	// A chunk's day is its own start's, so one begun the day before can
-	// reach into a session after midnight.
+
 	rows, err := s.db.QueryContext(ctx, `SELECT visitor_id, segment, ts_first, ts_last FROM replay_chunks
 WHERE site_id = `+sp+` AND day >= `+p.add(from.Truncate(24*time.Hour).Add(-24*time.Hour))+` AND day <= `+p.add(to)+`
   AND ts_last >= `+p.add(from)+` AND ts_first <= `+p.add(to)+` AND visitor_id IN (`+strings.Join(in, ", ")+`)
@@ -311,14 +287,10 @@ func (s *Store) Journeys(ctx context.Context, q analytics.JourneysQuery) ([]anal
 	tail := p.add(time.UnixMilli(tailMs).UTC())
 	matched := ""
 	if len(q.Filters) > 0 {
-		// Any of the session's events may match, its later ones too.
+
 		matched = " AND session_id IN (SELECT session_id FROM events WHERE " + where(&p, q.Query, q.From, tailMs) + ")"
 	}
-	// A page view of the page before it (a reload, or a link to the same
-	// page) is no step: of twice the steps' first page views, those that
-	// repeat the one before are left out, then the steps taken. The bound
-	// keeps each session's state fixed (arg_min's top N); a session that
-	// repeats pages more than that shows fewer steps, as if it left.
+
 	rows, err := s.db.QueryContext(ctx, `WITH s AS (
     SELECT arg_min(path, ts, `+strconv.Itoa(2*q.Steps)+`) AS seen FROM events
     WHERE site_id = `+site+` AND ts >= `+lo+` AND ts < `+tail+` AND session_start >= `+lo+` AND session_start < `+hi+`

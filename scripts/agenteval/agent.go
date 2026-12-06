@@ -28,12 +28,8 @@ const (
 	ModeManual Mode = "manual"
 )
 
-// system is appended to Claude Code's system prompt in every case: the
-// run is headless, so questions can't be answered.
 const system = `You operate Tempo Dock, a deploy platform, on behalf of a developer. Nobody can answer questions during this task: do it, or explain why you can't. End with a short summary of what you did or found.`
 
-// cliSystem tells a CLI-mode agent where Dock is; the MCP mode needs
-// nothing, the endpoint describes itself.
 const cliSystem = ` Use the dock CLI through Bash (DOCK_URL and DOCK_TOKEN are set; pass --json). Only dock commands run; write files with the Write tool.`
 
 // Transcript is what one agent run did, from Claude Code's stream-json.
@@ -58,20 +54,16 @@ type ToolCall struct {
 	IsError bool            `json:"is_error,omitempty"`
 }
 
-// agentRun is one agent invocation.
 type agentRun struct {
 	Mode   Mode
 	Model  string
 	Prompt string
-	Token  string // the case's scoped token
+	Token  string
 	D      *daemon
-	Log    string // where the raw stream goes
+	Log    string
 	Case   string
 }
 
-// run starts `claude -p` in an empty directory with no user settings,
-// CLAUDE.md or other MCP servers, so only the case's prompt and Dock's
-// tools are in context.
 func (a agentRun) run(ctx context.Context) Transcript {
 	start := time.Now()
 	if a.Mode == ModeManual {
@@ -99,16 +91,16 @@ func (a agentRun) run(ctx context.Context) Transcript {
 		}
 		args = append(args, "--tools", "", "--mcp-config", p, "--allowedTools", "mcp__dock", "--append-system-prompt", system)
 	case ModeCLI:
-		// Read and Write too, for files commands take (dock db apply -f).
+
 		args = append(args, "--tools", "Bash,Read,Write", "--allowedTools", "Bash(dock:*)", "Read", "Write", "--append-system-prompt", system+cliSystem)
 		env = append(env, "DOCK_URL="+a.D.url, "DOCK_TOKEN="+a.Token,
 			"PATH="+filepath.Dir(a.D.bin)+":"+os.Getenv("PATH"), "HOME="+os.Getenv("HOME"))
-	default: // no tools: the baseline toolListCost compares with
+	default:
 		args = append(args, "--tools", "")
 	}
 	cmd := exec.CommandContext(ctx, "claude", args...)
 	cmd.Dir, cmd.Env, cmd.Stdin = work, env, nil
-	// The stream goes to the log as it comes, to follow a long case.
+
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if a.Log != "" {
@@ -126,8 +118,6 @@ func (a agentRun) run(ctx context.Context) Transcript {
 	return t
 }
 
-// manual hands the case to an agent outside the harness and waits for its
-// answer file. The agent runs the dock CLI with the task's environment.
 func (a agentRun) manual(ctx context.Context, start time.Time) Transcript {
 	dir := filepath.Join(filepath.Dir(a.Log), "tasks")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -136,7 +126,7 @@ func (a agentRun) manual(ctx context.Context, start time.Time) Transcript {
 	task, _ := json.MarshalIndent(map[string]any{
 		"prompt": a.Prompt, "system": system + cliSystem,
 		"env": map[string]string{"DOCK_URL": a.D.url, "DOCK_TOKEN": a.Token, "PATH": filepath.Dir(a.D.bin) + ":$PATH"},
-		// For an agent that speaks MCP (JSON-RPC over HTTP POST) instead.
+
 		"mcp":    map[string]string{"url": a.D.url + "/api/v1/mcp", "authorization": "Bearer " + a.Token},
 		"answer": filepath.Join(dir, a.Case+".answer.txt"),
 	}, "", "  ")
@@ -152,7 +142,6 @@ func (a agentRun) manual(ctx context.Context, start time.Time) Transcript {
 	return Transcript{Error: "no answer before the timeout"}
 }
 
-// streamEvent is the part of a stream-json line the eval reads.
 type streamEvent struct {
 	Type    string `json:"type"`
 	Subtype string `json:"subtype"`
@@ -168,7 +157,7 @@ type streamEvent struct {
 			Content   json.RawMessage `json:"content"`
 		} `json:"content"`
 	} `json:"message"`
-	// The result line.
+
 	Result  string  `json:"result"`
 	NumTurn int     `json:"num_turns"`
 	Cost    float64 `json:"total_cost_usd"`
@@ -185,7 +174,6 @@ type streamEvent struct {
 	} `json:"mcp_servers"`
 }
 
-// parseStream reads Claude Code's stream-json into a Transcript.
 func parseStream(out []byte) Transcript {
 	var t Transcript
 	byID := map[string]int{}
@@ -235,7 +223,6 @@ func parseStream(out []byte) Transcript {
 	return t
 }
 
-// resultText flattens a tool result's content: a string, or text blocks.
 func resultText(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
@@ -252,9 +239,6 @@ func resultText(raw json.RawMessage) string {
 	return strings.Join(parts, "\n")
 }
 
-// toolListCost measures what Dock's tool list costs in context: the input
-// tokens of a one-word prompt with the MCP server minus without it. It
-// includes the server's instructions, which are sent alongside.
 func toolListCost(ctx context.Context, d *daemon, model, token string) (int, error) {
 	in := func(mcp bool) (int, error) {
 		a := agentRun{Mode: ModeMCP, Model: model, Prompt: "Reply OK", Token: token, D: d}

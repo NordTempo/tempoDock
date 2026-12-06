@@ -147,7 +147,6 @@ func RunBase(ctx context.Context, pgdata string, w io.Writer) (Base, error) {
 	return b, tw.Close()
 }
 
-// session is one psql session, fed statements on standard input.
 type session struct {
 	cmd    *exec.Cmd
 	in     io.WriteCloser
@@ -155,7 +154,6 @@ type session struct {
 	stderr *strings.Builder
 }
 
-// endMark ends each answer.
 const endMark = "DOCK-END"
 
 func startSession(ctx context.Context) (*session, error) {
@@ -176,7 +174,6 @@ func startSession(ctx context.Context) (*session, error) {
 	return &session{cmd: cmd, in: in, out: bufio.NewReader(out), stderr: &stderr}, nil
 }
 
-// query runs one statement and returns its one line of output.
 func (s *session) query(sql string) (string, error) {
 	if _, err := io.WriteString(s.in, sql+"\n\\echo "+endMark+"\n"); err != nil {
 		return "", s.failed(err)
@@ -201,7 +198,6 @@ func (s *session) query(sql string) (string, error) {
 	return lines[0], nil
 }
 
-// failed is the error of a session that ended: what psql printed.
 func (s *session) failed(err error) error {
 	_ = s.in.Close()
 	_ = s.cmd.Wait()
@@ -216,24 +212,16 @@ func (s *session) close() {
 	_ = s.cmd.Wait()
 }
 
-// skipContents are directories copied empty: Postgres rebuilds what they
-// hold, and WAL comes from the archive.
 var skipContents = map[string]bool{
 	"pg_wal": true, "pg_replslot": true, "pg_dynshmem": true, "pg_notify": true, "pg_serial": true,
 	"pg_snapshots": true, "pg_stat_tmp": true, "pg_subtrans": true,
 }
 
-// skipFiles are files a base backup leaves out (the PostgreSQL manual's
-// list for low-level backups).
 var skipFiles = map[string]bool{
 	"postmaster.pid": true, "postmaster.opts": true, "backup_label": true, "tablespace_map": true,
 	"backup_manifest": true, "recovery.signal": true, "standby.signal": true,
 }
 
-// writeTree writes the data directory under root to tw. Files may
-// change while they are read: each gets the size it had when opened,
-// cut or padded with zeros to it (WAL replay repairs the pages), and one
-// that disappeared is left out.
 func writeTree(tw *tar.Writer, root string) error {
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -248,8 +236,7 @@ func writeTree(tw *tar.Writer, root string) error {
 		}
 		rel = filepath.ToSlash(rel)
 		dir, name := path.Split(rel)
-		// Timeline history files stay with the backup: recovery reads its
-		// timeline's.
+
 		history := dir == "pg_wal/" && strings.HasSuffix(name, ".history")
 		if skipContents[strings.TrimSuffix(dir, "/")] && rel != "pg_wal/archive_status" && !history {
 			if d.IsDir() {
@@ -293,7 +280,6 @@ func writeTree(tw *tar.Writer, root string) error {
 	})
 }
 
-// skipGone ignores a file that disappeared while the tree was walked.
 func skipGone(err error) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -310,7 +296,6 @@ func writeHeader(tw *tar.Writer, info fs.FileInfo, name, link string) error {
 	return tw.WriteHeader(h)
 }
 
-// writeFile copies one file at the size it had when opened.
 func writeFile(tw *tar.Writer, p, rel string) error {
 	f, err := os.Open(p)
 	if err != nil {
@@ -334,7 +319,6 @@ func writeFile(tw *tar.Writer, p, rel string) error {
 	return err
 }
 
-// zeros reads zero bytes forever.
 type zeros struct{}
 
 func (zeros) Read(p []byte) (int, error) {

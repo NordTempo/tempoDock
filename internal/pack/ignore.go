@@ -50,7 +50,7 @@ func newDockerignore(file string, keep []string) (*dockerignore, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Like the Docker CLI: files the build needs are sent even if ignored.
+
 	for _, k := range keep {
 		patterns = append(patterns, "!"+k)
 	}
@@ -69,8 +69,7 @@ func (d *dockerignore) decide(rel string, isDir bool) (decision, error) {
 	if !isDir {
 		return skip, nil
 	}
-	// Only walk into an ignored directory if an exclusion pattern could
-	// re-include something inside it (same shortcut as the Docker CLI).
+
 	for _, p := range d.pm.Patterns() {
 		if p.Exclusion() && strings.HasPrefix(filepath.ToSlash(p.String())+"/", rel+"/") {
 			return descend, nil
@@ -119,8 +118,7 @@ func (g *gitignore) decide(rel string, isDir bool) (decision, error) {
 		return include, nil
 	}
 	ignored := false
-	// Rules are appended root first, so later rules come from deeper
-	// .gitignore files (or later lines) and win.
+
 	for _, r := range g.rules {
 		if r.match(rel, isDir) {
 			ignored = !r.negate
@@ -135,7 +133,7 @@ func (g *gitignore) decide(rel string, isDir bool) (decision, error) {
 // parseRule parses one .gitignore line found in directory base.
 func parseRule(base, line string) (rule, bool) {
 	line = strings.TrimPrefix(line, "\ufeff")
-	// Trailing spaces are ignored unless escaped with a backslash.
+
 	for strings.HasSuffix(line, " ") && !strings.HasSuffix(line, `\ `) {
 		line = line[:len(line)-1]
 	}
@@ -160,10 +158,10 @@ func parseRule(base, line string) (rule, bool) {
 	}
 	r.segs = strings.Split(line, "/")
 	for i, s := range r.segs {
-		// git negates a bracket expression with "!", path.Match with "^".
+
 		s = strings.ReplaceAll(s, "[!", "[^")
 		if _, err := path.Match(s, ""); err != nil {
-			return rule{}, false // malformed pattern; git ignores these too
+			return rule{}, false
 		}
 		r.segs[i] = s
 	}
@@ -181,7 +179,7 @@ func (r rule) match(rel string, isDir bool) bool {
 		}
 	}
 	if !r.anchored {
-		// A pattern without a slash matches the name at any depth.
+
 		return matchSegs(r.segs, []string{path.Base(rel)})
 	}
 	return matchSegs(r.segs, strings.Split(rel, "/"))
@@ -193,7 +191,7 @@ func matchSegs(pat, name []string) bool {
 	for len(pat) > 0 {
 		if pat[0] == "**" {
 			if len(pat) == 1 {
-				return len(name) > 0 // "dir/**" matches everything inside dir
+				return len(name) > 0
 			}
 			for i := range len(name) + 1 {
 				if matchSegs(pat[1:], name[i:]) {

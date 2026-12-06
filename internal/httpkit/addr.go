@@ -2,17 +2,6 @@ package httpkit
 
 import "net/netip"
 
-// Address checks for requests Dock makes to addresses a user gave it:
-// alert channels and log drains (core's egressGuard) and uptime probes
-// (internal/node/uptime). Each runs them in a dialer's Control, after
-// DNS, so a hostname can't resolve its way past them. Private, CGNAT and
-// tailnet addresses are fine: a homelab's services live there. An IPv6
-// address that carries an IPv4 one (NAT64, 6to4, ...) is judged as that
-// IPv4 address (EffectiveAddr).
-
-// Cloud metadata services outside 169.254.0.0/16: AWS over IPv6, Alibaba
-// Cloud, and Azure's WireServer, which answers only from inside a VM and
-// holds its goal state and extension settings.
 var (
 	awsMetadataV6   = netip.MustParseAddr("fd00:ec2::254")
 	alibabaMetadata = netip.MustParseAddr("100.100.100.200")
@@ -27,7 +16,6 @@ func IsSelfAddr(ip netip.Addr) bool {
 	return ip.IsLoopback() || ip.IsUnspecified()
 }
 
-// cgnat is 100.64.0.0/10: carrier-grade NAT and tailnets.
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 
 // IsPublicAddr reports whether ip is a public unicast address: not this

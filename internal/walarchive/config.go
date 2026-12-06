@@ -21,7 +21,6 @@ type Config struct {
 	Key []byte
 }
 
-// Environment variable names of a Config.
 const (
 	envEndpoint  = "DOCK_WAL_ENDPOINT"
 	envRegion    = "DOCK_WAL_REGION"

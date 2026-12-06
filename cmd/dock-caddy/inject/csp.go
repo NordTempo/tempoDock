@@ -43,7 +43,7 @@ func scriptSources(policy string) []string {
 			if found == nil {
 				found = map[string][]string{}
 			}
-			if _, dup := found[name]; !dup { // the first of a name counts
+			if _, dup := found[name]; !dup {
 				found[name] = append([]string{}, fields[1:]...)
 			}
 		}

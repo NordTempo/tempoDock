@@ -102,8 +102,7 @@ func (c *checker) dirty() map[string]string {
 	if err != nil {
 		return nil
 	}
-	// A name with a line break can't go through --stdin-paths; findChange
-	// refuses those before any step runs.
+
 	files := slices.DeleteFunc(names, func(f string) bool { return !exists(f) || strings.ContainsAny(f, "\n\r") })
 	if len(files) == 0 {
 		return nil

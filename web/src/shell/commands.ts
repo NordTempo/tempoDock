@@ -77,7 +77,6 @@ export function useCommands({
   const session = useSession();
   const servers = useServersIfOperator();
 
-  // Rollback targets need release history, for the current project.
   const local = projects
     .filter((p) => p.project.name === here.project)
     .flatMap((p) => p.environments.flatMap((e) => e.services))
@@ -136,8 +135,6 @@ export function useCommands({
       run: () =>
         navigate({ to: "/$org/$project/settings", params: { org, project } }),
     });
-    // Each setting of the project, found by what it holds, on its page:
-    // the Settings tab for an environment's, Project settings for the rest.
     for (const section of projectSettingSections) {
       add({
         id: `setting:${project}:${section.id}`,
@@ -170,7 +167,6 @@ export function useCommands({
           navigate({ to: "/$org/$project/compare", params: { org, project } }),
       });
     }
-    // Promote opens the compare page's promote panel, which previews it.
     for (const { from, to } of promotionPairs(environments)) {
       const target = { project, environment: to.environment.name };
       if (!canDeploy(session, target)) continue;
@@ -199,7 +195,6 @@ export function useCommands({
     for (const { environment: env, services } of environments) {
       const environment = env.name;
       const inEnv = inProject && environment === here.environment;
-      // Releases can't start on an unreachable server.
       const blocked = deployBlock(env);
       const refuse = blocked
         ? () => {
@@ -238,7 +233,6 @@ export function useCommands({
             }),
         });
       }
-      // Lock: the environment's lock form on the project page (admins).
       if (session?.scope === "admin" && !env.lock) {
         add({
           id: `lock:${project}/${environment}`,
@@ -280,7 +274,6 @@ export function useCommands({
         const flags = ` -s ${service} -e ${environment}${pFlag}`;
         const isHere = inEnv && service === here.service;
         const weight = isHere ? 4 : (inProject ? 2 : 0) + (inEnv ? 1 : 0);
-        // Outside the current project, labels name the project too.
         const where = inProject ? environment : `${project} ${environment}`;
         const state = serviceState(svc);
         const note =
@@ -304,7 +297,6 @@ export function useCommands({
               }
             : undefined);
 
-        // The Deploy window takes a folder, an image or the GitHub branch.
         if (mayDeploy) {
           add({
             id: `deploy:${id}`,
@@ -326,7 +318,6 @@ export function useCommands({
             note: busy ?? note,
             cli: `dock restart${flags}`,
             weight: weight - 0.5,
-            // The same confirm as the service's Restart button.
             run:
               refuse ?? (() => openConfirm({ kind: "restart", ref: params })),
           });
@@ -343,7 +334,6 @@ export function useCommands({
             note: busy ?? note,
             cli: `dock rollback ${target.number}${flags}`,
             weight: weight - 0.5,
-            // The same confirm as the releases' Roll back.
             run:
               refuse ??
               (() =>
@@ -379,8 +369,6 @@ export function useCommands({
             run: () => navigate({ to: tab.to, params: { org, ...params } }),
           });
         }
-        // The current project's services only: every section of every
-        // service in the organization would drown the rest.
         if (!inProject) continue;
         const settings = (hash: string) => () =>
           navigate({
@@ -401,8 +389,6 @@ export function useCommands({
             run: settings(section.id),
           });
         }
-        // What people look for by the task's name: both open the place
-        // where it's done (the Domains section, the Jobs tab's command).
         if (mayDeploy) {
           add({
             id: `add-domain:${id}`,
@@ -444,8 +430,6 @@ export function useCommands({
     });
   }
 
-  // Operators reach the platform console's pages (its sidebar's entries
-  // and the pages under them); everyone their account.
   if (operator) {
     for (const entry of consoleNav) {
       for (const page of entry.pages) {
@@ -493,12 +477,9 @@ export function useCommands({
       run: () => navigate({ to, params: { org } }),
     });
   }
-  // The organization's Settings sections, by what they hold; the ones
-  // only admins can use for admins.
   const admin = session?.scope === "admin";
   for (const s of orgSettingSections) {
     if (s.admin && !admin) continue;
-    // Operators read the platform's activity on the console.
     if (s.to === "/$org/settings/activity" && operator) continue;
     add({
       id: `go:${s.to}`,
@@ -510,7 +491,6 @@ export function useCommands({
       run: () => navigate({ to: s.to, params: { org } }),
     });
   }
-  // Server pages (statistics, placement) are in the console.
   for (const { name } of servers) {
     add({
       id: `go:server:${name}`,
@@ -591,8 +571,6 @@ export function matchCommands(commands: Command[], query: string): Match[] {
   const limit = words.length ? 6 : 4;
   const of = (group: Command["group"]) =>
     scored.filter((m) => m.command.group === group).slice(0, limit);
-  // Settings sections come up once something is typed: listed untyped,
-  // they would push out the places and actions people come for.
   return [
     ...of("Actions"),
     ...(words.length ? of("Settings") : []),
@@ -600,7 +578,6 @@ export function matchCommands(commands: Command[], query: string): Match[] {
   ];
 }
 
-/** The `dock` command of each console page, for the palette's hint. */
 const consoleCli: Partial<Record<ConsolePage["to"], string>> = {
   "/console/servers": "dock server list",
   "/console/registry": "dock registry",
@@ -624,13 +601,6 @@ const groupOrder: Record<Command["group"], number> = {
   "Go to": 2,
 };
 
-/**
- * The organization's Settings sections for search: where each is, what it
- * holds (`words`), its CLI and whether only admins use it. The same
- * sections as the Settings column (settingsGroups in
- * features/org/SettingsBar.tsx), kept here as plain data so the shell's
- * initial bundle doesn't take that page's components and queries.
- */
 const orgSettingSections = [
   {
     to: "/$org/settings/general",

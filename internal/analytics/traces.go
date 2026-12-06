@@ -13,14 +13,6 @@ import (
 	"strconv"
 )
 
-// Traces in the trace store: `dock-analytics traces`, a process and
-// container of its own beside the analytics store, with the same HTTP
-// conventions and token, so Client talks to it too (at its own BaseURL).
-// Every server's trace ingest keeps the spans it samples in a spool, and
-// the control plane's forwarder writes them to the store in batches, as
-// it does events (WriteSpanLines). The store keeps one table per UTC day
-// and answers trace lists and single traces over them.
-
 // TraceID is a W3C trace ID: 16 random bytes, 32 hex digits in JSON.
 type TraceID [16]byte
 
@@ -285,8 +277,6 @@ func OnePerTrace(out []TraceSummary, entries []*TraceSummary) []TraceSummary {
 	return out
 }
 
-// outer reports whether entry a encloses entry b of the same trace: an
-// edge span encloses the app's, else the earlier one does.
 func outer(a, b *TraceSummary) bool {
 	if ea, eb := a.Kind == SpanEdge, b.Kind == SpanEdge; ea != eb {
 		return ea

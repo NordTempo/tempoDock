@@ -65,16 +65,15 @@ func Seed(ctx context.Context, w Writer, opts SeedOptions) (int, error) {
 	}
 	for day := range opts.Days {
 		d := start.AddDate(0, 0, day)
-		// Weekdays busier than weekends, and slow growth over the period.
+
 		f := 1.0
 		if wd := d.Weekday(); wd == time.Saturday || wd == time.Sunday {
 			f = 0.7
 		}
 		f *= 0.8 + 0.4*float64(day)/float64(opts.Days)
-		target := int(perDay * f * 1.1) // the weekend dip averages out about here
+		target := int(perDay * f * 1.1)
 		var dayEvents []analytics.Event
-		// The target counts page views and custom events; errors and
-		// Web Vitals come on top, as they would.
+
 		for counted := 0; counted < target; {
 			n := len(dayEvents)
 			dayEvents = g.session(dayEvents, d, day)
@@ -103,7 +102,6 @@ func Seed(ctx context.Context, w Writer, opts SeedOptions) (int, error) {
 	return written, flush()
 }
 
-// gen draws sessions.
 type gen struct {
 	r                                *rand.Rand
 	paths, referrers, cities, events *rand.Zipf
@@ -157,17 +155,15 @@ var (
 	mediums   = []string{"email", "social", "cpc", "referral", "banner"}
 )
 
-// session appends one session's events on day d.
 func (g *gen) session(out []analytics.Event, d time.Time, day int) []analytics.Event {
 	r := g.r
 	site := int64(MainSite)
 	if r.Float64() < 0.1 {
 		site = 2 + r.Int64N(4)
 	}
-	// About half the day's visitors come back for a second session.
+
 	visitor := r.Uint64()
-	// Traffic peaks in the afternoon (UTC). Sessions end the day they
-	// start, as real ones do: the visitor ID's salt changes at midnight.
+
 	sec := int64(math.Mod(math.Abs(r.NormFloat64()*4*3600+15*3600), 86400-3600))
 	t := d.UnixMilli() + sec*1000 + r.Int64N(1000)
 
@@ -179,7 +175,7 @@ func (g *gen) session(out []analytics.Event, d time.Time, day int) []analytics.E
 	}
 	service := site * 10
 	if site == MainSite && day > 200 {
-		service = 11 // the site moved to a new service
+		service = 11
 	}
 	release := service*1000 + int64(day/3)
 
@@ -241,10 +237,9 @@ func (g *gen) session(out []analytics.Event, d time.Time, day int) []analytics.E
 			e.Channel = "email"
 		}
 	}
-	// The country goes in the IP prefix's place: the bench's locator
-	// reads it back (seedLocator).
+
 	e.IPPrefix = cc + "/" + strconv.FormatUint(g.cities.Uint64(), 10)
-	// Two servers answer; the second is further from most visitors.
+
 	e.Server = 1 + r.Int64N(2)
 	wait := 80 * math.Exp(r.NormFloat64()*0.6)
 	if e.Server == 2 {
@@ -266,7 +261,7 @@ func (g *gen) session(out []analytics.Event, d time.Time, day int) []analytics.E
 		}
 		pv.Time = t
 		out = append(out, pv)
-		// Most page loads report their vitals; mobile ones are slower.
+
 		if r.Float64() < 0.8 {
 			slow := 1.0
 			if pv.Device != "desktop" {

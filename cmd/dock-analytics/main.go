@@ -72,26 +72,22 @@ func main() {
 	}
 }
 
-// storeFlags are the DuckDB settings every command takes.
 type storeFlags struct {
 	db       string
 	memoryMB int64
 	threads  int
 }
 
-// register adds the flags to fs.
 func (f *storeFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.db, "db", envOr("DOCK_ANALYTICS_DB", "/data/analytics.duckdb"), "the database file")
 	fs.Int64Var(&f.memoryMB, "memory-mb", 192, "DuckDB's memory_limit in MB; keep it below the container's limit")
 	fs.IntVar(&f.threads, "threads", 2, "threads per query")
 }
 
-// open opens the store the flags describe.
 func (f *storeFlags) open(ctx context.Context) (*store.Store, error) {
 	return store.Open(ctx, f.db, store.Options{MemoryLimit: f.memoryMB << 20, Threads: f.threads})
 }
 
-// envOr is the environment variable key, or def when it is unset.
 func envOr(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -99,7 +95,6 @@ func envOr(key, def string) string {
 	return def
 }
 
-// seedCmd fills a database with synthetic traffic (bench.Seed).
 func seedCmd(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("seed", flag.ExitOnError)
 	var sf storeFlags
@@ -148,10 +143,6 @@ func seedCmd(ctx context.Context, args []string) error {
 	return nil
 }
 
-// seedTracesCmd fills a trace store with about -spans spans over -days
-// days ending now (bench.SeedSpans), and -metric-series series of app
-// metrics a point a minute over as many days (bench.SeedMetrics), and
-// reports the rates and the file's size.
 func seedTracesCmd(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("seed-traces", flag.ExitOnError)
 	db := fs.String("db", "", "the trace store's database file")
@@ -201,7 +192,7 @@ func seedTracesCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	el = time.Since(start)
-	// The days before today, rolled up as each day's first write would.
+
 	if err := t.RollUpMetrics(ctx); err != nil {
 		return err
 	}
@@ -217,8 +208,6 @@ func seedTracesCmd(ctx context.Context, args []string) error {
 	return nil
 }
 
-// storeWriter writes seeded events through the store's real write path,
-// with the seed's stand-in locations.
 type storeWriter struct{ s *store.Store }
 
 // Write implements bench.Writer.
@@ -230,7 +219,6 @@ func (w storeWriter) Write(ctx context.Context, source string, pos uint64, event
 	return n, err
 }
 
-// benchCmd times the dashboards on a seeded database (bench.Run).
 func benchCmd(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("bench", flag.ExitOnError)
 	var sf storeFlags
@@ -293,8 +281,6 @@ func benchCmd(ctx context.Context, args []string) error {
 	return json.NewEncoder(os.Stdout).Encode(res)
 }
 
-// rollupCmd builds the daily rollups of a database (Store.BuildRollups),
-// for one seeded before they existed.
 func rollupCmd(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rollup", flag.ExitOnError)
 	var sf storeFlags
@@ -335,7 +321,7 @@ func loadCmd(ctx context.Context, args []string) error {
 	}
 	lw := &loadWriter{c: c, batch: *batch, rate: *rate, source: "load-" + strconv.FormatInt(time.Now().UnixNano(), 36)}
 	start := time.Now()
-	// Today's traffic, so the events land after anything seeded.
+
 	n, err := bench.Seed(ctx, lw, bench.SeedOptions{Events: *events, Days: 1, End: time.Now().UTC().Add(24 * time.Hour), Seed: uint64(time.Now().UnixNano())})
 	if err != nil {
 		return err
@@ -356,8 +342,6 @@ type LoadResult struct {
 	WriteP95 time.Duration
 }
 
-// loadWriter sends seeded events in batches of batch, at most rate a
-// second.
 type loadWriter struct {
 	c      *analytics.Client
 	batch  int
@@ -395,8 +379,6 @@ func (w *loadWriter) Write(ctx context.Context, _ string, _ uint64, events []ana
 	return n, nil
 }
 
-// loadSpans sends about n spans of the last hour to a running store in
-// batches of batch, as fast as it takes them, and reports the rate.
 func loadSpans(ctx context.Context, c *analytics.Client, n, batch int, asJSON bool) error {
 	lw := &spanLoadWriter{c: c, source: "load-spans-" + strconv.FormatInt(time.Now().UnixNano(), 36)}
 	start := time.Now()
@@ -413,9 +395,6 @@ func loadSpans(ctx context.Context, c *analytics.Client, n, batch int, asJSON bo
 	return nil
 }
 
-// loadMetrics sends about n points of 2,000 series, the last minutes'
-// ending now, to a running trace store in batches of batch, as fast as it
-// takes them, and reports the rate.
 func loadMetrics(ctx context.Context, c *analytics.Client, n, batch int, asJSON bool) error {
 	lw := &metricLoadWriter{c: c}
 	source := "load-metrics-" + strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -436,7 +415,6 @@ func loadMetrics(ctx context.Context, c *analytics.Client, n, batch int, asJSON 
 	return nil
 }
 
-// metricLoadWriter sends metric points over HTTP, timing each write.
 type metricLoadWriter struct {
 	c     *analytics.Client
 	times []time.Duration
@@ -458,7 +436,6 @@ func (w *metricLoadWriter) WriteMetrics(ctx context.Context, source string, pos 
 	return res, err
 }
 
-// spanLoadWriter sends spans over HTTP, timing each write.
 type spanLoadWriter struct {
 	c      *analytics.Client
 	source string
@@ -473,7 +450,6 @@ func (w *spanLoadWriter) WriteSpans(ctx context.Context, source string, pos uint
 	return res, err
 }
 
-// pctOf is the p-th percentile of ds.
 func pctOf(ds []time.Duration, p int) time.Duration {
 	s := slices.Clone(ds)
 	slices.Sort(s)
@@ -483,7 +459,6 @@ func pctOf(ds []time.Duration, p int) time.Duration {
 	return s[min(len(s)-1, len(s)*p/100)]
 }
 
-// msOf is d in milliseconds.
 func msOf(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
 // sqliteCmd copies a seeded database into SQLite and times the same

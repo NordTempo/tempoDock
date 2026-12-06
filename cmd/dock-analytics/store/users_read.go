@@ -35,11 +35,7 @@ func (s *Store) Users(ctx context.Context, q analytics.UsersQuery) ([]analytics.
 	}
 	col := personColumn(q.Daily)
 	var p params
-	// Sessions are the ones that began in the range. Unfiltered, each has
-	// one entry page view to count, where distinct session IDs would hash
-	// them all; a filter can leave a session's entry out, so it counts the
-	// distinct sessions of the events left. The last place and device come
-	// in one arg_max.
+
 	sessions := "count(*) FILTER (WHERE entry)"
 	if len(q.Filters) > 0 {
 		sessions = "count(DISTINCT session_id) FILTER (WHERE session_start >= " + p.add(time.UnixMilli(q.From).UTC()) + ")"
@@ -74,9 +70,7 @@ func (s *Store) Users(ctx context.Context, q analytics.UsersQuery) ([]analytics.
 	if len(out) == 0 {
 		return out, nil
 	}
-	// Unfiltered, the range's first events are already read: only the
-	// days before it are left. A filter can leave the first ones out, so
-	// it reads up to the range's end.
+
 	before := q.From
 	if len(q.Filters) > 0 {
 		before = q.To
@@ -84,9 +78,6 @@ func (s *Store) Users(ctx context.Context, q analytics.UsersQuery) ([]analytics.
 	return out, s.firstSeen(ctx, col, q.Site, before, index, out)
 }
 
-// firstSeen moves each listed person's FirstSeen and Channel to their
-// first event before before, whatever the filters, when it is earlier:
-// the same person shows the same first visit in every view.
 func (s *Store) firstSeen(ctx context.Context, col string, site, before int64, index map[uint64]int, out []analytics.User) error {
 	var p params
 	in := make([]string, 0, len(index))
@@ -148,8 +139,6 @@ WHERE site_id = `+p.add(uint32(q.Site))+` AND ts >= `+p.add(time.UnixMilli(q.Fro
 	return out, finish(rows)
 }
 
-// retentionWidths are the periods a RetentionQuery takes. Weeks start on
-// Monday, as DuckDB's time_bucket aligns them.
 var retentionWidths = map[analytics.Bucket]struct {
 	sql string
 	ms  int64
@@ -200,7 +189,7 @@ ORDER BY 1, 2`, p...)
 			_ = rows.Close()
 			return nil, err
 		}
-		if b < 0 { // the cohort's size, before its periods
+		if b < 0 {
 			out = append(out, analytics.Cohort{Start: c, Size: n})
 			continue
 		}

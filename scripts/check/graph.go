@@ -49,8 +49,7 @@ type graph struct {
 // loadGraph runs go list in dir (a module root under root) and returns its
 // packages. Paths in the result are relative to root.
 func loadGraph(root, dir string) (*graph, error) {
-	// -tags integration: integration tests import packages too, and a
-	// change to one must reach them (vet compiles them).
+
 	cmd := exec.Command("go", "list", "-e", "-tags", "integration", "-json=ImportPath,Dir,Imports,TestImports,XTestImports,EmbedFiles,TestEmbedFiles,XTestEmbedFiles,EmbedPatterns,TestEmbedPatterns,XTestEmbedPatterns,TestGoFiles,XTestGoFiles,IgnoredGoFiles", "./...")
 	cmd.Dir = dir
 	var stderr bytes.Buffer
@@ -146,7 +145,7 @@ func pkgReads(root string, p *pkg) ([]string, error) {
 		}
 		srcs = append(srcs, src)
 	}
-	roots := map[string]string{} // variable -> the relative directory it holds
+	roots := map[string]string{}
 	for _, src := range srcs {
 		for _, m := range relRoot.FindAllSubmatch(src, -1) {
 			if len(m[3]) > 0 {

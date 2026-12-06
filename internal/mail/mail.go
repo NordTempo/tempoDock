@@ -128,8 +128,7 @@ func Send(ctx context.Context, dial Dialer, s Server, msgs []Message, done func(
 		err := sendOne(cl, m)
 		done(i, err)
 		if err != nil {
-			// Start the next message from a clean session; a server that
-			// can't is in no state to take more.
+
 			if rerr := cl.Reset(); rerr != nil {
 				return fmt.Errorf("SMTP after a refused message: %w", rerr)
 			}
@@ -138,7 +137,6 @@ func Send(ctx context.Context, dial Dialer, s Server, msgs []Message, done func(
 	return cl.Quit()
 }
 
-// sendOne sends one message over an open session.
 func sendOne(cl *smtp.Client, m Message) error {
 	data, err := Build(m, time.Now())
 	if err != nil {
@@ -197,7 +195,7 @@ func Build(m Message, at time.Time) ([]byte, error) {
 	header("Date", at.UTC().Format(time.RFC1123Z))
 	header("Message-ID", messageID(m.From.Address))
 	header("MIME-Version", "1.0")
-	// Out-of-office replies and the like aren't sent to automatic mail.
+
 	header("Auto-Submitted", "auto-generated")
 	if m.HTML == "" {
 		header("Content-Type", "text/plain; charset=utf-8")
@@ -229,7 +227,6 @@ func Build(m Message, at time.Time) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// writeQP writes s quoted-printable, with CRLF line ends.
 func writeQP(w io.Writer, s string) error {
 	qp := quotedprintable.NewWriter(w)
 	if _, err := io.WriteString(qp, strings.ReplaceAll(s, "\r\n", "\n")); err != nil {
@@ -238,7 +235,6 @@ func writeQP(w io.Writer, s string) error {
 	return qp.Close()
 }
 
-// messageID is a new Message-ID at the sender's domain.
 func messageID(from string) string {
 	domain := "dock.invalid"
 	if at := strings.LastIndexByte(from, '@'); at >= 0 && at < len(from)-1 {
@@ -249,7 +245,6 @@ func messageID(from string) string {
 	return "<" + hex.EncodeToString(r[:]) + "@" + domain + ">"
 }
 
-// oneLine joins s's lines with spaces.
 func oneLine(s string) string { return strings.NewReplacer("\r", " ", "\n", " ").Replace(s) }
 
 // ParseAddress parses one address ("Dock <dock@example.com>" or a bare

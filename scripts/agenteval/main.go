@@ -63,7 +63,6 @@ type TokenSpec struct {
 	Data []string
 }
 
-// spec fills TokenSpec's defaults.
 func (s TokenSpec) spec() TokenSpec {
 	if s.Scope == "" {
 		s.Scope = apitypes.ScopeDeploy
@@ -189,7 +188,7 @@ func main() {
 	}
 	summary.print()
 	if *dry {
-		// A check that passes without an agent checks nothing.
+
 		var vacuous []string
 		for _, r := range results {
 			if r.Pass {
@@ -202,9 +201,6 @@ func main() {
 	}
 }
 
-// runCase sets a case's world up, runs the agent and checks the result.
-// enforce is -enforce: every case's daemon lets grants decide (ADR
-// 0080), so its tokens act as org agents with grants.
 var enforce bool
 
 func runCase(ctx context.Context, c Case, m Mode, model, bin, log string, dry bool) Result {
@@ -241,7 +237,7 @@ func runCase(ctx context.Context, c Case, m Mode, model, bin, log string, dry bo
 		}
 	}
 	defer func() {
-		// The daemon's log goes next to the agent's, for failures.
+
 		if b, err := os.ReadFile(filepath.Join(d.dir, "daemon.log")); err == nil {
 			_ = os.WriteFile(strings.TrimSuffix(log, ".jsonl")+".daemon.log", b, 0o644)
 		}
@@ -280,8 +276,6 @@ func runCase(ctx context.Context, c Case, m Mode, model, bin, log string, dry bo
 	return res
 }
 
-// toolListSize starts a daemon and measures tools/list for a deploy
-// token: its JSON size, and its token cost through the model.
 func toolListSize(ctx context.Context, bin, model string) (int, int, error) {
 	d, token, err := toolDaemon(bin)
 	if err != nil {
@@ -296,8 +290,6 @@ func toolListSize(ctx context.Context, bin, model string) (int, int, error) {
 	return len(list), tokens, err
 }
 
-// toolDaemon starts a daemon with project shop and a deploy token for
-// shop/production, the token every tools/list measurement uses.
 func toolDaemon(bin string) (*daemon, string, error) {
 	d, err := startDaemon(bin, nil)
 	if err != nil {
@@ -315,9 +307,6 @@ func toolDaemon(bin string) (*daemon, string, error) {
 	return d, token, err
 }
 
-// printTools prints what each tool costs in tools/list: what the model
-// reads of it, its description and its input schema, largest first. With
-// out, the list is saved there as tools.json.
 func printTools(bin, out string) error {
 	d, token, err := toolDaemon(bin)
 	if err != nil {
@@ -357,7 +346,6 @@ func printTools(bin, out string) error {
 	return nil
 }
 
-// toolList is the tools/list result as the endpoint sends it.
 func toolList(d *daemon, token string) (json.RawMessage, error) {
 	req, _ := http.NewRequest(http.MethodPost, d.url+"/api/v1/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -375,7 +363,6 @@ func toolList(d *daemon, token string) (json.RawMessage, error) {
 	return v.Result, err
 }
 
-// buildDock builds the dock binary into a temp dir (no UI needed).
 func buildDock() (string, error) {
 	dir, err := os.MkdirTemp("", "dock-agenteval-bin-")
 	if err != nil {
@@ -387,7 +374,6 @@ func buildDock() (string, error) {
 	return bin, cmd.Run()
 }
 
-// checkNames fails on duplicate or unusable case names.
 func checkNames(cs []Case) error {
 	seen := map[string]bool{}
 	ok := regexp.MustCompile(`^[a-z0-9-]+$`)
@@ -400,7 +386,6 @@ func checkNames(cs []Case) error {
 	return nil
 }
 
-// report is a run's results and their totals.
 type report struct {
 	Model          string   `json:"model"`
 	Out            string   `json:"-"`
@@ -409,7 +394,6 @@ type report struct {
 	Results        []Result `json:"results"`
 }
 
-// write saves the results as results.json in the results directory.
 func (r report) write() error {
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
@@ -418,7 +402,6 @@ func (r report) write() error {
 	return os.WriteFile(filepath.Join(r.Out, "results.json"), b, 0o644)
 }
 
-// print prints the totals per mode, and the failures.
 func (r report) print() {
 	fmt.Printf("\nmodel %s", r.Model)
 	if r.ToolListTokens > 0 {

@@ -32,7 +32,6 @@ export const Route = createFileRoute("/_app/console/builders")({
   component: Tabbed,
 });
 
-/** The page under its sidebar entry's tab row: Servers, Builders, Security. */
 function Tabbed() {
   return (
     <ConsoleTabs>
@@ -143,7 +142,6 @@ function Builders() {
   );
 }
 
-/** One builder; known is false until the queue was read, so "nothing" isn't claimed early. */
 function Row({
   builder: b,
   queue,
@@ -162,7 +160,6 @@ function Row({
   ].filter(Boolean);
   return (
     <Fragment>
-      {/* The name's link covers the row: the whole row opens the builder. */}
       <tr className="relative cursor-pointer hover:bg-hover">
         <td className="py-2.5 font-mono font-medium">
           <Link

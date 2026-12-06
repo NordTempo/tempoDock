@@ -36,7 +36,6 @@ type CompareSearch = {
   to?: string;
   all?: boolean;
   values?: boolean;
-  /** The promote panel is open. */
   promote?: boolean;
 };
 
@@ -82,7 +81,6 @@ function Compare() {
   const to = environments.find((e) => e.environment.name === toName);
   const isAdmin = useIsAdmin();
   const pair = from && to && from !== to ? { from, to } : undefined;
-  // Release histories carry registry digests ("already runs this image").
   const digests = useQueries({
     queries: (pair ? [...pair.from.services, ...pair.to.services] : [])
       .filter((s) => s.active_release)
@@ -136,8 +134,6 @@ function Compare() {
       onChange={(e) =>
         navigate({ search: { ...search, [key]: e.target.value } })
       }
-      // 28px, no taller than the title beside it, so the page bar keeps
-      // every other page's height.
       className="field py-[4px] pr-7"
     >
       {environments.map((e) => (
@@ -411,10 +407,6 @@ function Side({
 
 type Diff = { kind: string; detail?: ReactNode };
 
-/**
- * What differs between one service in two environments, each as the
- * target's value now → the source's. Promote moves only the image.
- */
 function differences(
   a: ServiceView | undefined,
   b: ServiceView | undefined,
@@ -495,7 +487,6 @@ function differences(
       .map((v) => `${v.name}:${v.mount_path}`)
       .sort()
       .join(", ");
-  // Volumes come from separate queries; equal-looking until both load.
   if (mounts(a) !== mounts(b)) {
     diffs.push({
       kind: "volumes",

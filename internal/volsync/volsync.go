@@ -42,54 +42,46 @@ import (
 	"syscall"
 )
 
-// Entry types in manifests and operations.
 const (
 	typeDir     = 'd'
 	typeFile    = 'f'
 	typeSymlink = 'l'
-	typeNode    = 'n' // a FIFO or a character or block device
+	typeNode    = 'n'
 )
 
-// Manifest and operation tags.
 const (
-	tagEntry    = 'e' // manifest: one entry
-	tagEnd      = 'Z' // manifest: the end, with the count
+	tagEntry    = 'e'
+	tagEnd      = 'Z'
 	opDelete    = 'D'
 	opDir       = 'd'
 	opFile      = 'f'
 	opSymlink   = 'l'
 	opHardlink  = 'h'
 	opNode      = 'n'
-	opMeta      = 'm' // mode, owner and time of an entry that stays
-	opEnd       = 'E' // the end of a pass, with its counts
+	opMeta      = 'm'
+	opEnd       = 'E'
 	chunkSize   = 128 << 10
 	maxPathSize = 64 << 10
 )
 
-// entry is one file system entry of a tree, by its path relative to the
-// root ("" is the root itself, separators are "/").
 type entry struct {
 	path  string
 	typ   byte
-	mode  uint32 // permission bits, setuid/setgid/sticky (st_mode & 07777)
+	mode  uint32
 	uid   uint32
 	gid   uint32
 	size  int64
-	mtime int64 // nanoseconds since the epoch
+	mtime int64
 	link  string
 	rdev  uint64
 	ino   uint64
 	nlink uint64
-	// fmt is st_mode's type bits, for nodes (FIFO, char, block).
+
 	fmt uint32
 }
 
-// key orders paths as a depth-first walk with sorted names visits them:
-// a directory, then everything under it, then its next sibling.
 func key(p string) string { return strings.ReplaceAll(p, "/", "\x00") }
 
-// statEntry describes path (relative rel) from its lstat; ok is false for
-// sockets and anything else that isn't copied.
 func statEntry(rel string, st *syscall.Stat_t) (entry, bool) {
 	e := entry{
 		path: rel, mode: st.Mode & 0o7777, uid: st.Uid, gid: st.Gid,
@@ -111,7 +103,6 @@ func statEntry(rel string, st *syscall.Stat_t) (entry, bool) {
 	return e, true
 }
 
-// lstat is syscall.Lstat with the path in the error.
 func lstat(path string) (*syscall.Stat_t, error) {
 	var st syscall.Stat_t
 	if err := syscall.Lstat(path, &st); err != nil {
@@ -120,9 +111,6 @@ func lstat(path string) (*syscall.Stat_t, error) {
 	return &st, nil
 }
 
-// walk calls fn for every entry under root in key order, the root first
-// (path ""). An entry that disappears while walking (a live tree) is
-// skipped.
 func walk(root string, fn func(e entry) error) error {
 	st, err := lstat(root)
 	if err != nil {
@@ -141,7 +129,7 @@ func walk(root string, fn func(e entry) error) error {
 func walkDir(root, rel string, fn func(e entry) error) error {
 	names, err := readNames(filepath.Join(root, rel))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil // removed while walking
+		return nil
 	}
 	if err != nil {
 		return err
@@ -181,7 +169,6 @@ func walkDir(root, rel string, fn func(e entry) error) error {
 	return nil
 }
 
-// readNames lists a directory's names, sorted.
 func readNames(dir string) ([]string, error) {
 	f, err := os.Open(dir)
 	if err != nil {
@@ -196,8 +183,6 @@ func readNames(dir string) ([]string, error) {
 	return names, nil
 }
 
-// writer encodes manifests and operations: a tag byte, then fields as
-// uvarints, varints and length-prefixed strings.
 type writer struct {
 	w   *bufio.Writer
 	buf [binary.MaxVarintLen64]byte
@@ -240,7 +225,6 @@ func (w *writer) flush() error {
 	return w.err
 }
 
-// entry writes e as a manifest entry.
 func (w *writer) entry(e entry) {
 	w.byte(tagEntry)
 	w.string(e.path)
@@ -257,7 +241,6 @@ func (w *writer) entry(e entry) {
 	w.uint(uint64(e.fmt))
 }
 
-// reader decodes what writer encodes. The first error sticks.
 type reader struct {
 	r   *bufio.Reader
 	err error
@@ -307,7 +290,6 @@ func (r *reader) string() string {
 	return string(b)
 }
 
-// fail records err; an end of the stream in the middle is unexpected.
 func (r *reader) fail(err error) {
 	if err != nil && r.err == nil {
 		if errors.Is(err, io.EOF) {
@@ -317,7 +299,6 @@ func (r *reader) fail(err error) {
 	}
 }
 
-// entry reads a manifest entry's fields (after its tag).
 func (r *reader) entry() entry {
 	e := entry{path: r.string(), typ: r.byte()}
 	e.mode, e.uid, e.gid = uint32(r.uint()), uint32(r.uint()), uint32(r.uint())
@@ -326,8 +307,6 @@ func (r *reader) entry() entry {
 	return e
 }
 
-// safePath joins a relative path from the stream to root, refusing one
-// that would leave it.
 func safePath(root, rel string) (string, error) {
 	if rel == "" {
 		return root, nil

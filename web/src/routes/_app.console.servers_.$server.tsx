@@ -70,7 +70,6 @@ export const Route = createFileRoute("/_app/console/servers_/$server")({
         queryClient.ensureQueryData(drainQuery(params.server)),
       ]);
     } catch (error) {
-      // Caught by this route's notFoundComponent, inside the console shell.
       if (error instanceof ApiError && error.status === 404) throw notFound();
       throw error;
     }
@@ -79,7 +78,6 @@ export const Route = createFileRoute("/_app/console/servers_/$server")({
   notFoundComponent: ServerNotFound,
 });
 
-/** A server name with no server (removed, or a typo), with the way back. */
 function ServerNotFound() {
   const { server } = Route.useParams();
   return (
@@ -120,7 +118,6 @@ function ServerPage() {
   const live = useLiveServer(name);
   const { accepts, placement, confirm, error } = useServerSwitches(server);
   const [renaming, setRenaming] = useState(false);
-  // The rows opened by hand; Drain opens from the bar's button too.
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (id: string) =>
     setOpen((was) => {
@@ -130,7 +127,6 @@ function ServerPage() {
     });
   const listed = useServers().find((s) => s.id === server.id)?.name;
   const renamed = server.id > 0 && listed && listed !== name ? listed : null;
-  // What the server is, under its status: "dock 0.27.0 · control plane".
   const facts = [
     server.version && `dock ${server.version}`,
     server.local && "control plane",
@@ -148,7 +144,6 @@ function ServerPage() {
 
   return (
     <>
-      {/* Renamed elsewhere: the list has the new name (by ID); follow it. */}
       {renamed && (
         <Navigate
           from={Route.fullPath}
@@ -176,7 +171,6 @@ function ServerPage() {
                 {server.drain ? "Draining" : "Drain"}
               </Act>
             )}
-            {/* A joining server has no row to rename yet. */}
             {server.id > 0 && (
               <MoreMenu>
                 {(close) => (
@@ -318,7 +312,6 @@ function ServerPage() {
   );
 }
 
-/** Placement's few words: "production, non-production and builds · 5 environments, 1 pinned". */
 function placementSummary({ server: s, placements }: ServerDetail) {
   const kinds = [
     s.accepts_production && "production",
@@ -337,7 +330,6 @@ function placementSummary({ server: s, placements }: ServerDetail) {
   return `${takes} · ${plural(envs, "environment")} placed${pinned ? `, ${pinned} pinned` : ""}`;
 }
 
-/** Services' few words: "11: 7 running, 1 stopped, 3 not deployed". */
 function servicesSummary(services: ServerService[]) {
   if (services.length === 0) return "none run here";
   const counts = new Map<string, number>();
@@ -348,7 +340,6 @@ function servicesSummary(services: ServerService[]) {
   return `${services.length}: ${[...counts].map(([l, n]) => `${n} ${l}`).join(", ")}`;
 }
 
-/** Memory's few words: used of total, and what is reserved for services. */
 function memorySummary(s: Server) {
   const u = s.usage;
   const total = u?.memory_total_bytes || s.memory_bytes;
@@ -361,7 +352,6 @@ function memorySummary(s: Server) {
   return parts.join(" · ") || "no sample yet";
 }
 
-/** Network's few words: how traffic reaches it, its base domain, a tunnel. */
 function networkSummary(s: Server) {
   const ingress =
     s.status === "joining"
@@ -380,7 +370,6 @@ function networkSummary(s: Server) {
     .join(" · ");
 }
 
-/** What the server is doing, in a sentence. */
 function StatusSentence({ detail }: { detail: ServerDetail }) {
   const { server: s } = detail;
   const reserved = s.memory_bytes
@@ -454,11 +443,6 @@ function StatusSentence({ detail }: { detail: ServerDetail }) {
   );
 }
 
-/**
- * The latest sample, live while the page is open. Disk is the filesystem
- * holding Docker's data root; dock's data dir shows separately when it is
- * on another one.
- */
 function Now({ usage, server }: { usage?: ServerUsage; server: Server }) {
   if (!usage) {
     return (
@@ -499,7 +483,6 @@ function Now({ usage, server }: { usage?: ServerUsage; server: Server }) {
   );
 }
 
-/** CPU, memory and disk over the range, one small chart each. */
 function History({
   name,
   range,
@@ -511,7 +494,6 @@ function History({
   usage?: ServerUsage;
   server: Server;
 }) {
-  // Usage events append each new minute point (data/live.ts).
   const { data: stats, dataUpdatedAt } = useSuspenseQuery(
     queries.serverStats(name, range),
   );
@@ -556,10 +538,8 @@ function History({
   );
 }
 
-/** Highest value, with headroom, for charts without a natural top. */
 const peak = (points: Point[]) => Math.max(1, ...points.map((p) => p.v)) * 1.2;
 
-/** Projects and environments placed here, per kind. */
 function Placements({ detail }: { detail: ServerDetail }) {
   const org = useOrg();
   if (detail.placements.length === 0) {
@@ -603,10 +583,6 @@ function Placements({ detail }: { detail: ServerDetail }) {
 
 const memoryOf = (s: ServerService) => s.usage?.memory_bytes ?? -1;
 
-/**
- * Every service on the server, the biggest memory users first (again
- * after usage events patch them): the Services row, opened.
- */
 function Services({ services: all }: { services: ServerService[] }) {
   const services = useMemo(
     () => all.toSorted((a, b) => memoryOf(b) - memoryOf(a)),

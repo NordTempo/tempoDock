@@ -28,7 +28,6 @@ const emit = () => {
   for (const l of listeners) l();
 };
 
-/** How long a notice stays, long enough to read a short sentence. */
 const showMs = 4000;
 
 /**
@@ -51,7 +50,6 @@ function dismiss(id: number) {
   emit();
 }
 
-/** Each tone's mark: a check when done, an arrow while it runs, a cross when it failed. */
 const glyph: Record<NoticeTone, [string, string]> = {
   ok: ["✓", "text-ok"],
   info: ["→", "text-info"],

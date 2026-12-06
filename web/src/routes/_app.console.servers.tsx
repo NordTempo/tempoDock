@@ -23,7 +23,6 @@ export const Route = createFileRoute("/_app/console/servers")({
   component: Tabbed,
 });
 
-/** The page under its sidebar entry's tab row (ConsoleTabs): Servers, Security. */
 function Tabbed() {
   return (
     <ConsoleTabs>
@@ -86,11 +85,6 @@ function Servers() {
   );
 }
 
-/**
- * Where each kind of environment can go (B1's pools), as one line: how
- * much memory the servers accepting it have reserved. With one server, an
- * amber line says it carries everything.
- */
 function Kinds({ servers, onAdd }: { servers: Server[]; onAdd: () => void }) {
   const live = servers.filter((s) => s.status !== "revoked");
   const kinds = [
@@ -140,10 +134,6 @@ function Kinds({ servers, onAdd }: { servers: Server[]; onAdd: () => void }) {
   );
 }
 
-/**
- * What a server takes, in words: the kinds of environment, new projects
- * and builds. Its page (Console, Servers, the server) changes them.
- */
 function takes(s: Server): string {
   const kinds = [
     s.accepts_production && "production",
@@ -158,7 +148,6 @@ function takes(s: Server): string {
     .join(", ");
 }
 
-/** Under the status word: what the status means right now. */
 function statusNote(s: Server) {
   switch (s.status) {
     case "offline":

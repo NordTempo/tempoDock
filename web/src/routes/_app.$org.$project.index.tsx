@@ -14,7 +14,6 @@ export const Route = createFileRoute("/_app/$org/$project/")({
   component: Overview,
 });
 
-/** An archived project gets a read-only page; a live one, its page. */
 function Overview() {
   const { project } = Route.useParams();
   const archived = useSuspenseQuery({

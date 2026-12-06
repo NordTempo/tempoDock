@@ -10,22 +10,15 @@ import (
 	"time"
 )
 
-// The mails Dock sends, one pair of files each in templates/: <name>.txt
-// defines "<name>.subject" and "<name>.text", <name>.html "<name>.html"
-// (shared parts in layout.html). Each has a typed data struct here and a
-// function that renders it. They are parsed on first use, never at
-// start-up, so `dock --help` doesn't pay for them.
-
 //go:embed templates
 var files embed.FS
 
-// parsed holds the parsed templates.
 var parsed = sync.OnceValues(func() (*templates, error) {
 	text, err := texttemplate.New("").ParseFS(files, "templates/*.txt")
 	if err != nil {
 		return nil, err
 	}
-	// list makes the [label, value] pairs of the "row" template.
+
 	list := func(s ...string) []string { return s }
 	html, err := htmltemplate.New("").Funcs(htmltemplate.FuncMap{"list": list}).ParseFS(files, "templates/*.html")
 	if err != nil {
@@ -136,7 +129,6 @@ func (r Request) ExpiresText() string { return r.Expires.UTC().Format("2 January
 // RequestMail renders an access request.
 func RequestMail(d Request) (Content, error) { return render("request", d) }
 
-// render renders name's subject, text and HTML (if it has one).
 func render(name string, data any) (Content, error) {
 	t, err := parsed()
 	if err != nil {

@@ -28,36 +28,26 @@ import (
 // tests) has no caps; the API's writes have the defaults below unless
 // they carry their own.
 const (
-	// defaultSiteDayEvents is far above a busy site (a million events is
-	// some 300,000 page loads with their vitals and clicks), and what the
-	// ingest lets one site take in about two and a half minutes.
 	defaultSiteDayEvents = 1_000_000
-	// defaultSiteDayReplayBytes: chunks are 10-50 KB every 5 s of a page
-	// load recording, so 1 GiB is 500 to 2,500 hours of recordings a day.
+
 	defaultSiteDayReplayBytes = 1 << 30
-	// defaultMaxBytes and maxBytesDiskShare: the store's default size is
-	// the smaller of 10 GB and a tenth of the disk it is on, so a small
-	// server's disk isn't the store's to fill.
+
 	defaultMaxBytes   = 10 << 30
 	maxBytesDiskShare = 10
 )
 
-// budgets is what each site has used today, guarded by Store.writeMu.
 type budgets struct {
 	day    time.Time
 	events map[int64]int64
 	replay map[int64]int64
-	// over holds the sites already reported over a budget today.
+
 	over map[int64]bool
-	// writes counts writes since the last size check.
+
 	writes int
 }
 
-// noLimits is what Write and WriteReplay apply.
 var noLimits = analytics.StoreLimits{SiteDayEvents: -1, SiteDayReplayBytes: -1, MaxBytes: -1}
 
-// limits fills lim's zero fields with the store's defaults; a negative
-// field stays: no cap.
 func (s *Store) limits(lim analytics.StoreLimits) analytics.StoreLimits {
 	if lim.SiteDayEvents == 0 {
 		lim.SiteDayEvents = defaultSiteDayEvents
@@ -71,8 +61,6 @@ func (s *Store) limits(lim analytics.StoreLimits) analytics.StoreLimits {
 	return lim
 }
 
-// defaultMaxBytes is the store's default size: defaultMaxBytes, or a
-// tenth of the disk the database is on when that is less.
 func (s *Store) defaultMaxBytes() int64 {
 	if s.path == "" {
 		return defaultMaxBytes
@@ -83,8 +71,6 @@ func (s *Store) defaultMaxBytes() int64 {
 	return defaultMaxBytes
 }
 
-// budgetFor makes b today's: on a day's first write (and the first after
-// a start) it counts what each site already has. Call with writeMu held.
 func (s *Store) budgetFor(ctx context.Context, today time.Time) error {
 	b := &s.budget
 	if b.day.Equal(today) {
@@ -112,19 +98,16 @@ func (s *Store) budgetFor(ctx context.Context, today time.Time) error {
 			return err
 		}
 	}
-	// The size is checked on a day's first write: yesterday can go now.
+
 	*b = budgets{day: today, events: events, replay: replay, over: map[int64]bool{}, writes: sizeCheckEvery}
 	return nil
 }
 
-// spend is what a write would add to its sites' use: fits says whether
-// one more unit of size for site is within limit (negative: no cap), and
-// counts it if so.
 type spend struct {
 	used  map[int64]int64
 	limit int64
 	add   map[int64]int64
-	// rejected counts what didn't fit, and over the sites it was for.
+
 	rejected int
 	over     []int64
 }
@@ -144,8 +127,6 @@ func (sp *spend) fits(site, size int64) bool {
 	return true
 }
 
-// commit counts a written batch's spend, and returns the sites it took
-// over a budget that weren't reported today yet. Call with writeMu held.
 func (s *Store) commit(sp *spend) []int64 {
 	for site, n := range sp.add {
 		sp.used[site] += n
@@ -160,14 +141,12 @@ func (s *Store) commit(sp *spend) []int64 {
 	return first
 }
 
-// eventsWithin is the events of a batch that fit their sites' budget for
-// the day: the batch itself when all do.
 func eventsWithin(events []analytics.Event, sp *spend) []analytics.Event {
 	for i := range events {
 		if sp.fits(events[i].Site, 1) {
 			continue
 		}
-		// The first that doesn't fit: copy what did, and go on filtering.
+
 		kept := append(make([]analytics.Event, 0, len(events)-1), events[:i]...)
 		for j := i + 1; j < len(events); j++ {
 			if sp.fits(events[j].Site, 1) {
@@ -179,10 +158,6 @@ func eventsWithin(events []analytics.Event, sp *spend) []analytics.Event {
 	return events
 }
 
-// chunksWithin is eventsWithin for replay chunks, by their bytes as they
-// came: what a chunk takes on disk is only known once it is written, and
-// is what the day's use then counts (writeReplay), so a site passes its
-// budget by one batch at most.
 func chunksWithin(chunks []analytics.ReplayChunk, sp *spend) []analytics.ReplayChunk {
 	kept := chunks[:0:0]
 	for i := range chunks {
@@ -193,8 +168,6 @@ func chunksWithin(chunks []analytics.ReplayChunk, sp *spend) []analytics.ReplayC
 	return kept
 }
 
-// sizeDue reports whether this write is one to check the store's size
-// after. Call with writeMu held.
 func (s *Store) sizeDue() bool {
 	s.budget.writes++
 	if s.budget.writes < sizeCheckEvery {
@@ -204,12 +177,6 @@ func (s *Store) sizeDue() bool {
 	return true
 }
 
-// keepWithin drops the oldest days of replays, then of raw events, never
-// today's, while the database and the replay files use more than
-// maxBytes. It stops when a dropped day of events freed nothing: DuckDB
-// gives space back a block of rows at a time, so small days free none,
-// and deleting on would only lose history. One runs at a time; a write
-// that finds one running leaves it to it.
 func (s *Store) keepWithin(ctx context.Context, maxBytes int64, today time.Time) error {
 	if maxBytes < 0 || s.path == "" || !s.sizing.TryLock() {
 		return nil
@@ -235,10 +202,6 @@ func (s *Store) keepWithin(ctx context.Context, maxBytes int64, today time.Time)
 	return err
 }
 
-// usedBytes is what the store uses on disk: the database's blocks in use
-// as of a checkpoint made now (which also frees deleted rows' blocks),
-// and the replay chunks the index knows. While a snapshot streams the
-// file nothing is checkpointed, and the answer is 0: check again later.
 func (s *Store) usedBytes(ctx context.Context) (int64, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -258,8 +221,6 @@ func (s *Store) usedBytes(ctx context.Context) (int64, error) {
 	return db + replay, nil
 }
 
-// dropOldestReplayDay deletes every site's replays of the oldest day
-// there is, unless that is today: the index rows, then the directories.
 func (s *Store) dropOldestReplayDay(ctx context.Context, today time.Time) (bool, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -289,9 +250,6 @@ func (s *Store) dropOldestReplayDay(ctx context.Context, today time.Time) (bool,
 	return true, nil
 }
 
-// dropOldestEventDay prunes every site's raw events, errors and vitals
-// of the oldest day of events there is, unless that is today, and
-// reports whether any went: Prune keeps a day that isn't rolled up yet.
 func (s *Store) dropOldestEventDay(ctx context.Context, today time.Time) (bool, error) {
 	var oldest sql.NullTime
 	if err := s.db.QueryRowContext(ctx, "SELECT min(ts) FROM events").Scan(&oldest); err != nil || !oldest.Valid {
@@ -326,7 +284,7 @@ func (s *Store) dropOldestEventDay(ctx context.Context, today time.Time) (bool, 
 		}
 		deleted += res.Deleted
 	}
-	// Bot counts of the day go too, also of sites that only had bots.
+
 	if _, err := s.db.ExecContext(ctx, "DELETE FROM bot_days WHERE day < $1::DATE", before); err != nil {
 		return deleted > 0, err
 	}

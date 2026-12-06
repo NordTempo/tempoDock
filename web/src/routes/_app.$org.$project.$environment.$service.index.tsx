@@ -37,9 +37,6 @@ function ServiceOverview() {
   const current = service.deploying;
   const failed = failedNews(service);
 
-  // One column: status, facts, the deploy in flight and the newest
-  // releases. Logs have their own tab; a database's connection lines are
-  // on its Data tab.
   return (
     <div className="@container flex min-w-0 flex-col gap-7">
       {/* What serves, then what needs a look, said once (ADR 0076). */}
@@ -65,7 +62,6 @@ function ServiceOverview() {
   );
 }
 
-/** The release in flight, step by step, live. */
 function DeployProgress({
   serviceRef: ref,
   number,

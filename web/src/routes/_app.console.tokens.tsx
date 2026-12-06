@@ -13,7 +13,6 @@ export const Route = createFileRoute("/_app/console/tokens")({
   component: Tabbed,
 });
 
-/** The page under its sidebar entry's tab row (ConsoleTabs). */
 function Tabbed() {
   return (
     <ConsoleTabs>

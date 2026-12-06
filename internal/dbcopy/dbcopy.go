@@ -161,7 +161,6 @@ type Stats struct {
 	Columns int
 }
 
-// statsMarker precedes the dump job's numbers in its output.
 const statsMarker = "dock-copy:"
 
 // ParseStats reads a dump job's numbers from its output.
@@ -180,7 +179,6 @@ func ParseStats(out string) (Stats, error) {
 	return Stats{}, fmt.Errorf("the dump job printed no numbers")
 }
 
-// prelude starts every script: stop at the first failure, in pipes too.
 const prelude = `set -eu
 if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
 D=` + Path + `
@@ -205,13 +203,6 @@ const room = `room() {
 find "$D" -mindepth 1 -delete
 `
 
-// pgDump dumps the base's database as of one point in time: a session
-// holds a snapshot (pg_export_snapshot) while pg_dump and the masked
-// tables' COPY read in it. The plan query (pgPlanSQL) lists the tables
-// with masked columns; pg_dump leaves their data out (--filter), and each
-// is read as COPY (SELECT <masked expressions>), so a sensitive value
-// never leaves the base. pg_stat_statements stays out: the preview's own
-// first start creates it (afterActive).
 const pgDump = `size=$(psql -X -Atq -c 'SELECT pg_database_size(current_database())')
 room
 mkdir -p "$D/masked"
@@ -245,15 +236,6 @@ wait "$hold"
 echo "` + statsMarker + ` bytes=$size tables=$tables columns=$columns"
 `
 
-// pgPlanSQL lists the base's tables with masked columns (DOCK_MARKS, the
-// psql variable marks), one line each: the number of columns masked, then
-// base64 of pg_dump's filter line leaving its data out, of the COPY that
-// reads it masked, and of the COPY that loads it. A marked table's
-// partitions and inheritance children count as marked: they hold its rows.
-// A masked column becomes NULL, or where it can't be NULL a value of its
-// type that says nothing: random text (masked-<hex>, or hex alone in a
-// short column), 0, false, the epoch, empty. A type
-// with no such value stays NULL, so its COPY fails and nothing is copied.
 const pgPlanSQL = `WITH RECURSIVE marks AS (
   SELECT m.s, m.t, m.c FROM json_to_recordset(:'marks'::json) AS m(s text, t text, c text)
 ), marked AS (
@@ -309,11 +291,6 @@ SELECT masked,
 FROM plan WHERE masked > 0
 ORDER BY nspname, relname`
 
-// pgLoad restores the dump into the preview's new, empty database, in
-// pg_dump's sections: tables, their data, the masked tables' rows, then
-// indexes, constraints and triggers, so constraints check the whole copy
-// and no trigger fires on it. Objects go to the preview's own user
-// (--no-owner); the base's roles and grants aren't copied.
 const pgLoad = `i=0
 until pg_isready -q; do
   i=$((i + 1)); [ "$i" -lt 120 ] || { echo "dock: the preview's database didn't accept connections in 2 minutes" >&2; exit 1; }
@@ -330,10 +307,6 @@ restore --section=post-data
 psql -X -q -c ANALYZE
 `
 
-// mysqlNames makes the script's arguments ("$@") the database names in
-// $DBS, one a line, each one argument whatever it holds; a name starting
-// with a dash stops the job. The same as backup.MySQLNames, which says
-// why.
 const mysqlNames = `set -f
 IFS='
 '
@@ -345,20 +318,11 @@ for db in "$@"; do
 done
 `
 
-// mysqlTools names the MySQL or MariaDB client and dump tool in the image.
 const mysqlTools = `CLIENT="$(command -v mariadb || command -v mysql)"
 DUMP="$(command -v mariadb-dump || command -v mysqldump)"
 AT="-h $DOCK_DB_HOST -P $DOCK_DB_PORT -u root"
 `
 
-// mysqlDump dumps every database but the server's own, as backups do: the
-// tables first without triggers, then the data of every table without
-// masked columns, then the triggers, so none fires on the load. The
-// tables with masked columns are read by statements the plan query
-// (mysqlPlanSQL) writes: each SELECTs INSERT statements with the masked
-// columns' values replaced, so a sensitive value never leaves the base.
-// They read in a consistent snapshot of their own, a moment before
-// mysqldump's.
 const mysqlDump = `SYS="'information_schema','performance_schema','mysql','sys'"
 size=$($CLIENT $AT -N -e "SELECT COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema NOT IN ($SYS)")
 room
@@ -388,15 +352,6 @@ $DUMP $AT --single-transaction --no-data --no-create-info --no-create-db --trigg
 echo "` + statsMarker + ` bytes=$size tables=$tables columns=$columns"
 `
 
-// mysqlPlanSQL lists the base's tables with masked columns (@marks, the
-// JSON of DOCK_MARKS), one line each: the number masked, base64 of its
-// database and table name (for mysqldump's --ignore-table), and base64 of
-// a SELECT that turns its rows into INSERT statements: binary values as
-// hex, others quoted, masked ones NULL, or where they can't be NULL a
-// value of their type that says nothing. A type with none stays NULL, so
-// the load fails rather than copy it. Generated columns are left to be
-// computed again. mysqldump can't leave out a table with a dot in its
-// name, so mysqlDump refuses one.
 const mysqlPlanSQL = `SELECT COUNT(m.c),
   REPLACE(TO_BASE64(c.table_schema), '\n', ''), REPLACE(TO_BASE64(c.table_name), '\n', ''),
   REPLACE(TO_BASE64(CONCAT(
@@ -433,9 +388,6 @@ GROUP BY c.table_schema, c.table_name
 HAVING COUNT(m.c) > 0
 ORDER BY c.table_schema, c.table_name`
 
-// mysqlLoad loads the dump into the preview's new server as root, with
-// the binary log off (the copy is no change to replicate), foreign key
-// checks off while tables fill, and the dump's SQL mode.
 const mysqlLoad = `i=0
 until $CLIENT $AT -e 'SELECT 1' >/dev/null 2>&1; do
   i=$((i + 1)); [ "$i" -lt 120 ] || { echo "dock: the preview's database didn't accept connections in 2 minutes" >&2; exit 1; }
@@ -451,38 +403,23 @@ done
 } | $CLIENT $AT --default-character-set=utf8mb4
 `
 
-// redisDump fetches a consistent snapshot over the replication protocol,
-// as backups do.
 const redisDump = `size=$(redis-cli -h "$DOCK_DB_HOST" -p "$DOCK_DB_PORT" INFO memory | tr -d '\r' | sed -n 's/^used_memory://p')
 room
 redis-cli -h "$DOCK_DB_HOST" -p "$DOCK_DB_PORT" --rdb "$D/dump.rdb" >/dev/null
 echo "` + statsMarker + ` bytes=$size tables=0 columns=0"
 `
 
-// redisLoad puts the snapshot in the preview's volume (DOCK_DATA, empty
-// or emptied) as its append-only file's base, before Redis first starts:
-// with appendonly on, Redis ignores a plain dump.rdb.
 const redisLoad = `find "$DOCK_DATA" -mindepth 1 -delete
 mkdir -p "$DOCK_DATA/appendonlydir"
 cp "$D/dump.rdb" "$DOCK_DATA/appendonlydir/appendonly.aof.1.base.rdb"
 printf 'file appendonly.aof.1.base.rdb seq 1 type b\n' >"$DOCK_DATA/appendonlydir/appendonly.aof.manifest"
 `
 
-// mongoAuth writes DOCK_DB_USER's password to the config file the
-// MongoDB tools read and sets $AT to how they reach the server, as
-// backup's does: the password never is an argument.
 const mongoAuth = `umask 077
 printf "password: '%s'\n" "$(printf '%s' "$` + MongoPassword + `" | sed "s/'/''/g")" >/tmp/dock-mongo.yaml
 AT="--host=$DOCK_DB_HOST --port=$DOCK_DB_PORT --authenticationDatabase=admin --config=/tmp/dock-mongo.yaml"
 `
 
-// mongoDump dumps every database into one archive, as backups do; the
-// load leaves out admin and config, whose users and settings are the
-// preview server's own. The size bounds what the copy writes: the
-// archive, which is uncompressed (the databases' dbStats dataSize, plus a
-// tenth for its framing; indexes go in as definitions only), and the
-// indexes the load builds again (indexSize). mongosh reads it with the
-// password from the job's environment, never an argument.
 const mongoDump = `size=$(mongosh --quiet --nodb --eval '
   const pw = process.env.` + MongoPassword + `;
   const conn = new Mongo("mongodb://" + process.env.DOCK_DB_HOST + ":" + process.env.DOCK_DB_PORT);
@@ -500,9 +437,6 @@ mongodump $AT --username="$DOCK_DB_USER" --archive="$D/db.archive" --quiet
 echo "` + statsMarker + ` bytes=$size tables=0 columns=0"
 `
 
-// mongoLoad restores the archive into the preview's new, empty server
-// once it answers on its network (the image's entrypoint first creates
-// its root user on a server that listens on its loopback alone).
 const mongoLoad = `i=0
 until mongosh --quiet --host "$DOCK_DB_HOST" --port "$DOCK_DB_PORT" --eval 'db.runCommand({ping: 1}).ok' >/dev/null 2>&1; do
   i=$((i + 1)); [ "$i" -lt 120 ] || { echo "dock: the preview's database didn't accept connections in 2 minutes" >&2; exit 1; }

@@ -9,7 +9,6 @@ export const Route = createFileRoute("/_app/$org/settings/general")({
       queryClient.ensureQueryData(orgQueries.org()),
       queryClient.ensureQueryData(queries.session()),
     ]);
-    // Lock settings are shown to admins only.
     if (session?.scope === "admin") {
       await queryClient.ensureQueryData(orgQueries.lockSettings());
     }

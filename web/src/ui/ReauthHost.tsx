@@ -2,7 +2,6 @@ import { lazy, Suspense, useState } from "react";
 import { registerReauthPrompt } from "../api/reauth";
 import { useMountEffect } from "./hooks";
 
-// Kept out of the initial bundle: the form loads when a step-up asks.
 const ReauthDialog = lazy(() => import("../features/account/ReauthDialog"));
 
 /**

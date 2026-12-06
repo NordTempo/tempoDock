@@ -69,7 +69,6 @@ export function ServerDots({ project }: { project: string }) {
           </>
         );
         const title = `${name ? `Server ${name}` : "The server"} is ${state.label}`;
-        // Server pages are in the console, for operators.
         return operator && name ? (
           <Link
             key={name}

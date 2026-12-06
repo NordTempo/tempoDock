@@ -80,7 +80,7 @@ var b64 = base64.RawURLEncoding
 // NewKey returns a random access key.
 func NewKey() []byte {
 	k := make([]byte, KeySize)
-	_, _ = rand.Read(k) // never fails (crypto/rand)
+	_, _ = rand.Read(k)
 	return k
 }
 
@@ -90,7 +90,6 @@ func Sign(key []byte, kind Kind, host, user string, exp time.Time) string {
 	return seal(key, kind, host, strings.ReplaceAll(user, "\n", ""), exp)
 }
 
-// seal signs a payload of kind for host whose last field is rest.
 func seal(key []byte, kind Kind, host, rest string, exp time.Time) string {
 	payload := string(kind) + "\n" + strconv.FormatInt(exp.Unix(), 10) + "\n" + host + "\n" + rest
 	return b64.EncodeToString([]byte(payload)) + "." + b64.EncodeToString(mac(key, payload))
@@ -107,8 +106,6 @@ func Verify(key []byte, token string, kind Kind, host string, now time.Time) (st
 	return user, ok
 }
 
-// open checks a token's signature, kind, host and expiry, and returns
-// what follows the host in its payload and when it expires (Unix).
 func open(key []byte, token string, kind Kind, host string, now time.Time) (rest string, exp int64, ok bool) {
 	enc, sig, cut := strings.Cut(token, ".")
 	if !cut || len(key) == 0 {
@@ -137,7 +134,7 @@ func open(key []byte, token string, kind Kind, host string, now time.Time) (rest
 // browser (NonceCookie) before sending them to Dock to sign in.
 func NewNonce() string {
 	n := make([]byte, 16)
-	_, _ = rand.Read(n) // never fails (crypto/rand)
+	_, _ = rand.Read(n)
 	return b64.EncodeToString(n)
 }
 

@@ -47,7 +47,6 @@ export function useEventStream<T>(
   }: StreamOptions = {},
 ) {
   const dispatch = useEffectEvent((name: string, raw: string) => {
-    // The spec types every event payload; JSON.parse can't check it.
     const data: T = JSON.parse(raw);
     onEvent(name, data);
   });
@@ -58,14 +57,12 @@ export function useEventStream<T>(
   const retries = !!onRestart;
   const closed = useEffectEvent((error: string | null) => onClose?.(error));
 
-  // Resubscribe only when the set of event names changes, not every render.
   const events = names.join(",");
 
   useEffect(() => {
     if (!url) return;
     let source: EventSource;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Failed tries in a row; a `ready` event resets it.
     let tries = 0;
     let opened = false;
     let wasReady = false;
@@ -90,14 +87,11 @@ export function useEventStream<T>(
         source.close();
         closed(null);
       });
-      // Both the server's `error` event and connection errors arrive here.
       source.addEventListener("error", (event) => {
         if (event instanceof MessageEvent) {
           source.close();
           closed(problemDetail(event.data));
         } else if (finite && retries && tries < RETRIES) {
-          // A finite stream would replay its backlog on the browser's own
-          // reconnect; start over cleanly instead.
           source.close();
           timer = setTimeout(
             () => {
@@ -122,7 +116,6 @@ export function useEventStream<T>(
   }, [url, events, finite, retries]);
 }
 
-/** Tries in a row before a lost finite stream gives up (about a minute). */
 const RETRIES = 6;
 
 function problemDetail(raw: unknown) {
@@ -131,8 +124,6 @@ function problemDetail(raw: unknown) {
     if (typeof problem === "object" && problem && "detail" in problem) {
       return String(problem.detail);
     }
-  } catch {
-    // Not a problem document; fall through.
-  }
+  } catch {}
   return "stream failed";
 }

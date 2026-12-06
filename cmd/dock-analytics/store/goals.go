@@ -9,9 +9,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 )
 
-// goalSQL is the condition an event meets for a goal, binding its value
-// to p: a page view whose path matches the pattern (* is any run of
-// characters), or a custom event by name.
 func goalSQL(p *params, g analytics.GoalSpec) (string, error) {
 	switch g.Kind {
 	case analytics.GoalPage:

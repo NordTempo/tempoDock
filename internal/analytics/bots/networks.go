@@ -61,8 +61,6 @@ var (
 	digitalocean = Network{ID: "digitalocean", Name: "DigitalOcean"}
 )
 
-// networks are the hosting providers most crawlers and scrapers run
-// from, and networks of internet-wide scanners and crawlers.
 var networks = map[uint32]Network{
 	16509: aws, 14618: aws, 8987: aws,
 	15169: googleCloud, 396982: googleCloud, 19527: googleCloud,

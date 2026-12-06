@@ -7,7 +7,6 @@ import { useSyncExternalStore } from "react";
 export type LiveStatus = "live" | "dropped" | "closed";
 
 let status: LiveStatus = "live";
-// Bumped by Reconnect: part of the stream's URL, so a new one opens.
 let attempt = 0;
 const listeners = new Set<() => void>();
 

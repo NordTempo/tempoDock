@@ -15,36 +15,31 @@ import (
 // add tighter caps, since results go into a model's context.
 
 const (
-	// defaultQueryRows and maxQueryRows cap data_query results.
 	defaultQueryRows = 100
 	maxQueryRows     = 1000
-	// maxResultBytes caps the rows of one data_query or data_rows result;
-	// rows past it are dropped and the result is marked truncated.
+
 	maxResultBytes = 512 << 10
-	// defaultPageRows and maxPageRows cap data_rows pages.
+
 	defaultPageRows = 50
 	maxPageRows     = 200
 )
 
-// queryResult is a data_query result.
 type queryResult struct {
 	Columns   []apitypes.DataResultColumn `json:"columns"`
 	Rows      []apitypes.DataRow          `json:"rows"`
 	Truncated bool                        `json:"truncated,omitempty"`
 	Command   string                      `json:"command,omitempty"`
-	// Error is what the database reported, possibly after some rows.
+
 	Error *apitypes.DataQueryError `json:"error,omitempty"`
 }
 
-// tableView is a table as data_schema lists it: columns as "name type",
-// with markers for the primary key, nullability and sensitive columns.
 type tableView struct {
 	Table         string   `json:"table"`
 	Kind          string   `json:"kind,omitempty"`
 	EstimatedRows int64    `json:"estimated_rows"`
 	Columns       []string `json:"columns"`
 	PrimaryKey    []string `json:"primary_key,omitempty"`
-	// References are foreign keys as "col -> schema.table(col)".
+
 	References []string `json:"references,omitempty"`
 	Editable   bool     `json:"editable"`
 }
@@ -71,7 +66,6 @@ func viewTable(t apitypes.DataTable) tableView {
 	return v
 }
 
-// capRows drops rows past maxResultBytes and reports whether it did.
 func capRows(rows []apitypes.DataRow) ([]apitypes.DataRow, bool) {
 	size := 0
 	for i, r := range rows {
@@ -170,7 +164,7 @@ func DataTools[A, R, L any](s *Server[A], ops datapanel.Ops[A, R], locate func(*
 			}
 			var cut bool
 			if page.Rows, cut = capRows(page.Rows); cut {
-				page.Next = "" // the cursor would skip the dropped rows
+				page.Next = ""
 			}
 			summary := fmt.Sprintf("%d rows of %s (about %d in the table)", len(page.Rows), in.Table, page.EstimatedRows)
 			switch {
@@ -274,7 +268,7 @@ func DataTools[A, R, L any](s *Server[A], ops datapanel.Ops[A, R], locate func(*
 			if err == nil {
 				return Reply{Summary: fmt.Sprintf("Changeset %d committed: %v rows affected.", done.ID, done.RowsAffected), Data: done}, nil
 			}
-			// The changeset exists either way; say what happened to it.
+
 			if cur, gerr := ops.GetDataChangeset(ctx, c.Actor, ref, cs.ID); gerr == nil {
 				cs = cur
 			}
@@ -288,7 +282,6 @@ func DataTools[A, R, L any](s *Server[A], ops datapanel.Ops[A, R], locate func(*
 		})
 }
 
-// queryError renders a database error with its detail and hint.
 func queryError(e *apitypes.DataQueryError) string {
 	s := e.Message
 	if e.Detail != "" {
@@ -341,8 +334,6 @@ func DataKeyTools[A, R, L any](s *Server[A], ops datapanel.Ops[A, R], locate fun
 		})
 }
 
-// dataKey is one Redis key's type, TTL and a page of its value, cut at
-// what a reply may hold: data_keys with key.
 func dataKey[A, R any](ctx context.Context, c *Call[A], ops datapanel.Ops[A, R], ref R, req apitypes.DataKeyRequest) (Reply, error) {
 	v, err := ops.DataKey(ctx, c.Actor, ref, req)
 	if err != nil {

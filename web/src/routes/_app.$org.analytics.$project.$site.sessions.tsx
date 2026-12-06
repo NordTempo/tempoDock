@@ -1,6 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-// The route's own options come from loaders, not data: what they import
-// stays in the first bundle.
 import {
   type AnalyticsSearch,
   analyticsSearch,
@@ -11,7 +9,6 @@ import { SessionsView } from "../features/analytics/SessionsView";
 import { useSiteView } from "../features/analytics/SitePage";
 
 // A site's sessions (ADR 0120): …/sessions?only=goal&only=slow, only the
-// flags every session listed has.
 type Search = AnalyticsSearch & { only?: SessionFlag[] };
 
 export const Route = createFileRoute(

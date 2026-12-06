@@ -29,8 +29,7 @@ func (s *Store) Compare(ctx context.Context, q analytics.CompareQuery) ([]analyt
 			return nil, badQuery("the window is empty: from %d is not before to %d", w.From, w.To)
 		}
 	}
-	// perWindow is the query: sel, the window's columns, for each window
-	// (its index and bounds bound as f and t) over the table's rows in it.
+
 	perWindow := func(p *params, table string, sel func(f string) string) string {
 		site := p.add(uint32(q.Site))
 		parts := make([]string, len(q.Windows))
@@ -56,9 +55,7 @@ func (s *Store) Compare(ctx context.Context, q analytics.CompareQuery) ([]analyt
 		}
 		converted = "approx_count_distinct(visitor_id) FILTER (WHERE " + strings.Join(either, " OR ") + ")"
 	}
-	// A session counts in the window it began in: its entry and its
-	// second page view (engaged) only if it began there (a custom event
-	// can start it before its first page view).
+
 	rows, err := s.db.QueryContext(ctx, perWindow(&p, "events", func(f string) string {
 		return "approx_count_distinct(visitor_id)::BIGINT, count(*) FILTER (WHERE entry AND session_start >= " + f +
 			"), count(*) FILTER (WHERE engaged AND session_start >= " + f + "), " + converted + "::BIGINT, count(*) FILTER (WHERE kind = " + pageview + " AND first_byte > 0)"

@@ -98,8 +98,6 @@ function ReleasePage() {
   const r = `r${release.number}`;
   // Its diagnosis (ADR 0071): the likely cause and the fix it points at.
   const diagnosis = useDiagnosis(ref, release);
-  // Shown for a failed release, and for a live one that crash looped or
-  // turned unhealthy.
   const diagnosed =
     diagnosis && (failed || diagnosis.kind !== "release")
       ? diagnosis
@@ -113,19 +111,14 @@ function ReleasePage() {
           suggested: diagnosed?.cause.fix?.suggested,
         }
       : undefined;
-  // What it replaced (or would have): the release before it that served.
   const previous = releases.find(
     (x) =>
       x.number < release.number &&
       (x.status === "active" || x.status === "superseded"),
   );
 
-  // Rolling back to what already serves would change nothing.
   const alreadyServing = servesCopyOf(servingRelease, release);
   const [fixing, setFixing] = useState(false);
-  // Nothing answered its health check and no rule found why: the app
-  // most often listens on another port than the one set, so the port is
-  // the setting to look at first.
   const refused =
     failed &&
     !edit &&
@@ -134,8 +127,6 @@ function ReleasePage() {
 
   const older = releases.find((x) => x.number < release.number);
   const newer = [...releases].reverse().find((x) => x.number > release.number);
-  // A build that failed is read in its build log; anything later in the
-  // release's own.
   const buildFailed =
     release.error_code === "build_failed" || release.status === "building";
   const openLogs = (build: boolean) =>
@@ -155,7 +146,6 @@ function ReleasePage() {
 
   return (
     <>
-      {/* The way back to History and the neighbours, over the release. */}
       <nav
         aria-label="Release"
         className="flex flex-wrap items-center gap-3 text-xs"
@@ -202,7 +192,6 @@ function ReleasePage() {
               <>
                 <span className="text-ok">●</span>{" "}
                 <b className="font-semibold">
-                  {/* Said as it was then; a later release may serve now. */}
                   {previous && previous.number !== serving
                     ? `r${previous.number} kept serving until r${serving} took over.`
                     : `r${serving} is still serving.`}
@@ -226,7 +215,6 @@ function ReleasePage() {
       {/* What failed comes first (ADR 0099), then the fix that fits it. */}
       <section aria-labelledby="steps" className="flex flex-col gap-2">
         <SectionHead id="steps">{failed ? "What failed" : "Steps"}</SectionHead>
-        {/* What served when it ran, not what serves now. */}
         <ReleaseSteps
           release={release}
           serving={previous?.number ?? null}
@@ -251,8 +239,6 @@ function ReleasePage() {
           />
         )}
         <div className="flex flex-wrap items-start gap-2.5">
-          {/* The fix that fits this failure first; secondary like every
-              action here, since the header's Deploy is the view's primary. */}
           {fix &&
             !fixing &&
             (mayDeploy ? (
@@ -292,8 +278,6 @@ function ReleasePage() {
               Change port
             </Link>
           )}
-          {/* The log that shows this failure: the build's for a build
-              that failed, the release's own otherwise. */}
           <Act
             cli={
               buildFailed
@@ -316,7 +300,6 @@ function ReleasePage() {
           {failed && mayDeploy && (
             <DeployAgain
               release={release}
-              // An image release retries its own image; others the setting.
               image={
                 release.source === "image" ? release.image_ref : service.image
               }
@@ -353,7 +336,6 @@ function ReleasePage() {
               Roll back to {r}
             </Act>
           )}
-          {/* The rest are ways to other places: one menu. */}
           <MoreMenu>
             {(close) => (
               <>
@@ -399,8 +381,6 @@ function ReleasePage() {
         )}
       </section>
 
-      {/* Reference: who, what and what changed, under the steps. The
-          service and environment are the header's. */}
       <section aria-labelledby="details" className="flex flex-col gap-2">
         <SectionHead id="details">Details</SectionHead>
         <dl className="props grid-cols-[140px_minmax(0,1fr)]">
@@ -435,10 +415,6 @@ function ReleasePage() {
   );
 }
 
-/**
- * Retrying a failed release the way it was made: the same commit, the
- * service's image, or (an upload) the Deploy window for a new folder.
- */
 function DeployAgain({
   release,
   image,
@@ -449,7 +425,6 @@ function DeployAgain({
   onOpen,
 }: {
   release: Release;
-  /** The service's image, for image services. */
   image: string | undefined;
   disabled: boolean;
   title: string | undefined;
@@ -459,7 +434,6 @@ function DeployAgain({
 }) {
   const ref = servicePath(Route.useParams());
   const flags = `-p ${ref.project} -s ${ref.service} -e ${ref.environment}`;
-  // An image release with commit metadata still retries as an image.
   const commit = release.source === "image" ? undefined : release.commit;
   if (commit) {
     return (
@@ -533,7 +507,6 @@ function Title({ release }: { release: Release }) {
   }
 }
 
-/** What differs between two releases, on one line. */
 function Changes({ from, to }: { from: Release; to: Release }) {
   const changes = releaseDiff(from, to);
   if (changes.length === 0)
@@ -554,18 +527,15 @@ function Changes({ from, to }: { from: Release; to: Release }) {
   ));
 }
 
-/** The release's last container lines; for a failed one, why it stopped. */
 function LastLines({ release }: { release: Release }) {
   const org = useOrg();
   const params = Route.useParams();
   const ref = servicePath(params);
-  // A replaced or failed release's kept output is read once, not followed.
   const logs = useServiceLogs(ref, release.number, {
     tail: 500,
     follow: release.status === "active" || inFlight(release.status),
   });
   const failed = release.status === "failed";
-  // Oldest first, repeats folded, then the last screenful.
   const rows = collapseRepeats(logs.lines.slice(0, 200).reverse()).slice(-14);
   return (
     <section aria-labelledby="lines" className="flex flex-col gap-2">
@@ -613,13 +583,8 @@ function LastLines({ release }: { release: Release }) {
 
 type Row = LogLine | { key: string; size: number; repeat: number };
 
-/** Lines alike up to their numbers (timestamps, counters, durations). */
 const shape = (line: LogLine) => line.text.replace(/\d+/g, "#");
 
-/**
- * Folds runs of a repeating line, or a repeating pair of lines, into the
- * first and last occurrence with "… same 2 lines × 14" between them.
- */
 function collapseRepeats(lines: LogLine[]): Row[] {
   const out: Row[] = [];
   let i = 0;

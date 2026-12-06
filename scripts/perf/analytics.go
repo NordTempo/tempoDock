@@ -25,34 +25,23 @@ const (
 	analyticsAnonBudget    = 60 << 20
 	analyticsTicksBudget   = 1
 	analyticsWakeupsBudget = 0.1
-	// Dashboards on 1M events (a busy site's year): unfiltered at every
-	// range, filtered up to 30 days, and filtered over the year, which
-	// reads raw events.
+
 	analyticsDashboardBudget  = 100 * time.Millisecond
 	analyticsFilterBudget     = 200 * time.Millisecond
 	analyticsYearFilterBudget = 400 * time.Millisecond
-	// analyticsErrorsViewBudget is the errors and Web Vitals views (ADR
-	// 0037, phase A2): error groups and vitals by page and device, each
-	// with its series; the goals view (A4): five goals and a funnel; and
-	// the Globe's map: its cities and the servers that answered them.
+
 	analyticsErrorsViewBudget = 200 * time.Millisecond
-	// analyticsIngestBudget is events per second, in batches of 1,000.
+
 	analyticsIngestBudget = 5000
-	// analyticsPeakBudget is the container's memory limit.
+
 	analyticsPeakBudget = 512 << 20
-	// analyticsScriptBudget is the browser script's core, gzipped as
-	// served, and analyticsErrorsBudget what errors and Web Vitals add.
+
 	analyticsScriptBudget = 2 << 10
 	analyticsErrorsBudget = 2 << 10
-	// analyticsRecorderBudget is the session recorder (rrweb), which only
-	// sampled page loads of sites that record load.
+
 	analyticsRecorderBudget = 50 << 10
 )
 
-// errorsAndVitals, goalsAndFunnels, globeMap, releases and sessions are
-// bench.ErrorsAndVitals, bench.GoalsAndFunnels, bench.Map, bench.Releases
-// and bench.SessionsAndJourneys: other views' timings (the bench is in the store's own
-// module).
 const (
 	errorsAndVitals = "errors and vitals"
 	goalsAndFunnels = "goals and funnels"
@@ -65,12 +54,10 @@ const (
 	retentionView   = "retention"
 )
 
-// filtered reports whether r is a filtered dashboard's timing.
 func filtered(r analyticsResult) bool {
 	return r.Filter != "none" && r.Filter != errorsAndVitals && r.Filter != goalsAndFunnels && r.Filter != globeMap && r.Filter != releases && r.Filter != sessions && r.Filter != pagesView && r.Filter != eventsView && r.Filter != usersView && r.Filter != retentionView
 }
 
-// analyticsResult is one line of `dock-analytics bench -json`.
 type analyticsResult struct {
 	Range, Filter    string
 	P50, P95         time.Duration
@@ -78,9 +65,6 @@ type analyticsResult struct {
 	SlowestQueryName string
 }
 
-// checkAnalytics seeds 1M events into a temp store, then measures the
-// idle server, the dashboards over its HTTP API, ingest and the peak
-// memory of all that.
 func checkAnalytics(o options, t *table) error {
 	const name = "analytics idle"
 	n, withErrors, recorder := ingest.ScriptSizes()
@@ -113,7 +97,7 @@ func checkAnalytics(o options, t *table) error {
 	key := make([]byte, 24)
 	_, _ = rand.Read(key)
 	token := hex.EncodeToString(key)
-	env := append(cleanEnv(), "DOCK_ANALYTICS_TOKEN="+token, "GOMEMLIMIT=48MiB") // as deploy/analytics/Dockerfile
+	env := append(cleanEnv(), "DOCK_ANALYTICS_TOKEN="+token, "GOMEMLIMIT=48MiB")
 	logf, err := os.Create(filepath.Join(dir, "analytics.log"))
 	if err != nil {
 		return err
@@ -131,7 +115,7 @@ func checkAnalytics(o options, t *table) error {
 		log, _ := os.ReadFile(logf.Name())
 		return fmt.Errorf("%w: %s", err, log)
 	}
-	time.Sleep(3 * time.Second) // start-up work and the first GC
+	time.Sleep(3 * time.Second)
 	if err := o.gate.apart(func() error {
 		return d.idle(t, name, o.idle, idleBudgets{analyticsAnonBudget, analyticsTicksBudget, analyticsWakeupsBudget})
 	}); err != nil {
@@ -193,7 +177,6 @@ func checkAnalytics(o options, t *table) error {
 	return nil
 }
 
-// waitStore waits up to 30 s for the store's health endpoint.
 func waitStore(url string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -210,8 +193,6 @@ func waitStore(url string) error {
 	return fmt.Errorf("the analytics store didn't answer within 30 s")
 }
 
-// runJSON runs bin with args and env and decodes its standard output
-// into out.
 func runJSON(out any, env []string, bin string, args ...string) error {
 	cmd := exec.Command(bin, args...)
 	cmd.Env = env

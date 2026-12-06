@@ -55,7 +55,6 @@ type Bucket struct {
 	AccessKeyID, SecretAccessKey string
 }
 
-// bucketName is what S3 accepts as a bucket name.
 var bucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 
 // Validate checks b's shape (not whether the bucket can be reached; Check
@@ -82,14 +81,10 @@ type Client struct {
 	Bucket Bucket
 	// HTTP is the client to use; nil means defaultHTTP.
 	HTTP *http.Client
-	// now is the signing time; nil means time.Now.
+
 	now func() time.Time
 }
 
-// defaultHTTP bounds connecting and waiting for an answer, so a store
-// that stops responding fails the request instead of hanging the
-// migration or the prune waiting on it. Bodies have no deadline: a large
-// object takes as long as the link needs.
 var defaultHTTP = &http.Client{Transport: &http.Transport{
 	Proxy:                 http.ProxyFromEnvironment,
 	DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
@@ -159,8 +154,6 @@ func (c *Client) HasPrefix(ctx context.Context, prefix string) (bool, error) {
 	return len(objs) > 0, err
 }
 
-// list is one ListObjectsV2 request; next is the continuation token, ""
-// on the last page.
 func (c *Client) list(ctx context.Context, prefix, token string, max int) (_ []Object, next string, _ error) {
 	q := url.Values{"list-type": {"2"}, "max-keys": {strconv.Itoa(max)}}
 	if prefix != "" {
@@ -256,15 +249,11 @@ func (c *Client) Delete(ctx context.Context, keys []string) error {
 	return nil
 }
 
-// sized is a request body of a known length.
 type sized struct {
 	io.Reader
 	n int64
 }
 
-// do signs and sends one request for key ("" is the bucket) and returns
-// the response if its status is 2xx; any other status is an *Error. A
-// body is streamed unsigned unless it is a *bytes.Reader.
 func (c *Client) do(ctx context.Context, method, key string, query url.Values, body *sized, hdr http.Header) (*http.Response, error) {
 	u, err := c.url(key, query)
 	if err != nil {
@@ -305,7 +294,6 @@ func (c *Client) do(ctx context.Context, method, key string, query url.Values, b
 	return nil, e
 }
 
-// url is key's URL in the bucket, path style or virtual-hosted.
 func (c *Client) url(key string, query url.Values) (*url.URL, error) {
 	u, err := url.Parse(c.Bucket.Endpoint)
 	if err != nil {
@@ -322,13 +310,8 @@ func (c *Client) url(key string, query url.Values) (*url.URL, error) {
 	return u, nil
 }
 
-// emptyHash is the SHA-256 of nothing, the payload hash of a request
-// without a body.
 const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
-// sign adds AWS Signature Version 4 headers to req for payload (a hex
-// SHA-256 or UNSIGNED-PAYLOAD). It signs the host, the x-amz-* headers
-// and any Content-MD5, Content-Type and Range.
 func (c *Client) sign(req *http.Request, payload string) {
 	now := time.Now
 	if c.now != nil {
@@ -355,9 +338,6 @@ func (c *Client) sign(req *http.Request, payload string) {
 		c.Bucket.AccessKeyID, scope, strings.Join(names, ";"), sig))
 }
 
-// signature is SigV4's signature of a request, from its canonical parts:
-// names are the signed headers' lower-case names, sorted, and values
-// their canonical values. Both sign and Verify use it.
 func signature(method, path, rawQuery string, names []string, values map[string]string, payload, amzDate, region, secret string) (scope, sig string) {
 	var canon strings.Builder
 	for _, n := range names {
@@ -376,21 +356,17 @@ func signature(method, path, rawQuery string, names []string, values map[string]
 	return scope, hex.EncodeToString(hmacSum(key, toSign))
 }
 
-// hmacSum is HMAC-SHA256 of data with key, a step of SigV4's key chain.
 func hmacSum(key []byte, data string) []byte {
 	m := hmac.New(sha256.New, key)
 	m.Write([]byte(data))
 	return m.Sum(nil)
 }
 
-// hexHash is the hex SHA-256 of b, as SigV4 writes hashes.
 func hexHash(b []byte) string {
 	s := sha256.Sum256(b)
 	return hex.EncodeToString(s[:])
 }
 
-// canonicalQuery encodes q sorted by key, as SigV4 wants it (and as the
-// request is sent): spaces as %20, never +.
 func canonicalQuery(q url.Values) string {
 	keys := slices.Sorted(func(yield func(string) bool) {
 		for k := range q {
@@ -408,8 +384,6 @@ func canonicalQuery(q url.Values) string {
 	return strings.Join(parts, "&")
 }
 
-// escape percent-encodes everything but RFC 3986's unreserved characters
-// (and slashes, if keepSlash).
 func escape(s string, keepSlash bool) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {

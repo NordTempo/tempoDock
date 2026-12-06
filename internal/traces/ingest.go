@@ -84,13 +84,12 @@ type Ingest struct {
 	readers  readers
 	bufs     sync.Pool
 	rates    rates
-	// metricRates are the services' points buckets, apart from spans'.
+
 	metricRates rates
 	sample      sampler
 	sampling    sampleLimits
 }
 
-// init applies the limits' defaults.
 func (in *Ingest) init() {
 	in.once.Do(func() {
 		l := &in.Limits
@@ -141,8 +140,7 @@ func (in *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == MetricsPath && in.Metrics != nil:
 		in.serve(w, r, strings.TrimSpace(tok), metricsSignal)
 	case path == MetricsPath, path == LogsPath:
-		// Dropped: nothing in Dock keeps them. 200, so SDKs don't send
-		// them again.
+
 		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, int64(in.Limits.MaxBody)))
 		reply(w, isJSON(r), spansSignal, 0)
 	default:
@@ -150,13 +148,9 @@ func (in *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// signal is what the ingest takes from one OTLP path.
 type signal struct {
-	// take decodes an export's body for the service c names, spooling
-	// what it keeps; line is a buffer to encode lines in.
 	take func(in *Ingest, body []byte, asJSON bool, c Claims, line *bytes.Buffer) (accepted, rejected int, err error)
-	// rejectedField is the partial success's count in OTLP/JSON, and
-	// dropped what its message says was dropped and why.
+
 	rejectedField, dropped string
 }
 
@@ -165,7 +159,6 @@ var (
 	metricsSignal = signal{take: (*Ingest).takeMetrics, rejectedField: "rejectedDataPoints", dropped: "metric points: past the service's rate, summaries (send histograms), or without a name, a time or a numeric value"}
 )
 
-// serve takes one export of sig.
 func (in *Ingest) serve(w http.ResponseWriter, r *http.Request, tok string, sig signal) {
 	key := in.Key.Get()
 	if key == nil {
@@ -178,9 +171,7 @@ func (in *Ingest) serve(w http.ResponseWriter, r *http.Request, tok string, sig 
 		return
 	}
 	asJSON := isJSON(r)
-	// The body is read before taking a decoder, within bodyTimeout and the
-	// service's share of readers: an app that sends slowly holds only its
-	// own share, never the decoders every app needs.
+
 	if !in.readers.acquire(claims.Service) {
 		busy(w)
 		return
@@ -218,9 +209,6 @@ func (in *Ingest) serve(w http.ResponseWriter, r *http.Request, tok string, sig 
 	reply(w, asJSON, sig, rejected)
 }
 
-// takeSpans is the spans signal's export: every span decoded, converted,
-// sampled and spooled, under the service's rate. accepted counts spans
-// taken, whether sampling kept or dropped them.
 func (in *Ingest) takeSpans(body []byte, asJSON bool, claims Claims, line *bytes.Buffer) (accepted, rejected int, err error) {
 	now := in.Now()
 	add := func(sp *rawSpan) error {
@@ -232,7 +220,7 @@ func (in *Ingest) takeSpans(body []byte, asJSON bool, claims Claims, line *bytes
 		line.Reset()
 		err := json.MarshalWrite(line, &s)
 		if err == nil {
-			// MarshalWrite ends the line with a newline; the spool adds its own.
+
 			err = in.sample.span(&s, bytes.TrimSuffix(line.Bytes(), []byte{'\n'}), signalsOf(sp), in.sampling, now, in.Spool.Append)
 		}
 		if err != nil {
@@ -253,30 +241,23 @@ func (in *Ingest) takeSpans(body []byte, asJSON bool, claims Claims, line *bytes
 	return accepted, rejected, err
 }
 
-// busy answers a request the ingest has no room for: SDKs send it again.
 func busy(w http.ResponseWriter) {
 	w.Header().Set("Retry-After", "5")
 	http.Error(w, "busy; send again in a few seconds", http.StatusServiceUnavailable)
 }
 
-// How long a body may take to arrive, and how many are read at once: in
-// all and for one service. Bodies come over the server's own networks, a
-// 2 MB batch in milliseconds.
 const (
 	bodyTimeout       = 5 * time.Second
 	maxReaders        = 8
 	maxServiceReaders = 2
 )
 
-// readers counts the bodies being read, in all and by service.
 type readers struct {
 	mu    sync.Mutex
 	total int
 	by    map[int64]int
 }
 
-// acquire takes a reader for service, false when there is none: maxReaders
-// in all, maxServiceReaders for the service.
 func (r *readers) acquire(service int64) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -288,7 +269,6 @@ func (r *readers) acquire(service int64) bool {
 	return true
 }
 
-// release gives back what acquire took.
 func (r *readers) release(service int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -298,15 +278,12 @@ func (r *readers) release(service int64) {
 	}
 }
 
-// tooBigError is a body over a cap.
 type tooBigError struct{ max int }
 
 func (e *tooBigError) Error() string {
 	return "the body is over " + strconv.Itoa(e.max>>20) + " MB; send smaller batches (OTEL_BSP_MAX_EXPORT_BATCH_SIZE)"
 }
 
-// readBody reads the request's body into buf, unpacking gzip, within the
-// caps.
 func (in *Ingest) readBody(buf *bytes.Buffer, r *http.Request) error {
 	body := io.LimitReader(r.Body, int64(in.Limits.MaxBody)+1)
 	limit := in.Limits.MaxBody
@@ -332,14 +309,11 @@ func (in *Ingest) readBody(buf *bytes.Buffer, r *http.Request) error {
 	return nil
 }
 
-// isJSON reports whether the request is OTLP/JSON rather than protobuf.
 func isJSON(r *http.Request) bool {
 	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	return mt == "application/json"
 }
 
-// reply answers an export of sig: success, or partial success with what
-// was rejected, in the request's encoding.
 func reply(w http.ResponseWriter, asJSON bool, sig signal, rejected int) {
 	msg := "Dock dropped " + strconv.Itoa(rejected) + " " + sig.dropped
 	if asJSON {
@@ -356,8 +330,7 @@ func reply(w http.ResponseWriter, asJSON bool, sig signal, rejected int) {
 	if rejected == 0 {
 		return
 	}
-	// Export{Trace,Metrics}ServiceResponse{partial_success: {rejected_spans
-	// or rejected_data_points, error_message}}: the same fields.
+
 	var ps []byte
 	ps = protowire.AppendTag(ps, 1, protowire.VarintType)
 	ps = protowire.AppendVarint(ps, uint64(rejected))
@@ -369,22 +342,17 @@ func reply(w http.ResponseWriter, asJSON bool, sig signal, rejected int) {
 	_, _ = w.Write(b)
 }
 
-// rates are each service's token buckets.
 type rates struct {
 	mu sync.Mutex
-	// by holds a bucket per service that sent spans: bounded by the
-	// services with a valid token.
+
 	by map[int64]*bucket
 }
 
-// bucket is a token bucket.
 type bucket struct {
 	tokens float64
 	last   time.Time
 }
 
-// take reports whether service may send one more span or point at now,
-// at rate a second past a burst.
 func (r *rates) take(service int64, rate, burst float64, now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -402,7 +370,6 @@ func (r *rates) take(service int64, rate, burst float64, now time.Time) bool {
 	return true
 }
 
-// cmpOr is v, or def when v is 0.
 func cmpOr(v, def int) int {
 	if v <= 0 {
 		return def

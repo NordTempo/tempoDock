@@ -34,7 +34,6 @@ func (c Column) slot() string {
 	return c.Table + "." + c.Name
 }
 
-// resealBatch is how many rows one write transaction reseals.
 const resealBatch = 100
 
 // ResealColumns binds the unbound values of each column to their rows
@@ -60,8 +59,6 @@ func (b *Box) ResealColumns(ctx context.Context, db *sql.DB, cols []Column, log 
 	return nil
 }
 
-// resealColumn reseals col in write transactions of resealBatch rows and
-// returns how many values it resealed and how many it skipped.
 func (b *Box) resealColumn(ctx context.Context, db *sql.DB, col Column) (resealed, skipped int, err error) {
 	sel := "SELECT " + strings.Join(append(append([]string{}, col.Key...), col.Name), ", ") +
 		" FROM " + col.Table + " WHERE substr(" + col.Name + ", 1, 1) = x'01'"
@@ -77,7 +74,7 @@ func (b *Box) resealColumn(ctx context.Context, db *sql.DB, col Column) (reseale
 		return 0, 0, fmt.Errorf("reseal %s: %w", col.slot(), err)
 	}
 	defer func() { _ = rows.Close() }()
-	// args per row: the new value, the key's values, the old value.
+
 	var batch [][]any
 	flush := func() error {
 		if len(batch) == 0 {
@@ -137,9 +134,6 @@ func (b *Box) resealColumn(ctx context.Context, db *sql.DB, col Column) (reseale
 	return resealed, skipped, nil
 }
 
-// keyPart is a key value as Column.AAD takes it: an integer in decimal,
-// text as it is. The value itself goes back into the update, so it still
-// compares equal to an expression without affinity.
 func keyPart(v any) (string, error) {
 	switch v := v.(type) {
 	case int64:

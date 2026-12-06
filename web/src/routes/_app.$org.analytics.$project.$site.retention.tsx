@@ -7,7 +7,6 @@ import { RetentionView } from "../features/analytics/RetentionView";
 import { useSiteView } from "../features/analytics/SitePage";
 
 // A site's retention (ADR 0122): …/retention?bucket=week, days or weeks
-// (picked by the range if not given).
 type Search = AnalyticsSearch & { bucket?: "day" | "week" };
 
 export const Route = createFileRoute(

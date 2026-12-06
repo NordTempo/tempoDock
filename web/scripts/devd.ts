@@ -42,7 +42,6 @@ node web/scripts/shots.ts --check <route> uses it too.`;
 
 const log = (s: string) => console.log(`# devd: ${s}`);
 
-/** What a person or agent needs to use an instance, as shell comments and exports. */
 function describe(i: Instance, how: string) {
   const dock = join(i.dir, "bin", "dock");
   console.log(envLines(i).join("\n"));
@@ -52,7 +51,6 @@ function describe(i: Instance, how: string) {
     console.log(`# ui: ${i.ui} (sign in as ${i.email} / ${i.password})`);
 }
 
-// An interrupted `up` stops what it started before devd recorded it.
 process.on("exit", killOwned);
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => process.exit(130));
@@ -68,14 +66,11 @@ try {
     case "env": {
       const i = readInstance(devdDir());
       if (!i) throw new Error("not running: scripts/dev/devd up");
-      // A record left by a Dock that exited without `down` would point
-      // the shell at nothing.
       if (!isAlive(i)) throw new Error("stopped: scripts/dev/devd up");
       console.log(envLines(i).join("\n"));
       break;
     }
     case "status": {
-      // Locked: observe builds into the bin/ that a starting `up` runs from.
       const seen = await locked((dir) => observe(dir, log));
       const d = decide(seen);
       if (!seen.instance) {

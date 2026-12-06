@@ -17,8 +17,6 @@ import (
 // one key's value. Key names are data (they embed IDs and emails), so
 // both need level read, like rows.
 
-// keys is tg's engine as a key-value one, or a validation error saying
-// the database has no keys (doing is what the caller tried).
 func keys[D any](tg *target[D], doing string) (data.Keys, error) {
 	k, ok := tg.eng.(data.Keys)
 	if !ok {
@@ -48,20 +46,14 @@ func (p *Panel[D]) Keys(ctx context.Context, a Actor, db *Database[D], req apity
 	}
 	var page apitypes.DataKeyPage
 	err = p.withGrants(ctx, tg, func() (err error) {
-		// Names of sensitive keys are masked only for callers who see
-		// sensitive values masked: a name is how a key is opened (and
-		// revealed).
+
 		page, err = k.ScanKeys(ctx, tg.t, tg.call(a, true), req)
 		return err
 	})
 	if err != nil {
 		return page, p.dataError(db, err)
 	}
-	// A masked key says only that a key matching its pattern exists: not
-	// its size, and nothing under a match, whose answers would spell its
-	// name out a character at a time (session:a*, session:ab*, ...). The
-	// engine leaves those out as it scans, so the page's size and cursor
-	// say nothing either; this drops any it still returned.
+
 	page.Keys = slices.DeleteFunc(page.Keys, func(k apitypes.DataKeyInfo) bool { return k.Masked && req.Match != "" })
 	for i := range page.Keys {
 		if page.Keys[i].Masked {
@@ -74,8 +66,7 @@ func (p *Panel[D]) Keys(ctx context.Context, a Actor, db *Database[D], req apity
 	if p.browse.due(browseKey{apitypes.AuditDataBrowse, ActorKey(a), db.ID, "keys:" + strconv.Itoa(req.DB)}, time.Now()) {
 		summary := fmt.Sprintf("browsed keys in db %d", req.DB)
 		if req.Match != "" {
-			// Not the pattern itself: it may spell out a key, and key
-			// names are data (any org member reads summaries).
+
 			summary += " with a match pattern"
 		}
 		if req.Type != "" {

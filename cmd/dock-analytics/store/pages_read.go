@@ -75,9 +75,6 @@ GROUP BY path ORDER BY 2 DESC, 3 DESC, path LIMIT `+strconv.Itoa(limit), p...)
 	return out, s.pageDays(ctx, q.Query, index, add)
 }
 
-// pageLCP sets each listed page's LCP at p75 from its page loads' Web
-// Vitals, as the Vitals view's page breakdown reads it. A filter on a
-// dimension the vitals don't keep leaves LCP out.
 func (s *Store) pageLCP(ctx context.Context, q analytics.Query, index map[string]int, out []analytics.PageStats) error {
 	var p params
 	w, err := errorWhere(&p, q)
@@ -107,10 +104,6 @@ AND path IN (`+strings.Join(in, ", ")+`) GROUP BY path`, p...)
 	return rows.Err()
 }
 
-// pageDays reads the visitors per day of each page in index, oldest
-// first: rolled-up days from the page rollups (a day's visitors are its
-// own, so they need no adding up), the rest from raw page views. Filtered
-// queries read raw page views only (plan).
 func (s *Store) pageDays(ctx context.Context, q analytics.Query, index map[string]int, add func(int, analytics.CountPoint)) error {
 	sp, err := s.plan(ctx, q)
 	if err != nil {
@@ -207,9 +200,6 @@ GROUP BY name ORDER BY 2 DESC, name LIMIT `+strconv.Itoa(limit), p...)
 	})
 }
 
-// keyedSeries reads agg per bucket of width for each value of col in
-// index (events matching q through w, and cond), oldest first, and hands each point
-// to add with the value's index.
 func (s *Store) keyedSeries(ctx context.Context, w func(*params, analytics.Query, int64, int64) string, q analytics.Query, width, col, agg, cond string,
 	index map[string]int, add func(int, analytics.CountPoint)) error {
 	var p params

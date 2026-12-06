@@ -41,7 +41,6 @@ const web = join(repo, "web");
 export const seedEmail = "ada@acme.example";
 export const seedOrg = "acme";
 
-/** A process an instance started, and how to tell it is still ours. */
 type Proc = { name: string; pid: number; marker: string };
 
 /** One running Dock; devd keeps it as state.json in its dir. */
@@ -162,11 +161,6 @@ export function readInstance(dir: string): Instance | undefined {
   return record;
 }
 
-/**
- * Whether a parsed state.json has what devd uses: its strings, and
- * processes it can tell apart from others (a real pid, a marker that
- * isn't empty, since owns matches the command line against it).
- */
 function isInstance(x: unknown): x is Instance {
   if (typeof x !== "object" || x === null) return false;
   const i = x as Record<string, unknown>;
@@ -181,15 +175,11 @@ function isInstance(x: unknown): x is Instance {
   ];
   return (
     strings.every((k) => typeof i[k] === "string" && i[k] !== "") &&
-    // Only devd writes a record, and devd always runs Vite.
     typeof i.ui === "string" &&
     i.ui !== "" &&
     Array.isArray(i.procs) &&
-    // Dock and Vite: down stops by these, and one left out would outlive
-    // its record.
     i.procs.some((p: Partial<Proc> | null) => p?.name === "dock") &&
     i.procs.some((p: Partial<Proc> | null) => p?.name === "vite") &&
-    // One pid per process: a shared one would leave the other unstopped.
     new Set(i.procs.map((p: Partial<Proc> | null) => p?.pid)).size ===
       i.procs.length &&
     i.procs.every((p: unknown) => {
@@ -214,15 +204,9 @@ const unreadable = (file: string, dir: string, e: unknown) => {
 /** s quoted for a POSIX shell. */
 export const sq = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
-/**
- * The env file to source, always from the recorded instance it is
- * returned with: written on every up, so one an interrupted up left out
- * comes back, and one for an instance up didn't return is never written.
- */
 const writeEnv = (dir: string, i: Instance) =>
   writeWhole(envFile(dir), `${envLines(i).join("\n")}\n`);
 
-/** Writes path whole or not at all, so a reader never sees half a record. */
 function writeWhole(path: string, text: string) {
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, text, { mode: 0o600 });
@@ -242,14 +226,12 @@ export function build(binDir: string, log: (s: string) => void) {
     ["build", "-o", `${binDir}/`, "./cmd/dock", "./cmd/dock-demo"],
     { cwd: repo, stdio: ["ignore", "inherit", "inherit"] },
   );
-  // dock-demo's too: it writes the seed, which a reused instance keeps.
   return { buildId: `${buildId(dock)} ${buildId(join(binDir, "dock-demo"))}` };
 }
 
 const buildId = (bin: string) =>
   execFileSync("go", ["tool", "buildid", bin], { encoding: "utf8" }).trim();
 
-/** Whether pid is a zombie: exited but unreaped, so signal 0 still finds it. */
 function defunct(pid: number) {
   try {
     const stat = execFileSync("ps", ["-p", String(pid), "-o", "stat="], {
@@ -258,20 +240,13 @@ function defunct(pid: number) {
     });
     return stat.trim().startsWith("Z");
   } catch (e) {
-    // Gone (ps exits 1); anything else can't tell, so stop keeps state.
     if ((e as { status?: number | null }).status === 1) return false;
     throw new Error(`ps -p ${pid}: ${e instanceof Error ? e.message : e}`);
   }
 }
 
-/**
- * Whether pid runs and its command line still names marker. ps exits 1
- * for a pid that doesn't exist; anything else (no ps at all) throws, so
- * stop never takes "can't look" for "gone" and drops a live record.
- */
 function owns(p: Proc) {
   try {
-    // -ww: a narrow COLUMNS mustn't cut the line before the marker.
     const cmd = execFileSync(
       "ps",
       ["-ww", "-p", String(p.pid), "-o", "command="],
@@ -305,8 +280,6 @@ export async function observe(dir: string, log: (s: string) => void) {
   const { buildId } = build(join(dir, "bin"), log);
   const instance = readInstance(dir);
   const alive = !!instance && isAlive(instance);
-  // Owned again after the probes: one may have exited while the other
-  // was being asked.
   const healthy =
     alive &&
     (await answers(`${instance.api}/api/v1/health`)) &&
@@ -339,8 +312,6 @@ export async function ensure(log: (s: string) => void) {
     try {
       writeEnv(dir, instance);
     } catch (e) {
-      // Without its env file it isn't usable: stopped, so a failed up
-      // leaves nothing behind.
       await stop(dir, instance);
       throw new Error(
         `couldn't write ${envFile(dir)}, so stopped ${instance.api}: ${e instanceof Error ? e.message : e}`,
@@ -359,22 +330,14 @@ export async function ensure(log: (s: string) => void) {
  * (devdDir), never the state file's.
  */
 export async function stop(dir: string, inst: Instance) {
-  // Ours: a leader that is still ours, or a group whose leader is gone
-  // or a zombie (a group's id isn't reused while any member lives).
   const ours = inst.procs.filter(
-    (p) =>
-      owns(p) ||
-      // Zombie first: one reaped between the two checks then reads gone.
-      ((defunct(p.pid) || !running(p.pid)) && running(-p.pid)),
+    (p) => owns(p) || ((defunct(p.pid) || !running(p.pid)) && running(-p.pid)),
   );
-  // By group: a child (Vite's esbuild, say) can outlive its leader.
   const live = (p: Proc) => running(-p.pid);
   for (const p of ours) signal(p.pid, "SIGTERM");
   for (let i = 0; i < 50 && ours.some(live); i++) await sleep(100);
   for (const p of ours.filter(live)) signal(p.pid, "SIGKILL");
   for (let i = 0; i < 20 && ours.some(live); i++) await sleep(100);
-  // A group that outlives SIGKILL (we may not signal it) keeps the
-  // record, so a later down can still find it.
   const left = ours.filter(live);
   if (left.length > 0) {
     throw new Error(
@@ -384,7 +347,6 @@ export async function stop(dir: string, inst: Instance) {
   clearDir(dir);
 }
 
-/** Empties dir but for bin/ (so the next start needs no fresh build) and the lock. */
 function clearDir(dir: string) {
   if (!existsSync(dir)) return;
   for (const f of readdirSync(dir)) {
@@ -397,9 +359,7 @@ function clearDir(dir: string) {
 function signal(pid: number, sig: NodeJS.Signals) {
   try {
     process.kill(-pid, sig);
-  } catch {
-    // already gone
-  }
+  } catch {}
 }
 
 /**
@@ -412,8 +372,6 @@ export async function locked<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = devdDir();
   const lock = join(dir, "lock");
   const mine = join(dir, `lock.${process.pid}`);
-  // Before starting anything: with the guard abandoned, this lock could
-  // be taken but never released.
   refuseAbandoned(dir);
   for (let i = 0; ; i++) {
     rmSync(mine, { recursive: true, force: true });
@@ -432,14 +390,10 @@ export async function locked<T>(fn: (dir: string) => Promise<T>): Promise<T> {
       await sleep(250);
     }
   }
-  // Again once it's ours: a down may have died holding the guard while
-  // this waited. Left as is, the lock is a dead owner's on exit.
   refuseAbandoned(dir);
   try {
     return await fn(dir);
   } finally {
-    // Under the guard, so a recovery that read this lock's pid can't
-    // see it released and drop the next owner's in its place.
     const release = () => {
       if (readOr(join(lock, "pid"), "") === String(process.pid)) {
         dropLock(lock, dir);
@@ -449,13 +403,6 @@ export async function locked<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   }
 }
 
-/**
- * Removes a dead owner's lock, under the guard (lock.recover). Owners
- * release theirs under it too, so while the guard is held the lock can
- * neither be released nor taken: the pid read and found dead here is
- * still the lock's owner when it is dropped, however long this pauses.
- * False when another process holds the guard.
- */
 function recoverStale(dir: string, lock: string) {
   return guarded(dir, () => {
     const pid = Number(readOr(join(lock, "pid"), "0"));
@@ -463,16 +410,9 @@ function recoverStale(dir: string, lock: string) {
   });
 }
 
-/**
- * Throws when lock.recover was left by a devd that died: only a person
- * removes it (taking it over would race), and until then neither the
- * lock's release nor its recovery can run.
- */
 function refuseAbandoned(dir: string) {
   const recover = join(dir, "lock.recover");
   const holder = Number(readOr(join(recover, "pid"), "0"));
-  // Read again once found dead: a holder that released and exited
-  // between the two reads left no guard, or someone else's.
   if (
     holder &&
     !running(holder) &&
@@ -484,14 +424,6 @@ function refuseAbandoned(dir: string) {
   }
 }
 
-/**
- * Runs fn holding lock.recover, which recovering a stale lock and
- * releasing one both take. The guard is published like the lock, its
- * pid already inside, and only its holder removes it; one whose holder
- * died (inside a few milliseconds of work) is reported, not taken over,
- * since taking it over would race the same way. False, without running
- * fn, while another process holds it.
- */
 function guarded(dir: string, fn: () => void) {
   const recover = join(dir, "lock.recover");
   const mine = join(dir, `lock.recover.${process.pid}`);
@@ -513,11 +445,6 @@ function guarded(dir: string, fn: () => void) {
   return true;
 }
 
-/**
- * Removes a lock by renaming it away first: deleting it in place would
- * leave it an empty directory for a moment, which a waiter's rename
- * could replace and then lose.
- */
 function dropLock(lock: string, dir: string) {
   const gone = join(dir, `lock.gone.${process.pid}`);
   rmSync(gone, { recursive: true, force: true });
@@ -533,7 +460,6 @@ const readOr = (path: string, fallback: string) => {
   }
 };
 
-/** Whether pid runs: only ESRCH says it doesn't (EPERM is someone's live process). */
 function running(pid: number) {
   try {
     process.kill(pid, 0);
@@ -543,24 +469,17 @@ function running(pid: number) {
   }
 }
 
-/**
- * Processes that die with this script: a throwaway instance's, and a
- * devd instance's until its state file is written (so an interrupted
- * boot leaves nothing running that devd doesn't know of).
- */
 let owned: ChildProcess[] = [];
 
 /** Kills the processes this script owns now (process.on("exit") safe). */
 export function killOwned() {
   for (const child of owned.reverse()) {
-    // Also a group whose leader exited but whose members run on.
     if (child.pid && (child.exitCode === null || running(-child.pid))) {
       signal(child.pid, "SIGKILL");
     }
   }
 }
 
-/** Waits until url answers 200, failing early with the log's tail when child exits. */
 async function waitFor(
   url: string,
   seconds: number,
@@ -583,7 +502,6 @@ async function waitFor(
 /** The shell lines that point `dock` at an instance (devd env). */
 export function envLines(i: Instance) {
   return [
-    // A context, or a platform token for another Dock, mustn't ride along.
     "unset DOCK_CONTEXT DOCK_PLATFORM_TOKEN",
     `export DOCK_URL=${i.api}`,
     `export DOCK_TOKEN=${i.token}`,
@@ -623,7 +541,6 @@ export async function freePorts(n: number): Promise<number[]> {
   }
 }
 
-/** The env every process of an instance gets: no DOCK_* of the caller's, and HOME inside dir. */
 function isolatedEnv(dir: string, extra: Record<string, string> = {}) {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
@@ -640,7 +557,6 @@ function isolatedEnv(dir: string, extra: Record<string, string> = {}) {
 
 type BootOptions = {
   dir: string;
-  /** Outlives this process (devd) instead of dying with it (shots). */
   persistent: boolean;
   seed: boolean;
   vite: boolean;
@@ -681,10 +597,7 @@ export async function boot(o: BootOptions): Promise<Instance> {
     vitePort,
   ] = await freePorts(17);
   const local = (p?: number) => `"127.0.0.1:${p}"`;
-  // A TOML string: JSON's escapes (\" \\ \uXXXX) are TOML's too.
   const path = (...parts: string[]) => JSON.stringify(join(...parts));
-  // The analytics store must exist as a file for analytics to start; the
-  // fake runtime runs its own store in its place.
   writeFileSync(join(dir, "no-store"), "");
   const config = join(dir, "config.toml");
   writeFileSync(
@@ -726,7 +639,6 @@ source = ${path(dir, "releases")}
   );
 
   const fake = { DOCK_FAKE_RUNTIME: "1" };
-  // bootstrap prints the token on stdout and the password on stderr, once.
   const boot = spawnSync(
     join(bin, "dock"),
     ["admin", "bootstrap", "--config", config, "--email", seedEmail],
@@ -798,20 +710,15 @@ source = ${path(dir, "releases")}
         web,
       );
       ui = `http://127.0.0.1:${port}`;
-      // Seeding and Vite's start overlap.
       viteUp = waitFor(ui, 60, child, join(dir, "vite.log"));
-      // Awaited after seeding; failing before then mustn't go unhandled.
       viteUp.catch(() => {});
     }
     if (o.seed) {
       o.log("seeding the demo's projects");
-      // Not synchronous: a SIGTERM meanwhile must still reach the exit
-      // hook, which stops this and what started before it.
       const seeder = spawn(
         join(bin, "dock-demo"),
         ["-seed", apiURL, "-spool", spool],
         {
-          // In the env, not the arguments: ps shows those to everyone.
           env: isolatedEnv(dir, { DOCK_DEMO_PASSWORD: password }),
           stdio: ["ignore", "ignore", "pipe"],
           detached: true,
@@ -826,18 +733,12 @@ source = ${path(dir, "releases")}
         seeder.once("error", no);
         seeder.once("close", ok);
       });
-      // Vite failing meanwhile ends the wait (and boot) at once; the exit
-      // hook stops the seeder with the rest.
       await Promise.race([seeded, viteUp]);
       const code = await seeded;
       owned = owned.filter((c) => c !== seeder);
       if (code !== 0) throw new Error(`dock-demo -seed: ${stderr}`);
     }
     await viteUp;
-    // Seeding and Vite can succeed after Dock (or Vite) died: never
-    // record a dead instance as up. Asked of ps, not only Node: an exit
-    // may not be in exitCode yet (and an unreaped child is a <defunct>
-    // to ps).
     for (const [name, child] of children) {
       const proc = procs.find((p) => p.pid === child.pid);
       if (
@@ -864,9 +765,7 @@ source = ${path(dir, "releases")}
       started: new Date().toISOString(),
     };
     if (o.persistent) {
-      // What down stops by; ensure writes the env file from it.
       writeWhole(stateFile(dir), `${JSON.stringify(instance, null, 2)}\n`);
-      // Committed: devd down stops these from now on.
       const ids = new Set(procs.map((p) => p.pid));
       owned = owned.filter((c) => !ids.has(c.pid ?? -1));
     }
@@ -876,7 +775,6 @@ source = ${path(dir, "releases")}
   try {
     return await serve();
   } catch (e) {
-    // A boot that failed halfway leaves nothing running.
     for (const p of procs) signal(p.pid, "SIGKILL");
     throw e;
   }

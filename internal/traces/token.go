@@ -10,15 +10,6 @@ import (
 	"sync/atomic"
 )
 
-// A service token says which org, project, environment, service and
-// release a span comes from, so the ingest never trusts a span's own
-// attributes for that. It is "dtr1.<org>.<project>.<env>.<service>.<release>.<mac>",
-// the MAC the first 16 bytes of HMAC-SHA256 of everything before it under
-// the install's trace key, in hex: checked with no lookup. Dock puts one
-// in each release's environment (OTEL_EXPORTER_OTLP_HEADERS), so a new
-// release has a new token.
-
-// tokenPrefix starts every token, and names its version.
 const tokenPrefix = "dtr1."
 
 // Claims are what a token says.
@@ -45,7 +36,6 @@ func Mint(key []byte, c Claims) string {
 	return body + "." + hex.EncodeToString(mac(key, body))
 }
 
-// errToken is a token that isn't one Dock made with this key.
 var errToken = errors.New("not a Dock service token; send the token Dock sets in OTEL_EXPORTER_OTLP_HEADERS")
 
 // Parse checks a token against key and returns its claims.
@@ -71,14 +61,12 @@ func Parse(key []byte, tok string) (Claims, error) {
 	return Claims{Org: ids[0], Project: ids[1], Env: ids[2], Service: ids[3], Release: ids[4]}, nil
 }
 
-// mac is the first 16 bytes of HMAC-SHA256(key, body).
 func mac(key []byte, body string) []byte {
 	m := hmac.New(sha256.New, key)
 	m.Write([]byte(body))
 	return m.Sum(nil)[:16]
 }
 
-// cutLast cuts s around the last sep.
 func cutLast(s, sep string) (string, string, bool) {
 	i := strings.LastIndex(s, sep)
 	if i < 0 {

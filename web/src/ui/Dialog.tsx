@@ -1,10 +1,5 @@
 import type { ReactNode } from "react";
 
-/**
- * Opens the dialog as it appears (a ref callback). React's autoFocus runs
- * before showModal, which then focuses the first focusable element (the
- * close button): focus the first field instead.
- */
 const showModal = (d: HTMLDialogElement | null) => {
   if (!d || d.open) return;
   d.showModal();
@@ -47,7 +42,6 @@ export function Dialog({
         e.preventDefault();
         onClose();
       }}
-      // A click on the backdrop lands on the <dialog> itself.
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       className={`dlg w-full rounded-panel border border-edge bg-panel p-0 text-left whitespace-normal text-fg ${className ?? `m-auto ${wide ? "max-w-[640px]" : "max-w-[500px]"}`}`}
     >

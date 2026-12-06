@@ -5,13 +5,6 @@ import (
 	"time"
 )
 
-// A server's own cookies take the __Host- prefix over HTTPS. A browser
-// keeps such a cookie only host-only, Secure and on Path=/, so an app on
-// a sibling hostname (the server at dock.example.com, apps at
-// *.example.com) can't set one with Domain=example.com for the server to
-// read before its own. Plain HTTP (a tailnet address, `make dev`) can't
-// use the prefix and keeps the bare names.
-
 // HostPrefix is the cookie name prefix browsers lock to the host.
 const HostPrefix = "__Host-"
 

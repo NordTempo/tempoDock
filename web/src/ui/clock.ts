@@ -1,10 +1,5 @@
 import { useSyncExternalStore } from "react";
 
-// One shared 1-second clock for durations that count while something runs
-// (a deploy step's time). It ticks only while a component asks for it with
-// `active` and the tab is visible: with nothing running on screen, or the
-// tab hidden, no timer is armed. Each tick changes text only.
-
 let now = Date.now();
 let timer: ReturnType<typeof setInterval> | undefined;
 const listeners = new Set<() => void>();
@@ -14,7 +9,6 @@ const tick = () => {
   for (const listener of listeners) listener();
 };
 
-/** Arms or clears the timer to match who listens and whether the tab shows. */
 const sync = () => {
   const run = listeners.size > 0 && document.visibilityState === "visible";
   if (run && !timer) {
@@ -40,8 +34,6 @@ const subscribe = (listener: () => void) => {
 
 const idle = () => () => {};
 
-// Between ticks the value is fixed, as useSyncExternalStore needs; with
-// no timer armed it catches up to the wall clock at most once a second.
 const snapshot = () => {
   if (!timer && Date.now() - now >= 1000) now = Date.now();
   return now;

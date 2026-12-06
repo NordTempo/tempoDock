@@ -23,43 +23,24 @@ import (
 	"time"
 )
 
-// measuredProcs is the GOMAXPROCS the measured daemons run with: the
-// small servers Dock is for, and the same on any machine. The Go runtime's
-// idle memory grows with it (24.6 MB at 4, 29.1 MB at 16 for Dock with 20
-// SSE clients), so a 16-core CI runner would otherwise fail a memory
-// budget that a 4-vCPU one passes.
 const measuredProcs = "GOMAXPROCS=4"
 
-// Budgets. Absolute ones are product targets (docs/experience.md) with
-// headroom; relative ones compare against baseline.json.
 const (
 	cliBudget = 20 * time.Millisecond
-	// Anonymous RSS of the idle daemon, plus each open SSE stream's share:
-	// mostly its handler goroutine's stack, about 0.11 MB, which the
-	// runtime keeps after the handshake. The idle reading is the median of
-	// idleStarts daemons. Starts used to differ by up to 7 MB, mostly
-	// transparent huge pages, which serve now turns off (cmd/dock
-	// withoutTHP), and about 1 MB of what start-up leaves in SQLite's C
-	// heap (docs/performance.md). The budget keeps 2 MB above main's
-	// typical median.
+
 	idleAnonBudget      = 32 << 20
 	sseClientAnonBudget = 150 << 10
-	idleTicksBudget     = 2 // clock ticks (usually 10 ms each) per idle window
-	// Wake-ups (voluntary context switches) per second: what a forgotten
-	// ticker shows up as long before it costs measurable CPU. Each SSE
-	// client adds a heartbeat every 25 s.
+	idleTicksBudget     = 2
+
 	idleWakeupsBudget      = 0.2
 	sseClientWakeupsBudget = 0.2
 	apiP95Budget           = 20 * time.Millisecond
-	initialJSBudget        = 200 << 10 // gzipped
-	cssBudget              = 30 << 10  // gzipped
-	fontsBudget            = 150 << 10 // woff2, already compressed
-	// Fonts a first load can fetch: style A's Inter and JetBrains Mono,
-	// Latin subsets (docs/design/README.md).
+	initialJSBudget        = 200 << 10
+	cssBudget              = 30 << 10
+	fontsBudget            = 150 << 10
+
 	initialFontsBudget = 100 << 10
-	// binaryGrowthLimit is how far a binary may grow past its recorded
-	// baseline. Kept small so the baseline, not this margin, is the
-	// budget: re-recording it is a visible, reviewed raise.
+
 	binaryGrowthLimit = 0.03
 )
 
@@ -72,33 +53,20 @@ type options struct {
 	benchCount           int
 	nsTol, allocsTol     float64
 	update               bool
-	// rerecord, with update, re-records only the benchmarks this
-	// go test -bench pattern matches (updateBaseline).
+
 	rerecord string
 
-	// baseRev is the git revision whose baseline this one's budgets are
-	// compared with (budgetChanges); "" compares nothing.
 	baseRev string
 
-	// markdown is a file the results are also written to as Markdown, for
-	// CI's job summary and the perf comment on a pull request.
 	markdown string
 
 	// analytics is the analytics store's binary (ADR 0037).
 	analytics string
 
-	// speed is how much slower this machine is than the one that recorded
-	// the baseline (1 if unknown or faster). API latency budgets scale with
-	// it, so a slow CI runner gets proportionally more time.
 	speed float64
-	// softTiming reports timing budgets (start-up, latency, idle CPU and
-	// wake-ups, benchmark ns/op) as warnings instead of failures. For shared
-	// CI runners, whose noise and speed make timing unreliable; sizes,
-	// memory and allocation budgets still fail.
+
 	softTiming bool
 
-	// gate is shared by checks running side by side; nil when a check
-	// runs alone.
 	gate *gate
 }
 
@@ -110,9 +78,7 @@ func main() {
 	flag.StringVar(&o.analytics, "analytics", "bin/dock-analytics", "dock-analytics binary to measure (make build-analytics)")
 	flag.StringVar(&o.baseline, "baseline", "scripts/perf/baseline.json", "baseline for binary sizes and benchmarks")
 	flag.StringVar(&checks, "checks", checks, "comma-separated checks to run: binary, cli, daemon (idle and API latency), served-ui (the UI as the daemon serves it), ui, bench, analytics, traces")
-	// CI runs bench on its own (make perf-bench) and everything else with
-	// -skip bench (make perf-artifacts), so a new check joins the second
-	// job without listing it anywhere.
+
 	skip := flag.String("skip", "", "comma-separated checks to leave out of -checks")
 	flag.DurationVar(&o.idle, "idle", 30*time.Second, "length of each idle measurement window")
 	flag.IntVar(&o.sseClients, "sse", 20, "SSE clients connected during the second idle window")
@@ -164,11 +130,6 @@ func main() {
 	}
 }
 
-// checkFuncs are the checks by name, and stages the order they run in. The
-// groups of a stage run side by side under a gate: Dock's daemon and the
-// analytics store are separate processes, and most of their
-// checks' time is idle windows and waits that can overlap. The CLI's
-// start-up and the benchmarks are timed alone, before and after them.
 var (
 	checkFuncs = map[string]func(options, *table) error{
 		"binary": checkBinary, "cli": checkCLI, "daemon": checkDaemon, "served-ui": checkServedUI, "ui": checkUI, "bench": checkBench,
@@ -181,8 +142,6 @@ var (
 	}
 )
 
-// runChecks runs the checks in o.checks stage by stage and adds their rows
-// to t in stage and group order, whatever order they finish in.
 func runChecks(o options, t *table) {
 	for _, stage := range stages {
 		var groups [][]string
@@ -218,12 +177,6 @@ func runChecks(o options, t *table) {
 	}
 }
 
-// gate keeps checks running side by side from moving each other's
-// numbers. A group holds it by default, so start-up, seeding, load and
-// anything timed run with nothing else busy. Idle windows and waits let go
-// of it (apart): an idle window counts its own process's CPU ticks,
-// voluntary context switches and memory, which another process's load
-// doesn't change. A nil *gate, for a check running alone, only runs.
 type gate struct{ mu sync.Mutex }
 
 func (g *gate) enter() {
@@ -238,7 +191,6 @@ func (g *gate) leave() {
 	}
 }
 
-// apart runs f, an idle window or a wait, without holding the gate.
 func (g *gate) apart(f func() error) error {
 	if g != nil {
 		g.mu.Unlock()
@@ -247,7 +199,6 @@ func (g *gate) apart(f func() error) error {
 	return f()
 }
 
-// pause sleeps for d without holding the gate.
 func (g *gate) pause(d time.Duration) {
 	_ = g.apart(func() error { time.Sleep(d); return nil })
 }
@@ -259,9 +210,9 @@ const (
 	fail result = "FAIL"
 	info result = "info"
 	warn result = "warn"
-	// waived is over budget, but listed in baseline.json's waivers.
+
 	waived result = "waived"
-	// skipped is a check whose subject isn't in the tree yet.
+
 	skipped result = "skipped"
 )
 
@@ -273,7 +224,7 @@ type row struct {
 type table struct {
 	rows []row
 	errs []error
-	// waivers are known over-budget checks (by name) with the reason.
+
 	waivers    map[string]string
 	softTiming bool
 }
@@ -282,8 +233,6 @@ func (t *table) add(check, measured, budget string, r result) {
 	t.rows = append(t.rows, row{check, measured, budget, r})
 }
 
-// withinTiming is within for timing budgets: with -soft-timing a miss is a
-// warning, not a failure.
 func (t *table) withinTiming(check, measured, budget string, pass bool) {
 	if !pass && t.softTiming {
 		if _, isWaived := t.waivers[check]; !isWaived {
@@ -294,7 +243,6 @@ func (t *table) withinTiming(check, measured, budget string, pass bool) {
 	t.within(check, measured, budget, pass)
 }
 
-// within adds a row that passes when measured ≤ budget, or is waived.
 func (t *table) within(check, measured, budget string, pass bool) {
 	_, isWaived := t.waivers[check]
 	switch {

@@ -77,7 +77,7 @@ func (c *client) do(ctx context.Context, method, path string, body, out any) err
 		if err != nil {
 			return err
 		}
-		// The CSRF check wants the UI's origin on every change.
+
 		req.Header.Set("Origin", c.base)
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")

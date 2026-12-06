@@ -165,8 +165,7 @@ func (q DashboardQuery) Previous() (Query, bool) {
 	case CompareNone:
 		return prev, false
 	case CompareYear:
-		// As long as the range: shifting each end apart could fold a
-		// range around 29 February to nothing.
+
 		prev.From = time.UnixMilli(q.From).AddDate(-1, 0, 0).UnixMilli()
 		prev.To = prev.From + (q.To - q.From)
 	default:

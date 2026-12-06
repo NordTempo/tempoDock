@@ -28,15 +28,13 @@ import (
 const DefaultAPI = "https://api.cloudflare.com/client/v4"
 
 const (
-	// maxBody caps what is read of a response.
 	maxBody = 1 << 20
-	// maxPages caps paging, so a huge account can't keep a call going.
+
 	maxPages = 40
-	// pageSize is the page size of list calls.
+
 	pageSize = 50
 )
 
-// defaultHTTP is the HTTP client of Clients that don't set one.
 var defaultHTTP = &http.Client{}
 
 // Client calls Cloudflare's API with one API token.
@@ -211,7 +209,6 @@ type TargetURL struct {
 	Expression string `json:"expression,omitempty"`
 }
 
-// envelope is Cloudflare's response wrapper.
 type envelope struct {
 	Success    bool            `json:"success"`
 	Errors     []apiMessage    `json:"errors"`
@@ -240,8 +237,7 @@ func (c *Client) VerifyToken(ctx context.Context, accountID string) error {
 	}
 	err := c.do(ctx, "verify the token", http.MethodGet, "/user/tokens/verify", nil, nil, &res)
 	if e, ok := AsError(err); ok && e.Denied() && accountID != "" {
-		// Only a refusal there too, or success, counts: anything else
-		// (a 404 for a user token) keeps the first refusal.
+
 		aerr := c.do(ctx, "verify the token", http.MethodGet, "/accounts/"+url.PathEscape(accountID)+"/tokens/verify", nil, nil, &res)
 		if ae, ok := AsError(aerr); aerr == nil || (ok && (ae.Denied() || ae.Temporary())) {
 			err = aerr
@@ -445,7 +441,6 @@ func tunnelsPath(accountID string) string {
 	return "/accounts/" + url.PathEscape(accountID) + "/cfd_tunnel"
 }
 
-// list fetches every page of a list call, up to maxPages.
 func list[T any](ctx context.Context, c *Client, op, path string, q url.Values) ([]T, error) {
 	if q == nil {
 		q = url.Values{}
@@ -467,14 +462,11 @@ func list[T any](ctx context.Context, c *Client, op, path string, q url.Values) 
 	return all, nil
 }
 
-// do sends one request and decodes its result into out (nil ignores it).
 func (c *Client) do(ctx context.Context, op, method, path string, q url.Values, body, out any) error {
 	_, err := c.call(ctx, op, method, path, q, body, out)
 	return err
 }
 
-// call sends one request and decodes its result into out, returning the
-// number of pages a list has (1 when it doesn't say).
 func (c *Client) call(ctx context.Context, op, method, path string, q url.Values, body, out any) (int, error) {
 	base := c.API
 	if base == "" {
@@ -510,7 +502,7 @@ func (c *Client) call(ctx context.Context, op, method, path string, q url.Values
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
 		}
-		// The URL holds no secret, but the error is all we show.
+
 		var ue *url.Error
 		if errors.As(err, &ue) {
 			err = ue.Err
@@ -523,7 +515,7 @@ func (c *Client) call(ctx context.Context, op, method, path string, q url.Values
 	if resp.StatusCode/100 != 2 || (decodeErr == nil && !env.Success) {
 		e := &Error{Op: op, Status: resp.StatusCode, Message: http.StatusText(resp.StatusCode)}
 		if e.Status/100 == 2 {
-			e.Status = http.StatusBadRequest // success: false on a 2xx
+			e.Status = http.StatusBadRequest
 		}
 		var msgs []string
 		for _, m := range env.Errors {
@@ -553,8 +545,6 @@ func (c *Client) call(ctx context.Context, op, method, path string, q url.Values
 	return pages, nil
 }
 
-// cleanLine makes s one printable line of at most n bytes, for error
-// messages built from what Cloudflare sends.
 func cleanLine(s string, n int) string {
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsPrint(r) {

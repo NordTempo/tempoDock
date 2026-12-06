@@ -27,12 +27,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 )
 
-// version is set at build time (-ldflags -X main.version=...).
 var version = "dev"
 
-// serveCmd runs the store's HTTP API (analytics.Client is its client)
-// until ctx ends. The token comes from DOCK_ANALYTICS_TOKEN: Dock makes
-// one per install and passes it to the container.
 func serveCmd(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	var sf storeFlags
@@ -46,8 +42,7 @@ func serveCmd(ctx context.Context, args []string) error {
 		return errors.New("DOCK_ANALYTICS_TOKEN must be set to the install's analytics token (at least 32 characters); Dock sets it when it starts the container")
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	// A restore ends the process once the database is on disk: the
-	// container's restart opens it (store.Receive).
+
 	ctx, exit := context.WithCancel(ctx)
 	defer exit()
 	s, err := sf.open(ctx)
@@ -65,27 +60,24 @@ func serveCmd(ctx context.Context, args []string) error {
 
 	a := newAPI(s, token, log, max(1, *queries), *trimMB<<20)
 	a.db, a.exit = sf.db, exit
-	// Locations: the database in the volume next to the store's, if one
-	// was downloaded (POST /v1/geoip).
+
 	if a.geo, err = geo.Open(filepath.Join(filepath.Dir(sf.db), "geoip")); err != nil {
 		log.Error("location database: events get no location until it is downloaded again", "err", err)
 	}
 	a.locate = a.geo.Locate
-	// Cities counted before the store kept coordinates get them by name.
+
 	s.FindCities(a.geo.Cities)
 	log.Info("dock-analytics listening", "version", version, "addr", *listen, "db", sf.db)
 	return a.serve(ctx, *listen, a.handler())
 }
 
-// serve runs handler on addr until ctx ends, giving memory back a minute
-// after the last request (idleTrim).
 func (a *api) serve(ctx context.Context, addr string, handler http.Handler) error {
 	idle := &idleTrim{after: trimAfter, trim: a.trim}
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           idle.wrap(handler),
 		ReadHeaderTimeout: 10 * time.Second,
-		// Idle keep-alive connections close, after Caddy's own two minutes.
+
 		IdleTimeout: 3 * time.Minute,
 	}
 	errc := make(chan error, 1)
@@ -104,15 +96,8 @@ func (a *api) serve(ctx context.Context, addr string, handler http.Handler) erro
 	return err
 }
 
-// trimAfter is how long the store waits after its last request before
-// it gives back cached memory (idleTrim).
 const trimAfter = time.Minute
 
-// idleTrim runs trim once, after a minute without requests. Its timer is
-// armed by a request and pushed back by the next, so it never runs while
-// the store is idle and only fires once per busy spell. Without it,
-// DuckDB keeps up to its memory limit cached after a dashboard or a
-// backlog (Store.Trim), and Go keeps the heap a large write needed.
 type idleTrim struct {
 	after time.Duration
 	trim  func()
@@ -121,7 +106,6 @@ type idleTrim struct {
 	t  *time.Timer
 }
 
-// wrap marks every request as activity.
 func (it *idleTrim) wrap(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		it.touch()
@@ -129,7 +113,6 @@ func (it *idleTrim) wrap(h http.Handler) http.Handler {
 	})
 }
 
-// touch arms the timer, or pushes it back.
 func (it *idleTrim) touch() {
 	it.mu.Lock()
 	defer it.mu.Unlock()
@@ -140,7 +123,6 @@ func (it *idleTrim) touch() {
 	it.t.Reset(it.after)
 }
 
-// fire runs trim once the timer expires.
 func (it *idleTrim) fire() {
 	it.mu.Lock()
 	it.t = nil
@@ -148,38 +130,31 @@ func (it *idleTrim) fire() {
 	it.trim()
 }
 
-// api serves the store over HTTP: the analytics store (serveCmd) or the
-// trace store (tracesCmd), with s nil.
 type api struct {
 	s *store.Store
-	// trims is the store whose memory trim and trimIfBig give back.
+
 	trims interface {
 		Trim(context.Context) error
 		TryTrim(context.Context) (bool, error)
 	}
 	token []byte
 	log   *slog.Logger
-	// locate looks up locations, from geo (which may have no database).
+
 	locate store.Locator
 	geo    *geo.DB
 
-	// slots bounds how many queries run at once.
 	slots chan struct{}
-	// trimAbove is the anonymous memory (bytes) above which a finished
-	// query trims.
+
 	trimAbove int64
-	// db is the database file a restore goes next to; exit ends the
-	// process after one.
+
 	db   string
 	exit func()
 }
 
-// newAPI returns the API for s; every call but health needs token.
 func newAPI(s *store.Store, token string, log *slog.Logger, queries int, trimAbove int64) *api {
 	return &api{s: s, trims: s, token: []byte(token), log: log, slots: make(chan struct{}, queries), trimAbove: trimAbove}
 }
 
-// handler routes the API's calls.
 func (a *api) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+analytics.HealthPath, a.health)
@@ -222,8 +197,6 @@ func (a *api) handler() http.Handler {
 	return mux
 }
 
-// trim gives memory back: the store's (store.Trim, which waits for
-// whatever runs) and Go's heap. The idle timer calls it.
 func (a *api) trim() {
 	if err := a.trims.Trim(context.Background()); err != nil {
 		a.log.Error("trim memory", "err", err)
@@ -231,9 +204,6 @@ func (a *api) trim() {
 	debug.FreeOSMemory()
 }
 
-// trimIfBig trims after a query when the process holds more than
-// trimAbove, unless something else is running: the next query or the
-// idle trim gets it then.
 func (a *api) trimIfBig() {
 	if a.trimAbove <= 0 || rssAnon() < a.trimAbove {
 		return
@@ -247,8 +217,6 @@ func (a *api) trimIfBig() {
 	}
 }
 
-// rssAnon is the process's anonymous resident memory in bytes, what the
-// container's memory limit counts; 0 if it can't be read.
 func rssAnon() int64 {
 	b, err := os.ReadFile("/proc/self/status")
 	if err != nil {
@@ -266,7 +234,6 @@ func rssAnon() int64 {
 	return kb << 10
 }
 
-// auth requires the install's token.
 func (a *api) auth(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := r.Header.Get("Authorization")
@@ -278,8 +245,6 @@ func (a *api) auth(next http.HandlerFunc) http.Handler {
 	})
 }
 
-// health reports the store's size (analytics.HealthPath); no token, so
-// Dock can tell a stopped container from a wrong token.
 func (a *api) health(w http.ResponseWriter, r *http.Request) {
 	st, err := a.s.Stats(r.Context())
 	if err != nil {
@@ -293,7 +258,6 @@ func (a *api) health(w http.ResponseWriter, r *http.Request) {
 	reply(w, h)
 }
 
-// write appends a batch of JSON-line events (analytics.WritePath).
 func (a *api) write(w http.ResponseWriter, r *http.Request) {
 	source := r.URL.Query().Get("source")
 	pos, err := strconv.ParseUint(r.URL.Query().Get("position"), 10, 64)
@@ -327,8 +291,6 @@ func (a *api) write(w http.ResponseWriter, r *http.Request) {
 	reply(w, res)
 }
 
-// storeLimits reads a write's limits from its query (analytics.StoreLimits):
-// one left out is the store's default.
 func storeLimits(q url.Values) (analytics.StoreLimits, error) {
 	var lim analytics.StoreLimits
 	for name, v := range map[string]*int64{"site_day_events": &lim.SiteDayEvents, "site_day_replay_bytes": &lim.SiteDayReplayBytes, "max_bytes": &lim.MaxBytes} {
@@ -343,14 +305,9 @@ func storeLimits(q url.Values) (analytics.StoreLimits, error) {
 	return lim, nil
 }
 
-// readEvents decodes up to analytics.MaxWriteBatch JSON-line events.
-// Lines that aren't events are skipped and counted rather than failing
-// the batch: the batch's position is written either way, so one bad line
-// can't hold a server's spool up forever. A line over the size cap or a
-// batch over the count cap is the caller's error.
 func readEvents(body io.Reader) (events []analytics.Event, skipped int, err error) {
 	sc := bufio.NewScanner(body)
-	// The buffer's capacity counts as a limit too: keep it under the cap.
+
 	sc.Buffer(make([]byte, 0, 4<<10), analytics.MaxEventBytes)
 	for sc.Scan() {
 		if len(sc.Bytes()) == 0 {
@@ -369,9 +326,6 @@ func readEvents(body io.Reader) (events []analytics.Event, skipped int, err erro
 	return events, skipped, sc.Err()
 }
 
-// writeReplay appends a batch of JSON-line replay chunks
-// (analytics.ReplayWritePath). Like write, lines that aren't chunks are
-// skipped and counted, the batch's position written either way.
 func (a *api) writeReplay(w http.ResponseWriter, r *http.Request) {
 	source := r.URL.Query().Get("source")
 	pos, err := strconv.ParseUint(r.URL.Query().Get("position"), 10, 64)
@@ -423,10 +377,6 @@ func (a *api) writeReplay(w http.ResponseWriter, r *http.Request) {
 	reply(w, res)
 }
 
-// replayData streams segments' rrweb events (analytics.ReplayDataPath),
-// gzipped for a caller that takes it: the control plane passes the bytes
-// on to the browser as they are. It takes no query slot: past one
-// lookup it reads files, not the database.
 func (a *api) replayData(w http.ResponseWriter, r *http.Request) {
 	site, err := strconv.ParseInt(r.URL.Query().Get("site"), 10, 64)
 	if err != nil {
@@ -452,7 +402,7 @@ func (a *api) replayData(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 	case started:
-		a.log.Error("replay data", "err", err) // the answer is cut short
+		a.log.Error("replay data", "err", err)
 	case errors.As(err, &bad):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	default:
@@ -460,12 +410,10 @@ func (a *api) replayData(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// writerFunc is a function as an io.Writer.
 type writerFunc func(p []byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
-// pruneReplays deletes a site's old replays (analytics.ReplayPrunePath).
 func (a *api) pruneReplays(w http.ResponseWriter, r *http.Request) {
 	var q analytics.ReplayPrune
 	if err := json.UnmarshalRead(io.LimitReader(r.Body, 4<<10), &q); err != nil {
@@ -481,9 +429,6 @@ func (a *api) pruneReplays(w http.ResponseWriter, r *http.Request) {
 	reply(w, res)
 }
 
-// updateGeoIP has the location database fetched for this month, unless
-// it is there (analytics.GeoIPPath). The control plane asks once a day;
-// a month's first ask downloads it (about 130 MB).
 func (a *api) updateGeoIP(w http.ResponseWriter, r *http.Request) {
 	if a.geo == nil {
 		http.Error(w, "no location database directory", http.StatusInternalServerError)
@@ -492,7 +437,7 @@ func (a *api) updateGeoIP(w http.ResponseWriter, r *http.Request) {
 	before := a.geo.Month()
 	month, err := a.geo.Update(r.Context(), time.Now())
 	if month != before {
-		// A new database may place cities the last one couldn't.
+
 		a.s.FindCities(a.geo.Cities)
 	}
 	if err != nil && month == "" {
@@ -506,9 +451,6 @@ func (a *api) updateGeoIP(w http.ResponseWriter, r *http.Request) {
 	reply(w, analytics.GeoIP{Month: month})
 }
 
-// prune deletes a site's old raw events (analytics.PrunePath): a write,
-// so neither a query slot nor the query timeout; a first prune of a long
-// history may take minutes.
 func (a *api) prune(w http.ResponseWriter, r *http.Request) {
 	var q analytics.PruneQuery
 	if err := json.UnmarshalRead(io.LimitReader(r.Body, 4<<10), &q); err != nil {
@@ -524,8 +466,6 @@ func (a *api) prune(w http.ResponseWriter, r *http.Request) {
 	reply(w, res)
 }
 
-// snapshot streams the database file (analytics.SnapshotPath) for a move
-// to another server. Writes wait until it is sent.
 func (a *api) snapshot(w http.ResponseWriter, r *http.Request) {
 	started := false
 	err := a.s.Snapshot(r.Context(), func(size, events int64) {
@@ -538,13 +478,11 @@ func (a *api) snapshot(w http.ResponseWriter, r *http.Request) {
 	case err != nil && !started:
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	case err != nil:
-		// The answer is cut short of its length, which the receiver sees.
+
 		a.log.Error("snapshot", "err", err)
 	}
 }
 
-// restore takes another store's snapshot (analytics.RestorePath) into an
-// empty store, then exits so the container restarts on it.
 func (a *api) restore(w http.ResponseWriter, r *http.Request) {
 	st, err := a.s.Stats(r.Context())
 	if err != nil {
@@ -566,7 +504,6 @@ func (a *api) restore(w http.ResponseWriter, r *http.Request) {
 	a.exit()
 }
 
-// cursor answers a source's position (analytics.CursorPath).
 func (a *api) cursor(w http.ResponseWriter, r *http.Request) {
 	pos, err := a.s.Cursor(r.Context(), r.URL.Query().Get("source"))
 	if err != nil {
@@ -576,15 +513,8 @@ func (a *api) cursor(w http.ResponseWriter, r *http.Request) {
 	reply(w, analytics.CursorResult{Position: pos})
 }
 
-// queryTimeout bounds one query, so a filter over years of a very busy
-// site fails with advice instead of holding a slot.
 const queryTimeout = 30 * time.Second
 
-// query serves one of the store's queries: the request body is its input,
-// the answer its result. Bad input is a 400 with the store's message.
-// At most -queries run at once (DuckDB runs each on all its threads
-// anyway), and a query that leaves the process big
-// trims it (api.trimIfBig).
 func query[Q, R any](a *api, run func(context.Context, Q) (R, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var q Q
@@ -617,7 +547,6 @@ func query[Q, R any](a *api, run func(context.Context, Q) (R, error)) http.Handl
 	}
 }
 
-// reply writes v as the JSON answer.
 func reply(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.MarshalWrite(w, v)

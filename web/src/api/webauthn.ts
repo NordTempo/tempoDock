@@ -1,10 +1,6 @@
 import type { components } from "./schema";
 
 // Passkeys in the browser (ADR 0057). The daemon sends WebAuthn options
-// as JSON with binary fields in base64url, and takes the credential back
-// the same way. Browsers with the JSON helpers (parse...FromJSON, toJSON)
-// convert with them; others get the same conversion by hand. Loaded with
-// what asks for a passkey, not with the app.
 
 type Challenge = components["schemas"]["PasskeyChallenge"];
 type Answer = components["schemas"]["PasskeyResponse"];
@@ -18,7 +14,6 @@ export const passkeysAvailable = () =>
  * resolves with the answer for POST /me/passkeys.
  */
 export async function createPasskey(challenge: Challenge): Promise<Answer> {
-  // The daemon's contract: PublicKeyCredentialCreationOptions as JSON.
   const json = challenge.options as PublicKeyCredentialCreationOptionsJSON;
   const publicKey =
     typeof PublicKeyCredential.parseCreationOptionsFromJSON === "function"
@@ -42,7 +37,6 @@ export async function createPasskey(challenge: Challenge): Promise<Answer> {
  * and resolves with the answer for the call that finishes it.
  */
 export async function getPasskey(challenge: Challenge): Promise<Answer> {
-  // The daemon's contract: PublicKeyCredentialRequestOptions as JSON.
   const json = challenge.options as PublicKeyCredentialRequestOptionsJSON;
   const publicKey =
     typeof PublicKeyCredential.parseRequestOptionsFromJSON === "function"
@@ -61,10 +55,6 @@ export async function getPasskey(challenge: Challenge): Promise<Answer> {
   );
 }
 
-/**
- * Runs a navigator.credentials call, turning the browser's errors into
- * ones that say what to do.
- */
 async function ask(call: () => Promise<Credential | null>) {
   try {
     const credential = await call();
@@ -83,7 +73,6 @@ async function ask(call: () => Promise<Credential | null>) {
   throw new Error("No passkey was used; try again or use another factor.");
 }
 
-/** The credential as JSON (PublicKeyCredential.toJSON) with its ceremony. */
 function answer(challenge: Challenge, c: PublicKeyCredential): Answer {
   return { ceremony: challenge.ceremony, credential: toJSON(c) };
 }

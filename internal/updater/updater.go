@@ -85,21 +85,15 @@ type Options struct {
 	Now func() time.Time
 }
 
-// unitPatterns match the units install.sh installs (dock.service,
-// dock-node.service, dock-update.path, ...), and not Docker's, whose
-// names start with "dock" too.
 var unitPatterns = []string{"dock.service", "dock-*.service", "dock-*.path"}
 
-// Daemon units.
 const (
 	controlPlaneUnit = "dock.service"
 	nodeUnit         = "dock-node.service"
 )
 
-// logTail is how much of the run's output the result keeps.
 const logTail = 16 << 10
 
-// errNoRequest: the unit started but there is nothing to do.
 var errNoRequest = errors.New("no update request")
 
 // Run applies the pending request, if any, and writes its result. It
@@ -134,8 +128,6 @@ func Run(ctx context.Context, o Options) (res update.Result, ok bool, err error)
 	return res, true, werr
 }
 
-// claim takes the request: renamed to ApplyingFile first, so the path
-// unit doesn't start the updater again for it.
 func claim(dir string) (update.Request, error) {
 	var req update.Request
 	if !update.Exists(dir, update.RequestFile) {
@@ -147,11 +139,8 @@ func claim(dir string) (update.Request, error) {
 	return req, update.ReadJSON(dir, update.ApplyingFile, &req)
 }
 
-// owner is a uid and gid.
 type owner struct{ uid, gid int }
 
-// ownerOf checks that dir is a real directory (not a symlink to
-// somewhere else) and returns its owner, who gets the result.
 func ownerOf(dir string) (owner, error) {
 	fi, err := os.Lstat(dir)
 	if err != nil {
@@ -164,23 +153,21 @@ func ownerOf(dir string) (owner, error) {
 	return owner{int(st.Uid), int(st.Gid)}, nil
 }
 
-// run is one update.
 type run struct {
 	o   Options
 	req update.Request
 	log io.Writer
-	// tail is the end of log, for install.sh's last words.
+
 	tail *tailWriter
-	// release is the verified copy of the release; prev what it replaces.
+
 	release, prev string
-	// caddy is the release's verified Dock Caddy, or "" for none staged.
+
 	caddy  string
 	backup string
 }
 
 func (r *run) say(format string, args ...any) { _, _ = fmt.Fprintf(r.log, "==> "+format+"\n", args...) }
 
-// apply runs the update and returns its result (without the log).
 func (r *run) apply(ctx context.Context) update.Result {
 	res := update.Result{Request: r.req, From: r.o.Current, StartedAt: r.o.Now().UTC()}
 	finish := func(s update.Status, err error) update.Result {
@@ -231,8 +218,7 @@ func (r *run) apply(ctx context.Context) update.Result {
 	if err == nil {
 		_ = os.RemoveAll(r.release)
 		if r.o.Node {
-			// A control plane keeps its staged release for nodes that
-			// were offline; a node has no use for its copy.
+
 			_ = os.RemoveAll(filepath.Dir(update.ReleaseDir(r.o.DataDir, r.req.Version)))
 		}
 		return finish(update.Succeeded, nil)
@@ -244,7 +230,6 @@ func (r *run) apply(ctx context.Context) update.Result {
 	return finish(update.RolledBack, err)
 }
 
-// check refuses requests that make no sense before anything is touched.
 func (r *run) check() error {
 	v := r.req.Version
 	switch {
@@ -258,11 +243,6 @@ func (r *run) check() error {
 	return nil
 }
 
-// verify copies the staged release into StateDir and checks the copies:
-// SHA256SUMS against its signature, the files against SHA256SUMS, and
-// the binary against the version it says, and Dock's Caddy when it was
-// staged (verifyCaddy). Then it unpacks the install tarball's deploy/
-// next to them.
 func (r *run) verify(ctx context.Context) error {
 	v := r.req.Version
 	staged := update.ReleaseDir(r.o.DataDir, v)
@@ -279,8 +259,7 @@ func (r *run) verify(ctx context.Context) error {
 			return fmt.Errorf("copy the staged %s: %w", name, err)
 		}
 	}
-	// The signature is optional here; ReadSums refuses a release that
-	// needs one and has none.
+
 	_, err := update.CopyFile(filepath.Join(staged, update.SigAsset), filepath.Join(r.release, update.SigAsset), 0o700)
 	signed := err == nil
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -312,9 +291,6 @@ func (r *run) verify(ctx context.Context) error {
 	return untarDeploy(filepath.Join(r.release, update.InstallAsset(v)), r.release)
 }
 
-// verifyCaddy copies the release's Dock Caddy when one was staged and
-// checks it against the sums. None staged (a control plane from before
-// it sent the update) leaves install.sh to fetch it.
 func (r *run) verifyCaddy(staged string, sums update.Sums) error {
 	name := update.CaddyAsset(r.o.Arch)
 	if _, ok := sums[name]; !ok {
@@ -334,8 +310,6 @@ func (r *run) verifyCaddy(staged string, sums update.Sums) error {
 	return nil
 }
 
-// save copies what install.sh replaces into StateDir/previous: the
-// binary, dock's units (unitPatterns) and Caddy's bootstrap config.
 func (r *run) save() error {
 	r.prev = filepath.Join(r.o.StateDir, "previous")
 	if err := os.RemoveAll(r.prev); err != nil {
@@ -366,10 +340,6 @@ func (r *run) save() error {
 	return nil
 }
 
-// backUp writes the control plane backup, the rollback point, while the
-// daemon runs: it takes no changes from its request on (core.UpdateHold),
-// so the backup has every change it accepted, and the console stays
-// readable meanwhile. Older backups go once it is written.
 func (r *run) backUp(ctx context.Context) error {
 	r.say("back up the control plane")
 	name := fmt.Sprintf("backup-%s-%s.tar.gz", r.o.Current, r.o.Now().UTC().Format("20060102-150405"))
@@ -388,8 +358,6 @@ func (r *run) backUp(ctx context.Context) error {
 	return nil
 }
 
-// rollback puts the saved binary, units, Caddy config and (on a control
-// plane) the database back, starts the daemon and checks it.
 func (r *run) rollback(ctx context.Context, unit string) error {
 	_ = r.o.System.Stop(ctx, unit)
 	if err := replace(filepath.Join(r.prev, "dock"), r.o.BinPath, 0o755); err != nil {
@@ -423,7 +391,6 @@ func (r *run) rollback(ctx context.Context, unit string) error {
 	return r.o.System.Healthy(ctx, r.o.Current, since)
 }
 
-// replace copies src over dst through a temporary file and a rename.
 func replace(src, dst string, perm os.FileMode) error {
 	tmp := dst + ".rollback"
 	_ = os.Remove(tmp)
@@ -436,8 +403,6 @@ func replace(src, dst string, perm os.FileMode) error {
 	return os.Rename(tmp, dst)
 }
 
-// untarDeploy unpacks deploy/ from an install tarball into dir: regular
-// files and directories only, never a path leaving it.
 func untarDeploy(tarball, dir string) error {
 	f, err := os.Open(tarball)
 	if err != nil {
@@ -494,7 +459,6 @@ func untarDeploy(tarball, dir string) error {
 	return nil
 }
 
-// tailWriter keeps the last max bytes written to it.
 type tailWriter struct {
 	max int
 	buf []byte
@@ -510,7 +474,6 @@ func (t *tailWriter) Write(p []byte) (int, error) {
 
 func (t *tailWriter) String() string { return string(t.buf) }
 
-// lastLine is the last line written that isn't empty.
 func (t *tailWriter) lastLine() string {
 	lines := strings.Split(strings.TrimSpace(string(t.buf)), "\n")
 	return strings.TrimSpace(lines[len(lines)-1])

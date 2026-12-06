@@ -7,7 +7,6 @@ import {
 import { useSiteView } from "../features/analytics/SitePage";
 
 // A site's funnels (ADR 0037): …/funnels?funnel=Checkout, funnel the one
-// shown (the first if none).
 type Search = AnalyticsSearch & { funnel?: string };
 
 export const Route = createFileRoute(

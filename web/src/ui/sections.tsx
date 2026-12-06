@@ -17,13 +17,7 @@ export function SettingsSection({
   children: ReactNode;
 }) {
   return (
-    <section
-      id={id}
-      aria-labelledby={`${id}-h`}
-      // 12px under the sticky header: html's scroll-padding-top
-      // (index.css) already keeps it clear of the header.
-      className="scroll-mt-[12px]"
-    >
+    <section id={id} aria-labelledby={`${id}-h`} className="scroll-mt-[12px]">
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 id={`${id}-h`} className="text-lg font-semibold">
           {title}

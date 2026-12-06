@@ -78,8 +78,6 @@ func ReadSums(dir, version string) (Sums, error) {
 	return ParseSums(raw)
 }
 
-// readSmall reads up to maxSums bytes of the file at path, without
-// following a symlink.
 func readSmall(path string) ([]byte, error) {
 	f, err := OpenNoFollow(path)
 	if err != nil {
@@ -116,8 +114,7 @@ func Stage(ctx context.Context, src Source, dataDir, version string, archs ...st
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	// A SHA256SUMS staged before is kept: it is this version's, and the
-	// nodes' updates after a control plane restart then need no source.
+
 	sums, err := ReadSums(dir, version)
 	if err != nil {
 		if sums, err = downloadSums(ctx, src, dir, version); err != nil {
@@ -139,8 +136,6 @@ func Stage(ctx context.Context, src Source, dataDir, version string, archs ...st
 	return sums, pruneReleases(filepath.Dir(dir), version)
 }
 
-// downloadSums downloads version's SHA256SUMS and signature into dir,
-// once they verify, and parses the sums.
 func downloadSums(ctx context.Context, src Source, dir, version string) (Sums, error) {
 	f, err := fetchSums(ctx, src, version)
 	if err != nil {
@@ -157,16 +152,12 @@ func downloadSums(ctx context.Context, src Source, dir, version string) (Sums, e
 	return f.sums, os.WriteFile(filepath.Join(dir, SumsAsset), f.raw, 0o600)
 }
 
-// fetchedSums is a release's SHA256SUMS, raw and parsed, and its
-// signature (nil for an unsigned release).
 type fetchedSums struct {
 	sums     Sums
 	raw, sig []byte
 	signed   bool
 }
 
-// fetchSums downloads version's SHA256SUMS and SigAsset and checks them
-// (VerifySums).
 func fetchSums(ctx context.Context, src Source, version string) (fetchedSums, error) {
 	var f fetchedSums
 	var err error
@@ -187,7 +178,6 @@ func fetchSums(ctx context.Context, src Source, version string) (fetchedSums, er
 	return f, err
 }
 
-// fetchSmall downloads one of version's small assets, up to maxSums bytes.
 func fetchSmall(ctx context.Context, src Source, version, asset string) ([]byte, error) {
 	rc, err := src.Open(ctx, version, asset)
 	if err != nil {
@@ -201,7 +191,6 @@ func fetchSmall(ctx context.Context, src Source, version, asset string) ([]byte,
 	return b, nil
 }
 
-// stageAsset downloads one asset unless a matching copy is there.
 func stageAsset(ctx context.Context, src Source, dir, version, name string, sums Sums) error {
 	want, ok := sums[name]
 	if !ok {
@@ -248,8 +237,6 @@ func Fetch(ctx context.Context, src Source, version, asset string, w io.Writer) 
 	return f.signed, copyVerified(ctx, src, version, asset, want, w)
 }
 
-// copyVerified streams version's asset name from src into w, hashing it on
-// the way, and fails when it is over MaxAsset or its SHA-256 isn't want.
 func copyVerified(ctx context.Context, src Source, version, name, want string, w io.Writer) error {
 	rc, err := src.Open(ctx, version, name)
 	if err != nil {
@@ -269,7 +256,6 @@ func copyVerified(ctx context.Context, src Source, version, name, want string, w
 	return nil
 }
 
-// pruneReleases removes staged versions other than keep.
 func pruneReleases(releases, keep string) error {
 	entries, err := os.ReadDir(releases)
 	if err != nil {
@@ -307,7 +293,7 @@ func Receive(dataDir, version, arch string, files []File, body io.Reader) error 
 	if len(files) > 1 && files[1].Name == SigAsset {
 		want = slices.Insert(want, 1, SigAsset)
 	}
-	// Dock's Caddy comes last, when the release has one.
+
 	if len(files) == len(want)+1 && files[len(want)].Name == CaddyAsset(arch) {
 		want = append(want, CaddyAsset(arch))
 	}

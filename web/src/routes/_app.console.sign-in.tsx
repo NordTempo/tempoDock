@@ -17,7 +17,6 @@ export const Route = createFileRoute("/_app/console/sign-in")({
   component: Tabbed,
 });
 
-/** The page under its sidebar entry's tab row (ConsoleTabs). */
 function Tabbed() {
   return (
     <ConsoleTabs>

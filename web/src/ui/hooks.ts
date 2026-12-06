@@ -26,7 +26,6 @@ export function useMountEffect(effect: EffectCallback) {
 }
 
 type ListenerOptions = {
-  /** Listens only while true (a popup only while open). */
   enabled?: boolean;
   capture?: boolean;
   passive?: boolean;
@@ -98,7 +97,6 @@ export function useResizeObserver<T extends Element>(
  * opened it).
  */
 export function useRestoreFocus() {
-  // Taken while rendering: a dialog focuses its own field before effects run.
   const [previous] = useState(() => document.activeElement);
   useEffect(
     () => () => {
@@ -183,7 +181,6 @@ export function useDelayed(on: boolean, ms: number) {
  * (`[]`, `{...}`) changes every time and loops until React gives up.
  */
 export function useChanged<T>(value: T) {
-  // Wrapped: React would call a function value as an initializer or updater.
   const [seen, setSeen] = useState(() => value);
   if (Object.is(seen, value)) return false;
   setSeen(() => value);

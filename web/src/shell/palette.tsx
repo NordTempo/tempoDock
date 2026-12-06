@@ -28,7 +28,6 @@ import { ConfirmHost } from "./confirmHost";
 import { modKey, useKeydown } from "./keys";
 import { useCurrentContext } from "./location";
 
-/** Opens the command palette, optionally with a query typed in. */
 const PaletteContext = createContext<(query?: string) => void>(() => {});
 
 export const usePalette = () => use(PaletteContext);
@@ -62,10 +61,6 @@ type Row = Match & { group: string };
 
 type HelpSearch = typeof import("../features/help/search");
 
-/**
- * The help topics' search, loaded once something is typed: the topics
- * stay out of the shell's bundle (they load with the help panel).
- */
 function useHelpSearch(wanted: boolean) {
   const { data } = useQuery({
     queryKey: ["help-search"],
@@ -73,13 +68,11 @@ function useHelpSearch(wanted: boolean) {
     enabled: wanted,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: Number.POSITIVE_INFINITY,
-    // A module, not data to compare.
     structuralSharing: false,
   });
   return data ?? null;
 }
 
-/** The best three help topics for the query, as rows that open them. */
 function helpRows(
   help: HelpSearch | null,
   query: string,
@@ -116,7 +109,6 @@ function Palette({
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
-  // A rollback runs on a second Enter, after the footer says what it does.
   const [armed, setArmed] = useState<string | null>(null);
 
   const help = useHelpSearch(query !== "");
@@ -127,8 +119,6 @@ function Palette({
       group: m.command.group,
     }));
     if (query) return [...matches, ...helpRows(help, query, operator)];
-    // With nothing typed, the last few commands come first, then places to
-    // go, then actions: Enter on an untouched palette never changes anything.
     const recent = recentIds().flatMap((id) => {
       const command = commands.find((c) => c.id === id);
       return command ? [{ command, score: 0, group: "Recent" }] : [];
@@ -138,7 +128,6 @@ function Palette({
     return [
       ...recent.filter((r) => r.command.group === "Go to"),
       ...rest.filter((m) => m.group === "Go to"),
-      // Recent actions lead the actions, under the same heading.
       ...recent
         .filter((r) => r.command.group !== "Go to")
         .map((r) => ({ ...r, group: r.command.group })),
@@ -147,7 +136,6 @@ function Palette({
   }, [commands, query, help, operator]);
   const selected = rows[Math.min(index, rows.length - 1)];
 
-  // Hand focus back to wherever it was when the palette opened.
   useRestoreFocus();
 
   async function run(command: Command | undefined) {
@@ -189,8 +177,6 @@ function Palette({
     }
   }
 
-  // The native <dialog> traps focus and closes on Escape; the input keeps
-  // focus and points at the selected row with aria-activedescendant.
   const optionId = (i: number) => `palette-option-${i}`;
   const selectedIndex = selected ? rows.indexOf(selected) : -1;
   return (
@@ -205,7 +191,6 @@ function Palette({
         <div className="flex items-center gap-2.5 border-b border-line px-4 py-3.5">
           <Icon name="search" className="text-mut" />
           <input
-            // The dialog focuses it when it opens.
             data-autofocus
             value={query}
             onChange={(e) => {
@@ -291,7 +276,6 @@ function Palette({
   );
 }
 
-/** A ref callback: scrolls the row into the list's view when it appears. */
 const reveal = (el: HTMLElement | null) =>
   el?.scrollIntoView({ block: "nearest" });
 
@@ -314,7 +298,6 @@ function Item({
       id={id}
       role="option"
       aria-selected={selected}
-      // The selected row stays in view as the keys move it.
       ref={selected ? reveal : undefined}
       tabIndex={-1}
       onMouseMove={onHover}
@@ -342,10 +325,8 @@ function Item({
   );
 }
 
-/** Commands that change what runs and can't be taken back quietly. */
 const asks = (command: Command) => command.id.startsWith("rollback:");
 
-/** The label with its strong part bold and release numbers in mono. */
 function Label({ text, strong }: { text: string; strong?: string }) {
   return text.split(/(\s+)/).map((word, i) =>
     word === strong ? (

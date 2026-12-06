@@ -27,12 +27,8 @@ const (
 	Check
 )
 
-// racyWindow is how recent a file's modification may be for its time to
-// stay unchanged by a write right after it was read: a clock tick of the
-// file system (jiffies, well under a second), with room to spare.
 const racyWindow = 2 * time.Second
 
-// maxDifferences caps Report.Differences.
 const maxDifferences = 20
 
 // Send compares root with the target's manifest, read from manifest up to
@@ -61,7 +57,7 @@ func Send(root string, manifest io.Reader, out io.Writer, mode Mode) (Report, er
 		}
 		if te != nil {
 			if te.typ == typeDir && e.typ != typeDir {
-				s.skip = te.path // replaced, with everything under it
+				s.skip = te.path
 			}
 			s.next()
 		}
@@ -80,7 +76,7 @@ func Send(root string, manifest io.Reader, out io.Writer, mode Mode) (Report, er
 	s.w.byte(opEnd)
 	s.w.uint(uint64(s.rep.Entries))
 	if mode == Check {
-		s.w.uint(0) // nothing was sent
+		s.w.uint(0)
 		s.w.uint(0)
 	} else {
 		s.w.uint(uint64(s.rep.Changed))
@@ -92,8 +88,6 @@ func Send(root string, manifest io.Reader, out io.Writer, mode Mode) (Report, er
 	return s.rep, nil
 }
 
-// spoolManifest copies a manifest into a temporary file, up to and
-// including its end marker, and returns it rewound.
 func spoolManifest(in io.Reader) (*os.File, error) {
 	f, err := os.CreateTemp("", "dock-sync-manifest-*")
 	if err != nil {
@@ -129,20 +123,16 @@ func spoolManifest(in io.Reader) (*os.File, error) {
 	return f, nil
 }
 
-// sender is one send pass: the source walk merged with the target's
-// manifest.
 type sender struct {
 	root string
 	mode Mode
 	w    *writer
 	t    *reader
-	// cur is the target's next entry, nil after the last.
+
 	cur *entry
-	// skip is a target directory being replaced or removed: its
-	// entries are skipped.
+
 	skip string
-	// links are the source's hard-linked files by inode: the first path
-	// seen, and the inode it has on the target if it was left as it was.
+
 	links map[uint64]linked
 	rep   Report
 }
@@ -152,7 +142,6 @@ type linked struct {
 	tino uint64
 }
 
-// next moves to the target's next entry, past those under skip.
 func (s *sender) next() {
 	for {
 		tag := s.t.byte()
@@ -174,7 +163,6 @@ func (s *sender) next() {
 	}
 }
 
-// differ records a difference: in Check mode instead of an operation.
 func (s *sender) differ(path string) bool {
 	if s.mode != Check {
 		return false
@@ -186,7 +174,6 @@ func (s *sender) differ(path string) bool {
 	return true
 }
 
-// remove deletes a target entry the source doesn't have.
 func (s *sender) remove(t entry) {
 	if t.typ == typeDir {
 		s.skip = t.path
@@ -199,13 +186,10 @@ func (s *sender) remove(t entry) {
 	s.next()
 }
 
-// sameMeta reports whether mode, owner and time match.
 func sameMeta(a, b entry) bool {
 	return a.mode == b.mode && a.uid == b.uid && a.gid == b.gid && a.mtime == b.mtime
 }
 
-// entry sends what the target needs for the source entry e; te is the
-// target's entry at the same path, if any.
 func (s *sender) entry(e entry, te *entry) error {
 	switch e.typ {
 	case typeDir:
@@ -249,11 +233,10 @@ func (s *sender) entry(e entry, te *entry) error {
 		}
 		return nil
 	}
-	// A regular file.
+
 	if e.nlink > 1 {
 		if first, ok := s.links[e.ino]; ok {
-			// Another name of a file already seen: the same inode on
-			// the target, or a link made now.
+
 			if te != nil && te.typ == typeFile && first.tino != 0 && te.ino == first.tino {
 				return nil
 			}
@@ -271,8 +254,7 @@ func (s *sender) entry(e entry, te *entry) error {
 		}
 		s.links[e.ino] = l
 	}
-	// A file that is linked on the target but not on the source is sent
-	// again, which gives it its own inode there.
+
 	sameFile := te != nil && te.typ == typeFile && te.size == e.size && te.mtime == e.mtime && (e.nlink > 1 || te.nlink <= 1)
 	switch {
 	case sameFile && sameMeta(e, *te):
@@ -286,13 +268,12 @@ func (s *sender) entry(e entry, te *entry) error {
 		return nil
 	}
 	if l, ok := s.links[e.ino]; ok && e.nlink > 1 {
-		l.tino = 0 // the target gets a new inode
+		l.tino = 0
 		s.links[e.ino] = l
 	}
 	return s.file(e, te)
 }
 
-// meta writes an operation carrying e's mode, owner and time.
 func (s *sender) meta(op byte, e entry) {
 	s.w.byte(op)
 	s.w.string(e.path)
@@ -303,10 +284,6 @@ func (s *sender) meta(op byte, e entry) {
 	s.rep.Changed++
 }
 
-// file sends a file's content, then its metadata as it was after the
-// read. In Live mode a file that changed while it was read, or so
-// recently that a write right after the read could keep its time, is
-// racy: the target gets time 0 for it, so the next pass sends it again.
 func (s *sender) file(e entry, te *entry) error {
 	path, err := safePath(s.root, e.path)
 	if err != nil {
@@ -317,7 +294,7 @@ func (s *sender) file(e entry, te *entry) error {
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) {
 			if s.mode == Live {
-				// Gone or replaced since the walk: the next pass sees it.
+
 				if te != nil {
 					s.w.byte(opDelete)
 					s.w.string(e.path)

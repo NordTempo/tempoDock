@@ -43,38 +43,27 @@ export const Route = createFileRoute(
   pendingComponent: RoutePending,
 });
 
-/**
- * Every tab of a service takes a dropped folder or .tar.gz and deploys it
- * (the Deploy window, like the header's Deploy).
- */
 function ServiceLayout() {
   const ref = servicePath(Route.useParams());
   const tab = useMatches({ select: (matches) => matches.at(-1)?.routeId });
-  // Variables lays out its own columns (the scope list beside the table),
-  // Logs runs edge to edge with its controls stuck under the tabs.
   const ownLayout =
     tab === "/_app/$org/$project/$environment/$service/variables" ||
     tab === "/_app/$org/$project/$environment/$service/logs";
-  // The header's height as --service-top, so a tab's own sticky bar
-  // (Logs' controls) sits right under it however the header wraps.
   const header = useResizeObserver<HTMLDivElement>((el) =>
     document.documentElement.style.setProperty(
       "--service-top",
       `${el.offsetHeight}px`,
     ),
   );
-  // Each drop opens a fresh Deploy window (hosted by the shell).
   const dragging = useDropTarget(useCanDeploy(ref), (dropped) =>
     openDeploy(ref, { dropped }),
   );
   return (
     <>
-      {/* Header and tabs stick together, so the tabs never slide under it. */}
       <div ref={header} className="sticky top-(--shell-top) z-10 bg-page">
         <ServiceBar serviceRef={ref} />
         <ServiceTabs serviceRef={ref} />
       </div>
-      {/* Every tab uses the same full width, so the edges don't jump between tabs. */}
       {ownLayout ? (
         <Outlet />
       ) : (

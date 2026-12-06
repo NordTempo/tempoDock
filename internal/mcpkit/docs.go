@@ -22,7 +22,6 @@ type Docs struct {
 	IndexDescription string
 }
 
-// doc is a guide page as resources/list shows it.
 type doc struct {
 	URI         string `json:"uri"`
 	Name        string `json:"name"`
@@ -32,15 +31,13 @@ type doc struct {
 	file        string
 }
 
-// load lists the guide's pages, with titles from their first heading and
-// descriptions from the guide index's table.
 func (d Docs) load() []doc {
 	if d.FS == nil {
 		return []doc{}
 	}
 	files, err := fs.Glob(d.FS, "*.md")
 	if err != nil {
-		panic(err) // a constant pattern
+		panic(err)
 	}
 	index, _ := fs.ReadFile(d.FS, "README.md")
 	about := describe(index)
@@ -57,7 +54,6 @@ func (d Docs) load() []doc {
 	return out
 }
 
-// read answers resources/read.
 func (d Docs) read(docs []doc, uri string) (any, error) {
 	for _, page := range docs {
 		if page.URI != uri {
@@ -72,9 +68,6 @@ func (d Docs) read(docs []doc, uri string) (any, error) {
 	return nil, &rpcError{codeNoResource, "resource " + uri + " not found; resources/list shows the guide's pages"}
 }
 
-// describe reads each page's one-line description from the guide index's
-// table rows: | [Title](page.md) | For |. It runs once, on the first
-// request, so the pattern isn't compiled at start-up.
 func describe(index []byte) map[string]string {
 	row := regexp.MustCompile(`^\| \[[^\]]+\]\(([a-z0-9-]+)\.md\) \| (.+) \|$`)
 	out := map[string]string{}
@@ -87,7 +80,6 @@ func describe(index []byte) map[string]string {
 	return out
 }
 
-// heading is a page's first "# " heading, or def.
 func heading(page []byte, def string) string {
 	sc := bufio.NewScanner(bytes.NewReader(page))
 	for sc.Scan() {

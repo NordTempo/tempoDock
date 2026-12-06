@@ -127,7 +127,6 @@ const params: Record<string, string> = {
   project: "shop",
   environment: "production",
   service: "web",
-  // The seed's, for the pages under one of them.
   site: "shop.example.com",
   server: "acme-1",
   number: "3",
@@ -139,7 +138,6 @@ for (const p of flags.param) {
   params[k] = v;
 }
 
-/** The routes of docs/feature-map.md's Pages table, for --all. */
 function featureMapPages() {
   const md = readFileSync(join(repo, "docs/feature-map.md"), "utf8");
   const pages = md.split("\n## Pages\n")[1]?.split("\n## ")[0];
@@ -151,8 +149,6 @@ function featureMapPages() {
 
 const fill = (r: string) =>
   r.replace(/\$(\w+)/g, (m, k: string) => params[k.replace(/_$/, "")] ?? m);
-// --all leaves out pages that need a parameter the seed has no value for
-// (a trace, an image); a route given by hand goes as is.
 const pages = flags.all ? featureMapPages().map(fill) : [];
 const unfilled = pages.filter((r) => r.includes("$"));
 if (unfilled.length > 0) {
@@ -179,8 +175,6 @@ const viewports = [
 );
 if (viewports.length === 0) fail("--only is desktop or phone");
 
-// Older shots go first, so a run that fails early leaves none behind.
-// Only this script's own files: --out may be any directory.
 if (!flags.check) {
   mkdirSync(flags.out, { recursive: true });
   for (const f of readdirSync(flags.out)) {
@@ -193,8 +187,6 @@ if (flags.ui === "built" && !existsSync(join(repo, "web/dist/index.html"))) {
   fail("--ui built needs web/dist: run make web first");
 }
 
-// Exits stop Chrome and what this script started and still owns; once
-// exiting, nothing else runs.
 let page: Page | undefined;
 let throwawayDir = "";
 process.on("exit", () => {
@@ -206,11 +198,6 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => process.exit(130));
 }
 
-/**
- * The Dock to look at: for --check devd (started or replaced as needed);
- * for screenshots devd when it runs healthy and current, else a
- * throwaway one that stops with this script, leaving devd alone.
- */
 async function dock(): Promise<Instance> {
   if (flags.check && !flags["no-seed"]) {
     const { instance, how } = await ensure(log);
@@ -222,8 +209,6 @@ async function dock(): Promise<Instance> {
     return instance;
   }
   if (!flags["no-seed"] && devdRecorded()) {
-    // Only a probe: whatever stops it (a stuck lock, say) leaves devd as
-    // is and these shots on their own Dock.
     try {
       const seen = await locked(() => observe(devdDir(), log));
       if (decide(seen).action === "reuse" && seen.instance) {
@@ -244,10 +229,7 @@ async function dock(): Promise<Instance> {
   });
 }
 
-/** Whether devd records an instance; an unreadable record (devd up and
- * down refuse it) isn't one to reuse, so screenshots go throwaway. */
 function devdRecorded() {
-  // Outside the try: a devd dir that isn't ours must still stop us.
   const dir = devdDir();
   try {
     return !!readInstance(dir);
@@ -264,7 +246,6 @@ try {
 } catch (e) {
   fail(e instanceof Error ? e.message : String(e));
 }
-// The built UI is the one the daemon embeds.
 const base = flags.ui === "dev" && instance.ui ? instance.ui : instance.api;
 const wait = Number(flags.wait);
 await page.size(viewports[0] ?? fail("no viewport"));
@@ -273,7 +254,6 @@ await page.signIn(base, instance.email, instance.password);
 if (flags.check) await check(page);
 else await shoot(page);
 
-/** --check: each route's findings and outline as text. */
 async function check(page: Page) {
   let failed = 0;
   for (const route of routes) {
@@ -284,13 +264,11 @@ async function check(page: Page) {
       ({ nodes } = await page.cdp.send<{ nodes: AxNode[] }>(
         "Accessibility.getFullAXTree",
       ));
-      // The app's Not found page in place of the route's logs nothing else.
       missing = await evaluate<boolean>(
         page.cdp,
         '!!document.querySelector("[data-not-found]")',
       );
     } catch (e) {
-      // One route that can't be looked at fails alone; the rest still run.
       console.log(`== ${route}`);
       console.log(`FAIL: ${e instanceof Error ? e.message : e}`);
       failed++;
@@ -315,17 +293,14 @@ async function check(page: Page) {
   process.exit(failed ? 1 : 0);
 }
 
-/** Resolves once stdout has written everything (a pipe is async; exit would cut it). */
 function flushed() {
   return new Promise<void>((done) => process.stdout.write("", () => done()));
 }
 
-/** Default mode: screenshots, a video on --video, then hold on --hold. */
 async function shoot(page: Page) {
   const slug = (route: string) =>
     route.replace(/^\/+|\/+$/g, "").replace(/[^\w.-]+/g, "-") || "index";
   let failed = 0;
-  // Images not taken: what was asked for isn't all there, so exit 1.
   let missing = 0;
   for (const v of viewports) {
     await page.size(v);
@@ -333,7 +308,6 @@ async function shoot(page: Page) {
       try {
         await page.open(base + route, wait);
       } catch (e) {
-        // No image: it would show the last route under this one's name.
         console.log(`shots: ${route}: ${e instanceof Error ? e.message : e}`);
         missing++;
         continue;
@@ -355,9 +329,7 @@ async function shoot(page: Page) {
     }
   }
   if (flags.video) await record(page);
-  // Holding would hide a missing image (and the exit status) behind Ctrl-C.
   if (flags.hold && !missing) {
-    // A borrowed devd outlives this script; only a throwaway Dock stops with it.
     const stops = throwawayDir
       ? "Ctrl-C stops it"
       : "it is devd's: Ctrl-C leaves it up, scripts/dev/devd down stops it";
@@ -372,7 +344,6 @@ async function shoot(page: Page) {
   process.exit(missing ? 1 : 0);
 }
 
-/** ffmpeg for --video: FFMPEG, PATH, or Playwright's. */
 function ffmpeg() {
   if (process.env.FFMPEG) return process.env.FFMPEG;
   const found = spawnSync("sh", ["-c", "command -v ffmpeg"], {
@@ -388,11 +359,6 @@ function ffmpeg() {
   return dir ? join(cache, dir, "ffmpeg-linux") : fail("no ffmpeg; set FFMPEG");
 }
 
-/**
- * flow.webm: every route in turn at desktop width, from the page's
- * screencast frames, each repeated at 25 fps until the next one came (as
- * Playwright does: its ffmpeg reads only piped JPEGs).
- */
 async function record(page: Page) {
   const desktop = viewports.find((v) => v.name === "desktop") ?? viewports[0];
   if (desktop) await page.size(desktop);
@@ -419,7 +385,6 @@ async function record(page: Page) {
     );
   });
   const out = join(flags.out, "flow.webm");
-  // Playwright's ffmpeg reads JPEGs from a pipe and writes VP9 only.
   const args = [
     ["-loglevel", "error"],
     ["-f", "image2pipe"],

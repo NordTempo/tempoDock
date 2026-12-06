@@ -67,7 +67,6 @@ type Archiver struct {
 	pgdata string
 	now    func() time.Time
 
-	// put serializes uploads: Postgres archives one file at a time.
 	put sync.Mutex
 
 	mu      sync.Mutex
@@ -125,8 +124,6 @@ func (a *Archiver) Handler() http.Handler {
 	return mux
 }
 
-// handlePut archives one file. The answer is 200 only once the object
-// is stored, so Postgres keeps the file until it is off the server.
 func (a *Archiver) handlePut(w http.ResponseWriter, r *http.Request) {
 	file := r.PathValue("file")
 	if !ValidName(file) {
@@ -195,8 +192,6 @@ func (a *Archiver) Status() Status {
 	return st
 }
 
-// waiting counts the files Postgres marked ready to archive
-// (pg_wal/archive_status/<file>.ready) and their sizes.
 func waiting(pgdata string, st *Status) error {
 	dir := filepath.Join(pgdata, "pg_wal")
 	ents, err := os.ReadDir(filepath.Join(dir, "archive_status"))
@@ -221,8 +216,6 @@ func waiting(pgdata string, st *Status) error {
 	return nil
 }
 
-// judge says whether st is healthy and, if not, why, in words an alert
-// can carry.
 func judge(st Status, now time.Time) (bool, string) {
 	var problems []string
 	if st.OldestWaiting != nil && now.Sub(*st.OldestWaiting) > MaxWait {
@@ -241,7 +234,6 @@ func judge(st Status, now time.Time) (bool, string) {
 	return false, p
 }
 
-// humanBytes is a size in words.
 func humanBytes(n int64) string {
 	switch {
 	case n >= 1<<30:

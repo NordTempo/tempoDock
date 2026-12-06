@@ -26,16 +26,15 @@ import (
 // for concurrent use; create it with New.
 type Panel[D any] struct {
 	host Host[D]
-	// engines are Options.Engines by Kind.
+
 	engines map[apitypes.DataEngine]data.Engine
 	box     *secrets.Box
 	words   Words
 	log     *slog.Logger
-	// browse throttles data.browse and data.reveal events; deciding keeps
-	// two decisions on one changeset from running at once.
+
 	browse   browseLog
 	deciding decisions
-	// flights shares concurrent identical insights reads.
+
 	flights flights
 }
 
@@ -66,11 +65,8 @@ func (p *Panel[D]) Close() {
 	}
 }
 
-// redactedText stands in for a statement whose engine the panel can't
-// redact with (its database is gone, or its engine isn't supported here).
 const redactedText = "(values hidden)"
 
-// redact is engine's Redact of text.
 func (p *Panel[D]) redact(engine apitypes.DataEngine, text string) string {
 	if e, ok := p.engines[engine]; ok {
 		return e.Redact(text)
@@ -80,24 +76,20 @@ func (p *Panel[D]) redact(engine apitypes.DataEngine, text string) string {
 
 func now() time.Time { return time.Now().UTC() }
 
-// target is a database prepared for engine calls: its setup record and,
-// once connected, the engine target and the sensitive columns.
 type target[D any] struct {
 	db *Database[D]
-	// eng is the database's engine.
+
 	eng data.Engine
-	// access is the setup record; nil before setup.
+
 	access *Access
-	// conn and t are set by connect (useConn).
+
 	conn Conn
 	t    data.Target
-	// sensitive are the marked columns, sensitiveKeys a key-value
-	// database's marked patterns (loadSensitive).
+
 	sensitive     []apitypes.DataColumnRef
 	sensitiveKeys []string
 }
 
-// load returns db with its engine and setup record.
 func (p *Panel[D]) load(ctx context.Context, db *Database[D]) (*target[D], error) {
 	eng, ok := p.engines[db.Engine]
 	if !ok {
@@ -110,8 +102,6 @@ func (p *Panel[D]) load(ctx context.Context, db *Database[D]) (*target[D], error
 	return &target[D]{db: db, eng: eng, access: acc}, nil
 }
 
-// tables is tg's engine as a tabular one, or a validation error saying
-// the database has no tables (doing is what the caller tried).
 func tables[D any](tg *target[D], doing string) (data.Tables, error) {
 	t, ok := tg.eng.(data.Tables)
 	if !ok {
@@ -120,10 +110,6 @@ func tables[D any](tg *target[D], doing string) (data.Tables, error) {
 	return t, nil
 }
 
-// qualifyTable names a bare table ("orders") as schema.name from the
-// cached schema: Postgres's public first, else the one table of that name,
-// as MySQL's schemas are its databases (shop.orders). Qualified names, and
-// names it can't settle, pass through for the engine to judge.
 func qualifyTable[D any](ctx context.Context, t data.Tables, tg *target[D], call data.Call, name string) (string, error) {
 	if strings.Contains(name, ".") {
 		return name, nil
@@ -163,8 +149,6 @@ func QualifyTable(tables []apitypes.DataTable, name string) (string, error) {
 	return "", Errorf(apitypes.CodeValidation, "table %s is in several schemas (%s); name it schema.table", name, strings.Join(found, ", "))
 }
 
-// ready is everything an engine call needs: a level check, a set-up
-// check, connect and, when the grants were never synced, a sync.
 func (p *Panel[D]) ready(ctx context.Context, db *Database[D], need apitypes.DataLevel, action string) (*target[D], error) {
 	if err := RequireLevel(db.Perm, need, action); err != nil {
 		return nil, err
@@ -180,8 +164,7 @@ func (p *Panel[D]) ready(ctx context.Context, db *Database[D], need apitypes.Dat
 		return nil, err
 	}
 	if tg.access.GrantsSyncedHash == "" {
-		// Never synced: an upgrade from the predefined-role grants (or a
-		// sync that failed). Nothing reads before the new grants are in.
+
 		if err := p.syncGrants(ctx, tg, ""); err != nil {
 			return nil, err
 		}
@@ -189,13 +172,10 @@ func (p *Panel[D]) ready(ctx context.Context, db *Database[D], need apitypes.Dat
 	return tg, nil
 }
 
-// errNotSetUp says data access isn't set up and who can fix it.
 func (p *Panel[D]) errNotSetUp(db *Database[D]) error {
 	return conflict("data access is not set up for %s; %s", db.Name, p.words.SetupHint)
 }
 
-// connect asks the host how to reach the database, opens the role
-// passwords and loads the sensitive columns.
 func (p *Panel[D]) connect(ctx context.Context, tg *target[D]) error {
 	conn, err := p.host.Connect(ctx, tg.db.Host)
 	if errors.Is(err, ErrNotRunning) {
@@ -210,8 +190,6 @@ func (p *Panel[D]) connect(ctx context.Context, tg *target[D]) error {
 	return p.loadSensitive(ctx, tg)
 }
 
-// useConn builds the engine target for a connection, with the role
-// passwords once set up.
 func (p *Panel[D]) useConn(tg *target[D], conn Conn) error {
 	tg.conn = conn
 	tg.t = data.Target{ServiceID: tg.db.ID, Dial: conn.Dial, Database: conn.Database}
@@ -230,8 +208,6 @@ func (p *Panel[D]) useConn(tg *target[D], conn Conn) error {
 	return nil
 }
 
-// setRoles puts the roles' logins on the target; the masked reader's
-// password is derived from the reader's.
 func (p *Panel[D]) setRoles(tg *target[D], reader, writer string) {
 	tg.t.Reader = data.Credentials{User: string(data.RoleReader), Password: reader}
 	tg.t.Writer = data.Credentials{User: string(data.RoleWriter), Password: writer}
@@ -239,8 +215,6 @@ func (p *Panel[D]) setRoles(tg *target[D], reader, writer string) {
 	tg.t.Monitor = data.Credentials{User: string(data.RoleMonitor), Password: p.derivedPassword(reader, data.RoleMonitor)}
 }
 
-// loadSensitive loads the database's sensitive columns, or for a
-// key-value database its sensitive key patterns.
 func (p *Panel[D]) loadSensitive(ctx context.Context, tg *target[D]) error {
 	if _, ok := tg.eng.(data.Keys); ok {
 		keys, err := p.host.SensitiveKeys(ctx, tg.db.ID)
@@ -261,35 +235,22 @@ func (p *Panel[D]) loadSensitive(ctx context.Context, tg *target[D]) error {
 	return nil
 }
 
-// newRolePassword generates a role's password: 32 random bytes as
-// URL-safe base64, printable ASCII as the engine requires.
 func newRolePassword() string {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// derivedPassword derives the masked reader's and the monitor's
-// passwords from the reader's, so they need no column of their own and
-// rotate with it. HMAC keeps the reader's password from being recovered
-// from them.
 func (p *Panel[D]) derivedPassword(readerPassword string, role data.Role) string {
 	m := hmac.New(sha256.New, []byte(readerPassword))
 	m.Write([]byte(role))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-// call is the engine call context for the actor. Sensitive columns are
-// masked unless the actor may see them (sensitive visible) and reveals
-// them: explicitly for pages (DataPageRequest.Reveal, audited as
-// data.reveal), implicitly for SQL and changesets, whose every statement
-// is audited with its text.
 func (tg *target[D]) call(a Actor, reveal bool) data.Call {
 	return data.Call{Actor: a.Name, Masked: !reveal || tg.db.Perm.Sensitive != apitypes.SensitiveVisible, Sensitive: tg.sensitive, SensitiveKeys: tg.sensitiveKeys}
 }
 
-// dataError maps an engine error to what the caller should do. Errors
-// that aren't the engine's pass through.
 func (p *Panel[D]) dataError(db *Database[D], err error) error {
 	switch {
 	case err == nil:
@@ -314,10 +275,6 @@ func (p *Panel[D]) dataError(db *Database[D], err error) error {
 	return err
 }
 
-// syncGrants brings the roles' grants (data.Engine.SyncGrants) up to date
-// when the schema or the sensitive columns changed since the last sync
-// (current is their GrantsHash, "" to sync regardless), as the owner. A
-// failure is an error: masked callers must not run SQL on stale grants.
 func (p *Panel[D]) syncGrants(ctx context.Context, tg *target[D], current string) error {
 	if current != "" && current == tg.access.GrantsSyncedHash {
 		return nil
@@ -333,9 +290,6 @@ func (p *Panel[D]) syncGrants(ctx context.Context, tg *target[D], current string
 	return nil
 }
 
-// ensureGrants syncs the grants unless they were synced for the schema the
-// engine reports now (cached for data.SchemaTTL, so usually without a
-// round trip). Engines without tables have no column grants to sync.
 func (p *Panel[D]) ensureGrants(ctx context.Context, tg *target[D], call data.Call) error {
 	t, ok := tg.eng.(data.Tables)
 	if !ok {
@@ -348,9 +302,6 @@ func (p *Panel[D]) ensureGrants(ctx context.Context, tg *target[D], call data.Ca
 	return p.syncGrants(ctx, tg, data.GrantsHash(s.Tables))
 }
 
-// withGrants runs fn and, when it fails for a missing privilege (a
-// relation another role created since the last sync), syncs the grants
-// and runs it once more.
 func (p *Panel[D]) withGrants(ctx context.Context, tg *target[D], fn func() error) error {
 	err := fn()
 	if !errors.Is(err, data.ErrNoPrivilege) {
@@ -362,11 +313,6 @@ func (p *Panel[D]) withGrants(ctx context.Context, tg *target[D], fn func() erro
 	return fn()
 }
 
-// rereadOnMiss runs fn and, when it names a table the cached schema
-// lacks (data.ErrNoTable), has the engine read the catalog again and runs
-// fn once more: the table may be newer than the cache (a migration, a
-// restore). Engines without tables, and a cache read less than
-// data.SchemaReread ago, leave fn's error as it is.
 func rereadOnMiss[D any](tg *target[D], fn func() error) error {
 	err := fn()
 	if !errors.Is(err, data.ErrNoTable) {
@@ -390,7 +336,6 @@ func (p *Panel[D]) Info(ctx context.Context, _ Actor, db *Database[D]) (apitypes
 	return p.info(ctx, tg)
 }
 
-// info works out a loaded database's status.
 func (p *Panel[D]) info(ctx context.Context, tg *target[D]) (apitypes.DataInfo, error) {
 	db := tg.db
 	info := apitypes.DataInfo{Engine: db.Engine, DetectedBy: db.DetectedBy, Access: db.Perm, UsedBy: []string{}}
@@ -421,10 +366,7 @@ func (p *Panel[D]) info(ctx context.Context, tg *target[D]) (apitypes.DataInfo, 
 		return info, err
 	}
 	if tg.access.GrantsSyncedHash == "" {
-		// Never synced (an upgrade from the predefined-role grants, or a
-		// sync that failed): try now, as the owner. If it fails, Status
-		// says why (unreachable, or roles that still have the old grants
-		// and need setup again).
+
 		if err := p.loadSensitive(ctx, tg); err != nil {
 			return info, err
 		}
@@ -437,9 +379,7 @@ func (p *Panel[D]) info(ctx context.Context, tg *target[D]) (apitypes.DataInfo, 
 	}
 	srv, err := tg.eng.Status(ctx, tg.t)
 	if errors.Is(err, data.ErrNoPrivilege) {
-		// The panel's roles lost their privileges or vanished (Redis keeps
-		// ACL users in memory: a restart drops them). Sync them, as the
-		// owner and with the sensitive marks, and look again.
+
 		if err = p.loadSensitive(ctx, tg); err == nil {
 			if err = p.syncGrants(ctx, tg, ""); err == nil {
 				srv, err = tg.eng.Status(ctx, tg.t)
@@ -461,7 +401,6 @@ func (p *Panel[D]) info(ctx context.Context, tg *target[D]) (apitypes.DataInfo, 
 	return info, nil
 }
 
-// upperFirst capitalizes a hint's first letter to start a sentence.
 func upperFirst(s string) string {
 	if s == "" {
 		return s
@@ -544,7 +483,7 @@ func (p *Panel[D]) Schema(ctx context.Context, a Actor, db *Database[D], table s
 		return nil
 	})
 	if errors.Is(err, data.ErrNoTable) {
-		err = nil // the caller says it isn't there
+		err = nil
 	}
 	return s, p.dataError(db, err)
 }
@@ -667,13 +606,11 @@ func (p *Panel[D]) Query(ctx context.Context, a Actor, db *Database[D], req apit
 		return nil, err
 	}
 	if len(tg.sensitiveKeys) > 0 && db.Perm.Sensitive != apitypes.SensitiveVisible {
-		// Redis ACLs can't deny a key pattern: the console could read
-		// what the browser masks.
+
 		return nil, forbidden("the console isn't available while sensitive keys are masked for you (%s)", Why(db.Perm))
 	}
 	if _, ok := tg.eng.(data.MasksItself); ok && len(tg.sensitive) > 0 && db.Perm.Sensitive != apitypes.SensitiveVisible {
-		// MongoDB can't deny a role one field: a query could read what
-		// the pages mask.
+
 		return nil, forbidden("the console isn't available while sensitive fields are masked for you (%s)", Why(db.Perm))
 	}
 	call := tg.call(a, true)
@@ -693,8 +630,7 @@ func (p *Panel[D]) Query(ctx context.Context, a Actor, db *Database[D], req apit
 		}
 		stats, err := run()
 		if errors.Is(err, data.ErrNoPrivilege) && !started {
-			// A login refused before anything was sent (Redis' users went
-			// with a restart): sync the roles and run once more.
+
 			if serr := p.syncGrants(ctx, tg, ""); serr == nil {
 				stats, err = run()
 			}
@@ -720,8 +656,6 @@ func (p *Panel[D]) History(ctx context.Context, a Actor, db *Database[D], before
 	return p.host.QueryHistory(ctx, a, db.Host, before, limit)
 }
 
-// savedQueryOwner is the user whose saved queries the caller uses. Needs
-// level read.
 func (p *Panel[D]) savedQueryOwner(ctx context.Context, a Actor, db *Database[D]) (int64, error) {
 	user, err := p.host.SavedQueryOwner(ctx, a)
 	if err != nil {
@@ -784,9 +718,6 @@ func (p *Panel[D]) DeleteSavedQuery(ctx context.Context, a Actor, db *Database[D
 	return nil
 }
 
-// columnsExist refuses a column ref the schema doesn't have.
-// With paths (an engine that masks itself, MongoDB), a mark may be a
-// field path inside a column (customer.email): its first part must be one.
 func columnsExist(s apitypes.DataSchema, refs []apitypes.DataColumnRef, paths bool) error {
 	for _, ref := range refs {
 		i := slices.IndexFunc(s.Tables, func(t apitypes.DataTable) bool { return t.Schema == ref.Schema && t.Name == ref.Table })
@@ -821,9 +752,7 @@ func (p *Panel[D]) SetSensitiveColumns(ctx context.Context, a Actor, db *Databas
 	if err != nil {
 		return nil, err
 	}
-	// Reachable: every mark names a column the database has. A mark that
-	// matches nothing masks nothing, and says so to no one (a MySQL column
-	// marked under Postgres's public schema).
+
 	connErr := ErrNotRunning
 	if tg.access != nil {
 		var conn Conn
@@ -846,7 +775,7 @@ func (p *Panel[D]) SetSensitiveColumns(ctx context.Context, a Actor, db *Databas
 		return nil, err
 	}
 	if tg.access != nil {
-		// Best effort: if it fails, the next masked query syncs or refuses.
+
 		err := connErr
 		if err == nil {
 			err = p.syncGrants(ctx, tg, "")

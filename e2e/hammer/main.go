@@ -128,8 +128,6 @@ func main() {
 	}
 }
 
-// send makes one request and returns the trimmed body, or a failure
-// reason: anything but a 2xx answer (a POST's 201 Created is a success).
 func send(c *http.Client, method, url string) (string, string) {
 	var body io.Reader
 	if method == http.MethodPost {

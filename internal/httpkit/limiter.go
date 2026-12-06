@@ -20,8 +20,6 @@ type bucket struct {
 	last   time.Time
 }
 
-// maxBuckets bounds memory: past it, buckets that have refilled are
-// dropped, and if none has, the one used longest ago.
 const maxBuckets = 10_000
 
 // NewLimiter returns a limiter allowing burst attempts per key, refilled
@@ -63,7 +61,6 @@ func (l *Limiter) Exhausted(key string, t time.Time) bool {
 	return ok && b.tokens+float64(t.Sub(b.last))/float64(l.every) < 1
 }
 
-// prune drops the buckets that have refilled.
 func (l *Limiter) prune(t time.Time) {
 	for k, b := range l.buckets {
 		if b.tokens+float64(t.Sub(b.last))/float64(l.every) >= l.burst {
@@ -72,8 +69,6 @@ func (l *Limiter) prune(t time.Time) {
 	}
 }
 
-// evictOldest drops the bucket used longest ago, so a flood of new keys
-// can't grow the map past maxBuckets.
 func (l *Limiter) evictOldest() {
 	var oldest string
 	var at time.Time

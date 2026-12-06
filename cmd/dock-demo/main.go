@@ -68,22 +68,15 @@ func main() {
 	}
 }
 
-// demo runs one demo daemon after another.
 type demo struct {
 	log                       *slog.Logger
 	configPath, dock, content string
-	// maxDisk is the data dir's size, in bytes, past which the demo
-	// starts again before its next reset.
+
 	maxDisk int64
 }
 
-// errReset ends one demo for the next.
 var errReset = errors.New("reset")
 
-// loop runs fresh demos until ctx ends or a daemon exits on its own.
-// The reset timer and run's disk check are the demo's only periodic
-// work: about 2 seconds of downtime an hour, when the daemon restarts
-// and is seeded again.
 func (d demo) loop(ctx context.Context, every time.Duration) error {
 	for {
 		runCtx, cancel := context.WithTimeoutCause(ctx, every, errReset)
@@ -96,9 +89,6 @@ func (d demo) loop(ctx context.Context, every time.Duration) error {
 	}
 }
 
-// run starts a fresh demo and waits for its daemon to exit, or stops it
-// when ctx ends or its data dir grows past maxDisk. It returns nil when
-// it stopped the daemon, and the loop starts the next demo.
 func (d demo) run(ctx context.Context) error {
 	cfg, err := config.Load(d.configPath)
 	if err != nil {
@@ -142,8 +132,7 @@ func (d demo) run(ctx context.Context) error {
 			Spool:    spool,
 		})
 	}()
-	// stop ends the daemon and returns how it exited, which callers
-	// ignore: they stopped it.
+
 	stop := func() error {
 		_ = serve.Process.Signal(syscall.SIGTERM)
 		select {
@@ -154,8 +143,7 @@ func (d demo) run(ctx context.Context) error {
 			return <-exited
 		}
 	}
-	// Once a minute: the data dir is small (a database and some logs), so
-	// walking it is cheap, and a visitor filling the disk takes minutes.
+
 	disk := time.NewTicker(time.Minute)
 	defer disk.Stop()
 	for {
@@ -187,12 +175,8 @@ func (d demo) run(ctx context.Context) error {
 	}
 }
 
-// bootstrapPassword finds the first user's password in `dock admin
-// bootstrap`'s output.
 var bootstrapPassword = regexp.MustCompile(`with password (\S+) \(shown once\)`)
 
-// bootstrap creates the first user, who seeds the demo, and returns its
-// password.
 func bootstrap(ctx context.Context, dock, configPath string) (string, error) {
 	cmd := exec.CommandContext(ctx, dock, "admin", "bootstrap", "--config", configPath, "--email", seedUser)
 	cmd.Env = append(os.Environ(), "DOCK_FAKE_RUNTIME=1")
@@ -208,8 +192,6 @@ func bootstrap(ctx context.Context, dock, configPath string) (string, error) {
 	return m[1], nil
 }
 
-// dirSize adds up the sizes of the files under dir. Files that go away
-// while it walks are skipped.
 func dirSize(dir string) (int64, error) {
 	var total int64
 	err := filepath.WalkDir(dir, func(_ string, e fs.DirEntry, err error) error {
@@ -232,8 +214,6 @@ func dirSize(dir string) (int64, error) {
 	return total, err
 }
 
-// dialable is a listen address to connect to: 0.0.0.0 and [::] become
-// loopback.
 func dialable(listen string) string {
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil {

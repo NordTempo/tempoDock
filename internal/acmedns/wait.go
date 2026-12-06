@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// waitEvery is how often WaitTXT asks the name servers again. It only
-// runs while a certificate is being issued.
 const waitEvery = 2 * time.Second
 
 // WaitTXT returns once every one of zone's authoritative name servers
@@ -46,8 +44,6 @@ func WaitTXT(ctx context.Context, zone, name string, values []string) error {
 	}
 }
 
-// hasTXT asks the name server ns for name's TXT records and checks that
-// they include values.
 func hasTXT(ctx context.Context, ns, name string, values []string) error {
 	var d net.Dialer
 	r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {

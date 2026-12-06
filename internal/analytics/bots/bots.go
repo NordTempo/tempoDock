@@ -46,13 +46,11 @@ var (
 	Empty = Bot{ID: "empty", Name: "No user agent", Kind: KindClient}
 )
 
-// entry is a catalog line: the bot whose user agent contains token.
 type entry struct {
 	token string
 	bot   Bot
 }
 
-// byID finds a catalog bot by its ID, for naming stored counts.
 var byID = func() map[string]Bot {
 	m := map[string]Bot{Other.ID: Other, Empty.ID: Empty}
 	for _, e := range catalog {
@@ -70,10 +68,6 @@ func ByID(id string) Bot {
 	return Bot{ID: id, Name: id, Kind: KindOther}
 }
 
-// expressions are isbot's patterns that need a regular expression, each
-// compiled on its own (on first use): Go's regexp skips ahead to a
-// pattern's literal prefix and stops early on an anchored one, which one
-// expression of them all can't.
 var expressions = sync.OnceValue(func() []*regexp.Regexp {
 	rs := make([]*regexp.Regexp, len(patterns))
 	for i, p := range patterns {
@@ -101,8 +95,6 @@ func Match(ua string) (Bot, bool) {
 	return Bot{}, false
 }
 
-// isbot reports whether a lower-cased user agent matches one of isbot's
-// patterns: the plain ones first, the expressions last.
 func isbot(ua string) bool {
 	for _, l := range literals {
 		if strings.Contains(ua, l) {
@@ -125,15 +117,6 @@ func isbot(ua string) bool {
 	return false
 }
 
-// lookaround matches isbot's patterns that Go's regexp can't express
-// (scripts/bots/build.mjs leaves them out of patterns):
-//
-//	(?:^|[^g])news(?!sapphire)
-//	(?<! channel/|google/)google(?!(?:wv|app|/google| pixel))
-//	(?<! cu)bots?(?:\b|_)
-//	(?<!cam)scan
-//	(?<!lib)http
-//	java(?!;)
 func lookaround(ua string) bool {
 	return anyAt(ua, "news", func(i, j int) bool {
 		return (i == 0 || ua[i-1] != 'g') && !strings.HasPrefix(ua[j:], "sapphire")
@@ -157,8 +140,6 @@ func lookaround(ua string) bool {
 	})
 }
 
-// anyAt reports whether ok holds for some occurrence of sub in s, given
-// where it starts and ends.
 func anyAt(s, sub string, ok func(i, j int) bool) bool {
 	for off := 0; ; {
 		k := strings.Index(s[off:], sub)
@@ -182,15 +163,10 @@ func hasAnyPrefix(s string, prefixes ...string) bool {
 	return false
 }
 
-// isWord is \w for the byte after a match ("bots?\b").
 func isWord(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
-// cacheSize bounds a Cache: user agents repeat, so a few thousand cover
-// nearly every request; past it the cache starts over. A user agent
-// longer than cacheKeyMax is matched without being kept, so the cache
-// holds at most about 2 MB of them.
 const (
 	cacheSize   = 4096
 	cacheKeyMax = 512

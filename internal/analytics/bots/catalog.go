@@ -7,9 +7,7 @@ package bots
 // and kind may. A bot that isn't here still counts as one if isbot's
 // patterns match it (ID Other).
 var catalog = []entry{
-	// AI companies: agents fetch a page for a person asking now, search
-	// bots build an answer engine's index, training crawlers collect
-	// pages to train models on.
+
 	{"chatgpt-user", Bot{"chatgpt-user", "ChatGPT-User", "OpenAI", KindAIAgent}},
 	{"oai-searchbot", Bot{"oai-searchbot", "OAI-SearchBot", "OpenAI", KindAISearch}},
 	{"gptbot", Bot{"gptbot", "GPTBot", "OpenAI", KindAITraining}},
@@ -46,7 +44,6 @@ var catalog = []entry{
 	{"deepseekbot", Bot{"deepseekbot", "DeepSeekBot", "DeepSeek", KindAITraining}},
 	{"applebot", Bot{"applebot", "Applebot", "Apple", KindSearch}},
 
-	// Search engines.
 	{"adsbot-google", Bot{"adsbot-google", "AdsBot-Google", "Google", KindSearch}},
 	{"mediapartners-google", Bot{"mediapartners-google", "Mediapartners-Google", "Google", KindSearch}},
 	{"google-inspectiontool", Bot{"google-inspectiontool", "Google-InspectionTool", "Google", KindSEO}},
@@ -77,7 +74,6 @@ var catalog = []entry{
 	{"archive.org_bot", Bot{"archive.org", "archive.org_bot", "Internet Archive", KindSearch}},
 	{"ia_archiver", Bot{"ia_archiver", "ia_archiver", "Internet Archive", KindSearch}},
 
-	// SEO and marketing tools.
 	{"ahrefs", Bot{"ahrefsbot", "AhrefsBot", "Ahrefs", KindSEO}},
 	{"semrush", Bot{"semrushbot", "SemrushBot", "Semrush", KindSEO}},
 	{"siteauditbot", Bot{"siteauditbot", "SiteAuditBot", "Semrush", KindSEO}},
@@ -96,7 +92,6 @@ var catalog = []entry{
 	{"awario", Bot{"awario", "AwarioBot", "Awario", KindSEO}},
 	{"brandwatch", Bot{"brandwatch", "Brandwatch", "Brandwatch", KindSEO}},
 
-	// Link previews: a page's card when someone shares its link.
 	{"facebookexternalhit", Bot{"facebookexternalhit", "facebookexternalhit", "Meta", KindPreview}},
 	{"facebot", Bot{"facebot", "Facebot", "Meta", KindPreview}},
 	{"whatsapp", Bot{"whatsapp", "WhatsApp", "Meta", KindPreview}},
@@ -116,7 +111,6 @@ var catalog = []entry{
 	{"iframely", Bot{"iframely", "Iframely", "Iframely", KindPreview}},
 	{"vkshare", Bot{"vkshare", "vkShare", "VK", KindPreview}},
 
-	// Monitoring and speed tests.
 	{"dock-uptime/", Bot{"dock-uptime", "Dock uptime checks", "Dock", KindMonitor}},
 	{"uptimerobot", Bot{"uptimerobot", "UptimeRobot", "UptimeRobot", KindMonitor}},
 	{"pingdom", Bot{"pingdom", "Pingdom", "SolarWinds", KindMonitor}},
@@ -136,7 +130,6 @@ var catalog = []entry{
 	{"ptst/", Bot{"webpagetest", "WebPageTest", "Catchpoint", KindMonitor}},
 	{"blackbox exporter", Bot{"blackbox-exporter", "Blackbox exporter", "Prometheus", KindMonitor}},
 
-	// Security and internet-wide scanners.
 	{"censysinspect", Bot{"censys", "CensysInspect", "Censys", KindScanner}},
 	{"expanse", Bot{"expanse", "Expanse", "Palo Alto Networks", KindScanner}},
 	{"internet-measurement", Bot{"internet-measurement", "internet-measurement", "Driftnet", KindScanner}},
@@ -156,14 +149,12 @@ var catalog = []entry{
 	{"bitsight", Bot{"bitsight", "BitSight", "BitSight", KindScanner}},
 	{"wappalyzer", Bot{"wappalyzer", "Wappalyzer", "Wappalyzer", KindScanner}},
 
-	// Automated browsers.
 	{"headlesschrome", Bot{"headless-chrome", "HeadlessChrome", "", KindAutomation}},
 	{"phantomjs", Bot{"phantomjs", "PhantomJS", "", KindAutomation}},
 	{"cypress/", Bot{"cypress", "Cypress", "", KindAutomation}},
 	{"playwright", Bot{"playwright", "Playwright", "", KindAutomation}},
 	{"puppeteer", Bot{"puppeteer", "Puppeteer", "", KindAutomation}},
 
-	// HTTP clients and libraries.
 	{"curl/", Bot{"curl", "curl", "", KindClient}},
 	{"wget/", Bot{"wget", "Wget", "", KindClient}},
 	{"python-requests", Bot{"python-requests", "python-requests", "", KindClient}},

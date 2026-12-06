@@ -88,9 +88,6 @@ func ReleaseDir(dataDir, version string) string {
 	return filepath.Join(Dir(dataDir), ReleasesDir, version)
 }
 
-// versionRe is a release tag: what build.sh stamps into the binary.
-// Compiled on first use: the CLI imports this package for `dock
-// self-update`, and nothing compiles at its start-up.
 var versionRe = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
 })
@@ -150,7 +147,6 @@ type Connected struct {
 	At      time.Time `json:"at"`
 }
 
-// maxStateFile caps the JSON files in Dir.
 const maxStateFile = 256 << 10
 
 // ReadJSON reads dir/name into v, without following a symlink there.

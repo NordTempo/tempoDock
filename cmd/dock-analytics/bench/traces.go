@@ -103,7 +103,6 @@ func SeedSpans(ctx context.Context, w SpanWriter, opts SeedSpansOptions) (int, e
 	return written, flush()
 }
 
-// seedTrace appends one trace starting at at.
 func seedTrace(r *rand.Rand, out []analytics.Span, at time.Time, day int) []analytics.Span {
 	org, service := int64(TraceOrg), int64(BusyService)
 	switch x := r.Float64(); {
@@ -123,7 +122,7 @@ func seedTrace(r *rand.Rand, out []analytics.Span, at time.Time, day int) []anal
 	}
 	path := fmt.Sprintf("/r%d/:id", route)
 	failed := r.Float64() < 0.03
-	// Long-tailed: most requests a few ms to tens of ms, some seconds.
+
 	total := time.Duration(math.Exp(r.NormFloat64()*1.1+math.Log(float64(8+route)))) * time.Millisecond
 	ids := r.Uint64() | 1
 	next := func() analytics.SpanID { ids += 0x9e3779b97f4a7c15; return analytics.SpanID(ids) }
@@ -155,7 +154,7 @@ func seedTrace(r *rand.Rand, out []analytics.Span, at time.Time, day int) []anal
 		server.Events = []byte(`[{"name":"exception","attrs":{"exception.type":"QueryFailedError","exception.message":"canceling statement due to statement timeout"}}]`)
 	}
 	out = append(out, server)
-	// The service's own calls take up most of its time, in sequence.
+
 	calls := 2 + r.IntN(6)
 	t := at.Add(time.Millisecond)
 	for i := range calls {
@@ -175,7 +174,7 @@ func seedTrace(r *rand.Rand, out []analytics.Span, at time.Time, day int) []anal
 		out = append(out, sp)
 		t = t.Add(dur)
 	}
-	// A fifth call another service.
+
 	if r.IntN(5) == 0 {
 		other := 2 + (service+int64(route))%int64(TraceServices-1)
 		if org == 2 {
@@ -194,7 +193,6 @@ func seedTrace(r *rand.Rand, out []analytics.Span, at time.Time, day int) []anal
 	return out
 }
 
-// zipf picks 0..n-1, the low ones far more often.
 func zipf(r *rand.Rand, n int) int {
 	return min(n-1, int(math.Pow(float64(n), r.Float64()))-1)
 }
@@ -246,7 +244,7 @@ func RunTraces(ctx context.Context, q TraceQuerier, opts TraceOptions) ([]TraceC
 	if opts.Days <= 0 {
 		opts.Days = 7
 	}
-	// The busy service's last release: the seed's last day.
+
 	lastRelease := int64(1000 + BusyService*100 + opts.Days - 1)
 	orgServices := make([]int64, TraceServices)
 	for i := range orgServices {

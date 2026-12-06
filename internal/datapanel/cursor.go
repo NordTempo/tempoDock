@@ -9,13 +9,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/secrets"
 )
 
-// Page cursors. The engine's cursors hold the last row's key values in the
-// clear, sensitive ones included when a table's key is sensitive, and only
-// an unkeyed check of the request. Callers get them sealed with the secrets
-// box instead (AES-GCM: encrypted and authenticated), bound to the
-// database and the caller, so a cursor can't be read, forged (as an oracle
-// for key values) or replayed by someone else.
-
 // errBadCursor is the answer to any cursor that doesn't open.
 var errBadCursor = Errorf(apitypes.CodeValidation, "the cursor isn't valid for this table and caller; start from the first page")
 

@@ -193,7 +193,6 @@ func (s *Server) id(kind string) string {
 	return fmt.Sprintf("%s%028d", kind, s.next)
 }
 
-// handler is one fake endpoint; it runs with s.Mu held.
 type handler func(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) mux() http.Handler {
@@ -304,7 +303,7 @@ func (s *Server) mux() http.Handler {
 			h(w, r, zone)
 		})
 	}
-	// ruleset finds the zone's redirect ruleset named in the path.
+
 	ruleset := func(h func(w http.ResponseWriter, r *http.Request, rs *cloudflare.Ruleset)) handler {
 		return rulesets(func(w http.ResponseWriter, r *http.Request, zone string) {
 			rs := s.Rulesets[zone]
@@ -468,9 +467,6 @@ func (s *Server) mux() http.Handler {
 	return m
 }
 
-// conflicts reports whether rec can't be created next to the zone's
-// records: a CNAME shares its name with no A, AAAA or CNAME, and the
-// other way round.
 func (s *Server) conflicts(zone string, rec cloudflare.Record) bool {
 	for _, r := range s.Records[zone] {
 		if !strings.EqualFold(r.Name, rec.Name) {

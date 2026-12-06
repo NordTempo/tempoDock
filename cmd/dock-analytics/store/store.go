@@ -48,60 +48,43 @@ type Options struct {
 // Store is the analytics database. It is safe for concurrent use: queries
 // run in parallel, writes one at a time.
 type Store struct {
-	// path is the database file, "" in memory.
 	path      string
 	db        *sql.DB
 	connector *duckdb.Connector
-	// memoryLimit is DuckDB's memory_limit setting, which Trim restores.
+
 	memoryLimit string
 
-	// gate lets everything that uses the database run together (read
-	// locked), and Trim alone (locked): DuckDB's low memory limit during
-	// a trim would fail anything else.
 	gate sync.RWMutex
 
-	// copying is set while a Snapshot streams the file: a trim then does
-	// nothing, since its checkpoint could change the file.
 	copying atomic.Bool
 
-	// writeMu serializes Write: one appender, one transaction at a time,
-	// the sessions map and the rollup state below.
 	writeMu  sync.Mutex
 	sessions *sessions
-	// staleGen counts the times a write marked a day stale, for days
-	// waiting to be rolled up again (buildDay).
+
 	staleGen map[siteDay]int
-	// lastWriteDay is the UTC day of the last write (kickRollups).
+
 	lastWriteDay time.Time
-	// kick wakes RunRollups.
+
 	kick chan struct{}
-	// known are the error groups the database has (errors.go), and
-	// newGroups those the open write adds once it commits.
+
 	known     map[groupKey]struct{}
 	newGroups []groupKey
-	// places are the cities written since the store started (places.go).
+
 	places map[placeKey]struct{}
-	// placesFilled is set once fillPlaces has run.
+
 	placesFilled atomic.Bool
-	// cities looks up the coordinates of cities rolled up without them
-	// (FindCities); nil without a location database. Each call stores a
-	// new one, so a fill knows which registration it finished.
+
 	cities atomic.Pointer[CityFinder]
-	// citiesDone is the registration whose fill has finished: a fill
-	// that ran while a newer one arrived leaves that one to do.
+
 	citiesDone atomic.Pointer[CityFinder]
-	// citiesFor and citiesAfter are the registration being filled and
-	// the city name its next batch starts after; the rollup builder's
-	// own, as passes are serial.
+
 	citiesFor   *CityFinder
 	citiesAfter string
-	// budget is what each site has used today (budget.go).
+
 	budget budgets
-	// sizing is held by the one keepWithin that runs.
+
 	sizing sync.Mutex
 
-	// rollMu guards rolledTo: every site is rolled up (but for stale
-	// days) up to that day.
 	rollMu   sync.Mutex
 	rolledTo time.Time
 
@@ -148,10 +131,6 @@ func Open(ctx context.Context, path string, opts Options) (*Store, error) {
 	return s, nil
 }
 
-// connect makes the DuckDB connector for the database at path ("" in
-// memory) with opts' settings, and answers its memory_limit setting ("" for
-// DuckDB's default), which trims restore. The analytics store and the trace
-// store share it.
 func connect(path string, opts Options) (*duckdb.Connector, string, error) {
 	if opts.Threads <= 0 {
 		opts.Threads = 2
@@ -159,15 +138,13 @@ func connect(path string, opts Options) (*duckdb.Connector, string, error) {
 	if path != "" && opts.TempDir == "" {
 		opts.TempDir = path + ".tmp"
 	}
-	// Database-wide settings go in the DSN: they are set once, when
-	// DuckDB opens the file, not per connection.
+
 	cfg := url.Values{
 		"threads": {strconv.Itoa(opts.Threads)},
-		// Dock never loads extensions; nothing may fetch one.
+
 		"autoinstall_known_extensions": {"false"},
 		"autoload_known_extensions":    {"false"},
-		// Every query orders its result itself; without the guarantee
-		// DuckDB needs less memory for big scans.
+
 		"preserve_insertion_order": {"false"},
 	}
 	memoryLimit := ""
@@ -189,9 +166,6 @@ func (s *Store) Close() error {
 	return errors.Join(err, s.connector.Close())
 }
 
-// schema is the database's layout. Columns are in the order Write appends
-// them. Low-cardinality strings (browsers, countries, hostnames) cost
-// little: DuckDB dictionary-encodes them per row group.
 const schema = `
 CREATE TABLE IF NOT EXISTS events (
     ts              TIMESTAMP NOT NULL,
@@ -239,9 +213,6 @@ CREATE TABLE IF NOT EXISTS cursors (
 );
 `
 
-// columnsSince are the events' columns added after the table was
-// created, appended in this order: a store made before them gets them on
-// start, with their zero values on its earlier events.
 const columnsSince = `
 -- The server that answered, and the wait for the page's first byte in
 -- milliseconds (servers.go); 0 when unknown.
@@ -252,7 +223,6 @@ ALTER TABLE events ADD COLUMN IF NOT EXISTS first_byte UINTEGER DEFAULT 0;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS person_id UBIGINT DEFAULT 0;
 `
 
-// migrate creates the tables.
 func (s *Store) migrate(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, schema+columnsSince+rollupSchema+errorsSchema+replaySchema+botsSchema+placesSchema); err != nil {
 		return fmt.Errorf("create analytics tables: %w", err)
@@ -302,8 +272,6 @@ func (s *Store) WriteLimited(ctx context.Context, source string, position uint64
 	return res, nil
 }
 
-// write is WriteLimited's transaction; due says the store's size is to
-// be checked now, with the locks let go.
 func (s *Store) write(ctx context.Context, source string, position uint64, events []analytics.Event, locate Locator, lim analytics.StoreLimits) (res analytics.WriteResult, today time.Time, due bool, err error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -315,7 +283,7 @@ func (s *Store) write(ctx context.Context, source string, position uint64, event
 	if err := s.budgetFor(ctx, today); err != nil {
 		return res, today, false, fmt.Errorf("write analytics events: %w", err)
 	}
-	// Bots go first: their hits are only counted, outside the budget.
+
 	events, botHits := leaveOutBots(events, locate)
 	sp := &spend{used: s.budget.events, limit: lim.SiteDayEvents}
 	events = eventsWithin(events, sp)
@@ -353,7 +321,7 @@ func (s *Store) write(ctx context.Context, source string, position uint64, event
 				return err
 			}
 			if position <= cur {
-				return nil // written before
+				return nil
 			}
 		}
 		if err := writeBotHits(ctx, ex, botHits); err != nil {
@@ -371,8 +339,7 @@ func (s *Store) write(ctx context.Context, source string, position uint64, event
 				return err
 			}
 		}
-		// After the events: an error or a page load's vitals belong to
-		// the session their page view (in the same batch) started.
+
 		if len(errs) > 0 {
 			var err error
 			if news, err = s.appendErrors(ctx, c, ex, errs, locate); err != nil {
@@ -404,7 +371,7 @@ func (s *Store) write(ctx context.Context, source string, position uint64, event
 		return nil
 	})
 	if err != nil {
-		// A stale mark counted for nothing only costs a rebuild.
+
 		return analytics.WriteResult{}, today, false, fmt.Errorf("write analytics events: %w", err)
 	}
 	if len(regular) > 0 && written > 0 {
@@ -414,7 +381,6 @@ func (s *Store) write(ctx context.Context, source string, position uint64, event
 	return res, today, s.sizeDue(), nil
 }
 
-// cursorOf reads source's position, 0 for a new source.
 func cursorOf(ctx context.Context, qr driver.QueryerContext, source string) (uint64, error) {
 	rows, err := qr.QueryContext(ctx, "SELECT position FROM cursors WHERE source = $1", []driver.NamedValue{{Ordinal: 1, Value: source}})
 	if err != nil {
@@ -423,7 +389,7 @@ func cursorOf(ctx context.Context, qr driver.QueryerContext, source string) (uin
 	defer func() { _ = rows.Close() }()
 	dest := make([]driver.Value, 1)
 	if err := rows.Next(dest); err != nil {
-		return 0, nil // no row: a new source
+		return 0, nil
 	}
 	v, _ := dest[0].(uint64)
 	return v, nil
@@ -442,9 +408,6 @@ func (s *Store) Cursor(ctx context.Context, source string) (uint64, error) {
 	return pos, err
 }
 
-// append writes events with DuckDB's appender, in the open transaction on
-// c, assigning sessions and locations, and the server they came through
-// (analytics.AnsweredBy the source they are from).
 func (s *Store) append(c driver.Conn, events []analytics.Event, locate Locator, from string) error {
 	a, err := duckdb.NewAppenderFromConn(c, "", "events")
 	if err != nil {
@@ -470,7 +433,7 @@ func (s *Store) append(c driver.Conn, events []analytics.Event, locate Locator, 
 			return err
 		}
 	}
-	return a.Close() // flushes
+	return a.Close()
 }
 
 // Stats are the database's size, for health and the console.
@@ -530,14 +493,10 @@ func (s *Store) TryTrim(ctx context.Context) (bool, error) {
 	return true, s.trim(ctx)
 }
 
-// trim is Trim with the gate held.
 func (s *Store) trim(ctx context.Context) error {
 	return trimDB(ctx, s.db, s.memoryLimit)
 }
 
-// trimDB checkpoints db and lowers its memory_limit for a moment, then
-// sets it back to memoryLimit ("" leaves it alone), so DuckDB lets go of
-// its cached blocks and freed operator memory (Store.Trim).
 func trimDB(ctx context.Context, db *sql.DB, memoryLimit string) error {
 	if _, err := db.ExecContext(ctx, "CHECKPOINT"); err != nil {
 		return err
@@ -546,7 +505,7 @@ func trimDB(ctx context.Context, db *sql.DB, memoryLimit string) error {
 		return nil
 	}
 	var err error
-	// Blocks a transaction still pins can't go; settle for what can.
+
 	for _, floor := range []string{"16MB", "64MB"} {
 		if _, err = db.ExecContext(ctx, "SET memory_limit = '"+floor+"'"); err == nil {
 			break

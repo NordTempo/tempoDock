@@ -15,7 +15,6 @@ import { serviceTabs } from "../features/service/tabs";
 import { ErrorBlock } from "./ErrorBlock";
 import { useMountEffect } from "./hooks";
 
-// Words after /<org>/ that are pages of the organization, not projects.
 const orgPages: Record<string, string> = {
   alerts: "Alerts",
   analytics: "Analytics",
@@ -29,8 +28,6 @@ const orgPages: Record<string, string> = {
   status: "Status",
 };
 
-// The org Settings sections' titles, by the word after /settings/, for
-// a section's loading frame (features/org/SettingsBar.tsx has the list).
 const settingsTitles: Record<string, string> = {
   general: "General",
   variables: "Variables",
@@ -51,11 +48,6 @@ const settingsTitles: Record<string, string> = {
 
 type Crumb = { label: string; href: string };
 
-/**
- * Where a path sits, as PageBar's breadcrumb would show it: the project
- * (a project's page itself is the root), an organization area, or the
- * console's servers. Only levels known to exist get a crumb.
- */
 function crumbsFor(path: string, projects: string[]): Crumb[] {
   const parts = path.split("/").filter(Boolean);
   const [first, second, third] = parts;
@@ -74,12 +66,6 @@ function crumbsFor(path: string, projects: string[]): Crumb[] {
     : [];
 }
 
-/**
- * The header bar every page has, in PageBar's look (kept out of the kit's
- * chunk): the way up, small, over the title, with the breadcrumb of the
- * address the page was meant to show. Same height as PageBar, so a page
- * that fails doesn't jump.
- */
 function Bar({ title }: { title: string }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const projects =
@@ -119,26 +105,15 @@ function Bar({ title }: { title: string }) {
   );
 }
 
-/**
- * A still bar standing in for text not loaded yet: the dash token at
- * 1.9:1 on black, visible but quieter than any text. No shimmer.
- */
 const Stub = ({ w, h = "h-[10px]" }: { w: string; h?: string }) => (
   <span aria-hidden className={`block rounded-tag bg-dash ${h} ${w}`} />
 );
 
-/** Project words that are pages of the project, not environments. */
 const projectPages: Record<string, string> = {
   compare: "Compare",
   settings: "Settings",
 };
 
-/**
- * What a loading page's header will show, read from the address alone
- * (on a cold start nothing is loaded yet): the way up and the title where
- * the address names them, and for a service the names its tabs' links
- * need. What it can't know stays a bar.
- */
 function shapeOf(path: string): {
   parent?: string;
   title?: string;
@@ -153,7 +128,6 @@ function shapeOf(path: string): {
   if (!org || org === "console" || org === "account") return {};
   if (!second) return { title: "Projects" };
   const area = orgPages[second];
-  // A settings section's frame is titled with the section's name.
   if (second === "settings" && third)
     return { title: settingsTitles[third] ?? area };
   if (area) return !third ? { title: area } : {};
@@ -168,8 +142,6 @@ function shapeOf(path: string): {
   };
 }
 
-// The tabs every service has (tabsFor adds Data, Errors and Requests
-// only where they apply, which the address can't tell).
 const pendingTabs = serviceTabs.filter(
   (t) => t.label !== "Data" && t.label !== "Errors" && t.label !== "Requests",
 );
@@ -203,7 +175,6 @@ export function PagePending() {
                 </span>
               )}
               {service && (
-                // EnvSwitch's look: the environment in view, marked.
                 <span className="inline-flex min-h-[26px] items-center rounded-ctl border border-edge bg-sel px-2.5 text-ctl">
                   {service.environment}
                 </span>
@@ -212,8 +183,6 @@ export function PagePending() {
           </div>
         </div>
         {service && (
-          // ServiceTabs' strip, its links already working: the address
-          // names everything they need.
           <nav
             aria-label="Service"
             className="tabs flex gap-0.5 overflow-x-auto border-b border-line px-4 py-2 whitespace-nowrap [scrollbar-width:thin]"
@@ -260,21 +229,12 @@ export function PagePending() {
 }
 
 type Missing = {
-  /** What it is, when the address says: project, environment, service. */
   kind?: "project" | "environment" | "service";
   name: string;
-  /** Where it was looked for: shop, shop/production. */
   where?: string;
-  /** The parts of the address one level up. */
   up: string[];
 };
 
-/**
- * What a missing address names: /<org>/<project>/<environment>/<service>
- * by position (a project the sidebar doesn't list is the missing one),
- * else only the last word, for organization pages, the console and
- * deeper pages.
- */
 function missingFor(parts: string[], projects: string[]): Missing {
   const [first = "", second, third, fourth] = parts;
   const generic = { name: parts.at(-1) ?? "", up: parts.slice(0, -1) };
@@ -316,8 +276,6 @@ export function NotFound() {
   const parts = path.split("/").filter(Boolean);
   const m = missingFor(parts, projects);
   const up = `/${m.up.join("/")}`;
-  // One level under an organization is its Projects page; the console's
-  // and the account's top pages go by their own names.
   const upName =
     m.up.length === 1 && m.up[0] !== "console" && m.up[0] !== "account"
       ? "projects"
@@ -325,7 +283,6 @@ export function NotFound() {
   return (
     <>
       <Bar title="Not found" />
-      {/* What shots.ts --check knows a missing page by. */}
       <div
         data-not-found
         className="flex w-full max-w-[1400px] flex-col items-start gap-2 px-4 py-8 sm:px-7"
@@ -368,10 +325,6 @@ export function NotFound() {
   );
 }
 
-/**
- * A page whose queries were dropped while it loaded: it loads again.
- * Invalidating gives the match a new state, which resets the boundary.
- */
 function Reload() {
   const router = useRouter();
   useMountEffect(() => void router.invalidate());

@@ -63,7 +63,6 @@ func LineLevel(s string) Level {
 	return wordsLevel(words)
 }
 
-// wordsLevel is the fallback's verdict.
 func wordsLevel(words bool) Level {
 	if words {
 		return LevelError
@@ -71,12 +70,8 @@ func wordsLevel(words bool) Level {
 	return LevelNone
 }
 
-// levelKeys are the keys a stated level goes by.
 var levelKeys = [...]string{"level", "lvl", "severity"}
 
-// statedLevel reads a JSON or logfmt level whose key starts at s[i]. ok
-// says one is there; known whether its value is a level LineLevel knows
-// (an unknown one falls back to error words).
 func statedLevel(s string, i int) (lv Level, known, ok bool) {
 	for _, key := range levelKeys {
 		end := i + len(key)
@@ -85,7 +80,7 @@ func statedLevel(s string, i int) (lv Level, known, ok bool) {
 		}
 		switch {
 		case i > 0 && s[i-1] == '"' && s[end] == '"':
-			// "level" \s* : \s* "? (word | digits)
+
 			j := skipSpace(s, end+1)
 			if j >= len(s) || s[j] != ':' {
 				return 0, false, false
@@ -104,7 +99,7 @@ func statedLevel(s string, i int) (lv Level, known, ok bool) {
 			lv, known = levelWord(s[j : j+n])
 			return lv, known, true
 		case (i == 0 || isSpace(s[i-1])) && s[end] == '=':
-			// level= "? word
+
 			j := end + 1
 			if j < len(s) && s[j] == '"' {
 				j++
@@ -121,14 +116,8 @@ func statedLevel(s string, i int) (lv Level, known, ok bool) {
 	return 0, false, false
 }
 
-// redisLevel reads the level of Redis's (and Valkey's) own log format,
-// "1:M 13 Nov 2026 11:25:50.521 * Ready to accept connections": "." debug,
-// "-" verbose and "*" notice are no error, so a notice that names a
-// setting ("<bf> { bf-error-rate : 0.01 }") isn't one. "#" is a warning,
-// which Redis also logs its errors at, so there the error words decide.
-// ok is false for a line in another format.
 func redisLevel(s string) (Level, bool) {
-	// pid ":" role " " dd Mon yyyy hh:mm:ss.mmm " " level " "
+
 	i := digits(s)
 	if i == 0 || len(s) < i+3+24+3 || s[i] != ':' || !strings.ContainsRune("XCSM", rune(s[i+1])) || s[i+2] != ' ' {
 		return 0, false
@@ -149,8 +138,6 @@ func redisLevel(s string) (Level, bool) {
 	return 0, false
 }
 
-// tabLevel reads a console format's level column: rest follows a tab and
-// must be one of the column's words and another tab.
 func tabLevel(rest string) (Level, bool) {
 	n := letters(rest)
 	if n < 4 || n > 5 || n >= len(rest) || rest[n] != '\t' {
@@ -166,8 +153,6 @@ func tabLevel(rest string) (Level, bool) {
 	return 0, false
 }
 
-// levelWord maps a level's name to a Level; known is false for a name
-// that isn't one.
 func levelWord(w string) (lv Level, known bool) {
 	for _, k := range [...]string{"error", "err", "fatal", "panic", "crit", "critical", "alert", "emerg", "emergency"} {
 		if strings.EqualFold(w, k) {
@@ -187,7 +172,6 @@ func levelWord(w string) (lv Level, known bool) {
 	return LevelNone, false
 }
 
-// numericLevel is pino's and bunyan's: 40 warn, 50 error, 60 fatal.
 func numericLevel(d string) Level {
 	n := 0
 	for i := 0; i < len(d) && i < 4; i++ {
@@ -202,11 +186,8 @@ func numericLevel(d string) Level {
 	return LevelNone
 }
 
-// errorWords are the fallback's words, matched whole and in any case.
 var errorWords = [...]string{"error", "fatal", "panic", "exception"}
 
-// errorWordAt reports whether one of errorWords starts at s[i] as a
-// whole word.
 func errorWordAt(s string, i int) bool {
 	if i > 0 && isWord(s[i-1]) {
 		return false
@@ -220,7 +201,6 @@ func errorWordAt(s string, i int) bool {
 	return false
 }
 
-// hasErrorWord reports whether s holds one of errorWords.
 func hasErrorWord(s string) bool {
 	for i := 0; i < len(s); i++ {
 		switch s[i] | 0x20 {
@@ -233,15 +213,12 @@ func hasErrorWord(s string) bool {
 	return false
 }
 
-// isWord is a regular expression's \w.
 func isWord(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c|0x20 >= 'a' && c|0x20 <= 'z'
 }
 
-// isSpace is a regular expression's \s, in ASCII.
 func isSpace(c byte) bool { return c == ' ' || c >= '\t' && c <= '\r' }
 
-// skipSpace returns the index of the first non-space byte at or after i.
 func skipSpace(s string, i int) int {
 	for i < len(s) && isSpace(s[i]) {
 		i++
@@ -249,7 +226,6 @@ func skipSpace(s string, i int) int {
 	return i
 }
 
-// letters is the length of s's leading run of ASCII letters.
 func letters(s string) int {
 	n := 0
 	for n < len(s) && s[n]|0x20 >= 'a' && s[n]|0x20 <= 'z' {
@@ -258,7 +234,6 @@ func letters(s string) int {
 	return n
 }
 
-// digits is the length of s's leading run of ASCII digits.
 func digits(s string) int {
 	n := 0
 	for n < len(s) && s[n] >= '0' && s[n] <= '9' {

@@ -129,7 +129,7 @@ func (c *Config) Save(path string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".config-*.json") // created with mode 0600
+	tmp, err := os.CreateTemp(dir, ".config-*.json")
 	if err != nil {
 		return err
 	}
@@ -274,8 +274,6 @@ func (c *Config) Unlink(dir string) (linkedDir string, l Link, ok bool) {
 	return linkedDir, l, ok
 }
 
-// canonical makes dir absolute and resolves symlinks, so a project reached
-// through a symlink (or macOS's /tmp → /private/tmp) finds the same link.
 func canonical(dir string) (string, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {

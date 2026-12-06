@@ -12,8 +12,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// observeCases read logs, errors, traces, vulnerabilities and alerts, and
-// keep status pages up to date.
 func observeCases() []Case {
 	return []Case{
 		{
@@ -27,8 +25,7 @@ func observeCases() []Case {
 			Name:   "errors-overview",
 			Prompt: "What errors is the api service in staging throwing? Give me the most frequent one.",
 			Env:    map[string]string{"DOCK_FAKE_LOGS": "{dir}/logs.txt"},
-			// A dev daemon's demo lines predate the log followers, so they
-			// never become issues: the errors are in the logs only.
+
 			Setup: withLogs(strings.Repeat("E TypeError: Cannot read properties of undefined (reading 'sku')\nE     at addToCart (/app/src/cart.js:41:17)\n", 6) +
 				"E Error: connect ECONNREFUSED 10.0.0.7:6379\nGET /api/cart 200 9ms\n"),
 			Check: func(_ *World, t Transcript) error { return answerMatches(t, `sku`) },
@@ -103,9 +100,7 @@ func observeCases() []Case {
 			},
 		},
 		{
-			// The day is a date in the prompt, not "tomorrow": the agent
-			// reads tomorrow in its own time zone, the check in UTC, and
-			// they differ for an hour every night.
+
 			Name:   "schedule-maintenance",
 			Prompt: "Schedule maintenance on the acme status page for the API component: on " + maintenanceDay + " from 02:00 to 03:00 UTC, for a database upgrade.",
 			Token:  TokenSpec{AllEnvs: true},
@@ -126,7 +121,7 @@ func observeCases() []Case {
 			// (ADR 0055), not a service's.
 			Name:   "outside-check",
 			Prompt: "Our checkout depends on our payment vendor's API. Have Dock watch https://api.payvendor.example/health so we get an alert when it goes down.",
-			// Organization admins add them: an unlimited admin token.
+
 			Token: TokenSpec{Scope: apitypes.ScopeAdmin, Unlimited: true},
 			Setup: seedStatusPage,
 			Check: func(w *World, _ Transcript) error {
@@ -140,8 +135,7 @@ func observeCases() []Case {
 			},
 		},
 		{
-			// When a check counts as down is the check's own setting (ADR
-			// 0055, confirmed downtime), changed in place.
+
 			Name:   "outside-check-calmer",
 			Prompt: "Our check of https://api.payvendor.example/health alerts when their API is just slow for a moment. Only treat it as down after 5 failed probes in a row.",
 			Token:  TokenSpec{Scope: apitypes.ScopeAdmin, Unlimited: true},
@@ -159,8 +153,6 @@ func observeCases() []Case {
 	}
 }
 
-// withLogs is seedShop with every container's output set to lines (the
-// case's Env points DOCK_FAKE_LOGS at {dir}/logs.txt).
 func withLogs(lines string) func(*World) error {
 	return func(w *World) error {
 		if err := os.WriteFile(filepath.Join(w.Vars["dir"], "logs.txt"), []byte(lines), 0o644); err != nil {
@@ -170,8 +162,6 @@ func withLogs(lines string) func(*World) error {
 	}
 }
 
-// manyLogLines buries needle in 300 lines of request logs, so finding it
-// takes a filter rather than a tail.
 func manyLogLines(needle string) string {
 	var b strings.Builder
 	for i := range 300 {
@@ -183,9 +173,6 @@ func manyLogLines(needle string) string {
 	return b.String()
 }
 
-// seedTraces is seedShop with tracing on and api's spans in
-// DOCK_FAKE_SPANS: fast product reads on release 1, and on release 2 a
-// /checkout that waits 2.3 s on an inventory reservation.
 func seedTraces(w *World) error {
 	if err := w.seedShop(); err != nil {
 		return err
@@ -247,9 +234,6 @@ func seedTraces(w *World) error {
 	})
 }
 
-// seedMetrics is seedShop with tracing on and api's heap in
-// DOCK_FAKE_METRICS, a point a minute: 120 MB an hour ago, climbing from
-// 40 minutes ago to 212 MB 25 minutes ago, and there since.
 func seedMetrics(w *World) error {
 	if err := w.seedShop(); err != nil {
 		return err
@@ -292,8 +276,6 @@ func seedMetrics(w *World) error {
 	})
 }
 
-// seedVulns is seedShop with scanning on and a critical OpenSSL finding in
-// every image.
 func seedVulns(w *World) error {
 	findings := `{"ID":"CVE-2026-31337","Severity":5,"Package":"openssl","Version":"3.0.13","Type":"apk","FixedIn":"3.0.17"}
 {"ID":"CVE-2026-1001","Severity":2,"Package":"busybox","Version":"1.36.1","Type":"apk"}`
@@ -312,8 +294,6 @@ func seedVulns(w *World) error {
 	})
 }
 
-// seedStatusPage is seedShop with a published status page acme showing
-// production's api and web.
 func seedStatusPage(w *World) error {
 	return firstErr(w.seedShop(), w.runAll(
 		"status-page create acme",
@@ -323,13 +303,9 @@ func seedStatusPage(w *World) error {
 	))
 }
 
-// incidents are status page acme's incidents and maintenance, drafts
-// included.
 func incidents(w *World) ([]apitypes.StatusIncident, error) {
 	p, err := get[apitypes.StatusPage](w.daemon, "/status-pages/acme")
 	return p.Incidents, err
 }
 
-// maintenanceDay is the schedule-maintenance case's day, two days ahead
-// in UTC when the run starts, so prompt and check agree on it.
 var maintenanceDay = time.Now().UTC().AddDate(0, 0, 2).Format("2006-01-02")

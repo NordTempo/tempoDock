@@ -38,9 +38,6 @@ func Open(t testing.TB, path string) *store.Store {
 	return st
 }
 
-// migrated is the file of a database with every migration and the test
-// org, built on first use. VACUUM INTO writes it as one self-contained
-// file, with no WAL beside it, and keeps the schema version.
 var migrated = sync.OnceValues(func() ([]byte, error) {
 	ctx := context.Background()
 	dir, err := os.MkdirTemp("", "storetest-")
@@ -56,10 +53,7 @@ var migrated = sync.OnceValues(func() ([]byte, error) {
 	if _, err := st.CreateOrg(ctx, store.CreateOrgParams{Slug: "test", Name: "test"}); err != nil {
 		return nil, fmt.Errorf("create the test org: %w", err)
 	}
-	// The test install is one from before the permission model (ADR
-	// 0080), in shadow: roles decide and the model answers beside every
-	// check, so the packages' TestMains fail on any disagreement. A new
-	// install enforces (core's TestNewInstallEnforces).
+
 	if err := st.SetAccessModel(ctx, store.SetAccessModelParams{AccessModel: "shadow", UpdatedBy: "test", UpdatedAt: time.Now()}); err != nil {
 		return nil, fmt.Errorf("set the test install's permission model: %w", err)
 	}

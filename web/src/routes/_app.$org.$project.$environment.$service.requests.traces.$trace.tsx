@@ -34,8 +34,6 @@ function TracePage() {
   const { at } = Route.useSearch();
   const { data: trace } = useSuspenseQuery(traceQuery(ref, params.trace, at));
   const root = trace.spans.find((s) => !s.parent) ?? trace.spans[0];
-  // The root cause first: the span with an exception, else the latest
-  // failing one, which is the deepest.
   const failedSpan =
     trace.spans.find((s) => s.events?.some((e) => e.name === "exception")) ??
     trace.spans.findLast(

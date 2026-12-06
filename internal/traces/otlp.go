@@ -20,34 +20,29 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-// rawSpan is an OTLP span as decoded, before it becomes an analytics.Span.
 type rawSpan struct {
 	traceID          [16]byte
 	spanID, parentID uint64
 	name             string
 	kind             int
-	start, end       uint64 // Unix nanoseconds
+	start, end       uint64
 	attrs            []attr
 	events           []event
 	statusCode       int
 	statusMessage    string
 }
 
-// event is a span event: an exception, or a log-like annotation.
 type event struct {
-	time  uint64 // Unix nanoseconds
+	time  uint64
 	name  string
 	attrs []attr
 }
 
-// attr is a key and its value.
 type attr struct {
 	key string
 	val value
 }
 
-// value is an OTLP AnyValue: a string, bool, integer, float, bytes, list
-// or key-value list.
 type value struct {
 	kind valueKind
 	s    string
@@ -58,7 +53,6 @@ type value struct {
 	kv   []attr
 }
 
-// valueKind says which of value's fields is set.
 type valueKind uint8
 
 const (
@@ -72,24 +66,14 @@ const (
 	valueMap
 )
 
-// errBadProto is a request body that isn't an OTLP trace export.
 var errBadProto = errors.New("the body isn't an OTLP ExportTraceServiceRequest")
 
-// maxDepth bounds nested lists and maps in attribute values.
 const maxDepth = 8
 
-// spanBudget is how many nested values (in lists and maps) one span may
-// decode: past it they are skipped. With the caps on counts (maxAttrs
-// attributes a span or event, maxEvents, maxList entries a list) it keeps
-// what a span holds decoded under ~3,200 values whatever is sent: an
-// empty attribute is 2 bytes on the wire but about 100 decoded, and
-// before the caps applied while decoding 4 MB unpacked held ~250 MB.
 const spanBudget = 2048
 
-// budget counts the nested values a span may still decode (spanBudget).
 type budget int
 
-// take spends one node, and reports false when none are left.
 func (b *budget) take() bool {
 	if *b <= 0 {
 		return false
@@ -98,9 +82,6 @@ func (b *budget) take() bool {
 	return true
 }
 
-// addEvent keeps e among events, at most maxEvents: past the cap an
-// exception takes the place of the last other event, as convert prefers
-// exceptions.
 func addEvent(events []event, e event) []event {
 	if len(events) < maxEvents {
 		return append(events, e)
@@ -116,19 +97,17 @@ func addEvent(events []event, e event) []event {
 	return events
 }
 
-// decodeProto reads an ExportTraceServiceRequest, calling add for every
-// span. Resources' attributes are skipped: the token names the service.
 func decodeProto(b []byte, add func(sp *rawSpan) error) error {
 	return fields(b, func(num protowire.Number, typ protowire.Type, v []byte, _ uint64) error {
-		if num != 1 || typ != protowire.BytesType { // resource_spans
+		if num != 1 || typ != protowire.BytesType {
 			return nil
 		}
 		return fields(v, func(num protowire.Number, typ protowire.Type, v []byte, _ uint64) error {
-			if num != 2 || typ != protowire.BytesType { // scope_spans
+			if num != 2 || typ != protowire.BytesType {
 				return nil
 			}
 			return fields(v, func(num protowire.Number, typ protowire.Type, v []byte, _ uint64) error {
-				if num != 2 || typ != protowire.BytesType { // spans
+				if num != 2 || typ != protowire.BytesType {
 					return nil
 				}
 				var sp rawSpan
@@ -141,9 +120,6 @@ func decodeProto(b []byte, add func(sp *rawSpan) error) error {
 	})
 }
 
-// decodeSpan reads one Span, within maxAttrs, maxEvents and spanBudget.
-// Events past maxEvents are still read, for addEvent to prefer exceptions,
-// but each holds at most maxAttrs attributes and spends the same budget.
 func decodeSpan(b []byte, sp *rawSpan) error {
 	bud := budget(spanBudget)
 	return fields(b, func(num protowire.Number, typ protowire.Type, v []byte, n uint64) error {
@@ -177,7 +153,7 @@ func decodeSpan(b []byte, sp *rawSpan) error {
 				return err
 			}
 			sp.events = addEvent(sp.events, e)
-		case num == 15 && typ == protowire.BytesType: // status
+		case num == 15 && typ == protowire.BytesType:
 			return fields(v, func(num protowire.Number, typ protowire.Type, v []byte, n uint64) error {
 				switch {
 				case num == 2 && typ == protowire.BytesType:
@@ -192,8 +168,6 @@ func decodeSpan(b []byte, sp *rawSpan) error {
 	})
 }
 
-// decodeEvent reads one Span.Event, spending bud on its attributes' nested
-// values.
 func decodeEvent(b []byte, bud *budget) (event, error) {
 	var e event
 	err := fields(b, func(num protowire.Number, typ protowire.Type, v []byte, n uint64) error {
@@ -217,7 +191,6 @@ func decodeEvent(b []byte, bud *budget) (event, error) {
 	return e, err
 }
 
-// decodeKeyValue reads one KeyValue, spending bud on nested values.
 func decodeKeyValue(b []byte, depth int, bud *budget) (attr, error) {
 	var a attr
 	err := fields(b, func(num protowire.Number, typ protowire.Type, v []byte, _ uint64) error {
@@ -234,8 +207,6 @@ func decodeKeyValue(b []byte, depth int, bud *budget) (attr, error) {
 	return a, err
 }
 
-// decodeAnyValue reads one AnyValue: lists and maps keep at most maxList
-// entries, each spending a node of bud.
 func decodeAnyValue(b []byte, depth int, bud *budget) (value, error) {
 	if depth >= maxDepth {
 		return value{}, nil
@@ -251,7 +222,7 @@ func decodeAnyValue(b []byte, depth int, bud *budget) (value, error) {
 			out = value{kind: valueInt, i: int64(n)}
 		case num == 4 && typ == protowire.Fixed64Type:
 			out = value{kind: valueDouble, f: math.Float64frombits(n)}
-		case num == 5 && typ == protowire.BytesType: // array_value
+		case num == 5 && typ == protowire.BytesType:
 			out = value{kind: valueList}
 			return fields(v, func(num protowire.Number, typ protowire.Type, v []byte, _ uint64) error {
 				if num == 1 && typ == protowire.BytesType && len(out.list) < maxList && bud.take() {
@@ -263,7 +234,7 @@ func decodeAnyValue(b []byte, depth int, bud *budget) (value, error) {
 				}
 				return nil
 			})
-		case num == 6 && typ == protowire.BytesType: // kvlist_value
+		case num == 6 && typ == protowire.BytesType:
 			out = value{kind: valueMap}
 			return fields(v, func(num protowire.Number, typ protowire.Type, v []byte, _ uint64) error {
 				if num == 1 && typ == protowire.BytesType && len(out.kv) < maxList && bud.take() {
@@ -283,9 +254,6 @@ func decodeAnyValue(b []byte, depth int, bud *budget) (value, error) {
 	return out, err
 }
 
-// fields walks a message's fields, calling f with each one's number,
-// type and value: v for length-delimited fields, n for varints and fixed
-// widths. Groups and unknown fields are skipped.
 func fields(b []byte, f func(num protowire.Number, typ protowire.Type, v []byte, n uint64) error) error {
 	for len(b) > 0 {
 		num, typ, k := protowire.ConsumeTag(b)
@@ -320,7 +288,6 @@ func fields(b []byte, f func(num protowire.Number, typ protowire.Type, v []byte,
 	return nil
 }
 
-// be64 reads 8 big-endian bytes, as OTLP's span IDs are.
 func be64(b []byte) uint64 {
 	return uint64(b[0])<<56 | uint64(b[1])<<48 | uint64(b[2])<<40 | uint64(b[3])<<32 |
 		uint64(b[4])<<24 | uint64(b[5])<<16 | uint64(b[6])<<8 | uint64(b[7])

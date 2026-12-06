@@ -74,8 +74,7 @@ func checkTraces(o options, t *table) error {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	db := filepath.Join(dir, "traces.duckdb")
-	// And a service's 2,000 series of app metrics (the cap), a point a
-	// minute for the week: 20M points.
+
 	fmt.Fprintln(os.Stderr, "perf: seeding the trace store with 2M spans and 20M metric points...")
 	if out, err := exec.Command(o.analytics, "seed-traces", "-db", db, "-spans", "2000000", "-metric-series", "2000").CombinedOutput(); err != nil {
 		return fmt.Errorf("seed-traces: %w: %s", err, out)
@@ -106,7 +105,7 @@ func checkTraces(o options, t *table) error {
 		log, _ := os.ReadFile(logf.Name())
 		return fmt.Errorf("%w: %s", err, log)
 	}
-	time.Sleep(3 * time.Second) // start-up work and the first GC
+	time.Sleep(3 * time.Second)
 	if err := o.gate.apart(func() error {
 		return d.idle(t, name, o.idle, idleBudgets{tracesAnonBudget, tracesTicksBudget, tracesWakeupsBudget})
 	}); err != nil {

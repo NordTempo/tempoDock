@@ -22,15 +22,12 @@ import (
 	"github.com/NordTempo/tempoDock/internal/volsync"
 )
 
-// version is what `dock-sync version` prints; dock checks the binary can
-// run on the host with it before using it.
 const version = "dock-sync 1"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
-// run runs one command and returns the exit status.
 func run(args []string) int {
 	if len(args) == 1 && args[0] == "version" {
 		fmt.Println(version)

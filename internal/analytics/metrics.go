@@ -95,14 +95,14 @@ func MetricBucketScale(unit string) float64 {
 // the last bound.
 func MetricBucket(scale, v float64) int {
 	switch {
-	case !(v > scale): // also NaN
+	case !(v > scale):
 		return 0
 	case math.IsInf(v, 1):
 		return MetricBuckets - 1
 	}
-	_, exp := math.Frexp(v / scale) // v/scale = frac·2^exp, frac in [0.5, 1)
+	_, exp := math.Frexp(v / scale)
 	if v/scale == math.Ldexp(0.5, exp) {
-		exp-- // exactly a power of two: the bucket it bounds
+		exp--
 	}
 	return min(exp, MetricBuckets-1)
 }

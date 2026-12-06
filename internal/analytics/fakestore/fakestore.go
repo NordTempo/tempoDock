@@ -35,19 +35,18 @@ type Store struct {
 	events []analytics.Event
 	errs   []analytics.Event
 	vitals []analytics.Event
-	// bots are the bot hits written, KindBot events.
+
 	bots    []analytics.Event
 	groups  map[[2]uint64]bool
 	replays []analytics.ReplayChunk
 	cursors map[string]uint64
-	// down makes every call fail with 503, as a store that is starting.
+
 	down bool
-	// old makes DashboardPath answer 404, as a store from before it.
+
 	old bool
-	// compareless makes DashboardPath ignore Compare, as a store from
-	// before it: the range before, and no Compare in the answer.
+
 	compareless bool
-	// calls counts the requests to each path.
+
 	calls map[string]int
 }
 
@@ -371,7 +370,7 @@ func (s *Store) Handler() http.Handler {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		// The fake has no sessions: a visitor's events are one.
+
 		step := map[uint64]int{}
 		for _, e := range s.events {
 			if !matches(e, q.Query) {
@@ -459,7 +458,7 @@ func (s *Store) Handler() http.Handler {
 			kept = append(kept, e)
 		}
 		s.events = kept
-		// Bot hits go too, by whole days, as the store's bot_days.
+
 		day := q.Before - q.Before%86_400_000
 		bots := s.bots[:0]
 		for _, e := range s.bots {
@@ -491,16 +490,12 @@ func (s *Store) Handler() http.Handler {
 	return mux
 }
 
-// snapshot is the fake's database file: its events, bot hits and
-// cursors as JSON.
 type snapshot struct {
 	Events  []analytics.Event `json:"events"`
 	Bots    []analytics.Event `json:"bots,omitempty"`
 	Cursors map[string]uint64 `json:"cursors"`
 }
 
-// restore takes a snapshot into an empty store at once (the real one
-// restarts on it).
 func (s *Store) restore(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -526,7 +521,6 @@ func (s *Store) restore(w http.ResponseWriter, r *http.Request) {
 	reply(w, analytics.Restored{Bytes: int64(len(raw)), SHA256: hex.EncodeToString(sum[:])})
 }
 
-// auth checks the token and that the store is up, and counts the call.
 func (s *Store) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
@@ -544,8 +538,6 @@ func (s *Store) auth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// write takes a batch with the real store's cursor rule: a batch at or
-// before its source's cursor was written before.
 func (s *Store) write(w http.ResponseWriter, r *http.Request) {
 	source := r.URL.Query().Get("source")
 	pos, err := strconv.ParseUint(r.URL.Query().Get("position"), 10, 64)
@@ -592,7 +584,6 @@ func (s *Store) write(w http.ResponseWriter, r *http.Request) {
 	reply(w, res)
 }
 
-// writeReplay takes replay chunks with the cursor rule of write.
 func (s *Store) writeReplay(w http.ResponseWriter, r *http.Request) {
 	source := r.URL.Query().Get("source")
 	pos, err := strconv.ParseUint(r.URL.Query().Get("position"), 10, 64)
@@ -627,8 +618,6 @@ func (s *Store) Replays() []analytics.ReplayChunk {
 	return slices.Clone(s.replays)
 }
 
-// replayList is a site's chunks that keep passes, one replay per segment
-// (the fake doesn't stitch), newest first.
 func (s *Store) replayList(site int64, keep func(analytics.ReplayChunk) bool) []analytics.Replay {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -651,11 +640,8 @@ func (s *Store) replayList(site int64, keep func(analytics.ReplayChunk) bool) []
 	return out
 }
 
-// groupHex is a fingerprint as the store's API writes it.
 func groupHex(g uint64) string { return fmt.Sprintf("%016x", g) }
 
-// errorGroups groups the site's errors in range that pass the filters,
-// the most frequent first.
 func (s *Store) errorGroups(q analytics.Query) []analytics.ErrorGroup {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -682,7 +668,7 @@ func (s *Store) errorGroups(q analytics.Query) []analytics.ErrorGroup {
 			seen[i][e.Visitor] = true
 		}
 	}
-	// The fake counts each visitor who met an error as one session too.
+
 	for i := range out {
 		out[i].Visitors = int64(len(seen[i]))
 		out[i].Sessions = out[i].Visitors
@@ -692,7 +678,6 @@ func (s *Store) errorGroups(q analytics.Query) []analytics.ErrorGroup {
 	return out
 }
 
-// recentErrors are a group's latest errors in q's range, newest first.
 func (s *Store) recentErrors(q analytics.ErrorQuery) []analytics.ErrorOccurrence {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -706,9 +691,6 @@ func (s *Store) recentErrors(q analytics.ErrorQuery) []analytics.ErrorOccurrence
 	return out
 }
 
-// vitalsOf summarises the site's page loads with vitals in range: every
-// vital's 75th percentile (nearest rank) with good and poor counts, the
-// same per value of each asked dimension, and the asked metric's series.
 func (s *Store) vitalsOf(q analytics.VitalsQuery) analytics.VitalsResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -755,12 +737,10 @@ func (s *Store) vitalsOf(q analytics.VitalsQuery) analytics.VitalsResult {
 	return out
 }
 
-// vitalLimits are each vital's good and poor thresholds (Core Web Vitals).
 var vitalLimits = map[analytics.Vital][2]float64{
 	analytics.VitalLCP: {2500, 4000}, analytics.VitalINP: {200, 500}, analytics.VitalCLS: {0.1, 0.25}, analytics.VitalFCP: {1800, 3000}, analytics.VitalTTFB: {800, 1800},
 }
 
-// vitalValue is one vital of a page load, -1 when not measured.
 func vitalValue(v *analytics.Vitals, m analytics.Vital) float64 {
 	switch m {
 	case analytics.VitalINP:
@@ -775,7 +755,6 @@ func vitalValue(v *analytics.Vitals, m analytics.Vital) float64 {
 	return v.LCP
 }
 
-// vitalsRow is every vital over some page loads.
 func vitalsRow(value string, loads []analytics.Event) analytics.VitalsRow {
 	stat := func(m analytics.Vital) analytics.VitalStat {
 		var vs []float64
@@ -800,15 +779,12 @@ func vitalsRow(value string, loads []analytics.Event) analytics.VitalsRow {
 	return analytics.VitalsRow{Value: value, Loads: int64(len(loads)), LCP: stat(analytics.VitalLCP), INP: stat(analytics.VitalINP), CLS: stat(analytics.VitalCLS), FCP: stat(analytics.VitalFCP), TTFB: stat(analytics.VitalTTFB)}
 }
 
-// p75 is the 75th percentile by nearest rank.
 func p75(vs []float64) float64 {
 	vs = slices.Clone(vs)
 	slices.Sort(vs)
 	return vs[(len(vs)*3+3)/4-1]
 }
 
-// overview counts the site's events in range that pass the filters:
-// visitors, page views and other events.
 func (s *Store) overview(q analytics.Query) analytics.Overview {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -830,13 +806,8 @@ func (s *Store) overview(q analytics.Query) analytics.Overview {
 	return o
 }
 
-// sessionGap ends a visitor's session after this long without an event,
-// as the real store does.
 const sessionGap = 30 * 60 * 1000
 
-// sessionsOf splits the matching events into sessions (one visitor's
-// events with no gap over sessionGap), returning how many there are, the
-// share with at most one page view and the average length in ms.
 func sessionsOf(events []analytics.Event, q analytics.Query) (n int64, bounce float64, avg int64) {
 	byVisitor := map[uint64][]analytics.Event{}
 	for _, e := range events {
@@ -872,8 +843,6 @@ func sessionsOf(events []analytics.Event, q analytics.Query) (n int64, bounce fl
 	return n, bounce, avg
 }
 
-// series buckets the matching events by UTC hour or day (minutes for
-// anything else), returning only buckets with events, in time order.
 func (s *Store) series(q analytics.SeriesQuery) []analytics.Point {
 	width := int64(60_000)
 	switch q.Bucket {
@@ -912,8 +881,6 @@ func (s *Store) series(q analytics.SeriesQuery) []analytics.Point {
 	return out
 }
 
-// breakdown counts the matching events by the dimension's value, most
-// visitors first. Count is page views for pages and events for the rest.
 func (s *Store) breakdown(q analytics.BreakdownQuery) []analytics.Row {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -948,8 +915,6 @@ func (s *Store) breakdown(q analytics.BreakdownQuery) []analytics.Row {
 	return out[:min(len(out), max(q.Limit, 1))]
 }
 
-// places is the range's cities with coordinates, by most visitors, as
-// the store's Places: events carry their city's coordinates here.
 func (s *Store) places(q analytics.PlacesQuery) []analytics.Place {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -981,8 +946,6 @@ func (s *Store) places(q analytics.PlacesQuery) []analytics.Place {
 	return out[:min(len(out), analytics.MaxPlaces)]
 }
 
-// servers is the range's routes and servers, as the store's Servers,
-// with exact medians.
 func (s *Store) servers(q analytics.ServersQuery) analytics.ServersResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1034,8 +997,6 @@ func (s *Store) servers(q analytics.ServersQuery) analytics.ServersResult {
 	return out
 }
 
-// compare is each window's numbers, as the store's Compare, with exact
-// counts and the fake's sessions.
 func (s *Store) compare(q analytics.CompareQuery) []analytics.WindowStats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1073,7 +1034,6 @@ func (s *Store) compare(q analytics.CompareQuery) []analytics.WindowStats {
 	return out
 }
 
-// median is the middle of vs (the mean of the two middles), 0 for none.
 func median(vs []uint32) uint32 {
 	if len(vs) == 0 {
 		return 0
@@ -1086,17 +1046,12 @@ func median(vs []uint32) uint32 {
 	return (vs[n/2-1] + vs[n/2]) / 2
 }
 
-// documentation are where the fake store puts servers: the address
-// ranges kept for documentation (RFC 5737) stand for Frankfurt, Helsinki
-// and Ashburn, and nothing else is placed. The demo's server is
-// 203.0.113.10.
 var documentation = map[string]analytics.Located{
 	"203.0.113.":  {Country: "DE", City: "Frankfurt am Main", Lat: 50.11, Lon: 8.68},
 	"198.51.100.": {Country: "FI", City: "Helsinki", Lat: 60.17, Lon: 24.94},
 	"192.0.2.":    {Country: "US", City: "Ashburn", Lat: 39.04, Lon: -77.49},
 }
 
-// locate answers a LocateQuery from documentation.
 func locate(q analytics.LocateQuery) []analytics.Located {
 	out := []analytics.Located{}
 	for _, ip := range q.IPs[:min(len(q.IPs), analytics.MaxLocate)] {
@@ -1110,8 +1065,6 @@ func locate(q analytics.LocateQuery) []analytics.Located {
 	return out
 }
 
-// matches says whether e is the query's site, in its range, and passes
-// its filters.
 func matches(e analytics.Event, q analytics.Query) bool {
 	if e.Site != q.Site || e.Time < q.From || e.Time >= q.To {
 		return false
@@ -1119,7 +1072,7 @@ func matches(e analytics.Event, q analytics.Query) bool {
 	for _, f := range q.Filters {
 		v, known := value(e, f.Dimension)
 		if !known {
-			continue // a session dimension the fake doesn't keep
+			continue
 		}
 		var ok bool
 		switch f.Op {
@@ -1137,8 +1090,6 @@ func matches(e analytics.Event, q analytics.Query) bool {
 	return true
 }
 
-// reaches says whether e meets goal g: a page view of its path (* any
-// run of characters, as a prefix or suffix) or a custom event by name.
 func reaches(e analytics.Event, g analytics.GoalSpec) bool {
 	switch g.Kind {
 	case analytics.GoalPage:
@@ -1155,8 +1106,6 @@ func reaches(e analytics.Event, g analytics.GoalSpec) bool {
 	return false
 }
 
-// applies says whether a breakdown of d counts e: pages count page views,
-// custom events and outbound links their own kind, the rest every event.
 func applies(e analytics.Event, d analytics.Dimension) bool {
 	switch d {
 	case analytics.DimPage:
@@ -1169,8 +1118,6 @@ func applies(e analytics.Event, d analytics.Dimension) bool {
 	return true
 }
 
-// value is e's value of a dimension; known is false for dimensions the
-// fake doesn't keep (those of sessions, like entry pages, and UTM tags).
 func value(e analytics.Event, d analytics.Dimension) (v string, known bool) {
 	switch d {
 	case analytics.DimPage:
@@ -1205,7 +1152,6 @@ func value(e analytics.Event, d analytics.Dimension) (v string, known bool) {
 	return "", false
 }
 
-// live answers a LiveQuery by scanning the events.
 func (s *Store) live(q analytics.LiveQuery) analytics.Live {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1227,14 +1173,11 @@ func (s *Store) live(q analytics.LiveQuery) analytics.Live {
 	return out
 }
 
-// reply writes v as JSON.
 func reply(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.MarshalWrite(w, v)
 }
 
-// id is an ID as a dimension's value; "" for none, so events without a
-// service or release don't count as one.
 func id(n int64) string {
 	if n == 0 {
 		return ""
@@ -1242,7 +1185,6 @@ func id(n int64) string {
 	return strconv.FormatInt(n, 10)
 }
 
-// groupSeries buckets one error group's matching errors like errorSeries.
 func (s *Store) groupSeries(q analytics.ErrorsQuery, group string) []analytics.CountPoint {
 	width := int64(86_400_000)
 	if q.Bucket == analytics.BucketHour {
@@ -1264,8 +1206,6 @@ func (s *Store) groupSeries(q analytics.ErrorsQuery, group string) []analytics.C
 	return out
 }
 
-// errorSeries buckets the site's matching errors by q's bucket (days by
-// default) and counts the visitors who met one.
 func (s *Store) errorSeries(q analytics.ErrorsQuery) ([]analytics.CountPoint, int64) {
 	width := int64(86_400_000)
 	if q.Bucket == analytics.BucketHour {
@@ -1290,8 +1230,6 @@ func (s *Store) errorSeries(q analytics.ErrorsQuery) ([]analytics.CountPoint, in
 	return out, int64(len(visitors))
 }
 
-// botsOf counts the bot hits in q's range as the store does: per day, a
-// day counting whole when any of it is in the range.
 func (s *Store) botsOf(q analytics.BotsQuery) analytics.BotsResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1321,11 +1259,6 @@ func (s *Store) botsOf(q analytics.BotsQuery) analytics.BotsResult {
 	return res
 }
 
-// visits splits a site's events into sessions as the fake keeps them: a
-// visitor's events with no gap over sessionGap, oldest first in each, its
-// browser errors joined to the session they came during or up to a gap
-// after (they don't move its bounds, as in the store). A session's ID is its visitor and start,
-// "visitor-start".
 func (s *Store) visits(site int64) [][]analytics.Event {
 	byVisitor := map[uint64][]analytics.Event{}
 	for _, e := range s.events {
@@ -1334,7 +1267,7 @@ func (s *Store) visits(site int64) [][]analytics.Event {
 		}
 	}
 	var out [][]analytics.Event
-	mine := map[uint64][]int{} // a visitor's sessions, by index in out
+	mine := map[uint64][]int{}
 	for v, es := range byVisitor {
 		slices.SortFunc(es, func(a, b analytics.Event) int { return cmp.Compare(a.Time, b.Time) })
 		start := 0
@@ -1348,7 +1281,7 @@ func (s *Store) visits(site int64) [][]analytics.Event {
 		mine[v] = append(mine[v], len(out))
 		out = append(out, slices.Clone(es[start:]))
 	}
-	ends := make([]int64, len(out)) // each session's last event
+	ends := make([]int64, len(out))
 	for i, es := range out {
 		ends[i] = es[len(es)-1].Time
 	}
@@ -1372,20 +1305,15 @@ func (s *Store) visits(site int64) [][]analytics.Event {
 	return out
 }
 
-// anyMatches says whether any of a session's events matches q's filters,
-// at any time: a session matches as a whole, as in the store.
 func anyMatches(es []analytics.Event, q analytics.Query) bool {
 	q.From, q.To = es[0].Time, es[len(es)-1].Time+1
 	return slices.ContainsFunc(es, func(e analytics.Event) bool { return matches(e, q) })
 }
 
-// visitID names a session of visits; core adds its start.
 func visitID(es []analytics.Event) string {
 	return strconv.FormatUint(es[0].Visitor, 10) + "-" + strconv.FormatInt(es[0].Time, 10)
 }
 
-// sessionList is the sessions that began in q's range, as the store's
-// Sessions, newest first; the fake keeps no replays.
 func (s *Store) sessionList(q analytics.SessionsQuery) analytics.SessionsResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1395,7 +1323,7 @@ func (s *Store) sessionList(q analytics.SessionsQuery) analytics.SessionsResult 
 	}
 	out := analytics.SessionsResult{Sessions: []analytics.Session{}}
 	for _, es := range s.visits(q.Site) {
-		// Sessions start with an event, not an error; errors don't end one.
+
 		first, last := es[0], es[0]
 		for _, e := range es {
 			if e.Kind != analytics.KindError {
@@ -1461,7 +1389,6 @@ func (s *Store) sessionList(q analytics.SessionsQuery) analytics.SessionsResult 
 	return out
 }
 
-// sessionEvents is one session's events, as the store's Session.
 func (s *Store) sessionEvents(q analytics.SessionQuery) []analytics.SessionEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1482,8 +1409,6 @@ func (s *Store) sessionEvents(q analytics.SessionQuery) []analytics.SessionEvent
 	return out
 }
 
-// journeys is the paths of q's sessions' first page views, as the
-// store's Journeys.
 func (s *Store) journeys(q analytics.JourneysQuery) []analytics.Journey {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1517,13 +1442,10 @@ func (s *Store) journeys(q analytics.JourneysQuery) []analytics.Journey {
 	return out[:min(len(out), max(q.Limit, 1))]
 }
 
-// bucketMs is a series bucket's width in ms, 0 for none.
 func bucketMs(b analytics.Bucket) int64 {
 	return map[analytics.Bucket]int64{analytics.BucketMinute: 60_000, analytics.BucketHour: 3_600_000, analytics.BucketDay: 86_400_000}[b]
 }
 
-// series adds one to key's point at t, in buckets of width (none for 0),
-// counting each visitor once a point when visitor isn't 0.
 type series struct {
 	width  int64
 	points map[string]map[int64]map[uint64]int64
@@ -1546,8 +1468,6 @@ func (sr *series) add(key string, t int64, visitor uint64) {
 	sr.points[key][b][visitor]++
 }
 
-// of is key's points, oldest first: distinct visitors when byVisitor,
-// else events.
 func (sr *series) of(key string, byVisitor bool) []analytics.CountPoint {
 	var out []analytics.CountPoint
 	for b, vs := range sr.points[key] {
@@ -1564,8 +1484,6 @@ func (sr *series) of(key string, byVisitor bool) []analytics.CountPoint {
 	return out
 }
 
-// pages is q's pages as the store's Pages: each view's next page view is
-// found among all its session's views, then q's filters narrow them.
 func (s *Store) pages(q analytics.PagesQuery) []analytics.PageStats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1601,7 +1519,7 @@ func (s *Store) pages(q analytics.PagesQuery) []analytics.PageStats {
 			if last {
 				x.Exits++
 			} else {
-				x.TimeOnPage += views[i+1].Time - e.Time // a sum until the end
+				x.TimeOnPage += views[i+1].Time - e.Time
 			}
 		}
 	}
@@ -1630,7 +1548,6 @@ func (s *Store) pages(q analytics.PagesQuery) []analytics.PageStats {
 	return out[:min(len(out), max(q.Limit, 1))]
 }
 
-// customEvents is q's custom events as the store's Events.
 func (s *Store) customEvents(q analytics.EventsQuery) []analytics.EventStats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1662,7 +1579,6 @@ func (s *Store) customEvents(q analytics.EventsQuery) []analytics.EventStats {
 	return out[:min(len(out), max(q.Limit, 1))]
 }
 
-// eventProps is q's event's properties as the store's EventProps.
 func (s *Store) eventProps(q analytics.EventPropsQuery) []analytics.EventProp {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1696,8 +1612,6 @@ func (s *Store) eventProps(q analytics.EventPropsQuery) []analytics.EventProp {
 	return out[:min(len(out), max(q.Limit, 1))]
 }
 
-// personOf is e's person for a users query: its Person, or its Visitor
-// when daily.
 func personOf(e analytics.Event, daily bool) uint64 {
 	if daily {
 		return e.Visitor
@@ -1705,9 +1619,6 @@ func personOf(e analytics.Event, daily bool) uint64 {
 	return e.Person
 }
 
-// users is q's people as the store's Users. A person's sessions are their
-// daily visitors here, close enough for a fake for the store's sessions
-// that began in the range.
 func (s *Store) users(q analytics.UsersQuery) []analytics.User {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1731,7 +1642,7 @@ func (s *Store) users(q analytics.UsersQuery) []analytics.User {
 		}
 		visits[id][e.Visitor] = true
 	}
-	// First seen and how, before the range's end and whatever the filters.
+
 	for _, e := range s.events {
 		if u := by[personOf(e, q.Daily)]; u != nil && e.Site == q.Site && e.Time < q.To && e.Time < u.FirstSeen {
 			u.FirstSeen, u.Channel = e.Time, e.Channel
@@ -1752,7 +1663,6 @@ func (s *Store) users(q analytics.UsersQuery) []analytics.User {
 	return out[:min(len(out), limit)]
 }
 
-// userDays is q's person's days as the store's User.
 func (s *Store) userDays(q analytics.UserQuery) []int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1766,7 +1676,6 @@ func (s *Store) userDays(q analytics.UserQuery) []int64 {
 	return slices.Sorted(maps.Keys(days))
 }
 
-// retention is q's cohorts as the store's Retention.
 func (s *Store) retention(q analytics.RetentionQuery) []analytics.Cohort {
 	s.mu.Lock()
 	defer s.mu.Unlock()

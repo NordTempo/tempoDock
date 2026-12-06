@@ -55,9 +55,6 @@ type ReleasesQuerier interface {
 // releases' before and after windows, with goals.
 const Releases = "releases"
 
-// releaseWindows are a Releases table's windows over [from, to):
-// sixteen releases evenly apart, each with as long a time before and
-// after it as the gap to the next one, at most a week.
 func releaseWindows(from, to int64) []analytics.Window {
 	n := int64(analytics.MaxWindows / 2)
 	gap := (to - from) / (n + 1)
@@ -119,8 +116,6 @@ const (
 // goals and a three-step funnel.
 const GoalsAndFunnels = "goals and funnels"
 
-// benchGoals are the goals and funnel steps the bench counts: pages and
-// events the seed has.
 var benchGoals = []analytics.GoalSpec{
 	{Kind: analytics.GoalPage, Match: "/pricing"}, {Kind: analytics.GoalPage, Match: "/signup"},
 	{Kind: analytics.GoalPage, Match: "/blog/*"}, {Kind: analytics.GoalEvent, Match: "signup"},
@@ -371,7 +366,7 @@ func Run(ctx context.Context, q Querier, opts Options) ([]Result, error) {
 		}
 		res.Range, res.Filter = rg.Name, UsersView
 		out = append(out, report(opts, res))
-		// The last 16 days or weeks, as the view asks for them.
+
 		bucket, width := analytics.BucketDay, int64(86_400_000)
 		if analytics.Periods(base.From, base.To, bucket) > analytics.MaxCohorts {
 			bucket, width = analytics.BucketWeek, 7*width
@@ -393,7 +388,6 @@ func Run(ctx context.Context, q Querier, opts Options) ([]Result, error) {
 	return out, nil
 }
 
-// report prints a view's timing to opts.Out, if set, and returns it.
 func report(opts Options, res Result) Result {
 	if opts.Out != nil {
 		_, _ = fmt.Fprintf(opts.Out, "%-5s %-28s views     p50 %7.1f ms  p95 %7.1f ms  slowest query p95 %7.1f ms (%s)\n",
@@ -402,13 +396,11 @@ func report(opts Options, res Result) Result {
 	return res
 }
 
-// job is one of a dashboard's queries.
 type job struct {
 	name string
 	run  func() error
 }
 
-// ptrs points at each of fs.
 func ptrs(fs []analytics.Filter) []*analytics.Filter {
 	out := make([]*analytics.Filter, len(fs))
 	for i := range fs {
@@ -417,10 +409,6 @@ func ptrs(fs []analytics.Filter) []*analytics.Filter {
 	return out
 }
 
-// timeDashboard loads one dashboard opts.Runs times (after one warm-up):
-// the overview for the range and the one before it, the series and the
-// breakdowns, in one Dashboard call when q has it, else opts.Parallel
-// queries at a time.
 func timeDashboard(ctx context.Context, q Querier, qq analytics.Query, rg Range, opts Options) (Result, error) {
 	if dq, ok := q.(DashboardQuerier); ok {
 		return timeJobs(ctx, []job{{"dashboard", func() error {
@@ -447,8 +435,6 @@ func timeDashboard(ctx context.Context, q Querier, qq analytics.Query, rg Range,
 	return timeJobs(ctx, jobs, opts)
 }
 
-// timeJobs runs jobs opts.Runs times (after one warm-up), opts.Parallel
-// at a time, and times each run and each job.
 func timeJobs(ctx context.Context, jobs []job, opts Options) (Result, error) {
 	per := make([][]time.Duration, len(jobs))
 	var walls []time.Duration
@@ -477,7 +463,7 @@ func timeJobs(ctx context.Context, jobs []job, opts Options) (Result, error) {
 			}
 		}
 		if run == 0 {
-			continue // warm-up: the first load reads from disk
+			continue
 		}
 		walls = append(walls, wall)
 		for i := range jobs {
@@ -493,7 +479,6 @@ func timeJobs(ctx context.Context, jobs []job, opts Options) (Result, error) {
 	return res, nil
 }
 
-// pct is the p-th percentile of ds (nearest rank).
 func pct(ds []time.Duration, p int) time.Duration {
 	if len(ds) == 0 {
 		return 0
@@ -504,5 +489,4 @@ func pct(ds []time.Duration, p int) time.Duration {
 	return s[max(0, min(len(s)-1, i-1))]
 }
 
-// ms is d in milliseconds.
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }

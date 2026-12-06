@@ -59,8 +59,7 @@ func (in *Ingest) serveReplay(w http.ResponseWriter, r *http.Request) {
 	defer replayBufs.Put(body)
 	body.Reset()
 	if r.ContentLength > 0 {
-		// The whole body and ReadFrom's last read, so the buffer
-		// doesn't grow while it reads.
+
 		body.Grow(int(r.ContentLength) + bytes.MinRead)
 	}
 	if _, err := body.ReadFrom(io.LimitReader(r.Body, analytics.MaxReplayChunk+1)); err != nil ||
@@ -118,7 +117,7 @@ func (in *Ingest) replayChunk(r *http.Request) (ch analytics.ReplayChunk, status
 		return ch, http.StatusBadRequest
 	}
 	if percent, _ := in.Rules.replay(site); percent == 0 {
-		in.stats.Excluded.Add(1) // turned off; a cached s.js may still load the recorder
+		in.stats.Excluded.Add(1)
 		return ch, http.StatusAccepted
 	}
 	ua := r.Header.Get("User-Agent")
@@ -138,7 +137,7 @@ func (in *Ingest) replayChunk(r *http.Request) (ch analytics.ReplayChunk, status
 		in.stats.Excluded.Add(1)
 		return ch, http.StatusAccepted
 	}
-	// A body of unknown length counts as the most it may be.
+
 	size := r.ContentLength
 	if size < 0 {
 		size = analytics.MaxReplayChunk

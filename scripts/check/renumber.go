@@ -17,15 +17,6 @@ import (
 	"strings"
 )
 
-// renumber moves this branch's migration and node protocol numbers past
-// main's (scripts/dev/renumber; scripts/ci/numbering.sh is the check it
-// answers). Parallel branches each take main's highest + 1, so after a
-// rebase two migrations can share a number. renumber gives the branch's
-// the next free numbers, renames the files, rewrites the references on
-// the lines the branch added (main's own lines keep meaning main's
-// migrations), and regenerates sqlc's code. A second run finds nothing to
-// do. ADRs are named by date (adrindex.go) and never move.
-
 const (
 	migrationDir = "internal/store/migrations"
 	protocolFile = "internal/node/remote/protocol.go"
@@ -75,7 +66,7 @@ func renumber(root, base string, out io.Writer) (bool, error) {
 	}
 
 	migrations = renameOrder(migrations)
-	// Nothing is written until every destination is known to be free.
+
 	sources := map[string]bool{}
 	for _, m := range migrations {
 		sources[m.file] = true
@@ -136,8 +127,7 @@ func renumber(root, base string, out io.Writer) (bool, error) {
 		say("references on this branch's lines in %s", strings.Join(rewritten, ", "))
 	}
 	if _, err := os.Stat(filepath.Join(root, "internal/store/sqlc.yaml")); err == nil && len(migrations) > 0 {
-		// The schema is the migrations in name order: another order can
-		// change sqlc's models.
+
 		tool, err := sqlcTool()
 		if err != nil {
 			return true, err
@@ -257,7 +247,7 @@ func (b branch) moves(dir string, re *regexp.Regexp) ([]move, error) {
 	}
 	var files []string
 	for _, f := range added {
-		// Only the directory's own files: the store embeds those.
+
 		if path.Dir(f) == dir && re.MatchString(path.Base(f)) {
 			files = append(files, path.Base(f))
 		}
@@ -286,7 +276,7 @@ type protocolChange struct {
 // protocolMove plans the node protocol's change.
 func (b branch) protocolMove() (protocolChange, error) {
 	if fi, err := os.Lstat(filepath.Join(b.root, protocolFile)); err != nil {
-		return protocolChange{}, nil // no node protocol here
+		return protocolChange{}, nil
 	} else if !fi.Mode().IsRegular() {
 		return protocolChange{}, fmt.Errorf("%s is not a regular file", protocolFile)
 	}
@@ -297,7 +287,7 @@ func (b branch) protocolMove() (protocolChange, error) {
 		} else {
 			s, err := git(b.root, "show", rev+":"+protocolFile)
 			if err != nil {
-				return -1, nil // not on that side
+				return -1, nil
 			}
 			src = []byte(s)
 		}
@@ -344,7 +334,7 @@ func (b branch) protocolConsts(rev string) map[string]int {
 	} else {
 		args = append(args, rev)
 	}
-	// No match is an error to git grep: no constants.
+
 	out, _ := git(b.root, append(args, "--", "internal/node/remote/*.go", ":!*_test.go")...)
 	consts := map[string]int{}
 	for _, m := range protocolConstRe.FindAllStringSubmatch(out, -1) {
@@ -356,16 +346,14 @@ func (b branch) protocolConsts(rev string) map[string]int {
 // addedLines maps each file the branch adds or changes to the line
 // numbers (from 1) it added; nil means every line (an untracked file).
 func (b branch) addedLines() (map[string]map[int]bool, error) {
-	// Explicit prefixes and unjoined hunks: diff.noprefix,
-	// diff.interHunkContext and friends can't change the format.
+
 	out, err := gitRaw(b.root, "diff", "-U0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", b.mb)
 	if err != nil {
 		return nil, err
 	}
 	lines := map[string]map[int]bool{}
 	var file string
-	// The current hunk's body still to come, and the new file's line the
-	// next added or context line is.
+
 	oldLeft, newLeft, at := 0, 0, 0
 	hunk := regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 	sc := bufio.NewScanner(strings.NewReader(out))
@@ -373,14 +361,14 @@ func (b branch) addedLines() (map[string]map[int]bool, error) {
 	for sc.Scan() {
 		l := sc.Text()
 		if oldLeft > 0 || newLeft > 0 {
-			// A body line, whatever it looks like ("+++ b/x" is an added "++ b/x").
+
 			switch {
 			case strings.HasPrefix(l, "-"):
 				oldLeft--
 			case strings.HasPrefix(l, "+"):
 				lines[file][at] = true
 				newLeft, at = newLeft-1, at+1
-			case strings.HasPrefix(l, " "): // context
+			case strings.HasPrefix(l, " "):
 				oldLeft, newLeft, at = oldLeft-1, newLeft-1, at+1
 			}
 			continue
@@ -472,8 +460,7 @@ func newRewriter(migrations []move, pc protocolChange) *rewriter {
 		alts = append(alts, regexp.QuoteMeta(pairs[i]))
 	}
 	if len(alts) > 0 {
-		// Longest first, and never the start of a longer name: 0124_cache
-		// doesn't touch 0124_cache_policy.
+
 		slices.SortFunc(alts, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 		rw.stemRe = regexp.MustCompile(`\b(` + strings.Join(alts, "|") + `)([^\w-]|$)`)
 	}
@@ -483,7 +470,7 @@ func newRewriter(migrations []move, pc protocolChange) *rewriter {
 // rewrite rewrites the given lines of the file at p (rel from the root;
 // nil lines means all of them) and reports whether it changed it.
 func (rw *rewriter) rewrite(p, rel string, only map[int]bool) (bool, error) {
-	// A link would rewrite its target, which may be no file of the branch.
+
 	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
 		return false, nil
 	}
@@ -519,8 +506,7 @@ func (rw *rewriter) line(l, rel string) string {
 	if rw.from != rw.to {
 		p := map[int]int{rw.from: rw.to}
 		l = renumberMatches(protocolWordRe, l, p, "%d")
-		// Only the branch's own constants: main's keep the protocol
-		// that serves their op.
+
 		l = protocolSetRe.ReplaceAllStringFunc(l, func(s string) string {
 			m := protocolSetRe.FindStringSubmatch(s)
 			if (m[1] == "Protocol" || rw.names[m[1]]) && atoi(m[3]) == rw.from {
@@ -543,7 +529,7 @@ func renumberMatches(re *regexp.Regexp, l string, moved map[int]int, format stri
 	}
 	return re.ReplaceAllStringFunc(l, func(s string) string {
 		m := re.FindStringSubmatchIndex(s)
-		// The number is the group made of digits only.
+
 		for g := len(m)/2 - 1; g >= 1; g-- {
 			num := s[m[2*g]:m[2*g+1]]
 			if n, err := strconv.Atoi(num); err == nil {

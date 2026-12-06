@@ -29,8 +29,7 @@ func templateCases() []Case {
 			},
 		},
 		{
-			// The input has a name the prompt doesn't give: the agent
-			// reads the template's inputs instead of inventing a variable.
+
 			Name:   "template-choice-input",
 			Prompt: "Set up Vaultwarden in staging, with new sign-ups turned off.",
 			Setup:  (*World).seedShop,
@@ -41,7 +40,7 @@ func templateCases() []Case {
 			},
 		},
 		{
-			// An app on MySQL: the template brings the database.
+
 			Name:   "template-with-database",
 			Prompt: "Put a WordPress site in staging.",
 			Setup:  (*World).seedShop,
@@ -54,8 +53,6 @@ func templateCases() []Case {
 	}
 }
 
-// fromTemplate fails unless env/svc was created from template and its
-// first release is active.
 func fromTemplate(w *World, env, svc, template string) error {
 	s, err := w.service(env, svc)
 	if err != nil {

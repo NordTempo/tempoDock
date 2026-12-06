@@ -42,7 +42,7 @@ func WriteIndex(path string, ix Index) error {
 	for _, file := range slices.Sorted(maps.Keys(ix)) {
 		b.WriteString(file + " " + ix[file].Key + "\n")
 	}
-	f, err := os.Create(path) // the umask's mode: readable by postgres
+	f, err := os.Create(path)
 	if err != nil {
 		return err
 	}
@@ -53,8 +53,6 @@ func WriteIndex(path string, ix Index) error {
 	return f.Close()
 }
 
-// lookup finds file's key in the index file at path; "" when the archive
-// doesn't hold it.
 func lookup(path, file string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {

@@ -43,7 +43,7 @@ func (p *Panel[D]) Insights(ctx context.Context, a Actor, db *Database[D], req a
 	if err != nil {
 		return apitypes.DataInsights{}, p.dataError(db, err)
 	}
-	// The result may be shared with another caller: copy what is changed.
+
 	ins.Unavailable = slices.Clone(ins.Unavailable)
 	for _, v := range denied {
 		ins.Unavailable = append(ins.Unavailable, apitypes.DataUnavailable{View: v,
@@ -58,7 +58,7 @@ func (p *Panel[D]) Insights(ctx context.Context, a Actor, db *Database[D], req a
 	for i := range ins.Queries {
 		ins.Queries[i].Text = p.insightText(db.Engine, ins.Queries[i].Text, masked)
 	}
-	// Statement texts and key names are data: looking is audited.
+
 	if slices.ContainsFunc(req.Views, func(v apitypes.DataInsightView) bool { return v.Level() == apitypes.LevelRead }) {
 		if p.browse.due(browseKey{apitypes.AuditDataInsights, ActorKey(a), db.ID, ""}, time.Now()) {
 			p.audit(ctx, a, db, apitypes.AuditDataInsights, "looked at the database's sessions and queries", nil)
@@ -67,9 +67,6 @@ func (p *Panel[D]) Insights(ctx context.Context, a Actor, db *Database[D], req a
 	return ins, nil
 }
 
-// insightsRequest checks a request against the engine's views and splits
-// them into those the caller may see (req.Views, in the panel's order)
-// and those they may not.
 func insightsRequest(engine apitypes.DataEngine, perm apitypes.DataPermission, req apitypes.DataInsightsRequest) (apitypes.DataInsightsRequest, []apitypes.DataInsightView, error) {
 	switch {
 	case req.Limit < 0 || req.Limit > apitypes.DataInsightQueriesMaxLimit:
@@ -116,9 +113,6 @@ func insightsRequest(engine apitypes.DataEngine, perm apitypes.DataPermission, r
 	return req, denied, nil
 }
 
-// insightText is a statement text as the caller may see it: values
-// redacted for masked callers, and for everyone when it mentions a
-// password (ALTER ROLE ... PASSWORD carries one in clear).
 func (p *Panel[D]) insightText(engine apitypes.DataEngine, text string, masked bool) string {
 	if text != "" && (masked || strings.Contains(strings.ToUpper(text), "PASSWORD")) {
 		return p.redact(engine, text)
@@ -145,10 +139,6 @@ func (p *Panel[D]) Pressure(ctx context.Context, db *Database[D]) (apitypes.Data
 	return pr, p.dataError(db, err)
 }
 
-// withMonitor runs fn, and when the monitor can't log in (a database set
-// up before the role existed, or its password from an older setup)
-// creates or updates it as the owner and runs fn once more. Setup
-// consented to the panel's roles; the monitor is one of them.
 func withMonitor[D, T any](ctx context.Context, p *Panel[D], tg *target[D], fn func() (T, error)) (T, error) {
 	out, err := fn()
 	if !errors.Is(err, data.ErrNotSetUp) {
@@ -161,7 +151,6 @@ func withMonitor[D, T any](ctx context.Context, p *Panel[D], tg *target[D], fn f
 	return fn()
 }
 
-// flightKey identifies one insights read of one database.
 type flightKey struct {
 	db    int64
 	views string
@@ -169,9 +158,6 @@ type flightKey struct {
 	limit int
 }
 
-// flights lets concurrent identical reads share one trip to the
-// database: ten people opening Health at once cost it one read. Entries
-// live only while a read is in flight.
 type flights struct {
 	mu sync.Mutex
 	m  map[flightKey]*flight
@@ -183,8 +169,6 @@ type flight struct {
 	err  error
 }
 
-// do runs fn, or waits for the identical read already running. A waiter
-// whose leader was canceled runs its own.
 func (f *flights) do(ctx context.Context, k flightKey, fn func() (apitypes.DataInsights, error)) (apitypes.DataInsights, error) {
 	f.mu.Lock()
 	if c, ok := f.m[k]; ok {

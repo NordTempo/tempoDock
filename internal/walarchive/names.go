@@ -18,19 +18,11 @@ import (
 	"time"
 )
 
-// Objects are <prefix>/<file>@<mtime in Unix ms>: the file is what
-// Postgres archived (a segment, a timeline history, a backup history),
-// and mtime is when Postgres last wrote it, so a listing says up to when
-// the archive holds every commit without reading an object.
-
 // DefaultSegmentBytes is Postgres's default WAL segment size.
 const DefaultSegmentBytes = 16 << 20
 
-// segment is a WAL segment's file name: timeline, then the segment
-// number as two 8-digit halves.
 var segment = regexp.MustCompile(`^[0-9A-F]{24}$`)
 
-// archivable are the names archive_command is given.
 var archivable = regexp.MustCompile(`^([0-9A-F]{24}(\.partial|\.[0-9A-F]{8}\.backup)?|[0-9A-F]{8}\.history)$`)
 
 // ValidName reports whether name is a file Postgres archives.
@@ -104,7 +96,6 @@ func (s Segment) Name(segBytes int64) string {
 	return fmt.Sprintf("%08X%08X%08X", s.Timeline, s.Number/per, s.Number%per)
 }
 
-// perID is how many segments one 4 GB "log ID" holds.
 func perID(segBytes int64) (uint64, error) {
 	if segBytes < 1<<20 || segBytes > 1<<30 || segBytes&(segBytes-1) != 0 {
 		return 0, fmt.Errorf("%d is not a WAL segment size", segBytes)

@@ -127,9 +127,6 @@ var skipData = map[string]bool{
 	remote.NodeKeyFile: true, remote.NodeKeyFile + ".next": true, remote.StateFile: true,
 }
 
-// scanTool reports whether rel is a scanner binary in the data dir
-// (scan/syft-<hash>, internal/node/docker's syftBinary): about 90 MB,
-// copied out of the scanner image again on the next scan.
 func scanTool(rel string) bool {
 	return strings.HasPrefix(rel, "scan/syft-")
 }
@@ -140,7 +137,7 @@ func scanTool(rel string) bool {
 // while it runs (build logs retention removed) are left out; files that
 // grow are archived as they were when reached.
 func Write(ctx context.Context, w io.Writer, src Source) (Manifest, error) {
-	tmp, err := os.MkdirTemp(src.DataDir, ".backup-") // 0700
+	tmp, err := os.MkdirTemp(src.DataDir, ".backup-")
 	if err != nil {
 		return Manifest{}, fmt.Errorf("create a temporary directory in %s: %w", src.DataDir, err)
 	}
@@ -183,7 +180,7 @@ func Write(ctx context.Context, w io.Writer, src Source) (Manifest, error) {
 		return m, err
 	}
 	if src.Analytics != nil {
-		// Last: the store holds its writes while it streams.
+
 		r, size, events, err := src.Analytics(ctx)
 		if err != nil {
 			if src.Warn != nil {
@@ -209,7 +206,6 @@ func Write(ctx context.Context, w io.Writer, src Source) (Manifest, error) {
 	return m, tw.Close()
 }
 
-// writeEntry adds a file with contents b.
 func writeEntry(tw *tar.Writer, name string, b []byte) error {
 	if err := tw.WriteHeader(fileHeader(name, int64(len(b)), time.Now())); err != nil {
 		return err
@@ -222,7 +218,6 @@ func fileHeader(name string, size int64, mod time.Time) *tar.Header {
 	return &tar.Header{Typeflag: tar.TypeReg, Name: name, Size: size, Mode: 0o600, ModTime: mod.UTC(), Format: tar.FormatPAX}
 }
 
-// addStream adds size bytes of r as name.
 func addStream(tw *tar.Writer, name string, r io.Reader, size int64) error {
 	if err := tw.WriteHeader(fileHeader(name, size, time.Now())); err != nil {
 		return err
@@ -231,8 +226,6 @@ func addStream(tw *tar.Writer, name string, r io.Reader, size int64) error {
 	return err
 }
 
-// addFile adds the file at src as name. Its size is taken once it is open,
-// and only that much is copied.
 func addFile(tw *tar.Writer, name, src string) error {
 	f, err := os.Open(src)
 	if err != nil {
@@ -252,9 +245,6 @@ func addFile(tw *tar.Writer, name, src string) error {
 	return nil
 }
 
-// addTree adds the regular files and directories under root as prefix +
-// their slash-separated path, except those skip names (and what is under
-// them). Other kinds of files are left out.
 func addTree(ctx context.Context, tw *tar.Writer, root, prefix string, skip func(rel string) bool) error {
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -292,7 +282,6 @@ func addTree(ctx context.Context, tw *tar.Writer, root, prefix string, skip func
 // ErrNotArchive is a file that isn't a control plane backup.
 var ErrNotArchive = errors.New("not a dock control plane backup (no manifest.json first); make one with `dock admin backup`")
 
-// openArchive reads a tar or gzipped tar and its manifest.
 func openArchive(r io.Reader) (*tar.Reader, Manifest, error) {
 	br := bufio.NewReader(r)
 	var in io.Reader = br
@@ -385,9 +374,6 @@ type Target struct {
 	RegistryDir string
 }
 
-// restoringDB is the database's name while a restore is unpacking: it
-// becomes DBFile last, so a restore cut short leaves no database behind
-// and can simply run again.
 const restoringDB = DBFile + ".restoring"
 
 // Restore unpacks an archive into t and returns its manifest. Only
@@ -421,7 +407,7 @@ func Restore(ctx context.Context, r io.Reader, t Target) (Manifest, error) {
 		var root, rel string
 		switch name := strings.TrimSuffix(hdr.Name, "/"); {
 		case name == ConfigName:
-			continue // the config is installed by install.sh (ReadConfig)
+			continue
 		case strings.HasPrefix(name, dataPrefix):
 			root, rel = t.DataDir, strings.TrimPrefix(name, dataPrefix)
 		case strings.HasPrefix(name, regPrefix):
@@ -469,7 +455,6 @@ func Restore(ctx context.Context, r io.Reader, t Target) (Manifest, error) {
 	return m, os.Rename(restoring, filepath.Join(t.DataDir, DBFile))
 }
 
-// writeFile writes r to dst, 0600, creating its directory (0700).
 func writeFile(dst string, r io.Reader) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err

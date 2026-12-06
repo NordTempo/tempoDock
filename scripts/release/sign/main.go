@@ -81,7 +81,6 @@ func run(args []string) error {
 	return nil
 }
 
-// parseKeys reads the PEM blocks in s as Ed25519 private keys.
 func parseKeys(s string) ([]ed25519.PrivateKey, error) {
 	var keys []ed25519.PrivateKey
 	rest := []byte(s)

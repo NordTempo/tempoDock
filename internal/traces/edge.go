@@ -35,17 +35,14 @@ type Edge struct {
 	In *Ingest
 
 	mu sync.Mutex
-	// rates are each service's edge span buckets, apart from its app's:
-	// a flood of internet requests can't starve the app's own spans.
+
 	rates rates
-	// claims caches parsed tokens: one per traced route, reset when the
-	// key changes.
+
 	claims map[string]Claims
 	key    []byte
 	line   bytes.Buffer
 }
 
-// maxEdgeClaims bounds the token cache; past it, it starts over.
 const maxEdgeClaims = 4096
 
 // Request turns one traced request into its edge span.
@@ -70,7 +67,7 @@ func (e *Edge) Request(r EdgeRequest) {
 	}
 	status := r.Status
 	if status == 0 {
-		status = 200 // Caddy logs 0 when Go wrote the 200 itself
+		status = 200
 	}
 	s := analytics.Span{
 		Org: c.Org, Project: c.Project, Env: c.Env, Service: c.Service, Release: c.Release,
@@ -97,7 +94,6 @@ func (e *Edge) Request(r EdgeRequest) {
 	}
 }
 
-// claimsOf parses a route's token under the current key, cached.
 func (e *Edge) claimsOf(token string) (Claims, bool) {
 	key := e.In.Key.Get()
 	if key == nil || token == "" {
@@ -117,7 +113,6 @@ func (e *Edge) claimsOf(token string) (Claims, bool) {
 	return c, true
 }
 
-// edgeID decodes a hex ID of n bytes; all zeros isn't one.
 func edgeID(s string, n int) ([]byte, bool) {
 	b, err := hex.DecodeString(s)
 	if err != nil || len(b) != n || bytes.Count(b, []byte{0}) == n {

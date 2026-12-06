@@ -49,7 +49,6 @@ func Parse(b []byte) (apitypes.ProjectExport, error) {
 	return f, Check(f)
 }
 
-// tomlError says where a TOML error is, with the key for unknown ones.
 func tomlError(err error) error {
 	if strict, ok := errors.AsType[*toml.StrictMissingError](err); ok {
 		var keys []string
@@ -139,8 +138,6 @@ func Check(f apitypes.ProjectExport) error {
 	return nil
 }
 
-// checkJobs refuses a job without a name, schedule or command, and a name
-// listed twice. The daemon checks the schedule, timezone and limits.
 func checkJobs(where string, jobs []apitypes.JobExport) error {
 	if len(jobs) > apitypes.MaxJobsPerService {
 		return fmt.Errorf("%s has %d jobs; a service has at most %d", where, len(jobs), apitypes.MaxJobsPerService)
@@ -160,8 +157,6 @@ func checkJobs(where string, jobs []apitypes.JobExport) error {
 	return nil
 }
 
-// checkVariables refuses a key that is both named (value set separately)
-// and valued in the file, and duplicate names.
 func checkVariables(where string, names []string, values map[string]string) error {
 	seen := map[string]bool{}
 	for _, k := range names {

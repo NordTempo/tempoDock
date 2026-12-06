@@ -59,7 +59,6 @@ export const Route = createFileRoute("/_app/console/users")({
   component: Tabbed,
 });
 
-/** Users under People and access's tab row (ConsoleTabs). */
 function Tabbed() {
   return (
     <ConsoleTabs>
@@ -68,7 +67,6 @@ function Tabbed() {
   );
 }
 
-/** A generated password, shown once. */
 type Reset = { email: string; password: string };
 
 function Users() {
@@ -226,7 +224,6 @@ const UserRow = memo(function UserRow({
   const remove = useDeleteUser();
   const resetPassword = useResetPassword();
   const [asking, setAsking] = useState<Asking>(null);
-  // A password to set instead of a generated one (--password).
   const [password, setPassword] = useState("");
   const disabled = !!u.disabled_at;
   const close = () => {
@@ -359,7 +356,6 @@ const UserRow = memo(function UserRow({
       className={`*:align-middle ${disabled ? "text-faint" : "hover:bg-hover"}`}
     >
       <td className="py-2.5">
-        {/* The confirm is a modal; this cell only holds it. */}
         {asking && (
           <span className="whitespace-normal">{confirms[asking]}</span>
         )}
@@ -401,8 +397,6 @@ const UserRow = memo(function UserRow({
       <td className="py-2.5 text-faint">{day(u.created_at)}</td>
       <td className="w-full py-1.5 text-right">
         {!you && (
-          // Small bordered buttons, like Members; each shows its CLI
-          // equivalent, and each confirm too.
           <span className="inline-flex gap-1.5">
             {disabled ? (
               <Act
@@ -427,7 +421,6 @@ const UserRow = memo(function UserRow({
                 Disable
               </Act>
             )}
-            {/* The rest in the row's menu, like token rows. */}
             <Menu
               label={`${u.name}: more actions`}
               right
@@ -496,16 +489,11 @@ const UserRow = memo(function UserRow({
 
 const roles: Scope[] = ["read", "deploy", "admin"];
 
-/**
- * Adds a person with a first password they change after signing in;
- * opened from the bar's Add user.
- */
 function AddUser({ onClose }: { onClose: () => void }) {
   const create = useCreateUser();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
-  // The least privilege, as on Members' invite form.
   const [role, setRole] = useState<Scope>("read");
   const [operator, setOperator] = useState(false);
   const orgs = useConsoleOrgs();

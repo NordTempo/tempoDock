@@ -95,7 +95,6 @@ export function limits(s: { cpus: number; memory_mb: number }) {
 
 const MiB = 1024 * 1024;
 
-/** Drops a trailing ".0": 1.0 → "1", 1.5 → "1.5". */
 const oneDecimal = (n: number) => n.toFixed(1).replace(/\.0$/, "");
 
 /** Bytes as a compact size for dense columns: "12K", "231M", "1.5G". */

@@ -24,35 +24,29 @@ import (
 // and the store differences cumulative points when it reads them. The
 // series caps are the store's, which sees every server's points.
 
-// Metric caps on the way in: attributes name a series, so fewer and
-// shorter than a span's.
 const (
 	maxMetricAttrs = 16
 	maxMetricValue = 128
 	maxMetricUnit  = 32
-	// maxMetricPoints caps one metric's points in an export (the store's
-	// series cap); past it they are rejected.
+
 	maxMetricPoints = 2000
 )
 
-// rawMetric is a metric's description, which its points share.
 type rawMetric struct {
 	name, unit string
-	// kind is 0 for a metric Dock doesn't keep (a summary).
+
 	kind       analytics.MetricKind
 	monotonic  bool
 	cumulative bool
 }
 
-// rawPoint is one data point as decoded.
 type rawPoint struct {
 	attrs []attr
-	time  uint64 // Unix nanoseconds
-	// value is a gauge's or sum's, or a histogram's sum; noValue marks a
-	// point the SDK flagged as having none.
+	time  uint64
+
 	value   float64
 	noValue bool
-	// A histogram's count, min and max, and its counts in Dock's buckets.
+
 	count          uint64
 	min, max       float64
 	hasMin, hasMax bool
@@ -60,31 +54,24 @@ type rawPoint struct {
 	histogram      bool
 }
 
-// errBadMetricsProto and errBadMetricsJSON are bodies that aren't an OTLP
-// metrics export.
 var (
 	errBadMetricsProto = errors.New("the body isn't an OTLP ExportMetricsServiceRequest")
 	errBadMetricsJSON  = errors.New("the body isn't an OTLP/JSON ExportMetricsServiceRequest")
 )
 
-// OTLP's aggregation temporality: cumulative sums and histograms are
-// totals since the start.
 const temporalityCumulative = 2
 
-// decodeMetricsProto reads an ExportMetricsServiceRequest, calling add
-// for every data point. Resources' attributes are skipped: the token
-// names the service.
 func decodeMetricsProto(b []byte, add func(m *rawMetric, p *rawPoint) error) error {
 	err := fields(b, func(num protowire.Number, typ protowire.Type, v []byte, _ uint64) error {
-		if num != 1 || typ != protowire.BytesType { // resource_metrics
+		if num != 1 || typ != protowire.BytesType {
 			return nil
 		}
 		return fields(v, func(num protowire.Number, typ protowire.Type, v []byte, _ uint64) error {
-			if num != 2 || typ != protowire.BytesType { // scope_metrics
+			if num != 2 || typ != protowire.BytesType {
 				return nil
 			}
 			return fields(v, func(num protowire.Number, typ protowire.Type, v []byte, _ uint64) error {
-				if num != 2 || typ != protowire.BytesType { // metrics
+				if num != 2 || typ != protowire.BytesType {
 					return nil
 				}
 				return decodeMetric(v, add)
@@ -97,8 +84,6 @@ func decodeMetricsProto(b []byte, add func(m *rawMetric, p *rawPoint) error) err
 	return err
 }
 
-// decodeMetric reads one Metric: its name and unit first, then its data,
-// whatever order the fields come in.
 func decodeMetric(b []byte, add func(m *rawMetric, p *rawPoint) error) error {
 	var m rawMetric
 	var data []byte
@@ -112,7 +97,7 @@ func decodeMetric(b []byte, add func(m *rawMetric, p *rawPoint) error) error {
 			m.name = string(v)
 		case 3:
 			m.unit = string(v)
-		case 5, 7, 9, 10, 11: // gauge, sum, histogram, exponential_histogram, summary
+		case 5, 7, 9, 10, 11:
 			data, dataNum = v, num
 		}
 		return nil
@@ -128,7 +113,7 @@ func decodeMetric(b []byte, add func(m *rawMetric, p *rawPoint) error) error {
 	case 9, 10:
 		m.kind = analytics.MetricHistogram
 	}
-	// The data's own fields (temporality, monotonic) before its points.
+
 	err = fields(data, func(num protowire.Number, typ protowire.Type, _ []byte, n uint64) error {
 		switch {
 		case num == 2 && typ == protowire.VarintType && dataNum != 5 && dataNum != 11:
@@ -143,7 +128,7 @@ func decodeMetric(b []byte, add func(m *rawMetric, p *rawPoint) error) error {
 	}
 	scale := analytics.MetricBucketScale(m.unit)
 	points := 0
-	// One point, its attributes' slice reused: add copies what it keeps.
+
 	var p rawPoint
 	return fields(data, func(num protowire.Number, typ protowire.Type, v []byte, _ uint64) error {
 		if num != 1 || typ != protowire.BytesType {
@@ -151,7 +136,7 @@ func decodeMetric(b []byte, add func(m *rawMetric, p *rawPoint) error) error {
 		}
 		p = rawPoint{attrs: p.attrs[:0]}
 		if points++; points > maxMetricPoints || m.kind == 0 {
-			return add(&rawMetric{name: m.name}, &p) // counted as rejected
+			return add(&rawMetric{name: m.name}, &p)
 		}
 		var err error
 		switch dataNum {
@@ -169,7 +154,6 @@ func decodeMetric(b []byte, add func(m *rawMetric, p *rawPoint) error) error {
 	})
 }
 
-// decodeNumberPoint reads a NumberDataPoint.
 func decodeNumberPoint(b []byte, p *rawPoint) error {
 	bud := budget(spanBudget)
 	return fields(b, func(num protowire.Number, typ protowire.Type, v []byte, n uint64) error {
@@ -189,7 +173,6 @@ func decodeNumberPoint(b []byte, p *rawPoint) error {
 	})
 }
 
-// addAttr decodes one KeyValue into p's attributes, at most maxAttrs.
 func (p *rawPoint) addAttr(v []byte, bud *budget) error {
 	if len(p.attrs) == maxAttrs {
 		return nil
@@ -201,13 +184,10 @@ func (p *rawPoint) addAttr(v []byte, bud *budget) error {
 	return err
 }
 
-// decodeHistogramPoint reads a HistogramDataPoint, its explicit buckets
-// counted into Dock's: each by its middle (the first by its bound, the
-// last by the max when there is one).
 func decodeHistogramPoint(b []byte, p *rawPoint, scale float64) error {
 	bud := budget(spanBudget)
 	p.histogram = true
-	var counts, bounds []byte // packed fixed64 and doubles
+	var counts, bounds []byte
 	err := fields(b, func(num protowire.Number, typ protowire.Type, v []byte, n uint64) error {
 		switch {
 		case num == 9 && typ == protowire.BytesType:
@@ -245,8 +225,6 @@ func decodeHistogramPoint(b []byte, p *rawPoint, scale float64) error {
 	return nil
 }
 
-// explicitMiddle is the value explicit bucket i of a histogram with nb
-// bounds stands for.
 func explicitMiddle(i, nb int, bound func(int) float64, p *rawPoint) float64 {
 	switch {
 	case nb == 0:
@@ -265,17 +243,12 @@ func explicitMiddle(i, nb int, bound func(int) float64, p *rawPoint) float64 {
 	return (bound(i-1) + bound(i)) / 2
 }
 
-// countAt adds n to the bucket of v.
 func (p *rawPoint) countAt(scale, v float64, n uint64) {
 	if n > 0 {
 		p.buckets[analytics.MetricBucket(scale, v)] += n
 	}
 }
 
-// decodeExpHistogramPoint reads an ExponentialHistogramDataPoint, its
-// buckets counted into Dock's by their middles: bucket k of scale s holds
-// (2^(k·2^-s), 2^((k+1)·2^-s)]. Negative values and zeros go in the
-// first bucket.
 func decodeExpHistogramPoint(b []byte, p *rawPoint, scale float64) error {
 	bud := budget(spanBudget)
 	p.histogram = true
@@ -322,8 +295,6 @@ func decodeExpHistogramPoint(b []byte, p *rawPoint, scale float64) error {
 	})
 }
 
-// expBuckets walks an exponential histogram's Buckets: f gets each
-// bucket's index and count.
 func expBuckets(b []byte, f func(k int64, n uint64)) error {
 	var offset int64
 	var counts []byte
@@ -358,9 +329,6 @@ func expBuckets(b []byte, f func(k int64, n uint64)) error {
 	return nil
 }
 
-// toPoint turns a decoded point into the line the store keeps, for the
-// service c names; ok is false for one that can't be kept: no name, no
-// time, or a value that isn't a number.
 func toPoint(m *rawMetric, p *rawPoint, c Claims, attrs []byte) (analytics.MetricPoint, bool) {
 	if m.kind == 0 || m.name == "" || p.time == 0 || math.IsNaN(p.value) || math.IsInf(p.value, 0) {
 		return analytics.MetricPoint{}, false
@@ -383,11 +351,6 @@ func toPoint(m *rawMetric, p *rawPoint, c Claims, attrs []byte) (analytics.Metri
 	return out, true
 }
 
-// metricAttrs appends a point's attributes to b as a JSON object of
-// strings, keys sorted and each once, at most maxMetricAttrs of them,
-// values masked as span attributes are and cut to maxMetricValue: the
-// same attributes always make the same bytes, which name the series. Nil
-// when there are none.
 func metricAttrs(b []byte, attrs []attr) jsontext.Value {
 	slices.SortStableFunc(attrs, func(x, y attr) int { return strings.Compare(x.key, y.key) })
 	b = append(b, '{')
@@ -413,8 +376,6 @@ func metricAttrs(b []byte, attrs []attr) jsontext.Value {
 	return append(b, '}')
 }
 
-// metricValue is an attribute's value as a series names it: a string,
-// masked when the name is sensitive.
 func metricValue(a attr) string {
 	v := a.val
 	switch {
@@ -434,8 +395,6 @@ func metricValue(a attr) string {
 	return string(appendValue(nil, v, maxMetricValue, 0))
 }
 
-// appendMetricLine appends p as its JSON line (analytics.MetricPoint),
-// written by hand: an export's points are the ingest's hot path.
 func appendMetricLine(b []byte, p *analytics.MetricPoint) []byte {
 	num := func(key string, v int64) {
 		b = append(b, key...)
@@ -494,21 +453,19 @@ func appendMetricLine(b []byte, p *analytics.MetricPoint) []byte {
 	return append(b, '}')
 }
 
-// takeMetrics is the metrics signal's export: every point decoded,
-// converted and spooled, under the service's points rate.
 func (in *Ingest) takeMetrics(body []byte, asJSON bool, c Claims, line *bytes.Buffer) (accepted, rejected int, err error) {
 	now := in.Now()
 	var attrs []byte
 	add := func(m *rawMetric, p *rawPoint) error {
 		if p.noValue {
-			return nil // a point the SDK says has no value: nothing to keep
+			return nil
 		}
 		pt, ok := toPoint(m, p, c, attrs[:0])
 		if !ok || !in.metricRates.take(c.Service, in.Limits.MetricRate, metricBurst, now) {
 			rejected++
 			return nil
 		}
-		attrs = pt.Attrs[:0] // reused for the next point's
+		attrs = pt.Attrs[:0]
 		line.Reset()
 		line.Write(appendMetricLine(line.AvailableBuffer(), &pt))
 		if err := in.Metrics.Append(line.Bytes()); err != nil {

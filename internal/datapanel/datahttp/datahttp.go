@@ -188,14 +188,11 @@ func StreamFrames(hctx huma.Context, stream datapanel.Stream[apitypes.DataQueryF
 	}
 }
 
-// ndjsonWriter writes NDJSON frames. Headers go out with the first write,
-// so a stream that fails before it starts can still answer with a problem.
-// Each write is one batch of lines and one flush, under a write deadline.
 type ndjsonWriter struct {
 	mu   sync.Mutex
 	hctx huma.Context
 	rc   *http.ResponseController
-	out  io.Writer // nil until started
+	out  io.Writer
 	buf  bytes.Buffer
 }
 
@@ -205,8 +202,6 @@ func (w *ndjsonWriter) started() bool {
 	return w.out != nil
 }
 
-// write starts the response if needed, then writes frames as lines with
-// one flush (just the headers when there are none).
 func (w *ndjsonWriter) write(frames ...apitypes.DataQueryFrame) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -222,7 +217,7 @@ func (w *ndjsonWriter) write(frames ...apitypes.DataQueryFrame) error {
 	w.buf.Reset()
 	enc := json.NewEncoder(&w.buf)
 	for _, f := range frames {
-		if err := enc.Encode(f); err != nil { // Encode ends each frame with \n
+		if err := enc.Encode(f); err != nil {
 			return err
 		}
 	}
@@ -244,8 +239,6 @@ func (w *ndjsonWriter) write(frames ...apitypes.DataQueryFrame) error {
 	return nil
 }
 
-// clearDeadline lifts the write deadline after a clean end, so it doesn't
-// cut off a later response on the same connection.
 func (w *ndjsonWriter) clearDeadline() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -254,7 +247,6 @@ func (w *ndjsonWriter) clearDeadline() {
 	}
 }
 
-// problem answers a stream that failed before it started.
 func (w *ndjsonWriter) problem(err error) {
 	ae, ok := errors.AsType[*apitypes.Error](err)
 	if !ok {
