@@ -61,6 +61,8 @@ test("no record reads as none, a broken one refuses to", () => {
       // Dock or Vite left out: down would stop the other and leave it.
       { ...instance, procs: instance.procs.slice(1) },
       { ...instance, procs: instance.procs.slice(0, 1) },
+      // No UI and no Vite: devd always runs one.
+      { ...instance, ui: undefined, procs: instance.procs.slice(0, 1) },
       { ...instance, dir: undefined },
       // The valid record with only Dock's pid or marker broken.
       ...[{ marker: "" }, { marker: 1 }, { pid: -7 }, { pid: 1 }].map(

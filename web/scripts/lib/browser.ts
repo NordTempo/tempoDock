@@ -268,6 +268,8 @@ export class Page {
   #lastChange = Date.now();
   /** The last change by the running settle's deadline: what came after can't undo quiet at it. */
   #lastBefore = Date.now();
+  /** The document showing at the running settle's deadline. */
+  #documentBefore = "";
   /** The running settle's deadline, and requests in flight then that ended after it. */
   #deadline = Number.POSITIVE_INFINITY;
   #late: Req[] = [];
@@ -557,7 +559,10 @@ export class Page {
   #touch() {
     const now = Date.now();
     this.#lastChange = now;
-    if (now <= this.#deadline) this.#lastBefore = now;
+    if (now <= this.#deadline) {
+      this.#lastBefore = now;
+      this.#documentBefore = this.#document;
+    }
   }
 
   /** Keeps a request that was still in flight at the deadline, though it ends now. */
@@ -572,6 +577,7 @@ export class Page {
     this.#deadline = until;
     this.#late = [];
     this.#lastBefore = this.#lastChange;
+    this.#documentBefore = this.#document;
     try {
       await this.#settleBy(until, quiet);
     } finally {
@@ -580,14 +586,15 @@ export class Page {
   }
 
   async #settleBy(until: number, quiet: boolean) {
-    // Loaded by the deadline, not merely by the time of a late poll.
+    // Loaded by the deadline, not merely by the time of a late poll; and
+    // past it, the document showing then, not one that replaced it since.
     const loading = () => {
-      const at = this.#loaded.get(this.#document);
-      return !!this.#document && !(at !== undefined && at <= until);
+      const doc = Date.now() > until ? this.#documentBefore : this.#document;
+      const at = this.#loaded.get(doc);
+      return !!doc && !(at !== undefined && at <= until);
     };
-    // A request that ended after until was outstanding at it, however
-    // late the poll that notices.
-    // Only what was in flight at until: one sent after it is new work.
+    // What was in flight at until, however late the poll that notices
+    // (#late: ended after it); one sent after it is new work.
     const outstanding = () => [
       ...[...this.#inFlight.values()].filter((r) => r.at <= until),
       ...this.#late,

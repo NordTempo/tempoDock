@@ -163,13 +163,14 @@ function isInstance(x: unknown): x is Instance {
   ];
   return (
     strings.every((k) => typeof i[k] === "string" && i[k] !== "") &&
-    (i.ui === undefined || typeof i.ui === "string") &&
+    // Only devd writes a record, and devd always runs Vite.
+    typeof i.ui === "string" &&
+    i.ui !== "" &&
     Array.isArray(i.procs) &&
-    // Dock always, Vite with a UI: down stops by these, and one left out
-    // would outlive its record.
+    // Dock and Vite: down stops by these, and one left out would outlive
+    // its record.
     i.procs.some((p: Partial<Proc> | null) => p?.name === "dock") &&
-    (i.ui === undefined ||
-      i.procs.some((p: Partial<Proc> | null) => p?.name === "vite")) &&
+    i.procs.some((p: Partial<Proc> | null) => p?.name === "vite") &&
     i.procs.every((p: unknown) => {
       const { pid, marker } = (p ?? {}) as Partial<Proc>;
       return (
@@ -736,6 +737,8 @@ source = ${path(dir, "releases")}
       ui = `http://127.0.0.1:${port}`;
       // Seeding and Vite's start overlap.
       viteUp = waitFor(ui, 60, child, join(dir, "vite.log"));
+      // Awaited after seeding; failing before then mustn't go unhandled.
+      viteUp.catch(() => {});
     }
     if (o.seed) {
       o.log("seeding the demo's projects");
