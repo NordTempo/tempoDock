@@ -440,7 +440,7 @@ export function envLines(i: Instance) {
     `export DOCK_URL=${i.api}`,
     `export DOCK_TOKEN=${i.token}`,
     `export DOCK_ORG=${seedOrg}`,
-    `export PATH="${join(i.dir, "bin")}:$PATH"`,
+    `export PATH=${sq(join(i.dir, "bin"))}:"$PATH"`,
   ];
 }
 
