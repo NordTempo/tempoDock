@@ -182,6 +182,14 @@ const unreadable = (file: string, dir: string, e: unknown) => {
 /** s quoted for a POSIX shell. */
 const sq = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
+/**
+ * The env file to source, always from the recorded instance it is
+ * returned with: written on every up, so one an interrupted up left out
+ * comes back, and one for an instance up didn't return is never written.
+ */
+const writeEnv = (dir: string, i: Instance) =>
+  writeWhole(envFile(dir), `${envLines(i).join("\n")}\n`);
+
 /** Writes path whole or not at all, so a reader never sees half a record. */
 function writeWhole(path: string, text: string) {
   const tmp = `${path}.${process.pid}.tmp`;
@@ -249,6 +257,7 @@ export async function ensure(log: (s: string) => void) {
     const seen = await observe(dir, log);
     const d = decide(seen);
     if (d.action === "reuse" && seen.instance) {
+      writeEnv(dir, seen.instance);
       return { instance: seen.instance, how: "reused" };
     }
     if (seen.instance) await stop(dir, seen.instance);
@@ -260,6 +269,7 @@ export async function ensure(log: (s: string) => void) {
       vite: true,
       log,
     });
+    writeEnv(dir, instance);
     return {
       instance,
       how: d.action === "replace" ? "replaced" : "started",
@@ -682,10 +692,8 @@ source = "${dir}/releases"
       started: new Date().toISOString(),
     };
     if (o.persistent) {
-      // The record first: it is what down stops by. The env file only
-      // appears for an instance that is recorded.
+      // What down stops by; ensure writes the env file from it.
       writeWhole(stateFile(dir), `${JSON.stringify(instance, null, 2)}\n`);
-      writeWhole(envFile(dir), `${envLines(instance).join("\n")}\n`);
       // Committed: devd down stops these from now on.
       const ids = new Set(procs.map((p) => p.pid));
       owned = owned.filter((c) => !ids.has(c.pid ?? -1));
