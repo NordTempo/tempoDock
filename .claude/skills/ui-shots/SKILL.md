@@ -11,8 +11,10 @@ what people see in the UI carries them.
 ## Find the page
 
 `docs/feature-map.md` maps what people call a feature ("the Shell tab",
-"Builders", "the queue panel") to its route, code and `dock` commands. Use
-its routes as written.
+"Builders", "the queue panel") to its route, code and `dock` commands. Keep
+`$org`, `$project`, `$environment` and `$service` as written (they become
+the seed's); replace any other `$param` with a real value, or the route
+fails as Not found.
 
 ## Check first, as text
 

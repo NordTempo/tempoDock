@@ -25,7 +25,8 @@ export type PageEvent =
       url?: string;
       what?: "load" | "quiet" | "fonts";
     }
-  /** The app showed its "Not found" page in place of the route's. */
+  /** The app showed its "Not found" page (marked data-not-found) in
+   * place of the route's. */
   | { kind: "notFound" }
   | {
       kind: "a11y";
@@ -551,19 +552,4 @@ export function a11y(nodes: AxNode[]): PageEvent[] {
   };
   if (nodes[0]) visit(nodes[0], "");
   return [...found.values()];
-}
-
-/**
- * The app's "Not found" page (RouteStates' NotFound, the console's own)
- * in place of the route's: its bar's heading says so. A route that
- * resolves there logs nothing else, so without this it would pass.
- */
-export function notFound(nodes: AxNode[]): PageEvent[] {
-  const shown = nodes.some(
-    (n) =>
-      !n.ignored &&
-      n.role?.value === "heading" &&
-      String(n.name?.value ?? "").trim() === "Not found",
-  );
-  return shown ? [{ kind: "notFound" }] : [];
 }

@@ -35,8 +35,14 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { closeBrowsers, Page } from "./lib/browser.ts";
-import { type AxNode, a11y, findings, notFound, outline } from "./lib/check.ts";
+import { closeBrowsers, evaluate, Page } from "./lib/browser.ts";
+import {
+  type AxNode,
+  a11y,
+  findings,
+  outline,
+  type PageEvent,
+} from "./lib/check.ts";
 import {
   boot,
   decide,
@@ -184,8 +190,16 @@ async function dock(): Promise<Instance> {
     return instance;
   }
   if (!flags["no-seed"] && devdRecorded()) {
-    const seen = await locked(() => observe(devdDir(), log));
-    if (decide(seen).action === "reuse" && seen.instance) return seen.instance;
+    // Only a probe: whatever stops it (a stuck lock, say) leaves devd as
+    // is and these shots on their own Dock.
+    try {
+      const seen = await locked(() => observe(devdDir(), log));
+      if (decide(seen).action === "reuse" && seen.instance) {
+        return seen.instance;
+      }
+    } catch (e) {
+      log(`not reusing devd: ${e instanceof Error ? e.message : e}`);
+    }
   }
   throwawayDir = mkdtempSync(join(tmpdir(), "dock-shots-"));
   log(`starting a throwaway Dock (${throwawayDir})`);
@@ -232,11 +246,17 @@ async function check(page: Page) {
   let failed = 0;
   for (const route of routes) {
     let nodes: AxNode[];
+    let missing: boolean;
     try {
       await page.open(base + route, wait);
       ({ nodes } = await page.cdp.send<{ nodes: AxNode[] }>(
         "Accessibility.getFullAXTree",
       ));
+      // The app's Not found page in place of the route's logs nothing else.
+      missing = await evaluate<boolean>(
+        page.cdp,
+        '!!document.querySelector("[data-not-found]")',
+      );
     } catch (e) {
       // One route that can't be looked at fails alone; the rest still run.
       console.log(`== ${route}`);
@@ -244,7 +264,11 @@ async function check(page: Page) {
       failed++;
       continue;
     }
-    const events = [...page.events, ...notFound(nodes), ...a11y(nodes)];
+    const events: PageEvent[] = [
+      ...page.events,
+      ...(missing ? [{ kind: "notFound" as const }] : []),
+      ...a11y(nodes),
+    ];
     console.log(`== ${route}`);
     console.log(outline(nodes).join("\n"));
     const found = findings(events, new URL(base).origin);

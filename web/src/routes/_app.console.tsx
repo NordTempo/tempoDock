@@ -27,7 +27,9 @@ function ConsoleNotFound() {
     <>
       <PageBar title="Not found" />
       <Page gap="gap-2">
-        <p className="text-md">Nothing in the console at this address.</p>
+        <p data-not-found className="text-md">
+          Nothing in the console at this address.
+        </p>
         <Link to="/console" className="btn pri mt-2 self-start">
           Back to the overview
         </Link>

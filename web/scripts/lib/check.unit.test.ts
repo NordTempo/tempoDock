@@ -8,7 +8,6 @@ import {
   classify,
   consoleText,
   findings,
-  notFound,
   outline,
 } from "./check.ts";
 
@@ -225,18 +224,4 @@ test("a11y flags unnamed controls and names that leave out what shows", () => {
     'a11y: button "Groups of ada" shows "Admins": its name should contain what it shows',
     'a11y: link "Catalogs" shows "Logs": its name should contain what it shows',
   ]);
-});
-
-test("notFound flags the app's Not found page, not a page that mentions it", () => {
-  const page = (heading: string) =>
-    tree([
-      ["1", "RootWebArea", "", ["2", "3"]],
-      ["2", "heading", heading, [], { level: 1 }],
-      ["3", "StaticText", "Not found", []],
-    ]);
-  assert.deepEqual(
-    notFound(page("Not found")).map((e) => classify(e, origin)?.text),
-    ["not found: the app shows its Not found page here"],
-  );
-  assert.deepEqual(notFound(page("Releases")), []);
 });

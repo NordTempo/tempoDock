@@ -325,7 +325,11 @@ export function NotFound() {
   return (
     <>
       <Bar title="Not found" />
-      <div className="flex w-full max-w-[1400px] flex-col items-start gap-2 px-4 py-8 sm:px-7">
+      {/* What shots.ts --check knows a missing page by. */}
+      <div
+        data-not-found
+        className="flex w-full max-w-[1400px] flex-col items-start gap-2 px-4 py-8 sm:px-7"
+      >
         <p className="text-md">
           {m.kind ? (
             <>
