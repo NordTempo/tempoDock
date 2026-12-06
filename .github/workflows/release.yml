@@ -172,7 +172,11 @@ jobs:
           # would move the tap, the demo's latest and the action back.
           latest=""
           if [[ "$GITHUB_REF_NAME" != *-* ]]; then
-            latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2> /dev/null || true)"
+            # Only a 404 (no release yet) means there is no latest.
+            if ! latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2> "$RUNNER_TEMP/latest.err")"; then
+              grep -q 'HTTP 404' "$RUNNER_TEMP/latest.err" || { cat "$RUNNER_TEMP/latest.err"; exit 1; }
+              latest=""
+            fi
             if [[ -n "$latest" && "$latest" != "$GITHUB_REF_NAME" &&
               "$(printf '%s\n%s\n' "${latest#v}" "${GITHUB_REF_NAME#v}" | sort -V | tail -n 1)" != "${GITHUB_REF_NAME#v}" ]]; then
               echo "::error::$latest is newer than $GITHUB_REF_NAME: its steps would roll the tap, the demo and the action back"

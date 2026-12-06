@@ -422,6 +422,8 @@ func run(args []string) error {
 		}
 		if _, err := os.Lstat(h.claimFile(s.name)); err == nil {
 			return fmt.Errorf("slot %s's servers are gone but %s is still there: remove it", s.name, h.claimFile(s.name))
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("slot %s's claim can't be checked: %w", s.name, err)
 		}
 		return nil
 	case "list":
