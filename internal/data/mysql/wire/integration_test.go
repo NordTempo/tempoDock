@@ -55,7 +55,7 @@ func TestLoginsAndQueries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer func() { _ = c.Close() }()
 			mysql := !strings.Contains(strings.ToLower(c.Version), "mariadb")
 
 			// A user per plugin the server has.
@@ -160,12 +160,12 @@ func TestKillQuery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer func() { _ = c.Close() }()
 			k, err := connect(t, s, root)
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer k.Close()
+			defer func() { _ = k.Close() }()
 			ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 			defer cancel()
 			stop := context.AfterFunc(ctx, func() { _, _ = k.Exec(fmt.Sprintf("KILL QUERY %d", c.ID)) })

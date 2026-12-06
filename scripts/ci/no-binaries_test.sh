@@ -38,6 +38,27 @@ mkdir -p web && head -c 1100000 /dev/zero | tr '\0' 'a' >web/openapi.json && git
 printf 'echo hi\n' >run && chmod +x run && git add run && expect fail "an executable without #!"
 printf '#!/bin/sh\necho hi\n' >run.sh && chmod +x run.sh && git add run.sh && expect pass "an executable script"
 printf 'MZ is how this note starts\n' >note.txt && git add note.txt && expect pass "a text file starting with MZ"
+printf 'hei\n' >café.txt && git add café.txt && expect pass "a name with bytes over ASCII"
+
+# Locally (make check) the uncommitted ones count too.
+{ printf '\000'; head -c 2048 /dev/urandom; } >untracked.bin
+if "$script" HEAD >/dev/null 2>&1; then
+	echo "FAIL: an untracked binary file: pass, want fail" >&2
+	failures=$((failures + 1))
+fi
+rm untracked.bin
+printf '\n\n' >blank.txt
+if ! "$script" HEAD >/dev/null 2>&1; then
+	echo "FAIL: an untracked blank text file: fail, want pass" >&2
+	failures=$((failures + 1))
+fi
+rm blank.txt
+printf 'x' >"$(printf 'tab\tname.bin')"
+if "$script" HEAD >/dev/null 2>&1; then
+	echo "FAIL: an untracked name with a tab: pass, want fail" >&2
+	failures=$((failures + 1))
+fi
+rm "$(printf 'tab\tname.bin')"
 
 [ "$failures" -eq 0 ] && echo "no-binaries_test: ok"
 exit "$failures"

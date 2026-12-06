@@ -59,9 +59,27 @@ fail() {
 }
 
 # Added, copied, modified or renamed files, with git's binary verdict:
-# numstat prints "-	-	path" for a binary file.
-git diff --numstat --diff-filter=ACMR --no-renames "$base" HEAD >"${TMPDIR:-/tmp}/no-binaries.$$"
+# numstat prints "-	-	path" for a binary file. Against the working tree,
+# which is HEAD in CI; locally (make check) that takes in uncommitted
+# changes, and untracked files get the same verdict from grep -I (an
+# empty pattern matches blank lines, so only binary content fails it).
+# core.quotePath=false: a name with bytes over ASCII (café.txt) as it is;
+# git still quotes one with a tab, newline, quote or backslash.
+list="${TMPDIR:-/tmp}/no-binaries.$$"
+git -c core.quotePath=false diff --numstat --diff-filter=ACMR --no-renames "$base" >"$list"
+git -c core.quotePath=false ls-files --others --exclude-standard | while IFS= read -r path; do
+	if [ -s "$path" ] && ! grep -Iq '' "$path"; then added=-; else added=0; fi
+	printf '%s\t0\t%s\n' "$added" "$path"
+done >>"$list"
 while IFS="$(printf '\t')" read -r added _ path; do
+	# git quotes a name with a tab, newline, quote or backslash, so it
+	# can't be checked; such a name is a mistake anyway.
+	case "$path" in
+	'"'*)
+		fail "$path: a file name with a tab, newline, quote or backslash; rename it"
+		continue
+		;;
+	esac
 	[ -f "$path" ] || continue
 	magic=$(head -c 4 "$path" | od -An -tx1 | tr -d ' \n')
 	case "$magic" in
@@ -83,6 +101,6 @@ while IFS="$(printf '\t')" read -r added _ path; do
 	if [ -x "$path" ] && [ "$(head -c 2 "$path")" != '#!' ]; then
 		fail "$path is executable but isn't a script (no #! line): chmod -x it"
 	fi
-done <"${TMPDIR:-/tmp}/no-binaries.$$"
-rm -f "${TMPDIR:-/tmp}/no-binaries.$$"
+done <"$list"
+rm -f "$list"
 exit "$bad"

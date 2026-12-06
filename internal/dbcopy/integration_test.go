@@ -3,6 +3,7 @@
 package dbcopy
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -75,7 +76,7 @@ func (l *lab) job(image, script string, env map[string]string, mounts ...string)
 		run = append(run, "-e", k+"="+v)
 	}
 	out, err := exec.Command("docker", append(run, image, "-c", script)...).CombinedOutput()
-	if exit, ok := err.(*exec.ExitError); ok {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		return string(out), exit.ExitCode()
 	}
 	if err != nil {

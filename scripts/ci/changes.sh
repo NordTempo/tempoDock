@@ -1,6 +1,7 @@
 #!/bin/sh
-# Writes go=, web= and site=true|false to $GITHUB_OUTPUT: which parts of
-# the repo a change touches, so ci.yml runs only the jobs it can affect.
+# Writes go=, web=, site= and dev=true|false to $GITHUB_OUTPUT: which
+# parts of the repo a change touches, so ci.yml runs only the jobs it can
+# affect. make check (scripts/check) reads go, web and site the same way.
 #
 #   go    Go code and everything else that builds, tests or ships Dock:
 #         lint, test, race, integration, analytics, perf-bench, and the
@@ -9,6 +10,8 @@
 #         UI checks (the binary embeds the UI).
 #   site  the landing page under site/, and the guide its docs pages
 #         render (docs/guide).
+#   dev   the local checks themselves: the Makefile and scripts/, which
+#         the macos job runs on a Mac (they count as go too).
 #
 # The API's contract sets both: its Go types and handlers, the OpenAPI
 # specs generated from them, the UI's clients generated from those, and
@@ -30,7 +33,7 @@ set -eu
 out=${GITHUB_OUTPUT:-/dev/stdout}
 
 all() {
-	printf 'go=true\nweb=true\nsite=true\n' >>"$out"
+	printf 'go=true\nweb=true\nsite=true\ndev=true\n' >>"$out"
 	exit 0
 }
 
@@ -53,6 +56,7 @@ fi
 go=false
 web=false
 site=false
+dev=false
 while IFS= read -r f; do
 	case "$f" in
 	.github/*) all ;;
@@ -80,6 +84,10 @@ while IFS= read -r f; do
 		go=true
 		web=true
 		;;
+	Makefile | scripts/*)
+		go=true
+		dev=true
+		;;
 	*.go) go=true ;;
 	# Embedded in the binaries (//go:embed): the in-app guide and the built
 	# UI's directory. The site builds its docs pages
@@ -91,6 +99,8 @@ while IFS= read -r f; do
 	web/dist/*) go=true ;;
 	# Generated from web/src; the web job's pnpm check fails when stale.
 	docs/feature-map.md) web=true ;;
+	# TestEveryTimerIsListed (scripts/ci/checks) checks its timer table.
+	docs/performance.md) go=true ;;
 	docs/* | *.md) ;;
 	web/*) web=true ;;
 	*) go=true ;;
@@ -98,4 +108,4 @@ while IFS= read -r f; do
 done <<EOF2
 $files
 EOF2
-printf 'go=%s\nweb=%s\nsite=%s\n' "$go" "$web" "$site" >>"$out"
+printf 'go=%s\nweb=%s\nsite=%s\ndev=%s\n' "$go" "$web" "$site" "$dev" >>"$out"

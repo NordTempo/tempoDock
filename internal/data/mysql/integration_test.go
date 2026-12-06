@@ -89,7 +89,7 @@ func seed(t data.Target) error {
 	if err != nil {
 		return err
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	for _, sql := range seedSQL {
 		if err := c.exec(ctx, sql); err != nil {
 			return fmt.Errorf("%s: %w", sql, err)
@@ -138,7 +138,7 @@ func ownerExec(t *testing.T, e *Engine, tg data.Target, sql string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	if err := c.exec(t.Context(), sql); err != nil {
 		t.Fatalf("%s: %v", sql, err)
 	}

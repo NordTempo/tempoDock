@@ -133,7 +133,7 @@ func TestSetupAndUsers(t *testing.T) {
 			t.Fatalf("wrong owner password: %v", err)
 		}
 		info, err := e.Status(ctx, tg)
-		if err != nil || !(strings.HasPrefix(info.Version, "Redis ") || strings.HasPrefix(info.Version, "Valkey ")) {
+		if err != nil || !strings.HasPrefix(info.Version, "Redis ") && !strings.HasPrefix(info.Version, "Valkey ") {
 			t.Fatalf("status: %+v %v", info, err)
 		}
 

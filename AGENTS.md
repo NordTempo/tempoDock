@@ -5,12 +5,12 @@ binary, `dock`: the CLI, the daemon (`dock serve`: Huma API, SQLite,
 embedded React UI from `web/`) and the node runtime.
 
 ```sh
-make test               # Go unit tests
-make lint && go vet ./...
-make generate           # generated code (sqlc, OpenAPI, the UI's API client): commit it
-make test-analytics lint-analytics   # cmd/dock-analytics, its own module
-cd web && pnpm check    # UI typecheck and Biome
+make check              # is my change good? fixes, regenerates, lints, tests what it touches
+make check FULL=1       # the same on everything, before a pull request
 ```
+
+Commit what `make check` rewrites. On a shared host,
+`DOCK_HEAVY_LOCK=<file>` makes heavy targets take turns.
 
 The rules are checks (lint, Biome, `scripts/ci`, `TestEvery*`), and a
 failing one says what to do. When a review catches a pattern no check
