@@ -94,6 +94,10 @@
         "**/*.test.tsx"
       ],
       "linter": { "rules": { "style": { "noRestrictedGlobals": "off" } } }
+    },
+    {
+      "includes": ["src/features/audit/AuditTable.tsx"],
+      "assist": { "actions": { "source": { "useSortedKeys": "on" } } }
     }
   ],
   "assist": { "actions": { "source": { "organizeImports": "on" } } }

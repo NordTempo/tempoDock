@@ -3,8 +3,8 @@
 package bots
 
 // hosting are the networks ipverse's AS metadata classes as hosting
-// providers, but for transit and access networks, sorted. An array, not a map: static data, nothing to build
-// when dock starts.
+// providers, but for transit and access networks, sorted. An array, not
+// a map: static data, nothing to build when dock starts.
 var hosting = [...]uint32{
 	6, 60, 105, 112, 168, 177, 354, 575, 603, 714, 801, 809,
 	887, 891, 898, 945, 949, 950, 959, 965, 968, 971, 972, 982,

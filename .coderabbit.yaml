@@ -1,7 +1,7 @@
 # CodeRabbit reviews every pull request (GitHub App on NordTempo, free for
-# public repositories). The rules it reviews against live in AGENTS.md and
-# the per-directory AGENTS.md files, which CodeRabbit reads by default;
-# this file only adds the docs they point to and keeps the output short.
+# public repositories). It reads AGENTS.md files by default; most of the
+# rules are checks CI runs. This file only adds the docs they point to and
+# keeps the output short.
 # Schema: https://coderabbit.ai/integrations/schema.v2.json
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 language: en-US
