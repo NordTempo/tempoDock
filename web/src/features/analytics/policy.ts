@@ -12,7 +12,6 @@ export const policyLanguages = [
 
 export type PolicyLanguage = (typeof policyLanguages)[number][0];
 
-/** The words each language needs, given the site's settings. */
 const words = {
   en: {
     count: (host: string, consent: boolean) =>

@@ -116,10 +116,6 @@ export function ServiceAnalyticsPanel({
   );
 }
 
-/**
- * Picks another service of the project that doesn't count visits yet and
- * hands it the site, after a confirm that says what happens.
- */
 function MoveSite({
   serviceRef: ref,
   site,

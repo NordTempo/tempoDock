@@ -35,18 +35,12 @@ import { Heartbeat } from "./Heartbeat";
 import { groupAlerts } from "./summary";
 
 // Alerts (ADR 0062): open alerts (worst first), recent history, and the
-// channels alerts are sent to, for both scopes: an org's, for its members
-// (in its Inbox; channels for its admins under Settings), and the
-// platform's, on the console for operators.
 
-/** Resolved alerts shown under the open ones, and on request. */
 const HISTORY = 50;
 const MAX = 500;
 
-/** The page's scope, for the rows and dialogs under it. */
 const Scope = createContext<AlertScope>("org");
 
-/** Up to MAX alerts (`dock alerts --all --limit 500`), fetched on request. */
 const useOlderAlerts = (scope: AlertScope, enabled: boolean) =>
   useQuery({
     queryKey: ["alerts", scope, "all", MAX],
@@ -141,7 +135,6 @@ export function AlertLists({
               </>
             }
           >
-            {/* "Last 50" only once the list is cut there. */}
             {shown && (more || resolved.length === HISTORY)
               ? `Last ${more ? MAX : HISTORY} resolved`
               : "Resolved"}
@@ -167,7 +160,6 @@ export function AlertLists({
  * and its outside heartbeat (ADR 0097) on the console.
  */
 export function AlertSettings({ scope }: { scope: AlertScope }) {
-  // An org's channels are for its admins; operators manage the platform's.
   const admin = useIsAdmin();
   return (
     <Scope.Provider value={scope}>

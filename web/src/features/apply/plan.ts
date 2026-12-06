@@ -24,7 +24,6 @@ const marks: Record<PlanChange["action"], string> = {
   remove: "−",
 };
 
-/** What a plan line is about, in the CLI's words. */
 function what(c: PlanChange) {
   switch (c.kind) {
     case "setting":
@@ -42,10 +41,8 @@ function what(c: PlanChange) {
   }
 }
 
-/** A setting's value as the settings page writes it; others as they come. */
 function value(c: PlanChange, v: string | undefined) {
   if (c.kind !== "setting" || !c.name || !isSettingKey(c.name)) return v;
-  // An update to empty is a real value ("image default"); an add has no old.
   if (v === undefined && c.action !== "update") return undefined;
   return formatSetting(c.name, v ?? "");
 }

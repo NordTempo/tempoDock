@@ -3,7 +3,6 @@ import type { AnalyticsRow } from "./data";
 import { Labeled } from "./icons";
 import { count, shown } from "./parts";
 
-/** What a breakdown's count column counts. */
 const counted: Record<string, string> = {
   page: "Views",
   entry_page: "Sessions",

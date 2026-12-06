@@ -37,7 +37,6 @@ const isChange = (x: unknown): x is DataChange =>
   "table" in x &&
   typeof x.table === "string";
 
-/** A key change in a file: an op and a key; the server checks the rest. */
 const isKeyChange = (x: unknown): x is DataKeyChange =>
   typeof x === "object" &&
   x !== null &&
@@ -46,7 +45,6 @@ const isKeyChange = (x: unknown): x is DataKeyChange =>
   "key" in x &&
   typeof x.key === "string";
 
-/** A changes file as it is loaded for review. */
 type ChangesFile = {
   name: string;
   changes: DataChange[];
@@ -54,11 +52,6 @@ type ChangesFile = {
   message?: string;
 };
 
-/**
- * Reads a changes file like `dock db apply -f`: {"changes": [...],
- * "message": "..."}, {"key_changes": [...]} for Redis, or a bare array of
- * changes.
- */
 function parseChangesFile(name: string, text: string): ChangesFile | Error {
   const wrong = new Error(
     `${name}: expected {"changes": [...]} or an array of changes, each with op (insert, update or delete) and table, or {"key_changes": [...]}, each with op and key`,
@@ -155,7 +148,6 @@ export function ChangesView({
     </label>
   );
 
-  // Nothing yet: one line across the panel, no filter.
   if (!list.data.length && !file) {
     return (
       <div className="flex flex-wrap items-center gap-3 p-5">
@@ -283,7 +275,6 @@ const statuses = [
   "conflict",
 ] as const satisfies readonly Status[];
 
-/** One changeset: who, when, its rows and SQL, and the admin's decision. */
 function Changeset({
   changeset: c,
   approve,

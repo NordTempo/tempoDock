@@ -94,7 +94,6 @@ export function TokensPage() {
         </section>
 
         {!created && (
-          // Folded: the tokens are the page; this is a how-to.
           <details className="group max-w-[760px]">
             <summary className="flex w-fit cursor-pointer items-center gap-1.5 font-semibold">
               <span aria-hidden className="text-mut group-open:rotate-90">
@@ -112,13 +111,6 @@ export function TokensPage() {
   );
 }
 
-/**
- * What `dock mcp` prints: the MCP endpoint and how Claude Code or another
- * MCP client reaches it with a token. Without `secret` the token is
- * ${DOCK_TOKEN}, which Claude Code expands, so the config can be
- * committed; with it (a token just created) it can be written in, like
- * `dock mcp --show-token`.
- */
 function McpConfig({ secret }: { secret?: string }) {
   const [name, setName] = useState("dock");
   const [inline, setInline] = useState(false);
@@ -141,7 +133,6 @@ function McpConfig({ secret }: { secret?: string }) {
     null,
     2,
   );
-  // Wrapped, not scrolled: a command clipped at the edge reads as whole.
   const block = (label: string, text: string) => (
     <div className="flex flex-col gap-1">
       <span className="flex items-center gap-2 text-xs text-mut">
@@ -218,7 +209,6 @@ const expiries = [
   { days: -1, label: "in … days" },
 ];
 
-/** The new token form, opened from the bar's Create token. */
 function CreateToken({
   onCreated,
   onCancel,
@@ -241,7 +231,6 @@ function CreateToken({
   const [project, setProject] = useState("");
   const [environment, setEnvironment] = useState("");
   const [days, setDays] = useState(90);
-  // Any number of days when "in … days" is picked (days -1).
   const [customDays, setCustomDays] = useState("14");
   const expires = days < 0 ? Math.max(0, Math.floor(Number(customDays))) : days;
   const nameError = v.required(!name.trim(), "Name the token, like agent-ci.");
@@ -263,7 +252,6 @@ function CreateToken({
     .join(" ");
 
   return (
-    // The standard create dialog, like New project and New service.
     <Dialog title="Create token" onClose={onCancel} wide>
       <form
         ref={v.form}

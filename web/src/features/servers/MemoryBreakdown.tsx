@@ -5,7 +5,6 @@ import { Panel } from "../../ui/kit";
 
 type Group = MemoryPart["group"];
 
-/** The groups in the order the bar, legend and table show them. */
 const groups: { group: Group; label: string; dot: string; title?: string }[] = [
   {
     group: "apps",

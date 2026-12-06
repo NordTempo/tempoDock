@@ -53,7 +53,6 @@ export default function MovePanel({
   );
 }
 
-/** Why a server can't take the environment, or "" when it can. */
 function unfit(s: Server, kind: EnvironmentKind) {
   if (s.status !== "online") return s.status;
   const accepts =
@@ -61,7 +60,6 @@ function unfit(s: Server, kind: EnvironmentKind) {
   return accepts ? "" : `no ${kindLabel[kind]}`;
 }
 
-/** The current server, a choice of the others and Move, behind a confirm. */
 function ServerRow({
   env,
   server,
@@ -169,7 +167,6 @@ const steps: Exclude<MoveStep, "done">[] = [
   "cleanup",
 ];
 
-/** A step's colour: done, current (or where it failed), or still to come. */
 function stepTone(move: EnvironmentMove, i: number) {
   const at = move.step === "done" ? steps.length : steps.indexOf(move.step);
   if (i < at || move.status === "succeeded") return "text-ok";
@@ -177,7 +174,6 @@ function stepTone(move: EnvironmentMove, i: number) {
   return move.status === "failed" ? "text-fail" : "text-prog";
 }
 
-/** How long requests were held, without a counter that repaints. */
 function held(move: EnvironmentMove) {
   const from = move.downtime_from;
   if (!from) return moveRunning(move) ? "not held yet" : "never held";
@@ -192,7 +188,6 @@ const serviceTone: Record<string, string> = {
   failed: "text-fail",
 };
 
-/** The move's steps, downtime, services, error and notes. */
 function MoveProgress({ move }: { move: EnvironmentMove }) {
   const running = moveRunning(move);
   const services = move.services ?? [];
@@ -212,7 +207,6 @@ function MoveProgress({ move }: { move: EnvironmentMove }) {
           {running ? "Moving" : "Last move"}
         </span>
         <span>
-          {/* Only operators see the servers. */}
           {move.to ? (
             <>
               {verb} <span className="font-mono">{move.from}</span> →{" "}

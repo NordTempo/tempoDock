@@ -251,7 +251,6 @@ export function Load({
           if (!picked) return;
           onName?.(picked.name);
           onText(await picked.text());
-          // Picking the same file again (after an edit) loads it again.
           el.value = "";
         }}
       />

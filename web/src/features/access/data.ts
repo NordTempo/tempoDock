@@ -25,7 +25,6 @@ const keys = {
   customRoles: ["access", "custom-roles"] as const,
   access: (who: string) => ["access", "effective", who] as const,
 };
-/** Every query a change to groups or grants can make stale. */
 const touched = () => [["access"], ["org", "members"], ["session"], ["audit"]];
 
 export const accessQueries = {
@@ -49,7 +48,7 @@ export const accessQueries = {
     queryOptions({
       queryKey: keys.roles,
       queryFn: () => list(api.GET("/api/v1/roles")),
-      staleTime: Number.POSITIVE_INFINITY, // built in: they change with Dock
+      staleTime: Number.POSITIVE_INFINITY,
     }),
   /** The org's own roles. */
   customRoles: () =>

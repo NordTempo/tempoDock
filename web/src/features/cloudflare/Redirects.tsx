@@ -20,13 +20,9 @@ import {
 } from "./data";
 
 // The Cloudflare page's Redirects tab (ADR 0068, mock C): the level's
-// redirects, hostnames in its own zones that Cloudflare sends to a URL.
-// A filter and a zone pick narrow the list; Add redirect and Edit open
-// RedirectDialog.
 
 const RedirectDialog = lazy(() => import("./RedirectDialog"));
 
-/** Rows shown at once; the filter narrows a longer list. */
 const shownMax = 200;
 
 const states: Record<Redirect["status"], State> = {
@@ -52,7 +48,6 @@ export default function Redirects({
 }) {
   const redirects = useRedirects(scope);
   const connections = useCloudflare(scope);
-  // A zone on several of the level's connections is listed once.
   const zones = [...new Set(connections.flatMap((c) => c.zones ?? []))].sort();
   const [filter, setFilter] = useState("");
   const [zone, setZone] = useState("");
@@ -156,7 +151,6 @@ export default function Redirects({
   );
 }
 
-/** One redirect: where it goes, how far Dock is, Edit, Retry and Remove. */
 function Row({
   scope,
   redirect: r,

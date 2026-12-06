@@ -34,11 +34,9 @@ export default function HelpPanel({ pick }: { pick: HelpState["pick"] }) {
   const panel = useRef<HTMLElement>(null);
   const operator = useSeesPlatform();
 
-  // Focus moves into the panel and back to where it was when it closes.
   useRestoreFocus();
   useMountEffect(() => panel.current?.focus());
 
-  // Esc closes, unless a dialog takes it or it cancels a field on the page.
   useKeydown((event) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (document.querySelector("dialog:modal")) return;
@@ -52,7 +50,6 @@ export default function HelpPanel({ pick }: { pick: HelpState["pick"] }) {
     setBrowsing(false);
     openHelp(id);
   };
-  // A row's link moved the page: keep the topic it was read in.
   const keep = () => openHelp(shown);
 
   const matches = matchTopics(query, operator);
@@ -82,7 +79,6 @@ export default function HelpPanel({ pick }: { pick: HelpState["pick"] }) {
           aria-label="Search help"
           className="min-h-[28px] min-w-0 flex-1 rounded-ctl border border-edge px-2.5 placeholder:text-faint"
         />
-        {/* The visible text is the name ("Close esc"), as WCAG 2.5.3 asks. */}
         <button
           type="button"
           className="flex items-center gap-1.5 text-xs text-mut hover:text-fg"
@@ -147,7 +143,6 @@ export default function HelpPanel({ pick }: { pick: HelpState["pick"] }) {
   );
 }
 
-/** Search results: each topic with the rows that matched. */
 function Results({
   query,
   matches,
@@ -204,7 +199,6 @@ function Results({
   );
 }
 
-/** The topic's own page, for linking and reading at full width; the panel closes. */
 function OpenAsPage({ topic }: { topic: TopicId }) {
   const org = useOrg();
   if (!org) return null;
@@ -220,11 +214,6 @@ function OpenAsPage({ topic }: { topic: TopicId }) {
   );
 }
 
-/**
- * This page's keys (the shortcuts mounted pages label), the G sequences
- * that switch tabs, and the keys that work everywhere: what the ? window
- * showed before help took ?.
- */
 function PageKeys() {
   const legend = useLegend();
   const page = legend.filter((s) => !s.key.startsWith("g "));
@@ -242,7 +231,6 @@ function PageKeys() {
   );
 }
 
-/** A titled list of keys; "g o" reads as G then O. */
 function Keys({ title, items }: { title: string; items: LegendItem[] }) {
   return (
     <div className="flex flex-col gap-1">

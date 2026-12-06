@@ -7,7 +7,6 @@ import { useOrg } from "../../shell/location";
 import { Act, ErrorText, SectionHead } from "../../ui/kit";
 import { ReleasesTable } from "./ReleasesTable";
 
-/** The most releases the API returns at once (`dock release list -n`). */
 const MAX = 100;
 
 /**
@@ -31,7 +30,6 @@ export function ReleaseHistory({
   const all = useQuery({ ...queries.releases(ref, MAX), enabled: shown > 20 });
   const releases = (all.data ?? newest).slice(0, shown);
   const more = shown < newest.length || (!all.data && newest.length === 20);
-  // The Overview's status already says "Not deployed yet."
   if (short && newest.length === 0) return null;
   return (
     <section aria-labelledby="releases">
@@ -39,8 +37,6 @@ export function ReleaseHistory({
         id="releases"
         aside={newest[0] && `${newest[0].number} in all`}
         right={
-          // On the Overview the full list is History's: the way there
-          // sits on the heading, where the eye looks for "all".
           short && (
             <Link
               to="/$org/$project/$environment/$service/history"

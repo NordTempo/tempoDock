@@ -24,7 +24,6 @@ export default function CreateDialog({
         </Dialog>
       );
     case "project":
-      // Its own dialog: From Compose widens it.
       return <NewProject onClose={onClose} />;
     case "environment":
       return (
@@ -40,7 +39,6 @@ export default function CreateDialog({
         </Dialog>
       );
     case "service":
-      // Its own dialog: the title follows the environment picked in it.
       return (
         <NewService
           env={request.env}

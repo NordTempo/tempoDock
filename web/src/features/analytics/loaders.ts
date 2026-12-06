@@ -29,7 +29,6 @@ export type PickedRange = StatsRange | (typeof calendarRanges)[number];
 
 const presets: readonly PickedRange[] = [...statsRanges, ...calendarRanges];
 
-/** Whether s is a range the URL may keep. */
 const isPicked = (s: unknown): s is PickedRange =>
   typeof s === "string" &&
   (presets.includes(s as PickedRange) || /^\d+\.\.(\d+)?$/.test(s));
@@ -142,7 +141,6 @@ export const analyticsSearch = (
   site: typeof s.site === "string" ? s.site : undefined,
   range: isPicked(s.range) ? s.range : undefined,
   cmp: compares.includes(s.cmp as CompareTo) ? (s.cmp as CompareTo) : undefined,
-  // One filter may come as a plain string (?f=country:is:NO), more as a list.
   f:
     Array.isArray(s.f) || typeof s.f === "string"
       ? [s.f]

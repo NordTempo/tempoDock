@@ -15,12 +15,7 @@ import {
 } from "./data";
 
 // The errors view (ADR 0062, mock B): error issues grouped by service, new
-// and regressed first, the full width. Open alerts are the Inbox's (ADR
-// 0076), so they aren't repeated here. On the org's Errors page the
-// header's path picker (ErrorsPicker) picks what the list shows; a
-// service's Errors tab is the same view fixed to it.
 
-/** Issues the view renders per service before "Show all". */
 const PER_SERVICE = 20;
 
 const stateChip: Record<ErrorIssue["state"], string> = {
@@ -78,7 +73,6 @@ type Group = {
   events: number;
 };
 
-/** Issues by service, the services with new or regressed issues first. */
 function groupByService(issues: ErrorIssue[]): Group[] {
   const groups = new Map<string, Group>();
   for (const i of [...issues].sort(byState)) {
@@ -216,7 +210,6 @@ export function ErrorsPicker({
   );
 }
 
-/** One segment of the picker: its choice as a button, the choices in a menu. */
 function Segment({
   label,
   text,
@@ -279,7 +272,6 @@ function Segment({
   );
 }
 
-/** One service's issues under its name. */
 function ServiceIssues({ group: g }: { group: Group }) {
   const org = useOrg();
   const [all, setAll] = useState(false);
@@ -310,7 +302,6 @@ function ServiceIssues({ group: g }: { group: Group }) {
           {g.environment}
         </span>
       </SectionHead>
-      {/* Column heads, on the rows' grid: what each number is. */}
       <div
         aria-hidden
         className="grid grid-cols-[84px_minmax(0,1fr)_auto_76px_96px] gap-x-3 border-t border-line pt-2 pb-1 text-xs text-mut"
@@ -335,7 +326,6 @@ function ServiceIssues({ group: g }: { group: Group }) {
   );
 }
 
-/** An issue's row; opening it shows its latest sample and releases. */
 function IssueRow({ issue: i }: { issue: ErrorIssue }) {
   const [open, setOpen] = useState(false);
   return (
@@ -380,7 +370,6 @@ function IssueRow({ issue: i }: { issue: ErrorIssue }) {
   );
 }
 
-/** Where an issue started: "since r48", "back in r48", or how long ago. */
 function releaseNote(i: ErrorIssue): string {
   if (i.state === "regressed" && i.last_release)
     return `back in r${i.last_release}`;
@@ -388,7 +377,6 @@ function releaseNote(i: ErrorIssue): string {
   return `${since(i.first_seen)} old`;
 }
 
-/** The last 24 hours, an hour a point; nothing moves once drawn. */
 function Spark({
   trend,
   state,
@@ -419,7 +407,6 @@ function Spark({
   );
 }
 
-/** An opened issue: its sample, where it started, and Resolve. */
 function IssueDetail({ issue: i }: { issue: ErrorIssue }) {
   const org = useOrg();
   const detail = useErrorIssue(i.id);

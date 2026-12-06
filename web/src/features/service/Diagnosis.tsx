@@ -18,7 +18,6 @@ import type { TextSettingKey } from "../settings/settings";
 export type Diagnosis = components["schemas"]["Diagnosis"];
 type Fix = components["schemas"]["DiagnosisFix"];
 
-/** A diagnosis never changes once captured. */
 const diagnosisQuery = (ref: ServiceRef, release: number, id: number) =>
   queryOptions({
     queryKey: [...keys.release(ref, release), "diagnosis", id],

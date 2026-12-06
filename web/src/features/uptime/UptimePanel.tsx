@@ -37,13 +37,7 @@ import {
 } from "./data";
 
 // A service's uptime checks (ADR 0055), in Settings' Health and uptime
-// section next to the health check they're easily confused with (ADR
-// 0099): one row per check with its state, last day's strip and
-// percentages, its Advanced settings (when it counts as down) under the
-// row, Add check, and the history: incidents, blips and probe problems. UptimeSummary is the
-// one line Metrics and the overview show; HealthOnServer is Dock's own
 // health check of the container (the view from inside, ADR 0059). Live
-// state comes from uptime events (data.ts).
 
 const intervals = [
   [30, "30s"],
@@ -53,7 +47,6 @@ const intervals = [
   [3600, "1h"],
 ] as const;
 
-/** An interval as the form offers it: "1m", else seconds. */
 const every = (seconds: number) =>
   intervals.find(([s]) => s === seconds)?.[1] ?? `${seconds}s`;
 
@@ -73,10 +66,6 @@ export const checkState = (state: UptimeCheck["state"]) =>
     label: stateWord[state],
   }) as const;
 
-/**
- * What changes a check in place: a service's (useUpdateUptimeCheck) or
- * an organization's outside check (features/status/data.ts).
- */
 type UptimeCheckPatch = components["schemas"]["UpdateUptimeCheckRequest"];
 
 type CheckEdit = {
@@ -99,9 +88,7 @@ export function UptimeChecks({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const { domains } = useService(ref);
   const checks = useSuspenseQuery(uptimeChecks(ref)).data;
   const [adding, setAdding] = useState(false);
-  // The check added here, marked in the list until the page changes.
   const [added, setAdded] = useState<number | null>(null);
-  // Verified domains that serve the service and have no check yet.
   const checked = new Set(checks.map((c) => new URL(c.url).hostname));
   const unchecked = domains.filter(
     (d) =>
@@ -284,7 +271,6 @@ export function CheckUrl({ url }: { url: string }) {
   );
 }
 
-/** A URL compared loosely: no trailing slash on the path, a lower-case host. */
 function sameUrl(a: string, b: string) {
   const norm = (raw: string) => {
     try {
@@ -304,7 +290,6 @@ function CheckRow({
 }: {
   serviceRef: ServiceRef;
   check: UptimeCheck;
-  /** Just added here: marked, and says when the first probe runs. */
   fresh: boolean;
 }) {
   const remove = useRemoveUptimeCheck(ref);
@@ -427,14 +412,10 @@ export function LastProbe({
     : `first probe within ${every(c.interval_seconds)}`;
 }
 
-/** The props of a check's in-place edits. */
 type EditProps = {
   check: Pick<UptimeCheck, "id" | "url" | "interval_seconds" | "expect_status">;
-  /** The edit's own mutation, so each cell has its own Saved. */
   useUpdate: () => CheckEdit;
-  /** The CLI's flags for where the check is: "-s web -e production". */
   target: string;
-  /** The shortest interval offered (outside checks: 60). */
   floor?: number;
 };
 
@@ -449,7 +430,6 @@ export function IntervalEdit({
   floor = 0,
 }: EditProps) {
   const update = useUpdate();
-  // An interval set from the CLI that the list doesn't offer stays choosable.
   const offered = intervals.filter(([s]) => s >= floor);
   const options: (readonly [number, string])[] = offered.some(
     ([s]) => s === c.interval_seconds,
@@ -550,7 +530,6 @@ export function StatusEdit({ check: c, useUpdate, target }: EditProps) {
   );
 }
 
-/** One click for the verified domains without a check. */
 function CheckDomains({
   serviceRef: ref,
   hosts,
@@ -642,20 +621,10 @@ export function HealthOnServer({
   );
 }
 
-/** A field's label above it, as in the invite form. */
 const fieldLabel = "flex flex-col gap-1";
 
-/**
- * One height for the add form's inputs, select and button, so labels and
- * bottoms line up (a native select is shorter than an input otherwise).
- */
 const control = "h-[34px]";
 
-/**
- * The add form. While the URL typed is one an existing check probes (any
- * status or interval), it says so before adding, and an exact repeat (same
- * URL, status and interval) can't be added. A new one gets a notice.
- */
 function AddCheck({
   serviceRef: ref,
   host,
@@ -683,15 +652,12 @@ function AddCheck({
   };
   const existing =
     req.url === "" ? [] : checks.filter((c) => sameUrl(c.url, req.url));
-  // The same URL, status, interval and down settings: nothing to add.
   const repeat = existing.some(
     (c) =>
       c.expect_status === req.expect_status &&
       c.interval_seconds === req.interval_seconds &&
       downFlags(down, downOf(c)).length === 0,
   );
-  // The check the warning offers to change instead of adding a second,
-  // and the down settings that would change on it.
   const first = existing[0];
   const downChange = first ? downFlags(down, downOf(first)) : [];
   const update = useUpdateUptimeCheck(ref);
@@ -714,13 +680,10 @@ function AddCheck({
         });
       }}
     >
-      {/* Labelled fields in a row, like the invite form: each says what
-          it is, the status one what it means. */}
       <span className="flex flex-wrap items-end gap-2.5">
         <label className={fieldLabel}>
           <span className="text-xs text-sec">URL</span>
           <input
-            // The form opens from Add check: the URL takes the focus.
             ref={focusOnMount}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
@@ -751,9 +714,6 @@ function AddCheck({
             ))}
           </select>
         </label>
-        {/* With a check of this URL already there, changing it is the
-            primary (blind reviewers made duplicates otherwise); a second
-            check stays possible. */}
         <Act
           primary={existing.length === 0}
           type="submit"

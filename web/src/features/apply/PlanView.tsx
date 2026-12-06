@@ -32,7 +32,6 @@ export function Plan({ plan, staged }: { plan: ApplyPlan; staged: boolean }) {
   );
 }
 
-/** The most rows one block shows; the CLI's --plan prints them all. */
 const maxRows = 200;
 
 /**
@@ -66,7 +65,6 @@ export function Rows({ title, rows }: { title: string; rows: PlanRow[] }) {
   );
 }
 
-/** old → new, a new value, or a removed one. */
 function Detail({ row }: { row: PlanRow }) {
   if (row.old !== undefined && row.new !== undefined) {
     return (

@@ -23,12 +23,7 @@ import { resolveRange } from "./ranges";
 import { SiteBar, SiteFacts, useChecklist } from "./SiteBar";
 
 // A site's page in the Analytics area (ADR 0059, layout C): its name and
-// project in the header bar with what it counts and the range, its views
-// down a side menu (the page's only left column), the filters they share
-// above the view. Settings is a view too, without the range.
-// The views read the site, range and filters from useSiteView.
 
-/** A site's views, down the side menu. */
 const views = [
   ["Overview", "/$org/analytics/$project/$site"],
   ["Globe", "/$org/analytics/$project/$site/globe"],
@@ -48,15 +43,11 @@ const views = [
 type SiteView = {
   project: string;
   site: Site;
-  /** The range as views query it; the URL may name a calendar range. */
   range: StatsRange;
-  /** What the overview is compared with, unless the range before. */
   cmp?: CompareTo;
   filters: Filter[];
-  /** May add and remove goals and funnels (deploy in its environment). */
   canEdit: boolean;
   onChange: (change: AnalyticsChange) => void;
-  /** Filters by a clicked value, keeping its label for the filter's chip. */
   onPick: (dimension: string, row: AnalyticsRow) => void;
 };
 
@@ -87,7 +78,6 @@ export function SitePage({
   }).data;
   const [labels, setLabels] = useState<Record<string, string>>({});
   const checklist = useChecklist(project, name);
-  // Settings has no range or filters: no bar above it.
   const onSettings = !!useMatch({
     from: "/_app/$org/analytics/$project/$site/settings",
     shouldThrow: false,
@@ -108,8 +98,6 @@ export function SitePage({
   const range = resolveRange(picked, site.created_at);
   const filters = (search.f ?? []).flatMap((f) => parseFilter(f) ?? []);
   const onChange = (change: AnalyticsChange) => {
-    // The view's own search (a vital, a funnel) stays.
-    // A range of its own is the link's; the named one picked stays.
     if (change.range && !change.range.includes(".."))
       siteRange.set(change.range);
     const { range, cmp, f } = applyChange(search, change);
@@ -141,7 +129,6 @@ export function SitePage({
       });
     },
   };
-  // Switching view keeps the range and filters.
   const kept = { range: search.range, cmp: search.cmp, f: search.f };
   return (
     <>

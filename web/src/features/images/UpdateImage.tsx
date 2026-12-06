@@ -5,10 +5,8 @@ import { Act, Confirm } from "../../ui/kit";
 import { useDeployImage } from "../service/FixAndDeploy";
 import type { ImageScan } from "./data";
 
-/** The base of a live image deployed by tag whose tag has a newer image. */
 type Moved = NonNullable<ImageScan["base"]> & { latest: string };
 
-/** A reference's tag, without its digest or Docker Hub's implied prefix. */
 const tagOf = (ref: string) =>
   ref.split("@")[0]?.replace(/^docker\.io\/(library\/)?/, "");
 

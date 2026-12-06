@@ -28,10 +28,8 @@ import type {
   DataPermission,
 } from "./types";
 
-// CodeMirror loads only when the SQL tab opens; Health when it does.
 const SqlView = lazy(() => import("./SqlView"));
 const HealthView = lazy(() => import("./HealthView"));
-// The key browser (Redis) loads only for key-value databases.
 const KeysView = lazy(() => import("./KeysView"));
 
 /** What the panel shows; the host route keeps it in the URL's search. */
@@ -73,10 +71,6 @@ const ranks: Record<DataLevel, number> = {
 export const atLeast = (level: DataLevel, wanted: DataLevel) =>
   ranks[level] >= ranks[wanted];
 
-/** What the caller may do, after "you can" in the panel's bar. */
-// What the caller may do, in plain words for the panel's header (the
-// database roles behind it are in Why).
-/** What a level allows, in the engine's words (Redis has keys, not rows). */
 function canText(level: DataLevel, engine: DataEngine) {
   const rows = `${engines[engine].nouns.row}s`;
   return {
@@ -131,17 +125,10 @@ export function DataPanel({
   const tabList = engine.tabs
     .filter((tab) => tab !== "changes" || showChanges)
     .map((tab) => ({ tab, label: engine.labels?.[tab] ?? tabLabels[tab] }));
-  // A tab the engine doesn't have (a link from another database) opens
-  // its first one.
   const tab = engine.tabs.includes(view.tab) ? view.tab : engine.tabs[0];
-  // Digits pick the nth tab.
   const tabs = tabList.map((t, i) => ({ ...t, key: String(i + 1) }));
-  // SQL the Health tab hands over ("Explain in SQL"); the editor opens
-  // with it once.
   const [sqlDraft, setSqlDraft] = useState<{ sql: string; n: number }>();
 
-  // Until the database is set up and readable the panel shows only its
-  // status, so no tab or edit keys are bound (or listed in the legend).
   useShortcuts(
     ready
       ? [
@@ -166,7 +153,6 @@ export function DataPanel({
   const shell = (children: ReactNode) => (
     <div className={`g flex flex-col ${className}`}>{children}</div>
   );
-  // Until it's ready the panel is a few lines, not a full-height box.
   const status = (children: ReactNode) => (
     <div className="g flex flex-col">{children}</div>
   );
@@ -183,8 +169,6 @@ export function DataPanel({
   const selected = tables.find((t) => tableName(t) === view.table) ?? tables[0];
   const selectedName = selected && tableName(selected);
   const production = access.confirm_commit;
-  // Edit mode applies to the Tables and Keys tabs; it survives a look
-  // elsewhere.
   const writing = editing && (tab === "tables" || tab === "keys");
   const openTable = (table: string) =>
     onView({ ...view, table, filters: [], order: undefined, where: undefined });
@@ -198,8 +182,6 @@ export function DataPanel({
               key={t.tab}
               type="button"
               aria-pressed={tab === t.tab}
-              // The digit is the key; shown on hover and in the ? help, not
-              // on the tab, where it read as a count.
               title={`${t.label} (${t.key})`}
               onClick={() => onView({ ...view, tab: t.tab })}
             >
@@ -344,11 +326,6 @@ export function DataPanel({
   );
 }
 
-/**
- * "why" after the caller's access: a popover under it with the steps that
- * decided that access, and the panel's roles. Esc or a click outside
- * closes it.
- */
 function WhyLink({ info }: { info: DataInfo }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
@@ -394,10 +371,6 @@ function WhyLink({ info }: { info: DataInfo }) {
   );
 }
 
-/**
- * Who set up the panel's roles and when, and for those who manage the
- * database, setting them up again with new passwords (`dock db setup`).
- */
 function SetupLine({ info }: { info: DataInfo }) {
   const { roles } = useDataSource();
   const setup = useDataSetup();
@@ -442,7 +415,6 @@ function Limited({
   );
 }
 
-/** "mysql 8.4.13", or the version alone when it names the server ("Redis 8.10.2", "MariaDB 11.4.5"). */
 function engineLabel(engine: string, version = "") {
   return /^\d/.test(version) || !version
     ? `${engine} ${version}`.trim()

@@ -4,8 +4,6 @@ import { Act, ErrorText } from "../../ui/kit";
 import { useRoles } from "./data";
 
 // What agents may use (ADR 0080, phase 6), as a matrix: a person's agent
-// setting on their account page, the organization's agent rules in its
-// settings.
 
 type Setting = components["schemas"]["AgentSetting"];
 const kinds = ["production", "other", "previews"] as const;

@@ -61,7 +61,6 @@ export function BackupSettingsPage() {
         }
       />
       <Page>
-        {/* Where backups go, in the body: no subtitle beside the title. */}
         <p>
           {busy ? (
             <>Moving backups to {settings.move?.to}.</>
@@ -149,7 +148,6 @@ const runState = {
   failed: { tone: "fail", glyph: "✕", label: "failed" },
 } as const;
 
-/** The latest control plane backup and when the next one runs. */
 function ControlPlane({ settings }: { settings: BackupSettings }) {
   const { latest, next_at } = settings.control_plane;
   return (
@@ -215,11 +213,6 @@ function ControlPlane({ settings }: { settings: BackupSettings }) {
   );
 }
 
-/**
- * Retention and the hour, by the app's save model: the hour saves on
- * change and says Saved beside it; the counts are a form with Save
- * (Enter saves, Esc puts them back). Only changed fields are sent.
- */
 function Settings({ settings }: { settings: BackupSettings }) {
   const configure = useConfigureBackups();
   const hourSave = useConfigureBackups();
@@ -239,7 +232,6 @@ function Settings({ settings }: { settings: BackupSettings }) {
     }),
   };
   const dirty = Object.keys(changes).length > 0;
-  // The first configure answers with the repository's password.
   const keepPassword = (s: { password?: string }) => {
     if (s.password) setPassword(s.password);
   };
@@ -248,7 +240,6 @@ function Settings({ settings }: { settings: BackupSettings }) {
     setKeep(saved);
   };
 
-  // Lowering a count deletes backups at the next run: it asks first.
   const lowered = [
     keep.daily < settings.keep_daily && `${keep.daily} daily`,
     keep.weekly < settings.keep_weekly && `${keep.weekly} weekly`,
@@ -338,7 +329,6 @@ function Settings({ settings }: { settings: BackupSettings }) {
             {count("Keep weekly", "weekly", 520)}
             {count("Keep monthly", "monthly", 240)}
           </div>
-          {/* Save is always in view; it works once a count changed. */}
           <div className="flex flex-wrap items-center gap-2.5">
             <Act
               primary={dirty}
@@ -388,7 +378,6 @@ function Settings({ settings }: { settings: BackupSettings }) {
   );
 }
 
-/** Reveals the repository password, which reading the backups needs. */
 function Password() {
   const reveal = useRevealBackupPassword();
   return (

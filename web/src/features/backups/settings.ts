@@ -7,9 +7,7 @@ import { api, body } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useAction } from "../../data/action";
 
-// The install's backup settings and the control plane's own backup
 // (ADR 0019, ADR 0021), for the console's Backups page. backup.* audit
-// events without a project refetch them (data/live.ts); nothing polls.
 
 type Schemas = components["schemas"];
 export type BackupSettings = Schemas["BackupSettings"];

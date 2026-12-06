@@ -5,25 +5,15 @@ import { closeHelp, helpOpen, subscribeHelp } from "../help/open";
 import { queueQuery } from "./data";
 import { queueCount } from "./queue";
 
-/**
- * The deploy queue's panel (Saile's pick B, 2026-11-27): a count in the
- * org's top bar (and a row in the console's sidebar) that opens a column
- * at the right edge, where Help opens, listing what each builder builds
- * and what waits. One of the two shows at a time. The state lives outside
- * React, as help's does, so the bar, the palette and the console open it
- * without a provider.
- */
 let open = false;
 const listeners = new Set<() => void>();
 
 function set(next: boolean) {
   open = next;
-  // Wide windows make room for the panel instead of covering the page.
   document.documentElement.classList.toggle("queue-open", next);
   for (const listener of listeners) listener();
 }
 
-// Help opening closes the queue: one column at a time.
 subscribeHelp(() => {
   if (open && helpOpen()) set(false);
 });
@@ -44,7 +34,6 @@ export const closeQueue = () => set(false);
 /** Whether the queue's panel is open. */
 export const useQueueOpen = () => useSyncExternalStore(subscribe, () => open);
 
-// The panel loads on the first open, not with the shell.
 const QueuePanel = lazy(() => import("./QueuePanel"));
 
 /**

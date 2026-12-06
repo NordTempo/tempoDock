@@ -3,18 +3,14 @@ import { clock, day } from "../../ui/format";
 import { type Bar, niceMax } from "./series";
 
 type Props = {
-  /** What is counted, also the accessible name: "Requests". */
   title: string;
-  /** What one bar covers, after the title: "per 10 minutes". */
   per: string;
   bars: Bar[];
-  /** The time span shown (ms) and one bar's width. */
   from: number;
   to: number;
   bucketMs: number;
 };
 
-// The plot's own coordinates; the SVG stretches to its box.
 const W = 1000;
 const H = 100;
 
@@ -42,14 +38,12 @@ export const BarChart = memo(function BarChart({
   );
   const xOf = (t: number) => ((t - from) / span) * W;
   const yOf = (v: number) => H - (Math.min(v, top) / top) * H;
-  // A 2px gap between bars at typical widths, never wider than the bar.
   const width = (bucketMs / span) * W;
   const gap = Math.min(width / 2, 2);
 
   const [active, setActive] = useState<number | null>(null);
   const bar = active === null ? undefined : bars[active];
   const reading = bar ?? bars.at(-1);
-  // Days on the axis past a day (from is aligned down by up to a bar).
   const days = span > 86_400_000 + bucketMs;
   const time = (t: number) => {
     const iso = new Date(t).toISOString();
@@ -80,7 +74,6 @@ export const BarChart = memo(function BarChart({
         <figcaption className="font-medium">
           {title} {per}
         </figcaption>
-        {/* The plot and its time axis, 104px and 16px. */}
         <p className="grid h-[120px] place-items-center text-xs text-mut">
           No requests through Dock's proxy yet. Counts arrive every minute;
           visitors come from the browser instead.
@@ -110,7 +103,6 @@ export const BarChart = memo(function BarChart({
           </span>
           <span className="absolute right-0 bottom-0 translate-y-1/2">0</span>
         </div>
-        {/* Arrow keys step through the bars like a slider over time. */}
         <div
           tabIndex={0}
           role="slider"

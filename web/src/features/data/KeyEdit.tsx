@@ -139,7 +139,6 @@ export function EditCell({
   const [text, setText] = useState(value);
   return (
     <input
-      // Opened by a click on the value, so it takes the focus.
       ref={focusOnMount}
       className="g-field w-full font-mono"
       aria-label="New value"

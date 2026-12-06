@@ -18,7 +18,6 @@ const listeners = new Set<() => void>();
 
 function set(next: HelpState) {
   state = next;
-  // Wide windows make room for the panel instead of covering the page.
   document.documentElement.classList.toggle("help-open", next.open);
   for (const listener of listeners) listener();
 }
@@ -45,7 +44,6 @@ export const useHelpOpen = () =>
 /** Whether the help panel is open now, outside React. */
 export const helpOpen = () => state.open;
 
-// The panel and every topic load on the first ?, not with the shell.
 const HelpPanel = lazy(() => import("./HelpPanel"));
 
 /**

@@ -13,7 +13,6 @@ import {
 
 type Group = DiskPart["group"];
 
-/** The groups in the order the bar, legend and table show them. */
 const groups: { group: Group; label: string; dot: string }[] = [
   { group: "apps", label: "App data", dot: "bg-disk-apps" },
   { group: "images", label: "Images kept", dot: "bg-disk-images" },
@@ -198,7 +197,6 @@ export function DiskBreakdown({ server }: { server: string }) {
   );
 }
 
-/** What each prune target is called and frees, and what it costs later. */
 const pruneTargets: Record<PruneTarget, { label: string; detail: string }> = {
   images: {
     label: "Images nothing needs",
@@ -228,12 +226,6 @@ const pruneTargets: Record<PruneTarget, { label: string; detail: string }> = {
   },
 };
 
-/**
- * What a server's prunes free, under its disk breakdown: the safe ones,
- * which Prune all runs (and Dock by itself on a full disk), then those
- * that each cost something later. Every row prunes on its own; each asks
- * once. `dock server prune [--only]`.
- */
 function PruneList({ server, disk }: { server: string; disk: ServerDisk }) {
   const prune = usePruneServer(server);
   const [confirming, setConfirming] = useState<string | null>(null);

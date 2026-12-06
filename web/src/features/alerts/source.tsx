@@ -2,20 +2,10 @@ import { Link } from "@tanstack/react-router";
 import { useOrg } from "../../shell/location";
 import type { Alert } from "./data";
 
-// Where an alert came from, for the rows that show it (the project's
-// problems, the console's alerts and overview): its message in plain
-// words, a link named for its destination, and its CLI command for a
-// copy control. Alerts carry `command` and `target` for these; alerts
-// raised before those fields existed have neither, and only for them is
-// the title and message parsed (`legacy` below).
-
-/** Raised before alerts had `command` and `target`: parse the text. */
 const legacy = (a: Alert) => a.command === undefined && !a.target;
 
-/** A backticked `dock …` command in a legacy message. */
 const command = /`(dock [^`]+)`/;
 
-/** The site a site alert points at. */
 function siteOf(a: Alert) {
   if (a.target?.site) return a.target.site;
   if (!legacy(a)) return undefined;
@@ -30,8 +20,6 @@ function siteOf(a: Alert) {
  * says where to decide it, which the row's link does instead.
  */
 export function alertText(a: Alert): { text: string; cli?: string } {
-  // An access request's says where to decide it (for channels: email,
-  // chat); the row's Review link does that here.
   const message = (a.message ?? "")
     .replace(
       /^Approve or reject it in Dock, (under Requests|in the Inbox)\.\s*/,
@@ -82,8 +70,6 @@ export function AlertLink({
     case "new_error":
     case "error_regressed":
     case "error_spike":
-      // An error issue from logs or traffic (no site): the service's
-      // Errors tab, where the issue is.
       if (!site && svc)
         return (
           <Link
@@ -94,8 +80,6 @@ export function AlertLink({
             Open errors
           </Link>
         );
-      // A site's browser errors: the Errors page, picked to its
-      // environment, where they are issues like the rest.
       if (!a.project || !site) break;
       return (
         <Link
@@ -142,7 +126,6 @@ export function AlertLink({
         </Link>
       );
     case "backup_failed": {
-      // The failed run's row (#backup-<id>), whose log says why.
       const run = a.target?.backup ? `backup-${a.target.backup}` : undefined;
       if (svc)
         return (
@@ -272,8 +255,6 @@ export function AlertLink({
             Open heartbeat
           </Link>
         );
-      // A channel alerts can't reach (alert_channel:<name>): where
-      // channels are set, the org's Settings or the console's Alerts.
       if (kind === "alert_channel")
         return a.platform ? (
           <Link to="/console/alerts" {...props}>
@@ -312,7 +293,6 @@ export function AlertLink({
   return null;
 }
 
-/** The console page of each kind of platform connection. */
 const connectionPages: Record<
   string,
   | "/console/cloudflare"

@@ -19,7 +19,6 @@ type Use = components["schemas"]["VariableUse"];
 const orgRef = "${{org.KEY}}";
 type Rollout = components["schemas"]["OrgVariableRollout"];
 
-/** "shop/production/web" or "blog/staging (shared)". */
 const useName = (u: Use) =>
   `${u.project}/${u.environment}${u.service ? `/${u.service}` : " (shared)"}`;
 
@@ -33,11 +32,8 @@ export function VariablesPage() {
   const [reveal, setReveal] = useState(false);
   const masked = useSuspenseQuery(orgQueries.variables(false)).data;
   // Values load beside the masked list, so a step-up (ADR 0057) or its
-  // refusal never blanks the page.
   const values = useRevealedQuery(orgQueries.variables(true), reveal && admin);
   const vars = (reveal && values.data) || masked;
-  // The variable changed last, until its users are redeployed or it's
-  // dismissed.
   const [changed, setChanged] = useState<string>();
   const changedVar = vars.find((v) => v.key === changed);
   const [adding, setAdding] = useState(false);
@@ -125,7 +121,6 @@ export function VariablesPage() {
   );
 }
 
-/** The banner after a change: who uses it, and redeploying them. */
 function Changed({
   name,
   uses,

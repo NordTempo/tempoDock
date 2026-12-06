@@ -62,7 +62,6 @@ export function fromDirectoryEntry(dir: FileSystemDirectoryEntry): Folder {
     async () => {
       const reader = d.createReader();
       const out: Entry[] = [];
-      // readEntries returns a batch at a time, then an empty one.
       for (;;) {
         const batch = await new Promise<FileSystemEntry[]>((resolve, reject) =>
           reader.readEntries(resolve, reject),
@@ -139,7 +138,6 @@ export function uploadSource(
 const isRelease = (v: unknown): v is Release =>
   typeof v === "object" && v !== null && "number" in v && "status" in v;
 
-/** The API's problem document as an ApiError, as api/client does. */
 function problem(status: number, body: unknown) {
   if (typeof body !== "object" || body === null) {
     return new ApiError(status, "", `Upload failed (HTTP ${status})`);

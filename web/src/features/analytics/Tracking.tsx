@@ -8,15 +8,8 @@ import { Act, CopyButton, ErrorText, StateText } from "../../ui/kit";
 import type { State } from "../../ui/status";
 import { type SiteTracking, siteTrackingQuery, useCheckSite } from "./data";
 
-// Whether a site's tracking script works (plan item 5, mock A): a chip in
-// the site bar and, when something is wrong, a checklist under it. The
-// state comes from the last event; a site that isn't active gets its
-// pages checked once when the page opens (check_due), and again with
-// Check again. The live stream flips it to active (data.ts).
-
 type Step = components["schemas"]["SiteCheckStep"];
 
-/** The first failing step of a check, with its hostname. */
 function firstProblem(t: SiteTracking): { host: string; step: Step } | null {
   for (const h of t.check?.hosts ?? []) {
     for (const step of h.steps ?? []) {
@@ -68,7 +61,6 @@ export function trackingState(t: SiteTracking, checking: boolean): State {
   }
 }
 
-/** States that open the checklist by themselves. */
 const problems: SiteTracking["state"][] = [
   "stopped",
   "no_script",
@@ -89,7 +81,6 @@ type ChipProps = {
  */
 export function TrackingChip(props: ChipProps) {
   const t = useQuery(siteTrackingQuery(props.project, props.site)).data;
-  // Mounted once the state is known, so it asks for a check once per site.
   return t ? <Chip key={props.site} {...props} tracking={t} /> : null;
 }
 

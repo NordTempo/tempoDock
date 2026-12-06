@@ -29,8 +29,6 @@ export default function AddDomainDialog({
   const [mode, setMode] = useState<"own" | "cloudflare">("own");
   const [hostname, setHostname] = useState("");
   const [redirect, setRedirect] = useState("");
-  // The project's hostnames and this environment, from the overview the
-  // service's page is on.
   const { domains, environment } = useSuspenseQuery({
     ...queries.overview(ref.project),
     select: (o) => ({
@@ -42,10 +40,8 @@ export default function AddDomainDialog({
       )?.environment,
     }),
   }).data;
-  // Starts as the environment's name (defaultName); what is typed stays.
   const [name, setName] = useState(() => defaultName(environment));
   const [zone, setZone] = useState("");
-  // Until one is chosen, the zone that fits the project (defaultZone).
   const picked =
     zone ||
     defaultZone(
@@ -53,14 +49,10 @@ export default function AddDomainDialog({
       ref,
       domains,
     );
-  // A full hostname typed into the name field keeps one zone.
   const sub = name
     .trim()
     .replace(/\.$/, "")
     .replace(new RegExp(`(^|\\.)${picked.replaceAll(".", "\\.")}$`), "");
-  // Without a connected zone there is nothing to choose: the dialog is
-  // just your own hostname, with no radio buttons or option box. Only
-  // classes change when zones arrive, so a field being typed in keeps focus.
   const canCloudflare = zones.length > 0;
   const fromCloudflare = canCloudflare && mode === "cloudflare";
   const host = fromCloudflare
@@ -70,10 +62,7 @@ export default function AddDomainDialog({
     : hostname.trim();
   const target = fromCloudflare ? "" : redirect.trim();
   const flags = `-s ${ref.service} -e ${ref.environment}`;
-  // A missing hostname marks its field on submit (the one validation pattern).
   const v = useValidation();
-  // A hostname the project already has is said as typed; the server
-  // answers for the ones outside it.
   const hostError =
     takenBy(host, domains) ?? v.required(!host, "Enter a hostname.");
   const option = (on: boolean) =>

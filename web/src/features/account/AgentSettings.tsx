@@ -9,19 +9,11 @@ import { useOwnTokens } from "../tokens/data";
 import { liveAgents } from "./agents";
 
 // Your agents (ADR 0080, phase 6): what your `dock login` tokens may use
-// of your access in this organization, per area role and environment
-// kind, and where they ask you first. All your agents at once, or one
-// narrowed further. An agent can tighten this itself; loosening is here.
 
 type Setting = components["schemas"]["AgentSetting"];
 
 const settingsKey = (agent: number) => ["access", "agent-settings", agent];
 
-/**
- * The setting matrix for all agents (0) or one. Not a suspense query: a
- * failure (an agent revoked meanwhile answers 404) is this panel's to
- * show, where a thrown one becomes the route's and replaces the page.
- */
 function useAgentSettings(agent: number) {
   return useQuery({
     queryKey: settingsKey(agent),
@@ -37,7 +29,6 @@ function useAgentSettings(agent: number) {
 export function AgentSettings() {
   const agents = liveAgents(useOwnTokens());
   const [picked, setAgent] = useState(0);
-  // An agent revoked while picked is no longer one: back to all of them.
   const agent = agents.some((t) => t.id === picked) ? picked : 0;
   return (
     <div className="flex flex-col gap-3">
@@ -66,7 +57,6 @@ export function AgentSettings() {
   );
 }
 
-/** The caller's setting for all their agents (0) or one, editable. */
 function Matrix({ agent }: { agent: number }) {
   const { data: saved, error, refetch } = useAgentSettings(agent);
   const save = useAction(

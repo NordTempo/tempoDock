@@ -54,7 +54,6 @@ export function usePlanDrain() {
   );
 }
 
-/** Sets the drain an action answered with, unless an event was newer. */
 function useSetDrain() {
   const queryClient = useQueryClient();
   return (d: ServerDrain) => {

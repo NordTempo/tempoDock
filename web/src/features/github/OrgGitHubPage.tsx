@@ -77,7 +77,6 @@ export function OrgGitHubPage() {
   );
 }
 
-/** An App's row, then a row per installation (or a line saying none). */
 function AppRows({ app: a, admin }: { app: GitHubAppStatus; admin: boolean }) {
   const install = useInstall();
   const remove = useRemoveApp();
@@ -173,10 +172,6 @@ function AppRows({ app: a, admin }: { app: GitHubAppStatus; admin: boolean }) {
   );
 }
 
-/**
- * An installation of an App. owner is set for the org's own App: an
- * installation on another account counts for nothing.
- */
 function InstallationRow({
   installation: i,
   owner,
@@ -247,10 +242,6 @@ function InstallationRow({
   );
 }
 
-/**
- * Creates the org's own App, private, under a GitHub organization: Dock's
- * page posts its manifest to GitHub.
- */
 function CreateForm({ onCancel }: { onCancel: () => void }) {
   const create = useCreateApp(false);
   const [owner, setOwner] = useState("");

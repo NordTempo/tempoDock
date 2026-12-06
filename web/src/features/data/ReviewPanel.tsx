@@ -113,7 +113,6 @@ export function KeyChangeList({
   return (
     <ul className="flex flex-col gap-2">
       {changes.map((c, i) => (
-        // A key can change twice; the place tells the changes apart.
         <li
           key={`${i}:${c.key}:${c.op}`}
           className="overflow-hidden rounded-lg border border-(--g-line)"
@@ -263,21 +262,16 @@ export function ReviewPanel({
   const [committing, setCommitting] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [message, setMessage] = useState(initialMessage);
-  // A writer may still leave the changeset for an admin (--propose).
   const [proposeOnly, setProposeOnly] = useState(false);
   const proposing = propose || proposeOnly;
-  // A proposal writes nothing: its approver confirms instead.
   const confirming = confirmCommit && !proposeOnly;
   const count = (body.changes?.length ?? 0) + (body.key_changes?.length ?? 0);
-  // Redis' changes run as commands, not SQL.
   const keyed = !!body.key_changes?.length;
 
-  // The exact SQL, from a dry run of the same changes.
   const sql = useQuery({
     queryKey: [...source.key, "changeset-sql", body],
     queryFn: () => actions.renderSql(body),
     retry: false,
-    // The draft's preview leaves with the panel.
     gcTime: 0,
   });
 

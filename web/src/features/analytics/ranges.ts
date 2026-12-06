@@ -1,9 +1,5 @@
 import type { CustomRange, PickedRange, StatsRange } from "./loaders";
 
-// Ranges for the date picker: what the URL keeps (PickedRange) resolves
-// to what views query (StatsRange), calendar ranges in the browser's own
-// time zone, and those to the API's range or from and to.
-
 const DAY = 86_400_000;
 
 /** Midnight starting t's day, in the browser's time zone. */
@@ -48,7 +44,6 @@ export function resolveRange(r: PickedRange, created: string): StatsRange {
     case "year":
       return custom(new Date(y, 0, 1).getTime());
     case "all":
-      // A site not found yet: its last year.
       return created ? custom(dayStart(Date.parse(created))) : "12m";
     default:
       return r;

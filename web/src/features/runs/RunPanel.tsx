@@ -92,18 +92,12 @@ const volumeModes: [RunVolumes, string][] = [
   ["write", "write"],
 ];
 
-/** A word outside this set makes the CLI hint quote the command. */
 const shellSafe = /^[\w@%+=:,./-]+$/;
 
 /** The command as one shell word, as `dock run --` sends it. */
 export const quote = (command: string) =>
   shellSafe.test(command) ? command : `'${command.replaceAll("'", `'\\''`)}'`;
 
-/**
- * The command box: Enter runs it. Stateful services that aren't database
- * templates pick how their volumes mount; read-only unless asked. Write
- * takes a snapshot of them first unless that is turned off.
- */
 function RunForm({
   serviceRef: ref,
   onStarted,
@@ -112,7 +106,6 @@ function RunForm({
   onStarted: (id: number) => void;
 }) {
   const { service } = useService(ref);
-  // A database's volume is never mounted; it is reached over the network.
   const applied = useVolumes(ref).some((v) => !v.pending);
   const mounts = applied && !service.template;
   const denied = useWhyNot("deploy", ref);
@@ -180,8 +173,6 @@ function RunForm({
         </Act>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        {/* Form values are selects; underlined segments are for views
-            and ranges. */}
         {mounts && (
           <label className="flex items-center gap-1.5">
             <span className="text-faint">Volumes</span>
@@ -258,7 +249,6 @@ export const took = (r: CommandRun) =>
     ? elapsed(Date.parse(r.finished_at) - Date.parse(r.started_at))
     : "";
 
-/** The latest runs, newest first; a row's command opens it. */
 function History({
   serviceRef: ref,
   runs,
@@ -334,10 +324,6 @@ function History({
   );
 }
 
-/**
- * An opened run: where it ran, its error, and its output's tail, read
- * once it has ended (finished runs never change). Output takes deploy.
- */
 function RunDetail({
   serviceRef: ref,
   run: r,
@@ -391,7 +377,6 @@ function RunDetail({
   );
 }
 
-/** A ref callback: scrolled to its end when it appears. */
 const scrollToEnd = (el: HTMLElement | null) => {
   if (el) el.scrollTop = el.scrollHeight;
 };

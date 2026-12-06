@@ -112,7 +112,6 @@ export function StatusPagesPage() {
   );
 }
 
-/** Makes a page: its name (unique in the organization) and title. */
 function NewPage({ onClose }: { onClose: () => void }) {
   const create = useCreateStatusPage();
   const navigate = useNavigate();

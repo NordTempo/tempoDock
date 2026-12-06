@@ -58,7 +58,6 @@ const roles: Scope[] = ["read", "deploy", "admin"];
 export function MembersPage() {
   const org = useOrgName();
   if (!useIsAdmin()) {
-    // Non-admins can't list members, so the admins can't be named.
     return (
       <>
         <OrgSettingsBar />
@@ -85,7 +84,6 @@ function Members() {
   const groups = useGroups();
   // Under enforce groups decide; a role is only their summary (ADR 0080).
   const enforce = me?.access_model === "enforce";
-  // The person whose grants and effective access show beside the table.
   const [person, setPerson] = useState<string>();
   const groupsOf = (id: number) =>
     groups
@@ -124,9 +122,6 @@ function Members() {
         }
       />
       <Page>
-        {/* The roles sit beside the table when the page itself is wide
-            (inside the settings column, the window's width says little),
-            under it otherwise, so the table's last columns never clip. */}
         <div className="@container">
           <div className="grid items-start gap-8 @min-[1240px]:grid-cols-[minmax(0,1fr)_320px]">
             <div className="flex min-w-0 flex-col gap-5">
@@ -179,8 +174,6 @@ function Members() {
                       <th title="Whether they sign in with a second factor">
                         Two-factor
                       </th>
-                      {/* Access and Added are left out on a narrow page, so
-                          the row's actions stay in view. */}
                       <th className="@max-[900px]:hidden">Access</th>
                       <th className="@max-[900px]:hidden">Added</th>
                       <th />
@@ -251,7 +244,6 @@ const cliLines = (enforce: boolean) =>
         "dock org member remove <email>",
       ];
 
-/** What each role can do, beside the members table. */
 function Roles() {
   return (
     <aside
@@ -276,11 +268,6 @@ function Roles() {
   );
 }
 
-/**
- * Invites someone by email with a role; opened from the bar's button. No
- * role is picked for them: the admin chooses one, each with what it can do
- * beside it, so nobody gets the wrong access by default.
- */
 function InviteForm({
   onCreated,
   onCancel,
@@ -361,7 +348,6 @@ function InviteForm({
               aria-invalid={!!roleError}
             />
             <span className="w-16 font-medium">{r}</span>{" "}
-            {/* The space keeps "deploy also deploy…" two words when read. */}
             <span className="text-xs text-mut">{roleNote[r]}</span>
           </label>
         ))}
@@ -380,8 +366,6 @@ function InviteForm({
           primary
           type="submit"
           cli={`dock org invite ${typed || "<email>"} --role ${role ?? "<role>"}`}
-          // No role is preselected (a wrong default invites with the wrong
-          // access), so the link waits for one, saying so.
           disabled={create.isPending || !role}
         >
           Create invite link
@@ -400,7 +384,6 @@ function InviteForm({
   );
 }
 
-/** The role picker; `label` names it where no visible label does. */
 function RoleSelect({
   id,
   value,
@@ -431,7 +414,6 @@ function RoleSelect({
   );
 }
 
-/** A member's live sessions and usable tokens, "2 sessions, 1 token". */
 const signedIn = (u: User) =>
   [
     u.sessions > 0 && plural(u.sessions, "session"),
@@ -460,7 +442,6 @@ function MemberRow({
   /** Groups decide: no role to set, only groups (ADR 0080). */
   enforce: boolean;
   selected: boolean;
-  /** Shows their grants and effective access under the table. */
   onSelect: () => void;
 }) {
   const { id, email, name, role } = member;
@@ -485,12 +466,9 @@ function MemberRow({
       {!enforce && (
         <td className="py-1.5">
           {you ? (
-            // Your own role changes through another admin.
             <span className="px-[9px]">{role}</span>
           ) : (
             <>
-              {/* Its CLI line is under the table: a hint here would cover
-                  the next row. */}
               <RoleSelect
                 label={`Role of ${email}`}
                 value={role}
@@ -549,7 +527,6 @@ function MemberRow({
             )}
           </MoreMenu>
         )}
-        {/* The modal inherits the cell's alignment and nowrap. */}
         <div className="contents text-left whitespace-normal">
           {asking && (
             <Confirm
@@ -574,12 +551,6 @@ function MemberRow({
   );
 }
 
-/**
- * A member's groups as one field with a caret: the names, or "No group".
- * It opens a menu of the org's groups with a check on theirs; picking one
- * adds or takes them out (`dock group add|remove`). Looks like a field so
- * it reads as editable.
- */
 function GroupsField({
   email,
   groups,
@@ -635,7 +606,6 @@ function GroupsField({
   );
 }
 
-/** How an invite's latest mail went, after its state. */
 function MailNote({ mail }: { mail: Invite["mail"] }) {
   if (!mail) return null;
   if (mail.status === "failed")
@@ -654,11 +624,6 @@ function MailNote({ mail }: { mail: Invite["mail"] }) {
   );
 }
 
-/**
- * An open invite. Its "···" holds New link (revokes it and invites them
- * again, for a link that was lost: it is shown only once; `onLink` shows
- * the new one) and Revoke.
- */
 function InviteRow({
   invite,
   enforce,

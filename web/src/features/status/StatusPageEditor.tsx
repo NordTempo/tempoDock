@@ -60,7 +60,6 @@ export function StatusPageEditor({ slug }: { slug: string }) {
   const canPost = useSession()?.scope !== "read";
   const org = useOrg();
   const publish = useUpdateStatusPage(slug);
-  // The component being edited: its index, or "new".
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [opening, setOpening] = useState(false);
   const [scheduling, setScheduling] = useState(false);
@@ -75,7 +74,6 @@ export function StatusPageEditor({ slug }: { slug: string }) {
   const pageState = page.published
     ? statusState[page.status]
     : publishState(false);
-  // Opened by a name the page had before: move to its name now.
   if (page.slug !== slug)
     return (
       <Navigate
@@ -174,10 +172,6 @@ export function StatusPageEditor({ slug }: { slug: string }) {
   );
 }
 
-/**
- * The page's incidents: drafts waiting for someone first, as a strip
- * each, then the open ones and those resolved in the last 90 days.
- */
 function Incidents({ page }: { page: StatusPage }) {
   const org = useOrg();
   const drafts = page.incidents.filter((i) => i.state === "draft");
@@ -263,7 +257,6 @@ function Incidents({ page }: { page: StatusPage }) {
   );
 }
 
-/** The components table, with ordering and removal for admins. */
 function Components({
   page,
   admin,
@@ -402,7 +395,6 @@ function DayBar({ days }: { days: StatusComponent["days"] }) {
   );
 }
 
-/** A day's colour: what happened, worst first. */
 function dayColor(d: StatusComponent["days"][number]) {
   if (
     (d.down_minutes ?? 0) >= 5 ||
@@ -415,7 +407,6 @@ function dayColor(d: StatusComponent["days"][number]) {
   return d.uptime === undefined ? "bg-line" : "bg-ok";
 }
 
-/** A percentage the way the page shows it: 100% only when perfect. */
 const percent = (p: number | undefined) =>
   p === undefined
     ? "-"
@@ -423,10 +414,6 @@ const percent = (p: number | undefined) =>
       ? "100%"
       : `${Math.min(p, 99.99).toFixed(2)}%`;
 
-/**
- * The page's name and title, whether it shows percentages, and removing
- * it.
- */
 function Settings({ page, admin }: { page: StatusPage; admin: boolean }) {
   const update = useUpdateStatusPage(page.slug);
   const remove = useDeleteStatusPage(page.slug);
@@ -594,10 +581,6 @@ function Settings({ page, admin }: { page: StatusPage; admin: boolean }) {
   );
 }
 
-/**
- * Where the page's public updates are posted: Slack, Discord and signed
- * webhooks, with adding, testing and removing them. Admins only.
- */
 function Hooks({ page }: { page: StatusPage }) {
   const hooks = useQuery(statusQueries.hooks(page.slug));
   const test = useTestStatusHook(page.slug);
@@ -685,10 +668,8 @@ function Hooks({ page }: { page: StatusPage }) {
   );
 }
 
-/** When a hook last posted, in the viewer's time. */
 const when = (iso: string) => `${day(iso)} ${clock(iso)}`;
 
-/** Adds a hook; a webhook's generated secret is shown once. */
 function HookDialog({ slug, onClose }: { slug: string; onClose: () => void }) {
   const add = useAddStatusHook(slug);
   const [name, setName] = useState("");
@@ -774,10 +755,6 @@ function HookDialog({ slug, onClose }: { slug: string; onClose: () => void }) {
   );
 }
 
-/**
- * The page's custom hostname: set, change or remove it, the records it
- * waits for, and checking its TXT record.
- */
 function Hostname({ page, admin }: { page: StatusPage; admin: boolean }) {
   const update = useUpdateStatusPage(page.slug);
   const check = useCheckStatusHostname(page.slug);
@@ -890,7 +867,6 @@ function Hostname({ page, admin }: { page: StatusPage; admin: boolean }) {
   );
 }
 
-/** A URL to check outside Dock, staged in the component dialog. */
 type StagedCheck = { url: string; expect_status: string };
 
 /**
@@ -914,10 +890,7 @@ function ComponentDialog({
   const candidates = useQuery(statusQueries.sources());
   const outside = useQuery(statusQueries.outside());
   const [staged, setStaged] = useState<StagedCheck[]>([]);
-  // While staged checks are added and the component saved, the dialog
-  // neither changes nor closes: what is saved is what was submitted.
   const [busy, setBusy] = useState(false);
-  // Saving or removing: no second call starts until the first ends.
   const pending = busy || set.isPending;
   const close = () => {
     if (!busy) onClose();
@@ -942,8 +915,6 @@ function ComponentDialog({
     });
   const save = (next: StatusComponentInput[]) =>
     set.mutate(next, { onSuccess: onClose });
-  // Staged checks are added first, then the component names them; one
-  // added stays ticked (and unstaged) if saving the component fails.
   const submit = async (next: StatusComponentInput[], at: number) => {
     setBusy(true);
     try {
@@ -992,7 +963,6 @@ function ComponentDialog({
           const next = [...list];
           if (index === null) next.push(c);
           else next[index] = c;
-          // The error shows in the footer (addOutside or set's).
           submit(next, index ?? next.length - 1).catch(() => {});
         }}
       >
@@ -1113,12 +1083,6 @@ function ComponentDialog({
   );
 }
 
-/**
- * The component dialog's "Outside Dock" group: the organization's checks
- * of sites outside Dock, the URLs staged here (ticked, tagged new), and
- * "+ Check a URL", which opens a URL and expected status in place. Enter
- * there stages the URL; it never submits the dialog.
- */
 function OutsideSources({
   checks,
   staged,
@@ -1144,8 +1108,6 @@ function OutsideSources({
     setUrl("");
     setOpen(false);
   };
-  // Enter stages the URL instead of submitting the dialog; Esc closes
-  // the row, not the dialog.
   const keys = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -1204,7 +1166,6 @@ function OutsideSources({
         <div className="flex flex-col gap-1 py-1 pl-6">
           <span className="flex items-center gap-2">
             <input
-              // Opened by "+ Check a URL", so the URL takes the focus.
               ref={focusOnMount}
               aria-label="URL to check"
               className="field min-w-0 flex-1 py-[3px] font-mono text-sm"

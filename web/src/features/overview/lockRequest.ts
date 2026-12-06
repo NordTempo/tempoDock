@@ -1,10 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { EnvRef } from "../../data/types";
 
-// "Lock <env>" from the palette opens the environment's lock form on the
-// project page. Kept apart from the overview's components so the palette
-// (in the shell chunk) imports only this.
-
 let wanted: EnvRef | null = null;
 const listeners = new Set<() => void>();
 

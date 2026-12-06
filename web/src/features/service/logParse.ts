@@ -11,7 +11,6 @@ export type ParsedLog = {
 const levelKeys = new Set(["level", "lvl", "severity"]);
 const msgKeys = new Set(["msg", "message"]);
 
-// pino's and bunyan's numeric levels.
 const numbered = new Map(
   Object.entries({
     "10": "trace",
@@ -46,7 +45,6 @@ export function parseLog(text: string): ParsedLog {
   return { level, msg: msg ?? "", fields };
 }
 
-/** A JSON object's keys and values, nested values as JSON; null if not one. */
 function jsonPairs(text: string): ParsedLog["fields"] | null {
   let value: unknown;
   try {
@@ -65,11 +63,6 @@ function jsonPairs(text: string): ParsedLog["fields"] | null {
 
 const logfmtKey = /^[\w.@/-]+$/;
 
-/**
- * logfmt's pairs (key=value, key="quoted \"value\""), or null when any
- * word isn't one or there are fewer than two: "GET /api 200" and
- * "ready port=80" stay plain text.
- */
 function logfmtPairs(text: string): ParsedLog["fields"] | null {
   const pairs: ParsedLog["fields"] = [];
   let i = 0;

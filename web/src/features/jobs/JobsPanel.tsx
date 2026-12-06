@@ -31,9 +31,6 @@ import {
   useSetJobEnabled,
 } from "./data";
 
-/** Where the page's selection is: a job (and an opened run), or a new job. */
-// A job open under its row, the new-job editor, none picked yet (the
-// first job opens), or every job closed.
 type Selection = { job: string; run: number | null } | "new" | "closed" | null;
 
 /**
@@ -50,7 +47,6 @@ export function JobsPanel({
   jobs: Job[];
 }) {
   const [picked, setPicked] = useState<Selection>(null);
-  // The first job until one is picked; a removed job's selection falls back.
   const selection: Selection =
     picked === "new" ||
     picked === "closed" ||
@@ -128,16 +124,11 @@ export function JobsPanel({
   );
 }
 
-/** "15:00" today, "Nov 5 03:00" on another day, in the viewer's time (last runs). */
 const when = (iso: string) =>
   new Date(iso).toDateString() === new Date().toDateString()
     ? clock(iso)
     : `${day(iso)} ${clock(iso)}`;
 
-/**
- * When a job runs next: the API's time, or counted here from now when
- * that has passed (a scheduled run started since the list was read).
- */
 function nextOf(job: Job) {
   if (!job.enabled) return undefined;
   const now = Date.now();
@@ -147,13 +138,8 @@ function nextOf(job: Job) {
   return nextTimes(parsed.schedule, job.timezone, now, 1)[0]?.toISOString();
 }
 
-/** `-s web -e production`: which service a CLI hint acts on. */
 const target = (ref: ServiceRef) => `-s ${ref.service} -e ${ref.environment}`;
 
-/**
- * The jobs, by name; a name opens the job in place under its row
- * (`detail`), and again closes it.
- */
 function JobsTable({
   serviceRef: ref,
   jobs,
@@ -242,7 +228,6 @@ function JobsTable({
                       {last && (
                         <>
                           <StateText state={runStates[last.status]} />{" "}
-                          {/* How long ago, so no timezone to read; the time in its title. */}
                           <span
                             className="font-mono text-faint"
                             title={`${when(last.started_at)} in your time`}
@@ -256,8 +241,6 @@ function JobsTable({
                     <td>{j.source === "repo" ? "dock.toml" : "api"}</td>
                     <td className="text-right">
                       <span className="inline-flex gap-1.5">
-                        {/* One width for Disable and Enable, so Run now
-                          stays put from row to row. */}
                         <Act
                           small
                           className="min-w-[68px] justify-center"
@@ -309,7 +292,6 @@ function JobsTable({
   );
 }
 
-/** A job, open under its row: who set it, Remove, its editor and its history. */
 function JobDetail({
   serviceRef: ref,
   job,
@@ -327,7 +309,6 @@ function JobDetail({
   const cli = `dock job remove ${job.name} ${target(ref)}`;
   return (
     <section aria-label={`Job ${job.name}`} className="flex flex-col gap-3">
-      {/* The row above names the job. */}
       <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
         <span className="text-xs text-faint">
           {job.source === "repo"
@@ -355,7 +336,6 @@ function JobDetail({
           Remove <span className="font-mono">{job.name}</span> and its history?
         </Confirm>
       )}
-      {/* A change from elsewhere starts the form over from the new job. */}
       <Editor key={job.updated_at} serviceRef={ref} job={job} />
       <History
         serviceRef={ref}
@@ -368,7 +348,6 @@ function JobDetail({
   );
 }
 
-/** Every IANA timezone the browser knows, read once the editor opens. */
 let zones: string[] | undefined;
 const allZones = () => {
   zones ??= [
@@ -378,11 +357,9 @@ const allZones = () => {
   return zones;
 };
 
-/** The viewer's timezone, a new job's default. */
 const localZone = () =>
   Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
-/** Seconds as a Go duration for `--timeout`: "45m", "1h30m". */
 function duration(seconds: number) {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
@@ -390,11 +367,6 @@ function duration(seconds: number) {
   return `${h ? `${h}h` : ""}${m ? `${m}m` : ""}${s || seconds === 0 ? `${s}s` : ""}`;
 }
 
-/**
- * A time in a job's timezone, without the zone: "Nov 6 03:00", or with
- * `weekday` "Fri Nov 6 03:00". The jobs table and the editor's preview
- * both use it, with the zone named next to it.
- */
 function zoned(at: Date, tz: string, weekday = false) {
   const parts = new Intl.DateTimeFormat("en", {
     timeZone: knownZone(tz) ? tz : "UTC",
@@ -419,15 +391,9 @@ function zoned(at: Date, tz: string, weekday = false) {
 
 const DEFAULT_TIMEOUT = 3600;
 
-/** Runs at once that "run anyway" offers; overlap allow's default is 4. */
 const ALLOW_DEFAULT = 4;
 const CONCURRENCY = Array.from({ length: 15 }, (_, i) => i + 2);
 
-/**
- * The schedule editor: name (new jobs only), expression and timezone with
- * the schedule in words and its next three times, command, timeout,
- * overlap and how many runs at once it allows. A job from dock.toml shows read-only: it changes in the file.
- */
 function Editor({
   serviceRef: ref,
   job,
@@ -516,7 +482,6 @@ function Editor({
           timeout_seconds: timeout,
           overlap,
           concurrency,
-          // A replaced job keeps its on or off.
           ...(job && { enabled: job.enabled }),
         };
         set.mutate({ ref, name, req }, { onSuccess: () => onSaved?.(name) });
@@ -697,7 +662,6 @@ function Editor({
   );
 }
 
-/** What started a run: the schedule, or who ran it now. */
 function Trigger({ run }: { run: CommandRun }) {
   if (run.trigger === "schedule")
     return <span className="text-mut">schedule</span>;
@@ -709,7 +673,6 @@ function Trigger({ run }: { run: CommandRun }) {
   );
 }
 
-/** A job's latest runs, newest first; a row opens its output under it. */
 function History({
   serviceRef: ref,
   job,
@@ -789,11 +752,6 @@ function History({
   );
 }
 
-/**
- * An opened run: its error and its output's tail, read once it has ended
- * (finished runs never change). Output takes deploy; skipped runs have
- * none, only why.
- */
 function RunOutput({
   serviceRef: ref,
   run: r,

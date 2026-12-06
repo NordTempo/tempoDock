@@ -10,10 +10,7 @@ import { useAction } from "../../data/action";
 import { useSeesPlatform } from "../../data/queries";
 
 // Alerts and alert channels (ADR 0020). An org's alerts (its projects and
-// services) are for its members and its channels; the platform's (servers,
 // connections, Dock itself) for operators, on the console (ADR 0062).
-// Open alerts stay live through `alert` events (applyAlertEvent); nothing
-// polls.
 
 type Schemas = components["schemas"];
 export type Alert = Schemas["Alert"];
@@ -29,7 +26,6 @@ export type VulnAlertStatus = Schemas["VulnAlertStatus"];
 /** Whose alerts: the current org's, or the platform's. */
 export type AlertScope = "org" | "platform";
 
-/** Alerts in the history the page loads; live events keep it at this. */
 const HISTORY_LIMIT = 100;
 
 /** The API's query for a scope: platform=true for the platform's. */
@@ -147,8 +143,6 @@ export function applyAlertEvent(queryClient: QueryClient, alert: Alert) {
     const rest = list.filter((a) => a.id !== alert.id);
     return alert.resolved_at ? rest : [...rest, alert].sort(byUrgency);
   });
-  // The heartbeat's own alert opens and resolves with its pings: the
-  // console's status line (if open) reads how they went again.
   if (isHeartbeatAlert(alert))
     queryClient.invalidateQueries({ queryKey: alertKeys.heartbeat });
   queryClient.setQueryData<Alert[]>(alertKeys.all(scope), (list) =>

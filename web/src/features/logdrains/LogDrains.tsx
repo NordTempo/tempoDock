@@ -13,8 +13,6 @@ import {
 } from "./data";
 
 // An environment's log drains (ADR 0046): where its services' output is
-// sent, how delivery goes, and an inline form to add one. Admins change
-// them; everyone who can read the environment sees them.
 
 type Kind = NewLogDrain["kind"];
 

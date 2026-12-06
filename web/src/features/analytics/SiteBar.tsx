@@ -145,8 +145,6 @@ export function SiteBar({
    */
   checklist?: Checklist;
 }) {
-  // A filter from the URL finds its label in the dashboard's rows, if they
-  // are loaded.
   const queryClient = useQueryClient();
   const stats = queryClient.getQueryData<SiteStats>(
     siteStatsQuery(project, site.name, range, filters, cmp).queryKey,

@@ -46,7 +46,6 @@ export function AnalyticsConsole() {
           <Fact
             label="Server"
             note={
-              // Off, nothing runs there yet: its health isn't the store's.
               !status.enabled ? undefined : status.server_online ? (
                 "online"
               ) : (
@@ -128,11 +127,6 @@ export function AnalyticsConsole() {
   );
 }
 
-/**
- * Where the store runs, as a select that acts on change: picking another
- * server asks first (its data moves along, unless its server is offline
- * and the new store starts empty), then says Saved.
- */
 function ServerPicker({
   current,
   online,
@@ -144,7 +138,6 @@ function ServerPicker({
 }) {
   const servers = useServers();
   const move = useSetAnalyticsServer();
-  // The server picked and waiting for the confirm.
   const [server, setServer] = useState<string>();
   const cli = `dock analytics server ${server ?? "<server>"}${online ? "" : " --start-empty"}`;
   return (
@@ -201,11 +194,6 @@ function ServerPicker({
   );
 }
 
-/**
- * Tracing over OTLP: whether it is on, and its trace store, which runs
- * beside the analytics store on the analytics server. Turning it off
- * asks first: the spans go with the store.
- */
 function Tracing() {
   const { data: st } = useSuspenseQuery(tracingStatusQuery());
   const set = useSetTracing();
@@ -339,7 +327,6 @@ export function SiteDefaults({ scope }: { scope: DefaultsScope }) {
   );
 }
 
-/** The platform's site defaults, on the console's Analytics page. */
 function Defaults() {
   return (
     <section aria-labelledby="defaults" className="flex flex-col gap-2">
@@ -354,10 +341,6 @@ function Defaults() {
   );
 }
 
-/**
- * One default. A switch saves on change; text and numbers get Save and
- * Cancel while changed (Enter saves a number, Esc cancels). "Saved" after.
- */
 function DefaultField({
   scope,
   field,
@@ -371,7 +354,6 @@ function DefaultField({
   const orgSet = useSetOrgDefaults();
   const set = scope === "platform" ? platformSet : orgSet;
   const [draft, setDraft] = useState(saved);
-  // Another operator's change shows unless this field is being edited.
   const [was, setWas] = useState(saved);
   if (was !== saved) {
     setWas(saved);

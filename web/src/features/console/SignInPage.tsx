@@ -26,15 +26,9 @@ import {
 } from "./signIn";
 
 // The console's Sign-in page (ADR 0065, `dock sso`): the platform's
-// identity providers as a list beside the open one, under a strip with
-// the two switches (password sign-in, invite only), the one redirect URL
-// every provider sends people back to and the sign-out URL providers
-// return to after signing out there. Chosen layout C of the 2026-11-07
-// mocks.
 
 type Kind = Provider["kind"];
 
-/** What the right-hand side shows: a provider, its form, or a new one's. */
 type Pane =
   | { mode: "view"; name: string }
   | { mode: "edit"; name: string }
@@ -49,8 +43,6 @@ export function SignInPage() {
   useShortcuts([
     { key: "n", label: "add a provider", run: () => setPane({ mode: "add" }) },
   ]);
-  // The first provider is open until another is picked; with none, the
-  // form to add one.
   const shown: Pane =
     pane ??
     (providers[0]
@@ -142,11 +134,6 @@ export function SignInPage() {
   );
 }
 
-/**
- * The strip under the bar: password sign-in and invite only, each with
- * its state and the one button that flips it, the redirect URL and the
- * sign-out URL.
- */
 function Switches({
   redirect,
   signOut,
@@ -164,7 +151,6 @@ function Switches({
     change.reset();
     setAsking(null);
   };
-  // Why passwords can't go off yet; the API says the same.
   const passwordBlocked = !set.password_sign_in
     ? undefined
     : !hasProviders
@@ -174,8 +160,6 @@ function Switches({
         : undefined;
   return (
     <div className="flex flex-col gap-2 border-b border-line pb-4">
-      {/* One row per switch, labels in a column, so a disabled switch's
-          reason never runs into the next one. */}
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-6 gap-y-1.5 [&>dt]:text-mut">
         <dt>Password sign-in</dt>
         <dd className="flex flex-wrap items-center gap-2">
@@ -276,7 +260,6 @@ function Switches({
   );
 }
 
-/** A switch's state: a green dot and on, or a ring and off. */
 function OnOff({ on }: { on: boolean }) {
   return on ? (
     <span className="text-ok">
@@ -289,7 +272,6 @@ function OnOff({ on }: { on: boolean }) {
   );
 }
 
-/** Where to register Dock at each kind of provider. */
 const setupHint: Record<Kind, string> = {
   google:
     "In Google Cloud: APIs & Services, Credentials, Create credentials, OAuth client ID, Web application. Add the redirect URL as an authorized redirect URI.",
@@ -309,7 +291,6 @@ const setupHint: Record<Kind, string> = {
   oidc: "Register a web application with the scopes openid, email and profile and the redirect URL, and the sign-out URL as its post-logout redirect URI if it has an end-session endpoint. The issuer must match the provider's tokens exactly, trailing slash included.",
 };
 
-/** The open provider: its facts, its button, Edit and Remove. */
 function ProviderView({
   provider: p,
   redirect,
@@ -404,7 +385,6 @@ function ProviderView({
   );
 }
 
-/** The kinds to pick from, in the add form's order. */
 const kinds: { kind: Kind; label: string }[] = [
   { kind: "google", label: "Google" },
   { kind: "github", label: "GitHub" },
@@ -417,7 +397,6 @@ const kinds: { kind: Kind; label: string }[] = [
   { kind: "oidc", label: "Custom" },
 ];
 
-/** The default label of a kind's button; a custom one needs its own. */
 const defaultLabel: Record<Kind, string> = {
   google: "Google",
   github: "GitHub",
@@ -436,7 +415,6 @@ type WhereField = {
   key: WhereKey;
   label: string;
   placeholder: string;
-  /** Left blank, the kind's default (gitlab.com). */
   optional?: boolean;
 };
 
@@ -479,7 +457,6 @@ const whereFields: Record<Kind, WhereField[]> = {
   ],
 };
 
-/** The CLI flag of each field. */
 const whereFlag: Record<WhereKey, string> = {
   tenant: "--tenant",
   domain: "--domain",
@@ -487,10 +464,6 @@ const whereFlag: Record<WhereKey, string> = {
   issuer: "--issuer",
 };
 
-/**
- * Adding a provider (a preset, then the client) or changing one. A blank
- * client secret keeps the one stored.
- */
 function ProviderForm({
   provider,
   redirect,
@@ -499,7 +472,6 @@ function ProviderForm({
 }: {
   provider?: Provider;
   redirect: string;
-  /** With the new provider's name after adding; none on cancel. */
   onDone: (name?: string) => void;
   cancellable: boolean;
 }) {
@@ -574,7 +546,6 @@ function ProviderForm({
   return (
     <form
       aria-label={provider ? `Change ${provider.label}` : "Add a provider"}
-      // 760px, a form page's width: every kind fits on one line.
       className="flex max-w-[760px] flex-col gap-3.5"
       onSubmit={(e) => {
         e.preventDefault();
@@ -725,7 +696,6 @@ function ProviderForm({
   );
 }
 
-/** A labeled form field with a faint note after the label. */
 function Field({
   label,
   note,

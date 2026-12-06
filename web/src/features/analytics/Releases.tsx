@@ -15,9 +15,6 @@ import {
 import { count, delta, points } from "./parts";
 
 // What each release did to the site's visits (ADR 0119): the newest
-// release's verdict above the numbers, with Roll back when it looks
-// worse, and the latest releases in a table under the chart. Each sets
-// the time after a release against as long a time before it.
 
 const RollBack = lazy(() => import("./RollBack"));
 
@@ -28,7 +25,6 @@ export const useSiteReleases = (project: string, site: string) =>
 type Change = NonNullable<SiteRelease["changes"]>[number];
 type Metric = Change["metric"];
 
-/** What changed, in words: "pages load slower (LCP 1.6 s → 2.3 s)". */
 const said: Record<
   Metric,
   (worse: boolean, b: ReleaseCounts, a: ReleaseCounts) => string
@@ -73,7 +69,6 @@ const seconds = (ms: number) =>
       ? `${Math.round(ms)} ms`
       : `${(ms / 1000).toFixed(1)} s`;
 
-/** "9 h", "40 min", "7 days": a window's length. */
 function span(ms: number) {
   const m = Math.round(ms / 60_000);
   if (m < 60) return `${Math.max(1, m)} min`;
@@ -81,14 +76,12 @@ function span(ms: number) {
   return h < 48 ? `${h} h` : `${Math.round(h / 24)} days`;
 }
 
-/** "today 14:02", "Nov 23". */
 function shipped(iso: string) {
   const d = new Date(iso);
   const today = new Date().toDateString() === d.toDateString();
   return today ? `today ${clock(iso)}` : `${day(iso)} ${clock(iso)}`;
 }
 
-/** The release's name: r214 and its commit's first line, if any. */
 function Name({ r }: { r: SiteRelease }) {
   return (
     <span className="min-w-0 truncate">
@@ -99,7 +92,6 @@ function Name({ r }: { r: SiteRelease }) {
   );
 }
 
-/** The verdict as a sentence: what changed past chance, and visitors. */
 function sentence(r: SiteRelease) {
   const { before: b, after: a } = r;
   const clause = (c: Change) => said[c.metric](c.worse, b, a);
@@ -137,8 +129,6 @@ export function ReleaseVerdict({
 }) {
   const data = useSiteReleases(project, site.name);
   const org = useOrg();
-  // The service and environment the verdict compared, from its own answer:
-  // Roll back acts on them, not on what the site record says now.
   const environment = data?.environment ?? site.environment;
   const mayDeploy = useCanDeploy({ project, environment });
   const [rolling, setRolling] = useState(false);
@@ -261,7 +251,6 @@ export function ReleasesTable({
 function Row({ r, data }: { r: SiteRelease; data: SiteReleases }) {
   const { before: b, after: a } = r;
   const known = data.store_online && r.verdict !== "early";
-  /** A clear change's colour, quiet otherwise. */
   const shade = (m: Metric) => {
     const c = (r.changes ?? []).find((x) => x.metric === m);
     return c ? (c.worse ? "text-fail" : "text-ok") : "text-mut";

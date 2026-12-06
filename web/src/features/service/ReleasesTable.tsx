@@ -50,12 +50,10 @@ export function ReleasesTable({
 }) {
   const org = useOrg();
   // A stopped service's active release serves nothing (ADR 0050), and it
-  // is starting until its health check first passes.
   const { service } = useService(ref);
   const stopped = !!service.stopped_at;
   const starting = service.status.health === "starting";
   const mayDeploy = useCanDeploy(ref);
-  // A rollback first shows the image and config it brings back.
   const [confirming, setConfirming] = useState<number | null>(null);
   const target = releases.find((r) => r.number === confirming);
   const serving = releases.find((r) => r.status === "active");
@@ -94,7 +92,6 @@ export function ReleasesTable({
               return (
                 <tr key={r.id} className="group">
                   <td className="font-mono">
-                    {/* A 24px target without making the row taller. */}
                     <Link
                       {...page(r)}
                       className="-my-[4px] inline-flex min-h-[24px] min-w-[24px] items-center hover:underline"
@@ -115,7 +112,6 @@ export function ReleasesTable({
                       }
                     />
                   </td>
-                  {/* What wraps to two lines; the title has it in full. */}
                   <td className="whitespace-normal">
                     <span
                       className="line-clamp-2 break-words"
@@ -132,7 +128,6 @@ export function ReleasesTable({
                       )}
                     </span>
                     {r.status === "failed" && r.error && !quiet && (
-                      // Its diagnosis's likely cause when a rule matched
                       // (ADR 0071), else the error; the title has the error.
                       <div
                         className="text-xs break-words whitespace-normal text-fail"
@@ -148,7 +143,6 @@ export function ReleasesTable({
                     <Actor name={r.created_by} kind={actorKind(r.created_by)} />
                   </td>
                   <td className="text-faint">{since(r.created_at)}</td>
-                  {/* Lined up with the first text line of the row. */}
                   <td className="py-[6px] text-right">
                     {r.status === "failed" && (
                       <Link {...page(r)} className="btn sm">
@@ -219,8 +213,6 @@ export function RollbackConfirm({
 }) {
   const rollback = useRollback();
   const stateful = useService(ref).service.stateful;
-  // Newer replaced releases the one-click target passes over: the serving
-  // release already runs them.
   const skipped = useReleases(ref).filter(
     (r) =>
       r.status === "superseded" &&
@@ -230,15 +222,12 @@ export function RollbackConfirm({
   const from = serving ? `r${serving.number}` : undefined;
   const changes = serving ? releaseDiff(serving, target) : [];
   const losses = serving ? rollbackLosses(serving, target) : [];
-  // Failed releases between the target and the serving one: never served.
   const failed = useReleases(ref).filter(
     (r) =>
       r.status === "failed" &&
       r.number > target.number &&
       r.number < (serving?.number ?? 0),
   );
-  // Why the newer ones are passed over, as one plain sentence:
-  // "r7 matches r9 and r8 failed."
   const names = (rs: Release[]) => rs.map((r) => `r${r.number}`).join(", ");
   const passed = [
     skipped.length > 0 &&
@@ -261,15 +250,12 @@ export function RollbackConfirm({
         onDone();
       }}
     >
-      {/* Why this release, first and short: the header button names no
-          release, so the dialog says which and why before anything else. */}
       {passed.length > 0 && (
         <p className="mb-3 text-mut">
           r{target.number} is the last release that served and differs from{" "}
           {from}. {passed.join(" and ")}.
         </p>
       )}
-      {/* What it takes away comes first, in red: the reason to stop. */}
       {losses.length > 0 && (
         <div className="mb-3 rounded-ctl border border-fail-edge bg-fail-bg px-3 py-2">
           <p className="font-semibold text-fail">
@@ -296,8 +282,6 @@ export function RollbackConfirm({
             `${from} keeps serving until the new release passes its health check.`
           ))}
       </p>
-      {/* Every change, folded when the losses above already say the part
-          that matters, so the dialog stays short. */}
       {serving && (
         <details open={losses.length === 0} className="mt-3 text-xs">
           <summary className="cursor-pointer text-mut">

@@ -13,7 +13,6 @@ export function BuilderLine({ server }: { server: Server }) {
     (x) => x.server === server.name,
   );
   if (server.builder && !b) {
-    // Its settings are loading, or couldn't be read: it builds either way.
     return (
       <span>
         <span className="text-mut">Builder</span> yes ·{" "}

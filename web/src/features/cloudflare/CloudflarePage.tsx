@@ -36,10 +36,7 @@ import {
 } from "./data";
 
 // Cloudflare connections (ADR 0036): the API tokens Dock runs tunnels and
-// routes domains with. The console's page holds the platform's (Dock's
-// address and server tunnels; "shared" lets orgs add domains from their
 // zones), an org's settings its own (ADR 0062). Each server page shows its
-// tunnel, each domain how it is routed. Tokens are write-only. The
 // Redirects tab (ADR 0068) holds the level's redirects (Redirects.tsx).
 
 const Redirects = lazy(() => import("./Redirects"));
@@ -47,10 +44,8 @@ const Redirects = lazy(() => import("./Redirects"));
 /** The page's tabs; connections is the address without ?tab. */
 export type CloudflareTab = "connections" | "redirects";
 
-/** The page's scope, for its rows and form. */
 const Scope = createContext<CloudflareScope>("platform");
 
-/** The CLI flag of the scope. */
 const flag = (scope: CloudflareScope) =>
   scope === "platform" ? " --platform" : "";
 
@@ -65,7 +60,6 @@ export function CloudflarePage({
   const [adding, setAdding] = useState(false);
   const [addingRedirect, setAddingRedirect] = useState(false);
   const [editing, setEditing] = useState<string>();
-  // The answer to the last new token: what it changed in the zones.
   const [saved, setSaved] = useState<Cloudflare>();
   const edited = connections.find((c) => c.name === editing);
   const actions =
@@ -167,11 +161,6 @@ export function CloudflarePage({
   );
 }
 
-/**
- * Connections and Redirects, as links: the current one is the one whose
- * ?tab matches exactly (explicitUndefined), so Connections isn't current
- * on ?tab=redirects too.
- */
 function Tabs() {
   const scope = useContext(Scope);
   const org = useOrg();
@@ -213,10 +202,6 @@ function Tabs() {
 
 const faint = <span className="text-faint">·</span>;
 
-/**
- * What a new token or a refresh changed: the zones added and dropped, and
- * the domains no other connection could take.
- */
 function ZoneChange({ change: c }: { change: Cloudflare }) {
   const added = c.zones_added ?? [];
   const dropped = c.zones_dropped ?? [];
@@ -238,7 +223,6 @@ function ZoneChange({ change: c }: { change: Cloudflare }) {
   );
 }
 
-/** Tries every failed tunnel and domain again, and says how many. */
 function RetryFailed() {
   const retry = useRetryCloudflare();
   return (
@@ -268,7 +252,6 @@ function ConnectionRow({
   onEdit,
 }: {
   connection: Cloudflare;
-  /** The answer to this connection's new token, when just saved. */
   saved?: Cloudflare;
   onEdit: () => void;
 }) {
@@ -276,15 +259,12 @@ function ConnectionRow({
   const refresh = useRefreshCloudflare(scope);
   const remove = useRemoveCloudflare(scope);
   const update = useUpdateCloudflare(scope);
-  // Removing asks once; a connection with redirects asks again, typed,
-  // before it goes with them (force).
   const [confirming, setConfirming] = useState<"remove" | "force">();
   const redirects = (useQuery(redirectsQuery(scope)).data ?? []).filter(
     (r) => r.connection === c.name,
   );
   const zones = c.zones ?? [];
   const tunnels = c.used_by ?? [];
-  // The later of a refresh and a new token.
   const change =
     refresh.data &&
     (!saved ||
@@ -431,17 +411,12 @@ function ConnectionRow({
   );
 }
 
-/**
- * Adds a connection, or gives one a new token. Dock checks the token and
- * lists its zones before saving.
- */
 function TokenForm({
   connection,
   onSaved,
   onClose,
 }: {
   connection?: Cloudflare;
-  /** Gets the answer to a new token, with the zones it changed. */
   onSaved?: (saved: Cloudflare) => void;
   onClose: () => void;
 }) {

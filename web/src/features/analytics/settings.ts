@@ -1,11 +1,7 @@
 import type { SiteSettings } from "./data";
 
 // The site settings the UI edits (ADR 0037): on a site, and as the
-// install's defaults. Each is text in a form: lists one entry per line,
-// switches "on" or "off", choices their value. Public dashboards are per site and have a
-// section of their own (PublicSection).
 
-/** How a setting is edited and checked. */
 type Kind = "list" | "days" | "percent" | "switch" | "choice";
 
 export const fields = [

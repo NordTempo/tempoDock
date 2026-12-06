@@ -118,7 +118,6 @@ export function GroupsPage({
   );
 }
 
-/** One group: its grants and members, and renaming or removing it. */
 function GroupEditor({
   group,
   onRenamed,

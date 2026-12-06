@@ -31,7 +31,6 @@ export function slug(heading: string) {
 const listItem = /^(\s*)(?:[-*]|\d+\.)\s+(.*)$/;
 const tableRule = /^\|?[\s:|-]+\|?$/;
 
-/** Splits the source into blocks and renders each. */
 function blocks(source: string, page: string): ReactNode[] {
   const lines = source.split("\n");
   const out: ReactNode[] = [];
@@ -51,8 +50,6 @@ function blocks(source: string, page: string): ReactNode[] {
       out.push(
         <pre
           key={key}
-          // Wraps instead of scrolling sideways: a scrolling block would need
-          // keyboard focus to be read (WCAG 2.1.1).
           className="whitespace-pre-wrap break-words rounded-panel border border-line bg-panel px-3.5 py-2.5 font-mono text-xs text-sec"
         >
           <code>{code.join("\n")}</code>
@@ -61,7 +58,6 @@ function blocks(source: string, page: string): ReactNode[] {
     } else if (/^#{1,6}\s/.test(line)) {
       const level = line.indexOf(" ");
       const text = line.slice(level + 1);
-      // A repeated heading gets -1, -2, ... after its anchor, like GitHub.
       let id = slug(text);
       const n = seen.get(id) ?? 0;
       seen.set(id, n + 1);
@@ -156,7 +152,6 @@ function blocks(source: string, page: string): ReactNode[] {
   return out;
 }
 
-/** A table row's cells; `\|` inside one is a literal bar. */
 function cells(row: string) {
   return row
     .replace(/^\|/, "")
@@ -165,7 +160,6 @@ function cells(row: string) {
     .map((c) => c.trim().replaceAll("\\|", "|"));
 }
 
-/** A heading at its level, with its anchor as id. */
 function Heading({
   level,
   id,
@@ -200,7 +194,6 @@ function Heading({
 const inlineToken =
   /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*([^*\s][^*]*)\*/g;
 
-/** Inline code, bold, italics and links in a line of text. */
 function inlines(text: string, page: string): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
@@ -237,11 +230,6 @@ function inlines(text: string, page: string): ReactNode[] {
   return out;
 }
 
-/**
- * A link in the guide: the web for http(s), the guide reader for another
- * page ("domains.md#tls") or a heading of this one ("#tls"), and plain
- * text for anything outside docs/guide.
- */
 function GuideLink({
   href,
   page,

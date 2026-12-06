@@ -16,8 +16,6 @@ import { checkOf, repositoryChecked } from "./checked";
 import { type BackupSettings, useMoveBackups } from "./settings";
 
 // Where the backups are and the move to a storage connection (ADR 0039),
-// on the console's Backups page: each repository holding backups restores
-// can use, with the move's progress per source.
 
 const statusText: Record<string, string> = {
   waiting: "waiting",
@@ -49,7 +47,6 @@ export function BackupStorage({
   );
   return (
     <section aria-labelledby="repositories" className="flex flex-col gap-2">
-      {/* Not "Storage": that is the page of storage buckets. */}
       <SectionHead id="repositories">Repositories</SectionHead>
       {repos.length === 0 ? (
         <p className="text-mut">Local disk on each server.</p>
@@ -133,7 +130,6 @@ export function BackupStorage({
   );
 }
 
-/** How the latest move went, once it ended. */
 function MoveResult({ settings }: { settings: BackupSettings }) {
   const m = settings.move;
   if (!m) return null;
@@ -165,7 +161,6 @@ function MoveResult({ settings }: { settings: BackupSettings }) {
   );
 }
 
-/** Picks the storage connection and folder, and starts the move. */
 function MoveForm({
   settings,
   onDone,

@@ -9,10 +9,6 @@ import { uptimeChecks } from "../uptime/data";
 import { Chevron, FactLabel } from "./facts";
 
 // How the service does from outside (ADR 0059), as two of the Overview's
-// fact rows: its uptime and last incident (opens Metrics, where the
-// result is; the checks are set up in Settings › Health and uptime), and
-// its site's visitors (opens Requests' Visitors). Each shows only when
-// there is one.
 
 const compact = new Intl.NumberFormat("en-US", {
   notation: "compact",
@@ -32,7 +28,6 @@ export function UptimeFact({
 }) {
   const org = useOrg();
   const { uptime } = useService(ref);
-  // The checks carry the incidents; Metrics and Settings share the query.
   const checks = useQuery({ ...uptimeChecks(ref), enabled: !!uptime }).data;
   const last = (checks ?? [])
     .flatMap((c) => c.incidents)

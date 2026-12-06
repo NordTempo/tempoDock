@@ -19,8 +19,6 @@ import {
 } from "./form";
 import { useCreateProject } from "./mutations";
 
-// The Compose converter's form and plan load only when From Compose is
-// picked.
 const ComposeImport = lazy(() => import("../apply/ComposeImport"));
 
 const starts = [
@@ -50,8 +48,6 @@ export function NewProject({ onClose }: { onClose: () => void }) {
     projects.map((p) => p.name),
   );
   const nameError = problem ?? v.required(!name, "Enter a name, like my-app.");
-  // A template's project is created once, even if using the template fails
-  // and is tried again.
   const created = useRef("");
   const fields = (
     <Fields>
@@ -116,7 +112,6 @@ export function NewProject({ onClose }: { onClose: () => void }) {
         aria-label="New project"
         onSubmit={(e) => {
           e.preventDefault();
-          // From Compose has its own Preview and Create buttons.
           if (start !== "empty") return;
           if (!v.check(!!name && !problem)) return;
           create.mutate(name, {

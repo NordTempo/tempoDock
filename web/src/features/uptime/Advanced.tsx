@@ -6,8 +6,6 @@ import { Saved } from "../create/form";
 import { type DownSettings, downFlags, downOf } from "./data";
 
 // When an uptime check counts as down (ADR 0055, "Confirmed downtime"):
-// its Advanced settings, for a service's checks and outside checks alike,
-// and its history of incidents, blips and probe problems.
 
 type Schema = components["schemas"];
 type UptimeCheck = Schema["UptimeCheck"];
@@ -141,9 +139,6 @@ export function AdvancedEdit({
   cli: string;
   onClose: () => void;
 }) {
-  // What the form started from: the check when it opened, or as last
-  // saved here. Only fields changed since go in the patch, so a change
-  // made elsewhere meanwhile (the CLI, another tab) isn't undone.
   const [saved, setSaved] = useState(() => downOf(c));
   const [draft, setDraft] = useState(saved);
   const flags = downFlags(draft, saved);
@@ -212,7 +207,6 @@ type Row = {
   at: string;
   url: string;
   what: string;
-  /** How long, or "ongoing" for an incident still open. */
   span: string;
   tone: "fail" | "warn" | "mut";
   detail?: string;

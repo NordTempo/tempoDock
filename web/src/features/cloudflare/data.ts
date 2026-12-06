@@ -11,10 +11,7 @@ import { keys } from "../../data/queries";
 
 // Cloudflare connections (ADR 0036): API tokens Dock runs tunnels and
 // routes domains with. The platform's (ADR 0062: Dock's address and
-// server tunnels, and zones it shares with orgs) are the console's; an
-// org's own are its settings'. cloudflare.* audit events refetch the
 // lists (data/live.ts). Redirects (ADR 0068) are the level's too; their
-// cloudflare_redirect events patch the list in place.
 
 type Schemas = components["schemas"];
 export type Cloudflare = Schemas["Cloudflare"];
@@ -87,7 +84,6 @@ export const useCloudflareZones = () =>
     queryFn: () => list(api.GET("/api/v1/cloudflare/zones")),
   });
 
-/** A connection mutation: refetches the connections, zones and servers. */
 const useCloudflareAction = <Vars, Data>(
   mutationFn: (vars: Vars) => Promise<Data>,
 ) => useAction(mutationFn, () => [cloudflareKey, keys.servers, ["audit"]]);

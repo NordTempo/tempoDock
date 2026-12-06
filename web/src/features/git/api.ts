@@ -6,7 +6,6 @@ import { keys } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 
 // A service's GitHub source (ADR 0018), shared by Settings' Source section
-// and the Deploy window.
 
 type Schemas = components["schemas"];
 export type GitConnection = Schemas["GitConnection"];
@@ -51,7 +50,6 @@ export const useGitDeploy = (ref: ServiceRef) =>
           body: gitRef ? { ref: gitRef } : {},
         }),
       ),
-    // The queued push and last event changed.
     () => [keys.git(ref), ["audit"]],
   );
 
@@ -69,7 +67,6 @@ export const commitText = (c: Commit) =>
 export const gitDeployCli = (ref: ServiceRef, gitRef: string) =>
   `dock git deploy${gitRef ? ` --ref ${gitRef}` : ""} -s ${ref.service} -e ${ref.environment}`;
 
-/** owner/name as the API's path parameters. */
 const repoParams = (repo: string) => {
   const [owner = "", name = ""] = repo.split("/");
   return { owner, name };

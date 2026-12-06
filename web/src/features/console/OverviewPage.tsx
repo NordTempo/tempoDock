@@ -31,18 +31,10 @@ import { useControlPlaneVersion, Version } from "../servers/parts";
 import { useStorage } from "../storage/data";
 import { useUpdateNote } from "../update/data";
 
-// The console's landing page answers "is the platform healthy?" (ADR
-// 0062, mock O): the platform's open alerts and what else needs the
-// operator, the servers and their use, the state of each connection as
-// Dock last used it, and the organizations using the most. Org alerts and
-// errors are their admins', not here. It reads what the other console
-// pages read (each cached and kept live by events), so nothing here polls
 // (ADR 0025).
 
-/** Disk use worth a line on its own; retention prunes at 80% by default. */
 const DISK_WARN = 85;
 
-/** A section's link to its page: quiet, with an arrow, underlined on hover. */
 const more =
   "text-xs text-mut hover:text-fg hover:underline underline-offset-3";
 
@@ -79,12 +71,6 @@ export function ConsoleOverview() {
 
 type Item = { key: string; tone: Tone; text: ReactNode; to: ReactNode };
 
-/**
- * The platform's open alerts, worst first, as tinted strips, then what
- * else needs the operator that isn't an alert (an update out, a server
- * behind or offline, backups kept on the servers); one line when
- * nothing does.
- */
 function Health({ alerts }: { alerts: Alert[] }) {
   const servers = useServers();
   const version = useControlPlaneVersion();
@@ -109,7 +95,6 @@ function Health({ alerts }: { alerts: Alert[] }) {
       to: <Link to="/console/updates">Updates</Link>,
     });
   }
-  // An offline server is an alert after a few minutes; until then, here.
   const alerted = new Set(alerts.map((a) => a.server));
   for (const s of servers) {
     if (
@@ -175,7 +160,6 @@ function Health({ alerts }: { alerts: Alert[] }) {
   );
 }
 
-/** One open platform alert: a ruled, tinted strip with the way to it. */
 function AlertStrip({ alert: a }: { alert: Alert }) {
   const critical = a.severity === "critical";
   const { text } = alertText(a);
@@ -194,7 +178,6 @@ function AlertStrip({ alert: a }: { alert: Alert }) {
   );
 }
 
-/** The platform's totals: servers, CPU, memory, disk, orgs and version. */
 function Numbers({ servers }: { servers: Server[] }) {
   const orgs = useConsoleOrgs();
   const update = useUpdateNote();
@@ -271,13 +254,6 @@ type Conn = {
   to: ReactNode;
 };
 
-/**
- * Each of the platform's connections as Dock last used it: failing while
- * its connection_failed alert is open (or Cloudflare refused its token),
- * fine otherwise. Nothing is checked to draw this: a connection nobody
- * used lately shows what was last seen. GitHub and Cloudflare load
- * without holding up the page.
- */
 function Connections({ alerts }: { alerts: Alert[] }) {
   const cloudflare = useQuery(cloudflareQuery()).data ?? [];
   const github = useQuery(githubQuery()).data;
@@ -384,7 +360,6 @@ function Connections({ alerts }: { alerts: Alert[] }) {
   );
 }
 
-/** The organizations using the most CPU, then memory. */
 function TopOrgs() {
   const orgs = useConsoleOrgs().slice(0, 5);
   return (
@@ -448,7 +423,6 @@ function TopOrgs() {
   );
 }
 
-/** "45%" with a thin bar; yellow from warn up. */
 function Meter({ percent, warn = 101 }: { percent: number; warn?: number }) {
   const high = percent >= warn;
   return (

@@ -137,7 +137,6 @@ export default function SwitchDialog({
               : "Switch"
           }
           pending={run.isPending || plan.isPending}
-          // Only on the plan shown: not while a newer one is on its way.
           disabled={
             staged > 0 ||
             !plan.isSuccess ||

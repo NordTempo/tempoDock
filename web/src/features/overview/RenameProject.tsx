@@ -46,7 +46,7 @@ export default function RenameProject({
       });
       return updated;
     },
-    () => [], // followProjectRename moves the affected cache trees.
+    () => [],
   );
   const v = useValidation();
   const problem = nameProblem(

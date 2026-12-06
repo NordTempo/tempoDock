@@ -175,7 +175,6 @@ export function useDataSource() {
   return source;
 }
 
-/** The source's cache subtrees for these parts of the panel. */
 const parts = (source: DataSource, ...names: string[]): QueryKey[] =>
   names.map((name) => [...source.key, name]);
 
@@ -287,12 +286,10 @@ export function useTableRows(q: TableQuery | null) {
     initialPageParam: "",
     getNextPageParam: (page) => page.next || undefined,
     enabled: !!q,
-    // Rows aren't live: a page stays as read until the view reloads.
     staleTime: Number.POSITIVE_INFINITY,
   });
 }
 
-/** The source's key-value methods; the panel only shows keys with them. */
 function keySource(source: DataSource) {
   const { keys, keyValue, setSensitiveKeys } = source;
   if (!keys || !keyValue || !setSensitiveKeys)
@@ -367,7 +364,6 @@ export function useQueryHistory() {
     queryKey: [...source.key, "history"],
     queryFn: ({ pageParam }) => source.history(pageParam),
     initialPageParam: undefined as number | undefined,
-    // A short page is the last one.
     getNextPageParam: (page) =>
       page && page.length >= dataLimits.historyRows
         ? page.at(-1)?.audit_id
@@ -413,7 +409,6 @@ export function useChangesets(enabled: boolean) {
   });
 }
 
-/** A commit that came back with conflicts, as an error naming them. */
 function conflictError(c: DataChangeset) {
   const rows = (c.conflicts ?? []).map((x) => x.message).join("; ");
   return new Error(
@@ -421,13 +416,11 @@ function conflictError(c: DataChangeset) {
   );
 }
 
-/** Throws when a commit reports conflicts instead of failing the request. */
 function committed(c: DataChangeset) {
   if (c.status === "conflict") throw conflictError(c);
   return c;
 }
 
-/** What a decided changeset changes: the list and the rows. */
 const decided = (source: DataSource) =>
   parts(source, "changesets", "rows", "references");
 
@@ -534,7 +527,6 @@ export function useQueryRunner() {
   const [result, setResult] = useState<QueryRun | null>(null);
   const controller = useRef<AbortController | null>(null);
 
-  // Leaving stops a query still running.
   useMountEffect(() => () => controller.current?.abort());
 
   const run = useCallback(
@@ -548,7 +540,6 @@ export function useQueryRunner() {
         if (!abort.signal.aborted) setResult(current);
       };
       update({});
-      // The server records the query in the history.
       await settling(client, parts(source, "history"), async () => {
         try {
           for await (const frame of source.query(

@@ -93,8 +93,6 @@ export function restorePoints(
       at: snapshot.started_at,
       size: snapshot.size_bytes,
       state: snapshot.status,
-      // Only operators see the server's name; snapshots stay on the
-      // service's server unless it moved since.
       where:
         !snapshot.server || snapshot.server === server
           ? "this server"
@@ -118,7 +116,6 @@ export function restorePoints(
 export const isEmpty = (p: RestorePoint) =>
   p.state === "ready" && p.size <= 0 && !isRestoreRun(p);
 
-/** What a restore run restored: "backup 9d03b7a1", or the service at a time. */
 const restoredFromRun = (r: BackupRun) =>
   r.to_time
     ? `${r.service} as of ${day(r.to_time)} ${clockSec(r.to_time)}`
@@ -173,7 +170,6 @@ export function restoreRecords(
       (r): RestoreRecord => ({
         key: `b${r.id}`,
         from: restoredFromRun(r),
-        // A restore to a time in place names the database itself.
         to: r.restored_to === r.service ? undefined : r.restored_to,
         status: r.status,
         error: r.error,

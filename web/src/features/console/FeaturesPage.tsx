@@ -18,7 +18,6 @@ const about: Record<
   {
     label: string;
     detail: string;
-    /** The data off may remove, or null when off always removes it. */
     data: string | null;
     gone?: string;
     cli: (on: boolean, remove: boolean) => string;
@@ -120,10 +119,6 @@ export function FeaturesPage() {
   );
 }
 
-/**
- * One feature's row, and the question off asks: the kit's Confirm, with
- * the choice to keep or remove the feature's data.
- */
 function FeatureRows({
   feature: f,
   asking,
@@ -233,7 +228,6 @@ function FeatureRows({
   );
 }
 
-/** An on/off switch: a button that says its state to screen readers. */
 function Switch({
   label,
   on,
@@ -255,8 +249,6 @@ function Switch({
       onClick={onClick}
       className="inline-flex items-center align-middle disabled:opacity-50"
     >
-      {/* The track inside the button, so the button's own height (the
-          kit's tap target) doesn't move the knob. */}
       <span
         aria-hidden
         className={`relative h-[17px] w-[30px] rounded-full ${on ? "bg-ok-edge" : "bg-edge"}`}

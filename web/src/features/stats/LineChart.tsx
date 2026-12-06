@@ -3,46 +3,22 @@ import { clock, day } from "../../ui/format";
 import { downsample, type Point, summary } from "./series";
 
 type Props = {
-  /** What is plotted, also the accessible name: "CPU". */
   title: string;
   points: Point[];
-  /** The time span shown (ms); points outside it are dropped. */
   from: number;
   to: number;
-  /** Seconds between points, for bucketing and gaps. */
   resolution: number;
-  /** Top of the y axis, like 100 for percent or total memory. */
   max: number;
-  /** Label of the top gridline when it means more than the value: "limit". */
   maxNote?: string;
   format: (v: number) => string;
-  /**
-   * Moments marked with a dashed line, like deploys: label is what
-   * hovering their point says, short what stands at the line's top in a
-   * roomy chart ("r44").
-   */
   markers?: readonly { t: number; label: string; short?: string }[];
-  /**
-   * Spans shaded across the plot, like outages: label is what hovering
-   * them says, and what stands at their top in a roomy chart.
-   */
   bands?: readonly { from: number; to: number; label: string }[];
-  /** Values marked with a dashed line across, like thresholds. */
   guides?: readonly { v: number; label: string; tone: "ok" | "fail" }[];
-  /** What an empty chart says. */
   empty?: string;
-  /** The range ended before now (days picked in the past). */
   ended?: boolean;
-  /**
-   * The Analytics tab's look: taller and blue, with a gridline and value
-   * every quarter, five dates, the markers' short labels, and no dot on
-   * the latest point. Without it, the compact look of small multiples.
-   */
   roomy?: boolean;
 };
 
-// The plot's own coordinates; the SVG stretches to its box and strokes
-// don't scale, so lines stay 1.5px at any width.
 const W = 1000;
 const H = 100;
 
@@ -77,7 +53,6 @@ export const LineChart = memo(function LineChart({
     };
   }, [from, span, max]);
 
-  // Drawn points (gaps removed) and the SVG paths, per data change only.
   const { shown, line, area } = useMemo(() => {
     const series = downsample(points, from, to, resolution * 1000);
     const shown = series.filter((p): p is Point => p !== null);
@@ -105,28 +80,21 @@ export const LineChart = memo(function LineChart({
   const [active, setActive] = useState<number | null>(null);
   const point = active === null ? undefined : shown[active];
   const last = shown.at(-1);
-  /** What a screen reader hears: the active point, or the latest. */
   const reading = point ?? last;
-  // A day's point is the day; shorter ones say when in it.
   const time = (t: number) =>
     resolution >= 86_400
       ? day(new Date(t).toISOString())
       : span > rangeDay
         ? `${day(new Date(t).toISOString())} ${clockOf(t)}`
         : clockOf(t);
-  // Axis labels: hours up to two days (a day's quarters would all read
-  // the same date), dates past that.
   const tick = (t: number) =>
     span > 2 * rangeDay ? day(new Date(t).toISOString()) : clockOf(t);
-  // A range that ended ends at its date, and its latest point is its
-  // last, not now's.
   const latest = ended ? "last" : "now";
 
   const described = stats.last
     ? `${title}: ${latest} ${format(stats.last.v)}, average ${format(stats.avg ?? 0)}, peak ${format(stats.peak?.v ?? 0)}`
     : `${title}: no data yet`;
 
-  // The markers in the hovered point's bucket, said with its value.
   const step = resolution * 1000;
   const marked = point
     ? [
@@ -138,10 +106,8 @@ export const LineChart = memo(function LineChart({
           .map((b) => ({ t: b.from, label: b.label })),
       ]
     : [];
-  // Grid fractions from the top; dates as fractions across.
   const rows = roomy ? steps(max) : [0, 0.5, 1];
   const dates = roomy ? [0, 0.25, 0.5, 0.75] : [0, 0.5];
-  // Short labels that would overlap the one before them are left out.
   const labelled = useMemo(() => {
     if (!roomy) return new Set<number>();
     const out = new Set<number>();
@@ -175,8 +141,6 @@ export const LineChart = memo(function LineChart({
         )}
       </figcaption>
       <div
-        // The top tick's label is centred on the top line: room above it,
-        // so it never runs into the caption.
         className={`grid grid-cols-[44px_minmax(0,1fr)] gap-x-2 ${roomy && labelled.size ? "mt-3" : "mt-2"}`}
       >
         <div className="relative text-right text-2xs text-faint tabular-nums">
@@ -191,7 +155,6 @@ export const LineChart = memo(function LineChart({
           ))}
           {maxNote && <span className="absolute top-2 right-0">{maxNote}</span>}
         </div>
-        {/* Arrow keys step through the points like a slider over time. */}
         <div
           tabIndex={0}
           role="slider"
@@ -261,7 +224,6 @@ export const LineChart = memo(function LineChart({
               >
                 {roomy && (
                   <span
-                    // Inside the plot, under the markers' labels above it.
                     className={`absolute top-1 text-2xs text-fail whitespace-nowrap ${left > 0.85 ? "right-1.5" : "left-1.5"}`}
                   >
                     {b.label}
@@ -277,8 +239,6 @@ export const LineChart = memo(function LineChart({
               style={{ top: `${(yOf(g.v) / H) * 100}%` }}
             >
               <span
-                // At the left end: the right end holds "now" and the newest
-                // deploy markers, which the label would cover.
                 className={`absolute left-1 -translate-y-full text-2xs ${g.tone === "ok" ? "text-ok" : "text-fail"}`}
               >
                 {g.label}
@@ -357,11 +317,6 @@ export const LineChart = memo(function LineChart({
 
 const rangeDay = 86_400_000 + 60_000;
 
-/**
- * A roomy chart's gridlines, as fractions from the top: max cut into 4, 5
- * or 2 steps of 1, 2 or 5 times a power of ten (0 to 20 by 5, 0 to 5 by
- * 1), or quarters when it can't be.
- */
 function steps(max: number) {
   for (const n of [4, 5, 2]) {
     const step = max / n;
@@ -375,7 +330,6 @@ function steps(max: number) {
 
 const clockOf = (t: number) => clock(new Date(t).toISOString());
 
-/** An 8px marker with a black ring, centered on a point (fractions). */
 function Dot({ x, y }: { x: number; y: number }) {
   return (
     <span
@@ -385,7 +339,6 @@ function Dot({ x, y }: { x: number; y: number }) {
   );
 }
 
-/** Index of the point closest in time to `t`; points are sorted. */
 function nearest(points: Point[], t: number) {
   let lo = 0;
   let hi = points.length - 1;

@@ -122,7 +122,6 @@ export function PitrSection({
   const state = archiveState(pitr);
   const base = newestBase(runs);
   const strip = (
-    // Room above for the hover's moment, where it shows one.
     <div className={w ? "pt-[30px]" : "pt-2"}>
       <PitrStrip
         marks={marks}
@@ -168,7 +167,6 @@ export function PitrSection({
         )}
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-        {/* Behind or failing, the box below says it once. */}
         {(state === "ok" || state === "unknown") && (
           <StateText state={archiveStates[state]} />
         )}
@@ -231,11 +229,6 @@ export function PitrSection({
   );
 }
 
-/**
- * What the archiver says while it is behind (amber) or failing (red):
- * what waits since when, the last error, and the disk the waiting WAL
- * fills. Announced politely as it changes.
- */
 function ArchiverBox({
   db,
   archiver: a,
@@ -284,7 +277,6 @@ function ArchiverBox({
             . Writes after it are only on {db}'s server until they upload.
           </span>
         )}
-        {/* The archiver's own words, when nothing above says why. */}
         {a.problem && !(failing && a.last_error) && a.waiting === 0 && (
           <span className="block">{a.problem}</span>
         )}
@@ -298,7 +290,6 @@ function ArchiverBox({
   );
 }
 
-/** Text with `code` spans, as the server writes commands in reasons. */
 function Code({ text }: { text: string }) {
   return (
     <>

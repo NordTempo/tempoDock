@@ -2,10 +2,6 @@ import { Fragment } from "react";
 import { plural } from "../../ui/format";
 import type { Finding, ImageScan, ImageUse } from "./data";
 
-// Pieces the scanning screens share: the service overview's row, the
-// Images page, an image's page and a release's line.
-
-/** Counts by severity, as a scan and a fix group carry them. */
 type Counts = Pick<ImageScan, "critical" | "high" | "medium" | "low" | "other">;
 
 /** Every finding a scan or group counts. */
@@ -168,8 +164,6 @@ export function worstFixSentence(scan: ImageScan) {
   const word = scan.critical > 0 ? "critical" : "high";
   switch (scan.worst_fix) {
     case "rebuild":
-      // An image deployed by tag can't be rebuilt here: its fixes come
-      // with a newer image of its tag, whose scan after Update tells.
       if (scan.base?.own)
         return scan.base.moved
           ? `A newer ${scan.base.image} is out; its scan after Update shows what it fixes.`

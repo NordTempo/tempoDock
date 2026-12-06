@@ -16,11 +16,7 @@ import {
 import { count } from "./parts";
 
 // The paths a site's visitors took (ADR 0120): its sessions' first page
-// views as columns, step by step, the flows between them drawn to scale,
-// and the most common paths beside, each one a click from its sessions
-// or a funnel.
 
-/** Pages a column shows before the rest join "Other pages". */
 const shownPages = 8;
 const other = "Other pages";
 const left = "Left";
@@ -101,12 +97,7 @@ export function JourneysView({
 
 type Node = { step: number; page: string; n: number; y: number; h: number };
 
-/**
- * The flows between steps: a column per step, a bar per page sized by the
- * sessions there, and a band from each page to the next one or to Left.
- */
 function Sankey({ journeys, steps }: { journeys: Journey[]; steps: number }) {
-  // Each column's busiest pages by name; the rest join Other pages.
   const totals = Array.from({ length: steps }, () => new Map<string, number>());
   for (const j of journeys)
     for (const [i, p] of (j.pages ?? []).entries())
@@ -140,8 +131,6 @@ function Sankey({ journeys, steps }: { journeys: Journey[]; steps: number }) {
       links.set(k, (links.get(k) ?? 0) + j.sessions);
     });
   }
-  // Lefts carry nothing on: only the first step's Left would, and a
-  // session has a page at step 1.
   const W = 760;
   const H = 400;
   const nw = 10;
@@ -205,7 +194,6 @@ function Sankey({ journeys, steps }: { journeys: Journey[]; steps: number }) {
           d={p.d}
           fill="none"
           stroke={p.to === left ? "var(--color-dash)" : "var(--color-info)"}
-          // Hovering a flow dims the others: CSS, no state.
           className={`${p.to === left ? "[stroke-opacity:0.35]" : "[stroke-opacity:0.28]"} group-hover:[stroke-opacity:0.08] hover:![stroke-opacity:0.75]`}
           strokeWidth={Math.max(1, p.w)}
         >
@@ -238,7 +226,6 @@ function Sankey({ journeys, steps }: { journeys: Journey[]; steps: number }) {
       ))}
       {Array.from({ length: steps }, (_, i) => (
         <text
-          // Steps are positions.
           key={i}
           x={colX(i)}
           y={height + 16}
@@ -252,13 +239,10 @@ function Sankey({ journeys, steps }: { journeys: Journey[]; steps: number }) {
   );
 }
 
-/** Pages first, then Other pages, then Left. */
 const rank = (page: string) => (page === left ? 2 : page === other ? 1 : 0);
 
-/** A page short enough for its column. */
 const short = (p: string) => (p.length > 22 ? `${p.slice(0, 21)}…` : p);
 
-/** The most common paths of more than one page, each with its actions. */
 function Paths({
   journeys,
   project,
@@ -358,11 +342,6 @@ function Paths({
   );
 }
 
-/**
- * A funnel's name for a path: its pages in order, or its first and last
- * when they don't fit the 60 characters a name has, so that two paths
- * only share a name when they share their ends.
- */
 function funnelName(pages: string[]): string {
   const all = pages.join(" > ");
   if (all.length <= 60) return all;

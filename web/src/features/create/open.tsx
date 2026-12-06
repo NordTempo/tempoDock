@@ -17,8 +17,6 @@ export type CreateRequest =
       template?: string;
     };
 
-// The open dialog lives outside React so the sidebar, the palette and pages
-// can all open one without a provider of their own.
 let current: CreateRequest | null = null;
 const listeners = new Set<() => void>();
 
@@ -35,7 +33,6 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-// Kept out of the shell chunk: the forms load when one opens.
 const CreateDialog = lazy(() => import("./CreateDialog"));
 
 /** Renders the open create dialog. The shell mounts it once. */

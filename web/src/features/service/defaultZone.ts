@@ -1,11 +1,5 @@
 import type { Domain, Environment, ServiceRef } from "../../data/types";
 
-/**
- * How well a zone's name fits a project's or service's: 0 when its label
- * (klipit of klipit.no) is the project's name, 1 the service's, 2 when one
- * holds the other in a part of 3 characters or more (project detoo-web,
- * zone detoo.no), 3 when nothing ties them.
- */
 function nameFit(zone: string, ref: ServiceRef) {
   const label = zone.split(".")[0] ?? "";
   const project = ref.project.toLowerCase();

@@ -69,18 +69,12 @@ const levels = [
   ["error", "Error"],
 ] as const;
 
-/** Rendered lines are capped; the stream keeps more for filtering. */
 const VISIBLE = 500;
 
-/** Rows open at once; opening another closes the oldest. */
 const OPEN_CAP = 20;
 
-/** Fields the time column already shows, left out of the row (not its details). */
 const timeKeys = new Set(["time", "ts", "timestamp", "@timestamp"]);
 
-// The column widths, shared by the header and the rows so they line up:
-// in the rows' mono font, so ch is the same width in both tables. Phones
-// leave the fields out (cells hidden below sm) for the message's room.
 const cols = (
   <colgroup>
     <col className="w-[calc(9ch+2.5rem)] font-mono text-xs" />
@@ -90,7 +84,6 @@ const cols = (
   </colgroup>
 );
 
-/** A line read for the table: its level, its parts and its time in ms. */
 type Row = {
   line: LogLine;
   level: LogLevel;
@@ -98,15 +91,11 @@ type Row = {
   at: number | null;
 };
 
-// Each line is read once: lines are immutable and the stream keeps at
-// most LOG_CAP, so the map holds no more than the lines still around.
 const read = new WeakMap<LogLine, Row>();
 function rowOf(line: LogLine): Row {
   let row = read.get(line);
   if (!row) {
     const log = parseLog(line.text);
-    // A structured line's own level decides, so the column, the switch
-    // and the chart agree (level=50, a nested "level" in JSON).
     const named = log.level === null ? undefined : namedLevel(log.level);
     row = {
       line,
@@ -133,11 +122,9 @@ function matcher(query: string): (text: string) => boolean {
   return (text) => text.toLowerCase().includes(needle);
 }
 
-/** Scrolls the window to the newest line, at the end of the page. */
 const toEnd = () =>
   window.scrollTo({ top: document.documentElement.scrollHeight });
 
-/** Where the sticky controls end on screen, so a jump lands under them. */
 function stuckBottom(el: HTMLElement | null) {
   if (!el) return 0;
   const top = Number.parseFloat(getComputedStyle(el).top);
@@ -179,7 +166,6 @@ export function LogsPane({
     (filter.build
       ? (deploying?.number ?? releases[0]?.number ?? null)
       : (deploying?.number ?? active));
-  // Earlier releases' containers are gone; their kept output is read once.
   const liveNumber = deploying?.number ?? active;
   const live = release === active || release === deploying?.number;
   const app = useServiceLogs(ref, filter.build ? null : release, {
@@ -195,8 +181,6 @@ export function LogsPane({
   );
   const build = useBuildLog(ref, filter.build ? release : null);
   const stream: LogStream = filter.build ? build : app;
-  // The build has no chart, so no range; a range ends in the past, so
-  // there's nothing to follow while it's set.
   const range = filter.build ? null : filter.range;
   const followable = (live || filter.build) && !range;
 
@@ -223,24 +207,17 @@ export function LogsPane({
       if (filter.level && row.level !== filter.level) continue;
       if (out.length < VISIBLE) out.push(row);
     }
-    // The stream is newest first; read top to bottom like a terminal.
     return { shown: out.reverse(), counts };
   }, [stream.lines, filter.level, filter.query, range]);
 
-  // The stream's newest line when following stopped, to count what came
-  // since. The whole stream, not the shown lines, so a filter changed
-  // while paused counts nothing. Another source drops the mark: its
-  // lines aren't the ones counted from.
   const [mark, setMark] = useState<string | undefined>();
   if (useChanged(filter.follow))
     setMark(filter.follow ? undefined : stream.lines[0]?.key);
   if (useChanged(`${release} ${filter.build}`)) setMark(undefined);
   const markAt = mark ? stream.lines.findIndex((l) => l.key === mark) : -1;
-  // A mark the stream no longer keeps means more came than it holds.
   const evicted = mark !== undefined && markAt < 0;
   const fresh = evicted ? stream.lines.length : Math.max(markAt, 0);
 
-  // The time range on screen, which the chart outlines.
   const outline = () => {
     const rows = body.current?.querySelectorAll<HTMLElement>("tr[data-at]");
     if (!rows?.length) return setSeen(null);
@@ -252,12 +229,6 @@ export function LogsPane({
     const to = Number(rows[last]?.dataset.at);
     setSeen((was) => (was?.[0] === from && was[1] === to ? was : [from, to]));
   };
-  // After the lines change, following keeps the newest in view and the
-  // outline moves: on every change of the shown lines (the marker below,
-  // a new element each time, also when the height stays) and on any
-  // change of the pane's size (the chart above the lines, the window).
-  // In the next frame, once per frame: after the router's own scroll
-  // reset on arrival, which would otherwise read as scrolling up.
   const settled = useRef(0);
   const settleNow = useEffectEvent(() => {
     settled.current = 0;
@@ -273,15 +244,11 @@ export function LogsPane({
   const linesChanged = useCallback((el: HTMLSpanElement | null) => {
     if (el) settle();
   }, []);
-  /** Follows (or pauses); following starts at the newest line. */
   const follow = (on: boolean) => {
     onFilter({ ...filter, follow: on });
     if (on) toEnd();
   };
 
-  // Scrolling decides following: up pauses it, the end resumes it. Only
-  // scrolling does: a page that grows under a paused view stays paused.
-  // One measure per frame, on scroll only.
   const frame = useRef(0);
   useEventListener(
     window,
@@ -300,7 +267,6 @@ export function LogsPane({
     },
     { passive: true },
   );
-  // Cleared too: a frame cancelled but still marked would block the next.
   useMountEffect(() => () => {
     cancelAnimationFrame(frame.current);
     cancelAnimationFrame(settled.current);
@@ -325,7 +291,6 @@ export function LogsPane({
       setOpen((was) => {
         const next = new Set(was);
         if (!next.delete(key)) next.add(key);
-        // The last few opened stay open; older ones close.
         for (const old of next) {
           if (next.size <= OPEN_CAP) break;
           next.delete(old);
@@ -335,8 +300,6 @@ export function LogsPane({
     [],
   );
 
-  // The deploy in flight, the serving release, the build; earlier
-  // releases with kept output are picked from a list.
   const tabs = [
     ...(deploying
       ? [{ n: deploying.number, label: `r${deploying.number}` }]
@@ -345,7 +308,6 @@ export function LogsPane({
       ? [
           {
             n: active,
-            // Starting until its health check first passes, as the header says.
             label: `r${active} ${service.stopped_at ? "stopped" : service.status.health === "starting" ? "starting" : "serving"}`,
           },
         ]
@@ -527,7 +489,6 @@ export function LogsPane({
               onJump={jump}
               onRange={(from, to) => {
                 onFilter({ ...filter, range: [from, to], follow: false });
-                // A new range reads from its start.
                 window.scrollTo({ top: 0 });
               }}
             />
@@ -612,10 +573,6 @@ export function LogsPane({
   );
 }
 
-/**
- * The index of the first row whose bottom is below y on screen; the
- * number of rows when every row is above it.
- */
 function firstBelow(rows: NodeListOf<HTMLElement>, y: number) {
   let lo = 0;
   let hi = rows.length;
@@ -628,12 +585,6 @@ function firstBelow(rows: NodeListOf<HTMLElement>, y: number) {
   return lo;
 }
 
-/**
- * One line in the logs table: time, level, message and fields on one
- * line, cut at the edge; a click (or its time, from the keyboard) opens
- * every field and the whole line under it. Errors get a red rule and a
- * tint, warnings an amber rule.
- */
 const LogTableRow = memo(function LogTableRow({
   row: { line, level, log, at },
   open,
@@ -656,7 +607,6 @@ const LogTableRow = memo(function LogTableRow({
     <>
       <tr
         data-at={at ?? undefined}
-        // Selecting text in a line isn't a click on it.
         onClick={() =>
           getSelection()?.isCollapsed !== false && onToggle(line.key)
         }
@@ -736,7 +686,6 @@ const LogTableRow = memo(function LogTableRow({
                 ))}
               </dl>
             )}
-            {/* The line as it came: under the fields for a structured one. */}
             <div
               className={`break-words whitespace-pre-wrap ${structured ? "mt-2 text-mut" : "text-fg"}`}
             >
@@ -775,7 +724,6 @@ export const LogRow = memo(function LogRow({
   const parts = line.text.split(/\b(WARN(?:ING)?|ERROR|FATAL|PANIC)\b/);
   return (
     <div
-      // Long lines wrap (under their time) instead of running off the edge.
       className={`border-l-2 pr-3 pl-[calc(0.75rem+9ch)] -indent-[9ch] break-words whitespace-pre-wrap ${level === "error" ? "border-fail bg-fail-bg" : level === "warn" ? "border-warn bg-warn-bg" : "border-transparent"}`}
     >
       {line.time && <span className="text-faint">{clockSec(line.time)} </span>}

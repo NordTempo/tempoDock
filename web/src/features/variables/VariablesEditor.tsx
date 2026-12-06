@@ -30,11 +30,6 @@ import { hasReference, maskUrlPasswords, resolve } from "./references";
 
 const MASK = "••••••••••••";
 
-/**
- * A value this session typed (data/typed.ts): the new value of a staged
- * line, so it can be checked before Apply, and the live value once
- * applied, so it can be checked after. The rest stays masked.
- */
 function typedOnly(env: EnvRef, v: Variable) {
   const value = typedValue(
     env,
@@ -45,19 +40,12 @@ function typedOnly(env: EnvRef, v: Variable) {
   return v.pending ? { new: value } : { live: value };
 }
 
-/** The CLI's flags for a service's variables, or the shared ones. */
 const scopeFlags = (env: EnvRef, service: string | null) =>
   `${service ? `-s ${service}` : "--shared"} -e ${env.environment}`;
 
-/** Identifies a variable across lists: scope, owning service and key. */
 const idOf = (v: { key: string; scope: string; service?: string }) =>
   `${v.scope}:${v.service ?? ""}:${v.key}`;
 
-/**
- * The values a list shows: what this session revealed (one line, or all
- * of them), with the staged old and new values of revealed lines, and the
- * values this session typed. Shared by both views.
- */
 function useShownValues(env: EnvRef, revealAll: boolean) {
   const [revealedIds, setRevealedIds] = useState<ReadonlySet<string>>(
     new Set(),
@@ -76,7 +64,6 @@ function useShownValues(env: EnvRef, revealAll: boolean) {
   const shown = (v: Parameters<typeof idOf>[0]) =>
     revealAll || revealedIds.has(idOf(v));
   return {
-    /** Whether a line's values show: in the list, and in ApplyBox. */
     shown,
     valuesOf: (v: Variable) =>
       shown(v) ? values.get(idOf(v)) : typedOnly(env, v),
@@ -111,7 +98,6 @@ export function VariablesEditor({
   return <SharedVariables env={env} footer={footer} />;
 }
 
-/** The project Settings' editor of one environment's shared lines. */
 function SharedVariables({ env, footer }: { env: EnvRef; footer?: ReactNode }) {
   const all = useVariables(env, null);
   const isAdmin = useIsAdmin();
@@ -129,8 +115,6 @@ function SharedVariables({ env, footer }: { env: EnvRef; footer?: ReactNode }) {
   ]);
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {/* The row's name (Settings › Shared variables) is the heading;
-          this line says how many and how they apply. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span id="vars" className="min-w-0 flex-1 text-sec">
           {shared.length === 0
@@ -178,12 +162,6 @@ function SharedVariables({ env, footer }: { env: EnvRef; footer?: ReactNode }) {
   );
 }
 
-/**
- * A service's Variables tab: what it sees at runtime, in three groups.
- * Its own lines are edited here; the environment's shared lines and the
- * organization's variables are listed with where they are edited. Apply
- * is the service header's.
- */
 function ServiceVariables({ env, service }: { env: EnvRef; service: string }) {
   const org = useOrg();
   const all = useVariables(env, null);
@@ -345,7 +323,6 @@ function ServiceVariables({ env, service }: { env: EnvRef; service: string }) {
   );
 }
 
-/** Brings the add line into view, then focuses it (Add variable, N). */
 function useFocusNewLine(newLine: RefObject<HTMLInputElement | null>) {
   return () => {
     newLine.current?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -353,10 +330,6 @@ function useFocusNewLine(newLine: RefObject<HTMLInputElement | null>) {
   };
 }
 
-/**
- * A list's actions: Add variable (N), and Paste .env (V) and showing every
- * value (admins) in its menu.
- */
 function Actions({
   isAdmin,
   revealAll,
@@ -393,7 +366,6 @@ function Actions({
   );
 }
 
-/** The lines of one group, as one .env-like block. */
 function Lines({
   labelledBy,
   children,
@@ -425,7 +397,6 @@ const pendingRow = {
   remove: "bg-remove-bg",
 } satisfies Record<NonNullable<Variable["pending"]>, string>;
 
-/** What a staged mark means, for its tooltip. */
 const pendingWord = {
   add: "added, waits for Apply",
   update: "changed, waits for Apply",
@@ -438,12 +409,6 @@ const pendingText = {
   remove: "text-fail",
 } satisfies Record<NonNullable<Variable["pending"]>, string>;
 
-/**
- * One variable: its staged mark (+ added, ~ changed, − removed), name and
- * value, Show while masked, and Edit (Enter stages the new value) with
- * Remove or Discard in its menu. `readOnly` lists a line edited
- * elsewhere (a shared line on a service's tab).
- */
 function Line({
   n,
   env,
@@ -459,10 +424,8 @@ function Line({
   env: EnvRef;
   variable: Variable;
   readOnly?: boolean;
-  /** The service whose own line of the same name replaces this one. */
   overridden?: string;
   values: { live?: string; old?: string; new?: string } | undefined;
-  /** Every revealed variable, to resolve references. */
   all: Variable[];
   canReveal: boolean;
   onReveal: () => void;
@@ -534,8 +497,6 @@ function Line({
         {overridden && (
           <span className="text-mut">{overridden} sets its own</span>
         )}
-        {/* A staged add or change is edited like a live line: Enter
-            stages the new value in its place. */}
         {!readOnly && v.pending !== "remove" && !editing && (
           <button
             type="button"
@@ -613,7 +574,6 @@ function Value({
   }
 }
 
-/** The last line: type NAME=value and press Enter to stage it. */
 function NewLine({
   n,
   env,
@@ -639,10 +599,6 @@ function NewLine({
       { onSuccess: () => setText("") },
     );
   };
-  // Focused (Add variable, N), the row turns blue, its Enter hint turns
-  // white and the line under it says what to type, so the jump shows even
-  // though the row was already on screen. No ring: its square corners sat
-  // inside the list's rounded ones; the field's own edge marks focus.
   return (
     <div
       className={`${grid} group scroll-my-24 border-b-0 focus-within:bg-info-bg`}
@@ -677,8 +633,6 @@ function NewLine({
         </button>
         ↵
       </span>
-      {/* Always there (brighter while the row has focus), so nothing moves
-          when focus leaves: a click on Apply right after typing lands. */}
       <span className="col-span-full pb-1 pl-[68px] font-sans text-xs text-faint group-focus-within:text-fg">
         NAME=value, then Enter; several lines add several. Values like {"$"}
         {"{{db.DATABASE_URL}}"} read another service's. They wait for Apply.
@@ -687,10 +641,6 @@ function NewLine({
   );
 }
 
-/**
- * Bulk paste of a .env file (or one picked from disk), staged as one
- * change set, or applied at once with everything else staged.
- */
 function PasteEnv({
   env,
   service,

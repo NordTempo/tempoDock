@@ -18,7 +18,6 @@ import { type CommandRun, upsertRun } from "../runs/data";
 export type Job = components["schemas"]["Job"];
 export type SetJobRequest = components["schemas"]["SetJobRequest"];
 
-/** Runs the API keeps per job. */
 const KEEP = 20;
 
 // Outside the project tree, like runKeys: job.* audit events must not
@@ -61,10 +60,6 @@ export const jobQueries = {
     }),
 };
 
-/**
- * The list with job in it, by name. Job answers and events carry no
- * last_run (only the list does), so the cached one stays.
- */
 function upsertJob(jobs: Job[] | undefined, job: Job) {
   if (!jobs) return jobs;
   const old = jobs.find((j) => j.name === job.name);
@@ -120,7 +115,6 @@ export function applyJobRunEvent(queryClient: QueryClient, run: CommandRun) {
     jobs?.map((j) => {
       if (j.name !== name) return j;
       const last = j.last_run;
-      // An older run, or a late running copy of one that ended, is stale.
       if (
         last &&
         (last.id > run.id || (last.id === run.id && last.status !== "running"))

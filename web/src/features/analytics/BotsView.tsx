@@ -14,17 +14,12 @@ import {
 import { count } from "./parts";
 
 // A site's Bots view (ADR 0116): who reads the site at Dock's proxy, by
-// bot and company, crawlers that never run the script included, and the
-// page loads left out of the site's visits, by why. The site's filters
-// don't apply: bots keep no pages or sources. Its crawler rules (ADR
-// 0123) allow, slow or block bots at the proxy, by kind or company.
 
 type BotRequests = NonNullable<SiteBots["requests"]>[number];
 type LeftOut = NonNullable<SiteBots["left_out"]>[number];
 type Day = NonNullable<SiteBots["request_days"]>[number];
 type Kind = BotRequests["bot"]["kind"];
 type Action = BotRequests["action"];
-/** A site's crawler rules: a kind or a company to an action. */
 type Rules = NonNullable<Site["settings"]["crawlers"]>;
 
 const actions: [Action, string][] = [
@@ -33,7 +28,6 @@ const actions: [Action, string][] = [
   ["block", "Block"],
 ];
 
-/** The kinds rules name, in the order the panel lists them, by name. */
 const ruleKinds: [Kind, string][] = [
   ["ai-training", "AI training"],
   ["ai-search", "AI search"],
@@ -47,7 +41,6 @@ const ruleKinds: [Kind, string][] = [
   ["client", "HTTP clients"],
 ];
 
-/** The kinds' groups, as the tabs over the table show them. */
 const groups: [label: string, kinds: Kind[]][] = [
   ["All", []],
   ["AI", ["ai-training", "ai-search", "ai-agent"]],
@@ -59,7 +52,6 @@ const groups: [label: string, kinds: Kind[]][] = [
   ["Tools", ["client", "automation", "other"]],
 ];
 
-/** What a kind of bot does, in a word or two. */
 const kindWords: Record<Kind, string> = {
   "ai-training": "AI training",
   "ai-search": "AI search",
@@ -74,7 +66,6 @@ const kindWords: Record<Kind, string> = {
   other: "Unnamed",
 };
 
-/** Why a page load was left out, as the table says it. */
 const reasonWords: Record<LeftOut["reason"], string> = {
   user_agent: "Bot user agent",
   automation: "Automated browser",
@@ -116,8 +107,6 @@ export function BotsView({
       left: leftOut.reduce((n, r) => n + r.hits, 0),
       refused: requests.reduce((n, r) => n + r.refused, 0),
       slowed: requests.reduce((n, r) => n + r.slowed, 0),
-      // What the refused requests would have taken, at the bytes per
-      // request the bot was served.
       saved: requests.reduce((n, r) => {
         const served = r.requests - r.refused - r.slowed;
         return served > 0 ? n + (r.refused * r.bytes) / served : n;
@@ -251,7 +240,6 @@ export function BotsView({
   );
 }
 
-/** Each bot's requests, a bar behind each by its share. */
 function Readers({ rows }: { rows: BotRequests[] }) {
   const most = Math.max(1, ...rows.map((r) => r.requests));
   return (
@@ -304,7 +292,6 @@ function Readers({ rows }: { rows: BotRequests[] }) {
   );
 }
 
-/** What the proxy does with a bot now, and did in the range. */
 function ProxyCell({ row }: { row: BotRequests }) {
   const done = [
     row.refused > 0 && `${count(row.refused)} refused`,
@@ -330,11 +317,6 @@ function ProxyCell({ row }: { row: BotRequests }) {
   );
 }
 
-/**
- * The site's crawler rules: one row per kind of bot, then the companies
- * with a rule of their own, which wins over their bots' kind's. A change
- * applies at the proxy at once.
- */
 function CrawlerRules({
   project,
   site,
@@ -347,7 +329,6 @@ function CrawlerRules({
   site: string;
   rules: Rules;
   requests: BotRequests[];
-  /** Every company rules can name. */
   companies: string[];
   canEdit: boolean;
 }) {
@@ -364,12 +345,10 @@ function CrawlerRules({
   const companies = Object.keys(rules)
     .filter((k) => !ruleKinds.some(([kind]) => kind === k))
     .sort();
-  // The range's companies first, then the rest Dock knows.
   const seen = new Set(requests.map((r) => r.bot.operator ?? ""));
   const choices = known
     .filter((c) => !(c in rules))
     .sort((a, b) => Number(seen.has(b)) - Number(seen.has(a)));
-  /** What the range's bots of a kind or company were, and what was done. */
   const summary = (match: (r: BotRequests) => boolean) => {
     const rows = requests.filter(match);
     const refused = rows.reduce((n, r) => n + r.refused, 0);
@@ -500,7 +479,6 @@ function CrawlerRules({
   );
 }
 
-/** The left-out page loads, by bot or network and reason. */
 function LeftOutTable({ rows }: { rows: LeftOut[] }) {
   const most = Math.max(1, ...rows.map((r) => r.hits));
   return (
@@ -547,7 +525,6 @@ function LeftOutTable({ rows }: { rows: LeftOut[] }) {
   );
 }
 
-/** Requests per day at the proxy: people below, bots on top. */
 function RequestDays({ days }: { days: Day[] }) {
   if (days.length === 0) return null;
   const most = Math.max(1, ...days.map((d) => d.requests));

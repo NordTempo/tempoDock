@@ -5,10 +5,6 @@ import { useAction } from "../../data/mutations";
 import type { State } from "../../ui/status";
 
 // The organization's public status pages (ADR 0073). What a page says is
-// worked out on the server from uptime checks, alerts and sleep, so
-// data/live.ts refetches these on uptime, alert and sleep events and on
-// status_page.* and incident.* audit events. A page carries its incidents
-// of the last 90 days, so an incident's screen reads its page.
 
 type Schema = components["schemas"];
 type PageSchema = Schema["StatusPage"];
@@ -30,7 +26,6 @@ export type IncidentState = IncidentSchema["state"];
 /** The states an update may post. */
 export type PostState = Schema["PostIncidentUpdateRequest"]["state"];
 type HostnameSchema = Schema["StatusHostname"];
-/** A page's custom hostname, its records as an array. */
 type StatusHostname = Omit<HostnameSchema, "records"> & {
   records: NonNullable<HostnameSchema["records"]>;
 };
@@ -67,7 +62,6 @@ export type OutsideCheck = Omit<
   history: NonNullable<Schema["UptimeCheck"]["history"]>;
 };
 
-/** The API's check, its lists as arrays. */
 const toOutside = (c: Schema["UptimeCheck"]): OutsideCheck => ({
   ...c,
   used_by: c.used_by ?? [],
@@ -75,14 +69,12 @@ const toOutside = (c: Schema["UptimeCheck"]): OutsideCheck => ({
   history: c.history ?? [],
 });
 
-/** The API's incident, its lists as arrays. */
 const toIncident = (i: IncidentSchema): StatusIncident => ({
   ...i,
   components: i.components ?? [],
   updates: i.updates ?? [],
 });
 
-/** The API's page, its lists as arrays. */
 const toPage = (p: PageSchema): StatusPage => ({
   ...p,
   components: (p.components ?? []).map((c) => ({
@@ -292,7 +284,6 @@ export const useOpenIncident = (slug: string) =>
       i.state === "draft" ? `Saved draft ${i.title}` : `Opened ${i.title}`,
   );
 
-/** What a toast says after an update that moves an incident or window on. */
 const postedText: Partial<Record<IncidentState, string>> = {
   resolved: "Resolved",
   in_progress: "Started",

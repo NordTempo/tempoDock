@@ -23,16 +23,11 @@ import { resolveRange } from "./ranges";
 import { assetRewriter } from "./replayAssets";
 
 // The session replay player (ADR 0037, phase A3, mock A): rrweb's
-// replayer scaled into the page, a scrubber with the visit's page views
-// and errors on it, and a column with the timeline following playback.
-// Loading the recording is audited; the column says so. Its images and
-// fonts load through Dock (replayAssets).
 
 type Item = NonNullable<ReplayDetail["timeline"]>[number];
 
 type Tab = "all" | "error" | "event";
 
-/** m:ss of a duration in milliseconds. */
 const mmss = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -72,8 +67,6 @@ export function ReplayPlayer({
         (h) => h.hostname,
       ),
   }).data;
-  // The recording, read again when its segments change. Big: compared by
-  // key, not by value, and dropped once the page leaves it.
   const recording = useQuery({
     queryKey: [
       "analytics",
@@ -127,7 +120,6 @@ export function ReplayPlayer({
         <p className="text-fail">{error?.message ?? loadError}</p>
       )}
       {replay && events ? (
-        // A new recording or start point is a new player.
         <Player
           key={`${recording.dataUpdatedAt} ${at} ${atTime}`}
           replay={replay}
@@ -142,10 +134,6 @@ export function ReplayPlayer({
   );
 }
 
-/**
- * Previous and Next through the list the replay was opened from, newest
- * first: its query is the list's, so mostly already loaded.
- */
 function Walk({
   project,
   site,
@@ -164,7 +152,6 @@ function Walk({
 }) {
   const org = useOrg();
   const filters = (list.f ?? []).flatMap((f) => parseFilter(f) ?? []);
-  // The list's range as it queried it: a calendar range from the site.
   const created = useSuspenseQuery({
     ...sitesQuery(project),
     select: (all) => all.find((s) => s.name === site)?.created_at ?? "",
@@ -250,14 +237,12 @@ function Player({
     };
   });
 
-  // Fit the recorded viewport into the frame.
   const [width, setWidth] = useState(0);
   const fitFrame = useResizeObserver<HTMLDivElement>((el) =>
     setWidth(el.clientWidth),
   );
   const scale = width ? Math.min(1, width / size.width) : 1;
 
-  // The clock moves only while playing.
   useInterval(
     () => setNow(player.current?.getCurrentTime() ?? 0),
     playing ? 250 : null,
@@ -459,7 +444,6 @@ function Player({
   );
 }
 
-/** The progress bar, with a tick per page view and error, seekable. */
 function Scrubber({
   total,
   now,

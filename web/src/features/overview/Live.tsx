@@ -11,7 +11,6 @@ import { AuditLogLink } from "../audit/LogLink";
 
 type Entry = { id: string; time: string; body: ReactNode };
 
-/** Drops the project from audit targets: "shop/staging/web" → "staging/web". */
 const local = (target: string, project: string) =>
   target.startsWith(`${project}/`) ? target.slice(project.length + 1) : target;
 
@@ -22,7 +21,6 @@ function auditEntry(e: AuditEvent, project: string): Entry {
     body: (
       <>
         <Actor name={e.actor} kind={e.actor_kind} />{" "}
-        {/* A failure reads as one, in the failure colour. */}
         <span className={/fail/.test(e.action) ? "text-fail" : undefined}>
           {pastLabel(e.action)}
         </span>{" "}
@@ -85,8 +83,6 @@ export function Activity({
     (e) =>
       !environment || e.target === prefix || e.target.startsWith(`${prefix}/`),
   );
-  // Outcomes only (live, failed, crashes): each deploy step ("Stopping
-  // release 3") is the Deploy view's business, not the activity's.
   const feed = useFeed(project).filter(
     (item) =>
       item.kind !== "progress" &&

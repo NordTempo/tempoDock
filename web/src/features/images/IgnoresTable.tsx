@@ -5,11 +5,6 @@ import type { VulnIgnore } from "./data";
 import { mayIgnore, useRemoveIgnore, where } from "./ignores";
 import { VulnId } from "./parts";
 
-// Ignores as a table, for the org's Ignores page (mock L1) and an
-// image's Ignored view (L2): what, where, why, until when and by whom,
-// with Remove for those who may.
-
-/** "Feb 8", "always" or "expired Nov 2". */
 function until(ig: VulnIgnore) {
   if (!ig.expires) return "always";
   return ig.expired ? `expired ${day(ig.expires)}` : day(ig.expires);

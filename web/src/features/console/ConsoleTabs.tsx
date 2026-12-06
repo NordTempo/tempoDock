@@ -13,7 +13,6 @@ export function ConsoleTabs({ children }: { children: ReactNode }) {
   const pathname = useLocation({ select: (l) => l.pathname });
   const entry = consoleEntryOf(pathname);
   return (
-    // The page's own bar (a <header>) goes first, then this row, then the page.
     <div className="flex min-w-0 flex-1 flex-col [&>header]:-order-1">
       {entry && entry.pages.length > 1 && (
         <nav

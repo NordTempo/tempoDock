@@ -8,10 +8,8 @@ import { OrgSettingsBar } from "../org/SettingsBar";
 import { AuditTable } from "./AuditTable";
 import { type AuditSearch, MAX } from "./search";
 
-/** The API's default page of events. */
 const PAGE = 100;
 
-/** The action filter's groups: an API prefix and what it covers. */
 const actions = [
   ["release.", "deploys, restarts, rollbacks"],
   ["variables.", "variables"],
@@ -31,7 +29,6 @@ const actions = [
   ["user.", "users and sign-ins"],
 ] as const;
 
-/** The platform log's own groups (operators, in the console). */
 const platformActions = [
   ["server.", "servers"],
   ["platform.", "Dock updates and address"],
@@ -39,10 +36,8 @@ const platformActions = [
   ["alert.", "alerts"],
 ] as const;
 
-/** Every filter control is this tall, so the row lines up. */
 const control = "h-[28px]";
 
-/** The events as CSV; names people typed can't run as formulas (ui/csv.ts). */
 function toCsv(events: AuditEvent[]) {
   return csv([
     [
@@ -87,11 +82,9 @@ export function AuditPage({
   onSearch: (search: AuditSearch) => void;
   inSettings?: boolean;
 }) {
-  // The platform's log (the console) has no organization, so no projects.
   const projects = (
     useQuery({ ...queries.projects(), enabled: !search.platform }).data ?? []
   ).map((p) => p.name);
-  // An archived project's link lands here too; keep it selectable.
   if (search.project && !projects.includes(search.project)) {
     projects.push(search.project);
   }
@@ -122,7 +115,6 @@ export function AuditPage({
     .join(" ");
 
   const q = search.q?.toLowerCase();
-  // Clear shows only when a filter is on; it keeps which log this is.
   const filtered = !!(
     search.project ||
     search.action ||

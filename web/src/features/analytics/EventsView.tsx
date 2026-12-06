@@ -92,7 +92,6 @@ export function EventsView({
         </Panel>
         {picked && (
           <Props
-            // A new event starts on its first property.
             key={picked.name}
             project={project}
             site={site}
@@ -106,7 +105,6 @@ export function EventsView({
   );
 }
 
-/** One event, picked to show its properties. */
 function EventRow({
   e,
   values,
@@ -117,7 +115,6 @@ function EventRow({
   e: SiteEvent;
   values: number[];
   picked: boolean;
-  /** Whether the range before was read: without it, no change shows. */
   compared: boolean;
   onPick: () => void;
 }) {
@@ -151,7 +148,6 @@ function EventRow({
   );
 }
 
-/** An event's properties: a tab per key, its values by count. */
 function Props({
   project,
   site,

@@ -3,16 +3,9 @@ import { clock, day } from "../../ui/format";
 import type { AppMetricChart } from "./data";
 import { axisFormatOf, formatOf, niceTop } from "./format";
 
-// An app metric's chart: its lines (a value of its attribute each, or
-// one) over the range, as LineChart draws one, in the compact look of
-// the Metrics tab's small multiples: hairline grid, 1.5px lines, a
-// crosshair with each line's value on hover or with the arrow keys. No
-// chart library, no animation.
-
 const W = 1000;
 const H = 100;
 
-/** Line colours, biggest line first; the rest are faint. */
 const colors = [
   "text-info",
   "text-mem-platform",
@@ -30,10 +23,8 @@ export const MetricChart = memo(function MetricChart({
 }: {
   chart: AppMetricChart;
   title: ReactNode;
-  /** The range's start (ms) and step: a line's i-th value is at from + i·step. */
   from: number;
   stepSeconds: number;
-  /** Beside the title: Unpin. */
   action?: ReactNode;
 }) {
   const format = formatOf(c);
@@ -45,10 +36,8 @@ export const MetricChart = memo(function MetricChart({
     let m = 0;
     for (const l of c.lines)
       for (const v of l.values) if (v !== null && v > m) m = v;
-    // Bytes round in MiB, as they read: 20M, not 19.1M.
     return c.unit === "By" ? niceTop(m / 2 ** 20) * 2 ** 20 : niceTop(m);
   }, [c.lines, c.unit]);
-  // Each line's path, broken where a step has no value.
   const paths = useMemo(
     () =>
       c.lines.map((l) => {
@@ -170,7 +159,6 @@ export const MetricChart = memo(function MetricChart({
             className="absolute inset-0 size-full overflow-visible"
             aria-hidden
           >
-            {/* Biggest last, on top. */}
             {paths
               .map((d, i) => ({ d, i }))
               .reverse()
@@ -189,8 +177,6 @@ export const MetricChart = memo(function MetricChart({
               ))}
           </svg>
           {c.error ? (
-            // Pinned with an aggregation its metric doesn't take: Edit
-            // unpins it.
             <p className="absolute inset-0 grid place-items-center px-2 text-center text-xs text-fail">
               {c.error}
             </p>

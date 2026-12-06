@@ -15,7 +15,6 @@ const blank: NewServer = {
   builder: false,
 };
 
-/** `dock server add` with the form's flags. */
 const cliOf = (f: NewServer) =>
   [
     "dock server add",
@@ -117,7 +116,6 @@ export function AddServer({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** A secret on one line with its copy button. */
 function Secret({ label, text }: { label: string; text: string }) {
   return (
     <div className="flex flex-wrap items-center gap-2.5 rounded-ctl border border-line bg-side px-3 py-2">
@@ -141,10 +139,8 @@ const waiting: Record<ServerStatus, string> = {
   revoked: "Its key was revoked before it was used.",
 };
 
-/** The install command and join token, shown once, and the live status. */
 function Added({ added, onDone }: { added: AddedServer; onDone: () => void }) {
   const { name } = added.server;
-  // Status events patch the list (data/live.ts).
   const status =
     useServers().find((s) => s.name === name)?.status ?? added.server.status;
   return (

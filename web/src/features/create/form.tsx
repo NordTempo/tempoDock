@@ -2,14 +2,8 @@ import { type ReactNode, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button, DialogFoot, ErrorText } from "../../ui/kit";
 
-// Shared parts of forms: a label column, name rules as core has them, the
-// one validation pattern, a footer with the CLI equivalent, and the
-// "Saved" mark for settings that save on change.
-
-/** core's nameRe: DNS-safe, since service names are private hostnames. */
 const nameRe = /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/;
 
-/** core's reserved names: the UI's pages at /<org> and /<org>/<project>. */
 const reserved = {
   org: [
     "access",
@@ -120,7 +114,6 @@ export function Field({
   );
 }
 
-/** "a name", "a name and an image", "a, b and c". */
 const list = (items: readonly string[]) =>
   items.length < 2
     ? (items[0] ?? "")
@@ -146,23 +139,16 @@ export function useValidation() {
   return {
     form,
     tried,
-    /** A missing field's message, once a submit was tried. */
     required: (empty: boolean, message: string) =>
       tried && empty ? message : undefined,
-    /** Lets a submit go on when `ok`; otherwise marks the form. */
     check: (ok: boolean) => {
       if (ok) return true;
-      // Each failed submit marks the fields, then focuses the first one.
       flushSync(() => setTried(true));
       form.current
         ?.querySelector<HTMLElement>('[aria-invalid="true"]')
         ?.focus();
       return false;
     },
-    /**
-     * The footer's line after a failed submit: what is still missing
-     * (falsy entries are skipped), or a hint to fix the marked fields.
-     */
     problem: (missing: readonly (string | false)[], wrong = false) => {
       if (!tried) return undefined;
       const need = missing.filter((m) => typeof m === "string");

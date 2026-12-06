@@ -5,14 +5,9 @@ import { type Site, useUpdateSite } from "./data";
 import { type PolicyLanguage, policyLanguages, policyText } from "./policy";
 
 // What a site's analytics settings mean for cookies and consent (ADR 0085,
-// Saile's pick A): the site's status, what it collects with a consent
-// label each, the snippet a consent banner calls, and privacy-policy text
-// to copy. The status and labels come from the API (Site.privacy), so the
-// UI, CLI and MCP say the same. Not legal advice, and the page says so.
 
 type Feature = components["schemas"]["PrivacyFeature"];
 
-/** A feature's consent label as the table shows it. */
 const labels: Record<Feature["consent"], { words: string; tone: string }> = {
   not_needed: { words: "Not needed", tone: "text-ok" },
   after_consent: { words: "After consent", tone: "text-warn" },

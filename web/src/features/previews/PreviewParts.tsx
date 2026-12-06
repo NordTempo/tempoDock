@@ -100,7 +100,6 @@ export function PreviewLine({ env }: { env: EnvRef }) {
   );
 }
 
-/** A copy's numbers: "4 columns masked · 41 MB · 12 s · 2 hours ago". */
 function copyFacts(d: PreviewDatabase) {
   const facts: string[] = [];
   if (d.masked_columns) facts.push(`${d.masked_columns} columns masked`);

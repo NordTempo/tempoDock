@@ -49,7 +49,6 @@ export function FromGitHub({
   );
 }
 
-/** Step one: the repositories, newest push first, filtered as typed. */
 function RepoStep({
   repos,
   head,
@@ -82,13 +81,8 @@ function RepoStep({
   );
 }
 
-/** A service to create: the directory it builds and its name. */
 type Pick = { dir: string; name: string };
 
-/**
- * A DNS-safe service name for a directory: its last part, or the
- * repository's name at the root, with -2, -3... when taken.
- */
 function suggestName(repo: string, dir: string, taken: readonly string[]) {
   const base =
     toName(dir.split("/").at(-1) || repo.split("/").at(-1) || "web")
@@ -100,10 +94,6 @@ function suggestName(repo: string, dir: string, taken: readonly string[]) {
   return name;
 }
 
-/**
- * Step two: the branch, then the directories that look like an app
- * (ticked ones become services), and one typed directory for any other.
- */
 function PathStep({
   env,
   repo,
@@ -126,9 +116,7 @@ function PathStep({
   const branches = useGitHubBranches(repo.full_name);
   const paths = useGitHubPaths(repo.full_name, branch);
   const [picks, setPicks] = useState<Pick[]>([]);
-  // A directory typed by hand, for one that doesn't look like an app.
   const [other, setOther] = useState("");
-  // Its name, once typed; until then one is suggested from it.
   const [otherName, setOtherName] = useState<string | null>(null);
   const otherDir = other.trim().replace(/^\/+|\/+$/g, "");
   const created = useRef<string[]>([]);
@@ -384,7 +372,6 @@ function PathStep({
   );
 }
 
-/** A new service's name, next to the directory it builds. */
 function PickRow({
   pick,
   problem,

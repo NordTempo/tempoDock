@@ -12,7 +12,6 @@ import { ms } from "./format";
 /** Spans a waterfall renders in place before "Open full trace". */
 export const INLINE_SPANS = 200;
 
-/** Bar colours by service, in the order services first appear. */
 const serviceColors = [
   "bg-info/70",
   "bg-mem-platform/70",
@@ -23,7 +22,6 @@ const serviceColors = [
 
 type Row = { span: TraceSpan; depth: number; last: boolean };
 
-/** The spans in tree order: each after its parent, siblings by start. */
 function treeOrder(spans: TraceSpan[]): Row[] {
   const ids = new Set(spans.map((s) => s.span));
   const children = new Map<string, TraceSpan[]>();
@@ -36,7 +34,6 @@ function treeOrder(spans: TraceSpan[]): Row[] {
     }
   }
   const out: Row[] = [];
-  // Iterative, so a 2,000-span chain can't overflow the stack.
   const stack: Row[] = roots
     .map((span, i) => ({ span, depth: 0, last: i === roots.length - 1 }))
     .reverse();

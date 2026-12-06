@@ -36,10 +36,8 @@ export function AddressPage() {
       <Page>
         <Panel>
           <table>
-            {/* Labels sit level with their controls. */}
             <tbody className="[&>tr>td]:align-middle">
               <tr>
-                {/* Level with the input, above its hint line. */}
                 <td className="w-36 pt-3 align-top! text-faint">
                   Public address
                 </td>
@@ -112,11 +110,6 @@ export function AddressPage() {
   );
 }
 
-/**
- * The hostname, in the app's save model for text: Save and Cancel while it
- * differs from the saved one, Enter saves, Esc cancels, "Saved" after.
- * Remove asks first. An empty Save says what to type.
- */
 function HostnameForm({ address }: { address: Address }) {
   const set = useSetAddress();
   const remove = useRemoveAddress();
@@ -176,8 +169,6 @@ function HostnameForm({ address }: { address: Address }) {
           </Button>
         )}
         <Saved ok={set.isSuccess && !changed} />
-        {/* Beside the field while it holds the saved name, where Save and
-            Cancel go once it changes; it asks first. */}
         {address.hostname && !changed && (
           <Button small danger onClick={() => setAsking(true)}>
             Remove
@@ -223,7 +214,6 @@ function HostnameForm({ address }: { address: Address }) {
   );
 }
 
-/** The record to create, and what the name resolves to now. */
 function DNS({ address }: { address: Address }) {
   const records = address.dns_records ?? [];
   const resolved = address.resolved_ips ?? [];
@@ -258,7 +248,6 @@ function DNS({ address }: { address: Address }) {
   );
 }
 
-/** A base domain's certificate as its status reads. */
 function wildcardState(w: Wildcard): State {
   switch (w.status) {
     case "active":
@@ -274,10 +263,6 @@ function wildcardState(w: Wildcard): State {
   }
 }
 
-/**
- * Each base domain's wildcard certificate: served, being issued, failing
- * (with Retry), or why its hostnames get a certificate each.
- */
 function Wildcards({ wildcards }: { wildcards: Wildcard[] }) {
   const retry = useRetryWildcards();
   return (

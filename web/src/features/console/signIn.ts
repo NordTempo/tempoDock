@@ -10,7 +10,6 @@ export type Provider = components["schemas"]["SSOProvider"];
 
 const providersKey = ["platform", "sso-providers"];
 const settingsKey = ["platform", "sign-in"];
-// The public sign-in page's buttons (features/sso/data.ts).
 const methodsKey = ["sign-in-methods"];
 
 export const ssoProvidersQuery = () =>

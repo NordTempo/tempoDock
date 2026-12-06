@@ -5,13 +5,6 @@ import { Actor, Panel, Scroll } from "../../ui/kit";
 import { AuditDetail } from "./AuditDetail";
 import { AuditLogLink } from "./LogLink";
 
-/**
- * Each audit action in plain words: the label for the log's Action column
- * ("lock environment") and the past tense that reads before the event's
- * target in sentences ("locked" blog/production). Targets often carry
- * their noun ("token deploy-bot", "request #1"), so the past tense leaves
- * it out. Actions not listed show their raw key.
- */
 const words: Record<string, readonly [label: string, past: string]> = {
   "access_model.enforce": [
     "enforce permission model",
@@ -481,7 +474,6 @@ export function when(iso: string) {
     : `${day(iso)} ${clockSec(iso).slice(0, 5)}`;
 }
 
-/** "Today", "Yesterday", "Nov 4", or "Nov 4, 2025" in another year. */
 function dayHead(iso: string) {
   const d = new Date(iso);
   const today = new Date();
@@ -617,6 +609,5 @@ export function AuditTable({
   );
 }
 
-/** A summary with image digests cut to 7 characters (the title keeps all). */
 const shortDigests = (text: string) =>
   text.replace(/@sha256:([0-9a-f]{7})[0-9a-f]+/g, "@$1");

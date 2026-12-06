@@ -25,10 +25,6 @@ import { hiddenFailures } from "./failed";
 
 const actionClass = "btn sm no-underline";
 
-/**
- * The project's problems, plus failed deploys a rollback or restart
- * hides (failed.ts), next to the other failed deploys.
- */
 function useAllProblems(project: string): Problem[] {
   const problems = useProblems(project);
   const services = useProjectOverview(project).environments.flatMap(
@@ -40,7 +36,6 @@ function useAllProblems(project: string): Problem[] {
     const release = hidden.get(service.service.id);
     return release ? [{ kind: "deploy_failed", service, release }] : [];
   });
-  // Crashes stay first; failed deploys come right after them.
   const at = problems.findLastIndex((p) => p.kind === "crashed") + 1;
   return [...problems.slice(0, at), ...extra, ...problems.slice(at)];
 }
@@ -110,8 +105,6 @@ export function Problems({
   );
   if (problems.length === 0) return null;
   return (
-    // One grid for every row (each row a subgrid), so the times and
-    // actions line up whatever the width of each.
     <ol
       aria-label={`Problems in ${environment}`}
       className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 border-t border-line"
@@ -145,18 +138,12 @@ function problemKey(p: Problem) {
 }
 
 type RowProps = {
-  /** Its place in the list: keys 1 to 9 reach its action. */
   n: number;
   problem: Problem;
-  /** How many more alerts like this one were folded into its row. */
   more: number;
   project: string;
 };
 
-/**
- * Folds alerts of one kind on one service ("New error" on web, three
- * times) into the first one's row, which says how many more there are.
- */
 function fold(problems: Problem[]) {
   const rows: { problem: Problem; more: number }[] = [];
   const seen = new Map<string, { problem: Problem; more: number }>();
@@ -179,10 +166,6 @@ function fold(problems: Problem[]) {
   return rows;
 }
 
-/**
- * One problem as a sentence that starts with what it's about ("web r8
- * failed its health check"), its age and its one action.
- */
 function ProblemRow({ n, problem: p, more, project }: RowProps) {
   const org = useOrg();
   switch (p.kind) {
@@ -302,7 +285,6 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
     case "backup_failed": {
       const ref = serviceRef(p.service.service);
       const at = p.backup.finished_at ?? p.backup.started_at;
-      // Trailing punctuation would clash with the sentence's own period.
       const error = p.backup.error?.replace(/[\s:.]+$/, "");
       return (
         <Row
@@ -422,7 +404,6 @@ function ProblemRow({ n, problem: p, more, project }: RowProps) {
   }
 }
 
-/** Changes saved in an environment and not applied yet, with Review. */
 function StagedRow({
   n,
   environment: env,
@@ -478,7 +459,6 @@ function StagedRow({
   );
 }
 
-/** Applies an environment's staged changes from a problem row. */
 function ApplyStaged({
   n,
   project,
@@ -505,10 +485,6 @@ function ApplyStaged({
   );
 }
 
-/**
- * A problem's line: a coloured mark, the sentence (led by `who`, the
- * service, domain or server it is about), its age and its action.
- */
 function Row({
   tone,
   glyph,

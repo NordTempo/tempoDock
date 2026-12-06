@@ -33,15 +33,12 @@ export function CheckedLine({
   const drill = useRunDrill();
   const parts = checkedParts(backups, checkedWords);
   if (parts.length === 0) return null;
-  // Template databases have drills; a volume's check covers it.
   const drillable = backups.restorable && backups.kind !== "volume";
   return (
     <>
       <dt>Checked</dt>
       <dd className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
         {parts.map(({ key, hint, ...state }) => (
-          // Plain coloured text, not the kit's state chip: errors run long
-          // and must wrap.
           <span
             key={key}
             className={`min-w-0 break-words ${toneText[state.tone]}`}

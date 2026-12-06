@@ -21,8 +21,7 @@ import { centres } from "./centres";
 import world50 from "./world-50m.json?url";
 import world110 from "./world-110m.json?url";
 
-// Where a site's visitors are, on a map (ADR 0117; the whole-page mock
-// Saile picked on 2026-11-29): a globe or a flat map of the countries, a
+// Where a site's visitors are, on a map (ADR 0117): a globe or a flat map of the countries, a
 // dot per city in Visitors, countries shaded by visitors in Areas, and in
 // Servers (ADR 0118) a line from each city to the server that answered
 // it, coloured by how long its pages waited for their first byte.
@@ -74,7 +73,6 @@ export const SLOW = 500;
 export const speed = (ms: number) =>
   ms <= 0 ? "none" : ms < FAST ? "ok" : ms < SLOW ? "warn" : "fail";
 
-/** speed's colours on the map: the UI's ok, warn and fail. */
 const SPEED: Record<ReturnType<typeof speed>, string> = {
   ok: "#4ade80",
   warn: "#fbbf24",
@@ -82,48 +80,36 @@ const SPEED: Record<ReturnType<typeof speed>, string> = {
   none: "#93c5fd",
 };
 
-/** A country or region as drawn: its outline and what labels it. */
 type Area = {
-  /** ISO 3166-1 alpha-2 for a country, ISO 3166-2 for a region. */
   code: string;
   name: string;
   country: string;
   shape: Feature<Geometry>;
   centre: [number, number];
-  /** Its area in steradians, for which labels fit. */
   size: number;
-  /** Its bounding box, [[west, south], [east, north]], west past east
-   * when it crosses the antimeridian: checked before its outline. */
   bounds: [[number, number], [number, number]];
 };
 
-/** Whether a point may be in an area: inside its bounding box. */
 function near(a: Area, [x, y]: [number, number]) {
   const [[w, s], [e, n]] = a.bounds;
   if (y < s || y > n) return false;
   return w <= e ? x >= w && x <= e : x >= w || x <= e;
 }
 
-/** Whether a point is in an area. */
 const contains = (a: Area, ll: [number, number]) =>
   near(a, ll) && geoContains(a.shape, ll);
 
 type Topology = Parameters<typeof feature>[0];
 
-/** The areas of a TopoJSON file's one object. */
 function areas(topo: Topology, object: string, region: boolean): Area[] {
-  // The files are ours (scripts/globe): features with geometry.
   const fc = feature(topo, object) as
     | Feature<Geometry>
     | FeatureCollection<Geometry>;
   const list = "features" in fc ? fc.features : [fc];
-  // Largest first: labels go to the areas they fit best.
   return list
     .flatMap((f): Area[] => {
       const props = (f.properties ?? {}) as { n?: string; c?: string };
       const code = region ? (props.c ?? "") : String(f.id ?? "");
-      // A country without a code (Northern Cyprus) is drawn as land but
-      // never named or hovered.
       if ((region && !code) || !f.geometry) return [];
       const at = region ? undefined : centres[code];
       return [
@@ -141,22 +127,13 @@ function areas(topo: Topology, object: string, region: boolean): Area[] {
     .sort((a, b) => b.size - a.size);
 }
 
-// The map's data, fetched once per page load and kept: the world at two
-// levels of detail, and each country's regions when first zoomed in on.
-// no-inline: a small file would become a data: URL, which the UI's CSP
-// (connect-src 'self') doesn't let it fetch.
 const regionFiles = import.meta.glob<string>("./regions/*.json", {
   query: "?url&no-inline",
   import: "default",
   eager: true,
 });
-// A file being fetched holds the maps waiting for it.
 const loaded = new Map<string, Area[] | Set<() => void>>();
 
-/**
- * Fetches a map file once; `done` runs when it arrives. A failed fetch is
- * forgotten, so the next draw that needs the file asks again.
- */
 function load(
   key: string,
   url: string | undefined,
@@ -181,8 +158,6 @@ const got = (key: string) => {
   return Array.isArray(v) ? v : undefined;
 };
 
-// Map colours: the page's black, a blue-black sea, grey land; the
-// visitors in the UI's info blue.
 const C = {
   sea: "#060b14",
   land: "#16181d",
@@ -202,20 +177,16 @@ const C = {
 export const shade = (t: number) =>
   `rgba(147,197,253,${(0.12 + 0.78 * Math.sqrt(Math.max(0, Math.min(1, t)))).toFixed(2)})`;
 
-/** Zoom past which countries are drawn by their regions. */
 const DETAIL = 2.6;
 const ZMIN = 0.8;
 const ZMAX = 64;
-/** Regions are fetched for at most this many countries in view. */
 const MAX_DETAIL = 8;
 
 type View = {
-  /** The point in the middle, [lon, lat]. */
   centre: [number, number];
   zoom: number;
 };
 
-/** Fills and strokes GeoJSON on a canvas, projected with p. */
 function pen(g: CanvasRenderingContext2D, p: GeoProjection) {
   const path = geoPath(p, g);
   return {
@@ -235,7 +206,6 @@ function pen(g: CanvasRenderingContext2D, p: GeoProjection) {
   };
 }
 
-/** The map's projection for a view and size. */
 function projection(
   flat: boolean,
   v: View,
@@ -248,9 +218,6 @@ function projection(
       .scale((w / 6.2) * v.zoom)
       .translate([w / 2, h / 2])
       .precision(0.3);
-    // Moves the view's latitude to the middle, but never so far that
-    // the map's top or bottom edge comes into view (when it is taller
-    // than the view; else it sits in the middle).
     const y = p([v.centre[0], v.centre[1]])?.[1] ?? h / 2;
     const top = p([v.centre[0], 90])?.[1] ?? 0;
     const bottom = p([v.centre[0], -90])?.[1] ?? h;
@@ -267,7 +234,6 @@ function projection(
     .precision(0.3);
 }
 
-/** A dot drawn this frame, for finding what is under the pointer. */
 type Drawn = { x: number; y: number; r: number; spot: Spot };
 
 export default function Globe({
@@ -299,29 +265,21 @@ export default function Globe({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  // Bumped as map files arrive, to draw them.
   const [files, setFiles] = useState(0);
   const arrived = () => setFiles((n) => n + 1);
   const view = useRef<View | null>(null);
-  // Opens on the visitors: on the country with most of them, a little
-  // towards the equator so the countries around it show too.
   if (!view.current && countries.length) {
     const c = centres[countries[0]?.value ?? ""];
     view.current = { centre: c ? [c[1], c[0] * 0.8] : [10, 30], zoom: 1.5 };
   }
-  /** The view now: handlers read it, not a render's copy. */
   const current = (): View => view.current ?? { centre: [10, 30], zoom: 1 };
-  // Zooming renders again, for what shows the zoom (the regions hint).
   const [, setZoomed] = useState(0);
   const drawn = useRef<Drawn[]>([]);
-  // The countries drawn by their regions this frame, for the pointer.
   const drawnRegions = useRef(new Set<string>());
   const queued = useRef(0);
-  // The land as last drawn, and what it was drawn for.
   const land = useRef<{ key: unknown[]; layer: HTMLCanvasElement } | null>(
     null,
   );
-  // The tooltip, moved with the pointer without rendering.
   const tipEl = useRef<HTMLDivElement>(null);
   const setTip = (t: { x: number; y: number; text: string } | null) => {
     const el = tipEl.current;
@@ -342,7 +300,6 @@ export default function Globe({
   });
 
   const byCountry = new Map(countries.map((r) => [r.value, r.visitors]));
-  // Where each server is, when its address could be placed.
   const serverAt = new Map(
     servers.flatMap((s) =>
       s.lat != null && s.lon != null
@@ -354,8 +311,6 @@ export default function Globe({
   const mostCountry = Math.max(1, ...countries.map((r) => r.visitors));
   const mostPlace = Math.max(1, ...places.map((p) => p.visitors));
   const placed = new Set(places.map((p) => p.country));
-  // Each country's visitors by region, worked out once per list of
-  // places, not per frame.
   const counted = useRef<{
     places: Place[];
     by: Map<string, Map<string, number>>;
@@ -390,7 +345,6 @@ export default function Globe({
     const p = projection(flat, v, w, h);
     const { fill, stroke } = pen(g, p);
 
-    // The middle of the globe, and whether a point faces the viewer.
     const middle: [number, number] = [v.centre[0], v.centre[1]];
     const facing = (ll: [number, number], margin = 1.5) =>
       flat || geoDistance(ll, middle) < margin;
@@ -401,8 +355,6 @@ export default function Globe({
     const world =
       (v.zoom >= 1.8 && got("world-50m")) || got("world-110m") || [];
 
-    // Zoomed in: the countries in view nearest the middle get their
-    // regions, those with visitors first.
     const detailed = new Map<string, Area[]>();
     if (detail) {
       const near = world
@@ -425,7 +377,6 @@ export default function Globe({
         if (rs) detailed.set(a.code, rs);
       }
     }
-    // Each region's visitors, and the most in its country.
     const regionVisitors = new Map<string, number>();
     const mostRegion = new Map<string, number>();
     for (const [cc, rs] of detailed) {
@@ -434,8 +385,6 @@ export default function Globe({
       mostRegion.set(cc, Math.max(0, ...m.values()));
     }
 
-    // A country is shaded by its regions once they are drawn, unless none
-    // of its visitors could be put in one: then it keeps its own shade.
     const byRegions = (cc: string) => (mostRegion.get(cc) ?? 0) > 0;
     const countryColour = (a: Area) => {
       const n = byCountry.get(a.code);
@@ -450,7 +399,6 @@ export default function Globe({
         : null;
     };
 
-    // The land, drawn again only when what it shows changed.
     const key = [
       w,
       h,
@@ -495,7 +443,6 @@ export default function Globe({
     g.drawImage(drawnLand.layer, 0, 0);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // The highlighted country or region, over the land.
     if (hover?.kind === "country") {
       const a = world.find((a) => a.code === hover.code);
       if (a) {
@@ -537,7 +484,6 @@ export default function Globe({
     const dots: Drawn[] = [];
     const grow = Math.min(2.2, v.zoom ** 0.35);
     if (mode === "servers") {
-      // Quietest first, so the busiest lines are on top; lit ones last.
       const lit = (r: Route) =>
         same(hover, { kind: "route", key: routeKey(r) }) ||
         same(hover, { kind: "server", id: r.server });
@@ -559,8 +505,6 @@ export default function Globe({
       g.globalAlpha = 1;
     }
     if (mode === "servers" || mode === "visitors") {
-      // Countries whose visitors have no city with coordinates yet (seen
-      // before Dock kept them) get a dot at their middle.
       const cities =
         mode === "servers"
           ? routes.map((r) => ({
@@ -613,7 +557,6 @@ export default function Globe({
         dots.push({ x: q[0], y: q[1], r, spot: s.spot });
       }
     }
-    // The servers, as squares over the cities, named beside.
     if (mode === "servers") {
       g.font = "600 12px Inter, system-ui, sans-serif";
       g.textAlign = "left";
@@ -641,8 +584,6 @@ export default function Globe({
         });
       }
     }
-    // Labels: cities once zoomed in, then regions, then countries, each
-    // where it doesn't cover another.
     g.textBaseline = "middle";
     if (v.zoom >= 2.2) {
       g.font = "500 12px Inter, system-ui, sans-serif";
@@ -691,13 +632,11 @@ export default function Globe({
     drawn.current = dots;
     drawnRegions.current = new Set(detailed.keys());
   };
-  // The frame draws with the newest props, not those of the render that asked.
   const latest = useRef(draw);
   latest.current = draw;
   const redraw = () => {
     queued.current ||= requestAnimationFrame(() => latest.current());
   };
-  // Redraw after every render: the data, the highlight or the size changed.
   useEffect(redraw);
 
   const box = useResizeObserver<HTMLDivElement>((el) =>
@@ -713,7 +652,6 @@ export default function Globe({
     setZoomed((n) => n + 1);
     redraw();
   };
-  // Wheel zooms the map, not the page: a listener that isn't passive.
   const wheel = (el: HTMLCanvasElement | null) => {
     canvas.current = el;
     if (!el) return;
@@ -726,21 +664,17 @@ export default function Globe({
     return () => el.removeEventListener("wheel", on);
   };
 
-  /** The coordinates under the pointer, if on the map. */
   const lonLat = (e: PointerEvent | React.MouseEvent) => {
     const b = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - b.left;
     const y = e.clientY - b.top;
     const p = projection(flat, current(), size.w, size.h);
-    // Off the globe's disc, the orthographic inverse gives a point on its
-    // far side or nothing at all.
     if (!flat && Math.hypot(x - size.w / 2, y - size.h / 2) > p.scale())
       return null;
     const ll = p.invert?.([x, y]);
     if (!ll || Number.isNaN(ll[0])) return null;
     return ll;
   };
-  /** What is under the pointer: a dot, then a region, then a country. */
   const hit = (e: PointerEvent | React.MouseEvent): Spot | null => {
     const b = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - b.left;
@@ -807,7 +741,6 @@ export default function Globe({
     from: View;
     moved: boolean;
   } | null>(null);
-  /** Whether the last press dragged the map, so its click picks nothing. */
   const moved = useRef(false);
 
   return (
@@ -835,7 +768,6 @@ export default function Globe({
             const dy = e.clientY - d.y;
             d.moved ||= Math.abs(dx) + Math.abs(dy) > 3;
             if (!d.moved) return;
-            // Degrees per pixel at this zoom.
             const k = flat
               ? 360 / ((size.w / 6.2) * d.from.zoom * 2 * Math.PI)
               : 57.3 / (Math.min(size.w, size.h) * 0.45 * d.from.zoom);
@@ -862,8 +794,6 @@ export default function Globe({
           moved.current = !!drag.current?.moved;
           drag.current = null;
         }}
-        // A click on a city filters by it; a double click elsewhere zooms
-        // in there. The second click of a double click does nothing.
         onClick={(e) => {
           if (moved.current || e.detail > 1) return;
           const s = hit(e);
@@ -936,12 +866,6 @@ export default function Globe({
   );
 }
 
-/**
- * The region a city is in: of the regions the location database's name
- * matches (a city and the region around it can share one, Moscow's), or
- * of all if none does, the one whose outline holds it, else the nearest.
- * A coastal city can fall just outside its simplified outline.
- */
 function regionOf(rs: Area[], pl: Place): Area | undefined {
   const name = pl.region?.toLowerCase();
   const named = name ? rs.filter((r) => r.name.toLowerCase() === name) : [];
@@ -960,7 +884,6 @@ function regionOf(rs: Area[], pl: Place): Area | undefined {
   );
 }
 
-/** Whether an area's middle is on screen, or the area covers the screen. */
 function inView(
   p: GeoProjection,
   ll: [number, number],

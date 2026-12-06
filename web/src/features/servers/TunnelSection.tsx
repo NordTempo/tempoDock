@@ -48,8 +48,6 @@ export function TunnelSection({ server: s }: { server: Server }) {
 
 function Managed({ server: s, tunnel: t }: { server: Server; tunnel: Tunnel }) {
   const connectors = t.connectors ?? [];
-  // Adopted from install.sh's cloudflared: that one connects too until a
-  // re-run of install.sh removes it.
   const oldOne = t.adopted && connectors.length > 1;
   return (
     <>
@@ -122,10 +120,6 @@ function Managed({ server: s, tunnel: t }: { server: Server; tunnel: Tunnel }) {
   );
 }
 
-/**
- * Sends a direct server through its tunnel, or back to its public IP
- * (`dock server update --tunnel`): no new install either way.
- */
 function ThroughTunnel({
   server: s,
   ready,

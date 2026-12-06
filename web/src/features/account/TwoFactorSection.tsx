@@ -14,7 +14,6 @@ import {
   useStartTOTP,
 } from "./data";
 
-// Loaded with what opens them: the QR code library comes with the setup.
 const SetupTOTP = lazy(() => import("./SetupTOTP"));
 const RecoveryCodesDialog = lazy(() => import("./RecoveryCodesDialog"));
 
@@ -30,7 +29,6 @@ export function TwoFactorSection() {
   const me = useSession();
   const start = useStartTOTP();
   const [setup, setSetup] = useState<TOTPSetup>();
-  // Recovery codes just made, shown once.
   const [codes, setCodes] = useState<string[]>();
   const on = tf.factors.length > 0;
   const passkeys = tf.factors.filter((f) => f.kind === "passkey");
@@ -127,7 +125,6 @@ export function TwoFactorSection() {
   );
 }
 
-/** How Me.two_factor reads in a sentence. */
 function factorWord(kind: string) {
   switch (kind) {
     case "passkey":
@@ -143,10 +140,6 @@ function factorWord(kind: string) {
   }
 }
 
-/**
- * Adding a passkey: a name for where it lives, then the browser creates
- * it. A first factor brings recovery codes, shown once.
- */
 function AddPasskey({
   onRecoveryCodes,
 }: {
@@ -193,7 +186,6 @@ function AddPasskey({
   );
 }
 
-/** A passkey or authenticator app with when it was added and used, and Remove. */
 function FactorRow({ factor: f }: { factor: Factor }) {
   const remove = useRemoveFactor();
   const [asking, setAsking] = useState(false);
@@ -229,7 +221,6 @@ function FactorRow({ factor: f }: { factor: Factor }) {
   );
 }
 
-/** How many recovery codes are left, and making new ones. */
 function RecoveryCodes({
   left,
   onNew,

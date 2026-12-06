@@ -91,7 +91,6 @@ export default function RestoreDialog({
             empty. Pick a point with a size instead.
           </p>
         )}
-        {/* Two steps, said before the first: nothing live changes yet. */}
         <ol className="flex list-decimal flex-col gap-1 pl-5 text-sec">
           <li>
             This restores into a new service; the live {ref.service} is not

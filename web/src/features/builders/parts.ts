@@ -5,8 +5,6 @@ import { type Builder, mb } from "./data";
 export function buildkitState(b: Builder, running: number): State {
   if (b.status !== "online")
     return { tone: "fail", glyph: "○", label: b.status };
-  // The queue is live; BuildKit's state is read when the page opens, so a
-  // build that started since says it runs.
   if (running > 0) return { tone: "ok", glyph: "●", label: "building" };
   switch (b.buildkit) {
     case "running":

@@ -17,12 +17,7 @@ import { Labeled } from "./icons";
 import { chartMarkers, count, shown } from "./parts";
 
 // A site's Web Vitals (ADR 0037, phase A2; Saile's pick: B). All five at
-// p75 in a row of tiles; the chosen one per day against its thresholds
-// and the deploys, then pages, devices, browsers and countries for it.
-// Device is a switch of its own: the numbers differ most by it.
 
-// The full name is what the tiles show; the abbreviation and what the
-// vital measures are the tooltip.
 const names: Record<Vital, [short: string, long: string, means: string]> = {
   lcp: ["LCP", "Largest Contentful Paint", "when the main content shows"],
   inp: [
@@ -39,17 +34,12 @@ const names: Record<Vital, [short: string, long: string, means: string]> = {
   ttfb: ["TTFB", "Time to First Byte", "how fast the server answers"],
 };
 
-/** A vital's value as people read it: "180ms", "2.9s", "0.04". */
 function value(metric: Vital, v: number) {
   if (v < 0) return "–";
   if (metric === "cls") return v.toFixed(2);
   return v < 1000 ? `${Math.round(v)}ms` : `${(v / 1000).toFixed(1)}s`;
 }
 
-/**
- * A chart's values in one unit for the whole axis: seconds once its top
- * passes one, so "800ms" and "1.2s" don't stand on the same axis.
- */
 function axisValue(metric: Vital, v: number, top: number) {
   if (metric === "cls" || top < 1000) return value(metric, v);
   return `${(v / 1000).toFixed(1)}s`;
@@ -62,7 +52,6 @@ const glyph: Record<Rating, [string, string]> = {
   poor: ["■", "text-fail"],
 };
 
-/** Where a p75 falls against the vital's thresholds. */
 function rate(data: SiteVitals, metric: Vital, v: number): Rating | undefined {
   const t = data.thresholds[metric];
   if (v < 0 || !t) return undefined;
@@ -164,9 +153,6 @@ export function VitalsView({
             </button>
           ))}
         </span>
-        {/* The legend; the value shown is the 75th percentile (p75),
-            said as "3 in 4 loads", with the term in its tooltip; what
-            each vital measures is the tiles' and the link's. */}
         <span className="flex flex-wrap items-center gap-x-3 text-faint">
           <span>
             <span className="text-ok">●</span> good
@@ -280,7 +266,6 @@ export function VitalsView({
   );
 }
 
-/** One breakdown for the chosen vital: loads, p75 and its split. */
 function Breakdown({
   data,
   metric,
@@ -292,7 +277,6 @@ function Breakdown({
   metric: Vital;
   title: string;
   tabs: [label: string, dimension: string][];
-  /** Offers worst first besides most loads first. */
   sortable?: boolean;
 }) {
   const [tab, setTab] = useState(0);
@@ -381,12 +365,10 @@ function Breakdown({
   );
 }
 
-/** Good, needs improvement and poor shares of a vital's page loads. */
 function Split({ stat }: { stat: VitalStat }) {
   if (!stat.samples) return null;
   const good = (stat.good / stat.samples) * 100;
   const poor = (stat.poor / stat.samples) * 100;
-  // The bar, and the good share in words: not colour alone.
   return (
     <span
       className="flex items-center gap-2"

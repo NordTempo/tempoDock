@@ -28,14 +28,7 @@ import { rangeQuery } from "./ranges";
 
 // A site's Globe view (ADR 0117): its visitors on a globe or a flat map,
 // with the servers that answered them and how fast (Servers, ADR 0118),
-// as cities (Visitors) or shaded countries and regions (Areas), with the
-// top ones listed beside it. Hovering one lights it in both; clicking a
-// city or a listed country filters by it.
 
-/**
- * The cities a site's visitors were in, with their coordinates. Here and
- * not in data.ts, which every page loads: only this view asks.
- */
 const usePlaces = (
   project: string,
   site: string,
@@ -63,10 +56,6 @@ const usePlaces = (
     placeholderData: keepPreviousData,
   });
 
-/**
- * Which servers answered the site's visitors, city by city, and how
- * fast; here for the same reason as usePlaces.
- */
 const useServers = (
   project: string,
   site: string,
@@ -96,7 +85,6 @@ const useServers = (
     placeholderData: keepPreviousData,
   });
 
-/** speed's text colours. */
 const SPEED_TEXT = {
   ok: "text-ok",
   warn: "text-warn",
@@ -104,9 +92,7 @@ const SPEED_TEXT = {
   none: "text-mut",
 } as const;
 
-/** Rows the list beside the map shows; the map has them all. */
 const LISTED = 14;
-/** Rows each "Show more" adds, so a long list grows only on request. */
 const MORE = 100;
 
 export function GlobeView({
@@ -135,14 +121,11 @@ export function GlobeView({
     250,
   );
   const places = usePlaces(project, site, range, filters);
-  // Only Servers draws them; the other modes don't wait on or fail with them.
   const servers = useServers(project, site, range, filters, mode === "servers");
   const error =
     countries.error ??
     places.error ??
     (mode === "servers" ? servers.error : null);
-  // While a new range loads, the map keeps the last one's cities; they
-  // aren't the new range's, so clicking one doesn't filter.
   const pickPlace = (p: Place) => {
     if (
       places.isPlaceholderData ||
@@ -272,7 +255,6 @@ export function GlobeView({
   );
 }
 
-/** The top cities (Visitors), or countries and regions (Areas). */
 function Side({
   mode,
   countries,
@@ -292,8 +274,6 @@ function Side({
   onCountry: (row: AnalyticsRow) => void;
   onPlace: (p: Place) => void;
 }) {
-  // The list shows the top cities, more on request, up to all of them:
-  // the map's dots can't be reached from the keyboard.
   const [shown, setShown] = useState(LISTED);
   if (mode === "visitors") {
     if (loading) {
@@ -344,7 +324,6 @@ function Side({
       </>
     );
   }
-  // Regions as the location database names them, from the cities.
   const regions = new Map<
     string,
     { country: string; name: string; n: number }
@@ -404,7 +383,6 @@ function Head({
   );
 }
 
-/** A listed place: hovering it lights it on the map, clicking filters. */
 function Row({
   label,
   sub,
@@ -417,7 +395,6 @@ function Row({
   label: string;
   sub?: string;
   value: number;
-  /** A median wait for the first byte, shown after value. */
   wait?: number;
   on?: boolean;
   onHover?: (on: boolean) => void;
@@ -465,11 +442,6 @@ function Row({
   );
 }
 
-/**
- * The servers that answered, with their visitors and median wait for the
- * first byte; the slowest places; and, when a busy place waits long, a
- * nudge to run a server nearer it (operators get the link).
- */
 function ServersSide({
   routes,
   servers,
@@ -506,7 +478,6 @@ function ServersSide({
     );
   }
   const total = servers.reduce((n, s) => n + s.visitors, 0);
-  // Places big enough to matter: 2% of the visitors, and at least two.
   const busy = routes.filter(
     (r) => r.first_byte_ms > 0 && r.visitors >= Math.max(2, total * 0.02),
   );

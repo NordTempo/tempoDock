@@ -10,8 +10,6 @@ import { useAction } from "../../data/action";
 import { currentMe, keys } from "../../data/queries";
 
 // Signing in through one of the platform's identity providers (ADR 0065):
-// the sign-in page's buttons, an invite page signed out, and the step-up
-// of a session that signed in through one.
 
 type StartRequest = components["schemas"]["SSOStartRequest"];
 

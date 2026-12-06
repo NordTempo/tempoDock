@@ -11,8 +11,6 @@ import {
 import { scopeFlag } from "./Redirects";
 
 // Adds a redirect, or changes one (ADR 0068): a name in one of the
-// level's zones, the URL it goes to, temporary or permanent, and whether
-// the request's path and query are kept.
 
 const codes = [
   { code: 302, label: "302 temporary" },
@@ -46,7 +44,6 @@ export default function RedirectDialog({
   );
   const [keepPath, setKeepPath] = useState(redirect?.keep_path ?? false);
   const picked = zone || zones[0] || "";
-  // A full hostname typed into the name field keeps one zone.
   const sub = name
     .trim()
     .toLowerCase()
@@ -57,7 +54,6 @@ export default function RedirectDialog({
   const v = useValidation();
   const toError = v.required(!to, "Enter the URL to redirect to.");
   const mutation = redirect ? update : add;
-  // Where a visit to /a?b goes, with the box as it is.
   const base = to || "https://…";
   const example = keepPath ? `${base.replace(/\/$/, "")}/a?b` : base;
   const flags = `${code === 302 ? "" : ` --code ${code}`}${keepPath ? " --keep-path" : ""}${scopeFlag(scope)}`;

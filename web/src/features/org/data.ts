@@ -38,7 +38,6 @@ const orgKeys = {
   invites: ["org", "invites"],
   variables: (reveal: boolean) => ["org", "variables", reveal],
   lockSettings: ["org", "lock-settings"],
-  // live.ts refetches it on org.registry_credential_* audit events.
   registryCredentials: ["org", "registry-credentials"],
 };
 

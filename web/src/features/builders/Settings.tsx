@@ -147,7 +147,6 @@ export function BuilderSettings({ builder: b }: { builder: Builder }) {
 
 type Save = (patch: BuilderPatch) => void;
 
-/** A setting row whose value opens its form, which saves one patch. */
 function Edit({
   id,
   label,
@@ -185,7 +184,6 @@ function Edit({
   );
 }
 
-/** An open row's form, under its value: Esc or Cancel closes it. */
 function EditForm({
   close,
   error,
@@ -213,7 +211,6 @@ function EditForm({
   );
 }
 
-/** Saves the form's value: the primary button, with its CLI as a title. */
 function SaveButton({
   cli,
   disabled,
@@ -276,10 +273,6 @@ function NumberForm({
   );
 }
 
-/**
- * The memory split in parallel builds, one segment a build: amber when a
- * build would get under about 1 GB, with the warning under it.
- */
 function PerBuild({
   memoryMB,
   parallel,
@@ -433,8 +426,6 @@ function OnlyForm({ builder: b, save }: { builder: Builder; save: Save }) {
   const [text, setText] = useState("");
   const name = (o: BuilderScope) =>
     o.project ? `${o.org}/${o.project}` : o.org;
-  // Exactly "org" or "org/project": "a//b" or "a/" would quietly
-  // widen the limit to the whole org.
   const parsed = /^([^/\s]+)(?:\/([^/\s]+))?$/.exec(text.trim());
   const add = () => {
     if (!parsed) return;

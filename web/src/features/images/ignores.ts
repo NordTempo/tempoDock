@@ -13,7 +13,6 @@ import { imageKeys, type VulnIgnore } from "./data";
 export type IgnoreRequest = components["schemas"]["IgnoreVulnRequest"];
 export type IgnoreScope = IgnoreRequest["scope"];
 
-/** What an ignore changes: every image view, overviews, alerts, audit. */
 const touched = () => [imageKeys.all, ["project"], ["alerts"], ["audit"]];
 
 export const useIgnoreVuln = () =>

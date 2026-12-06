@@ -31,7 +31,6 @@ export default function QueuePanel({ console }: { console: boolean }) {
   const now = useNow(busy);
   const { active, waiting } = queueCount(data);
 
-  // Focus moves into the panel and back to where it was when it closes.
   useRestoreFocus();
   useMountEffect(() => panel.current?.focus());
   useKeydown((event) => {
@@ -105,7 +104,6 @@ const kinds: Record<QueueBuilder["builds"], string> = {
   none: "builds nothing now",
 };
 
-/** One builder: its builds, then its line, others' runs folded to a count. */
 function Builder({
   builder: b,
   console,
@@ -117,7 +115,6 @@ function Builder({
 }) {
   const line = b.waiting ?? [];
   const running = b.running ?? [];
-  // Others' releases in a row are one line: "2 releases of others".
   const groups: (QueueItem | number)[] = [];
   for (const it of line.slice(0, SHOWN)) {
     const last = groups.at(-1);
@@ -138,7 +135,6 @@ function Builder({
       {running.length === 0 && <p className="py-1.5 text-mut">Idle</p>}
       {running.map((it) =>
         it.hidden ? (
-          // Others' releases have no name: when they joined keys them.
           <p key={`others-${it.queued_at}-${it.since}`} className={rowClass}>
             <span aria-hidden className="pt-[7px]">
               <Dot />
@@ -191,10 +187,8 @@ function Builder({
   );
 }
 
-/** Rows a list shows; the rest are a count (`dock queue` lists them all). */
 const SHOWN = 50;
 
-/** The count of a list's rows past SHOWN; nothing when none are. */
 function More({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
@@ -208,10 +202,6 @@ function More({ count }: { count: number }) {
 const rowClass =
   "grid grid-cols-[20px_minmax(0,1fr)_auto] items-start gap-x-2.5 border-b border-line py-2";
 
-/**
- * One release: where it is, what step it's on and for how long, who
- * started it, the push waiting behind it, and Cancel.
- */
 function Row({
   item: it,
   mark,
@@ -290,17 +280,14 @@ function Row({
   );
 }
 
-/** A deploy's step as the queue says it. */
 function step(it: QueueItem) {
   if (it.status === "building")
-    // Not at a builder yet: the registry first, or an image to pull.
     return it.source === "upload"
       ? "waiting for the registry"
       : "pulling the image";
   return it.status ? stepPhrase[it.status] : "";
 }
 
-/** Who or what started it, and from what. */
 function by(it: QueueItem) {
   const from = it.commit
     ? `${it.commit.sha.slice(0, 7)}${it.commit.message ? ` ${it.commit.message}` : ""}`
@@ -312,12 +299,10 @@ function by(it: QueueItem) {
   return `${it.created_by} · ${from}`;
 }
 
-/** The time from `iso` to now, "1:05" or "12:40" or "2:03:10". */
 function elapsed(iso: string, now: number) {
   return clockSpan(now - Date.parse(iso));
 }
 
-/** The time between two instants, as elapsed says it. */
 function span(from: string, to: string) {
   return clockSpan(Date.parse(to) - Date.parse(from));
 }
@@ -330,7 +315,6 @@ function clockSpan(ms: number) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
 
-/** A dot: filled while it runs, an outline while it waits. */
 function Dot({ waiting }: { waiting?: boolean }) {
   return (
     <span
@@ -340,6 +324,5 @@ function Dot({ waiting }: { waiting?: boolean }) {
   );
 }
 
-/** A release's key in the queue. */
 const key = (it: QueueItem) =>
   `${it.org ?? ""}/${it.project}/${it.environment}/${it.service}/${it.release}`;

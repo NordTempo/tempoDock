@@ -27,8 +27,6 @@ export function NeedsAttention({
   const scan = view.scan;
   const vulnerable =
     scan?.state === "scanned" && (scan.critical > 0 || scan.high > 0);
-  // Only template databases get a row of their own: an app deployed by a
-  // tag CI moves (app:latest) would be offered every push.
   const moved = movedTag(scan, view);
   const update = !vulnerable && view.service.template ? moved : undefined;
   const down = view.uptime?.state === "down";
@@ -100,10 +98,6 @@ export function NeedsAttention({
   );
 }
 
-/**
- * What is wrong with a domain that needs attention, after its hostname:
- * "is waiting for DNS · needs A 203.0.113.7", or its error.
- */
 function domainProblem(d: Domain) {
   if (d.dns?.status === "error") {
     return (

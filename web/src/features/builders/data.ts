@@ -5,9 +5,6 @@ import { useAction } from "../../data/action";
 import { keys } from "../../data/queries";
 
 // Builders set from Dock (ADR 0113): the console's Builders page. The
-// list asks each builder for BuildKit's state, so it is read when a page
-// opens and after a change; what builds and waits is the console's deploy
-// queue, which events keep live.
 
 type Schemas = components["schemas"];
 export type Builders = Schemas["Builders"];
@@ -25,7 +22,6 @@ export const buildersQuery = () =>
 
 export const useBuilders = () => useSuspenseQuery(buildersQuery()).data;
 
-/** What a change to a builder makes stale: builders, servers, the log. */
 const touched = () => [builderKeys.all, keys.servers, ["audit"]];
 
 export const useAddBuilder = () =>

@@ -7,7 +7,6 @@ import { elapsed } from "../../ui/format";
 import { Actor, ErrorText } from "../../ui/kit";
 import { actionLabel } from "./AuditTable";
 
-/** "12 ms" under a second, else "4s", "1m 12s". */
 const duration = (ms: number) => (ms < 1000 ? `${ms} ms` : elapsed(ms));
 
 type Outcome = components["schemas"]["AuditDetail"]["outcome"];

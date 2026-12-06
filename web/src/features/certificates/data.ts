@@ -4,8 +4,6 @@ import type { components } from "../../api/schema";
 import { useAction } from "../../data/mutations";
 
 // The organization's uploaded TLS certificates (ADR 0112): Settings ›
-// Certificates. Domains show the one they are served with on their own
-// rows (Domain.certificate), from the project overview.
 
 type APICertificate = components["schemas"]["Certificate"];
 
@@ -35,10 +33,6 @@ export const certificateQueries = {
     }),
 };
 
-/**
- * What an upload or removal changes here; the overviews that show each
- * domain's certificate refetch from its audit event (live.ts).
- */
 const touched = () => [certificatesKey, ["audit"]];
 
 export const useAddCertificate = () =>

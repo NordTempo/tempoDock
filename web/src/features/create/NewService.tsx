@@ -39,13 +39,11 @@ import type { ServiceSource } from "./open";
 
 const sources = [
   ["image", "Image"],
-  // "Folder", as the Deploy window says: code from this machine.
   ["source", "Folder"],
   ["github", "GitHub"],
   ["template", "Template"],
 ] as const;
 
-/** The advanced settings, as typed. Empty means the default. */
 type Advanced = {
   start: string;
   build: string;
@@ -66,7 +64,6 @@ const noAdvanced: Advanced = {
   memory: "",
 };
 
-/** A whole number in [0, max], or undefined (with a problem) when not. */
 const whole = (v: string, max = Number.MAX_SAFE_INTEGER) => {
   const n = Number(v);
   return v === "" || (Number.isInteger(n) && n >= 0 && n <= max)
@@ -74,7 +71,6 @@ const whole = (v: string, max = Number.MAX_SAFE_INTEGER) => {
     : undefined;
 };
 
-/** Single-quotes a CLI argument when the shell would split it. */
 const arg = (v: string) =>
   /^[\w@%+=:,./-]+$/.test(v) ? v : `'${v.replaceAll("'", `'\\''`)}'`;
 
@@ -141,7 +137,6 @@ function ServiceForm({
   onClose,
 }: {
   env: EnvRef;
-  /** The environments the caller may add a service to. */
   choices: readonly Environment[];
   onEnvironment: (environment: string) => void;
   source: ServiceSource;
@@ -157,7 +152,6 @@ function ServiceForm({
   const navigate = useNavigate();
   const v = useValidation();
 
-  // The org's repositories through its GitHub App, once GitHub is picked.
   const repos = useGitHubRepos(source === "github");
   const [typed, setTyped] = useState<string | null>(null);
   const [image, setImage] = useState("");
@@ -176,7 +170,6 @@ function ServiceForm({
   const timeout = whole(adv.healthTimeout);
   const memory = whole(adv.memory);
   const cpus = adv.cpus === "" ? 0 : Number(adv.cpus);
-  // Wrong as typed, under their fields.
   const nameError =
     nameProblem(
       "service",
@@ -203,7 +196,6 @@ function ServiceForm({
     (timeout === undefined || memory === undefined || !(cpus >= 0)
       ? "Timeout, CPUs and memory are positive numbers; leave them empty for no limit."
       : undefined);
-  // What a submit still needs.
   const missing = [
     !name && "a name",
     source === "image" && !image.trim() && "an image",
@@ -218,9 +210,6 @@ function ServiceForm({
     ) ||
     !!portError ||
     !!problem;
-  // The footer sits beside three buttons, so after a failed submit it
-  // counts the marked fields (each says what is wrong under it) instead
-  // of naming them again on two lines.
   const marked = [nameError, imageError, repoError, portError].filter(
     Boolean,
   ).length;
@@ -229,8 +218,6 @@ function ServiceForm({
     return <Created env={env} done={done} onClose={onClose} />;
   }
 
-  // The environment row, the project header's buttons, where there is a
-  // choice.
   const pickEnvironment = choices.length > 1 && (
     <Group label="Environment">
       <EnvButtons
@@ -244,7 +231,6 @@ function ServiceForm({
     </Group>
   );
 
-  // The environment and source pickers, above a form of their own.
   const head = (
     <Fields>
       {pickEnvironment}
@@ -271,8 +257,6 @@ function ServiceForm({
     );
   }
 
-  // Through the org's GitHub App, a repository and its directories are
-  // picked from lists instead of typed (FromGitHub).
   const appRepos = repos.data?.repos ?? [];
   if (source === "github" && appRepos.length > 0) {
     return (
@@ -286,8 +270,6 @@ function ServiceForm({
     );
   }
 
-  // The request: build settings only when built from source; empty
-  // fields left out.
   const settings: Omit<Request, "name"> = {
     ...(source === "image" && { image: image.trim() }),
     ...(portN && { port: portN }),
@@ -343,7 +325,6 @@ function ServiceForm({
         setDone({ kind: "unconnected", service, error });
       }
     } else {
-      // An image deploys straight away; the service page follows it.
       if (deployIt && source === "image") {
         await deploy.mutateAsync({ ...env, service: service.name });
       }
@@ -364,7 +345,6 @@ function ServiceForm({
       aria-label="New service"
       onSubmit={(e) => {
         e.preventDefault();
-        // Failures show from the mutations' state.
         submit(true).catch(() => {});
       }}
     >
@@ -606,7 +586,6 @@ function ServiceForm({
   );
 }
 
-/** A one-line text field in the dialog's mono style. */
 function Text({
   value,
   onChange,
@@ -621,9 +600,7 @@ function Text({
   placeholder: string;
   inputMode?: "numeric" | "decimal";
   width?: string;
-  /** For fields that share a row and so a label. */
   label?: string;
-  /** Marks the field as wrong; its Field says why. */
   error?: string;
 }) {
   return (
@@ -641,7 +618,6 @@ function Text({
   );
 }
 
-/** What was created, and what to keep from the answer. */
 function Created({
   env,
   done,

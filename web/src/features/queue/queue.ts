@@ -1,9 +1,6 @@
 import type { components } from "../../api/schema";
 import type { Release, ServiceRef } from "../../data/types";
 
-// The deploy queue's pure parts: how a release event moves its item, and
-// what the top bar counts. Apart from data.ts so node:test runs them.
-
 type Schemas = components["schemas"];
 export type DeployQueue = Schemas["DeployQueue"];
 export type QueueBuilder = Schemas["QueueBuilder"];
@@ -11,7 +8,6 @@ export type QueueItem = Schemas["QueueItem"];
 
 type Step = NonNullable<QueueItem["status"]>;
 
-/** Whether a release's status is a step of a deploy in flight. */
 const inFlight = (s: Release["status"]): s is Step =>
   s === "queued" ||
   s === "building" ||
@@ -40,7 +36,6 @@ export function withRelease(
   const done = !inFlight(status);
   const inQueue = queueItems(queue).some(mine);
   if (!inQueue) return done ? undefined : "refetch";
-  // A step past its build leaves the builder; reading again places it.
   if (!done && status !== "building" && !deploying.some(mine)) return "refetch";
   const step = (it: QueueItem): QueueItem =>
     mine(it) && inFlight(status) ? { ...it, status } : it;
@@ -50,13 +45,12 @@ export function withRelease(
     builders: builders.map((b) => ({
       ...b,
       running: (b.running ?? []).filter(keep).map(step),
-      building: undefined, // running is read; building is for older clients
+      building: undefined,
       waiting: (b.waiting ?? []).filter(keep).map(step),
     })),
   };
 }
 
-/** Every item of the queue, at builders and past them. */
 const queueItems = (queue: DeployQueue): QueueItem[] => [
   ...(queue.deploying ?? []),
   ...(queue.builders ?? []).flatMap((b) => [

@@ -15,11 +15,9 @@ const wrappers = [
   "$numberDecimal",
 ] as const;
 
-/** "2026-11-27T09:14:02.000Z" as "2026-11-27 09:14:02". */
 const dateText = (iso: string) =>
   iso.replace("T", " ").replace(/\.\d+Z$|Z$/, "");
 
-/** A scalar wrapper's text, or undefined when v isn't one. */
 function scalar(v: { [k: string]: Json }): string | undefined {
   const keys = Object.keys(v);
   if (keys.length !== 1) return undefined;

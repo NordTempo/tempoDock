@@ -61,10 +61,6 @@ export function byteSize(n: number) {
   return `${(n / 1024 ** 3).toFixed(1)} GB`;
 }
 
-/**
- * A timestamp in UTC or without a zone, as Postgres' ISO text
- * ("2026-01-01 07:00:00.25+00") or JSON's ("2026-01-01T07:00:00.000Z").
- */
 const isoTime =
   /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(?:\.\d+)?(?:Z|[+-]00(?::?00)?)?$/;
 
@@ -73,7 +69,6 @@ const isoTime =
  * second (the grid's header says UTC); the row details have them whole.
  */
 export function cellText(cell: DataCell, typeName: string): string {
-  // A MongoDB document without the field.
   if (cell === null) return isBson(typeName) ? "" : "NULL";
   if (typeof cell === "object") {
     return "masked" in cell

@@ -69,10 +69,8 @@ export default function TimeRestoreDialog({
   const taken = useEnvironment(ref).services.map((s) => s.service.name);
   const options = shortcuts(w, pitr.deploys, now);
   const [when, setWhen] = useState(() =>
-    // Just before the newest deploy, the usual accident; else the latest.
     toInputs(initial ?? options.find((o) => o.deploy)?.at ?? w.through),
   );
-  // The latest shortcut, until another moment is picked or typed.
   const [latest, setLatest] = useState(false);
   const [inPlace, setInPlace] = useState(false);
   const [name, setName] = useState(() => restoredName(db, taken));
@@ -346,7 +344,6 @@ export default function TimeRestoreDialog({
   );
 }
 
-/** "base backup 7f2c91aa (Nov 17 03:00)", or with a capital B. */
 function BaseName({ base, capital }: { base: BackupRun; capital?: boolean }) {
   const at = base.consistent_at ?? base.started_at;
   return (
@@ -358,7 +355,6 @@ function BaseName({ base, capital }: { base: BackupRun; capital?: boolean }) {
   );
 }
 
-/** The in-place step that restores: which base backup, then to when. */
 function Plan({
   base,
   at,
@@ -383,7 +379,6 @@ function Plan({
   );
 }
 
-/** "api", "api and worker", "api, worker and admin". */
 const list = (items: readonly string[]) =>
   items.length < 2
     ? (items[0] ?? "")

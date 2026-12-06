@@ -1,13 +1,6 @@
 import type { Service } from "../../data/types";
 import { cpus, pct, size } from "../../ui/format";
 
-// A service's resource use against its effective limit, as in the overview
-// and on server pages: "231M / 512M", "12% of 1 CPU". The limit is the
-// service's own or the server's default (the tooltip says which).
-// Usage is the latest sample, at most a minute old (live on the Resources
-// tab). Without a running container, the limit alone: limitText.
-
-/** What usage cells need: a service, or a service on a server page. */
 type Limited = Pick<
   Service,
   | "usage"
@@ -19,10 +12,8 @@ type Limited = Pick<
 
 const MiB = 1024 * 1024;
 
-/** Near the limit: worth a look before it runs out. */
 const HIGH = 0.9;
 
-/** Says in a tooltip that a limit is the server's default, to keep cells short. */
 const limitTitle = (fromDefault: boolean) =>
   fromDefault
     ? "The server's default limit; the service sets none"
@@ -45,11 +36,6 @@ export function limitText(s: Limited, what: "cpu" | "memory") {
   return fromDefault ? `${value} (default)` : value;
 }
 
-/**
- * A limit in a table cell, where "(default)" on every row is noise (a
- * blind trial, 2026-11): the value alone, dimmer when it is the server's
- * default, with the tooltip saying which.
- */
 function LimitCell({ s, what }: { s: Limited; what: "cpu" | "memory" }) {
   const fromDefault =
     what === "cpu" ? s.cpus_from_default : s.memory_from_default;
@@ -94,7 +80,6 @@ export function MemoryUsage({ service: s }: { service: Limited }) {
 export function CpuUsage({ service: s }: { service: Limited }) {
   const limit = s.effective_cpus;
   if (!s.usage) return <LimitCell s={s} what="cpu" />;
-  // cpu_percent is relative to one core; the limit may be more or less.
   const share = limit ? s.usage.cpu_percent / limit : s.usage.cpu_percent;
   return (
     <span>

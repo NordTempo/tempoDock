@@ -52,7 +52,7 @@ export default function RenameServer({
       client.removeQueries({ queryKey: ["stats", "server", server.name] });
       return updated;
     },
-    () => [], // The server.rename audit event refreshes what names it.
+    () => [],
   );
   const v = useValidation();
   const problem = nameProblem(

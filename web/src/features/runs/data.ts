@@ -18,7 +18,6 @@ export type CommandRun = components["schemas"]["CommandRun"];
 export type RunRequest = components["schemas"]["RunCommandRequest"];
 export type RunVolumes = NonNullable<RunRequest["volumes"]>;
 
-/** Runs the API keeps per service; the list is never longer. */
 const KEEP = 50;
 
 // Outside the project tree: the service.run audit event at a run's end

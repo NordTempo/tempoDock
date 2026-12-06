@@ -15,11 +15,7 @@ import {
 import { count, country } from "./parts";
 
 // A site's session replays (ADR 0037, phase A3; Saile's pick: B). Each
-// row shows the visit's shape: its page views and errors along its
-// length, then where it went, who it was and what served it. A row opens
-// the player, which walks this list with Previous and Next.
 
-/** 4m 12s */
 const length = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000));
   return s < 60
@@ -85,8 +81,6 @@ export function ReplaysView({
   if (!data) return <p className="text-mut">Loading…</p>;
   const replays = data.replays ?? [];
   const kept = site.settings.replay_retention_days;
-  // Off with nothing kept from before: the one message and its action,
-  // without an empty list's controls.
   const off = !data.recording && replays.length === 0;
   return (
     <div className="flex flex-col gap-3">
@@ -249,7 +243,6 @@ export function ReplaysView({
   );
 }
 
-/** The visit's page views and errors along its length. */
 function Shape({ replay: r }: { replay: Replay }) {
   const start = Date.parse(r.start);
   const span = Math.max(1, Date.parse(r.end) - start);
@@ -257,7 +250,6 @@ function Shape({ replay: r }: { replay: Replay }) {
     <span className="relative block h-3 w-52 rounded-full bg-line/60">
       {(r.marks ?? []).map((m, i) => (
         <span
-          // Marks have no ID; the list is replaced whole.
           key={i}
           title={m.kind === "error" ? (m.name ?? "error") : "page view"}
           className={`absolute top-0 h-3 w-0.5 ${m.kind === "error" ? "bg-fail" : "bg-faint"}`}
@@ -270,7 +262,6 @@ function Shape({ replay: r }: { replay: Replay }) {
   );
 }
 
-/** "6 pages · TypeError, Error" */
 function Summary({ replay: r }: { replay: Replay }) {
   const marks = r.marks ?? [];
   const pages = marks.filter((m) => m.kind === "pageview").length;

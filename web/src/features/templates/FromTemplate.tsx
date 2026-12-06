@@ -25,7 +25,6 @@ import {
 } from "./data";
 import { Mark } from "./Mark";
 
-/** Categories in the order the list shows them; others follow. */
 const order = [
   "analytics",
   "content",
@@ -42,7 +41,6 @@ const order = [
   "databases",
 ];
 
-/** Single-quotes a CLI argument when the shell would split it. */
 const arg = (v: string) =>
   /^[\w@%+=:,./-]+$/.test(v) ? v : `'${v.replaceAll("'", `'\\''`)}'`;
 
@@ -50,7 +48,6 @@ const arg = (v: string) =>
 export const memText = (mb: number) =>
   mb >= 1024 ? `${Math.round((mb / 1024) * 10) / 10} GB` : `${mb} MB`;
 
-/** An image without its registry and digest: umami:3.5.0. */
 const shortImage = (image: string) =>
   (image.split("@")[0] ?? image).split("/").at(-1) ?? image;
 
@@ -218,7 +215,6 @@ export function FromTemplate({
       name,
       ...(t.domain && domain.trim() && { domain: domain.trim() }),
       inputs: filled,
-      // Don't hold the dialog open while the database deploys first.
       detach: true,
     });
     const failures = res.failed ?? [];
@@ -464,7 +460,6 @@ export function FromTemplate({
   );
 }
 
-/** The list's group: the organization's own first, then by category. */
 const group = (t: AppTemplate) => (t.org ? "this organization" : t.category);
 
 const rank = (t: AppTemplate) => {

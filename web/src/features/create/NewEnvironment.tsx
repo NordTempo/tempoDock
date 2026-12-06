@@ -22,7 +22,6 @@ import {
 } from "./form";
 import { useCreateEnvironment } from "./mutations";
 
-/** The kind an environment gets by its name, as the API decides it. */
 const kindOf = (name: string): EnvironmentKind =>
   name === "production" ? "production" : "non_production";
 
@@ -209,7 +208,6 @@ export function NewEnvironment({
 const names = (vs: Clone["skipped"]) =>
   (vs ?? []).map((v) => `${v.service || "shared"}.${v.key}`).join(", ");
 
-/** What a clone did, with the values left to set. */
 function Cloned({
   project,
   result,

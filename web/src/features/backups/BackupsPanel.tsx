@@ -55,22 +55,18 @@ import {
   restoreRecords,
 } from "./points";
 
-// The dialogs load when one opens.
 const RestoreDialog = lazy(() => import("./RestoreDialog"));
 const SwitchDialog = lazy(() => import("./SwitchDialog"));
 const LogDialog = lazy(() => import("./LogDialog"));
 const TimeRestoreDialog = lazy(() => import("./TimeRestoreDialog"));
 const PitrDialog = lazy(() => import("./PitrDialog"));
 
-/** What the tab has open: one dialog at a time. */
 type Open =
   | { what: "restore" | "log" | "delete"; point: RestorePoint }
   | { what: "switch"; to: string; since?: string }
-  /** A restore to a time, at the moment picked on the strip. */
   | { what: "time"; at?: number }
   | { what: "pitr"; mode: PitrMode };
 
-/** What one of the service's backups is, in the list's Kind column. */
 const backupKind: Record<ServiceBackups["kind"], string> = {
   postgres: "dump",
   mysql: "dump",
@@ -103,7 +99,6 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const { environment } = useEnvironment(ref);
   const close = () => setOpen(null);
   const flags = `-s ${ref.service} -e ${ref.environment}`;
-  // A template database restores into a new service, from either kind.
   const intoNew = snaps.into_new;
   const points = restorePoints(backups, snaps.snapshots, environment.server);
   const records = restoreRecords(backups, snaps.restores, snaps.snapshots);
@@ -122,17 +117,12 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       ((backups.restorable || backups.restores_in_place) &&
         !p.run.not_restorable &&
         !isBaseRun(p.run)));
-  // In place is asked under the point's row; a new service has its dialog.
   const inPlace = (p: RestorePoint) =>
     p.kind === "backup" ? !backups.restorable : !intoNew;
-  // Point in time, for Postgres: drawn from the data at this render.
   const pitr = backups.pitr;
   const now = Date.now();
   const window = pitr && windowOf(pitr, now);
   const marks = pitr && stripMarks(pitr, backups.runs, snaps.snapshots, now);
-  // The newest usable point of each kind, and the newest of each kind
-  // whatever its state (Retry is its). The one latest is the dump's, else
-  // the snapshot's.
   const newestOf = (kind: RestorePoint["kind"], usable: boolean) =>
     points.find(
       (p) =>
@@ -147,15 +137,9 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const lastGood = points.find(
     (p) => p.kind === "backup" && restorable(p) && !isEmpty(p),
   );
-  // The Restore to lead with: the latest point. It leads only into a new
-  // service, which changes nothing live, and gives way to a restore to a
-  // time.
   const lead = intoNew && !window ? latest : undefined;
-  // The place column only when points are kept in more than one place.
   const places = new Set(points.map((p) => p.where).filter(Boolean));
   const showWhere = places.size > 1;
-  // #backup-<id> (a failed backup's alert links there): scroll to its row
-  // and open its log, once per hash.
   const hash = useLocation({ select: (l) => l.hash });
   useLinkedTarget(hash, (hash) => {
     const id = /^backup-(\d+)$/.exec(hash)?.[1];
@@ -196,9 +180,6 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
     >
       <div className="flex flex-col gap-3">
         <dl className="props">
-          {/* On the middle line of the row's controls (the 28px hour
-              select, or the 24px checkbox alone), not a 34px field's (the
-              .props rule matches the select). */}
           <dt className={backups.schedule.enabled ? "pt-[13px]" : "pt-[11px]"}>
             Schedule
           </dt>
@@ -330,7 +311,6 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
                     p.kind === "snapshot" ? p.snapshot.volumes : backups.volumes
                   }
                   undo={
-                    // Linked while the snapshot is still in the list.
                     p.kind === "backup" &&
                     snaps.snapshots.some((s) => s.id === p.run.safety_snapshot)
                       ? p.run.safety_snapshot
@@ -345,7 +325,6 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
                       : undefined
                   }
                   onRetry={
-                    // On the newest point of a kind only, when it failed.
                     p.state === "failed" && newest.has(p.key) && !why
                       ? () =>
                           p.kind === "backup"
@@ -417,10 +396,6 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   );
 }
 
-/**
- * Asks before taking a snapshot, with its note: the service pauses while
- * its volume is copied, which production says first and loudest.
- */
 function TakeSnapshot({
   serviceRef: ref,
   production,
@@ -473,7 +448,6 @@ function TakeSnapshot({
   );
 }
 
-/** Kept off-site, or on this server only with the way to change that. */
 function Where({ backups }: { backups: ServiceBackups }) {
   const operator = useIsOperator();
   if (backups.off_box) return <>kept off-site</>;
@@ -574,23 +548,12 @@ const pointStates: Record<PointState, State> = {
   removed: { tone: "mut", label: "removed" },
 };
 
-/** A restore that went well: a point that is ready has no state to say. */
 const restoreDone: State = { tone: "ok", glyph: "●", label: "done" };
 
-/** An empty cell's hyphen, so a missing value reads as missing. */
 const none = <span className="text-faint">-</span>;
 
-/** The table's most columns (with Where), for rows that span them. */
 const columns = 8;
 
-/**
- * One row of the list: when, what (a backup or snapshot by id, or a
- * restore of one), its trigger, size, where and its note or error, with
- * its actions in fixed slots at the right edge. Failed and removed points
- * are muted: they can't be restored. An empty one says so in its size.
- * While `asking`, the in-place restore's question sits under the row. An
- * in-place restore that went well links the snapshot that undoes it.
- */
 function PointRow({
   serviceRef: ref,
   point: p,
@@ -610,23 +573,15 @@ function PointRow({
 }: {
   serviceRef: ServiceRef;
   point: RestorePoint;
-  /** What it is, in the Kind column: dump, file backup, snapshot, restore. */
   kind: string;
   showWhere: boolean;
   latest: boolean;
-  /** The Restore to lead with: its button is the primary one. */
   lead: boolean;
-  /** Asks about the restore; unset where the point can't be restored. */
   restore?: () => void;
-  /** The in-place question is open under this row. */
   asking: boolean;
-  /** Closes that question. */
   onClose: () => void;
-  /** Why Restore waits, when it does. */
   why?: string;
-  /** The volumes an in-place restore of the point replaces. */
   volumes?: string[] | null;
-  /** The safety snapshot of an in-place restore, in the list below. */
   undo?: number;
   onLog?: () => void;
   onRetry?: () => void;
@@ -646,7 +601,6 @@ function PointRow({
         asking={asking}
         undo={undo}
       >
-        {/* Its one visible action (Restore, else Retry), then its menu. */}
         <td className="py-1 text-right whitespace-nowrap">
           <span className="inline-flex items-center gap-2">
             {restore ? (
@@ -718,7 +672,6 @@ function PointRow({
   );
 }
 
-/** A row's text cells, then its action cells (`children`). */
 function PointCells({
   point: p,
   kind,
@@ -734,11 +687,9 @@ function PointCells({
   kind: string;
   showWhere: boolean;
   good: boolean;
-  /** A restore of a backup, not a point. */
   restored: boolean;
   latest: boolean;
   asking: boolean;
-  /** The safety snapshot that undoes this restore: its row is linked. */
   undo?: number;
   children: ReactNode;
 }) {
@@ -754,7 +705,6 @@ function PointCells({
         {latest && <span className="text-ok"> latest</span>}
       </td>
       <td className="whitespace-nowrap">{kind}</td>
-      {/* A restore's name is long and it has no size or place: it wraps. */}
       <td
         className={
           restored ? "min-w-[200px] whitespace-normal" : "whitespace-nowrap"
@@ -770,7 +720,6 @@ function PointCells({
         <span className={good ? "text-fg" : ""}>{pointName(p)}</span>
       </td>
       <td className="whitespace-nowrap text-mut">
-        {/* Manual backups stand out: they are kept apart from the daily ones. */}
         <span
           className={
             good && p.kind === "backup" && p.trigger === "manual"
@@ -794,8 +743,6 @@ function PointCells({
           none
         )}
       </td>
-      {/* Only when points are kept in more than one place: "kept on this
-          server only" above says the risk once. */}
       {showWhere && (
         <td
           className="whitespace-nowrap"
@@ -804,7 +751,6 @@ function PointCells({
           {p.where || none}
         </td>
       )}
-      {/* A floor, so long names beside it never squeeze an error to a word a line. */}
       <td className="max-w-[420px] min-w-[180px] whitespace-normal">
         {p.detail ? (
           <span className={p.state === "failed" ? "text-fail" : ""}>
@@ -854,12 +800,7 @@ function RestoreInPlace({
 }: {
   serviceRef: ServiceRef;
   point: RestorePoint;
-  /**
-   * The volumes replaced: the ones a snapshot holds, or for a backup the
-   * service's volumes now (a backup doesn't list its own).
-   */
   volumes: string[];
-  /** Why it can't start now, when it can't. */
   why?: string;
   onClose: () => void;
 }) {
@@ -980,7 +921,6 @@ function RestoreInPlace({
   );
 }
 
-/** Restores dismissed here, so a status row stays gone after a reload. */
 const dismissedKey = "dock.restores.dismissed";
 const dismissed = () => {
   try {
@@ -992,12 +932,6 @@ const dismissed = () => {
   }
 };
 
-/**
- * The latest restore as a status row until it is dismissed: running,
- * failed, or done ("✓ Restored backup 9d03b7a1 into db-restored") with
- * Open and Use for a new service that still exists, or the undo for an
- * in-place one. Announced politely as it changes.
- */
 function RestoreStatus({
   serviceRef: ref,
   record: r,
@@ -1021,7 +955,6 @@ function RestoreStatus({
   const dismiss = () => {
     const all = dismissed();
     all.add(id);
-    // The newest few are enough to remember.
     localStorage.setItem(dismissedKey, JSON.stringify([...all].slice(-20)));
     setGone(true);
   };
@@ -1053,7 +986,6 @@ function RestoreStatus({
                 . Undo: restore snapshot {r.safety}.
               </span>
             ) : null}
-            {/* A copy changes nothing yet: say what still runs, and the step that switches. */}
             {target && (
               <span className="mt-1 block text-warn-text">
                 {canSwitch && <b className="font-semibold">Step 2: </b>}
@@ -1082,7 +1014,6 @@ function RestoreStatus({
       )}
       {r.status !== "running" && (
         <Button small onClick={dismiss}>
-          {/* Before step 2, closing it means keeping the old data. */}
           {r.status === "succeeded" && target && canSwitch
             ? `Keep using ${ref.service}`
             : "Dismiss"}
@@ -1092,7 +1023,6 @@ function RestoreStatus({
   );
 }
 
-/** Asks before deleting a snapshot's files. */
 function DeleteSnapshot({
   serviceRef: ref,
   id,

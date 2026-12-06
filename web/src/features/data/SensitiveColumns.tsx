@@ -3,24 +3,17 @@ import { Btn, ErrorText } from "./kit";
 import type { DataColumnRef, DataTable } from "./types";
 
 // Marking sensitive columns (ADR 0016 section 5), with Data panel full:
-// which columns are marked, what that means, and suggestions by column
-// name. PUT /data/sensitive-columns replaces the whole list, so
-// every change sends the current marks plus or minus some.
 
-/** Names that suggest personal or secret data. */
 const likelyName =
   /e-?mail|passw(or)?d|hash|token|secret|phone|ssn|iban|address|birth/i;
 
-/** Suggestions named at once; "Mark all" still marks every one. */
 const maxSuggestions = 30;
 
 const refKey = (c: DataColumnRef) => `${c.schema}.${c.table}.${c.column}`;
 
-/** schema.table.column, or table.column in public (the CLI's form). */
 const cliName = (c: DataColumnRef) =>
   c.schema === "public" ? `${c.table}.${c.column}` : refKey(c);
 
-/** Columns of `tables` that match `pick`, as references. */
 function columnsWhere(
   tables: readonly DataTable[],
   pick: (c: NonNullable<DataTable["columns"]>[number]) => boolean,

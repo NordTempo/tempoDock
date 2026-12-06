@@ -6,10 +6,6 @@ import { keys } from "../../data/queries";
 import type { EnvRef, ServiceRef } from "../../data/types";
 
 // Preview environments per pull request (ADR 0056, 0077): a project's
-// previews (which services build pull requests, each base's numbers, the
-// open previews), a service's and an environment's settings. live.ts
-// refetches them on preview audit events and on releases and domains of
-// preview environments.
 
 type Schemas = components["schemas"];
 export type Preview = Omit<Schemas["Preview"], "urls" | "databases"> & {
@@ -142,7 +138,6 @@ export const previewQueries = {
     }),
 };
 
-/** What setting or closing previews changes on screen. */
 const touched = (project: string) => [
   keys.previews(project),
   keys.overview(project),

@@ -29,11 +29,6 @@ export function stages(envs: readonly EnvironmentView[]) {
 /** One setting that differs: its name and the value on each side. */
 export type SettingDiff = { label: string; from: string; to: string };
 
-/**
- * The settings that make the same image behave differently, as people
- * name them: port, memory, CPUs, start command and health check path.
- * Effective limits, so "the default" compares by what it is.
- */
 const settings: [string, (s: ServiceView["service"]) => string][] = [
   ["port", (s) => String(s.port || 8080)],
   ["memory", (s) => `${s.effective_memory_mb} MB`],

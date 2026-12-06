@@ -1,18 +1,12 @@
 /** How a log line reads: an error, a warning, or neither. */
 export type LogLevel = "error" | "warn" | null;
 
-// A level the line states itself: JSON ("level":"error", "lvl", "severity",
-// pino's numeric "level":50), logfmt (level=error) or a tab-separated
-// column (Caddy's and zap's console format). The first one wins.
 const stated =
   /"(?:level|lvl|severity)"\s*:\s*"?([a-z]+|\d+)|(?:^|\s)(?:level|lvl|severity)="?([a-z]+)|\t(DEBUG|INFO|WARN|ERROR|FATAL|PANIC)\t/i;
 
-// Redis's (and Valkey's) own format: "1:M 13 Nov 2026 11:25:50.521 * msg",
-// "." debug, "-" verbose, "*" notice, "#" warning (its errors too).
 const redis =
   /^\d+:[XCSM] \d\d [A-Za-z]{3} \d{4} \d\d:\d\d:\d\d\.\d{3} ([.\-*#]) /;
 
-// Error words, or an HTTP 5xx status between spaces ("POST /api 502 31ms").
 const errorWords = /\b(error|fatal|panic|exception)\b|\s5\d\d\s/i;
 
 const levels = new Map<string, LogLevel>(
@@ -61,7 +55,6 @@ export function logLevel(text: string): LogLevel {
   const m = stated.exec(text);
   const word = (m?.[1] ?? m?.[2] ?? m?.[3])?.toLowerCase();
   if (word !== undefined) {
-    // pino and bunyan: 40 warn, 50 error, 60 fatal.
     if (/^\d+$/.test(word)) {
       const n = Number(word);
       return n >= 50 ? "error" : n >= 40 ? "warn" : null;

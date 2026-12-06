@@ -20,9 +20,6 @@ import { SqlEditor } from "./SqlEditor";
 import type { DataHistoryEntry, DataTable } from "./types";
 import { dataLimits } from "./types";
 
-// The SQL tab, loaded on demand (React.lazy in ./DataPanel) so CodeMirror
-// is only fetched when someone opens it.
-
 const outcomeGlyph: Record<DataHistoryEntry["outcome"], [string, string]> = {
   ok: ["●", "text-(--g-ok)"],
   error: ["×", "text-(--g-fail)"],
@@ -31,7 +28,6 @@ const outcomeGlyph: Record<DataHistoryEntry["outcome"], [string, string]> = {
   canceled: ["–", "text-(--g-mut)"],
 };
 
-/** "line 2, column 7" for a 1-based character position in `sql`. */
 function lineCol(sql: string, position: number) {
   const before = sql.slice(0, position - 1).split("\n");
   return `line ${before.length}, column ${(before.at(-1)?.length ?? 0) + 1}`;
@@ -40,7 +36,6 @@ function lineCol(sql: string, position: number) {
 const shellQuote = (s: string) =>
   `'${s.replace(/\s+/g, " ").trim().replaceAll("'", "'\\''")}'`;
 
-/** Row caps and timeouts to pick from; the first is the default. */
 const rowLimits = [dataLimits.queryRows, 1_000, 100_000];
 const timeouts = [10, 30, 60];
 
@@ -89,7 +84,6 @@ export default function SqlView({
   const remove = useDeleteSavedQuery();
   const cli = useCli();
   const running = result?.state === "running";
-  // The result belongs to the text that ran; once that's edited it's dimmed.
   const stale = !!result && !running && result.sql !== sql;
   const current = saved.data?.find((q) => q.id === savedId);
 
@@ -318,7 +312,6 @@ export default function SqlView({
               {result && result.columns.length > 0 && (
                 <Grid columns={result.columns} rows={result.rows} />
               )}
-              {/* Before the first run: what goes here, and how to get it. */}
               {!result && (
                 <p className="p-4 text-(--g-mut)">
                   Rows appear here. Write a query above and press{" "}
@@ -333,7 +326,6 @@ export default function SqlView({
   );
 }
 
-/** The caller's past queries, newest first; a click loads one. */
 function History({ onLoad }: { onLoad: (sql: string) => void }) {
   const history = useQueryHistory();
   const entries = history.data?.pages.flatMap((page) => page ?? []) ?? [];
@@ -385,10 +377,6 @@ function History({ onLoad }: { onLoad: (sql: string) => void }) {
   );
 }
 
-/**
- * The last run in one line, right of the result tabs; `stale` when the
- * editor no longer holds the text that ran.
- */
 function RunLine({
   run,
   limit,
@@ -438,7 +426,6 @@ function RunLine({
   }
 }
 
-/** Why the last run failed, and where. */
 function RunError({ run }: { run: QueryRun }) {
   const e = run.error;
   return (
@@ -471,7 +458,6 @@ function RunError({ run }: { run: QueryRun }) {
   );
 }
 
-/** A driver message as a sentence: a capital first, a full stop last. */
 function sentence(text: string) {
   const t = text.trim();
   if (!t) return t;

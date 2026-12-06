@@ -4,8 +4,6 @@ import type { components } from "../../api/schema";
 import { useAction } from "../../data/mutations";
 
 // Dock's own email (ADR 0079, `dock email`): the platform's SMTP server
-// and the mail sent through it. Operators only. applyEmailEvent is in the
-// initial bundle (data/live.ts), so this file stays small.
 
 type Schemas = components["schemas"];
 export type EmailSettings = Schemas["EmailSettings"];
@@ -15,7 +13,6 @@ export type InviteMail = Schemas["InviteMail"];
 const emailKey = ["platform", "email"];
 const outboxKey = [...emailKey, "outbox"];
 
-/** How many mails the console lists. */
 const shown = 20;
 
 export const emailQuery = () =>
