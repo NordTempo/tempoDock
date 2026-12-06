@@ -383,9 +383,9 @@ export class Page {
 
   /**
    * Opens url and waits for it to load and go quiet (no request for
-   * 500 ms, at most 15 s), then `wait` ms more. Clears `events` first;
-   * a page that never loads or quiets down adds a "pending" event, so
-   * an unfinished look isn't taken for a clean one.
+   * 500 ms, at most 15 s) and its fonts (at most 5 s), then `wait` ms
+   * more. Clears `events` first; whatever isn't done in time adds a
+   * "pending" event, so an unfinished look isn't taken for a clean one.
    */
   async open(url: string, wait: number) {
     this.events = [];
@@ -403,7 +403,7 @@ export class Page {
         loaded.then(() => true),
         sleep(15_000).then(() => false),
       ]);
-      if (!fired) this.events.push({ kind: "pending" });
+      if (!fired) this.events.push({ kind: "pending", what: "load" });
     }
     const until = Date.now() + 15_000;
     while (this.#inFlight.size > 0 || Date.now() - this.#lastChange < 500) {
@@ -411,11 +411,19 @@ export class Page {
         for (const r of this.#inFlight.values()) {
           this.events.push({ kind: "pending", ...r });
         }
+        if (this.#inFlight.size === 0) {
+          this.events.push({ kind: "pending", what: "quiet" });
+        }
         break;
       }
       await sleep(100);
     }
-    await evaluate(this.cdp, "document.fonts.ready.then(() => true)");
+    // A font that never arrives would hold fonts.ready forever.
+    const fonts = await evaluate<boolean>(
+      this.cdp,
+      "Promise.race([document.fonts.ready.then(() => true), new Promise((r) => setTimeout(() => r(false), 5000))])",
+    );
+    if (!fonts) this.events.push({ kind: "pending", what: "fonts" });
     await sleep(wait);
   }
 

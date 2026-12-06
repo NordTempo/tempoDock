@@ -231,10 +231,19 @@ else await shoot(page);
 async function check(page: Page) {
   let failed = 0;
   for (const route of routes) {
-    await page.open(base + route, wait);
-    const { nodes } = await page.cdp.send<{ nodes: AxNode[] }>(
-      "Accessibility.getFullAXTree",
-    );
+    let nodes: AxNode[];
+    try {
+      await page.open(base + route, wait);
+      ({ nodes } = await page.cdp.send<{ nodes: AxNode[] }>(
+        "Accessibility.getFullAXTree",
+      ));
+    } catch (e) {
+      // One route that can't be looked at fails alone; the rest still run.
+      console.log(`== ${route}`);
+      console.log(`FAIL: ${e instanceof Error ? e.message : e}`);
+      failed++;
+      continue;
+    }
     const events = [...page.events, ...a11y(nodes)];
     console.log(`== ${route}`);
     console.log(outline(nodes).join("\n"));

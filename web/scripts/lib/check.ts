@@ -17,8 +17,14 @@ export type PageEvent =
       error: string;
       canceled: boolean;
     }
-  /** Still loading 15 s on: a request, or (no url) the page's load event. */
-  | { kind: "pending"; method?: string; url?: string }
+  /** Not done loading in time: a request, or the page's load event, its
+   * network going quiet (500 ms without a request) or its fonts. */
+  | {
+      kind: "pending";
+      method?: string;
+      url?: string;
+      what?: "load" | "quiet" | "fonts";
+    }
   | {
       kind: "a11y";
       /** unnamed: a control, field or image with no name; mismatch: a
@@ -91,7 +97,15 @@ export function classify(e: PageEvent, origin: string): Finding | undefined {
       return {
         level: "error",
         kind: e.kind,
-        text: `still loading after 15s: ${e.url ? `${e.method} ${where(e.url, origin)}` : "the page never fired load"}`,
+        text: `still loading: ${
+          e.url
+            ? `${e.method} ${where(e.url, origin)} after 15s`
+            : e.what === "quiet"
+              ? "the network never went quiet in 15s"
+              : e.what === "fonts"
+                ? "fonts after 5s"
+                : "no load event in 15s"
+        }`,
       };
     case "a11y": {
       const more = e.more ? ` (+${e.more} more)` : "";
