@@ -391,6 +391,10 @@ jobs:
       # The UI pnpm build just made, embedded in the dock it checks: Vite
       # transforming every page cold takes longer than a page may.
       - run: node scripts/shots.ts --check --all --ui built
+      # The Dock it checked stays up for reuse (devd); a job leaves none.
+      - if: always()
+        run: scripts/dev/devd down
+        working-directory: .
 
   # make check on a Mac, as people and agents run it there: bash 3.2, BSD
   # tools, no flock, and only Go, Node and pnpm installed (golangci-lint
