@@ -288,6 +288,11 @@ func (c *cutter) cut(o options) error {
 	if err := snapshot.Close(); err != nil {
 		return err
 	}
+	// gh runs in the checkout's root; a relative TMPDIR would point it elsewhere.
+	snapshotPath, err := filepath.Abs(snapshot.Name())
+	if err != nil {
+		return err
+	}
 
 	if o.dryRun {
 		if resumeSHA != "" {
@@ -307,7 +312,7 @@ func (c *cutter) cut(o options) error {
 	} else {
 		c.ok("%s is on origin at %.9s already: going on from the push", v, sha)
 	}
-	c.publish(v, snapshot.Name(), assets)
+	c.publish(v, snapshotPath, assets)
 	if c.failures == 0 {
 		c.printf("released %s: https://github.com/%s/releases/tag/%s\n", v, c.repo, v)
 	}
