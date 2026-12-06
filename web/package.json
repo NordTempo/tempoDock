@@ -12,7 +12,7 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "check": "pnpm typecheck && pnpm lint && pnpm check:unit && pnpm check:api && pnpm check:recorder && pnpm check:featuremap",
-    "check:unit": "node --test \"src/**/*.unit.test.ts\"",
+    "check:unit": "node --test \"src/**/*.unit.test.ts\" \"scripts/**/*.unit.test.ts\"",
     "check:api": "openapi-typescript openapi.json --check -o src/api/schema.d.ts",
     "gen:featuremap": "node scripts/featuremap.ts",
     "check:featuremap": "node scripts/featuremap.ts --check",

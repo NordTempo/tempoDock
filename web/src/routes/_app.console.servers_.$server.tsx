@@ -93,7 +93,7 @@ function ServerNotFound() {
         title="Not found"
       />
       <Page gap="gap-2">
-        <p className="text-md">
+        <p data-not-found className="text-md">
           There's no server called <b className="font-mono">{server}</b>.
         </p>
         <p className="text-mut">It may have been removed or renamed.</p>
