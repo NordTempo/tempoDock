@@ -282,8 +282,12 @@ async function shoot(page: Page) {
   }
   if (flags.video) await record(page);
   if (flags.hold) {
+    // A borrowed devd outlives this script; only a throwaway Dock stops with it.
+    const stops = throwawayDir
+      ? "Ctrl-C stops it"
+      : "it is devd's: Ctrl-C leaves it up, scripts/dev/devd down stops it";
     log(
-      `holding ${base} (sign in as ${instance.email} / ${instance.password}); Ctrl-C stops it`,
+      `holding ${base} (sign in as ${instance.email} / ${instance.password}); ${stops}`,
     );
     await new Promise(() => {});
   }
