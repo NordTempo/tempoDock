@@ -16,7 +16,6 @@ test("images, srcsets, styles and fonts on the site's hostnames go through Dock"
   };
   const style = {
     type: 3,
-    isStyle: true,
     textContent: `@font-face{src:url("${font}")}`,
   };
   const link = { type: 2, tagName: "a", attributes: { href: img } };
@@ -110,30 +109,66 @@ test("data URLs in a srcset, fragments, !important styles and SVG image changes"
   assert.equal(link.attributes.href, img);
 });
 
-test("quoted CSS addresses with parentheses, escapes, and later <style> text", () => {
+test("CSS: quoted addresses with parentheses, any case, strings, comments, escapes", () => {
   const rewrite = assetRewriter("/asset", ["shop.example.com"]);
   const hero = "https://shop.example.com/hero(1).png";
   const img = "https://shop.example.com/a.png";
   const proxy = (u: string) =>
     `/asset?url=${encodeURIComponent(u).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"))}`;
-  const styleText = { id: 3, type: 3, isStyle: true, textContent: "" };
-  const plainText = { id: 4, type: 3, textContent: "" };
-  const css = `.a{background:url( "${hero}" )} .b{background:url( ${img} )} .c{background:url("https://shop.example.com/\\"q.png")}`;
+  const set = {
+    value: [
+      `url( "${hero}" ) URL( ${img} )`,
+      `content:"url(";/* url( */ background:url(${img})`,
+      `url("https://shop.example.com/\\"q.png") myurl(${img})`,
+    ].join(";"),
+  };
+  rewrite([{ type: 3, data: { source: 13, set } }]);
+  assert.equal(
+    set.value,
+    [
+      `url( "${proxy(hero)}" ) URL( ${proxy(img)} )`,
+      `content:"url(";/* url( */ background:url(${proxy(img)})`,
+      `url("https://shop.example.com/\\"q.png") myurl(${img})`,
+    ].join(";"),
+  );
+});
+
+test("text under a <style> is CSS, in snapshots, added nodes and later changes", () => {
+  const rewrite = assetRewriter("/asset", ["shop.example.com"]);
+  const img = "https://shop.example.com/a.png";
+  const proxied = `url(/asset?url=${encodeURIComponent(img)})`;
+  const styleText = { id: 3, type: 3, textContent: `url(${img})` };
+  const pageText = { id: 5, type: 3, textContent: `url(${img})` };
+  const added = { id: 6, type: 3, textContent: `url(${img})` };
   const texts = [
-    { id: 3, value: css },
-    { id: 4, value: `url(${img})` },
+    { id: 3, value: `url(${img})` },
+    { id: 5, value: `url(${img})` },
+    { id: 6, value: `url(${img})` },
   ];
   rewrite([
     {
       type: 2,
-      data: { node: { type: 0, childNodes: [styleText, plainText] } },
+      data: {
+        node: {
+          type: 0,
+          childNodes: [
+            { id: 2, type: 2, tagName: "style", childNodes: [styleText] },
+            { id: 4, type: 2, tagName: "p", childNodes: [pageText] },
+          ],
+        },
+      },
     },
-    { type: 3, data: { source: 0, texts } },
+    {
+      type: 3,
+      data: { source: 0, adds: [{ parentId: 2, node: added }], texts },
+    },
   ]);
-  assert.equal(
-    texts[0]?.value,
-    `.a{background:url( "${proxy(hero)}" )} .b{background:url( ${proxy(img)} )} .c{background:url("https://shop.example.com/\\"q.png")}`,
+  assert.equal(styleText.textContent, proxied);
+  assert.equal(added.textContent, proxied);
+  assert.deepEqual(
+    texts.map((t) => t.value),
+    [proxied, `url(${img})`, proxied],
   );
   // Text outside a <style> is page text, not CSS.
-  assert.equal(texts[1]?.value, `url(${img})`);
+  assert.equal(pageText.textContent, `url(${img})`);
 });

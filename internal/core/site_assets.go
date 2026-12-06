@@ -46,8 +46,11 @@ var siteAssetTypes = []string{
 // hostnames. The caller closes the body. Scope: read, and the replays
 // permission, as the replays themselves. Access is checked before it
 // waits for a fetch slot, so a caller who can't read the site never
-// queues, and again with the hostnames once it has one, so a long wait
-// doesn't fetch with a stale answer.
+// queues, and again with the hostnames once it has one, so a site moved
+// or renamed during the wait isn't fetched for. The caller's grants are
+// the ones its request was authenticated with, as for every request; a
+// wait is short, as each fetch ahead holds its slot for 30 seconds at
+// most (the API's write deadline).
 func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string) (_ io.ReadCloser, _ string, err error) {
 	if _, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "watching a site's replays"); err != nil {
 		return nil, "", err

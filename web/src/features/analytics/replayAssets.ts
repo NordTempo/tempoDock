@@ -13,14 +13,13 @@ type Node = {
   tagName?: string;
   attributes?: Record<string, unknown>;
   textContent?: string;
-  isStyle?: boolean;
   childNodes?: Node[];
 };
 
 /** The parts of rrweb's incremental events that carry addresses. */
 type Incremental = {
   source?: number;
-  adds?: { node?: Node; rule?: string }[];
+  adds?: { parentId?: number; node?: Node; rule?: string }[];
   attributes?: { id?: number; attributes?: Record<string, unknown> }[];
   texts?: { id?: number; value?: string | null }[];
   set?: { value?: string };
@@ -92,33 +91,71 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
     }
     return out;
   };
-  // Each url() in CSS text, scanned once: a quoted address runs to its
-  // closing quote (parentheses allowed), an unquoted one to the first
-  // ")". Only the address is replaced; one with a CSS escape stays as
-  // recorded, as does everything after an unclosed one.
+  // Where the CSS string opening at `at` ends: past its closing quote,
+  // or at a newline or the end for an unclosed one. A backslash escapes
+  // the next character.
+  const stringEnd = (text: string, at: number) => {
+    const quote = text.charAt(at);
+    let j = at + 1;
+    while (j < text.length) {
+      const c = text.charAt(j);
+      if (c === "\\") j += 2;
+      else if (c === quote) return j + 1;
+      else if (c === "\n") return j;
+      else j++;
+    }
+    return text.length;
+  };
+  const ident = (c: string) => /[\w-]/.test(c);
+  // Each url() in CSS text, any case, scanned once and skipping strings
+  // and comments: a quoted address runs to its closing quote
+  // (parentheses allowed), an unquoted one to the first ")". Only the
+  // address is replaced; one with a CSS escape stays as recorded.
   const css = (text: string) => {
     let out = "";
+    let from = 0;
     let i = 0;
-    for (;;) {
-      const at = text.indexOf("url(", i);
-      if (at < 0) break;
-      let start = at + 4;
+    while (i < text.length) {
+      const c = text.charAt(i);
+      if (c === "/" && text.charAt(i + 1) === "*") {
+        const close = text.indexOf("*/", i + 2);
+        i = close < 0 ? text.length : close + 2;
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        i = stringEnd(text, i);
+        continue;
+      }
+      if (
+        (c !== "u" && c !== "U") ||
+        text.slice(i, i + 4).toLowerCase() !== "url(" ||
+        ident(text.charAt(i - 1))
+      ) {
+        i++;
+        continue;
+      }
+      let start = i + 4;
       while (start < text.length && space(text.charAt(start))) start++;
       const quote = text.charAt(start);
       let end: number;
       if (quote === '"' || quote === "'") {
+        i = stringEnd(text, start);
         start++;
-        end = text.indexOf(quote, start);
+        end = i - 1;
+        // An unclosed string isn't an address.
+        if (end < start || text.charAt(end) !== quote) continue;
       } else {
-        end = text.indexOf(")", start);
+        const close = text.indexOf(")", start);
+        i = close < 0 ? text.length : close;
+        end = i;
         while (end > start && space(text.charAt(end - 1))) end--;
       }
-      if (end < 0) break;
       const raw = text.slice(start, end);
-      out += text.slice(i, start) + (raw.includes("\\") ? raw : url(raw));
-      i = end;
+      if (raw.includes("\\")) continue;
+      out += text.slice(from, start) + url(raw);
+      from = end;
     }
-    return out + text.slice(i);
+    return out + text.slice(from);
   };
   // An attribute's value, by its name; tag is the element's, when known.
   const attr = (name: string, value: unknown, tag?: string): unknown => {
@@ -157,34 +194,44 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
   // SVG <image> nodes by id: a later change names only the id, and only
   // an image's href is something the page loads.
   const images = new Set<number>();
-  // <style> text nodes by id, whose later text changes are CSS too.
-  const styles = new Set<number>();
-  const walk = (node: Node | undefined) => {
+  // <style> elements and their text nodes by id: the recorder marks
+  // neither, so a text node is CSS when its parent is a <style>, and a
+  // later change to its text is CSS too.
+  const styleElements = new Set<number>();
+  const styleTexts = new Set<number>();
+  const walk = (node: Node | undefined, inStyle: boolean) => {
     if (!node) return;
     const tag = node.type === 2 ? node.tagName?.toLowerCase() : undefined;
-    if (tag === "image" && node.id !== undefined) images.add(node.id);
+    if (node.id !== undefined) {
+      if (tag === "image") images.add(node.id);
+      if (tag === "style") styleElements.add(node.id);
+    }
     if (node.type === 2) attrs(node.attributes, tag);
-    else if (node.isStyle) {
-      if (node.id !== undefined) styles.add(node.id);
+    else if (node.type === 3 && inStyle) {
+      if (node.id !== undefined) styleTexts.add(node.id);
       if (node.textContent) node.textContent = css(node.textContent);
     }
-    for (const child of node.childNodes ?? []) walk(child);
+    for (const child of node.childNodes ?? []) walk(child, tag === "style");
   };
   return <E extends { type: number; data?: unknown }>(events: E[]) => {
     if (on.size === 0) return events;
     for (const e of events) {
       if (typeof e.data !== "object" || e.data === null) continue;
       if (e.type === fullSnapshot) {
-        walk((e.data as { node?: Node }).node);
+        walk((e.data as { node?: Node }).node, false);
         continue;
       }
       if (e.type !== incremental) continue;
       const d = e.data as Incremental;
       switch (d.source) {
         case mutation:
-          for (const add of d.adds ?? []) walk(add.node);
+          for (const add of d.adds ?? [])
+            walk(
+              add.node,
+              add.parentId !== undefined && styleElements.has(add.parentId),
+            );
           for (const t of d.texts ?? [])
-            if (t.value && t.id !== undefined && styles.has(t.id))
+            if (t.value && t.id !== undefined && styleTexts.has(t.id))
               t.value = css(t.value);
           for (const change of d.attributes ?? [])
             attrs(
