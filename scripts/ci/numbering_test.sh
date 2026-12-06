@@ -89,6 +89,23 @@ branch 6
 protocol 2 MineProtocol=2
 expect fail "main took the protocol" "MineProtocol = 2, but main has protocol 2 already: run scripts/dev/renumber"
 
+branch 9
+protocol 2 MineProtocol=3
+expect fail "a new constant past the advertised protocol" "MineProtocol = 3, but Protocol is 2: set Protocol = 3"
+
+branch 10
+protocol 3 OldProtocol=1
+expect fail "a new constant a rebase left behind" "OldProtocol = 1, but main has protocol 1 already"
+
+branch 11
+git rm -q docs/decisions/README.md
+expect fail "the index deleted" "docs/decisions/README.md is missing"
+
+if "$script" no-such-rev >/dev/null 2>&1; then
+	echo "FAIL: a base that isn't a commit: pass, want fail" >&2
+	failures=$((failures + 1))
+fi
+
 branch 7
 protocol 4
 expect fail "the protocol moved twice" "this change sets Protocol = 4, but main's is 2: a change moves it once, to 3"

@@ -10,7 +10,7 @@
 #   - two migrations or two ADRs never share a number;
 #   - the node protocol (internal/node/remote/protocol.go) moves at most
 #     once per change, to main's + 1, and a protocol constant the change
-#     adds names that number, not one main has already;
+#     adds names that number (Protocol with it), not one main has;
 #   - docs/decisions/README.md has a row for each record (make generate).
 #
 # scripts/dev/renumber fixes the first four after a rebase.
@@ -35,6 +35,10 @@ if [ -z "$base" ]; then
 	esac
 fi
 cd "$(git rev-parse --show-toplevel)"
+if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+	echo "numbering: $base is not a commit" >&2
+	exit 2
+fi
 # What the change added is what differs from its merge base with main (in
 # CI, main itself); what main has is main's tip.
 mb=$(git merge-base "$base" HEAD 2>/dev/null) || mb=$base
@@ -96,8 +100,11 @@ check_numbered ADR docs/decisions '^[0-9]{4}-.*\.md$' no
 # The ADR index is generated (make generate): a record without its row was
 # added without regenerating it.
 index=docs/decisions/README.md
-if [ -f "$index" ]; then
-	for f in $(ls docs/decisions | grep -E '^[0-9]{4}-.*\.md$'); do
+records=$(ls docs/decisions 2>/dev/null | grep -E '^[0-9]{4}-.*\.md$' || true)
+if [ -n "$records" ] && [ ! -f "$index" ]; then
+	fail "$index is missing: restore it (git checkout origin/main -- $index), then run make generate"
+elif [ -n "$records" ]; then
+	for f in $records; do
 		grep -qF "| [$(printf '%s' "$f" | cut -c1-4)]($f) |" "$index" ||
 			fail "$index has no row for $f: run make generate"
 	done
@@ -131,15 +138,18 @@ if [ -n "$p_main" ] && [ -n "$p_tree" ] && [ -n "$p_mb" ]; then
 		fi
 	fi
 	main_names=$(constants_at "$base" | cut -d' ' -f1)
+	# A constant this change adds gates an op it adds, which only the next
+	# protocol serves, so it names that protocol (even when a rebase left
+	# it below main's), and Protocol moves there with it.
 	claims=$(constants_at | while read -r name v; do
 		[ "$name" != Protocol ] || continue
 		if printf '%s\n' "$main_names" | grep -qx "$name"; then continue; fi
-		# A new name for an older protocol is fine; one at or past main's
-		# claims a number.
-		if [ "$v" -eq "$p_main" ]; then
+		if [ "$v" -le "$p_main" ]; then
 			echo "$name = $v, but main has protocol $v already: $fix"
 		elif [ "$v" -gt "$next" ]; then
 			echo "$name = $v, but main's is $p_main: a change adds one protocol, $next"
+		elif [ "$p_tree" -ne "$next" ]; then
+			echo "$name = $v, but Protocol is $p_tree: set Protocol = $next, which nodes advertise"
 		fi
 	done)
 	if [ -n "$claims" ]; then

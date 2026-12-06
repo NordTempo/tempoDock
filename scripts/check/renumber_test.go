@@ -33,6 +33,47 @@ func TestPlanMoves(t *testing.T) {
 	}
 }
 
+// TestRenameOrder: no move lands on a file another move has yet to leave.
+func TestRenameOrder(t *testing.T) {
+	moves := planMoves(153, []string{"0153_add.sql", "0154_add.sql", "0160_x.sql"}, true)
+	got := renameOrder(moves)
+	want := []move{{"0154_add.sql", 154, 155}, {"0153_add.sql", 153, 154}, {"0160_x.sql", 160, 156}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+}
+
+// TestRewriteSharedADRNumber: records that shared a number get their own
+// headings, and each link's label follows its own target.
+func TestRewriteSharedADRNumber(t *testing.T) {
+	moves := planMoves(123, []string{"0124-a.md", "0124-b.md", "0124-c.md"}, false)
+	rw := newRewriter(nil, moves, 0, 0)
+	for _, c := range []struct{ rel, in, want string }{
+		{"docs/decisions/0124-a.md", "# 0124: A\n", "# 0124: A\n"},
+		{"docs/decisions/0124-c.md", "# 0124: C\n", "# 0126: C\n"},
+		{"x.md", "[0124](0124-a.md), [0124](0124-c.md)\n", "[0124](0124-a.md), [0126](0126-c.md)\n"},
+	} {
+		if got := rw.line(c.in, c.rel); got != c.want {
+			t.Errorf("%s: %q, want %q", c.rel, got, c.want)
+		}
+	}
+}
+
+func TestPatchPath(t *testing.T) {
+	for in, want := range map[string]string{
+		"+++ b/internal/x.go":          "internal/x.go",
+		"+++ b/my notes.md\t":          "my notes.md",
+		`+++ "b/caf\303\251 \"q\".md"`: `café "q".md`,
+	} {
+		if got, ok := patchPath(in); !ok || got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	if _, ok := patchPath("+++ /dev/null"); ok {
+		t.Error("/dev/null names a file")
+	}
+}
+
 func TestProtocolPlan(t *testing.T) {
 	for _, c := range []struct {
 		name             string
@@ -45,7 +86,7 @@ func TestProtocolPlan(t *testing.T) {
 		{"bumped once past main", 43, 44, 43, []int{44}, 44, 44, false},
 		{"main took 44 first", 44, 44, 43, []int{44}, 44, 45, false},
 		{"rebased, conflict resolved to main's line", 44, 44, 44, []int{44}, 44, 45, false},
-		{"a new name for an old protocol", 44, 44, 44, []int{40}, 0, 0, false},
+		{"main moved past it during the rebase", 45, 45, 45, []int{44}, 44, 46, false},
 		{"two bumps", 43, 45, 43, []int{44, 45}, 0, 0, true},
 	} {
 		from, to, err := protocolPlan(c.main, c.tree, c.mb, c.consts)

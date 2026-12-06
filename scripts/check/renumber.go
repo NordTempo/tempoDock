@@ -76,6 +76,23 @@ func renumber(root, base string, out io.Writer) (bool, error) {
 		return false, nil
 	}
 
+	migrations, adrs = renameOrder(migrations), renameOrder(adrs)
+	// Nothing is written until every destination is known to be free.
+	for _, kind := range []struct {
+		dir   string
+		moves []move
+	}{{migrationDir, migrations}, {adrDir, adrs}} {
+		sources := map[string]bool{}
+		for _, m := range kind.moves {
+			sources[m.file] = true
+		}
+		for _, m := range kind.moves {
+			if exists(filepath.Join(root, kind.dir, m.newFile())) && !sources[m.newFile()] {
+				return false, fmt.Errorf("%s/%s would move to %s, which exists: move it by hand", kind.dir, m.file, m.newFile())
+			}
+		}
+	}
+
 	added, err := b.addedLines()
 	if err != nil {
 		return false, err
@@ -160,6 +177,22 @@ type move struct {
 // newFile is the file's name with its new number.
 func (m move) newFile() string { return fmt.Sprintf("%04d", m.to) + m.file[4:] }
 
+// renameOrder orders moves so none lands on a file another has yet to
+// leave: the moves keep the files' order, so those going up go from the
+// highest down, then those going down from the lowest up.
+func renameOrder(moves []move) []move {
+	var up, down []move
+	for _, m := range moves {
+		if m.to > m.from {
+			up = append(up, m)
+		} else {
+			down = append(down, m)
+		}
+	}
+	slices.Reverse(up)
+	return append(up, down...)
+}
+
 // planMoves returns the moves that put files (the branch's numbered files)
 // past mainMax, in their order: none when they are past it already and,
 // for gapless kinds, run from mainMax+1 without gaps. Files sharing a
@@ -193,17 +226,17 @@ func planMoves(mainMax int, files []string, gapless bool) []move {
 
 // protocolPlan returns the protocol the branch claims and the one it
 // moves to (equal when it stays): the branch claims the Protocol it set
-// (tree differs from its merge base) and the values of protocol constants
-// it added at or past main's. One claim moves to main's + 1.
+// (tree differs from its merge base) and the value of each protocol
+// constant it added: a new constant gates a new op, which only the next
+// protocol serves, even when a rebase left it below main's. One claim
+// moves to main's + 1.
 func protocolPlan(pMain, pTree, pMB int, newConsts []int) (from, to int, err error) {
 	claims := map[int]bool{}
 	if pTree != pMB {
 		claims[pTree] = true
 	}
 	for _, v := range newConsts {
-		if v >= pMain {
-			claims[v] = true
-		}
+		claims[v] = true
 	}
 	switch len(claims) {
 	case 0:
@@ -322,7 +355,7 @@ func (b branch) addedLines() (map[string]map[int]bool, error) {
 		switch {
 		case strings.HasPrefix(l, "+++ "):
 			file = ""
-			if name, ok := strings.CutPrefix(l, "+++ b/"); ok {
+			if name, ok := patchPath(l); ok {
 				file = name
 				lines[file] = map[int]bool{}
 			}
@@ -350,6 +383,20 @@ func (b branch) addedLines() (map[string]map[int]bool, error) {
 	return lines, nil
 }
 
+// patchPath returns the file a diff's "+++ b/NAME" line names: git ends a
+// name with a space in a tab, and quotes one with special characters.
+func patchPath(l string) (string, bool) {
+	name := strings.TrimSuffix(strings.TrimPrefix(l, "+++ "), "\t")
+	if strings.HasPrefix(name, `"`) {
+		unq, err := strconv.Unquote(name)
+		if err != nil {
+			return "", false
+		}
+		name = unq
+	}
+	return strings.CutPrefix(name, "b/")
+}
+
 // rename moves a file, through git when git tracks it.
 func (b branch) rename(from, to string) error {
 	if _, err := git(b.root, "ls-files", "--error-unmatch", "--", from); err == nil {
@@ -362,9 +409,11 @@ func (b branch) rename(from, to string) error {
 // rewriter rewrites the references on a line to the numbers that moved.
 type rewriter struct {
 	stems      *strings.Replacer // "0153_traffic" -> "0154_traffic", "0124-x" -> "0125-x"
-	migrations map[int]int
-	adrs       map[int]int
-	from, to   int // the node protocol
+	migrations map[int]int       // number -> number, for "migration NNNN"
+	adrs       map[int]int       // number -> number, for "ADR NNNN"
+	adrFiles   map[string]move   // a moved record by its old path, for its heading
+	adrFrom    map[int]int       // a moved record's new number -> its old, for link labels
+	from, to   int               // the node protocol
 }
 
 var (
@@ -378,7 +427,7 @@ var (
 )
 
 func newRewriter(migrations, adrs []move, from, to int) *rewriter {
-	rw := &rewriter{migrations: map[int]int{}, adrs: map[int]int{}, from: from, to: to}
+	rw := &rewriter{migrations: map[int]int{}, adrs: map[int]int{}, adrFiles: map[string]move{}, adrFrom: map[int]int{}, from: from, to: to}
 	var pairs []string
 	for _, m := range migrations {
 		pairs = append(pairs, strings.TrimSuffix(m.file, ".sql"), strings.TrimSuffix(m.newFile(), ".sql"))
@@ -391,6 +440,8 @@ func newRewriter(migrations, adrs []move, from, to int) *rewriter {
 		if _, ok := rw.adrs[m.from]; !ok {
 			rw.adrs[m.from] = m.to
 		}
+		rw.adrFiles[path.Join(adrDir, m.file)] = m
+		rw.adrFrom[m.to] = m.from
 	}
 	rw.stems = strings.NewReplacer(pairs...)
 	return rw
@@ -399,10 +450,11 @@ func newRewriter(migrations, adrs []move, from, to int) *rewriter {
 // rewrite rewrites the given lines of the file at p (rel from the root;
 // nil lines means all of them) and reports whether it changed it.
 func (rw *rewriter) rewrite(p, rel string, only map[int]bool) (bool, error) {
-	src, err := os.ReadFile(p)
-	if os.IsNotExist(err) {
+	// A link would rewrite its target, which may be no file of the branch.
+	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
 		return false, nil
 	}
+	src, err := os.ReadFile(p)
 	if err != nil {
 		return false, err
 	}
@@ -427,13 +479,15 @@ func (rw *rewriter) line(l, rel string) string {
 	l = rw.stems.Replace(l)
 	l = renumberMatches(migrationWordRe, l, rw.migrations, "%04d")
 	l = renumberMatches(adrWordRe, l, rw.adrs, "%04d")
-	if strings.HasPrefix(rel, adrDir+"/") {
-		l = renumberMatches(adrTitleLineRe, l, rw.adrs, "%04d")
+	// A moved record's heading takes its own new number: records that
+	// shared a number move to different ones.
+	if m, ok := rw.adrFiles[rel]; ok {
+		l = renumberMatches(adrTitleLineRe, l, map[int]int{m.from: m.to}, "%04d")
 	}
 	// A link's label follows its target, which the stems moved.
 	l = adrLabelRe.ReplaceAllStringFunc(l, func(s string) string {
 		m := adrLabelRe.FindStringSubmatch(s)
-		if rw.adrs[atoi(m[1])] == atoi(m[3]) {
+		if from, ok := rw.adrFrom[atoi(m[3])]; ok && from == atoi(m[1]) {
 			return "[" + m[3] + "](" + m[2] + m[3] + "-"
 		}
 		return s
