@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks scripts/ci/numbering.sh on a throwaway repository: main takes
-# migration 0002, ADR 0002 and protocol 2; branches off the base commit
+# migration 0002 and protocol 2; branches off the base commit
 # take numbers and expect the check to pass, or fail with its message.
 # Run by `make lint` and make check.
 set -eu
@@ -14,7 +14,10 @@ git config user.email ci@example.com
 git config user.name ci
 
 mkdir -p internal/store/migrations docs/decisions internal/node/remote
-row() { printf '| [%s](%s) | T | accepted |\n' "$(printf '%s' "$1" | cut -c1-4)" "$1"; }
+row() { # a numbered record's id is its number, a dated one's its name
+	case $1 in [0-9][0-9][0-9][0-9]-[0-9][0-9]-*) id=${1%.md} ;; *) id=$(printf '%s' "$1" | cut -c1-4) ;; esac
+	printf '| [%s](%s) | T | accepted |\n' "$id" "$1"
+}
 readme() { # the index, with a row for each record named
 	printf '| # | Decision | Status |\n|---|---|---|\n' >docs/decisions/README.md
 	for f in "$@"; do row "$f" >>docs/decisions/README.md; done
@@ -33,8 +36,8 @@ readme 0001-a.md
 protocol 1
 git add -A && git commit -q -m base
 echo main >internal/store/migrations/0002_main.sql
-echo main >docs/decisions/0002-main.md
-readme 0001-a.md 0002-main.md
+echo main >docs/decisions/2026-12-06-main.md
+readme 0001-a.md 2026-12-06-main.md
 protocol 2 MainProtocol=2
 git add -A && git commit -q -m "main's"
 git branch -q main-tip
@@ -67,23 +70,23 @@ expect fail "main took the migration's number" \
 branch 2
 echo mine >docs/decisions/0002-mine.md
 readme 0001-a.md 0002-mine.md
-expect fail "main took the ADR's number" \
-	"ADR 0002-mine.md: 0002 also exists on main as 0002-main.md: run scripts/dev/renumber"
+expect fail "a new ADR named by number" \
+	"ADR 0002-mine.md: name a new record by today's date and a lowercase slug"
 
 branch 3
 echo mine >internal/store/migrations/0003_mine.sql
-echo mine >docs/decisions/0003-mine.md
-readme 0001-a.md 0003-mine.md
+echo mine >docs/decisions/2026-12-06-mine.md
+readme 0001-a.md 2026-12-06-mine.md
 protocol 3 MineProtocol=3
-expect pass "numbers past main's"
+expect pass "numbers past main's, an ADR named by date"
 
 branch 4
 echo mine >internal/store/migrations/0004_mine.sql
 expect fail "a gap after main's migrations" "this change's migrations run from 0003 without gaps"
 
 branch 5
-echo mine >docs/decisions/0003-mine.md
-expect fail "an ADR without its index row" "docs/decisions/README.md has no row for 0003-mine.md: run make generate"
+echo mine >docs/decisions/2026-12-06-mine.md
+expect fail "an ADR without its index row" "docs/decisions/README.md has no row for 2026-12-06-mine.md: run make generate"
 
 branch 6
 protocol 2 MineProtocol=2

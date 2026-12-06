@@ -1,19 +1,20 @@
 #!/bin/sh
-# Fails when a change's migration, ADR or node protocol number collides
-# with main's. Parallel branches each take "main's highest + 1", and a
-# duplicate migration or ADR number is no git conflict, so both merge:
+# Fails when a change's migration or node protocol number collides with
+# main's. Parallel branches each take "main's highest + 1", and a
+# duplicate migration number is no git conflict, so both merge:
 #
 #   - a migration the change adds must be numbered past main's highest,
 #     without gaps (a database runs only migrations above its
 #     user_version, so one that lands below a later one never runs);
-#   - an ADR it adds must be numbered past main's highest;
-#   - two migrations or two ADRs never share a number;
+#   - two migrations never share a number;
 #   - the node protocol (internal/node/remote/protocol.go) moves at most
 #     once per change, to main's + 1, and a protocol constant the change
-#     adds names that number (Protocol with it), not one main has;
-#   - docs/decisions/README.md has a row for each record (make generate).
+#     adds names that number (Protocol with it), not one main has.
 #
-# scripts/dev/renumber fixes the first four after a rebase.
+# scripts/dev/renumber fixes those after a rebase. ADRs are named by date
+# and slug, which never collide: it fails on a new one named by number,
+# and on a record without its row in docs/decisions/README.md (make
+# generate).
 #
 # A pull request's checkout is its merge commit, whose first parent is the
 # base branch; a push compares with the commit before it (BEFORE).
@@ -56,10 +57,10 @@ num() {
 	echo "${n:-0}"
 }
 
-# check_numbered KIND DIR PATTERN GAPLESS: the numbered files in DIR (names
-# matching PATTERN, numbered by their first four characters).
+# check_numbered KIND DIR PATTERN: the numbered files in DIR (names
+# matching PATTERN, numbered by their first four characters), gapless.
 check_numbered() {
-	kind=$1 dir=$2 pattern=$3 gapless=$4
+	kind=$1 dir=$2 pattern=$3
 	on_main=$(git ls-tree --name-only "$base" -- "$dir/" | sed 's|.*/||' | grep -E "$pattern" | sort || true)
 	in_tree=$(ls "$dir" 2>/dev/null | grep -E "$pattern" | sort || true)
 	# The directory's own files, which the store embeds and the index lists.
@@ -77,7 +78,7 @@ check_numbered() {
 			fail "$kind $f: $n also exists on main as $other: $fix"
 		elif [ "$(num "$n")" -le "$max" ]; then
 			fail "$kind $f: $n is not past main's highest, $highest: $fix"
-		elif [ "$gapless" = yes ] && [ "$(num "$n")" -ne "$want" ]; then
+		elif [ "$(num "$n")" -ne "$want" ]; then
 			fail "$kind $f: main's highest is $highest, so this change's ${kind}s run from $(printf '%04d' "$want") without gaps (a database never runs one below its user_version): $fix"
 		fi
 		want=$(($(num "$n") + 1))
@@ -95,8 +96,17 @@ check_numbered() {
 	done
 }
 
-check_numbered migration internal/store/migrations '^[0-9]{4}_.*\.sql$' yes
-check_numbered ADR docs/decisions '^[0-9]{4}-.*\.md$' no
+check_numbered migration internal/store/migrations '^[0-9]{4}_.*\.sql$'
+
+# A new ADR is named by date and slug (docs/decisions/README.md).
+dated='^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(-[a-z0-9]+)*\.md$'
+for f in $({
+	git diff --name-only --diff-filter=A --no-renames "$mb" -- docs/decisions
+	git ls-files --others --exclude-standard -- docs/decisions
+} | grep '^docs/decisions/[^/]*\.md$' | sed 's|.*/||' | grep -vx README.md | sort -u || true); do
+	printf '%s\n' "$f" | grep -qE "$dated" ||
+		fail "ADR $f: name a new record by today's date and a lowercase slug, docs/decisions/$(date +%Y-%m-%d)-short-topic.md, titled \"# Title\" with no number, and cite it as \"ADR $(date +%Y-%m-%d)-short-topic\""
+done
 
 # The ADR index is generated (make generate): a record without its row was
 # added without regenerating it.
@@ -106,7 +116,9 @@ if [ -n "$records" ] && [ ! -f "$index" ]; then
 	fail "$index is missing: restore it (git checkout origin/main -- $index), then run make generate"
 elif [ -n "$records" ]; then
 	for f in $records; do
-		grep -qF "| [$(printf '%s' "$f" | cut -c1-4)]($f) |" "$index" ||
+		# A record's id is its date and slug, or an old one's number.
+		if printf '%s\n' "$f" | grep -qE "$dated"; then id=${f%.md}; else id=$(printf '%s' "$f" | cut -c1-4); fi
+		grep -qF "| [$id]($f) |" "$index" ||
 			fail "$index has no row for $f: run make generate"
 	done
 fi

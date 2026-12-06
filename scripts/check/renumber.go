@@ -17,14 +17,14 @@ import (
 	"strings"
 )
 
-// renumber moves this branch's migration, ADR and node protocol numbers
-// past main's (scripts/dev/renumber; scripts/ci/numbering.sh is the check
-// it answers). Parallel branches each take main's highest + 1, so after a
+// renumber moves this branch's migration and node protocol numbers past
+// main's (scripts/dev/renumber; scripts/ci/numbering.sh is the check it
+// answers). Parallel branches each take main's highest + 1, so after a
 // rebase two migrations can share a number. renumber gives the branch's
 // the next free numbers, renames the files, rewrites the references on
 // the lines the branch added (main's own lines keep meaning main's
-// records), and regenerates what the numbers feed: sqlc's code and the
-// ADR index. A second run finds nothing to do.
+// migrations), and regenerates sqlc's code. A second run finds nothing to
+// do. ADRs are named by date (adrindex.go) and never move.
 
 const (
 	migrationDir = "internal/store/migrations"
@@ -60,11 +60,7 @@ func renumber(root, base string, out io.Writer) (bool, error) {
 		return false, err
 	}
 	b := branch{root: root, base: base, mb: mb}
-	migrations, err := b.moves(migrationDir, migrationFileRe, true)
-	if err != nil {
-		return false, err
-	}
-	adrs, err := b.moves(adrDir, adrFileRe, false)
+	migrations, err := b.moves(migrationDir, migrationFileRe)
 	if err != nil {
 		return false, err
 	}
@@ -73,25 +69,20 @@ func renumber(root, base string, out io.Writer) (bool, error) {
 		return false, err
 	}
 	from, to := pc.from, pc.to
-	if len(migrations) == 0 && len(adrs) == 0 && from == to && !pc.advertise {
+	if len(migrations) == 0 && from == to && !pc.advertise {
 		say("nothing to move; this branch's numbers are past %s's", base)
 		return false, nil
 	}
 
-	migrations, adrs = renameOrder(migrations), renameOrder(adrs)
+	migrations = renameOrder(migrations)
 	// Nothing is written until every destination is known to be free.
-	for _, kind := range []struct {
-		dir   string
-		moves []move
-	}{{migrationDir, migrations}, {adrDir, adrs}} {
-		sources := map[string]bool{}
-		for _, m := range kind.moves {
-			sources[m.file] = true
-		}
-		for _, m := range kind.moves {
-			if exists(filepath.Join(root, kind.dir, m.newFile())) && !sources[m.newFile()] {
-				return false, fmt.Errorf("%s/%s would move to %s, which exists: move it by hand", kind.dir, m.file, m.newFile())
-			}
+	sources := map[string]bool{}
+	for _, m := range migrations {
+		sources[m.file] = true
+	}
+	for _, m := range migrations {
+		if exists(filepath.Join(root, migrationDir, m.newFile())) && !sources[m.newFile()] {
+			return false, fmt.Errorf("%s/%s would move to %s, which exists: move it by hand", migrationDir, m.file, m.newFile())
 		}
 	}
 
@@ -99,7 +90,7 @@ func renumber(root, base string, out io.Writer) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	rw := newRewriter(migrations, adrs, pc)
+	rw := newRewriter(migrations, pc)
 	var rewritten []string
 	for _, file := range slices.Sorted(maps.Keys(added)) {
 		changed, err := rw.rewrite(filepath.Join(root, file), file, added[file])
@@ -131,30 +122,18 @@ func renumber(root, base string, out io.Writer) (bool, error) {
 			say("Protocol = %d, which this branch's constants name", to)
 		}
 	}
-	for _, kind := range []struct {
-		dir   string
-		label string
-		moves []move
-	}{{migrationDir, "migration", migrations}, {adrDir, "ADR", adrs}} {
-		for _, m := range kind.moves {
-			from, to := path.Join(kind.dir, m.file), path.Join(kind.dir, m.newFile())
-			if err := b.rename(from, to); err != nil {
-				return false, err
-			}
-			if i := slices.Index(rewritten, from); i >= 0 {
-				rewritten[i] = to
-			}
-			say("%s %s -> %s", kind.label, m.file, m.newFile())
+	for _, m := range migrations {
+		from, to := path.Join(migrationDir, m.file), path.Join(migrationDir, m.newFile())
+		if err := b.rename(from, to); err != nil {
+			return false, err
 		}
+		if i := slices.Index(rewritten, from); i >= 0 {
+			rewritten[i] = to
+		}
+		say("migration %s -> %s", m.file, m.newFile())
 	}
 	if len(rewritten) > 0 {
 		say("references on this branch's lines in %s", strings.Join(rewritten, ", "))
-	}
-	if len(adrs) > 0 {
-		if _, err := writeADRIndex(filepath.Join(root, adrDir)); err != nil {
-			return true, err
-		}
-		say("regenerated %s/README.md", adrDir)
 	}
 	if _, err := os.Stat(filepath.Join(root, "internal/store/sqlc.yaml")); err == nil && len(migrations) > 0 {
 		// The schema is the migrations in name order: another order can
@@ -200,10 +179,9 @@ func renameOrder(moves []move) []move {
 }
 
 // planMoves returns the moves that put files (the branch's numbered files)
-// past mainMax, in their order: none when they are past it already and,
-// for gapless kinds, run from mainMax+1 without gaps. Files sharing a
-// number all move.
-func planMoves(mainMax int, files []string, gapless bool) []move {
+// past mainMax, in their order: none when they are past it already and
+// run from mainMax+1 without gaps. Files sharing a number all move.
+func planMoves(mainMax int, files []string) []move {
 	nums := map[string]int{}
 	for _, f := range files {
 		nums[f], _ = strconv.Atoi(f[:4])
@@ -214,7 +192,7 @@ func planMoves(mainMax int, files []string, gapless bool) []move {
 	ok := true
 	for i, f := range files {
 		n := nums[f]
-		if n <= mainMax || gapless && n != mainMax+1+i || i > 0 && n == nums[files[i-1]] {
+		if n <= mainMax || n != mainMax+1+i || i > 0 && n == nums[files[i-1]] {
 			ok = false
 		}
 	}
@@ -262,7 +240,7 @@ type branch struct {
 
 // moves plans the moves for the numbered files (named by re) the branch
 // adds to dir.
-func (b branch) moves(dir string, re *regexp.Regexp, gapless bool) ([]move, error) {
+func (b branch) moves(dir string, re *regexp.Regexp) ([]move, error) {
 	onMain, err := gitNames(b.root, "ls-tree", "-z", "--name-only", b.base, "--", dir+"/")
 	if err != nil {
 		return nil, err
@@ -279,13 +257,12 @@ func (b branch) moves(dir string, re *regexp.Regexp, gapless bool) ([]move, erro
 	}
 	var files []string
 	for _, f := range added {
-		// Only the directory's own files: the store embeds those, and the
-		// index lists those.
+		// Only the directory's own files: the store embeds those.
 		if path.Dir(f) == dir && re.MatchString(path.Base(f)) {
 			files = append(files, path.Base(f))
 		}
 	}
-	return planMoves(mainMax, files, gapless), nil
+	return planMoves(mainMax, files), nil
 }
 
 // addedFiles lists the files under dir the branch adds: committed,
@@ -464,30 +441,23 @@ func (b branch) rename(from, to string) error {
 
 // rewriter rewrites the references on a line to the numbers that moved.
 type rewriter struct {
-	stems      map[string]string // "0153_traffic" -> "0154_traffic", "0124-x" -> "0125-x"
+	stems      map[string]string // "0153_traffic" -> "0154_traffic"
 	stemRe     *regexp.Regexp    // a whole stem: not the start of a longer name
 	migrations map[int]int       // number -> number, for "migration NNNN"
-	adrs       map[int]int       // number -> number, for "ADR NNNN"
-	adrFiles   map[string]move   // a moved record by its old path, for its heading
-	adrFrom    map[int]int       // a moved record's new number -> its old, for link labels
 	from, to   int               // the node protocol
 	names      map[string]bool   // the constants that move with it
 }
 
 var (
 	migrationWordRe = regexp.MustCompile(`(?i)\b(migrations? )(\d{4})\b`)
-	adrWordRe       = regexp.MustCompile(`\b(ADRs? )(\d{4})\b`)
-	adrLabelRe      = regexp.MustCompile(`\[(\d{4})\]\(((?:[^)\s]*/)?)(\d{4})-`)
-	adrTitleLineRe  = regexp.MustCompile(`^# (\d{4}):`)
 	protocolWordRe  = regexp.MustCompile(`(?i)\b(protocols? )(\d+)\b`)
 	protocolAddsRe  = regexp.MustCompile(`\b(\d+)( adds\b)`)
 	protocolSetRe   = regexp.MustCompile(`\b(\w*Protocol)((?:\s+int)?\s*=\s*)(\d+)\b`)
 )
 
-func newRewriter(migrations, adrs []move, pc protocolChange) *rewriter {
+func newRewriter(migrations []move, pc protocolChange) *rewriter {
 	rw := &rewriter{
-		migrations: map[int]int{}, adrs: map[int]int{}, adrFiles: map[string]move{}, adrFrom: map[int]int{},
-		stems: map[string]string{}, from: pc.from, to: pc.to, names: pc.names,
+		migrations: map[int]int{}, stems: map[string]string{}, from: pc.from, to: pc.to, names: pc.names,
 	}
 	var pairs []string
 	for _, m := range migrations {
@@ -496,22 +466,14 @@ func newRewriter(migrations, adrs []move, pc protocolChange) *rewriter {
 			rw.migrations[m.from] = m.to
 		}
 	}
-	for _, m := range adrs {
-		pairs = append(pairs, strings.TrimSuffix(m.file, ".md"), strings.TrimSuffix(m.newFile(), ".md"))
-		if _, ok := rw.adrs[m.from]; !ok {
-			rw.adrs[m.from] = m.to
-		}
-		rw.adrFiles[path.Join(adrDir, m.file)] = m
-		rw.adrFrom[m.to] = m.from
-	}
 	var alts []string
 	for i := 0; i < len(pairs); i += 2 {
 		rw.stems[pairs[i]] = pairs[i+1]
 		alts = append(alts, regexp.QuoteMeta(pairs[i]))
 	}
 	if len(alts) > 0 {
-		// Longest first, and never the start of a longer name: 0124-cache
-		// doesn't touch 0124-cache-policy.
+		// Longest first, and never the start of a longer name: 0124_cache
+		// doesn't touch 0124_cache_policy.
 		slices.SortFunc(alts, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 		rw.stemRe = regexp.MustCompile(`\b(` + strings.Join(alts, "|") + `)([^\w-]|$)`)
 	}
@@ -554,20 +516,6 @@ func (rw *rewriter) line(l, rel string) string {
 		})
 	}
 	l = renumberMatches(migrationWordRe, l, rw.migrations, "%04d")
-	l = renumberMatches(adrWordRe, l, rw.adrs, "%04d")
-	// A moved record's heading takes its own new number: records that
-	// shared a number move to different ones.
-	if m, ok := rw.adrFiles[rel]; ok {
-		l = renumberMatches(adrTitleLineRe, l, map[int]int{m.from: m.to}, "%04d")
-	}
-	// A link's label follows its target, which the stems moved.
-	l = adrLabelRe.ReplaceAllStringFunc(l, func(s string) string {
-		m := adrLabelRe.FindStringSubmatch(s)
-		if from, ok := rw.adrFrom[atoi(m[3])]; ok && from == atoi(m[1]) {
-			return "[" + m[3] + "](" + m[2] + m[3] + "-"
-		}
-		return s
-	})
 	if rw.from != rw.to {
 		p := map[int]int{rw.from: rw.to}
 		l = renumberMatches(protocolWordRe, l, p, "%d")
