@@ -383,9 +383,14 @@ jobs:
       # show. About two minutes, in this job rather than a runner of its own.
       - uses: ./.github/actions/setup-go
       # Ubuntu 24.04 keeps unprivileged user namespaces from programs
-      # without an AppArmor profile, and Chrome's sandbox needs them.
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: node scripts/shots.ts --check --all
+      # without an AppArmor profile, and Chrome's sandbox needs them. Only
+      # on GitHub's runners, whose VM goes with the job: a self-hosted
+      # host's kernel is shared and kept, so it brings a Chrome that starts.
+      - if: runner.environment == 'github-hosted'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # The UI pnpm build just made, embedded in the dock it checks: Vite
+      # transforming every page cold takes longer than a page may.
+      - run: node scripts/shots.ts --check --all --ui built
 
   # make check on a Mac, as people and agents run it there: bash 3.2, BSD
   # tools, no flock, and only Go, Node and pnpm installed (golangci-lint
