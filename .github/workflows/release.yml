@@ -189,6 +189,8 @@ jobs:
             # The steps after this one ship the published bytes, not this
             # attempt's build.
             rm -rf dist && gh release download "$GITHUB_REF_NAME" -D dist
+            # Downloads lose the executable bit; the demo image runs dock.
+            chmod 0755 dist/dock-linux-* dist/dock-cli-* dist/dock-caddy-* dist/dock-analytics-* dist/install.sh dist/install-cli.sh
             echo "::notice::$GITHUB_REF_NAME is published already; the steps after this one use its assets"
             exit 0
           fi

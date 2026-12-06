@@ -16,10 +16,12 @@
 // /tmp/<slot>/claim, gone with down): up and down refuse a slot another
 // checkout claims, one that is up without a claim (e2e/vm/up.sh run by
 // hand) or one that scripts use without the lock (its Used by names a
-// script: e2e2, nightly.sh's, e2e-fresh), unless --force. While up or down runs it holds the
-// slot's lock (/tmp/e2e-slot-<slot>.lock), so two never pick the same slot
-// or work on one at once; --force doesn't override that. NAME left out
-// means the slot this checkout claims.
+// script: e2e2, nightly.sh's, e2e-fresh), unless --force. A slot
+// directory another user made is theirs: up passes it by. While up or down
+// runs it holds the slot's lock (in the user's cache directory, out of the
+// shared /tmp), so two never pick the same slot or work on one at once;
+// --force doesn't override that. NAME left out means the slot this
+// checkout claims.
 //
 // The servers are privileged systemd containers with Docker inside, so
 // slots need Linux and Docker.
@@ -70,21 +72,26 @@ func parseSlots(readme string) ([]slot, error) {
 	return slots, nil
 }
 
-// host is where slots live: their state under tmp (/tmp/<slot>, up.sh's)
-// and whether Docker has a slot's servers.
+// host is where slots live: their state under tmp (/tmp/<slot>, up.sh's),
+// their locks under locks (this user's own directory) and whether Docker
+// has a slot's servers.
 type host struct {
-	tmp  string
-	isUp func(name string) (bool, error)
+	tmp, locks string
+	isUp       func(name string) (bool, error)
 }
 
 func (h host) envFile(name string) string   { return filepath.Join(h.tmp, name, "env") }
 func (h host) claimFile(name string) string { return filepath.Join(h.tmp, name, "claim") }
 
-// The lock is beside the slot's directory, not in it: down.sh removes the
-// directory while down holds the lock.
-func (h host) lockFile(name string) string { return filepath.Join(h.tmp, "e2e-slot-"+name+".lock") }
+// The lock is out of the slot's directory, which down.sh removes while
+// down holds the lock, and out of the shared /tmp, where another user's
+// file could stand in for it.
+func (h host) lockFile(name string) string { return filepath.Join(h.locks, name+".lock") }
 
-var errBusy = errors.New("busy")
+var (
+	errBusy    = errors.New("busy")
+	errForeign = errors.New("not a directory of yours (another user's slot, or a link)")
+)
 
 // slotLock is a slot's lock, held: flock(2) on its open file. The
 // scripts run under it inherit the file, so the lock is held until the
@@ -96,13 +103,10 @@ func (l slotLock) release() { _ = l.f.Close() }
 // lock takes the slot's lock without waiting: errBusy when another
 // process holds it.
 func (h host) lock(name string) (slotLock, error) {
-	// Read-only is enough for flock, and lets another user's file serve.
-	// Created only when missing: with fs.protected_regular, an O_CREAT
-	// open of another user's file in /tmp is refused.
-	f, err := os.OpenFile(h.lockFile(name), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if errors.Is(err, os.ErrNotExist) {
-		f, err = os.OpenFile(h.lockFile(name), os.O_CREATE|os.O_RDONLY|syscall.O_NOFOLLOW, 0o644)
+	if err := os.MkdirAll(h.locks, 0o700); err != nil {
+		return slotLock{}, err
 	}
+	f, err := os.OpenFile(h.lockFile(name), os.O_CREATE|os.O_RDONLY|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return slotLock{}, err
 	}
@@ -156,7 +160,7 @@ func (h host) writeClaim(name, me string) error {
 		return err
 	}
 	if st, ok := fi.Sys().(*syscall.Stat_t); !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() {
-		return fmt.Errorf("%s isn't a directory of yours; remove it", dir)
+		return fmt.Errorf("%s: %w", dir, errForeign)
 	}
 	f, err := os.CreateTemp(dir, ".claim-*")
 	if err != nil {
@@ -272,7 +276,10 @@ func (h host) take(slots []slot, me, name string, force bool) (slot, slotLock, e
 			lk.release()
 			continue
 		}
-		if err := h.writeClaim(s.name, me); err != nil {
+		if err := h.writeClaim(s.name, me); errors.Is(err, errForeign) {
+			lk.release()
+			continue
+		} else if err != nil {
 			lk.release()
 			return slot{}, slotLock{}, err
 		}
@@ -340,7 +347,11 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	h := host{tmp: "/tmp", isUp: dockerHas}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return err
+	}
+	h := host{tmp: "/tmp", locks: filepath.Join(cache, "dock-e2e-slots"), isUp: dockerHas}
 
 	switch cmd {
 	case "up":
@@ -359,6 +370,14 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		// Not while up or down runs: the env file is written part way.
+		lk, err := h.lock(s.name)
+		if errors.Is(err, errBusy) {
+			return fmt.Errorf("slot %s is coming up or going down: wait for it, then e2e/slot env %s", s.name, s.name)
+		} else if err != nil {
+			return err
+		}
+		defer lk.release()
 		return printEnv(h, s)
 	case "down":
 		s, err := h.find(slots, me, name)
@@ -437,6 +456,10 @@ func printEnv(h host, s slot) error {
 	env, err := os.ReadFile(h.envFile(s.name))
 	if err != nil {
 		return err
+	}
+	// up.sh writes E2E_SERVER_IPS last, once every server is up.
+	if !strings.Contains(string(env), "E2E_SERVER_IPS=") {
+		return fmt.Errorf("slot %s's bring-up didn't finish: e2e/slot up %s again, or down", s.name, s.name)
 	}
 	fmt.Printf("source %s\nDOCK_URL=%s\n", h.envFile(s.name), dockURL(string(env)))
 	return nil

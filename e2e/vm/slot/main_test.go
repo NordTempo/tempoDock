@@ -77,7 +77,7 @@ var table = []slot{
 // has. me and other are two checkouts' directories.
 func testHost(t *testing.T, up ...string) (h host, me, other string) {
 	t.Helper()
-	h = host{tmp: t.TempDir(), isUp: func(name string) (bool, error) { return slices.Contains(up, name), nil }}
+	h = host{tmp: t.TempDir(), locks: t.TempDir(), isUp: func(name string) (bool, error) { return slices.Contains(up, name), nil }}
 	return h, t.TempDir(), t.TempDir()
 }
 
@@ -105,6 +105,23 @@ func TestUpPicksTheFirstFreeSlot(t *testing.T) {
 	// From a third checkout: none left, the nightly slot never picked.
 	if _, _, err := h.take(table, t.TempDir(), "", false); err == nil {
 		t.Error("a slot picked with every free slot taken")
+	}
+}
+
+// A slot directory that isn't this user's (another user's slot, or a
+// link) is passed by, not a reason to stop looking.
+func TestUpPassesBySlotsThatArentMine(t *testing.T) {
+	h, me, _ := testHost(t)
+	if err := os.Symlink(t.TempDir(), filepath.Join(h.tmp, "s1")); err != nil {
+		t.Fatal(err)
+	}
+	s, lk, err := h.take(table, me, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lk.release()
+	if s.name != "s2" {
+		t.Errorf("picked %s, want s2", s.name)
 	}
 }
 
