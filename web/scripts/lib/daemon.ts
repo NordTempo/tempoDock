@@ -739,27 +739,35 @@ source = ${path(dir, "releases")}
     }
     if (o.seed) {
       o.log("seeding the demo's projects");
-      try {
-        execFileSync(
-          join(bin, "dock-demo"),
-          ["-seed", apiURL, "-spool", spool],
-          {
-            // In the env, not the arguments: ps shows those to everyone.
-            env: isolatedEnv(dir, { DOCK_DEMO_PASSWORD: password }),
-            stdio: ["ignore", "ignore", "pipe"],
-          },
-        );
-      } catch (e) {
-        throw new Error(
-          `dock-demo -seed: ${(e as { stderr?: Buffer }).stderr}`,
-        );
-      }
+      // Not synchronous: a SIGTERM meanwhile must still reach the exit
+      // hook, which stops this and what started before it.
+      const seeder = spawn(
+        join(bin, "dock-demo"),
+        ["-seed", apiURL, "-spool", spool],
+        {
+          // In the env, not the arguments: ps shows those to everyone.
+          env: isolatedEnv(dir, { DOCK_DEMO_PASSWORD: password }),
+          stdio: ["ignore", "ignore", "pipe"],
+          detached: true,
+        },
+      );
+      owned.push(seeder);
+      let stderr = "";
+      seeder.stderr?.on("data", (d) => {
+        stderr += d;
+      });
+      const code = await new Promise<number | null>((ok, no) => {
+        seeder.once("error", no);
+        seeder.once("close", ok);
+      });
+      owned = owned.filter((c) => c !== seeder);
+      if (code !== 0) throw new Error(`dock-demo -seed: ${stderr}`);
     }
     await viteUp;
     // Seeding and Vite can succeed after Dock (or Vite) died: never
-    // record a dead instance as up. Asked of ps, not only Node: the
-    // synchronous seeding held the event loop, so an exit may not be
-    // in exitCode yet (and an unreaped child is a <defunct> to ps).
+    // record a dead instance as up. Asked of ps, not only Node: an exit
+    // may not be in exitCode yet (and an unreaped child is a <defunct>
+    // to ps).
     for (const [name, child] of children) {
       const proc = procs.find((p) => p.pid === child.pid);
       if (

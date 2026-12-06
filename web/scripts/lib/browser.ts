@@ -329,6 +329,10 @@ export class Page {
         this.#document = String(frame.loaderId);
         this.#touch();
         // The new document's own request (its body may still fail) stays.
+        // One pending at a settle's deadline stays reported as late.
+        for (const [id, r] of this.#inFlight) {
+          if (r.loader !== this.#document) this.#noteLate(id);
+        }
         for (const m of [this.#inFlight, this.#requests]) {
           for (const [id, r] of m)
             if (r.loader !== this.#document) m.delete(id);
@@ -369,6 +373,15 @@ export class Page {
         kind: "exception",
         text: d.exception?.description?.split("\n")[0] ?? d.text,
       });
+    });
+    // What the browser itself logs as an error (a script CSP blocked,
+    // say); a failed request's own line is left to loadingFailed.
+    cdp.on("Log.entryAdded", (p) => {
+      const e = p.entry as { level: string; source: string; text: string };
+      if (!this.#committed || e.level !== "error" || e.source === "network") {
+        return;
+      }
+      this.events.push({ kind: "console", level: "error", text: e.text });
     });
     cdp.on("Runtime.consoleAPICalled", (p) => {
       if (!this.#committed) return;
@@ -440,6 +453,7 @@ export class Page {
       page.cdp.send("Page.setLifecycleEventsEnabled", { enabled: true }),
       page.cdp.send("Network.enable"),
       page.cdp.send("Runtime.enable"),
+      page.cdp.send("Log.enable"),
       page.cdp.send("Emulation.setEmulatedMedia", {
         features: [{ name: "prefers-color-scheme", value: "dark" }],
       }),
