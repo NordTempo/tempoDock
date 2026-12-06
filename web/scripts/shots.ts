@@ -320,7 +320,7 @@ function ffmpeg() {
   if (process.env.FFMPEG) return process.env.FFMPEG;
   const found = spawnSync("sh", ["-c", "command -v ffmpeg"], {
     encoding: "utf8",
-  }).stdout.trim();
+  }).stdout?.trim();
   if (found) return found;
   const cache = join(homedir(), ".cache/ms-playwright");
   const dir = existsSync(cache)

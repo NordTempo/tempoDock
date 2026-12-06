@@ -215,16 +215,22 @@ function kill(chrome: ChildProcess) {
 }
 
 /** A page in a headless Chrome of its own, dark, recording PageEvents. */
+/** A request, and the document (loaderId) it was sent for. */
+type Req = { method: string; url: string; loader: string };
+
 export class Page {
   cdp: Cdp;
   /** What the page reported since the last open. */
   events: PageEvent[] = [];
   #chrome: ChildProcess;
-  #inFlight = new Map<string, { method: string; url: string }>();
-  /** Documents (by loaderId) that fired load, so a route waits for its own. */
+  #inFlight = new Map<string, Req>();
+  /**
+   * Documents (by loaderId, never reused) that fired load, so a route
+   * waits for its own. Kept across routes: a #section stays in one.
+   */
   #loaded = new Map<string, number>();
   /** Requests by id, for the method a response or failure belongs to. */
-  #requests = new Map<string, { method: string; url: string }>();
+  #requests = new Map<string, Req>();
   /** Ids sent before this route's open: what they report is the last route's. */
   #stale = new Set<string>();
   /** The top frame's current document, which a reload (Vite's) replaces. */
@@ -250,7 +256,11 @@ export class Page {
     // Event streams never finish and don't count.
     cdp.on("Network.requestWillBeSent", (p) => {
       const req = p.request as { method: string; url: string };
-      const r = { method: req.method, url: req.url };
+      const r = {
+        method: req.method,
+        url: req.url,
+        loader: String(p.loaderId),
+      };
       // Sent by the old document while the new one hasn't committed
       // (the new one's own request carries the new loader).
       if (!this.#committed && p.loaderId === this.#leaving) {
@@ -292,8 +302,11 @@ export class Page {
         this.#committed = true;
         this.#document = String(frame.loaderId);
         this.#lastChange = Date.now();
-        this.#inFlight.clear();
-        this.#requests.clear();
+        // The new document's own request (its body may still fail) stays.
+        for (const m of [this.#inFlight, this.#requests]) {
+          for (const [id, r] of m)
+            if (r.loader !== this.#document) m.delete(id);
+        }
       }
     });
     cdp.on("Network.loadingFinished", (p) => {
@@ -437,7 +450,6 @@ export class Page {
     // What requests from before this route report is the last route's.
     // (No clearing in flight here: a #section keeps its document's.)
     this.#stale = new Set(this.#requests.keys());
-    this.#loaded.clear();
     // Set by frameNavigated from here on (in whatever order it comes
     // relative to navigate's reply); the reply only fills it in if empty.
     this.#leaving = this.#document;
@@ -456,8 +468,12 @@ export class Page {
     if (!nav) throw new Error(`${url}: didn't start loading in 15s`);
     if (nav.errorText) throw new Error(`${url}: ${nav.errorText}`);
     if (nav.loaderId && !this.#document) this.#document = nav.loaderId;
-    // No loader: a same-document navigation, which commits at once.
-    if (!nav.loaderId) this.#committed = true;
+    // No loader: a same-document navigation, which commits at once and
+    // stays in the document it left.
+    if (!nav.loaderId) {
+      this.#committed = true;
+      this.#document ||= this.#leaving;
+    }
     await this.#settle(until, true);
     // A font that never arrives would hold fonts.ready forever.
     const fonts = await evaluate<boolean>(
@@ -492,7 +508,7 @@ export class Page {
       if (Date.now() > until) {
         if (loading()) this.events.push({ kind: "pending", what: "load" });
         for (const r of this.#inFlight.values()) {
-          this.events.push({ kind: "pending", ...r });
+          this.events.push({ kind: "pending", method: r.method, url: r.url });
         }
         if (quiet && !loading() && this.#inFlight.size === 0) {
           this.events.push({ kind: "pending", what: "quiet" });

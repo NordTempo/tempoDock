@@ -2,6 +2,8 @@
 
 ## See a change in the running app
 
+From the repository root:
+
 ```sh
 node web/scripts/shots.ts --check '/$org/$project/$environment/$service/logs' /console/builders
 ```
