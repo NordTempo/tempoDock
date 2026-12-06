@@ -383,7 +383,9 @@ export class Page {
 
   /**
    * Opens url and waits for it to load and go quiet (no request for
-   * 500 ms, at most 15 s), then `wait` ms more. Clears `events` first.
+   * 500 ms, at most 15 s), then `wait` ms more. Clears `events` first;
+   * a page that never loads or quiets down adds a "pending" event, so
+   * an unfinished look isn't taken for a clean one.
    */
   async open(url: string, wait: number) {
     this.events = [];
@@ -396,15 +398,19 @@ export class Page {
     );
     if (nav.errorText) throw new Error(`${url}: ${nav.errorText}`);
     // Only a new document fires load; a #section on the same page doesn't.
-    if (nav.loaderId) await Promise.race([loaded, sleep(15_000)]);
+    if (nav.loaderId) {
+      const fired = await Promise.race([
+        loaded.then(() => true),
+        sleep(15_000).then(() => false),
+      ]);
+      if (!fired) this.events.push({ kind: "pending" });
+    }
     const until = Date.now() + 15_000;
     while (this.#inFlight.size > 0 || Date.now() - this.#lastChange < 500) {
       if (Date.now() > until) {
-        const urls = [...this.#inFlight.values()].map((r) => r.url);
-        const more = urls.length > 3 ? ` +${urls.length - 3} more` : "";
-        console.log(
-          `# ${url} still loading after 15s: ${urls.slice(0, 3).join(", ")}${more}`,
-        );
+        for (const r of this.#inFlight.values()) {
+          this.events.push({ kind: "pending", ...r });
+        }
         break;
       }
       await sleep(100);

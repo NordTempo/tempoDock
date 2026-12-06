@@ -412,12 +412,13 @@ const readOr = (path: string, fallback: string) => {
   }
 };
 
+/** Whether pid runs: only ESRCH says it doesn't (EPERM is someone's live process). */
 function running(pid: number) {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== "ESRCH";
   }
 }
 

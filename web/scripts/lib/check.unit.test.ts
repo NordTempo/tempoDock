@@ -46,6 +46,14 @@ test("errors fail a route, 4xx only warns, noise is dropped", () => {
   assert.equal(failed("net::ERR_CONNECTION_REFUSED", false), "error");
   assert.equal(failed("net::ERR_ABORTED", false), "none");
   assert.equal(failed("net::ERR_FAILED", true), "none");
+  assert.equal(level({ kind: "pending" }), "error");
+  assert.equal(
+    classify(
+      { kind: "pending", method: "GET", url: `${origin}/api/v1/slow` },
+      origin,
+    )?.text,
+    "still loading after 15s: GET /api/v1/slow",
+  );
 });
 
 test("a finding names the method, path and status", () => {

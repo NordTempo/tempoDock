@@ -17,6 +17,8 @@ export type PageEvent =
       error: string;
       canceled: boolean;
     }
+  /** Still loading 15 s on: a request, or (no url) the page's load event. */
+  | { kind: "pending"; method?: string; url?: string }
   | {
       kind: "a11y";
       /** unnamed: a control, field or image with no name; mismatch: a
@@ -85,6 +87,12 @@ export function classify(e: PageEvent, origin: string): Finding | undefined {
             kind: e.kind,
             text: `${e.method} ${where(e.url, origin)} ${e.error}`,
           };
+    case "pending":
+      return {
+        level: "error",
+        kind: e.kind,
+        text: `still loading after 15s: ${e.url ? `${e.method} ${where(e.url, origin)}` : "the page never fired load"}`,
+      };
     case "a11y": {
       const more = e.more ? ` (+${e.more} more)` : "";
       const within = e.within ? ` in "${oneLine(e.within, 60)}"` : "";
