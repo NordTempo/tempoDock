@@ -67,6 +67,11 @@ test("no record reads as none, a broken one refuses to", () => {
       // Dock or Vite left out: down would stop the other and leave it.
       { ...instance, procs: instance.procs.slice(1) },
       { ...instance, procs: instance.procs.slice(0, 1) },
+      // Dock and Vite sharing a pid.
+      {
+        ...instance,
+        procs: instance.procs.map((p) => ({ ...p, pid: 4242 })),
+      },
       // No UI and no Vite: devd always runs one.
       { ...instance, ui: undefined, procs: instance.procs.slice(0, 1) },
       { ...instance, dir: undefined },

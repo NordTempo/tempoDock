@@ -539,11 +539,13 @@ export class Page {
     }
     await this.#settle(until, true);
     // A font that never arrives would hold fonts.ready forever.
+    // A document replaced meanwhile aborts the call: no word on fonts
+    // either way, and the settle below waits for the new one.
     const fonts = await evaluate<boolean>(
       this.cdp,
       "Promise.race([document.fonts.ready.then(() => true), new Promise((r) => setTimeout(() => r(false), 5000))])",
-    );
-    if (!fonts) this.events.push({ kind: "pending", what: "fonts" });
+    ).catch(() => undefined);
+    if (fonts === false) this.events.push({ kind: "pending", what: "fonts" });
     await sleep(wait);
     // A grace of 2 s past the deadline: the wait may have outlasted it.
     await this.#settle(Math.max(until, Date.now() + 2_000), false);

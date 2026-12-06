@@ -430,11 +430,13 @@ function merge(items: Item[]): { depth: number; text: string }[] {
       const names = run.map((t) => t.text);
       // checkboxes, switches; links, buttons.
       const plural = first.role.replace(/(x|ch)$/, "$1e");
-      let line = `${plural}s: ${names[0]}`;
+      let line = `${plural}s: ${clip(names[0] ?? "", 80)}`;
       let k = 1;
+      // Room for the separator and a " +N more" after it.
       for (
         ;
-        k < names.length && line.length + (names[k]?.length ?? 0) < 180;
+        k < names.length &&
+        line.length + 3 + (names[k]?.length ?? 0) + 10 <= 180;
         k++
       ) {
         line += ` | ${names[k]}`;
@@ -452,9 +454,12 @@ function merge(items: Item[]): { depth: number; text: string }[] {
   return out;
 }
 
-/** Indents the lines and keeps at most max, saying how many it left out. */
+/**
+ * Indents the lines and keeps at most max, saying how many it left out;
+ * each line at most 180 characters (a heading or name can run long).
+ */
 function cap(lines: { depth: number; text: string }[], max: number) {
-  const text = lines.map((l) => `${"  ".repeat(l.depth)}${l.text}`);
+  const text = lines.map((l) => `${"  ".repeat(l.depth)}${clip(l.text, 180)}`);
   if (text.length <= max) return text;
   return [...text.slice(0, max - 1), `… ${text.length - max + 1} more lines`];
 }

@@ -189,6 +189,9 @@ function isInstance(x: unknown): x is Instance {
     // its record.
     i.procs.some((p: Partial<Proc> | null) => p?.name === "dock") &&
     i.procs.some((p: Partial<Proc> | null) => p?.name === "vite") &&
+    // One pid per process: a shared one would leave the other unstopped.
+    new Set(i.procs.map((p: Partial<Proc> | null) => p?.pid)).size ===
+      i.procs.length &&
     i.procs.every((p: unknown) => {
       const { pid, marker } = (p ?? {}) as Partial<Proc>;
       return (
@@ -336,8 +339,11 @@ export async function ensure(log: (s: string) => void) {
     try {
       writeEnv(dir, instance);
     } catch (e) {
+      // Without its env file it isn't usable: stopped, so a failed up
+      // leaves nothing behind.
+      await stop(dir, instance);
       throw new Error(
-        `started ${instance.api} (recorded; scripts/dev/devd down stops it) but couldn't write ${envFile(dir)}: ${e instanceof Error ? e.message : e}`,
+        `couldn't write ${envFile(dir)}, so stopped ${instance.api}: ${e instanceof Error ? e.message : e}`,
       );
     }
     return {
