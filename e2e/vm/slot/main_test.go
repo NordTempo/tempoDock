@@ -194,6 +194,15 @@ func TestNightlySlotsNeedForce(t *testing.T) {
 	if _, _, err := h.take(table, me, "nightly", false); err == nil {
 		t.Error("nightly.sh's slot taken without --force")
 	}
+	// Not even once this checkout claimed it with --force.
+	_, release, err := h.take(table, me, "nightly", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if err := h.mayTouch(table[3], me, false); err == nil {
+		t.Error("nightly.sh's slot touched again without --force")
+	}
 	if _, release, err := h.take(table, me, "rw", false); err != nil {
 		t.Errorf("a named slot that isn't nightly's: %v", err)
 	} else {

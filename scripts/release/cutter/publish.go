@@ -18,8 +18,17 @@ const releaseWait = 75 * time.Minute
 // admin bypass lets the tag through, so ls-remote decides.
 func (c *cutter) pushTag(v version, sha string) error {
 	tag := v.String()
-	if _, err := c.git("tag", "-a", tag, "-m", tag, sha); err != nil {
-		return err
+	// A tag left here by a run stopped before its push is reused when it
+	// is on sha.
+	local, _ := c.git("rev-parse", "-q", "--verify", "refs/tags/"+tag+"^{commit}")
+	switch local {
+	case "":
+		if _, err := c.git("tag", "-a", tag, "-m", tag, sha); err != nil {
+			return err
+		}
+	case sha:
+	default:
+		return fmt.Errorf("a local tag %s is on %.9s, not %.9s: git tag -d %s", tag, local, sha, tag)
 	}
 	_, pushErr := c.git("push", "origin", "refs/tags/"+tag)
 	refs, err := c.git("ls-remote", "--tags", "origin")

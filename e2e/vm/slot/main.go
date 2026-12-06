@@ -198,7 +198,7 @@ func (h host) mayTouch(s slot, me string, force bool) error {
 	switch {
 	case claimed && c.live && c.owner != me:
 		return fmt.Errorf("slot %s belongs to %s (since %s); --force takes it", s.name, c.owner, c.since)
-	case s.nightly && (!claimed || !c.live):
+	case s.nightly:
 		return fmt.Errorf("slot %s is nightly.sh's: --force takes it", s.name)
 	case (!claimed || !c.live) && up:
 		return fmt.Errorf("slot %s is up without a claim (e2e/vm/up.sh by hand, or a removed checkout): --force takes it", s.name)
@@ -407,10 +407,19 @@ func script(root, path string, s slot, args ...string) error {
 	}
 }
 
+// printEnv prints the line that sources slot s's env file, which must be
+// this user's own file: whoever wrote it decides what the shell runs.
 func printEnv(h host, s slot) error {
-	env, err := os.ReadFile(h.envFile(s.name))
+	fi, err := os.Lstat(h.envFile(s.name))
 	if err != nil {
 		return fmt.Errorf("slot %s has no env file: it isn't up (e2e/slot up %s)", s.name, s.name)
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); !fi.Mode().IsRegular() || !ok || int(st.Uid) != os.Getuid() {
+		return fmt.Errorf("%s isn't a file of yours: don't source it", h.envFile(s.name))
+	}
+	env, err := os.ReadFile(h.envFile(s.name))
+	if err != nil {
+		return err
 	}
 	fmt.Printf("source %s\nDOCK_URL=%s\n", h.envFile(s.name), dockURL(string(env)))
 	return nil

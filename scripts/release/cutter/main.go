@@ -125,6 +125,16 @@ func main() {
 	}
 }
 
+var shellSafeRE = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
+
+// shellQuote quotes s for a POSIX shell when it needs it.
+func shellQuote(s string) string {
+	if shellSafeRE.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 var githubRE = regexp.MustCompile(`^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([\w.-]+/[\w.-]+?)(?:\.git)?/?$`)
 
 // githubRepo reads owner/name from a GitHub remote URL; "" for another.
@@ -245,7 +255,7 @@ func (c *cutter) cut(o options) error {
 		if err := c.writeDraft(path, v, last, sha, commits); err != nil {
 			return err
 		}
-		c.printf("next: rewrite the notes, then\n  scripts/release/cut --version %s --sha %s --notes %s\n", v, sha, path)
+		c.printf("next: rewrite the notes, then\n  scripts/release/cut --version %s --sha %s --notes %s\n", v, sha, shellQuote(path))
 		return nil
 	}
 	notes, err := os.ReadFile(o.notes)

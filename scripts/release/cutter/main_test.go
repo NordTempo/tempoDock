@@ -368,6 +368,33 @@ func TestPushTagTrustsLsRemote(t *testing.T) {
 	}
 }
 
+// A run stopped between its tag and its push leaves the tag here only:
+// the next run reuses it on the same commit and refuses it on another.
+func TestPushTagReusesALocalTag(t *testing.T) {
+	s := newScratch(t)
+	var out bytes.Buffer
+	s.must(t, s.dir, "tag", "-a", "v0.2.0", "-m", "v0.2.0")
+	if err := s.cutter(&out).pushTag(version{0, 2, 0}, s.head); err != nil {
+		t.Errorf("local tag on the commit: %v", err)
+	}
+	s.must(t, s.dir, "tag", "-a", "v0.3.0", "-m", "v0.3.0", "HEAD^")
+	if err := s.cutter(&out).pushTag(version{0, 3, 0}, s.head); err == nil {
+		t.Error("a local tag on another commit was pushed")
+	}
+}
+
+func TestShellQuote(t *testing.T) {
+	for in, want := range map[string]string{
+		"/home/me/.cache/dock-release/notes-v0.1.0-abc.md": "/home/me/.cache/dock-release/notes-v0.1.0-abc.md",
+		"/Users/a b/Library/Caches/n.md":                   "'/Users/a b/Library/Caches/n.md'",
+		"it's":                                             `'it'\''s'`,
+	} {
+		if got := shellQuote(in); got != want {
+			t.Errorf("%q: got %s, want %s", in, got, want)
+		}
+	}
+}
+
 func TestGithubRepo(t *testing.T) {
 	for url, want := range map[string]string{
 		"https://github.com/NordTempo/tempoDock.git": "NordTempo/tempoDock",
