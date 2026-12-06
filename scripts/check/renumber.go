@@ -379,14 +379,17 @@ func (b branch) protocolConsts(rev string) map[string]int {
 // addedLines maps each file the branch adds or changes to the line
 // numbers (from 1) it added; nil means every line (an untracked file).
 func (b branch) addedLines() (map[string]map[int]bool, error) {
-	// Explicit prefixes: diff.noprefix and friends can't change the format.
-	out, err := gitRaw(b.root, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", b.mb)
+	// Explicit prefixes and unjoined hunks: diff.noprefix,
+	// diff.interHunkContext and friends can't change the format.
+	out, err := gitRaw(b.root, "diff", "-U0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", b.mb)
 	if err != nil {
 		return nil, err
 	}
 	lines := map[string]map[int]bool{}
 	var file string
-	oldLeft, newLeft := 0, 0 // lines of the current hunk's body still to come
+	// The current hunk's body still to come, and the new file's line the
+	// next added or context line is.
+	oldLeft, newLeft, at := 0, 0, 0
 	hunk := regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 	sc := bufio.NewScanner(strings.NewReader(out))
 	sc.Buffer(nil, 16<<20)
@@ -398,7 +401,10 @@ func (b branch) addedLines() (map[string]map[int]bool, error) {
 			case strings.HasPrefix(l, "-"):
 				oldLeft--
 			case strings.HasPrefix(l, "+"):
-				newLeft--
+				lines[file][at] = true
+				newLeft, at = newLeft-1, at+1
+			case strings.HasPrefix(l, " "): // context
+				oldLeft, newLeft, at = oldLeft-1, newLeft-1, at+1
 			}
 			continue
 		}
@@ -414,16 +420,12 @@ func (b branch) addedLines() (map[string]map[int]bool, error) {
 			if m == nil {
 				continue
 			}
-			oldLeft, newLeft = 1, 1
+			oldLeft, newLeft, at = 1, 1, atoi(m[2])
 			if m[1] != "" {
 				oldLeft = atoi(m[1])
 			}
-			start := atoi(m[2])
 			if m[3] != "" {
 				newLeft = atoi(m[3])
-			}
-			for i := range newLeft {
-				lines[file][start+i] = true
 			}
 		}
 	}

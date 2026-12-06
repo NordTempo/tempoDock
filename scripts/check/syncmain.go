@@ -95,6 +95,9 @@ func syncMain(root string) error {
 		}
 	} else if !ownRebase(root, state) {
 		return fmt.Errorf("a rebase sync-main didn't start is in progress: finish it (git rebase --continue) or abort it first")
+	} else if out, _ := git(root, "ls-files", "--others", "--exclude-standard"); out != "" {
+		// They would end up in the commit below.
+		return fmt.Errorf("untracked files: git add the ones the resolution needs, remove the rest:\n%s", out)
 	} else {
 		fmt.Println("sync-main: going on with the rebase")
 	}
@@ -121,8 +124,8 @@ func syncMain(root string) error {
 	if len(c.failed) > 0 {
 		return fmt.Errorf("regenerating failed; fix it, then commit")
 	}
-	// sync-main started with no untracked files, so any now are what
-	// renumber and the generators wrote (a new query's sqlc file).
+	// sync-main starts and resumes with no untracked files, so any now are
+	// what renumber and the generators wrote (a new query's sqlc file).
 	if _, err := git(root, "add", "-A"); err != nil {
 		return err
 	}

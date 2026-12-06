@@ -171,6 +171,9 @@ func TestRenumber(t *testing.T) {
 	write("internal/store/migrations/0002_mine.sql", "-- mine\n")
 	write("docs/decisions/0002-mine.md", "# 0002: Mine\n\nStatus: accepted. Amends [0001](0001-a.md).\n")
 	write("internal/node/remote/protocol.go", strings.Replace(read("internal/node/remote/protocol.go"), "\tProtocol = 2", "\t// 2 adds my op (ADR 0002).\n\tProtocol = 2\n\tMineProtocol = 2", 1))
+	// Lines around main's: git may join the hunks (diff.interHunkContext).
+	write("notes.go", "// mine\npackage x // ADR 0002 is main's\n// mine\n")
+	run("git", "config", "diff.interHunkContext", "3")
 	write("store.go", "package x\n\n// migration 0002 adds mine (0002_mine.sql); see ADR 0002,\n// [0002](docs/decisions/0002-mine.md), protocol 2.\n")
 	run("git", "add", "-A")
 	run("git", "commit", "-q", "-m", "mine")
@@ -188,7 +191,7 @@ func TestRenumber(t *testing.T) {
 	if got, want := read("store.go"), "package x\n\n// migration 0003 adds mine (0003_mine.sql); see ADR 0003,\n// [0003](docs/decisions/0003-mine.md), protocol 3.\n"; got != want {
 		t.Errorf("store.go:\n%s\nwant:\n%s", got, want)
 	}
-	if got := read("notes.go"); got != "package x // ADR 0002 is main's\n" {
+	if got := read("notes.go"); got != "// mine\npackage x // ADR 0002 is main's\n// mine\n" {
 		t.Errorf("main's line changed: %q", got)
 	}
 	if got, want := read("docs/decisions/0003-mine.md"), "# 0003: Mine\n\nStatus: accepted. Amends [0001](0001-a.md).\n"; got != want {
