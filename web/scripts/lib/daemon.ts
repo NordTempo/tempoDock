@@ -26,6 +26,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -257,26 +258,7 @@ export async function locked<T>(fn: (dir: string) => Promise<T>): Promise<T> {
     } catch {
       rmSync(mine, { recursive: true, force: true });
       const pid = Number(readOr(join(lock, "pid"), "0"));
-      if (pid && !running(pid)) {
-        // Move the lock aside and check it is the dead owner's before
-        // removing it: another waiter may have replaced it meanwhile.
-        const aside = join(dir, `lock.stale.${process.pid}`);
-        try {
-          renameSync(lock, aside);
-        } catch {
-          continue;
-        }
-        const was = Number(readOr(join(aside, "pid"), "0"));
-        if (was && running(was)) {
-          try {
-            renameSync(aside, lock);
-          } catch {
-            // a newer lock took its place; its owner goes on
-          }
-        }
-        rmSync(aside, { recursive: true, force: true });
-        continue;
-      }
+      if (pid && !running(pid) && recoverStale(dir, lock)) continue;
       if (i === 0)
         console.log("devd: waiting for another devd in this worktree");
       if (i > 1200) throw new Error(`${lock} is held by ${pid}`);
@@ -287,9 +269,51 @@ export async function locked<T>(fn: (dir: string) => Promise<T>): Promise<T> {
     return await fn(dir);
   } finally {
     if (readOr(join(lock, "pid"), "") === String(process.pid)) {
-      rmSync(lock, { recursive: true, force: true });
+      dropLock(lock, dir);
     }
   }
+}
+
+/**
+ * Removes a dead owner's lock, one waiter at a time: only the holder of
+ * lock.recover removes it, after reading its pid again, so a lock a live
+ * owner took meanwhile stays. A recoverer that died holding lock.recover
+ * (its work takes milliseconds) is given ten seconds. False when another
+ * waiter is recovering.
+ */
+function recoverStale(dir: string, lock: string) {
+  const recover = join(dir, "lock.recover");
+  try {
+    mkdirSync(recover);
+  } catch {
+    try {
+      if (Date.now() - statSync(recover).mtimeMs > 10_000) {
+        rmSync(recover, { recursive: true, force: true });
+      }
+    } catch {
+      // gone already
+    }
+    return false;
+  }
+  try {
+    const pid = Number(readOr(join(lock, "pid"), "0"));
+    if (pid && !running(pid)) dropLock(lock, dir);
+  } finally {
+    rmSync(recover, { recursive: true, force: true });
+  }
+  return true;
+}
+
+/**
+ * Removes a lock by renaming it away first: deleting it in place would
+ * leave it an empty directory for a moment, which a waiter's rename
+ * could replace and then lose.
+ */
+function dropLock(lock: string, dir: string) {
+  const gone = join(dir, `lock.gone.${process.pid}`);
+  rmSync(gone, { recursive: true, force: true });
+  renameSync(lock, gone);
+  rmSync(gone, { recursive: true, force: true });
 }
 
 const readOr = (path: string, fallback: string) => {
