@@ -142,6 +142,7 @@ line means a later record added to it without changing what it decided.
 | [0121](0121-pages-and-events.md) | Pages and events | accepted |
 | [0122](0122-remember-visitors.md) | Remember visitors, users and retention | accepted |
 | [0123](0123-crawler-rules.md) | Crawler rules at the proxy | accepted |
+| [0124](0124-replay-images-through-dock.md) | A replay's images and fonts through Dock | accepted |
 
 ## Template
 
