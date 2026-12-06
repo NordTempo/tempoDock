@@ -98,13 +98,13 @@ func stale(out string, ins ...string) bool {
 // dirty returns the files that differ from the index or are untracked,
 // with a hash of their content, so a step can tell which it rewrote.
 func (c *checker) dirty() map[string]string {
-	out, err := git(".", "ls-files", "-z", "--modified", "--others", "--exclude-standard")
+	names, err := gitNames(".", "ls-files", "-z", "--modified", "--others", "--exclude-standard")
 	if err != nil {
 		return nil
 	}
 	// A name with a line break can't go through --stdin-paths; findChange
 	// refuses those before any step runs.
-	files := slices.DeleteFunc(nulFields(out), func(f string) bool { return !exists(f) || strings.ContainsAny(f, "\n\r") })
+	files := slices.DeleteFunc(names, func(f string) bool { return !exists(f) || strings.ContainsAny(f, "\n\r") })
 	if len(files) == 0 {
 		return nil
 	}

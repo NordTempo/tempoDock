@@ -28,15 +28,15 @@ func findChange(root, base string) (change, error) {
 		return change{}, err
 	}
 	// -z: names as they are, not quoted ("caf\303\251.go").
-	diff, err := git(root, "diff", "-z", "--name-only", "--no-renames", base)
+	diff, err := gitNames(root, "diff", "-z", "--name-only", "--no-renames", base)
 	if err != nil {
 		return change{}, err
 	}
-	untracked, err := git(root, "ls-files", "-z", "--others", "--exclude-standard")
+	untracked, err := gitNames(root, "ls-files", "-z", "--others", "--exclude-standard")
 	if err != nil {
 		return change{}, err
 	}
-	files := slices.Concat(nulFields(diff), nulFields(untracked))
+	files := slices.Concat(diff, untracked)
 	slices.Sort(files)
 	for _, f := range files {
 		// changes.sh, as CI runs it, and git hash-object read names a line
@@ -109,6 +109,19 @@ func classify(root string, files []string) (goCode, web, site bool, err error) {
 
 // git runs a git command in dir and returns its trimmed output.
 func git(dir string, args ...string) (string, error) {
+	out, err := gitRaw(dir, args...)
+	return strings.TrimSpace(out), err
+}
+
+// gitNames runs a git command that lists names with -z and returns them
+// as they are (a name may start with a space or a line break).
+func gitNames(dir string, args ...string) ([]string, error) {
+	out, err := gitRaw(dir, args...)
+	return nulFields(out), err
+}
+
+// gitRaw runs a git command in dir and returns its output.
+func gitRaw(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	var stderr bytes.Buffer
@@ -117,7 +130,7 @@ func git(dir string, args ...string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
-	return strings.TrimSpace(string(out)), nil
+	return string(out), nil
 }
 
 // nulFields splits git's -z output into its names.
