@@ -266,6 +266,8 @@ export class Page {
   /** The document being navigated away from, whose requests aren't this route's. */
   #leaving = "";
   #lastChange = Date.now();
+  /** The last change by the running settle's deadline: what came after can't undo quiet at it. */
+  #lastBefore = Date.now();
   /** The running settle's deadline, and requests in flight then that ended after it. */
   #deadline = Number.POSITIVE_INFINITY;
   #late: Req[] = [];
@@ -284,7 +286,8 @@ export class Page {
         method: req.method,
         url: req.url,
         loader: String(p.loaderId),
-        at: Date.now(),
+        // A redirect's next hop keeps its id, and when the request began.
+        at: this.#inFlight.get(String(p.requestId))?.at ?? Date.now(),
       };
       // Sent by the old document while the new one hasn't committed
       // (the new one's own request carries the new loader).
@@ -293,7 +296,7 @@ export class Page {
       }
       this.#requests.set(String(p.requestId), r);
       this.#inFlight.set(String(p.requestId), r);
-      this.#lastChange = Date.now();
+      this.#touch();
     });
     cdp.on("Network.responseReceived", (p) => {
       const res = p.response as {
@@ -324,7 +327,7 @@ export class Page {
       if (!frame.parentId) {
         this.#committed = true;
         this.#document = String(frame.loaderId);
-        this.#lastChange = Date.now();
+        this.#touch();
         // The new document's own request (its body may still fail) stays.
         for (const m of [this.#inFlight, this.#requests]) {
           for (const [id, r] of m)
@@ -336,7 +339,7 @@ export class Page {
       this.#noteLate(String(p.requestId));
       this.#requests.delete(String(p.requestId));
       this.#inFlight.delete(String(p.requestId));
-      this.#lastChange = Date.now();
+      this.#touch();
     });
     cdp.on("Network.loadingFailed", (p) => {
       const id = String(p.requestId);
@@ -344,7 +347,7 @@ export class Page {
       this.#noteLate(id);
       this.#requests.delete(id);
       this.#inFlight.delete(id);
-      this.#lastChange = Date.now();
+      this.#touch();
       // Not this route's: sent before it, or by a document since replaced
       // (a reload fails its requests with ERR_NETWORK_CHANGED).
       if (!req || this.#stale.has(id)) return;
@@ -396,8 +399,15 @@ export class Page {
       { detached: true, stdio: "ignore" },
     );
     browsers.set(chrome, profile);
+    // A CHROME that's missing or not executable fails here, not later.
+    const failed = new Promise<never>((_, no) =>
+      chrome.once("error", (e) =>
+        no(new Error(`starting Chrome: ${e.message}`)),
+      ),
+    );
+    failed.catch(() => {});
     try {
-      return await Page.#connect(chrome, profile);
+      return await Promise.race([Page.#connect(chrome, profile), failed]);
     } catch (e) {
       kill(chrome);
       throw e;
@@ -529,6 +539,13 @@ export class Page {
    * 500 ms without a request that end by `until`. Adds "pending" events
    * for whatever is still outstanding at `until`.
    */
+  /** Notes network activity now. */
+  #touch() {
+    const now = Date.now();
+    this.#lastChange = now;
+    if (now <= this.#deadline) this.#lastBefore = now;
+  }
+
   /** Keeps a request that was still in flight at the deadline, though it ends now. */
   #noteLate(id: string) {
     const r = this.#inFlight.get(id);
@@ -540,6 +557,7 @@ export class Page {
   async #settle(until: number, quiet: boolean) {
     this.#deadline = until;
     this.#late = [];
+    this.#lastBefore = this.#lastChange;
     try {
       await this.#settleBy(until, quiet);
     } finally {
@@ -560,12 +578,14 @@ export class Page {
       ...[...this.#inFlight.values()].filter((r) => r.at <= until),
       ...this.#late,
     ];
+    // 500 ms without a change, ending by until; past it, judged by the
+    // changes up to it (one after it is new work, as above).
+    const quietBy = () => {
+      const last = Date.now() > until ? this.#lastBefore : this.#lastChange;
+      return Date.now() - last >= 500 && last + 500 <= until;
+    };
     const settled = () =>
-      !loading() &&
-      outstanding().length === 0 &&
-      (!quiet ||
-        (Date.now() - this.#lastChange >= 500 &&
-          this.#lastChange + 500 <= until));
+      !loading() && outstanding().length === 0 && (!quiet || quietBy());
     while (!settled()) {
       if (Date.now() > until) {
         if (loading()) this.events.push({ kind: "pending", what: "load" });

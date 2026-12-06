@@ -110,7 +110,7 @@ test("outline keeps main's landmarks, headings, controls, fields and tables", ()
     ["1", "RootWebArea", "", ["2", "3"]],
     ["2", "navigation", "Sidebar", ["2a"]],
     ["2a", "link", "Elsewhere", []],
-    ["3", "main", "", ["4", "5", "6", "7", "8", "9", "10"]],
+    ["3", "main", "", ["4", "5", "6", "7", "8", "9", "10", "11", "12"]],
     ["4", "heading", "web", [], { level: 1 }],
     ["5", "generic", "", ["5a", "5b", "5c"]],
     ["5a", "StaticText", "running", []],
@@ -128,6 +128,8 @@ test("outline keeps main's landmarks, headings, controls, fields and tables", ()
     ["9r1", "row", "", []],
     ["9r2", "row", "", []],
     ["10", "checkbox", "Follow", [], { checked: "true" }],
+    ["11", "checkbox", "Some", [], { checked: "mixed" }],
+    ["12", "checkbox", "None", [], { checked: "false" }],
   ]);
   assert.deepEqual(outline(nodes), [
     "main",
@@ -138,7 +140,7 @@ test("outline keeps main's landmarks, headings, controls, fields and tables", ()
     "  button: Deploy",
     "  textbox: Filter",
     "  table: [Release | Status] 2 rows",
-    "  checkbox: Follow [x]",
+    "  checkboxes: Follow [x] | Some [-] | None [ ]",
   ]);
 });
 

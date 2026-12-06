@@ -301,7 +301,10 @@ export function outline(nodes: AxNode[], max = 60): string[] {
       let text = label || "(unnamed)";
       if (prop(n, "selected") === true) text += "*";
       const checked = prop(n, "checked");
-      if (checked !== undefined) text += checked === "true" ? " [x]" : " [ ]";
+      if (checked !== undefined) {
+        text +=
+          checked === "true" ? " [x]" : checked === "mixed" ? " [-]" : " [ ]";
+      }
       if (prop(n, "disabled") === true) text += " (disabled)";
       items.push({ depth, role: r, text });
     } else if (fields.has(r)) {
@@ -423,7 +426,9 @@ function merge(items: Item[]): { depth: number; text: string }[] {
         out.push({ depth: first.depth, text: `text: ${clip(text, 160)}` });
     } else if (run.length > 1) {
       const names = run.map((t) => t.text);
-      let line = `${first.role}s: ${names[0]}`;
+      // checkboxes, switches; links, buttons.
+      const plural = first.role.replace(/(x|ch)$/, "$1e");
+      let line = `${plural}s: ${names[0]}`;
       let k = 1;
       for (
         ;
