@@ -686,10 +686,10 @@ function PostWindowUpdate({ inc }: { inc: StatusIncident }) {
   const [message, setMessage] = useState("");
   const [starts, setStarts] = useState(toLocalInput(inc.started_at));
   const [ends, setEnds] = useState(toLocalInput(inc.ends_at ?? inc.started_at));
-  const cli =
-    state === inc.state
-      ? `dock incident update ${inc.id} -m "..."`
-      : `dock maintenance ${windowVerb[state] ?? "update"} ${inc.id} -m "..."`;
+  const verb = state === inc.state ? undefined : windowVerb[state];
+  const cli = verb
+    ? `dock maintenance ${verb} ${inc.id} -m "..."`
+    : `dock incident update ${inc.id} -m "..."`;
   return (
     <section>
       <SectionHead>Post an update</SectionHead>

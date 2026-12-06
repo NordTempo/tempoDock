@@ -145,7 +145,14 @@ func addGroup(root *cobra.Command, id, title string, cmds ...*cobra.Command) {
 	}
 }
 
+// groupAnnotation marks a command made with group.
+const groupAnnotation = "dock_group"
+
 func group(cmd *cobra.Command) *cobra.Command {
+	if cmd.Annotations == nil {
+		cmd.Annotations = map[string]string{}
+	}
+	cmd.Annotations[groupAnnotation] = "true"
 	cmd.Args = cobra.ArbitraryArgs
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if len(args) > 0 {

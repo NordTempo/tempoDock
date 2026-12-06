@@ -12,7 +12,7 @@ import (
 const cliOnly = false
 
 func serverCommands() []*cobra.Command {
-	return []*cobra.Command{newServeCmd(), newNodeCmd(), newAdminCmd(), newOpenAPICmd()}
+	return []*cobra.Command{newServeCmd(), newNodeCmd(), newAdminCmd(), newOpenAPICmd(), newCLISpecCmd()}
 }
 
 // helperMain runs a subprocess the daemon starts from its own binary, and

@@ -29,11 +29,14 @@ web/src/routes/_app.\$org.inbox.tsx go=true web=true site=false dev=false
 web/src/features/deploy/pack.ts go=true web=true site=false dev=false
 web/src/features/help/topics.ts go=true web=true site=false dev=false
 internal/api/api.go go=true web=true site=false dev=false
-docs/guide/agents.md go=true web=false site=true dev=false
+docs/guide/agents.md go=true web=true site=true dev=false
 docs/guide/guide_test.go go=true web=false site=false dev=false
 docs/decisions/0001-one-binary.md go=false web=false site=false dev=false
 docs/feature-map.md go=false web=true site=false dev=false
-docs/performance.md go=true web=false site=false dev=false
+docs/performance.md go=true web=true site=false dev=false
+docs/cli.md go=false web=true site=false dev=false
+README.md go=false web=true site=false dev=false
+docs/roadmap.md go=false web=false site=false dev=false
 site/src/pages/index.astro go=false web=false site=true dev=false
 site/public/install.sh go=true web=false site=true dev=false
 Makefile go=true web=false site=false dev=true

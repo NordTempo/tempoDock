@@ -97,11 +97,15 @@ replaced as a whole: pass every one again. Needs admin on the environment.`,
 // what a service does in previews. Without arguments it shows it; on and
 // off switch whether pull requests build it, and the flags change the
 // rest. What isn't passed stays as it is.
+// previewDataModes are what a service's volumes can start with in a new
+// preview.
+var previewDataModes = []apitypes.PreviewData{apitypes.PreviewDataEmpty, apitypes.PreviewDataSnapshot, apitypes.PreviewDataCopy, apitypes.PreviewDataMasked}
+
 func newServicePreviewsCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var forks, dataForks bool
 	var copies []string
-	var data string
+	var data apitypes.PreviewData
 	cmd := &cobra.Command{
 		Use:   "previews [on|off]",
 		Short: "Whether pull requests build a service in a preview environment, and what previews copy from it",
@@ -122,7 +126,8 @@ replaced). --forks also previews pull requests from forks.
 0092): empty (the default), snapshot (its newest volume snapshot), copy (a
 copy of this database as the preview is made) or masked (that copy with
 the Data panel's sensitive columns replaced while it is read, so their
-values never reach the preview). --data alone is masked. Copies are for
+values never reach the preview). --data alone is masked; name another
+with = (--data=snapshot). Copies are for
 template databases; Redis masked copies start empty while it has
 sensitive key patterns. Pull requests from forks start empty unless
 --data-forks. An unmasked copy, a snapshot, or data for forks needs the
@@ -130,9 +135,14 @@ sensitive columns visible to you. Needs admin on the environment.`,
 		Example: `  dock service previews -s web
   dock service previews on -s web --copy PUBLIC_API_URL
   dock service previews -s db --data
-  dock service previews -s db --data snapshot
+  dock service previews -s db --data=snapshot
   dock service previews off -s web`,
-		Args:      cobra.MaximumNArgs(1),
+		Args: cobra.MatchAll(cobra.MaximumNArgs(1), func(_ *cobra.Command, args []string) error {
+			if len(args) == 1 && slices.Contains(previewDataModes, apitypes.PreviewData(args[0])) {
+				return usageError(fmt.Sprintf("%q is not on or off", args[0]), fmt.Sprintf("--data takes its value after =: `--data=%s`.", args[0]))
+			}
+			return nil
+		}),
 		ValidArgs: []string{"on", "off"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, t, err := g.open(f, needService)
@@ -166,12 +176,8 @@ sensitive columns visible to you. Needs admin on the environment.`,
 				req.CopyVariables = copies
 			}
 			if cmd.Flags().Changed("data") {
-				mode := apitypes.PreviewData(data)
-				if !slices.Contains([]apitypes.PreviewData{apitypes.PreviewDataEmpty, apitypes.PreviewDataSnapshot, apitypes.PreviewDataCopy, apitypes.PreviewDataMasked}, mode) {
-					return usageError(fmt.Sprintf("--data is empty, snapshot, copy or masked, not %q", data), "`dock service previews -s db --data masked`.")
-				}
-				req.Data = mode
-				if mode == apitypes.PreviewDataEmpty {
+				req.Data = data
+				if data == apitypes.PreviewDataEmpty {
 					req.DataForks = false
 				}
 			}
@@ -191,7 +197,8 @@ sensitive columns visible to you. Needs admin on the environment.`,
 	f.add(cmd, needService)
 	cmd.Flags().BoolVar(&forks, "forks", false, "also build pull requests from forks")
 	cmd.Flags().StringArrayVar(&copies, "copy", nil, "a variable of the service whose literal value previews copy, by key (repeatable; replaces the list)")
-	cmd.Flags().StringVar(&data, "data", "", "what the service's volumes start with in a new preview: empty, snapshot, copy or masked (--data alone)")
+	enumVar(cmd.Flags(), &data, "data", "", previewDataModes,
+		"what the service's volumes start with in a new preview: empty, snapshot, copy or masked (--data alone)")
 	cmd.Flags().Lookup("data").NoOptDefVal = string(apitypes.PreviewDataMasked)
 	cmd.Flags().BoolVar(&dataForks, "data-forks", false, "give pull requests from forks the data too")
 	return cmd

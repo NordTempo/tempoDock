@@ -308,11 +308,14 @@ func newAnalyticsStatsCmd(g *globals) *cobra.Command {
 		},
 	}
 	f.add(cmd, needProject)
-	cmd.Flags().StringVar(&r, "range", "30d", "24h, 7d, 30d, 90d or 12m")
+	enumVar(cmd.Flags(), &r, "range", "30d", siteRanges, "24h, 7d, 30d, 90d or 12m")
 	cmd.Flags().StringVar(&compare, "compare", "", "what the changes are against: previous (the range before), year or none")
 	cmd.Flags().StringArrayVar(&filters, "filter", nil, "dimension:op:value (op is, is_not or contains); repeat for more")
 	return cmd
 }
+
+// siteRanges are the ranges a site's analytics are read over.
+var siteRanges = []string{"24h", "7d", "30d", "90d", "12m"}
 
 type statsQuery struct {
 	r       string
@@ -320,7 +323,7 @@ type statsQuery struct {
 }
 
 func (sq *statsQuery) add(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&sq.r, "range", "30d", "24h, 7d, 30d, 90d or 12m")
+	enumVar(cmd.Flags(), &sq.r, "range", "30d", siteRanges, "24h, 7d, 30d, 90d or 12m")
 	cmd.Flags().StringArrayVar(&sq.filters, "filter", nil, "dimension:op:value (op is, is_not or contains); repeat for more")
 }
 

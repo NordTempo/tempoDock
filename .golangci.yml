@@ -12,6 +12,7 @@ linters:
     - bodyclose
     - nolintlint
     - depguard
+    - forbidigo
   settings:
     # The package boundaries the architecture rests on. Each desc says
     # where the code belongs instead.
@@ -63,12 +64,33 @@ linters:
               desc: "cmd/dock-analytics (a CGO module) and dock both link this package: standard library only; put the rest in internal/analytics/ingest or the store's module"
             - pkg: golang.org
               desc: "cmd/dock-analytics (a CGO module) and dock both link this package: standard library only"
-    # A //nolint names
+    # A command's output goes through output.IO (g.io), whose writers run()
+    # points cobra at, so --json, --json-file and tests see all of it.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^fmt\.Print(f|ln)?$
+          pkg: ^fmt$
+          msg: "a dock command prints its result with g.io.Print(v, human) and messages with g.io.Successf, Warnf, Progressf or Detail (cmd.OutOrStdout() in server commands without g)"
+        - pattern: ^os\.(Stdout|Stderr)$
+          pkg: ^os$
+          msg: "write to g.io.Out or g.io.Err (cmd.OutOrStdout() or cmd.ErrOrStderr() in server commands without g), so --json and tests see it"
+        - pattern: ^cobra\.Command\.(Print|Println|Printf|PrintErr|PrintErrln|PrintErrf)$
+          pkg: ^github\.com/spf13/cobra$
+          msg: "print through g.io (g.io.Print, Successf, Warnf, Detail) instead of cobra's Print, which writes outside the output contract"
     # A //nolint names its linter and says why (scripts/ci/suppressions.sh
     # keeps their number on a budget).
     nolintlint:
       require-specific: true
       require-explanation: true
+  exclusions:
+    rules:
+      # The output contract is internal/cli's commands'; output.IO itself
+      # opens the process's streams, and tests report as they like.
+      - linters: [forbidigo]
+        path-except: ^internal/cli/
+      - linters: [forbidigo]
+        path: (^internal/cli/output/|_test\.go$)
 formatters:
   enable:
     - gofmt

@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -461,8 +462,10 @@ func tracesCursorOf(ctx context.Context, qr driver.QueryerContext, source string
 	}
 	defer func() { _ = rows.Close() }()
 	dest := make([]driver.Value, 1)
-	if err := rows.Next(dest); err != nil {
+	if err := rows.Next(dest); errors.Is(err, io.EOF) {
 		return 0, nil
+	} else if err != nil {
+		return 0, err
 	}
 	v, _ := dest[0].(uint64)
 	return v, nil

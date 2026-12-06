@@ -135,6 +135,7 @@ func TestGeneratorsAreKnown(t *testing.T) {
 	known := []string{
 		"internal/store/store.go://go:generate sqlc generate",
 		"web/embed.go://go:generate go run ../cmd/dock openapi -o openapi.json",
+		"web/embed.go://go:generate go run ../cmd/dock cli-spec -o cli.json",
 		"scripts/check/adrindex.go://go:generate go run . adr-index",
 	}
 	out, err := git("../..", "grep", "--untracked", "--full-name", "-e", "^//go:generate ", "--", "*.go", ":!third_party")

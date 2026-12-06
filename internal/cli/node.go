@@ -45,7 +45,7 @@ policy and keep serving.`,
 			if err != nil {
 				return err
 			}
-			return runNode(cmd.Context(), cfg, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+			return runNode(cmd.Context(), cfg, slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil)))
 		},
 	}
 	cmd.PersistentFlags().StringVar(&configPath, "config", configPath, "path to the node config file")

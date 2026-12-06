@@ -578,8 +578,8 @@ func (s *Store) ReplayData(ctx context.Context, site int64, segments []string, s
 			f.off, f.length = int64(off), int(length)
 			bySegment[f.segment] = append(bySegment[f.segment], f)
 		}
-		if cerr := rows.Close(); err == nil {
-			err = cerr
+		if ferr := finish(rows); err == nil {
+			err = ferr
 		}
 	}
 	s.gate.RUnlock()

@@ -94,7 +94,7 @@ tracing on (` + "`dock tracing on`" + `); see the guide's variables page.
 		},
 	}
 	f.add(cmd, needService)
-	cmd.Flags().StringVar(&q.rng, "range", "24h", "1h, 24h or 7d")
+	enumVar(cmd.Flags(), &q.rng, "range", "24h", []string{"1h", "24h", "7d"}, "1h, 24h or 7d")
 	cmd.Flags().StringVar(&q.method, "method", "", "only this HTTP method")
 	cmd.Flags().StringVar(&q.route, "route", "", "only this route, as the app names it, e.g. /orders/{id}")
 	cmd.Flags().Int64Var(&q.release, "release", 0, "only this release (number)")
