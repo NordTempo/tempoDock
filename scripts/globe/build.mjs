@@ -7,7 +7,7 @@
 //     whole and the second once zoomed in.
 //   - regions/<CC>.json: each country's first-level regions (states,
 //     counties, provinces), simplified with mapshaper (run through npx;
-//     a tool, not a dependency) to a tenth of their points, fetched when
+//     a tool, not a dependency) to two fifths of their points, fetched when
 //     the map zooms in on the country. Properties: n the English name,
 //     c the ISO 3166-2 code. Regions since merged are merged (merged), and
 //     a few filed under the wrong country are moved (moved) or misnamed
@@ -127,7 +127,7 @@ execFileSync(
     "c",
     "copy-fields=n,iso_a2",
     "-simplify",
-    "10%",
+    "40%",
     "weighted",
     "keep-shapes",
     "-split",
@@ -138,16 +138,64 @@ execFileSync(
     `${regions}/`,
     "format=topojson",
     "singles",
-    "quantization=10000",
+    "quantization=30000",
   ],
   { stdio: "inherit" },
 );
-// Each file's one object is named "regions", whatever the country.
+// Each file's one object is named "regions", whatever the country. A
+// country across the antimeridian is quantized over the whole globe, so
+// its points snap to a coarser grid, where a small island can fold over
+// itself: no arc may cross itself.
 for (const f of readdirSync(regions)) {
   const topo = JSON.parse(readFileSync(join(regions, f), "utf8"));
   const [obj] = Object.values(topo.objects);
   topo.objects = { regions: obj };
+  dedupe(topo);
+  const crossed = topo.arcs.filter(crosses).length;
+  if (crossed) throw new Error(`${f}: ${crossed} arcs cross themselves; raise the quantization`);
   writeFileSync(join(regions, f), JSON.stringify(topo));
+}
+
+/**
+ * Points a quantized topology's references to a duplicate arc (the same
+ * points, either way round) at its first copy, so the border two regions
+ * draw with copies of one edge counts as shared, not as their country's
+ * outline. The copies stay, unused, so no arc is renumbered.
+ */
+function dedupe(topo) {
+  const first = new Map();
+  const to = topo.arcs.map((arc, i) => {
+    let x = 0;
+    let y = 0;
+    const pts = arc.map(([dx, dy]) => `${(x += dx)},${(y += dy)}`);
+    const key = pts.join(" ");
+    const back = pts.toReversed().join(" ");
+    if (first.has(key)) return first.get(key);
+    if (first.has(back)) return ~first.get(back);
+    first.set(key, i);
+    return i;
+  });
+  const ring = (r) => r.map((a) => (a < 0 ? ~to[~a] : to[a]));
+  for (const g of topo.objects.regions.geometries) {
+    if (g.type === "Polygon") g.arcs = g.arcs.map(ring);
+    if (g.type === "MultiPolygon") g.arcs = g.arcs.map((p) => p.map(ring));
+  }
+}
+
+/** Whether a quantized arc's edges cross each other. */
+function crosses(arc) {
+  let x = 0;
+  let y = 0;
+  const pts = arc.map(([dx, dy]) => [(x += dx), (y += dy)]);
+  const side = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  const cut = (a, b, c, d) => side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+  const n = pts.length;
+  for (let i = 0; i < n - 1; i++) {
+    for (let j = i + 2; j < n - 1; j++) {
+      if (cut(pts[i], pts[i + 1], pts[j], pts[j + 1])) return true;
+    }
+  }
+  return false;
 }
 
 /** A TopoJSON file's polygons as rings of [lon, lat], per geometry. */

@@ -11,9 +11,14 @@ import {
   geoOrthographic,
   geoPath,
 } from "d3-geo";
-import type { Feature, FeatureCollection, Geometry } from "geojson";
+import type {
+  Feature,
+  FeatureCollection,
+  Geometry,
+  MultiLineString,
+} from "geojson";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
-import { feature } from "topojson-client";
+import { feature, mesh } from "topojson-client";
 import { useMountEffect, useResizeObserver } from "../../../ui/hooks";
 import type { AnalyticsRow, Place, Route, SiteServer } from "../data";
 import { count, country } from "../parts";
@@ -26,13 +31,15 @@ import world110 from "./world-110m.json?url";
 // Servers (ADR 0118) a line from each city to the server that answered
 // it, coloured by how long its pages waited for their first byte.
 // Zoomed in, each country in view is drawn by its regions (states,
-// counties), fetched then, and shaded by the visitors of the cities in
-// them. Canvas 2D with d3-geo, loaded with the site's Globe view. It never
-// animates: it draws when its data, size or highlight change and while
-// dragged, once per frame at most. The land (countries, regions and their
-// borders) is drawn into a layer of its own, again only when the view or
-// the data change, so a new highlight costs a copy of it and the dots,
-// lines and labels on top.
+// counties), fetched then, coast and borders included, and shaded by the
+// visitors of the cities in them. Canvas 2D with d3-geo, loaded with the
+// site's Globe view. It never animates: it draws when its data, size or
+// highlight change and while dragged, once per frame at most. The land
+// (countries, regions and their borders) is drawn into a layer of its
+// own, again only when the view or the data change, so a new highlight
+// costs a copy of it and the dots, lines and labels on top. Only the
+// areas that can be on screen are drawn, and while dragged the world and
+// the regions are coarser copies, so dragging keeps up at any zoom.
 
 /**
  * What the map shows: cities with lines to the servers that answered
@@ -88,7 +95,25 @@ type Area = {
   centre: [number, number];
   size: number;
   bounds: [[number, number], [number, number]];
+  mid: [number, number];
+  reach: number;
 };
+
+type Shapes = { areas: Area[]; outline: MultiLineString | null };
+
+type MapFile = Shapes & { rough?: Shapes };
+
+function reach(g: Geometry, from: [number, number]) {
+  let most = 0;
+  const walk = (c: unknown): void => {
+    if (!Array.isArray(c)) return;
+    if (typeof c[0] === "number") {
+      most = Math.max(most, geoDistance(from, c as [number, number]));
+    } else for (const x of c) walk(x);
+  };
+  walk("coordinates" in g ? g.coordinates : []);
+  return most;
+}
 
 function near(a: Area, [x, y]: [number, number]) {
   const [[w, s], [e, n]] = a.bounds;
@@ -101,30 +126,65 @@ const contains = (a: Area, ll: [number, number]) =>
 
 type Topology = Parameters<typeof feature>[0];
 
-function areas(topo: Topology, object: string, region: boolean): Area[] {
+const ROUGH = 4;
+
+function roughen(topo: Topology): Topology {
+  const delta = !!topo.transform;
+  const arcs = topo.arcs.map((arc) => {
+    if (arc.length <= 4 * ROUGH) return arc;
+    const kept: number[][] = [];
+    let [x, y, px, py] = [0, 0, 0, 0];
+    for (const [i, [ax = 0, ay = 0]] of arc.entries()) {
+      x = delta ? x + ax : ax;
+      y = delta ? y + ay : ay;
+      if (i % ROUGH && i !== arc.length - 1) continue;
+      kept.push(delta ? [x - px, y - py] : [x, y]);
+      [px, py] = [x, y];
+    }
+    return kept;
+  });
+  return { ...topo, arcs };
+}
+
+function read(topo: Topology, object: string, region: boolean): MapFile {
+  const fine = shapes(topo, object, region);
+  return region
+    ? { ...fine, rough: shapes(roughen(topo), object, region) }
+    : fine;
+}
+
+function shapes(topo: Topology, object: string, region: boolean): Shapes {
   const fc = feature(topo, object) as
     | Feature<Geometry>
     | FeatureCollection<Geometry>;
   const list = "features" in fc ? fc.features : [fc];
-  return list
+  const areas = list
     .flatMap((f): Area[] => {
       const props = (f.properties ?? {}) as { n?: string; c?: string };
       const code = region ? (props.c ?? "") : String(f.id ?? "");
       if ((region && !code) || !f.geometry) return [];
       const at = region ? undefined : centres[code];
+      const mid = geoCentroid(f);
       return [
         {
           code,
           name: region ? (props.n ?? code) : code && country(code),
           country: region ? code.slice(0, 2) : code,
           shape: f,
-          centre: at ? [at[1], at[0]] : geoCentroid(f),
+          centre: at ? [at[1], at[0]] : mid,
           size: geoArea(f),
           bounds: geoBounds(f),
+          mid,
+          reach: reach(f.geometry, mid),
         },
       ];
     })
     .sort((a, b) => b.size - a.size);
+  const obj = topo.objects[object] as Parameters<typeof mesh>[1];
+  return {
+    areas,
+    outline: region && obj ? mesh(topo, obj, (a, b) => a === b) : null,
+  };
 }
 
 const regionFiles = import.meta.glob<string>("./regions/*.json", {
@@ -132,12 +192,13 @@ const regionFiles = import.meta.glob<string>("./regions/*.json", {
   import: "default",
   eager: true,
 });
-const loaded = new Map<string, Area[] | Set<() => void>>();
+const loaded = new Map<string, MapFile | Set<() => void>>();
 
 function load(
   key: string,
   url: string | undefined,
-  read: (t: Topology) => Area[],
+  object: string,
+  region: boolean,
   done: () => void,
 ) {
   const v = loaded.get(key);
@@ -148,14 +209,14 @@ function load(
   fetch(url)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
     .then((t: Topology) => {
-      loaded.set(key, read(t));
+      loaded.set(key, read(t, object, region));
       for (const f of waiting) f();
     })
     .catch(() => loaded.delete(key));
 }
 const got = (key: string) => {
   const v = loaded.get(key);
-  return Array.isArray(v) ? v : undefined;
+  return v instanceof Set ? undefined : v;
 };
 
 const C = {
@@ -176,6 +237,8 @@ const C = {
 /** A shade of blue for a share of the most visitors. */
 export const shade = (t: number) =>
   `rgba(147,197,253,${(0.12 + 0.78 * Math.sqrt(Math.max(0, Math.min(1, t)))).toFixed(2)})`;
+
+const DEG = 180 / Math.PI;
 
 const DETAIL = 2.6;
 const ZMIN = 0.8;
@@ -292,7 +355,7 @@ export default function Globe({
   };
 
   useMountEffect(() => {
-    load("world-110m", world110, (t) => areas(t, "countries", false), arrived);
+    load("world-110m", world110, "countries", false, arrived);
     return () => {
       cancelAnimationFrame(queued.current);
       queued.current = 0;
@@ -330,6 +393,14 @@ export default function Globe({
     return m;
   };
 
+  const drag = useRef<{
+    x: number;
+    y: number;
+    from: View;
+    moved: boolean;
+  } | null>(null);
+  const moved = useRef(false);
+
   const draw = () => {
     queued.current = 0;
     const v = current();
@@ -349,13 +420,14 @@ export default function Globe({
     const facing = (ll: [number, number], margin = 1.5) =>
       flat || geoDistance(ll, middle) < margin;
     const detail = v.zoom >= DETAIL;
-    if (v.zoom >= 1.8) {
-      load("world-50m", world50, (t) => areas(t, "countries", false), arrived);
-    }
+    if (v.zoom >= 1.8) load("world-50m", world50, "countries", false, arrived);
+    const moving = !!drag.current?.moved;
     const world =
-      (v.zoom >= 1.8 && got("world-50m")) || got("world-110m") || [];
+      (v.zoom >= 1.8 && !moving && got("world-50m")?.areas) ||
+      got("world-110m")?.areas ||
+      [];
 
-    const detailed = new Map<string, Area[]>();
+    const detailed = new Map<string, Shapes>();
     if (detail) {
       const near = world
         .filter((a) => facing(a.centre, 1.2) && inView(p, a.centre, w, h, a))
@@ -370,25 +442,26 @@ export default function Globe({
         load(
           key,
           regionFiles[`./regions/${a.code}.json`],
-          (t) => areas(t, "regions", true),
+          "regions",
+          true,
           arrived,
         );
-        const rs = got(key);
-        if (rs) detailed.set(a.code, rs);
+        const f = got(key);
+        if (f) detailed.set(a.code, (moving && f.rough) || f);
       }
     }
     const regionVisitors = new Map<string, number>();
     const mostRegion = new Map<string, number>();
-    for (const [cc, rs] of detailed) {
-      const m = regionCounts(cc, rs);
+    for (const cc of detailed.keys()) {
+      const m = regionCounts(cc, got(`regions/${cc}`)?.areas ?? []);
       for (const [code, n] of m) regionVisitors.set(code, n);
       mostRegion.set(cc, Math.max(0, ...m.values()));
     }
 
     const byRegions = (cc: string) => (mostRegion.get(cc) ?? 0) > 0;
-    const countryColour = (a: Area) => {
-      const n = byCountry.get(a.code);
-      return mode === "areas" && n && !byRegions(a.code)
+    const countryColour = (code: string) => {
+      const n = byCountry.get(code);
+      return mode === "areas" && n && !byRegions(code)
         ? shade(n / mostCountry)
         : C.land;
     };
@@ -397,6 +470,23 @@ export default function Globe({
       return mode === "areas" && n
         ? shade(n / (mostRegion.get(r.country) ?? 1))
         : null;
+    };
+
+    const corner = Math.hypot(w, h) / 2 / p.scale();
+    const sight = corner >= 1 ? Math.PI / 2 : Math.asin(corner);
+    const seen = (a: Area) => {
+      if (!flat) return geoDistance(a.mid, middle) - a.reach < sight;
+      const q = p(a.mid);
+      if (!q) return true;
+      const lon = Math.abs(
+        ((((a.mid[0] - v.centre[0]) % 360) + 540) % 360) - 180,
+      );
+      const lat = Math.min(89, Math.abs(a.mid[1]) + a.reach * DEG);
+      const r = a.reach * p.scale() * Math.max(2, 1 / Math.cos(lat / DEG));
+      return (
+        180 - lon < (a.reach * DEG) / Math.cos(lat / DEG) ||
+        (q[0] + r > 0 && q[0] - r < w && q[1] + r > 0 && q[1] - r < h)
+      );
     };
 
     const key = [
@@ -410,12 +500,15 @@ export default function Globe({
       countries,
       places,
       files,
+      moving,
     ];
     let drawnLand = land.current;
     if (!drawnLand || key.some((k, i) => k !== drawnLand?.key[i])) {
       const layer = drawnLand?.layer ?? document.createElement("canvas");
-      layer.width = el.width;
-      layer.height = el.height;
+      if (layer.width !== el.width || layer.height !== el.height) {
+        layer.width = el.width;
+        layer.height = el.height;
+      }
       const lg = layer.getContext("2d");
       if (!lg) return;
       lg.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -424,18 +517,37 @@ export default function Globe({
       l.fill({ type: "Sphere" }, C.sea);
       if (!flat) l.stroke({ type: "Sphere" }, C.rim, 1.2);
       l.stroke(geoGraticule10(), C.grid, 0.6);
+      const path = geoPath(p);
+      const trace = (o: GeoPermissibleObjects) => {
+        const to = Object.assign(new Path2D(), { beginPath() {} });
+        path.context(to)(o);
+        return to;
+      };
+      const borders: Path2D[] = [];
+      lg.strokeStyle = C.region;
+      lg.lineWidth = 0.7;
       for (const a of world) {
-        if (!facing(a.centre, 2.2) && a.size < 0.5) continue;
-        l.fill(a.shape, countryColour(a));
-      }
-      for (const rs of detailed.values()) {
-        for (const r of rs) {
-          const colour = regionColour(r);
-          if (colour) l.fill(r.shape, colour);
-          l.stroke(r.shape, C.region, 0.7);
+        if (!seen(a)) continue;
+        const d = detailed.get(a.code);
+        if (!d) {
+          const t = trace(a.shape);
+          lg.fillStyle = countryColour(a.code);
+          lg.fill(t);
+          borders.push(t);
+          continue;
         }
+        for (const r of d.areas) {
+          if (!seen(r)) continue;
+          const t = trace(r.shape);
+          lg.fillStyle = regionColour(r) ?? countryColour(a.code);
+          lg.fill(t);
+          lg.stroke(t);
+        }
+        if (d.outline) borders.push(trace(d.outline));
       }
-      for (const a of world) l.stroke(a.shape, C.border, detail ? 1.1 : 0.7);
+      lg.strokeStyle = C.border;
+      lg.lineWidth = detail ? 1.1 : 0.7;
+      for (const b of borders) lg.stroke(b);
       drawnLand = land.current = { key, layer };
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -446,17 +558,22 @@ export default function Globe({
     if (hover?.kind === "country") {
       const a = world.find((a) => a.code === hover.code);
       if (a) {
-        const n = byCountry.get(a.code);
-        fill(a.shape, mode === "areas" && n ? C.on : C.hover);
-        for (const r of detailed.get(a.code) ?? []) {
-          stroke(r.shape, C.region, 0.7);
+        const colour =
+          mode === "areas" && byCountry.get(a.code) ? C.on : C.hover;
+        const d = detailed.get(a.code);
+        if (d?.outline) {
+          for (const r of d.areas) fill(r.shape, colour);
+          for (const r of d.areas) stroke(r.shape, C.region, 0.7);
+          stroke(d.outline, C.border, 1.1);
+        } else {
+          fill(a.shape, colour);
+          stroke(a.shape, C.border, detail ? 1.1 : 0.7);
         }
-        stroke(a.shape, C.border, detail ? 1.1 : 0.7);
       }
     } else if (hover?.kind === "region") {
       const r = detailed
         .get(hover.code.slice(0, 2))
-        ?.find((r) => r.code === hover.code);
+        ?.areas.find((r) => r.code === hover.code);
       if (r) {
         fill(r.shape, mode === "areas" && regionColour(r) ? C.on : C.hover);
         stroke(r.shape, C.region, 0.7);
@@ -620,8 +737,8 @@ export default function Globe({
       g.fillStyle = colour;
       g.fillText(a.name, q[0], q[1]);
     };
-    for (const rs of detailed.values()) {
-      for (const r of rs) {
+    for (const d of detailed.values()) {
+      for (const r of d.areas) {
         label(r, 2200, "11px Inter, system-ui, sans-serif", C.small);
       }
     }
@@ -685,16 +802,18 @@ export default function Globe({
     if (dot) return dot.spot;
     const ll = lonLat(e);
     if (!ll) return null;
+    for (const cc of drawnRegions.current) {
+      const r = got(`regions/${cc}`)?.areas.find((a) => contains(a, ll));
+      if (r) return { kind: "region", code: r.code };
+    }
     const world =
-      (current().zoom >= 1.8 && got("world-50m")) || got("world-110m") || [];
-    const c = world.find((a) => a.code && contains(a, ll));
-    if (!c) return null;
-    const r = drawnRegions.current.has(c.code)
-      ? got(`regions/${c.code}`)?.find((a) => contains(a, ll))
-      : undefined;
-    return r
-      ? { kind: "region", code: r.code }
-      : { kind: "country", code: c.code };
+      (current().zoom >= 1.8 && got("world-50m")?.areas) ||
+      got("world-110m")?.areas ||
+      [];
+    const c = world.find(
+      (a) => a.code && !drawnRegions.current.has(a.code) && contains(a, ll),
+    );
+    return c ? { kind: "country", code: c.code } : null;
   };
   const serverName = (id: number) => {
     const s = servers.find((s) => s.id === id);
@@ -728,20 +847,12 @@ export default function Globe({
       const n = byCountry.get(s.code);
       return `${country(s.code)} · ${n ? visitors(n) : "no visitors"}`;
     }
-    const rs = got(`regions/${s.code.slice(0, 2)}`) ?? [];
+    const rs = got(`regions/${s.code.slice(0, 2)}`)?.areas ?? [];
     const r = rs.find((a) => a.code === s.code);
     if (!r) return "";
     const n = regionCounts(r.country, rs).get(r.code);
     return `${r.name}, ${country(r.country)} · ${n ? visitors(n) : "no visitors"}`;
   };
-
-  const drag = useRef<{
-    x: number;
-    y: number;
-    from: View;
-    moved: boolean;
-  } | null>(null);
-  const moved = useRef(false);
 
   return (
     <div ref={box} className="absolute inset-0">
@@ -793,6 +904,7 @@ export default function Globe({
         onPointerUp={() => {
           moved.current = !!drag.current?.moved;
           drag.current = null;
+          if (moved.current) redraw();
         }}
         onClick={(e) => {
           if (moved.current || e.detail > 1) return;
@@ -812,7 +924,9 @@ export default function Globe({
           if (ll) zoomTo(current().zoom * 2, ll);
         }}
         onPointerCancel={() => {
+          const was = drag.current?.moved;
           drag.current = null;
+          if (was) redraw();
         }}
         onPointerLeave={() => {
           setTip(null);
