@@ -445,8 +445,14 @@ export class Page {
   /** Connects to a started Chrome's page and sets it up. */
   static async #connect(chrome: ChildProcess, profile: string) {
     let port = "";
-    for (let i = 0; i < 100 && !port; i++) {
+    // 30 s: a first start on a fresh machine (CI) builds its caches.
+    for (let i = 0; i < 300 && !port; i++) {
       await sleep(100);
+      if (chrome.exitCode !== null || chrome.signalCode !== null) {
+        throw new Error(
+          `Chrome exited (${chrome.exitCode ?? chrome.signalCode}) before it started`,
+        );
+      }
       const file = join(profile, "DevToolsActivePort");
       if (existsSync(file))
         port = readFileSync(file, "utf8").split("\n")[0] ?? "";
