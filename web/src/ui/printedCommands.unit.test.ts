@@ -306,14 +306,35 @@ const duration = /^[+-]?(0|((\d+(\.\d*)?|\.\d+)(ns|us|µs|ms|s|m|h))+)$/;
 test("typed flag values follow their parsers", () => {
   const sleep: Flag = { type: "minutes|off" };
   const interval: Flag = { type: "duration|off" };
-  for (const v of ["60", "30m", "2h", "1h30m", "off", "OFF"])
+  for (const v of ["60", "30m", "2h", "1h30m", "1.5h", "300s", "off", "OFF"])
     assert.equal(badValue(sleep, v), "", v);
-  for (const v of ["1s", "1.5h", "tomorrow"])
+  for (const v of ["1s", "90s", "tomorrow"])
     assert.notEqual(badValue(sleep, v), "", v);
   for (const v of ["45s", "5m", "off"])
     assert.equal(badValue(interval, v), "", v);
   for (const v of ["60", "soon"]) assert.notEqual(badValue(interval, v), "", v);
 });
+
+const unitSeconds: Record<string, number> = {
+  ns: 1e-9,
+  us: 1e-6,
+  µs: 1e-6,
+  ms: 1e-3,
+  s: 1,
+  m: 60,
+  h: 3600,
+};
+
+function wholeMinutes(v: string): boolean {
+  if (!duration.test(v)) return false;
+  let seconds = 0;
+  for (const [, n, unit] of v.matchAll(
+    /(\d+(?:\.\d*)?|\.\d+)(ns|us|µs|ms|s|m|h)/g,
+  ))
+    seconds += Number(n) * (unitSeconds[unit ?? ""] ?? 0);
+  const minutes = seconds / 60;
+  return Math.abs(minutes - Math.round(minutes)) < 1e-9;
+}
 
 function badValue(f: Flag, v: string): string {
   if (isPlaceholder(v)) return "";
@@ -328,7 +349,8 @@ function badValue(f: Flag, v: string): string {
   if (
     f.type === "minutes|off" &&
     !/^off$/i.test(v) &&
-    !/^(\d+|\d+h|\d+m|\d+h\d+m)$/.test(v)
+    !/^\d+$/.test(v) &&
+    !wholeMinutes(v)
   )
     return "takes minutes (60), whole minutes (30m, 2h) or off";
   if (
