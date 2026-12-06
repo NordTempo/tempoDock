@@ -2,11 +2,17 @@
 // alive, answers and runs this worktree's current dock. Run by
 // `pnpm check:unit`.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { decide, type Instance, readInstance, repo } from "./daemon.ts";
+import {
+  decide,
+  devdDir,
+  type Instance,
+  readInstance,
+  repo,
+} from "./daemon.ts";
 
 const instance: Instance = {
   repo,
@@ -79,6 +85,26 @@ test("no record reads as none, a broken one refuses to", () => {
     writeFileSync(join(dir, "state.json"), JSON.stringify(instance));
     assert.deepEqual(readInstance(dir), instance);
   } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("devd refuses a temp dir that is web/ or under it, through a link too", () => {
+  const dir = mkdtempSync(join(tmpdir(), "devd-test-"));
+  const tmp = process.env.TMPDIR;
+  try {
+    symlinkSync(join(repo, "web"), join(dir, "web"));
+    for (const t of [
+      join(repo, "web"),
+      join(dir, "web"),
+      join(dir, "web/src"),
+    ]) {
+      process.env.TMPDIR = t;
+      assert.throws(() => devdDir(), /inside web\//);
+    }
+  } finally {
+    if (tmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = tmp;
     rmSync(dir, { recursive: true });
   }
 });

@@ -24,6 +24,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -102,13 +103,17 @@ export function decide(o: Observed): Decision {
  */
 export function devdDir() {
   const id = createHash("sha256").update(repo).digest("hex").slice(0, 10);
-  const dir = join(tmpdir(), `dock-devd-${id}`);
-  // Vite serves web/: a token and password in there would be served too.
-  if (`${resolve(dir)}${sep}`.startsWith(join(repo, "web") + sep)) {
+  // Real paths, before anything is made: Vite serves web/, and a token
+  // and password in there (a TMPDIR under it, or linked into it) would
+  // be served too.
+  const parent = realpathSync(tmpdir());
+  const web = realpathSync(join(repo, "web"));
+  if (`${parent}${sep}`.startsWith(`${web}${sep}`)) {
     throw new Error(
-      `${dir} is inside web/, which Vite serves: set TMPDIR elsewhere`,
+      `${tmpdir()} is inside web/, which Vite serves: set TMPDIR elsewhere`,
     );
   }
+  const dir = join(parent, `dock-devd-${id}`);
   try {
     mkdirSync(dir, { mode: 0o700 });
   } catch (e) {
