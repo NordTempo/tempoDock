@@ -7,8 +7,9 @@ node web/scripts/shots.ts --check '/$org/$project/$environment/$service/logs' /c
 ```
 
 Each route as text: an outline of its main region, `FAIL:` lines for
-console errors, exceptions, failed or 5xx requests and serious axe
-violations, `warn:` for 4xx, `ok:` when clean; exit 1 on any FAIL. Routes
+console errors, exceptions, failed or 5xx requests and accessibility
+problems (unnamed controls, names that leave out what a control shows),
+`warn:` for 4xx, `ok:` when clean; exit 1 on any FAIL. Routes
 come from `docs/feature-map.md`. It uses this worktree's devd, a seeded
 fake-runtime Dock with Vite serving `web/src`, starting it if needed, so
 your edits show without a build.

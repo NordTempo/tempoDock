@@ -18,11 +18,17 @@ export type PageEvent =
       canceled: boolean;
     }
   | {
-      kind: "axe";
-      id: string;
-      impact: string | null;
-      help: string;
-      targets: string[];
+      kind: "a11y";
+      /** unnamed: a control, field or image with no name; mismatch: a
+       * control whose name leaves out the words it shows. */
+      rule: "unnamed" | "mismatch";
+      role: string;
+      name: string;
+      shows: string;
+      /** The nearest named landmark, form or group around it. */
+      within: string;
+      /** How many more of the same rule and role the page has. */
+      more: number;
     };
 
 /**
@@ -48,8 +54,8 @@ const where = (url: string, origin: string) =>
 /**
  * The finding an event is, or undefined for one that isn't. Errors:
  * console errors, uncaught exceptions, 5xx responses, requests that
- * failed (not ones the page canceled, as navigating does) and axe
- * violations of serious or critical impact. Warnings: 4xx responses.
+ * failed (not ones the page canceled, as navigating does) and
+ * accessibility problems (a11y). Warnings: 4xx responses.
  */
 export function classify(e: PageEvent, origin: string): Finding | undefined {
   switch (e.kind) {
@@ -79,14 +85,16 @@ export function classify(e: PageEvent, origin: string): Finding | undefined {
             kind: e.kind,
             text: `${e.method} ${where(e.url, origin)} ${e.error}`,
           };
-    case "axe": {
-      if (e.impact !== "serious" && e.impact !== "critical") return undefined;
-      const more =
-        e.targets.length > 1 ? ` (+${e.targets.length - 1} more)` : "";
+    case "a11y": {
+      const more = e.more ? ` (+${e.more} more)` : "";
+      const within = e.within ? ` in "${oneLine(e.within, 60)}"` : "";
       return {
         level: "error",
         kind: e.kind,
-        text: `axe ${e.impact} ${e.id}: ${oneLine(e.targets[0] ?? "", 120)}${more}: ${e.help}`,
+        text:
+          e.rule === "unnamed"
+            ? `a11y: ${e.role} with no name${within}${more}`
+            : `a11y: ${e.role} "${oneLine(e.name, 60)}" shows "${oneLine(e.shows, 60)}"${within}${more}: its name should contain what it shows`,
       };
     }
   }
@@ -407,4 +415,84 @@ function cap(lines: { depth: number; text: string }[], max: number) {
   const text = lines.map((l) => `${"  ".repeat(l.depth)}${l.text}`);
   if (text.length <= max) return text;
   return [...text.slice(0, max - 1), `… ${text.length - max + 1} more lines`];
+}
+
+/** Where an a11y finding is: these, when named, around it. */
+const contexts = new Set([...landmarks, "form", "group"]);
+/**
+ * A name's letters and digits, for comparing a control's name with what
+ * it shows: spacing differs between the two (inline <kbd>s join).
+ */
+const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * The accessibility problems in a page's tree, one event per rule and
+ * role (the first example and how many more): controls, fields and
+ * images with no name, and controls whose name leaves out the words
+ * they show (speech users say what they see). Text of a single
+ * character (an icon's glyph, ×) is not compared. nodes is
+ * getFullAXTree's list, root first.
+ */
+export function a11y(nodes: AxNode[]): PageEvent[] {
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const kids = (n: AxNode) =>
+    (n.childIds ?? []).flatMap((id) => byId.get(id) ?? []);
+  const role = (n: AxNode) => str(n.role?.value);
+  const name = (n: AxNode) => str(n.name?.value).replace(/\s+/g, " ").trim();
+  // Through ignored wrappers (a span is "none"); hidden text is ignored itself.
+  const shows = (n: AxNode): string =>
+    kids(n)
+      .map((k) =>
+        role(k) === "StaticText"
+          ? k.ignored
+            ? ""
+            : str(k.name?.value)
+          : shows(k),
+      )
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const found = new Map<string, Extract<PageEvent, { kind: "a11y" }>>();
+  const note = (e: Extract<PageEvent, { kind: "a11y" }>) => {
+    const had = found.get(`${e.rule} ${e.role}`);
+    if (had) had.more++;
+    else found.set(`${e.rule} ${e.role}`, e);
+  };
+  const visit = (n: AxNode, within: string) => {
+    if (!n.ignored) {
+      const r = role(n);
+      const label = name(n);
+      const named = controls.has(r) || fields.has(r) || r === "image";
+      if (named && !label) {
+        note({
+          kind: "a11y",
+          rule: "unnamed",
+          role: r,
+          name: "",
+          shows: "",
+          within,
+          more: 0,
+        });
+      } else if (controls.has(r)) {
+        const text = shows(n);
+        const seen = words(text);
+        if (seen.length > 1 && !words(label).includes(seen)) {
+          note({
+            kind: "a11y",
+            rule: "mismatch",
+            role: r,
+            name: label,
+            shows: text,
+            within,
+            more: 0,
+          });
+        }
+      }
+      if (label && contexts.has(r)) within = label;
+    }
+    for (const k of kids(n)) visit(k, within);
+  };
+  if (nodes[0]) visit(nodes[0], "");
+  return [...found.values()];
 }

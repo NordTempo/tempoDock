@@ -3,8 +3,9 @@
  * checking and showing a UI change. Two modes:
  *
  *   --check   each route as text: console errors, exceptions, failed or
- *             4xx/5xx requests and serious axe violations as FAIL lines,
- *             and an outline of its main region; exit 1 on any FAIL
+ *             4xx/5xx requests and accessibility problems (unnamed
+ *             controls, names that leave out what a control shows) as
+ *             FAIL lines, and an outline of its main region; exit 1 on any FAIL
  *   (default) screenshots at desktop and phone width, dark
  *
  * Usage (from the repo root):
@@ -26,7 +27,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -34,8 +34,8 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { closeBrowsers, evaluate, Page } from "./lib/browser.ts";
-import { type AxNode, findings, outline, type PageEvent } from "./lib/check.ts";
+import { closeBrowsers, Page } from "./lib/browser.ts";
+import { type AxNode, a11y, findings, outline } from "./lib/check.ts";
 import {
   boot,
   decide,
@@ -53,7 +53,7 @@ const usage = `node web/scripts/shots.ts [flags] [route ...]
 
   --check           each route as text instead of images: FAIL lines for
                     console errors, exceptions, failed or 4xx/5xx requests
-                    and serious axe violations, an outline of the main
+                    and accessibility problems, an outline of the main
                     region, ok when clean; exit 1 on any FAIL. Desktop
                     width unless --only phone. Uses this worktree's devd
                     (starts it if needed; scripts/dev/devd down stops it)
@@ -215,18 +215,13 @@ else await shoot(page);
 
 /** --check: each route's findings and outline as text. */
 async function check(page: Page) {
-  const axePath = join(repo, "web/node_modules/axe-core/axe.min.js");
-  if (!existsSync(axePath)) fail("no axe-core: run pnpm install in web/");
-  const axeSource = readFileSync(axePath, "utf8");
   let failed = 0;
   for (const route of routes) {
     await page.open(base + route, wait);
-    const violations = await axe(page, axeSource);
     const { nodes } = await page.cdp.send<{ nodes: AxNode[] }>(
       "Accessibility.getFullAXTree",
     );
-    // After the audit, so what the page logged meanwhile counts too.
-    const events = [...page.events, ...violations];
+    const events = [...page.events, ...a11y(nodes)];
     console.log(`== ${route}`);
     console.log(outline(nodes).join("\n"));
     const found = findings(events, new URL(base).origin);
@@ -241,18 +236,6 @@ async function check(page: Page) {
     process.exit(1);
   }
   process.exit(0);
-}
-
-/** Runs axe-core in the page; its serious and critical violations become events. */
-async function axe(page: Page, source: string): Promise<PageEvent[]> {
-  await evaluate(page.cdp, `${source};true`);
-  const violations = await evaluate<
-    { id: string; impact: string | null; help: string; targets: string[] }[]
-  >(
-    page.cdp,
-    `axe.run(document, { resultTypes: ["violations"] }).then((r) => r.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, targets: v.nodes.map((n) => n.target.join(" ")) })))`,
-  );
-  return violations.map((v) => ({ kind: "axe", ...v }));
 }
 
 /** Default mode: screenshots, a video on --video, then hold on --hold. */

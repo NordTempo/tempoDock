@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   type AxNode,
+  a11y,
   classify,
   consoleText,
   findings,
@@ -45,21 +46,9 @@ test("errors fail a route, 4xx only warns, noise is dropped", () => {
   assert.equal(failed("net::ERR_CONNECTION_REFUSED", false), "error");
   assert.equal(failed("net::ERR_ABORTED", false), "none");
   assert.equal(failed("net::ERR_FAILED", true), "none");
-  const axe = (impact: string | null) =>
-    level({
-      kind: "axe",
-      id: "button-name",
-      impact,
-      help: "h",
-      targets: [".b"],
-    });
-  assert.equal(axe("critical"), "error");
-  assert.equal(axe("serious"), "error");
-  assert.equal(axe("moderate"), "none");
-  assert.equal(axe(null), "none");
 });
 
-test("a finding names the method, path and status, or the first selector", () => {
+test("a finding names the method, path and status", () => {
   assert.equal(
     classify(
       {
@@ -71,19 +60,6 @@ test("a finding names the method, path and status, or the first selector", () =>
       origin,
     )?.text,
     "POST /api/v1/x?a=1 500",
-  );
-  assert.equal(
-    classify(
-      {
-        kind: "axe",
-        id: "button-name",
-        impact: "critical",
-        help: "Buttons need text",
-        targets: [".a", ".b", ".c"],
-      },
-      origin,
-    )?.text,
-    "axe critical button-name: .a (+2 more): Buttons need text",
   );
   const twice = { kind: "exception", text: "Error: x\n    at f" } as const;
   assert.deepEqual(
@@ -193,4 +169,34 @@ test("outline says when there is no main, and caps its length", () => {
   assert.equal(lines.length, 10);
   assert.equal(lines[0], "(no main landmark: the whole page)");
   assert.equal(lines[9], "… 72 more lines");
+});
+
+test("a11y flags unnamed controls and names that leave out what shows", () => {
+  const nodes = tree([
+    ["1", "RootWebArea", "", ["2"]],
+    ["2", "main", "", ["3", "4", "5", "6", "7"]],
+    ["3", "form", "Source", ["3a", "3b"]],
+    ["3a", "button", "", []],
+    ["3b", "button", "", []],
+    // Its text under an ignored wrapper, as a span in a button is.
+    ["4", "button", "Groups of ada", ["4a"]],
+    ["4a", "none", "", ["4b"]],
+    ["4b", "StaticText", "Admins", []],
+    // Spacing differs (inline <kbd>s), the words don't.
+    ["5", "button", "Search CtrlK", ["5a", "5b"]],
+    ["5a", "StaticText", "Ctrl", []],
+    ["5b", "StaticText", "K", []],
+    // An icon's glyph is not compared.
+    ["6", "button", "Close", ["6a"]],
+    ["6a", "StaticText", "×", []],
+    ["7", "link", "Logs", ["7a"]],
+    ["7a", "StaticText", "Logs", []],
+  ]);
+  const texts = a11y(
+    nodes.map((n) => (n.nodeId === "4a" ? { ...n, ignored: true } : n)),
+  ).map((e) => classify(e, origin)?.text);
+  assert.deepEqual(texts, [
+    'a11y: button with no name in "Source" (+1 more)',
+    'a11y: button "Groups of ada" shows "Admins": its name should contain what it shows',
+  ]);
 });

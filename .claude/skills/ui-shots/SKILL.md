@@ -22,7 +22,7 @@ node web/scripts/shots.ts --check '/$org/$project/$environment/$service/shell'
 
 Use `--check` while you work: about 1 KB per route (an outline of the
 main region, `FAIL:` lines for console errors, exceptions, failed or 5xx
-requests and serious axe violations, `warn:` for 4xx), exit 1 on a FAIL,
+requests and accessibility problems, `warn:` for 4xx), exit 1 on a FAIL,
 2 to 3 seconds per run once devd is up. Read images only when the look
 itself is the question (layout, spacing, colour), and to shoot for the PR.
 
