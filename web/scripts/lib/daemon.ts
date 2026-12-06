@@ -274,7 +274,13 @@ export async function ensure(log: (s: string) => void) {
       vite: true,
       log,
     });
-    writeEnv(dir, instance);
+    try {
+      writeEnv(dir, instance);
+    } catch (e) {
+      throw new Error(
+        `started ${instance.api} (recorded; scripts/dev/devd down stops it) but couldn't write ${envFile(dir)}: ${e instanceof Error ? e.message : e}`,
+      );
+    }
     return {
       instance,
       how: d.action === "replace" ? "replaced" : "started",
@@ -548,28 +554,30 @@ export async function boot(o: BootOptions): Promise<Instance> {
     vitePort,
   ] = await freePorts(17);
   const local = (p?: number) => `"127.0.0.1:${p}"`;
+  // A TOML string: JSON's escapes (\" \\ \uXXXX) are TOML's too.
+  const path = (...parts: string[]) => JSON.stringify(join(...parts));
   // The analytics store must exist as a file for analytics to start; the
   // fake runtime runs its own store in its place.
   writeFileSync(join(dir, "no-store"), "");
   const config = join(dir, "config.toml");
   writeFileSync(
     config,
-    `data_dir = "${join(dir, "data")}"
+    `data_dir = ${path(dir, "data")}
 listen = ${local(api)}
 internal_listen = ${local(internal)}
 public_listen = ${local(pub)}
 public_ip = "203.0.113.10"
 base_domain = "localhost"
 [caddy]
-admin_socket = "${dir}/caddy.sock"
-upstreams_dir = "${dir}/upstreams"
+admin_socket = ${path(dir, "caddy.sock")}
+upstreams_dir = ${path(dir, "upstreams")}
 http_port = ${http}
 https_port = ${https}
 disable_tls = true
 traffic_listen = ${local(traffic)}
 tunnel_port = ${tunnel}
 [analytics]
-store_binary = "${dir}/no-store"
+store_binary = ${path(dir, "no-store")}
 ingest_listen = ${local(ingest)}
 stats_listen = ${local(stats)}
 store_port = ${storeA}
@@ -581,12 +589,12 @@ listen = ${local(status)}
 [registry]
 listen = ${local(registry)}
 gateway_listen = ${local(gateway)}
-storage_dir = "${dir}/registry"
-config_dir = "${dir}/registry-config"
+storage_dir = ${path(dir, "registry")}
+config_dir = ${path(dir, "registry-config")}
 [hooks]
 listen = ${local(hooks)}
 [updates]
-source = "${dir}/releases"
+source = ${path(dir, "releases")}
 `,
   );
 

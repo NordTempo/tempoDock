@@ -3,9 +3,10 @@
  * checking and showing a UI change. Two modes:
  *
  *   --check   each route as text: console errors, exceptions, failed or
- *             4xx/5xx requests and accessibility problems (unnamed
+ *             5xx requests and accessibility problems (unnamed
  *             controls, names that leave out what a control shows) as
- *             FAIL lines, and an outline of its main region; exit 1 on any FAIL
+ *             FAIL lines, 4xx as warn lines, and an outline of its
+ *             main region; exit 1 on any FAIL
  *   (default) screenshots at desktop and phone width, dark
  *
  * Usage (from the repo root):
@@ -52,9 +53,9 @@ import {
 const usage = `node web/scripts/shots.ts [flags] [route ...]
 
   --check           each route as text instead of images: FAIL lines for
-                    console errors, exceptions, failed or 4xx/5xx requests
-                    and accessibility problems, an outline of the main
-                    region, ok when clean; exit 1 on any FAIL. Desktop
+                    console errors, exceptions, failed or 5xx requests
+                    and accessibility problems, warn lines for 4xx, an
+                    outline of the main region, ok when clean; exit 1 on any FAIL. Desktop
                     width unless --only phone. Uses this worktree's devd
                     (starts it if needed; scripts/dev/devd down stops it)
 
@@ -182,7 +183,7 @@ async function dock(): Promise<Instance> {
     }
     return instance;
   }
-  if (!flags["no-seed"] && readInstance(devdDir())) {
+  if (!flags["no-seed"] && devdRecorded()) {
     const seen = await locked(() => observe(devdDir(), log));
     if (decide(seen).action === "reuse" && seen.instance) return seen.instance;
   }
@@ -195,6 +196,17 @@ async function dock(): Promise<Instance> {
     vite: flags.ui === "dev",
     log,
   });
+}
+
+/** Whether devd records an instance; an unreadable record (devd up and
+ * down refuse it) isn't one to reuse, so screenshots go throwaway. */
+function devdRecorded() {
+  try {
+    return !!readInstance(devdDir());
+  } catch (e) {
+    log(`not reusing devd: ${e instanceof Error ? e.message : e}`);
+    return false;
+  }
 }
 
 let instance: Instance;

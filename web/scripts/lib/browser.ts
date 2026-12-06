@@ -267,14 +267,19 @@ export class Page {
     // ends the old one's requests without a word.
     cdp.on("Page.frameNavigated", (p) => {
       const frame = p.frame as { parentId?: string };
-      if (!frame.parentId) this.#inFlight.clear();
+      if (!frame.parentId) {
+        this.#inFlight.clear();
+        requests.clear();
+      }
     });
     cdp.on("Network.loadingFinished", (p) => {
+      requests.delete(String(p.requestId));
       this.#inFlight.delete(String(p.requestId));
       this.#lastChange = Date.now();
     });
     cdp.on("Network.loadingFailed", (p) => {
       const req = requests.get(String(p.requestId));
+      requests.delete(String(p.requestId));
       this.#inFlight.delete(String(p.requestId));
       this.#lastChange = Date.now();
       this.events.push({
