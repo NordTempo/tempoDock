@@ -44,8 +44,20 @@ var siteAssetTypes = []string{
 // SiteAsset fetches an image or font of one of the site's pages for its
 // replays: raw must be an http or https URL on one of the site's
 // hostnames. The caller closes the body. Scope: read, and the replays
-// permission, as the replays themselves.
-func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string) (io.ReadCloser, string, error) {
+// permission, as the replays themselves. It waits for a fetch slot
+// first, so access and hostnames are checked as the fetch starts.
+func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string) (_ io.ReadCloser, _ string, err error) {
+	select {
+	case c.tracking.assets <- struct{}{}:
+	case <-ctx.Done():
+		return nil, "", ctx.Err()
+	}
+	release := func() { <-c.tracking.assets }
+	defer func() {
+		if err != nil {
+			release()
+		}
+	}()
 	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "watching a site's replays")
 	if err != nil {
 		return nil, "", err
@@ -66,12 +78,14 @@ func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string
 			names = append(names, h.Hostname)
 		}
 	}
-	return c.fetchSiteAsset(ctx, names, raw)
+	return c.fetchSiteAsset(ctx, names, raw, release)
 }
 
 // fetchSiteAsset fetches raw when it is on one of hosts (a hostname, or
-// host:port in tests), and returns its body and media type.
-func (c *Core) fetchSiteAsset(ctx context.Context, hosts []string, raw string) (io.ReadCloser, string, error) {
+// host:port in tests), and returns its body and media type. It holds a
+// fetch slot that release frees: when the body is closed, or on an
+// error the caller frees it.
+func (c *Core) fetchSiteAsset(ctx context.Context, hosts []string, raw string, release func()) (io.ReadCloser, string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
 		return nil, "", invalid("%q isn't an http or https address", raw)
@@ -86,20 +100,12 @@ func (c *Core) fetchSiteAsset(ctx context.Context, hosts []string, raw string) (
 	}
 	req.Header.Set("Accept", "image/*,font/*")
 	req.Header.Set("User-Agent", "dock-replay/"+version.Version)
-	select {
-	case c.tracking.assets <- struct{}{}:
-	case <-ctx.Done():
-		return nil, "", ctx.Err()
-	}
-	release := func() { <-c.tracking.assets }
 	res, err := c.tracking.client.Do(req)
 	if err != nil {
-		release()
 		return nil, "", notFound("can't load %s from this server: %s", u.Host, c.errorLine(err))
 	}
 	fail := func(format string, args ...any) (io.ReadCloser, string, error) {
 		_ = res.Body.Close()
-		release()
 		return nil, "", notFound(format, args...)
 	}
 	if res.StatusCode != http.StatusOK {

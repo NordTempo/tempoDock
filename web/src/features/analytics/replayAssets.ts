@@ -66,18 +66,35 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
           return to === u.trim() ? whole : `url(${q}${to}${q})`;
         })
       : text;
-  // Each candidate's address is the run of non-space after the start or
-  // a comma (a data URL keeps its own commas); trailing commas part it
-  // from the next and stay outside the match, for the next candidate.
-  // Everything else stays as recorded.
-  const srcset = (text: string) =>
-    text.replace(
-      /(^|,)(\s*)(\S*[^\s,])/g,
-      (whole, lead: string, gap: string, u: string) => {
-        const to = url(u);
-        return to === u ? whole : `${lead}${gap}${to}`;
-      },
-    );
+  // A srcset, scanned once as the HTML spec parses it: skip spaces and
+  // commas, take the run of non-space as the address (a data URL keeps
+  // its own commas); trailing commas end the candidate there, else its
+  // descriptor runs to the next comma. Everything else stays as recorded.
+  const space = (c: string) =>
+    c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f";
+  const srcset = (text: string) => {
+    let out = "";
+    let i = 0;
+    while (i < text.length) {
+      let a = i;
+      while (
+        a < text.length &&
+        (text.charAt(a) === "," || space(text.charAt(a)))
+      )
+        a++;
+      let j = a;
+      while (j < text.length && !space(text.charAt(j))) j++;
+      let end = j;
+      while (end > a && text.charAt(end - 1) === ",") end--;
+      out += text.slice(i, a) + url(text.slice(a, end)) + text.slice(end, j);
+      i = j;
+      if (end < j) continue;
+      while (j < text.length && text.charAt(j) !== ",") j++;
+      out += text.slice(i, j);
+      i = j;
+    }
+    return out;
+  };
   // An attribute's value, by its name; tag is the element's, when known.
   const attr = (name: string, value: unknown, tag?: string): unknown => {
     if (typeof value !== "string") {

@@ -38,7 +38,7 @@ func TestSiteAsset(t *testing.T) {
 	hosts := []string{"shop.example.com", host}
 
 	for path, want := range map[string]string{"/logo.png": "png", "/font.woff2": "woff2"} {
-		body, _, err := h.c.fetchSiteAsset(h.ctx, hosts, srv.URL+path)
+		body, _, err := h.c.fetchSiteAsset(h.ctx, hosts, srv.URL+path, func() {})
 		if err != nil {
 			t.Fatalf("%s: %v", path, err)
 		}
@@ -57,12 +57,12 @@ func TestSiteAsset(t *testing.T) {
 		"javascript:alert(1)":                "isn't an http or https address",
 		"http://user@" + host + "/a.png":     "isn't an http or https address",
 	} {
-		if _, _, err := h.c.fetchSiteAsset(h.ctx, hosts, raw); err == nil || !strings.Contains(err.Error(), want) {
+		if _, _, err := h.c.fetchSiteAsset(h.ctx, hosts, raw, func() {}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", raw, err, want)
 		}
 	}
 	h.c.AllowLoopbackSiteChecks(false)
-	if _, _, err := h.c.fetchSiteAsset(h.ctx, hosts, srv.URL+"/logo.png"); err == nil || !strings.Contains(err.Error(), "this server itself") {
+	if _, _, err := h.c.fetchSiteAsset(h.ctx, hosts, srv.URL+"/logo.png", func() {}); err == nil || !strings.Contains(err.Error(), "this server itself") {
 		t.Errorf("the guard let a loopback address through: %v", err)
 	}
 }
