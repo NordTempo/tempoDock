@@ -144,22 +144,31 @@ export function readInstance(dir: string): Instance | undefined {
   return record;
 }
 
-/** Whether a parsed state.json has what stop and decide rely on. */
+/**
+ * Whether a parsed state.json has what devd uses: its strings, and
+ * processes it can tell apart from others (a real pid, a marker that
+ * isn't empty, since owns matches the command line against it).
+ */
 function isInstance(x: unknown): x is Instance {
   if (typeof x !== "object" || x === null) return false;
   const i = x as Record<string, unknown>;
+  const strings = [
+    "repo",
+    "dir",
+    "api",
+    "token",
+    "email",
+    "password",
+    "buildId",
+  ];
   return (
-    typeof i.api === "string" &&
-    typeof i.token === "string" &&
-    typeof i.buildId === "string" &&
+    strings.every((k) => typeof i[k] === "string" && i[k] !== "") &&
+    (i.ui === undefined || typeof i.ui === "string") &&
     Array.isArray(i.procs) &&
-    i.procs.every(
-      (p: unknown) =>
-        typeof p === "object" &&
-        p !== null &&
-        typeof (p as Proc).pid === "number" &&
-        typeof (p as Proc).marker === "string",
-    )
+    i.procs.every((p: unknown) => {
+      const { pid, marker } = (p ?? {}) as Partial<Proc>;
+      return Number.isInteger(pid) && Number(pid) > 1 && !!marker;
+    })
   );
 }
 

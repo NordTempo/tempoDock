@@ -52,8 +52,18 @@ test("no record reads as none, a broken one refuses to", () => {
     assert.equal(readInstance(dir), undefined);
     writeFileSync(join(dir, "state.json"), '{"api": ');
     assert.throws(() => readInstance(dir), /state.json is unreadable/);
-    writeFileSync(join(dir, "state.json"), "null");
-    assert.throws(() => readInstance(dir), /not an instance/);
+    const broken = [
+      null,
+      { ...instance, dir: undefined },
+      { ...instance, procs: [{ name: "dock", pid: 7, marker: "" }] },
+      { ...instance, procs: [{ name: "dock", pid: -7, marker: "x" }] },
+    ];
+    for (const record of broken) {
+      writeFileSync(join(dir, "state.json"), JSON.stringify(record));
+      assert.throws(() => readInstance(dir), /not an instance/);
+    }
+    writeFileSync(join(dir, "state.json"), JSON.stringify(instance));
+    assert.deepEqual(readInstance(dir), instance);
   } finally {
     rmSync(dir, { recursive: true });
   }
