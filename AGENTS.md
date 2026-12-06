@@ -30,7 +30,7 @@ screenshots (the `ui-shots` skill).
 - Changes reach `main` through a real (not draft) PR branched from the
   latest `main`. Agents may squash-merge their own once CI passes; a
   failure is fixed or shown to be a known flake, never merged over.
-  Main can take a migration, ADR or protocol number after CI ran: just
+  Main can take a migration or node protocol number after CI ran: just
   before merging, `git fetch` and `scripts/ci/numbering.sh origin/main`.
   `scripts/dev/sync-main` rebases, settles generated files and renumbers.
 - CodeRabbit reviews every PR. Only a `Finished` check means it reviewed;

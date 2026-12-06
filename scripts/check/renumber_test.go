@@ -12,22 +12,20 @@ import (
 
 func TestPlanMoves(t *testing.T) {
 	for _, c := range []struct {
-		name    string
-		max     int
-		files   []string
-		gapless bool
-		want    []move
+		name  string
+		max   int
+		files []string
+		want  []move
 	}{
-		{"past main already", 152, []string{"0153_a.sql", "0154_b.sql"}, true, nil},
-		{"main took the number", 153, []string{"0153_a.sql"}, true, []move{{"0153_a.sql", 153, 154}}},
-		{"both move, in order", 153, []string{"0154_b.sql", "0153_a.sql"}, true,
+		{"past main already", 152, []string{"0153_a.sql", "0154_b.sql"}, nil},
+		{"main took the number", 153, []string{"0153_a.sql"}, []move{{"0153_a.sql", 153, 154}}},
+		{"both move, in order", 153, []string{"0154_b.sql", "0153_a.sql"},
 			[]move{{"0153_a.sql", 153, 154}, {"0154_b.sql", 154, 155}}},
-		{"a gap in migrations closes", 152, []string{"0155_a.sql"}, true, []move{{"0155_a.sql", 155, 153}}},
-		{"a gap in ADRs is fine", 123, []string{"0125-a.md"}, false, nil},
-		{"two of the branch's share a number", 123, []string{"0124-b.md", "0124-a.md"}, false,
-			[]move{{"0124-b.md", 124, 125}}},
+		{"a gap closes", 152, []string{"0155_a.sql"}, []move{{"0155_a.sql", 155, 153}}},
+		{"two of the branch's share a number", 152, []string{"0153_b.sql", "0153_a.sql"},
+			[]move{{"0153_b.sql", 153, 154}}},
 	} {
-		if got := planMoves(c.max, c.files, c.gapless); !reflect.DeepEqual(got, c.want) {
+		if got := planMoves(c.max, c.files); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -35,7 +33,7 @@ func TestPlanMoves(t *testing.T) {
 
 // TestRenameOrder: no move lands on a file another move has yet to leave.
 func TestRenameOrder(t *testing.T) {
-	moves := planMoves(153, []string{"0153_add.sql", "0154_add.sql", "0160_x.sql"}, true)
+	moves := planMoves(153, []string{"0153_add.sql", "0154_add.sql", "0160_x.sql"})
 	got := renameOrder(moves)
 	want := []move{{"0154_add.sql", 154, 155}, {"0153_add.sql", 153, 154}, {"0160_x.sql", 160, 156}}
 	if !reflect.DeepEqual(got, want) {
@@ -43,30 +41,14 @@ func TestRenameOrder(t *testing.T) {
 	}
 }
 
-// TestRewriteSharedADRNumber: records that shared a number get their own
-// headings, and each link's label follows its own target.
-func TestRewriteSharedADRNumber(t *testing.T) {
-	moves := planMoves(123, []string{"0124-a.md", "0124-b.md", "0124-c.md"}, false)
-	rw := newRewriter(nil, moves, protocolChange{})
-	for _, c := range []struct{ rel, in, want string }{
-		{"docs/decisions/0124-a.md", "# 0124: A\n", "# 0124: A\n"},
-		{"docs/decisions/0124-c.md", "# 0124: C\n", "# 0126: C\n"},
-		{"x.md", "[0124](0124-a.md), [0124](0124-c.md)\n", "[0124](0124-a.md), [0126](0126-c.md)\n"},
-	} {
-		if got := rw.line(c.in, c.rel); got != c.want {
-			t.Errorf("%s: %q, want %q", c.rel, got, c.want)
-		}
-	}
-}
-
 // TestRewriteWholeNames: a moved stem leaves a longer name alone, and of
 // the protocol constants only the branch's move.
 func TestRewriteWholeNames(t *testing.T) {
-	rw := newRewriter(nil, []move{{"0124-cache.md", 124, 125}}, protocolChange{from: 44, to: 45, names: map[string]bool{"MineProtocol": true}})
+	rw := newRewriter([]move{{"0153_cache.sql", 153, 154}}, protocolChange{from: 44, to: 45, names: map[string]bool{"MineProtocol": true}})
 	for in, want := range map[string]string{
-		"[0124](0124-cache.md) and 0124-cache-policy.md": "[0125](0125-cache.md) and 0124-cache-policy.md",
-		"\tMineProtocol = 44":                            "\tMineProtocol = 45",
-		"\tMainProtocol = 44 // edited":                  "\tMainProtocol = 44 // edited",
+		"0153_cache.sql and 0153_cache_policy.sql": "0154_cache.sql and 0153_cache_policy.sql",
+		"\tMineProtocol = 44":                      "\tMineProtocol = 45",
+		"\tMainProtocol = 44 // edited":            "\tMainProtocol = 44 // edited",
 	} {
 		if got := rw.line(in, "x.go"); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
@@ -112,7 +94,7 @@ func TestProtocolPlan(t *testing.T) {
 }
 
 // TestRenumber: after a rebase onto a main that took the branch's
-// migration, ADR and protocol numbers, renumber moves the branch's,
+// migration and protocol numbers, renumber moves the branch's,
 // rewrites the lines the branch added (not main's), and a second run
 // changes nothing.
 func TestRenumber(t *testing.T) {
@@ -146,22 +128,18 @@ func TestRenumber(t *testing.T) {
 		}
 		return string(b)
 	}
-	readme := "# Decisions\n\n| # | Decision | Status |\n|---|---|---|\n"
 	protocol := "package remote\n\nconst (\n\t// 1 is the first.\n\tProtocol = 1\n)\n"
 
 	run("git", "init", "-q", "-b", "main")
 	write("internal/store/migrations/0001_a.sql", "-- a\n")
-	write("docs/decisions/0001-a.md", "# 0001: A\n\nStatus: accepted\n")
-	write("docs/decisions/README.md", readme)
 	write("internal/node/remote/protocol.go", protocol)
 	run("git", "add", "-A")
 	run("git", "commit", "-q", "-m", "base")
 
-	// main takes 0002, ADR 0002 and protocol 2.
+	// main takes 0002 and protocol 2.
 	write("internal/store/migrations/0002_main.sql", "-- main\n")
-	write("docs/decisions/0002-main.md", "# 0002: Main\n\nStatus: accepted\n")
 	write("internal/node/remote/protocol.go", strings.Replace(protocol, "\tProtocol = 1", "\t// 2 adds main's op.\n\tProtocol = 2\n\tMainProtocol = 2", 1))
-	write("notes.go", "package x // ADR 0002 is main's\n")
+	write("notes.go", "package x // migration 0002 is main's\n")
 	run("git", "add", "-A")
 	run("git", "commit", "-q", "-m", "main's")
 	run("git", "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -169,12 +147,11 @@ func TestRenumber(t *testing.T) {
 	// The branch, already rebased: the same numbers, conflict resolved by
 	// keeping main's Protocol line.
 	write("internal/store/migrations/0002_mine.sql", "-- mine\n")
-	write("docs/decisions/0002-mine.md", "# 0002: Mine\n\nStatus: accepted. Amends [0001](0001-a.md).\n")
-	write("internal/node/remote/protocol.go", strings.Replace(read("internal/node/remote/protocol.go"), "\tProtocol = 2", "\t// 2 adds my op (ADR 0002).\n\tProtocol = 2\n\tMineProtocol = 2", 1))
+	write("internal/node/remote/protocol.go", strings.Replace(read("internal/node/remote/protocol.go"), "\tProtocol = 2", "\t// 2 adds my op (migration 0002).\n\tProtocol = 2\n\tMineProtocol = 2", 1))
 	// Lines around main's: git may join the hunks (diff.interHunkContext).
-	write("notes.go", "// mine\npackage x // ADR 0002 is main's\n// mine\n")
+	write("notes.go", "// mine\npackage x // migration 0002 is main's\n// mine\n")
 	run("git", "config", "diff.interHunkContext", "3")
-	write("store.go", "package x\n\n// migration 0002 adds mine (0002_mine.sql); see ADR 0002,\n// [0002](docs/decisions/0002-mine.md), protocol 2.\n")
+	write("store.go", "package x\n\n// migration 0002 adds mine (0002_mine.sql), protocol 2.\n")
 	run("git", "add", "-A")
 	run("git", "commit", "-q", "-m", "mine")
 
@@ -183,26 +160,20 @@ func TestRenumber(t *testing.T) {
 	if err != nil || !changed {
 		t.Fatalf("renumber: changed %v, %v", changed, err)
 	}
-	for _, f := range []string{"internal/store/migrations/0003_mine.sql", "internal/store/migrations/0002_main.sql", "docs/decisions/0003-mine.md", "docs/decisions/0002-main.md"} {
+	for _, f := range []string{"internal/store/migrations/0003_mine.sql", "internal/store/migrations/0002_main.sql"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Errorf("%s: %v", f, err)
 		}
 	}
-	if got, want := read("store.go"), "package x\n\n// migration 0003 adds mine (0003_mine.sql); see ADR 0003,\n// [0003](docs/decisions/0003-mine.md), protocol 3.\n"; got != want {
+	if got, want := read("store.go"), "package x\n\n// migration 0003 adds mine (0003_mine.sql), protocol 3.\n"; got != want {
 		t.Errorf("store.go:\n%s\nwant:\n%s", got, want)
 	}
-	if got := read("notes.go"); got != "// mine\npackage x // ADR 0002 is main's\n// mine\n" {
+	if got := read("notes.go"); got != "// mine\npackage x // migration 0002 is main's\n// mine\n" {
 		t.Errorf("main's line changed: %q", got)
 	}
-	if got, want := read("docs/decisions/0003-mine.md"), "# 0003: Mine\n\nStatus: accepted. Amends [0001](0001-a.md).\n"; got != want {
-		t.Errorf("the record: %q, want %q", got, want)
-	}
-	wantProtocol := "package remote\n\nconst (\n\t// 1 is the first.\n\t// 2 adds main's op.\n\t// 3 adds my op (ADR 0003).\n\tProtocol = 3\n\tMineProtocol = 3\n\tMainProtocol = 2\n)\n"
+	wantProtocol := "package remote\n\nconst (\n\t// 1 is the first.\n\t// 2 adds main's op.\n\t// 3 adds my op (migration 0003).\n\tProtocol = 3\n\tMineProtocol = 3\n\tMainProtocol = 2\n)\n"
 	if got := read("internal/node/remote/protocol.go"); got != wantProtocol {
 		t.Errorf("protocol.go:\n%s\nwant:\n%s", got, wantProtocol)
-	}
-	if !strings.Contains(read("docs/decisions/README.md"), "| [0003](0003-mine.md) | Mine | accepted |") {
-		t.Errorf("index not regenerated:\n%s", read("docs/decisions/README.md"))
 	}
 
 	if changed, err := renumber(dir, "origin/main", &out); err != nil || changed {

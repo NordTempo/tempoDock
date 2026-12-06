@@ -59,8 +59,9 @@ jobs:
           BEFORE: ${{ github.event.before }}
       # The docs people read say what Dock does, without citing ADRs.
       - run: scripts/ci/no-adr-refs.sh
-      # Migration, ADR and node protocol numbers past main's, so parallel
-      # branches can't both merge one (scripts/dev/renumber fixes them).
+      # Migration and node protocol numbers past main's, so parallel
+      # branches can't both merge one (scripts/dev/renumber fixes them);
+      # new ADRs named by date.
       - run: scripts/ci/numbering.sh
         env:
           BEFORE: ${{ github.event.before }}
