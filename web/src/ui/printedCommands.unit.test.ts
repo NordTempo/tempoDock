@@ -208,11 +208,8 @@ function flagNames(
 ): string {
   for (const w of words) {
     if (isWord(w)) continue;
-    const f = lookup(flags, w);
-    if (!f) return `unknown flag ${w} for ${commandName(path)}`;
-    const eq = w.indexOf("=");
-    const bad = eq < 0 ? "" : badValue(f, w.slice(eq + 1));
-    if (bad) return `${w}: ${bad}`;
+    const parsed = parse(flags, [w, "<x>"]);
+    if (typeof parsed === "string") return `${parsed} for ${commandName(path)}`;
   }
   return "";
 }
@@ -302,6 +299,14 @@ function parse(flags: Map<string, Named>, rest: string[]) {
 }
 
 const duration = /^[+-]?(0|((\d+(\.\d*)?|\.\d+)(ns|us|µs|ms|s|m|h))+)$/;
+
+test("a mention's flags parse like a command's", () => {
+  const mention = (line: string) => check(shellWords(line), true);
+  assert.equal(mention("dock run -it"), "");
+  assert.equal(mention("dock env previews set --sleep-after=1.5h"), "");
+  assert.match(mention("dock run -if"), /unknown flag -f/);
+  assert.match(mention("dock env previews set --sleep-after=soon"), /minutes/);
+});
 
 test("typed flag values follow their parsers", () => {
   const sleep: Flag = { type: "minutes|off" };
