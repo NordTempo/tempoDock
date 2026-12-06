@@ -21,11 +21,13 @@ func (c *cutter) pushTag(v version, sha string) error {
 	// A tag left here by a run stopped before its push is reused when it
 	// is on sha.
 	local, _ := c.git("rev-parse", "-q", "--verify", "refs/tags/"+tag+"^{commit}")
+	created := false
 	switch local {
 	case "":
 		if _, err := c.git("tag", "-a", tag, "-m", tag, sha); err != nil {
 			return err
 		}
+		created = true
 	case sha:
 	default:
 		return fmt.Errorf("a local tag %s is on %.9s, not %.9s: git tag -d %s", tag, local, sha, tag)
@@ -33,7 +35,9 @@ func (c *cutter) pushTag(v version, sha string) error {
 	_, pushErr := c.git("push", "origin", "refs/tags/"+tag)
 	refs, err := c.git("ls-remote", "--tags", "origin")
 	if got := remoteTags(refs)[tag]; err != nil || got != sha {
-		_, _ = c.git("tag", "-d", tag)
+		if created {
+			_, _ = c.git("tag", "-d", tag)
+		}
 		return fmt.Errorf("%s isn't on origin after the push (%w)", tag, pushErr)
 	}
 	c.ok("pushed %s on %.9s", tag, sha)

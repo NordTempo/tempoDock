@@ -162,8 +162,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # A re-run of a job that failed after this step finds the release
-          # made: releases are immutable, so it stays as it is.
-          if gh release view "$GITHUB_REF_NAME" --json tagName > /dev/null 2>&1; then
+          # made: releases are immutable, so it stays as it is and the steps
+          # after this one run again. Not for a draft (a failed upload, to
+          # delete first), nor for a release older than the latest, whose
+          # later steps would move the tap, the demo's latest and the
+          # action back.
+          if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2> /dev/null)"; then
+            if [[ "$draft" == true ]]; then
+              echo "::error::$GITHUB_REF_NAME is a draft left by a failed upload: delete it (gh release delete $GITHUB_REF_NAME) and re-run"
+              exit 1
+            fi
+            latest="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName')"
+            if [[ "$GITHUB_REF_NAME" != *-* && "$latest" != "$GITHUB_REF_NAME" ]]; then
+              echo "::error::$GITHUB_REF_NAME is published and $latest is newer: its later steps would roll the tap, the demo and the action back"
+              exit 1
+            fi
             echo "::notice::$GITHUB_REF_NAME is published already"
             exit 0
           fi
