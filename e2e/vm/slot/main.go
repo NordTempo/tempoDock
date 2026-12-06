@@ -85,21 +85,28 @@ func (h host) lockFile(name string) string { return filepath.Join(h.tmp, "e2e-sl
 
 var errBusy = errors.New("busy")
 
+// slotLock is a slot's lock, held: flock(2) on its open file. The
+// scripts run under it inherit the file, so the lock is held until the
+// last process with it open (a docker command up.sh started, say) is gone.
+type slotLock struct{ f *os.File }
+
+func (l slotLock) release() { _ = l.f.Close() }
+
 // lock takes the slot's lock without waiting: errBusy when another
-// process holds it. The lock is flock(2), so it goes with the process.
-func (h host) lock(name string) (release func(), err error) {
+// process holds it.
+func (h host) lock(name string) (slotLock, error) {
 	f, err := os.OpenFile(h.lockFile(name), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o666)
 	if err != nil {
-		return nil, err
+		return slotLock{}, err
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, errBusy
+			return slotLock{}, errBusy
 		}
-		return nil, err
+		return slotLock{}, err
 	}
-	return func() { _ = f.Close() }, nil
+	return slotLock{f}, nil
 }
 
 // claim is who brought a slot up: a checkout's directory. live is false
@@ -209,62 +216,62 @@ func (h host) mayTouch(s slot, me string, force bool) error {
 // take locks the slot to bring up for me and claims it: NAME, the slot
 // me has, or the first free slot marked "any". The caller releases the
 // lock once up.sh is done.
-func (h host) take(slots []slot, me, name string, force bool) (slot, func(), error) {
+func (h host) take(slots []slot, me, name string, force bool) (slot, slotLock, error) {
 	if name == "" {
 		s, err := h.find(slots, me, "")
 		switch {
 		case err == nil:
 			name = s.name
 		case !errors.Is(err, errNoSlot):
-			return slot{}, nil, err
+			return slot{}, slotLock{}, err
 		}
 	}
 	if name != "" {
 		s, err := h.find(slots, me, name)
 		if err != nil {
-			return slot{}, nil, err
+			return slot{}, slotLock{}, err
 		}
-		release, err := h.lock(s.name)
+		lk, err := h.lock(s.name)
 		if errors.Is(err, errBusy) {
-			return slot{}, nil, fmt.Errorf("slot %s is busy: another e2e/slot is bringing it up or down", s.name)
+			return slot{}, slotLock{}, fmt.Errorf("slot %s is busy: another e2e/slot is bringing it up or down", s.name)
 		} else if err != nil {
-			return slot{}, nil, err
+			return slot{}, slotLock{}, err
 		}
 		if err := h.mayTouch(s, me, force); err != nil {
-			release()
-			return slot{}, nil, err
+			lk.release()
+			return slot{}, slotLock{}, err
 		}
 		if err := h.writeClaim(s.name, me); err != nil {
-			release()
-			return slot{}, nil, err
+			lk.release()
+			return slot{}, slotLock{}, err
 		}
-		return s, release, nil
+		return s, lk, nil
 	}
 	for _, s := range slots {
 		if !s.any {
 			continue
 		}
-		release, err := h.lock(s.name)
+		lk, err := h.lock(s.name)
 		if err != nil {
 			continue
 		}
 		c, claimed := h.claim(s.name)
 		up, err := h.isUp(s.name)
 		if err != nil {
-			release()
-			return slot{}, nil, err
+			lk.release()
+			return slot{}, slotLock{}, err
 		}
 		if (claimed && c.live) || up {
-			release()
+			lk.release()
 			continue
 		}
 		if err := h.writeClaim(s.name, me); err != nil {
-			release()
-			return slot{}, nil, err
+			lk.release()
+			return slot{}, slotLock{}, err
 		}
-		return s, release, nil
+		return s, lk, nil
 	}
-	return slot{}, nil, errors.New("no free slot: every slot marked \"any\" in e2e/README.md is up or claimed (e2e/slot list)")
+	return slot{}, slotLock{}, errors.New("no free slot: every slot marked \"any\" in e2e/README.md is up or claimed (e2e/slot list)")
 }
 
 // dockURL reads DOCK_URL from a slot's env file.
@@ -330,13 +337,13 @@ func run(args []string) error {
 
 	switch cmd {
 	case "up":
-		s, release, err := h.take(slots, me, name, force)
+		s, lk, err := h.take(slots, me, name, force)
 		if err != nil {
 			return err
 		}
-		defer release()
+		defer lk.release()
 		fmt.Printf("==> slot %s (%s)\n", s.name, s.subnet)
-		if err := script(me, "e2e/vm/up.sh", s, strconv.Itoa(nodes)); err != nil {
+		if err := script(me, "e2e/vm/up.sh", s, lk, strconv.Itoa(nodes)); err != nil {
 			return fmt.Errorf("e2e/vm/up.sh for slot %s: %w; the slot stays claimed (e2e/slot down %s)", s.name, err, s.name)
 		}
 		return printEnv(h, s)
@@ -351,17 +358,17 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		release, err := h.lock(s.name)
+		lk, err := h.lock(s.name)
 		if errors.Is(err, errBusy) {
 			return fmt.Errorf("slot %s is busy: another e2e/slot is bringing it up or down", s.name)
 		} else if err != nil {
 			return err
 		}
-		defer release()
+		defer lk.release()
 		if err := h.mayTouch(s, me, force); err != nil {
 			return err
 		}
-		if err := script(me, "e2e/vm/down.sh", s); err != nil {
+		if err := script(me, "e2e/vm/down.sh", s, lk); err != nil {
 			return err
 		}
 		// down.sh goes on past a failed docker rm.
@@ -377,14 +384,17 @@ func run(args []string) error {
 	return fmt.Errorf("no command %s: up, env, down or list", cmd)
 }
 
-// script runs one of e2e/vm's scripts for slot s, on this terminal. The
-// slot's lock is this process's, so the script mustn't outlive it: a
-// signal to this process goes to the script, which this process waits
-// for, and the script is stopped if this process dies (stopWithParent).
-func script(root, path string, s slot, args ...string) error {
+// script runs one of e2e/vm's scripts for slot s, on this terminal,
+// under the slot's lock lk. The script and what it starts inherit the
+// lock, so it is held until the last of them is gone, whatever happens to
+// this process. A signal to this process goes to the script, which this
+// process waits for; if this process dies the script is stopped
+// (stopWithParent).
+func script(root, path string, s slot, lk slotLock, args ...string) error {
 	cmd := exec.Command(filepath.Join(root, path), args...)
 	cmd.Env = append(os.Environ(), "E2E_SLOT="+s.name, "E2E_SUBNET="+s.subnet)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd.ExtraFiles = []*os.File{lk.f}
 	// The parent-death signal follows the thread that started the script.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -453,8 +463,8 @@ func list(h host, slots []slot) error {
 		} else if up {
 			state = "up"
 		}
-		if release, err := h.lock(s.name); err == nil {
-			release()
+		if lk, err := h.lock(s.name); err == nil {
+			lk.release()
 		} else {
 			state = "busy"
 		}

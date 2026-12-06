@@ -6,8 +6,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // TestREADMEIsTheSlotTable: e2e/README.md's table parses, and the slot
@@ -75,11 +78,11 @@ func TestUpPicksTheFirstFreeSlot(t *testing.T) {
 	if err := h.writeClaim("s2", other); err != nil {
 		t.Fatal(err)
 	}
-	s, release, err := h.take(table, me, "", false)
+	s, lk, err := h.take(table, me, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	release()
+	lk.release()
 	if s.name != "s3" {
 		t.Errorf("picked %s, want s3", s.name)
 	}
@@ -87,10 +90,10 @@ func TestUpPicksTheFirstFreeSlot(t *testing.T) {
 		t.Errorf("s3's claim: %+v %t", c, ok)
 	}
 	// Again from the same checkout: its own slot, not another.
-	if s, release, err = h.take(table, me, "", false); err != nil || s.name != "s3" {
+	if s, lk, err = h.take(table, me, "", false); err != nil || s.name != "s3" {
 		t.Fatalf("second up: %s %v", s.name, err)
 	}
-	release()
+	lk.release()
 	// From a third checkout: none left, the nightly slot never picked.
 	if _, _, err := h.take(table, t.TempDir(), "", false); err == nil {
 		t.Error("a slot picked with every free slot taken")
@@ -103,11 +106,11 @@ func TestUpTakesTheSlotOfARemovedCheckout(t *testing.T) {
 	if err := h.writeClaim("s1", gone); err != nil {
 		t.Fatal(err)
 	}
-	s, release, err := h.take(table, me, "", false)
+	s, lk, err := h.take(table, me, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	release()
+	lk.release()
 	if s.name != "s1" {
 		t.Errorf("picked %s, want s1 (its owner is gone)", s.name)
 	}
@@ -126,11 +129,11 @@ func TestANamedSlotIsRefusedUnlessForced(t *testing.T) {
 			t.Errorf("down of %s allowed without --force", name)
 		}
 	}
-	_, release, err := h.take(table, me, "s1", true)
+	_, lk, err := h.take(table, me, "s1", true)
 	if err != nil {
 		t.Fatalf("--force: %v", err)
 	}
-	release()
+	lk.release()
 	if c, _ := h.claim("s1"); c.owner != me {
 		t.Errorf("s1 belongs to %s after --force, want %s", c.owner, me)
 	}
@@ -143,11 +146,11 @@ func TestANamedSlotIsRefusedUnlessForced(t *testing.T) {
 // other works on it, --force or not, and up picks past it.
 func TestTheLockKeepsOthersOff(t *testing.T) {
 	h, me, _ := testHost(t)
-	release, err := h.lock("s1")
+	lk, err := h.lock("s1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer release()
+	defer lk.release()
 	if _, err := h.lock("s1"); !errors.Is(err, errBusy) {
 		t.Errorf("second lock: %v, want busy", err)
 	}
@@ -158,15 +161,15 @@ func TestTheLockKeepsOthersOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r2()
+	r2.release()
 	if s.name != "s2" {
 		t.Errorf("picked %s past the locked s1, want s2", s.name)
 	}
-	release()
+	lk.release()
 	if r3, err := h.lock("s1"); err != nil {
 		t.Errorf("lock after release: %v", err)
 	} else {
-		r3()
+		r3.release()
 	}
 }
 
@@ -195,18 +198,18 @@ func TestNightlySlotsNeedForce(t *testing.T) {
 		t.Error("nightly.sh's slot taken without --force")
 	}
 	// Not even once this checkout claimed it with --force.
-	_, release, err := h.take(table, me, "nightly", true)
+	_, lk, err := h.take(table, me, "nightly", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	release()
+	lk.release()
 	if err := h.mayTouch(table[3], me, false); err == nil {
 		t.Error("nightly.sh's slot touched again without --force")
 	}
-	if _, release, err := h.take(table, me, "rw", false); err != nil {
+	if _, lk, err := h.take(table, me, "rw", false); err != nil {
 		t.Errorf("a named slot that isn't nightly's: %v", err)
 	} else {
-		release()
+		lk.release()
 	}
 }
 
@@ -249,5 +252,38 @@ func TestClaimRefusesALinkedSlotDirectory(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(target); string(b) != "keep" {
 		t.Errorf("the link's target was written: %q", b)
+	}
+}
+
+// The scripts inherit the slot's lock: what they start keeps it held
+// after this process lets go, until the last of it exits.
+func TestScriptsHoldTheLock(t *testing.T) {
+	h, _, _ := testHost(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "s.sh"), []byte("#!/bin/sh\nsleep 30 &\necho $! > \"$1\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lk, err := h.lock("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pidFile := filepath.Join(dir, "pid")
+	if err := script(dir, "s.sh", table[0], lk, pidFile); err != nil {
+		t.Fatal(err)
+	}
+	lk.release()
+	b, _ := os.ReadFile(pidFile)
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	if _, err := h.lock("s1"); !errors.Is(err, errBusy) {
+		t.Errorf("lock with the script's child running: %v, want busy", err)
+	}
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if lk, err := h.lock("s1"); err == nil {
+			lk.release()
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatalf("lock still held after the child died: %v", err)
+		}
 	}
 }
