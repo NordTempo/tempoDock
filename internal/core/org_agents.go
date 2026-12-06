@@ -16,8 +16,6 @@ import (
 // limit's place, so it does exactly what it did; admins then add or end
 // grants and put it in groups.
 
-// grantToken gives a token its scope's roles at its limit's place, in
-// q's transaction, and marks it granted.
 func grantToken(ctx context.Context, q *store.Queries, t store.Token) error {
 	if t.OrgID == nil {
 		return nil
@@ -33,8 +31,6 @@ func grantToken(ctx context.Context, q *store.Queries, t store.Token) error {
 	return q.SetTokenGranted(ctx, t.ID)
 }
 
-// grantTokens turns the scope and limit of org tokens from before org
-// agents into grants, once, at start.
 func (c *Core) grantTokens(ctx context.Context) error {
 	tokens, err := c.store.ListTokensToGrant(ctx)
 	if err != nil {
@@ -48,17 +44,6 @@ func (c *Core) grantTokens(ctx context.Context) error {
 	return nil
 }
 
-// loadTokenAccess works out what an org token holds: its scope's roles at
-// its limit until an admin changes its grants or groups (own_grants), then
-// what it holds (one query); capped by the org's agent rules unless it
-// bypasses them (orgRules, kept in memory); and makes it
-// its access while grants decide; in shadow mode the shadow answers from
-// it, and its data access follows it (dataHeld). Its Scope, for what still
-// speaks in scopes (whose requests it lists), stays the token's own until
-// its grants are its own:
-// then, while grants decide, it is what they amount to at its limit's
-// place (ownScope), so narrowing a token narrows that too. reach is the
-// environment kinds its limit covers (an environment's own).
 func (c *Core) loadTokenAccess(ctx context.Context, a Actor, t store.Token, reach uint8) (Actor, error) {
 	var entries []grantEntry
 	if t.OwnGrants {
@@ -76,12 +61,11 @@ func (c *Core) loadTokenAccess(ctx context.Context, a Actor, t store.Token, reac
 			a.Scope = ownScope(entries, a.ProjectID, a.EnvironmentID, reach)
 		}
 	} else {
-		// Its grants are still its scope's at its limit (grantToken):
-		// the same, without reading them.
+
 		entries = []grantEntry{{project: a.ProjectID, env: a.EnvironmentID, kinds: uint8(allKinds), perms: scopePerms(apitypes.Scope(t.Scope))}}
 	}
 	if !t.RulesBypass {
-		// The org's agent rules cap it.
+
 		rules, err := c.orgRules(ctx, a.OrgID)
 		if err != nil {
 			return a, err
@@ -100,11 +84,6 @@ func (c *Core) loadTokenAccess(ctx context.Context, a Actor, t store.Token, reac
 	return a, nil
 }
 
-// ownScope is the scope a token's own grants amount to at its limit's
-// place (project 0 the org, env 0 a project; kinds as covers takes them):
-// the highest whose seeded roles they hold there, read when neither. The
-// Data panel's permissions don't count, as for a person's summary
-// (loadAccess).
 func ownScope(grants []grantEntry, project, env int64, kinds uint8) apitypes.Scope {
 	for _, s := range []apitypes.Scope{apitypes.ScopeAdmin, apitypes.ScopeDeploy} {
 		if entriesCover(grants, scopePerms(s)&^dataPerms, project, env, kinds) {
@@ -114,8 +93,6 @@ func ownScope(grants []grantEntry, project, env int64, kinds uint8) apitypes.Sco
 	return apitypes.ScopeRead
 }
 
-// agentToken loads one of the org's tokens by name or ID, for an admin
-// managing it.
 func (c *Core) agentToken(ctx context.Context, a Actor, ref string) (store.Token, error) {
 	if err := a.requireUnlimited(apitypes.ScopeAdmin, "managing tokens"); err != nil {
 		return store.Token{}, err
@@ -212,7 +189,7 @@ func (c *Core) SetGroupAgent(ctx context.Context, a Actor, groupRef, tokenRef st
 		return apitypes.Group{}, err
 	}
 	if in {
-		// Nobody gives more than they hold (gives.go).
+
 		if err := c.mayGiveGroup(ctx, a, g); err != nil {
 			return apitypes.Group{}, err
 		}

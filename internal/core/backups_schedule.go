@@ -11,11 +11,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// backupRetry is when the scheduler tries again after its own query
-// failed (the database was busy or locked).
 const backupRetry = 10 * time.Minute
 
-// scheduleOf is a service's effective schedule and its next backup.
 func (c *Core) scheduleOf(ctx context.Context, ss svcScope, set store.BackupSetting) (apitypes.BackupSchedule, error) {
 	out := apitypes.BackupSchedule{Enabled: true, Hour: int(set.Hour), DefaultHour: true}
 	sch, err := c.store.GetBackupSchedule(ctx, ss.svc.ID)
@@ -43,8 +40,7 @@ func (c *Core) scheduleOf(ctx context.Context, ss svcScope, set store.BackupSett
 		}
 	}
 	n := now()
-	// In the control plane's zone, like the hour, so a client prints both
-	// in one zone.
+
 	next := later(backup.NextDue(out.Hour, since, n, time.Local), n).In(time.Local)
 	out.NextAt = &next
 	return out, nil
@@ -57,9 +53,7 @@ func (c *Core) UpdateBackupSchedule(ctx context.Context, a Actor, ref ServiceRef
 	if err := a.requirePlatform(BackupsManage, "changing a backup schedule"); err != nil {
 		return apitypes.ServiceBackups{}, err
 	}
-	// A platform action on an org's service: loaded in the actor's org
-	// without an org scope (a platform credential has none), and the
-	// environment's lock still applies.
+
 	ss, err := c.loadService(ctx, a.OrgID, ref)
 	if err != nil {
 		return apitypes.ServiceBackups{}, err
@@ -118,8 +112,7 @@ func (c *Core) UpdateBackupSchedule(ctx context.Context, a Actor, ref ServiceRef
 // daemon left running (finishCutRestores).
 func (c *Core) scheduleBackups() {
 	defer c.wg.Done()
-	// Once, before the first pass: Start runs this after the alerts and
-	// the routes are up, which archiving a restore's target needs.
+
 	_, _ = caught(c.log, "archiving the targets of restores a restart cut short", func() (struct{}, error) {
 		c.finishCutRestores(c.ctx)
 		return struct{}{}, nil
@@ -127,7 +120,7 @@ func (c *Core) scheduleBackups() {
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
 	for {
-		// A panic in a pass is that pass's error: the next comes after backupRetry.
+
 		next, err := caught(c.log, "a pass of the backup scheduler", func() (time.Time, error) { return c.backupPass(c.ctx) })
 		if c.ctx.Err() != nil {
 			return
@@ -178,7 +171,6 @@ func (c *Core) backupPass(ctx context.Context) (time.Time, error) {
 	return sooner(next, checks), err
 }
 
-// sooner returns the earlier of two due times, where zero is "none".
 func sooner(a, b time.Time) time.Time {
 	if a.IsZero() || (!b.IsZero() && b.Before(a)) {
 		return b
@@ -186,10 +178,6 @@ func sooner(a, b time.Time) time.Time {
 	return a
 }
 
-// serviceBackupPass runs every scheduled service backup that is due
-// (sequentially, so a small server never runs two dumps at once) and
-// returns when the next one is due (zero: none scheduled). A backup that
-// couldn't even start is tried once per pass, so the pass always ends.
 func (c *Core) serviceBackupPass(ctx context.Context) (time.Time, error) {
 	tried := map[int64]bool{}
 	for ctx.Err() == nil {
@@ -209,9 +197,6 @@ func (c *Core) serviceBackupPass(ctx context.Context) (time.Time, error) {
 	return time.Time{}, nil
 }
 
-// dueBackups lists the services whose scheduled backup is due now and
-// can run (server online, nothing running for them), and the earliest
-// later due time. Three queries, however many services.
 func (c *Core) dueBackups(ctx context.Context) (due []int64, next time.Time, err error) {
 	cands, err := c.store.ListBackupCandidates(ctx)
 	if err != nil || len(cands) == 0 {
@@ -245,8 +230,7 @@ func (c *Core) dueBackups(ctx context.Context) (due []int64, next time.Time, err
 			}
 			continue
 		}
-		// Due now. Offline servers wait for their reconnect kick, running
-		// ones for the kick their backup's end sends.
+
 		if c.online(cand.ServerID) && !c.serviceBusy(cand.ID) {
 			due = append(due, cand.ID)
 		}
@@ -254,7 +238,6 @@ func (c *Core) dueBackups(ctx context.Context) (due []int64, next time.Time, err
 	return due, next, nil
 }
 
-// later returns the later of two times.
 func later(a, b time.Time) time.Time {
 	if b.After(a) {
 		return b
@@ -262,17 +245,13 @@ func later(a, b time.Time) time.Time {
 	return a
 }
 
-// serviceBusy reports whether a backup or restore of a service is running.
 func (c *Core) serviceBusy(serviceID int64) bool {
 	c.backups.mu.Lock()
 	defer c.backups.mu.Unlock()
-	// A move holds every backup back; its end kicks the scheduler.
+
 	return c.backups.running[serviceID] || c.backups.moving()
 }
 
-// scheduledBackup records and runs one scheduled backup. A failure to
-// even start it (the service went away) is recorded as a failed attempt,
-// so the scheduler doesn't retry it until tomorrow.
 func (c *Core) scheduledBackup(ctx context.Context, serviceID int64) {
 	ss, err := c.scopeOf(ctx, serviceID)
 	if err != nil {

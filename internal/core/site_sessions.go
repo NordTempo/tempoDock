@@ -31,8 +31,7 @@ func (c *Core) SiteSessions(ctx context.Context, a Actor, project, name string, 
 			return apitypes.SiteSessions{}, invalid("%q isn't a session flag; use long, bounced, goal, replay, slow or error", f)
 		}
 	}
-	// Which sessions have a replay is the replay list's to tell: the
-	// replay flag and IDs follow its permission.
+
 	replayErr := a.checkEnvAccess(apitypes.ScopeRead, "reading a site's replays", s.project, s.env)
 	if replayErr != nil && slices.Contains(flags, analytics.FlagReplay) {
 		return apitypes.SiteSessions{}, replayErr
@@ -69,7 +68,6 @@ func (c *Core) SiteSessions(ctx context.Context, a Actor, project, name string, 
 	return out, nil
 }
 
-// goalSpecs are a site's goals as the store matches them.
 func goalSpecs(goals []store.SiteGoal) []analytics.GoalSpec {
 	out := make([]analytics.GoalSpec, len(goals))
 	for i, g := range goals {
@@ -129,7 +127,6 @@ func (c *Core) SiteSession(ctx context.Context, a Actor, project, name, id strin
 	return out, nil
 }
 
-// sessionKinds name the event kinds a session shows.
 var sessionKinds = map[analytics.Kind]string{analytics.KindPageview: "pageview", analytics.KindEvent: "event",
 	analytics.KindOutbound: "outbound", analytics.KindError: "error"}
 

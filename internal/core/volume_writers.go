@@ -43,10 +43,7 @@ func newVolumeWriters() volumeWriters {
 // r, or says what writes them now. unlockVolumes ends it. The caller
 // holds the service's claim, so no move begins while the restore runs.
 func (c *Core) lockForRestore(ctx context.Context, ss svcScope, r volumeRestore) error {
-	// A move hands its claims back while it waits for a server, and a
-	// restore that waited for the claim gets it then: the move's rollback
-	// would start the service during the copy. A restore into a new
-	// service is refused before it makes one (claimWhere).
+
 	if err := c.notMoving(ctx, ss.envScope, "restore"); err != nil {
 		return err
 	}

@@ -21,18 +21,12 @@ import (
 // service.exec when it opens, keeps nothing of what was typed or shown,
 // and ends with its caller's access.
 
-// actionShell is the check of every exec session.
 const actionShell = "opening a shell"
 
-// maxExecSeconds bounds one session.
 const maxExecSeconds = apitypes.MaxRunTimeoutSeconds
 
-// windowWait is how long shellWindow waits for an open window to
-// close. A variable so a test can check again sooner than an hour.
 var windowWait = time.Until
 
-// defaultShell is what a session runs without a command: bash where the
-// image has it, sh otherwise.
 var defaultShell = []string{"/bin/sh", "-c", "command -v bash >/dev/null 2>&1 && exec bash; exec sh"}
 
 // Exec is a session checked and audited, ready to run once: Wait runs it.
@@ -44,8 +38,7 @@ type Exec struct {
 	rel   store.Release
 	cmd   []string
 	once  sync.Once
-	// release gives back what the session holds (its stream place, the
-	// environment kept awake).
+
 	release func()
 }
 
@@ -67,8 +60,7 @@ func (c *Core) OpenExec(ctx context.Context, a Actor, ref ServiceRef, cmd []stri
 	if ss.svc.ArchivedAt != nil {
 		return nil, invalid("service %s is archived; restore it to open a shell in it", ss.svc.Name)
 	}
-	// A request to use the environment: an asleep one wakes, and stays
-	// awake while the session lasts.
+
 	c.wakeFor(ctx, ss.envScope, a.Name)
 	rel, err := c.execRelease(ctx, ss)
 	if err != nil {
@@ -89,8 +81,6 @@ func (c *Core) OpenExec(ctx context.Context, a Actor, ref ServiceRef, cmd []stri
 	return e, nil
 }
 
-// execRelease is the release whose container a session in ss runs in:
-// the active one, with a container.
 func (c *Core) execRelease(ctx context.Context, ss svcScope) (store.Release, error) {
 	rel, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 	if store.IsNotFound(err) || err == nil && rel.ContainerID == "" {
@@ -99,8 +89,6 @@ func (c *Core) execRelease(ctx context.Context, ss svcScope) (store.Release, err
 	return rel, err
 }
 
-// checkExecCommand checks a command's arguments: UTF-8 without NUL bytes,
-// at most MaxCommandBytes in all.
 func checkExecCommand(cmd []string) error {
 	n := 0
 	for _, arg := range cmd {
@@ -118,8 +106,6 @@ func checkExecCommand(cmd []string) error {
 	return nil
 }
 
-// execLine is cmd as one line for the audit: the default shell as
-// "shell", otherwise the arguments joined.
 func execLine(cmd []string) string {
 	if len(cmd) == len(defaultShell) && strings.Join(cmd, "\x00") == strings.Join(defaultShell, "\x00") {
 		return "shell"
@@ -127,7 +113,6 @@ func execLine(cmd []string) string {
 	return strings.Join(cmd, " ")
 }
 
-// shortID is a container ID as Docker shows it, 12 characters.
 func shortID(id string) string { return id[:min(len(id), 12)] }
 
 // Release is the ID of the release whose container the session opens in.
@@ -153,14 +138,10 @@ func (e *Exec) Wait(ctx context.Context, stream *node.JobStream) apitypes.ExecEn
 func (e *Exec) wait(ctx context.Context, stream *node.JobStream) apitypes.ExecEnd {
 	c, ss := e.c, e.ss
 	end := apitypes.ExecEnd{Container: shortID(e.rel.ContainerID), Release: e.rel.Number}
-	// It ends when the actor's access does, and when the environment is
-	// locked against them meanwhile: the check reads its lock as it is now,
-	// and follows its open window, if any, with a timer (shellWindow).
+
 	win := c.newShellWindow(ctx, e.actor, ss.env.ID)
 	defer win.stop()
-	// One check at a time reads the environment and follows it, so the
-	// timer is always the newest read's: checks overlap (the start, a lock
-	// change, the timer's own).
+
 	var reading sync.Mutex
 	check := func(ctx context.Context, now Actor) error {
 		if err := now.requireScope(apitypes.ScopeAdmin, actionShell); err != nil {
@@ -180,16 +161,12 @@ func (e *Exec) wait(ctx context.Context, stream *node.JobStream) apitypes.ExecEn
 	win.check = check
 	ctx, unwatch := c.watched(win.ctx, e.actor, ss.env.ID, check)
 	defer unwatch()
-	// Once the watch is in place, with the actor read again: a lock
-	// written or a token revoked since OpenExec reached no watch. This
-	// check also starts the window's timer.
+
 	cur, err := e.actor, error(nil)
-	if cur.UserID != 0 || cur.TokenID != 0 { // the system's access doesn't end
+	if cur.UserID != 0 || cur.TokenID != 0 {
 		cur, err = c.actorNow(ctx, e.actor)
 	}
-	// A shell opened from a browser session (an exec ticket) needs that
-	// session still signed in (a password reset or a sign-out deletes it)
-	// and ends when it expires.
+
 	var sessionEnds time.Time
 	if err == nil && e.actor.SessionID != 0 {
 		var serr error
@@ -202,8 +179,7 @@ func (e *Exec) wait(ctx context.Context, stream *node.JobStream) apitypes.ExecEn
 	} else {
 		err = check(ctx, cur)
 	}
-	// A deploy since OpenExec made another release active: its container
-	// is the one that serves, and the old one is on its way out.
+
 	if err == nil {
 		if rel, rerr := c.execRelease(ctx, ss); rerr != nil {
 			err = rerr
@@ -215,9 +191,7 @@ func (e *Exec) wait(ctx context.Context, stream *node.JobStream) apitypes.ExecEn
 		end.Code, end.Error = CodeOf(err), err.Error()
 		return end
 	}
-	// At most maxExecSeconds, and no longer than its token lasts: nothing
-	// writes when a token expires, so no access change ends the session.
-	// A failed read is doubt, which refuses, as actorNow's does.
+
 	deadline, expires := now().Add(maxExecSeconds*time.Second), false
 	if e.actor.TokenID != 0 {
 		row, err := c.store.GetTokenByIDWithOwner(ctx, e.actor.TokenID)
@@ -238,9 +212,7 @@ func (e *Exec) wait(ctx context.Context, stream *node.JobStream) apitypes.ExecEn
 	stop := context.AfterFunc(c.ctx, cancel)
 	defer stop()
 	if stream.Cut != nil {
-		// Ended early: a write to a caller who stopped reading would hold
-		// the session (on a remote server nothing else frees it). Stopped
-		// before cancel runs, so a session that ended on its own isn't cut.
+
 		defer context.AfterFunc(sctx, stream.Cut)()
 	}
 
@@ -295,7 +267,7 @@ type shellWindow struct {
 	envID  int64
 	ctx    context.Context
 	cancel context.CancelCauseFunc
-	// check is the session's; set before the first follow.
+
 	check func(context.Context, Actor) error
 	mu    sync.Mutex
 	timer *time.Timer
@@ -307,7 +279,6 @@ func (c *Core) newShellWindow(ctx context.Context, a Actor, envID int64) *shellW
 	return w
 }
 
-// follow arms the timer for env's open window, or stops it without one.
 func (w *shellWindow) follow(env store.Environment) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -319,16 +290,13 @@ func (w *shellWindow) follow(env store.Environment) {
 		return
 	}
 	w.timer = w.c.afterCaught(windowWait(*env.OpenUntil), "checking a shell when its environment's open window closes", func() {
-		// The check reads the environment and follows it (a window
-		// extended meanwhile arms the timer again); a refusal or a
-		// failed read ends the session.
+
 		if err := w.check(w.ctx, w.a); err != nil {
 			w.cancel(ErrAccessChanged)
 		}
 	})
 }
 
-// stop ends the timer with the session.
 func (w *shellWindow) stop() {
 	w.mu.Lock()
 	if w.timer != nil {

@@ -18,9 +18,6 @@ import (
 // base's are never mounted. preview_data.go runs it, with the other
 // kinds of data; without a snapshot the service starts empty.
 
-// previewSeeds checks the services previews seed from snapshots: each a
-// live service of the base with a volume. Returns the JSON list stored in
-// preview_settings.seed_from_snapshot, sorted and without duplicates.
 func (c *Core) previewSeeds(ctx context.Context, base envScope, names []string) (string, []string, error) {
 	out := make([]string, 0, len(names))
 	if len(names) > 0 {
@@ -50,10 +47,6 @@ func (c *Core) previewSeeds(ctx context.Context, base envScope, names []string) 
 	return string(list), out, err
 }
 
-// seedLiterals says which base variables a preview copies for its seeded
-// services: a template database's generated literals (user, password,
-// database), which the copied data files only open with. Used by
-// createPreview's clone rules next to copy_variables.
 func seedLiterals(svcs []store.Service, seeds []string) func(apitypes.VariableRef) bool {
 	keys := map[apitypes.VariableRef]bool{}
 	for _, s := range svcs {
@@ -70,8 +63,6 @@ func seedLiterals(svcs []store.Service, seeds []string) func(apitypes.VariableRe
 	return func(v apitypes.VariableRef) bool { return keys[v] }
 }
 
-// snapshotSeeds are the services a new preview fills from their newest
-// snapshot: none of a fork's pull request without data_forks.
 func snapshotSeeds(setup previewSetup, fork bool) []string {
 	var out []string
 	for name, set := range setup.data {
@@ -82,10 +73,6 @@ func snapshotSeeds(setup previewSetup, fork bool) []string {
 	return out
 }
 
-// fillPreviewSeed copies from's newest ready snapshot on dst's server into
-// the volumes of from's clone in dst, which nothing runs on yet. The base
-// service is claimed meanwhile, so the snapshot can't be deleted or
-// pruned under the copy.
 func (c *Core) fillPreviewSeed(ctx context.Context, from svcScope, dst envScope) (string, error) {
 	snap, err := c.store.GetLatestReadySnapshot(ctx, store.GetLatestReadySnapshotParams{ServiceID: from.svc.ID, ServerID: dst.env.ServerID})
 	if store.IsNotFound(err) {
@@ -99,7 +86,7 @@ func (c *Core) fillPreviewSeed(ctx context.Context, from svcScope, dst envScope)
 		return "", err
 	}
 	to := svcScope{dst, svc}
-	// The clone's volumes are staged until its first deploy applies them.
+
 	vols, err := c.store.ListVolumes(ctx, svc.ID)
 	if err != nil {
 		return "", err
@@ -112,13 +99,12 @@ func (c *Core) fillPreviewSeed(ctx context.Context, from svcScope, dst envScope)
 	if err != nil {
 		return "", err
 	}
-	// A backup of the base may hold it a while, e.g. the one a new
-	// stateful service's first release starts.
+
 	if !c.claimWithin(ctx, from.svc.ID, snapshotBeforeWait) {
 		return "", conflict("a backup, snapshot or restore of %s ran past %s; the next preview is seeded", from, snapshotBeforeWait)
 	}
 	defer c.releaseService(from.svc.ID)
-	// Nothing deploys the clone while its volumes fill (volume_writers.go).
+
 	if err := c.lockForRestore(ctx, to, volumeRestore{what: fmt.Sprintf("the seed from snapshot %d", snap.ID), watch: "`dock env previews`"}); err != nil {
 		return "", err
 	}

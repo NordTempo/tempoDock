@@ -23,12 +23,10 @@ func (c *Core) syncRepoJobs(ctx context.Context, ss svcScope, cfg releaseConfig)
 		c.log.Error("apply dock.toml jobs", "service", ss.String(), "err", err)
 	}
 	if changed {
-		c.kickJobs() // a deploy that left the jobs as they were wakes nothing
+		c.kickJobs()
 	}
 }
 
-// applyRepoJobs makes the service's file jobs want and reports whether
-// any changed.
 func (c *Core) applyRepoJobs(ctx context.Context, ss svcScope, want []repoJob) (bool, error) {
 	have, err := c.store.ListServiceJobs(ctx, ss.svc.ID)
 	if err != nil {
@@ -45,8 +43,7 @@ func (c *Core) applyRepoJobs(ctx context.Context, ss svcScope, want []repoJob) (
 		inFile[j.Name] = true
 		req := apitypes.SetJobRequest{Schedule: j.Schedule, Timezone: j.Timezone, Command: j.Command, TimeoutSeconds: j.TimeoutSeconds, Overlap: apitypes.JobOverlap(j.Overlap), Concurrency: j.Concurrency}
 		if err := checkJob(j.Name, &req); err != nil {
-			// dock.toml was checked when it was read; a timezone the host
-			// lost since.
+
 			c.log.Warn("dock.toml job skipped", "service", ss.String(), "job", j.Name, "err", err)
 			continue
 		}
@@ -54,7 +51,7 @@ func (c *Core) applyRepoJobs(ctx context.Context, ss svcScope, want []repoJob) (
 		enabled := !ok || cur.Enabled
 		if ok && apitypes.JobSource(cur.Source) == apitypes.JobFromRepo && cur.Schedule == req.Schedule && cur.Timezone == req.Timezone &&
 			cur.Command == req.Command && int(cur.TimeoutSeconds) == req.TimeoutSeconds && cur.Overlap == string(req.Overlap) && int(cur.Concurrency) == req.Concurrency {
-			continue // unchanged: its due times go on from where they were
+			continue
 		}
 		row, err := c.store.UpsertServiceJob(ctx, store.UpsertServiceJobParams{
 			ServiceID: ss.svc.ID, Name: j.Name, Schedule: req.Schedule, Timezone: req.Timezone, Command: req.Command,

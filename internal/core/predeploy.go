@@ -12,16 +12,11 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// defaultPreDeployTimeout bounds a pre-deploy command whose service (and
-// dock.toml) sets no timeout; maxPreDeployTimeout is the most either may
-// set.
 const (
 	defaultPreDeployTimeout = 10 * time.Minute
 	maxPreDeployTimeout     = time.Hour
 )
 
-// preDeployTailLines is how many of a failed command's last output lines
-// go into the release's events; the build log has all of it.
 const preDeployTailLines = 10
 
 // runsPreDeploy reports whether a release from src runs the service's
@@ -32,14 +27,6 @@ func runsPreDeploy(src apitypes.ReleaseSource) bool {
 	return src != apitypes.SourceRollback && src != apitypes.SourceRestart
 }
 
-// preDeploy runs the release's pre-deploy command as a one-off job on the
-// release's server: the new image, its resolved variables and resources,
-// the environment's private network (so it reaches the database), no
-// volumes. It runs before anything is started or stopped, so a failure
-// leaves the previous release serving. With pre_deploy_snapshot on, the
-// environment's stateful services are snapshotted first. The output goes
-// to the build log; a failed snapshot, a non-zero exit, a timeout or a
-// job that can't run fails the release.
 func (d *deployment) preDeploy(ctx context.Context) error {
 	cmd := d.cfg.PreDeploy
 	if cmd == "" || !runsPreDeploy(apitypes.ReleaseSource(d.rel.Source)) {
@@ -80,11 +67,7 @@ func (d *deployment) preDeploy(ctx context.Context) error {
 		return step(apitypes.CodeDeployFailed, "pre-deploy command could not run: %w", d.c.nodeErr(d.ss.env.ServerID, err))
 	case res.ExitCode != 0:
 		if tail := lastLines(res.Output, preDeployTailLines); tail != "" {
-			// A release's events are stored once and shown to everyone
-			// who sees the environment, so the release's secret values
-			// are masked in them whoever reads, as in a log drain. The
-			// build log has the output as written, for those who may
-			// reveal. Without the release's values nothing is shown.
+
 			if red, err := d.c.releaseRedactor(d.rel); err != nil {
 				d.c.log.Error("mask pre-deploy output", "release", d.rel.ID, "err", err)
 			} else {
@@ -175,7 +158,6 @@ func (c *Core) releaseJob(ss svcScope, rel store.Release, cfg releaseConfig, nam
 	}
 }
 
-// lastLines returns the last n lines of s, without its trailing newlines.
 func lastLines(s string, n int) string {
 	s = strings.TrimRight(s, "\n")
 	if s == "" {

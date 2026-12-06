@@ -75,8 +75,6 @@ func newMatcher(pats []string) *matcher {
 	}
 	m.first = append(m.first, int32(len(runs)))
 
-	// Fail links, in the same order: a node's is found from its
-	// parent's, which is shallower and so already there.
 	m.fail = make([]int32, len(runs))
 	for n := 1; n < len(runs); n++ {
 		if p := runs[n].parent; p == 0 {
@@ -89,7 +87,7 @@ func newMatcher(pats []string) *matcher {
 		}
 	}
 	for _, p := range pats {
-		if len(p) == 1 { // begins and ends with whatever follows
+		if len(p) == 1 {
 			for i := uint(p[0]) << 8; i < uint(p[0])<<8+256; i += 8 {
 				m.pairs[i>>3] = 0xff
 			}
@@ -108,7 +106,7 @@ func newMatcher(pats []string) *matcher {
 func (m *matcher) step(s int32, c byte) int32 {
 	for s != 0 {
 		lo, hi := m.first[s], m.first[s+1]
-		if hi-lo <= 4 { // nearly every node: a string's own bytes
+		if hi-lo <= 4 {
 			for i := lo; i < hi; i++ {
 				if m.label[i] == c {
 					return i
@@ -147,7 +145,7 @@ func findBackwards[T string | []byte](m *matcher, src T, out []found) []found {
 	for i := len(src) - 1; i >= 0; i-- {
 		c := src[i]
 		if s == 0 {
-			// Nothing begun: skip to where two bytes begin a string.
+
 			for i > 0 {
 				p := uint(c)<<8 | uint(src[i-1])
 				if m.pairs[p>>3]&(1<<(p&7)) != 0 {

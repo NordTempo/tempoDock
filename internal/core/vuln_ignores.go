@@ -22,36 +22,28 @@ import (
 // indexed read.
 
 const (
-	// ignoreDays is how long an ignore holds unless it says otherwise.
 	ignoreDays = 90
-	// keepExpiredIgnores is how long an expired ignore stays listed.
+
 	keepExpiredIgnores = 30 * 24 * time.Hour
 )
 
-// ignoreSet is an org's ignores in force, read once per request.
 type ignoreSet []store.VulnIgnore
 
-// vulnUse is a place an image runs, as ignores see it.
 type vulnUse struct{ project, service int64 }
 
-// ignoresOf reads the org's ignores in force.
 func (c *Core) ignoresOf(ctx context.Context, org int64) (ignoreSet, error) {
 	return c.store.ListActiveVulnIgnores(ctx, store.ListActiveVulnIgnoresParams{OrgID: org, Now: ptr(now().Unix())})
 }
 
-// covers reports whether g applies to vuln in pkg at u.
 func covers(g store.VulnIgnore, vuln, pkg string, u vulnUse) bool {
 	return g.VulnID == vuln && (g.Package == "" || g.Package == pkg) &&
 		(g.ProjectID == 0 || g.ProjectID == u.project) && (g.ServiceID == 0 || g.ServiceID == u.service)
 }
 
-// hides reports whether an ignore hides vuln in pkg at u.
 func (s ignoreSet) hides(vuln, pkg string, u vulnUse) bool {
 	return slices.ContainsFunc(s, func(g store.VulnIgnore) bool { return covers(g, vuln, pkg, u) })
 }
 
-// hidden reports whether ignores hide vuln in pkg at every one of uses;
-// with no uses, nothing is hidden.
 func (s ignoreSet) hidden(vuln, pkg string, uses []vulnUse) bool {
 	if len(s) == 0 || len(uses) == 0 {
 		return false
@@ -64,7 +56,6 @@ func (s ignoreSet) hidden(vuln, pkg string, uses []vulnUse) bool {
 	return true
 }
 
-// vulnIDs are the vulnerabilities the set ignores, each once.
 func (s ignoreSet) vulnIDs() []string {
 	out := make([]string, 0, len(s))
 	for _, g := range s {
@@ -75,15 +66,11 @@ func (s ignoreSet) vulnIDs() []string {
 	return out
 }
 
-// netScan is an image's scan as seen from some of the places it runs.
 type netScan struct {
 	scan *store.ImageScan
 	uses []vulnUse
 }
 
-// netScans leaves the findings ignores hide at all of an item's uses out
-// of its scan's counts, and works out again what fixes the worst when
-// that changed: two queries at most, none without ignores.
 func (c *Core) netScans(ctx context.Context, ig ignoreSet, items []netScan) error {
 	if len(ig) == 0 {
 		return nil
@@ -105,8 +92,7 @@ func (c *Core) netScans(ctx context.Context, ig ignoreSet, items []netScan) erro
 	for _, r := range rows {
 		byScan[r.ScanID] = append(byScan[r.ScanID], r)
 	}
-	// What fixes the worst (worst_fix) changes only when the worst
-	// severity left changed, or a fixable finding of it was hidden.
+
 	var again []int
 	for i, it := range items {
 		before := worstLevel(*it.scan)
@@ -158,8 +144,6 @@ func (c *Core) netScans(ctx context.Context, ig ignoreSet, items []netScan) erro
 	return nil
 }
 
-// worstLevel is the worst severity worst_fix is about: critical, else
-// high, else 0.
 func worstLevel(s store.ImageScan) node.Severity {
 	switch {
 	case s.Critical > 0:
@@ -170,7 +154,6 @@ func worstLevel(s store.ImageScan) node.Severity {
 	return 0
 }
 
-// uncount takes one finding out of a scan's counts.
 func uncount(s *store.ImageScan, severity int64, fixable, kev bool) {
 	switch node.Severity(severity) {
 	case node.SeverityCritical:
@@ -192,7 +175,6 @@ func uncount(s *store.ImageScan, severity int64, fixable, kev bool) {
 	}
 }
 
-// netScan1 is one scan as one service sees it.
 func (c *Core) netScan1(ctx context.Context, org int64, s store.ImageScan, u vulnUse) store.ImageScan {
 	ig, err := c.ignoresOf(ctx, org)
 	if err == nil {
@@ -204,9 +186,6 @@ func (c *Core) netScan1(ctx context.Context, org int64, s store.ImageScan, u vul
 	return s
 }
 
-// ignoreWhere is where an ignore applies: its project and service IDs
-// (0 for broader), and the project, environment and service for the
-// audit log and the answer.
 type ignoreWhere struct {
 	use     vulnUse
 	project *store.Project
@@ -225,7 +204,6 @@ func (w ignoreWhere) String() string {
 	return "the whole organization"
 }
 
-// ignorePlace finds the place an ignore is asked for, by name.
 func (c *Core) ignorePlace(ctx context.Context, a Actor, scope apitypes.IgnoreScope, ref ServiceRef) (ignoreWhere, error) {
 	switch scope {
 	case apitypes.IgnoreService, "":
@@ -252,7 +230,6 @@ func (c *Core) ignorePlace(ctx context.Context, a Actor, scope apitypes.IgnoreSc
 	return ignoreWhere{}, invalid("scope %q isn't one of service, project, org", scope)
 }
 
-// ignorePlaceOf is where a stored ignore applies.
 func (c *Core) ignorePlaceOf(ctx context.Context, g store.VulnIgnore) (ignoreWhere, error) {
 	switch {
 	case g.ServiceID != 0:
@@ -271,9 +248,6 @@ func (c *Core) ignorePlaceOf(ctx context.Context, g store.VulnIgnore) (ignoreWhe
 	return ignoreWhere{}, nil
 }
 
-// ignoreAccess checks the actor may make or remove an ignore at w:
-// deploy on the service's environment (and its lock), deploy on the
-// project (and every environment's lock), or admin of the whole org.
 func (c *Core) ignoreAccess(ctx context.Context, a Actor, w ignoreWhere, action string) error {
 	switch {
 	case w.env != nil:
@@ -400,7 +374,6 @@ func (c *Core) RemoveVulnIgnore(ctx context.Context, a Actor, id int64) error {
 	return nil
 }
 
-// envID is an environment's ID, 0 for none.
 func envID(e *store.Environment) int64 {
 	if e == nil {
 		return 0
@@ -408,14 +381,10 @@ func envID(e *store.Environment) int64 {
 	return e.ID
 }
 
-// pruneVulnIgnores deletes ignores expired for 30 days (every org's):
-// one indexed delete when an ignore is made, which keeps them off the
-// hourly pass. Reads leave them out until then.
 func (c *Core) pruneVulnIgnores(ctx context.Context) (int64, error) {
 	return c.store.PruneVulnIgnores(ctx, ptr(now().Add(-keepExpiredIgnores).Unix()))
 }
 
-// toVulnIgnore is an ignore as the API shows it, named where it applies.
 func toVulnIgnore(g store.VulnIgnore, project, env, service string) apitypes.VulnIgnore {
 	out := apitypes.VulnIgnore{
 		ID: g.ID, Vulnerability: g.VulnID, Package: g.Package, Scope: apitypes.IgnoreOrg, Reason: g.Reason, By: g.CreatedBy,
@@ -434,7 +403,6 @@ func toVulnIgnore(g store.VulnIgnore, project, env, service string) apitypes.Vul
 	return out
 }
 
-// named is a stored ignore as the API shows it, at w.
 func (w ignoreWhere) named(g store.VulnIgnore) apitypes.VulnIgnore {
 	var project, env string
 	if w.project != nil {

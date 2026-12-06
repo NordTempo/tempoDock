@@ -18,21 +18,15 @@ import (
 // service's dock.toml (source repo) are the release's: a file never
 // changes or removes them, and a file job of the same name is an error.
 
-// jobOp is a job a project file sets, or (remove) removes, at once.
 type jobOp struct {
 	service, name string
-	// req is checked, with its defaults filled in.
+
 	req    apitypes.SetJobRequest
 	remove bool
-	// id is the removed job's.
+
 	id int64
 }
 
-// planJobs compares a file service's jobs with the live ones. A service
-// that doesn't exist yet (or whose creation is staged) can't have jobs:
-// they are set once it is created, by --deploy or by applying the file
-// again. running reports whether a job's run is in flight, which --prune
-// doesn't remove.
 func (ep *envPlan) planJobs(line func(*[]apitypes.PlanChange, apitypes.PlanChange), service string, fs apitypes.ServiceExport, ls *liveSvc, pr pruning, running func(int64) bool) error {
 	ch := func(action apitypes.ChangeAction, name, note string) apitypes.PlanChange {
 		return apitypes.PlanChange{Service: service, Kind: apitypes.PlanJob, Action: action, Name: name, Note: note}
@@ -97,7 +91,7 @@ func (ep *envPlan) planJobs(line func(*[]apitypes.PlanChange, apitypes.PlanChang
 			line(&ep.changes, c)
 			ep.jobs = append(ep.jobs, jobOp{service: service, name: j.Name, remove: true, id: j.ID})
 		case pr.compose:
-			// A Compose file has no word for jobs: they aren't left out.
+
 			total++
 		default:
 			c.Note = pr.keptNote("removes")
@@ -111,9 +105,6 @@ func (ep *envPlan) planJobs(line func(*[]apitypes.PlanChange, apitypes.PlanChang
 	return nil
 }
 
-// jobText is a job's settings as one plan value: `0 3 * * * UTC: cmd`,
-// with its timeout, overlap, concurrency and off when they aren't the
-// defaults.
 func jobText(schedule, tz, command string, timeout int, overlap apitypes.JobOverlap, concurrency int, enabled bool) string {
 	s := schedule + " " + tz + ": " + cleanLine(command, 80)
 	var extra []string
@@ -135,8 +126,6 @@ func jobText(schedule, tz, command string, timeout int, overlap apitypes.JobOver
 	return s
 }
 
-// fileJobsDone is what applying a file's jobs did, for after its
-// transaction: the jobs set and removed, by service.
 type fileJobsDone struct {
 	set     []svcJob
 	removed []svcJob
@@ -147,8 +136,6 @@ type svcJob struct {
 	row store.ServiceJob
 }
 
-// setFileJobs sets and removes a plan's jobs in the caller's transaction.
-// svcs are the environment's live services by name.
 func (c *Core) setFileJobs(ctx context.Context, q *store.Queries, a Actor, es envScope, svcs map[string]*liveSvc, ops []jobOp) (fileJobsDone, error) {
 	var done fileJobsDone
 	at := now()
@@ -177,8 +164,6 @@ func (c *Core) setFileJobs(ctx context.Context, q *store.Queries, a Actor, es en
 	return done, nil
 }
 
-// finish publishes what setFileJobs did once its transaction committed,
-// audits it as one entry per environment and wakes the scheduler.
 func (d fileJobsDone) finish(ctx context.Context, c *Core, a Actor, es envScope) {
 	if len(d.set)+len(d.removed) == 0 {
 		return
@@ -208,9 +193,6 @@ func (d fileJobsDone) finish(ctx context.Context, c *Core, a Actor, es envScope)
 	c.kickJobs()
 }
 
-// applyCreatedJobs sets the file's jobs of services a --deploy apply just
-// created, which had none to set when it was staged. It replans only jobs,
-// so jobs set before are unchanged and add no lines.
 func (c *Core) applyCreatedJobs(ctx context.Context, a Actor, es envScope, fe apitypes.EnvironmentExport, pr pruning) ([]apitypes.PlanChange, error) {
 	var ep envPlan
 	var done fileJobsDone

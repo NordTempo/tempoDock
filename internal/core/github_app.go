@@ -50,22 +50,18 @@ import (
 // App, which account the installation is on.
 
 const (
-	// githubWeb is GitHub's web origin, where Apps are registered and
-	// installed.
 	githubWeb = "https://github.com"
 	// GitHubFlowTTL is how long a manifest or install link stays usable,
 	// and the API's install binding cookie lasts; GitHub's manifest codes
 	// also expire after an hour.
 	GitHubFlowTTL = time.Hour
-	// maxGitHubFlows bounds the links waiting for GitHub's redirect.
+
 	maxGitHubFlows = 16
-	// tokenRenewal is how early an installation token is renewed before
-	// it expires (they last an hour).
+
 	tokenRenewal = 5 * time.Minute
-	// maxGitHubRepos caps the repositories listed for an org.
+
 	maxGitHubRepos = 1000
-	// maxGitHubApps caps the Apps of one owner (the platform, or an org):
-	// connecting a repository may ask each of them in turn.
+
 	maxGitHubApps = 10
 )
 
@@ -86,48 +82,35 @@ const (
 	GitHubInstallConfirmPath = "/api/v1/github/install/confirm"
 )
 
-// githubAppState is the Apps' in-memory state: links waiting for GitHub
-// and installation tokens (installation IDs are unique across Apps). Both are bounded (maxGitHubFlows, one token per
-// installation) and expire on use, with no timer.
 type githubAppState struct {
 	mu     sync.Mutex
 	flows  map[string]githubFlow
 	tokens map[int64]installToken
 }
 
-// githubFlowKind is what a link into GitHub is for.
 type githubFlowKind int
 
 const (
-	flowManifest githubFlowKind = iota // registering an App
-	flowInstall                        // installing one for an org
-	flowVerify                         // checking who installed it (ADR 0066)
-	flowConfirm                        // waiting for the person to confirm the org
+	flowManifest githubFlowKind = iota
+	flowInstall
+	flowVerify // checking who installed it (ADR 0066)
+	flowConfirm
 )
 
-// githubFlow is a link into GitHub waiting for its redirect back.
 type githubFlow struct {
 	kind  githubFlowKind
-	actor Actor // the operator or org admin who started it
-	// owner is the GitHub org to register the App under, hookID its
-	// webhook's ID and public whether any account may install it, for a
-	// manifest.
+	actor Actor
+
 	owner  string
 	hookID string
 	public bool
-	// org is the org the App is for (ID 0: the platform's), for a
-	// manifest; the org the installation is for, for the other kinds.
+
 	org store.Org
-	// app is the App (its Dock ID) being installed: install, verify and
-	// confirm.
+
 	app int64
-	// binding is the SHA-256 of the install's browser binding cookie,
-	// set when the start page opens (BindGitHubInstall); "" until then.
+
 	binding string
-	// installation, verifier and redirect are a verify link's: the
-	// installation to claim, its PKCE verifier and the redirect URL the
-	// code is bound to. account is the installation's GitHub account, for
-	// the confirm page.
+
 	installation int64
 	verifier     string
 	redirect     string
@@ -135,13 +118,10 @@ type githubFlow struct {
 	expires      time.Time
 }
 
-// boundTo reports whether binding is the browser binding of f.
 func (f githubFlow) boundTo(binding string) bool {
 	return f.binding != "" && subtle.ConstantTimeCompare([]byte(hashSecret(binding)), []byte(f.binding)) == 1
 }
 
-// errGitHubUnbound refuses a step of an install from a browser other
-// than the one that opened the install link.
 func errGitHubUnbound() error {
 	return errf(apitypes.CodeUnauthorized, "this install was started in another browser, or its cookie was lost; start again from Dock with `dock github install`, in the browser you are signed in to Dock with")
 }
@@ -155,8 +135,6 @@ func newGitHubAppState() githubAppState {
 	return githubAppState{flows: map[string]githubFlow{}, tokens: map[int64]installToken{}}
 }
 
-// startFlow stores f under a new state and returns the state. Expired
-// links are dropped first, then the oldest if there are too many.
 func (s *githubAppState) startFlow(f githubFlow) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -181,8 +159,6 @@ func (s *githubAppState) startFlow(f githubFlow) string {
 	return state
 }
 
-// flow returns the link state started, if it is still usable and of the
-// kind wanted; take also uses it up.
 func (s *githubAppState) flow(state string, kind githubFlowKind, take bool) (githubFlow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -200,10 +176,6 @@ func (s *githubAppState) flow(state string, kind githubFlowKind, take bool) (git
 	return f, nil
 }
 
-// bind binds the install link state to a browser for user userID, the
-// person who started it, and returns the binding for its cookie and the
-// App the link installs. Opening the link again (the same person) binds
-// the newer browser instead.
 func (s *githubAppState) bind(state string, userID int64) (binding string, app int64, err error) {
 	if _, err := s.flow(state, flowInstall, false); err != nil {
 		return "", 0, err
@@ -223,8 +195,6 @@ func (s *githubAppState) bind(state string, userID int64) (binding string, app i
 	return binding, f.app, nil
 }
 
-// forgetTokens drops cached installation tokens: all of them (id 0) when
-// an App goes, or one installation's.
 func (s *githubAppState) forgetTokens(id int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -235,20 +205,14 @@ func (s *githubAppState) forgetTokens(id int64) {
 	delete(s.tokens, id)
 }
 
-// hooksHost is the public hostname webhooks are delivered to: [hooks]
-// public_host, else Dock's public address (which serves /hooks/github/
-// too); "" without either.
 func (c *Core) hooksHost() string {
 	return cmp.Or(c.cfg.Hooks.PublicHost, c.publicHost())
 }
 
-// noGitHubApp is the error for an operation that needs an App while there
-// is none.
 func noGitHubApp() error {
 	return notFound("Dock has no GitHub App; an organization's admin creates one with `dock github app create`, an operator one for every organization with `dock github app create --platform`")
 }
 
-// appOrg is the org an App belongs to, 0 for the platform's.
 func appOrg(app store.GithubApp) int64 {
 	if app.OrgID == nil {
 		return 0
@@ -256,7 +220,6 @@ func appOrg(app store.GithubApp) int64 {
 	return *app.OrgID
 }
 
-// githubApp loads an App by its Dock ID, with its private key.
 func (c *Core) githubApp(ctx context.Context, id int64) (store.GithubApp, error) {
 	app, err := c.store.GetGitHubApp(ctx, id)
 	if store.IsNotFound(err) {
@@ -265,7 +228,6 @@ func (c *Core) githubApp(ctx context.Context, id int64) (store.GithubApp, error)
 	return app, err
 }
 
-// appJWT is a fresh JWT for app.
 func (c *Core) appJWT(app store.GithubApp) (string, error) {
 	pemBytes, err := c.box.Open(app.PrivateKey, appKeyAAD(app.HookID))
 	if err != nil {
@@ -278,9 +240,6 @@ func (c *Core) appJWT(app store.GithubApp) (string, error) {
 	return appJWT(app.AppID, key, time.Now())
 }
 
-// installationToken returns a token for installation id of the App with
-// Dock ID appID, from the cache while it has more than tokenRenewal left;
-// the App is only read when the cache misses.
 func (c *Core) installationToken(ctx context.Context, appID, id int64) (string, error) {
 	if token, ok := c.git.app.cachedToken(id); ok {
 		return token, nil
@@ -292,8 +251,6 @@ func (c *Core) installationToken(ctx context.Context, appID, id int64) (string, 
 	return c.appInstallationToken(ctx, app, id)
 }
 
-// cachedToken is installation id's cached token, while it has more than
-// tokenRenewal left.
 func (s *githubAppState) cachedToken(id int64) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -301,8 +258,6 @@ func (s *githubAppState) cachedToken(id int64) (string, bool) {
 	return t.token, ok && time.Until(t.expires) > tokenRenewal
 }
 
-// appInstallationToken is installationToken for a caller that has loaded
-// the App already (GitHubRepos, for every installation it lists).
 func (c *Core) appInstallationToken(ctx context.Context, app store.GithubApp, id int64) (string, error) {
 	s := &c.git.app
 	if token, ok := s.cachedToken(id); ok {
@@ -315,7 +270,7 @@ func (c *Core) appInstallationToken(ctx context.Context, app store.GithubApp, id
 	}
 	token, expires, err := c.git.github.accessToken(ctx, jwt, id)
 	if err != nil {
-		// A removed installation (404) is the org's, not the App failing.
+
 		if CodeOf(err) != apitypes.CodeNotFound {
 			c.githubAppFailed(ctx, app, err)
 		}
@@ -328,16 +283,11 @@ func (c *Core) appInstallationToken(ctx context.Context, app store.GithubApp, id
 	return token, nil
 }
 
-// githubAppFailed raises an App's alert, the platform's or its org's:
-// Dock couldn't sign in as the App or get an installation token, so
-// pushes don't deploy and statuses aren't posted until it can.
 func (c *Core) githubAppFailed(ctx context.Context, app store.GithubApp, err error) {
 	c.connectionFailedIn(ctx, appOrg(app), githubAppAlertKey(app.ID), "github:"+app.Slug, "The GitHub App "+app.Slug+" is failing",
 		fmt.Sprintf("Dock couldn't get a GitHub token for the App: %v. Deploys from GitHub and commit statuses wait until it can.", err), "dock github status")
 }
 
-// toGitHubApp describes an App for the API; org is its org's slug, empty
-// for the platform's.
 func toGitHubApp(app store.GithubApp, org string) apitypes.GitHubApp {
 	return apitypes.GitHubApp{
 		ID: app.AppID, Slug: app.Slug, Name: app.Name, Owner: app.Owner, URL: app.HtmlUrl, Org: org,
@@ -345,18 +295,10 @@ func toGitHubApp(app store.GithubApp, org string) apitypes.GitHubApp {
 	}
 }
 
-// assignedInstallation is an installation Dock has given to an org, for
-// appStatus.
 type assignedInstallation struct {
 	org, account string
 }
 
-// appStatus describes an App with its installations: GitHub's list merged
-// with assigned, the App's installations Dock has given to orgs. With
-// all, every installation GitHub lists is included (an unassigned one has
-// no org); without, only the assigned ones, and GitHub is asked only when
-// there are some. Without ask, GitHub isn't asked at all: the assigned
-// installations are listed as Dock knows them.
 func (c *Core) appStatus(ctx context.Context, app store.GithubApp, org string, assigned map[int64]assignedInstallation, conns map[int64]int, all, ask bool) apitypes.GitHubAppStatus {
 	out := apitypes.GitHubAppStatus{App: toGitHubApp(app, org), WebhookURL: c.hookURL(app.HookID), Installations: []apitypes.GitHubInstallation{}}
 	var listed []githubInstallation
@@ -393,8 +335,6 @@ func (c *Core) appStatus(ctx context.Context, app store.GithubApp, org string, a
 	return out
 }
 
-// installationConnections counts the services connected through each
-// installation.
 func (c *Core) installationConnections(ctx context.Context) (map[int64]int, error) {
 	counts, err := c.store.CountInstallationConnections(ctx)
 	conns := make(map[int64]int, len(counts))
@@ -440,8 +380,7 @@ func (c *Core) GitHubStatus(ctx context.Context, a Actor) (apitypes.GitHubStatus
 		}
 		byApp[r.AppID][r.InstallationID] = assignedInstallation{org: r.OrgSlug, account: r.Account}
 	}
-	// GitHub is asked about the platform's Apps (at most maxGitHubApps):
-	// orgs' own are their admins', listed as Dock knows them.
+
 	for _, r := range apps {
 		platform := r.GithubApp.OrgID == nil
 		out.Apps = append(out.Apps, c.appStatus(ctx, r.GithubApp, r.OrgSlug, byApp[r.GithubApp.ID], conns, platform, platform))
@@ -452,7 +391,6 @@ func (c *Core) GitHubStatus(ctx context.Context, a Actor) (apitypes.GitHubStatus
 	return out, nil
 }
 
-// githubLoginRe matches GitHub account names.
 var githubLoginRe = regexp.MustCompile(`^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$`)
 
 // StartGitHubApp begins registering an App: the platform's (platform, for
@@ -487,10 +425,6 @@ func (c *Core) StartGitHubApp(ctx context.Context, a Actor, platform bool, req a
 	return c.git.app.startFlow(githubFlow{kind: flowManifest, actor: a, org: org, owner: login, hookID: randomHex(16), public: req.Public}), nil
 }
 
-// appRoom refuses another App for owner (0: the platform) once it has
-// maxGitHubApps. StartGitHubApp checks it so nobody goes to GitHub for
-// nothing, and CompleteGitHubApp again in the transaction that stores the
-// App, so flows started side by side can't pass it together.
 func appRoom(ctx context.Context, q *store.Queries, owner int64) error {
 	apps, err := q.ListOrgGitHubApps(ctx, &owner)
 	if err != nil {
@@ -502,7 +436,6 @@ func appRoom(ctx context.Context, q *store.Queries, owner int64) error {
 	return nil
 }
 
-// githubManifest is the App GitHub is asked to register.
 type githubManifest struct {
 	Name           string `json:"name"`
 	URL            string `json:"url"`
@@ -561,9 +494,6 @@ func (c *Core) GitHubManifest(state, origin string) (string, []byte, error) {
 	return action + "?state=" + url.QueryEscape(state), b, nil
 }
 
-// appName suggests the App's name from the org's slug or, for the
-// platform's, Dock's hostname: GitHub wants it unique and at most 34
-// characters; the person can change it on GitHub's form.
 func appName(of string) string {
 	name := "Tempo Dock " + strings.ReplaceAll(of, ".", "-")
 	return strings.TrimSpace(name[:min(34, len(name))])
@@ -622,7 +552,7 @@ func (c *Core) CompleteGitHubApp(ctx context.Context, code, state string) (apity
 	case store.IsUnique(err):
 		return apitypes.GitHubApp{}, conflict("Dock already has the GitHub App %s", created.Slug)
 	case CodeOf(err) == apitypes.CodeConflict:
-		// Another App was stored while this one was made on GitHub.
+
 		return apitypes.GitHubApp{}, conflict("%s. GitHub made the App %s anyway: delete it in its settings on GitHub (%s)", strings.TrimSuffix(c.errorLine(err), "."), cleanLine(created.Slug, 100), cleanLine(created.HTMLURL, 200))
 	}
 	if err != nil {
@@ -634,12 +564,8 @@ func (c *Core) CompleteGitHubApp(ctx context.Context, code, state string) (apity
 	return toGitHubApp(row, f.org.Slug), nil
 }
 
-// manifestCodeRe matches the codes GitHub's manifest flow redirected with.
 var manifestCodeRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,100}$`)
 
-// manageApp loads the App with slug for a change by a: a platform App for
-// operators, an org's own for its unlimited admins (another org's is not
-// found for them) or operators.
 func (c *Core) manageApp(ctx context.Context, a Actor, slug, action string) (store.GithubApp, error) {
 	app, err := c.store.GetGitHubAppBySlug(ctx, strings.TrimSpace(slug))
 	if err != nil && !store.IsNotFound(err) {
@@ -717,8 +643,6 @@ func (c *Core) StartGitHubInstall(ctx context.Context, a Actor, req apitypes.Git
 	return apitypes.GitHubLink{URL: cmp.Or(c.publicURL(), origin) + GitHubInstallStartPath + "?state=" + url.QueryEscape(state)}, nil
 }
 
-// orgApps are the Apps org may deploy through: its own first, oldest
-// first, then the platform's.
 func (c *Core) orgApps(ctx context.Context, org int64) ([]store.GithubApp, error) {
 	apps, err := c.store.ListOrgGitHubApps(ctx, &org)
 	slices.SortFunc(apps, func(x, y store.GithubApp) int {
@@ -727,8 +651,6 @@ func (c *Core) orgApps(ctx context.Context, org int64) ([]store.GithubApp, error
 	return apps, err
 }
 
-// installApp is the App org installs: the one named slug among those it
-// may use (its own and the platform's), or the only one.
 func (c *Core) installApp(ctx context.Context, org store.Org, slug string) (store.GithubApp, error) {
 	apps, err := c.orgApps(ctx, org.ID)
 	if err != nil {
@@ -773,8 +695,6 @@ func (c *Core) BindGitHubInstall(ctx context.Context, a Actor, state string) (re
 	return app.HtmlUrl + "/installations/new?state=" + url.QueryEscape(state), binding, nil
 }
 
-// installOrg is the org an install link is for: the named one for an
-// operator, else the actor's own, for its unlimited admins.
 func (c *Core) installOrg(ctx context.Context, a Actor, slug string) (store.Org, error) {
 	const action = "installing the GitHub App"
 	if a.Operator && slug != "" {
@@ -797,12 +717,6 @@ func (c *Core) installOrg(ctx context.Context, a Actor, slug string) (store.Org,
 	return org, err
 }
 
-// recordOrgInstallation gives an installation of an org's own App to that
-// org, if it is on the App's owner account: a private App installs only
-// there, and an App made public on GitHub later doesn't hand the org
-// another account's repositories. inst is GitHub's word, from the App's
-// own API or its signed webhook, never from a redirect's URL. a is who
-// installed it, for the org's audit log.
 func (c *Core) recordOrgInstallation(ctx context.Context, a Actor, app store.GithubApp, inst githubInstallation) error {
 	org := appOrg(app)
 	if org == 0 {
@@ -844,8 +758,6 @@ func (c *Core) AssignGitHubInstallation(ctx context.Context, a Actor, id int64, 
 	return c.assignInstallation(ctx, a, app, inst, org, true)
 }
 
-// platformInstallation finds installation id among the platform's Apps
-// (only the one named slug, if given), as GitHub describes it.
 func (c *Core) platformInstallation(ctx context.Context, id int64, slug string) (store.GithubApp, githubInstallation, error) {
 	apps, err := c.orgApps(ctx, 0)
 	if err != nil {
@@ -871,9 +783,6 @@ func (c *Core) platformInstallation(ctx context.Context, id int64, slug string) 
 	return store.GithubApp{}, githubInstallation{}, notFound("no GitHub App of the platform has installation %d; see `dock github status`", id)
 }
 
-// assignInstallation assigns installation inst of the platform App app to
-// org. Unless move is set, an installation another org has is refused
-// (conflict) and stays with it.
 func (c *Core) assignInstallation(ctx context.Context, a Actor, app store.GithubApp, inst githubInstallation, org store.Org, move bool) error {
 	if app.OrgID != nil {
 		return fmt.Errorf("assignInstallation: %s is an org's App", app.Slug)
@@ -975,7 +884,6 @@ func (c *Core) GitHubOrgStatus(ctx context.Context, a Actor) (apitypes.GitHubOrg
 	return out, nil
 }
 
-// orgNamed looks an org up by slug.
 func (c *Core) orgNamed(ctx context.Context, slug string) (store.Org, error) {
 	org, err := c.orgBySlug(ctx, strings.TrimSpace(slug))
 	if store.IsNotFound(err) {
@@ -997,8 +905,7 @@ func (c *Core) GitHubRepos(ctx context.Context, a Actor) (apitypes.GitHubRepos, 
 	if err != nil || len(insts) == 0 {
 		return out, err
 	}
-	// The org's installations are of the Apps it may use: one read of
-	// them, whatever the number of installations.
+
 	apps, err := c.orgApps(ctx, a.OrgID)
 	if err != nil {
 		return out, err
@@ -1011,7 +918,7 @@ func (c *Core) GitHubRepos(ctx context.Context, a Actor) (apitypes.GitHubRepos, 
 	for _, inst := range insts {
 		app, ok := appOf[inst.AppID]
 		if !ok {
-			continue // an App removed since the read above
+			continue
 		}
 		token, err := c.appInstallationToken(ctx, app, inst.InstallationID)
 		if err != nil {
@@ -1055,17 +962,10 @@ func (c *Core) GitHubRepos(ctx context.Context, a Actor) (apitypes.GitHubRepos, 
 	return out, nil
 }
 
-// appInstall is an installation of an App: the App's Dock ID and
-// GitHub's installation ID.
 type appInstall struct {
 	app, id int64
 }
 
-// appRepo resolves a repository for an App connection in org: the
-// installation that reads it, which must be org's, and the repository's
-// ID and canonical name. The org's own Apps are asked first, oldest
-// first, then the platform's; the first whose installation reads the
-// repository and is the org's wins.
 func (c *Core) appRepo(ctx context.Context, org store.Org, repo string) (appInstall, githubRepo, error) {
 	apps, err := c.orgApps(ctx, org.ID)
 	if err != nil {
@@ -1115,10 +1015,6 @@ func (c *Core) appRepo(ctx context.Context, org store.Org, repo string) (appInst
 	return appInstall{}, githubRepo{}, notFound("no GitHub App org %s may use is installed on %s; an admin of org %s installs one on %s's account (Settings > GitHub, or `dock github install`), or connect with --mode webhook", org.Slug, repo, org.Slug, owner)
 }
 
-// notOrgsInstallation refuses an installation of app that reads repo but
-// isn't org's: an org's own App's installation Dock hasn't recorded (on
-// another account, or its install event was missed), or a platform App's
-// installation assigned elsewhere or to no one.
 func (c *Core) notOrgsInstallation(app store.GithubApp, inst githubInstallation, org store.Org, repo string) error {
 	account := cleanLine(inst.Account.Login, 39)
 	if app.OrgID != nil {
@@ -1131,10 +1027,6 @@ func (c *Core) notOrgsInstallation(app store.GithubApp, inst githubInstallation,
 		app.Slug, repo, account, org.Slug, inst.ID, org.Slug)
 }
 
-// gitCred is how a connection authenticates to GitHub: its own token, or
-// its App's installation token. An App connection only gets one while its
-// installation is assigned to the service's org, so moving or unassigning
-// an installation takes effect at once.
 func (c *Core) gitCred(ctx context.Context, ss svcScope, conn store.GitConnection) (githubCred, error) {
 	if conn.InstallationID == 0 {
 		token, err := c.gitToken(conn)

@@ -16,7 +16,7 @@ import (
 // extended in place, the pattern this holds back; rewrap one when you
 // touch its paragraph). TestCommentsFitTheLine fails above it, and below it
 // so that a fixed line lowers it and no new one slips into the gap.
-const longCommentBudget = 35
+const longCommentBudget = 27
 
 // maxCommentWidth is the widest a comment line may be, a tab counting 4.
 // Comments here wrap near 72; an edit that extends a line instead of

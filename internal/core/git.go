@@ -32,50 +32,29 @@ import (
 // github_app.go): the App's one webhook delivers every push and its
 // installation tokens read the repository.
 
-// gitHookPath is the webhook path prefix, on [hooks] public_host and on
-// Dock's public address.
 const gitHookPath = "/hooks/github/"
 
-// gitRetryDelay is how long a worker waits when the service's upload slot
-// is busy (a `dock deploy` upload is streaming, or two uploads are), before
-// it looks again. It runs only while a push is queued and blocked.
 const gitRetryDelay = 10 * time.Second
 
-// gitState is push-to-deploy's in-memory state.
 type gitState struct {
-	// mu guards workers; Close holds it while cancelling, so no worker
-	// starts after shutdown began.
 	mu      sync.Mutex
-	workers map[int64]*gitWorker // by service ID, while one runs
-	// eventMu orders gitEventIn's write and publish, so two deliveries
-	// for one connection reach the bus in the order the store took them
-	// and a page never ends on the older last event. Only gitEventIn
-	// takes it.
+	workers map[int64]*gitWorker
+
 	eventMu sync.Mutex
-	// limit throttles webhook deliveries per hook; appLimit the App's,
-	// which carry every App connection's pushes. Both count only
-	// deliveries whose signature checked out, so ones with a wrong
-	// signature never use up the sender's allowance. badLimit counts
-	// those, per hook and client (badSignature).
+
 	limit    *httpkit.Limiter
 	appLimit *httpkit.Limiter
 	badLimit *httpkit.Limiter
 	github   githubClient
 	app      githubAppState
-	// statusMu guards statusTail: per service, the last commit status
-	// post queued. Each post waits for the one before it, so GitHub sees
-	// pending before success (it shows the newest status per context).
+
 	statusMu   sync.Mutex
 	statusTail map[int64]chan struct{}
 }
 
-// gitWorker is the state of a service's running worker.
 type gitWorker struct {
-	// again is set by a kick while the worker runs: it looks once more
-	// before exiting.
 	again bool
-	// sha is the commit being fetched and cancel stops that fetch, when a
-	// newer push replaces it.
+
 	sha    string
 	cancel context.CancelFunc
 }
@@ -84,8 +63,7 @@ func newGitState(api string) gitState {
 	return gitState{
 		workers:    map[int64]*gitWorker{},
 		statusTail: map[int64]chan struct{}{},
-		// GitHub sends one delivery per push; bursts beyond this are
-		// either a flood or a stolen URL.
+
 		limit:    httpkit.NewLimiter(30, 2*time.Second),
 		appLimit: httpkit.NewLimiter(120, 500*time.Millisecond),
 		badLimit: httpkit.NewLimiter(10, 6*time.Second),
@@ -101,7 +79,6 @@ var (
 	shaRe    = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 )
 
-// validGitTarget checks and normalizes a connection's repo, branch and dir.
 func validGitTarget(repo, branch, dir string) (string, string, string, error) {
 	repo = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(repo), "https://github.com/"), ".git")
 	if !repoRe.MatchString(repo) || strings.HasSuffix(repo, "/.") || strings.HasSuffix(repo, "/..") {
@@ -129,7 +106,6 @@ func validGitTarget(repo, branch, dir string) (string, string, string, error) {
 	return repo, branch, dir, nil
 }
 
-// randomHex returns n random bytes, hex encoded.
 func randomHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
@@ -157,7 +133,7 @@ func (c *Core) GitStatus(ctx context.Context, a Actor, ref ServiceRef) (apitypes
 	}
 	gc := c.toGitConnection(conn)
 	out.Connection = &gc
-	// Only a connected service waits on pushes, so only it gets the hint.
+
 	out.HooksHint = c.hooksHint()
 	conns, err := c.store.ListEnvGitConnections(ctx, ss.env.ID)
 	if err != nil {
@@ -177,8 +153,6 @@ func (c *Core) GitStatus(ctx context.Context, a Actor, ref ServiceRef) (apitypes
 	return out, nil
 }
 
-// hooksHint says how to give webhooks a public address, while there is
-// none.
 func (c *Core) hooksHint() string {
 	if c.hooksHost() != "" {
 		return ""
@@ -201,9 +175,6 @@ func (c *Core) toGitConnection(conn store.GitConnection) apitypes.GitConnection 
 	return out
 }
 
-// hookURL is the webhook's public URL, or "" without a public host
-// (hooksHost). It is served by the control plane's own Caddy
-// (withControlRoutes).
 func (c *Core) hookURL(hookID string) string {
 	host := c.hooksHost()
 	if host == "" {
@@ -225,19 +196,13 @@ func (c *Core) GitConnect(ctx context.Context, a Actor, ref ServiceRef, req apit
 	return c.connectGit(ctx, a, ss, req, nil)
 }
 
-// appRepoTarget is a repository already resolved and checked through the
-// App: the installation that reads it and the repository.
 type appRepoTarget struct {
 	installationID int64
 	repo           githubRepo
-	// branch is the branch checked: the one asked for, or the
-	// repository's default.
+
 	branch string
 }
 
-// connectGit is GitConnect for a loaded service. pre, when set, is the
-// App repository the caller resolved and checked already (creating a
-// service from a repository does that before it creates anything).
 func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitypes.GitConnectRequest, pre *appRepoTarget) (apitypes.GitConnectResult, error) {
 	if ss.svc.ArchivedAt != nil {
 		return apitypes.GitConnectResult{}, invalid("service %s is archived", ss)
@@ -270,10 +235,7 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 	} else {
 		fresh := !exists || wasApp
 		if !fresh && len(old.Token) > 0 && req.Token == nil && !strings.EqualFold(old.Repo, repo) {
-			// The token was given for the repository it was stored
-			// with. Whoever may change a service's repository hasn't
-			// been given the token (the API never shows it), and it may
-			// read more than this one: it doesn't follow the change.
+
 			err = invalid("%s's GitHub token was given for %s, so it isn't used for %s; pass a token for the new repository (--token-stdin), or an empty one to connect without", ss, old.Repo, repo)
 		} else {
 			err = c.webhookTarget(ss.svc.ID, req, &t, fresh)
@@ -313,8 +275,6 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 	return res, nil
 }
 
-// gitMode is the mode a connection gets: the one asked for; else an
-// existing connection's; else the App when the org has an installation.
 func (c *Core) gitMode(ctx context.Context, ss svcScope, asked apitypes.GitMode, old store.GitConnection, exists bool) (apitypes.GitMode, error) {
 	switch {
 	case asked == apitypes.GitModeApp || asked == apitypes.GitModeWebhook:
@@ -336,8 +296,6 @@ func (c *Core) gitMode(ctx context.Context, ss svcScope, asked apitypes.GitMode,
 	return apitypes.GitModeWebhook, nil
 }
 
-// gitTargetChange is how GitConnect changes a connection's credentials
-// and webhook; it starts as the existing connection's.
 type gitTargetChange struct {
 	token          []byte
 	status         bool
@@ -345,14 +303,10 @@ type gitTargetChange struct {
 	secret         []byte
 	installationID int64
 	repoID         int64
-	// newSecret is a new webhook secret, returned once; change describes
-	// the change for the audit log.
+
 	newSecret, change string
 }
 
-// resolveAppTarget resolves a connection's repository through the org's
-// App and checks its branch (the default one when empty) and directory
-// exist there.
 func (c *Core) resolveAppTarget(ctx context.Context, orgID int64, repo, branch, dir string) (*appRepoTarget, error) {
 	org, err := c.store.GetOrg(ctx, orgID)
 	if err != nil {
@@ -377,17 +331,11 @@ func (c *Core) resolveAppTarget(ctx context.Context, orgID int64, repo, branch, 
 	return &appRepoTarget{installationID: inst.id, repo: r, branch: branch}, nil
 }
 
-// appTarget fills in an App connection from its resolved repository: its
-// installation and repository ID, the canonical repository name, and no
-// token (asking for one is refused before). fresh is a new App connection
-// (new, or switched from a webhook): statuses default to on.
 func (c *Core) appTarget(ss svcScope, req apitypes.GitConnectRequest, target appRepoTarget, repo *string, t *gitTargetChange, fresh bool) error {
 	inst, r := target.installationID, target.repo
 	var err error
 	if t.hookID == "" {
-		// The webhook columns stay filled, unused, so switching to a
-		// webhook later is an update; the per-service hook refuses App
-		// connections.
+
 		if t.secret, err = c.box.Seal([]byte(randomHex(32)), gitSecretAAD(ss.svc.ID)); err != nil {
 			return err
 		}
@@ -405,10 +353,6 @@ func (c *Core) appTarget(ss svcScope, req apitypes.GitConnectRequest, target app
 	return nil
 }
 
-// webhookTarget fills in service serviceID's webhook connection: its
-// token and, when fresh (new, or switched from the App) or rotated, a new
-// webhook URL and secret. A fresh one starts with no token and statuses
-// off.
 func (c *Core) webhookTarget(serviceID int64, req apitypes.GitConnectRequest, t *gitTargetChange, fresh bool) error {
 	t.installationID, t.repoID = 0, 0
 	t.change = "token unchanged"
@@ -452,7 +396,6 @@ func (c *Core) webhookTarget(serviceID int64, req apitypes.GitConnectRequest, t 
 	return nil
 }
 
-// gitTarget is "owner/repo@branch" plus " in dir/" when set.
 func gitTarget(conn store.GitConnection) string {
 	s := conn.Repo + "@" + conn.Branch
 	if conn.Dir != "" {
@@ -485,7 +428,7 @@ func (c *Core) GitDisconnect(ctx context.Context, a Actor, ref ServiceRef) error
 	}); err != nil {
 		return err
 	}
-	c.kickGit(ss.svc.ID, true) // stops a fetch in progress
+	c.kickGit(ss.svc.ID, true)
 	c.audit(ctx, a, "git.disconnect", &ss.project, &ss.env, ss.String(), "disconnected "+gitTarget(conn))
 	return nil
 }
@@ -524,7 +467,7 @@ func (c *Core) GitDeploy(ctx context.Context, a Actor, ref ServiceRef, req apity
 		return apitypes.GitDeployResult{}, err
 	}
 	if err := c.store.SetGitPending(ctx, store.SetGitPendingParams{
-		// Whoever got here may deploy it, also into a locked environment.
+
 		PendingSha: commit.SHA, PendingMessage: commit.Message, PendingAuthor: commit.Author, PendingBy: a.Name, PendingForce: true, PendingApproved: 1, ID: conn.ID,
 	}); err != nil {
 		return apitypes.GitDeployResult{}, err
@@ -535,7 +478,6 @@ func (c *Core) GitDeploy(ctx context.Context, a Actor, ref ServiceRef, req apity
 	return apitypes.GitDeployResult{Commit: commit}, nil
 }
 
-// gitToken opens a connection's GitHub token ("" for none).
 func (c *Core) gitToken(conn store.GitConnection) (string, error) {
 	if len(conn.Token) == 0 {
 		return "", nil
@@ -547,17 +489,8 @@ func (c *Core) gitToken(conn store.GitConnection) (string, error) {
 	return string(b), nil
 }
 
-// gitEvent records what happened to a connection's latest push, without
-// control characters: a failed push's reason can quote the repository
-// (a dock.toml parse error), and the line is shown in terminals. The
-// connection then goes out on the bus (EventGit), so an open Settings or
-// History shows it: an ignored push changes nothing else. Failures are
-// logged: the event is informational.
 func (c *Core) gitEvent(connID int64, msg string) { c.gitEventIn(nil, connID, msg) }
 
-// gitEventIn is gitEvent for a caller that has the connection's service
-// scope already (an App delivery's loop over its connections); nil looks
-// it up.
 func (c *Core) gitEventIn(ss *svcScope, connID int64, msg string) {
 	c.git.eventMu.Lock()
 	defer c.git.eventMu.Unlock()
@@ -579,10 +512,8 @@ func (c *Core) gitEventIn(ss *svcScope, connID int64, msg string) {
 	c.publish(*ss, apitypes.Event{Type: apitypes.EventGit, Git: &gc})
 }
 
-// shortSHA is the 7-character form of a commit SHA.
 func shortSHA(sha string) string { return sha[:min(7, len(sha))] }
 
-// commitOf is a release's commit, or nil.
 func commitOf(r store.Release) *apitypes.Commit {
 	if r.CommitSha == "" {
 		return nil
@@ -590,7 +521,6 @@ func commitOf(r store.Release) *apitypes.Commit {
 	return &apitypes.Commit{SHA: r.CommitSha, Message: r.CommitMessage, Author: r.CommitAuthor}
 }
 
-// resumeGit restarts the workers of pushes queued before a restart.
 func (c *Core) resumeGit(ctx context.Context) error {
 	ids, err := c.store.ListGitPendingServices(ctx)
 	if err != nil {
@@ -602,8 +532,6 @@ func (c *Core) resumeGit(ctx context.Context) error {
 	return nil
 }
 
-// kickGit makes sure the service's worker looks at its queued push. newer
-// means the queued push changed: a fetch of an older one is cancelled.
 func (c *Core) kickGit(serviceID int64, newer bool) {
 	c.git.mu.Lock()
 	defer c.git.mu.Unlock()
@@ -623,25 +551,21 @@ func (c *Core) kickGit(serviceID int64, newer bool) {
 	c.goCaught("handling a push", func() { c.gitWork(serviceID, w) })
 }
 
-// gitStep is what a worker does after one look at the queue.
 type gitStep int
 
 const (
-	gitDone  gitStep = iota // nothing to do, or a deploy runs: its end kicks again
-	gitAgain                // look again now
-	gitRetry                // blocked by an upload: look again after gitRetryDelay
+	gitDone gitStep = iota
+	gitAgain
+	gitRetry
 )
 
-// gitWork is a service's worker: it runs while the service has a queued
-// push it can act on, one step at a time, then exits.
 func (c *Core) gitWork(serviceID int64, w *gitWorker) {
 	defer c.wg.Done()
 	for {
 		c.git.mu.Lock()
 		w.again = false
 		c.git.mu.Unlock()
-		// A panic in a step ends the step: the push stays queued for the
-		// next kick (gitDone), and the worker is free for it.
+
 		step, _ := caught(c.log, "handling a push", func() (gitStep, error) { return c.gitStep(serviceID, w), nil })
 		c.git.mu.Lock()
 		if step == gitAgain || w.again {
@@ -657,8 +581,6 @@ func (c *Core) gitWork(serviceID int64, w *gitWorker) {
 	}
 }
 
-// gitStep acts on the service's queued push: skip it if it is already
-// live, wait if a deploy is running, else fetch it and start its release.
 func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 	ctx := c.ctx
 	conn, err := c.store.GetGitConnectionByService(ctx, serviceID)
@@ -690,7 +612,7 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 		return finish(fmt.Sprintf("push %s: not deployed, the service is archived", shortSHA(sha)))
 	}
 	if _, err := c.store.GetInFlightRelease(ctx, serviceID); err == nil {
-		return gitDone // the deploy's end kicks the worker again
+		return gitDone
 	}
 	if !conn.PendingForce {
 		if active, err := c.store.GetActiveRelease(ctx, serviceID); err == nil && active.CommitSha == sha {
@@ -714,7 +636,7 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 	cred, err := c.gitCred(ctx, ss, conn)
 	if err != nil {
 		if ctx.Err() != nil {
-			return gitDone // shutting down; the push stays queued
+			return gitDone
 		}
 		return finish(fmt.Sprintf("push %s: not deployed: %s", shortSHA(sha), c.errorLine(err)))
 	}
@@ -729,9 +651,7 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 		w.sha, w.cancel = "", nil
 		c.git.mu.Unlock()
 	}()
-	// A newer push that came before cancel was set couldn't cancel this
-	// one; look again so it isn't deployed after being replaced. Later
-	// pushes cancel fctx.
+
 	cur, err := c.store.GetGitConnectionByService(ctx, serviceID)
 	if err != nil {
 		if !store.IsNotFound(err) && ctx.Err() == nil {
@@ -744,32 +664,28 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 	}
 	actor := Actor{Kind: "system", Name: conn.PendingBy, Scope: apitypes.ScopeDeploy}
 	open := func() (io.ReadCloser, error) { return c.git.github.tarball(fctx, conn.Repo, sha, cred, conn.Dir) }
-	// What the repository holds is read here, in a goroutine nothing
-	// recovers: a panic on it is this push's failure (caught), and the
-	// push is cleared below like any other that can't be deployed, so it
-	// isn't tried again on every start.
+
 	rel, err := caught(c.log, "deploying a push", func() (store.Release, error) {
 		return c.deploySource(fctx, actor, ss, open, int64(c.cfg.MaxUploadMB)<<20, commit)
 	})
 	switch {
 	case err == nil:
-		// gitDeployStart cleared the push and recorded its release; this
-		// clears it should that have failed, so it isn't deployed again.
+
 		if _, err := c.store.ClearGitPending(ctx, store.ClearGitPendingParams{ID: conn.ID, PendingSha: sha}); err != nil {
 			c.log.Error("clear queued push", "service", serviceID, "err", err)
 		}
 		c.audit(ctx, actor, "release.deploy", &ss.project, &ss.env, ss.String(),
 			fmt.Sprintf("release %d from %s %s (%s@%s)", rel.Number, shortSHA(sha), commit.Message, conn.Repo, conn.Branch))
-		return gitDone // the release is in flight; its end kicks again
+		return gitDone
 	case ctx.Err() != nil:
-		return gitDone // shutting down; the push stays queued
+		return gitDone
 	case errors.Is(fctx.Err(), context.Canceled):
-		return gitAgain // a newer push replaced this one
+		return gitAgain
 	case CodeOf(err) == apitypes.CodeDeployInProgress || CodeOf(err) == apitypes.CodeConflict:
 		if _, err := c.store.GetInFlightRelease(ctx, serviceID); err == nil {
 			return gitDone
 		}
-		return gitRetry // an upload holds the slot; no release will kick us
+		return gitRetry
 	}
 	if conn.PostStatus {
 		c.postGitStatus(ss, conn, store.Release{}, "error", c.errorLine(err))
@@ -777,12 +693,6 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 	return finish(fmt.Sprintf("push %s: not deployed: %s", shortSHA(sha), c.errorLine(err)))
 }
 
-// gitDeployStart runs as a release built from a push starts, before its
-// deploy can finish: it queues the pending commit status, so success or
-// failure (gitDeployDone) always reaches GitHub after it, and, for the
-// queued push the release is, clears it and records its release, so
-// nothing the deploy leads to (a later push found already live) is
-// recorded before it.
 func (c *Core) gitDeployStart(ss svcScope, rel store.Release) {
 	if rel.Source != string(apitypes.SourceUpload) {
 		return
@@ -800,7 +710,7 @@ func (c *Core) gitDeployStart(ss svcScope, rel store.Release) {
 	if conn.PendingSha != rel.CommitSha {
 		return
 	}
-	// Only while the push is still queued: a newer one may have replaced it.
+
 	n, err := c.store.ClearGitPending(c.ctx, store.ClearGitPendingParams{ID: conn.ID, PendingSha: rel.CommitSha})
 	if err != nil {
 		c.log.Error("clear queued push", "service", ss.String(), "err", err)
@@ -811,9 +721,6 @@ func (c *Core) gitDeployStart(ss svcScope, rel store.Release) {
 	}
 }
 
-// gitDeployDone runs when any release of a service finishes: it posts the
-// commit status of releases built from a push and wakes the worker if a
-// push is queued.
 func (c *Core) gitDeployDone(ss svcScope, rel store.Release, deployErr error) {
 	if c.ctx.Err() != nil {
 		return
@@ -841,10 +748,6 @@ func (c *Core) gitDeployDone(ss svcScope, rel store.Release, deployErr error) {
 	}
 }
 
-// gitDeployInterrupted posts the failure status of a release built from a
-// push that a daemon restart cut short (recover fails it with msg).
-// gitDeployDone never ran for it, so its pending status would otherwise
-// stay pending.
 func (c *Core) gitDeployInterrupted(ctx context.Context, ss svcScope, rel store.Release, msg string) {
 	if rel.CommitSha == "" || rel.Source != string(apitypes.SourceUpload) {
 		return
@@ -861,9 +764,6 @@ func (c *Core) gitDeployInterrupted(ctx context.Context, ss svcScope, rel store.
 	}
 }
 
-// postGitStatus posts a commit status in the background, after the
-// service's earlier posts. Failures are logged; a deploy never waits for
-// or fails on GitHub.
 func (c *Core) postGitStatus(ss svcScope, conn store.GitConnection, rel store.Release, state, desc string) {
 	if conn.InstallationID == 0 && len(conn.Token) == 0 {
 		return
@@ -873,7 +773,7 @@ func (c *Core) postGitStatus(ss svcScope, conn store.GitConnection, rel store.Re
 		sha = conn.PendingSha
 	}
 	st := githubStatus{State: state, Description: desc, Context: "dock/" + ss.String()}
-	// The release's page: on [hooks] ui_url, else Dock's public address.
+
 	if ui := c.uiURL(); ui != "" && rel.Number != 0 {
 		if org, err := c.store.GetOrg(c.ctx, ss.project.OrgID); err == nil {
 			st.TargetURL = fmt.Sprintf("%s/%s/%s/releases/%d", ui, org.Slug, ss.String(), rel.Number)

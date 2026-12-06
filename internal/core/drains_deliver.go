@@ -35,109 +35,82 @@ import (
 // are always followed.
 
 const (
-	// drainQueueLines and drainQueueBytes bound what waits for one drain:
-	// past either, new lines are dropped and counted. The byte bound
-	// keeps a burst of long lines from costing the daemon tens of MB.
 	drainQueueLines = 10_000
 	drainQueueBytes = 4 << 20
-	// drainBatchLines and drainBatchBytes bound one delivery.
+
 	drainBatchLines = 1000
 	drainBatchBytes = 1 << 20
-	// drainSendTimeout bounds one delivery attempt.
+
 	drainSendTimeout = 15 * time.Second
-	// maxDrainResume bounds the containers whose last read line is
-	// remembered (drainManager.last).
+
 	maxDrainResume = 10_000
-	// maxServerFollows bounds a server's followers outside environments
-	// with drains: each is a stream on the server's node link, whose
-	// HTTP/2 connection allows 250 at once.
+
 	maxServerFollows = 150
 )
 
-// drainBatchWait is how long a sender waits after the first line of a
-// batch for more to arrive, unless the batch fills first. A variable so
-// tests can wait less.
 var drainBatchWait = time.Second
 
-// drainManager holds the drains and the log followers.
 type drainManager struct {
-	// guard keeps deliveries off this server and metadata addresses;
-	// client is the HTTP client http and Loki drains post with.
 	guard  egressGuard
 	client *http.Client
 
 	mu sync.Mutex
-	// envs holds the environments with a drain or a followed container,
-	// by ID; one goes when it has neither.
+
 	envs map[int64]*drainEnv
-	// byID holds every drain.
+
 	byID map[int64]*drain
-	// follows holds the containers being followed, by container ID.
+
 	follows map[string]*follower
-	// perServer counts each server's followers, against maxServerFollows.
+
 	perServer map[int64]int
-	// last is when the last line read from a container whose follower
-	// ended was written, so a restart of the container resumes after it.
-	// An entry goes with the container's destroy event; at most
-	// maxDrainResume are kept.
+
 	last map[string]time.Time
-	// restart holds the containers that started again while their old
-	// follower still ran, by container ID; that follower starts the next
-	// when it ends. An entry exists only beside one in follows.
+
 	restart map[string]drainRestart
 }
 
-// follower is one container's follower: its environment (whose drains
-// get its lines), its server and what it finds errors with.
 type follower struct {
 	env    *drainEnv
 	server int64
 	errs   errorFollower
 }
 
-// drainRestart is what followContainer needs to follow a container's
-// next run.
 type drainRestart struct {
 	serverID, releaseID int64
 	row                 *store.ListDrainContainersRow
 	labels              *node.Labels
 }
 
-// drainEnv is an environment with drains or followed containers.
 type drainEnv struct {
 	id int64
-	// drains is replaced, never changed in place, so followers read it
-	// without a lock for every line.
+
 	drains atomic.Pointer[[]*drain]
-	// followers counts its containers' followers (under drainManager.mu).
+
 	followers int
 }
 
-// newDrainEnv starts an environment's entry without drains.
 func newDrainEnv(id int64) *drainEnv {
 	env := &drainEnv{id: id}
 	env.drains.Store(&[]*drain{})
 	return env
 }
 
-// drained reports whether env has a drain.
 func (env *drainEnv) drained() bool { return len(*env.drains.Load()) > 0 }
 
-// drain is one drain's settings, queue and delivery status.
 type drain struct {
 	id, envID int64
 	kind      apitypes.LogDrainKind
 	name      string
 	cfg       drainConfig
-	// ctx ends when the drain is removed or the daemon closes.
+
 	ctx    context.Context
 	cancel context.CancelFunc
-	// kick wakes the sender when a batch fills.
+
 	kick chan struct{}
 
 	mu      sync.Mutex
 	queue   []drainRecord
-	queued  int // bytes of text in queue
+	queued  int
 	running bool
 	lastErr string
 	errAt   *time.Time
@@ -145,11 +118,9 @@ type drain struct {
 
 	sent, dropped atomic.Int64
 
-	// conn is a syslog drain's open connection (drains_sink.go).
 	conn syslogConn
 }
 
-// drainRecord is one line on its way to a drain.
 type drainRecord struct {
 	Time   time.Time
 	Stream string
@@ -157,23 +128,16 @@ type drainRecord struct {
 	src    *logSource
 }
 
-// logSource is what a container's lines are labelled with, shared by
-// all of them. No server: drains are the org's, and only operators see
-// servers (seesServers). ndjson is the end of each http drain line,
-// encoded once; host is syslog's HOSTNAME, project.environment; red masks
-// the release's secret values (nil: it has none).
 type logSource struct {
 	Project, Environment, Service string
 	Release                       int64
 	ndjson                        []byte
 	host                          string
 	red                           *redactor
-	// serviceID is the service whose errors the lines show
-	// (errors_logs.go).
+
 	serviceID int64
 }
 
-// newLogSource labels a container's lines.
 func newLogSource(project, env, service string, release int64) *logSource {
 	s := &logSource{Project: project, Environment: env, Service: service, Release: release, host: project + "." + env}
 	b := append([]byte(nil), `,"project":`...)
@@ -188,16 +152,11 @@ func newLogSource(project, env, service string, release int64) *logSource {
 	return s
 }
 
-// drainLine turns a container's log line into what drains send: the
-// line `dock logs` shows (ServiceLogs) to someone who can't reveal
-// secrets, its release's secret values masked. A drain has no actor, so
-// it always masks.
 func drainLine(l node.LogLine, src *logSource) drainRecord {
 	text, _ := src.red.line(l.Text)
 	return drainRecord{Time: l.Time, Stream: l.Stream, Text: text, src: src}
 }
 
-// releaseLogSource labels and masks the lines of rel's container.
 func (c *Core) releaseLogSource(rel store.Release, project, env, service string) (*logSource, error) {
 	red, err := c.releaseRedactor(rel)
 	if err != nil {
@@ -208,8 +167,6 @@ func (c *Core) releaseLogSource(rel store.Release, project, env, service string)
 	return src, nil
 }
 
-// newDrainManager starts the drains' state; allow is the private CIDRs
-// apps may reach, which drains may then reach too (egressGuard.allow).
 func newDrainManager(allow []netip.Prefix) *drainManager {
 	m := &drainManager{
 		envs: map[int64]*drainEnv{}, byID: map[int64]*drain{},
@@ -221,12 +178,6 @@ func newDrainManager(allow []netip.Prefix) *drainManager {
 	return m
 }
 
-// newDrainClient is the HTTP client http and Loki drains post with. It
-// never follows redirects, never uses a proxy (that would connect to the
-// proxy, not the drain, past the guard) and never connects to addresses
-// the guard refuses (checked after DNS). It keeps one idle connection per host,
-// closed by the transport 90 s after the last delivery, so a busy drain
-// doesn't handshake for every batch and an idle one holds nothing.
 func newDrainClient(g *egressGuard) *http.Client {
 	return &http.Client{
 		Timeout:       drainSendTimeout,
@@ -247,15 +198,12 @@ func newDrainClient(g *egressGuard) *http.Client {
 // For tests whose receivers listen on 127.0.0.1.
 func (c *Core) AllowLoopbackLogDrains(allow bool) { c.logDrains.guard.loopback.Store(allow) }
 
-// get returns a drain by ID, or nil.
 func (m *drainManager) get(id int64) *drain {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.byID[id]
 }
 
-// addLogDrain starts a drain and reports whether its environment had
-// none before (so containers past maxServerFollows need followers now).
 func (c *Core) addLogDrain(r store.LogDrain, cfg drainConfig) (first bool) {
 	m := c.logDrains
 	m.mu.Lock()
@@ -281,8 +229,6 @@ func (c *Core) addLogDrain(r store.LogDrain, cfg drainConfig) (first bool) {
 	return first
 }
 
-// removeLogDrain stops a drain. The environment's followers keep
-// reading its containers for errors.
 func (c *Core) removeLogDrain(id int64) {
 	m := c.logDrains
 	m.mu.Lock()
@@ -309,11 +255,9 @@ func (c *Core) removeLogDrain(id int64) {
 	}
 }
 
-// drainContainerEvent starts following a service container when it
-// starts, and forgets a destroyed one. Other containers cost nothing.
 func (c *Core) drainContainerEvent(serverID int64, ev node.ContainerEvent) {
 	if ev.Labels.Service == "" || ev.Labels.Release == "" {
-		return // not a service container (jobs and BuildKit never get here)
+		return
 	}
 	switch ev.Action {
 	case "destroy":
@@ -327,18 +271,11 @@ func (c *Core) drainContainerEvent(serverID int64, ev node.ContainerEvent) {
 		if err1 != nil || err2 != nil {
 			return
 		}
-		// A container can write before Docker stamps its start event; a
-		// second of slack keeps those lines.
+
 		c.followContainer(serverID, envID, ev.ContainerID, relID, ev.Time.Add(-time.Second), nil, &ev.Labels)
 	}
 }
 
-// followEnv follows the running service containers of an environment
-// that got its first drain, from now on (or after the last line read from
-// each): those past maxServerFollows weren't followed before. With
-// serverID set, only if the environment runs there. Containers already
-// followed are left alone; a server that isn't connected is skipped until
-// it is (followServer).
 func (c *Core) followEnv(ctx context.Context, envID, serverID int64) {
 	rows, err := c.store.ListDrainContainers(ctx, envID)
 	if err != nil {
@@ -357,10 +294,6 @@ func (c *Core) followEnv(ctx context.Context, envID, serverID int64) {
 	}
 }
 
-// followServer follows the running service containers on a server, as
-// the daemon starts or the server (re)connects or resyncs: from now on,
-// or after the last line read from each. Containers already followed are
-// left alone.
 func (c *Core) followServer(ctx context.Context, serverID int64) {
 	if _, err := c.runtimeFor(serverID); err != nil {
 		return
@@ -379,13 +312,6 @@ func (c *Core) followServer(ctx context.Context, serverID int64) {
 	}
 }
 
-// followContainer starts a follower for a service container. If one
-// still runs (a quick restart, whose old log stream hasn't ended yet), it
-// records the restart and that follower starts the next when it ends.
-// Lines are read from since, or just after the last line read from the
-// container if a follower ran before. row (from followServer and
-// followEnv) has the release and its labels; nil looks them up, and then
-// labels (from a container event) must match the release.
 func (c *Core) followContainer(serverID, envID int64, id string, releaseID int64, since time.Time, row *store.ListDrainContainersRow, labels *node.Labels) {
 	m := c.logDrains
 	m.mu.Lock()
@@ -422,10 +348,6 @@ func (c *Core) followContainer(serverID, envID int64, id string, releaseID int64
 	c.goCaught("following a container's logs", func() { c.follow(f, id, releaseID, since, row, labels) })
 }
 
-// follow reads a container's output for errors and copies it, masked,
-// into its environment's drains until the container's log stream ends or
-// the daemon closes. If the container started again meanwhile, it then
-// starts the next follower, after the last line it read.
 func (c *Core) follow(f *follower, id string, releaseID int64, since time.Time, row *store.ListDrainContainersRow, labels *node.Labels) {
 	defer c.wg.Done()
 	env, serverID := f.env, f.server
@@ -489,9 +411,6 @@ func (c *Core) follow(f *follower, id string, releaseID int64, since time.Time, 
 	}
 }
 
-// logSource labels the lines of a release's container, after checking
-// that the release is of a service in env on serverID and, for a
-// container event, that the container's labels say the same.
 func (c *Core) logSource(env *drainEnv, serverID, releaseID int64, labels *node.Labels) (*logSource, error) {
 	r, err := c.store.GetLogSource(c.ctx, releaseID)
 	if err != nil {
@@ -506,9 +425,6 @@ func (c *Core) logSource(env *drainEnv, serverID, releaseID int64, labels *node.
 	return c.releaseLogSource(r.Release, r.Project, r.Environment, r.Service)
 }
 
-// enqueue queues a line for d without ever blocking: a full queue drops
-// it and counts it. The first line queued starts the drain's sender; a
-// full batch wakes it early.
 func (c *Core) enqueue(d *drain, r drainRecord) {
 	d.mu.Lock()
 	if len(d.queue) >= drainQueueLines || d.queued+len(r.Text) > drainQueueBytes || d.ctx.Err() != nil {
@@ -523,8 +439,7 @@ func (c *Core) enqueue(d *drain, r drainRecord) {
 	d.mu.Unlock()
 	switch {
 	case start:
-		// The caller is a follower, counted in c.wg, so Close can't be
-		// past its Wait.
+
 		c.wg.Add(1)
 		c.goCaught("delivering to a log drain", func() { c.sendDrain(d) })
 	case full:
@@ -535,8 +450,6 @@ func (c *Core) enqueue(d *drain, r drainRecord) {
 	}
 }
 
-// sendDrain delivers a drain's queue in batches until it is empty, then
-// exits; the next line queued starts it again.
 func (c *Core) sendDrain(d *drain) {
 	defer c.wg.Done()
 	batch := make([]drainRecord, 0, drainBatchLines)
@@ -553,7 +466,7 @@ func (c *Core) sendDrain(d *drain) {
 		}
 		if n == 0 {
 			d.running = false
-			d.queue = nil // a burst's backing array goes with it
+			d.queue = nil
 			d.mu.Unlock()
 			return
 		}
@@ -569,21 +482,15 @@ func (c *Core) sendDrain(d *drain) {
 	}
 }
 
-// deliverCaught is deliverBatch for sendDrain: a panic on a batch drops
-// that batch, and the sender goes on with the next.
 func (c *Core) deliverCaught(d *drain, batch []drainRecord, buf *bytes.Buffer) (more bool) {
 	more = true
 	defer recovered(c.log, "delivering to a log drain")
 	return c.deliverBatch(d, batch, buf)
 }
 
-// waitBatch waits until the queue holds a full batch or drainBatchWait
-// has passed since the sender started on it, so a trickle of lines goes
-// out once a second instead of one request per line. The timer runs only
-// while lines are queued. False means the drain stopped.
 func (d *drain) waitBatch() bool {
 	select {
-	case <-d.kick: // a stale wake-up from the batch just taken
+	case <-d.kick:
 	default:
 	}
 	d.mu.Lock()
@@ -603,10 +510,6 @@ func (d *drain) waitBatch() bool {
 	return true
 }
 
-// deliverBatch sends one batch until it goes through, backing off from
-// drainRetryMin, doubling to drainRetryMax, while the queue keeps
-// filling and dropping what doesn't fit. The backoff timer runs only
-// while a drain's sink fails. False means the drain stopped.
 func (c *Core) deliverBatch(d *drain, batch []drainRecord, buf *bytes.Buffer) bool {
 	wait := drainRetryMin
 	for {
@@ -632,7 +535,6 @@ func (c *Core) deliverBatch(d *drain, batch []drainRecord, buf *bytes.Buffer) bo
 	}
 }
 
-// delivered records n lines sent.
 func (d *drain) delivered(n int) {
 	d.sent.Add(int64(n))
 	t := now()
@@ -641,8 +543,6 @@ func (d *drain) delivered(n int) {
 	d.mu.Unlock()
 }
 
-// failed records a failed delivery and reports whether the drain was
-// working until now.
 func (d *drain) failed(err error) (wasOK bool) {
 	msg := err.Error()
 	if len(msg) > 500 {
@@ -655,7 +555,6 @@ func (d *drain) failed(err error) (wasOK bool) {
 	return wasOK
 }
 
-// status is the drain's delivery status for the API.
 func (d *drain) status() apitypes.LogDrainStatus {
 	d.mu.Lock()
 	defer d.mu.Unlock()

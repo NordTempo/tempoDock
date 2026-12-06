@@ -44,75 +44,46 @@ import (
 // is that org's, for its members and its channels; one about a server or
 // Dock itself is the platform's, for operators and platform channels.
 
-// alertSignal raises or resolves an alert. Code that sees something
-// alert-worthy beyond the built-in conditions (a failed backup) calls
-// signalAlert, or attaches a signal to the event it publishes anyway
-// (busEvent.alert): the engine picks it up from the bus.
 type alertSignal struct {
-	// Key names the condition: one open alert per key.
 	Key      string
 	Kind     apitypes.AlertKind
 	Severity apitypes.AlertSeverity
 	Title    string
-	// Message is a human sentence; the command that shows more goes in
-	// Command, what it points at in Target.
+
 	Message string
 	Command string
 	Target  *apitypes.AlertTarget
-	// What the alert is about, where that applies.
+
 	Project, Environment, Service, Server string
 	projectID, serviceID                  int64
-	// orgID, when set, is the org the alert belongs to, for one that
-	// names no project or service (an org's own connection).
+
 	orgID int64
-	// Resolve closes the open alert with Key; of the other fields only
-	// Gone is read.
+
 	Resolve bool
 	// Gone, with Resolve, says what the alert was about is gone (a check
 	// removed), so it resolves at once instead of settling (ADR 0097).
 	Gone bool
 }
 
-// alertEngine is the alert state. Its methods are called from the bus
-// subscriber, the statistics tick and API requests, under mu.
 type alertEngine struct {
-	// mu guards the maps below. Nothing holding it writes to the store: a
-	// write there would hold every other alert path behind SQLite's
-	// write lock, and its busy wait.
 	mu sync.Mutex
-	// mailTested is when each organization (0: the platform) last tested
-	// an email channel (TestAlertChannel): an entry per organization.
+
 	mailTested map[int64]time.Time
-	// busy holds, by key, the raise or resolve writing an alert now,
-	// closed when it is done (hold): one write per alert at a time.
+
 	busy map[string]chan struct{}
-	// writes is held shared by every alert write and alone by a project
-	// rename, which relabels the project's open alerts in its transaction,
-	// and by a project delete, which deletes its alerts.
+
 	writes sync.RWMutex
-	// sub is the engine's bus subscription, which alertsHandled sends its
-	// barrier through.
+
 	sub *subscription
-	// open holds the open alerts by key: a handful, bounded by servers,
-	// services and domains.
+
 	open map[string]store.Alert
-	// restarts tracks container restarts per running service (stable ID)
-	// for crash loops; an entry goes when the service stops (archived,
-	// nothing deployed) or a new release goes live. A quiet entry is kept
-	// with no times, so its next restart counts.
+
 	restarts map[string]*restartLog
-	// failed is the number of each service's newest failed release while
-	// its deploy alert may be open: an older release's active event, which
-	// its cutover publishes after the release reads active, can arrive
-	// after a newer release already failed, and must not resolve that
-	// failure's alert. An entry goes when a release at least as new goes
-	// live; bounded by services.
+
 	failed map[string]int64
-	// offline is when each unreachable server was first seen so.
+
 	offline map[int64]time.Time
-	// hot is when each server's memory or CPU was first seen above its
-	// threshold, by "memory:<id>" or "cpu:<id>"; an entry goes when the
-	// server is back under it. Bounded by servers.
+
 	hot map[string]time.Time
 	// causes are the diagnoses (ADR 0071) of open crash loop and
 	// unhealthy alerts, by alert key: raiseAlert says the cause and points
@@ -122,15 +93,12 @@ type alertEngine struct {
 	// opens. Both are bounded by services.
 	causes     map[string]alertCause
 	diagnosing map[string]bool
-	// started bounds how long a server counts as offline: nothing is
-	// known of the time before the daemon started.
+
 	started time.Time
-	// outbox holds notifications being sent (alerts_notify.go), hooks the
-	// status pages' updates being posted (status_hooks.go).
+
 	outbox outbox
 	hooks  deliveryQueue[hookDelivery]
-	// pushoverURL is Pushover's messages API (defaultPushoverURL); tests
-	// point it at a receiver.
+
 	pushoverURL string
 	// client posts to the platform's channels (newChannelClient), never
 	// to addresses guard refuses; orgClient to orgs' channels and status
@@ -140,15 +108,11 @@ type alertEngine struct {
 	guard, orgGuard   egressGuard
 }
 
-// alertCause is an alert's diagnosis: its release, the likely cause
-// (empty when no rule matched) and the command that shows it.
 type alertCause struct {
 	release          int64
 	summary, command string
 }
 
-// withCause says a diagnosed alert's likely cause and points it at the
-// diagnosis; the message's cause is the rule's sentence, never log text.
 func withCause(s alertSignal, cs alertCause) alertSignal {
 	if cs.summary != "" {
 		s.Message += " Likely cause: " + cs.summary + "."
@@ -157,10 +121,6 @@ func withCause(s alertSignal, cs alertCause) alertSignal {
 	return s
 }
 
-// diagnosedAlert captures a running service's diagnosis for an alert of
-// kind about to open (a crash loop), then raises it with its cause, so
-// the first notification says it. Runs in its own goroutine: capturing
-// reads the container over the node link, within a few seconds.
 func (c *Core) diagnosedAlert(s alertSignal, kind apitypes.DiagnosisKind) {
 	defer c.wg.Done()
 	ctx := c.ctx
@@ -172,7 +132,7 @@ func (c *Core) diagnosedAlert(s alertSignal, kind apitypes.DiagnosisKind) {
 	e := c.alerts
 	e.mu.Lock()
 	delete(e.diagnosing, s.Key)
-	// A service stopped meanwhile lost its restart count: no alert.
+
 	still := e.restarts[strings.TrimPrefix(s.Key, "crash:")] != nil
 	if ref != nil && still {
 		e.causes[s.Key] = c.causeOf(ss, ref)
@@ -183,7 +143,6 @@ func (c *Core) diagnosedAlert(s alertSignal, kind apitypes.DiagnosisKind) {
 	}
 }
 
-// causeOf is the alert cause of a running service's diagnosis.
 func (c *Core) causeOf(ss svcScope, ref *apitypes.DiagnosisRef) alertCause {
 	cs := alertCause{command: fmt.Sprintf("dock diagnose %s", svcFlags(ss.project.Name, ss.env.Name, ss.svc.Name))}
 	if ref.Rule != "" {
@@ -195,15 +154,11 @@ func (c *Core) causeOf(ss svcScope, ref *apitypes.DiagnosisRef) alertCause {
 	return cs
 }
 
-// restartLog is a service's restart count as last seen and the times of
-// its latest restarts (at most [alerts] crash_loop_restarts).
 type restartLog struct {
 	count int
 	times []time.Time
 }
 
-// newAlertEngine is the alerts' state; allow is the private CIDRs orgs'
-// channels and hooks may reach (`[network] allow_private`).
 func newAlertEngine(allow []netip.Prefix) *alertEngine {
 	e := &alertEngine{
 		open: map[string]store.Alert{}, restarts: map[string]*restartLog{}, failed: map[string]int64{}, offline: map[int64]time.Time{}, hot: map[string]time.Time{},
@@ -251,13 +206,10 @@ func (c *Core) startAlerts(ctx context.Context) error {
 	return nil
 }
 
-// alertEventTypes are the bus events the engine reads.
 var alertEventTypes = map[apitypes.EventType]bool{
 	apitypes.EventRelease: true, apitypes.EventServiceStatus: true, apitypes.EventDomain: true, apitypes.EventServer: true,
 }
 
-// watchAlerts applies bus events until Core closes. If events were
-// dropped, deploy and domain alerts are reconciled from the DB.
 func (c *Core) watchAlerts(sub *subscription) {
 	defer c.wg.Done()
 	defer sub.close()
@@ -275,8 +227,6 @@ func (c *Core) watchAlerts(sub *subscription) {
 	}
 }
 
-// alertEvent applies one bus event for watchAlerts. A panic on it ends
-// that event's handling, and the engine goes on with the next.
 func (c *Core) alertEvent(sub *subscription, ev LiveEvent) {
 	defer recovered(c.log, "applying an event to the alerts")
 	if sub.takeLagged() {
@@ -285,10 +235,6 @@ func (c *Core) alertEvent(sub *subscription, ev LiveEvent) {
 	c.onAlertEvent(c.ctx, ev, time.Now())
 }
 
-// alertsHandled returns once the engine has handled every bus event
-// published before the call: a barrier through its subscription, which it
-// reads in order. Tests wait on it instead of sleeping. False if ctx ends
-// first or the engine isn't running.
 func (c *Core) alertsHandled(ctx context.Context) bool {
 	e := c.alerts
 	e.mu.Lock()
@@ -311,8 +257,6 @@ func (c *Core) alertsHandled(ctx context.Context) bool {
 	}
 }
 
-// hold waits until no raise or resolve of alert key runs and claims it;
-// release ends the claim. False if ctx ends first.
 func (e *alertEngine) hold(ctx context.Context, key string) (release func(), ok bool) {
 	for {
 		e.mu.Lock()
@@ -337,12 +281,10 @@ func (e *alertEngine) hold(ctx context.Context, key string) (release func(), ok 
 	}
 }
 
-// signalAlert raises or resolves an alert right away.
 func (c *Core) signalAlert(ctx context.Context, s alertSignal) {
 	c.applySignal(ctx, s, time.Now())
 }
 
-// applySignal raises or resolves the alert a signal names.
 func (c *Core) applySignal(ctx context.Context, s alertSignal, now time.Time) {
 	switch {
 	case s.Resolve && s.Gone:
@@ -354,11 +296,8 @@ func (c *Core) applySignal(ctx context.Context, s alertSignal, now time.Time) {
 	}
 }
 
-// serviceKey is the human-readable address of a service.
 func serviceKey(project, env, service string) string { return project + "/" + env + "/" + service }
 
-// alertServiceKey uses a service's stable ID; events without an identity
-// (synthetic events in tests) retain their human-readable address.
 func alertServiceKey(id int64, project, env, service string) string {
 	if id != 0 {
 		return "service:" + strconv.FormatInt(id, 10)
@@ -366,7 +305,6 @@ func alertServiceKey(id int64, project, env, service string) string {
 	return serviceKey(project, env, service)
 }
 
-// onAlertEvent applies one bus event.
 func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 	if s := ev.signal; s != nil {
 		c.applySignal(ctx, *s, now)
@@ -391,9 +329,7 @@ func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 			s.projectID = ev.projectID
 			c.raiseAlert(ctx, s, now)
 		case apitypes.ReleaseActive:
-			// A new container serves: its restarts start from zero. The
-			// deploy alert resolves unless a newer release failed (the
-			// event came late, see alertEngine.failed).
+
 			c.alerts.mu.Lock()
 			stale := r.Number < c.alerts.failed[svc]
 			if !stale {
@@ -404,9 +340,7 @@ func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 				c.resolveAlert(ctx, "deploy:"+svc, now)
 			}
 			c.resolveAlert(ctx, "crash:"+svc, now)
-			// The health alert is resolved at the cutover (adoptHealth):
-			// by the time this event is read, the new container may be
-			// failing its own check already.
+
 			c.alerts.mu.Lock()
 			delete(c.alerts.restarts, svc)
 			c.alerts.mu.Unlock()
@@ -444,7 +378,7 @@ func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 			c.alerts.mu.Unlock()
 		}
 		if ev.Message == "removed" || s.Status == apitypes.ServerOnline || s.Status == apitypes.ServerRevoked {
-			// Back online settles; a server that is gone resolves at once.
+
 			if s.Status == apitypes.ServerOnline && ev.Message != "removed" {
 				c.resolveAlert(ctx, "server:"+id, now)
 			} else {
@@ -482,9 +416,6 @@ func deployFailed(project, env, service string, number int64, reason, cause stri
 	}
 }
 
-// releaseServes reports whether a service has an active release: what
-// keeps serving when its deploy fails. One indexed read (releases_one_active)
-// per failed deploy; false for events without a service (tests).
 func (c *Core) releaseServes(ctx context.Context, serviceID int64) bool {
 	if serviceID == 0 {
 		return false
@@ -493,8 +424,6 @@ func (c *Core) releaseServes(ctx context.Context, serviceID int64) bool {
 	return err == nil
 }
 
-// backupFailed is the alert for a service's latest backup failing. The
-// next successful backup resolves it.
 func backupFailed(project, env, service string, id int64, reason string, serviceID int64) alertSignal {
 	svc := serviceKey(project, env, service)
 	return alertSignal{
@@ -507,7 +436,6 @@ func backupFailed(project, env, service string, id int64, reason string, service
 	}
 }
 
-// domainError is the alert for a domain in error.
 func domainError(project, env, service, hostname, reason string) alertSignal {
 	return alertSignal{
 		Key: "domain:" + hostname, Kind: apitypes.AlertDomain, Severity: apitypes.SeverityWarning,
@@ -516,8 +444,6 @@ func domainError(project, env, service, hostname, reason string) alertSignal {
 	}
 }
 
-// noContainer reports whether a state means the service has no running
-// container on purpose or at all: nothing to alert on.
 func noContainer(s apitypes.ServiceState) bool {
 	return s == apitypes.ServiceNone || s == apitypes.ServiceStopped || s == apitypes.ServiceAsleep
 }
@@ -532,8 +458,7 @@ func (c *Core) onServiceStatus(ctx context.Context, ev LiveEvent, svc string, st
 		delete(c.alerts.restarts, svc)
 		c.alerts.mu.Unlock()
 		c.resolveAlertNow(ctx, "crash:"+svc, now)
-		// This event may be read late: only a service that is still
-		// stopped loses its health check state and alert.
+
 		if s := c.getStatus(ev.serviceID).State; ev.serviceID != 0 && noContainer(s) {
 			c.resolveAlertNow(ctx, "health:"+svc, now)
 			c.health.forget(ev.serviceID)
@@ -547,12 +472,12 @@ func (c *Core) onServiceStatus(ctx context.Context, ev LiveEvent, svc string, st
 	log := e.restarts[svc]
 	switch {
 	case log == nil:
-		// First sight (or a daemon restart): the count so far is history.
+
 		e.restarts[svc] = &restartLog{count: st.RestartCount}
 		e.mu.Unlock()
 		return
 	case st.RestartCount < log.count:
-		// Another container: counting starts again.
+
 		log.count, log.times = st.RestartCount, log.times[:0]
 	}
 	for n := min(st.RestartCount-log.count, cfg.CrashLoopRestarts); n > 0; n-- {
@@ -596,10 +521,6 @@ func (c *Core) onServiceStatus(ctx context.Context, ev LiveEvent, svc string, st
 	}
 }
 
-// alertTick runs on the statistics tick: disk, memory and CPU alerts from
-// the samples just taken (hosts, by server ID), servers offline for too
-// long, crash loops that calmed down, alerts that stayed clear for their
-// settling time, analytics alerts that need a clock, and reminders.
 func (c *Core) alertTick(ctx context.Context, now time.Time, servers []store.Server, hosts map[int64]apitypes.ServerUsage) {
 	for _, srv := range servers {
 		if u, ok := hosts[srv.ID]; ok && len(u.Disks) > 0 {
@@ -619,7 +540,6 @@ func (c *Core) alertTick(ctx context.Context, now time.Time, servers []store.Ser
 	c.remind(ctx, now)
 }
 
-// diskPercent is how full the fullest of a server's disks is.
 func diskPercent(u apitypes.ServerUsage) (pct float64, disk apitypes.DiskUsage) {
 	for _, d := range u.Disks {
 		if d.TotalBytes <= 0 {
@@ -632,11 +552,8 @@ func diskPercent(u apitypes.ServerUsage) (pct float64, disk apitypes.DiskUsage) 
 	return pct, disk
 }
 
-// diskHysteresis is how far below the warning threshold a disk must drop
-// before its alert resolves, so one hovering at the line doesn't flap.
 const diskHysteresis = 2
 
-// diskAlert raises, updates or resolves a server's disk alert.
 func (c *Core) diskAlert(ctx context.Context, srv store.Server, u apitypes.ServerUsage, now time.Time) {
 	cfg := c.cfg.Alerts
 	key := "disk:" + strconv.FormatInt(srv.ID, 10)
@@ -650,7 +567,7 @@ func (c *Core) diskAlert(ctx context.Context, srv store.Server, u apitypes.Serve
 		c.resolveAlert(ctx, key, now)
 		return
 	default:
-		return // in the hysteresis band: an open alert stays as it is
+		return
 	}
 	shown := int(math.Floor(pct))
 	msg := fmt.Sprintf("%s: %s of %s used.", strings.Join(disk.Paths, ", "), gb(disk.UsedBytes), gb(disk.TotalBytes))
@@ -663,13 +580,8 @@ func (c *Core) diskAlert(ctx context.Context, srv store.Server, u apitypes.Serve
 	}, now)
 }
 
-// pressureHysteresis is how far below its threshold a server's memory or
-// CPU must drop before its alert resolves.
 const pressureHysteresis = 5
 
-// sustained tracks how long a reading has been above its threshold: it
-// reports whether it has been for at least d, and forgets the reading
-// once it is under (resolving its alert) below the hysteresis band.
 func (c *Core) sustained(ctx context.Context, key string, over, under bool, d time.Duration, now time.Time) bool {
 	e := c.alerts
 	e.mu.Lock()
@@ -688,9 +600,6 @@ func (c *Core) sustained(ctx context.Context, key string, over, under bool, d ti
 	return over && now.Sub(since) >= d
 }
 
-// memoryAlert raises a server's memory alert once its memory has been
-// fuller than [alerts] memory_warning_percent for memory_minutes, critical
-// above memory_critical_percent, and resolves it once it is back under.
 func (c *Core) memoryAlert(ctx context.Context, srv store.Server, u apitypes.ServerUsage, now time.Time) {
 	if u.MemoryTotalBytes <= 0 {
 		return
@@ -714,9 +623,6 @@ func (c *Core) memoryAlert(ctx context.Context, srv store.Server, u apitypes.Ser
 	}, now)
 }
 
-// cpuAlert raises a server's CPU alert once its CPUs have been busier than
-// [alerts] cpu_percent for cpu_minutes (0 turns it off), and resolves it
-// once they are back under.
 func (c *Core) cpuAlert(ctx context.Context, srv store.Server, u apitypes.ServerUsage, now time.Time) {
 	cfg := c.cfg.Alerts
 	if cfg.CPUPercent == 0 {
@@ -735,12 +641,8 @@ func (c *Core) cpuAlert(ctx context.Context, srv store.Server, u apitypes.Server
 	}, now)
 }
 
-// gb formats bytes as gigabytes with one decimal.
 func gb(b int64) string { return strconv.FormatFloat(float64(b)/(1<<30), 'f', 1, 64) + " GB" }
 
-// offlineAlert raises a server's offline alert once it has been
-// unreachable for [alerts] server_offline_minutes, and resolves it when it
-// is back (after settling) or revoked (at once).
 func (c *Core) offlineAlert(ctx context.Context, srv store.Server, now time.Time) {
 	key := "server:" + strconv.FormatInt(srv.ID, 10)
 	status := c.serverStatus(srv)
@@ -778,9 +680,6 @@ func (c *Core) offlineAlert(ctx context.Context, srv store.Server, now time.Time
 	}, now)
 }
 
-// calmCrashLoops resolves crash loop alerts of services that haven't
-// restarted for [alerts] crash_loop_minutes, and clears quiet services'
-// restart times.
 func (c *Core) calmCrashLoops(ctx context.Context, now time.Time) {
 	window := time.Duration(c.cfg.Alerts.CrashLoopMinutes) * time.Minute
 	e := c.alerts
@@ -796,8 +695,7 @@ func (c *Core) calmCrashLoops(ctx context.Context, now time.Time) {
 		}
 	}
 	for key, a := range e.open {
-		// A crash loop alert from before a restart, for a service that
-		// hasn't restarted since.
+
 		if a.Kind == string(apitypes.AlertCrashLoop) && e.restarts[strings.TrimPrefix(key, "crash:")] == nil && now.Sub(e.started) > window {
 			calm = append(calm, key)
 		}
@@ -808,9 +706,6 @@ func (c *Core) calmCrashLoops(ctx context.Context, now time.Time) {
 	}
 }
 
-// reconcileAlerts makes deploy and domain alerts match the DB: services
-// whose newest release failed and domains in error have one, nothing else
-// does. It runs on start and when the engine missed bus events.
 func (c *Core) reconcileAlerts(ctx context.Context, now time.Time) {
 	want := map[string]alertSignal{}
 	failed, err := c.store.ListFailedLatestReleases(ctx)
@@ -866,12 +761,10 @@ func (c *Core) reconcileAlerts(ctx context.Context, now time.Time) {
 // "repeated" (ADR 0097).
 func (c *Core) raiseAlert(ctx context.Context, s alertSignal, now time.Time) {
 	t := now.UTC()
-	// A maintenance window in progress holds alerts about what it covers:
-	// recorded, sent when it ends (status_maintenance.go).
+
 	muted := c.maintMutedBy(s)
 	e := c.alerts
-	// Claimed, then read under mu, written without it, then stored again
-	// under mu: the claim keeps a second write of this alert out.
+
 	release, ok := e.hold(ctx, s.Key)
 	if !ok {
 		return
@@ -912,8 +805,7 @@ func (c *Core) raiseAlert(ctx context.Context, s alertSignal, now time.Time) {
 			c.log.Error("update alert", "alert", s.Key, "err", err)
 			return
 		}
-		// Onto the entry as it is now: a maintenance window may have
-		// unmuted it meanwhile.
+
 		e.mu.Lock()
 		if latest, still := e.open[s.Key]; still {
 			cur = latest
@@ -967,10 +859,6 @@ func (c *Core) raiseAlert(ctx context.Context, s alertSignal, now time.Time) {
 	c.notify(ctx, row, "opened", now)
 }
 
-// alertOrg is the org an alert belongs to: the one its signal names
-// (orgID), its project's, or its service's; nil (the platform's) for an
-// alert that names none, about a server or Dock itself. A new kind of alert falls into place by what
-// it names. One indexed read, when an alert opens.
 func (c *Core) alertOrg(ctx context.Context, s alertSignal) *int64 {
 	var org int64
 	var err error
@@ -985,14 +873,13 @@ func (c *Core) alertOrg(ctx context.Context, s alertSignal) *int64 {
 		return nil
 	}
 	if err != nil {
-		// Projects are never deleted: only a failing DB gets here.
+
 		c.log.Error("alerts: find the alert's org", "alert", s.Key, "err", err)
 		return nil
 	}
 	return &org
 }
 
-// alertOrgID is an alert's org, 0 for the platform.
 func alertOrgID(a store.Alert) int64 {
 	if a.OrgID == nil {
 		return 0
@@ -1000,9 +887,6 @@ func alertOrgID(a store.Alert) int64 {
 	return *a.OrgID
 }
 
-// seesAlert reports whether a sees an org alert: a token limited to an
-// environment sees that environment's alerts only. Alerts keep their
-// environment by name, so it is matched by name.
 func (a Actor) seesAlert(r store.Alert) bool {
 	env := int64(0)
 	if a.EnvironmentID != 0 {
@@ -1014,7 +898,6 @@ func (a Actor) seesAlert(r store.Alert) bool {
 	return a.canSee(alertOrgID(r), alertProjectID(r), env)
 }
 
-// alertProjectID is the project an alert is about, 0 for none.
 func alertProjectID(a store.Alert) int64 {
 	if a.ProjectID == nil {
 		return 0
@@ -1022,10 +905,6 @@ func alertProjectID(a store.Alert) int64 {
 	return *a.ProjectID
 }
 
-// resolveServiceAlerts closes every alert an archived service can hold:
-// its deploy, backup, restore, crash and health alerts and those of its
-// domains (hostnames), at once, and drops its health check state. finishArchive calls it,
-// so the alerts close at once instead of at the next reconcileAlerts.
 func (c *Core) resolveServiceAlerts(ctx context.Context, serviceID int64, hostnames []string) {
 	now := time.Now()
 	svc := alertServiceKey(serviceID, "", "", "")
@@ -1038,8 +917,6 @@ func (c *Core) resolveServiceAlerts(ctx context.Context, serviceID int64, hostna
 	c.health.forget(serviceID)
 }
 
-// settles reports whether alerts of kind settle before they resolve (ADR
-// 0097): the kinds whose condition flaps.
 func settles(kind apitypes.AlertKind) bool {
 	switch kind {
 	case apitypes.AlertUnhealthy, apitypes.AlertUptimeDown, apitypes.AlertCrashLoop, apitypes.AlertServerOffline:
@@ -1055,40 +932,24 @@ func repeats(kind apitypes.AlertKind) bool {
 	return kind == apitypes.AlertDeployFailed || kind == apitypes.AlertBackupFailed || kind == apitypes.AlertHostSecurity
 }
 
-// resolveMode is how resolveAlertID closes an alert.
 type resolveMode int
 
 const (
-	// resolveCleared: the condition cleared by itself. An alert of a kind
-	// that settles is only marked cleared; any other resolves.
 	resolveCleared resolveMode = iota
-	// resolveNow: what the alert is about is gone, or a person said so.
+
 	resolveNow
-	// resolveSettled: the tick found the alert clear for its settling
-	// time; it resolves unless the condition came back meanwhile.
+
 	resolveSettled
 )
 
-// resolveAlert is for a condition that cleared by itself. It closes the
-// open alert for key, if there is one, and tells the channels that were
-// told about it; an alert of a kind that settles (settles, with [alerts]
-// settle_minutes above 0) is marked cleared instead and stays open: its
-// alert event is published, nothing is sent to channels, until
-// settleAlerts resolves it or raiseAlert finds the condition back.
 func (c *Core) resolveAlert(ctx context.Context, key string, now time.Time) {
 	c.resolveAlertID(ctx, key, 0, now, resolveCleared)
 }
 
-// resolveAlertNow closes the open alert for key at once, settling or
-// not: what it is about is gone (a service archived or stopped on
-// purpose, a server or check removed) or a person resolved it.
 func (c *Core) resolveAlertNow(ctx context.Context, key string, now time.Time) {
 	c.resolveAlertID(ctx, key, 0, now, resolveNow)
 }
 
-// settleAlerts resolves the open alerts whose condition has stayed clear
-// for [alerts] settle_minutes. It runs on the statistics tick; with no
-// cleared alert it is a pass over the open ones in memory.
 func (c *Core) settleAlerts(ctx context.Context, now time.Time) {
 	settle := time.Duration(c.cfg.Alerts.SettleMinutes) * time.Minute
 	e := c.alerts
@@ -1106,13 +967,9 @@ func (c *Core) settleAlerts(ctx context.Context, now time.Time) {
 	}
 }
 
-// resolveAlertID is resolveAlert for the open alert with row ID id only
-// (0: whichever is open), for a caller that decided on an alert it read
-// earlier and must not close one opened since; mode says whether it
-// settles first.
 func (c *Core) resolveAlertID(ctx context.Context, key string, id int64, now time.Time, mode resolveMode) {
 	e := c.alerts
-	release, ok := e.hold(ctx, key) // as raiseAlert: no write under mu
+	release, ok := e.hold(ctx, key)
 	if !ok {
 		return
 	}
@@ -1123,17 +980,17 @@ func (c *Core) resolveAlertID(ctx context.Context, key string, id int64, now tim
 	if id != 0 && ok && a.ID != id {
 		e.mu.Unlock()
 		e.writes.RUnlock()
-		return // a newer alert under the key: not this caller's
+		return
 	}
 	clear := ok && mode == resolveCleared && c.cfg.Alerts.SettleMinutes > 0 && settles(apitypes.AlertKind(a.Kind))
-	// Cleared already, or (for the tick) the condition is back: as it is.
+
 	if !ok || (clear && a.ClearedAt != nil) || (mode == resolveSettled && a.ClearedAt == nil) {
 		e.mu.Unlock()
 		e.writes.RUnlock()
 		return
 	}
 	if !clear {
-		delete(e.causes, key) // the next occurrence is diagnosed again
+		delete(e.causes, key)
 	}
 	e.mu.Unlock()
 	t := now.UTC()
@@ -1152,7 +1009,7 @@ func (c *Core) resolveAlertID(ctx context.Context, key string, id int64, now tim
 		e.open[key] = a
 		e.mu.Unlock()
 		e.writes.RUnlock()
-		c.publishAlert(a) // open pages show it clear since t
+		c.publishAlert(a)
 		return
 	}
 	if err := c.store.ResolveAlert(ctx, store.ResolveAlertParams{At: &t, ID: a.ID}); err != nil {
@@ -1181,8 +1038,6 @@ func severityRank(s apitypes.AlertSeverity) int {
 	return 1
 }
 
-// publishAlert sends an alert event to those who see the alert: its
-// org's members, or for a platform alert operators.
 func (c *Core) publishAlert(a store.Alert) {
 	out := toAlert(a)
 	var projectID int64
@@ -1211,27 +1066,20 @@ func toAlert(a store.Alert) apitypes.Alert {
 	return out
 }
 
-// alertTargetJSON is how an alert's target is stored: JSON, or empty
-// without one.
 func alertTargetJSON(t *apitypes.AlertTarget) string {
 	if t == nil {
 		return ""
 	}
-	b, _ := json.Marshal(t) // a struct of strings and numbers: never fails
+	b, _ := json.Marshal(t)
 	return string(b)
 }
 
-// svcFlags are the CLI flags naming a service, for an alert's command.
 func svcFlags(project, env, service string) string {
 	return "-p " + project + " -e " + env + " -s " + service
 }
 
-// maxAlertList caps one page of alerts.
 const maxAlertList = 500
 
-// alertsIn is the org whose alerts the actor reads or changes: with
-// platform the platform's (0), for operators; otherwise the actor's org,
-// with scope need.
 func alertsIn(a Actor, platform bool, need apitypes.Scope, action string) (int64, error) {
 	if platform {
 		perm := PlatformAlerts
@@ -1284,7 +1132,6 @@ func (c *Core) ListAlerts(ctx context.Context, a Actor, platform, all bool, limi
 	return out, nil
 }
 
-// sortAlerts orders open alerts critical first, then newest first.
 func sortAlerts(as []apitypes.Alert) {
 	slices.SortFunc(as, func(x, y apitypes.Alert) int {
 		if d := severityRank(y.Severity) - severityRank(x.Severity); d != 0 {

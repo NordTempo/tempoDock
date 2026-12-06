@@ -40,21 +40,14 @@ import (
 // them at start, after a switch and when a server reconnects, and closes
 // those whose rows went. No polling: a connection costs one lookup.
 
-// forwardState is the open listeners, by server and port.
 type forwardState struct {
 	mu   sync.Mutex
 	open map[forwardKey]net.Listener
-	// holdMu guards holding. It is its own lock, taken after mu or alone,
-	// never before it: host port allocation reads holding inside a write
-	// transaction, and mu is held across a node's forward-listen call.
+
 	holdMu sync.Mutex
-	// holding are the ports of a move's hold that have no forward row
-	// (yet): the service each one's connections are for. They are taken
-	// for allocation (allocateHostPort) from the moment one is picked.
+
 	holding map[forwardKey]int64
-	// taken are host ports a container failed to bind: something Dock
-	// doesn't track listens there (takenPort). Kept until the daemon
-	// stops; at most the configured range per server.
+
 	taken map[forwardKey]bool
 }
 
@@ -66,17 +59,12 @@ func newForwardState() forwardState {
 	return forwardState{open: map[forwardKey]net.Listener{}, holding: map[forwardKey]int64{}, taken: map[forwardKey]bool{}}
 }
 
-// ensureForwards opens a listener for each of a server's forwards (and
-// ports a hold listens on) that has none, and closes the ones without a
-// row or hold. A server that is offline is left alone; its reconnect
-// calls it again.
 func (c *Core) ensureForwards(ctx context.Context, serverID int64) {
 	rt := c.connected(serverID)
 	if rt == nil {
 		return
 	}
-	// The rows are read under mu: a list read before another call closed
-	// a deleted forward's listener would open it again.
+
 	c.fwd.mu.Lock()
 	defer c.fwd.mu.Unlock()
 	rows, err := c.store.ListServerForwards(ctx, serverID)
@@ -84,7 +72,7 @@ func (c *Core) ensureForwards(ctx context.Context, serverID int64) {
 		c.log.Error("list forwards", "server", serverID, "err", err)
 		return
 	}
-	want := map[int64]int64{} // port: the service its connections are for
+	want := map[int64]int64{}
 	for _, r := range rows {
 		want[r.HostPort] = r.ServiceID
 	}
@@ -133,7 +121,6 @@ func (c *Core) closeDeletedForwards(ctx context.Context) {
 	}
 }
 
-// closeForwards closes every listener of a server (it is being removed).
 func (c *Core) closeForwards(serverID int64) {
 	c.fwd.mu.Lock()
 	defer c.fwd.mu.Unlock()
@@ -145,18 +132,11 @@ func (c *Core) closeForwards(serverID int64) {
 	}
 }
 
-// serveForward accepts a listener's connections, for service svcID,
-// until it closes. A remote listener ends when the link drops; the
-// reconnect opens a new one. The service is the one its forward row or
-// hold had when it opened: a port's service never changes while it
-// listens, and a switch ends the target's forward rows while connections
-// accepted before it still wait in the hold.
 func (c *Core) serveForward(k forwardKey, ln net.Listener, svcID int64) {
 	stop := context.AfterFunc(c.ctx, func() { _ = ln.Close() })
 	defer stop()
 	defer func() {
-		// Whatever ended it, the server stops listening: a port nobody
-		// accepts from would take connections and leave them waiting.
+
 		_ = ln.Close()
 		c.fwd.mu.Lock()
 		if c.fwd.open[k] == ln {
@@ -176,11 +156,8 @@ func (c *Core) serveForward(k forwardKey, ln net.Listener, svcID int64) {
 	}
 }
 
-// forwardConn pipes one connection to service svcID's active container,
-// wherever it is now, once no move holds the service.
 func (c *Core) forwardConn(k forwardKey, in net.Conn, svcID int64) {
-	// Recovered here, not by a helper around it: one closure per
-	// connection is enough. The connection is closed first.
+
 	defer recovered(c.log, "forwarding a connection")
 	defer func() { _ = in.Close() }()
 	c.waitHold(svcID)
@@ -205,12 +182,8 @@ func (c *Core) forwardConn(k forwardKey, in net.Conn, svcID int64) {
 	<-done
 }
 
-// dialTimeout bounds connecting a forwarded connection.
 const dialTimeout = 10 * time.Second
 
-// dialServiceID connects to a service's active container, wherever it
-// is, for a forwarded connection: a remote server counts it against its
-// forwarded connections, apart from the data panel's dials.
 func (c *Core) dialServiceID(ctx context.Context, svcID int64) (net.Conn, error) {
 	svc, err := c.store.GetService(ctx, svcID)
 	if err != nil {
@@ -236,9 +209,6 @@ func (c *Core) dialServiceID(ctx context.Context, svcID int64) (net.Conn, error)
 	return conn, c.nodeErr(env.ServerID, err)
 }
 
-// waitHold blocks while a move holds a service's requests, for at most
-// node.HoldFor, as long as Caddy's retries of a held route wait: one
-// timer per waiting connection, only during a hold.
 func (c *Core) waitHold(svcID int64) {
 	var timeout <-chan time.Time
 	for {
@@ -263,12 +233,6 @@ func (c *Core) waitHold(svcID int64) {
 	}
 }
 
-// holdFreshPort listens on a fresh host port of a server for a service
-// of a move about to enter its hold, before its container stops: its
-// route points there while the hold lasts (applyRoutesLocked), and the
-// switch keeps it as the service's forward. The port is taken from the
-// host port range in a write transaction, as releases' ports are, so the
-// two never collide.
 func (c *Core) holdFreshPort(ctx context.Context, serverID, svcID int64) (int64, error) {
 	rt := c.connected(serverID)
 	if rt == nil {
@@ -304,10 +268,6 @@ func (c *Core) holdFreshPort(ctx context.Context, serverID, svcID int64) (int64,
 	return port, nil
 }
 
-// holdPort listens on a server's port for a service of a move in its
-// hold, once the service's container there stopped and freed it: the
-// hold of a service that got no fresh port. When that fails too, Caddy's
-// retries still hold the requests for a while.
 func (c *Core) holdPort(ctx context.Context, serverID, port, svcID int64) {
 	rt := c.connected(serverID)
 	if rt == nil {
@@ -331,8 +291,6 @@ func (c *Core) holdPort(ctx context.Context, serverID, port, svcID int64) {
 	c.goCounted("serving a forwarded port", func() { c.serveForward(k, ln, svcID) })
 }
 
-// holdPorts are the ports a server holds for services in a move's hold,
-// by service.
 func (c *Core) holdPorts(serverID int64) map[int64]int64 {
 	c.fwd.holdMu.Lock()
 	defer c.fwd.holdMu.Unlock()
@@ -345,8 +303,6 @@ func (c *Core) holdPorts(serverID int64) map[int64]int64 {
 	return out
 }
 
-// heldPortsOn are the ports of a server that holds have taken, and those
-// found taken by something else (takenPort), for host port allocation.
 func (c *Core) heldPortsOn(serverID int64) []int64 {
 	c.fwd.holdMu.Lock()
 	defer c.fwd.holdMu.Unlock()
@@ -364,18 +320,12 @@ func (c *Core) heldPortsOn(serverID int64) []int64 {
 	return out
 }
 
-// takenPort remembers a host port of a server that a container could not
-// bind, so allocation passes it over from now on.
 func (c *Core) takenPort(serverID, port int64) {
 	c.fwd.holdMu.Lock()
 	defer c.fwd.holdMu.Unlock()
 	c.fwd.taken[forwardKey{serverID, port}] = true
 }
 
-// endPortHolds forgets the ports a server holds for services, those
-// closing selects (all when it is nil) closing their listeners too. After
-// a switch their listeners stay, as forwards (closing returns false); a
-// rollback closes them.
 func (c *Core) endPortHolds(serverID int64, svcIDs []int64, closing func(svcID, port int64) bool) {
 	c.fwd.mu.Lock()
 	defer c.fwd.mu.Unlock()
@@ -396,7 +346,6 @@ func (c *Core) endPortHolds(serverID int64, svcIDs []int64, closing func(svcID, 
 	}
 }
 
-// closeWrite half-closes a connection that can, or closes it.
 func closeWrite(conn net.Conn) {
 	if cw, ok := conn.(interface{ CloseWrite() error }); ok {
 		_ = cw.CloseWrite()

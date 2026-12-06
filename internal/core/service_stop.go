@@ -28,12 +28,11 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 	if ss.svc.ArchivedAt != nil {
 		return apitypes.Service{}, invalid("service %s is archived", ss)
 	}
-	// Like deploys, nothing waits for a server that can't be reached.
+
 	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
 		return apitypes.Service{}, err
 	}
-	// Both again in the transaction, after the start hold. A move holds
-	// it while it runs: refused now, a stop doesn't wait for one.
+
 	if r, err := c.store.GetInFlightRelease(ctx, ss.svc.ID); err == nil {
 		return apitypes.Service{}, deployInProgress(ss, r)
 	}
@@ -42,8 +41,7 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 	} else if !store.IsNotFound(err) {
 		return apitypes.Service{}, err
 	}
-	// Recovery starting the service again (startInterruptedService)
-	// either is done or sees the stop: it starts it under this hold.
+
 	release, ok := c.holdStartSoon(ctx, ss.svc.ID)
 	if !ok {
 		return apitypes.Service{}, conflict("%s is being deployed or started again; stop it once that finishes", ss)
@@ -51,11 +49,7 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 	defer release()
 	var active store.Release
 	var stopped bool
-	// One transaction with the in-flight check, which startRelease makes
-	// in its own: a deploy and a stop never both go ahead. An in-place
-	// restore stops the service and starts it again itself; it marks the
-	// service in a transaction too (lockForRestore), so it either sees
-	// this stop when it reads the service again or this stop sees it.
+
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		if err := c.restoreWriting(ss, "stop it"); err != nil {
 			return err
@@ -63,15 +57,13 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 		if r, err := q.GetInFlightRelease(ctx, ss.svc.ID); err == nil {
 			return deployInProgress(ss, r)
 		}
-		// A move stops and starts the service itself, as it was when the
-		// move began (beginMove checks again in its own transaction).
+
 		if _, err := q.GetOpenEnvironmentMove(ctx, ss.env.ID); err == nil {
 			return moving(ss)
 		} else if !store.IsNotFound(err) {
 			return err
 		}
-		// The environment as it is now: a move that ended while this stop
-		// waited for the start hold left it on another server.
+
 		env, err := q.GetEnvironment(ctx, ss.env.ID)
 		if err != nil {
 			return err
@@ -102,7 +94,7 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 	if err != nil {
 		return apitypes.Service{}, err
 	}
-	// Routes first, so no request reaches a container that is stopping.
+
 	if err := c.applyRoutes(ctx, ss.env.ServerID); err != nil {
 		c.log.Error("apply routes after stop", "service", ss.String(), "err", err)
 	}
@@ -160,16 +152,12 @@ func (c *Core) StartService(ctx context.Context, a Actor, ref ServiceRef) (apity
 	return c.toRelease(ctx, ss, rel, false)
 }
 
-// forgetContainer clears an active release's container once a stop removed
-// it: stats, the data panel and container events then see none.
 func (c *Core) forgetContainer(ctx context.Context, releaseID int64) {
 	if err := c.store.SetReleaseContainer(ctx, store.SetReleaseContainerParams{ContainerID: "", ID: releaseID}); err != nil {
 		c.log.Error("forget the stopped release's container", "release", releaseID, "err", err)
 	}
 }
 
-// moving refuses to stop a service while its environment moves: the
-// move stops and starts it itself, as it was when the move began.
 func moving(ss svcScope) error {
 	return conflict("%s is moving to another server; stop it once the move ends (`dock env move %s --status`)", ss.envScope, ss.env.Name)
 }

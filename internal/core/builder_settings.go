@@ -10,12 +10,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// maxParallelBuilds bounds a builder's parallel builds: they share one
-// BuildKit memory cap, and past a handful each gets too little.
 const maxParallelBuilds = 16
 
-// configureTimeout bounds sending a builder its settings: a unary call
-// that only sets a value on the server.
 const configureTimeout = 10 * time.Second
 
 // parallelBuilds is how many builds s runs at once: its parallel builds
@@ -29,8 +25,6 @@ func (c *Core) parallelBuilds(s store.Server) int {
 	return max(int(s.ParallelBuilds), 1)
 }
 
-// tooOldToParallel reports whether s is online with a dock too old to
-// build in parallel, and the version it runs.
 func (c *Core) tooOldToParallel(s store.Server) (string, bool) {
 	if s.Local || c.nodes == nil {
 		return "", false
@@ -39,20 +33,6 @@ func (c *Core) tooOldToParallel(s store.Server) (string, bool) {
 	return st.Hello.Version, st.Status == remote.StatusOnline && st.Hello.Protocol < remote.ConfigureBuilderProtocol
 }
 
-// configureBuilder sends a builder its settings from Dock's database
-// (node.BuilderSettings: parallel builds, and BuildKit's caps once Dock
-// has them) and gives it as many build slots. It is called
-// whenever they may differ from what the server has: the control plane at
-// start, a server on connect (a restarted dock forgot them), and a change
-// in `dock server update`. Failures are logged: the server then builds
-// one at a time, and the next connect sends them again.
-//
-// One at a time per server (configuring), from the read on: of two calls,
-// the last reads the last setting, and the server and its slots end
-// with it.
-//
-// It doesn't end with the caller's context: a setting that was saved
-// reaches the server even when the request that saved it is gone.
 func (c *Core) configureBuilder(ctx context.Context, serverID int64) {
 	ctx = context.WithoutCancel(ctx)
 	defer c.configuring.hold(serverID)()
@@ -69,7 +49,7 @@ func (c *Core) configureBuilder(ctx context.Context, serverID int64) {
 	ctx, cancel := context.WithTimeout(ctx, configureTimeout)
 	defer cancel()
 	s := node.BuilderSettings{Parallel: n}
-	if !srv.BuildFromFile { // else it keeps its file's caps
+	if !srv.BuildFromFile {
 		s.MemoryMB, s.CPUs = int(srv.BuildMemoryMb), srv.BuildCpus
 	}
 	if err := rt.ConfigureBuilder(ctx, s); err != nil {
@@ -79,14 +59,11 @@ func (c *Core) configureBuilder(ctx context.Context, serverID int64) {
 	c.builds.setSlots(serverID, n)
 }
 
-// serverHolds serializes work per server: hold waits for the server's
-// previous holder and returns its release. Entries go when released.
 type serverHolds struct {
 	mu   sync.Mutex
 	held map[int64]chan struct{}
 }
 
-// hold waits until no one holds id, then holds it until release.
 func (h *serverHolds) hold(id int64) (release func()) {
 	for {
 		h.mu.Lock()
@@ -110,11 +87,6 @@ func (h *serverHolds) hold(id int64) (release func()) {
 	}
 }
 
-// adoptLocalBuildCaps copies the control plane's [buildkit] caps and
-// build timeout from its config file into Dock's settings, once (ADR
-// 0113): the timeout goes to every server, since it was the control
-// plane's for all builders. Afterwards the settings win, and a file that
-// says otherwise gets a line in the log.
 func (c *Core) adoptLocalBuildCaps(ctx context.Context, srv store.Server) (store.Server, error) {
 	bk := c.cfg.BuildKit
 	timeout := int64(bk.TimeoutMinutes)
@@ -160,9 +132,6 @@ func (c *Core) adoptNodeBuildCaps(ctx context.Context, srv store.Server) store.S
 	return got
 }
 
-// buildTimeout is how long a build on builder may run (its build timeout,
-// 30 minutes if unset): a builder that hangs fails the deploy instead of
-// holding its build slot forever.
 func buildTimeout(builder store.Server) time.Duration {
 	if m := builder.BuildTimeoutMinutes; m > 0 {
 		return time.Duration(m) * time.Minute

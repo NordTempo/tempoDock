@@ -26,23 +26,19 @@ import (
 // letting anyone register URLs would have Dock post wherever a stranger
 // says. Visitors follow the Atom feed instead.
 
-// hookConfig is a hook's sealed settings.
 type hookConfig struct {
 	URL    string `json:"url"`
 	Secret string `json:"secret,omitempty"`
 }
 
-// hookDelivery is one post queued for a hook.
 type hookDelivery struct {
 	post apitypes.StatusHookPost
 }
 
-// statusHookAAD binds a hook's sealed settings to its page and name.
 func statusHookAAD(page int64, name string) secrets.AAD {
 	return sealedStatusHook.AAD(strconv.FormatInt(page, 10), name)
 }
 
-// toStatusHook is a hook as lists show it.
 func toStatusHook(h store.StatusHook) apitypes.StatusHook {
 	out := apitypes.StatusHook{Name: h.Name, Kind: apitypes.StatusHookKind(h.Kind), Target: h.Target, LastSentAt: h.LastSentAt,
 		CreatedAt: h.CreatedAt, CreatedBy: h.CreatedBy}
@@ -84,7 +80,7 @@ func (c *Core) AddStatusHook(ctx context.Context, a Actor, slug string, req apit
 	if perr != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return apitypes.CreatedStatusHook{}, invalid("a hook needs an https:// URL: the %s incoming webhook's address", req.Kind)
 	}
-	// Named hosts are checked when posting (newChannelClient), after DNS.
+
 	if err := c.alerts.orgGuard.hostErr(u.Hostname()); err != nil {
 		return apitypes.CreatedStatusHook{}, invalid("%v", err)
 	}
@@ -138,7 +134,6 @@ func (c *Core) AddStatusHook(ctx context.Context, a Actor, slug string, req apit
 	return apitypes.CreatedStatusHook{Hook: toStatusHook(row), Secret: generated}, nil
 }
 
-// statusHook is a page's hook by name.
 func (c *Core) statusHook(ctx context.Context, p store.StatusPage, name string) (store.StatusHook, error) {
 	h, err := c.store.GetStatusHook(ctx, store.GetStatusHookParams{PageID: p.ID, Name: name})
 	if store.IsNotFound(err) {
@@ -196,9 +191,6 @@ func (c *Core) TestStatusHook(ctx context.Context, a Actor, slug, name string) (
 	return out, nil
 }
 
-// statusUpdatePosted queues a public update for the page's hooks: an
-// incident's or window's update u, as the page shows it. Nothing for an
-// unpublished page. One indexed query per update posted.
 func (c *Core) statusUpdatePosted(ctx context.Context, p store.StatusPage, inc store.StatusIncident, u store.StatusUpdate) {
 	if !p.Published {
 		return
@@ -229,8 +221,6 @@ func (c *Core) statusUpdatePosted(ctx context.Context, p store.StatusPage, inc s
 	}
 }
 
-// queueHook queues a post for a hook and starts its sender if it isn't
-// running, through the alert engine's delivery queue.
 func (c *Core) queueHook(id int64, post apitypes.StatusHookPost) {
 	start, full := c.alerts.hooks.add(id, hookDelivery{post: post}, false)
 	if full {
@@ -244,15 +234,12 @@ func (c *Core) queueHook(id int64, post apitypes.StatusHookPost) {
 	c.goCaught("posting to a status hook", func() {
 		defer c.wg.Done()
 		c.alerts.hooks.sendAll(c.ctx, id, func(d hookDelivery) {
-			// A panic drops this post; the queue goes on.
+
 			c.safely("posting to a status hook", func() { c.postWithRetries(id, d.post) })
 		})
 	})
 }
 
-// postWithRetries posts an update to a hook with the alert channels'
-// retries and records the outcome. A hook removed meanwhile isn't posted
-// to.
 func (c *Core) postWithRetries(id int64, post apitypes.StatusHookPost) {
 	err := c.withRetries(func() error {
 		h, err := c.store.GetStatusHookByID(c.ctx, id)
@@ -271,7 +258,6 @@ func (c *Core) postWithRetries(id int64, post apitypes.StatusHookPost) {
 	}
 }
 
-// sendHook makes one attempt at posting to a hook, in its kind's format.
 func (c *Core) sendHook(ctx context.Context, h store.StatusHook, post apitypes.StatusHookPost) error {
 	plain, err := c.box.Open(h.Config, statusHookAAD(h.PageID, h.Name))
 	if err != nil {
@@ -297,7 +283,7 @@ func (c *Core) sendHook(ctx context.Context, h store.StatusHook, post apitypes.S
 		}
 		return c.alerts.post(ctx, true, cfg.URL, body, nil)
 	case apitypes.HookDiscord:
-		// Discord takes at most 2000 characters, and mentions nobody.
+
 		body, err := json.Marshal(map[string]any{"content": clip(hookText(post, false), 1990), "allowed_mentions": map[string][]string{"parse": {}}})
 		if err != nil {
 			return err
@@ -307,16 +293,12 @@ func (c *Core) sendHook(ctx context.Context, h store.StatusHook, post apitypes.S
 	return fmt.Errorf("unknown hook kind %q", h.Kind)
 }
 
-// hookStates are the words for an update's state in a hook post.
 var hookStates = map[apitypes.IncidentState]string{
 	apitypes.IncidentInvestigating: "Investigating", apitypes.IncidentIdentified: "Identified", apitypes.IncidentMonitoring: "Monitoring",
 	apitypes.IncidentResolved: "Resolved", apitypes.MaintenanceScheduled: "Scheduled", apitypes.MaintenanceInProgress: "In progress",
 	apitypes.MaintenanceCompleted: "Completed", apitypes.MaintenanceCancelled: "Cancelled",
 }
 
-// hookText is a post as a chat message: the page and title, the state,
-// the update's words and the link. slack escapes what Slack reads as
-// markup.
 func hookText(post apitypes.StatusHookPost, slack bool) string {
 	esc := func(s string) string { return s }
 	if slack {

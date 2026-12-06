@@ -28,7 +28,7 @@ import (
 // password, so a single sign-on with the email later takes it over
 // rather than joining it (ssoUser).
 func (c *Core) SignUpWithInvite(ctx context.Context, code string, req apitypes.InviteSignUpRequest, clientIP string) (LoginResult, error) {
-	// A rollback would lose the account (BeginChange).
+
 	done, err := c.BeginChange()
 	if err != nil {
 		return LoginResult{}, err
@@ -94,8 +94,6 @@ func (c *Core) SignUpWithInvite(ctx context.Context, code string, req apitypes.I
 	return c.signIn(ctx, u, signInVia{}, clientIP)
 }
 
-// checkNewPassword is the rule for every password a person sets: at
-// least 12 characters, and at most bcrypt's 72 bytes.
 func checkNewPassword(p string) error {
 	switch {
 	case len(p) < 12:
@@ -106,16 +104,10 @@ func checkNewPassword(p string) error {
 	return nil
 }
 
-// hashPassword hashes a user's new password, sharing the bcrypt slots
-// login attempts use so nothing that sets a password can starve them.
-// Every hash core makes goes through it or hashAt
-// (TestEveryPasswordHashTakesASlot).
 func (c *Core) hashPassword(ctx context.Context, password string) (string, error) {
 	return c.hashAt(ctx, password, c.passwordCost)
 }
 
-// hashAt hashes password at cost in one of the bcrypt slots (bcryptSlot):
-// rate_limited when too many already wait for one.
 func (c *Core) hashAt(ctx context.Context, password string, cost int) (string, error) {
 	if err := c.bcryptSlot(ctx); err != nil {
 		return "", err
@@ -128,11 +120,8 @@ func (c *Core) hashAt(ctx context.Context, password string, cost int) (string, e
 	return string(h), err
 }
 
-// maxDisplayName is the longest display name, in characters.
 const maxDisplayName = 64
 
-// displayName checks a person's display name: trimmed, 1 to 64
-// characters, no control characters.
 func displayName(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	switch n := utf8.RuneCountInString(s); {

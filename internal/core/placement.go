@@ -21,7 +21,6 @@ import (
 // and a project keeps all its environments of one kind on one server. The
 // first environment of a kind picks that server; later ones follow it.
 
-// defaultKind is the kind of an environment created without one.
 func defaultKind(name string) apitypes.EnvironmentKind {
 	if name == "production" {
 		return apitypes.KindProduction
@@ -33,7 +32,6 @@ func validKind(k apitypes.EnvironmentKind) bool {
 	return k == apitypes.KindProduction || k == apitypes.KindNonProduction
 }
 
-// kindWords is how errors name a kind.
 func kindWords(k apitypes.EnvironmentKind) string {
 	return strings.ReplaceAll(string(k), "_", "-")
 }
@@ -45,22 +43,15 @@ func acceptsKind(s store.Server, k apitypes.EnvironmentKind) bool {
 	return s.AcceptsNonProduction
 }
 
-// serverLoad is what placement weighs about one server.
 type serverLoad struct {
 	server   store.Server
 	online   bool
-	reserved int64 // bytes of memory limits placed here
+	reserved int64
 	projects int
 }
 
-// free is the memory not yet reserved. A server that hasn't reported its
-// memory has none, so it only wins when nothing else is eligible.
 func (l serverLoad) free() int64 { return l.server.MemoryBytes - l.reserved }
 
-// pickServer chooses where a project's first environment of kind goes:
-// among online servers accepting kind and not disabled for placement, the
-// one with the most free memory, then the one with fewer projects, then
-// the oldest. It is O(servers) over loads from one query.
 func pickServer(kind apitypes.EnvironmentKind, loads []serverLoad) (serverLoad, error) {
 	var best *serverLoad
 	for i := range loads {
@@ -78,7 +69,6 @@ func pickServer(kind apitypes.EnvironmentKind, loads []serverLoad) (serverLoad, 
 	return serverLoad{}, noServerError(kind, loads)
 }
 
-// better reports whether a should win over b.
 func better(a, b serverLoad) bool {
 	if c := cmp.Compare(a.free(), b.free()); c != 0 {
 		return c > 0
@@ -89,9 +79,6 @@ func better(a, b serverLoad) bool {
 	return a.server.ID < b.server.ID
 }
 
-// noServerError explains why no server can take an environment of kind:
-// how many servers that accept it are offline or disabled for placement.
-// Org members get it, so it names no servers (seesServers).
 func noServerError(kind apitypes.EnvironmentKind, loads []serverLoad) error {
 	disabled, offline := 0, 0
 	for _, l := range loads {
@@ -122,7 +109,6 @@ func noServerError(kind apitypes.EnvironmentKind, loads []serverLoad) error {
 	return conflict("%s", msg)
 }
 
-// serverLoads loads every server with what placement weighs, in one query.
 func (c *Core) serverLoads(ctx context.Context, q *store.Queries) ([]serverLoad, error) {
 	rows, err := q.ListServerLoads(ctx, int64(c.cfg.Defaults.MemoryMB))
 	if err != nil {
@@ -135,9 +121,6 @@ func (c *Core) serverLoads(ctx context.Context, q *store.Queries) ([]serverLoad,
 	return out, nil
 }
 
-// placeEnvironment returns the server for a new environment of kind in p:
-// where the project's environments of that kind already are (or are
-// pinned), otherwise a server picked now and recorded for the next ones.
 func (c *Core) placeEnvironment(ctx context.Context, q *store.Queries, p store.Project, kind apitypes.EnvironmentKind) (int64, error) {
 	pl, err := q.GetPlacement(ctx, store.GetPlacementParams{ProjectID: p.ID, Kind: string(kind)})
 	if err == nil {
@@ -240,13 +223,8 @@ func (c *Core) loadServer(ctx context.Context, name string) (store.Server, error
 	return s, err
 }
 
-// online reports whether a server can be reached now. The local server
-// always can; others when Options.Remote has a runtime for them.
 func (c *Core) online(serverID int64) bool { return c.connected(serverID) != nil }
 
-// connected returns the runtime of a server that can be reached now, or nil.
-// A revoked server never can, even while the hub still has its link: no
-// secrets or deploys go to a key the admin took back.
 func (c *Core) connected(serverID int64) node.Runtime {
 	if serverID == c.localID {
 		return c.rt
@@ -259,16 +237,6 @@ func (c *Core) connected(serverID int64) node.Runtime {
 	return nil
 }
 
-// fanOut runs fn(ctx, i) for i in [0, n) at the same time, each with its
-// own timeout, and waits for all. Loops over servers use it so one server
-// that doesn't answer costs at most timeout and holds up no other; a
-// single call runs inline.
-//
-// A panic in one call ends that call only (recovered, logged to the
-// default logger: fanOut has no Core). The other servers' calls finish,
-// and the caller reads that server's slot as it was before the call: fn
-// writes a slot only with a whole result, or the caller marks it failed
-// first.
 func fanOut(ctx context.Context, n int, timeout time.Duration, fn func(ctx context.Context, i int)) {
 	run := func(i int) {
 		defer recovered(slog.Default(), "a call to one server of several")
@@ -282,15 +250,11 @@ func fanOut(ctx context.Context, n int, timeout time.Duration, fn func(ctx conte
 	}
 	var wg sync.WaitGroup
 	for i := range n {
-		wg.Go(func() { run(i) }) // run recovers: no second closure per server
+		wg.Go(func() { run(i) })
 	}
 	wg.Wait()
 }
 
-// runtimeFor returns the node runtime of a server, or a server_offline
-// error that says why it can't be reached. Org members get these errors,
-// so they don't name the server (seesServers); operators find it on the
-// console. Remote servers come from the node hub (SetNodes).
 func (c *Core) runtimeFor(serverID int64) (node.Runtime, error) {
 	if rt := c.connected(serverID); rt != nil {
 		return rt, nil
@@ -305,8 +269,6 @@ func (c *Core) runtimeFor(serverID int64) (node.Runtime, error) {
 	return nil, errf(apitypes.CodeServerOffline, "the server is offline; try again once it is back")
 }
 
-// runtime returns a server's runtime for call sites that handle runtime
-// errors anyway: an offline server's calls all fail with server_offline.
 func (c *Core) runtime(serverID int64) node.Runtime {
 	rt, err := c.runtimeFor(serverID)
 	if err != nil {
@@ -315,7 +277,6 @@ func (c *Core) runtime(serverID int64) node.Runtime {
 	return rt
 }
 
-// offlineRuntime is the runtime of a server that isn't connected.
 type offlineRuntime struct{ err error }
 
 var _ node.Runtime = offlineRuntime{}

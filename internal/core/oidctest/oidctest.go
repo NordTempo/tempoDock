@@ -41,7 +41,6 @@ type Provider struct {
 	codes map[string]grant
 }
 
-// grant is an authorization code waiting to be exchanged.
 type grant struct {
 	challenge, redirectURI string
 	claims                 map[string]any
@@ -130,8 +129,6 @@ func (p *Provider) Authorize(req Request, claims map[string]any) string {
 	return code
 }
 
-// token exchanges a code once, for the registered client with the PKCE
-// verifier of its challenge and the same redirect URI.
 func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -270,8 +267,6 @@ func (g *GitHub) Authorize(req Request, user GitHubUser) string {
 	return code
 }
 
-// token exchanges a code once, like GitHub: client credentials in the
-// form, the PKCE verifier, and a form-encoded answer.
 func (g *GitHub) token(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -294,7 +289,6 @@ func (g *GitHub) token(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(url.Values{"access_token": {tok}, "token_type": {"bearer"}, "scope": {"read:user,user:email"}}.Encode()))
 }
 
-// user is the account a request's bearer token is for.
 func (g *GitHub) user(r *http.Request) (GitHubUser, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

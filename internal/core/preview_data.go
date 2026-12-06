@@ -31,21 +31,15 @@ import (
 // starts empty, and preview_data, its release and the audit log say why.
 // Pull requests from forks start empty unless data_forks allows them.
 
-// defaultCopyMaxMB is the largest database previews copy without
-// [previews] copy_max_mb.
 const defaultCopyMaxMB = 2048
 
-// copyMaxMB is the largest database previews copy.
 func (c *Core) copyMaxMB() int { return cmp.Or(c.cfg.Previews.CopyMaxMB, defaultCopyMaxMB) }
 
-// previewDataSetting is what one base service's volumes start with.
 type previewDataSetting struct {
 	mode  apitypes.PreviewData
 	forks bool
 }
 
-// copyEngine is the copy engine of a template database, false for a
-// service that isn't one.
 func copyEngine(s store.Service) (dbcopy.Engine, bool) {
 	t, ok := templateOf(s)
 	if !ok {
@@ -64,11 +58,6 @@ func copyEngine(s store.Service) (dbcopy.Engine, bool) {
 	return "", false
 }
 
-// checkPreviewData checks a service's data setting: snapshot needs a
-// volume, copy and masked a template database, and handing pull requests
-// real data (an unmasked copy or snapshot, or any data to forks) needs
-// the Data panel's sensitive columns visible to the actor: who gives
-// unreviewed code the data must be allowed to read it.
 func (c *Core) checkPreviewData(ctx context.Context, a Actor, ss svcScope, mode apitypes.PreviewData, forks bool) error {
 	switch mode {
 	case apitypes.PreviewDataEmpty:
@@ -104,14 +93,11 @@ func (c *Core) checkPreviewData(ctx context.Context, a Actor, ss svcScope, mode 
 	return nil
 }
 
-// previewDataPlan is one base service whose data a new preview copies.
 type previewDataPlan struct {
 	from svcScope
 	set  previewDataSetting
 }
 
-// previewDataPlans lists the services of names (those a new preview
-// deploys from the base's images) whose data it copies.
 func previewDataPlans(base envScope, setup previewSetup, svcs []store.Service, names []string) []previewDataPlan {
 	var out []previewDataPlan
 	for _, name := range names {
@@ -125,9 +111,6 @@ func previewDataPlans(base envScope, setup previewSetup, svcs []store.Service, n
 	return out
 }
 
-// startPreviewData fills a new preview's databases (plans) in the
-// background, each deployed once its data is in, then deploys the rest
-// from the base's images and starts the pull request's builds (conns).
 func (c *Core) startPreviewData(a Actor, base, dst envScope, pv store.Preview, plans []previewDataPlan, rest []string, conns []store.GitConnection) {
 	ctx := c.ctx
 	for _, p := range plans {
@@ -154,7 +137,6 @@ func (c *Core) startPreviewData(a Actor, base, dst envScope, pv store.Preview, p
 	})
 }
 
-// beginPreviewData records a preview database's copy as started.
 func (c *Core) beginPreviewData(ctx context.Context, dst envScope, previewID int64, p previewDataPlan, msg string) {
 	to, err := c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: dst.env.ID, Name: p.from.svc.Name})
 	if err == nil {
@@ -167,7 +149,6 @@ func (c *Core) beginPreviewData(ctx context.Context, dst envScope, previewID int
 	}
 }
 
-// previewCopy is one copy into a preview database in flight.
 type previewCopy struct {
 	c     *Core
 	a     Actor
@@ -176,16 +157,11 @@ type previewCopy struct {
 	pv    store.Preview
 	set   previewDataSetting
 	start time.Time
-	// dirty is set once the database's volumes may hold part of a copy,
-	// or it was stopped for one: a failure from there empties it. up is
-	// set while it runs.
+
 	dirty, up bool
 	stats     dbcopy.Stats
 }
 
-// fillPreviewDB fills one preview database from its base and deploys it
-// (refresh: starts it again), recording how it went. A failure leaves it
-// empty: never with part of a copy, and never unmasked.
 func (c *Core) fillPreviewDB(ctx context.Context, a Actor, dst envScope, pv store.Preview, p previewDataPlan, refresh bool) {
 	svc, err := c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: dst.env.ID, Name: p.from.svc.Name})
 	if err != nil {
@@ -193,14 +169,12 @@ func (c *Core) fillPreviewDB(ctx context.Context, a Actor, dst envScope, pv stor
 		return
 	}
 	pc := &previewCopy{c: c, a: a, from: p.from, to: svcScope{dst, svc}, pv: pv, set: p.set, start: now(), up: refresh}
-	// Through caught: a copy that panics is a failed copy, ended and
-	// recorded below like any other.
+
 	err = caughtErr(c.log, "filling a preview database", func() error { return pc.run(ctx, refresh) })
 	if ctx.Err() != nil {
-		return // shutting down: the next start ends it (resumePreviewData)
+		return
 	}
-	// A failed refresh empties it too: it no longer holds what its row
-	// says.
+
 	if err != nil && (pc.dirty || refresh) {
 		up, rerr := c.emptyPreviewDB(ctx, pc.to)
 		if rerr != nil {
@@ -217,15 +191,12 @@ func (c *Core) fillPreviewDB(ctx context.Context, a Actor, dst envScope, pv stor
 	pc.finish(ctx, err)
 }
 
-// run copies the data in. A database restored with its own tools
-// (Postgres, MySQL, MongoDB) is deployed first and loaded while it runs; volumes
-// (a snapshot, Redis) are filled before it starts.
 func (pc *previewCopy) run(ctx context.Context, refresh bool) error {
 	c := pc.c
 	if pc.pv.Fork && !pc.set.forks {
 		return invalid("pull requests from forks start empty; let them have the data with `dock service previews --data-forks`")
 	}
-	// The preview's Data panel masks what the base's does.
+
 	if err := c.copyMarks(ctx, pc.from.svc.ID, pc.to.svc.ID); err != nil {
 		return err
 	}
@@ -268,7 +239,7 @@ func (pc *previewCopy) run(ctx context.Context, refresh bool) error {
 	}()
 	pc.step(ctx, fmt.Sprintf("reading %s (%s)", pc.from, describeMode(pc.set.mode)))
 	dump, _ := dbcopy.DumpScript(engine)
-	// The dump job is the base's: it joins the base's network.
+
 	out, err := c.runCopyJob(ctx, pc.from, node.JobSpec{
 		Name:  fmt.Sprintf("dock_p%d_e%d_s%d_copy_dump_%d", pc.to.project.ID, pc.to.env.ID, pc.to.svc.ID, now().UnixNano()),
 		Image: jobImage(pc.from), Env: dbcopy.DumpEnv(engine, src), Script: dump, Network: networkName(pc.from.envScope),
@@ -288,7 +259,7 @@ func (pc *previewCopy) run(ctx context.Context, refresh bool) error {
 		Mounts: []node.Mount{{Volume: scratch, Path: dbcopy.Path}},
 	}
 	if engine == dbcopy.Redis {
-		// Into its volume, before it starts.
+
 		if refresh {
 			if err := pc.stop(ctx); err != nil {
 				return err
@@ -307,7 +278,7 @@ func (pc *previewCopy) run(ctx context.Context, refresh bool) error {
 		return nil
 	}
 	if refresh {
-		// A new, empty database, made by the image as at its first start.
+
 		if err := pc.stop(ctx); err != nil {
 			return err
 		}
@@ -327,13 +298,11 @@ func (pc *previewCopy) run(ctx context.Context, refresh bool) error {
 	if _, err := c.runCopyJob(ctx, pc.to, spec); err != nil {
 		return fmt.Errorf("load the copy: %w", err)
 	}
-	// The schema the Data panel cached at its first start is gone.
+
 	c.panel.Forget(pc.to.svc.ID)
 	return nil
 }
 
-// source is how the dump job reaches the base's database, and what it
-// masks.
 func (pc *previewCopy) source(ctx context.Context, engine dbcopy.Engine) (dbcopy.Source, error) {
 	c := pc.c
 	t, _ := templateOf(pc.from.svc)
@@ -399,7 +368,6 @@ func (pc *previewCopy) source(ctx context.Context, engine dbcopy.Engine) (dbcopy
 	return src, nil
 }
 
-// target is how the load job reaches the preview's running database.
 func (pc *previewCopy) target(ctx context.Context, engine dbcopy.Engine) (dbcopy.Target, error) {
 	c := pc.c
 	to, err := c.scopeOf(ctx, pc.to.svc.ID)
@@ -425,21 +393,14 @@ func (pc *previewCopy) target(ctx context.Context, engine dbcopy.Engine) (dbcopy
 	return dbcopy.Target{Host: to.svc.Name, Port: t.port, Password: mysqlRootPassword(env)}, nil
 }
 
-// scratch is the Docker name of the copy's scratch volume, one per
-// preview database.
 func (pc *previewCopy) scratch() string { return volumeName(pc.to, "_copy") }
 
-// scratchLabels label the scratch volume with the project alone: the
-// dump job (the base's) and the load job (the preview's) both mount it,
-// and the runtime refuses a volume labelled for another service.
 func (pc *previewCopy) scratchLabels() node.Labels {
 	l := pc.c.labels(pc.to, 0)
 	l.Environment, l.Service = "", ""
 	return l
 }
 
-// volume is the preview database's template volume, created if its first
-// release hasn't yet.
 func (pc *previewCopy) volume(ctx context.Context, rt node.Runtime) (string, error) {
 	vols, err := pc.c.store.ListVolumes(ctx, pc.to.svc.ID)
 	if err != nil {
@@ -455,8 +416,6 @@ func (pc *previewCopy) volume(ctx context.Context, rt node.Runtime) (string, err
 	return vols[i].DockerName, nil
 }
 
-// deploy runs the preview's database and waits for it: its first release,
-// promoted from the base, or on a refresh its active one started again.
 func (pc *previewCopy) deploy(ctx context.Context, refresh bool) error {
 	c := pc.c
 	if refresh {
@@ -496,8 +455,6 @@ func (pc *previewCopy) deploy(ctx context.Context, refresh bool) error {
 	return nil
 }
 
-// stop stops the preview's database for a refresh: nothing may write it
-// while its data is replaced.
 func (pc *previewCopy) stop(ctx context.Context) error {
 	c := pc.c
 	active, err := c.store.GetActiveRelease(ctx, pc.to.svc.ID)
@@ -515,8 +472,6 @@ func (pc *previewCopy) stop(ctx context.Context) error {
 	return nil
 }
 
-// step records the step a copy is at: on the copy's row and, once the
-// database has a release, as one of its events.
 func (pc *previewCopy) step(ctx context.Context, msg string) {
 	c := pc.c
 	if err := c.store.SetPreviewDataMessage(ctx, store.SetPreviewDataMessageParams{Message: cleanLine(msg, 500), ServiceID: pc.to.svc.ID}); err != nil {
@@ -525,8 +480,6 @@ func (pc *previewCopy) step(ctx context.Context, msg string) {
 	c.setPreviewEvent(pc.pv.ID, pc.to.svc.Name+": "+msg)
 }
 
-// finish records how the copy went: on its row, the preview, the
-// database's release and the audit log.
 func (pc *previewCopy) finish(ctx context.Context, err error) {
 	c := pc.c
 	status, msg := apitypes.PreviewDataCopied, fmt.Sprintf("%s of %s: %s in %s", describeMode(pc.set.mode), pc.from, megabytes(pc.stats.Bytes), now().Sub(pc.start).Round(time.Second))
@@ -553,7 +506,6 @@ func (pc *previewCopy) finish(ctx context.Context, err error) {
 	c.audit(ctx, System, "preview.data", &pc.to.project, &pc.to.env, pc.to.String(), msg)
 }
 
-// describeMode says what kind of copy a mode makes.
 func describeMode(mode apitypes.PreviewData) string {
 	switch mode {
 	case apitypes.PreviewDataSnapshot:
@@ -564,7 +516,6 @@ func describeMode(mode apitypes.PreviewData) string {
 	return "copy"
 }
 
-// megabytes is a size for people.
 func megabytes(b int64) string {
 	if b < 1<<20 {
 		return "under 1 MB"
@@ -572,7 +523,6 @@ func megabytes(b int64) string {
 	return fmt.Sprintf("%d MB", b>>20)
 }
 
-// plural is word for n of it.
 func plural(n int, word string) string {
 	if n == 1 {
 		return word
@@ -580,8 +530,6 @@ func plural(n int, word string) string {
 	return word + "s"
 }
 
-// copyMarks gives a preview database its base's sensitive columns and
-// key patterns, replacing any it had.
 func (c *Core) copyMarks(ctx context.Context, from, to int64) error {
 	return c.store.Tx(ctx, func(q *store.Queries) error {
 		if err := q.DeleteSensitiveColumns(ctx, to); err != nil {
@@ -598,10 +546,6 @@ func (c *Core) copyMarks(ctx context.Context, from, to int64) error {
 	})
 }
 
-// runCopyJob runs a copy job on ss's server in spec.Image (a template's,
-// pulled if missing), with the job memory limit. A job that exits
-// non-zero is an error with the end of its output, the database's
-// passwords masked.
 func (c *Core) runCopyJob(ctx context.Context, ss svcScope, spec node.JobSpec) (string, error) {
 	rt, err := c.runtimeFor(ss.env.ServerID)
 	if err != nil {
@@ -623,7 +567,6 @@ func (c *Core) runCopyJob(ctx context.Context, ss svcScope, spec node.JobSpec) (
 	return out, nil
 }
 
-// wipeVolumes empties a stopped (or never started) service's volumes.
 func (c *Core) wipeVolumes(ctx context.Context, ss svcScope) error {
 	vols, err := c.store.ListVolumes(ctx, ss.svc.ID)
 	if err != nil {
@@ -653,10 +596,6 @@ func (c *Core) wipeVolumes(ctx context.Context, ss svcScope) error {
 	return nil
 }
 
-// emptyPreviewDB empties a preview database after a failed copy: it is
-// stopped, its volumes emptied and its active release started again (up),
-// so the image makes a new database. One never deployed only has its
-// volumes emptied. If emptying fails, it stays stopped.
 func (c *Core) emptyPreviewDB(ctx context.Context, ss svcScope) (up bool, err error) {
 	active, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 	if store.IsNotFound(err) {
@@ -747,11 +686,9 @@ func (c *Core) RefreshPreviewData(ctx context.Context, a Actor, ref EnvRef, req 
 	return c.toPreview(ctx, es, pv)
 }
 
-// refreshPreviewData refreshes plans' databases in the preview es, then
-// restarts its other services.
 func (c *Core) refreshPreviewData(a Actor, es envScope, pv store.Preview, plans []previewDataPlan) {
 	ctx := c.ctx
-	// An asleep preview wakes first: its databases must run to load.
+
 	if err := c.wakeNow(ctx, es, "refresh from base"); err != nil {
 		c.log.Error("wake a preview to refresh it", "env", es.String(), "err", err)
 	}
@@ -775,7 +712,7 @@ func (c *Core) refreshPreviewData(a Actor, es envScope, pv store.Preview, plans 
 		ss := svcScope{es, s}
 		active, err := c.store.GetActiveRelease(ctx, s.ID)
 		if err != nil {
-			continue // never deployed: nothing to restart
+			continue
 		}
 		if _, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceRestart, from: &active}); err != nil {
 			c.setPreviewEvent(pv.ID, fmt.Sprintf("%s wasn't restarted on the new data: %s", s.Name, c.errorLine(err)))
@@ -784,9 +721,6 @@ func (c *Core) refreshPreviewData(a Actor, es envScope, pv store.Preview, plans 
 	c.refreshPreview(pv.ID)
 }
 
-// resumePreviewData ends the copies a restart cut short: each database
-// starts empty, as after any failed copy, and the preview's services that
-// waited for it are deployed.
 func (c *Core) resumePreviewData(ctx context.Context) error {
 	rows, err := c.store.ListCopyingPreviewData(ctx)
 	if err != nil || len(rows) == 0 {
@@ -795,7 +729,7 @@ func (c *Core) resumePreviewData(ctx context.Context) error {
 	var envs []int64
 	for _, r := range rows {
 		if r.ClosedAt != nil {
-			// Its volumes went with the preview.
+
 			if err := c.store.FinishPreviewData(ctx, store.FinishPreviewDataParams{Status: string(apitypes.PreviewDataStartedEmpty), Message: "the preview closed during the copy", FinishedAt: ptr(now()), ServiceID: r.ServiceID}); err != nil {
 				return err
 			}
@@ -821,8 +755,7 @@ func (c *Core) resumePreviewData(ctx context.Context) error {
 			envs = append(envs, r.EnvironmentID)
 		}
 	}
-	// A new preview's services waited for the copies: deploy the ones
-	// that never were, and start its builds.
+
 	for _, id := range envs {
 		es, err := c.envByID(ctx, id)
 		if err != nil {

@@ -43,8 +43,7 @@ func (c *Core) Features(ctx context.Context, a Actor) (apitypes.Features, error)
 	c.scans.mu.Lock()
 	scanning.Enabled = c.scans.enabled
 	c.scans.mu.Unlock()
-	// It runs on the scanners; its disk is every builder's, since one that
-	// stopped scanning keeps its database until a prune.
+
 	for s := range c.scanRoles(servers) {
 		scanning.Servers = append(scanning.Servers, s.Name)
 	}
@@ -65,9 +64,6 @@ func (c *Core) Features(ctx context.Context, a Actor) (apitypes.Features, error)
 	return apitypes.Features{Items: []apitypes.Feature{scanning, analytics, tracing}}, nil
 }
 
-// storeFeature is a feature that runs a store's container on srv: its
-// memory now under memName, its disk from the reading's part of that
-// name (disk.go names them so).
 func (c *Core) storeFeature(key apitypes.FeatureKey, on bool, srv store.Server, memName string, limit int64) apitypes.Feature {
 	f := apitypes.Feature{Key: key, Enabled: on, Servers: []string{}, MemoryLimitBytes: limit}
 	if srv.ID == 0 {
@@ -87,8 +83,6 @@ func (c *Core) storeFeature(key apitypes.FeatureKey, on bool, srv store.Server, 
 	return f
 }
 
-// diskOf adds up the named parts of the servers' last disk readings; nil
-// when one of them has none yet, which is then read in the background.
 func (c *Core) diskOf(servers []store.Server, parts ...string) *int64 {
 	var total int64
 	missing := false
@@ -133,8 +127,7 @@ func (c *Core) SetAnalytics(ctx context.Context, a Actor, req apitypes.Analytics
 			}
 			c.audit(ctx, a.platform(), "analytics.on", nil, nil, "analytics", "turned Dock Analytics on")
 		} else {
-			// On already: the servers get their salts and rules again, in
-			// case an earlier turn on couldn't reach them all.
+
 			c.pushAnalyticsToAll(ctx)
 		}
 		return c.AnalyticsStatus(ctx, a)
@@ -143,8 +136,7 @@ func (c *Core) SetAnalytics(ctx context.Context, a Actor, req apitypes.Analytics
 	defer c.analytics.switching.Unlock()
 	cl, serverID := c.analyticsClient()
 	if cl == nil {
-		// Never on, or off already: recorded, so a site's first domain
-		// doesn't turn it on.
+
 		if !c.analyticsOff() {
 			if err := c.recordAnalyticsOff(ctx, a); err != nil {
 				return apitypes.AnalyticsStatus{}, err
@@ -161,14 +153,12 @@ func (c *Core) SetAnalytics(ctx context.Context, a Actor, req apitypes.Analytics
 	if !c.online(serverID) {
 		return apitypes.AnalyticsStatus{}, errf(apitypes.CodeServerOffline, "the analytics server is offline; turn analytics off once it is back, so its store stops there")
 	}
-	// The client goes first, under the lock a start checks it under
-	// (ensureAnalyticsStore): no start begins once it is gone, and one
-	// running is refused here.
+
 	c.analytics.mu.Lock()
 	busy := c.analytics.starting || c.analytics.moving != nil || c.analytics.restoring
 	if !busy {
 		if c.analytics.runCancel != nil {
-			c.analytics.runCancel() // ends the forwarders' tails
+			c.analytics.runCancel()
 		}
 		c.analytics.client, c.analytics.storeErr = nil, ""
 	}
@@ -177,8 +167,7 @@ func (c *Core) SetAnalytics(ctx context.Context, a Actor, req apitypes.Analytics
 		return apitypes.AnalyticsStatus{}, conflict("the analytics store is starting or moving; turn analytics off once that is done (`dock analytics`)")
 	}
 	c.wakeForwarders()
-	// Past here it goes through: the caller going away doesn't leave it
-	// half off.
+
 	ctx = context.WithoutCancel(ctx)
 	rctx, cancel := context.WithTimeout(ctx, storeStartTimeout)
 	defer cancel()
@@ -192,7 +181,7 @@ func (c *Core) SetAnalytics(ctx context.Context, a Actor, req apitypes.Analytics
 		return apitypes.AnalyticsStatus{}, fmt.Errorf("stop the analytics store: %w", c.nodeErr(serverID, err))
 	}
 	if err := c.recordAnalyticsOff(rctx, a); err != nil {
-		// Still on as far as the settings go: run it again.
+
 		c.resumeAnalytics(ctx)
 		return apitypes.AnalyticsStatus{}, fmt.Errorf("record analytics as off; it runs again: %w", err)
 	}
@@ -201,10 +190,6 @@ func (c *Core) SetAnalytics(ctx context.Context, a Actor, req apitypes.Analytics
 	return c.AnalyticsStatus(ctx, a)
 }
 
-// removeKeptAnalytics removes the data a store turned off kept, on its
-// server, which must be online: off with RemoveData after an off that kept
-// it. Removing a store that isn't there is no error. The caller holds
-// analytics.switching.
 func (c *Core) removeKeptAnalytics(ctx context.Context, a Actor) error {
 	st, err := c.store.GetAnalyticsSettings(ctx)
 	if store.IsNotFound(err) {
@@ -226,9 +211,6 @@ func (c *Core) removeKeptAnalytics(ctx context.Context, a Actor) error {
 	return nil
 }
 
-// resumeAnalytics runs analytics again from its settings, after turning
-// it off failed part way; a failure is logged, and the next status read
-// starts the store.
 func (c *Core) resumeAnalytics(ctx context.Context) {
 	st, err := c.store.GetAnalyticsSettings(ctx)
 	if err == nil {
@@ -239,16 +221,13 @@ func (c *Core) resumeAnalytics(ctx context.Context) {
 	}
 }
 
-// recordAnalyticsOff stores that an operator turned analytics off, making
-// the settings row if analytics never ran, and withholds the servers'
-// salts (analyticsConfig). The caller holds analytics.switching.
 func (c *Core) recordAnalyticsOff(ctx context.Context, a Actor) error {
 	sealed, err := c.box.Seal([]byte(newAnalyticsToken()), analyticsTokenAAD)
 	if err != nil {
 		return err
 	}
 	t := now()
-	// A no-op when the row exists; its token and server stay.
+
 	if err := c.store.CreateAnalyticsSettings(ctx, store.CreateAnalyticsSettingsParams{Token: sealed, UpdatedBy: a.Name, UpdatedAt: t}); err != nil {
 		return err
 	}
@@ -258,13 +237,10 @@ func (c *Core) recordAnalyticsOff(ctx context.Context, a Actor) error {
 	c.analytics.mu.Lock()
 	c.analytics.off = true
 	c.analytics.mu.Unlock()
-	c.pushAnalyticsToAll(ctx) // no salts: the ingests keep nothing
+	c.pushAnalyticsToAll(ctx)
 	return nil
 }
 
-// removeScanDatabases removes every online builder's vulnerability
-// database, for scanning turned off with RemoveDatabase. A builder that
-// is offline keeps its database; the error names it.
 func (c *Core) removeScanDatabases(ctx context.Context) error {
 	servers, err := c.store.ListServers(ctx)
 	if err != nil {

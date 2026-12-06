@@ -310,9 +310,8 @@ event driven: Docker's event stream, the in-process event bus and SSE.
   other always-armed timer is the backup scheduler's, which fires once a
   day. `make perf` measures idle windows
   between two ticks and budgets the tick with `BenchmarkStatsTick50`.
-- No polling, tickers or timers without a written justification in a doc
-  comment, and an entry in the table below with its interval and cost
-  (`TestEveryTimerIsListed`).
+- No polling, tickers or timers without an entry in the table below with
+  its interval, when it runs and what it costs (`TestEveryTimerIsListed`).
 - Periodic work runs only while it has a reason to (a deploy in progress, a
   domain waiting for DNS, a client connected), and stops by itself.
 - Prefer a timer to the next deadline over a fixed ticker; prefer backoff

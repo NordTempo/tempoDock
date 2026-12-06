@@ -19,6 +19,11 @@ The rules are checks (lint, Biome, `scripts/ci`, `TestEvery*`), and a
 failing one says what to do. When a review catches a pattern no check
 does, add the check, not prose here.
 
+Comments: a short usage doc on exported functions and types (what it is
+for, how to call it). No comment restates the code or tells its history
+("changed in #412"), and none explains a workaround: fix it in code, a
+check or a test (`scripts/ci/suppressions.sh` counts the excuses).
+
 A pull request that changes what people see in the UI carries
 screenshots (the `ui-shots` skill).
 

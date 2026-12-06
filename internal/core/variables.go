@@ -108,8 +108,7 @@ func (c *Core) SetVariables(ctx context.Context, a Actor, ref EnvRef, req apityp
 			return apitypes.ChangeResult{}, invalid("%s is both set and unset", k)
 		}
 	}
-	// Someone who may not reveal values here isn't told whether the value
-	// they set is the live one (stageSetAs).
+
 	blind := !a.revealsIn(es)
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		for k, v := range req.Set {
@@ -139,21 +138,10 @@ func (c *Core) SetVariables(ctx context.Context, a Actor, ref EnvRef, req apityp
 	return c.changeResult(ctx, a, es, req.Apply)
 }
 
-// addsOrgRefs reports whether the actor may add a reference to an
-// organization variable to a value: they edit variables across the whole
-// organization (orgRefsAllowed says why).
 func (a Actor) addsOrgRefs() bool {
 	return a.covers(permsOf(PermVariablesWrite), 0, 0, uint8(allKinds))
 }
 
-// orgRefsAllowed refuses a value that adds a reference to an organization
-// variable (${{org.KEY}}) unless the caller edits variables across the
-// whole organization. An organization variable is the same secret in
-// every project, and a reference hands it to the service that holds the
-// reference, whose code whoever deploys there chooses: someone whose
-// access ends at one environment or one kind of environment would read
-// it from there. References the variable has already (live or staged)
-// stay theirs to keep; who may add one can set it for them.
 func (c *Core) orgRefsAllowed(ctx context.Context, q *store.Queries, a Actor, envID int64, serviceID *int64, key, value string) error {
 	orgRefs := func(v string) (keys []string) {
 		for _, m := range refRe.FindAllStringSubmatch(v, -1) {
@@ -192,16 +180,10 @@ func (c *Core) orgRefsAllowed(ctx context.Context, q *store.Queries, a Actor, en
 	return nil
 }
 
-// stageSet stages value for a variable, or un-stages the variable when
-// value is what is live already.
 func (c *Core) stageSet(ctx context.Context, q *store.Queries, envID int64, serviceID *int64, key, value string) error {
 	return c.stageSetAs(ctx, q, envID, serviceID, key, value, false)
 }
 
-// stageSetAs is stageSet for a caller who may not reveal values (blind):
-// their value is staged whatever is live. Un-staging a value equal to
-// the live one would tell them, through the count of staged changes,
-// whether a guess at a secret was right.
 func (c *Core) stageSetAs(ctx context.Context, q *store.Queries, envID int64, serviceID *int64, key, value string, blind bool) error {
 	aad := variableAAD(envID, serviceID, key)
 	sealed, err := c.box.Seal([]byte(value), aad)
@@ -215,16 +197,13 @@ func (c *Core) stageSetAs(ctx context.Context, q *store.Queries, envID int64, se
 	if err != nil {
 		return err
 	}
-	// Setting a variable back to its live value un-stages it.
+
 	if live, err := c.openValue(cur.Value, aad, key); !blind && err == nil && live != nil && *live == value {
 		return q.SetVariablePending(ctx, store.SetVariablePendingParams{Pending: "", PendingValue: nil, UpdatedAt: now(), ID: cur.ID})
 	}
 	return q.SetVariablePending(ctx, store.SetVariablePendingParams{Pending: "set", PendingValue: sealed, UpdatedAt: now(), ID: cur.ID})
 }
 
-// unsetKnown refuses unsetting a variable that isn't there (target names
-// the scope), instead of staging nothing and saying it did: most often a
-// shared variable unset on a service.
 func unsetKnown(ctx context.Context, q *store.Queries, envID int64, serviceID *int64, key, target string) error {
 	_, err := q.GetVariable(ctx, store.GetVariableParams{EnvironmentID: envID, ServiceID: serviceID, Key: key})
 	if !store.IsNotFound(err) {
@@ -247,7 +226,7 @@ func stageUnset(ctx context.Context, q *store.Queries, envID int64, serviceID *i
 		return err
 	}
 	if cur.Value == nil {
-		return q.DeleteVariable(ctx, cur.ID) // only ever staged
+		return q.DeleteVariable(ctx, cur.ID)
 	}
 	return q.SetVariablePending(ctx, store.SetVariablePendingParams{Pending: "unset", PendingValue: nil, UpdatedAt: now(), ID: cur.ID})
 }
@@ -268,15 +247,10 @@ func describeVariableChange(req apitypes.SetVariablesRequest) string {
 	return "staged: " + strings.Join(parts, "; ")
 }
 
-// refRe matches ${{service.KEY}}, ${{shared.KEY}} and ${{org.KEY}}.
 var refRe = regexp.MustCompile(`\$\{\{\s*([a-z0-9-]+)\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
 
-// sharedScope is the reference prefix for environment-level variables.
 const sharedScope = "shared"
 
-// resolver expands variable references within one environment. vars maps
-// a service name (or "shared") to its unexpanded variables; env is the
-// environment as project/name, for messages and the commands they give.
 type resolver struct {
 	env      string
 	vars     map[string]map[string]string
@@ -297,14 +271,12 @@ func (r *resolver) value(scope, key string) (string, error) {
 
 	raw := r.vars[scope][key]
 	if !strings.Contains(raw, "${{") {
-		// No reference: most values. The regexp would only copy it.
+
 		r.done[id] = raw
 		return raw, nil
 	}
 	var firstErr error
-	// broken records the first reference that doesn't resolve, saying what
-	// to do next: fix the value or drop the staged change. Built only then:
-	// values resolve on every read of staged changes.
+
 	broken := func(m, why string, withFix bool) {
 		if firstErr != nil {
 			return
@@ -332,8 +304,7 @@ func (r *resolver) value(scope, key string) (string, error) {
 			return ""
 		}
 		if _, ok := vars[refKey]; !ok && refScope == sharedScope {
-			// Usually an environment cloned or promoted into without the
-			// value: the fix is to set it here, not to change the reference.
+
 			project, env, _ := strings.Cut(r.env, "/")
 			broken(m, fmt.Sprintf("%s has no shared variable %s; set it with `dock env set --shared %s=... -p %s -e %s`", r.env, refKey, refKey, project, env), false)
 			return ""

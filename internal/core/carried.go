@@ -11,19 +11,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// The values in effect are those of the active release. Applying staged
-// changes makes them live in the DB before the releases that use them have
-// passed their health checks, so each release records the changes it
-// carried (releases.carried). If it fails, they are staged again: the live
-// values go back to what the active release runs with, `dock changes` shows
-// them with the failure, and the next unrelated deploy doesn't ship them.
-//
-// A release carries its own service's changes and the environment-level
-// (shared) variable changes applied with it. Services redeployed only
-// because they reference a changed variable carry nothing of their own.
-// A shared variable goes back to staged if any release carrying it fails,
-// even if other services already run with it; the staged change shows it.
-
 // carried is the JSON in releases.carried.
 type carried struct {
 	Variables []carriedVar     `json:"variables,omitempty"`
@@ -177,16 +164,16 @@ func restageIn(ctx context.Context, q *store.Queries, envID, serviceID int64, ch
 // applied value is still live. It reports whether it did.
 func restageVariable(ctx context.Context, q *store.Queries, envID int64, v carriedVar) (bool, error) {
 	cur, err := q.GetVariable(ctx, store.GetVariableParams{EnvironmentID: envID, ServiceID: v.ServiceID, Key: v.Key})
-	if v.New == nil { // an unset: the row was deleted
+	if v.New == nil {
 		if !store.IsNotFound(err) {
-			return false, err // set again since (or a real error)
+			return false, err
 		}
 		return true, q.InsertRestoredVariable(ctx, store.InsertRestoredVariableParams{
 			EnvironmentID: envID, ServiceID: v.ServiceID, Key: v.Key, Value: v.Old, UpdatedAt: now(),
 		})
 	}
 	if store.IsNotFound(err) || err == nil && !bytes.Equal(cur.Value, v.New) {
-		return false, nil // removed or changed since
+		return false, nil
 	}
 	if err != nil {
 		return false, err
@@ -196,8 +183,7 @@ func restageVariable(ctx context.Context, q *store.Queries, envID int64, v carri
 	case pending == "":
 		pending, pendingValue = "set", v.New
 	case pending == "unset" && v.Old == nil:
-		// Added by the failed release and staged for removal since: it
-		// never was live, so there's nothing to keep.
+
 		return true, q.DeleteVariable(ctx, cur.ID)
 	}
 	return true, q.RestoreVariable(ctx, store.RestoreVariableParams{

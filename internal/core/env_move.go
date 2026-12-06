@@ -36,41 +36,28 @@ import (
 // the switch points everything at it, and the source forwards what still
 // reaches it to the target (forwards.go).
 
-// moveState is the in-memory side of moves.
 type moveState struct {
 	mu sync.Mutex
-	// driving holds the moves a goroutine works on now, each with what
-	// ends the claims and start holds it took (releaseMoving).
+
 	driving map[int64]func()
-	// beginning holds the environments beginMove records a move of now,
-	// each with the call's own number (begun counts them): it starts that
-	// move's driver itself, with the claims it took, so a reconnect's
-	// resumeMoves leaves it alone. A call clears only its own number.
+
 	beginning map[int64]uint64
 	begun     uint64
-	// hook, when set (tests), runs before each step of a move.
+
 	hook func(id int64, step apitypes.MoveStep)
-	// beginHook, when set (tests), runs as beginMove is about to start
-	// the driver of the move it recorded.
+
 	beginHook func(id int64)
-	// deployHook, when set (tests), runs as a deploy starts, before it
-	// looks for a move of its environment.
+
 	deployHook func()
-	// recovered is set once Start has dealt with the moves a restart cut
-	// short; until then a server reconnecting doesn't resume any, or it
-	// could drive one forward that must roll back.
+
 	recovered bool
-	// held are the services of moves in their hold, by ID: their routes
-	// wait for the upstream (Route.Hold) instead of answering 502.
+
 	held map[int64]bool
-	// holdEnded is closed and replaced whenever a hold ends, for the
-	// connections waiting on one (waitHold).
+
 	holdEnded chan struct{}
-	// ended is closed and replaced whenever a move ends, for deploys and
-	// drains waiting on one (moveEnded).
+
 	ended chan struct{}
-	// holdUnit is what a move's max_hold_s counts: a second, which tests
-	// shrink.
+
 	holdUnit time.Duration
 }
 
@@ -78,14 +65,12 @@ func newMoveState() moveState {
 	return moveState{driving: map[int64]func(){}, beginning: map[int64]uint64{}, held: map[int64]bool{}, holdEnded: make(chan struct{}), ended: make(chan struct{}), holdUnit: time.Second}
 }
 
-// heldServices returns a copy of the services in a hold.
 func (c *Core) heldServices() map[int64]bool {
 	c.moves.mu.Lock()
 	defer c.moves.mu.Unlock()
 	return maps.Clone(c.moves.held)
 }
 
-// hold starts or ends the hold of a move's services.
 func (c *Core) hold(svcs []movingService, on bool) {
 	c.moves.mu.Lock()
 	defer c.moves.mu.Unlock()
@@ -102,14 +87,12 @@ func (c *Core) hold(svcs []movingService, on bool) {
 	}
 }
 
-// moveEnded returns a channel closed when the next move ends.
 func (c *Core) moveEnded() <-chan struct{} {
 	c.moves.mu.Lock()
 	defer c.moves.mu.Unlock()
 	return c.moves.ended
 }
 
-// signalMoveEnded wakes whoever waits for a move to end.
 func (c *Core) signalMoveEnded() {
 	c.moves.mu.Lock()
 	defer c.moves.mu.Unlock()
@@ -117,9 +100,6 @@ func (c *Core) signalMoveEnded() {
 	c.moves.ended = make(chan struct{})
 }
 
-// waitForMove blocks while es has an open move, so a deploy made during
-// one runs once it ended, on the server the environment is on then.
-// It reports whether it waited.
 func (c *Core) waitForMove(ctx context.Context, envID int64) (bool, error) {
 	waited := false
 	for {
@@ -140,20 +120,14 @@ func (c *Core) waitForMove(ctx context.Context, envID int64) (bool, error) {
 	}
 }
 
-// errMoveWaits means a move needs a server that is offline; it goes on
-// when the server reconnects.
 var errMoveWaits = errors.New("waiting for a server to be back")
 
-// moveSizeScript prints the size of each volume mounted under /volumes,
-// in KiB, and their total.
 const moveSizeScript = `set -eu
 echo "dock-move: kib $(du -sk /volumes | cut -f1)"
 `
 
 var moveKiB = regexp.MustCompile(`dock-move: kib (\d+)`)
 
-// movingService is a service of a move: its scope (on the source), its
-// active release (nil: nothing to start), its applied volumes and its row.
 type movingService struct {
 	ss   svcScope
 	rel  *store.Release
@@ -163,9 +137,6 @@ type movingService struct {
 
 func (m movingService) stateful() bool { return len(m.vols) > 0 }
 
-// runs reports whether the service has a release running to stop on the
-// source and start on the target: not one stopped on purpose (ADR
-// 0050), which moves stopped, its data with it.
 func (m movingService) runs() bool { return m.rel != nil && m.ss.svc.StoppedAt == nil }
 
 // MoveEnvironment moves an environment to another server (ADR 0053). It
@@ -200,7 +171,6 @@ func (c *Core) MoveEnvironment(ctx context.Context, a Actor, ref EnvRef, req api
 	return c.beginMove(ctx, es, to, moveOpts{maxHold: hold, by: a.Name, actor: a})
 }
 
-// maxHold checks a hold budget in seconds; 0 is the default.
 func maxHold(s int) (int, error) {
 	switch {
 	case s == 0:
@@ -211,7 +181,6 @@ func maxHold(s int) (int, error) {
 	return s, nil
 }
 
-// moveOpts are what starts a move besides the environment and target.
 type moveOpts struct {
 	maxHold int
 	drainID *int64
@@ -248,13 +217,7 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 	if _, err := c.checkMove(ctx, es, from, to, src, dst, svcs); err != nil {
 		return apitypes.EnvironmentMove{}, err
 	}
-	// Backups, snapshots and restores look for a move, then claim their
-	// service, and recovery looks, then starts it (startInterruptedService):
-	// one that looked just before this move is recorded would write the
-	// volumes while it copies them, or start the service after its fence.
-	// The move holds the claims and the start holds until it records its
-	// end or its driver returns (startMove), so such a one finds them
-	// taken; after that, the open move row refuses them.
+
 	release, err := c.claimMoving(ctx, svcs)
 	if err != nil {
 		return apitypes.EnvironmentMove{}, err
@@ -264,8 +227,7 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 	begun := c.moves.begun
 	c.moves.beginning[es.env.ID] = begun
 	c.moves.mu.Unlock()
-	// Once startMove registered the driver, which resumeMoves then sees.
-	// The move may have ended by then and another begun.
+
 	defer func() {
 		c.moves.mu.Lock()
 		if c.moves.beginning[es.env.ID] == begun {
@@ -276,14 +238,11 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 
 	var row store.EnvironmentMove
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		// An environment delete in the project checks the server it
-		// cleaned once more at its end; a move meanwhile (there and back
-		// even) would leave what it made behind.
+
 		if _, deleting := c.envDeletes.Load(es.project.ID); deleting {
 			return busy("an environment of project %s is being deleted; move %s once that finishes", es.project.Name, es.env.Name)
 		}
-		// A drain paused or cancelled while this waited for the claims
-		// starts no more moves.
+
 		if o.drainID != nil {
 			d, err := q.GetServerDrain(ctx, *o.drainID)
 			if err != nil {
@@ -304,14 +263,12 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 		if err != nil {
 			return err
 		}
-		// A deploy that started and finished since, or a stop: the move
-		// would start a release that no longer serves, next to the one
-		// that does.
+
 		if err := unchangedSince(ctx, q, es.env.ID, svcs); err != nil {
 			return err
 		}
 		for _, s := range svcs {
-			// Again in the transaction: a deploy that started since.
+
 			if r, err := q.GetInFlightRelease(ctx, s.ss.svc.ID); err == nil {
 				return deployInProgress(s.ss, r)
 			}
@@ -320,7 +277,7 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 			if s.rel != nil {
 				relID = &s.rel.ID
 				if s.rel.HostPort > 0 {
-					// Reserved on the target from here on (ListUsedHostPorts).
+
 					if port, err = c.allocateHostPort(ctx, q, to.ID); err != nil {
 						return err
 					}
@@ -347,7 +304,7 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 	if err == nil {
 		c.publishMove(es, out)
 	} else {
-		out.ID = row.ID // it moves all the same, and a drain follows it by ID
+		out.ID = row.ID
 	}
 	if c.moves.beginHook != nil {
 		c.moves.beginHook(row.ID)
@@ -356,9 +313,6 @@ func (c *Core) beginMove(ctx context.Context, es envScope, to store.Server, o mo
 	return out, err
 }
 
-// claimMoving claims a move's services (claimService) and their start
-// holds (holdStart), or none: busy if a backup, snapshot or restore, a
-// deploy or recovery holds one. release ends them.
 func (c *Core) claimMoving(ctx context.Context, svcs []movingService) (release func(), err error) {
 	var ends []func()
 	release = func() {
@@ -383,9 +337,6 @@ func (c *Core) claimMoving(ctx context.Context, svcs []movingService) (release f
 	return release, nil
 }
 
-// unchangedSince refuses a move whose services changed since
-// moveServices read them: another release went live, or one was stopped
-// or started. Two reads for all of them, in q's transaction.
 func unchangedSince(ctx context.Context, q *store.Queries, env int64, svcs []movingService) error {
 	now, err := q.ListServices(ctx, env)
 	if err != nil {
@@ -415,10 +366,6 @@ func unchangedSince(ctx context.Context, q *store.Queries, env int64, svcs []mov
 	return nil
 }
 
-// preflightMove is the part of a move's pre-flight that needs no job:
-// the pair of servers, the kind, both online and new enough, no other
-// move, and the services with nothing of theirs running. It returns the
-// services and both runtimes.
 func (c *Core) preflightMove(ctx context.Context, es envScope, from, to store.Server) ([]movingService, node.Runtime, node.Runtime, error) {
 	kind := apitypes.EnvironmentKind(es.env.Kind)
 	switch {
@@ -469,9 +416,6 @@ func (c *Core) EnvironmentMoveStatus(ctx context.Context, a Actor, ref EnvRef) (
 	return out, err
 }
 
-// withoutServers is a move as org members see it: that the environment
-// moves, its step and status, but not between which servers. The notes
-// and errors are the operator's, and name servers.
 func withoutServers(m apitypes.EnvironmentMove) apitypes.EnvironmentMove {
 	m.From, m.To, m.Error, m.Notes = "", "", "", []string{}
 	m.Services = slices.Clone(m.Services)
@@ -481,9 +425,6 @@ func withoutServers(m apitypes.EnvironmentMove) apitypes.EnvironmentMove {
 	return m
 }
 
-// moveServices lists the environment's live services with their active
-// release and applied volumes, refusing while one deploys or has a
-// backup, snapshot or restore running.
 func (c *Core) moveServices(ctx context.Context, es envScope) ([]movingService, error) {
 	svcs, err := c.store.ListServices(ctx, es.env.ID)
 	if err != nil {
@@ -521,8 +462,6 @@ func (c *Core) moveServices(ctx context.Context, es envScope) ([]movingService, 
 	return out, nil
 }
 
-// notMoving refuses an action on an environment that is moving: deploys,
-// backups, snapshots and restores wait for the move to end.
 func (c *Core) notMoving(ctx context.Context, es envScope, what string) error {
 	_, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID)
 	switch {
@@ -535,9 +474,6 @@ func (c *Core) notMoving(ctx context.Context, es envScope, what string) error {
 	}
 }
 
-// moveHolds refuses an action on an environment whose move is in its
-// hold, the few seconds it switches servers: commands, whose writes
-// after the fence would be lost.
 func (c *Core) moveHolds(ctx context.Context, es envScope, what string) error {
 	m, err := c.store.GetOpenEnvironmentMove(ctx, es.env.ID)
 	switch {
@@ -551,9 +487,6 @@ func (c *Core) moveHolds(ctx context.Context, es envScope, what string) error {
 	return conflict("%s is switching servers right now; %s again in a few seconds", es, what)
 }
 
-// checkMove is the pre-flight: images the target can get, memory and
-// disk on it, and a tunnel there for domains Dock routes through
-// Cloudflare. It returns the size of the environment's volumes.
 func (c *Core) checkMove(ctx context.Context, es envScope, from, to store.Server, src, dst node.Runtime, svcs []movingService) (int64, error) {
 	var needMB int64
 	var vols []node.Mount
@@ -623,7 +556,6 @@ func (c *Core) checkMove(ctx context.Context, es envScope, from, to store.Server
 	return need, nil
 }
 
-// cmpOr is v unless it is zero or less, else def.
 func cmpOr(v, def int64) int64 {
 	if v > 0 {
 		return v
@@ -631,9 +563,6 @@ func cmpOr(v, def int64) int64 {
 	return def
 }
 
-// imageReaches reports whether a release's image can get to rt: rt has
-// it, the platform registry has it (a digest), or it is a public image
-// rather than a build that never left the server it was built on.
 func (c *Core) imageReaches(ctx context.Context, rel *store.Release, rt node.Runtime) (bool, error) {
 	if rel.ImageDigest != "" && c.reg != nil {
 		return true, nil
@@ -644,16 +573,12 @@ func (c *Core) imageReaches(ctx context.Context, rel *store.Release, rt node.Run
 	return rt.HasImage(ctx, rel.ImageRef)
 }
 
-// startMove drives a move in the background unless a goroutine does
-// already, and calls release once the move records its end or the
-// goroutine driving it stops: a reconnect's resumeMoves may have started
-// driving it first, and then holds the claims too.
 func (c *Core) startMove(id int64, release func()) {
 	c.moves.mu.Lock()
 	if held, ok := c.moves.driving[id]; ok {
 		if held == nil {
 			c.moves.mu.Unlock()
-			release() // its end is recorded already (releaseMoving)
+			release()
 			return
 		}
 		c.moves.driving[id] = func() { held(); release() }
@@ -673,9 +598,7 @@ func (c *Core) startMove(id int64, release func()) {
 		// next to it (ADR 0074).
 		c.scanBusy()
 		defer c.scanDone()
-		// A rollback or clean-up that fails is tried again, backing off
-		// from 5 s to 5 min, until it succeeds or waits for a server: a
-		// timer that exists only while a move is failing to finish.
+
 		for wait := 5 * time.Second; ; wait = min(wait*2, 5*time.Minute) {
 			err := c.driveMove(c.ctx, id)
 			if err == nil || errors.Is(err, errMoveWaits) || c.ctx.Err() != nil {
@@ -691,15 +614,11 @@ func (c *Core) startMove(id int64, release func()) {
 	})
 }
 
-// releaseMoving ends the claims and start holds move id's driver took
-// (claimMoving), once. A move calls it just before it records its end:
-// until then it is open, which refuses what the claims keep out, and
-// whoever reads it ended finds its services free (a move straight back).
 func (c *Core) releaseMoving(id int64) {
 	c.moves.mu.Lock()
 	release, ok := c.moves.driving[id]
 	if ok {
-		c.moves.driving[id] = nil // released: a late startMove releases its own at once
+		c.moves.driving[id] = nil
 	}
 	c.moves.mu.Unlock()
 	if release != nil {
@@ -707,15 +626,12 @@ func (c *Core) releaseMoving(id int64) {
 	}
 }
 
-// resumeMoves picks up every move that hasn't ended: at start (a move a
-// restart cut short) and when a server reconnects (one that waited for
-// it). One cut short before its switch rolls back.
 func (c *Core) resumeMoves(ctx context.Context, restarted bool) {
 	c.moves.mu.Lock()
 	ready := c.moves.recovered
 	c.moves.mu.Unlock()
 	if !restarted && !ready {
-		return // Start resumes them, after marking those to roll back
+		return
 	}
 	rows, err := c.store.ListOpenEnvironmentMoves(ctx)
 	if err != nil {
@@ -727,7 +643,7 @@ func (c *Core) resumeMoves(ctx context.Context, restarted bool) {
 		_, beginning := c.moves.beginning[m.EnvironmentID]
 		c.moves.mu.Unlock()
 		if beginning {
-			continue // beginMove starts it, holding its services
+			continue
 		}
 		if restarted && m.Status == string(apitypes.MoveRunning) && moveBeforeSwitch(apitypes.MoveStep(m.Step)) {
 			msg := fmt.Sprintf("the daemon restarted during the move (%s); it rolled back", m.Step)
@@ -745,20 +661,10 @@ func (c *Core) resumeMoves(ctx context.Context, restarted bool) {
 	}
 }
 
-// moveBeforeSwitch reports whether a move on step s hasn't switched yet.
 func moveBeforeSwitch(s apitypes.MoveStep) bool {
 	return s != apitypes.MoveCleanup && s != apitypes.MoveDone
 }
 
-// driveMove takes a move as far as it can: forward, or back once it
-// failed before its switch. errMoveWaits means a server it needs is
-// offline.
-//
-// A move that has ended is left alone. resumeMoves lists the open moves
-// and starts each one's driver, and a move another driver ended in
-// between (a server reconnecting just after a restart rolled it back)
-// was driven forward again from the step it failed on: its services
-// were stopped on the source and started on the target once more.
 func (c *Core) driveMove(ctx context.Context, id int64) error {
 	m, err := c.store.GetEnvironmentMove(ctx, id)
 	if err != nil {
@@ -779,8 +685,7 @@ func (c *Core) driveMove(ctx context.Context, id int64) error {
 	}
 	err = c.forwardMove(ctx, es, m)
 	if err == nil {
-		// Switched: the environment is on the target now, and only the
-		// clean-up is left, which never rolls back.
+
 		if es, err = c.envByID(ctx, es.env.ID); err != nil {
 			return err
 		}
@@ -799,14 +704,13 @@ func (c *Core) driveMove(ctx context.Context, id int64) error {
 	if err := c.store.SetEnvironmentMoveStatus(ctx, store.SetEnvironmentMoveStatusParams{Status: string(apitypes.MoveRollingBack), Error: msg, ID: m.ID}); err != nil {
 		return err
 	}
-	if m, err = c.store.GetEnvironmentMove(ctx, m.ID); err != nil { // the step it failed on
+	if m, err = c.store.GetEnvironmentMove(ctx, m.ID); err != nil {
 		return err
 	}
 	c.publishMoveRow(ctx, es, m)
 	return c.rollbackMove(ctx, es, m)
 }
 
-// envByID loads an environment and its project.
 func (c *Core) envByID(ctx context.Context, id int64) (envScope, error) {
 	e, err := c.store.GetEnvironment(ctx, id)
 	if err != nil {
@@ -816,8 +720,6 @@ func (c *Core) envByID(ctx context.Context, id int64) (envScope, error) {
 	return envScope{p, e}, err
 }
 
-// loadMoving loads a move's services, scoped in es (the environment as
-// it is now).
 func (c *Core) loadMoving(ctx context.Context, es envScope, moveID int64) ([]movingService, error) {
 	rows, err := c.store.ListEnvironmentMoveServices(ctx, moveID)
 	if err != nil {
@@ -853,8 +755,6 @@ func (c *Core) loadMoving(ctx context.Context, es envScope, moveID int64) ([]mov
 	return out, nil
 }
 
-// moveRuntimes returns the source's and target's runtimes, or
-// errMoveWaits when one is offline.
 func (c *Core) moveRuntimes(m store.EnvironmentMove) (node.Runtime, node.Runtime, error) {
 	src, dst := c.connected(m.FromServerID), c.connected(m.ToServerID)
 	if src == nil || dst == nil {
@@ -863,8 +763,6 @@ func (c *Core) moveRuntimes(m store.EnvironmentMove) (node.Runtime, node.Runtime
 	return src, dst, nil
 }
 
-// forwardMove runs a move's steps from the one it is on through the
-// switch.
 func (c *Core) forwardMove(ctx context.Context, es envScope, m store.EnvironmentMove) error {
 	svcs, err := c.loadMoving(ctx, es, m.ID)
 	if err != nil {
@@ -898,7 +796,6 @@ func (c *Core) forwardMove(ctx context.Context, es envScope, m store.Environment
 	return nil
 }
 
-// moveStep records that a move is on step and tells open pages.
 func (c *Core) moveStep(ctx context.Context, es envScope, m *store.EnvironmentMove, step apitypes.MoveStep) error {
 	if hook := c.moves.hook; hook != nil {
 		hook(m.ID, step)
@@ -914,7 +811,6 @@ func (c *Core) moveStep(ctx context.Context, es envScope, m *store.EnvironmentMo
 	return nil
 }
 
-// setMoveService records how far a service of a move got.
 func (c *Core) setMoveService(ctx context.Context, es envScope, m store.EnvironmentMove, s *movingService, status, containerID string, copied int64, errText string) {
 	s.row.Status, s.row.ContainerID, s.row.CopiedBytes, s.row.Error = status, containerID, copied, errText
 	if err := c.store.SetEnvironmentMoveService(ctx, store.SetEnvironmentMoveServiceParams{
@@ -925,9 +821,6 @@ func (c *Core) setMoveService(ctx context.Context, es envScope, m store.Environm
 	c.publishMoveRow(ctx, es, m)
 }
 
-// movePrepare gets the target ready while the source serves: the images,
-// the environment's network, the volumes and the restic image for the
-// copy.
 func (c *Core) movePrepare(ctx context.Context, es envScope, m store.EnvironmentMove, svcs []movingService) error {
 	src, dst, err := c.moveRuntimes(m)
 	if err != nil {
@@ -964,9 +857,6 @@ func (c *Core) movePrepare(ctx context.Context, es envScope, m store.Environment
 	return c.ensureImage(ctx, to.ID, dst, c.cfg.Backup.ResticImage)
 }
 
-// pullForMove makes a release's image present on the target: by digest
-// from the platform registry when it is there, else by its reference with
-// the org's credential for its registry (registryLogin).
 func (c *Core) pullForMove(ctx context.Context, ss svcScope, rel *store.Release, rt node.Runtime, srv store.Server) error {
 	ref := rel.ImageRef
 	if ok, err := rt.HasImage(ctx, ref); err != nil || ok {
@@ -1012,10 +902,6 @@ const (
 	syncQuick     = 2 * time.Second
 )
 
-// moveSync copies the environment's snapshots, then each stateful
-// service's volumes in live passes while the source serves. It fails
-// the move, before anything stopped, when the final copy wouldn't fit
-// half the hold budget: the other half is for stopping and starting.
 func (c *Core) moveSync(ctx context.Context, es envScope, m store.EnvironmentMove, svcs []movingService) error {
 	src, dst, err := c.moveRuntimes(m)
 	if err != nil {
@@ -1033,7 +919,7 @@ func (c *Core) moveSync(ctx context.Context, es envScope, m store.EnvironmentMov
 		}
 		mode := syncLive
 		if !s.runs() {
-			mode = syncFinal // nothing writes to it: one exact pass
+			mode = syncFinal
 		}
 		var prev, took time.Duration
 		for pass := 1; pass <= syncMaxPasses; pass++ {
@@ -1073,7 +959,6 @@ func (c *Core) moveSync(ctx context.Context, es envScope, m store.EnvironmentMov
 	return nil
 }
 
-// syncMode is a pass's dock-sync send mode.
 type syncMode string
 
 const (
@@ -1082,24 +967,17 @@ const (
 	syncCheck syncMode = "--check"
 )
 
-// syncVolRoot is where a pass mounts the volume, and copies from and to.
 const syncVolRoot = "/v"
 
-// syncReport is a pass as dock-sync's sender reports it.
 type syncReport struct {
 	changed, bytes, racy int64
 }
 
 var syncReportLine = regexp.MustCompile(`dock-sync: entries=\d+ changed=(\d+) bytes=(\d+) deleted=\d+ racy=(\d+)`)
 
-// syncVolume runs one dock-sync pass of a volume (or of root inside it)
-// from the source to the target: `recv` in a job on the target, `send`
-// in one on the source, the target's output piped into the source's
-// input and back through here (JobSpec.Stream). A check pass changes
-// nothing and fails when the copies differ.
 func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentMove, src, dst node.Runtime, volume, root string, mode syncMode) (syncReport, error) {
-	manR, manW := io.Pipe() // the target's list, to the source
-	opsR, opsW := io.Pipe() // the changes, to the target
+	manR, manW := io.Pipe()
+	opsR, opsW := io.Pipe()
 	name := fmt.Sprintf("dock_p%d_e%d_s%d_move%d_%d", ss.project.ID, ss.env.ID, ss.svc.ID, m.ID, time.Now().UnixNano())
 	recvScript := "exec " + node.SyncPath + " recv " + root
 	if root != syncVolRoot {
@@ -1118,7 +996,7 @@ func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentM
 			Mounts: []node.Mount{{Volume: volume, Path: syncVolRoot}},
 			Stream: &node.JobStream{Stdin: opsR, Stdout: manW, Stderr: &stderr},
 		}, &stderr)
-		_ = manW.CloseWithError(err) // nil: the source reads the end
+		_ = manW.CloseWithError(err)
 		_ = opsR.CloseWithError(errors.New("the target stopped reading"))
 		received <- result{stderr.String(), err}
 	}()
@@ -1128,7 +1006,7 @@ func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentM
 		Mounts: []node.Mount{{Volume: volume, Path: syncVolRoot, ReadOnly: true}},
 		Stream: &node.JobStream{Stdin: manR, Stdout: opsW, Stderr: &stderr},
 	}, &stderr)
-	_ = opsW.CloseWithError(err) // nil: the target reads the end
+	_ = opsW.CloseWithError(err)
 	_ = manR.CloseWithError(errors.New("the source stopped reading"))
 	got := <-received
 	var rep syncReport
@@ -1148,8 +1026,6 @@ func (c *Core) syncVolume(ctx context.Context, ss svcScope, m store.EnvironmentM
 	return rep, nil
 }
 
-// runSyncJob runs a dock-sync job and turns a failure into an error with
-// its standard error (its standard output is the binary stream).
 func (c *Core) runSyncJob(ctx context.Context, serverID int64, rt node.Runtime, spec node.JobSpec, stderr *tail) error {
 	spec.Image = c.cfg.Backup.ResticImage
 	spec.Resources = node.Resources{MemoryBytes: jobMemoryMB << 20, NanoCPUs: 1e9}
@@ -1160,17 +1036,13 @@ func (c *Core) runSyncJob(ctx context.Context, serverID int64, rt node.Runtime, 
 	if res.ExitCode != 0 {
 		out := stderr.String()
 		if out == "" {
-			out = res.Output // the fake's answer, or a shell error
+			out = res.Output
 		}
 		return fmt.Errorf("exit code %d%s", res.ExitCode, withOutput(out))
 	}
 	return nil
 }
 
-// syncSnapshots copies the environment's finished volume snapshots on
-// the source into the target's snapshot volume, one exact pass each
-// (a snapshot never changes), so restores keep working after the move;
-// the switch points their rows at the target.
 func (c *Core) syncSnapshots(ctx context.Context, es envScope, m store.EnvironmentMove, src, dst node.Runtime, svcs []movingService) error {
 	snaps, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: m.FromServerID})
 	if err != nil || len(snaps) == 0 {
@@ -1183,7 +1055,7 @@ func (c *Core) syncSnapshots(ctx context.Context, es envScope, m store.Environme
 	for _, sn := range snaps {
 		i := slices.IndexFunc(svcs, func(s movingService) bool { return s.ss.svc.ID == sn.ServiceID })
 		if i < 0 {
-			continue // an archived service's
+			continue
 		}
 		root := fmt.Sprintf("%s/%d", syncVolRoot, sn.ID)
 		if _, err := c.syncVolume(ctx, svcs[i].ss, m, src, dst, vol, root, syncFinal); err != nil {
@@ -1193,7 +1065,6 @@ func (c *Core) syncSnapshots(ctx context.Context, es envScope, m store.Environme
 	return nil
 }
 
-// runningRuns counts the commands running in a move's services.
 func (c *Core) runningRuns(svcs []movingService) int {
 	c.runs.mu.Lock()
 	defer c.runs.mu.Unlock()
@@ -1204,14 +1075,8 @@ func (c *Core) runningRuns(svcs []movingService) int {
 	return n
 }
 
-// moveRunsWait bounds how long a move's hold waits for commands that
-// still run in the environment to end.
 const moveRunsWait = 5 * time.Minute
 
-// moveDrain is how long a hold lets requests already sent to the source's
-// containers finish before they stop, once the routes point at the hold's
-// ports: one timer per move. It counts toward the hold's time. A var only
-// so tests can shorten it.
 var moveDrain = time.Second
 
 // moveStop starts the hold, the fence after which nothing writes to the
@@ -1227,7 +1092,7 @@ func (c *Core) moveStop(ctx context.Context, es envScope, m store.EnvironmentMov
 	if _, _, err := c.moveRuntimes(m); err != nil {
 		return err
 	}
-	// A second's tick, only while a move's hold waits for a command.
+
 	deadline := time.Now().Add(moveRunsWait)
 	for c.runningRuns(svcs) > 0 {
 		if time.Now().After(deadline) {
@@ -1243,8 +1108,7 @@ func (c *Core) moveStop(ctx context.Context, es envScope, m store.EnvironmentMov
 	if err != nil {
 		return err
 	}
-	// Services with domains wait on fresh ports, which their routes point
-	// at before anything stops (forwards.go).
+
 	fresh := map[int64]bool{}
 	for _, s := range svcs {
 		if !s.runs() || !routed[s.ss.svc.ID] || s.rel.HostPort == 0 {
@@ -1264,16 +1128,14 @@ func (c *Core) moveStop(ctx context.Context, es envScope, m store.EnvironmentMov
 		return err
 	}
 	if len(fresh) > 0 {
-		// Requests sent before the routes moved finish first.
+
 		select {
 		case <-time.After(moveDrain):
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
-	// Each tier's services stop side by side: a stop can take the whole
-	// stop timeout (an app that ignores SIGTERM, from before Docker's
-	// init), and the hold should wait for the slowest, not their sum.
+
 	for _, stateful := range []bool{false, true} {
 		var wg sync.WaitGroup
 		errs := make([]error, len(svcs))
@@ -1286,8 +1148,7 @@ func (c *Core) moveStop(ctx context.Context, es envScope, m store.EnvironmentMov
 				if err := c.removeReleaseContainers(ctx, s.ss, s.rel.ID, keepData); err != nil {
 					return fmt.Errorf("stop %s: %w", s.ss.svc.Name, c.nodeErr(m.FromServerID, err))
 				}
-				// Without a fresh port its requests wait on its own
-				// port from here on (forwards.go).
+
 				if routed[s.ss.svc.ID] && s.rel.HostPort > 0 && !fresh[s.ss.svc.ID] {
 					c.holdPort(ctx, m.FromServerID, s.rel.HostPort, s.ss.svc.ID)
 				}
@@ -1304,10 +1165,6 @@ func (c *Core) moveStop(ctx context.Context, es envScope, m store.EnvironmentMov
 	return nil
 }
 
-// moveCopy copies what changed since the last live pass, with every
-// service stopped, and checks that each copy now equals its source. The
-// services copy side by side (a service's volumes one after another):
-// requests are held for the slowest copy, not their sum.
 func (c *Core) moveCopy(ctx context.Context, es envScope, m store.EnvironmentMove, svcs []movingService) error {
 	src, dst, err := c.moveRuntimes(m)
 	if err != nil {
@@ -1339,8 +1196,6 @@ func (c *Core) moveCopy(ctx context.Context, es envScope, m store.EnvironmentMov
 	return errors.Join(errs...)
 }
 
-// tail keeps the last 4 KB written to it: a job's report and errors, safe
-// for the one goroutine a Stream writes from and a reader after the job.
 type tail struct {
 	mu sync.Mutex
 	b  []byte
@@ -1362,10 +1217,6 @@ func (t *tail) String() string {
 	return string(t.b)
 }
 
-// moveStart starts every service's active release on the target, each
-// through its release's health check: the stateful ones first, then the
-// rest. A tier's services start side by side, so the hold waits for the
-// slowest start of each tier, not the sum of them all.
 func (c *Core) moveStart(ctx context.Context, es envScope, m store.EnvironmentMove, svcs []movingService) error {
 	_, dst, err := c.moveRuntimes(m)
 	if err != nil {
@@ -1389,9 +1240,6 @@ func (c *Core) moveStart(ctx context.Context, es envScope, m store.EnvironmentMo
 	return nil
 }
 
-// startOnTarget starts a service's active release on the target with the
-// host port the move reserved and waits for its health check. A
-// container of it left there by an earlier attempt goes first.
 func (c *Core) startOnTarget(ctx context.Context, es envScope, m store.EnvironmentMove, dst node.Runtime, s *movingService) error {
 	cfg, err := c.openConfig(*s.rel)
 	if err != nil {
@@ -1418,9 +1266,6 @@ func (c *Core) startOnTarget(ctx context.Context, es envScope, m store.Environme
 	return nil
 }
 
-// removeOn stops and removes a server's containers that match want
-// (node.Labels.Matches): one release's, or a whole environment's, with
-// opts (removeContainer).
 func (c *Core) removeOn(ctx context.Context, serverID int64, rt node.Runtime, want node.Labels, opts node.RemoveOptions) error {
 	ctrs, err := rt.List(ctx)
 	if err != nil {
@@ -1429,7 +1274,7 @@ func (c *Core) removeOn(ctx context.Context, serverID int64, rt node.Runtime, wa
 	var errs []error
 	for _, ct := range ctrs {
 		if want.ControlPlane != "" && ct.Labels.ControlPlane == "" {
-			continue // older than the label: never someone else's to remove here
+			continue
 		}
 		if ct.Labels.Matches(want) {
 			errs = append(errs, c.removeContainer(ctx, serverID, ct.ID, opts))
@@ -1438,8 +1283,6 @@ func (c *Core) removeOn(ctx context.Context, serverID int64, rt node.Runtime, wa
 	return errors.Join(errs...)
 }
 
-// routedServices are the services of es with a domain: Caddy routes
-// their requests.
 func (c *Core) routedServices(ctx context.Context, es envScope) (map[int64]bool, error) {
 	doms, err := c.store.ListEnvironmentDomains(ctx, es.env.ID)
 	if err != nil {
@@ -1452,7 +1295,6 @@ func (c *Core) routedServices(ctx context.Context, es envScope) (map[int64]bool,
 	return routed, nil
 }
 
-// serviceIDs are the IDs of a move's services.
 func serviceIDs(svcs []movingService) []int64 {
 	ids := make([]int64, len(svcs))
 	for i, s := range svcs {
@@ -1461,33 +1303,20 @@ func serviceIDs(svcs []movingService) []int64 {
 	return ids
 }
 
-// moveSwitch points the environment at the target in one transaction:
-// the environment's server, each active release's container and host
-// port there, the project's placement for the kind, Dock's Cloudflare
-// records and the snapshots; the ports the source held its services on
-// become forwards to the target, and forwards the target had of the environment (it moved
-// back) end; the move goes on to its clean-up. Then the forwards listen,
-// both servers' routes are applied and the hold ends: requests it held
-// on the source go through the forward.
 func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentMove, svcs []movingService) error {
 	if _, _, err := c.moveRuntimes(m); err != nil {
 		return err
 	}
-	// Services with domains keep the port they were held on as a
-	// forward: that is what Caddy on the source still sends their
-	// requests to.
+
 	routed, err := c.routedServices(ctx, es)
 	if err != nil {
 		return err
 	}
-	// A hold's fresh port is the forward; without one, the old port is.
+
 	holdPorts := c.holdPorts(m.FromServerID)
 	var retargeted []string
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		// The ports the services' retired releases still hold on the
-		// source (a removal a restart cut short, before its sweep) are
-		// numbers there, not on the target: no sweep of the source
-		// counts them once the environment is gone from it.
+
 		if err := q.ClearEnvironmentRetiredHostPorts(ctx, es.env.ID); err != nil {
 			return err
 		}
@@ -1534,10 +1363,9 @@ func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentM
 	if err != nil {
 		return err
 	}
-	// The ports the hold listened on are forwards now.
+
 	c.endPortHolds(m.FromServerID, serviceIDs(svcs), nil)
-	// Sleep follows the environment to its server: its wake checks and
-	// node wake requests are the target's from here on.
+
 	c.reloadSleep(ctx)
 	moved := es
 	moved.env.ServerID = m.ToServerID
@@ -1545,7 +1373,7 @@ func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentM
 	for _, s := range svcs {
 		if s.runs() {
 			ss := svcScope{moved, s.ss.svc}
-			// Its start time on the target; none if that can't be read.
+
 			ct, err := rt.Inspect(ctx, s.row.ContainerID)
 			if err != nil {
 				ct = node.Container{}
@@ -1553,15 +1381,13 @@ func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentM
 			c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, StartedAt: startedAt(ct)})
 		}
 	}
-	// The target's routes go to its containers before a forward it had
-	// of the environment (it moved back) stops listening, so no request
-	// there meets a closed port in between.
+
 	if err := c.applyRoutes(ctx, m.ToServerID); err != nil {
 		c.log.Warn("apply routes after a move", "server", m.ToServerID, "err", err)
 	}
 	c.ensureForwards(ctx, m.ToServerID)
 	c.ensureForwards(ctx, m.FromServerID)
-	// The source's held requests go through the forward from here on.
+
 	if err := c.store.SetEnvironmentMoveDowntime(ctx, store.SetEnvironmentMoveDowntimeParams{DowntimeTo: ptr(now()), ID: m.ID}); err != nil {
 		c.log.Warn("record the end of a move's hold", "move", m.ID, "err", err)
 	}
@@ -1576,9 +1402,6 @@ func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentM
 	return nil
 }
 
-// cleanupMove removes what is left of the environment on the source (its
-// containers and network), follows generated domains to the target's base
-// domain, and ends the move. It waits while the source is offline.
 func (c *Core) cleanupMove(ctx context.Context, es envScope, m store.EnvironmentMove) error {
 	if err := c.moveStep(ctx, es, &m, apitypes.MoveCleanup); err != nil {
 		return err
@@ -1621,8 +1444,7 @@ func (c *Core) cleanupMove(ctx context.Context, es envScope, m store.Environment
 	if len(old) > 0 {
 		notes = append(notes, fmt.Sprintf("the old volumes stay on %s as a last copy; once the moved environment checks out, remove them there with `docker volume rm %s`", from.Name, strings.Join(old, " ")))
 	}
-	// The snapshots were copied before the switch and are the target's
-	// now: the source's copies go.
+
 	if snaps, err := c.store.ListEnvironmentSnapshotsOn(ctx, store.ListEnvironmentSnapshotsOnParams{EnvironmentID: es.env.ID, ServerID: to.ID}); err != nil {
 		return err
 	} else if len(snaps) > 0 {
@@ -1685,8 +1507,7 @@ func (c *Core) moveDomains(ctx context.Context, es envScope, from, to store.Serv
 	fromBase, toIng := c.ingressOf(from).baseDomain, c.ingressOf(to)
 	toBase := toIng.baseDomain
 	a := System.InOrg(es.project.OrgID)
-	// Which services use generated domains, and have one on the target
-	// already (moved back), before any is pruned.
+
 	uses, hasTo := map[int64]bool{}, map[int64]bool{}
 	for _, d := range doms {
 		if d.Generated {
@@ -1696,8 +1517,7 @@ func (c *Core) moveDomains(ctx context.Context, es envScope, from, to store.Serv
 	}
 	var notes, dns []string
 	if toIng.mode == apitypes.IngressCloudflareTunnel {
-		// A generated hostname under a base domain the target shares
-		// with the source gets its own record to the target's tunnel.
+
 		if _, err := c.routeGeneratedDomains(ctx, to); err != nil {
 			return nil, err
 		}
@@ -1733,7 +1553,7 @@ func (c *Core) moveDomains(ctx context.Context, es envScope, from, to store.Serv
 			continue
 		}
 		if _, err := c.store.GetCloudflareRecord(ctx, d.Hostname); err == nil {
-			continue // Dock points it at the target's tunnel
+			continue
 		} else if !store.IsNotFound(err) {
 			return nil, err
 		}
@@ -1759,11 +1579,9 @@ func (c *Core) moveDomains(ctx context.Context, es envScope, from, to store.Serv
 	return notes, nil
 }
 
-// underBase reports whether host is a hostname under base.
 func underBase(host, base string) bool {
 	label, ok := strings.CutSuffix(host, "."+base)
-	// One label: a server's base can be a parent of another's
-	// (example.com and node1.example.com), whose names aren't its.
+
 	return base != "" && ok && label != "" && !strings.Contains(label, ".")
 }
 
@@ -1803,24 +1621,15 @@ func (c *Core) pruneGeneratedDomains(ctx context.Context, es envScope, svc store
 	return notes, nil
 }
 
-// rollbackMove undoes a move that failed before its switch: what it made
-// on the target goes, and the stateful services start again on the
-// source, whose data was never written. It waits for a server that is
-// offline.
 func (c *Core) rollbackMove(ctx context.Context, es envScope, m store.EnvironmentMove) error {
 	if c.connected(m.FromServerID) == nil {
-		return errMoveWaits // its services start again there
+		return errMoveWaits
 	}
 	svcs, err := c.loadMoving(ctx, es, m.ID)
 	if err != nil {
 		return err
 	}
-	// The source's services start again at once, even with the target
-	// offline: their data never left the source's volumes, and the
-	// target's copy is another volume on another server, so no volume is
-	// ever mounted twice. The target is cleaned up once it is back. A
-	// hold on a service's own port ends first, so its container can take
-	// the port again; a fresh one ends once the routes point back.
+
 	ids := serviceIDs(svcs)
 	own := map[int64]int64{}
 	for _, s := range svcs {
@@ -1841,7 +1650,7 @@ func (c *Core) rollbackMove(ctx context.Context, es envScope, m store.Environmen
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
-	// Requests the hold kept waiting reach the source's services again.
+
 	c.hold(svcs, false)
 	if err := c.applyRoutes(ctx, m.FromServerID); err != nil {
 		c.log.Warn("end a rolled back move's hold", "move", m.ID, "err", err)
@@ -1849,7 +1658,7 @@ func (c *Core) rollbackMove(ctx context.Context, es envScope, m store.Environmen
 	c.endPortHolds(m.FromServerID, ids, func(int64, int64) bool { return true })
 	dst := c.connected(m.ToServerID)
 	if dst == nil {
-		return errMoveWaits // the target's containers go when it reconnects
+		return errMoveWaits
 	}
 	envLabels := node.Labels{ControlPlane: c.install, Project: strconv.FormatInt(es.project.ID, 10), Environment: strconv.FormatInt(es.env.ID, 10)}
 	if err := c.removeOn(ctx, m.ToServerID, dst, envLabels, keepData); err != nil {
@@ -1888,7 +1697,6 @@ func (c *Core) rollbackMove(ctx context.Context, es envScope, m store.Environmen
 	return nil
 }
 
-// toMove is a move as the API shows it.
 func (c *Core) toMove(ctx context.Context, es envScope, m store.EnvironmentMove) (apitypes.EnvironmentMove, error) {
 	names, err := c.serverNames(ctx)
 	if err != nil {
@@ -1925,7 +1733,6 @@ func (c *Core) toMove(ctx context.Context, es envScope, m store.EnvironmentMove)
 	return out, nil
 }
 
-// publishMoveRow publishes a move's state to open pages.
 func (c *Core) publishMoveRow(ctx context.Context, es envScope, m store.EnvironmentMove) {
 	out, err := c.toMove(ctx, es, m)
 	if err != nil {
@@ -1935,9 +1742,6 @@ func (c *Core) publishMoveRow(ctx context.Context, es envScope, m store.Environm
 	c.publishMove(es, out)
 }
 
-// publishMove sends an environment_move event, operators' with the
-// servers and everyone else's without, and the drain the move is part of
-// to operators.
 func (c *Core) publishMove(es envScope, m apitypes.EnvironmentMove) {
 	if m.Drain != 0 {
 		defer c.publishMoveDrain(c.ctx, m.Drain)

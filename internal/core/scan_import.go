@@ -23,7 +23,6 @@ import (
 // sha256), so one that joins later, or was offline, imports it too.
 // With `[scan] offline`, builders never try to download one.
 
-// scanImportPath is where the imported archive is kept.
 func (c *Core) scanImportPath() string {
 	return filepath.Join(c.cfg.DataDir, "scan", "database.tar.zst")
 }
@@ -70,8 +69,6 @@ func (c *Core) ImportScanDatabase(ctx context.Context, a Actor, archive io.Reade
 	return c.ScanningStatus(ctx, a)
 }
 
-// scanImportDue picks a builder that hasn't imported the archive an
-// operator imported last.
 func (c *Core) scanImportDue(builders []store.Server) (store.Server, bool) {
 	c.scans.mu.Lock()
 	want := c.scans.imported
@@ -87,10 +84,6 @@ func (c *Core) scanImportDue(builders []store.Server) (store.Server, bool) {
 	return store.Server{}, false
 }
 
-// importScanDatabase has srv import the kept archive, then queues the
-// live images matched against an older database to match again. A
-// failure is recorded on the builder and tried again at the next pass
-// only once the archive changes, so a bad archive doesn't loop.
 func (c *Core) importScanDatabase(ctx context.Context, srv store.Server) {
 	rt := c.connected(srv.ID)
 	if rt == nil {

@@ -30,35 +30,26 @@ import (
 // (preview_github.go).
 
 const (
-	// defaultMaxPreviews is a project's cap on open previews unless set.
 	defaultMaxPreviews = 3
-	// maxMaxPreviews is the highest cap a project may set.
+
 	maxMaxPreviews = 20
 )
 
-// previewState is the in-memory state of previews.
 type previewState struct {
-	// mu serializes changes to previews (pull request events, closing,
-	// settings), so two deliveries of one pull request never race to
-	// create its environment.
 	mu sync.Mutex
-	// refreshMu guards refreshing: per preview ID, while a refresh of its
-	// comment and status runs; again asks it to run once more.
+
 	refreshMu  sync.Mutex
 	refreshing map[int64]*previewRefresh
-	// posted is the last commit status posted per preview ("sha state"),
-	// so an unchanged state isn't posted again.
+
 	posted map[int64]string
 }
 
-// previewRefresh is a running refresh of one preview's comment.
 type previewRefresh struct{ again bool }
 
 func newPreviewState() previewState {
 	return previewState{refreshing: map[int64]*previewRefresh{}, posted: map[int64]string{}}
 }
 
-// copyList reads a JSON list column (copy_variables, copy_shared).
 func copyList(s string) []string {
 	out := []string{}
 	_ = json.Unmarshal([]byte(s), &out)
@@ -114,15 +105,11 @@ func (c *Core) ClosePreview(ctx context.Context, a Actor, ref EnvRef) (apitypes.
 	return c.toPreview(ctx, es, pv)
 }
 
-// previewOf is a preview as the API shows it, with its environment's ID.
 type previewOf struct {
 	apitypes.Preview
 	envID int64
 }
 
-// previewsOf builds a project's open previews (or the one in environment
-// envID) in a fixed number of queries: previews, their services' newest releases,
-// their domains and the servers.
 func (c *Core) previewsOf(ctx context.Context, p store.Project, envID int64) ([]previewOf, error) {
 	rows, err := c.store.ListOpenPreviews(ctx, p.ID)
 	if err != nil || len(rows) == 0 {
@@ -185,7 +172,6 @@ func (c *Core) previewsOf(ctx context.Context, p store.Project, envID int64) ([]
 	return out, nil
 }
 
-// previewDatabase is a preview_data row as the API has it.
 func previewDatabase(d store.ListProjectPreviewDataRow) apitypes.PreviewDatabase {
 	return apitypes.PreviewDatabase{
 		Service: d.Service, From: d.FromEnvironment + "/" + d.FromService, Mode: apitypes.PreviewData(d.Mode), Status: apitypes.PreviewDataStatus(d.Status),
@@ -193,7 +179,6 @@ func previewDatabase(d store.ListProjectPreviewDataRow) apitypes.PreviewDatabase
 	}
 }
 
-// toPreview is one preview, open or closed.
 func (c *Core) toPreview(ctx context.Context, es envScope, r store.Preview) (apitypes.Preview, error) {
 	if r.ClosedAt == nil {
 		all, err := c.previewsOf(ctx, es.project, r.EnvironmentID)
@@ -214,8 +199,6 @@ func (c *Core) toPreview(ctx context.Context, es envScope, r store.Preview) (api
 	return pv, nil
 }
 
-// basePreview is a preview row's pull request, without its base, status
-// or URLs.
 func basePreview(env string, r store.Preview) apitypes.Preview {
 	return apitypes.Preview{
 		Environment: env, Repo: r.Repo, Number: r.Number, Title: r.Title, Author: r.Author, PullURL: pullURL(r.Repo, r.Number),
@@ -224,11 +207,6 @@ func basePreview(env string, r store.Preview) apitypes.Preview {
 	}
 }
 
-// pullURL is a pull request's page on GitHub, built from the connected
-// repository (owner/name, as validGitTarget leaves it) and the number:
-// the address a delivery names for it is never stored or shown, so the
-// link in the UI can only lead to that repository. Empty for a repo or
-// number that isn't one.
 func pullURL(repo string, number int64) string {
 	if !repoRe.MatchString(repo) || number <= 0 {
 		return ""
@@ -236,8 +214,6 @@ func pullURL(repo string, number int64) string {
 	return "https://github.com/" + repo + "/pull/" + strconv.FormatInt(number, 10)
 }
 
-// hostURL is a hostname's address: https, or http on a server with TLS
-// off.
 func hostURL(host string, plain bool) string {
 	if plain {
 		return "http://" + host
@@ -245,9 +221,6 @@ func hostURL(host string, plain bool) string {
 	return "https://" + host
 }
 
-// previewStatus sums up the newest release status of each of a
-// preview's services: deploying while any is, then failed if any
-// failed, live if any is live, else waiting.
 func previewStatus(states []string) apitypes.PreviewStatus {
 	out := apitypes.PreviewWaiting
 	for _, s := range states {
@@ -265,8 +238,6 @@ func previewStatus(states []string) apitypes.PreviewStatus {
 	return out
 }
 
-// pullRequestPayload is the part of GitHub's pull_request event previews
-// read.
 type pullRequestPayload struct {
 	Action      string `json:"action"`
 	Number      int64  `json:"number"`
@@ -305,14 +276,11 @@ type pullRequestPayload struct {
 	} `json:"sender"`
 }
 
-// fork reports whether the pull request comes from another repository
-// (or one since deleted).
 func (p pullRequestPayload) fork() bool {
 	h := p.PullRequest.Head.Repo
 	return h == nil || h.ID != p.PullRequest.Base.Repo.ID || !strings.EqualFold(h.FullName, p.PullRequest.Base.Repo.FullName)
 }
 
-// parsePullRequest reads and checks a pull_request delivery's body.
 func parsePullRequest(body []byte) (pullRequestPayload, error) {
 	var p pullRequestPayload
 	if err := json.Unmarshal(body, &p); err != nil {
@@ -324,12 +292,8 @@ func parsePullRequest(body []byte) (pullRequestPayload, error) {
 	return p, nil
 }
 
-// previewActions are the pull_request actions previews act on; others
-// (labels, reviews, ...) are answered without effect.
 var previewActions = []string{"opened", "reopened", "synchronize", "closed", "edited"}
 
-// gitAppPullRequest routes the App's pull_request delivery to every
-// project whose base environment deploys the repository.
 func (c *Core) gitAppPullRequest(ctx context.Context, body []byte) (string, error) {
 	p, err := parsePullRequest(body)
 	if err != nil {
@@ -348,9 +312,6 @@ func (c *Core) gitAppPullRequest(ctx context.Context, body []byte) (string, erro
 	return c.previewDeliveries(ctx, conns, p)
 }
 
-// gitHookPullRequest handles a pull_request delivery to a webhook
-// connection: its service's project previews it if the service is in the
-// base environment.
 func (c *Core) gitHookPullRequest(ctx context.Context, conn store.GitConnection, body []byte) (string, error) {
 	p, err := parsePullRequest(body)
 	if err != nil {
@@ -369,13 +330,6 @@ func (c *Core) gitHookPullRequest(ctx context.Context, conn store.GitConnection,
 	return c.previewDeliveries(ctx, []store.GitConnection{conn}, p)
 }
 
-// previewHook reports whether a webhook connection may speak for a pull
-// request: only one of a service that builds pull requests, or of one in
-// the open preview's base. Anyone who may connect a service anywhere
-// gets its webhook secret, so a connection elsewhere (another
-// environment, perhaps one a limited token controls) could otherwise sign
-// a pull request and have it built with the base's credentials and copied
-// values.
 func (c *Core) previewHook(ctx context.Context, conn store.GitConnection, number int64) (bool, error) {
 	ss, err := c.scopeOf(ctx, conn.ServiceID)
 	if err != nil {
@@ -398,8 +352,6 @@ func (c *Core) previewHook(ctx context.Context, conn store.GitConnection, number
 	return false, err
 }
 
-// previewDeliveries handles a pull request event for the base
-// environment connections it was routed to, project by project.
 func (c *Core) previewDeliveries(ctx context.Context, conns []store.GitConnection, p pullRequestPayload) (string, error) {
 	if len(conns) == 0 {
 		return "ignored: no project previews pull requests of " + cleanLine(p.Repository.FullName, 140), nil
@@ -424,10 +376,6 @@ func (c *Core) previewDeliveries(ctx context.Context, conns []store.GitConnectio
 	return strings.Join(msgs, "\n"), nil
 }
 
-// previewEvent applies one pull request event to a project, and says what
-// it did. It is idempotent: an event older than the newest one applied to
-// the pull request (by its updated_at) changes nothing, and so does one
-// whose state is already in place, so redeliveries and replays are safe.
 func (c *Core) previewEvent(ctx context.Context, p store.Project, repo string, ev pullRequestPayload) (string, error) {
 	c.previews.mu.Lock()
 	defer c.previews.mu.Unlock()
@@ -531,11 +479,10 @@ func (c *Core) previewEvent(ctx context.Context, p store.Project, repo string, e
 	}
 
 	if head.fork {
-		// A fork's code is built only by services that allow forks, also
-		// in a preview opened while they did: turning forks off stops it.
+
 		matched = slices.DeleteFunc(matched, func(conn store.GitConnection) bool { return !builds[conn.ServiceID].AllowForks })
 		if len(matched) == 0 {
-			if ev.Action != "edited" { // a new title is no new commit to mark
+			if ev.Action != "edited" {
 				conn := conns[slices.IndexFunc(conns, func(c store.GitConnection) bool { _, ok := builds[c.ServiceID]; return ok })]
 				c.postPreviewStatus(bes, conn, sha, "error", "No preview: pull requests from forks aren't previewed", "")
 			}
@@ -571,17 +518,12 @@ func (c *Core) previewEvent(ctx context.Context, p store.Project, repo string, e
 	return c.createPreview(ctx, actor, bes, setup, svcs, matched, repo, ev.Number, head)
 }
 
-// previewHead is a pull request's state as an event describes it.
 type previewHead struct {
 	title, author, url, branch, sha string
 	fork                            bool
 	updated                         time.Time
 }
 
-// createPreview clones the base into a new preview environment and
-// deploys it: the matched services build the head commit, the rest run
-// the base's images, and services with a domain in the base get a
-// generated one. The caller holds previews.mu.
 func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup previewSetup, svcs []store.Service, matched []store.GitConnection, repo string, number int64, head previewHead) (string, error) {
 	p := base.project
 	pr := fmt.Sprintf("pull request #%d", number)
@@ -611,7 +553,7 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 			return conflict("server %s's disk is past [retention] prune_disk_percent; free space on it (`dock server prune %s`) before previews go there", srv.Name, srv.Name)
 		}
 		if setup.sleepAfter > 0 {
-			// It sleeps when nobody looks at it (sleep.go).
+
 			if e, err = q.SetEnvironmentSleepAfter(ctx, store.SetEnvironmentSleepAfterParams{SleepAfterMinutes: setup.sleepAfter, ID: e.ID}); err != nil {
 				return err
 			}
@@ -652,7 +594,7 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 		return nil
 	})
 	if CodeOf(err) == apitypes.CodeConflict || CodeOf(err) == apitypes.CodeServerOffline {
-		// The status is public: it says why without naming servers.
+
 		c.postPreviewStatus(base, matched[0], head.sha, "error", "No preview: no server can take it now; see the delivery in Tempo Dock", "")
 		return fmt.Sprintf("%s: no preview: %s", pr, c.errorLine(err)), nil
 	}
@@ -666,7 +608,6 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 	}))
 	c.audit(ctx, a, "preview.create", &p, &dst.env, dst.String(), summary)
 
-	// Domains first, so the first releases route them.
 	c.previewDomains(ctx, a, base, dst)
 	var promoted []string
 	for _, s := range svcs {
@@ -696,8 +637,6 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 	return fmt.Sprintf("%s: preview %s created for %s", pr, name, shortSHA(head.sha)), nil
 }
 
-// previewName is the name of a new preview: pr-<number>, or with -2, -3…
-// when an environment has that name (another repository's pull request).
 func (c *Core) previewName(ctx context.Context, p store.Project, number int64) (string, error) {
 	for i := 1; ; i++ {
 		name := "pr-" + strconv.FormatInt(number, 10)
@@ -717,12 +656,6 @@ func (c *Core) previewName(ctx context.Context, p store.Project, number int64) (
 	}
 }
 
-// previewConnection connects a preview service to the pull request: the
-// base connection's repository, directory and credentials, the head
-// branch for show, and the head commit queued. Pushes never reach it
-// (GetAppGitConnections leaves previews out, and its own webhook URL is
-// never registered); only the pull request's events deploy it. Commit
-// statuses are off: the preview posts its own (dock/preview).
 func (c *Core) previewConnection(ctx context.Context, q *store.Queries, base store.GitConnection, serviceID int64, head previewHead, by string) (store.GitConnection, error) {
 	secret, err := c.box.Seal([]byte(randomHex(32)), gitSecretAAD(serviceID))
 	if err != nil {
@@ -753,9 +686,6 @@ func (c *Core) previewConnection(ctx context.Context, q *store.Queries, base sto
 	return conn, err
 }
 
-// previewDomains gives each preview service whose base service has a
-// domain a generated one. Failures (no base domain on the server) are
-// recorded on the preview, not fatal: the preview still deploys.
 func (c *Core) previewDomains(ctx context.Context, a Actor, base, dst envScope) {
 	domains, err := c.store.ListEnvironmentDomains(ctx, base.env.ID)
 	if err != nil {
@@ -782,8 +712,6 @@ func (c *Core) previewDomains(ctx context.Context, a Actor, base, dst envScope) 
 	}
 }
 
-// updatePreview applies a newer event to an open preview: a new head
-// commit is queued on its git services; a new title only recorded.
 func (c *Core) updatePreview(ctx context.Context, a Actor, es envScope, pv store.Preview, head previewHead) (string, error) {
 	pr := fmt.Sprintf("pull request #%d", pv.Number)
 	if err := c.store.UpdatePreviewHead(ctx, store.UpdatePreviewHeadParams{
@@ -814,10 +742,6 @@ func (c *Core) updatePreview(ctx context.Context, a Actor, es envScope, pv store
 	return fmt.Sprintf("%s: preview %s updated to %s", pr, es.env.Name, shortSHA(head.sha)), nil
 }
 
-// closePreview marks a preview closed, drops its queued commits and
-// archives its environment (archivePreview); a deploy still running
-// defers the archive to its end. It reports whether the environment is
-// archived now. The caller holds previews.mu.
 func (c *Core) closePreview(ctx context.Context, a Actor, es envScope, pv store.Preview, updated time.Time, why string) (bool, error) {
 	t := now()
 	n, err := c.store.ClosePreview(ctx, store.ClosePreviewParams{ClosedAt: &t, PrUpdatedAt: updated, LastEvent: why, UpdatedAt: t, ID: pv.ID})
@@ -832,7 +756,7 @@ func (c *Core) closePreview(ctx context.Context, a Actor, es envScope, pv store.
 		if _, err := c.store.ClearGitPending(ctx, store.ClearGitPendingParams{ID: conn.ID, PendingSha: conn.PendingSha}); err != nil {
 			return false, err
 		}
-		c.kickGit(conn.ServiceID, true) // stops a fetch in progress
+		c.kickGit(conn.ServiceID, true)
 	}
 	c.audit(ctx, a, "preview.close", &es.project, &es.env, es.String(), fmt.Sprintf("preview of %s#%d closed: %s", pv.Repo, pv.Number, why))
 	pv.ClosedAt = &t
@@ -841,15 +765,6 @@ func (c *Core) closePreview(ctx context.Context, a Actor, es envScope, pv store.
 	return archived, nil
 }
 
-// archivePreview archives a closed preview's environment: every service
-// archived (routes removed, containers stopped and removed), its domains
-// deleted so their hostnames are free, its variables and git connections
-// deleted (the values and token copy it was given go with it), the
-// environment renamed and
-// hidden; then, in the background once the containers are gone, its
-// network and volumes are removed. While a release is in flight nothing
-// is archived: the release's end calls it again (previewReleaseDone).
-// It reports whether the environment is archived.
 func (c *Core) archivePreview(ctx context.Context, es envScope, pv store.Preview) bool {
 	var done []archivedService
 	var domainIDs []int64
@@ -972,9 +887,6 @@ func (c *Core) removePreviewVolumes(es envScope, done []archivedService, vols []
 	})
 }
 
-// previewReleaseDone runs when a release of a service finishes: in a
-// preview, its comment and status are refreshed, and a closed preview
-// whose archive waited for the release is archived now.
 func (c *Core) previewReleaseDone(ss svcScope) {
 	pv, err := c.store.GetPreviewByEnvironment(c.ctx, ss.env.ID)
 	if err != nil {
@@ -992,11 +904,8 @@ func (c *Core) previewReleaseDone(ss svcScope) {
 	c.refreshPreview(pv.ID)
 }
 
-// resumePreviews finishes what a restart cut short: archived previews'
-// volumes that weren't removed yet are removed (their containers went in
-// recovery), and closed previews left unarchived are archived.
 func (c *Core) resumePreviews(ctx context.Context) error {
-	// Listed before the archives below start removing their own.
+
 	kept, err := c.store.ListArchivedPreviewVolumes(ctx)
 	if err != nil {
 		return err
@@ -1036,16 +945,12 @@ func (c *Core) resumePreviews(ctx context.Context) error {
 	return nil
 }
 
-// setPreviewEvent records what happened to a preview last. Failures are
-// logged: it is informational.
 func (c *Core) setPreviewEvent(id int64, msg string) {
 	if err := c.store.SetPreviewEvent(c.ctx, store.SetPreviewEventParams{LastEvent: cleanLine(msg, 500), UpdatedAt: now(), ID: id}); err != nil {
 		c.log.Error("record preview event", "err", err)
 	}
 }
 
-// previewEnvironments maps a project's preview environments to their
-// pull requests, for annotating environments (one query).
 func (c *Core) previewEnvironments(ctx context.Context, projectID int64) (map[int64]*apitypes.PullRequestRef, error) {
 	rows, err := c.store.ListProjectPreviewEnvironments(ctx, projectID)
 	if err != nil {

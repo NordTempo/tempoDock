@@ -15,58 +15,31 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Browser login for the CLI (`dock login`), in the style of the OAuth
-// device authorization grant (RFC 8628), so the CLI and the browser can be
-// on different machines:
-//
-//  1. The CLI starts a login (StartCLILogin) and gets a secret device code
-//     plus a short user code and the page to approve it on.
-//  2. A signed-in user opens the page, types the user code from their
-//     terminal (CLILogin) and approves or denies it (DecideCLILogin). The
-//     page link never carries the code: anyone who can reach the API can
-//     start a login, and a link that only needs a click to approve would
-//     let them phish a signed-in admin for a token.
-//  3. The CLI long-polls WaitCLILogin with its device code. Approval wakes
-//     it at once; it then gets a new API token of the user's, exactly once.
-//     The token stays tied to that user (tokens.user_id): see
-//     AuthenticateToken.
-//
-// Logins live in the cli_logins table for at most cliLoginTTL. Only the
-// device code's hash is stored, and no token exists until the CLI collects
-// it, so no secret is ever at rest.
-
 const (
 	cliLoginTTL = 10 * time.Minute
-	// cliTokenTTL is how long a token from a browser login lasts.
+
 	cliTokenTTL = 90 * 24 * time.Hour
-	// cliWait is how long one wait request is held while still pending.
+
 	cliWait = 30 * time.Second
-	// maxPendingCLILogins bounds what unauthenticated callers can store.
+
 	maxPendingCLILogins = 500
 	deviceCodePrefix    = "dockdev_"
-	// userCodeAlphabet has no vowels (no words) and no look-alikes
-	// (0/O, 1/I/L, 5/S, 2/Z are all absent or only one of a pair).
+
 	userCodeAlphabet = "BCDFGHJKLMNPQRSTVWXZ"
 	userCodeLen      = 8
 )
 
-// cliLogins is Core's in-memory side of browser logins: rate limits and
-// the channels that wake waiting CLIs.
 type cliLogins struct {
-	// starts limits logins started per client IP.
 	starts *httpkit.Limiter
-	// fails counts wrong user codes per user and per IP; once spent, code
-	// lookups are refused until it refills (a lockout of minutes).
+
 	fails *httpkit.Limiter
-	// wait is cliWait; tests shorten it.
+
 	wait time.Duration
 
 	mu      sync.Mutex
-	waiters map[int64]*cliWaiter // by cli_logins.id
+	waiters map[int64]*cliWaiter
 }
 
-// cliWaiter is closed when its login is decided. n counts the requests
-// waiting on it.
 type cliWaiter struct {
 	ch chan struct{}
 	n  int
@@ -81,8 +54,6 @@ func newCLILogins() *cliLogins {
 	}
 }
 
-// watch returns a channel closed when login id is decided, and a func to
-// call when done waiting.
 func (w *cliLogins) watch(id int64) (decided <-chan struct{}, done func(), ok bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -104,13 +75,8 @@ func (w *cliLogins) watch(id int64) (decided <-chan struct{}, done func(), ok bo
 	}, true
 }
 
-// maxCLIWaiters is how many requests may wait on one login at once. A
-// CLI waits with one; waiting needs no sign-in, only the login's device
-// code, so without a bound whoever started a login could park any number
-// of requests on it, each held for cliWait.
 const maxCLIWaiters = 3
 
-// notify wakes everyone waiting on login id.
 func (w *cliLogins) notify(id int64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -155,7 +121,7 @@ func (c *Core) StartCLILogin(ctx context.Context, req apitypes.CLILoginStartRequ
 		ExpiresAt:  t.Add(cliLoginTTL),
 		Platform:   req.Platform,
 	}
-	for range 3 { // 20^8 codes: a clash with a live one is very unlikely
+	for range 3 {
 		params.UserCode = newUserCode()
 		_, err := c.store.CreateCLILogin(ctx, params)
 		if store.IsUnique(err) {
@@ -191,7 +157,7 @@ func (c *Core) WaitCLILogin(ctx context.Context, deviceCode string) (apitypes.CL
 	defer timer.Stop()
 	timedOut := false
 	for {
-		// Read after watching, so a decision in between still counts.
+
 		l, err := c.store.GetCLILoginByDeviceHash(ctx, hash)
 		if res, ok, err := c.settleCLILogin(ctx, l, err); ok || err != nil {
 			return res, err
@@ -201,7 +167,7 @@ func (c *Core) WaitCLILogin(ctx context.Context, deviceCode string) (apitypes.CL
 		}
 		select {
 		case <-decided:
-			decided = nil // closed: read the decision, then wait no more on it
+			decided = nil
 		case <-timer.C:
 			timedOut = true
 		case <-c.ctx.Done():
@@ -212,8 +178,6 @@ func (c *Core) WaitCLILogin(ctx context.Context, deviceCode string) (apitypes.CL
 	}
 }
 
-// settleCLILogin turns a decided or expired login into WaitCLILogin's
-// answer (ok), consuming it. Pending logins return ok false.
 func (c *Core) settleCLILogin(ctx context.Context, l store.CliLogin, err error) (apitypes.CLILoginWait, bool, error) {
 	switch {
 	case store.IsNotFound(err):
@@ -239,16 +203,13 @@ func (c *Core) settleCLILogin(ctx context.Context, l store.CliLogin, err error) 
 	return apitypes.CLILoginWait{}, false, nil
 }
 
-// issueCLIToken consumes an approved login and creates the approving
-// user's token: unlimited, expiring in cliTokenTTL, with scope admin that
-// their role caps in each org they act in.
 func (c *Core) issueCLIToken(ctx context.Context, l store.CliLogin) (apitypes.CLILoginWait, error) {
-	if l.UserID == nil { // approving always sets it
+	if l.UserID == nil {
 		return apitypes.CLILoginWait{}, errCLILoginExpired
 	}
 	u, err := c.store.GetUser(ctx, *l.UserID)
 	if store.IsNotFound(err) || err == nil && u.DisabledAt != nil {
-		// Approved, then the user was disabled before the CLI collected.
+
 		_, err = c.store.DeleteCLILogin(ctx, store.DeleteCLILoginParams{ID: l.ID, Status: l.Status})
 		if err == nil {
 			err = errCLILoginDenied
@@ -267,8 +228,7 @@ func (c *Core) issueCLIToken(ctx context.Context, l store.CliLogin) (apitypes.CL
 	secret, hash := newSecret(prefix)
 	var tok store.Token
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		// Deleting first makes the token single use: a concurrent wait
-		// finds nothing to delete.
+
 		n, err := q.DeleteCLILogin(ctx, store.DeleteCLILoginParams{ID: l.ID, Status: "approved"})
 		if err != nil {
 			return err
@@ -297,7 +257,7 @@ func (c *Core) issueCLIToken(ctx context.Context, l store.CliLogin) (apitypes.CL
 		ua.Factor = factorLogin
 	}
 	if a, err := c.actIn(ctx, ua, "", apitypes.ScopeAdmin); err == nil {
-		out.Scope = a.Scope // their role, if they have one org
+		out.Scope = a.Scope
 	}
 	return out, nil
 }
@@ -328,7 +288,7 @@ func (c *Core) DecideCLILogin(ctx context.Context, a Actor, userCode, clientIP s
 	}
 	status := "denied"
 	if approve {
-		// Approving makes a token: a step-up, like creating one.
+
 		if err := a.requireRecent("approving a CLI login"); err != nil {
 			return err
 		}
@@ -343,8 +303,7 @@ func (c *Core) DecideCLILogin(ctx context.Context, a Actor, userCode, clientIP s
 		}
 		status = "approved"
 	}
-	// The token carries what the approving sign-in proved: a second factor
-	// (an identity provider's sign-in counts as one).
+
 	n, err := c.store.DecideCLILogin(ctx, store.DecideCLILoginParams{Status: status, UserID: &a.UserID, TwoFactor: a.Factor != "", ID: l.ID, ExpiresAt: now()})
 	if err != nil {
 		return err
@@ -360,10 +319,6 @@ func (c *Core) DecideCLILogin(ctx context.Context, a Actor, userCode, clientIP s
 	return nil
 }
 
-// cliLoginFor finds a live login by user code for a signed-in user. Wrong
-// codes count against the user and their IP; a few in a row lock both out
-// of code lookups for minutes, which makes guessing hopeless (20^8 codes,
-// each live for 10 minutes).
 func (c *Core) cliLoginFor(ctx context.Context, a Actor, userCode, clientIP string) (store.CliLogin, error) {
 	if a.Kind != "user" {
 		return store.CliLogin{}, errf(apitypes.CodeForbidden, "only a signed-in user can approve a CLI login, not %s", a)
@@ -417,7 +372,7 @@ func newUserCode() string {
 	for len(b) < userCodeLen {
 		_, _ = rand.Read(buf)
 		for _, x := range buf {
-			// 240 is the largest multiple of 20 below 256: no modulo bias.
+
 			if x < 240 && len(b) < userCodeLen {
 				b = append(b, userCodeAlphabet[x%byte(len(userCodeAlphabet))])
 			}
@@ -426,11 +381,8 @@ func newUserCode() string {
 	return string(b)
 }
 
-// formatUserCode is "BCDF-GHJK".
 func formatUserCode(code string) string { return code[:4] + "-" + code[4:] }
 
-// parseUserCode accepts a code as typed: any case, with or without the
-// dash or spaces.
 func parseUserCode(s string) (string, bool) {
 	s = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(s))
 	if len(s) != userCodeLen || strings.Trim(s, userCodeAlphabet) != "" {
@@ -439,8 +391,6 @@ func parseUserCode(s string) (string, bool) {
 	return s, true
 }
 
-// clean makes client-supplied text safe to show: printable, one line,
-// at most n bytes.
 func clean(s string, n int, fallback string) string {
 	s = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if !unicode.IsPrint(r) {

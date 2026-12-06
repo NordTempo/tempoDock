@@ -35,21 +35,15 @@ import (
 // it is no longer sent and its domains get on-demand certificates again.
 
 const (
-	// maxCertChain and maxCertKey bound an upload: a chain of a few
-	// certificates is under 10 KB, an RSA 4096 key about 3 KB.
 	maxCertChain = 64 << 10
 	maxCertKey   = 16 << 10
-	// maxOrgCertificates bounds an org's uploads, which are all held in
-	// memory with their keys and matched against its domains.
+
 	maxOrgCertificates = 100
-	// certWarnBefore and certCriticalBefore are when an uploaded
-	// certificate's expiry alert opens and when it turns critical.
+
 	certWarnBefore     = 30 * 24 * time.Hour
 	certCriticalBefore = 7 * 24 * time.Hour
 )
 
-// Expiry stages of an uploaded certificate: which alert it has had
-// (custom_certificates.alerted).
 const (
 	certFine int64 = iota
 	certWarned
@@ -57,26 +51,17 @@ const (
 	certExpired
 )
 
-// ownCerts are the uploaded certificates that haven't expired, in memory
-// with their keys opened, by org: at most maxOrgCertificates each.
 type ownCerts struct {
-	// load serializes reloads from the store with the route applies that
-	// follow, so a reload that started after a write reads it, and an
-	// older one can't land last.
 	load sync.Mutex
 	mu   sync.Mutex
-	// byOrg is the set, under mu.
+
 	byOrg map[int64][]ownCert
-	// stale, under mu, says a reload or a server's route apply failed
-	// since the last change: the worker's next pass tries again.
+
 	stale bool
-	// sent, under mu, is which upload each server's last applied routes
-	// carried for which hostname (setSent): what a domain shows it is
-	// served with. Bounded by servers and their routed hostnames.
+
 	sent map[int64]map[string]int64
 }
 
-// ownCert is an uploaded certificate as servers get it.
 type ownCert struct {
 	id       int64
 	names    []string
@@ -87,13 +72,10 @@ type ownCert struct {
 	notAfter time.Time
 }
 
-// covers reports whether one of the certificate's names covers host: the
-// name itself, or *.<rest> for one label under rest.
 func (o ownCert) covers(host string) bool {
 	return slices.ContainsFunc(o.names, func(n string) bool { return nameCovers(n, host) })
 }
 
-// nameCovers reports whether a certificate's DNS name covers host.
 func nameCovers(name, host string) bool {
 	if base, ok := strings.CutPrefix(name, "*."); ok {
 		label, rest, found := strings.Cut(host, ".")
@@ -102,10 +84,6 @@ func nameCovers(name, host string) bool {
 	return name == host
 }
 
-// bestCert is the certificate host is served with among certs: the valid
-// one that expires last (the newest upload on a tie), so a renewal takes
-// over the moment it is uploaded. With expired, an expired one counts
-// too, below every valid one: whose domains are left without one.
 func bestCert(certs []ownCert, host string, at time.Time, expired bool) (ownCert, bool) {
 	var best ownCert
 	found := false
@@ -121,8 +99,6 @@ func bestCert(certs []ownCert, host string, at time.Time, expired bool) (ownCert
 	return best, found
 }
 
-// compareCerts orders certificates for bestCert: valid above expired,
-// then the later expiry, then the later upload.
 func compareCerts(a, b ownCert, at time.Time) int {
 	valid := func(o ownCert) int {
 		if at.Before(o.notAfter) {
@@ -133,8 +109,6 @@ func compareCerts(a, b ownCert, at time.Time) int {
 	return cmp.Or(cmp.Compare(valid(a), valid(b)), a.notAfter.Compare(b.notAfter), cmp.Compare(a.id, b.id))
 }
 
-// loadOwnCerts reads the uploaded certificates into memory, before the
-// first routes go out.
 func (c *Core) loadOwnCerts(ctx context.Context) error {
 	c.own.load.Lock()
 	defer c.own.load.Unlock()
@@ -146,11 +120,6 @@ func (c *Core) loadOwnCerts(ctx context.Context) error {
 	return nil
 }
 
-// refreshOwnCerts reloads the uploaded certificates from the store as it
-// is now and re-applies every server's routes (an unchanged config
-// doesn't reload Caddy): after an upload or a removal, and when one
-// expired. It reports whether all of it worked; if not, the worker's
-// next pass tries again (stale).
 func (c *Core) refreshOwnCerts(ctx context.Context) bool {
 	c.own.load.Lock()
 	defer c.own.load.Unlock()
@@ -175,14 +144,12 @@ func (c *Core) refreshOwnCerts(ctx context.Context) bool {
 	return ok
 }
 
-// openOwnCerts opens the keys of rows that haven't expired, by org. A key that doesn't open is left
-// out (its domains get on-demand certificates) and logged.
 func (c *Core) openOwnCerts(rows []store.CustomCertificate) map[int64][]ownCert {
 	by := map[int64][]ownCert{}
 	at := now()
 	for _, r := range rows {
 		if !at.Before(r.NotAfter) {
-			continue // expired: no longer served
+			continue
 		}
 		key, err := c.box.Open(r.Key, certificateKeyAAD(r.OrgID, r.Fingerprint))
 		if err != nil {
@@ -203,16 +170,6 @@ func (c *Core) setOwnCerts(by map[int64][]ownCert) {
 	c.own.mu.Unlock()
 }
 
-// routeOwnCerts are the uploaded certificates a server's routes carry:
-// for each hostname of rows an org's certificate covers, that one, with
-// the hostnames it serves there as its names. Only exact hostnames go
-// out, so a wildcard serves its org's domains and nothing else on a
-// shared server. Hostnames served to a Cloudflare tunnel only are left
-// out: Cloudflare's edge has their certificate. Without any upload it is
-// a map lookup.
-//
-// It also returns which upload went for which hostname, for setSent once
-// the server took the routes.
 func (c *Core) routeOwnCerts(rows []store.ListRoutableDomainsRow, tunnelOnly map[string]bool, serves bool) ([]node.Certificate, map[string]int64) {
 	c.own.mu.Lock()
 	defer c.own.mu.Unlock()
@@ -222,7 +179,7 @@ func (c *Core) routeOwnCerts(rows []store.ListRoutableDomainsRow, tunnelOnly map
 	sent := map[string]int64{}
 	at := now()
 	var out []node.Certificate
-	index := map[int64]int{} // certificate ID → index in out
+	index := map[int64]int{}
 	seen := map[string]bool{}
 	for _, d := range rows {
 		if tunnelOnly[d.Hostname] || seen[d.Hostname] {
@@ -245,8 +202,6 @@ func (c *Core) routeOwnCerts(rows []store.ListRoutableDomainsRow, tunnelOnly map
 	return out, sent
 }
 
-// setSent records which upload serverID's routes, just applied, carry
-// for which hostname (nil for none).
 func (c *Core) setSent(serverID int64, sent map[string]int64) {
 	c.own.mu.Lock()
 	defer c.own.mu.Unlock()
@@ -260,8 +215,6 @@ func (c *Core) setSent(serverID int64, sent map[string]int64) {
 	c.own.sent[serverID] = sent
 }
 
-// sentCert is the upload serverID's last routes carried for host, if it
-// is still in memory.
 func (c *Core) sentCert(serverID int64, org int64, host string) (ownCert, bool) {
 	c.own.mu.Lock()
 	defer c.own.mu.Unlock()
@@ -276,9 +229,6 @@ func (c *Core) sentCert(serverID int64, org int64, host string) (ownCert, bool) 
 	return c.own.byOrg[org][i], true
 }
 
-// parsedCert is an upload that passed the checks: the chain re-encoded
-// leaf first and the key as PKCS#8. notAfter is when the chain stops
-// working: the leaf's end or an intermediate's, whichever comes first.
 type parsedCert struct {
 	leaf        *x509.Certificate
 	notAfter    time.Time
@@ -290,10 +240,6 @@ type parsedCert struct {
 	public      bool
 }
 
-// parseUpload checks an uploaded chain and key: PEM certificates and a
-// key that belongs to one of them (the leaf), the rest of them the
-// leaf's issuers (put in order, leaf first), DNS names to serve, and
-// valid at at. roots are the CAs that make it public (nil: the system's).
 func parseUpload(chainPEM, keyPEM string, at time.Time, roots *x509.CertPool) (parsedCert, error) {
 	switch {
 	case strings.TrimSpace(chainPEM) == "":
@@ -358,9 +304,7 @@ func parseUpload(chainPEM, keyPEM string, at time.Time, roots *x509.CertPool) (p
 	if len(left) > 0 {
 		return parsedCert{}, invalid("the chain holds %s, which didn't issue the certificate or any of its issuers; remove it", certName(left[0]))
 	}
-	// Clients that need an intermediate refuse it expired, whether or not
-	// Dock trusts the CA. A self-signed root at the end is the client's own
-	// to trust; it is only along for the ride.
+
 	for i, ic := range chain[1:] {
 		root := i == len(chain)-2 && bytes.Equal(ic.RawIssuer, ic.RawSubject) && ic.CheckSignatureFrom(ic) == nil
 		if !root && (!at.Before(ic.NotAfter) || at.Before(ic.NotBefore)) {
@@ -371,7 +315,7 @@ func parseUpload(chainPEM, keyPEM string, at time.Time, roots *x509.CertPool) (p
 	var names []string
 	for _, n := range leaf.DNSNames {
 		if strings.ContainsFunc(n, unicode.IsSpace) || strings.HasSuffix(n, ".") {
-			continue // clients don't match it to the name; serving it would claim a name it doesn't hold
+			continue
 		}
 		n = strings.ToLower(n)
 		if _, err := normalizeHostname(strings.TrimPrefix(n, "*.")); err == nil && !slices.Contains(names, n) {
@@ -388,9 +332,6 @@ func parseUpload(chainPEM, keyPEM string, at time.Time, roots *x509.CertPool) (p
 		return parsedCert{}, invalid("the certificate isn't valid until %s; upload it then, or check the server's clock", leaf.NotBefore.UTC().Format(time.DateTime))
 	}
 
-	// Browsers refuse a certificate for a website when its extended key
-	// usage, or an issuer's above it, leaves out server authentication.
-	// Public trust stays a classification: private CAs pass this too.
 	if !servesTLS(leaf) {
 		return parsedCert{}, invalid("the certificate's extended key usage doesn't include server authentication (it may be for client authentication only), so browsers would refuse it; request one for TLS server authentication (serverAuth)")
 	}
@@ -431,8 +372,6 @@ func parseUpload(chainPEM, keyPEM string, at time.Time, roots *x509.CertPool) (p
 	}, nil
 }
 
-// servesTLS reports whether c's extended key usage allows TLS server
-// authentication: it names none (any use), serverAuth or any.
 func servesTLS(c *x509.Certificate) bool {
 	if len(c.ExtKeyUsage) == 0 && len(c.UnknownExtKeyUsage) == 0 {
 		return true
@@ -442,8 +381,6 @@ func servesTLS(c *x509.Certificate) bool {
 	})
 }
 
-// parseKey reads a PEM private key: PKCS#8, PKCS#1 (RSA) or SEC 1 (EC).
-// Other blocks around it (EC PARAMETERS) are skipped.
 func parseKey(data []byte) (crypto.Signer, error) {
 	for {
 		var b *pem.Block
@@ -478,10 +415,6 @@ func parseKey(data []byte) (crypto.Signer, error) {
 	}
 }
 
-// issuerName names a certificate's issuer for people: its common name,
-// else its organization, else the whole name. Control characters an
-// issuer put there are dropped, so it can't steer a terminal that lists
-// it.
 func issuerName(c *x509.Certificate) string {
 	name := c.Issuer.String()
 	switch {
@@ -498,7 +431,6 @@ func issuerName(c *x509.Certificate) string {
 	}, name)
 }
 
-// certName names a certificate in an error.
 func certName(c *x509.Certificate) string {
 	return "the certificate for " + cmp.Or(c.Subject.CommonName, c.Subject.String(), "an unnamed subject")
 }
@@ -529,8 +461,7 @@ func (c *Core) AddCertificate(ctx context.Context, a Actor, req apitypes.AddCert
 	if err != nil {
 		return apitypes.Certificate{}, err
 	}
-	// Read before the write, so a failed read never answers an upload
-	// that was made.
+
 	domains, err := c.orgDomains(ctx, a.OrgID)
 	if err != nil {
 		return apitypes.Certificate{}, err
@@ -595,7 +526,7 @@ func (c *Core) RemoveCertificate(ctx context.Context, a Actor, id int64) error {
 		return err
 	}
 	if n == 0 {
-		return notFound("certificate %d not found; see `dock certificate list`", id) // removed meanwhile
+		return notFound("certificate %d not found; see `dock certificate list`", id)
 	}
 	c.ownCertsChanged(ctx)
 	c.signalAlert(ctx, alertSignal{Key: certAlertKey(id), Resolve: true, Gone: true})
@@ -604,26 +535,16 @@ func (c *Core) RemoveCertificate(ctx context.Context, a Actor, id int64) error {
 	return nil
 }
 
-// ownCertsChanged follows a committed upload or removal: it reloads the
-// certificates and applies routes (refreshOwnCerts) and wakes the
-// certificate worker for the alerts and its next wake, which also tries
-// the reload again if it failed here. The change is made either way, so
-// its caller goes on to record it.
 func (c *Core) ownCertsChanged(ctx context.Context) {
 	c.refreshOwnCerts(ctx)
 	c.kickWildcards()
 }
 
-// orgDomains are an org's verified domains that uploads can reach
-// (uploadReach): two queries, the org's domains and the servers.
 func (c *Core) orgDomains(ctx context.Context, org int64) ([]store.ListOrgVerifiedDomainsRow, error) {
 	var reach map[int64]serverReach
 	return c.orgDomainsReach(ctx, org, &reach)
 }
 
-// orgDomainsReach is orgDomains reading the servers (uploadReach) into
-// *reach the first time an org has domains, and reusing it after: a pass
-// over several orgs reads them once.
 func (c *Core) orgDomainsReach(ctx context.Context, org int64, reach *map[int64]serverReach) ([]store.ListOrgVerifiedDomainsRow, error) {
 	domains, err := c.store.ListOrgVerifiedDomains(ctx, org)
 	if err != nil || len(domains) == 0 {
@@ -641,13 +562,8 @@ func (c *Core) orgDomainsReach(ctx context.Context, org int64, reach *map[int64]
 	}), nil
 }
 
-// serverReach is a server whose routes carry uploads, with the base
-// domain tunnelOnly needs.
 type serverReach struct{ base string }
 
-// uploadReach are the servers whose routes carry uploads (routeOwnCerts):
-// direct ones with TLS, the control plane's own or a node from
-// UploadedCertProtocol on.
 func (c *Core) uploadReach(ctx context.Context) (map[int64]serverReach, error) {
 	servers, err := c.store.ListServers(ctx)
 	if err != nil {
@@ -662,39 +578,25 @@ func (c *Core) uploadReach(ctx context.Context) (map[int64]serverReach, error) {
 	return reach, nil
 }
 
-// servesUploads reports whether srv's routes carry uploaded certificates:
-// a direct server with TLS that takes them. Others never get the keys.
 func (c *Core) servesUploads(srv store.Server) bool {
 	ing := c.installedIngress(srv)
 	return ing.mode == apitypes.IngressDirect && !ing.plainHTTP && c.takesUploads(srv.ID)
 }
 
-// anyOwnCerts reports whether any org has an upload in memory, so route
-// applies without one skip the rest at the cost of a lock.
 func (c *Core) anyOwnCerts() bool {
 	c.own.mu.Lock()
 	defer c.own.mu.Unlock()
 	return len(c.own.byOrg) > 0
 }
 
-// tunnelOnly reports whether a direct server serves host to its
-// Cloudflare tunnel only, as tunnelOnlyHosts decides it from host's
-// record (status, "" for none): such a domain gets no upload, its
-// certificate is Cloudflare's. A name under the base domain still
-// reaches the server's IP until its record is ready.
 func tunnelOnly(host, status, base string) bool {
 	return status != "" && (!atOrUnderBase(host, base) || recordReady(status))
 }
 
-// takesUploads reports whether a server's Proxy gets uploaded
-// certificates: the control plane's own, or a node whose domain check
-// accepts them (remote.UploadedCertProtocol).
 func (c *Core) takesUploads(serverID int64) bool {
 	return serverID == c.localID || c.nodes != nil && c.nodes.State(serverID).Hello.Protocol >= remote.UploadedCertProtocol
 }
 
-// orgCertificates converts rows of org's certificates, with the domains
-// each serves now (orgDomains).
 func (c *Core) orgCertificates(ctx context.Context, org int64, rows []store.CustomCertificate) ([]apitypes.Certificate, error) {
 	domains, err := c.orgDomains(ctx, org)
 	if err != nil {
@@ -703,8 +605,6 @@ func (c *Core) orgCertificates(ctx context.Context, org int64, rows []store.Cust
 	return c.toCertificates(org, rows, domains), nil
 }
 
-// toCertificates converts rows of org's certificates, each with the
-// domains of domains it is the one for now.
 func (c *Core) toCertificates(org int64, rows []store.CustomCertificate, domains []store.ListOrgVerifiedDomainsRow) []apitypes.Certificate {
 	c.own.mu.Lock()
 	certs := slices.Clone(c.own.byOrg[org])
@@ -738,7 +638,6 @@ func (c *Core) toCertificates(org int64, rows []store.CustomCertificate, domains
 	return out
 }
 
-// certStage is the expiry stage of a certificate ending at notAfter.
 func certStage(notAfter, at time.Time) int64 {
 	switch left := notAfter.Sub(at); {
 	case left <= 0:
@@ -751,8 +650,6 @@ func certStage(notAfter, at time.Time) int64 {
 	return certFine
 }
 
-// certNextStage is when a certificate ending at notAfter reaches its
-// next stage after at; zero once it has expired.
 func certNextStage(notAfter, at time.Time) time.Time {
 	for _, t := range []time.Time{notAfter.Add(-certWarnBefore), notAfter.Add(-certCriticalBefore), notAfter} {
 		if at.Before(t) {
@@ -762,18 +659,9 @@ func certNextStage(notAfter, at time.Time) time.Time {
 	return time.Time{}
 }
 
-// ownCertPass is the certificate worker's pass over the uploads: it
-// raises, escalates or resolves their expiry alerts, stops serving one
-// that expired, and returns when the next one reaches its next stage
-// (zero for none). An alert is about a certificate that serves domains,
-// or expired while serving them: a renewal that covers them resolves
-// it. A reload or route apply that failed since the last change is
-// tried again (5 minutes later if it fails once more). Without uploads it
-// is one query; with them, two more per org that has some (orgDomains).
 func (c *Core) ownCertPass(ctx context.Context) time.Time {
 	at := now()
-	// Expired ones still in memory stop being sent now, from the store as
-	// it is now; a reload or route apply that failed is tried again.
+
 	c.own.mu.Lock()
 	stale := c.own.stale
 	for _, certs := range c.own.byOrg {
@@ -793,7 +681,7 @@ func (c *Core) ownCertPass(ctx context.Context) time.Time {
 		return at.Add(wildcardRetryMin)
 	}
 	if !c.resolveGoneCertAlerts(ctx, rows) && next.IsZero() {
-		next = at.Add(wildcardRetryMin) // one stayed open: try again
+		next = at.Add(wildcardRetryMin)
 	}
 	if len(rows) == 0 {
 		return next
@@ -802,10 +690,9 @@ func (c *Core) ownCertPass(ctx context.Context) time.Time {
 	for _, r := range rows {
 		byOrg[r.OrgID] = append(byOrg[r.OrgID], ownCert{id: r.ID, names: strings.Fields(r.Names), notAfter: r.NotAfter})
 	}
-	// The domains each certificate is (or, expired, was last) the one for:
-	// a query per org with uploads, in this background pass.
+
 	serves := map[int64][]string{}
-	var reach map[int64]serverReach // read once, by the first org with domains
+	var reach map[int64]serverReach
 	for org, certs := range byOrg {
 		domains, err := c.orgDomainsReach(ctx, org, &reach)
 		if err != nil {
@@ -827,7 +714,7 @@ func (c *Core) ownCertPass(ctx context.Context) time.Time {
 			want = certStage(r.NotAfter, at)
 		}
 		if want != r.Alerted && !c.certAlert(ctx, r, want, serves[r.ID]) {
-			soon := at.Add(wildcardRetryMin) // the stage wasn't recorded: again soon
+			soon := at.Add(wildcardRetryMin)
 			if next.IsZero() || soon.Before(next) {
 				next = soon
 			}
@@ -839,16 +726,6 @@ func (c *Core) ownCertPass(ctx context.Context) time.Time {
 	return next
 }
 
-// certAlert moves certificate r's alert to stage, serving hosts: opened
-// as a warning 30 days before it ends, critical 7 days before (the one
-// escalation that notifies again), said to have expired at the end
-// without another notification, resolved when nothing needs it.
-//
-// The alert goes first and the stage is recorded only once the alert
-// engine holds it, so a failed alert write is tried again by a later
-// pass, while a warning someone resolved by hand stays resolved at its
-// stage. It reports false when either didn't take, for the pass to try
-// again soon; a certificate removed meanwhile counts as done.
 func (c *Core) certAlert(ctx context.Context, r store.CustomCertificate, stage int64, hosts []string) bool {
 	key := certAlertKey(r.ID)
 	var want alertSignal
@@ -858,8 +735,7 @@ func (c *Core) certAlert(ctx context.Context, r store.CustomCertificate, stage i
 		want = certAlertSignal(r, stage, hosts)
 		c.signalAlert(ctx, want)
 	}
-	// Took: resolved, or open as this stage says (a failed update leaves
-	// the previous stage's alert open).
+
 	c.alerts.mu.Lock()
 	cur, open := c.alerts.open[key]
 	c.alerts.mu.Unlock()
@@ -868,8 +744,7 @@ func (c *Core) certAlert(ctx context.Context, r store.CustomCertificate, stage i
 		took = open && cur.Severity == string(want.Severity) && cur.Title == want.Title
 	}
 	if !took {
-		// The engine logged why. A removal that resolved it in between
-		// lands here too; the next pass doesn't see that row.
+
 		return false
 	}
 	n, err := c.store.SetCustomCertificateAlerted(ctx, store.SetCustomCertificateAlertedParams{Alerted: stage, ID: r.ID})
@@ -878,19 +753,12 @@ func (c *Core) certAlert(ctx context.Context, r store.CustomCertificate, stage i
 		return false
 	}
 	if n == 0 && stage != certFine {
-		// Removed after the raise; its removal's resolve may have come
-		// first. IDs aren't reused, so this alert is that certificate's.
-		// (Had this write failed instead, the next pass's sweep of alerts
-		// without a certificate resolves it: resolveGoneCertAlerts.)
+
 		c.signalAlert(ctx, alertSignal{Key: key, Resolve: true, Gone: true})
 	}
 	return true
 }
 
-// resolveGoneCertAlerts resolves the open expiry alerts of certificates
-// rows no longer hold: one whose raise crossed its removal (certAlert)
-// or whose org was deleted. The open alerts are in memory, so this costs
-// no query. It reports whether all of them closed.
 func (c *Core) resolveGoneCertAlerts(ctx context.Context, rows []store.CustomCertificate) bool {
 	have := make(map[string]bool, len(rows))
 	for _, r := range rows {
@@ -912,7 +780,6 @@ func (c *Core) resolveGoneCertAlerts(ctx context.Context, rows []store.CustomCer
 	return !slices.ContainsFunc(gone, func(key string) bool { _, open := c.alerts.open[key]; return open })
 }
 
-// certAlertSignal is certificate r's expiry alert at stage.
 func certAlertSignal(r store.CustomCertificate, stage int64, hosts []string) alertSignal {
 	name := strings.Fields(r.Names)[0]
 	end := r.NotAfter.UTC().Format(time.DateOnly)
@@ -934,8 +801,6 @@ func certAlertSignal(r store.CustomCertificate, stage int64, hosts []string) ale
 	return sig
 }
 
-// hostList names hosts in a sentence: the first five, then how many more,
-// so a wildcard serving hundreds of domains keeps its alert short.
 func hostList(hosts []string) string {
 	const shown = 5
 	if len(hosts) <= shown {
@@ -944,8 +809,6 @@ func hostList(hosts []string) string {
 	return fmt.Sprintf("%s and %d more", strings.Join(hosts[:shown], ", "), len(hosts)-shown)
 }
 
-// certAlertPrefix starts every uploaded certificate's alert key.
 const certAlertPrefix = "certificate:"
 
-// certAlertKey names an uploaded certificate's expiry alert.
 func certAlertKey(id int64) string { return certAlertPrefix + strconv.FormatInt(id, 10) }

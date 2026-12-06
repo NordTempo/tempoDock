@@ -126,7 +126,7 @@ var (
 // loopRestartMax, docs/performance.md): none runs while the loop does, and
 // a loop that panics at once restarts at most once a minute.
 func (c *Core) goLoop(what string, loop func()) {
-	// goLoop's own count: a restart's Add then never races Close's Wait.
+
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
@@ -147,7 +147,7 @@ func (c *Core) goLoop(what string, loop func()) {
 			case <-t.C:
 			}
 			wait = min(wait*2, loopRestartMax)
-			c.wg.Add(1) // the restarted loop's Done
+			c.wg.Add(1)
 		}
 	}()
 }

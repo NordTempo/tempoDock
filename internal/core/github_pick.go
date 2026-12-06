@@ -16,34 +16,21 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Picking what a service deploys from (the "From GitHub" flow): a
-// repository the org's GitHub App reads, a branch and a directory. Every
-// answer is read from GitHub when asked; nothing is cached and nothing
-// runs at idle.
-
 const (
-	// maxGitHubBranches is the most branches listed (one page).
 	maxGitHubBranches = 100
-	// maxTreeDirs caps the directories listed of one repository.
+
 	maxTreeDirs = 5000
-	// maxGitHubTree caps what is read of a tree listing. GitHub stops at
-	// 100,000 entries (about 7 MB) itself.
+
 	maxGitHubTree = 16 << 20
 )
 
-// appMarkers are the files that make a directory look like an app a
-// builder starts from, in the order they are listed.
 var appMarkers = []string{
 	"Dockerfile", "dock.toml", "package.json", "go.mod", "pyproject.toml", "requirements.txt",
 	"Cargo.toml", "Gemfile", "composer.json", "deno.json", "mix.exs", "pom.xml", "build.gradle",
 }
 
-// skippedDirs are never listed, nor anything under them: dependencies
-// and build output, which hold other projects' package.json files.
 var skippedDirs = []string{"node_modules", "vendor", "dist", "build", "target", "__pycache__"}
 
-// skippedPath reports whether a tree path is in a skipped or hidden
-// directory (or is one).
 func skippedPath(p string) bool {
 	for part := range strings.SplitSeq(p, "/") {
 		if strings.HasPrefix(part, ".") || slices.Contains(skippedDirs, part) {
@@ -160,8 +147,6 @@ func (c *Core) GitHubPaths(ctx context.Context, a Actor, repo, branch string) (a
 	return out, nil
 }
 
-// orgAppRepo resolves a repository the org's GitHub App reads, with an
-// installation token that reads it.
 func (c *Core) orgAppRepo(ctx context.Context, orgID int64, repo string) (githubRepo, string, error) {
 	name, _, _, err := validGitTarget(repo, "main", "")
 	if err != nil {
@@ -179,9 +164,6 @@ func (c *Core) orgAppRepo(ctx context.Context, orgID int64, repo string) (github
 	return r, token, err
 }
 
-// checkAppTarget checks, through the App, that a connection's branch
-// exists and its directory is a directory on it, so a typo fails when
-// connecting instead of at the first push.
 func (c *Core) checkAppTarget(ctx context.Context, token, repo, branch, dir string) error {
 	if _, err := c.git.github.branchHead(ctx, token, repo, branch); CodeOf(err) == apitypes.CodeNotFound {
 		return notFound("%s has no branch %s; see its branches with `dock github branches %s`", repo, branch, repo)
@@ -201,9 +183,6 @@ func (c *Core) checkAppTarget(ctx context.Context, token, repo, branch, dir stri
 	return nil
 }
 
-// usedBy names the org's services that deploy from repository r (and,
-// with dir, build that directory), as project/environment/service with
-// ":dir" when they build a subdirectory.
 func usedBy(rows []store.ListOrgGitServicesRow, r githubRepo, dir *string) []string {
 	out := []string{}
 	for _, row := range rows {
@@ -220,7 +199,6 @@ func usedBy(rows []store.ListOrgGitServicesRow, r githubRepo, dir *string) []str
 	return out
 }
 
-// escapePath escapes each segment of a slash-separated path for a URL.
 func escapePath(p string) string {
 	parts := strings.Split(p, "/")
 	for i, s := range parts {
@@ -229,7 +207,6 @@ func escapePath(p string) string {
 	return strings.Join(parts, "/")
 }
 
-// branches lists a repository's branch names, at most one page.
 func (g githubClient) branches(ctx context.Context, token, repo string) ([]string, error) {
 	var out []struct {
 		Name string `json:"name"`
@@ -245,7 +222,6 @@ func (g githubClient) branches(ctx context.Context, token, repo string) ([]strin
 	return names, nil
 }
 
-// branchHead is a branch's head commit; a missing branch is not found.
 func (g githubClient) branchHead(ctx context.Context, token, repo, branch string) (string, error) {
 	var out struct {
 		Commit struct {
@@ -262,8 +238,6 @@ func (g githubClient) branchHead(ctx context.Context, token, repo, branch string
 	return out.Commit.SHA, nil
 }
 
-// isDir reports whether dir is a directory at branch: GitHub's contents
-// answer for one is a list. Only its first byte is read.
 func (g githubClient) isDir(ctx context.Context, token, repo, branch, dir string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, githubCallTimeout)
 	defer cancel()
@@ -288,16 +262,11 @@ func (g githubClient) isDir(ctx context.Context, token, repo, branch, dir string
 	}
 }
 
-// treeEntry is one entry of a recursive tree listing: a file ("blob"),
-// a directory ("tree") or a submodule ("commit").
 type treeEntry struct {
 	Path string `json:"path"`
 	Type string `json:"type"`
 }
 
-// tree walks the recursive tree of commit sha, one entry at a time, until
-// visit returns false. It reports whether GitHub cut the listing short.
-// The listing is decoded as a stream: only one entry is held at a time.
 func (g githubClient) tree(ctx context.Context, token, repo, sha string, visit func(treeEntry) bool) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, githubCallTimeout)
 	defer cancel()
@@ -329,7 +298,7 @@ func (g githubClient) tree(ctx context.Context, token, repo, sha string, visit f
 					return bad(err)
 				}
 				if !visit(e) {
-					// The rest isn't needed; closing the body ends it.
+
 					return truncated, nil
 				}
 			}
@@ -350,7 +319,6 @@ func (g githubClient) tree(ctx context.Context, token, repo, sha string, visit f
 	return truncated, nil
 }
 
-// expectDelim reads the next JSON token and checks it is delimiter d.
 func expectDelim(dec *json.Decoder, d json.Delim) error {
 	t, err := dec.Token()
 	if err != nil {

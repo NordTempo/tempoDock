@@ -29,16 +29,13 @@ import (
 // (cloudflare_queue.go), like the records of domains.
 
 const (
-	// redirectPlaceholder is the content of the record Dock makes for a
-	// redirect's hostname.
 	redirectPlaceholder = "100::"
-	// redirectTargetMax caps a redirect's target URL.
+
 	redirectTargetMax = 2048
-	// cfRedirectsCap caps the list of a level's redirects.
+
 	cfRedirectsCap = 1000
 )
 
-// redirectCodes are the status codes a redirect may answer with.
 var redirectCodes = []int{301, 302, 307, 308}
 
 // ListCloudflareRedirects returns the org's redirects (with platform,
@@ -188,8 +185,6 @@ func (c *Core) RetryCloudflareRedirect(ctx context.Context, a Actor, platform bo
 	return c.toRedirect(cur, conn), nil
 }
 
-// cloudflareRedirect loads one of org's redirects (0: the platform's) by
-// hostname, with its connection's name.
 func (c *Core) cloudflareRedirect(ctx context.Context, org int64, hostname string) (store.CloudflareRedirect, string, error) {
 	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(hostname)), ".")
 	row, err := c.store.GetCloudflareRedirectOf(ctx, store.GetCloudflareRedirectOfParams{Hostname: host, Org: org})
@@ -199,9 +194,6 @@ func (c *Core) cloudflareRedirect(ctx context.Context, org int64, hostname strin
 	return row.CloudflareRedirect, row.ConnectionName, err
 }
 
-// checkRedirect checks a redirect's target, status code and keep_path
-// for host, and returns the target as saved. The target goes into a
-// rule's expression, so it may hold no quote or backslash.
 func checkRedirect(host, target string, code int, keepPath bool) (string, error) {
 	t := strings.TrimSpace(target)
 	switch {
@@ -228,7 +220,6 @@ func checkRedirect(host, target string, code int, keepPath bool) (string, error)
 	return t, nil
 }
 
-// checkRedirectHost refuses hostnames Dock answers on itself.
 func (c *Core) checkRedirectHost(host string) error {
 	switch {
 	case host == c.cfg.Hooks.PublicHost:
@@ -244,9 +235,6 @@ func (c *Core) checkRedirectHost(host string) error {
 	return nil
 }
 
-// checkRedirectFree refuses a hostname something else holds, in q's
-// transaction: a domain (verified or not, in any org), a record Dock
-// still routes or is deleting, or another redirect.
 func checkRedirectFree(ctx context.Context, q *store.Queries, host string) error {
 	if taken, err := q.HostnameExists(ctx, host); err != nil {
 		return err
@@ -266,11 +254,6 @@ func checkRedirectFree(ctx context.Context, q *store.Queries, host string) error
 	return nil
 }
 
-// redirectZone is the zone host is in among org's own connections' (0:
-// the platform's), never a zone org only uses through a shared platform
-// connection: redirects are on the level a zone is added. conn, when
-// set, picks the connection; otherwise the closest zone of the oldest
-// connection wins (toZones' order).
 func (c *Core) redirectZone(org int64, host, conn string) (store.CloudflareZone, error) {
 	c.cf.mu.Lock()
 	defer c.cf.mu.Unlock()
@@ -289,9 +272,6 @@ func (c *Core) redirectZone(org int64, host, conn string) (store.CloudflareZone,
 	return store.CloudflareZone{}, invalid("%s isn't in a zone of %s; a redirect is added on the level its zone is added: give one of them a token that reaches the zone", host, level)
 }
 
-// checkRedirectName asks Cloudflare for records named host that Dock
-// didn't make and that would be in the way. Cloudflare not answering in
-// time isn't an error: the worker checks again.
 func (c *Core) checkRedirectName(ctx context.Context, conn store.CloudflareConnection, z store.CloudflareZone, host string) error {
 	if conn.Status != string(apitypes.CloudflareOK) {
 		return invalid("Cloudflare connection %s doesn't work (%s); give it a new token with `dock cloudflare set %s%s --token-stdin`", conn.Name, conn.StatusReason, conn.Name, cfFlag(conn.OrgID))
@@ -315,13 +295,10 @@ func (c *Core) checkRedirectName(ctx context.Context, conn store.CloudflareConne
 	return nil
 }
 
-// redirectInWay is why a redirect can't be made: records Dock didn't make.
 func redirectInWay(host string, way []cloudflare.Record) error {
 	return errf(apitypes.CodeHostnameTaken, "%s already has %s in Cloudflare, which Dock didn't make and won't change; delete it there first", host, describeRecords(way))
 }
 
-// describeRedirects names a connection's redirects for a message: "2
-// redirects (a.tempo.run, b.tempo.run)", at most five by name.
 func describeRedirects(rows []store.CloudflareRedirect) string {
 	names := make([]string, 0, 5)
 	for _, r := range rows[:min(len(rows), 5)] {
@@ -337,7 +314,6 @@ func describeRedirects(rows []store.CloudflareRedirect) string {
 	return fmt.Sprintf("%d %s (%s)", len(rows), noun, strings.Join(names, ", "))
 }
 
-// keepPathNote is what an audit summary says of keep_path.
 func keepPathNote(keep bool) string {
 	if keep {
 		return ", keeping the path"
@@ -345,11 +321,6 @@ func keepPathNote(keep bool) string {
 	return ""
 }
 
-// redirectNote is a redirect's Note: a hostname more than one label
-// below its zone gets no edge certificate from Cloudflare's free
-// Universal SSL (the zone and *.zone), so https:// fails in the TLS
-// handshake there. Seen on a real zone; Dock's token can't read the
-// zone's certificates, so it warns rather than refuses.
 func redirectNote(host, zone string) string {
 	label, ok := strings.CutSuffix(host, "."+zone)
 	if !ok || !strings.Contains(label, ".") {
@@ -358,7 +329,6 @@ func redirectNote(host, zone string) string {
 	return fmt.Sprintf("https://%s works only if the zone has an edge certificate for it: Cloudflare's free one covers %s and *.%s, not names deeper down (http:// works)", host, zone, zone)
 }
 
-// toRedirect is a redirect as the API shows it.
 func (c *Core) toRedirect(r store.CloudflareRedirect, conn string) apitypes.CloudflareRedirect {
 	status := apitypes.RedirectStatus(r.Status)
 	switch {
@@ -374,8 +344,6 @@ func (c *Core) toRedirect(r store.CloudflareRedirect, conn string) apitypes.Clou
 	}
 }
 
-// publishRedirect sends a redirect whose state changed to those who see
-// its level: operators the platform's, an org's admins the org's.
 func (c *Core) publishRedirect(ctx context.Context, id int64) {
 	r, err := c.store.GetCloudflareRedirectByID(ctx, id)
 	if err != nil {
@@ -384,8 +352,6 @@ func (c *Core) publishRedirect(ctx context.Context, id int64) {
 	c.publishRedirectView(r.OrgID, c.toRedirect(r.CloudflareRedirect, r.ConnectionName), false)
 }
 
-// publishRedirectView sends a redirect of org's (0: the platform's); with
-// removed, that it is gone.
 func (c *Core) publishRedirectView(org int64, r apitypes.CloudflareRedirect, removed bool) {
 	ev := apitypes.Event{Type: apitypes.EventCloudflareRedirect, Redirect: &r}
 	if removed {
@@ -394,14 +360,11 @@ func (c *Core) publishRedirectView(org int64, r apitypes.CloudflareRedirect, rem
 	c.bus.publish(busEvent{orgID: org, serverStats: org == 0, adminsOnly: org != 0, ev: ev})
 }
 
-// strandedRedirectReason is why a redirect whose connection lost its
-// zone fails.
 func strandedRedirectReason(conn string) string {
 	return fmt.Sprintf("Cloudflare connection %s no longer reaches this redirect's zone; give its token the zone again and refresh the connection, "+
 		"or remove the redirect (what Dock made then stays in Cloudflare)", conn)
 }
 
-// cloudflareRedirects works through the due redirects, in batches.
 func (c *Core) cloudflareRedirects(ctx context.Context, conns map[int64]*cfConn) error {
 	for range cfMaxBatches {
 		due, err := c.store.ListDueCloudflareRedirects(ctx, store.ListDueCloudflareRedirectsParams{Now: ptr(now()), Max: cfBatch})
@@ -427,16 +390,11 @@ func (c *Core) cloudflareRedirects(ctx context.Context, conns map[int64]*cfConn)
 	return nil
 }
 
-// redirectStep makes Cloudflare match one redirect and saves the result.
-// Only a failure to save (or a rate limit) is returned. It holds
-// redirectsMu, so a connection's forced removal never deletes a rule
-// while a step makes it again.
 func (c *Core) redirectStep(ctx context.Context, cc *cfConn, r store.CloudflareRedirect) error {
 	c.cf.redirectsMu.Lock()
 	defer c.cf.redirectsMu.Unlock()
 	if !c.holdsZone(r.ConnectionID, r.ZoneID) {
-		// Its connection can't reach the zone: a removal forgets it, what
-		// Dock made stays; anything else fails until the zone is back.
+
 		if r.Want == cfAbsent {
 			return c.forgetRedirect(ctx, cc, r)
 		}
@@ -466,13 +424,12 @@ func (c *Core) redirectStep(ctx context.Context, cc *cfConn, r store.CloudflareR
 		UpdatedAt: now(), ID: r.ID, Gen: r.Gen,
 	})
 	if err != nil || saved == 0 {
-		return err // saved == 0: changed meanwhile; the next step redoes it
+		return err
 	}
 	c.publishRedirect(ctx, r.ID)
 	return nil
 }
 
-// forgetRedirect deletes a removed redirect's row and tells clients.
 func (c *Core) forgetRedirect(ctx context.Context, cc *cfConn, r store.CloudflareRedirect) error {
 	if err := c.store.DeleteCloudflareRedirect(ctx, store.DeleteCloudflareRedirectParams{ID: r.ID, Gen: r.Gen}); err != nil {
 		return err
@@ -481,7 +438,6 @@ func (c *Core) forgetRedirect(ctx context.Context, cc *cfConn, r store.Cloudflar
 	return nil
 }
 
-// redirectFailed saves what a failed redirect step means.
 func (c *Core) redirectFailed(ctx context.Context, cc *cfConn, r store.CloudflareRedirect, stepErr error) error {
 	perm := "Zone › Dynamic URL Redirects › Edit and Zone › DNS › Edit on " + c.zoneName(r.ZoneID)
 	out, err := c.failed(ctx, cc, r.Attempts, stepErr, perm)
@@ -498,17 +454,11 @@ func (c *Core) redirectFailed(ctx context.Context, cc *cfConn, r store.Cloudflar
 	return err
 }
 
-// redirectResult is what redirect found or did: the IDs of what Dock
-// made, and status ok, or error with the reason.
 type redirectResult struct {
 	recordID, rulesetID, ruleID string
 	status, reason              string
 }
 
-// redirect makes Cloudflare redirect r.Hostname: the placeholder record
-// (any other record of Dock's for the name goes; one Dock didn't make is
-// in the way, and Dock never touches it), then the rule, added, changed
-// or kept as it is.
 func (c *Core) redirect(ctx context.Context, cl *cloudflare.Client, r store.CloudflareRedirect) (redirectResult, error) {
 	existing, err := cl.RecordsNamed(ctx, r.ZoneID, r.Hostname)
 	if err != nil {
@@ -567,8 +517,6 @@ func (c *Core) redirect(ctx context.Context, cl *cloudflare.Client, r store.Clou
 	return res, nil
 }
 
-// unredirect deletes what Dock made for r: its rule, then its
-// placeholder record. What is gone already is no error.
 func (c *Core) unredirect(ctx context.Context, cl *cloudflare.Client, r store.CloudflareRedirect) error {
 	rs, err := cl.EntrypointRuleset(ctx, r.ZoneID, cloudflare.RedirectPhase)
 	if err != nil {
@@ -593,10 +541,6 @@ func (c *Core) unredirect(ctx context.Context, cl *cloudflare.Client, r store.Cl
 	return nil
 }
 
-// redirectRule is the rule Dock wants for r: matching its hostname, to
-// its target as it is or with the request's path and query after it.
-// Hostnames and targets are checked to hold no quote or backslash, so
-// they go into the expressions as they are.
 func (c *Core) redirectRule(r store.CloudflareRedirect) cloudflare.Rule {
 	to := cloudflare.RedirectTarget{StatusCode: int(r.StatusCode)}
 	if r.KeepPath {
@@ -614,14 +558,10 @@ func (c *Core) redirectRule(r store.CloudflareRedirect) cloudflare.Rule {
 	}
 }
 
-// ruleDescription marks the rule this control plane made for a hostname.
 func (c *Core) ruleDescription(host string) string {
 	return c.recordComment() + " redirect " + host
 }
 
-// findRule is Dock's rule for r in rs (nil for none): the one with its
-// saved ID, or after a step that made it but didn't save, the one with
-// its description.
 func (c *Core) findRule(rs *cloudflare.Ruleset, r store.CloudflareRedirect) *cloudflare.Rule {
 	if rs == nil {
 		return nil
@@ -640,7 +580,6 @@ func (c *Core) findRule(rs *cloudflare.Ruleset, r store.CloudflareRedirect) *clo
 	return nil
 }
 
-// sameRule reports whether have already does what want does.
 func sameRule(have, want cloudflare.Rule) bool {
 	if have.Expression != want.Expression || have.Action != want.Action || have.Description != want.Description ||
 		(have.Enabled != nil && !*have.Enabled) || have.ActionParameters == nil || have.ActionParameters.FromValue == nil {
@@ -649,12 +588,6 @@ func sameRule(have, want cloudflare.Rule) bool {
 	return *have.ActionParameters.FromValue == *want.ActionParameters.FromValue
 }
 
-// dropRedirects deletes a connection's redirects in Cloudflare before
-// the connection is removed with them (RemoveCloudflare's force; the
-// rows are absent already). It returns the hostnames whose rule and
-// record stay in Cloudflare: the token was refused, or doesn't reach
-// their zone. Cloudflare not answering stops it, and the connection
-// stays: the worker goes on removing the redirects.
 func (c *Core) dropRedirects(ctx context.Context, conn store.CloudflareConnection, rows []store.CloudflareRedirect) ([]string, error) {
 	c.cf.redirectsMu.Lock()
 	defer c.cf.redirectsMu.Unlock()

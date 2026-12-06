@@ -14,28 +14,21 @@ import (
 // only take more away. Without a setting an agent uses everything its
 // person has but approving, as `dock login` always did.
 
-// Agent levels besides an area role's own: everything it has, or none.
 const (
 	agentAll = "all"
 	agentOff = "off"
 )
 
-// agentKinds are the environment kinds in agent settings' order.
 var agentKinds = [3]uint8{kindProduction, kindOther, kindPreviews}
 
-// kindIndex is a kind bit's place in agentKinds.
 func kindIndex(k uint8) int {
 	return slices.Index(agentKinds[:], k)
 }
 
-// agentAreas are the area roles agent settings cover: all but Full
-// access, which is no area.
 func agentAreas() []areaRole {
 	return slices.DeleteFunc(slices.Clone(areaRoles), func(r areaRole) bool { return r.key == "full" })
 }
 
-// levelPerms is what an area role holds at a level: the levels up to it,
-// all of them for agentAll, none for agentOff or a level it hasn't.
 func levelPerms(r areaRole, level string) Perms {
 	var s Perms
 	for _, l := range r.levels {
@@ -50,7 +43,6 @@ func levelPerms(r areaRole, level string) Perms {
 	return 0
 }
 
-// levelRank orders an area's levels: off lowest, all highest.
 func levelRank(r areaRole, level string) int {
 	switch level {
 	case agentOff:
@@ -61,15 +53,8 @@ func levelRank(r areaRole, level string) int {
 	return slices.IndexFunc(r.levels, func(l roleLevel) bool { return l.name == level }) + 1
 }
 
-// askAreas are the area roles whose changes can ask first: those made
-// inside an environment, which checkEnv decides (asksOwner,
-// asksApprover). The others have nothing that asks: the Data panel's
-// changes are proposals already, an incident or an alert is decided per
-// item, the org's areas change nothing in an environment, and agents
-// never approve. Asking is refused there rather than kept and ignored.
 var askAreas = map[string]bool{"deploy": true, "variables": true, "logs": true, "domains": true, "analytics": true, "projects": true}
 
-// checkAsk refuses asking first in an area that has nothing to ask for.
 func checkAsk(s apitypes.AgentSetting) error {
 	if s.Ask && !askAreas[s.Area] {
 		return invalid("%s can't ask first: asking is for changes inside an environment (deploy, variables, logs, domains, analytics, projects). Lower its level instead; off keeps agents from it", s.Area)
@@ -77,7 +62,6 @@ func checkAsk(s apitypes.AgentSetting) error {
 	return nil
 }
 
-// agentDefault is a level with no setting: everything, but approving.
 func agentDefault(area string) string {
 	if area == "approver" {
 		return agentOff
@@ -85,17 +69,10 @@ func agentDefault(area string) string {
 	return agentAll
 }
 
-// agentCap is what an agent may use of the access it acts with, per
-// environment kind, what of that asks its person first, and what asks
-// an approver first (the org's agent rules).
 type agentCap struct {
 	use, ask, ruleAsk [3]Perms
 }
 
-// capOf works an agent's cap out of its person's setting (settings rows
-// without a token; personal agents only), its own narrowing (rows with
-// one) and the org's agent rules: the lowest level of the three, and
-// asking where any asks.
 func capOf(settings []store.AgentSetting, rules []store.AgentRule, personal bool) agentCap {
 	var c agentCap
 	var dataBelowFull [3]bool
@@ -144,18 +121,13 @@ func capOf(settings []store.AgentSetting, rules []store.AgentRule, personal bool
 	}
 	for i, below := range dataBelowFull {
 		if below {
-			// Below Data panel full, an agent sees sensitive columns
-			// masked whatever the Sensitive columns area says, and so
-			// doesn't manage the panel: marking columns is what the
-			// masking rests on.
+
 			c.use[i] &^= permsOf(PermDataSensitive)
 		}
 	}
 	return c
 }
 
-// readPerms are the permissions that only read: asking first is for
-// changes.
 func readPerms() Perms {
 	var s Perms
 	for p := range permCount {
@@ -166,9 +138,6 @@ func readPerms() Perms {
 	return s
 }
 
-// envPerms are the permissions decided per environment, which an agent's
-// cap gives per kind; the org's and a project's are capped by what it may
-// use in every kind.
 func envPerms() Perms {
 	var s Perms
 	for p := range permCount {
@@ -179,9 +148,6 @@ func envPerms() Perms {
 	return s
 }
 
-// capEntries is a person's grants as their agent may use them: each
-// environment permission in the kinds the cap gives it, each org and
-// project permission where the cap gives it in every kind.
 func (c agentCap) capEntries(entries []grantEntry) []grantEntry {
 	every := c.use[0] & c.use[1] & c.use[2]
 	env := envPerms()
@@ -202,29 +168,20 @@ func (c agentCap) capEntries(entries []grantEntry) []grantEntry {
 	return out
 }
 
-// isPersonalAgent reports whether the actor is a token acting for a
-// person in an org: a `dock login`.
 func (a Actor) isPersonalAgent() bool {
 	return a.Kind == "token" && a.UserID != 0 && !a.platformOnly
 }
 
-// asksOwner reports whether a personal agent's change in e waits for its
-// person: the check's permission is one they asked to approve first in
-// e's kind, and neither they nor an approver approved this call.
 func (a Actor) asksOwner(need apitypes.Scope, action string, e store.Environment) bool {
 	return a.agent != nil && a.ownerApproved != e.ID && a.asks(a.agent.ask, need, action, e)
 }
 
-// asksApprover reports whether an agent's change in e waits for an
-// approver: the org's agent rules ask first for its permission there.
 func (a Actor) asksApprover(need apitypes.Scope, action string, e store.Environment) bool {
 	return a.agent != nil && a.asks(a.agent.ruleAsk, need, action, e)
 }
 
-// asks reports whether a check's permission in e is in an ask set, and no
-// approver's decision lets this call through.
 func (a Actor) asks(set [3]Perms, need apitypes.Scope, action string, e store.Environment) bool {
-	// Only while grants decide: in shadow mode the role still does.
+
 	if !a.hasGrants || set == ([3]Perms{}) || a.granted == e.ID {
 		return false
 	}
@@ -233,9 +190,6 @@ func (a Actor) asks(set [3]Perms, need apitypes.Scope, action string, e store.En
 	return ok && i >= 0 && set[i].has(p)
 }
 
-// everyKind is what an agent's entries give on the whole org in every
-// environment kind: its cap splits them by kind (capEntries), so the
-// summary role counts them here.
 func everyKind(entries []grantEntry) Perms {
 	var per [3]Perms
 	for _, g := range entries {

@@ -26,29 +26,21 @@ const (
 	// runs count against its own concurrency instead, and every run of
 	// the service against apitypes.MaxJobConcurrency (ADR 0054).
 	maxRunsPerService = 4
-	// keepRuns is how many runs a service's history keeps.
+
 	keepRuns = 50
-	// runAuditCommand caps the command an audit summary quotes; the run
-	// keeps all of it.
+
 	runAuditCommand = 300
-	// runSnapshotNote caps the command the note of the snapshot taken
-	// before a run quotes.
+
 	runSnapshotNote = 100
 )
 
-// runSecond is a second of a run's timeout. A variable so a test can time
-// a run out without waiting a second.
 var runSecond = time.Second
 
-// runState counts the runs in flight per service (by ID), all of them
-// and the one-off ones (no job); the ones with their volumes mounted for
-// writing are in volumeWriters. Entries go when their runs end.
 type runState struct {
 	mu      sync.Mutex
 	running map[int64]int
 	oneOff  map[int64]int
-	// ended holds each run in flight's channel, closed when it ends, by
-	// run ID, for WaitRun.
+
 	ended map[int64]chan struct{}
 }
 
@@ -67,16 +59,14 @@ type Run struct {
 	release func()
 }
 
-// runSpec is what a run runs: a command's or a job's.
 type runSpec struct {
 	command string
-	timeout int // seconds, checked
+	timeout int
 	volumes apitypes.RunVolumes
 	tty     bool
 	trigger apitypes.RunTrigger
 	job     *store.ServiceJob
-	// noSnapshot skips the snapshot before a command that writes the
-	// volumes (--no-snapshot); a job's runs never take one.
+
 	noSnapshot bool
 }
 
@@ -102,7 +92,6 @@ func (c *Core) OpenRun(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	return c.openRun(ctx, a, ss, runSpec{command: cmd, timeout: timeout, volumes: req.Volumes, tty: tty, trigger: apitypes.TriggerCommand, noSnapshot: req.NoSnapshot})
 }
 
-// checkCommand checks a command to run and returns it trimmed.
 func checkCommand(cmd string) (string, error) {
 	cmd = strings.TrimSpace(cmd)
 	switch {
@@ -116,7 +105,6 @@ func checkCommand(cmd string) (string, error) {
 	return cmd, nil
 }
 
-// checkTimeout checks a run's timeout in seconds; 0 is the default.
 func checkTimeout(timeout int) (int, error) {
 	switch {
 	case timeout == 0:
@@ -127,19 +115,15 @@ func checkTimeout(timeout int) (int, error) {
 	return timeout, nil
 }
 
-// openRun records a checked run in a service as running, once it has
-// an active release, its volumes are decided and a run slot is free.
 func (c *Core) openRun(ctx context.Context, a Actor, ss svcScope, spec runSpec) (*Run, error) {
-	// Writes after a move's fence would be lost; before it the copy
-	// catches them.
+
 	if err := c.moveHolds(ctx, ss.envScope, "run a command"); err != nil {
 		return nil, err
 	}
 	if ss.svc.ArchivedAt != nil {
 		return nil, invalid("service %s is archived; restore it to run commands in it", ss.svc.Name)
 	}
-	// A run is a request to use the environment: an asleep one wakes,
-	// and it stays awake while the run lasts.
+
 	c.wakeFor(ctx, ss.envScope, a.Name)
 	rel, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 	if store.IsNotFound(err) {
@@ -214,7 +198,6 @@ func (c *Core) openRun(ctx context.Context, a Actor, ss svcScope, spec runSpec) 
 	return r, nil
 }
 
-// jobName is the run's job's name, "" for a command.
 func (r *Run) jobName() string {
 	if r.job == nil {
 		return ""
@@ -222,10 +205,6 @@ func (r *Run) jobName() string {
 	return r.job.Name
 }
 
-// snapshotBeforeRun snapshots the service's volumes before a run that
-// mounts them for writing and returns the snapshot's ID. Its write slot
-// (holdRun) is held, so no other run writes meanwhile. A failure is the
-// run's error, saying --no-snapshot skips it.
 func (c *Core) snapshotBeforeRun(ctx context.Context, a Actor, ss svcScope, cmd string) (*int64, error) {
 	snap, err := c.SnapshotBefore(ctx, a, ss, apitypes.SnapshotBeforeRun, "before `dock run`: "+cleanLine(cmd, runSnapshotNote))
 	if err != nil {
@@ -241,11 +220,6 @@ func (c *Core) snapshotBeforeRun(ctx context.Context, a Actor, ss svcScope, cmd 
 	return &snap.ID, nil
 }
 
-// runVolumes decides how a run gets the service's volumes. A database
-// template's volume belongs to its server process and is never mounted
-// (clients reach the database over the network); another stateful
-// service's are read-only unless asked for write; a stateless service
-// has none.
 func runVolumes(ss svcScope, cfg releaseConfig, want apitypes.RunVolumes) (apitypes.RunVolumes, error) {
 	_, database := templateOf(ss.svc)
 	switch {
@@ -267,11 +241,6 @@ func runVolumes(ss svcScope, cfg releaseConfig, want apitypes.RunVolumes) (apity
 	return want, nil
 }
 
-// holdRun takes one of the service's run slots (and its one write slot
-// for a run mounting volumes for writing, holdWritingRun); the returned
-// func gives them back. A one-off run (not job's) also takes one of the
-// maxRunsPerService one-off slots; a job's runs are bounded by its
-// concurrency (holdJob) and, with every other run, by MaxJobConcurrency.
 func (c *Core) holdRun(ss svcScope, volumes apitypes.RunVolumes, job bool) (func(), error) {
 	id := ss.svc.ID
 	c.runs.mu.Lock()
@@ -344,10 +313,7 @@ func (r *Run) wait(ctx context.Context, stream *node.JobStream) apitypes.Command
 	c := r.c
 	timeout := time.Duration(r.row.TimeoutSeconds) * runSecond
 	if stream != nil {
-		// Attached to its caller: it ends when their access does. Not
-		// when the environment is locked meanwhile: the command was
-		// allowed when it started, and cutting a migration short does
-		// more harm than letting it end.
+
 		var unwatch func()
 		ctx, unwatch = c.watched(ctx, r.actor, 0, func(_ context.Context, now Actor) error {
 			if err := now.requireScope(apitypes.ScopeDeploy, "running a command"); err != nil {
@@ -362,15 +328,13 @@ func (r *Run) wait(ctx context.Context, stream *node.JobStream) apitypes.Command
 	stop := context.AfterFunc(c.ctx, cancel)
 	defer stop()
 	if stream != nil && stream.Cut != nil {
-		// As for a shell (Exec.wait): a run that ends early frees a write
-		// to a caller who stopped reading.
+
 		defer context.AfterFunc(jctx, stream.Cut)()
 	}
 
 	flush := func() error { return nil }
 	if red, rerr := c.logRedactor(r.actor, r.ss.envScope, r.rel); rerr == nil && red != nil && stream != nil {
-		// Its output can print the service's variables (`printenv`):
-		// masked live, as logs are, for whoever can't reveal them.
+
 		masked := *stream
 		var flushOut, flushErr func() error
 		masked.Stdout, flushOut = red.writer(stream.Stdout)
@@ -380,13 +344,12 @@ func (r *Run) wait(ctx context.Context, stream *node.JobStream) apitypes.Command
 		}
 		stream, flush = &masked, func() error { return errors.Join(flushOut(), flushErr()) }
 	}
-	// Through caught: a run that panics is a failed run, which gives its
-	// slots back and is recorded below.
+
 	res, err := caught(c.log, "running a command", func() (node.JobResult, error) { return r.runJob(jctx, stream) })
 	if ferr := flush(); ferr != nil && err == nil {
 		c.log.Debug("run: write held output", "run", r.row.ID, "err", ferr)
 	}
-	// Recording the end outlives the run's own context.
+
 	fctx, fcancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer fcancel()
 	output := ""
@@ -408,7 +371,6 @@ func (r *Run) wait(ctx context.Context, stream *node.JobStream) apitypes.Command
 	return r.finish(fctx, apitypes.RunFailed, nil, "it could not run: "+c.nodeErr(r.ss.env.ServerID, err).Error(), output)
 }
 
-// runJob runs the command's job container on the service's server.
 func (r *Run) runJob(ctx context.Context, stream *node.JobStream) (node.JobResult, error) {
 	c, ss := r.c, r.ss
 	rt, err := c.runtimeFor(ss.env.ServerID)
@@ -424,8 +386,7 @@ func (r *Run) runJob(ctx context.Context, stream *node.JobStream) (node.JobResul
 		return node.JobResult{}, err
 	}
 	if stream == nil {
-		// A stream that only keeps the tail: on a remote server a streamed
-		// job is bound by its own timeout, not a control call's.
+
 		stream = &node.JobStream{}
 	}
 	spec.Stream = stream
@@ -437,8 +398,6 @@ func (r *Run) runJob(ctx context.Context, stream *node.JobStream) (node.JobResul
 	return rt.RunJob(ctx, spec)
 }
 
-// finish records how the run ended, trims the service's history, audits
-// it and publishes it.
 func (r *Run) finish(ctx context.Context, status apitypes.RunStatus, exit *int, msg, output string) apitypes.CommandRun {
 	c := r.c
 	defer r.release()
@@ -461,12 +420,10 @@ func (r *Run) finish(ctx context.Context, status apitypes.RunStatus, exit *int, 
 		c.log.Error("record the end of a run", "run", r.row.ID, "err", err)
 	}
 	r.row.Status, r.row.ExitCode, r.row.Error, r.row.Output, r.row.Cause, r.row.FinishedAt = string(status), code, msg, output, cause, &at
-	// The run's slots go before its end is announced: a client that saw
-	// it end may act on the job at once (remove it, run it again).
+
 	r.release()
 	if r.job != nil {
-		// A job's run is its history, not the audit log's (a job every
-		// minute would bury it); running one now is audited as job.run.
+
 		c.trimJobRuns(ctx, r.job.ID)
 		c.publishRun(r.ss, r.rel, r.row, r.job.Name)
 		c.jobEnded(r.ss, *r.job, r.row)
@@ -483,11 +440,6 @@ func (r *Run) finish(ctx context.Context, status apitypes.RunStatus, exit *int, 
 	return out
 }
 
-// maskRunOutput masks the service's secret values in a run's output for
-// a caller who can't reveal them, as logs are (logRedactor): `dock run
-// printenv` needs deploy, revealing needs admin. It stops a command that
-// prints them, not one that encodes them first, so running stays a
-// permission that reaches secrets. Output it can't mask is dropped.
 func (c *Core) maskRunOutput(a Actor, es envScope, rel store.Release, run *apitypes.CommandRun) {
 	if run.Output == "" {
 		return
@@ -501,8 +453,6 @@ func (c *Core) maskRunOutput(a Actor, es envScope, rel store.Release, run *apity
 	run.Output, _ = red.line(run.Output)
 }
 
-// runSummary is a finished run's audit summary: the command (as
-// shownCommand gives it) and how it ended.
 func runSummary(row store.ServiceRun, command string) string {
 	took := ""
 	if row.FinishedAt != nil {
@@ -526,8 +476,6 @@ func runSummary(row store.ServiceRun, command string) string {
 	return fmt.Sprintf("%s `%s`: %s", kind, command, end)
 }
 
-// runTail keeps the last apitypes.MaxRunOutputBytes of a run's output, as
-// valid UTF-8.
 func runTail(out string) string {
 	if len(out) > apitypes.MaxRunOutputBytes {
 		out = out[len(out)-apitypes.MaxRunOutputBytes:]
@@ -543,7 +491,7 @@ func (c *Core) StartRun(ctx context.Context, a Actor, ref ServiceRef, req apityp
 	if err != nil {
 		return apitypes.CommandRun{}, err
 	}
-	info := r.Info() // before it runs: the run's end rewrites it
+	info := r.Info()
 	c.goCounted("running a command", func() { r.Wait(c.ctx, nil) })
 	return info, nil
 }
@@ -632,8 +580,6 @@ func (c *Core) GetRun(ctx context.Context, a Actor, ref ServiceRef, id int64) (a
 	return out, nil
 }
 
-// runRelease is the release a run ran in; none (zero) for a run that
-// never had one.
 func (c *Core) runRelease(ctx context.Context, row store.ServiceRun) (store.Release, error) {
 	if row.ReleaseID == nil {
 		return store.Release{}, nil
@@ -641,7 +587,6 @@ func (c *Core) runRelease(ctx context.Context, row store.ServiceRun) (store.Rele
 	return c.store.GetRelease(ctx, *row.ReleaseID)
 }
 
-// toRun converts a run row.
 func (c *Core) toRun(ss svcScope, rel store.Release, row store.ServiceRun) apitypes.CommandRun {
 	out := apitypes.CommandRun{
 		ID: row.ID, Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
@@ -656,19 +601,12 @@ func (c *Core) toRun(ss svcScope, rel store.Release, row store.ServiceRun) apity
 	return out
 }
 
-// publishRun sends a run event, without the run's output: that is read
-// with deploy (GetRun), and events go to everyone who may read the
-// service.
 func (c *Core) publishRun(ss svcScope, rel store.Release, row store.ServiceRun, job string) {
 	run := c.toRun(ss, rel, row)
 	run.Output, run.Job = "", job
 	c.publish(ss, apitypes.Event{Type: apitypes.EventRun, Run: &run})
 }
 
-// interruptRuns ends the runs a restart cut short, at start: their
-// containers were removed with the daemon (or, after a crash, by the
-// runtime's start-up sweep of its stranded jobs, docker's
-// UnpauseStranded), and each is audited as it would have been.
 func (c *Core) interruptRuns(ctx context.Context) error {
 	rows, err := c.store.ListRunningServiceRuns(ctx)
 	if err != nil {

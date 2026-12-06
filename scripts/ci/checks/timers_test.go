@@ -63,7 +63,7 @@ func TestEveryTimerIsListed(t *testing.T) {
 	for _, m := range missing {
 		t.Errorf("%s arms a timer that docs/performance.md doesn't list. An idle daemon does nothing: "+
 			"follow Docker events or the event bus, or wait on a channel, instead of waking on a timer. "+
-			"If the timer has to stay, say why in a doc comment and add a row to the table under \"Idle means idle\" "+
+			"If the timer has to stay, add a row to the table under \"Idle means idle\" "+
 			"naming this file in `Where`, with its interval, when it runs and what each run costs.", m)
 	}
 }

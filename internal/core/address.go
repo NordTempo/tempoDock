@@ -21,7 +21,6 @@ import (
 // keeps working beside it. Operators set it from the console or with
 // `dock address set`.
 
-// publicHost is Dock's public address, "" when it has none.
 func (c *Core) publicHost() string {
 	if p := c.address.Load(); p != nil {
 		return *p
@@ -29,8 +28,6 @@ func (c *Core) publicHost() string {
 	return ""
 }
 
-// loadPublicHost reads the public address into memory, where routes and
-// certificate checks read it.
 func (c *Core) loadPublicHost(ctx context.Context) error {
 	host, err := c.store.GetPublicHost(ctx)
 	if store.IsNotFound(err) {
@@ -43,9 +40,6 @@ func (c *Core) loadPublicHost(ctx context.Context) error {
 	return nil
 }
 
-// controlURL is the URL of a hostname the control plane's Caddy serves:
-// https://, or http:// when it serves plain HTTP, with the port when it
-// isn't the default. A tunnel server is https:// at Cloudflare's edge.
 func (c *Core) controlURL(host string) string {
 	scheme, port := "https", c.cfg.Caddy.HTTPSPort
 	switch {
@@ -60,8 +54,6 @@ func (c *Core) controlURL(host string) string {
 	return scheme + "://" + host
 }
 
-// publicURL is Dock's public URL, "" without a public address. Links Dock
-// hands out (invites, commit statuses) use it.
 func (c *Core) publicURL() string {
 	if host := c.publicHost(); host != "" {
 		return c.controlURL(host)
@@ -69,8 +61,6 @@ func (c *Core) publicURL() string {
 	return ""
 }
 
-// uiURL is where links to the UI point (commit statuses, Slack alerts):
-// [hooks] ui_url, else Dock's public URL; "" with neither.
 func (c *Core) uiURL() string { return cmp.Or(c.cfg.Hooks.UIURL, c.publicURL()) }
 
 // Address describes where Dock is reached and checks the public address's
@@ -161,8 +151,6 @@ func (c *Core) storePublicHost(ctx context.Context, a Actor, host string) error 
 	return nil
 }
 
-// hostRecords are the DNS records that point host at a server with ing:
-// its tunnel's CNAME, or an A or AAAA record per public address.
 func hostRecords(host string, ing serverIngress) []apitypes.DNSRecord {
 	out := []apitypes.DNSRecord{}
 	if ing.mode == apitypes.IngressCloudflareTunnel {
@@ -177,10 +165,6 @@ func hostRecords(host string, ing serverIngress) []apitypes.DNSRecord {
 	return out
 }
 
-// checkHost is a hostname of the control plane's own, like Dock's address
-// or a public dashboard, as it works now: DNS, then its certificate. One
-// DNS lookup and one TLS handshake with the local Caddy; the first
-// handshake is what makes Caddy issue the certificate.
 func (c *Core) checkHost(ctx context.Context, host string, ing serverIngress) (apitypes.DomainStatus, string, node.DomainCheck) {
 	check, err := c.rt.CheckDomain(ctx, host, "")
 	switch {
@@ -201,9 +185,6 @@ func (c *Core) checkHost(ctx context.Context, host string, ing serverIngress) (a
 	}
 }
 
-// describeAddress is Address without the permission check. The check is
-// one DNS lookup and one TLS handshake with the local Caddy; the first
-// handshake is what makes Caddy issue the certificate.
 func (c *Core) describeAddress(ctx context.Context) (apitypes.Address, error) {
 	out := apitypes.Address{PrivateURL: "http://" + c.cfg.Listen, DNSRecords: []apitypes.DNSRecord{}}
 	var err error
@@ -228,15 +209,6 @@ func (c *Core) describeAddress(ctx context.Context) (apitypes.Address, error) {
 	return out, nil
 }
 
-// withControlRoutes adds the control plane's own routes to its server's
-// routing table: Dock's public address, proxied to [public_listen] with
-// the client's address; the webhook route on [hooks] public_host, only
-// paths under gitHookPath, to the loopback hooks listener; sites'
-// public dashboards to [analytics] stats_listen and published status
-// pages to [status] listen, both with the client's address. A domain
-// with the same hostname (added before the setting) keeps it, and that
-// route is left out. All of them hold requests while the daemon
-// restarts (an update), instead of answering 502.
 func (c *Core) withControlRoutes(serverID int64, routes []node.Route) []node.Route {
 	if serverID != c.localID {
 		return routes

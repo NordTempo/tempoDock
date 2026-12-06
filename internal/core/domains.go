@@ -19,10 +19,6 @@ var labelRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 var numericRe = regexp.MustCompile(`^[0-9]+$`)
 
-// normalizeHostname lowercases and validates a hostname. IP addresses,
-// localhost and single-label names are refused: they aren't public names,
-// and an IP "domain" would route the server's own address (making a page
-// on it same-site with the dashboard).
 func normalizeHostname(h string) (string, error) {
 	h = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h)), ".")
 	if _, err := netip.ParseAddr(strings.Trim(h, "[]")); err == nil {
@@ -69,9 +65,6 @@ func normalizeDomain(h string) (string, error) {
 	return "*." + parent, nil
 }
 
-// wildcardParent returns the name a wildcard domain covers the
-// subdomains of ("example.com" for "*.example.com"), and whether host is
-// a wildcard. Not a wildcard, it returns host.
 func wildcardParent(host string) (string, bool) {
 	if parent, ok := strings.CutPrefix(host, "*."); ok {
 		return parent, true
@@ -79,9 +72,6 @@ func wildcardParent(host string) (string, bool) {
 	return host, false
 }
 
-// wildcardOf is the wildcard domain that would cover host: "*.b.c" for
-// "a.b.c". Lookups by a visitor's hostname (traffic, sign-ins) fall back
-// to it.
 func wildcardOf(host string) string {
 	_, parent, _ := strings.Cut(host, ".")
 	return "*." + parent
@@ -97,9 +87,6 @@ func (c *Core) ListDomains(ctx context.Context, a Actor, ref ServiceRef) ([]apit
 	return c.domainsOf(ctx, ss)
 }
 
-// domainsOf returns a service's domains with their status, the DNS
-// records to create and, for those Dock routes through a tunnel, how far
-// it is: three queries however many domains.
 func (c *Core) domainsOf(ctx context.Context, ss svcScope) ([]apitypes.Domain, error) {
 	rows, err := c.store.ListDomainsByService(ctx, ss.svc.ID)
 	if err != nil {
@@ -128,13 +115,8 @@ func (c *Core) domainsOf(ctx context.Context, ss svcScope) ([]apitypes.Domain, e
 	return out, nil
 }
 
-// maxRedirectHops bounds how far checkRedirectLoop follows redirects.
 const maxRedirectHops = 8
 
-// checkRedirectLoop refuses host redirecting to target when Dock's own
-// redirects lead from target back to host: browsers would bounce between
-// them until they give up. It follows routing (verified) domains, at most
-// maxRedirectHops queries.
 func (c *Core) checkRedirectLoop(ctx context.Context, host, target string) error {
 	next := target
 	for range maxRedirectHops {
@@ -154,7 +136,6 @@ func (c *Core) checkRedirectLoop(ctx context.Context, host, target string) error
 	return nil
 }
 
-// envIngress is the ingress of the server an environment runs on.
 func (c *Core) envIngress(ctx context.Context, es envScope) (serverIngress, error) {
 	srv, err := c.store.GetServer(ctx, es.env.ServerID)
 	if err != nil {
@@ -177,8 +158,7 @@ func (c *Core) AddDomain(ctx context.Context, a Actor, ref ServiceRef, req apity
 		return apitypes.DomainChange{}, err
 	}
 	if _, wild := wildcardParent(host); wild {
-		// Only on DNS Dock manages: it makes the one record and route
-		// every subdomain needs, through the tunnel (no certificate).
+
 		req.Cloudflare = true
 		if req.RedirectTo != "" {
 			return apitypes.DomainChange{}, invalid("a wildcard domain can't redirect; add it without a redirect, or redirect single hostnames")
@@ -205,9 +185,6 @@ func (c *Core) AddDomain(ctx context.Context, a Actor, ref ServiceRef, req apity
 	return c.addDomain(ctx, a, ss, host, redirect, false, zone)
 }
 
-// cloudflareZoneFor gets a service's server ready for host to be added
-// from Cloudflare (prepareCloudflareDomain) and returns its zone. An
-// archived service is refused first, before anything changes.
 func (c *Core) cloudflareZoneFor(ctx context.Context, a Actor, ss svcScope, host string) (*store.CloudflareZone, error) {
 	if err := c.checkNewDomain(ss, host); err != nil {
 		return nil, err
@@ -233,12 +210,6 @@ func (c *Core) cloudflareZoneFor(ctx context.Context, a Actor, ss svcScope, host
 	return &z, nil
 }
 
-// checkWildcard refuses a wildcard domain Dock can't serve: one that
-// isn't *.<zone> for a Cloudflare zone org may use (Universal SSL's
-// certificate covers one level under the zone, and Dock must make the
-// record), one over a server's base domain, whose generated names are
-// the platform's, or one on a node too old to route it. Anything else
-// passes.
 func (c *Core) checkWildcard(srv store.Server, org int64, host string) error {
 	parent, wild := wildcardParent(host)
 	if !wild {
@@ -292,8 +263,7 @@ func (c *Core) GenerateDomain(ctx context.Context, a Actor, ref ServiceRef) (api
 		if exists {
 			continue
 		}
-		// Under a platform zone, on a tunnel server, Dock routes it
-		// through the tunnel like a domain from Cloudflare (no wildcard).
+
 		var zone *store.CloudflareZone
 		if _, managed := c.zoneFor(0, host); managed && c.ingressOf(srv).mode == apitypes.IngressCloudflareTunnel {
 			if zone, err = c.cloudflareZoneFor(ctx, a, ss, host); err != nil {
@@ -305,8 +275,6 @@ func (c *Core) GenerateDomain(ctx context.Context, a Actor, ref ServiceRef) (api
 	return apitypes.DomainChange{}, conflict("no free generated hostname under %s after %d tries; try again", base, hostKeyTries)
 }
 
-// checkNewDomain refuses host for a service before anything is set up
-// for it: an archived service, or one of Dock's own names (checkOwnHost).
 func (c *Core) checkNewDomain(ss svcScope, host string) error {
 	if ss.svc.ArchivedAt != nil {
 		return invalid("service %s is archived", ss)
@@ -314,8 +282,6 @@ func (c *Core) checkNewDomain(ss svcScope, host string) error {
 	return c.checkOwnHost(host)
 }
 
-// checkOwnHost refuses a hostname Dock answers itself: the webhook
-// hostname, Dock's address, a public analytics dashboard or a status page.
 func (c *Core) checkOwnHost(host string) error {
 	switch {
 	case host == c.cfg.Hooks.PublicHost:
@@ -409,8 +375,7 @@ func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redire
 	}
 
 	var out apitypes.DomainChange
-	// A running service whose port isn't published yet needs a release that
-	// publishes it before the domain can route.
+
 	if active, err := c.store.GetActiveRelease(ctx, ss.svc.ID); err == nil && active.HostPort == 0 && redirect == "" {
 		rel, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceConfig})
 		switch {
@@ -421,12 +386,7 @@ func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redire
 			}
 			out.Release = &r
 		case CodeOf(err) == apitypes.CodeDeployInProgress:
-			// The in-flight deploy resolves config after this insert only if
-			// it hasn't yet; the next deploy publishes the port either way.
-			// Its cutover may have rendered routes before this insert while
-			// its release didn't read as active yet: routes are applied
-			// here too, under routesMu, so they wait for that cutover and
-			// include the domain once its release has a port.
+
 			if err := c.applyRoutes(ctx, ss.env.ServerID); err != nil {
 				c.log.Error("apply routes after adding domain", "domain", host, "err", err)
 			}
@@ -539,11 +499,6 @@ func (c *Core) AllowCertificate(ctx context.Context, hostname string) (bool, err
 	return true, nil
 }
 
-// toDomain converts a domain served by a server with ingress ing;
-// siblings (the service's other domains) are used to offer a CNAME to a
-// generated domain. Domains are https:// except on a direct server with
-// TLS disabled; on a tunnel server Cloudflare's edge terminates TLS, and
-// DNS is a CNAME to the tunnel.
 func (c *Core) toDomain(ss svcScope, d store.Domain, siblings []store.Domain, ing serverIngress) apitypes.Domain {
 	scheme := "https://"
 	if ing.plainHTTP {
@@ -564,15 +519,14 @@ func (c *Core) toDomain(ss svcScope, d store.Domain, siblings []store.Domain, in
 		out.CheckedAt, out.ResolvedIPs = &check.at, check.resolved
 	}
 	c.checksMu.Unlock()
-	// What the server's last routes carried for it: not to a tunnel, and
-	// only to a node that takes uploads.
+
 	if out.Verified && ing.mode == apitypes.IngressDirect && !ing.plainHTTP && c.takesUploads(ss.env.ServerID) {
 		if o, ok := c.sentCert(ss.env.ServerID, ss.project.OrgID, d.Hostname); ok {
 			out.Certificate = &apitypes.DomainCertificate{ID: o.id, Issuer: o.issuer, Public: o.public, NotAfter: o.notAfter}
 		}
 	}
 	if d.Generated && underBase(d.Hostname, ing.baseDomain) {
-		return out // covered by the wildcard record for the base domain
+		return out
 	}
 	if ing.mode == apitypes.IngressCloudflareTunnel {
 		if ing.tunnel != "" {
@@ -583,8 +537,7 @@ func (c *Core) toDomain(ss svcScope, d store.Domain, siblings []store.Domain, in
 			out.DNSRecords = append(out.DNSRecords, apitypes.DNSRecord{Type: ipRecordType(ip), Name: d.Hostname, Value: ip})
 		}
 	}
-	// Subdomains can CNAME to a generated domain instead (apexes and
-	// wildcards, whose record Dock makes, can't).
+
 	if _, wild := wildcardParent(d.Hostname); !wild && strings.Count(d.Hostname, ".") >= 2 {
 		for _, s := range siblings {
 			if s.Generated {
@@ -596,8 +549,6 @@ func (c *Core) toDomain(ss svcScope, d store.Domain, siblings []store.Domain, in
 	return out
 }
 
-// wildcardRecords is the wildcard DNS record a server's generated domains
-// need, as text: "*.apps.example.com A 203.0.113.10", one per public IP.
 func wildcardRecords(ing serverIngress) string {
 	name := "*." + ing.baseDomain
 	if len(ing.publicIPs) == 0 {
@@ -610,10 +561,6 @@ func wildcardRecords(ing serverIngress) string {
 	return strings.Join(recs, " and ")
 }
 
-// routeReady tells the domain checker that hostname's Cloudflare record
-// and tunnel route are ready: its domain is checked at once and then
-// every domainBurstEvery for domainBurstFor, since it usually works
-// within seconds and the backoff would leave it waiting minutes.
 func (c *Core) routeReady(hostname string) {
 	c.checksMu.Lock()
 	if c.routed == nil {
@@ -631,35 +578,25 @@ func (c *Core) kickDomains() {
 	}
 }
 
-// Domain checks back off from 5s to 5min per domain, after a minute of
-// checks every 2s once a domain's Cloudflare record became ready
-// (routeReady). With nothing pending the checker sleeps until a domain is
-// added.
 const (
 	domainCheckMin   = 5 * time.Second
 	domainCheckMax   = 5 * time.Minute
 	domainBurstEvery = 2 * time.Second
 	domainBurstFor   = time.Minute
-	// domainServerTimeout bounds one round of a server's checks; the
-	// ones it didn't reach run in the next round.
+
 	domainServerTimeout = time.Minute
 )
 
-// checkDomains moves domains through waiting_for_dns → issuing_certificate
-// → active: a custom domain's TXT record first (proveDomain), then the
-// runtime's DNS and certificate checks.
 func (c *Core) checkDomains() {
 	defer c.wg.Done()
 	type backoff struct {
 		next  time.Time
 		delay time.Duration
-		// dnsOK is when DNS was first seen right, i.e. when the first
-		// HTTPS handshake asked Caddy to issue a certificate.
+
 		dnsOK time.Time
-		// verified is whether the domain was verified when last seen: one
-		// verified since (CheckDomainNow) starts over at the minimum.
+
 		verified bool
-		// burst is until when it is checked every domainBurstEvery.
+
 		burst time.Time
 	}
 	type check struct {
@@ -677,8 +614,7 @@ func (c *Core) checkDomains() {
 			c.log.Error("list pending domains", "err", err)
 		}
 		seen := map[int64]bool{}
-		// Due checks by server, each server's in turn and the servers at
-		// once (fanOut): one that doesn't answer delays only its own.
+
 		byServer := map[int64][]check{}
 		for _, d := range pending {
 			seen[d.ID] = true
@@ -704,12 +640,11 @@ func (c *Core) checkDomains() {
 		groups := slices.Collect(maps.Values(byServer))
 		fanOut(c.ctx, len(groups), domainServerTimeout, func(ctx context.Context, i int) {
 			for _, ch := range groups[i] {
-				// Recovered per domain: one whose check panics is due
-				// again after its delay like the rest, not at once.
+
 				c.safely("checking a domain", func() { c.checkDomain(ctx, ch.d, &ch.b.dnsOK) })
 				ch.b.next = time.Now().Add(ch.b.delay)
 				switch {
-				case time.Now().Before(ch.b.burst): // stays at domainBurstEvery
+				case time.Now().Before(ch.b.burst):
 				case ch.b.delay < domainCheckMin:
 					ch.b.delay = domainCheckMin
 				default:
@@ -748,8 +683,6 @@ func (c *Core) checkDomains() {
 	}
 }
 
-// holdDomainCheck waits until no other check of domain id runs and
-// claims it; release ends the claim. False if ctx ends first.
 func (c *Core) holdDomainCheck(ctx context.Context, id int64) (release func(), ok bool) {
 	for {
 		c.checksMu.Lock()
@@ -774,26 +707,15 @@ func (c *Core) holdDomainCheck(ctx context.Context, id int64) (release func(), o
 	}
 }
 
-// domainCheck is when a domain was last checked and what its hostname
-// resolved to.
 type domainCheck struct {
 	at       time.Time
 	resolved []string
 }
 
-// certPatience is how long a certificate may stay pending after DNS is
-// right before the domain shows an error.
 const certPatience = 10 * time.Minute
 
-// checkDomain updates one domain's status. dnsOK tracks when its DNS was
-// first seen right, to tell a pending certificate from one that never comes.
-// A domain not yet verified is checked for its TXT record only, and goes
-// on to the DNS and certificate check once it verifies.
 func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time) {
-	// One check of a domain at a time, each reading the row as the one
-	// before left it: the checker lists its domains at the start of a
-	// round, and a check from that round would otherwise save what DNS
-	// said before a CheckDomainNow that ran meanwhile.
+
 	release, ok := c.holdDomainCheck(ctx, d.ID)
 	if !ok {
 		return
@@ -801,7 +723,7 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 	defer release()
 	d, err := c.store.GetServiceDomain(ctx, store.GetServiceDomainParams{Hostname: d.Hostname, ServiceID: d.ServiceID})
 	if err != nil {
-		return // removed meanwhile, or shutting down
+		return
 	}
 	ss, err := c.scopeOf(ctx, d.ServiceID)
 	if err != nil || ss.svc.ArchivedAt != nil {
@@ -829,9 +751,7 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 	var zone string
 	if route != nil {
 		if !recordReady(route.Status) {
-			// No lookup or visit before Cloudflare has the record and the
-			// tunnel's route: resolvers (a browser's too) would cache the
-			// "no such name" for up to half an hour.
+
 			*dnsOK = time.Time{}
 			c.saveDomainStatus(ctx, ss, ing, d, apitypes.DomainWaitingForDNS, routeSetupReason(*route), route)
 			return
@@ -842,7 +762,7 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 	status := apitypes.DomainStatus(d.Status)
 	var reason string
 	switch {
-	case ctx.Err() != nil: // shutting down, or the round's time is up
+	case ctx.Err() != nil:
 		return
 	case err != nil:
 		reason = "could not check: " + c.nodeErr(ss.env.ServerID, err).Error()
@@ -852,12 +772,10 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 		reason = check.Error
 		switch {
 		case route != nil:
-			// The node's advice is for records to its IP; this one goes
-			// through the tunnel.
+
 			reason = fmt.Sprintf("%s doesn't reach this server through its Cloudflare tunnel yet; DNS can take a minute, else check that dock-cloudflared runs on it", d.Hostname)
 		case len(check.ResolvedIPs) == 0 && underBase(d.Hostname, ing.baseDomain):
-			// The node's advice is a record per hostname; under the base
-			// domain one wildcard serves them all.
+
 			reason = fmt.Sprintf("%s has no DNS records yet; add the wildcard record %s, which covers every generated domain on this server", d.Hostname, wildcardRecords(ing))
 		case reason == "":
 			reason = fmt.Sprintf("%s resolves to %v; expected %v", d.Hostname, check.ResolvedIPs, check.ExpectedIPs)
@@ -882,9 +800,6 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 	c.saveDomainStatus(ctx, ss, ing, d, status, reason, route)
 }
 
-// probeName is the name a domain's check visits: the domain itself, or
-// for a wildcard a random name it covers, dock-check-<random>.<parent>,
-// new on every check so no cache has seen it.
 func probeName(host string) string {
 	if parent, wild := wildcardParent(host); wild {
 		return "dock-check-" + newHostKey() + "." + parent
@@ -892,8 +807,6 @@ func probeName(host string) string {
 	return host
 }
 
-// routeSetupReason is why a domain whose Cloudflare record isn't ready
-// waits: Dock is still making it, or what stopped it.
 func routeSetupReason(r store.CloudflareRecord) string {
 	if r.Status == "error" && r.Reason != waitingForTunnel {
 		return "Dock couldn't set up its route through the server's Cloudflare tunnel: " + r.Reason
@@ -901,8 +814,6 @@ func routeSetupReason(r store.CloudflareRecord) string {
 	return "Dock is setting up its route through the server's Cloudflare tunnel"
 }
 
-// saveDomainStatus stores a checked domain's status when it changed and
-// publishes the domain; route is its Cloudflare record, nil for none.
 func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngress, d store.Domain, status apitypes.DomainStatus, reason string, route *store.CloudflareRecord) {
 	if string(status) != d.Status || reason != d.StatusReason {
 		if err := c.store.UpdateDomainStatus(ctx, store.UpdateDomainStatusParams{Status: string(status), StatusReason: reason, ID: d.ID}); err != nil {
@@ -910,22 +821,20 @@ func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngr
 			return
 		}
 		if status == apitypes.DomainActive && ss.env.Preview {
-			// Its pull request comment and status link it now.
+
 			if pv, err := c.store.GetPreviewByEnvironment(ctx, ss.env.ID); err == nil && pv.ClosedAt == nil {
 				c.refreshPreview(pv.ID)
 			}
 		}
 		d.Status, d.StatusReason = string(status), reason
 	}
-	// Published after every check, so clients see when it last ran.
+
 	siblings, _ := c.store.ListDomainsByService(ctx, d.ServiceID)
 	dom := c.toDomain(ss, d, siblings, ing)
 	c.withRoute(&dom, route)
 	c.publish(ss, apitypes.Event{Type: apitypes.EventDomain, Domain: &dom})
 }
 
-// ipRecordType is the DNS record type pointing at ip: AAAA for IPv6, A
-// otherwise.
 func ipRecordType(ip string) string {
 	if strings.Contains(ip, ":") {
 		return "AAAA"

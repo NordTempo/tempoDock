@@ -51,7 +51,7 @@ func (c *Core) listServiceAudit(ctx context.Context, a Actor, f AuditFilter) ([]
 func prefixRange(prefix string) (from, to *string) {
 	f := strings.ToLower(prefix)
 	b := []byte(f)
-	b[len(b)-1]++ // never 0xff in UTF-8
+	b[len(b)-1]++
 	t := string(b)
 	return &f, &t
 }

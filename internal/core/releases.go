@@ -24,7 +24,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// defaultPort is the container port (and PORT) for services without one.
 const defaultPort = 8080
 
 // The ongoing health check's defaults and bounds (ADR 0043), in seconds
@@ -41,14 +40,10 @@ const (
 	maxLivenessRetries      = 100
 )
 
-// releaseConfig is a release's fully resolved container config. It is
-// stored encrypted (it holds variable values) so a release can be started
-// again exactly as it was.
 type releaseConfig struct {
 	Env map[string]string `json:"env"`
 	Cmd string            `json:"cmd,omitempty"`
-	// Port is the container port; Published means it is bound to a fixed
-	// loopback host port (the release row's host_port) for routing.
+
 	Port               int    `json:"port"`
 	Published          bool   `json:"published"`
 	HealthCheckPath    string `json:"health_check_path,omitempty"`
@@ -61,12 +56,9 @@ type releaseConfig struct {
 	HealthCheckRetries      int `json:"health_check_retries,omitempty"`
 	HealthCheckStartPeriod  int `json:"health_check_start_period_seconds,omitempty"`
 	MemoryMB                int `json:"memory_mb"`
-	// HealthPort is the container port a template database is probed on
-	// over its environment network (it publishes none).
+
 	HealthPort int `json:"health_port,omitempty"`
-	// HealthKind is what the HealthPort probe asks beyond a TCP connect:
-	// a Postgres template's must accept connections. Configs sealed
-	// before it have "", the TCP check.
+
 	HealthKind node.HealthKind `json:"health_kind,omitempty"`
 	CPUs       float64         `json:"cpus"`
 	Mounts     []configMount   `json:"mounts"`
@@ -82,8 +74,7 @@ type releaseConfig struct {
 	// release's responses (ADR 0107); the release row has a copy for
 	// routing (ListRoutableDomains).
 	SecurityHeaders bool `json:"security_headers,omitempty"`
-	// Repo holds the deploy settings that came from dock.toml, so config
-	// releases built on this one keep them.
+
 	Repo *repoDeploy `json:"repo,omitempty"`
 }
 
@@ -94,16 +85,16 @@ type repoDeploy struct {
 	Port                      int    `json:"port,omitempty"`
 	HealthCheckPath           string `json:"health_check_path,omitempty"`
 	HealthCheckTimeoutSeconds int    `json:"health_check_timeout_seconds,omitempty"`
-	// The ongoing health check; an interval of -1 is "off".
+
 	HealthCheckIntervalSeconds     int    `json:"health_check_interval_seconds,omitempty"`
 	HealthCheckProbeTimeoutSeconds int    `json:"health_check_probe_timeout_seconds,omitempty"`
 	HealthCheckRetries             int    `json:"health_check_retries,omitempty"`
 	HealthCheckStartPeriodSeconds  int    `json:"health_check_start_period_seconds,omitempty"`
 	PreDeployCommand               string `json:"pre_deploy_command,omitempty"`
 	PreDeployTimeoutSeconds        int    `json:"pre_deploy_timeout_seconds,omitempty"`
-	// PreDeploySnapshot is set (true or false) only when the file sets it.
+
 	PreDeploySnapshot *bool `json:"pre_deploy_snapshot,omitempty"`
-	// SecurityHeaders is set (true or false) only when the file sets it.
+
 	SecurityHeaders *bool `json:"security_headers,omitempty"`
 	// JobsFromFile says the source had a dock.toml, so Jobs are the
 	// service's file jobs (ADR 0054), none removing them.
@@ -111,7 +102,6 @@ type repoDeploy struct {
 	Jobs         []repoJob `json:"jobs,omitempty"`
 }
 
-// repoJob is a [[jobs]] entry of dock.toml.
 type repoJob struct {
 	Name           string `json:"name"`
 	Schedule       string `json:"schedule"`
@@ -148,8 +138,6 @@ func repoDeployOf(rc *repoconfig.Config) *repoDeploy {
 	}
 }
 
-// intervalSeconds is dock.toml's health check interval in seconds, with
-// "off" (repoconfig.IntervalOff) as livenessOff.
 func intervalSeconds(d time.Duration) int {
 	if d == repoconfig.IntervalOff {
 		return livenessOff
@@ -157,7 +145,6 @@ func intervalSeconds(d time.Duration) int {
 	return int(d / time.Second)
 }
 
-// apply overrides s with the file's set fields.
 func (r *repoDeploy) apply(s *store.Service) {
 	if r == nil {
 		return
@@ -200,7 +187,6 @@ func (r *repoDeploy) apply(s *store.Service) {
 	}
 }
 
-// fields lists the settings the file set, by API field name.
 func (r *repoDeploy) fields() []string {
 	if r == nil {
 		return []string{}
@@ -231,7 +217,6 @@ type configMount struct {
 	Path       string `json:"path"`
 }
 
-// sealConfig seals a release's config for release number of service serviceID.
 func (c *Core) sealConfig(cfg releaseConfig, serviceID, number int64) ([]byte, error) {
 	b, err := json.Marshal(cfg)
 	if err != nil {
@@ -240,7 +225,6 @@ func (c *Core) sealConfig(cfg releaseConfig, serviceID, number int64) ([]byte, e
 	return c.box.Seal(b, releaseAAD(serviceID, number))
 }
 
-// openConfig opens a release's config.
 func (c *Core) openConfig(r store.Release) (releaseConfig, error) {
 	var cfg releaseConfig
 	b, err := c.box.Open(r.Config, releaseAAD(r.ServiceID, r.Number))
@@ -250,13 +234,6 @@ func (c *Core) openConfig(r store.Release) (releaseConfig, error) {
 	return cfg, json.Unmarshal(b, &cfg)
 }
 
-// Docker resource names are built from DB IDs, never from user-chosen names:
-// "a"/"b-c" and "a-b"/"c" would otherwise share a network. Underscores keep
-// them apart from pre-ID names (project, environment and service names never
-// contain one). Labels carry the same IDs for tracing a resource back.
-
-// networkName is the environment's private network. Environments that had
-// containers before ID-based naming keep their old network (migration 0002).
 func networkName(es envScope) string {
 	if es.env.Network != "" {
 		return es.env.Network
@@ -272,15 +249,10 @@ func buildTag(ss svcScope, number int64) string {
 	return fmt.Sprintf("dock/p%d_e%d_s%d:%d", ss.project.ID, ss.env.ID, ss.svc.ID, number)
 }
 
-// volumeName is the Docker name of a new volume. It is stored with the
-// volume, so volumes created under older naming keep their name and data.
 func volumeName(ss svcScope, volume string) string {
 	return fmt.Sprintf("dock_p%d_e%d_s%d_%s", ss.project.ID, ss.env.ID, ss.svc.ID, volume)
 }
 
-// resolveConfig builds the container config for a service from its live
-// settings (overridden by dock.toml values in repo), volumes and
-// variables, expanding references.
 func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope, repo *repoDeploy) (releaseConfig, error) {
 	svcs, err := q.ListServices(ctx, ss.env.ID)
 	if err != nil {
@@ -362,21 +334,16 @@ func (c *Core) resolveConfig(ctx context.Context, q *store.Queries, ss svcScope,
 	return cfg, nil
 }
 
-// envVars is what resolving an environment's variables reads, loaded once
-// in a fixed number of queries and resolvable live or staged.
 type envVars struct {
 	es   envScope
-	svcs []store.Service // by name
+	svcs []store.Service
 	vars []store.Variable
-	// org is the org's variables, ${{org.KEY}}.
+
 	org []store.OrgVariable
-	// public is each service's public domain (DOCK_PUBLIC_DOMAIN): its
-	// first domain that isn't a redirect.
+
 	public map[int64]string
 }
 
-// loadEnvVars loads an environment's domains, and its services (by name)
-// and variables unless they are given (nil: load them).
 func loadEnvVars(ctx context.Context, q *store.Queries, es envScope, svcs []store.Service, vars []store.Variable) (envVars, error) {
 	ev := envVars{es: es, svcs: svcs, vars: vars, public: map[int64]string{}}
 	var err error
@@ -397,7 +364,7 @@ func loadEnvVars(ctx context.Context, q *store.Queries, es envScope, svcs []stor
 	if err != nil {
 		return ev, err
 	}
-	first := map[int64]int64{} // domain ID of each service's public domain
+	first := map[int64]int64{}
 	for _, d := range domains {
 		if id, ok := first[d.ServiceID]; d.RedirectTo == "" && (!ok || d.ID < id) {
 			first[d.ServiceID], ev.public[d.ServiceID] = d.ID, d.Hostname
@@ -406,11 +373,6 @@ func loadEnvVars(ctx context.Context, q *store.Queries, es envScope, svcs []stor
 	return ev, nil
 }
 
-// envResolver sets up resolving variable references in an environment:
-// the variables each service gets (shared, then its own, then injected
-// ones). Archived services are left out, except include. With staged, the
-// environment's staged variable and port changes count as applied, to
-// preview what applying them would do.
 func (c *Core) envResolver(ev envVars, include int64, staged bool) (*resolver, error) {
 	es := ev.es
 	shared := map[string]string{}
@@ -430,7 +392,7 @@ func (c *Core) envResolver(ev envVars, include int64, staged bool) (*resolver, e
 			return nil, err
 		}
 		if val == nil {
-			continue // staged only
+			continue
 		}
 		if v.ServiceID == nil {
 			shared[v.Key] = *val
@@ -443,8 +405,7 @@ func (c *Core) envResolver(ev envVars, include int64, staged bool) (*resolver, e
 	}
 
 	r := &resolver{env: es.String(), vars: map[string]map[string]string{sharedScope: shared}, done: map[string]string{}, visiting: map[string]bool{}}
-	// Org variables are literal: an org's value can't reference one
-	// environment's variables.
+
 	org := map[string]string{}
 	for _, v := range ev.org {
 		val, err := c.openValue(v.Value, orgVariableAAD(v.OrgID, v.Key), "org."+v.Key)
@@ -463,7 +424,7 @@ func (c *Core) envResolver(ev envVars, include int64, staged bool) (*resolver, e
 		}
 		vars := maps.Clone(shared)
 		maps.Copy(vars, own[s.ID])
-		// Injected variables win over user ones.
+
 		vars["PORT"] = strconv.Itoa(servicePort(s))
 		vars["DOCK_PROJECT"] = es.project.Name
 		vars["DOCK_ENVIRONMENT"] = es.env.Name
@@ -478,8 +439,6 @@ func (c *Core) envResolver(ev envVars, include int64, staged bool) (*resolver, e
 	return r, nil
 }
 
-// resolveEnvs loads and resolves the variables of every non-archived
-// service in an environment (see resolveLoaded).
 func (c *Core) resolveEnvs(ctx context.Context, q *store.Queries, es envScope, staged bool) (envs map[int64]map[string]string, broken map[int64]error, err error) {
 	ev, err := loadEnvVars(ctx, q, es, nil, nil)
 	if err != nil {
@@ -488,9 +447,6 @@ func (c *Core) resolveEnvs(ctx context.Context, q *store.Queries, es envScope, s
 	return c.resolveLoaded(ev, staged)
 }
 
-// resolveLoaded resolves the variables of every non-archived service in
-// ev, by service ID (see envResolver for staged). A service whose
-// references don't resolve is in broken instead.
 func (c *Core) resolveLoaded(ev envVars, staged bool) (envs map[int64]map[string]string, broken map[int64]error, err error) {
 	r, err := c.envResolver(ev, 0, staged)
 	if err != nil {
@@ -516,8 +472,6 @@ func (c *Core) resolveLoaded(ev envVars, staged bool) (envs map[int64]map[string
 	return envs, broken, nil
 }
 
-// servicePort is the container port a service listens on (and PORT): its
-// port setting, else its template's, else defaultPort.
 func servicePort(s store.Service) int {
 	if s.Port != 0 {
 		return int(s.Port)
@@ -528,10 +482,6 @@ func servicePort(s store.Service) int {
 	return defaultPort
 }
 
-// allocateHostPort picks the lowest free port in the configured range among
-// releases that are deploying or serving on the server, moves, forwards
-// and holds. Callers run it in a write transaction, which keeps two
-// allocations from picking the same port.
 func (c *Core) allocateHostPort(ctx context.Context, q *store.Queries, serverID int64) (int64, error) {
 	used, err := q.ListUsedHostPorts(ctx, serverID)
 	if err != nil {
@@ -541,7 +491,7 @@ func (c *Core) allocateHostPort(ctx context.Context, q *store.Queries, serverID 
 	for _, p := range used {
 		taken[p] = true
 	}
-	// A move's hold port has no row until the switch (holdFreshPort).
+
 	for _, p := range c.heldPortsOn(serverID) {
 		taken[p] = true
 	}
@@ -553,59 +503,43 @@ func (c *Core) allocateHostPort(ctx context.Context, q *store.Queries, serverID 
 	return 0, fmt.Errorf("no free host port in %d-%d", c.cfg.HostPorts.Min, c.cfg.HostPorts.Max)
 }
 
-// releaseSpec says how to create a release.
 type releaseSpec struct {
 	source apitypes.ReleaseSource
-	// from is copied (image and resolved config) for rollback and restart.
+
 	from *store.Release
-	// imageRef is the image for image deploys (empty: the service setting).
+
 	imageRef string
-	// upload is the source tarball path for upload deploys, and repo the
-	// dock.toml found in it (nil if none).
+
 	upload string
 	repo   *repoconfig.Config
-	// carried are staged changes applied for this release (by applyEnv);
-	// upload and image deploys add the service's own when they apply them.
+
 	carried carried
-	// promote is set for promotions (Promote).
+
 	promote *promoteStep
-	// applyStaged takes the service's own staged changes live with a
-	// release whose source otherwise doesn't (a clone's promotion, see
-	// promote).
+
 	applyStaged bool
 	// commit is the pushed commit an upload was fetched from (ADR 0018).
 	// Releases that copy an image copy its commit instead.
 	commit *apitypes.Commit
-	// done, if set, is called when the release finished (ok: it went
-	// active), from the deploy goroutine.
+
 	done func(ok bool)
-	// pitrOff marks the restart that turns a database's point-in-time
-	// restore off: its failure settles the turn-off (pitrRestartFailed).
+
 	pitrOff bool
-	// autoFrom marks an automatic image update (image_updates.go): the
-	// image the service ran when it was decided. createRelease refuses it
-	// once updates are off, the service is stopped, its environment is
-	// frozen, another image runs, or it has staged changes, which an image
-	// deploy would take live unasked.
+
 	autoFrom string
 }
 
-// takesStaged reports whether the release takes its service's own staged
-// changes live: upload and image deploys, and promotions that ask.
 func (spec releaseSpec) takesStaged() bool {
 	return spec.source == apitypes.SourceUpload || spec.source == apitypes.SourceImage || spec.applyStaged
 }
 
 var errNoActiveRelease = errors.New("service has no active release")
 
-// startRelease creates a queued release and starts deploying it in the
-// background. The one-deploy-per-service rule is enforced here (and by a
-// unique index).
 func (c *Core) startRelease(ctx context.Context, a Actor, ss svcScope, spec releaseSpec) (store.Release, error) {
 	if ss.svc.ArchivedAt != nil {
 		return store.Release{}, invalid("service %s is archived", ss)
 	}
-	// Every deploy passes here, pushes and previews too, whoever asks.
+
 	if org, err := c.store.GetOrg(ctx, ss.project.OrgID); err != nil {
 		return store.Release{}, err
 	} else if org.SuspendedAt != nil {
@@ -617,7 +551,7 @@ func (c *Core) startRelease(ctx context.Context, a Actor, ss svcScope, spec rele
 	if err := c.restoreWriting(ss, "deploy"); err != nil {
 		return store.Release{}, err
 	}
-	// A deploy during a move waits for it (deployment.waitForMove).
+
 	var rel store.Release
 	var deps []queuedRelease
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
@@ -654,20 +588,12 @@ func (c *Core) startRelease(ctx context.Context, a Actor, ss svcScope, spec rele
 	return rel, nil
 }
 
-// queuedRelease is a release created in a transaction, launched once it
-// commits.
 type queuedRelease struct {
 	ss   svcScope
 	rel  store.Release
 	spec releaseSpec
 }
 
-// queueDependents creates, in q's transaction, a config release for each
-// running service whose resolved variables changed from before because
-// ss's deploy took its own staged variables live: the services that
-// reference them get the new values as an apply gives them. One that is
-// deploying keeps its old values until its next release; a broken
-// reference refuses the deploy, as it refuses an apply.
 func (c *Core) queueDependents(ctx context.Context, q *store.Queries, a Actor, ss svcScope, before map[int64]map[string]string) ([]queuedRelease, error) {
 	after, broken, err := c.resolveEnvs(ctx, q, ss.envScope, false)
 	if err != nil {
@@ -689,7 +615,7 @@ func (c *Core) queueDependents(ctx context.Context, q *store.Queries, a Actor, s
 		dss, rel, err := c.createRelease(ctx, q, a, svcScope{ss.envScope, s}, spec)
 		switch {
 		case errors.Is(err, errNoActiveRelease), CodeOf(err) == apitypes.CodeDeployInProgress:
-			continue // gets the new values on its next release
+			continue
 		case err != nil:
 			return nil, fmt.Errorf("release %s: %w", dss, err)
 		}
@@ -698,8 +624,6 @@ func (c *Core) queueDependents(ctx context.Context, q *store.Queries, a Actor, s
 	return out, nil
 }
 
-// canDeploy refuses a release in env while the daemon is shutting down or
-// env's server can't be reached: nothing queues for later.
 func (c *Core) canDeploy(env store.Environment) error {
 	if c.ctx.Err() != nil {
 		return errf(apitypes.CodeConflict, "the daemon is shutting down; try again in a moment")
@@ -708,21 +632,16 @@ func (c *Core) canDeploy(env store.Environment) error {
 	return err
 }
 
-// createRelease creates a queued release in q's transaction, taking the
-// service's own staged changes live with it when spec says so, and
-// returns it with the service as it now is. Once the transaction commits,
-// launch starts it; until then nothing outside the database happened.
 func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss svcScope, spec releaseSpec) (svcScope, store.Release, error) {
 	var rel store.Release
 	if r, err := q.GetInFlightRelease(ctx, ss.svc.ID); err == nil {
 		return ss, rel, deployInProgress(ss, r)
 	}
-	// Again inside the transaction: a restore marks the service and checks
-	// for a deploy in its own (lockForRestore), so one sees the other.
+
 	if err := c.restoreWriting(ss, "deploy"); err != nil {
 		return ss, rel, err
 	}
-	// Re-checked in the transaction: ArchiveService may have won a race.
+
 	svc, err := q.GetService(ctx, ss.svc.ID)
 	if err != nil {
 		return ss, rel, err
@@ -731,7 +650,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		return ss, rel, invalid("service %s is archived", ss)
 	}
 	if spec.autoFrom != "" {
-		// Everything autoUpdate decided from, again under the write lock.
+
 		env, err := q.GetEnvironment(ctx, ss.env.ID)
 		if err != nil {
 			return ss, rel, err
@@ -760,7 +679,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		return ss, rel, invalid("service %s is staged, not created yet; apply the environment's changes (`dock apply`) or deploy it", ss)
 	}
 	if takesStaged {
-		// A deploy takes the service's own staged changes with it.
+
 		res, err := applyPending(ctx, q, ss.env.ID, &ss.svc.ID)
 		if err != nil {
 			return ss, rel, err
@@ -796,15 +715,14 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		if err := validateImageRef(params.ImageRef, c.registryHost(), &c.pulls); err != nil {
 			return ss, rel, err
 		}
-		// The image setting follows image deploys, so deploying the
-		// setting again (the UI's Deploy) redeploys this image.
+
 		if ss.svc, err = setServiceImage(ctx, q, ss.svc, params.ImageRef); err != nil {
 			return ss, rel, err
 		}
 	case apitypes.SourceUpload:
 		params.ImageRef = buildTag(ss, number)
 		repo = repoDeployOf(spec.repo)
-		// A source deploy makes it a source service again.
+
 		if ss.svc, err = setServiceImage(ctx, q, ss.svc, ""); err != nil {
 			return ss, rel, err
 		}
@@ -822,7 +740,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		if err != nil {
 			return ss, rel, err
 		}
-		repo = activeCfg.Repo // same code, same dock.toml
+		repo = activeCfg.Repo
 		commit = commitOf(active)
 	case apitypes.SourcePromote:
 		p := spec.promote
@@ -832,11 +750,10 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		if err != nil {
 			return ss, rel, err
 		}
-		repo = fromCfg.Repo // same code, same dock.toml
+		repo = fromCfg.Repo
 		commit = commitOf(p.from)
 	}
-	// An image or source deploy changed the image setting itself: a failure
-	// puts it back too.
+
 	ch = ch.withImage(before, settingsOf(ss.svc))
 	if params.Carried, err = ch.encode(); err != nil {
 		return ss, rel, err
@@ -854,7 +771,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		return ss, rel, err
 	}
 	params.SecurityHeaders = cfg.SecurityHeaders
-	// Sealed for this release, a copy too: configs are bound to theirs.
+
 	if params.Config, err = c.sealConfig(cfg, params.ServiceID, params.Number); err != nil {
 		return ss, rel, err
 	}
@@ -883,8 +800,6 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 	return ss, rel, err
 }
 
-// launch announces a committed queued release and starts deploying it in
-// the background.
 func (c *Core) launch(ctx context.Context, a Actor, ss svcScope, rel store.Release, spec releaseSpec) {
 	c.releaseEvent(ctx, ss, rel, fmt.Sprintf("Release %d queued by %s (%s)", rel.Number, a.Name, rel.Source))
 	c.publishRelease(ctx, ss, rel)
@@ -898,7 +813,6 @@ func (c *Core) launch(ctx context.Context, a Actor, ss svcScope, rel store.Relea
 	c.goCaught("deploying a release", func() { c.deploy(dctx, run, ss, rel, spec) })
 }
 
-// setServiceImage changes a service's live image setting, if it differs.
 func setServiceImage(ctx context.Context, q *store.Queries, s store.Service, image string) (store.Service, error) {
 	if s.Image == image {
 		return s, nil
@@ -914,9 +828,6 @@ func setServiceImage(ctx context.Context, q *store.Queries, s store.Service, ima
 	})
 }
 
-// deployInProgress is the error for a deploy refused because release r of
-// the service is still in flight. It carries r's number, so the API and
-// MCP callers can wait for that release before retrying.
 func deployInProgress(ss svcScope, r store.Release) error {
 	return &Error{
 		Code: apitypes.CodeDeployInProgress, Release: r.Number,
@@ -960,12 +871,8 @@ func (c *Core) DeploySource(ctx context.Context, a Actor, ref ServiceRef, body i
 	return c.toRelease(ctx, ss, rel, false)
 }
 
-// deploySource saves the source that open returns and starts its release.
-// open runs once the checks pass and the service's upload slot is held,
-// so nothing is received (or fetched) for a deploy that would be refused.
-// commit is the pushed commit the source is (nil for uploads).
 func (c *Core) deploySource(ctx context.Context, a Actor, ss svcScope, open func() (io.ReadCloser, error), maxBytes int64, commit *apitypes.Commit) (store.Release, error) {
-	// Fail fast, before receiving a large upload.
+
 	if ss.svc.ArchivedAt != nil {
 		return store.Release{}, invalid("service %s is archived", ss)
 	}
@@ -983,7 +890,7 @@ func (c *Core) deploySource(ctx context.Context, a Actor, ss svcScope, open func
 	if err != nil {
 		return store.Release{}, err
 	}
-	// Held until the release exists, which then blocks further deploys.
+
 	defer done()
 	if r, err := c.store.GetInFlightRelease(ctx, ss.svc.ID); err == nil {
 		return store.Release{}, deployInProgress(ss, r)
@@ -1005,20 +912,11 @@ func (c *Core) deploySource(ctx context.Context, a Actor, ss svcScope, open func
 	return rel, nil
 }
 
-// maxConcurrentUploads caps source uploads streaming to disk at once on
-// this server, whatever the service, and maxOrgUploads how many of them
-// one organization's may be: a client decides how fast its upload goes,
-// so one organization's uploads never hold every place.
 const (
 	maxConcurrentUploads = 4
 	maxOrgUploads        = 2
 )
 
-// beginUpload claims the right to stream a source upload for a service:
-// one per service, maxOrgUploads per organization and at most
-// maxConcurrentUploads per server, so parallel uploads can't fill the
-// disk before the in-flight check sees them. Call done when the upload
-// is saved and its release created (or it failed).
 func (c *Core) beginUpload(ss svcScope) (done func(), err error) {
 	c.uploadsMu.Lock()
 	defer c.uploadsMu.Unlock()
@@ -1046,9 +944,6 @@ func (c *Core) beginUpload(ss svcScope) (done func(), err error) {
 	}, nil
 }
 
-// saveUpload streams a source upload to disk and returns its path and
-// dock.toml (nil if it has none). dock.toml is read from the bytes on their
-// way to the file, so the archive is never read (and decompressed) again.
 func (c *Core) saveUpload(body io.Reader, maxBytes int64) (string, *repoconfig.Config, error) {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
@@ -1061,7 +956,7 @@ func (c *Core) saveUpload(body io.Reader, maxBytes int64) (string, *repoconfig.C
 	out := &uploadWriter{w: f}
 	rc, found, rcErr := repoconfig.FromTar(io.TeeReader(in, out))
 	if in.err == nil && out.err == nil {
-		// The rest of the archive, after dock.toml.
+
 		_, err = io.Copy(out, in)
 	}
 	if cerr := f.Close(); err == nil {
@@ -1076,7 +971,7 @@ func (c *Core) saveUpload(body io.Reader, maxBytes int64) (string, *repoconfig.C
 	}
 	switch {
 	case errors.Is(err, os.ErrDeadlineExceeded):
-		// The API cuts an upload that goes silent (its read deadline).
+
 		return fail(invalid("the upload stopped sending and was cut off; deploy again"))
 	case err != nil:
 		return fail(fmt.Errorf("receive upload: %w", err))
@@ -1094,8 +989,6 @@ func (c *Core) saveUpload(body io.Reader, maxBytes int64) (string, *repoconfig.C
 	return path, &rc, nil
 }
 
-// uploadReader counts what it reads and keeps the first read error
-// (io.EOF is not one), so a broken upload isn't reported as a bad archive.
 type uploadReader struct {
 	r   io.Reader
 	n   int64
@@ -1111,7 +1004,6 @@ func (u *uploadReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// uploadWriter keeps the first write error, for the same reason.
 type uploadWriter struct {
 	w   io.Writer
 	err error
@@ -1143,8 +1035,7 @@ func (c *Core) Rollback(ctx context.Context, a Actor, ref ServiceRef, number int
 	if err != nil {
 		return apitypes.Release{}, err
 	}
-	// The settings go back too, all but the image: that one says what
-	// Deploy deploys, and a rollback leaves it alone (deploying.md).
+
 	live := settingsOf(ss.svc)
 	if settings != nil {
 		settings.Image = live.Image
@@ -1184,23 +1075,12 @@ func (c *Core) Rollback(ctx context.Context, a Actor, ref ServiceRef, number int
 	return c.toRelease(ctx, ss, rel, false)
 }
 
-// rollbackVariables is what rolling ss back to from does to its own
-// variables: the changes that went live with every release since, undone,
-// as the rollback's carried changes (each key back to its value before
-// the first of them). The rollback runs from's resolved config, so the
-// live values must follow it, or the next apply or deploy would bring
-// the newer ones back. Shared variables changed since are only named:
-// they affect other services too, so they keep their current values.
-// Failed releases are skipped: their changes were staged again.
-// settings are the service's settings as from ran them (what they were
-// before the first release since that changed them), nil when no release
-// since changed any: they follow the rollback for the same reason.
 func (c *Core) rollbackVariables(ctx context.Context, ss svcScope, from store.Release) (undo carried, shared []string, settings *apitypes.ServiceSettings, err error) {
 	since, err := c.store.ListReleasesSince(ctx, store.ListReleasesSinceParams{ServiceID: ss.svc.ID, Number: from.Number})
 	if err != nil {
 		return carried{}, nil, nil, err
 	}
-	before := map[string][]byte{} // key → its value at from (nil: unset)
+	before := map[string][]byte{}
 	var order []string
 	seenShared := map[string]bool{}
 	for _, r := range since {
@@ -1236,7 +1116,7 @@ func (c *Core) rollbackVariables(ctx context.Context, ss svcScope, from store.Re
 			return carried{}, nil, nil, err
 		}
 		if bytes.Equal(cur.Value, before[k]) {
-			continue // the same value again (or still unset)
+			continue
 		}
 		undo.Variables = append(undo.Variables, carriedVar{ServiceID: &ss.svc.ID, Key: k, Old: cur.Value, New: before[k]})
 	}
@@ -1244,8 +1124,6 @@ func (c *Core) rollbackVariables(ctx context.Context, ss svcScope, from store.Re
 	return undo, shared, settings, nil
 }
 
-// setLiveVariables makes ch's variable changes live (each key's New), in
-// q's transaction, keeping whatever is staged on top.
 func setLiveVariables(ctx context.Context, q *store.Queries, envID int64, ch carried) error {
 	for _, v := range ch.Variables {
 		cur, err := q.GetVariable(ctx, store.GetVariableParams{EnvironmentID: envID, ServiceID: v.ServiceID, Key: v.Key})
@@ -1258,7 +1136,7 @@ func setLiveVariables(ctx context.Context, q *store.Queries, envID int64, ch car
 		case missing:
 			err = q.InsertLiveVariable(ctx, store.InsertLiveVariableParams{EnvironmentID: envID, ServiceID: v.ServiceID, Key: v.Key, Value: v.New, UpdatedAt: now()})
 		case v.New == nil && cur.Pending != "set":
-			err = q.DeleteVariable(ctx, cur.ID) // nothing live, nothing staged to keep
+			err = q.DeleteVariable(ctx, cur.ID)
 		default:
 			err = q.RestoreVariable(ctx, store.RestoreVariableParams{Value: v.New, Pending: cur.Pending, PendingValue: cur.PendingValue, UpdatedAt: now(), ID: cur.ID})
 		}
@@ -1287,8 +1165,6 @@ func (c *Core) Restart(ctx context.Context, a Actor, ref ServiceRef) (apitypes.R
 	return c.toRelease(ctx, ss, rel, false)
 }
 
-// restartable is the release a restart of ss copies: its active one.
-// Restart and CheckRequest both ask it.
 func (c *Core) restartable(ctx context.Context, ss svcScope) (store.Release, error) {
 	active, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 	if store.IsNotFound(err) {
@@ -1357,23 +1233,17 @@ func (c *Core) releaseByNumber(ctx context.Context, ss svcScope, number int64) (
 	return r, err
 }
 
-// toRelease is a release as the API returns it. One that failed or
-// served carries its newest diagnosis (one indexed lookup);
-// toReleaseWith takes them preloaded.
 func (c *Core) toRelease(ctx context.Context, ss svcScope, r store.Release, withEvents bool) (apitypes.Release, error) {
 	return c.toReleaseWith(ctx, ss, r, withEvents, nil)
 }
 
-// toReleaseWith is toRelease with diags, the service's diagnoses by
-// release ID (diagnosisRefs), or nil to look the release's up.
 func (c *Core) toReleaseWith(ctx context.Context, ss svcScope, r store.Release, withEvents bool, diags map[int64]*apitypes.DiagnosisRef) (apitypes.Release, error) {
 	out := apitypes.Release{
 		ID: r.ID, Number: r.Number, Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
 		Status: releaseStatus(r), Source: apitypes.ReleaseSource(r.Source), FromRelease: r.FromRelease,
 		ImageRef: r.ImageRef, ImageID: r.ImageID, ImageDigest: r.ImageDigest, PinnedRef: r.PinnedRef, Error: r.Error, ErrorCode: apitypes.ErrorCode(r.ErrorCode),
 		CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, FinishedAt: r.FinishedAt, Commit: commitOf(r),
-		// An archive on its server, or a failed release's saved last
-		// lines (servers too old to archive) until retention trims them.
+
 		LogsKept: r.LogsServerID != nil ||
 			(r.Status == string(apitypes.ReleaseFailed) && r.ContainerID != "" && !r.HistoryTrimmed),
 	}
@@ -1423,7 +1293,6 @@ func summarize(r store.Release) *apitypes.ReleaseSummary {
 	}
 }
 
-// releaseEvent records a progress line and publishes it.
 func (c *Core) releaseEvent(ctx context.Context, ss svcScope, r store.Release, msg string) {
 	row, err := c.store.AddReleaseEvent(ctx, store.AddReleaseEventParams{ReleaseID: r.ID, Message: msg, CreatedAt: now()})
 	if err != nil {
@@ -1445,17 +1314,15 @@ func (c *Core) publishRelease(ctx context.Context, ss svcScope, r store.Release)
 	}
 	c.publish(ss, apitypes.Event{Type: apitypes.EventRelease, Release: &rel})
 	if !rel.Status.Done() || r.FinishedAt != nil && now().Sub(*r.FinishedAt) < time.Minute {
-		// The console's queue doesn't get an org's release events.
+
 		c.bus.publish(busEvent{ev: apitypes.Event{Type: apitypes.EventDeployQueue}})
 	}
 }
 
-// publish sends a service-scoped event.
 func (c *Core) publish(ss svcScope, ev apitypes.Event) {
 	c.publishTo(ss, ev, secretsNone)
 }
 
-// publishTo is publish for the subscribers view picks (busEvent.secrets).
 func (c *Core) publishTo(ss svcScope, ev apitypes.Event, view secretsView) {
 	ev.Project, ev.Environment, ev.Service = ss.project.Name, ss.env.Name, ss.svc.Name
 	c.bus.publish(busEvent{orgID: ss.project.OrgID, projectID: ss.project.ID, envID: ss.env.ID, envKind: envKind(ss.env), serviceID: ss.svc.ID, ev: ev, secrets: view})

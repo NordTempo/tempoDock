@@ -30,32 +30,21 @@ import (
 // afterwards, one at a time. Nothing here runs while nobody updates.
 
 const (
-	// checkTTL is how long a release check is reused.
 	checkTTL = 15 * time.Minute
-	// stageTimeout bounds downloading a release.
+
 	stageTimeout = 15 * time.Minute
-	// pickupTimeout is how long the updater has to take a request before
-	// the control plane withdraws it: dock-update.path isn't running.
+
 	pickupTimeout = 30 * time.Second
-	// holdLimit bounds the hold on changes (UpdateHold), so an updater
-	// that dies without a word can't keep them refused. It is longer than
-	// dock-update.service's TimeoutStartSec (20 min): by then systemd has
-	// stopped the updater, which can't go on with its backup after
-	// changes are taken again.
+
 	holdLimit = 25 * time.Minute
-	// drainWait bounds how long the hold waits for changes admitted
-	// before it (BeginChange) to finish; past it the update stops.
+
 	drainWait = time.Minute
-	// nodeOnlineWait is how long a node that is offline when its turn
-	// comes may take to connect (nodes reconnect within 30 s of a control
-	// plane restart) before it is skipped.
+
 	nodeOnlineWait = time.Minute
-	// nodeUpdateTimeout bounds updating one node: sending the release,
-	// its updater's health check (90 s) and, on failure, its rollback.
+
 	nodeUpdateTimeout = 6 * time.Minute
 )
 
-// Node update states in apitypes.UpdateServer.State.
 const (
 	nodeUpdating = "updating"
 	nodeUpdated  = "updated"
@@ -63,34 +52,29 @@ const (
 	nodeSkipped  = "skipped"
 )
 
-// updates is the control plane's update state, in memory.
 type updates struct {
 	src update.Source
-	// pathUnit is update.PathUnit; tests point it elsewhere.
+
 	pathUnit string
-	// drainWait is drainWait; tests shorten it.
+
 	drainWait time.Duration
 
-	// checkMu makes one check at a time; the others wait for it.
 	checkMu sync.Mutex
 
 	mu        sync.Mutex
 	checkedAt time.Time
 	releases  []update.Release
 	checkErr  error
-	// running is the update this daemon is driving; nil when none.
+
 	running *apitypes.UpdateRun
-	// holdSince is when running reached UpdateApplying, which holds
-	// changes (UpdateHold).
+
 	holdSince time.Time
-	// changes counts the changes BeginChange admitted that are still
-	// running; drained, when set, is closed once none is.
+
 	changes int
 	drained chan struct{}
-	// last is the control plane's last update result.
+
 	last *update.Result
-	// nodes are the node update states since the daemon started, by
-	// server ID: bounded by the servers.
+
 	nodes map[int64]nodeUpdate
 }
 
@@ -116,8 +100,6 @@ func (c *Core) UpdateStatus(ctx context.Context, a Actor, refresh bool) (apitype
 	return c.updateStatus(ctx, true)
 }
 
-// checkReleases refreshes the release list when it is older than
-// checkTTL, or now with refresh. Concurrent callers share one check.
 func (c *Core) checkReleases(ctx context.Context, refresh bool) {
 	u := &c.updates
 	u.checkMu.Lock()
@@ -130,7 +112,7 @@ func (c *Core) checkReleases(ctx context.Context, refresh bool) {
 	}
 	rs, err := u.src.Releases(ctx)
 	if err != nil && ctx.Err() != nil {
-		return // the caller went away; the next one checks
+		return
 	}
 	if err != nil {
 		c.log.Warn("check for releases", "source", u.src.String(), "err", err)
@@ -143,9 +125,6 @@ func (c *Core) checkReleases(ctx context.Context, refresh bool) {
 	u.mu.Unlock()
 }
 
-// checkWords splits a failed release check into one sentence for people
-// ("Couldn't check for releases: ..., what to do.") and its technical
-// detail (update.SourceError); other errors are their own detail.
 func checkWords(err error) (plain, detail string) {
 	why, detail := "something went wrong; see the detail and try again", err.Error()
 	if se, ok := errors.AsType[*update.SourceError](err); ok {
@@ -154,8 +133,6 @@ func checkWords(err error) (plain, detail string) {
 	return "Couldn't check for releases: " + why + ".", detail
 }
 
-// updateStatus assembles the status from memory and one server query.
-// withReleases adds the releases' notes (left out of live events).
 func (c *Core) updateStatus(ctx context.Context, withReleases bool) (apitypes.UpdateStatus, error) {
 	servers, err := c.store.ListServers(ctx)
 	if err != nil {
@@ -201,8 +178,7 @@ func (c *Core) updateStatus(ctx context.Context, withReleases bool) (apitypes.Up
 	}
 	u.mu.Unlock()
 	if out.Running == nil {
-		// The updater may be applying an update this daemon didn't start
-		// (it was restarted), or rolling back to this one.
+
 		var req update.Request
 		if update.ReadJSON(update.Dir(c.cfg.DataDir), update.ApplyingFile, &req) == nil {
 			out.Running = &apitypes.UpdateRun{Version: req.Version, Stage: apitypes.UpdateApplying, RequestedBy: req.RequestedBy, StartedAt: req.RequestedAt}
@@ -211,7 +187,6 @@ func (c *Core) updateStatus(ctx context.Context, withReleases bool) (apitypes.Up
 	return out, nil
 }
 
-// updateServer is one server's line in the status. Call with u.mu held.
 func (c *Core) updateServer(s store.Server, nu nodeUpdate) apitypes.UpdateServer {
 	out := apitypes.UpdateServer{Name: s.Name, Local: s.Local, Status: c.serverStatus(s), Version: s.Version, State: nu.state, Error: nu.err}
 	if s.Local {
@@ -233,7 +208,6 @@ func (c *Core) updateServer(s store.Server, nu nodeUpdate) apitypes.UpdateServer
 	return out
 }
 
-// manualUpdate is what to run on a node that can't update over its link.
 func manualUpdate(v string) string {
 	return fmt.Sprintf("on it, with the %s release's dock-install tarball unpacked: sudo ./deploy/install.sh", v)
 }
@@ -291,7 +265,7 @@ func (c *Core) StartUpdate(ctx context.Context, a Actor, req apitypes.StartUpdat
 	if !self {
 		st, err := c.updateStatus(ctx, false)
 		if err != nil || !slices.ContainsFunc(st.Servers, func(s apitypes.UpdateServer) bool { return s.Behind }) {
-			return st, err // up to date: nothing to start
+			return st, err
 		}
 	}
 	if self && !fileExists(c.updates.pathUnit) {
@@ -331,9 +305,6 @@ func (c *Core) StartUpdate(ctx context.Context, a Actor, req apitypes.StartUpdat
 	return st, err
 }
 
-// updateControlPlane stages the release for this server and every node,
-// then asks the updater to apply it here. The updater stops this daemon;
-// the new one finishes the job (UpdateFinished).
 func (c *Core) updateControlPlane(r update.Request) {
 	ctx, cancel := context.WithTimeout(c.ctx, stageTimeout)
 	defer cancel()
@@ -341,9 +312,7 @@ func (c *Core) updateControlPlane(r update.Request) {
 		c.endUpdate(fmt.Errorf("download %s: %w", r.Version, err), r)
 		return
 	}
-	// Changes are held from before the updater can start, and the ones
-	// already admitted finish first, so its backup has every change
-	// accepted.
+
 	u := &c.updates
 	u.mu.Lock()
 	if u.running != nil {
@@ -365,7 +334,7 @@ func (c *Core) updateControlPlane(r update.Request) {
 			return
 		case <-drained:
 		case <-time.After(u.drainWait):
-			// Its backup could miss them: stop here, changing nothing.
+
 			c.endUpdate(fmt.Errorf("changes started before the update were still running after %s; try again once they are done", u.drainWait), r)
 			return
 		}
@@ -376,16 +345,13 @@ func (c *Core) updateControlPlane(r update.Request) {
 		return
 	}
 	c.log.Info("update staged; the updater takes over", "version", r.Version)
-	// The updater renames the request as it starts, then stops this
-	// daemon. A request still there after pickupTimeout was never seen.
+
 	select {
 	case <-c.ctx.Done():
 		return
 	case <-time.After(pickupTimeout):
 	}
-	// Withdrawn by a rename, as the updater claims it: exactly one of the
-	// two wins. If the updater did, changes stay held until it stops this
-	// daemon or reports back.
+
 	withdrawn := filepath.Join(dir, ".withdrawn-"+update.RequestFile)
 	if err := os.Rename(filepath.Join(dir, update.RequestFile), withdrawn); err != nil {
 		return
@@ -430,7 +396,6 @@ func (c *Core) BeginChange() (done func(), err error) {
 	}), nil
 }
 
-// holdErr is UpdateHold's refusal, or nil; u.mu is held.
 func (u *updates) holdErr() error {
 	r := u.running
 	if r == nil || r.Stage != apitypes.UpdateApplying || now().Sub(u.holdSince) >= holdLimit {
@@ -439,9 +404,6 @@ func (u *updates) holdErr() error {
 	return errf(apitypes.CodeUpdating, "Dock is updating to %s and takes no changes until it is back, in a minute or two. Try again then.", r.Version)
 }
 
-// stage downloads release v for this server and for every node it
-// updates, so a missing or mismatched file stops the update before
-// anything changes.
 func (c *Core) stage(ctx context.Context, v string) (update.Sums, error) {
 	archs := []string{runtime.GOARCH}
 	if c.nodes != nil {
@@ -508,8 +470,6 @@ func (c *Core) UpdateFinished(ctx context.Context) {
 	}
 }
 
-// loadLastUpdate reads the last audited result, for the status after a
-// restart.
 func (c *Core) loadLastUpdate() {
 	var res update.Result
 	if update.ReadJSON(update.Dir(c.cfg.DataDir), update.LastResultFile, &res) == nil {
@@ -519,9 +479,6 @@ func (c *Core) loadLastUpdate() {
 	}
 }
 
-// updateNodes brings every node behind to r.Version, which the control
-// plane runs, one at a time over their links. Offline nodes get a minute
-// to connect, then are skipped; the next update takes them.
 func (c *Core) updateNodes(r update.Request) {
 	defer c.endUpdate(nil, r)
 	if c.nodes == nil {
@@ -591,9 +548,6 @@ func (c *Core) updateNodes(r update.Request) {
 	}
 }
 
-// endUpdate ends the update this daemon drives. A non-nil err means it
-// stopped before the control plane changed: it is audited and kept as
-// the last result.
 func (c *Core) endUpdate(err error, r update.Request) {
 	u := &c.updates
 	u.mu.Lock()
@@ -612,12 +566,8 @@ func (c *Core) endUpdate(err error, r update.Request) {
 	}
 }
 
-// updateAlertKey names the control plane's update_failed alert; a
-// server's is "update:<server ID>".
 const updateAlertKey = "update:dock"
 
-// updateFailed is the platform alert for a failed update of the control
-// plane. The next update that succeeds resolves it.
 func updateFailed(msg string) alertSignal {
 	return alertSignal{
 		Key: updateAlertKey, Kind: apitypes.AlertUpdateFailed, Severity: apitypes.SeverityWarning,
@@ -625,8 +575,6 @@ func updateFailed(msg string) alertSignal {
 	}
 }
 
-// nodeUpdateAlert raises or resolves a server's update_failed alert as
-// its update ends: msg is why it failed, "" when it updated.
 func (c *Core) nodeUpdateAlert(ctx context.Context, s store.Server, version, msg string) {
 	key := "update:" + strconv.FormatInt(s.ID, 10)
 	if msg == "" {
@@ -651,7 +599,6 @@ func (c *Core) setNode(id int64, state, msg string) {
 	}
 }
 
-// publishUpdate sends the status to operators.
 func (c *Core) publishUpdate(st apitypes.UpdateStatus) {
 	st.Releases = nil
 	c.bus.publish(busEvent{serverStats: true, ev: apitypes.Event{Type: apitypes.EventUpdate, Update: &st}})

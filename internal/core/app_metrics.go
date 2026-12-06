@@ -20,11 +20,6 @@ import (
 // Pinning is a service setting (deploy scope), saved whole: the first
 // change saves the defaults it changed.
 
-// defaultCharts are Dock's charts of runtime metrics, from OpenTelemetry's
-// semantic conventions, in the order they are shown: Node, the JVM, Go,
-// Python, and a database pool's connections by state.
-// http.server.request.duration isn't one: Requests counts every request
-// at the edge.
 var defaultCharts = []apitypes.MetricChartSpec{
 	{Name: "v8js.memory.heap.used"},
 	{Name: "nodejs.eventloop.delay.p99", Agg: string(analytics.AggMax)},
@@ -37,7 +32,6 @@ var defaultCharts = []apitypes.MetricChartSpec{
 	{Name: "db.client.connection.count", By: "db.client.connection.state"},
 }
 
-// appMetricRanges are each range's span and step: 60 to 84 points a chart.
 var appMetricRanges = map[apitypes.AppMetricsRange]struct{ span, step time.Duration }{
 	apitypes.AppMetrics1h:  {time.Hour, time.Minute},
 	apitypes.AppMetrics24h: {24 * time.Hour, 20 * time.Minute},
@@ -45,8 +39,6 @@ var appMetricRanges = map[apitypes.AppMetricsRange]struct{ span, step time.Durat
 	apitypes.AppMetrics30d: {30 * 24 * time.Hour, 12 * time.Hour},
 }
 
-// appMetricsWindow is rng's span and step, and its end: the next whole
-// step after now, so steps stay put while a page reloads.
 func appMetricsWindow(rng apitypes.AppMetricsRange) (from, to time.Time, step time.Duration, err error) {
 	r, ok := appMetricRanges[rng]
 	if !ok {
@@ -102,7 +94,7 @@ func (c *Core) AppMetrics(ctx context.Context, a Actor, ref ServiceRef, rng apit
 		})
 	}
 	if !saved {
-		// Dock's defaults: only those of metrics the app sends.
+
 		specs = slices.DeleteFunc(specs, func(s apitypes.MetricChartSpec) bool { return !sent[s.Name] })
 	}
 	if len(specs) == 0 {
@@ -189,8 +181,6 @@ func (c *Core) SetMetricCharts(ctx context.Context, a Actor, ref ServiceRef, req
 	return apitypes.MetricCharts{Charts: charts}, nil
 }
 
-// checkChartSpecs refuses a chart without a metric or with an
-// aggregation Dock doesn't have.
 func checkChartSpecs(specs []apitypes.MetricChartSpec) error {
 	for _, s := range specs {
 		switch {
@@ -206,11 +196,6 @@ func checkChartSpecs(specs []apitypes.MetricChartSpec) error {
 	return nil
 }
 
-// checkChartAggs refuses a chart newly pinned with an aggregation its
-// metric doesn't take, as the trace store reads the metric today: one
-// request for the new charts that name one. A metric with no points yet,
-// tracing off or a store that doesn't answer refuses nothing; such a
-// chart then says what is wrong itself (AppMetricChart.Error).
 func (c *Core) checkChartAggs(ctx context.Context, ss svcScope, before, after []apitypes.MetricChartSpec) error {
 	var specs []apitypes.MetricChartSpec
 	for _, s := range after {
@@ -239,8 +224,6 @@ func (c *Core) checkChartAggs(ctx context.Context, ss svcScope, before, after []
 	return nil
 }
 
-// chartsChange is what an audit event says a pin changed: the charts
-// pinned and unpinned, by name.
 func chartsChange(before, after []apitypes.MetricChartSpec) string {
 	label := func(s apitypes.MetricChartSpec) string {
 		out := s.Name
@@ -276,8 +259,6 @@ func chartsChange(before, after []apitypes.MetricChartSpec) string {
 	return strings.Join(parts, "; ")
 }
 
-// metricCharts are a service's pinned charts, and whether someone saved
-// them; without, Dock's defaults.
 func (c *Core) metricCharts(ctx context.Context, serviceID int64) ([]apitypes.MetricChartSpec, bool, error) {
 	row, err := c.store.GetMetricDashboard(ctx, serviceID)
 	if store.IsNotFound(err) {
@@ -293,15 +274,11 @@ func (c *Core) metricCharts(ctx context.Context, serviceID int64) ([]apitypes.Me
 	return specs, true, nil
 }
 
-// liveCtx is what reads of a service's app metrics need of its live
-// release: the mask of its secret values for the actor, and the variable
-// that sends its metrics elsewhere.
 type liveCtx struct {
 	mask      traceMask
 	elsewhere string
 }
 
-// liveMask reads the service's live release, if it has one.
 func (c *Core) liveMask(ctx context.Context, a Actor, ss svcScope) (liveCtx, error) {
 	rel, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 	if store.IsNotFound(err) {
@@ -321,8 +298,6 @@ func (c *Core) liveMask(ctx context.Context, a Actor, ss svcScope) (liveCtx, err
 	return out, nil
 }
 
-// metricsElsewhere is the variable a service set that keeps Dock from
-// pointing its metrics at Dock, "" when it doesn't.
 func metricsElsewhere(env map[string]string) string {
 	if k := exportsElsewhere(env); k != "" {
 		return k
@@ -340,8 +315,6 @@ func metricsElsewhere(env map[string]string) string {
 	return keys[0]
 }
 
-// queryCharts reads specs over [from, to) in steps, in one trace store
-// request, masking attribute values with mask.
 func (c *Core) queryCharts(ctx context.Context, cl *analytics.Client, ss svcScope, specs []apitypes.MetricChartSpec, from, to time.Time, step time.Duration, mask traceMask) ([]apitypes.AppMetricChart, error) {
 	q := analytics.MetricsQuery{Org: ss.project.OrgID, Service: ss.svc.ID, From: from.Unix(), To: to.Unix(), Step: int64(step.Seconds())}
 	for _, s := range specs {
@@ -375,7 +348,6 @@ func (c *Core) queryCharts(ctx context.Context, cl *analytics.Client, ss svcScop
 	return out, nil
 }
 
-// metricKind is a metric kind's name.
 func metricKind(k analytics.MetricKind) string {
 	switch k {
 	case analytics.MetricGauge:

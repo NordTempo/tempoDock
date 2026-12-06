@@ -51,8 +51,7 @@ func (c *Core) DataInfo(ctx context.Context, a Actor, ref ServiceRef) (apitypes.
 		return info, err
 	}
 	if len(info.Access.Why) > 0 && info.Access.Why[0].Source == apitypes.PermissionGrants {
-		// Name the grants behind the caller's access, for whoever wants
-		// to change it.
+
 		if info.Access.Why[0].From, err = c.dataSources(ctx, a, db.Host.ss.envScope); err != nil {
 			return info, err
 		}
@@ -61,9 +60,6 @@ func (c *Core) DataInfo(ctx context.Context, a Actor, ref ServiceRef) (apitypes.
 	return info, err
 }
 
-// usedBy names the other services in the environment whose own variables
-// reference the database (${{db.KEY}}) or a URL with its hostname. One
-// query; values are decrypted in memory.
 func (c *Core) usedBy(ctx context.Context, ss svcScope) ([]string, error) {
 	svcs, err := c.store.ListServices(ctx, ss.env.ID)
 	if err != nil {
@@ -96,8 +92,6 @@ func (c *Core) usedBy(ctx context.Context, ss svcScope) ([]string, error) {
 	return out, nil
 }
 
-// references reports whether a variable value points at a service: a
-// ${{service.KEY}} reference or a URL with the service as host.
 func references(val, service string) bool {
 	for _, m := range refRe.FindAllStringSubmatch(val, -1) {
 		if m[1] == service {
@@ -112,8 +106,6 @@ func references(val, service string) bool {
 	return false
 }
 
-// urlVariableRe matches the database_url_variable setting: KEY, or
-// service.KEY for another service's (shared.KEY for a shared one).
 var urlVariableRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?\.)?[A-Za-z_][A-Za-z0-9_]*$`)
 
 // UpdateDatabaseSettings changes a service's database settings, which

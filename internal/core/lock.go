@@ -16,12 +16,10 @@ import (
 // own. An environment can be opened for a while: until open_until the
 // lock doesn't hold, and after it holds again with no timer involved.
 
-// lockHolds reports whether e's lock applies at t.
 func lockHolds(e store.Environment, t time.Time) bool {
 	return e.LockedAt != nil && (e.OpenUntil == nil || !t.Before(*e.OpenUntil))
 }
 
-// envLock is e's lock as the API shows it; nil when unlocked.
 func envLock(e store.Environment) *apitypes.EnvironmentLock {
 	if e.LockedAt == nil {
 		return nil
@@ -29,10 +27,6 @@ func envLock(e store.Environment) *apitypes.EnvironmentLock {
 	return &apitypes.EnvironmentLock{LockedAt: *e.LockedAt, LockedBy: e.LockedBy, Reason: e.LockReason, OpenUntil: e.OpenUntil, People: e.LockPeople}
 }
 
-// lockedOut reports whether e's lock stops the actor: it is a token (or,
-// in an environment locked for people too, a person who doesn't approve
-// there), the lock holds, and no approved request lets this call through. A
-// check-only replay (CheckRequest) is always stopped, so it never runs.
 func (a Actor) lockedOut(e store.Environment) bool {
 	switch {
 	case a.checkOnly || a.askFirst:
@@ -42,13 +36,10 @@ func (a Actor) lockedOut(e store.Environment) bool {
 	case a.Kind == "token":
 		return true
 	}
-	// A lock for people too stops a person, but one who may approve here.
+
 	return e.LockPeople && a.Kind == "user" && !a.approves(e.ProjectID, e.ID, envKind(e))
 }
 
-// checkLock is checkEnv's lock alone, for the few changes whose scope
-// check isn't checkEnv's: operator actions on one service, which load it
-// with read scope.
 func (a Actor) checkLock(es envScope, action string) error {
 	if a.lockedOut(es.env) {
 		return a.lockedErr(es.project, es.env, action)
@@ -70,18 +61,16 @@ type LockedError struct {
 	Project, Environment, Action, Service string
 	// Request is the access request filed for the call, 0 before one is.
 	Request int64
-	// askedFirst: the environment isn't locked; the caller asked first.
+
 	askedFirst bool
-	// envKind is the environment's kind (envKind), for who sees its request.
+
 	envKind uint8
-	// askOwner is the person a personal agent asks first (their agent
-	// setting): they decide the request, not the approvers. owner names
-	// them.
+
 	askOwner *int64
 	owner    string
-	// person: a person's change in an environment locked for people too.
+
 	person bool
-	// rule: the org's agent rules ask an approver first here.
+
 	rule bool
 }
 
@@ -94,16 +83,12 @@ func (e *LockedError) Unwrap() error { return e.err }
 // MCP endpoint reads it through this method.
 func (e *LockedError) AccessRequest() int64 { return e.Request }
 
-// ruleAskErr is checkEnv's error when the org's agent rules ask an
-// approver first: a LockedError the approvers decide.
 func (a Actor) ruleAskErr(p store.Project, e store.Environment, action string) *LockedError {
 	le := &LockedError{OrgID: p.OrgID, ProjectID: p.ID, EnvID: e.ID, Project: p.Name, Environment: e.Name, Action: action, rule: true}
 	le.err = &Error{Code: apitypes.CodeEnvironmentLocked, Msg: le.message()}
 	return le
 }
 
-// askOwnerErr is checkEnv's error when a personal agent's change waits
-// for its person (asksOwner): a LockedError their approval lets through.
 func (a Actor) askOwnerErr(p store.Project, e store.Environment, action string) *LockedError {
 	le := &LockedError{OrgID: p.OrgID, ProjectID: p.ID, EnvID: e.ID, Project: p.Name, Environment: e.Name, Action: action,
 		envKind: envKind(e), askOwner: &a.UserID, owner: a.Email}
@@ -111,7 +96,6 @@ func (a Actor) askOwnerErr(p store.Project, e store.Environment, action string) 
 	return le
 }
 
-// lockedErr is the error checkEnv returns when the lock stops a token.
 func (a Actor) lockedErr(p store.Project, e store.Environment, action string) *LockedError {
 	le := &LockedError{OrgID: p.OrgID, ProjectID: p.ID, EnvID: e.ID, Project: p.Name, Environment: e.Name, Action: action, envKind: envKind(e),
 		askedFirst: a.askFirst && (a.Kind != "token" || !lockHolds(e, now())), person: a.Kind == "user" && !a.askFirst && !a.checkOnly}
@@ -119,7 +103,6 @@ func (a Actor) lockedErr(p store.Project, e store.Environment, action string) *L
 	return le
 }
 
-// message says what was refused and what to do next.
 func (e *LockedError) message() string {
 	follow := fmt.Sprintf("An admin approves or rejects it in the UI (the Inbox); approved, it runs as you. Follow it with `dock request wait %d`", e.Request)
 	switch {
@@ -144,7 +127,6 @@ func (e *LockedError) message() string {
 		e.Project, e.Environment, e.Action)
 }
 
-// withRequest names the access request filed for the call.
 func (e *LockedError) withRequest(id int64) *LockedError {
 	out := *e
 	out.Request = id
@@ -152,10 +134,6 @@ func (e *LockedError) withRequest(id int64) *LockedError {
 	return &out
 }
 
-// checkProjectLocks is checkEnv's lock for project-wide changes that
-// change every environment (archiving a project): any locked environment
-// stops a token, and one locked for people too a person who doesn't
-// approve there. One query, and only for tokens and people.
 func (c *Core) checkProjectLocks(ctx context.Context, a Actor, p store.Project, action string) error {
 	if a.Kind != "token" && a.Kind != "user" {
 		return nil
@@ -191,7 +169,7 @@ func (c *Core) LockEnvironment(ctx context.Context, a Actor, ref EnvRef, req api
 		at = *es.env.LockedAt
 	}
 	if es.env.LockedAt != nil && es.env.LockPeople && !req.People {
-		// Letting people change it again loosens it: an approver's call.
+
 		if err := c.loosens(a, es, "letting people change a protected environment"); err != nil {
 			return apitypes.Environment{}, err
 		}
@@ -232,7 +210,7 @@ func (c *Core) UnlockEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 		}, "environment.unlock", fmt.Sprintf("opened for %s: tokens may change it until %s, then it locks again", time.Duration(req.Minutes)*time.Minute, until.Format("15:04 MST")))
 	}
 	if err == nil {
-		// Tokens may make their calls themselves now.
+
 		c.endUnlockedRequests(ctx, es.env.ID)
 	}
 	return out, err
@@ -258,15 +236,13 @@ func (c *Core) loosens(a Actor, es envScope, action string) error {
 	return a.requireRecent(action)
 }
 
-// setLock writes an environment's lock, audits it and tells open pages.
 func (c *Core) setLock(ctx context.Context, a Actor, es envScope, params store.SetEnvironmentLockParams, action, summary string) (apitypes.Environment, error) {
 	e, err := c.store.SetEnvironmentLock(ctx, params)
 	if err != nil {
 		return apitypes.Environment{}, err
 	}
 	es.env = e
-	// What tokens hold open there (a run, a shell) is checked against
-	// the new lock.
+
 	c.accessChanged(accessChange{envID: e.ID})
 	c.audit(ctx, a, action, &es.project, &es.env, es.String(), summary)
 	c.bus.publish(busEvent{orgID: es.project.OrgID, projectID: es.project.ID, envID: e.ID, ev: apitypes.Event{
@@ -275,7 +251,6 @@ func (c *Core) setLock(ctx context.Context, a Actor, es envScope, params store.S
 	return c.toEnv(ctx, a, es)
 }
 
-// toEnv is an environment as the API shows it to a (toEnvironment).
 func (c *Core) toEnv(ctx context.Context, a Actor, es envScope) (apitypes.Environment, error) {
 	srv, err := c.store.GetServer(ctx, es.env.ServerID)
 	if err != nil {

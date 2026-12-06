@@ -29,8 +29,6 @@ func (c *Core) ListServers(ctx context.Context, a Actor) ([]apitypes.Server, err
 	return c.listServers(ctx, true)
 }
 
-// listServers loads every server, pending join token and managed tunnel
-// in three queries.
 func (c *Core) listServers(ctx context.Context, usage bool) ([]apitypes.Server, error) {
 	rows, err := c.store.ListServerLoads(ctx, int64(c.cfg.Defaults.MemoryMB))
 	if err != nil {
@@ -54,21 +52,20 @@ func (c *Core) listServers(ctx context.Context, usage bool) ([]apitypes.Server, 
 		s.Drain = drains[s.ID]
 		out = append(out, s)
 	}
-	// Tokens expire in order, so the last one of a name is the newest.
+
 	for _, t := range pending {
 		i := slices.IndexFunc(out, func(s apitypes.Server) bool { return s.Name == t.ServerName })
 		switch {
 		case i < 0:
 			out = append(out, joiningServer(t))
 		case out[i].Status == apitypes.ServerRevoked || out[i].Status == apitypes.ServerJoining:
-			// A revoked server re-joins under its name and keeps its row.
+
 			out[i].Status, out[i].JoinExpiresAt = apitypes.ServerJoining, &t.ExpiresAt
 		}
 	}
 	return out, nil
 }
 
-// joiningServer is a server that has a join token but hasn't joined.
 func joiningServer(t store.JoinToken) apitypes.Server {
 	return apitypes.Server{
 		Name: t.ServerName, Status: apitypes.ServerJoining, JoinExpiresAt: &t.ExpiresAt, Builder: t.Builder,
@@ -79,7 +76,6 @@ func joiningServer(t store.JoinToken) apitypes.Server {
 	}
 }
 
-// serverByID returns one server as ListServers shows it (without usage).
 func (c *Core) serverByID(ctx context.Context, id int64) (apitypes.Server, bool, error) {
 	all, err := c.listServers(ctx, false)
 	if err != nil {
@@ -114,7 +110,7 @@ func (c *Core) GetServer(ctx context.Context, a Actor, name string) (apitypes.Se
 		return d, nil
 	}
 	if d.Server.Tunnel != nil && d.Server.Tunnel.Status == apitypes.TunnelReady {
-		// Asked of Cloudflare only while someone looks at the server.
+
 		d.Server.Tunnel.Connectors = c.tunnelConnectors(ctx, srv.ID)
 	}
 	if d.Services, err = c.serverServices(ctx, srv.ID, serverLink{name: srv.Name, status: srv.Status}); err != nil {
@@ -143,9 +139,6 @@ func (c *Core) GetServer(ctx context.Context, a Actor, name string) (apitypes.Se
 	return d, nil
 }
 
-// serverServices lists a server's services with status (marked with its
-// link) and usage from memory, in one query, the biggest memory users
-// first.
 func (c *Core) serverServices(ctx context.Context, serverID int64, link serverLink) ([]apitypes.ServerService, error) {
 	rows, err := c.store.ListServerServices(ctx, serverID)
 	if err != nil {
@@ -264,13 +257,11 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 			return apitypes.Server{}, err
 		}
 	}
-	if req.Tunnel != nil && c.installedIngress(srv).mode == apitypes.IngressDirect { // else a tunnel server already
+	if req.Tunnel != nil && c.installedIngress(srv).mode == apitypes.IngressDirect {
 		set(&settings.ThroughTunnel, req.Tunnel, "goes through its Cloudflare tunnel",
 			"no longer sends new generated hostnames through its Cloudflare tunnel (ones with records stay there)")
 	}
-	// next is the server as it will be. Sent through its tunnel, its base
-	// domain (the config's on the local server when unset) must be able
-	// to have records to the tunnel.
+
 	next := srv
 	next.BaseDomain, next.ThroughTunnel = settings.BaseDomain, settings.ThroughTunnel
 	baseChanged := settings.BaseDomain != srv.BaseDomain
@@ -320,36 +311,28 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 			}
 		}
 		if settings.BaseDomain != srv.BaseDomain {
-			c.kickWildcards() // and the worker gets a wildcard for it
+			c.kickWildcards()
 		}
 		after := srv
 		after.Builder, after.ScansProduction, after.ScansNonProduction = settings.Builder, settings.ScansProduction, settings.ScansNonProduction
 		c.builderChanged(ctx, srv, after)
 		if srv.Local && settings.BaseDomain != srv.BaseDomain {
-			c.publicSitesChanged(ctx) // stats-<site>.<base domain> moved
-			c.statusPagesChanged(ctx) // and status pages' addresses
+			c.publicSitesChanged(ctx)
+			c.statusPagesChanged(ctx)
 		}
 	}
 	if routeGenerated {
-		// Its generated hostnames go through the tunnel from now on. Run
-		// on every such request, changed or not, so asking again finishes
-		// what a failure here left. Each is served to the tunnel only once
-		// its record is ready (tunnelOnlyHosts).
+
 		if _, err := c.routeGeneratedDomains(ctx, next); err != nil {
 			return apitypes.Server{}, err
 		}
 		if srv.Local {
-			c.syncStatusRecords() // and the status pages' addresses
+			c.syncStatusRecords()
 		}
 	}
 	return c.serverDetail(ctx, srv.ID)
 }
 
-// renameServer renames srv in q's transaction. It refuses a name another
-// server has, or one still joining has; and a server with a join token
-// waiting to re-join it keeps its name until it has, as the token joins
-// by name. Reading the tokens in the transaction orders it with a token
-// minted at the same time.
 func renameServer(ctx context.Context, q *store.Queries, srv store.Server, to string) error {
 	pending, err := q.ListPendingJoinTokens(ctx, now())
 	if err != nil {
@@ -371,7 +354,6 @@ func renameServer(ctx context.Context, q *store.Queries, srv store.Server, to st
 	return q.RenameServerTunnel(ctx, store.RenameServerTunnelParams{Name: to, ServerID: &srv.ID})
 }
 
-// serverDetail returns one server with its usage.
 func (c *Core) serverDetail(ctx context.Context, id int64) (apitypes.Server, error) {
 	rows, err := c.store.ListServerLoads(ctx, int64(c.cfg.Defaults.MemoryMB))
 	if err != nil {
@@ -456,13 +438,6 @@ func (c *Core) AddServer(ctx context.Context, a Actor, req apitypes.AddServerReq
 	}, nil
 }
 
-// nodeInstallCommand is the one line a new server runs to join: the hosted
-// bootstrap downloads and verifies the release, installs Docker when it is
-// missing, and installs a node (NODE_JOIN_TOKEN implies --node). The node
-// gets the control plane's own release; a dev build, which has none, gets
-// the latest. The token is set by the shell and passed through sudo's
-// environment: on sudo's command line every user of that server could read
-// it in the process list.
 func nodeInstallCommand(token, ingress, running string) string {
 	pin := ""
 	if update.IsRelease(running) {
@@ -471,7 +446,6 @@ func nodeInstallCommand(token, ingress, running string) string {
 	return "export NODE_JOIN_TOKEN=" + token + " && curl -fsSL https://dock.nordtempo.com/install.sh | sudo --preserve-env=NODE_JOIN_TOKEN " + pin + ingress + "bash -s -- --yes"
 }
 
-// cancelJoins deletes the unused join tokens for a server name.
 func (c *Core) cancelJoins(ctx context.Context, name string) (int, error) {
 	pending, err := c.store.ListPendingJoinTokens(ctx, now())
 	if err != nil {
@@ -489,7 +463,6 @@ func (c *Core) cancelJoins(ctx context.Context, name string) (int, error) {
 	return n, nil
 }
 
-// serverByName returns one server as ListServers shows it (without usage).
 func (c *Core) serverByName(ctx context.Context, name string) (apitypes.Server, bool, error) {
 	all, err := c.listServers(ctx, false)
 	if err != nil {
@@ -502,8 +475,6 @@ func (c *Core) serverByName(ctx context.Context, name string) (apitypes.Server, 
 	return all[i], true, nil
 }
 
-// remoteServer loads a server that admins manage over the link: any but
-// the local one.
 func (c *Core) remoteServer(ctx context.Context, name, action string) (store.Server, error) {
 	srv, err := c.loadServer(ctx, name)
 	if err != nil {
@@ -528,7 +499,7 @@ func (c *Core) RevokeServer(ctx context.Context, a Actor, name string) (apitypes
 		return apitypes.Server{}, err
 	}
 	if srv.RevokedAt == nil {
-		// Before the key goes: from here on no call reaches the server.
+
 		c.setRevoked(srv.ID, true)
 		t := now()
 		if _, err := c.store.RevokeServer(ctx, store.RevokeServerParams{Now: &t, ID: srv.ID}); err != nil {
@@ -605,8 +576,7 @@ func (c *Core) RemoveServer(ctx context.Context, a Actor, name string) error {
 	if d, err := c.store.GetOpenServerDrain(ctx, srv.ID); err == nil && d.Status == string(apitypes.DrainRunning) {
 		return conflict("server %s is draining; remove it once the drain ended (`dock server drain %s --status`)", srv.Name, srv.Name)
 	}
-	// The services it forwards lose their generated domains under its base
-	// domain once it is gone (pruneGeneratedDomains).
+
 	forwarded, err := c.store.ListServerForwards(ctx, srv.ID)
 	if err != nil {
 		return err
@@ -679,17 +649,17 @@ func (c *Core) RemoveServer(ctx context.Context, a Actor, name string) error {
 		c.log.Warn("cancel join tokens of removed server", "server", name, "err", err)
 	}
 	if rt := c.connected(srv.ID); rt != nil && c.managedTunnel(srv.ID) != "" {
-		// Its tunnel is about to be deleted: stop running it there.
+
 		if err := rt.EnsureTunnel(ctx, nil); err != nil {
 			c.log.Warn("stop the Cloudflare tunnel of a removed server", "server", name, "err", err)
 		}
 	}
 	c.kickCloudflare()
-	c.kickWildcards() // its base domain's may be unused now
+	c.kickWildcards()
 	if c.nodes != nil {
 		c.nodes.Disconnect(srv.ID)
 	}
-	c.setManagedTunnel(srv.ID, "") // its row lost the server ID; a new server may get it
+	c.setManagedTunnel(srv.ID, "")
 	c.forgetServer(srv.ID)
 	c.audit(ctx, a.platform(), "server.remove", nil, nil, "server "+srv.Name, "removed server "+srv.Name)
 	gone := apitypes.Server{ID: srv.ID, Name: srv.Name}
@@ -697,9 +667,6 @@ func (c *Core) RemoveServer(ctx context.Context, a Actor, name string) error {
 	return nil
 }
 
-// toServer converts a server row; usage adds its latest sample, for
-// callers allowed to read server statistics. tunnels are the tunnels Dock
-// manages, by server ID (serverTunnels).
 func (c *Core) toServer(r store.ListServerLoadsRow, usage bool, tunnels map[int64]apitypes.ServerTunnel) apitypes.Server {
 	s := r.Server
 	ing := c.ingressOf(s)
@@ -729,8 +696,6 @@ func (c *Core) toServer(r store.ListServerLoadsRow, usage bool, tunnels map[int6
 	return out
 }
 
-// serverStatus is a server's link status: the local server is always
-// online, a revoked one revoked, others what the hub says.
 func (c *Core) serverStatus(s store.Server) apitypes.ServerStatus {
 	switch {
 	case s.Local:
@@ -754,27 +719,14 @@ func (c *Core) serverStatus(s store.Server) apitypes.ServerStatus {
 type serverIngress struct {
 	mode       apitypes.Ingress
 	publicIPs  []string
-	tunnel     string // CNAME target of its Cloudflare tunnel
+	tunnel     string
 	baseDomain string
-	// plainHTTP: the server serves apps over http:// only ([caddy]
-	// disable_tls in direct mode): its own config on the local server, a
-	// hello fact on a remote one.
+
 	plainHTTP bool
-	// listener: a direct server the control plane sends through its
-	// tunnel (servers.through_tunnel). It counts as a tunnel server, but
-	// its Caddy is still the direct one: what comes through the tunnel
-	// arrives on its tunnel listener, and domains whose DNS Dock doesn't
-	// manage are still served on its public IP.
+
 	listener bool
 }
 
-// ingressOf returns a server's ingress. Remote servers report it in
-// hello. The local server reports nothing, so its facts come from the
-// config; its base domain and public IP are the config's until set on
-// the server (the database wins once set). A tunnel Dock runs for the
-// server is its tunnel, whatever the server reports, and a direct server
-// sent through it (`dock server update --tunnel`) is a tunnel server
-// while Dock runs it.
 func (c *Core) ingressOf(s store.Server) serverIngress {
 	ing := c.installedIngress(s)
 	if s.ThroughTunnel && ing.mode == apitypes.IngressDirect && c.managedTunnel(s.ID) != "" {
@@ -783,8 +735,6 @@ func (c *Core) ingressOf(s store.Server) serverIngress {
 	return ing
 }
 
-// installedIngress is a server's ingress as it was installed: what it
-// reports in hello, or the local server's config.
 func (c *Core) installedIngress(s store.Server) serverIngress {
 	ing := serverIngress{mode: apitypes.Ingress(s.Ingress), tunnel: s.TunnelHostname, baseDomain: s.BaseDomain, publicIPs: []string{}}
 	_ = json.Unmarshal([]byte(s.PublicIps), &ing.publicIPs)
@@ -800,7 +750,7 @@ func (c *Core) installedIngress(s store.Server) serverIngress {
 		ing.mode = apitypes.IngressDirect
 	}
 	if t := strings.ToLower(c.cfg.Ingress.TunnelHostname); ing.tunnel == "" && ing.mode == apitypes.IngressCloudflareTunnel && config.ValidTunnelHostname(t) {
-		ing.tunnel = t // only what DNS can point at, as for remote servers' hello
+		ing.tunnel = t
 	}
 	if ing.baseDomain == "" {
 		ing.baseDomain = strings.TrimPrefix(c.cfg.BaseDomain, "*.")
@@ -820,16 +770,10 @@ func deref[T any](p *T) T {
 	return *p
 }
 
-// checkThroughTunnel refuses sending srv through its tunnel (on) or back
-// to its public IP when it can't be: a server installed in tunnel mode
-// has no public IP to go back to; going through the tunnel needs one
-// Dock runs, ready, and generated hostnames under its base domain (as
-// srv will have it) need a platform Cloudflare zone in the tunnel's
-// account for their records.
 func (c *Core) checkThroughTunnel(ctx context.Context, srv store.Server, on bool) error {
 	if c.installedIngress(srv).mode == apitypes.IngressCloudflareTunnel {
 		if on {
-			return nil // it is a tunnel server already
+			return nil
 		}
 		return invalid("server %s was installed in tunnel mode and has no public IP to serve on; re-run install.sh on it with INGRESS=direct", srv.Name)
 	}
@@ -867,13 +811,6 @@ func (c *Core) checkThroughTunnel(ctx context.Context, srv store.Server, on bool
 	return nil
 }
 
-// routeGeneratedDomains gives the generated hostnames of a tunnel
-// server's services that have no Cloudflare record one to its tunnel,
-// as GenerateDomain does for new ones: after a direct server is sent
-// through its tunnel, and after an environment moved onto a tunnel
-// server under a base domain it shares. Hostnames outside the platform's
-// zones are left as they are. It reports whether it saved any. Routes
-// change once a record is ready (routeReadyRecords).
 func (c *Core) routeGeneratedDomains(ctx context.Context, srv store.Server) (bool, error) {
 	ing := c.ingressOf(srv)
 	if ing.mode != apitypes.IngressCloudflareTunnel || ing.baseDomain == "" {
@@ -886,7 +823,7 @@ func (c *Core) routeGeneratedDomains(ctx context.Context, srv store.Server) (boo
 	saved := false
 	for _, d := range doms {
 		if !underBase(d.Hostname, ing.baseDomain) {
-			continue // another server's base: that one forwards it
+			continue
 		}
 		z, ok := c.zoneFor(0, d.Hostname)
 		if !ok {

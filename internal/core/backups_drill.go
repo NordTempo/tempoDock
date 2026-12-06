@@ -17,21 +17,10 @@ import (
 // Restore drills (ADR 0096): a template database's newest snapshot
 // restored into a throwaway service, queried, and removed.
 
-// drillMaxBytes is the largest snapshot a scheduled drill restores: a
-// bigger one needs that much free disk and minutes of CPU on a shared
-// server, so it is skipped and run by hand (`dock backup drill`).
 const drillMaxBytes = 2 << 30
 
-// drillSuffix is appended to a database's name for its drill service.
 const drillSuffix = "-drill"
 
-// drillPass runs every restore drill that is due (verifyDue), one at a
-// time, and returns when the next one is due (zero: none). force runs
-// every database's drill now. The backup scheduler's pass calls it after
-// the repository checks. Two queries list what is due, however many
-// databases; a database on an offline server or with a backup or restore
-// running is left for a later pass (its reconnect or that run's end
-// kicks one).
 func (c *Core) drillPass(ctx context.Context, set store.BackupSetting, force bool) (time.Time, error) {
 	if !set.Verify && !force {
 		return time.Time{}, nil
@@ -62,7 +51,7 @@ func (c *Core) drillPass(ctx context.Context, set store.BackupSetting, force boo
 		}
 		at := verifyDue(last[cand.ID], int(set.Hour), c.backups.started, time.Local)
 		if at.IsZero() {
-			continue // one is running
+			continue
 		}
 		if !force && at.After(now()) {
 			sooner(at)
@@ -87,7 +76,6 @@ func (c *Core) drillPass(ctx context.Context, set store.BackupSetting, force boo
 	return next, nil
 }
 
-// createDrill records a drill of ss restoring snap as running.
 func (c *Core) createDrill(ctx context.Context, ss svcScope, snap store.Backup, trigger string) (store.BackupCheck, error) {
 	return c.store.CreateBackupCheck(ctx, store.CreateBackupCheckParams{
 		Kind: "drill", ServiceID: &ss.svc.ID, Repository: snap.Repository, SnapshotID: snap.SnapshotID, Trigger: trigger, StartedAt: now(),
@@ -102,8 +90,7 @@ func (c *Core) RunBackupDrill(ctx context.Context, a Actor, ref ServiceRef) (api
 	if err := a.requirePlatform(BackupsManage, action); err != nil {
 		return apitypes.BackupCheck{}, err
 	}
-	// A platform action on an org's service, as UpdateBackupSchedule: the
-	// drill creates a service in the environment, so its lock applies.
+
 	ss, err := c.loadService(ctx, a.OrgID, ref)
 	if err != nil {
 		return apitypes.BackupCheck{}, err
@@ -145,14 +132,12 @@ func (c *Core) RunBackupDrill(ctx context.Context, a Actor, ref ServiceRef) (api
 	c.wg.Add(1)
 	c.goCaught("running a restore drill", func() {
 		defer c.wg.Done()
-		defer c.kickBackups() // a due backup of it may have waited for the drill
+		defer c.kickBackups()
 		c.runDrill(c.ctx, ss, row, snap.SizeBytes, set)
 	})
 	return toBackupCheck(row, "", ss.svc.Name), nil
 }
 
-// latestDrill is a service's latest restore drill, nil if it never had
-// one.
 func (c *Core) latestDrill(ctx context.Context, ss svcScope) (*apitypes.BackupCheck, error) {
 	r, err := c.store.GetLatestDrill(ctx, &ss.svc.ID)
 	if store.IsNotFound(err) {
@@ -164,20 +149,12 @@ func (c *Core) latestDrill(ctx context.Context, ss svcScope) (*apitypes.BackupCh
 	return ptr(toBackupCheck(r, "", ss.svc.Name)), nil
 }
 
-// shortSnapshot is a snapshot ID as restic's short one.
 func shortSnapshot(id string) string { return id[:min(8, len(id))] }
 
-// drillKey is the key of a database's restore drill alert.
 func drillKey(ss svcScope) string {
 	return "backup-drill:" + alertServiceKey(ss.svc.ID, ss.project.Name, ss.env.Name, ss.svc.Name)
 }
 
-// runDrill runs the drill recorded as row to its end and records the
-// outcome, which it returns: the row, the audit event, the ten newest
-// rows kept, and the alert (raised by a failure, resolved by a success or
-// a skip). size is the snapshot's. A daemon that is shutting down leaves
-// the row running: the next start fails it, and the next drill removes
-// the service this one left.
 func (c *Core) runDrill(ctx context.Context, ss svcScope, row store.BackupCheck, size int64, set store.BackupSetting) apitypes.BackupStatus {
 	status, detail, err := c.drill(ctx, ss, row, size, set)
 	if ctx.Err() != nil {
@@ -215,16 +192,6 @@ func (c *Core) runDrill(ctx context.Context, ss svcScope, row store.BackupCheck,
 	return apitypes.BackupStatus(fin.Status)
 }
 
-// drill does one drill's work: it restores the row's snapshot of ss into
-// <name>-drill with the ordinary restore, waits for it, queries the
-// copy, and removes the copy whatever happened. It answers succeeded with
-// what the query counted, skipped with why, or the error that failed it.
-//
-// Nothing polls and no timer runs: the restore sends its outcome when it
-// finishes (restoreBackup's done signal), after its row is written. The
-// restore held the source's claim; the drill takes it next
-// (claimServiceWait) and keeps it while it queries and removes the copy,
-// so no backup of the source starts on the same small server meanwhile.
 func (c *Core) drill(ctx context.Context, ss svcScope, row store.BackupCheck, size int64, set store.BackupSetting) (apitypes.BackupStatus, string, error) {
 	if row.Trigger == "schedule" && size > drillMaxBytes {
 		return apitypes.BackupSkipped, fmt.Sprintf("the snapshot is over 2 GB (%s), more than a scheduled drill restores on a shared server; run it by hand: dock backup drill %s",
@@ -242,7 +209,7 @@ func (c *Core) drill(ctx context.Context, ss svcScope, row store.BackupCheck, si
 		apitypes.RestoreBackupRequest{Snapshot: row.SnapshotID, As: name})
 	var restoreErr error
 	if done != nil {
-		// The restore runs, whatever rerr says: wait for how it ends.
+
 		select {
 		case restoreErr = <-done:
 		case <-ctx.Done():
@@ -254,7 +221,7 @@ func (c *Core) drill(ctx context.Context, ss svcScope, row store.BackupCheck, si
 	}
 	defer c.releaseService(ss.svc.ID)
 	if rerr != nil {
-		// It may have created the service before it failed.
+
 		return "", "", errors.Join(rerr, c.removeLeftDrill(ctx, ss, name))
 	}
 	to, err := c.loadService(ctx, ss.project.OrgID, ServiceRef{ss.project.Name, ss.env.Name, name})
@@ -277,10 +244,6 @@ func (c *Core) drill(ctx context.Context, ss svcScope, row store.BackupCheck, si
 	return apitypes.BackupSucceeded, detail, nil
 }
 
-// drillResult is what a drill found once its restore ended with
-// restoreErr: a failed restore fails the drill; one that worked has its
-// copy to queried, and the detail is what that counted and how long the
-// drill took since started.
 func (c *Core) drillResult(ctx context.Context, from, to svcScope, restoreErr error, started time.Time) (string, error) {
 	if restoreErr != nil {
 		return "", fmt.Errorf("restoring the snapshot failed: %w", restoreErr)
@@ -292,14 +255,6 @@ func (c *Core) drillResult(ctx context.Context, from, to svcScope, restoreErr er
 	return fmt.Sprintf("%s in %d s", found, int(now().Sub(started).Round(time.Second).Seconds())), nil
 }
 
-// drillQuery is a drill's sanity query against the restored copy to,
-// through the Data panel's connection to it (no other path to a
-// database): Postgres and MySQL count the user tables (MongoDB its
-// collections), and fail when
-// there are none while the live database from has some; Redis answers
-// its key count. Template databases get data access when their first
-// release goes live (afterActive); a copy that has none yet is set up
-// here, once.
 func (c *Core) drillQuery(ctx context.Context, from, to svcScope) (string, error) {
 	sys := System.InOrg(to.project.OrgID)
 	ref := ServiceRef{to.project.Name, to.env.Name, to.svc.Name}
@@ -325,8 +280,7 @@ func (c *Core) drillQuery(ctx context.Context, from, to svcScope) (string, error
 	}
 	n := userTables(s)
 	if n == 0 {
-		// Read from the panel's cached schema of the live database; one
-		// that can't be read (no data access) is not compared.
+
 		live, err := c.DataSchema(ctx, sys, ServiceRef{from.project.Name, from.env.Name, from.svc.Name}, "")
 		if err == nil && userTables(live) > 0 {
 			return "", fmt.Errorf("the restored copy has no %ss, but %s has %d: the snapshot doesn't hold its data", word, from.svc.Name, userTables(live))
@@ -335,7 +289,6 @@ func (c *Core) drillQuery(ctx context.Context, from, to svcScope) (string, error
 	return drillCount(n, word), nil
 }
 
-// userTables counts a schema's tables, without its views.
 func userTables(s apitypes.DataSchema) int64 {
 	var n int64
 	for _, t := range s.Tables {
@@ -346,7 +299,6 @@ func userTables(s apitypes.DataSchema) int64 {
 	return n
 }
 
-// drillCount is "1 table" or "1,204 tables".
 func drillCount(n int64, word string) string {
 	if n != 1 {
 		word += "s"
@@ -354,10 +306,6 @@ func drillCount(n int64, word string) string {
 	return data.Count(n) + " " + word
 }
 
-// removeLeftDrill removes the service called name beside ss when it is
-// one a drill of ss left behind (a crash, a removal that failed): the
-// restore into it is the system's. Any other service of that name is
-// someone's, and the drill fails saying so.
 func (c *Core) removeLeftDrill(ctx context.Context, ss svcScope, name string) error {
 	left, err := c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: ss.env.ID, Name: name})
 	if store.IsNotFound(err) {
@@ -376,14 +324,6 @@ func (c *Core) removeLeftDrill(ctx context.Context, ss svcScope, name string) er
 	return c.removeDrillService(ctx, svcScope{ss.envScope, left}, run.ID)
 }
 
-// removeDrillService removes a drill's service for good: it is archived
-// (routes, alerts, status and its container go, finishArchive), any
-// container still carrying its labels and its volumes are removed on its
-// server, and then every row of it is deleted (drillDeletes), so the
-// next drill can take the name and nothing of it blocks deleting the
-// project. restoreID is the restore run that filled it, which goes with
-// it. The server must be online; a failure leaves the service for the
-// next drill of the same database.
 func (c *Core) removeDrillService(ctx context.Context, ds svcScope, restoreID int64) error {
 	var done []archivedService
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
@@ -426,8 +366,7 @@ func (c *Core) removeDrillService(ctx context.Context, ds svcScope, restoreID in
 		return err
 	}
 	for _, v := range vols {
-		// A staged one may exist too: a Redis restore fills it before
-		// the first release applies it.
+
 		if err := rt.RemoveVolume(ctx, v.DockerName, want); err != nil && !errors.Is(err, node.ErrNotFound) {
 			return fmt.Errorf("remove volume %s of %s: %w", v.Name, ds, c.nodeErr(ds.env.ServerID, err))
 		}
@@ -435,19 +374,8 @@ func (c *Core) removeDrillService(ctx context.Context, ds svcScope, restoreID in
 	return c.deleteDrillRows(ctx, ds, restoreID)
 }
 
-// drillReleases selects a drill service's releases; ?1 is its ID.
 const drillReleases = `(SELECT id FROM releases WHERE service_id = +?1)`
 
-// drillDeletes deletes every row of one service, children before
-// parents, as store's projectDeletes does for a project: the tables
-// that hold a service's or a release's ID. ?1 is the service's ID. A new
-// such table gets a statement in both lists;
-// TestDrillDeletesCoverForeignKeys fails for one that is missing here.
-// The audit log and service_stats keep their rows, as for a deleted
-// project. Every statement reads through an index but two, as in
-// projectDeletes: alerts and vuln_ignores have none on the service and
-// are scanned, once per drill; retention keeps the first small and the
-// second holds a handful of rows.
 var drillDeletes = []struct{ table, where string }{
 	{"alerts", `service_id = +?1`},
 	{"vuln_ignores", `service_id = +?1`},
@@ -490,12 +418,6 @@ var drillDeletes = []struct{ table, where string }{
 	{"services", `id = +?1`},
 }
 
-// deleteDrillRows deletes a removed drill service's rows in one
-// transaction and forgets what memory holds of it (its alerts, status and
-// the Data panel's connections), as deleteProjectRows does for a project.
-// Alert writes wait meanwhile, so none lands on a row that is going. The
-// statements run unprepared, as store.DeleteProject's: a statement cache
-// entry each for a weekly delete would stay for the daemon's life.
 func (c *Core) deleteDrillRows(ctx context.Context, ds svcScope, restoreID int64) error {
 	c.alerts.writes.Lock()
 	defer c.alerts.writes.Unlock()
@@ -504,9 +426,7 @@ func (c *Core) deleteDrillRows(ctx context.Context, ds svcScope, restoreID int64
 		return fmt.Errorf("begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	// The drill's restore run goes with its service: the drill's own row
-	// says how it went, and a restore run without a target would read as
-	// one made in place.
+
 	for _, q := range []string{
 		`DELETE FROM backup_logs WHERE backup_id = +?1 AND +?2 IN (SELECT restored_to FROM backups WHERE id = +?1)`,
 		`DELETE FROM backups WHERE id = +?1 AND restored_to = +?2`,

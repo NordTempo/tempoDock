@@ -18,30 +18,22 @@ import (
 // Core's data operations resolve a ServiceRef to a datapanel.Database
 // (dataDB) and call c.panel; dataHost is what the panel calls back.
 
-// svcData is the host handle of a database service: its scope, for
-// dialing its container and auditing against its project and environment.
 type svcData struct {
 	ss svcScope
 }
 
-// dataPanel is Dock's database panel.
 type dataPanel = datapanel.Panel[*svcData]
 
-// newDataPanel builds the panel over Dock's store and node runtime.
 func newDataPanel(c *Core) *dataPanel {
 	return datapanel.New(datapanel.Options[*svcData]{
 		Host: dataHost{c}, Engines: c.data, Box: c.box, Words: DataWords, Logger: c.log,
 	})
 }
 
-// panelActor is the actor as the panel sees it.
 func panelActor(a Actor) datapanel.Actor {
 	return datapanel.Actor{Kind: a.Kind, Name: a.Name, UserID: a.UserID, TokenID: a.TokenID}
 }
 
-// dataDB loads a database service the actor can see, with its detection
-// and the actor's permission. Services that aren't databases are
-// not_found.
 func (c *Core) dataDB(ctx context.Context, a Actor, ref ServiceRef) (*datapanel.Database[*svcData], error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeRead, "using the database panel")
 	if err != nil {
@@ -61,7 +53,6 @@ func (c *Core) dataDB(ctx context.Context, a Actor, ref ServiceRef) (*datapanel.
 	}, nil
 }
 
-// dataHost implements datapanel.Host over Dock's store.
 type dataHost struct{ c *Core }
 
 var _ datapanel.Host[*svcData] = dataHost{}
@@ -205,7 +196,6 @@ func (h dataHost) DeleteSavedQuery(ctx context.Context, id, user, queryID int64)
 	return n > 0, err
 }
 
-// toChangeset decodes a stored changeset.
 func toChangeset(cs store.Changeset) (datapanel.Changeset, error) {
 	out := datapanel.Changeset{
 		ID: cs.ID, Database: cs.ServiceID, Author: cs.Author, AuthorKind: cs.AuthorKind,

@@ -21,10 +21,8 @@ import (
 // its own server, so nothing but the SQLite snapshot touches the disk.
 // The scheduler in backups_schedule.go runs it next to service backups.
 
-// controlPlaneAlertKey is the alert of a failed control plane backup.
 const controlPlaneAlertKey = "backup:control-plane"
 
-// errJobEnded closes the archive pipe once the backup job has returned.
 var errJobEnded = errors.New("the backup job ended before the archive was written")
 
 // RunControlPlaneBackup backs up the control plane now, in the
@@ -47,8 +45,6 @@ func (c *Core) RunControlPlaneBackup(ctx context.Context, a Actor) (apitypes.Con
 	return toControlPlaneRun(row), nil
 }
 
-// startControlPlaneBackup claims the control plane backup and records it
-// running. The caller must call runControlPlaneBackup with the row.
 func (c *Core) startControlPlaneBackup(ctx context.Context, a Actor, trigger string) (store.ControlPlaneBackup, error) {
 	set, err := c.backupSettings(ctx)
 	if err != nil {
@@ -85,22 +81,18 @@ func (c *Core) releaseControlPlane() {
 	c.backups.mu.Unlock()
 }
 
-// controlPlaneBusy reports whether a control plane backup is running.
 func (c *Core) controlPlaneBusy() bool {
 	c.backups.mu.Lock()
 	defer c.backups.mu.Unlock()
 	return c.backups.controlPlane || c.backups.moving()
 }
 
-// runControlPlaneBackup runs a recorded control plane backup to the end
-// and records the outcome. A failure is audited and raises an alert; the
-// next success resolves it.
 func (c *Core) runControlPlaneBackup(ctx context.Context, row store.ControlPlaneBackup) {
-	defer c.kickBackups() // a scheduled run may have waited for this one
+	defer c.kickBackups()
 	res, err := c.controlPlaneJob(ctx, row)
 	c.releaseControlPlane()
 	if ctx.Err() != nil {
-		return // shutting down: the next start marks it failed
+		return
 	}
 	fin := store.FinishControlPlaneBackupParams{Status: string(apitypes.BackupSucceeded), FinishedAt: ptr(now())}
 	if err != nil {
@@ -124,10 +116,6 @@ func (c *Core) runControlPlaneBackup(ctx context.Context, row store.ControlPlane
 	}
 }
 
-// controlPlaneJob streams the control plane's archive into a restic job
-// on the local server. If writing the archive fails, the job is stopped
-// before restic sees the end of its input, so a cut-short archive never
-// becomes a snapshot.
 func (c *Core) controlPlaneJob(ctx context.Context, row store.ControlPlaneBackup) (backup.Result, error) {
 	set, err := c.backupSettings(ctx)
 	if err != nil {
@@ -153,7 +141,7 @@ func (c *Core) controlPlaneJob(ctx context.Context, row store.ControlPlaneBackup
 				c.log.Warn("control plane backup: "+msg, "err", err)
 			},
 		})
-		_ = pw.CloseWithError(err) // nil: the job's input ends here
+		_ = pw.CloseWithError(err)
 		written <- err
 	}()
 	spec := node.JobSpec{
@@ -163,7 +151,7 @@ func (c *Core) controlPlaneJob(ctx context.Context, row store.ControlPlaneBackup
 		Script: backup.ControlPlaneScript(), Stdin: pr,
 	}
 	out, jobErr := c.runResticJob(ctx, c.localID, c.rt, repo, spec)
-	_ = pr.CloseWithError(errJobEnded) // the writer stops if the job didn't read it all
+	_ = pr.CloseWithError(errJobEnded)
 	if werr := <-written; werr != nil && !errors.Is(werr, errJobEnded) {
 		return backup.Result{}, fmt.Errorf("write the control plane archive: %w", werr)
 	}
@@ -177,9 +165,6 @@ func (c *Core) controlPlaneJob(ctx context.Context, row store.ControlPlaneBackup
 	return res, nil
 }
 
-// controlPlaneBackupDue is when the control plane's scheduled backup is
-// due: daily at the install's hour, counted from the latest scheduled
-// attempt (or the local server's creation). At or before now means now.
 func (c *Core) controlPlaneBackupDue(ctx context.Context) (time.Time, error) {
 	set, err := c.backupSettings(ctx)
 	if err != nil {
@@ -200,9 +185,6 @@ func (c *Core) controlPlaneBackupDue(ctx context.Context) (time.Time, error) {
 	return backup.NextDue(int(set.Hour), since, now(), time.Local), nil
 }
 
-// controlPlaneBackupPass runs the control plane's scheduled backup if it
-// is due, and returns when it is next due. While a manual run is going it
-// returns zero: that run's end kicks the scheduler.
 func (c *Core) controlPlaneBackupPass(ctx context.Context) (time.Time, error) {
 	at, err := c.controlPlaneBackupDue(ctx)
 	if err != nil || at.After(now()) {
@@ -219,8 +201,6 @@ func (c *Core) controlPlaneBackupPass(ctx context.Context) (time.Time, error) {
 	return c.controlPlaneBackupDue(ctx)
 }
 
-// controlPlaneBackups is the control plane's backup as backup settings
-// show it.
 func (c *Core) controlPlaneBackups(ctx context.Context) (apitypes.ControlPlaneBackup, error) {
 	var out apitypes.ControlPlaneBackup
 	row, err := c.store.GetControlPlaneBackup(ctx)
@@ -235,7 +215,7 @@ func (c *Core) controlPlaneBackups(ctx context.Context) (apitypes.ControlPlaneBa
 	if err != nil {
 		return out, err
 	}
-	at = later(at, now()).In(time.Local) // the hour's zone, as for services
+	at = later(at, now()).In(time.Local)
 	out.NextAt = &at
 	return out, nil
 }

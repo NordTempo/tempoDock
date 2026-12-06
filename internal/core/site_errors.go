@@ -18,8 +18,6 @@ import (
 // like the dashboard. Filters take the dimensions errors and page loads
 // record (analytics.ErrorDimensions).
 
-// siteRead is a site's query as the store takes it, with the dashboard's
-// bucket for the range and whether the site collects errors and vitals.
 type siteRead struct {
 	site       siteScope
 	query      analytics.Query
@@ -28,7 +26,6 @@ type siteRead struct {
 	cl         *analytics.Client
 }
 
-// readSite loads a site for an errors or vitals read and checks q.
 func (c *Core) readSite(ctx context.Context, a Actor, project, name string, q StatsQuery) (siteRead, error) {
 	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "reading a site's analytics")
 	if err != nil {
@@ -65,7 +62,6 @@ func (c *Core) readSite(ctx context.Context, a Actor, project, name string, q St
 	return r, nil
 }
 
-// errorDimensionList names the dimensions errors and vitals take.
 func errorDimensionList() string {
 	out := ""
 	for i, d := range analytics.ErrorDimensions {
@@ -77,9 +73,6 @@ func errorDimensionList() string {
 	return out
 }
 
-// storeStatus sorts a store call's error: a store that can't be reached
-// or is busy is an answer saying so (online false, msg), a bad query is
-// invalid, and the rest are errors.
 func storeStatus(err error) (online bool, msg string, _ error) {
 	var se *analytics.StoreError
 	switch {
@@ -95,7 +88,6 @@ func storeStatus(err error) (online bool, msg string, _ error) {
 	return false, "", err
 }
 
-// analyticsOff is the store error while analytics hasn't started.
 const analyticsOff = "analytics is off; it starts when a hostname collects"
 
 // SiteErrors returns a site's error groups in a range, the most frequent
@@ -117,8 +109,7 @@ func (c *Core) SiteErrors(ctx context.Context, a Actor, project, name string, q 
 	}
 	prev := r.query
 	prev.From, prev.To = r.query.From-(r.query.To-r.query.From), r.query.From
-	// The store answers one at a time; asking together saves round trips
-	// to an analytics server elsewhere.
+
 	var res, before analytics.ErrorsResult
 	var now, then analytics.Overview
 	g, gctx := errgroup.WithContext(ctx)
@@ -130,8 +121,7 @@ func (c *Core) SiteErrors(ctx context.Context, a Actor, project, name string, q 
 		before, err = r.cl.Errors(gctx, analytics.ErrorsQuery{Query: prev, Limit: 1})
 		return err
 	})
-	// The share of sessions with an error is of all sessions, unfiltered
-	// by what errors record but not events (a browser, a page).
+
 	goGroup(g, c.log, "reading a site's errors", func() (err error) { now, err = r.cl.Overview(gctx, r.query); return err })
 	goGroup(g, c.log, "reading a site's errors", func() (err error) { then, err = r.cl.Overview(gctx, prev); return err })
 	if out.StoreOnline, out.StoreError, err = storeStatus(g.Wait()); err != nil || !out.StoreOnline {
@@ -153,8 +143,6 @@ func (c *Core) SiteErrors(ctx context.Context, a Actor, project, name string, q 
 	return out, nil
 }
 
-// toErrorSummary converts the store's totals, with the share of the
-// overview's sessions that met an error.
 func toErrorSummary(s analytics.ErrorSummary, o analytics.Overview) apitypes.ErrorSummary {
 	out := apitypes.ErrorSummary{Errors: s.Errors, Sessions: s.Sessions, Visitors: s.Visitors, Groups: s.Groups, NewGroups: s.NewGroups}
 	if o.Sessions > 0 {
@@ -163,7 +151,6 @@ func toErrorSummary(s analytics.ErrorSummary, o analytics.Overview) apitypes.Err
 	return out
 }
 
-// toErrorGroup converts the store's group.
 func toErrorGroup(g analytics.ErrorGroup, labels map[int64]string) apitypes.ErrorGroup {
 	out := apitypes.ErrorGroup{Group: g.Group, Type: g.Type, Message: g.Message, Frame: g.Frame, Count: g.Count, Sessions: g.Sessions,
 		Visitors: g.Visitors, FirstSeen: time.UnixMilli(g.FirstSeen).UTC(), LastSeen: time.UnixMilli(g.LastSeen).UTC(),
@@ -174,7 +161,6 @@ func toErrorGroup(g analytics.ErrorGroup, labels map[int64]string) apitypes.Erro
 	return out
 }
 
-// releaseLabels names releases "web r41", by ID; unknown IDs are left out.
 func (c *Core) releaseLabels(ctx context.Context, ids []int64) map[int64]string {
 	out := map[int64]string{}
 	ids = slices.DeleteFunc(slices.Clone(ids), func(id int64) bool { return id == 0 })
@@ -303,7 +289,6 @@ func (c *Core) SiteVitals(ctx context.Context, a Actor, project, name string, v 
 	return out, nil
 }
 
-// toVitalsRow converts the store's row.
 func toVitalsRow(v analytics.VitalsRow) apitypes.VitalsRow {
 	return apitypes.VitalsRow{Value: v.Value, Loads: v.Loads, LCP: apitypes.VitalStat(v.LCP), INP: apitypes.VitalStat(v.INP),
 		CLS: apitypes.VitalStat(v.CLS), FCP: apitypes.VitalStat(v.FCP), TTFB: apitypes.VitalStat(v.TTFB)}

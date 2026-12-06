@@ -21,7 +21,6 @@ import (
 // as a new release copying its active one. The run is resumable: a
 // service that runs already is left alone.
 
-// recoveryRun is the recovery in flight and its report.
 type recoveryRun struct {
 	mu     sync.Mutex
 	report apitypes.RecoveryReport
@@ -66,8 +65,7 @@ func (c *Core) StartRecovery(ctx context.Context, a Actor) error {
 	c.goCounted("recovering the control plane's services", func() {
 		ctx := c.ctx
 		counts := map[apitypes.RecoveryOutcome]int{}
-		// A run that ends early (a panic) must not read as running for
-		// good: that would refuse the next one.
+
 		defer func() {
 			c.recoveryRun.mu.Lock()
 			if c.recoveryRun.report.Running {
@@ -123,8 +121,6 @@ func (c *Core) RecoveryReport(_ context.Context, a Actor) (apitypes.RecoveryRepo
 	return out, nil
 }
 
-// recoveryServices lists what a recovery handles: the services of the
-// local server with an active release, in the order they come back.
 func (c *Core) recoveryServices(ctx context.Context) ([]svcScope, error) {
 	actives, err := c.store.ListActiveReleases(ctx)
 	if err != nil {
@@ -163,12 +159,8 @@ func (c *Core) recoveryServices(ctx context.Context) ([]svcScope, error) {
 	return out, nil
 }
 
-// recoverService brings one service back: its data from planned's backup
-// in repository if it has one (planned is nil for a service without
-// volumes), then a release copying its active one. It waits for the
-// release, so the next service starts against a running database.
 func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org string, planned *apitypes.RecoveryService, repository string) apitypes.RecoveryResult {
-	// What it does to a service is audited in the service's organization.
+
 	a = a.InOrg(ss.project.OrgID)
 	res := apitypes.RecoveryResult{Org: org, Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name}
 	fail := func(format string, args ...any) apitypes.RecoveryResult {
@@ -203,7 +195,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 	}
 	restores := planned != nil && planned.State == apitypes.RecoveryRestore
 	t, isTemplate := templateOf(ss.svc)
-	// What a stateful service without a backup comes back as.
+
 	res.Outcome = apitypes.RecoveryStarted
 	if planned != nil {
 		res.Outcome = apitypes.RecoveryEmpty
@@ -227,8 +219,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 			return fail("record the restore: %v", err)
 		}
 		r = &restore{c: c, from: ss, to: ss, t: t, snapshot: planned.Snapshot, row: row}
-		// Volumes that are filled before the service starts: a plain
-		// service's, and Redis's.
+
 		if !isTemplate || t.backup == apitypes.BackupRedis {
 			if err := c.lockForRestore(ctx, ss, volumeRestore{what: "the recovery", watch: "`sudo dock admin recover --report`"}); err != nil {
 				c.finishRecoveryRestore(ctx, r, err)
@@ -247,9 +238,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 		}
 	}
 	if isTemplate {
-		// A database with point-in-time restore comes back as a new
-		// history (a dump into a new cluster): its WAL goes to a new
-		// generation, never next to the lost one's files of the same names.
+
 		c.pitrNewGeneration(ctx, ss)
 	}
 	done := make(chan bool, 1)
@@ -269,7 +258,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 	}
 	if !ok {
 		if queued := c.rebuildLost(ctx, ss, active, rel); queued != "" {
-			// Its volumes, if it has any, were filled before the start.
+
 			if r != nil {
 				c.finishRecoveryRestore(ctx, r, nil)
 			}
@@ -285,7 +274,7 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 	if r == nil {
 		return res
 	}
-	// A database that loads a dump does it now, running and alone.
+
 	if isTemplate && t.backup != apitypes.BackupRedis {
 		if err = r.load(ctx); err != nil {
 			c.finishRecoveryRestore(ctx, r, err)
@@ -297,11 +286,6 @@ func (c *Core) recoverService(ctx context.Context, a Actor, ss svcScope, org str
 	return res
 }
 
-// rebuildLost queues a build of active's commit from ss's GitHub source,
-// after release rel, its copy, failed to start: on a server that replaced
-// a lost one that is most often an image that was only in the lost
-// server's registry. It returns what the report says, or "" when the
-// service has no GitHub source or the commit couldn't be queued.
 func (c *Core) rebuildLost(ctx context.Context, ss svcScope, active, rel store.Release) string {
 	conn, err := c.store.GetGitConnectionByService(ctx, ss.svc.ID)
 	if err != nil {
@@ -317,13 +301,11 @@ func (c *Core) rebuildLost(ctx context.Context, ss svcScope, active, rel store.R
 		rel.Number, shortSHA(got.Commit.SHA), conn.Repo)
 }
 
-// finishRecoveryRestore records the outcome of a recovery's restore of
-// one service, with its job's log, and ends its claim.
 func (c *Core) finishRecoveryRestore(ctx context.Context, r *restore, err error) {
 	c.releaseService(r.from.svc.ID)
 	c.panel.Forget(r.from.svc.ID)
 	if ctx.Err() != nil {
-		return // shutting down: the next start marks it failed
+		return
 	}
 	c.keepBackupLog(ctx, r.from.svc.ID, r.row.ID, r.log)
 	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: r.snapshot, FinishedAt: ptr(now()), ID: r.row.ID}
@@ -338,5 +320,4 @@ func (c *Core) finishRecoveryRestore(ctx context.Context, r *restore, err error)
 	}
 }
 
-// short is a snapshot ID as lists show it.
 func short(snapshot string) string { return snapshot[:min(8, len(snapshot))] }

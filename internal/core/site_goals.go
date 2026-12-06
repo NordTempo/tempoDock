@@ -14,10 +14,8 @@ import (
 // site; the analytics store counts them over a range's events, with the
 // dashboard's filters. Reading takes project read, changing them deploy.
 
-// maxFunnels caps a site's funnels.
 const maxFunnels = 20
 
-// checkGoalStep refuses a step the store can't match.
 func checkGoalStep(s apitypes.GoalStep) error {
 	switch s.Kind {
 	case string(analytics.GoalPage):
@@ -34,7 +32,6 @@ func checkGoalStep(s apitypes.GoalStep) error {
 	return nil
 }
 
-// checkGoalName refuses a name that can't name a goal or funnel.
 func checkGoalName(name string) error {
 	if name == "" || len(name) > 60 || strings.TrimSpace(name) != name {
 		return invalid("a goal or funnel's name is 1 to 60 characters, without spaces around it")
@@ -91,7 +88,6 @@ func (c *Core) SiteGoals(ctx context.Context, a Actor, project, name string, q S
 	return out, nil
 }
 
-// statsQuery checks a dashboard query's filters and range for a site.
 func (c *Core) statsQuery(ctx context.Context, s siteScope, q StatsQuery) (analytics.Query, error) {
 	if err := checkFilters(q.Filters); err != nil {
 		return analytics.Query{}, err
@@ -178,7 +174,6 @@ func (c *Core) SiteFunnels(ctx context.Context, a Actor, project, name string) (
 	return out, nil
 }
 
-// toFunnel converts a funnel's row.
 func toFunnel(r store.SiteFunnel) apitypes.Funnel {
 	f := apitypes.Funnel{Name: r.Name}
 	_ = json.Unmarshal([]byte(r.Steps), &f.Steps)

@@ -37,48 +37,37 @@ import (
 // deletes those.
 
 const (
-	// cfCheckTimeout bounds checking a token when a connection is saved.
 	cfCheckTimeout = 60 * time.Second
-	// cfCheckParallel is how many zones are checked at a time then.
+
 	cfCheckParallel = 8
 )
 
-// cfState is the Cloudflare integration's state in memory.
 type cfState struct {
-	// api is Options.CloudflareAPI.
 	api string
-	// kick wakes the worker.
+
 	kick chan struct{}
 
 	mu sync.Mutex
-	// zones are every connection's zones in pickZone's order. Bounded by
-	// the zones the tokens reach.
+
 	zones []cfZone
-	// conns are the connections' names, by ID.
+
 	conns map[int64]string
-	// tunnels are the hostnames of the tunnels Dock runs, by server ID,
-	// for ingressOf. Bounded by servers.
+
 	tunnels map[int64]string
-	// pauseUntil holds the worker back after Cloudflare rate limited it.
+
 	pauseUntil time.Time
 
-	// redirectsMu is held by a redirect's step and by a connection's
-	// forced removal, so the one never makes a rule the other deletes.
 	redirectsMu sync.Mutex
 }
 
-// cfZone is a managed zone with whose connection it is in.
 type cfZone struct {
 	store.CloudflareZone
-	// org is the org whose connection it is in; 0 for the platform's.
+
 	org int64
-	// shared: a platform zone every org's domains may use.
+
 	shared bool
 }
 
-// usableBy reports whether org's domains may use the zone: the org's
-// own, or the platform's shared ones. Org 0 is the platform's own names
-// (under a server's base domain), which may use every platform zone.
 func (z cfZone) usableBy(org int64) bool {
 	if z.org == 0 {
 		return org == 0 || z.shared
@@ -90,7 +79,6 @@ func newCFState(api string) cfState {
 	return cfState{api: api, kick: make(chan struct{}, 1), tunnels: map[int64]string{}}
 }
 
-// kickCloudflare wakes the Cloudflare worker.
 func (c *Core) kickCloudflare() {
 	select {
 	case c.cf.kick <- struct{}{}:
@@ -98,7 +86,6 @@ func (c *Core) kickCloudflare() {
 	}
 }
 
-// loadCloudflare reads the zones and the ready tunnels into memory.
 func (c *Core) loadCloudflare(ctx context.Context) error {
 	if err := c.loadCloudflareZones(ctx); err != nil {
 		return err
@@ -118,7 +105,6 @@ func (c *Core) loadCloudflare(ctx context.Context) error {
 	return nil
 }
 
-// loadCloudflareZones reads the zones and connection names into memory.
 func (c *Core) loadCloudflareZones(ctx context.Context) error {
 	rows, err := c.store.ListCloudflareZones(ctx)
 	if err != nil {
@@ -141,10 +127,6 @@ func (c *Core) loadCloudflareZones(ctx context.Context) error {
 	return nil
 }
 
-// toZones are the zones ListCloudflareZones lists (by name, then
-// connection) in pickZone's order: longest name first, so the first that
-// matches a hostname is its zone, and of a zone on several connections
-// the oldest connection's first.
 func toZones(rows []store.ListCloudflareZonesRow) []cfZone {
 	zones := make([]cfZone, len(rows))
 	for i, r := range rows {
@@ -154,11 +136,6 @@ func toZones(rows []store.ListCloudflareZonesRow) []cfZone {
 	return zones
 }
 
-// pickZone is the zone, of those that match, org's domains use: the
-// org's own first, then a shared platform one, never another org's (org
-// 0, the platform's own names, uses any platform zone). zones are in
-// toZones' order, so the closest match of the owner wins and a zone on
-// several of one owner's connections is the oldest connection's.
 func pickZone(zones []cfZone, org int64, match func(cfZone) bool) (cfZone, bool) {
 	var platform *cfZone
 	for i, z := range zones {
@@ -178,20 +155,16 @@ func pickZone(zones []cfZone, org int64, match func(cfZone) bool) (cfZone, bool)
 	return *platform, true
 }
 
-// inZone reports whether hostname is zone or under it.
 func inZone(hostname, zone string) bool {
 	return hostname == zone || strings.HasSuffix(hostname, "."+zone)
 }
 
-// connectionName names a connection, from memory.
 func (c *Core) connectionName(id int64) string {
 	c.cf.mu.Lock()
 	defer c.cf.mu.Unlock()
 	return c.cf.conns[id]
 }
 
-// zoneFor returns the managed zone hostname is in that org's domains may
-// use (pickZone). Org 0 asks for the platform's own names (usableBy).
 func (c *Core) zoneFor(org int64, hostname string) (store.CloudflareZone, bool) {
 	c.cf.mu.Lock()
 	defer c.cf.mu.Unlock()
@@ -199,16 +172,12 @@ func (c *Core) zoneFor(org int64, hostname string) (store.CloudflareZone, bool) 
 	return z.CloudflareZone, ok
 }
 
-// holdsZone reports whether a connection has the zone with Cloudflare ID
-// zoneID, from memory: the worker works on a record only with a
-// connection that does.
 func (c *Core) holdsZone(connID int64, zoneID string) bool {
 	c.cf.mu.Lock()
 	defer c.cf.mu.Unlock()
 	return slices.ContainsFunc(c.cf.zones, func(z cfZone) bool { return z.ConnectionID == connID && z.ZoneID == zoneID })
 }
 
-// zoneName returns the name of the managed zone with Cloudflare ID id.
 func (c *Core) zoneName(id string) string {
 	c.cf.mu.Lock()
 	defer c.cf.mu.Unlock()
@@ -220,16 +189,12 @@ func (c *Core) zoneName(id string) string {
 	return ""
 }
 
-// managedTunnel returns the hostname of the tunnel Dock runs for a
-// server, "" for none.
 func (c *Core) managedTunnel(serverID int64) string {
 	c.cf.mu.Lock()
 	defer c.cf.mu.Unlock()
 	return c.cf.tunnels[serverID]
 }
 
-// setManagedTunnel records (or with "" forgets) the hostname of the
-// tunnel Dock runs for a server.
 func (c *Core) setManagedTunnel(serverID int64, hostname string) {
 	c.cf.mu.Lock()
 	defer c.cf.mu.Unlock()
@@ -240,12 +205,8 @@ func (c *Core) setManagedTunnel(serverID int64, hostname string) {
 	c.cf.tunnels[serverID] = hostname
 }
 
-// recordComment marks the records this control plane made.
 func (c *Core) recordComment() string { return "dock:" + c.install }
 
-// cloudflareAAD binds a connection's sealed token to its row: a platform
-// connection's to its name (the AAD it had before orgs), an org's to
-// "<org>/<name>".
 func cloudflareAAD(org *int64, name string) secrets.AAD {
 	if org == nil {
 		return sealedCloudflareToken.AAD(name)
@@ -253,7 +214,6 @@ func cloudflareAAD(org *int64, name string) secrets.AAD {
 	return sealedCloudflareToken.AAD(strconv.FormatInt(*org, 10) + "/" + name)
 }
 
-// cfClient is a Cloudflare client with a connection's token.
 func (c *Core) cfClient(conn store.CloudflareConnection) (*cloudflare.Client, error) {
 	token, err := c.box.Open(conn.Token, cloudflareAAD(conn.OrgID, conn.Name))
 	if err != nil {
@@ -262,9 +222,6 @@ func (c *Core) cfClient(conn store.CloudflareConnection) (*cloudflare.Client, er
 	return &cloudflare.Client{API: c.cf.api, Token: string(token)}, nil
 }
 
-// connectionsIn is whose Cloudflare connections an operation acts on:
-// with platform the platform's (0), for operators, else the actor's
-// org's, for its unlimited admins.
 func connectionsIn(a Actor, platform bool, action string) (int64, error) {
 	if platform {
 		return 0, a.requirePlatform(viewing(action, PlatformSettings), action)
@@ -272,8 +229,6 @@ func connectionsIn(a Actor, platform bool, action string) (int64, error) {
 	return a.OrgID, a.requireUnlimited(apitypes.ScopeAdmin, action)
 }
 
-// cfAudit is who a connection change is audited as: the actor in its
-// org's log, or for a platform connection in the platform's.
 func cfAudit(a Actor, org int64) Actor {
 	if org == 0 {
 		return a.platform()
@@ -281,8 +236,6 @@ func cfAudit(a Actor, org int64) Actor {
 	return a
 }
 
-// cfFlag is what picks a connection's owner on the command line:
-// --platform for the platform's.
 func cfFlag(org *int64) string {
 	if org == nil {
 		return " --platform"
@@ -306,7 +259,7 @@ func (c *Core) ListCloudflare(ctx context.Context, a Actor, platform bool) ([]ap
 		return nil, err
 	}
 	var tunnels []store.ListCloudflareTunnelsRow
-	if org == 0 { // only the platform's connections run tunnels
+	if org == 0 {
 		if tunnels, err = c.store.ListCloudflareTunnels(ctx); err != nil {
 			return nil, err
 		}
@@ -318,8 +271,6 @@ func (c *Core) ListCloudflare(ctx context.Context, a Actor, platform bool) ([]ap
 	return out, nil
 }
 
-// cloudflareView returns one of org's connections as ListCloudflare
-// shows it.
 func (c *Core) cloudflareView(ctx context.Context, org int64, name string) (apitypes.Cloudflare, error) {
 	all, err := c.ListCloudflare(ctx, System.InOrg(org), org == 0)
 	if err != nil {
@@ -375,7 +326,7 @@ func (c *Core) AddCloudflare(ctx context.Context, a Actor, platform bool, req ap
 		if _, _, err := saveZones(ctx, q, row, zones); err != nil {
 			return err
 		}
-		_, err = c.rehomeRecords(ctx, q, 0) // domains failed for want of their zone may use it now
+		_, err = c.rehomeRecords(ctx, q, 0)
 		return err
 	})
 	if err != nil {
@@ -390,9 +341,6 @@ func (c *Core) AddCloudflare(ctx context.Context, a Actor, platform bool, req ap
 	return c.cloudflareView(ctx, org, req.Name)
 }
 
-// zonesFor are the zones of a token a connection of org's may manage: an
-// org's own only those Cloudflare serves (active), since a zone added to
-// an account but not delegated to it proves nothing about the name.
 func zonesFor(org int64, zones []cloudflare.Zone) []cloudflare.Zone {
 	if org == 0 {
 		return zones
@@ -451,7 +399,7 @@ func (c *Core) UpdateCloudflare(ctx context.Context, a Actor, platform bool, nam
 			}); err != nil {
 				return err
 			}
-			_, err := c.rehomeRecords(ctx, q, 0) // domains failed for want of a zone may use its now
+			_, err := c.rehomeRecords(ctx, q, 0)
 			return err
 		})
 		if err != nil {
@@ -497,19 +445,13 @@ func (c *Core) RefreshCloudflare(ctx context.Context, a Actor, platform bool, na
 	return out, err
 }
 
-// zoneChange is what a new token or a refresh changed in a connection's
-// zones, and the domains that failed for it.
 type zoneChange struct {
 	zones          int
 	added, dropped []string
-	// failed are the hostnames that were routed with the connection in
-	// a zone it dropped, and that no other connection their org may use
-	// holds (rehomeRecords).
+
 	failed []string
 }
 
-// summary describes the change for the audit log: ": 3 zones, added a,
-// dropped b".
 func (ch zoneChange) summary() string {
 	s := fmt.Sprintf(": %d zones", ch.zones)
 	if len(ch.added) > 0 {
@@ -524,7 +466,6 @@ func (ch zoneChange) summary() string {
 	return s
 }
 
-// into puts the change in the connection the API returns; nil leaves it.
 func (ch *zoneChange) into(cf *apitypes.Cloudflare) {
 	if ch == nil {
 		return
@@ -532,10 +473,6 @@ func (ch *zoneChange) into(cf *apitypes.Cloudflare) {
 	cf.ZonesAdded, cf.ZonesDropped, cf.DomainsFailed = ch.added, ch.dropped, ch.failed
 }
 
-// recheckCloudflare checks token, then saves it and the zones it reaches
-// for connection row, which works again, and has its failed domains
-// tried again. Domains in zones it no longer reaches move to another
-// connection (rehomeRecords).
 func (c *Core) recheckCloudflare(ctx context.Context, a Actor, row store.CloudflareConnection, token, accountID string) (zoneChange, error) {
 	account, zones, err := c.checkCloudflare(ctx, token, accountID)
 	if err != nil {
@@ -564,7 +501,7 @@ func (c *Core) recheckCloudflare(ctx context.Context, a Actor, row store.Cloudfl
 		if ch.added, ch.dropped, err = saveZones(ctx, q, row, zones); err != nil {
 			return err
 		}
-		// Redirects are the connection's own: they don't move with a zone.
+
 		if stranded, err = q.FailStrandedCloudflareRedirects(ctx, store.FailStrandedCloudflareRedirectsParams{
 			Reason: strandedRedirectReason(row.Name), UpdatedAt: t, Connection: row.ID,
 		}); err != nil {
@@ -621,7 +558,7 @@ func (c *Core) RemoveCloudflare(ctx context.Context, a Actor, platform bool, nam
 			return err
 		}
 		if left, err = c.dropRedirects(ctx, row, redirects); err != nil {
-			c.kickCloudflare() // the redirects are being removed
+			c.kickCloudflare()
 			return err
 		}
 	}
@@ -650,8 +587,6 @@ func (c *Core) RemoveCloudflare(ctx context.Context, a Actor, platform bool, nam
 	return nil
 }
 
-// cloudflareChanged reloads the zones after a connection changed, and
-// wakes the worker for what waited on the connection.
 func (c *Core) cloudflareChanged(ctx context.Context) {
 	if err := c.loadCloudflareZones(ctx); err != nil {
 		c.log.Error("load Cloudflare zones", "err", err)
@@ -660,8 +595,6 @@ func (c *Core) cloudflareChanged(ctx context.Context) {
 	c.kickCloudflare()
 }
 
-// cloudflareConnection loads one of org's connections (0: the
-// platform's) by name.
 func (c *Core) cloudflareConnection(ctx context.Context, org int64, name string) (store.CloudflareConnection, error) {
 	row, err := c.store.GetCloudflareConnection(ctx, store.GetCloudflareConnectionParams{Org: org, Name: name})
 	if store.IsNotFound(err) {
@@ -670,7 +603,6 @@ func (c *Core) cloudflareConnection(ctx context.Context, org int64, name string)
 	return row, err
 }
 
-// cfOwner is the org a connection is in, 0 for the platform's.
 func cfOwner(row store.CloudflareConnection) int64 {
 	if row.OrgID == nil {
 		return 0
@@ -678,9 +610,6 @@ func cfOwner(row store.CloudflareConnection) int64 {
 	return *row.OrgID
 }
 
-// pickCloudflare is the platform connection named name, or the only one
-// when name is empty, for a server's tunnel: those are the platform's,
-// never an org's. It must work.
 func (c *Core) pickCloudflare(ctx context.Context, name string) (store.CloudflareConnection, error) {
 	if name != "" {
 		row, err := c.cloudflareConnection(ctx, 0, name)
@@ -706,9 +635,6 @@ func (c *Core) pickCloudflare(ctx context.Context, name string) (store.Cloudflar
 	return store.CloudflareConnection{}, invalid("the platform has several Cloudflare connections (%s); name one with --cloudflare", strings.Join(names, ", "))
 }
 
-// saveZones replaces a connection's zones and returns the names added
-// and dropped. Other connections, the platform's or any org's, may hold
-// the same zones.
 func saveZones(ctx context.Context, q *store.Queries, conn store.CloudflareConnection, zones []cloudflare.Zone) (added, dropped []string, err error) {
 	held, err := q.ListCloudflareZones(ctx)
 	if err != nil {
@@ -741,13 +667,6 @@ func saveZones(ctx context.Context, q *store.Queries, conn store.CloudflareConne
 	return added, dropped, nil
 }
 
-// rehomeRecords moves the records whose connection no longer holds their
-// zone, in q's transaction, after a connection's zones changed: each goes
-// to another connection that holds the same zone and that its domain's
-// org may use (pickZone; under a server's base domain, the platform's),
-// to be routed with that one. A record no connection may take fails,
-// saying what to do. It returns the hostnames that failed now and were
-// routed with connection from (0: any).
 func (c *Core) rehomeRecords(ctx context.Context, q *store.Queries, from int64) ([]string, error) {
 	stranded, err := q.ListStrandedCloudflareRecords(ctx)
 	if err != nil || len(stranded) == 0 {
@@ -781,7 +700,7 @@ func (c *Core) rehomeRecords(ctx context.Context, q *store.Queries, from int64) 
 		}
 		reason := strandedReason(c.connectionName(r.ConnectionID), r.Hostname)
 		if r.Status == "error" && r.Reason == reason {
-			continue // failed for this already
+			continue
 		}
 		if err := q.FailCloudflareRecord(ctx, store.FailCloudflareRecordParams{Reason: reason, UpdatedAt: t, ID: r.ID}); err != nil {
 			return nil, err
@@ -793,19 +712,11 @@ func (c *Core) rehomeRecords(ctx context.Context, q *store.Queries, from int64) 
 	return failed, nil
 }
 
-// strandedReason is why a record whose connection lost its zone, and no
-// other connection may take, fails.
 func strandedReason(conn, host string) string {
 	return fmt.Sprintf("Cloudflare connection %s no longer reaches the zone of %s, and no other connection this domain may use has it; "+
 		"give a connection's token that zone in Cloudflare, then refresh the connection (`dock cloudflare refresh <name>`)", conn, host)
 }
 
-// checkCloudflare checks a token the way Cloudflare lets it be checked:
-// it is active, reaches the account and its tunnels, and lists zones.
-// Cloudflare doesn't tell a token its own permissions, so edit
-// permissions show on first use. Zones whose DNS records the token can't
-// read are left out. accountID picks the account; it may be left out
-// when the token reaches one.
 func (c *Core) checkCloudflare(ctx context.Context, token, accountID string) (cloudflare.Account, []cloudflare.Zone, error) {
 	if token == "" {
 		return cloudflare.Account{}, nil, invalid("the Cloudflare API token is empty")
@@ -819,7 +730,7 @@ func (c *Core) checkCloudflare(ctx context.Context, token, accountID string) (cl
 	case err != nil && accountID == "":
 		return account, nil, cfCheckErr(err, "list the token's accounts")
 	case err != nil:
-		account.ID = accountID // an account-owned token may not list accounts
+		account.ID = accountID
 	case accountID != "":
 		i := slices.IndexFunc(accounts, func(a cloudflare.Account) bool { return a.ID == accountID })
 		if i < 0 {
@@ -847,7 +758,7 @@ func (c *Core) checkCloudflare(ctx context.Context, token, accountID string) (cl
 	if err != nil {
 		return account, nil, cfCheckErr(err, "list zones; give the token Zone › Zone › Read on the zones Dock may manage")
 	}
-	// One read per zone, a few at a time: an account may have hundreds.
+
 	readable := make([]bool, len(zones))
 	errs := make([]error, len(zones))
 	sem := make(chan struct{}, cfCheckParallel)
@@ -858,7 +769,7 @@ func (c *Core) checkCloudflare(ctx context.Context, token, accountID string) (cl
 			defer func() { <-sem }()
 			err := cl.CheckDNS(ctx, z.ID)
 			if e, ok := cloudflare.AsError(err); ok && e.Denied() {
-				return nil // no DNS permission there: not managed
+				return nil
 			}
 			readable[i] = err == nil
 			return err
@@ -877,8 +788,6 @@ func (c *Core) checkCloudflare(ctx context.Context, token, accountID string) (cl
 	return account, usable, nil
 }
 
-// cfCheckErr explains why checking a token failed; what is what Dock
-// tried, with a hint where it helps.
 func cfCheckErr(err error, what string) error {
 	e, ok := cloudflare.AsError(err)
 	switch {
@@ -892,7 +801,6 @@ func cfCheckErr(err error, what string) error {
 	return invalid("could not %s: %v", what, e)
 }
 
-// toCloudflare is a connection as the API shows it.
 func toCloudflare(r store.CloudflareConnection, zones []store.ListCloudflareZonesRow, tunnels []store.ListCloudflareTunnelsRow) apitypes.Cloudflare {
 	out := apitypes.Cloudflare{
 		Name: r.Name, Shared: r.Shared, AccountID: r.AccountID, AccountName: r.AccountName, Status: apitypes.CloudflareStatus(r.Status),

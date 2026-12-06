@@ -25,7 +25,7 @@ func rerootTar(tr *tar.Reader, w io.Writer, dir string) error {
 			return fmt.Errorf("read GitHub tarball: %w", err)
 		}
 		if h.Typeflag == tar.TypeXGlobalHeader {
-			continue // GitHub's comment with the commit SHA
+			continue
 		}
 		first, rest, _ := strings.Cut(h.Name, "/")
 		if top == "" {
@@ -38,14 +38,14 @@ func rerootTar(tr *tar.Reader, w io.Writer, dir string) error {
 			continue
 		}
 		if h.Typeflag == tar.TypeLink {
-			// Hard link targets are archive paths too.
+
 			_, target, _ := strings.Cut(h.Linkname, "/")
 			if h.Linkname, ok = within(target, dir); !ok || h.Linkname == "" {
 				continue
 			}
 		}
 		h.Name = name
-		h.Format = tar.FormatUnknown // let the writer pick a format for the new name
+		h.Format = tar.FormatUnknown
 		if err := tw.WriteHeader(h); err != nil {
 			return err
 		}

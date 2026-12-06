@@ -29,24 +29,18 @@ import (
 
 const vulnAlertKey = "vulns:"
 
-// vulnCheck says what a live release's vulnerabilities are new against.
 type vulnCheck int
 
 const (
-	// vulnRecheck: nothing is new; drop what no longer applies.
 	vulnRecheck vulnCheck = iota
-	// vulnRematched: the image was matched again; fresh are new.
+
 	vulnRematched
-	// vulnNewImage: the image is new to the release's service; new
-	// against the service's previous scanned image.
+
 	vulnNewImage
 )
 
-// findingKey names a finding across matches and images: its ID and
-// package.
 type findingKey struct{ id, pkg string }
 
-// vulnLevel is the least severity that alerts for setting, 0 for off.
 func vulnLevel(setting string) node.Severity {
 	switch apitypes.VulnAlerts(setting) {
 	case apitypes.VulnAlertsOff:
@@ -57,9 +51,6 @@ func vulnLevel(setting string) node.Severity {
 	return node.SeverityCritical
 }
 
-// vulnAlerts brings the vulnerability alerts of the scan's live releases
-// up to date (only the service's, when only is set). fresh are the
-// findings a rematch found that the previous match didn't.
 func (c *Core) vulnAlerts(ctx context.Context, scan store.ImageScan, check vulnCheck, fresh map[findingKey]bool, only int64) {
 	ctx = context.WithoutCancel(ctx)
 	rows, err := c.store.ListImageScanLiveUses(ctx, &scan.ID)
@@ -76,17 +67,11 @@ func (c *Core) vulnAlerts(ctx context.Context, scan store.ImageScan, check vulnC
 	c.alertUses(ctx, uses, check, fresh)
 }
 
-// liveUse is a live release of a scanned image, what a service's
-// vulnerability alert is about.
 type liveUse struct {
 	store.ListImageScanLiveUsesRow
 	scan int64
 }
 
-// alertUses brings the vulnerability alerts of live releases up to date:
-// a fixed number of queries for any number of them (each org's setting
-// and ignores once, every scan's findings in one read), except a new
-// image's comparison with the image before it (vulnNewImage).
 func (c *Core) alertUses(ctx context.Context, uses []liveUse, check vulnCheck, fresh map[findingKey]bool) {
 	settings := map[int64]node.Severity{}
 	ignores := map[int64]ignoreSet{}
@@ -107,7 +92,7 @@ func (c *Core) alertUses(ctx context.Context, uses []liveUse, check vulnCheck, f
 			continue
 		}
 		if found == nil {
-			// Critical and high once, for every org's setting.
+
 			var ids []int64
 			for _, u := range uses {
 				if !slices.Contains(ids, u.scan) {
@@ -156,9 +141,6 @@ func (c *Core) alertUses(ctx context.Context, uses []liveUse, check vulnCheck, f
 	}
 }
 
-// previousFindings are the critical and high findings of the service's
-// scanned image before release number, nil when it had none scanned
-// (its first: nothing is new).
 func (c *Core) previousFindings(ctx context.Context, serviceID, number int64) (map[findingKey]bool, error) {
 	prev, err := c.store.PreviousServiceScan(ctx, store.PreviousServiceScanParams{ServiceID: serviceID, Number: number})
 	if store.IsNotFound(err) || err == nil && prev == nil {
@@ -178,9 +160,6 @@ func (c *Core) previousFindings(ctx context.Context, serviceID, number int64) (m
 	return out, nil
 }
 
-// raiseVulnAlert opens, updates or resolves a service's vulnerability
-// alert: what it already names and the live image still has, plus what
-// isNew says is new (nil: nothing is).
 func (c *Core) raiseVulnAlert(ctx context.Context, key string, scan int64, u store.ListImageScanLiveUsesRow, current []store.ListScanFindingsAtLeastRow, isNew func(store.ListScanFindingsAtLeastRow) bool) {
 	c.alerts.mu.Lock()
 	open, isOpen := c.alerts.open[key]
@@ -210,8 +189,7 @@ func (c *Core) raiseVulnAlert(ctx context.Context, key string, scan int64, u sto
 	}
 	switch {
 	case len(keep) == 0:
-		// Only the alert read above: one opened since then (another
-		// scan's evaluation, a recheck) is not this one's to close.
+
 		if isOpen {
 			c.resolveAlertID(ctx, key, open.ID, time.Now(), resolveNow)
 		}
@@ -222,10 +200,6 @@ func (c *Core) raiseVulnAlert(ctx context.Context, key string, scan int64, u sto
 	c.raiseAlert(ctx, vulnAlert(key, scan, u, keep), time.Now())
 }
 
-// vulnAlert is the alert for a service's new vulnerabilities, worst
-// first: "New critical vulnerability in shop/production/web",
-// "CVE-2026-31337 in openssl 3.3.1-r0, known exploited. Fixed by
-// rebuilding."
 func vulnAlert(key string, scan int64, u store.ListImageScanLiveUsesRow, found []store.ListScanFindingsAtLeastRow) alertSignal {
 	svc := serviceKey(u.Project, u.Environment, u.Service)
 	slices.SortStableFunc(found, func(x, y store.ListScanFindingsAtLeastRow) int {
@@ -275,7 +249,7 @@ func vulnAlert(key string, scan int64, u store.ListImageScanLiveUsesRow, found [
 			msg += fmt.Sprintf("; %d known exploited", kev)
 		}
 	}
-	// worstFix fixes some of the worst findings, not necessarily all.
+
 	switch fix := countFindings(nodes).worstFix; {
 	case fix == apitypes.FixRebuild && len(found) == 1:
 		msg += ". Fixed by rebuilding."
@@ -300,11 +274,6 @@ func vulnAlert(key string, scan int64, u store.ListImageScanLiveUsesRow, found [
 	}
 }
 
-// recheckVulnAlerts brings the org's open vulnerability alerts in line
-// with its ignores and setting, after either changed: one read of their
-// services' live releases, then alertUses' fixed few. An alert whose
-// service has no live release any more resolves; one whose live release
-// isn't scanned yet waits for its scan.
 func (c *Core) recheckVulnAlerts(ctx context.Context, org int64) {
 	var services []int64
 	c.alerts.mu.Lock()

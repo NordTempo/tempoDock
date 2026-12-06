@@ -61,7 +61,6 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 		return out, err
 	}
 
-	// Services by ID; their environments' exports collect them.
 	bySvc := map[int64]*apitypes.ServiceExport{}
 	byEnv := map[int64][]*apitypes.ServiceExport{}
 	for _, s := range svcs {
@@ -137,7 +136,7 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 			continue
 		}
 		ee := apitypes.EnvironmentExport{Name: e.Name, Kind: apitypes.EnvironmentKind(e.Kind), SharedVariables: shared[e.ID], SharedValues: sharedValues[e.ID]}
-		drains, err := c.store.ListLogDrains(ctx, e.ID) // by name
+		drains, err := c.store.ListLogDrains(ctx, e.ID)
 		if err != nil {
 			return out, err
 		}
@@ -145,9 +144,7 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 			ee.LogDrains = append(ee.LogDrains, apitypes.LogDrainExport{Name: d.Name, Kind: apitypes.LogDrainKind(d.Kind), Target: d.Target})
 		}
 		for _, se := range byEnv[e.ID] {
-			// The queries sort by name or key already, except domains
-			// (by ID); sort everything here so the order never depends
-			// on a query plan.
+
 			slices.Sort(se.Variables)
 			slices.SortFunc(se.Volumes, func(x, y apitypes.VolumeExport) int { return cmp.Compare(x.Name, y.Name) })
 			slices.SortFunc(se.Domains, func(x, y apitypes.DomainExport) int { return cmp.Compare(x.Hostname, y.Hostname) })
@@ -158,9 +155,8 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 		out.Environments = append(out.Environments, ee)
 	}
 	slices.SortFunc(out.Environments, func(x, y apitypes.EnvironmentExport) int { return cmp.Compare(x.Name, y.Name) })
-	// The registry hosts its images pull from with an org credential, by
-	// host: a file names what it needs, never the credential.
-	creds, err := c.store.ListRegistryCredentials(ctx, p.OrgID) // by host
+
+	creds, err := c.store.ListRegistryCredentials(ctx, p.OrgID)
 	if err != nil {
 		return out, err
 	}
@@ -174,7 +170,6 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 	return out, nil
 }
 
-// serviceExport is a service's live settings in an export.
 func serviceExport(s store.Service) *apitypes.ServiceExport {
 	out := &apitypes.ServiceExport{
 		Name: s.Name, Template: apitypes.Template(s.Template), Stopped: s.StoppedAt != nil, Image: s.Image, Port: int(s.Port),
@@ -190,7 +185,7 @@ func serviceExport(s store.Service) *apitypes.ServiceExport {
 		PreDeploySnapshot: s.PreDeploySnapshot,
 	}
 	if !s.SecurityHeaders {
-		// Only off is written: left out means on for a new service.
+
 		out.SecurityHeaders = new(false)
 	}
 	return out

@@ -27,28 +27,21 @@ import (
 // during maintenance still pages someone.
 
 const (
-	// statusMaxWindow bounds a maintenance window's length.
 	statusMaxWindow = 7 * 24 * time.Hour
-	// Dock's own words when it starts and ends a window.
+
 	maintStarted   = "Maintenance started."
 	maintCompleted = "Maintenance completed."
 )
 
-// maintState is what Dock holds in memory about maintenance windows not
-// finished yet: a handful, read when Dock starts and whenever one
-// changes.
 type maintState struct {
 	mu      sync.Mutex
 	windows []maintWindow
-	// next is the earliest boundary (a scheduled window's start, an
-	// in-progress one's end); zero without windows.
+
 	next time.Time
-	// services and checks are what in-progress windows mute, with the
-	// window muting each.
+
 	services, checks map[int64]int64
 }
 
-// maintWindow is a window and what its components are built from.
 type maintWindow struct {
 	id, page         int64
 	state            apitypes.IncidentState
@@ -56,8 +49,6 @@ type maintWindow struct {
 	services, checks []int64
 }
 
-// loadMaintenance reads the windows not finished yet and works out what
-// they mute and when the next one starts or ends.
 func (c *Core) loadMaintenance(ctx context.Context) error {
 	rows, err := c.store.ListMaintenanceWindows(ctx)
 	if err != nil {
@@ -103,9 +94,6 @@ func (c *Core) loadMaintenance(ctx context.Context) error {
 	return nil
 }
 
-// maintMutedBy is the in-progress window muting the alert s, 0 for none:
-// one whose components show its service, or the uptime check it is
-// about.
 func (c *Core) maintMutedBy(s alertSignal) int64 {
 	m := &c.maint
 	m.mu.Lock()
@@ -125,8 +113,6 @@ func (c *Core) maintMutedBy(s alertSignal) int64 {
 	return 0
 }
 
-// checkMuted says whether an in-progress window mutes an uptime check:
-// it, or its service, is what a component of the window shows.
 func (c *Core) checkMuted(check, service int64) bool {
 	m := &c.maint
 	m.mu.Lock()
@@ -139,9 +125,6 @@ func (c *Core) checkMuted(check, service int64) bool {
 	return byCheck || byService
 }
 
-// maintenanceTick starts the scheduled windows whose time has come and
-// completes the in-progress ones whose end has passed. Without windows,
-// or before the next boundary, it is one comparison.
 func (c *Core) maintenanceTick(ctx context.Context, now time.Time) {
 	m := &c.maint
 	m.mu.Lock()
@@ -168,8 +151,6 @@ func (c *Core) maintenanceTick(ctx context.Context, now time.Time) {
 	c.maintenanceChanged(ctx)
 }
 
-// moveWindow starts or completes a window at its boundary, posting Dock's
-// update, as the system.
 func (c *Core) moveWindow(ctx context.Context, id int64, to apitypes.IncidentState, msg string, now time.Time) {
 	row, err := c.store.GetStatusIncidentByID(ctx, id)
 	if err != nil {
@@ -205,8 +186,6 @@ func (c *Core) moveWindow(ctx context.Context, id int64, to apitypes.IncidentSta
 	c.statusUpdatePosted(ctx, row.StatusPage, moved, posted)
 }
 
-// maintenanceChanged reloads the windows after one changed and sends the
-// alerts that windows no longer in progress held.
 func (c *Core) maintenanceChanged(ctx context.Context) {
 	if err := c.loadMaintenance(ctx); err != nil {
 		c.log.Error("maintenance: read the windows", "err", err)
@@ -216,8 +195,6 @@ func (c *Core) maintenanceChanged(ctx context.Context) {
 	c.incidentChanged()
 }
 
-// releaseHeld sends the open alerts held by windows that are no longer in
-// progress, as though they had just opened.
 func (c *Core) releaseHeld(ctx context.Context, now time.Time) {
 	m := &c.maint
 	m.mu.Lock()
@@ -331,7 +308,7 @@ func (c *Core) checkMaintenanceLocks(ctx context.Context, a Actor, p store.Statu
 	}
 	seen := map[int64]bool{}
 	for _, s := range srcs {
-		// An outside check (environment 0) is in no environment to lock.
+
 		if !covered[s.ComponentID] || s.EnvironmentID == 0 || seen[s.EnvironmentID] {
 			continue
 		}
@@ -354,7 +331,6 @@ func (c *Core) checkMaintenanceLocks(ctx context.Context, a Actor, p store.Statu
 	return nil
 }
 
-// maintImpacts are the components a window names, each under maintenance.
 func maintImpacts(names []string) []apitypes.StatusImpact {
 	out := make([]apitypes.StatusImpact, len(names))
 	for i, n := range names {
@@ -363,8 +339,6 @@ func maintImpacts(names []string) []apitypes.StatusImpact {
 	return out
 }
 
-// checkWindow refuses a window that ends before it starts, has ended
-// already or is longer than statusMaxWindow.
 func checkWindow(start, end, now time.Time) error {
 	switch {
 	case start.IsZero() || end.IsZero():
@@ -379,8 +353,6 @@ func checkWindow(start, end, now time.Time) error {
 	return nil
 }
 
-// maintTransition checks that an update may move a window from state
-// from to state to, and says what the move is for the audit log.
 func maintTransition(id string, from, to apitypes.IncidentState) (string, error) {
 	switch {
 	case to == from && (to == apitypes.MaintenanceScheduled || to == apitypes.MaintenanceInProgress):

@@ -22,7 +22,6 @@ import (
 // InviteTTL is how long an invite link works.
 const InviteTTL = 7 * 24 * time.Hour
 
-// invitePrefix marks invite codes, like dock_ marks tokens.
 const invitePrefix = "dinv_"
 
 // GetOrg returns the org the actor acts in, with its role there.
@@ -67,7 +66,7 @@ func (c *Core) RenameOrg(ctx context.Context, a Actor, req apitypes.UpdateOrgReq
 		if slug == "" || slug == o.Slug {
 			return nil
 		}
-		// Taking a slug frees it from any org that had it, this one too.
+
 		if err := q.ReleaseOrgOldSlug(ctx, slug); err != nil {
 			return err
 		}
@@ -108,8 +107,7 @@ func (c *Core) DeleteOrg(ctx context.Context, a Actor) error {
 	if n > 0 {
 		return conflict("organization %s has %d projects (archived ones count); only an organization without projects can be deleted", a.OrgSlug, n)
 	}
-	// Removing a page removes the DNS record Dock made for its hostname;
-	// the org's rows going with it would leave the record behind.
+
 	if n, err = c.store.CountOrgStatusPages(ctx, a.OrgID); err != nil {
 		return err
 	} else if n > 0 {
@@ -130,8 +128,8 @@ func (c *Core) DeleteOrg(ctx context.Context, a Actor) error {
 		return err
 	}
 	c.accessChanged(accessChange{orgID: a.OrgID, everyone: true})
-	c.ownCertsChanged(ctx) // its uploaded certificates' keys leave memory
-	c.kickUptime()         // its outside uptime checks went
+	c.ownCertsChanged(ctx)
+	c.kickUptime()
 	c.audit(ctx, a.platform(), "org.delete", nil, nil, a.OrgSlug, "deleted organization "+a.OrgSlug)
 	return nil
 }
@@ -207,7 +205,7 @@ func (c *Core) SetMemberRole(ctx context.Context, a Actor, userID int64, req api
 			return err
 		}
 		if rank(req.Role) < rank(apitypes.Scope(was)) {
-			// The invites they made offered roles they may not give now.
+
 			invites, err = endInvitesBy(ctx, q, a.OrgID, userID)
 		}
 		return err
@@ -260,7 +258,6 @@ func (c *Core) RemoveMember(ctx context.Context, a Actor, userID int64) error {
 	return nil
 }
 
-// member loads a member of the actor's org for an admin action.
 func (c *Core) member(ctx context.Context, a Actor, userID int64, action string) (store.User, error) {
 	if err := a.requireUnlimited(apitypes.ScopeAdmin, action); err != nil {
 		return store.User{}, err
@@ -278,9 +275,6 @@ func (c *Core) member(ctx context.Context, a Actor, userID int64, action string)
 	return c.store.GetUser(ctx, userID)
 }
 
-// keepAnAdmin refuses to leave the org without an admin of its own when
-// userID stops being one (next: their new role; "" for leaving). An
-// operator who joined for a while is no admin of its own, and may go.
 func (c *Core) keepAnAdmin(ctx context.Context, orgID, userID int64, next apitypes.Scope) error {
 	if next == apitypes.ScopeAdmin {
 		return nil
@@ -356,10 +350,6 @@ func (c *Core) CreateInvite(ctx context.Context, a Actor, req apitypes.CreateInv
 	return out, nil
 }
 
-// queueInviteMail queues an invite's mail in q, the invite's own
-// transaction, or says why it can't go: email isn't set up, Dock has no
-// public address for the link, or the outbox refused it. Only a store
-// error fails the invite.
 func (c *Core) queueInviteMail(ctx context.Context, q *store.Queries, a Actor, inv store.OrgInvite, link string) (apitypes.InviteMail, store.EmailOutbox, error) {
 	if _, err := q.GetEmailSettings(ctx); store.IsNotFound(err) {
 		return apitypes.InviteMail{Status: apitypes.InviteMailNotSetUp}, store.EmailOutbox{}, nil
@@ -394,8 +384,6 @@ func (c *Core) queueInviteMail(ctx context.Context, q *store.Queries, a Actor, i
 	return apitypes.InviteMail{Status: apitypes.InviteMailQueued, ID: row.ID}, row, nil
 }
 
-// inviterName is who an invite's mail says invited them: a person's
-// name, or for a token (its name means nothing to them) "An admin".
 func inviterName(a Actor) string {
 	if a.Kind == "token" {
 		return "An admin"
@@ -403,7 +391,6 @@ func inviterName(a Actor) string {
 	return cmp.Or(a.DisplayName, a.Name)
 }
 
-// inviteRef is the outbox's ref of an invite's mail.
 func inviteRef(id int64) string { return "invite:" + strconv.FormatInt(id, 10) }
 
 // ListInvites returns the org's open invites, expired ones too.
@@ -421,7 +408,7 @@ func (c *Core) ListInvites(ctx context.Context, a Actor) ([]apitypes.Invite, err
 		out[i] = toInvite(r)
 		refs[i] = inviteRef(r.ID)
 	}
-	// Each invite's latest mail, in one query.
+
 	mails, err := c.store.LatestEmailForRefs(ctx, refs)
 	if err != nil {
 		return nil, err
@@ -481,9 +468,6 @@ func (c *Core) Invite(ctx context.Context, code, clientIP string) (apitypes.Invi
 	}, nil
 }
 
-// openInvite loads an invite by its code if it can still be accepted.
-// Unknown, used, revoked and expired codes are all not found, each with
-// what to do.
 func (c *Core) openInvite(ctx context.Context, code string) (store.GetInviteByHashRow, error) {
 	errUnknown := notFound("this invite link doesn't work; check that the whole link was copied, or ask the admin who invited you for a new one")
 	if !strings.HasPrefix(code, invitePrefix) {
@@ -549,7 +533,6 @@ func joinTx(ctx context.Context, q *store.Queries, org store.Org, inv *store.Org
 	return joinOrgMember(ctx, q, org.ID, userID, apitypes.Scope(role))
 }
 
-// invite loads an invite by its code, for a signed-in user accepting it.
 func (c *Core) invite(ctx context.Context, a Actor, code string) (store.GetInviteByHashRow, error) {
 	if a.UserID == 0 || a.Email == "" {
 		return store.GetInviteByHashRow{}, errf(apitypes.CodeForbidden, "invites are accepted by people; sign in as the person invited")
@@ -571,8 +554,6 @@ func toInvite(i store.OrgInvite) apitypes.Invite {
 	}
 }
 
-// orgScope is the reference prefix of org variables: ${{org.KEY}}. No
-// service may be named like it.
 const orgScope = "org"
 
 // ListOrgVariables returns the org's variables with where each is used;
@@ -582,8 +563,7 @@ func (c *Core) ListOrgVariables(ctx context.Context, a Actor, reveal bool) ([]ap
 		return nil, err
 	}
 	if reveal {
-		// The org's variables reach every environment: reveal on the
-		// whole org.
+
 		if err := a.requireReveal(envScope{}); err != nil {
 			return nil, err
 		}
@@ -592,8 +572,7 @@ func (c *Core) ListOrgVariables(ctx context.Context, a Actor, reveal bool) ([]ap
 	if err != nil {
 		return nil, err
 	}
-	// Where they are used, as far as the caller sees (a project-limited
-	// token sees its project's).
+
 	uses, err := c.orgVariableUses(ctx, a.OrgID, func(project, env int64) bool { return a.canSee(a.OrgID, project, env) })
 	if err != nil {
 		return nil, err
@@ -616,9 +595,6 @@ func (c *Core) ListOrgVariables(ctx context.Context, a Actor, reveal bool) ([]ap
 	return out, nil
 }
 
-// orgVariableUses finds the ${{org.KEY}} references in the live and staged
-// variables of the org's live projects, by key; with seen, only in the
-// places it lets through.
 func (c *Core) orgVariableUses(ctx context.Context, orgID int64, seen func(project, env int64) bool) (map[string][]apitypes.VariableUse, error) {
 	rows, err := c.store.ListOrgVariableUses(ctx, orgID)
 	if err != nil {
@@ -701,7 +677,6 @@ func (c *Core) DeleteOrgVariable(ctx context.Context, a Actor, key string) error
 	return nil
 }
 
-// describeUses lists uses for a message: "shop/production/web, blog/staging (shared)".
 func describeUses(uses []apitypes.VariableUse) string {
 	parts := make([]string, len(uses))
 	for i, u := range uses {

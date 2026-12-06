@@ -19,20 +19,13 @@ import (
 // password or token is sealed and never leaves core again except to the
 // pulling server.
 
-// maxRegistryUsername and maxRegistryPassword bound what a credential
-// stores. Tokens are short, but some registries take a JSON key as the
-// password (Google's _json_key), a few KB.
 const (
 	maxRegistryUsername = 256
 	maxRegistryPassword = 16 << 10
 )
 
-// dockerHub is the host credentials for Docker Hub are stored under.
 const dockerHub = "docker.io"
 
-// normalizeRegistryHost lower-cases a registry host and maps Docker Hub's
-// other names to docker.io, so one credential covers every way of naming
-// it.
 func normalizeRegistryHost(host string) string {
 	host = strings.ToLower(host)
 	switch host {
@@ -42,9 +35,6 @@ func normalizeRegistryHost(host string) string {
 	return host
 }
 
-// imageRegistry is the registry host Docker pulls ref from, normalized:
-// docker.io for a reference without one (nginx, acme/app). "" when ref
-// isn't a valid reference (its pull fails anyway).
 func imageRegistry(ref string) string {
 	named, err := reference.ParseNormalizedNamed(ref)
 	if err != nil {
@@ -53,9 +43,6 @@ func imageRegistry(ref string) string {
 	return normalizeRegistryHost(reference.Domain(named))
 }
 
-// parseRegistryHost checks a registry host as a user typed it (ghcr.io,
-// registry.example.com:5000, docker.io) and returns it normalized: what
-// Docker reads as the registry of an image under it, no scheme or path.
 func parseRegistryHost(in, own string) (string, error) {
 	host := normalizeRegistryHost(strings.TrimSpace(in))
 	bad := func() error {
@@ -151,11 +138,6 @@ func (c *Core) DeleteRegistryCredential(ctx context.Context, a Actor, host strin
 	return nil
 }
 
-// registryLogin returns the pull options for an image outside Dock's own
-// registry, and the image's registry host: the org's credential for that
-// host, or empty options (no Username) to pull anonymously. One query.
-// Every such pull asks it first, so it also refuses a registry servers
-// may not pull from (checkRegistry).
 func (c *Core) registryLogin(ctx context.Context, orgID int64, ref string) (node.PullOptions, string, error) {
 	host := imageRegistry(ref)
 	if host == "" {
@@ -178,14 +160,6 @@ func (c *Core) registryLogin(ctx context.Context, orgID int64, ref string) (node
 	return node.PullOptions{Username: row.Username, Password: string(secret)}, host, nil
 }
 
-// pullRefused guesses from a pull's error message whether the registry
-// refused access (no or wrong credentials), to say how to fix it: the
-// deploy's error and the diagnosis's pull_failed rule. Docker passes
-// registries' messages on as text: "unauthorized", "denied: ...",
-// "pull access denied", "authentication required", "forbidden", and
-// newer Dockers' "no basic auth credentials" for an anonymous pull.
-// Status codes alone aren't matched: digests in messages contain any
-// digits.
 func pullRefused(msg string) bool {
 	msg = strings.ToLower(msg)
 	for _, s := range []string{"unauthorized", "denied", "authentication required", "forbidden", "no basic auth credentials"} {

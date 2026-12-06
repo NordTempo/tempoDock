@@ -39,40 +39,29 @@ import (
 // routes that no longer hold it. Servers whose node predates
 // remote.SleepProtocol don't sleep environments.
 
-// sleepState is the sleep manager's memory: the environments that may
-// sleep on their own or are asleep, loaded at start and when a setting
-// changes (bounded by environments, not requests).
 type sleepState struct {
 	mu   sync.Mutex
 	envs map[int64]*sleepEnv
 }
 
-// sleepEnv is one sleepable or asleep environment.
 type sleepEnv struct {
 	serverID int64
-	after    time.Duration // 0: sleeps only when asked
+	after    time.Duration
 	asleep   bool
-	// lastActive is its last request, deploy, wake or run end; it sleeps
-	// after `after` without one. lastRequest is the last minute with
-	// requests, for the API.
+
 	lastActive, lastRequest time.Time
-	// busy counts what keeps it awake while it lasts: command runs.
+
 	busy int
-	// op is the sleep or wake in flight, nil when none.
+
 	op *sleepOp
 }
 
-// sleepOp is a sleep or wake in flight; done closes when it ends.
 type sleepOp struct {
 	waking bool
 	done   chan struct{}
 	err    error
 }
 
-// loadSleep reads the sleepable environments, keeping what is known of
-// those already loaded. An environment new to the map gets a full
-// timeout from now, so a restart or a new setting never sleeps one at
-// once.
 func (c *Core) loadSleep(ctx context.Context) error {
 	rows, err := c.store.ListSleepEnvironments(ctx)
 	if err != nil {
@@ -92,8 +81,7 @@ func (c *Core) loadSleep(ctx context.Context) error {
 		e.serverID, e.after, e.asleep = r.ServerID, time.Duration(r.SleepAfterMinutes)*time.Minute, r.AsleepAt != nil
 		s.envs[r.ID] = e
 	}
-	// One whose sleep or wake is in flight stays until it ends (a setting
-	// turned off meanwhile): requests must still find it asleep.
+
 	for id, e := range old {
 		if _, ok := s.envs[id]; !ok && e.op != nil {
 			s.envs[id] = e
@@ -102,14 +90,12 @@ func (c *Core) loadSleep(ctx context.Context) error {
 	return nil
 }
 
-// reloadSleep is loadSleep for callers that changed a setting.
 func (c *Core) reloadSleep(ctx context.Context) {
 	if err := c.loadSleep(ctx); err != nil {
 		c.log.Error("sleep: load environments", "err", err)
 	}
 }
 
-// touchSleep counts activity in an environment: its idle time starts over.
 func (c *Core) touchSleep(envID int64) {
 	s := &c.sleep
 	s.mu.Lock()
@@ -119,8 +105,6 @@ func (c *Core) touchSleep(envID int64) {
 	s.mu.Unlock()
 }
 
-// holdAwake keeps an environment from sleeping until the returned func
-// is called (a command run); its idle time starts over then.
 func (c *Core) holdAwake(envID int64) (release func()) {
 	s := &c.sleep
 	s.mu.Lock()
@@ -139,8 +123,6 @@ func (c *Core) holdAwake(envID int64) (release func()) {
 	})
 }
 
-// isAsleep reports whether an environment is asleep or going to sleep,
-// from memory: for paths that must not wait for the database (probes).
 func (c *Core) isAsleep(envID int64) bool {
 	s := &c.sleep
 	s.mu.Lock()
@@ -149,11 +131,6 @@ func (c *Core) isAsleep(envID int64) bool {
 	return e != nil && (e.asleep || e.op != nil && !e.op.waking)
 }
 
-// sleepTick runs on the statistics tick, after its traffic step: the
-// environments of services with requests this minute (traffic) start
-// their idle time over, and those idle for long enough go to sleep in
-// the background. Without sleepable environments it does nothing; with
-// them, a map walk and no query unless one is due.
 func (c *Core) sleepTick(now time.Time, active map[int64]*serviceTraffic) {
 	s := &c.sleep
 	s.mu.Lock()
@@ -178,10 +155,6 @@ func (c *Core) sleepTick(now time.Time, active map[int64]*serviceTraffic) {
 	}
 }
 
-// sleepIdle puts an idle environment to sleep, unless something keeps it
-// awake: a deploy in flight, a move, or requests Caddy still proxies to
-// it (a websocket logs only when it ends). Each of those starts its idle
-// time over.
 func (c *Core) sleepIdle(ctx context.Context, envID int64) {
 	env, err := c.store.GetEnvironment(ctx, envID)
 	if err != nil || env.ArchivedAt != nil || env.AsleepAt != nil {
@@ -202,7 +175,6 @@ func (c *Core) sleepIdle(ctx context.Context, envID int64) {
 	}
 }
 
-// keepsAwake says what keeps an idle environment awake, "" if nothing.
 func (c *Core) keepsAwake(ctx context.Context, es envScope) string {
 	if n, err := c.store.CountEnvironmentInFlight(ctx, es.env.ID); err != nil || n > 0 {
 		return "a deploy is in flight"
@@ -223,7 +195,6 @@ func (c *Core) keepsAwake(ctx context.Context, es envScope) string {
 	return ""
 }
 
-// envUpstreams are the host:port upstreams of an environment's routes.
 func (c *Core) envUpstreams(ctx context.Context, envID int64) ([]string, error) {
 	rows, err := c.store.ListEnvironmentServiceReleases(ctx, envID)
 	if err != nil {
@@ -242,23 +213,15 @@ func (c *Core) envUpstreams(ctx context.Context, envID int64) ([]string, error) 
 	return out, nil
 }
 
-// errAwakeAgain: a sleep found the environment awake on purpose (it was
-// asleep already, or something woke it first).
 var errAwakeAgain = errors.New("already asleep")
 
-// beginOp starts a sleep or wake of an environment, after the one in
-// flight ends. It returns nil when there is nothing to do: the
-// environment is in the state asked for already. Only the control
-// plane's own server's environments sleep (sleepable).
 func (c *Core) beginOp(envID, serverID int64, waking bool) *sleepOp {
 	s := &c.sleep
 	for {
 		s.mu.Lock()
 		e := s.envs[envID]
 		if e == nil {
-			// Asleep without being loaded can't happen (asleep_at is in
-			// the load); a manual sleep of an environment that doesn't
-			// sleep on its own adds it.
+
 			e = &sleepEnv{serverID: serverID, lastActive: time.Now()}
 			s.envs[envID] = e
 		}
@@ -278,9 +241,6 @@ func (c *Core) beginOp(envID, serverID int64, waking bool) *sleepOp {
 	}
 }
 
-// sleepSettled waits for a sleep or wake of environment envID in flight
-// to end, or for ctx; it starts none. DeleteEnvironment waits so that
-// no container comes back after it removed them.
 func (c *Core) sleepSettled(ctx context.Context, envID int64) error {
 	s := &c.sleep
 	s.mu.Lock()
@@ -300,7 +260,6 @@ func (c *Core) sleepSettled(ctx context.Context, envID int64) error {
 	}
 }
 
-// endOp ends an op: the environment's state is what it left.
 func (c *Core) endOp(envID int64, op *sleepOp, asleep bool, err error) {
 	s := &c.sleep
 	s.mu.Lock()
@@ -316,7 +275,6 @@ func (c *Core) endOp(envID int64, op *sleepOp, asleep bool, err error) {
 	close(op.done)
 }
 
-// sleepable says why an environment may never sleep, nil if it may.
 func (c *Core) sleepable(es envScope) error {
 	switch {
 	case es.env.Kind == string(apitypes.KindProduction):
@@ -327,10 +285,6 @@ func (c *Core) sleepable(es envScope) error {
 	return nil
 }
 
-// canSleepOn says why environments on a server can't sleep now, nil if
-// they can: the control plane's own server, or a connected node that
-// speaks remote.SleepProtocol (an older one would proxy to stopped
-// containers: no wake check).
 func (c *Core) canSleepOn(serverID int64) error {
 	switch {
 	case serverID == c.localID:
@@ -366,8 +320,6 @@ func (c *Core) putToSleep(ctx context.Context, es envScope, by string) error {
 	return err
 }
 
-// sleepNow is putToSleep's work; asleep says whether the environment is
-// asleep now.
 func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep bool, err error) {
 	rows, err := c.store.ListEnvironmentServiceReleases(ctx, es.env.ID)
 	if err != nil {
@@ -381,8 +333,7 @@ func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep boo
 	}
 	at := now()
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		// One transaction with the in-flight check, which startRelease
-		// makes in its own: a deploy and a sleep never both go ahead.
+
 		n, err := q.CountEnvironmentInFlight(ctx, es.env.ID)
 		if err != nil {
 			return err
@@ -400,7 +351,7 @@ func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep boo
 		return errors.Is(err, errAwakeAgain), err
 	}
 	c.publishSleep(es, apitypes.SleepGoing)
-	// Routes first, so no request reaches a container that is stopping.
+
 	if err := c.applyRoutes(ctx, es.env.ServerID); err != nil {
 		c.log.Error("apply routes before sleep", "environment", es.String(), "err", err)
 	}
@@ -417,7 +368,7 @@ func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep boo
 	}
 	wg.Wait()
 	for i, r := range rows {
-		// Asleep from now on, stopped or not: its checks pause.
+
 		c.resolveUptimeAlerts(ctx, r.ServiceID)
 		ss, err := c.scopeOf(ctx, r.ServiceID)
 		if err != nil {
@@ -425,7 +376,7 @@ func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep boo
 		}
 		if errs[i] != nil {
 			c.log.Warn("sleep: stop container", "service", ss.String(), "err", errs[i])
-			continue // recovery stops it (settleSleep)
+			continue
 		}
 		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceAsleep})
 	}
@@ -433,12 +384,8 @@ func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep boo
 	return true, errors.Join(errs...)
 }
 
-// resolveUptimeAlerts resolves a sleeping service's uptime alerts, ends
-// their downs and forgets their runs of failures: its checks are paused
-// while it sleeps, asleep is not down, and a failure after it wakes
-// starts a new run then. Until probed again they are unknown.
 func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
-	// The sleep is committed: finish this even if the caller gave up.
+
 	ctx = context.WithoutCancel(ctx)
 	checks, err := c.store.ListServiceUptimeChecks(ctx, serviceID)
 	if err != nil {
@@ -453,16 +400,13 @@ func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
 	for i, chk := range checks {
 		ids[i] = chk.ID
 		if st := c.uptime.checks[chk.ID]; st != nil {
-			// Failures not confirmed are released as up, as a blip's.
+
 			helds[i] = held{st.held, st.heldLatency}
-			// An open down ends now, queued like any end behind what is
-			// queued already (its own start too, if that isn't written
-			// yet): if a write fails, the next probe after waking tries
-			// again, with these times.
+
 			st.downs = append(st.downs, downWrite{at: t})
 			st.failures, st.held, st.heldLatency = 0, 0, 0
 			st.state = apitypes.UptimeUnknown
-			// A probe running now belongs to the run before the sleep.
+
 			st.gen++
 		} else {
 			stateless = append(stateless, chk.ID)
@@ -474,18 +418,9 @@ func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
 		c.resolveAlertNow(ctx, uptimeKey(id), t)
 		c.flushDowns(ctx, id)
 	}
-	c.endUptimeDowns(ctx, stateless, t) // not scheduled: nothing to retry with
+	c.endUptimeDowns(ctx, stateless, t)
 }
 
-// wake wakes an asleep environment and returns once it is awake: every
-// service it stopped started again and past its release's health check,
-// services others depend on (those with volumes: databases) first. by is
-// who or what woke it. An environment that isn't asleep returns at once;
-// a wake in flight is joined. A service that doesn't come back is left
-// as an ordinary service that should run and doesn't (its status says
-// so); the environment is awake either way. The wake runs on the daemon's
-// context: a caller that gives up (a request's client) doesn't cut it
-// short for the others waiting on it.
 func (c *Core) wake(_ context.Context, es envScope, by string) error {
 	if es.env.AsleepAt == nil && !c.isAsleep(es.env.ID) && !c.isWaking(es.env.ID) {
 		return nil
@@ -501,15 +436,12 @@ func (c *Core) wake(_ context.Context, es envScope, by string) error {
 	return err
 }
 
-// wakeFor is wake for a caller that goes on either way (a deploy, a run):
-// a failed wake is logged and the caller carries on.
 func (c *Core) wakeFor(ctx context.Context, es envScope, by string) {
 	if err := c.wake(ctx, es, by); err != nil {
 		c.log.Warn("wake", "environment", es.String(), "by", by, "err", err)
 	}
 }
 
-// wakeNow is wake's work.
 func (c *Core) wakeNow(ctx context.Context, es envScope, by string) error {
 	env, err := c.store.GetEnvironment(ctx, es.env.ID)
 	if err != nil {
@@ -523,8 +455,7 @@ func (c *Core) wakeNow(ctx context.Context, es envScope, by string) error {
 	if err != nil {
 		return err
 	}
-	// Two levels: services with volumes (databases, which others connect
-	// to on start) first, then the rest, each level side by side.
+
 	type waking struct {
 		ss  svcScope
 		rel store.Release
@@ -578,8 +509,6 @@ func (c *Core) wakeNow(ctx context.Context, es envScope, by string) error {
 	return nil
 }
 
-// endOpState marks an environment awake in memory before its wake's op
-// ends, so the awake event shows it awake.
 func (c *Core) endOpState(envID int64) {
 	s := &c.sleep
 	s.mu.Lock()
@@ -589,8 +518,6 @@ func (c *Core) endOpState(envID int64) {
 	s.mu.Unlock()
 }
 
-// resumeService starts one service's stopped container again and waits
-// for its release's health check, as a deploy's.
 func (c *Core) resumeService(ctx context.Context, rt node.Runtime, ss svcScope, rel store.Release, cfg releaseConfig) error {
 	if err := rt.Resume(ctx, rel.ContainerID); err != nil {
 		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceNone})
@@ -598,8 +525,7 @@ func (c *Core) resumeService(ctx context.Context, rt node.Runtime, ss svcScope, 
 	}
 	ct, err := rt.Inspect(ctx, rel.ContainerID)
 	if err == nil && rel.HostPort != 0 && ct.HostPort != int(rel.HostPort) {
-		// Core pins every release's port; one that came back elsewhere
-		// wouldn't get its route's requests.
+
 		err = fmt.Errorf("its container came back on port %d instead of %d; redeploy it", ct.HostPort, rel.HostPort)
 	}
 	if err == nil {
@@ -614,10 +540,6 @@ func (c *Core) resumeService(ctx context.Context, rt node.Runtime, ss svcScope, 
 	return nil
 }
 
-// settleSleep converges a server's asleep environments to their target
-// after a restart: a container of theirs that runs (a crash in the middle
-// of a sleep or wake, a host reboot) is stopped again, and their services
-// read asleep. The next request wakes them properly.
 func (c *Core) settleSleep(ctx context.Context, serverID int64) {
 	s := &c.sleep
 	s.mu.Lock()
@@ -651,8 +573,6 @@ func (c *Core) settleSleep(ctx context.Context, serverID int64) {
 	}
 }
 
-// startSleep loads the sleep manager and settles the control plane's
-// own server; called once at start, after reconcile.
 func (c *Core) startSleep(ctx context.Context) error {
 	if err := c.loadSleep(ctx); err != nil {
 		return err
@@ -661,7 +581,6 @@ func (c *Core) startSleep(ctx context.Context) error {
 	return nil
 }
 
-// publishSleep tells open pages an environment's sleep state changed.
 func (c *Core) publishSleep(es envScope, state apitypes.SleepState) {
 	sl := c.envSleep(es.env)
 	if sl == nil {
@@ -673,8 +592,6 @@ func (c *Core) publishSleep(es envScope, state apitypes.SleepState) {
 	}})
 }
 
-// envSleep is an environment's sleep as the API shows it: nil for one
-// that never sleeps on its own and isn't asleep.
 func (c *Core) envSleep(e store.Environment) *apitypes.EnvironmentSleep {
 	if e.SleepAfterMinutes == 0 && e.AsleepAt == nil {
 		return nil
@@ -748,7 +665,7 @@ func (w RequestWaker) Wake(ctx context.Context, key, request string) error {
 		}
 	}
 	done := make(chan error, 1)
-	// caughtErr: a panic is the error the waiting request gets.
+
 	w.c.goCounted("waking an environment", func() {
 		done <- caughtErr(w.c.log, "waking an environment", func() error { return w.c.wakeByID(id, request) })
 	})
@@ -760,11 +677,6 @@ func (w RequestWaker) Wake(ctx context.Context, key, request string) error {
 	}
 }
 
-// wakeFromNode handles a node's wake request (node.ActionWake): its
-// wake check holds a request to an asleep environment. Only an
-// environment on that server is woken, as traffic counts only a server's
-// own hostnames; one that is awake already gets the server's routes
-// applied again, which releases the node's held requests.
 func (c *Core) wakeFromNode(ctx context.Context, serverID int64, ev node.ContainerEvent) {
 	id, err := strconv.ParseInt(ev.Labels.Environment, 10, 64)
 	if err != nil {
@@ -786,13 +698,11 @@ func (c *Core) wakeFromNode(ctx context.Context, serverID int64, ev node.Contain
 	}
 	request := ev.Request
 	if len(request) > 200 {
-		request = strings.ToValidUTF8(request[:200], "") // a node's word: capped like its errors
+		request = strings.ToValidUTF8(request[:200], "")
 	}
 	c.goCounted("waking an environment for a node", func() { _ = c.wakeByID(id, request) })
 }
 
-// onLocal reports whether a sleepable environment is on the control
-// plane's own server.
 func (c *Core) onLocal(envID int64) bool {
 	s := &c.sleep
 	s.mu.Lock()
@@ -801,7 +711,6 @@ func (c *Core) onLocal(envID int64) bool {
 	return e != nil && e.serverID == c.localID
 }
 
-// wakeByID wakes an environment by its ID, for a request that asked.
 func (c *Core) wakeByID(envID int64, request string) error {
 	env, err := c.store.GetEnvironment(c.ctx, envID)
 	if err != nil {
@@ -818,10 +727,8 @@ func (c *Core) wakeByID(envID int64, request string) error {
 	return err
 }
 
-// isWaking reports whether an environment's wake is in flight.
 func (c *Core) isWaking(envID int64) bool { return c.wakingOp(envID) != nil }
 
-// wakingOp is the environment's wake in flight, nil when none.
 func (c *Core) wakingOp(envID int64) *sleepOp {
 	s := &c.sleep
 	s.mu.Lock()
@@ -843,7 +750,7 @@ func (c *Core) SleepEnvironment(ctx context.Context, a Actor, ref EnvRef) (apity
 	err = c.putToSleep(ctx, es, a.Name)
 	switch {
 	case errors.Is(err, errAwakeAgain):
-		// Asleep already: nothing changed.
+
 	case err != nil && CodeOf(err) != "":
 		return apitypes.Environment{}, err
 	case err != nil:
@@ -910,8 +817,6 @@ func (c *Core) SetEnvironmentSleep(ctx context.Context, a Actor, ref EnvRef, req
 	return c.toEnv(ctx, a, es)
 }
 
-// envSleepState is an environment's state for an event after a setting
-// changed.
 func (c *Core) envSleepState(e store.Environment) apitypes.SleepState {
 	if sl := c.envSleep(e); sl != nil {
 		return sl.State
@@ -919,7 +824,6 @@ func (c *Core) envSleepState(e store.Environment) apitypes.SleepState {
 	return apitypes.SleepAwake
 }
 
-// validSleepAfter checks a sleep setting in minutes: 0, or within bounds.
 func validSleepAfter(m int) error {
 	if m != 0 && (m < apitypes.SleepAfterMin || m > apitypes.SleepAfterMax) {
 		return invalid("an environment sleeps after %d to %d minutes without requests, or 0 for never; not %d", apitypes.SleepAfterMin, apitypes.SleepAfterMax, m)

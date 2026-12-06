@@ -20,16 +20,11 @@ import (
 // counted and logged once, so a release can show the model agrees with
 // what decides today before it decides (phase 4). Tests fail on any.
 
-// actionKey names a check: the scope a call site asks for and its action.
-// Until checks take a Perm, actionPerms says which one each one means.
 type actionKey struct {
 	need   apitypes.Scope
 	action string
 }
 
-// actionPerms is the permission each of today's checks means. A check
-// missing from it counts as a disagreement ("unmapped"), and
-// TestEveryCheckHasAPermission fails for a literal one.
 var actionPerms = map[actionKey]Perm{
 	{apitypes.ScopeAdmin, "reading groups"}:                                     PermMembersRead,
 	{apitypes.ScopeAdmin, "managing groups"}:                                    PermMembersManage,
@@ -200,7 +195,7 @@ var actionPerms = map[actionKey]Perm{
 	{apitypes.ScopeAdmin, "managing tokens"}:                                             PermAgentsManage,
 	{apitypes.ScopeAdmin, "managing users"}:                                              PermMembersManage,
 	{apitypes.ScopeRead, "moving a site"}:                                                PermAnalyticsRead,
-	// "opening <host>" (access protection) is matched by actionPrefixes.
+
 	{apitypes.ScopeRead, "opening "}:                                             PermEnvView,
 	{apitypes.ScopeRead, "opening an incident"}:                                  PermStatusPagesRead,
 	{apitypes.ScopeDeploy, "pinning charts"}:                                     PermConfigWrite,
@@ -291,8 +286,6 @@ var actionPerms = map[actionKey]Perm{
 	{apitypes.ScopeRead, "waking an environment"}:                                PermEnvView,
 }
 
-// actionPrefixes name the checks whose action ends in what they act on
-// ("opening shop.example.com").
 var actionPrefixes = []struct {
 	need   apitypes.Scope
 	prefix string
@@ -301,8 +294,6 @@ var actionPrefixes = []struct {
 	{apitypes.ScopeRead, "opening ", PermEnvView},
 }
 
-// permFor is the permission a check means; ok is false for one with
-// none.
 func permFor(key actionKey) (Perm, bool) {
 	if p, ok := actionPerms[key]; ok {
 		return p, true
@@ -315,18 +306,13 @@ func permFor(key actionKey) (Perm, bool) {
 	return 0, false
 }
 
-// shadowRecord is the disagreements seen since start, by kind of actor,
-// check and the two answers, for operators (ShadowReport) and tests.
 var shadowRecord struct {
 	mu     sync.Mutex
 	counts map[string]int64
 }
 
-// shadowLog is where the first of each disagreement is logged (Core sets
-// its logger).
 var shadowLog atomic.Pointer[slog.Logger]
 
-// recordShadow counts one disagreement, logging the first of its kind.
 func recordShadow(a Actor, key actionKey, place string, old, model bool, why string) {
 	k := fmt.Sprintf("%s %s: %q at %s: today %s, the model %s%s", a.Kind, key.need, key.action, place, verdict(old), verdict(model), why)
 	shadowRecord.mu.Lock()
@@ -341,10 +327,6 @@ func recordShadow(a Actor, key actionKey, place string, old, model bool, why str
 	}
 }
 
-// permOf is the permission a check names. A check that names none is a
-// bug in Dock (TestEveryCheckHasAPermission keeps them out): it is
-// counted where operators and the test suites' gates see it, logged as an
-// error the first time, and people's grants refuse it rather than guess.
 func permOf(a Actor, key actionKey, place string) (Perm, bool) {
 	if p, ok := permFor(key); ok {
 		return p, true
@@ -391,16 +373,13 @@ func ShadowReport() []apitypes.AccessDisagreement {
 	return out
 }
 
-// grantEntry is one place's permissions in an actor's access: project and
-// env 0 mean every one.
 type grantEntry struct {
 	project, env int64
-	// kinds are the environment kinds it covers (kindProduction, ...).
+
 	kinds uint8
 	perms Perms
 }
 
-// seededPerms is a scope's seeded group outside the Data panel.
 func seededPerms(s apitypes.Scope) Perms {
 	switch s {
 	case apitypes.ScopeAdmin:
@@ -413,31 +392,14 @@ func seededPerms(s apitypes.Scope) Perms {
 	return 0
 }
 
-// modelAccess is the actor's access as the migration will make it, from
-// today's state: its role (a person, a `dock login`) or scope (a token)
-// as its seeded group's permissions, at its limit's place. It needs no
-// query: everything is on the actor.
 func (a Actor) modelAccess() grantEntry {
 	return grantEntry{project: a.ProjectID, env: a.EnvironmentID, kinds: uint8(allKinds), perms: seededPerms(a.Scope)}
 }
 
-// shadowed reports whether the actor's checks are compared: people and
-// tokens acting in an org. The system and platform credentials have no
-// org access to model.
 func (a Actor) shadowed() bool {
 	return a.Kind != "system" && !a.platformOnly && a.OrgID != 0 && !a.hasGrants
 }
 
-// modelAllows is the model's answer for perm: at the org (project and env
-// 0), in a project (env 0) or in one environment. An org or project
-// permission asked of the org needs a grant on the whole org; a project
-// one in a project a grant on the whole project. An environment
-// permission asked of the org is held anywhere (a list filters what it
-// shows); asked of a project, one that only reads is held anywhere in it,
-// and one that changes needs the whole project.
-// A grant for some environment kinds only (kinds) covers environments of
-// those kinds; org and project permissions, and changes to a project,
-// need one for every kind.
 func modelAllows(g grantEntry, perm Perm, project, env int64, kind uint8) bool {
 	if !g.perms.has(perm) {
 		return false
@@ -458,8 +420,6 @@ func modelAllows(g grantEntry, perm Perm, project, env int64, kind uint8) bool {
 	return inProject && (g.env == 0 || g.env == env) && g.kinds&kind != 0
 }
 
-// placeOf is the kind of place a check asks about, as disagreements name
-// it.
 func placeOf(project, env int64) string {
 	switch {
 	case env != 0:
@@ -470,11 +430,6 @@ func placeOf(project, env int64) string {
 	return "the org"
 }
 
-// shadow compares today's answer to a check with the model's.
-// A person's model answer comes from their real groups and grants while
-// the model only watches (shadow mode); a token's, which has none yet,
-// from today's scope and limit as the migration will make them. kind is
-// the environment's (envKind), 0 at the org or a project.
 func (a Actor) shadow(need apitypes.Scope, action string, project, env int64, kind uint8, old bool) {
 	if !a.shadowed() {
 		return

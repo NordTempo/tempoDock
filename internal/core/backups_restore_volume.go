@@ -13,9 +13,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// backupToRestore finds the backup of ss that a restore names by its
-// snapshot ID (or 8 or more leading characters), and checks it can be
-// restored from the repository backups go to now.
 func (c *Core) backupToRestore(ctx context.Context, ss svcScope, snapshot string) (store.Backup, error) {
 	snap := strings.TrimSpace(snapshot)
 	if len(snap) < 8 {
@@ -44,7 +41,6 @@ func (c *Core) backupToRestore(ctx context.Context, ss svcScope, snapshot string
 	return from, nil
 }
 
-// backupRestore names a restore of a volume backup for lockForRestore.
 func backupRestore(snapshot string) volumeRestore {
 	return volumeRestore{what: "the restore of backup " + snapshot[:min(8, len(snapshot))], watch: "`dock backup list`"}
 }
@@ -87,7 +83,7 @@ func (c *Core) restoreVolumeBackup(ctx context.Context, a Actor, ss svcScope, re
 		return apitypes.RestoreResult{}, err
 	}
 	short := from.SnapshotID[:8]
-	// The safety snapshot is recorded now, so its claim covers the restore.
+
 	safety, safetyVols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, backupSafetyNote(from.SnapshotID), 0)
 	if err != nil {
 		return apitypes.RestoreResult{}, err
@@ -104,7 +100,7 @@ func (c *Core) restoreVolumeBackup(ctx context.Context, a Actor, ss svcScope, re
 	if err := c.lockForRestore(ctx, ss, backupRestore(from.SnapshotID)); err != nil {
 		return fail("something else writes the volumes, so nothing was restored", err)
 	}
-	// Read again now that StopService refuses to run, as restoreInPlace does.
+
 	svc, err := c.store.GetService(ctx, ss.svc.ID)
 	if err != nil {
 		c.unlockVolumes(ss.svc.ID)
@@ -141,22 +137,14 @@ func (c *Core) restoreVolumeBackup(ctx context.Context, a Actor, ss svcScope, re
 	return apitypes.RestoreResult{Service: out, Restore: toBackupRun(row, ss.svc.Name, map[int64]string{ss.svc.ID: ss.svc.Name})}, err
 }
 
-// backupSafetyNote is the note of the safety snapshot an in-place restore
-// of a volume backup takes first. safetySnapshots finds it by this.
 func backupSafetyNote(snapshot string) string {
 	return "before restoring backup " + shortSnapshot(snapshot)
 }
 
-// timeSafetyNote is the note of the safety snapshot an in-place restore
-// to a time takes first (restoreToTimeInPlace). safetySnapshots finds it
-// by this.
 func timeSafetyNote(at time.Time) string {
 	return "before restoring to " + at.UTC().Format(time.RFC3339)
 }
 
-// safetyNote is the note of the safety snapshot the in-place restore row
-// took first: a volume backup's (backupSafetyNote) or a restore to a
-// time's (timeSafetyNote).
 func safetyNote(row store.Backup) string {
 	if row.RestoreToTime != nil {
 		return timeSafetyNote(*row.RestoreToTime)
@@ -164,15 +152,6 @@ func safetyNote(row store.Backup) string {
 	return backupSafetyNote(row.SnapshotID)
 }
 
-// safetySnapshots finds the safety snapshot of each in-place restore
-// that succeeded among rows, a service's runs newest first, by the
-// restore's ID. A backups row doesn't record it, so it is found: the
-// newest snapshot taken before a restore that carries the restore's note
-// (safetyNote) and started after the run before it and not after the
-// restore itself. The claim on the service keeps every other run out of
-// that window, so it is this restore's and never an earlier one's of the
-// same backup. One indexed query, and none when the list holds no such
-// restore; a snapshot that retention or a person removed is left out.
 func (c *Core) safetySnapshots(ctx context.Context, ss svcScope, rows []store.Backup) (map[int64]int64, error) {
 	inPlace := func(r store.Backup) bool {
 		return r.Operation == "restore" && r.Status == string(apitypes.BackupSucceeded) && r.RestoredTo != nil && *r.RestoredTo == r.ServiceID
@@ -189,12 +168,12 @@ func (c *Core) safetySnapshots(ctx context.Context, ss svcScope, rows []store.Ba
 		if !inPlace(r) {
 			continue
 		}
-		var after time.Time // the run before it, when the list reaches that far
+		var after time.Time
 		if i+1 < len(rows) {
 			after = rows[i+1].StartedAt
 		}
 		note := safetyNote(r)
-		for _, s := range snaps { // newest first
+		for _, s := range snaps {
 			if s.StartedAt.After(r.StartedAt) {
 				continue
 			}
@@ -210,13 +189,6 @@ func (c *Core) safetySnapshots(ctx context.Context, ss svcScope, rows []store.Ba
 	return out, nil
 }
 
-// fillFromBackup runs the job that fills ss's volumes from the volume
-// backup snapshot (backup.VolumeRestoreScript): the volumes the backup
-// holds are emptied and filled, others are left. Nothing may write the
-// volumes meanwhile: the caller holds lockForRestore and the service
-// isn't running. It takes no safety snapshot, so it also fills the empty
-// volumes of a service that hasn't started (recovering a server). runID
-// names the job; the answer is its log (jobLog).
 func (c *Core) fillFromBackup(ctx context.Context, ss svcScope, snapshot string, runID int64) (string, error) {
 	rt, err := c.runtimeFor(ss.env.ServerID)
 	if err != nil {
@@ -250,12 +222,10 @@ func (c *Core) fillFromBackup(ctx context.Context, ss svcScope, snapshot string,
 	return jobLog(spec.Env, out), err
 }
 
-// finishVolumeRestore records an in-place volume restore's outcome once.
-// The claim on the service ends first, as in runBackup.
 func (c *Core) finishVolumeRestore(ctx context.Context, ss svcScope, row store.Backup, safetyID int64, log string, err error) {
 	c.releaseService(ss.svc.ID)
 	if ctx.Err() != nil {
-		return // shutting down: the next start marks it failed
+		return
 	}
 	c.keepBackupLog(ctx, ss.svc.ID, row.ID, log)
 	short := row.SnapshotID[:min(8, len(row.SnapshotID))]

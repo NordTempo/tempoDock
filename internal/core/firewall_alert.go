@@ -7,16 +7,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// The app firewall's alert. Root installs the firewall's rules
-// (dock-firewall.service); a daemon can't read them, only the marker the
-// install leaves (firewall.Applied). A server whose daemon runs without
-// that marker has apps that reach its private networks, and nothing else
-// says so: the platform gets an alert, keyed firewall:<server ID>.
-//
-// Nothing watches the marker. The control plane reads its own once, at
-// start; another server reports its own in every hello. So the alert
-// opens and resolves when that server's daemon starts or reconnects.
-
 // firewallAlertKey names a server's firewall alert.
 func firewallAlertKey(serverID int64) string {
 	return "firewall:" + strconv.FormatInt(serverID, 10)
@@ -31,7 +21,7 @@ func (c *Core) checkLocalFirewall(ctx context.Context) {
 	}
 	applied, err := c.firewallApplied()
 	if err != nil {
-		// Not knowing isn't the firewall missing: say so in the log only.
+
 		c.log.Warn("can't tell whether the app firewall is installed on this server", "err", err)
 		return
 	}

@@ -19,12 +19,10 @@ import (
 // archives its target under another name, so the name is free for the
 // next try, and raises an alert on the service restored from.
 
-// restoreInto is the restore that made a service.
 type restoreInto struct {
 	id     int64
 	status apitypes.BackupStatus
-	// snapshot says the restore is a snapshot's (volume_snapshot_restores),
-	// not a backup's or to a time (backups): the two count IDs apart.
+
 	snapshot bool
 }
 
@@ -36,7 +34,6 @@ func (r restoreInto) String() string {
 	return fmt.Sprintf("restore %d", r.id)
 }
 
-// watch is the command that shows the restore.
 func (r restoreInto) watch() string {
 	if r.snapshot {
 		return "`dock volume snapshot list`"
@@ -44,8 +41,6 @@ func (r restoreInto) watch() string {
 	return "`dock backup list`"
 }
 
-// restoreInto finds the newest restore that made the service; ok is
-// false for a service no restore made. Two indexed lookups.
 func (c *Core) restoreInto(ctx context.Context, serviceID int64) (r restoreInto, ok bool, err error) {
 	b, berr := c.store.GetRestoreInto(ctx, &serviceID)
 	if berr != nil && !store.IsNotFound(berr) {
@@ -64,8 +59,6 @@ func (c *Core) restoreInto(ctx context.Context, serviceID int64) (r restoreInto,
 	return restoreInto{id: s.ID, status: apitypes.BackupStatus(s.Status), snapshot: true}, true, nil
 }
 
-// restoredTarget refuses a service whose restore is running or failed as
-// what references switch to (SwitchReferences): it doesn't hold the data.
 func (c *Core) restoredTarget(ctx context.Context, to svcScope) error {
 	r, ok, err := c.restoreInto(ctx, to.svc.ID)
 	if err != nil || !ok {
@@ -80,31 +73,18 @@ func (c *Core) restoredTarget(ctx context.Context, to svcScope) error {
 	return nil
 }
 
-// failedTargetName is the name a failed restore's target is archived
-// under: <name>-failed-<restore id> (a snapshot restore's ID with an "s",
-// since the two kinds count apart), the name cut to fit a service name.
 func failedTargetName(name string, r restoreInto) string {
 	suffix := fmt.Sprintf("-failed-%d", r.id)
 	if r.snapshot {
 		suffix = fmt.Sprintf("-failed-s%d", r.id)
 	}
-	const maxName = 32 // nameRe
+	const maxName = 32
 	if len(name)+len(suffix) > maxName {
 		name = strings.TrimRight(name[:maxName-len(suffix)], "-")
 	}
 	return name + suffix
 }
 
-// restoreTargetFailed is what a failed restore into a new service does to
-// its target, for all three kinds (a backup's, to a time, a snapshot's):
-// the target toID is renamed and archived, which frees its name for the
-// next try and stops its container (a second service started under the
-// old name would otherwise share its private hostname with it), and an
-// alert is raised on from, the service restored from. Its volume is kept
-// for a look. Nothing references the target: SwitchReferences refuses it
-// until its restore succeeded. The finish functions call it before they
-// write the restore's row, so whoever reads "failed" finds the name free.
-// It returns the name the target has now, for the audit text.
 func (c *Core) restoreTargetFailed(ctx context.Context, from svcScope, toID int64, r restoreInto, cause error) string {
 	to, err := c.scopeOf(ctx, toID)
 	if err != nil {
@@ -126,7 +106,7 @@ func (c *Core) restoreTargetFailed(ctx context.Context, from svcScope, toID int6
 		}
 		as, ok, err := archiveTx(ctx, q, to)
 		if CodeOf(err) == apitypes.CodeDeployInProgress {
-			// Renamed all the same: the name is what the next try needs.
+
 			c.log.Warn("a failed restore's target is deploying and stays unarchived", "service", to.String())
 			return nil
 		}
@@ -146,30 +126,17 @@ func (c *Core) restoreTargetFailed(ctx context.Context, from svcScope, toID int6
 	return name
 }
 
-// cutRestore is a restore into a new service that the last daemon left
-// running: from is the service restored from, to its target.
 type cutRestore struct {
 	from, to int64
 	r        restoreInto
 }
 
-// restoreCut remembers a restore into a new service that a restart cut
-// short. Start's recovery calls it as it marks the restore's row failed;
-// finishCutRestores does the rest.
 func (c *Core) restoreCut(from, to int64, r restoreInto) {
 	c.backups.mu.Lock()
 	c.backups.cut = append(c.backups.cut, cutRestore{from: from, to: to, r: r})
 	c.backups.mu.Unlock()
 }
 
-// finishCutRestores ends the restores into a new service that a daemon
-// restart cut short as any failed one ends (restoreTargetFailed): the
-// target is archived as <name>-failed-<id>, so its name is free for the
-// next try, and an alert opens on the service restored from. Their rows
-// say failed since Start's recovery, so nothing could switch to them
-// meanwhile. It runs once, as the backup scheduler starts: by then the
-// alerts are loaded and the routes applied, which the recovery itself
-// runs too early for. Nothing polls: the list was read in recovery.
 func (c *Core) finishCutRestores(ctx context.Context) {
 	c.backups.mu.Lock()
 	cut := c.backups.cut
@@ -192,7 +159,7 @@ func (c *Core) finishCutRestores(ctx context.Context) {
 		}
 		kept := c.restoreTargetFailed(ctx, from, cr.to, cr.r, cause)
 		if kept == "" || kept == to.Name {
-			continue // a drill's, which its next drill removes, or not archived (logged)
+			continue
 		}
 		action := "backup.restore_failed"
 		if cr.r.snapshot {
@@ -203,10 +170,6 @@ func (c *Core) finishCutRestores(ctx context.Context) {
 	}
 }
 
-// keptText ends a failed restore's audit text with where its target went:
-// archived as kept, the name restoreTargetFailed gave it. It adds nothing
-// for a target that still has its name was: a restore drill's throwaway
-// service, which the drill removes, or one that couldn't be archived.
 func keptText(was, kept string) string {
 	if kept == "" || kept == was {
 		return ""
@@ -214,15 +177,10 @@ func keptText(was, kept string) string {
 	return fmt.Sprintf("; it is archived as %s for a look, and its name is free to restore again", kept)
 }
 
-// restoreAlertKey is the key of a service's failed-restore alert.
 func restoreAlertKey(from svcScope) string {
 	return "restore:" + alertServiceKey(from.svc.ID, from.project.Name, from.env.Name, from.svc.Name)
 }
 
-// restoreFailed is the alert for a restore of from into a new service
-// failing: was is the name the target had, kept the one it is archived
-// under. The next successful restore of from resolves it
-// (restoreSucceeded).
 func restoreFailed(from svcScope, r restoreInto, was, kept, reason string) alertSignal {
 	p, e, s := from.project.Name, from.env.Name, from.svc.Name
 	out := alertSignal{
@@ -241,13 +199,10 @@ func restoreFailed(from svcScope, r restoreInto, was, kept, reason string) alert
 	return out
 }
 
-// restoreSucceeded closes from's failed-restore alert: a restore of it
-// worked since.
 func (c *Core) restoreSucceeded(ctx context.Context, from svcScope) {
 	c.signalAlert(ctx, alertSignal{Key: restoreAlertKey(from), Resolve: true})
 }
 
-// upperFirst is s with its first letter in upper case.
 func upperFirst(s string) string {
 	if s == "" {
 		return s
@@ -255,10 +210,6 @@ func upperFirst(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-// dataAccessAfterRestore sets up data access for the template database a
-// restore made or filled, before its row says done, so `dock db query`
-// works as soon as the restore reads as finished (as restore.finish does
-// for a backup's). Failing is left to afterActive's retry.
 func (c *Core) dataAccessAfterRestore(ctx context.Context, serviceID int64) {
 	if to, err := c.scopeOf(ctx, serviceID); err == nil {
 		_ = c.ensureDataAccess(ctx, to)

@@ -28,24 +28,20 @@ const (
 	// may do sensitive things (reveal secrets, create tokens, change
 	// members) without confirming again.
 	ReauthWindow = 15 * time.Minute
-	// pendingTTL is how long a password sign-in waits for its second
-	// factor.
+
 	pendingTTL = 5 * time.Minute
-	// maxFactorAttempts is how many wrong second factors a pending
-	// sign-in survives; then it starts over with the password.
+
 	maxFactorAttempts = 5
-	// recoveryCodeCount codes of recoveryCodeLen characters (80 bits).
+
 	recoveryCodeCount = 10
 	recoveryCodeLen   = 16
 )
 
-// Factor kinds (user_factors.kind, sessions.factor).
 const (
 	factorPasskey  = "passkey"
 	factorTOTP     = "totp"
 	factorRecovery = "recovery"
-	// factorLogin marks a `dock login` token approved from a session with a
-	// second factor.
+
 	factorLogin = "login"
 	// factorSSO is a sign-in through one of the platform's identity
 	// providers (ADR 0065). It counts as two-factor: enforce MFA at the
@@ -75,17 +71,12 @@ type signInVia struct {
 	ssoProviderID int64
 	ssoProvider   string
 	ssoLabel      string
-	// authAt is when an identity provider last had the person sign in
-	// (the ID token's auth_time): the session counts as confirmed then,
-	// not now, so reusing an old provider session is no step-up. Zero
-	// for now.
+
 	authAt time.Time
-	// idToken is the provider's ID token, kept (sealed) with the session
-	// for signing out at the provider too (endSessionURL); "" for none.
+
 	idToken string
 }
 
-// sealIDToken seals via's ID token for the session with hash; nil for none.
 func (c *Core) sealIDToken(via signInVia, hash string) ([]byte, error) {
 	if via.idToken == "" {
 		return nil, nil
@@ -93,7 +84,6 @@ func (c *Core) sealIDToken(via signInVia, hash string) ([]byte, error) {
 	return c.box.Seal([]byte(via.idToken), sealedSessionIDToken.AAD(hash))
 }
 
-// ssoProviderIDPtr is ssoProviderID for the store, nil for none.
 func (v signInVia) ssoProviderIDPtr() *int64 {
 	if v.ssoProviderID == 0 {
 		return nil
@@ -101,14 +91,12 @@ func (v signInVia) ssoProviderIDPtr() *int64 {
 	return &v.ssoProviderID
 }
 
-// signIn starts u's session, signed in via, and audits it.
 func (c *Core) signIn(ctx context.Context, u store.User, via signInVia, clientIP string) (LoginResult, error) {
 	secret, expires, a, err := c.newSession(ctx, u, via)
 	if err != nil {
 		return LoginResult{}, err
 	}
-	// A factor added since the password was checked: this session must
-	// not outlive it (addFactor ended the others).
+
 	if via.factor == "" {
 		n, err := c.store.CountUserFactors(ctx, u.ID)
 		if err != nil {
@@ -128,7 +116,7 @@ func (c *Core) signIn(ctx context.Context, u store.User, via signInVia, clientIP
 	case via.factor != "":
 		summary += " with " + factorName(via.factor)
 	}
-	// Accounts are the platform's, so logins are platform events.
+
 	c.audit(ctx, userActor(u), "user.login", nil, nil, u.Email, summary)
 	a, err = c.actIn(ctx, a, "", apitypes.ScopeAdmin)
 	if err != nil {
@@ -137,7 +125,6 @@ func (c *Core) signIn(ctx context.Context, u store.User, via signInVia, clientIP
 	return LoginResult{Secret: secret, Expires: expires, Actor: a}, nil
 }
 
-// factorName is a factor kind in words.
 func factorName(kind string) string {
 	switch kind {
 	case factorPasskey:
@@ -152,9 +139,6 @@ func factorName(kind string) string {
 	return kind
 }
 
-// startSecondFactor leaves a pending session for u, whose password was
-// right (or whose single sign-on in via vouched for them), and says which
-// factors can finish it.
 func (c *Core) startSecondFactor(ctx context.Context, u store.User, via signInVia) (LoginResult, error) {
 	rows, err := c.store.ListUserFactors(ctx, u.ID)
 	if err != nil {
@@ -185,7 +169,6 @@ func (c *Core) startSecondFactor(ctx context.Context, u store.User, via signInVi
 	return LoginResult{Secret: secret, Expires: expires, Pending: true, Factors: kinds}, nil
 }
 
-// pendingSession loads the live pending sign-in with secret.
 func (c *Core) pendingSession(ctx context.Context, secret string) (store.GetSessionUserRow, error) {
 	expired := errf(apitypes.CodeExpired, "this sign-in expired; enter your password again")
 	if !strings.HasPrefix(secret, sessionPrefix) {
@@ -208,8 +191,7 @@ func (c *Core) LoginSecondFactor(ctx context.Context, pendingSecret string, v ap
 		return LoginResult{}, err
 	}
 	u, s := row.User, row.Session
-	// The password's limiter: per email and IP, so guessing codes can't
-	// lock the owner out from their own address.
+
 	if !c.loginLimit.Allow(u.Email, clientIP, now()) {
 		return LoginResult{}, errTooManyFactors
 	}
@@ -240,11 +222,6 @@ func (c *Core) LoginSecondFactor(ctx context.Context, pendingSecret string, v ap
 	return c.signIn(ctx, u, via, clientIP)
 }
 
-// checkFactor verifies v as u's second factor, answering a passkey
-// ceremony of purpose started in session sessionID, and returns its kind.
-// Recovery codes count only with recovery (signing in, not step-ups).
-// Codes spend u's failure budget (factorWait) whichever path they come
-// through; a right one clears it. Passkeys can't be guessed and don't.
 func (c *Core) checkFactor(ctx context.Context, purpose string, u store.User, sessionID int64, v apitypes.Verification, recovery bool) (string, error) {
 	if n := countTrue(v.Passkey != nil, v.Code != "", v.RecoveryCode != ""); n != 1 {
 		return "", invalid("give one of a passkey, an authenticator app code or a recovery code")
@@ -279,18 +256,12 @@ func (c *Core) checkFactor(ctx context.Context, purpose string, u store.User, se
 	return kind, err
 }
 
-// Wrong codes in a row a user may make before each next try waits
-// (doubling from a second up to maxFactorWait), and after which codes are
-// refused until `dock admin reset-2fa` or a password reset. With a stolen
-// password, guessing a code then takes years instead of days.
 const (
 	factorBackoffAfter = 10
 	factorLockAt       = 100
 	maxFactorWait      = time.Hour
 )
 
-// factorWait is how long a user with failures wrong codes in a row, the
-// last at last, waits before the next try at t, or locked.
 func factorWait(failures int64, last *time.Time, t time.Time) (time.Duration, bool) {
 	if failures >= factorLockAt {
 		return 0, true
@@ -302,7 +273,6 @@ func factorWait(failures int64, last *time.Time, t time.Time) (time.Duration, bo
 	return max(0, last.Add(d).Sub(t)), false
 }
 
-// countTrue counts the true bs.
 func countTrue(bs ...bool) int {
 	n := 0
 	for _, b := range bs {
@@ -313,7 +283,6 @@ func countTrue(bs ...bool) int {
 	return n
 }
 
-// checkTOTP accepts an authenticator app code of u's, once.
 func (c *Core) checkTOTP(ctx context.Context, u store.User, code string) error {
 	rows, err := c.store.ListUserFactors(ctx, u.ID)
 	if err != nil {
@@ -343,7 +312,6 @@ func (c *Core) checkTOTP(ctx context.Context, u store.User, code string) error {
 	return errf(apitypes.CodeUnauthorized, "wrong code; check your authenticator app and try the current one")
 }
 
-// useRecoveryCode spends one of u's recovery codes and audits it.
 func (c *Core) useRecoveryCode(ctx context.Context, u store.User, code string) error {
 	n, err := c.store.UseRecoveryCode(ctx, store.UseRecoveryCodeParams{Now: ptr(now()), UserID: u.ID, Hash: hashSecret(normalizeRecoveryCode(code))})
 	if err != nil {
@@ -358,11 +326,8 @@ func (c *Core) useRecoveryCode(ctx context.Context, u store.User, code string) e
 	return nil
 }
 
-// recoveryAlphabet is lowercase base32 without look-alikes (0, 1, l, o).
 const recoveryAlphabet = "abcdefghijkmnpqrstuvwxyz23456789"
 
-// newRecoveryCodes returns recoveryCodeCount codes as shown
-// ("abcd-efgh-ijkm-npqr") and their hashes.
 func newRecoveryCodes() (codes, hashes []string) {
 	for range recoveryCodeCount {
 		b := make([]byte, recoveryCodeLen)
@@ -372,7 +337,7 @@ func newRecoveryCodes() (codes, hashes []string) {
 			if i > 0 && i%4 == 0 {
 				s.WriteByte('-')
 			}
-			s.WriteByte(recoveryAlphabet[x%32]) // 256 is a multiple of 32: no bias
+			s.WriteByte(recoveryAlphabet[x%32])
 		}
 		codes = append(codes, s.String())
 		hashes = append(hashes, hashSecret(normalizeRecoveryCode(s.String())))
@@ -380,15 +345,10 @@ func newRecoveryCodes() (codes, hashes []string) {
 	return codes, hashes
 }
 
-// normalizeRecoveryCode accepts a code as typed: any case, dashes and
-// spaces anywhere.
 func normalizeRecoveryCode(s string) string {
 	return strings.ToLower(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(s)))
 }
 
-// requireRecent checks a UI session proved who it is within ReauthWindow,
-// for sensitive actions; the UI asks (POST /me/reauth) and retries. Tokens
-// are credentials of their own and pass, as does the system.
 func (a Actor) requireRecent(action string) error {
 	if a.SessionID == 0 || now().Sub(a.VerifiedAt) <= ReauthWindow {
 		return nil
@@ -396,8 +356,6 @@ func (a Actor) requireRecent(action string) error {
 	return errf(apitypes.CodeReauthRequired, "%s needs you to confirm it's you; you signed in or confirmed more than %d minutes ago", action, int(ReauthWindow.Minutes()))
 }
 
-// sessionUser loads the user of a UI session for managing their own
-// second factors, which needs a browser and a recent confirmation.
 func (c *Core) sessionUser(ctx context.Context, a Actor, action string) (store.User, error) {
 	if a.SessionID == 0 {
 		return store.User{}, errf(apitypes.CodeForbidden, "%s is done in the browser, on your account page", action)
@@ -455,7 +413,7 @@ func (c *Core) Reauth(ctx context.Context, a Actor, v apitypes.Verification, cli
 	}
 	if CodeOf(err) == apitypes.CodeUnauthorized {
 		c.audit(ctx, a.platform(), "user.reauth_failed", nil, nil, u.Email, fmt.Sprintf("failed to confirm from %s: %v", clientIP, err))
-		// A stolen session cookie gets a few tries, then the session ends.
+
 		if n, ferr := c.store.FailSecondFactor(ctx, a.SessionID); ferr == nil && n >= maxFactorAttempts {
 			_ = c.store.DeleteSessionByID(ctx, a.SessionID)
 			return errf(apitypes.CodeUnauthorized, "signed out after too many failed confirmations; sign in again")
@@ -546,10 +504,6 @@ func (c *Core) AddTOTP(ctx context.Context, a Actor, req apitypes.AddTOTPRequest
 	}, step)
 }
 
-// addFactor stores a new second factor of u's (a TOTP one with its first
-// accepted step) and makes the caller's session count as two-factor. The
-// first factor also creates recovery codes, returned once, and ends u's
-// other sessions, which never proved it.
 func (c *Core) addFactor(ctx context.Context, a Actor, u store.User, p store.CreateUserFactorParams, step int64) (apitypes.FactorAdded, error) {
 	var out apitypes.FactorAdded
 	var codes []string
@@ -599,8 +553,6 @@ func (c *Core) addFactor(ctx context.Context, a Actor, u store.User, p store.Cre
 	return out, nil
 }
 
-// replaceRecoveryCodes replaces a user's recovery codes with new ones and
-// returns them.
 func replaceRecoveryCodes(ctx context.Context, q *store.Queries, userID int64) ([]string, error) {
 	if err := q.DeleteRecoveryCodes(ctx, userID); err != nil {
 		return nil, err
@@ -656,9 +608,6 @@ func cmpErrs(a, b error) error {
 	return b
 }
 
-// twoFactorRequiredOf names what requires u to have a second factor: one
-// of their orgs, or the platform when they are an operator. "" for
-// nothing.
 func (c *Core) twoFactorRequiredOf(ctx context.Context, q *store.Queries, u store.User) (string, error) {
 	if u.PlatformRole != nil && c.operators2FA.Load() {
 		return "the platform", nil
@@ -814,8 +763,6 @@ func (c *Core) SetPlatformSecurity(ctx context.Context, a Actor, req apitypes.Pl
 	return req, nil
 }
 
-// loadPlatformSecurity reads the platform's sign-in policy into memory,
-// where every authentication reads it.
 func (c *Core) loadPlatformSecurity(ctx context.Context) error {
 	on, err := c.store.GetOperatorsTwoFactor(ctx)
 	if store.IsNotFound(err) {

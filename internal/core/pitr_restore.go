@@ -21,16 +21,12 @@ import (
 // new service like every database restore (ADR 0061), or explicitly in
 // place behind a safety snapshot (ADR 0047).
 
-// pitrPlan is what a restore to a time restores from.
 type pitrPlan struct {
 	base   store.Backup
 	cfg    walarchive.Config
 	target time.Time
 }
 
-// planToTime picks the base backup a restore of ss to target starts from
-// and checks the archive holds every commit up to it, saying what's
-// possible when it doesn't.
 func (c *Core) planToTime(ctx context.Context, ss svcScope, target time.Time) (pitrPlan, error) {
 	if target.After(now()) {
 		return pitrPlan{}, invalid("%s is in the future", target.UTC().Format(time.RFC3339))
@@ -56,7 +52,7 @@ func (c *Core) planToTime(ctx context.Context, ss svcScope, target time.Time) (p
 		case !b.ConsistentAt.After(target):
 			base = &bases[i]
 		case next == nil:
-			next = b.ConsistentAt // the first base backup after the time
+			next = b.ConsistentAt
 		}
 	}
 	switch {
@@ -74,17 +70,12 @@ func (c *Core) planToTime(ctx context.Context, ss svcScope, target time.Time) (p
 		return pitrPlan{}, c.archiveUnreadable(ss, err)
 	}
 	if err := ix.Reaches(base.WalStart, base.WalSegmentBytes, target); err != nil {
-		// A later base backup means the archive started over after this
-		// one's ended (turned off and on, an in-place restore): the time
-		// is in the gap, and waiting won't fill it.
+
 		if cov, cerr := ix.Cover(base.WalStart, base.WalSegmentBytes); cerr == nil && cov.Last != "" && next != nil {
 			return pitrPlan{}, invalid("%s can't be restored to %s: it wasn't archived from %s to %s (point-in-time restore was off or started over); %s",
 				ss, target.UTC().Format(time.RFC3339), cov.Through.UTC().Format(time.RFC3339), next.UTC().Format(time.RFC3339), c.restorableText(ctx, ss, set, bases))
 		}
-		// The same without a later base backup: the archive started over
-		// and the base backup that opens the new one isn't there yet (it
-		// runs, waits for the storage, or failed). Waiting for archiving
-		// doesn't help; that backup does.
+
 		if cov, cerr := ix.Cover(base.WalStart, base.WalSegmentBytes); cerr == nil && cov.Last != "" {
 			if row, rerr := c.store.GetPITR(ctx, ss.svc.ID); rerr == nil && row.Enabled && !c.isLeaving(ss.svc.ID) && row.Generation != base.WalGeneration {
 				return pitrPlan{}, invalid("%s can't be restored to %s: its archive started over after %s (an in-place restore, or point-in-time restore off and on) and the base backup that opens the new one hasn't succeeded yet (`dock backup list` shows it); until it has, %s",
@@ -96,10 +87,8 @@ func (c *Core) planToTime(ctx context.Context, ss svcScope, target time.Time) (p
 	return pitrPlan{base: *base, cfg: cfg, target: target}, nil
 }
 
-// restorableText says which times ss restores to, for a refusal: the
-// ranges its Backups page shows (pitrRanges).
 func (c *Core) restorableText(ctx context.Context, ss svcScope, set store.BackupSetting, bases []store.Backup) string {
-	row, _ := c.store.GetPITR(ctx, ss.svc.ID) // zero without one: every generation ended
+	row, _ := c.store.GetPITR(ctx, ss.svc.ID)
 	live, _ := c.archiverLive(ctx, ss, row.Enabled && !c.isLeaving(ss.svc.ID))
 	ranges := c.pitrRanges(ctx, ss, row, pitrGenerations(bases, set.Repository), live)
 	if len(ranges) == 0 {
@@ -112,11 +101,6 @@ func (c *Core) restorableText(ctx context.Context, ss svcScope, set store.Backup
 	return "it restores " + strings.Join(parts, " and ")
 }
 
-// latestRestorable is the newest moment ss restores to: where the
-// archive of its newest base backup ends, read from the bucket (one
-// listing). For a running database that is up to a minute behind it
-// (archive_timeout); for a stopped one it is its last commit, since
-// Postgres hands over its last segment at a clean shutdown.
 func (c *Core) latestRestorable(ctx context.Context, ss svcScope) (time.Time, error) {
 	set, err := c.backupSettings(ctx)
 	if err != nil {
@@ -174,11 +158,6 @@ func (c *Core) RestoreLatest(ctx context.Context, a Actor, ref ServiceRef, req a
 	return c.RestoreBackup(ctx, a, ref, req)
 }
 
-// archiveUnreadable is the refusal of a restore to a time whose WAL
-// archive can't be listed: the storage is down or refuses, which the one
-// who asked can look into, so it is not an internal error. A network
-// failure is said in plain words; anything else is logged, since its text
-// can carry the storage's internals.
 func (c *Core) archiveUnreadable(ss svcScope, err error) error {
 	why := httpkit.NetErrorText(err, 0)
 	if why == "" {
@@ -188,9 +167,6 @@ func (c *Core) archiveUnreadable(ss svcScope, err error) error {
 	return conflict("%s can't be restored to a time right now: its WAL archive on the backup storage can't be read (%s); check the storage (`dock backup status`) and try again", ss, why)
 }
 
-// restoreToTime restores ss as it was at req.ToTime, into a new service
-// or (req.InPlace) itself. The caller checked deploy scope and that ss
-// is a template database.
 func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbTemplate, req apitypes.RestoreBackupRequest) (apitypes.RestoreResult, error) {
 	if t.database != apitypes.DatabasePostgres {
 		return apitypes.RestoreResult{}, invalid("only Postgres databases restore to a time; restore one of %s's backups instead", ss)
@@ -228,8 +204,7 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	if err := c.claimWhere(ctx, ss, 0, conflict("a backup or restore of %s is already running; wait for it to finish", ss), "restore"); err != nil {
 		return apitypes.RestoreResult{}, err
 	}
-	// The data files hold the source's credentials, so the new service
-	// takes them (as a snapshot's restore does).
+
 	to, err := c.createFromTemplate(ctx, a, ss.envScope, name, t, templateOptions{noDeploy: true, image: ss.svc.Image, keep: keep, marksFrom: ss.svc.ID})
 	if err != nil {
 		c.releaseService(ss.svc.ID)
@@ -280,15 +255,10 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	return apitypes.RestoreResult{Service: svc, Restore: toBackupRun(row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, err
 }
 
-// timeRestore names a restore to a time for lockForRestore.
 func timeRestore(t time.Time) volumeRestore {
 	return volumeRestore{what: "the restore to " + t.UTC().Format(time.RFC3339), watch: "`dock backup list`"}
 }
 
-// recoverJob runs the restore to a time's job into the volume vol of to
-// (the new service, or the database itself): the base backup unpacked
-// and the archive replayed to the plan's time. keep holds the
-// credentials the data files have.
 func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbTemplate, plan pitrPlan, rowID int64, vol string, keep map[string]string) (string, error) {
 	rt, err := c.runtimeFor(to.env.ServerID)
 	if err != nil {
@@ -315,11 +285,6 @@ func (c *Core) recoverJob(ctx context.Context, to svcScope, t dbTemplate, plan p
 	return jobLog(spec.Env, out), err
 }
 
-// restoreToTimeInPlace restores the database itself to the plan's time:
-// it stops, a safety snapshot keeps what it holds (restoring that one
-// undoes this), the job restores into its volume, and it starts again.
-// Archiving then starts a new generation with a base backup: the restored
-// database is another history than the one archived so far.
 func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t dbTemplate, plan pitrPlan, keep map[string]string) (apitypes.RestoreResult, error) {
 	at := plan.target.UTC().Format(time.RFC3339)
 	safety, safetyVols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, timeSafetyNote(plan.target), 0)
@@ -383,9 +348,6 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 	return apitypes.RestoreResult{Service: out, Restore: toBackupRun(row, ss.svc.Name, map[int64]string{ss.svc.ID: ss.svc.Name})}, err
 }
 
-// pitrNewGeneration starts a new archive generation for a database whose
-// data was replaced, before it starts again: its archiver moves to the
-// new folder, and the next base backup starts the window over.
 func (c *Core) pitrNewGeneration(ctx context.Context, ss svcScope) {
 	if !c.pitrOn(ss.svc.ID) {
 		return
@@ -400,11 +362,6 @@ func (c *Core) pitrNewGeneration(ctx context.Context, ss svcScope) {
 	}
 }
 
-// finishToTime records a restore to a time's outcome once; to is the
-// service restored into. The claim on the source ends first, as in
-// runBackup. A failed restore into a new service archives that service
-// under another name and raises an alert (restoreTargetFailed) before
-// the row says so; a successful one closes that alert.
 func (c *Core) finishToTime(ctx context.Context, from svcScope, to string, row store.Backup, log string, err error) {
 	c.releaseService(from.svc.ID)
 	c.panel.Forget(from.svc.ID)

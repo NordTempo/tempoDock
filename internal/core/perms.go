@@ -88,21 +88,15 @@ const (
 	permCount
 )
 
-// permInfo describes a permission.
 type permInfo struct {
 	name  string
 	level PermLevel
-	// secret: holding it reaches the service's secret values (the code
-	// it runs or ships reads them), whatever variables.read_secret says.
+
 	secret bool
-	// read: it only reads. In a project, one held in any of its
-	// environments is enough; a change to a project needs it on the
-	// whole project (today's environment limit lets a token read its
-	// project, not change it).
+
 	read bool
 }
 
-// permTable is every permission, by Perm.
 var permTable = [permCount]permInfo{
 	PermEnvView:             {"env.view", PermEnv, false, true},
 	PermServiceOperate:      {"service.operate", PermEnv, false, false},
@@ -129,8 +123,7 @@ var permTable = [permCount]permInfo{
 	// (ADR 0112), so managing them takes the whole org.
 	PermCertificatesManage: {"certificates.manage", PermOrg, false, false},
 	PermAnalyticsRead:      {"analytics.read", PermEnv, false, true},
-	// Replays show what visitors saw and did: the pages' text unless the
-	// site masks it (inputs always are), so a role may leave them out.
+
 	PermAnalyticsReplays:  {"analytics.replays", PermEnv, false, true},
 	PermAnalyticsWrite:    {"analytics.write", PermEnv, false, false},
 	PermAnalyticsManage:   {"analytics.manage", PermOrg, false, false},
@@ -162,7 +155,6 @@ func (p Perm) String() string { return permTable[p].name }
 // Perms is a set of permissions.
 type Perms uint64
 
-// permsOf is the set of ps.
 func permsOf(ps ...Perm) Perms {
 	var s Perms
 	for _, p := range ps {
@@ -171,10 +163,8 @@ func permsOf(ps ...Perm) Perms {
 	return s
 }
 
-// has reports whether the set holds p.
 func (s Perms) has(p Perm) bool { return s&(1<<p) != 0 }
 
-// allPerms is every permission: Full access.
 const allPerms = Perms(1<<permCount - 1)
 
 // areaRole is a built-in building block (ADR 0080): one area of Dock, with
@@ -184,20 +174,17 @@ type areaRole struct {
 	levels    []roleLevel
 }
 
-// roleLevel is one level of an area role and what it adds.
 type roleLevel struct {
 	name string
 	adds Perms
 }
 
-// areaRoles are the built-in roles, the same in every org.
 var areaRoles = []areaRole{
 	{"deploy", "Deploy", []roleLevel{
 		{"view", permsOf(PermEnvView)},
 		{"operate", permsOf(PermServiceOperate)},
 		{"edit", permsOf(PermDeploy, PermRun, PermConfigWrite, PermEnvironmentsCreate, PermProjectsCreate)},
-		// A shell is the serving container itself: beyond edit, so
-		// Developers (deploy:edit) don't hold it.
+
 		{"shell", permsOf(PermShell)},
 	}},
 	{"variables", "Variables and secrets", []roleLevel{
@@ -216,8 +203,7 @@ var areaRoles = []areaRole{
 		{"write", permsOf(PermDataWrite)},
 		{"full", permsOf(PermDataSensitive)},
 	}},
-	// Sensitive columns on their own, beside a Data panel level below
-	// full: "read, with the sensitive columns visible".
+
 	{"sensitive", "Sensitive columns", []roleLevel{{"", permsOf(PermDataSensitive)}}},
 	{"domains", "Domains", []roleLevel{
 		{"view", permsOf(PermDomainsRead)},
@@ -253,8 +239,6 @@ var areaRoles = []areaRole{
 	{"full", "Full access", []roleLevel{{"", allPerms}}},
 }
 
-// builtinRole is an area role at a level ("deploy:edit", "approver"), the
-// name grants store; ok is false for one that doesn't exist.
 func builtinRole(key, level string) (Perms, bool) {
 	for _, r := range areaRoles {
 		if r.key != key {
@@ -271,7 +255,6 @@ func builtinRole(key, level string) (Perms, bool) {
 	return 0, false
 }
 
-// mustRole is builtinRole for the seeds below, which name real ones.
 func mustRole(key, level string) Perms {
 	s, ok := builtinRole(key, level)
 	if !ok {
@@ -294,6 +277,5 @@ var (
 		mustRole("analytics", "edit") | mustRole("status_pages", "post")
 )
 
-// dataPerms are the Data panel's permissions, decided per environment kind.
 const dataPerms = Perms(1<<PermDataSchema | 1<<PermDataRead | 1<<PermDataPropose | 1<<PermDataWrite |
 	1<<PermDataSensitive | 1<<PermDataApprove)

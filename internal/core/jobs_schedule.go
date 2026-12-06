@@ -10,18 +10,10 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// jobRetry is when the job scheduler tries again after its own query
-// failed (the database was busy or locked).
 const jobRetry = time.Minute
 
-// maxCatchUp bounds the walk to a job's latest missed due time after a
-// long downtime (a job every minute, down for a year, is 525,600 steps).
 const maxCatchUp = 1 << 20
 
-// kickJobs wakes the job scheduler for a new pass, starting it if it
-// isn't running: a job changed, a run of one ended, a server reconnected
-// or a release went active, and once at start-up. A kick after Close
-// does nothing.
 func (c *Core) kickJobs() {
 	c.jobs.mu.Lock()
 	defer c.jobs.mu.Unlock()
@@ -50,7 +42,7 @@ func (c *Core) scheduleJobs() {
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
 	for {
-		// A panic in a pass is that pass's error: the next comes after jobRetry.
+
 		next, err := caught(c.log, "a pass of the job scheduler", func() (time.Time, error) { return c.jobPass(c.ctx) })
 		if c.ctx.Err() != nil {
 			return
@@ -63,8 +55,7 @@ func (c *Core) scheduleJobs() {
 			if c.stopScheduling() {
 				return
 			}
-			// A kick came in during the pass (a job set or enabled) and
-			// stopScheduling took it: pass again now, don't wait for it.
+
 			continue
 		}
 		var wake <-chan time.Time
@@ -83,9 +74,6 @@ func (c *Core) scheduleJobs() {
 	}
 }
 
-// stopScheduling marks the scheduler stopped unless a kick came in since
-// its pass; then it takes the kick and the caller passes again. Kicks and
-// this check are under one lock, so none is lost.
 func (c *Core) stopScheduling() bool {
 	c.jobs.mu.Lock()
 	defer c.jobs.mu.Unlock()
@@ -122,7 +110,7 @@ func (c *Core) jobPass(ctx context.Context) (time.Time, error) {
 	for _, j := range rows {
 		sched, loc, err := parseJobSchedule(j.Schedule, j.Timezone)
 		if err != nil {
-			// Checked when it was set; a timezone the host lost since.
+
 			c.log.Warn("job with a bad schedule", "job", j.ID, "err", err)
 			continue
 		}
@@ -135,13 +123,13 @@ func (c *Core) jobPass(ctx context.Context) (time.Time, error) {
 			continue
 		}
 		if !c.online(j.ServerID) {
-			continue // its server's reconnect kicks a pass
+			continue
 		}
 		slot := latestDue(sched, due, n)
 		if err := c.store.SetServiceJobDue(ctx, store.SetServiceJobDueParams{LastDueAt: &slot, ID: j.ID}); err != nil {
 			return next, err
 		}
-		// One that couldn't start is recorded as skipped, with why.
+
 		if _, err := c.startJob(ctx, j.ID, j.ServiceID, apitypes.TriggerSchedule, System); err != nil {
 			c.log.Info("scheduled job skipped", "job", j.ID, "err", err)
 		}
@@ -150,8 +138,6 @@ func (c *Core) jobPass(ctx context.Context) (time.Time, error) {
 	return next, nil
 }
 
-// jobBase is the time a job's due times count from: when it last ran
-// (or skipped) for one, or when its schedule was set, the later.
 func jobBase(updated time.Time, lastDue *time.Time) time.Time {
 	if lastDue != nil && lastDue.After(updated) {
 		return *lastDue
@@ -159,8 +145,6 @@ func jobBase(updated time.Time, lastDue *time.Time) time.Time {
 	return updated
 }
 
-// latestDue walks from a due time to the latest one not after t: missed
-// times collapse into one run.
 func latestDue(s cron.Schedule, due, t time.Time) time.Time {
 	for range maxCatchUp {
 		n := s.Next(due)
@@ -172,7 +156,6 @@ func latestDue(s cron.Schedule, due, t time.Time) time.Time {
 	return due
 }
 
-// parseJobSchedule parses a job's expression and timezone.
 func parseJobSchedule(expr, tz string) (cron.Schedule, *time.Location, error) {
 	s, err := cron.Parse(expr)
 	if err != nil {
@@ -182,12 +165,8 @@ func parseJobSchedule(expr, tz string) (cron.Schedule, *time.Location, error) {
 	return s, loc, err
 }
 
-// locations caches the timezones jobs use: loading one reads and parses
-// its tzdata, on every pass otherwise. Bounded by the IANA names (about
-// 600), which are all a lookup can store.
 var locations sync.Map
 
-// jobLocation loads a timezone, once.
 func jobLocation(name string) (*time.Location, error) {
 	if loc, ok := locations.Load(name); ok {
 		return loc.(*time.Location), nil

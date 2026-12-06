@@ -17,8 +17,6 @@ import (
 // tokens, operators' `dock login` tokens) keep working as legacy tokens
 // until an operator splits them or they expire.
 
-// platformTokenPrefix starts a platform token's secret, so a person (and
-// the CLI) can tell it from an org's token at a glance.
 const platformTokenPrefix = tokenPrefix + "p_"
 
 // CreatePlatformToken makes a platform token with req.Role. A person with
@@ -127,7 +125,7 @@ func (c *Core) SplitToken(ctx context.Context, a Actor, id int64) (apitypes.Spli
 		t.Operator = false
 		out.Token = toToken(ctx, newNames(c.store), t)
 		if t.Origin == "cli_login" {
-			return nil // its person logs in to the platform themselves
+			return nil
 		}
 		role := string(apitypes.PlatformOperator)
 		secret, hash := newSecret(platformTokenPrefix)
@@ -150,8 +148,6 @@ func (c *Core) SplitToken(ctx context.Context, a Actor, id int64) (apitypes.Spli
 	return out, nil
 }
 
-// platformToken loads a token the platform's token list shows: a
-// platform token or a legacy one, not revoked.
 func (c *Core) platformToken(ctx context.Context, id int64) (store.Token, error) {
 	t, err := c.store.GetToken(ctx, id)
 	if store.IsNotFound(err) || err == nil && (t.RevokedAt != nil || t.Platform == nil && !t.Operator) {

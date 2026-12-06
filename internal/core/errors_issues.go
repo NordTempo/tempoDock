@@ -18,14 +18,12 @@ import (
 // facets. Issues of archived services, environments and projects are
 // hidden.
 
-// List sizes.
 const (
 	defaultErrorList = 200
 	maxErrorList     = 500
-	// errorTrendHours is how many hours an issue's trend has.
+
 	errorTrendHours = 24
-	// errorQuietFor resolves an open issue without an occurrence, and
-	// errorKeepFor deletes a resolved one (retainErrors).
+
 	errorQuietFor = 7 * 24 * time.Hour
 	errorKeepFor  = 30 * 24 * time.Hour
 )
@@ -42,10 +40,8 @@ type ErrorFilter struct {
 	Limit int
 }
 
-// errorStates maps a filter's state to the queries' state parameter.
 var errorStates = map[string]int64{"": 1, "open": 1, "resolved": 2, "all": 0}
 
-// issueRow is an issue as the list queries return it.
 type issueRow = store.ListOrgErrorIssuesRow
 
 // ListErrors returns the issues of the actor's org that match f, new
@@ -137,8 +133,6 @@ func (c *Core) ListErrors(ctx context.Context, a Actor, f ErrorFilter) (apitypes
 	return out, nil
 }
 
-// errorIssueRows runs the list query f's shape needs: a service's, a
-// project's (also for a token limited to one) or the org's.
 func (c *Core) errorIssueRows(ctx context.Context, a Actor, f ErrorFilter, state, maxRows int64) ([]issueRow, error) {
 	const action = "reading errors"
 	switch {
@@ -171,7 +165,6 @@ func (c *Core) errorIssueRows(ctx context.Context, a Actor, f ErrorFilter, state
 	return c.store.ListOrgErrorIssues(ctx, store.ListOrgErrorIssuesParams{OrgID: a.OrgID, Environment: f.Environment, State: state, MaxRows: maxRows})
 }
 
-// convertRows converts one query's rows to another's of the same shape.
 func convertRows[T, U any](rows []T, conv func(T) U) []U {
 	out := make([]U, len(rows))
 	for i, r := range rows {
@@ -196,11 +189,6 @@ func (c *Core) GetError(ctx context.Context, a Actor, id int64) (apitypes.ErrorI
 	return d, err
 }
 
-// errorTrace is a log issue's newest trace: a span whose exception has
-// the issue's fingerprint, from an hour before it was last seen to five
-// minutes after (spans start before the line is logged, and SDKs send
-// them seconds later). nil when tracing is off, nothing matched or the
-// trace store isn't answering: the issue reads without it.
 func (c *Core) errorTrace(ctx context.Context, i store.ErrorIssue) *apitypes.TraceRef {
 	cl, _ := c.tracesClient()
 	if cl == nil || apitypes.ErrorSource(i.Source) != apitypes.ErrorFromLogs {
@@ -216,7 +204,6 @@ func (c *Core) errorTrace(ctx context.Context, i store.ErrorIssue) *apitypes.Tra
 	return &apitypes.TraceRef{ID: res.Trace.String(), At: time.UnixMicro(res.Start).UTC()}
 }
 
-// errorDetail is a loaded issue with its trend and sample.
 func (c *Core) errorDetail(ctx context.Context, r store.GetErrorIssueRow) (apitypes.ErrorIssueDetail, error) {
 	t := now()
 	since := trendStart(t)
@@ -242,8 +229,6 @@ func (c *Core) errorDetail(ctx context.Context, r store.GetErrorIssueRow) (apity
 	return apitypes.ErrorIssueDetail{ErrorIssue: toErrorIssue(row, trend, t), Sample: i.Sample}, nil
 }
 
-// errorIssue loads an issue the actor may see: another org's, or one of
-// an archived service, is not found.
 func (c *Core) errorIssue(ctx context.Context, a Actor, id int64) (store.GetErrorIssueRow, error) {
 	r, err := c.store.GetErrorIssue(ctx, id)
 	missing := notFound("error %d not found; `dock errors` lists the open ones", id)
@@ -312,22 +297,16 @@ func (c *Core) ResolveError(ctx context.Context, a Actor, id int64) (apitypes.Er
 	return d.ErrorIssue, err
 }
 
-// trendStart is the start (Unix seconds) of the first hour of a trend
-// that ends with now's hour.
 func trendStart(t time.Time) int64 {
 	return t.Truncate(time.Hour).Unix() - (errorTrendHours-1)*3600
 }
 
-// addTrend adds an hour's count to a trend starting at since.
 func addTrend(trend []int64, since, hour, n int64) {
 	if i := (hour - since) / 3600; i >= 0 && i < int64(len(trend)) {
 		trend[i] += n
 	}
 }
 
-// errorState is where an issue stands: resolved, regressed (seen again
-// after it was resolved, until it is resolved again), new (first seen in
-// the service's active release, or in the last 24 hours) or ongoing.
 func errorState(r issueRow, t time.Time) apitypes.ErrorState {
 	switch {
 	case r.ResolvedAt != nil:
@@ -340,12 +319,10 @@ func errorState(r issueRow, t time.Time) apitypes.ErrorState {
 	return apitypes.ErrorOngoing
 }
 
-// stateRank orders states as a list shows them.
 func stateRank(s apitypes.ErrorState) int {
 	return slices.Index([]apitypes.ErrorState{apitypes.ErrorNew, apitypes.ErrorRegressed, apitypes.ErrorOngoing, apitypes.ErrorResolved}, s)
 }
 
-// toErrorIssue converts a row; a nil trend is a day without errors.
 func toErrorIssue(r issueRow, trend []int64, t time.Time) apitypes.ErrorIssue {
 	if trend == nil {
 		trend = make([]int64, errorTrendHours)
@@ -358,10 +335,6 @@ func toErrorIssue(r issueRow, trend []int64, t time.Time) apitypes.ErrorIssue {
 	}
 }
 
-// retainErrors runs on the retention pass: open issues without an
-// occurrence for errorQuietFor resolve by themselves, resolved ones not
-// seen for errorKeepFor go, and hourly counts past errorQuietFor are
-// pruned.
 func (c *Core) retainErrors(ctx context.Context, t time.Time) (resolved, pruned int64, err error) {
 	if resolved, err = c.store.AutoResolveErrorIssues(ctx, store.AutoResolveErrorIssuesParams{Now: ptr(t.UTC()), Cutoff: t.Add(-errorQuietFor).UTC()}); err != nil {
 		return 0, 0, err
@@ -373,7 +346,6 @@ func (c *Core) retainErrors(ctx context.Context, t time.Time) (resolved, pruned 
 	return resolved, pruned, err
 }
 
-// releaseNewErrors counts a service's issues first seen in a release.
 func (c *Core) releaseNewErrors(ctx context.Context, serviceID, number int64) (int, error) {
 	n, err := c.store.CountReleaseNewErrors(ctx, store.CountReleaseNewErrorsParams{ServiceID: serviceID, FirstRelease: number})
 	return int(n), err

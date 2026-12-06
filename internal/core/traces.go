@@ -16,52 +16,28 @@ import (
 	"github.com/NordTempo/tempoDock/internal/traces"
 )
 
-// The trace store: spans for tracing over OTLP, kept by the
-// dock-analytics binary in a container of its own (`dock-analytics
-// traces`) beside the analytics store, on the analytics server, with the
-// install's analytics token. Apart from the analytics store so a backlog
-// of spans can't take its memory.
-//
-// Operators turn tracing on (EnableTraces), which doesn't need analytics
-// on. The control plane then keeps the trace store running as it does the
-// analytics store: on start, whenever its server reconnects, and when the
-// status finds it down. Spans are diagnostics kept for days, so they don't
-// move: when the analytics server changes, the trace store starts empty
-// there and the old one goes. Once a day, with the analytics salts, days
-// past [traces] retention_days are dropped.
-
-// tracesState is the trace store as the control plane runs it.
 type tracesState struct {
 	mu sync.Mutex
-	// client reaches the trace store, nil while tracing is off; serverID
-	// is the server it runs on.
+
 	client   *analytics.Client
 	serverID int64
-	// runCtx ends when the client or its server changes, or tracing is
-	// turned off, ending the spans forwarders' tails.
+
 	runCtx    context.Context
 	runCancel context.CancelFunc
-	// keyEpoch is the trace key's epoch (RotateTraceKey).
+
 	keyEpoch int64
-	// reads holds a slot per trace being read (traceReadSlot).
+
 	reads chan struct{}
-	// forwarding holds the servers' trace spools (spans, metrics) with a
-	// forwarder running.
+
 	forwarding map[spoolOf]bool
-	// starting is set while a start runs; storeErr is why the last one
-	// failed, "" once one worked.
+
 	starting  bool
 	startedAt time.Time
 	storeErr  string
 }
 
-// traceStoreTimeout bounds a start of the trace store (it may download
-// the binary) and its removal.
 const traceStoreTimeout = storeStartTimeout
 
-// runTraces connects to the trace store on the analytics server of st,
-// starts it there in the background, hands every server the trace key and
-// starts the spans forwarders.
 func (c *Core) runTraces(st store.AnalyticsSetting) error {
 	token, err := c.box.Open(st.Token, analyticsTokenAAD)
 	if err != nil {
@@ -78,7 +54,7 @@ func (c *Core) runTraces(st store.AnalyticsSetting) error {
 	c.newTracesRun()
 	c.traces.mu.Unlock()
 	c.ensureTraceStore(serverID)
-	// The servers' ingests take spans once they have the key.
+
 	c.pushAnalyticsToAll(c.ctx)
 	c.forwardTracesFrom(c.localID)
 	if c.nodes != nil {
@@ -95,8 +71,6 @@ func (c *Core) runTraces(st store.AnalyticsSetting) error {
 	return nil
 }
 
-// newTracesRun ends the forwarders' tails of the old trace store and
-// starts a new run; mu is held. A nil client (tracing off) ends them.
 func (c *Core) newTracesRun() {
 	if c.traces.runCancel != nil {
 		c.traces.runCancel()
@@ -104,8 +78,6 @@ func (c *Core) newTracesRun() {
 	c.traces.runCtx, c.traces.runCancel = context.WithCancel(c.ctx)
 }
 
-// traceClient reaches the trace store on serverID, over the node link for
-// a remote one.
 func (c *Core) traceClient(serverID int64, token string) *analytics.Client {
 	return &analytics.Client{
 		BaseURL: "http://traces",
@@ -119,8 +91,6 @@ func (c *Core) traceClient(serverID int64, token string) *analytics.Client {
 	}
 }
 
-// traceKey is the key trace tokens are minted and checked with, nil while
-// tracing is off: derived from the analytics token and the key's epoch.
 func (c *Core) traceKey() []byte {
 	c.traces.mu.Lock()
 	defer c.traces.mu.Unlock()
@@ -130,16 +100,12 @@ func (c *Core) traceKey() []byte {
 	return traces.KeyFrom(c.traces.client.Token, c.traces.keyEpoch)
 }
 
-// tracesClient is the trace store's client and server, nil while tracing
-// is off.
 func (c *Core) tracesClient() (*analytics.Client, int64) {
 	c.traces.mu.Lock()
 	defer c.traces.mu.Unlock()
 	return c.traces.client, c.traces.serverID
 }
 
-// ensureTraceStore starts (or updates) the trace store on serverID, in
-// the background, unless a start runs.
 func (c *Core) ensureTraceStore(serverID int64) {
 	cl, _ := c.tracesClient()
 	if cl == nil || !c.online(serverID) {
@@ -155,7 +121,7 @@ func (c *Core) ensureTraceStore(serverID int64) {
 	c.goCounted("starting the trace store", func() {
 		ctx, cancel := context.WithTimeout(c.ctx, traceStoreTimeout)
 		defer cancel()
-		// Through caught: a start that panics still clears starting.
+
 		err := caughtErr(c.log, "starting the trace store", func() error { return c.startTraceStore(ctx, serverID, cl.Token) })
 		c.traces.mu.Lock()
 		c.traces.starting, c.traces.storeErr = false, ""
@@ -173,8 +139,6 @@ func (c *Core) ensureTraceStore(serverID int64) {
 	})
 }
 
-// startTraceStore runs the trace store on serverID from the release's
-// binary for its arch, the analytics store's.
 func (c *Core) startTraceStore(ctx context.Context, serverID int64, token string) error {
 	if serverID != c.localID && c.nodes.State(serverID).Hello.Protocol < remote.TraceStoreProtocol {
 		return fmt.Errorf("the server runs dock %s, which can't run the trace store; update it with `dock update`", c.nodes.State(serverID).Hello.Version)
@@ -187,9 +151,6 @@ func (c *Core) startTraceStore(ctx context.Context, serverID int64, token string
 	return c.runtime(serverID).EnsureAnalyticsStore(ctx, spec)
 }
 
-// tracesServerChanged is called when a server comes online: the trace
-// store starts if it runs there, and one left there by a change of the
-// analytics server while it was offline goes.
 func (c *Core) tracesServerChanged(serverID int64) {
 	cl, traceServer := c.tracesClient()
 	switch {
@@ -203,8 +164,6 @@ func (c *Core) tracesServerChanged(serverID int64) {
 	}
 }
 
-// removeTraceStore removes the trace store and its spans from serverID, in
-// the background. Servers from before the trace store have none.
 func (c *Core) removeTraceStore(serverID int64) {
 	if serverID != c.localID && c.nodes.State(serverID).Hello.Protocol < remote.TraceStoreProtocol {
 		return
@@ -218,9 +177,6 @@ func (c *Core) removeTraceStore(serverID int64) {
 	})
 }
 
-// moveTraceStore follows the analytics server from one server to another:
-// the trace store starts empty on the new one, and the old one and its
-// spans go (when that server is back, if it is offline).
 func (c *Core) moveTraceStore(from, to int64) {
 	c.traces.mu.Lock()
 	cl := c.traces.client
@@ -239,13 +195,8 @@ func (c *Core) moveTraceStore(from, to int64) {
 	}
 }
 
-// metricHoursDays is how long app metrics are kept as hourly rollups,
-// past the minute points' retention_days.
 const metricHoursDays = 90
 
-// pruneTraces drops the days of spans and metric points past [traces]
-// retention_days (points kept as hours for metricHoursDays), in the
-// background, once a day with the analytics salts.
 func (c *Core) pruneTraces() {
 	cl, _ := c.tracesClient()
 	if cl == nil {
@@ -303,8 +254,6 @@ func (c *Core) TracingStatus(ctx context.Context, a Actor) (apitypes.TracingStat
 	return out, nil
 }
 
-// retryTraceStart reports whether the status may start the trace store
-// again: its last start failed, a while ago.
 func (c *Core) retryTraceStart() bool {
 	c.traces.mu.Lock()
 	defer c.traces.mu.Unlock()
@@ -324,8 +273,7 @@ func (c *Core) EnableTraces(ctx context.Context, a Actor) (apitypes.TracingStatu
 			return apitypes.TracingStatus{}, err
 		}
 		t := now()
-		// The analytics settings row holds the token and the server; an
-		// existing one keeps its own.
+
 		if err := c.store.CreateAnalyticsSettings(ctx, store.CreateAnalyticsSettingsParams{Token: sealed, UpdatedBy: a.Name, UpdatedAt: t}); err != nil {
 			return apitypes.TracingStatus{}, err
 		}
@@ -339,7 +287,7 @@ func (c *Core) EnableTraces(ctx context.Context, a Actor) (apitypes.TracingStatu
 		if err := c.runTraces(st); err != nil {
 			return apitypes.TracingStatus{}, err
 		}
-		c.applyAllRoutes(ctx) // routes start traces at the edge
+		c.applyAllRoutes(ctx)
 		c.audit(ctx, a.platform(), "tracing.enable", nil, nil, "tracing", "turned tracing on")
 	}
 	return c.TracingStatus(ctx, a)
@@ -368,8 +316,8 @@ func (c *Core) RotateTraceKey(ctx context.Context, a Actor) (apitypes.TracingSta
 	c.traces.mu.Lock()
 	c.traces.keyEpoch = epoch
 	c.traces.mu.Unlock()
-	c.pushAnalyticsToAll(ctx) // the ingests take only the new key's tokens
-	c.applyAllRoutes(ctx)     // and Caddy's edge spans get new ones
+	c.pushAnalyticsToAll(ctx)
+	c.applyAllRoutes(ctx)
 	c.audit(ctx, a.platform(), "tracing.rotate_key", nil, nil, "tracing", "rotated the trace key: ingest tokens minted before stop working; traced services get new ones with their next deploy or restart")
 	return c.TracingStatus(ctx, a)
 }
@@ -397,8 +345,8 @@ func (c *Core) DisableTraces(ctx context.Context, a Actor) (apitypes.TracingStat
 		c.newTracesRun()
 		c.traces.mu.Unlock()
 		c.wakeForwarders()
-		c.pushAnalyticsToAll(ctx) // the servers' ingests stop taking spans
-		c.applyAllRoutes(ctx)     // and Caddy stops starting traces
+		c.pushAnalyticsToAll(ctx)
+		c.applyAllRoutes(ctx)
 		c.audit(ctx, a.platform(), "tracing.disable", nil, nil, "tracing", "turned tracing off and removed the trace store with its spans")
 		c.publishAnalytics()
 	}

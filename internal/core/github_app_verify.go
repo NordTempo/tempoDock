@@ -94,8 +94,6 @@ func (c *Core) CompleteGitHubInstall(ctx context.Context, installationID int64, 
 	return GitHubInstallStep{Redirect: cfg.AuthCodeURL(verify, oauth2.S256ChallengeOption(f.verifier))}, nil
 }
 
-// recordOrgInstall finishes installing an org's own App: GitHub, asked as
-// the App, says which account installation id is on.
 func (c *Core) recordOrgInstall(ctx context.Context, f githubFlow, app store.GithubApp, id int64) (GitHubInstallStep, error) {
 	jwt, err := c.appJWT(app)
 	if err != nil {
@@ -124,8 +122,6 @@ func (c *Core) CompleteGitHubVerify(ctx context.Context, code, state, binding st
 	return c.confirmStep(ctx, f, f.installation)
 }
 
-// verifyInstaller is CompleteGitHubVerify's check: the verify flow of
-// state, once GitHub says its person can access the installation.
 func (c *Core) verifyInstaller(ctx context.Context, code, state, binding string) (githubFlow, error) {
 	f, err := c.git.app.flow(state, flowVerify, true)
 	if err != nil {
@@ -164,13 +160,6 @@ func (c *Core) verifyInstaller(ctx context.Context, code, state, binding string)
 	return f, c.coversInstallation(ctx, f, tok.AccessToken)
 }
 
-// coversInstallation refuses an installer who can't access every
-// repository installation f.installation covers. GitHub lists an
-// installation to anyone with explicit access to one of its
-// repositories, and Dock reads all of them: a member with read access to
-// one repository mustn't hand an org the rest. The person's repositories
-// in the installation are a subset of the installation's, so equal
-// counts are equal sets.
 func (c *Core) coversInstallation(ctx context.Context, f githubFlow, userToken string) error {
 	mine, err := c.git.github.userInstallationRepoCount(ctx, userToken, f.installation)
 	if err != nil {
@@ -190,9 +179,6 @@ func (c *Core) coversInstallation(ctx context.Context, f githubFlow, userToken s
 	return nil
 }
 
-// confirmStep asks the person of install flow f to confirm org f.org may
-// deploy from installation id, naming its GitHub account (read with the
-// App's own credentials, not from the redirect).
 func (c *Core) confirmStep(ctx context.Context, f githubFlow, id int64) (GitHubInstallStep, error) {
 	app, err := c.githubApp(ctx, f.app)
 	if err != nil {
@@ -226,8 +212,6 @@ func (c *Core) ConfirmGitHubInstall(ctx context.Context, state, binding string) 
 	return c.claimInstallation(ctx, f, f.installation)
 }
 
-// claimInstallation assigns an installation to the org of the install
-// link f, unless another org has it (conflict), and says what happened.
 func (c *Core) claimInstallation(ctx context.Context, f githubFlow, id int64) (string, error) {
 	app, err := c.githubApp(ctx, f.app)
 	if err != nil {

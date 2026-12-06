@@ -87,7 +87,6 @@ func (c *Core) ListGroups(ctx context.Context, a Actor) ([]apitypes.Group, error
 	return out, nil
 }
 
-// toGrant converts a grant row with its places' names.
 func toGrant(r store.ListOrgGrantsRow) apitypes.Grant {
 	g := apitypes.Grant{ID: r.ID, Role: r.Role, Project: deref(r.ProjectName), Environment: deref(r.EnvironmentName), Kinds: grantKindNames(uint8(r.Kinds)), Via: deref(r.Via)}
 	if r.CustomRole != nil {
@@ -99,7 +98,6 @@ func toGrant(r store.ListOrgGrantsRow) apitypes.Grant {
 	return g
 }
 
-// grantKindNames are a kinds bit set's names; nil for all three.
 func grantKindNames(k uint8) []string {
 	if k == uint8(allKinds) {
 		return nil
@@ -116,7 +114,6 @@ func grantKindNames(k uint8) []string {
 	return out
 }
 
-// kindBits is a kinds list's bit set; all three for none.
 func kindBits(names []string) (int64, error) {
 	if len(names) == 0 {
 		return allKinds, nil
@@ -137,8 +134,6 @@ func kindBits(names []string) (int64, error) {
 	return int64(k), nil
 }
 
-// groupFor loads one of the org's groups by ID or name, after a manages
-// members, recently signed in: groups give power, like roles.
 func (c *Core) groupFor(ctx context.Context, a Actor, ref, action string) (store.Group, error) {
 	if err := a.requireUnlimited(apitypes.ScopeAdmin, action); err != nil {
 		return store.Group{}, err
@@ -159,7 +154,6 @@ func (c *Core) groupFor(ctx context.Context, a Actor, ref, action string) (store
 	return g, err
 }
 
-// parseRefID reads a numeric ID given where a name could be.
 func parseRefID(s string) (int64, error) {
 	var id int64
 	_, err := fmt.Sscan(s, &id)
@@ -169,7 +163,6 @@ func parseRefID(s string) (int64, error) {
 	return id, nil
 }
 
-// validGroupName checks a group's name: 1 to 64 printable characters.
 func validGroupName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 64 || strings.ContainsAny(name, "\n\r\t") {
@@ -220,7 +213,6 @@ func (c *Core) RenameGroup(ctx context.Context, a Actor, ref string, req apitype
 	return c.group(ctx, a, g.ID)
 }
 
-// group is one group as ListGroups shows it.
 func (c *Core) group(ctx context.Context, a Actor, id int64) (apitypes.Group, error) {
 	all, err := c.ListGroups(ctx, a)
 	if err != nil {
@@ -234,8 +226,6 @@ func (c *Core) group(ctx context.Context, a Actor, id int64) (apitypes.Group, er
 	return apitypes.Group{}, notFound("group %d not found", id)
 }
 
-// keepFullAccess refuses a change, in its transaction, that would leave
-// the org with nobody holding Full access on all of it without an end.
 func keepFullAccess(ctx context.Context, q *store.Queries, a Actor) error {
 	n, err := q.CountFullAccess(ctx, a.OrgID)
 	if err != nil {
@@ -270,7 +260,6 @@ func (c *Core) DeleteGroup(ctx context.Context, a Actor, ref string) error {
 	return nil
 }
 
-// memberByRef finds a member of the org by email or ID.
 func (c *Core) memberByRef(ctx context.Context, a Actor, ref string) (store.User, error) {
 	var u store.User
 	var err error
@@ -343,9 +332,6 @@ func (c *Core) RemoveGroupMember(ctx context.Context, a Actor, ref, who string) 
 	return c.group(ctx, a, g.ID)
 }
 
-// grantParams checks a grant request: a built-in role or one of the
-// org's (by name), a place in the org, kinds only for a grant wider than
-// one environment.
 func (c *Core) grantParams(ctx context.Context, a Actor, req apitypes.GrantRequest) (store.CreateGrantParams, string, error) {
 	p := store.CreateGrantParams{OrgID: a.OrgID, Role: strings.TrimSpace(req.Role), GrantedBy: a.Name}
 	perms, ok := rolePerms(p.Role)
@@ -364,7 +350,7 @@ func (c *Core) grantParams(ctx context.Context, a Actor, req apitypes.GrantReque
 		return p, "", err
 	}
 	p.Kinds = kinds
-	reach := uint8(kinds) // the kinds the grant reaches, for mayGive
+	reach := uint8(kinds)
 	place := "the org"
 	switch {
 	case req.Environment != "" && req.Project == "":
@@ -444,7 +430,7 @@ func (c *Core) RevokeGrant(ctx context.Context, a Actor, id int64) error {
 			return err
 		}
 		if g.TokenID != nil {
-			// The token's grants are its own now (loadTokenAccess reads them).
+
 			if err := q.SetTokenOwnGrants(ctx, *g.TokenID); err != nil {
 				return err
 			}
@@ -560,7 +546,7 @@ func (c *Core) EffectiveAccess(ctx context.Context, a Actor, who string) (apityp
 	if err != nil {
 		return apitypes.EffectiveAccess{}, err
 	}
-	in := map[int64]string{} // the person's groups, by ID
+	in := map[int64]string{}
 	for _, m := range members {
 		if m.UserID == u.ID {
 			for _, g := range groups {
@@ -570,7 +556,7 @@ func (c *Core) EffectiveAccess(ctx context.Context, a Actor, who string) (apityp
 			}
 		}
 	}
-	// Their grants, each with where it comes from.
+
 	type held struct {
 		g    grantEntry
 		from string
@@ -600,7 +586,7 @@ func (c *Core) EffectiveAccess(ctx context.Context, a Actor, who string) (apityp
 		mine = append(mine, held{grantEntry{project: deref(r.ProjectID), env: deref(r.EnvironmentID), kinds: uint8(r.Kinds), perms: perms},
 			fmt.Sprintf("%s: %s on %s", who, role, on)})
 	}
-	// levels says each area role's level for what a place holds.
+
 	levels := func(covers func(grantEntry) bool, orgOnly bool) []apitypes.RoleAt {
 		var hold Perms
 		for _, h := range mine {
@@ -656,14 +642,10 @@ func (c *Core) EffectiveAccess(ctx context.Context, a Actor, who string) (apityp
 	return out, nil
 }
 
-// isOrgRole reports whether an area role's permissions are the org's
-// (members, org settings, usage): shown once for the org, not per
-// environment.
 func isOrgRole(r areaRole) bool {
 	return permTable[r.levels[0].adds.first()].level == PermOrg
 }
 
-// first is the set's lowest permission.
 func (s Perms) first() Perm {
 	for p := range permCount {
 		if s.has(p) {

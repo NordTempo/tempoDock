@@ -30,7 +30,6 @@ func settingsOf(s store.Service) apitypes.ServiceSettings {
 	}
 }
 
-// pendingSettings returns the staged settings, or nil if none are staged.
 func pendingSettings(s store.Service) (*apitypes.ServiceSettings, error) {
 	if s.PendingSettings == nil {
 		return nil, nil
@@ -97,9 +96,7 @@ func (c *Core) ListServices(ctx context.Context, a Actor, ref EnvRef) ([]apitype
 	if err != nil {
 		return nil, err
 	}
-	// A fixed number of queries however many services there are, like
-	// Overview: staged changes (with the services), active releases and
-	// volumes.
+
 	pending, rows, _, err := c.stagedChanges(ctx, c.store.Queries, es, false)
 	if err != nil {
 		return nil, err
@@ -157,8 +154,7 @@ func (c *Core) CreateService(ctx context.Context, a Actor, ref EnvRef, req apity
 	if req.Name == sharedScope || req.Name == orgScope {
 		return apitypes.Service{}, invalid("%q is reserved for variable references (${{%s.KEY}})", req.Name, req.Name)
 	}
-	// A service from a repository: the repository, branch and directory
-	// are checked through the App before anything is created.
+
 	var git *appRepoTarget
 	var gitReq apitypes.GitConnectRequest
 	if req.Git != nil {
@@ -308,8 +304,7 @@ func (c *Core) ArchiveService(ctx context.Context, a Actor, ref ServiceRef) (api
 		return apitypes.Service{}, err
 	}
 	var done []archivedService
-	// One transaction, so no deploy can start between the check and the
-	// archive (startRelease re-checks archived_at in its own).
+
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		as, ok, err := archiveTx(ctx, q, ss)
 		if ok {
@@ -332,24 +327,16 @@ func (c *Core) ArchiveService(ctx context.Context, a Actor, ref ServiceRef) (api
 	return svc, err
 }
 
-// archiveSummary is an archive's audit summary with its notes.
 func archiveSummary(summary string, notes []string) string {
 	return strings.Join(append([]string{summary}, notes...), "; ")
 }
 
-// archivedService is a service archiveTx archived, with the release that
-// was active (nil if none) and whether its analytics site was archived
-// with it.
 type archivedService struct {
 	svcScope
 	active       *store.Release
 	siteArchived bool
 }
 
-// archiveTx archives a service within a transaction, gives up the DNS
-// records Dock made for its domains, and supersedes its active release, so from then on no event of that release's container
-// counts as the service's status or as drift. ok is false if the service
-// was already archived. A service that is deploying is refused.
 func archiveTx(ctx context.Context, q *store.Queries, ss svcScope) (archivedService, bool, error) {
 	svc, err := q.GetService(ctx, ss.svc.ID)
 	if err != nil {
@@ -370,7 +357,7 @@ func archiveTx(ctx context.Context, q *store.Queries, ss svcScope) (archivedServ
 	if err := q.ArchiveService(ctx, store.ArchiveServiceParams{ArchivedAt: &n, ID: ss.svc.ID}); err != nil {
 		return as, false, err
 	}
-	// Its domains stay, unrouted; the DNS records Dock made for them go.
+
 	if err := q.SetServiceRecordsAbsent(ctx, store.SetServiceRecordsAbsentParams{UpdatedAt: n, ServiceID: ss.svc.ID}); err != nil {
 		return as, false, err
 	}
@@ -395,30 +382,17 @@ func archiveTx(ctx context.Context, q *store.Queries, ss svcScope) (archivedServ
 	return as, true, nil
 }
 
-// finishArchive runs after archiveTx committed: routes are removed first,
-// so no traffic goes to a container that is stopping, then the containers
-// are stopped and removed in the background (up to stopTimeout each),
-// reported as release events. A release keeps its host port until its
-// container is gone; if the daemon stops first, recovery removes it.
-//
-// On a server that can't be reached nothing is tried: its releases are
-// superseded already, so the reconnect procedure removes their containers
-// and applies its routes (sweepRetired, reconnected). A revoked server
-// only gets there if it joins again. The notes it returns say so, one per
-// such server with containers to stop, for the archive's answer. stopped
-// is done when the background stops are; then the archived services'
-// images are pruned (pruneArchived).
 func (c *Core) finishArchive(ctx context.Context, done []archivedService) (notes []string, stopped *sync.WaitGroup) {
 	stopped = &sync.WaitGroup{}
-	c.kickCloudflare() // archiveTx gave up their DNS records
-	c.kickUptime()     // their checks stop
+	c.kickCloudflare()
+	c.kickUptime()
 	links := map[int64]serverLink{}
-	stopping := map[int64]int{} // containers to stop, by server
+	stopping := map[int64]int{}
 	if slices.ContainsFunc(done, func(as archivedService) bool { return as.siteArchived }) {
 		c.analyticsSitesChanged(ctx)
 	}
 	for _, as := range done {
-		c.pitrArchived(ctx, as.svcScope) // its archiver goes with it
+		c.pitrArchived(ctx, as.svcScope)
 		id := as.env.ServerID
 		if _, ok := links[id]; !ok {
 			links[id] = c.linkOf(ctx, System, id)
@@ -442,7 +416,7 @@ func (c *Core) finishArchive(ctx context.Context, done []archivedService) (notes
 	}
 	for _, as := range done {
 		c.setStatus(as.svcScope, apitypes.ServiceStatus{State: apitypes.ServiceNone})
-		// Its domains stay, unrouted, so their alerts are found by hostname.
+
 		var hostnames []string
 		if ds, err := c.store.ListDomainsByService(ctx, as.svc.ID); err != nil {
 			c.log.Error("list domains after archive", "service", as.svc.ID, "err", err)
@@ -537,7 +511,6 @@ func (c *Core) AddVolume(ctx context.Context, a Actor, ref ServiceRef, req apity
 	return c.changeResult(ctx, a, ss.envScope, req.Apply)
 }
 
-// toService loads one service as a sees it (serviceOf).
 func (c *Core) toService(ctx context.Context, a Actor, ss svcScope, pending apitypes.PendingChanges) (apitypes.Service, error) {
 	var active *int64
 	if r, err := c.store.GetActiveRelease(ctx, ss.svc.ID); err == nil {
@@ -553,10 +526,6 @@ func (c *Core) toService(ctx context.Context, a Actor, ss svcScope, pending apit
 	return c.serviceOf(ss, c.linkOf(ctx, a, ss.env.ServerID), pending, active, stateful), nil
 }
 
-// serviceOf builds a service from loaded state: its server's link, its
-// active release number (nil if none) and whether it has an applied
-// volume. toService loads that for one service; Overview loads it for a
-// whole project at once.
 func (c *Core) serviceOf(ss svcScope, link serverLink, pending apitypes.PendingChanges, active *int64, stateful bool) apitypes.Service {
 	s := apitypes.Service{
 		ID: ss.svc.ID, Project: ss.project.Name, Environment: ss.env.Name, Name: ss.svc.Name,
@@ -574,14 +543,13 @@ func (c *Core) serviceOf(ss svcScope, link serverLink, pending apitypes.PendingC
 		s.FromTemplate = &apitypes.FromTemplate{Name: ss.svc.FromTemplate, Revision: int(ss.svc.FromTemplateRevision)}
 	}
 	if ss.svc.StoppedAt != nil {
-		// The database's word, also before a server's first reconcile.
+
 		s.StoppedAt, s.StoppedBy = ss.svc.StoppedAt, ss.svc.StoppedBy
 		s.Status.State = apitypes.ServiceStopped
 		return s
 	}
 	if ss.env.AsleepAt != nil && active != nil {
-		// Asleep (sleep.go), also before the first reconcile; waking
-		// services read running as each comes back.
+
 		if st := s.Status.State; st != apitypes.ServiceRunning || !c.isWaking(ss.env.ID) {
 			s.Status.State = apitypes.ServiceAsleep
 		}
@@ -595,8 +563,6 @@ func (c *Core) serviceOf(ss svcScope, link serverLink, pending apitypes.PendingC
 	return s
 }
 
-// limitsOf is a service's memory (MB) and CPU limits with the defaults
-// releases get (releaseConfig) filled in.
 func (c *Core) limitsOf(memoryMB int64, cpus float64) apitypes.EffectiveLimits {
 	l := apitypes.EffectiveLimits{EffectiveMemoryMB: int(memoryMB), EffectiveCPUs: cpus}
 	if l.EffectiveMemoryMB == 0 {

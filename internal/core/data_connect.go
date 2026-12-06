@@ -26,7 +26,6 @@ import (
 // An open tunnel costs its two copy goroutines and nothing else: no
 // timers, no idle timeout.
 
-// tunnelDialTimeout bounds connecting to the service.
 const tunnelDialTimeout = 10 * time.Second
 
 // ConnectRequest is how a caller asks about a tunnel: Confirm is the
@@ -44,8 +43,6 @@ type TunnelRequest struct {
 	From    string
 }
 
-// tunnelTarget is the running container a tunnel reaches and, for
-// databases, what a client logs in with.
 type tunnelTarget struct {
 	serverID    int64
 	containerID string
@@ -53,19 +50,12 @@ type tunnelTarget struct {
 	engine      apitypes.DataEngine
 	user        string
 	database    string
-	// url is the connection URL with credentials; set only when asked
-	// for, "" when none is known.
+
 	url string
-	// urlIsVariable says url is the value of one of the service's
-	// variables (an app's DATABASE_URL, or the one its
-	// database_url_variable setting names), not the URL of a database
-	// Dock runs: showing it is revealing a variable.
+
 	urlIsVariable bool
 }
 
-// connectAccess checks the actor may open tunnels to a service: data
-// access level write with sensitive visible there, and on production the
-// environment's name as confirm.
 func (c *Core) connectAccess(ctx context.Context, a Actor, ref ServiceRef, confirm string) (svcScope, apitypes.DataPermission, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeRead, "connecting to a service")
 	if err != nil {
@@ -94,7 +84,7 @@ func (c *Core) tunnelTarget(ctx context.Context, ss svcScope, withURL bool) (tun
 	if ss.svc.StoppedAt != nil {
 		notRunning = errf(apitypes.CodeConflict, "%s is stopped; start it (`dock service start`) to connect", ss)
 	}
-	// Connecting is a visit: an asleep environment wakes for it.
+
 	c.wakeFor(ctx, ss.envScope, "data panel")
 	c.touchSleep(ss.env.ID)
 	if engine, _ := detectDatabase(ss.svc); engine != "" {
@@ -127,7 +117,7 @@ func (c *Core) tunnelTarget(ctx context.Context, ss svcScope, withURL bool) (tun
 	}
 	t := tunnelTarget{serverID: ss.env.ServerID, containerID: rel.ContainerID, port: cfg.Port}
 	if t.port == 0 {
-		t.port = cfg.HealthPort // template databases publish no port
+		t.port = cfg.HealthPort
 	}
 	if t.port == 0 {
 		return tunnelTarget{}, invalid("%s has no port to connect to; set one with `dock service update --port` and deploy", ss)
@@ -175,10 +165,7 @@ func (c *Core) ConnectInfo(ctx context.Context, a Actor, ref ServiceRef, req Con
 		if t.url == "" {
 			return apitypes.ConnectInfo{}, invalid("%s has no connection URL (DATABASE_URL, REDIS_URL or the database_url_variable setting); connect without --show-url and log in with your own credentials", ss)
 		}
-		// A database Dock runs shows its URL to whoever their data access
-		// lets connect. Any other service's URL is one of its variables,
-		// and which one is a setting anyone who deploys can change: it
-		// is shown to someone who may reveal variables there.
+
 		if t.urlIsVariable {
 			if err := a.mayReveal(ss.envScope, "revealing secret values"); err != nil {
 				return apitypes.ConnectInfo{}, err
@@ -217,7 +204,7 @@ func (c *Core) OpenTunnel(ctx context.Context, a Actor, ref ServiceRef, req Tunn
 		c.tunnels.release(t.key)
 		return nil, errf(apitypes.CodeServerOffline, "the daemon is shutting down; try again in a moment")
 	}
-	// It closes when the actor's access ends or changes; Pipe then ends.
+
 	t.unwatch = c.access.watch(a, 0, func() { _ = conn.Close() }, func(ctx context.Context, now Actor) error {
 		_, _, err := c.connectAccess(ctx, now, ref, req.Confirm)
 		return err
@@ -226,7 +213,6 @@ func (c *Core) OpenTunnel(ctx context.Context, a Actor, ref ServiceRef, req Tunn
 	return t, nil
 }
 
-// dialService connects to the target's container on its server.
 func (c *Core) dialService(ctx context.Context, ss svcScope, t tunnelTarget) (net.Conn, error) {
 	rt, err := c.runtimeFor(t.serverID)
 	if err != nil {
@@ -253,10 +239,10 @@ type Tunnel struct {
 	key    string
 	port   int
 	from   string
-	conn   net.Conn // to the service
+	conn   net.Conn
 	opened time.Time
 	once   sync.Once
-	// unwatch takes the tunnel out of the access watch (access_watch.go).
+
 	unwatch func()
 }
 
@@ -279,7 +265,7 @@ func (t *Tunnel) Pipe(client net.Conn, head []byte) {
 				return
 			}
 		}
-		// TCP to TCP (a service on this server) splices in the kernel.
+
 		n, _ := io.Copy(t.conn, client)
 		up += n
 		closeBoth()
@@ -296,7 +282,6 @@ func (t *Tunnel) Close() {
 	t.end(0, 0)
 }
 
-// end audits the close and frees the actor's slot, once.
 func (t *Tunnel) end(up, down int64) {
 	t.once.Do(func() {
 		t.unwatch()
@@ -308,9 +293,6 @@ func (t *Tunnel) end(up, down int64) {
 	})
 }
 
-// tunnelSet counts open tunnels per actor and closes them all when the
-// daemon stops. A slot is reserved before dialing and released after the
-// close is audited; Close waits for that.
 type tunnelSet struct {
 	mu       sync.Mutex
 	closed   bool
@@ -319,7 +301,6 @@ type tunnelSet struct {
 	wg       sync.WaitGroup
 }
 
-// reserve takes one of the actor's slots.
 func (s *tunnelSet) reserve(key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -337,7 +318,6 @@ func (s *tunnelSet) reserve(key string) error {
 	return nil
 }
 
-// release gives a slot back.
 func (s *tunnelSet) release(key string) {
 	s.mu.Lock()
 	if s.perActor[key]--; s.perActor[key] <= 0 {
@@ -347,8 +327,6 @@ func (s *tunnelSet) release(key string) {
 	s.wg.Done()
 }
 
-// track registers an open tunnel so closeAll can end it; false once the
-// daemon is stopping.
 func (s *tunnelSet) track(t *Tunnel) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -368,8 +346,6 @@ func (s *tunnelSet) untrack(t *Tunnel) {
 	s.mu.Unlock()
 }
 
-// closeAll closes every tunnel's service connection, which ends its Pipe,
-// and waits until each close is audited. No tunnel opens after it.
 func (s *tunnelSet) closeAll() {
 	s.mu.Lock()
 	s.closed = true

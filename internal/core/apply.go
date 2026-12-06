@@ -33,8 +33,6 @@ func (c *Core) PlanProject(ctx context.Context, a Actor, project string, req api
 	return c.planProject(ctx, a, project, req, filePruning(req.Prune))
 }
 
-// planProject is PlanProject with what the plan removes given apart
-// from req.Prune (a Compose file's, composePruning).
 func (c *Core) planProject(ctx context.Context, a Actor, project string, req apitypes.ApplyRequest, pr pruning) (apitypes.ApplyPlan, error) {
 	f, p, err := c.loadFile(ctx, a, project, req, apitypes.ScopeRead, pr)
 	if err != nil {
@@ -74,10 +72,6 @@ func (c *Core) ApplyProject(ctx context.Context, a Actor, project string, req ap
 	return out, err
 }
 
-// applyProject is ApplyProject with what it removes given apart from
-// req.Prune (a Compose file's, composePruning). waiting is how many
-// changes each environment had staged before the file, read in the
-// transaction that staged it (a Compose sync's auto-apply needs none).
 func (c *Core) applyProject(ctx context.Context, a Actor, project string, req apitypes.ApplyRequest, pr pruning) (out apitypes.ApplyResult, waiting map[string]int, err error) {
 	out = apitypes.ApplyResult{Plan: newPlan(project), Staged: []apitypes.PendingChanges{}}
 	waiting = map[string]int{}
@@ -121,7 +115,7 @@ func (c *Core) applyProject(ctx context.Context, a Actor, project string, req ap
 				return err
 			}
 			if created {
-				// Created a moment ago: the plan line says so.
+
 				ep.changes = slices.Insert(ep.changes, 0, apitypes.PlanChange{Environment: fe.Name, Kind: apitypes.PlanEnvironment, Action: apitypes.ChangeAdd, Name: fe.Name, New: es.env.Kind})
 			}
 			if len(ep.archive) > 0 {
@@ -129,10 +123,7 @@ func (c *Core) applyProject(ctx context.Context, a Actor, project string, req ap
 					return err
 				}
 			}
-			// The plan is against live values, so a file staged before plans
-			// the same changes again: staging it once more is a no-op, which
-			// says so and audits nothing. Revealed, so a new secret value
-			// counts as a change.
+
 			before, _, _, err := c.stagedChanges(ctx, q, es, true)
 			if err != nil {
 				return err
@@ -198,30 +189,23 @@ func (c *Core) applyProject(ctx context.Context, a Actor, project string, req ap
 	return out, waiting, nil
 }
 
-// parsedFile is a checked project file with the environments to plan and
-// the values sent with it.
 type parsedFile struct {
 	envs   []apitypes.EnvironmentExport
 	values map[varKey]string
-	// order is each environment's depends_on, by service, for first deploys.
+
 	order map[string]map[string][]string
-	// registry are the registry hosts the file needs credentials for.
+
 	registry []string
 }
 
-// varKey names a variable of a file: service "" is a shared one.
 type varKey struct{ env, service, key string }
 
-// loadFile parses req.File, picks its environments and checks the actor
-// may plan (read) or apply (deploy) each of them. p is nil if the project
-// doesn't exist yet.
 func (c *Core) loadFile(ctx context.Context, a Actor, project string, req apitypes.ApplyRequest, need apitypes.Scope, pr pruning) (parsedFile, *store.Project, error) {
 	var out parsedFile
 	f, err := projectfile.Parse([]byte(req.File))
 	if err != nil {
 		if req.Environment != "" && need != apitypes.ScopeRead {
-			// The environment the caller named refuses first (a lock, a
-			// token limit): its answer doesn't depend on the file.
+
 			if _, lerr := c.envFor(ctx, a, EnvRef{project, req.Environment}, need, "applying a project file"); lerr != nil && CodeOf(lerr) != apitypes.CodeNotFound {
 				return out, nil, lerr
 			}
@@ -273,8 +257,7 @@ func (c *Core) loadFile(ctx context.Context, a Actor, project string, req apityp
 		if err := validProjectName(project); err != nil {
 			return out, nil, err
 		}
-		// A new project is created at once; creating one needs what
-		// `dock project create` needs.
+
 		if err := a.requireUnlimited(need, "applying a project file to a new project"); err != nil {
 			return out, nil, err
 		}
@@ -283,8 +266,7 @@ func (c *Core) loadFile(ctx context.Context, a Actor, project string, req apityp
 	if err != nil {
 		return out, nil, err
 	}
-	// Each environment is checked below; an environment-limited token
-	// may change its own.
+
 	if err := a.checkProject(apitypes.ScopeRead, "applying a project file", p); err != nil {
 		return out, nil, err
 	}
@@ -298,8 +280,7 @@ func (c *Core) loadFile(ctx context.Context, a Actor, project string, req apityp
 	for _, fe := range out.envs {
 		i := slices.IndexFunc(envs, func(e store.Environment) bool { return e.Name == fe.Name })
 		if i < 0 {
-			// New environments are created at once; that needs a token
-			// that isn't limited to one environment.
+
 			if a.limited() && a.EnvironmentID != 0 {
 				return out, nil, errf(apitypes.CodeForbidden, "this token is limited to %s and can't create environment %s; apply only its environment with --environment", a.limitName(), fe.Name)
 			}
@@ -307,8 +288,7 @@ func (c *Core) loadFile(ctx context.Context, a Actor, project string, req apityp
 		}
 		if err := a.checkEnv(need, "applying a project file", p, envs[i]); err != nil {
 			if _, locked := errors.AsType[*LockedError](err); locked {
-				// One refusal for the whole file, naming what it would
-				// change there, so an access request shows the plan.
+
 				return out, nil, c.lockedPlan(ctx, a, p, envs[i], fe, out.values, pr)
 			}
 			return out, nil, errf(apitypes.CodeForbidden, "%v; apply only the environments this token may change with --environment", err)
@@ -324,8 +304,6 @@ func (k varKey) String() string {
 	return k.env + "/" + k.service + "." + k.key
 }
 
-// lockedPlan is the lock's refusal of a file for a locked environment,
-// with what the file would change there (at most planDigestLines lines).
 func (c *Core) lockedPlan(ctx context.Context, a Actor, p store.Project, e store.Environment, fe apitypes.EnvironmentExport, values map[varKey]string, pr pruning) error {
 	le, err := loadLiveEnv(ctx, c.store.Queries, c, e)
 	if err != nil {
@@ -338,11 +316,8 @@ func (c *Core) lockedPlan(ctx context.Context, a Actor, p store.Project, e store
 	return a.lockedErr(p, e, "applying a project file that "+planDigest(ep.changes))
 }
 
-// planDigestLines caps the plan a lock refusal quotes.
 const planDigestLines = 12
 
-// planDigest is a plan's changes in one line: "changes: + service api,
-// ~ web port 3000 → 8080, and 3 more".
 func planDigest(chs []apitypes.PlanChange) string {
 	if len(chs) == 0 {
 		return "changes nothing"
@@ -365,26 +340,21 @@ func planDigest(chs []apitypes.PlanChange) string {
 	return "changes: " + strings.Join(parts, ", ")
 }
 
-// liveEnv is an environment's live state, as a plan compares it.
 type liveEnv struct {
 	row store.Environment
-	// shared and each service's vars hold live values (opened); staged
-	// holds the staged action ("set", "unset") by key.
+
 	shared       map[string]string
 	sharedStaged map[string]string
 	svcs         map[string]*liveSvc
-	// archived names archived services, whose names stay taken.
+
 	archived map[string]bool
-	// baseDomain is whether the server can generate hostnames.
+
 	baseDomain bool
-	// bases are the base domains whose reserved names a member can't
-	// take (reservedBases).
+
 	bases []string
-	// hostFree refuses a hostname the plan adds that can't be had
-	// (hostname_taken), as adding the domain would; nil for an
-	// environment that doesn't exist yet.
+
 	hostFree func(host string) error
-	// drains are the environment's log drains by name.
+
 	drains map[string]store.LogDrain
 }
 
@@ -395,14 +365,12 @@ type liveSvc struct {
 	pending *apitypes.ServiceSettings
 	vols    map[string]store.Volume
 	domains []store.Domain
-	// stagedDomains by hostname ("" for a generated one to add).
+
 	stagedDomains map[string]store.ListEnvironmentStagedDomainsRow
 	git           *store.ListEnvironmentGitConnectionsRow
 	jobs          []store.ServiceJob
 }
 
-// liveEnvFor loads an environment of p for a plan, or nil if it doesn't
-// exist yet.
 func (c *Core) liveEnvFor(ctx context.Context, q *store.Queries, a Actor, p store.Project, name string) (*liveEnv, error) {
 	e, err := q.GetEnvironmentByName(ctx, store.GetEnvironmentByNameParams{ProjectID: p.ID, Name: name})
 	if store.IsNotFound(err) {
@@ -414,8 +382,6 @@ func (c *Core) liveEnvFor(ctx context.Context, q *store.Queries, a Actor, p stor
 	return loadLiveEnv(ctx, q, c, e)
 }
 
-// loadLiveEnv loads an environment's live state in a fixed number of queries, however
-// many services it has.
 func loadLiveEnv(ctx context.Context, q *store.Queries, c *Core, e store.Environment) (*liveEnv, error) {
 	le := &liveEnv{row: e, shared: map[string]string{}, sharedStaged: map[string]string{}, svcs: map[string]*liveSvc{}, archived: map[string]bool{}}
 	le.hostFree = func(host string) error { return c.hostFree(ctx, q, e, host) }
@@ -444,7 +410,7 @@ func loadLiveEnv(ctx context.Context, q *store.Queries, c *Core, e store.Environ
 		if v.ServiceID != nil {
 			ls := byID[*v.ServiceID]
 			if ls == nil {
-				continue // an archived service's
+				continue
 			}
 			values, staged = ls.vars, ls.staged
 		}
@@ -521,30 +487,24 @@ func loadLiveEnv(ctx context.Context, q *store.Queries, c *Core, e store.Environ
 	return le, nil
 }
 
-// envPlan is one environment's part of a plan: its lines and what staging
-// it does.
 type envPlan struct {
 	changes, kept, manual []apitypes.PlanChange
-	// staged counts the changes staging makes (for the audit entry).
+
 	staged int
-	// blind plans a value sent for a live variable as an update without
-	// comparing them, so a plan can't confirm a guessed secret for an
-	// actor that may not reveal secrets.
+
 	blind bool
 
 	create    []apitypes.ServiceExport
-	settings  map[string]*apitypes.ServiceSettings // nil: clear staged settings
+	settings  map[string]*apitypes.ServiceSettings
 	unarchive []string
-	archive   []string // a staged creation is discarded instead
+	archive   []string
 	set       []varSet
 	volumes   []volAdd
 	domains   []domainStage
-	// jobs are set or removed at once, not staged (jobs_apply.go).
+
 	jobs []jobOp
 }
 
-// varSet is a variable to stage: set to value, unset, or (keep) back to
-// its live value, dropping a staged change.
 type varSet struct {
 	service, key, value string
 	unset, keep         bool
@@ -552,41 +512,26 @@ type varSet struct {
 
 type volAdd struct{ service, name, mount string }
 
-// domainStage is a domain change to stage, or (cancel) a staged one to drop.
 type domainStage struct {
 	service, host, redirect string
 	generated, remove       bool
 	cancel                  bool
 }
 
-// pruning is what a plan removes that its file leaves out, and how its
-// kept lines say so. A project file with --prune removes everything
-// removable (filePruning); a Compose file at most its services
-// (composePruning): it has no word for Dock's domains and jobs, and its
-// variables are often added to in Dock, so those are never removed by it.
 type pruning struct {
-	// services archives services the file leaves out; items removes
-	// variables, domains and jobs.
 	services, items bool
-	// compose: the file was converted from a Compose file.
+
 	compose bool
-	// initValues: values sent with the file only give a variable its
-	// first value, never replace one that is live or staged (a followed
-	// Compose file's secrets: one set in Dock since keeps its value).
+
 	initValues bool
 }
 
-// filePruning is a project file's pruning: everything with --prune.
 func filePruning(prune bool) pruning { return pruning{services: prune, items: prune} }
 
-// composePruning is a Compose file's pruning: services with --prune.
 func composePruning(prune bool) pruning { return pruning{services: prune, compose: true} }
 
 func (p pruning) any() bool { return p.services || p.items }
 
-// keptNote is the note of a kept line, for something the file leaves out;
-// verb is what --prune does to it ("removes", "archives"), said only if
-// this kind of file can.
 func (p pruning) keptNote(verb string) string {
 	if !p.compose {
 		return "not in the file; kept (--prune " + verb + " it)"
@@ -601,15 +546,12 @@ func newPlan(project string) apitypes.ApplyPlan {
 	return apitypes.ApplyPlan{Project: project, Changes: []apitypes.PlanChange{}, Kept: []apitypes.PlanChange{}, Manual: []apitypes.PlanChange{}}
 }
 
-// add appends an environment's lines to the plan.
 func addPlan(p *apitypes.ApplyPlan, ep envPlan) {
 	p.Changes = append(p.Changes, ep.changes...)
 	p.Kept = append(p.Kept, ep.kept...)
 	p.Manual = append(p.Manual, ep.manual...)
 }
 
-// planEnv compares a file environment with its live state (le nil: it
-// doesn't exist yet) for a. values are the values sent with the file.
 func (c *Core) planEnv(a Actor, fe apitypes.EnvironmentExport, le *liveEnv, values map[varKey]string, pr pruning) (envPlan, error) {
 	ep := envPlan{settings: map[string]*apitypes.ServiceSettings{}, blind: !a.revealsAt(0, 0, 0)}
 	if le != nil {
@@ -634,7 +576,7 @@ func (c *Core) planEnv(a Actor, fe apitypes.EnvironmentExport, le *liveEnv, valu
 		line(&ep.changes, apitypes.PlanChange{Kind: apitypes.PlanEnvironment, Action: apitypes.ChangeAdd, Name: env, New: string(kind)})
 		le = &liveEnv{shared: map[string]string{}, sharedStaged: map[string]string{}, svcs: map[string]*liveSvc{}, archived: map[string]bool{}, baseDomain: true}
 	} else if fe.Kind != "" && apitypes.EnvironmentKind(le.row.Kind) != kind {
-		// A file without a kind has no say in an existing environment's.
+
 		line(&ep.manual, apitypes.PlanChange{Kind: apitypes.PlanEnvironment, Action: apitypes.ChangeUpdate, Name: env, Old: le.row.Kind, New: string(kind),
 			Note: "an environment's kind doesn't change; clone it into a new environment of that kind instead"})
 	}
@@ -672,7 +614,7 @@ func (c *Core) planEnv(a Actor, fe apitypes.EnvironmentExport, le *liveEnv, valu
 			line(&ep.changes, ch)
 			ep.archive = append(ep.archive, name)
 		case pr.services && ls.row.Staged == "archive":
-			// Staged for archiving already.
+
 		case pr.services:
 			ch.Note = "archived (volumes kept); needs an admin to stage and to apply"
 			line(&ep.changes, ch)
@@ -685,7 +627,6 @@ func (c *Core) planEnv(a Actor, fe apitypes.EnvironmentExport, le *liveEnv, valu
 	return ep, ep.planTakenHosts(a, le)
 }
 
-// planService compares one file service with the live one, if any.
 func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apitypes.PlanChange), fs apitypes.ServiceExport, le *liveEnv, given map[string]string, pr pruning) error {
 	name := fs.Name
 	if err := validName("service", name); err != nil {
@@ -724,7 +665,7 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 	if ls == nil {
 		line(&ep.changes, svc(apitypes.PlanChange{Kind: apitypes.PlanService, Action: apitypes.ChangeAdd, Name: name, New: serviceSummary(fs, want)}))
 		if tmpl == nil {
-			// What differs from a new service's defaults.
+
 			for _, ch := range settingChanges(name, apitypes.ServiceSettings{SecurityHeaders: true}, want) {
 				line(&ep.changes, svc(apitypes.PlanChange{Kind: apitypes.PlanSetting, Action: apitypes.ChangeAdd, Name: ch.Field, New: ch.New}))
 			}
@@ -733,7 +674,7 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 		ep.staged++
 		ls = &liveSvc{vars: map[string]string{}, staged: map[string]string{}, vols: map[string]store.Volume{}, stagedDomains: map[string]store.ListEnvironmentStagedDomainsRow{}}
 		if tmpl != nil {
-			// The template's volume, made with the service.
+
 			ls.vols[templateVolume] = store.Volume{Name: templateVolume, MountPath: tmpl.mountPath}
 		}
 	} else {
@@ -807,11 +748,6 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 	return ep.planJobs(line, name, fs, ls, pr, c.jobRunning)
 }
 
-// planVars compares one scope's variables (service "" for shared ones):
-// values written in the file, names whose values are set separately
-// (secrets, given ones sent with the file), and the live values. implied
-// are a template's own variables, which the template makes and prune
-// never removes.
 func (ep *envPlan) planVars(line func(*[]apitypes.PlanChange, apitypes.PlanChange), service string, values map[string]string, names []string, given, live, staged map[string]string, implied map[string]bool, pr pruning) error {
 	ch := func(action apitypes.ChangeAction, key, note string) apitypes.PlanChange {
 		return apitypes.PlanChange{Service: service, Kind: apitypes.PlanVariable, Action: action, Name: key, Note: note}
@@ -880,8 +816,6 @@ func (ep *envPlan) planVars(line func(*[]apitypes.PlanChange, apitypes.PlanChang
 	return nil
 }
 
-// planVolumes compares a service's volumes. Volumes are never removed by a
-// file, and a mount path never changes.
 func (ep *envPlan) planVolumes(line func(*[]apitypes.PlanChange, apitypes.PlanChange), service string, fs apitypes.ServiceExport, ls *liveSvc, tmpl *dbTemplate) {
 	inFile := map[string]bool{}
 	for _, v := range slices.SortedFunc(slices.Values(fs.Volumes), func(x, y apitypes.VolumeExport) int { return cmp.Compare(x.Name, y.Name) }) {
@@ -923,10 +857,6 @@ func (ep *envPlan) planVolumes(line func(*[]apitypes.PlanChange, apitypes.PlanCh
 	}
 }
 
-// hostFree refuses host for a service of environment e as addDomain
-// would: one of Dock's own names, a Cloudflare redirect, or a hostname
-// another service holds (checkClaims). Two queries, and one more for
-// the project, per hostname a file adds.
 func (c *Core) hostFree(ctx context.Context, q *store.Queries, e store.Environment, host string) error {
 	if err := c.checkOwnHost(host); err != nil {
 		return err
@@ -948,12 +878,6 @@ func (c *Core) hostFree(ctx context.Context, q *store.Queries, e store.Environme
 	return checkClaims(claims, p.OrgID, host)
 }
 
-// planTakenHosts moves the hostnames the plan adds that can't be had
-// (a name reserved for the platform that a isn't allowed, then
-// liveEnv.hostFree) from its changes to what needs a person, with the
-// refusal adding the domain would give: staged, one would only fail when
-// it's applied, after its services exist. A hostname another service in
-// the plan gives up (--prune) is free.
 func (ep *envPlan) planTakenHosts(a Actor, le *liveEnv) error {
 	if le.hostFree == nil {
 		return nil
@@ -996,8 +920,6 @@ func (ep *envPlan) planTakenHosts(a Actor, le *liveEnv) error {
 	return nil
 }
 
-// planDomains compares a service's domains. A generated domain in the file
-// matches any generated domain of the service.
 func (ep *envPlan) planDomains(line func(*[]apitypes.PlanChange, apitypes.PlanChange), service string, fs apitypes.ServiceExport, ls *liveSvc, baseDomain bool, pr pruning) error {
 	ch := func(action apitypes.ChangeAction, host, note string) apitypes.PlanChange {
 		return apitypes.PlanChange{Service: service, Kind: apitypes.PlanDomain, Action: action, Name: host, Note: note}
@@ -1043,7 +965,7 @@ func (ep *envPlan) planDomains(line func(*[]apitypes.PlanChange, apitypes.PlanCh
 			stage(domainStage{service: service, host: host, cancel: true})
 		case i >= 0:
 		case wild:
-			// Added from Cloudflare, which a plan doesn't do.
+
 			line(&ep.manual, ch(apitypes.ChangeAdd, host, fmt.Sprintf("a wildcard domain is added from Cloudflare: `dock domain add '%s' --service %s`", host, service)))
 		default:
 			c := ch(apitypes.ChangeAdd, host, "")
@@ -1078,7 +1000,7 @@ func (ep *envPlan) planDomains(line func(*[]apitypes.PlanChange, apitypes.PlanCh
 			line(&ep.changes, ch(apitypes.ChangeRemove, d.Hostname, ""))
 			stage(domainStage{service: service, host: d.Hostname, remove: true})
 		case pr.compose:
-			// A Compose file has no word for domains: they aren't left out.
+
 		default:
 			line(&ep.kept, ch(apitypes.ChangeRemove, d.Hostname, pr.keptNote("removes")))
 		}
@@ -1086,10 +1008,6 @@ func (ep *envPlan) planDomains(line func(*[]apitypes.PlanChange, apitypes.PlanCh
 	return nil
 }
 
-// desiredSettings are the settings a file service asks for: what the file
-// sets (a left-out field is zero), with the template's values where a
-// template service leaves a field out. A new setting goes here, in
-// ServiceExport and in serviceExport, and project files cover it.
 func desiredSettings(fs apitypes.ServiceExport, tmpl *dbTemplate) apitypes.ServiceSettings {
 	s := apitypes.ServiceSettings{
 		Image: fs.Image, Port: fs.Port, HealthCheckPath: fs.HealthCheckPath, HealthCheckTimeoutSeconds: fs.HealthCheckTimeoutSeconds,
@@ -1111,7 +1029,6 @@ func desiredSettings(fs apitypes.ServiceExport, tmpl *dbTemplate) apitypes.Servi
 	return s
 }
 
-// serviceSummary describes a new service in one phrase.
 func serviceSummary(fs apitypes.ServiceExport, s apitypes.ServiceSettings) string {
 	switch {
 	case fs.Template != apitypes.TemplateNone:
@@ -1144,9 +1061,6 @@ func gitText(repo, branch, dir string) string {
 	return s
 }
 
-// stageEnv stages an environment's plan in the caller's transaction.
-// author is whose file the plan came from, held to what they may put in
-// a variable (orgRefsAllowed); nil for a template's own values.
 func (c *Core) stageEnv(ctx context.Context, q *store.Queries, author *Actor, es envScope, le *liveEnv, ep envPlan) error {
 	byName := map[string]store.Service{}
 	for name, ls := range le.svcs {
@@ -1251,10 +1165,6 @@ func (c *Core) stageEnv(ctx context.Context, q *store.Queries, author *Actor, es
 	return nil
 }
 
-// createStagedService creates a file's new service, staged: the row with
-// its settings and data settings, flagged staged, and for a template its
-// volume and generated variables (staged), as createFromTemplate makes
-// them.
 func (c *Core) createStagedService(ctx context.Context, q *store.Queries, es envScope, fs apitypes.ServiceExport) (store.Service, error) {
 	var tmpl *dbTemplate
 	if t, ok := templates[fs.Template]; ok {
@@ -1311,8 +1221,6 @@ func (c *Core) createStagedService(ctx context.Context, q *store.Queries, es env
 	return s, nil
 }
 
-// discardStagedService deletes a service whose creation is staged, with
-// everything staged on it. It never ran, so nothing else refers to it.
 func discardStagedService(ctx context.Context, q *store.Queries, envID, id int64) error {
 	if err := q.DeleteServiceVariables(ctx, store.DeleteServiceVariablesParams{EnvironmentID: envID, ServiceID: &id}); err != nil {
 		return err
@@ -1326,11 +1234,6 @@ func discardStagedService(ctx context.Context, q *store.Queries, envID, id int64
 	return q.DeleteStagedService(ctx, id)
 }
 
-// firstDeployOrder orders the services an apply created that can start
-// from an image: templates first, then each after the services it depends
-// on (depends_on from the file, when the apply came with one), then by
-// name. Dock starts them in this order without waiting for one to be
-// healthy before the next.
 func firstDeployOrder(svcs []store.Service, deps map[string][]string) []store.Service {
 	slices.SortFunc(svcs, func(x, y store.Service) int {
 		return cmp.Or(cmp.Compare(boolCount(x.Template == ""), boolCount(y.Template == "")), cmp.Compare(x.Name, y.Name))
@@ -1360,12 +1263,10 @@ func firstDeployOrder(svcs []store.Service, deps map[string][]string) []store.Se
 	return out
 }
 
-// stagedSummary describes a staged new service for the changes view.
 func stagedSummary(s store.Service) string {
 	return serviceSummary(apitypes.ServiceExport{Template: apitypes.Template(s.Template)}, settingsOf(s))
 }
 
-// stoppedText names a service's stopped setting in a plan.
 func stoppedText(stopped bool) string {
 	if stopped {
 		return "stopped"
@@ -1373,9 +1274,6 @@ func stoppedText(stopped bool) string {
 	return "running"
 }
 
-// planDrains compares an environment's log drains by name. A drain's URL
-// holds its credentials, so a file names its kind and target only and
-// differences are for a person to make (`dock logs drain`).
 func (ep *envPlan) planDrains(line func(*[]apitypes.PlanChange, apitypes.PlanChange), env string, want []apitypes.LogDrainExport, live map[string]store.LogDrain) {
 	inFile := map[string]bool{}
 	for _, d := range want {
@@ -1402,8 +1300,6 @@ func (ep *envPlan) planDrains(line func(*[]apitypes.PlanChange, apitypes.PlanCha
 	}
 }
 
-// planRegistry checks the org has a credential for each registry host the
-// file names; a missing one is for an admin to add (`dock registry login`).
 func (c *Core) planRegistry(ctx context.Context, a Actor, hosts []string) ([]apitypes.PlanChange, error) {
 	if len(hosts) == 0 {
 		return nil, nil

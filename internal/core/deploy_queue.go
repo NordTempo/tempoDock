@@ -39,9 +39,6 @@ func (c *Core) OperatorDeployQueue(ctx context.Context, a Actor) (apitypes.Deplo
 	return c.deployQueue(ctx, a, true)
 }
 
-// deployQueue builds the view: the console's (every release, servers
-// named, commits by SHA only: an org's content isn't the console's, ADR
-// 0062) or a's org's.
 func (c *Core) deployQueue(ctx context.Context, a Actor, console bool) (apitypes.DeployQueue, error) {
 	rows, err := c.store.ListDeployQueue(ctx)
 	if err != nil {
@@ -75,8 +72,6 @@ func (c *Core) deployQueue(ctx context.Context, a Actor, console bool) (apitypes
 		return it
 	}
 
-	// Builders: the servers that build, and any a release still waits at
-	// (one that stopped building since), in the order they joined.
 	used := map[int64]bool{}
 	for _, p := range places {
 		used[p.server] = true
@@ -133,15 +128,12 @@ func (c *Core) deployQueue(ctx context.Context, a Actor, console bool) (apitypes
 		}
 	}
 	if !console {
-		// An org sees a builder only while one of its releases is there or
-		// someone else's is: what its next build would wait for.
+
 		out.Builders = slices.DeleteFunc(out.Builders, func(b apitypes.QueueBuilder) bool { return len(b.Running) == 0 && len(b.Waiting) == 0 })
 	}
 	return out, nil
 }
 
-// queueCommit is a release's or a waiting push's commit for the queue:
-// nil without one, its SHA alone for the console.
 func queueCommit(sha, message, author string, console bool) *apitypes.Commit {
 	switch {
 	case sha == "":
@@ -152,7 +144,6 @@ func queueCommit(sha, message, author string, console bool) *apitypes.Commit {
 	return &apitypes.Commit{SHA: sha, Message: message, Author: author}
 }
 
-// buildKinds is which environments' images s builds.
 func buildKinds(s store.Server) apitypes.BuildKinds {
 	switch {
 	case s.BuildsProduction && s.BuildsNonProduction:
@@ -165,8 +156,6 @@ func buildKinds(s store.Server) apitypes.BuildKinds {
 	return apitypes.BuildsNone
 }
 
-// queueChanged tells open queue pages that a builder's line moved: each
-// org with a release in it, and the console. buildSlots calls it.
 func (c *Core) queueChanged(orgs []int64) {
 	ev := apitypes.Event{Type: apitypes.EventDeployQueue}
 	for _, o := range orgs {
@@ -214,7 +203,6 @@ func (c *Core) OperatorCancelRelease(ctx context.Context, a Actor, releaseID int
 	}, nil
 }
 
-// commitSHA is a commit's SHA, "" without one.
 func commitSHA(c *apitypes.Commit) string {
 	if c == nil {
 		return ""

@@ -24,23 +24,14 @@ import (
 // uptime_down alerts (to the organization's channels) with service
 // checks.
 
-// uptimeOutsideMinInterval is the shortest interval of an outside check:
-// Dock probes sites it doesn't serve no more than once a minute.
 const uptimeOutsideMinInterval = time.Minute
 
-// outsideTarget is what outside checks' audit events are about: Activity
-// reads "added an uptime check to outside checks".
 const outsideTarget = "outside checks"
 
-// outsideNotFound is the error for an ID that isn't one of the org's
-// outside checks.
 func outsideNotFound(id int64) error {
 	return notFound("outside uptime check %d not found; `dock uptime list --outside` lists the organization's", id)
 }
 
-// outsideHost refuses hosts a probe could never reach as a public site:
-// an IP address that isn't public, or a name without a dot (a container,
-// LAN or localhost name). The prober refuses the rest after DNS.
 func outsideHost(host string) error {
 	if ip, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
 		if !httpkit.IsPublicAddr(ip) {
@@ -111,8 +102,6 @@ func (c *Core) ListOutsideUptimeChecks(ctx context.Context, a Actor) ([]apitypes
 	return c.outsideChecks(ctx, a)
 }
 
-// outsideChecks is ListOutsideUptimeChecks after its permission check:
-// eight queries however many checks.
 func (c *Core) outsideChecks(ctx context.Context, a Actor) ([]apitypes.UptimeCheck, error) {
 	org := a.OrgID
 	rows, err := c.store.ListOutsideUptimeChecks(ctx, org)
@@ -172,7 +161,6 @@ func (c *Core) outsideChecks(ctx context.Context, a Actor) ([]apitypes.UptimeChe
 	return out, nil
 }
 
-// outsideCheck is one of the org's outside checks with its results.
 func (c *Core) outsideCheck(ctx context.Context, a Actor, id int64) (apitypes.UptimeCheck, error) {
 	checks, err := c.outsideChecks(ctx, a)
 	if err != nil {
@@ -184,7 +172,6 @@ func (c *Core) outsideCheck(ctx context.Context, a Actor, id int64) (apitypes.Up
 	return apitypes.UptimeCheck{}, outsideNotFound(id)
 }
 
-// loadOutsideCheck is the org's outside check id, for an org admin.
 func (c *Core) loadOutsideCheck(ctx context.Context, a Actor, id int64, action string) (store.UptimeCheck, error) {
 	if err := a.requireUnlimited(apitypes.ScopeAdmin, action); err != nil {
 		return store.UptimeCheck{}, err
@@ -233,7 +220,7 @@ func (c *Core) RemoveOutsideUptimeCheck(ctx context.Context, a Actor, id int64) 
 			dropped = append(dropped, u.Page+"/"+u.Component)
 		}
 	}
-	// Its sources and statistics go with it (ON DELETE CASCADE).
+
 	if err := c.store.DeleteUptimeCheck(ctx, id); err != nil {
 		return err
 	}

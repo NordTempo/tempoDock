@@ -18,9 +18,6 @@ import (
 // recipient in the outbox, retried there. The channel's status is its
 // mails' (emailDone).
 
-// mailChannel queues notification n for an email channel's recipients.
-// While email isn't set up, or the outbox refuses, the channel records
-// the failure.
 func (c *Core) mailChannel(ctx context.Context, ch store.AlertChannel, n apitypes.AlertNotification) {
 	cfg, err := c.openChannel(ch)
 	if err == nil && len(cfg.To) == 0 {
@@ -44,8 +41,6 @@ func (c *Core) mailChannel(ctx context.Context, ch store.AlertChannel, n apitype
 	}
 }
 
-// mailAddresses is a channel's recipients as mail addresses; they were
-// checked when the channel was added.
 func mailAddresses(to []string) []mail.Address {
 	out := make([]mail.Address, len(to))
 	for i, a := range to {
@@ -111,8 +106,6 @@ func (c *Core) moveEmailChannels(ctx context.Context) error {
 	return nil
 }
 
-// adoptChannelServer makes an old email channel's SMTP server the
-// platform's: port 465 TLS, others STARTTLS, as the channel sent.
 func (c *Core) adoptChannelServer(ctx context.Context, s legacySMTP) error {
 	from, err := mail.ParseAddress(s.From)
 	if err != nil {

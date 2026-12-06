@@ -49,7 +49,7 @@ func (c *Core) SiteServers(ctx context.Context, a Actor, project, name string, q
 	for _, srv := range servers {
 		byID[srv.ID] = srv
 	}
-	// Only the servers that answered are placed: the rest aren't shown.
+
 	answered := make(map[int64]bool, len(res.Servers))
 	for _, l := range res.Servers {
 		answered[l.Server] = true
@@ -77,13 +77,6 @@ func (c *Core) SiteServers(ctx context.Context, a Actor, project, name string, q
 	return out, nil
 }
 
-// locateServers returns where the store's location database puts each
-// server, by its first public address it can place. A placed address is
-// kept while a server has it; one the store couldn't place is asked
-// again next time (the store may be older than Locate, or its location
-// database not loaded yet). A server without a public address (one
-// behind a tunnel) has no place. Only the servers in which are asked
-// for and returned; the cache keeps every installed server's.
 func (c *Core) locateServers(ctx context.Context, cl *analytics.Client, servers []store.Server, which map[int64]bool) map[int64]analytics.Located {
 	ips := make(map[int64][]string, len(servers))
 	for _, srv := range servers {
@@ -102,7 +95,7 @@ func (c *Core) locateServers(ctx context.Context, cl *analytics.Client, servers 
 		}
 	}
 	c.analytics.mu.Unlock()
-	// The store places MaxLocate addresses a request.
+
 	var found []analytics.Located
 	for batch := range slices.Chunk(ask, analytics.MaxLocate) {
 		got, err := cl.Locate(ctx, analytics.LocateQuery{IPs: batch})
@@ -114,7 +107,7 @@ func (c *Core) locateServers(ctx context.Context, cl *analytics.Client, servers 
 	}
 	c.analytics.mu.Lock()
 	defer c.analytics.mu.Unlock()
-	// Every installed server's placed addresses: one no server has goes.
+
 	kept := make(map[string]analytics.Located, len(c.analytics.located)+len(found))
 	for _, list := range ips {
 		for _, ip := range list {

@@ -21,31 +21,21 @@ import (
 // server comes online. Nothing polls: a watcher waits on its event channel
 // and on its kick channel.
 
-// nodeStatusTimeout bounds NodeStatus's database writes; it runs on the
-// hub's goroutine.
 const nodeStatusTimeout = 5 * time.Second
 
-// serverState is what core keeps in memory per server; entries are
-// created on first use and removed with the server (bounded by servers).
 type serverState struct {
-	// kick asks the server's watcher to run the reconnect procedure;
-	// non-nil once the watcher runs. stop ends the watcher.
 	kick chan struct{}
 	stop context.CancelFunc
-	// revoked is set from RevokeServer (and Start, for servers revoked
-	// before) until the server joins again. A revoked server gets no
-	// calls whatever the hub says (connected).
+
 	revoked bool
 }
 
-// setRevoked records whether a server is revoked.
 func (c *Core) setRevoked(serverID int64, on bool) {
 	c.serversMu.Lock()
 	defer c.serversMu.Unlock()
 	c.stateLocked(serverID).revoked = on
 }
 
-// isRevoked reports whether a server is revoked.
 func (c *Core) isRevoked(serverID int64) bool {
 	c.serversMu.Lock()
 	defer c.serversMu.Unlock()
@@ -53,7 +43,6 @@ func (c *Core) isRevoked(serverID int64) bool {
 	return st != nil && st.revoked
 }
 
-// stateLocked returns a server's state, creating it; serversMu is held.
 func (c *Core) stateLocked(serverID int64) *serverState {
 	st := c.servers[serverID]
 	if st == nil {
@@ -63,7 +52,6 @@ func (c *Core) stateLocked(serverID int64) *serverState {
 	return st
 }
 
-// forgetServer stops a removed server's watcher and drops its state.
 func (c *Core) forgetServer(serverID int64) {
 	c.serversMu.Lock()
 	defer c.serversMu.Unlock()
@@ -138,8 +126,8 @@ func (s nodeStore) Join(ctx context.Context, req remote.JoinRequest) (remote.Ser
 	if err != nil {
 		return remote.Server{}, err
 	}
-	c.setRevoked(srv.ID, false) // a revoked server re-joins under its name
-	c.kickCloudflare()          // its tunnel, if the token asked for one
+	c.setRevoked(srv.ID, false)
+	c.kickCloudflare()
 	c.audit(ctx, System, "server.join", nil, nil, "server "+srv.Name,
 		fmt.Sprintf("server %s joined from %s with a token from %s (dock %s, key %s)", srv.Name, req.RemoteAddr, tok.CreatedBy, req.Hello.Version, req.Fingerprint))
 	c.publishServer(ctx, srv.ID)
@@ -162,9 +150,6 @@ func wantJoinTunnel(ctx context.Context, q *store.Queries, srv store.Server, tok
 	return err
 }
 
-// joinBaseDomain is the base domain a joining node's config names
-// (BASE_DOMAIN at install), if the server has none yet and it is a valid
-// hostname; "" otherwise. A re-joining server keeps the one it has.
 func joinBaseDomain(srv store.Server, h remote.Hello) string {
 	if srv.BaseDomain != "" || h.BaseDomain == "" {
 		return ""
@@ -194,7 +179,6 @@ func (s nodeStore) SetNextKey(ctx context.Context, serverID int64, fingerprint s
 	})
 }
 
-// keyUnused fails if fingerprint is a server's key or next key.
 func keyUnused(ctx context.Context, q *store.Queries, fingerprint string) error {
 	srv, err := q.GetServerByFingerprint(ctx, fingerprint)
 	switch {
@@ -221,7 +205,6 @@ func (s nodeStore) PromoteKey(ctx context.Context, serverID int64) error {
 	})
 }
 
-// helloParams records what a node reported in hello, at t.
 func helloParams(serverID int64, h remote.Hello, t time.Time) store.SetServerHelloParams {
 	ips := h.PublicIPs
 	if ips == nil {
@@ -243,7 +226,7 @@ func helloParams(serverID int64, h remote.Hello, t time.Time) store.SetServerHel
 // change, and on every connect has the server's watcher reconcile it.
 func (c *Core) NodeStatus(s remote.State) {
 	if c.ctx.Err() != nil || s.Status != remote.StatusOffline && c.isRevoked(s.ServerID) {
-		return // a revoked server is never online
+		return
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, nodeStatusTimeout)
 	defer cancel()
@@ -254,7 +237,7 @@ func (c *Core) NodeStatus(s remote.State) {
 		var srv store.Server
 		srv, err = c.store.SetServerHello(ctx, helloParams(s.ServerID, s.Hello, t))
 		if store.IsNotFound(err) {
-			return // removed meanwhile
+			return
 		}
 		if err == nil {
 			c.wantWildcard(srv)
@@ -273,13 +256,10 @@ func (c *Core) NodeStatus(s remote.State) {
 	c.analyticsServerChanged(s.ServerID, s.Status == remote.StatusOnline)
 }
 
-// kickServer has a remote server's watcher run the reconnect procedure,
-// starting the watcher on the server's first connect.
 func (c *Core) kickServer(serverID int64) {
 	c.serversMu.Lock()
 	defer c.serversMu.Unlock()
-	// Close cancels c.ctx under serversMu, so no watcher starts after it
-	// began waiting for them.
+
 	if c.ctx.Err() != nil || c.nodes == nil || serverID == c.localID {
 		return
 	}
@@ -293,14 +273,10 @@ func (c *Core) kickServer(serverID int64) {
 	}
 	select {
 	case st.kick <- struct{}{}:
-	default: // a reconnect procedure is already due
+	default:
 	}
 }
 
-// watchServer follows a remote server's container events and runs the
-// reconnect procedure when kicked, one thing at a time, until ctx ends.
-// An ActionResync event (events may have been missed) re-reads the
-// server's containers.
 func (c *Core) watchServer(ctx context.Context, serverID int64, kick <-chan struct{}) {
 	defer c.wg.Done()
 	events, err := c.nodes.Events(ctx, serverID)
@@ -327,7 +303,6 @@ func (c *Core) watchServer(ctx context.Context, serverID int64, kick <-chan stru
 	}
 }
 
-// resyncServer reads a server's containers again after it lost events.
 func (c *Core) resyncServer(ctx context.Context, serverID int64) {
 	if rt := c.connected(serverID); rt != nil {
 		if err := c.reconcileServer(ctx, serverID, rt, false); err != nil {
@@ -347,7 +322,7 @@ func (c *Core) resyncServer(ctx context.Context, serverID int64) {
 func (c *Core) reconnected(ctx context.Context, serverID int64) {
 	rt := c.connected(serverID)
 	if rt == nil {
-		return // gone again; the next connect kicks again
+		return
 	}
 	if err := c.startInterrupted(ctx, serverID, rt); err != nil {
 		c.log.Warn("server reconnected: remove leftover containers and start interrupted releases", "server", serverID, "err", err)
@@ -360,23 +335,22 @@ func (c *Core) reconnected(ctx context.Context, serverID int64) {
 	if err := c.applyRoutes(ctx, serverID); err != nil {
 		c.log.Error("server reconnected: apply routes", "server", serverID, "err", err)
 	}
-	c.ensureForwards(ctx, serverID) // services that moved away from it
+	c.ensureForwards(ctx, serverID)
 	c.runServerTunnel(ctx, serverID, rt)
 	if srv, err := c.store.GetServer(ctx, serverID); err == nil {
-		c.syncServerRecords(ctx, srv) // its tunnel may have changed
+		c.syncServerRecords(ctx, srv)
 	}
 	c.kickDomains()
-	c.kickBackups() // overdue backups run now
+	c.kickBackups()
 	c.followServer(ctx, serverID)
-	c.kickJobs()                      // and overdue jobs
-	c.kickScans()                     // a builder, or a live CI image to pin, may be back (ADR 0074)
-	c.configureBuilder(ctx, serverID) // a restarted dock forgot its settings
+	c.kickJobs()
+	c.kickScans() // a builder, or a live CI image to pin, may be back (ADR 0074)
+	c.configureBuilder(ctx, serverID)
 	c.warmBuilder(ctx, serverID)
-	c.resumeMoves(ctx, false) // a move may have waited for it
-	c.resumeServerDrains(ctx) // and a drain
+	c.resumeMoves(ctx, false)
+	c.resumeServerDrains(ctx)
 }
 
-// publishServer sends a server's current state to clients.
 func (c *Core) publishServer(ctx context.Context, serverID int64) {
 	srv, ok, err := c.serverByID(ctx, serverID)
 	if err != nil || !ok {
@@ -385,13 +359,10 @@ func (c *Core) publishServer(ctx context.Context, serverID int64) {
 	c.bus.publish(busEvent{ev: apitypes.Event{Type: apitypes.EventServer, Server: &srv}})
 }
 
-// isOffline reports whether err means a server couldn't be reached.
 func isOffline(err error) bool {
 	return errors.Is(err, remote.ErrOffline) || errors.Is(err, remote.ErrIncompatible) || CodeOf(err) == apitypes.CodeServerOffline
 }
 
-// nodeErr turns a runtime error that means the server is unreachable
-// into a server_offline error with a plain message.
 func (c *Core) nodeErr(serverID int64, err error) error {
 	if err == nil || CodeOf(err) == apitypes.CodeServerOffline || !isOffline(err) {
 		return err

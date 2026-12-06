@@ -20,10 +20,8 @@ import (
 // to follow (the ADR's follow-up). Keys are sealed with c.box and never
 // returned. Operators only.
 
-// storageCheckTimeout bounds the bucket check when a connection is saved.
 const storageCheckTimeout = 15 * time.Second
 
-// storageKeys are a connection's sealed credentials.
 type storageKeys struct {
 	AccessKeyID     string `json:"access_key_id"`
 	SecretAccessKey string `json:"secret_access_key"`
@@ -109,12 +107,10 @@ func (c *Core) UpdateStorage(ctx context.Context, a Actor, name string, req apit
 	if c.registryMigrating(row.ID) || c.backupsMovingTo(row.ID) {
 		return apitypes.Storage{}, conflict("data is moving to or from %s; change it once the move finishes", name)
 	}
-	// The registry follows new keys by restarting; backups read them on
-	// their next run. Neither can follow its data to another bucket.
+
 	inUse := slices.Contains(uses[row.ID], "registry")
 	usedBy := uses[row.ID]
-	// Keys keep every character but surrounding space: a secret may end
-	// in a slash, an endpoint loses its trailing one.
+
 	trim := func(v *string, cut string) *string {
 		if v == nil {
 			return nil
@@ -202,8 +198,7 @@ func (c *Core) RemoveStorage(ctx context.Context, a Actor, name string) error {
 	if err != nil {
 		return err
 	}
-	// Migrations first: one that commits after this check holds the
-	// setting the next check reads.
+
 	if c.registryMigrating(row.ID) || c.backupsMovingTo(row.ID) {
 		return conflict("data is moving to or from %s; wait for the move to finish", name)
 	}
@@ -224,7 +219,6 @@ func (c *Core) RemoveStorage(ctx context.Context, a Actor, name string) error {
 	return nil
 }
 
-// storageByName loads a connection and opens its keys.
 func (c *Core) storageByName(ctx context.Context, name string) (store.StorageConnection, s3.Bucket, error) {
 	row, err := c.store.GetStorageConnection(ctx, name)
 	if store.IsNotFound(err) {
@@ -237,7 +231,6 @@ func (c *Core) storageByName(ctx context.Context, name string) (store.StorageCon
 	return row, b, err
 }
 
-// storageByID loads the connection a setting points at.
 func (c *Core) storageByID(ctx context.Context, id int64) (store.StorageConnection, error) {
 	row, err := c.store.GetStorageConnectionByID(ctx, id)
 	if store.IsNotFound(err) {
@@ -246,7 +239,6 @@ func (c *Core) storageByID(ctx context.Context, id int64) (store.StorageConnecti
 	return row, err
 }
 
-// bucketOf is a connection's bucket with its keys opened.
 func (c *Core) bucketOf(row store.StorageConnection) (s3.Bucket, error) {
 	plain, err := c.box.Open(row.Credentials, sealedStorageKeys.AAD(row.Name))
 	if err != nil {
@@ -262,8 +254,6 @@ func (c *Core) bucketOf(row store.StorageConnection) (s3.Bucket, error) {
 	}, nil
 }
 
-// sealKeys seals b's keys for storage_connections.credentials of the
-// connection called name.
 func (c *Core) sealKeys(b s3.Bucket, name string) ([]byte, error) {
 	plain, err := json.Marshal(storageKeys{AccessKeyID: b.AccessKeyID, SecretAccessKey: b.SecretAccessKey})
 	if err != nil {
@@ -272,8 +262,6 @@ func (c *Core) sealKeys(b s3.Bucket, name string) ([]byte, error) {
 	return c.box.Seal(plain, sealedStorageKeys.AAD(name))
 }
 
-// checkBucket validates b and lists its bucket once, so mistakes show
-// when a connection is saved.
 func checkBucket(ctx context.Context, b s3.Bucket) error {
 	if err := b.Validate(); err != nil {
 		return invalid("%v", err)
@@ -297,8 +285,6 @@ func checkBucket(ctx context.Context, b s3.Bucket) error {
 	return invalid("can't list bucket %s at %s: %v; check the endpoint, the bucket and whether it needs path-style addressing", b.Name, b.Endpoint, err)
 }
 
-// registryStorageID is the connection the registry uses, nil for the
-// control plane's disk.
 func (c *Core) registryStorageID(ctx context.Context) (*int64, error) {
 	id, err := c.store.GetRegistryStorageID(ctx)
 	if store.IsNotFound(err) {
@@ -307,8 +293,6 @@ func (c *Core) registryStorageID(ctx context.Context) (*int64, error) {
 	return id, err
 }
 
-// toStorage is a connection as the API shows it, with what keeps data in
-// it (storageUses) as used_by. Keys stay out.
 func toStorage(r store.StorageConnection, uses map[int64][]string) apitypes.Storage {
 	return apitypes.Storage{
 		Name: r.Name, Endpoint: r.Endpoint, Region: r.Region, Bucket: r.Bucket, PathStyle: r.PathStyle,
@@ -316,8 +300,6 @@ func toStorage(r store.StorageConnection, uses map[int64][]string) apitypes.Stor
 	}
 }
 
-// storageUses says what keeps data in each storage connection: "registry"
-// and "backups", by connection ID. Two reads, however many connections.
 func (c *Core) storageUses(ctx context.Context) (map[int64][]string, error) {
 	uses := map[int64][]string{}
 	regID, err := c.registryStorageID(ctx)

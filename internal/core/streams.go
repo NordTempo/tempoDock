@@ -36,9 +36,6 @@ type EventFilter struct {
 	Project, Environment, Service string
 }
 
-// eventPerms are the permissions events need beyond seeing their place
-// (env.view): a build log's lines are logs, an audit event is activity.
-// Their publishers set busEvent.envKind, which grants for some kinds need.
 var eventPerms = map[apitypes.EventType]Perm{
 	apitypes.EventBuildLog: PermLogsRead,
 	apitypes.EventAudit:    PermActivityRead,
@@ -75,7 +72,7 @@ func (c *Core) Events(ctx context.Context, a Actor, f EventFilter) (Stream[LiveE
 	}
 	serverStats := a.readsServerStats()
 	match := func(e busEvent) bool {
-		// A project rename affects every environment, including scoped readers.
+
 		envID := e.envID
 		if e.ev.Type == apitypes.EventProjectRenamed {
 			envID = a.EnvironmentID
@@ -83,7 +80,7 @@ func (c *Core) Events(ctx context.Context, a Actor, f EventFilter) (Stream[LiveE
 		if !a.canSee(e.orgID, e.projectID, envID) || (e.serverStats && !serverStats) || (e.noServers && serverStats) || !e.seenBy(a) {
 			return false
 		}
-		// What an event shows beyond status needs its own permission there.
+
 		if p, ok := eventPerms[e.ev.Type]; ok && !a.holdsAt(p, e.projectID, e.envID, e.envKind) {
 			return false
 		}
@@ -91,7 +88,7 @@ func (c *Core) Events(ctx context.Context, a Actor, f EventFilter) (Stream[LiveE
 			(eid == 0 || e.envID == eid || e.ev.Type == apitypes.EventProjectRenamed) &&
 			(sid == 0 || e.serviceID == sid || e.ev.Type == apitypes.EventProjectRenamed)
 	}
-	// Secret values in an event are revealed per its environment.
+
 	reveal := func(e busEvent) bool { return a.revealsAt(e.projectID, e.envID, e.envKind) }
 	closed, err := c.streams.open(a)
 	if err != nil {
@@ -163,8 +160,7 @@ func (c *Core) FollowBuildLog(ctx context.Context, a Actor, ref ServiceRef, numb
 		return status == string(apitypes.ReleaseQueued) || status == string(apitypes.ReleaseBuilding)
 	}
 	return held(c, a, counted(c, a, func(ctx context.Context, ready func(), send func(...apitypes.BuildLogLine) error) error {
-		// Subscribe before reading the file so no line falls in between;
-		// line numbers (Seq) drop the duplicates.
+
 		sub := c.bus.subscribeAs(func(busEvent) bool { return reveal }, func(e busEvent) bool {
 			return e.serviceID == ss.svc.ID &&
 				((e.ev.BuildLog != nil && e.ev.BuildLog.ReleaseNumber == number) ||
@@ -172,12 +168,12 @@ func (c *Core) FollowBuildLog(ctx context.Context, a Actor, ref ServiceRef, numb
 		})
 		defer sub.close()
 		ready()
-		// sent is the number of lines sent; pos is how far the file is read.
+
 		sent := 0
 		var pos logCursor
 		catchUp := func() error {
 			return pos.read(c.buildLogPath(rel.ID), func(first int, lines []string) error {
-				// Skip lines already sent live.
+
 				if skip := sent - first; skip > 0 {
 					if skip >= len(lines) {
 						return nil
@@ -229,26 +225,16 @@ func (c *Core) FollowBuildLog(ctx context.Context, a Actor, ref ServiceRef, numb
 	})), nil
 }
 
-// Build log catch-up batches hold at most logBatchLines lines and about
-// logBatchBytes bytes (a batch ends with the line that reaches it), so
-// following even a huge log takes a bounded amount of memory.
 const (
 	logBatchLines = 1000
 	logBatchBytes = 64 << 10
 )
 
-// logCursor is a position in a build log: the byte offset and the number
-// of the next line to read.
 type logCursor struct {
 	offset int64
 	line   int
 }
 
-// read calls fn with the complete (newline-terminated) lines of the file
-// at path from the cursor on, in batches (logBatchLines, logBatchBytes),
-// along with the number of each batch's first line. The cursor moves past
-// every batch fn accepts. A partial last line is still being written and
-// is left for the next read. A missing file has no lines yet.
 func (cur *logCursor) read(path string, fn func(first int, lines []string) error) error {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -279,7 +265,7 @@ func (cur *logCursor) read(path string, fn func(first int, lines []string) error
 	for {
 		line, err := r.ReadString('\n')
 		if err != nil {
-			return flush() // EOF, possibly after a partial line
+			return flush()
 		}
 		lines = append(lines, line[:len(line)-1])
 		size += int64(len(line))
@@ -308,14 +294,10 @@ type LogQuery struct {
 	Stderr bool
 }
 
-// match reports whether a line passes the query's Grep and Stderr filters.
-// sendLogs calls it on the masked line, so a grep never matches, and so
-// reveals, a secret value the client doesn't see.
 func (q LogQuery) match(l apitypes.LogLine) bool {
 	return (!q.Stderr || l.Stream == "stderr") && grepMatch(l.Text, q.Grep)
 }
 
-// grepMatch is Grep's smart case match of text against pat.
 func grepMatch(text, pat string) bool {
 	if pat == "" || strings.Contains(text, pat) {
 		return true
@@ -323,7 +305,7 @@ func grepMatch(text, pat string) bool {
 	if strings.ToLower(pat) != pat {
 		return false
 	}
-	// pat is lower case: find it ignoring case, without allocating.
+
 	for i := 0; i+len(pat) <= len(text); i++ {
 		if strings.EqualFold(text[i:i+len(pat)], pat) {
 			return true
@@ -332,16 +314,12 @@ func grepMatch(text, pat string) bool {
 	return false
 }
 
-// savedLogLines is how much of a failed release's container output is kept.
 const savedLogLines = 200
 
 func (c *Core) containerLogPath(releaseID int64) string {
 	return filepath.Join(c.cfg.DataDir, "builds", strconv.FormatInt(releaseID, 10)+"-container.jsonl")
 }
 
-// saveContainerLogs keeps the last lines of a failed release's container
-// (one JSON LogLine per line) before the container is removed, so its logs
-// still explain why it failed. Best effort.
 func (c *Core) saveContainerLogs(ctx context.Context, ss svcScope, releaseID int64) {
 	rt := c.runtime(ss.env.ServerID)
 	ids, err := rt.ReleaseContainers(ctx, c.labels(ss, releaseID))
@@ -365,7 +343,6 @@ func (c *Core) saveContainerLogs(ctx context.Context, ss svcScope, releaseID int
 	}
 }
 
-// readSavedLogs reads what saveContainerLogs kept; nil if nothing was.
 func readSavedLogs(path string) ([]apitypes.LogLine, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -431,9 +408,6 @@ func (c *Core) ServiceLogs(ctx context.Context, a Actor, ref ServiceRef, q LogQu
 	})), nil
 }
 
-// openLogs opens the first source that has a release's output: Docker
-// for a live release's container, else its archive, a container that is
-// still there, and the saved lines of a failed one, in that order.
 func (c *Core) openLogs(ctx context.Context, ss svcScope, rel store.Release, live bool, q LogQuery) (<-chan node.LogLine, error) {
 	docker := func() (<-chan node.LogLine, error) {
 		if rel.ContainerID == "" {
@@ -450,7 +424,7 @@ func (c *Core) openLogs(ctx context.Context, ss svcScope, rel store.Release, liv
 		case rel.LogsServerID == nil:
 			return nil, notFound("the container of release %d of %s is gone", rel.Number, ss)
 		}
-		// A stateful container being recreated: what it wrote is archived.
+
 	}
 	if rel.LogsServerID != nil {
 		serverID := *rel.LogsServerID
@@ -491,11 +465,6 @@ func (c *Core) openLogs(ctx context.Context, ss svcScope, rel store.Release, liv
 	return nil, notFound("the container of release %d of %s is gone and its logs weren't kept", rel.Number, ss)
 }
 
-// sendLogs sends a stream's lines as they come, masked by red, then
-// filtered by q.match; lines queued behind the first go out in the same
-// write, and a batch the filter empties isn't sent. Every line a client
-// gets from ServiceLogs, from Docker, an archive or the saved lines,
-// passes here.
 func sendLogs(lines <-chan node.LogLine, red *redactor, q LogQuery, send func(...apitypes.LogLine) error) error {
 	batch := make([]apitypes.LogLine, 0, logSendBatch)
 	add := func(l node.LogLine) {
@@ -531,7 +500,6 @@ func sendLogs(lines <-chan node.LogLine, red *redactor, q LogQuery, send func(..
 	return nil
 }
 
-// logSendBatch is the most service log lines sent in one write.
 const logSendBatch = 256
 
 // Live streams are held open (an event stream with a subscription and
@@ -545,20 +513,15 @@ const (
 	maxStreams      = 4096
 )
 
-// streamCounts counts the live streams open (events, log follows, build
-// log follows, live usage), by who opened them.
 type streamCounts struct {
 	mu sync.Mutex
-	// by counts by {user, token, session}: a token's streams are its own,
-	// and a session's only when perSession.
+
 	by    map[[3]int64]int
 	total int
-	// perSession counts a user's streams per session: set on the demo.
+
 	perSession bool
 }
 
-// open counts a stream for a, or refuses it past a bound; closed gives
-// its place back, once.
 func (s *streamCounts) open(a Actor) (closed func(), err error) {
 	key := [3]int64{a.UserID, a.TokenID, 0}
 	if a.TokenID != 0 {

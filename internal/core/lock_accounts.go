@@ -16,10 +16,6 @@ import (
 // so it needs no lock check. Changes that only take power away (revoking,
 // removing, deploy and read tokens) stay open to tokens.
 
-// checkAccountLock refuses a token action ("inviting people") while a
-// locked environment holds: one in the actor's org, or in any org when
-// platform is set (an operator token reaches every org).
-// People and the daemon pass; tokens cost one query.
 func (c *Core) checkAccountLock(ctx context.Context, a Actor, action string, platform bool) error {
 	if a.Kind != "token" {
 		return nil

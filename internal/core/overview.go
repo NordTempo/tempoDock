@@ -39,7 +39,7 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 	if err != nil {
 		return out, err
 	}
-	diagOf := make(map[int64]*apitypes.DiagnosisRef, len(diags)) // by release ID
+	diagOf := make(map[int64]*apitypes.DiagnosisRef, len(diags))
 	for _, d := range diags {
 		diagOf[d.ReleaseID] = &apitypes.DiagnosisRef{ID: d.ID, Kind: apitypes.DiagnosisKind(d.Kind), Rule: d.Rule, Summary: d.Summary}
 	}
@@ -52,7 +52,7 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 	if err != nil {
 		return out, err
 	}
-	scanOf := make(map[int64]store.ImageScan, len(scanRows)) // by service ID
+	scanOf := make(map[int64]store.ImageScan, len(scanRows))
 	for _, r := range scanRows {
 		scanOf[r.ServiceID] = store.ImageScan{
 			ID: r.ID, ImageKey: r.ImageKey, LocalRef: r.LocalRef, State: r.State, Distro: r.Distro, Packages: r.Packages,
@@ -171,13 +171,10 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 	return out, nil
 }
 
-// releaseHeads are the releases an overview shows for one service;
-// lastFailed is its newest finished deploy when that failed.
 type releaseHeads struct {
 	active, deploying, latest, lastFailed *store.Release
 }
 
-// releaseHeadsByService sorts ListProjectReleaseHeads rows by service and role.
 func releaseHeadsByService(rows []store.Release) map[int64]releaseHeads {
 	out := map[int64]releaseHeads{}
 	for i := range rows {
@@ -269,7 +266,7 @@ func (c *Core) ListAudit(ctx context.Context, a Actor, f AuditFilter) ([]apitype
 	var rows []store.ListAuditEventsRow
 	switch {
 	case projectID == nil && params.EnvironmentID == nil && params.ActionFrom != nil:
-		// Through audit_events_org_action, however rare the action.
+
 		arows, err := c.store.ListAuditEventsByAction(ctx, store.ListAuditEventsByActionParams{
 			OrgID: params.OrgID, ActionFrom: *params.ActionFrom, ActionTo: *params.ActionTo, BeforeID: params.BeforeID, MaxRows: params.MaxRows,
 		})
@@ -293,8 +290,7 @@ func (c *Core) ListAudit(ctx context.Context, a Actor, f AuditFilter) ([]apitype
 			rows[i] = store.ListAuditEventsRow(r)
 		}
 	case projectID != nil:
-		// A separate query, so SQLite reads the project's events through
-		// audit_events_project instead of scanning the whole log.
+
 		prows, err := c.store.ListProjectAuditEvents(ctx, store.ListProjectAuditEventsParams{
 			ProjectID: projectID, BeforeID: params.BeforeID, EnvironmentID: params.EnvironmentID,
 			ActionFrom: params.ActionFrom, ActionTo: params.ActionTo, MaxRows: params.MaxRows,

@@ -14,8 +14,6 @@ import (
 // allow it, with the same as data (apitypes.Refusal) for the CLI, MCP
 // and the web UI. Explain adds who can change it.
 
-// refuse returns the forbidden error for r, filling in who was refused
-// and what they have. Its message is r's reason and fix.
 func (a Actor) refuse(r apitypes.Refusal) error {
 	r.Actor = a.String()
 	if a.Kind != "system" {
@@ -31,13 +29,10 @@ func (a Actor) refuse(r apitypes.Refusal) error {
 	return &Error{Code: apitypes.CodeForbidden, Msg: msg, Refusal: &r}
 }
 
-// actsForPerson reports whether the actor is a person: a signed-in user,
-// or a `dock login` token, which acts for its user.
 func (a Actor) actsForPerson() bool {
 	return a.Kind == "user" || (a.Kind == "token" && a.UserID != 0)
 }
 
-// orgName is the org the actor acts in, for refusals' fixes.
 func (a Actor) orgName() string {
 	if a.OrgSlug == "" {
 		return "the organization"
@@ -45,9 +40,6 @@ func (a Actor) orgName() string {
 	return a.OrgSlug
 }
 
-// refuseScope is the refusal when the actor's scope is below need. A
-// person's role can change; a manual token's scope can't, so its fix is
-// a new token.
 func (a Actor) refuseScope(need apitypes.Scope, action string) error {
 	r := apitypes.Refusal{Action: action, Need: string(need)}
 	if a.actsForPerson() {
@@ -62,7 +54,6 @@ func (a Actor) refuseScope(need apitypes.Scope, action string) error {
 	return a.refuse(r)
 }
 
-// who names the person the actor acts for, for a command's argument.
 func (a Actor) who() string {
 	if a.Email != "" {
 		return a.Email
@@ -70,9 +61,6 @@ func (a Actor) who() string {
 	return "<email>"
 }
 
-// refuseLimit is the refusal when a token's project or environment limit
-// keeps it from place (empty for the whole org). reason is the check's
-// own words.
 func (a Actor) refuseLimit(need apitypes.Scope, action, place, reason string) error {
 	fix := fmt.Sprintf("an admin of %s creates an unlimited token in Settings › Tokens (`dock token create <name> --scope %s`)", a.orgName(), need)
 	if project, env, ok := strings.Cut(place, "/"); place != "" {
@@ -88,8 +76,6 @@ func (a Actor) refuseLimit(need apitypes.Scope, action, place, reason string) er
 	})
 }
 
-// limitPlace is a limited token's place as "project" or
-// "project/environment".
 func (a Actor) limitPlace() string {
 	if a.EnvironmentID != 0 {
 		return a.ProjectName + "/" + a.EnvironmentName

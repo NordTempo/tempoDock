@@ -75,9 +75,7 @@ func (c *Core) SiteEvents(ctx context.Context, a Actor, project, name string, q 
 	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
-	// The range before counts the events listed, whatever their rank was
-	// then. Unread, or past the event retention, their change is unknown
-	// rather than "new".
+
 	before := map[string]int64{}
 	prev := query
 	prev.From, prev.To = query.From-(query.To-query.From), query.From
@@ -135,8 +133,6 @@ func (c *Core) SiteEventProps(ctx context.Context, a Actor, project, name, event
 	return out, nil
 }
 
-// bucketFor is the series bucket for q's range: hours up to two days,
-// days past that, as the dashboard's.
 func bucketFor(q analytics.Query) string {
 	if q.To-q.From <= 2*24*time.Hour.Milliseconds() {
 		return "hour"
@@ -144,7 +140,6 @@ func bucketFor(q analytics.Query) string {
 	return "day"
 }
 
-// countPoints are a store series as the API's.
 func countPoints(ps []analytics.CountPoint) []apitypes.CountPoint {
 	out := make([]apitypes.CountPoint, len(ps))
 	for i, p := range ps {
@@ -153,9 +148,6 @@ func countPoints(ps []analytics.CountPoint) []apitypes.CountPoint {
 	return out
 }
 
-// retentionNotice says when a range starting at from reaches past the
-// site's event retention, which views over raw events see no further
-// than; empty when it doesn't.
 func (c *Core) retentionNotice(ctx context.Context, s siteScope, from int64) (string, error) {
 	days, cutoff, err := c.eventRetention(ctx, s)
 	if err != nil || from >= cutoff {
@@ -164,8 +156,6 @@ func (c *Core) retentionNotice(ctx context.Context, s siteScope, from int64) (st
 	return fmt.Sprintf("this view only sees the last %d days, the site's event retention", days), nil
 }
 
-// eventRetention is the site's event retention in days and the Unix ms
-// before which its raw events are gone.
 func (c *Core) eventRetention(ctx context.Context, s siteScope) (int, int64, error) {
 	defaults, err := c.siteDefaults(ctx)
 	if err != nil {

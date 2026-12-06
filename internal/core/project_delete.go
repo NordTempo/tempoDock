@@ -18,8 +18,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// analyticsDeleteTimeout bounds deleting a deleted project's sites'
-// events from the analytics store, which may be slow or gone.
 const analyticsDeleteTimeout = 30 * time.Second
 
 // DeleteProject deletes an archived project for good (ADR 0078): on its
@@ -69,7 +67,7 @@ func (c *Core) DeleteProject(ctx context.Context, a Actor, name string, req apit
 			return apitypes.ProjectDeleted{}, c.deleteFailed(d.what, "checking for moves", err, "")
 		}
 	}
-	// No backup, snapshot or restore of its services runs meanwhile.
+
 	var claimed []int64
 	defer func() {
 		for _, id := range claimed {
@@ -100,7 +98,7 @@ func (c *Core) DeleteProject(ctx context.Context, a Actor, name string, req apit
 	c.afterDelete(ctx, d, gone)
 	notes = append(notes, keptBackupNotes(d.backups)...)
 	c.tellPreviewsDeleted(p, previews)
-	c.kickCloudflare() // records of its domains still to remove
+	c.kickCloudflare()
 	c.kickUptime()
 	c.kickJobs()
 	c.kickBackups()
@@ -111,23 +109,11 @@ func (c *Core) DeleteProject(ctx context.Context, a Actor, name string, req apit
 	return out, nil
 }
 
-// What a failed delete leaves, for deleteFailed: while what is on the
-// servers goes, and once it went.
-// Snapshot rows go with their files (deleteSnapshots), so a snapshot
-// may be gone from Dock too; everything else of it is still there.
 const (
 	leftRemoving = "what was removed from its servers before this stays removed (volume snapshots from Dock too), but the rest of it is still in Dock; deleting again picks up where this stopped"
 	leftRemoved  = "its containers, networks, volumes and volume snapshots are gone from its servers, but the rest of it is still in Dock; deleting again picks up where this stopped"
 )
 
-// deleteFailed is a failed step of deleting a project or an environment
-// (what), as its caller sees it: the step, the cause, and left, what the
-// failure leaves and what to do next ("" before anything changed). A
-// coded cause (a refusal, a server gone) keeps its code, with left
-// added. Anything else is logged in full and reaches the caller as an
-// internal error with its text: it comes from the store or a server's
-// runtime and names the statement, container, network or volume that
-// failed, never a variable's value, and only an org admin deletes.
 func (c *Core) deleteFailed(what, step string, err error, left string) error {
 	if ce, ok := errors.AsType[*Error](err); ok {
 		if left == "" {
@@ -140,14 +126,11 @@ func (c *Core) deleteFailed(what, step string, err error, left string) error {
 		cmp.Or(left, "nothing was changed, so deleting again starts over"))
 }
 
-// deletion is what deleting a project, or some of its environments
-// (only), removes, read before anything goes.
 type deletion struct {
 	project store.Project
-	// what names it in errors: "project shop", "environment shop/staging".
+
 	what string
-	// only holds the deleted environments' IDs as container labels have
-	// them; nil when the whole project goes.
+
 	only    map[string]bool
 	envs    []store.Environment
 	svcs    []store.Service
@@ -155,7 +138,7 @@ type deletion struct {
 	snaps   []store.VolumeSnapshot
 	domains []store.Domain
 	sites   []int64
-	// siteEnvs maps a site to its environment.
+
 	siteEnvs map[int64]int64
 	backups  []store.ListProjectKeptBackupsRow
 }
@@ -191,8 +174,6 @@ func (c *Core) loadDeletion(ctx context.Context, p store.Project) (deletion, err
 	return d, err
 }
 
-// of narrows d to the environments ids and what is theirs, for deleting
-// them (what names them in errors).
 func (d deletion) of(what string, ids []int64) deletion {
 	envs := map[int64]bool{}
 	d.only = map[string]bool{}
@@ -215,12 +196,10 @@ func (d deletion) of(what string, ids []int64) deletion {
 	return d
 }
 
-// owns reports whether a container with labels l is one of what goes.
 func (d deletion) owns(l node.Labels) bool {
 	return l.Project == strconv.FormatInt(d.project.ID, 10) && (d.only == nil || d.only[l.Environment])
 }
 
-// env is the environment with ID id.
 func (d deletion) env(id int64) store.Environment {
 	i := slices.IndexFunc(d.envs, func(e store.Environment) bool { return e.ID == id })
 	if i < 0 {
@@ -229,10 +208,8 @@ func (d deletion) env(id int64) store.Environment {
 	return d.envs[i]
 }
 
-// scope is the environment of service s.
 func (d deletion) scope(s store.Service) envScope { return envScope{d.project, d.env(s.EnvironmentID)} }
 
-// service is the service with ID id, in its scope.
 func (d deletion) service(id int64) svcScope {
 	i := slices.IndexFunc(d.svcs, func(s store.Service) bool { return s.ID == id })
 	if i < 0 {
@@ -241,7 +218,6 @@ func (d deletion) service(id int64) svcScope {
 	return svcScope{d.scope(d.svcs[i]), d.svcs[i]}
 }
 
-// volumes counts the volumes that exist on a server (not staged ones).
 func (d deletion) volumes() int {
 	n := 0
 	for _, v := range d.vols {
@@ -252,8 +228,6 @@ func (d deletion) volumes() int {
 	return n
 }
 
-// servers are the servers the project has something on: its
-// environments' and its snapshots' files'.
 func (d deletion) servers() []int64 {
 	ids := map[int64]bool{}
 	for _, e := range d.envs {
@@ -265,9 +239,6 @@ func (d deletion) servers() []int64 {
 	return slices.Sorted(maps.Keys(ids))
 }
 
-// serversOnline refuses the delete while a server the project has
-// something on can't be reached: its volumes would stay there unknown to
-// Dock. Server names are for operators only (seesServers).
 func (c *Core) serversOnline(ctx context.Context, a Actor, d deletion) error {
 	var down []string
 	for _, id := range d.servers() {
@@ -284,12 +255,6 @@ func (c *Core) serversOnline(ctx context.Context, a Actor, d deletion) error {
 		d.what, strings.Join(down, ", "))
 }
 
-// removeProjectResources removes what the deletion has on its servers, one
-// server after another: its containers (found by label, so ones Dock lost
-// track of go too), then its environments' networks, its volumes and its
-// snapshots' files. Each is idempotent: one already gone counts as
-// removed, so a delete that failed halfway can run again. An error names
-// the server for those who see server names (a seesServers).
 func (c *Core) removeProjectResources(ctx context.Context, a Actor, d deletion) error {
 	for _, sid := range d.servers() {
 		rt := c.connected(sid)
@@ -307,8 +272,6 @@ func (c *Core) removeProjectResources(ctx context.Context, a Actor, d deletion) 
 	return nil
 }
 
-// removeFromServer removes what the deletion has on server sid, reached
-// through rt, for removeProjectResources.
 func (c *Core) removeFromServer(ctx context.Context, d deletion, sid int64, rt node.Runtime) error {
 	p := d.project
 	pid := strconv.FormatInt(p.ID, 10)
@@ -359,11 +322,6 @@ func (c *Core) removeFromServer(ctx context.Context, d deletion, sid int64, rt n
 	return nil
 }
 
-// awaitRemovals waits for the daemon's own removals of ctrs to end: an
-// archive just before stops its containers in the background, and Docker
-// refuses a second removal while one runs. A container whose removal
-// ended is gone (removeContainers then finds nothing to do) or failed
-// (and is removed again). The wait is bounded by stopTimeout and a bit.
 func (c *Core) awaitRemovals(ctx context.Context, ctrs []node.Container) error {
 	ctx, cancel := context.WithTimeout(ctx, stopTimeout+30*time.Second)
 	defer cancel()
@@ -381,11 +339,6 @@ func (c *Core) awaitRemovals(ctx context.Context, ctrs []node.Container) error {
 	return nil
 }
 
-// deleteProjectAnalytics deletes the sites' raw events, errors, Web
-// Vitals and replays from the analytics store. Its daily totals stay
-// under the sites' IDs, which no new site gets (migration 0103). A store
-// that can't be reached keeps the events; the note says so. Nothing
-// reads them once the sites are gone.
 func (c *Core) deleteProjectAnalytics(ctx context.Context, sites []int64) []string {
 	if len(sites) == 0 {
 		return nil
@@ -410,10 +363,6 @@ func (c *Core) deleteProjectAnalytics(ctx context.Context, sites []int64) []stri
 	return nil
 }
 
-// deleteProjectRows deletes the project's rows, then forgets what memory
-// holds of them: open alerts, domain checks and service statuses. Alert
-// writes wait meanwhile (alertEngine.writes), so none lands on a row
-// that is going.
 func (c *Core) deleteProjectRows(ctx context.Context, p store.Project, d deletion) error {
 	c.alerts.writes.Lock()
 	defer c.alerts.writes.Unlock()
@@ -437,9 +386,6 @@ func (c *Core) deleteProjectRows(ctx context.Context, p store.Project, d deletio
 	return nil
 }
 
-// forgetDeleted forgets what memory holds of a deletion's rows once they
-// are gone: open alerts (the project's own too when it goes whole),
-// domain checks and service statuses. The caller holds alerts.writes.
 func (c *Core) forgetDeleted(d deletion) {
 	svcs := map[int64]bool{}
 	for _, s := range d.svcs {
@@ -462,17 +408,11 @@ func (c *Core) forgetDeleted(d deletion) {
 	c.statusMu.Unlock()
 }
 
-// deletedAccess is the access a deletion's rows take with them, read
-// before they go, for afterDelete: the tokens limited to the project
-// (when it goes whole) or to one of its deleted environments, and
-// whether a grant of people or groups there goes.
 type deletedAccess struct {
 	tokens []int64
 	grants bool
 }
 
-// readDeletedAccess reads d's deletedAccess: two queries, the org's tokens
-// and its grants.
 func (c *Core) readDeletedAccess(ctx context.Context, d deletion) (deletedAccess, error) {
 	var out deletedAccess
 	envs := map[int64]bool{}
@@ -495,19 +435,13 @@ func (c *Core) readDeletedAccess(ctx context.Context, d deletion) (deletedAccess
 	if err != nil {
 		return out, err
 	}
-	// A token's own grant ends with the token; people's and groups' end
-	// what the org's people hold.
+
 	out.grants = slices.ContainsFunc(grants, func(g store.ListOrgGrantsRow) bool {
 		return g.TokenID == nil && goes(g.ProjectID, g.EnvironmentID)
 	})
 	return out, nil
 }
 
-// afterDelete runs once a deletion's rows are gone: the forwards of its
-// services stop listening (closeDeletedForwards), what the deleted
-// tokens hold open ends, and what the org's people do when grants there
-// went (access_watch.go); the sites' public addresses are free in the
-// index that checks new ones (analyticsSitesChanged).
 func (c *Core) afterDelete(ctx context.Context, d deletion, gone deletedAccess) {
 	c.closeDeletedForwards(ctx)
 	for _, id := range gone.tokens {
@@ -521,9 +455,6 @@ func (c *Core) afterDelete(ctx context.Context, d deletion, gone deletedAccess) 
 	}
 }
 
-// keptBackupNotes says where the deleted services' backups stay, one note
-// per repository (rows come ordered by it), with the restic tags that
-// find them.
 func keptBackupNotes(rows []store.ListProjectKeptBackupsRow) []string {
 	var notes []string
 	for len(rows) > 0 {
@@ -533,8 +464,7 @@ func keptBackupNotes(rows []store.ListProjectKeptBackupsRow) []string {
 			end = len(rows)
 		}
 		var n int64
-		// Manual backups have their own tag (backup.ManualTag): the
-		// command lists both.
+
 		var tags, find []string
 		for _, r := range rows[:end] {
 			n += r.Snapshots

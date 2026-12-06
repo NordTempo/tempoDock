@@ -16,11 +16,8 @@ import (
 // run is a run like `dock run`'s (runs.go) with the job's command, no
 // volumes and the system as its actor; jobs_schedule.go starts them.
 
-// jobName is a job's name: lower case, digits and dashes.
 var jobName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 
-// jobState is the scheduler's kick, whether it runs, and the runs in
-// flight per job (by ID), for overlap. Entries go when their runs end.
 type jobState struct {
 	kick       chan struct{}
 	mu         sync.Mutex
@@ -32,10 +29,6 @@ func newJobState() jobState {
 	return jobState{kick: make(chan struct{}, 1), running: map[int64]int{}}
 }
 
-// holdJob counts a run of a job in flight; the returned func ends it.
-// A job already running its concurrency's runs (one with overlap skip)
-// is errStillRunning: the check and the count are under one lock, so a
-// run now and a scheduled run racing each other can't both start.
 func (c *Core) holdJob(job store.ServiceJob) (func(), error) {
 	id := job.ID
 	c.jobs.mu.Lock()
@@ -57,19 +50,14 @@ func (c *Core) holdJob(job store.ServiceJob) (func(), error) {
 	}, nil
 }
 
-// jobRunning reports whether a run of the job is in flight.
 func (c *Core) jobRunning(id int64) bool {
 	c.jobs.mu.Lock()
 	defer c.jobs.mu.Unlock()
 	return c.jobs.running[id] > 0
 }
 
-// errStillRunning is a job due (or run now) while it already runs as
-// many runs as its concurrency allows.
 var errStillRunning = errors.New("the runs before it were still running, as many as its concurrency allows")
 
-// defaultConcurrency is a job's runs at once when it doesn't set them:
-// one with overlap skip, AllowConcurrency with allow.
 func defaultConcurrency(o apitypes.JobOverlap) int {
 	if o == apitypes.OverlapAllow {
 		return apitypes.AllowConcurrency
@@ -77,10 +65,6 @@ func defaultConcurrency(o apitypes.JobOverlap) int {
 	return 1
 }
 
-// startJob starts a run of a job in the background and returns it as it
-// started, or why it couldn't start: still running (overlap skip), no active
-// release, the service's limit of runs. A scheduled run that can't start
-// is recorded as skipped with the reason.
 func (c *Core) startJob(ctx context.Context, jobID, serviceID int64, trigger apitypes.RunTrigger, a Actor) (apitypes.CommandRun, error) {
 	ss, err := c.scopeOf(ctx, serviceID)
 	if err != nil {
@@ -91,11 +75,11 @@ func (c *Core) startJob(ctx context.Context, jobID, serviceID int64, trigger api
 		return apitypes.CommandRun{}, err
 	}
 	if trigger == apitypes.TriggerSchedule && !job.Enabled {
-		// Disabled after the pass listed it: nothing to run or record.
+
 		return apitypes.CommandRun{}, errors.New("the job was disabled")
 	}
 	if trigger == apitypes.TriggerSchedule {
-		// It came due: open pages move on to its next time.
+
 		_, _ = c.publishJob(ctx, ss, job)
 	}
 	var r *Run
@@ -105,8 +89,7 @@ func (c *Core) startJob(ctx context.Context, jobID, serviceID int64, trigger api
 		// running it now is still asked for explicitly.
 		err = conflict("%s is stopped; `dock service start` runs its jobs again", ss.svc.Name)
 	case trigger == apitypes.TriggerSchedule && ss.env.AsleepAt != nil:
-		// Asleep means nobody uses it: its schedule waits too; running
-		// a job now wakes it (openRun).
+
 		err = conflict("environment %s is asleep; its scheduled jobs run again once it wakes", ss.env.Name)
 	default:
 		r, err = c.openRun(ctx, a, ss, runSpec{
@@ -119,12 +102,11 @@ func (c *Core) startJob(ctx context.Context, jobID, serviceID int64, trigger api
 		}
 		return apitypes.CommandRun{}, err
 	}
-	info := r.Info() // before it runs: the run's end rewrites it
+	info := r.Info()
 	c.goCounted("running a job", func() { r.Wait(c.ctx, nil) })
 	return info, nil
 }
 
-// skipJob records a scheduled run that didn't start, with why.
 func (c *Core) skipJob(ctx context.Context, ss svcScope, job store.ServiceJob, why error) {
 	at := now()
 	var relID *int64
@@ -144,27 +126,20 @@ func (c *Core) skipJob(ctx context.Context, ss svcScope, job store.ServiceJob, w
 	c.publishRun(ss, rel, row, job.Name)
 }
 
-// errText is an error's message for a run's record: core's errors say
-// what to do next already.
 func errText(err error) string {
 	return strings.TrimRight(err.Error(), ".")
 }
 
-// trimJobRuns keeps a job's newest apitypes.KeepJobRuns runs.
 func (c *Core) trimJobRuns(ctx context.Context, jobID int64) {
 	if err := c.store.TrimJobRuns(ctx, store.TrimJobRunsParams{JobID: &jobID, Keep: apitypes.KeepJobRuns}); err != nil {
 		c.log.Error("trim job runs", "job", jobID, "err", err)
 	}
 }
 
-// jobEnded is a job run's end: alert on a failure, resolve on a success.
-// It doesn't wake the scheduler: the pass that started the run already
-// recorded its due time and timed the next one.
 func (c *Core) jobEnded(ss svcScope, job store.ServiceJob, row store.ServiceRun) {
 	ctx := context.WithoutCancel(c.ctx)
 	if _, err := c.store.GetServiceJobByID(ctx, job.ID); store.IsNotFound(err) {
-		// Removed while it ran (a dock.toml without it): an alert now
-		// would name a job that is gone and never resolve.
+
 		return
 	}
 	key := jobAlertKey(ss, job)
@@ -192,12 +167,10 @@ func (c *Core) jobEnded(ss svcScope, job store.ServiceJob, row store.ServiceRun)
 	}
 }
 
-// jobAlertKey names a job's open job_failed alert.
 func jobAlertKey(ss svcScope, job store.ServiceJob) string {
 	return "job:" + alertServiceKey(ss.svc.ID, ss.project.Name, ss.env.Name, ss.svc.Name) + ":" + job.Name
 }
 
-// checkJob validates a job's settings and fills in the defaults.
 func checkJob(name string, req *apitypes.SetJobRequest) error {
 	if !jobName.MatchString(name) {
 		return invalid("a job's name is lower-case letters, digits and dashes, at most 40, e.g. nightly-cleanup")
@@ -223,7 +196,7 @@ func checkJob(name string, req *apitypes.SetJobRequest) error {
 	case n > 1:
 		req.Overlap = apitypes.OverlapAllow
 	case n == 1:
-		// One at a time is what skip means, whatever overlap said.
+
 		req.Overlap = apitypes.OverlapSkip
 	}
 	if req.Overlap == "" {
@@ -321,7 +294,6 @@ func (c *Core) RemoveJob(ctx context.Context, a Actor, ref ServiceRef, name stri
 	return nil
 }
 
-// deleteJob removes a job and its runs.
 func (c *Core) deleteJob(ctx context.Context, id int64) error {
 	return c.store.Tx(ctx, func(q *store.Queries) error {
 		if err := q.DeleteServiceJobRuns(ctx, &id); err != nil {
@@ -412,7 +384,6 @@ func (c *Core) JobRuns(ctx context.Context, a Actor, ref ServiceRef, name string
 	return out, nil
 }
 
-// jobFor loads a service and one of its jobs, checking need.
 func (c *Core) jobFor(ctx context.Context, a Actor, ref ServiceRef, name string, need apitypes.Scope, action string) (svcScope, store.ServiceJob, error) {
 	ss, err := c.serviceFor(ctx, a, ref, need, action)
 	if err != nil {
@@ -425,7 +396,6 @@ func (c *Core) jobFor(ctx context.Context, a Actor, ref ServiceRef, name string,
 	return ss, job, err
 }
 
-// toJob converts a job row, with its next due time.
 func (c *Core) toJob(ss svcScope, row store.ServiceJob) apitypes.Job {
 	j := apitypes.Job{
 		Name: row.Name, Schedule: row.Schedule, Timezone: row.Timezone, Command: row.Command,
@@ -435,7 +405,7 @@ func (c *Core) toJob(ss svcScope, row store.ServiceJob) apitypes.Job {
 	if row.Enabled && ss.svc.ArchivedAt == nil {
 		if s, loc, err := parseJobSchedule(row.Schedule, row.Timezone); err == nil {
 			if next := s.Next(jobBase(row.UpdatedAt, row.LastDueAt).In(loc)); !next.IsZero() {
-				// A time already passed is due now: the scheduler runs it.
+
 				next = later(next, now())
 				j.NextAt = &next
 			}
@@ -444,7 +414,6 @@ func (c *Core) toJob(ss svcScope, row store.ServiceJob) apitypes.Job {
 	return j
 }
 
-// publishJob sends a job event and returns the job.
 func (c *Core) publishJob(ctx context.Context, ss svcScope, row store.ServiceJob) (apitypes.Job, error) {
 	j := c.toJob(ss, row)
 	c.publish(ss, apitypes.Event{Type: apitypes.EventJob, Job: &j})

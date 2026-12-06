@@ -24,14 +24,11 @@ import (
 // never touch it; its history moves to another service only when asked
 // (MoveSite).
 
-// siteScope is a site with the environment it belongs to.
 type siteScope struct {
 	envScope
 	site store.Site
 }
 
-// defaultSiteSettings are the settings of a site that sets nothing and an
-// install that changed no default.
 func defaultSiteSettings() apitypes.SiteSettings {
 	f, t := false, true
 	sample, events, replays, errs := 20, 396, 30, 90
@@ -43,7 +40,6 @@ func defaultSiteSettings() apitypes.SiteSettings {
 	}
 }
 
-// over is the field over sets, else base's.
 func over[T any](base, o *T) *T {
 	if o != nil {
 		return o
@@ -51,7 +47,6 @@ func over[T any](base, o *T) *T {
 	return base
 }
 
-// mergeSettings applies o's set fields over base.
 func mergeSettings(base, o apitypes.SiteSettings) apitypes.SiteSettings {
 	return apitypes.SiteSettings{
 		Consent: over(base.Consent, o.Consent),
@@ -69,7 +64,6 @@ func mergeSettings(base, o apitypes.SiteSettings) apitypes.SiteSettings {
 	}
 }
 
-// resetSettings clears the named fields (JSON names) of s.
 func resetSettings(s *apitypes.SiteSettings, names []string) error {
 	for _, n := range names {
 		switch n {
@@ -119,9 +113,6 @@ func addsScript(s apitypes.SiteSettings) bool {
 	return *s.AutoScript && *s.Consent != apitypes.ConsentNone
 }
 
-// touchesRoutes reports whether a change sets or resets auto_script or
-// consent, which decide whether the routes add the script (addsScript),
-// or the crawler rules they carry: they are applied again after it.
 func touchesRoutes(set apitypes.SiteSettings, reset []string) bool {
 	return set.AutoScript != nil || set.Consent != nil || set.Crawlers != nil ||
 		slices.ContainsFunc(reset, func(n string) bool { return n == "auto_script" || n == "consent" || n == "crawlers" })
@@ -140,7 +131,6 @@ func crawlerRules(s apitypes.SiteSettings) bots.Rules {
 	return r
 }
 
-// checkSettings refuses settings the ingest can't apply.
 func checkSettings(s apitypes.SiteSettings) error {
 	if c := s.Consent; c != nil && *c != apitypes.ConsentNone && *c != apitypes.ConsentReplay && *c != apitypes.ConsentAll {
 		return invalid("consent is none, replay or all, not %q", *c)
@@ -184,7 +174,6 @@ func checkSettings(s apitypes.SiteSettings) error {
 	return nil
 }
 
-// parseIPRange reads an address or a CIDR range.
 func parseIPRange(s string) (netip.Prefix, error) {
 	if p, err := netip.ParsePrefix(s); err == nil {
 		return p.Masked(), nil
@@ -196,8 +185,6 @@ func parseIPRange(s string) (netip.Prefix, error) {
 	return netip.PrefixFrom(a, a.BitLen()), nil
 }
 
-// siteDefaults are the install's defaults: the built-in ones with the
-// console's changes.
 func (c *Core) siteDefaults(ctx context.Context) (apitypes.SiteSettings, error) {
 	defaults := defaultSiteSettings()
 	st, err := c.store.GetAnalyticsSettings(ctx)
@@ -214,15 +201,12 @@ func (c *Core) siteDefaults(ctx context.Context) (apitypes.SiteSettings, error) 
 	return mergeSettings(defaults, set), nil
 }
 
-// siteOverrides reads a site's own settings.
 func siteOverrides(s store.Site) apitypes.SiteSettings {
 	var o apitypes.SiteSettings
 	_ = json.Unmarshal([]byte(s.Settings), &o)
 	return o
 }
 
-// loadSite finds a live site by name in a project and checks the actor's
-// access to its environment.
 func (c *Core) loadSite(ctx context.Context, a Actor, project, name string, need apitypes.Scope, action string) (siteScope, error) {
 	p, err := c.projectFor(ctx, a, project, apitypes.ScopeRead, action)
 	if err != nil {
@@ -268,8 +252,6 @@ func (c *Core) ListSites(ctx context.Context, a Actor, project string) ([]apityp
 	return c.toSites(ctx, sites, envs)
 }
 
-// orgSitesMax caps the Analytics area's list, and orgSitesQueries the
-// store queries for its numbers running at once.
 const (
 	orgSitesMax     = 200
 	orgSitesQueries = 4
@@ -322,7 +304,7 @@ func (c *Core) ListOrgSites(ctx context.Context, a Actor, rng string) ([]apitype
 	if err != nil {
 		return nil, err
 	}
-	// Hours draw a line with some shape up to a week; 30 days by day.
+
 	bucket, step := analytics.BucketHour, time.Hour.Milliseconds()
 	if rng == "30d" {
 		bucket, step = analytics.BucketDay, 24*time.Hour.Milliseconds()
@@ -333,7 +315,7 @@ func (c *Core) ListOrgSites(ctx context.Context, a Actor, rng string) ([]apitype
 		goGroup(g, c.log, "reading a site's numbers", func() error {
 			d, err := cl.Dashboard(gctx, analytics.DashboardQuery{Query: analytics.Query{Site: s.ID, From: from, To: to}, Bucket: bucket})
 			if err != nil {
-				return nil // a store that can't answer leaves the numbers out
+				return nil
 			}
 			out[i].Overview, out[i].Previous = ptr(toOverview(d.Overview)), ptr(toOverview(d.Previous))
 			out[i].Series = denseSeries(d.Series, from, to, step)
@@ -344,9 +326,6 @@ func (c *Core) ListOrgSites(ctx context.Context, a Actor, rng string) ([]apitype
 	return out, nil
 }
 
-// denseSeries is pts with every step-wide bucket from the one holding
-// from up to to, zero where the store counted nothing (it leaves those
-// out), so a sparkline's x axis is time.
 func denseSeries(pts []analytics.Point, from, to, step int64) []apitypes.AnalyticsPoint {
 	start := from - from%step
 	out := make([]apitypes.AnalyticsPoint, 0, (to-start+step-1)/step)
@@ -377,8 +356,6 @@ func (c *Core) GetSite(ctx context.Context, a Actor, project, name string) (apit
 	return out[0], nil
 }
 
-// toSites turns sites into API values, with their service and the
-// hostnames they count (two queries).
 func (c *Core) toSites(ctx context.Context, sites []store.Site, envs map[int64]string) ([]apitypes.Site, error) {
 	out := make([]apitypes.Site, 0, len(sites))
 	if len(sites) == 0 {
@@ -430,8 +407,7 @@ func (c *Core) toSites(ctx context.Context, sites []store.Site, envs map[int64]s
 			}
 		}
 		for _, h := range hosts {
-			// Read after the site: a site moved since is in another
-			// environment, whose hostnames the caller may not see.
+
 			if h.SiteID == s.ID && h.EnvironmentID == s.EnvironmentID {
 				site.Hostnames = append(site.Hostnames, apitypes.SiteHostname{Hostname: h.Hostname, Service: h.ServiceName})
 			}
@@ -459,7 +435,7 @@ func (c *Core) EnableServiceAnalytics(ctx context.Context, a Actor, ref ServiceR
 	var site store.Site
 	var fresh bool
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		// Archived meanwhile: its site was archived with it (archiveTx).
+
 		if svc, err := q.GetService(ctx, ss.svc.ID); err != nil {
 			return err
 		} else if svc.ArchivedAt != nil {
@@ -474,8 +450,7 @@ func (c *Core) EnableServiceAnalytics(ctx context.Context, a Actor, ref ServiceR
 		last, err := q.LastArchivedSiteOfService(ctx, &ss.svc.ID)
 		switch {
 		case err == nil:
-			// Back with its history, under a name no live site took
-			// meanwhile; a public domain another site took is dropped.
+
 			name, err := freeSiteName(ctx, q, ss.project.ID, last.Name)
 			if err != nil {
 				return err
@@ -505,9 +480,7 @@ func (c *Core) EnableServiceAnalytics(ctx context.Context, a Actor, ref ServiceR
 	if err != nil {
 		return apitypes.Site{}, err
 	}
-	// Checked again under the switch: an operator may have turned it off
-	// since. Then the site is archived again, so a retry once analytics is
-	// on goes the whole way.
+
 	if err := c.enableAnalytics(ctx, a.Name, nil, true); err != nil {
 		if errors.Is(err, errAnalyticsTurnedOff) && fresh {
 			if aerr := c.store.ArchiveSite(context.WithoutCancel(ctx), store.ArchiveSiteParams{ArchivedAt: &t, ID: site.ID}); aerr != nil {
@@ -520,8 +493,7 @@ func (c *Core) EnableServiceAnalytics(ctx context.Context, a Actor, ref ServiceR
 		c.analyticsSitesChanged(ctx)
 		c.audit(ctx, a, "analytics.enable", &ss.project, &ss.env, ss.String(), "analytics on for "+ss.svc.Name+" (site "+site.Name+")")
 	}
-	// Every time, so turning it on again repairs routes an earlier call
-	// failed to apply; routes that don't change reload nothing.
+
 	c.applySiteRoutes(ctx, []int64{ss.env.ServerID}, ss.svc.ID)
 	return c.GetSite(ctx, a, ss.project.Name, site.Name)
 }
@@ -591,16 +563,14 @@ func (c *Core) MoveSite(ctx context.Context, a Actor, project, name string, req 
 		} else if !store.IsNotFound(err) {
 			return err
 		}
-		// Into another project, where its name may be taken: looked up
-		// before the site is there itself.
+
 		if ts.project.ID != s.project.ID {
 			var err error
 			if newName, err = freeSiteName(ctx, q, ts.project.ID, s.site.Name); err != nil {
 				return err
 			}
 		}
-		// Only from where the actor was allowed to move it: a move
-		// committed since leaves nothing to change.
+
 		n, err := q.SetSiteService(ctx, store.SetSiteServiceParams{
 			ServiceID: &ts.svc.ID, EnvironmentID: ts.env.ID, Name: newName,
 			ID: s.site.ID, FromEnvironment: s.site.EnvironmentID, FromService: s.site.ServiceID,
@@ -626,10 +596,6 @@ func (c *Core) MoveSite(ctx context.Context, a Actor, project, name string, req 
 	return c.GetSite(ctx, a, ts.project.Name, newName)
 }
 
-// createSite makes a live site for a service, named name or, when the
-// project has a live site called that, name-2, name-3: site names are
-// unique in their project, as they address the site. Its public
-// dashboard address is stats-<name>-<random> (newPublicSlug).
 func (c *Core) createSite(ctx context.Context, q *store.Queries, ss svcScope, name, by string, t time.Time) (store.Site, error) {
 	name, err := freeSiteName(ctx, q, ss.project.ID, name)
 	if err != nil {
@@ -659,9 +625,6 @@ func (c *Core) createSite(ctx context.Context, q *store.Queries, ss svcScope, na
 	return site, nil
 }
 
-// freePublicDomain is settings (a site's own, JSON) without its public
-// domain when another live site holds that domain now: a site brought
-// back keeps everything else.
 func freePublicDomain(ctx context.Context, q *store.Queries, settings string) (string, error) {
 	var o apitypes.SiteSettings
 	if err := json.Unmarshal([]byte(settings), &o); err != nil || o.PublicDomain == nil || *o.PublicDomain == "" {
@@ -687,7 +650,6 @@ func (c *Core) OrgSiteDefaults(ctx context.Context, a Actor) (apitypes.OrgSiteDe
 	return c.orgSiteDefaults(ctx, a.OrgID)
 }
 
-// orgSiteDefaults reads an org's site defaults over the platform's.
 func (c *Core) orgSiteDefaults(ctx context.Context, orgID int64) (apitypes.OrgSiteDefaults, error) {
 	platform, err := c.siteDefaults(ctx)
 	if err != nil {
@@ -737,8 +699,6 @@ func (c *Core) SetOrgSiteDefaults(ctx context.Context, a Actor, set apitypes.Sit
 	return c.orgSiteDefaults(ctx, a.OrgID)
 }
 
-// freeSiteName is name, or name-2, name-3..., whichever no live site of
-// the project has.
 func freeSiteName(ctx context.Context, q *store.Queries, projectID int64, name string) (string, error) {
 	for i := 1; ; i++ {
 		candidate := name
@@ -848,8 +808,7 @@ func (c *Core) SetSiteDefaults(ctx context.Context, a Actor, set apitypes.SiteSe
 	if err != nil {
 		return apitypes.SiteSettings{}, err
 	}
-	// The row exists once analytics was ever on; defaults set before
-	// that make it (off).
+
 	sealed, err := c.box.Seal([]byte(newAnalyticsToken()), analyticsTokenAAD)
 	if err != nil {
 		return apitypes.SiteSettings{}, err

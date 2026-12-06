@@ -32,28 +32,21 @@ const (
 	// SSOTTL is how long a person has at their identity provider; the
 	// API's browser binding cookie lasts as long.
 	SSOTTL = 10 * time.Minute
-	// maxCeremonies bounds how many can be held in memory.
+
 	maxCeremonies = 1000
-	// maxClientCeremonies bounds the unauthenticated ones one client
-	// holds: a busy office's sign-ins at once, behind one address.
+
 	maxClientCeremonies = 20
 )
 
-// Ceremony purposes: what a ceremony may be answered for.
 const (
-	ceremonyRegister = "register" // adding a passkey
-	ceremonyLogin    = "login"    // signing in with a passkey alone
-	ceremonySecond   = "second"   // a password sign-in's second factor
-	ceremonyReauth   = "reauth"   // a step-up
-	ceremonyTOTP     = "totp"     // an authenticator app awaiting its first code
-	ceremonySSO      = "sso"      // a single sign-on awaiting the provider's answer
+	ceremonyRegister = "register"
+	ceremonyLogin    = "login"
+	ceremonySecond   = "second"
+	ceremonyReauth   = "reauth"
+	ceremonyTOTP     = "totp"
+	ceremonySSO      = "sso"
 )
 
-// ceremony is a step in flight, bound to the user and session that
-// started it (userID 0 for a passkey sign-in, which learns the user from
-// the answer; none for a single sign-on, whose sso binds it) and, for
-// passkeys, the origin it was asked from. client is the IP that started
-// an unauthenticated one.
 type ceremony struct {
 	purpose   string
 	userID    int64
@@ -68,8 +61,6 @@ type ceremony struct {
 	expires   time.Time
 }
 
-// ceremonies holds the ceremonies in flight. No timer: expired ones go
-// when the map is full and another is added.
 type ceremonies struct {
 	mu sync.Mutex
 	m  map[string]*ceremony
@@ -79,13 +70,6 @@ func newCeremonies() *ceremonies { return &ceremonies{m: map[string]*ceremony{}}
 
 var errTooManyCeremonies = errf(apitypes.CodeRateLimited, "too many sign-ins in progress; try again in a few minutes")
 
-// put stores cer and returns its ID. One pass over the store (at most
-// maxCeremonies) drops the expired ones and what cer replaces: its user's
-// live ceremony of the same purpose, or its client's oldest
-// unauthenticated one past maxClientCeremonies. A full store drops the
-// oldest unauthenticated ceremony of cer's own client, or with none of
-// those of the busiest client (busiestOldest), and refuses only when
-// people signed in part way fill it.
 func (cs *ceremonies) put(cer *ceremony) (string, error) {
 	t := now()
 	cer.started, cer.expires = t, t.Add(ceremonyTTL)
@@ -98,7 +82,7 @@ func (cs *ceremonies) put(cer *ceremony) (string, error) {
 	}
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	var oldestOwn string // cer's client's oldest unauthenticated one
+	var oldestOwn string
 	own := 0
 	for id, x := range cs.m {
 		switch {
@@ -129,11 +113,6 @@ func (cs *ceremonies) put(cer *ceremony) (string, error) {
 	return id, nil
 }
 
-// busiestOldest returns the oldest unauthenticated ceremony of the client
-// holding the most of them, "" when none is held: what a full store
-// drops for a caller with none of its own, so a client holding one is
-// the last to lose it. Two passes over the store (at most maxCeremonies),
-// run only when it is full. cs.mu is held.
 func (cs *ceremonies) busiestOldest() string {
 	held := map[string]int{}
 	for _, x := range cs.m {
@@ -154,8 +133,6 @@ func (cs *ceremonies) busiestOldest() string {
 	return drop
 }
 
-// take removes and returns ceremony id if it is live and for purpose,
-// started by user userID in session sessionID.
 func (cs *ceremonies) take(id, purpose string, userID, sessionID int64) (*ceremony, error) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
@@ -167,14 +144,12 @@ func (cs *ceremonies) take(id, purpose string, userID, sessionID int64) (*ceremo
 	return cer, nil
 }
 
-// retry puts back a ceremony answered wrongly, for another try.
 func (cs *ceremonies) retry(id string, cer *ceremony) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	cs.m[id] = cer
 }
 
-// ceremonyWords names what a ceremony of purpose is, for its errors.
 func ceremonyWords(purpose string) string {
 	switch purpose {
 	case ceremonyTOTP:

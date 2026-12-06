@@ -37,27 +37,18 @@ func (c *Core) applyRoutes(ctx context.Context, serverID int64) error {
 	return c.applyRoutesLocked(ctx, serverID, nil)
 }
 
-// routeOverride is a release a cutover switches a service to before the
-// DB records it as active: its host port, its ID for analytics tags, and
-// whether it has security headers.
 type routeOverride struct {
 	port, release int64
 	headers       bool
 }
 
-// applyRoutesLocked is applyRoutes for callers holding routesMu. override
-// maps service IDs to the release that replaces the active one, so a
-// cutover can switch traffic (and analytics tags) before the DB records
-// the new release as active. It bumps routesChanged, so traffic maps
-// hostnames again.
 func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override map[int64]routeOverride) error {
 	c.routesChanged.Add(1)
 	rows, err := c.store.ListRoutableDomains(ctx, serverID)
 	if err != nil {
 		return err
 	}
-	// Services that moved away are forwarded from their old port (ADR
-	// 0063), and those of a move in its hold wait for their upstream.
+
 	fwd, err := c.store.ListForwardedDomains(ctx, serverID)
 	if err != nil {
 		return err
@@ -73,20 +64,14 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 		base = c.ingressOf(srv).baseDomain
 	}
 	for _, f := range fwd {
-		// A generated name under another server's base never reaches
-		// this one. Routing it would only change this config when a move
-		// makes one (a later move's hold then reloads Caddy, and a reload
-		// drops requests on idle keep-alive connections).
+
 		if f.Generated && !underBase(f.Hostname, base) {
 			continue
 		}
 		held[f.ServiceID] = true
 		rows = append(rows, store.ListRoutableDomainsRow(f))
 	}
-	// In service order, forwarded ones included: a move's switch turns a
-	// held service into a forwarded one, and its route must render where
-	// it was. A config that changes makes Caddy reload, and a reload ends
-	// every held request with a 502.
+
 	slices.SortStableFunc(rows, func(a, b store.ListRoutableDomainsRow) int { return cmp.Compare(a.ServiceID, b.ServiceID) })
 	viaTunnel, err := c.tunnelOnlyHosts(ctx, serverID)
 	if err != nil {
@@ -117,7 +102,7 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 				continue
 			}
 			if _, ok := siteOf[*s.ServiceID]; ok && s.Forwarded {
-				continue // back here and still forwarded: the running one wins
+				continue
 			}
 			set := mergeSettings(defaults, siteOverrides(store.Site{Settings: s.Settings}))
 			siteOf[*s.ServiceID] = countedSite{s.SiteID, addsScript(set), crawlerRules(set), s.Forwarded}
@@ -128,41 +113,38 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 		return err
 	}
 	routes := []node.Route{}
-	// A service's domains share a route, one for those served to the
-	// tunnel only and one for the rest.
+
 	type svcRoute struct {
 		id         int64
 		tunnelOnly bool
 	}
-	bySvc := map[svcRoute]int{} // → index in routes
+	bySvc := map[svcRoute]int{}
 	for _, d := range rows {
 		tunnelOnly := viaTunnel[d.Hostname]
 		port, release, stopped, asleep, headers := d.HostPort, d.ReleaseID, d.Stopped, d.Asleep, d.SecurityHeaders
 		if o, ok := override[d.ServiceID]; ok {
-			// The release going live runs, whether the service was
-			// stopped or not.
+
 			port, release, stopped, asleep, headers = o.port, o.release, false, false, o.headers
 		}
 		switch {
 		case d.RedirectTo != "":
 			routes = append(routes, node.Route{Hostnames: []string{d.Hostname}, RedirectTo: d.RedirectTo, TunnelOnly: tunnelOnly})
 		case port == 0:
-			// Not running yet: Caddy has nothing to proxy to.
+
 		default:
 			key := svcRoute{d.ServiceID, tunnelOnly}
 			i, ok := bySvc[key]
 			if !ok {
 				acc, err := c.routeAccess(d)
 				if err != nil {
-					// Never serve a protected service unprotected.
+
 					c.log.Error("service left out of routing", "domain", d.Hostname, "err", err)
 					continue
 				}
 				i = len(routes)
 				bySvc[key] = i
 				if p, ok := holdPorts[d.ServiceID]; ok && held[d.ServiceID] {
-					// A move's hold: the source waits for the switch
-					// on a port of its own (forwards.go).
+
 					port = p
 				}
 				routes = append(routes, node.Route{Upstream: fmt.Sprintf("127.0.0.1:%d", port), Key: routeKey(d.ServiceID), Access: acc, Traffic: true, TunnelOnly: tunnelOnly, Hold: held[d.ServiceID], QuietProbes: d.Sleepable,
@@ -177,7 +159,7 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 			}
 			r := &routes[i]
 			r.Hostnames = append(r.Hostnames, d.Hostname)
-			// A stopped service's 503 page has no analytics script.
+
 			if site, ok := siteOf[d.ServiceID]; ok && !stopped {
 				if !site.forwarded {
 					addAnalyticsHost(r, d.Hostname, fmt.Sprintf("%d.%d.%d", site.id, d.ServiceID, release), site.script)
@@ -190,10 +172,7 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 	if err != nil {
 		return err
 	}
-	// Uploaded ones first: Caddy picks the first connection policy whose
-	// names match, and an exact name is more specific than a wildcard.
-	// Only a server that serves them gets the keys (servesUploads): one
-	// more read of its row, and none while no org has an upload.
+
 	serves := false
 	if c.anyOwnCerts() {
 		srv, err := c.store.GetServer(ctx, serverID)
@@ -204,7 +183,7 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 	}
 	own, sent := c.routeOwnCerts(rows, viaTunnel, serves)
 	if err := c.runtime(serverID).ApplyRoutes(ctx, c.withControlRoutes(serverID, routes), append(own, wild...)); err != nil {
-		return err // the server keeps what it had, and so does sent
+		return err
 	}
 	c.setSent(serverID, sent)
 	return nil
@@ -228,7 +207,7 @@ func (c *Core) tunnelOnlyHosts(ctx context.Context, serverID int64) (map[string]
 	connected := len(c.cf.conns) > 0
 	c.cf.mu.Unlock()
 	if !connected {
-		return nil, nil // no Cloudflare connection: nothing to look up
+		return nil, nil
 	}
 	rows, err := c.store.ListServerCloudflareRecords(ctx, &serverID)
 	if err != nil || len(rows) == 0 {
@@ -252,8 +231,6 @@ func (c *Core) tunnelOnlyHosts(ctx context.Context, serverID int64) (map[string]
 	return hosts, nil
 }
 
-// addAnalyticsHost adds hostname to r's analytics group with tag, making
-// one when there is none; script is the group's site's auto_script.
 func addAnalyticsHost(r *node.Route, hostname, tag string, script bool) {
 	for i := range r.Analytics {
 		if r.Analytics[i].Tag == tag {
@@ -264,11 +241,6 @@ func addAnalyticsHost(r *node.Route, hostname, tag string, script bool) {
 	r.Analytics = append(r.Analytics, node.AnalyticsHosts{Hostnames: []string{hostname}, Tag: tag, Script: script})
 }
 
-// applySiteRoutes applies the routes a change to sites touches: those of
-// the servers in on, where the services run, and of every server that
-// forwards one of services since it moved away, as forwards carry their
-// service's crawler rules. A server that fails keeps its routes until its
-// next change, and says so in the log.
 func (c *Core) applySiteRoutes(ctx context.Context, on []int64, services ...int64) {
 	servers := slices.Clone(on)
 	for _, id := range services {
@@ -287,9 +259,6 @@ func (c *Core) applySiteRoutes(ctx context.Context, on []int64, services ...int6
 	}
 }
 
-// applyAllRoutes applies the routes of every online server, for a change
-// that touches all of them (tracing on or off). A server that fails keeps
-// its routes until its next change, and says so in the log.
 func (c *Core) applyAllRoutes(ctx context.Context) {
 	servers, err := c.store.ListServers(ctx)
 	if err != nil {

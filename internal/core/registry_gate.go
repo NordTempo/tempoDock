@@ -41,7 +41,7 @@ func (g *registryGate) use(ctx context.Context) (release func(), err error) {
 			}), nil
 		}
 		free, yield := g.free, g.yield
-		g.yield = nil // once is enough
+		g.yield = nil
 		g.mu.Unlock()
 		if yield != nil {
 			yield()
