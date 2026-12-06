@@ -179,10 +179,12 @@ jobs:
               echo "::error::$GITHUB_REF_NAME is a draft left by a failed upload: delete it (gh release delete $GITHUB_REF_NAME) and re-run"
               exit 1
             fi
-            latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
-            if [[ "$GITHUB_REF_NAME" != *-* && "$latest" != "$GITHUB_REF_NAME" ]]; then
-              echo "::error::$GITHUB_REF_NAME is published and $latest is newer: its later steps would roll the tap, the demo and the action back"
-              exit 1
+            if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+              latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+              if [[ "$latest" != "$GITHUB_REF_NAME" ]]; then
+                echo "::error::$GITHUB_REF_NAME is published and $latest is newer: its later steps would roll the tap, the demo and the action back"
+                exit 1
+              fi
             fi
             echo "::notice::$GITHUB_REF_NAME is published already"
             exit 0

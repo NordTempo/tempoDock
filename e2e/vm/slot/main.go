@@ -15,8 +15,8 @@
 // A slot belongs to the checkout that brought it up (a claim in
 // /tmp/<slot>/claim, gone with down): up and down refuse a slot another
 // checkout claims, one that is up without a claim (e2e/vm/up.sh run by
-// hand) or one that scripts use without the lock (nightly.sh's, and
-// e2e2, up.sh's default), unless --force. While up or down runs it holds the
+// hand) or one that scripts use without the lock (its Used by names a
+// script: e2e2, nightly.sh's, e2e-fresh), unless --force. While up or down runs it holds the
 // slot's lock (/tmp/e2e-slot-<slot>.lock), so two never pick the same slot
 // or work on one at once; --force doesn't override that. NAME left out
 // means the slot this checkout claims.
@@ -46,7 +46,7 @@ import (
 type slot struct {
 	name, subnet string
 	any          bool // up may pick it when none is named
-	direct       bool // used by scripts that take no lock (nightly.sh, up.sh's default): --force only
+	direct       bool // its Used by names a script, which takes no lock: --force only
 }
 
 var rowRE = regexp.MustCompile("^\\| `([a-z0-9][a-z0-9-]*)` \\| `(10\\.[0-9]+\\.[0-9]+\\.0/24)` \\| (.*) \\|$")
@@ -62,7 +62,7 @@ func parseSlots(readme string) ([]slot, error) {
 		if slices.ContainsFunc(slots, func(s slot) bool { return s.name == m[1] || s.subnet == m[2] }) {
 			return nil, fmt.Errorf("e2e/README.md has slot %s or subnet %s twice", m[1], m[2])
 		}
-		slots = append(slots, slot{name: m[1], subnet: m[2], any: strings.HasPrefix(m[3], "any"), direct: strings.HasPrefix(m[3], "`nightly.sh`") || strings.HasPrefix(m[3], "`up.sh`")})
+		slots = append(slots, slot{name: m[1], subnet: m[2], any: strings.HasPrefix(m[3], "any"), direct: strings.HasPrefix(m[3], "`")})
 	}
 	if len(slots) == 0 {
 		return nil, errors.New("no slot table in e2e/README.md")
@@ -96,7 +96,8 @@ func (l slotLock) release() { _ = l.f.Close() }
 // lock takes the slot's lock without waiting: errBusy when another
 // process holds it.
 func (h host) lock(name string) (slotLock, error) {
-	f, err := os.OpenFile(h.lockFile(name), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o666)
+	// Read-only is enough for flock, and lets another user's file serve.
+	f, err := os.OpenFile(h.lockFile(name), os.O_CREATE|os.O_RDONLY|syscall.O_NOFOLLOW, 0o644)
 	if err != nil {
 		return slotLock{}, err
 	}
@@ -207,7 +208,7 @@ func (h host) mayTouch(s slot, me string, force bool) error {
 	case claimed && c.live && c.owner != me:
 		return fmt.Errorf("slot %s belongs to %s (since %s); --force takes it", s.name, c.owner, c.since)
 	case s.direct:
-		return fmt.Errorf("slot %s is used by scripts that take no lock (nightly.sh, or up.sh and lib.sh by default): --force takes it", s.name)
+		return fmt.Errorf("slot %s is used by scripts that take no lock (e2e/README.md's table): --force takes it", s.name)
 	case (!claimed || !c.live) && up:
 		return fmt.Errorf("slot %s is up without a claim (e2e/vm/up.sh by hand, or a removed checkout): --force takes it", s.name)
 	}
@@ -436,11 +437,11 @@ func printEnv(h host, s slot) error {
 	return nil
 }
 
-// dockerHas says whether Docker has slot name's control plane or
-// network; an error when Docker can't say.
+// dockerHas says whether Docker has any of slot name's containers (those
+// down.sh removes) or its network; an error when Docker can't say.
 func dockerHas(name string) (bool, error) {
 	for _, args := range [][]string{
-		{"ps", "-aq", "--filter", "name=^" + name + "-cp$"},
+		{"ps", "-aq", "--filter", "name=^" + name + "-(cp|minio|node[0-9]+)$"},
 		{"network", "ls", "-q", "--filter", "name=^" + name + "-net$"},
 	} {
 		out, err := exec.Command("docker", args...).Output()

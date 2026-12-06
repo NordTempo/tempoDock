@@ -29,6 +29,9 @@ func TestREADMEIsTheSlotTable(t *testing.T) {
 	if !slices.Contains(slots, slot{name: "e2e2", subnet: "10.250.250.0/24", direct: true}) {
 		t.Errorf("e2e2 missing or picked by up in %v", slots)
 	}
+	if !slices.Contains(slots, slot{name: "e2e-fresh", subnet: "10.250.255.0/24", direct: true}) {
+		t.Errorf("e2e-fresh, fresh-install.sh's, isn't --force only in %v", slots)
+	}
 	if !slices.ContainsFunc(slots, func(s slot) bool { return s.any }) {
 		t.Error("no slot up may pick")
 	}

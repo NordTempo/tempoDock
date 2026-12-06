@@ -42,18 +42,12 @@ git -C "$root" show HEAD:LICENSE > LICENSE
 git add -A
 if git diff --cached --quiet; then
   echo "$repo is up to date with contrib/github-action"
-  # A sync whose second push (the moved major tag) failed: move it now.
+  # The major tag not on the newest version: a sync whose second push
+  # failed, or a rollback on purpose. Which one isn't for this script to
+  # guess, so it says so and leaves the tag.
   last="$(git tag --list 'v*.*.*' --sort=-version:refname | head -n 1)"
-  head="$(git rev-parse HEAD)"
-  if [ -n "$last" ] && [ "$(git rev-parse "$last^{commit}")" = "$head" ] &&
-    [ "$(git rev-parse -q --verify "${last%%.*}^{commit}" || true)" != "$head" ]; then
-    if [ "$dry_run" = --dry-run ]; then
-      echo "would move ${last%%.*} to $last (dry run)"
-    else
-      git tag -f "${last%%.*}" > /dev/null
-      git push -q -f origin "${last%%.*}"
-      echo "moved ${last%%.*} to $last"
-    fi
+  if [ -n "$last" ] && [ "$(git rev-parse -q --verify "${last%%.*}^{commit}" || true)" != "$(git rev-parse "$last^{commit}")" ]; then
+    echo "::warning::${last%%.*} isn't on $last. If a sync was cut short, move it: git tag -f ${last%%.*} $last && git push -f origin ${last%%.*}"
   fi
   exit 0
 fi
