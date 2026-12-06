@@ -19,7 +19,7 @@ func TestADRIndex(t *testing.T) {
 		}
 	}
 	write("0001-go.md", "# 0001: Go for the daemon\n\nStatus: accepted (decided by the agent); superseded in part by\n[0003](0003-caddy.md) (the proxy part)\n\n## Context\n")
-	write("0002-old.md", "# 0002: An old idea\n\nStatus: superseded by [0003](0003-caddy.md) (replaced)\n")
+	write("0002-old.md", "# 0002: An old idea\n\nStatus: superseded by [0003](0003-caddy.md#decision) (replaced)\n")
 	write("0003-caddy.md", "# 0003: Caddy | the proxy\n\nStatus: accepted (2026-12-06). Amends [0001](0001-go.md): its\nlisteners (see [0002](0002-old.md)). Supersedes [0002](0002-old.md).\n")
 	write("2026-12-06-dated.md", "# A dated one\n\nStatus: accepted. Amends [0003](0003-caddy.md).\n")
 	write("2026-12-07-later.md", "# Later\n\nStatus: accepted. Supersedes [2026-12-06-dated](2026-12-06-dated.md).\n")
@@ -60,5 +60,18 @@ func TestADRTitles(t *testing.T) {
 		if _, err := readADRs(dir); err == nil {
 			t.Errorf("%s: no error", name)
 		}
+	}
+}
+
+// TestADRDuplicateNumber: two records with one number fail the index.
+func TestADRDuplicateNumber(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"0004-a.md", "0004-b.md"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("# 0004: X\n\nStatus: accepted\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := readADRs(dir); err == nil {
+		t.Error("no error")
 	}
 }

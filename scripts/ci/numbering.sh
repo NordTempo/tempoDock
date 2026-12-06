@@ -98,15 +98,18 @@ check_numbered() {
 
 check_numbered migration internal/store/migrations '^[0-9]{4}_.*\.sql$'
 
-# A new ADR is named by date and slug (docs/decisions/README.md).
+# A new ADR is named by date and slug (docs/decisions/README.md): a
+# record in the tree that isn't, and isn't on main, fails. -z keeps git
+# from quoting unusual names.
 dated='^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(-[a-z0-9]+)*\.md$'
-for f in $({
-	git diff --name-only --diff-filter=A --no-renames "$mb" -- docs/decisions
-	git ls-files --others --exclude-standard -- docs/decisions
-} | grep '^docs/decisions/[^/]*\.md$' | sed 's|.*/||' | grep -vx README.md | sort -u || true); do
-	printf '%s\n' "$f" | grep -qE "$dated" ||
-		fail "ADR $f: name a new record by today's date and a lowercase slug, docs/decisions/$(date +%Y-%m-%d)-short-topic.md, titled \"# Title\" with no number, and cite it as \"ADR $(date +%Y-%m-%d)-short-topic\""
-done
+adrs_on_main=$(git ls-tree -z --name-only "$base" -- docs/decisions/ | tr '\0' '\n' | sed 's|.*/||')
+undated=$(ls -1 docs/decisions 2>/dev/null | grep '\.md$' | grep -vx README.md | grep -vE "$dated" | grep -vxF "$adrs_on_main" || true)
+while IFS= read -r f; do
+	[ -n "$f" ] || continue
+	fail "ADR $f: name a new record by today's date and a lowercase slug, docs/decisions/$(date +%Y-%m-%d)-short-topic.md, titled \"# Title\" with no number, and cite it as \"ADR $(date +%Y-%m-%d)-short-topic\""
+done <<EOF
+$undated
+EOF
 
 # The ADR index is generated (make generate): a record without its row was
 # added without regenerating it.

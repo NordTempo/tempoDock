@@ -32,8 +32,8 @@ var (
 	adrDatedRe    = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\.md$`)
 	adrNumberedRe = regexp.MustCompile(`^(\d{4})-.*\.md$`)
 	adrNumTitleRe = regexp.MustCompile(`^# \d{4}: (.+)$`)
-	// A link to a record: [0042](0042-slug.md), [x](../decisions/2026-12-06-slug.md).
-	adrLinkRe = regexp.MustCompile(`^\[[^\]]+\]\((?:[^)\s]*/)?([^/)\s]+)\)`)
+	// A link to a record: [0042](0042-slug.md), [x](../decisions/2026-12-06-slug.md#part).
+	adrLinkRe = regexp.MustCompile(`^\[[^\]]+\]\((?:[^)\s]*/)?([^/)\s#]+)(?:#[^)\s]*)?\)`)
 )
 
 // adrID returns the id of the record in file name, and whether it is one.
@@ -94,6 +94,7 @@ func readADRs(dir string) ([]adrRecord, error) {
 		return nil, err
 	}
 	var records []adrRecord
+	seen := map[string]string{}
 	for _, e := range entries {
 		id, numbered, ok := adrID(e.Name())
 		if !ok {
@@ -103,6 +104,10 @@ func readADRs(dir string) ([]adrRecord, error) {
 		if err != nil {
 			return nil, err
 		}
+		if other, ok := seen[id]; ok {
+			return nil, fmt.Errorf("%s and %s are both record %s: name the newer one by date (README.md)", other, e.Name(), id)
+		}
+		seen[id] = e.Name()
 		r := adrRecord{id: id, file: e.Name()}
 		lines := strings.Split(string(src), "\n")
 		first := strings.TrimSpace(lines[0])

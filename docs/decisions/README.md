@@ -109,7 +109,7 @@ decided.
 | [0081](0081-named-identity-providers.md) | Named identity providers | accepted |
 | [0082](0082-open-source-license.md) | Open source under the AGPL, with a trademark policy and a CLA | accepted |
 | [0083](0083-app-templates.md) | App templates | accepted |
-| [0084](0084-registry-storage-gateway.md) | The registry's storage gateway: pushes land on local disk first | accepted |
+| [0084](0084-registry-storage-gateway.md) | The registry's storage gateway: pushes land on local disk first | accepted; amended by [0089](0089-faster-builds.md) |
 | [0085](0085-analytics-consent.md) | Analytics consent | accepted |
 | [0086](0086-cancel-a-deploy.md) | Cancel a deploy | accepted |
 | [0087](0087-unguessable-generated-hostnames.md) | Generated hostnames nobody can guess | accepted; amended by [0090](0090-wildcard-certificates.md) |
