@@ -258,7 +258,23 @@ export async function locked<T>(fn: (dir: string) => Promise<T>): Promise<T> {
       rmSync(mine, { recursive: true, force: true });
       const pid = Number(readOr(join(lock, "pid"), "0"));
       if (pid && !running(pid)) {
-        rmSync(lock, { recursive: true, force: true });
+        // Move the lock aside and check it is the dead owner's before
+        // removing it: another waiter may have replaced it meanwhile.
+        const aside = join(dir, `lock.stale.${process.pid}`);
+        try {
+          renameSync(lock, aside);
+        } catch {
+          continue;
+        }
+        const was = Number(readOr(join(aside, "pid"), "0"));
+        if (was && running(was)) {
+          try {
+            renameSync(aside, lock);
+          } catch {
+            // a newer lock took its place; its owner goes on
+          }
+        }
+        rmSync(aside, { recursive: true, force: true });
         continue;
       }
       if (i === 0)
@@ -514,8 +530,12 @@ source = "${dir}/releases"
       try {
         execFileSync(
           join(bin, "dock-demo"),
-          ["-seed", apiURL, "-password", password, "-spool", spool],
-          { env: isolatedEnv(dir), stdio: ["ignore", "ignore", "pipe"] },
+          ["-seed", apiURL, "-spool", spool],
+          {
+            // In the env, not the arguments: ps shows those to everyone.
+            env: isolatedEnv(dir, { DOCK_DEMO_PASSWORD: password }),
+            stdio: ["ignore", "ignore", "pipe"],
+          },
         );
       } catch (e) {
         throw new Error(

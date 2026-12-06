@@ -15,7 +15,7 @@
 // screenshots show the demo's projects. No demo user is created, so the
 // daemon stays an ordinary one.
 //
-//	dock-demo -seed http://127.0.0.1:7070 -password ... -spool /tmp/spool.jsonl
+//	DOCK_DEMO_PASSWORD=... dock-demo -seed http://127.0.0.1:7070 -spool /tmp/spool.jsonl
 package main
 
 import (
@@ -45,9 +45,12 @@ func main() {
 	reset := flag.Duration("reset", time.Hour, "how often the demo starts again from its seed")
 	maxDisk := flag.Int64("max-disk-mb", 1024, "start again early when the data dir grows past this")
 	seedURL := flag.String("seed", "", "only seed the running daemon at this URL as "+seedUser+", then exit")
-	password := flag.String("password", "", "with -seed: "+seedUser+"'s password, from `dock admin bootstrap`")
+	password := flag.String("password", "", "with -seed: "+seedUser+"'s password, from `dock admin bootstrap` (default $DOCK_DEMO_PASSWORD, which keeps it out of ps)")
 	spool := flag.String("spool", "", "with -seed: the daemon's DOCK_FAKE_SPOOL, for the shop's visits")
 	flag.Parse()
+	if *password == "" {
+		*password = os.Getenv("DOCK_DEMO_PASSWORD")
+	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()

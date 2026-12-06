@@ -201,20 +201,41 @@ export async function evaluate<T>(cdp: Cdp, expression: string): Promise<T> {
   return r.result.value as T;
 }
 
+/** Every Chrome launched and not closed yet, with its profile. */
+const browsers = new Map<ChildProcess, string>();
+
+/**
+ * Kills every Chrome this script started and removes their profiles,
+ * one still starting included; safe in process.on("exit").
+ */
+export function closeBrowsers() {
+  for (const chrome of [...browsers.keys()]) kill(chrome);
+}
+
+/** Kills one Chrome's process group and removes its profile. */
+function kill(chrome: ChildProcess) {
+  try {
+    if (chrome.pid) process.kill(-chrome.pid, "SIGKILL");
+  } catch {
+    // already gone
+  }
+  const profile = browsers.get(chrome);
+  if (profile) rmSync(profile, { recursive: true, force: true });
+  browsers.delete(chrome);
+}
+
 /** A page in a headless Chrome of its own, dark, recording PageEvents. */
 export class Page {
   cdp: Cdp;
   /** What the page reported since the last open. */
   events: PageEvent[] = [];
   #chrome: ChildProcess;
-  #profile: string;
   #inFlight = new Map<string, { method: string; url: string }>();
   #lastChange = Date.now();
 
-  private constructor(cdp: Cdp, chrome: ChildProcess, profile: string) {
+  private constructor(cdp: Cdp, chrome: ChildProcess) {
     this.cdp = cdp;
     this.#chrome = chrome;
-    this.#profile = profile;
     const requests = new Map<string, { method: string; url: string }>();
     // Requests in flight, so a page counts as loaded once its data came.
     // Event streams never finish and don't count.
@@ -301,10 +322,11 @@ export class Page {
       ],
       { detached: true, stdio: "ignore" },
     );
+    browsers.set(chrome, profile);
     try {
       return await Page.#connect(chrome, profile);
     } catch (e) {
-      Page.#kill(chrome, profile);
+      kill(chrome);
       throw e;
     }
   }
@@ -327,7 +349,6 @@ export class Page {
     const page = new Page(
       await Cdp.connect(target.webSocketDebuggerUrl),
       chrome,
-      profile,
     );
     await Promise.all([
       page.cdp.send("Page.enable"),
@@ -340,18 +361,9 @@ export class Page {
     return page;
   }
 
-  static #kill(chrome: ChildProcess, profile: string) {
-    try {
-      if (chrome.pid) process.kill(-chrome.pid, "SIGKILL");
-    } catch {
-      // already gone
-    }
-    rmSync(profile, { recursive: true, force: true });
-  }
-
   /** Kills Chrome and removes its profile; safe in process.on("exit"). */
   close() {
-    Page.#kill(this.#chrome, this.#profile);
+    kill(this.#chrome);
   }
 
   /** Sizes the page to a viewport. */

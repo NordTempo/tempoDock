@@ -34,7 +34,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { evaluate, Page } from "./lib/browser.ts";
+import { closeBrowsers, evaluate, Page } from "./lib/browser.ts";
 import { type AxNode, findings, outline, type PageEvent } from "./lib/check.ts";
 import {
   boot,
@@ -159,7 +159,7 @@ if (!flags.check) {
 let page: Page | undefined;
 let throwawayDir = "";
 process.on("exit", () => {
-  page?.close();
+  closeBrowsers();
   killOwned();
   if (throwawayDir) rmSync(throwawayDir, { recursive: true, force: true });
 });
