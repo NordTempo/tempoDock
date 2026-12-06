@@ -150,12 +150,39 @@ for (const f of readdirSync(regions)) {
   const topo = JSON.parse(readFileSync(join(regions, f), "utf8"));
   const [obj] = Object.values(topo.objects);
   topo.objects = { regions: obj };
+  dedupe(topo);
   const crossed = topo.arcs.filter(crosses).length;
   if (crossed) throw new Error(`${f}: ${crossed} arcs cross themselves; raise the quantization`);
   writeFileSync(join(regions, f), JSON.stringify(topo));
 }
 
-/** Whether a quantized arc's edges cross each other (its ends may meet). */
+/**
+ * Points a quantized topology's references to a duplicate arc (the same
+ * points, either way round) at its first copy, so the border two regions
+ * draw with copies of one edge counts as shared, not as their country's
+ * outline. The copies stay, unused, so no arc is renumbered.
+ */
+function dedupe(topo) {
+  const first = new Map();
+  const to = topo.arcs.map((arc, i) => {
+    let x = 0;
+    let y = 0;
+    const pts = arc.map(([dx, dy]) => `${(x += dx)},${(y += dy)}`);
+    const key = pts.join(" ");
+    const back = pts.toReversed().join(" ");
+    if (first.has(key)) return first.get(key);
+    if (first.has(back)) return ~first.get(back);
+    first.set(key, i);
+    return i;
+  });
+  const ring = (r) => r.map((a) => (a < 0 ? ~to[~a] : to[a]));
+  for (const g of topo.objects.regions.geometries) {
+    if (g.type === "Polygon") g.arcs = g.arcs.map(ring);
+    if (g.type === "MultiPolygon") g.arcs = g.arcs.map((p) => p.map(ring));
+  }
+}
+
+/** Whether a quantized arc's edges cross each other. */
 function crosses(arc) {
   let x = 0;
   let y = 0;
@@ -165,7 +192,6 @@ function crosses(arc) {
   const n = pts.length;
   for (let i = 0; i < n - 1; i++) {
     for (let j = i + 2; j < n - 1; j++) {
-      if (i === 0 && j === n - 2) continue;
       if (cut(pts[i], pts[i + 1], pts[j], pts[j + 1])) return true;
     }
   }
