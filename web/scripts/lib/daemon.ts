@@ -97,7 +97,8 @@ export function decide(o: Observed): Decision {
 }
 
 /**
- * devd's directory for this worktree (one instance per checkout), made
+ * devd's directory for this worktree under the temp dir (one instance
+ * per checkout and TMPDIR: tools sharing an environment share it), made
  * private to this user: it holds a token, and devd deletes what is in it,
  * so one another account made in a shared temp dir is refused.
  */
@@ -239,6 +240,19 @@ export function build(binDir: string, log: (s: string) => void) {
 const buildId = (bin: string) =>
   execFileSync("go", ["tool", "buildid", bin], { encoding: "utf8" }).trim();
 
+/** Whether pid is a zombie: exited but unreaped, so signal 0 still finds it. */
+function defunct(pid: number) {
+  try {
+    const stat = execFileSync("ps", ["-p", String(pid), "-o", "stat="], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return stat.trim().startsWith("Z");
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether pid runs and its command line still names marker. ps exits 1
  * for a pid that doesn't exist; anything else (no ps at all) throws, so
@@ -332,9 +346,9 @@ export async function ensure(log: (s: string) => void) {
  */
 export async function stop(dir: string, inst: Instance) {
   // Ours: a leader that is still ours, or a group whose leader is gone
-  // (a group's id isn't reused while any member lives).
+  // or a zombie (a group's id isn't reused while any member lives).
   const ours = inst.procs.filter(
-    (p) => owns(p) || (!running(p.pid) && running(-p.pid)),
+    (p) => owns(p) || ((!running(p.pid) || defunct(p.pid)) && running(-p.pid)),
   );
   // By group: a child (Vite's esbuild, say) can outlive its leader.
   const live = (p: Proc) => running(-p.pid);
