@@ -309,9 +309,15 @@ export async function locked<T>(fn: (dir: string) => Promise<T>): Promise<T> {
  */
 function recoverStale(dir: string, lock: string) {
   const recover = join(dir, "lock.recover");
+  // Published like the lock, pid already inside, so a guard never lacks one.
+  const mine = join(dir, `lock.recover.${process.pid}`);
+  rmSync(mine, { recursive: true, force: true });
+  mkdirSync(mine);
+  writeFileSync(join(mine, "pid"), String(process.pid));
   try {
-    mkdirSync(recover);
+    renameSync(mine, recover);
   } catch {
+    rmSync(mine, { recursive: true, force: true });
     const holder = Number(readOr(join(recover, "pid"), "0"));
     if (holder && !running(holder)) {
       throw new Error(
@@ -320,12 +326,11 @@ function recoverStale(dir: string, lock: string) {
     }
     return false;
   }
-  writeFileSync(join(recover, "pid"), String(process.pid));
   try {
     const pid = Number(readOr(join(lock, "pid"), "0"));
     if (pid && !running(pid)) dropLock(lock, dir);
   } finally {
-    rmSync(recover, { recursive: true, force: true });
+    dropLock(recover, dir);
   }
   return true;
 }
