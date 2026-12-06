@@ -18,10 +18,11 @@
 // hand) or one that scripts use without the lock (its Used by names a
 // script: e2e2, nightly.sh's, e2e-fresh), unless --force. A slot
 // directory another user made is theirs: up passes it by. While up or down
-// runs it holds the slot's lock (in the user's cache directory, out of the
-// shared /tmp), so two never pick the same slot or work on one at once;
-// --force doesn't override that. NAME left out means the slot this
-// checkout claims.
+// runs it holds the slot's lock, so two of the user's commands never pick
+// the same slot or work on one at once; --force doesn't override that.
+// The lock is the user's own (/run/user/<uid>, out of the shared /tmp):
+// between users, the claim and the slot's directory decide, and --force
+// overrides them. NAME left out means the slot this checkout claims.
 //
 // The servers are privileged systemd containers with Docker inside, so
 // slots need Linux and Docker.
@@ -128,6 +129,10 @@ type claim struct {
 }
 
 func (h host) claim(name string) (claim, bool) {
+	// A regular file only: a pipe left there would block the read.
+	if fi, err := os.Lstat(h.claimFile(name)); err != nil || !fi.Mode().IsRegular() {
+		return claim{}, false
+	}
 	b, err := os.ReadFile(h.claimFile(name))
 	if err != nil {
 		return claim{}, false
@@ -155,12 +160,8 @@ func (h host) writeClaim(name, me string) error {
 	if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
-	fi, err := os.Lstat(dir)
-	if err != nil {
+	if err := ownDir(dir); err != nil {
 		return err
-	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() {
-		return fmt.Errorf("%s: %w", dir, errForeign)
 	}
 	f, err := os.CreateTemp(dir, ".claim-*")
 	if err != nil {
@@ -175,6 +176,18 @@ func (h host) writeClaim(name, me string) error {
 		return err
 	}
 	return os.Rename(f.Name(), h.claimFile(name))
+}
+
+// ownDir checks that dir is a directory of this user's, not a link.
+func ownDir(dir string) error {
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() {
+		return fmt.Errorf("%s: %w", dir, errForeign)
+	}
+	return nil
 }
 
 var errNoSlot = errors.New("this checkout has no slot: name one (e2e/slot list)")
@@ -347,11 +360,17 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return err
+	// One place per user, whatever XDG_CACHE_HOME says: systemd's runtime
+	// directory (0700, the user's), else the home's cache.
+	locks := fmt.Sprintf("/run/user/%d/dock-e2e-slots", os.Getuid())
+	if _, err := os.Stat(filepath.Dir(locks)); err != nil {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		locks = filepath.Join(home, ".cache", "dock-e2e-slots")
 	}
-	h := host{tmp: "/tmp", locks: filepath.Join(cache, "dock-e2e-slots"), isUp: dockerHas}
+	h := host{tmp: "/tmp", locks: locks, isUp: dockerHas}
 
 	switch cmd {
 	case "up":
@@ -446,6 +465,9 @@ func script(root, path string, s slot, lk slotLock, args ...string) error {
 // printEnv prints the line that sources slot s's env file, which must be
 // this user's own file: whoever wrote it decides what the shell runs.
 func printEnv(h host, s slot) error {
+	if err := ownDir(filepath.Dir(h.envFile(s.name))); err != nil {
+		return err
+	}
 	fi, err := os.Lstat(h.envFile(s.name))
 	if err != nil {
 		return fmt.Errorf("slot %s has no env file: it isn't up (e2e/slot up %s)", s.name, s.name)

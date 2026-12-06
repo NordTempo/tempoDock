@@ -42,9 +42,8 @@ file>` with the slot's `DOCK_URL`; `e2e/slot env` prints them again,
 removes the servers. A slot belongs to the checkout that brought it up:
 another checkout's `up` or `down` refuses it, as it does a slot up
 without a claim and those whose Used by names a script, which takes no
-lock (`--force` takes them), and
-two commands never work on one slot at once. Slots need Linux and
-Docker.
+lock (`--force` takes them), and two of your commands never work on one
+slot at once. Slots need Linux and Docker.
 
 Underneath, `e2e/vm/up.sh [NODES]` starts a control plane and NODES
 nodes as privileged systemd containers with their own Docker, installed
