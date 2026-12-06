@@ -80,14 +80,20 @@ func syncMain(root string) error {
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(state, []byte(before+"\n"), 0o644); err != nil {
+		head, err := git(root, "rev-parse", "HEAD")
+		if err != nil {
+			return err
+		}
+		// The merge base before, and the branch's head, which git keeps as
+		// the rebase's orig-head: a later rebase isn't this one.
+		if err := os.WriteFile(state, []byte(before+"\n"+head+"\n"), 0o644); err != nil {
 			return err
 		}
 		fmt.Printf("sync-main: rebasing onto %s\n", upstream)
 		if out, err := gitCombined(root, "rebase", upstream); err != nil && !rebasing(root) {
 			return fmt.Errorf("git rebase %s: %w: %s", upstream, err, out)
 		}
-	} else if !exists(state) {
+	} else if !ownRebase(root, state) {
 		return fmt.Errorf("a rebase sync-main didn't start is in progress: finish it (git rebase --continue) or abort it first")
 	} else {
 		fmt.Println("sync-main: going on with the rebase")
@@ -115,7 +121,9 @@ func syncMain(root string) error {
 	if len(c.failed) > 0 {
 		return fmt.Errorf("regenerating failed; fix it, then commit")
 	}
-	if _, err := git(root, "add", "-u"); err != nil {
+	// sync-main started with no untracked files, so any now are what
+	// renumber and the generators wrote (a new query's sqlc file).
+	if _, err := git(root, "add", "-A"); err != nil {
 		return err
 	}
 	if _, err := git(root, "diff", "--cached", "--quiet"); err != nil {
@@ -129,9 +137,10 @@ func syncMain(root string) error {
 		fmt.Println("sync-main: committed " + msg)
 	}
 
-	before, _ := os.ReadFile(state)
+	saved, _ := os.ReadFile(state)
 	_ = os.Remove(state)
-	return printMainCommits(root, strings.TrimSpace(string(before)))
+	before, _, _ := strings.Cut(string(saved), "\n")
+	return printMainCommits(root, before)
 }
 
 // settleRebase takes main's side of generated files in each conflict and
@@ -224,6 +233,10 @@ func mergeADRIndex(root string) (bool, error) {
 			return false, nil
 		}
 	}
+	// A record in conflict can't be read: the index waits for it.
+	if _, err := readADRs(filepath.Join(root, adrDir)); err != nil {
+		return false, nil
+	}
 	merged := prose["2"]
 	switch {
 	case prose["3"] == prose["1"] || prose["3"] == prose["2"]:
@@ -255,6 +268,26 @@ func takeMain(root, f string) error {
 	}
 	_, err := git(root, "add", "--", f)
 	return err
+}
+
+// ownRebase reports whether the rebase in progress is the one sync-main
+// started: its orig-head is the head sync-main saved.
+func ownRebase(root, state string) bool {
+	saved, err := os.ReadFile(state)
+	if err != nil {
+		return false
+	}
+	_, head, _ := strings.Cut(strings.TrimSpace(string(saved)), "\n")
+	for _, d := range []string{"rebase-merge", "rebase-apply"} {
+		p, err := gitPath(root, d+"/orig-head")
+		if err != nil {
+			continue
+		}
+		if orig, err := os.ReadFile(p); err == nil {
+			return head != "" && strings.TrimSpace(string(orig)) == head
+		}
+	}
+	return false
 }
 
 // rebasing reports whether a rebase is in progress.

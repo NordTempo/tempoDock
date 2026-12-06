@@ -314,7 +314,7 @@ func (c *checker) generate(p plan, g *graph) []string {
 	sqlc := p.touched("internal/store/queries/", "internal/store/migrations/", "internal/store/sqlc.yaml")
 	openapi := openapiStale(p, g)
 	schema := p.touched("web/openapi.json", "web/src/api/schema.d.ts")
-	recorder := p.touched("web/src/recorder/", "web/vite.recorder.config.ts", "web/pnpm-lock.yaml")
+	recorder := p.touched("web/src/recorder/", "web/vite.recorder.config.ts", "web/pnpm-lock.yaml", "web/package.json")
 	featuremap := p.web
 	adrIndex := p.touched(adrDir + "/")
 	if !sqlc && !openapi && !schema && !recorder && !featuremap && !adrIndex {

@@ -62,10 +62,11 @@ check_numbered() {
 	kind=$1 dir=$2 pattern=$3 gapless=$4
 	on_main=$(git ls-tree --name-only "$base" -- "$dir/" | sed 's|.*/||' | grep -E "$pattern" | sort || true)
 	in_tree=$(ls "$dir" 2>/dev/null | grep -E "$pattern" | sort || true)
+	# The directory's own files, which the store embeds and the index lists.
 	added=$({
 		git diff --name-only --diff-filter=A --no-renames "$mb" -- "$dir"
 		git ls-files --others --exclude-standard -- "$dir"
-	} | sed 's|.*/||' | grep -E "$pattern" | sort -u || true)
+	} | grep "^$dir/[^/]*\$" | sed 's|.*/||' | grep -E "$pattern" | sort -u || true)
 	highest=$(printf '%s\n' "$on_main" | tail -n 1)
 	max=$(num "$(printf '%s' "$highest" | cut -c1-4)")
 	want=$((max + 1))
@@ -113,21 +114,26 @@ fi
 # The node protocol: Protocol = N in protocol.go, and named constants
 # (BuilderCapsProtocol = 43) for the version that added an op.
 proto=internal/node/remote/protocol.go
+# Protocol = 43 in a const block, or const Protocol int = 43.
+declared='^[[:space:]]*(const[[:space:]]+)?Protocol([[:space:]]+int)?[[:space:]]*=[[:space:]]*[0-9]'
 protocol_at() { # REV, or nothing for the working tree
 	if [ -n "${1:-}" ]; then git show "$1:$proto" 2>/dev/null || true; else cat "$proto" 2>/dev/null || true; fi |
-		sed -n 's/^[[:space:]]*Protocol[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n 1
+		grep -E "$declared" | head -n 1 | sed 's/^.*=[[:space:]]*\([0-9][0-9]*\).*$/\1/'
 }
 constants_at() { # REV, or nothing: "Name N" for each *Protocol = N
-	pattern='Protocol[[:space:]]*=[[:space:]]*[0-9]'
+	pattern='Protocol([[:space:]]+int)?[[:space:]]*=[[:space:]]*[0-9]'
 	if [ -n "${1:-}" ]; then
-		git grep -h -e "$pattern" "$1" -- 'internal/node/remote/*.go' ':!*_test.go' || true
+		git grep -h -E -e "$pattern" "$1" -- 'internal/node/remote/*.go' ':!*_test.go' || true
 	else
-		git grep -h --untracked -e "$pattern" -- 'internal/node/remote/*.go' ':!*_test.go' || true
-	fi | sed -n 's/^.*[^A-Za-z0-9_]\([A-Za-z0-9_]*Protocol\)[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*$/\1 \2/p'
+		git grep -h -E --untracked -e "$pattern" -- 'internal/node/remote/*.go' ':!*_test.go' || true
+	fi | sed -n 's/^.*[^A-Za-z0-9_]\([A-Za-z0-9_]*Protocol\)\([[:space:]][[:space:]]*int\)\{0,1\}[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*$/\1 \3/p'
 }
 p_main=$(protocol_at "$base")
 p_tree=$(protocol_at)
 p_mb=$(protocol_at "$mb")
+if [ -f "$proto" ] && [ -z "$p_tree" ]; then
+	fail "$proto: no Protocol = N to read; the protocol checks need it"
+fi
 if [ -n "$p_main" ] && [ -n "$p_tree" ] && [ -n "$p_mb" ]; then
 	next=$((p_main + 1))
 	if [ "$p_tree" != "$p_mb" ] && [ "$p_tree" -ne "$next" ]; then

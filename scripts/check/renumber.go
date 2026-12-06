@@ -33,8 +33,9 @@ const (
 
 var (
 	migrationFileRe = regexp.MustCompile(`^(\d{4})_.*\.sql$`)
-	protocolLineRe  = regexp.MustCompile(`(?m)^(\s*Protocol\s*=\s*)(\d+)`)
-	protocolConstRe = regexp.MustCompile(`(?m)\b(\w*Protocol)\s*=\s*(\d+)\b`)
+	// Protocol = 43 in a const block, or const Protocol int = 43.
+	protocolLineRe  = regexp.MustCompile(`(?m)^(\s*(?:const\s+)?Protocol(?:\s+int)?\s*=\s*)(\d+)`)
+	protocolConstRe = regexp.MustCompile(`(?m)\b(\w*Protocol)(?:\s+int)?\s*=\s*(\d+)\b`)
 )
 
 // renumberCommand runs `check renumber [-base REV]`.
@@ -67,11 +68,12 @@ func renumber(root, base string, out io.Writer) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	from, to, err := b.protocolMove()
+	pc, err := b.protocolMove()
 	if err != nil {
 		return false, err
 	}
-	if len(migrations) == 0 && len(adrs) == 0 && from == to {
+	from, to := pc.from, pc.to
+	if len(migrations) == 0 && len(adrs) == 0 && from == to && !pc.advertise {
 		say("nothing to move; this branch's numbers are past %s's", base)
 		return false, nil
 	}
@@ -97,7 +99,7 @@ func renumber(root, base string, out io.Writer) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	rw := newRewriter(migrations, adrs, from, to)
+	rw := newRewriter(migrations, adrs, pc)
 	var rewritten []string
 	for _, file := range slices.Sorted(maps.Keys(added)) {
 		changed, err := rw.rewrite(filepath.Join(root, file), file, added[file])
@@ -108,7 +110,7 @@ func renumber(root, base string, out io.Writer) (bool, error) {
 			rewritten = append(rewritten, file)
 		}
 	}
-	if from != to {
+	if from != to || pc.advertise {
 		p := filepath.Join(root, protocolFile)
 		src, err := os.ReadFile(p)
 		if err != nil {
@@ -123,7 +125,11 @@ func renumber(root, base string, out io.Writer) (bool, error) {
 				rewritten = append(rewritten, protocolFile)
 			}
 		}
-		say("node protocol %d -> %d", from, to)
+		if from != to {
+			say("node protocol %d -> %d", from, to)
+		} else {
+			say("Protocol = %d, which this branch's constants name", to)
+		}
 	}
 	for _, kind := range []struct {
 		dir   string
@@ -263,7 +269,7 @@ func (b branch) moves(dir string, re *regexp.Regexp, gapless bool) ([]move, erro
 	}
 	mainMax := 0
 	for _, f := range onMain {
-		if m := re.FindStringSubmatch(path.Base(f)); m != nil {
+		if m := re.FindStringSubmatch(path.Base(f)); m != nil && path.Dir(f) == dir {
 			mainMax = max(mainMax, atoi(m[1]))
 		}
 	}
@@ -273,7 +279,9 @@ func (b branch) moves(dir string, re *regexp.Regexp, gapless bool) ([]move, erro
 	}
 	var files []string
 	for _, f := range added {
-		if re.MatchString(path.Base(f)) {
+		// Only the directory's own files: the store embeds those, and the
+		// index lists those.
+		if path.Dir(f) == dir && re.MatchString(path.Base(f)) {
 			files = append(files, path.Base(f))
 		}
 	}
@@ -291,39 +299,69 @@ func (b branch) addedFiles(dir string) ([]string, error) {
 	return slices.Concat(diff, untracked), err
 }
 
-// protocolMove plans the node protocol's move.
-func (b branch) protocolMove() (from, to int, err error) {
-	at := func(rev string) int {
+// protocolChange is what renumber does to the node protocol.
+type protocolChange struct {
+	from, to  int             // the protocol the branch claims and where it moves (equal: it stays)
+	names     map[string]bool // the constants the branch added, which move with it
+	advertise bool            // Protocol must be set to to
+}
+
+// protocolMove plans the node protocol's change.
+func (b branch) protocolMove() (protocolChange, error) {
+	if fi, err := os.Lstat(filepath.Join(b.root, protocolFile)); err != nil {
+		return protocolChange{}, nil // no node protocol here
+	} else if !fi.Mode().IsRegular() {
+		return protocolChange{}, fmt.Errorf("%s is not a regular file", protocolFile)
+	}
+	at := func(rev string) (int, error) {
 		var src []byte
 		if rev == "" {
 			src, _ = os.ReadFile(filepath.Join(b.root, protocolFile))
 		} else {
-			s, _ := git(b.root, "show", rev+":"+protocolFile)
+			s, err := git(b.root, "show", rev+":"+protocolFile)
+			if err != nil {
+				return -1, nil // not on that side
+			}
 			src = []byte(s)
 		}
 		if m := protocolLineRe.FindSubmatch(src); m != nil {
-			return atoi(string(m[2]))
+			return atoi(string(m[2])), nil
 		}
-		return -1
+		return -1, fmt.Errorf("%s at %s: no Protocol = N to read", protocolFile, cmp.Or(rev, "the working tree"))
 	}
-	pMain, pTree, pMB := at(b.base), at(""), at(b.mb)
-	if pMain < 0 || pTree < 0 || pMB < 0 {
-		return 0, 0, nil // no node protocol here
+	var p [3]int
+	for i, rev := range []string{b.base, "", b.mb} {
+		v, err := at(rev)
+		if err != nil {
+			return protocolChange{}, err
+		}
+		p[i] = v
+	}
+	pMain, pTree, pMB := p[0], p[1], p[2]
+	if pMain < 0 || pMB < 0 {
+		return protocolChange{}, nil
 	}
 	onMain, inTree := b.protocolConsts(b.base), b.protocolConsts("")
+	pc := protocolChange{names: map[string]bool{}}
 	var added []int
 	for name, v := range inTree {
 		if _, ok := onMain[name]; !ok && name != "Protocol" {
 			added = append(added, v)
+			pc.names[name] = true
 		}
 	}
-	return protocolPlan(pMain, pTree, pMB, added)
+	var err error
+	if pc.from, pc.to, err = protocolPlan(pMain, pTree, pMB, added); err != nil {
+		return protocolChange{}, err
+	}
+	pc.advertise = pc.to != 0 && pTree != pc.to
+	return pc, nil
 }
 
 // protocolConsts returns the *Protocol = N constants in the remote
 // package's non-test files at rev ("" for the working tree).
 func (b branch) protocolConsts(rev string) map[string]int {
-	args := []string{"grep", "-h", "-E", "-e", `Protocol[[:space:]]*=[[:space:]]*[0-9]`}
+	args := []string{"grep", "-h", "-E", "-e", `Protocol([[:space:]]+int)?[[:space:]]*=[[:space:]]*[0-9]`}
 	if rev == "" {
 		args = slices.Insert(args, 1, "--untracked")
 	} else {
@@ -341,17 +379,29 @@ func (b branch) protocolConsts(rev string) map[string]int {
 // addedLines maps each file the branch adds or changes to the line
 // numbers (from 1) it added; nil means every line (an untracked file).
 func (b branch) addedLines() (map[string]map[int]bool, error) {
-	out, err := gitRaw(b.root, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", b.mb)
+	// Explicit prefixes: diff.noprefix and friends can't change the format.
+	out, err := gitRaw(b.root, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", b.mb)
 	if err != nil {
 		return nil, err
 	}
 	lines := map[string]map[int]bool{}
 	var file string
-	hunk := regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
+	oldLeft, newLeft := 0, 0 // lines of the current hunk's body still to come
+	hunk := regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 	sc := bufio.NewScanner(strings.NewReader(out))
 	sc.Buffer(nil, 16<<20)
 	for sc.Scan() {
 		l := sc.Text()
+		if oldLeft > 0 || newLeft > 0 {
+			// A body line, whatever it looks like ("+++ b/x" is an added "++ b/x").
+			switch {
+			case strings.HasPrefix(l, "-"):
+				oldLeft--
+			case strings.HasPrefix(l, "+"):
+				newLeft--
+			}
+			continue
+		}
 		switch {
 		case strings.HasPrefix(l, "+++ "):
 			file = ""
@@ -364,11 +414,15 @@ func (b branch) addedLines() (map[string]map[int]bool, error) {
 			if m == nil {
 				continue
 			}
-			start, n := atoi(m[1]), 1
-			if m[2] != "" {
-				n = atoi(m[2])
+			oldLeft, newLeft = 1, 1
+			if m[1] != "" {
+				oldLeft = atoi(m[1])
 			}
-			for i := range n {
+			start := atoi(m[2])
+			if m[3] != "" {
+				newLeft = atoi(m[3])
+			}
+			for i := range newLeft {
 				lines[file][start+i] = true
 			}
 		}
@@ -408,12 +462,14 @@ func (b branch) rename(from, to string) error {
 
 // rewriter rewrites the references on a line to the numbers that moved.
 type rewriter struct {
-	stems      *strings.Replacer // "0153_traffic" -> "0154_traffic", "0124-x" -> "0125-x"
+	stems      map[string]string // "0153_traffic" -> "0154_traffic", "0124-x" -> "0125-x"
+	stemRe     *regexp.Regexp    // a whole stem: not the start of a longer name
 	migrations map[int]int       // number -> number, for "migration NNNN"
 	adrs       map[int]int       // number -> number, for "ADR NNNN"
 	adrFiles   map[string]move   // a moved record by its old path, for its heading
 	adrFrom    map[int]int       // a moved record's new number -> its old, for link labels
 	from, to   int               // the node protocol
+	names      map[string]bool   // the constants that move with it
 }
 
 var (
@@ -423,11 +479,14 @@ var (
 	adrTitleLineRe  = regexp.MustCompile(`^# (\d{4}):`)
 	protocolWordRe  = regexp.MustCompile(`(?i)\b(protocols? )(\d+)\b`)
 	protocolAddsRe  = regexp.MustCompile(`\b(\d+)( adds\b)`)
-	protocolSetRe   = regexp.MustCompile(`\b(\w*Protocol\s*=\s*)(\d+)\b`)
+	protocolSetRe   = regexp.MustCompile(`\b(\w*Protocol)((?:\s+int)?\s*=\s*)(\d+)\b`)
 )
 
-func newRewriter(migrations, adrs []move, from, to int) *rewriter {
-	rw := &rewriter{migrations: map[int]int{}, adrs: map[int]int{}, adrFiles: map[string]move{}, adrFrom: map[int]int{}, from: from, to: to}
+func newRewriter(migrations, adrs []move, pc protocolChange) *rewriter {
+	rw := &rewriter{
+		migrations: map[int]int{}, adrs: map[int]int{}, adrFiles: map[string]move{}, adrFrom: map[int]int{},
+		stems: map[string]string{}, from: pc.from, to: pc.to, names: pc.names,
+	}
 	var pairs []string
 	for _, m := range migrations {
 		pairs = append(pairs, strings.TrimSuffix(m.file, ".sql"), strings.TrimSuffix(m.newFile(), ".sql"))
@@ -443,7 +502,17 @@ func newRewriter(migrations, adrs []move, from, to int) *rewriter {
 		rw.adrFiles[path.Join(adrDir, m.file)] = m
 		rw.adrFrom[m.to] = m.from
 	}
-	rw.stems = strings.NewReplacer(pairs...)
+	var alts []string
+	for i := 0; i < len(pairs); i += 2 {
+		rw.stems[pairs[i]] = pairs[i+1]
+		alts = append(alts, regexp.QuoteMeta(pairs[i]))
+	}
+	if len(alts) > 0 {
+		// Longest first, and never the start of a longer name: 0124-cache
+		// doesn't touch 0124-cache-policy.
+		slices.SortFunc(alts, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+		rw.stemRe = regexp.MustCompile(`\b(` + strings.Join(alts, "|") + `)([^\w-]|$)`)
+	}
 	return rw
 }
 
@@ -476,7 +545,12 @@ func (rw *rewriter) rewrite(p, rel string, only map[int]bool) (bool, error) {
 
 // line rewrites one line of the file rel.
 func (rw *rewriter) line(l, rel string) string {
-	l = rw.stems.Replace(l)
+	if rw.stemRe != nil {
+		l = rw.stemRe.ReplaceAllStringFunc(l, func(s string) string {
+			m := rw.stemRe.FindStringSubmatch(s)
+			return rw.stems[m[1]] + m[2]
+		})
+	}
 	l = renumberMatches(migrationWordRe, l, rw.migrations, "%04d")
 	l = renumberMatches(adrWordRe, l, rw.adrs, "%04d")
 	// A moved record's heading takes its own new number: records that
@@ -495,7 +569,15 @@ func (rw *rewriter) line(l, rel string) string {
 	if rw.from != rw.to {
 		p := map[int]int{rw.from: rw.to}
 		l = renumberMatches(protocolWordRe, l, p, "%d")
-		l = renumberMatches(protocolSetRe, l, p, "%d")
+		// Only the branch's own constants: main's keep the protocol
+		// that serves their op.
+		l = protocolSetRe.ReplaceAllStringFunc(l, func(s string) string {
+			m := protocolSetRe.FindStringSubmatch(s)
+			if (m[1] == "Protocol" || rw.names[m[1]]) && atoi(m[3]) == rw.from {
+				return m[1] + m[2] + strconv.Itoa(rw.to)
+			}
+			return s
+		})
 		if rel == protocolFile {
 			l = renumberMatches(protocolAddsRe, l, p, "%d")
 		}

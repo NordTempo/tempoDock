@@ -47,7 +47,7 @@ func TestRenameOrder(t *testing.T) {
 // headings, and each link's label follows its own target.
 func TestRewriteSharedADRNumber(t *testing.T) {
 	moves := planMoves(123, []string{"0124-a.md", "0124-b.md", "0124-c.md"}, false)
-	rw := newRewriter(nil, moves, 0, 0)
+	rw := newRewriter(nil, moves, protocolChange{})
 	for _, c := range []struct{ rel, in, want string }{
 		{"docs/decisions/0124-a.md", "# 0124: A\n", "# 0124: A\n"},
 		{"docs/decisions/0124-c.md", "# 0124: C\n", "# 0126: C\n"},
@@ -55,6 +55,21 @@ func TestRewriteSharedADRNumber(t *testing.T) {
 	} {
 		if got := rw.line(c.in, c.rel); got != c.want {
 			t.Errorf("%s: %q, want %q", c.rel, got, c.want)
+		}
+	}
+}
+
+// TestRewriteWholeNames: a moved stem leaves a longer name alone, and of
+// the protocol constants only the branch's move.
+func TestRewriteWholeNames(t *testing.T) {
+	rw := newRewriter(nil, []move{{"0124-cache.md", 124, 125}}, protocolChange{from: 44, to: 45, names: map[string]bool{"MineProtocol": true}})
+	for in, want := range map[string]string{
+		"[0124](0124-cache.md) and 0124-cache-policy.md": "[0125](0125-cache.md) and 0124-cache-policy.md",
+		"\tMineProtocol = 44":                            "\tMineProtocol = 45",
+		"\tMainProtocol = 44 // edited":                  "\tMainProtocol = 44 // edited",
+	} {
+		if got := rw.line(in, "x.go"); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
 		}
 	}
 }

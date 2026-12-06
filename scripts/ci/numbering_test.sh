@@ -106,6 +106,16 @@ if "$script" no-such-rev >/dev/null 2>&1; then
 	failures=$((failures + 1))
 fi
 
+branch 12
+protocol 2
+printf 'const TypedProtocol int = 2\n' >>internal/node/remote/protocol.go
+expect fail "a typed constant main has" "TypedProtocol = 2, but main has protocol 2 already"
+
+branch 13
+mkdir -p internal/store/migrations/examples
+echo x >internal/store/migrations/examples/0002_main.sql
+expect pass "a nested file isn't a migration"
+
 branch 7
 protocol 4
 expect fail "the protocol moved twice" "this change sets Protocol = 4, but main's is 2: a change moves it once, to 3"
