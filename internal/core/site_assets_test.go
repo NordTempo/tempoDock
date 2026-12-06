@@ -35,7 +35,7 @@ func TestSiteAsset(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	host := strings.TrimPrefix(srv.URL, "http://")
-	hosts := []string{"shop.example.com", host}
+	hosts := []string{"shop.example.com", "*.tempo.run", host}
 
 	for path, want := range map[string]string{"/logo.png": "png", "/font.woff2": "woff2"} {
 		body, _, err := h.c.fetchSiteAsset(h.ctx, hosts, srv.URL+path, func() {})
@@ -54,13 +54,23 @@ func TestSiteAsset(t *testing.T) {
 		srv.URL + "/moved.png":               "answered 302",
 		"https://cdn.example.com/a.png":      "isn't one of the site's hostnames",
 		"http://shop.example.com.evil/a.png": "isn't one of the site's hostnames",
-		"javascript:alert(1)":                "isn't an http or https address",
-		"http://user@" + host + "/a.png":     "isn't an http or https address",
+		// A wildcard covers one label, not more, and not its parent.
+		"https://a.b.tempo.run/a.png":    "isn't one of the site's hostnames",
+		"https://tempo.run/a.png":        "isn't one of the site's hostnames",
+		"javascript:alert(1)":            "isn't an http or https address",
+		"http://user@" + host + "/a.png": "isn't an http or https address",
 	} {
 		if _, _, err := h.c.fetchSiteAsset(h.ctx, hosts, raw, func() {}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", raw, err, want)
 		}
 	}
+	// A wildcard domain covers a host one label under it: here
+	// "*.0.0.1:port" covers 127.0.0.1:port.
+	body, _, err := h.c.fetchSiteAsset(h.ctx, []string{wildcardOf(host)}, srv.URL+"/logo.png", func() {})
+	if err != nil {
+		t.Fatalf("under a wildcard: %v", err)
+	}
+	_ = body.Close()
 	h.c.AllowLoopbackSiteChecks(false)
 	if _, _, err := h.c.fetchSiteAsset(h.ctx, hosts, srv.URL+"/logo.png", func() {}); err == nil || !strings.Contains(err.Error(), "this server itself") {
 		t.Errorf("the guard let a loopback address through: %v", err)

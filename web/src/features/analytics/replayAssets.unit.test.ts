@@ -178,3 +178,42 @@ test("text under a <style> is CSS, in snapshots, added nodes and later changes",
   // Text outside a <style> is page text, not CSS.
   assert.equal(pageText.textContent, `url(${img})`);
 });
+
+test("wildcard domains, whole-sheet replacements, and text moved out of a <style>", () => {
+  const rewrite = assetRewriter("/asset", ["*.tempo.run"]);
+  const img = "https://shop.tempo.run/a.png";
+  const proxied = `url(/asset?url=${encodeURIComponent(img)})`;
+  const deep = "https://a.b.tempo.run/a.png";
+  const sheet = {
+    source: 8,
+    replace: `.a{background:url(${img})} .b{background:url(${deep})}`,
+    replaceSync: `.c{background:url(${img})}`,
+  };
+  const moved = { id: 3, type: 3, textContent: "" };
+  const texts = [{ id: 3, value: `url(${img})` }];
+  rewrite([
+    {
+      type: 2,
+      data: {
+        node: {
+          type: 0,
+          childNodes: [
+            { id: 2, type: 2, tagName: "style", childNodes: [{ ...moved }] },
+          ],
+        },
+      },
+    },
+    { type: 3, data: sheet },
+    // The text node moves to a <p>; its later text is page text.
+    {
+      type: 3,
+      data: { source: 0, adds: [{ parentId: 4, node: moved }], texts },
+    },
+  ]);
+  assert.equal(
+    sheet.replace,
+    `.a{background:${proxied}} .b{background:url(${deep})}`,
+  );
+  assert.equal(sheet.replaceSync, `.c{background:${proxied}}`);
+  assert.equal(texts[0]?.value, `url(${img})`);
+});

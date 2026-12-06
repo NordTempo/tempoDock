@@ -30,8 +30,9 @@ adopted sheets added later. Other hosts' addresses stay as recorded and
 stay blocked.
 
 **Bounded like the tracking check.** The address must be on one of the
-site's hostnames in the environment the caller may read, compared with
-its port, so a recording can't send the daemon anywhere else. It uses
+site's hostnames in the environment the caller may read, or one label
+under one of its wildcard domains, compared with its port, so a
+recording can't send the daemon anywhere else. It uses
 the tracking check's client and its egress guard after DNS: public
 addresses, plus the private ranges the operator lets apps reach
 (`[network] allow_private`), which any deployer reaches with an app
@@ -39,8 +40,9 @@ already; never this server or link-local addresses. No redirects are
 followed, and each fetch has 5 seconds. A response must be 200, an
 image or font media type and at most 8 MB (refused by its length, cut
 off past it). It is streamed, never held. At most 8 fetches run at
-once on the daemon; more wait their turn, so a replay with many images
-can't pile up connections. Scope read with the replays permission: who
+once on the daemon; more wait their turn, up to 10 seconds, so a
+replay with many images can't pile up connections or waiting requests.
+Access is checked before the wait and again after it. Scope read with the replays permission: who
 may watch a replay may load what it shows.
 
 **Not in the public demo.** The demo connects nowhere a visitor points

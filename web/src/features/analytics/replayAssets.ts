@@ -22,6 +22,8 @@ type Incremental = {
   adds?: { parentId?: number; node?: Node; rule?: string }[];
   attributes?: { id?: number; attributes?: Record<string, unknown> }[];
   texts?: { id?: number; value?: string | null }[];
+  replace?: string;
+  replaceSync?: string;
   set?: { value?: string };
   styles?: { rules?: { rule?: string }[] }[];
 };
@@ -48,7 +50,10 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
     if (!/^https?:\/\//i.test(raw)) return raw;
     try {
       const u = new URL(raw);
-      if (!on.has(u.host)) return raw;
+      // A wildcard domain (*.example.com) covers one label under it.
+      const dot = u.host.indexOf(".");
+      if (!on.has(u.host) && (dot < 0 || !on.has(`*${u.host.slice(dot)}`)))
+        return raw;
       const hash = u.hash;
       u.hash = "";
       // encodeURIComponent leaves ' ( ) as they are, and each would end
@@ -211,9 +216,11 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
       if (tag === "style") styleElements.add(node.id);
     }
     if (node.type === 2) attrs(node.attributes, tag);
-    else if (node.type === 3 && inStyle) {
-      if (node.id !== undefined) styleTexts.add(node.id);
-      if (node.textContent) node.textContent = css(node.textContent);
+    else if (node.type === 3) {
+      // A node keeps its id when it moves, in or out of a <style>.
+      if (node.id !== undefined)
+        inStyle ? styleTexts.add(node.id) : styleTexts.delete(node.id);
+      if (inStyle && node.textContent) node.textContent = css(node.textContent);
     }
     for (const child of node.childNodes ?? []) walk(child, tag === "style");
   };
@@ -248,6 +255,9 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
         case styleSheetRule:
           for (const add of d.adds ?? [])
             if (add.rule) add.rule = css(add.rule);
+          // CSSStyleSheet.replace() and replaceSync(): the whole sheet.
+          if (d.replace) d.replace = css(d.replace);
+          if (d.replaceSync) d.replaceSync = css(d.replaceSync);
           break;
         case styleDeclaration:
           if (d.set?.value) d.set.value = css(d.set.value);

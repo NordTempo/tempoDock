@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/version"
@@ -31,6 +32,9 @@ const (
 	// wait their turn, so a replay with many images can't pile up
 	// connections on the daemon or the site.
 	siteAssetsAtOnce = 8
+	// siteAssetWait is how long a fetch waits for a slot before it gives
+	// up, so waiting requests can't pile up behind a busy daemon.
+	siteAssetWait = 10 * time.Second
 )
 
 // siteAssetTypes are the media types a replay may load: images and fonts.
@@ -57,6 +61,8 @@ func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string
 	}
 	select {
 	case c.tracking.assets <- struct{}{}:
+	case <-time.After(siteAssetWait):
+		return nil, "", errf(apitypes.CodeRateLimited, "Dock is loading %d replay images already; try again in a few seconds", siteAssetsAtOnce)
 	case <-ctx.Done():
 		return nil, "", ctx.Err()
 	}
@@ -89,16 +95,16 @@ func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string
 	return c.fetchSiteAsset(ctx, names, raw, release)
 }
 
-// fetchSiteAsset fetches raw when it is on one of hosts (a hostname, or
-// host:port in tests), and returns its body and media type. It holds a
-// fetch slot that release frees: when the body is closed, or on an
-// error the caller frees it.
+// fetchSiteAsset fetches raw when it is on one of hosts (a hostname, a
+// wildcard domain covering it, or host:port in tests), and returns its
+// body and media type. It holds a fetch slot that release frees: when
+// the body is closed, or on an error the caller frees it.
 func (c *Core) fetchSiteAsset(ctx context.Context, hosts []string, raw string, release func()) (io.ReadCloser, string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
 		return nil, "", invalid("%q isn't an http or https address", raw)
 	}
-	if !slices.Contains(hosts, strings.ToLower(u.Host)) {
+	if host := strings.ToLower(u.Host); !slices.Contains(hosts, host) && !slices.Contains(hosts, wildcardOf(host)) {
 		return nil, "", notFound("%s isn't one of the site's hostnames; a replay loads images only from those", u.Host)
 	}
 	u.Fragment = ""

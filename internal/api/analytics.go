@@ -438,7 +438,7 @@ func registerSites(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "get-site-asset", Method: http.MethodGet, Path: sitesPath + "/{site}/asset",
 		Summary: "An image or font of a site's pages, for its replays", Tags: tags,
-		Description: "Fetches url, which must be on one of the site's hostnames, from this server (public addresses, or the private ranges apps may reach; no redirects, 5 seconds, up to 8 MB, 8 at once) and passes it on when it is an image or a font. Replays load a page's images and fonts through it. Not in the public demo. Scope: read, with permission to watch the site's replays.",
+		Description: "Fetches url, which must be on one of the site's hostnames, from this server (public addresses, or the private ranges apps may reach; no redirects, 5 seconds, up to 8 MB, 8 at once, waiting up to 10 seconds for a turn) and passes it on when it is an image or a font. Replays load a page's images and fonts through it. Not in the public demo. Scope: read, with permission to watch the site's replays.",
 		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
 		Responses: map[string]*huma.Response{"200": {
 			Description: "the image or font",

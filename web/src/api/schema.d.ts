@@ -5902,7 +5902,7 @@ export interface paths {
         };
         /**
          * An image or font of a site's pages, for its replays
-         * @description Fetches url, which must be on one of the site's hostnames, from this server (public addresses, or the private ranges apps may reach; no redirects, 5 seconds, up to 8 MB, 8 at once) and passes it on when it is an image or a font. Replays load a page's images and fonts through it. Not in the public demo. Scope: read, with permission to watch the site's replays.
+         * @description Fetches url, which must be on one of the site's hostnames, from this server (public addresses, or the private ranges apps may reach; no redirects, 5 seconds, up to 8 MB, 8 at once, waiting up to 10 seconds for a turn) and passes it on when it is an image or a font. Replays load a page's images and fonts through it. Not in the public demo. Scope: read, with permission to watch the site's replays.
          */
         get: operations["get-site-asset"];
         put?: never;
