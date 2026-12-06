@@ -291,11 +291,12 @@ func openapiStale(p plan, g *graph) bool {
 func (c *checker) generate(p plan, g *graph) []string {
 	sqlc := p.touched("internal/store/queries/", "internal/store/migrations/", "internal/store/sqlc.yaml")
 	openapi := openapiStale(p, g)
+	clispec := p.touched("internal/cli/", "web/cli.json")
 	schema := p.touched("web/openapi.json", "web/src/api/schema.d.ts")
 	recorder := p.touched("web/src/recorder/", "web/vite.recorder.config.ts", "web/pnpm-lock.yaml", "web/package.json")
 	featuremap := p.web
 	adrIndex := p.touched(adrDir + "/")
-	if !sqlc && !openapi && !schema && !recorder && !featuremap && !adrIndex {
+	if !sqlc && !openapi && !clispec && !schema && !recorder && !featuremap && !adrIndex {
 		return nil
 	}
 	var files []string
@@ -316,6 +317,11 @@ func (c *checker) generate(p plan, g *graph) []string {
 			}
 			if _, changed := rewrittenSet(before, c.dirty())["web/openapi.json"]; changed {
 				schema = true
+			}
+		}
+		if clispec {
+			if err := c.cmd(l, ".", "go", "run", "./cmd/dock", "cli-spec", "-o", "web/cli.json"); err != nil {
+				return "", err
 			}
 		}
 		if adrIndex {

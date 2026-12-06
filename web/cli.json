@@ -1,0 +1,8957 @@
+{
+ "commands": {
+  "": {
+   "args": [
+    0
+   ],
+   "group": true,
+   "flags": {
+    "json": {
+     "type": "bool",
+     "bare": "true",
+     "persistent": true
+    },
+    "json-file": {
+     "type": "string",
+     "persistent": true
+    },
+    "org": {
+     "type": "string",
+     "persistent": true
+    },
+    "reason": {
+     "type": "string",
+     "persistent": true
+    },
+    "version": {
+     "short": "v",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "access": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock access",
+    "dock access password --username team",
+    "dock access login",
+    "dock access public"
+   ]
+  },
+  "access login": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "access password": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "password-stdin": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "username": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "examples": [
+    "dock access password --username team",
+    "printf %s \"$PASSWORD\" | dock access password --username team --password-stdin"
+   ]
+  },
+  "access public": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "address": {
+   "args": [
+    0
+   ]
+  },
+  "address remove": {
+   "args": [
+    0
+   ]
+  },
+  "address set": {
+   "args": [
+    1
+   ],
+   "examples": [
+    "dock address set dock.example.com"
+   ]
+  },
+  "admin": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "admin backup": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "config": {
+     "type": "string"
+    },
+    "include-registry": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "move": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "output": {
+     "short": "o",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "sudo dock admin backup",
+    "sudo dock admin backup -o /root/dock.tar.gz --include-registry",
+    "sudo systemctl stop dock \u0026\u0026 sudo dock admin backup --move -o /root/dock-move.tar.gz",
+    "ssh old-server 'sudo dock admin backup -o -' \u003e dock.tar.gz"
+   ]
+  },
+  "admin bootstrap": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "config": {
+     "type": "string"
+    },
+    "email": {
+     "type": "string"
+    }
+   }
+  },
+  "admin caddy-config": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "config": {
+     "type": "string"
+    }
+   }
+  },
+  "admin fetch-backup": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "output": {
+     "short": "o",
+     "type": "string"
+    },
+    "restic-image": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "sudo dock admin fetch-backup -o /root/dock.tar",
+    "curl -fsSL https://dock.nordtempo.com/install.sh | sudo bash -s -- --restore-from-bucket"
+   ]
+  },
+  "admin firewall": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "admin firewall apply": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "config": {
+     "type": "string"
+    },
+    "dry-run": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "admin firewall remove": {
+   "args": [
+    0
+   ]
+  },
+  "admin password-sign-in": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "config": {
+     "type": "string"
+    },
+    "password-for": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "sudo dock admin password-sign-in on",
+    "sudo dock admin password-sign-in on --password-for ops@example.com"
+   ]
+  },
+  "admin recover": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "config": {
+     "type": "string"
+    },
+    "done": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "json": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "report": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "yes": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "exclusive": [
+    [
+     "done",
+     "json",
+     "yes",
+     "report"
+    ]
+   ],
+   "examples": [
+    "sudo dock admin recover",
+    "sudo dock admin recover --json     # the plan alone",
+    "sudo dock admin recover --yes",
+    "sudo dock admin recover --report",
+    "sudo dock admin recover --done"
+   ]
+  },
+  "admin registry-config": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "config": {
+     "type": "string"
+    },
+    "out": {
+     "type": "string"
+    }
+   }
+  },
+  "admin registry-storage": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "bucket": {
+     "type": "string"
+    },
+    "config": {
+     "type": "string"
+    },
+    "endpoint": {
+     "type": "string"
+    },
+    "path-style": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "region": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "printf '%s\\n%s\\n' \"$KEY_ID\" \"$SECRET\" | dock admin registry-storage hetzner --endpoint https://fsn1.your-objectstorage.com --region fsn1 --bucket dock-images"
+   ]
+  },
+  "admin reset-2fa": {
+   "aliases": [
+    "reset-two-factor"
+   ],
+   "args": [
+    1
+   ],
+   "flags": {
+    "config": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "sudo dock admin reset-2fa ada@example.com"
+   ]
+  },
+  "admin restore": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "config": {
+     "type": "string"
+    },
+    "old-server-becomes-node": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "print-config": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "recovery": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "admin update": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "config": {
+     "type": "string"
+    }
+   }
+  },
+  "agent": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "agent rule": {
+   "args": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "flags": {
+    "ask": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "kinds": {
+     "type": "stringSlice"
+    },
+    "no-ask": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "exclusive": [
+    [
+     "ask",
+     "no-ask"
+    ]
+   ],
+   "examples": [
+    "dock agent rule data=propose --kinds production",
+    "dock agent rule deploy=all --kinds production --ask"
+   ]
+  },
+  "agent rules": {
+   "args": [
+    0
+   ]
+  },
+  "agent set": {
+   "args": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "flags": {
+    "agent": {
+     "type": "int64"
+    },
+    "ask": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "kinds": {
+     "type": "stringSlice"
+    },
+    "no-ask": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "exclusive": [
+    [
+     "ask",
+     "no-ask"
+    ]
+   ],
+   "examples": [
+    "dock agent set deploy=off --kinds production",
+    "dock agent set deploy=edit data=read --kinds other,previews --ask"
+   ]
+  },
+  "agent settings": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "agent": {
+     "type": "int64"
+    }
+   }
+  },
+  "alerts": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "all": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "limit": {
+     "type": "int"
+    },
+    "platform": {
+     "type": "bool",
+     "bare": "true",
+     "persistent": true
+    }
+   }
+  },
+  "alerts channel": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "alerts channel add": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "discord": {
+     "type": "string"
+    },
+    "email": {
+     "type": "string"
+    },
+    "from": {
+     "type": "string"
+    },
+    "min-severity": {
+     "type": "string"
+    },
+    "pushover": {
+     "type": "string"
+    },
+    "pushover-token": {
+     "type": "string"
+    },
+    "renotify": {
+     "type": "duration"
+    },
+    "secret": {
+     "type": "string"
+    },
+    "slack": {
+     "type": "string"
+    },
+    "smtp-host": {
+     "type": "string"
+    },
+    "smtp-password-stdin": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "smtp-port": {
+     "type": "string"
+    },
+    "smtp-user": {
+     "type": "string"
+    },
+    "webhook": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock alerts channel add ops --slack - \u003c slack-webhook-url",
+    "dock alerts channel add team --discord - \u003c discord-webhook-url",
+    "dock alerts channel add phone --pushover uQiRzpo4DXghDmr9QzzfQu27cmVRsG --pushover-token - \u003c pushover-token",
+    "dock alerts channel add pager --webhook https://hooks.example.com/dock --min-severity critical",
+    "dock alerts channel add mail --email ops@example.com,oncall@example.com"
+   ]
+  },
+  "alerts channel list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "alerts channel remove": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "alerts channel test": {
+   "args": [
+    1
+   ]
+  },
+  "alerts heartbeat": {
+   "args": [
+    0
+   ],
+   "examples": [
+    "dock alerts heartbeat set - \u003c heartbeat-url",
+    "dock alerts heartbeat set https://monitor.example.com/ping/3f2a --every 2",
+    "dock alerts heartbeat test"
+   ]
+  },
+  "alerts heartbeat remove": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "alerts heartbeat set": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "every": {
+     "type": "int"
+    }
+   }
+  },
+  "alerts heartbeat test": {
+   "args": [
+    0
+   ]
+  },
+  "alerts resolve": {
+   "args": [
+    1
+   ]
+  },
+  "alerts vulns": {
+   "args": [
+    0,
+    1
+   ],
+   "validArgs": [
+    "critical",
+    "high",
+    "off"
+   ]
+  },
+  "analytics": {
+   "args": [
+    0
+   ]
+  },
+  "analytics check": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock analytics check homepage"
+   ]
+  },
+  "analytics defaults": {
+   "args": [
+    0
+   ]
+  },
+  "analytics defaults set": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "auto-script": {
+     "type": "string"
+    },
+    "consent": {
+     "type": "string"
+    },
+    "crawler": {
+     "type": "stringArray"
+    },
+    "error-retention-days": {
+     "type": "int"
+    },
+    "errors": {
+     "type": "string"
+    },
+    "event-retention-days": {
+     "type": "int"
+    },
+    "exclude-path": {
+     "type": "stringArray"
+    },
+    "ignore-ip": {
+     "type": "stringArray"
+    },
+    "mask-text": {
+     "type": "string"
+    },
+    "public": {
+     "type": "string"
+    },
+    "public-domain": {
+     "type": "string"
+    },
+    "public-errors": {
+     "type": "string"
+    },
+    "remember-visitors": {
+     "type": "string"
+    },
+    "replay": {
+     "type": "string"
+    },
+    "replay-retention-days": {
+     "type": "int"
+    },
+    "replay-sample": {
+     "type": "int"
+    },
+    "reset": {
+     "type": "stringArray"
+    }
+   }
+  },
+  "analytics disable": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "analytics enable": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock analytics enable -s web -e production"
+   ]
+  },
+  "analytics errors": {
+   "args": [
+    1,
+    2
+   ],
+   "flags": {
+    "filter": {
+     "type": "stringArray"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "24h",
+      "7d",
+      "30d",
+      "90d",
+      "12m"
+     ]
+    }
+   },
+   "examples": [
+    "dock analytics errors shop.example.com --range 7d",
+    "dock analytics errors shop.example.com 9f3c0a1b2c3d4e5f",
+    "dock analytics errors shop.example.com --filter release:is:web"
+   ]
+  },
+  "analytics events": {
+   "args": [
+    1,
+    2
+   ],
+   "flags": {
+    "filter": {
+     "type": "stringArray"
+    },
+    "limit": {
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "24h",
+      "7d",
+      "30d",
+      "90d",
+      "12m"
+     ]
+    }
+   },
+   "examples": [
+    "dock analytics events shop.example.com --range 7d",
+    "dock analytics events shop.example.com signup"
+   ]
+  },
+  "analytics funnels": {
+   "args": [
+    1,
+    2
+   ],
+   "flags": {
+    "filter": {
+     "type": "stringArray"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "24h",
+      "7d",
+      "30d",
+      "90d",
+      "12m"
+     ]
+    }
+   },
+   "examples": [
+    "dock analytics funnels shop.example.com",
+    "dock analytics funnels shop.example.com Checkout --range 7d",
+    "dock analytics funnels add shop.example.com Checkout page:/pricing page:/checkout event:paid"
+   ]
+  },
+  "analytics funnels add": {
+   "args": [
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "analytics funnels remove": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "analytics goals": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "filter": {
+     "type": "stringArray"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "24h",
+      "7d",
+      "30d",
+      "90d",
+      "12m"
+     ]
+    }
+   },
+   "examples": [
+    "dock analytics goals shop.example.com --range 7d",
+    "dock analytics goals add shop.example.com Signup event:signup",
+    "dock analytics goals add shop.example.com Pricing page:/pricing"
+   ]
+  },
+  "analytics goals add": {
+   "args": [
+    3
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "analytics goals remove": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "analytics journeys": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "filter": {
+     "type": "stringArray"
+    },
+    "limit": {
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "24h",
+      "7d",
+      "30d",
+      "90d",
+      "12m"
+     ]
+    },
+    "steps": {
+     "type": "int"
+    }
+   },
+   "examples": [
+    "dock analytics journeys shop.example.com --steps 3 --range 30d"
+   ]
+  },
+  "analytics move": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "to": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock analytics move shop --to web-v2 -e production"
+   ]
+  },
+  "analytics off": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "remove-data": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "analytics on": {
+   "args": [
+    0
+   ]
+  },
+  "analytics pages": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "filter": {
+     "type": "stringArray"
+    },
+    "limit": {
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "24h",
+      "7d",
+      "30d",
+      "90d",
+      "12m"
+     ]
+    }
+   },
+   "examples": [
+    "dock analytics pages shop.example.com --range 30d"
+   ]
+  },
+  "analytics releases": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock analytics releases shop.example.com",
+    "dock rollback 41 -s web -e production   # when the latest looks worse"
+   ]
+  },
+  "analytics replays": {
+   "args": [
+    1,
+    2
+   ],
+   "flags": {
+    "errors": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "filter": {
+     "type": "stringArray"
+    },
+    "limit": {
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "24h",
+      "7d",
+      "30d",
+      "90d",
+      "12m"
+     ]
+    }
+   },
+   "examples": [
+    "dock analytics replays shop.example.com --errors",
+    "dock analytics replays shop.example.com 9f3c0a1b2c3d4e5f"
+   ]
+  },
+  "analytics retention": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "bucket": {
+     "type": "string"
+    },
+    "filter": {
+     "type": "stringArray"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "24h",
+      "7d",
+      "30d",
+      "90d",
+      "12m"
+     ]
+    }
+   },
+   "examples": [
+    "dock analytics retention shop.example.com --range 7d",
+    "dock analytics retention shop.example.com --range 90d --bucket week"
+   ]
+  },
+  "analytics server": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "start-empty": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock analytics server homelab",
+    "dock analytics server"
+   ]
+  },
+  "analytics sessions": {
+   "args": [
+    1,
+    2
+   ],
+   "flags": {
+    "before": {
+     "type": "string"
+    },
+    "filter": {
+     "type": "stringArray"
+    },
+    "limit": {
+     "type": "int"
+    },
+    "only": {
+     "type": "stringArray"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "24h",
+      "7d",
+      "30d",
+      "90d",
+      "12m"
+     ]
+    }
+   },
+   "examples": [
+    "dock analytics sessions shop.example.com --only goal --only slow",
+    "dock analytics sessions shop.example.com 1234567890-1733390000000"
+   ]
+  },
+  "analytics site": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "analytics site public": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "analytics site set": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "auto-script": {
+     "type": "string"
+    },
+    "consent": {
+     "type": "string"
+    },
+    "crawler": {
+     "type": "stringArray"
+    },
+    "error-retention-days": {
+     "type": "int"
+    },
+    "errors": {
+     "type": "string"
+    },
+    "event-retention-days": {
+     "type": "int"
+    },
+    "exclude-path": {
+     "type": "stringArray"
+    },
+    "ignore-ip": {
+     "type": "stringArray"
+    },
+    "mask-text": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "public": {
+     "type": "string"
+    },
+    "public-domain": {
+     "type": "string"
+    },
+    "public-errors": {
+     "type": "string"
+    },
+    "remember-visitors": {
+     "type": "string"
+    },
+    "replay": {
+     "type": "string"
+    },
+    "replay-retention-days": {
+     "type": "int"
+    },
+    "replay-sample": {
+     "type": "int"
+    },
+    "reset": {
+     "type": "stringArray"
+    }
+   },
+   "examples": [
+    "dock analytics site set shop.example.com --exclude-path '/admin/*' --ignore-ip 203.0.113.0/24",
+    "dock analytics site set shop.example.com --crawler ai-training=block --crawler OpenAI=allow",
+    "dock analytics site set shop.example.com --reset excluded_paths"
+   ]
+  },
+  "analytics sites": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "analytics stats": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "compare": {
+     "type": "string"
+    },
+    "filter": {
+     "type": "stringArray"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "24h",
+      "7d",
+      "30d",
+      "90d",
+      "12m"
+     ]
+    }
+   },
+   "examples": [
+    "dock analytics stats shop.example.com --range 7d",
+    "dock analytics stats shop.example.com --compare year",
+    "dock analytics stats shop.example.com --filter country:is:NO --filter page:contains:/blog"
+   ]
+  },
+  "analytics users": {
+   "args": [
+    1,
+    2
+   ],
+   "flags": {
+    "filter": {
+     "type": "stringArray"
+    },
+    "limit": {
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "24h",
+      "7d",
+      "30d",
+      "90d",
+      "12m"
+     ]
+    }
+   },
+   "examples": [
+    "dock analytics users shop.example.com --range 30d",
+    "dock analytics users shop.example.com 3f2a9c0d81b4e657"
+   ]
+  },
+  "analytics vitals": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "by": {
+     "type": "stringArray"
+    },
+    "filter": {
+     "type": "stringArray"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "24h",
+      "7d",
+      "30d",
+      "90d",
+      "12m"
+     ]
+    }
+   },
+   "examples": [
+    "dock analytics vitals shop.example.com",
+    "dock analytics vitals shop.example.com --by page --range 7d"
+   ]
+  },
+  "apply": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "deploy": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "dry-run": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "plan": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "prune": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock apply                              # apply the linked environment's staged changes",
+    "dock project export \u003e dock.project.toml",
+    "dock apply dock.project.toml --plan",
+    "dock apply dock.project.toml            # stage it",
+    "dock apply dock.project.toml -e staging --deploy"
+   ]
+  },
+  "audit": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "action": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "limit": {
+     "short": "n",
+     "type": "int"
+    },
+    "platform": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "backup": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "backup check": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "detach": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "off": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "on": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock backup check",
+    "dock backup check --off"
+   ]
+  },
+  "backup configure": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "access-key-id": {
+     "type": "string"
+    },
+    "hour": {
+     "type": "int"
+    },
+    "keep-daily": {
+     "type": "int"
+    },
+    "keep-monthly": {
+     "type": "int"
+    },
+    "keep-weekly": {
+     "type": "int"
+    },
+    "region": {
+     "type": "string"
+    },
+    "repository": {
+     "type": "string"
+    },
+    "secret-access-key-stdin": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock backup configure --keep-daily 14 --hour 2"
+   ]
+  },
+  "backup drill": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock backup drill postgres"
+   ]
+  },
+  "backup list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "backup log": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock backup log 42 -s db"
+   ]
+  },
+  "backup move": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "path": {
+     "type": "string"
+    },
+    "storage": {
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock storage add hetzner-backups ...     # once",
+    "dock backup move --storage hetzner-backups",
+    "dock backup move --storage hetzner-backups --path dock/backups"
+   ]
+  },
+  "backup pitr": {
+   "args": [
+    1,
+    2
+   ],
+   "flags": {
+    "days": {
+     "type": "int"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock backup pitr on postgres --days 14",
+    "dock backup pitr off postgres"
+   ]
+  },
+  "backup restore": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "as": {
+     "type": "string"
+    },
+    "detach": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "in-place": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "snapshot": {
+     "type": "string"
+    },
+    "to-time": {
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock backup restore postgres --snapshot 4cf53263 --as postgres-old",
+    "dock backup restore postgres --to-time 2026-11-17T14:01Z",
+    "dock backup restore postgres --to-time 2026-11-17T15:01+01:00 --in-place",
+    "dock backup restore postgres --to-time latest --as postgres-now",
+    "dock backup restore uploads --snapshot 9d2c11f0 --in-place",
+    "dock backup restore uploads --snapshot 9d2c11f0 --as uploads-old"
+   ]
+  },
+  "backup run": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "control-plane": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "detach": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "backup schedule": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "default-hour": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "hour": {
+     "type": "int"
+    },
+    "off": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "on": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock backup schedule postgres --hour 4",
+    "dock backup schedule worker --off"
+   ]
+  },
+  "backup status": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "reveal": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "builder": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "builder add": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "builds": {
+     "type": "string"
+    },
+    "cpus": {
+     "type": "float64"
+    },
+    "memory": {
+     "type": "int"
+    },
+    "only": {
+     "type": "string"
+    },
+    "parallel": {
+     "type": "int"
+    },
+    "scans": {
+     "type": "string"
+    },
+    "timeout": {
+     "type": "int"
+    }
+   },
+   "examples": [
+    "dock builder add homelab",
+    "dock builder add homelab --parallel 3 --memory 6144",
+    "dock builder add edge-2 --builds production --only enhet14"
+   ]
+  },
+  "builder list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "builder remove": {
+   "aliases": [
+    "rm"
+   ],
+   "args": [
+    1
+   ],
+   "examples": [
+    "dock builder remove edge-2"
+   ]
+  },
+  "builder update": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "builds": {
+     "type": "string"
+    },
+    "cpus": {
+     "type": "float64"
+    },
+    "memory": {
+     "type": "int"
+    },
+    "only": {
+     "type": "string"
+    },
+    "parallel": {
+     "type": "int"
+    },
+    "scans": {
+     "type": "string"
+    },
+    "timeout": {
+     "type": "int"
+    }
+   },
+   "examples": [
+    "dock builder update homelab --parallel 3 --memory 6144",
+    "dock builder update edge-2 --builds production --only enhet14,nordtempo/homepage",
+    "dock builder update edge-2 --only \"\"",
+    "dock builder update homelab --scans all"
+   ]
+  },
+  "can": {
+   "args": [
+    0,
+    1
+   ],
+   "examples": [
+    "dock can",
+    "dock can ola@example.com --json"
+   ]
+  },
+  "certificate": {
+   "aliases": [
+    "cert"
+   ],
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "certificate add": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "cert": {
+     "type": "string"
+    },
+    "domain": {
+     "type": "string"
+    },
+    "key": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock certificate add --cert origin.pem --key origin.key --domain app.example.com",
+    "dock certificate add --cert fullchain.pem --key privkey.pem"
+   ]
+  },
+  "certificate list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "certificate remove": {
+   "aliases": [
+    "rm"
+   ],
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "changes": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "reveal": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "cli-spec": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "output": {
+     "short": "o",
+     "type": "string"
+    }
+   }
+  },
+  "cloudflare": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "platform": {
+     "type": "bool",
+     "bare": "true",
+     "persistent": true
+    }
+   }
+  },
+  "cloudflare add": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "account-id": {
+     "type": "string"
+    },
+    "shared": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "token-stdin": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "printf %s \"$CLOUDFLARE_API_TOKEN\" | dock cloudflare add home --token-stdin",
+    "printf %s \"$CLOUDFLARE_API_TOKEN\" | dock cloudflare add edge --token-stdin --platform --shared"
+   ]
+  },
+  "cloudflare records": {
+   "args": [
+    0
+   ]
+  },
+  "cloudflare redirects": {
+   "args": [
+    0
+   ]
+  },
+  "cloudflare redirects add": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "code": {
+     "type": "int"
+    },
+    "connection": {
+     "type": "string"
+    },
+    "keep-path": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock cloudflare redirects add instagram.tempo.run https://instagram.com/tempo",
+    "dock cloudflare redirects add docs.tempo.run https://tempo.dev/docs --code 301 --keep-path --platform"
+   ]
+  },
+  "cloudflare redirects remove": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "cloudflare redirects retry": {
+   "args": [
+    1
+   ]
+  },
+  "cloudflare redirects set": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "code": {
+     "type": "int"
+    },
+    "keep-path": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "to": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock cloudflare redirects set instagram.tempo.run --to https://instagram.com/tempo.run --code 301"
+   ]
+  },
+  "cloudflare refresh": {
+   "args": [
+    1
+   ]
+  },
+  "cloudflare remove": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "force": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "cloudflare retry": {
+   "args": [
+    0
+   ]
+  },
+  "cloudflare set": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "account-id": {
+     "type": "string"
+    },
+    "shared": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "token-stdin": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "printf %s \"$NEW_TOKEN\" | dock cloudflare set home --token-stdin",
+    "dock cloudflare set edge --platform --shared"
+   ]
+  },
+  "cloudflare zones": {
+   "args": [
+    0
+   ]
+  },
+  "completion": {
+   "args": [
+    0
+   ]
+  },
+  "completion bash": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "no-descriptions": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "completion fish": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "no-descriptions": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "completion powershell": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "no-descriptions": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "completion zsh": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "no-descriptions": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "compose": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ]
+  },
+  "compose follow": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "auto-apply": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "branch": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "path": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "prune": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock compose follow acme/shop -p shop -e production",
+    "dock compose follow acme/shop --branch release --path deploy/compose.yaml --prune"
+   ]
+  },
+  "compose status": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "compose sync": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "compose unfollow": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "connect": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "confirm": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "port": {
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "show-url": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock connect db                  # then: psql -h 127.0.0.1 -p 5432 -U postgres app",
+    "dock connect db --show-url       # prints postgres://postgres:...@127.0.0.1:5432/app",
+    "dock connect cache --port 6380 -e production --confirm production"
+   ]
+  },
+  "context": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "context add": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "server": {
+     "type": "string"
+    },
+    "token": {
+     "type": "string"
+    },
+    "use": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "context current": {
+   "args": [
+    0
+   ]
+  },
+  "context list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "context remove": {
+   "aliases": [
+    "rm"
+   ],
+   "args": [
+    1
+   ]
+  },
+  "context use": {
+   "args": [
+    1
+   ]
+  },
+  "db": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "db apply": {
+   "aliases": [
+    "propose"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "confirm": {
+     "type": "string"
+    },
+    "dry-run": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "file": {
+     "short": "f",
+     "type": "string"
+    },
+    "message": {
+     "short": "m",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "propose": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock db apply -f changes.json --dry-run",
+    "dock db apply -f changes.json -m \"fix order 1041 total\" --confirm production"
+   ]
+  },
+  "db cancel": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "confirm": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "terminate": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "db changes": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "db changes commit": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "confirm": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db changes list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "status": {
+     "type": "string"
+    }
+   }
+  },
+  "db changes reject": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db changes show": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db health": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db history": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "before": {
+     "type": "int64"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "limit": {
+     "short": "n",
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db key": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "after": {
+     "type": "string"
+    },
+    "db": {
+     "type": "int"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "full": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "hex": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "limit": {
+     "short": "n",
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "reveal": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock db key user:1042",
+    "dock db key queue:emails --limit 500"
+   ]
+  },
+  "db keys": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "after": {
+     "type": "string"
+    },
+    "db": {
+     "type": "int"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "limit": {
+     "short": "n",
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "type": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock db keys 'user:*' --type hash",
+    "dock db keys --db 1 --after eyJ..."
+   ]
+  },
+  "db policy": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ]
+  },
+  "db queries": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "limit": {
+     "type": "int"
+    },
+    "order": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db queries enable": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db queries reset": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "db query": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "csv": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "db": {
+     "type": "int"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "file": {
+     "short": "f",
+     "type": "string"
+    },
+    "limit": {
+     "short": "n",
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "timeout": {
+     "type": "duration"
+    }
+   },
+   "examples": [
+    "dock db query \"select id, total from orders order by total desc limit 10\"",
+    "dock db query -f report.sql --csv \u003e report.csv"
+   ]
+  },
+  "db rows": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "after": {
+     "type": "string"
+    },
+    "count": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "filter": {
+     "short": "w",
+     "type": "stringArray"
+    },
+    "limit": {
+     "short": "n",
+     "type": "int"
+    },
+    "order": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "reveal": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "where": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock db rows orders --filter status=paid --filter total=gt:100 --order -created_at",
+    "dock db rows public.orders --after eyJ... --limit 500",
+    "dock db rows app.orders --where '{status: \"open\", total: {$gt: 100}}'"
+   ]
+  },
+  "db saved": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "db saved delete": {
+   "aliases": [
+    "rm"
+   ],
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db saved list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db saved run": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "csv": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "db": {
+     "type": "int"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "limit": {
+     "short": "n",
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "timeout": {
+     "type": "duration"
+    }
+   }
+  },
+  "db saved save": {
+   "args": [
+    1,
+    2
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "file": {
+     "short": "f",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db schema": {
+   "aliases": [
+    "describe"
+   ],
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db sensitive": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "db sensitive list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db sensitive set": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "flags": {
+    "clear": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "keys": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock db sensitive set users.password_hash users.email",
+    "dock db sensitive set --keys 'session:*' 'auth:*'",
+    "dock db sensitive set --clear"
+   ]
+  },
+  "db sessions": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "all": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db settings": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "database": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "url-variable": {
+     "type": "string"
+    }
+   }
+  },
+  "db setup": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "db status": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "db storage": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "indexes": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "keys": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "exclusive": [
+    [
+     "indexes",
+     "keys"
+    ]
+   ]
+  },
+  "db tables": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "deploy": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "image": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock deploy",
+    "dock deploy ./api -s api",
+    "dock deploy --image ghcr.io/acme/web:1.4 --detach"
+   ]
+  },
+  "diagnose": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "release": {
+     "short": "r",
+     "type": "int64"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "discard": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "shared": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock discard                 # everything staged in the environment",
+    "dock discard -s web          # web's own changes",
+    "dock discard LOG_LEVEL PORT  # two of the linked service's variables",
+    "dock discard API_URL --shared"
+   ]
+  },
+  "domain": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "domain add": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "cloudflare": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "redirect-to": {
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "timeout": {
+     "type": "duration"
+    }
+   },
+   "examples": [
+    "dock domain add shop.example.com -s web",
+    "dock domain add shop.tempo.run -s web --cloudflare",
+    "dock domain add '*.tempo.run' -s web"
+   ]
+  },
+  "domain check": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock domain check shop.example.com -s web"
+   ]
+  },
+  "domain generate": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "timeout": {
+     "type": "duration"
+    }
+   }
+  },
+  "domain list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "wide": {
+     "short": "w",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "domain remove": {
+   "aliases": [
+    "rm"
+   ],
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "email": {
+   "args": [
+    0
+   ]
+  },
+  "email log": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "limit": {
+     "type": "int"
+    }
+   }
+  },
+  "email off": {
+   "args": [
+    0
+   ]
+  },
+  "email set": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "from": {
+     "type": "string"
+    },
+    "from-name": {
+     "type": "string"
+    },
+    "host": {
+     "type": "string"
+    },
+    "password-stdin": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "port": {
+     "type": "int"
+    },
+    "reply-to": {
+     "type": "string"
+    },
+    "security": {
+     "type": "string"
+    },
+    "username": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "printf %s \"$SMTP_PASSWORD\" | dock email set --host smtp.postmarkapp.com --username \"$TOKEN\" --password-stdin --from dock@example.com",
+    "dock email set --host 127.0.0.1 --port 25 --from dock@example.com",
+    "dock email set --reply-to ops@example.com"
+   ]
+  },
+  "email test": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "to": {
+     "type": "string"
+    }
+   }
+  },
+  "env": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "env clone": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "copy-values": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "deploy": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "kind": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock environment clone staging staging-2",
+    "dock environment clone production staging --deploy"
+   ]
+  },
+  "env import": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "deploy": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "shared": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "env list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "reveal": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "env lock": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "people": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock environment lock production --reason \"live, customers use it\"",
+    "dock environment lock production --people"
+   ]
+  },
+  "env move": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "max-hold": {
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "status": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "to": {
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock env move staging --to homelab",
+    "dock env move production --to hetzner-2 --yes --detach",
+    "dock env move production --status"
+   ]
+  },
+  "env previews": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock env previews",
+    "dock service previews on -s web -e staging --copy PUBLIC_API_URL",
+    "dock env previews set staging --max 5 --sleep-after 1h",
+    "dock env previews refresh pr-12",
+    "dock env previews close pr-12"
+   ]
+  },
+  "env previews close": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock env previews close pr-12"
+   ]
+  },
+  "env previews refresh": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "type": "stringArray"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock env previews refresh pr-12",
+    "dock env previews refresh pr-12 --service db"
+   ]
+  },
+  "env previews set": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "copy": {
+     "type": "stringArray"
+    },
+    "max": {
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "sleep-after": {
+     "type": "minutes|off"
+    }
+   },
+   "examples": [
+    "dock env previews set staging --max 5",
+    "dock env previews set staging --sleep-after 1h --copy SENTRY_DSN"
+   ]
+  },
+  "env set": {
+   "args": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "flags": {
+    "deploy": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "shared": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "env sleep": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock env sleep pr-12"
+   ]
+  },
+  "env sleep-after": {
+   "args": [
+    1,
+    2
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock env sleep-after staging 2h",
+    "dock env sleep-after staging off"
+   ]
+  },
+  "env unlock": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "for": {
+     "type": "duration"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock environment unlock production --for 30m"
+   ]
+  },
+  "env unset": {
+   "args": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "flags": {
+    "deploy": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "shared": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "env wake": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock env wake pr-12"
+   ]
+  },
+  "environment": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "environment clone": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "copy-values": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "deploy": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "kind": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock environment clone staging staging-2",
+    "dock environment clone production staging --deploy"
+   ]
+  },
+  "environment create": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "kind": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "environment delete": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "confirm": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock environment delete staging -p shop --confirm staging"
+   ]
+  },
+  "environment list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "environment lock": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "people": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock environment lock production --reason \"live, customers use it\"",
+    "dock environment lock production --people"
+   ]
+  },
+  "environment move": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "max-hold": {
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "status": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "to": {
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock env move staging --to homelab",
+    "dock env move production --to hetzner-2 --yes --detach",
+    "dock env move production --status"
+   ]
+  },
+  "environment previews": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock env previews",
+    "dock service previews on -s web -e staging --copy PUBLIC_API_URL",
+    "dock env previews set staging --max 5 --sleep-after 1h",
+    "dock env previews refresh pr-12",
+    "dock env previews close pr-12"
+   ]
+  },
+  "environment previews close": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock env previews close pr-12"
+   ]
+  },
+  "environment previews refresh": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "type": "stringArray"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock env previews refresh pr-12",
+    "dock env previews refresh pr-12 --service db"
+   ]
+  },
+  "environment previews set": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "copy": {
+     "type": "stringArray"
+    },
+    "max": {
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "sleep-after": {
+     "type": "minutes|off"
+    }
+   },
+   "examples": [
+    "dock env previews set staging --max 5",
+    "dock env previews set staging --sleep-after 1h --copy SENTRY_DSN"
+   ]
+  },
+  "environment sleep": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock env sleep pr-12"
+   ]
+  },
+  "environment sleep-after": {
+   "args": [
+    1,
+    2
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock env sleep-after staging 2h",
+    "dock env sleep-after staging off"
+   ]
+  },
+  "environment unlock": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "for": {
+     "type": "duration"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock environment unlock production --for 30m"
+   ]
+  },
+  "environment wake": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock env wake pr-12"
+   ]
+  },
+  "errors": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "limit": {
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "state": {
+     "type": "string"
+    }
+   }
+  },
+  "errors resolve": {
+   "args": [
+    1
+   ]
+  },
+  "errors show": {
+   "args": [
+    1
+   ]
+  },
+  "exec": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "interactive": {
+     "short": "i",
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "tty": {
+     "short": "t",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock exec web",
+    "dock exec -s api -- ls -la /app",
+    "dock exec -it web -- bin/rails console",
+    "dock exec web -- sh -c 'du -sh /app/storage/*'"
+   ]
+  },
+  "export": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "format": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock export shop \u003e dock.project.toml   # same as dock project export",
+    "dock project export --format json"
+   ]
+  },
+  "features": {
+   "args": [
+    0
+   ]
+  },
+  "git": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "git connect": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "branch": {
+     "type": "string"
+    },
+    "dir": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "mode": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "remove-token": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "rotate-secret": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "status": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "token-stdin": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock git connect acme/shop --branch main",
+    "dock git connect acme/monorepo --branch main --dir apps/web",
+    "dock git connect acme/shop --mode webhook",
+    "printf %s \"$GITHUB_TOKEN\" | dock git connect acme/shop --mode webhook --token-stdin --status"
+   ]
+  },
+  "git deploy": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "ref": {
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "git disconnect": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "git status": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "github": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "github app": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "github app create": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "open": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "owner": {
+     "type": "string"
+    },
+    "platform": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "public": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock github app create --owner acme",
+    "dock github app create --platform",
+    "dock github app create --platform --owner acme --public"
+   ]
+  },
+  "github app remove": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock github app remove tempo-dock-acme"
+   ]
+  },
+  "github app secret": {
+   "args": [
+    0,
+    1
+   ],
+   "examples": [
+    "printf %s \"$CLIENT_SECRET\" | dock github app secret tempo-dock-example"
+   ]
+  },
+  "github assign": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "app": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock github assign 4242 default"
+   ]
+  },
+  "github branches": {
+   "args": [
+    1
+   ]
+  },
+  "github install": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "app": {
+     "type": "string"
+    },
+    "open": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock github install",
+    "dock github install --app tempo-dock-acme",
+    "dock github install default"
+   ]
+  },
+  "github installations": {
+   "args": [
+    0
+   ]
+  },
+  "github paths": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "all": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "branch": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock github paths acme/shop",
+    "dock service create web --repo acme/shop --dir apps/web"
+   ]
+  },
+  "github repos": {
+   "args": [
+    0
+   ]
+  },
+  "github status": {
+   "args": [
+    0
+   ]
+  },
+  "github unassign": {
+   "args": [
+    1
+   ]
+  },
+  "grant": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "for": {
+     "type": "string"
+    },
+    "kinds": {
+     "type": "stringSlice"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock grant ola@example.com data:full -p shop -e staging --for 4h"
+   ]
+  },
+  "grant list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "grant revoke": {
+   "args": [
+    1
+   ]
+  },
+  "group": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "group add": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "agent": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "group create": {
+   "args": [
+    1
+   ]
+  },
+  "group delete": {
+   "args": [
+    1
+   ]
+  },
+  "group grant": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "for": {
+     "type": "string"
+    },
+    "kinds": {
+     "type": "stringSlice"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock group grant Contractors deploy:edit -p shop -e staging",
+    "dock group grant Developers data:read --kinds other,previews",
+    "dock group grant Marketing analytics:edit"
+   ]
+  },
+  "group list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "group remove": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "agent": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "group rename": {
+   "args": [
+    2
+   ]
+  },
+  "group revoke": {
+   "args": [
+    1
+   ]
+  },
+  "group show": {
+   "args": [
+    1
+   ]
+  },
+  "help": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ]
+  },
+  "image-updates": {
+   "args": [
+    0,
+    1
+   ],
+   "validArgs": [
+    "auto",
+    "manual",
+    "check"
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "images": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "production": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "import": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ]
+  },
+  "import compose": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "apply": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "output": {
+     "short": "o",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "prune": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "stage": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock import compose                         # plan ./docker-compose.yml",
+    "dock import compose stack.yml -p shop -o dock.project.toml",
+    "dock import compose --apply",
+    "dock import compose -p shop --prune --stage  # update shop, review with dock changes"
+   ]
+  },
+  "incident": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "incident edit": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "component": {
+     "type": "stringArray"
+    },
+    "draft-message": {
+     "type": "string"
+    },
+    "message": {
+     "short": "m",
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    },
+    "update": {
+     "type": "int64"
+    }
+   },
+   "examples": [
+    "dock incident edit 4f2kqz7mna --title \"API errors in one region\"",
+    "dock incident edit 4f2kqz7mna --update 12 -m \"We found the cause: a slow index rebuild.\""
+   ]
+  },
+  "incident list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0,
+    1
+   ]
+  },
+  "incident open": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "component": {
+     "type": "stringArray"
+    },
+    "draft": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "message": {
+     "short": "m",
+     "type": "string"
+    },
+    "state": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock incident open acme \"API errors for some requests\" --component API:partial -m \"We are investigating.\"",
+    "dock incident open acme \"Slow sign-in\" --component Sign-in:degraded --draft"
+   ]
+  },
+  "incident publish": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "message": {
+     "short": "m",
+     "type": "string"
+    },
+    "state": {
+     "type": "string"
+    }
+   }
+  },
+  "incident remove": {
+   "aliases": [
+    "rm"
+   ],
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "incident resolve": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "message": {
+     "short": "m",
+     "type": "string"
+    }
+   }
+  },
+  "incident show": {
+   "args": [
+    1
+   ]
+  },
+  "incident update": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "component": {
+     "type": "stringArray"
+    },
+    "message": {
+     "short": "m",
+     "type": "string",
+     "required": true
+    },
+    "state": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock incident update 4f2kqz7mna --state identified -m \"A slow index rebuild; moving traffic off it.\"",
+    "dock incident update 4f2kqz7mna -m \"Still on it.\" --component API:major"
+   ]
+  },
+  "job": {
+   "aliases": [
+    "jobs"
+   ],
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "job disable": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "job enable": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "job history": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "job list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "job remove": {
+   "aliases": [
+    "rm"
+   ],
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "job run": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock job run nightly-cleanup -s web",
+    "dock job run digest -s api --detach"
+   ]
+  },
+  "job set": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "flags": {
+    "concurrency": {
+     "type": "int"
+    },
+    "disabled": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "overlap": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "schedule": {
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "timeout": {
+     "type": "duration"
+    },
+    "timezone": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock job set nightly-cleanup -s web --schedule \"0 3 * * *\" --timezone Europe/Oslo -- bin/rails cleanup",
+    "dock job set digest -s api --schedule @hourly --timeout 10m -- 'node digest.js \u0026\u0026 node notify.js'",
+    "dock job set sweep -s worker --schedule \"* * * * *\" --concurrency 3 -- bin/sweep"
+   ]
+  },
+  "link": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "login": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "name": {
+     "type": "string"
+    },
+    "no-browser": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "platform": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "token": {
+     "type": "string"
+    },
+    "token-stdin": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock login https://dock.example.com",
+    "dock login https://dock.example.com --no-browser",
+    "dock login --platform",
+    "dock admin bootstrap | dock login http://127.0.0.1:7070 --token-stdin"
+   ]
+  },
+  "logout": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "platform": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "logs": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "build": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "follow": {
+     "short": "f",
+     "type": "bool",
+     "bare": "true"
+    },
+    "grep": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "release": {
+     "short": "r",
+     "type": "int64"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "since": {
+     "type": "string"
+    },
+    "stderr": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "tail": {
+     "short": "n",
+     "type": "int"
+    }
+   }
+  },
+  "logs drain": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "logs drain add": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "header": {
+     "type": "stringArray"
+    },
+    "name": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "token": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock logs drain add http https://logs.example.com/ingest --header X-Api-Key=...",
+    "dock logs drain add syslog tls://logs.example.com:6514",
+    "dock logs drain add loki https://loki.example.com --token - \u003c token",
+    "printf %s \"$URL\" | dock logs drain add http - --name archive"
+   ]
+  },
+  "logs drain list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "logs drain remove": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "logs drain test": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "maintenance": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "maintenance cancel": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "message": {
+     "short": "m",
+     "type": "string"
+    }
+   }
+  },
+  "maintenance complete": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "message": {
+     "short": "m",
+     "type": "string"
+    }
+   }
+  },
+  "maintenance extend": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "by": {
+     "type": "duration"
+    },
+    "to": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock maintenance extend 4f2kqz7mna --by 30m"
+   ]
+  },
+  "maintenance schedule": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "component": {
+     "type": "stringArray"
+    },
+    "for": {
+     "type": "duration"
+    },
+    "from": {
+     "type": "string"
+    },
+    "message": {
+     "short": "m",
+     "type": "string"
+    },
+    "to": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock maintenance schedule acme \"Database upgrade\" --component Database --from 2026-11-13T02:00Z --for 30m -m \"Writes pause for up to 5 minutes.\"",
+    "dock maintenance schedule acme \"Network work\" --component API --component \"Web app\" --to 2026-11-13T04:00Z"
+   ]
+  },
+  "maintenance start": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "message": {
+     "short": "m",
+     "type": "string"
+    }
+   }
+  },
+  "mcp": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "name": {
+     "type": "string"
+    },
+    "show-token": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock mcp",
+    "dock mcp --json | jq .mcp_json",
+    "claude mcp add --transport http --scope project dock https://dock.example.com/api/v1/mcp --header 'Authorization: Bearer ${DOCK_TOKEN}'"
+   ]
+  },
+  "me": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "me email": {
+   "args": [
+    0,
+    2
+   ],
+   "examples": [
+    "dock me email",
+    "dock me email access-requests off"
+   ]
+  },
+  "me name": {
+   "args": [
+    1
+   ],
+   "examples": [
+    "dock me name \"Ada Lovelace\""
+   ]
+  },
+  "me password": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "password-stdin": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock me password",
+    "printf '%s\\n%s\\n' \"$OLD\" \"$NEW\" | dock me password --password-stdin"
+   ]
+  },
+  "me two-factor": {
+   "aliases": [
+    "2fa"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "metrics": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "1h",
+      "24h",
+      "7d",
+      "30d"
+     ]
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock metrics",
+    "dock metrics show http.server.request.duration --agg p99 --by http.route",
+    "dock metrics pin queue.depth --agg max --by queue"
+   ]
+  },
+  "metrics pin": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "agg": {
+     "type": "string"
+    },
+    "by": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "metrics show": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "agg": {
+     "type": "string"
+    },
+    "by": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "1h",
+      "24h",
+      "7d",
+      "30d"
+     ]
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "metrics unpin": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "agg": {
+     "type": "string"
+    },
+    "by": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "node": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "config": {
+     "type": "string",
+     "persistent": true
+    }
+   }
+  },
+  "node join": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "check": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "token-file": {
+     "type": "string"
+    }
+   }
+  },
+  "node set-control-plane": {
+   "args": [
+    1
+   ],
+   "examples": [
+    "sudo dock node set-control-plane 100.64.0.20:7443"
+   ]
+  },
+  "openapi": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "output": {
+     "short": "o",
+     "type": "string"
+    }
+   }
+  },
+  "org": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "org create": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "name": {
+     "type": "string"
+    }
+   }
+  },
+  "org delete": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "org env": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "org env list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "reveal": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "org env redeploy": {
+   "args": [
+    1
+   ]
+  },
+  "org env set": {
+   "args": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ]
+  },
+  "org env unset": {
+   "args": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ]
+  },
+  "org invite": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "role": {
+     "type": "string"
+    }
+   }
+  },
+  "org invites": {
+   "args": [
+    0
+   ]
+  },
+  "org invites revoke": {
+   "args": [
+    1
+   ]
+  },
+  "org join": {
+   "args": [
+    1
+   ]
+  },
+  "org leave": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ]
+  },
+  "org list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "org locks": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "lock-production": {
+     "type": "string"
+    },
+    "request-ttl": {
+     "type": "duration"
+    }
+   },
+   "examples": [
+    "dock org locks --lock-production on --request-ttl 48h"
+   ]
+  },
+  "org member": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "org member remove": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "org member role": {
+   "args": [
+    2
+   ]
+  },
+  "org members": {
+   "args": [
+    0
+   ]
+  },
+  "org rename": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "slug": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock org rename \"NordTempo\"",
+    "dock org rename --slug nordtempo",
+    "dock org rename \"NordTempo\" --slug nordtempo"
+   ]
+  },
+  "org sso": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ]
+  },
+  "org sso-only": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ]
+  },
+  "org two-factor": {
+   "aliases": [
+    "2fa"
+   ],
+   "args": [
+    0,
+    1
+   ],
+   "examples": [
+    "dock org two-factor",
+    "dock org two-factor on"
+   ]
+  },
+  "org use": {
+   "args": [
+    1
+   ]
+  },
+  "platform": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "platform access-diff": {
+   "args": [
+    0
+   ]
+  },
+  "platform access-model": {
+   "args": [
+    0,
+    1
+   ],
+   "validArgs": [
+    "shadow",
+    "enforce"
+   ],
+   "examples": [
+    "dock platform access-model",
+    "dock platform access-model enforce"
+   ]
+  },
+  "platform token": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "platform token create": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "expires": {
+     "type": "string"
+    },
+    "role": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock platform token create backup-check --role viewer --expires 90d"
+   ]
+  },
+  "platform token list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "platform token revoke": {
+   "args": [
+    1
+   ]
+  },
+  "platform token split": {
+   "args": [
+    1
+   ]
+  },
+  "project": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "project archive": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "project create": {
+   "args": [
+    1
+   ]
+  },
+  "project delete": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "confirm": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock project delete shop-old --confirm shop-old"
+   ]
+  },
+  "project export": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "format": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock export shop \u003e dock.project.toml   # same as dock project export",
+    "dock project export --format json"
+   ]
+  },
+  "project list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "all": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "project pin": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "kind": {
+     "type": "string"
+    },
+    "server": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock project pin shop --kind production --server vps-2"
+   ]
+  },
+  "project rename": {
+   "args": [
+    2
+   ]
+  },
+  "promote": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "stringSlice"
+    }
+   },
+   "examples": [
+    "dock promote staging production",
+    "dock promote staging production -s web -s worker"
+   ]
+  },
+  "queue": {
+   "args": [
+    0
+   ],
+   "examples": [
+    "dock queue",
+    "dock queue --json"
+   ]
+  },
+  "registry": {
+   "args": [
+    0
+   ]
+  },
+  "registry credentials": {
+   "args": [
+    0
+   ]
+  },
+  "registry login": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "password-stdin": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "username": {
+     "short": "u",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "printf %s \"$GHCR_TOKEN\" | dock registry login ghcr.io --username acme-bot --password-stdin",
+    "dock registry login registry.example.com:5000 --username deploy"
+   ]
+  },
+  "registry logout": {
+   "args": [
+    1
+   ]
+  },
+  "registry migrate": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "storage": {
+     "type": "string"
+    },
+    "to": {
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock storage add hetzner ...      # once",
+    "dock registry migrate --to s3 --storage hetzner",
+    "dock registry migrate --to local"
+   ]
+  },
+  "registry prune": {
+   "args": [
+    0
+   ]
+  },
+  "release": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "release cancel": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "release list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "limit": {
+     "short": "n",
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "release rollback": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "release show": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "log-lines": {
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "release wait": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "timeout": {
+     "type": "duration"
+    }
+   },
+   "examples": [
+    "dock deploy --detach \u0026\u0026 dock release wait",
+    "dock release wait 12 -p shop -e production -s web --timeout 10m"
+   ]
+  },
+  "releases": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "limit": {
+     "short": "n",
+     "type": "int"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "request": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "request list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "status": {
+     "type": "string"
+    }
+   }
+  },
+  "request show": {
+   "args": [
+    1
+   ]
+  },
+  "request wait": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "timeout": {
+     "type": "duration"
+    }
+   }
+  },
+  "restart": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "role": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "role create": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "description": {
+     "type": "string"
+    },
+    "include": {
+     "type": "stringSlice"
+    },
+    "permission": {
+     "type": "stringSlice"
+    }
+   },
+   "examples": [
+    "dock role create \"Release manager\" --include deploy:edit,variables:edit --permission errors.manage"
+   ]
+  },
+  "role delete": {
+   "args": [
+    1
+   ]
+  },
+  "role edit": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "description": {
+     "type": "string"
+    },
+    "include": {
+     "type": "stringSlice"
+    },
+    "name": {
+     "type": "string"
+    },
+    "permission": {
+     "type": "stringSlice"
+    }
+   },
+   "examples": [
+    "dock role edit \"Release manager\" --permission errors.manage,status_pages.post",
+    "dock role edit \"Release manager\" --name \"Releases\""
+   ]
+  },
+  "role list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "own": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "role show": {
+   "args": [
+    1
+   ]
+  },
+  "rollback": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "run": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "flags": {
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "interactive": {
+     "short": "i",
+     "type": "bool",
+     "bare": "true"
+    },
+    "no-snapshot": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "timeout": {
+     "type": "duration"
+    },
+    "tty": {
+     "short": "t",
+     "type": "bool",
+     "bare": "true"
+    },
+    "volumes": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock run web -- bin/rails db:seed",
+    "dock run -s api -- 'rake cache:clear \u0026\u0026 rake jobs:retry'",
+    "dock run -it web -- bin/rails console",
+    "dock run -i db-tools -- psql \u003c fix.sql",
+    "dock run web --timeout 2h --detach -- ./scripts/backfill"
+   ]
+  },
+  "runs": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "runs show": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock runs show 12 -s web"
+   ]
+  },
+  "sbom": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "format": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "release": {
+     "short": "r",
+     "type": "int64"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "scan": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "release": {
+     "short": "r",
+     "type": "int64"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "scanning": {
+   "args": [
+    0
+   ]
+  },
+  "scanning import": {
+   "args": [
+    1
+   ]
+  },
+  "scanning off": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "remove-database": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "scanning on": {
+   "args": [
+    0
+   ]
+  },
+  "security": {
+   "args": [
+    0
+   ]
+  },
+  "security operators-two-factor": {
+   "aliases": [
+    "operators-2fa"
+   ],
+   "args": [
+    1
+   ],
+   "examples": [
+    "dock security operators-two-factor on"
+   ]
+  },
+  "self-update": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "dry-run": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "latest": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "to": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock self-update",
+    "dock self-update --latest",
+    "dock self-update --to v0.54.1 --dry-run"
+   ]
+  },
+  "serve": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "config": {
+     "type": "string"
+    }
+   }
+  },
+  "server": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "server add": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "builder": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "cloudflare": {
+     "type": "string"
+    },
+    "non-production": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "production": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "tunnel": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock server add homelab --non-production --builder --tunnel",
+    "dock server add vps-2 --production"
+   ]
+  },
+  "server checks": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "now": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "server checks dismiss": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "reason": {
+     "type": "string",
+     "required": true
+    }
+   }
+  },
+  "server checks restore": {
+   "args": [
+    2
+   ]
+  },
+  "server disk": {
+   "args": [
+    1
+   ]
+  },
+  "server drain": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "cancel": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "dry-run": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "kind": {
+     "type": "string"
+    },
+    "max-hold": {
+     "type": "int"
+    },
+    "resume": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "skip": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "status": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "to": {
+     "type": "stringArray"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock server drain homelab --kind non-production",
+    "dock server drain hetzner-1 --to shop=hetzner-2 --yes",
+    "dock server drain hetzner-1 --status"
+   ]
+  },
+  "server list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "server prune": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "only": {
+     "type": "stringSlice"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock server prune prod-1",
+    "dock server prune prod-1 --only scanner",
+    "dock server prune prod-1 --only rollbacks,all-cache"
+   ]
+  },
+  "server remove": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "server rename": {
+   "args": [
+    2
+   ],
+   "examples": [
+    "dock server rename vps-2 hetzner-fsn"
+   ]
+  },
+  "server revoke": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "server rotate-key": {
+   "args": [
+    1
+   ]
+  },
+  "server show": {
+   "args": [
+    1
+   ]
+  },
+  "server tunnel": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "server tunnel adopt": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "cloudflare": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock server tunnel adopt homelab"
+   ]
+  },
+  "server tunnel create": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "cloudflare": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock server tunnel create homelab"
+   ]
+  },
+  "server update": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "base-domain": {
+     "type": "string"
+    },
+    "builder": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "builds": {
+     "type": "string"
+    },
+    "disable-placement": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "enable-placement": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "no-builder": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "no-non-production": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "no-production": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "no-tunnel": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "non-production": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "parallel-builds": {
+     "type": "int"
+    },
+    "production": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "scans": {
+     "type": "string"
+    },
+    "tunnel": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock server update homelab --non-production --no-production",
+    "dock server update homelab --builds all --base-domain example-apps.dev",
+    "dock server update homelab --scans all",
+    "dock server update homelab --parallel-builds 3",
+    "dock server update homelab --tunnel",
+    "dock server update vps-2 --disable-placement"
+   ]
+  },
+  "service": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "service archive": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "service create": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "branch": {
+     "type": "string"
+    },
+    "build-command": {
+     "type": "string"
+    },
+    "cpus": {
+     "type": "float64"
+    },
+    "dir": {
+     "type": "string"
+    },
+    "dockerfile": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "health-check-interval": {
+     "type": "duration|off"
+    },
+    "health-check-path": {
+     "type": "string"
+    },
+    "health-check-probe-timeout": {
+     "type": "duration"
+    },
+    "health-check-retries": {
+     "type": "int"
+    },
+    "health-check-start-period": {
+     "type": "duration"
+    },
+    "health-check-timeout": {
+     "type": "duration"
+    },
+    "image": {
+     "type": "string"
+    },
+    "memory": {
+     "type": "int"
+    },
+    "port": {
+     "type": "int"
+    },
+    "pre-deploy-command": {
+     "type": "string"
+    },
+    "pre-deploy-snapshot": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "pre-deploy-timeout": {
+     "type": "duration"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "repo": {
+     "type": "string"
+    },
+    "security-headers": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "start-command": {
+     "type": "string"
+    },
+    "template": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock service create api --image ghcr.io/acme/api:1.4",
+    "dock service create db --template postgres",
+    "dock service create cache --template redis",
+    "dock service create web --repo acme/shop --dir apps/web"
+   ]
+  },
+  "service list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "all": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   }
+  },
+  "service previews": {
+   "args": [
+    0,
+    1
+   ],
+   "validArgs": [
+    "on",
+    "off"
+   ],
+   "flags": {
+    "copy": {
+     "type": "stringArray"
+    },
+    "data": {
+     "type": "string",
+     "bare": "masked",
+     "values": [
+      "empty",
+      "snapshot",
+      "copy",
+      "masked"
+     ]
+    },
+    "data-forks": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "forks": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock service previews -s web",
+    "dock service previews on -s web --copy PUBLIC_API_URL",
+    "dock service previews -s db --data",
+    "dock service previews -s db --data=snapshot",
+    "dock service previews off -s web"
+   ]
+  },
+  "service show": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "service start": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "service stop": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "service switch-references": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "dry-run": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "to": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "examples": [
+    "dock service switch-references db --to db-restored --dry-run",
+    "dock service switch-references db --to db-restored",
+    "dock service switch-references db-restored --to db"
+   ]
+  },
+  "service update": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "build-command": {
+     "type": "string"
+    },
+    "cpus": {
+     "type": "float64"
+    },
+    "deploy": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "dockerfile": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "health-check-interval": {
+     "type": "duration|off"
+    },
+    "health-check-path": {
+     "type": "string"
+    },
+    "health-check-probe-timeout": {
+     "type": "duration"
+    },
+    "health-check-retries": {
+     "type": "int"
+    },
+    "health-check-start-period": {
+     "type": "duration"
+    },
+    "health-check-timeout": {
+     "type": "duration"
+    },
+    "image": {
+     "type": "string"
+    },
+    "memory": {
+     "type": "int"
+    },
+    "port": {
+     "type": "int"
+    },
+    "pre-deploy-command": {
+     "type": "string"
+    },
+    "pre-deploy-snapshot": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "pre-deploy-timeout": {
+     "type": "duration"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "security-headers": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "start-command": {
+     "type": "string"
+    }
+   }
+  },
+  "sso": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "sso add": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "client-id": {
+     "type": "string"
+    },
+    "client-secret-stdin": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "domain": {
+     "type": "string"
+    },
+    "issuer": {
+     "type": "string"
+    },
+    "kind": {
+     "type": "string"
+    },
+    "label": {
+     "type": "string"
+    },
+    "realm": {
+     "type": "string"
+    },
+    "tenant": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "printf %s \"$CLIENT_SECRET\" | dock sso add google --client-id 123.apps.googleusercontent.com --client-secret-stdin",
+    "printf %s \"$CLIENT_SECRET\" | dock sso add github --client-id Ov23li... --client-secret-stdin",
+    "printf %s \"$CLIENT_SECRET\" | dock sso add microsoft --tenant contoso.onmicrosoft.com --client-id 0f1e... --client-secret-stdin",
+    "printf %s \"$CLIENT_SECRET\" | dock sso add staff --kind keycloak --domain id.example.com --realm staff --label \"Example ID\" --client-id dock --client-secret-stdin",
+    "printf %s \"$CLIENT_SECRET\" | dock sso add corp --kind oidc --issuer https://id.example.com --label \"Example ID\" --client-id dock --client-secret-stdin"
+   ]
+  },
+  "sso invite-only": {
+   "args": [
+    0,
+    1
+   ],
+   "examples": [
+    "dock sso invite-only",
+    "dock sso invite-only off"
+   ]
+  },
+  "sso list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "sso password-sign-in": {
+   "args": [
+    0,
+    1
+   ],
+   "examples": [
+    "dock sso password-sign-in",
+    "dock sso password-sign-in off"
+   ]
+  },
+  "sso remove": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "sso set": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "client-id": {
+     "type": "string"
+    },
+    "client-secret-stdin": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "domain": {
+     "type": "string"
+    },
+    "issuer": {
+     "type": "string"
+    },
+    "label": {
+     "type": "string"
+    },
+    "realm": {
+     "type": "string"
+    },
+    "tenant": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock sso set corp --label \"Example ID\"",
+    "dock sso set staff --realm employees",
+    "printf %s \"$NEW_SECRET\" | dock sso set google --client-secret-stdin"
+   ]
+  },
+  "status": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "all": {
+     "short": "a",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "status-page": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "status-page component": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "status-page component add": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "check": {
+     "type": "int64Slice"
+    },
+    "description": {
+     "type": "string"
+    },
+    "group": {
+     "type": "string"
+    },
+    "manual": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "service": {
+     "type": "stringArray"
+    }
+   },
+   "examples": [
+    "dock status-page component add acme API --service shop/production/api --group Core",
+    "dock status-page component add acme \"Sign-in\" --check 12 --check 14"
+   ]
+  },
+  "status-page component move": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "to": {
+     "type": "int",
+     "required": true
+    }
+   }
+  },
+  "status-page component remove": {
+   "aliases": [
+    "rm"
+   ],
+   "args": [
+    2
+   ]
+  },
+  "status-page create": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "title": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock status-page create acme --title \"Acme\"",
+    "dock status-page component add acme API --service shop/production/api --group Core",
+    "dock status-page publish acme"
+   ]
+  },
+  "status-page hook": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "status-page hook add": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "discord": {
+     "type": "string"
+    },
+    "secret": {
+     "type": "string"
+    },
+    "slack": {
+     "type": "string"
+    },
+    "webhook": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock status-page hook add acme team --slack - \u003c slack-webhook-url",
+    "dock status-page hook add acme partners --webhook https://partner.example.com/dock-status"
+   ]
+  },
+  "status-page hook list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    1
+   ]
+  },
+  "status-page hook remove": {
+   "aliases": [
+    "rm"
+   ],
+   "args": [
+    2
+   ]
+  },
+  "status-page hook test": {
+   "args": [
+    2
+   ]
+  },
+  "status-page hostname": {
+   "args": [
+    1,
+    2
+   ],
+   "flags": {
+    "check": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "remove": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock status-page hostname acme status.acme.com",
+    "dock status-page hostname acme --check",
+    "dock status-page hostname acme --remove"
+   ]
+  },
+  "status-page list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "status-page publish": {
+   "args": [
+    1
+   ]
+  },
+  "status-page remove": {
+   "aliases": [
+    "rm"
+   ],
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "status-page rename": {
+   "args": [
+    2
+   ]
+  },
+  "status-page show": {
+   "args": [
+    1
+   ]
+  },
+  "status-page unpublish": {
+   "args": [
+    1
+   ]
+  },
+  "status-page update": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "drafts": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "show-uptime": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "title": {
+     "type": "string"
+    }
+   }
+  },
+  "storage": {
+   "args": [
+    0
+   ]
+  },
+  "storage add": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "access-key-id": {
+     "type": "string"
+    },
+    "bucket": {
+     "type": "string"
+    },
+    "endpoint": {
+     "type": "string"
+    },
+    "path-style": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "region": {
+     "type": "string"
+    },
+    "secret-access-key-stdin": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "printf %s \"$SECRET\" | dock storage add hetzner --endpoint https://fsn1.your-objectstorage.com --region fsn1 --bucket dock-images --access-key-id \"$KEY_ID\" --secret-access-key-stdin",
+    "printf %s \"$SECRET\" | dock storage add r2 --endpoint https://\u003caccount\u003e.r2.cloudflarestorage.com --region auto --bucket dock-images --access-key-id \"$KEY_ID\" --secret-access-key-stdin"
+   ]
+  },
+  "storage remove": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "storage rename": {
+   "args": [
+    2
+   ]
+  },
+  "storage set": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "access-key-id": {
+     "type": "string"
+    },
+    "bucket": {
+     "type": "string"
+    },
+    "endpoint": {
+     "type": "string"
+    },
+    "path-style": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "region": {
+     "type": "string"
+    },
+    "secret-access-key-stdin": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "printf %s \"$NEW_SECRET\" | dock storage set hetzner --access-key-id \"$NEW_KEY_ID\" --secret-access-key-stdin"
+   ]
+  },
+  "template": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ]
+  },
+  "template list": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "category": {
+     "type": "string"
+    }
+   }
+  },
+  "template remove": {
+   "args": [
+    1
+   ]
+  },
+  "template save": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "file": {
+     "type": "string"
+    },
+    "main": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "services": {
+     "type": "stringSlice"
+    },
+    "summary": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock template save shop-stack -p shop -e production --services api,worker,db",
+    "dock template show umami --toml \u003e stats.toml \u0026\u0026 dock template save --file stats.toml"
+   ]
+  },
+  "template show": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "toml": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "template use": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "domain": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "file": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "name": {
+     "type": "string"
+    },
+    "plan": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "set": {
+     "type": "stringArray"
+    }
+   },
+   "examples": [
+    "dock template use umami -e production",
+    "dock template use n8n --name automations --domain n8n.example.com",
+    "dock template use grafana --set GF_SECURITY_ADMIN_PASSWORD=\"$PASSWORD\""
+   ]
+  },
+  "token": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "token access": {
+   "args": [
+    1
+   ]
+  },
+  "token bypass": {
+   "args": [
+    2
+   ],
+   "validArgs": [
+    "on",
+    "off"
+   ],
+   "validArgsAt": 1
+  },
+  "token create": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "expires": {
+     "type": "string"
+    },
+    "operator": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "scope": {
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock token create ci --scope deploy --project shop --environment staging --expires 90d"
+   ]
+  },
+  "token grant": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "for": {
+     "type": "string"
+    },
+    "kinds": {
+     "type": "stringSlice"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock token grant ci deploy:operate -p shop -e production",
+    "dock token grant ci logs:view --for 4h"
+   ]
+  },
+  "token list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "mine": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "token revoke": {
+   "args": [
+    1
+   ]
+  },
+  "traces": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "errors": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "limit": {
+     "type": "int"
+    },
+    "method": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string",
+     "values": [
+      "1h",
+      "24h",
+      "7d"
+     ]
+    },
+    "release": {
+     "type": "int64"
+    },
+    "route": {
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "since-release": {
+     "type": "int64"
+    },
+    "slower-than": {
+     "type": "duration"
+    },
+    "slowest": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock traces --slowest --since-release 42",
+    "dock traces --errors --route /orders",
+    "dock traces show 4f2a9c1e0000000000000000000000ab"
+   ]
+  },
+  "traces show": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "at": {
+     "type": "string"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "tracing": {
+   "args": [
+    0
+   ]
+  },
+  "tracing off": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "tracing on": {
+   "args": [
+    0
+   ]
+  },
+  "tracing rotate-key": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "traffic": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "range": {
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "unlink": {
+   "args": [
+    0
+   ]
+  },
+  "update": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "refresh": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "update apply": {
+   "args": [
+    0,
+    1
+   ],
+   "flags": {
+    "detach": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock update apply",
+    "dock update apply v0.4.0 --detach"
+   ]
+  },
+  "uptime": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "uptime add": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "confirm": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "failures": {
+     "type": "int"
+    },
+    "interval": {
+     "type": "duration"
+    },
+    "outside": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "retry": {
+     "type": "duration"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "slow": {
+     "type": "duration"
+    },
+    "status": {
+     "type": "string"
+    },
+    "timeout": {
+     "type": "duration"
+    }
+   },
+   "examples": [
+    "dock uptime add https://shop.example.com/health -s web",
+    "dock uptime add https://shop.example.com/ --status 3xx --interval 5m",
+    "dock uptime add https://shop.example.com/ --failures 5 --slow 2s",
+    "dock uptime add https://api.stripe.com/healthcheck --outside"
+   ]
+  },
+  "uptime domains": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "uptime list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "outside": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock uptime list -s web",
+    "dock uptime list --outside"
+   ]
+  },
+  "uptime remove": {
+   "aliases": [
+    "rm"
+   ],
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "outside": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock uptime remove 3 -s web",
+    "dock uptime remove 7 --outside"
+   ]
+  },
+  "uptime update": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "confirm": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "failures": {
+     "type": "int"
+    },
+    "interval": {
+     "type": "duration"
+    },
+    "outside": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "retry": {
+     "type": "duration"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "slow": {
+     "type": "duration"
+    },
+    "status": {
+     "type": "string"
+    },
+    "timeout": {
+     "type": "duration"
+    }
+   },
+   "examples": [
+    "dock uptime update 3 --interval 5m",
+    "dock uptime update 3 --status 3xx -s web",
+    "dock uptime update 3 --failures 5 --retry 30s --slow 1500ms",
+    "dock uptime update 3 --confirm=false",
+    "dock uptime update 7 --outside --interval 5m"
+   ]
+  },
+  "user": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "user create": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "email": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "operator": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "password": {
+     "type": "string"
+    },
+    "role": {
+     "type": "string"
+    }
+   }
+  },
+  "user delete": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "user disable": {
+   "args": [
+    1
+   ]
+  },
+  "user enable": {
+   "args": [
+    1
+   ]
+  },
+  "user list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ]
+  },
+  "user platform-role": {
+   "args": [
+    2
+   ]
+  },
+  "user reset-password": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "password": {
+     "type": "string"
+    }
+   }
+  },
+  "version": {
+   "args": [
+    0
+   ]
+  },
+  "volume": {
+   "args": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "group": true
+  },
+  "volume add": {
+   "args": [
+    2
+   ],
+   "flags": {
+    "deploy": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "detach": {
+     "short": "d",
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "volume list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "volume snapshot": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "detach": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "note": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock volume snapshot -s postgres --note \"before the 2.0 migration\"",
+    "dock volume snapshot list -s postgres",
+    "dock volume snapshot restore 12 -s postgres"
+   ]
+  },
+  "volume snapshot delete": {
+   "aliases": [
+    "rm"
+   ],
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "volume snapshot list": {
+   "aliases": [
+    "ls"
+   ],
+   "args": [
+    0
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "volume snapshot restore": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "as": {
+     "type": "string"
+    },
+    "detach": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "in-place": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock volume snapshot restore 12 -s postgres --as postgres-old",
+    "dock volume snapshot restore 12 -s worker --in-place"
+   ]
+  },
+  "vulns": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "all": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "fixable": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "min": {
+     "type": "string"
+    },
+    "production": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "release": {
+     "short": "r",
+     "type": "int64"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   }
+  },
+  "vulns ignore": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "always": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "days": {
+     "type": "int"
+    },
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "in": {
+     "type": "string"
+    },
+    "package": {
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "reason": {
+     "type": "string",
+     "required": true
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    }
+   },
+   "examples": [
+    "dock vulns ignore CVE-2026-22451 --package sharp --reason \"we only resize images we generate\""
+   ]
+  },
+  "vulns ignores": {
+   "args": [
+    0
+   ]
+  },
+  "vulns unignore": {
+   "args": [
+    1
+   ]
+  },
+  "whoami": {
+   "args": [
+    0
+   ]
+  }
+ }
+}

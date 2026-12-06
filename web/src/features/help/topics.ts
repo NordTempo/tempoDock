@@ -335,7 +335,7 @@ export const topics: Record<TopicId, Topic> = {
       },
       {
         what: "Start its database with a masked copy of the base's",
-        cli: "dock service previews -s db --data masked",
+        cli: "dock service previews -s db --data=masked",
       },
       {
         what: "Copy a preview's databases from the base again",

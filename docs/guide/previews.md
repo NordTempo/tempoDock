@@ -72,7 +72,7 @@ Pull requests **from forks** never build a service unless it allows them
 ## Data in previews
 
 Each service of the base says what its volumes start with in a new
-preview (`dock service previews -s db --data MODE`, or Settings › Source,
+preview (`dock service previews -s db --data=MODE`, or Settings › Source,
 Previews, Data in previews):
 
 | Mode | The preview's database starts with |

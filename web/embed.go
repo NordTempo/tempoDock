@@ -4,6 +4,9 @@ package web
 // The API spec the UI's typed client is generated from (pnpm gen:api).
 //go:generate go run ../cmd/dock openapi -o openapi.json
 
+// The command tree the UI's tests parse printed dock commands with.
+//go:generate go run ../cmd/dock cli-spec -o cli.json
+
 import "embed"
 
 // Dist holds the Vite build output. It only contains .gitkeep until

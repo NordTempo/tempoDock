@@ -174,7 +174,7 @@ public address; Caddy routes only that path to a loopback listener.
 
 ## Servers
 
-```
+```text
  control plane server                      other servers
  dock serve                    ◀────────  dock node
   ├─ control plane                outbound   ├─ node runtime

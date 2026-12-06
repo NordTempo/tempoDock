@@ -15,11 +15,14 @@
 #
 # The API's contract sets both: its Go types and handlers, the OpenAPI
 # specs generated from them, the UI's clients generated from those, and
-# the recorder script the UI builds into internal/analytics. So do the UI
+# the recorder script the UI builds into internal/analytics, and the CLI's
+# spec (web/cli.json), which Go regenerates and the UI's tests read. So do the UI
 # files Go tests read (routes, the browser's pack, the help topics) and the
 # site's install scripts, which Go tests run. Docs
-# a binary embeds (the guide) set go; other markdown and
-# docs/ set nothing. changes_test.sh checks all of it: every file Go
+# a binary embeds (the guide) set go; the human docs set web, whose unit
+# tests parse the dock commands they print (web/src/ui/
+# printedCommands.unit.test.ts); the decisions, the roadmap and other
+# markdown set nothing. changes_test.sh checks all of it: every file Go
 # embeds or a test reads by relative path must set go. A check that scans
 # all of the UI's source belongs in the UI's unit tests (web/src/ui/
 # copy.unit.test.ts), not in Go, or every UI change would run Go. A change to .github/
@@ -70,15 +73,15 @@ while IFS= read -r f; do
 		;;
 	site/*) site=true ;;
 	internal/apitypes/* | internal/api/* | \
-		web/openapi.json | web/src/api/* | \
+		web/openapi.json | web/cli.json | web/src/api/* | \
 		internal/analytics/ingest/recorder/*)
 		go=true
 		web=true
 		;;
 	# Go tests read these: the reserved project names cover the routes
 	# (internal/core/reserved_test.go), the browser's pack matches the
-	# CLI's (internal/pack/browser_test.go), the help topics' commands run
-	# (internal/cli/help_topics_test.go, docs/guide/guide_test.go), the
+	# CLI's (internal/pack/browser_test.go), the help topics' guide links
+	# open (docs/guide/guide_test.go), the
 	# sign-in failures have words for every code (internal/api/sso_test.go),
 	# every audit action has words (internal/core/audit_words_test.go).
 	web/src/routes/* | web/src/features/deploy/pack.ts | web/src/features/help/topics.ts | web/src/features/sso/failures.ts | \
@@ -96,15 +99,21 @@ while IFS= read -r f; do
 	# from the guide too (site/src/content.config.ts).
 	docs/guide/*)
 		go=true
+		web=true
 		site=true
 		;;
 	web/dist/*) go=true ;;
 	# Generated from web/src; the web job's pnpm check fails when stale.
 	docs/feature-map.md) web=true ;;
 	# TestEveryTimerIsListed (scripts/ci/checks) checks its timer table.
-	docs/performance.md) go=true ;;
+	docs/performance.md)
+		go=true
+		web=true
+		;;
 	# e2e/slot's slot table (e2e/vm/slot's TestREADMEIsTheSlotTable).
 	e2e/README.md) go=true ;;
+	docs/decisions/* | docs/roadmap.md) ;;
+	docs/*.md | README.md | SECURITY.md | CONTRIBUTING.md | contrib/github-action/README.md) web=true ;;
 	docs/* | *.md) ;;
 	web/*) web=true ;;
 	*) go=true ;;

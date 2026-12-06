@@ -96,7 +96,7 @@ runtime metrics the app sends.`,
 		},
 	}
 	f.add(cmd, needService)
-	cmd.Flags().StringVar(&rng, "range", "24h", "1h, 24h, 7d or 30d")
+	enumVar(cmd.Flags(), &rng, "range", "24h", metricRanges, "1h, 24h, 7d or 30d")
 	cmd.AddCommand(newMetricShowCmd(g), newMetricPinCmd(g, true), newMetricPinCmd(g, false))
 	return cmd
 }
@@ -162,7 +162,7 @@ func newMetricShowCmd(g *globals) *cobra.Command {
 	f.add(cmd, needService)
 	cmd.Flags().StringVar(&spec.Agg, "agg", "", "sum, max, min or avg for levels; rate or sum for counters; p50, p95, p99, avg or rate for histograms (default: the metric's own)")
 	cmd.Flags().StringVar(&spec.By, "by", "", "an attribute that splits the metric into lines")
-	cmd.Flags().StringVar(&rng, "range", "24h", "1h, 24h, 7d or 30d")
+	enumVar(cmd.Flags(), &rng, "range", "24h", metricRanges, "1h, 24h, 7d or 30d")
 	return cmd
 }
 
@@ -347,3 +347,6 @@ func cutText(n int64) string {
 	}
 	return strconv.FormatInt(n, 10) + " points"
 }
+
+// metricRanges are the ranges an app metric is read over.
+var metricRanges = []string{"1h", "24h", "7d", "30d"}

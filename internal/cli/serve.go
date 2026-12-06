@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -42,7 +43,7 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return serve(cmd.Context(), cfg, configPath)
+			return serve(cmd.Context(), cfg, configPath, cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().StringVar(&configPath, "config", configPath, "path to the daemon config file")
@@ -65,8 +66,8 @@ func openState(ctx context.Context, cfg config.Config) (*store.Store, *secrets.B
 	return st, box, nil
 }
 
-func serve(ctx context.Context, cfg config.Config, configPath string) error {
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+func serve(ctx context.Context, cfg config.Config, configPath string, logTo io.Writer) error {
+	log := slog.New(slog.NewTextHandler(logTo, nil))
 	if msg := trustUpdateKeys(cfg, false); msg != "" {
 		log.Warn(msg)
 	}

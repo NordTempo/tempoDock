@@ -17,6 +17,7 @@ const upstream = "origin/main"
 // conflict in any other file stops it, generated or not.
 var generatedFiles = []string{
 	"web/openapi.json",
+	"web/cli.json",
 	"web/src/api/schema.d.ts",
 	"docs/feature-map.md",
 	"internal/analytics/ingest/recorder/r.js",

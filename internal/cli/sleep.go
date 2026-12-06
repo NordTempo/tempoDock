@@ -149,7 +149,7 @@ func parseSleepAfter(s string) (int, error) {
 type sleepFlag struct{ minutes *int }
 
 func (f sleepFlag) String() string { return "" }
-func (f sleepFlag) Type() string   { return "duration|off" }
+func (f sleepFlag) Type() string   { return "minutes|off" }
 func (f sleepFlag) Set(s string) error {
 	m, err := parseSleepAfter(s)
 	if err == nil {
