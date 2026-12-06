@@ -20,8 +20,15 @@ failed=0
 # budgeted WHAT BUDGET PATTERN FIX: fails unless git grep -P finds PATTERN
 # on exactly BUDGET lines; FIX says what to do instead.
 budgeted() {
-	local what=$1 budget=$2 pattern=$3 fix=$4 found count
-	found=$(git grep --untracked -nP "$pattern" -- '*.go' '*.ts' '*.tsx' ':!*.gen.ts' ':!*.d.ts' ':!third_party' || true)
+	local what=$1 budget=$2 pattern=$3 fix=$4 found count status=0
+	# git grep exits 1 for no match and above 1 for an error (a git
+	# without PCRE), which must not read as a count of 0.
+	found=$(git grep --untracked -nP "$pattern" -- '*.go' '*.ts' '*.tsx' ':!*.gen.ts' ':!*.d.ts' ':!third_party') || status=$?
+	if ((status > 1)); then
+		echo "::error::git grep -P failed (status $status) counting $what: it needs a git built with PCRE."
+		failed=1
+		return
+	fi
 	count=$(grep -c . <<<"$found" || true)
 	if ((count > budget)); then
 		echo "$found"
