@@ -61,12 +61,15 @@ type siteChecks struct {
 	byID   map[int64]apitypes.SiteCheck
 	guard  egressGuard
 	client *http.Client
+	// assets holds a token per replay asset fetch in flight
+	// (siteAssetsAtOnce, site_assets.go).
+	assets chan struct{}
 }
 
 // newSiteChecks makes the checks' state; allow is the private CIDRs the
 // operator lets apps reach.
 func newSiteChecks(allow []netip.Prefix) *siteChecks {
-	s := &siteChecks{scheme: "https", byID: map[int64]apitypes.SiteCheck{}}
+	s := &siteChecks{scheme: "https", byID: map[int64]apitypes.SiteCheck{}, assets: make(chan struct{}, siteAssetsAtOnce)}
 	s.guard.what, s.guard.private, s.guard.allow = "tracking checks", true, allow
 	s.client = &http.Client{
 		Timeout:       siteCheckTimeout,

@@ -74478,6 +74478,131 @@
         ]
       }
     },
+    "/api/v1/projects/{project}/sites/{site}/asset": {
+      "get": {
+        "description": "Fetches url, which must be on one of the site's hostnames, from this server (public addresses, or the private ranges apps may reach; no redirects, 5 seconds, up to 8 MB, 8 at once, waiting up to 10 seconds for a turn) and passes it on when it is an image or a font. Replays load a page's images and fonts through it. Not in the public demo. Scope: read, with permission to watch the site's replays.",
+        "operationId": "get-site-asset",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Project name",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "description": "Project name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected project identity for linked clients",
+            "in": "header",
+            "name": "Dock-Project-ID",
+            "schema": {
+              "description": "Expected project identity for linked clients",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Site name",
+            "in": "path",
+            "name": "site",
+            "required": true,
+            "schema": {
+              "description": "Site name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The image's or font's address, on one of the site's hostnames",
+            "explode": false,
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "description": "The image's or font's address, on one of the site's hostnames",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "the image or font"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "An image or font of a site's pages, for its replays",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
     "/api/v1/projects/{project}/sites/{site}/bots": {
       "get": {
         "description": "Each bot's requests at Dock's proxy to the site's service, by hour, including crawlers that never run the script, and the page loads left out of the site's visits as bots', by bot, network and reason, counted per day. Filters don't apply.",

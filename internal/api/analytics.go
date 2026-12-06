@@ -5,8 +5,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -105,6 +107,10 @@ func (p StatsParams) query() (core.StatsQuery, error) {
 }
 
 const sitesPath = projectPathT + "/sites"
+
+// assetWriteTimeout bounds sending one replay image or font (up to 8 MB):
+// a client that stops reading gives its fetch slot back by then.
+const assetWriteTimeout = 30 * time.Second
 
 // registerSites registers Dock Analytics' sites (ADR 0037).
 func registerSites(s *Server, a huma.API) {
@@ -425,6 +431,39 @@ func registerSites(s *Server, a huma.API) {
 			if zipped {
 				hctx.SetHeader("Content-Encoding", "gzip")
 			}
+			hctx.SetStatus(http.StatusOK)
+			_, _ = io.Copy(hctx.BodyWriter(), body)
+		}}, nil
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "get-site-asset", Method: http.MethodGet, Path: sitesPath + "/{site}/asset",
+		Summary: "An image or font of a site's pages, for its replays", Tags: tags,
+		Description: "Fetches url, which must be on one of the site's hostnames, from this server (public addresses, or the private ranges apps may reach; no redirects, 5 seconds, up to 8 MB, 8 at once, waiting up to 10 seconds for a turn) and passes it on when it is an image or a font. Replays load a page's images and fonts through it. Not in the public demo. Scope: read, with permission to watch the site's replays.",
+		Errors:      []int{http.StatusBadRequest, http.StatusNotFound},
+		Responses: map[string]*huma.Response{"200": {
+			Description: "the image or font",
+			Content:     map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}},
+		}},
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		SitePath
+		URL string `query:"url" required:"true" maxLength:"4096" doc:"The image's or font's address, on one of the site's hostnames"`
+	}) (*huma.StreamResponse, error) {
+		body, typ, err := s.core.SiteAsset(ctx, actor, in.Project, in.Site, in.URL)
+		if err != nil {
+			return nil, err
+		}
+		return &huma.StreamResponse{Body: func(hctx huma.Context) {
+			defer func() { _ = body.Close() }()
+			// A client that stops reading gives up the fetch's slot
+			// (core's siteAssetsAtOnce) after assetWriteTimeout.
+			_, w := humago.Unwrap(hctx)
+			rc := http.NewResponseController(w)
+			_ = rc.SetWriteDeadline(time.Now().Add(assetWriteTimeout))
+			defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
+			// The guard's no-store stays: the address names no account,
+			// so a cached copy could reach another account in the same
+			// browser.
+			hctx.SetHeader("Content-Type", typ)
 			hctx.SetStatus(http.StatusOK)
 			_, _ = io.Copy(hctx.BodyWriter(), body)
 		}}, nil

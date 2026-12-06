@@ -352,6 +352,12 @@ export const replayQuery = (project: string, site: string, replay: string) =>
 /** An rrweb event as the recorder sent it. */
 export type RecordedEvent = { type: number; timestamp: number; data: unknown };
 
+/** Where a replay loads a site's images and fonts, with the org (replayAssets). */
+export const siteAssetPath = (project: string, site: string) =>
+  withOrg(
+    `/api/v1/projects/${encodeURIComponent(project)}/sites/${encodeURIComponent(site)}/asset`,
+  );
+
 /**
  * A replay's recording: every page load's rrweb events, their times moved
  * to the server's clock (each page load's own skew), oldest first. The
