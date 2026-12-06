@@ -34,6 +34,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -360,12 +361,13 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	// One place per user that never moves, whatever XDG_CACHE_HOME says.
-	home, err := os.UserHomeDir()
+	// One place per user that never moves: the passwd entry's home, not
+	// $HOME or XDG_CACHE_HOME, which differ between shells.
+	u, err := user.Current()
 	if err != nil {
 		return err
 	}
-	h := host{tmp: "/tmp", locks: filepath.Join(home, ".cache", "dock-e2e-slots"), isUp: dockerHas}
+	h := host{tmp: "/tmp", locks: filepath.Join(u.HomeDir, ".cache", "dock-e2e-slots"), isUp: dockerHas}
 
 	switch cmd {
 	case "up":
