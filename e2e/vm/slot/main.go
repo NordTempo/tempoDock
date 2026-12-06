@@ -20,7 +20,7 @@
 // directory another user made is theirs: up passes it by. While up or down
 // runs it holds the slot's lock, so two of the user's commands never pick
 // the same slot or work on one at once; --force doesn't override that.
-// The lock is the user's own (/run/user/<uid>, out of the shared /tmp):
+// The lock is the user's own (~/.cache/dock-e2e-slots, out of the shared /tmp):
 // between users, the claim and the slot's directory decide, and --force
 // overrides them. NAME left out means the slot this checkout claims.
 //
@@ -360,17 +360,12 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	// One place per user, whatever XDG_CACHE_HOME says: systemd's runtime
-	// directory (0700, the user's), else the home's cache.
-	locks := fmt.Sprintf("/run/user/%d/dock-e2e-slots", os.Getuid())
-	if _, err := os.Stat(filepath.Dir(locks)); err != nil {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		locks = filepath.Join(home, ".cache", "dock-e2e-slots")
+	// One place per user that never moves, whatever XDG_CACHE_HOME says.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
 	}
-	h := host{tmp: "/tmp", locks: locks, isUp: dockerHas}
+	h := host{tmp: "/tmp", locks: filepath.Join(home, ".cache", "dock-e2e-slots"), isUp: dockerHas}
 
 	switch cmd {
 	case "up":
@@ -421,6 +416,9 @@ func run(args []string) error {
 			return err
 		} else if up {
 			return fmt.Errorf("slot %s's servers or network are still there: run e2e/slot down %s --force again", s.name, s.name)
+		}
+		if _, err := os.Lstat(h.claimFile(s.name)); err == nil {
+			return fmt.Errorf("slot %s's servers are gone but %s is still there: remove it", s.name, h.claimFile(s.name))
 		}
 		return nil
 	case "list":

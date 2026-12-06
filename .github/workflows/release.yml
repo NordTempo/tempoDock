@@ -168,23 +168,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A stable release older than the latest, made now or re-run,
+          # would move the tap, the demo's latest and the action back.
+          latest=""
+          if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+            latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2> /dev/null || true)"
+            if [[ -n "$latest" && "$latest" != "$GITHUB_REF_NAME" &&
+              "$(printf '%s\n%s\n' "${latest#v}" "${GITHUB_REF_NAME#v}" | sort -V | tail -n 1)" != "${GITHUB_REF_NAME#v}" ]]; then
+              echo "::error::$latest is newer than $GITHUB_REF_NAME: its steps would roll the tap, the demo and the action back"
+              exit 1
+            fi
+          fi
           # A re-run of a job that failed after this step finds the release
           # made: releases are immutable, so it stays as it is and the steps
           # after this one run again. Not for a draft (a failed upload, to
-          # delete first), nor for a release older than the latest, whose
-          # later steps would move the tap, the demo's latest and the
-          # action back.
+          # delete first).
           if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2> /dev/null)"; then
             if [[ "$draft" == true ]]; then
               echo "::error::$GITHUB_REF_NAME is a draft left by a failed upload: delete it (gh release delete $GITHUB_REF_NAME) and re-run"
               exit 1
-            fi
-            if [[ "$GITHUB_REF_NAME" != *-* ]]; then
-              latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
-              if [[ "$latest" != "$GITHUB_REF_NAME" ]]; then
-                echo "::error::$GITHUB_REF_NAME is published and $latest is newer: its later steps would roll the tap, the demo and the action back"
-                exit 1
-              fi
             fi
             # The steps after this one ship the published bytes, not this
             # attempt's build.
