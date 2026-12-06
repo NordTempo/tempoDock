@@ -31,6 +31,7 @@ docs/guide/agents.md go=true web=false site=true dev=false
 docs/guide/guide_test.go go=true web=false site=false dev=false
 docs/decisions/0001-one-binary.md go=false web=false site=false dev=false
 docs/feature-map.md go=false web=true site=false dev=false
+docs/performance.md go=true web=false site=false dev=false
 site/src/pages/index.astro go=false web=false site=true dev=false
 site/public/install.sh go=true web=false site=true dev=false
 Makefile go=true web=false site=false dev=true

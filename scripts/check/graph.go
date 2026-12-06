@@ -44,7 +44,9 @@ type graph struct {
 // loadGraph runs go list in dir (a module root under root) and returns its
 // packages. Paths in the result are relative to root.
 func loadGraph(root, dir string) (*graph, error) {
-	cmd := exec.Command("go", "list", "-e", "-json=ImportPath,Dir,Imports,TestImports,XTestImports,EmbedFiles,TestEmbedFiles,XTestEmbedFiles,TestGoFiles,XTestGoFiles,IgnoredGoFiles", "./...")
+	// -tags integration: integration tests import packages too, and a
+	// change to one must reach them (vet compiles them).
+	cmd := exec.Command("go", "list", "-e", "-tags", "integration", "-json=ImportPath,Dir,Imports,TestImports,XTestImports,EmbedFiles,TestEmbedFiles,XTestEmbedFiles,TestGoFiles,XTestGoFiles,IgnoredGoFiles", "./...")
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -171,6 +173,11 @@ func (g *graph) changedPackages(files []string) (dirs []string, all bool) {
 			}
 		}
 		testdata := strings.Index(f, "/testdata/")
+		if compiled(f) && !strings.HasSuffix(f, ".go") && testdata < 0 {
+			if _, ok := g.pkgs[path.Dir(f)]; ok {
+				set[path.Dir(f)] = true
+			}
+		}
 		if strings.HasSuffix(f, ".go") && testdata < 0 {
 			dir := path.Dir(f)
 			if _, ok := g.pkgs[dir]; ok {
@@ -193,6 +200,17 @@ func (g *graph) changedPackages(files []string) (dirs []string, all bool) {
 		}
 	}
 	return sortedKeys(set), false
+}
+
+// compiled reports whether go build compiles f into its directory's
+// package besides Go source: assembly, C, C++, Objective-C, Fortran,
+// SWIG and .syso objects.
+func compiled(f string) bool {
+	switch path.Ext(f) {
+	case ".s", ".S", ".sx", ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx", ".m", ".f", ".F", ".for", ".f90", ".swig", ".swigcxx", ".syso":
+		return true
+	}
+	return false
 }
 
 // inNestedModule reports whether dir lies in a module of its own

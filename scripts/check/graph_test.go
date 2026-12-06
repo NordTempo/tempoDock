@@ -49,6 +49,8 @@ func TestAffectedPackages(t *testing.T) {
 			[]string{"internal/core"}, []string{"internal/api", "internal/core"}},
 		{"a Go fixture in testdata", []string{"internal/core/testdata/fixture.go"},
 			[]string{"internal/core"}, []string{"internal/api", "internal/core"}},
+		{"assembly go build compiles into the package", []string{"internal/store/sum_amd64.s"},
+			[]string{"internal/store"}, []string{"internal/core", "internal/store"}},
 		{"nothing Go reads", []string{"web/src/app.tsx", "README.md", "Makefile"}, nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -139,5 +141,34 @@ func TestRewrittenSet(t *testing.T) {
 	got := slices.Sorted(maps.Keys(rewrittenSet(before, after)))
 	if want := []string{"graph.go", "lock.go", "main.go"}; !slices.Equal(got, want) {
 		t.Errorf("rewritten %v, want %v", got, want)
+	}
+}
+
+// TestGraphSeesIntegrationImports: a change to a test helper reaches the
+// integration tests that import it, which vet compiles (they need Docker
+// to run).
+func TestGraphSeesIntegrationImports(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := loadGraph(root, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := g.affected([]string{"internal/data/mysql/mysqltest"})
+	if !slices.Contains(got, "internal/data/mysql/wire") {
+		t.Errorf("affected %v, want internal/data/mysql/wire (its integration_test.go imports mysqltest)", got)
+	}
+}
+
+// TestTreeWideChecksRunOnAnyChange: scripts/ci/checks reads
+// docs/performance.md and web/src, so a change to either alone runs it.
+func TestTreeWideChecksRunOnAnyChange(t *testing.T) {
+	for _, f := range []string{"docs/performance.md", "web/src/features/help/topics.ts"} {
+		p := changePlan(change{files: []string{f}}, testGraph())
+		if !slices.Contains(p.testDirs, "scripts/ci/checks") {
+			t.Errorf("%s: tests %v, want scripts/ci/checks", f, p.testDirs)
+		}
 	}
 }

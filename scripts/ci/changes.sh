@@ -99,6 +99,8 @@ while IFS= read -r f; do
 	web/dist/*) go=true ;;
 	# Generated from web/src; the web job's pnpm check fails when stale.
 	docs/feature-map.md) web=true ;;
+	# TestEveryTimerIsListed (scripts/ci/checks) checks its timer table.
+	docs/performance.md) go=true ;;
 	docs/* | *.md) ;;
 	web/*) web=true ;;
 	*) go=true ;;

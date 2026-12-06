@@ -61,14 +61,23 @@ fail() {
 # Added, copied, modified or renamed files, with git's binary verdict:
 # numstat prints "-	-	path" for a binary file. Against the working tree,
 # which is HEAD in CI; locally (make check) that takes in uncommitted
-# changes, and untracked files get the same verdict from grep -I.
+# changes, and untracked files get the same verdict from grep -I (an
+# empty pattern matches blank lines, so only binary content fails it).
 list="${TMPDIR:-/tmp}/no-binaries.$$"
 git diff --numstat --diff-filter=ACMR --no-renames "$base" >"$list"
 git ls-files --others --exclude-standard | while IFS= read -r path; do
-	if [ -s "$path" ] && ! grep -Iq . "$path"; then added=-; else added=0; fi
+	if [ -s "$path" ] && ! grep -Iq '' "$path"; then added=-; else added=0; fi
 	printf '%s\t0\t%s\n' "$added" "$path"
 done >>"$list"
 while IFS="$(printf '\t')" read -r added _ path; do
+	# git quotes a name with a tab, newline, quote or backslash, so it
+	# can't be checked; such a name is a mistake anyway.
+	case "$path" in
+	'"'*)
+		fail "$path: a file name with a tab, newline, quote or backslash; rename it"
+		continue
+		;;
+	esac
 	[ -f "$path" ] || continue
 	magic=$(head -c 4 "$path" | od -An -tx1 | tr -d ' \n')
 	case "$magic" in

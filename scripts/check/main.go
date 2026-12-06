@@ -127,11 +127,13 @@ func run(o options) int {
 	if o.staticOnly {
 		c.static(p)
 	} else {
-		c.format(p)
-		if regenerated := c.generate(p, g); len(regenerated) > 0 && !o.full {
-			// What generate rewrote (sqlc's code for a query edit, say) is
-			// part of the change: lint and test it and what imports it.
-			ch.files = slices.Compact(slices.Sorted(slices.Values(append(ch.files, regenerated...))))
+		rewrote := c.format(p)
+		rewrote = append(rewrote, c.generate(p, g)...)
+		if len(rewrote) > 0 && !o.full {
+			// What format and generate rewrote (sqlc's code for a query
+			// edit, files a new Biome setting reformats) is part of the
+			// change: lint and test it and what imports it.
+			ch.files = slices.Compact(slices.Sorted(slices.Values(append(ch.files, rewrote...))))
 			if ch.goCode, ch.web, ch.site, err = classify(root, ch.files); err != nil {
 				fmt.Println("FAIL:", err)
 				return 1
@@ -191,8 +193,9 @@ func changePlan(ch change, g *graph) plan {
 	}
 	p.lintDirs = dirs
 	p.testDirs = g.affected(dirs)
-	if p.goCode && !slices.Contains(p.testDirs, "scripts/ci/checks") {
-		// The tree-wide checks (TestEvery*): any Go change can break one.
+	if !slices.Contains(p.testDirs, "scripts/ci/checks") {
+		// The tree-wide checks (TestEvery*) read Go, the UI's source and
+		// docs/performance.md: any change can break one.
 		p.testDirs = append(p.testDirs, "scripts/ci/checks")
 	}
 	if len(p.lintDirs) == 0 {
@@ -230,10 +233,11 @@ func pkgArgs(dirs []string) []string {
 }
 
 // format runs the formatters on what changed.
-func (c *checker) format(p plan) {
+func (c *checker) format(p plan) []string {
 	if len(p.goFiles) == 0 && !p.full && !p.web && !p.site {
-		return
+		return nil
 	}
+	var files []string
 	c.step("format", func(l *bytes.Buffer) (string, error) {
 		before := c.dirty()
 		if p.full || len(p.goFiles) > 0 {
@@ -252,8 +256,10 @@ func (c *checker) format(p plan) {
 				return "", err
 			}
 		}
-		return describeRewritten(slices.Sorted(maps.Keys(rewrittenSet(before, c.dirty())))), nil
+		files = slices.Sorted(maps.Keys(rewrittenSet(before, c.dirty())))
+		return describeRewritten(files), nil
 	})
+	return files
 }
 
 // generate regenerates what the change makes stale and returns the files
@@ -327,8 +333,10 @@ func (c *checker) static(p plan) {
 		})
 	}
 	if p.goCode && (p.testDirs == nil || len(p.testDirs) > 0) {
+		// With the integration tests, which go test leaves out (they need
+		// Docker): vet still compiles them against the change.
 		c.step("vet", func(l *bytes.Buffer) (string, error) {
-			return count(p.testDirs, "package"), c.cmd(l, ".", append([]string{"go", "vet"}, pkgArgs(p.testDirs)...)...)
+			return count(p.testDirs, "package"), c.cmd(l, ".", append([]string{"go", "vet", "-tags", "integration"}, pkgArgs(p.testDirs)...)...)
 		})
 	}
 	if p.full {
@@ -374,7 +382,7 @@ func (c *checker) static(p plan) {
 
 // test runs the tests the change can affect.
 func (c *checker) test(p plan) {
-	if p.goCode && (p.testDirs == nil || len(p.testDirs) > 0) {
+	if p.testDirs == nil || len(p.testDirs) > 0 {
 		c.step("test", func(l *bytes.Buffer) (string, error) {
 			return count(p.testDirs, "package"), c.cmd(l, ".", append([]string{"go", "test"}, pkgArgs(p.testDirs)...)...)
 		})

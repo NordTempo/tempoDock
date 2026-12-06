@@ -46,6 +46,18 @@ if "$script" HEAD >/dev/null 2>&1; then
 	failures=$((failures + 1))
 fi
 rm untracked.bin
+printf '\n\n' >blank.txt
+if ! "$script" HEAD >/dev/null 2>&1; then
+	echo "FAIL: an untracked blank text file: fail, want pass" >&2
+	failures=$((failures + 1))
+fi
+rm blank.txt
+printf 'x' >"$(printf 'tab\tname.bin')"
+if "$script" HEAD >/dev/null 2>&1; then
+	echo "FAIL: an untracked name with a tab: pass, want fail" >&2
+	failures=$((failures + 1))
+fi
+rm "$(printf 'tab\tname.bin')"
 
 [ "$failures" -eq 0 ] && echo "no-binaries_test: ok"
 exit "$failures"

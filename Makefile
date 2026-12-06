@@ -126,7 +126,8 @@ hooks:
 
 ## lint: make check's static part on everything: golangci-lint, go vet
 ## (for macOS too), the scripts/ci checks, analytics-deps and Dock's
-## Caddy (CI's lint job)
+## Caddy (CI's lint job). Not the analytics store's module, which needs a
+## C toolchain: make check lints it with its tests, CI's analytics job too
 lint:
 	@go run ./scripts/check -full -static-only
 
