@@ -17,8 +17,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// certCheckTimeout bounds the TLS handshake in CheckDomain. The first
-// handshake for a hostname triggers issuance, which can take several seconds.
 const certCheckTimeout = 30 * time.Second
 
 // CheckDomain reports whether hostname reaches this server and has a valid
@@ -89,7 +87,7 @@ func (p *Proxy) CheckDomain(ctx context.Context, hostname, zone string) (node.Do
 			hostname, strings.Join(dc.ResolvedIPs, ", "), strings.Join(p.opts.PublicIPs, ", "))
 		return p.checkProxied(ctx, hostname, dc)
 	case len(stray) > 0:
-		// Still DNSOK, but a CA may validate against the wrong address.
+
 		dc.Error = fmt.Sprintf("%s also points at %s, which is not this server; remove that record",
 			hostname, strings.Join(stray, ", "))
 	}
@@ -102,7 +100,7 @@ func (p *Proxy) CheckDomain(ctx context.Context, hostname, zone string) (node.Do
 			return dc, ctx.Err()
 		}
 		if errors.Is(err, errNoCertYet) {
-			// Not an error: Caddy issues it on the first HTTPS request.
+
 			return dc, nil
 		}
 		dc.Error = strings.TrimPrefix(dc.Error+"; "+err.Error(), "; ")
@@ -112,12 +110,6 @@ func (p *Proxy) CheckDomain(ctx context.Context, hostname, zone string) (node.Do
 	return dc, nil
 }
 
-// checkProxied is CheckDomain's second chance when hostname resolves to
-// addresses that aren't this server's, as it does for a record proxied by
-// Cloudflare or another CDN. It visits https://<hostname>/ and looks for
-// this server's marker header: a match means visitors reach this server
-// with a valid certificate, so DNSOK and CertificateOK are set together.
-// Otherwise dc keeps its DNS error, made clearer when Cloudflare answered.
 func (p *Proxy) checkProxied(ctx context.Context, hostname string, dc node.DomainCheck) (node.DomainCheck, error) {
 	if p.opts.ServerMarker == "" {
 		return dc, nil
@@ -136,8 +128,7 @@ func (p *Proxy) checkProxied(ctx context.Context, hostname string, dc node.Domai
 	ip := strings.Join(p.opts.PublicIPs, ", ")
 	switch {
 	case resp.Header.Get(MarkerHeader) == p.opts.ServerMarker && redirectsToItself(resp, hostname):
-		// The proxy talks plain HTTP to this server, which sends it back to
-		// HTTPS: visitors loop. Cloudflare does this in Flexible mode.
+
 		dc.DNSOK, dc.Error = true, fmt.Sprintf("%s reaches this server over plain HTTP, which redirects back to HTTPS in a loop; if it is proxied by Cloudflare, set the zone's SSL/TLS encryption mode to Full (strict)", hostname)
 	case resp.Header.Get(MarkerHeader) == p.opts.ServerMarker:
 		dc.DNSOK, dc.CertificateOK, dc.Error = true, true, ""
@@ -147,15 +138,11 @@ func (p *Proxy) checkProxied(ctx context.Context, hostname string, dc node.Domai
 	return dc, nil
 }
 
-// redirectsToItself reports whether resp, the answer to https://<hostname>/,
-// redirects to that same URL.
 func redirectsToItself(resp *http.Response, hostname string) bool {
 	loc, err := resp.Location()
 	return err == nil && loc.Scheme == "https" && loc.Host == hostname && (loc.Path == "/" || loc.Path == "")
 }
 
-// errNoCertYet means the handshake failed without a certificate to judge:
-// with DNS OK that means issuance is still pending.
 var errNoCertYet = errors.New("no certificate yet")
 
 // checkCertificate handshakes with the local Caddy as hostname. The
@@ -169,7 +156,7 @@ func (p *Proxy) checkCertificate(ctx context.Context, hostname string) error {
 	cfg := &tls.Config{ServerName: hostname, RootCAs: p.rootCAs}
 	if s := p.hosts.Load(); s != nil && s.uploaded[hostname] != nil {
 		want := s.uploaded[hostname]
-		cfg.InsecureSkipVerify = true // VerifyConnection checks instead
+		cfg.InsecureSkipVerify = true
 		cfg.VerifyConnection = func(cs tls.ConnectionState) error {
 			leaf := cs.PeerCertificates[0]
 			if !bytes.Equal(leaf.Raw, want) {

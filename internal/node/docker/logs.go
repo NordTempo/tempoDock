@@ -15,7 +15,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// logBuffer is how many parsed log lines may wait for the consumer.
 const logBuffer = 256
 
 // Logs streams a managed container's stdout and stderr as lines.
@@ -40,8 +39,6 @@ func (r *Runtime) Logs(ctx context.Context, id string, opts node.LogOptions) (<-
 		return nil, fmt.Errorf("logs for container %s: %w", id, err)
 	}
 
-	// Buffered so the reader keeps parsing while the consumer writes a
-	// batch to its client (core.ServiceLogs drains what is queued).
 	ch := make(chan node.LogLine, logBuffer)
 	go func() {
 		defer close(ch)
@@ -73,15 +70,11 @@ func (r *Runtime) Logs(ctx context.Context, id string, opts node.LogOptions) (<-
 // container all the time (ADR 0046).
 const maxLogLine = 64 << 10
 
-// lineWriter splits one demultiplexed stream into timestamped lines and
-// hands each to emit. Docker prefixes every line with an RFC 3339 timestamp
-// when timestamps are requested. It buffers at most maxLogLine bytes.
 type lineWriter struct {
 	stream string
 	emit   func(node.LogLine) error
 	buf    []byte
-	// skip drops input up to the next newline: the rest of a line already
-	// emitted cut at maxLogLine.
+
 	skip bool
 }
 
@@ -116,8 +109,6 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// truncateRunes drops a rune cut short at the end of b, left by cutting a
-// line at maxLogLine.
 func truncateRunes(b []byte) []byte {
 	if len(b) < maxLogLine {
 		return b
@@ -133,7 +124,6 @@ func truncateRunes(b []byte) []byte {
 	return b
 }
 
-// flush emits a trailing line that had no newline.
 func (w *lineWriter) flush() error {
 	if len(w.buf) == 0 {
 		return nil

@@ -10,16 +10,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 )
 
-// Dock's own cookies (the session, a pending sign-in, a single sign-on's
-// or GitHub install's browser binding) take the __Host- prefix over
-// HTTPS, so an app on a sibling hostname can't set one for Dock to read
-// before its own (httpkit.CookieName).
-//
-// The session also authenticates from its bare name over HTTPS, but only
-// for sessions signed in before the prefix (core.AuthenticateSession's
-// legacy), so nobody is signed out mid-session. Short-lived cookies
-// don't: a sign-in in flight during the upgrade starts again.
-
 // client is how a request arrived: over HTTPS (for the cookies' Secure
 // flag and prefix) and from which IP (for rate limits). Behind a reverse
 // proxy the IP is the proxy's.

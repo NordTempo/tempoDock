@@ -17,23 +17,18 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data"
 )
 
-// scramIterations is Postgres' default for SCRAM-SHA-256 verifiers.
 const scramIterations = 4096
 
-// existingRole is a Dock role found in pg_roles during setup.
 type existingRole struct {
-	// Privileged: superuser, createdb, createrole, replication or
-	// bypassrls; setup strips them.
 	Privileged bool
-	// MemberOf lists the roles it is a member of.
+
 	MemberOf []string
 }
 
-// roleSpec is what setup makes a Dock role.
 type roleSpec struct {
 	name     data.Role
 	verifier string
-	// settings are per-role defaults (ALTER ROLE ... SET).
+
 	settings [][2]string
 }
 
@@ -96,16 +91,13 @@ func (e *Engine) Setup(ctx context.Context, t data.Target, owner, reader, writer
 		return info, fmt.Errorf("set up roles as %s (needs a superuser or CREATEROLE owner): %w", owner.User, err)
 	}
 	if t.Monitor.User != "" {
-		// Best effort: insights create the monitor on first use when this
-		// fails, and say why if that fails too.
+
 		_ = ensureMonitor(ctx, pg, data.RoleMonitor, t.Monitor.Password, t.Database)
 	}
 	e.Forget(t.ServiceID)
 	return info, nil
 }
 
-// ownerConn logs in as the owner (setup only, never cached) and checks the
-// server version.
 func (e *Engine) ownerConn(ctx context.Context, t data.Target, owner data.Credentials) (*pgx.Conn, data.ServerInfo, error) {
 	if owner.User == "" || t.Dial == nil {
 		return nil, data.ServerInfo{}, fmt.Errorf("%w: no owner credentials", data.ErrLoginFailed)
@@ -186,13 +178,10 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 	return data.GrantsHash(schema.Tables), nil
 }
 
-// userSchemasSQL lists the schemas Dock's roles may use: all but the
-// system catalogs, information_schema and TOAST and temporary schemas.
 const userSchemasSQL = `SELECT nspname FROM pg_namespace
 WHERE nspname NOT IN ('pg_catalog', 'information_schema') AND nspname !~ '^pg_(toast|temp_)'
 ORDER BY 1`
 
-// userSchemas reads userSchemasSQL.
 func userSchemas(ctx context.Context, pg *pgx.Conn) ([]string, error) {
 	rows, err := pg.Query(ctx, userSchemasSQL)
 	if err != nil {
@@ -201,13 +190,6 @@ func userSchemas(ctx context.Context, pg *pgx.Conn) ([]string, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// grantsSQL renders dock_reader's and dock_writer's privileges on the
-// given schemas: USAGE on each, SELECT (reader) or SELECT and DML (writer)
-// on all their relations, SELECT (reader) or USAGE and SELECT (writer, for
-// nextval defaults) on their sequences. Default privileges give the same
-// on schemas, relations and sequences the owner creates later, so an app
-// migrating as the owner needs no sync. dock_reader_masked gets nothing
-// here (maskedGrantsSQL).
 func grantsSQL(schemas []string) []string {
 	r := pgx.Identifier{string(data.RoleReader)}.Sanitize()
 	w := pgx.Identifier{string(data.RoleWriter)}.Sanitize()
@@ -229,7 +211,6 @@ func grantsSQL(schemas []string) []string {
 		"ALTER DEFAULT PRIVILEGES GRANT USAGE, SELECT ON SEQUENCES TO "+w)
 }
 
-// membershipSQL revokes every role membership the existing roles hold.
 func membershipSQL(existing map[string]existingRole) []string {
 	var out []string
 	for _, name := range []data.Role{data.RoleReader, data.RoleWriter, data.RoleReaderMasked} {
@@ -240,18 +221,13 @@ func membershipSQL(existing map[string]existingRole) []string {
 	return out
 }
 
-// relRef names a relation: a table, view or materialized view.
 type relRef struct{ schema, name string }
 
-// viewDep is one thing a view or materialized view reads: a column of
-// another relation, or the whole of it (column "", a whole-row reference).
 type viewDep struct {
 	view, rel relRef
 	column    string
 }
 
-// viewDepsSQL lists what every view and materialized view reads, from the
-// dependencies of its rewrite rule: one row per column it uses.
 const viewDepsSQL = `SELECT DISTINCT vn.nspname, vc.relname, rn.nspname, rc.relname, coalesce(a.attname, '')
 FROM pg_rewrite r
 JOIN pg_class vc ON vc.oid = r.ev_class AND vc.relkind IN ('v', 'm')
@@ -262,7 +238,6 @@ JOIN pg_class rc ON rc.oid = d.refobjid
 JOIN pg_namespace rn ON rn.oid = rc.relnamespace
 LEFT JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid AND d.refobjsubid > 0`
 
-// viewDeps reads viewDepsSQL.
 func viewDeps(ctx context.Context, pg *pgx.Conn) ([]viewDep, error) {
 	rows, err := pg.Query(ctx, viewDepsSQL)
 	if err != nil {
@@ -275,11 +250,6 @@ func viewDeps(ctx context.Context, pg *pgx.Conn) ([]viewDep, error) {
 	})
 }
 
-// leakingViews are the views and materialized views that read a sensitive
-// column, directly or through another such view, or a whole row of a
-// relation with one. They run with their owner's privileges, so the
-// masked reader's column grants don't hold inside them: it gets nothing
-// on them.
 func leakingViews(deps []viewDep, marks map[colRef]bool) map[relRef]bool {
 	hasSensitive := map[relRef]bool{}
 	for m := range marks {
@@ -301,8 +271,6 @@ func leakingViews(deps []viewDep, marks map[colRef]bool) map[relRef]bool {
 	return leaks
 }
 
-// maskedGrantsSQL renders the masked reader's statements for tables with
-// their sensitive columns marked; leaks (leakingViews) get none.
 func maskedGrantsSQL(tables []apitypes.DataTable, leaks map[relRef]bool) []string {
 	role := pgx.Identifier{string(data.RoleReaderMasked)}.Sanitize()
 	var out []string
@@ -329,8 +297,6 @@ func maskedGrantsSQL(tables []apitypes.DataTable, leaks map[relRef]bool) []strin
 	return out
 }
 
-// roleSpecs describes the roles setup creates, with SCRAM verifiers of
-// the new passwords; the masked reader only when masked has a user.
 func roleSpecs(reader, writer, masked data.Credentials) ([]roleSpec, error) {
 	rv, err := scramVerifier(reader.Password)
 	if err != nil {
@@ -369,7 +335,6 @@ func roleSpecs(reader, writer, masked data.Credentials) ([]roleSpec, error) {
 	return specs, nil
 }
 
-// existingRoles reads which of the roles already exist.
 func existingRoles(ctx context.Context, pg *pgx.Conn) (map[string]existingRole, error) {
 	rows, err := pg.Query(ctx, `
 SELECT r.rolname,
@@ -395,10 +360,6 @@ GROUP BY 1, 2`, []string{string(data.RoleReader), string(data.RoleWriter), strin
 	return out, rows.Err()
 }
 
-// setupSQL renders the statements that bring the roles to spec, members
-// of no role (any membership is revoked). Role and
-// database names are quoted identifiers; verifiers are base64 and are
-// quoted literals.
 func setupSQL(specs []roleSpec, existing map[string]existingRole, database string) []string {
 	var out []string
 	db := pgx.Identifier{database}.Sanitize()
@@ -433,10 +394,6 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// scramVerifier hashes password into a SCRAM-SHA-256 verifier as Postgres
-// stores it (RFC 5802/7677), so CREATE/ALTER ROLE never carries the plain
-// password. Passwords must be printable ASCII (Dock generates them), which
-// SASLprep leaves unchanged.
 func scramVerifier(password string) (string, error) {
 	if password == "" {
 		return "", fmt.Errorf("%w: empty password", data.ErrInvalid)
@@ -453,7 +410,6 @@ func scramVerifier(password string) (string, error) {
 	return scramVerifierSalt(password, salt, scramIterations)
 }
 
-// scramVerifierSalt is scramVerifier with a given salt and iteration count.
 func scramVerifierSalt(password string, salt []byte, iterations int) (string, error) {
 	salted, err := pbkdf2.Key(sha256.New, password, salt, iterations, sha256.Size)
 	if err != nil {

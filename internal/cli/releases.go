@@ -15,7 +15,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/cli/output"
 )
 
-// newReleaseCmd is `dock release` and its subcommands.
 func newReleaseCmd(g *globals) *cobra.Command {
 	cmd := group(&cobra.Command{Use: "release", Short: "List, inspect, wait for, cancel and roll back releases"})
 	cmd.AddCommand(newReleaseListCmd(g, "list"), newReleaseShowCmd(g), newReleaseWaitCmd(g), newReleaseCancelCmd(g), newRollbackCmd(g))
@@ -83,8 +82,6 @@ is switching: roll back instead.`,
 	return cmd
 }
 
-// newReleaseListCmd is `dock release list`, and `dock releases` when use
-// is "releases".
 func newReleaseListCmd(g *globals, use string) *cobra.Command {
 	var f targetFlags
 	var limit int
@@ -122,8 +119,6 @@ func newReleaseListCmd(g *globals, use string) *cobra.Command {
 	return cmd
 }
 
-// describeSource is "upload", "rollback of 12" for copies, or "git
-// abc1234 fix checkout" for releases built from a push.
 func describeSource(r apitypes.Release) string {
 	switch {
 	case r.FromRelease != 0:
@@ -138,7 +133,6 @@ func describeSource(r apitypes.Release) string {
 	return string(r.Source)
 }
 
-// parseReleaseNumber parses a release number argument ("12" or "#12").
 func parseReleaseNumber(s string) (int64, error) {
 	n, err := strconv.ParseInt(strings.TrimPrefix(s, "#"), 10, 64)
 	if err != nil || n < 1 {
@@ -147,8 +141,6 @@ func parseReleaseNumber(s string) (int64, error) {
 	return n, nil
 }
 
-// newReleaseShowCmd is `dock release show N`: a release with its events
-// and, when it failed, the end of its build log and output.
 func newReleaseShowCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var logLines int
@@ -185,7 +177,6 @@ wrote (--log-lines, 0 for none); with --json they are its "logs" field.`,
 	return cmd
 }
 
-// printRelease prints a release for humans: its fields, events and logs.
 func printRelease(g *globals, v releaseView) error {
 	r := v.Release
 	finished := ""
@@ -266,8 +257,6 @@ func likelyCause(r apitypes.Release) string {
 	return fmt.Sprintf("%s (`dock diagnose -r %d`)", d.Summary, r.Number)
 }
 
-// newReleaseWaitCmd is `dock release wait [N]`: follow a release someone
-// else started (a --detach deploy, a git push) like `dock deploy` does.
 func newReleaseWaitCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var timeout time.Duration
@@ -300,7 +289,7 @@ Ctrl-C (or --timeout) stops following; the deploy continues on the server.`,
 				return err
 			}
 			ctx := cmd.Context()
-			// Watch before fetching, so no step between the two is missed.
+
 			w, err := g.watch(ctx, s, t)
 			if err != nil {
 				return err
@@ -339,7 +328,6 @@ Ctrl-C (or --timeout) stops following; the deploy continues on the server.`,
 	return cmd
 }
 
-// releaseToWait is release n of t, or its newest release when n is 0.
 func releaseToWait(ctx context.Context, s *session, t target, n int64) (apitypes.Release, error) {
 	if n != 0 {
 		return get[apitypes.Release](ctx, s, t.servicePath()+"/releases/"+itoa(n))
@@ -358,7 +346,6 @@ func releaseToWait(ctx context.Context, s *session, t target, n int64) (apitypes
 	return rels[0], nil
 }
 
-// newRollbackCmd is `dock rollback [N]` (also `dock release rollback`).
 func newRollbackCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var detach bool
@@ -399,8 +386,6 @@ newest release that served before the active one and runs something else
 	return cmd
 }
 
-// describeCopy names the image and config a rollback or restart copied:
-// "image app:1 (4be1c0ffee12), port 8080, 3 variables".
 func describeCopy(r apitypes.Release) string {
 	image := "image " + r.ImageRef
 	if r.ImageID != "" {
@@ -413,9 +398,6 @@ func describeCopy(r apitypes.Release) string {
 	return strings.Join(parts, ", ")
 }
 
-// previousRelease is the newest release that served traffic before the
-// active one and runs something else: restarts (and starts) and rollbacks
-// copy a release, so one that copies what is live would change nothing.
 func previousRelease(ctx context.Context, s *session, t target) (int64, error) {
 	rels, err := get[[]apitypes.Release](ctx, s, t.servicePath()+"/releases?limit=100")
 	if err != nil {
@@ -429,7 +411,7 @@ func previousRelease(ctx context.Context, s *session, t target) (int64, error) {
 			active = r.Number
 		}
 	}
-	// origin is the release whose image and config r runs.
+
 	origin := func(r apitypes.Release) int64 {
 		for range len(rels) {
 			from, ok := byNumber[r.FromRelease]
@@ -444,7 +426,7 @@ func previousRelease(ctx context.Context, s *session, t target) (int64, error) {
 	if a, ok := byNumber[active]; ok {
 		live = origin(a)
 	}
-	for _, r := range rels { // newest first
+	for _, r := range rels {
 		if r.Status == apitypes.ReleaseSuperseded && (active < 0 || r.Number < active) && origin(r) != live {
 			return r.Number, nil
 		}
@@ -456,7 +438,6 @@ func previousRelease(ctx context.Context, s *session, t target) (int64, error) {
 	}
 }
 
-// newRestartCmd is `dock restart`.
 func newRestartCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var detach bool
@@ -480,8 +461,6 @@ func newRestartCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// preDeployOf is a release's pre-deploy command, noting the snapshots
-// taken before it.
 func preDeployOf(c apitypes.ReleaseConfig) string {
 	if c.PreDeployCommand != "" && c.PreDeploySnapshot {
 		return c.PreDeployCommand + " (snapshots first)"

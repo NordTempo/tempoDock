@@ -14,11 +14,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/cli/output"
 )
 
-// `dock db health`, `queries`, `sessions` and `storage`: database
-// insights (the Data panel's Health tab), read live from the database's
-// own statistics. Each prints one view; --json prints the API's
-// DataInsights for it.
-
 // insightsOf reads the given views.
 func insightsOf(ctx context.Context, s *session, data string, q url.Values) (apitypes.DataInsights, error) {
 	return get[apitypes.DataInsights](ctx, s, data+"/insights?"+q.Encode())

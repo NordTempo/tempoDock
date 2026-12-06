@@ -16,17 +16,13 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core"
 )
 
-// githubAppNewPath is the page that posts the App's manifest to GitHub.
 const githubAppNewPath = Prefix + "/github/app/new"
 
-// installInput asks for an install link, which opens on the Dock origin
-// the caller reached.
 type installInput struct {
 	Body   apitypes.GitHubInstallRequest
 	origin string
 }
 
-// githubAppInput addresses a GitHub App by its slug.
 type githubAppInput struct {
 	Slug string `path:"slug" maxLength:"100"`
 }
@@ -150,23 +146,14 @@ func registerGitHub(s *Server, a huma.API, mux *http.ServeMux) {
 	githubPages(s.core, s.opts.Logger, mux)
 }
 
-// githubPageCSP lets the manifest page post its form to GitHub and the
-// confirm page to Dock, and nothing else: no scripts, no loads.
 const githubPageCSP = "default-src 'none'; style-src 'unsafe-inline'; form-action https://github.com 'self'; frame-ancestors 'none'; base-uri 'none'"
 
-// githubCookie binds a GitHub App install in flight to the browser of the
-// person who opened its link (core.BindGitHubInstall). SameSite=Lax:
-// GitHub sends the browser back with a cross-site top-level GET.
 const githubCookie = "dock_github"
 
-// githubCookie sets (value) or clears ("") the install binding cookie,
-// sent only to the GitHub pages over plain HTTP.
 func (c client) githubCookie(value string) http.Cookie {
 	return c.cookie(githubCookie, value, Prefix+"/github", time.Now().Add(core.GitHubFlowTTL), http.SameSiteLaxMode)
 }
 
-// githubPage is the HTML of the pages GitHub's flow passes through: a
-// title, a message, and either the manifest form or a link onward.
 var githubPage = template.Must(template.New("github").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · Tempo Dock</title>
@@ -178,8 +165,6 @@ button{background:#fff;color:#000;border:0;padding:4px 12px;font:inherit;cursor:
 {{if .Link}}<p><a href="{{.Link}}">{{.LinkText}}</a></p>{{end}}
 </main></body></html>`))
 
-// githubPageData fills githubPage: a form posts Fields to Action with a
-// Button.
 type githubPageData struct {
 	Title, Message string
 	Action, Button string
@@ -187,18 +172,6 @@ type githubPageData struct {
 	Link, LinkText string
 }
 
-// githubPages serves the plain pages of the GitHub App's flows. Each
-// carries a single-use state Dock issued. The manifest's state is its
-// authority; an install's start page needs the session of the person
-// who asked for the link and binds the browser with githubCookie, which
-// every later step checks (core.BindGitHubInstall).
-//
-//	GET  /api/v1/github/app/new?state=          posts the manifest to GitHub
-//	GET  /api/v1/github/app/callback?code&state  GitHub's redirect: store the App
-//	GET  /api/v1/github/install/start?state=     binds the browser, on to GitHub's install page
-//	GET  /api/v1/github/install/callback?…       GitHub's redirect after install
-//	GET  /api/v1/github/user/callback?code&state GitHub's redirect after authorizing: check, ask to confirm
-//	POST /api/v1/github/install/confirm          the confirm form: assign
 func githubPages(c *core.Core, log *slog.Logger, mux *http.ServeMux) {
 	render := func(w http.ResponseWriter, status int, d githubPageData) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -250,8 +223,7 @@ func githubPages(c *core.Core, log *slog.Logger, mux *http.ServeMux) {
 			Link:    "/console/github", LinkText: "Back to Dock",
 		})
 	})
-	// step answers an install step: on to GitHub, the confirm page, or
-	// what happened.
+
 	step := func(w http.ResponseWriter, r *http.Request, st core.GitHubInstallStep) {
 		switch {
 		case st.Redirect != "":
@@ -295,8 +267,7 @@ func githubPages(c *core.Core, log *slog.Logger, mux *http.ServeMux) {
 		q := r.URL.Query()
 		id, _ := strconv.ParseInt(q.Get("installation_id"), 10, 64)
 		if q.Get("state") == "" {
-			// GitHub also comes here after repositories were changed on
-			// its own pages, with no state of Dock's.
+
 			render(w, http.StatusOK, githubPageData{
 				Title:   "GitHub App saved",
 				Message: "GitHub saved the installation. An organization's own App's installation on its owner account is the organization's once GitHub tells Dock. A platform App's new installation is assigned by an operator: dock github assign " + strconv.FormatInt(id, 10) + " <org>.",
@@ -335,8 +306,6 @@ func githubPages(c *core.Core, log *slog.Logger, mux *http.ServeMux) {
 	})
 }
 
-// requestOrigin is the scheme and host the browser used to reach Dock:
-// https when Caddy forwarded it (Dock's public address), else plain.
 func requestOrigin(r *http.Request) string {
 	return requestClient(r).origin(r.Host)
 }

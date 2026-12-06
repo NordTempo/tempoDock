@@ -49,7 +49,7 @@ type IO struct {
 	// OutColor and ErrColor enable ANSI colors on Out and Err.
 	OutColor, ErrColor bool
 
-	in *bufio.Reader // In, buffered once so prompts never lose read-ahead
+	in *bufio.Reader
 }
 
 // Std returns IO on the process's standard streams with terminal detection.
@@ -171,7 +171,7 @@ var cellSpace = strings.NewReplacer("\t", " ", "\n", " ")
 // trailing empty cells are dropped.
 func (t *Table) Row(cells ...string) {
 	for len(cells) > 1 && cells[len(cells)-1] == "" {
-		cells = cells[:len(cells)-1] // no trailing padding
+		cells = cells[:len(cells)-1]
 	}
 	var b strings.Builder
 	for i, c := range cells {
@@ -180,7 +180,7 @@ func (t *Table) Row(cells ...string) {
 		}
 		b.WriteString(cellSpace.Replace(c))
 	}
-	line(t.tw, b.String()) // tabwriter buffers; errors surface in Flush
+	line(t.tw, b.String())
 }
 
 // Flush writes the table out.
@@ -323,8 +323,6 @@ func MissingFlag(flag string) *Error {
 	}
 }
 
-// line writes s and a newline. Terminal output errors are not actionable,
-// so they are dropped.
 func line(w io.Writer, s string) { _, _ = io.WriteString(w, s+"\n") }
 
 const (

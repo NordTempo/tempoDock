@@ -78,7 +78,6 @@ With --json, the page as the API returns it, including next.`,
 	return cmd
 }
 
-// newDBKeyCmd prints one key and a page of its value.
 func newDBKeyCmd(g *globals) *cobra.Command {
 	var after string
 	var db, limit int
@@ -162,7 +161,6 @@ each reveal is audited.`,
 	return cmd
 }
 
-// ttlText is a key's TTL in words: "none", "28s", "23h".
 func ttlText(ms int64) string {
 	if ms < 0 {
 		return "none"

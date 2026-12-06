@@ -17,7 +17,6 @@ import (
 // tokens' zones through them. The org's own by default; --platform for
 // the platform's (ADR 0062).
 
-// cloudflareScopes is what a token needs, for help texts.
 const cloudflareScopes = `Create an API token in the Cloudflare dashboard (My Profile › API Tokens, or
 the account's API Tokens for one owned by the account) with:
   Account › Cloudflare Tunnel › Edit
@@ -28,8 +27,6 @@ Dock only edits records it made (comment dock:<install ID>), never
 overwrites one it didn't, and never points DNS at an IP: domains go
 through tunnels.`
 
-// newCloudflareCmd is `dock cloudflare`: the list, and add, set, refresh,
-// remove, records, retry and redirects.
 func newCloudflareCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cloudflare",
@@ -87,7 +84,6 @@ adds one for the platform.
 	return cmd
 }
 
-// platformFlag is " --platform" for hints when the command ran with it.
 func platformFlag(on bool) string {
 	if on {
 		return " --platform"
@@ -95,7 +91,6 @@ func platformFlag(on bool) string {
 	return ""
 }
 
-// readToken reads an API token piped to stdin.
 func readToken(g *globals, cmdline string) (string, error) {
 	b, err := io.ReadAll(io.LimitReader(g.io.In, maxSecretInput))
 	if err != nil {
@@ -108,7 +103,6 @@ func readToken(g *globals, cmdline string) (string, error) {
 	return token, nil
 }
 
-// printCloudflare reports a saved connection.
 func printCloudflare(g *globals, cmd *cobra.Command, cf apitypes.Cloudflare, verb string) error {
 	platform, _ := cmd.Flags().GetBool("platform")
 	return g.io.Print(cf, func() error {
@@ -136,7 +130,6 @@ func printCloudflare(g *globals, cmd *cobra.Command, cf apitypes.Cloudflare, ver
 	})
 }
 
-// newCloudflareAddCmd is `dock cloudflare add`.
 func newCloudflareAddCmd(g *globals) *cobra.Command {
 	var req apitypes.CreateCloudflareRequest
 	var tokenStdin bool
@@ -183,7 +176,6 @@ use the connection's zones.
 	return cmd
 }
 
-// newCloudflareSetCmd is `dock cloudflare set`.
 func newCloudflareSetCmd(g *globals) *cobra.Command {
 	var accountID string
 	var tokenStdin, shared bool
@@ -239,7 +231,6 @@ keep working.`,
 	return cmd
 }
 
-// newCloudflareRefreshCmd is `dock cloudflare refresh`.
 func newCloudflareRefreshCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "refresh <name>",
@@ -263,7 +254,6 @@ as with ` + "`dock cloudflare set`" + `.`,
 	}
 }
 
-// newCloudflareRemoveCmd is `dock cloudflare remove`.
 func newCloudflareRemoveCmd(g *globals) *cobra.Command {
 	var yes, force bool
 	cmd := &cobra.Command{
@@ -308,7 +298,6 @@ Cloudflare first.`,
 	return cmd
 }
 
-// newCloudflareZonesCmd is `dock cloudflare zones`.
 func newCloudflareZonesCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "zones",
@@ -345,7 +334,6 @@ and Dock routes it through the server's tunnel.`,
 	}
 }
 
-// newCloudflareRecordsCmd is `dock cloudflare records`.
 func newCloudflareRecordsCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "records",
@@ -376,7 +364,6 @@ func newCloudflareRecordsCmd(g *globals) *cobra.Command {
 	}
 }
 
-// newCloudflareRetryCmd is `dock cloudflare retry`.
 func newCloudflareRetryCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "retry",

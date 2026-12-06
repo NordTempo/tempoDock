@@ -19,25 +19,19 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data/redis/resp"
 )
 
-// Bounds of a key page: at most scanCalls SCAN steps of scanCount each,
-// or scanBudget of wall time, whichever ends first.
 const (
 	scanCalls  = 10
 	scanCount  = 200
 	scanBudget = 50 * time.Millisecond
-	// cellBytes is how much of a value a page keeps (the cell cap); full
-	// reads keep fullBytes.
+
 	cellBytes = apitypes.DataCellMaxBytes
 	fullBytes = 1 << 20
-	// memorySamples is MEMORY USAGE's SAMPLES: an estimate for big
-	// collections at a bounded cost (0 would walk the whole value).
+
 	memorySamples = "5"
 )
 
-// keyTypes are the types SCAN TYPE and the browser know.
 var keyTypes = map[string]bool{"string": true, "hash": true, "list": true, "set": true, "zset": true, "stream": true}
 
-// lengthCmd is the O(1) command that sizes a key of a type.
 var lengthCmd = map[string]string{"string": "STRLEN", "hash": "HLEN", "list": "LLEN", "set": "SCARD", "zset": "ZCARD", "stream": "XLEN"}
 
 // Keyspace reads INFO keyspace as the reader: each logical database with
@@ -62,7 +56,6 @@ func (e *Engine) Keyspace(ctx context.Context, t data.Target, _ data.Call) (apit
 	return out, nil
 }
 
-// parseKeyspace reads INFO keyspace lines: "db0:keys=12,expires=3,...".
 func parseKeyspace(info string) []apitypes.DataKeyspaceDB {
 	var out []apitypes.DataKeyspaceDB
 	for line := range strings.SplitSeq(info, "\n") {
@@ -86,9 +79,6 @@ func parseKeyspace(info string) []apitypes.DataKeyspaceDB {
 	return out
 }
 
-// accessError maps a reply error of a structured read: NOPERM (a user
-// whose rules are out of date) is ErrNoPrivilege, anything else
-// ErrInvalid with the server's words.
 func accessError(err error) error {
 	if se, ok := errors.AsType[*resp.ServerError](err); ok && se.Code() == "NOPERM" {
 		return fmt.Errorf("%w: %s", data.ErrNoPrivilege, se.Msg)
@@ -96,9 +86,6 @@ func accessError(err error) error {
 	return fmt.Errorf("%w: %w", data.ErrInvalid, err)
 }
 
-// keyCursor is a decoded Next: a check of the request it belongs to and
-// the server's position (a SCAN cursor, a list index, a stream ID). The
-// panel seals cursors before they leave the daemon.
 type keyCursor struct {
 	C string `json:"c"`
 	P string `json:"p"`
@@ -106,7 +93,6 @@ type keyCursor struct {
 
 var errBadCursor = fmt.Errorf("%w: the cursor doesn't belong to this database, key or filter; start from the first page", data.ErrInvalid)
 
-// check fingerprints what a cursor is valid for.
 func check(parts ...string) string {
 	h := fnv.New64a()
 	for _, p := range parts {
@@ -130,8 +116,6 @@ func decodeCursor(s, want string) (string, error) {
 	return c.P, nil
 }
 
-// keyName is a key as the API shows it: hex with hex set when it isn't
-// UTF-8.
 func keyName(k string) (string, bool) {
 	if utf8.ValidString(k) {
 		return k, false
@@ -139,7 +123,6 @@ func keyName(k string) (string, bool) {
 	return hex.EncodeToString([]byte(k)), true
 }
 
-// rawKey is the key a request names.
 func rawKey(key string, isHex bool) (string, error) {
 	if !isHex {
 		return key, nil
@@ -263,7 +246,7 @@ func (e *Engine) ScanKeys(ctx context.Context, t data.Target, c data.Call, req a
 				at++
 			}
 			if info.TTLMs < 0 {
-				info.TTLMs = -1 // no expiry, or the key vanished since
+				info.TTLMs = -1
 			}
 			info.Key, info.Hex = keyName(k)
 			if pattern, ok := data.KeySensitive(c.SensitiveKeys, k); ok && c.Masked {
@@ -330,7 +313,7 @@ func (e *Engine) Key(ctx context.Context, t data.Target, c data.Call, req apityp
 		if err != nil {
 			return out, err
 		}
-		// PTTL is -1 without an expiry, -2 when the key just went.
+
 		out.TTLMs, out.Bytes, out.Encoding = max(replies[0].Int, -1), replies[1].Int, replies[2].Str
 		if len(replies) > 3 {
 			out.Length = replies[3].Int
@@ -352,13 +335,10 @@ func (e *Engine) Key(ctx context.Context, t data.Target, c data.Call, req apityp
 	})
 }
 
-// col is a result column named n of type t.
 func col(n, t string) apitypes.DataResultColumn {
 	return apitypes.DataResultColumn{Name: n, TypeName: t}
 }
 
-// readValue reads one page of key's value into out and returns the
-// position of the next page ("" when it was the last).
 func readValue(rc *conn, key string, out *apitypes.DataKeyValue, pos string, limit, keep int) (string, error) {
 	n := strconv.Itoa(limit)
 	row := func(cells ...[]byte) {
@@ -483,17 +463,13 @@ func readValue(rc *conn, key string, out *apitypes.DataKeyValue, pos string, lim
 		}
 		return last, nil
 	}
-	// A module type (JSON, time series, ...): its type and size only.
+
 	out.Columns = []apitypes.DataResultColumn{}
 	return "", nil
 }
 
-// bulkCell is a reply's bulk string as a cell (see cell).
 func bulkCell(v resp.Value, keep int) []byte { return cell(v.Str, v.Len, keep) }
 
-// cell is a value as a JSON cell: \x hex when it isn't UTF-8, and
-// {"truncated": ..., "bytes": size} when it is longer than keep (size is
-// the full length).
 func cell(s string, size int64, keep int) []byte {
 	if !utf8.ValidString(s) {
 		s = `\x` + hex.EncodeToString([]byte(s))

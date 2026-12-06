@@ -66,8 +66,6 @@ func serverStatus(s apitypes.Server) string {
 	return string(s.Status)
 }
 
-// ingressTarget is where DNS for the server's hostnames points: its public
-// IPs, or its tunnel's CNAME target.
 func ingressTarget(s apitypes.Server) string {
 	switch {
 	case s.TunnelHostname != "":
@@ -78,7 +76,6 @@ func ingressTarget(s apitypes.Server) string {
 	return ""
 }
 
-// ingressWords is how the CLI writes an ingress mode.
 func ingressWords(ingress apitypes.Ingress) string {
 	if ingress == apitypes.IngressCloudflareTunnel {
 		return "tunnel"
@@ -144,8 +141,6 @@ open ports, and domains added from Cloudflare go through the tunnel.`,
 	return cmd
 }
 
-// newServerTunnelCmd is `dock server tunnel`: have Dock manage a tunnel
-// server's Cloudflare tunnel.
 func newServerTunnelCmd(g *globals) *cobra.Command {
 	cmd := group(&cobra.Command{
 		Use:   "tunnel",
@@ -205,7 +200,6 @@ it adopted. Adding a domain from Cloudflare adopts it too.`,
 	return cmd
 }
 
-// tunnelWords describes the tunnel Dock manages for a server.
 func tunnelWords(t *apitypes.ServerTunnel) string {
 	words := string(t.Status)
 	if t.Adopted {
@@ -221,8 +215,6 @@ func tunnelWords(t *apitypes.ServerTunnel) string {
 	return words
 }
 
-// newServerRenameCmd renames a server; its environments, link and history
-// stay, since everything refers to it by ID.
 func newServerRenameCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "rename <current> <new>",
@@ -337,8 +329,6 @@ func newServerRemoveCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// builds describes which kinds' images a server builds, for tables;
-// "" when it isn't a builder.
 func builds(s apitypes.Server) string {
 	if !s.Builder {
 		return ""
@@ -350,8 +340,6 @@ func builds(s apitypes.Server) string {
 	return kinds
 }
 
-// scans describes which kinds' images a builder scans for
-// vulnerabilities; "" when it scans none.
 func scans(s apitypes.Server) string {
 	if !s.Builder {
 		return ""
@@ -359,7 +347,6 @@ func scans(s apitypes.Server) string {
 	return kindList(s.ScansProduction, s.ScansNonProduction)
 }
 
-// kindList names the kinds that are on: "production, non-production".
 func kindList(prod, nonProd bool) string {
 	var kinds []string
 	if prod {
@@ -371,7 +358,6 @@ func kindList(prod, nonProd bool) string {
 	return strings.Join(kinds, ", ")
 }
 
-// accepts describes which kinds a server takes, for tables.
 func accepts(s apitypes.Server) string {
 	var kinds []string
 	if s.AcceptsProduction {
@@ -584,7 +570,6 @@ until they point there too. --no-tunnel goes back.`,
 	return cmd
 }
 
-// switchFlag turns an on/off flag pair into an optional bool.
 func switchFlag(on, off bool, name string) (*bool, error) {
 	switch {
 	case on && off:
@@ -598,12 +583,10 @@ func switchFlag(on, off bool, name string) (*bool, error) {
 	return nil, nil
 }
 
-// kindWords is how the CLI writes an environment kind.
 func kindWords(k apitypes.EnvironmentKind) string {
 	return strings.ReplaceAll(string(k), "_", "-")
 }
 
-// parseKind accepts production, non-production or non_production.
 func parseKind(s string) (apitypes.EnvironmentKind, error) {
 	switch strings.ReplaceAll(s, "-", "_") {
 	case "":

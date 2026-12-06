@@ -12,7 +12,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node/logarchive"
 )
 
-// errNoDataDir is a runtime without a data dir asked to keep logs.
 var errNoDataDir = errors.New("this server's runtime has no data dir to keep logs in")
 
 // ArchiveLogs implements node.Containers: it streams the container's

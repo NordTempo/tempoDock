@@ -43,7 +43,7 @@ type (
 	wireScanImages struct {
 		Syft  string `json:"syft"`
 		Grype string `json:"grype"`
-		Tool  string `json:"tool,omitempty"` // protocol 34
+		Tool  string `json:"tool,omitempty"`
 	}
 	scanPruneRequest struct {
 		Tool   string     `json:"tool,omitempty"`
@@ -128,9 +128,6 @@ func toWireScanLimits(l node.ScanLimits) wireScanLimits {
 func (w wireScanLimits) node() node.ScanLimits {
 	return node.ScanLimits{MemoryBytes: w.MemoryBytes, Timeout: ms(w.TimeoutMS)}
 }
-
-// Scan calls get no deadline of their own: core bounds every scan job
-// with its limits and cancels it the moment a build or deploy starts.
 
 // SBOM implements node.Scanner.
 func (c *Client) SBOM(ctx context.Context, req node.SBOMRequest, out io.Writer) (node.SBOMResult, error) {
@@ -224,10 +221,9 @@ func (f wireFinding) node() node.Finding {
 	return node.Finding{ID: f.ID, Severity: node.Severity(f.Severity), Package: f.Package, Version: f.Version, Type: f.Type, FixedIn: f.FixedIn, KEV: f.KEV, EPSS: f.EPSS}
 }
 
-// scanRoutes serves the scan ops (runtimeRoutes).
 func scanRoutes(h func(string, http.HandlerFunc), rt node.Scanner) {
 	h(opScanSBOM, withLogs(func(ctx context.Context, a sbomRequest, _ io.Reader, logs io.Writer) (sbomResult, error) {
-		// Buffered: the responder flushes each write as a frame.
+
 		bw := bufio.NewWriterSize(logs, maxLogChunk)
 		r, err := rt.SBOM(ctx, node.SBOMRequest{
 			Images: a.Images.node(), Image: a.Image, Pull: a.Pull,
@@ -267,8 +263,6 @@ func scanRoutes(h func(string, http.HandlerFunc), rt node.Scanner) {
 	}))
 }
 
-// withItems serves a call that may read the rest of the request body and
-// sends item frames (emit) before its result.
 func withItems[A, R any](fn func(context.Context, A, io.Reader, func(any) error) (R, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		out := newResponder(w)

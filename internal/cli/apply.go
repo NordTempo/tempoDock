@@ -20,15 +20,12 @@ import (
 // live state or stages it; `dock apply` without a file applies staged
 // changes (changes.go).
 
-// applyFileOpts are `dock apply FILE`'s flags.
 type applyFileOpts struct {
 	plan, prune, deploy, detach bool
-	// environment limits the file to one environment (-e given explicitly).
+
 	environment string
 }
 
-// readProjectFile reads a project file from path, or stdin for "-", and
-// parses it to fail early and find its project.
 func readProjectFile(path string) (string, apitypes.ProjectExport, error) {
 	r := io.Reader(os.Stdin)
 	if path != "-" {
@@ -50,8 +47,6 @@ func readProjectFile(path string) (string, apitypes.ProjectExport, error) {
 	return string(b), pf, nil
 }
 
-// applyFile runs `dock apply FILE`: the plan with --plan, otherwise staging
-// (and with --deploy applying, following the releases unless --detach).
 func (g *globals) applyFile(ctx context.Context, f targetFlags, path string, o applyFileOpts) error {
 	content, pf, err := readProjectFile(path)
 	if err != nil {
@@ -108,9 +103,7 @@ func (g *globals) applyFile(ctx context.Context, f targetFlags, path string, o a
 			return nil
 		})
 	}
-	// Staged and the environments exist: watch each, then ask again with
-	// deploy (staging the same file twice changes nothing) so the server
-	// starts new services in the file's depends_on order.
+
 	watchers := map[string]*watcher{}
 	if !o.detach {
 		for _, p := range res.Staged {
@@ -165,11 +158,8 @@ func (g *globals) applyFile(ctx context.Context, f targetFlags, path string, o a
 	return nil
 }
 
-// planGlyph marks a plan line like a diff.
 var planGlyph = map[apitypes.ChangeAction]string{apitypes.ChangeAdd: "+", apitypes.ChangeUpdate: "~", apitypes.ChangeRemove: "-"}
 
-// printPlan prints a plan like a Terraform plan: changes, then what is
-// kept, then what needs a person.
 func printPlan(g *globals, p apitypes.ApplyPlan) {
 	out := g.io.Out
 	if len(p.Changes) == 0 {
@@ -200,12 +190,10 @@ func printPlan(g *globals, p apitypes.ApplyPlan) {
 	}
 }
 
-// planWhere is a plan line's environment and service.
 func planWhere(c apitypes.PlanChange) string {
 	return strings.TrimSuffix(c.Environment+"/"+c.Service, "/")
 }
 
-// planWhat names what a plan line is about.
 func planWhat(c apitypes.PlanChange) string {
 	switch c.Kind {
 	case apitypes.PlanSetting:
@@ -220,7 +208,6 @@ func planWhat(c apitypes.PlanChange) string {
 	return string(c.Kind) + " " + c.Name
 }
 
-// planDetail is a plan line's values and note.
 func planDetail(c apitypes.PlanChange) string {
 	var parts []string
 	switch {
@@ -241,8 +228,6 @@ func planDetail(c apitypes.PlanChange) string {
 	return strings.Join(parts, " ")
 }
 
-// newApplyCmd is `dock apply`: apply the environment's staged changes, or
-// with a FILE, plan or stage a project file.
 func newApplyCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var detach, plan, prune, deploy bool

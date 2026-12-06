@@ -14,21 +14,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data/mongo/wire"
 )
 
-// The console runs one read as the reader, in the shell's words:
-//
-//	db.orders.find({status: "open"}, {total: 1}).sort({createdAt: -1}).limit(20).skip(40)
-//	db.orders.findOne({_id: ObjectId("...")})
-//	db.orders.aggregate([{$group: {_id: "$status", n: {$sum: 1}}}])
-//	db.orders.countDocuments({status: "open"})
-//	db.orders.distinct("status")
-//	db.getSiblingDB("analytics").daily.find()      db.getCollection("a.b").find()
-//	show dbs      show collections
-//
-// The reader's role can't write; stages and operators that write or run
-// code ($out, $merge, $where, $function, $accumulator) are refused before
-// anything is sent.
-
-// statement is one parsed console line.
 type statement struct {
 	db, coll, method string
 	args             wire.A
@@ -37,11 +22,8 @@ type statement struct {
 	show             string
 }
 
-// forbidden are the stages and operators the console refuses.
 var forbidden = []string{"$out", "$merge", "$where", "$function", "$accumulator"}
 
-// parseStatement reads one console line; defaultDB is the database it
-// runs in unless it says.
 func parseStatement(text, defaultDB string) (statement, error) {
 	st := statement{db: defaultDB}
 	s := strings.TrimSuffix(strings.TrimSpace(text), ";")
@@ -185,7 +167,6 @@ func number(args wire.A) (int64, bool) {
 	return 0, false
 }
 
-// firstForbidden finds a forbidden key anywhere in v.
 func firstForbidden(v any) string {
 	switch x := v.(type) {
 	case wire.D:
@@ -207,8 +188,6 @@ func firstForbidden(v any) string {
 	return ""
 }
 
-// command is the statement as a server command, and whether its reply is
-// a cursor.
 func (st statement) command(limit int64, timeout time.Duration) (wire.D, bool, error) {
 	maxTime := wire.E{Key: "maxTimeMS", Value: int64(timeout / time.Millisecond)}
 	docArg := func(i int) (wire.D, error) {
@@ -282,8 +261,6 @@ func (st statement) command(limit int64, timeout time.Duration) (wire.D, bool, e
 	return nil, false, fmt.Errorf("unknown method %s", st.method)
 }
 
-// otherFields names the last column of a console result: the fields of a
-// document that the first batch didn't have, as one document.
 const otherFields = "(other fields)"
 
 // Query runs one console statement as the reader and streams its
@@ -400,8 +377,6 @@ func (e *Engine) Query(ctx context.Context, t data.Target, c data.Call, req apit
 	})
 }
 
-// appendQueryRow is a console row: the named fields, then the others as
-// one document (null when there are none).
 func appendQueryRow(dst []byte, d wire.D, names []string) []byte {
 	var scratch []byte
 	dst = appendRow(dst, d, names, nil, true, &scratch)
@@ -426,7 +401,6 @@ func cursorID(reply wire.D) int64 {
 	return n
 }
 
-// sendValues sends a non-cursor reply: a count, or distinct's values.
 func sendValues(reply wire.D, st statement, limit int64, send func(apitypes.DataQueryFrame) error, stats data.QueryStats, start time.Time) (data.QueryStats, error) {
 	if st.method != "distinct" {
 		row := apitypes.DataRow("[" + strconv.FormatInt(asInt(reply.Get("n")), 10) + "]")
@@ -440,9 +414,6 @@ func sendValues(reply wire.D, st statement, limit int64, send func(apitypes.Data
 	return sendList(apitypes.DataResultColumn{Name: "value", TypeName: typePrefix + "mixed"}, rows, limit, st.method, send, stats, start)
 }
 
-// sendList sends rows of one column within the request's row limit and
-// the byte budget, as cursor results are: frames of DataFrameRows, and
-// Truncated when a cap cut the list.
 func sendList(col apitypes.DataResultColumn, rows []apitypes.DataRow, limit int64, command string, send func(apitypes.DataQueryFrame) error, stats data.QueryStats, start time.Time) (data.QueryStats, error) {
 	if err := send(apitypes.DataQueryFrame{Type: apitypes.FrameHeader, Columns: []apitypes.DataResultColumn{col}}); err != nil {
 		return stats, err
@@ -465,7 +436,6 @@ func sendList(col apitypes.DataResultColumn, rows []apitypes.DataRow, limit int6
 	return stats, send(apitypes.DataQueryFrame{Type: apitypes.FrameEnd, RowCount: stats.Rows, Truncated: truncated, Command: command, DurationMS: stats.Duration.Milliseconds()})
 }
 
-// show answers show dbs and show collections.
 func (e *Engine) show(ctx context.Context, cn *cached, st statement, limit int64, send func(apitypes.DataQueryFrame) error, stats data.QueryStats, start time.Time) (data.QueryStats, error) {
 	var names []string
 	var err error

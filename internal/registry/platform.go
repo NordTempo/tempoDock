@@ -55,7 +55,7 @@ type Platform struct {
 	GatewayAddr string
 
 	mu sync.Mutex
-	// bucket is the storage UseStorage last set; nil is StorageDir.
+
 	bucket *s3.Bucket
 }
 
@@ -116,17 +116,12 @@ func (p *Platform) TagLink(ctx context.Context, repo, tag string) (string, error
 	return d, nil
 }
 
-// validTag, validDigest and validPart match Distribution's grammar for
-// tags, sha256 digests and a repository name's parts, so a name from the
-// registry never makes a storage path outside its repositories.
 var (
 	validTag    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 	validDigest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 	validPart   = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*$`)
 )
 
-// validRepo reports whether repo is a repository name Distribution
-// accepts: no empty or dot-only part can reach a parent directory.
 func validRepo(repo string) bool {
 	parts := strings.Split(repo, "/")
 	for _, part := range parts {
@@ -169,7 +164,7 @@ func (p *Platform) Recover(ctx context.Context) error {
 	}
 	inspect, err := p.Docker.ContainerInspect(ctx, p.container(), client.ContainerInspectOptions{})
 	if cerrdefs.IsNotFound(err) {
-		return nil // install.sh creates it after the daemon starts
+		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("inspect %s: %w", p.container(), err)
@@ -241,9 +236,6 @@ func (p *Platform) configure(ctx context.Context, st Storage) error {
 	return p.waitReady(ctx)
 }
 
-// waitReady waits up to a minute for the registry to answer after a
-// restart, so the next pull doesn't fail while it starts. It asks every
-// 100 ms; a restart takes about a second.
 func (p *Platform) waitReady(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -254,7 +246,7 @@ func (p *Platform) waitReady(ctx context.Context) error {
 		}
 		if resp, err := http.DefaultClient.Do(req); err == nil {
 			_ = resp.Body.Close()
-			return nil // 401 is an answer: the registry wants a token
+			return nil
 		}
 		select {
 		case <-ctx.Done():
@@ -289,7 +281,7 @@ func BucketStatus(st gateway.Status) *apitypes.RegistryBucket {
 		t := st.RefusingSince.UTC()
 		out.RefusingSince = &t
 	}
-	seen := map[string]bool{} // a blob and its layer link are one
+	seen := map[string]bool{}
 	for _, b := range st.Stuck {
 		if d := blobDigest(b.Key); !seen[d] {
 			seen[d] = true
@@ -299,9 +291,6 @@ func BucketStatus(st gateway.Status) *apitypes.RegistryBucket {
 	return out
 }
 
-// blobDigest is the digest of a blob's key in Distribution's blob store
-// (.../blobs/sha256/e3/e3a8.../data) or of a layer link
-// (.../_layers/sha256/e3a8.../link).
 func blobDigest(key string) string {
 	parts := strings.Split(key, "/")
 	switch n := len(parts); {
@@ -313,8 +302,6 @@ func blobDigest(key string) string {
 	return key
 }
 
-// hostNetwork reports whether the registry container runs on the host's
-// network, or doesn't exist yet (install.sh creates it so).
 func (p *Platform) hostNetwork(ctx context.Context) (bool, error) {
 	if p.Docker == nil {
 		return true, nil
@@ -330,7 +317,6 @@ func (p *Platform) hostNetwork(ctx context.Context) (bool, error) {
 	return h != nil && h.NetworkMode.IsHost(), nil
 }
 
-// container is the registry container's name.
 func (p *Platform) container() string {
 	if p.Container == "" {
 		return ContainerName
@@ -338,7 +324,6 @@ func (p *Platform) container() string {
 	return p.Container
 }
 
-// current is the bucket the registry uses, nil for StorageDir.
 func (p *Platform) current() *s3.Bucket {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -376,5 +361,4 @@ func (p *Platform) Stored(ctx context.Context) (int64, error) {
 	return n, err
 }
 
-// blobsPath is Distribution's blob store, relative to its root.
 const blobsPath = "docker/registry/v2/blobs/"

@@ -26,7 +26,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 )
 
-// The environment `dock admin fetch-backup` reads the repository from.
 const (
 	envRestoreRepository = "DOCK_RESTORE_REPOSITORY"
 	envRestoreEndpoint   = "DOCK_RESTORE_S3_ENDPOINT"
@@ -39,25 +38,16 @@ const (
 	envRestorePassword   = "DOCK_RESTORE_PASSWORD"
 )
 
-// fetchReachTimeout is how long the first read of the repository may take,
-// pulling the restic image included. restic itself retries an endpoint
-// that doesn't answer for many minutes.
 const fetchReachTimeout = 3 * time.Minute
 
-// resticFunc runs restic with args in image, with env as its environment
-// and its standard output streamed to stdout. It returns what restic wrote
-// to standard error (its last part) and how it ended.
 type resticFunc func(ctx context.Context, image string, env map[string]string, args []string, stdout io.Writer) (stderr string, err error)
 
-// asker asks for a value on the terminal; secret ones are not echoed.
 type asker func(label string, secret bool) (string, error)
 
-// fetchBackupOptions is what `dock admin fetch-backup` was asked.
 type fetchBackupOptions struct {
 	out   string
 	image string
-	// getenv reads the environment, ask asks on the terminal (nil without
-	// one) and restic runs restic; tests replace all three.
+
 	getenv func(string) (string, bool)
 	ask    asker
 	restic resticFunc
@@ -110,8 +100,6 @@ platform, is created 0600 and never overwrites a file.`,
 	return cmd
 }
 
-// terminalAsker asks on the terminal in: the question goes to out, a
-// secret answer is read without echo.
 func terminalAsker(in *os.File, out io.Writer) asker {
 	lines := bufio.NewReader(in)
 	return func(label string, secret bool) (string, error) {
@@ -129,13 +117,9 @@ func terminalAsker(in *os.File, out io.Writer) asker {
 	}
 }
 
-// restoreRepo is the repository the DOCK_RESTORE_* environment names. What
-// is missing is asked with ask; without one (no terminal) it is a usage
-// error naming the variables.
 func restoreRepo(getenv func(string) (string, bool), ask asker) (backup.Repo, error) {
 	var missing []string
-	// value is the variable's value, asked for when it is empty (or, for
-	// one that may be empty, not set at all).
+
 	value := func(name, label string, secret, mayBeEmpty bool) (string, error) {
 		v, set := getenv(name)
 		if v = strings.TrimSpace(v); v != "" || (set && mayBeEmpty) {
@@ -201,7 +185,7 @@ func restoreRepo(getenv func(string) (string, bool), ask asker) (backup.Repo, er
 	}
 	region, _ := getenv(envRestoreRegion)
 	repo.Region = strings.TrimSpace(region)
-	// Path style unless told otherwise, as Dock's storage connections.
+
 	style, _ := getenv(envRestorePathStyle)
 	switch strings.ToLower(strings.TrimSpace(style)) {
 	case "", "1", "true":
@@ -213,17 +197,12 @@ func restoreRepo(getenv func(string) (string, bool), ask asker) (backup.Repo, er
 	return repo, nil
 }
 
-// resticSnapshot is one entry of `restic snapshots --json`.
 type resticSnapshot struct {
 	ID      string    `json:"id"`
 	ShortID string    `json:"short_id"`
 	Time    time.Time `json:"time"`
 }
 
-// fetchBackup finds the newest control plane snapshot in the repository
-// the environment names and writes its archive to o.out: streamed to
-// o.out.partial (0600), verified, then renamed. An existing file is never
-// overwritten and a failed fetch leaves none.
 func fetchBackup(ctx context.Context, stderr io.Writer, o fetchBackupOptions) error {
 	path := o.out
 	if path == "" {
@@ -237,13 +216,10 @@ func fetchBackup(ctx context.Context, stderr io.Writer, o fetchBackupOptions) er
 		return err
 	}
 	env := repo.Env()
-	// The bucket addressing travels as restic options, which the backup
-	// jobs' shell adds to every command (backup's prelude); here they go
-	// on the command line.
+
 	opts := strings.Fields(env["DOCK_RESTIC_OPTS"])
 	delete(env, "DOCK_RESTIC_OPTS")
-	// The server that took the locks is gone: a lock it left must not
-	// stop a read.
+
 	opts = append(opts, "--no-lock")
 	where := strings.TrimPrefix(repo.URL, "s3:")
 
@@ -315,10 +291,6 @@ func fetchBackup(ctx context.Context, stderr io.Writer, o fetchBackupOptions) er
 	return nil
 }
 
-// resticError turns a failed restic run into an error that says what was
-// wrong (Docker, the keys, the password, the folder or the network) and
-// what to do next, keeping restic's last lines. where is the repository,
-// timedOut that it didn't answer in fetchReachTimeout.
 func resticError(where, stderr string, err error, timedOut bool) error {
 	tail := lastLines(stderr, 5)
 	with := func(msg string) string {
@@ -359,7 +331,6 @@ func resticError(where, stderr string, err error, timedOut bool) error {
 		Hint: "Fix what restic says above and run it again."}
 }
 
-// lastLines is the last n lines of s that say something.
 func lastLines(s string, n int) string {
 	var lines []string
 	for l := range strings.SplitSeq(s, "\n") {
@@ -373,10 +344,6 @@ func lastLines(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// dockerArgs is the docker command line that runs restic with args in
-// image. The environment is passed by name only (-e NAME): the values are
-// in the docker client's own environment (dockerEnv), never in argv, which
-// every user of the machine can read.
 func dockerArgs(image string, env map[string]string, args []string) []string {
 	argv := []string{"run", "--rm"}
 	names := make([]string, 0, len(env))
@@ -390,8 +357,6 @@ func dockerArgs(image string, env map[string]string, args []string) []string {
 	return append(append(argv, image), args...)
 }
 
-// dockerEnv is the docker client's environment for dockerArgs: this
-// process's, with env on top.
 func dockerEnv(env map[string]string) []string {
 	out := os.Environ()
 	for name, v := range env {
@@ -400,9 +365,6 @@ func dockerEnv(env map[string]string) []string {
 	return out
 }
 
-// dockerRestic is the resticFunc that runs restic with `docker run --rm`.
-// Canceling ctx sends docker SIGTERM, which it passes on to restic, so the
-// container ends with the command.
 func dockerRestic(ctx context.Context, image string, env map[string]string, args []string, stdout io.Writer) (string, error) {
 	cmd := osexec.CommandContext(ctx, "docker", dockerArgs(image, env, args)...)
 	cmd.Env = dockerEnv(env)
@@ -415,7 +377,6 @@ func dockerRestic(ctx context.Context, image string, env map[string]string, args
 	return errTail.String(), err
 }
 
-// tailWriter keeps the last max bytes written to it.
 type tailWriter struct {
 	max int
 	buf []byte

@@ -16,21 +16,15 @@ import (
 )
 
 const (
-	// maxCollections caps the collections the catalog reads (two
-	// commands each); past it the rest are listed without counts or
-	// fields.
 	maxCollections = 500
-	// sampleDocs is how many documents of each collection name its
-	// columns.
+
 	sampleDocs = 20
-	// maxOffset is how deep a page goes (skip costs the server every
-	// skipped document); past it, use the console.
+
 	maxOffset = 10_000
-	// catalogTimeout bounds each catalog command.
+
 	catalogTimeout = 2 * time.Second
 )
 
-// catalog is a database server's collections as last read.
 type catalog struct {
 	tables []apitypes.DataTable
 	readAt time.Time
@@ -61,8 +55,7 @@ func (e *Engine) Schema(ctx context.Context, t data.Target, c data.Call, sensiti
 	if cat, err = readCatalog(ctx, cn); err != nil {
 		return apitypes.DataSchema{}, err
 	}
-	// A Forget (or Close) while it was read may mean another server: the
-	// result is returned but not kept.
+
 	e.mu.Lock()
 	if e.gen == gen && !e.closed {
 		e.schemas[t.ServiceID] = cat
@@ -71,8 +64,6 @@ func (e *Engine) Schema(ctx context.Context, t data.Target, c data.Call, sensiti
 	return markSensitive(cat, sensitive, c.Masked), nil
 }
 
-// readCatalog reads the databases, their collections, a count and a
-// sample of field names and types for each.
 func readCatalog(ctx context.Context, cn *cached) (*catalog, error) {
 	reply, err := run(ctx, cn, authDB, wire.D{{Key: "listDatabases", Value: int32(1)}, {Key: "nameOnly", Value: true}})
 	if err != nil {
@@ -122,11 +113,8 @@ func readCatalog(ctx context.Context, cn *cached) (*catalog, error) {
 	return cat, nil
 }
 
-// describe fills a collection's count and sampled fields; a command that
-// fails (a view whose pipeline errs) leaves them unknown.
 func describe(ctx context.Context, cn *cached, tb *apitypes.DataTable) {
-	// The server ends a slow command at maxTimeMS with an error; the
-	// socket's deadline is later, so the connection stays usable.
+
 	cctx, cancel := context.WithTimeout(ctx, catalogTimeout+5*time.Second)
 	defer cancel()
 	if tb.Kind == apitypes.TableKindTable {
@@ -134,7 +122,7 @@ func describe(ctx context.Context, cn *cached, tb *apitypes.DataTable) {
 			tb.EstimatedRows = asInt(reply.Get("n"))
 		}
 	}
-	// Each document's field names and types, never its values.
+
 	reply, err := run(cctx, cn, tb.Schema, wire.D{
 		{Key: "aggregate", Value: tb.Name},
 		{Key: "pipeline", Value: wire.A{
@@ -150,7 +138,7 @@ func describe(ctx context.Context, cn *cached, tb *apitypes.DataTable) {
 		return
 	}
 	seen := map[string]int{"_id": 0}
-	idSeen := false // the _id column's type is a default until sampled
+	idSeen := false
 	sample, _, err := drain(cctx, cn, tb.Schema, reply, sampleDocs, maxListBytes)
 	if err != nil {
 		return
@@ -182,11 +170,8 @@ func describe(ctx context.Context, cn *cached, tb *apitypes.DataTable) {
 	}
 }
 
-// maxNames bounds how many collections of one database are listed.
 const maxNames = 10_000
 
-// listCollections lists a database's collections, every batch of the
-// cursor, up to maxNames.
 func listCollections(ctx context.Context, cn *cached, db string, nameOnly bool) (wire.A, error) {
 	reply, err := run(ctx, cn, db, wire.D{{Key: "listCollections", Value: int32(1)}, {Key: "nameOnly", Value: nameOnly}, {Key: "authorizedCollections", Value: true}})
 	if err != nil {
@@ -196,15 +181,11 @@ func listCollections(ctx context.Context, cn *cached, db string, nameOnly bool) 
 	return docs, err
 }
 
-// maxListBytes bounds a collection list's replies; pageBytes a page's.
 const (
 	maxListBytes = 64 << 20
 	pageBytes    = 32 << 20
 )
 
-// drain reads a cursor reply's batches until the cursor ends, max
-// documents are in or the replies passed maxBytes (cut), and closes a
-// cursor it leaves open.
 func drain(ctx context.Context, cn *cached, db string, reply wire.D, max, maxBytes int) (docs wire.A, cut bool, err error) {
 	docs = firstBatch(reply)
 	id, ns := cursorID(reply), cursorNS(reply)
@@ -233,9 +214,6 @@ func drain(ctx context.Context, cn *cached, db string, reply wire.D, max, maxByt
 	return docs, cut, nil
 }
 
-// closeCursor closes a cursor while the connection still can, under a
-// short context of its own: a caller that gave up must not leave it on
-// the server.
 func closeCursor(ctx context.Context, cn *cached, db, ns string, id int64) {
 	if cn.Broken || cn.Conn.Broken() {
 		return
@@ -245,7 +223,6 @@ func closeCursor(ctx context.Context, cn *cached, db, ns string, id int64) {
 	_, _ = run(kctx, cn, db, wire.D{{Key: "killCursors", Value: ns}, {Key: "cursors", Value: wire.A{id}}})
 }
 
-// cursorNS is the collection part of a cursor reply's namespace ("$cmd.listCollections" for listCollections).
 func cursorNS(reply wire.D) string {
 	c, _ := reply.Get("cursor")
 	ns, _ := asDoc(c).Get("ns")
@@ -254,11 +231,6 @@ func cursorNS(reply wire.D) string {
 	return coll
 }
 
-// markSensitive copies the catalog with the sensitive fields marked: a
-// top-level field, or one that holds a marked path (customer.email marks
-// customer). For a masked caller, a view in a database with marks keeps
-// only _id: its sampled field names can come from values of a marked
-// field, and Dock doesn't follow its pipeline.
 func markSensitive(cat *catalog, sensitive []apitypes.DataColumnRef, masked bool) apitypes.DataSchema {
 	tables := make([]apitypes.DataTable, len(cat.tables))
 	for i, tb := range cat.tables {
@@ -281,7 +253,6 @@ func markSensitive(cat *catalog, sensitive []apitypes.DataColumnRef, masked bool
 	return apitypes.DataSchema{Tables: tables, ReadAt: cat.readAt}
 }
 
-// pathsOf are the sensitive field paths of one collection.
 func pathsOf(sensitive []apitypes.DataColumnRef, db, coll string) []string {
 	var out []string
 	for _, s := range sensitive {
@@ -292,8 +263,6 @@ func pathsOf(sensitive []apitypes.DataColumnRef, db, coll string) []string {
 	return out
 }
 
-// splitTable splits "database.collection" (a collection's name may hold
-// dots, a database's can't).
 func splitTable(table string) (db, coll string, err error) {
 	db, coll, ok := strings.Cut(table, ".")
 	if !ok || db == "" || coll == "" || systemDBs[db] {
@@ -332,8 +301,7 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 		}
 	}
 	if touches(masked, "_id") {
-		// The order of masked keys would say something about them:
-		// storage order instead, unless the caller sorted by a field.
+
 		if len(sort) == 0 {
 			sort = wire.D{{Key: "$natural", Value: int32(1)}}
 		}
@@ -359,9 +327,7 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 	}
 	defer e.release(cn)
 	if c.Masked && slices.ContainsFunc(c.Sensitive, func(r apitypes.DataColumnRef) bool { return r.Schema == db }) {
-		// A view can show a marked field of another collection under any
-		// name; Dock can't follow its pipeline, so it isn't read masked.
-		// The kind is read now, not from the cached catalog.
+
 		view, err := isView(ctx, cn, db, coll)
 		if err != nil {
 			return apitypes.DataPage{}, queryError(err)
@@ -379,8 +345,7 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 	if err != nil {
 		return apitypes.DataPage{}, queryError(err)
 	}
-	// Big documents fill a batch (16 MB) before limit+1 of them: read on
-	// until the one after the page is in, or there is none.
+
 	docs, cut, err := drain(ctx, cn, db, reply, limit+1, pageBytes)
 	if err != nil {
 		return apitypes.DataPage{}, queryError(err)
@@ -391,7 +356,7 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 		docs = docs[:limit]
 		page.Next = "o:" + strconv.Itoa(offset+limit)
 	case cut:
-		// Big documents: a shorter page, and the next one after it.
+
 		page.Next = "o:" + strconv.Itoa(offset+len(docs))
 	}
 	e.mu.Lock()
@@ -416,7 +381,6 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 	return page, nil
 }
 
-// isView reports whether db.coll is a view, as the server says now.
 func isView(ctx context.Context, cn *cached, db, coll string) (bool, error) {
 	reply, err := run(ctx, cn, db, wire.D{{Key: "listCollections", Value: int32(1)}, {Key: "filter", Value: wire.D{{Key: "name", Value: coll}}}, {Key: "authorizedCollections", Value: true}})
 	if err != nil {
@@ -435,8 +399,6 @@ func (e *Engine) References(context.Context, data.Target, data.Call, apitypes.Da
 	return []apitypes.DataReferences{}, nil
 }
 
-// maskedPaths are the sensitive paths a call must not see in one
-// collection.
 func maskedPaths(c data.Call, db, coll string) []string {
 	if !c.Masked {
 		return nil
@@ -444,8 +406,6 @@ func maskedPaths(c data.Call, db, coll string) []string {
 	return pathsOf(c.Sensitive, db, coll)
 }
 
-// touches reports whether path and a masked path are one, or one holds
-// the other.
 func touches(masked []string, path string) bool {
 	path = withoutIndexes(path)
 	return slices.ContainsFunc(masked, func(m string) bool {
@@ -454,9 +414,6 @@ func touches(masked []string, path string) bool {
 	})
 }
 
-// withoutIndexes drops a path's array positions and $ placeholders
-// (items.0.email, items.$.email are items.email), as MongoDB reaches the
-// same field through them.
 func withoutIndexes(path string) string {
 	parts := strings.Split(path, ".")
 	out := parts[:0]
@@ -469,10 +426,8 @@ func withoutIndexes(path string) string {
 	return strings.Join(out, ".")
 }
 
-// pageFilter turns the page's filters into a find filter. Values are
-// Extended JSON as typed in the shell; like and ilike take SQL's % and _.
 func pageFilter(filters []apitypes.DataFilter, masked []string) (wire.D, error) {
-	// One $and of every condition, so two on one field both hold.
+
 	all := wire.A{}
 	for _, f := range filters {
 		if f.Column == "" || strings.HasPrefix(f.Column, "$") {
@@ -525,9 +480,6 @@ func pageFilter(filters []apitypes.DataFilter, masked []string) (wire.D, error) 
 	return wire.D{{Key: "$and", Value: all}}, nil
 }
 
-// withWhere ANDs a page's find filter (req.Where) into filter. What runs
-// code is refused, as in the console, and so is any field that touches a
-// masked path, wherever it is in the filter.
 func withWhere(filter wire.D, where string, masked []string) (wire.D, error) {
 	if strings.TrimSpace(where) == "" {
 		return filter, nil
@@ -551,7 +503,6 @@ func withWhere(filter wire.D, where string, masked []string) (wire.D, error) {
 	return wire.D{{Key: "$and", Value: wire.A{filter, w}}}, nil
 }
 
-// hasKey reports whether key is a field name anywhere in v.
 func hasKey(v any, key string) bool {
 	switch x := v.(type) {
 	case wire.D:
@@ -570,8 +521,6 @@ func hasKey(v any, key string) bool {
 	return false
 }
 
-// touchedField is a field name in a filter (at any depth, through $and,
-// $or and the like) that touches a masked path, or "".
 func touchedField(v any, masked []string) string {
 	if len(masked) == 0 {
 		return ""
@@ -582,7 +531,7 @@ func touchedField(v any, masked []string) string {
 			if !strings.HasPrefix(e.Key, "$") && touches(masked, e.Key) {
 				return e.Key
 			}
-			// These name fields inside strings ("$customer.email").
+
 			if e.Key == "$expr" || e.Key == "$jsonSchema" {
 				return e.Key
 			}
@@ -600,8 +549,6 @@ func touchedField(v any, masked []string) string {
 	return ""
 }
 
-// filterValue reads a filter value: Extended JSON, or a bare word as a
-// string (status = open).
 func filterValue(s string) (any, error) {
 	v, err := wire.ParseJSON(s)
 	if err == nil {
@@ -613,8 +560,6 @@ func filterValue(s string) (any, error) {
 	return nil, fmt.Errorf("%w: %w", data.ErrInvalid, err)
 }
 
-// likePattern is SQL LIKE's pattern as a regular expression anchored to
-// the whole string (\A, \z), run with dot-all so % and _ match newlines.
 func likePattern(p string) string {
 	var b strings.Builder
 	b.WriteString(`\A`)
@@ -632,9 +577,6 @@ func likePattern(p string) string {
 	return b.String()
 }
 
-// columnsOf are a page's columns: _id, then every other top-level field
-// in the order first seen, typed by its values ("mixed" when they
-// differ).
 func columnsOf(docs wire.A) ([]apitypes.DataResultColumn, []string) {
 	names := []string{"_id"}
 	types := map[string]string{}
@@ -662,11 +604,8 @@ func columnsOf(docs wire.A) ([]apitypes.DataResultColumn, []string) {
 	return out, names
 }
 
-// typePrefix starts every MongoDB column's type name ("bson:string"), so
-// the UI reads its cells as Extended JSON whatever the type is called.
 const typePrefix = "bson:"
 
-// typeName is a value's BSON type as $type names it.
 func typeName(v any) string {
 	switch v.(type) {
 	case nil:
@@ -709,13 +648,8 @@ func typeName(v any) string {
 	return "other"
 }
 
-// maskedValue stands for a masked value inside a document's cell.
 var maskedValue = wire.D{{Key: "$masked", Value: true}}
 
-// appendRow appends one document as a row of cols: each cell its field's
-// Extended JSON text, null when the field is missing. A masked field is
-// {"masked": true}; one holding a masked path shows it as
-// {"$masked": true} inside.
 func appendRow(dst []byte, d wire.D, cols []string, masked []string, full bool, scratch *[]byte) []byte {
 	dst = append(dst, '[')
 	for i, name := range cols {
@@ -741,9 +675,6 @@ func appendRow(dst []byte, d wire.D, cols []string, masked []string, full bool, 
 	return append(dst, ']')
 }
 
-// maskPath is v with the value at path (through documents, and through
-// every element of an array) replaced by maskedValue. It copies what it
-// changes.
 func maskPath(v any, path []string) any {
 	switch x := v.(type) {
 	case wire.D:
@@ -759,9 +690,7 @@ func maskPath(v any, path []string) any {
 		}
 		return out
 	case wire.A:
-		// A position (items.0.email) or a placeholder ($, $[]) masks the
-		// field in every element: MongoDB reaches it through any of them.
-		// In a document, a numeric part is a key like any other.
+
 		rest := path
 		if p := path[0]; p == "$" || strings.HasPrefix(p, "$[") || strings.Trim(p, "0123456789") == "" {
 			rest = path[1:]
@@ -779,8 +708,6 @@ func maskPath(v any, path []string) any {
 	return v
 }
 
-// queryError maps a server error of a read: a time limit is the
-// caller's to see; others are invalid requests (a bad filter).
 func queryError(err error) error {
 	if se, ok := errors.AsType[*wire.ServerError](err); ok {
 		if se.Code == wire.CodeUnauthorized {
@@ -807,7 +734,6 @@ func docStr(v any, key string) string {
 	return str
 }
 
-// asInt reads a number field (servers send int32, int64 or double).
 func asInt(v any, _ bool) int64 {
 	switch n := v.(type) {
 	case int32:
@@ -820,7 +746,6 @@ func asInt(v any, _ bool) int64 {
 	return 0
 }
 
-// firstBatch is a cursor reply's first batch.
 func firstBatch(reply wire.D) wire.A {
 	c, _ := reply.Get("cursor")
 	b, _ := asDoc(c).Get("firstBatch")

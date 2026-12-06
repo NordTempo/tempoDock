@@ -105,8 +105,7 @@ func registerScans(s *Server, a huma.API) {
 			hctx.SetHeader("Content-Type", "application/gzip")
 			hctx.SetHeader("Content-Disposition", fmt.Sprintf("attachment; filename=%q", exp.Name))
 			hctx.SetStatus(http.StatusOK)
-			// Headers are sent: a failure midway can only cut the stream,
-			// which the gzip trailer missing makes plain to the reader.
+
 			_ = exp.Write(hctx.BodyWriter())
 		}}, nil
 	})
@@ -178,7 +177,7 @@ func registerScans(s *Server, a huma.API) {
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "import-scan-database", Method: http.MethodPut, Path: Prefix + "/scanning/database",
-		// The upload streams; it can't run again from JSON.
+
 		Metadata: map[string]any{"replay": false},
 		Summary:  "Import a vulnerability database", Tags: tags,
 		Description: "For installs without internet access: upload a Grype database archive (as `grype db list` lists them, about 200 MB). " +
@@ -192,8 +191,6 @@ func registerScans(s *Server, a huma.API) {
 	})
 }
 
-// uploadInput keeps the raw request body for a handler that streams it
-// (Huma reads no body for inputs without a Body field).
 type uploadInput struct{ body io.Reader }
 
 // Resolve captures the raw request body.

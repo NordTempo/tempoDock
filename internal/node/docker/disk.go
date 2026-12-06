@@ -41,7 +41,7 @@ func (r *Runtime) DiskUsage(ctx context.Context, req node.PruneImagesRequest) (n
 			out.ImagesOther += own
 		}
 	}
-	// TotalSize counts each layer once; what no single image owns is shared.
+
 	out.ImagesShared = max(res.Images.TotalSize-unique, 0)
 	scanDB := r.scanDBVolume()
 	for _, v := range res.Volumes.Items {
@@ -58,7 +58,7 @@ func (r *Runtime) DiskUsage(ctx context.Context, req node.PruneImagesRequest) (n
 		case scanDB:
 			u.Role = node.VolumeScanDB
 			if req.Tool != "" && size > 0 {
-				// The reading goes on without it: it is a detail.
+
 				out.ScanLeftovers, _ = r.scanLeftovers(ctx, req.Tool, node.LabelsFrom(v.Labels), false)
 			}
 		case AnalyticsVolume:
@@ -75,13 +75,8 @@ func (r *Runtime) DiskUsage(ctx context.Context, req node.PruneImagesRequest) (n
 	return out, nil
 }
 
-// dfAttempts is how often systemDF asks Docker. Docker fails the whole
-// call when a container goes away while it is counted (a deploy's
-// cutover), which a second try a moment later doesn't hit.
 const dfAttempts = 3
 
-// systemDF is Docker's disk usage of containers, images and volumes,
-// asked again when a container went away meanwhile.
 func (r *Runtime) systemDF(ctx context.Context) (client.DiskUsageResult, error) {
 	var err error
 	for attempt := range dfAttempts {
@@ -100,8 +95,6 @@ func (r *Runtime) systemDF(ctx context.Context) (client.DiskUsageResult, error) 
 	return client.DiskUsageResult{}, fmt.Errorf("docker disk usage: %w", err)
 }
 
-// dirSize is the size of the regular files under dir; what it can't read
-// isn't counted.
 func dirSize(dir string) int64 {
 	var n int64
 	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {

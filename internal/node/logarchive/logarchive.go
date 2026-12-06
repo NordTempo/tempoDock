@@ -39,22 +39,15 @@ import (
 func Dir(dataDir string) string { return filepath.Join(dataDir, "logs") }
 
 const (
-	// ext is an archive's file name suffix, after the release ID.
 	ext = ".jsonl.gz"
-	// tempPrefix starts a member being written; Prune removes ones a
-	// crash left behind once they are tempStale old.
+
 	tempPrefix = ".archive-"
 	tempStale  = time.Hour
-	// maxText truncates one line's text when it is archived, as the node
-	// link does (remote's maxLogText).
+
 	maxText = 64 << 10
-	// maxLine is the longest archive line a reader accepts: maxText of
-	// text, JSON escaped. A longer one ends the read.
+
 	maxLine = 1 << 20
-	// minFreeBytes and minFreePercent are the free space below which no
-	// archive is written (ErrLowDisk): log history must never be what
-	// fills a server's disk, and on a nearly full one the apps need what
-	// is left. A container's archive is a few MB, well inside either.
+
 	minFreeBytes   = 1 << 30
 	minFreePercent = 5
 )
@@ -62,13 +55,8 @@ const (
 // ErrLowDisk is Write refusing to archive on a nearly full disk.
 var ErrLowDisk = errors.New("the disk is nearly full")
 
-// freeSpace reads a filesystem's free and total bytes (diskFree; tests
-// replace it).
 var freeSpace = diskFree
 
-// checkFree returns ErrLowDisk (wrapped, with the numbers) when dir's
-// filesystem has less than minFreeBytes or minFreePercent free. Unknown
-// free space doesn't stop a write.
 func checkFree(dir string) error {
 	free, total, ok := freeSpace(dir)
 	if !ok || total == 0 {
@@ -80,26 +68,19 @@ func checkFree(dir string) error {
 	return nil
 }
 
-// mu serialises committing members and applying limits, so an archive
-// being appended to is never removed halfway and two members of one
-// release don't interleave. A process has one data dir.
 var mu sync.Mutex
 
-// record is one archived line.
 type record struct {
 	T time.Time `json:"t"`
 	S string    `json:"s"`
 	X string    `json:"x"`
 }
 
-// validID reports whether s is a decimal ID as dock writes them (no sign,
-// no leading zero), so it can't name anything but one path element.
 func validID(s string) bool {
 	n, err := strconv.ParseUint(s, 10, 64)
 	return err == nil && strconv.FormatUint(n, 10) == s
 }
 
-// path is a release's archive under root, or an error for IDs that aren't.
 func path(root, service, release string) (string, error) {
 	if !validID(service) || !validID(release) {
 		return "", fmt.Errorf("log archive: service %q and release %q must be numeric IDs", service, release)
@@ -176,8 +157,6 @@ func Write(root, service, release string, limits node.LogLimits, fill func(add f
 	return size, nil
 }
 
-// commit makes the member in tmp part of target: a rename when target is
-// new, else an append (mu held). A failed append leaves target as it was.
 func commit(tmp *os.File, target string) error {
 	if _, err := os.Stat(target); errors.Is(err, fs.ErrNotExist) {
 		return os.Rename(tmp.Name(), target)
@@ -197,8 +176,7 @@ func commit(tmp *os.File, target string) error {
 		return err
 	}
 	if _, err := copyMember(f, tmp); err != nil {
-		// Half a member (a disk filling meanwhile) would end every read
-		// there, hiding the members appended after it: cut it off.
+
 		_ = f.Truncate(before)
 		_ = f.Close()
 		return err
@@ -206,11 +184,8 @@ func commit(tmp *os.File, target string) error {
 	return f.Close()
 }
 
-// copyMember appends a member to an archive (io.Copy; tests replace it).
 var copyMember = io.Copy
 
-// archiveFile is one release's archive: its name in a service's
-// directory, or <service>/<name> under the root for enforceTotal.
 type archiveFile struct {
 	name    string
 	release uint64
@@ -218,10 +193,6 @@ type archiveFile struct {
 	mtime   time.Time
 }
 
-// newestFirst orders archives by when they were last written, newest
-// first, and archives with the same mtime (written within one clock tick)
-// by release ID, later releases first, so a limit never drops the newer
-// archive in favour of an older one.
 func newestFirst(a, b archiveFile) int {
 	if c := b.mtime.Compare(a.mtime); c != 0 {
 		return c
@@ -229,20 +200,15 @@ func newestFirst(a, b archiveFile) int {
 	return cmp.Compare(b.release, a.release)
 }
 
-// archiveRelease is the release ID in an archive's file name, and whether
-// the name is an archive's at all.
 func archiveRelease(name string) (uint64, bool) {
 	id, ok := strings.CutSuffix(name, ext)
 	if !ok || !validID(id) {
 		return 0, false
 	}
-	n, _ := strconv.ParseUint(id, 10, 64) // validID parsed it
+	n, _ := strconv.ParseUint(id, 10, 64)
 	return n, true
 }
 
-// enforce removes a service directory's archives past limits: those last
-// written before now-MaxAge, then the oldest while the rest are over
-// MaxBytes (mu held). Stale temporary files go too.
 func enforce(dir string, limits node.LogLimits, now time.Time) (node.PruneResult, error) {
 	var out node.PruneResult
 	entries, err := os.ReadDir(dir)
@@ -270,7 +236,7 @@ func enforce(dir string, limits node.LogLimits, now time.Time) (node.PruneResult
 			}
 		}
 	}
-	// Newest first; what doesn't fit, or is too old, goes.
+
 	slices.SortFunc(files, newestFirst)
 	var total int64
 	var errs []error
@@ -327,9 +293,7 @@ func Prune(root string, p node.LogPrune) (node.PruneResult, error) {
 			}
 			continue
 		}
-		// A service created after the caller listed its services may
-		// already have archives: a directory written to lately stays
-		// until a later pass.
+
 		if info, err := e.Info(); err != nil || now.Sub(info.ModTime()) < tempStale {
 			continue
 		}
@@ -350,10 +314,6 @@ func Prune(root string, p node.LogPrune) (node.PruneResult, error) {
 	return out, errors.Join(errs...)
 }
 
-// enforceTotal removes the oldest archives under root, of any service,
-// while all of them together are over max (0: no cap; mu held). It reads
-// every service directory: a few hundred entries on a busy server, once
-// per archive.
 func enforceTotal(root string, max int64) (node.PruneResult, error) {
 	var out node.PruneResult
 	if max <= 0 {
@@ -403,7 +363,6 @@ func enforceTotal(root string, max int64) (node.PruneResult, error) {
 	return out, errors.Join(errs...)
 }
 
-// usage counts the archives in a service directory and their bytes.
 func usage(dir string) (files int, bytes int64) {
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
@@ -415,7 +374,6 @@ func usage(dir string) (files int, bytes int64) {
 	return files, bytes
 }
 
-// lineBuffer is how many decoded lines may wait for a reader's consumer.
 const lineBuffer = 256
 
 // Read streams the lines of a release's archive under root, oldest first:
@@ -448,8 +406,7 @@ func Read(ctx context.Context, root string, q node.LogArchiveQuery) (<-chan node
 			}
 		}
 		if q.Tail > maxRing {
-			// A long tail is a count, then a second read that skips the
-			// lines before it: memory stays a line, not the archive.
+
 			all := node.LogArchiveQuery{Since: q.Since}
 			skip := -q.Tail
 			_ = scan(f, all, func(node.LogLine) bool { skip++; return ctx.Err() == nil })
@@ -470,17 +427,13 @@ func Read(ctx context.Context, root string, q node.LogArchiveQuery) (<-chan node
 	return ch, nil
 }
 
-// maxRing is the longest tail Read keeps in memory while it reads; a
-// longer one reads the archive twice instead.
 const maxRing = 4096
 
-// scan reads an archive from r and emits its lines as Read describes. It
-// returns once emit refuses a line, at the end, or at the first damage.
 func scan(r io.Reader, q node.LogArchiveQuery, emit func(node.LogLine) bool) error {
 	gz, err := gzip.NewReader(bufio.NewReaderSize(r, 64<<10))
 	if err != nil {
 		if errors.Is(err, io.EOF) {
-			return nil // an empty file: no members yet
+			return nil
 		}
 		return err
 	}
@@ -515,9 +468,6 @@ func scan(r io.Reader, q node.LogArchiveQuery, emit func(node.LogLine) bool) err
 	return sc.Err()
 }
 
-// wholeLines splits like bufio.ScanLines but drops a last line without
-// its newline: every archived line has one, so that is the start of a
-// member cut short.
 func wholeLines(data []byte, atEOF bool) (int, []byte, error) {
 	if i := bytes.IndexByte(data, '\n'); i >= 0 {
 		return i + 1, data[:i], nil
@@ -528,11 +478,10 @@ func wholeLines(data []byte, atEOF bool) (int, []byte, error) {
 	return 0, nil, nil
 }
 
-// ring keeps the last n raw lines, reusing their buffers.
 type ring struct {
 	slots [][]byte
 	n     int
-	next  int // the oldest slot once full
+	next  int
 }
 
 func (r *ring) add(line []byte) {
@@ -544,7 +493,6 @@ func (r *ring) add(line []byte) {
 	r.next = (r.next + 1) % r.n
 }
 
-// all yields the kept lines, oldest first.
 func (r *ring) all() func(yield func([]byte) bool) {
 	return func(yield func([]byte) bool) {
 		for i := range r.slots {
@@ -555,10 +503,8 @@ func (r *ring) all() func(yield func([]byte) bool) {
 	}
 }
 
-// timePrefix starts every line Write encodes, before the time.
 var timePrefix = []byte(`{"t":"`)
 
-// lineTime reads a line's time without decoding the rest of it.
 func lineTime(raw []byte) (time.Time, bool) {
 	rest, ok := bytes.CutPrefix(raw, timePrefix)
 	if !ok {
@@ -572,7 +518,6 @@ func lineTime(raw []byte) (time.Time, bool) {
 	return t, err == nil
 }
 
-// decode parses one archive line; a damaged one is skipped.
 func decode(raw []byte) (node.LogLine, bool) {
 	var r record
 	if err := json.Unmarshal(raw, &r); err != nil {
@@ -581,7 +526,6 @@ func decode(raw []byte) (node.LogLine, bool) {
 	return node.LogLine{Time: r.T, Stream: r.S, Text: r.X}, true
 }
 
-// truncate cuts s to at most n bytes, on a rune boundary.
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s

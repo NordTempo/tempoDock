@@ -23,7 +23,6 @@ import (
 // is tunnelled through the API to the service's private port, one upgraded
 // HTTP request per connection.
 
-// connectOutput is `dock connect --json`'s one line before it serves.
 type connectOutput struct {
 	Service  string `json:"service"`
 	Port     int    `json:"port"`
@@ -120,7 +119,6 @@ password, pointed at the local port (audited as data.reveal).`,
 	return cmd
 }
 
-// connectHint replaces the generic hint of a permission error.
 func connectHint(err error) error {
 	e, ok := errors.AsType[*output.Error](err)
 	if p, isProblem := errors.AsType[*apiclient.Problem](err); ok && isProblem && p.Status == http.StatusForbidden {
@@ -129,8 +127,6 @@ func connectHint(err error) error {
 	return err
 }
 
-// listenLocal listens on 127.0.0.1: on port if set, else on the service's
-// port, else on any free one.
 func listenLocal(port, servicePort int) (net.Listener, error) {
 	if port != 0 {
 		ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
@@ -145,8 +141,6 @@ func listenLocal(port, servicePort int) (net.Listener, error) {
 	return net.Listen("tcp", "127.0.0.1:0")
 }
 
-// localURL points a connection URL at the local listener, keeping its
-// scheme, credentials, path and query.
 func localURL(raw, local string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -156,11 +150,6 @@ func localURL(raw, local string) string {
 	return u.String()
 }
 
-// serveTunnels accepts connections on ln until ctx ends, opening a tunnel
-// for each and copying both ways until either side closes. A tunnel that
-// can't open is reported to fail and its connection closed; the others go
-// on. When ctx ends, every connection is closed and serveTunnels returns
-// nil once they are.
 func serveTunnels(ctx context.Context, ln net.Listener, open func(context.Context) (io.ReadWriteCloser, error), fail func(error)) error {
 	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
 	defer stop()
@@ -188,8 +177,6 @@ func serveTunnels(ctx context.Context, ln net.Listener, open func(context.Contex
 	}
 }
 
-// pipe copies between a local connection and its tunnel until either
-// side ends or ctx does, then closes both.
 func pipe(ctx context.Context, local net.Conn, remote io.ReadWriteCloser) {
 	var once sync.Once
 	closeBoth := func() { once.Do(func() { _, _ = local.Close(), remote.Close() }) }

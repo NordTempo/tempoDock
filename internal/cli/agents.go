@@ -101,7 +101,6 @@ you, signed in on the Account page. --agent narrows one agent only.`,
 	return cmd
 }
 
-// newAgentRulesCmd is `dock agent rules`: the organization's.
 func newAgentRulesCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use: "rules", Short: "The organization's agent rules: the most its agents may use, per area and kind, and where they ask an approver (admin)", Args: cobra.NoArgs,
@@ -119,7 +118,6 @@ func newAgentRulesCmd(g *globals) *cobra.Command {
 	}
 }
 
-// newAgentRuleCmd is `dock agent rule AREA=LEVEL...`.
 func newAgentRuleCmd(g *globals) *cobra.Command {
 	var kinds []string
 	var ask, noAsk bool
@@ -175,8 +173,6 @@ changes there wait for an approver.`,
 	return cmd
 }
 
-// printAgentSettings shows a setting as a table: an area per row, a kind
-// per column, "ask" after a level its changes ask first in.
 func printAgentSettings(g *globals, a apitypes.AgentSettings) error {
 	return g.io.Print(a, func() error {
 		t := g.io.Table("area", "production", "other", "previews")

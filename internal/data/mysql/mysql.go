@@ -34,19 +34,15 @@ import (
 )
 
 const (
-	// connectTimeout bounds dialing plus the login.
 	connectTimeout = 10 * time.Second
-	// queryGrace is how long past its statement timeout a statement may
-	// take before the engine kills it and gives up on the connection.
+
 	queryGrace = 5 * time.Second
-	// killTimeout bounds the connection that sends KILL QUERY.
+
 	killTimeout = 5 * time.Second
-	// readLockWait and writeLockWait are innodb_lock_wait_timeout and
-	// lock_wait_timeout (metadata locks), in seconds: the server's
-	// minimum is 1.
+
 	readLockWait  = 1
 	writeLockWait = 2
-	// minMySQL and minMariaDB are the oldest supported versions.
+
 	minMySQL   = 80000
 	minMariaDB = 100600
 )
@@ -55,11 +51,10 @@ const (
 // safe for concurrent use.
 type Engine struct {
 	conns *conncache.Cache[*conn]
-	// mu guards schemas and closed.
+
 	mu     sync.Mutex
 	closed bool
-	// schemas caches introspection per database for schemaTTL; an entry
-	// is dropped with its last connection or by Forget.
+
 	schemas   map[int64]*catalog
 	schemaTTL time.Duration
 }
@@ -83,23 +78,18 @@ func (e *Engine) Kind() apitypes.DataEngine { return apitypes.EngineMySQL }
 // Redact replaces sql's literal values with ? and drops its comments.
 func (e *Engine) Redact(sql string) string { return redact(sql) }
 
-// conn is one connection with what the engine set on its session.
 type conn struct {
 	*wire.Conn
-	// mariadb picks MariaDB's variants of statements.
+
 	mariadb bool
-	// timeout is the session's statement timeout now.
+
 	timeout time.Duration
-	// dial and cred open the connection that kills this one's query.
+
 	dial func(context.Context) (*wire.Conn, error)
 }
 
-// cached is one connection held from the cache.
 type cached = conncache.Conn[*conn]
 
-// newCache returns the engine's connection cache; zero limits are package
-// data's. Closing a database's last connection drops its cached schema
-// (under the cache's lock: e.mu is never held while calling the cache).
 func (e *Engine) newCache(idle time.Duration, maxConns int) *conncache.Cache[*conn] {
 	return conncache.New(conncache.Options[*conn]{
 		IdleTimeout: idle,
@@ -114,7 +104,6 @@ func (e *Engine) newCache(idle time.Duration, maxConns int) *conncache.Cache[*co
 	})
 }
 
-// acquire hands out a connection to t as role. Release it with release.
 func (e *Engine) acquire(ctx context.Context, t data.Target, role data.Role) (*cached, error) {
 	cred, err := credentials(t, role)
 	if err != nil {
@@ -129,10 +118,8 @@ func (e *Engine) acquire(ctx context.Context, t data.Target, role data.Role) (*c
 	return cn, nil
 }
 
-// release returns cn to the cache (or closes it when broken).
 func (e *Engine) release(cn *cached) { e.conns.Release(cn) }
 
-// credentials picks the login for one of the engine's roles.
 func credentials(t data.Target, role data.Role) (data.Credentials, error) {
 	var cred data.Credentials
 	switch role {
@@ -151,8 +138,6 @@ func credentials(t data.Target, role data.Role) (data.Credentials, error) {
 	return cred, nil
 }
 
-// dialWire opens one logged-in wire connection to t as cred, with
-// database as the default (none when empty).
 func (e *Engine) dialWire(ctx context.Context, t data.Target, cred data.Credentials, database string) (*wire.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
@@ -173,9 +158,6 @@ func (e *Engine) dialWire(ctx context.Context, t data.Target, cred data.Credenti
 	return c, nil
 }
 
-// open connects as role and sets the session up: UTC, lock waits, and
-// for readers the statement timeout. One round trip after the login. The
-// monitor has no default database: it may not use the app's.
 func (e *Engine) open(ctx context.Context, t data.Target, cred data.Credentials, role data.Role) (*conn, error) {
 	database := t.Database
 	if role == data.RoleMonitor {
@@ -203,7 +185,6 @@ func (e *Engine) open(ctx context.Context, t data.Target, cred data.Credentials,
 	return c, nil
 }
 
-// timeoutVar is the session statement timeout assignment.
 func timeoutVar(mariadb bool, d time.Duration) string {
 	if mariadb {
 		return "max_statement_time = " + strconv.FormatFloat(d.Seconds(), 'f', -1, 64)
@@ -211,7 +192,6 @@ func timeoutVar(mariadb bool, d time.Duration) string {
 	return "max_execution_time = " + strconv.FormatInt(d.Milliseconds(), 10)
 }
 
-// setTimeout sets the session's statement timeout to d when it differs.
 func (c *conn) setTimeout(ctx context.Context, d time.Duration) error {
 	if c.timeout == d {
 		return nil
@@ -223,16 +203,8 @@ func (c *conn) setTimeout(ctx context.Context, d time.Duration) error {
 	return nil
 }
 
-// callTimeout bounds one statement whose context has no deadline; tests
-// shorten it.
 var callTimeout = data.CallTimeout
 
-// watch bounds a call on c by ctx: the connection's deadline is ctx's
-// plus queryGrace (callTimeout from now without one, so a server that
-// stops answering never holds the connection for good), and a context
-// that ends kills the running statement
-// from a second connection (KILL QUERY, which a user may send for its own
-// connections) and marks c broken. Call the returned stop when done.
 func (c *conn) watch(ctx context.Context) (stop func()) {
 	if d, ok := ctx.Deadline(); ok {
 		_ = c.NetConn().SetDeadline(d.Add(queryGrace))
@@ -247,19 +219,18 @@ func (c *conn) watch(ctx context.Context) (stop func()) {
 			_, _ = k.Exec("KILL QUERY " + strconv.FormatUint(uint64(c.ID), 10))
 			_ = k.Close()
 		}
-		// Whatever the statement does now, give it queryGrace and no more.
+
 		_ = c.NetConn().SetDeadline(time.Now().Add(queryGrace))
 	})
 	return func() {
 		if !after() {
-			// The kill ran: the connection's state is unknown.
+
 			c.MarkBroken()
 		}
 		_ = c.NetConn().SetDeadline(time.Time{})
 	}
 }
 
-// exec runs one statement without a result set, bounded by ctx.
 func (c *conn) exec(ctx context.Context, sql string) error {
 	stop := c.watch(ctx)
 	defer stop()
@@ -267,12 +238,8 @@ func (c *conn) exec(ctx context.Context, sql string) error {
 	return err
 }
 
-// isMariaDB reports whether a server version string is MariaDB's.
 func isMariaDB(version string) bool { return strings.Contains(version, "MariaDB") }
 
-// serverInfo parses a version string: "8.4.3" is 80403, MariaDB's
-// "11.4.4-MariaDB-ubu2404" (or "5.5.5-10.6.18-MariaDB" from old
-// handshakes) is shown as "MariaDB 11.4.4" and numbered 110404.
 func serverInfo(version string) data.ServerInfo {
 	v := version
 	maria := isMariaDB(v)
@@ -294,8 +261,6 @@ func serverInfo(version string) data.ServerInfo {
 	return info
 }
 
-// unsupported is ErrUnsupported for a server older than the engine
-// supports, or nil.
 func unsupported(info data.ServerInfo, maria bool) error {
 	switch {
 	case maria && info.VersionNum < minMariaDB:
@@ -340,8 +305,6 @@ WHERE PRIVILEGE_TYPE = 'CREATE USER' AND IS_GRANTABLE = 'YES'
 	return info, nil
 }
 
-// ownerConn opens an uncached connection as the owner and checks the
-// version.
 func (e *Engine) ownerConn(ctx context.Context, t data.Target, owner data.Credentials) (*conn, data.ServerInfo, error) {
 	if t.Dial == nil {
 		return nil, data.ServerInfo{}, fmt.Errorf("%w: no way to reach the database", data.ErrUnreachable)
@@ -364,10 +327,6 @@ func (e *Engine) ownerConn(ctx context.Context, t data.Target, owner data.Creden
 	return c, info, nil
 }
 
-// query runs sql and calls row for each row (values valid during the
-// call), bounded by ctx. The result must have at least cols columns, the
-// ones row reads by position: a server that sends fewer gets an error, not
-// an index past the row.
 func (c *conn) query(ctx context.Context, sql string, cols int, row func([][]byte) error) error {
 	stop := c.watch(ctx)
 	defer stop()
@@ -409,26 +368,22 @@ func (e *Engine) Close() {
 	e.mu.Unlock()
 }
 
-// Server error numbers the engine maps.
 const (
-	errAccessDenied       = 1045 // login refused
+	errAccessDenied       = 1045
 	errDBAccessDenied     = 1044
 	errTooManyConns       = 1040
-	errUserConns          = 1203 // MAX_USER_CONNECTIONS
+	errUserConns          = 1203
 	errTableAccessDenied  = 1142
 	errColumnAccessDenied = 1143
 	errNoSuchTable        = 1146
 	errLockWait           = 1205
 	errInterrupted        = 1317
-	errMySQLTimeout       = 3024 // max_execution_time
-	errMariaDBTimeout     = 1969 // max_statement_time
-	errBadValue           = 1366 // incorrect value for a column (state HY000)
-	errUnknownThread      = 1094 // KILL of a connection that is gone
+	errMySQLTimeout       = 3024
+	errMariaDBTimeout     = 1969
+	errBadValue           = 1366
+	errUnknownThread      = 1094
 )
 
-// loginError maps a connect error: a refused login becomes loginErr
-// (ErrNotSetUp for Dock's users, ErrLoginFailed for the owner), a full
-// server ErrFull, anything else ErrUnreachable.
 func loginError(ctx context.Context, err error, loginErr error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -448,10 +403,6 @@ func loginError(ctx context.Context, err error, loginErr error) error {
 	return fmt.Errorf("%w: %w", data.ErrUnreachable, err)
 }
 
-// dbError maps an error of a structured read or write: a missing
-// privilege (a table created since the last grants sync) is
-// ErrNoPrivilege, a missing table ErrNoTable, other errors in the request
-// ErrInvalid with the server's message; anything else passes through.
 func dbError(err error) error {
 	e, ok := errors.AsType[*wire.Error](err)
 	if !ok {

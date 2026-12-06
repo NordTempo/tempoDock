@@ -25,19 +25,12 @@ import (
 const (
 	defaultInterval = time.Second
 	probeTimeout    = 5 * time.Second
-	// tcpSettle is how long a TCP probe waits for the connection to be
-	// closed by docker-proxy, which accepts on the host port even when
-	// nothing listens inside the container. It closes within a millisecond
-	// (0.1-0.4 ms measured), so 50 ms leaves wide headroom.
+
 	tcpSettle = 50 * time.Millisecond
 )
 
-// probeBackoff are the waits between the first probes: most apps listen
-// within a few hundred milliseconds of starting, and every deploy waits
-// for the probe that sees it. After these, probes run every interval.
 var probeBackoff = [...]time.Duration{50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond}
 
-// probeDelay is the wait after the n-th (zero-based) failed probe.
 func probeDelay(n int, interval time.Duration) time.Duration {
 	if n < len(probeBackoff) {
 		return min(probeBackoff[n], interval)
@@ -63,12 +56,6 @@ func (r *Runtime) HealthCheck(ctx context.Context, c node.Container, hc node.Hea
 		interval = defaultInterval
 	}
 
-	// Die events make crashes visible immediately and carry the exit code,
-	// which Docker resets once the restart policy brings the container back.
-	// OOM events are kept for the same reason: Docker clears OOMKilled when
-	// the container starts again, often before the die can be inspected.
-	// They are read from the container's start on: an app that exits at
-	// once can die and be restarted before this subscribes.
 	evCtx, stopEvents := context.WithCancel(ctx)
 	defer stopEvents()
 	var since string
@@ -94,9 +81,7 @@ func (r *Runtime) HealthCheck(ctx context.Context, c node.Container, hc node.Hea
 			}
 		} else {
 			if err := crashed(st, c.RestartCount, oom); err != nil {
-				// Restarted between two checks: the restart's events may
-				// not be read yet. Its die carries the exit code (inspect
-				// shows the new run), and an oom one says why it died.
+
 				if errors.Is(err, errRestarted) && evs != nil {
 					if code, died, oom := awaitDie(ctx, evs, oom); died || oom {
 						return node.ExitedError(code, oom, memoryLimit(st))
@@ -137,13 +122,12 @@ func (r *Runtime) HealthCheck(ctx context.Context, c node.Container, hc node.Hea
 			st, err := r.inspect(ctx, c.ID)
 			oom = oom || err == nil && st.State != nil && st.State.OOMKilled
 			if !oom && code == oomExitCode {
-				// Killed: the oom event may still be on its way.
+
 				oom = awaitOOM(ctx, evs)
 			}
 			return node.ExitedError(code, oom, memoryLimit(st))
 		case err := <-evErrs:
-			// Polling still catches crashes via state and restart count,
-			// just less promptly.
+
 			if ctx.Err() == nil {
 				slog.Debug("health check event stream failed", "container", c.ID, "err", err)
 			}
@@ -153,12 +137,8 @@ func (r *Runtime) HealthCheck(ctx context.Context, c node.Container, hc node.Hea
 	}
 }
 
-// oomExitCode is the exit code of a process killed by SIGKILL, which is how
-// the kernel's OOM killer ends it.
 const oomExitCode = 137
 
-// awaitOOM waits briefly for an oom event after a die with oomExitCode,
-// since Docker doesn't guarantee their order.
 func awaitOOM(ctx context.Context, evs <-chan events.Message) bool {
 	t := time.NewTimer(500 * time.Millisecond)
 	defer t.Stop()
@@ -176,13 +156,10 @@ func awaitOOM(ctx context.Context, evs <-chan events.Message) bool {
 	}
 }
 
-// awaitDie waits briefly for the die event of a restart that inspect saw
-// first and returns its exit code. oom says an oom event was already seen;
-// one arriving now counts too.
 func awaitDie(ctx context.Context, evs <-chan events.Message, oom bool) (code int, died, oomSeen bool) {
 	t := time.NewTimer(500 * time.Millisecond)
 	defer t.Stop()
-	// A die with oomExitCode waits on for its oom event, as awaitOOM does.
+
 	for !died || (!oom && code == oomExitCode) {
 		select {
 		case ev := <-evs:
@@ -202,7 +179,6 @@ func awaitDie(ctx context.Context, evs <-chan events.Message, oom bool) (code in
 	return code, died, oom
 }
 
-// memoryLimit is a container's memory limit in bytes (0: none or unknown).
 func memoryLimit(st container.InspectResponse) int64 {
 	if st.HostConfig == nil {
 		return 0
@@ -210,8 +186,6 @@ func memoryLimit(st container.InspectResponse) int64 {
 	return st.HostConfig.Memory
 }
 
-// crashed reports whether st shows the container died or restarted since
-// the baseline restart count. oom says an oom event was seen.
 func crashed(st container.InspectResponse, baseRestarts int, oom bool) error {
 	s := st.State
 	if s == nil {
@@ -232,7 +206,6 @@ func crashed(st container.InspectResponse, baseRestarts int, oom bool) error {
 	return nil
 }
 
-// probe runs one check attempt against a running container.
 func probe(ctx context.Context, c node.Container, hc node.HealthCheck) error {
 	switch {
 	case hc.Path != "":
@@ -250,7 +223,6 @@ func probe(ctx context.Context, c node.Container, hc node.HealthCheck) error {
 	}
 }
 
-// healthClient never follows redirects: a 3xx already counts as healthy.
 var healthClient = &http.Client{
 	Timeout: probeTimeout,
 	CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -275,11 +247,6 @@ func probeHTTP(ctx context.Context, target string) error {
 	return nil
 }
 
-// probeNetwork checks that something accepts TCP connections on port of the
-// container, on its environment network (as Dial reaches it). Unlike the
-// loopback probe there is no docker-proxy in between, so a connect is
-// enough. With kind node.HealthPostgres the server must also answer that
-// it accepts connections (pgready.Check), within probeTimeout.
 func (r *Runtime) probeNetwork(ctx context.Context, st container.InspectResponse, port int, kind node.HealthKind) error {
 	addr, err := r.envAddr(ctx, st, node.LabelsFrom(st.Config.Labels))
 	if err != nil {
@@ -310,8 +277,7 @@ func probeTCP(ctx context.Context, port int) error {
 		return fmt.Errorf("connect to %s: %w", addr, err)
 	}
 	defer func() { _ = conn.Close() }()
-	// docker-proxy closes the connection right away when nothing listens in
-	// the container. A live server keeps it open (or sends a banner).
+
 	_ = conn.SetReadDeadline(time.Now().Add(tcpSettle))
 	if _, err := conn.Read(make([]byte, 1)); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
 		return fmt.Errorf("connect to %s: connection closed, is the app listening on the container port?", addr)
@@ -319,8 +285,6 @@ func probeTCP(ctx context.Context, port int) error {
 	return nil
 }
 
-// unwrapURLError drops net/http's "Get \"url\": " prefix, since callers
-// already say which URL failed.
 func unwrapURLError(err error) error {
 	if ue, ok := errors.AsType[*url.Error](err); ok {
 		return ue.Err

@@ -18,8 +18,6 @@ import (
 // Alerts and where they are sent (ADR 0020). An org's alerts by default;
 // --platform for the platform's (ADR 0062).
 
-// withPlatform adds platform=true to an alerts API path when the command
-// runs with --platform (a persistent flag of `dock alerts`).
 func withPlatform(cmd *cobra.Command, path string) string {
 	if on, _ := cmd.Flags().GetBool("platform"); on {
 		if strings.Contains(path, "?") {
@@ -148,7 +146,6 @@ func newAlertChannelListCmd(g *globals) *cobra.Command {
 	}
 }
 
-// remindEvery is a channel's renotify interval in words.
 func remindEvery(minutes int) string {
 	if minutes == 0 {
 		return "never"
@@ -156,7 +153,6 @@ func remindEvery(minutes int) string {
 	return "every " + (time.Duration(minutes) * time.Minute).String()
 }
 
-// channelFailing says whether a channel's deliveries fail, and why.
 func channelFailing(ch apitypes.AlertChannel) string {
 	if ch.Failures == 0 {
 		return "-"
@@ -164,7 +160,6 @@ func channelFailing(ch apitypes.AlertChannel) string {
 	return fmt.Sprintf("%d: %s", ch.Failures, ch.LastError)
 }
 
-// maxSecretInput bounds what a channel reads from stdin.
 const maxSecretInput = 4 << 10
 
 func newAlertChannelAddCmd(g *globals) *cobra.Command {
@@ -289,7 +284,6 @@ shown again.`,
 	return cmd
 }
 
-// stdinIfDash returns v, or a line read from stdin when v is "-".
 func (g *globals) stdinIfDash(v string) (string, error) {
 	if v != "-" {
 		return v, nil

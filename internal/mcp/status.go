@@ -40,8 +40,7 @@ func (h *handler) addStatusTools(s *mcpkit.Server[core.Actor]) {
 				if err != nil {
 					return mcpkit.Reply{}, err
 				}
-				// The 90-day uptime is enough for an agent: each day's
-				// history is the page's to draw and would fill a context.
+
 				for i := range p.Components {
 					p.Components[i].Days = nil
 				}
@@ -168,7 +167,7 @@ func (h *handler) addOutsideCheckTool(s *mcpkit.Server[core.Actor]) {
 			ExpectStatus    string `json:"expect_status,omitempty" pattern:"^([1-5][0-9][0-9]|2xx|3xx)$" doc:"Default 200."`
 			IntervalSeconds int    `json:"interval_seconds,omitempty" minimum:"0" maximum:"3600" doc:"60 to 3600, default 60."`
 			TimeoutSeconds  int    `json:"timeout_seconds,omitempty" minimum:"0" maximum:"30" doc:"1 to 30, default 10."`
-			// When it is down: only confirmed downtime alerts or counts.
+
 			FailuresBeforeDown int   `json:"failures_before_down,omitempty" minimum:"0" maximum:"10" doc:"Failures in a row before down, default 3."`
 			RetrySeconds       int   `json:"retry_seconds,omitempty" minimum:"0" maximum:"60" doc:"Retry after a failure, 10 to 60, default 20."`
 			SlowMs             *int  `json:"slow_ms,omitempty" minimum:"0" doc:"Fail answers slower than this; 0 (default): slow is up."`
@@ -219,7 +218,6 @@ func (h *handler) addOutsideCheckTool(s *mcpkit.Server[core.Actor]) {
 		})
 }
 
-// checkLine is an uptime check in a phrase for the model.
 func checkLine(ch apitypes.UptimeCheck) string {
 	s := fmt.Sprintf("check %d of %s (%s, every %ds, expects %s, down after %d failures", ch.ID, ch.URL, ch.State, ch.IntervalSeconds, ch.ExpectStatus, ch.FailuresBeforeDown)
 	if len(ch.UsedBy) > 0 {
@@ -232,7 +230,6 @@ func checkLine(ch apitypes.UptimeCheck) string {
 	return s + ")"
 }
 
-// incidentLine is an incident in a sentence for the model.
 func incidentLine(inc apitypes.StatusIncident) string {
 	if inc.State == apitypes.IncidentDraft {
 		return fmt.Sprintf("Incident %s %q is a draft on %s: not public until a person publishes it in Dock.", inc.ID, inc.Title, inc.Page)

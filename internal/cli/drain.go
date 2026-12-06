@@ -15,8 +15,6 @@ import (
 
 // Draining a server (ADR 0063): `dock server drain`.
 
-// newServerDrainCmd is `dock server drain <server>`: plan, confirm, start
-// and follow a drain, or --status, --resume [--skip] and --cancel.
 func newServerDrainCmd(g *globals) *cobra.Command {
 	var kind string
 	var targets []string
@@ -140,8 +138,6 @@ drain: --resume tries it again, --resume --skip leaves it and goes on.
 	return cmd
 }
 
-// followDrainOrPrint follows a started drain until it stops running, or
-// with detach prints it as it is.
 func (g *globals) followDrainOrPrint(ctx context.Context, s *session, path string, d apitypes.ServerDrain, detach bool) error {
 	if detach || d.Status != apitypes.DrainRunning {
 		return g.io.Print(d, func() error {
@@ -155,7 +151,7 @@ func (g *globals) followDrainOrPrint(ctx context.Context, s *session, path strin
 		return err
 	}
 	defer w.close()
-	// Read again now the stream is open, so nothing is missed between.
+
 	if d, err = get[apitypes.ServerDrain](ctx, s, path); err != nil {
 		return err
 	}
@@ -216,7 +212,6 @@ func (g *globals) followDrainOrPrint(ctx context.Context, s *session, path strin
 	return nil
 }
 
-// printDrainEnd is a followed drain's result.
 func (g *globals) printDrainEnd(d apitypes.ServerDrain) error {
 	if d.Status == apitypes.DrainSucceeded {
 		g.io.Successf("Drained %s", d.Server)
@@ -227,7 +222,6 @@ func (g *globals) printDrainEnd(d apitypes.ServerDrain) error {
 	return nil
 }
 
-// printDrain is a drain or plan as a table, its problems and forwards.
 func (g *globals) printDrain(d apitypes.ServerDrain) error {
 	if d.ID != 0 {
 		if err := g.io.Fields(
@@ -242,7 +236,7 @@ func (g *globals) printDrain(d apitypes.ServerDrain) error {
 		}
 		_, _ = fmt.Fprintln(g.io.Out)
 	}
-	if len(d.Items) > 0 && d.ID == 0 { // a plan
+	if len(d.Items) > 0 && d.ID == 0 {
 		t := g.io.Table("environment", "kind", "to", "data", "problem")
 		for _, it := range d.Items {
 			data := "-"

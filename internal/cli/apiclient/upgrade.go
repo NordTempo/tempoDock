@@ -18,7 +18,7 @@ import (
 // the request only.
 func (c *Client) Upgrade(ctx context.Context, path, protocol string) (io.ReadWriteCloser, error) {
 	c.upgradesOnce.Do(func() {
-		// HTTP/1.1 only: an HTTP/2 connection can't switch protocols.
+
 		tr := c.http.Transport.(*http.Transport).Clone()
 		tr.ForceAttemptHTTP2 = false
 		tr.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}

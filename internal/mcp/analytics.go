@@ -24,7 +24,6 @@ type SiteInput struct {
 	Filters []string
 }
 
-// siteQuery resolves a site input.
 func siteQuery(c *call, in SiteInput) (string, core.StatsQuery, error) {
 	p, err := projectOf(c, in.ProjectInput)
 	if err != nil {
@@ -37,7 +36,6 @@ func siteQuery(c *call, in SiteInput) (string, core.StatsQuery, error) {
 	return p, core.StatsQuery{Range: in.Range, Filters: fs}, err
 }
 
-// storeNote is what a reply says when the store couldn't answer.
 func storeNote(online bool, msg string) string {
 	if online {
 		return ""
@@ -45,9 +43,6 @@ func storeNote(online bool, msg string) string {
 	return " The analytics store didn't answer: " + msg + "."
 }
 
-// analyticsInput is the analytics tool's input: one report of a site,
-// and the arguments only some reports take. One tool rather than one per
-// report: every tool costs an agent's context on every turn.
 type analyticsInput struct {
 	ProjectInput
 	Report     string   `json:"report,omitempty" enum:"sites,stats,breakdown,errors,vitals,replays,goals,funnel" doc:"Default stats."`
@@ -63,7 +58,6 @@ type analyticsInput struct {
 	Funnel     string   `json:"funnel,omitempty" doc:"funnel: its name; default lists them."`
 }
 
-// addAnalyticsTools registers the analytics tool.
 func (h *handler) addAnalyticsTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "analytics", "Site analytics",
 		"Dock Analytics of a project's sites over a range: stats (visitors, views, bounce rate, top pages, sources), breakdown of one dimension, browser errors, Web Vitals (p75), session replays (listed only), goals, funnels; sites lists the sites.",
@@ -93,7 +87,6 @@ func (h *handler) addAnalyticsTools(s *mcpkit.Server[core.Actor]) {
 		})
 }
 
-// analyticsSites lists a project's sites.
 func (h *handler) analyticsSites(ctx context.Context, c *call, in ProjectInput) (mcpkit.Reply, error) {
 	p, err := projectOf(c, in)
 	if err != nil {
@@ -112,7 +105,6 @@ func (h *handler) analyticsSites(ctx context.Context, c *call, in ProjectInput) 
 	return mcpkit.Reply{Summary: fmt.Sprintf("%d live sites in %s: %s.", len(names), p, list(names)), Data: sites}, nil
 }
 
-// analyticsStats is a site's dashboard.
 func (h *handler) analyticsStats(ctx context.Context, c *call, p string, q core.StatsQuery, in analyticsInput) (mcpkit.Reply, error) {
 	st, err := h.core.SiteStats(ctx, c.Actor, p, in.Site, q)
 	if err != nil {
@@ -128,7 +120,6 @@ func (h *handler) analyticsStats(ctx context.Context, c *call, p string, q core.
 	return mcpkit.Reply{Summary: sum + storeNote(st.StoreOnline, st.StoreError) + noticeText(st.Notice), Data: st}, nil
 }
 
-// analyticsBreakdown is the top values of one dimension.
 func (h *handler) analyticsBreakdown(ctx context.Context, c *call, p string, q core.StatsQuery, in analyticsInput) (mcpkit.Reply, error) {
 	if in.Dimension == "" {
 		return mcpkit.Reply{}, mcpkit.Invalid("pass dimension, e.g. referrer")
@@ -144,7 +135,6 @@ func (h *handler) analyticsBreakdown(ctx context.Context, c *call, p string, q c
 	return mcpkit.Reply{Summary: fmt.Sprintf("%d values of %s; top: %s.", len(b.Rows), b.Dimension, list(top)), Data: b}, nil
 }
 
-// analyticsErrors is a site's browser errors, or one group of them.
 func (h *handler) analyticsErrors(ctx context.Context, c *call, p string, q core.StatsQuery, in analyticsInput) (mcpkit.Reply, error) {
 	if in.Group != "" {
 		d, err := h.core.SiteError(ctx, c.Actor, p, in.Site, in.Group, q)
@@ -169,7 +159,6 @@ func (h *handler) analyticsErrors(ctx context.Context, c *call, p string, q core
 	return mcpkit.Reply{Summary: sum + storeNote(e.StoreOnline, e.StoreError), Data: e}, nil
 }
 
-// analyticsVitals is a site's Web Vitals.
 func (h *handler) analyticsVitals(ctx context.Context, c *call, p string, q core.StatsQuery, in analyticsInput) (mcpkit.Reply, error) {
 	dims := make([]analytics.Dimension, len(in.By))
 	for i, d := range in.By {
@@ -185,7 +174,6 @@ func (h *handler) analyticsVitals(ctx context.Context, c *call, p string, q core
 	return mcpkit.Reply{Summary: sum + storeNote(v.StoreOnline, v.StoreError), Data: v}, nil
 }
 
-// analyticsReplays lists a site's session replays.
 func (h *handler) analyticsReplays(ctx context.Context, c *call, p string, q core.StatsQuery, in analyticsInput) (mcpkit.Reply, error) {
 	r, err := h.core.SiteReplays(ctx, c.Actor, p, in.Site, q, in.ErrorsOnly, 50)
 	if err != nil {
@@ -198,7 +186,6 @@ func (h *handler) analyticsReplays(ctx context.Context, c *call, p string, q cor
 	return mcpkit.Reply{Summary: sum + storeNote(r.StoreOnline, r.StoreError), Data: r}, nil
 }
 
-// analyticsGoals is a site's goals.
 func (h *handler) analyticsGoals(ctx context.Context, c *call, p string, q core.StatsQuery, in analyticsInput) (mcpkit.Reply, error) {
 	g, err := h.core.SiteGoals(ctx, c.Actor, p, in.Site, q)
 	if err != nil {
@@ -212,7 +199,6 @@ func (h *handler) analyticsGoals(ctx context.Context, c *call, p string, q core.
 		storeNote(g.StoreOnline, g.StoreError), Data: g}, nil
 }
 
-// analyticsFunnel lists a site's funnels, or reads one.
 func (h *handler) analyticsFunnel(ctx context.Context, c *call, p string, q core.StatsQuery, in analyticsInput) (mcpkit.Reply, error) {
 	if in.Funnel == "" {
 		fs, err := h.core.SiteFunnels(ctx, c.Actor, p, in.Site)
@@ -237,13 +223,11 @@ func (h *handler) analyticsFunnel(ctx context.Context, c *call, p string, q core
 		storeNote(f.StoreOnline, f.StoreError), Data: f}, nil
 }
 
-// rangeText is a range as a reply says it.
 func rangeText(from, to int64) string {
 	f, t := time.UnixMilli(from).UTC(), time.UnixMilli(to).UTC()
 	return f.Format("Jan 2 15:04") + " to " + t.Format("Jan 2 15:04") + " UTC"
 }
 
-// noticeText is a notice as a sentence, or nothing.
 func noticeText(n string) string {
 	if n == "" {
 		return ""
@@ -251,7 +235,6 @@ func noticeText(n string) string {
 	return " Note: " + n + "."
 }
 
-// vitalText is a p75 with its rating, or "none".
 func vitalText(v apitypes.SiteVitals, name string, st apitypes.VitalStat) string {
 	if st.P75 < 0 {
 		return "none"
@@ -270,7 +253,6 @@ func vitalText(v apitypes.SiteVitals, name string, st apitypes.VitalStat) string
 	return val + " (needs improvement)"
 }
 
-// or is v, or def when v is the zero value.
 func or[T comparable](v, def T) T {
 	var zero T
 	if v == zero {

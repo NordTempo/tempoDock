@@ -20,7 +20,6 @@ type JobInput struct {
 	Job string `json:"job"`
 }
 
-// addJobTools registers the job tools.
 func (h *handler) addJobTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "list_jobs", "List a service's jobs",
 		"A service's scheduled jobs; with job, that job's latest runs.",
@@ -121,7 +120,6 @@ func (h *handler) addJobTools(s *mcpkit.Server[core.Actor]) {
 		})
 }
 
-// jobHistory is a scheduled job's latest runs, failed ones named.
 func (h *handler) jobHistory(ctx context.Context, c *call, ref core.ServiceRef, job string) (mcpkit.Reply, error) {
 	runs, err := h.core.JobRuns(ctx, c.Actor, ref, job)
 	if err != nil {

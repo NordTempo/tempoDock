@@ -18,15 +18,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// execStopGrace is how long a session's processes get after SIGHUP (a
-// terminal's hangup) before they are killed.
 const execStopGrace = 2 * time.Second
 
-// stopExecScript stops every process in the container whose environment
-// carries the session's marker ($1): SIGHUP, then SIGKILL for those left
-// after $2 tenths of a second. It needs sh, tr and grep (busybox or
-// coreutils); an image without them keeps the processes, as `docker
-// exec` would.
 const stopExecScript = `stop() { found=; for p in /proc/[0-9]*; do
   [ "$p" = "/proc/$$" ] && continue
   if tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -qx "` + node.ExecSessionVar + `=$1"; then found=1; kill -"$2" "${p#/proc/}" 2>/dev/null; fi
@@ -73,8 +66,7 @@ func (r *Runtime) Exec(ctx context.Context, req node.ExecRequest) (int, error) {
 		go func() {
 			_, err := io.Copy(att.Conn, st.Stdin)
 			if st.TTY {
-				// Closing a terminal session's input makes Docker end its
-				// output too; a terminal's end of input is Ctrl-D.
+
 				if err == nil {
 					_, _ = att.Conn.Write([]byte{4})
 				}
@@ -96,19 +88,15 @@ func (r *Runtime) Exec(ctx context.Context, req node.ExecRequest) (int, error) {
 	select {
 	case err := <-copied:
 		if err != nil && !errors.Is(err, io.EOF) {
-			// The caller stopped taking output: the session ends with it.
+
 			r.stopExec(req)
 			return 0, fmt.Errorf("exec output: %w", err)
 		}
 	case <-ctx.Done():
 		att.Close()
-		// Stopped first: the copy may be blocked in a write to a caller
-		// who stopped reading, which only their end of the stream (a
-		// write deadline) frees.
+
 		r.stopExec(req)
-		// The attach is closed, so the copy ends, unless it is in such a
-		// write: then the stream gets that one write after Exec returned
-		// (node.Containers.Exec says so).
+
 		select {
 		case err := <-copied:
 			if err != nil {
@@ -118,8 +106,7 @@ func (r *Runtime) Exec(ctx context.Context, req node.ExecRequest) (int, error) {
 		}
 		return 0, ctx.Err()
 	}
-	// The output ends as the process does; its exit code may take a
-	// moment to show in the inspect.
+
 	for range 50 {
 		res, err := r.cli.ExecInspect(ctx, created.ID, client.ExecInspectOptions{})
 		if err != nil {
@@ -136,13 +123,11 @@ func (r *Runtime) Exec(ctx context.Context, req node.ExecRequest) (int, error) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	// It closed its output but runs on: the session is over all the same.
+
 	r.stopExec(req)
 	return 0, errors.New("the command closed its output but kept running, so it was stopped")
 }
 
-// execTarget checks that req's container is a running app container
-// with the labels core expects there.
 func (r *Runtime) execTarget(ctx context.Context, req node.ExecRequest) error {
 	res, err := r.cli.ContainerInspect(ctx, req.ContainerID, client.ContainerInspectOptions{})
 	if cerrdefs.IsNotFound(err) {
@@ -164,8 +149,6 @@ func (r *Runtime) execTarget(ctx context.Context, req node.ExecRequest) error {
 	return nil
 }
 
-// resizeExec gives a terminal session each size from st.Resize until it
-// ended (the first came with the create).
 func (r *Runtime) resizeExec(ctx context.Context, id string, st *node.JobStream, ended <-chan struct{}) {
 	for {
 		select {
@@ -184,9 +167,6 @@ func (r *Runtime) resizeExec(ctx context.Context, id string, st *node.JobStream,
 	}
 }
 
-// stopExec stops what an ended session left running in its container:
-// a second exec, as root, that finds the processes by their marker
-// (stopExecScript). Best effort, bounded, outliving the session's ctx.
 func (r *Runtime) stopExec(req node.ExecRequest) {
 	ctx, cancel := context.WithTimeout(context.Background(), execStopGrace+10*time.Second)
 	defer cancel()
@@ -204,11 +184,9 @@ func (r *Runtime) stopExec(req node.ExecRequest) {
 		return
 	}
 	defer att.Close()
-	// The client stops watching ctx once the attach is upgraded: a stop
-	// that hangs is cut off at ctx's end.
+
 	stop := context.AfterFunc(ctx, att.Close)
 	defer stop()
-	// Its output ends when it does, so the next session never sees the
-	// old one's processes.
+
 	_, _ = io.Copy(io.Discard, att.Reader)
 }

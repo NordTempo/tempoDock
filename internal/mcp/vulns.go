@@ -13,7 +13,6 @@ import (
 // Image vulnerability scanning (ADR 0074), for agents: read only, with
 // read permission. Ignoring a finding is for people and the CLI.
 
-// addVulnTools registers list_vulnerabilities.
 func (h *handler) addVulnTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "list_vulnerabilities", "List vulnerabilities in live images",
 		"Vulnerabilities in live images and the version that fixes each: across the organization, or one service's image grouped by fix.",
@@ -30,8 +29,7 @@ func (h *handler) addVulnTools(s *mcpkit.Server[core.Actor]) {
 			}
 			if in.Service != "" {
 				if in.ProductionOnly && in.Environment == "" && c.Actor.EnvironmentName == "" {
-					// One service "in production": the project's production
-					// environment, when it has one.
+
 					e, err := h.productionEnv(ctx, c, in.ProjectInput)
 					if err != nil {
 						return mcpkit.Reply{}, err
@@ -65,8 +63,6 @@ func (h *handler) addVulnTools(s *mcpkit.Server[core.Actor]) {
 		})
 }
 
-// productionEnv is the name of the project's one production environment;
-// with none or several, environment must be named.
 func (h *handler) productionEnv(ctx context.Context, c *call, in ProjectInput) (string, error) {
 	p, err := projectOf(c, in)
 	if err != nil {
@@ -88,8 +84,6 @@ func (h *handler) productionEnv(ctx context.Context, c *call, in ProjectInput) (
 	return prod[0], nil
 }
 
-// serviceVulnSummary answers for one service: the counts and what fixes
-// the worst.
 func serviceVulnSummary(service string, d apitypes.ImageDetail) string {
 	sc := d.Scan
 	if sc.State != apitypes.ScanScanned {
@@ -115,8 +109,6 @@ func serviceVulnSummary(service string, d apitypes.ImageDetail) string {
 	return sum
 }
 
-// fixCounts is what a fix group fixes, worst first and only what it has:
-// "2 critical and 13 high", "13 high", "22 medium or low".
 func fixCounts(n apitypes.VulnCounts) string {
 	var parts []string
 	if n.Critical > 0 {
@@ -131,7 +123,6 @@ func fixCounts(n apitypes.VulnCounts) string {
 	return strings.Join(parts, " and ")
 }
 
-// orgVulnSummary answers across the org: the worst few findings and where.
 func orgVulnSummary(r apitypes.OrgFindings, production bool) string {
 	where := "live releases"
 	if production {

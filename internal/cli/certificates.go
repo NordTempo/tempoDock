@@ -18,11 +18,8 @@ import (
 // Uploaded TLS certificates (ADR 0112): an org's own certificates for
 // names ACME can't cover, served for every domain of the org they cover.
 
-// certificatesPath is where the org's uploaded certificates are.
 const certificatesPath = apiPrefix + "/org/certificates"
 
-// maxCertFile bounds what --cert and --key read, a little over what the
-// API takes so its own message explains a file that is too big.
 const maxCertFile = 128 << 10
 
 func newCertificateCmd(g *globals) *cobra.Command {
@@ -80,7 +77,6 @@ func newCertificateListCmd(g *globals) *cobra.Command {
 	}
 }
 
-// certExpiry is a certificate's end date and how far off it is.
 func certExpiry(t time.Time) string {
 	days := int(time.Until(t).Hours() / 24)
 	day := t.UTC().Format(time.DateOnly)
@@ -93,8 +89,6 @@ func certExpiry(t time.Time) string {
 	return fmt.Sprintf("%s (%d days)", day, days)
 }
 
-// certServes lists the hostnames a certificate serves: the first five,
-// then how many more (--json has them all).
 func certServes(ds []apitypes.CertificateDomain) string {
 	const shown = 5
 	if len(ds) == 0 {
@@ -169,7 +163,6 @@ It serves the organization's domains it covers at once, on every server.`,
 	return cmd
 }
 
-// readCertFile reads --cert or --key: a file, or stdin for "-".
 func (g *globals) readCertFile(name, flag string) (string, error) {
 	r := g.io.In
 	if name != "-" {

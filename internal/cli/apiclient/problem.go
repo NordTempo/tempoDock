@@ -44,7 +44,7 @@ type ProblemDetail struct {
 func (p *Problem) Error() string {
 	msg := p.Detail
 	if p.Refusal != nil && p.Refusal.Reason != "" {
-		// The fix is the hint (problemExit), not part of the message.
+
 		msg = p.Refusal.Reason
 	}
 	if msg == "" {
@@ -63,8 +63,6 @@ func (p *Problem) Error() string {
 	return msg
 }
 
-// codeExits maps problem codes to exit codes where the HTTP status alone is
-// too coarse. The server documents these codes; keep docs/cli.md in sync.
 var codeExits = map[string]output.ExitCode{
 	"build_failed":         output.ExitDeployFailed,
 	"deploy_failed":        output.ExitDeployFailed,
@@ -72,7 +70,6 @@ var codeExits = map[string]output.ExitCode{
 	"version_incompatible": output.ExitIncompatible,
 }
 
-// statusExit maps an HTTP status to an exit code.
 func statusExit(status int) output.ExitCode {
 	switch status {
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
@@ -92,15 +89,12 @@ func statusExit(status int) output.ExitCode {
 	}
 }
 
-// Default hints per exit code, used when the server gives none.
 var exitHints = map[output.ExitCode]string{
 	output.ExitAuth:         "Check which token is in use with `dock context current`, or log in again with `dock login <server-url>`.",
 	output.ExitUnreachable:  "The server or a proxy in front of it is not answering. Check `dock context current` and try again.",
 	output.ExitIncompatible: "Run `dock self-update` to install the CLI that matches the server, or `dock version` for the install command.",
 }
 
-// codeHints replace the exit code's hint for codes where it would mislead:
-// a server_offline 503 comes from a control plane that is answering.
 var codeHints = map[string]string{
 	"updating":           "Dock is updating itself and takes changes again in a minute or two; run the command again then. `dock update` shows how far it is.",
 	"environment_locked": "Run `dock request wait <id> --timeout 2m` next, again while it exits 5 (still waiting): it waits for an admin's decision in the UI (the Inbox) and exits 0 once the change ran as you, 3 if rejected (the admin's comment says why). Don't retry or work around it. Commands that stage a change take --deploy, so one request covers staging and applying.",
@@ -110,14 +104,11 @@ var codeHints = map[string]string{
 	// A dock login token is bound to the organization whose single
 	// sign-on the approving browser sign-in went through (ADR 0058).
 	"sso_required": "Sign in through your identity provider again in the browser, then retry.",
-	// Step-ups only ask browser sessions; tokens skip them.
+
 	"reauth_required": "Confirm it's you in the browser, where the action asks, then try again.",
 	"server_offline":  "The control plane is fine; the server the environment runs on isn't connected, and its apps keep running. Check `dock server list`, and the node there (`journalctl -u dock-node`).",
 }
 
-// problemError turns a non-2xx response into an *output.Error wrapping a
-// *Problem. Bodies that aren't problem+json (say, a proxy's HTML page) still
-// yield a Problem built from the status.
 func problemError(resp *http.Response) error {
 	p := &Problem{Status: resp.StatusCode}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -133,8 +124,6 @@ func problemError(resp *http.Response) error {
 	return problemExit(p, resp.StatusCode)
 }
 
-// problemExit wraps p in an *output.Error whose exit code follows status and
-// p.Code.
 func problemExit(p *Problem, status int) error {
 	exit := statusExit(status)
 	if e, ok := codeExits[p.Code]; ok {
@@ -150,8 +139,6 @@ func problemExit(p *Problem, status int) error {
 	return &output.Error{Exit: exit, Code: p.Code, Hint: hint, Err: p}
 }
 
-// refusalHint is what to do about a refusal: its fix, and whom to ask
-// when the server named them. An agent reads it as "stop and report".
 func refusalHint(r *apitypes.Refusal) string {
 	hint := upperFirst(r.Fix) + "."
 	if len(r.Ask) > 0 {
@@ -160,7 +147,6 @@ func refusalHint(r *apitypes.Refusal) string {
 	return hint
 }
 
-// upperFirst capitalizes s's first letter (ASCII), for a sentence.
 func upperFirst(s string) string {
 	if s == "" || s[0] < 'a' || s[0] > 'z' {
 		return s

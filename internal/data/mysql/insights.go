@@ -27,13 +27,11 @@ import (
 // index use unavailable and the rest working.
 
 const (
-	// insightTimeout is the statement timeout of insight queries.
 	insightTimeout = 2 * time.Second
-	// insightsDeadline bounds a whole Insights call.
+
 	insightsDeadline = 15 * time.Second
 )
 
-// Hint thresholds (data.Hints has the shared ones).
 const (
 	cacheLow          = 0.99
 	cacheLowReads     = 10_000
@@ -46,10 +44,8 @@ const (
 	unusedIndexAge    = 7 * 24 * time.Hour
 )
 
-// sessionWords are MySQL's words in session hints.
 var sessionWords = data.SessionWords{ID: "connection", Cleanup: "purge"}
 
-// status is what every view may need, read first.
 type status struct {
 	now        time.Time
 	started    time.Time
@@ -57,13 +53,10 @@ type status struct {
 	perfSchema bool
 	pageSize   int64
 	vars       map[string]int64
-	// newProcesslist: performance_schema.processlist exists and is on
-	// (MySQL 8.0.22+); unlike SHOW PROCESSLIST it takes no global mutex.
+
 	newProcesslist bool
 }
 
-// readStatus reads status variables, a few settings and the InnoDB
-// metrics MySQL keeps instead of status variables.
 func readStatus(ctx context.Context, c *conn) (status, error) {
 	st := status{now: time.Now().UTC(), vars: map[string]int64{}}
 	err := c.query(ctx, `SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_connected', 'Threads_running', 'Uptime',
@@ -103,7 +96,6 @@ func atoi64(b []byte) int64 {
 	return n
 }
 
-// acquireMonitor hands out a monitor connection with the insight timeout.
 func (e *Engine) acquireMonitor(ctx context.Context, t data.Target) (*cached, error) {
 	cn, err := e.acquire(ctx, t, data.RoleMonitor)
 	if err != nil {
@@ -117,7 +109,6 @@ func (e *Engine) acquireMonitor(ctx context.Context, t data.Target) (*cached, er
 	return cn, nil
 }
 
-// insightCall is one Insights call: its connections and what it read.
 type insightCall struct {
 	e   *Engine
 	ctx context.Context
@@ -125,19 +116,17 @@ type insightCall struct {
 	mon *conn
 	st  status
 	out *apitypes.DataInsights
-	// rd is the reader, acquired when a view first needs it.
+
 	rd   *cached
 	evid evidence
 }
 
-// evidence is what the hints need beyond the API's fields.
 type evidence struct {
-	noIndex map[string]int64 // statements that ran without an index, by digest
-	tmpDisk map[string]int64 // their temporary tables on disk
-	dupKeep map[string]bool  // duplicate indexes to keep, by schema.name
+	noIndex map[string]int64
+	tmpDisk map[string]int64
+	dupKeep map[string]bool
 }
 
-// reader returns the call's reader connection.
 func (ic *insightCall) reader() (*conn, error) {
 	if ic.rd == nil {
 		cn, err := ic.e.acquire(ic.ctx, ic.t, data.RoleReader)
@@ -149,7 +138,6 @@ func (ic *insightCall) reader() (*conn, error) {
 	return ic.rd.Conn, nil
 }
 
-// unavailable reports a view (or with partial, part of one) as not read.
 func (ic *insightCall) unavailable(v apitypes.DataInsightView, partial bool, reason string) {
 	ic.out.Unavailable = append(ic.out.Unavailable, apitypes.DataUnavailable{View: v, Partial: partial, Reason: reason})
 }
@@ -199,16 +187,12 @@ func (e *Engine) Insights(ctx context.Context, t data.Target, c data.Call, req a
 	return out, nil
 }
 
-// pressureSQL counts open transactions, those waiting on a lock, those
-// whose connection sleeps (idle in a transaction), and when the oldest
-// began.
 const pressureSQL = `SELECT COUNT(*), COALESCE(SUM(t.trx_state = 'LOCK WAIT'), 0), COALESCE(SUM(p.COMMAND = 'Sleep'), 0), MIN(t.trx_started)
 FROM information_schema.INNODB_TRX t LEFT JOIN information_schema.PROCESSLIST p ON p.ID = t.trx_mysql_thread_id`
 
-// pressure reads the connection counts on c.
 func pressure(ctx context.Context, c *conn, st status) (apitypes.DataPressure, error) {
 	p := apitypes.DataPressure{Used: int(st.vars["threads_connected"]), Max: st.maxConns}
-	// The monitor's own connection runs this.
+
 	p.Active = max(int(st.vars["threads_running"])-1, 0)
 	err := c.query(ctx, pressureSQL, 4, func(r [][]byte) error {
 		p.Waiting, p.IdleInTransaction = int(atoi64(r[1])), int(atoi64(r[2]))
@@ -241,7 +225,6 @@ func (e *Engine) Pressure(ctx context.Context, t data.Target) (apitypes.DataPres
 	return pressure(ctx, mon.Conn, st)
 }
 
-// overview reads the connections, buffer pool, size and counters.
 func (ic *insightCall) overview() error {
 	p, err := pressure(ic.ctx, ic.mon, ic.st)
 	if err != nil {
@@ -267,21 +250,15 @@ func (ic *insightCall) overview() error {
 	return nil
 }
 
-// Why views need performance_schema, and how to turn it on.
 const (
 	perfSchemaHow = "start the server with --performance-schema=ON (a restart)"
 	noPerfSchema  = "performance_schema is off on this server; " + perfSchemaHow
 )
 
-// digestFilter limits statement digests to the app's databases, and to
-// statements run without a default database.
 func digestFilter(database string) string {
 	return "(SCHEMA_NAME IS NULL OR " + databasesFilter("SCHEMA_NAME", database) + ")"
 }
 
-// statements reads the top statement digests. Their text has no literals
-// (the server normalises it); QUERY_SAMPLE_TEXT, which has, is never
-// read.
 func (ic *insightCall) statements(req apitypes.DataInsightsRequest) error {
 	if !ic.st.perfSchema {
 		ic.unavailable(apitypes.InsightQueries, false, noPerfSchema)
@@ -298,7 +275,7 @@ func (ic *insightCall) statements(req apitypes.DataInsightsRequest) error {
 	limit = min(limit, apitypes.DataInsightQueriesMaxLimit)
 	ic.out.Queries = []apitypes.DataStatement{}
 	ic.evid.noIndex, ic.evid.tmpDisk = map[string]int64{}, map[string]int64{}
-	// Timers are in picoseconds.
+
 	err := ic.mon.query(ic.ctx, `SELECT DIGEST, COALESCE(DIGEST_TEXT, ''), COUNT_STAR, SUM_TIMER_WAIT / 1e9, AVG_TIMER_WAIT / 1e9, MAX_TIMER_WAIT / 1e9,
   SUM_ROWS_SENT, SUM_NO_INDEX_USED, SUM_CREATED_TMP_DISK_TABLES
 FROM performance_schema.events_statements_summary_by_digest
@@ -319,7 +296,6 @@ ORDER BY `+cmp.Or(order, "SUM_TIMER_WAIT")+` DESC LIMIT `+strconv.Itoa(limit), 9
 		1, func(r [][]byte) error { ic.out.QueriesTracked = atoi64(r[0]); return nil })
 }
 
-// cutText cuts a statement at DataInsightTextMaxBytes, on a rune.
 func cutText(s string) string {
 	if len(s) <= apitypes.DataInsightTextMaxBytes {
 		return s
@@ -331,15 +307,10 @@ func cutText(s string) string {
 	return s[:cut]
 }
 
-// sessionID names a connection for Cancel: its ID and the server's start
-// (IDs start over after a restart).
 func sessionID(id int64, started time.Time) string {
 	return strconv.FormatInt(id, 10) + "." + strconv.FormatInt(started.Unix(), 10)
 }
 
-// sessions reads the process list (at most DataInsightSessionsLimit
-// connections, longest running first), the open transactions and, when
-// one waits for a lock, who holds it.
 func (ic *insightCall) sessions() error {
 	type trx struct {
 		started string
@@ -453,7 +424,6 @@ func slicesOf[K comparable, V any](m map[K]V) []V {
 	return out
 }
 
-// hostOnly is a process list HOST without its port ("10.0.0.5:51234").
 func hostOnly(h string) string {
 	if i := strings.LastIndexByte(h, ':'); i > 0 && !strings.Contains(h[i:], "]") {
 		return h[:i]
@@ -461,8 +431,6 @@ func hostOnly(h string) string {
 	return h
 }
 
-// indexUse reads rows read per table through each index ("" for full
-// scans) since the server started, from performance_schema.
 func (ic *insightCall) indexUse() (map[[3]string]int64, error) {
 	use := map[[3]string]int64{}
 	err := ic.mon.query(ic.ctx, `SELECT OBJECT_SCHEMA, OBJECT_NAME, COALESCE(INDEX_NAME, ''), COUNT_READ
@@ -474,8 +442,6 @@ FROM performance_schema.table_io_waits_summary_by_index_usage WHERE OBJECT_TYPE 
 	return use, err
 }
 
-// tables reads the largest tables' sizes (as the reader) and, with
-// performance_schema, the rows read by full scans and through indexes.
 func (ic *insightCall) tables() error {
 	rd, err := ic.reader()
 	if err != nil {
@@ -520,9 +486,6 @@ ORDER BY COALESCE(DATA_LENGTH, 0) + COALESCE(INDEX_LENGTH, 0) DESC LIMIT `+strco
 	return nil
 }
 
-// indexes reads every index (as the reader), with its size (the
-// monitor's mysql.innodb_index_stats) and, with performance_schema, the
-// rows read through it.
 func (ic *insightCall) indexes() error {
 	rd, err := ic.reader()
 	if err != nil {
@@ -572,7 +535,7 @@ WHERE stat_name = 'size' AND `+databasesFilter("database_name", ic.t.Database), 
 	} else {
 		ic.unavailable(apitypes.InsightIndexes, true, "index use needs performance_schema; "+perfSchemaHow)
 	}
-	// Duplicates: the same columns in the same order on the same table.
+
 	defs := map[string][]key{}
 	for _, k := range order {
 		d := k[0] + "\x00" + k[1] + "\x00" + strings.Join(cols[k], "\x00")
@@ -590,7 +553,7 @@ WHERE stat_name = 'size' AND `+databasesFilter("database_name", ic.t.Database), 
 		d := k[0] + "\x00" + k[1] + "\x00" + strings.Join(cols[k], "\x00")
 		if group := defs[d]; len(group) > 1 {
 			x.Duplicate = true
-			// Keep one: a primary key, else a unique one, else the first.
+
 			keep := slices.MinFunc(group, func(a, b key) int {
 				return cmp.Or(rank(byKey[a])-rank(byKey[b]), strings.Compare(a[2], b[2]))
 			})
@@ -601,8 +564,6 @@ WHERE stat_name = 'size' AND `+databasesFilter("database_name", ic.t.Database), 
 	return nil
 }
 
-// rank orders indexes for keeping one of duplicates: primary, unique,
-// other.
 func rank(x *apitypes.DataIndexStats) int {
 	switch {
 	case x.Primary:
@@ -613,7 +574,6 @@ func rank(x *apitypes.DataIndexStats) int {
 	return 2
 }
 
-// hints derives what needs a look from the views read.
 func (ic *insightCall) hints() []apitypes.DataHint {
 	var h data.Hints
 	in, st := ic.out, ic.st
@@ -673,7 +633,6 @@ func (ic *insightCall) hints() []apitypes.DataHint {
 	return h.Sorted()
 }
 
-// sizeOf is a size in words, or "size unknown".
 func sizeOf(n *int64) string {
 	if n == nil {
 		return "size unknown"
@@ -766,7 +725,7 @@ func (e *Engine) Cancel(ctx context.Context, t data.Target, owner data.Credentia
 		return data.CancelResult{}, fmt.Errorf("%w: %w", data.ErrUnreachable, err)
 	}
 	if d := st.started.Unix() - start; d < -2 || d > 2 {
-		return data.CancelResult{}, nil // the server restarted since
+		return data.CancelResult{}, nil
 	}
 	var res data.CancelResult
 	var running time.Duration
@@ -775,7 +734,7 @@ func (e *Engine) Cancel(ctx context.Context, t data.Target, owner data.Credentia
 			res.Found, res.User, res.Text = true, string(r[0]), cutText(string(r[3]))
 			running = time.Duration(atoi64(r[2])) * time.Second
 			if !terminate && string(r[1]) != "Query" && string(r[1]) != "Execute" {
-				res.Found = false // nothing running to cancel
+				res.Found = false
 			}
 			return nil
 		})
@@ -787,7 +746,7 @@ func (e *Engine) Cancel(ctx context.Context, t data.Target, owner data.Credentia
 	}
 	if queryStartedAt != nil {
 		if d := st.now.Add(-running).Sub(*queryStartedAt); d < -2*time.Second || d > 2*time.Second {
-			return data.CancelResult{}, nil // another statement since
+			return data.CancelResult{}, nil
 		}
 	}
 	if st.perfSchema {
@@ -800,7 +759,7 @@ func (e *Engine) Cancel(ctx context.Context, t data.Target, owner data.Credentia
 	}
 	if err := c.exec(ctx, kill+strconv.FormatInt(id, 10)); err != nil {
 		if wire.ErrorCode(err) == errUnknownThread {
-			return data.CancelResult{}, nil // it ended meanwhile
+			return data.CancelResult{}, nil
 		}
 		return data.CancelResult{}, err
 	}

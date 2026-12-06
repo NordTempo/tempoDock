@@ -19,47 +19,34 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data"
 )
 
-// maxReferenceFKs caps how many incoming foreign keys References reads
-// (one query each).
 const maxReferenceFKs = 50
 
-// textResults asks pgx for every result column in text format, which the
-// row encoder turns into cells without decoding.
 var textResults = pgx.QueryResultFormats{pgx.TextFormatCode}
 
-// orderCol is one column of a page's ORDER BY.
 type orderCol struct {
-	expr     string // quoted identifier
+	expr     string
 	nullable bool
-	// at is the column's index in the result (cursor values).
+
 	at int
 }
 
-// pagePlan is a compiled page request.
 type pagePlan struct {
 	sql       string
 	args      []any
 	countSQL  string
 	countArgs []any
 	columns   []apitypes.DataResultColumn
-	// src and kinds are per output column (see appendRow).
+
 	src   []int
 	kinds []data.CellKind
 	order []orderCol
 	limit int
 	full  bool
-	// offset is the row offset of an offset-paged relation (views and
-	// foreign tables have no key); -1 for keyset pages.
+
 	offset int64
 	check  string
 }
 
-// cursor is the decoded form of DataPage.Next: a check of the request it
-// belongs to, then the last row's order values (keyset) or the offset.
-// The values are in the clear, sensitive ones included when the key is
-// sensitive, and the check is no MAC: core seals cursors (encrypts and
-// authenticates them) before they leave the daemon, so callers can
-// neither read nor forge one.
 type cursor struct {
 	C string    `json:"c"`
 	K []*string `json:"k,omitempty"`
@@ -101,7 +88,7 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 			var n int64
 			err := cn.Conn.QueryRow(ctx, plan.countSQL, plan.countArgs...).Scan(&n)
 			if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "57014" && ctx.Err() == nil {
-				return nil // counting took too long: no exact count
+				return nil
 			}
 			if err != nil {
 				return dbError(err)
@@ -113,8 +100,6 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 	return page, err
 }
 
-// checkMaskedUse rejects filtering or sorting by a masked column, which
-// would reveal its values.
 func checkMaskedUse(req apitypes.DataPageRequest, masked map[string]bool) error {
 	if masked[strings.TrimPrefix(req.Order, "-")] {
 		return fmt.Errorf("%w: can't sort by sensitive column %s", data.ErrInvalid, strings.TrimPrefix(req.Order, "-"))
@@ -127,10 +112,6 @@ func checkMaskedUse(req apitypes.DataPageRequest, masked map[string]bool) error 
 	return nil
 }
 
-// checkMaskedView refuses a masked call a view or materialized view that
-// reads a sensitive column (leakingViews): which of its columns carry it
-// isn't known, so none of it is shown. It reads the views' dependencies
-// only for masked calls on views.
 func checkMaskedView(ctx context.Context, cn *pgx.Conn, c data.Call, tm *tableMeta) error {
 	if !c.Masked || len(c.Sensitive) == 0 || tm.Kind != apitypes.TableKindView && tm.Kind != apitypes.TableKindMatView {
 		return nil
@@ -145,17 +126,13 @@ func checkMaskedView(ctx context.Context, cn *pgx.Conn, c data.Call, tm *tableMe
 	return nil
 }
 
-// params collects positional parameters while SQL is built.
 type params struct{ args []any }
 
-// add binds v and returns its placeholder.
 func (p *params) add(v any) string {
 	p.args = append(p.args, v)
 	return "$" + strconv.Itoa(len(p.args))
 }
 
-// planPage compiles a page request against tm. masked columns are left out
-// of the select list. Every identifier is quoted and every value bound.
 func planPage(tm *tableMeta, req apitypes.DataPageRequest, masked map[string]bool) (*pagePlan, error) {
 	limit := req.Limit
 	if limit == 0 {
@@ -170,7 +147,6 @@ func planPage(tm *tableMeta, req apitypes.DataPageRequest, masked map[string]boo
 	plan := &pagePlan{limit: limit, full: req.Full, offset: -1}
 	table := pgx.Identifier{tm.Schema, tm.Name}.Sanitize()
 
-	// Select list: visible columns, then order columns not among them.
 	selects := make([]string, 0, len(tm.Columns)+2)
 	plan.columns = make([]apitypes.DataResultColumn, len(tm.Columns))
 	plan.src = make([]int, len(tm.Columns))
@@ -187,7 +163,6 @@ func planPage(tm *tableMeta, req apitypes.DataPageRequest, masked map[string]boo
 		selects = append(selects, pgx.Identifier{col.Name}.Sanitize())
 	}
 
-	// Order: the requested column, then the key.
 	sort, desc := strings.CutPrefix(req.Order, "-")
 	var names []string
 	if sort != "" {
@@ -296,9 +271,6 @@ func whereClause(conds []string) string {
 	return " WHERE " + strings.Join(conds, " AND ")
 }
 
-// compileFilters turns filters into SQL conditions with bound values.
-// Postgres infers each parameter's type from its column; like and ilike
-// match the column's text output, so they work on any type.
 func compileFilters(tm *tableMeta, filters []apitypes.DataFilter, p *params) ([]string, error) {
 	out := make([]string, 0, len(filters))
 	for _, f := range filters {
@@ -338,8 +310,7 @@ func compileFilters(tm *tableMeta, filters []apitypes.DataFilter, p *params) ([]
 			if strings.HasPrefix(col.TypeName, "_") {
 				return nil, fmt.Errorf("%w: in doesn't work on array column %s", data.ErrInvalid, col.Name)
 			}
-			// One array parameter in text input format: the statement is
-			// the same however many values there are.
+
 			arr := p.add(arrayLiteral(f.Values))
 			if cmp != expr {
 				arr += "::text[]"
@@ -364,10 +335,6 @@ func compileFilters(tm *tableMeta, filters []apitypes.DataFilter, p *params) ([]
 	return out, nil
 }
 
-// keysetPredicate is the condition for rows after the cursor values vals
-// in the order cols (all ascending, or all descending). Only the first
-// column may be nullable (a sort column); nulls sort last ascending and
-// first descending, like Postgres' default.
 func keysetPredicate(cols []orderCol, vals []*string, desc bool, p *params) (string, error) {
 	if len(vals) != len(cols) || len(cols) == 0 {
 		return "", errBadCursor
@@ -393,8 +360,7 @@ func keysetPredicate(cols []orderCol, vals []*string, desc bool, p *params) (str
 	first := cols[0]
 	switch {
 	case vals[0] != nil && (!first.nullable || desc):
-		// Past the nulls (descending) or no nulls: a plain row compare,
-		// which excludes nulls.
+
 		return "(" + row(cols, vals) + ")", nil
 	case vals[0] != nil:
 		return "(" + row(cols, vals) + " OR " + first.expr + " IS NULL)", nil
@@ -409,9 +375,6 @@ func keysetPredicate(cols []orderCol, vals []*string, desc bool, p *params) (str
 
 var errBadCursor = fmt.Errorf("%w: the cursor doesn't belong to this table, order and filter; start from the first page", data.ErrInvalid)
 
-// requestCheck fingerprints what a cursor is valid for, so a cursor used
-// with another table, order or filter is refused with a clear error. It
-// isn't a security check (see cursor).
 func requestCheck(tm *tableMeta, req apitypes.DataPageRequest) string {
 	h := fnv.New64a()
 	h.Write([]byte(tableKey(tm.Schema, tm.Name)))
@@ -437,8 +400,6 @@ func decodeCursor(s, check string) (cursor, error) {
 	return c, nil
 }
 
-// runPage runs a planned page and encodes its rows. It reads limit+1 rows
-// to know whether there's a next page; rows are encoded into one buffer.
 func runPage(ctx context.Context, pg *pgx.Conn, plan *pagePlan) (apitypes.DataPage, error) {
 	page := apitypes.DataPage{Columns: plan.columns, Rows: []apitypes.DataRow{}}
 	rows, err := pg.Query(ctx, plan.sql, append([]any{textResults}, plan.args...)...)
@@ -547,7 +508,7 @@ func (e *Engine) References(ctx context.Context, t data.Target, c data.Call, req
 			for i, col := range in.fk.Columns {
 				v := values[in.fk.RefColumns[i]]
 				if v == nil {
-					continue fk // a NULL is never referenced
+					continue fk
 				}
 				filters[i] = apitypes.DataFilter{Column: col, Op: apitypes.FilterEq, Value: *v}
 			}
@@ -575,10 +536,6 @@ func (e *Engine) References(ctx context.Context, t data.Target, c data.Call, req
 	return out, err
 }
 
-// usesMasked reports whether reading the rows of foreign key in needs a
-// masked column: one it references (refMasked, the referenced table's) or
-// one of the referencing table's (fromMasked) that it filters or orders
-// by.
 func usesMasked(in incomingFK, refMasked, fromMasked map[string]bool) bool {
 	for _, col := range in.fk.RefColumns {
 		if refMasked[col] {
@@ -597,7 +554,6 @@ func usesMasked(in incomingFK, refMasked, fromMasked map[string]bool) bool {
 	return false
 }
 
-// checkKey requires key to name exactly tm's primary key columns.
 func checkKey(tm *tableMeta, key map[string]string) error {
 	if len(tm.PrimaryKey) == 0 {
 		return fmt.Errorf("%w: %s.%s has no primary key", data.ErrInvalid, tm.Schema, tm.Name)
@@ -613,9 +569,6 @@ func checkKey(tm *tableMeta, key map[string]string) error {
 	return nil
 }
 
-// referencedValues returns the referenced row's values of every column the
-// foreign keys point at: from the key when they are key columns, else read
-// from the row (one query).
 func referencedValues(ctx context.Context, pg *pgx.Conn, tm *tableMeta, key map[string]string, fks []incomingFK) (map[string]*string, error) {
 	values := make(map[string]*string, len(key))
 	for k, v := range key {
@@ -656,7 +609,6 @@ func referencedValues(ctx context.Context, pg *pgx.Conn, tm *tableMeta, key map[
 	return values, nil
 }
 
-// keyCondition matches tm's primary key against key.
 func keyCondition(tm *tableMeta, key map[string]string, p *params) string {
 	conds := make([]string, len(tm.PrimaryKey))
 	for i, k := range tm.PrimaryKey {

@@ -119,7 +119,7 @@ func (b *Builder) stopIdle() {
 		return
 	}
 	if err != nil || b.checkOwner(inspect.Container.Config.Labels) != nil {
-		return // the next use reports it
+		return
 	}
 	grace := stopGrace
 	_, _ = b.docker.ContainerStop(ctx, b.name, client.ContainerStopOptions{Timeout: &grace})

@@ -39,9 +39,6 @@ func registerConnect(s *Server, a huma.API, mux *http.ServeMux) {
 	mux.HandleFunc("GET "+servicePathT+"/tunnel", s.demoOff(s.tunnel))
 }
 
-// tunnel serves one tunnel connection: authenticate, open the tunnel in
-// core (access, dial, audit), answer 101 and pipe until either side ends.
-// Errors before the upgrade are problem responses.
 func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 	if r.ProtoMajor != 1 || !headerHas(r.Header, "Connection", "upgrade") || !strings.EqualFold(r.Header.Get("Upgrade"), apitypes.TunnelProtocol) {
 		w.Header().Set("Upgrade", apitypes.TunnelProtocol)
@@ -76,7 +73,7 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 		s.opts.Logger.Error("api: tunnel hijack", "err", err)
 		return
 	}
-	// The server's header timeout set a deadline; the tunnel has none.
+
 	_ = conn.SetDeadline(time.Time{})
 	if _, err := conn.Write([]byte("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: " + apitypes.TunnelProtocol + "\r\n\r\n")); err != nil {
 		_ = conn.Close()
@@ -90,7 +87,6 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 	t.Pipe(conn, head)
 }
 
-// headerHas reports whether a comma-separated header lists token.
 func headerHas(h http.Header, name, token string) bool {
 	for _, v := range h.Values(name) {
 		for p := range strings.SplitSeq(v, ",") {
@@ -102,7 +98,6 @@ func headerHas(h http.Header, name, token string) bool {
 	return false
 }
 
-// writeProblem writes an API error outside Huma.
 func (s *Server) writeProblem(w http.ResponseWriter, err error) {
 	ae, ok := errors.AsType[*apitypes.Error](err)
 	if !ok {

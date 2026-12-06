@@ -11,8 +11,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// Your own account.
-
 func newMeCmd(g *globals) *cobra.Command {
 	cmd := group(&cobra.Command{
 		Use:   "me",
@@ -22,7 +20,6 @@ func newMeCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// newMeNameCmd changes the caller's display name (PATCH /me).
 func newMeNameCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "name <name>",
@@ -90,7 +87,6 @@ password reset links and security notices always come.`,
 	}
 }
 
-// maxPasswordInput bounds what --password-stdin reads.
 const maxPasswordInput = 4 << 10
 
 func newMePasswordCmd(g *globals) *cobra.Command {
@@ -133,8 +129,6 @@ new one.`,
 	return cmd
 }
 
-// passwordChange reads the current and new password from stdin
-// (--password-stdin) or prompts for them on a terminal, the new one twice.
 func (g *globals) passwordChange(fromStdin bool) (apitypes.ChangePasswordRequest, error) {
 	var req apitypes.ChangePasswordRequest
 	if fromStdin {

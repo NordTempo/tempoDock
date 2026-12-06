@@ -6,7 +6,7 @@ package data
 // pattern masks exactly the keys SCAN MATCH with it finds.
 func KeyMatch(pattern, key string) bool {
 	p, k := 0, 0
-	// The last * and the key position it was tried at, for backtracking.
+
 	star, mark := -1, 0
 	for k < len(key) {
 		if p < len(pattern) {
@@ -24,7 +24,7 @@ func KeyMatch(pattern, key string) bool {
 						p, k = end, k+1
 						continue
 					}
-				} else if key[k] == '[' { // an unclosed [ is literal
+				} else if key[k] == '[' {
 					p, k = p+1, k+1
 					continue
 				}
@@ -52,9 +52,6 @@ func KeyMatch(pattern, key string) bool {
 	return p == len(pattern)
 }
 
-// matchClass matches b against the class starting at pattern[p] ('['):
-// the index after its ']' (0 when it never closes) and whether b is in
-// it.
 func matchClass(pattern string, p int, b byte) (int, bool) {
 	i := p + 1
 	negate := i < len(pattern) && pattern[i] == '^'

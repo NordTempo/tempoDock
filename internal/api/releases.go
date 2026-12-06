@@ -24,9 +24,6 @@ type ReleasePath struct {
 	Number int64 `path:"number" minimum:"1" doc:"Release number"`
 }
 
-// sourceInput keeps a reference to the request body so the handler can
-// stream it to disk after the permission check. Huma doesn't read bodies
-// for inputs without a Body field.
 type sourceInput struct {
 	ServicePath
 	body io.Reader
@@ -40,18 +37,8 @@ func (in *sourceInput) Resolve(ctx huma.Context) []error {
 	return nil
 }
 
-// uploadIdle is how long a source upload may send nothing before it is
-// cut. An upload holds one of the server's few upload places for as long
-// as its client keeps the connection open, and nothing else bounds a
-// body: without this a connection that sends a byte and waits holds its
-// place for good. A variable so tests can shorten it.
 var uploadIdle = time.Minute
 
-// idleBody reads a request's body with a deadline uploadIdle past each
-// read: the connection's own read deadline, moved along as bytes come,
-// so a slow upload goes on and a silent one ends. The deadline is the
-// connection's (no timer of Dock's), and the server clears it before the
-// connection's next request.
 type idleBody struct {
 	r  io.Reader
 	rc *http.ResponseController
@@ -91,7 +78,7 @@ func registerReleases(s *Server, a huma.API) {
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "deploy-source", Method: http.MethodPost, Path: releasesPath + "/source",
-		// The upload streams; it can't run again from JSON.
+
 		Metadata: map[string]any{"replay": false},
 		Summary:  "Deploy source", Description: "Upload a build context as a tar (optionally gzipped) stream. It is streamed to disk, built on this server, and deployed. A `dock.toml` at its root overrides build and deploy settings. Scope: deploy.",
 		Tags: tags, DefaultStatus: http.StatusAccepted,

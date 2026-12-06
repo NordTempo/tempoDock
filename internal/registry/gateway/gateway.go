@@ -151,18 +151,15 @@ type Gateway struct {
 	now func() time.Time
 
 	mu     sync.Mutex
-	bucket *s3.Client // nil until SetBucket
+	bucket *s3.Client
 	sp     spool
 	up     uploader
 	health health
 	stuck  map[string]time.Time
-	// pushes counts the pushes core has running (PushStarted); strict
-	// turns the stuck-blob answer off whatever it says (garbage
-	// collection).
+
 	pushes int
 	strict bool
-	// reported is the last state OnChange was told; zero until the first
-	// (a new daemon doesn't know what the last one reported).
+
 	reported stateKey
 }
 
@@ -230,7 +227,6 @@ func (g *Gateway) SetStrict(on bool) {
 	g.mu.Unlock()
 }
 
-// client is the bucket's client, or an error when there is none.
 func (g *Gateway) client() (*s3.Client, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -300,7 +296,6 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// validKey refuses keys that could leave the spool's directory.
 func validKey(key string) bool {
 	if strings.HasPrefix(key, "/") || strings.ContainsRune(key, 0) || strings.Contains(key, "\\") {
 		return false
@@ -313,14 +308,12 @@ func validKey(key string) bool {
 	return true
 }
 
-// copySource is the key an x-amz-copy-source header names
-// ("<bucket>/<key>", URL-escaped).
 func copySource(h string) (string, error) {
 	src, err := url.PathUnescape(h)
 	if err != nil {
 		return "", &s3Error{http.StatusBadRequest, "InvalidArgument", "bad copy source"}
 	}
-	src, _, _ = strings.Cut(src, "?") // a versionId
+	src, _, _ = strings.Cut(src, "?")
 	_, key, ok := strings.Cut(strings.TrimPrefix(src, "/"), "/")
 	if !ok || !validKey(key) {
 		return "", &s3Error{http.StatusBadRequest, "InvalidArgument", "bad copy source"}
@@ -328,7 +321,6 @@ func copySource(h string) (string, error) {
 	return key, nil
 }
 
-// s3Error is an error answer in S3's XML.
 type s3Error struct {
 	status        int
 	code, message string
@@ -336,12 +328,8 @@ type s3Error struct {
 
 func (e *s3Error) Error() string { return e.code + ": " + e.message }
 
-// errNoSuchKey is the answer for a missing object.
 var errNoSuchKey = &s3Error{http.StatusNotFound, "NoSuchKey", "The specified key does not exist."}
 
-// writeError answers err: an *s3Error as is, a bucket's *s3.Error with
-// its status and code, a full spool or anything else as 503 so the
-// registry's driver retries and then fails the request.
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	e, ok := errors.AsType[*s3Error](err)
 	if !ok {
@@ -364,7 +352,6 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	}{Code: e.code, Message: e.message})
 }
 
-// writeXML answers 200 with v as XML.
 func writeXML(w http.ResponseWriter, v any) error {
 	w.Header().Set("Content-Type", "application/xml")
 	_, _ = io.WriteString(w, xml.Header)
@@ -378,15 +365,12 @@ func cmpStr(a, b string) string {
 	return b
 }
 
-// diskStat is the free (for unprivileged writers) and total bytes of
-// path's filesystem.
 func diskStat(path string) (free, total int64, err error) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(path, &st); err != nil {
 		return 0, 0, fmt.Errorf("statfs %s: %w", path, err)
 	}
-	// Bsize is an int64 on Linux and a uint32 on macOS; a negative one
-	// turns huge here and fails the bound below.
+
 	bsize := uint64(st.Bsize)
 	if bsize == 0 || st.Blocks > math.MaxInt64/bsize || st.Bavail > st.Blocks {
 		return 0, 0, fmt.Errorf("statfs %s: implausible block counts", path)
@@ -410,7 +394,6 @@ func (g *Gateway) Close() {
 	g.up.wg.Wait()
 }
 
-// ctxErr turns a canceled request into an error the registry sees as one.
 func ctxErr(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return &s3Error{http.StatusServiceUnavailable, "RequestCanceled", "the request was canceled"}

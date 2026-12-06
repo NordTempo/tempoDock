@@ -123,7 +123,6 @@ from stdin. It is stored encrypted and never shown again.`,
 	return cmd
 }
 
-// stdinToken reads one token from stdin (--token-stdin).
 func (g *globals) stdinToken() (string, error) {
 	b, err := io.ReadAll(io.LimitReader(g.io.In, maxTokenInput+1))
 	if err != nil {
@@ -249,7 +248,6 @@ func newGitDisconnectCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// gitTargetText is "acme/shop@main" plus " in apps/web/".
 func gitTargetText(c apitypes.GitConnection) string {
 	s := c.Repo + "@" + c.Branch
 	if c.Dir != "" {
@@ -258,7 +256,6 @@ func gitTargetText(c apitypes.GitConnection) string {
 	return s
 }
 
-// commitText is "abc1234 fix checkout (ada)".
 func commitText(c apitypes.Commit) string {
 	s := c.SHA[:min(7, len(c.SHA))]
 	if c.Message != "" {

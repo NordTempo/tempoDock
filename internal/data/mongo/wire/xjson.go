@@ -13,16 +13,6 @@ import (
 	"unicode/utf8"
 )
 
-// Extended JSON (MongoDB's Extended JSON v2): AppendJSON writes values in
-// its canonical form, which keeps every type ({"$numberInt": "2"} is not
-// {"$numberLong": "2"}), with one relaxation: dates between the years
-// 1970 and 9999 are ISO strings ({"$date": "2026-11-27T09:14:02.000Z"}),
-// which read back to the same instant. ParseJSON reads canonical and
-// relaxed Extended JSON, and what people type in the mongo shell: keys
-// without quotes, strings in single quotes, a trailing comma, and
-// ObjectId("..."), ISODate("..."), NumberLong(..), NumberInt(..),
-// NumberDecimal("..") and UUID("..").
-
 // AppendJSON appends v as canonical Extended JSON.
 func AppendJSON(b []byte, v any) []byte {
 	switch v := v.(type) {
@@ -111,8 +101,6 @@ func wrap(b []byte, key, s string) []byte {
 	return append(appendQuoted(b, s), '}')
 }
 
-// appendQuoted appends s as a JSON string, as encoding/json writes it
-// (<, > and & escaped too), with invalid UTF-8 as U+FFFD; no allocation.
 func appendQuoted(b []byte, s string) []byte {
 	const hexDigits = "0123456789abcdef"
 	b = append(b, '"')
@@ -150,8 +138,6 @@ func appendQuoted(b []byte, s string) []byte {
 	return append(b, '"')
 }
 
-// formatDouble is the spec's text of a double: "1.0", "-0.0",
-// "1.5E+40", "Infinity", "NaN".
 func formatDouble(f float64) string {
 	switch {
 	case math.IsNaN(f):
@@ -168,7 +154,6 @@ func formatDouble(f float64) string {
 	return s
 }
 
-// maxJSONDepth bounds nesting in ParseJSON, as in BSON.
 const maxJSONDepth = maxDepth
 
 // ParseJSON reads one value of (shell-flavoured) Extended JSON: a
@@ -263,7 +248,7 @@ func (p *parser) value(depth int) (any, error) {
 }
 
 func (p *parser) object(depth int) (any, error) {
-	p.i++ // {
+	p.i++
 	d := D{}
 	for !p.eat('}') {
 		p.space()
@@ -297,7 +282,7 @@ func (p *parser) object(depth int) (any, error) {
 }
 
 func (p *parser) array(depth int) (any, error) {
-	p.i++ // [
+	p.i++
 	a := A{}
 	for {
 		if p.eat(']') {
@@ -335,7 +320,6 @@ func (p *parser) ident() (string, error) {
 	return p.s[start:p.i], nil
 }
 
-// str reads a string in double or single quotes, with JSON's escapes.
 func (p *parser) str() (string, error) {
 	q := p.s[p.i]
 	p.i++
@@ -392,8 +376,6 @@ func (p *parser) str() (string, error) {
 	return "", p.fail("unterminated string")
 }
 
-// number reads a JSON number: an integer is int32 when it fits, else
-// int64; one with a point or an exponent is a double.
 func (p *parser) number() (any, error) {
 	start := p.i
 	for p.i < len(p.s) && strings.IndexByte("+-.0123456789eE", p.s[p.i]) >= 0 {
@@ -416,7 +398,6 @@ func (p *parser) number() (any, error) {
 	return f, nil
 }
 
-// word reads true, false, null or a shell helper.
 func (p *parser) word(depth int) (any, error) {
 	start := p.i
 	name, _ := p.ident()
@@ -526,8 +507,6 @@ func parseUUID(s string) (Binary, error) {
 	return Binary{Subtype: 4, Data: b}, nil
 }
 
-// unwrap turns an Extended JSON wrapper ({"$oid": "..."}) into its value;
-// any other document, query operators included, stays a document.
 func unwrap(d D) (any, error) {
 	if len(d) == 2 && d[0].Key == "$code" && d[1].Key == "$scope" {
 		code, ok1 := d[0].Value.(string)

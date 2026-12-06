@@ -9,21 +9,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// The memory breakdown (node.HostStats.MemoryParts) says where a server's
-// used memory goes. It walks the cgroup v2 tree one level below the root
-// and system.slice: every systemd unit, slice and container is a cgroup
-// whose memory.stat says what its processes hold. A process's part is anon
-// plus shmem, the memory that can't be reclaimed: MemAvailable counts page
-// cache as available, so counting it here would explain memory that isn't
-// "used". Kernel memory comes from /proc/meminfo. What is left is mostly
-// the free memory the kernel holds back (MemAvailable subtracts its
-// watermarks) and is reported as "reserves and other", so the parts add up
-// to the used total.
-//
-// A sample reads one memory.stat per unit and container (a few dozen
-// small files) and lists two directories. Containers are described once
-// through Options.Container and remembered while they exist.
-
 // maxSystemParts is how many MemorySystem parts are reported by name; the
 // rest are summed into one, so a busy server doesn't send a long list.
 const maxSystemParts = 10
@@ -69,7 +54,7 @@ func parseKernelMemory(meminfo []byte) kernelMemory {
 func (r *Reader) memoryParts(ctx context.Context, used uint64, k kernelMemory) []node.MemoryPart {
 	r.setDir(r.cgroup)
 	if _, err := r.read("/cgroup.controllers"); err != nil {
-		return nil // not cgroup v2
+		return nil
 	}
 	r.gen++
 	parts := make([]node.MemoryPart, 0, 32)
@@ -79,7 +64,7 @@ func (r *Reader) memoryParts(ctx context.Context, used uint64, k kernelMemory) [
 		case "system.slice":
 			systemSlice = true
 		case "docker":
-			dockerDir = true // Docker's cgroupfs driver: docker/<id>
+			dockerDir = true
 		case "init.scope":
 			parts = r.addUnit(parts, name, node.MemorySystem, "systemd")
 		case "user.slice":
@@ -172,8 +157,7 @@ func (r *Reader) addContainer(ctx context.Context, parts []node.MemoryPart, name
 			if err == nil {
 				o.part = node.MemoryPart{Group: d.Group, Name: d.Name, Service: d.Service}
 			}
-			// One that can't be described now (starting or going away)
-			// is asked about again next time.
+
 			remember = err == nil
 		}
 		if remember {

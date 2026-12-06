@@ -11,10 +11,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/mcpkit"
 )
 
-// Traces (tracing over OTLP), for agents: read only, with read
-// permission. "The slowest traces since release N" is one traces call,
-// and the same tool with trace shows where one spent its time and failed.
-
 // maxAgentSpans caps the spans one trace returns: enough for a request's
 // story, small enough for a context window.
 const maxAgentSpans = 300
@@ -111,8 +107,7 @@ func (h *handler) traceGet(ctx context.Context, c *call, ref core.ServiceRef, in
 		if failed == nil && (sp.Status == "error" || sp.HTTPStatus >= 500) && len(sp.Events) > 0 {
 			failed = sp
 		}
-		// The slowest span without children doing the work: the
-		// one that ends latest among the longest is enough here.
+
 		if sp.Parent != "" && (slow == nil || sp.DurationMS > slow.DurationMS) {
 			slow = sp
 		}

@@ -21,8 +21,7 @@ var ErrReadBudget = errors.New("the database sent more than the Data panel reads
 type MeteredConn struct {
 	net.Conn
 	budget int64
-	// since is what was read since the last Write (one request's answer),
-	// total since the connection opened.
+
 	since, total atomic.Int64
 }
 

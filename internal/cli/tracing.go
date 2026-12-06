@@ -9,10 +9,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// Tracing over OTLP: the platform switch, for operators. Turning it on
-// starts the trace store beside the analytics store, on the analytics
-// server.
-
 func newTracingCmd(g *globals) *cobra.Command {
 	show := func(cmd *cobra.Command, set *bool) error {
 		s, err := g.connect()

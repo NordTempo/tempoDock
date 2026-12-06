@@ -51,8 +51,7 @@ type Cache[C any] struct {
 	conns   map[Key][]*Conn[C]
 	total   int
 	waiters int
-	// wake is closed (and replaced) when a connection is released or
-	// removed while someone waits in Acquire.
+
 	wake   chan struct{}
 	closed bool
 }
@@ -70,14 +69,13 @@ type Conn[C any] struct {
 
 	key    Key
 	opened bool
-	// busy: handed out (or still connecting).
+
 	busy bool
-	// stale: Drop or Close ran while busy; close it on release.
+
 	stale   bool
 	removed bool
 	idleAt  time.Time
-	// timer closes the connection IdleTimeout after its last release. It
-	// is created on the first release and re-armed (Reset) on each one.
+
 	timer *time.Timer
 }
 
@@ -129,8 +127,7 @@ func (c *Cache[C]) Acquire(ctx context.Context, k Key, open func(context.Context
 			c.conns[k] = append(list, cn)
 			c.total++
 			c.mu.Unlock()
-			// The slot is given back when open fails or panics (a hostile
-			// server's reply), or it would stay busy for good.
+
 			opened := false
 			defer func() {
 				if !opened {
@@ -222,8 +219,6 @@ func (c *Cache[C]) LenKey(k Key) int {
 	return len(c.conns[k])
 }
 
-// closeIdle is cn's idle timer: it closes cn if it is still idle and tells
-// Emptied when it was the database's last connection.
 func (c *Cache[C]) closeIdle(cn *Conn[C]) {
 	c.mu.Lock()
 	if cn.busy || cn.removed || time.Since(cn.idleAt) < c.o.IdleTimeout {
@@ -238,8 +233,6 @@ func (c *Cache[C]) closeIdle(cn *Conn[C]) {
 	c.close(cn)
 }
 
-// evictIdleLocked removes the longest-idle connection to make room under
-// Max, or returns nil when every connection is busy.
 func (c *Cache[C]) evictIdleLocked() *Conn[C] {
 	var victim *Conn[C]
 	for _, list := range c.conns {
@@ -255,7 +248,6 @@ func (c *Cache[C]) evictIdleLocked() *Conn[C] {
 	return victim
 }
 
-// removeLocked takes cn out of the cache and wakes waiters.
 func (c *Cache[C]) removeLocked(cn *Conn[C]) {
 	if cn.removed {
 		return
@@ -277,7 +269,6 @@ func (c *Cache[C]) removeLocked(cn *Conn[C]) {
 	c.broadcastLocked()
 }
 
-// hasIDLocked reports whether any connection of database id is cached.
 func (c *Cache[C]) hasIDLocked(id int64) bool {
 	for k := range c.conns {
 		if k.ID == id {
@@ -287,7 +278,6 @@ func (c *Cache[C]) hasIDLocked(id int64) bool {
 	return false
 }
 
-// broadcastLocked wakes everyone waiting in Acquire.
 func (c *Cache[C]) broadcastLocked() {
 	if c.waiters > 0 {
 		close(c.wake)
@@ -295,8 +285,6 @@ func (c *Cache[C]) broadcastLocked() {
 	}
 }
 
-// dropLocked removes the matching connections: idle ones are returned
-// for closing, busy ones are marked stale and closed on release.
 func (c *Cache[C]) dropLocked(match func(Key) bool) []*Conn[C] {
 	var idle []*Conn[C]
 	for k, list := range c.conns {
@@ -317,7 +305,6 @@ func (c *Cache[C]) dropLocked(match func(Key) bool) []*Conn[C] {
 	return idle
 }
 
-// close stops cn's timer and closes its connection, if it was opened.
 func (c *Cache[C]) close(cn *Conn[C]) {
 	if cn.timer != nil {
 		cn.timer.Stop()

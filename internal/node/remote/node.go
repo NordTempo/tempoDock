@@ -51,19 +51,15 @@ type Node struct {
 	MinBackoff, MaxBackoff time.Duration
 	Logger                 *slog.Logger
 
-	// alpn overrides ALPN in tests; protocol overrides Protocol in hello,
-	// to play an older node.
 	alpn     string
 	protocol int
 
 	mu   sync.Mutex
 	link Link
 	id   Identity
-	// next is the key of a rotation in progress (nextKeyFile): the node
-	// connects with it first, and its first hello makes it the key.
+
 	next *Identity
-	// conn is the current connection's state: a hello still running on an
-	// older one must not change what the node keeps (learnAddrs).
+
 	conn *connState
 
 	regOnce  sync.Once
@@ -75,14 +71,10 @@ type Node struct {
 	// the one log line that says so (ADR 0097).
 	watch linkWatch
 
-	// wakes carries RequestWake's events to the control plane's open
-	// event stream; streams counts those open (normally one).
 	wakes   chan node.ContainerEvent
 	streams atomic.Int32
 }
 
-// Errors that keep a node out until someone acts. Run logs them and keeps
-// retrying at the slowest backoff.
 var (
 	errKeyRejected = errors.New("the control plane rejected this node's key: the server was revoked or removed; join again with a new token from `dock server add`")
 	errVersion     = fmt.Errorf("the control plane doesn't speak %s: upgrade dock, the control plane first", ALPN)
@@ -98,15 +90,14 @@ func (n *Node) Run(ctx context.Context) error {
 	minB, maxB := or(n.MinBackoff, time.Second), or(n.MaxBackoff, 30*time.Second)
 	log := n.logger()
 	backoff := minB
-	// A node that never reaches the control plane says so too.
+
 	n.watch.lost(time.Now())
 	for {
 		o := n.serveOnce(ctx)
 		if ctx.Err() != nil {
 			return nil
 		}
-		// No timer for this: the loop wakes for its backoff anyway, at
-		// least every maxB while the link is down.
+
 		now := time.Now()
 		n.watch.lost(now)
 		if since, say := n.watch.overdue(now); say {
@@ -134,8 +125,6 @@ func (n *Node) Run(ctx context.Context) error {
 	}
 }
 
-// linkLostAfter is how long the control plane is out of reach before the
-// node says so in its log.
 const linkLostAfter = 5 * time.Minute
 
 // linkWatch tracks when the link to the control plane was lost, so a node
@@ -145,13 +134,12 @@ const linkLostAfter = 5 * time.Minute
 // a hello the return, on different goroutines.
 type linkWatch struct {
 	mu sync.Mutex
-	// lostAt is zero while the link is up.
+
 	lostAt time.Time
-	// said: the loss was logged, so the return is logged too.
+
 	said bool
 }
 
-// lost marks the link as down since now, unless it already is.
 func (w *linkWatch) lost(now time.Time) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -160,8 +148,6 @@ func (w *linkWatch) lost(now time.Time) {
 	}
 }
 
-// overdue reports, once per loss, that the link has been down for
-// linkLostAfter, and since when.
 func (w *linkWatch) overdue(now time.Time) (since time.Time, say bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -172,8 +158,6 @@ func (w *linkWatch) overdue(now time.Time) (since time.Time, say bool) {
 	return w.lostAt, true
 }
 
-// back marks the link as up again; say is true when its loss was logged,
-// with how long it was gone.
 func (w *linkWatch) back(now time.Time) (gone time.Duration, say bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -185,7 +169,6 @@ func (w *linkWatch) back(now time.Time) (gone time.Duration, say bool) {
 	return gone, say
 }
 
-// load reads the link and keys written by Join (and a rotation).
 func (n *Node) load() error {
 	link, err := LoadLink(n.DataDir)
 	if err != nil {
@@ -217,22 +200,16 @@ func (n *Node) logger() *slog.Logger {
 	return n.Logger
 }
 
-// outcome is how one connection attempt ended.
 type outcome struct {
 	err error
-	// helloed: the session got as far as hello, so backoff starts over.
+
 	helloed bool
-	// stuck: retrying won't help until someone acts (revoked key, pin
-	// mismatch, protocol versions).
+
 	stuck bool
-	// retryNow: the new key of a rotation was rejected and dropped.
+
 	retryNow bool
 }
 
-// serveOnce dials, serves the connection until it ends and reports how.
-// Each attempt reads the addresses in StateFile again (one small file, only
-// when dialing), so `dock node set-control-plane` takes effect without a
-// restart.
 func (n *Node) serveOnce(ctx context.Context) outcome {
 	if n.Addr == "" {
 		if l, err := LoadLink(n.DataDir); err == nil {
@@ -263,8 +240,7 @@ func (n *Node) serveOnce(ctx context.Context) outcome {
 	}
 	err, stuck := explainDial(firstErr)
 	if usingNext && errors.Is(err, errKeyRejected) {
-		// The control plane never recorded the new key (or lost it):
-		// forget it and keep the old one.
+
 		n.mu.Lock()
 		n.next = nil
 		n.mu.Unlock()
@@ -282,8 +258,6 @@ const (
 	dialLastTimeout  = 10 * time.Second
 )
 
-// dialControlPlane connects to the first address that answers, in order,
-// pinning the control plane's key in the handshake, and says which one.
 func dialControlPlane(ctx context.Context, addrs []string, id Identity, controlPlane, proto string, ka time.Duration) (*tls.Conn, string, error) {
 	cfg := nodeTLS(id, controlPlane, proto)
 	var errs []error
@@ -302,8 +276,6 @@ func dialControlPlane(ctx context.Context, addrs []string, id Identity, controlP
 	return nil, "", errors.Join(errs...)
 }
 
-// explainDial turns a failed connection into words, and says whether
-// retrying can help.
 func explainDial(err error) (error, bool) {
 	var pe *pinError
 	switch {
@@ -311,29 +283,26 @@ func explainDial(err error) (error, bool) {
 		return errors.New("connection closed before hello"), false
 	case errors.As(err, &pe):
 		return pe, true
-	case remoteAlert(err, 42): // bad_certificate: the key was refused
+	case remoteAlert(err, 42):
 		return errKeyRejected, true
-	case remoteAlert(err, 120): // no_application_protocol
+	case remoteAlert(err, 120):
 		return errVersion, true
 	}
 	return err, false
 }
 
-// remoteAlert reports whether err is the TLS alert a from the peer.
 func remoteAlert(err error, a tls.AlertError) bool {
 	var oe *net.OpError
 	return errors.As(err, &oe) && oe.Op == "remote error" && oe.Err.Error() == a.Error()
 }
 
-// connState is what the node learns about one connection.
 type connState struct {
 	usingNext bool
-	// addr is the address this connection was dialed on.
+
 	addr    string
 	helloed atomic.Bool
 }
 
-// handler serves the control plane's calls on one connection.
 func (n *Node) handler(st *connState) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/"+opHello, unary(func(ctx context.Context, req helloRequest) (Hello, error) {
@@ -349,8 +318,6 @@ func (n *Node) handler(st *connState) http.Handler {
 	return mux
 }
 
-// hello answers the control plane's hello. The first hello on a
-// connection with the new key of a rotation makes it the node's key.
 func (n *Node) hello(ctx context.Context, req helloRequest, st *connState) (Hello, error) {
 	h, err := gatherHello(ctx, n.Facts)
 	if err != nil {
@@ -375,11 +342,6 @@ func (n *Node) hello(ctx context.Context, req helloRequest, st *connState) (Hell
 	return h, nil
 }
 
-// learnAddrs keeps the addresses the control plane sent in hello (ADR
-// 0102) as the ones to dial from the next connection on, with the one
-// connection st used kept (mergeAddrs). Only the current connection's
-// hello counts. A node whose address is set in its config ([node]
-// control_plane) keeps that.
 func (n *Node) learnAddrs(pushed []string, st *connState) {
 	if n.Addr != "" || len(pushed) == 0 {
 		return
@@ -413,7 +375,6 @@ func (n *Node) learnAddrs(pushed []string, st *connState) {
 	n.logger().Info("control plane addresses updated", "addrs", addrs)
 }
 
-// gatherHello builds the hello for this binary and machine.
 func gatherHello(ctx context.Context, facts func(context.Context) (Facts, error)) (Hello, error) {
 	h := Hello{Version: version.Version, Protocol: Protocol, Arch: runtime.GOARCH}
 	if facts != nil {
@@ -429,7 +390,6 @@ func gatherHello(ctx context.Context, facts func(context.Context) (Facts, error)
 	return h, nil
 }
 
-// rotate creates the next key and stores it, for Hub.RotateKey.
 func (n *Node) rotate() (rotateResult, error) {
 	id, err := NewIdentity()
 	if err != nil {
@@ -445,8 +405,6 @@ func (n *Node) rotate() (rotateResult, error) {
 	return rotateResult{Fingerprint: id.Fingerprint()}, nil
 }
 
-// promoteNext makes the next key the node's key, after the control plane
-// accepted it.
 func (n *Node) promoteNext() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -461,8 +419,6 @@ func (n *Node) promoteNext() {
 	n.logger().Info("node key rotated", "key", n.id.Fingerprint())
 }
 
-// runtimeRoutes serves rt's methods; events also carry the node's wake
-// requests (RequestWake).
 func (n *Node) runtimeRoutes(mux *http.ServeMux, rt node.Runtime) {
 	h := func(op string, fn http.HandlerFunc) { mux.Handle("POST /v1/"+op, fn) }
 	scanRoutes(h, rt)
@@ -644,13 +600,10 @@ func (n *Node) runtimeRoutes(mux *http.ServeMux, rt node.Runtime) {
 	h(opForwardAccept, fw.serveForwardAccept())
 }
 
-// unary serves a call with one result.
 func unary[A, R any](fn func(context.Context, A) (R, error)) http.HandlerFunc {
 	return withLogs(func(ctx context.Context, a A, _ io.Reader, _ io.Writer) (R, error) { return fn(ctx, a) })
 }
 
-// withLogs serves a call that may read the rest of the request body and
-// writes progress before its result.
 func withLogs[A, R any](fn func(context.Context, A, io.Reader, io.Writer) (R, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		out := newResponder(w)
@@ -668,9 +621,6 @@ func withLogs[A, R any](fn func(context.Context, A, io.Reader, io.Writer) (R, er
 	}
 }
 
-// stream serves a call that returns a channel, one item frame per element
-// converted by conv, until the channel closes or the control plane
-// cancels.
 func stream[A, T, W any](fn func(context.Context, A) (<-chan T, error), conv func(T) W) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		out := newResponder(w)
@@ -684,7 +634,7 @@ func stream[A, T, W any](fn func(context.Context, A) (<-chan T, error), conv fun
 			out.fail(wireError(err))
 			return
 		}
-		// Send headers now: the stream is open even if nothing arrives yet.
+
 		if err := out.send(frame{}); err != nil {
 			return
 		}
@@ -695,14 +645,13 @@ func stream[A, T, W any](fn func(context.Context, A) (<-chan T, error), conv fun
 				return
 			}
 			if err := out.send(frame{Item: raw}); err != nil {
-				return // the control plane went away; ctx ends the producer
+				return
 			}
 		}
 		out.end(empty{})
 	}
 }
 
-// readArgs decodes the first line of the request body and returns the rest.
 func readArgs[A any](r *http.Request) (A, io.Reader, error) {
 	var a A
 	lr := newLineReader(r.Body)
@@ -713,9 +662,6 @@ func readArgs[A any](r *http.Request) (A, io.Reader, error) {
 	return a, lr.br, json.Unmarshal(line, &a)
 }
 
-// responder writes response frames. Before the first frame it can still
-// answer with an error status instead; after it, errors are end frames.
-// It is also the io.Writer handed to Pull and Build for their logs.
 type responder struct {
 	mu      sync.Mutex
 	w       http.ResponseWriter
@@ -728,7 +674,6 @@ func newResponder(w http.ResponseWriter) *responder {
 	return &responder{w: w, rc: http.NewResponseController(w), enc: json.NewEncoder(w)}
 }
 
-// send writes and flushes one frame. An empty frame only sends headers.
 func (o *responder) send(f frame) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -796,11 +741,6 @@ func (o *responder) fail(e *Error) {
 	_ = o.send(frame{End: true, Error: e})
 }
 
-// serveConn serves the control plane's calls on conn until the connection
-// ends or ctx does. Closing it cancels every call in flight. If the
-// control plane never sent a byte, it returns the read error that ended
-// the connection: after a TLS 1.3 handshake, that is where a refused key
-// shows up.
 func serveConn(ctx context.Context, conn *tls.Conn, h http.Handler, ka time.Duration, log *slog.Logger) error {
 	wc := &watchedConn{Conn: opaqueConn{conn}, done: make(chan struct{})}
 	srv := &http.Server{
@@ -809,12 +749,7 @@ func serveConn(ctx context.Context, conn *tls.Conn, h http.Handler, ka time.Dura
 		MaxHeaderBytes: maxHeaderBytes,
 		HTTP2: &http.HTTP2Config{
 			SendPingTimeout: ka, PingTimeout: ka,
-			// A call whose handler stops reading (a dial to a container
-			// that doesn't read) keeps up to a stream window of unread
-			// upload, and that counts against the connection window until
-			// read. With the default 1 MB for both, one such call would
-			// stall every other call on the link. Memory is only used for
-			// bytes actually waiting.
+
 			MaxReceiveBufferPerStream:     streamWindow,
 			MaxReceiveBufferPerConnection: (maxDials + maxForwards + maxRegistryConns + 64) * streamWindow,
 		},
@@ -833,8 +768,6 @@ func serveConn(ctx context.Context, conn *tls.Conn, h http.Handler, ka time.Dura
 	return wc.firstErr()
 }
 
-// watchedConn closes done when the connection is closed, by either side,
-// and remembers why reading failed if nothing was ever read.
 type watchedConn struct {
 	net.Conn
 	once sync.Once
@@ -869,7 +802,6 @@ func (c *watchedConn) Close() error {
 	return err
 }
 
-// oneConnListener hands http.Server the single dialed connection.
 type oneConnListener struct {
 	mu     sync.Mutex
 	conn   net.Conn
@@ -920,7 +852,6 @@ func (n *Node) RequestWake(key, request string) bool {
 	}
 }
 
-// wakeChan is wakes, made on first use.
 func (n *Node) wakeChan() chan node.ContainerEvent {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -930,8 +861,6 @@ func (n *Node) wakeChan() chan node.ContainerEvent {
 	return n.wakes
 }
 
-// events is rt's container events with the node's wake requests merged
-// in, until ctx ends.
 func (n *Node) events(ctx context.Context, rt node.Runtime) (<-chan node.ContainerEvent, error) {
 	in, err := rt.Events(ctx)
 	if err != nil {

@@ -46,11 +46,11 @@ func New(allowLoopback bool) *Prober {
 	return &Prober{client: &http.Client{
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
-			// Straight to the site: a proxy would answer for it.
+
 			Proxy:             nil,
 			DialContext:       (&net.Dialer{Control: control}).DialContext,
 			DisableKeepAlives: true,
-			// The site's own certificate is part of being up.
+
 			TLSClientConfig:    &tls.Config{MinVersion: tls.VersionTLS12},
 			ForceAttemptHTTP2:  true,
 			DisableCompression: true,
@@ -80,9 +80,6 @@ func refused(ip netip.Addr, port uint16, allowLoopback bool) string {
 	return ""
 }
 
-// refusedError is a dial the address checks stopped. Its text never
-// names the address: what a probe reports goes back to the check's
-// owner, who must not learn what lives on private networks.
 type refusedError struct{ why string }
 
 func (e *refusedError) Error() string { return e.why }
@@ -105,7 +102,7 @@ func (p *Prober) Probe(ctx context.Context, req node.ProbeRequest) (node.ProbeRe
 	}
 	hr.Header.Set("User-Agent", "dock-uptime/"+version.Version)
 	if req.Cookie != "" {
-		// Safe on this one request: the client follows no redirects.
+
 		hr.Header.Set("Cookie", req.Cookie)
 	}
 	start := time.Now()
@@ -115,7 +112,7 @@ func (p *Prober) Probe(ctx context.Context, req node.ProbeRequest) (node.ProbeRe
 		res.Error = describe(err, timeout)
 		return res, nil
 	}
-	// Only the status matters: the body is never read.
+
 	_ = resp.Body.Close()
 	res.Status = resp.StatusCode
 	res.Up = node.StatusMatches(req.ExpectStatus, resp.StatusCode)
@@ -125,7 +122,6 @@ func (p *Prober) Probe(ctx context.Context, req node.ProbeRequest) (node.ProbeRe
 	return res, nil
 }
 
-// expected names the status a probe wanted.
 func expected(expect int) string {
 	switch expect {
 	case 0:
@@ -136,10 +132,6 @@ func expected(expect int) string {
 	return strconv.Itoa(expect)
 }
 
-// describe says in plain, fixed words why a request got no answer
-// (httpkit.NetErrorText). It never passes on raw dial or TLS errors:
-// those can name addresses and certificate names of whatever answered
-// (the probe's result goes back to the check's owner).
 func describe(err error, timeout time.Duration) string {
 	if r, ok := errors.AsType[*refusedError](err); ok {
 		return r.Error()

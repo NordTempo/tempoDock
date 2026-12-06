@@ -140,20 +140,16 @@ type Builder struct {
 	docker  *client.Client
 	cfg     config.BuildKit
 	workDir string
-	gate    *gate // how many builds run at once
-	// caps are BuildKit's caps in effect, pending the control plane's
-	// newer ones until no build runs (ConfigureBuilder); capsMu guards both.
+	gate    *gate
+
 	capsMu  sync.Mutex
 	caps    caps
 	pending *caps
-	warmMu  sync.Mutex // one WarmBuilder at a time
-	// daemon makes ensureDaemon one at a time (a one-slot semaphore, so
-	// a canceled build stops waiting): builds side by side, a warm-up and
-	// a prune would otherwise create or start the container together.
+	warmMu  sync.Mutex
+
 	daemon chan struct{}
-	idle   idler // stops the container once nothing uses it
-	// name and cacheVolume are the BuildKit container and its cache volume:
-	// ContainerName and CacheVolume, except in tests.
+	idle   idler
+
 	name, cacheVolume string
 }
 
@@ -227,10 +223,9 @@ func (b *Builder) Build(ctx context.Context, req node.BuildRequest) (node.Built,
 	defer func() { _ = bk.Close() }()
 
 	started := time.Now()
-	froms := map[string]string{} // image -> digest, from FROM steps
+	froms := map[string]string{}
 	var push *relayPush
-	// Only a build that runs alone pushes through the relay: a step of a
-	// build beside it could reach the relay while it is open (gate.go).
+
 	if req.Push != nil && alone {
 		if host := b.relayHost(req.Push); host != "" {
 			push = &relayPush{PushTarget: req.Push, host: host}
@@ -260,25 +255,11 @@ func (b *Builder) Build(ctx context.Context, req node.BuildRequest) (node.Built,
 	return out, nil
 }
 
-// releaseMemory hands the heap a build churned through back to the OS.
-//
-// The built image streams through the daemon on its way into Docker,
-// tunnelled twice in gRPC (BuildKit's session runs inside the control
-// connection), so a build allocates about twice the image size in buffers
-// of up to 1 MB. None of it stays live, but an idle daemon keeps it for
-// minutes: nothing allocates, so no GC runs until the runtime's forced one
-// every 2 minutes; gRPC's buffer pool is a sync.Pool, which survives one
-// more; only then does the scavenger return the pages. The first GC moves
-// the pool into its victim cache, FreeOSMemory's drops it and returns all
-// free pages at once. Both are cheap: the live heap is a few MB.
 func releaseMemory() {
 	runtime.GC()
 	debug.FreeOSMemory()
 }
 
-// explain makes failures caused by the memory cap say so. BuildKit reports
-// a build step killed by the OOM killer as ResourceExhausted. If BuildKit
-// itself was killed, the connection drops and the container restarts.
 func (b *Builder) explain(ctx context.Context, err error, started time.Time) error {
 	hint := fmt.Sprintf("the builder is capped at %d MB, shared by the builds it runs at once; raise its memory "+
 		"(`dock builder update <server> --memory`), build fewer at once, or build this app in CI and deploy the image", b.capsNow().memoryMB)
@@ -291,7 +272,6 @@ func (b *Builder) explain(ctx context.Context, err error, started time.Time) err
 	return err
 }
 
-// restartedSince reports whether the BuildKit container started after t.
 func (b *Builder) restartedSince(ctx context.Context, t time.Time) bool {
 	c, err := b.docker.ContainerInspect(ctx, b.name, client.ContainerInspectOptions{})
 	if err != nil {
@@ -301,14 +281,8 @@ func (b *Builder) restartedSince(ctx context.Context, t time.Time) bool {
 	return err == nil && at.After(t)
 }
 
-// dieWait bounds how long diedSince waits for Docker to see BuildKit exit.
 const dieWait = 5 * time.Second
 
-// diedSince reports whether the BuildKit container exited after t, for a
-// build whose connection dropped. Docker may handle the exit a moment
-// after the connection drops, before the restart restartedSince would
-// see, so this reads the container's die events from t on (past ones are
-// replayed) and waits up to dieWait for one.
 func (b *Builder) diedSince(ctx context.Context, t time.Time) bool {
 	ctx, cancel := context.WithTimeout(ctx, dieWait)
 	defer cancel()
@@ -320,15 +294,13 @@ func (b *Builder) diedSince(ctx context.Context, t time.Time) bool {
 	case <-sub.Messages:
 		return true
 	case err := <-sub.Err:
-		_ = err // events unavailable: the build's own error stands
+		_ = err
 		return false
 	case <-ctx.Done():
 		return false
 	}
 }
 
-// solveOpt picks the frontend: a Dockerfile build when one is given or
-// present at the root, otherwise Railpack.
 func solveOpt(ctx context.Context, dir, src string, req node.BuildRequest, logs io.Writer) (bkclient.SolveOpt, string, error) {
 	ns, err := cacheNamespace(req.CacheScope)
 	if err != nil {
@@ -347,12 +319,8 @@ func solveOpt(ctx context.Context, dir, src string, req node.BuildRequest, logs 
 	return opt, "", err
 }
 
-// validScope matches cache scopes. Scopes exclude the separators BuildKit
-// ("/") and Railpack ("-") put between namespace and cache ID, so two
-// scopes can never produce the same cache ID.
 var validScope = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
-// cacheNamespace returns the namespace for a build's cache mounts.
 func cacheNamespace(scope string) (string, error) {
 	if scope == "" {
 		return "unscoped", nil
@@ -363,7 +331,6 @@ func cacheNamespace(scope string) (string, error) {
 	return scope, nil
 }
 
-// secretStore exposes vars to build steps as BuildKit secrets, id = name.
 func secretStore(vars map[string]string) session.Attachable {
 	secrets := make(map[string][]byte, len(vars))
 	for k, v := range vars {
@@ -388,8 +355,6 @@ func localOpt(frontend string, attrs map[string]string, contextDir, dockerfileDi
 	}, nil
 }
 
-// relayPush is a push BuildKit makes itself, through the relay to
-// host (relay.go).
 type relayPush struct {
 	*node.PushTarget
 	host string
@@ -416,9 +381,7 @@ func (b *Builder) solve(ctx context.Context, bk *bkclient.Client, opt bkclient.S
 	var loaded chan error
 	var pw *io.PipeWriter
 	if push != nil {
-		// The pushed image only lives in the registry and, once pulled,
-		// in Docker: store=false keeps no image record in BuildKit, which
-		// would hold its layers past the build cache's pruning.
+
 		opt.Exports = []bkclient.ExportEntry{{
 			Type: bkclient.ExporterImage,
 			Attrs: map[string]string{
@@ -445,8 +408,7 @@ func (b *Builder) solve(ctx context.Context, bk *bkclient.Client, opt bkclient.S
 	status, shown := make(chan *bkclient.SolveStatus), make(chan struct{})
 	tapped := make(chan *bkclient.SolveStatus)
 	go func() {
-		// Note the digest each FROM step resolved (the base image hint)
-		// on the way to the display. Drains until Solve closes status.
+
 		for st := range status {
 			for _, v := range st.Vertexes {
 				if m := fromVertex.FindStringSubmatch(v.Name); m != nil {
@@ -458,7 +420,7 @@ func (b *Builder) solve(ctx context.Context, bk *bkclient.Client, opt bkclient.S
 		close(tapped)
 	}()
 	go func() {
-		// Drain until the tap closes, even after ctx ends.
+
 		_, _ = display.UpdateFrom(context.WithoutCancel(ctx), tapped)
 		close(shown)
 	}()
@@ -467,8 +429,7 @@ func (b *Builder) solve(ctx context.Context, bk *bkclient.Client, opt bkclient.S
 	var stopRelay func()
 	var pushStarted time.Time
 	resp, err := bk.Build(ctx, opt, "dock", func(ctx context.Context, c gateway.Client) (*gateway.Result, error) {
-		// With a push, the build's steps all run here, before the relay
-		// opens the registry to the container for the export.
+
 		res, err := c.Solve(ctx, gateway.SolveRequest{Frontend: frontend, FrontendOpt: attrs, Evaluate: push != nil})
 		if err != nil {
 			return nil, err
@@ -488,15 +449,14 @@ func (b *Builder) solve(ctx context.Context, bk *bkclient.Client, opt bkclient.S
 	if stopRelay != nil {
 		stopRelay()
 		if err != nil {
-			// Every step passed: the export or its push failed, which
-			// core's diagnosis tells from the build by this prefix.
+
 			err = fmt.Errorf("push %s: %w", push.Ref, err)
 		}
 	}
 	if pw != nil {
-		_ = pw.CloseWithError(err) // unblocks load if the export never started
+		_ = pw.CloseWithError(err)
 	}
-	<-shown // the tap has closed: froms is complete
+	<-shown
 	if loaded != nil {
 		if loadErr := <-loaded; err == nil {
 			err = loadErr
@@ -513,10 +473,6 @@ func (b *Builder) solve(ctx context.Context, bk *bkclient.Client, opt bkclient.S
 	return nil
 }
 
-// labelImage sets node.LabelImage in the image configs of a frontend's
-// result metadata (one per platform), keeping every other field as is.
-// A result without one has nothing to label: its image stays unlabelled,
-// which pruning treats as not the platform's.
 func labelImage(meta map[string][]byte) error {
 	for k, dt := range meta {
 		if k != exptypes.ExporterImageConfigKey && !strings.HasPrefix(k, exptypes.ExporterImageConfigKey+"/") {
@@ -554,7 +510,6 @@ func labelImage(meta map[string][]byte) error {
 	return nil
 }
 
-// load feeds an image tarball to Docker and returns any error it reports.
 func (b *Builder) load(ctx context.Context, r io.Reader) error {
 	res, err := b.docker.ImageLoad(ctx, r, client.ImageLoadWithQuiet(true))
 	if err != nil {

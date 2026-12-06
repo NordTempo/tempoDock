@@ -15,8 +15,6 @@ import (
 	"time"
 )
 
-// manifestTypes are the manifest media types the registry is asked for, so
-// HEAD and DELETE address what BuildKit pushed, single image or index.
 var manifestTypes = strings.Join([]string{
 	"application/vnd.oci.image.manifest.v1+json",
 	"application/vnd.oci.image.index.v1+json",
@@ -35,21 +33,10 @@ type Client struct {
 	HTTP *http.Client
 }
 
-// requestTimeout bounds one registry API call, its body included. The
-// calls are small (a HEAD, a DELETE, a page of the catalog), but the
-// registry answers only once its storage does: on 2026-11-13 one bucket
-// object made every HEAD for it hang. A minute is far above a healthy
-// answer (milliseconds), and deliberately not above what one stuck
-// object costs: the gateway gives a read three attempts of 20 s, and the
-// registry's S3 client retries the gateway's 503 three more times, so
-// waiting for the registry's own error would take minutes per object.
-// Prune reads such a tag's link from storage instead (TagLink).
 const requestTimeout = time.Minute
 
-// defaultHTTP is the client a Client without HTTP uses.
 var defaultHTTP = &http.Client{Timeout: requestTimeout}
 
-// timeout is how long one registry call may take.
 func (c *Client) timeout() time.Duration {
 	if c.HTTP != nil && c.HTTP.Timeout > 0 {
 		return c.HTTP.Timeout
@@ -148,7 +135,6 @@ func (c *Client) Prune(ctx context.Context, keep []string, link TagLink) (PruneR
 	return res, nil
 }
 
-// unreferenced returns the manifests whose digest keep doesn't mention.
 func unreferenced(manifests []Manifest, keep []string) []Manifest {
 	kept := make(map[string]bool, len(keep))
 	for _, k := range keep {
@@ -166,10 +152,6 @@ func unreferenced(manifests []Manifest, keep []string) []Manifest {
 	return out
 }
 
-// manifests lists every tagged manifest in the registry, sorted by
-// repository and digest: one catalog walk, one tag list per repository
-// and one HEAD per tag. A repository whose tags can't be listed, or a
-// tag neither the registry nor link can read, is added to skipped.
 func (c *Client) manifests(ctx context.Context, link TagLink, skipped *[]error) ([]Manifest, error) {
 	var repos []string
 	err := c.pages(ctx, "/v2/_catalog?n=1000", c.Signer.Mint("dock prune", TokenTTL, catalogAccess), func(body []byte) error {
@@ -202,7 +184,7 @@ func (c *Client) manifests(ctx context.Context, link TagLink, skipped *[]error) 
 		for _, tag := range tags {
 			d, err := c.digest(ctx, token, repo, tag)
 			if errors.Is(err, errNotFound) {
-				continue // untagged meanwhile
+				continue
 			}
 			if err != nil && fatal(ctx, err) {
 				return nil, err
@@ -238,8 +220,6 @@ func (c *Client) manifests(ctx context.Context, link TagLink, skipped *[]error) 
 	return out, nil
 }
 
-// pages GETs path and every next page its Link headers name, passing each
-// body to fn.
 func (c *Client) pages(ctx context.Context, path, token string, fn func([]byte) error) error {
 	for path != "" {
 		resp, err := c.do(ctx, http.MethodGet, path, token)
@@ -263,7 +243,6 @@ func (c *Client) pages(ctx context.Context, path, token string, fn func([]byte) 
 	return nil
 }
 
-// nextPage returns the path of a `Link: </v2/...>; rel="next"` header, or "".
 func nextPage(link string) string {
 	target, params, ok := strings.Cut(link, ";")
 	if !ok || !strings.Contains(params, `rel="next"`) {
@@ -276,10 +255,6 @@ func nextPage(link string) string {
 	return u.RequestURI()
 }
 
-// do sends one request to the registry. A registry that doesn't take
-// the connection (restarting, or its container recreated by an update)
-// gets retryAttempts with backoff; a request it took and didn't answer in
-// time isn't sent again: the gateway retried the storage underneath.
 func (c *Client) do(ctx context.Context, method, path, token string) (*http.Response, error) {
 	for attempt := 1; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.URL, "/")+path, nil)
@@ -300,31 +275,22 @@ func (c *Client) do(ctx context.Context, method, path, token string) (*http.Resp
 	}
 }
 
-// retryAttempts and retryBackoff are do's retries of a registry that
-// doesn't take connections: 1 s, then 2 s, about the time a restart takes.
 const (
 	retryAttempts = 3
 	retryBackoff  = time.Second
 )
 
-// unreachable reports whether err means the registry didn't take or
-// dropped the connection, rather than took too long to answer.
 func unreachable(err error) bool {
 	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) ||
 		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
-// fatal reports whether err ends a prune rather than one tag or manifest:
-// ctx ended, or the registry can't be reached at all.
 func fatal(ctx context.Context, err error) bool {
 	return ctx.Err() != nil || unreachable(err)
 }
 
-// errNotFound is a 404 from the registry.
 var errNotFound = errors.New("not found in the registry")
 
-// check turns a status outside want into an error with the registry's
-// message.
 func check(resp *http.Response, want ...int) error {
 	if slices.Contains(want, resp.StatusCode) {
 		return nil

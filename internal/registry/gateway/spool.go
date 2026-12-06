@@ -13,19 +13,6 @@ import (
 	"time"
 )
 
-// The spool is a directory on the control plane's disk:
-//
-//	obj/<key>     objects waiting to upload to the bucket
-//	tmp/<key>     unfinished uploads' objects (under _uploads/), never uploaded
-//	mp/<id>/<n>   parts of multipart uploads, never uploaded
-//	in/           files being written, renamed into obj/ or tmp/ when complete
-//
-// A file in obj/ is deleted only after the bucket confirmed its upload,
-// so the directory is the uploader's queue across restarts. Open empties
-// tmp/, mp/ and in/: an upload doesn't survive the daemon's restart (the
-// registry's connections to the gateway broke with it, and Docker starts
-// the layer over).
-
 // entry is an object in the spool.
 type entry struct {
 	size int64
@@ -136,7 +123,7 @@ func (s *spool) reserveLocked(n int64, now time.Time) error {
 		reason = "disk"
 	}
 	if reason != "" && s.dropUploadedLocked() > 0 {
-		return s.reserveLocked(n, now) // the bucket has those: room first
+		return s.reserveLocked(n, now)
 	}
 	if reason != "" {
 		if s.refusing != reason {
@@ -304,14 +291,14 @@ func (g *Gateway) write(ctx context.Context, key string, n int64, fill func(*os.
 		_ = os.Remove(tmp)
 		return "", err
 	}
-	delete(g.stuck, key) // the spool's copy is what reads get now
+	delete(g.stuck, key)
 	if !e.local {
 		g.up.enqueue(key, e, g.now())
 		g.kickLocked()
 	}
 	g.mu.Unlock()
 	if !isLocal(key) {
-		// The registry is told it's stored only once the rename is durable.
+
 		if err := syncDir(filepath.Dir(g.sp.path(key, false))); err != nil {
 			return "", err
 		}

@@ -22,9 +22,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node/firewall"
 )
 
-// newFirewallCmd manages the rules that keep app containers and builds off
-// the server's private networks. dock-firewall.service runs `apply` as root
-// whenever Docker starts.
 func newFirewallCmd() *cobra.Command {
 	cmd := group(&cobra.Command{
 		Use:   "firewall",
@@ -65,11 +62,11 @@ Rerun it after changing [network] in the config, or restart dock-firewall.`,
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "skipped %s\n", s)
 			}
 			if err != nil {
-				// What is installed now is unknown: the daemon alerts.
+
 				_ = firewall.ClearApplied()
 				return err
 			}
-			// The daemon can't read iptables; this tells it the rules are in.
+
 			if err := firewall.MarkApplied(); err != nil {
 				return err
 			}
@@ -99,11 +96,9 @@ Rerun it after changing [network] in the config, or restart dock-firewall.`,
 	return cmd
 }
 
-// firewallSpec collects what the rules cover: every bridge dock containers
-// use, dock's subnets, and the host's DNS servers.
 func firewallSpec(ctx context.Context, cfg config.Config) (firewall.Spec, error) {
 	spec := firewall.Spec{
-		// New networks: any dk- bridge, addresses from the pool.
+
 		Bridges:  []string{docker.BridgePrefix + "+"},
 		Internal: []netip.Prefix{cfg.Network.Pool},
 		Allow:    cfg.Network.AllowPrivate,
@@ -129,8 +124,6 @@ func firewallSpec(ctx context.Context, cfg config.Config) (firewall.Spec, error)
 		return spec, fmt.Errorf("docker uses the %q firewall backend; only iptables is supported (remove \"firewall-backend\" from /etc/docker/daemon.json)", fw.Driver)
 	}
 
-	// Networks created before the pool existed have Docker's addresses and
-	// br-<id> bridges; cover them too.
 	nets, err := cli.NetworkList(ctx, client.NetworkListOptions{
 		Filters: client.Filters{}.Add("label", node.LabelManaged+"=true"),
 	})
@@ -165,12 +158,6 @@ func subnets(cfgs []network.IPAMConfig) []netip.Prefix {
 	return out
 }
 
-// firewallCheck is how a daemon learns whether its server's firewall is
-// in (core.Options.FirewallApplied, remote.Facts.FirewallApplied), or nil
-// where none is expected: off Linux, on the fake runtime and outside
-// systemd (INVOCATION_ID), so a daemon started by hand or by `make dev`
-// raises no alert. The config has no switch for the firewall; an
-// installed server always gets dock-firewall.service.
 func firewallCheck() func() (bool, error) {
 	if runtime.GOOS != "linux" || os.Getenv("DOCK_FAKE_RUNTIME") == "1" || os.Getenv("INVOCATION_ID") == "" {
 		return nil

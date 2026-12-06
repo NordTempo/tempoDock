@@ -72,8 +72,7 @@ func (r *Runtime) RunJob(ctx context.Context, spec node.JobSpec) (_ node.JobResu
 	defer func() {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
-		// With its anonymous volumes (see Remove): a job of a Postgres
-		// image would leave one per run.
+
 		_, _ = r.cli.ContainerRemove(cctx, created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 		if attached != nil {
 			attached.Close()
@@ -89,13 +88,12 @@ func (r *Runtime) RunJob(ctx context.Context, spec node.JobSpec) (_ node.JobResu
 		}
 		attached = &att.HijackedResponse
 	}
-	// Subscribe before starting, so a job that exits at once isn't missed.
+
 	wait := r.cli.ContainerWait(ctx, created.ID, client.ContainerWaitOptions{Condition: container.WaitConditionNextExit})
 	if err := r.pause(ctx, spec.Name, pause); err != nil {
 		return node.JobResult{}, err
 	}
-	// Deferred after the removal, so it runs before it: the job container
-	// keeps the record of what is paused until nothing is.
+
 	defer func() { err = errors.Join(err, r.unpause(ctx, pause)) }()
 	if _, err := r.cli.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 		return node.JobResult{}, fmt.Errorf("start job %s: %w", spec.Name, err)
@@ -121,8 +119,7 @@ func (r *Runtime) RunJob(ctx context.Context, spec node.JobSpec) (_ node.JobResu
 	if err != nil || input == nil {
 		return res, err
 	}
-	// A job that exited 0 read its input to the end, so feeding is over
-	// (or about to be); one that failed has its exit code to show.
+
 	select {
 	case ierr := <-input:
 		return res, ierr
@@ -134,10 +131,6 @@ func (r *Runtime) RunJob(ctx context.Context, spec node.JobSpec) (_ node.JobResu
 	}
 }
 
-// streamJob runs a created job connected to spec.Stream (`dock run`, ADR
-// 0048): attached before the start, so no output is missed, its output
-// copied to the stream as it comes and kept in a tail for the result.
-// RunJob's deferred remove ends it however this returns.
 func (r *Runtime) streamJob(ctx context.Context, id string, spec node.JobSpec) (node.JobResult, error) {
 	st := spec.Stream
 	att, err := r.cli.ContainerAttach(ctx, id, client.ContainerAttachOptions{Stream: true, Stdin: st.Stdin != nil, Stdout: true, Stderr: true})
@@ -185,20 +178,19 @@ func (r *Runtime) streamJob(ctx context.Context, id string, spec node.JobSpec) (
 			return res, fmt.Errorf("wait for job %s: %w", spec.Name, err)
 		case err := <-copied:
 			if err != nil && !errors.Is(err, io.EOF) {
-				// The caller stopped taking output: the job ends with it.
+
 				return res, fmt.Errorf("job %s output: %w", spec.Name, err)
 			}
-			copied = nil // the stream ended with the job; its exit follows
+			copied = nil
 		case <-ctx.Done():
 			return res, ctx.Err()
 		}
 	}
 	if copied != nil {
-		// The attach stream ends right after the exit; wait for the last
-		// of the output, but not for a stream that hangs.
+
 		select {
 		case err := <-copied:
-			_ = err // the job's end is what counts now
+			_ = err
 		case <-time.After(5 * time.Second):
 		}
 	}
@@ -206,9 +198,6 @@ func (r *Runtime) streamJob(ctx context.Context, id string, spec node.JobSpec) (
 	return res, nil
 }
 
-// resizeJob gives a terminal job its size right after the start (Docker
-// may not apply the created ConsoleSize to an attached terminal), then
-// each size from st.Resize until the job ended.
 func (r *Runtime) resizeJob(ctx context.Context, id string, st *node.JobStream, ended <-chan struct{}) {
 	size := st.Size
 	for {
@@ -229,7 +218,6 @@ func (r *Runtime) resizeJob(ctx context.Context, id string, st *node.JobStream, 
 	}
 }
 
-// teeTail writes to w (if any) and the tail.
 func teeTail(w io.Writer, tail *tailBuffer) io.Writer {
 	if w == nil {
 		return tail
@@ -237,10 +225,6 @@ func teeTail(w io.Writer, tail *tailBuffer) io.Writer {
 	return io.MultiWriter(w, tail)
 }
 
-// feedJob copies in to a started job's standard input and closes it. If
-// reading in fails, the job is killed first, so it never takes what it
-// got for all of its input; the error comes back on the channel. A job
-// that stops reading (it exited) ends the copy without an error.
 func (r *Runtime) feedJob(id string, att *client.HijackedResponse, in io.Reader) <-chan error {
 	done := make(chan error, 1)
 	go func() {
@@ -261,8 +245,6 @@ func (r *Runtime) feedJob(id string, att *client.HijackedResponse, in io.Reader)
 	return done
 }
 
-// inputReader remembers an error reading a job's input, to tell it from
-// the job going away while it is written to.
 type inputReader struct {
 	r   io.Reader
 	err error
@@ -276,16 +258,8 @@ func (ir *inputReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// labelPauses is on a job container that pauses services: their IDs,
-// comma-separated, so that UnpauseStranded knows what a job of a crashed
-// runtime left paused.
 const labelPauses = "dock.pauses"
 
-// jobOptions translates a job into Docker's create request. pause are the
-// containers the job will pause and owner the runtime's (Runtime.owner),
-// recorded in labels (always with pauses, else when the runtime has one)
-// so UnpauseStranded can tell its own cut-short jobs. A job without a
-// network gets none at all (loopback only).
 func jobOptions(spec node.JobSpec, pause []string, owner string) client.ContainerCreateOptions {
 	labels := spec.Labels.Map()
 	labels[node.LabelRole] = node.RoleJob
@@ -304,7 +278,7 @@ func jobOptions(spec node.JobSpec, pause []string, owner string) client.Containe
 		// A job runs to completion: the image's own HEALTHCHECK would only
 		// add execs (ADR 0043).
 		Healthcheck: noHealthcheck(),
-		// Input arrives through an attach; its end closes stdin.
+
 		OpenStdin: spec.Stdin != nil,
 		StdinOnce: spec.Stdin != nil,
 	}
@@ -333,15 +307,12 @@ func jobOptions(spec node.JobSpec, pause []string, owner string) client.Containe
 	if spec.Network != "" {
 		opts.NetworkingConfig = networking(spec.Network, nil)
 	} else {
-		// Docker's own default is its bridge, which reaches the internet
-		// and, outside the app firewall, the server's private networks.
+
 		host.NetworkMode = "none"
 	}
 	return opts
 }
 
-// jobOutput reads a finished job's combined output, keeping the last
-// node.MaxJobOutput bytes.
 func (r *Runtime) jobOutput(ctx context.Context, id string) (string, error) {
 	rc, err := r.cli.ContainerLogs(ctx, id, client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true})
 	if err != nil {
@@ -355,7 +326,6 @@ func (r *Runtime) jobOutput(ctx context.Context, id string) (string, error) {
 	return tail.String(), nil
 }
 
-// tailBuffer keeps the last node.MaxJobOutput bytes written to it.
 type tailBuffer struct{ b []byte }
 
 // Write trims before it appends, so the buffer never holds more than
@@ -373,9 +343,6 @@ func (t *tailBuffer) Write(p []byte) (int, error) {
 
 func (t *tailBuffer) String() string { return string(t.b) }
 
-// pauseTargets checks spec.Pause and returns the IDs of those that are
-// running, the ones RunJob pauses. Each must be an app container of
-// spec's control plane, or it is not found; nothing is paused yet.
 func (r *Runtime) pauseTargets(ctx context.Context, spec node.JobSpec) ([]string, error) {
 	var out []string
 	for _, id := range spec.Pause {
@@ -386,8 +353,7 @@ func (r *Runtime) pauseTargets(ctx context.Context, spec node.JobSpec) ([]string
 		if !node.LabelsFrom(c.Config.Labels).Matches(node.Labels{ControlPlane: spec.Labels.ControlPlane}) {
 			return nil, notFound("container", id)
 		}
-		// Paused already is someone else's pause, to keep; stopped
-		// containers write nothing.
+
 		if c.State != nil && c.State.Running && !c.State.Paused && !slices.Contains(out, c.ID) {
 			out = append(out, c.ID)
 		}
@@ -395,9 +361,6 @@ func (r *Runtime) pauseTargets(ctx context.Context, spec node.JobSpec) ([]string
 	return out, nil
 }
 
-// pause freezes ids for job, in order. If one fails, it and those before
-// it are unpaused again (a pause cut short by ctx may have happened all
-// the same) and the error says which one.
 func (r *Runtime) pause(ctx context.Context, job string, ids []string) error {
 	for i, id := range ids {
 		if _, err := r.cli.ContainerPause(ctx, id, client.ContainerPauseOptions{}); err != nil {
@@ -407,9 +370,6 @@ func (r *Runtime) pause(ctx context.Context, job string, ids []string) error {
 	return nil
 }
 
-// unpause thaws ids, all of them even if one fails, on a context of its
-// own: a frozen service must not outlive a cancelled job. A container
-// gone or no longer paused is fine.
 func (r *Runtime) unpause(ctx context.Context, ids []string) error {
 	if len(ids) == 0 {
 		return nil
@@ -426,8 +386,6 @@ func (r *Runtime) unpause(ctx context.Context, ids []string) error {
 	return errors.Join(errs...)
 }
 
-// owner is the runtime's node.LabelOwner: its data dir, absolute, as the
-// CLI gives BuildKit's. Without a data dir (tests) it is empty.
 func (r *Runtime) owner() string {
 	if r.DataDir == "" {
 		return ""
@@ -473,15 +431,13 @@ func (r *Runtime) UnpauseStranded(ctx context.Context) (int, error) {
 				n++
 				slog.Warn("unpaused a container a cut-short job had paused", "container", id, "job", job.ID)
 			case cerrdefs.IsNotFound(err) || cerrdefs.IsConflict(err):
-				// Gone, or not paused.
+
 			default:
 				failed = true
 				slog.Error("unpause a container a cut-short job had paused", "container", id, "job", job.ID, "err", err)
 			}
 		}
-		// Kept while something may still be paused, so the next start
-		// tries again. A job never serves, so its anonymous volumes go
-		// with it.
+
 		if failed {
 			continue
 		}

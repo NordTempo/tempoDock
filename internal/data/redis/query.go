@@ -16,16 +16,10 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data/redis/resp"
 )
 
-// wholeMax is the most elements a command that reads a whole value may
-// return; bigger values get a pointer to the scanning commands instead.
 const wholeMax = 10_000
 
-// stringMax is the longest string GET and HGET may read; past it, use
-// GETRANGE.
 const stringMax = 1 << 20
 
-// consoleCommands are what the console runs: the reader's read commands
-// (aclReader), without the ones Dock itself uses to set connections up.
 var consoleCommands = func() map[string]bool {
 	m := map[string]bool{"ping": true}
 	for _, c := range aclReader {
@@ -34,14 +28,8 @@ var consoleCommands = func() map[string]bool {
 	return m
 }()
 
-// containers are commands whose first argument is a subcommand in ACL
-// rules ("memory|usage").
 var containers = map[string]bool{"memory": true, "object": true, "xinfo": true, "client": true}
 
-// parseCommand splits a command line the way redis-cli does: words
-// separated by spaces, "double quoted" strings with \n \r \t \" \\ and
-// \xHH escapes, 'single quoted' strings with \' only. One command: a
-// newline outside quotes is refused.
 func parseCommand(line string) ([]string, error) {
 	var args []string
 	var cur strings.Builder
@@ -114,7 +102,6 @@ func parseCommand(line string) ([]string, error) {
 	return args, nil
 }
 
-// commandName is a command's ACL name: "hgetall", "memory|usage".
 func commandName(args []string) string {
 	name := strings.ToLower(args[0])
 	if containers[name] && len(args) > 1 {
@@ -123,9 +110,6 @@ func commandName(args []string) string {
 	return name
 }
 
-// redact keeps a command's name (and subcommand) and replaces every
-// argument with ?. Key names are data, as values are (a session ID is
-// both): audit summaries, which any org member reads, never show them.
 func redact(line string) string {
 	args, err := parseCommand(line)
 	if err != nil {
@@ -145,9 +129,6 @@ func redact(line string) string {
 // Redact keeps a command's name and hides its arguments.
 func (e *Engine) Redact(line string) string { return redact(line) }
 
-// checkSize refuses a command that reads a whole value when the value is
-// bigger than max elements (or, for strings, stringMax bytes), naming
-// what to use instead. It costs one O(1) command when it applies.
 func checkSize(rc *conn, args []string, max int64) error {
 	name := commandName(args)
 	sizer, what, instead := "", "", ""
@@ -200,13 +181,11 @@ func checkSize(rc *conn, args []string, max int64) error {
 		}
 		return nil
 	case "scan", "hscan", "sscan", "zscan", "xinfo|stream", "memory|usage":
-		// SCAN's COUNT, XINFO STREAM's FULL (all entries unless COUNT) and
-		// MEMORY USAGE's SAMPLES 0 (every element) make one command walk a
-		// whole value, blocking the app's Redis meanwhile.
+
 		count := int64(-1)
 		if i := slices.IndexFunc(args, func(a string) bool { return strings.EqualFold(a, "COUNT") || strings.EqualFold(a, "SAMPLES") }); i > 0 {
 			if i+1 >= len(args) {
-				return nil // the server refuses it
+				return nil
 			}
 			n, err := strconv.ParseInt(args[i+1], 10, 64)
 			if err != nil || n <= 0 || n > max {
@@ -338,10 +317,8 @@ func (e *Engine) Query(ctx context.Context, t data.Target, c data.Call, req apit
 	return stats, nil
 }
 
-// pairCommands reply with flat [name, value, ...] arrays.
 var pairCommands = map[string]bool{"hgetall": true}
 
-// replyRows turns a reply into columns and rows (see Query).
 func replyRows(name string, args []string, v resp.Value) ([]apitypes.DataResultColumn, []apitypes.DataRow) {
 	row := func(cells ...[]byte) apitypes.DataRow {
 		b := []byte{'['}
@@ -376,7 +353,7 @@ func replyRows(name string, args []string, v resp.Value) ([]apitypes.DataResultC
 		}
 		return []apitypes.DataResultColumn{col("id", "string"), col("fields", "json")}, rows
 	case strings.HasSuffix(name, "scan") && len(v.Arr) == 2:
-		// The cursor first (0 when done), then what the step found.
+
 		rows := []apitypes.DataRow{row([]byte(`"cursor"`), valueCell(v.Arr[0]))}
 		for i, x := range v.Arr[1].Arr {
 			rows = append(rows, row(strconv.AppendInt(nil, int64(i+1), 10), valueCell(x)))
@@ -390,7 +367,6 @@ func replyRows(name string, args []string, v resp.Value) ([]apitypes.DataResultC
 	return []apitypes.DataResultColumn{col("#", "int"), col("value", "string")}, rows
 }
 
-// kindName is a reply's type name for a result column.
 func kindName(v resp.Value) string {
 	switch v.Kind {
 	case resp.Int:
@@ -403,8 +379,6 @@ func kindName(v resp.Value) string {
 	return "string"
 }
 
-// valueCell is one reply value as a cell: integers as numbers, nil as
-// null, strings as in cell, nested arrays as their JSON text.
 func valueCell(v resp.Value) []byte {
 	switch v.Kind {
 	case resp.Int:
@@ -418,7 +392,6 @@ func valueCell(v resp.Value) []byte {
 	return cell(v.Str, v.Len, apitypes.DataCellMaxBytes)
 }
 
-// plain is a reply as plain Go values, for JSON text.
 func plain(v resp.Value) any {
 	switch v.Kind {
 	case resp.Int:

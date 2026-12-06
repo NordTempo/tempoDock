@@ -10,8 +10,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// newEnvironmentCloneCmd is `dock environment clone <from> <to>` (ADR
-// 0022), also registered as `dock env clone`.
 func newEnvironmentCloneCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var kind string
@@ -57,8 +55,7 @@ Nothing is deployed unless --deploy, which deploys the images serving in
 				return err
 			}
 			if res.Deploy != nil && len(res.Deploy.Promoted) > 0 && !detach {
-				// The environment exists only now; the watch misses the
-				// first lines, and follow fetches the releases anyway.
+
 				w, err := g.watch(ctx, s, target{Project: t.Project, Environment: res.Environment.Name})
 				if err != nil {
 					return err
@@ -98,8 +95,6 @@ Nothing is deployed unless --deploy, which deploys the images serving in
 	return cmd
 }
 
-// printClone is a clone's human output: what was created, what needs
-// doing, and what was left out.
 func (g *globals) printClone(res apitypes.CloneResult) {
 	e := res.Environment
 	g.io.Successf("Cloned %s into %s environment %s/%s%s: %s, %s, %s",
@@ -144,7 +139,6 @@ func (g *globals) printClone(res apitypes.CloneResult) {
 	}
 }
 
-// variableNames lists variables as references name them.
 func variableNames(names []apitypes.VariableRef) string {
 	s := make([]string, len(names))
 	for i, n := range names {

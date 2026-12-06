@@ -17,13 +17,8 @@ import (
 // sign-in switches under /platform, what the sign-in page offers at
 // /auth/methods, and signing in through a provider under /auth/sso.
 
-// ssoCookie binds a single sign-on in flight to the browser that started
-// it. SameSite=Lax: the provider sends the browser back with a cross-site
-// top-level GET, which Strict cookies would miss.
 const ssoCookie = "dock_sso"
 
-// ssoCookie sets (value) or clears ("") the browser binding cookie, sent
-// only to the single sign-on endpoints over plain HTTP.
 func (c client) ssoCookie(value string) http.Cookie {
 	return c.cookie(ssoCookie, value, Prefix+"/auth/sso", time.Now().Add(core.SSOTTL), http.SameSiteLaxMode)
 }
@@ -59,17 +54,12 @@ func (in *ssoCallbackInput) Resolve(ctx huma.Context) []error {
 	return nil
 }
 
-// ssoCallbackOutput sends the browser on: into Dock with its session, to
-// the second factor step, or back to the sign-in page with the reason.
 type ssoCallbackOutput struct {
 	Status    int
 	Location  string        `header:"Location"`
 	SetCookie []http.Cookie `header:"Set-Cookie"`
 }
 
-// ssoLanding is where a finished single sign-on sends the browser, with
-// its cookies: the session (or the pending sign-in waiting for a second
-// factor), and the binding cookie cleared either way.
 func (c client) ssoLanding(res core.SSOResult) *ssoCallbackOutput {
 	out := &ssoCallbackOutput{Status: http.StatusSeeOther, Location: res.To}
 	if res.Pending {
@@ -85,18 +75,10 @@ func (c client) ssoLanding(res core.SSOResult) *ssoCallbackOutput {
 	return out
 }
 
-// blockedLanding is where an invite-only Dock sends a person a provider
-// signed in who has no account and no invite: a page that says so, with
-// the provider's name (the page shows its label only if it is one of
-// this Dock's) and the email it vouched for.
 func blockedLanding(b *core.SSOBlocked) string {
 	return "/invite-only?" + url.Values{"provider": {b.Provider}, "email": {b.Email}}.Encode()
 }
 
-// failedLanding is where a single sign-on that failed sends the browser:
-// the sign-in page, with why as a reason it has words for
-// (core.SSOFailure) and the provider's name, never a sentence, which in
-// an address could be anyone's.
 func failedLanding(err error) string {
 	q := url.Values{"error": {core.SSOFailed}}
 	if f, ok := errors.AsType[*core.SSOFailure](err); ok {
@@ -143,7 +125,7 @@ func registerSSO(s *Server, a huma.API) {
 	}, func(ctx context.Context, in *ssoCallbackInput) (*ssoCallbackOutput, error) {
 		res, err := s.core.FinishSSO(ctx, core.SSOCallback{State: in.State, Code: in.Code, Error: in.Error, Binding: in.binding}, in.client.ip)
 		if err != nil {
-			_ = s.problem(err) // logs an unexpected one
+			_ = s.problem(err)
 			return &ssoCallbackOutput{Status: http.StatusSeeOther, Location: failedLanding(err), SetCookie: []http.Cookie{in.client.ssoCookie("")}}, nil
 		}
 		if res.Blocked != nil {

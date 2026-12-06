@@ -16,8 +16,6 @@ import (
 // /services/{s}/data. Core checks the caller's data permission (its Data
 // panel grants, ADR 0115).
 
-// dataCore is the part of core the data endpoints call. *core.Core is the
-// real one; handler tests swap in a fake through Server.data.
 type dataCore interface {
 	DataInfo(ctx context.Context, a core.Actor, ref core.ServiceRef) (apitypes.DataInfo, error)
 	UpdateDatabaseSettings(ctx context.Context, a core.Actor, ref core.ServiceRef, req apitypes.UpdateDatabaseSettingsRequest) (apitypes.Service, error)
@@ -48,8 +46,6 @@ type dataCore interface {
 
 var _ dataCore = (*core.Core)(nil)
 
-// dataAPI returns the core the data endpoints call: the fake a test set,
-// else the real core.
 func (s *Server) dataAPI() dataCore {
 	if s.data != nil {
 		return s.data
@@ -59,7 +55,6 @@ func (s *Server) dataAPI() dataCore {
 
 const dataPathT = servicePathT + "/data"
 
-// dataErrors are the data operations' error statuses (datahttp.Errors).
 var dataErrors = datahttp.Errors
 
 // TablePath addresses one table of a database service, as "schema.name".
@@ -82,8 +77,7 @@ type SavedQueryPath struct {
 
 func registerData(s *Server, a huma.API) {
 	tags := []string{"data"}
-	// dataOp adds the shared summary and description (with Dock's own
-	// sentences after it) to a data operation.
+
 	dataOp := func(op huma.Operation, more ...string) huma.Operation {
 		op.Tags = tags
 		op.Errors = dataErrors
@@ -328,7 +322,6 @@ func registerData(s *Server, a huma.API) {
 	})
 }
 
-// registerDataQuery registers POST /data/query, which streams NDJSON frames.
 func registerDataQuery(s *Server, a huma.API) {
 	op := huma.Operation{
 		OperationID: "data-query", Method: http.MethodPost, Path: dataPathT + "/query",

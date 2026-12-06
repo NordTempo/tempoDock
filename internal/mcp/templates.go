@@ -12,7 +12,6 @@ import (
 
 // App templates for agents (ADR 0083): find a template and use it.
 
-// addTemplateTools registers the template tools.
 func (h *handler) addTemplateTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "list_templates", "List app templates",
 		"Apps (Umami, n8n, Forgejo, ...) and databases to create in one step. With name: its services and inputs.",

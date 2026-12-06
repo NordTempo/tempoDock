@@ -13,17 +13,12 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data/mysql/wire"
 )
 
-// commitFailed is DataConflict.Change when the COMMIT itself failed
-// rather than one change.
 const commitFailed = -1
 
-// changePlan is one compiled change: the statement that runs (and that
-// the review shows: values are literals either way), and how to read the
-// row's current values when it matches nothing.
 type changePlan struct {
 	op  apitypes.DataChangeOp
 	sql string
-	// checkSQL reads checkCols of the row by key (update and delete).
+
 	checkSQL  string
 	checkCols []string
 	tm        *tableMeta
@@ -131,7 +126,6 @@ func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes
 	return res, nil
 }
 
-// diagnose explains why change i matched no row.
 func diagnose(ctx context.Context, c *conn, i int, p changePlan) (apitypes.DataConflict, error) {
 	var current map[string]*string
 	err := c.query(ctx, p.checkSQL, len(p.checkCols), func(r [][]byte) error {
@@ -158,7 +152,6 @@ func diagnose(ctx context.Context, c *conn, i int, p changePlan) (apitypes.DataC
 	return apitypes.DataConflict{Change: i, Reason: apitypes.ConflictChanged, Current: current, Message: "the row changed since it was read"}, nil
 }
 
-// renderTx is the transaction of plans as a reviewer reads it.
 func renderTx(plans []changePlan) string {
 	var b strings.Builder
 	b.WriteString("START TRANSACTION;\n")
@@ -170,8 +163,6 @@ func renderTx(plans []changePlan) string {
 	return b.String()
 }
 
-// planChanges validates changes against the catalog and compiles them.
-// Columns always come in table order, so the SQL is deterministic.
 func planChanges(cat *catalog, changes []apitypes.DataChange) ([]changePlan, error) {
 	if len(changes) == 0 || len(changes) > apitypes.DataChangesetMaxRows {
 		return nil, fmt.Errorf("%w: a changeset has 1 to %d changes", data.ErrInvalid, apitypes.DataChangesetMaxRows)
@@ -282,8 +273,6 @@ func planChange(cat *catalog, ch apitypes.DataChange) (changePlan, error) {
 	return p, nil
 }
 
-// matchClause is the WHERE clause of an update or delete: the primary
-// key, then every old value, compared null-safely (<=>).
 func matchClause(tm *tableMeta, key map[string]string, old map[string]*string, oldCols []string, val func(string, *string) (string, error)) (string, error) {
 	cond, err := keyCondition(tm, key)
 	if err != nil {
@@ -298,7 +287,7 @@ func matchClause(tm *tableMeta, key map[string]string, old map[string]*string, o
 		}
 		expr := quoteIdent(col)
 		if tm.typeName(col) == "json" {
-			// JSON compares by value: the old text normalised as JSON.
+
 			if v != "NULL" {
 				v = "CAST(" + v + " AS JSON)"
 			}
@@ -308,8 +297,6 @@ func matchClause(tm *tableMeta, key map[string]string, old map[string]*string, o
 	return b.String(), nil
 }
 
-// changeColumns returns the columns of values in table order, rejecting
-// unknown columns and, for values to write, generated ones.
 func changeColumns(tm *tableMeta, values map[string]*string, writing bool) ([]string, error) {
 	for name := range values {
 		j, ok := tm.col[name]

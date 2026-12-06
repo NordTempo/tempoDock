@@ -17,8 +17,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node/caddy"
 )
 
-// newAdminCmd groups server-side commands that run on the server itself
-// with direct access to the data directory.
 func newAdminCmd() *cobra.Command {
 	cmd := group(&cobra.Command{
 		Use:   "admin",
@@ -29,9 +27,6 @@ func newAdminCmd() *cobra.Command {
 	return cmd
 }
 
-// newCaddyConfigCmd prints Caddy's initial config: admin on the Unix socket
-// and the 404 page, before the daemon has loaded any routes. The install
-// script writes it to the file Caddy starts from.
 func newCaddyConfigCmd() *cobra.Command {
 	configPath := config.DefaultPath
 	cmd := &cobra.Command{
@@ -211,8 +206,6 @@ daemon is running.`,
 	return cmd
 }
 
-// newOpenAPICmd writes the API's OpenAPI document, for the UI client
-// generator (`go generate ./web`).
 func newOpenAPICmd() *cobra.Command {
 	var outPath string
 	cmd := &cobra.Command{

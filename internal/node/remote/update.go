@@ -29,7 +29,6 @@ const SignedUpdateProtocol = 30
 // and their install.sh fetches it from the release itself.
 const CaddyUpdateProtocol = 36
 
-// updateTimeout bounds sending a release to a node: three or four files, ~40 MB.
 const updateTimeout = 10 * time.Minute
 
 // ErrNoUpdateCall is a node too old to be updated over its link.
@@ -76,9 +75,7 @@ func (h *Hub) UpdateNode(ctx context.Context, serverID int64, u NodeUpdate) (Hel
 		path := filepath.Join(u.Dir, name)
 		sum, ok := u.Sums[name]
 		if name == update.SumsAsset || name == update.SigAsset {
-			// SHA256SUMS doesn't list itself or its signature; the node
-			// checks the copies it gets are the ones the control plane
-			// verified, and its updater checks the signature again.
+
 			sum, err = update.HashFile(path)
 			ok = err == nil
 		}
@@ -103,8 +100,7 @@ func (h *Hub) UpdateNode(ctx context.Context, serverID int64, u NodeUpdate) (Hel
 	if err != nil {
 		return Hello{}, fmt.Errorf("send %s to server %s: %w", u.Version, s.name(), err)
 	}
-	// Its updater restarts it: this session ends, and the next one says
-	// which version it runs.
+
 	select {
 	case <-s.done:
 	case <-ctx.Done():
@@ -120,9 +116,6 @@ func (h *Hub) UpdateNode(ctx context.Context, serverID int64, u NodeUpdate) (Hel
 	return next.hello, nil
 }
 
-// receiveUpdate is the node's side of the update call: it checks the
-// files while writing them to its update directory, then asks its
-// updater to apply them.
 func (n *Node) receiveUpdate(_ context.Context, req updateRequest, body io.Reader) (empty, error) {
 	if n.UpdaterUnit == "" {
 		return empty{}, errors.New("this node takes no updates over its link")
@@ -147,8 +140,6 @@ func (n *Node) receiveUpdate(_ context.Context, req updateRequest, body io.Reade
 	}, nil)
 }
 
-// markConnected records, once per process, that this node said hello to
-// its control plane: the node updater's health check.
 func (n *Node) markConnected() {
 	n.connectedOnce.Do(func() {
 		dir := update.Dir(n.DataDir)
@@ -161,8 +152,6 @@ func (n *Node) markConnected() {
 	})
 }
 
-// waitNext waits for an online session of the server other than old,
-// which may still be registered for a moment after it closed.
 func (h *Hub) waitNext(ctx context.Context, serverID int64, old *session) (*session, error) {
 	for {
 		h.mu.Lock()

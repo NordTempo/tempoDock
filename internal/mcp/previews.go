@@ -30,8 +30,6 @@ type RefreshPreviewDataInput struct {
 	Services []string `json:"services,omitempty" doc:"The preview's databases to refresh; default every one that copies its base."`
 }
 
-// addPreviewTools registers get_previews, get_preview and
-// refresh_preview_data.
 func (h *handler) addPreviewTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "get_previews", "Preview settings and open previews",
 		"Which services build pull requests in previews, and the open previews.",
@@ -128,9 +126,6 @@ func (h *handler) addSleepTools(s *mcpkit.Server[core.Actor]) {
 		})
 }
 
-// findPreview resolves a PreviewInput: the environment's preview when it
-// is named (or none of the others is), otherwise the one open preview
-// whose pull request number and branch match.
 func (h *handler) findPreview(ctx context.Context, c *call, in PreviewInput) (apitypes.Preview, error) {
 	if in.Environment != "" || in.PullRequest == 0 && in.Branch == "" {
 		ref, err := envOf(c, EnvInput{ProjectInput: in.ProjectInput, Environment: in.Environment})
@@ -173,8 +168,6 @@ func (h *handler) findPreview(ctx context.Context, c *call, in PreviewInput) (ap
 	return apitypes.Preview{}, mcpkit.Invalid("%s has %d open previews of %s (%s); pass environment", p, len(found), strings.Join(what, " on "), strings.Join(envs, ", "))
 }
 
-// previewLine sums up a preview: environment, pull request, status, first
-// address and commit.
 func previewLine(pv apitypes.Preview) string {
 	s := fmt.Sprintf("%s (%s#%d %q, %s) is %s", pv.Environment, pv.Repo, pv.Number, pv.Title, pv.Branch, pv.Status)
 	if len(pv.URLs) > 0 {

@@ -79,12 +79,6 @@ lists them). Needs deploy on <to>.`,
 	return cmd
 }
 
-// finishPromote prints what a promotion did: each release, then the
-// skipped services. The first failed release makes it a deploy_failed
-// error; the releases after it failed without starting. Nothing promoted
-// at all is a not_found error, after the result, unless a service was
-// skipped because it runs the image already: that is a promotion with
-// nothing left to do.
 func (g *globals) finishPromote(ctx context.Context, s *session, res apitypes.PromoteResult) error {
 	err := g.io.Print(res, func() error {
 		for _, p := range res.Promoted {
@@ -111,8 +105,7 @@ func (g *globals) finishPromote(ctx context.Context, s *session, res apitypes.Pr
 		return err
 	}
 	if len(res.Promoted) == 0 && slices.ContainsFunc(res.Skipped, func(sk apitypes.SkippedService) bool { return sk.Reason == apitypes.SkipSameImage }) {
-		// Nothing to do: what could be promoted runs the image already.
-		// The other skips were listed, as after a promotion that started.
+
 		return promoteStopped(res.Skipped)
 	}
 	if len(res.Promoted) == 0 {
@@ -130,10 +123,6 @@ func (g *globals) finishPromote(ctx context.Context, s *session, res apitypes.Pr
 	return promoteStopped(res.Skipped)
 }
 
-// nothingPromotedHint says what to do after a promotion that skipped
-// every service. That promote never creates services is said only when
-// one is missing in the target, not for a deploy in progress or a source
-// without a release.
 func nothingPromotedHint(res apitypes.PromoteResult) string {
 	hint := "Each skipped service above says why."
 	if slices.ContainsFunc(res.Skipped, func(sk apitypes.SkippedService) bool { return sk.Reason == apitypes.SkipMissingInTarget }) {
@@ -142,9 +131,6 @@ func nothingPromotedHint(res apitypes.PromoteResult) string {
 	return hint
 }
 
-// promoteStopped is the deploy failure of a promotion (or a clone's
-// deploy) that stopped at a service it couldn't start: the services
-// before it stay live, the rest were skipped (apitypes.SkipFailed).
 func promoteStopped(skipped []apitypes.SkippedService) error {
 	for _, sk := range skipped {
 		if sk.Reason == apitypes.SkipFailed {

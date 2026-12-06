@@ -16,10 +16,6 @@ import (
 // snapshots into a new service; an in-place restore replaces a service's
 // data and is left to a human (CLI or UI), so no tool offers it.
 
-// inPlaceOnly words RestoreSnapshot's refusal err for agents when the
-// service isn't a template database: its snapshots restore only in
-// place, which this server doesn't offer, so a person runs it. Any other
-// error is returned as it is.
 func (h *handler) inPlaceOnly(ctx context.Context, c *call, ref core.ServiceRef, snapshot int64, err error) error {
 	if core.CodeOf(err) != apitypes.CodeValidation {
 		return err
@@ -32,8 +28,6 @@ func (h *handler) inPlaceOnly(ctx context.Context, c *call, ref core.ServiceRef,
 		ref, snapshot, ref.Project, ref.Environment, ref.Service)
 }
 
-// addSnapshotTools registers list_snapshots, create_snapshot and
-// restore_snapshot.
 func (h *handler) addSnapshotTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "list_snapshots", "List snapshots",
 		"A stateful service's volume snapshots and restores.",
@@ -144,7 +138,6 @@ func (h *handler) addSnapshotTools(s *mcpkit.Server[core.Actor]) {
 		})
 }
 
-// findSnapshot returns snapshot id from a service's snapshots.
 func findSnapshot(ss apitypes.ServiceSnapshots, id int64) (apitypes.Snapshot, bool) {
 	for _, sn := range ss.Snapshots {
 		if sn.ID == id {
@@ -154,7 +147,6 @@ func findSnapshot(ss apitypes.ServiceSnapshots, id int64) (apitypes.Snapshot, bo
 	return apitypes.Snapshot{}, false
 }
 
-// findRestore returns restore id from a service's latest restores.
 func findRestore(ss apitypes.ServiceSnapshots, id int64) (apitypes.SnapshotRestore, bool) {
 	for _, r := range ss.Restores {
 		if r.ID == id {
@@ -164,11 +156,6 @@ func findRestore(ss apitypes.ServiceSnapshots, id int64) (apitypes.SnapshotResto
 	return apitypes.SnapshotRestore{}, false
 }
 
-// waitSnapshots waits until done reports that what a tool started (a
-// snapshot or restore of ref) finished, or wait passes, then returns
-// ref's snapshots as they are. Like waitReleases it follows the event
-// bus instead of polling: the snapshot.* audit events that end snapshots
-// and restores (or a lagged stream) make it read the snapshots again.
 func (h *handler) waitSnapshots(ctx context.Context, c *call, ref core.ServiceRef, wait time.Duration, done func(apitypes.ServiceSnapshots) bool) (apitypes.ServiceSnapshots, error) {
 	if wait > 0 {
 		wctx, cancel := context.WithTimeout(ctx, wait)
@@ -178,7 +165,7 @@ func (h *handler) waitSnapshots(ctx context.Context, c *call, ref core.ServiceRe
 			return apitypes.ServiceSnapshots{}, err
 		}
 		var readErr error
-		// finished reads ref's snapshots and reports whether waiting ends.
+
 		finished := func() bool {
 			ss, err := h.core.ServiceSnapshots(wctx, c.Actor, ref)
 			if err != nil {

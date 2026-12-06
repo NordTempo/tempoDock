@@ -60,9 +60,6 @@ func (h *handler) addPITRTools(s *mcpkit.Server[core.Actor]) {
 		})
 }
 
-// waitBackupRun waits up to wait for a backup or restore run of ref to
-// finish, following its audit events, and returns it (zero if it isn't
-// listed).
 func (h *handler) waitBackupRun(ctx context.Context, c *call, ref core.ServiceRef, id int64, wait time.Duration) (apitypes.BackupRun, error) {
 	find := func(ctx context.Context) (apitypes.BackupRun, bool, error) {
 		b, err := h.core.ServiceBackups(ctx, c.Actor, ref)

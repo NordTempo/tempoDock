@@ -57,7 +57,6 @@ func newBuilderListCmd(g *globals) *cobra.Command {
 	}
 }
 
-// builderKinds names the kinds b builds: "everything" for all three.
 func builderKinds(b apitypes.Builder) string {
 	var kinds []string
 	for _, k := range []struct {
@@ -74,7 +73,6 @@ func builderKinds(b apitypes.Builder) string {
 	return strings.Join(kinds, ", ")
 }
 
-// builderOnly is a builder's limit: "org, org/project"; "" for every org.
 func builderOnly(only []apitypes.BuilderScope) string {
 	names := make([]string, 0, len(only))
 	for _, o := range only {
@@ -83,8 +81,6 @@ func builderOnly(only []apitypes.BuilderScope) string {
 	return strings.Join(names, ", ")
 }
 
-// memoryPerBuild is a builder's memory and, building in parallel, each
-// build's share of it.
 func memoryPerBuild(b apitypes.Builder) string {
 	out := fmt.Sprintf("%d MB", b.MemoryMB)
 	if b.Parallel > 1 {
@@ -96,7 +92,6 @@ func memoryPerBuild(b apitypes.Builder) string {
 	return out
 }
 
-// cpuWords is a builder's CPU cap: "4 (default)" when it is the default.
 func cpuWords(b apitypes.Builder) string {
 	switch {
 	case b.CPUs > 0:
@@ -107,7 +102,6 @@ func cpuWords(b apitypes.Builder) string {
 	return "half its cores"
 }
 
-// builderFlags are the settings `dock builder add` and `update` take.
 type builderFlags struct {
 	memory, timeout, parallel int
 	cpus                      float64
@@ -125,7 +119,6 @@ func (f *builderFlags) register(cmd *cobra.Command) {
 	fl.StringVar(&f.scans, "scans", "", "kinds whose images it scans: all, production, non-production or none")
 }
 
-// request turns the flags given into an update.
 func (f *builderFlags) request(cmd *cobra.Command) (apitypes.UpdateBuilderRequest, error) {
 	var req apitypes.UpdateBuilderRequest
 	changed := cmd.Flags().Changed

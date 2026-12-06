@@ -38,19 +38,16 @@ import (
 // Engine is the Postgres data.Engine. Create it with New; it is safe for
 // concurrent use.
 type Engine struct {
-	// conns are the cached connections (internal/data/conncache).
 	conns *conncache.Cache[*pgx.Conn]
-	// mu guards schemas and closed.
+
 	mu     sync.Mutex
 	closed bool
-	// schemas caches introspection per service for schemaTTL; a service's
-	// entry is dropped with its last connection or by Forget.
+
 	schemas   map[int64]*catalog
 	schemaTTL time.Duration
-	// countTimeout bounds each exact count of a never-analysed table
-	// (countUnanalysed).
+
 	countTimeout time.Duration
-	// callTimeout bounds a call whose context has no deadline (bound).
+
 	callTimeout time.Duration
 }
 
@@ -128,8 +125,6 @@ func (e *Engine) Check(ctx context.Context, t data.Target, owner data.Credential
 	return info, nil
 }
 
-// serverInfo builds ServerInfo from server_version_num and the connection's
-// server_version parameter ("17.2 (Debian ...)" becomes "17.2").
 func serverInfo(pg *pgx.Conn, num int) data.ServerInfo {
 	v := pg.PgConn().ParameterStatus("server_version")
 	if i := strings.IndexByte(v, ' '); i > 0 {

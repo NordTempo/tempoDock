@@ -29,18 +29,14 @@ import (
 
 const planFile = "railpack-plan.json"
 
-// railpackOpt generates a Railpack plan for src and returns options to build
-// it with the Railpack frontend. Build args become Railpack variables: they
-// configure the plan (RAILPACK_* settings) and are exposed to build steps as
-// secrets, the way Railway does it.
 func railpackOpt(ctx context.Context, dir, src string, req node.BuildRequest, ns string, logs io.Writer) (bkclient.SolveOpt, error) {
-	// Railpack joins these onto src and reads them on the host.
+
 	for _, k := range []string{"RAILPACK_CONFIG_FILE", "RAILPACK_SHELL_SCRIPT"} {
 		if v := strings.TrimSpace(req.BuildArgs[k]); v != "" && !filepath.IsLocal(v) {
 			return bkclient.SolveOpt{}, fmt.Errorf("%s must be a path inside the source", k)
 		}
 	}
-	// The planner runs mise on this host; it has to be the checked one.
+
 	if err := ensureMise(ctx, logs); err != nil {
 		return bkclient.SolveOpt{}, err
 	}
@@ -78,12 +74,11 @@ func railpackOpt(ctx context.Context, dir, src string, req node.BuildRequest, ns
 	attrs := map[string]string{
 		"source":   frontend,
 		"filename": planFile,
-		// Prefixes every cache mount ID in the plan ("<ns>-<cache name>").
+
 		"build-arg:cache-key": ns,
 	}
 	if len(req.BuildArgs) > 0 {
-		// Secrets don't invalidate cached layers on their own (see
-		// Cache isolation in the package doc).
+
 		attrs["build-arg:secrets-hash"] = secretsKey(ns, req.BuildArgs, slices.Collect(maps.Keys(req.BuildArgs)))
 	}
 	opt, err := localOpt("gateway.v0", attrs, src, planDir)
@@ -92,8 +87,6 @@ func railpackOpt(ctx context.Context, dir, src string, req node.BuildRequest, ns
 	return opt, err
 }
 
-// railpackFrontend is the Railpack frontend image for the plans this
-// binary generates.
 func railpackFrontend() string { return "ghcr.io/railwayapp/railpack-frontend:" + railpackVersion }
 
 // railpackImages pins the images a Railpack build uses to their digests:
@@ -113,8 +106,6 @@ var railpackImages = map[string]string{
 	"docker.io/library/alpine:latest":                     "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
 }
 
-// railpackPolicy is a BuildKit source policy that swaps each pinned image
-// (railpackImages) for its digest wherever the build names it.
 func railpackPolicy() *spb.Policy {
 	p := &spb.Policy{}
 	for _, ref := range slices.Sorted(maps.Keys(railpackImages)) {
@@ -131,14 +122,10 @@ func railpackPolicy() *spb.Policy {
 // PlanMain instead of the CLI.
 const PlanCommand = "__railpack-plan"
 
-// Caps for plan generation. Railpack follows directory symlinks, so a
-// source with symlink loops could otherwise run forever or exhaust memory.
-// planTimeout is a variable so tests can shorten it.
 var planTimeout = 60 * time.Second
 
 const planMemory uint64 = 512 << 20
 
-// planInput is what the daemon sends PlanMain on stdin.
 type planInput struct {
 	Dir          string            `json:"dir"`
 	Vars         map[string]string `json:"vars"`
@@ -146,8 +133,6 @@ type planInput struct {
 	StartCommand string            `json:"startCommand"`
 }
 
-// planResult is what PlanMain writes to stdout. Error is a user-facing
-// message for a failure inside Railpack.
 type planResult struct {
 	Logs    []logger.Msg    `json:"logs,omitempty"`
 	Plan    json.RawMessage `json:"plan,omitempty"`
@@ -160,12 +145,10 @@ type planResult struct {
 // and returns the exit code. The CLI must call it before parsing arguments
 // when os.Args[1] is PlanCommand.
 func PlanMain() int {
-	// Hard cap (where supported) plus a soft one below it, so the GC works
-	// harder before the hard cap kills the process.
+
 	limitMemory(planMemory)
 	debug.SetMemoryLimit(int64(planMemory / 4 * 3))
 
-	// Nothing but the result may reach stdout.
 	out := os.Stdout
 	os.Stdout = os.Stderr
 
@@ -181,13 +164,12 @@ func PlanMain() int {
 	return 0
 }
 
-// generatePlan runs Railpack's plan generation in this process.
 func generatePlan(in planInput) planResult {
 	a, err := app.NewApp(in.Dir)
 	if err != nil {
 		return planResult{Error: fmt.Sprintf("railpack: %v", err)}
 	}
-	vars := maps.Clone(in.Vars) // Railpack keeps the map
+	vars := maps.Clone(in.Vars)
 	res, err := core.GenerateBuildPlan(a, app.NewEnvironment(&vars), &core.GenerateBuildPlanOptions{
 		RailpackVersion:          railpackVersion,
 		BuildCommand:             in.BuildCommand,
@@ -207,11 +189,8 @@ func generatePlan(in planInput) planResult {
 
 var errPlanTimeout = errors.New("plan timeout")
 
-// runPlan runs PlanMain in a child copy of this binary, killing it after
-// planTimeout. Variables go over stdin, not argv or the environment, so
-// they don't show up in the process table.
 func runPlan(ctx context.Context, in planInput) (planResult, error) {
-	exe := "/proc/self/exe" // the running binary, even if replaced on disk since
+	exe := "/proc/self/exe"
 	if runtime.GOOS != "linux" {
 		var err error
 		if exe, err = os.Executable(); err != nil {
@@ -230,7 +209,7 @@ func runPlan(ctx context.Context, in planInput) (planResult, error) {
 	var stdout bytes.Buffer
 	stderr := &headWriter{max: 4 << 10}
 	cmd.Stdout, cmd.Stderr = &stdout, stderr
-	cmd.WaitDelay = 5 * time.Second // in case a grandchild holds the pipes open
+	cmd.WaitDelay = 5 * time.Second
 
 	err = cmd.Run()
 	switch {
@@ -250,21 +229,12 @@ func runPlan(ctx context.Context, in planInput) (planResult, error) {
 	return res, nil
 }
 
-// runtimeCrash reports whether a Go process's crash output is the Go
-// runtime dying rather than a planner error: what hitting the memory cap
-// looks like. Go says "out of memory" when the heap can't grow, "cannot
-// allocate memory" when the address-space limit (limitMemory) refuses a
-// mapping, and on some machines its garbage collector faults outright
-// (SIGSEGV) once a mapping fails. The planner itself never crashes the
-// runtime on a valid source.
 func runtimeCrash(stderr string) bool {
 	return strings.Contains(stderr, "out of memory") || strings.Contains(stderr, "cannot allocate memory") ||
 		strings.HasPrefix(strings.TrimSpace(stderr), "fatal error: runtime:") ||
 		strings.HasPrefix(strings.TrimSpace(stderr), "SIGSEGV") || strings.HasPrefix(strings.TrimSpace(stderr), "unexpected fault address")
 }
 
-// headWriter keeps the first max bytes written to it and drops the rest.
-// A Go crash prints the reason first, then every goroutine's stack.
 type headWriter struct {
 	buf bytes.Buffer
 	max int
@@ -277,8 +247,6 @@ func (w *headWriter) Write(p []byte) (int, error) {
 
 func (w *headWriter) String() string { return w.buf.String() }
 
-// railpackVersion is the Railpack library version compiled in. The frontend
-// image must match the version that generated the plan.
 var railpackVersion = func() string {
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, m := range info.Deps {

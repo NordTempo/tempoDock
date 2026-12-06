@@ -139,39 +139,24 @@ type Options struct {
 	// (CheckUpstreamsDir). Empty puts every upstream in the config.
 	UpstreamsDir string
 
-	// accessCheck is AccessURL taken apart, wakeCheck WakeURL; set by
-	// validate.
 	accessCheck accessCheck
 	wakeCheck   accessCheck
 
-	// noInject leaves dock_inject out, noCrawl dock_crawl: Caddy refused
-	// a config with it, so it isn't Dock's build, or is an older one
-	// (Proxy.ApplyRoutes).
 	noInject, noCrawl bool
 
-	// internalCA makes Caddy issue certificates from its own local CA
-	// instead of ACME. Tests only, so they never contact a real CA.
 	internalCA bool
-	// gracePeriod overrides defaultGracePeriod. Tests only.
+
 	gracePeriod time.Duration
-	// tunnelListenHost, when set, replaces the tunnel-mode listen host
-	// (127.0.0.1). Tests only, to reach Caddy from a non-loopback address.
+
 	tunnelListenHost string
 }
 
-// tunnel reports whether the server is in cloudflare_tunnel mode.
 func (o Options) tunnel() bool { return o.Ingress == IngressCloudflareTunnel }
 
-// plainHTTP reports whether Caddy serves plain HTTP only, with no
-// certificates of its own.
 func (o Options) plainHTTP() bool { return o.DisableTLS || o.tunnel() }
 
-// accessCheck is where Caddy reaches the access check (or the wake
-// check): a host:port to dial and the path to ask.
 type accessCheck struct{ dial, path string }
 
-// validate checks the options and sets accessCheck from AccessURL and
-// wakeCheck from WakeURL.
 func (o *Options) validate() error {
 	for _, c := range []struct {
 		url, example string
@@ -215,8 +200,6 @@ func (o *Options) validate() error {
 	return nil
 }
 
-// validTrafficAddr accepts a loopback IP and port: access log lines carry
-// client addresses and must not leave the server.
 func validTrafficAddr(addr string) bool {
 	host, port, err := net.SplitHostPort(addr)
 	ip := net.ParseIP(host)
@@ -224,8 +207,6 @@ func validTrafficAddr(addr string) bool {
 	return err == nil && ip != nil && ip.IsLoopback() && perr == nil && n > 0 && n < 1<<16
 }
 
-// validMarker keeps the marker a plain header value: no spaces, and no "{"
-// that Caddy would expand as a placeholder.
 func validMarker(m string) bool {
 	if len(m) > 128 {
 		return false
@@ -243,48 +224,29 @@ type Proxy struct {
 	opts   Options
 	client *http.Client
 
-	// hosts are the hostnames of the last applied routes and the names
-	// its loaded certificates cover, for AskHandler. nil until the first
-	// ApplyRoutes or read of Caddy's running config.
 	hosts  atomic.Pointer[askSet]
-	seedMu sync.Mutex // one read of Caddy's running config at a time
-	// tunnel is the tunnel hostname the control plane runs cloudflared
-	// with (SetTunnelHostname); it wins over Options.TunnelHostname.
+	seedMu sync.Mutex
+
 	tunnel atomic.Pointer[string]
-	// wake holds the asleep environments of the last applied routes, for
-	// a node's wake check (NodeWaker).
+
 	wake wakeState
-	// traced maps the hostnames of the last applied traced routes to
-	// their trace tokens (TraceToken).
+
 	traced atomic.Pointer[map[string]string]
 
-	// applyMu makes route applies one at a time: each orders its writes
-	// to the upstreams directory around its load (upstreams.go).
 	applyMu sync.Mutex
-	// files is what the upstreams directory holds; nil until the first
-	// apply, which also sweeps files no route reads.
+
 	files upstreamFiles
-	// dials maps the upstream addresses of the last applied keyed routes
-	// to their dial placeholders, which is what Caddy's upstream list
-	// shows for them (OpenRequests).
+
 	dials atomic.Pointer[map[string]string]
 
-	// noInject is set once Caddy refuses dock_inject: it is a stock
-	// build, not Dock's (cmd/dock-caddy), so pages load the analytics
-	// script themselves until the daemon starts again (after an update
-	// that installs Dock's build).
 	noInject atomic.Bool
-	// noCrawl is noInject for dock_crawl, which a Dock Caddy from before
-	// it (an update that couldn't install the new one) refuses too:
-	// crawler rules aren't applied until the daemon starts again.
+
 	noCrawl atomic.Bool
 
-	// Overridable in tests.
 	lookupIP   func(ctx context.Context, host string) ([]net.IPAddr, error)
-	rootCAs    *x509.CertPool // nil means the system roots
+	rootCAs    *x509.CertPool
 	dialPublic func(ctx context.Context, network, addr string) (net.Conn, error)
-	// lookupNS and lookupAt find a zone's name servers and ask one of
-	// them (edgeAddrs).
+
 	lookupNS func(ctx context.Context, name string) ([]*net.NS, error)
 	lookupAt func(ctx context.Context, ns, host string) ([]netip.Addr, error)
 }
@@ -305,13 +267,10 @@ func New(opts Options) (*Proxy, error) {
 				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 					return d.DialContext(ctx, "unix", opts.AdminSocket)
 				},
-				// Every /load replaces Caddy's admin server, so a kept-alive
-				// connection belongs to a server that is shutting down and
-				// may drop the next request on it. A Unix dial is cheap.
+
 				DisableKeepAlives: true,
 			},
-			// A load waits for the new config to start and the old one to
-			// stop, which can take a moment; never hang forever.
+
 			Timeout: time.Minute,
 		},
 		lookupIP:   net.DefaultResolver.LookupIPAddr,
@@ -353,8 +312,7 @@ func (p *Proxy) ApplyRoutes(ctx context.Context, routes []node.Route, certs []no
 		return err
 	}
 	err = p.load(ctx, cfg)
-	// A Caddy without one of Dock's handlers (a stock one, or Dock's
-	// from before dock_crawl): load the routes without it.
+
 	for err != nil {
 		switch {
 		case !opts.noInject && strings.Contains(err.Error(), injectModule):
@@ -371,8 +329,7 @@ func (p *Proxy) ApplyRoutes(ctx context.Context, routes []node.Route, certs []no
 		}
 		err = p.load(ctx, cfg)
 	}
-	// The config runs either way: a file that couldn't change keeps its
-	// old upstream until the next apply, which tries again.
+
 	filesErr := p.files.after(p.opts.UpstreamsDir, files, sweep)
 	dials := map[string]string{}
 	for _, r := range routes {
@@ -394,8 +351,7 @@ func (p *Proxy) ApplyRoutes(ctx context.Context, routes []node.Route, certs []no
 		}
 	}
 	if wildTraced {
-		// An exact hostname under a traced wildcard is its own route's:
-		// "" stops TraceToken falling back to the wildcard's token.
+
 		for _, r := range routes {
 			for _, h := range r.Hostnames {
 				if _, ok := traced[strings.ToLower(h)]; !ok && !node.WildcardHost(h) {
@@ -418,26 +374,18 @@ func (p *Proxy) TraceToken(host string) string {
 			return t
 		}
 		if _, parent, ok := strings.Cut(host, "."); ok {
-			return (*m)["*."+parent] // a name a wildcard domain covers
+			return (*m)["*."+parent]
 		}
 	}
 	return ""
 }
 
-// injectModule is dock_inject's module ID, which a stock Caddy names in
-// its error for a config that uses it.
 const injectModule = "http.handlers.dock_inject"
 
 // crawlModule is dock_crawl's module ID (cmd/dock-caddy/crawl, ADR 0123),
 // which a Caddy without it names in the error refusing a config.
 const crawlModule = "http.handlers.dock_crawl"
 
-// load POSTs cfg to Caddy's /load endpoint, which validates it and swaps
-// it in atomically.
-//
-// A load whose connection dropped may or may not have been applied; admin
-// sends it again, and Caddy answers a config identical to the running one
-// with 200 without reloading. So a 200 on any attempt means cfg is running.
 func (p *Proxy) load(ctx context.Context, cfg []byte) error {
 	resp, err := p.admin(ctx, http.MethodPost, "/load", cfg)
 	if err != nil {
@@ -457,19 +405,8 @@ func (p *Proxy) load(ctx context.Context, cfg []byte) error {
 	return fmt.Errorf("caddy rejected the config: %s: %s", resp.Status, bytes.TrimSpace(body))
 }
 
-// adminRetryWaits are the pauses before each resend of an admin request
-// that failed in transport: four resends over 1.5 s. Every /load replaces
-// Caddy's admin server, and a connection the old server accepted just
-// before shutting down is closed unanswered (EOF); a restarting Caddy
-// refuses connections for a moment. Both clear well within that.
 var adminRetryWaits = []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond}
 
-// admin sends a request to Caddy's admin socket (the URL host is ignored)
-// and returns Caddy's response, whatever its status. Callers only send
-// idempotent requests (GETs, and POST /load, which replaces the whole
-// config), so it resends on transport errors, but never on an HTTP
-// response: a 4xx or 5xx is Caddy's answer. A cancelled or timed-out
-// request is not resent either.
 func (p *Proxy) admin(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
 	for attempt := 0; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, method, "http://caddy"+path, bytes.NewReader(body))
@@ -517,7 +454,7 @@ func (p *Proxy) OpenRequests(ctx context.Context, upstreams []string) (int, erro
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&list); err != nil {
 		return 0, fmt.Errorf("caddy: read upstreams: %w", err)
 	}
-	// A keyed route's requests are listed under its dial placeholder.
+
 	if d := p.dials.Load(); d != nil {
 		upstreams = slices.Clone(upstreams)
 		for _, u := range upstreams {

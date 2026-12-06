@@ -25,24 +25,19 @@ import (
 // container from the service's active release, `dock runs` lists and
 // shows past ones.
 
-// exitStatus is an exit code to pass on without printing anything: the
-// command `dock run` ran exited with it, or Ctrl-C stopped it (130).
 type exitStatus int
 
 // Error is for logs and wrapping only; run() prints nothing for it.
 func (e exitStatus) Error() string { return "exit status " + strconv.Itoa(int(e)) }
 
-// exitInterrupted is the conventional status of a command Ctrl-C stopped.
 const exitInterrupted exitStatus = 130
 
-// runOptions are `dock run`'s flags besides the target.
 type runOptions struct {
 	stdin, tty, detach, noSnapshot bool
 	timeout                        time.Duration
 	volumes                        string
 }
 
-// newRunCmd is `dock run [service] -- <command...>`.
 func newRunCmd(g *globals) *cobra.Command {
 	var (
 		f targetFlags
@@ -128,8 +123,6 @@ every run is in the audit log (service.run) and in ` + "`dock runs`" + `.`,
 	return cmd
 }
 
-// startRun is `dock run --detach`: it starts command in the background
-// and prints the run, running.
 func (g *globals) startRun(ctx context.Context, s *session, t target, command string, o runOptions) error {
 	r, err := send[apitypes.CommandRun](ctx, s, http.MethodPost, t.servicePath()+"/runs", apitypes.RunCommandRequest{
 		Command: command, TimeoutSeconds: timeoutSeconds(o.timeout), Volumes: apitypes.RunVolumes(o.volumes), NoSnapshot: o.noSnapshot,
@@ -147,9 +140,6 @@ func (g *globals) startRun(ctx context.Context, s *session, t target, command st
 	})
 }
 
-// lockedRunHint adds to a locked environment's hint what approving a
-// streamed run's request does: it runs in the background, without this
-// terminal.
 func lockedRunHint(err error) error {
 	if e, ok := errors.AsType[*output.Error](err); ok && e.Code == string(apitypes.CodeEnvironmentLocked) {
 		e.Hint += " Approved, the command runs in the background, without a terminal: `dock runs` shows it. To use a terminal, ask an admin to open the environment for a while."
@@ -157,12 +147,8 @@ func lockedRunHint(err error) error {
 	return err
 }
 
-// timeoutSeconds is --timeout in whole seconds, rounded up; 0 for the
-// server's default.
 func timeoutSeconds(d time.Duration) int { return int((d + time.Second - 1) / time.Second) }
 
-// streamRun runs command on t's service over the run stream and returns
-// the run as it ended (streamFrames).
 func (g *globals) streamRun(ctx context.Context, s *session, t target, command string, o runOptions) (apitypes.CommandRun, error) {
 	fd, tty := g.terminal(o.tty)
 	q := url.Values{"command": {command}, "tty": {strconv.FormatBool(tty)}, "stdin": {strconv.FormatBool(o.stdin)}}
@@ -186,8 +172,6 @@ func (g *globals) streamRun(ctx context.Context, s *session, t target, command s
 	return r, nil
 }
 
-// terminal is the terminal on stdin when want asks for one: its fd and
-// true, or -1 and false (with a warning when stdin isn't one).
 func (g *globals) terminal(want bool) (int, bool) {
 	if !want {
 		return -1, false
@@ -199,15 +183,6 @@ func (g *globals) terminal(want bool) (int, bool) {
 	return -1, false
 }
 
-// streamFrames runs a streamed call (`dock run`, `dock exec`): it upgrades
-// path to protocol with q (plus the terminal's size with tty), then
-// copies output frames to stdout and stderr (stdout to stderr with
-// --json) until the Exit frame, whose payload it returns. With stdin,
-// stdin goes to the command; with tty, the command gets a terminal of
-// fd's size, and with stdin too the local one is in raw mode until it
-// ends. Ctrl-C (ctx ending) closes the connection, which stops the
-// command, and is exitInterrupted. lost is the hint for a connection
-// that ended before the Exit frame.
 func (g *globals) streamFrames(ctx context.Context, s *session, path, protocol string, q url.Values, fd int, tty, stdin bool, lost string) ([]byte, error) {
 	if tty {
 		if cols, rows, err := term.GetSize(fd); err == nil {
@@ -225,8 +200,7 @@ func (g *globals) streamFrames(ctx context.Context, s *session, path, protocol s
 
 	fw := runframe.NewWriter(conn)
 	if tty {
-		// Raw only with input: without it keys never reach the command,
-		// and Ctrl-C has to stay a local interrupt.
+
 		if stdin {
 			if state, err := term.MakeRaw(fd); err == nil {
 				defer func() { _ = term.Restore(fd, state) }()
@@ -235,7 +209,7 @@ func (g *globals) streamFrames(ctx context.Context, s *session, path, protocol s
 		defer watchResize(fd, func(cols, rows uint16) { _ = fw.Resize(cols, rows) })()
 	}
 	if stdin {
-		// Never joined: a terminal's read only ends with the process.
+
 		go func() {
 			_, _ = io.Copy(fw.Stream(runframe.Stdin), g.io.In)
 			_ = fw.Frame(runframe.CloseStdin, nil)
@@ -267,8 +241,6 @@ func (g *globals) streamFrames(ctx context.Context, s *session, path, protocol s
 	}
 }
 
-// runExit is how `dock run` exits for a run that ended: with the command's
-// exit code when it exited, otherwise with an error saying how it ended.
 func runExit(r apitypes.CommandRun) error {
 	if r.ExitCode != nil {
 		if *r.ExitCode == 0 {
@@ -295,8 +267,6 @@ func runExit(r apitypes.CommandRun) error {
 	return &output.Error{Exit: output.ExitError, Code: string(r.Status), Message: fmt.Sprintf("run %d %s", r.ID, msg), Hint: hint}
 }
 
-// shellJoin is the command `dock run -- args...` sends: one argument as it
-// is, several each quoted for the shell when needed and joined by spaces.
 func shellJoin(args []string) string {
 	if len(args) == 1 {
 		return args[0]
@@ -308,10 +278,6 @@ func shellJoin(args []string) string {
 	return strings.Join(quoted, " ")
 }
 
-// shellQuote leaves a word of only safe characters as it is and puts any
-// other in single quotes, ending them around each embedded quote:
-//
-//	it's  ->  'it'\''s'
 func shellQuote(s string) string {
 	safe := func(r rune) bool {
 		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./=:,+@%", r)
@@ -322,7 +288,6 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// newRunsCmd is `dock runs [service]` and `dock runs show <id>`.
 func newRunsCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	cmd := &cobra.Command{
@@ -360,7 +325,6 @@ newest 50), newest first. ` + "`dock runs show <id>`" + ` adds the tail of a run
 	return cmd
 }
 
-// newRunsShowCmd is `dock runs show <id>`: one run with its output's tail.
 func newRunsShowCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	cmd := &cobra.Command{
@@ -392,8 +356,6 @@ deploy scope, as output can show the service's variables.`,
 	return cmd
 }
 
-// printRun is `dock runs show`'s human output: the run's fields, then its
-// output as it was.
 func printRun(g *globals, r apitypes.CommandRun) error {
 	how, snapshot := "", ""
 	if r.TTY {
@@ -429,7 +391,6 @@ func printRun(g *globals, r apitypes.CommandRun) error {
 	return nil
 }
 
-// runExitCode is a run's exit code for tables, "-" when it didn't exit.
 func runExitCode(r apitypes.CommandRun) string {
 	if r.ExitCode == nil {
 		return "-"
@@ -437,7 +398,6 @@ func runExitCode(r apitypes.CommandRun) string {
 	return strconv.Itoa(*r.ExitCode)
 }
 
-// runDuration is how long a run took, or has been running.
 func runDuration(r apitypes.CommandRun) string {
 	end := time.Now()
 	if r.FinishedAt != nil {

@@ -15,7 +15,6 @@ import (
 
 const heartbeatAPI = apiPrefix + "/alerts/heartbeat"
 
-// heartbeatRow prints a heartbeat as a one-row table.
 func heartbeatRow(g *globals, hb apitypes.Heartbeat) error {
 	failing := "-"
 	if hb.Failures > 0 {

@@ -17,12 +17,11 @@ import (
 	"github.com/NordTempo/tempoDock/internal/version"
 )
 
-// Where install.sh puts things; `dock admin update` replaces them.
 const (
 	installedBinary = "/usr/local/bin/dock"
 	unitDir         = "/etc/systemd/system"
 	caddyBootstrap  = "/etc/dock/caddy.json"
-	// updaterStateDir is dock-update.service's StateDirectory.
+
 	updaterStateDir = "/var/lib/dock-update"
 )
 
@@ -82,10 +81,6 @@ Logs: journalctl -u dock-update`,
 	return cmd
 }
 
-// trustUpdateKeys hands [updates] trusted_keys to update.TrustExtra when
-// they apply (config.Updates.Extra) and returns the line to log about it,
-// empty without any: `dock serve`, `dock node` and `dock admin update`
-// call it at start-up.
 func trustUpdateKeys(cfg config.Config, node bool) string {
 	keys, ignored := cfg.Updates.Extra(node)
 	update.TrustExtra(keys)

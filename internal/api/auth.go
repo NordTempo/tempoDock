@@ -13,8 +13,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core"
 )
 
-// sessionCookie holds the UI session secret (HttpOnly, SameSite=Strict),
-// as __Host-dock_session over HTTPS (cookies.go).
 const sessionCookie = "dock_session"
 
 type actorKey struct{}
@@ -24,9 +22,6 @@ func actorFrom(ctx context.Context) core.Actor {
 	return a
 }
 
-// orgHeader names the org like the `org` parameter does. The web UI sends
-// it: adding a parameter means rebuilding the browser's request, which
-// loses its body.
 const orgHeader = "Dock-Org"
 
 // authenticate resolves `Authorization: Bearer <token>` or the session
@@ -60,7 +55,7 @@ func (s *Server) authenticate(a huma.API) func(huma.Context, func(huma.Context))
 			return
 		}
 		if err != nil {
-			// Unknown orgs and tokens of another org are 404 and 403.
+
 			ae, _ := errors.AsType[*apitypes.Error](s.problem(err))
 			_ = huma.WriteErr(a, ctx, ae.Status, ae.Detail)
 			return
@@ -77,20 +72,16 @@ func (s *Server) authenticate(a huma.API) func(huma.Context, func(huma.Context))
 // access request the change files shows it (ADR 0044).
 const reasonHeader = "Dock-Reason"
 
-// maxReason caps a reason's length in bytes.
 const maxReason = 500
 
 // pendingCookie holds a password sign-in waiting for its second factor
 // (ADR 0057), sent only to the sign-in endpoints over plain HTTP.
 const pendingCookie = "dock_login"
 
-// pendingCookie sets (secret) or clears ("") the pending sign-in cookie.
 func (c client) pendingCookie(secret string, expires time.Time) http.Cookie {
 	return c.cookie(pendingCookie, secret, Prefix+"/auth", expires, http.SameSiteStrictMode)
 }
 
-// signedIn answers a sign-in step: the session cookie and who the caller
-// is, or the pending sign-in's cookie and the factors to finish it with.
 func (c client) signedIn(res core.LoginResult) *loginOutput {
 	if res.Pending {
 		return &loginOutput{
@@ -127,20 +118,15 @@ func (in *passwordInput) Resolve(ctx huma.Context) []error {
 	return nil
 }
 
-// loginOutput sets the session cookie, or the pending sign-in's while a
-// second factor is needed, and clears the other.
 type loginOutput struct {
 	SetCookie []http.Cookie `header:"Set-Cookie"`
 	Body      apitypes.LoginResult
 }
 
-// passwordOutput sets the caller's fresh session cookie, if it has one.
 type passwordOutput struct {
 	SetCookie []http.Cookie `header:"Set-Cookie"`
 }
 
-// logoutInput is the session cookie to end, if the caller signed in with
-// one.
 type logoutInput struct {
 	session string
 	client  client
@@ -181,7 +167,7 @@ func registerAuth(s *Server, a huma.API) {
 			return nil, err
 		}
 		out := &passwordOutput{}
-		if secret != "" { // a session caller; tokens get no session
+		if secret != "" {
 			out.SetCookie = in.client.sessionCookies(secret, expires)
 		}
 		return out, nil

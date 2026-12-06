@@ -105,9 +105,7 @@ func (g *Gateway) copyInto(ctx context.Context, src, dst string) (string, error)
 	g.mu.Unlock()
 	if e != nil {
 		etag, err := g.write(ctx, dst, size, func(f *os.File) (string, error) {
-			// Replace the empty file with a link to the source: no copy
-			// of the bytes. (The spool counts them twice until the source
-			// goes, right after.)
+
 			name := f.Name()
 			if err := os.Remove(name); err != nil {
 				return "", err
@@ -120,7 +118,7 @@ func (g *Gateway) copyInto(ctx context.Context, src, dst string) (string, error)
 		if err == nil || !os.IsNotExist(err) {
 			return etag, err
 		}
-		// The source uploaded and left the spool in between: from the bucket.
+
 	}
 	if isLocal(src) {
 		return "", errNoSuchKey
@@ -174,7 +172,7 @@ func (g *Gateway) retryOpen(ctx context.Context, c *s3.Client, key, rng string) 
 		timedOut := !first.Stop()
 		g.record(start, err, timedOut)
 		if err == nil {
-			context.AfterFunc(ctx, cancel) // the body's context ends with the request's
+			context.AfterFunc(ctx, cancel)
 			return resp, nil
 		}
 		cancel()

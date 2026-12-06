@@ -66,7 +66,7 @@ func parseHandshake(pkt []byte) (handshake, error) {
 		if len(p) < n {
 			return hs, bad
 		}
-		// 12 more bytes of scramble, then a NUL.
+
 		hs.seed = append(hs.seed, bytes.TrimRight(p[:n], "\x00")...)
 		p = p[n:]
 	}
@@ -87,7 +87,7 @@ func (c *Conn) login(cfg Config) error {
 		return err
 	}
 	if len(pkt) > 0 && pkt[0] == 0xff {
-		// Refused before the handshake: too many connections, host blocked.
+
 		return c.parseErr(pkt)
 	}
 	hs, err := parseHandshake(pkt)
@@ -123,8 +123,7 @@ func (c *Conn) login(cfg Config) error {
 	plugin := cmp.Or(hs.plugin, pluginNative)
 	auth, err := c.answer(plugin, cfg.Password, hs.seed)
 	if err != nil {
-		// Unknown default plugin: answer as native; the server switches us
-		// to the user's plugin if it is one Dock knows.
+
 		plugin = pluginNative
 		auth, _ = c.answer(plugin, cfg.Password, hs.seed)
 	}
@@ -184,7 +183,7 @@ func (c *Conn) authResult(password, plugin string, seed []byte) error {
 		case 0xff:
 			return c.parseErr(pkt)
 		case 0xfe:
-			// Auth switch: another plugin, with its own seed.
+
 			p := pkt[1:]
 			end := bytes.IndexByte(p, 0)
 			if end < 0 {
@@ -200,7 +199,7 @@ func (c *Conn) authResult(password, plugin string, seed []byte) error {
 			}
 		case 0x01:
 			if plugin == pluginSHA256 {
-				// The RSA key Dock asked for.
+
 				if err := c.sendRSA(password, seed, pkt[1:]); err != nil {
 					return err
 				}
@@ -210,8 +209,8 @@ func (c *Conn) authResult(password, plugin string, seed []byte) error {
 				return c.fail(errors.New("unexpected auth data"))
 			}
 			switch pkt[1] {
-			case 3: // fast auth succeeded; the OK follows
-			case 4: // full auth: the password itself, over TLS or RSA
+			case 3:
+			case 4:
 				if err := c.fullAuth(password, seed); err != nil {
 					return err
 				}
@@ -267,7 +266,7 @@ func (c *Conn) sendRSA(password string, seed, keyPEM []byte) error {
 	for i := range plain {
 		plain[i] ^= seed[i%len(seed)]
 	}
-	// OAEP with SHA-1 is what the server decrypts with.
+
 	enc, err := rsa.EncryptOAEP(sha1.New(), rand.Reader, pub, plain, nil)
 	if err != nil {
 		return c.fail(err)
@@ -296,8 +295,7 @@ func scramble(plugin, password string, seed []byte) ([]byte, error) {
 		if password == "" {
 			return nil, nil
 		}
-		// SHA1(password) XOR SHA1(seed + SHA1(SHA1(password))): the
-		// protocol defines it over SHA-1.
+
 		h1 := sha1.Sum([]byte(password))
 		h2 := sha1.Sum(h1[:])
 		h := sha1.New()
@@ -312,7 +310,7 @@ func scramble(plugin, password string, seed []byte) ([]byte, error) {
 		if password == "" {
 			return nil, nil
 		}
-		// SHA256(password) XOR SHA256(SHA256(SHA256(password)) + seed)
+
 		m1 := sha256.Sum256([]byte(password))
 		m2 := sha256.Sum256(m1[:])
 		h := sha256.New()
@@ -324,8 +322,7 @@ func scramble(plugin, password string, seed []byte) ([]byte, error) {
 		}
 		return out, nil
 	case pluginSHA256:
-		// Not a hash: ask for the server's RSA key (authResult sends the
-		// password encrypted with it; over TLS answer sends the password).
+
 		if password == "" {
 			return []byte{0}, nil
 		}

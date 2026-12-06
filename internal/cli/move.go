@@ -16,8 +16,6 @@ import (
 // Moving an environment to another server (ADRs 0053 and 0063): `dock
 // environment move`, also registered under `dock env`.
 
-// newEnvironmentMoveCmd is `dock environment move [<environment>] --to
-// <server>`, or `--status` for the running or latest move.
 func newEnvironmentMoveCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var to string
@@ -118,15 +116,10 @@ environment's lock applies.`,
 	return cmd
 }
 
-// moveEnded says whether a move with status s is over.
 func moveEnded(s apitypes.MoveStatus) bool {
 	return s == apitypes.MoveSucceeded || s == apitypes.MoveFailed
 }
 
-// followMove prints a move's progress from the event stream until it
-// ends, and returns it as it ended. Each event carries the whole move;
-// falling behind the server fetches it once. A lost stream ends following
-// with a hint, since the move goes on regardless.
 func (w *watcher) followMove(ctx context.Context, m apitypes.EnvironmentMove) (apitypes.EnvironmentMove, error) {
 	p := moveProgress{io: w.g.io, step: m.Step, status: map[string]string{}}
 	p.show(m)
@@ -159,8 +152,6 @@ func (w *watcher) followMove(ctx context.Context, m apitypes.EnvironmentMove) (a
 	return m, nil
 }
 
-// moveProgress prints what changed in a move since it last saw it: each
-// new step once, and each service's new status once.
 type moveProgress struct {
 	io          *output.IO
 	step        apitypes.MoveStep
@@ -168,7 +159,6 @@ type moveProgress struct {
 	rollingBack bool
 }
 
-// show prints m's step and service changes.
 func (p *moveProgress) show(m apitypes.EnvironmentMove) {
 	if m.Step != p.step {
 		p.step = m.Step
@@ -179,7 +169,7 @@ func (p *moveProgress) show(m apitypes.EnvironmentMove) {
 	for _, sv := range m.Services {
 		seen := sv.Status
 		if sv.Status == "syncing" {
-			seen += itoa(int64(sv.Passes)) // each pass once
+			seen += itoa(int64(sv.Passes))
 		}
 		if p.status[sv.Service] == seen {
 			continue
@@ -203,7 +193,6 @@ func (p *moveProgress) show(m apitypes.EnvironmentMove) {
 	}
 }
 
-// moveStepWords says what a step does, for its progress line.
 func moveStepWords(m apitypes.EnvironmentMove) string {
 	switch m.Step {
 	case apitypes.MovePrepare:
@@ -224,8 +213,6 @@ func moveStepWords(m apitypes.EnvironmentMove) string {
 	return ""
 }
 
-// downtimeWords is a move's hold: "none", "since 14:02:11" while it
-// lasts, or how long it was.
 func downtimeWords(m apitypes.EnvironmentMove) string {
 	switch {
 	case m.DowntimeFrom == nil:
@@ -240,9 +227,6 @@ func downtimeWords(m apitypes.EnvironmentMove) string {
 	return d.Round(time.Second).String()
 }
 
-// printMoveEnd is a followed move's human output once it ended: the
-// result, the downtime and what is left to do. A failure is printed by
-// moveFailure.
 func (g *globals) printMoveEnd(m apitypes.EnvironmentMove) error {
 	if m.Status != apitypes.MoveSucceeded {
 		return nil
@@ -252,13 +236,11 @@ func (g *globals) printMoveEnd(m apitypes.EnvironmentMove) error {
 	return nil
 }
 
-// printMove is `--status`'s human output: the move, each service's
-// progress and what is left to do.
 func (g *globals) printMove(m apitypes.EnvironmentMove) error {
 	if err := g.io.Fields(
 		"move", itoa(m.ID),
 		"environment", m.Project+"/"+m.Environment,
-		"from", dash(m.From), // only platform operators see the servers
+		"from", dash(m.From),
 		"to", dash(m.To),
 		"status", string(m.Status),
 		"step", string(m.Step),
@@ -287,7 +269,6 @@ func (g *globals) printMove(m apitypes.EnvironmentMove) error {
 	return nil
 }
 
-// printMoveNotes lists what is left to do by hand after a move.
 func (g *globals) printMoveNotes(m apitypes.EnvironmentMove) {
 	if len(m.Notes) == 0 {
 		return
@@ -298,7 +279,6 @@ func (g *globals) printMoveNotes(m apitypes.EnvironmentMove) {
 	}
 }
 
-// moveFailure is the error for a failed move, or nil.
 func moveFailure(m apitypes.EnvironmentMove) error {
 	if m.Status != apitypes.MoveFailed {
 		return nil

@@ -11,28 +11,23 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data"
 )
 
-// catalog is one introspection of a server's user databases, shared by
-// every caller until it expires. Nothing in it is modified after load.
 type catalog struct {
 	readAt time.Time
 	tables []apitypes.DataTable
-	// byName finds a table by tableKey(schema, name).
+
 	byName map[string]*tableMeta
-	// incoming lists the foreign keys referencing each table, by tableKey.
+
 	incoming map[string][]incomingFK
 }
 
-// tableMeta is a table plus what the engine needs to read and write it.
 type tableMeta struct {
 	*apitypes.DataTable
-	// col finds a column's index in Columns.
+
 	col map[string]int
-	// key orders pages: the primary key, else a unique index on NOT NULL
-	// columns. Empty: pages go by offset (views, keyless tables).
+
 	key []string
 }
 
-// incomingFK is a foreign key of from that references some table.
 type incomingFK struct {
 	from *tableMeta
 	fk   apitypes.DataForeignKey
@@ -40,8 +35,6 @@ type incomingFK struct {
 
 func tableKey(schema, name string) string { return schema + "\x00" + name }
 
-// table resolves "database.name". Names may contain dots, so every split
-// is tried.
 func (cat *catalog) table(name string) (*tableMeta, error) {
 	for i := 0; i < len(name); i++ {
 		if name[i] == '.' {
@@ -53,7 +46,6 @@ func (cat *catalog) table(name string) (*tableMeta, error) {
 	return nil, fmt.Errorf("%w: %s", data.ErrNoTable, name)
 }
 
-// typeName is a column's DATA_TYPE.
 func (tm *tableMeta) typeName(col string) string { return tm.Columns[tm.col[col]].TypeName }
 
 // Schema returns the cached introspection (reading it again after
@@ -76,7 +68,6 @@ func (e *Engine) Schema(ctx context.Context, t data.Target, c data.Call, sensiti
 	return markSensitive(cat, sensitive), nil
 }
 
-// catalog returns t's cached catalog, or reads and caches it on c.
 func (e *Engine) catalog(ctx context.Context, t data.Target, c *conn) (*catalog, error) {
 	e.mu.Lock()
 	cat := e.schemas[t.ServiceID]
@@ -96,9 +87,6 @@ func (e *Engine) catalog(ctx context.Context, t data.Target, c *conn) (*catalog,
 	return cat, nil
 }
 
-// databasesFilter is the WHERE condition on a TABLE_SCHEMA-like column
-// for the databases Dock covers: database alone when set, else every user
-// database.
 func databasesFilter(column, database string) string {
 	if database != "" {
 		return column + " = " + quoteString(database)
@@ -106,10 +94,6 @@ func databasesFilter(column, database string) string {
 	return column + " NOT IN ('mysql', 'sys', 'performance_schema', 'information_schema')"
 }
 
-// readCatalog introspects the databases with five queries on
-// information_schema, whatever the number of tables. Sizes and row counts
-// are the server's cached statistics (never refreshed here: setting
-// information_schema_stats_expiry to 0 would open every table).
 func readCatalog(ctx context.Context, c *conn, database string) (*catalog, error) {
 	cat := &catalog{readAt: time.Now(), byName: map[string]*tableMeta{}, incoming: map[string][]incomingFK{}}
 	str := func(b []byte) string { return string(b) }
@@ -157,7 +141,7 @@ FROM information_schema.COLUMNS WHERE `+databasesFilter("TABLE_SCHEMA", database
 				Generated: strings.Contains(extra, "VIRTUAL GENERATED") || strings.Contains(extra, "STORED GENERATED") || strings.Contains(extra, "PERSISTENT GENERATED"),
 				Comment:   str(r[8]),
 			}
-			// MariaDB reports "no default" on a nullable column as NULL text.
+
 			if d := r[6]; d != nil && !col.Generated && string(d) != "NULL" {
 				col.Default = string(d)
 			}
@@ -169,8 +153,6 @@ FROM information_schema.COLUMNS WHERE `+databasesFilter("TABLE_SCHEMA", database
 		return nil, dbError(err)
 	}
 
-	// Indexes, one row per column; COLUMN_NAME is NULL for expression
-	// parts (MySQL 8.0.13+).
 	type idx struct {
 		schema, table, name string
 		unique              bool
@@ -191,7 +173,7 @@ FROM information_schema.STATISTICS WHERE `+databasesFilter("TABLE_SCHEMA", datab
 				ix.expr = true
 				ix.cols = append(ix.cols, "(expression)")
 			case r[5] != nil:
-				ix.expr = true // a prefix doesn't identify a row
+				ix.expr = true
 				ix.cols = append(ix.cols, quoteIdent(str(r[4]))+"("+str(r[5])+")")
 			default:
 				ix.cols = append(ix.cols, str(r[4]))
@@ -270,9 +252,6 @@ ORDER BY tc.TABLE_SCHEMA, tc.TABLE_NAME, cc.CONSTRAINT_NAME`,
 	return cat, nil
 }
 
-// pageKey picks the columns that make a page order total: the primary key,
-// else the unique index over NOT NULL columns with the fewest columns
-// (what InnoDB clusters a table without a primary key on).
 func pageKey(tm *tableMeta, unique [][]string) []string {
 	if len(tm.PrimaryKey) > 0 {
 		return tm.PrimaryKey
@@ -296,8 +275,6 @@ func pageKey(tm *tableMeta, unique [][]string) []string {
 	return best
 }
 
-// indexDefinition renders an index the way SHOW CREATE TABLE would
-// declare it.
 func indexDefinition(name, table string, unique bool, cols []string) string {
 	switch {
 	case name == "PRIMARY":
@@ -308,8 +285,6 @@ func indexDefinition(name, table string, unique bool, cols []string) string {
 	return "CREATE INDEX " + quoteIdent(name) + " ON " + quoteIdent(table) + " (" + joinIdents(cols) + ")"
 }
 
-// joinIdents quotes plain column names (prefix and expression parts come
-// already rendered) and joins them.
 func joinIdents(cols []string) string {
 	q := make([]string, len(cols))
 	for i, c := range cols {
@@ -322,8 +297,6 @@ func joinIdents(cols []string) string {
 	return strings.Join(q, ", ")
 }
 
-// markSensitive is the catalog as a DataSchema with sensitive columns
-// marked. The tables are copied; the catalog stays shared.
 func markSensitive(cat *catalog, sensitive []apitypes.DataColumnRef) apitypes.DataSchema {
 	marks := make(map[[3]string]bool, len(sensitive))
 	for _, s := range sensitive {
@@ -345,8 +318,6 @@ func markSensitive(cat *catalog, sensitive []apitypes.DataColumnRef) apitypes.Da
 	return apitypes.DataSchema{Tables: tables, ReadAt: cat.readAt}
 }
 
-// masks returns which of tm's columns a call must not see: its sensitive
-// columns for masked calls, none otherwise.
 func masks(c data.Call, tm *tableMeta) map[string]bool {
 	if !c.Masked {
 		return nil

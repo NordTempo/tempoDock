@@ -54,8 +54,7 @@ func (g *Gateway) list(ctx context.Context, w http.ResponseWriter, q url.Values)
 		local = append(local, it)
 	}
 	onlyLocal := isLocal(prefix) && len(g.sp.localKeys(prefix)) > 0
-	// Distribution lists a key it was just told is missing (its Stat
-	// falls back to a listing): the same answer, without the bucket.
+
 	onlyLocal = onlyLocal || g.pretendNowLocked(prefix)
 	g.mu.Unlock()
 	local = dedupe(local)
@@ -92,8 +91,7 @@ func (g *Gateway) list(ctx context.Context, w http.ResponseWriter, q url.Values)
 
 	merged := merge(local, remote)
 	if truncated {
-		// Past the bucket's last name the page doesn't know what's in the
-		// bucket yet: stop there.
+
 		i, found := slices.BinarySearchFunc(merged, bucketLast, func(it listItem, n string) int { return strings.Compare(it.name, n) })
 		if found {
 			i++
@@ -135,7 +133,7 @@ func (g *Gateway) list(ctx context.Context, w http.ResponseWriter, q url.Values)
 			ETag: it.info.ETag, Size: it.info.Size, StorageClass: "STANDARD"})
 	}
 	if more {
-		last := bucketLast // a page the spool and the stuck blobs emptied
+		last := bucketLast
 		if len(merged) > 0 {
 			last = merged[len(merged)-1].name
 		}

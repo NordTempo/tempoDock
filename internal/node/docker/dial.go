@@ -53,8 +53,6 @@ func (r *Runtime) Dial(ctx context.Context, req node.DialRequest) (net.Conn, err
 	return conn, nil
 }
 
-// envAddr returns c's address on its environment network: one inspect per
-// network it is attached to, which is one for containers Start created.
 func (r *Runtime) envAddr(ctx context.Context, c container.InspectResponse, labels node.Labels) (netip.Addr, error) {
 	var eps []endpoint
 	if c.NetworkSettings != nil {
@@ -65,7 +63,7 @@ func (r *Runtime) envAddr(ctx context.Context, c container.InspectResponse, labe
 			}
 			res, err := r.cli.NetworkInspect(ctx, ep.NetworkID, client.NetworkInspectOptions{})
 			if err != nil {
-				continue // removed meanwhile, or not ours to see
+				continue
 			}
 			addr := ep.IPAddress
 			if !addr.IsValid() {
@@ -81,18 +79,11 @@ func (r *Runtime) envAddr(ctx context.Context, c container.InspectResponse, labe
 	return addr, nil
 }
 
-// endpoint is a container's attachment to one network.
 type endpoint struct {
-	labels map[string]string // the network's labels
+	labels map[string]string
 	addr   netip.Addr
 }
 
-// envEndpoint picks the environment network's address among a container's
-// endpoints (sorted by network name): a managed network that isn't another
-// project's or environment's, preferring one labelled with exactly the
-// container's project and environment over one from before networks
-// carried those labels. Unmanaged networks (Docker's default bridge, a
-// network someone attached by hand) are never used.
 func envEndpoint(ct node.Labels, eps []endpoint) (netip.Addr, bool) {
 	want := node.Labels{Project: ct.Project, Environment: ct.Environment}
 	rank := func(e endpoint) int {
@@ -107,8 +98,7 @@ func envEndpoint(ct node.Labels, eps []endpoint) (netip.Addr, bool) {
 		}
 	}
 	best := slices.MaxFunc(append(eps, endpoint{}), func(a, b endpoint) int {
-		// MaxFunc keeps the first of equal elements, so ties go to the
-		// network that sorts first.
+
 		return cmp.Compare(rank(a), rank(b))
 	})
 	return best.addr, rank(best) > 0

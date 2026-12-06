@@ -30,22 +30,16 @@ import (
 // control plane mints per repository and call.
 const (
 	opRegistry = "registry"
-	// registryIdle is how many tunnel calls wait on each node, so a new
-	// connection never waits for a round trip.
+
 	registryIdle = 2
-	// maxRegistryConns caps open tunnels per node (Docker pulls three
-	// layers at a time). Connections beyond it wait for a free one.
+
 	maxRegistryConns = 16
-	// registryWait is how long the node holds a new connection for a
-	// tunnel before closing it (the control plane is offline or every
-	// tunnel is busy).
+
 	registryWait = 10 * time.Second
-	// registryLinger bounds how long a tunnel waits for the node's side to
-	// finish after the registry closed its side.
+
 	registryLinger = 10 * time.Second
 )
 
-// registryPool keeps tunnel calls waiting on one node, for the hub.
 type registryPool struct {
 	h *Hub
 	s *session
@@ -55,7 +49,6 @@ type registryPool struct {
 	stopped         bool
 }
 
-// fill opens waiting calls up to registryIdle, within maxRegistryConns.
 func (p *registryPool) fill() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -65,9 +58,6 @@ func (p *registryPool) fill() {
 	}
 }
 
-// wait opens one tunnel call and, once the node uses it, forwards it to
-// the registry. Any failure stops the pool: the session ended, or the
-// node doesn't serve the registry (an older node answers 404).
 func (p *registryPool) wait() {
 	lc, err := openConn(p.s.ctx, p.s, opRegistry, empty{}, p.s.name()+"/registry", p.release)
 	p.mu.Lock()
@@ -87,7 +77,6 @@ func (p *registryPool) wait() {
 	p.forward(lc)
 }
 
-// release runs when a tunnel call has ended.
 func (p *registryPool) release() {
 	p.mu.Lock()
 	p.active--
@@ -95,8 +84,6 @@ func (p *registryPool) release() {
 	p.fill()
 }
 
-// forward connects a tunnel to the registry and copies both ways until
-// both sides are done.
 func (p *registryPool) forward(lc *linkConn) {
 	defer func() { _ = lc.Close() }()
 	ctx, cancel := context.WithTimeout(p.s.ctx, dialTimeout)
@@ -111,15 +98,14 @@ func (p *registryPool) forward(lc *linkConn) {
 	upDone := make(chan struct{})
 	go func() {
 		defer close(upDone)
-		// Docker → registry. Docker closing its side ends the call.
+
 		if _, err := io.Copy(reg, lc); err == nil {
 			_ = reg.(*net.TCPConn).CloseWrite()
 			return
 		}
 		_ = reg.Close()
 	}()
-	// Registry → Docker. CloseWrite ends the request body after the last
-	// byte instead of resetting the call, which could drop the tail.
+
 	_, _ = io.Copy(lc, reg)
 	_ = lc.CloseWrite()
 	_ = lc.SetReadDeadline(time.Now().Add(registryLinger))
@@ -156,14 +142,11 @@ func (n *Node) ServeRegistry(ctx context.Context, ln net.Listener) error {
 	}
 }
 
-// registryConns hands connections from ServeRegistry to waiting tunnel
-// calls.
 func (n *Node) registryConns() chan net.Conn {
 	n.regOnce.Do(func() { n.regConns = make(chan net.Conn) })
 	return n.regConns
 }
 
-// serveRegistryCall is a tunnel call waiting for a connection from Docker.
 func (n *Node) serveRegistryCall(w http.ResponseWriter, r *http.Request) {
 	_, up, err := readArgs[empty](r)
 	if err != nil {

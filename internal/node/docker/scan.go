@@ -43,24 +43,17 @@ import (
 // else that wants the CPU (a build, an app), a scan gets almost none.
 const scanCPUShares = 2
 
-// scanTmp is the scan job's tmpfs, for catalogers that unpack archives.
 const scanTmp = "/dock-scan-tmp"
 
-// scanBin is where the Syft binary is mounted in an SBOM job.
 const scanBin = "/dock-scan/syft"
 
-// scanDB is where the database volume is mounted in Grype's jobs.
 const scanDB = "/db"
 
-// scanState is what a runtime keeps for scans: the extracted Syft binary
-// per image, so it is copied once per daemon start.
 type scanState struct {
 	mu   sync.Mutex
 	syft map[string]string
 }
 
-// scanDBVolume is the server's vulnerability database volume, one per
-// runtime (its owner), so two installs on one Docker host don't share it.
 func (r *Runtime) scanDBVolume() string {
 	sum := sha256.Sum256([]byte(r.owner()))
 	return "dock_scan_db_" + hex.EncodeToString(sum[:6])
@@ -98,9 +91,7 @@ func (r *Runtime) SBOM(ctx context.Context, req node.SBOMRequest, out io.Writer)
 		Cmd: []string{"scan", "dir:/", "--override-default-catalogers", "image", "-o", "syft-json", "-q",
 			"--exclude", "./proc/**", "--exclude", "./sys/**", "--exclude", "./dev/**",
 			"--exclude", "./dock-scan/**", "--exclude", "." + scanTmp + "/**"},
-		// The image's own variables are merged in by Docker; Syft's are
-		// set here, and it starts in the empty tmpfs with its home there,
-		// so no .syft.yaml in the image can reconfigure its own scan.
+
 		Env: []string{
 			"TMPDIR=" + scanTmp, "HOME=" + scanTmp, "XDG_CONFIG_HOME=" + scanTmp,
 			"SYFT_CHECK_FOR_APP_UPDATE=false", "SYFT_FILE_METADATA_SELECTION=none", "SYFT_PARALLELISM=1", "SYFT_LOG_LEVEL=error",
@@ -110,12 +101,7 @@ func (r *Runtime) SBOM(ctx context.Context, req node.SBOMRequest, out io.Writer)
 		AttachStdout: true, AttachStderr: true,
 	}
 	host := scanHost(req.Limits)
-	// Root reads every file through DAC_OVERRIDE, not DAC_READ_SEARCH:
-	// with that one Docker's default seccomp profile allows
-	// open_by_handle_at, which opens host files through the bind mount
-	// below (the "Shocker" escape) for a Syft an image's files exploited.
-	// DAC_OVERRIDE also lets it write anywhere, but the root and the
-	// mount are read-only.
+
 	host.CapAdd = []string{"DAC_OVERRIDE"}
 	host.Tmpfs = map[string]string{scanTmp: "size=256m"}
 	host.Mounts = []mount.Mount{{Type: mount.TypeBind, Source: syft, Target: scanBin, ReadOnly: true}}
@@ -133,8 +119,6 @@ func (r *Runtime) SBOM(ctx context.Context, req node.SBOMRequest, out io.Writer)
 	return res, nil
 }
 
-// scanTarget returns the image to scan: req.Image when it is on the
-// server, else req.Pull, pulled now (pulled true).
 func (r *Runtime) scanTarget(ctx context.Context, req node.SBOMRequest) (string, bool, error) {
 	if req.Image != "" {
 		if ok, err := r.HasImage(ctx, req.Image); err != nil || ok {
@@ -180,8 +164,6 @@ func (r *Runtime) Match(ctx context.Context, req node.MatchRequest, sbom io.Read
 	return res, err
 }
 
-// scanDatabaseMemory caps the jobs that write the vulnerability database
-// (node.ScanDatabaseMemory). Matches only read it (1 GB).
 const scanDatabaseMemory = node.ScanDatabaseMemory
 
 // ScanDatabase implements node.Scanner.
@@ -228,7 +210,7 @@ func (r *Runtime) ScanDatabase(ctx context.Context, req node.ScanDatabaseRequest
 	})
 	if err != nil {
 		if !req.Update {
-			// No database yet: grype's status fails, and that is the answer.
+
 			return node.ScanDatabase{}, nil
 		}
 		return node.ScanDatabase{}, err
@@ -319,10 +301,6 @@ func (r *Runtime) ImageDigest(ctx context.Context, ref string) (string, error) {
 	return pickRepoDigest(ref, img.RepoDigests), nil
 }
 
-// pickRepoDigest returns the digest of ref's repository among digests
-// (repo@sha256:...): Docker records one per repository an image was
-// pulled from, and they may differ (re-pushed elsewhere). The repository
-// is compared as written and as Docker names it (docker.io/library/...).
 func pickRepoDigest(ref string, digests []string) string {
 	repo := ref
 	if i := strings.IndexByte(repo, '@'); i >= 0 {
@@ -339,8 +317,6 @@ func pickRepoDigest(ref string, digests []string) string {
 	return ""
 }
 
-// grypeEnv configures Grype's jobs: the database in the volume, never
-// updated or refused for its age by a match (its age is shown instead).
 func grypeEnv() []string {
 	return []string{
 		"GRYPE_DB_CACHE_DIR=" + scanDB, "GRYPE_DB_AUTO_UPDATE=false", "GRYPE_DB_VALIDATE_AGE=false",
@@ -348,9 +324,6 @@ func grypeEnv() []string {
 	}
 }
 
-// scanLabels are a scan job's labels: the control plane's, as a job of
-// this runtime (node.LabelOwner), so UnpauseStranded removes one a
-// restart cut short instead of leaving it for good.
 func (r *Runtime) scanLabels(l node.Labels) map[string]string {
 	m := l.Map()
 	m[node.LabelRole] = node.RoleJob
@@ -360,7 +333,6 @@ func (r *Runtime) scanLabels(l node.Labels) map[string]string {
 	return m
 }
 
-// scanHost is the host config every scan job shares.
 func scanHost(l node.ScanLimits) *container.HostConfig {
 	mem := l.MemoryBytes
 	if mem <= 0 {
@@ -381,17 +353,11 @@ func scanHost(l node.ScanLimits) *container.HostConfig {
 	}
 }
 
-// discard reads a job's output to its end.
 func discard(r io.Reader) error {
 	_, err := io.Copy(io.Discard, r)
 	return err
 }
 
-// runScanJob creates, attaches to, starts and waits for one scan job,
-// handing its stdout to read while it runs (stdin, when set, is copied to
-// the job's standard input). Stderr's tail explains a failure. The
-// container is force-removed however this returns, ctx ending included,
-// which is how a scan is preempted.
 func (r *Runtime) runScanJob(ctx context.Context, kind string, cfg *container.Config, host *container.HostConfig, l node.ScanLimits, stdin io.Reader, read func(io.Reader) error) error {
 	if l.Timeout > 0 {
 		var cancel context.CancelFunc
@@ -431,8 +397,7 @@ func (r *Runtime) runScanJob(ctx context.Context, kind string, cfg *container.Co
 	readErr := make(chan error, 1)
 	go func() {
 		err := read(pr)
-		// Whatever read left is drained, so the job never blocks on a
-		// full pipe.
+
 		_, _ = io.Copy(io.Discard, pr)
 		readErr <- err
 	}()
@@ -472,14 +437,11 @@ func (r *Runtime) runScanJob(ctx context.Context, kind string, cfg *container.Co
 	return nil
 }
 
-// oomKilled reports whether a container was killed for its memory.
 func (r *Runtime) oomKilled(ctx context.Context, id string) bool {
 	c, err := r.cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	return err == nil && c.Container.State != nil && c.Container.State.OOMKilled
 }
 
-// ensureScanImage pulls a scanner image (anonymously, from its public
-// registry) when it isn't on the server.
 func (r *Runtime) ensureScanImage(ctx context.Context, ref string) error {
 	if ref == "" {
 		return errors.New("no scanner image configured ([scan])")
@@ -493,9 +455,6 @@ func (r *Runtime) ensureScanImage(ctx context.Context, ref string) error {
 	return nil
 }
 
-// syftBinary returns the host path of the Syft binary of image, copied
-// out of it into the data dir the first time (a container is created,
-// never started, and its /syft read through Docker's archive API).
 func (r *Runtime) syftBinary(ctx context.Context, image string) (string, error) {
 	r.scan.mu.Lock()
 	defer r.scan.mu.Unlock()
@@ -523,8 +482,6 @@ func (r *Runtime) syftBinary(ctx context.Context, image string) (string, error) 
 	return path, nil
 }
 
-// copyOut copies the regular file src out of image to dst (mode 0755),
-// through a temporary file so dst is never half written.
 func (r *Runtime) copyOut(ctx context.Context, image, src, dst string) error {
 	created, err := r.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Config:     &container.Config{Image: image, Labels: r.scanLabels(node.Labels{})},
@@ -566,7 +523,6 @@ func (r *Runtime) copyOut(ctx context.Context, image, src, dst string) error {
 	}
 }
 
-// countingWriter counts what it writes through.
 type countingWriter struct {
 	w io.Writer
 	n *int64
@@ -578,15 +534,11 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// sbomStats reads what the control plane shows of an SBOM as it streams
-// past: the distro and the number of packages. It decodes one artifact at
-// a time, so memory stays per package.
 type sbomStats struct {
 	distro   string
 	packages int
 }
 
-// read walks a syft-json document's top level.
 func (s *sbomStats) read(r io.Reader) error {
 	dec := json.NewDecoder(r)
 	if err := expectDelim(dec, '{'); err != nil {
@@ -621,7 +573,7 @@ func (s *sbomStats) read(r io.Reader) error {
 			if err := dec.Decode(&d); err != nil {
 				return err
 			}
-			// "alpine 3.20.3", the words a base image is named by.
+
 			s.distro = strings.TrimSpace(d.ID + " " + d.VersionID)
 			if d.ID == "" {
 				s.distro = d.PrettyName
@@ -636,7 +588,6 @@ func (s *sbomStats) read(r io.Reader) error {
 	return nil
 }
 
-// expectDelim reads one delimiter token.
 func expectDelim(dec *json.Decoder, want json.Delim) error {
 	t, err := dec.Token()
 	if err != nil {
@@ -648,7 +599,6 @@ func expectDelim(dec *json.Decoder, want json.Delim) error {
 	return nil
 }
 
-// grypeMatch is the part of one of Grype's matches Dock keeps.
 type grypeMatch struct {
 	Vulnerability struct {
 		ID       string `json:"id"`
@@ -669,10 +619,6 @@ type grypeMatch struct {
 	} `json:"artifact"`
 }
 
-// readMatches walks Grype's JSON report as it streams: each match is
-// decoded alone and handed to found (up to node.MaxFindings, the rest
-// counted in res.Truncated), and the descriptor gives the database's
-// build time.
 func readMatches(r io.Reader, res *node.MatchResult, found func(node.Finding) error) error {
 	dec := json.NewDecoder(r)
 	if err := expectDelim(dec, '{'); err != nil {
@@ -728,7 +674,6 @@ func readMatches(r io.Reader, res *node.MatchResult, found func(node.Finding) er
 	return nil
 }
 
-// finding converts a match.
 func (m grypeMatch) finding() node.Finding {
 	v := m.Vulnerability
 	f := node.Finding{
@@ -744,7 +689,6 @@ func (m grypeMatch) finding() node.Finding {
 	return f
 }
 
-// parseSeverity reads Grype's severity names.
 func parseSeverity(s string) node.Severity {
 	switch strings.ToLower(s) {
 	case "critical":

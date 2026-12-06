@@ -53,8 +53,6 @@ pull request closes.`,
 	return cmd
 }
 
-// newPreviewsSetCmd is `dock env previews set <environment>`: the numbers
-// of previews cloned from an environment.
 func newPreviewsSetCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var req apitypes.SetEnvironmentPreviewsRequest
@@ -199,7 +197,6 @@ sensitive columns visible to you. Needs admin on the environment.`,
 	return cmd
 }
 
-// printServicePreviews is `dock service previews`' human output.
 func (g *globals) printServicePreviews(t target, sp apitypes.ServicePreviews) error {
 	updated := ""
 	if sp.UpdatedAt != nil {
@@ -215,7 +212,6 @@ func (g *globals) printServicePreviews(t target, sp apitypes.ServicePreviews) er
 	)
 }
 
-// servicePreviewRules sums up a service's preview settings in one line.
 func servicePreviewRules(sp apitypes.ServicePreviews) string {
 	s := "pull requests don't build it"
 	if sp.Build {
@@ -233,7 +229,6 @@ func servicePreviewRules(sp apitypes.ServicePreviews) string {
 	return s
 }
 
-// previewDataText says what a service's volumes start with in previews.
 func previewDataText(sp apitypes.ServicePreviews) string {
 	var s string
 	switch sp.Data {
@@ -255,7 +250,6 @@ func previewDataText(sp apitypes.ServicePreviews) string {
 	return s
 }
 
-// envPreviewRules sums up an environment's preview numbers in one line.
 func envPreviewRules(ep apitypes.EnvironmentPreviews) string {
 	s := fmt.Sprintf("at most %d open", ep.MaxPreviews)
 	if ep.SleepAfterMinutes > 0 {
@@ -269,7 +263,6 @@ func envPreviewRules(ep apitypes.EnvironmentPreviews) string {
 	return s
 }
 
-// newPreviewsCloseCmd closes a preview before its pull request does.
 func newPreviewsCloseCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var yes bool
@@ -309,8 +302,6 @@ whole project.`,
 	return cmd
 }
 
-// printPreviews is `dock env previews`' human output: the services that
-// build pull requests, each base's numbers, then the open previews.
 func (g *globals) printPreviews(project string, set apitypes.PreviewSettings) error {
 	if !set.Enabled {
 		g.io.Successf("No service of %s builds pull requests. Turn previews on for one with `dock service previews on -s <service> -e <environment>`.", project)
@@ -370,7 +361,6 @@ func (g *globals) printPreviews(project string, set apitypes.PreviewSettings) er
 	return nil
 }
 
-// previewDatabaseText is a preview database's copy in one line.
 func previewDatabaseText(d apitypes.PreviewDatabase) string {
 	switch d.Status {
 	case apitypes.PreviewDataCopying:
@@ -381,7 +371,6 @@ func previewDatabaseText(d apitypes.PreviewDatabase) string {
 	return d.Service + ": " + d.Message
 }
 
-// cmpTime is t, or def when t is nil.
 func cmpTime(t *time.Time, def time.Time) *time.Time {
 	if t == nil {
 		return &def
@@ -389,7 +378,6 @@ func cmpTime(t *time.Time, def time.Time) *time.Time {
 	return t
 }
 
-// newPreviewsRefreshCmd copies a preview's databases from its base again.
 func newPreviewsRefreshCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var yes bool
@@ -434,8 +422,6 @@ on the preview.`,
 	return cmd
 }
 
-// pullRequestText names an environment's pull request in a table: "#12
-// acme/shop", or "" for an environment that isn't a preview.
 func pullRequestText(pr *apitypes.PullRequestRef) string {
 	if pr == nil {
 		return ""

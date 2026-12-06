@@ -14,12 +14,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/mcpkit"
 )
 
-// Service tools: create a service, fix its settings (the usual cause of a
-// failed health check is a wrong port or path), add volumes and remove
-// domains, read its resource use and the platform's alerts. Settings and
-// volumes are staged like variables; nothing here deploys, except a
-// database template.
-
 // SettingsInput are the service settings a tool may change. Only the ones
 // passed change.
 type SettingsInput struct {
@@ -35,9 +29,6 @@ type SettingsInput struct {
 	SecurityHeaders           *bool    `json:"security_headers,omitempty" doc:"HSTS, nosniff, referrer policy, SAMEORIGIN framing on responses lacking them. Default on; false if another site frames the app."`
 }
 
-// addServiceTools registers the service, volume, domain removal, stats
-// and alert tools. Stopping and starting a service are with the release
-// tools (tools.go), snapshots in snapshots.go.
 func (h *handler) addServiceTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "create_service", "Create a service",
 		"Create a service; deploy deploys its image at once and waits, otherwise nothing deploys until deploy_image. With template, a database (postgres, redis) that deploys at once. With repo, it builds that GitHub repository's dir through the org's GitHub App and deploys the branch's head at once.",
@@ -77,9 +68,7 @@ func (h *handler) addServiceTools(s *mcpkit.Server[core.Actor]) {
 			}
 			if in.Deploy && svc.Template == apitypes.TemplateNone && svc.Image != "" {
 				sref := core.ServiceRef{Project: ref.Project, Environment: ref.Environment, Service: svc.Name}
-				// The service exists either way: a deploy that didn't start
-				// is said in a reply, not as the call's error, so the model
-				// doesn't create it again.
+
 				rel, err := h.core.DeployImage(ctx, c.Actor, sref, apitypes.DeployImageRequest{})
 				if err == nil {
 					var r mcpkit.Reply
@@ -239,7 +228,6 @@ func (h *handler) addServiceTools(s *mcpkit.Server[core.Actor]) {
 		})
 }
 
-// deref returns *p, or T's zero value for nil.
 func deref[T any](p *T) T {
 	if p == nil {
 		var zero T
@@ -248,9 +236,6 @@ func deref[T any](p *T) T {
 	return *p
 }
 
-// statsView is a service's resource use for a model: aggregates over the
-// range and at most maxStatsPoints averaged points, not the minute-by-
-// minute history (1440 points for 24h).
 type statsView struct {
 	Range        apitypes.StatsRange    `json:"range"`
 	Current      *apitypes.ServiceUsage `json:"current,omitempty"`
@@ -258,12 +243,11 @@ type statsView struct {
 	CPUPeak      float64                `json:"cpu_peak_percent"`
 	MemoryAvgMB  int64                  `json:"memory_avg_mb"`
 	MemoryPeakMB int64                  `json:"memory_peak_mb"`
-	// PointSeconds is how long each point averages.
+
 	PointSeconds int          `json:"point_seconds,omitempty"`
 	Points       []statsPoint `json:"points"`
 }
 
-// statsPoint is the average of consecutive samples, from Time on.
 type statsPoint struct {
 	Time        time.Time `json:"time"`
 	CPUPercent  float64   `json:"cpu_percent"`
@@ -272,10 +256,8 @@ type statsPoint struct {
 	IOWriteKBps int64     `json:"io_write_kb_per_sec"`
 }
 
-// maxStatsPoints caps a statsView's points.
 const maxStatsPoints = 24
 
-// viewStats aggregates a service's statistics into a statsView.
 func viewStats(st apitypes.ServiceStats) statsView {
 	v := statsView{Range: st.Range, Current: st.Current, Points: []statsPoint{}}
 	n := len(st.Points)
@@ -308,12 +290,8 @@ func viewStats(st apitypes.ServiceStats) statsView {
 	return v
 }
 
-// round1 rounds to one decimal, for percentages in summaries and views.
 func round1(f float64) float64 { return math.Round(f*10) / 10 }
 
-// errorText is what an error tells the model in a reply rather than as
-// the call's error: a Dock error's code and message, anything else as
-// fail renders it.
 func errorText(err error) string {
 	if de, ok := errors.AsType[*datapanel.Error](err); ok {
 		return string(de.Code) + ": " + de.Msg

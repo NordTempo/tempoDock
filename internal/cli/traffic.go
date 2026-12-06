@@ -60,7 +60,6 @@ func newTrafficCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// latency is a path's percentile, or "" when Dock has none for it.
 func latency(ms float64) string {
 	if ms == 0 {
 		return ""
@@ -68,7 +67,6 @@ func latency(ms float64) string {
 	return msString(ms)
 }
 
-// share is n as a percentage of total, "12%" or "<1%".
 func share(n, total int64) string {
 	switch {
 	case n == 0 || total == 0:

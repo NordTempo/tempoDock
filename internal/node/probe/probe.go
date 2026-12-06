@@ -22,10 +22,6 @@ import (
 	"time"
 )
 
-// bin holds bin/dock-probe.gz and bin/dock-sync.gz for the target's
-// GOOS/GOARCH, or only .gitkeep. They are gzipped (`make probe`): about
-// 0.9 MB each instead of 2 MB.
-//
 //go:embed all:bin
 var bin embed.FS
 
@@ -54,8 +50,6 @@ func InstallSync(dataDir string) (string, error) {
 	return install(dataDir, "dock-sync", ErrSyncNotBuilt)
 }
 
-// install unpacks bin/<name>.gz to <dataDir>/probe/<name> and checks it
-// runs.
 func install(dataDir, name string, notBuilt error) (string, error) {
 	gz := "bin/" + name + ".gz"
 	if _, err := fs.Stat(bin, gz); errors.Is(err, fs.ErrNotExist) {
@@ -75,8 +69,6 @@ func install(dataDir, name string, notBuilt error) (string, error) {
 	return path, nil
 }
 
-// gunzip opens an embedded .gz file, unpacked. Reading it to the end
-// checks its CRC.
 func gunzip(name string) (io.ReadCloser, error) {
 	f, err := bin.Open(name)
 	if err != nil {
@@ -90,7 +82,6 @@ func gunzip(name string) (io.ReadCloser, error) {
 	return gzFile{zr, f}, nil
 }
 
-// gzFile is an unpacking reader that closes the file under it too.
 type gzFile struct {
 	*gzip.Reader
 	f fs.File
@@ -98,9 +89,6 @@ type gzFile struct {
 
 func (g gzFile) Close() error { return errors.Join(g.Reader.Close(), g.f.Close()) }
 
-// write puts what src reads at path unless the file there already holds
-// it, through a temp file and a rename. src is opened once to compare and
-// again to copy, so neither side is ever held in memory whole.
 func write(path string, src func() (io.ReadCloser, error)) error {
 	if same, err := sameContent(path, src); err != nil {
 		return err
@@ -115,7 +103,7 @@ func write(path string, src func() (io.ReadCloser, error)) error {
 		return err
 	}
 	tmp := f.Name()
-	defer func() { _ = os.Remove(tmp) }() // a no-op once renamed
+	defer func() { _ = os.Remove(tmp) }()
 	r, err := src()
 	if err != nil {
 		_ = f.Close()
@@ -136,12 +124,10 @@ func write(path string, src func() (io.ReadCloser, error)) error {
 	return os.Rename(tmp, path)
 }
 
-// sameContent reports whether the file at path holds exactly what src
-// reads. A missing file is not the same; an unreadable src is an error.
 func sameContent(path string, src func() (io.ReadCloser, error)) (bool, error) {
 	old, err := os.Open(path)
 	if err != nil {
-		return false, nil // missing or unreadable: write replaces it
+		return false, nil
 	}
 	defer func() { _ = old.Close() }()
 	r, err := src()
@@ -158,15 +144,13 @@ func sameContent(path string, src func() (io.ReadCloser, error)) (bool, error) {
 		if _, err := io.ReadFull(old, got[:n]); err != nil || !bytes.Equal(want[:n], got[:n]) {
 			return false, nil
 		}
-		if n < len(want) { // src ended: the same only if old ends here too
+		if n < len(want) {
 			_, err := old.Read(got[:1])
 			return errors.Is(err, io.EOF), nil
 		}
 	}
 }
 
-// check runs `<name> version` on the host, which fails on a noexec
-// mount or a binary of another architecture.
 func check(path, name string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

@@ -37,13 +37,9 @@ const ActionResync = "dock.resync"
 // ends them.
 const (
 	DefaultCallTimeout = 30 * time.Second
-	// pullTimeout bounds a pull. Its progress isn't byte level, so a big
-	// layer can be silent for minutes; this only stops a node that never
-	// finishes.
+
 	pullTimeout = 30 * time.Minute
-	// pruneTimeout bounds PruneImages and PruneBuildCache: removing many
-	// images one by one, or trimming tens of gigabytes of BuildKit cache,
-	// takes minutes on a slow disk.
+
 	pruneTimeout = 10 * time.Minute
 )
 
@@ -66,7 +62,6 @@ func (c *Client) Online() bool {
 	return s != nil && s.status == StatusOnline
 }
 
-// session returns the server's session if calls can go to it.
 func (c *Client) session(ctx context.Context) (*session, error) {
 	s := c.hub.session(c.id)
 	switch {
@@ -78,8 +73,6 @@ func (c *Client) session(ctx context.Context) (*session, error) {
 	return s, nil
 }
 
-// registryLoginProtocol is the first node protocol that takes a pull's
-// username and password.
 const registryLoginProtocol = 18
 
 // Pull implements node.Containers. Progress arrives as log frames. An
@@ -112,12 +105,8 @@ func (c *Client) RemoveImage(ctx context.Context, ref string) error {
 	return err
 }
 
-// ownImagesProtocol is the first node protocol whose prune-images only
-// removes the platform's own images, and that has remove-network.
 const ownImagesProtocol = 3
 
-// needProtocol returns an error saying what an older node can't do
-// (what) when the server's protocol is below min.
 func (c *Client) needProtocol(ctx context.Context, min int, what string) error {
 	s, err := c.session(ctx)
 	if err != nil {
@@ -136,7 +125,7 @@ func (c *Client) PruneImages(ctx context.Context, req node.PruneImagesRequest) (
 	if err := c.needProtocol(ctx, ownImagesProtocol, "prune only its own images"); err != nil {
 		return node.PruneResult{}, err
 	}
-	// An older node would take a rollbacks-only prune for an ordinary one.
+
 	if req.OnlyRollbacks {
 		if err := c.needProtocol(ctx, PruneProtocol, "prune older rollbacks"); err != nil {
 			return node.PruneResult{}, err
@@ -287,7 +276,6 @@ func (c *Client) ReleaseContainers(ctx context.Context, want node.Labels) ([]str
 	return r.IDs, err
 }
 
-// jobProtocol is the first node protocol that serves run-job.
 const jobProtocol = 2
 
 // MoveSyncProtocol is the first protocol whose nodes mount dock-sync in
@@ -324,7 +312,7 @@ func (c *Client) RunJob(ctx context.Context, spec node.JobSpec) (node.JobResult,
 			return node.JobResult{}, err
 		}
 	}
-	// An older node would ignore pause and copy volumes in use.
+
 	if len(spec.Pause) > 0 {
 		if err := c.needProtocol(ctx, SnapshotProtocol, "pause services for a snapshot"); err != nil {
 			return node.JobResult{}, err
@@ -358,8 +346,6 @@ func (c *Client) Logs(ctx context.Context, id string, opts node.LogOptions) (<-c
 // 0046).
 const LogsProtocol = 14
 
-// archiveLogsTimeout bounds ArchiveLogs: a container's log is at most
-// Docker's 30 MB, which takes well under a second to compress.
 const archiveLogsTimeout = time.Minute
 
 // ArchiveLogs implements node.Containers. An older node can't: the error
@@ -411,16 +397,13 @@ func (c *Client) Events(ctx context.Context) (<-chan node.ContainerEvent, error)
 				return
 			}
 			if ch, err := streamOn(ctx, s, opEvents, empty{}, wireEvent.node); err == nil {
-				// The stream is open on the node: everything from here on
-				// arrives, so a reconcile now misses nothing.
+
 				if gap && !send(ctx, out, node.ContainerEvent{Action: ActionResync, Time: time.Now()}) {
 					return
 				}
 				for ev := range ch {
 					if ev.Action == ActionResync {
-						// Only this client says when events were missed; a
-						// node sending it would make core re-read the
-						// server on every event.
+
 						continue
 					}
 					if !send(ctx, out, ev) {
@@ -429,8 +412,7 @@ func (c *Client) Events(ctx context.Context) (<-chan node.ContainerEvent, error)
 				}
 			}
 			gap = true
-			// Either the connection is going away (wait for the next one)
-			// or the node's own event stream failed (retry shortly).
+
 			select {
 			case <-s.done:
 			case <-time.After(time.Second):
@@ -441,7 +423,6 @@ func (c *Client) Events(ctx context.Context) (<-chan node.ContainerEvent, error)
 	return out, nil
 }
 
-// send delivers v unless ctx ends first.
 func send[T any](ctx context.Context, ch chan<- T, v T) bool {
 	select {
 	case ch <- v:
@@ -458,7 +439,7 @@ func (c *Client) Build(ctx context.Context, req node.BuildRequest) (node.Built, 
 		Dockerfile: req.Dockerfile, BuildCommand: req.BuildCommand, StartCommand: req.StartCommand,
 		BuildArgs: req.BuildArgs, CacheScope: req.CacheScope, Tag: req.Tag, Push: toWirePushTarget(req.Push),
 	}
-	// No deadline of its own: core bounds builds ([buildkit] timeout_minutes).
+
 	r, err := callWithLogs[buildResult](ctx, c, opBuild, 0, args, req.Source, req.Logs)
 	return node.Built{ID: r.ImageID, Base: r.Base, BaseDigest: r.BaseDigest}, err
 }
@@ -516,22 +497,19 @@ func (c *Client) ApplyRoutes(ctx context.Context, routes []node.Route, certs []n
 			return err
 		}
 		if s.hello.Protocol < TunnelListenerProtocol {
-			// It would serve them on its public IP: leave them out. It can't
-			// run a tunnel for them anyway.
+
 			routes = slices.DeleteFunc(slices.Clone(routes), func(r node.Route) bool { return r.TunnelOnly })
 		}
 	}
 	if slices.ContainsFunc(routes, func(r node.Route) bool { return slices.ContainsFunc(r.Hostnames, node.WildcardHost) }) {
 		if s, err := c.session(ctx); err != nil || s.hello.Protocol < WildcardDomainProtocol {
-			// Core refuses new wildcards there; these leave its other
-			// routes working.
+
 			routes = withoutWildcards(routes)
 		}
 	}
 	if slices.ContainsFunc(routes, func(r node.Route) bool { return len(r.Analytics) > 0 }) {
 		if s, err := c.session(ctx); err == nil && s.hello.Protocol < AnalyticsProtocol {
-			// An older node would route events to an ingest it doesn't
-			// have; its sites go uncounted until it is upgraded.
+
 			routes = slices.Clone(routes)
 			for i := range routes {
 				routes[i].Analytics = nil
@@ -542,8 +520,6 @@ func (c *Client) ApplyRoutes(ctx context.Context, routes []node.Route, certs []n
 	return err
 }
 
-// withoutWildcards is routes without their wildcard hostnames, and
-// without routes left with none.
 func withoutWildcards(routes []node.Route) []node.Route {
 	out := make([]node.Route, 0, len(routes))
 	for _, r := range routes {
@@ -574,7 +550,6 @@ func (c *Client) PruneBuildCache(ctx context.Context, keepBytes int64) (node.Pru
 // WarmProtocol is the first protocol with warm-builder.
 const WarmProtocol = 32
 
-// warmTimeout bounds WarmBuilder: Railpack's images are about 460 MB.
 const warmTimeout = 30 * time.Minute
 
 // WarmBuilder implements node.Builder. An older node isn't asked: its
@@ -601,7 +576,7 @@ func (c *Client) ConfigureBuilder(ctx context.Context, s node.BuilderSettings) e
 		return err
 	}
 	if c.needProtocol(ctx, BuilderCapsProtocol, "take BuildKit caps from Dock") != nil {
-		s.MemoryMB, s.CPUs = 0, 0 // it keeps its config file's
+		s.MemoryMB, s.CPUs = 0, 0
 	}
 	_, err := unaryCall[empty](ctx, c, opConfigureBuilder, builderSettings(s))
 	return err
@@ -660,8 +635,6 @@ func (c *Client) DrainTraffic(ctx context.Context) ([]node.HostTraffic, error) {
 // 0035).
 const DiskProtocol = 7
 
-// diskUsageTimeout bounds DiskUsage: Docker sizes every image and volume,
-// which takes seconds on a busy server, more than a control call may.
 const diskUsageTimeout = 2 * time.Minute
 
 // DiskUsage implements node.Containers.
@@ -687,23 +660,17 @@ func (c *Client) EnsureTunnel(ctx context.Context, spec *node.TunnelSpec) error 
 	if spec != nil {
 		req.Spec = &wireTunnelSpec{Token: spec.Token, Hostname: spec.Hostname}
 	}
-	// Longer than a control call: the node may pull cloudflared first.
+
 	_, err := callWithLogs[empty](ctx, c, opEnsureTunnel, ensureTunnelTimeout, req, nil, nil)
 	return err
 }
 
-// ensureTunnelTimeout bounds ensure-tunnel, which may pull an image.
 const ensureTunnelTimeout = 5 * time.Minute
 
-// unaryCall makes a control call, bounded by the hub's call timeout.
 func unaryCall[R any](ctx context.Context, c *Client, op string, args any) (R, error) {
 	return callWithLogs[R](ctx, c, op, c.hub.callTimeout(), args, nil, nil)
 }
 
-// callWithLogs makes a call that may upload body and writes progress to
-// logs before its result. A positive timeout bounds it (unless ctx ends
-// sooner), so a node that accepts calls but never answers can't hold the
-// caller (a global loop, a deploy) forever.
 func callWithLogs[R any](ctx context.Context, c *Client, op string, timeout time.Duration, args any, body io.Reader, logs io.Writer) (R, error) {
 	var r R
 	s, err := c.session(ctx)
@@ -727,8 +694,6 @@ func callWithLogs[R any](ctx context.Context, c *Client, op string, timeout time
 	return r, err
 }
 
-// streamOn opens a stream and forwards its items, converted by conv, until
-// it ends, the connection drops or ctx ends.
 func streamOn[W, T any](ctx context.Context, s *session, op string, args any, conv func(W) T) (<-chan T, error) {
 	body, err := open(ctx, s, op, args, nil)
 	if err != nil {
@@ -751,8 +716,6 @@ func streamOn[W, T any](ctx context.Context, s *session, op string, args any, co
 	return ch, nil
 }
 
-// call makes one call on s and reads it to the end: log frames go to
-// onLog, items to onItem and the result into result.
 func call(ctx context.Context, s *session, op string, args any, body io.Reader, onLog func(string), onItem func(json.RawMessage) error, result any) error {
 	if body != nil {
 		var release func()
@@ -766,8 +729,6 @@ func call(ctx context.Context, s *session, op string, args any, body io.Reader, 
 	return read(ctx, s, frames, onLog, onItem, result)
 }
 
-// open sends a call and returns the response's frames once the node
-// accepted it. The request body is the JSON args line, then body if any.
 func open(ctx context.Context, s *session, op string, args any, body io.Reader) (io.ReadCloser, error) {
 	line, err := json.Marshal(args)
 	if err != nil {
@@ -777,9 +738,7 @@ func open(ctx context.Context, s *session, op string, args any, body io.Reader) 
 	if body != nil {
 		r = io.MultiReader(r, body)
 		if c, ok := body.(io.Closer); ok {
-			// The transport closes the body when the call ends early (an
-			// error status, a reset), which unblocks a pending Read. Closing
-			// the response waits for that.
+
 			r = struct {
 				io.Reader
 				io.Closer
@@ -802,7 +761,7 @@ func open(ctx context.Context, s *session, op string, args any, body io.Reader) 
 		}
 		var e Error
 		if json.Unmarshal(raw, &e) != nil || e.Code == "" {
-			// An op the node doesn't know (an older node) is a plain 404.
+
 			return nil, fmt.Errorf("server %s: %s: status %d", s.name(), op, resp.StatusCode)
 		}
 		e.Message = truncate(e.Message, maxErrorMessage)
@@ -811,14 +770,13 @@ func open(ctx context.Context, s *session, op string, args any, body io.Reader) 
 	return resp.Body, nil
 }
 
-// read consumes response frames up to and including the end frame.
 func read(ctx context.Context, s *session, frames io.ReadCloser, onLog func(string), onItem func(json.RawMessage) error, result any) error {
 	defer func() { _ = frames.Close() }()
 	lr := newLineReader(frames)
 	for {
 		line, err := lr.next()
 		if errors.Is(err, errTooLarge) {
-			// A hostile or broken node; closing the body resets the call.
+
 			return fmt.Errorf("server %s: %w", s.name(), err)
 		}
 		if err != nil {
@@ -849,11 +807,6 @@ func read(ctx context.Context, s *session, frames io.ReadCloser, onLog func(stri
 	}
 }
 
-// cancelable makes Read return when ctx ends even if src is blocked in Read
-// (a stalled upload). net/http only checks the request's ctx between body
-// reads, so without this a canceled Build could hang. release stops the
-// copy when the call is over; the copying goroutine then lives until src
-// returns from its current Read.
 func cancelable(ctx context.Context, src io.Reader) (r io.Reader, release func()) {
 	pr, pw := io.Pipe()
 	stop := context.AfterFunc(ctx, func() { _ = pr.CloseWithError(ctx.Err()) })
@@ -892,10 +845,6 @@ const MetricsProtocol = 28
 // route. The control plane gives apps on older nodes no OTEL_* variables.
 const TraceAppsProtocol = 26
 
-// needStoreKind checks the node can act on the store of kind: any
-// analytics node for the analytics store, TraceStoreProtocol for the
-// trace store (an older node would take the call for the analytics
-// store's).
 func (c *Client) needStoreKind(ctx context.Context, kind node.StoreKind, min int, what string) error {
 	if kind == node.StoreTraces {
 		return c.needProtocol(ctx, TraceStoreProtocol, what+" (the trace store)")
@@ -907,7 +856,6 @@ func (c *Client) needStoreKind(ctx context.Context, kind node.StoreKind, min int
 // replays: they have a replay spool (ADR 0037, A3).
 const ReplayProtocol = 12
 
-// spoolProtocol is the protocol a spool needs.
 func spoolProtocol(spool node.Spool) (int, string) {
 	switch spool {
 	case node.SpoolReplay:
@@ -920,8 +868,6 @@ func spoolProtocol(spool node.Spool) (int, string) {
 	return AnalyticsProtocol, "collect analytics"
 }
 
-// analyticsStoreTimeout bounds EnsureAnalyticsStore, which may pull the
-// store's base image, and sending the binary (~70 MB).
 const analyticsStoreTimeout = 10 * time.Minute
 
 // SetAnalytics implements node.Analytics.
@@ -984,8 +930,6 @@ func (c *Client) EnsureAnalyticsStore(ctx context.Context, spec node.AnalyticsSt
 	return err
 }
 
-// putAnalyticsBinary sends the store's binary at path to the node, which
-// checks it against sum.
 func (c *Client) putAnalyticsBinary(ctx context.Context, path, sum string) error {
 	f, err := os.Open(path)
 	if err != nil {
