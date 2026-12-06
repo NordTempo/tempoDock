@@ -61,11 +61,10 @@ type errStopped struct{}
 func (errStopped) Error() string { return "stopped on conflicts" }
 
 func syncMain(root string) error {
-	state, err := git(root, "rev-parse", "--git-path", "dock-sync-main")
+	state, err := gitPath(root, "dock-sync-main")
 	if err != nil {
 		return err
 	}
-	state = filepath.Join(root, state)
 	if !rebasing(root) {
 		if out, _ := git(root, "status", "--porcelain", "--untracked-files=no"); out != "" {
 			return fmt.Errorf("uncommitted changes: commit them first")
@@ -206,7 +205,7 @@ func takeMain(root, f string) error {
 // rebasing reports whether a rebase is in progress.
 func rebasing(root string) bool {
 	for _, d := range []string{"rebase-merge", "rebase-apply"} {
-		if p, err := git(root, "rev-parse", "--git-path", d); err == nil && exists(filepath.Join(root, p)) {
+		if p, err := gitPath(root, d); err == nil && exists(p) {
 			return true
 		}
 	}
@@ -234,6 +233,16 @@ func printMainCommits(root, before string) error {
 	fmt.Println("sync-main: done; main's new commits that touch this branch's files:")
 	fmt.Println(out)
 	return nil
+}
+
+// gitPath returns the path of name in the git directory: relative to the
+// root in a plain checkout, absolute in a worktree.
+func gitPath(root, name string) (string, error) {
+	p, err := git(root, "rev-parse", "--git-path", name)
+	if err != nil || filepath.IsAbs(p) {
+		return p, err
+	}
+	return filepath.Join(root, p), nil
 }
 
 // gitCombined runs git in dir and returns its stdout and stderr together.
