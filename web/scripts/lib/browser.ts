@@ -388,6 +388,9 @@ export class Page {
     const until = Date.now() + 15_000;
     // No clearing here: a #section stays on the same document, whose
     // requests still run; a new document clears them (frameNavigated).
+    // Set by frameNavigated from here on (in whatever order it comes
+    // relative to navigate's reply); the reply only fills it in if empty.
+    this.#document = "";
     const navigating = this.cdp.send<{
       loaderId?: string;
       errorText?: string;
@@ -407,7 +410,7 @@ export class Page {
     // The load of the document now showing: its own, or the one a reload
     // put in its place; a late one of the last route's doesn't count.
     if (nav.loaderId) {
-      this.#document = nav.loaderId;
+      if (!this.#document) this.#document = nav.loaderId;
       const done = () => this.#loaded.has(this.#document);
       while (!done() && Date.now() < until) await sleep(50);
       if (!done()) {
