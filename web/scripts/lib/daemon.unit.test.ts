@@ -2,8 +2,11 @@
 // alive, answers and runs this worktree's current dock. Run by
 // `pnpm check:unit`.
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { decide, type Instance, repo } from "./daemon.ts";
+import { decide, type Instance, readInstance, repo } from "./daemon.ts";
 
 const instance: Instance = {
   repo,
@@ -41,4 +44,15 @@ test("devd replaces a dead, silent, outdated or foreign instance", () => {
     why({ instance: { ...instance, repo: "/elsewhere" } }),
     "it belongs to another checkout",
   );
+});
+
+test("no record reads as none, a broken one refuses to", () => {
+  const dir = mkdtempSync(join(tmpdir(), "devd-test-"));
+  try {
+    assert.equal(readInstance(dir), undefined);
+    writeFileSync(join(dir, "state.json"), '{"api": ');
+    assert.throws(() => readInstance(dir), /state.json is unreadable/);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });

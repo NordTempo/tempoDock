@@ -121,12 +121,37 @@ export function devdDir() {
 const stateFile = (dir: string) => join(dir, "state.json");
 export const envFile = (dir: string) => join(dir, "env");
 
+/**
+ * The recorded instance, or undefined when none is. An unreadable record
+ * throws rather than read as none: up would wipe the dir and down skip
+ * the stop while the old processes run on.
+ */
 export function readInstance(dir: string): Instance | undefined {
+  const file = stateFile(dir);
+  let text: string;
   try {
-    return JSON.parse(readFileSync(stateFile(dir), "utf8")) as Instance;
-  } catch {
-    return undefined;
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw unreadable(file, dir, e);
   }
+  try {
+    return JSON.parse(text) as Instance;
+  } catch (e) {
+    throw unreadable(file, dir, e);
+  }
+}
+
+const unreadable = (file: string, dir: string, e: unknown) =>
+  new Error(
+    `${file} is unreadable (${e instanceof Error ? e.message : e}): stop its dock and vite (ps -ef | grep ${dir}), then rm -rf ${dir}`,
+  );
+
+/** Writes path whole or not at all, so a reader never sees half a record. */
+function writeWhole(path: string, text: string) {
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, text, { mode: 0o600 });
+  renameSync(tmp, path);
 }
 
 /**
@@ -160,9 +185,9 @@ function owns(p: Proc) {
   }
 }
 
-async function answers(url: string) {
+async function answers(url: string, ms = 3000) {
   try {
-    return (await fetch(url, { signal: AbortSignal.timeout(3000) })).ok;
+    return (await fetch(url, { signal: AbortSignal.timeout(ms) })).ok;
   } catch {
     return false;
   }
@@ -354,14 +379,15 @@ async function waitFor(
   child: ChildProcess,
   log: string,
 ) {
-  for (let i = 0; i < seconds * 5; i++) {
+  const deadline = Date.now() + seconds * 1000;
+  for (let left = seconds * 1000; left > 0; left = deadline - Date.now()) {
     if (child.exitCode !== null) {
       throw new Error(
         `${url}: exited with ${child.exitCode}\n${readOr(log, "").slice(-3000)}`,
       );
     }
-    if (await answers(url)) return;
-    await sleep(200);
+    if (await answers(url, Math.min(3000, left))) return;
+    await sleep(Math.min(200, Math.max(0, deadline - Date.now())));
   }
   throw new Error(`${url} didn't answer in ${seconds}s (log: ${log})`);
 }
@@ -376,18 +402,35 @@ export function envLines(i: Instance) {
   ];
 }
 
-/** A free TCP port on loopback. */
-export function freePort(): Promise<number> {
-  return new Promise((ok, no) => {
-    const srv = createServer();
-    srv.on("error", no);
-    srv.listen(0, "127.0.0.1", () => {
-      const addr = srv.address();
-      srv.close(() =>
-        typeof addr === "object" && addr ? ok(addr.port) : no(addr),
-      );
-    });
-  });
+/**
+ * n distinct free TCP ports on loopback: every listener stays open until
+ * all are chosen, so the OS can't hand out one port twice.
+ */
+export async function freePorts(n: number): Promise<number[]> {
+  const servers = Array.from({ length: n }, () => createServer());
+  try {
+    return await Promise.all(
+      servers.map(
+        (srv) =>
+          new Promise<number>((ok, no) => {
+            srv.on("error", no);
+            srv.listen(0, "127.0.0.1", () => {
+              const addr = srv.address();
+              typeof addr === "object" && addr ? ok(addr.port) : no(addr);
+            });
+          }),
+      ),
+    );
+  } finally {
+    await Promise.all(
+      servers.map(
+        (srv) =>
+          new Promise((done) =>
+            srv.listening ? srv.close(done) : done(undefined),
+          ),
+      ),
+    );
+  }
 }
 
 /** The env every process of an instance gets: no DOCK_* of the caller's, and HOME inside dir. */
@@ -428,10 +471,25 @@ export async function boot(o: BootOptions): Promise<Instance> {
   const bin = join(dir, "bin");
   const { buildId } = build(bin, o.log);
 
-  const [api, internal, pub, traffic, tunnel, ingest, stats, status] =
-    await Promise.all(Array.from({ length: 8 }, freePort));
-  const [storeA, storeT, otlp, registry, gateway, hooks, http, https] =
-    await Promise.all(Array.from({ length: 8 }, freePort));
+  const [
+    api,
+    internal,
+    pub,
+    traffic,
+    tunnel,
+    ingest,
+    stats,
+    status,
+    storeA,
+    storeT,
+    otlp,
+    registry,
+    gateway,
+    hooks,
+    http,
+    https,
+    vitePort,
+  ] = await freePorts(17);
   const local = (p?: number) => `"127.0.0.1:${p}"`;
   // The analytics store must exist as a file for analytics to start; the
   // fake runtime runs its own store in its place.
@@ -536,7 +594,7 @@ source = "${dir}/releases"
       const vite = join(web, "node_modules/vite/bin/vite.js");
       if (!existsSync(vite))
         throw new Error("no Vite: run pnpm install in web/");
-      const port = await freePort();
+      const port = vitePort;
       const child = startProc(
         "vite",
         process.execPath,
@@ -582,12 +640,8 @@ source = "${dir}/releases"
       started: new Date().toISOString(),
     };
     if (o.persistent) {
-      writeFileSync(stateFile(dir), `${JSON.stringify(instance, null, 2)}\n`, {
-        mode: 0o600,
-      });
-      writeFileSync(envFile(dir), `${envLines(instance).join("\n")}\n`, {
-        mode: 0o600,
-      });
+      writeWhole(envFile(dir), `${envLines(instance).join("\n")}\n`);
+      writeWhole(stateFile(dir), `${JSON.stringify(instance, null, 2)}\n`);
       // Committed: devd down stops these from now on.
       const ids = new Set(procs.map((p) => p.pid));
       owned = owned.filter((c) => !ids.has(c.pid ?? -1));
