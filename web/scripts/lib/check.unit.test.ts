@@ -227,3 +227,18 @@ test("a11y flags unnamed controls and names that leave out what shows", () => {
     'a11y: link "Catalogs" shows "Logs": its name should contain what it shows',
   ]);
 });
+
+test("a listbox shows its options and the chosen one", () => {
+  const nodes = tree([
+    ["1", "RootWebArea", "", ["2"]],
+    ["2", "main", "", ["3"]],
+    ["3", "listbox", "Templates", ["3a", "3b"]],
+    ["3a", "option", "Postgres", [], { selected: true }],
+    ["3b", "option", "Redis", []],
+  ]);
+  assert.deepEqual(outline(nodes), [
+    "main",
+    "  listbox: Templates",
+    "    options: Postgres* | Redis",
+  ]);
+});

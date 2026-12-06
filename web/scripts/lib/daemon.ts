@@ -30,7 +30,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 export const repo = resolve(import.meta.dirname, "../../..");
@@ -103,6 +103,12 @@ export function decide(o: Observed): Decision {
 export function devdDir() {
   const id = createHash("sha256").update(repo).digest("hex").slice(0, 10);
   const dir = join(tmpdir(), `dock-devd-${id}`);
+  // Vite serves web/: a token and password in there would be served too.
+  if (`${resolve(dir)}${sep}`.startsWith(join(repo, "web") + sep)) {
+    throw new Error(
+      `${dir} is inside web/, which Vite serves: set TMPDIR elsewhere`,
+    );
+  }
   try {
     mkdirSync(dir, { mode: 0o700 });
   } catch (e) {
@@ -235,10 +241,15 @@ const buildId = (bin: string) =>
  */
 function owns(p: Proc) {
   try {
-    const cmd = execFileSync("ps", ["-p", String(p.pid), "-o", "command="], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    // -ww: a narrow COLUMNS mustn't cut the line before the marker.
+    const cmd = execFileSync(
+      "ps",
+      ["-ww", "-p", String(p.pid), "-o", "command="],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     return cmd.includes(p.marker);
   } catch (e) {
     if ((e as { status?: number | null }).status === 1) return false;
@@ -759,10 +770,14 @@ source = ${path(dir, "releases")}
       seeder.stderr?.on("data", (d) => {
         stderr += d;
       });
-      const code = await new Promise<number | null>((ok, no) => {
+      const seeded = new Promise<number | null>((ok, no) => {
         seeder.once("error", no);
         seeder.once("close", ok);
       });
+      // Vite failing meanwhile ends the wait (and boot) at once; the exit
+      // hook stops the seeder with the rest.
+      await Promise.race([seeded, viteUp]);
+      const code = await seeded;
       owned = owned.filter((c) => c !== seeder);
       if (code !== 0) throw new Error(`dock-demo -seed: ${stderr}`);
     }

@@ -314,6 +314,8 @@ export function outline(nodes: AxNode[], max = 60): string[] {
         role: r,
         text: `${r}: ${label || "(unnamed)"}${value ? ` = ${JSON.stringify(clip(value, 60))}` : ""}`,
       });
+      // A listbox's options are what it offers (and which is chosen).
+      if (r === "listbox") inner(depth + 1);
     } else if (tables.has(r)) {
       items.push({ depth, role: r, text: table(n, label) });
     } else if (prose.has(r) && holdsControl(n)) {
