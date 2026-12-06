@@ -125,8 +125,13 @@ func run(o options) int {
 		// no-binaries.sh still checks the branch and the uncommitted files,
 		// when there is a base to compare with (a shallow CI clone has
 		// none; CI runs it on its own).
-		if base, _, err := resolveBase(root, o.base); err == nil {
+		base, _, err := resolveBase(root, o.base)
+		switch {
+		case err == nil:
 			p.base = base
+		case o.base != "":
+			fmt.Println("FAIL:", err)
+			return 1
 		}
 	} else {
 		p = changePlan(ch, g)
