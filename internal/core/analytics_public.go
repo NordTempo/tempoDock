@@ -29,17 +29,11 @@ import (
 // from the sites when it starts and whenever a site's settings change:
 // one map, as many entries as public hostnames.
 
-// publicIndex maps public dashboard hostnames to their sites. gen counts
-// changes to sites' settings, which may change what a dashboard shows.
 type publicIndex struct {
 	hosts atomic.Pointer[map[string]int64]
 	gen   atomic.Int64
 }
 
-// publicSlug is a site's name as a hostname label: "shop.example.com" is
-// "shop-example-com", and a name with no letters or digits is "site". A
-// site holds its address's label (sites.public_slug), unique across every
-// org, so its address is its own: see newPublicSlug.
 func publicSlug(name string) string {
 	var b strings.Builder
 	dash := false
@@ -78,9 +72,6 @@ func newPublicSlug(ctx context.Context, q *store.Queries, name string) (string, 
 	return "", conflict("no free dashboard address after %d tries; try again", hostKeyTries)
 }
 
-// freePublicSlug is slug, or slug-2, slug-3..., whichever no live site
-// but siteID holds in any org: a site given the address it had before
-// addresses were stored (assignPublicSlugs) never takes another's.
 func freePublicSlug(ctx context.Context, q *store.Queries, siteID int64, slug string) (string, error) {
 	for i := 1; ; i++ {
 		candidate := slug
@@ -96,10 +87,6 @@ func freePublicSlug(ctx context.Context, q *store.Queries, siteID int64, slug st
 	}
 }
 
-// assignPublicSlugs gives the live sites from before public addresses
-// were stored (migration 0037) theirs, oldest first, so of two that
-// share one the oldest keeps it. Run when analytics starts; one query
-// once every site has its address.
 func (c *Core) assignPublicSlugs(ctx context.Context) error {
 	sites, err := c.store.ListSitesWithoutPublicSlug(ctx)
 	if err != nil || len(sites) == 0 {
@@ -119,8 +106,6 @@ func (c *Core) assignPublicSlugs(ctx context.Context) error {
 	})
 }
 
-// publicBase is the base domain public dashboards are under: the
-// control plane's server's, "" for none.
 func (c *Core) publicBase(ctx context.Context) (string, error) {
 	srv, err := c.store.GetLocalServer(ctx)
 	if err != nil {
@@ -129,9 +114,6 @@ func (c *Core) publicBase(ctx context.Context) (string, error) {
 	return c.ingressOf(srv).baseDomain, nil
 }
 
-// publicHosts are a site's public dashboard hostnames under its address
-// (sites.public_slug), its settings and the base domain: none while it
-// isn't public.
 func (c *Core) publicHosts(base string, slug *string, set apitypes.SiteSettings) []string {
 	if set.Public == nil || !*set.Public || c.cfg.Analytics.StatsListen == "" {
 		return nil
@@ -146,7 +128,6 @@ func (c *Core) publicHosts(base string, slug *string, set apitypes.SiteSettings)
 	return out
 }
 
-// publicSite is the site a public dashboard hostname shows, 0 for none.
 func (c *Core) publicSite(host string) int64 {
 	m := c.analytics.public.hosts.Load()
 	if m == nil {
@@ -162,8 +143,6 @@ func (c *Core) PublicDashboard(host string) (gen int64, ok bool) {
 	return c.analytics.public.gen.Load(), c.publicSite(host) != 0
 }
 
-// publicSitesChanged rebuilds the public hostnames from the sites and,
-// when they changed, routes them on the control plane's server.
 func (c *Core) publicSitesChanged(ctx context.Context) {
 	c.analytics.public.gen.Add(1)
 	hosts, err := c.loadPublicHosts(ctx)
@@ -180,10 +159,6 @@ func (c *Core) publicSitesChanged(ctx context.Context) {
 	}
 }
 
-// loadPublicHosts reads every live site's public hostnames. Addresses
-// and public domains are each one site's (unique indexes); a public
-// domain that became a stats-<site> address when the base domain changed
-// stays the older site's.
 func (c *Core) loadPublicHosts(ctx context.Context) (map[string]int64, error) {
 	hosts := map[string]int64{}
 	if c.cfg.Analytics.StatsListen == "" {
@@ -212,12 +187,6 @@ func (c *Core) loadPublicHosts(ctx context.Context) (map[string]int64, error) {
 	return hosts, nil
 }
 
-// checkPublicDomain normalizes a site's public domain ("" for none) and
-// refuses one that something else has: an app's domain, Dock's address or
-// webhook hostname, a public dashboard's address (stats-<site>.<base
-// domain>), or another site's public domain, shown or not, in any org.
-// q is the transaction the domain is saved in, so no other site takes it
-// meanwhile.
 func (c *Core) checkPublicDomain(ctx context.Context, q *store.Queries, siteID int64, host string) (string, error) {
 	if host == "" {
 		return "", nil
@@ -260,12 +229,8 @@ func (c *Core) checkPublicDomain(ctx context.Context, q *store.Queries, siteID i
 // PublicRanges are the ranges a public dashboard offers.
 var PublicRanges = []string{"7d", "30d", "12m"}
 
-// publicDimensions are the breakdowns a public dashboard shows (pages,
-// sources, countries): what visitors see of a site anyway, nothing about
-// how Dock runs it.
 var publicDimensions = []analytics.Dimension{analytics.DimPage, analytics.DimReferrer, analytics.DimCountry}
 
-// publicRows is how many values each public breakdown shows.
 const publicRows = 8
 
 // PublicStats is the public dashboard of the site a hostname shows, for

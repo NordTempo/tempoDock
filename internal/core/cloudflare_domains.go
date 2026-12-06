@@ -21,8 +21,6 @@ import (
 // route. Dock never points DNS at an IP. The rows of cloudflare_records
 // are worked on by the Cloudflare worker (cloudflare_queue.go).
 
-// cfNameCheckTimeout bounds checking a name in Cloudflare when a domain
-// is added from it.
 const cfNameCheckTimeout = 15 * time.Second
 
 // ListCloudflareZones returns the zones the actor's org may add domains
@@ -37,9 +35,6 @@ func (c *Core) ListCloudflareZones(_ context.Context, a Actor) ([]apitypes.Cloud
 	return c.usableZones(a.OrgID), nil
 }
 
-// usableZones are the zones org's domains may use (cfZone.usableBy), by
-// name. A zone on several connections is listed once, with the one its
-// domains use (pickZone).
 func (c *Core) usableZones(org int64) []apitypes.CloudflareZone {
 	c.cf.mu.Lock()
 	defer c.cf.mu.Unlock()
@@ -56,18 +51,10 @@ func (c *Core) usableZones(org int64) []apitypes.CloudflareZone {
 	return out
 }
 
-// atOrUnderBase reports whether host is a server's base domain or under
-// it: the platform's names, which may use any platform zone.
 func atOrUnderBase(host, base string) bool {
 	return base != "" && (host == base || strings.HasSuffix(host, "."+base))
 }
 
-// prepareCloudflareDomain checks that host can be added from Cloudflare
-// to a service of org's on srv, and gets srv's tunnel ready for it
-// (adopting the one it runs, or creating one): host is in a zone org may
-// use (zoneFor; under srv's base domain, the platform's), srv can take a
-// tunnel (tunnel mode, or a direct server with a tunnel listener), and
-// no record Dock didn't make is in the way. It returns the zone.
 func (c *Core) prepareCloudflareDomain(ctx context.Context, a Actor, srv store.Server, org int64, host string) (store.CloudflareZone, error) {
 	if atOrUnderBase(host, c.ingressOf(srv).baseDomain) {
 		org = 0
@@ -108,16 +95,13 @@ func (c *Core) prepareCloudflareDomain(ctx context.Context, a Actor, srv store.S
 	if err != nil {
 		return z, cfCheckErr(err, "look up "+host+" in Cloudflare")
 	}
-	// The tunnel Dock runs, or the one it is about to adopt.
+
 	if inWay := c.recordsInWay(existing, c.ingressOf(srv).tunnel); len(inWay) > 0 {
 		return z, errf(apitypes.CodeHostnameTaken, "%s already has %s in Cloudflare that Dock didn't make; pick another name, or remove it in Cloudflare", host, describeRecords(inWay))
 	}
 	return z, c.serverTunnelFor(ctx, a, srv, conn)
 }
 
-// recordsInWay are the A, AAAA and CNAME records Dock didn't make,
-// unless the only one is a proxied CNAME to target (the tunnel; "" when
-// not known yet), which Dock uses as it is.
 func (c *Core) recordsInWay(existing []cloudflare.Record, target string) []cloudflare.Record {
 	var inWay []cloudflare.Record
 	for _, e := range existing {
@@ -131,12 +115,10 @@ func (c *Core) recordsInWay(existing []cloudflare.Record, target string) []cloud
 	return inWay
 }
 
-// pointsAt reports whether r is a proxied CNAME to target.
 func pointsAt(r cloudflare.Record, target string) bool {
 	return r.Type == "CNAME" && r.Proxied && strings.EqualFold(strings.TrimSuffix(r.Content, "."), target)
 }
 
-// describeRecords names records for a message: "an A record to 1.2.3.4".
 func describeRecords(rs []cloudflare.Record) string {
 	parts := make([]string, len(rs))
 	for i, r := range rs {
@@ -149,9 +131,8 @@ func describeRecords(rs []cloudflare.Record) string {
 	return strings.Join(parts, " and ")
 }
 
-// cloudflareRecords works through the due records, in batches.
 func (c *Core) cloudflareRecords(ctx context.Context, conns map[int64]*cfConn) error {
-	ready := map[int64][]string{} // server: hostnames whose record became ready
+	ready := map[int64][]string{}
 	defer c.routeReadyRecords(ctx, ready)
 	for range cfMaxBatches {
 		due, err := c.store.ListDueCloudflareRecords(ctx, store.ListDueCloudflareRecordsParams{Now: ptr(now()), Max: cfBatch})
@@ -167,8 +148,7 @@ func (c *Core) cloudflareRecords(ctx context.Context, conns map[int64]*cfConn) e
 				continue
 			}
 			if !c.holdsZone(r.ConnectionID, r.ZoneID) {
-				// Retried after its connection lost the zone: never worked
-				// on with a connection that doesn't hold it.
+
 				if err := c.store.FailCloudflareRecord(ctx, store.FailCloudflareRecordParams{
 					Reason: strandedReason(cc.row.Name, r.Hostname), UpdatedAt: now(), ID: r.ID,
 				}); err != nil {
@@ -192,8 +172,6 @@ func (c *Core) cloudflareRecords(ctx context.Context, conns map[int64]*cfConn) e
 	return nil
 }
 
-// recordStep makes Cloudflare match one row and saves the result. Only a
-// failure to save (or a rate limit) is returned.
 func (c *Core) recordStep(ctx context.Context, cc *cfConn, r store.CloudflareRecord) (became bool, err error) {
 	cctx, cancel := context.WithTimeout(ctx, cfCallTimeout)
 	defer cancel()
@@ -216,25 +194,18 @@ func (c *Core) recordStep(ctx context.Context, cc *cfConn, r store.CloudflareRec
 		Reason: res.Reason, Attempts: 0, UpdatedAt: now(), ID: r.ID, Gen: r.Gen,
 	})
 	if err != nil || saved == 0 {
-		return false, err // saved == 0: asked for again meanwhile; the next step redoes it
+		return false, err
 	}
 	became = recordReady(res.Status) && !recordReady(r.Status)
 	if became {
-		c.routeReady(r.Hostname) // its domain's check can pass now
+		c.routeReady(r.Hostname)
 	}
 	c.publishRecord(ctx, r.Hostname)
 	return became, nil
 }
 
-// recordReady reports whether a record with status sends its hostname
-// to the tunnel: Dock's CNAME is in place, or someone else's points there.
 func recordReady(status string) bool { return status == "ok" || status == "external" }
 
-// routeReadyRecords applies the routes of the direct servers that have a
-// hostname under their base domain among ready (by server ID), whose
-// record became ready: tunnelOnlyHosts serves it to the tunnel only now.
-// Once per server and worker pass, so switching a server with many
-// generated hostnames reloads its Caddy once per pass, not per record.
 func (c *Core) routeReadyRecords(ctx context.Context, ready map[int64][]string) {
 	for id, hosts := range ready {
 		srv, err := c.store.GetServer(ctx, id)
@@ -251,7 +222,6 @@ func (c *Core) routeReadyRecords(ctx context.Context, ready map[int64][]string) 
 	}
 }
 
-// recordFailed saves what a failed record step means.
 func (c *Core) recordFailed(ctx context.Context, cc *cfConn, r store.CloudflareRecord, stepErr error) error {
 	zone := c.zoneName(r.ZoneID)
 	out, err := c.failed(ctx, cc, r.Attempts, stepErr, "Zone › DNS › Edit on "+zone+" and Account › Cloudflare Tunnel › Edit")
@@ -268,23 +238,13 @@ func (c *Core) recordFailed(ctx context.Context, cc *cfConn, r store.CloudflareR
 	return err
 }
 
-// waitingForTunnel is a routed domain's reason while its server's tunnel
-// isn't ready yet: a passing state, not a failure. syncServerRecords
-// routes the domain again once the tunnel is ready.
 const waitingForTunnel = "waiting for the server's tunnel"
 
-// routeResult is what routeDomain found or did.
 type routeResult struct {
 	RecordID, Content, RouteTunnel string
 	Status, Reason                 string
 }
 
-// routeDomain routes r.Hostname through its server's tunnel: a hostname
-// route on an adopted tunnel whose catch-all doesn't go to Caddy, then
-// the proxied CNAME. Records Dock made (by comment) are changed or
-// replaced; a CNAME someone else made that already points at the tunnel
-// is used as it is (external); any other A, AAAA or CNAME is in the way,
-// and Dock never touches it.
 func (c *Core) routeDomain(ctx context.Context, cc *cfConn, r store.CloudflareRecord) (routeResult, error) {
 	keep := routeResult{RecordID: r.RecordID, Content: r.Content, RouteTunnel: r.RouteTunnel}
 	fail := func(reason string) (routeResult, error) {
@@ -371,9 +331,6 @@ func (c *Core) routeDomain(ctx context.Context, cc *cfConn, r store.CloudflareRe
 	return res, nil
 }
 
-// unrouteDomain deletes what Dock made for r.Hostname: every record of
-// that name with Dock's comment (records someone else made, or took over
-// by changing the comment, stay) and the hostname route it added.
 func (c *Core) unrouteDomain(ctx context.Context, cc *cfConn, r store.CloudflareRecord) error {
 	existing, err := cc.client.RecordsNamed(ctx, r.ZoneID, r.Hostname)
 	if err != nil {
@@ -391,7 +348,7 @@ func (c *Core) unrouteDomain(ctx context.Context, cc *cfConn, r store.Cloudflare
 	}
 	cfg, err := cc.client.TunnelConfig(ctx, cc.row.AccountID, r.RouteTunnel)
 	if e, ok := cloudflare.AsError(err); ok && e.NotFound() {
-		return nil // the tunnel is gone
+		return nil
 	}
 	if err != nil {
 		return err
@@ -403,17 +360,10 @@ func (c *Core) unrouteDomain(ctx context.Context, cc *cfConn, r store.Cloudflare
 	return cc.client.SetTunnelConfig(ctx, cc.row.AccountID, r.RouteTunnel, cloudflare.TunnelConfig{Ingress: rules})
 }
 
-// routeTaken is a tunnel that already routes a hostname elsewhere.
 type routeTaken string
 
 func (e routeTaken) Error() string { return string(e) }
 
-// addRoute makes sure an adopted tunnel sends host to service (the
-// server's Caddy): the first rule that matches host decides. When that is
-// the catch-all, or a wildcard, going elsewhere, a rule for host goes
-// first, and added is true; a wildcard host's rule goes after the exact
-// hostnames instead, which cloudflared must try before it. A rule for
-// host itself going elsewhere is someone's route: routeTaken.
 func (c *Core) addRoute(ctx context.Context, cc *cfConn, tunnelID, host, service string) (added bool, err error) {
 	cfg, err := cc.client.TunnelConfig(ctx, cc.row.AccountID, tunnelID)
 	if err != nil {
@@ -429,7 +379,7 @@ func (c *Core) addRoute(ctx context.Context, cc *cfConn, tunnelID, host, service
 	}
 	at := 0
 	if strings.HasPrefix(host, "*.") {
-		// After the last exact rule, wherever other wildcards are.
+
 		for i, r := range cfg.Ingress {
 			if r.Hostname != "" && !strings.HasPrefix(r.Hostname, "*.") {
 				at = i + 1
@@ -438,13 +388,11 @@ func (c *Core) addRoute(ctx context.Context, cc *cfConn, tunnelID, host, service
 	}
 	rules := slices.Insert(slices.Clone(cfg.Ingress), at, cloudflare.IngressRule{Hostname: host, Service: service})
 	if len(cfg.Ingress) == 0 {
-		rules = append(rules, cloudflare.IngressRule{Service: "http_status:404"}) // a catch-all is required
+		rules = append(rules, cloudflare.IngressRule{Service: "http_status:404"})
 	}
 	return true, cc.client.SetTunnelConfig(ctx, cc.row.AccountID, tunnelID, cloudflare.TunnelConfig{Ingress: rules})
 }
 
-// matchesHost reports whether a tunnel rule's hostname (empty for the
-// catch-all, or *.zone) covers host.
 func matchesHost(rule, host string) bool {
 	switch {
 	case rule == "" || strings.EqualFold(rule, host):
@@ -456,10 +404,6 @@ func matchesHost(rule, host string) bool {
 	return false
 }
 
-// syncServerRecords looks at a server's domains again after its tunnel
-// may have changed (it got one, or reconnected): those that failed, or
-// whose CNAME points elsewhere, are worked on again. Nothing is asked of
-// Cloudflare for domains that still point at the right tunnel.
 func (c *Core) syncServerRecords(ctx context.Context, srv store.Server) {
 	rows, err := c.store.ListServerCloudflareRecords(ctx, &srv.ID)
 	if err != nil {
@@ -489,15 +433,12 @@ func (c *Core) syncServerRecords(ctx context.Context, srv store.Server) {
 	}
 }
 
-// publishRecords sends the domains of hostnames, whose routes changed, to
-// clients.
 func (c *Core) publishRecords(ctx context.Context, hostnames []string) {
 	for _, h := range hostnames {
 		c.publishRecord(ctx, h)
 	}
 }
 
-// publishRecord sends a domain whose route changed to clients.
 func (c *Core) publishRecord(ctx context.Context, hostname string) {
 	d, err := c.store.GetDomainByHostname(ctx, hostname)
 	if err != nil {
@@ -518,7 +459,6 @@ func (c *Core) publishRecord(ctx context.Context, hostname string) {
 	}
 }
 
-// cfRecordsCap caps the console's list of domains through tunnels.
 const cfRecordsCap = 500
 
 // ListCloudflareRecords returns the domains Dock routes through tunnels,
@@ -542,7 +482,6 @@ func (c *Core) ListCloudflareRecords(ctx context.Context, a Actor) ([]apitypes.C
 	return out, nil
 }
 
-// recordStatus is a row's status as the API shows it.
 func recordStatus(r store.CloudflareRecord) apitypes.DNSRecordStatus {
 	switch {
 	case r.Want == cfAbsent:
@@ -553,9 +492,6 @@ func recordStatus(r store.CloudflareRecord) apitypes.DNSRecordStatus {
 	return apitypes.DNSRecordStatus(r.Status)
 }
 
-// withRoute shows how Dock routes a domain through its server's tunnel:
-// its route's state, and the record it has (the CNAME to the tunnel)
-// instead of records to the server's IP. r nil leaves dom as it is.
 func (c *Core) withRoute(dom *apitypes.Domain, r *store.CloudflareRecord) {
 	dom.DNS = c.domainDNS(r)
 	if dom.DNS == nil {
@@ -567,8 +503,6 @@ func (c *Core) withRoute(dom *apitypes.Domain, r *store.CloudflareRecord) {
 	}
 }
 
-// domainDNS is a domain's route through its tunnel for the API; nil for
-// a domain Dock doesn't route.
 func (c *Core) domainDNS(r *store.CloudflareRecord) *apitypes.DomainDNS {
 	if r == nil || r.Want == cfAbsent {
 		return nil

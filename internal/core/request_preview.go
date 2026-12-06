@@ -15,20 +15,17 @@ import (
 // key's current value against the requested one, not only the raw call;
 // without the values, when they may not reveal them there.
 
-// requestVariables reads the variable changes in a request's stored
-// args, for the two calls that set variables: the API's set-variables
-// operation and MCP's set_variables tool. ok is false for any other call.
 func requestVariables(via, op string, args json.RawMessage) (req apitypes.SetVariablesRequest, ok bool) {
 	switch {
 	case via == "api" && op == "set-variables":
-		// The Huma input: path parameters, then the body.
+
 		var in struct{ Body apitypes.SetVariablesRequest }
 		if json.Unmarshal(args, &in) != nil {
 			return req, false
 		}
 		return in.Body, true
 	case via == "mcp" && op == "set_variables":
-		// The tool's input; json matches its lower-case keys.
+
 		if json.Unmarshal(args, &req) != nil {
 			return req, false
 		}
@@ -37,12 +34,6 @@ func requestVariables(via, op string, args json.RawMessage) (req apitypes.SetVar
 	return req, false
 }
 
-// requestPreview diffs a variables request's args against the request's
-// environment as it is now (staged values over live ones). With reveal
-// the changes carry the values; without, only each key and what happens
-// to it, as a staged-changes diff does. Keys it wouldn't change are left
-// out. Other calls, and a preview that can't be built, get nil; the raw
-// args still show. Two queries.
 func (c *Core) requestPreview(ctx context.Context, r store.AccessRequest, args json.RawMessage, reveal bool) []apitypes.VariableChange {
 	req, ok := requestVariables(r.Via, r.Operation, args)
 	if !ok || len(req.Set)+len(req.Unset) == 0 {
@@ -61,13 +52,8 @@ func (c *Core) requestPreview(ctx context.Context, r store.AccessRequest, args j
 	return changes
 }
 
-// hiddenValue stands in for a value its reader may not reveal.
 const hiddenValue = "(hidden: you can't reveal values here)"
 
-// withoutVariableValues is a variables request's stored args with the
-// values it sets replaced by hiddenValue: the keys still show what is
-// asked. Args of other calls, and any it can't read, come back as they
-// are.
 func withoutVariableValues(via, op string, args json.RawMessage) json.RawMessage {
 	if _, ok := requestVariables(via, op, args); !ok {
 		return args
@@ -76,7 +62,7 @@ func withoutVariableValues(via, op string, args json.RawMessage) json.RawMessage
 	if json.Unmarshal(args, &whole) != nil {
 		return args
 	}
-	// The API's args hold the request under Body; MCP's are the request.
+
 	body, inBody := whole, via == "api"
 	if inBody {
 		body = map[string]json.RawMessage{}
@@ -107,8 +93,6 @@ func withoutVariableValues(via, op string, args json.RawMessage) json.RawMessage
 	return out
 }
 
-// variablesPreview builds the diff of req against environment envID's
-// current values, sorted by key.
 func (c *Core) variablesPreview(ctx context.Context, envID int64, req apitypes.SetVariablesRequest) ([]apitypes.VariableChange, error) {
 	var serviceID *int64
 	scope := apitypes.ScopeEnvironment
@@ -119,7 +103,7 @@ func (c *Core) variablesPreview(ctx context.Context, envID int64, req apitypes.S
 		}
 		i := slices.IndexFunc(svcs, func(s store.Service) bool { return s.Name == req.Service })
 		if i < 0 {
-			return nil, nil // gone since: approving will fail, the raw args show why
+			return nil, nil
 		}
 		serviceID, scope = &svcs[i].ID, apitypes.ScopeService
 	}
@@ -162,8 +146,6 @@ func (c *Core) variablesPreview(ctx context.Context, envID int64, req apitypes.S
 	return out, nil
 }
 
-// currentValue is a variable's value as the environment has it now: the
-// staged value when one is staged (nil when an unset is), else the live one.
 func (c *Core) currentValue(v store.Variable) (*string, error) {
 	aad := variableAAD(v.EnvironmentID, v.ServiceID, v.Key)
 	switch v.Pending {

@@ -19,21 +19,15 @@ import (
 // variables, logs, data, code. For that an operator joins the org for a
 // while (JoinOrgAsOperator), which its admins see in their log.
 
-// operatorIn is an operator acting on org for one of the console's org
-// actions: an unlimited admin there. Only the functions in this file make
-// one and hand it to the org's own operations (renaming, members), so it
-// never reaches the org's content.
 func (a Actor) operatorIn(o store.Org) Actor {
 	a.OrgID, a.OrgSlug, a.orgs, a.Scope = o.ID, o.Slug, 1, apitypes.ScopeAdmin
 	a.ProjectID, a.EnvironmentID, a.ProjectName, a.EnvironmentName = 0, 0, "", ""
 	a.suspended = false
-	// What they hold in their own org (their grants there, their agent
-	// setting) says nothing here: the admin scope decides.
+
 	a.grants, a.hasGrants, a.watchGrants, a.agent = nil, false, false, nil
 	return a
 }
 
-// operatorOrg checks a is an operator and loads the org named by slug.
 func (c *Core) operatorOrg(ctx context.Context, a Actor, slug, action string) (store.Org, error) {
 	if err := a.requirePlatform(viewing(action, OrgsAdminister), action); err != nil {
 		return store.Org{}, err
@@ -45,8 +39,6 @@ func (c *Core) operatorOrg(ctx context.Context, a Actor, slug, action string) (s
 	return o, err
 }
 
-// auditBoth records an operator's action on an org twice: in the org's
-// log, where its admins see it, and in the platform's.
 func (c *Core) auditBoth(ctx context.Context, a Actor, o store.Org, action, summary string) {
 	c.audit(ctx, a.operatorIn(o), action, nil, nil, o.Slug, summary)
 	c.audit(ctx, a.platform(), action, nil, nil, o.Slug, summary+" (organization "+o.Slug+")")
@@ -106,7 +98,6 @@ func (c *Core) OperatorOrgs(ctx context.Context, a Actor, readDisks bool) ([]api
 	return out, nil
 }
 
-// orgUsage adds up each org's use (see OperatorOrgs).
 func (c *Core) orgUsage(ctx context.Context) (map[int64]apitypes.OrgUsage, error) {
 	svcs, err := c.store.ListServiceOrgs(ctx)
 	if err != nil {
@@ -183,9 +174,6 @@ func (c *Core) orgUsage(ctx context.Context) (map[int64]apitypes.OrgUsage, error
 	return use, nil
 }
 
-// refreshStaleDisks reads again, in the background, each online server's
-// disk that was never read or was read over diskFresh ago, at most once
-// per diskFresh per server.
 func (c *Core) refreshStaleDisks(ctx context.Context) {
 	servers, err := c.store.ListServers(ctx)
 	if err != nil {
@@ -270,7 +258,7 @@ func (c *Core) OperatorAddMember(ctx context.Context, a Actor, slug string, req 
 		return apitypes.User{}, conflict("%s is already a member of %s; change their role instead", u.Email, o.Slug)
 	}
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		// A lapsed operator membership may still be there until retention.
+
 		if err := q.DeleteOrgMember(ctx, store.DeleteOrgMemberParams{OrgID: o.ID, UserID: u.ID}); err != nil {
 			return err
 		}
@@ -312,7 +300,7 @@ func (c *Core) OperatorRemoveMember(ctx context.Context, a Actor, slug string, u
 		return err
 	}
 	op := a.operatorIn(o)
-	op.UserID = 0 // RemoveMember refuses to remove "yourself"; the operator leaves with LeaveOrg
+	op.UserID = 0
 	u, err := c.member(ctx, op, userID, "removing members")
 	if err != nil {
 		return err
@@ -412,15 +400,13 @@ func (c *Core) SuspendOrg(ctx context.Context, a Actor, slug string, suspend boo
 		if o, err = c.store.SuspendOrg(ctx, params); err != nil {
 			return apitypes.OperatorOrg{}, err
 		}
-		// Suspended, everyone there may only read: runs and tunnels are
-		// asked again, streams open again as their actors are now.
+
 		c.accessChanged(accessChange{orgID: o.ID, everyone: true})
 		c.auditBoth(ctx, a, o, action, summary)
 	}
 	return c.operatorOrgView(ctx, a, o.Slug)
 }
 
-// operatorOrgView is one org as OperatorOrgs lists it.
 func (c *Core) operatorOrgView(ctx context.Context, a Actor, slug string) (apitypes.OperatorOrg, error) {
 	all, err := c.OperatorOrgs(ctx, a, false)
 	if err != nil {
@@ -483,8 +469,7 @@ func (c *Core) OperatorDeleteOrg(ctx context.Context, a Actor, slug, confirm str
 	if confirm != o.Slug {
 		return invalid("type the organization's slug, %s, to confirm deleting it", o.Slug)
 	}
-	// Its status pages go first: removing one removes the DNS record Dock
-	// made for its hostname, and a deleted org's pages aren't served.
+
 	pages, err := c.store.ListStatusPages(ctx, o.ID)
 	if err != nil {
 		return err
@@ -534,13 +519,12 @@ func (c *Core) OperatorDeleteOrg(ctx context.Context, a Actor, slug, confirm str
 		return err
 	}
 	c.accessChanged(accessChange{orgID: o.ID, everyone: true})
-	c.ownCertsChanged(ctx) // its uploaded certificates' keys leave memory
-	c.kickUptime()         // its outside uptime checks went
+	c.ownCertsChanged(ctx)
+	c.kickUptime()
 	c.auditBoth(ctx, a, o, "org.delete", fmt.Sprintf("the platform's operator deleted the organization: its %d projects are archived and kept for their history", len(projects)))
 	return nil
 }
 
-// maxJoinHours bounds Join as operator.
 const maxJoinHours = 24
 
 // JoinOrgAsOperator makes the operator an admin of the org for hours (1
@@ -570,7 +554,7 @@ func (c *Core) JoinOrgAsOperator(ctx context.Context, a Actor, slug string, req 
 	until := now().Add(time.Duration(hours) * time.Hour).Truncate(time.Second)
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		if err := q.DeleteOrgMember(ctx, store.DeleteOrgMemberParams{OrgID: o.ID, UserID: a.UserID}); err != nil {
-			return err // a lapsed one, not removed yet
+			return err
 		}
 		if err := leaveOrgAccess(ctx, q, o.ID, a.UserID); err != nil {
 			return err
@@ -590,9 +574,6 @@ func (c *Core) JoinOrgAsOperator(ctx context.Context, a Actor, slug string, req 
 	return apitypes.OrgMembershipGrant{Org: o.Slug, Role: apitypes.ScopeAdmin, ExpiresAt: until.UTC()}, nil
 }
 
-// expireOperatorMembers removes operators' memberships that ended and
-// audits each in its org's log. The retention pass runs it; access ended
-// at expires_at already, as lookups ignore expired memberships.
 func (c *Core) expireOperatorMembers(ctx context.Context) {
 	rows, err := c.store.ListExpiredOrgMembers(ctx)
 	if err != nil || len(rows) == 0 {

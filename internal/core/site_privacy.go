@@ -15,11 +15,6 @@ const (
 	privacyNoCookies = "No cookies."
 )
 
-// sitePrivacy is what settings (all set, as in Site.Settings) mean for
-// consent: a line for the site and one for each thing it collects. Every
-// feature belongs in the site's privacy policy; only session replay needs
-// consent in every reading, and the consent mode says whether it (or
-// everything) waits for dock.consent(true).
 func sitePrivacy(set apitypes.SiteSettings) apitypes.SitePrivacy {
 	mode := *set.Consent
 	basics := apitypes.PrivacyNotNeeded

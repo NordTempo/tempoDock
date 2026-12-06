@@ -14,16 +14,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Reading traces: a service's list, and one trace, through the service
-// the caller reads it from. Reading needs read in the service's
-// environment, like logs. A trace may cross services: spans of services
-// outside the caller's token's project or environment, or in an
-// environment whose logs the caller may not read, are hidden, and
-// for a reader who can't reveal secret values, each span's name,
-// attributes and events are masked with its release's values, as logs
-// are (the ingest already masked sensitive attribute names). A span
-// whose release is gone, its values with it, has all its text masked.
-
 // TraceFilter picks a service's traces.
 type TraceFilter struct {
 	// Range ends now; empty is 24h.
@@ -42,7 +32,6 @@ type TraceFilter struct {
 	Limit int
 }
 
-// traceRanges are the ranges a list takes.
 var traceRanges = map[apitypes.TraceRange]time.Duration{
 	apitypes.TraceRange1h: time.Hour, apitypes.TraceRange24h: 24 * time.Hour, apitypes.TraceRange7d: 7 * 24 * time.Hour,
 }
@@ -156,8 +145,7 @@ func (c *Core) GetTrace(ctx context.Context, a Actor, ref ServiceRef, id string,
 	if err != nil {
 		return apitypes.Trace{}, traceStoreErr(err)
 	}
-	// A trace is reached through a service of it: one that doesn't have
-	// the service isn't this service's to show.
+
 	if !slices.ContainsFunc(res.Spans, func(sp analytics.Span) bool { return sp.Service == ss.svc.ID }) {
 		return apitypes.Trace{}, notFound("%s has no trace %s in the days Dock keeps traces", ss, id)
 	}
@@ -197,7 +185,7 @@ func (c *Core) GetTrace(ctx context.Context, a Actor, ref ServiceRef, id string,
 	out := apitypes.Trace{Trace: id, Start: time.UnixMicro(start), DurationMS: ms(end - start), Spans: make([]apitypes.TraceSpan, 0, len(res.Spans)), Truncated: res.Truncated}
 	decode := maxTraceDecode
 	for _, sp := range res.Spans {
-		// A caller that left isn't decoded and masked for.
+
 		if err := ctx.Err(); err != nil {
 			return apitypes.Trace{}, err
 		}
@@ -217,8 +205,7 @@ func (c *Core) GetTrace(ctx context.Context, a Actor, ref ServiceRef, id string,
 		n := names[sp.Service]
 		ts.Project, ts.Environment, ts.Service, ts.Release = n.Project, n.Environment, n.Name, rels[sp.Release].Number
 		ts.Name, ts.Method, ts.Route, ts.HTTPStatus = red.mask(sp.Name), sp.Method, red.mask(sp.Route), sp.HTTPStatus
-		// Past maxTraceDecode a span comes without its attributes and
-		// events, and the trace says it isn't whole.
+
 		if n := decodedSize(sp.Attrs) + decodedSize(sp.Events); n <= decode {
 			decode -= n
 			ts.Attrs = red.attrs(sp.Attrs)
@@ -231,28 +218,14 @@ func (c *Core) GetTrace(ctx context.Context, a Actor, ref ServiceRef, id string,
 	return out, nil
 }
 
-// maxTraceReads is how many traces are read at once: a trace is up to
-// 2,000 spans, about 33 MB as stored at the ingest's caps, so the daemon
-// holds at most a few.
 const maxTraceReads = 4
 
-// maxTraceDecode is how much one read decodes of a trace's attributes
-// and events, by what they take decoded (decodedSize). This, not the
-// span count, bounds what a read holds: a trace of the most text the
-// store returns (33 MB) fits whole, one of small nested values, which
-// take many times their JSON decoded, doesn't.
 const maxTraceDecode = 48 << 20
 
-// decodedSize estimates, from above, the memory raw JSON takes decoded
-// into maps, lists and strings: its bytes, about 96 a map or list and
-// 32 a value in one. It counts the JSON's punctuation, without decoding
-// or allocating; punctuation inside strings only makes it larger.
 func decodedSize(raw []byte) int {
 	return len(raw) + 96*(bytes.Count(raw, []byte{'{'})+bytes.Count(raw, []byte{'['})) + 32*bytes.Count(raw, []byte{','})
 }
 
-// traceReadSlot waits up to 10 s for one of maxTraceReads slots and
-// returns its release, or that Dock is busy.
 func (c *Core) traceReadSlot(ctx context.Context) (func(), error) {
 	c.traces.mu.Lock()
 	if c.traces.reads == nil {
@@ -272,7 +245,6 @@ func (c *Core) traceReadSlot(ctx context.Context) (func(), error) {
 	}
 }
 
-// traceReader is the trace store's client, or why traces can't be read.
 func (c *Core) traceReader() (*analytics.Client, error) {
 	cl, _ := c.tracesClient()
 	if cl == nil {
@@ -281,7 +253,6 @@ func (c *Core) traceReader() (*analytics.Client, error) {
 	return cl, nil
 }
 
-// traceStoreErr says what a trace store's error means for the caller.
 func traceStoreErr(err error) error {
 	if se, ok := errors.AsType[*analytics.StoreError](err); ok && se.Status == http.StatusBadRequest {
 		return invalid("%s", se.Message)
@@ -292,7 +263,6 @@ func traceStoreErr(err error) error {
 	return err
 }
 
-// releasesByID loads releases by ID, in one query.
 func (c *Core) releasesByID(ctx context.Context, ids []int64) (map[int64]store.Release, error) {
 	out := map[int64]store.Release{}
 	if len(ids) == 0 {
@@ -308,30 +278,19 @@ func (c *Core) releasesByID(ctx context.Context, ids []int64) (map[int64]store.R
 	return out, nil
 }
 
-// traceMask masks a release's secret values in what a trace shows; nil
-// masks nothing. Values are masked once decoded, so a secret with a quote
-// or a backslash, which JSON escapes, is masked too. What masking a
-// string costs depends on its length alone, not on how many values the
-// service has (redactor), so a read's masking is bounded by what it
-// decodes (maxTraceDecode).
 type traceMask struct {
 	r *redactor
-	// all masks every string whole: for a release whose values are gone.
+
 	all bool
 }
 
-// traceMaskSet is a read's masks by release (traceMasks).
 type traceMaskSet struct {
 	by map[int64]traceMask
-	// reveal and inEnv are traceMasks'.
+
 	reveal bool
 	inEnv  func(serviceID int64) bool
 }
 
-// of is the mask for a span of a service's release. A release that is
-// gone (deleted with its service or project, while the trace store
-// still keeps its spans) has no values left to mask with, so all its
-// span's text is masked for a reader who would get it masked.
 func (s traceMaskSet) of(serviceID, releaseID int64) traceMask {
 	if m, ok := s.by[releaseID]; ok {
 		return m
@@ -342,10 +301,6 @@ func (s traceMaskSet) of(serviceID, releaseID int64) traceMask {
 	return traceMask{all: true}
 }
 
-// traceMasks are the masks of the releases in rels for a, each opened
-// once a request: a release's values are decrypted once, not per span.
-// A reader who may reveal secret values in ss's environment gets none for
-// the services there (inEnv); another environment's stay masked.
 func (c *Core) traceMasks(a Actor, ss svcScope, rels map[int64]store.Release, inEnv func(serviceID int64) bool) (traceMaskSet, error) {
 	reveal := a.revealsIn(ss.envScope)
 	out := make(map[int64]traceMask, len(rels))
@@ -363,7 +318,6 @@ func (c *Core) traceMasks(a Actor, ss svcScope, rels map[int64]store.Release, in
 	return traceMaskSet{by: out, reveal: reveal, inEnv: inEnv}, nil
 }
 
-// mask masks s.
 func (m traceMask) mask(s string) string {
 	if m.all && s != "" {
 		return secretMask
@@ -372,7 +326,6 @@ func (m traceMask) mask(s string) string {
 	return out
 }
 
-// value masks the strings in a decoded JSON value, in place.
 func (m traceMask) value(v any) any {
 	if m.r == nil && !m.all {
 		return v
@@ -392,7 +345,6 @@ func (m traceMask) value(v any) any {
 	return v
 }
 
-// attrs decodes a span's attributes, masked.
 func (m traceMask) attrs(raw []byte) map[string]any {
 	if len(raw) == 0 {
 		return nil
@@ -405,7 +357,6 @@ func (m traceMask) attrs(raw []byte) map[string]any {
 	return out
 }
 
-// events decodes a span's events, masked.
 func (m traceMask) events(raw []byte) []apitypes.TraceEvent {
 	if len(raw) == 0 {
 		return nil
@@ -426,10 +377,8 @@ func (m traceMask) events(raw []byte) []apitypes.TraceEvent {
 	return out
 }
 
-// ms is microseconds as milliseconds.
 func ms(us int64) float64 { return float64(us) / 1000 }
 
-// uniq is ids without repeats or zeros.
 func uniq(ids []int64) []int64 {
 	out := slices.Clone(ids)
 	slices.Sort(out)
@@ -437,7 +386,6 @@ func uniq(ids []int64) []int64 {
 	return slices.DeleteFunc(out, func(id int64) bool { return id == 0 })
 }
 
-// spanKind, spanStatus and kept name a span's enums for the API.
 func spanKind(k analytics.SpanKind) string {
 	return [...]string{"unspecified", "internal", "server", "client", "producer", "consumer", "edge"}[min(int(k), 6)]
 }

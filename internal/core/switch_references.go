@@ -11,7 +11,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// errDryRun rolls back a dry run's transaction.
 var errDryRun = errors.New("dry run")
 
 // SwitchReferences rewrites every ${{from.KEY}} reference in the
@@ -43,8 +42,7 @@ func (c *Core) SwitchReferences(ctx context.Context, a Actor, ref ServiceRef, re
 	if err != nil {
 		return apitypes.SwitchReferencesResult{}, err
 	}
-	// Before the archived check: a failed restore's target is archived,
-	// and this says why.
+
 	if err := c.restoredTarget(ctx, to); err != nil {
 		return apitypes.SwitchReferencesResult{}, err
 	}

@@ -22,11 +22,6 @@ func (c *Core) DataInsights(ctx context.Context, a Actor, ref ServiceRef, req ap
 	return c.panel.Insights(ctx, panelActor(a), db, req)
 }
 
-// databasePressure reads a database service's connections against its
-// limit, for Dock itself (deploy diagnosis: "postgres was at 50 of 50
-// connections"). Counts only, no statement texts, so it needs no actor
-// and isn't audited. One query on the monitor's connection; a database
-// refusing logins because it is full returns Full.
 func (c *Core) databasePressure(ctx context.Context, ss svcScope) (apitypes.DataPressure, error) {
 	engine, by := detectDatabase(ss.svc)
 	if engine == "" {
@@ -37,25 +32,17 @@ func (c *Core) databasePressure(ctx context.Context, ss svcScope) (apitypes.Data
 	})
 }
 
-// queryStatsFlags make Postgres load pg_stat_statements and leave out
-// utility statements (BEGIN, SET, DDL), which are noise in a slow-query
-// list and carry passwords in clear (ALTER ROLE ... PASSWORD).
 const queryStatsFlags = "-c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track_utility=off"
 
-// loadsQueryStats reports whether a start command loads pg_stat_statements.
 func loadsQueryStats(cmd string) bool {
 	return strings.Contains(cmd, "pg_stat_statements")
 }
 
-// withQueryStats adds pg_stat_statements to a Postgres start command: to
-// its shared_preload_libraries when it has one, else as queryStatsFlags
-// after the docker-entrypoint.sh postgres it runs. Other commands aren't
-// guessed at.
 func withQueryStats(cmd string) (string, bool) {
 	if i := strings.Index(cmd, "shared_preload_libraries="); i >= 0 {
 		at := i + len("shared_preload_libraries=")
 		if at < len(cmd) && (cmd[at] == '\'' || cmd[at] == '"') {
-			at++ // inside a quoted list
+			at++
 		}
 		return cmd[:at] + "pg_stat_statements," + cmd[at:] + " -c pg_stat_statements.track_utility=off", true
 	}

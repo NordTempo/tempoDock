@@ -49,7 +49,6 @@ type Call struct {
 	Upload string
 }
 
-// replayers holds the layers' Replayers, set once as they start.
 type replayers struct {
 	mu sync.RWMutex
 	by map[string]Replayer
@@ -71,14 +70,10 @@ func (c *Core) replayer(via string) Replayer {
 	return c.replays.by[via]
 }
 
-// requestRunWait is how long approving waits for the run, so a quick one
-// answers with its result; a longer one carries on in the background.
 const requestRunWait = 5 * time.Second
 
-// defaultRequestTTL is how long a request waits when its org says nothing.
 const defaultRequestTTL = 24 * time.Hour
 
-// sealedRequestArgs binds a request's arguments to its row.
 var sealedRequestArgs = secrets.Column{Table: "access_requests", Name: "args", Key: []string{"nonce"}}
 
 // FileRequest turns err, when it is a token's LockedError, into the same
@@ -100,8 +95,6 @@ func (c *Core) FileRequest(ctx context.Context, a Actor, err error, call Call) e
 	return le.withRequest(r.ID)
 }
 
-// personOf is the person a request is for when they asked themselves (a
-// protected environment); nil for an agent's.
 func personOf(a Actor, le *LockedError) *int64 {
 	if le.person && a.UserID != 0 {
 		return &a.UserID
@@ -109,10 +102,6 @@ func personOf(a Actor, le *LockedError) *int64 {
 	return nil
 }
 
-// fileRequest stores a request for call as asked by a (a token, or for a
-// held push the system acting for its pusher), or finds the pending one
-// it joins. A newer call of the same Key ends the pending one and is filed
-// as a new request.
 func (c *Core) fileRequest(ctx context.Context, a Actor, le *LockedError, call Call) (store.AccessRequest, error) {
 	args, err := canonicalJSON(call.Args)
 	if err != nil {
@@ -138,9 +127,7 @@ func (c *Core) fileRequest(ctx context.Context, a Actor, le *LockedError, call C
 		return store.AccessRequest{}, err
 	}
 	t := now()
-	// replaced is the pending request a newer call of the same Key ends.
-	// The newer call gets a new ID, so an approval of the one an admin
-	// reviewed never runs content they did not see.
+
 	var replaced *store.AccessRequest
 	if r, err := c.store.GetPendingAccessRequest(ctx, fingerprint); err == nil && r.ExpiresAt.After(t) && call.Key != "" {
 		replaced = &r
@@ -161,8 +148,7 @@ func (c *Core) fileRequest(ctx context.Context, a Actor, le *LockedError, call C
 	var r store.AccessRequest
 	var expired []store.AccessRequest
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		// An expired twin still holds the pending index until a retention
-		// pass marks it; mark them now.
+
 		if expired, err = q.ExpireAccessRequests(ctx, t); err != nil {
 			return err
 		}
@@ -171,7 +157,7 @@ func (c *Core) fileRequest(ctx context.Context, a Actor, le *LockedError, call C
 			switch {
 			case err == nil:
 				expired = append(expired, old)
-			case !errors.Is(err, sql.ErrNoRows): // decided meanwhile: just file the new one
+			case !errors.Is(err, sql.ErrNoRows):
 				return err
 			}
 		}
@@ -183,7 +169,7 @@ func (c *Core) fileRequest(ctx context.Context, a Actor, le *LockedError, call C
 		})
 		return err
 	})
-	if store.IsUnique(err) { // an identical call won the race
+	if store.IsUnique(err) {
 		c.dropUpload(call.Upload)
 		return c.store.GetPendingAccessRequest(ctx, fingerprint)
 	}
@@ -201,13 +187,12 @@ func (c *Core) fileRequest(ctx context.Context, a Actor, le *LockedError, call C
 	c.publishRequest(r, le.Project, le.Environment, le.envKind)
 	c.alertRequest(ctx, r, le)
 	if replaced == nil {
-		// A newer call replacing a pending one isn't mailed again.
+
 		c.requestMail(ctx, r, le)
 	}
 	return r, nil
 }
 
-// alertRequest raises (or updates) a pending request's alert.
 func (c *Core) alertRequest(ctx context.Context, r store.AccessRequest, le *LockedError) {
 	c.signalAlert(ctx, alertSignal{
 		Key: requestAlertKey(r.ID), Kind: apitypes.AlertAccessRequest, Severity: apitypes.SeverityWarning,
@@ -218,7 +203,6 @@ func (c *Core) alertRequest(ctx context.Context, r store.AccessRequest, le *Lock
 	})
 }
 
-// requestTTL is how long the org's requests wait for a decision.
 func requestTTL(o store.Org) time.Duration {
 	if o.RequestTtlHours <= 0 {
 		return defaultRequestTTL
@@ -228,9 +212,6 @@ func requestTTL(o store.Org) time.Duration {
 
 func requestAlertKey(id int64) string { return "request:" + strconv.FormatInt(id, 10) }
 
-// requestSummary is a request in one line: "token claude: setting
-// variables in shop/production", or for a held push "github:alice:
-// deploying a push in shop/production".
 func requestSummary(r store.AccessRequest, project, env string) string {
 	who := r.RequestedBy
 	if r.TokenID != nil {
@@ -239,8 +220,6 @@ func requestSummary(r store.AccessRequest, project, env string) string {
 	return fmt.Sprintf("%s: %s in %s/%s", who, r.Action, project, env)
 }
 
-// canonicalJSON re-encodes JSON so equal values have equal bytes (object
-// keys sorted), for fingerprints.
 func canonicalJSON(b json.RawMessage) ([]byte, error) {
 	if len(b) == 0 {
 		return []byte("null"), nil
@@ -252,7 +231,6 @@ func canonicalJSON(b json.RawMessage) ([]byte, error) {
 	return json.Marshal(v)
 }
 
-// requestScope is a request's project and environment.
 func (c *Core) requestScope(ctx context.Context, r store.AccessRequest) (envScope, error) {
 	p, err := c.store.GetProject(ctx, r.ProjectID)
 	if err != nil {
@@ -262,9 +240,6 @@ func (c *Core) requestScope(ctx context.Context, r store.AccessRequest) (envScop
 	return envScope{p, e}, err
 }
 
-// toRequest is a request as the API shows it. A pending request past its
-// time shows as expired before a retention pass marks it. Arguments are
-// for admins only.
 func (c *Core) toRequest(r store.AccessRequest, es envScope, args bool) apitypes.AccessRequest {
 	out := apitypes.AccessRequest{
 		ID: r.ID, Status: apitypes.AccessRequestStatus(r.Status), Project: es.project.Name, Environment: es.env.Name,
@@ -288,7 +263,6 @@ func (c *Core) toRequest(r store.AccessRequest, es envScope, args bool) apitypes
 	return out
 }
 
-// publishRequest tells the org's admins and the token that asked.
 func (c *Core) publishRequest(r store.AccessRequest, project, env string, kind uint8) {
 	view := c.toRequest(r, envScope{store.Project{Name: project}, store.Environment{Name: env}}, false)
 	c.bus.publish(busEvent{
@@ -297,15 +271,12 @@ func (c *Core) publishRequest(r store.AccessRequest, project, env string, kind u
 	})
 }
 
-// seesRequest reports whether the actor may see a request in an
-// environment of kind: whoever decides it (decides), and the token that
-// asked.
 func (a Actor) seesRequest(r store.AccessRequest, kind uint8) bool {
 	if a.Kind == "token" && r.TokenID != nil && a.TokenID == *r.TokenID {
 		return true
 	}
 	if a.Kind == "user" && r.UserID != nil && a.UserID == *r.UserID {
-		return true // a person's own, in a protected environment
+		return true
 	}
 	return a.decides(r, kind) && a.canSee(r.OrgID, r.ProjectID, r.EnvironmentID)
 }
@@ -338,7 +309,7 @@ func (c *Core) ListRequests(ctx context.Context, a Actor, f RequestFilter) ([]ap
 	if err != nil {
 		return nil, err
 	}
-	// Both lists join the project's and environment's names: one query.
+
 	type row struct {
 		r            store.AccessRequest
 		project, env string
@@ -360,12 +331,12 @@ func (c *Core) ListRequests(ctx context.Context, a Actor, f RequestFilter) ([]ap
 		}
 		for _, g := range got {
 			if !a.seesRequest(g.AccessRequest, kinds[g.AccessRequest.EnvironmentID]) {
-				continue // an approver of other environments only
+				continue
 			}
 			rows = append(rows, row{g.AccessRequest, g.ProjectName, g.EnvironmentName})
 		}
 	case a.Kind != "token" && a.UserID != 0:
-		// What their agents asked them first, and what they asked.
+
 		got, err := c.store.ListAskedAccessRequests(ctx, store.ListAskedAccessRequestsParams{UserID: &a.UserID, OrgID: a.OrgID, Limit: limit})
 		if err != nil {
 			return nil, err
@@ -390,9 +361,6 @@ func (c *Core) ListRequests(ctx context.Context, a Actor, f RequestFilter) ([]ap
 	return out, nil
 }
 
-// requestScopes loads the projects and environments of rows: two queries
-// per distinct project. Only endedRequests uses it, for the few requests
-// an expiry or restart ends; listing joins the names instead.
 func (c *Core) requestScopes(ctx context.Context, rows []store.AccessRequest) (map[int64]envScope, error) {
 	out := map[int64]envScope{}
 	projects := map[int64]bool{}
@@ -416,7 +384,6 @@ func (c *Core) requestScopes(ctx context.Context, rows []store.AccessRequest) (m
 	return out, nil
 }
 
-// loadRequest loads a request the actor may see.
 func (c *Core) loadRequest(ctx context.Context, a Actor, id int64) (store.AccessRequest, envScope, error) {
 	missing := notFound("access request #%d not found; see `dock request list`", id)
 	r, err := c.store.GetAccessRequest(ctx, id)
@@ -426,7 +393,7 @@ func (c *Core) loadRequest(ctx context.Context, a Actor, id int64) (store.Access
 	if err != nil {
 		return r, envScope{}, err
 	}
-	// Who sees it depends on its environment's kind (approves).
+
 	es, err := c.requestScope(ctx, r)
 	if err != nil {
 		return r, es, err
@@ -475,7 +442,7 @@ func (c *Core) GetRequest(ctx context.Context, a Actor, id int64) (apitypes.Acce
 // A request that has a reason keeps it.
 func (c *Core) GiveRequestReason(ctx context.Context, a Actor, id int64, reason string) error {
 	if reason == "" {
-		return nil // nothing to give: anyone who may see it may wait on it
+		return nil
 	}
 	r, es, err := c.loadRequest(ctx, a, id)
 	if err != nil {
@@ -568,7 +535,7 @@ func (c *Core) DecideRequest(ctx context.Context, a Actor, id int64, approve boo
 			return apitypes.AccessRequest{}, err
 		}
 	} else if !a.decides(r, envKind(es.env)) {
-		// loadRequest only finds it for its person and the asking agent.
+
 		return apitypes.AccessRequest{}, errf(apitypes.CodeForbidden, "access request #%d waits for the person whose agent asked them first", id)
 	}
 	status := apitypes.RequestRejected
@@ -621,9 +588,6 @@ func commentSuffix(comment string) string {
 	return ": " + comment
 }
 
-// runRequest runs an approved request's call as the token that asked,
-// as the token is now, with the lock lifted for this call alone, and
-// records how it went.
 func (c *Core) runRequest(r store.AccessRequest, es envScope, by Actor) {
 	ctx := c.ctx
 	result, err := c.replayRequest(ctx, r, es, by, false)
@@ -648,8 +612,6 @@ func (c *Core) runRequest(r store.AccessRequest, es envScope, by Actor) {
 	c.publishRequest(finished, es.project.Name, es.env.Name, envKind(es.env))
 }
 
-// restartOps are the calls that restart a service, by Via and Op: their
-// one rule after the lock (an active release to copy) is checked too.
 var restartOps = map[string]bool{"api:restart": true, "mcp:redeploy": true}
 
 // CheckRequest says whether approving a pending request would run now:
@@ -690,11 +652,11 @@ func (c *Core) CheckRequest(ctx context.Context, a Actor, id int64) (apitypes.Ac
 	case err != nil:
 		return apitypes.AccessRequestCheck{Reason: c.errorLine(err)}, nil
 	default:
-		// The call reached no lock, so it would change nothing here.
+
 		return apitypes.AccessRequestCheck{Reason: "the call no longer changes anything in " + es.String()}, nil
 	}
 	if r.AskUserID != nil && lockHolds(es.env, now()) {
-		// The person's approval answers their agent's asking first, not a lock.
+
 		return apitypes.AccessRequestCheck{Reason: fmt.Sprintf("%s is locked now, which your approval doesn't lift: reject this request and make the call again, so it waits for the environment's approvers", es)}, nil
 	}
 	if le.Service != "" && restartOps[r.Via+":"+r.Operation] {
@@ -709,9 +671,6 @@ func (c *Core) CheckRequest(ctx context.Context, a Actor, id int64) (apitypes.Ac
 	return apitypes.AccessRequestCheck{OK: true}, nil
 }
 
-// replayRequest rebuilds the requester and runs the call through its
-// layer: as approved (runRequest), or with check as CheckRequest's
-// check-only actor.
 func (c *Core) replayRequest(ctx context.Context, r store.AccessRequest, es envScope, by Actor, check bool) (json.RawMessage, error) {
 	run := c.replayer(r.Via)
 	if run == nil {
@@ -725,12 +684,12 @@ func (c *Core) replayRequest(ctx context.Context, r store.AccessRequest, es envS
 	if err != nil {
 		return nil, err
 	}
-	// A held push runs as the daemon, for its pusher.
+
 	a := System.InOrg(r.OrgID)
 	a.Name = r.RequestedBy
 	switch {
 	case r.UserID != nil:
-		// A person's, in a protected environment: as them, now.
+
 		u, err := c.store.GetUser(ctx, *r.UserID)
 		if err != nil {
 			return nil, err
@@ -754,9 +713,7 @@ func (c *Core) replayRequest(ctx context.Context, r store.AccessRequest, es envS
 	case check:
 		a.checkOnly = true
 	case r.AskUserID != nil:
-		// The person's answer to their own agent's asking first: it lifts
-		// that and nothing an approver decides. A lock set or an agent rule
-		// made since stops the call as it would a new one.
+
 		a.ownerApproved, a.approval = es.env.ID, &approval{id: r.ID, by: by.Name}
 	default:
 		a.granted, a.approval = es.env.ID, &approval{id: r.ID, by: by.Name}
@@ -764,8 +721,6 @@ func (c *Core) replayRequest(ctx context.Context, r store.AccessRequest, es envS
 	return run(ctx, a, r.Operation, args)
 }
 
-// recoverRequests fails runs a restart cut off (nothing knows whether
-// they finished) and expires what waited past its time; Start calls it.
 func (c *Core) recoverRequests(ctx context.Context) error {
 	rows, err := c.store.FailRunningAccessRequests(ctx, store.FailRunningAccessRequestsParams{
 		Error: "the daemon restarted while it ran; check the environment, and ask again if it didn't happen", FinishedAt: ptr(now()),
@@ -783,8 +738,6 @@ func (c *Core) recoverRequests(ctx context.Context) error {
 	return c.expireRequests(ctx, now())
 }
 
-// expireRequests marks requests past their time expired and resolves
-// their alerts; the retention pass calls it.
 func (c *Core) expireRequests(ctx context.Context, t time.Time) error {
 	rows, err := c.store.ExpireAccessRequests(ctx, t)
 	if err != nil {
@@ -794,14 +747,8 @@ func (c *Core) expireRequests(ctx context.Context, t time.Time) error {
 	return nil
 }
 
-// unlockedComment is why an unlocked environment's pending requests
-// ended, as their comment.
 const unlockedComment = "the environment was unlocked, so the call needs no approval now: call again"
 
-// endUnlockedRequests expires the pending requests of an environment an
-// admin unlocked or opened (UnlockEnvironment): waiters hear the call may
-// run as it is, and their alerts resolve. Approving one later would run a
-// call nobody needs to review any more.
 func (c *Core) endUnlockedRequests(ctx context.Context, envID int64) {
 	rows, err := c.store.EndUnlockedAccessRequests(ctx, store.EndUnlockedAccessRequestsParams{Now: ptr(now()), Comment: unlockedComment, EnvironmentID: envID})
 	if err != nil {
@@ -811,10 +758,6 @@ func (c *Core) endUnlockedRequests(ctx context.Context, envID int64) {
 	c.endedRequests(ctx, rows)
 }
 
-// endOrphanedRequests rejects, for the system, pending requests that can
-// no longer run (their token revoked, their project archived), so they
-// end at once instead of failing when approved. Revoking tokens and
-// archiving a project call it after their change.
 func (c *Core) endOrphanedRequests(ctx context.Context) {
 	rows, err := c.store.EndOrphanedAccessRequests(ctx, ptr(now()))
 	if err != nil {
@@ -824,11 +767,6 @@ func (c *Core) endOrphanedRequests(ctx context.Context) {
 	c.endedRequests(ctx, rows)
 }
 
-// endedRequests finishes requests that ended without running (expired,
-// cut off by a restart, orphaned, replaced by a newer call, their
-// environment unlocked): their alerts
-// resolve, their held archives go, an expired held push's commit status
-// fails and open pages hear of it.
 func (c *Core) endedRequests(ctx context.Context, rows []store.AccessRequest) {
 	if len(rows) == 0 {
 		return
@@ -849,7 +787,6 @@ func (c *Core) endedRequests(ctx context.Context, rows []store.AccessRequest) {
 	}
 }
 
-// derefOr is *p, or 0 for nil.
 func derefOr(p *int64) int64 {
 	if p == nil {
 		return 0

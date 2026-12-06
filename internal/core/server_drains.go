@@ -21,7 +21,6 @@ import (
 // pauses the drain until an operator retries or skips it; a restart, or
 // a server coming back, picks a running drain up again.
 
-// serverDrainState is the in-memory side of drains.
 type serverDrainState struct {
 	mu      sync.Mutex
 	driving map[int64]bool
@@ -29,10 +28,6 @@ type serverDrainState struct {
 
 func newServerDrainState() serverDrainState { return serverDrainState{driving: map[int64]bool{}} }
 
-// drainBusyWait is how long a drain waits before trying again a move a
-// deploy, backup or snapshot of the environment keeps from starting: a
-// timer that exists only while a drain waits for one. A var only so
-// tests can shorten it.
 var drainBusyWait = 15 * time.Second
 
 // DrainServer drains a server, or with req.DryRun answers with the plan:
@@ -92,7 +87,7 @@ func (c *Core) DrainServer(ctx context.Context, a Actor, name string, req apityp
 				return err
 			}
 		}
-		// Nothing new lands on the server while it drains.
+
 		p := store.UpdateServerPlacementParams{
 			AcceptsProduction: srv.AcceptsProduction, AcceptsNonProduction: srv.AcceptsNonProduction,
 			DisabledForPlacement: srv.DisabledForPlacement, ID: srv.ID,
@@ -122,23 +117,16 @@ func (c *Core) DrainServer(ctx context.Context, a Actor, name string, req apityp
 	return c.serverDrain(ctx, row)
 }
 
-// plannedItem is a DrainItem with the IDs a drain stores.
 type plannedItem struct {
 	apitypes.DrainItem
 	envID, toID int64
 }
 
-// drainPlan is a plan of a drain.
 type drainPlan struct {
 	apitypes.ServerDrain
 	Items []plannedItem
 }
 
-// planDrain decides where each environment of the drain goes and runs
-// each move's pre-flight. Placement picks a project's target for a kind
-// once (most free memory among the online servers that accept the kind,
-// counting what the plan already put there), unless req.Targets names
-// one, so a project stays together.
 func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.DrainServerRequest) (drainPlan, error) {
 	plan := drainPlan{ServerDrain: apitypes.ServerDrain{Server: srv.Name, Kind: req.Kind, Items: []apitypes.DrainItem{}, Problems: []string{}, Forwards: []apitypes.ServerForward{}}}
 	envs, err := c.store.ListDrainableEnvironments(ctx, srv.ID)
@@ -151,12 +139,12 @@ func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.Dra
 	}
 	for i := range loads {
 		if loads[i].server.ID == srv.ID {
-			loads[i].server.DisabledForPlacement = true // never back onto itself
+			loads[i].server.DisabledForPlacement = true
 		} else if _, err := c.store.GetOpenServerDrain(ctx, loads[i].server.ID); err == nil {
-			loads[i].server.DisabledForPlacement = true // draining too
+			loads[i].server.DisabledForPlacement = true
 		}
 	}
-	chosen := map[string]store.Server{} // "<project id>/<kind>" → target
+	chosen := map[string]store.Server{}
 	for _, e := range envs {
 		kind := apitypes.EnvironmentKind(e.Kind)
 		if req.Kind != "" && kind != req.Kind {
@@ -205,8 +193,6 @@ func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.Dra
 	return plan, nil
 }
 
-// envReserve is the memory an environment's live services reserve, in
-// MB, and whether any of them has volumes.
 func (c *Core) envReserve(ctx context.Context, envID int64) (int64, bool, error) {
 	svcs, err := c.store.ListServices(ctx, envID)
 	if err != nil {
@@ -225,9 +211,6 @@ func (c *Core) envReserve(ctx context.Context, envID int64) (int64, bool, error)
 	return mb, len(vols) > 0, nil
 }
 
-// drainTarget is the server a project's environments of kind go to: the
-// one req.Targets names for the project ("project" or "org/project"),
-// else placement's pick with mem MB free.
 func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest, project, org string, kind apitypes.EnvironmentKind, mem int64, loads []serverLoad) (store.Server, error) {
 	for _, t := range req.Targets {
 		if p := strings.TrimSpace(t.Project); p == project || p == org+"/"+project {
@@ -248,9 +231,6 @@ func (c *Core) drainTarget(ctx context.Context, req apitypes.DrainServerRequest,
 	return l.server, nil
 }
 
-// checkDrainItem runs a move's pre-flight for a planned item and returns
-// the size of its data. A deploy in flight isn't a problem: the drain
-// waits for it.
 func (c *Core) checkDrainItem(ctx context.Context, es envScope, from, to store.Server) (int64, error) {
 	svcs, src, dst, err := c.preflightMove(ctx, es, from, to)
 	if CodeOf(err) == apitypes.CodeDeployInProgress || isBusy(err) {
@@ -262,22 +242,15 @@ func (c *Core) checkDrainItem(ctx context.Context, es envScope, from, to store.S
 	return c.checkMove(ctx, es, from, to, src, dst, svcs)
 }
 
-// errWaitable marks a move refusal (busy) for something that ends by
-// itself: a backup, snapshot or restore that runs, an environment delete
-// in the project. A drain waits it out (isBusy) instead of pausing.
 var errWaitable = errors.New("waits")
 
-// busyErr is a conflict marked errWaitable.
 type busyErr struct{ error }
 
 // Unwrap gives the conflict (its code, CodeOf) and the mark (errors.Is).
 func (e busyErr) Unwrap() []error { return []error{e.error, errWaitable} }
 
-// busy is a conflict refusing a move for something that ends by itself,
-// which a drain waits out.
 func busy(format string, args ...any) error { return busyErr{conflict(format, args...)} }
 
-// isBusy reports whether err refused a move for a while only (busy).
 func isBusy(err error) bool { return errors.Is(err, errWaitable) }
 
 // ServerDrainStatus returns a server's running or latest drain, with the
@@ -402,8 +375,6 @@ func (c *Core) CancelServerDrain(ctx context.Context, a Actor, name string) (api
 	return c.serverDrain(ctx, d)
 }
 
-// resumeServerDrains picks up every running drain: at start and when a
-// server reconnects (one may have waited for it).
 func (c *Core) resumeServerDrains(ctx context.Context) {
 	rows, err := c.store.ListRunningServerDrains(ctx)
 	if err != nil {
@@ -415,8 +386,6 @@ func (c *Core) resumeServerDrains(ctx context.Context) {
 	}
 }
 
-// startServerDrain drives a drain in the background unless a goroutine
-// does already.
 func (c *Core) startServerDrain(id int64) {
 	c.drains.mu.Lock()
 	if c.drains.driving[id] {
@@ -437,12 +406,8 @@ func (c *Core) startServerDrain(id int64) {
 	})
 }
 
-// errDrainWaits ends a drain's goroutine while a server it needs is
-// offline: the server reconnecting resumes it.
 var errDrainWaits = errors.New("waiting for a server to be back")
 
-// driveServerDrain works through a drain's environments until it is
-// done, paused, cancelled or waits for a server.
 func (c *Core) driveServerDrain(ctx context.Context, id int64) error {
 	for {
 		ended := c.moveEnded()
@@ -486,7 +451,7 @@ func (c *Core) driveServerDrain(ctx context.Context, id int64) error {
 			case apitypes.MoveFailed:
 				err = c.pauseServerDrain(ctx, d, it, it.MoveID, fmt.Sprintf("%s/%s didn't move and stays on its server: %s", next.ProjectName, next.EnvironmentName, m.Error))
 			default:
-				select { // the move goes on in its own goroutine
+				select {
 				case <-ended:
 				case <-ctx.Done():
 					return ctx.Err()
@@ -506,17 +471,13 @@ func (c *Core) driveServerDrain(ctx context.Context, id int64) error {
 	}
 }
 
-// addDrainLeftovers adds the environments that came to the server while
-// it drained (a preview of a project placed there, say) to the end of the
-// drain, each to where its project's environments of the kind went, or
-// where placement puts it. It reports whether it added any.
 func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items []store.ListServerDrainItemsRow) (bool, error) {
 	envs, err := c.store.ListDrainableEnvironments(ctx, d.ServerID)
 	if err != nil {
 		return false, err
 	}
 	had := map[int64]bool{}
-	went := map[string]int64{} // "<project id>/<kind>" → target
+	went := map[string]int64{}
 	for _, it := range items {
 		had[it.ServerDrainItem.EnvironmentID] = true
 		if e, err := c.store.GetEnvironment(ctx, it.ServerDrainItem.EnvironmentID); err == nil {
@@ -543,7 +504,7 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 			}
 			l, err := pickServer(apitypes.EnvironmentKind(e.Kind), loads)
 			if err != nil {
-				// Paused: the loop sees it and stops.
+
 				return true, c.pauseServerDrain(ctx, d, store.ServerDrainItem{EnvironmentID: e.ID}, nil,
 					fmt.Sprintf("%s/%s came to the server while it drained, and no other server can take it: %v", e.ProjectName, e.Name, err))
 			}
@@ -560,13 +521,8 @@ func (c *Core) addDrainLeftovers(ctx context.Context, d store.ServerDrain, items
 	return added, nil
 }
 
-// errDrainStopped refuses a drain's move once the drain was paused or
-// cancelled (beginMove, in its transaction).
 var errDrainStopped = errors.New("the drain was paused or cancelled")
 
-// startDrainMove starts the move of a drain's next environment, waiting
-// out a deploy, backup or snapshot that keeps it from starting, and
-// pauses the drain when it can't start.
 func (c *Core) startDrainMove(ctx context.Context, d store.ServerDrain, row store.ListServerDrainItemsRow) error {
 	it := row.ServerDrainItem
 	es, err := c.envByID(ctx, it.EnvironmentID)
@@ -579,7 +535,7 @@ func (c *Core) startDrainMove(ctx context.Context, d store.ServerDrain, row stor
 		return err
 	}
 	if es.env.ServerID != d.ServerID || es.env.ArchivedAt != nil || es.project.ArchivedAt != nil {
-		// Moved by hand, or archived, since the plan: nothing to do.
+
 		return c.setDrainItem(ctx, d, it, apitypes.DrainSkipped, nil, "it isn't on the server any more")
 	}
 	to, err := c.store.GetServer(ctx, it.ToServerID)
@@ -588,10 +544,10 @@ func (c *Core) startDrainMove(ctx context.Context, d store.ServerDrain, row stor
 	}
 	m, err := c.beginMove(ctx, es, to, moveOpts{maxHold: int(d.MaxHoldS), drainID: &d.ID, by: d.CreatedBy})
 	switch {
-	case err == nil || m.ID != 0: // started, even if reading it back failed
+	case err == nil || m.ID != 0:
 		return c.setDrainItem(ctx, d, it, apitypes.DrainMoving, &m.ID, "")
 	case errors.Is(err, errDrainStopped):
-		return nil // the driver reads the drain again and stops
+		return nil
 	case CodeOf(err) == apitypes.CodeServerOffline:
 		return errDrainWaits
 	case CodeOf(err) == apitypes.CodeDeployInProgress || isBusy(err):
@@ -605,8 +561,6 @@ func (c *Core) startDrainMove(ctx context.Context, d store.ServerDrain, row stor
 	return c.pauseServerDrain(ctx, d, it, nil, fmt.Sprintf("%s/%s can't move: %v", row.ProjectName, row.EnvironmentName, err))
 }
 
-// setDrainItem records how far a drain's environment got and tells open
-// pages.
 func (c *Core) setDrainItem(ctx context.Context, d store.ServerDrain, it store.ServerDrainItem, st apitypes.DrainItemStatus, moveID *int64, why string) error {
 	if err := c.store.SetServerDrainItem(ctx, store.SetServerDrainItemParams{
 		Status: string(st), MoveID: moveID, Error: why, DrainID: d.ID, EnvironmentID: it.EnvironmentID,
@@ -614,12 +568,10 @@ func (c *Core) setDrainItem(ctx context.Context, d store.ServerDrain, it store.S
 		return err
 	}
 	c.publishServerDrain(ctx, d)
-	c.publishServer(ctx, d.ServerID) // its drain's progress
+	c.publishServer(ctx, d.ServerID)
 	return nil
 }
 
-// pauseServerDrain marks an environment failed and pauses the drain for
-// an operator to retry or skip it.
 func (c *Core) pauseServerDrain(ctx context.Context, d store.ServerDrain, it store.ServerDrainItem, moveID *int64, why string) error {
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
 		if err := q.SetServerDrainItem(ctx, store.SetServerDrainItemParams{
@@ -641,8 +593,6 @@ func (c *Core) pauseServerDrain(ctx context.Context, d store.ServerDrain, it sto
 	return nil
 }
 
-// finishServerDrain ends a drain whose environments all moved or were
-// skipped.
 func (c *Core) finishServerDrain(ctx context.Context, d store.ServerDrain, items []store.ListServerDrainItemsRow) error {
 	if err := c.store.SetServerDrainStatus(ctx, store.SetServerDrainStatusParams{
 		Status: string(apitypes.DrainSucceeded), FinishedAt: ptr(now()), ID: d.ID,
@@ -671,7 +621,6 @@ func (c *Core) finishServerDrain(ctx context.Context, d store.ServerDrain, items
 	return nil
 }
 
-// serverName is a server's name for messages, its ID if it can't be read.
 func (c *Core) serverName(ctx context.Context, id int64) string {
 	if s, err := c.store.GetServer(ctx, id); err == nil {
 		return s.Name
@@ -679,8 +628,6 @@ func (c *Core) serverName(ctx context.Context, id int64) string {
 	return fmt.Sprintf("#%d", id)
 }
 
-// serverDrain is a drain as the API shows it: its environments, with the
-// move of the one moving (or failed), and the server's forwards.
 func (c *Core) serverDrain(ctx context.Context, d store.ServerDrain) (apitypes.ServerDrain, error) {
 	out := apitypes.ServerDrain{
 		ID: d.ID, Server: c.serverName(ctx, d.ServerID), Kind: apitypes.EnvironmentKind(d.Kind), Status: apitypes.DrainStatus(d.Status),
@@ -702,8 +649,7 @@ func (c *Core) serverDrain(ctx context.Context, d store.ServerDrain) (apitypes.S
 		if e, err := c.store.GetEnvironment(ctx, r.ServerDrainItem.EnvironmentID); err == nil {
 			it.Kind = apitypes.EnvironmentKind(e.Kind)
 		}
-		// Only the one moving or failed carries its move, so a drain
-		// of many environments stays a few queries.
+
 		if id := r.ServerDrainItem.MoveID; id != nil && (it.Status == apitypes.DrainMoving || it.Status == apitypes.DrainFailed) {
 			if m, err := c.store.GetEnvironmentMove(ctx, *id); err == nil {
 				if es, err := c.envByID(ctx, m.EnvironmentID); err == nil {
@@ -719,7 +665,6 @@ func (c *Core) serverDrain(ctx context.Context, d store.ServerDrain) (apitypes.S
 	return out, err
 }
 
-// serverForwards lists the ports a server forwards.
 func (c *Core) serverForwards(ctx context.Context, serverID int64) ([]apitypes.ServerForward, error) {
 	rows, err := c.store.ListServerForwardDetails(ctx, serverID)
 	if err != nil {
@@ -734,7 +679,6 @@ func (c *Core) serverForwards(ctx context.Context, serverID int64) ([]apitypes.S
 	return out, nil
 }
 
-// publishServerDrain sends a drain's state to operators' open pages.
 func (c *Core) publishServerDrain(ctx context.Context, d store.ServerDrain) {
 	out, err := c.serverDrain(ctx, d)
 	if err != nil {
@@ -744,16 +688,12 @@ func (c *Core) publishServerDrain(ctx context.Context, d store.ServerDrain) {
 	c.bus.publish(busEvent{serverStats: true, ev: apitypes.Event{Type: apitypes.EventServerDrain, Drain: &out}})
 }
 
-// publishMoveDrain publishes the drain a move belongs to, so its page
-// follows the move's steps.
 func (c *Core) publishMoveDrain(ctx context.Context, drainID int64) {
 	if d, err := c.store.GetServerDrain(ctx, drainID); err == nil {
 		c.publishServerDrain(ctx, d)
 	}
 }
 
-// drainProgress is every running or paused drain's progress by server,
-// in one query.
 func (c *Core) drainProgress(ctx context.Context) (map[int64]*apitypes.DrainProgress, error) {
 	rows, err := c.store.ListOpenServerDrainProgress(ctx)
 	if err != nil {

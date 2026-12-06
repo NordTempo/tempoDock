@@ -13,22 +13,16 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// releasesCompared is how many of a site's latest releases its Releases
-// table compares: a before and an after each, in one store request.
 const releasesCompared = analytics.MaxWindows / 2
 
-// releaseWindow is the longest a release's after (and before) runs: the
-// time an effect shows in, without the next weeks' seasons in it.
 const releaseWindow = 7 * 24 * time.Hour
 
-// What a verdict needs: sessions on both sides, LCP samples on both,
-// and a change past chance (two-proportion z) and big enough to matter.
 const (
 	verdictSessions   = 30
 	verdictLCPSamples = 30
-	verdictZ          = 2.58 // 99%: four numbers per release, few false alarms
-	verdictBounce     = 0.03 // points
-	verdictGoal       = 0.10 // of the goal rate before
+	verdictZ          = 2.58
+	verdictBounce     = 0.03
+	verdictGoal       = 0.10
 	verdictLCPRatio   = 1.2
 	verdictLCPMs      = 200
 )
@@ -76,9 +70,7 @@ func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) 
 	windows := make([]analytics.Window, 0, 2*len(rows))
 	for i, r := range rows {
 		at := *r.FinishedAt
-		// The site counted another service's visits before it moved here:
-		// releases from then aren't compared, later ones look back no
-		// further than the move.
+
 		if !at.After(moved) {
 			break
 		}
@@ -92,7 +84,7 @@ func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) 
 		if i > 0 && rows[i-1].FinishedAt.Before(end) {
 			end = *rows[i-1].FinishedAt
 		}
-		// A window is at least a millisecond: the store refuses empty ones.
+
 		length := max(end.Sub(at), time.Millisecond)
 		out.Releases = append(out.Releases, apitypes.SiteRelease{
 			Number: r.Number, Source: r.Source, Commit: r.CommitSha, Message: firstLine(r.CommitMessage), At: at,
@@ -116,7 +108,7 @@ func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) 
 	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}
-	// A store older than Compare answers nothing: no numbers, all early.
+
 	if len(stats) != len(windows) {
 		return out, nil
 	}
@@ -129,7 +121,6 @@ func (c *Core) SiteReleases(ctx context.Context, a Actor, project, name string) 
 	return out, nil
 }
 
-// releaseCounts are a window's numbers as rates.
 func releaseCounts(w analytics.WindowStats) apitypes.ReleaseCounts {
 	out := apitypes.ReleaseCounts{Visitors: w.Visitors, Sessions: w.Sessions, LCPMs: w.LCP, LCPSamples: w.LCPSamples}
 	if w.Sessions > 0 {
@@ -141,10 +132,6 @@ func releaseCounts(w analytics.WindowStats) apitypes.ReleaseCounts {
 	return out
 }
 
-// releaseVerdict weighs a release's after against its before: each number
-// whose change is past chance and big enough is a change, and the
-// verdict is which way they go. Too few sessions on either side is
-// early.
 func releaseVerdict(before, after analytics.WindowStats, goals bool) (string, []apitypes.ReleaseChange) {
 	if before.Sessions < verdictSessions || after.Sessions < verdictSessions {
 		return "early", []apitypes.ReleaseChange{}
@@ -157,11 +144,11 @@ func releaseVerdict(before, after analytics.WindowStats, goals bool) (string, []
 			better = append(better, apitypes.ReleaseChange{Metric: metric})
 		}
 	}
-	// More bounces is worse.
+
 	if z, d := proportionZ(before.Bounced, before.Sessions, after.Bounced, after.Sessions); math.Abs(z) >= verdictZ && math.Abs(d) >= verdictBounce {
 		add("bounce_rate", d > 0)
 	}
-	// Fewer visitors reaching a goal is worse.
+
 	if goals {
 		conv := func(w analytics.WindowStats) int64 { return min(w.Converted, w.Visitors) }
 		z, d := proportionZ(conv(before), before.Visitors, conv(after), after.Visitors)
@@ -170,7 +157,7 @@ func releaseVerdict(before, after analytics.WindowStats, goals bool) (string, []
 			add("goal_rate", d < 0)
 		}
 	}
-	// A slower paint is worse: by a fifth and 200 ms at least.
+
 	if before.LCPSamples >= verdictLCPSamples && after.LCPSamples >= verdictLCPSamples && before.LCP > 0 && after.LCP > 0 {
 		hi, lo := max(before.LCP, after.LCP), min(before.LCP, after.LCP)
 		if hi/lo >= verdictLCPRatio && hi-lo >= verdictLCPMs {
@@ -189,8 +176,6 @@ func releaseVerdict(before, after analytics.WindowStats, goals bool) (string, []
 	return "same", changes
 }
 
-// proportionZ is the two-proportion z statistic of x1/n1 against x2/n2,
-// and the difference x2/n2 - x1/n1; z is 0 when it can't be told.
 func proportionZ(x1, n1, x2, n2 int64) (z, diff float64) {
 	if n1 <= 0 || n2 <= 0 {
 		return 0, 0
@@ -204,12 +189,6 @@ func proportionZ(x1, n1, x2, n2 int64) (z, diff float64) {
 	return (p2 - p1) / se, p2 - p1
 }
 
-// siteOutages are the downs of the site's service's uptime checks that
-// overlap [from, to) (Unix ms), oldest first: the chart's bands, at most
-// 100, every current one kept. Before the site's latest move (moved, or
-// the zero time) its service was another: no outages then, and one going
-// on at the move starts there. A failed read only leaves the bands out,
-// not the stats.
 func (c *Core) siteOutages(ctx context.Context, site store.Site, from, to int64, moved time.Time) []apitypes.SiteOutage {
 	out := []apitypes.SiteOutage{}
 	if !moved.IsZero() {
@@ -235,9 +214,6 @@ func (c *Core) siteOutages(ctx context.Context, site store.Site, from, to int64,
 	return out
 }
 
-// siteMoved is when the site last moved to its service, or the zero
-// time: its service's releases, outages and visits before then aren't
-// the site's.
 func (c *Core) siteMoved(ctx context.Context, site int64) (time.Time, error) {
 	at, err := c.store.LatestSiteMove(ctx, site)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -246,12 +222,8 @@ func (c *Core) siteMoved(ctx context.Context, site int64) (time.Time, error) {
 	return at, err
 }
 
-// maxUnixMs is the last millisecond of year 9999, the latest bound a
-// range may have.
 const maxUnixMs = 253402300799999
 
-// calendarSpan is the longest range SiteCalendar marks: the picker's two
-// months, with room.
 const calendarSpan = 100 * 24 * time.Hour
 
 // SiteCalendar returns the releases of a site's service that went live
@@ -264,8 +236,7 @@ func (c *Core) SiteCalendar(ctx context.Context, a Actor, project, name string, 
 	if err != nil {
 		return apitypes.SiteCalendar{}, err
 	}
-	// Bounds before 1970 or past year 9999 are refused before subtracting:
-	// far apart, the difference would overflow.
+
 	if from < 0 || to > maxUnixMs || to <= from || to-from > calendarSpan.Milliseconds() {
 		return apitypes.SiteCalendar{}, invalid("the calendar's range must be from before to, at most %d days", int(calendarSpan.Hours()/24))
 	}

@@ -34,27 +34,19 @@ const (
 	liveBufferLen = 1
 )
 
-// liveInterval is how often watched servers and services are sampled.
 var liveInterval = 3 * time.Second
 
-// statsState is the collector's memory: the latest sample of each server
-// and service (served with servers and services), and live watchers.
 type statsState struct {
 	mu      sync.Mutex
 	server  map[int64]apitypes.ServerUsage
 	service map[int64]apitypes.ServiceUsage
-	// names are the collector's latest service names (collector.names),
-	// for naming apps in memory breakdowns. Replaced, never changed.
+
 	names map[int64]store.ListStatsNamesRow
 
-	// Live watchers, and whether the live sampler runs. closed stops new
-	// samplers once Core is closing.
 	watchers map[*watcher]struct{}
 	stopLive chan struct{}
 	closed   bool
 
-	// firstTick closes after the start-up sample, which replaces whatever
-	// usage was known before it.
 	firstTick chan struct{}
 }
 
@@ -79,14 +71,9 @@ func (s *statsState) serviceUsage(id int64) (apitypes.ServiceUsage, bool) {
 	return u, ok
 }
 
-// sampler turns cumulative samples into usage by keeping the previous
-// sample of each server and container. Each sampler is used by one
-// goroutine.
 type sampler struct {
 	host map[int64]node.HostStats
-	// ctr holds this round's container samples, prev the last round's;
-	// they swap after each round so containers that went away are dropped
-	// without allocating.
+
 	ctr, prev map[string]node.ContainerStats
 }
 
@@ -94,8 +81,6 @@ func newSampler() *sampler {
 	return &sampler{host: map[int64]node.HostStats{}, ctr: map[string]node.ContainerStats{}, prev: map[string]node.ContainerStats{}}
 }
 
-// hostUsage converts a host sample; ok is false for a server's first
-// sample, which has no CPU use yet.
 func (s *sampler) hostUsage(serverID int64, h node.HostStats, t time.Time) (u apitypes.ServerUsage, ok bool) {
 	prev, ok := s.host[serverID]
 	s.host[serverID] = h
@@ -107,7 +92,7 @@ func (s *sampler) hostUsage(serverID int64, h node.HostStats, t time.Time) (u ap
 	for i, d := range h.Disks {
 		u.Disks[i] = apitypes.DiskUsage{Paths: d.Paths, UsedBytes: toInt64(d.Used), TotalBytes: toInt64(d.Total)}
 	}
-	// The node reports Docker's data root first (node.HostStats.Disks).
+
 	if len(u.Disks) > 0 {
 		u.DiskUsedBytes, u.DiskTotalBytes = u.Disks[0].UsedBytes, u.Disks[0].TotalBytes
 	}
@@ -118,8 +103,6 @@ func (s *sampler) hostUsage(serverID int64, h node.HostStats, t time.Time) (u ap
 	return u, true
 }
 
-// containerUsage converts a container sample; ok is false for its first
-// sample.
 func (s *sampler) containerUsage(cs node.ContainerStats) (u apitypes.ServiceUsage, ok bool) {
 	s.ctr[cs.ID] = cs
 	u = apitypes.ServiceUsage{Time: cs.Time, MemoryBytes: toInt64(cs.Memory), MemoryLimitBytes: toInt64(cs.MemoryLimit)}
@@ -134,7 +117,6 @@ func (s *sampler) containerUsage(cs node.ContainerStats) (u apitypes.ServiceUsag
 	return u, true
 }
 
-// endRound forgets containers that weren't sampled this round.
 func (s *sampler) endRound() {
 	s.ctr, s.prev = s.prev, s.ctr
 	clear(s.ctr)
@@ -142,9 +124,6 @@ func (s *sampler) endRound() {
 
 func toInt64(v uint64) int64 { return int64(min(v, math.MaxInt64)) }
 
-// memoryParts converts a server's memory breakdown, naming app containers
-// after their services. One whose service isn't known (yet) keeps its
-// container's name.
 func (c *Core) memoryParts(parts []node.MemoryPart) []apitypes.MemoryPart {
 	if len(parts) == 0 {
 		return nil
@@ -167,35 +146,30 @@ func (c *Core) memoryParts(parts []node.MemoryPart) []apitypes.MemoryPart {
 	return out
 }
 
-// collector is the minute tick's state; only collectStats' goroutine uses it.
 type collector struct {
 	sampler *sampler
-	// downsampled is the end of the last 10-minute window written.
+
 	downsampled int64
-	// Reused between ticks.
+
 	samples []serverSample
-	// own are the indexes of one server's targets; targetOf maps their
-	// containers back.
+
 	own      []int
 	targetOf map[string]int
 	servers  []store.AddServerStatsParams
 	services []store.AddServiceStatsParams
 	latest   map[int64]apitypes.ServiceUsage
-	// events are the tick's usage events, published once its points are
-	// stored.
+
 	events []busEvent
-	// names are the targets' names by service, for the events; replaced
-	// when the set of targets changes. The bus canonicalizes renamed projects.
+
 	names map[int64]store.ListStatsNamesRow
-	// traffic is what traffic statistics keep between ticks (traffic.go).
+
 	traffic trafficState
 }
 
-// serverSample is what one server answered in a tick.
 type serverSample struct {
 	srv      store.Server
 	rt       node.Runtime
-	ids      []string // its targets' containers
+	ids      []string
 	host     node.HostStats
 	hostErr  error
 	stats    []node.ContainerStats
@@ -205,16 +179,10 @@ type serverSample struct {
 	trafficErr error
 }
 
-// statsServerTimeout bounds sampling one server, so a server that doesn't
-// answer can't delay the others' points (fanOut).
 const statsServerTimeout = 15 * time.Second
 
-// liveServerTimeout is statsServerTimeout for live samples, which a
-// watcher wants every few seconds.
 const liveServerTimeout = 5 * time.Second
 
-// sample asks every server for its numbers at once (fanOut) and keeps
-// the answers in col.samples.
 func (c *Core) sample(ctx context.Context, col *collector, servers []store.Server, targets []store.ListStatsTargetsRow) {
 	n := 0
 	for _, srv := range servers {
@@ -253,8 +221,6 @@ func newCollector() *collector {
 	}
 }
 
-// loadNames makes sure names covers exactly the targets' services (one
-// per target, as a service has one active release).
 func (col *collector) loadNames(ctx context.Context, q *store.Queries, targets []store.ListStatsTargetsRow) error {
 	known := len(col.names) == len(targets)
 	for i := 0; known && i < len(targets); i++ {
@@ -267,7 +233,7 @@ func (col *collector) loadNames(ctx context.Context, q *store.Queries, targets [
 	if err != nil {
 		return err
 	}
-	// A new map, as the old one may be in use (statsState.names).
+
 	col.names = make(map[int64]store.ListStatsNamesRow, len(rows))
 	for _, r := range rows {
 		col.names[r.ID] = r
@@ -275,12 +241,10 @@ func (col *collector) loadNames(ctx context.Context, q *store.Queries, targets [
 	return nil
 }
 
-// collectStats runs the minute tick until Core closes. The first sample is
-// taken right away so the first tick already has CPU use.
 func (c *Core) collectStats() {
 	defer c.wg.Done()
 	col := newCollector()
-	// A panic in a tick ends that tick; the next comes on the minute.
+
 	c.safely("a statistics tick", func() { c.statsTick(c.ctx, col, time.Now()) })
 	close(c.stats.firstTick)
 	t := time.NewTimer(untilNextMinute(time.Now()))
@@ -296,14 +260,10 @@ func (c *Core) collectStats() {
 	}
 }
 
-// untilNextMinute keeps ticks on minute boundaries without drifting.
 func untilNextMinute(now time.Time) time.Duration {
 	return now.Truncate(time.Minute).Add(time.Minute).Sub(now)
 }
 
-// statsTick samples every online server, stores the minute's points and
-// publishes them as usage events: one per server (operators only) and one per
-// environment with its services.
 func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 	c.rotateSalts(ctx, now)
 	servers, err := c.store.ListServers(ctx)
@@ -323,7 +283,7 @@ func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 	c.stats.mu.Lock()
 	c.stats.names = col.names
 	c.stats.mu.Unlock()
-	// A point covers the minute before the tick and is stamped with its start.
+
 	at := now.Truncate(time.Minute).Unix() - statsMinute
 	col.servers, col.services = col.servers[:0], col.services[:0]
 	clear(col.latest)
@@ -369,7 +329,7 @@ func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 		for _, cs := range s.stats {
 			t, asked := col.targetOf[cs.ID]
 			if !asked {
-				continue // not one of this server's containers: ignore it
+				continue
 			}
 			u, ok := col.sampler.containerUsage(cs)
 			if !ok {
@@ -399,7 +359,6 @@ func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 	}
 	c.stats.mu.Unlock()
 
-	// Stored samples are history points too; open charts append them.
 	var point *time.Time
 	if err == nil {
 		point = ptr(time.Unix(at, 0).UTC())
@@ -412,12 +371,11 @@ func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 	col.events = col.events[:0]
 
 	c.trafficTick(ctx, col, now, at)
-	// Sleeping environments ride on the traffic just drained.
+
 	c.sleepTick(now, col.traffic.services)
 	// Error issues are written on the tick too (ADR 0062).
 	c.errorsTick(ctx, now)
 
-	// Maintenance windows start and end before alerts are looked at.
 	c.maintenanceTick(ctx, now)
 	// Alerts and retention ride on the tick (ADR 0020).
 	c.alertTick(ctx, now, servers, hosts)
@@ -430,10 +388,6 @@ func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 	c.heartbeatTick(ctx, now)
 }
 
-// serviceEvents adds one usage event per environment of a server with the
-// samples of its services. Targets are ordered by server and environment,
-// so own (this server's targets) has each environment's services together.
-// The events don't name the server: org members get them (seesServers).
 func (col *collector) serviceEvents(targets []store.ListStatsTargetsRow, now time.Time) {
 	var up *apitypes.UsageUpdate
 	var env int64
@@ -462,11 +416,8 @@ func (col *collector) serviceEvents(targets []store.ListStatsTargetsRow, now tim
 	}
 }
 
-// storeStats writes a tick's points in one transaction. When a 10-minute
-// window has completed it also writes that window's averages and prunes
-// points past their retention, all as range queries on the time-first keys.
 func (c *Core) storeStats(ctx context.Context, col *collector, now int64, memory []store.SetServerMemoryParams) error {
-	window := now - now%statsTen // end of the last complete 10-minute window
+	window := now - now%statsTen
 	downsample := window > col.downsampled
 	if len(col.servers) == 0 && len(col.services) == 0 && len(memory) == 0 && !downsample {
 		return nil
@@ -515,7 +466,6 @@ func (c *Core) storeStats(ctx context.Context, col *collector, now int64, memory
 
 func hundredths(v float64) int64 { return int64(math.Round(v * 100)) }
 
-// statsSpan maps a range to its resolution and start.
 func statsSpan(r apitypes.StatsRange, now time.Time) (res int64, since int64, err error) {
 	switch r {
 	case apitypes.Range1h, "":
@@ -596,18 +546,13 @@ func rangeOr1h(r apitypes.StatsRange) apitypes.StatsRange {
 	return r
 }
 
-// watcher is one live stats stream: a server's host or a service's
-// container. Samples replace each other in the buffer, so a slow client
-// gets the newest one rather than a backlog.
 type watcher struct {
-	server  int64 // the server sampled
-	service int64 // 0 for a server watcher
+	server  int64
+	service int64
 	host    chan apitypes.ServerUsage
 	ctr     chan apitypes.ServiceUsage
 }
 
-// watch registers w and starts the live sampler if it isn't running. The
-// returned func unregisters it and stops the sampler when it was the last.
 func (c *Core) watch(w *watcher) (unwatch func(), ok bool) {
 	s := c.stats
 	s.mu.Lock()
@@ -632,16 +577,12 @@ func (c *Core) watch(w *watcher) (unwatch func(), ok bool) {
 	}, true
 }
 
-// closeStats stops new live samplers; Close waits for running ones.
 func (c *Core) closeStats() {
 	c.stats.mu.Lock()
 	c.stats.closed = true
 	c.stats.mu.Unlock()
 }
 
-// runLive samples watched servers and services every liveInterval until
-// stop closes. It has its own sampler, so the minute points keep their
-// one-minute deltas.
 func (c *Core) runLive(stop <-chan struct{}) {
 	defer c.wg.Done()
 	smp := newSampler()
@@ -655,7 +596,7 @@ func (c *Core) runLive(stop <-chan struct{}) {
 			return
 		default:
 		}
-		// A panic in a round ends that round; the next comes on the tick.
+
 		c.safely("a round of live statistics", func() { c.liveRound(c.ctx, smp) })
 		select {
 		case <-stop:
@@ -667,7 +608,6 @@ func (c *Core) runLive(stop <-chan struct{}) {
 	}
 }
 
-// liveRound takes one sample of everything watched and hands it out.
 func (c *Core) liveRound(ctx context.Context, smp *sampler) {
 	c.stats.mu.Lock()
 	ws := make([]*watcher, 0, len(c.stats.watchers))
@@ -681,13 +621,13 @@ func (c *Core) liveRound(ctx context.Context, smp *sampler) {
 		rt   node.Runtime
 		host bool
 		ids  []string
-		// What the server answered.
+
 		h      node.HostStats
 		hostOK bool
 		stats  []node.ContainerStats
 	}
 	servers := map[int64]*need{}
-	containerOf := map[int64]string{} // by service
+	containerOf := map[int64]string{}
 	for _, w := range ws {
 		n := servers[w.server]
 		if n == nil {
@@ -738,7 +678,7 @@ func (c *Core) liveRound(ctx context.Context, smp *sampler) {
 		}
 		for _, cs := range n.stats {
 			if !slices.Contains(n.ids, cs.ID) {
-				continue // a server only answers for its own containers
+				continue
 			}
 			if u, ok := smp.containerUsage(cs); ok {
 				ctrs[cs.ID] = u
@@ -757,8 +697,6 @@ func (c *Core) liveRound(ctx context.Context, smp *sampler) {
 	}
 }
 
-// offer puts v in a one-slot channel, replacing what the reader hasn't
-// taken yet.
 func offer[T any](ch chan T, v T) {
 	for {
 		select {
@@ -831,7 +769,6 @@ func (c *Core) ServiceStatsLive(ctx context.Context, a Actor, ref ServiceRef) (S
 	})), nil
 }
 
-// relay sends samples from ch until the client or Core goes away.
 func relay[T any](ctx, core context.Context, ch <-chan T, send func(...T) error) error {
 	for {
 		select {

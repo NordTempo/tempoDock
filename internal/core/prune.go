@@ -50,10 +50,10 @@ func (c *Core) PruneServer(ctx context.Context, a Actor, name string, targets []
 		done := false
 		defer func() { c.releasePrune(srv.ID, done) }()
 		out, err = c.pruneServer(ctx, srv, targets)
-		// A failed prune doesn't hold back the automatic one.
+
 		done = err == nil
 	}()
-	// What the prune freed shows on the server page once read again.
+
 	c.refreshDisk(srv)
 	if err != nil && freedBytes(out) == 0 && out.ImagesRemoved == 0 {
 		return apitypes.ServerPruneResult{}, err
@@ -71,9 +71,6 @@ func (c *Core) PruneServer(ctx context.Context, a Actor, name string, targets []
 	return out, nil
 }
 
-// claimPrune marks a server as being pruned, unless it is already: one
-// prune per server at a time. Release it with releasePrune in a defer,
-// so a panic midway doesn't leave the server unprunable until a restart.
 func (c *Core) claimPrune(serverID int64) bool {
 	r := c.retention
 	r.mu.Lock()
@@ -85,8 +82,6 @@ func (c *Core) claimPrune(serverID int64) bool {
 	return true
 }
 
-// releasePrune ends claimPrune's claim; done records the prune as run,
-// which holds back the automatic one for pruneEvery.
 func (c *Core) releasePrune(serverID int64, done bool) {
 	r := c.retention
 	r.mu.Lock()
@@ -97,7 +92,6 @@ func (c *Core) releasePrune(serverID int64, done bool) {
 	}
 }
 
-// joinTargets lists targets for a message: "images, scanner, cache".
 func joinTargets(ts []apitypes.PruneTarget) string {
 	s := make([]string, len(ts))
 	for i, t := range ts {
@@ -106,7 +100,6 @@ func joinTargets(ts []apitypes.PruneTarget) string {
 	return strings.Join(s, ", ")
 }
 
-// freedBytes is what a prune freed in all.
 func freedBytes(r apitypes.ServerPruneResult) int64 {
 	var n int64
 	for _, f := range r.Freed {
@@ -115,13 +108,6 @@ func freedBytes(r apitypes.ServerPruneResult) int64 {
 	return n
 }
 
-// pruneTargets are the targets a prune runs, in apitypes.PruneTargets'
-// order: the safe ones without any, and a wider target in place of the
-// narrower one it covers (all-cache for cache, scan-db for scanner). A
-// server that doesn't build needs none of its build cache, and one that
-// scans nothing (scansAny) none of its scanner database, so there cache
-// and scanner take all of it (pruneServer) and stand in for the wider
-// ones.
 func pruneTargets(srv store.Server, asked []apitypes.PruneTarget) []apitypes.PruneTarget {
 	want := func(t apitypes.PruneTarget) bool {
 		if len(asked) == 0 {
@@ -132,7 +118,7 @@ func pruneTargets(srv store.Server, asked []apitypes.PruneTarget) []apitypes.Pru
 	wider := func(t apitypes.PruneTarget) bool {
 		return t == apitypes.PruneCache && want(apitypes.PruneAllCache) || t == apitypes.PruneScanner && want(apitypes.PruneScanDB)
 	}
-	// unused: the server needs none of what t's wider target frees.
+
 	unused := func(t apitypes.PruneTarget) bool {
 		switch t {
 		case apitypes.PruneCache, apitypes.PruneAllCache:
@@ -157,9 +143,6 @@ func pruneTargets(srv store.Server, asked []apitypes.PruneTarget) []apitypes.Pru
 	return out
 }
 
-// pruneServer runs the targets (pruneTargets) on a server, each even if
-// one before it failed, and says what each freed. The caller holds the
-// server's retention.pruning.
 func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apitypes.PruneTarget) (apitypes.ServerPruneResult, error) {
 	out := apitypes.ServerPruneResult{Server: srv.Name, Freed: []apitypes.PruneFreed{}}
 	rt := c.connected(srv.ID)
@@ -185,7 +168,7 @@ func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apityp
 			res, err = rt.PruneImages(ctx, r)
 		case apitypes.PruneRollbacks:
 			if len(req.Rollbacks) == 0 {
-				break // nothing the registry has too, or no registry
+				break
 			}
 			r := req
 			r.OnlyRollbacks, r.Tool = true, ""
@@ -216,11 +199,6 @@ func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apityp
 	return out, errors.Join(errs...)
 }
 
-// pruneScanDatabase frees a builder's vulnerability database: its
-// leftovers, or with all the whole of it. The scanner stops first (a
-// running scan is cancelled, none starts) and goes on after; a database
-// that went is downloaded again before the next scan. On a server that
-// scans nothing the scanner goes on.
 func (c *Core) pruneScanDatabase(ctx context.Context, srv store.Server, rt node.Runtime, all bool) (node.PruneResult, error) {
 	if scansAny(srv) {
 		c.scanBusy()
@@ -236,20 +214,6 @@ func (c *Core) pruneScanDatabase(ctx context.Context, srv store.Server, rt node.
 	return res, err
 }
 
-// imagePrune says which of a server's images a prune may remove and how
-// to size them (node.PruneImagesRequest), from every release on it (one
-// query):
-//
-//   - kept: each service's rollback window ([defaults] keep_releases, by
-//     release number) and its active and in-flight releases. Archived
-//     services keep nothing: they are never rolled back;
-//   - unneeded: every other image a release used;
-//   - rollbacks (with the registry): kept images it has too, other than
-//     each service's active release and the one before it (where a plain
-//     rollback goes), which a rollback pulls again;
-//   - pinned: the images Dock runs its own work in, whose other versions
-//     go;
-//   - protected: [retention] keep_images, which never go.
 func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImagesRequest, error) {
 	rows, err := c.store.ListServerReleaseImages(ctx, srv.ID)
 	if err != nil {
@@ -272,7 +236,7 @@ func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImag
 		if rels[0].Archived != 0 {
 			continue
 		}
-		// Newest first: the window, and the release before the active one.
+
 		slices.SortFunc(rels, func(a, b store.ListServerReleaseImagesRow) int { return int(b.Number - a.Number) })
 		var active int64 = -1
 		for _, r := range rels {
@@ -296,7 +260,7 @@ func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImag
 				if c.reg != nil && r.ImageDigest != "" {
 					candidates[r.ImageID] = true
 				} else {
-					hard[r.ImageID] = true // nowhere else to pull it from
+					hard[r.ImageID] = true
 				}
 			}
 		}
@@ -320,11 +284,6 @@ func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImag
 	return req, nil
 }
 
-// pinnedImages are the images Dock runs its own work in on srv, by
-// reference with a digest: the scanners, restic, the registry and the
-// analytics store's base everywhere, since the control plane names them
-// for every server; BuildKit and cloudflared only on the control plane's
-// own server, since each server pins those in its own config.
 func (c *Core) pinnedImages(srv store.Server) []string {
 	pins := []string{c.cfg.Scan.SyftImage, c.cfg.Scan.GrypeImage, c.cfg.Backup.ResticImage, registry.Image, node.AnalyticsBaseImage}
 	if srv.ID == c.localID {
@@ -333,10 +292,6 @@ func (c *Core) pinnedImages(srv store.Server) []string {
 	return slices.DeleteFunc(pins, func(p string) bool { return p == "" })
 }
 
-// pruneArchived removes the images archived services leave on their
-// servers, in the background once their containers are gone (stopped):
-// the images target of a prune on each, which also takes whatever else
-// nothing needs. A server being pruned is skipped; its prune sees them.
 func (c *Core) pruneArchived(servers []int64, stopped *sync.WaitGroup) {
 	if len(servers) == 0 {
 		return
@@ -348,14 +303,12 @@ func (c *Core) pruneArchived(servers []int64, stopped *sync.WaitGroup) {
 			stopped.Wait()
 		}
 		for _, id := range slices.Compact(slices.Sorted(slices.Values(servers))) {
-			// One server's panic doesn't keep the others from theirs.
+
 			c.safely("pruning an archived service's server", func() { c.pruneArchivedOn(id) })
 		}
 	})
 }
 
-// pruneArchivedOn runs the images target on one server for pruneArchived,
-// unless it is being pruned already.
 func (c *Core) pruneArchivedOn(id int64) {
 	srv, err := c.store.GetServer(c.ctx, id)
 	if err != nil || !c.claimPrune(id) {

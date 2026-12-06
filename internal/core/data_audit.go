@@ -55,12 +55,6 @@ func (c *Core) GetAuditDetail(ctx context.Context, a Actor, id int64) (apitypes.
 	return c.panel.RedactDetail(engine, perm, own, sensitive, toAuditDetail(d)), nil
 }
 
-// dataDetailAccess checks that a may read the detail of data event ev
-// (level read in its environment) and returns what decides whether its
-// values are redacted (datapanel.Panel.RedactDetail): a's permission,
-// whether it is their own event, and whether the database has sensitive
-// columns or key patterns with its engine ("" when it is gone). The last
-// two are only looked up when they matter.
 func (c *Core) dataDetailAccess(ctx context.Context, a Actor, ev store.AuditEvent) (engine apitypes.DataEngine, perm apitypes.DataPermission, own, sensitive bool, err error) {
 	if ev.ProjectID == nil || ev.EnvironmentID == nil {
 		return "", perm, false, false, errf(apitypes.CodeForbidden, "the detail of this %s event isn't tied to an environment", ev.Action)
@@ -89,13 +83,13 @@ func (c *Core) dataDetailAccess(ctx context.Context, a Actor, ev store.AuditEven
 	}
 	svc, err := c.store.GetServiceByName(ctx, store.GetServiceByNameParams{EnvironmentID: env.ID, Name: name})
 	if store.IsNotFound(err) {
-		return "", perm, false, true, nil // gone: it can't say what's sensitive
+		return "", perm, false, true, nil
 	}
 	if err != nil {
 		return "", perm, false, false, err
 	}
 	engine, _ = detectDatabase(svc)
-	// Postgres and MySQL mark columns, Redis key patterns.
+
 	cols, err := c.store.ListSensitiveColumns(ctx, svc.ID)
 	if err != nil || len(cols) > 0 {
 		return engine, perm, false, true, err
@@ -104,7 +98,6 @@ func (c *Core) dataDetailAccess(ctx context.Context, a Actor, ev store.AuditEven
 	return engine, perm, false, err != nil || len(keys) > 0, err
 }
 
-// ownEvent reports whether a recorded ev.
 func ownEvent(a Actor, ev store.AuditEvent) bool {
 	switch {
 	case a.UserID != 0:

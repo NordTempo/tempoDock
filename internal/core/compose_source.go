@@ -28,12 +28,8 @@ import (
 // syncs one commit at a time (holdComposeSync); pushes that come meanwhile
 // replace the queued commit, latest wins.
 
-// composeDefaultPaths are the Compose file names tried, in order, when a
-// source names no path (Docker Compose's own order, as the CLI's).
 var composeDefaultPaths = []string{"docker-compose.yml", "docker-compose.yaml", "compose.yaml", "compose.yml"}
 
-// maxComposeReads caps the other files one sync fetches (.env and the
-// env_file entries).
 const maxComposeReads = 16
 
 // ComposeSource is the Compose file an environment follows, if any.
@@ -73,7 +69,7 @@ func (c *Core) FollowCompose(ctx context.Context, a Actor, ref EnvRef, req apity
 	if es.env.Preview {
 		return apitypes.ComposeSyncResult{}, conflict("%s is a preview: it follows its pull request, not a Compose file; follow one in the environment it was made from", es)
 	}
-	// An empty branch is the repository's default, which the App says.
+
 	repo, branch, _, err := validGitTarget(req.Repo, cmp.Or(req.Branch, "main"), "")
 	if err != nil {
 		return apitypes.ComposeSyncResult{}, err
@@ -156,14 +152,13 @@ func (c *Core) SyncCompose(ctx context.Context, a Actor, ref EnvRef) (apitypes.C
 	return c.syncComposeNow(ctx, a, es, row)
 }
 
-// syncComposeNow syncs row at its branch's head for a, who asked.
 func (c *Core) syncComposeNow(ctx context.Context, a Actor, es envScope, row store.ComposeSource) (apitypes.ComposeSyncResult, error) {
 	release, ok := c.holdComposeSync(ctx, row.ID)
 	if !ok {
 		return apitypes.ComposeSyncResult{}, ctx.Err()
 	}
 	defer release()
-	// Read again under the hold: a push's sync may have just changed it.
+
 	row, err := c.store.GetComposeSourceByID(ctx, row.ID)
 	if store.IsNotFound(err) {
 		return apitypes.ComposeSyncResult{}, notFound("%s doesn't follow a Compose file", es)
@@ -174,16 +169,11 @@ func (c *Core) syncComposeNow(ctx context.Context, a Actor, es envScope, row sto
 	return c.syncCompose(ctx, es, row, row.Branch, a.Name), nil
 }
 
-// syncCompose syncs row at ref (a commit or its branch) as by and records
-// the outcome: converts the file, plans it, stages it, and applies it
-// when auto_apply allows. A failure is the sync's outcome, not an error:
-// it is recorded and audited like the others. Callers hold the source
-// (holdComposeSync).
 func (c *Core) syncCompose(ctx context.Context, es envScope, row store.ComposeSource, ref, by string) apitypes.ComposeSyncResult {
 	out := apitypes.ComposeSyncResult{Warnings: []apitypes.ComposeWarning{}, Plan: newPlan(es.project.Name)}
 	commit, reads, outcome, summary := c.runComposeSync(ctx, es, row, ref, by, &out)
 	if outcome == apitypes.ComposeFailed && commit.SHA == "" {
-		commit.SHA = row.PendingSha // what the push named, if a push
+		commit.SHA = row.PendingSha
 	}
 	at := now()
 	stored, err := c.store.FinishComposeSync(ctx, store.FinishComposeSyncParams{
@@ -191,8 +181,7 @@ func (c *Core) syncCompose(ctx context.Context, es envScope, row store.ComposeSo
 		Outcome: string(outcome), Summary: summary, Reads: strings.Join(reads, "\n"), Synced: row.PendingSha, ID: row.ID,
 	})
 	if err != nil {
-		// Unrecorded: the queued commit stays queued, for the next push,
-		// sync or start; staging it again is a no-op.
+
 		c.log.Error("record a Compose sync", "env", es.String(), "err", err)
 		stored = row
 		stored.LastSha, stored.LastMessage, stored.LastAuthor, stored.LastAt, stored.Outcome, stored.Summary = commit.SHA, commit.Message, commit.Author, &at, string(outcome), summary
@@ -203,9 +192,6 @@ func (c *Core) syncCompose(ctx context.Context, es envScope, row store.ComposeSo
 	return out
 }
 
-// runComposeSync does syncCompose's work and says how it went: the
-// commit synced, the other files it read (from the repository's root),
-// the outcome and its one-line summary. It fills out's warnings and plan.
 func (c *Core) runComposeSync(ctx context.Context, es envScope, row store.ComposeSource, ref, by string, out *apitypes.ComposeSyncResult) (apitypes.Commit, []string, apitypes.ComposeOutcome, string) {
 	reads := strings.Split(row.Reads, "\n")
 	if row.Reads == "" {
@@ -229,8 +215,7 @@ func (c *Core) runComposeSync(ctx context.Context, es envScope, row store.Compos
 	if err != nil {
 		return fail(commit, err)
 	}
-	// The .env next to the file, then the env_file entries the
-	// conversion asks for, read relative to the file's directory.
+
 	dir := path.Dir(row.Path)
 	req := apitypes.ComposeImportRequest{Compose: string(b), EnvFiles: map[string]string{}, Environment: es.env.Name, Prune: row.Prune}
 	reads = nil
@@ -242,12 +227,11 @@ func (c *Core) runComposeSync(ctx context.Context, es envScope, row store.Compos
 		if len(reads) >= maxComposeReads {
 			return invalid("%s reads more than %d files", row.Path, maxComposeReads)
 		}
-		// Read or missing, it is one of the source's files: a push that
-		// adds a missing one syncs too.
+
 		reads = append(reads, full)
 		f, err := c.git.github.file(ctx, row.Repo, commit.SHA, full, cred, maxComposeSize)
 		if CodeOf(err) == apitypes.CodeNotFound {
-			return nil // the conversion says what is missing
+			return nil
 		}
 		if err != nil {
 			return err
@@ -276,9 +260,7 @@ func (c *Core) runComposeSync(ctx context.Context, es envScope, row store.Compos
 	}
 
 	actor := c.composeActor(es, row, by)
-	// A secret's value comes from the file only for a variable that
-	// doesn't exist yet, live or staged, checked as it is staged: one set
-	// in Dock since (a rotated password) keeps its value.
+
 	pr := composePruning(row.Prune)
 	pr.initValues = true
 	staged, waiting, err := c.applyProject(ctx, actor, es.project.Name, ar, pr)
@@ -292,8 +274,7 @@ func (c *Core) runComposeSync(ctx context.Context, es envScope, row store.Compos
 	}
 	why := composeAutoApply(row, es.env, staged.Plan, waiting[es.env.Name])
 	if why == "" {
-		// Nothing else may have been staged since this sync's own
-		// transaction: applying takes every staged change along.
+
 		if cur, err := c.pendingChanges(ctx, c.store.Queries, es, false); err != nil || len(staged.Staged) == 0 || cur.Count != staged.Staged[0].Count {
 			why = "other changes were staged meanwhile"
 		}
@@ -339,8 +320,6 @@ func composeAutoApply(row store.ComposeSource, e store.Environment, plan apitype
 	return ""
 }
 
-// planSummary is a plan in one line: "+1 service, −1 service, 3 other
-// changes; 2 need you; 1 warning".
 func planSummary(plan apitypes.ApplyPlan, warnings int) string {
 	var added, removed, other int
 	for _, ch := range plan.Changes {
@@ -376,9 +355,6 @@ func planSummary(plan apitypes.ApplyPlan, warnings int) string {
 	return line
 }
 
-// composeActor is who a sync acts as: the system, named by (the pusher
-// or the person who asked), limited to the source's environment, with
-// deploy, or admin when the source stages archives.
 func (c *Core) composeActor(es envScope, row store.ComposeSource, by string) Actor {
 	scope := apitypes.ScopeDeploy
 	if row.Prune {
@@ -387,8 +363,6 @@ func (c *Core) composeActor(es envScope, row store.ComposeSource, by string) Act
 	return Actor{Kind: "system", Name: by, Scope: scope, ProjectID: es.project.ID, EnvironmentID: es.env.ID}.InOrg(es.project.OrgID)
 }
 
-// installationCred is a token of App installation id for reading repo,
-// refused unless the installation is still assigned to org.
 func (c *Core) installationCred(ctx context.Context, org, id int64, repo string) (githubCred, error) {
 	inst, err := c.store.GetGitHubInstallation(ctx, id)
 	if err != nil && !store.IsNotFound(err) {
@@ -401,8 +375,6 @@ func (c *Core) installationCred(ctx context.Context, org, id int64, repo string)
 	return githubCred{token: token, kind: credInstall}, err
 }
 
-// findComposeFile checks that p is a file on branch of repo, or with no
-// p finds the first of the default names there.
 func (c *Core) findComposeFile(ctx context.Context, cred githubCred, repo, branch, p string) (string, error) {
 	try := []string{p}
 	if p == "" {
@@ -415,7 +387,7 @@ func (c *Core) findComposeFile(ctx context.Context, cred githubCred, repo, branc
 		}
 		if isDir {
 			if p == "" {
-				continue // a default name taken by a directory; try the next
+				continue
 			}
 			return "", invalid("%s is a directory on %s of %s; pass the Compose file's path, e.g. %s/compose.yaml", name, branch, repo, name)
 		}
@@ -433,8 +405,6 @@ func (c *Core) findComposeFile(ctx context.Context, cred githubCred, repo, branc
 	return "", notFound("%s has no %s at its root on %s; pass the Compose file's path with --path", repo, strings.Join(composeDefaultPaths, " or "), branch)
 }
 
-// validComposePath checks a Compose file's path in a repository: relative,
-// without . or .. parts. Empty stays empty (the default names).
 func validComposePath(p string) (string, error) {
 	p = strings.Trim(strings.TrimSpace(p), "/")
 	if p == "" {
@@ -451,17 +421,12 @@ func validComposePath(p string) (string, error) {
 	return p, nil
 }
 
-// queueComposePushes queues an App push on each of the repository's
-// sources that follow its branch and whose file (or a file it read) the
-// push changes, and returns what happened to each, for GitHub's delivery
-// log.
 func (c *Core) queueComposePushes(ctx context.Context, p pushPayload) ([]string, error) {
 	rows, err := c.store.ListRepoComposeSources(ctx, store.ListRepoComposeSourcesParams{RepoID: p.Repository.ID, InstallationID: p.Installation.ID})
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
-	// A push older than the replay window may have been forgotten by
-	// gitDelivery, so a captured body could be replayed (as queuePush).
+
 	if at, ok := p.pushedAt(); ok && now().Sub(at) > gitReplayWindow {
 		return []string{fmt.Sprintf("(Compose) push %s: ignored, it was pushed %s, longer ago than deliveries are remembered; push again to sync it", shortSHA(p.After), at.UTC().Format(time.DateOnly))}, nil
 	}
@@ -476,7 +441,7 @@ func (c *Core) queueComposePushes(ctx context.Context, p pushPayload) ([]string,
 		case ignored != "":
 			msg += ignored
 		default:
-			// Only if it still follows what the push was matched against.
+
 			n, err := c.store.SetComposePending(ctx, store.SetComposePendingParams{
 				PendingSha: sha, PendingBy: "github:" + loginOf(p.Pusher.Name),
 				ID: row.ID, RepoID: row.RepoID, Branch: row.Branch, Path: row.Path,
@@ -496,9 +461,6 @@ func (c *Core) queueComposePushes(ctx context.Context, p pushPayload) ([]string,
 	return msgs, nil
 }
 
-// composePushDecision returns the commit a push syncs, or why it is
-// ignored: another branch, a deleted branch, or none of the files the
-// source reads changed.
 func composePushDecision(row store.ComposeSource, p pushPayload) (string, string) {
 	if p.Ref != "refs/heads/"+row.Branch {
 		return "", fmt.Sprintf("ignored: push to %s, following %s", cleanLine(p.Ref, 255), row.Branch)
@@ -519,9 +481,6 @@ func composePushDecision(row store.ComposeSource, p pushPayload) (string, string
 	return p.After, ""
 }
 
-// touchesFile reports whether the pushed commits change any of files.
-// With no commits listed or the most GitHub lists, it can't tell, and
-// says yes.
 func touchesFile(commits []pushCommit, files []string) bool {
 	if len(commits) == 0 || len(commits) >= gitMaxPushCommits {
 		return true
@@ -538,9 +497,6 @@ func touchesFile(commits []pushCommit, files []string) bool {
 	return false
 }
 
-// kickComposeSync makes sure a worker syncs source id's queued commit:
-// one worker per source (composeWorkers); a push while it runs makes it
-// look at the row once more when it is done, whatever came meanwhile.
 func (c *Core) kickComposeSync(id int64) {
 	c.composeMu.Lock()
 	defer c.composeMu.Unlock()
@@ -555,15 +511,10 @@ func (c *Core) kickComposeSync(id int64) {
 	c.goCounted("syncing a Compose file", func() { c.composeWork(id) })
 }
 
-// composeWork is source id's worker: it syncs the queued commit, and
-// again while pushes came during a sync. It ends when nothing new came,
-// also when a sync couldn't record its end (the commit stays queued for
-// the next push, sync or start).
 func (c *Core) composeWork(id int64) {
 	exited := false
 	defer func() {
-		// A panic ends the worker (goCounted recovers it): free the source
-		// for the next kick.
+
 		if !exited {
 			c.composeMu.Lock()
 			delete(c.composeWorkers, id)
@@ -575,8 +526,7 @@ func (c *Core) composeWork(id int64) {
 		*c.composeWorkers[id] = false
 		c.composeMu.Unlock()
 		c.composeOnce(id)
-		// The check and the exit in one critical section: a kick after it
-		// starts a new worker, one before it runs this one again.
+
 		c.composeMu.Lock()
 		if !*c.composeWorkers[id] || c.ctx.Err() != nil {
 			delete(c.composeWorkers, id)
@@ -588,8 +538,6 @@ func (c *Core) composeWork(id int64) {
 	}
 }
 
-// composeOnce syncs source id's queued commit, if any, under the
-// source's hold (a sync asked for by hand may be running).
 func (c *Core) composeOnce(id int64) {
 	ctx := c.ctx
 	release, ok := c.holdComposeSync(ctx, id)
@@ -612,8 +560,7 @@ func (c *Core) composeOnce(id int64) {
 		c.log.Error("Compose sync", "source", id, "err", err)
 		return
 	}
-	// The repository's file is read and converted here: a panic on it is
-	// this sync's failure, recorded like any other.
+
 	if _, err := caught(c.log, "syncing a Compose file", func() (apitypes.ComposeSyncResult, error) {
 		return c.syncCompose(ctx, es, row, row.PendingSha, row.PendingBy), nil
 	}); err != nil {
@@ -626,7 +573,6 @@ func (c *Core) composeOnce(id int64) {
 	}
 }
 
-// resumeComposeSyncs starts the syncs of pushes queued before a restart.
 func (c *Core) resumeComposeSyncs(ctx context.Context) error {
 	ids, err := c.store.ListPendingComposeSources(ctx)
 	if err != nil {
@@ -638,8 +584,6 @@ func (c *Core) resumeComposeSyncs(ctx context.Context) error {
 	return nil
 }
 
-// holdComposeSync waits until no other sync of source id runs and claims
-// it; release ends the claim. False if ctx ends first.
 func (c *Core) holdComposeSync(ctx context.Context, id int64) (release func(), ok bool) {
 	for {
 		c.composeMu.Lock()
@@ -664,7 +608,6 @@ func (c *Core) holdComposeSync(ctx context.Context, id int64) (release func(), o
 	}
 }
 
-// toComposeSource is a source as the API shows it.
 func toComposeSource(es envScope, row store.ComposeSource) apitypes.ComposeSource {
 	out := apitypes.ComposeSource{
 		Project: es.project.Name, Environment: es.env.Name, Repo: row.Repo, Branch: row.Branch, Path: row.Path,
@@ -681,7 +624,6 @@ func toComposeSource(es envScope, row store.ComposeSource) apitypes.ComposeSourc
 	return out
 }
 
-// sourceFlags is what a source does beyond staging, for its audit line.
 func sourceFlags(row store.ComposeSource) string {
 	var out []string
 	if row.Prune {

@@ -22,24 +22,18 @@ import (
 // about a preview as a whole: how many may be open and when they sleep,
 // and the shared variables they copy.
 
-// variableKeyRe matches a variable key in a copy list.
 var variableKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// previewSetup is what previews cloned from one base environment are made
-// with: the environment's numbers and its services' settings.
 type previewSetup struct {
 	maxPreviews int64
-	// sleepAfter is in minutes; 0 never.
+
 	sleepAfter int64
-	// copyVariables are the variables whose literal values a preview
-	// copies, as service.KEY and shared.KEY.
+
 	copyVariables []string
-	// data is what services' volumes start with, by name; a service
-	// missing starts empty.
+
 	data map[string]previewDataSetting
 }
 
-// previewSetupOf reads a base environment's preview setup: two queries.
 func (c *Core) previewSetupOf(ctx context.Context, envID int64) (previewSetup, error) {
 	out := previewSetup{maxPreviews: defaultMaxPreviews, sleepAfter: apitypes.SleepAfterDefault, copyVariables: []string{}, data: map[string]previewDataSetting{}}
 	ep, err := c.store.GetEnvironmentPreviews(ctx, envID)
@@ -68,11 +62,6 @@ func (c *Core) previewSetupOf(ctx context.Context, envID int64) (previewSetup, e
 	return out, nil
 }
 
-// previewTouches reports whether a pull request changes something in the
-// directory of one of the services it would build, as pushes are judged
-// (touches): one compare call to GitHub. When GitHub can't say (the diff
-// is too big, or the call fails), it counts as touched. Otherwise it also
-// returns the directories it left alone, for the delivery's answer.
 func (c *Core) previewTouches(ctx context.Context, base envScope, matched []store.GitConnection, ev pullRequestPayload) (string, bool) {
 	var dirs []string
 	for _, conn := range matched {
@@ -102,12 +91,8 @@ func (c *Core) previewTouches(ctx context.Context, base envScope, matched []stor
 	return strings.Join(dirs, " or "), false
 }
 
-// maxCompareFiles is the most files GitHub lists in a comparison.
 const maxCompareFiles = 300
 
-// changedFiles lists the files a pull request changes, from the merge
-// base of baseRef to head; ok is false when GitHub didn't list them all
-// or couldn't be asked.
 func (g githubClient) changedFiles(ctx context.Context, repo, baseRef, head string, cred githubCred) ([]string, bool) {
 	var out struct {
 		Files *[]struct {
@@ -167,7 +152,7 @@ func (c *Core) GetPreviews(ctx context.Context, a Actor, project string) (apityp
 		}
 	}
 	if len(out.Environments) > 0 {
-		// The single-base fields, from the first base.
+
 		first := out.Environments[0]
 		out.Enabled, out.Base = true, first.Environment
 		out.MaxPreviews, out.SleepAfterMinutes, out.UpdatedBy, out.UpdatedAt = first.MaxPreviews, first.SleepAfterMinutes, first.UpdatedBy, first.UpdatedAt
@@ -200,7 +185,6 @@ func (c *Core) GetPreviews(ctx context.Context, a Actor, project string) (apityp
 	return out, nil
 }
 
-// servicePreviewsOf is a service_previews row as the API has it.
 func servicePreviewsOf(r store.ServicePreview) apitypes.ServicePreviews {
 	t := r.UpdatedAt
 	return apitypes.ServicePreviews{
@@ -209,8 +193,6 @@ func servicePreviewsOf(r store.ServicePreview) apitypes.ServicePreviews {
 	}
 }
 
-// environmentPreviews is an environment's preview numbers, the defaults
-// when it has none.
 func (c *Core) environmentPreviews(ctx context.Context, envID int64) (apitypes.EnvironmentPreviews, error) {
 	out := apitypes.EnvironmentPreviews{MaxPreviews: defaultMaxPreviews, SleepAfterMinutes: apitypes.SleepAfterDefault, CopyShared: []string{}}
 	ep, err := c.store.GetEnvironmentPreviews(ctx, envID)
@@ -241,7 +223,7 @@ func (c *Core) GetServicePreviews(ctx context.Context, a Actor, ref ServiceRef) 
 		return out, err
 	}
 	if _, ok := copyEngine(ss.svc); ok {
-		// What a masked copy replaces, for choosing one.
+
 		out.CopyMaxMB = c.copyMaxMB()
 		marks, err := c.store.ListSensitiveColumns(ctx, ss.svc.ID)
 		if err != nil {
@@ -315,8 +297,6 @@ func (c *Core) SetServicePreviews(ctx context.Context, a Actor, ref ServiceRef, 
 	return c.GetServicePreviews(ctx, a, ref)
 }
 
-// describeServicePreviews is the audit summary of a service's preview
-// settings.
 func describeServicePreviews(conn store.GitConnection, req apitypes.SetServicePreviewsRequest, keys []string) string {
 	var parts []string
 	switch {
@@ -344,9 +324,6 @@ func describeServicePreviews(conn store.GitConnection, req apitypes.SetServicePr
 	return "previews: " + strings.Join(parts, "; ")
 }
 
-// oneBasePerBranch refuses a second environment of a project previewing
-// pull requests into the same repository and branch: a pull request has
-// one preview, cloned from one base. The caller holds previews.mu.
 func (c *Core) oneBasePerBranch(ctx context.Context, ss svcScope, conn store.GitConnection) error {
 	rows, err := c.store.ListProjectServicePreviews(ctx, ss.project.ID)
 	if err != nil {
@@ -362,8 +339,6 @@ func (c *Core) oneBasePerBranch(ctx context.Context, ss svcScope, conn store.Git
 	return nil
 }
 
-// notPreviewEnv refuses settings in a preview environment: previews are
-// cloned from long-lived ones.
 func (c *Core) notPreviewEnv(ctx context.Context, es envScope) error {
 	if _, err := c.store.GetPreviewByEnvironment(ctx, es.env.ID); err == nil {
 		return invalid("%s is a preview environment; previews are cloned from a long-lived one, e.g. staging", es)
@@ -373,7 +348,6 @@ func (c *Core) notPreviewEnv(ctx context.Context, es envScope) error {
 	return nil
 }
 
-// copyKeys checks and sorts a copy list of variable keys.
 func copyKeys(in []string) ([]string, error) {
 	keys := make([]string, 0, len(in))
 	for _, k := range in {
@@ -441,7 +415,7 @@ func (c *Core) SetEnvironmentPreviews(ctx context.Context, a Actor, ref EnvRef, 
 		}); err != nil {
 			return err
 		}
-		// Open previews follow their base's setting.
+
 		return q.SetPreviewsSleepAfter(ctx, store.SetPreviewsSleepAfterParams{SleepAfterMinutes: int64(sleepAfter), BaseEnvironmentID: es.env.ID})
 	})
 	c.previews.mu.Unlock()

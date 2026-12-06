@@ -14,11 +14,8 @@ import (
 // narrowed. An agent may tighten them but never loosen: it acts with the
 // person's own `dock login`, so only the person signed in loosens them.
 
-// agentKindNames name agentKinds in the API.
 var agentKindNames = [3]string{"production", "other", "previews"}
 
-// agentMatrix is a setting for every area role and kind, with the
-// defaults filled in: the person's (agent 0), or an agent's narrowing.
 func agentMatrix(rows []store.AgentSetting, agent int64) []apitypes.AgentSetting {
 	out := []apitypes.AgentSetting{}
 	for _, r := range agentAreas() {
@@ -38,8 +35,6 @@ func agentMatrix(rows []store.AgentSetting, agent int64) []apitypes.AgentSetting
 	return out
 }
 
-// agentFor checks agent is one of the person's own agents: a `dock
-// login` of theirs. 0 is all of them.
 func (c *Core) agentFor(ctx context.Context, a Actor, agent int64) error {
 	if agent == 0 {
 		return nil
@@ -200,8 +195,7 @@ func (c *Core) SetAgentRules(ctx context.Context, a Actor, req apitypes.AgentSet
 		}
 		next[ai*3+ki] = s
 	}
-	// The rules cap every agent, so an agent only tightens them: a token
-	// that loosened them would lift its own ceiling.
+
 	if a.Kind == "token" {
 		for i, s := range next {
 			r, was := areas[i/3], cur.Settings[i]
@@ -244,8 +238,7 @@ func (c *Core) SetAgentRulesBypass(ctx context.Context, a Actor, ref string, byp
 	if err := a.requireUnlimited(apitypes.ScopeAdmin, "managing agent rules"); err != nil {
 		return apitypes.AgentAccess{}, err
 	}
-	// The rules cap every agent, so none lifts them, for itself or for a
-	// token it made: a person does. Ending an exemption only tightens.
+
 	if bypass && a.Kind == "token" {
 		return apitypes.AgentAccess{}, a.refuse(apitypes.Refusal{
 			DecidedBy: apitypes.RefusedPerson, Action: "exempting a token from the agent rules", Need: "person",
@@ -268,9 +261,6 @@ func (c *Core) SetAgentRulesBypass(ctx context.Context, a Actor, ref string, byp
 	return c.AgentAccess(ctx, a, t.Name)
 }
 
-// orgRules is an org's agent rules, read once and kept (Core.agentRules)
-// until SetAgentRules changes them: every agent's request reads them, so
-// they cost no query there. A read that raced a change isn't kept.
 func (c *Core) orgRules(ctx context.Context, orgID int64) ([]store.AgentRule, error) {
 	if v, ok := c.agentRules.Load(orgID); ok {
 		return v.([]store.AgentRule), nil
@@ -281,7 +271,7 @@ func (c *Core) orgRules(ctx context.Context, orgID int64) ([]store.AgentRule, er
 		return nil, err
 	}
 	if c.rulesGen.Load() == gen {
-		// No change since the read began: keep it.
+
 		c.agentRules.Store(orgID, rows)
 	}
 	return rows, nil

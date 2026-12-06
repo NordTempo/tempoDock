@@ -9,7 +9,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// siteBotRequests caps the bots SiteBots lists from the proxy.
 const siteBotRequests = 100
 
 // SiteBots returns what bots did on a site in a range (ADR 0116): each
@@ -30,7 +29,7 @@ func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q St
 		LeftOut: []apitypes.BotLeftOut{}, LeftOutDays: []apitypes.DayCount{},
 		Requests: []apitypes.BotRequests{}, RequestDays: []apitypes.BotDay{}, Companies: bots.Operators()}
 	if s.site.ServiceID != nil {
-		// Hours whose start is in the range, as the traffic counts keep.
+
 		since, until := query.From/1000, (query.To+999)/1000
 		since -= since % trafficHour
 		rows, err := c.store.TrafficBots(ctx, store.TrafficBotsParams{ServiceID: *s.site.ServiceID, Since: since, Until: until, Lim: siteBotRequests})
@@ -75,7 +74,7 @@ func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q St
 			row.Network = &apitypes.BotNetwork{ID: n.ID, Name: n.Name, Crawler: n.Crawler}
 		}
 		if row.Reason == "" {
-			row.Reason = "signs" // a reason newer than this Dock
+			row.Reason = "signs"
 		}
 		out.LeftOut = append(out.LeftOut, row)
 	}
@@ -85,14 +84,12 @@ func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q St
 	return out, nil
 }
 
-// botReasons name analytics.BotReason in the API.
 var botReasons = map[analytics.BotReason]string{
 	analytics.BotUserAgent: "user_agent", analytics.BotAutomation: "automation", analytics.BotHeaders: "headers",
 	analytics.BotSigns: "signs", analytics.BotNetwork: "network", analytics.BotHosting: "hosting",
 	analytics.BotRate: "rate",
 }
 
-// botInfo is a catalog bot in the API.
 func botInfo(b bots.Bot) apitypes.Bot {
 	return apitypes.Bot{ID: b.ID, Name: b.Name, Operator: b.Operator, Kind: string(b.Kind)}
 }

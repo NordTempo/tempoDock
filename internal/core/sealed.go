@@ -28,8 +28,7 @@ var (
 	sealedOrgVariable     = secrets.Column{Table: "org_variables", Name: "value", Key: []string{"org_id", "key"}}
 	sealedRegistrySecret  = secrets.Column{Table: "registry_credentials", Name: "secret", Key: []string{"org_id", "host"}}
 	sealedReleaseConfig   = secrets.Column{Table: "releases", Name: "config", Key: []string{"service_id", "number"}}
-	// A platform channel is named by its name, an org's by "<org>/<name>"
-	// (channelAAD): platform channels kept the AAD they had before orgs.
+
 	sealedAlertChannel    = secrets.Column{Table: "alert_channels", Name: "config", Key: []string{"ifnull(org_id || '/', '') || name"}}
 	sealedLogDrain        = secrets.Column{Table: "log_drains", Name: "config", Key: []string{"environment_id", "name"}}
 	sealedStatusHook      = secrets.Column{Table: "status_hooks", Name: "config", Key: []string{"page_id", "name"}}
@@ -37,9 +36,9 @@ var (
 	sealedGitToken        = secrets.Column{Table: "git_connections", Name: "token", Key: []string{"service_id"}}
 	sealedAccessKey       = secrets.Column{Table: "service_access", Name: "key", Key: []string{"service_id"}}
 	sealedStorageKeys     = secrets.Column{Table: "storage_connections", Name: "credentials", Key: []string{"name"}}
-	sealedCloudflareToken = secrets.Column{Table: "cloudflare_connections", Name: "token", Key: []string{"ifnull(org_id || '/', '') || name"}} // as a channel's (cloudflareAAD)
-	sealedTunnelToken     = secrets.Column{Table: "cloudflare_tunnels", Name: "token", Key: []string{"tunnel_id"}}                             // the tunnel's, wherever its row points
-	sealedWildcardKey     = secrets.Column{Table: "wildcard_certificates", Name: "key", Key: []string{"base_domain"}}                          // ADR 0090
+	sealedCloudflareToken = secrets.Column{Table: "cloudflare_connections", Name: "token", Key: []string{"ifnull(org_id || '/', '') || name"}}
+	sealedTunnelToken     = secrets.Column{Table: "cloudflare_tunnels", Name: "token", Key: []string{"tunnel_id"}}
+	sealedWildcardKey     = secrets.Column{Table: "wildcard_certificates", Name: "key", Key: []string{"base_domain"}} // ADR 0090
 	sealedACMEKey         = secrets.Column{Table: "acme_accounts", Name: "key", Key: []string{"directory"}}
 	// sealedCertificateKey is an uploaded certificate's key (ADR 0112).
 	sealedCertificateKey = secrets.Column{Table: "custom_certificates", Name: "key", Key: []string{"org_id", "fingerprint"}}
@@ -62,8 +61,7 @@ var (
 	sealedUserFactor = secrets.Column{Table: "user_factors", Name: "secret", Key: []string{"user_id", "kind", "coalesce(hex(credential_id), '')"}}
 	// sealedSSOSecret is an identity provider's client secret (ADR 0065).
 	sealedSSOSecret = secrets.Column{Table: "sso_providers", Name: "client_secret", Key: []string{"name"}}
-	// sealedSessionIDToken is the ID token a single sign-on session signed
-	// in with, for its logout's id_token_hint, bound to the session.
+
 	sealedSessionIDToken = secrets.Column{Table: "sessions", Name: "sso_id_token", Key: []string{"hash"}}
 	// sealedEmailPassword is the platform's SMTP password, and
 	// sealedEmailBody a queued mail, bound to its row's nonce (ADR 0079).
@@ -81,7 +79,6 @@ var (
 	}
 )
 
-// The AADs of the one-row tables' values.
 var (
 	backupKeysAAD             = sealedBackupKeys.AAD()
 	backupPasswordAAD         = sealedBackupPassword.AAD()
@@ -93,8 +90,6 @@ var (
 	heartbeatURLAAD           = sealedHeartbeatURL.AAD()
 )
 
-// variableAAD binds a variable's live and staged value (serviceID nil:
-// shared). It is the AAD of the values a release carried, too.
 func variableAAD(envID int64, serviceID *int64, key string) secrets.AAD {
 	var svc int64
 	if serviceID != nil {
@@ -103,13 +98,10 @@ func variableAAD(envID int64, serviceID *int64, key string) secrets.AAD {
 	return sealedVariableValue.AAD(strconv.FormatInt(envID, 10), strconv.FormatInt(svc, 10), key)
 }
 
-// factorAAD binds a user's second factor of kind; credentialID is a
-// passkey's, nil for an authenticator app.
 func factorAAD(userID int64, kind string, credentialID []byte) secrets.AAD {
 	return sealedUserFactor.AAD(strconv.FormatInt(userID, 10), kind, strings.ToUpper(hex.EncodeToString(credentialID)))
 }
 
-// ssoSecretAAD binds the client secret of provider name.
 func ssoSecretAAD(name string) secrets.AAD {
 	return sealedSSOSecret.AAD(name)
 }
@@ -133,8 +125,7 @@ func (c *Core) resealSSOSecrets(ctx context.Context) error {
 			old := secrets.Column{Table: sealedSSOSecret.Table, Name: sealedSSOSecret.Name, Key: []string{"org_id", "name"}}
 			secret, err := c.box.Open(r.SsoProvider.ClientSecret, old.AAD(strconv.FormatInt(r.SsoReseal.OrgID, 10), r.SsoReseal.Name))
 			if err != nil {
-				// Resealed by another process first, or unreadable: then
-				// sign-ins through it fail until an operator sets it again.
+
 				if _, again := c.box.Open(r.SsoProvider.ClientSecret, ssoSecretAAD(r.SsoProvider.Name)); again != nil {
 					c.log.Warn("sso: can't open a client secret to reseal it; set it again with `dock sso set --client-secret`", "provider", r.SsoProvider.Name, "err", err)
 				}
@@ -153,7 +144,6 @@ func (c *Core) resealSSOSecrets(ctx context.Context) error {
 	return nil
 }
 
-// orgVariableAAD binds an org variable's value.
 func orgVariableAAD(orgID int64, key string) secrets.AAD {
 	return sealedOrgVariable.AAD(strconv.FormatInt(orgID, 10), key)
 }
@@ -170,13 +160,10 @@ func registrySecretAAD(orgID int64, host string) secrets.AAD {
 	return sealedRegistrySecret.AAD(strconv.FormatInt(orgID, 10), host)
 }
 
-// releaseAAD binds a release's config.
 func releaseAAD(serviceID, number int64) secrets.AAD {
 	return sealedReleaseConfig.AAD(strconv.FormatInt(serviceID, 10), strconv.FormatInt(number, 10))
 }
 
-// gitSecretAAD and gitTokenAAD bind a service's git connection's webhook
-// secret and GitHub token.
 func gitSecretAAD(serviceID int64) secrets.AAD {
 	return sealedGitSecret.AAD(strconv.FormatInt(serviceID, 10))
 }
@@ -185,30 +172,22 @@ func gitTokenAAD(serviceID int64) secrets.AAD {
 	return sealedGitToken.AAD(strconv.FormatInt(serviceID, 10))
 }
 
-// accessKeyAAD binds the key a service's login protection signs with.
 func accessKeyAAD(serviceID int64) secrets.AAD {
 	return sealedAccessKey.AAD(strconv.FormatInt(serviceID, 10))
 }
 
-// saltAAD binds an analytics day's salt.
 func saltAAD(day int64) secrets.AAD {
 	return sealedAnalyticsSalt.AAD(strconv.FormatInt(day, 10))
 }
 
-// yearSaltAAD binds a yearly salt to its year.
 func yearSaltAAD(year int64) secrets.AAD {
 	return sealedYearSalt.AAD(strconv.FormatInt(year, 10))
 }
 
-// appKeyAAD, appWebhookSecretAAD and appClientSecretAAD bind a GitHub
-// App's private key, webhook secret and OAuth client secret to its row.
 func appKeyAAD(hookID string) secrets.AAD           { return sealedAppKey.AAD(hookID) }
 func appWebhookSecretAAD(hookID string) secrets.AAD { return sealedAppWebhookSecret.AAD(hookID) }
 func appClientSecretAAD(hookID string) secrets.AAD  { return sealedAppClientSecret.AAD(hookID) }
 
-// install.secrets_format: secretsBound once every value is bound,
-// secretsAppsBound once the GitHub App migrated into github_apps is bound
-// to its row too (resealGitHubApps).
 const (
 	secretsBound     = 2
 	secretsAppsBound = 3
@@ -247,12 +226,6 @@ func (c *Core) resealSecrets(ctx context.Context) error {
 	return nil
 }
 
-// resealGitHubApps binds the values of the GitHub App migration 0134
-// moved into github_apps to its row: they were sealed for the one-row
-// github_app table. A value that already opens bound to its row (resealed
-// by an earlier run, or bound from unsealed by ResealColumns) is left as
-// it is, so this is idempotent; one that opens neither way is left to
-// fail when read, as ResealColumns does.
 func (c *Core) resealGitHubApps(ctx context.Context) error {
 	apps, err := c.store.ListGitHubApps(ctx)
 	if err != nil {
@@ -298,9 +271,6 @@ func (c *Core) resealGitHubApps(ctx context.Context) error {
 	return nil
 }
 
-// resealCarried binds the variable values releases carried (carried.go)
-// to their variables. Reseal gives a carried value the same bytes as the
-// live variable it is a copy of, so restaging still finds it by bytes.
 func (c *Core) resealCarried(ctx context.Context) error {
 	rows, err := c.store.ListCarriedVariables(ctx)
 	if err != nil {

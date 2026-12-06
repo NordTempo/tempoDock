@@ -18,8 +18,6 @@ import (
 // (configureBuilder). Servers' names are the platform's (ADR 0027), so
 // every operation here is a platform one.
 
-// builderStatusTimeout bounds asking each builder for BuildKit's state
-// when the Builders page lists them; one that doesn't answer is unknown.
 const builderStatusTimeout = 3 * time.Second
 
 // ListBuilders lists the builders with BuildKit's state on each, asked of
@@ -69,7 +67,6 @@ func (c *Core) ListBuilders(ctx context.Context, a Actor) (apitypes.Builders, er
 	return out, nil
 }
 
-// toBuilder converts a builder's row and its limits.
 func toBuilder(s store.Server, limits []store.ListBuilderScopesRow, status apitypes.ServerStatus) apitypes.Builder {
 	only := make([]apitypes.BuilderScope, 0, len(limits))
 	for _, l := range limits {
@@ -118,8 +115,6 @@ func (c *Core) AddBuilder(ctx context.Context, a Actor, req apitypes.AddBuilderR
 	return c.setBuilder(ctx, a, srv, true, u, "builder.add")
 }
 
-// sizedBuildMemory is a new builder's memory cap from its server's: a
-// quarter, 2 to 8 GB, in 512 MB steps (2 GB when it hasn't reported it).
 func sizedBuildMemory(serverBytes int64) int {
 	mb := int(serverBytes>>20) / 4 / 512 * 512
 	return min(max(mb, 2048), 8192)
@@ -158,17 +153,11 @@ func (c *Core) RemoveBuilder(ctx context.Context, a Actor, name string) error {
 	return err
 }
 
-// builderLimits is a builder's limit resolved: rows to write, and each
-// org or org/project as it was given.
 type builderLimits struct {
 	rows  []store.AddBuilderScopeParams
 	names []string
 }
 
-// setBuilder validates and writes srv's builder settings with req applied,
-// records them, and tells the server and the queues (builderChanged). The
-// row is read again inside the write's transaction, so a change made
-// meanwhile (another operator's limit) is built on, never undone.
 func (c *Core) setBuilder(ctx context.Context, a Actor, srv store.Server, builder bool, req apitypes.UpdateBuilderRequest, action string) (apitypes.Builder, error) {
 	var limits *builderLimits
 	if req.Only != nil {
@@ -185,9 +174,7 @@ func (c *Core) setBuilder(ctx context.Context, a Actor, srv store.Server, builde
 		if before, err = q.GetServer(ctx, srv.ID); err != nil {
 			return err
 		}
-		// What the caller checked on its earlier read, again on this one:
-		// a builder removed meanwhile isn't brought back by an update,
-		// and one added meanwhile isn't added twice.
+
 		switch {
 		case action == "builder.update" && !before.Builder:
 			return invalid("server %s isn't a builder; add it with `dock builder add %s`", srv.Name, srv.Name)
@@ -235,9 +222,6 @@ func (c *Core) setBuilder(ctx context.Context, a Actor, srv store.Server, builde
 	return c.builderOf(ctx, next)
 }
 
-// builderParams is the write that applies req to srv, the server's row
-// as it is now, and what it changes in words. limits is req.Only resolved,
-// nil when req leaves the limit as it is.
 func (c *Core) builderParams(srv store.Server, builder bool, req apitypes.UpdateBuilderRequest, limits *builderLimits) (store.UpdateBuilderSettingsParams, []string, error) {
 	p := store.UpdateBuilderSettingsParams{
 		Builder: builder, BuildsProduction: srv.BuildsProduction, BuildsNonProduction: srv.BuildsNonProduction,
@@ -311,8 +295,6 @@ func (c *Core) builderParams(srv store.Server, builder bool, req apitypes.Update
 	return p, changes, nil
 }
 
-// builderScopes resolves a builder's limit, org or org/project names,
-// in one query, and names each as it was given.
 func (c *Core) builderScopes(ctx context.Context, server int64, only []apitypes.BuilderScope) ([]store.AddBuilderScopeParams, []string, error) {
 	if len(only) == 0 {
 		return nil, nil, nil
@@ -355,7 +337,6 @@ func (c *Core) builderScopes(ctx context.Context, server int64, only []apitypes.
 	return out, names, nil
 }
 
-// builderOf is srv as a builder, without asking it for BuildKit's state.
 func (c *Core) builderOf(ctx context.Context, srv store.Server) (apitypes.Builder, error) {
 	scopes, err := c.loadBuildScopes(ctx)
 	if err != nil {
@@ -366,9 +347,6 @@ func (c *Core) builderOf(ctx context.Context, srv store.Server) (apitypes.Builde
 	return b, nil
 }
 
-// builderChanged follows a change to whether srv builds, what, and how:
-// the server gets its settings and slots, a new builder fetches what
-// builds need, and queued scans may have a scanner now, or another one.
 func (c *Core) builderChanged(ctx context.Context, before, after store.Server) {
 	if after.Builder {
 		c.configureBuilder(ctx, after.ID)

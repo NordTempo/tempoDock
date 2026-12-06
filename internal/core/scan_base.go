@@ -33,17 +33,10 @@ import (
 // minute instead of a day later. CheckImageTag asks for one service's tag
 // at once and doesn't move that.
 
-// maxBaseChecks bounds the base images one daily check asks about.
 const maxBaseChecks = 200
 
-// tagCheckEvery is how often the scanner checks base images' tags.
 const tagCheckEvery = 24 * time.Hour
 
-// tagCheckDue reports whether the daily check of base images' tags is
-// due at at. When it isn't, it lowers scans.refreshAt to when it will be,
-// so the hourly pass (kickScanRefresh) starts the scanner for it; call it
-// after scanRefreshDue, which sets refreshAt for the databases. Offline
-// installs (only imported databases) don't check.
 func (c *Core) tagCheckDue(at time.Time) bool {
 	if c.cfg.Scan.Offline {
 		return false
@@ -61,12 +54,6 @@ func (c *Core) tagCheckDue(at time.Time) bool {
 	return false
 }
 
-// checkTags is the daily check as a scan step on srv: every live base
-// image's tag, then the services that follow theirs are updated
-// (autoUpdateImages). Cut short by a build or deploy, it stays due.
-// Registries that didn't answer wait for the next day, like a failed
-// database refresh. The updates run under the daemon's context, not the
-// step's: their own deploys count as busy, which cancels the step.
 func (c *Core) checkTags(ctx context.Context, srv store.Server) {
 	if rt := c.connected(srv.ID); rt != nil {
 		c.checkBaseImages(ctx, srv, rt)
@@ -76,7 +63,7 @@ func (c *Core) checkTags(ctx context.Context, srv store.Server) {
 	}
 	c.autoUpdateImages(c.ctx)
 	if c.ctx.Err() != nil {
-		return // stopped before its updates were started: due again
+		return
 	}
 	at := now()
 	if err := c.store.SetTagsChecked(c.ctx, store.SetTagsCheckedParams{TagsCheckedAt: at.Unix(), UpdatedAt: at}); err != nil {
@@ -87,9 +74,6 @@ func (c *Core) checkTags(ctx context.Context, srv store.Server) {
 	c.scans.mu.Unlock()
 }
 
-// checkBaseImages asks rt's registries which digest each live base
-// image's tag points at now and records whether the images built on it
-// are behind. It runs inside a scan step: a build or deploy cancels it.
 func (c *Core) checkBaseImages(ctx context.Context, srv store.Server, rt node.Runtime) {
 	bases, err := c.store.ListLiveBaseImages(ctx, maxBaseChecks)
 	if err != nil {
@@ -103,15 +87,12 @@ func (c *Core) checkBaseImages(ctx context.Context, srv store.Server, rt node.Ru
 			return
 		}
 		if _, err := c.checkTag(ctx, srv, rt, b.OrgID, b.BaseImage); err != nil && ctx.Err() == nil {
-			// A registry that won't answer leaves the last answer standing.
+
 			c.log.Info("check a base image", "image", b.BaseImage, "err", err)
 		}
 	}
 }
 
-// checkTag asks the registry (from srv, with orgID's credentials) what
-// tag points at now and records it on every scan whose base it is,
-// telling their open pages. It returns those scans.
 func (c *Core) checkTag(ctx context.Context, srv store.Server, rt node.Runtime, orgID int64, tag string) ([]store.ImageScan, error) {
 	opts, err := c.pullOptionsFor(ctx, orgID, tag, srv)
 	if err != nil {
@@ -131,14 +112,8 @@ func (c *Core) checkTag(ctx context.Context, srv store.Server, rt node.Runtime, 
 	return rows, nil
 }
 
-// tagCheckFresh is how recent a tag's check must be for a new template
-// database to start on what it saw: older (scanning off, an offline
-// install) may be behind the template's pinned image.
 const tagCheckFresh = 48 * time.Hour
 
-// imageTag is ref without its digest when it names a tag
-// ("postgres:17-alpine@sha256:..." is "postgres:17-alpine"), else "":
-// "postgres@sha256:..." and "localhost:5000/app" follow no tag.
 func imageTag(ref string) string {
 	name, _, _ := strings.Cut(ref, "@")
 	if strings.LastIndexByte(name, ':') <= strings.LastIndexByte(name, '/') {
@@ -147,9 +122,6 @@ func imageTag(ref string) string {
 	return name
 }
 
-// templateImage is the image a new database from t starts on: the
-// template's tag at the digest its last daily check saw, when that is
-// recent, else the template's pinned image. q may be a transaction's.
 func (c *Core) templateImage(ctx context.Context, q *store.Queries, t dbTemplate) string {
 	tag := imageTag(t.image)
 	if tag == "" {

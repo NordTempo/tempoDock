@@ -17,39 +17,12 @@ import (
 // built here and stored as any other; ssoWhere reads the fields back from
 // it, so nothing but the issuer is kept.
 
-// microsoftDotCom is where Microsoft Entra ID's tenants are.
 const microsoftDotCom = "https://login.microsoftonline.com"
 
-// gitlabDotCom is the gitlab kind's issuer without a domain.
 const gitlabDotCom = "https://gitlab.com"
 
-// microsoftConsumers is the tenant of personal Microsoft accounts.
 const microsoftConsumers = "9188040d-6c67-4c5b-b112-36a304b66dad"
 
-// ssoSendsAuthTime says, for every OpenID Connect kind, whether its ID
-// tokens are known to carry auth_time when Dock asks for a new sign-in
-// (max_age=0, prompt=login). A step-up through a kind that is refuses an
-// answer without it; the others are taken on a new ID token and logged
-// (ssoFlow.confirmed). True only where the provider's own documentation
-// says so plainly (read 2026-11-18); when in doubt, false:
-//
-//   - okta: auth_time is a base claim, "always present".
-//     https://developer.okta.com/docs/reference/api/oidc/
-//   - auth0: auth_time is "included automatically in the ID token" for
-//     prompt=login or max_age=0.
-//     https://auth0.com/docs/authenticate/login/max-age-reauthentication
-//   - gitlab: auth_time is listed among the ID token's claims.
-//     https://docs.gitlab.com/integration/openid_connect_provider/
-//   - microsoft: auth_time is an optional claim, added per app
-//     registration; max_age isn't documented.
-//     https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference
-//   - google: auth_time must be enabled and asked for with a claims
-//     parameter Dock doesn't send.
-//     https://developers.google.com/identity/openid-connect/openid-connect
-//   - keycloak, authentik: their code sets it (Keycloak through a mapper
-//     of the default basic scope, which a client may drop), but their
-//     documentation doesn't say so.
-//   - oidc: anyone's server.
 var ssoSendsAuthTime = map[apitypes.SSOKind]bool{
 	apitypes.SSOOkta:      true,
 	apitypes.SSOAuth0:     true,
@@ -61,15 +34,11 @@ var ssoSendsAuthTime = map[apitypes.SSOKind]bool{
 	apitypes.SSOOIDC:      false,
 }
 
-// namedKind reports whether kind builds its issuer from an SSOWhere.
 func namedKind(kind apitypes.SSOKind) bool {
 	_, ok := apitypes.SSOKindNames[kind]
 	return ok && kind != apitypes.SSOGitHub && kind != apitypes.SSOOIDC && kind != apitypes.SSOGoogle
 }
 
-// presetIssuer builds a named kind's issuer from w, checking w has what
-// the kind takes and nothing else. A microsoft tenant given by a domain
-// still needs resolveIssuer.
 func (s ssoState) presetIssuer(kind apitypes.SSOKind, w apitypes.SSOWhere) (string, error) {
 	label := apitypes.SSOKindNames[kind]
 	takes := func(tenant, domain, realm bool) error {
@@ -101,7 +70,7 @@ func (s ssoState) presetIssuer(kind apitypes.SSOKind, w apitypes.SSOWhere) (stri
 			return "", err
 		}
 		base, err := validBaseURL(label, w.Domain)
-		if kind == apitypes.SSOAuth0 { // Auth0's issuer ends in a slash
+		if kind == apitypes.SSOAuth0 {
 			base += "/"
 		}
 		return base, err
@@ -129,7 +98,6 @@ func (s ssoState) presetIssuer(kind apitypes.SSOKind, w apitypes.SSOWhere) (stri
 	return "", fmt.Errorf("presetIssuer: %s is not a named kind", kind)
 }
 
-// whereWords says what a named kind takes, for errors.
 func whereWords(kind apitypes.SSOKind) string {
 	switch kind {
 	case apitypes.SSOMicrosoft:
@@ -144,8 +112,6 @@ func whereWords(kind apitypes.SSOKind) string {
 	return "only a domain"
 }
 
-// ssoWhere reads back what a named kind's issuer was built from; nothing
-// for other kinds.
 func (s ssoState) ssoWhere(kind apitypes.SSOKind, issuer string) apitypes.SSOWhere {
 	switch kind {
 	case apitypes.SSOMicrosoft:
@@ -163,9 +129,6 @@ func (s ssoState) ssoWhere(kind apitypes.SSOKind, issuer string) apitypes.SSOWhe
 	return apitypes.SSOWhere{}
 }
 
-// resolveIssuer turns a microsoft issuer of a tenant's domain into its
-// tenant ID's, the one its tokens carry: discovery under the domain
-// names it. Other issuers are kept.
 func (s ssoState) resolveIssuer(ctx context.Context, log *slog.Logger, kind apitypes.SSOKind, issuer string) (string, error) {
 	tenant := s.ssoWhere(kind, issuer).Tenant
 	if kind != apitypes.SSOMicrosoft || isUUID(tenant) {
@@ -186,7 +149,6 @@ func (s ssoState) resolveIssuer(ctx context.Context, log *slog.Logger, kind apit
 	return doc.Issuer, nil
 }
 
-// getJSON reads url into v.
 func (s ssoState) getJSON(ctx context.Context, url string, v any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -226,7 +188,6 @@ func validTenant(s string) (string, error) {
 	return s, nil
 }
 
-// isUUID reports whether s is a lowercase UUID, as Microsoft's tenant IDs.
 func isUUID(s string) bool {
 	if len(s) != 36 {
 		return false
@@ -246,8 +207,6 @@ func isUUID(s string) bool {
 	return true
 }
 
-// validBaseURL checks where a named provider is: a domain or a URL
-// (https, or http on localhost), without a trailing slash.
 func validBaseURL(label, s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {

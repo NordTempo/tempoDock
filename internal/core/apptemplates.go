@@ -20,8 +20,6 @@ import (
 // other staged changes in the environment. Domains are added before the
 // first deploys, so DOCK_PUBLIC_DOMAIN is set in the first release.
 
-// appTemplate returns a template by name: the catalog's, one made from a
-// database template, or the organization's own (org is then true).
 func (c *Core) appTemplate(ctx context.Context, orgID int64, name string) (t apptemplates.Template, org bool, err error) {
 	if t, ok := builtinTemplate(name); ok {
 		return t, false, nil
@@ -40,12 +38,10 @@ func (c *Core) appTemplate(ctx context.Context, orgID int64, name string) (t app
 	return t, true, nil
 }
 
-// builtinTemplate is a template that comes with Dock: the catalog's, or
-// one made from a database template.
 func builtinTemplate(name string) (apptemplates.Template, bool) {
 	cat, err := apptemplates.Catalog()
 	if err != nil {
-		return apptemplates.Template{}, false // the catalog test keeps it parsing
+		return apptemplates.Template{}, false
 	}
 	if t, ok := cat[name]; ok {
 		return t, true
@@ -56,8 +52,6 @@ func builtinTemplate(name string) (apptemplates.Template, bool) {
 	return apptemplates.Template{}, false
 }
 
-// dbAppTemplate is a database template as a one-service app template, so
-// the catalog lists databases too.
 func dbAppTemplate(t dbTemplate) apptemplates.Template {
 	name := string(t.name)
 	return apptemplates.Template{
@@ -67,8 +61,6 @@ func dbAppTemplate(t dbTemplate) apptemplates.Template {
 	}
 }
 
-// appTemplateInfo describes a template, with the database templates'
-// images and memory filled in.
 func appTemplateInfo(t apptemplates.Template) apitypes.AppTemplate {
 	info := t.Info()
 	for i, s := range info.Services {
@@ -110,10 +102,6 @@ func (c *Core) ListAppTemplates(ctx context.Context, a Actor) ([]apitypes.AppTem
 	return out, nil
 }
 
-// readTemplates checks the actor may read the catalog with the
-// organization's own templates in it: the same as seeing any of its
-// environments, so a credential that acts in no organization, or holds
-// nothing in this one, doesn't read what its admins saved.
 func (a Actor) readTemplates() error {
 	return a.require(apitypes.ScopeRead, "reading templates")
 }
@@ -181,12 +169,10 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 			}
 		}
 		ep, err := c.planEnv(a, fe, le, values, pruning{})
-		// A template only adds: the environment's other services aren't
-		// "kept", they are just not its concern.
+
 		ep.kept = nil
 		for _, m := range ep.manual {
-			// The template's references to its domain would break the
-			// first deploy.
+
 			switch {
 			case m.Kind == apitypes.PlanDomain && m.Name == "":
 				return nil, ep, invalid("%s's server has no base domain to generate a hostname for %s from; give it a hostname (--domain app.example.com, with an A record to the server), or give the server a base domain with wildcard DNS for every app (`dock server update <server> --base-domain apps.example.com`)", es, ex.Main)
@@ -219,8 +205,7 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 		}
 		out.Plan = newPlan(ref.Project)
 		addPlan(&out.Plan, ep)
-		// A template's values are the catalog's or, for the
-		// organization's own, an admin's: no author to hold them to.
+
 		if err := c.stageEnv(ctx, q, nil, es, le, ep); err != nil {
 			return err
 		}
@@ -232,7 +217,7 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 			if !slices.Contains(out.Services, s.Name) || s.Staged != "create" {
 				continue
 			}
-			// Live at once, with only its own staged changes.
+
 			if _, err := applyPending(ctx, q, es.env.ID, &s.ID); err != nil {
 				return err
 			}
@@ -249,7 +234,7 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 	}
 	c.audit(ctx, a, "template.use", &es.project, &es.env, es.String()+"/"+ex.Main,
 		fmt.Sprintf("created %s from the %s template (revision %d)", strings.Join(out.Services, ", "), t.Title, t.Revision))
-	// Jobs are set on live services, so after they exist (jobs_apply.go).
+
 	chs, err := c.applyCreatedJobs(ctx, a, es, fe, pruning{})
 	if err != nil {
 		out.Failed = append(out.Failed, fmt.Sprintf("couldn't set the scheduled jobs: %v. Set them with `dock job set`", err))
@@ -275,13 +260,6 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 	return out, nil
 }
 
-// deployInOrder starts the first releases of a template's new services,
-// each once the services it depends on finished theirs: an app whose
-// database doesn't accept connections yet often exits at start, and its
-// deploy's health check fails on that. One whose dependency failed still
-// starts, and its release says why. The sequence runs on the daemon's
-// context; with wait the caller waits for it unless its own context ends
-// first, and without it a deploy that couldn't start is only logged.
 func (c *Core) deployInOrder(ctx context.Context, a Actor, es envScope, svcs []store.Service, deps map[string][]string, wait bool) ([]apitypes.Release, []string) {
 	type result struct {
 		rels   []apitypes.Release
@@ -298,8 +276,7 @@ func (c *Core) deployInOrder(ctx context.Context, a Actor, es envScope, svcs []s
 			}
 			res <- r
 		}()
-		// finished holds each started service's outcome, put back after
-		// every read so later dependents read it too.
+
 		finished := map[string]chan bool{}
 		for _, s := range firstDeployOrder(svcs, deps) {
 			if s.Image == "" && s.Template == "" {

@@ -36,39 +36,26 @@ const (
 	statusMaxPages      = 5
 	statusMaxComponents = 100
 	statusMaxSources    = 10
-	// statusMaxHooks bounds the posts one update fans out to.
+
 	statusMaxHooks = 10
-	// statusOldSlugs is how many old names a page keeps: each is a route
-	// and a certificate, so a page renamed over and over holds a few.
+
 	statusOldSlugs = 5
 )
 
-// statusState is what Dock holds in memory for status pages: which
-// hostname is which page.
 type statusState struct {
 	hosts atomic.Pointer[map[string]statusHost]
-	// syncing claims syncStatusRecords' passes, which run one at a
-	// time so one never deletes what a later one added; rerun asks the
-	// pass holding it for another. Flags, not a mutex: passes write to
-	// the store.
+
 	syncing, rerun atomic.Bool
-	// loadMu makes reading the pages and publishing hosts one step, so
-	// a map read earlier is never published over a newer one. Held over
-	// a read only, no store write.
+
 	loadMu sync.Mutex
 }
 
-// statusHost is a page a hostname belongs to. moved is set for an old
-// name's address: the page's address it redirects to.
 type statusHost struct {
 	id        int64
 	published bool
 	moved     string
 }
 
-// statusHostname is a page's address under the control plane's base
-// domain: status-<slug>-<key>, or status-<slug> for a page from before
-// keys (key ""); "" without a base domain.
 func statusHostname(slug, key, base string) string {
 	switch {
 	case base == "":
@@ -79,7 +66,6 @@ func statusHostname(slug, key, base string) string {
 	return hostLabel("status-"+slug, key) + "." + base
 }
 
-// statusPageHost is the page a hostname holds, published or not.
 func (c *Core) statusPageHost(host string) (statusHost, bool) {
 	m := c.statusPages.hosts.Load()
 	if m == nil {
@@ -104,9 +90,6 @@ func (c *Core) StatusPageMoved(host string) (string, bool) {
 	return h.moved, ok && h.published && h.moved != "" && c.cfg.Status.Listen != ""
 }
 
-// statusPagesChanged rebuilds the pages' hostnames and, when the
-// published ones changed, routes them on the control plane's server. It
-// also makes every rendered page stale.
 func (c *Core) statusPagesChanged(ctx context.Context) {
 	c.bus.statusGen.Add(1)
 	c.statusPages.loadMu.Lock()
@@ -127,8 +110,6 @@ func (c *Core) statusPagesChanged(ctx context.Context) {
 	}
 }
 
-// loadStatusHosts reads every page's hostnames, its old names'
-// addresses too: none without a base domain.
 func (c *Core) loadStatusHosts(ctx context.Context) (map[string]statusHost, error) {
 	hosts := map[string]statusHost{}
 	base, err := c.publicBase(ctx)
@@ -164,8 +145,6 @@ func (c *Core) loadStatusHosts(ctx context.Context) (map[string]statusHost, erro
 	return hosts, nil
 }
 
-// publishedStatusHosts are the hostnames of published pages, for the
-// control plane's routes.
 func (c *Core) publishedStatusHosts() []string {
 	m := c.statusPages.hosts.Load()
 	if m == nil || c.cfg.Status.Listen == "" {
@@ -180,18 +159,14 @@ func (c *Core) publishedStatusHosts() []string {
 	return out
 }
 
-// statusPagesIn checks the actor may change the org's status pages:
-// admins with an unlimited token or session, since a page spans
-// projects and speaks for the org.
 func statusPagesIn(a Actor, action string) error {
 	return a.requireUnlimited(apitypes.ScopeAdmin, action)
 }
 
-// loadStatusPage is the org's page by slug, for an actor with need.
 func (c *Core) loadStatusPage(ctx context.Context, a Actor, slug string, need apitypes.Scope, action string) (store.StatusPage, error) {
 	var err error
 	if need == apitypes.ScopeAdmin {
-		err = a.requireUnlimited(need, action) // as statusPagesIn
+		err = a.requireUnlimited(need, action)
 	} else {
 		err = a.require(need, action)
 	}
@@ -200,7 +175,7 @@ func (c *Core) loadStatusPage(ctx context.Context, a Actor, slug string, need ap
 	}
 	p, err := c.store.GetStatusPage(ctx, store.GetStatusPageParams{OrgID: a.OrgID, Slug: slug})
 	if store.IsNotFound(err) {
-		// A name the page had before keeps naming it, for links and scripts.
+
 		p, err = c.store.GetStatusPageByOldSlug(ctx, store.GetStatusPageByOldSlugParams{OrgID: a.OrgID, Slug: slug})
 	}
 	if store.IsNotFound(err) {
@@ -237,16 +212,11 @@ func (c *Core) ListStatusPages(ctx context.Context, a Actor) ([]apitypes.StatusP
 	return out, nil
 }
 
-// toStatusSummary is a page in lists.
 func (c *Core) toStatusSummary(p store.StatusPage, base string, components int) apitypes.StatusPageSummary {
 	return apitypes.StatusPageSummary{Slug: p.Slug, Title: p.Title, Published: p.Published, Components: components,
 		URL: c.statusAddress(p, base), CreatedAt: p.CreatedAt, CreatedBy: p.CreatedBy}
 }
 
-// statusAddress is where a page is served: its custom hostname once
-// verified, otherwise its generated address under base, "" with neither.
-// Lists, the editor's Open page, incident links and update hooks all use
-// it, so they point where the organization chose.
 func (c *Core) statusAddress(p store.StatusPage, base string) string {
 	if p.Hostname != nil && p.VerifiedAt != nil {
 		return c.controlURL(*p.Hostname)
@@ -293,11 +263,6 @@ func (c *Core) CreateStatusPage(ctx context.Context, a Actor, req apitypes.Creat
 	return c.statusPage(ctx, a, p)
 }
 
-// newStatusKey is the random part of the address page (0 for a new one)
-// gets as slug: keep when it is free (a rename keeps the page's, and a
-// page renamed back takes its old address again), otherwise a new one
-// whose address nothing else answers on (checkStatusHost) and no other
-// page holds. slug must be a valid name.
 func (c *Core) newStatusKey(ctx context.Context, page int64, slug, keep string) (string, error) {
 	if err := validName("status page", slug); err != nil {
 		return "", err
@@ -313,7 +278,7 @@ func (c *Core) newStatusKey(ctx context.Context, page int64, slug, keep string) 
 		}
 		host := statusHostname(slug, key, base)
 		if host == "" {
-			return key, nil // no address until there is a base domain
+			return key, nil
 		}
 		if err := c.checkStatusHost(ctx, host); CodeOf(err) == apitypes.CodeHostnameTaken {
 			continue
@@ -327,9 +292,6 @@ func (c *Core) newStatusKey(ctx context.Context, page int64, slug, keep string) 
 	return "", conflict("no free status page address after %d tries; try again", hostKeyTries)
 }
 
-// takeStatusSlug claims slug for one of org's pages in q's transaction:
-// refused when the organization has a page called that, and no longer an
-// old name of its pages, whose old address then stops redirecting.
 func takeStatusSlug(ctx context.Context, q *store.Queries, org int64, slug string) error {
 	if taken, err := q.StatusSlugTaken(ctx, store.StatusSlugTakenParams{OrgID: org, Slug: slug}); err != nil {
 		return err
@@ -339,8 +301,6 @@ func takeStatusSlug(ctx context.Context, q *store.Queries, org int64, slug strin
 	return q.ReleaseStatusOldSlug(ctx, store.ReleaseStatusOldSlugParams{OrgID: org, Slug: slug})
 }
 
-// checkStatusHost refuses a page address something else answers on: a
-// service's domain, Dock's own hostnames, a public dashboard.
 func (c *Core) checkStatusHost(ctx context.Context, host string) error {
 	if host == "" {
 		return nil
@@ -419,7 +379,7 @@ func (c *Core) UpdateStatusPage(ctx context.Context, a Actor, slug string, req a
 			if req.Drafts != nil {
 				next.Drafts = *req.Drafts
 			}
-			// The TXT record may be there already.
+
 			if _, _, err := c.proveStatusHostname(ctx, p); err != nil {
 				return apitypes.StatusPage{}, err
 			}
@@ -462,7 +422,7 @@ func (c *Core) UpdateStatusPage(ctx context.Context, a Actor, slug string, req a
 // until another page takes it; a page keeps its statusOldSlugs newest.
 // The custom hostname, components, incidents and hooks stay.
 func (c *Core) renameStatusPage(ctx context.Context, a Actor, p store.StatusPage, slug string) (store.StatusPage, error) {
-	// The page keeps its random part; one from before keys gets one.
+
 	key, err := c.newStatusKey(ctx, p.ID, slug, p.AddressKey)
 	if err != nil {
 		return p, err
@@ -512,13 +472,12 @@ func (c *Core) DeleteStatusPage(ctx context.Context, a Actor, slug string) error
 	if err != nil {
 		return err
 	}
-	c.kickCloudflare() // its records go, its own address's too
+	c.kickCloudflare()
 	c.audit(ctx, a, "status_page.delete", nil, nil, "status page "+p.Slug, "removed status page "+p.Slug)
 	c.statusPagesChanged(ctx)
 	return nil
 }
 
-// statusCandidate is a service a component may be built from.
 type statusCandidate struct {
 	serviceID, projectID, envID int64
 	checks                      []int64
@@ -553,7 +512,7 @@ func (c *Core) SetStatusComponents(ctx context.Context, a Actor, slug string, re
 			checkSvc[r.CheckID] = r.ServiceID
 		}
 	}
-	// An organization's outside checks may be sources too (service 0).
+
 	outside, err := c.store.ListOutsideUptimeChecks(ctx, a.OrgID)
 	if err != nil {
 		return apitypes.StatusPage{}, err
@@ -648,10 +607,6 @@ func (c *Core) SetStatusComponents(ctx context.Context, a Actor, slug string, re
 	return c.statusPage(ctx, a, p)
 }
 
-// keptComponents is, for each component of a page's new list, the
-// existing component it keeps (0 for a new one): the one its ID names,
-// else the one of its name. Kept components keep the incidents that
-// name them.
 func keptComponents(old []store.StatusComponent, next []apitypes.StatusComponentInput, slug string) ([]int64, error) {
 	byID := make(map[int64]bool, len(old))
 	byName := make(map[string]int64, len(old))
@@ -680,7 +635,6 @@ func keptComponents(old []store.StatusComponent, next []apitypes.StatusComponent
 	return keep, nil
 }
 
-// componentsDiff says how a page's components changed, for the audit log.
 func componentsDiff(old []store.StatusComponent, next []apitypes.StatusComponentInput) string {
 	was := map[string]bool{}
 	for _, c := range old {
@@ -743,8 +697,6 @@ func (c *Core) ListStatusSourceCandidates(ctx context.Context, a Actor) ([]apity
 	return out, nil
 }
 
-// statusComputed is a component's status and history, worked out for
-// the editor and the public page alike.
 type statusComputed struct {
 	comp    store.StatusComponent
 	status  apitypes.ComponentStatus
@@ -753,17 +705,11 @@ type statusComputed struct {
 	days    []apitypes.StatusDay
 }
 
-// statusSince is the first second of the days a page shows at at.
 func statusSince(at time.Time) int64 {
 	today := at.Unix() - at.Unix()%uptimeDay
 	return today - (apitypes.StatusDays-1)*uptimeDay
 }
 
-// computeStatus works out a page's components: four queries
-// (components, sources, history, outages), the rest from memory, and the
-// incidents' impact (incs, from loadStatusIncidents since statusSince).
-// a, when set, is whom the sources are shown to; nil for the public
-// page.
 func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, at time.Time, incs []statusIncident) ([]statusComputed, error) {
 	comps, err := c.store.ListStatusComponents(ctx, p.ID)
 	if err != nil {
@@ -813,8 +759,7 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 		out[i] = statusComputed{comp: comp, sources: []apitypes.StatusSource{}}
 		index[comp.ID] = i
 	}
-	// Per component: its checks (counted once), how many are down, its
-	// services' health and whether everything it shows is asleep.
+
 	type tally struct {
 		checks, down    int
 		seen            map[int64]bool
@@ -851,8 +796,7 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 				src.Checks++
 			}
 		}
-		// An outside check (no project) is the organization's: anyone
-		// who reads the page sees it.
+
 		if a != nil && r.ProjectID != 0 && !a.canSee(p.OrgID, r.ProjectID, r.EnvironmentID) {
 			src = apitypes.StatusSource{Hidden: true, Checks: src.Checks, Problem: src.Problem}
 		}
@@ -909,9 +853,7 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 		if o.EndedAt != nil {
 			end = *o.EndedAt
 		}
-		// An archived service's checks aren't probed: a down still open
-		// (or ended at the scheduler's next reload) stops at the archive,
-		// and one a last probe recorded after it doesn't count.
+
 		archived := false
 		for _, arch := range []*time.Time{o.ArchivedAt, o.ProjectArchivedAt} {
 			if arch != nil && arch.Before(end) {
@@ -921,7 +863,7 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 		if archived && !o.StartedAt.Before(end) {
 			continue
 		}
-		// A down that just began counts its first second.
+
 		spans[o.ComponentID] = append(spans[o.ComponentID], downSpan{o.StartedAt.Unix(), max(end.Unix(), o.StartedAt.Unix()+1)})
 	}
 	for i := range out {
@@ -933,7 +875,7 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 			day := since + int64(d)*uptimeDay
 			out[i].days[d] = apitypes.StatusDay{Date: dates[d]}
 			if days[id][day].total == 0 && down[d] == 0 {
-				continue // no probes and no downtime: no data
+				continue
 			}
 			length := min(at.Unix()-day, uptimeDay)
 			if length <= 0 {
@@ -952,12 +894,8 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 	return out, nil
 }
 
-// downSpan is a confirmed down from start until end, in unix seconds.
 type downSpan struct{ start, end int64 }
 
-// dayDowntime is how many seconds of each of the days from since (UTC
-// days, apitypes.StatusDays of them, up to now) the spans cover, a
-// second covered by several spans (checks down together) counted once.
 func dayDowntime(spans []downSpan, since, now int64) []int64 {
 	out := make([]int64, apitypes.StatusDays)
 	if len(spans) == 0 {
@@ -975,7 +913,7 @@ func dayDowntime(spans []downSpan, since, now int64) []int64 {
 			t = next
 		}
 	}
-	now++ // a down that began this second counts it
+	now++
 	cur := spans[0]
 	for _, sp := range spans[1:] {
 		if sp.start <= cur.end {
@@ -989,14 +927,11 @@ func dayDowntime(spans []downSpan, since, now int64) []int64 {
 	return out
 }
 
-// statusRank orders statuses from good to bad; idle ranks with
-// operational for a page's overall status.
 var statusRank = map[apitypes.ComponentStatus]int{
 	"": 0, apitypes.StatusOperational: 1, apitypes.StatusIdle: 1, apitypes.StatusMaintenance: 2, apitypes.StatusDegraded: 3,
 	apitypes.StatusPartialOutage: 4, apitypes.StatusMajorOutage: 5,
 }
 
-// worseStatus is the worse of two statuses, a when they rank the same.
 func worseStatus(a, b apitypes.ComponentStatus) apitypes.ComponentStatus {
 	if statusRank[b] > statusRank[a] {
 		return b
@@ -1004,8 +939,6 @@ func worseStatus(a, b apitypes.ComponentStatus) apitypes.ComponentStatus {
 	return a
 }
 
-// serviceHealth is what a service's open health alerts say: a crash loop
-// is a partial outage, unhealthy is degraded. "" when neither is open.
 func (c *Core) serviceHealth(serviceID int64) apitypes.ComponentStatus {
 	c.alerts.mu.Lock()
 	defer c.alerts.mu.Unlock()
@@ -1018,8 +951,6 @@ func (c *Core) serviceHealth(serviceID int64) apitypes.ComponentStatus {
 	return ""
 }
 
-// pageStatus is a page's overall status: its worst component, idle ones
-// aside.
 func pageStatus(comps []statusComputed) apitypes.ComponentStatus {
 	st := apitypes.StatusOperational
 	for _, c := range comps {
@@ -1030,7 +961,6 @@ func pageStatus(comps []statusComputed) apitypes.ComponentStatus {
 	return st
 }
 
-// statusPage is the editor's view of a page.
 func (c *Core) statusPage(ctx context.Context, a Actor, p store.StatusPage) (apitypes.StatusPage, error) {
 	base, err := c.publicBase(ctx)
 	if err != nil {
@@ -1099,7 +1029,7 @@ func (c *Core) PublicStatusPage(ctx context.Context, id int64) (apitypes.PublicS
 			out.Recent = append(out.Recent, toPublicIncident(inc))
 		}
 	}
-	// Windows soonest first.
+
 	slices.Reverse(out.Maintenance)
 	for _, cc := range comps {
 		if n := len(out.Groups); n == 0 || out.Groups[n-1].Name != cc.comp.Grp {
@@ -1111,7 +1041,7 @@ func (c *Core) PublicStatusPage(ctx context.Context, id int64) (apitypes.PublicS
 		} else {
 			pc.Days = make([]apitypes.StatusDay, len(cc.days))
 			for i, d := range cc.days {
-				// The colour of a day stays; its number goes.
+
 				pc.Days[i] = apitypes.StatusDay{Date: d.Date, Uptime: roundedDay(d.Uptime), Impact: d.Impact, Incident: d.Incident, Maintenance: d.Maintenance,
 					Outage: d.Outage, DownMinutes: d.DownMinutes}
 			}
@@ -1122,9 +1052,6 @@ func (c *Core) PublicStatusPage(ctx context.Context, id int64) (apitypes.PublicS
 	return out, nil
 }
 
-// roundedDay is a day's uptime reduced to what its colour shows, for a
-// page that hides percentages: 100 without downtime, else 99 (how long
-// it was down is the day's DownMinutes, not its number).
 func roundedDay(p *float64) *float64 {
 	if p == nil {
 		return nil

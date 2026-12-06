@@ -27,18 +27,14 @@ import (
 // IDs; restic records the original), switches the setting and empties the
 // sources. No backup or restore starts while it runs.
 
-// defaultBackupPath is the folder in the bucket backups go to.
 const defaultBackupPath = "dock-backups"
 
-// moveSource is one repository a move copies from, and where its job runs.
 type moveSource struct {
-	// label is how backups record the repository: "" (local) or its URL.
 	label    string
 	serverID int64
 	server   string
 	from     backup.Repo
-	// prefix is the source's folder in its bucket, emptied with the S3
-	// client after the move; "" for a local repository.
+
 	bucket *s3.Bucket
 	prefix string
 }
@@ -81,7 +77,7 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 	if targetURL == set.Repository {
 		return apitypes.BackupSettings{}, invalid("backups go to %s already", targetURL)
 	}
-	cur, err := c.repoOf(ctx, set) // creates the password on first use
+	cur, err := c.repoOf(ctx, set)
 	if err != nil {
 		return apitypes.BackupSettings{}, err
 	}
@@ -103,7 +99,7 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 	}
 	move := &apitypes.BackupMove{To: conn.Name, Path: path, Running: true, StartedAt: now().UTC().Truncate(time.Second), Sources: []apitypes.BackupMoveSource{}}
 	for _, s := range sources {
-		// A bucket is one repository, whichever server copies it.
+
 		server := s.server
 		if s.label != "" {
 			server = ""
@@ -122,9 +118,6 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 	return c.GetBackupSettings(ctx, a, false)
 }
 
-// moveSources lists the repositories a move copies from: each server's
-// local repository that holds backups restores can use (and the control
-// plane's, for its own backup), or the current bucket's repository.
 func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur backup.Repo, to s3.Bucket, toPath string) ([]moveSource, error) {
 	if set.Repository != "" {
 		if set.StorageID == nil {
@@ -141,8 +134,7 @@ func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur bac
 		if !strings.EqualFold(from.Endpoint, to.Endpoint) || from.AccessKeyID != to.AccessKeyID || from.PathStyle != to.PathStyle {
 			return nil, invalid("moving backups between buckets needs the same endpoint, keys and addressing: restic copies with one set of keys")
 		}
-		// Emptying the source deletes its folder: it must not hold the
-		// target, nor the target it.
+
 		if from.Name == to.Name && nested(set.StoragePath, toPath) {
 			return nil, invalid("folder %q and %q in bucket %s contain one another; pick a folder outside the current one", set.StoragePath, toPath, to.Name)
 		}
@@ -173,8 +165,6 @@ func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur bac
 	return out, nil
 }
 
-// nested reports whether folders a and b of one bucket contain one
-// another; the bucket's root ("") contains every folder.
 func nested(a, b string) bool {
 	a, b = strings.Trim(a, "/"), strings.Trim(b, "/")
 	if a == "" || b == "" {
@@ -183,7 +173,6 @@ func nested(a, b string) bool {
 	return strings.HasPrefix(a+"/", b+"/") || strings.HasPrefix(b+"/", a+"/")
 }
 
-// runMove runs a move MoveBackups started and records how it went.
 func (c *Core) runMove(ctx context.Context, a Actor, sources []moveSource, target backup.Repo, connID int64, path string) {
 	moved, gone, cleanup, err := c.move(ctx, sources, target, connID, path)
 	st := &c.backups
@@ -214,18 +203,8 @@ func (c *Core) runMove(ctx context.Context, a Actor, sources []moveSource, targe
 	c.pitrAfterMove(ctx)
 }
 
-// move copies each source into target, checks and lists target, points
-// the backups at their copies and switches the setting in one
-// transaction, then empties the sources. Backups are matched to their
-// copies through restic's "original", read from each source's listing
-// (the copy job's) and the target's (the check's): a backup's snapshot
-// may itself be a copy from an earlier move. A backup whose snapshot is
-// in no source any more was gone before the move; it is marked pruned
-// (gone counts them). err means nothing switched; cleanup says which
-// sources couldn't be emptied.
 func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Repo, connID int64, path string) (moved, gone int, cleanup, err error) {
-	// origins maps each source repository's snapshots to what they are
-	// copies of, by repository label ("" is every local repository).
+
 	origins := map[string]map[string]string{}
 	for i, src := range sources {
 		c.setMoveStatus(i, "copying", "")
@@ -254,14 +233,11 @@ func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Rep
 		}
 		maps.Copy(origins[src.label], listed)
 		c.setMoveStatus(i, "copied", "")
-		// Each copy's end is audited, so the Backups page refetches as the
-		// move goes on (data/live.ts).
+
 		c.audit(ctx, System, "backup.move_copied", nil, nil, "backups", fmt.Sprintf("copied %s on %s to %s", repoLabel(src.label), src.server, target.URL))
 	}
-	// Check the target and list what it holds, on the control plane.
-	// With nothing copied there is nothing to check: the first backup
-	// creates the repository, as it always has.
-	copies := map[string]string{} // original -> ID in the target
+
+	copies := map[string]string{}
 	if len(sources) > 0 {
 		out, err := c.runResticJob(ctx, c.localID, c.rt, target, node.JobSpec{
 			Name: fmt.Sprintf("dock_backup_move_check_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
@@ -279,7 +255,6 @@ func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Rep
 		}
 	}
 
-	// Every backup whose snapshot a source holds must have its copy.
 	type repoint struct{ from, oldID, newID string }
 	var points, lost []repoint
 	var missing []string
@@ -346,7 +321,7 @@ func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Rep
 		} else if err != nil {
 			return err
 		}
-		// The password stays: MoveBackups had repoOf create it.
+
 		set.StorageID, set.StoragePath, set.UpdatedAt = &connID, path, now()
 		_, err = q.UpsertBackupSettings(ctx, upsertParams(set))
 		return err
@@ -359,7 +334,6 @@ func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Rep
 		moved++
 	}
 
-	// Empty the sources: their backups live in the bucket now.
 	var failed []error
 	for i, src := range sources {
 		if err := c.emptySource(ctx, src); err != nil {
@@ -372,10 +346,6 @@ func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Rep
 	return moved, gone, errors.Join(failed...), nil
 }
 
-// emptySource deletes a source repository's contents after a move: the
-// files of a local repository (its volume stays), or the objects under a
-// bucket repository's folder. A repository at a bucket's root isn't
-// deleted: that would empty the whole bucket.
 func (c *Core) emptySource(ctx context.Context, src moveSource) error {
 	if src.bucket != nil {
 		if src.prefix == "" {
@@ -401,7 +371,6 @@ func (c *Core) emptySource(ctx context.Context, src moveSource) error {
 	return err
 }
 
-// setMoveStatus records how source i of the running move is doing.
 func (c *Core) setMoveStatus(i int, status, msg string) {
 	c.backups.mu.Lock()
 	defer c.backups.mu.Unlock()
@@ -410,8 +379,6 @@ func (c *Core) setMoveStatus(i int, status, msg string) {
 	}
 }
 
-// backupsMovingTo reports whether a running backup move copies into or
-// out of storage connection id.
 func (c *Core) backupsMovingTo(id int64) bool {
 	c.backups.mu.Lock()
 	moving, to := c.backups.moving(), c.backups.moveTo
@@ -426,10 +393,6 @@ func (c *Core) backupsMovingTo(id int64) bool {
 	return err == nil && set.StorageID != nil && *set.StorageID == id
 }
 
-// backupRepositories lists where the backups restores can use are: each
-// local repository by server, and each bucket's repository, with the
-// control plane's latest backup counted on its server. The repository
-// new backups go to is listed even while empty.
 func (c *Core) backupRepositories(ctx context.Context, current string) ([]apitypes.BackupRepository, error) {
 	rows, err := c.store.ListBackupRepositories(ctx)
 	if err != nil {
@@ -439,7 +402,7 @@ func (c *Core) backupRepositories(ctx context.Context, current string) ([]apityp
 	sums := map[key]*apitypes.BackupRepository{}
 	add := func(repo, server string, n int, size int64) {
 		if repo != "" {
-			server = "" // a bucket is one repository, whichever server backed up
+			server = ""
 		}
 		k := key{repo, server}
 		r := sums[k]
@@ -472,13 +435,8 @@ func (c *Core) backupRepositories(ctx context.Context, current string) ([]apityp
 	return out, nil
 }
 
-// connectionName turns a bucket's name into a storage connection's.
 var connectionName = regexp.MustCompile(`[^a-z0-9-]+`)
 
-// convertBackupRepository turns a repository URL and keys set with `dock
-// backup configure` before storage connections into a connection named
-// after the bucket, on start. The URL in the backups' history is
-// relabelled if the connection writes it differently.
 func (c *Core) convertBackupRepository(ctx context.Context) error {
 	s, err := c.store.GetBackupSettings(ctx)
 	if store.IsNotFound(err) {
@@ -521,7 +479,7 @@ func (c *Core) convertBackupRepository(ctx context.Context) error {
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		conn, err := q.CreateStorageConnection(ctx, store.CreateStorageConnectionParams{
 			Name: name, Endpoint: endpoint, Region: keys.Region, Bucket: bucket,
-			// restic's default for endpoints other than AWS.
+
 			PathStyle:   !strings.Contains(endpoint, "amazonaws.com"),
 			Credentials: sealed, CreatedAt: t, UpdatedAt: t, UpdatedBy: "system",
 		})

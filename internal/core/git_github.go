@@ -21,20 +21,15 @@ import (
 )
 
 const (
-	// githubAPI is GitHub's REST API.
 	githubAPI = "https://api.github.com"
-	// githubFetchTimeout bounds fetching one commit's tarball.
+
 	githubFetchTimeout = 10 * time.Minute
-	// githubCallTimeout bounds every other GitHub call.
+
 	githubCallTimeout = 15 * time.Second
-	// maxGitHubJSON caps what is read of a GitHub JSON response.
+
 	maxGitHubJSON = 1 << 20
 )
 
-// githubClient is the little of GitHub's REST API push-to-deploy uses:
-// a commit's metadata, its tarball, and commit statuses, plus the GitHub
-// App's calls (github_app_api.go). Tokens go in the Authorization header
-// only, and never into errors or logs.
 type githubClient struct {
 	api string
 	// web is GitHub's web origin, for the App's OAuth pages (ADR 0066). A
@@ -51,8 +46,6 @@ func newGitHubClient(api string) githubClient {
 	return githubClient{api: api, web: api, client: &http.Client{}}
 }
 
-// githubCred is how a request authenticates, which decides what an error
-// tells the user to fix.
 type githubCred struct {
 	token string
 	kind  credKind
@@ -61,20 +54,16 @@ type githubCred struct {
 type credKind int
 
 const (
-	credToken   credKind = iota // a webhook connection's own token, or none
-	credInstall                 // a GitHub App installation token (ADR 0031)
-	credApp                     // the GitHub App's JWT
-	credUser                    // a person's token for the App, checking an install (ADR 0066)
+	credToken   credKind = iota
+	credInstall          // a GitHub App installation token (ADR 0031)
+	credApp
+	credUser // a person's token for the App, checking an install (ADR 0066)
 )
 
-// do sends a request and returns the response if it is a 2xx; anything
-// else becomes an error that says what to fix. what names the object for
-// a 404 ("commit abc1234").
 func (g githubClient) do(ctx context.Context, method, path string, cred githubCred, what string, body any) (*http.Response, error) {
 	return g.doAccept(ctx, method, path, cred, what, body, "application/vnd.github+json")
 }
 
-// doAccept is do asking for the media type accept (a file's raw bytes).
 func (g githubClient) doAccept(ctx context.Context, method, path string, cred githubCred, what string, body any, accept string) (*http.Response, error) {
 	var rd io.Reader
 	if body != nil {
@@ -111,8 +100,6 @@ func (g githubClient) doAccept(ctx context.Context, method, path string, cred gi
 	return nil, githubError(resp, what, cred)
 }
 
-// githubError explains a non-2xx GitHub response, with a hint that fits
-// how the request authenticated.
 func githubError(resp *http.Response, what string, cred githubCred) error {
 	var e struct {
 		Message string `json:"message"`
@@ -156,8 +143,6 @@ func githubError(resp *http.Response, what string, cred githubCred) error {
 	return errf(apitypes.CodeConflict, "GitHub returned %d for %s (%s); try again", resp.StatusCode, what, msg)
 }
 
-// redactURL drops the query from the URL in an HTTP client error:
-// GitHub's tarball redirect carries a short-lived token there.
 func redactURL(err error) error {
 	if ue, ok := errors.AsType[*url.Error](err); ok {
 		u, _, _ := strings.Cut(ue.URL, "?")
@@ -166,12 +151,10 @@ func redactURL(err error) error {
 	return err
 }
 
-// commit looks up ref (a SHA, branch or tag) in repo.
 func (g githubClient) commit(ctx context.Context, repo, ref string, cred githubCred) (apitypes.Commit, error) {
 	ctx, cancel := context.WithTimeout(ctx, githubCallTimeout)
 	defer cancel()
-	// The list endpoint, unlike /commits/{ref}, leaves out the files and
-	// their patches.
+
 	resp, err := g.do(ctx, http.MethodGet, "/repos/"+repo+"/commits?per_page=1&sha="+url.QueryEscape(ref), cred, fmt.Sprintf("ref %s in %s", ref, repo), nil)
 	if err != nil {
 		return apitypes.Commit{}, err
@@ -203,8 +186,6 @@ func (g githubClient) commit(ctx context.Context, repo, ref string, cred githubC
 	return apitypes.Commit{SHA: c.SHA, Message: firstLine(c.Commit.Message), Author: cleanLine(author, 100)}, nil
 }
 
-// file fetches one file of repo at ref, at most limit bytes: not_found
-// when there is no file at p, too_large past limit.
 func (g githubClient) file(ctx context.Context, repo, ref, p string, cred githubCred, limit int) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, githubCallTimeout)
 	defer cancel()
@@ -224,9 +205,6 @@ func (g githubClient) file(ctx context.Context, repo, ref, p string, cred github
 	return b, nil
 }
 
-// tarball fetches a commit's source and returns it as a plain tar with
-// dir (or the repository root) at its root, streamed: nothing is held in
-// memory or written to disk here.
 func (g githubClient) tarball(ctx context.Context, repo, sha string, cred githubCred, dir string) (io.ReadCloser, error) {
 	//nolint:bodyclose // closed by tarballReader.Close and by the goroutine below
 	resp, err := g.do(ctx, http.MethodGet, "/repos/"+repo+"/tarball/"+sha, cred, "commit "+shortSHA(sha)+" in "+repo, nil)
@@ -240,8 +218,7 @@ func (g githubClient) tarball(ctx context.Context, repo, sha string, cred github
 	}
 	pr, pw := io.Pipe()
 	go func() {
-		// The repository's archive is read here: a panic on it fails the
-		// read of the pipe, and with it the deploy, like any bad archive.
+
 		_, err := caught(slog.Default(), "reading a repository's archive", func() (struct{}, error) {
 			return struct{}{}, rerootTar(tar.NewReader(gz), pw, dir)
 		})
@@ -251,8 +228,6 @@ func (g githubClient) tarball(ctx context.Context, repo, sha string, cred github
 	return &tarballReader{PipeReader: pr, body: resp.Body}, nil
 }
 
-// tarballReader is the re-rooted tar. Closing it also closes the download,
-// which ends the goroutine that re-roots it.
 type tarballReader struct {
 	*io.PipeReader
 	body io.Closer
@@ -263,7 +238,6 @@ func (t *tarballReader) Close() error {
 	return t.PipeReader.Close()
 }
 
-// githubStatus is a commit status.
 type githubStatus struct {
 	State       string `json:"state"`
 	TargetURL   string `json:"target_url,omitempty"`
@@ -271,8 +245,6 @@ type githubStatus struct {
 	Context     string `json:"context"`
 }
 
-// status posts a commit status. GitHub caps descriptions at 140
-// characters.
 func (g githubClient) status(ctx context.Context, repo, sha string, cred githubCred, st githubStatus) error {
 	st.Description = cleanLine(st.Description, 140)
 	resp, err := g.do(ctx, http.MethodPost, "/repos/"+repo+"/statuses/"+sha, cred, "commit "+shortSHA(sha)+" in "+repo, st)
@@ -283,15 +255,11 @@ func (g githubClient) status(ctx context.Context, repo, sha string, cred githubC
 	return resp.Body.Close()
 }
 
-// firstLine is a commit message's subject: its first line, without
-// control characters, at most 200 characters.
 func firstLine(msg string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(msg), "\n")
 	return cleanLine(line, 200)
 }
 
-// cleanLine drops control characters (a terminal would act on escape
-// sequences in a commit message) and cuts s to max runes.
 func cleanLine(s string, max int) string {
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {

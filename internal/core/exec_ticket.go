@@ -16,22 +16,17 @@ import (
 // it: good once, for a short while, for the person and service it was
 // made for. Tickets live in memory; a daemon restart drops them.
 
-// maxExecTickets bounds the tickets waiting to be redeemed.
 const maxExecTickets = 256
 
-// execTickets are the tickets not yet redeemed, by value. Expired ones
-// go when the next is made: there is no timer.
 type execTickets struct {
 	mu sync.Mutex
 	m  map[string]execTicket
 }
 
-// execTicket is what a ticket stands for.
 type execTicket struct {
 	actor   Actor
 	service int64
-	// release is the one the ticket named: a deploy since makes the
-	// ticket stale, as the console showed the old release.
+
 	release int64
 	expires time.Time
 }

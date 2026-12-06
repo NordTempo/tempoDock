@@ -37,11 +37,7 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 		return apitypes.EnvironmentDeleted{}, err
 	}
 	p, e := es.project, es.env
-	// One delete per project at a time, from the checks below until its
-	// rows are gone: two deletes of its last two environments would both
-	// pass them, and the second would remove its resources before its
-	// final check refused it. No move starts in the project meanwhile
-	// either (beginMove).
+
 	if err := c.holdEnvDelete(ctx, es); err != nil {
 		return apitypes.EnvironmentDeleted{}, err
 	}
@@ -73,7 +69,7 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 		case pv.ClosedAt == nil:
 			open++
 		default:
-			// It goes with its base, but its own lock still holds tokens.
+
 			if err := a.checkLock(envScope{p, d.env(pv.EnvironmentID)}, action); err != nil {
 				return apitypes.EnvironmentDeleted{}, err
 			}
@@ -92,7 +88,7 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 			return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "checking for moves", err, "")
 		}
 	}
-	// No backup, snapshot or restore of its services runs meanwhile.
+
 	var claimed []int64
 	defer func() {
 		for _, id := range claimed {
@@ -105,25 +101,20 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 		}
 		claimed = append(claimed, s.ID)
 	}
-	// Snapshots are read again under the claims, which no new one
-	// passes: one that finished since loadDeletion has files to remove.
+
 	if err := c.reloadSnapshots(ctx, &d); err != nil {
 		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "reading its volume snapshots", err, "")
 	}
 	if err := c.serversOnline(ctx, a, d); err != nil {
 		return apitypes.EnvironmentDeleted{}, err
 	}
-	// Its live services, and those of closed previews whose archive
-	// waits for a deploy, are archived first: their routes and DNS
-	// records go, and their containers stop before anything is removed.
+
 	notes, err := c.archiveForDelete(ctx, d)
 	if err != nil {
-		// One transaction: nothing was archived.
+
 		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "archiving its services", err, "")
 	}
-	// A wake (or sleep) that read the services before the archive may
-	// still start (or stop) their containers: it ends before anything is
-	// removed. One starting now finds no live service to wake.
+
 	for _, x := range d.envs {
 		if err := c.sleepSettled(ctx, x.ID); err != nil {
 			return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "waiting for a wake or sleep to end", err, leftArchived+", but nothing was removed yet; deleting again picks up where this stopped")
@@ -132,9 +123,7 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	if err := c.removeProjectResources(ctx, a, d); err != nil {
 		return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "removing what it has on its servers", err, leftArchived+"; "+leftRemoving)
 	}
-	// Its servers' routes are rendered from the store again, which
-	// holds no route of an archived service: finishArchive's render may
-	// have failed, or been an earlier attempt's.
+
 	for _, sid := range d.servers() {
 		if err := c.applyRoutes(ctx, sid); err != nil {
 			return apitypes.EnvironmentDeleted{}, c.deleteFailed(what, "removing its routes", err, leftArchived+"; "+leftRemoved)
@@ -151,7 +140,7 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	c.afterDelete(ctx, d, gone)
 	notes = append(notes, keptBackupNotes(d.backups)...)
 	for _, s := range d.svcs {
-		c.kickGit(s.ID, true) // stops a fetch in progress
+		c.kickGit(s.ID, true)
 	}
 	c.reloadSleep(ctx)
 	c.kickCloudflare()
@@ -168,16 +157,8 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	return out, nil
 }
 
-// leftArchived is what a delete that failed after archiveForDelete
-// leaves of the environment's services, for deleteFailed.
 const leftArchived = "its services are archived and stopped"
 
-// holdEnvDelete takes the project's envDeletes hold and checks that no
-// environment of the project is moving, in one write transaction. beginMove checks the hold and
-// creates its move in one too, and the store takes the write lock up
-// front, so one of them sees the other: a move that passed its check
-// before the hold is open here, and one after it is refused. On an error
-// the hold isn't kept.
 func (c *Core) holdEnvDelete(ctx context.Context, es envScope) error {
 	held := false
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
@@ -185,8 +166,7 @@ func (c *Core) holdEnvDelete(ctx context.Context, es envScope) error {
 			return conflict("another environment of project %s is being deleted; delete %s once that finishes", es.project.Name, es.env.Name)
 		}
 		held = true
-		// Any environment of the project: the delete takes closed
-		// previews of es along, which it hasn't read yet.
+
 		moves, err := q.ListOpenEnvironmentMoves(ctx)
 		if err != nil || len(moves) == 0 {
 			return err
@@ -211,15 +191,10 @@ func (c *Core) holdEnvDelete(ctx context.Context, es envScope) error {
 	return err
 }
 
-// onlyEnvironment refuses deleting the project's last environment that
-// isn't a preview.
 func onlyEnvironment(es envScope) error {
 	return invalid("%s is the only environment of project %s; create another first, or archive the project (`dock project archive %s`)", es.env.Name, es.project.Name, es.project.Name)
 }
 
-// remainingEnvs counts the project's live environments that aren't
-// previews, leaving out the one with ID gone: what a project keeps after
-// deleting it.
 func remainingEnvs(envs []store.Environment, pvs []store.ListProjectPreviewEnvironmentsRow, gone int64) int {
 	preview := map[int64]bool{}
 	for _, pv := range pvs {
@@ -234,7 +209,6 @@ func remainingEnvs(envs []store.Environment, pvs []store.ListProjectPreviewEnvir
 	return n
 }
 
-// reloadSnapshots reads d's services' volume snapshots again.
 func (c *Core) reloadSnapshots(ctx context.Context, d *deletion) error {
 	snaps, err := c.store.ListProjectSnapshots(ctx, d.project.ID)
 	if err != nil {
@@ -248,10 +222,6 @@ func (c *Core) reloadSnapshots(ctx context.Context, d *deletion) error {
 	return nil
 }
 
-// archiveForDelete archives the deletion's live services and waits for
-// their containers to stop, so removeProjectResources finds them
-// stopped. A service that is deploying refuses it (a closed preview's
-// too), and nothing is archived then. The notes are finishArchive's.
 func (c *Core) archiveForDelete(ctx context.Context, d deletion) ([]string, error) {
 	var done []archivedService
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
@@ -277,15 +247,6 @@ func (c *Core) archiveForDelete(ctx context.Context, d deletion) ([]string, erro
 	return notes, nil
 }
 
-// deleteEnvironmentRows deletes the deletion's rows, after checking in
-// the same transaction that the environment is still the one named, on
-// the server it was cleaned on and not moving, that the project keeps
-// another environment, and that nothing was added meanwhile: no preview
-// cloned from it, service or volume that isn't in d (one made while the
-// resources were removed would lose its rows but keep its container or
-// volume). A refusal keeps every row, so deleting again picks it up.
-// Then it forgets what memory holds of them. Alert writes wait meanwhile
-// (alertEngine.writes).
 func (c *Core) deleteEnvironmentRows(ctx context.Context, es envScope, d deletion) error {
 	c.alerts.writes.Lock()
 	defer c.alerts.writes.Unlock()
@@ -304,8 +265,7 @@ func (c *Core) deleteEnvironmentRows(ctx context.Context, es envScope, d deletio
 		if now.Name != es.env.Name {
 			return conflict("environment %s changed meanwhile; refresh it before deleting", es)
 		}
-		// What was removed was on the server it was on then: a move that
-		// started or ended since leaves resources elsewhere.
+
 		if now.ServerID != d.env(es.env.ID).ServerID {
 			return conflict("environment %s moved to another server meanwhile; delete it again", es)
 		}
@@ -314,9 +274,7 @@ func (c *Core) deleteEnvironmentRows(ctx context.Context, es envScope, d deletio
 		} else if !store.IsNotFound(err) {
 			return err
 		}
-		// Only what was removed from the server may lose its rows: a
-		// service or volume made since (deployed, maybe archived again)
-		// stops the delete, and deleting again removes it too.
+
 		knownSvcs, knownVols := map[int64]bool{}, map[int64]bool{}
 		for _, s := range d.svcs {
 			knownSvcs[s.ID] = true
@@ -355,8 +313,7 @@ func (c *Core) deleteEnvironmentRows(ctx context.Context, es envScope, d deletio
 		if err != nil {
 			return err
 		}
-		// Every preview cloned from it must be one of what goes: an open
-		// one is closed first, one opened and closed since is read again.
+
 		for _, pv := range pvs {
 			switch {
 			case pv.BaseEnvironmentID != es.env.ID || slices.Contains(ids, pv.EnvironmentID):

@@ -16,7 +16,6 @@ import (
 // role. A role keeps the built-in roles it includes by name, so what they
 // hold in a later Dock reaches it.
 
-// permByName maps a permission's stable name to it.
 var permByName = func() map[string]Perm {
 	m := make(map[string]Perm, permCount)
 	for p := range permCount {
@@ -25,8 +24,6 @@ var permByName = func() map[string]Perm {
 	return m
 }()
 
-// partsPerms is what a custom role's parts hold: each a built-in role or
-// a permission's name. A name this Dock doesn't know gives nothing.
 func partsPerms(parts string) Perms {
 	var s Perms
 	for _, part := range strings.Fields(parts) {
@@ -39,8 +36,6 @@ func partsPerms(parts string) Perms {
 	return s
 }
 
-// grantPerms is what a grant holds: its custom role's parts when it names
-// one (parts not nil), else its built-in role.
 func grantPerms(role string, parts *string) (Perms, bool) {
 	if parts != nil {
 		return partsPerms(*parts), true
@@ -48,8 +43,6 @@ func grantPerms(role string, parts *string) (Perms, bool) {
 	return rolePerms(role)
 }
 
-// roleParts checks a role request's built-in roles and permissions and
-// joins them as stored.
 func roleParts(req apitypes.RoleRequest) (string, error) {
 	var parts []string
 	for _, r := range req.Includes {
@@ -79,7 +72,6 @@ func roleParts(req apitypes.RoleRequest) (string, error) {
 	return strings.Join(parts, " "), nil
 }
 
-// roleName checks a custom role's name: not a built-in one's, and short.
 func roleName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	switch {
@@ -96,7 +88,6 @@ func roleName(name string) (string, error) {
 	return name, nil
 }
 
-// toRole is a custom role as the API shows it, with who holds it.
 func toRole(r store.Role, uses []store.RoleUsesRow) apitypes.Role {
 	out := apitypes.Role{ID: r.ID, Name: r.Name, Description: r.Description, Includes: []string{}, Permissions: []string{}, Holds: []string{}, Groups: []string{}, People: []string{}}
 	for _, part := range strings.Fields(r.Parts) {
@@ -146,9 +137,6 @@ func (c *Core) Roles(ctx context.Context, a Actor) ([]apitypes.Role, error) {
 	return out, nil
 }
 
-// roleFor loads one of the org's roles by name, for an admin action:
-// reading it, or managing it with an unlimited token (a role reaches
-// wherever it is granted).
 func (c *Core) roleFor(ctx context.Context, a Actor, name, action string) (store.Role, error) {
 	check := a.requireUnlimited
 	if action == "reading roles" {
@@ -164,7 +152,6 @@ func (c *Core) roleFor(ctx context.Context, a Actor, name, action string) (store
 	return r, err
 }
 
-// oneRole is a role with who holds it.
 func (c *Core) oneRole(ctx context.Context, a Actor, r store.Role) (apitypes.Role, error) {
 	uses, err := c.store.RoleUses(ctx, a.OrgID)
 	if err != nil {
@@ -198,7 +185,7 @@ func (c *Core) CreateRole(ctx context.Context, a Actor, req apitypes.RoleRequest
 	if err != nil {
 		return apitypes.Role{}, err
 	}
-	// A role may be granted anywhere: its maker holds it on the whole org.
+
 	if err := a.mayGive(partsPerms(parts), 0, 0, uint8(allKinds), "role "+name, a.orgName()); err != nil {
 		return apitypes.Role{}, err
 	}
@@ -232,11 +219,11 @@ func (c *Core) UpdateRole(ctx context.Context, a Actor, name string, req apitype
 	if err != nil {
 		return apitypes.Role{}, err
 	}
-	// Its holders hold the new parts: its editor holds them on the whole org.
+
 	if err := a.mayGive(partsPerms(parts), 0, 0, uint8(allKinds), "role "+newName, a.orgName()); err != nil {
 		return apitypes.Role{}, err
 	}
-	// And lose what is taken out, which its editor holds too.
+
 	if gone := partsPerms(r.Parts) &^ partsPerms(parts); gone != 0 {
 		if err := a.mayGive(gone, 0, 0, uint8(allKinds), "role "+r.Name+" (taking parts out of it)", a.orgName()); err != nil {
 			return apitypes.Role{}, err

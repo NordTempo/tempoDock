@@ -12,14 +12,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node/firewall"
 )
 
-// egressGuard keeps the connections the daemon makes to user-given
-// addresses (alert channels, status page hooks, log drains) away from the
-// server itself and from link-local and cloud metadata addresses. Literal addresses are
-// refused when a destination is added (hostErr); every connection is
-// checked again after DNS (control, a net.Dialer's Control), so a name
-// that resolves to one of them is refused too.
 type egressGuard struct {
-	// what names what is sent, in errors: "alerts", "logs".
 	what string
 	// private also refuses what the app firewall keeps apps from (RFC 1918,
 	// CGNAT and the tailnet, unique local IPv6, the Docker bridges): set
@@ -28,11 +21,9 @@ type egressGuard struct {
 	// orgs' containers. Only the platform's alert channels, which the
 	// operator configures, may reach a homelab's LAN (ADR 0020).
 	private bool
-	// allow are the private CIDRs the operator lets apps reach
-	// (`[network] allow_private`); private doesn't refuse them, as the
-	// firewall doesn't: any deployer reaches them with an app already.
+
 	allow []netip.Prefix
-	// loopback lets connections reach this server, for tests only.
+
 	loopback atomic.Bool
 }
 
@@ -62,15 +53,10 @@ func (g *egressGuard) addrErr(ip netip.Addr) error {
 	return nil
 }
 
-// egressRefused is addrErr's refusal. Its text is meant for whoever
-// configured the destination, so errorLine passes it on as it is.
 type egressRefused string
 
 func (e egressRefused) Error() string { return string(e) }
 
-// hostErr checks a destination's host when it is added: a literal
-// address (or localhost) that addrErr refuses. Names are checked when
-// connecting.
 func (g *egressGuard) hostErr(host string) error {
 	host = strings.ToLower(host)
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
@@ -82,8 +68,6 @@ func (g *egressGuard) hostErr(host string) error {
 	return nil
 }
 
-// control is a net.Dialer's Control: it runs for every address a dial
-// tries, after DNS, and refuses those addrErr refuses.
 func (g *egressGuard) control(_, address string, _ syscall.RawConn) error {
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil {

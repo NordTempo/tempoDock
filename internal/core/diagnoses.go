@@ -28,29 +28,22 @@ import (
 // and masked when read, as logs are (logRedactor).
 
 const (
-	// diagContainerLines, diagBuildLines and diagPreDeployLines are the
-	// tails a bundle keeps; diagLineBytes cuts a longer line.
 	diagContainerLines = 60
 	diagBuildLines     = 40
 	diagPreDeployLines = 40
 	diagLineBytes      = 400
-	// diagMaxBytes caps a bundle's JSON: older log lines go first.
+
 	diagMaxBytes = 48 << 10
-	// diagKeep is how many diagnoses a service keeps.
+
 	diagKeep = 20
-	// diagReadBudget bounds the node calls made before the container is
-	// removed, so a failure is never held up long.
+
 	diagReadBudget = 5 * time.Second
-	// diagErrorsWindow is how long before the release started an error
-	// issue counts as around the failure; diagErrorsMax how many a bundle
-	// lists. diagStatsWindow is the stats it keeps.
+
 	diagErrorsWindow = 10 * time.Minute
 	diagErrorsMax    = 5
 	diagStatsWindow  = 15 * time.Minute
 )
 
-// containerCapture is what was read from a release's container: a failed
-// one's before it was removed, or a running one's.
 type containerCapture struct {
 	exit  *apitypes.DiagnosisExit
 	lines []string
@@ -59,15 +52,10 @@ type containerCapture struct {
 	healthOutput string
 }
 
-// captureContainer reads the failed release's container while it still
-// exists.
 func (d *deployment) captureContainer(ctx context.Context) containerCapture {
 	return readContainer(ctx, d.rt, d.rel.ContainerID, d.cfg.MemoryMB)
 }
 
-// readContainer reads a container's state and last lines within
-// diagReadBudget. One that can't be read (an offline server) leaves
-// them empty.
 func readContainer(ctx context.Context, rt node.Runtime, id string, memoryMB int) containerCapture {
 	var out containerCapture
 	if id == "" {
@@ -98,8 +86,6 @@ func readContainer(ctx context.Context, rt node.Runtime, id string, memoryMB int
 	return out
 }
 
-// diagLogLine is a container line as logs show it to agents: its time,
-// [stderr] for stderr, the text, cut at diagLineBytes.
 func diagLogLine(l node.LogLine) string {
 	s := l.Time.UTC().Format(time.RFC3339) + " "
 	if l.Stream == "stderr" {
@@ -108,7 +94,6 @@ func diagLogLine(l node.LogLine) string {
 	return cutLine(s + l.Text)
 }
 
-// cutLine cuts s at diagLineBytes on a rune boundary.
 func cutLine(s string) string {
 	if len(s) <= diagLineBytes {
 		return s
@@ -120,9 +105,6 @@ func cutLine(s string) string {
 	return s[:i] + "…"
 }
 
-// recordDiagnosis assembles and stores the diagnosis of a release that
-// just failed with code and msg. Best effort: the failure is recorded
-// whatever happens here.
 func (d *deployment) recordDiagnosis(ctx context.Context, code apitypes.ErrorCode, msg string, offline bool, cc containerCapture) {
 	c := d.c
 	if c.ctx.Err() != nil {
@@ -137,8 +119,6 @@ func (d *deployment) recordDiagnosis(ctx context.Context, code apitypes.ErrorCod
 	}
 }
 
-// assemble gathers a failed release's signals, runs the rules and builds
-// its bundle.
 func (d *deployment) assemble(ctx context.Context, code apitypes.ErrorCode, msg string, offline bool, cc containerCapture) (apitypes.Diagnosis, apitypes.DiagnosisCause, error) {
 	c := d.c
 	at := now()
@@ -163,11 +143,10 @@ func (d *deployment) assemble(ctx context.Context, code apitypes.ErrorCode, msg 
 		in.health = node.ParseHealthFailure(msg)
 		b.Health = healthOf(d.cfg, in.health)
 		if in.health.Kind == node.HealthFailOOM && b.Failure.Exit != nil {
-			b.Failure.Exit.OOMKilled = true // Docker clears it on restart
+			b.Failure.Exit.OOMKilled = true
 		}
 		if e := b.Failure.Exit; e != nil && e.Running && e.ExitCode == nil && in.health.Kind == node.HealthFailExited {
-			// It exited during the check and Docker started it again
-			// before the capture: "running again after exit N".
+
 			e.ExitCode = ptr(in.health.ExitCode)
 		}
 	}
@@ -195,8 +174,6 @@ func (d *deployment) assemble(ctx context.Context, code apitypes.ErrorCode, msg 
 	return b, b.Cause, nil
 }
 
-// fillDiagnosis puts the rules' answer and the log tails in b, the
-// container lines the cause matched marked.
 func fillDiagnosis(b *apitypes.Diagnosis, res diagResult, container, build []string) {
 	b.Cause, b.AlsoMatched, b.Checked = res.cause, append(b.AlsoMatched, res.also...), append(b.Checked, res.checked...)
 	for i, l := range container {
@@ -207,8 +184,6 @@ func fillDiagnosis(b *apitypes.Diagnosis, res diagResult, container, build []str
 	}
 }
 
-// newDiagnosis is an empty bundle of kind for release, its lists empty
-// rather than null.
 func newDiagnosis(kind apitypes.DiagnosisKind, release int64, at time.Time) apitypes.Diagnosis {
 	return apitypes.Diagnosis{
 		Kind: kind, Release: release, CapturedAt: at,
@@ -217,13 +192,6 @@ func newDiagnosis(kind apitypes.DiagnosisKind, release int64, at time.Time) apit
 	}
 }
 
-// diagnoseRunning captures the diagnosis of a service whose active
-// release crash loops or stays unhealthy after a restart (kind), when
-// its alert opens or turns critical, and stores it with that release.
-// It reads the running container like a failed deploy's; the exit code
-// and OOM kill come from the service status, since Docker resets them on
-// each restart. nil when there is nothing to diagnose (no active
-// release) or storing failed.
 func (c *Core) diagnoseRunning(ctx context.Context, ss svcScope, kind apitypes.DiagnosisKind) *apitypes.DiagnosisRef {
 	rel, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 	if err != nil {
@@ -251,7 +219,7 @@ func (c *Core) diagnoseRunning(ctx context.Context, ss svcScope, kind apitypes.D
 	in := diagInput{kind: kind, service: ss.svc.Name, environment: ss.env.Name, step: apitypes.ReleaseActive, cfg: cfg, exit: exit, container: cc.lines}
 	switch kind {
 	case apitypes.DiagnosisCrashLoop:
-		exit.ExitCode = ptr(st.ExitCode) // the last crash's: inspect shows the run Docker restarted
+		exit.ExitCode = ptr(st.ExitCode)
 		b.Failure.Error = fmt.Sprintf("restarted %d times; last exit code %d", exit.Restarts, st.ExitCode)
 	case apitypes.DiagnosisUnhealthy:
 		b.Failure.Error = "its health check keeps failing"
@@ -286,12 +254,10 @@ func (c *Core) diagnoseRunning(ctx context.Context, ss svcScope, kind apitypes.D
 		c.log.Warn("record diagnosis", "service", ss.String(), "kind", kind, "err", err)
 		return nil
 	}
-	// No release event: the alert engine would read the active release as
-	// newly live. Open pages learn from the alert that names it.
+
 	return &apitypes.DiagnosisRef{ID: id, Kind: kind, Rule: b.Cause.Rule, Summary: b.Cause.Summary}
 }
 
-// healthOf is what the deploy's health check probed, with its answer.
 func healthOf(cfg releaseConfig, f node.HealthFailure) *apitypes.DiagnosisHealth {
 	h := &apitypes.DiagnosisHealth{TimeoutSeconds: cfg.HealthCheckTimeout, Result: string(f.Kind), Status: f.Status}
 	switch {
@@ -307,8 +273,6 @@ func healthOf(cfg releaseConfig, f node.HealthFailure) *apitypes.DiagnosisHealth
 	return h
 }
 
-// lastGoodRelease is the newest release before number that served, or
-// nil: what a failed release is compared with.
 func (c *Core) lastGoodRelease(ctx context.Context, serviceID, number int64) (*store.Release, error) {
 	rows, err := c.store.ListReleases(ctx, store.ListReleasesParams{ServiceID: serviceID, Limit: 50})
 	if err != nil {
@@ -322,9 +286,6 @@ func (c *Core) lastGoodRelease(ctx context.Context, serviceID, number int64) (*s
 	return nil, nil
 }
 
-// releaseChanges is what changed from the last good release to the failed
-// one: the image, variable names, settings. Values are compared, never
-// returned.
 func releaseChanges(from store.Release, fromCfg releaseConfig, to store.Release, toCfg releaseConfig) *apitypes.DiagnosisChanges {
 	out := &apitypes.DiagnosisChanges{
 		Variables: apitypes.DiagnosisVariables{Added: []string{}, Removed: []string{}, Changed: []string{}},
@@ -363,12 +324,8 @@ func releaseChanges(from store.Release, fromCfg releaseConfig, to store.Release,
 	return out
 }
 
-// platformVar: a variable the platform sets for every release (PORT,
-// DOCK_*), whose value may move without anyone changing it.
 func platformVar(k string) bool { return k == "PORT" || strings.HasPrefix(k, "DOCK_") }
 
-// imageName names a release's image: its reference, with a short image ID
-// when the reference doesn't change (a moved tag).
 func imageName(r store.Release) string {
 	id := strings.TrimPrefix(r.ImageID, "sha256:")
 	if len(id) > 12 {
@@ -380,7 +337,6 @@ func imageName(r store.Release) string {
 	return r.ImageRef + " (" + id + ")"
 }
 
-// mountsText lists mounts as "volume at path".
 func mountsText(ms []configMount) string {
 	if len(ms) == 0 {
 		return "none"
@@ -392,8 +348,6 @@ func mountsText(ms []configMount) string {
 	return strings.Join(parts, ", ")
 }
 
-// tailFile is the last n lines of a file, cut at diagLineBytes, read
-// through with n lines in memory; nil when it doesn't exist.
 func tailFile(path string, n int) []string {
 	f, err := os.Open(path)
 	if err != nil {
@@ -417,7 +371,6 @@ func tailFile(path string, n int) []string {
 	return ring
 }
 
-// tailLines are the last n lines of s, each cut at diagLineBytes.
 func tailLines(s string, n int) []string {
 	t := lastLines(s, n)
 	if t == "" {
@@ -430,8 +383,6 @@ func tailLines(s string, n int) []string {
 	return out
 }
 
-// errorsAround are the service's error issues seen since diagErrorsWindow
-// before the release started, newest first.
 func (c *Core) errorsAround(ctx context.Context, serviceID int64, started time.Time) ([]apitypes.DiagnosisError, error) {
 	rows, err := c.store.ListServiceErrorIssues(ctx, store.ListServiceErrorIssuesParams{ServiceID: serviceID, State: 0, MaxRows: diagErrorsMax})
 	if err != nil {
@@ -441,16 +392,13 @@ func (c *Core) errorsAround(ctx context.Context, serviceID int64, started time.T
 	out := []apitypes.DiagnosisError{}
 	for _, r := range rows {
 		if r.LastSeen.Before(since) {
-			break // newest first
+			break
 		}
 		out = append(out, apitypes.DiagnosisError{ID: r.ID, Title: cutLine(r.Title), Count: r.Count, FirstRelease: r.FirstRelease})
 	}
 	return out, nil
 }
 
-// resourcesBefore are the service's 1-minute samples in the
-// diagStatsWindow before at (those of serving, the release that served
-// meanwhile), or nil without any.
 func (c *Core) resourcesBefore(ctx context.Context, serviceID int64, at time.Time, serving *store.Release) (*apitypes.DiagnosisResources, error) {
 	rows, err := c.store.ListServiceStats(ctx, store.ListServiceStatsParams{Res: statsMinute, At: at.Add(-diagStatsWindow).Unix(), ServiceID: serviceID})
 	if err != nil || len(rows) == 0 {
@@ -469,8 +417,6 @@ func (c *Core) resourcesBefore(ctx context.Context, serviceID int64, at time.Tim
 	return out, nil
 }
 
-// storeDiagnosis writes a bundle, cut to diagMaxBytes, trims the service
-// to its newest diagKeep, and returns the new diagnosis's ID.
 func (c *Core) storeDiagnosis(ctx context.Context, serviceID, releaseID int64, b apitypes.Diagnosis, cause apitypes.DiagnosisCause) (int64, error) {
 	body, err := fitDiagnosis(&b)
 	if err != nil {
@@ -489,9 +435,6 @@ func (c *Core) storeDiagnosis(ctx context.Context, serviceID, releaseID int64, b
 	return id, err
 }
 
-// fitDiagnosis encodes b, dropping its oldest log lines (container output
-// first, then the build's, then the pre-deploy command's) until it fits
-// diagMaxBytes.
 func fitDiagnosis(b *apitypes.Diagnosis) ([]byte, error) {
 	for {
 		body, err := json.Marshal(b)
@@ -509,7 +452,7 @@ func fitDiagnosis(b *apitypes.Diagnosis) ([]byte, error) {
 		case len(b.ContainerTail) > 0:
 			b.ContainerTail = b.ContainerTail[1:]
 		default:
-			return body, nil // the rest is bounded by its own caps
+			return body, nil
 		}
 	}
 }
@@ -577,9 +520,6 @@ func (c *Core) GetDiagnosis(ctx context.Context, a Actor, ref ServiceRef, id int
 	return b, nil
 }
 
-// failedTrace is rel's newest failed trace from 10 minutes before at to 2
-// after, or nil: tracing off, none, or the trace store not answering (a
-// diagnosis reads without it).
 func (c *Core) failedTrace(ctx context.Context, ss svcScope, rel store.Release, at time.Time) *apitypes.DiagnosisTrace {
 	cl, _ := c.tracesClient()
 	if cl == nil {
@@ -600,8 +540,6 @@ func (c *Core) failedTrace(ctx context.Context, ss svcScope, rel store.Release, 
 	return &apitypes.DiagnosisTrace{ID: t.Trace.String(), At: time.UnixMicro(t.Start).UTC(), Name: name, HTTPStatus: t.HTTPStatus, DurationMS: ms(t.Duration)}
 }
 
-// maskDiagnosis masks secret values in what a bundle quotes from logs.
-// The summary is made from the rule's facts and quotes no log text.
 func maskDiagnosis(b *apitypes.Diagnosis, red *redactor) {
 	if red == nil {
 		return
@@ -615,7 +553,7 @@ func maskDiagnosis(b *apitypes.Diagnosis, red *redactor) {
 	mask(&b.Failure.Error)
 	mask(&b.Cause.Detail)
 	if b.Trace != nil {
-		mask(&b.Trace.Name) // the app's route may hold a value
+		mask(&b.Trace.Name)
 	}
 	lines(b.ContainerTail)
 	lines(b.BuildTail)
@@ -624,8 +562,6 @@ func maskDiagnosis(b *apitypes.Diagnosis, red *redactor) {
 	}
 }
 
-// diagnosisRefs are a service's release diagnoses by release ID, the
-// newest per release: one query for a release list.
 func (c *Core) diagnosisRefs(ctx context.Context, serviceID int64) (map[int64]*apitypes.DiagnosisRef, error) {
 	rows, err := c.store.ListServiceDiagnosisRefs(ctx, serviceID)
 	if err != nil {
@@ -638,7 +574,6 @@ func (c *Core) diagnosisRefs(ctx context.Context, serviceID int64) (map[int64]*a
 	return out, nil
 }
 
-// diagnosisRef is a release's newest diagnosis, or nil.
 func (c *Core) diagnosisRef(ctx context.Context, releaseID int64) (*apitypes.DiagnosisRef, error) {
 	r, err := c.store.GetReleaseDiagnosisRef(ctx, releaseID)
 	if store.IsNotFound(err) {

@@ -22,12 +22,8 @@ import (
 // plan and ends the mode through the loopback listener, proving itself
 // with the token in the data dir's recovery file.
 
-// recoveryAlertKey is the alert that says the control plane is in
-// recovery mode: it holds backups back, which nobody should forget.
 const recoveryAlertKey = "recovery-mode"
 
-// signalRecovery raises the recovery mode alert at start-up, or resolves
-// one left open by a mode that ended while the daemon was stopped.
 func (c *Core) signalRecovery(ctx context.Context) {
 	if !c.Recovering() {
 		c.signalAlert(ctx, alertSignal{Key: recoveryAlertKey, Resolve: true})
@@ -71,9 +67,6 @@ func (c *Core) RecoveryPlan(ctx context.Context, a Actor) (apitypes.RecoveryPlan
 	return plan, err
 }
 
-// recoveryPlan builds the plan of recovery r, and returns with it each
-// planned service by its ID and the repository the backups are in, for
-// the run.
 func (c *Core) recoveryPlan(ctx context.Context, r *cpbackup.Recovery) (apitypes.RecoveryPlan, map[int64]apitypes.RecoveryService, string, error) {
 	set, err := c.backupSettings(ctx)
 	if err != nil {
@@ -83,9 +76,7 @@ func (c *Core) recoveryPlan(ctx context.Context, r *cpbackup.Recovery) (apitypes
 	if err != nil {
 		return apitypes.RecoveryPlan{}, nil, "", err
 	}
-	// A local repository was a volume on the server that is gone; a
-	// bucket says itself what it holds now. The restored database only
-	// knows the backups taken before its own.
+
 	local := set.Repository == ""
 	var newest map[int64]backup.Newest
 	if !local {
@@ -111,8 +102,7 @@ func (c *Core) recoveryPlan(ctx context.Context, r *cpbackup.Recovery) (apitypes
 				s.SizeBytes = *row.SizeBytes
 			}
 		case row.EverBackedUp:
-			// In a local repository, in one the backups moved away from,
-			// or removed from the bucket since.
+
 			s.State = apitypes.RecoveryLost
 		}
 		plan.Services = append(plan.Services, s)
@@ -121,8 +111,6 @@ func (c *Core) recoveryPlan(ctx context.Context, r *cpbackup.Recovery) (apitypes
 	return plan, byID, set.Repository, nil
 }
 
-// newestSnapshots asks the backup repository for each service's newest
-// snapshot, with one restic job on the local server.
 func (c *Core) newestSnapshots(ctx context.Context, set store.BackupSetting) (map[int64]backup.Newest, error) {
 	repo, err := c.repoOf(ctx, set)
 	if err != nil {

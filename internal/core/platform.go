@@ -52,20 +52,17 @@ const (
 	PlatformAlerts PlatformPerm = "platform.alerts"
 )
 
-// platformRoles is what each platform role holds.
 var platformRoles = map[apitypes.PlatformRole][]PlatformPerm{
 	apitypes.PlatformOperator: {PlatformView, ServersManage, AccountsManage, OrgsAdminister, OrgsJoin, BackupsManage,
 		RegistryManage, UpdatesApply, PlatformSettings, PlatformAlerts},
 	apitypes.PlatformViewer: {PlatformView},
 }
 
-// validPlatformRole reports whether r names a platform role.
 func validPlatformRole(r apitypes.PlatformRole) bool {
 	_, ok := platformRoles[r]
 	return ok
 }
 
-// platformCan reports whether role holds perm.
 func platformCan(role apitypes.PlatformRole, perm PlatformPerm) bool {
 	for _, p := range platformRoles[role] {
 		if p == perm {
@@ -75,15 +72,11 @@ func platformCan(role apitypes.PlatformRole, perm PlatformPerm) bool {
 	return false
 }
 
-// withPlatform gives the actor a platform role ("" for none); Operator
-// follows it.
 func (a Actor) withPlatform(role apitypes.PlatformRole) Actor {
 	a.Platform, a.Operator = role, role == apitypes.PlatformOperator
 	return a
 }
 
-// requirePlatform checks the actor may do action on the platform: its
-// platform role holds perm. The system is an operator (System).
 func (a Actor) requirePlatform(perm PlatformPerm, action string) error {
 	if platformCan(a.Platform, perm) {
 		return nil
@@ -94,19 +87,10 @@ func (a Actor) requirePlatform(perm PlatformPerm, action string) error {
 	return a.refusePlatform(perm, action)
 }
 
-// readsPlatform reports whether the actor may read the console's view of
-// the platform (PlatformView): the servers an environment runs on,
-// server statistics, platform events.
 func (a Actor) readsPlatform() bool {
 	return platformCan(a.Platform, PlatformView)
 }
 
-// platformIn places a platform credential in the org named by slug (its
-// old slug too), or in the install's only org, for platform actions on an
-// org's resources: moving its environment, pinning its project to a
-// server. It gets no scope there, so every org permission still refuses
-// it (requireScope); only the platform's checks let it act. Not found, or
-// several orgs and none named, leave it in none.
 func (c *Core) platformIn(ctx context.Context, a Actor, slug string) (Actor, error) {
 	if slug != "" {
 		o, err := c.orgBySlug(ctx, slug)
@@ -130,8 +114,6 @@ func (c *Core) platformIn(ctx context.Context, a Actor, slug string) (Actor, err
 	return a, nil
 }
 
-// viewing is PlatformView for an action that only reads ("listing ...",
-// "reading ..."), else perm: for helpers shared by reads and changes.
 func viewing(action string, perm PlatformPerm) PlatformPerm {
 	if strings.HasPrefix(action, "listing ") || strings.HasPrefix(action, "reading ") {
 		return PlatformView

@@ -40,8 +40,6 @@ type accessChange struct {
 	envID int64
 }
 
-// ends reports whether the change ends what a holds open. An org's
-// change leaves its plain tokens alone: their scope is their own.
 func (ch accessChange) ends(a Actor) bool {
 	switch {
 	case ch.tokenID != 0:
@@ -54,34 +52,22 @@ func (ch accessChange) ends(a Actor) bool {
 	return false
 }
 
-// accessWatch is what actors hold open past the call that checked them
-// (live streams, attached runs, tunnels), each with how to end it.
-// Nothing here polls: a write that ends or changes access calls
-// Core.accessChanged, which ends the ones it matches.
 type accessWatch struct {
 	mu   sync.Mutex
 	held map[*heldOpen]struct{}
-	// asked counts the changes whose still checks are done, for tests.
+
 	asked atomic.Int64
 }
 
-// heldOpen is one thing an actor holds open.
 type heldOpen struct {
 	a   Actor
 	end func()
-	// still, when set, checks the actor as they are now for what is open
-	// (nil: they may still hold it). An org's change asks it instead of
-	// ending: a run or a tunnel can't be opened again where it was.
+
 	still func(context.Context, Actor) error
-	// env is the environment it is open in, 0 for none: a change to
-	// that environment's lock asks still again (accessChange.envID).
+
 	env int64
 }
 
-// watch registers what a holds open; end closes it when a's access ends
-// or changes, at most once and without blocking. still (nil: none) is
-// asked first when the access changed without ending (accessChange). stop takes it out. The system holds nothing: its access
-// doesn't end.
 func (w *accessWatch) watch(a Actor, env int64, end func(), still func(context.Context, Actor) error) (stop func()) {
 	if a.UserID == 0 && a.TokenID == 0 {
 		return func() {}
@@ -100,8 +86,6 @@ func (w *accessWatch) watch(a Actor, env int64, end func(), still func(context.C
 	}
 }
 
-// accessChanged ends everything open that ch's actors hold. Call it
-// after the write is committed, so opening again meets the new state.
 func (c *Core) accessChanged(ch accessChange) {
 	w := &c.access
 	changed := ch.changed || ch.userID == 0 && ch.tokenID == 0
@@ -128,12 +112,11 @@ func (c *Core) accessChanged(ch accessChange) {
 	if len(ask) == 0 {
 		return
 	}
-	// Off the writer's path: each check reads the store.
+
 	c.goCounted("checking who still has access", func() {
 		defer w.asked.Add(1)
 		for _, h := range ask {
-			// A check that can't finish ends what it guards, as a
-			// refusal does.
+
 			err := caughtErr(c.log, "checking who still has access", func() error {
 				now, err := c.actorNow(c.ctx, h.a)
 				if err != nil {
@@ -148,10 +131,6 @@ func (c *Core) accessChanged(ch accessChange) {
 	})
 }
 
-// actorNow is a's credential as an actor in the same org now: what its
-// token, its person, their membership and their grants say today. One
-// call a request approved (granted) keeps that approval. Any doubt is an
-// error, and what asked closes.
 func (c *Core) actorNow(ctx context.Context, a Actor) (Actor, error) {
 	var now Actor
 	switch {
@@ -185,9 +164,6 @@ func (c *Core) actorNow(ctx context.Context, a Actor) (Actor, error) {
 	return now, nil
 }
 
-// watched is ctx ending with ErrAccessChanged when a's access ends or
-// changes (see watch for still), or, with env, that environment's lock
-// changes and still refuses; stop frees it.
 func (c *Core) watched(ctx context.Context, a Actor, env int64, still func(context.Context, Actor) error) (_ context.Context, stop func()) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	unwatch := c.access.watch(a, env, func() { cancel(ErrAccessChanged) }, still)
@@ -197,10 +173,6 @@ func (c *Core) watched(ctx context.Context, a Actor, env int64, still func(conte
 	}
 }
 
-// held is stream s ending with ErrAccessChanged when a's access ends or
-// changes while it is open. Every operation returning a Stream returns it
-// through held (TestEveryStreamIsHeld): the checks before it are of the
-// actor as they were when it opened.
 func held[T any](c *Core, a Actor, s Stream[T]) Stream[T] {
 	return func(ctx context.Context, ready func(), send func(...T) error) error {
 		ctx, stop := c.watched(ctx, a, 0, nil)
@@ -213,8 +185,6 @@ func held[T any](c *Core, a Actor, s Stream[T]) Stream[T] {
 	}
 }
 
-// counted is stream s taking one of a's maxActorStreams places while it
-// runs (streamCounts); past the bound it is refused before it is live.
 func counted[T any](c *Core, a Actor, s Stream[T]) Stream[T] {
 	return func(ctx context.Context, ready func(), send func(...T) error) error {
 		closed, err := c.streams.open(a)

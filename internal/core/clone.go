@@ -61,7 +61,7 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 		return out, invalid("kind must be production or non_production")
 	}
 	if req.CopyValues {
-		// Copying values reads them where they are.
+
 		if err := a.mayReveal(src, "copying values into a clone"); err != nil {
 			return out, err
 		}
@@ -107,11 +107,8 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 	return out, nil
 }
 
-// clonedLeft counts what a clone found in its source and left out.
 type clonedLeft struct{ domains, git, staged int }
 
-// describe lists what was left out for the result: counts where there
-// were any, then what a clone never copies.
 func (l clonedLeft) describe() []string {
 	var out []string
 	count := func(n int, one, many string) {
@@ -128,10 +125,6 @@ func (l clonedLeft) describe() []string {
 	return append(out, "releases", "backups")
 }
 
-// cloneInto copies src's live services, volumes and variables into the
-// new environment dst, within the clone's transaction, filling in out.
-// rules say which values are copied; cross says dst is of the other
-// kind, so copied literals are listed in out.CopiedAcrossKinds.
 func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScope, rules cloneRules, cross bool, out *apitypes.CloneResult) (clonedLeft, error) {
 	var left clonedLeft
 	svcs, err := q.ListServices(ctx, src.env.ID)
@@ -155,12 +148,9 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 		return left, err
 	}
 
-	// clones maps a source service's ID to its clone; archived services
-	// aren't cloned, and neither is anything of theirs.
 	type clone struct {
 		svc store.Service
-		// gen are the template's variables made anew, for literal values
-		// that aren't copied; nil for a service without a template.
+
 		gen map[string]string
 	}
 	clones := map[int64]clone{}
@@ -208,7 +198,7 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 		}
 		left.staged += boolCount(v.Pending != "")
 		if v.Value == nil {
-			continue // never live: only staged
+			continue
 		}
 		name := apitypes.VariableRef{Service: cl.svc.Name, Key: v.Key}
 		value, how, err := c.clonedValue(v, variableAAD(dst.env.ID, serviceID, v.Key), cl.gen, rules.literal(name), rules)
@@ -248,10 +238,6 @@ func (c *Core) cloneInto(ctx context.Context, q *store.Queries, src, dst envScop
 	return left, nil
 }
 
-// copyService creates, in q's transaction, a service called name in dst
-// with s's live settings, template and data panel settings: no volumes,
-// variables, domains or git connection (cloneInto, and a volume backup
-// restored into a copy).
 func copyService(ctx context.Context, q *store.Queries, dst envScope, s store.Service, name string) (store.Service, error) {
 	ns, err := q.CreateService(ctx, store.CreateServiceParams{
 		EnvironmentID: dst.env.ID, Name: name, Image: s.Image, Port: s.Port,
@@ -277,23 +263,15 @@ func copyService(ctx context.Context, q *store.Queries, dst envScope, s store.Se
 	return ns, nil
 }
 
-// cloneHow says how a clone set a variable.
 type cloneHow int
 
 const (
-	cloneCopied    cloneHow = iota // the source's references
-	cloneLiteral                   // the source's literal value
-	cloneGenerated                 // the template's, made anew
-	cloneSkip                      // not created
+	cloneCopied cloneHow = iota
+	cloneLiteral
+	cloneGenerated
+	cloneSkip
 )
 
-// clonedValue is the value a variable gets in a clone, sealed for where
-// the clone stores it (to): the source's, when it is nothing but
-// references (unless rules.orgRefsLiteral and one names an org variable)
-// or copyLiteral is set; otherwise the template's new value
-// for key (gen), if it has one. With rules.noOrgRefs a value that
-// references an org variable is never the source's. A copied value is
-// sealed again: the box binds each value to its row.
 func (c *Core) clonedValue(src store.Variable, to secrets.AAD, gen map[string]string, copyLiteral bool, rules cloneRules) ([]byte, cloneHow, error) {
 	plain, err := c.openValue(src.Value, variableAAD(src.EnvironmentID, src.ServiceID, src.Key), src.Key)
 	if err != nil {
@@ -318,23 +296,16 @@ func (c *Core) clonedValue(src store.Variable, to secrets.AAD, gen map[string]st
 	return b, how, err
 }
 
-// cloneRules say which of the source's variable values a clone copies.
 type cloneRules struct {
-	// literal says whose literal values are copied: everyone's or no
-	// one's for CloneEnvironment, the listed ones for a preview.
 	literal func(apitypes.VariableRef) bool
 	// orgRefsLiteral treats a reference to an org variable
 	// (${{org.KEY}}) as a literal value: it reads a secret the org holds,
 	// which a preview gets only when listed (ADR 0056).
 	orgRefsLiteral bool
-	// noOrgRefs leaves out every value that references an org variable,
-	// for a caller who may not add such a reference by hand
-	// (addsOrgRefs): the clone would hand them the org's secret in an
-	// environment where they choose what runs.
+
 	noOrgRefs bool
 }
 
-// refersToOrg reports whether a value references an org variable.
 func refersToOrg(v string) bool {
 	for _, m := range refRe.FindAllStringSubmatch(v, -1) {
 		if m[1] == orgScope {
@@ -344,9 +315,6 @@ func refersToOrg(v string) bool {
 	return false
 }
 
-// onlyReferences reports whether a value is one or more ${{...}}
-// references and nothing else: it wires services together and holds no
-// secret of its own.
 func onlyReferences(v string) bool {
 	return v != "" && refRe.ReplaceAllString(v, "") == ""
 }
@@ -358,7 +326,6 @@ func boolCount(b bool) int {
 	return 0
 }
 
-// count is "1 service" or "2 services".
 func count(n int, word string) string {
 	if n == 1 {
 		return "1 " + word
@@ -385,7 +352,6 @@ func cloneSummary(src envScope, r apitypes.CloneResult) string {
 	return b.String()
 }
 
-// joinNames lists variables as references name them.
 func joinNames(names []apitypes.VariableRef) string {
 	s := make([]string, len(names))
 	for i, n := range names {

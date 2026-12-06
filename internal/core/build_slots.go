@@ -69,7 +69,7 @@ func (b *buildSlots) join(server, release, org int64) (t *buildTicket, ahead int
 	}
 	q.waiting = append(q.waiting, t)
 	q.fill(b.slotsOf(server))
-	ahead = slices.Index(q.waiting, t) + 1 // 0 once it holds a slot
+	ahead = slices.Index(q.waiting, t) + 1
 	orgs := q.orgs()
 	b.mu.Unlock()
 	b.notify(orgs)

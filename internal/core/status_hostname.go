@@ -29,8 +29,6 @@ import (
 // There is no checker for it: Dock looks for the TXT record when the
 // hostname is set and whenever someone asks (CheckStatusHostname).
 
-// setStatusHostname changes a page's custom hostname to host ("" removes
-// it) within UpdateStatusPage, and says what changed ("" for nothing).
 func (c *Core) setStatusHostname(ctx context.Context, a Actor, p store.StatusPage, host string) (string, error) {
 	cur := ""
 	if p.Hostname != nil {
@@ -69,7 +67,7 @@ func (c *Core) setStatusHostname(ctx context.Context, a Actor, p store.StatusPag
 		return "", invalid("%s is the page's own address already; a custom hostname is one of yours, like status.example.com", host)
 	}
 	if isStatusAddress(host, ing.baseDomain) {
-		// Pages' own addresses, taken or not: another org's page may get it.
+
 		return "", errf(apitypes.CodeHostnameTaken, "%s is a status page's own address; a custom hostname is one of yours, like status.example.com", host)
 	}
 	if err := reservedHostErr(a, host, ing.baseDomain); err != nil {
@@ -81,8 +79,7 @@ func (c *Core) setStatusHostname(ctx context.Context, a Actor, p store.StatusPag
 	if _, ok := c.statusPageHost(host); ok {
 		return "", errf(apitypes.CodeHostnameTaken, "%s is another status page's address; pick another hostname", host)
 	}
-	// Dock makes the record itself in a zone the org may use, when the
-	// control plane can take a tunnel; otherwise the org adds it.
+
 	var zone *store.CloudflareZone
 	if _, ok := c.zoneFor(a.OrgID, host); ok && c.tunnelPort(srv) != 0 {
 		z, err := c.prepareCloudflareDomain(ctx, a, srv, a.OrgID, host)
@@ -100,7 +97,7 @@ func (c *Core) setStatusHostname(ctx context.Context, a Actor, p store.StatusPag
 		} else if taken {
 			return errf(apitypes.CodeHostnameTaken, "%s is a Cloudflare redirect; pick another hostname", host)
 		}
-		// The old hostname's record only: the page's own address keeps its.
+
 		if err := q.SetStatusHostRecordAbsent(ctx, store.SetStatusHostRecordAbsentParams{UpdatedAt: t, Hostname: cur, StatusPageID: &p.ID}); err != nil {
 			return err
 		}
@@ -137,22 +134,14 @@ func (c *Core) setStatusHostname(ctx context.Context, a Actor, p store.StatusPag
 	return what, nil
 }
 
-// isStatusAddress reports whether host has the form of a page's own
-// address under base (status-*.<base>), taken or not: never a custom
-// hostname (setStatusHostname refuses those).
 func isStatusAddress(host, base string) bool {
 	return base != "" && strings.HasPrefix(host, "status-") && strings.HasSuffix(host, "."+base)
 }
 
-// statusVerifyRecord is the TXT record that proves control of a page's
-// hostname: the same as a domain's.
 func statusVerifyRecord(p store.StatusPage) apitypes.DNSRecord {
 	return apitypes.DNSRecord{Type: "TXT", Name: verifyPrefix + *p.Hostname, Value: verifyValuePrefix + p.VerifyToken}
 }
 
-// proveStatusHostname looks for the TXT record of p's unverified hostname
-// and, when it holds the page's token, verifies it. It returns what is
-// missing otherwise, and whether the hostname is verified now.
 func (c *Core) proveStatusHostname(ctx context.Context, p store.StatusPage) (string, bool, error) {
 	if p.Hostname == nil {
 		return "", false, nil
@@ -214,9 +203,6 @@ func (c *Core) CheckStatusHostname(ctx context.Context, a Actor, slug string) (a
 	return c.GetStatusPage(ctx, a, slug)
 }
 
-// statusHostnameView is a page's custom hostname for the API: whether it
-// is verified, the records to add, and the record Dock makes in
-// Cloudflare.
 func (c *Core) statusHostnameView(ctx context.Context, p store.StatusPage, base string) (*apitypes.StatusHostname, error) {
 	if p.Hostname == nil {
 		return nil, nil
@@ -273,8 +259,6 @@ func (c *Core) syncStatusRecords() {
 	}
 }
 
-// syncStatusRecordsPass is one pass of syncStatusRecords. The worker is
-// woken for what it saved, also when a later step fails.
 func (c *Core) syncStatusRecordsPass(ctx context.Context) {
 	srv, err := c.store.GetLocalServer(ctx)
 	if err != nil {
@@ -282,8 +266,7 @@ func (c *Core) syncStatusRecordsPass(ctx context.Context) {
 		return
 	}
 	ing := c.ingressOf(srv)
-	// Every change of the map is followed by a pass, so the last pass
-	// sees the last map.
+
 	m := c.statusPages.hosts.Load()
 	if ing.mode != apitypes.IngressCloudflareTunnel || ing.baseDomain == "" || c.managedTunnel(srv.ID) == "" || m == nil {
 		return
@@ -319,11 +302,9 @@ func (c *Core) syncStatusRecordsPass(ctx context.Context) {
 		}
 		z, ok := c.zoneFor(0, host)
 		if !ok {
-			continue // the base isn't in a platform zone: a wildcard record's job
+			continue
 		}
-		// Saved only while the page still holds host (the map may be
-		// older than a hostname's removal), and never over a live record
-		// of a service's domain: 0 rows then.
+
 		n, err := c.store.SyncStatusPageRecord(ctx, store.SyncStatusPageRecordParams{Hostname: host, PageID: page.id, ServerID: &srv.ID,
 			ConnectionID: z.ConnectionID, ZoneID: z.ZoneID, UpdatedAt: t, Custom: !isStatusAddress(host, ing.baseDomain)})
 		if err != nil {

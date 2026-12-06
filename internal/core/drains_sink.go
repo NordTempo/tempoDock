@@ -30,11 +30,8 @@ import (
 //     user. tcp and tls frame them with octet counting (RFC 6587), udp
 //     sends one per datagram.
 
-// lokiPushPath is Loki's push API, appended to a drain's base URL.
 const lokiPushPath = "/loki/api/v1/push"
 
-// deliver makes one attempt at sending a batch to d. buf is reused
-// between batches by the drain's sender; nil allocates one.
 func (m *drainManager) deliver(ctx context.Context, d *drain, batch []drainRecord, buf *bytes.Buffer) error {
 	if buf == nil {
 		buf = new(bytes.Buffer)
@@ -55,9 +52,6 @@ func (m *drainManager) deliver(ctx context.Context, d *drain, batch []drainRecor
 	return fmt.Errorf("unknown log drain kind %q", d.kind)
 }
 
-// post sends a body to an http or Loki drain; anything but a 2xx answer
-// is an error. A user and password in the URL go as basic auth (the HTTP
-// client sets it); the token as a bearer token.
 func (m *drainManager) post(ctx context.Context, d *drain, contentType string, body []byte) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.cfg.URL, bytes.NewReader(body))
 	if err != nil {
@@ -75,21 +69,19 @@ func (m *drainManager) post(ctx context.Context, d *drain, contentType string, b
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
-			err = ue.Err // the URL may hold a password; don't repeat it
+			err = ue.Err
 		}
 		return fmt.Errorf("POST to the drain's URL: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode/100 != 2 {
-		// Only the status: the body would let whoever adds a drain read
-		// what a server answers to the control plane.
+
 		return fmt.Errorf("the drain's URL answered %s", resp.Status)
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	return nil
 }
 
-// appendNDJSON appends a batch as JSON lines.
 func appendNDJSON(b []byte, batch []drainRecord) []byte {
 	for _, r := range batch {
 		b = append(b, `{"time":"`...)
@@ -103,14 +95,11 @@ func appendNDJSON(b []byte, batch []drainRecord) []byte {
 	return b
 }
 
-// lokiStream is one Loki stream in a batch: a source's stdout or stderr.
 type lokiStream struct {
 	src    *logSource
 	stream string
 }
 
-// appendLoki appends a batch as a Loki push request: a stream per
-// source and output stream, each with its lines in order.
 func appendLoki(b []byte, batch []drainRecord) []byte {
 	streams := make([]lokiStream, 0, 4)
 	for _, r := range batch {
@@ -160,8 +149,6 @@ func appendLoki(b []byte, batch []drainRecord) []byte {
 	return append(b, "]}"...)
 }
 
-// appendJSONString appends s as a JSON string. Invalid UTF-8 becomes
-// U+FFFD, as encoding/json does.
 func appendJSONString(b []byte, s string) []byte {
 	const hex = "0123456789abcdef"
 	b = append(b, '"')
@@ -204,19 +191,15 @@ func appendJSONString(b []byte, s string) []byte {
 	return append(b, '"')
 }
 
-// Syslog severities of facility user (1): info for stdout, err for stderr.
 const (
 	syslogStdout = 1*8 + 6
 	syslogStderr = 1*8 + 3
-	// maxSyslogDatagram keeps a udp message within one datagram.
+
 	maxSyslogDatagram = 65_000
-	// syslogConnIdle is how long an unused tcp or tls connection is
-	// kept: past it the next batch dials again. Within it, the
-	// connection's watcher tells when the server closed it first.
+
 	syslogConnIdle = time.Minute
 )
 
-// appendSyslog appends one RFC 5424 message (without framing).
 func appendSyslog(b []byte, r drainRecord) []byte {
 	pri := syslogStdout
 	if r.Stream == "stderr" {
@@ -236,8 +219,6 @@ func appendSyslog(b []byte, r drainRecord) []byte {
 	return append(b, r.Text...)
 }
 
-// appendSyslogField appends a header field: printable ASCII, at most
-// limit bytes, "-" when empty (RFC 5424 section 6).
 func appendSyslogField(b []byte, s string, limit int) []byte {
 	if s == "" {
 		return append(b, '-')
@@ -252,9 +233,6 @@ func appendSyslogField(b []byte, s string, limit int) []byte {
 	return b
 }
 
-// syslogConn is a syslog drain's connection, kept between batches and
-// used by one sender (or a test) at a time. gone is closed once a tcp or
-// tls connection's server closed or reset it (watchSyslog); nil for udp.
 type syslogConn struct {
 	mu   sync.Mutex
 	conn net.Conn
@@ -262,19 +240,11 @@ type syslogConn struct {
 	used time.Time
 }
 
-// watchSyslog reads a tcp or tls syslog connection until it fails, then
-// closes gone. Syslog servers never send, so a read ending is the server
-// closing the connection, which a write wouldn't say until the batch
-// after the one it lost. Reading through tls handles the session tickets
-// a server sends after the handshake. It blocks in the read, costing
-// nothing while idle, and ends when the connection is closed (the drain
-// stopping closes it); it touches nothing else, so c.wg doesn't count it.
 func watchSyslog(conn net.Conn, gone chan<- struct{}) {
 	defer close(gone)
 	_, _ = io.Copy(io.Discard, conn)
 }
 
-// closed reports whether the kept connection's server closed it.
 func (s *syslogConn) closed() bool {
 	select {
 	case <-s.gone:
@@ -284,7 +254,6 @@ func (s *syslogConn) closed() bool {
 	}
 }
 
-// close closes the connection, if any; the drain's context ending calls it.
 func (s *syslogConn) close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -294,9 +263,6 @@ func (s *syslogConn) close() {
 	}
 }
 
-// sendSyslog sends a batch to a syslog drain: one write of octet-counted
-// frames over tcp or tls, a datagram per line over udp. A failed write
-// drops the connection; the next attempt dials again.
 func (m *drainManager) sendSyslog(ctx context.Context, d *drain, batch []drainRecord, buf *bytes.Buffer) error {
 	sc := &d.conn
 	sc.mu.Lock()
@@ -325,9 +291,7 @@ func (m *drainManager) sendSyslog(ctx context.Context, d *drain, batch []drainRe
 	if dl, ok := ctx.Deadline(); ok {
 		_ = sc.conn.SetWriteDeadline(dl)
 	}
-	// A receiver that stops reading fills the socket's buffers and blocks
-	// the write; removing the drain or closing the daemon ends it then,
-	// not at the deadline (close can't: it waits for sc.mu).
+
 	conn := sc.conn
 	defer context.AfterFunc(ctx, func() { _ = conn.SetWriteDeadline(time.Unix(1, 0)) })()
 	msg := make([]byte, 0, 512)
@@ -359,8 +323,6 @@ func (m *drainManager) sendSyslog(ctx context.Context, d *drain, batch []drainRe
 	return nil
 }
 
-// dialSyslog connects to a syslog server, refusing addresses the guard
-// refuses (after DNS).
 func (m *drainManager) dialSyslog(ctx context.Context, u *url.URL) (net.Conn, error) {
 	d := &net.Dialer{Timeout: drainSendTimeout, Control: m.guard.control}
 	var conn net.Conn

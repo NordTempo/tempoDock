@@ -19,15 +19,10 @@ import (
 // leaves the previous one serving (a stateful service's is started
 // again). The tag never changes, so 17-alpine stays on Postgres 17.
 
-// tagCheckAgain is how soon CheckImageTag asks a registry again for the
-// same tag: a button pressed twice asks once.
 const tagCheckAgain = time.Minute
 
-// tagCheckTimeout bounds CheckImageTag's registry request.
 const tagCheckTimeout = 30 * time.Second
 
-// autoUpdateActor is who an automatic image update's release and audit
-// events name.
 const autoUpdateActor = "image updates"
 
 // CheckImageTag asks the registry now what the tag the service's live
@@ -92,8 +87,7 @@ func (c *Core) SetAutoUpdate(ctx context.Context, a Actor, ref ServiceRef, req a
 		return apitypes.Service{}, err
 	}
 	if req.AutoUpdate {
-		// What the live release runs decides, whatever made it: a restart
-		// or a rollback of an image deployed by tag still follows it.
+
 		r, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 		switch {
 		case store.IsNotFound(err):
@@ -117,15 +111,6 @@ func (c *Core) SetAutoUpdate(ctx context.Context, a Actor, ref ServiceRef, req a
 	return c.GetService(ctx, a, ref)
 }
 
-// autoUpdateImages updates every service with auto_update on whose tag
-// points at a newer image than it runs, one after another: a snapshot of
-// its volumes, then a deploy of the newer image by digest. It runs at the
-// end of the daily check (checkTags). A service is left as it is
-// when its environment is frozen (locked for people too), while it
-// deploys or has staged changes, when its last release already tried
-// this image and failed, when the snapshot fails, or when it was turned
-// off or deployed again meanwhile. It starts the
-// deploys and returns; each snapshot is waited for.
 func (c *Core) autoUpdateImages(ctx context.Context) {
 	rows, err := c.store.ListImageAutoUpdates(ctx)
 	if err != nil {
@@ -136,9 +121,7 @@ func (c *Core) autoUpdateImages(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		// A scan is kept by digest, so it may follow another tag of the
-		// same image (postgres:alpine for postgres:17-alpine): only the
-		// service's own tag counts.
+
 		if imageTag(row.ImageRef) != row.BaseImage {
 			continue
 		}
@@ -148,37 +131,32 @@ func (c *Core) autoUpdateImages(ctx context.Context) {
 	}
 }
 
-// autoUpdate updates one service to image (tag@digest), as
-// autoUpdateImages says.
 func (c *Core) autoUpdate(ctx context.Context, serviceID int64, image string) {
 	ss, err := c.scopeOf(ctx, serviceID)
 	if err != nil {
 		c.log.Warn("load a service to update its image", "service", serviceID, "err", err)
 		return
 	}
-	// Decided from the service as it is now: it may have been turned off,
-	// archived or stopped since the list was read.
+
 	if ss.svc.AutoUpdate == 0 || ss.svc.ArchivedAt != nil || ss.svc.StoppedAt != nil {
 		return
 	}
 	if lockHolds(ss.env, now()) && ss.env.LockPeople {
-		return // frozen: nothing changes there, not even on its own
+		return
 	}
 	if last, err := c.store.ListReleases(ctx, store.ListReleasesParams{ServiceID: ss.svc.ID, Limit: 1}); err == nil && len(last) == 1 {
 		switch l := last[0]; {
 		case !apitypes.ReleaseStatus(l.Status).Done():
-			return // deploying: the next check looks again
+			return
 		case l.Status == string(apitypes.ReleaseFailed) && l.ImageRef == image:
-			return // tried and failed: Update by hand, or a newer image, tries again
+			return
 		}
 	}
-	// An image deploy takes the service's staged changes live with it;
-	// nobody asked for that here, so it waits until they are applied.
-	// createRelease checks again in its transaction.
+
 	if pc, err := c.pendingChanges(ctx, c.store.Queries, ss.envScope, false); err != nil || pc.CountFor(ss.svc.Name) > 0 {
 		return
 	}
-	// What runs now: the release goes ahead only while it still does.
+
 	live, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 	if err != nil || imageTag(live.ImageRef) != imageTag(image) || live.ImageRef == image {
 		return
@@ -190,9 +168,7 @@ func (c *Core) autoUpdate(ctx context.Context, serviceID int64, image string) {
 			fmt.Sprintf("didn't update to %s: the snapshot before it failed: %s", short, c.errorLine(err)))
 		return
 	}
-	// The snapshot may have waited on a backup. createRelease checks again,
-	// in its transaction, that updates are still on, live.ImageRef still
-	// runs and nothing is staged (autoFrom).
+
 	rel, err := c.startRelease(ctx, actor, ss, releaseSpec{source: apitypes.SourceImage, imageRef: image, autoFrom: live.ImageRef})
 	if err != nil {
 		c.audit(ctx, actor, "service.auto_update_skipped", &ss.project, &ss.env, ss.String(),
@@ -203,8 +179,6 @@ func (c *Core) autoUpdate(ctx context.Context, serviceID int64, image string) {
 		fmt.Sprintf("release %d from image %s, an automatic image update", rel.Number, rel.ImageRef))
 }
 
-// shortImage is ref with its digest cut to 7 characters, as the UI shows
-// it: postgres:17-alpine@f9cf3e1.
 func shortImage(ref string) string {
 	name, digest, ok := strings.Cut(ref, "@sha256:")
 	if !ok {

@@ -17,24 +17,17 @@ import (
 // its secret values masked, goes into the error sink (errors_ingest.go)
 // without blocking; the statistics tick writes the sink's issues.
 
-// errorQuiet is how long an open error may wait for its next line before
-// the tick ends it: an error line followed by silence is still an error.
 const errorQuiet = 2 * time.Second
 
-// errorFollower is a follower's error state. The follower feeds it every
-// line; the statistics tick ends an error that waited errorQuiet for a
-// line that never came (flushQuietErrors), hence the lock.
 type errorFollower struct {
 	mu  sync.Mutex
 	asm errparse.Assembler
-	// started is when the open error's first line was written; touched
-	// when its last was.
+
 	started, touched time.Time
-	// src labels and masks the container's lines, and names its service.
+
 	src *logSource
 }
 
-// line feeds one line and sinks the error it ends, if any.
 func (f *errorFollower) line(c *Core, l node.LogLine) {
 	f.mu.Lock()
 	wasOpen := f.asm.Open()
@@ -52,7 +45,6 @@ func (f *errorFollower) line(c *Core, l node.LogLine) {
 	}
 }
 
-// end sinks the open error when the container's log stream ends.
 func (f *errorFollower) end(c *Core) {
 	f.mu.Lock()
 	ev, done := f.asm.Flush()
@@ -63,9 +55,6 @@ func (f *errorFollower) end(c *Core) {
 	}
 }
 
-// flushQuietErrors ends every follower's open error whose last line was
-// written errorQuiet before now. The statistics tick calls it before
-// writing the sink.
 func (c *Core) flushQuietErrors(now time.Time) {
 	type ended struct {
 		src *logSource
@@ -91,8 +80,6 @@ func (c *Core) flushQuietErrors(now time.Time) {
 	}
 }
 
-// sinkLogError masks a container's error and puts it in the sink, under
-// its service and release.
 func (c *Core) sinkLogError(src *logSource, ev errparse.Event, at time.Time) {
 	if src == nil || src.serviceID == 0 {
 		return

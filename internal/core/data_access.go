@@ -18,8 +18,6 @@ import (
 // holds there and only proposes changes on production, a locked
 // environment makes tokens propose, and a suspended org only reads.
 
-// dataLevels are the Data panel's levels, lowest first, with the
-// permission that gives each.
 var dataLevels = [...]struct {
 	level apitypes.DataLevel
 	perm  Perm
@@ -30,7 +28,6 @@ var dataLevels = [...]struct {
 	{apitypes.LevelWrite, PermDataWrite},
 }
 
-// levelOf is the highest Data panel level held permissions give.
 func levelOf(held Perms) apitypes.DataLevel {
 	level := apitypes.LevelNone
 	for _, l := range dataLevels {
@@ -41,7 +38,6 @@ func levelOf(held Perms) apitypes.DataLevel {
 	return level
 }
 
-// heldAt is what entries give in one environment of the given kind.
 func heldAt(entries []grantEntry, projectID, envID int64, kind uint8) Perms {
 	var held Perms
 	for _, g := range entries {
@@ -52,12 +48,6 @@ func heldAt(entries []grantEntry, projectID, envID int64, kind uint8) Perms {
 	return held
 }
 
-// dataHeld is the Data panel permissions the actor holds in es, and
-// whether its grants say so. Grants decide in both modes of the
-// permission model: the conversion from the data policy made them say
-// what it did (dataconvert.go). A person in an org whose groups aren't
-// made yet holds their role's: admins everything, deploy read outside
-// production, as the seeded groups give.
 func (a Actor) dataHeld(es envScope) (Perms, bool) {
 	kind := envKind(es.env)
 	switch {
@@ -71,9 +61,6 @@ func (a Actor) dataHeld(es envScope) (Perms, bool) {
 	return 0, false
 }
 
-// permissionOf turns held Data panel permissions into what they allow.
-// Managing the panel (setting it up, marking sensitive columns) takes
-// both writing and seeing sensitive columns: Data panel full.
 func permissionOf(held Perms, prod bool) apitypes.DataPermission {
 	perm := apitypes.DataPermission{
 		Level: levelOf(held), Sensitive: apitypes.SensitiveMasked, ConfirmCommit: prod,
@@ -87,8 +74,6 @@ func permissionOf(held Perms, prod bool) apitypes.DataPermission {
 	return perm
 }
 
-// accessWords says what a permission allows, for explanations: "read,
-// sensitive columns masked", "no access".
 func accessWords(perm apitypes.DataPermission) string {
 	if perm.Level == apitypes.LevelNone {
 		return "no access"
@@ -96,9 +81,6 @@ func accessWords(perm apitypes.DataPermission) string {
 	return fmt.Sprintf("%s, sensitive columns %s", perm.Level, perm.Sensitive)
 }
 
-// dataPermission works out what the actor may do with databases in es
-// and why. For an org agent it loads the token and its creator's grants
-// (three queries); for everyone else none.
 func (c *Core) dataPermission(ctx context.Context, a Actor, es envScope) (apitypes.DataPermission, error) {
 	prod := es.env.Kind == string(apitypes.KindProduction)
 	held, fromGrants := a.dataHeld(es)
@@ -139,7 +121,6 @@ func (c *Core) dataPermission(ctx context.Context, a Actor, es envScope) (apityp
 	return perm, nil
 }
 
-// grantsWords names whose grants decided, for explanations.
 func (a Actor) grantsWords() string {
 	switch {
 	case isAgent(a):
@@ -150,11 +131,6 @@ func (a Actor) grantsWords() string {
 	return "your groups and grants"
 }
 
-// creatorCap bounds an org agent's Data panel permissions by what the
-// person who made the token holds in es now: a token never gets more
-// than its maker, and none once they have left the org. A token made by
-// another token or the system has no maker to bound it. why is empty
-// when the cap takes nothing away.
 func (c *Core) creatorCap(ctx context.Context, a Actor, es envScope, held Perms) (Perms, string, error) {
 	if held == 0 {
 		return 0, "", nil
@@ -201,9 +177,6 @@ func (c *Core) DataLevel(ctx context.Context, a Actor, ref EnvRef) (apitypes.Dat
 	return perm.Level, err
 }
 
-// lockedData caps a token's data permission in a locked environment (ADR
-// 0044) at proposing: its changesets wait for an approval in the Data
-// panel, which is the access request for data.
 func lockedData(perm apitypes.DataPermission, es envScope) apitypes.DataPermission {
 	perm.Level, perm.Approve, perm.Manage = perm.Level.Min(apitypes.LevelPropose), false, false
 	perm.Why = append(perm.Why, apitypes.DataPermissionStep{
@@ -213,15 +186,8 @@ func lockedData(perm apitypes.DataPermission, es envScope) apitypes.DataPermissi
 	return perm
 }
 
-// isAgent reports whether the actor is a token in its own right. A `dock
-// login` token (AuthenticateToken sets its Email) acts for its user.
 func isAgent(a Actor) bool { return a.Kind == "token" && a.Email == "" }
 
-// dataSources names the grants that give the actor Data panel
-// permissions in es, "Developers: data:read on the org (other,
-// previews)", for a database's status (DataInfo). Three queries; a token
-// limited by its agent setting or the org's agent rules may hold less of
-// them than they give.
 func (c *Core) dataSources(ctx context.Context, a Actor, es envScope) ([]string, error) {
 	grants, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: es.project.OrgID, Now: ptr(now().Unix())})
 	if err != nil {
@@ -235,7 +201,7 @@ func (c *Core) dataSources(ctx context.Context, a Actor, es envScope) ([]string,
 	for _, g := range groups {
 		names[g.ID] = g.Name
 	}
-	in := map[int64]bool{} // the actor's groups
+	in := map[int64]bool{}
 	if isAgent(a) {
 		agents, err := c.store.ListGroupAgents(ctx, es.project.OrgID)
 		if err != nil {
@@ -306,7 +272,7 @@ func (c *Core) DataGrants(ctx context.Context, a Actor) ([]apitypes.DataGrant, e
 	if err != nil {
 		return nil, err
 	}
-	// holder is whom a grant is for: a group, a person or a token.
+
 	type holder struct {
 		kind string
 		id   int64
@@ -338,7 +304,7 @@ func (c *Core) DataGrants(ctx context.Context, a Actor) ([]apitypes.DataGrant, e
 		}
 		name, ok := names[key]
 		if !ok {
-			continue // a revoked token's, or a member's who left
+			continue
 		}
 		out = append(out, apitypes.DataGrant{
 			Grant: toGrant(r), Holder: name, HolderKind: key.kind,

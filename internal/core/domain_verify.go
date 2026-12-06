@@ -23,19 +23,15 @@ import (
 // CheckDomainNow on request.
 
 const (
-	// verifyPrefix is the label the TXT record goes under.
 	verifyPrefix = "_dock-challenge."
-	// verifyValuePrefix starts the record's value, so it reads as Dock's
-	// among a zone's other TXT records.
+
 	verifyValuePrefix = "dock-verify="
-	// verifyLookupTimeout bounds one TXT lookup.
+
 	verifyLookupTimeout = 10 * time.Second
 )
 
-// newVerifyToken is a new domain's random verification token.
 func newVerifyToken() string { return strings.ToLower(rand.Text()) }
 
-// verifyRecord is the TXT record that proves control of d's hostname.
 func verifyRecord(d store.Domain) apitypes.DNSRecord {
 	return apitypes.DNSRecord{Type: "TXT", Name: verifyPrefix + d.Hostname, Value: verifyValuePrefix + d.VerifyToken}
 }
@@ -53,9 +49,6 @@ func needsProof(a Actor, host string, generated bool, zone *store.CloudflareZone
 	return !generated && zone == nil && !operator && !platform
 }
 
-// checkClaims refuses host for a service of org when it is taken: by a
-// verified claim anywhere, or by any claim in the same org. Other orgs'
-// unverified claims don't block a new one.
 func checkClaims(claims []store.ListHostnameClaimsRow, org int64, host string) error {
 	for _, cl := range claims {
 		switch {
@@ -68,14 +61,10 @@ func checkClaims(claims []store.ListHostnameClaimsRow, org int64, host string) e
 	return nil
 }
 
-// lostReason is the status reason of a claim another org verified first.
 func lostReason(host string) string {
 	return fmt.Sprintf("another organization proved it controls %s, so it routes there; remove this domain", host)
 }
 
-// outclaim marks the other claims on a hostname that d now holds as lost
-// and returns their service IDs, for tellLosers once the transaction
-// commits.
 func outclaim(ctx context.Context, q *store.Queries, d store.Domain, claims []store.ListHostnameClaimsRow) ([]int64, error) {
 	var lost []int64
 	for _, cl := range claims {
@@ -90,9 +79,6 @@ func outclaim(ctx context.Context, q *store.Queries, d store.Domain, claims []st
 	return lost, nil
 }
 
-// tellLosers tells the orgs whose claims on host lost (outclaim): an
-// audit event in each one's project and the domain's new status. The
-// domain error also raises their domain alert.
 func (c *Core) tellLosers(ctx context.Context, host string, services []int64) {
 	for _, id := range services {
 		ss, err := c.scopeOf(ctx, id)
@@ -112,11 +98,6 @@ func (c *Core) tellLosers(ctx context.Context, host string, services []int64) {
 	}
 }
 
-// proveDomain looks for the TXT record of d, a claim not yet verified,
-// and verifies it when the record holds its token: from then on it
-// routes, and other orgs' claims on the hostname lose. Otherwise it
-// returns the status and reason d shows. ok with d.VerifiedAt set means
-// it verified now.
 func (c *Core) proveDomain(ctx context.Context, ss svcScope, d *store.Domain) (status apitypes.DomainStatus, reason string, ok bool) {
 	if err := c.checkNewDomain(ss, d.Hostname); err != nil {
 		return apitypes.DomainError, err.Error(), false
@@ -151,7 +132,7 @@ func (c *Core) proveDomain(ctx context.Context, ss svcScope, d *store.Domain) (s
 			return err
 		}
 		n, err := q.VerifyDomain(ctx, store.VerifyDomainParams{VerifiedAt: &t, ID: d.ID})
-		if err != nil || n == 0 { // n == 0: a check running at once verified it
+		if err != nil || n == 0 {
 			return err
 		}
 		verified = true
@@ -159,7 +140,7 @@ func (c *Core) proveDomain(ctx context.Context, ss svcScope, d *store.Domain) (s
 		return err
 	})
 	switch {
-	case store.IsUnique(err): // another org verified it a moment ago
+	case store.IsUnique(err):
 		return apitypes.DomainError, lostReason(d.Hostname), false
 	case err != nil:
 		return apitypes.DomainStatus(d.Status), "could not check: " + err.Error(), false

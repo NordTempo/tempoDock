@@ -27,30 +27,23 @@ import (
 // the server, in the background; the results are one row per server.
 
 const (
-	// hostCheckEvery is how often a server checks its host by itself.
 	hostCheckEvery = 24 * time.Hour
-	// hostCheckSlack lets a tick that runs a little early start a check
-	// that is due.
+
 	hostCheckSlack = time.Minute
-	// hostCheckTimeout bounds one check, the link included.
+
 	hostCheckTimeout = 3 * time.Minute
 )
 
-// hostCheckState is what the tick needs in memory: when each server last
-// checked (or tried), and which are checking now. Loaded on start.
 type hostCheckState struct {
 	mu      sync.Mutex
 	last    map[int64]time.Time
 	running map[int64]bool
-	// done is closed when a server's running check ends, for Check now
-	// to wait on one already under way.
+
 	done map[int64]chan struct{}
 }
 
-// hostAlertKey names a server's host_security alert.
 func hostAlertKey(serverID int64) string { return "hostchecks:" + strconv.FormatInt(serverID, 10) }
 
-// loadHostChecks reads when each server last checked its host.
 func (c *Core) loadHostChecks(ctx context.Context) error {
 	rows, err := c.store.ListHostChecks(ctx)
 	if err != nil {
@@ -66,8 +59,6 @@ func (c *Core) loadHostChecks(ctx context.Context) error {
 	return nil
 }
 
-// hostCheckTick starts the checks that are due, each in the background:
-// a server online whose last check is a day old.
 func (c *Core) hostCheckTick(now time.Time, servers []store.Server) {
 	for _, srv := range servers {
 		if c.connected(srv.ID) == nil {
@@ -86,8 +77,6 @@ func (c *Core) hostCheckTick(now time.Time, servers []store.Server) {
 	}
 }
 
-// claimHostCheck marks a server's check as running. With due, only when
-// one is due; ok false when it isn't, or one is running already.
 func (c *Core) claimHostCheck(serverID int64, now time.Time, due bool) (chan struct{}, bool) {
 	h := &c.hostChecks
 	h.mu.Lock()
@@ -100,7 +89,6 @@ func (c *Core) claimHostCheck(serverID int64, now time.Time, due bool) (chan str
 	return done, true
 }
 
-// releaseHostCheck ends a server's running check.
 func (c *Core) releaseHostCheck(serverID int64, done chan struct{}) {
 	h := &c.hostChecks
 	h.mu.Lock()
@@ -110,9 +98,6 @@ func (c *Core) releaseHostCheck(serverID int64, done chan struct{}) {
 	close(done)
 }
 
-// runHostCheck asks a server to check its host, stores the results and
-// raises or resolves its alert. A check that fails keeps the results
-// before it, with the error.
 func (c *Core) runHostCheck(ctx context.Context, srv store.Server) (apitypes.HostChecks, error) {
 	prev, err := c.store.GetHostChecks(ctx, srv.ID)
 	if err != nil && !store.IsNotFound(err) {
@@ -159,9 +144,6 @@ func (c *Core) runHostCheck(ctx context.Context, srv store.Server) (apitypes.Hos
 	return out, nil
 }
 
-// toHostChecks turns a server's results into the API's, sorted findings
-// first and worst first, each finding with when it was first seen (from
-// the check before, by key).
 func toHostChecks(res []node.HostCheck, before []apitypes.HostCheck, at time.Time) []apitypes.HostCheck {
 	seen := map[string]*time.Time{}
 	for _, b := range before {
@@ -188,8 +170,6 @@ func toHostChecks(res []node.HostCheck, before []apitypes.HostCheck, at time.Tim
 	return out
 }
 
-// hostCheckRank orders results: critical, warning and info findings,
-// then what couldn't tell, then the rest.
 func hostCheckRank(h apitypes.HostCheck) int {
 	switch {
 	case h.Status == apitypes.HostCheckFinding && h.Severity == apitypes.HostCheckCritical:
@@ -204,8 +184,6 @@ func hostCheckRank(h apitypes.HostCheck) int {
 	return 1
 }
 
-// decodeHostChecks reads stored results; a row that doesn't decode
-// reads as none.
 func decodeHostChecks(s string) []apitypes.HostCheck {
 	var out []apitypes.HostCheck
 	if s != "" {
@@ -214,8 +192,6 @@ func decodeHostChecks(s string) []apitypes.HostCheck {
 	return out
 }
 
-// hostChecksView puts a server's results together with its dismissals
-// and counts what is open.
 func hostChecksView(server string, at *time.Time, errText string, checks []apitypes.HostCheck, dismissed []store.HostCheckDismissal) apitypes.HostChecks {
 	out := apitypes.HostChecks{Server: server, CheckedAt: at, Error: errText, Checks: slices.Clone(checks)}
 	if out.Checks == nil {
@@ -243,18 +219,11 @@ func hostChecksView(server string, at *time.Time, errText string, checks []apity
 	return out
 }
 
-// alerting reports whether a finding raises the host alert: open,
-// warning or critical, and not the app firewall, which has an alert of
-// its own (firewall_alert.go).
 func alerting(h apitypes.HostCheck) bool {
 	return h.Status == apitypes.HostCheckFinding && h.Dismissed == nil && h.Check != "app_firewall" &&
 		(h.Severity == apitypes.HostCheckWarning || h.Severity == apitypes.HostCheckCritical)
 }
 
-// hostAlert raises, updates or resolves a server's host_security alert
-// from its results. Its target lists every finding raised while it is
-// open, so a new one counts as a repeat and is sent, while one fixed
-// only changes the text quietly.
 func (c *Core) hostAlert(ctx context.Context, srv store.Server, v apitypes.HostChecks) {
 	key := hostAlertKey(srv.ID)
 	var open []apitypes.HostCheck
@@ -350,7 +319,6 @@ func (c *Core) ListHostChecks(ctx context.Context, a Actor) ([]apitypes.HostChec
 	return out, nil
 }
 
-// hostChecksOf reads a server's stored results and dismissals.
 func (c *Core) hostChecksOf(ctx context.Context, srv store.Server) (apitypes.HostChecks, error) {
 	row, err := c.store.GetHostChecks(ctx, srv.ID)
 	if store.IsNotFound(err) {
@@ -460,8 +428,6 @@ func (c *Core) RestoreHostFinding(ctx context.Context, a Actor, server string, r
 	return c.afterDismissal(ctx, srv)
 }
 
-// afterDismissal reads a server's results again and brings its alert in
-// line with what is open now.
 func (c *Core) afterDismissal(ctx context.Context, srv store.Server) (apitypes.HostChecks, error) {
 	out, err := c.hostChecksOf(ctx, srv)
 	if err != nil {

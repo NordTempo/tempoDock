@@ -17,12 +17,8 @@ import (
 // what caused it, and is skipped quietly while email isn't set up: the
 // action stands either way.
 
-// errEmailNotSetUp is mail that can't go: the platform has no SMTP
-// server.
 var errEmailNotSetUp = errors.New("email isn't set up on this Dock; an operator sets it up with `dock email set` or the console's Email page")
 
-// queueNow queues m on its own and starts sending it. errEmailNotSetUp
-// while email isn't set up.
 func (c *Core) queueNow(ctx context.Context, m outgoing) (store.EmailOutbox, error) {
 	if _, err := c.store.GetEmailSettings(ctx); store.IsNotFound(err) {
 		return store.EmailOutbox{}, errEmailNotSetUp
@@ -37,9 +33,6 @@ func (c *Core) queueNow(ctx context.Context, m outgoing) (store.EmailOutbox, err
 	return row, nil
 }
 
-// securityNotice tells u their sign-in changed: what (a one-line
-// sentence) and who did it when it wasn't them (by). Notices can't be
-// turned off; they aren't held back by the per-address limit.
 func (c *Core) securityNotice(ctx context.Context, u store.User, what, by string) {
 	var account string
 	if base := c.publicURL(); base != "" {
@@ -54,8 +47,6 @@ func (c *Core) securityNotice(ctx context.Context, u store.User, what, by string
 	}
 }
 
-// noticeFor sends u a security notice after an action by a: in their own
-// name when they did it, else naming who did.
 func (c *Core) noticeFor(ctx context.Context, a Actor, u store.User, what string) {
 	var by string
 	if a.UserID != u.ID {
@@ -64,10 +55,6 @@ func (c *Core) noticeFor(ctx context.Context, a Actor, u store.User, what string
 	c.securityNotice(ctx, u, what, by)
 }
 
-// requestMail tells the admins who may decide a new access request about
-// it, each unless they turned it off. It needs Dock's public address for
-// the Inbox link; without one, the Inbox and the org's alert channels
-// carry it alone.
 func (c *Core) requestMail(ctx context.Context, r store.AccessRequest, le *LockedError) {
 	base := c.publicURL()
 	if base == "" {
@@ -100,9 +87,6 @@ func (c *Core) requestMail(ctx context.Context, r store.AccessRequest, le *Locke
 	}
 }
 
-// sendNow sends one mail now through the platform's server, skipping the
-// outbox (tests of the settings and of alert channels), and records the
-// server's status.
 func (c *Core) sendNow(ctx context.Context, to []mail.Address, content mail.Content) error {
 	srv, ok, err := c.loadEmailServer(ctx)
 	if err != nil {

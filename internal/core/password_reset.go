@@ -26,7 +26,6 @@ import (
 // PasswordResetTTL is how long a reset link works.
 const PasswordResetTTL = time.Hour
 
-// resetPrefix starts a reset link's code.
 const resetPrefix = "dpr_"
 
 // RequestPasswordReset emails a reset link to the account with email,
@@ -68,7 +67,7 @@ func (c *Core) RequestPasswordReset(ctx context.Context, email, clientIP string)
 		return err
 	})
 	if isRefused(err) {
-		// The same answer: the person waits out the limit.
+
 		c.log.Warn("password reset: not emailed", "email", u.Email, "err", err)
 		return nil
 	}
@@ -100,7 +99,7 @@ func (c *Core) PasswordReset(ctx context.Context, code, clientIP string) (apityp
 // email it proves for the first time loses the second factors, recovery
 // codes and tokens set up on it before (dropSetUp).
 func (c *Core) ResetPasswordWithLink(ctx context.Context, code string, req apitypes.PasswordResetRequest, clientIP string) error {
-	// A rollback would bring the old password back (BeginChange).
+
 	done, err := c.BeginChange()
 	if err != nil {
 		return err
@@ -143,14 +142,13 @@ func (c *Core) ResetPasswordWithLink(ctx context.Context, code string, req apity
 		if err := q.DeleteUnusedPasswordResets(ctx, u.ID); err != nil {
 			return err
 		}
-		// The link reached the mailbox: its owner holds the account now.
+
 		n, err := q.ProveUserEmail(ctx, u.ID)
 		if err != nil {
 			return err
 		}
 		if took = n > 0; took {
-			// Proven for the first time: whoever set the account up
-			// before keeps no way in.
+
 			if factors, tokens, err = dropSetUp(ctx, q, u.ID); err != nil {
 				return err
 			}
@@ -173,12 +171,8 @@ func (c *Core) ResetPasswordWithLink(ctx context.Context, code string, req apity
 	return nil
 }
 
-// errResetGone is a reset link that is unknown, spent, replaced or
-// expired, with what to do.
 var errResetGone = notFound("this reset link doesn't work any more: it was used, an hour passed, or a newer one replaced it. Ask for a new one on the sign-in page")
 
-// openReset loads a reset link that still works, for an enabled
-// account.
 func (c *Core) openReset(ctx context.Context, code string) (store.GetPasswordResetRow, error) {
 	if !strings.HasPrefix(code, resetPrefix) {
 		return store.GetPasswordResetRow{}, errResetGone
@@ -196,8 +190,6 @@ func (c *Core) openReset(ctx context.Context, code string) (store.GetPasswordRes
 	return row, nil
 }
 
-// resetsOffered says why the sign-in page can't email reset links now,
-// or nil.
 func (c *Core) resetsOffered(ctx context.Context) error {
 	set, err := signInSettings(ctx, c.store.Queries)
 	if err != nil {
@@ -216,8 +208,6 @@ func (c *Core) resetsOffered(ctx context.Context) error {
 	return nil
 }
 
-// canEmailLinks reports whether Dock can send mail that carries a link:
-// email is set up and Dock has a public address.
 func (c *Core) canEmailLinks(ctx context.Context) (bool, error) {
 	if c.publicURL() == "" {
 		return false, nil
@@ -229,11 +219,8 @@ func (c *Core) canEmailLinks(ctx context.Context) (bool, error) {
 	return err == nil, err
 }
 
-// userRef is the outbox's ref of a mail about a user's account.
 func userRef(id int64) string { return "user:" + strconv.FormatInt(id, 10) }
 
-// prunePasswordResets deletes reset links a day past their expiry
-// (retention).
 func (c *Core) prunePasswordResets(ctx context.Context, n time.Time) (int64, error) {
 	return c.store.DeleteOldPasswordResets(ctx, n.Add(-24*time.Hour))
 }

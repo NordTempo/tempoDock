@@ -43,7 +43,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/version"
 )
 
-// stopTimeout is how long a replaced container gets to exit gracefully.
 const stopTimeout = 30 * time.Second
 
 // DefaultCutoverDrain is how long the old container keeps running after
@@ -127,185 +126,135 @@ type Options struct {
 
 // Core is the control plane.
 type Core struct {
-	// replay runs approved access requests' calls (requests.go).
 	replays replayers
 	cfg     config.Config
-	// configPath is Options.ConfigPath.
+
 	configPath string
-	// firewallApplied is Options.FirewallApplied.
+
 	firewallApplied func() (bool, error)
 	store           *store.Store
 	box             *secrets.Box
 	rt              node.Runtime
-	nodes           Nodes // nil: no remote servers
+	nodes           Nodes
 	reg             Registry
 	log             *slog.Logger
 	bus             *bus
-	// renameMu keeps committed renames and their live events in order.
+
 	renameMu sync.Mutex
-	// setupMu makes ensureDataAccess one at a time.
+
 	setupMu sync.Mutex
-	// localID is the control plane's own server. Its name is read with
-	// localName (a rename changes it), anything else from the store.
+
 	localID  int64
 	localNow atomic.Pointer[string]
 	drain    time.Duration
-	// install is this control plane's install ID, the dock.control_plane
-	// label on everything it creates (see labels and foreign).
+
 	install string
 
-	// servers is the per-server state of remote servers and builders
-	// (servers.go), by server ID.
 	serversMu sync.Mutex
 	servers   map[int64]*serverState
-	// images is registry and image upkeep (images.go).
+
 	images imageUpkeep
-	// domainKick wakes the domain checker.
+
 	domainKick chan struct{}
-	// checks holds each domain's latest DNS check, by domain ID. It is
-	// only in memory: pending domains are checked again soon after a
-	// restart, active ones no longer matter.
+
 	checksMu sync.Mutex
 	checks   map[int64]domainCheck
-	// checking holds, by domain ID, the check of a domain running now,
-	// closed when it ends (holdDomainCheck); guarded by checksMu.
+
 	checking map[int64]chan struct{}
-	// routed holds the hostnames whose Cloudflare record became ready
-	// since the domain checker's last round, which checks them every
-	// domainBurstEvery for a while (routeReady); guarded by checksMu.
+
 	routed map[string]bool
-	// composeSyncing holds, by Compose source ID, the sync running now,
-	// closed when it ends (holdComposeSync); composeWorkers the source's
-	// background worker, if one runs, and whether a push came while it
-	// synced (kickComposeSync). Both guarded by composeMu.
+
 	composeMu      sync.Mutex
 	composeSyncing map[int64]chan struct{}
 	composeWorkers map[int64]*bool
-	// lookupTXT is Options.LookupTXT, or the system resolver's.
+
 	lookupTXT func(ctx context.Context, name string) ([]string, error)
-	// lookupIP is Options.LookupIP, or the system resolver's.
+
 	lookupIP func(ctx context.Context, host string) ([]netip.Addr, error)
-	// pulls refuses registries servers may not pull from (checkRegistry).
+
 	pulls egressGuard
 
-	// routesMu serialises render-and-apply, so a slow render can't
-	// overwrite a newer routing table.
 	routesMu sync.Mutex
 
 	statusMu sync.Mutex
-	status   map[int64]storedStatus // by service ID
-	// statusSets counts setStatus calls, for container events read
-	// before a service's last one (changeStatusSince).
+	status   map[int64]storedStatus
+
 	statusSets uint64
-	// removing holds the IDs of containers the daemon itself is stopping
-	// and removing, so their die and destroy events aren't taken for a
-	// crash or drift. An ID leaves the set on its destroy event, or when
-	// its removal fails; its channel is closed then, for whoever waits on
-	// the removal (removalOf).
+
 	removing map[string]chan struct{}
-	// health follows the services' ongoing health checks (health.go).
+
 	health healthWatch
 
-	// loginLimit throttles password attempts per client IP, per (email,
-	// IP) and, more loosely, per email (httpkit.LoginLimiter); bcryptSem
-	// caps concurrent password checks (each is ~50ms of CPU) and
-	// bcryptWaiting counts the callers waiting for one of its slots
-	// (bcryptSlot).
 	loginLimit    *httpkit.LoginLimiter
 	bcryptSem     chan struct{}
 	bcryptWaiting atomic.Int32
-	// passwordCost is the bcrypt cost of new password hashes
-	// (Options.PasswordCost).
+
 	passwordCost int
 
-	// stats holds the latest resource samples and the live samplers.
 	stats *statsState
-	// alerts is the alert engine (alerts.go); retention the state of
-	// retention passes and disk prunes (retention.go).
+
 	alerts    *alertEngine
 	retention *retention
-	// heartbeat is the outside heartbeat's setting and how its pings
-	// went (heartbeat.go).
+
 	heartbeat heartbeat
-	// logDrains are the log drains and the log followers
-	// (drains_deliver.go).
+
 	logDrains *drainManager
-	// issues is the error sink the statistics tick writes as error
-	// issues (errors_ingest.go).
+
 	issues errorSink
-	// stops is when failed releases' containers began to stop (errors_ingest.go).
+
 	stops releaseStops
-	// cliLogins wakes CLIs waiting on browser logins (cli_login.go).
+
 	cliLogins *cliLogins
-	// streams counts the event streams open (streams.go).
+
 	streams streamCounts
-	// access is what actors hold open, ended when their access changes
-	// (access_watch.go).
+
 	access accessWatch
-	// ceremonies are the passkey challenges and authenticator app setups
-	// in flight; operators2FA is the platform's requirement of a second
-	// factor of operators (twofactor.go, passkeys.go). Second factors
-	// spend from loginLimit like passwords.
+
 	ceremonies   *ceremonies
 	operators2FA atomic.Bool
-	// demoReady is set once the demo's user exists (demo.go).
+
 	demoReady atomic.Bool
-	// routesChanged counts route renders (applyRoutesLocked), which
-	// every change to what a hostname serves goes through, so traffic
-	// maps hostnames again (trafficTick): a wildcard covers names that
-	// may have a domain of their own, or had one until now.
+
 	routesChanged atomic.Uint64
-	// sso is single sign-on's flows in flight and the HTTP client that
-	// talks to identity providers (sso_signin.go).
+
 	sso ssoState
 
-	// data are the database panel's engines and panel the shared panel
-	// over them, with Dock as its host (data_host.go).
 	data  []data.Engine
 	panel *dataPanel
-	// tunnels are the open `dock connect` tunnels (data_connect.go).
+
 	tunnels tunnelSet
 
-	// backups is the backup scheduler's kick and the runs in flight
-	// (backups.go).
 	backups backupState
-	// recovery is set while the control plane is in recovery mode
-	// (recovery_mode.go).
+
 	recovery atomic.Pointer[cpbackup.Recovery]
-	// recoveryRun is the recovery's run and its report (recovery_run.go).
+
 	recoveryRun recoveryRun
 	pitr        pitrState
-	// volumes keeps restores apart from the other writers of a service's
-	// volumes (volume_writers.go).
+
 	volumes volumeWriters
-	// starts keeps recovery from starting a stateful service's release
-	// next to a deploy's (holdStart).
+
 	starts startHolds
-	// runs counts one-off commands in flight (runs.go).
+
 	runs runState
-	// execTickets are the exec tickets not yet redeemed (exec_ticket.go).
+
 	execTickets execTickets
-	// deploys holds the deploys running here, to cancel one (deploy_cancel.go).
+
 	deploys deployRuns
-	// builds is every builder's build slot and line (build_slots.go).
+
 	builds buildSlots
-	// configuring serializes configureBuilder per server.
+
 	configuring serverHolds
-	// uptime is the uptime checks' scheduler kick and state (uptime.go).
+
 	uptime uptimeState
-	// sleep holds the environments that sleep (sleep.go).
+
 	sleep sleepState
-	// jobs is the job scheduler's kick and the job runs in flight
-	// (jobs.go, jobs_schedule.go).
+
 	jobs jobState
 	// scans is the image scanner's state (scans.go, ADR 0074).
 	scans scanState
-	// enforceGrants: people's groups and grants decide their checks (ADR
-	// 0080's enforce); false, their roles do and the model watches.
+
 	enforceGrants atomic.Bool
-	// agentRules caches each org's agent rules (orgRules), which every
-	// agent's request needs and admins rarely change: one entry per org.
-	// rulesGen counts changes, so a read that raced one isn't kept.
+
 	agentRules sync.Map
 	rulesGen   atomic.Int64
 	// email is the outbox's sender (email_send.go, ADR 0079).
@@ -317,42 +266,35 @@ type Core struct {
 	// drains are the server drains being driven (ADR 0063).
 	drains serverDrainState
 
-	// uploads holds the services with a source upload streaming to disk,
-	// each with its organization.
 	uploadsMu sync.Mutex
 	uploads   map[int64]int64
 
-	// envDeletes holds the projects with an environment delete running
-	// (DeleteEnvironment): one at a time per project, so its "not the
-	// only environment" check holds until its rows are gone.
 	envDeletes sync.Map
 
-	// git is GitHub push-to-deploy's state (git.go).
 	git gitState
-	// previews is the state of preview environments (previews.go).
+
 	previews previewState
-	// tracking holds the newest checks of sites' pages (site_tracking.go).
+
 	tracking *siteChecks
-	// analytics is Dock Analytics' state (analytics.go).
+
 	analytics analyticsState
-	// traces is the trace store (traces.go).
+
 	traces tracesState
-	// statusPages is which hostname is which status page (status.go).
+
 	statusPages statusState
 	// maint is the status pages' maintenance windows (ADR 0073).
 	maint maintState
-	// updates is updating Dock (update.go).
+
 	updates updates
-	// address is Dock's public address, "" for none (address.go).
+
 	address atomic.Pointer[string]
-	// cf is the Cloudflare integration (cloudflare.go).
+
 	cf cfState
-	// wild is the base domains' wildcard certificates (wildcards.go).
+
 	wild wildState
-	// own is the orgs' uploaded certificates (certificates.go).
+
 	own ownCerts
-	// obtain gets a wildcard certificate, waitTXT waits for its
-	// challenge records and acmeHTTP talks to the CA: Options'.
+
 	obtain   func(context.Context, acmedns.Request) (acmedns.Certificate, error)
 	waitTXT  func(ctx context.Context, zone, name string, values []string) error
 	acmeHTTP *http.Client
@@ -360,19 +302,13 @@ type Core struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
-	// diskReads shares one disk read (ServerDisk) per server between
-	// concurrent callers; disk keeps each server's last reading.
+
 	diskReads singleflight.Group
 	disk      diskState
 	// hostChecks is when each server last checked its host (ADR 0109).
 	hostChecks hostCheckState
 }
 
-// checkRuntime refuses a runtime that would panic on its first call
-// instead of failing: a nil pointer in the interface (rt != nil, yet
-// every method dereferences nil) or a node.Local missing a part. Without
-// a runtime at all (admin commands) Core does no runtime work; Start
-// refuses it.
 func checkRuntime(rt node.Runtime) error {
 	if rt == nil {
 		return nil
@@ -518,7 +454,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if err := c.loadOwnCerts(ctx); err != nil {
 		return nil, err
 	}
-	// Held deploys run again through core itself (held.go).
+
 	c.SetReplayer("source", c.replaySource)
 	c.SetReplayer("git", c.replayGit)
 	c.recovery.Store(o.Recovery)
@@ -546,7 +482,6 @@ func (c *Core) registerLocalServer(ctx context.Context) error {
 	return nil
 }
 
-// localName is the control plane's own server's current name.
 func (c *Core) localName() string { return *c.localNow.Load() }
 
 // createLocalServer registers this server, named after its host. The
@@ -613,7 +548,7 @@ func (c *Core) Start(ctx context.Context) error {
 		return fmt.Errorf("point-in-time restore: %w", err)
 	}
 	if err := c.convertBackupRepository(ctx); err != nil {
-		// Backups keep using the URL as before; the next start tries again.
+
 		c.log.Error("turn the backup repository into a storage connection", "err", err)
 	}
 	if err := c.reconcileServer(ctx, c.localID, c.rt, !c.Recovering()); err != nil {
@@ -622,22 +557,22 @@ func (c *Core) Start(ctx context.Context) error {
 	if err := c.startSleep(ctx); err != nil {
 		return fmt.Errorf("sleeping environments: %w", err)
 	}
-	// Status pages' addresses, before the routes that serve them.
+
 	if hosts, err := c.loadStatusHosts(ctx); err == nil {
 		c.statusPages.hosts.Store(&hosts)
-		c.syncStatusRecords() // the ones a switch before this fix left without
+		c.syncStatusRecords()
 	} else {
 		c.log.Error("status pages: read the pages; they aren't served until one changes", "err", err)
 	}
 	if err := c.applyRoutes(ctx, c.localID); err != nil {
-		// Caddy keeps its previous config; deploys will retry.
+
 		c.log.Error("apply routes on start", "err", err)
 	}
 	events, err := c.rt.Events(c.ctx)
 	if err != nil {
 		return fmt.Errorf("runtime events: %w", err)
 	}
-	// Maintenance windows before the alerts, which they may hold.
+
 	if err := c.loadMaintenance(ctx); err != nil {
 		c.log.Error("maintenance: read the windows; none is applied until one changes", "err", err)
 	}
@@ -650,7 +585,7 @@ func (c *Core) Start(ctx context.Context) error {
 	if err := c.loadHeartbeat(ctx); err != nil {
 		c.log.Error("heartbeat: no pings are sent until it is set again (`dock alerts heartbeat set`)", "err", err)
 	}
-	// Alerts a window held while Dock was down, if it has ended.
+
 	c.releaseHeld(ctx, time.Now())
 	c.signalRecovery(ctx)
 	if err := c.startLogDrains(ctx); err != nil {
@@ -659,7 +594,7 @@ func (c *Core) Start(ctx context.Context) error {
 	c.loadLastUpdate()
 	c.UpdateFinished(ctx)
 	if err := c.startAnalytics(ctx); err != nil {
-		// Apps are served either way; only analytics waits.
+
 		c.log.Error("start analytics", "err", err)
 	} else if cl, _ := c.tracesClient(); cl != nil {
 		// The routes went out above, before tracing's key was read: again,
@@ -674,23 +609,22 @@ func (c *Core) Start(ctx context.Context) error {
 	c.goCaught("collecting statistics", func() { c.collectStats() })
 	c.goCaught("scheduling backups", func() { c.scheduleBackups() })
 	c.goLoop("scheduling uptime checks", c.scheduleUptime)
-	// Jobs left due by a stop run now; without jobs it exits at once.
+
 	c.kickJobs()
-	// Scans wait for a quiet minute; with nothing queued it exits.
+
 	c.startScans(ctx)
-	// A new builder, or one updated to other Railpack images, fetches
-	// them now rather than in its first build.
+
 	c.configureBuilder(ctx, c.localID)
 	c.warmBuilder(ctx, c.localID)
 	c.checkLocalFirewall(ctx)
-	// Mail queued before a stop goes now; with none the sender exits.
+
 	c.email.mu.Lock()
 	c.email.started = true
 	c.email.mu.Unlock()
 	c.kickEmail()
 	c.goCaught("working on Cloudflare", func() { c.runCloudflare() })
 	c.goCaught("keeping wildcard certificates", func() { c.runWildcards() })
-	// In the background: running the tunnel may pull an image.
+
 	c.goCaught("running the control plane's tunnel", func() {
 		defer c.wg.Done()
 		c.runServerTunnel(c.ctx, c.localID, c.rt)
@@ -714,14 +648,13 @@ func (c *Core) Start(ctx context.Context) error {
 			c.log.Error("end preview copies cut short", "err", err)
 		}
 	})
-	// A move a restart cut short rolls back, or finishes its clean-up.
+
 	c.resumeMoves(ctx, true)
 	// This server's forwards of services that moved away listen again,
 	// and drains go on (ADR 0063).
 	c.ensureForwards(ctx, c.localID)
 	c.resumeServerDrains(ctx)
-	// Remote servers are reconciled as they connect (NodeStatus); ones a
-	// hub that already serves has connected are reconciled now.
+
 	if c.nodes != nil {
 		servers, err := c.store.ListServers(ctx)
 		if err != nil {
@@ -739,11 +672,6 @@ func (c *Core) Start(ctx context.Context) error {
 	return nil
 }
 
-// clearTempFiles removes source uploads and unpacked build contexts left by
-// deploys that a crash or restart cut short; only the deploy that created
-// them deletes them otherwise. Nothing can be using them yet: Start runs
-// before the API serves (and not in admin commands, which use New alone).
-// builds/work is where the local builder unpacks contexts (internal/cli).
 func (c *Core) clearTempFiles() {
 	for _, pattern := range []string{
 		filepath.Join(c.cfg.DataDir, "uploads", "*"),
@@ -765,9 +693,7 @@ func (c *Core) clearTempFiles() {
 func (c *Core) Close() {
 	c.tunnels.closeAll()
 	c.closeStats()
-	// Under serversMu, git.mu, the live lock and the log drains' lock, so
-	// kickServer, kickGit, reloadSite and followContainer can't start a
-	// goroutine after this.
+
 	c.serversMu.Lock()
 	c.git.mu.Lock()
 	c.analytics.live.mu.Lock()
@@ -783,10 +709,6 @@ func (c *Core) Close() {
 
 func now() time.Time { return time.Now().UTC() }
 
-// audit records a mutating action and publishes it. Failures are logged,
-// never returned: the action already happened. It happened in the
-// project's org, else in the actor's; the system's actions outside a
-// project are the platform's.
 func (c *Core) audit(ctx context.Context, a Actor, action string, p *store.Project, e *store.Environment, target, summary string) {
 	if a.approval != nil {
 		// The call an approved access request runs (ADR 0044).

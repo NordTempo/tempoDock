@@ -20,18 +20,14 @@ import (
 // Dock sends goes through it, by the outbox (email_send.go). Orgs don't
 // set a sender of their own.
 
-// defaultFromName is the From name when the operator sets none.
 const defaultFromName = "Tempo Dock"
 
-// emailServer is the platform's SMTP settings as the sender uses them.
 type emailServer struct {
 	server  mail.Server
 	from    mail.Address
 	replyTo *mail.Address
 }
 
-// loadEmailServer reads and opens the platform's SMTP settings; ok is
-// false while email isn't set up.
 func (c *Core) loadEmailServer(ctx context.Context) (s emailServer, ok bool, err error) {
 	st, err := c.store.GetEmailSettings(ctx)
 	if store.IsNotFound(err) {
@@ -66,8 +62,6 @@ func (c *Core) EmailSettings(ctx context.Context, a Actor) (apitypes.EmailSettin
 	return c.emailSettings(ctx)
 }
 
-// emailSettings reads the settings and the outbox's counts: three
-// queries.
 func (c *Core) emailSettings(ctx context.Context) (apitypes.EmailSettings, error) {
 	out := apitypes.EmailSettings{LinksURL: c.publicURL()}
 	st, err := c.store.GetEmailSettings(ctx)
@@ -154,7 +148,7 @@ func (c *Core) SetEmail(ctx context.Context, a Actor, req apitypes.SetEmailReque
 	if strings.ContainsAny(username, "\r\n") {
 		return apitypes.EmailSettings{}, invalid("the username must be one line")
 	}
-	// nil keeps the stored password, empty removes it.
+
 	var password []byte
 	switch {
 	case username == "" || (req.Password != nil && *req.Password == ""):
@@ -273,13 +267,10 @@ func (c *Core) EmailLog(ctx context.Context, a Actor, limit int) (apitypes.Email
 	return out, nil
 }
 
-// siteName is Dock's public host, as mail's footer names it.
 func (c *Core) siteName() string {
 	return cmp.Or(c.publicHost(), "this server")
 }
 
-// emailServerOK and emailServerFailed record the latest attempt to reach
-// the SMTP server.
 func (c *Core) emailServerOK(ctx context.Context) {
 	if err := c.store.SetEmailOK(ctx, ptr(now())); err != nil {
 		c.log.Error("email: record the server's status", "err", err)
@@ -292,13 +283,10 @@ func (c *Core) emailServerFailed(ctx context.Context, cause error) {
 	}
 }
 
-// errEmailRefused is why the outbox took no mail: it is full, or the
-// address got too many.
 type errEmailRefused struct{ why string }
 
 func (e errEmailRefused) Error() string { return e.why }
 
-// isRefused reports whether err is the outbox refusing a mail.
 func isRefused(err error) bool {
 	_, ok := errors.AsType[errEmailRefused](err)
 	return ok

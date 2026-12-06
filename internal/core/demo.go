@@ -17,7 +17,6 @@ import (
 // Demo reports whether this daemon is the public demo.
 func (c *Core) Demo() bool { return c.cfg.Demo.Enabled() }
 
-// errDemoStarting is DemoSignIn's answer while the demo is being seeded.
 var errDemoStarting = errf(apitypes.CodeServerOffline, "the demo is starting; try again in a few seconds")
 
 // DemoReady reports whether the demo's user exists yet: the demo's
@@ -58,7 +57,6 @@ func (c *Core) DemoSignIn(ctx context.Context, clientIP string) (LoginResult, er
 	return res, nil
 }
 
-// demoUser loads the demo's user, errDemoStarting while it doesn't exist.
 func (c *Core) demoUser(ctx context.Context) (store.User, error) {
 	u, err := c.store.GetUserByEmail(ctx, c.cfg.Demo.User)
 	if errors.Is(err, sql.ErrNoRows) {

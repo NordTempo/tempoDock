@@ -63,8 +63,6 @@ func (c *Core) CreateOrg(ctx context.Context, a Actor, req apitypes.CreateOrgReq
 	return toOrg(org, apitypes.ScopeAdmin), nil
 }
 
-// createOrgTx creates an org with no members; name defaults to the slug.
-// A slug another org had before it changed its own is taken from it.
 func createOrgTx(ctx context.Context, q *store.Queries, slug, name string) (store.Org, error) {
 	if name == "" {
 		name = slug
@@ -79,8 +77,6 @@ func createOrgTx(ctx context.Context, q *store.Queries, slug, name string) (stor
 	return org, seedGroups(ctx, q, org.ID)
 }
 
-// validOrgSlug checks a new org slug: the name rules, and not the
-// address of a top-level page of the web UI.
 func validOrgSlug(slug string) error {
 	if err := validName("organization", slug); err != nil {
 		return err
@@ -102,7 +98,6 @@ func (c *Core) movedSlug(ctx context.Context, slug string) (string, bool, error)
 	return to, err == nil, err
 }
 
-// orgBySlug loads the org named by slug, its current one or one it had.
 func (c *Core) orgBySlug(ctx context.Context, slug string) (store.Org, error) {
 	o, err := c.store.GetOrgBySlug(ctx, slug)
 	if !store.IsNotFound(err) {

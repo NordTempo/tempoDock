@@ -20,7 +20,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Secret prefixes make leaked credentials easy to recognise and scan for.
 const (
 	tokenPrefix   = "dock_"
 	sessionPrefix = "ps_"
@@ -29,11 +28,8 @@ const (
 // SessionTTL is how long a UI login lasts.
 const SessionTTL = 30 * 24 * time.Hour
 
-// tokenTouchInterval throttles last_used_at writes.
 const tokenTouchInterval = time.Minute
 
-// dummyHash keeps failed logins for unknown emails as slow as wrong
-// passwords. Lazy: hashing at init would slow every CLI start by ~40ms.
 var dummyHash = sync.OnceValue(func() []byte {
 	h, _ := bcrypt.GenerateFromPassword([]byte("platform-dummy-password"), bcrypt.DefaultCost)
 	return h
@@ -78,10 +74,6 @@ func (c *Core) AuthenticateToken(ctx context.Context, secret, org string) (Actor
 	return a, nil
 }
 
-// tokenActor is a token as an actor in org (see AuthenticateToken), as it
-// is now: revoked, expired, or for a `dock login` token its user gone or
-// disabled, it is unauthenticated. An approved access request acts as
-// the token that asked through it.
 func (c *Core) tokenActor(ctx context.Context, row store.GetTokenByIDWithOwnerRow, org string) (Actor, error) {
 	t, n := row.Token, now()
 	if t.RevokedAt != nil || (t.ExpiresAt != nil && n.After(*t.ExpiresAt)) {
@@ -126,10 +118,10 @@ func (c *Core) tokenActor(ctx context.Context, row store.GetTokenByIDWithOwnerRo
 		return c.actIn(ctx, c.gateOperator(a), org, apitypes.Scope(t.Scope))
 	}
 	if t.Operator {
-		// A legacy org token that also runs the platform, until split.
+
 		a = a.withPlatform(apitypes.PlatformOperator)
 	}
-	if t.OrgID == nil || row.OrgSlug == nil { // manual tokens always have one
+	if t.OrgID == nil || row.OrgSlug == nil {
 		return Actor{}, errUnauthenticated
 	}
 	if org != "" && org != *row.OrgSlug {
@@ -159,7 +151,7 @@ func (c *Core) tokenActor(ctx context.Context, row store.GetTokenByIDWithOwnerRo
 		reach = envKind(e)
 	}
 	if t.Granted {
-		// An org agent: its grants (org_agents.go).
+
 		return c.loadTokenAccess(ctx, a, t, reach)
 	}
 	return a, nil
@@ -195,7 +187,6 @@ func (c *Core) AuthenticateSession(ctx context.Context, secret, org string, lega
 	return c.actIn(ctx, c.gateOperator(a), org, apitypes.ScopeAdmin)
 }
 
-// userActor is a user in no org yet; actIn picks one.
 func userActor(u store.User) Actor {
 	a := Actor{Kind: "user", Name: u.Email, Email: u.Email, UserID: u.ID, DisplayName: u.Name}
 	return a.withPlatform(apitypes.PlatformRole(deref(u.PlatformRole)))
@@ -258,7 +249,6 @@ func (a Actor) gatedMember(org store.Org, role string, most apitypes.Scope) Acto
 	return a.member(org, role, most)
 }
 
-// member is the actor acting in org with role, capped at most.
 func (a Actor) member(org store.Org, role string, most apitypes.Scope) Actor {
 	a.OrgID, a.OrgSlug, a.orgs = org.ID, org.Slug, 1
 	a.suspended = org.SuspendedAt != nil
@@ -271,8 +261,6 @@ func (a Actor) member(org store.Org, role string, most apitypes.Scope) Actor {
 
 var errWrongPassword = errf(apitypes.CodeUnauthorized, "wrong email or password")
 
-// maxEmailLen is the longest email address Dock accepts (RFC 5321's
-// limit), as the API's maxLength:"254" on every email field says too.
 const maxEmailLen = 254
 
 // Login checks a user's password and starts a session, or, when they
@@ -282,8 +270,7 @@ const maxEmailLen = 254
 // (httpkit.LoginLimiter), so a guesser can't lock the owner out; failures
 // are logged and audited (never the password).
 func (c *Core) Login(ctx context.Context, email, password, clientIP string) (LoginResult, error) {
-	// No address is longer (RFC 5321), and the email becomes limiter keys,
-	// log lines and audit rows before any account is found.
+
 	if len(email) > maxEmailLen {
 		return LoginResult{}, invalid("an email address is at most %d characters", maxEmailLen)
 	}
@@ -320,20 +307,10 @@ func (c *Core) Login(ctx context.Context, email, password, clientIP string) (Log
 	return c.signIn(ctx, u, signInVia{}, clientIP)
 }
 
-// maxBcryptWaiting is how many callers may wait for a bcrypt slot. The
-// slots clear about 40 a second (two at once, ~50 ms each), so the last
-// in a full line waits under two seconds: a person hardly notices, and a
-// client's request timeout is far off. A longer line would only hold a
-// goroutine and a request's memory for each caller, for an answer that
-// comes after they gave up.
 const maxBcryptWaiting = 64
 
 var errBcryptBusy = errf(apitypes.CodeRateLimited, "too many passwords are being checked right now; try again in a few seconds")
 
-// bcryptSlot takes one of the slots bcrypt work runs in (bcryptSem),
-// waiting for one behind at most maxBcryptWaiting others: past that it
-// returns errBcryptBusy at once, and ctx's error if ctx ends first. With
-// a nil error the caller frees the slot when done: <-c.bcryptSem.
 func (c *Core) bcryptSlot(ctx context.Context) error {
 	select {
 	case c.bcryptSem <- struct{}{}:
@@ -353,9 +330,6 @@ func (c *Core) bcryptSlot(ctx context.Context) error {
 	}
 }
 
-// checkPassword returns the user if password is theirs. At most a few
-// checks run at once (bcryptSlot), and unknown emails cost as much as
-// wrong passwords.
 func (c *Core) checkPassword(ctx context.Context, email, password string) (store.User, error) {
 	if err := c.bcryptSlot(ctx); err != nil {
 		return store.User{}, err
@@ -375,10 +349,6 @@ func (c *Core) checkPassword(ctx context.Context, email, password string) (store
 	return u, nil
 }
 
-// newSession starts a UI session for u, signed in via (a password alone
-// when empty), verified now, or when the identity provider last had the
-// person sign in (via.authAt) if that was earlier. It returns the
-// session's secret and the actor it authenticates, in no org yet.
 func (c *Core) newSession(ctx context.Context, u store.User, via signInVia) (secret string, expires time.Time, a Actor, err error) {
 	secret, hash := newSecret(sessionPrefix)
 	t := now()
@@ -534,8 +504,6 @@ func (c *Core) DeleteUser(ctx context.Context, a Actor, id int64) error {
 	return nil
 }
 
-// otherUser loads a user an operator manages; nobody can lock themselves
-// out.
 func (c *Core) otherUser(ctx context.Context, a Actor, id int64, verb string) (store.User, error) {
 	if err := a.requireAccountManager("managing user accounts"); err != nil {
 		return store.User{}, err
@@ -553,9 +521,6 @@ func (c *Core) otherUser(ctx context.Context, a Actor, id int64, verb string) (s
 	return u, err
 }
 
-// endUserAccess ends a user's sessions and revokes their `dock login`
-// tokens except token keep (0: none), in transaction q. It returns how many
-// tokens it revoked.
 func endUserAccess(ctx context.Context, q *store.Queries, userID, keep int64) (int64, error) {
 	if err := q.DeleteUserSessions(ctx, userID); err != nil {
 		return 0, err
@@ -563,8 +528,6 @@ func endUserAccess(ctx context.Context, q *store.Queries, userID, keep int64) (i
 	return q.RevokeUserLoginTokens(ctx, store.RevokeUserLoginTokensParams{Now: ptr(now()), UserID: &userID, Keep: keep})
 }
 
-// revokedNote tells the audit log how many `dock login` tokens a user
-// change revoked.
 func revokedNote(n int64) string {
 	switch n {
 	case 0:
@@ -617,9 +580,6 @@ func (c *Core) ListTokens(ctx context.Context, a Actor) ([]apitypes.Token, error
 	return out, nil
 }
 
-// loginScope shows a `dock login` token with the scope it acts with in
-// an org: its person's role there, which caps it (tokenActor), not the
-// admin ceiling it is stored with. Other tokens are as they are.
 func loginScope(t apitypes.Token, role string) apitypes.Token {
 	if t.Origin == "cli_login" && role != "" {
 		t.Scope = apitypes.Scope(role)
@@ -663,7 +623,7 @@ func (c *Core) createToken(ctx context.Context, a Actor, req apitypes.CreateToke
 		}
 	}
 	params := store.CreateTokenParams{Name: req.Name, Scope: string(req.Scope), OrgID: &a.OrgID, Operator: req.Operator, CreatedBy: a.Name}
-	if a.UserID != 0 { // the creator lists and revokes it on their account
+	if a.UserID != 0 {
 		params.UserID = &a.UserID
 	}
 	var p *store.Project
@@ -690,8 +650,7 @@ func (c *Core) createToken(ctx context.Context, a Actor, req apitypes.CreateToke
 		exp := now().Add(time.Duration(req.ExpiresInDays) * 24 * time.Hour)
 		params.ExpiresAt = &exp
 	}
-	// A token does what its scope gives at its limit: no more than its
-	// maker holds there (gives.go).
+
 	reach := uint8(allKinds)
 	if e != nil {
 		reach = envKind(*e)
@@ -707,7 +666,7 @@ func (c *Core) createToken(ctx context.Context, a Actor, req apitypes.CreateToke
 		if t, err = q.CreateToken(ctx, params); err != nil {
 			return err
 		}
-		// An org agent from the start: its scope and limit as grants.
+
 		if err := grantToken(ctx, q, t); err != nil {
 			return err
 		}
@@ -762,8 +721,6 @@ func (c *Core) RevokeToken(ctx context.Context, a Actor, id int64) error {
 	return nil
 }
 
-// revocableToken loads a token the actor may revoke: as an unlimited
-// admin through orgToken, else one of their own.
 func (c *Core) revocableToken(ctx context.Context, a Actor, id int64) (store.Token, error) {
 	admin := a.requireUnlimited(apitypes.ScopeAdmin, "managing tokens")
 	if admin == nil {
@@ -779,8 +736,6 @@ func (c *Core) revocableToken(ctx context.Context, a Actor, id int64) (store.Tok
 	return t, err
 }
 
-// ownToken reports whether t is one of a's own tokens, as ListUserTokens
-// selects them.
 func ownToken(a Actor, t store.Token) bool {
 	if t.UserID == nil || *t.UserID != a.UserID {
 		return false
@@ -788,8 +743,6 @@ func ownToken(a Actor, t store.Token) bool {
 	return t.Origin == "cli_login" || t.OrgID != nil && *t.OrgID == a.OrgID
 }
 
-// orgToken loads a token the actor's org manages: one of its own, or a
-// member's `dock login` token. Others are not found.
 func (c *Core) orgToken(ctx context.Context, a Actor, id int64) (store.Token, error) {
 	t, err := c.store.GetToken(ctx, id)
 	if err == nil && (t.OrgID == nil || *t.OrgID != a.OrgID) {
@@ -821,14 +774,11 @@ func (c *Core) ListUsers(ctx context.Context, a Actor) ([]apitypes.User, error) 
 	return out, nil
 }
 
-// memberView is one of an org's members as ListUsers shows them, for the
-// answer to a change of their membership.
 func (c *Core) memberView(ctx context.Context, orgID, userID int64) (apitypes.User, error) {
 	r, err := c.store.GetOrgMember(ctx, store.GetOrgMemberParams{Now: now(), OrgID: orgID, UserID: userID})
 	return toMember(r), err
 }
 
-// toMember converts a member row with their counts.
 func toMember(r store.GetOrgMemberRow) apitypes.User {
 	u := toUser(r.User, r.Role)
 	u.Sessions, u.Tokens, u.TwoFactor = int(r.Sessions), int(r.Tokens), r.TwoFactor
@@ -882,7 +832,6 @@ func (c *Core) ResetPassword(ctx context.Context, a Actor, id int64, req apitype
 	return out, nil
 }
 
-// generatePassword returns a random 24-character password.
 func generatePassword() string {
 	b := make([]byte, 18)
 	_, _ = rand.Read(b)
@@ -1032,13 +981,10 @@ func (c *Core) SetPlatformRole(ctx context.Context, a Actor, id int64, role stri
 	return apitypes.Account{}, notFound("user %d not found", id)
 }
 
-// isOperator reports whether u has the platform's operator role.
 func isOperator(u store.User) bool {
 	return deref(u.PlatformRole) == string(apitypes.PlatformOperator)
 }
 
-// operatorRole is the platform role column for a new user who is an
-// operator or not.
 func operatorRole(operator bool) *string {
 	if !operator {
 		return nil
@@ -1046,8 +992,6 @@ func operatorRole(operator bool) *string {
 	return ptr(string(apitypes.PlatformOperator))
 }
 
-// createUser creates a user and makes them a member of org with req.Role.
-// The operator who makes it vouches for its email (email_proven).
 func (c *Core) createUser(ctx context.Context, req apitypes.CreateUserRequest, orgID int64) (store.User, error) {
 	if !strings.Contains(req.Email, "@") {
 		return store.User{}, invalid("email %q is not valid", req.Email)
@@ -1099,8 +1043,7 @@ func (c *Core) Bootstrap(ctx context.Context, email string) (b Bootstrapped, ok 
 	if err != nil {
 		return b, false, err
 	}
-	// A daemon that started on this database has done this already; one
-	// that starts after the first user exists no longer could.
+
 	if err := c.initAccessModel(ctx); err != nil {
 		return b, false, err
 	}
@@ -1123,8 +1066,6 @@ func (c *Core) Bootstrap(ctx context.Context, email string) (b Bootstrapped, ok 
 	return b, true, nil
 }
 
-// userIn converts a user for the API with their role in the actor's org
-// ("" when they aren't a member).
 func (c *Core) userIn(ctx context.Context, a Actor, u store.User) apitypes.User {
 	role, _ := c.store.GetMemberRole(ctx, store.GetMemberRoleParams{OrgID: a.OrgID, UserID: u.ID})
 	return toUser(u, role)
@@ -1149,7 +1090,6 @@ func toToken(ctx context.Context, names *names, t store.Token) apitypes.Token {
 	return out
 }
 
-// names caches project and environment names by ID for list conversions.
 type names struct {
 	q        *store.Store
 	projects map[int64]string

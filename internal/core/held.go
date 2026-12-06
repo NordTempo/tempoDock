@@ -22,17 +22,15 @@ import (
 // pushes through: it is for agents). A newer upload or push of the service replaces the one
 // waiting. Approving deploys it like any other.
 
-// heldDeploy is a held deploy's request arguments: where, and what.
 type heldDeploy struct {
 	Project     string `json:"project"`
 	Environment string `json:"environment"`
 	Service     string `json:"service"`
-	// Upload is the archive in the requests directory, Bytes its size and
-	// DockToml whether it has one (source deploys).
+
 	Upload   string `json:"upload,omitempty"`
 	Bytes    int64  `json:"bytes,omitempty"`
 	DockToml bool   `json:"dock_toml,omitempty"`
-	// The commit, its repository and branch (pushes).
+
 	SHA     string `json:"sha,omitempty"`
 	Message string `json:"message,omitempty"`
 	Author  string `json:"author,omitempty"`
@@ -42,11 +40,8 @@ type heldDeploy struct {
 
 func (h heldDeploy) ref() ServiceRef { return ServiceRef{h.Project, h.Environment, h.Service} }
 
-// requestsDir holds the archives of held source deploys, in the data
-// directory next to uploads (the same filesystem, so holding is a rename).
 func (c *Core) requestsDir() string { return filepath.Join(c.cfg.DataDir, "requests") }
 
-// dropUpload removes a held archive; "" is none.
 func (c *Core) dropUpload(name string) {
 	if name == "" {
 		return
@@ -56,8 +51,6 @@ func (c *Core) dropUpload(name string) {
 	}
 }
 
-// sweepUploads removes archives no pending or running request holds (a
-// crash between saving one and filing its request); Start calls it.
 func (c *Core) sweepUploads(ctx context.Context) error {
 	entries, err := os.ReadDir(c.requestsDir())
 	if errors.Is(err, os.ErrNotExist) {
@@ -82,9 +75,6 @@ func (c *Core) sweepUploads(ctx context.Context) error {
 	return nil
 }
 
-// holdSource keeps a token's source upload into a locked environment as
-// an access request: the archive is received and checked as for a
-// deploy, then kept until the request ends. le is the lock's refusal.
 func (c *Core) holdSource(ctx context.Context, a Actor, le *LockedError, ref ServiceRef, body io.Reader, maxBytes int64) error {
 	ss, err := c.loadService(ctx, a.OrgID, ref)
 	if err != nil {
@@ -131,7 +121,6 @@ func (c *Core) holdSource(ctx context.Context, a Actor, le *LockedError, ref Ser
 	return le.withRequest(r.ID)
 }
 
-// replaySource deploys a held archive: the source Replayer.
 func (c *Core) replaySource(ctx context.Context, a Actor, _ string, raw json.RawMessage) (json.RawMessage, error) {
 	var h heldDeploy
 	if err := json.Unmarshal(raw, &h); err != nil {
@@ -155,9 +144,6 @@ func (c *Core) replaySource(ctx context.Context, a Actor, _ string, raw json.Raw
 	return json.Marshal(out)
 }
 
-// holdPush keeps a GitHub push into an environment locked for people too
-// as an access request instead of deploying it, and clears it from the
-// queue; the worker calls it. It returns the request's number.
 func (c *Core) holdPush(ctx context.Context, ss svcScope, conn store.GitConnection) (int64, error) {
 	pusher := Actor{Kind: "system", Name: conn.PendingBy, OrgID: ss.project.OrgID}
 	if pusher.Name == "" {
@@ -174,9 +160,6 @@ func (c *Core) holdPush(ctx context.Context, ss svcScope, conn store.GitConnecti
 	return r.ID, err
 }
 
-// endHeldPush posts a failed commit status for a held push whose request
-// ended without deploying it (rejected, expired or replaced), so GitHub
-// doesn't show it pending forever. Other requests are left alone.
 func (c *Core) endHeldPush(ctx context.Context, r store.AccessRequest, why string) {
 	if r.Via != "git" {
 		return
@@ -193,7 +176,7 @@ func (c *Core) endHeldPush(ctx context.Context, r store.AccessRequest, why strin
 	}
 	ss, err := c.serviceFor(ctx, System.InOrg(r.OrgID), h.ref(), apitypes.ScopeDeploy, "deploying")
 	if err != nil {
-		return // the service is gone; nothing to post for
+		return
 	}
 	conn, err := c.store.GetGitConnectionByService(ctx, ss.svc.ID)
 	if err != nil || !conn.PostStatus || conn.Repo != h.Repo {
@@ -202,8 +185,6 @@ func (c *Core) endHeldPush(ctx context.Context, r store.AccessRequest, why strin
 	c.postGitStatus(ss, conn, store.Release{CommitSha: h.SHA}, "failure", "Not deployed: "+why)
 }
 
-// replayGit queues an approved push for the git worker, marked approved
-// so it deploys into the locked environment: the git Replayer.
 func (c *Core) replayGit(ctx context.Context, a Actor, _ string, raw json.RawMessage) (json.RawMessage, error) {
 	var h heldDeploy
 	if err := json.Unmarshal(raw, &h); err != nil {
@@ -231,8 +212,6 @@ func (c *Core) replayGit(ctx context.Context, a Actor, _ string, raw json.RawMes
 	return json.Marshal(map[string]string{"queued": h.SHA})
 }
 
-// reasonKey carries why a caller makes its changes (the API's Dock-Reason
-// header) to the requests core files itself (held uploads).
 type reasonKey struct{}
 
 // WithReason returns ctx carrying the caller's reason for its changes.

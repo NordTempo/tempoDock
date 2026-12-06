@@ -18,8 +18,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// defaultPostgresPort is where Postgres listens unless the URL or the
-// service's port setting say otherwise.
 const defaultPostgresPort = 5432
 
 // engineConn is how core finds an engine's databases and their owner:
@@ -31,14 +29,12 @@ type engineConn struct {
 	schemes []string
 	port    int
 	urlVars []string
-	// defaultUser is the owner when a URL names none (Redis' default
-	// user); "" means a URL must name one.
+
 	defaultUser string
-	// owner reads the owner and database from the container's variables.
+
 	owner func(env map[string]string) (data.Credentials, string)
 }
 
-// engineConns are the engines Dock detects, in detection order.
 var engineConns = map[apitypes.DataEngine]engineConn{
 	apitypes.EnginePostgres: {
 		images: map[string]bool{
@@ -48,8 +44,7 @@ var engineConns = map[apitypes.DataEngine]engineConn{
 		schemes: []string{"postgres", "postgresql"},
 		port:    defaultPostgresPort,
 		urlVars: []string{"DATABASE_URL"},
-		// POSTGRES_USER (default postgres), POSTGRES_PASSWORD, POSTGRES_DB
-		// (default: the user).
+
 		owner: func(env map[string]string) (data.Credentials, string) {
 			user := cmp.Or(env["POSTGRES_USER"], "postgres")
 			return data.Credentials{User: user, Password: env["POSTGRES_PASSWORD"]}, cmp.Or(env["POSTGRES_DB"], user)
@@ -63,9 +58,7 @@ var engineConns = map[apitypes.DataEngine]engineConn{
 		schemes: []string{"mysql", "mariadb"},
 		port:    3306,
 		urlVars: []string{"DATABASE_URL", "MYSQL_URL"},
-		// root with MYSQL_ROOT_PASSWORD (MariaDB's images also read
-		// MARIADB_*), MYSQL_DATABASE; no database means every user
-		// database.
+
 		owner: func(env map[string]string) (data.Credentials, string) {
 			return data.Credentials{User: "root", Password: mysqlRootPassword(env)},
 				cmp.Or(env["MYSQL_DATABASE"], env["MARIADB_DATABASE"])
@@ -80,9 +73,7 @@ var engineConns = map[apitypes.DataEngine]engineConn{
 		port:        6379,
 		urlVars:     []string{"REDIS_URL"},
 		defaultUser: "default",
-		// The default user with REDIS_PASSWORD (the template's and
-		// bitnami's), else no password; logical database 0. A URL's path
-		// names another (/2).
+
 		owner: func(env map[string]string) (data.Credentials, string) {
 			return data.Credentials{User: "default", Password: env["REDIS_PASSWORD"]}, "0"
 		},
@@ -94,9 +85,7 @@ var engineConns = map[apitypes.DataEngine]engineConn{
 		schemes: []string{"mongodb"},
 		port:    mongoPort,
 		urlVars: []string{"MONGODB_URI", "MONGO_URL"},
-		// The image's root user (MONGO_INITDB_ROOT_*), who lives in
-		// admin; the console starts in the URL's database, else
-		// MONGO_INITDB_DATABASE.
+
 		owner: func(env map[string]string) (data.Credentials, string) {
 			user, password := mongoRoot(env)
 			return data.Credentials{User: user, Password: password}, env["MONGO_INITDB_DATABASE"]
@@ -104,9 +93,6 @@ var engineConns = map[apitypes.DataEngine]engineConn{
 	},
 }
 
-// detectDatabase says whether a service is a database and how that was
-// decided: the database setting, else the image name. Engine "" means not
-// a database.
 func detectDatabase(s store.Service) (apitypes.DataEngine, apitypes.DataDetection) {
 	switch setting := apitypes.DatabaseSetting(s.Database); setting {
 	case apitypes.DatabaseDetect:
@@ -130,9 +116,6 @@ func detectDatabase(s store.Service) (apitypes.DataEngine, apitypes.DataDetectio
 	return "", ""
 }
 
-// imageRepository reduces an image reference to its repository on Docker
-// Hub terms: no registry host, tag, digest or "library/" prefix.
-// "docker.io/library/postgres:17@sha256:..." is "postgres".
 func imageRepository(ref string) string {
 	if i := strings.IndexByte(ref, '@'); i >= 0 {
 		ref = ref[:i]
@@ -146,9 +129,6 @@ func imageRepository(ref string) string {
 	return strings.TrimPrefix(strings.ToLower(ref), "library/")
 }
 
-// dbConn is how the panel reaches a database service: its running
-// container and port, the database name and the owner's credentials (used
-// only by setup and masked-role syncs).
 type dbConn struct {
 	serverID    int64
 	containerID string
@@ -157,8 +137,6 @@ type dbConn struct {
 	owner       data.Credentials
 }
 
-// errNotRunning means the service has no running container to dial; it is
-// the panel's datapanel.ErrNotRunning (dataHost.Connect).
 var errNotRunning = datapanel.ErrNotRunning
 
 // dbConnection derives a database service's connection details from its
@@ -217,9 +195,6 @@ func (c *Core) dbConnection(ctx context.Context, ss svcScope) (dbConn, error) {
 	return conn, nil
 }
 
-// variableValue resolves the database_url_variable setting: KEY is the
-// service's own resolved variable; service.KEY (or shared.KEY) is resolved
-// from the environment's live variables.
 func (c *Core) variableValue(ctx context.Context, ss svcScope, own map[string]string, name string) (string, error) {
 	scope, key, other := strings.Cut(name, ".")
 	if !other || scope == ss.svc.Name {
@@ -249,11 +224,6 @@ func (c *Core) variableValue(ctx context.Context, ss svcScope, own map[string]st
 	return r.value(scope, key)
 }
 
-// parseDatabaseURL reads user, password, database and port from a URL
-// with one of ec's schemes into conn. The host must be this service: the
-// panel always dials the service's own container. Postgres URLs without a
-// database name the user's; MySQL ones mean every user database; Redis
-// ones database 0, and the default user when they name none.
 func parseDatabaseURL(raw, service string, ec engineConn, conn *dbConn) error {
 	schemes := ec.schemes
 	u, err := url.Parse(raw)
@@ -292,8 +262,6 @@ func parseDatabaseURL(raw, service string, ec engineConn, conn *dbConn) error {
 	return nil
 }
 
-// dial returns a Target.Dial for the connection: the node runtime of the
-// service's server dials its container on the environment network.
 func (c *Core) dial(conn dbConn) func(ctx context.Context) (net.Conn, error) {
 	return func(ctx context.Context) (net.Conn, error) {
 		rt, err := c.runtimeFor(conn.serverID)

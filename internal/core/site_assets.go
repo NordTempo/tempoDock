@@ -26,21 +26,13 @@ import (
 // streamed and capped, within the client's 5 seconds.
 
 const (
-	// siteAssetMax caps one image or font; a larger one is refused when
-	// its length is known, cut off when it isn't.
 	siteAssetMax = 8 << 20
-	// siteAssetsAtOnce caps the fetches in flight across all sites; more
-	// wait their turn, so a replay with many images can't pile up
-	// connections on the daemon or the site.
+
 	siteAssetsAtOnce = 8
-	// siteAssetWait is how long a fetch waits for a slot before it gives
-	// up, so waiting requests can't pile up behind a busy daemon.
+
 	siteAssetWait = 10 * time.Second
 )
 
-// siteAssetTypes are the media types a replay may load: images and fonts.
-// SVG is an image here too; the API's own policy keeps its scripts from
-// running when it is opened directly.
 var siteAssetTypes = []string{
 	"application/font-woff", "application/font-woff2", "application/vnd.ms-fontobject",
 	"application/x-font-otf", "application/x-font-ttf", "application/x-font-woff",
@@ -77,8 +69,7 @@ func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string
 	if err != nil {
 		return nil, "", err
 	}
-	// The demo's sites aren't real hosts, and the demo connects nowhere a
-	// visitor points it.
+
 	if c.Demo() {
 		return nil, "", notFound("the demo's sites aren't real, so its replays load no images")
 	}
@@ -88,7 +79,7 @@ func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string
 	}
 	names := make([]string, 0, len(hosts))
 	for _, h := range hosts {
-		// Only the environment the caller was allowed to read.
+
 		if h.EnvironmentID == s.site.EnvironmentID {
 			names = append(names, h.Hostname)
 		}
@@ -100,12 +91,6 @@ func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string
 	return c.fetchSiteAsset(ctx, service, names, raw, release)
 }
 
-// fetchSiteAsset fetches raw when it is on one of hosts (a hostname, a
-// wildcard domain covering it, or host:port in tests), and returns its
-// body and media type. A host under a wildcard that is another
-// service's own domain isn't the site's: that service's address may be
-// one only Dock reaches. It holds a fetch slot that release frees: when
-// the body is closed, or on an error the caller frees it.
 func (c *Core) fetchSiteAsset(ctx context.Context, service int64, hosts []string, raw string, release func()) (io.ReadCloser, string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
@@ -151,8 +136,6 @@ func (c *Core) fetchSiteAsset(ctx context.Context, service int64, hosts []string
 	return &assetBody{Reader: io.LimitReader(res.Body, siteAssetMax), body: res.Body, release: release}, typ, nil
 }
 
-// assetBody is a fetched asset's body, capped at siteAssetMax, that
-// gives its fetch slot back when closed.
 type assetBody struct {
 	io.Reader
 	body    io.Closer
@@ -167,8 +150,6 @@ func (b *assetBody) Close() error {
 	return err
 }
 
-// assetType reports whether a replay may load a response of media type
-// typ: an image or a font.
 func assetType(typ string) bool {
 	return strings.HasPrefix(typ, "image/") || strings.HasPrefix(typ, "font/") || slices.Contains(siteAssetTypes, typ)
 }

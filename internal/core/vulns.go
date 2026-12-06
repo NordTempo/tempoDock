@@ -26,7 +26,6 @@ import (
 // actor can see; a scan shared with another org reveals nothing beyond
 // what the reader's own releases run.
 
-// maxOrgFindings bounds `dock vulns --all` and the agents' answer.
 const maxOrgFindings = 2000
 
 // ListImages is the org's Images page: every image its live releases
@@ -98,8 +97,6 @@ func (c *Core) ListImages(ctx context.Context, a Actor, production bool) (apityp
 	return out, nil
 }
 
-// netOrgScans leaves out of each image's counts what the org's ignores
-// hide wherever it runs live (rows).
 func (c *Core) netOrgScans(ctx context.Context, org int64, scans map[int64]store.ImageScan, rows []store.ListOrgImagesRow) error {
 	ig, err := c.ignoresOf(ctx, org)
 	if err != nil || len(ig) == 0 {
@@ -128,8 +125,6 @@ func (c *Core) netOrgScans(ctx context.Context, org int64, scans map[int64]store
 	return nil
 }
 
-// netServiceScans leaves out of each of a project's live images (by
-// service ID) what the org's ignores hide for that service.
 func (c *Core) netServiceScans(ctx context.Context, p store.Project, scanOf map[int64]store.ImageScan) error {
 	if len(scanOf) == 0 {
 		return nil
@@ -156,8 +151,6 @@ func (c *Core) netServiceScans(ctx context.Context, p store.Project, scanOf map[
 	return nil
 }
 
-// scanRank orders images worst first: by criticals, then highs, then
-// the rest; scanned before not scanned yet.
 func scanRank(s *apitypes.ImageScan) int64 {
 	if s == nil || s.State != apitypes.ScanScanned {
 		return -1
@@ -165,8 +158,6 @@ func scanRank(s *apitypes.ImageScan) int64 {
 	return int64(s.Critical)<<40 | int64(min(s.High, 1<<20-1))<<20 | int64(min(s.Medium+s.Low+s.Other, 1<<20-1))
 }
 
-// scanWaitReason returns what queued scans wait for, given whether one
-// needs a builder that builds production: one server list read once.
 func (c *Core) scanWaitReason(ctx context.Context) func(production bool) string {
 	c.scans.mu.Lock()
 	enabled := c.scans.enabled
@@ -181,8 +172,6 @@ func (c *Core) scanWaitReason(ctx context.Context) func(production bool) string 
 	return c.scanWaitFor(servers)
 }
 
-// scanWaitFor is scanWaitReason over servers already read: what a queued
-// scan of a production or non-production image waits for.
 func (c *Core) scanWaitFor(servers []store.Server) func(production bool) string {
 	any := slices.ContainsFunc(servers, c.canBuild)
 	prod, nonProd := false, false
@@ -205,9 +194,6 @@ func (c *Core) scanWaitFor(servers []store.Server) func(production bool) string 
 	}
 }
 
-// followedTag is the tag an image deployed by tag follows, "" for one
-// deployed by digest alone or one Dock built (its build tag moves with
-// each build, not upstream).
 func (c *Core) followedTag(ref string) string {
 	if c.dockNamed(ref) {
 		return ""
@@ -215,9 +201,6 @@ func (c *Core) followedTag(ref string) string {
 	return imageTag(ref)
 }
 
-// imageName is how an image is named on the Images page: a registry
-// reference as written, or for the platform's own builds the service
-// and release that built it ("shop/web r42").
 func (c *Core) imageName(ref string, use apitypes.ImageUse) string {
 	if c.dockNamed(ref) {
 		return fmt.Sprintf("%s/%s r%d", use.Project, use.Service, use.Release)
@@ -235,10 +218,6 @@ func (c *Core) GetImage(ctx context.Context, a Actor, scanID int64) (apitypes.Im
 	return c.imageDetail(ctx, a, scanID, "", nil)
 }
 
-// imageDetail builds an image's page for a; name, when set, is how the
-// image is named. Ignores hide findings that are ignored at every one of
-// at, or with none, everywhere the org runs it live (else everywhere it
-// ran).
 func (c *Core) imageDetail(ctx context.Context, a Actor, scanID int64, name string, at []vulnUse) (apitypes.ImageDetail, error) {
 	rels, err := c.store.ListImageScanReleases(ctx, store.ListImageScanReleasesParams{ScanID: &scanID, OrgID: a.OrgID})
 	if err != nil {
@@ -291,7 +270,7 @@ func (c *Core) imageDetail(ctx context.Context, a Actor, scanID int64, name stri
 			ig = append(ig, store.VulnIgnore{ID: g.ID, ProjectID: g.ProjectID, ServiceID: g.ServiceID, VulnID: g.VulnID, Package: g.Package})
 		}
 	}
-	shows := map[int64]bool{} // ignores that hide a finding somewhere it runs
+	shows := map[int64]bool{}
 	var counted []apitypes.Finding
 	var worst []node.Finding
 	for _, f := range findings {
@@ -349,7 +328,6 @@ func (c *Core) ServiceVulnerabilities(ctx context.Context, a Actor, ref ServiceR
 	return c.imageDetail(ctx, a, *r.ImageScanID, c.imageName(r.ImageRef, use), []vulnUse{{ss.project.ID, ss.svc.ID}})
 }
 
-// scanRelease is release N of a service, or its live one for 0.
 func (c *Core) scanRelease(ctx context.Context, ss svcScope, number int64) (store.Release, error) {
 	if number > 0 {
 		return c.releaseByNumber(ctx, ss, number)
@@ -429,8 +407,7 @@ func (c *Core) ScanService(ctx context.Context, a Actor, ref ServiceRef, release
 		}
 	}
 	if r.ImageScanID == nil {
-		// A live release without a pinned image yet: the scanner's next
-		// pass attaches it.
+
 		c.kickScans()
 		return apitypes.ImageScan{State: apitypes.ScanQueued, Image: c.imageName(r.ImageRef, use)}, nil
 	}
@@ -447,16 +424,11 @@ func (c *Core) ScanService(ctx context.Context, a Actor, ref ServiceRef, release
 	return toImageScan(row, c.imageName(r.ImageRef, use)), nil
 }
 
-// addReleaseScan gives a release that isn't live its image's scan, asked
-// for by hand. A live one is left to the scanner, which pins CI images
-// on their server while the platform is quiet.
 func (c *Core) addReleaseScan(ctx context.Context, ss svcScope, r store.Release) error {
 	if r.Status == string(apitypes.ReleaseActive) {
 		return nil
 	}
-	// An image Dock built without a registry is read from the server by
-	// its name: only for the release's own project, and only once the
-	// release got as far as having one.
+
 	if r.ImageDigest == "" && r.PinnedRef == "" && (!c.ownImage(ss.project.ID, r.ImageRef) || r.ImageID == "") {
 		return invalid("release %d's image can only be scanned while it is live, since Dock didn't record its digest; roll back to it, or scan the live release", r.Number)
 	}
@@ -568,7 +540,6 @@ func (c *Core) SetScanning(ctx context.Context, a Actor, req apitypes.ScanningSe
 	return c.ScanningStatus(ctx, a)
 }
 
-// toImageScan is a scan as the API shows it, named name.
 func toImageScan(s store.ImageScan, name string) apitypes.ImageScan {
 	out := apitypes.ImageScan{
 		ID: s.ID, State: apitypes.ScanState(s.State), Image: name, Built: s.LocalRef != "", Digest: strings.TrimPrefix(s.ImageKey, "local:"),
@@ -593,7 +564,6 @@ func toImageScan(s store.ImageScan, name string) apitypes.ImageScan {
 	return out
 }
 
-// toFinding is a stored finding as the API shows it.
 func toFinding(sev int64, id, pkg, version, typ, fixed string, kev int64, epss float64, firstSeen int64) apitypes.Finding {
 	f := apitypes.Finding{
 		ID: id, Severity: severityName(node.Severity(sev)), Package: pkg, Version: version, Type: typ,
@@ -608,8 +578,6 @@ func toFinding(sev int64, id, pkg, version, typ, fixed string, kev int64, epss f
 	return f
 }
 
-// severityName and severityLevel convert between the node's grades and
-// the API's words.
 func severityName(s node.Severity) apitypes.VulnSeverity {
 	switch s {
 	case node.SeverityCritical:
@@ -635,8 +603,6 @@ func severityLevel(s apitypes.VulnSeverity) node.Severity {
 	return node.SeverityUnknown
 }
 
-// fixGroups groups findings by what fixes them (rebuild, upgrade, none),
-// then by package: worst groups first, "none" last.
 func fixGroups(findings []apitypes.Finding) []apitypes.FixGroup {
 	groups := map[apitypes.FixKind]*apitypes.FixGroup{}
 	pkgs := map[apitypes.FixKind]map[[2]string]int{}
@@ -688,7 +654,6 @@ func fixGroups(findings []apitypes.Finding) []apitypes.FixGroup {
 	return out
 }
 
-// boolCmp orders false before true.
 func boolCmp(b bool) int {
 	if b {
 		return 1
@@ -696,7 +661,6 @@ func boolCmp(b bool) int {
 	return -1
 }
 
-// addCount counts one finding.
 func addCount(n *apitypes.VulnCounts, f apitypes.Finding) {
 	switch f.Severity {
 	case apitypes.VulnCritical:
@@ -718,10 +682,6 @@ func addCount(n *apitypes.VulnCounts, f apitypes.Finding) {
 	}
 }
 
-// versionLess compares versions the way people read them: runs of
-// digits as numbers, everything else as text ("1.36.1-r29" < "1.36.1-r31",
-// "0.9" < "0.12"). Close enough across ecosystems to pick the version
-// that fixes all of a package's findings.
 func versionLess(a, b string) bool {
 	for a != "" && b != "" {
 		x, ra := versionPart(a)
@@ -741,7 +701,6 @@ func versionLess(a, b string) bool {
 	return len(a) < len(b)
 }
 
-// versionPart splits off the leading run of digits or of non-digits.
 func versionPart(s string) (string, string) {
 	digit := unicode.IsDigit(rune(s[0]))
 	i := 1
@@ -760,7 +719,6 @@ type SBOMExport struct {
 	Write func(w io.Writer) error
 }
 
-// sbomNames are the file name endings of each format.
 var sbomNames = map[sbom.Format]string{sbom.SyftJSON: "sbom.json.gz", sbom.CycloneDXJSON: "cdx.json.gz", sbom.SPDXJSON: "spdx.json.gz"}
 
 // ExportSBOM opens the stored SBOM of a service's live image (or release

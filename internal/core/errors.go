@@ -33,11 +33,6 @@ func conflict(format string, args ...any) error {
 // CodeOf returns err's code, or CodeInternal for unexpected errors.
 func CodeOf(err error) apitypes.ErrorCode { return datapanel.CodeOf(err) }
 
-// errorLine is an error's message for a one-line event (a push not
-// deployed, a preview's note, a check's step): a coded error's own words,
-// a network failure in plain words (httpkit.NetErrorText) or an egress
-// refusal as it is; anything else is logged and summarized, since its
-// text can carry internals.
 func (c *Core) errorLine(err error) string {
 	if r, ok := errors.AsType[egressRefused](err); ok {
 		return string(r)

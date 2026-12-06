@@ -44,12 +44,7 @@ type Actor struct {
 	grants      []grantEntry
 	hasGrants   bool
 	watchGrants bool
-	// agent is, for an agent capped by its person's settings or the org's
-	// agent rules, what it asks first and its Data panel level per kind
-	// (agents.go); nil for everyone else. A pointer, not the arrays: the
-	// Actor is passed by value through every check, and 96 more bytes cost
-	// each one a copy (BenchmarkCheckEnvShadowed). Never mutated once set;
-	// copies share it.
+
 	agent        *agentCap
 	platformOnly bool
 	userPlatform apitypes.PlatformRole
@@ -66,16 +61,11 @@ type Actor struct {
 	// approval for the audit log.
 	granted  int64
 	approval *approval
-	// ownerApproved is the environment where the actor's person approved
-	// this one call, which their agent asked them first (their agent
-	// setting): it skips asking them again and nothing else. The lock and
-	// the org's agent rules are the approvers' to lift (granted).
+
 	ownerApproved int64
-	// checkOnly is CheckRequest's replay: every lock stops it (lockedOut),
-	// so the call runs its own checks up to its lock and nothing after.
+
 	checkOnly bool
-	// askFirst makes every change in an environment an access request,
-	// locked or not (MCP's request_access); changes outside one fail.
+
 	askFirst bool
 
 	// SessionID is the UI session a user signed in with; 0 for tokens and
@@ -87,9 +77,7 @@ type Actor struct {
 	// factorTOTP and co.), "login" for a `dock login` token approved
 	// from a session that used one (ADR 0057).
 	Factor string
-	// needs2FAOrg is the org the actor would act in but for its
-	// requirement of a second factor; operatorNeeds2FA is set when the
-	// platform's requirement took Operator away.
+
 	needs2FAOrg      string
 	operatorNeeds2FA bool
 
@@ -101,8 +89,6 @@ type Actor struct {
 	SSOLabel      string
 }
 
-// approval is the access request an actor's call runs for, and who
-// approved it.
 type approval struct {
 	id int64
 	by string
@@ -126,8 +112,6 @@ func (a Actor) InOrg(id int64) Actor {
 	return a
 }
 
-// platform is the actor outside its org, for auditing platform actions
-// (servers, accounts, backup settings) in the platform's log.
 func (a Actor) platform() Actor {
 	a.OrgID, a.OrgSlug = 0, ""
 	return a
@@ -144,7 +128,6 @@ func (a Actor) Me() apitypes.Me {
 	}
 }
 
-// accessModel is how the actor's grants count (Me.AccessModel).
 func (a Actor) accessModel() apitypes.AccessModelMode {
 	switch {
 	case a.hasGrants:
@@ -155,9 +138,6 @@ func (a Actor) accessModel() apitypes.AccessModelMode {
 	return ""
 }
 
-// orgShown is the org the actor acts in, as Me says it: none for a
-// platform credential, which acts on an org's resources only for the
-// platform (platformIn) and never acts in one.
 func (a Actor) orgShown() string {
 	if a.platformOnly {
 		return ""
@@ -165,8 +145,6 @@ func (a Actor) orgShown() string {
 	return a.OrgSlug
 }
 
-// twoFactorRequired says what a second factor the actor didn't use would
-// unlock, and how to get it; "" when nothing.
 func (a Actor) twoFactorRequired() string {
 	const how = "add a passkey or an authenticator app on your account page, or sign in again with yours"
 	switch {
@@ -201,16 +179,11 @@ func (a Actor) String() string {
 
 func (a Actor) limited() bool { return a.ProjectID != 0 || a.EnvironmentID != 0 }
 
-// limitCovers reports whether a's project or environment limit takes in
-// a whole place: project 0 the org, env 0 a project. A limited token
-// covers no place wider than its limit.
 func (a Actor) limitCovers(project, env int64) bool {
 	return (a.ProjectID == 0 || project != 0 && a.ProjectID == project) &&
 		(a.EnvironmentID == 0 || env != 0 && a.EnvironmentID == env)
 }
 
-// require checks the actor's scope in its org. action completes "…
-// requires <scope>", e.g. "archiving a service".
 func (a Actor) require(need apitypes.Scope, action string) error {
 	a.shadow(need, action, 0, 0, 0, rank(a.Scope) >= rank(need))
 	if err := a.requireOnly(need, action); err != nil {
@@ -219,9 +192,6 @@ func (a Actor) require(need apitypes.Scope, action string) error {
 	return a.requireAtOrg(need, action)
 }
 
-// requireAtOrg is a person's check of an org-wide action against their
-// grants at the org (requireOnly checked only that they hold it
-// somewhere); nothing more for others.
 func (a Actor) requireAtOrg(need apitypes.Scope, action string) error {
 	if a.hasGrants && !a.grantAllows(need, action, 0, 0, 0) {
 		return a.refuseGrant(need, action, a.orgName())
@@ -229,8 +199,6 @@ func (a Actor) requireAtOrg(need apitypes.Scope, action string) error {
 	return nil
 }
 
-// requireOnly is require without the shadow, for checks that compare
-// their own final answer (requireUnlimited, checkProject).
 func (a Actor) requireOnly(need apitypes.Scope, action string) error {
 	if a.askFirst && rank(need) > rank(apitypes.ScopeRead) {
 		return invalid("only changes inside one environment can be asked for; %s isn't one", action)
@@ -238,8 +206,6 @@ func (a Actor) requireOnly(need apitypes.Scope, action string) error {
 	return a.requireScope(need, action)
 }
 
-// requireScope is require without askFirst's refusal, for the checks of
-// operations inside an environment, where checkEnv files the request.
 func (a Actor) requireScope(need apitypes.Scope, action string) error {
 	if a.platformOnly || a.OrgID == 0 && a.Kind != "system" {
 		return a.noOrg(action)
@@ -259,12 +225,10 @@ func (a Actor) requireScope(need apitypes.Scope, action string) error {
 	return a.refuseScope(need, action)
 }
 
-// errSuspended is why nothing changes in a suspended org.
 func errSuspended(org, action string) error {
 	return errf(apitypes.CodeConflict, "organization %s is suspended by the platform's operator: its apps keep running, but %s and every other change wait until it is unsuspended; ask the operator", org, action)
 }
 
-// noOrg explains why an actor without an org can't do action.
 func (a Actor) noOrg(action string) error {
 	if a.platformOnly && a.OrgID == 0 && a.orgs > 1 {
 		return errf(apitypes.CodeValidation, "%s acts on the platform's %d organizations; %s is in one: pass --org (or ?org=) with its slug", a, a.orgs, action)
@@ -285,11 +249,6 @@ func (a Actor) noOrg(action string) error {
 	return errf(apitypes.CodeForbidden, "%s doesn't belong to any organization; %s needs one: ask an organization's admin to add you", a, action)
 }
 
-// requireAccountManager guards creating, resetting, enabling, disabling and
-// deleting user accounts, platform roles and platform tokens: accounts.manage,
-// and never a token. A token that could mint or reset an admin account
-// could sign in as it and get around environment locks and access-request
-// approvals, which only bind tokens.
 func (a Actor) requireAccountManager(action string) error {
 	if err := a.requirePlatform(AccountsManage, action); err != nil {
 		return err
@@ -304,8 +263,6 @@ func (a Actor) requireAccountManager(action string) error {
 	return nil
 }
 
-// requireUnlimited is for operations outside any one project, like managing
-// tokens and users.
 func (a Actor) requireUnlimited(need apitypes.Scope, action string) error {
 	a.shadow(need, action, 0, 0, 0, rank(a.Scope) >= rank(need) && !a.limited())
 	if err := a.requireOnly(need, action); err != nil {
@@ -320,8 +277,6 @@ func (a Actor) requireUnlimited(need apitypes.Scope, action string) error {
 	return nil
 }
 
-// readsServerStats reports whether the actor may read server-wide
-// statistics and platform events: the platform's viewers and operators.
 func (a Actor) readsServerStats() bool { return a.readsPlatform() }
 
 // seesServers reports whether the actor may see which servers exist:
@@ -330,8 +285,6 @@ func (a Actor) readsServerStats() bool { return a.readsPlatform() }
 // server is reachable, never which one it is.
 func (a Actor) seesServers() bool { return a.readsPlatform() }
 
-// serverName is a server's name as the actor may see it: the name for
-// operators, "" for everyone else (seesServers).
 func (a Actor) serverName(name string) string {
 	if a.seesServers() {
 		return name
@@ -346,9 +299,6 @@ func (a Actor) limitName() string {
 	return fmt.Sprintf("project %s", a.ProjectName)
 }
 
-// canSee reports whether the actor may read things in the org, project
-// and environment (envID 0: project-level things). Things in no org are
-// the platform's, for operators.
 func (a Actor) canSee(orgID, projectID, envID int64) bool {
 	if orgID == 0 {
 		return a.readsPlatform()
@@ -367,8 +317,6 @@ func (a Actor) canSee(orgID, projectID, envID int64) bool {
 	return projectID == 0 || a.seesProject(projectID)
 }
 
-// inOrg checks the project is in the actor's org. Lookups by name only
-// find the actor's org's projects; this guards lookups by ID.
 func (a Actor) inOrg(p store.Project) error {
 	if a.Kind == "system" || p.OrgID == a.OrgID {
 		if a.ExpectedProjectID != 0 && a.ExpectedProjectID != p.ID {
@@ -379,8 +327,6 @@ func (a Actor) inOrg(p store.Project) error {
 	return notFound("project %q not found", p.Name)
 }
 
-// checkProject checks scope and limits for a project-level operation.
-// Environment-limited actors may read the project but not change it.
 func (a Actor) checkProject(need apitypes.Scope, action string, p store.Project) error {
 	if p.OrgID == a.OrgID {
 		a.shadow(need, action, p.ID, 0, 0, rank(a.Scope) >= rank(need) && (a.ProjectID == 0 || a.ProjectID == p.ID) &&
@@ -428,8 +374,6 @@ func (a Actor) checkEnv(need apitypes.Scope, action string, p store.Project, e s
 	return nil
 }
 
-// checkEnvAccess is checkEnv without the lock: scope and limits only.
-// Only operations that can't loosen a lock use it (locking itself).
 func (a Actor) checkEnvAccess(need apitypes.Scope, action string, p store.Project, e store.Environment) error {
 	if p.OrgID == a.OrgID {
 		a.shadow(need, action, p.ID, e.ID, envKind(e), rank(a.Scope) >= rank(need) && (a.ProjectID == 0 || a.ProjectID == p.ID) &&

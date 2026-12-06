@@ -30,36 +30,30 @@ import (
 const (
 	statusMaxTitle   = 120
 	statusMaxMessage = 5000
-	// statusHistoryMax bounds a page's /history; statusFeedMax its feed.
+
 	statusHistoryMax = 500
 	statusFeedMax    = 50
-	// statusDraftBy is who Dock's own drafts are by.
+
 	statusDraftBy = "Dock"
 )
 
-// statusIncident is an incident with what it names and says.
 type statusIncident struct {
 	row store.StatusIncident
-	// alert is the alert a draft came from, alertProject its project (0:
-	// none), which decides who may see it (toStatusIncident).
+
 	alert        *apitypes.IncidentAlert
 	alertProject int64
 	impacts      []statusImpact
 	updates      []store.StatusUpdate
 }
 
-// statusImpact is what an incident does to one component.
 type statusImpact struct {
 	component int64
 	name      string
 	impact    apitypes.ComponentStatus
 }
 
-// published says whether the incident is public.
 func (i statusIncident) published() bool { return i.row.State != string(apitypes.IncidentDraft) }
 
-// newPublicID is an incident's public ID: 10 random lowercase base32
-// characters, which count nothing.
 func newPublicID() string { return strings.ToLower(rand.Text()[:10]) }
 
 // ValidPublicID says whether s could be an incident's public ID, so the
@@ -76,8 +70,6 @@ func ValidPublicID(s string) bool {
 	return true
 }
 
-// loadStatusIncidents reads a page's incidents open or resolved since
-// since, newest first: three queries.
 func (c *Core) loadStatusIncidents(ctx context.Context, pageID int64, since time.Time) ([]statusIncident, error) {
 	rows, err := c.store.ListStatusIncidents(ctx, store.ListStatusIncidentsParams{PageID: pageID, Since: &since})
 	if err != nil {
@@ -122,7 +114,6 @@ func (c *Core) loadStatusIncidents(ctx context.Context, pageID int64, since time
 	return out, nil
 }
 
-// loadIncident reads one incident with what it names and says.
 func (c *Core) loadIncident(ctx context.Context, row store.StatusIncident) (statusIncident, error) {
 	out := statusIncident{row: row}
 	impacts, err := c.store.ListIncidentImpacts(ctx, row.ID)
@@ -150,9 +141,6 @@ func (c *Core) loadIncident(ctx context.Context, row store.StatusIncident) (stat
 	return out, nil
 }
 
-// applyIncidents adds a page's published incidents to its components:
-// an open one makes each component it names read at least its impact,
-// and every one colours the days it ran.
 func applyIncidents(out []statusComputed, incs []statusIncident, since int64, at time.Time) {
 	index := make(map[int64]int, len(out))
 	for i, cc := range out {
@@ -193,8 +181,7 @@ func applyIncidents(out []statusComputed, incs []statusIncident, since int64, at
 			}
 		}
 	}
-	// A window in progress shows on its components whatever else they
-	// say; its days, and a completed one's, are marked.
+
 	for _, w := range maint {
 		var end int64
 		switch apitypes.IncidentState(w.row.State) {
@@ -225,9 +212,6 @@ func applyIncidents(out []statusComputed, incs []statusIncident, since int64, at
 	}
 }
 
-// toStatusIncident is an incident as a shows it in the editor; url is its
-// public page, "" when it has none. The alert a draft came from is left
-// out for a token that can't see the alert's project, as alert lists do.
 func toStatusIncident(a Actor, inc statusIncident, slug, url string) apitypes.StatusIncident {
 	r := inc.row
 	out := apitypes.StatusIncident{ID: r.PublicID, Page: slug, Kind: apitypes.IncidentKind(r.Kind), EndsAt: r.EndsAt, Title: r.Title, State: apitypes.IncidentState(r.State),
@@ -245,7 +229,6 @@ func toStatusIncident(a Actor, inc statusIncident, slug, url string) apitypes.St
 	return out
 }
 
-// toImpacts is what an incident does, by component name.
 func toImpacts(ims []statusImpact) []apitypes.StatusImpact {
 	out := make([]apitypes.StatusImpact, len(ims))
 	for i, im := range ims {
@@ -254,9 +237,6 @@ func toImpacts(ims []statusImpact) []apitypes.StatusImpact {
 	return out
 }
 
-// toPublicIncident is an incident as anyone sees it: its words and the
-// components' public names, updates newest first; nothing about who
-// wrote it or which alert drafted it.
 func toPublicIncident(inc statusIncident) apitypes.PublicIncident {
 	r := inc.row
 	out := apitypes.PublicIncident{ID: r.PublicID, Title: r.Title, Kind: apitypes.IncidentKind(r.Kind), EndsAt: r.EndsAt, State: apitypes.IncidentState(r.State),
@@ -268,18 +248,12 @@ func toPublicIncident(inc statusIncident) apitypes.PublicIncident {
 	return out
 }
 
-// incidentsIn checks the actor may open and update incidents: deploy
-// scope, since the people who deploy are on call. An actor that asks
-// first is refused, so an agent that can't post opens a draft.
 func incidentsIn(a Actor, action string) error {
 	return a.require(apitypes.ScopeDeploy, action)
 }
 
-// loadIncidentFor is the org's incident with public ID id, for an actor
-// with need, and its page.
 func (c *Core) loadIncidentFor(ctx context.Context, a Actor, id string, need apitypes.Scope, action string) (store.StatusIncident, store.StatusPage, error) {
-	// Admin as statusPagesIn asks, deploy as incidentsIn; the scope is
-	// passed on so each check names its own permission.
+
 	var err error
 	if need == apitypes.ScopeAdmin {
 		err = a.requireUnlimited(need, action)
@@ -299,8 +273,6 @@ func (c *Core) loadIncidentFor(ctx context.Context, a Actor, id string, need api
 	return row.StatusIncident, row.StatusPage, nil
 }
 
-// resolveImpacts finds the components a request names on a page, with
-// the impact on each, and checks the actor may speak for them.
 func (c *Core) resolveImpacts(ctx context.Context, a Actor, p store.StatusPage, in []apitypes.StatusImpact, kind apitypes.IncidentKind) ([]statusImpact, error) {
 	if len(in) == 0 {
 		return nil, c.checkIncidentScope(ctx, a, p, nil)
@@ -322,7 +294,7 @@ func (c *Core) resolveImpacts(ctx context.Context, a Actor, p store.StatusPage, 
 		}
 		switch {
 		case kind == apitypes.KindMaintenance:
-			// A window's components are under maintenance, whatever was asked.
+
 			im.Impact = apitypes.StatusMaintenance
 		case im.Impact == apitypes.StatusDegraded || im.Impact == apitypes.StatusPartialOutage || im.Impact == apitypes.StatusMajorOutage:
 		default:
@@ -337,9 +309,6 @@ func (c *Core) resolveImpacts(ctx context.Context, a Actor, p store.StatusPage, 
 	return out, c.checkIncidentScope(ctx, a, p, out)
 }
 
-// checkIncidentScope lets a token limited to a project or environment
-// speak only for components built entirely from what it can see: none
-// that is manual, and never for the whole page.
 func (c *Core) checkIncidentScope(ctx context.Context, a Actor, p store.StatusPage, ims []statusImpact) error {
 	// A person whose grants post on less than the whole org is limited
 	// like a token (ADR 0080): to what they post for.
@@ -361,8 +330,7 @@ func (c *Core) checkIncidentScope(ctx context.Context, a Actor, p store.StatusPa
 	ok := map[int64]bool{}
 	for _, s := range srcs {
 		v, seen := ok[s.ComponentID]
-		// An outside check (project 0) is the organization's: only those
-		// who post for all of it speak for it.
+
 		ok[s.ComponentID] = (v || !seen) && s.ProjectID != 0 && a.canSee(s.OrgID, s.ProjectID, s.EnvironmentID) &&
 			a.holdsAt(PermStatusPagesPost, s.ProjectID, s.EnvironmentID, kinds[s.EnvironmentID])
 	}
@@ -374,8 +342,6 @@ func (c *Core) checkIncidentScope(ctx context.Context, a Actor, p store.StatusPa
 	return nil
 }
 
-// cleanMessage is an update's words as stored: plain text with Unix line
-// ends and no control characters but newlines and tabs.
 func cleanMessage(s string) (string, error) {
 	s = strings.ReplaceAll(strings.TrimSpace(s), "\r\n", "\n")
 	s = strings.Map(func(r rune) rune {
@@ -390,7 +356,6 @@ func cleanMessage(s string) (string, error) {
 	return s, nil
 }
 
-// cleanTitle is an incident's title as stored.
 func cleanTitle(s string) (string, error) {
 	s = strings.Join(strings.Fields(s), " ")
 	switch n := utf8.RuneCountInString(s); {
@@ -402,7 +367,6 @@ func cleanTitle(s string) (string, error) {
 	return s, nil
 }
 
-// postable says whether st is a state an update may post.
 func postable(st apitypes.IncidentState) bool {
 	for _, s := range apitypes.IncidentStates {
 		if s == st {
@@ -412,11 +376,8 @@ func postable(st apitypes.IncidentState) bool {
 	return false
 }
 
-// incidentChanged marks the pages' renders stale after an incident
-// changed.
 func (c *Core) incidentChanged() { c.bus.statusGen.Add(1) }
 
-// auditIncident records an incident's change in the page's org.
 func (c *Core) auditIncident(ctx context.Context, a Actor, action string, p store.StatusPage, id, summary string) {
 	if a.Kind == "system" {
 		a = a.InOrg(p.OrgID)
@@ -497,14 +458,11 @@ func (c *Core) OpenIncident(ctx context.Context, a Actor, slug string, req apity
 	return c.incidentView(ctx, a, p, row)
 }
 
-// incidentNext is an incident's row as UpdateStatusIncident takes it, for
-// a change to start from.
 func incidentNext(r store.StatusIncident) store.UpdateStatusIncidentParams {
 	return store.UpdateStatusIncidentParams{ID: r.ID, Title: r.Title, State: r.State, Draft: r.Draft, StartsAt: r.StartsAt,
 		EndsAt: r.EndsAt, PublishedAt: r.PublishedAt, ResolvedAt: r.ResolvedAt}
 }
 
-// writeImpacts replaces what an incident does to components.
 func writeImpacts(ctx context.Context, q *store.Queries, id int64, ims []statusImpact) error {
 	if err := q.DeleteIncidentImpacts(ctx, id); err != nil {
 		return err
@@ -517,7 +475,6 @@ func writeImpacts(ctx context.Context, q *store.Queries, id int64, ims []statusI
 	return nil
 }
 
-// incidentView is an incident as the editor shows it to a.
 func (c *Core) incidentView(ctx context.Context, a Actor, p store.StatusPage, row store.StatusIncident) (apitypes.StatusIncident, error) {
 	inc, err := c.loadIncident(ctx, row)
 	if err != nil {
@@ -526,8 +483,6 @@ func (c *Core) incidentView(ctx context.Context, a Actor, p store.StatusPage, ro
 	return toStatusIncident(a, inc, p.Slug, c.statusPageURL(ctx, p)), nil
 }
 
-// statusPageURL is a published page's address (statusAddress), "" for
-// none.
 func (c *Core) statusPageURL(ctx context.Context, p store.StatusPage) string {
 	if !p.Published {
 		return ""
@@ -619,8 +574,7 @@ func (c *Core) UpdateIncident(ctx context.Context, a Actor, id string, req apity
 		}
 		changes = append(changes, "components "+impactsText(ims))
 	}
-	// Moving or extending a window, or changing what it covers, changes
-	// what it mutes.
+
 	if maint && (req.StartsAt != nil || req.EndsAt != nil || req.Components != nil) {
 		covers := inc.impacts
 		if req.Components != nil {
@@ -659,7 +613,6 @@ func (c *Core) UpdateIncident(ctx context.Context, a Actor, id string, req apity
 	return c.GetIncident(ctx, a, row.PublicID)
 }
 
-// impactsText is what an incident does, for the audit log.
 func impactsText(ims []statusImpact) string {
 	if len(ims) == 0 {
 		return "none"
@@ -713,8 +666,7 @@ func (c *Core) PostIncidentUpdate(ctx context.Context, a Actor, id string, req a
 			return apitypes.StatusIncident{}, err
 		}
 	}
-	// Starting a window, or changing what it covers, mutes alerts;
-	// completing or cancelling it doesn't.
+
 	if maint && (req.State == apitypes.MaintenanceInProgress || req.State == apitypes.MaintenanceScheduled) &&
 		(action == "maintenance.start" || req.Components != nil) {
 		covers := inc.impacts
@@ -825,7 +777,6 @@ func (c *Core) EditIncidentUpdate(ctx context.Context, a Actor, id string, updat
 	return c.GetIncident(ctx, a, row.PublicID)
 }
 
-// clip shortens s to at most n runes for a log line.
 func clip(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s
@@ -852,16 +803,11 @@ func (c *Core) DeleteIncident(ctx context.Context, a Actor, id string) error {
 	return nil
 }
 
-// statusAlertOpened drafts an incident on each published page that takes
-// drafts when an uptime_down or crash loop alert opens about the sources
-// of its components and no open incident names them yet. The draft
-// says a fixed phrase with the components' public names, never the
-// alert's words. One indexed query, when such an alert opens.
 func (c *Core) statusAlertOpened(ctx context.Context, al store.Alert) {
 	kind := apitypes.AlertKind(al.Kind)
 	// An outside check's uptime_down alert names no service (ADR 0055).
 	if (kind != apitypes.AlertUptimeDown && kind != apitypes.AlertCrashLoop) || (al.ServiceID == nil && kind != apitypes.AlertUptimeDown) || al.MutedBy != nil {
-		// A held alert is planned work's: no draft.
+
 		return
 	}
 	var check int64
@@ -917,7 +863,6 @@ func (c *Core) statusAlertOpened(ctx context.Context, al store.Alert) {
 	}
 }
 
-// andList lists names as "A", "A and B" or "A, B and C".
 func andList(names []string) string {
 	if len(names) < 2 {
 		return strings.Join(names, "")
@@ -925,8 +870,6 @@ func andList(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-// statusAlertResolved drops the drafts Dock opened from an alert that
-// resolved before anyone published them.
 func (c *Core) statusAlertResolved(ctx context.Context, al store.Alert) {
 	kind := apitypes.AlertKind(al.Kind)
 	if kind != apitypes.AlertUptimeDown && kind != apitypes.AlertCrashLoop {
@@ -1016,7 +959,6 @@ func (c *Core) PublicStatusFeed(ctx context.Context, page int64) (apitypes.Publi
 	return out, nil
 }
 
-// publishedPage is the page with ID id while it is published.
 func (c *Core) publishedPage(ctx context.Context, id int64) (store.StatusPage, error) {
 	p, err := c.store.GetStatusPageByID(ctx, id)
 	if store.IsNotFound(err) || (err == nil && !p.Published) {

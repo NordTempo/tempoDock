@@ -29,35 +29,19 @@ import (
 // first, then replaced) or, for template databases, into a new service.
 
 const (
-	// snapshotVolumePrefix starts the name of a server's snapshot volume;
-	// core adds the install.
 	snapshotVolumePrefix = "dock_snapshots_"
-	// snapshotsPath is where jobs mount the snapshot volume; each
-	// snapshot is the directory named after its ID, one subdirectory per
-	// service volume.
+
 	snapshotsPath = "/snapshots"
-	// snapshotVolumesPath is where jobs mount the service's volumes, each
-	// at its name.
+
 	snapshotVolumesPath = "/volumes"
-	// snapshotListLimit caps the snapshots a service lists and retention
-	// looks at.
+
 	snapshotListLimit = 200
-	// snapshotRestoresShown is how many restores a service lists.
+
 	snapshotRestoresShown = 20
-	// snapshotBeforeWait is how long SnapshotBefore waits for a backup,
-	// snapshot or restore of the service to end, e.g. the backup a
-	// stateful service's first release starts.
+
 	snapshotBeforeWait = 5 * time.Minute
 )
 
-// snapshotScript copies every volume in $VOLUMES into the snapshot
-// $SNAPSHOT, first in a .part directory that is renamed when complete, so
-// a cut-short copy is never taken for a snapshot. It refuses a copy that
-// would leave less than a tenth of the disk free, and a copy that fails
-// anyway (the disk filled up meanwhile) removes what it wrote. The size it
-// reports is the volumes' (du before the copy): the service is paused for
-// the whole job, so the copy is the same size, and a second du of it would
-// stat every file again while the service stays frozen.
 const snapshotScript = `set -eu
 dir="` + snapshotsPath + `/$SNAPSHOT"
 rm -rf "$dir" "$dir.part"
@@ -76,9 +60,6 @@ mv "$dir.part" "$dir"
 echo "dock-snapshot: size $need"
 `
 
-// snapshotRestoreScript replaces the contents of every volume in $VOLUMES
-// with the snapshot's copy, owner and mode of the volume's root included
-// (Postgres insists on 0700).
 const snapshotRestoreScript = `set -eu
 src="` + snapshotsPath + `/$SNAPSHOT"
 for v in $VOLUMES; do
@@ -94,20 +75,15 @@ done
 echo "dock-snapshot: restored"
 `
 
-// snapshotDeleteScript removes the snapshots in $SNAPSHOTS, finished or
-// cut short.
 const snapshotDeleteScript = `set -eu
 for s in $SNAPSHOTS; do rm -rf "` + snapshotsPath + `/$s" "` + snapshotsPath + `/$s.part"; done
 `
 
-// snapshotVolume is the volume holding a server's snapshots, named after
-// the install so control planes sharing a Docker host keep their own.
 func (c *Core) snapshotVolume() string {
 	sum := sha256.Sum256([]byte(c.install))
 	return snapshotVolumePrefix + hex.EncodeToString(sum[:4])
 }
 
-// snapshotKeep returns retention: snapshots kept per service, and days.
 func (c *Core) snapshotKeep() (int, int) {
 	return cmp.Or(c.cfg.Backup.SnapshotKeep, 5), cmp.Or(c.cfg.Backup.SnapshotDays, 7)
 }
@@ -141,7 +117,7 @@ func (c *Core) ServiceSnapshots(ctx context.Context, a Actor, ref ServiceRef) (a
 	}
 	svcNames := map[int64]string{ss.svc.ID: ss.svc.Name}
 	if slices.ContainsFunc(restores, func(r store.VolumeSnapshotRestore) bool { return r.ToServiceID != ss.svc.ID }) {
-		// Restores create services in the same environment: one query.
+
 		svcs, err := c.store.ListServices(ctx, ss.env.ID)
 		if err != nil {
 			return out, err
@@ -156,7 +132,6 @@ func (c *Core) ServiceSnapshots(ctx context.Context, a Actor, ref ServiceRef) (a
 	return out, nil
 }
 
-// toSnapshot converts a snapshots row; servers names servers by ID.
 func toSnapshot(r store.VolumeSnapshot, service string, servers map[int64]string) apitypes.Snapshot {
 	return apitypes.Snapshot{
 		ID: r.ID, Service: service, Trigger: apitypes.SnapshotTrigger(r.Trigger), Status: apitypes.SnapshotStatus(r.Status),
@@ -165,8 +140,6 @@ func toSnapshot(r store.VolumeSnapshot, service string, servers map[int64]string
 	}
 }
 
-// toSnapshotRestore converts a snapshot_restores row; names resolves
-// service IDs.
 func toSnapshotRestore(r store.VolumeSnapshotRestore, names map[int64]string) apitypes.SnapshotRestore {
 	return apitypes.SnapshotRestore{
 		ID: r.ID, Snapshot: deref(r.SnapshotID), Service: names[r.ServiceID], To: names[r.ToServiceID], InPlace: r.InPlace,
@@ -205,8 +178,7 @@ func (c *Core) CreateSnapshot(ctx context.Context, a Actor, ref ServiceRef, req 
 // keep: no snapshot and no error. Any failure is an error, and the
 // caller should not go on with the action.
 func (c *Core) SnapshotBefore(ctx context.Context, a Actor, ss svcScope, trigger apitypes.SnapshotTrigger, note string) (*apitypes.Snapshot, error) {
-	// The snapshot ends on its own terms: a caller that goes away (an
-	// HTTP request ending) must not leave it running for ever.
+
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Hour)
 	defer cancel()
 	vols, err := c.mountedVolumes(ctx, ss)
@@ -226,16 +198,11 @@ func (c *Core) SnapshotBefore(ctx context.Context, a Actor, ss svcScope, trigger
 	return &snap, err
 }
 
-// appliedVolumes lists a service's volumes that are in use (not staged).
 func (c *Core) appliedVolumes(ctx context.Context, ss svcScope) ([]store.Volume, error) {
 	vols, err := c.store.ListVolumes(ctx, ss.svc.ID)
 	return slices.DeleteFunc(vols, func(v store.Volume) bool { return v.Pending }), err
 }
 
-// mountedVolumes lists the volumes a snapshot copies: the applied ones
-// the service's active release mounts. One applied since only exists
-// once the release that mounts it starts (adding a volume and applying
-// it with a pre-deploy snapshot), and has no data to copy yet.
 func (c *Core) mountedVolumes(ctx context.Context, ss svcScope) ([]store.Volume, error) {
 	vols, err := c.appliedVolumes(ctx, ss)
 	if err != nil || len(vols) == 0 {
@@ -265,10 +232,6 @@ func volumeNames(vols []store.Volume) []string {
 	return out
 }
 
-// startSnapshot checks a snapshot can be taken, claims the service
-// (waiting up to wait for another claim on it to end) and records it
-// running. The caller hands the claim to takeClaimed, or releases it
-// (releaseService) if it doesn't get that far.
 func (c *Core) startSnapshot(ctx context.Context, a Actor, ss svcScope, trigger apitypes.SnapshotTrigger, note string, wait time.Duration) (store.VolumeSnapshot, []store.Volume, error) {
 	if err := notArchived(ss.project); err != nil {
 		return store.VolumeSnapshot{}, nil, err
@@ -303,8 +266,6 @@ func (c *Core) startSnapshot(ctx context.Context, a Actor, ss svcScope, trigger 
 	return row, vols, nil
 }
 
-// claimWithin claims a service, waiting up to wait (0: not at all) for
-// another claim on it to end.
 func (c *Core) claimWithin(ctx context.Context, serviceID int64, wait time.Duration) bool {
 	if wait == 0 {
 		return c.claimService(serviceID)
@@ -314,21 +275,13 @@ func (c *Core) claimWithin(ctx context.Context, serviceID int64, wait time.Durat
 	return c.claimServiceWait(wctx, serviceID)
 }
 
-// takeClaimed runs the snapshot job for a recorded snapshot, pausing the
-// service's running containers for it, and records and audits how it
-// went. The caller holds the claim on the service. With end, the snapshot
-// is the last of the claimed work: retention is applied and end releases
-// the claim, both before the outcome is recorded, so whoever reads it
-// (the CLI's wait, MCP) may restore or delete at once. Without end the
-// caller keeps the claim (an in-place restore's safety snapshot).
 func (c *Core) takeClaimed(ctx context.Context, ss svcScope, row store.VolumeSnapshot, vols []store.Volume, end func()) (store.VolumeSnapshot, error) {
 	var (
 		size   int64
 		paused time.Duration
 		out    string
 	)
-	// Through caught: a job that panics is a failed snapshot, which
-	// releases the claim (end) and is recorded below.
+
 	err := caughtErr(c.log, "taking a snapshot", func() (err error) {
 		size, paused, out, err = c.snapshotJob(ctx, ss, row, vols)
 		return err
@@ -337,7 +290,7 @@ func (c *Core) takeClaimed(ctx context.Context, ss svcScope, row store.VolumeSna
 		if end != nil {
 			end()
 		}
-		return row, ctx.Err() // shutting down: the next start marks it failed
+		return row, ctx.Err()
 	}
 	if end != nil {
 		if err == nil {
@@ -347,12 +300,10 @@ func (c *Core) takeClaimed(ctx context.Context, ss svcScope, row store.VolumeSna
 	}
 	fin := store.FinishSnapshotParams{Status: string(apitypes.SnapshotReady), SizeBytes: size, PausedMs: paused.Milliseconds(), FinishedAt: ptr(now()), ID: row.ID}
 	if err != nil {
-		// Only a failed one keeps its log: the job's environment holds no
-		// secrets to mask (snapshot ID and volume names).
+
 		fin.Status, fin.Error, fin.Log = string(apitypes.SnapshotFailed), err.Error(), runTail(out)
 	}
-	// Recorded before the audit event announces it, so whoever the event
-	// wakes (MCP's create_snapshot) reads the outcome.
+
 	if ferr := c.store.FinishSnapshot(ctx, fin); ferr != nil {
 		c.log.Error("record snapshot", "snapshot", row.ID, "err", ferr)
 	}
@@ -369,14 +320,10 @@ func (c *Core) takeClaimed(ctx context.Context, ss svcScope, row store.VolumeSna
 	return row, err
 }
 
-// noRoom is the job's answer when the copy wouldn't fit.
 var noRoom = regexp.MustCompile(`dock-snapshot: no-room (\d+) (\d+) (\d+)`)
 
-// snapshotSize is the job's report of the snapshot's size, in KiB.
 var snapshotSize = regexp.MustCompile(`dock-snapshot: size (\d+)`)
 
-// snapshotJob runs the copy on the service's server and returns the
-// snapshot's size, how long the service was paused and the job's output.
 func (c *Core) snapshotJob(ctx context.Context, ss svcScope, row store.VolumeSnapshot, vols []store.Volume) (int64, time.Duration, string, error) {
 	rt, err := c.runtimeFor(ss.env.ServerID)
 	if err != nil {
@@ -432,8 +379,6 @@ func (c *Core) SnapshotLog(ctx context.Context, a Actor, ref ServiceRef, id int6
 	return apitypes.BackupLog{ID: id, Output: snap.Log}, nil
 }
 
-// runningContainers lists the IDs of the running containers of a
-// service's active release, the ones a snapshot pauses.
 func (c *Core) runningContainers(ctx context.Context, ss svcScope, rt node.Runtime) ([]string, error) {
 	active, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 	if store.IsNotFound(err) {
@@ -455,9 +400,6 @@ func (c *Core) runningContainers(ctx context.Context, ss svcScope, rt node.Runti
 	return ids, nil
 }
 
-// runSnapshotJob runs spec on a server with the snapshot volume mounted,
-// in the restic image (a small Alpine with cp, du and tar). A job that
-// exits non-zero is an error with the end of its output.
 func (c *Core) runSnapshotJob(ctx context.Context, serverID int64, rt node.Runtime, spec node.JobSpec) (string, error) {
 	vol := c.snapshotVolume()
 	if err := rt.EnsureVolume(ctx, vol, node.Labels{ControlPlane: c.install}); err != nil {
@@ -534,7 +476,6 @@ func (c *Core) RestoreSnapshot(ctx context.Context, a Actor, ref ServiceRef, id 
 	return c.restoreIntoNew(ctx, a, ss, t, snap, req.As)
 }
 
-// serviceSnapshot loads snapshot id, which must be of ss.
 func (c *Core) serviceSnapshot(ctx context.Context, ss svcScope, id int64) (store.VolumeSnapshot, error) {
 	snap, err := c.store.GetSnapshot(ctx, id)
 	if store.IsNotFound(err) || (err == nil && snap.ServiceID != ss.svc.ID) {
@@ -543,8 +484,6 @@ func (c *Core) serviceSnapshot(ctx context.Context, ss svcScope, id int64) (stor
 	return snap, err
 }
 
-// snapshotMounts mounts the volumes the snapshot holds from vols (the
-// target service's), each at its name; every one must be there.
 func snapshotMounts(snap store.VolumeSnapshot, vols []store.Volume, target string) ([]node.Mount, error) {
 	var mounts []node.Mount
 	for _, name := range strings.Fields(snap.Volumes) {
@@ -557,12 +496,10 @@ func snapshotMounts(snap store.VolumeSnapshot, vols []store.Volume, target strin
 	return mounts, nil
 }
 
-// snapshotRestore names a restore of snapshot id for lockForRestore.
 func snapshotRestore(id int64) volumeRestore {
 	return volumeRestore{what: fmt.Sprintf("the restore of snapshot %d", id), watch: "`dock volume snapshot list`"}
 }
 
-// restoreInPlace starts an in-place restore.
 func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap store.VolumeSnapshot) (apitypes.SnapshotRestoreResult, error) {
 	vols, err := c.appliedVolumes(ctx, ss)
 	if err != nil {
@@ -572,20 +509,18 @@ func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap st
 	if err != nil {
 		return apitypes.SnapshotRestoreResult{}, err
 	}
-	// The safety snapshot is recorded now, so the claim covers both.
+
 	safety, safetyVols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, fmt.Sprintf("before restoring snapshot %d", snap.ID), 0)
 	if err != nil {
 		return apitypes.SnapshotRestoreResult{}, err
 	}
-	// No deploy, stop or writing run goes ahead on the volumes from here.
+
 	if err := c.lockForRestore(ctx, ss, snapshotRestore(snap.ID)); err != nil {
 		c.failSafety(ctx, safety, "something else writes the volumes, so nothing was restored")
 		c.releaseService(ss.svc.ID)
 		return apitypes.SnapshotRestoreResult{}, err
 	}
-	// Read the service again now that StopService refuses to run: a stop
-	// that went ahead after ss was loaded is seen here, so the restore
-	// leaves the service stopped instead of starting it again.
+
 	svc, err := c.store.GetService(ctx, ss.svc.ID)
 	if err != nil {
 		c.unlockVolumes(ss.svc.ID)
@@ -606,16 +541,14 @@ func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap st
 	c.audit(ctx, a, "snapshot.restore", &ss.project, &ss.env, ss.String(),
 		fmt.Sprintf("restoring snapshot %d in place; %s stops, and snapshot %d keeps the data it holds now", snap.ID, ss.svc.Name, safety.ID))
 	c.goCounted("restoring a snapshot", func() {
-		// Through caught: a restore that panics is a failed restore,
-		// which releases the service and is recorded below.
+
 		err := caughtErr(c.log, "restoring a snapshot", func() error {
 			return c.runRestoreInPlace(c.ctx, ss, snap, safety, safetyVols, mounts)
 		})
 		if c.ctx.Err() == nil {
 			c.pruneSnapshots(c.ctx, ss, 0)
 		}
-		// Deploys, stops, snapshots and deletes may go ahead once the
-		// restore reads as done, so it ends before it is recorded.
+
 		c.unlockVolumes(ss.svc.ID)
 		c.releaseService(ss.svc.ID)
 		c.finishSnapshotRestore(c.ctx, ss, row, ss.svc.Name, err)
@@ -623,20 +556,12 @@ func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap st
 	return apitypes.SnapshotRestoreResult{Restore: toSnapshotRestore(row, map[int64]string{ss.svc.ID: ss.svc.Name})}, nil
 }
 
-// runRestoreInPlace stops the service, takes the safety snapshot, copies
-// the snapshot in and starts the active release again. If the copy fails,
-// the safety snapshot is copied back before the start, so a failure leaves
-// the service as it was.
 func (c *Core) runRestoreInPlace(ctx context.Context, ss svcScope, snap, safety store.VolumeSnapshot, safetyVols []store.Volume, mounts []node.Mount) error {
 	return c.restoreInPlaceWith(ctx, ss, safety, safetyVols, mounts, "copy the snapshot in", func(ctx context.Context) error {
 		return c.copySnapshot(ctx, ss, snap, mounts)
 	}, nil)
 }
 
-// restoreInPlaceWith is an in-place restore: stop the service, take the
-// safety snapshot, fill its volumes (what says how, in an error), run
-// beforeStart if set, and start the active release again. A failed fill
-// copies the safety snapshot back (into mounts) before the start.
 func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store.VolumeSnapshot, safetyVols []store.Volume, mounts []node.Mount,
 	what string, fill func(context.Context) error, beforeStart func(context.Context)) error {
 	active, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
@@ -653,8 +578,7 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 		}
 		c.setStatus(ss, apitypes.ServiceStatus{State: apitypes.ServiceStopped})
 	}
-	// And a leftover of a failed or superseded release, which would write
-	// the volumes while they are copied (removeLeftovers).
+
 	if err := c.removeLeftovers(ctx, ss, c.runtime(ss.env.ServerID), active.ID); err != nil {
 		c.failSafety(ctx, safety, "a leftover container of the service couldn't be removed")
 		err = fmt.Errorf("remove the leftover containers of %s, so nothing was restored: %w", ss, c.nodeErr(ss.env.ServerID, err))
@@ -672,8 +596,7 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 		}
 		return nil
 	}
-	// Stopped, so nothing is paused for it. Retention waits for the end:
-	// it could take the snapshot being restored.
+
 	if _, err := c.takeClaimed(ctx, ss, safety, safetyVols, nil); err != nil {
 		return errors.Join(fmt.Errorf("snapshot the data it replaces, so nothing was restored: %w", err), start())
 	}
@@ -689,14 +612,12 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 	return start()
 }
 
-// failSafety records a safety snapshot that was never taken.
 func (c *Core) failSafety(ctx context.Context, safety store.VolumeSnapshot, why string) {
 	if err := c.store.FinishSnapshot(ctx, store.FinishSnapshotParams{Status: string(apitypes.SnapshotFailed), Error: why, FinishedAt: ptr(now()), ID: safety.ID}); err != nil {
 		c.log.Error("record snapshot", "snapshot", safety.ID, "err", err)
 	}
 }
 
-// copySnapshot copies snapshot snap into mounts on ss's server.
 func (c *Core) copySnapshot(ctx context.Context, ss svcScope, snap store.VolumeSnapshot, mounts []node.Mount) error {
 	rt, err := c.runtimeFor(ss.env.ServerID)
 	if err != nil {
@@ -718,8 +639,6 @@ func mountNames(mounts []node.Mount) []string {
 	return out
 }
 
-// restoreIntoNew starts a restore of a template database's snapshot into
-// a new service.
 func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbTemplate, snap store.VolumeSnapshot, as string) (apitypes.SnapshotRestoreResult, error) {
 	name := cmp.Or(as, ss.svc.Name+"-restored")
 	if err := validName("service", name); err != nil {
@@ -743,7 +662,7 @@ func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbTem
 		c.releaseService(ss.svc.ID)
 		return apitypes.SnapshotRestoreResult{}, err
 	}
-	// The new service isn't deployed until its volume is filled.
+
 	if err := c.lockForRestore(ctx, to, snapshotRestore(snap.ID)); err != nil {
 		c.releaseService(ss.svc.ID)
 		return apitypes.SnapshotRestoreResult{}, err
@@ -758,9 +677,9 @@ func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbTem
 	}
 	c.audit(ctx, a, "snapshot.restore", &ss.project, &ss.env, ss.String(), fmt.Sprintf("restoring snapshot %d into new service %s", snap.ID, name))
 	c.goCounted("restoring a snapshot into a new service", func() {
-		// Through caught, as in restoreInPlace.
+
 		err := caughtErr(c.log, "restoring a snapshot into a new service", func() error { return c.fillFromSnapshot(c.ctx, to, snap) })
-		// The copy is done; the deploy is the new service's.
+
 		c.unlockVolumes(to.svc.ID)
 		c.releaseService(ss.svc.ID)
 		if err != nil {
@@ -782,10 +701,6 @@ func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbTem
 	return apitypes.SnapshotRestoreResult{Restore: toSnapshotRestore(row, names), Service: &svc}, err
 }
 
-// templateLiterals are the source's live values of the variables its
-// template generates as literals (user, password, database): a copy of
-// its data files only opens with them. References (DATABASE_URL) are
-// made anew for the new name.
 func (c *Core) templateLiterals(ctx context.Context, ss svcScope, t dbTemplate) (map[string]string, error) {
 	vars, err := c.store.ListVariables(ctx, ss.env.ID)
 	if err != nil {
@@ -807,8 +722,6 @@ func (c *Core) templateLiterals(ctx context.Context, ss svcScope, t dbTemplate) 
 	return keep, nil
 }
 
-// fillFromSnapshot copies a snapshot into a new template service's
-// volume, before its first deploy.
 func (c *Core) fillFromSnapshot(ctx context.Context, to svcScope, snap store.VolumeSnapshot) error {
 	rt, err := c.runtimeFor(to.env.ServerID)
 	if err != nil {
@@ -821,19 +734,13 @@ func (c *Core) fillFromSnapshot(ctx context.Context, to svcScope, snap store.Vol
 	return c.copySnapshot(ctx, to, snap, []node.Mount{{Volume: vol, Path: snapshotVolumesPath + "/" + templateVolume}})
 }
 
-// finishSnapshotRestore records and audits a restore's outcome; to is the
-// service restored into. A failed restore into a new service archives
-// that service under another name and raises an alert
-// (restoreTargetFailed) before the row says so; a successful one closes
-// that alert.
 func (c *Core) finishSnapshotRestore(ctx context.Context, ss svcScope, row store.VolumeSnapshotRestore, to string, err error) {
 	if row.InPlace {
-		// Its data changed under the Data panel's cached schema. A copy
-		// was filled before its first start.
+
 		c.panel.Forget(ss.svc.ID)
 	}
 	if ctx.Err() != nil {
-		return // shutting down: the next start marks it failed
+		return
 	}
 	fin := store.FinishSnapshotRestoreParams{Status: string(apitypes.BackupSucceeded), FinishedAt: ptr(now()), ID: row.ID}
 	kept := ""
@@ -848,8 +755,7 @@ func (c *Core) finishSnapshotRestore(ctx context.Context, ss svcScope, row store
 			c.dataAccessAfterRestore(ctx, row.ToServiceID)
 		}
 	}
-	// Recorded before the audit event announces it, so whoever the event
-	// wakes (MCP's restore_snapshot) reads the outcome.
+
 	if ferr := c.store.FinishSnapshotRestore(ctx, fin); ferr != nil {
 		c.log.Error("record snapshot restore", "restore", row.ID, "err", ferr)
 	}
@@ -896,8 +802,6 @@ func (c *Core) DeleteSnapshot(ctx context.Context, a Actor, ref ServiceRef, id i
 	return nil
 }
 
-// deleteSnapshots removes snapshots' files on their server, then their
-// rows. The caller holds the claim on their services.
 func (c *Core) deleteSnapshots(ctx context.Context, serverID int64, snaps []store.VolumeSnapshot) error {
 	if len(snaps) == 0 {
 		return nil
@@ -926,12 +830,6 @@ func (c *Core) deleteSnapshots(ctx context.Context, serverID int64, snaps []stor
 	return nil
 }
 
-// pruneSnapshots applies retention to a service after a new snapshot:
-// the newest ready ones up to keep, none older than the age limit, and
-// no failed ones but the newest (its error stays readable). Failures are
-// logged; the next snapshot or the daily pass tries again. taken is a
-// snapshot just taken but not recorded as ready yet (0 for none), which
-// counts as ready. The caller holds the claim on the service.
 func (c *Core) pruneSnapshots(ctx context.Context, ss svcScope, taken int64) {
 	keep, days := c.snapshotKeep()
 	rows, err := c.store.ListServiceSnapshots(ctx, store.ListServiceSnapshotsParams{ServiceID: ss.svc.ID, Limit: snapshotListLimit})
@@ -942,7 +840,7 @@ func (c *Core) pruneSnapshots(ctx context.Context, ss svcScope, taken int64) {
 	cutoff := now().AddDate(0, 0, -days)
 	ready, failed := 0, 0
 	byServer := map[int64][]store.VolumeSnapshot{}
-	for _, r := range rows { // newest first
+	for _, r := range rows {
 		status := r.Status
 		if r.ID == taken {
 			status = string(apitypes.SnapshotReady)
@@ -973,10 +871,6 @@ func (c *Core) pruneSnapshots(ctx context.Context, ss svcScope, taken int64) {
 	}
 }
 
-// pruneExpiredSnapshots deletes every finished snapshot older than the
-// age limit, service by service; services busy now and offline servers
-// wait for the next pass. The backup scheduler calls it on each pass, at
-// least daily: no timer of its own.
 func (c *Core) pruneExpiredSnapshots(ctx context.Context) {
 	_, days := c.snapshotKeep()
 	rows, err := c.store.ListExpiredSnapshots(ctx, store.ListExpiredSnapshotsParams{StartedAt: now().AddDate(0, 0, -days), Limit: snapshotListLimit})
@@ -1005,10 +899,6 @@ func (c *Core) pruneExpiredSnapshots(ctx context.Context) {
 	}
 }
 
-// failInterruptedSnapshots marks snapshots and restores a restart cut
-// short as failed. An in-place restore stopped its service and may have
-// replaced part of its data: it stays stopped, and the error says how to
-// finish (restore again) or undo (restore the safety snapshot).
 func (c *Core) failInterruptedSnapshots(ctx context.Context) error {
 	n, err := c.store.FailRunningSnapshots(ctx, store.FailRunningSnapshotsParams{Error: "the daemon restarted while this was running; take it again", FinishedAt: ptr(now())})
 	if err != nil {
@@ -1033,7 +923,7 @@ func (c *Core) failInterruptedSnapshots(ctx context.Context) error {
 			c.audit(ctx, System, "snapshot.restore_failed", &ss.project, &ss.env, ss.String(), msg)
 		}
 		if !r.InPlace {
-			// Its target is archived once the daemon has started.
+
 			c.restoreCut(r.ServiceID, r.ToServiceID, restoreInto{id: r.ID, snapshot: true})
 		}
 	}

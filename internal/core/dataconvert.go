@@ -27,9 +27,6 @@ import (
 // and custom roles' Data panel parts, gave nothing; they would start
 // giving access now, so they are removed and named in the summary.
 
-// convertDataPolicies converts every org still holding a policy, each in
-// one transaction, and records what it did in the org's audit log.
-// Starting again finds nothing to do.
 func (c *Core) convertDataPolicies(ctx context.Context) error {
 	orgs, err := c.store.ListOrgsDataPolicyPending(ctx)
 	if err != nil || len(orgs) == 0 {
@@ -40,9 +37,7 @@ func (c *Core) convertDataPolicies(ctx context.Context) error {
 		return err
 	}
 	for _, orgID := range orgs {
-		// The audit event is written with the grants, so a conversion is
-		// never without its record, and a failure leaves the org pending
-		// for the next start. Nothing listens for events yet at start.
+
 		err := c.store.Tx(ctx, func(q *store.Queries) error {
 			done, err := convertOrgData(ctx, q, orgID, platform)
 			if err != nil {
@@ -65,61 +60,43 @@ func (c *Core) convertDataPolicies(ctx context.Context) error {
 	return nil
 }
 
-// convEnv is an environment the conversion gives access in.
 type convEnv struct {
 	id, project int64
-	// kind is the policy's environment kind (production, non_production),
-	// bit the grants' (envKind).
+
 	kind string
 	bit  uint8
 }
 
-// kindClass is one of the policy's environment kinds as grant kinds.
 type kindClass struct {
 	kind  string
 	kinds uint8
 }
 
-// kindClasses are the policy's two kinds: production, and everything else
-// (other environments and previews).
 var kindClasses = [2]kindClass{
 	{string(apitypes.KindProduction), kindProduction},
 	{string(apitypes.KindNonProduction), kindOther | kindPreviews},
 }
 
-// policyLevels ranks the policy's levels; a level's role is
-// "data:"+level.
 var policyLevels = [...]apitypes.DataLevel{apitypes.LevelNone, apitypes.LevelSchema, apitypes.LevelRead, apitypes.LevelPropose, apitypes.LevelWrite}
 
-// levelRankOf is a policy level's rank in policyLevels (0 for none or an
-// unknown one).
 func levelRankOf(l string) int {
 	return max(0, slices.Index(policyLevels[:], apitypes.DataLevel(l)))
 }
 
-// cell is what the policy gives one subject somewhere: a level rank and
-// whether sensitive columns are visible.
 type cell struct {
 	level   int
 	visible bool
 }
 
-// lower is the lesser of two cells.
 func (c cell) lower(o cell) cell {
 	return cell{min(c.level, o.level), c.visible && o.visible}
 }
 
-// orgPolicy is an org's policy as the conversion reads it.
 type orgPolicy struct {
 	rules    []store.DataPolicyRule
 	platform []store.PlatformDataPolicy
 }
 
-// at resolves subject's rule for kind in an environment (env 0: a
-// project's own rule; project 0 too: the org's default), the most specific
-// winning, then the platform's default, then Dock's built-in one (deploy
-// reads outside production). The platform's ceiling is applied by
-// ceiling.
 func (p orgPolicy) at(subject, kind string, project, env int64) cell {
 	best, rank := cell{}, -1
 	if subject == "role:deploy" && kind == string(apitypes.KindNonProduction) {
@@ -152,7 +129,6 @@ func (p orgPolicy) at(subject, kind string, project, env int64) cell {
 	return best
 }
 
-// ceiling caps a cell at the platform's ceiling for subject and kind.
 func (p orgPolicy) ceiling(c cell, subject, kind string) cell {
 	for _, r := range p.platform {
 		if r.Rule == "ceiling" && r.Subject == subject && r.Kind == kind {
@@ -162,20 +138,11 @@ func (p orgPolicy) ceiling(c cell, subject, kind string) cell {
 	return c
 }
 
-// planned is one grant the conversion makes: a Data panel level rank (or
-// 1 for sensitive columns) at a place.
 type planned struct {
 	project, env int64
 	value        int
 }
 
-// planGrants lays out grants that give each environment exactly what want
-// says, where grants only add: one at the root (the org, a project or an
-// environment) for the lowest that anything under it wants, rootWant
-// unless something wants less; with the org as the root one per project
-// for the lowest its environments and its own rule (projectWant) want,
-// where that's more; and one per environment that wants more still.
-// It also returns the root's grant: what places made later get.
 func planGrants(envs []convEnv, rootProject, rootEnv int64, rootWant int, projectWant func(int64) int, want func(convEnv) int) ([]planned, int) {
 	base := rootWant
 	for _, e := range envs {
@@ -214,8 +181,6 @@ func planGrants(envs []convEnv, rootProject, rootEnv int64, rootWant int, projec
 	return out, base
 }
 
-// convertOrgData converts one org's policy in q's transaction and says
-// what it did, for the audit log.
 func convertOrgData(ctx context.Context, q *store.Queries, orgID int64, platform []store.PlatformDataPolicy) ([]string, error) {
 	var done []string
 	removed, err := removeInertData(ctx, q, orgID)
@@ -238,7 +203,6 @@ func convertOrgData(ctx context.Context, q *store.Queries, orgID int64, platform
 	}
 	names := placeNames(rows)
 
-	// People: Developers follow role:deploy, Viewers role:read.
 	for _, s := range []struct{ key, subject string }{{"developers", "role:deploy"}, {"viewers", "role:read"}} {
 		g, err := q.GetSeededGroup(ctx, store.GetSeededGroupParams{OrgID: orgID, Seeded: &s.key})
 		if store.IsNotFound(err) {
@@ -261,8 +225,6 @@ func convertOrgData(ctx context.Context, q *store.Queries, orgID int64, platform
 		}
 	}
 
-	// Org agents: their own override, or the tokens rule, no more than
-	// people of their scope get, under the platform's ceiling for tokens.
 	tokens, err := q.ListOrgAgentTokens(ctx, &orgID)
 	if err != nil {
 		return nil, err
@@ -273,7 +235,7 @@ func convertOrgData(ctx context.Context, q *store.Queries, orgID int64, platform
 			return nil, err
 		}
 		if scope == apitypes.ScopeAdmin {
-			continue // Full access already gives it everything
+			continue
 		}
 		subject := "role:read"
 		if scope == apitypes.ScopeDeploy {
@@ -312,10 +274,6 @@ func convertOrgData(ctx context.Context, q *store.Queries, orgID int64, platform
 	return done, nil
 }
 
-// grantPlan plans and makes the grants that give envs what cellAt says,
-// per environment kind: a Data panel level and Sensitive columns where
-// they are visible. who says whom (OrgID and GroupID or TokenID). It
-// returns each grant in words.
 func grantPlan(ctx context.Context, q *store.Queries, orgID int64, envs []convEnv, rootProject, rootEnv int64,
 	cellAt func(kind string, project, env int64) cell, names map[[2]int64]string, who store.CreateGrantParams,
 ) ([]string, error) {
@@ -328,10 +286,9 @@ func grantPlan(ctx context.Context, q *store.Queries, orgID int64, envs []convEn
 			}
 		}
 		if rootEnv != 0 && len(in) == 0 {
-			continue // an environment of the other kind
+			continue
 		}
-		// What is wanted at a place: the rule there, sensitive columns
-		// visible only where rows can be read.
+
 		at := func(project, env int64, kind string) cell {
 			c := cellAt(kind, project, env)
 			c.visible = c.visible && c.level >= levelRankOf("read")
@@ -372,8 +329,7 @@ func grantPlan(ctx context.Context, q *store.Queries, orgID int64, envs []convEn
 				made = append(made, fmt.Sprintf("%s on %s (%s)", g.Role, names[[2]int64{p.project, p.env}], strings.Join(grantKindNames(kc.kinds), ", ")))
 			}
 		}
-		// A rule that gave less somewhere lowered the wide grant: say what
-		// places made later get, which the policy's wider rule gave them.
+
 		where, kind := "projects", strings.ReplaceAll(kc.kind, "_", "-")
 		if rootProject != 0 {
 			where = "environments"
@@ -387,8 +343,6 @@ func grantPlan(ctx context.Context, q *store.Queries, orgID int64, envs []convEn
 	return made, nil
 }
 
-// placeNames names the org, its projects and its environments by
-// [project, environment] ID, for the summary.
 func placeNames(rows []store.ListOrgEnvironmentsRow) map[[2]int64]string {
 	names := map[[2]int64]string{{0, 0}: "the org"}
 	for _, e := range rows {
@@ -398,9 +352,6 @@ func placeNames(rows []store.ListOrgEnvironmentsRow) map[[2]int64]string {
 	return names
 }
 
-// tokenScopeNow is the scope an org token acts with: its scope column, or
-// once an admin changed its grants what they amount to at its limit
-// (ownScope).
 func tokenScopeNow(ctx context.Context, q *store.Queries, t store.Token) (apitypes.Scope, error) {
 	if !t.OwnGrants {
 		return apitypes.Scope(t.Scope), nil
@@ -426,8 +377,6 @@ func tokenScopeNow(ctx context.Context, q *store.Queries, t store.Token) (apityp
 	return ownScope(entries, deref(t.ProjectID), deref(t.EnvironmentID), reach), nil
 }
 
-// isDataPart reports whether a built-in role or permission name is the
-// Data panel's.
 func isDataPart(name string) bool {
 	return strings.HasPrefix(name, "data:") || strings.HasPrefix(name, "data.") || name == "sensitive"
 }

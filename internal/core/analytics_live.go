@@ -22,43 +22,32 @@ import (
 // events, decoding batches only while anyone watches any site. The last
 // watcher leaving drops the site's state and its timer.
 
-// liveWindow is how far back a visitor counts as live.
 const liveWindow = 5 * time.Minute
 
-// liveRecount is how often a watched site's view is loaded again without
-// new events.
 const liveRecount = 30 * time.Second
 
-// liveRefreshEvery is the least time between two loads of a watched
-// site's view while its events arrive. A variable so tests can wait less.
 var liveRefreshEvery = 2 * time.Second
 
-// liveSites holds the watched sites.
 type liveSites struct {
 	mu    sync.Mutex
 	sites map[int64]*liveSite
-	// watched counts the watched sites, read on every forwarded batch.
+
 	watched atomic.Int32
 }
 
-// liveSite is one watched site.
 type liveSite struct {
 	watchers int
 	view     apitypes.SiteLive
-	// changed is closed and replaced when the view changes.
+
 	changed chan struct{}
-	// timer loads the view again at due: liveRecount after the last load,
-	// or liveRefreshEvery after it once events arrived.
+
 	timer *time.Timer
 	due   time.Time
 	last  time.Time
-	// loading is set while a load runs; dirty when events arrived during
-	// it, so the next one comes soon.
+
 	loading, dirty bool
 }
 
-// watchSite registers a watcher of site, loading its view from the store
-// for the first one. leave unregisters it.
 func (c *Core) watchSite(ctx context.Context, site int64) (leave func(), err error) {
 	l := &c.analytics.live
 	l.mu.Lock()
@@ -84,13 +73,12 @@ func (c *Core) watchSite(ctx context.Context, site int64) (leave func(), err err
 	if l.sites == nil {
 		l.sites = map[int64]*liveSite{}
 	}
-	if ls, ok := l.sites[site]; ok { // another watcher won the race
+	if ls, ok := l.sites[site]; ok {
 		ls.watchers++
 		return func() { c.unwatchSite(site) }, nil
 	}
 	t := now()
-	// Events forwarded between the load and now weren't noted: the first
-	// reload comes soon.
+
 	ls = &liveSite{watchers: 1, view: toLiveView(snap), changed: make(chan struct{}), last: t, due: t.Add(liveRefreshEvery)}
 	ls.timer = c.afterCaught(liveRefreshEvery, "reloading a site's live view", func() { c.reloadSite(site, ls) })
 	l.sites[site] = ls
@@ -98,7 +86,6 @@ func (c *Core) watchSite(ctx context.Context, site int64) (leave func(), err err
 	return func() { c.unwatchSite(site) }, nil
 }
 
-// unwatchSite drops a watcher, and the site's state with the last.
 func (c *Core) unwatchSite(site int64) {
 	l := &c.analytics.live
 	l.mu.Lock()
@@ -115,15 +102,11 @@ func (c *Core) unwatchSite(site int64) {
 	l.watched.Add(-1)
 }
 
-// reloadSite loads a watched site's view from the store again, in the
-// background, and arms the next load while it is still watched. ls is the
-// state the timer belongs to: a site watched again after its last watcher
-// left has new state and a timer of its own.
 func (c *Core) reloadSite(site int64, ls *liveSite) {
 	l := &c.analytics.live
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	// Close cancels c.ctx under this lock, so no goroutine starts after.
+
 	if l.sites[site] != ls || ls.loading || c.ctx.Err() != nil {
 		return
 	}
@@ -135,8 +118,7 @@ func (c *Core) reloadSite(site int64, ls *liveSite) {
 	ls.loading, ls.dirty = true, false
 	c.goCounted("loading a site's live view", func() {
 		ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
-		// Through caught: a load that panics is a failed load, which
-		// clears loading and arms the next one below.
+
 		view, err := caught(c.log, "loading a site's live view", func() (apitypes.SiteLive, error) {
 			snap, err := cl.Live(ctx, analytics.LiveQuery{Site: site, Since: now().Add(-liveWindow).UnixMilli()})
 			if err != nil {
@@ -151,7 +133,7 @@ func (c *Core) reloadSite(site int64, ls *liveSite) {
 		if l.sites[site] != ls {
 			return
 		}
-		// A failed load keeps the view; the next one tries again.
+
 		if err == nil {
 			ls.view = view
 			ls.notify()
@@ -165,22 +147,16 @@ func (c *Core) reloadSite(site int64, ls *liveSite) {
 	})
 }
 
-// armLocked sets the next load d from now. Called with the live lock held.
 func (ls *liveSite) armLocked(d time.Duration) {
 	ls.due = now().Add(d)
 	ls.timer.Reset(d)
 }
 
-// notify wakes the site's views. Called with the live lock held.
 func (ls *liveSite) notify() {
 	close(ls.changed)
 	ls.changed = make(chan struct{})
 }
 
-// observeLive notes which watched sites a forwarded batch has events of,
-// so their views load again soon. With none watched it costs one atomic
-// load: batches aren't decoded. Lines are decoded (their site only)
-// outside the lock.
 func (c *Core) observeLive(lines []byte) {
 	l := &c.analytics.live
 	if l.watched.Load() == 0 {
@@ -205,7 +181,7 @@ func (c *Core) observeLive(lines []byte) {
 		case ls.loading:
 			ls.dirty = true
 		default:
-			// Soon, but no sooner than liveRefreshEvery after the last load.
+
 			t := now()
 			at := ls.last.Add(liveRefreshEvery)
 			if at.Before(t) {
@@ -219,7 +195,6 @@ func (c *Core) observeLive(lines []byte) {
 	}
 }
 
-// toLiveView converts the store's live snapshot.
 func toLiveView(snap analytics.Live) apitypes.SiteLive {
 	out := apitypes.SiteLive{Visitors: len(snap.Visitors), Recent: make([]apitypes.LiveVisit, 0, len(snap.Recent))}
 	for _, e := range snap.Recent {
@@ -231,8 +206,6 @@ func toLiveView(snap analytics.Live) apitypes.SiteLive {
 	return out
 }
 
-// liveView is a site's current view, and the channel its next change
-// closes; nil when the site isn't watched.
 func (c *Core) liveView(site int64) (apitypes.SiteLive, <-chan struct{}) {
 	l := &c.analytics.live
 	l.mu.Lock()
@@ -244,7 +217,6 @@ func (c *Core) liveView(site int64) (apitypes.SiteLive, <-chan struct{}) {
 	return ls.view, ls.changed
 }
 
-// kindName names an event kind.
 func kindName(k analytics.Kind) string {
 	switch k {
 	case analytics.KindEvent:

@@ -17,17 +17,8 @@ import (
 // Checked backups (ADR 0096): the weekly repository checks. The restore
 // drills are in backups_drill.go.
 
-// verifyEvery is how long after a check or drill that ran the next one
-// waits: six and a half days, so the weekly one falls on the same
-// backup hour whenever the last one started within it.
 const verifyEvery = 7*24*time.Hour - 12*time.Hour
 
-// verifyDue is when a target's next check or drill is due, given its
-// latest attempt (nil: never): the first backup hour (in loc) a week
-// after one that ran, a day after one that failed, and after the daemon
-// started for a target never checked, so an upgrade doesn't start
-// reading data at once. At or before now means due now; zero that one is
-// running.
 func verifyDue(last *store.BackupCheck, hour int, started time.Time, loc *time.Location) time.Time {
 	since := started
 	if last != nil {
@@ -48,8 +39,6 @@ func verifyDue(last *store.BackupCheck, hour int, started time.Time, loc *time.L
 	return at
 }
 
-// toBackupCheck is a check or drill row as the API shows it; server and
-// service are the names of what it ran on.
 func toBackupCheck(r store.BackupCheck, server, service string) apitypes.BackupCheck {
 	return apitypes.BackupCheck{
 		ID: r.ID, Kind: r.Kind, Server: server, Service: service, Repository: repoLabel(r.Repository),
@@ -58,23 +47,16 @@ func toBackupCheck(r store.BackupCheck, server, service string) apitypes.BackupC
 	}
 }
 
-// checkTarget is one repository the weekly check reads: the bucket's, on
-// the control plane's server, or a server's local one.
 type checkTarget struct {
 	serverID int64
-	// repository is as backups record it: "" for a local one.
+
 	repository string
 }
 
-// checkAlertKey is the alert of a repository's failed check.
 func checkAlertKey(t checkTarget) string {
 	return fmt.Sprintf("backup-check:%d:%s", t.serverID, repoLabel(t.repository))
 }
 
-// checkTargets lists the repositories holding backups now: the bucket's
-// when backups go off-box, else the local repository of every server
-// with backups restores can use, and the control plane's for its own (the
-// sources a backup move would copy from).
 func (c *Core) checkTargets(ctx context.Context, set store.BackupSetting) ([]checkTarget, error) {
 	if set.Repository != "" {
 		return []checkTarget{{serverID: c.localID, repository: set.Repository}}, nil
@@ -97,7 +79,6 @@ func (c *Core) checkTargets(ctx context.Context, set store.BackupSetting) ([]che
 	return out, nil
 }
 
-// latestChecks is each repository's latest check attempt, by target.
 func (c *Core) latestChecks(ctx context.Context) (map[checkTarget]*store.BackupCheck, error) {
 	rows, err := c.store.ListLatestRepositoryChecks(ctx)
 	if err != nil {
@@ -110,13 +91,6 @@ func (c *Core) latestChecks(ctx context.Context) (map[checkTarget]*store.BackupC
 	return out, nil
 }
 
-// verifyPass runs the repository checks RunBackupChecks queued and those
-// that are due (verifyDue), one at a time, then the restore drills
-// (drillPass), and returns when the next of them is due (zero: none).
-// The backup scheduler's pass calls it after its backups: three queries
-// when nothing is due. A repository on an offline server waits for the
-// pass its reconnect kicks, and nothing is checked while the backups
-// move.
 func (c *Core) verifyPass(ctx context.Context) (time.Time, error) {
 	c.backups.mu.Lock()
 	queued := c.backups.checkQueue
@@ -146,7 +120,7 @@ func (c *Core) verifyPass(ctx context.Context) (time.Time, error) {
 			}
 			at := verifyDue(latest[t], int(set.Hour), c.backups.started, time.Local)
 			if at.IsZero() {
-				continue // running: started by hand since this pass began
+				continue
 			}
 			if !at.After(now()) && c.online(t.serverID) {
 				row, err := c.startCheck(ctx, t, "schedule")
@@ -164,17 +138,12 @@ func (c *Core) verifyPass(ctx context.Context) (time.Time, error) {
 	return sooner(next, drills), err
 }
 
-// startCheck records a repository check as running.
 func (c *Core) startCheck(ctx context.Context, t checkTarget, trigger string) (store.BackupCheck, error) {
 	return c.store.CreateBackupCheck(ctx, store.CreateBackupCheckParams{
 		Kind: "repository", ServerID: t.serverID, Repository: t.repository, Trigger: trigger, StartedAt: now(),
 	})
 }
 
-// runCheck runs one repository's check (row, from startCheck) on its
-// server and records it: the row, an audit event, and an alert on
-// failure that the next check of the repository that passes resolves. It
-// returns the finished row.
 func (c *Core) runCheck(ctx context.Context, t checkTarget, row store.BackupCheck) *store.BackupCheck {
 	server := "a server"
 	if srv, err := c.store.GetServer(ctx, t.serverID); err == nil {
@@ -186,7 +155,7 @@ func (c *Core) runCheck(ctx context.Context, t checkTarget, row store.BackupChec
 	}
 	err := c.checkJob(ctx, t, row.ID)
 	if ctx.Err() != nil {
-		return &row // shutting down: the next start marks it failed
+		return &row
 	}
 	row.Status, row.FinishedAt = string(apitypes.BackupSucceeded), ptr(now())
 	if err != nil {
@@ -212,8 +181,6 @@ func (c *Core) runCheck(ctx context.Context, t checkTarget, row store.BackupChec
 	return &row
 }
 
-// checkJob runs backup.VerifyScript against a repository on its server,
-// in the restic image with the backup jobs' limits.
 func (c *Core) checkJob(ctx context.Context, t checkTarget, id int64) error {
 	rt := c.connected(t.serverID)
 	if rt == nil {
@@ -237,8 +204,6 @@ func (c *Core) checkJob(ctx context.Context, t checkTarget, id int64) error {
 	return err
 }
 
-// withBackupChecks adds each repository's latest check (operators) and
-// when the next one is due to the settings: three queries.
 func (c *Core) withBackupChecks(ctx context.Context, a Actor, out *apitypes.BackupSettings, s store.BackupSetting) error {
 	if !a.Operator {
 		return nil
@@ -273,9 +238,6 @@ func (c *Core) withBackupChecks(ctx context.Context, a Actor, out *apitypes.Back
 	return nil
 }
 
-// withServiceChecks adds to a service's backups the latest check of the
-// repository they go to, its latest restore drill (template databases)
-// and when the next check is due: two queries.
 func (c *Core) withServiceChecks(ctx context.Context, ss svcScope, set store.BackupSetting, out *apitypes.ServiceBackups) error {
 	t := checkTarget{serverID: ss.env.ServerID}
 	if set.Repository != "" {
@@ -310,8 +272,7 @@ func (c *Core) UpdateBackupChecks(ctx context.Context, a Actor, req apitypes.Upd
 	if req.Enabled == nil {
 		return apitypes.BackupSettings{}, invalid("set enabled to true or false")
 	}
-	// The switch lives on the settings row, which the first use of the
-	// repository creates (repoOf).
+
 	set, err := c.backupSettings(ctx)
 	if err != nil {
 		return apitypes.BackupSettings{}, err

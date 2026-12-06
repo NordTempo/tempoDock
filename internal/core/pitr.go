@@ -26,47 +26,28 @@ import (
 // the backups (dock __wal serve). Base backups run with the backup
 // schedule (pitr_backup.go); restores to a time are pitr_restore.go.
 
-// Defaults and limits of the restorable window, in days.
 const (
 	pitrDefaultDays = 7
 	pitrMaxDays     = 35
 )
 
-// walArchiveTimeout is Postgres's archive_timeout while archiving: a quiet
-// database still reaches the archive within it.
 const walArchiveTimeout = 60
 
-// archiverMemoryMB caps the archiver: one segment compressed and sealed
-// in memory at a time.
 const archiverMemoryMB = 128
 
-// pitrState is which databases archive, for containerSpec, which runs
-// without a store read.
 type pitrState struct {
 	mu sync.Mutex
 	on map[int64]bool
-	// first holds the databases whose first base backup of a generation
-	// is being taken, so two releases going active take one.
+
 	first map[int64]bool
-	// leaving holds the databases being turned off: their next container
-	// starts without archiving, while their row says on and their archiver
-	// runs until the restart is live or failed (pitrOffDone,
-	// pitrRestartFailed).
+
 	leaving map[int64]bool
-	// ended is where each archive generation nothing writes to any more
-	// ends, by database: read from the bucket once, since it can't change
-	// (pitrRanges). One entry per ended generation that still has base
-	// backups, of databases with a point-in-time row.
+
 	ended map[int64]map[string]time.Time
-	// archivers holds one lock per database for starting and removing
-	// its archiver (holdArchiver).
+
 	archivers map[int64]*sync.Mutex
 }
 
-// holdArchiver serializes starting and removing one database's archiver,
-// across the node calls too: a start that follows a release going active
-// runs after the request that made the release has returned, and without
-// this it could start the archiver again after a turn-off removed it.
 func (c *Core) holdArchiver(serviceID int64) (release func()) {
 	c.pitr.mu.Lock()
 	if c.pitr.archivers == nil {
@@ -82,8 +63,6 @@ func (c *Core) holdArchiver(serviceID int64) (release func()) {
 	return mu.Unlock
 }
 
-// holdFirstBase marks a database's first base backup as being taken;
-// false if it already is.
 func (c *Core) holdFirstBase(serviceID int64) bool {
 	c.pitr.mu.Lock()
 	defer c.pitr.mu.Unlock()
@@ -103,7 +82,6 @@ func (c *Core) releaseFirstBase(serviceID int64) {
 	c.pitr.mu.Unlock()
 }
 
-// pitrOn reports whether a database's containers start archiving.
 func (c *Core) pitrOn(serviceID int64) bool {
 	c.pitr.mu.Lock()
 	defer c.pitr.mu.Unlock()
@@ -123,7 +101,6 @@ func (c *Core) setPITROn(serviceID int64, on bool) {
 	}
 }
 
-// setLeaving marks, or unmarks, a database that is being turned off.
 func (c *Core) setLeaving(serviceID int64, leaving bool) {
 	c.pitr.mu.Lock()
 	defer c.pitr.mu.Unlock()
@@ -137,16 +114,12 @@ func (c *Core) setLeaving(serviceID int64, leaving bool) {
 	}
 }
 
-// isLeaving reports whether a database is being turned off: asked to,
-// and its restart without archiving neither live nor failed yet.
 func (c *Core) isLeaving(serviceID int64) bool {
 	c.pitr.mu.Lock()
 	defer c.pitr.mu.Unlock()
 	return c.pitr.leaving[serviceID]
 }
 
-// takeLeaving unmarks a database that is being turned off and reports
-// whether it was marked, so one caller settles each turn-off.
 func (c *Core) takeLeaving(serviceID int64) bool {
 	c.pitr.mu.Lock()
 	defer c.pitr.mu.Unlock()
@@ -169,8 +142,6 @@ func (c *Core) pitrOffDone(ctx context.Context, ss svcScope) {
 	c.recordPITROff(ctx, ss)
 }
 
-// recordPITROff stores a database's point-in-time restore as off, removes
-// its archiver and closes its archiving alert.
 func (c *Core) recordPITROff(ctx context.Context, ss svcScope) {
 	if row, err := c.store.GetPITR(ctx, ss.svc.ID); err == nil && row.Enabled {
 		if err := c.store.UpsertPITR(ctx, store.UpsertPITRParams{
@@ -207,13 +178,10 @@ func (c *Core) pitrRestartFailed(ctx context.Context, ss svcScope, rel store.Rel
 		ss.svc.Name, rel.Number, ss.svc.Name))
 }
 
-// archiverName is the archiver container of a database.
 func archiverName(ss svcScope) string {
 	return fmt.Sprintf("dock_p%d_e%d_s%d_wal", ss.project.ID, ss.env.ID, ss.svc.ID)
 }
 
-// archiverHost is the archiver's name on the environment network. The
-// dot keeps it apart from every service name (nameRe has none).
 func archiverHost(serviceID int64) string {
 	return "wal-s" + strconv.FormatInt(serviceID, 10) + ".dock"
 }
@@ -228,14 +196,8 @@ func archiveFlags(serviceID int64) []string {
 	}
 }
 
-// runsPostgres reports whether a start command runs the official image's
-// entrypoint with postgres last, so flags can follow it.
 func runsPostgres(cmd string) bool { return strings.Contains(cmd, "docker-entrypoint.sh postgres") }
 
-// addArchiving gives a database's container the archive settings while
-// point-in-time restore is on, after its start command (not in it: clones,
-// previews and exports never carry them), and the ongoing check that
-// mounts dock-probe, which archive_command runs.
 func (c *Core) addArchiving(spec *node.ContainerSpec, ss svcScope) {
 	t, ok := templateOf(ss.svc)
 	if !ok || t.database != apitypes.DatabasePostgres || !c.pitrOn(ss.svc.ID) {
@@ -261,8 +223,6 @@ func (c *Core) addArchiving(spec *node.ContainerSpec, ss svcScope) {
 	}
 }
 
-// pitrUnavailable says why point-in-time restore can't be on for ss now,
-// "" when it can.
 func pitrUnavailable(ss svcScope, set store.BackupSetting) string {
 	t, ok := templateOf(ss.svc)
 	switch {
@@ -276,8 +236,6 @@ func pitrUnavailable(ss svcScope, set store.BackupSetting) string {
 	return ""
 }
 
-// walConfig is where generation of a database's archive is, and the
-// database's key (walarchive.ServiceKey).
 func (c *Core) walConfig(ctx context.Context, serviceID int64, generation string) (walarchive.Config, error) {
 	set, err := c.backupSettings(ctx)
 	if err != nil {
@@ -302,7 +260,7 @@ func (c *Core) walConfig(ctx context.Context, serviceID int64, generation string
 	if err != nil {
 		return walarchive.Config{}, err
 	}
-	// The database's own key: an archiver can open only its archive.
+
 	key, err := walarchive.ServiceKey(archive, serviceID)
 	if err != nil {
 		return walarchive.Config{}, err
@@ -310,10 +268,8 @@ func (c *Core) walConfig(ctx context.Context, serviceID int64, generation string
 	return walarchive.Config{Bucket: b, Prefix: walarchive.Prefix(set.StoragePath, serviceID, generation), Key: key}, nil
 }
 
-// newGeneration names a new archive generation.
 func newGeneration() string { return "g" + strconv.FormatInt(now().UnixMilli(), 10) }
 
-// dataVolume is a template database's applied data volume.
 func (c *Core) dataVolume(ctx context.Context, ss svcScope) (store.Volume, error) {
 	vols, err := c.appliedVolumes(ctx, ss)
 	if err != nil {
@@ -327,7 +283,6 @@ func (c *Core) dataVolume(ctx context.Context, ss svcScope) (store.Volume, error
 	return store.Volume{}, invalid("%s has no %s volume yet; deploy it first", ss, templateVolume)
 }
 
-// archiverSpec is a database's archiver container.
 func (c *Core) archiverSpec(ctx context.Context, ss svcScope, row store.Pitr) (node.SidecarSpec, error) {
 	cfg, err := c.walConfig(ctx, ss.svc.ID, row.Generation)
 	if err != nil {
@@ -341,7 +296,7 @@ func (c *Core) archiverSpec(ctx context.Context, ss svcScope, row store.Pitr) (n
 		Name: archiverName(ss), Image: jobImage(ss), Labels: c.labels(ss, 0), Env: cfg.Env(nil),
 		Args:    []string{node.DockPath, walarchive.Command, "serve", "/pgdata"},
 		Network: networkName(ss.envScope), Aliases: []string{archiverHost(ss.svc.ID)},
-		// Read-only: the archiver only looks at pg_wal/archive_status.
+
 		Mounts:    []node.Mount{{Volume: vol.DockerName, Path: "/pgdata", ReadOnly: true}},
 		Resources: node.Resources{MemoryBytes: archiverMemoryMB << 20, NanoCPUs: 5e8},
 		Health: &node.LivenessCheck{
@@ -351,20 +306,11 @@ func (c *Core) archiverSpec(ctx context.Context, ss svcScope, row store.Pitr) (n
 	}, nil
 }
 
-// ensureArchiver runs a database's archiver on its server as row says,
-// and removes the one it left on another server (an environment that
-// moved). For the request that turns archiving on, whose row isn't stored
-// yet; everything after it uses keepArchiver.
 func (c *Core) ensureArchiver(ctx context.Context, ss svcScope, row store.Pitr) error {
 	defer c.holdArchiver(ss.svc.ID)()
 	return c.startArchiver(ctx, ss, row)
 }
 
-// keepArchiver runs a database's archiver as its stored row says now, and
-// returns that row; on is false, and nothing starts, when archiving is
-// off. Work that follows a release, a restore or a move calls this, never
-// ensureArchiver with a row it read earlier: archiving may have been
-// turned off since, and its archiver removed.
 func (c *Core) keepArchiver(ctx context.Context, ss svcScope) (row store.Pitr, on bool, err error) {
 	defer c.holdArchiver(ss.svc.ID)()
 	row, err = c.store.GetPITR(ctx, ss.svc.ID)
@@ -374,7 +320,6 @@ func (c *Core) keepArchiver(ctx context.Context, ss svcScope) (row store.Pitr, o
 	return row, true, c.startArchiver(ctx, ss, row)
 }
 
-// startArchiver is ensureArchiver with the database's archiver held.
 func (c *Core) startArchiver(ctx context.Context, ss svcScope, row store.Pitr) error {
 	rt, err := c.runtimeFor(ss.env.ServerID)
 	if err != nil {
@@ -402,8 +347,6 @@ func (c *Core) startArchiver(ctx context.Context, ss svcScope, row store.Pitr) e
 	return nil
 }
 
-// removeArchiverFrom removes a database's archiver from a server, logging
-// a failure: a stray archiver only waits for WAL that never comes.
 func (c *Core) removeArchiverFrom(ctx context.Context, ss svcScope, serverID int64) {
 	rt, err := c.runtimeFor(serverID)
 	if err == nil {
@@ -414,8 +357,6 @@ func (c *Core) removeArchiverFrom(ctx context.Context, ss svcScope, serverID int
 	}
 }
 
-// removeArchiver removes a database's archiver wherever it runs and
-// records it gone.
 func (c *Core) removeArchiver(ctx context.Context, ss svcScope) {
 	defer c.holdArchiver(ss.svc.ID)()
 	row, err := c.store.GetPITR(ctx, ss.svc.ID)
@@ -463,8 +404,7 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	if !exists {
 		cur = store.Pitr{ServiceID: ss.svc.ID, Days: pitrDefaultDays}
 	}
-	// A turn-off under way reads as off: its row says on until its
-	// restart is live.
+
 	leaving := c.isLeaving(ss.svc.ID)
 	cur.Enabled = cur.Enabled && !leaving
 	next := cur
@@ -479,8 +419,7 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	}
 	turnOn, turnOff := next.Enabled && !cur.Enabled, cur.Enabled && !next.Enabled
 	if !exists && !next.Enabled {
-		// Off for a database that never had it: nothing to record, restart
-		// or audit.
+
 		return c.serviceBackups(ctx, ss)
 	}
 	if turnOn {
@@ -492,25 +431,20 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 		} else if err != nil {
 			return apitypes.ServiceBackups{}, err
 		}
-		// A new generation: what was archived before isn't one history
-		// with what comes now.
+
 		next.Generation = newGeneration()
 	}
 	next.UpdatedBy, next.UpdatedAt = a.Name, now()
 	if turnOn {
-		// The archiver first, so the database finds it when it restarts.
+
 		if err := c.ensureArchiver(ctx, ss, next); err != nil {
 			return apitypes.ServiceBackups{}, err
 		}
-		// It runs there now. Not read back from the row: the first time
-		// there is none yet, and a row without its archiver's server
-		// leaves that archiver behind when it is turned off.
+
 		next.ServerID = &ss.env.ServerID
 	}
 	if err := c.store.UpsertPITR(ctx, store.UpsertPITRParams{
-		// Off is stored by pitrOffDone, once nothing archives any more:
-		// until then the row says on, so a restart that fails, or a daemon
-		// restart, finds the database archiving with its archiver.
+
 		ServiceID: ss.svc.ID, Enabled: next.Enabled || turnOff || leaving, Days: next.Days, Generation: next.Generation, ServerID: next.ServerID,
 		UpdatedBy: next.UpdatedBy, UpdatedAt: next.UpdatedAt,
 	}); err != nil {
@@ -524,16 +458,13 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 		summary = "turned off point-in-time restore; its window ages out"
 	}
 	if turnOn || turnOff {
-		// Off, the archiver outlives the old container, which archives its
-		// last segment as it shuts down: it goes when the restart is live
-		// or the old container stopped (pitrOffDone, pitrRestartFailed),
-		// or now when nothing restarts.
+
 		c.setPITROn(ss.svc.ID, next.Enabled)
 		c.setLeaving(ss.svc.ID, turnOff)
 		restarting, err := c.restartForPITR(ctx, a, ss, turnOff)
 		if err != nil {
 			if turnOff && c.takeLeaving(ss.svc.ID) {
-				c.setPITROn(ss.svc.ID, true) // nothing restarts: it archives on
+				c.setPITROn(ss.svc.ID, true)
 			}
 			return apitypes.ServiceBackups{}, err
 		}
@@ -545,18 +476,13 @@ func (c *Core) SetPITR(ctx context.Context, a Actor, ref ServiceRef, req apitype
 	return c.serviceBackups(ctx, ss)
 }
 
-// restartForPITR starts a restart release of a database, so its new
-// container starts with or without the archive settings (addArchiving);
-// off marks the release as the one that turns archiving off, for its
-// failure (pitrRestartFailed). restarting is false for a stopped or
-// sleeping one, which has no container to replace.
 func (c *Core) restartForPITR(ctx context.Context, a Actor, ss svcScope, off bool) (restarting bool, err error) {
 	active, err := c.restartable(ctx, ss)
 	if err != nil {
 		return false, err
 	}
 	if ss.svc.StoppedAt != nil || ss.env.AsleepAt != nil {
-		return false, nil // its next start makes the container anew
+		return false, nil
 	}
 	if _, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceRestart, from: &active, pitrOff: off}); err != nil {
 		return false, fmt.Errorf("restart %s with the new archive settings: %w", ss.svc.Name, err)
@@ -564,13 +490,6 @@ func (c *Core) restartForPITR(ctx context.Context, a Actor, ss svcScope, off boo
 	return true, nil
 }
 
-// pitrAfterActive keeps a database's archiver running where its release
-// went active, and takes the first base backup of a generation once the
-// database archives. Called when any release of it goes active; off is
-// set for the restart that turns archiving off, which finishes the
-// turn-off (only that one: what follows an earlier release going active
-// may get here after the turn-off was asked, with the old container
-// still archiving).
 func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off bool) {
 	if !c.pitrOn(ss.svc.ID) {
 		if off {
@@ -606,11 +525,6 @@ func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off bool) {
 	})
 }
 
-// pitrAfterMove starts point-in-time restore over in the backups' new
-// storage: the WAL wasn't copied (the move's cleanup deletes it with the
-// old folder), so every database's base backups stop restoring to a
-// time, and each that archives starts a new generation there with a
-// base backup.
 func (c *Core) pitrAfterMove(ctx context.Context) {
 	if err := c.store.DetachBaseBackupsWAL(ctx); err != nil {
 		c.log.Warn("detach base backups from their WAL", "err", err)
@@ -633,8 +547,6 @@ func (c *Core) pitrAfterMove(ctx context.Context) {
 	}
 }
 
-// loadPITR reads which databases archive, at start, and makes sure their
-// archivers run (and that those of databases turned off are gone).
 func (c *Core) loadPITR(ctx context.Context) error {
 	rows, err := c.store.ListPITR(ctx)
 	if err != nil {
@@ -669,8 +581,6 @@ func (c *Core) loadPITR(ctx context.Context) error {
 	return nil
 }
 
-// pitrArchived turns point-in-time restore off for a database that was
-// archived or is going away, and removes its archiver.
 func (c *Core) pitrArchived(ctx context.Context, ss svcScope) {
 	c.pitr.mu.Lock()
 	delete(c.pitr.ended, ss.svc.ID)
@@ -683,8 +593,6 @@ func (c *Core) pitrArchived(ctx context.Context, ss svcScope) {
 	c.recordPITROff(ctx, ss)
 }
 
-// archiverStatus asks a database's archiver how archiving does, through
-// the node link.
 func (c *Core) archiverStatus(ctx context.Context, ss svcScope) (walarchive.Status, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -714,8 +622,6 @@ func (c *Core) archiverStatus(ctx context.Context, ss svcScope) (walarchive.Stat
 	return st, nil
 }
 
-// pitrInfo is what the Backups page shows of point-in-time restore, for
-// Postgres template databases (nil for others).
 func (c *Core) pitrInfo(ctx context.Context, ss svcScope, set store.BackupSetting) (*apitypes.PITR, error) {
 	if t, ok := templateOf(ss.svc); !ok || t.database != apitypes.DatabasePostgres {
 		return nil, nil
@@ -724,8 +630,7 @@ func (c *Core) pitrInfo(ctx context.Context, ss svcScope, set store.BackupSettin
 	row, err := c.store.GetPITR(ctx, ss.svc.ID)
 	switch {
 	case err == nil:
-		// Being turned off reads as off, though the row says on until the
-		// restart is live (pitrOffDone).
+
 		out.Enabled, out.Days = row.Enabled && !c.isLeaving(ss.svc.ID), int(row.Days)
 	case !store.IsNotFound(err):
 		return nil, err
@@ -744,7 +649,7 @@ func (c *Core) pitrInfo(ctx context.Context, ss svcScope, set store.BackupSettin
 	if len(gens) > 0 {
 		out.From = gens[0].first.ConsistentAt
 	}
-	out.WALBytes = row.WalBytes // zero without a row
+	out.WALBytes = row.WalBytes
 	out.UsedBy, out.Deploys = []string{}, []apitypes.PITRDeploy{}
 	if out.From != nil {
 		if out.UsedBy, out.Deploys, err = c.dbUsers(ctx, ss, *out.From); err != nil {
@@ -760,13 +665,6 @@ func (c *Core) pitrInfo(ctx context.Context, ss svcScope, set store.BackupSettin
 	return out, nil
 }
 
-// archiverLive asks a database's archiver how archiving does, for the
-// page (archiver) and for where the generation being written ends (live,
-// for pitrRanges). Both are nil when the bucket has to say instead:
-// turned off (enabled false), where what was archived still restores
-// until it ages out, or stopped with its archiver gone (its server
-// restarted). An archiver that doesn't answer while the database runs is
-// a problem on the page and a zero status: no end to show.
 func (c *Core) archiverLive(ctx context.Context, ss svcScope, enabled bool) (live *walarchive.Status, archiver *apitypes.PITRArchiver) {
 	if !enabled {
 		return nil, nil
@@ -788,15 +686,11 @@ func (c *Core) archiverLive(ctx context.Context, ss svcScope, enabled bool) (liv
 // backups to restore from: one unbroken history (ADR 0093).
 type pitrGeneration struct {
 	name string
-	// first and last are its oldest and newest base backups, and bases
-	// how many it has.
+
 	first, last store.Backup
 	bases       int
 }
 
-// pitrGenerations groups a database's base backups (ListPITRBases, in
-// the order they became consistent) by generation, oldest first, leaving
-// out those a backup move copied without their WAL.
 func pitrGenerations(bases []store.Backup, repository string) []pitrGeneration {
 	var out []pitrGeneration
 	for _, b := range bases {
@@ -813,21 +707,8 @@ func pitrGenerations(bases []store.Backup, repository string) []pitrGeneration {
 	return out
 }
 
-// pitrRanges are the stretches of time a database restores to, oldest
-// first: one per generation, from its first base backup to where its
-// archive ends. Between two lies a time nothing was archived: it was off,
-// or its data was replaced by an in-place restore.
-//
-// A generation nothing writes to any more (not the row's, or the row is
-// off and its archiver gone) ends where it did when it was first read:
-// its end comes from the bucket once per daemon run, one listing, then
-// from pitr.ended. The one being written ends where its archiver says
-// (live; a zero status when it couldn't be asked), or with live nil where
-// the bucket says, as before. So a database whose archiving never stopped
-// costs no listing, and one with a gap costs one per ended generation,
-// once.
 func (c *Core) pitrRanges(ctx context.Context, ss svcScope, row store.Pitr, gens []pitrGeneration, live *walarchive.Status) []apitypes.PITRRange {
-	out := []apitypes.PITRRange{} // never nil: the API says a list
+	out := []apitypes.PITRRange{}
 	ended := map[string]time.Time{}
 	c.pitr.mu.Lock()
 	known := c.pitr.ended[ss.svc.ID]
@@ -850,7 +731,7 @@ func (c *Core) pitrRanges(ctx context.Context, ss svcScope, row store.Pitr, gens
 			out = append(out, apitypes.PITRRange{From: g.first.ConsistentAt.UTC(), Through: through.UTC()})
 		}
 	}
-	// Replaced, not added to: generations whose base backups aged out go.
+
 	c.pitr.mu.Lock()
 	if c.pitr.ended == nil {
 		c.pitr.ended = map[int64]map[string]time.Time{}
@@ -864,11 +745,6 @@ func (c *Core) pitrRanges(ctx context.Context, ss svcScope, row store.Pitr, gens
 	return out
 }
 
-// archivedThrough is where the archive of a generation's newest base
-// backup ends, read from the bucket: for a generation with no archiver
-// to ask (an ended one, point-in-time restore turned off, or stopped and
-// its server restarted since). One listing of the generation (pitrRanges
-// says when); nil when there is nothing or it can't be read.
 func (c *Core) archivedThrough(ctx context.Context, ss svcScope, base *store.Backup) *time.Time {
 	if base == nil {
 		return nil
@@ -891,12 +767,8 @@ func (c *Core) archivedThrough(ctx context.Context, ss svcScope, base *store.Bac
 	return &cov.Through
 }
 
-// maxPITRDeploys caps the deploy marks of a window.
 const maxPITRDeploys = 50
 
-// dbUsers are the live services of ss's environment whose variables
-// reference it (a shared variable reaches them all), and their releases
-// that went live since: two queries.
 func (c *Core) dbUsers(ctx context.Context, ss svcScope, since time.Time) ([]string, []apitypes.PITRDeploy, error) {
 	svcs, err := c.store.ListServices(ctx, ss.env.ID)
 	if err != nil {
@@ -935,7 +807,7 @@ func (c *Core) dbUsers(ctx context.Context, ss svcScope, since time.Time) ([]str
 			users[names[*v.ServiceID]] = true
 		}
 	}
-	out := slices.AppendSeq([]string{}, maps.Keys(users)) // never nil: the API says a list
+	out := slices.AppendSeq([]string{}, maps.Keys(users))
 	slices.Sort(out)
 	deploys := []apitypes.PITRDeploy{}
 	if len(out) == 0 {
@@ -953,12 +825,10 @@ func (c *Core) dbUsers(ctx context.Context, ss svcScope, since time.Time) ([]str
 	return out, deploys, nil
 }
 
-// pitrAlertKey names a database's archiving alert.
 func pitrAlertKey(ss svcScope) string {
 	return "pitr:" + alertServiceKey(ss.svc.ID, ss.project.Name, ss.env.Name, ss.svc.Name)
 }
 
-// pitrAlert is the alert of a database whose archiving is behind.
 func pitrAlert(ss svcScope, problem string) alertSignal {
 	svc := serviceKey(ss.project.Name, ss.env.Name, ss.svc.Name)
 	return alertSignal{
@@ -972,9 +842,6 @@ func pitrAlert(ss svcScope, problem string) alertSignal {
 	}
 }
 
-// onArchiverEvent follows a database archiver's health check (Docker's
-// health_status events): unhealthy opens the database's archiving alert
-// with what the archiver says, healthy resolves it. Nothing polls.
 func (c *Core) onArchiverEvent(ctx context.Context, serverID int64, ev node.ContainerEvent) {
 	if ev.Action != "health_status" {
 		return
@@ -988,7 +855,7 @@ func (c *Core) onArchiverEvent(ctx context.Context, serverID int64, ev node.Cont
 		return
 	}
 	if !c.pitrOn(id) && !c.isLeaving(id) {
-		return // while it is being turned off it still archives
+		return
 	}
 	switch ev.Health {
 	case node.HealthHealthy:

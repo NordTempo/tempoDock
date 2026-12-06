@@ -25,10 +25,6 @@ import (
 // WebAuthn on https:// or localhost. Every challenge is a ceremony
 // (ceremonies.go), answered once, by the user and session that asked.
 
-// relyingParty is Dock as the WebAuthn relying party for a browser at
-// origin: its host is the RP ID. Only Dock's public address (the exact
-// origin) and localhost are accepted, never an IP, so a passkey is never
-// bound to a host Dock doesn't own.
 func (c *Core) relyingParty(origin string) (*webauthn.WebAuthn, error) {
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.Path != "" || u.RawQuery != "" || u.User != nil {
@@ -48,8 +44,6 @@ func (c *Core) relyingParty(origin string) (*webauthn.WebAuthn, error) {
 	return nil, invalid("passkeys work on Dock's public address or on localhost; an operator can set the address in the console (`dock address set`)")
 }
 
-// webauthnFor is go-webauthn for RP ID rpID, accepting answers from origin
-// only.
 func (c *Core) webauthnFor(rpID, origin string) (*webauthn.WebAuthn, error) {
 	w, err := webauthn.New(&webauthn.Config{RPID: rpID, RPDisplayName: "Dock", RPOrigins: []string{origin}})
 	if err != nil {
@@ -58,11 +52,10 @@ func (c *Core) webauthnFor(rpID, origin string) (*webauthn.WebAuthn, error) {
 	return w, nil
 }
 
-// passkeyUser is a user with their passkeys, as go-webauthn sees them.
 type passkeyUser struct {
 	u     store.User
 	creds []webauthn.Credential
-	// factors are the user_factors rows of creds, in the same order.
+
 	factors []store.UserFactor
 }
 
@@ -71,11 +64,8 @@ func (p *passkeyUser) WebAuthnName() string                       { return p.u.E
 func (p *passkeyUser) WebAuthnDisplayName() string                { return cmp.Or(p.u.Name, p.u.Email) }
 func (p *passkeyUser) WebAuthnCredentials() []webauthn.Credential { return p.creds }
 
-// userHandle is the WebAuthn user handle of user id: the ID as 8 bytes,
-// no personal information.
 func userHandle(id int64) []byte { return binary.BigEndian.AppendUint64(nil, uint64(id)) }
 
-// passkeyUser loads u's passkeys.
 func (c *Core) passkeyUser(ctx context.Context, u store.User) (*passkeyUser, error) {
 	rows, err := c.store.ListUserFactors(ctx, u.ID)
 	if err != nil {
@@ -99,9 +89,6 @@ func (c *Core) passkeyUser(ctx context.Context, u store.User) (*passkeyUser, err
 	return p, nil
 }
 
-// beginPasskey starts an assertion (second factor or step-up) for u in
-// session sessionID, or a passwordless sign-in for whoever answers when u
-// is nil, which counts against clientIP's share (ceremonies.put).
 func (c *Core) beginPasskey(ctx context.Context, purpose, origin, clientIP string, u *store.User, sessionID int64) (apitypes.PasskeyChallenge, error) {
 	rp, err := c.relyingParty(origin)
 	if err != nil {
@@ -111,8 +98,7 @@ func (c *Core) beginPasskey(ctx context.Context, purpose, origin, clientIP strin
 	var opts *protocol.CredentialAssertion
 	var data *webauthn.SessionData
 	if u == nil {
-		// A passkey alone is both factors: something you have, unlocked by
-		// something you know or are.
+
 		opts, data, err = rp.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
 	} else {
 		var pu *passkeyUser
@@ -132,7 +118,6 @@ func (c *Core) beginPasskey(ctx context.Context, purpose, origin, clientIP strin
 	return c.challenge(cer, opts.Response)
 }
 
-// challenge stores cer and returns it with options for the browser.
 func (c *Core) challenge(cer *ceremony, options any) (apitypes.PasskeyChallenge, error) {
 	b, err := json.Marshal(options)
 	if err != nil {
@@ -147,8 +132,6 @@ func (c *Core) challenge(cer *ceremony, options any) (apitypes.PasskeyChallenge,
 
 var errPasskeyRejected = errf(apitypes.CodeUnauthorized, "the passkey was not accepted; try again or use another factor")
 
-// checkPasskey verifies an assertion answering ceremony purpose for u in
-// session sessionID, and stores the passkey's new sign count.
 func (c *Core) checkPasskey(ctx context.Context, purpose string, u store.User, sessionID int64, res *apitypes.PasskeyResponse) error {
 	cer, err := c.ceremonies.take(res.Ceremony, purpose, u.ID, sessionID)
 	if err != nil {
@@ -175,9 +158,6 @@ func (c *Core) checkPasskey(ctx context.Context, purpose string, u store.User, s
 	return c.usePasskey(ctx, pu, cred)
 }
 
-// usePasskey stores cred after a sign-in with it, unless its sign count
-// went backwards (a cloned authenticator: refused and audited) or another
-// sign-in stored a newer one since pu was read.
 func (c *Core) usePasskey(ctx context.Context, pu *passkeyUser, cred *webauthn.Credential) error {
 	if cred.Authenticator.CloneWarning {
 		c.log.Warn("passkey: sign count went backwards; refusing a possibly cloned authenticator", "user", pu.u.Email)
@@ -206,13 +186,12 @@ func (c *Core) usePasskey(ctx context.Context, pu *passkeyUser, cred *webauthn.C
 	if err != nil {
 		return err
 	}
-	if n == 0 { // another sign-in with this passkey stored its count first
+	if n == 0 {
 		return errPasskeyRejected
 	}
 	return nil
 }
 
-// describeWebAuthn is a go-webauthn error with its details, for the log.
 func describeWebAuthn(err error) string {
 	if pe, ok := errors.AsType[*protocol.Error](err); ok {
 		return fmt.Sprintf("%s: %s", pe.Details, pe.DevInfo)
@@ -280,8 +259,6 @@ func (c *Core) PasskeyLogin(ctx context.Context, res apitypes.PasskeyResponse, c
 	return LoginResult{}, errPasskeyRejected
 }
 
-// finishPasskeyLogin signs in pu with the passkey cred they answered with,
-// spending from their sign-in budget like a password.
 func (c *Core) finishPasskeyLogin(ctx context.Context, pu *passkeyUser, cred *webauthn.Credential, clientIP string) (LoginResult, error) {
 	u := pu.u
 	if !c.loginLimit.Allow(u.Email, clientIP, now()) {

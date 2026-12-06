@@ -35,33 +35,24 @@ import (
 // One worker obtains and renews them, one at a time.
 
 const (
-	// wildcardTimeout bounds one issuance: DNS propagation and the CA's
-	// validation take a minute or two.
 	wildcardTimeout = 10 * time.Minute
-	// wildcardRetryMin and wildcardRetryMax bound the backoff of failed
-	// attempts: 5 min, 10, 20 … 6 h. Let's Encrypt allows 5 failed
-	// validations per hostname an hour.
+
 	wildcardRetryMin = 5 * time.Minute
 	wildcardRetryMax = 6 * time.Hour
-	// wildcardAlertAfter is how many failures in a row raise the base's
-	// alert; one that waits for a change raises it at once.
+
 	wildcardAlertAfter = 3
-	// dnsEditPerm is the token permission DNS-01 needs.
+
 	dnsEditPerm = "Zone › DNS › Edit"
 )
 
-// wildState is the worker's state in memory.
 type wildState struct {
-	// kick wakes the worker.
 	kick chan struct{}
 
 	mu sync.Mutex
-	// certs are the issued certificates, by base domain, until they
-	// expire. Bounded by base domains.
+
 	certs map[string]wildCert
 }
 
-// wildCert is an issued certificate as servers get it.
 type wildCert struct {
 	node.Certificate
 	notAfter time.Time
@@ -71,9 +62,6 @@ func newWildState() wildState {
 	return wildState{kick: make(chan struct{}, 1), certs: map[string]wildCert{}}
 }
 
-// kickWildcards wakes the worker: a server's base domain, ingress or the
-// platform's Cloudflare zones changed, or an org's uploaded certificates. A kicked pass also retries what
-// waits for a change (a token without DNS permission).
 func (c *Core) kickWildcards() {
 	select {
 	case c.wild.kick <- struct{}{}:
@@ -81,9 +69,6 @@ func (c *Core) kickWildcards() {
 	}
 }
 
-// wantWildcard kicks the worker when srv, just connected, serves a base
-// domain that has no wildcard yet: a new server, or one whose ingress
-// changed.
 func (c *Core) wantWildcard(srv store.Server) {
 	base, ok := wildcardBase(c.installedIngress(srv))
 	if !ok {
@@ -97,8 +82,6 @@ func (c *Core) wantWildcard(srv store.Server) {
 	}
 }
 
-// loadWildcards reads the issued certificates into memory, before the
-// first routes go out.
 func (c *Core) loadWildcards(ctx context.Context) error {
 	rows, err := c.store.ListWildcardCertificates(ctx)
 	if err != nil {
@@ -110,7 +93,7 @@ func (c *Core) loadWildcards(ctx context.Context) error {
 		}
 		key, err := c.box.Open(r.Key, sealedWildcardKey.AAD(r.BaseDomain))
 		if err != nil {
-			// Its names go back to on demand; the worker issues a new one.
+
 			c.log.Error("open a wildcard certificate's key", "base_domain", r.BaseDomain, "err", err)
 			continue
 		}
@@ -119,14 +102,12 @@ func (c *Core) loadWildcards(ctx context.Context) error {
 	return nil
 }
 
-// setWildcard keeps base's certificate in memory.
 func (c *Core) setWildcard(base string, chain, key []byte, notAfter time.Time) {
 	c.wild.mu.Lock()
 	defer c.wild.mu.Unlock()
 	c.wild.certs[base] = wildCert{Certificate: node.Certificate{Names: acmedns.Names(base), ChainPEM: chain, KeyPEM: key}, notAfter: notAfter}
 }
 
-// dropWildcard forgets base's certificate, reporting whether there was one.
 func (c *Core) dropWildcard(base string) bool {
 	c.wild.mu.Lock()
 	defer c.wild.mu.Unlock()
@@ -135,9 +116,6 @@ func (c *Core) dropWildcard(base string) bool {
 	return ok
 }
 
-// serverCertificates are the certificates a server's routes carry: its
-// base domain's wildcard while valid, on a direct server with TLS. Without
-// any wildcard it is a map lookup and no query.
 func (c *Core) serverCertificates(ctx context.Context, serverID int64) ([]node.Certificate, error) {
 	c.wild.mu.Lock()
 	none := len(c.wild.certs) == 0
@@ -162,9 +140,6 @@ func (c *Core) serverCertificates(ctx context.Context, serverID int64) ([]node.C
 	return []node.Certificate{w.Certificate}, nil
 }
 
-// localWildcardCovers reports whether the control plane's own server
-// serves a wildcard covering host (its base domain, or one label under
-// it), so its ask endpoint refuses on-demand certificates there.
 func (c *Core) localWildcardCovers(ctx context.Context, host string) (bool, error) {
 	certs, err := c.serverCertificates(ctx, c.localID)
 	if err != nil || len(certs) == 0 {
@@ -175,17 +150,10 @@ func (c *Core) localWildcardCovers(ctx context.Context, host string) (bool, erro
 	return host == base || label != "" && rest == base, nil
 }
 
-// wildcardBase is the base domain a server with ing would serve a
-// wildcard for: a direct server's with TLS. A tunnel server's names are
-// served by Cloudflare's edge, with its certificate. Callers pass the
-// installed ingress (installedIngress): a direct server sent through its
-// tunnel keeps its wildcard for the names that still reach its IP.
 func wildcardBase(ing serverIngress) (string, bool) {
 	return ing.baseDomain, ing.baseDomain != "" && ing.mode == apitypes.IngressDirect && !ing.plainHTTP
 }
 
-// wildcardBases are the base domains that want a wildcard, with the
-// servers serving each.
 func (c *Core) wildcardBases(ctx context.Context) (map[string][]store.Server, error) {
 	servers, err := c.store.ListServers(ctx)
 	if err != nil {
@@ -212,10 +180,10 @@ func (c *Core) wildcardBases(ctx context.Context) (map[string][]store.Server, er
 // are issued. Without a wildcard to get or an upload there is none.
 func (c *Core) runWildcards() {
 	defer c.wg.Done()
-	kicked := true // the first pass retries what waited for a change
+	kicked := true
 	var timer *time.Timer
 	for {
-		// A panic in a pass ends that pass: the next comes after wildcardRetryMin.
+
 		next, err := caught(c.log, "a pass over the wildcard certificates", func() (time.Time, error) { return c.wildcardPass(c.ctx, kicked), nil })
 		if err != nil {
 			next = now().Add(wildcardRetryMin)
@@ -246,9 +214,6 @@ func (c *Core) runWildcards() {
 	}
 }
 
-// wildcardPass obtains or renews what is due, drops expired certificates
-// and rows of base domains no server uses, and returns when the next
-// thing is due (zero for nothing).
 func (c *Core) wildcardPass(ctx context.Context, kicked bool) time.Time {
 	bases, err := c.wildcardBases(ctx)
 	if err != nil {
@@ -272,8 +237,7 @@ func (c *Core) wildcardPass(ctx context.Context, kicked bool) time.Time {
 		_, used := bases[r.BaseDomain]
 		_, zoned := c.zoneFor(0, r.BaseDomain)
 		if !used || !zoned && r.NotAfter == nil {
-			// Nothing to keep: no server uses it, or it was never
-			// issued and can't be.
+
 			c.forgetWildcard(ctx, r.BaseDomain)
 			delete(byBase, r.BaseDomain)
 		}
@@ -292,12 +256,12 @@ func (c *Core) wildcardPass(ctx context.Context, kicked bool) time.Time {
 		r, ok := byBase[base]
 		if !ok {
 			if _, zoned := c.zoneFor(0, base); !zoned {
-				continue // on demand, as without a wildcard; nothing to try
+				continue
 			}
 			r = store.WildcardCertificate{BaseDomain: base}
 		}
 		if r.NotAfter != nil && !now().Before(*r.NotAfter) && c.dropWildcard(base) {
-			// Expired without a renewal: back to on demand.
+
 			c.applyServers(ctx, bases[base])
 		}
 		if wildcardDue(r, kicked, now()) {
@@ -308,15 +272,10 @@ func (c *Core) wildcardPass(ctx context.Context, kicked bool) time.Time {
 	return next
 }
 
-// renewAt is when a certificate is renewed: a third of its lifetime
-// before it ends.
 func renewAt(notBefore, notAfter time.Time) time.Time {
 	return notAfter.Add(-notAfter.Sub(notBefore) / 3)
 }
 
-// wildcardDue reports whether r's base domain should be tried now: a
-// retry that is due, one waiting for a change on a kicked pass, a base
-// never tried, or a certificate due for renewal.
 func wildcardDue(r store.WildcardCertificate, kicked bool, at time.Time) bool {
 	switch {
 	case r.RetryAt != nil:
@@ -330,9 +289,6 @@ func wildcardDue(r store.WildcardCertificate, kicked bool, at time.Time) bool {
 	}
 }
 
-// wildcardNext is when r is next due on a timer: its retry, or its
-// renewal, or (still serving after failed renewals) its expiry, whichever
-// comes first; zero for nothing.
 func wildcardNext(r store.WildcardCertificate, at time.Time) time.Time {
 	var next time.Time
 	if r.RetryAt != nil {
@@ -350,8 +306,6 @@ func wildcardNext(r store.WildcardCertificate, at time.Time) time.Time {
 	return next
 }
 
-// issueWildcard obtains base's certificate and records the outcome,
-// returning the row as it now is. Success hands it to servers at once.
 func (c *Core) issueWildcard(ctx context.Context, r store.WildcardCertificate, servers []store.Server) store.WildcardCertificate {
 	base := r.BaseDomain
 	zone, ok := c.zoneFor(0, base)
@@ -362,7 +316,7 @@ func (c *Core) issueWildcard(ctx context.Context, r store.WildcardCertificate, s
 	pause := c.cf.pauseUntil
 	c.cf.mu.Unlock()
 	if now().Before(pause) {
-		r.RetryAt = &pause // the Cloudflare worker's rate limit holds here too
+		r.RetryAt = &pause
 		return r
 	}
 	cc, err := c.conn(ctx, map[int64]*cfConn{}, zone.ConnectionID)
@@ -380,7 +334,7 @@ func (c *Core) issueWildcard(ctx context.Context, r store.WildcardCertificate, s
 	ictx, cancel := context.WithTimeout(ctx, wildcardTimeout)
 	defer cancel()
 	dns := &cfDNS{c: c, cc: cc, zone: zone}
-	// Records a crash left behind go first.
+
 	err = dns.CleanUp(ictx, acmedns.ChallengeName(base))
 	var cert acmedns.Certificate
 	if err == nil {
@@ -396,7 +350,7 @@ func (c *Core) issueWildcard(ctx context.Context, r store.WildcardCertificate, s
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			return r // shutting down: not the certificate's fault
+			return r
 		}
 		if _, isCF := cloudflare.AsError(err); isCF {
 			out, ferr := c.failed(ctx, cc, r.Attempts, err, dnsEditPerm)
@@ -433,9 +387,6 @@ func (c *Core) issueWildcard(ctx context.Context, r store.WildcardCertificate, s
 	return store.WildcardCertificate{BaseDomain: base, Chain: string(cert.ChainPEM), Key: sealed, NotBefore: &cert.NotBefore, NotAfter: &cert.NotAfter, UpdatedAt: at}
 }
 
-// wildcardFailed records a failed attempt: retried with backoff, or, when
-// waiting, on the next kicked pass (a token or zone change). It raises
-// the base's alert when waiting or after wildcardAlertAfter failures.
 func (c *Core) wildcardFailed(ctx context.Context, r store.WildcardCertificate, waiting bool, reason string) store.WildcardCertificate {
 	r.Attempts++
 	r.Error = reason
@@ -466,14 +417,10 @@ func (c *Core) wildcardFailed(ctx context.Context, r store.WildcardCertificate, 
 	return r
 }
 
-// wildcardBackoff is how long to wait after the attempts-th failure in a
-// row: 5 min, doubling, at most 6 h.
 func wildcardBackoff(attempts int64) time.Duration {
 	return min(wildcardRetryMin<<min(max(attempts-1, 0), 10), wildcardRetryMax)
 }
 
-// forgetWildcard deletes base's row and certificate, and resolves its
-// alert: no server uses the base, or it can't have a wildcard.
 func (c *Core) forgetWildcard(ctx context.Context, base string) {
 	if err := c.store.DeleteWildcardCertificate(ctx, base); err != nil {
 		c.log.Error("delete a wildcard certificate", "base_domain", base, "err", err)
@@ -483,14 +430,11 @@ func (c *Core) forgetWildcard(ctx context.Context, base string) {
 	c.signalAlert(ctx, alertSignal{Key: wildcardAlertKey(base), Resolve: true})
 }
 
-// applyServers re-applies the routes of servers, which carry their
-// base's certificate (or no longer do) and the uploads for their domains,
-// reporting whether every online one took them.
 func (c *Core) applyServers(ctx context.Context, servers []store.Server) bool {
 	ok := true
 	for _, s := range servers {
 		if s.ID != c.localID && !c.online(s.ID) {
-			continue // it gets them when it connects
+			continue
 		}
 		if err := c.applyRoutes(ctx, s.ID); err != nil {
 			c.log.Error("apply routes with their certificates", "server", s.Name, "err", err)
@@ -500,11 +444,8 @@ func (c *Core) applyServers(ctx context.Context, servers []store.Server) bool {
 	return ok
 }
 
-// wildcardAlertKey names a base domain's certificate alert.
 func wildcardAlertKey(base string) string { return "wildcard:" + base }
 
-// acmeAccount is the account key for the configured CA, made the first
-// time.
 func (c *Core) acmeAccount(ctx context.Context) (crypto.Signer, error) {
 	dir := cmp.Or(c.cfg.Caddy.ACMEDirectory, acmedns.LetsEncrypt)
 	sealed, err := c.store.GetACMEAccount(ctx, dir)
@@ -517,7 +458,7 @@ func (c *Core) acmeAccount(ctx context.Context) (crypto.Signer, error) {
 			return nil, err
 		}
 		if err = c.store.CreateACMEAccount(ctx, store.CreateACMEAccountParams{Directory: dir, Key: sealed, CreatedAt: now()}); err == nil {
-			sealed, err = c.store.GetACMEAccount(ctx, dir) // another process's, if it was first
+			sealed, err = c.store.GetACMEAccount(ctx, dir)
 		}
 	}
 	if err != nil {
@@ -530,8 +471,6 @@ func (c *Core) acmeAccount(ctx context.Context) (crypto.Signer, error) {
 	return acmedns.ParseKey(keyPEM)
 }
 
-// cfDNS answers DNS-01 challenges in a Cloudflare zone, with TXT records
-// marked as Dock's. It only ever deletes its own.
 type cfDNS struct {
 	c    *Core
 	cc   *cfConn
@@ -562,8 +501,6 @@ func (d *cfDNS) CleanUp(ctx context.Context, name string) error {
 	return nil
 }
 
-// Wildcards describes each base domain's certificate for the Address
-// page: issued, being issued, failing, or why there is none.
 func (c *Core) wildcards(ctx context.Context) ([]apitypes.Wildcard, error) {
 	bases, err := c.wildcardBases(ctx)
 	if err != nil {

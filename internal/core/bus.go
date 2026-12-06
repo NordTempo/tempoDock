@@ -10,49 +10,38 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// busEvent is an event plus the IDs used for permission filtering. An
-// event in no org (orgID 0) is the platform's, for operators.
 type busEvent struct {
 	orgID     int64
 	projectID int64
 	envID     int64
 	serviceID int64
-	// serverStats marks platform-wide events (server statistics, alerts),
-	// for operators only. noServers marks the twin of an event that names
-	// servers, with the names left out, for everyone else (publishMove).
+
 	serverStats bool
 	noServers   bool
 	ev          apitypes.Event
-	// alert, when set, raises or resolves an alert along with the event
-	// (alerts.go). Subscribers other than the alert engine never see it.
+
 	alert *alertSignal
-	// secrets marks a log line with secret values in it, published twice
-	// (publishBuildLog): as written for subscribers that may reveal them,
-	// masked for the rest.
+
 	secrets secretsView
 	// adminsOnly limits the event to those who approve there (admins
 	// before ADR 0080) and, when set, the token with ID requester (access
 	// requests).
 	adminsOnly bool
 	requester  int64
-	// envKind is envID's kind (envKind), where the publisher knows it:
-	// what a person's grants for some kinds see of it (streams.go).
+
 	envKind uint8
-	// asker, when set, sends an adminsOnly event to that person instead of
-	// the approvers: a request their agent asked them first.
+
 	asker int64
 }
 
-// secretsView says which subscribers get an event (busEvent.secrets).
 type secretsView uint8
 
 const (
-	secretsNone     secretsView = iota // no secrets: everyone
-	secretsRevealed                    // as written: subscribers that reveal secrets
-	secretsMasked                      // masked: the other subscribers
+	secretsNone secretsView = iota
+	secretsRevealed
+	secretsMasked
 )
 
-// seenBy reports whether the event's audience includes a, beyond canSee.
 func (e busEvent) seenBy(a Actor) bool {
 	switch {
 	case !e.adminsOnly, e.requester != 0 && a.TokenID == e.requester:
@@ -73,10 +62,9 @@ type liveEvent struct {
 	apitypes.Event
 	projectID int64
 	serviceID int64
-	// signal is the event's alertSignal, for the alert engine.
+
 	signal *alertSignal
-	// barrier, on an event only the alert engine gets, is closed once the
-	// engine reached it (alertsHandled).
+
 	barrier chan struct{}
 	once    sync.Once
 	json    []byte
@@ -94,13 +82,10 @@ func (e LiveEvent) JSON() ([]byte, error) {
 	return e.json, e.err
 }
 
-// bus is an in-process pub/sub for live events. Publishing never blocks: a
-// subscriber whose buffer is full misses the event and is marked lagged.
 type bus struct {
 	mu   sync.RWMutex
 	subs map[*subscription]struct{}
-	// names has at most one entry per project renamed during this process.
-	// No historical aliases: long-running work only needs its current name.
+
 	names map[int64]string
 	// statusGen counts events that may change what a status page says
 	// (uptime, alert and sleep events) and the pages' own changes
@@ -111,8 +96,7 @@ type bus struct {
 type subscription struct {
 	ch    chan LiveEvent
 	match func(busEvent) bool
-	// reveal says whether the subscriber may see an event's secret values
-	// (busEvent.secrets), in its environment.
+
 	reveal func(busEvent) bool
 	lagged atomic.Bool
 	bus    *bus
@@ -127,14 +111,10 @@ func (b *bus) subscribe(match func(busEvent) bool) *subscription {
 	return b.subscribeAs(nil, match)
 }
 
-// reveals reports whether the subscriber sees e's secret values; one
-// without a reveal rule doesn't.
 func (s *subscription) reveals(e busEvent) bool {
 	return s.reveal != nil && s.reveal(e)
 }
 
-// subscribeAs is subscribe for a subscriber that may reveal secret values
-// or not: it gets log lines as written or masked (busEvent.secrets).
 func (b *bus) subscribeAs(reveal func(busEvent) bool, match func(busEvent) bool) *subscription {
 	s := &subscription{ch: make(chan LiveEvent, subscriptionBuffer), match: match, reveal: reveal, bus: b}
 	b.mu.Lock()
@@ -168,12 +148,8 @@ func (b *bus) publish(e busEvent) {
 	}
 }
 
-// takeLagged reports (and clears) whether events were dropped.
 func (s *subscription) takeLagged() bool { return s.lagged.Swap(false) }
 
-// drain returns first and the events already queued behind it, so a client
-// gets them in one write. Where events were dropped, a lagged event goes
-// first.
 func (s *subscription) drain(first LiveEvent) []LiveEvent {
 	batch := make([]LiveEvent, 0, 1+len(s.ch))
 	add := func(ev LiveEvent) {
@@ -202,14 +178,12 @@ func (s *subscription) close() {
 	})
 }
 
-// renameProject remembers only the latest name for work already in flight.
 func (b *bus) renameProject(id int64, name string) {
 	b.mu.Lock()
 	b.names[id] = name
 	b.mu.Unlock()
 }
 
-// projectName canonicalizes an in-flight operation's label without a DB read.
 func (b *bus) projectName(id int64, fallback string) string {
 	b.mu.RLock()
 	name := b.names[id]
@@ -220,8 +194,6 @@ func (b *bus) projectName(id int64, fallback string) string {
 	return fallback
 }
 
-// currentProjectEvent copies only payloads whose captured name is out of date;
-// callers may still be using the original payload values.
 func currentProjectEvent(ev apitypes.Event, name string) apitypes.Event {
 	if name == "" || name == ev.Project {
 		return ev

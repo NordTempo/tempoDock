@@ -20,37 +20,31 @@ import (
 // verdict, so a reader sees what was ruled out. No rule matching is an
 // answer too. diagnose is pure: capture.go gathers its input.
 
-// diagInput is what the rules read: one failed release, or a running one
-// that crash loops or turned unhealthy, and what was captured then.
 type diagInput struct {
 	kind                 apitypes.DiagnosisKind
 	service, environment string
 	step                 apitypes.ReleaseStatus
 	code                 apitypes.ErrorCode
 	err                  string
-	// offline: the server's link dropped during the deploy.
+
 	offline bool
-	// pulled: the image was pulled, not built (an image or promote
-	// release, or one whose image had to come back).
+
 	pulled bool
 	cfg    releaseConfig
-	// last is the last good release's config, nil when none served.
+
 	last   *releaseConfig
 	health node.HealthFailure
 	exit   *apitypes.DiagnosisExit
 	pre    *apitypes.DiagnosisPreDeploy
-	// stalled is a step that ran out of its deadline (deploy_phases.go).
+
 	stalled *stalledPhase
-	// container and build are the last lines of the container's output
-	// and of the build or pull, as captured.
+
 	container []string
 	build     []string
-	// listen caches listening.
+
 	listen *listenAt
 }
 
-// diagVerdict is one rule's outcome. A rule that doesn't apply to the
-// failure (skip) is left out of the checked list.
 type diagVerdict struct {
 	skip    bool
 	matched bool
@@ -58,27 +52,23 @@ type diagVerdict struct {
 	summary string
 	detail  string
 	fix     *apitypes.DiagnosisFix
-	// lines are the indexes of the container lines it matched.
+
 	lines []int
 }
 
-// diagRule is one rule: its ID and its check.
 type diagRule struct {
 	id    string
 	check func(*diagInput) diagVerdict
 }
 
-// diagResult is the rules' answer.
 type diagResult struct {
 	cause   apitypes.DiagnosisCause
 	also    []string
 	checked []apitypes.DiagnosisCheck
-	// matched are the container lines the cause matched.
+
 	matched []int
 }
 
-// diagRun is the rules' kind for a failed one-off command or job run
-// (runCause): not a stored diagnosis, only its cause is kept.
 const diagRun apitypes.DiagnosisKind = "run"
 
 // runCause is the likely cause of a run of cmd in a release with cfg
@@ -95,7 +85,6 @@ func runCause(cmd string, cfg releaseConfig, code int, output string) string {
 	return ""
 }
 
-// diagRules in order: the first that matches is the cause.
 var diagRules = []diagRule{
 	{"server_offline", ruleServerOffline},
 	{"phase_timeout", rulePhaseTimeout},
@@ -115,7 +104,6 @@ var diagRules = []diagRule{
 	{"exited", ruleExited},
 }
 
-// diagnose runs the rules over in.
 func diagnose(in *diagInput) diagResult {
 	var out diagResult
 	found := false
@@ -136,7 +124,7 @@ func diagnose(in *diagInput) diagResult {
 		out.cause = apitypes.DiagnosisCause{Rule: r.id, Summary: v.summary, Detail: v.detail, Fix: v.fix}
 		out.matched = v.lines
 		if r.id == "server_offline" {
-			break // nothing else was read
+			break
 		}
 	}
 	if !found {
@@ -145,28 +133,20 @@ func diagnose(in *diagInput) diagResult {
 	return out
 }
 
-// flags is the CLI's service and environment flags for a fix.
 func (in *diagInput) flags() string { return fmt.Sprintf("-s %s -e %s", in.service, in.environment) }
 
-// inHealthCheck: the release failed in its deploy's health check, where
-// the container ran and the check's answer is known.
 func (in *diagInput) inHealthCheck() bool {
 	return in.step == apitypes.ReleaseHealthChecking && in.code == apitypes.CodeHealthCheckFailed
 }
 
-// running: a live release that crash loops or turned unhealthy.
 func (in *diagInput) running() bool {
 	return in.kind == apitypes.DiagnosisCrashLoop || in.kind == apitypes.DiagnosisUnhealthy
 }
 
-// checksHealth: a health check's answer is known, the deploy's or the
-// ongoing one's.
 func (in *diagInput) checksHealth() bool {
 	return in.inHealthCheck() || in.kind == apitypes.DiagnosisUnhealthy
 }
 
-// exitCode is the code the container last exited with, from the health
-// check's answer or a running service's status; -1 when it didn't exit.
 func (in *diagInput) exitCode() int {
 	switch {
 	case in.health.Kind == node.HealthFailExited || in.health.Kind == node.HealthFailKilled:
@@ -177,8 +157,6 @@ func (in *diagInput) exitCode() int {
 	return -1
 }
 
-// started: a container was started (or tried to), so its exit and
-// output may tell.
 func (in *diagInput) started() bool {
 	return in.step == apitypes.ReleaseStarting || in.inHealthCheck() || in.running() || in.kind == diagRun
 }
@@ -194,10 +172,6 @@ func ruleServerOffline(in *diagInput) diagVerdict {
 		summary: fmt.Sprintf("The server went offline during %s; the previous release kept serving", strings.ReplaceAll(string(in.step), "_", " "))}
 }
 
-// rulePushFailed: the image built, but storing it in the platform
-// registry failed (the builder's "push <ref>: ..." error). The build's
-// log ends at "Pushing", so without this the cause read "The build
-// failed" while every build step had passed.
 func rulePushFailed(in *diagInput) diagVerdict {
 	if in.step != apitypes.ReleaseBuilding || in.pulled {
 		return diagVerdict{skip: true}
@@ -221,10 +195,6 @@ func rulePushFailed(in *diagInput) diagVerdict {
 	return v
 }
 
-// pushFailed reports whether a build's error is its push to the
-// registry failing, or the builder's pull of what BuildKit pushed:
-// deploy.go's "build failed: " around the builder's "push <ref>: ..."
-// or "pull <ref>: ..." (internal/node/build).
 func pushFailed(err string) bool {
 	_, rest, ok := strings.Cut(err, "build failed: push ")
 	if !ok {
@@ -251,8 +221,6 @@ func ruleBuildFailed(in *diagInput) diagVerdict {
 	return v
 }
 
-// firstBuildError is the build output's first error line: BuildKit's
-// "ERROR:" or "error:".
 func firstBuildError(lines []string) (string, bool) {
 	for _, l := range lines {
 		t := strings.TrimSpace(l)
@@ -263,8 +231,6 @@ func firstBuildError(lines []string) (string, bool) {
 	return "", false
 }
 
-// rulePhaseTimeout: a step of the deploy ran out of its deadline, which
-// says more than any of its output (a stalled step usually has none).
 func rulePhaseTimeout(in *diagInput) diagVerdict {
 	s := in.stalled
 	if s == nil {
@@ -346,10 +312,6 @@ func ruleOOMKilled(in *diagInput) diagVerdict {
 	return diagVerdict{why: "no OOM kill"}
 }
 
-// processLimitWords are what programs print when the kernel refuses them
-// a new process or thread (EAGAIN from fork, clone or pthread_create):
-// shells, the JVM, Go's runtime, Python, Ruby and libuv. Seen on real
-// servers with containers at their pids limit.
 var processLimitWords = []string{
 	"fork: Resource temporarily unavailable",
 	"fork: retry: Resource temporarily unavailable",
@@ -364,12 +326,6 @@ var processLimitWords = []string{
 	"uv_thread_create",
 }
 
-// ruleProcessLimit matches a container whose output says it couldn't
-// start a process or thread: it is at the server's limit of processes per
-// container ([defaults] pids_limit, 4096 unless set), which the exit code
-// alone never says. Its platform fact is the failed exit: an app that
-// logs a refused thread and carries on is not diagnosed by that line.
-// After oom_killed: a container out of memory fails to fork too.
 func ruleProcessLimit(in *diagInput) diagVerdict {
 	if !in.started() {
 		return diagVerdict{skip: true}
@@ -377,8 +333,7 @@ func ruleProcessLimit(in *diagInput) diagVerdict {
 	if in.exitCode() <= 0 {
 		return diagVerdict{why: "it didn't exit with an error"}
 	}
-	// Every phrase holds "ork", "hread" or "newosproc": three searches
-	// rule a line out, not eleven.
+
 	idx := matchLines(in.container, func(l string) bool {
 		return (strings.Contains(l, "ork") || strings.Contains(l, "hread") || strings.Contains(l, "newosproc")) && anyOf(l, processLimitWords)
 	})
@@ -390,17 +345,10 @@ func ruleProcessLimit(in *diagInput) diagVerdict {
 		detail:  lineAt(in.container, idx) + ". If it needs more, raise `[defaults] pids_limit` in the server's config, restart the daemon there, then `dock restart " + in.flags() + "`"}
 }
 
-// notFoundLine matches a shell's or the container runtime's word that a
-// command isn't there.
 var notFoundLine = regexp.MustCompile(`executable file not found|: not found$|: command not found|no such file or directory`)
 
-// missingProgram reads the program's name out of a "not found" line:
-// `sh: httpd: not found`, `/bin/sh: 1: httpd: not found`,
-// `bash: line 1: httpd: command not found`, or the runtime's
-// `exec: "httpd": executable file not found in $PATH`.
 var missingProgram = regexp.MustCompile(`([^\s:"]+): (?:command )?not found$|exec: "([^"]+)": executable file not found`)
 
-// missingProgramIn is the program a "not found" line names, or "".
 func missingProgramIn(line string) string {
 	m := missingProgram.FindStringSubmatch(strings.TrimSpace(line))
 	if m == nil {
@@ -409,10 +357,6 @@ func missingProgramIn(line string) string {
 	return m[1] + m[2]
 }
 
-// ruleMissingBinary matches a container that exited 127 or never started
-// because its program isn't in the image. It names the program the output
-// says is missing, which with a shell start command (`sh -c "httpd"`) is
-// not the command's first word.
 func ruleMissingBinary(in *diagInput) diagVerdict {
 	if !in.started() {
 		return diagVerdict{skip: true}
@@ -463,13 +407,10 @@ func ruleWrongArch(in *diagInput) diagVerdict {
 }
 
 var (
-	// varCue: a line saying something is missing.
 	varCue = regexp.MustCompile(`(?i)\b(not set|missing|required|undefined|must be set|is not defined|keyerror)\b`)
-	// varCueWords prefilter varCue's lines without a regexp.
+
 	varCueWords = []string{"set", "issing", "equired", "ndefined", "efined", "eyError"}
-	// varName: an environment variable's name: capitals with an
-	// underscore (DATABASE_URL), the shape names in logs take; a bare
-	// capitalized word (ERROR) isn't one.
+
 	varName = regexp.MustCompile(`\b[A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9]\b`)
 )
 
@@ -507,18 +448,10 @@ func ruleMissingVariable(in *diagInput) diagVerdict {
 	return diagVerdict{why: "no unset variable named in the output"}
 }
 
-// listenLine reads the address an app says it listens on: "listening on
-// port 3000", "Server listening at http://0.0.0.0:3000", "Uvicorn
-// running on http://127.0.0.1:8000", "started server on 0.0.0.0:3000".
 var listenLine = regexp.MustCompile(`(?i)\b(?:listen|listening|running|started|serving|bound|server)\b.{0,60}?(?:(?:https?://)?(\[[0-9a-f:]*\]|[0-9a-z][0-9a-z.\-]*)?:(\d{2,5})\b|\bport\s*:?\s*(\d{2,5})\b)`)
 
-// listenWords prefilter listenLine's lines without a regexp: its
-// keywords without their first letter, which may be a capital.
 var listenWords = []string{"isten", "unning", "tarted", "erving", "ound", "erver"}
 
-// listening is the last address the app said it listens on: its host
-// (empty when not said) and port, and the line's index (-1: none). It is
-// read once per diagnosis.
 func (in *diagInput) listening() (host string, port int, at int) {
 	if in.listen == nil {
 		h, p, i := lastListen(in.container)
@@ -527,13 +460,11 @@ func (in *diagInput) listening() (host string, port int, at int) {
 	return in.listen.host, in.listen.port, in.listen.at
 }
 
-// listenAt is a listening result.
 type listenAt struct {
 	host     string
 	port, at int
 }
 
-// lastListen finds the last line saying where the app listens.
 func lastListen(lines []string) (host string, port int, at int) {
 	for i := len(lines) - 1; i >= 0; i-- {
 		if !anyOf(lines[i], listenWords) {
@@ -556,12 +487,9 @@ func lastListen(lines []string) (host string, port int, at int) {
 	return "", 0, -1
 }
 
-// port is the container port the deploy's health check probed: the
-// published port, or a template database's on its network; 0 when it
-// only had to keep running.
 func (in *diagInput) port() int {
 	if in.kind == apitypes.DiagnosisUnhealthy && in.cfg.HealthPort == 0 {
-		return in.cfg.Port // probed inside the container, published or not
+		return in.cfg.Port
 	}
 	if in.cfg.Published {
 		return in.cfg.Port
@@ -569,13 +497,10 @@ func (in *diagInput) port() int {
 	return in.cfg.HealthPort
 }
 
-// unreachable: the health check found nothing answering on the port.
 func (in *diagInput) unreachable() bool {
 	return in.health.Kind == node.HealthFailNotListening || in.health.Kind == node.HealthFailNoAnswer
 }
 
-// reachedWhy says why the port rules are ruled out when the check didn't
-// find the port unreachable: it answered, or the app ended first.
 func (in *diagInput) reachedWhy() string {
 	switch in.health.Kind {
 	case node.HealthFailExited:
@@ -639,8 +564,7 @@ func ruleHealthPath(in *diagInput) diagVerdict {
 		return diagVerdict{matched: true, why: "it answered 404", fix: fix,
 			summary: fmt.Sprintf("GET %s answered 404: the app has no such path", path)}
 	case s >= 500:
-		// The path exists and the app failed on it: its output and what
-		// changed say why, not the setting.
+
 		v := diagVerdict{matched: true, why: fmt.Sprintf("it answered %d", s),
 			summary: fmt.Sprintf("GET %s answered %d: the app failed to serve it", path, s)}
 		if line, ok := firstErrorLine(diagLines(in.container)); ok {
@@ -698,7 +622,6 @@ func ruleExited(in *diagInput) diagVerdict {
 	return v
 }
 
-// anyOf reports whether s contains one of words.
 func anyOf(s string, words []string) bool {
 	for _, w := range words {
 		if strings.Contains(s, w) {
@@ -708,7 +631,6 @@ func anyOf(s string, words []string) bool {
 	return false
 }
 
-// matchLines are the indexes of the lines ok matches.
 func matchLines(lines []string, ok func(string) bool) []int {
 	var out []int
 	for i, l := range lines {
@@ -719,7 +641,6 @@ func matchLines(lines []string, ok func(string) bool) []int {
 	return out
 }
 
-// lineAt is the first indexed line, or "".
 func lineAt(lines []string, idx []int) string {
 	if len(idx) == 0 {
 		return ""
@@ -727,8 +648,6 @@ func lineAt(lines []string, idx []int) string {
 	return lines[idx[0]]
 }
 
-// firstErrorLine is the first line that reads as an error
-// (errparse.LineLevel, as the Errors tab judges lines).
 func firstErrorLine(lines []apitypes.DiagnosisLine) (string, bool) {
 	for _, l := range lines {
 		if errparse.LineLevel(l.Text) == errparse.LevelError {
@@ -738,8 +657,6 @@ func firstErrorLine(lines []apitypes.DiagnosisLine) (string, bool) {
 	return "", false
 }
 
-// lastErrorIndex is the index of the last line that reads as an error,
-// or -1: what an app that exited said last about why.
 func lastErrorIndex(lines []string) int {
 	for i := len(lines) - 1; i >= 0; i-- {
 		if errparse.LineLevel(lines[i]) == errparse.LevelError {
@@ -749,7 +666,6 @@ func lastErrorIndex(lines []string) int {
 	return -1
 }
 
-// diagLines wraps texts as lines.
 func diagLines(texts []string) []apitypes.DiagnosisLine {
 	out := make([]apitypes.DiagnosisLine, len(texts))
 	for i, t := range texts {
@@ -758,7 +674,6 @@ func diagLines(texts []string) []apitypes.DiagnosisLine {
 	return out
 }
 
-// diagTexts is the text of lines.
 func diagTexts(lines []apitypes.DiagnosisLine) []string {
 	out := make([]string, len(lines))
 	for i, l := range lines {
@@ -767,7 +682,6 @@ func diagTexts(lines []apitypes.DiagnosisLine) []string {
 	return out
 }
 
-// firstWord is a command's program.
 func firstWord(cmd string) string {
 	if f := strings.Fields(cmd); len(f) > 0 {
 		return f[0]
@@ -775,7 +689,6 @@ func firstWord(cmd string) string {
 	return cmd
 }
 
-// humanMS says a duration in milliseconds the way people read it.
 func humanMS(ms int64) string {
 	switch {
 	case ms < 1000:

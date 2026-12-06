@@ -65,7 +65,6 @@ func (c *Core) SiteReplays(ctx context.Context, a Actor, project, name string, q
 	return out, nil
 }
 
-// toReplay converts the store's replay.
 func toReplay(r analytics.Replay, labels map[int64]string) apitypes.Replay {
 	out := apitypes.Replay{ID: r.ID, Start: time.UnixMilli(r.Start).UTC(), End: time.UnixMilli(r.End).UTC(), Segments: r.Segments,
 		EntryPath: r.EntryPath, ExitPath: r.ExitPath, Country: r.Country, Browser: r.Browser, OS: r.OS, Device: r.Device,
@@ -76,7 +75,6 @@ func toReplay(r analytics.Replay, labels map[int64]string) apitypes.Replay {
 	return out
 }
 
-// kindNames name event kinds on a timeline.
 var kindNames = map[analytics.Kind]string{analytics.KindPageview: "pageview", analytics.KindEvent: "event", analytics.KindError: "error"}
 
 // SiteReplay returns one replay, found by any of its page loads: its
@@ -86,7 +84,6 @@ func (c *Core) SiteReplay(ctx context.Context, a Actor, project, name, id string
 	return d, err
 }
 
-// replay loads a site and one of its replays.
 func (c *Core) replay(ctx context.Context, a Actor, project, name, id string) (siteScope, apitypes.ReplayDetail, error) {
 	s, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "watching a site's replays")
 	if err != nil {

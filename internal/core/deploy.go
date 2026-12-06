@@ -19,16 +19,10 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// cleanupTimeout bounds cleanup after a failed or interrupted deploy, which
-// runs even when the deploy's own context is cancelled.
 const cleanupTimeout = time.Minute
 
-// healthGrace is how long a container without a port must stay up. A var
-// only so the real-Docker tests can shorten it (dockerHarness).
 var healthGrace = 5 * time.Second
 
-// deployment runs one release through the state machine:
-// queued → building → starting → health_checking → active | failed.
 type deployment struct {
 	c    *Core
 	ss   svcScope
@@ -37,25 +31,23 @@ type deployment struct {
 	cfg  releaseConfig
 	log  *logWriter
 	spec releaseSpec
-	// server is the environment's server, where the release runs.
+
 	server store.Server
 
-	old        *store.Release // active release when the deploy started
+	old        *store.Release
 	stateful   bool
-	oldRemoved bool // stateful recreate stopped (or tried to stop) the old container
-	oldStopped bool // it did stop: nothing of the old release runs any more
+	oldRemoved bool
+	oldStopped bool
 	// cancel is this deploy's registration with CancelRelease (ADR 0086).
 	cancel *deployRun
-	// orphans are containers already labelled for this release when it
-	// started (orphanCheck): never its own, so fail leaves them alone.
+
 	orphans []string
 	// pre is how the pre-deploy command ran, for a diagnosis (ADR 0071);
 	// nil when none ran.
 	pre *apitypes.DiagnosisPreDeploy
-	// stalled is the step that ran out of its deadline, for the
-	// diagnosis; nil when none did (deploy_phases.go).
+
 	stalled *stalledPhase
-	// unhold ends a stateful deploy's holdStart; nil without one.
+
 	unhold func()
 }
 
@@ -85,8 +77,7 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		defer func() { _ = os.Remove(spec.upload) }()
 	}
 	d := &deployment{c: c, ss: ss, rel: rel, rt: c.runtime(ss.env.ServerID), spec: spec, cancel: run}
-	// The start hold goes even if what follows panics (goCaught recovers
-	// it): held, it would refuse every later deploy, stop and move.
+
 	defer func() {
 		if d.unhold != nil {
 			d.unhold()
@@ -100,16 +91,14 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		d.log.Close()
 	}
 	if err != nil {
-		d.fail(ctx, err) // starts a stateful service's old release again
+		d.fail(ctx, err)
 	} else {
 		c.afterActive(ctx, d.ss)
 		c.pitrAfterActive(ctx, d.ss, d.spec.pitrOff)
-		c.kickBackups() // it may be newly stateful
+		c.kickBackups()
 	}
 	if c.ctx.Err() == nil {
-		// What recovery left to this deploy (startInterruptedService),
-		// under the start hold: one that failed early never took it, and
-		// waits for it only when something was left.
+
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 		if d.unhold == nil && c.leftToDeploy(fctx, d.ss) {
 			d.unhold, _ = c.holdStart(fctx, d.ss.svc.ID)
@@ -120,7 +109,7 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 		cancel()
 	}
 	if d.unhold != nil {
-		d.unhold() // before anyone hears the outcome
+		d.unhold()
 		d.unhold = nil
 	}
 	if spec.done != nil {
@@ -140,7 +129,7 @@ func (d *deployment) run(ctx context.Context) error {
 	c := d.c
 	var err error
 	if p := d.spec.promote; p != nil && p.prev != nil {
-		// Promoted services deploy one at a time; one failing stops the rest.
+
 		select {
 		case <-p.prev.done:
 		case <-ctx.Done():
@@ -148,7 +137,7 @@ func (d *deployment) run(ctx context.Context) error {
 		}
 		if !p.prev.ok {
 			if stop := p.prev.stopper(); stop.canceled {
-				// A canceled promotion step cancels the ones after it.
+
 				return &canceledError{msg: fmt.Sprintf("not promoted: %s was canceled first", stop.service)}
 			}
 			return step(apitypes.CodeDeployFailed, "not promoted: %s failed first", p.prev.stopper().service)
@@ -157,8 +146,7 @@ func (d *deployment) run(ctx context.Context) error {
 	if err := d.waitForMove(ctx); err != nil {
 		return err
 	}
-	// Deploying is a request to run it: an asleep environment wakes
-	// first, its other services too (sleep.go).
+
 	if d.ss.env.AsleepAt != nil || c.isAsleep(d.ss.env.ID) {
 		d.event(ctx, "Waking environment "+d.ss.env.Name+" first")
 		c.wakeFor(ctx, d.ss.envScope, "deploy")
@@ -180,7 +168,6 @@ func (d *deployment) run(ctx context.Context) error {
 		return err
 	}
 
-	// building: build from source or make sure the image is on the server.
 	d.setStatus(ctx, apitypes.ReleaseBuilding)
 	imageID, err := d.image(ctx)
 	if err != nil {
@@ -209,9 +196,7 @@ func (d *deployment) run(ctx context.Context) error {
 	}
 	d.stateful = len(d.cfg.Mounts) > 0
 	if d.stateful {
-		// Until its outcome is recorded (deploy), nothing else starts
-		// one of the service's containers (holdStart), and none left
-		// behind runs (removeLeftovers).
+
 		release, ok := c.holdStart(ctx, d.ss.svc.ID)
 		if !ok {
 			return ctx.Err()
@@ -228,7 +213,7 @@ func (d *deployment) run(ctx context.Context) error {
 	}
 	if d.stateful && d.old != nil {
 		d.event(ctx, fmt.Sprintf("Stopping release %d first: services with volumes are replaced, never run side by side", d.old.Number))
-		d.oldRemoved = true // from here on, failing brings it back
+		d.oldRemoved = true
 		if err := c.removeReleaseContainers(ctx, d.ss, d.old.ID, keepData); err != nil {
 			return step(apitypes.CodeDeployFailed, "stop release %d: %w", d.old.Number, err)
 		}
@@ -249,7 +234,6 @@ func (d *deployment) run(ctx context.Context) error {
 		d.event(ctx, fmt.Sprintf("Warning: no volume covers %s, where the image keeps data: every new release starts with it empty, and only the last replaced container's copy is kept on the server. Add a volume at that path to keep the data", strings.Join(paths, ", ")))
 	}
 
-	// health_checking
 	d.setStatus(ctx, apitypes.ReleaseHealthChecking)
 	hc := healthCheckOf(d.cfg)
 	if err := d.rt.HealthCheck(ctx, ctr, hc); err != nil {
@@ -259,14 +243,8 @@ func (d *deployment) run(ctx context.Context) error {
 	return d.cutover(ctx)
 }
 
-// portTries is how many host ports a deploy tries before it fails on
-// ports something else on the server holds.
 const portTries = 3
 
-// startContainer starts the release's container. A host port that
-// something Dock doesn't track holds (a process, a listener left from an
-// earlier daemon) fails the bind: the port is remembered as taken
-// (takenPort) and the release is given another, up to portTries ports.
 func (d *deployment) startContainer(ctx context.Context) (node.Container, error) {
 	c := d.c
 	where := func() string { return c.serverName(ctx, d.ss.env.ServerID) }
@@ -282,8 +260,7 @@ func (d *deployment) startContainer(ctx context.Context) (node.Container, error)
 		case err == nil:
 			return ctr, nil
 		case strings.Contains(err.Error(), "container name ") && strings.Contains(err.Error(), "already in use"):
-			// A container of this name that no release owns (orphanCheck
-			// finds those of this one).
+
 			name := containerName(d.ss, d.rel.Number)
 			return ctr, step(apitypes.CodeDeployFailed, "start container: %w; no release owns that container, so Dock leaves it alone. A platform operator removes it on server %s with `docker rm -f %s`, then deploys again", err, where(), name)
 		case d.rel.HostPort == 0 || !portInUse(err):
@@ -308,9 +285,6 @@ func (d *deployment) startContainer(ctx context.Context) (node.Container, error)
 	}
 }
 
-// portInUse reports whether a container failed to start because its host
-// port is bound already (Docker's two wordings, the second when another
-// container of the same daemon has it).
 func portInUse(err error) bool {
 	msg := err.Error()
 	return strings.Contains(msg, "address already in use") || strings.Contains(msg, "port is already allocated")
@@ -368,7 +342,6 @@ func healthCheckOf(cfg releaseConfig) node.HealthCheck {
 	return hc
 }
 
-// healthWhat says what a health check probes, for its failure.
 func healthWhat(cfg releaseConfig, hc node.HealthCheck) string {
 	switch {
 	case hc.Path != "":
@@ -383,7 +356,6 @@ func healthWhat(cfg releaseConfig, hc node.HealthCheck) string {
 	return "TCP check on port " + strconv.Itoa(cfg.Port)
 }
 
-// image builds or fetches the release's image and returns its ID.
 func (d *deployment) image(ctx context.Context) (string, error) {
 	ref := d.rel.ImageRef
 	switch apitypes.ReleaseSource(d.rel.Source) {
@@ -397,8 +369,7 @@ func (d *deployment) image(ctx context.Context) (string, error) {
 		}
 		return id, nil
 	}
-	// Config changes, rollbacks, restarts and promotions reuse an image:
-	// it is on the server already, or comes from the registry by digest.
+
 	ok, err := d.rt.HasImage(ctx, ref)
 	if err != nil {
 		return "", err
@@ -442,7 +413,6 @@ func (d *deployment) pull(ctx context.Context, ref string) (id string, err error
 	return id, err
 }
 
-// pullNow is pull without its deadline.
 func (d *deployment) pullNow(ctx context.Context, ref string) (string, error) {
 	if repo, ok := d.c.inRegistry(ref); ok {
 		if !pullAllowed(d.ss, repo) {
@@ -455,9 +425,7 @@ func (d *deployment) pullNow(ctx context.Context, ref string) (string, error) {
 		defer release()
 		return d.rt.Pull(ctx, ref, d.log, node.PullOptions{Token: d.c.reg.Token("server "+d.server.Name, repo, false)})
 	}
-	// A build tag is the local name of an image built on a server, and
-	// reads to Docker as a repository on Docker Hub that isn't Dock's:
-	// it is never pulled by name.
+
 	if _, ok := buildTagProject(ref); ok {
 		return "", fmt.Errorf("image %s was built on a server and is no longer there, and without the platform registry there is no other copy; deploy the service again to build it", ref)
 	}
@@ -480,10 +448,6 @@ func (d *deployment) pullNow(ctx context.Context, ref string) (string, error) {
 	return id, err
 }
 
-// build builds the uploaded source on a builder (builderFor), one build at
-// a time per builder. With the registry the image is pushed, its digest
-// recorded on the release, and a release server that didn't build it
-// pulls it by digest.
 func (d *deployment) build(ctx context.Context) (string, error) {
 	c, ref := d.c, d.rel.ImageRef
 	builder, brt, err := c.builderFor(ctx, d.server, d.ss.envScope)
@@ -495,14 +459,13 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 		return "", err
 	}
 	defer func() { _ = f.Close() }()
-	// The build log is the org's: it says where without naming servers.
+
 	where := "this server"
 	if builder.ID != d.server.ID {
 		where = "the build server"
 	}
 	if c.reg != nil {
-		// The registry before the builder's slot: a build waiting for the
-		// registry doesn't hold the slot every other build needs.
+
 		release, err := d.registry(ctx)
 		if err != nil {
 			return "", err
@@ -518,8 +481,7 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 		} else {
 			d.event(ctx, fmt.Sprintf("Waiting for %d other builds on %s to finish", ahead, where))
 		}
-		// Each build ahead has its own deadlines, so this one waits at
-		// most about as long as they may run.
+
 		wait := stalledPhase{what: "waiting for other builds on " + where, limit: time.Duration(ahead) * buildTimeout(builder), code: apitypes.CodeBuildFailed,
 			hint: "the build before it didn't end"}
 		if err := d.within(ctx, wait, func(ctx context.Context) error { return c.builds.wait(ctx, ticket) }); err != nil {
@@ -579,7 +541,7 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 	if req.Push == nil {
 		return id, nil
 	}
-	unlock() // the builder is free; pushing is done
+	unlock()
 	digest, err := c.reg.Digest(ctx, repo, ref[strings.LastIndexByte(ref, ':')+1:])
 	if err != nil {
 		c.connectionFailed(ctx, "registry:push", "registry:push", "The platform registry is failing",
@@ -602,41 +564,29 @@ func (d *deployment) build(ctx context.Context) (string, error) {
 	return id, nil
 }
 
-// cutover switches traffic to the new release, records it as active, then
-// retires the old container. Routes are rendered with the new release's port
-// and applied before the DB changes, under the routes lock, so "active"
-// always means "receiving traffic" and no other render can interleave.
 func (d *deployment) cutover(ctx context.Context) error {
 	c := d.c
 	if d.cancel != nil && !d.cancel.switching() {
-		// Canceled after its health check passed: traffic never moves.
+
 		return context.Canceled
 	}
 	serverID := d.ss.env.ServerID
 	canFallBack := d.old != nil && !d.oldRemoved
 
-	// Its health so far and start time, read before taking the lock, so
-	// the release reads as active with them; adoptHealth takes what
-	// changes after. A failed read leaves both empty.
 	ct, err := c.runtime(serverID).Inspect(ctx, d.rel.ContainerID)
 	if err != nil {
 		ct = node.Container{}
 	}
-	// The release's dock.toml jobs, before it reads as active, so whoever
-	// sees it live (`dock deploy`, MCP, a script) sees its jobs too; not
-	// after the old release's drain, 12 s later. A cutover that fails
-	// after this leaves them as the file says; the next deploy syncs again.
+
 	c.syncRepoJobs(ctx, d.ss, d.cfg)
 	c.routesMu.Lock()
 	routeErr := c.applyRoutesLocked(ctx, serverID, map[int64]routeOverride{d.ss.svc.ID: {port: d.rel.HostPort, release: d.rel.ID, headers: d.rel.SecurityHeaders}})
 	if routeErr != nil && canFallBack {
 		c.routesMu.Unlock()
-		// The old release never stopped serving and keeps doing so.
+
 		return step(apitypes.CodeDeployFailed, "routes could not be updated: %w", routeErr)
 	}
-	// Running before the release reads as active, so whoever sees it
-	// active (a deploy's caller polling, a backup, the data panel) sees
-	// the service running too.
+
 	prev := c.getStatus(d.ss.svc.ID)
 	c.setStatus(d.ss, apitypes.ServiceStatus{State: apitypes.ServiceRunning, Health: apitypes.HealthState(ct.Health), StartedAt: startedAt(ct)})
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
@@ -655,7 +605,7 @@ func (d *deployment) cutover(ctx context.Context) error {
 	})
 	if err != nil {
 		c.setStatus(d.ss, prev)
-		// Point routes back at what the DB says is active.
+
 		if rerr := c.applyRoutesLocked(ctx, serverID, nil); rerr != nil {
 			c.log.Error("restore routes", "err", rerr)
 		}
@@ -666,7 +616,7 @@ func (d *deployment) cutover(ctx context.Context) error {
 	d.ss.svc.StoppedAt, d.ss.svc.StoppedBy = nil, ""
 
 	if routeErr != nil {
-		// Nothing to fall back to (first release, or stateful): keep it.
+
 		d.event(ctx, "Warning: routes could not be updated: "+routeErr.Error())
 	} else {
 		d.event(ctx, fmt.Sprintf("Traffic switched to release %d", d.rel.Number))
@@ -685,11 +635,9 @@ func (d *deployment) cutover(ctx context.Context) error {
 			c.publishRelease(ctx, d.ss, old)
 		}
 		if d.oldRemoved {
-			c.freePort(ctx, d.old.ID) // stateful: removed before the new one started
+			c.freePort(ctx, d.old.ID)
 		} else {
-			// Let connections still on the old upstream finish. On shutdown,
-			// leave it: it gets no traffic, keeps its port, and recovery
-			// stops it on the next start.
+
 			select {
 			case <-time.After(c.drain):
 			case <-ctx.Done():
@@ -701,7 +649,7 @@ func (d *deployment) cutover(ctx context.Context) error {
 			}
 		}
 	}
-	// Retired containers are gone, so their images can go too.
+
 	c.removeOldImages(ctx, d.ss)
 	c.maybePruneRegistry()
 	return nil
@@ -735,7 +683,7 @@ func (d *deployment) fail(ctx context.Context, err error) {
 	}
 	serverID := d.ss.env.ServerID
 	if !canceled && isOffline(err) && CodeOf(err) != apitypes.CodeServerOffline {
-		// The link dropped mid-deploy; the previous release keeps serving.
+
 		if code == apitypes.CodeInternal {
 			code = apitypes.CodeDeployFailed
 		}
@@ -743,19 +691,18 @@ func (d *deployment) fail(ctx context.Context, err error) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
-	// From here on its container is stopping: errors it first logs now
-	// are no issues (logFate.noise).
+
 	c.stops.mark(releaseKey{d.ss.svc.ID, d.rel.Number}, now())
-	// What explains the failure, read while its container still exists.
+
 	var captured containerCapture
 	if !canceled {
 		captured = d.captureContainer(ctx)
 	}
 	if !c.keepsLogs(serverID) {
-		// Removing the container archives its output on servers that can.
+
 		c.saveContainerLogs(ctx, d.ss, d.rel.ID)
 	}
-	// It never went live, so nothing it wrote is anyone's data.
+
 	removeErr := c.removeReleaseContainers(ctx, d.ss, d.rel.ID, node.RemoveOptions{}, d.orphans...)
 	if removeErr != nil {
 		d.event(ctx, fmt.Sprintf("Could not remove the container of release %d: %v", d.rel.Number, c.nodeErr(serverID, removeErr)))
@@ -773,12 +720,11 @@ func (d *deployment) fail(ctx context.Context, err error) {
 		case removeErr == nil:
 			later = isOffline(c.ensureRunning(ctx, d.ss, *d.old))
 		case !later:
-			// Two containers must never share a volume.
+
 			d.event(ctx, fmt.Sprintf("Not starting release %d again while the new container may still be running; redeploy or roll back once it is gone", d.old.Number))
 		}
 		if later {
-			// Any new container goes when the server reconnects; then this
-			// one starts again, even after a daemon restart.
+
 			c.ensureLater(ctx, d.ss.svc.ID)
 			d.event(ctx, fmt.Sprintf("Release %d starts again when the server is back", d.old.Number))
 		}
@@ -791,8 +737,7 @@ func (d *deployment) fail(ctx context.Context, err error) {
 		// carries its cause (ADR 0071).
 		d.recordDiagnosis(ctx, code, msg, isOffline(err), captured)
 	}
-	// Before the release reads as failed, so "failed" means the changes it
-	// carried are staged again.
+
 	c.restage(ctx, d.ss, d.rel, outcome)
 	c.markFailed(d.rel, code, msg)
 	if removeErr == nil {
@@ -809,20 +754,12 @@ func (d *deployment) fail(ctx context.Context, err error) {
 	d.publish(ctx)
 }
 
-// markFailed's attempts: the first wait is failRetryDelay, doubling after
-// each, about 3 s in all; each write gets failWriteTimeout.
 const (
 	failAttempts     = 6
 	failRetryDelay   = 100 * time.Millisecond
 	failWriteTimeout = 15 * time.Second
 )
 
-// markFailed records a failed release. A write that fails would leave the
-// release in flight, and the one-deploy-per-service index would refuse
-// every deploy of the service until a restart, so it is retried with a
-// short backoff and a fresh context per attempt. The timer runs only after
-// a failed write, never while idle. If the daemon stops meanwhile, or every
-// attempt fails, recovery fails the release on the next start.
 func (c *Core) markFailed(rel store.Release, code apitypes.ErrorCode, msg string) {
 	p := store.FailReleaseParams{Error: msg, ErrorCode: string(code), FinishedAt: ptr(now()), ID: rel.ID}
 	delay := failRetryDelay
@@ -847,12 +784,6 @@ func (c *Core) markFailed(rel store.Release, code apitypes.ErrorCode, msg string
 	}
 }
 
-// orphanCheck fails a new release that already has containers: they can't
-// be its own, so they survived a database restored from an older backup,
-// which hands out the same release IDs and numbers again (a manual
-// rollback of an update). One of them may be what still serves the
-// service's domains, so they are never removed here: an operator removes
-// them, and the next deploy goes ahead.
 func (d *deployment) orphanCheck(ctx context.Context) error {
 	ids, err := d.rt.ReleaseContainers(ctx, d.c.labels(d.ss, d.rel.ID))
 	if err != nil {
@@ -886,10 +817,6 @@ func (d *deployment) publish(ctx context.Context) {
 
 func (d *deployment) event(ctx context.Context, msg string) { d.c.releaseEvent(ctx, d.ss, d.rel, msg) }
 
-// restartRelease starts an existing release's container again (after a
-// stateful deploy failed, when recovery finds it missing, after a
-// restore) and reads the new container's health. A stateful release's
-// leftovers go first (removeLeftovers).
 func (c *Core) restartRelease(ctx context.Context, ss svcScope, rel store.Release) error {
 	cfg, err := c.openConfig(rel)
 	if err != nil {
@@ -913,8 +840,6 @@ func (c *Core) restartRelease(ctx context.Context, ss svcScope, rel store.Releas
 	return nil
 }
 
-// labels are what this control plane puts on a service's resources: its
-// network and volumes (releaseID 0) and a release's containers.
 func (c *Core) labels(ss svcScope, releaseID int64) node.Labels {
 	l := node.Labels{
 		ControlPlane: c.install,
@@ -931,8 +856,7 @@ func (c *Core) labels(ss svcScope, releaseID int64) node.Labels {
 func (c *Core) containerSpec(ss svcScope, rel store.Release, cfg releaseConfig) node.ContainerSpec {
 	image := rel.ImageRef
 	if rel.ImageID != "" {
-		// The content-addressed ID pins exactly what was deployed, even if
-		// the tag moved since.
+
 		image = rel.ImageID
 	}
 	spec := node.ContainerSpec{
@@ -968,14 +892,6 @@ func (c *Core) containerSpec(ss svcScope, rel store.Release, cfg releaseConfig) 
 // start period, so a healthy start is seen quickly (ADR 0043).
 const livenessStartInterval = 2 * time.Second
 
-// liveness is the ongoing health check of a release's container (ADR
-// 0043), probing what the deploy's check does: a published service's port
-// (HTTP GET of the health check path when it has one, else a TCP
-// connect), or an unpublished template database's port over TCP (a
-// Postgres one must also accept connections, cfg.HealthKind). It is
-// nil for a container with nothing to probe (a worker without a port) and
-// when the check is off. Zeros, as in configs sealed before the check
-// existed, mean the defaults.
 func liveness(cfg releaseConfig) *node.LivenessCheck {
 	if cfg.HealthCheckInterval == livenessOff {
 		return nil
@@ -991,12 +907,7 @@ func liveness(cfg releaseConfig) *node.LivenessCheck {
 	case cfg.Published:
 		lc.Port, lc.Path = cfg.Port, cfg.HealthCheckPath
 	case cfg.HealthPort != 0:
-		// TCP only, whatever cfg.HealthKind says: inside the container
-		// the Postgres image trusts loopback, so the probe's startup
-		// message as user postgres would log "role does not exist" every
-		// interval in a database whose user is another. The deploy's
-		// check asks over the environment network, where it only gets
-		// asked for a password.
+
 		lc.Port = cfg.HealthPort
 	default:
 		return nil
@@ -1020,7 +931,7 @@ func (c *Core) removeContainer(ctx context.Context, serverID int64, id string, o
 	c.setRemoving(id, true)
 	rt := c.runtime(serverID)
 	if err := rt.Stop(ctx, id, stopTimeout); errors.Is(err, node.ErrNotFound) {
-		c.setRemoving(id, false) // already gone: no destroy event to wait for
+		c.setRemoving(id, false)
 		return nil
 	} else if err != nil {
 		c.setRemoving(id, false)
@@ -1034,14 +945,10 @@ func (c *Core) removeContainer(ctx context.Context, serverID int64, id string, o
 	return nil
 }
 
-// isRemoving reports whether the daemon is stopping and removing a
-// container (removeContainer).
 func (c *Core) isRemoving(id string) bool {
 	return c.removalOf(id) != nil
 }
 
-// removalOf is closed when the daemon's removal of a container ends
-// (removed, or failed); nil when none is under way.
 func (c *Core) removalOf(id string) <-chan struct{} {
 	c.statusMu.Lock()
 	defer c.statusMu.Unlock()
@@ -1051,8 +958,6 @@ func (c *Core) removalOf(id string) <-chan struct{} {
 	return nil
 }
 
-// setRemoving marks a container as being removed by the daemon, or ends
-// that (endRemovalLocked).
 func (c *Core) setRemoving(id string, on bool) {
 	c.statusMu.Lock()
 	defer c.statusMu.Unlock()
@@ -1063,8 +968,6 @@ func (c *Core) setRemoving(id string, on bool) {
 	}
 }
 
-// endRemovalLocked forgets a container's removal and wakes whoever waits
-// on it. The caller holds statusMu.
 func (c *Core) endRemovalLocked(id string) {
 	if ch, ok := c.removing[id]; ok {
 		close(ch)
@@ -1072,8 +975,6 @@ func (c *Core) endRemovalLocked(id string) {
 	}
 }
 
-// ownRemoval reports whether ev belongs to a container the daemon is
-// removing, forgetting the container once it is destroyed.
 func (c *Core) ownRemoval(ev node.ContainerEvent) bool {
 	c.statusMu.Lock()
 	defer c.statusMu.Unlock()
@@ -1094,9 +995,6 @@ func (c *Core) removeContainers(ctx context.Context, serverID int64, ctrs []node
 	return errors.Join(errs...)
 }
 
-// ofRelease filters the containers of a release of ss: labelled for it by
-// this control plane, or from before the control plane label with every
-// other label matching (node.Labels.Matches).
 func (c *Core) ofRelease(ctrs []node.Container, ss svcScope, releaseID int64) []node.Container {
 	want := c.labels(ss, releaseID)
 	var out []node.Container
@@ -1108,11 +1006,6 @@ func (c *Core) ofRelease(ctrs []node.Container, ss svcScope, releaseID int64) []
 	return out
 }
 
-// removeReleaseContainers stops and removes every container of a release
-// of ss with opts (removeContainer), except the IDs in keep. They are
-// found by label, not by the saved container ID, so a container started
-// just before a crash (ID never saved) is found too; another control
-// plane's containers never are.
 func (c *Core) removeReleaseContainers(ctx context.Context, ss svcScope, releaseID int64, opts node.RemoveOptions, keep ...string) error {
 	serverID := ss.env.ServerID
 	ids, err := c.runtime(serverID).ReleaseContainers(ctx, c.labels(ss, releaseID))
@@ -1129,18 +1022,12 @@ func (c *Core) removeReleaseContainers(ctx context.Context, ss svcScope, release
 	return errors.Join(errs...)
 }
 
-// removeLeftovers removes the containers of ss's failed and superseded
-// releases still on its server, except release keep's. A restart leaves
-// a deploy's container until the server's reconnect procedure removes it
-// (startInterrupted), which on a remote server runs in the background:
-// whatever starts a stateful service's container calls this first (a
-// deploy, restartRelease), so two never run on the same volumes.
 func (c *Core) removeLeftovers(ctx context.Context, ss svcScope, rt node.Runtime, keep int64) error {
 	ctrs, err := rt.List(ctx)
 	if err != nil {
 		return err
 	}
-	// By release: usually none, and one per release, read once.
+
 	want := c.labels(ss, 0)
 	byRelease := map[int64][]node.Container{}
 	for _, ct := range ctrs {
@@ -1154,12 +1041,12 @@ func (c *Core) removeLeftovers(ctx context.Context, ss svcScope, rt node.Runtime
 	for id, cs := range byRelease {
 		rel, err := c.store.GetRelease(ctx, id)
 		if store.IsNotFound(err) || (err == nil && rel.ServiceID != ss.svc.ID) {
-			continue // reconcile reports a container of no release
+			continue
 		}
 		if err != nil {
 			return err
 		}
-		opts := keepData // it went live, so it may hold the service's data
+		opts := keepData
 		switch rel.Status {
 		case string(apitypes.ReleaseFailed):
 			opts = node.RemoveOptions{}
@@ -1168,7 +1055,7 @@ func (c *Core) removeLeftovers(ctx context.Context, ss svcScope, rt node.Runtime
 			continue
 		}
 		c.releaseEvent(ctx, ss, rel, fmt.Sprintf("Removing leftover container of release %d (%s)", rel.Number, rel.Status))
-		// Its port stays taken until all of them are gone, as in retire.
+
 		if err := c.removeContainers(ctx, ss.env.ServerID, cs, opts); err != nil {
 			errs = append(errs, err)
 			continue
@@ -1178,10 +1065,6 @@ func (c *Core) removeLeftovers(ctx context.Context, ss svcScope, rt node.Runtime
 	return errors.Join(errs...)
 }
 
-// retire removes the containers of a release that went live (superseded
-// by a newer one, or archived) and then frees its host port. If removal
-// fails the port stays taken, so no new release is handed a port the old
-// container still holds.
 func (c *Core) retire(ctx context.Context, ss svcScope, releaseID int64) error {
 	if err := c.removeReleaseContainers(ctx, ss, releaseID, keepData); err != nil {
 		return err
@@ -1190,8 +1073,6 @@ func (c *Core) retire(ctx context.Context, ss svcScope, releaseID int64) error {
 	return nil
 }
 
-// freePort releases a retired release's host port (a no-op for releases
-// that are still deploying or active).
 func (c *Core) freePort(ctx context.Context, releaseID int64) {
 	if err := c.store.ClearReleaseHostPort(ctx, releaseID); err != nil {
 		c.log.Error("free host port", "release", releaseID, "err", err)
@@ -1200,14 +1081,10 @@ func (c *Core) freePort(ctx context.Context, releaseID int64) {
 
 func ptr[T any](v T) *T { return &v }
 
-// buildLogPath is the build (and pull) log of a release.
 func (c *Core) buildLogPath(releaseID int64) string {
 	return filepath.Join(c.cfg.DataDir, "builds", strconv.FormatInt(releaseID, 10)+".log")
 }
 
-// newBuildLog opens a release's build log for writing; each line goes out
-// as a live event too, with red's secrets masked for those who can't
-// reveal them (publishBuildLog).
 func (c *Core) newBuildLog(ss svcScope, rel store.Release, red *redactor) (*logWriter, error) {
 	f, err := os.OpenFile(c.buildLogPath(rel.ID), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
@@ -1218,32 +1095,20 @@ func (c *Core) newBuildLog(ss svcScope, rel store.Release, red *redactor) (*logW
 	}}, nil
 }
 
-// maxLogLine caps a build log line. Longer output without a newline is
-// split into lines of this size, so a build printing megabytes on one line
-// can't grow the writer's buffer or a log event without bound.
 const maxLogLine = 64 << 10
 
-// maxBuildLog caps a release's build (and pull) log. Output comes from the
-// builder, which may be another server: past this, one marker line says
-// the rest was dropped, and the build goes on.
 const maxBuildLog = 16 << 20
 
-// logTruncated is the last line of a log that hit its limit.
 const logTruncated = "[build log truncated at %d MB; the rest of the output was dropped]"
 
-// logWriter appends build output to the log file and publishes each
-// complete line with its zero-based line number. The file and the events
-// always agree on line boundaries.
 type logWriter struct {
 	mu   sync.Mutex
 	f    *os.File
-	buf  []byte // the current line so far, at most maxLogLine
-	out  []byte // what one Write appends to the file
+	buf  []byte
+	out  []byte
 	seq  int
 	emit func(seq int, line string)
-	// limit caps the bytes written (maxBuildLog when 0); a write that
-	// starts past it ends the log with the logTruncated line, and full
-	// drops everything after.
+
 	limit   int64
 	written int64
 	full    bool
@@ -1274,7 +1139,7 @@ func (w *logWriter) Write(p []byte) (int, error) {
 			w.buf = append(w.buf, p...)
 			p = nil
 			continue
-		default: // the line is too long: break it here
+		default:
 			w.out = append(append(w.out, p[:room]...), '\n')
 			w.buf = append(w.buf, p[:room]...)
 			p = p[room:]
@@ -1286,7 +1151,7 @@ func (w *logWriter) Write(p []byte) (int, error) {
 	_, err := w.f.Write(w.out)
 	w.written += int64(len(w.out))
 	if cap(w.out) > 4*maxLogLine {
-		w.out = nil // don't keep a huge write's buffer
+		w.out = nil
 	}
 	if err != nil {
 		return 0, err
@@ -1294,8 +1159,6 @@ func (w *logWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// truncate ends a log that reached its limit: the partial line, then the
-// logTruncated line.
 func (w *logWriter) truncate() {
 	w.full = true
 	if len(w.buf) > 0 {
@@ -1322,12 +1185,6 @@ func (w *logWriter) Close() {
 	_ = w.f.Close()
 }
 
-// cacheScope is an environment's build cache scope (node.BuildRequest):
-// build caches are per environment, so one can't poison another's. The
-// IDs are small numbers anyone can guess, and the scope is what a build's
-// secret-dependent layers are keyed by, so it ends in a part only this
-// control plane can work out: a build elsewhere can't aim at this
-// environment's key. It is the same for every build of the environment.
 func (c *Core) cacheScope(projectID, envID int64) string {
 	scope := fmt.Sprintf("p%d_e%d", projectID, envID)
 	return fmt.Sprintf("%s_%x", scope, c.box.Tag("build cache scope", []byte(scope))[:8])

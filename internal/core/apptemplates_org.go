@@ -17,9 +17,6 @@ import (
 // services, listed and used by every member like Dock's own. Their names
 // can't be those of Dock's templates.
 
-// orgTemplates describes an organization's templates. One that no longer
-// parses (saved by another Dock version) is left out of the list; using
-// it says why.
 func (c *Core) orgTemplates(ctx context.Context, orgID int64) ([]apitypes.AppTemplate, error) {
 	rows, err := c.store.ListOrgTemplates(ctx, orgID)
 	if err != nil {
@@ -81,14 +78,13 @@ func (c *Core) SaveAppTemplateFrom(ctx context.Context, a Actor, ref EnvRef, req
 	if err != nil {
 		return apitypes.AppTemplate{}, err
 	}
-	// Parsed back, so it is checked exactly as an uploaded file is.
+
 	if t, err = apptemplates.Parse(file); err != nil {
 		return apitypes.AppTemplate{}, invalid("these services don't make a template: %v", err)
 	}
 	return c.saveOrgTemplate(ctx, a, t, string(file))
 }
 
-// templateFrom builds a template from an exported environment's services.
 func templateFrom(fe apitypes.EnvironmentExport, ref EnvRef, req apitypes.SaveTemplateFromRequest) (apptemplates.Template, error) {
 	t := apptemplates.Template{
 		Name: req.Name, Title: cmp.Or(strings.TrimSpace(req.Title), req.Name),
@@ -146,11 +142,6 @@ func templateFrom(fe apitypes.EnvironmentExport, ref EnvRef, req apitypes.SaveTe
 	return t, nil
 }
 
-// partNames maps the saved services' names to their names in the
-// template: a part named after the main the way using a template names
-// it (MAIN-db) is saved as db, so using it under another name doesn't
-// carry this one's prefix. A part whose short name another saved service
-// has keeps its name.
 func partNames(main string, pick []string) map[string]string {
 	out := map[string]string{}
 	for _, name := range pick {
@@ -162,10 +153,6 @@ func partNames(main string, pick []string) map[string]string {
 	return out
 }
 
-// dependOnReferences renames a saved service and its references to the
-// template's part names, and has it depend on the parts it references,
-// so using the template deploys them first: an export carries no
-// depends_on (it isn't stored), but a reference says the same.
 func dependOnReferences(s *apptemplates.Service, parts map[string]string) {
 	s.Name = parts[s.Name]
 	s.DependsOn = nil
@@ -185,8 +172,6 @@ func dependOnReferences(s *apptemplates.Service, parts map[string]string) {
 	slices.Sort(s.DependsOn)
 }
 
-// saveOrgTemplate stores a checked template under its name, raising the
-// revision of one it replaces.
 func (c *Core) saveOrgTemplate(ctx context.Context, a Actor, t apptemplates.Template, file string) (apitypes.AppTemplate, error) {
 	if _, ok := builtinTemplate(t.Name); ok {
 		return apitypes.AppTemplate{}, conflict("Dock has a template named %s; give yours another name", t.Name)

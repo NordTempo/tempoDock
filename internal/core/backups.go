@@ -28,58 +28,39 @@ import (
 // backups_restore.go restores into new services, backups_restore_volume.go
 // volume backups in place.
 
-// volumeBackupWarning goes with file-level backups of generic volumes.
 const volumeBackupWarning = "File-level backup of a running service's volumes: files a database is writing can be inconsistent. Database templates back up with the database's own tool. A backup restores in place: the service stops, a snapshot keeps what its volumes hold, and they are replaced."
 
-// jobMemoryMB caps backup and restore jobs, so a large dump can't starve
-// the apps next to it.
 const jobMemoryMB = 768
 
-// serviceBackupRuns is how many runs a service's backup list shows.
 const serviceBackupRuns = 50
 
-// backupLogRuns is how many of a service's newest runs keep their output
-// for View log: at most 20 x 16 KB a service.
 const backupLogRuns = 20
 
-// backupState is the in-memory side of backups.
 type backupState struct {
-	// kick wakes the scheduler (schedule or settings changed, a server
-	// reconnected, a release went active).
 	kick chan struct{}
 
 	mu sync.Mutex
-	// running holds the services with a backup or restore in flight.
+
 	running map[int64]bool
-	// freed is closed (and replaced) whenever a service's claim is
-	// released, waking claimServiceWait.
+
 	freed chan struct{}
-	// restic holds the servers whose restic volume was filled since the
-	// daemon started.
+
 	restic map[int64]bool
-	// controlPlane is set while the control plane's own backup runs
-	// (backups_controlplane.go).
+
 	controlPlane bool
-	// started is when the daemon started: a repository or database never
-	// checked is due at the first backup hour after it (verifyDue).
+
 	started time.Time
-	// cut holds the restores into a new service that the last daemon left
-	// running (failInterruptedBackups, failInterruptedSnapshots), until
-	// the scheduler archives their targets (finishCutRestores).
+
 	cut []cutRestore
-	// checkQueue holds the repository checks RunBackupChecks recorded as
-	// running, for the scheduler's next pass to run.
+
 	checkQueue []store.BackupCheck
-	// move is the latest move of the backups (backups_move.go); while it
-	// runs, no backup or restore starts. moveTo is its storage connection.
+
 	move   *apitypes.BackupMove
 	moveTo int64
 }
 
-// moving reports whether a backup move runs. The caller holds mu.
 func (s *backupState) moving() bool { return s.move != nil && s.move.Running }
 
-// backupsMoving reports whether a backup move runs.
 func (c *Core) backupsMoving() bool {
 	c.backups.mu.Lock()
 	defer c.backups.mu.Unlock()
@@ -90,7 +71,6 @@ func newBackupState() backupState {
 	return backupState{kick: make(chan struct{}, 1), running: map[int64]bool{}, freed: make(chan struct{}), restic: map[int64]bool{}, started: now()}
 }
 
-// kickBackups wakes the backup scheduler; it never blocks.
 func (c *Core) kickBackups() {
 	select {
 	case c.backups.kick <- struct{}{}:
@@ -98,8 +78,6 @@ func (c *Core) kickBackups() {
 	}
 }
 
-// claimService marks a backup or restore of a service as running; false if
-// one already is.
 func (c *Core) claimService(serviceID int64) bool {
 	c.backups.mu.Lock()
 	defer c.backups.mu.Unlock()
@@ -110,13 +88,6 @@ func (c *Core) claimService(serviceID int64) bool {
 	return true
 }
 
-// claimWhere claims ss for a backup, snapshot or restore of its volumes
-// on the server ss was read on, waiting up to wait for another claim to
-// end (busy if it doesn't). The caller's notMoving came before the claim,
-// and a move may have begun, handed its claims back while it waits for a
-// server, or even finished since. Under the claim no move begins, so it
-// checks again then that none is open and the environment is where ss
-// says, before the caller records or makes anything.
 func (c *Core) claimWhere(ctx context.Context, ss svcScope, wait time.Duration, busy error, what string) error {
 	if !c.claimWithin(ctx, ss.svc.ID, wait) {
 		return busy
@@ -135,9 +106,6 @@ func (c *Core) claimWhere(ctx context.Context, ss svcScope, wait time.Duration, 
 	return nil
 }
 
-// claimServiceWait claims a service like claimService, waiting for the
-// claim holding it to be released until ctx ends (false). Releases wake
-// it; nothing polls.
 func (c *Core) claimServiceWait(ctx context.Context, serviceID int64) bool {
 	for {
 		c.backups.mu.Lock()
@@ -156,7 +124,6 @@ func (c *Core) claimServiceWait(ctx context.Context, serviceID int64) bool {
 	}
 }
 
-// releaseService ends a claim, waking claimServiceWait.
 func (c *Core) releaseService(serviceID int64) {
 	c.backups.mu.Lock()
 	delete(c.backups.running, serviceID)
@@ -165,11 +132,6 @@ func (c *Core) releaseService(serviceID int64) {
 	c.backups.mu.Unlock()
 }
 
-// backupSettings returns the install's settings, or the defaults when
-// nothing was configured yet (no password: repoOf creates one). With a
-// storage connection, Repository is the repository URL in its bucket
-// (backup.S3URL), so every comparison of a backup's repository with the
-// current one works as with a URL set by hand.
 func (c *Core) backupSettings(ctx context.Context) (store.BackupSetting, error) {
 	s, err := c.store.GetBackupSettings(ctx)
 	if store.IsNotFound(err) {
@@ -186,19 +148,12 @@ func (c *Core) backupSettings(ctx context.Context) (store.BackupSetting, error) 
 	return s, nil
 }
 
-// s3Credentials are the sealed credentials of an S3 repository.
 type s3Credentials struct {
 	AccessKeyID     string `json:"access_key_id"`
 	SecretAccessKey string `json:"secret_access_key"`
 	Region          string `json:"region,omitempty"`
 }
 
-// repoOf opens the repository settings: credentials and password. A
-// missing password is created (and stored) on first use, so backups work
-// without any configuration. Only the password is written, and only if
-// no settings exist: s may be defaults read before another caller (a
-// backup move) stored settings, which must stay; the stored password is
-// used.
 func (c *Core) repoOf(ctx context.Context, s store.BackupSetting) (backup.Repo, error) {
 	if s.Password == nil {
 		sealed, err := c.box.Seal([]byte(newPassword()), backupPasswordAAD)
@@ -245,8 +200,6 @@ func (c *Core) repoOf(ctx context.Context, s store.BackupSetting) (backup.Repo, 
 	return repo, nil
 }
 
-// upsertParams writes s back. With a storage connection the repository
-// URL is derived (backupSettings), so it isn't stored.
 func upsertParams(s store.BackupSetting) store.UpsertBackupSettingsParams {
 	if s.StorageID != nil {
 		s.Repository, s.Credentials = "", nil
@@ -258,7 +211,6 @@ func upsertParams(s store.BackupSetting) store.UpsertBackupSettingsParams {
 	}
 }
 
-// repoLabel is how a backup's repository shows: "local" or the URL.
 func repoLabel(repository string) string { return cmp.Or(repository, "local") }
 
 // GetBackupSettings returns the platform's backup settings, to operators
@@ -276,7 +228,7 @@ func (c *Core) GetBackupSettings(ctx context.Context, a Actor, reveal bool) (api
 			return apitypes.BackupSettings{}, err
 		}
 	}
-	move := c.backupMove() // before the settings: see backupMove
+	move := c.backupMove()
 	s, err := c.backupSettings(ctx)
 	if err != nil {
 		return apitypes.BackupSettings{}, err
@@ -304,9 +256,6 @@ func (c *Core) GetBackupSettings(ctx context.Context, a Actor, reveal bool) (api
 	return out, nil
 }
 
-// localZone names the control plane's time zone, which backup hours are
-// in: its name when TZ sets one (Europe/Oslo), else the zone's
-// abbreviation (UTC, CET) rather than Go's "Local".
 func localZone() string {
 	if name := time.Local.String(); name != "Local" {
 		return name
@@ -315,8 +264,6 @@ func localZone() string {
 	return name
 }
 
-// toBackupSettings is s as the API shows it, without what
-// withBackupStorage adds.
 func (c *Core) toBackupSettings(s store.BackupSetting) apitypes.BackupSettings {
 	out := apitypes.BackupSettings{
 		Repository: s.Repository, OffBox: s.Repository != "", HasCredentials: s.Credentials != nil || s.StorageID != nil,
@@ -330,10 +277,6 @@ func (c *Core) toBackupSettings(s store.BackupSetting) apitypes.BackupSettings {
 	return out
 }
 
-// backupMove returns a copy of the latest backup move, nil if none. A
-// move switches the settings before it is marked finished, so a caller
-// that reads it before the settings never shows a finished move with the
-// settings from before it.
 func (c *Core) backupMove() *apitypes.BackupMove {
 	c.backups.mu.Lock()
 	defer c.backups.mu.Unlock()
@@ -346,9 +289,6 @@ func (c *Core) backupMove() *apitypes.BackupMove {
 	return &cp
 }
 
-// withBackupStorage adds the storage connection backups go to, and for
-// operators the repositories holding backups and the latest move
-// (backupMove, read before s).
 func (c *Core) withBackupStorage(ctx context.Context, a Actor, out *apitypes.BackupSettings, s store.BackupSetting, move *apitypes.BackupMove) error {
 	if s.StorageID != nil {
 		conn, err := c.storageByID(ctx, *s.StorageID)
@@ -418,8 +358,7 @@ func (c *Core) ConfigureBackups(ctx context.Context, a Actor, req apitypes.Confi
 	if _, err = c.store.UpsertBackupSettings(ctx, upsertParams(s)); err != nil {
 		return apitypes.BackupSettings{}, err
 	}
-	// Read back resolved: the stored row has no repository URL when a
-	// storage connection is set.
+
 	move := c.backupMove()
 	if s, err = c.backupSettings(ctx); err != nil {
 		return apitypes.BackupSettings{}, err
@@ -438,9 +377,6 @@ func (c *Core) ConfigureBackups(ctx context.Context, a Actor, req apitypes.Confi
 	return out, c.withBackupStorage(ctx, a, &out, s, move)
 }
 
-// backupKindOf says how a service is backed up: with its template's tool,
-// or its volumes file by file. A service without an applied volume has
-// nothing to back up.
 func (c *Core) backupKindOf(ctx context.Context, ss svcScope) (apitypes.BackupKind, []store.Volume, error) {
 	vols, err := c.store.ListVolumes(ctx, ss.svc.ID)
 	if err != nil {
@@ -499,7 +435,7 @@ func (c *Core) serviceBackups(ctx context.Context, ss svcScope) (apitypes.Servic
 	}
 	names := map[int64]string{}
 	if slices.ContainsFunc(rows, func(r store.Backup) bool { return r.RestoredTo != nil }) {
-		// Restores create services in the same environment: one query.
+
 		svcs, err := c.store.ListServices(ctx, ss.env.ID)
 		if err != nil {
 			return out, err
@@ -523,10 +459,6 @@ func (c *Core) serviceBackups(ctx context.Context, ss svcScope) (apitypes.Servic
 	return out, nil
 }
 
-// notRestorableHere says why a backup whose snapshot is in repository
-// from can't be restored while backups go to current, and what to do; ""
-// when it can. Restores open only the current repository. Repositories
-// compare by repoLabel, so a local one reads the same however recorded.
 func notRestorableHere(from, current string) string {
 	if repoLabel(from) == repoLabel(current) {
 		return ""
@@ -535,7 +467,6 @@ func notRestorableHere(from, current string) string {
 		repoWords(from), repoWords(current))
 }
 
-// repoWords names a repository in a sentence: the local one, or its URL.
 func repoWords(repository string) string {
 	if repoLabel(repository) == "local" {
 		return "the local repository on the service's server"
@@ -570,9 +501,6 @@ func (c *Core) BackupLog(ctx context.Context, a Actor, ref ServiceRef, id int64)
 	return apitypes.BackupLog{ID: id, Output: out}, nil
 }
 
-// jobLog is what a backup or restore job's output keeps for View log: the
-// repository's and database's secrets from its environment masked, then
-// its last apitypes.MaxRunOutputBytes.
 func jobLog(env map[string]string, out string) string {
 	if out == "" {
 		return ""
@@ -590,9 +518,6 @@ func jobLog(env map[string]string, out string) string {
 	return runTail(out)
 }
 
-// keepBackupLog keeps a finished run's log (jobLog) and drops the
-// service's logs older than its newest backupLogRuns. A failure is
-// logged: a lost log never fails the run.
 func (c *Core) keepBackupLog(ctx context.Context, serviceID, backupID int64, log string) {
 	if log == "" {
 		return
@@ -608,7 +533,6 @@ func (c *Core) keepBackupLog(ctx context.Context, serviceID, backupID int64, log
 	}
 }
 
-// toBackupRun converts a backups row; names resolves restored_to.
 func toBackupRun(r store.Backup, service string, names map[int64]string) apitypes.BackupRun {
 	out := apitypes.BackupRun{
 		ID: r.ID, Service: service, Operation: r.Operation, Kind: apitypes.BackupKind(r.Kind), Trigger: r.Trigger,
@@ -649,8 +573,6 @@ func (c *Core) RunBackup(ctx context.Context, a Actor, ref ServiceRef) (apitypes
 	return toBackupRun(row, ss.svc.Name, nil), nil
 }
 
-// startBackup claims the service and records a running backup. The caller
-// must call runBackup with it, which releases the claim.
 func (c *Core) startBackup(ctx context.Context, a Actor, ss svcScope, trigger string) (store.Backup, error) {
 	kind, _, err := c.backupKindOf(ctx, ss)
 	if err != nil {
@@ -680,13 +602,8 @@ func (c *Core) startBackup(ctx context.Context, a Actor, ss svcScope, trigger st
 	return row, nil
 }
 
-// runBackup runs a recorded backup to the end and records the outcome:
-// the job, then retention's result (snapshots it removed are marked
-// pruned). Failures are audited, raise an alert and show on the overview. The claim on
-// the service ends with the job, before the row says so, so whoever sees
-// it finished can start the next run.
 func (c *Core) runBackup(ctx context.Context, ss svcScope, row store.Backup) {
-	defer c.kickBackups() // a due backup may have waited for this one
+	defer c.kickBackups()
 	// A database whose point-in-time restore is off lets its base
 	// backups age out with its dumps (ADR 0093).
 	var forget []store.Backup
@@ -696,11 +613,10 @@ func (c *Core) runBackup(ctx context.Context, ss svcScope, row store.Backup) {
 	res, log, err := c.backupJob(ctx, ss, row, snapshotIDs(forget))
 	c.releaseService(ss.svc.ID)
 	if ctx.Err() != nil {
-		return // shutting down: the next start marks it failed
+		return
 	}
 	c.keepBackupLog(ctx, ss.svc.ID, row.ID, log)
-	// The row is written last, so whoever sees the run finished also sees
-	// its audit event and the snapshots retention removed.
+
 	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), FinishedAt: ptr(now()), ID: row.ID}
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
@@ -727,9 +643,6 @@ func (c *Core) runBackup(ctx context.Context, ss svcScope, row store.Backup) {
 	}
 }
 
-// markPruned marks the service's snapshots of a kind in repository that
-// retention removed: every one not in kept. Dumps and base backups have
-// their own tags (backup.Tag, BaseTag), so their own retention.
 func (c *Core) markPruned(ctx context.Context, serviceID int64, kind, repository string, kept []string) {
 	rows, err := c.store.ListUnprunedBackups(ctx, store.ListUnprunedBackupsParams{ServiceID: serviceID, Repository: repository})
 	if err != nil {
@@ -745,7 +658,6 @@ func (c *Core) markPruned(ctx context.Context, serviceID int64, kind, repository
 	}
 }
 
-// humanBytes renders a size for audit summaries.
 func humanBytes(n int64) string {
 	const unit = 1024
 	if n < unit {
@@ -759,9 +671,6 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
-// backupJob runs the backup job of row on the service's server and parses
-// its output; log is what View log keeps of it (jobLog), "" when the job
-// never ran. forget are base backup snapshots its retention removes too.
 func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, forget []string) (res backup.Result, log string, err error) {
 	rt, err := c.runtimeFor(ss.env.ServerID)
 	if err != nil {
@@ -844,13 +753,8 @@ func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, for
 	return res, log, nil
 }
 
-// jobOutput is what a job's error shows of its output (backup.ErrorText)
-// without control characters: it reaches the audit log, alert channels
-// and terminals, and a database's error messages are its owner's text.
 func jobOutput(out string) string { return cleanLine(backup.ErrorText(out), 2048) }
 
-// withOutput is ": <jobOutput>" to end an error with, or "" when the job
-// printed nothing worth showing.
 func withOutput(out string) string {
 	if text := jobOutput(out); text != "" {
 		return ": " + text
@@ -858,8 +762,6 @@ func withOutput(out string) string {
 	return ""
 }
 
-// notRunningErr says a database must be running to be backed up or
-// restored into.
 func notRunningErr(ss svcScope, err error) error {
 	if errors.Is(err, errNotRunning) {
 		return fmt.Errorf("%s isn't running; start it (deploy or restart) and run the backup again", ss.svc.Name)
@@ -878,7 +780,6 @@ func jobImage(ss svcScope) string {
 	return t.image
 }
 
-// activeEnv returns the resolved variables of a service's active release.
 func (c *Core) activeEnv(ctx context.Context, ss svcScope) (map[string]string, error) {
 	rel, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 	if store.IsNotFound(err) {
@@ -894,11 +795,6 @@ func (c *Core) activeEnv(ctx context.Context, ss svcScope) (map[string]string, e
 	return cfg.Env, nil
 }
 
-// runResticJob runs spec on a server with restic and the repository
-// mounted (filling the server's restic volume first if needed). A job
-// that exits non-zero is an error with the end of its output; one that
-// couldn't reach a repository (backup.UnreachableExit) is just the job's
-// own message saying which and what to do.
 func (c *Core) runResticJob(ctx context.Context, serverID int64, rt node.Runtime, repo backup.Repo, spec node.JobSpec) (string, error) {
 	bin, err := c.ensureRestic(ctx, serverID, rt)
 	if err != nil {
@@ -912,9 +808,7 @@ func (c *Core) runResticJob(ctx context.Context, serverID int64, rt node.Runtime
 		}
 		spec.Mounts = append(spec.Mounts, node.Mount{Volume: vol, Path: backup.LocalPath})
 	}
-	// restic reaches the storage from a managed network, which the app
-	// firewall covers: the service's environment's, or the install's own
-	// for a job of no environment (a job without a network has none).
+
 	netLabels := node.Labels{ControlPlane: c.install, Project: spec.Labels.Project, Environment: spec.Labels.Environment}
 	if spec.Network == "" {
 		spec.Network, netLabels = c.jobsNetwork(), node.Labels{ControlPlane: c.install}
@@ -954,32 +848,18 @@ func (c *Core) runResticJob(ctx context.Context, serverID int64, rt node.Runtime
 	return res.Output, nil
 }
 
-// jobsNetwork is the network of the install's storage jobs that belong to
-// no environment (the control plane's backup, moving backups to other
-// storage): a managed network like an environment's, so the app firewall
-// covers it. It is named after the install, so control planes sharing a
-// Docker host keep their own.
 func (c *Core) jobsNetwork() string {
 	sum := sha256.Sum256([]byte(c.install))
 	return "dock_jobs_" + hex.EncodeToString(sum[:4])
 }
 
-// localRepoVolume is the volume of a server's local repository. It is
-// named after the install, so control planes sharing a Docker host keep
-// their own.
 func (c *Core) localRepoVolume() string {
 	sum := sha256.Sum256([]byte(c.install))
 	return backup.LocalVolumePrefix + hex.EncodeToString(sum[:4])
 }
 
-// resticVolumePrefix starts the volume each server keeps the restic
-// binary in (ensureRestic).
 const resticVolumePrefix = "dock_restic_"
 
-// ensureRestic returns the server's restic volume, copying the binary
-// out of the restic image into it once per daemon start. It is named
-// after the install and the image, so an upgrade gets a fresh one and
-// control planes sharing a Docker host keep their own.
 func (c *Core) ensureRestic(ctx context.Context, serverID int64, rt node.Runtime) (string, error) {
 	sum := sha256.Sum256([]byte(c.install + "\x00" + c.cfg.Backup.ResticImage))
 	vol := resticVolumePrefix + hex.EncodeToString(sum[:6])
@@ -1012,9 +892,6 @@ func (c *Core) ensureRestic(ctx context.Context, serverID int64, rt node.Runtime
 	return vol, nil
 }
 
-// ensureImage pulls a job's image unless the server has it: an active
-// release's image (by ID) always is, a pinned one only after its first
-// pull.
 func (c *Core) ensureImage(ctx context.Context, serverID int64, rt node.Runtime, image string) error {
 	ok, err := rt.HasImage(ctx, image)
 	if err != nil || ok {
@@ -1026,10 +903,6 @@ func (c *Core) ensureImage(ctx context.Context, serverID int64, rt node.Runtime,
 	return nil
 }
 
-// failInterruptedBackups marks runs a restart cut short as failed, the
-// control plane's own backup included. The restores into a new service
-// among them are remembered first (one query), for finishCutRestores to
-// archive their targets once the daemon has started.
 func (c *Core) failInterruptedBackups(ctx context.Context) error {
 	const msg = "the daemon restarted while this was running; run it again"
 	into, err := c.store.ListRunningRestoresInto(ctx)
@@ -1039,7 +912,7 @@ func (c *Core) failInterruptedBackups(ctx context.Context) error {
 	for _, r := range into {
 		c.restoreCut(r.ServiceID, *r.RestoredTo, restoreInto{id: r.ID})
 	}
-	// An in-place restore stopped the service and was replacing its data.
+
 	const inPlace = "the daemon restarted during the restore, which may have replaced part of the data and left the service stopped: restore in place again, or restore the snapshot taken before it (`dock volume snapshot list`) to undo"
 	if _, err := c.store.FailRunningInPlaceRestores(ctx, store.FailRunningInPlaceRestoresParams{Error: inPlace, FinishedAt: ptr(now())}); err != nil {
 		return err
@@ -1062,8 +935,6 @@ func (c *Core) failInterruptedBackups(ctx context.Context) error {
 	return err
 }
 
-// latestBackups returns each service's latest backup in a project, by
-// service ID, for the overview.
 func (c *Core) latestBackups(ctx context.Context, projectID int64) (map[int64]store.Backup, error) {
 	rows, err := c.store.ListProjectLatestBackups(ctx, projectID)
 	if err != nil {

@@ -35,7 +35,6 @@ import (
 // forwarded, and the statistics tick (which runs anyway) resolves spikes,
 // expires new-error alerts and checks traffic once an hour.
 
-// Alert keys and limits.
 const (
 	newErrorKey      = "analytics:error:"
 	errorSpikeKey    = "analytics:spike:"
@@ -43,51 +42,36 @@ const (
 	maxNewErrorAlert = 5
 	newErrorFor      = 24 * time.Hour
 
-	// spikeMinutes is the window a spike is judged on, against the rest
-	// of errorRateMinutes before it; a spike is at least spikeMin errors
-	// and spikeFactor times the usual rate.
 	errorRateMinutes = 60
 	spikeMinutes     = 5
 	spikeMin         = 20
 	spikeFactor      = 5
 
-	// A drop is an hour with under trafficDropShare of the usual page
-	// views (the median of the same hour over trafficDays days), for a
-	// site that usually has at least trafficMinUsual; it is over once an
-	// hour has trafficRecoverShare again.
 	trafficDays         = 7
 	trafficMinUsual     = 50
 	trafficDropShare    = 0.3
 	trafficRecoverShare = 0.6
-	// trafficCheckAt is how far into an hour the last one is checked,
-	// and trafficQuiet how long every server must have kept its state:
-	// events of a server that was offline may still be on their way.
+
 	trafficCheckAt = 10 * time.Minute
 	trafficQuiet   = 70 * time.Minute
 )
 
-// analyticsAlerts is the alerts' state.
 type analyticsAlerts struct {
 	mu sync.Mutex
-	// rates are each site's errors per minute of the last hour, by the
-	// errors' own time; a site goes once it has none in the hour.
+
 	rates map[int64]*errorRate
-	// checkedHour is the last hour (Unix ms) traffic was checked for.
+
 	checkedHour int64
-	// changedAt is when a server last came online or went away, or the
-	// daemon started.
+
 	changedAt time.Time
 }
 
-// errorRate is a ring of per-minute error counts.
 type errorRate struct {
 	counts  [errorRateMinutes]uint32
 	minutes [errorRateMinutes]int64
 	spiking bool
 }
 
-// add counts n errors in minute m (Unix minutes) of now's hour; older
-// ones (a backlog) are left out.
 func (r *errorRate) add(m, now int64, n uint32) {
 	if m <= now-errorRateMinutes || m > now+1 {
 		return
@@ -99,7 +83,6 @@ func (r *errorRate) add(m, now int64, n uint32) {
 	r.counts[i] += n
 }
 
-// window sums the errors of the minutes in (now-to, now-from].
 func (r *errorRate) window(now, from, to int64) int64 {
 	var n int64
 	for i := range r.counts {
@@ -110,32 +93,24 @@ func (r *errorRate) window(now, from, to int64) int64 {
 	return n
 }
 
-// recent and usual are the errors of the last spikeMinutes, and the usual
-// count per spikeMinutes over the rest of the hour.
 func (r *errorRate) recent(now int64) (recent, usual int64) {
 	recent = r.window(now, 0, spikeMinutes)
 	usual = r.window(now, spikeMinutes, errorRateMinutes) * spikeMinutes / (errorRateMinutes - spikeMinutes)
 	return recent, usual
 }
 
-// spike reports whether recent errors are a spike against usual.
 func spike(recent, usual int64) bool {
 	return recent >= spikeMin && recent >= spikeFactor*max(usual, 1)
 }
 
-// spooledError is what the forwarder reads of a spooled error.
 type spooledError struct {
 	Time int64          `json:"t"`
 	Site int64          `json:"s"`
 	Kind analytics.Kind `json:"k"`
 }
 
-// errorKind is how a spooled error's kind reads.
 var errorKind = []byte(`"k":4`)
 
-// analyticsWritten handles what a forwarded batch brought: an alert for
-// each error group the store saw for the first time, and its errors
-// counted for spikes. A batch without errors costs one scan for `"k":4`.
 func (c *Core) analyticsWritten(ctx context.Context, res analytics.WriteResult, lines []byte) {
 	t := now()
 	for _, ne := range res.NewErrors {
@@ -196,8 +171,6 @@ func (c *Core) analyticsWritten(ctx context.Context, res analytics.WriteResult, 
 	}
 }
 
-// newErrorAlert raises an alert for an error group's first error, unless
-// its site has maxNewErrorAlert of them open already.
 func (c *Core) newErrorAlert(ctx context.Context, ne analytics.NewError, t time.Time) {
 	prefix := newErrorKey + strconv.FormatInt(ne.Site, 10) + ":"
 	e := c.alerts
@@ -223,7 +196,6 @@ func (c *Core) newErrorAlert(ctx context.Context, ne analytics.NewError, t time.
 		Command: "dock analytics errors %s " + ne.Group, Target: &apitypes.AlertTarget{ErrorGroup: ne.Group}}, t)
 }
 
-// cutText cuts s to n runes on one line.
 func cutText(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > n {
@@ -232,8 +204,6 @@ func cutText(s string, n int) string {
 	return s
 }
 
-// siteAlert raises s for a site: the project and environment are the
-// site's, and %s in the title and message is its name.
 func (c *Core) siteAlert(ctx context.Context, siteID int64, s alertSignal, t time.Time) {
 	site, err := c.store.GetSite(ctx, siteID)
 	if err != nil {
@@ -260,8 +230,6 @@ func (c *Core) siteAlert(ctx context.Context, siteID int64, s alertSignal, t tim
 	c.raiseAlert(ctx, s, t)
 }
 
-// analyticsServersChanged notes that a server came online or went away:
-// the traffic check waits for things to settle.
 func (c *Core) analyticsServersChanged() {
 	aa := &c.analytics.alerts
 	aa.mu.Lock()
@@ -269,9 +237,6 @@ func (c *Core) analyticsServersChanged() {
 	aa.mu.Unlock()
 }
 
-// analyticsAlertTick runs on the statistics tick: spikes that are over
-// resolve, new-error alerts a day old resolve, sites without errors in
-// the hour are forgotten, and once an hour traffic is checked.
 func (c *Core) analyticsAlertTick(ctx context.Context, t time.Time) {
 	minute := t.Unix() / 60
 	aa := &c.analytics.alerts
@@ -306,10 +271,6 @@ func (c *Core) analyticsAlertTick(ctx context.Context, t time.Time) {
 	c.checkTraffic(ctx, t)
 }
 
-// checkTraffic compares every site's page views in the last whole hour
-// with the same hour of the week before, once an hour, trafficCheckAt
-// into the next. It skips an hour while servers came and went (their
-// events may still be on the way) and when the store doesn't answer.
 func (c *Core) checkTraffic(ctx context.Context, t time.Time) {
 	hour := t.Truncate(time.Hour).Add(-time.Hour)
 	if t.Sub(hour) < time.Hour+trafficCheckAt {
@@ -340,8 +301,6 @@ func (c *Core) checkTraffic(ctx context.Context, t time.Time) {
 	})
 }
 
-// judgeTraffic raises or resolves each site's traffic drop from its page
-// views in an hour (DaysAgo 0) and the days before.
 func (c *Core) judgeTraffic(ctx context.Context, rows []analytics.TrafficRow, hour, t time.Time) {
 	bySite := map[int64]*[trafficDays + 1]int64{}
 	for _, r := range rows {
@@ -353,7 +312,7 @@ func (c *Core) judgeTraffic(ctx context.Context, rows []analytics.TrafficRow, ho
 		}
 		bySite[r.Site][r.DaysAgo] = r.Pageviews
 	}
-	// Sites with an open drop and no page views at all have no row.
+
 	c.alerts.mu.Lock()
 	for k := range c.alerts.open {
 		if id, ok := strings.CutPrefix(k, trafficDropKey); ok {
@@ -387,9 +346,6 @@ func (c *Core) judgeTraffic(ctx context.Context, rows []analytics.TrafficRow, ho
 	}
 }
 
-// siteServing reports whether a site has a hostname on a service that
-// isn't stopped. Read only for a drop, so on errors it says yes and the
-// drop is raised as before.
 func (c *Core) siteServing(ctx context.Context, siteID int64) bool {
 	serving, err := c.store.SiteServing(ctx, siteID)
 	if err != nil {

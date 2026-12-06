@@ -27,7 +27,6 @@ type StatsQuery struct {
 	Compare  string
 }
 
-// compares maps StatsQuery.Compare to the store's.
 var compares = map[string]analytics.Compare{
 	"": analytics.ComparePrevious, "previous": analytics.ComparePrevious,
 	"year": analytics.CompareYear, "none": analytics.CompareNone,
@@ -48,29 +47,20 @@ func ParseFilters(fs []string) ([]analytics.Filter, error) {
 	return out, nil
 }
 
-// statsRanges are the named ranges.
 var statsRanges = map[string]time.Duration{
 	"24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour,
 	"90d": 90 * 24 * time.Hour, "12m": 365 * 24 * time.Hour,
 }
 
-// dashboardDimensions are the breakdowns a dashboard loads at once (the
-// rest are a SiteBreakdown away).
 var dashboardDimensions = []analytics.Dimension{
 	analytics.DimPage, analytics.DimEntryPage, analytics.DimReferrer, analytics.DimChannel, analytics.DimCountry,
 	analytics.DimBrowser, analytics.DimDevice, analytics.DimEvent, analytics.DimService,
 }
 
-// dashboardRows is how many values each dashboard breakdown shows.
 const dashboardRows = 10
 
-// dashboardParallel is how many requests a dashboard may have in flight
-// to the store, so many connections the store's client keeps: one, or
-// four for a store older than analytics.DashboardPath
-// (analytics.Client.Dashboard).
 const dashboardParallel = 4
 
-// span works out q's range, defaulting to the last 30 days.
 func (q StatsQuery) span(t time.Time) (from, to int64, err error) {
 	if q.From != 0 || q.To != 0 {
 		if q.To <= q.From {
@@ -89,7 +79,6 @@ func (q StatsQuery) span(t time.Time) (from, to int64, err error) {
 	return t.Add(-d).UnixMilli(), t.UnixMilli(), nil
 }
 
-// checkFilters refuses filters the store doesn't know, with advice.
 func checkFilters(fs []analytics.Filter) error {
 	if len(fs) > analytics.MaxFilters {
 		return invalid("at most %d filters", analytics.MaxFilters)
@@ -111,8 +100,6 @@ func checkFilters(fs []analytics.Filter) error {
 	return nil
 }
 
-// serviceFilters lets service filters name a service of the site's
-// environment ("service:is:web"); the store compares service IDs.
 func (c *Core) serviceFilters(ctx context.Context, s siteScope, fs []analytics.Filter) ([]analytics.Filter, error) {
 	out := slices.Clone(fs)
 	for i, f := range out {
@@ -137,7 +124,6 @@ func (c *Core) serviceFilters(ctx context.Context, s siteScope, fs []analytics.F
 	return out, nil
 }
 
-// dimensionList names every dimension, for messages.
 func dimensionList() string {
 	names := make([]string, len(analytics.Dimensions))
 	for i, d := range analytics.Dimensions {
@@ -183,7 +169,7 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 	if !movedAt.IsZero() {
 		moved = movedAt.UnixMilli()
 	}
-	// Daily totals outlive the raw events; filters read raw events only.
+
 	if len(q.Filters) > 0 {
 		defaults, err := c.siteDefaults(ctx)
 		if err != nil {
@@ -217,12 +203,8 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 }
 
 const (
-	// missedLoads is the fewest script page loads the missed estimate
-	// is made from.
 	missedLoads = 50
-	// missedCoverage is the smallest share of the proxy's page loads the
-	// script must have seen: below it the script is likelier left off
-	// some pages than blocked, and no estimate is shown.
+
 	missedCoverage = 0.5
 )
 
@@ -238,8 +220,7 @@ func (c *Core) siteMissed(ctx context.Context, cl *analytics.Client, s siteScope
 	if s.site.ServiceID == nil {
 		return 0
 	}
-	// The proxy counts by the hour: both sides end where the range's last
-	// whole hour does.
+
 	hour, until := from/1000/3600*3600, to/1000/3600*3600
 	if moved > hour*1000 {
 		hour = (moved + 3_599_999) / 3_600_000 * 3600
@@ -262,8 +243,6 @@ func (c *Core) siteMissed(ctx context.Context, cl *analytics.Client, s siteScope
 	return int64(math.Round(float64(docs.Documents-w.PageLoads) * float64(w.Visitors) / float64(w.PageLoads)))
 }
 
-// storeAnswer keeps a dashboard with an unreachable store as an answer
-// saying so; other errors are errors.
 func storeAnswer(out apitypes.SiteStats, err error) (apitypes.SiteStats, error) {
 	var se *analytics.StoreError
 	switch {
@@ -317,14 +296,11 @@ func (c *Core) SiteBreakdown(ctx context.Context, a Actor, project, name string,
 	return apitypes.SiteBreakdown{Dimension: string(dim), Rows: c.toRows(ctx, dim, rows)}, nil
 }
 
-// toOverview converts the store's overview.
 func toOverview(o analytics.Overview) apitypes.AnalyticsOverview {
 	return apitypes.AnalyticsOverview{Visitors: o.Visitors, Pageviews: o.Pageviews, Sessions: o.Sessions,
 		BounceRate: o.BounceRate, DurationMS: o.Duration, Events: o.Events}
 }
 
-// toRows converts breakdown rows, labelling services and releases with
-// their names ("web", "web r3"); their values stay the IDs filters take.
 func (c *Core) toRows(ctx context.Context, d analytics.Dimension, rows []analytics.Row) []apitypes.AnalyticsRow {
 	out := make([]apitypes.AnalyticsRow, len(rows))
 	for i, r := range rows {
@@ -363,13 +339,8 @@ func (c *Core) toRows(ctx context.Context, d analytics.Dimension, rows []analyti
 	return out
 }
 
-// siteMarkers are a site's markers in [from, to), oldest first: its own
-// (hostnames added, moved, removed) and its services' deploys. moved is
-// when the site last moved to its service (siteMoved), whenever that
-// was: before it the service was another, so its deploys then aren't
-// marked.
 func (c *Core) siteMarkers(ctx context.Context, site store.Site, from, to int64) (out []apitypes.SiteMarker, moved time.Time, err error) {
-	// The range is in milliseconds; its last one counts whole.
+
 	f, t := time.UnixMilli(from).UTC(), time.UnixMilli(to).Add(time.Millisecond).UTC()
 	if moved, err = c.siteMoved(ctx, site.ID); err != nil {
 		return nil, moved, err
@@ -384,7 +355,7 @@ func (c *Core) siteMarkers(ctx context.Context, site store.Site, from, to int64)
 	}
 	var deploys []store.ListSiteDeploysRow
 	if site.ServiceID != nil {
-		// From the move on: the query keeps the oldest 200.
+
 		df := f
 		if moved.After(df) {
 			df = moved
@@ -398,7 +369,7 @@ func (c *Core) siteMarkers(ctx context.Context, site store.Site, from, to int64)
 			out = append(out, apitypes.SiteMarker{At: *d.FinishedAt, Kind: "deploy", Message: d.ServiceName + " r" + strconv.FormatInt(d.Number, 10)})
 		}
 	}
-	// The chart labels them left to right, skipping ones too close.
+
 	slices.SortStableFunc(out, func(a, b apitypes.SiteMarker) int { return a.At.Compare(b.At) })
 	return out, moved, nil
 }

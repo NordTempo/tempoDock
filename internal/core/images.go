@@ -37,58 +37,36 @@ import (
 // images the platform made (build tags and registry references), never
 // CI images.
 
-// registryPruneEvery is the least time between two registry prunes. A
-// prune is started by a deploy or an archive, so an idle daemon never
-// prunes.
 const registryPruneEvery = time.Hour
 
-// imageSweep is how many releases past a service's rollback window each
-// deploy looks at to remove their images. Every deploy moves the window by
-// one, so a few cover what earlier sweeps missed (an offline server).
 const imageSweep = 3
 
-// buildTagPrefix starts every build tag (buildTag).
 const buildTagPrefix = node.BuildTagPrefix
 
-// imageUpkeep is the state of registry pruning.
 type imageUpkeep struct {
-	// gate is used by every build that pushes to the registry and every
-	// pull from it; a prune, a migration or a storage change holds it, so
-	// none runs next to one (GarbageCollect stops the registry). A prune
-	// yields to a build that waits (registryGate).
 	gate registryGate
 
 	mu        sync.Mutex
 	pruning   bool
 	lastPrune time.Time
-	// collect: manifests were pruned whose blobs aren't collected yet.
+
 	collect bool
-	// lastPruned and lastErr are the last prune's outcome, for the
-	// console: how many manifests it deleted, and why it failed.
+
 	lastPruned int
 	lastErr    string
-	// lastSkipped is what the last prune that ran through skipped.
+
 	lastSkipped []string
-	// migration is the latest move of the images to other storage, which
-	// holds the gate while it runs (MigrateRegistry); migrateIDs are its
-	// connections (nil: local).
+
 	migration  *apitypes.RegistryMigration
 	migrateIDs [2]*int64
 }
 
-// migrating reports whether a migration runs. The caller holds mu.
 func (u *imageUpkeep) migrating() bool { return u.migration != nil && u.migration.Running }
 
-// useRegistry marks a build or pull that uses the registry until release
-// is called, waiting while a prune or migration holds it (registryGate);
-// an error only when ctx ends first. Uses may nest (a build's pull).
 func (c *Core) useRegistry(ctx context.Context) (release func(), err error) {
 	return c.images.gate.use(ctx)
 }
 
-// repoOf returns the repository of a platform image reference, a build
-// tag (dock/p1_e2_s3:7) or a registry reference (<host>/dock/p1_e2_s3@sha256:...),
-// without the registry host, tag or digest.
 func repoOf(ref, host string) string {
 	ref = strings.TrimPrefix(ref, host+"/")
 	if i := strings.IndexByte(ref, '@'); i >= 0 {
@@ -100,24 +78,16 @@ func repoOf(ref, host string) string {
 	return ref
 }
 
-// pullAllowed reports whether a deploy of ss may get a pull token for repo:
-// the service's own repository, or another of its project's (where a
-// promotion comes from: Promote checks read access on the source). Users
-// can't name registry images themselves (validateImageRef), so this is
-// the last check that a release can't carry another project's image.
 func pullAllowed(ss svcScope, repo string) bool {
 	project, ok := buildTagProject(repo)
 	return ok && project == ss.project.ID
 }
 
-// registryRef is where an image is in the registry: by digest.
 func (c *Core) registryRef(ref, digest string) string {
 	host := c.reg.Host()
 	return host + "/" + repoOf(ref, host) + "@" + digest
 }
 
-// inRegistry returns the repository of a reference into the platform
-// registry; ok is false for any other reference.
 func (c *Core) inRegistry(ref string) (repo string, ok bool) {
 	if c.reg == nil || !strings.HasPrefix(ref, c.reg.Host()+"/") {
 		return "", false
@@ -125,15 +95,8 @@ func (c *Core) inRegistry(ref string) (repo string, ok bool) {
 	return repoOf(ref, c.reg.Host()), true
 }
 
-// buildTagRef reads a build tag (buildTag), in any spelling Docker takes
-// for the same name: with or without Docker Hub's host, where a name
-// without a registry resolves.
 var buildTagRef = regexp.MustCompile(`^(?i:(?:(?:index\.|registry-1\.)?docker\.io/)?)dock/p([0-9]+)_e[0-9]+_s[0-9]+(?:[:@].*)?$`)
 
-// buildTagProject is the project a build tag names; ok is false for any
-// other reference. A build tag is a local name: it is what Dock calls an
-// image it built on a server, never something to pull, and to Docker it
-// reads as a repository on Docker Hub that isn't Dock's.
 func buildTagProject(ref string) (project int64, ok bool) {
 	m := buildTagRef.FindStringSubmatch(ref)
 	if m == nil {
@@ -143,20 +106,12 @@ func buildTagProject(ref string) (project int64, ok bool) {
 	return project, err == nil
 }
 
-// dockNamed reports whether ref is a name Dock gives images it builds: a
-// build tag or a registry reference, whoever's. It says nothing about
-// whose the image is: ownImage does.
 func (c *Core) dockNamed(ref string) bool {
 	_, inReg := c.inRegistry(ref)
 	_, tag := buildTagProject(ref)
 	return inReg || tag
 }
 
-// ownImage reports whether ref names an image the platform built for
-// project projectID: its build tag or its registry reference. Only those
-// are removed, or read from a server by name, for one of the project's
-// releases: the name alone isn't enough, since anyone can write a
-// reference into a release that fails.
 func (c *Core) ownImage(projectID int64, ref string) bool {
 	if repo, ok := c.inRegistry(ref); ok {
 		p, ok := buildTagProject(repo)
@@ -166,9 +121,6 @@ func (c *Core) ownImage(projectID int64, ref string) bool {
 	return ok && p == projectID
 }
 
-// canBuild reports whether a server is a builder: set as one, not
-// revoked, and (when connected) running BuildKit. An offline builder
-// still counts, so errors can name it.
 func (c *Core) canBuild(s store.Server) bool {
 	if !s.Builder || s.RevokedAt != nil {
 		return false
@@ -206,7 +158,6 @@ func (c *Core) warmBuilder(ctx context.Context, serverID int64) {
 // by server ID: a builder without any builds for every org.
 type buildScopes map[int64][]store.ListBuilderScopesRow
 
-// loadBuildScopes reads every builder's limits in one query.
 func (c *Core) loadBuildScopes(ctx context.Context) (buildScopes, error) {
 	rows, err := c.store.ListBuilderScopes(ctx)
 	if err != nil {
@@ -245,10 +196,6 @@ func buildsKind(s store.Server, es envScope) bool {
 	return s.BuildsNonProduction
 }
 
-// buildsFor reports whether s's limit to orgs and projects, if it has
-// one, takes es's project. A limited builder whose orgs and projects were
-// all deleted builds for nobody, never for every org: its builds get the
-// environment's secrets.
 func (b buildScopes) buildsFor(s store.Server, es envScope) bool {
 	if !s.BuildsLimited {
 		return true
@@ -344,12 +291,6 @@ func (c *Core) builderFor(ctx context.Context, target store.Server, es envScope)
 	return store.Server{}, nil, invalid("no server builds images; make one a builder with `dock builder add <name>`, or deploy a prebuilt image (--image)")
 }
 
-// removeOldImages removes the images of a service's releases that fell
-// out of its rollback window (Defaults.KeepReleases) from its server, and
-// build tags from the builder that made them. Images a kept, active or
-// deploying release still uses stay, and so does anything a container
-// uses (the runtime refuses). Offline servers are skipped. At most
-// imageSweep releases per deploy, in one query.
 func (c *Core) removeOldImages(ctx context.Context, ss svcScope) {
 	keep := max(c.cfg.Defaults.KeepReleases, 1)
 	rows, err := c.store.ListReleases(ctx, store.ListReleasesParams{ServiceID: ss.svc.ID, Limit: int64(keep + imageSweep)})
@@ -399,8 +340,6 @@ func (c *Core) removeOldImages(ctx context.Context, ss svcScope) {
 	}
 }
 
-// imageNames are the local names a release's image can have on a server:
-// its reference, and its registry reference when it was pushed.
 func (c *Core) imageNames(r store.Release) []string {
 	names := []string{r.ImageRef}
 	if r.ImageDigest != "" && c.reg != nil {
@@ -411,14 +350,8 @@ func (c *Core) imageNames(r store.Release) []string {
 	return names
 }
 
-// errPruneYielded ends a prune that stopped early because a build or pull
-// waited for the registry (registryGate's yield).
 var errPruneYielded = errors.New("the prune stopped early for a build or pull that needs the registry; the next prune goes on")
 
-// maybePruneRegistry starts a registry prune in the background if none
-// ran within registryPruneEvery and no build or pull uses the registry.
-// Deploys call it when they finish, and archives once they are committed.
-// A build or pull that comes meanwhile stops it (yieldPrune).
 func (c *Core) maybePruneRegistry() {
 	if c.reg == nil {
 		return
@@ -433,7 +366,7 @@ func (c *Core) maybePruneRegistry() {
 		yield()
 		return
 	}
-	c.wg.Add(1) // like finishArchive's stops
+	c.wg.Add(1)
 	c.goCaught("pruning the registry", func() {
 		defer c.wg.Done()
 		defer yield()
@@ -441,17 +374,6 @@ func (c *Core) maybePruneRegistry() {
 	})
 }
 
-// pruneRegistry deletes the manifests no release keeps (ListKeptDigests),
-// then collects unreferenced blobs if anything was deleted (now or by an
-// earlier prune whose collection failed), and returns how many manifests
-// it deleted. The caller has set pruning and holds the gate, which ends
-// ctx when a build or pull waits for the registry; pruneRegistry releases
-// both and records the outcome. A failed or stopped prune doesn't move
-// lastPrune, so the next deploy tries again; a stopped one (errPruneYielded)
-// is no failure: stopping a collection midway only leaves blobs for the
-// next one. A prune that skipped images it couldn't read or delete
-// (registry.Client.Prune) still counts as done, with an alert naming
-// them; the next prune tries them again.
 func (c *Core) pruneRegistry(ctx context.Context) (n int, err error) {
 	u := &c.images
 	var skipped []error
@@ -485,7 +407,7 @@ func (c *Core) pruneRegistry(ctx context.Context) (n int, err error) {
 			}
 		}
 		u.mu.Unlock()
-		// The alert is written without u.mu, which the console's reads take.
+
 		switch {
 		case err != nil:
 			c.connectionFailed(ctx, "registry:prune", "registry:prune", "The registry's prune is failing",
@@ -502,7 +424,7 @@ func (c *Core) pruneRegistry(ctx context.Context) (n int, err error) {
 		return 0, err
 	}
 	if len(keep) == 0 {
-		return 0, nil // nothing was ever pushed, or nothing is kept: leave it
+		return 0, nil
 	}
 	n, skipped, err = c.reg.Prune(ctx, keep)
 	u.mu.Lock()
@@ -524,8 +446,6 @@ func (c *Core) pruneRegistry(ctx context.Context) (n int, err error) {
 	return n, nil
 }
 
-// skippedSummary names what a prune skipped for its alert: the first
-// few, each with its reason, and how many more.
 func skippedSummary(skipped []error) string {
 	const shown = 3
 	parts := make([]string, 0, shown)
@@ -539,18 +459,8 @@ func skippedSummary(skipped []error) string {
 	return s
 }
 
-// keepReleases is the rollback window: how many of a service's newest
-// releases keep their images.
 func (c *Core) keepReleases() int { return max(c.cfg.Defaults.KeepReleases, 1) }
 
-// validateImageRef refuses image references a user gives that are under
-// the platform registry's host (registry, "" without one: those images
-// are pulled with tokens the control plane mints, see pullAllowed), or
-// whose registry is localhost or an address g refuses (imageAddrErr).
-// A reference Docker couldn't parse is refused too, before a release is
-// made for it; "" (no image) passes. Docker Hub refs and public
-// registries (ghcr.io, registry.example.com:5000) pass. Hostnames are
-// resolved when pulling (checkRegistry), not here.
 func validateImageRef(ref, registry string, g *egressGuard) error {
 	if _, ok := buildTagProject(ref); ok {
 		return invalid("image %q is a name Dock gives the images it builds, which are deployed by their service, not by name; deploy from source or promote, or use an image's name on its own registry", ref)
@@ -575,8 +485,6 @@ func validateImageRef(ref, registry string, g *egressGuard) error {
 	return nil
 }
 
-// registryAddr is a registry host[:port] without the port and brackets,
-// lower-cased: a name or an address.
 func registryAddr(host string) string {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
@@ -584,12 +492,6 @@ func registryAddr(host string) string {
 	return strings.ToLower(strings.Trim(host, "[]"))
 }
 
-// imageAddrErr refuses a registry at ip that g refuses. A server's Docker
-// daemon pulls from the host, outside the app firewall, so a pull from
-// such a registry would let anyone who can name an image reach the
-// server's own loopback services (the API, the registry), cloud metadata
-// or, unless the operator allows them for apps (`[network]
-// allow_private`), the LAN and tailnet.
 func imageAddrErr(g *egressGuard, ref string, ip netip.Addr) error {
 	if g.addrErr(ip) == nil {
 		return nil
@@ -600,18 +502,8 @@ func imageAddrErr(g *egressGuard, ref string, ip netip.Addr) error {
 	return invalid("image %q is on a registry at a private address (%s); push it to a public registry, or an operator lets apps and pulls reach that network with [network] allow_private", ref, ip)
 }
 
-// pullLookupTimeout bounds resolving a registry's name before a pull.
 const pullLookupTimeout = 5 * time.Second
 
-// checkRegistry refuses a pull of ref from its registry (host, as
-// imageRegistry returns it) when the host is, or its name resolves to, an
-// address imageAddrErr refuses. Every pull outside the platform registry
-// passes it through registryLogin. Docker Hub isn't looked up. The name
-// is resolved on the control plane, and a name it can't resolve is
-// refused: it may be one only a remote server's DNS knows, on its LAN.
-// Docker resolves the name again for the pull, and follows a registry's
-// token realm and redirects wherever they point; see docs/safety-model.md
-// for what that leaves open.
 func (c *Core) checkRegistry(ctx context.Context, ref, host string) error {
 	if host == dockerHub {
 		return nil
@@ -634,7 +526,6 @@ func (c *Core) checkRegistry(ctx context.Context, ref, host string) error {
 	return nil
 }
 
-// registryHost is the platform registry's host:port, "" without one.
 func (c *Core) registryHost() string {
 	if c.reg == nil {
 		return ""
@@ -642,9 +533,6 @@ func (c *Core) registryHost() string {
 	return c.reg.Host()
 }
 
-// registryHost returns the registry part (host[:port]) of an image
-// reference, or "" for Docker Hub. Like Docker, the first path component is
-// a registry only if it contains "." or ":" or is "localhost".
 func registryHost(ref string) string {
 	first, _, ok := strings.Cut(ref, "/")
 	if !ok || !strings.ContainsAny(first, ".:") && first != "localhost" {

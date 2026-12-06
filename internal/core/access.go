@@ -23,15 +23,8 @@ import (
 // one-minute grant and sends the browser to the domain's callback, which
 // trades it for a session cookie on that hostname.
 
-// accessBcryptCost is lower than bcrypt.DefaultCost on purpose: Caddy
-// checks the password on requests from new visitors and on every wrong
-// guess, on the server the apps share, and remembers only right ones. At
-// cost 6 a check takes about 3 ms; a 12-character password stays out of
-// reach of online guessing either way.
 const accessBcryptCost = 6
 
-// minAccessPassword is the shortest password a service accepts, as for
-// user accounts.
 const minAccessPassword = 12
 
 // ServiceAccess returns who can open a service's domains.
@@ -115,7 +108,7 @@ func (c *Core) SetServiceAccess(ctx context.Context, a Actor, ref ServiceRef, re
 		c.log.Error("apply routes after changing access", "service", ss.String(), "err", err)
 	}
 	c.audit(ctx, a, "service.access", &ss.project, &ss.env, ss.String(), summary)
-	// Its uptime checks gain or lose their session (uptimeEntry.accessKey).
+
 	c.kickUptime()
 	if req.Mode == apitypes.AccessPublic {
 		return apitypes.Access{Mode: apitypes.AccessPublic}, nil
@@ -123,8 +116,6 @@ func (c *Core) SetServiceAccess(ctx context.Context, a Actor, ref ServiceRef, re
 	return toAccess(row), nil
 }
 
-// accessUsername checks a basic-auth username: printable, no colon (it
-// ends the username in the header) and no braces (Caddy placeholders).
 func accessUsername(u string) (string, error) {
 	u = strings.TrimSpace(u)
 	switch {
@@ -136,9 +127,6 @@ func accessUsername(u string) (string, error) {
 	return u, nil
 }
 
-// accessPasswordHash hashes a new password, or keeps the current one when
-// none is given and the service already has one. The hash takes a bcrypt
-// slot like any other (hashAt).
 func (c *Core) accessPasswordHash(ctx context.Context, password string, cur store.ServiceAccess) (string, error) {
 	if password == "" && cur.Mode == string(apitypes.AccessPassword) {
 		return cur.PasswordHash, nil
@@ -149,8 +137,6 @@ func (c *Core) accessPasswordHash(ctx context.Context, password string, cur stor
 	return c.hashAt(ctx, password, accessBcryptCost)
 }
 
-// loginSupported checks that a server can check Dock logins: the control
-// plane's own always can, a node from protocol 5 on (as it last said).
 func (c *Core) loginSupported(serverID int64) error {
 	if serverID == c.localID || c.nodes == nil {
 		return nil
@@ -173,16 +159,14 @@ func (c *Core) loginSupported(serverID int64) error {
 // needs read access to the service's environment, in its org whichever
 // org they are acting in.
 func (c *Core) GrantAccess(ctx context.Context, a Actor, req apitypes.AccessGrantRequest) (apitypes.AccessGrant, error) {
-	// Only looked up, not validated: generated hostnames (under a dev
-	// base domain like localhost) never passed normalizeHostname.
+
 	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(req.Hostname)), ".")
 	if req.Nonce != "" && !access.ValidNonceHash(req.Nonce) {
 		return apitypes.AccessGrant{}, invalid("this sign-in link is incomplete; open https://%s/ again to sign in", host)
 	}
 	d, err := c.store.GetDomainByHostname(ctx, host)
 	if label, _, _ := strings.Cut(host, "."); store.IsNotFound(err) && labelRe.MatchString(label) {
-		// A name a wildcard domain covers: one valid label in front, so
-		// the callback below goes to a name under it.
+
 		d, err = c.store.GetDomainByHostname(ctx, wildcardOf(host))
 	}
 	if store.IsNotFound(err) {
@@ -226,22 +210,19 @@ func (c *Core) GrantAccess(ctx context.Context, a Actor, req apitypes.AccessGran
 	if user == "" {
 		user = a.Name
 	}
-	// A server that left a nonce in the browser gets a grant bound to it;
-	// one older than that sends none and only knows the plain grant.
+
 	grant := access.Sign(key, access.Grant, host, user, now().Add(access.GrantTTL))
 	if req.Nonce != "" {
 		grant = access.SignBound(key, host, req.Nonce, user, now().Add(access.GrantTTL))
 	}
 	q := url.Values{"grant": {grant}, "to": {access.LocalPath(req.To)}}
 	return apitypes.AccessGrant{
-		// host itself, which may be a name its wildcard domain covers.
+
 		URL:      strings.TrimSuffix(c.toDomain(ss, d, nil, ing).URL, d.Hostname) + host + access.CallbackPath + "?" + q.Encode(),
 		Hostname: host, Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
 	}, nil
 }
 
-// routeAccess is a routable domain's protection for Caddy, nil when its
-// service is public.
 func (c *Core) routeAccess(d store.ListRoutableDomainsRow) (*node.Access, error) {
 	switch apitypes.AccessMode(d.AccessMode) {
 	case apitypes.AccessPassword:
@@ -264,8 +245,6 @@ func (c *Core) probeKey(serviceID int64) []byte {
 	return c.box.Tag("access probe key", []byte(strconv.FormatInt(serviceID, 10)))
 }
 
-// dockURL is where people reach Dock's UI: its public address, or the
-// private one without it.
 func (c *Core) dockURL() string {
 	if u := c.publicURL(); u != "" {
 		return u

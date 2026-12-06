@@ -9,8 +9,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/compose"
 )
 
-// maxComposeSize caps a Compose file and each file it reads, like a
-// project file.
 const maxComposeSize = 1 << 20
 
 // ImportCompose converts a Docker Compose file into a project file and
@@ -42,10 +40,6 @@ func (c *Core) ImportCompose(ctx context.Context, a Actor, project string, req a
 	return out, nil
 }
 
-// convertCompose converts req's Compose file into project's project file
-// (out.File, with its warnings, secrets and builds; no plan yet) and the
-// request that plans or stages it in req.Environment, with the secrets'
-// values. It reads nothing: ImportCompose and Compose syncs plan it.
 func convertCompose(project string, req apitypes.ComposeImportRequest) (apitypes.ComposeImport, apitypes.ApplyRequest, error) {
 	var ar apitypes.ApplyRequest
 	out := apitypes.ComposeImport{Warnings: []apitypes.ComposeWarning{}, Secrets: []apitypes.ComposeSecret{}, Builds: []apitypes.ComposeBuild{}, MissingFiles: []string{}, Plan: newPlan(project)}
@@ -72,9 +66,7 @@ func convertCompose(project string, req apitypes.ComposeImportRequest) (apitypes
 	if len(res.File.Environments) != 1 {
 		return out, ar, fmt.Errorf("a converted Compose file has %d environments, not one", len(res.File.Environments))
 	}
-	// A Compose file has no say in an environment's kind: an existing one
-	// keeps its own, a new one gets its name's default. So the file names
-	// none, whichever environment it goes in.
+
 	env := cmp.Or(req.Environment, res.File.Environments[0].Name)
 	res.File.Environments[0].Name, res.File.Environments[0].Kind = env, ""
 	b, err := res.File.TOMLWith("Tempo Dock project " + project + ", converted from a Docker Compose file with `dock import compose`.\n" +
@@ -85,7 +77,6 @@ func convertCompose(project string, req apitypes.ComposeImportRequest) (apitypes
 	}
 	out.File = string(b)
 
-	// The secrets' values: the Compose file's, replaced or given by req.
 	values := map[varKey]string{}
 	for _, s := range res.Secrets {
 		out.Secrets = append(out.Secrets, apitypes.ComposeSecret{Environment: env, Service: s.Service, Key: s.Key, HasValue: s.Value != ""})

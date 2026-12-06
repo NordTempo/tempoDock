@@ -46,18 +46,13 @@ import (
 //     an answer from since the step-up started (ssoFlow.confirmed).
 
 const (
-	// ssoTimeout bounds each request to an identity provider.
 	ssoTimeout = 10 * time.Second
-	// ssoLogoutTimeout bounds reading a provider's discovery when signing
-	// out: past it, the person is signed out of Dock only.
+
 	ssoLogoutTimeout = 3 * time.Second
-	// ssoMaxResponse bounds what Dock reads of a provider's answer.
+
 	ssoMaxResponse = 1 << 20
 )
 
-// ssoState is single sign-on's in-memory side: the flows waiting for a
-// provider's answer, the client that talks to providers, and where GitHub
-// and Microsoft are (tests point them at fakes).
 type ssoState struct {
 	flows     *ceremonies
 	client    *http.Client
@@ -74,8 +69,6 @@ func newSSOState() ssoState {
 	}
 }
 
-// limitedTransport cuts responses off at ssoMaxResponse: the OIDC
-// libraries read whole bodies.
 type limitedTransport struct{ next http.RoundTripper }
 
 // RoundTrip sends r and limits the response's body.
@@ -92,30 +85,23 @@ type limitedBody struct {
 	io.Closer
 }
 
-// ssoFlow is a single sign-on waiting for the provider's answer.
 type ssoFlow struct {
 	providerID int64
-	// kind and issuer are the provider's when the flow started; a change
-	// meanwhile ends it.
+
 	kind   string
 	issuer string
-	// provider is an OpenID Connect issuer's discovery, reused for the
-	// code exchange and the ID token's keys; nil for GitHub.
+
 	provider *oidc.Provider
 	nonce    string
 	verifier string
-	// binding is the hash of the value in the browser's cookie.
+
 	binding string
 	to      string
-	// confirm marks a step-up, started at started: its answer must be
-	// from a sign-in at the provider since (confirmed).
+
 	confirm bool
 	started time.Time
 }
 
-// discover reads issuer's OpenID Connect discovery document. A failure is
-// logged in full; callers tell people only that it failed, never what the
-// issuer answered.
 func (s ssoState) discover(ctx context.Context, log *slog.Logger, issuer string) (*oidc.Provider, error) {
 	p, err := oidc.NewProvider(oidc.ClientContext(ctx, s.client), issuer)
 	if err != nil {
@@ -126,7 +112,6 @@ func (s ssoState) discover(ctx context.Context, log *slog.Logger, issuer string)
 	return p, nil
 }
 
-// githubEndpoints is where Dock finds GitHub: its OAuth pages and its API.
 type githubEndpoints struct {
 	AuthURL, TokenURL, API string
 }
@@ -186,14 +171,6 @@ func (c *Core) StartSSO(ctx context.Context, req apitypes.SSOStartRequest, clien
 	return SSOStart{SSOStart: apitypes.SSOStart{URL: authURL}, Binding: binding}, nil
 }
 
-// ssoConfirmOptions asks an OpenID Connect provider to have the person
-// sign in again even with a live session of its own, for a step-up:
-// max_age=0, which also makes auth_time a required claim of the answer
-// (OpenID Connect Core 3.1.2.1), and prompt=login. Each provider gets
-// only what its documentation lists: Google no prompt=login, Microsoft
-// no max_age. The answer counts only when it is from since the step-up
-// started (confirmed), so a provider that ignores the request confirms
-// nothing. GitHub's OAuth has neither; its step-ups reuse its session.
 func ssoConfirmOptions(kind string) []oauth2.AuthCodeOption {
 	var opts []oauth2.AuthCodeOption
 	if kind != string(apitypes.SSOMicrosoft) {
@@ -205,19 +182,8 @@ func ssoConfirmOptions(kind string) []oauth2.AuthCodeOption {
 	return opts
 }
 
-// ssoConfirmSkew is how far a provider's clock may be behind Dock's when
-// a step-up compares its auth_time with when the step-up started.
 const ssoConfirmSkew = time.Minute
 
-// confirmed checks a step-up's answer: the provider must have signed the
-// person in since the step-up started. Its auth_time says so, and one
-// from before (the provider answered from the session it already had)
-// confirms nothing for any provider. Without an auth_time, a kind known
-// to send it (ssoSendsAuthTime) is refused; for the others the ID token
-// must at least be issued since the step-up started, for the request
-// that asked for a new sign-in (state and nonce are checked before
-// this), and the gap is logged. A refusal leaves the session the person
-// has as it was.
 func (f *ssoFlow) confirmed(log *slog.Logger, p store.SsoProvider, authAt, issuedAt time.Time) error {
 	if !f.confirm {
 		return nil
@@ -242,17 +208,8 @@ func (f *ssoFlow) confirmed(log *slog.Logger, p store.SsoProvider, authAt, issue
 // signing out there (post_logout_redirect_uri): Dock's sign-in page.
 const SSOLogoutRedirectPath = "/login"
 
-// ssoLogoutRedirectURL is the post-logout redirect URI operators register
-// at each provider.
 func (c *Core) ssoLogoutRedirectURL() string { return c.dockURL() + SSOLogoutRedirectPath }
 
-// endSessionURL is where the browser ends its session at provider id
-// after signing out of Dock (OpenID Connect RP-Initiated Logout 1.0): the
-// provider's end_session_endpoint with the session's ID token as
-// id_token_hint (when kept), Dock's client_id, and Dock's sign-in page to
-// come back to. "" when there is nothing to end there: GitHub, a provider
-// without the endpoint (Google), one that is gone or doesn't answer in
-// time. The person is signed out of Dock either way.
 func (c *Core) endSessionURL(ctx context.Context, providerID int64, idToken string) string {
 	p, err := c.store.GetSSOProvider(ctx, providerID)
 	if err != nil || p.Kind == string(apitypes.SSOGitHub) {
@@ -270,7 +227,7 @@ func (c *Core) endSessionURL(ctx context.Context, providerID int64, idToken stri
 	if err := prov.Claims(&doc); err != nil || doc.EndSession == "" {
 		return ""
 	}
-	// The browser is sent there: never anything but a web page.
+
 	u, err := url.Parse(doc.EndSession)
 	if err != nil || u.Host == "" || u.Scheme != "https" && (u.Scheme != "http" || !loopbackHost(u.Hostname())) {
 		c.log.Warn("sso: end_session_endpoint is not an https URL", "provider", p.Name, "endpoint", doc.EndSession)
@@ -286,8 +243,6 @@ func (c *Core) endSessionURL(ctx context.Context, providerID int64, idToken stri
 	return u.String()
 }
 
-// openIDToken opens the ID token sealed with session s; "" for none, or
-// one that doesn't open (logged): logout then sends client_id alone.
 func (c *Core) openIDToken(s store.Session) string {
 	if len(s.SsoIDToken) == 0 {
 		return ""
@@ -300,8 +255,6 @@ func (c *Core) openIDToken(s store.Session) string {
 	return string(b)
 }
 
-// oauthConfig is the OAuth 2.0 client Dock is at provider p; prov is its
-// discovery, nil for GitHub.
 func (c *Core) oauthConfig(p store.SsoProvider, prov *oidc.Provider, secret string) *oauth2.Config {
 	cfg := &oauth2.Config{ClientID: p.ClientID, ClientSecret: secret, RedirectURL: c.ssoRedirectURL()}
 	if prov == nil {
@@ -390,11 +343,8 @@ var SSOReasons = []string{
 	SSONoEmail, SSONoEmailGitHub, SSOUnverified, SSOUnverifiedGitHub, SSOUnverifiedMicrosoft, SSODisabled, SSONotConfirmed, SSONoSignInTime, SSOStartAgain, SSOFailed,
 }
 
-// ssoFail is err as an SSOFailure for reason.
 func ssoFail(reason string, err error) error { return &SSOFailure{Reason: reason, err: err} }
 
-// errInviteOnly is ssoUser's refusal of a person with no account and no
-// invite on an invite-only Dock.
 var errInviteOnly = errf(apitypes.CodeForbidden, "this Dock is invite only, and you have no account and no open invite; ask an organization's admin for an invite")
 
 // FinishSSO finishes a single sign-on the provider sent the browser back
@@ -438,9 +388,6 @@ func (c *Core) FinishSSO(ctx context.Context, cb SSOCallback, clientIP string) (
 	return SSOResult{LoginResult: res, To: c.ssoLanding(ctx, f.to)}, nil
 }
 
-// ssoLanding is where a finished sign-in lands: where it started, unless
-// that is an invite link the sign-in just used up (a new account accepts
-// its invites), which would only say it doesn't work; then the start.
 func (c *Core) ssoLanding(ctx context.Context, to string) string {
 	code, ok := strings.CutPrefix(to, "/invite/")
 	if !ok {
@@ -452,24 +399,17 @@ func (c *Core) ssoLanding(ctx context.Context, to string) string {
 	return to
 }
 
-// errSSOAnswer is the refusal for an answer from provider label that
-// doesn't check out; the details go to the log.
 func errSSOAnswer(label string) error {
 	return ssoFail(SSOBadAnswer, errf(apitypes.CodeUnauthorized, "%s's answer didn't check out; try again, or ask an operator to check the %s provider in the console", label, label))
 }
 
-// ssoPerson is who a provider says signed in, and when the provider last
-// had them sign in (auth_time; zero when it doesn't say).
 type ssoPerson struct {
 	subject, email, name string
 	authAt               time.Time
-	// idToken is the raw ID token, kept for signing out at the provider;
-	// "" for GitHub.
+
 	idToken string
 }
 
-// finishSSO checks the provider's answer for flow f and signs the person
-// in; email is set once the provider names them.
 func (c *Core) finishSSO(ctx context.Context, p store.SsoProvider, f *ssoFlow, cb SSOCallback, clientIP string, email *string) (LoginResult, error) {
 	log := c.log.With("provider", p.Name, "ip", clientIP)
 	if cb.Binding == "" || subtle.ConstantTimeCompare([]byte(hashSecret(cb.Binding)), []byte(f.binding)) != 1 {
@@ -519,9 +459,6 @@ func (c *Core) finishSSO(ctx context.Context, p store.SsoProvider, f *ssoFlow, c
 	return c.signIn(ctx, u, via, clientIP)
 }
 
-// oidcPerson reads who an OpenID Connect provider's ID token names: it
-// must be signed by the issuer for Dock's client, fresh, carry the flow's
-// nonce, and name a verified email.
 func oidcPerson(ctx context.Context, log *slog.Logger, p store.SsoProvider, f *ssoFlow, tok *oauth2.Token) (ssoPerson, error) {
 	raw, _ := tok.Extra("id_token").(string)
 	if raw == "" {
@@ -540,13 +477,11 @@ func oidcPerson(ctx context.Context, log *slog.Logger, p store.SsoProvider, f *s
 	var claims struct {
 		Email         string `json:"email"`
 		EmailVerified any    `json:"email_verified"`
-		// EmailDomainVerified is Microsoft's xms_edov, an optional claim:
-		// the email's domain is verified by the tenant that owns it.
+
 		EmailDomainVerified any    `json:"xms_edov"`
 		Name                string `json:"name"`
 		PreferredUsername   string `json:"preferred_username"`
-		// AuthTime is when the person last signed in at the provider,
-		// in seconds since 1970.
+
 		AuthTime float64 `json:"auth_time"`
 	}
 	if err := idt.Claims(&claims); err != nil {
@@ -574,9 +509,6 @@ func oidcPerson(ctx context.Context, log *slog.Logger, p store.SsoProvider, f *s
 	return who, f.confirmed(log, p, who.authAt, idt.IssuedAt)
 }
 
-// githubPerson reads who signed in at GitHub from its API: the account
-// (its numeric id is the subject; logins can be renamed) and its primary
-// email, which must be verified.
 func (c *Core) githubPerson(ctx context.Context, log *slog.Logger, p store.SsoProvider, tok *oauth2.Token) (ssoPerson, error) {
 	var user struct {
 		ID    int64  `json:"id"`
@@ -611,7 +543,6 @@ func (c *Core) githubPerson(ctx context.Context, log *slog.Logger, p store.SsoPr
 	return who, nil
 }
 
-// githubGet reads path of GitHub's API with the person's token into v.
 func (c *Core) githubGet(ctx context.Context, tok *oauth2.Token, path string, v any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.sso.github.API+path, nil)
 	if err != nil {
@@ -630,15 +561,6 @@ func (c *Core) githubGet(ctx context.Context, tok *oauth2.Token, path string, v 
 	return json.NewDecoder(resp.Body).Decode(v)
 }
 
-// ssoUser maps the person provider p vouched for to a Dock account:
-//
-//  1. by their identity (provider, subject), linked on an earlier sign-in;
-//  2. else by their verified email to an existing account, linked now
-//     (taken over first if its email was never proven: takeOver);
-//  3. else a new account, in no org, when they have open invites (all
-//     accepted now) or the platform isn't invite only.
-//
-// Otherwise errInviteOnly. Accounts are refused while disabled.
 func (c *Core) ssoUser(ctx context.Context, p store.SsoProvider, who ssoPerson) (store.User, error) {
 	var u store.User
 	id, err := c.store.GetSSOIdentity(ctx, store.GetSSOIdentityParams{ProviderID: p.ID, Subject: who.subject})
@@ -665,20 +587,13 @@ func (c *Core) ssoUser(ctx context.Context, p store.SsoProvider, who ssoPerson) 
 		return c.takeOver(ctx, p, who, u)
 	}
 	err = c.store.CreateSSOIdentity(ctx, store.CreateSSOIdentityParams{ProviderID: p.ID, Subject: who.subject, UserID: u.ID, Email: who.email, CreatedAt: now()})
-	if err != nil && !store.IsUnique(err) { // a concurrent sign-in linked it
+	if err != nil && !store.IsUnique(err) {
 		return store.User{}, err
 	}
 	c.audit(ctx, userActor(u), "user.sso_link", nil, nil, u.Email, fmt.Sprintf("linked %s to their %s identity (%s)", u.Email, p.Label, p.Name))
 	return u, nil
 }
 
-// takeOver gives an account whose email was never proven (an invite
-// sign-up's, whose password whoever held the invite code chose) to the
-// person p just vouched for as its email's owner, and links their
-// identity. Whoever set it up loses every way in: sessions and tokens
-// end, the password becomes an unknown random one and the second factors
-// and recovery codes go. The account keeps its orgs and roles, which
-// were the invite's for this email. Audited, with what was removed.
 func (c *Core) takeOver(ctx context.Context, p store.SsoProvider, who ssoPerson, u store.User) (store.User, error) {
 	hash, err := c.hashPassword(ctx, generatePassword())
 	if err != nil {
@@ -688,7 +603,7 @@ func (c *Core) takeOver(ctx context.Context, p store.SsoProvider, who ssoPerson,
 	var tokens []int64
 	took := false
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		// Proven once: a concurrent sign-in that got here first took it.
+
 		n, err := q.ProveUserEmail(ctx, u.ID)
 		if err != nil || n == 0 {
 			return err
@@ -708,7 +623,7 @@ func (c *Core) takeOver(ctx context.Context, p store.SsoProvider, who ssoPerson,
 		}
 		err = q.CreateSSOIdentity(ctx, store.CreateSSOIdentityParams{ProviderID: p.ID, Subject: who.subject, UserID: u.ID, Email: who.email, CreatedAt: now()})
 		if store.IsUnique(err) {
-			return nil // a concurrent sign-in linked it
+			return nil
 		}
 		return err
 	})
@@ -728,14 +643,6 @@ func (c *Core) takeOver(ctx context.Context, p store.SsoProvider, who ssoPerson,
 	return u, nil
 }
 
-// dropSetUp removes what whoever set up an account whose email was never
-// proven may have left on it, in q's transaction, when its email's owner
-// takes it (a single sign-on, takeOver; a reset link, which reached the
-// mailbox): its second factors and recovery codes, and the tokens made
-// from it. It returns how many factors and which tokens: once the
-// transaction is committed, the caller ends what those tokens hold open
-// (tokensEnded). Sessions and `dock login` tokens are the caller's to
-// end (endUserAccess).
 func dropSetUp(ctx context.Context, q *store.Queries, userID int64) (factors int64, tokens []int64, err error) {
 	if factors, err = q.DeleteUserFactors(ctx, userID); err != nil {
 		return 0, nil, err
@@ -750,17 +657,12 @@ func dropSetUp(ctx context.Context, q *store.Queries, userID int64) (factors int
 	return factors, tokens, err
 }
 
-// tokensEnded ends what the revoked tokens hold open.
 func (c *Core) tokensEnded(ids []int64) {
 	for _, id := range ids {
 		c.accessChanged(accessChange{tokenID: id})
 	}
 }
 
-// ssoNewUser creates the account of a person p vouched for, with an
-// unusable random password (they sign in through a provider; an operator
-// can give them a password), and accepts their open invites. On an
-// invite-only platform, someone without an invite gets errInviteOnly.
 func (c *Core) ssoNewUser(ctx context.Context, p store.SsoProvider, who ssoPerson) (store.User, error) {
 	invites, err := c.store.ListOpenInvitesByEmail(ctx, store.ListOpenInvitesByEmailParams{Email: who.email, Now: now()})
 	if err != nil {
@@ -792,7 +694,7 @@ func (c *Core) ssoNewUser(ctx context.Context, p store.SsoProvider, who ssoPerso
 		}
 		seen := map[int64]bool{}
 		for _, r := range invites {
-			if seen[r.Org.ID] { // two invites to one org: the first counts
+			if seen[r.Org.ID] {
 				continue
 			}
 			seen[r.Org.ID] = true
@@ -817,8 +719,6 @@ func (c *Core) ssoNewUser(ctx context.Context, p store.SsoProvider, who ssoPerso
 	return u, nil
 }
 
-// landingPath checks where to send the browser after signing in: a path
-// on Dock, never another site.
 func landingPath(to string) (string, error) {
 	if to == "" {
 		return "/", nil
@@ -830,8 +730,6 @@ func landingPath(to string) (string, error) {
 	return to, nil
 }
 
-// emailVerified reads the email_verified claim (or Microsoft's xms_edov):
-// a boolean, or the string "true" some providers send.
 func emailVerified(v any) bool {
 	switch v := v.(type) {
 	case bool:

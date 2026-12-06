@@ -22,13 +22,10 @@ import (
 // flight names its provider.
 const SSOCallbackPath = "/api/" + apitypes.APIVersion + "/auth/sso/callback"
 
-// googleIssuer is the issuer of the google kind.
 const googleIssuer = "https://accounts.google.com"
 
-// maxSSOLabel bounds a provider's label, in characters.
 const maxSSOLabel = 40
 
-// ssoRedirectURL is the redirect URI operators register at each provider.
 func (c *Core) ssoRedirectURL() string { return c.dockURL() + SSOCallbackPath }
 
 // ListSSOProviders returns the platform's identity providers and the
@@ -347,8 +344,6 @@ func (c *Core) SignInMethods(ctx context.Context) (apitypes.SignInMethods, error
 	return out, nil
 }
 
-// signInSettings reads the platform's sign-in switches: both on until an
-// operator first sets them.
 func signInSettings(ctx context.Context, q *store.Queries) (apitypes.SignInSettings, error) {
 	row, err := q.GetSignInSettings(ctx)
 	if store.IsNotFound(err) {
@@ -357,8 +352,6 @@ func signInSettings(ctx context.Context, q *store.Queries) (apitypes.SignInSetti
 	return apitypes.SignInSettings{PasswordSignIn: row.PasswordSignIn, InviteOnly: row.InviteOnly}, err
 }
 
-// requireSSOOperator checks the actor may change the platform's sign-in:
-// an operator, recently confirmed.
 func requireSSOOperator(a Actor) error {
 	if err := a.requirePlatform(PlatformSettings, "managing single sign-on"); err != nil {
 		return err
@@ -366,7 +359,6 @@ func requireSSOOperator(a Actor) error {
 	return a.requireRecent("changing how people sign in")
 }
 
-// ssoProviderNamed loads provider name.
 func (c *Core) ssoProviderNamed(ctx context.Context, name string) (store.SsoProvider, error) {
 	p, err := c.store.GetSSOProviderByName(ctx, name)
 	if store.IsNotFound(err) {
@@ -375,8 +367,6 @@ func (c *Core) ssoProviderNamed(ctx context.Context, name string) (store.SsoProv
 	return p, err
 }
 
-// toSSOProvider is provider p for the API, with what a named kind's
-// issuer was built from.
 func (c *Core) toSSOProvider(p store.SsoProvider, linked int64) apitypes.SSOProvider {
 	return apitypes.SSOProvider{
 		Name: p.Name, Kind: apitypes.SSOKind(p.Kind), Label: p.Label, Issuer: p.Issuer,
@@ -385,7 +375,6 @@ func (c *Core) toSSOProvider(p store.SsoProvider, linked int64) apitypes.SSOProv
 	}
 }
 
-// issuerNote is ", <issuer>" for the audit log; "" for none.
 func issuerNote(issuer string) string {
 	if issuer == "" {
 		return ""
@@ -393,7 +382,6 @@ func issuerNote(issuer string) string {
 	return ", " + issuer
 }
 
-// validLabel checks the name a provider's button shows.
 func validLabel(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if n := utf8.RuneCountInString(s); n == 0 || n > maxSSOLabel {
@@ -402,9 +390,6 @@ func validLabel(s string) (string, error) {
 	return clean(s, maxSSOLabel, s), nil
 }
 
-// validIssuer checks an issuer URL: https, or http on this machine for
-// trying a provider out. OpenID Connect compares issuers exactly, so it
-// is kept as given, without a trailing slash added or removed.
 func validIssuer(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	u, err := url.Parse(s)
@@ -420,7 +405,6 @@ func validIssuer(s string) (string, error) {
 	return s, nil
 }
 
-// loopbackHost reports whether host is this machine.
 func loopbackHost(host string) bool {
 	if host == "localhost" {
 		return true

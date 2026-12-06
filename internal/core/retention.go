@@ -38,23 +38,18 @@ import (
 // server's prune removes is in prune.go.
 
 const (
-	// retentionEvery is the least time between two retention passes.
 	retentionEvery = time.Hour
-	// pruneEvery is the least time between two prunes of one server.
+
 	pruneEvery = time.Hour
-	// retentionBatch is how many rows one transaction deletes, and
-	// retentionBatches how many batches of each kind a pass runs: a large
-	// backlog (the first pass after an upgrade) is worked off over a few
-	// hours rather than in one long pass.
+
 	retentionBatch   = 200
 	retentionBatches = 10
 )
 
-// retention is when retention last ran and the state of server prunes.
 type retention struct {
 	mu      sync.Mutex
 	last    time.Time
-	pruned  map[int64]time.Time // by server ID
+	pruned  map[int64]time.Time
 	pruning map[int64]bool
 	// full are the servers whose last sample showed Docker's disk past
 	// [retention] prune_disk_percent: no new preview goes there (ADR 0056).
@@ -65,9 +60,6 @@ func newRetention() *retention {
 	return &retention{pruned: map[int64]time.Time{}, pruning: map[int64]bool{}, full: map[int64]bool{}}
 }
 
-// retentionTick runs on the statistics tick with its fresh host samples:
-// it starts prunes of servers whose disk is past the threshold, and a
-// retention pass when one is due.
 func (c *Core) retentionTick(ctx context.Context, now time.Time, servers []store.Server, hosts map[int64]apitypes.ServerUsage) {
 	if p := c.cfg.Retention.PruneDiskPercent; p > 0 {
 		for _, srv := range servers {
@@ -75,8 +67,7 @@ func (c *Core) retentionTick(ctx context.Context, now time.Time, servers []store
 			if !ok || len(u.Disks) == 0 || u.Disks[0].TotalBytes <= 0 {
 				continue
 			}
-			// Disks[0] is the filesystem of Docker's data root: images and
-			// BuildKit's cache volume live there.
+
 			full := 100*float64(u.Disks[0].UsedBytes)/float64(u.Disks[0].TotalBytes) >= float64(p)
 			c.retention.mu.Lock()
 			c.retention.full[srv.ID] = full
@@ -95,9 +86,7 @@ func (c *Core) retentionTick(ctx context.Context, now time.Time, servers []store
 	r.mu.Unlock()
 	if due {
 		c.retain(ctx, now)
-		// This server's log archives are pruned in process (a few
-		// directory reads); remote servers answer in the background, so
-		// the tick never waits on one.
+
 		remote := slices.Clone(servers)
 		if i := slices.IndexFunc(servers, func(s store.Server) bool { return s.ID == c.localID }); i >= 0 {
 			c.pruneLogs(ctx, servers[i:i+1])
@@ -109,16 +98,12 @@ func (c *Core) retentionTick(ctx context.Context, now time.Time, servers []store
 	}
 }
 
-// diskFull reports whether a server's last sample showed its disk past
-// [retention] prune_disk_percent.
 func (c *Core) diskFull(serverID int64) bool {
 	c.retention.mu.Lock()
 	defer c.retention.mu.Unlock()
 	return c.retention.full[serverID]
 }
 
-// maybePrune starts pruning a server in the background unless it is being
-// pruned or was within pruneEvery.
 func (c *Core) maybePrune(srv store.Server, now time.Time) {
 	r := c.retention
 	r.mu.Lock()
@@ -133,8 +118,7 @@ func (c *Core) maybePrune(srv store.Server, now time.Time) {
 	c.wg.Add(1)
 	c.goCaught("pruning a full disk", func() {
 		defer c.wg.Done()
-		// Recorded as run even if it failed or panicked: the next try
-		// waits pruneEvery either way.
+
 		defer c.releasePrune(srv.ID, true)
 		started := time.Now()
 		res, err := c.pruneServer(c.ctx, srv, nil)
@@ -146,24 +130,19 @@ func (c *Core) maybePrune(srv store.Server, now time.Time) {
 	})
 }
 
-// buildCacheKeep is how much BuildKit cache a prune leaves, in bytes.
 func (c *Core) buildCacheKeep() int64 { return int64(c.cfg.Retention.BuildCacheKeepMB) << 20 }
 
-// retained counts what one retention pass removed.
 type retained struct {
 	releases, audit int
 	alerts          int64
 	requests        int64
-	// quietErrors are error issues that resolved by themselves, errors
-	// resolved ones deleted.
+
 	quietErrors, errors int64
 	diagnoses           int64
 	scans               int
 	emails              int64
 }
 
-// retain runs one retention pass. Failures are logged; the next pass
-// tries again.
 func (c *Core) retain(ctx context.Context, now time.Time) retained {
 	started := time.Now()
 	var out retained
@@ -212,10 +191,6 @@ func (c *Core) retain(ctx context.Context, now time.Time) retained {
 
 func days(n int) time.Duration { return time.Duration(n) * 24 * time.Hour }
 
-// trimReleaseHistory deletes the history of releases out of their
-// rollback window and older than build_log_days: files first, then the
-// release's events, and marks the release trimmed. A crash in between
-// leaves the release untrimmed, and the next pass finishes it.
 func (c *Core) trimReleaseHistory(ctx context.Context, now time.Time) (int, error) {
 	cutoff := now.Add(-days(c.cfg.Retention.BuildLogDays)).UTC()
 	keep := int64(c.keepReleases())
@@ -259,14 +234,10 @@ func (c *Core) trimReleaseHistory(ctx context.Context, now time.Time) (int, erro
 	return n, nil
 }
 
-// trimAudit deletes audit events (and their details) from the start of
-// the log while they are older than audit_days or past audit_max_events.
-// IDs and times grow together, so the log is trimmed from its start and
-// a pass with nothing to do reads one row.
 func (c *Core) trimAudit(ctx context.Context, now time.Time) (int, error) {
 	cfg := c.cfg.Retention
 	cutoff := now.Add(-days(cfg.AuditDays))
-	var capID int64 // events up to it are past audit_max_events
+	var capID int64
 	if cfg.AuditMaxEvents > 0 {
 		maxID, err := c.store.MaxAuditEventID(ctx)
 		if err != nil {

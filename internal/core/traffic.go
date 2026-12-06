@@ -28,42 +28,32 @@ const (
 	trafficHour      = 3600
 	trafficKeep1m    = 24 * 60 * 60
 	trafficKeepHours = 30 * 24 * 60 * 60
-	// trafficTopPaths is how many paths ServiceTraffic lists.
+
 	trafficTopPaths = 20
-	// maxTrafficBots bounds a service's bots in a tick: above the
-	// catalog's size (internal/analytics/bots).
+
 	maxTrafficBots = 512
 )
 
-// trafficState is the collector's traffic memory; only the tick's
-// goroutine uses it.
 type trafficState struct {
-	// hosts maps hostnames to their services, reloaded when a drained
-	// hostname is missing and after routes changed (changed).
 	hosts map[string]store.ListTrafficHostsRow
-	// changed is Core.routesChanged when hosts was dropped last.
+
 	changed uint64
-	// hour is the hour paths are added to; when it changes, the hour
-	// before is trimmed.
+
 	hour int64
-	// services are the current tick's counts per service.
+
 	services map[int64]*serviceTraffic
 }
 
-// serviceTraffic is one service's traffic in a tick, added up over its
-// hostnames.
 type serviceTraffic struct {
 	host   store.ListTrafficHostsRow
-	counts node.HostTraffic // without Paths and Bots
+	counts node.HostTraffic
 	paths  map[trafficPathKey]*node.PathCount
 	// bots are each bot's requests (ADR 0116), by ID; nil without any.
 	bots map[string]*node.BotCount
 }
 
-// trafficPathKey is a path's method and path.
 type trafficPathKey struct{ method, path string }
 
-// loadHosts reads the hostname map again.
 func (tr *trafficState) loadHosts(ctx context.Context, q *store.Queries) error {
 	rows, err := q.ListTrafficHosts(ctx)
 	if err != nil {
@@ -76,8 +66,6 @@ func (tr *trafficState) loadHosts(ctx context.Context, q *store.Queries) error {
 	return nil
 }
 
-// lookup finds the service host is counted for: its own domain, or the
-// wildcard domain covering it.
 func (tr *trafficState) lookup(host string) (store.ListTrafficHostsRow, bool) {
 	if row, ok := tr.hosts[host]; ok {
 		return row, true
@@ -86,9 +74,6 @@ func (tr *trafficState) lookup(host string) (store.ListTrafficHostsRow, bool) {
 	return row, ok
 }
 
-// addUp adds what one server drained to its services' counts. A hostname
-// counts only for a service on that server, so a server can't report
-// traffic for another's services.
 func (tr *trafficState) addUp(ctx context.Context, q *store.Queries, serverID int64, hosts []node.HostTraffic, reloaded *bool) error {
 	for _, h := range hosts {
 		row, ok := tr.lookup(h.Host)
@@ -100,7 +85,7 @@ func (tr *trafficState) addUp(ctx context.Context, q *store.Queries, serverID in
 			row, ok = tr.lookup(h.Host)
 		}
 		if !ok || row.ServerID != serverID {
-			continue // a domain removed since, or not this server's
+			continue
 		}
 		st := tr.services[row.ServiceID]
 		if st == nil {
@@ -127,8 +112,7 @@ func (tr *trafficState) addUp(ctx context.Context, q *store.Queries, serverID in
 				sum.Latency[i] += n
 			}
 		}
-		// A node sends each bot once per hostname; more than the catalog
-		// holds would be a node gone wrong.
+
 		for _, b := range h.Bots[:min(len(h.Bots), maxTrafficBots)] {
 			sum := st.bots[b.ID]
 			if sum == nil {
@@ -150,8 +134,6 @@ func (tr *trafficState) addUp(ctx context.Context, q *store.Queries, serverID in
 	return nil
 }
 
-// trafficTick stores and publishes the traffic the tick's samples
-// drained. at is the start of the minute the counts are stored as.
 func (c *Core) trafficTick(ctx context.Context, col *collector, now time.Time, at int64) {
 	tr := &col.traffic
 	if hour := at - at%trafficHour; hour != tr.hour {
@@ -163,7 +145,7 @@ func (c *Core) trafficTick(ctx context.Context, col *collector, now time.Time, a
 	}
 	clear(tr.services)
 	if n := c.routesChanged.Load(); n != tr.changed {
-		tr.hosts, tr.changed = nil, n // read again at the first drained hostname
+		tr.hosts, tr.changed = nil, n
 	}
 	reloaded := false
 	for i := range col.samples {
@@ -230,8 +212,6 @@ func (c *Core) trafficTick(ctx context.Context, col *collector, now time.Time, a
 	c.publishTraffic(tr, points, at, now)
 }
 
-// trafficNewHour starts a new hour: it trims the paths of the hour before
-// and prunes what is past retention.
 func (c *Core) trafficNewHour(ctx context.Context, hour, now int64) error {
 	return c.store.Tx(ctx, func(q *store.Queries) error {
 		if err := q.TrimTrafficPaths(ctx, hour-trafficHour); err != nil {
@@ -249,8 +229,6 @@ func (c *Core) trafficNewHour(ctx context.Context, hour, now int64) error {
 	})
 }
 
-// publishTraffic sends one traffic event per environment with the minute
-// points of its services, by service name.
 func (c *Core) publishTraffic(tr *trafficState, points map[int64]apitypes.TrafficPoint, at int64, now time.Time) {
 	byEnv := map[int64][]int64{}
 	for id, st := range tr.services {
@@ -270,13 +248,10 @@ func (c *Core) publishTraffic(tr *trafficState, points map[int64]apitypes.Traffi
 	}
 }
 
-// trafficPoint builds a point from stored columns.
 func trafficPoint(at, requests, s2, s3, s4, s5, bytes, durationMS int64) apitypes.TrafficPoint {
 	return apitypes.TrafficPoint{Time: time.Unix(at, 0).UTC(), TrafficCounts: trafficCounts(requests, s2, s3, s4, s5, bytes, durationMS)}
 }
 
-// trafficCounts builds counts from stored columns, with the average
-// duration per request.
 func trafficCounts(requests, s2, s3, s4, s5, bytes, durationMS int64) apitypes.TrafficCounts {
 	t := apitypes.TrafficCounts{
 		Requests: requests, Status2xx: s2, Status3xx: s3, Status4xx: s4, Status5xx: s5, Bytes: bytes,
@@ -287,7 +262,6 @@ func trafficCounts(requests, s2, s3, s4, s5, bytes, durationMS int64) apitypes.T
 	return t
 }
 
-// trafficSpan maps a range to its resolution and start.
 func trafficSpan(r apitypes.TrafficRange, now time.Time) (res, since int64, err error) {
 	switch r {
 	case apitypes.TrafficRange24h, "":
@@ -344,10 +318,6 @@ func (c *Core) ServiceTraffic(ctx context.Context, a Actor, ref ServiceRef, r ap
 	return out, nil
 }
 
-// latencyQuantile is the q quantile, in milliseconds, of requests counted
-// in node.LatencyBounds' buckets: linear within the bucket it falls in
-// (the last, unbounded one taken as twice its lower bound), and 0 without
-// requests.
 func latencyQuantile(counts [len(node.LatencyBounds) + 1]int64, q float64) float64 {
 	var total int64
 	for _, n := range counts {

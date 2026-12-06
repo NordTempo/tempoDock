@@ -14,11 +14,8 @@ import (
 // project read permission, like the rest of a site's analytics, from raw
 // events, so no further back than the site's event retention.
 
-// rememberOff is the retention notice of a site that doesn't remember
-// visitors.
 const rememberOff = "this site doesn't remember visitors, so nobody comes back; turn on Remember visitors in its settings (dock analytics site set --remember-visitors on)"
 
-// remembers reports whether the site remembers visitors.
 func (c *Core) remembers(ctx context.Context, s siteScope) (bool, error) {
 	defaults, err := c.siteDefaults(ctx)
 	if err != nil {
@@ -27,8 +24,6 @@ func (c *Core) remembers(ctx context.Context, s siteScope) (bool, error) {
 	return *mergeSettings(defaults, siteOverrides(s.site)).RememberVisitors, nil
 }
 
-// today is the current UTC day so far, the range of a site that doesn't
-// remember visitors.
 func today() (from, to int64) {
 	t := now().UTC()
 	return t.Truncate(24 * time.Hour).UnixMilli(), t.UnixMilli() + 1
@@ -88,8 +83,7 @@ func (c *Core) SiteUser(ctx context.Context, a Actor, project, name, id string, 
 		return apitypes.SiteUserDays{}, err
 	}
 	if remember {
-		// The last MaxActiveDays UTC dates, the one with To's last
-		// moment included.
+
 		first := analytics.PeriodStart(query.To-1, analytics.BucketDay) - (analytics.MaxActiveDays-1)*24*time.Hour.Milliseconds()
 		query.From = max(query.From, first)
 	} else {
@@ -120,8 +114,7 @@ func (c *Core) SiteRetention(ctx context.Context, a Actor, project, name string,
 	if err != nil {
 		return apitypes.SiteRetention{}, err
 	}
-	// Periods count the UTC days or weeks the range touches, partial
-	// ones included, as the store groups them.
+
 	periods := func(b string) int64 { return analytics.Periods(query.From, query.To, analytics.Bucket(b)) }
 	switch bucket {
 	case "":

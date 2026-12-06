@@ -25,19 +25,14 @@ import (
 // drain (drains_deliver.go); a sender per drain posts them in batches
 // (drains_sink.go). Nothing runs for an environment without one.
 
-// drainConfig is a drain's sealed settings.
 type drainConfig struct {
-	// URL is where lines go: the http endpoint, Loki's push URL, or
-	// tcp://, tls:// or udp:// host:port for syslog.
 	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers,omitempty"`
 	Token   string            `json:"token,omitempty"`
 }
 
-// maxDrainHeaders bounds the headers a drain sends.
 const maxDrainHeaders = 16
 
-// headerNameRe is an HTTP header name (RFC 9110 token).
 var headerNameRe = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$")
 
 // ListLogDrains lists an environment's drains with how their delivery
@@ -152,7 +147,6 @@ func (c *Core) TestLogDrain(ctx context.Context, a Actor, ref EnvRef, id int64) 
 	return out, nil
 }
 
-// logDrain loads an environment's drain by ID.
 func (c *Core) logDrain(ctx context.Context, es envScope, id int64) (store.LogDrain, error) {
 	row, err := c.store.GetLogDrain(ctx, store.GetLogDrainParams{ID: id, EnvironmentID: es.env.ID})
 	if store.IsNotFound(err) {
@@ -161,7 +155,6 @@ func (c *Core) logDrain(ctx context.Context, es envScope, id int64) (store.LogDr
 	return row, err
 }
 
-// toLogDrain is a drain for the API, with its in-memory status.
 func (c *Core) toLogDrain(r store.LogDrain) apitypes.LogDrain {
 	out := apitypes.LogDrain{
 		ID: r.ID, Kind: apitypes.LogDrainKind(r.Kind), Name: r.Name, Target: r.Target,
@@ -173,9 +166,6 @@ func (c *Core) toLogDrain(r store.LogDrain) apitypes.LogDrain {
 	return out
 }
 
-// settings validates a new drain's settings and returns what is sealed
-// and what lists show. Literal addresses the guard refuses are refused
-// here; names are checked on every connection, after DNS.
 func (m *drainManager) settings(req apitypes.AddLogDrainRequest) (drainConfig, string, error) {
 	var cfg drainConfig
 	u, err := url.Parse(req.URL)
@@ -232,10 +222,8 @@ func (m *drainManager) settings(req apitypes.AddLogDrainRequest) (drainConfig, s
 	return cfg, u.Scheme + "://" + u.Host, nil
 }
 
-// syslogPorts are the syslog schemes and their default ports.
 var syslogPorts = map[string]int{"tcp": 514, "udp": 514, "tls": 6514}
 
-// drainURLHint says what URL a kind of drain takes.
 func drainURLHint(kind apitypes.LogDrainKind) string {
 	if kind == apitypes.DrainSyslog {
 		return "syslog takes tcp://, tls:// or udp:// host:port"
@@ -243,7 +231,6 @@ func drainURLHint(kind apitypes.LogDrainKind) string {
 	return "pass an http:// or https:// URL"
 }
 
-// openLogDrain opens a drain's sealed settings.
 func (c *Core) openLogDrain(r store.LogDrain) (drainConfig, error) {
 	var cfg drainConfig
 	plain, err := c.box.Open(r.Config, logDrainAAD(r.EnvironmentID, r.Name))
@@ -253,15 +240,10 @@ func (c *Core) openLogDrain(r store.LogDrain) (drainConfig, error) {
 	return cfg, json.Unmarshal(plain, &cfg)
 }
 
-// logDrainAAD binds a drain's sealed settings to its environment and name.
 func logDrainAAD(envID int64, name string) secrets.AAD {
 	return sealedLogDrain.AAD(strconv.FormatInt(envID, 10), name)
 }
 
-// startLogDrains loads every drain and follows the containers on this
-// server, for errors and drains alike (drains_deliver.go). Start calls
-// it; containers on remote servers are followed as each server connects
-// (followServer).
 func (c *Core) startLogDrains(ctx context.Context) error {
 	rows, err := c.store.ListAllLogDrains(ctx)
 	if err != nil {
@@ -279,8 +261,6 @@ func (c *Core) startLogDrains(ctx context.Context) error {
 	return nil
 }
 
-// drainRetryMin and drainRetryMax bound a failing drain's backoff; see
-// deliverBatch.
 const (
 	drainRetryMin = time.Second
 	drainRetryMax = time.Minute

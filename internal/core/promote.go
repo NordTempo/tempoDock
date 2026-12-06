@@ -16,20 +16,16 @@ import (
 // section 4).
 type promoteStep struct {
 	service string
-	// from is the source environment's active release; imageRef and
-	// imageID are the image the new release runs.
+
 	from              store.Release
 	imageRef, imageID string
 	prev              *promoteStep
-	// done closes when the release finished; ok and canceled are set
-	// before.
+
 	done     chan struct{}
 	ok       bool
 	canceled bool
 }
 
-// stopper is the step whose failure or cancel stopped a promotion at p
-// (p or one before it).
 func (p *promoteStep) stopper() *promoteStep {
 	if p.prev != nil && !p.prev.ok {
 		return p.prev.stopper()
@@ -64,11 +60,6 @@ func (c *Core) Promote(ctx context.Context, a Actor, project string, req apitype
 	return c.promote(ctx, a, src, dst, req.Services, false)
 }
 
-// promote promotes from src to dst once the actor's access is checked
-// (Promote, and CloneEnvironment with deploy). names limits it to those
-// services (empty: all). applyStaged makes each release take its
-// service's own staged changes live with it, as an image deploy does: a
-// clone's volumes stay staged until its services first deploy.
 func (c *Core) promote(ctx context.Context, a Actor, src, dst envScope, names []string, applyStaged bool) (apitypes.PromoteResult, error) {
 	out, _, err := c.promoteSteps(ctx, a, src, dst, names, applyStaged)
 	return out, err
@@ -95,9 +86,7 @@ func (c *Core) promoteSteps(ctx context.Context, a Actor, src, dst envScope, nam
 	if err != nil {
 		return out, nil, err
 	}
-	// What each of dst's services runs now: one already on the source's
-	// image is left alone, so a promotion never restarts (and, with a
-	// volume, stops) a service for nothing.
+
 	dstActives, err := c.store.ListPromotableReleases(ctx, dst.env.ID)
 	if err != nil {
 		return out, nil, err
@@ -133,8 +122,7 @@ func (c *Core) promoteSteps(ctx context.Context, a Actor, src, dst envScope, nam
 	}
 	sameServer := src.env.ServerID == dst.env.ServerID
 	var prev *promoteStep
-	// failed is an error reading back a release that started; it is
-	// returned once the promotion is audited.
+
 	var failed error
 	for n, name := range names {
 		i := slices.IndexFunc(actives, func(r store.ListPromotableReleasesRow) bool { return r.ServiceName == name })
@@ -154,7 +142,7 @@ func (c *Core) promoteSteps(ctx context.Context, a Actor, src, dst envScope, nam
 				from.Number, name, src.env.Name, dst.env.Name, src.env.Name)
 			continue
 		}
-		// A stopped service is promoted as before: that starts it.
+
 		if cur, ok := serving[target.ID]; ok && !applyStaged && target.StoppedAt == nil && sameImage(from, cur) {
 			skip(name, apitypes.SkipSameImage, "already runs this image in %s (release %d), left alone", dst.env.Name, cur.Number)
 			continue
@@ -167,11 +155,10 @@ func (c *Core) promoteSteps(ctx context.Context, a Actor, src, dst envScope, nam
 			continue
 		}
 		if err != nil && prev == nil {
-			return out, nil, err // nothing started
+			return out, nil, err
 		}
 		if err != nil {
-			// Earlier releases are deploying: stop here, as a failed
-			// release would stop the ones after it.
+
 			skip(name, apitypes.SkipFailed, "%s couldn't start in %s: %s", name, dst.env.Name, c.errorLine(err))
 			for _, rest := range names[n+1:] {
 				skip(rest, apitypes.SkipFailed, "not promoted: %s failed first", name)
@@ -191,17 +178,10 @@ func (c *Core) promoteSteps(ctx context.Context, a Actor, src, dst envScope, nam
 	return out, prev, failed
 }
 
-// sameImage reports whether two releases run the same image: the same
-// registry digest, or the same image ID (an image that never went
-// through Dock's registry, like a template database's).
 func sameImage(a, b store.Release) bool {
 	return a.ImageDigest != "" && a.ImageDigest == b.ImageDigest || a.ImageID != "" && a.ImageID == b.ImageID
 }
 
-// promotedImage is the image a promoted release runs: the source
-// release's by registry digest; a CI image's reference as it is; or, on
-// the same server, the image that is already there. ok is false when the
-// image can't reach the target's server.
 func (c *Core) promotedImage(from store.Release, sameServer bool) (ref, id string, ok bool) {
 	switch {
 	case from.ImageDigest != "" && c.reg != nil:
@@ -209,12 +189,11 @@ func (c *Core) promotedImage(from store.Release, sameServer bool) (ref, id strin
 	case sameServer:
 		return from.ImageRef, from.ImageID, true
 	case !c.dockNamed(from.ImageRef):
-		return from.ImageRef, "", true // pulled from its registry
+		return from.ImageRef, "", true
 	}
 	return "", "", false
 }
 
-// promoteSummary is a promotion's audit line.
 func promoteSummary(r apitypes.PromoteResult) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "promoted from %s:", r.From)

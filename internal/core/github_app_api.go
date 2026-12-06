@@ -28,10 +28,6 @@ import (
 // conversion, the App's JWT and installation tokens, and the installation
 // and repository lookups. github_app.go uses them.
 
-// appJWT signs the App's JSON Web Token (RS256), which authenticates as
-// the App itself: listing installations and getting installation tokens.
-// GitHub accepts at most 10 minutes; iat is a minute early for clock
-// drift.
 func appJWT(appID int64, key *rsa.PrivateKey, t time.Time) (string, error) {
 	enc := base64.RawURLEncoding
 	claims, err := json.Marshal(struct {
@@ -51,8 +47,6 @@ func appJWT(appID int64, key *rsa.PrivateKey, t time.Time) (string, error) {
 	return signing + "." + enc.EncodeToString(sig), nil
 }
 
-// parseAppKey reads the App's private key, a PEM block GitHub hands out
-// in PKCS #1 (PKCS #8 is accepted too).
 func parseAppKey(b []byte) (*rsa.PrivateKey, error) {
 	block, _ := pem.Decode(b)
 	if block == nil {
@@ -72,7 +66,6 @@ func parseAppKey(b []byte) (*rsa.PrivateKey, error) {
 	return rk, nil
 }
 
-// call sends a request and decodes its JSON answer into v.
 func (g githubClient) call(ctx context.Context, method, path string, cred githubCred, what string, v any) error {
 	ctx, cancel := context.WithTimeout(ctx, githubCallTimeout)
 	defer cancel()
@@ -87,8 +80,6 @@ func (g githubClient) call(ctx context.Context, method, path string, cred github
 	return nil
 }
 
-// githubAppCreated is what GitHub returns for a manifest's code: the new
-// App with its credentials, shown this once.
 type githubAppCreated struct {
 	ID            int64         `json:"id"`
 	Slug          string        `json:"slug"`
@@ -102,25 +93,18 @@ type githubAppCreated struct {
 	ClientSecret string `json:"client_secret"`
 }
 
-// convertManifest exchanges the code GitHub's manifest flow redirected
-// with for the App it created. The code is single use and expires after
-// an hour; the call needs no authentication.
 func (g githubClient) convertManifest(ctx context.Context, code string) (githubAppCreated, error) {
 	var out githubAppCreated
 	err := g.call(ctx, http.MethodPost, "/app-manifests/"+code+"/conversions", githubCred{}, "the GitHub App's manifest code", &out)
 	return out, err
 }
 
-// githubAccount is a GitHub user or organization: an installation's,
-// or an App's owner. The ID survives renames.
 type githubAccount struct {
 	ID    int64  `json:"id"`
 	Login string `json:"login"`
 	Type  string `json:"type"`
 }
 
-// githubInstallation is one of the App's installations, as GitHub lists
-// it.
 type githubInstallation struct {
 	ID                  int64         `json:"id"`
 	Account             githubAccount `json:"account"`
@@ -129,30 +113,24 @@ type githubInstallation struct {
 	SuspendedAt         *time.Time    `json:"suspended_at"`
 }
 
-// installations lists the App's installations (the first 100: more is far
-// beyond one install's use).
 func (g githubClient) installations(ctx context.Context, jwt string) ([]githubInstallation, error) {
 	var out []githubInstallation
 	err := g.call(ctx, http.MethodGet, "/app/installations?per_page=100", githubCred{jwt, credApp}, "the GitHub App's installations", &out)
 	return out, err
 }
 
-// installation looks up one of the App's installations.
 func (g githubClient) installation(ctx context.Context, jwt string, id int64) (githubInstallation, error) {
 	var out githubInstallation
 	err := g.call(ctx, http.MethodGet, "/app/installations/"+strconv.FormatInt(id, 10), githubCred{jwt, credApp}, fmt.Sprintf("installation %d of the GitHub App", id), &out)
 	return out, err
 }
 
-// repoInstallation is the App's installation that can read repo.
 func (g githubClient) repoInstallation(ctx context.Context, jwt, repo string) (githubInstallation, error) {
 	var out githubInstallation
 	err := g.call(ctx, http.MethodGet, "/repos/"+repo+"/installation", githubCred{jwt, credApp}, "GitHub App installation for "+repo, &out)
 	return out, err
 }
 
-// accessToken gets an installation token: an hour's access to the
-// installation's repositories, with the App's permissions.
 func (g githubClient) accessToken(ctx context.Context, jwt string, id int64) (string, time.Time, error) {
 	var out struct {
 		Token     string    `json:"token"`
@@ -166,25 +144,21 @@ func (g githubClient) accessToken(ctx context.Context, jwt string, id int64) (st
 	return out.Token, out.ExpiresAt, err
 }
 
-// githubRepo is a repository as GitHub describes it.
 type githubRepo struct {
 	ID            int64  `json:"id"`
 	FullName      string `json:"full_name"`
 	DefaultBranch string `json:"default_branch"`
 	Private       bool   `json:"private"`
-	// PushedAt is the newest push to any branch.
+
 	PushedAt *time.Time `json:"pushed_at"`
 }
 
-// repo looks up a repository: its ID and canonical name.
 func (g githubClient) repo(ctx context.Context, token, repo string) (githubRepo, error) {
 	var out githubRepo
 	err := g.call(ctx, http.MethodGet, "/repos/"+repo, githubCred{token, credInstall}, "repository "+repo, &out)
 	return out, err
 }
 
-// installationRepos lists the repositories an installation token can
-// read, at most limit of them, and whether there were more.
 func (g githubClient) installationRepos(ctx context.Context, token string, limit int) ([]githubRepo, bool, error) {
 	var all []githubRepo
 	for page := 1; ; page++ {
@@ -206,9 +180,6 @@ func (g githubClient) installationRepos(ctx context.Context, token string, limit
 	}
 }
 
-// userInstallationRepoCount is how many of installation id's
-// repositories a person's token has explicit access to (GET
-// /user/installations/{id}/repositories, its total_count).
 func (g githubClient) userInstallationRepoCount(ctx context.Context, token string, id int64) (int, error) {
 	var out struct {
 		TotalCount int `json:"total_count"`
@@ -218,8 +189,6 @@ func (g githubClient) userInstallationRepoCount(ctx context.Context, token strin
 	return out.TotalCount, err
 }
 
-// installationRepoCount is how many repositories an installation token
-// reads (GET /installation/repositories, its total_count).
 func (g githubClient) installationRepoCount(ctx context.Context, token string) (int, error) {
 	var out struct {
 		TotalCount int `json:"total_count"`
@@ -228,8 +197,6 @@ func (g githubClient) installationRepoCount(ctx context.Context, token string) (
 	return out.TotalCount, err
 }
 
-// appClientID reads the App's OAuth client ID (GET /app), for an App
-// whose client Dock didn't keep when it was made.
 func (g githubClient) appClientID(ctx context.Context, jwt string) (string, error) {
 	var out struct {
 		ClientID string `json:"client_id"`
@@ -241,9 +208,6 @@ func (g githubClient) appClientID(ctx context.Context, jwt string) (string, erro
 	return out.ClientID, err
 }
 
-// checkClient checks an OAuth client ID and secret with GitHub: it asks
-// about a made-up token (POST /applications/{client_id}/token), which
-// GitHub answers 404 for a right pair and 401 for a wrong one.
 func (g githubClient) checkClient(ctx context.Context, clientID, secret string) error {
 	ctx, cancel := context.WithTimeout(ctx, githubCallTimeout)
 	defer cancel()
@@ -278,12 +242,8 @@ func (g githubClient) userOAuth(clientID, secret, redirect string) *oauth2.Confi
 	}
 }
 
-// maxUserInstallationPages bounds the pages of a person's installations
-// read (100 each): far more installations of one App than anyone has.
 const maxUserInstallationPages = 10
 
-// userInstallations lists the IDs of the App's installations a person's
-// token can access (GET /user/installations).
 func (g githubClient) userInstallations(ctx context.Context, token string) ([]int64, error) {
 	var ids []int64
 	for page := 1; page <= maxUserInstallationPages; page++ {

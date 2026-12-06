@@ -39,73 +39,53 @@ import (
 // fails.
 type analyticsState struct {
 	mu sync.Mutex
-	// saltDay is the UTC day salts were last made and handed out for.
+
 	saltDay int64
-	// forwarding holds the servers' spools with a forwarder running.
+
 	forwarding map[spoolOf]bool
-	// wake is closed and replaced when a server's state changes, waking
-	// forwarders that wait for theirs or the analytics server's.
+
 	wake chan struct{}
-	// client reaches the store; nil until analytics is enabled. serverID
-	// is the server it runs on. runCtx ends when either changes, ending
-	// the forwarders' tails so they pick up the new store.
+
 	client    *analytics.Client
 	serverID  int64
 	runCtx    context.Context
 	runCancel context.CancelFunc
-	// writing is read locked by each forwarder while it writes to the
-	// store, and locked by a move while it copies the store
-	// (analytics_store.go).
+
 	writing sync.RWMutex
-	// starting is set while a start of the store runs, so the status
-	// page asking again doesn't start another. storeErr is why the last
-	// start or move failed, "" once one worked.
+
 	starting  bool
 	startedAt time.Time
 	storeErr  string
-	// moving is the move running, nil otherwise. restoring is set while
-	// the store takes a restored control plane backup's data. Both hold
-	// the forwarders off.
+
 	moving    *analyticsMove
 	restoring bool
-	// binMu makes downloads of the store's binary one at a time.
+
 	binMu sync.Mutex
-	// live are the sites someone watches live (analytics_live.go).
+
 	live liveSites
-	// alerts are the analytics alerts' state (analytics_alerts.go).
+
 	alerts analyticsAlerts
-	// public are the public dashboards' hostnames (analytics_public.go).
+
 	public publicIndex
-	// switching is held through turning analytics on or off, so a site's
-	// first domain can't turn it on again while an operator turns it off
-	// (enableAnalytics, SetAnalytics). Taken before mu, never under it.
+
 	switching sync.Mutex
 	// off: an operator turned analytics off (ADR 0101). The ingests get no
 	// salts, so they keep nothing, and a site's first domain doesn't turn
 	// it on again.
 	off bool
-	// pushing holds a lock per server, taken by each push of its salts and
-	// rules from reading them to handing them over (pushSalts). Guarded by
-	// mu; one entry per server.
+
 	pushing map[int64]*sync.Mutex
-	// located are where the store's location database puts servers'
-	// public addresses, by address, for the map (site_servers.go): only
-	// placed ones, so the rest are asked again. Guarded by mu; at most
-	// one entry per address a server has now.
+
 	located map[string]analytics.Located
 }
 
-// analyticsMinMemory is the least the store's container may get.
 const analyticsMinMemory = 256 << 20
 
-// spoolOf names one of a server's spools.
 type spoolOf struct {
 	server int64
 	spool  node.Spool
 }
 
-// analyticsSource names a server's spool in the store's cursors:
-// "server:1" and "replay:server:1".
 func analyticsSource(sp spoolOf) string {
 	src := analytics.ServerSource(sp.server)
 	if sp.spool != node.SpoolEvents {
@@ -114,8 +94,6 @@ func analyticsSource(sp spoolOf) string {
 	return src
 }
 
-// startAnalytics resumes analytics after a restart: salts for every
-// server, and the store and forwarders if analytics was enabled.
 func (c *Core) startAnalytics(ctx context.Context) error {
 	c.analytics.wake = make(chan struct{})
 	c.analytics.forwarding = map[spoolOf]bool{}
@@ -128,8 +106,7 @@ func (c *Core) startAnalytics(ctx context.Context) error {
 	} else {
 		c.log.Error("analytics: read the public dashboards; they aren't served until a site changes", "err", err)
 	}
-	// Whether an operator turned analytics off comes first: the salts
-	// handed out next are withheld then (analyticsConfig).
+
 	st, err := c.store.GetAnalyticsSettings(ctx)
 	if err != nil && !store.IsNotFound(err) {
 		return err
@@ -152,16 +129,12 @@ func (c *Core) startAnalytics(ctx context.Context) error {
 	return c.runAnalytics(ctx, st)
 }
 
-// analyticsOff reports whether an operator turned analytics off.
 func (c *Core) analyticsOff() bool {
 	c.analytics.mu.Lock()
 	defer c.analytics.mu.Unlock()
 	return c.analytics.off
 }
 
-// runAnalytics connects to the store, starts it on its server (in the
-// background: an image pull takes a while) and starts the forwarders of
-// the servers that are online.
 func (c *Core) runAnalytics(ctx context.Context, st store.AnalyticsSetting) error {
 	token, err := c.box.Open(st.Token, analyticsTokenAAD)
 	if err != nil {
@@ -195,8 +168,6 @@ func (c *Core) runAnalytics(ctx context.Context, st store.AnalyticsSetting) erro
 	return nil
 }
 
-// storeClient reaches the store on serverID: its port on that server,
-// over the node link for a remote one.
 func (c *Core) storeClient(serverID int64, token string) *analytics.Client {
 	return &analytics.Client{
 		BaseURL: "http://analytics",
@@ -210,32 +181,24 @@ func (c *Core) storeClient(serverID int64, token string) *analytics.Client {
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return c.runtime(serverID).DialAnalyticsStore(ctx, node.StoreAnalytics)
 			},
-			// A dashboard has dashboardParallel queries in flight.
+
 			MaxIdleConnsPerHost: dashboardParallel,
 			IdleConnTimeout:     90 * time.Second,
 		}},
 	}
 }
 
-// analyticsClient is the store's client and server, or nil before
-// analytics is enabled.
 func (c *Core) analyticsClient() (*analytics.Client, int64) {
 	cl, id, _ := c.analyticsRun()
 	return cl, id
 }
 
-// analyticsRun is analyticsClient with the context that ends when the
-// store's client or server changes.
 func (c *Core) analyticsRun() (*analytics.Client, int64, context.Context) {
 	c.analytics.mu.Lock()
 	defer c.analytics.mu.Unlock()
 	return c.analytics.client, c.analytics.serverID, c.analytics.runCtx
 }
 
-// pruneAnalytics deletes every site's raw events and Web Vitals past its
-// event retention, its errors past its error retention and its replays
-// past its replay retention, in the background, once a day with the
-// salts. Daily totals stay.
 func (c *Core) pruneAnalytics() {
 	cl, _ := c.analyticsClient()
 	if cl == nil {
@@ -266,8 +229,7 @@ func (c *Core) pruneAnalytics() {
 					return
 				}
 				c.log.Warn("analytics: retention; trying again tomorrow", "site", s.ID, "err", err)
-				// One site failing doesn't hold the others' retention up;
-				// a store that is gone does.
+
 				if errors.Is(err, analytics.ErrOffline) {
 					return
 				}
@@ -276,16 +238,13 @@ func (c *Core) pruneAnalytics() {
 	})
 }
 
-// updateGeoIP has the store fetch this month's location database unless
-// it has it, in the background: after the store starts, and once a day
-// with the salts. The store answers at once when it is current.
 func (c *Core) updateGeoIP() {
 	cl, _ := c.analyticsClient()
 	if cl == nil {
 		return
 	}
 	c.goCounted("updating the location database", func() {
-		// The store may still be opening its database after a start.
+
 		for attempt := range 5 {
 			ctx, cancel := context.WithTimeout(c.ctx, 15*time.Minute)
 			_, err := cl.UpdateGeoIP(ctx)
@@ -306,10 +265,6 @@ func (c *Core) updateGeoIP() {
 	})
 }
 
-// analyticsServerChanged is called when a server comes online or goes
-// away: its forwarder starts (or wakes), the store starts if it is the
-// analytics server (and a store left there goes if it isn't), and it
-// gets the salts.
 func (c *Core) analyticsServerChanged(serverID int64, online bool) {
 	c.analyticsServersChanged()
 	if online {
@@ -327,7 +282,6 @@ func (c *Core) analyticsServerChanged(serverID int64, online bool) {
 	c.wakeForwarders()
 }
 
-// wakeForwarders wakes every forwarder that waits for a state change.
 func (c *Core) wakeForwarders() {
 	c.analytics.mu.Lock()
 	defer c.analytics.mu.Unlock()
@@ -337,23 +291,19 @@ func (c *Core) wakeForwarders() {
 	c.analytics.wake = make(chan struct{})
 }
 
-// waitWake returns the channel the next state change closes.
 func (c *Core) waitWake() <-chan struct{} {
 	c.analytics.mu.Lock()
 	defer c.analytics.mu.Unlock()
 	return c.analytics.wake
 }
 
-// rotateSalts makes sure today's and tomorrow's salts exist and older ones
-// are gone, and hands them to every server when the day changed. The
-// statistics tick calls it every minute; on the same day it does nothing.
 func (c *Core) rotateSalts(ctx context.Context, t time.Time) {
 	today := ingest.Day(t)
 	c.analytics.mu.Lock()
 	done := c.analytics.saltDay >= today
 	c.analytics.mu.Unlock()
 	if done {
-		// The same day, or a clock that went back: salts only move on.
+
 		return
 	}
 	for _, d := range []int64{today, today + 1} {
@@ -417,13 +367,6 @@ func (c *Core) rotateYearSalts(ctx context.Context, t time.Time) {
 	}
 }
 
-// pushSalts hands a server what its ingest needs, in the background:
-// today's and tomorrow's salts and every live site's rules. A server that
-// misses them (offline, or too old to collect) gets them on its next
-// connect. A server's pushes run one at a time, each reading what it hands
-// over once the one before is done, so the last to land is never older
-// than the one before it: without that, a push that read yesterday's
-// salts could land after the one with today's.
 func (c *Core) pushSalts(serverID int64) {
 	c.goCounted("handing a server its analytics rules", func() {
 		lock := c.pushLock(serverID)
@@ -444,7 +387,6 @@ func (c *Core) pushSalts(serverID int64) {
 	})
 }
 
-// pushLock is the lock a server's pushes take (pushSalts).
 func (c *Core) pushLock(serverID int64) *sync.Mutex {
 	c.analytics.mu.Lock()
 	defer c.analytics.mu.Unlock()
@@ -459,14 +401,6 @@ func (c *Core) pushLock(serverID int64) *sync.Mutex {
 	return l
 }
 
-// analyticsConfig is what every server's ingest gets: the salts of today
-// and later, and each live site's excluded paths, ignored addresses,
-// whether it collects errors and Web Vitals, and how it records replays.
-// When the rules can't be read it returns the daily salts, Sites and
-// YearSalts nil, and the error: a server keeps its rules but drops its
-// yearly salts, so it never remembers visitors on rules it can't confirm
-// (a site may just have turned Remember visitors off). When only the
-// yearly salts can't be read, the rules still go out, without them.
 func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error) {
 	rows, err := c.store.ListAnalyticsSalts(ctx, ingest.Day(now()))
 	if err != nil {
@@ -498,8 +432,7 @@ func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error
 		if *set.Replay {
 			r.ReplayPercent, r.MaskAllText = *set.ReplaySampleRate, *set.MaskAllText
 		}
-		// The consent mode matters to a site that records, or that holds
-		// everything back; the rest send the same script either way.
+
 		if *set.Consent == apitypes.ConsentAll || (*set.Consent == apitypes.ConsentReplay && r.ReplayPercent > 0) {
 			r.Consent = *set.Consent
 		}
@@ -520,15 +453,11 @@ func (c *Core) analyticsConfig(ctx context.Context) (node.AnalyticsConfig, error
 	return cfg, nil
 }
 
-// analyticsSitesChanged hands every server the sites' new rules, and
-// routes the public dashboards anew.
 func (c *Core) analyticsSitesChanged(ctx context.Context) {
 	c.publicSitesChanged(ctx)
 	c.pushAnalyticsToAll(ctx)
 }
 
-// pushAnalyticsToAll hands every online server what its ingests need
-// (pushSalts): the salts, the sites' rules and the trace key.
 func (c *Core) pushAnalyticsToAll(ctx context.Context) {
 	c.pushSalts(c.localID)
 	if c.nodes == nil {
@@ -545,7 +474,6 @@ func (c *Core) pushAnalyticsToAll(ctx context.Context) {
 	}
 }
 
-// forwardFrom starts the forwarders of serverID's spools unless they run.
 func (c *Core) forwardFrom(serverID int64) {
 	c.analytics.mu.Lock()
 	defer c.analytics.mu.Unlock()
@@ -561,19 +489,13 @@ func (c *Core) forwardFrom(serverID int64) {
 	}
 }
 
-// errNotReady is a forwarder that can't run until a server's state
-// changes: its server or the analytics server is offline.
 var errNotReady = errors.New("not ready")
 
-// Forwarder backoff, while the store doesn't answer or writes fail.
 const (
 	forwardRetryMin = time.Second
 	forwardRetryMax = 30 * time.Second
 )
 
-// forward forwards a server's spool to the store until the daemon stops
-// or the server is removed. Between tails it waits for a state change,
-// or (when the store failed) a backoff timer, the one timer it has.
 func (c *Core) forward(sp spoolOf) {
 	serverID := sp.server
 	defer func() {
@@ -584,8 +506,7 @@ func (c *Core) forward(sp spoolOf) {
 	retry := forwardRetryMin
 	for c.ctx.Err() == nil {
 		wake := c.waitWake()
-		// Through caught: a tail that panics is a failed tail, tried
-		// again after the backoff.
+
 		err := caughtErr(c.log, "forwarding a server's analytics", func() error { return c.forwardOnce(sp) })
 		var timer <-chan time.Time
 		switch {
@@ -594,7 +515,7 @@ func (c *Core) forward(sp spoolOf) {
 		case errors.Is(err, errNotReady):
 			retry = forwardRetryMin
 		case store.IsNotFound(err):
-			return // the server was removed
+			return
 		default:
 			c.log.Warn("analytics: forward events", "server", serverID, "err", err, "retry", retry)
 			timer = time.After(retry)
@@ -609,26 +530,17 @@ func (c *Core) forward(sp spoolOf) {
 	}
 }
 
-// errTailEnded is a tail that stopped while its server is still online:
-// the node failed to read its spool. Retried with backoff.
 var errTailEnded = errors.New("the server's spool stopped streaming; see its daemon's log")
 
-// forwardOnce tails a server's spool from the store's cursor until the
-// tail ends, a write fails, or the store changes. Batches go to the store
-// as the JSON lines they are, with their position. A server too old for
-// the replay spool isn't ready for its forwarder until it is updated.
 func (c *Core) forwardOnce(sp spoolOf) error {
 	serverID := sp.server
 	if serverID != c.localID {
-		// Removed servers end their forwarder, offline or not.
+
 		if _, err := c.store.GetServer(c.ctx, serverID); err != nil {
 			return err
 		}
 	}
-	// A move or a restore holds every forwarder off while it fills the
-	// store. The run is read first: both mark themselves before they
-	// replace the run, so a forwarder holding the new one sees the mark
-	// and stops.
+
 	cl, storeServer, run := c.analyticsRun()
 	if !c.analytics.writing.TryRLock() {
 		return errNotReady
@@ -676,18 +588,17 @@ func (c *Core) forwardOnce(sp spoolOf) error {
 			c.frontendErrors(serverID, b.Events)
 		}
 		if err := rt.AckSpool(ctx, sp.spool, b.Position, b.Count); err != nil {
-			// The store has them; the next tail starts from its cursor.
+
 			return err
 		}
 	}
 	switch {
 	case ctx.Err() != nil, !c.online(serverID):
-		return errNotReady // the store changed, or the server went away
+		return errNotReady
 	}
 	return errTailEnded
 }
 
-// newAnalyticsToken makes the install's store token.
 func newAnalyticsToken() string {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
@@ -704,22 +615,12 @@ func (c *Core) EnableAnalytics(ctx context.Context, a Actor) error {
 	return c.enableAnalytics(ctx, a.Name, nil, false)
 }
 
-// enableAnalytics is EnableAnalytics without the permission check, for
-// operations that enable it on the way: the first site (bySite), which
-// is refused while an operator has turned analytics off, and moving the
-// store. A first enable puts the store on serverID (nil: the control
-// plane's server); a later one changes nothing. Turned on again after it
-// was turned off, the store runs on its server again, on the data it
-// kept, and the ingests get their salts back, even when the start fails
-// part way.
 func (c *Core) enableAnalytics(ctx context.Context, by string, serverID *int64, bySite bool) error {
 	c.analytics.switching.Lock()
 	defer c.analytics.switching.Unlock()
 	return c.enableAnalyticsLocked(ctx, by, serverID, bySite)
 }
 
-// enableAnalyticsLocked is enableAnalytics for a caller that holds
-// analytics.switching.
 func (c *Core) enableAnalyticsLocked(ctx context.Context, by string, serverID *int64, bySite bool) error {
 	if cl, _ := c.analyticsClient(); cl != nil {
 		return nil
@@ -747,19 +648,14 @@ func (c *Core) enableAnalyticsLocked(ctx context.Context, by string, serverID *i
 	c.analytics.off = false
 	c.analytics.mu.Unlock()
 	if wasOff {
-		// The salts again, whatever happens to the start below.
+
 		defer c.pushAnalyticsToAll(context.WithoutCancel(ctx))
 	}
 	return c.runAnalytics(ctx, st)
 }
 
-// errAnalyticsTurnedOff refuses turning analytics on by the way while an
-// operator has turned it off.
 var errAnalyticsTurnedOff = conflict("Dock Analytics is turned off on this platform; a platform operator turns it on in Console › Features (`dock analytics on`)")
 
-// overBudget logs the sites a write took past their budget for the day
-// (analytics.StoreLimits): the store names each once a day, so this is
-// one line a site a day, however much arrives.
 func (c *Core) overBudget(res analytics.WriteResult, what, setting string) {
 	for _, site := range res.OverBudget {
 		c.log.Warn("analytics: a site is past its "+what+" for today; the rest of today's are dropped. If that is real traffic, raise [analytics] "+setting, "site", site)

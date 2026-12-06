@@ -21,8 +21,6 @@ import (
 // forgets the base backups before the window, and Dock deletes the WAL
 // no kept base backup needs.
 
-// startBase claims a database and records a running base backup. The
-// caller must call runBase with it, which releases the claim.
 func (c *Core) startBase(ctx context.Context, a Actor, ss svcScope, trigger string) (store.Backup, error) {
 	set, err := c.backupSettings(ctx)
 	if err != nil {
@@ -51,11 +49,6 @@ func (c *Core) startBase(ctx context.Context, a Actor, ss svcScope, trigger stri
 	return row, nil
 }
 
-// pitrForget picks the base backups retention removes from bases (in the
-// order they became consistent): those that ended before the window
-// (days before now), except, while point-in-time restore is on, the
-// newest of them, which the window's start replays from. Off, the window
-// ages out until none is left.
 func pitrForget(bases []store.Backup, now time.Time, days int64, on bool) []store.Backup {
 	start := now.Add(-time.Duration(days) * 24 * time.Hour)
 	var before []store.Backup
@@ -70,7 +63,6 @@ func pitrForget(bases []store.Backup, now time.Time, days int64, on bool) []stor
 	return before
 }
 
-// snapshotIDs are the restic snapshots of rows.
 func snapshotIDs(rows []store.Backup) []string {
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
@@ -81,8 +73,6 @@ func snapshotIDs(rows []store.Backup) []string {
 	return out
 }
 
-// baseForget is what retention removes after a database's next backup
-// run, and its setting (zero when it never had point-in-time restore).
 func (c *Core) baseForget(ctx context.Context, ss svcScope) ([]store.Backup, store.Pitr) {
 	row, err := c.store.GetPITR(ctx, ss.svc.ID)
 	if err != nil {
@@ -96,10 +86,6 @@ func (c *Core) baseForget(ctx context.Context, ss svcScope) ([]store.Backup, sto
 	return pitrForget(bases, now(), row.Days, row.Enabled), row
 }
 
-// runBase runs a recorded base backup to the end and records it, then
-// retention: the base backups it forgot are marked pruned and the WAL no
-// kept one needs is deleted. The claim ends with the job, as in
-// runBackup.
 func (c *Core) runBase(ctx context.Context, ss svcScope, row store.Backup) {
 	defer c.kickBackups()
 	forget, pitr := c.baseForget(ctx, ss)
@@ -136,8 +122,6 @@ func (c *Core) runBase(ctx context.Context, ss svcScope, row store.Backup) {
 	}
 }
 
-// afterForget marks the base backups a job forgot pruned (unless it says
-// forgetting failed), and those its listing of the tag no longer holds.
 func (c *Core) afterForget(ctx context.Context, ss svcScope, repository, log string, forget []store.Backup, kept []string) {
 	if len(forget) > 0 && !strings.Contains(log, backup.ForgetFailed) {
 		for _, b := range forget {
@@ -151,9 +135,6 @@ func (c *Core) afterForget(ctx context.Context, ss svcScope, repository, log str
 	}
 }
 
-// baseJob runs a base backup's job: the database's volume read-only, its
-// owner's connection for pg_backup_start, the dock binary, and the snapshots
-// retention forgets.
 func (c *Core) baseJob(ctx context.Context, ss svcScope, row store.Backup, pitr store.Pitr, forget []store.Backup) (walarchive.Base, backup.Result, string, error) {
 	rt, err := c.runtimeFor(ss.env.ServerID)
 	if err != nil {
@@ -209,12 +190,6 @@ func (c *Core) baseJob(ctx context.Context, ss svcScope, row store.Backup, pitr 
 	return base, res, log, nil
 }
 
-// pruneWAL deletes what of a database's WAL archive no kept base backup
-// needs: in a generation with base backups, the segments before the
-// oldest one's start (history files stay, they are tiny); other
-// generations whole, except the current one, which the archiver may be
-// filling before its first base backup. A failure is logged: the next
-// backup run tries again.
 func (c *Core) pruneWAL(ctx context.Context, ss svcScope) {
 	if err := c.pruneWALErr(ctx, ss); err != nil {
 		c.log.Warn("prune the WAL archive", "service", ss.String(), "err", err)
@@ -242,7 +217,7 @@ func (c *Core) pruneWALErr(ctx context.Context, ss svcScope) error {
 	if err != nil {
 		return err
 	}
-	from := map[string]string{} // generation: its oldest base's start
+	from := map[string]string{}
 	for _, base := range bases {
 		if base.WalGeneration == "" || base.WalStart == "" || base.Repository != set.Repository {
 			continue
@@ -277,10 +252,6 @@ func (c *Core) pruneWALErr(ctx context.Context, ss svcScope) error {
 	return cl.Delete(ctx, drop)
 }
 
-// walDroppable says whether retention deletes the archive object key
-// under a database's prefix (walarchive.ServicePrefix): from maps each
-// generation with kept base backups to the oldest one's start; current is
-// the generation being archived while on.
 func walDroppable(prefix, key string, from map[string]string, on bool, current string) bool {
 	rest, ok := strings.CutPrefix(key, prefix)
 	if !ok {
@@ -298,8 +269,6 @@ func walDroppable(prefix, key string, from map[string]string, on bool, current s
 	return ok && walarchive.IsSegment(file) && file < start
 }
 
-// scheduledBase takes a database's scheduled base backup after its dump,
-// while point-in-time restore is on.
 func (c *Core) scheduledBase(ctx context.Context, ss svcScope) {
 	if !c.pitrOn(ss.svc.ID) {
 		return

@@ -48,35 +48,19 @@ import (
 // it. Email channels queue a mail per notification in Dock's outbox at
 // once (email_channels.go): they aren't grouped.
 
-// deliveryBackoff is how long each delivery attempt waits before it runs:
-// the first right away, the last about 20 minutes after the alert.
 var deliveryBackoff = []time.Duration{0, 10 * time.Second, time.Minute, 5 * time.Minute, 15 * time.Minute}
 
-// maxRetryAfter caps how long a receiver's Retry-After makes the next
-// attempt wait: the longest backoff step.
 const maxRetryAfter = 15 * time.Minute
 
-// groupWindow is how long a channel's sender waits after the first
-// notification arrives before it sends what is queued as one group (ADR
-// 0097): a server going offline with its checks is then one Slack message
-// instead of one per alert. A one-shot timer that exists only while a
-// channel has something queued (docs/performance.md); tests set it to 0.
 var groupWindow = 10 * time.Second
 
-// closeFlush bounds the last attempt a stopping daemon makes at what a
-// channel still has queued (flushGroup): well inside the service's stop
-// timeout (deploy/systemd/dock.service).
 const closeFlush = 5 * time.Second
 
 const (
-	// maxQueued caps the notifications waiting for one channel (or status
-	// page hook); more are dropped and counted as failures, except an
-	// alert's resolution, which is always queued (deliver).
 	maxQueued = 32
-	// deliveryTimeout bounds one attempt.
+
 	deliveryTimeout = 15 * time.Second
-	// defaultRenotify is how often an open alert is sent again unless the
-	// channel says otherwise.
+
 	defaultRenotify = 240
 	// SignatureHeader carries a webhook delivery's signature:
 	// t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">.
@@ -92,8 +76,7 @@ type channelConfig struct {
 	Secret string      `json:"secret,omitempty"`
 	To     []string    `json:"to,omitempty"`
 	SMTP   *legacySMTP `json:"smtp,omitempty"`
-	// User and Token are a Pushover channel's user (or group) key and
-	// application token.
+
 	User  string `json:"user,omitempty"`
 	Token string `json:"token,omitempty"`
 }
@@ -109,10 +92,6 @@ type legacySMTP struct {
 	To       []string `json:"to"`
 }
 
-// notify sends what happened to an alert (opened, escalated, repeated,
-// resolved) to the channels that should hear it: for opened, escalated
-// and repeated its org's (or the platform's) whose minimum severity it
-// meets, for resolved those that were told about it.
 func (c *Core) notify(ctx context.Context, a store.Alert, event string, now time.Time) {
 	var to []store.AlertChannel
 	if event == "resolved" {
@@ -149,9 +128,6 @@ func (c *Core) notify(ctx context.Context, a store.Alert, event string, now time
 	}
 }
 
-// remind sends open alerts again to channels whose renotify interval has
-// passed since they were last told. With no open alert it does nothing,
-// not even a query.
 func (c *Core) remind(ctx context.Context, now time.Time) {
 	c.alerts.mu.Lock()
 	byID := make(map[int64]store.Alert, len(c.alerts.open))
@@ -182,22 +158,13 @@ func (c *Core) remind(ctx context.Context, now time.Time) {
 	}
 }
 
-// deliveryQueue queues what is sent to each target (an alert channel,
-// a status page hook) by its ID. Each target with something queued has
-// one goroutine sending its queue in order (an alert's resolution never
-// overtakes its opening), which exits once the queue is empty.
 type deliveryQueue[T any] struct {
 	mu     sync.Mutex
 	queues map[int64][]T
 }
 
-// outbox is the alert channels' queue.
 type outbox = deliveryQueue[apitypes.AlertNotification]
 
-// add queues item for target id. start says the caller must start the
-// target's sender (sendAll or sendGroups); full that maxQueued items wait
-// already, so item was dropped. An item with keep is queued past the cap:
-// for what must arrive and is bounded some other way (resolutions).
 func (q *deliveryQueue[T]) add(id int64, item T, keep bool) (start, full bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -212,8 +179,6 @@ func (q *deliveryQueue[T]) add(id int64, item T, keep bool) (start, full bool) {
 	return !running, false
 }
 
-// sendAll sends target id's queue in order with send until it is empty
-// or ctx ends. The sender add asked for runs it, counted in c.wg.
 func (q *deliveryQueue[T]) sendAll(ctx context.Context, id int64, send func(T)) {
 	for {
 		q.mu.Lock()
@@ -232,12 +197,6 @@ func (q *deliveryQueue[T]) sendAll(ctx context.Context, id int64, send func(T)) 
 	}
 }
 
-// sendGroups is sendAll for a target that takes several items at once:
-// each round hands send everything queued, in order, and removes as many
-// as send says it is done with (sent, or failed for good). What arrives
-// meanwhile is the next round's. When ctx ends it returns what is still
-// queued, the items send wasn't done with first, for the caller's last
-// attempt.
 func (q *deliveryQueue[T]) sendGroups(ctx context.Context, id int64, send func([]T) (done int)) (left []T) {
 	for {
 		q.mu.Lock()
@@ -256,15 +215,8 @@ func (q *deliveryQueue[T]) sendGroups(ctx context.Context, id int64, send func([
 	}
 }
 
-// errGone stops a delivery's retries: what it was for was removed.
 var errGone = errors.New("removed meanwhile")
 
-// withRetries makes up to len(deliveryBackoff) attempts, waiting between
-// them, until one succeeds, returns errGone or a final deliveryError
-// (a 404 from a removed Slack webhook), or the daemon closes. A
-// deliveryError's Retry-After (Slack's and Discord's rate limits) makes
-// the next wait at least that long, up to maxRetryAfter. It returns the
-// last attempt's error.
 func (c *Core) withRetries(attempt func() error) error {
 	var err error
 	var after time.Duration
@@ -293,21 +245,16 @@ func (c *Core) withRetries(attempt func() error) error {
 	return err
 }
 
-// deliveryError is a channel's or hook's answer other than 2xx.
 type deliveryError struct {
 	status int
-	// retryAfter is the answer's Retry-After in seconds, 0 without one.
+
 	retryAfter time.Duration
-	// answer is the start of the body, msg the whole error.
+
 	answer, msg string
 }
 
 func (e *deliveryError) Error() string { return e.msg }
 
-// final reports whether sending the same body again can't succeed: a
-// 4xx other than 408 (timeout) and 429 (rate limited). Slack answers 404
-// no_service for a removed webhook and 410 channel_is_archived, and
-// retrying those for 20 minutes only holds up the channel's queue.
 func (e *deliveryError) final() bool {
 	return e.status/100 == 4 && e.status != http.StatusRequestTimeout && e.status != http.StatusTooManyRequests
 }
@@ -338,8 +285,7 @@ func (c *Core) deliver(ch store.AlertChannel, n apitypes.AlertNotification) {
 	c.goCaught("sending alert notifications", func() {
 		defer c.wg.Done()
 		if groupWindow > 0 {
-			// One shot per burst, never a ticker: it runs only while the
-			// channel has something queued.
+
 			t := time.NewTimer(groupWindow)
 			select {
 			case <-c.ctx.Done():
@@ -347,9 +293,9 @@ func (c *Core) deliver(ch store.AlertChannel, n apitypes.AlertNotification) {
 			case <-t.C:
 			}
 		}
-		// With the daemon closing, sendGroups only hands back the queue.
+
 		left := c.alerts.outbox.sendGroups(c.ctx, ch.ID, func(group []apitypes.AlertNotification) int {
-			// A panic drops this group; the queue goes on.
+
 			done := len(group)
 			c.safely("sending alert notifications", func() { done = c.sendGroup(ch, group) })
 			return done
@@ -358,13 +304,6 @@ func (c *Core) deliver(ch store.AlertChannel, n apitypes.AlertNotification) {
 	})
 }
 
-// flushGroup is a stopping daemon's last attempt at what channel ch still
-// has queued: once, without retries, within closeFlush, to a grouped
-// channel (Slack, Discord, Pushover) as one message and to a webhook one
-// POST each. Without it a restart inside the
-// grouping window lost every alert of the group, and the channels heard
-// of them again only with a reminder. What can't be sent is logged and
-// noted on the channel.
 func (c *Core) flushGroup(ch store.AlertChannel, left []apitypes.AlertNotification) {
 	if len(left) == 0 {
 		return
@@ -373,7 +312,7 @@ func (c *Core) flushGroup(ch store.AlertChannel, left []apitypes.AlertNotificati
 	defer cancel()
 	cur, err := c.store.GetAlertChannelByID(ctx, ch.ID)
 	if store.IsNotFound(err) {
-		return // removed meanwhile
+		return
 	}
 	sent := 0
 	switch {
@@ -397,17 +336,10 @@ func (c *Core) flushGroup(ch store.AlertChannel, left []apitypes.AlertNotificati
 		return
 	}
 	c.log.Warn("alerts: not sent before stopping", "channel", ch.Name, "notifications", len(left)-sent, "err", err)
-	// As text, not wrapped: this isn't the receiver's final answer, which
-	// channelFailed would open the channel's broken alert for.
+
 	c.channelFailed(ctx, ch.ID, fmt.Errorf("%d notifications weren't sent, because Dock stopped: %s", len(left)-sent, err.Error()))
 }
 
-// sendGroup sends a channel's queued notifications: to a grouped channel
-// (Slack, Discord, Pushover) as one message, retried as one delivery; to
-// a webhook one POST each, in order,
-// each with its own retries, since receivers parse one alert per body.
-// It returns how many of the group it is done with: all of them, unless
-// the daemon stopped before a delivery came through (unsent).
 func (c *Core) sendGroup(ch store.AlertChannel, group []apitypes.AlertNotification) (done int) {
 	if !grouped(apitypes.AlertChannelKind(ch.Kind)) {
 		for i, n := range group {
@@ -420,7 +352,7 @@ func (c *Core) sendGroup(ch store.AlertChannel, group []apitypes.AlertNotificati
 	err := c.withRetries(func() error {
 		cur, err := c.store.GetAlertChannelByID(c.ctx, ch.ID)
 		if err != nil {
-			return errGone // removed, or the daemon is closing
+			return errGone
 		}
 		cfg, err := c.openChannel(cur)
 		if err != nil {
@@ -437,19 +369,13 @@ func (c *Core) sendGroup(ch store.AlertChannel, group []apitypes.AlertNotificati
 	return len(group)
 }
 
-// unsent reports whether a delivery that ended with err (withRetries')
-// was cut short by the daemon stopping, not sent and not failed for
-// good: it stays queued for flushGroup.
 func (c *Core) unsent(err error) bool { return err != nil && c.ctx.Err() != nil }
 
-// sendWithRetries makes up to len(deliveryBackoff) attempts at one
-// notification, records the outcome on the channel and returns it. A
-// channel removed meanwhile isn't sent to.
 func (c *Core) sendWithRetries(id int64, n apitypes.AlertNotification) error {
 	err := c.withRetries(func() error {
 		ch, err := c.store.GetAlertChannelByID(c.ctx, id)
 		if err != nil {
-			return errGone // removed, or the daemon is closing
+			return errGone
 		}
 		return c.send(c.ctx, ch, n)
 	})
@@ -457,8 +383,6 @@ func (c *Core) sendWithRetries(id int64, n apitypes.AlertNotification) error {
 	return err
 }
 
-// recordDelivery records a delivery's outcome (withRetries' error) on
-// channel id; title names the alert, or a group's first, in the log.
 func (c *Core) recordDelivery(id int64, title string, err error) {
 	switch {
 	case err == nil:
@@ -470,9 +394,6 @@ func (c *Core) recordDelivery(id int64, title string, err error) {
 	}
 }
 
-// channelSent records a delivery that worked, which also resolves the
-// channel's broken alert (channelFailed); without one that is a map
-// lookup.
 func (c *Core) channelSent(ctx context.Context, id int64) {
 	if err := c.store.SetAlertChannelSent(ctx, store.SetAlertChannelSentParams{LastSentAt: ptr(now()), ID: id}); err != nil {
 		c.log.Error("alerts: record delivery", "err", err)
@@ -480,12 +401,6 @@ func (c *Core) channelSent(ctx context.Context, id int64) {
 	c.connectionWorks(ctx, channelAlertKey(id))
 }
 
-// channelFailed records a delivery that failed on the channel. One that
-// got a final answer (deliveryError.final: Slack's 404 for a removed
-// webhook, 410 for an archived channel) marks the channel broken: its
-// last error says so and what to do (brokenText), and an alert of the
-// channel's org (or the platform's) stays open until a delivery or a test
-// works or the channel is removed. The channel itself is kept.
 func (c *Core) channelFailed(ctx context.Context, id int64, cause error) {
 	msg := cause.Error()
 	de, final := errors.AsType[*deliveryError](cause)
@@ -494,7 +409,7 @@ func (c *Core) channelFailed(ctx context.Context, id int64, cause error) {
 	if final {
 		var err error
 		if ch, err = c.store.GetAlertChannelByID(ctx, id); err != nil {
-			return // removed meanwhile
+			return
 		}
 		msg = brokenText(apitypes.AlertChannelKind(ch.Kind), de)
 	}
@@ -510,18 +425,14 @@ func (c *Core) channelFailed(ctx context.Context, id int64, cause error) {
 	}
 	c.connectionFailedIn(ctx, channelOrg(ch), channelAlertKey(id), "alert_channel:"+ch.Name,
 		"Alert channel "+ch.Name+" is broken", msg, command)
-	// A removal between the read above and the alert resolved nothing
-	// yet open: the alert goes now (RemoveAlertChannel deletes, then
-	// resolves, so one of the two sees the other).
+
 	if _, err := c.store.GetAlertChannelByID(ctx, id); store.IsNotFound(err) {
 		c.connectionWorks(ctx, channelAlertKey(id))
 	}
 }
 
-// channelAlertKey names a broken channel's alert.
 func channelAlertKey(id int64) string { return "alert_channel:" + strconv.FormatInt(id, 10) }
 
-// channelOrg is a channel's org, 0 for the platform's.
 func channelOrg(ch store.AlertChannel) int64 {
 	if ch.OrgID == nil {
 		return 0
@@ -529,9 +440,6 @@ func channelOrg(ch store.AlertChannel) int64 {
 	return *ch.OrgID
 }
 
-// brokenText says why a channel that got a final answer is broken and
-// what to do about it, in the receiver's words for Slack, Discord and
-// Pushover.
 func brokenText(kind apitypes.AlertChannelKind, de *deliveryError) string {
 	switch {
 	case kind == apitypes.ChannelDiscord && de.status == http.StatusNotFound:
@@ -547,7 +455,6 @@ func brokenText(kind apitypes.AlertChannelKind, de *deliveryError) string {
 		de.status, http.StatusText(de.status), de.answer)
 }
 
-// send makes one delivery attempt.
 func (c *Core) send(ctx context.Context, ch store.AlertChannel, n apitypes.AlertNotification) error {
 	cfg, err := c.openChannel(ch)
 	if err != nil {
@@ -561,8 +468,7 @@ func (c *Core) send(ctx context.Context, ch store.AlertChannel, n apitypes.Alert
 		if err != nil {
 			return err
 		}
-		// Signed at the attempt, not at sent_at: receivers reject old
-		// timestamps, and a retry goes out up to 20 minutes later.
+
 		return c.alerts.post(ctx, ch.OrgID != nil, cfg.URL, body, map[string]string{
 			SignatureHeader: signWebhook(cfg.Secret, time.Now(), body), "Dock-Event": n.Event,
 		})
@@ -575,13 +481,10 @@ func (c *Core) send(ctx context.Context, ch store.AlertChannel, n apitypes.Alert
 	return fmt.Errorf("unknown channel kind %q", ch.Kind)
 }
 
-// grouped reports whether a channel of kind gets the notifications queued
-// together as one message (sendGroup) rather than one delivery each.
 func grouped(kind apitypes.AlertChannelKind) bool {
 	return kind == apitypes.ChannelSlack || kind == apitypes.ChannelDiscord || kind == apitypes.ChannelPushover
 }
 
-// postGroup sends notifications to a grouped channel as one message.
 func (c *Core) postGroup(ctx context.Context, ch store.AlertChannel, cfg channelConfig, group []apitypes.AlertNotification) error {
 	switch apitypes.AlertChannelKind(ch.Kind) {
 	case apitypes.ChannelDiscord:
@@ -592,9 +495,6 @@ func (c *Core) postGroup(ctx context.Context, ch store.AlertChannel, cfg channel
 	return c.postSlack(ctx, ch, cfg, group)
 }
 
-// postSlack posts notifications to a Slack channel as one message: each
-// alert's text (slackText), a blank line between them, under a first line
-// saying how many when there are several.
 func (c *Core) postSlack(ctx context.Context, ch store.AlertChannel, cfg channelConfig, group []apitypes.AlertNotification) error {
 	texts := make([]string, 0, len(group)+1)
 	if len(group) > 1 {
@@ -611,12 +511,8 @@ func (c *Core) postSlack(ctx context.Context, ch store.AlertChannel, cfg channel
 	return c.alerts.post(ctx, ch.OrgID != nil, cfg.URL, body, nil)
 }
 
-// discordLimit is the most characters a Discord message holds.
 const discordLimit = 2000
 
-// postDiscord posts notifications to a Discord webhook as one message,
-// laid out like Slack's (postSlack) and cut to fit discordLimit. Mentions
-// are off (allowed_mentions), so an alert quoting @everyone pings nobody.
 func (c *Core) postDiscord(ctx context.Context, ch store.AlertChannel, cfg channelConfig, group []apitypes.AlertNotification) error {
 	link := c.alertLinks(ctx, ch.OrgID)
 	texts := make([]string, len(group))
@@ -633,14 +529,10 @@ func (c *Core) postDiscord(ctx context.Context, ch store.AlertChannel, cfg chann
 	return c.alerts.post(ctx, ch.OrgID != nil, discordWait(cfg.URL), body, nil)
 }
 
-// discordWait asks Discord to answer only once the message is saved
-// (wait=true), keeping the URL's other parameters (thread_id): without
-// it, Discord may answer 204 for a message it then drops, and the
-// delivery isn't retried.
 func discordWait(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return raw // validated when added; post reports it
+		return raw
 	}
 	q := u.Query()
 	q.Set("wait", "true")
@@ -648,18 +540,13 @@ func discordWait(raw string) string {
 	return u.String()
 }
 
-// discordMessage is the body of a Discord webhook's execute call.
 type discordMessage struct {
 	Content         string `json:"content"`
 	AllowedMentions struct {
-		Parse []string `json:"parse"` // none: nobody is pinged
+		Parse []string `json:"parse"`
 	} `json:"allowed_mentions"`
 }
 
-// discordText is a Discord message, escaped: alert messages quote release
-// errors and build output, which must not turn into markdown, masked
-// links or mentions. The command is a code span and the link Dock's own
-// [Open in Dock](<url>), without an embed.
 func discordText(n apitypes.AlertNotification, link string) string {
 	text := headline(n)
 	if n.Alert.Message != "" && n.Event != "resolved" {
@@ -675,22 +562,18 @@ func discordText(n apitypes.AlertNotification, link string) string {
 	return text
 }
 
-// discordEscaper escapes Discord's markdown and mention characters.
 var discordEscaper = strings.NewReplacer(
 	`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "\\`", "|", `\|`,
 	">", `\>`, "<", `\<`, "[", `\[`, "]", `\]`, "#", `\#`, "@", "@\u200b",
 )
 
-// defaultPushoverURL is Pushover's messages API.
 const defaultPushoverURL = "https://api.pushover.net/1/messages.json"
 
-// Pushover's limits on a message's parts.
 const (
 	pushoverTitleLimit   = 250
 	pushoverMessageLimit = 1024
 )
 
-// pushoverMessage is the body of a Pushover messages call.
 type pushoverMessage struct {
 	Token    string `json:"token"`
 	User     string `json:"user"`
@@ -701,11 +584,6 @@ type pushoverMessage struct {
 	URLTitle string `json:"url_title,omitempty"`
 }
 
-// postPushover sends notifications as one Pushover push. One alert's
-// headline is the title and its details the message; a group's title
-// says how many and its message lists their headlines. A push about a
-// critical alert that is still open has high priority (1, past quiet
-// hours); the rest normal (0). The link opens the alert in Dock.
 func (c *Core) postPushover(ctx context.Context, ch store.AlertChannel, cfg channelConfig, group []apitypes.AlertNotification) error {
 	msg := pushoverMessage{Token: cfg.Token, User: cfg.User}
 	var lines []string
@@ -719,14 +597,14 @@ func (c *Core) postPushover(ctx context.Context, ch store.AlertChannel, cfg chan
 			lines = append(lines, first.Alert.Command)
 		}
 		if len(lines) == 0 {
-			lines = append(lines, first.Alert.Title) // Pushover needs a message
+			lines = append(lines, first.Alert.Title)
 		}
 	} else {
 		msg.Title = strconv.Itoa(len(group)) + " alerts"
 		for _, n := range group {
 			lines = append(lines, headline(n))
 		}
-		first.Alert = apitypes.Alert{} // the link goes to the alerts page
+		first.Alert = apitypes.Alert{}
 	}
 	msg.Message = joinFitting(lines, "\n", pushoverMessageLimit)
 	for _, n := range group {
@@ -744,9 +622,6 @@ func (c *Core) postPushover(ctx context.Context, ch store.AlertChannel, cfg chan
 	return c.alerts.post(ctx, ch.OrgID != nil, c.alerts.pushoverURL, body, nil)
 }
 
-// joinFitting joins texts with sep, keeping as many whole texts as fit in
-// limit characters and saying how many were left out; a first text too
-// long on its own is cut, leaving room to say how many follow it.
 func joinFitting(texts []string, sep string, limit int) string {
 	if all := strings.Join(texts, sep); utf8.RuneCountInString(all) <= limit {
 		return all
@@ -759,15 +634,12 @@ func joinFitting(texts []string, sep string, limit int) string {
 		}
 	}
 	if len(texts) == 1 {
-		return clip(texts[0], limit-1) // clip adds an ellipsis
+		return clip(texts[0], limit-1)
 	}
 	tail := more(1)
 	return clip(texts[0], limit-1-utf8.RuneCountInString(tail)) + tail
 }
 
-// signWebhook signs a webhook body: receivers recompute the HMAC-SHA256
-// of "<t>.<body>" with the channel's secret, compare it in constant time
-// and reject old timestamps, which stops replays.
 func signWebhook(secret string, at time.Time, body []byte) string {
 	t := strconv.FormatInt(at.Unix(), 10)
 	mac := hmac.New(sha256.New, []byte(secret))
@@ -777,12 +649,6 @@ func signWebhook(secret string, at time.Time, body []byte) string {
 	return "t=" + t + ",v1=" + hex.EncodeToString(mac.Sum(nil))
 }
 
-// newChannelClient is an HTTP client webhook, Slack, Discord and
-// Pushover channels post with. It never follows redirects: a channel's URL is where alerts go,
-// nowhere else. It never uses a proxy (that would connect to the proxy,
-// not the channel, past the guard) and never connects to addresses g
-// refuses (checked after DNS), and keeps no idle connections: alerts are
-// rare.
 func newChannelClient(g *egressGuard) *http.Client {
 	return &http.Client{
 		Timeout:       deliveryTimeout,
@@ -815,8 +681,6 @@ func (e *alertEngine) guardFor(org bool) (*egressGuard, *http.Client) {
 	return &e.guard, e.client
 }
 
-// post sends a JSON body, with the org's guard (org) or the platform's
-// (guardFor); anything but a 2xx answer is a *deliveryError.
 func (e *alertEngine) post(ctx context.Context, org bool, target string, body []byte, headers map[string]string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
@@ -832,7 +696,7 @@ func (e *alertEngine) post(ctx context.Context, org bool, target string, body []
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
-			err = ue.Err // the URL may hold a token; don't repeat it
+			err = ue.Err
 		}
 		return fmt.Errorf("POST to the channel's URL: %w", err)
 	}
@@ -874,10 +738,6 @@ func headline(n apitypes.AlertNotification) string {
 	return "[" + string(a.Severity) + "] " + a.Title + times
 }
 
-// slackText is a Slack message, escaped: alert messages quote release
-// errors and build output, which must not turn into @channel mentions or
-// disguised links (<https://...|text>). With a link (alertLink) it ends
-// with Slack's <url|Open in Dock>, the one link Dock itself makes.
 func slackText(n apitypes.AlertNotification, link string) string {
 	text := headline(n)
 	if n.Alert.Message != "" && n.Event != "resolved" {
@@ -893,11 +753,6 @@ func slackText(n apitypes.AlertNotification, link string) string {
 	return text
 }
 
-// alertLinks makes the links to alerts' UI pages for a channel of org
-// (nil: the platform's): the release an alert names, else its service,
-// else its server in the console, else the alerts page; "" when Dock has
-// no UI URL (uiURL). Made once per message, so a group's links cost one
-// indexed read of the org, not one per alert.
 func (c *Core) alertLinks(ctx context.Context, org *int64) func(apitypes.Alert) string {
 	ui := c.uiURL()
 	switch {
@@ -918,8 +773,6 @@ func (c *Core) alertLinks(ctx context.Context, org *int64) func(apitypes.Alert) 
 	return func(a apitypes.Alert) string { return orgAlertLink(ui+"/"+url.PathEscape(o.Slug), a) }
 }
 
-// orgAlertLink is the UI page of an org's alert a under base, the org's
-// address: its release, else its service, else the org's alerts page.
 func orgAlertLink(base string, a apitypes.Alert) string {
 	if a.Project == "" || a.Environment == "" || a.Service == "" {
 		return base + "/alerts"
@@ -931,11 +784,8 @@ func orgAlertLink(base string, a apitypes.Alert) string {
 	return base
 }
 
-// slackEscaper escapes Slack's control characters.
 var slackEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
-// emailText is a notification as a mail: the headline as its subject,
-// the alert's details, and how often it happened when more than once.
 func emailText(n apitypes.AlertNotification) (subject, text string) {
 	a := n.Alert
 	var b strings.Builder
@@ -962,7 +812,6 @@ func emailText(n apitypes.AlertNotification) (subject, text string) {
 	return "dock " + headline(n), b.String()
 }
 
-// oneLine keeps a header value on one line.
 func oneLine(s string) string { return strings.NewReplacer("\r", " ", "\n", " ").Replace(s) }
 
 func (c *Core) openChannel(ch store.AlertChannel) (channelConfig, error) {
@@ -986,9 +835,6 @@ func toChannel(ch store.AlertChannel) apitypes.AlertChannel {
 	return out
 }
 
-// channelsIn is the org whose channels the actor manages: with platform
-// the platform's (0), for operators; otherwise the actor's org, for its
-// unlimited admins.
 func channelsIn(a Actor, platform bool, action string) (int64, error) {
 	if platform {
 		return 0, a.requirePlatform(PlatformAlerts, action)
@@ -996,8 +842,6 @@ func channelsIn(a Actor, platform bool, action string) (int64, error) {
 	return a.OrgID, a.requireUnlimited(apitypes.ScopeAdmin, action)
 }
 
-// channelAudit is who a channel change is audited as: the actor in its
-// org's log, or for a platform channel in the platform's.
 func channelAudit(a Actor, org int64) Actor {
 	if org == 0 {
 		return a.platform()
@@ -1082,13 +926,8 @@ func (c *Core) CreateAlertChannel(ctx context.Context, a Actor, platform bool, r
 	return out, nil
 }
 
-// emailNotSetUpWarning is what adding or testing an email channel says
-// while Dock has no email server: nothing reaches it until an operator
-// sets one up, and the channel itself needs no change.
 const emailNotSetUpWarning = "Email isn't set up on this Dock, so nothing reaches this channel yet. An operator sets it up with `dock email set` or the console's Email page; the channel then works as it is."
 
-// channelSettings validates a new channel's settings and returns what is
-// sealed, what lists show, and a generated webhook secret.
 func (e *alertEngine) channelSettings(req apitypes.CreateAlertChannelRequest, org bool) (cfg channelConfig, target, generated string, err error) {
 	guard, _ := e.guardFor(org)
 	if req.Kind != apitypes.ChannelPushover && (req.User != "" || req.Token != "") {
@@ -1100,15 +939,14 @@ func (e *alertEngine) channelSettings(req apitypes.CreateAlertChannelRequest, or
 		if req.URL == "" || perr != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			return cfg, "", "", invalid("a %s channel needs --url, an http:// or https:// URL", req.Kind)
 		}
-		// A Discord webhook's URL is its credential, and Discord serves
-		// only https.
+
 		if req.Kind == apitypes.ChannelDiscord && u.Scheme != "https" {
 			return cfg, "", "", invalid("a discord channel needs the webhook's https:// URL")
 		}
 		if len(req.To) > 0 {
 			return cfg, "", "", invalid("recipients are for email channels")
 		}
-		// Named hosts are checked when delivering (newChannelClient), after DNS.
+
 		if err := guard.hostErr(u.Hostname()); err != nil {
 			return cfg, "", "", invalid("%v", err)
 		}
@@ -1171,19 +1009,15 @@ func (c *Core) RemoveAlertChannel(ctx context.Context, a Actor, platform bool, n
 	if err := c.store.DeleteAlertChannel(ctx, ch.ID); err != nil {
 		return err
 	}
-	c.connectionWorks(ctx, channelAlertKey(ch.ID)) // a broken channel's alert goes with it
+	c.connectionWorks(ctx, channelAlertKey(ch.ID))
 	c.audit(ctx, channelAudit(a, org), "alert.channel_remove", nil, nil, "alert channel "+name, "removed alert channel "+name)
 	return nil
 }
 
-// pushoverKey is the form of Pushover's user, group and application keys.
 var pushoverKey = regexp.MustCompile(`^[A-Za-z0-9]{30}$`)
 
-// maxChannelRecipients caps an email channel's recipients, in core as in
-// the API's schema: every alert and every test mails each of them.
 const maxChannelRecipients = 20
 
-// emailTestEvery is how often an organization may test an email channel.
 const emailTestEvery = time.Minute
 
 // TestAlertChannel sends a test notification to one of the org's channels
@@ -1200,9 +1034,7 @@ func (c *Core) TestAlertChannel(ctx context.Context, a Actor, platform bool, nam
 	}
 	t := now()
 	if apitypes.AlertChannelKind(ch.Kind) == apitypes.ChannelEmail {
-		// A test mails the channel's recipients at once, past the outbox
-		// and its limits, to addresses nobody confirmed: one a minute an
-		// organization, so testing can't be used to send mail in bulk.
+
 		c.alerts.mu.Lock()
 		if c.alerts.mailTested == nil {
 			c.alerts.mailTested = map[int64]time.Time{}
@@ -1236,7 +1068,6 @@ func (c *Core) TestAlertChannel(ctx context.Context, a Actor, platform bool, nam
 	return out, nil
 }
 
-// channel is the org's channel (org 0: the platform's) with name.
 func (c *Core) channel(ctx context.Context, org int64, name string) (store.AlertChannel, error) {
 	ch, err := c.store.GetAlertChannel(ctx, store.GetAlertChannelParams{Org: org, Name: name})
 	if store.IsNotFound(err) {
@@ -1249,7 +1080,6 @@ func (c *Core) channel(ctx context.Context, org int64, name string) (store.Alert
 	return ch, err
 }
 
-// orgRef is an org ID as a nullable column: nil for 0, the platform.
 func orgRef(org int64) *int64 {
 	if org == 0 {
 		return nil
@@ -1257,10 +1087,6 @@ func orgRef(org int64) *int64 {
 	return &org
 }
 
-// channelAAD binds a channel's sealed settings to its row: a platform
-// channel's by its name, as before channels had orgs; an org's by
-// "<org ID>/<name>" (names have no slash), matching
-// sealedAlertChannel.Key.
 func channelAAD(org *int64, name string) secrets.AAD {
 	if org == nil {
 		return sealedAlertChannel.AAD(name)

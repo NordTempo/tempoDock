@@ -41,9 +41,6 @@ func (s envScope) String() string { return s.project.Name + "/" + s.env.Name }
 
 func (s svcScope) String() string { return s.envScope.String() + "/" + s.svc.Name }
 
-// nameRe keeps project, environment, service and volume names DNS-safe:
-// service names are private hostnames. Docker resources are named by ID
-// (see networkName), and these names never contain the "_" those use.
 var nameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`)
 
 func validName(kind, name string) error {
@@ -56,18 +53,12 @@ func validName(kind, name string) error {
 	return nil
 }
 
-// The web UI's paths (web/src/routes, public/ and assets/) that names must
-// not shadow. An org's page is /<org> and a project's /<org>/<project>,
-// so an org can't be named like a top-level page, a project like a page
-// of an org, nor an environment (/<org>/<project>/<environment>) like a
-// page of a project.
 var (
 	reservedOrgSlugs         = []string{"access", "account", "api", "assets", "cli-login", "console", "fonts", "invite", "invite-only", "login", "no-org"}
 	reservedProjectNames     = []string{"alerts", "analytics", "audit", "errors", "help", "images", "inbox", "requests", "settings", "status", "status-pages", "tokens"}
 	reservedEnvironmentNames = []string{"compare", "settings"}
 )
 
-// loadProject loads a project of one org by name.
 func (c *Core) loadProject(ctx context.Context, orgID int64, name string) (store.Project, error) {
 	p, err := c.store.GetProjectByName(ctx, store.GetProjectByNameParams{OrgID: orgID, Name: name})
 	if store.IsNotFound(err) {
@@ -100,10 +91,8 @@ func (c *Core) loadService(ctx context.Context, orgID int64, ref ServiceRef) (sv
 	return svcScope{es, s}, err
 }
 
-// projectFor loads a project and checks the actor may do action on it.
 func (c *Core) projectFor(ctx context.Context, a Actor, name string, need apitypes.Scope, action string) (store.Project, error) {
-	// Checked before loading, and compared with the model in
-	// checkProject, where the project is known.
+
 	if err := a.requireOnly(need, action); err != nil {
 		return store.Project{}, err
 	}
@@ -193,7 +182,7 @@ func (c *Core) ArchiveProject(ctx context.Context, a Actor, name string) (apityp
 		for _, s := range svcs {
 			i := slices.IndexFunc(envs, func(e store.Environment) bool { return e.ID == s.EnvironmentID })
 			if i < 0 {
-				continue // a closed preview's: archived with its environment
+				continue
 			}
 			as, ok, err := archiveTx(ctx, q, svcScope{envScope{p, envs[i]}, s})
 			if err != nil {
@@ -220,23 +209,13 @@ func (c *Core) ArchiveProject(ctx context.Context, a Actor, name string) (apityp
 	return out, nil
 }
 
-// removeNetworks removes an archived project's environment networks in
-// the background, once stopped is done (finishArchive's container stops),
-// so their subnets go back to [network] pool: each holds a /24, and the
-// pool runs out with 256 left behind. A network is only removed while no
-// container uses it (Docker refuses), and only one labelled for this
-// control plane and environment.
-//
-// Servers that can't be reached keep theirs: the notes it returns say so,
-// one per server, naming the networks of environments that had a running
-// release (the ones sure to exist), for the archive's answer.
 func (c *Core) removeNetworks(ctx context.Context, p store.Project, envs []store.Environment, done []archivedService, stopped *sync.WaitGroup) []string {
 	deployed := map[int64]bool{}
 	for _, as := range done {
 		deployed[as.env.ID] = deployed[as.env.ID] || as.active != nil
 	}
 	links := map[int64]serverLink{}
-	left := map[int64][]string{} // networks on unreachable servers, by server
+	left := map[int64][]string{}
 	var online []envScope
 	for _, e := range envs {
 		if _, ok := links[e.ServerID]; !ok {
@@ -270,7 +249,7 @@ func (c *Core) removeNetworks(ctx context.Context, p store.Project, envs []store
 		for _, es := range online {
 			rt := c.connected(es.env.ServerID)
 			if rt == nil {
-				continue // went offline meanwhile
+				continue
 			}
 			name := networkName(es)
 			labels := node.Labels{ControlPlane: c.install, Project: strconv.FormatInt(p.ID, 10), Environment: strconv.FormatInt(es.env.ID, 10)}
@@ -282,7 +261,6 @@ func (c *Core) removeNetworks(ctx context.Context, p store.Project, envs []store
 	return notes
 }
 
-// notArchived refuses adding to an archived project.
 func notArchived(p store.Project) error {
 	if p.ArchivedAt != nil {
 		return invalid("project %s is archived", p.Name)
@@ -442,8 +420,6 @@ func (c *Core) serverNames(ctx context.Context) (map[int64]string, error) {
 	return m, nil
 }
 
-// serverNamesFor is serverNames for what a may see: every server's name
-// for operators, none (and no query) for everyone else (seesServers).
 func (c *Core) serverNamesFor(ctx context.Context, a Actor) (map[int64]string, error) {
 	if !a.seesServers() {
 		return map[int64]string{}, nil
@@ -451,7 +427,6 @@ func (c *Core) serverNamesFor(ctx context.Context, a Actor) (map[int64]string, e
 	return c.serverNames(ctx)
 }
 
-// serverRows loads every server by ID, in one query.
 func (c *Core) serverRows(ctx context.Context) (map[int64]store.Server, error) {
 	rows, err := c.store.ListServers(ctx)
 	if err != nil {
@@ -468,8 +443,6 @@ func toProject(p store.Project) apitypes.Project {
 	return apitypes.Project{ID: p.ID, Name: p.Name, CreatedAt: p.CreatedAt, ArchivedAt: p.ArchivedAt}
 }
 
-// toEnvironment is an environment as a shows it: its server's link status
-// for everyone, the server's name for operators only (seesServers).
 func (c *Core) toEnvironment(a Actor, p store.Project, e store.Environment, srv store.Server) apitypes.Environment {
 	return apitypes.Environment{
 		ID: e.ID, Project: p.Name, Name: e.Name, Kind: apitypes.EnvironmentKind(e.Kind), Server: a.serverName(srv.Name),
@@ -477,7 +450,6 @@ func (c *Core) toEnvironment(a Actor, p store.Project, e store.Environment, srv 
 	}
 }
 
-// validProjectName applies the same address rules to creation and renaming.
 func validProjectName(name string) error {
 	if err := validName("project", name); err != nil {
 		return err
@@ -516,9 +488,7 @@ func (c *Core) RenameProject(ctx context.Context, a Actor, name string, req apit
 	}
 	c.renameMu.Lock()
 	defer c.renameMu.Unlock()
-	// No alert write runs during the transaction (alertEngine.writes): the
-	// project row and its open alerts' labels change together, without
-	// notifications.
+
 	c.alerts.writes.Lock()
 	var alerts []store.Alert
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
@@ -545,7 +515,7 @@ func (c *Core) RenameProject(ctx context.Context, a Actor, name string, req apit
 		}
 		c.alerts.mu.Unlock()
 		if name != p.Name {
-			// Canonicalize events from operations which captured the old scope.
+
 			c.bus.renameProject(p.ID, p.Name)
 		}
 	}

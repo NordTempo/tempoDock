@@ -18,7 +18,7 @@ import (
 // with the copy as its target.
 func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req apitypes.RestoreBackupRequest) (apitypes.RestoreResult, error) {
 	name := req.As
-	// The copy is a new service: what creating one asks for.
+
 	if err := a.checkEnv(apitypes.ScopeDeploy, "creating a service", ss.project, ss.env); err != nil {
 		return apitypes.RestoreResult{}, err
 	}
@@ -56,7 +56,7 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 	}
 	c.audit(ctx, a, "service.create", &ss.project, &ss.env, to.String(),
 		fmt.Sprintf("created service as a copy of %s, for the restore of backup %s", ss.svc.Name, short))
-	// The copy isn't deployed until its volumes are filled.
+
 	if err := c.lockForRestore(ctx, to, backupRestore(from.SnapshotID)); err != nil {
 		c.releaseService(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
@@ -79,7 +79,7 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 			log, err = c.fillFromBackup(ctx, to, from.SnapshotID, row.ID)
 			return err
 		})
-		// The fill is done; the deploy is the copy's.
+
 		c.unlockVolumes(to.svc.ID)
 		if err != nil {
 			c.finishVolumeCopy(ctx, ss, to, row, log, fmt.Errorf("%w; %s was never started", err, name))
@@ -88,8 +88,7 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 		rel, err := c.startRelease(ctx, a, to, releaseSpec{source: apitypes.SourcePromote, promote: step, done: func(ok bool) {
 			var err error
 			if !ok {
-				// Whoever reads this finds the copy archived under another
-				// name (finishVolumeCopy), so the hint names that one.
+
 				err = fmt.Errorf("%s failed to start with the backup's data; see its release (`dock releases -s %s`)", name, failedTargetName(name, restoreInto{id: row.ID}))
 			}
 			c.finishVolumeCopy(c.ctx, ss, to, row, log, err)
@@ -106,11 +105,6 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 	return apitypes.RestoreResult{Service: out, Restore: toBackupRun(row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, err
 }
 
-// copyImage is the release a copy of ss called name first runs, as a
-// promotion step: the image of ss's active release, which is on the
-// server already or comes from the registry. It refuses, before anything
-// is created, when ss has no active release or its image is neither on
-// the server nor anywhere it can be pulled from.
 func (c *Core) copyImage(ctx context.Context, ss svcScope, name string) (*promoteStep, error) {
 	rt, err := c.runtimeFor(ss.env.ServerID)
 	if err != nil {
@@ -123,8 +117,7 @@ func (c *Core) copyImage(ctx context.Context, ss svcScope, name string) (*promot
 	if err != nil {
 		return nil, err
 	}
-	// An image Dock built that isn't in the registry exists on the server
-	// only.
+
 	if c.dockNamed(active.ImageRef) && (active.ImageDigest == "" || c.reg == nil) {
 		ok, err := rt.HasImage(ctx, active.ImageRef)
 		if err != nil {
@@ -139,13 +132,6 @@ func (c *Core) copyImage(ctx context.Context, ss svcScope, name string) (*promot
 	return &promoteStep{service: name, from: active, imageRef: ref, imageID: id, done: make(chan struct{})}, nil
 }
 
-// copyVolumeService creates a copy of ss called name in its environment
-// for a restore: ss's live settings, its own live variables (sealed again
-// for the copy; references are kept as they are, one to ss itself too),
-// its applied volumes (same names and mount paths, new empty Docker
-// volumes, applied at once so they can be filled before the first deploy)
-// and its sensitive marks. Domains, the git connection and staged changes
-// are left out.
 func (c *Core) copyVolumeService(ctx context.Context, ss svcScope, name string) (svcScope, error) {
 	to := svcScope{envScope: ss.envScope}
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
@@ -180,11 +166,9 @@ func (c *Core) copyVolumeService(ctx context.Context, ss svcScope, name string) 
 		}
 		for _, v := range vars {
 			if v.ServiceID == nil || *v.ServiceID != src.ID || v.Value == nil {
-				continue // another's, or never live: only staged
+				continue
 			}
-			// Every value is copied, a reference to an org variable too:
-			// the copy is in the same environment and runs the image the
-			// source runs, so it reads nothing the source doesn't.
+
 			value, how, err := c.clonedValue(v, variableAAD(ss.env.ID, &to.svc.ID, v.Key), nil, true, cloneRules{})
 			if err != nil {
 				return err
@@ -207,14 +191,10 @@ func (c *Core) copyVolumeService(ctx context.Context, ss svcScope, name string) 
 	return to, err
 }
 
-// finishVolumeCopy records the outcome of a volume backup's restore into
-// the copy to, once. The claim on the source ends first, as in runBackup.
-// A failed one archives the copy under another name and raises an alert
-// (restoreTargetFailed), as every restore into a new service does.
 func (c *Core) finishVolumeCopy(ctx context.Context, ss, to svcScope, row store.Backup, log string, err error) {
 	c.releaseService(ss.svc.ID)
 	if ctx.Err() != nil {
-		return // shutting down: the next start marks it failed
+		return
 	}
 	c.keepBackupLog(ctx, ss.svc.ID, row.ID, log)
 	short := row.SnapshotID[:min(8, len(row.SnapshotID))]

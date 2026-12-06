@@ -16,14 +16,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Staged changes: setting variables, changing service
-// settings and adding volumes are stored next to the live values and only go
-// live when applied. Applying an environment's changes is one transaction
-// that also queues one config release per affected service that is running.
-// Deploying a service from source or an image applies that service's own
-// staged changes first; environment-level variables stay staged until an
-// explicit apply because they affect every service.
-
 // GetChanges returns an environment's staged changes as a diff.
 func (c *Core) GetChanges(ctx context.Context, a Actor, ref EnvRef, reveal bool) (apitypes.PendingChanges, error) {
 	es, err := c.envFor(ctx, a, ref, apitypes.ScopeRead, "viewing staged changes")
@@ -124,8 +116,6 @@ func (c *Core) DiscardChanges(ctx context.Context, a Actor, ref EnvRef, sel apit
 	return c.pendingChanges(ctx, c.store.Queries, es, false)
 }
 
-// discardVariable drops a variable's staged change, if any: a staged
-// addition disappears, an edit or removal goes back to the live value.
 func discardVariable(ctx context.Context, q *store.Queries, v store.Variable) error {
 	switch {
 	case v.Pending == "":
@@ -137,8 +127,6 @@ func discardVariable(ctx context.Context, q *store.Queries, v store.Variable) er
 	}
 }
 
-// discardSelected drops the selected staged changes and describes them for
-// the audit log.
 func discardSelected(ctx context.Context, q *store.Queries, es envScope, sel apitypes.DiscardChangesRequest) (string, error) {
 	svcs, err := q.ListServices(ctx, es.env.ID)
 	if err != nil {
@@ -185,8 +173,6 @@ func discardSelected(ctx context.Context, q *store.Queries, es envScope, sel api
 		done = append(done, "variable "+label)
 	}
 
-	// Settings are staged as one value per service; reverting a field
-	// copies the live value back, and nothing left staged clears it.
 	staged := map[string]*apitypes.ServiceSettings{}
 	for _, ref := range sel.Settings {
 		s, err := service(ref.Service)
@@ -267,7 +253,7 @@ func discardSelected(ctx context.Context, q *store.Queries, es envScope, sel api
 		}
 		switch s.Staged {
 		case "create":
-			// Deletes what is staged on it, selected or not.
+
 			if err := discardStagedService(ctx, q, es.env.ID, s.ID); err != nil {
 				return "", err
 			}
@@ -284,8 +270,6 @@ func discardSelected(ctx context.Context, q *store.Queries, es envScope, sel api
 	return "discarded staged " + strings.Join(done, ", "), nil
 }
 
-// revertSetting sets one field (by API name, as in SettingChange.Field) of
-// next back to its live value.
 func revertSetting(next *apitypes.ServiceSettings, live apitypes.ServiceSettings, field string) {
 	switch field {
 	case "image":
@@ -325,7 +309,6 @@ func revertSetting(next *apitypes.ServiceSettings, live apitypes.ServiceSettings
 	}
 }
 
-// changeResult finishes a staging endpoint: optionally apply, then report.
 func (c *Core) changeResult(ctx context.Context, a Actor, es envScope, apply bool) (apitypes.ChangeResult, error) {
 	var out apitypes.ChangeResult
 	if apply {
@@ -340,19 +323,14 @@ func (c *Core) changeResult(ctx context.Context, a Actor, es envScope, apply boo
 	return out, err
 }
 
-// applied records what applyPending made live.
 type applied struct {
 	count int
-	// services maps the ID of each service whose own changes need a release
-	// to whether its new image setting must be pulled (true) or the active
-	// image reused (false).
+
 	services map[int64]bool
-	// shared are the environment-level variable changes and own each
-	// service's own changes, as releases carry them (see carried).
+
 	shared []carriedVar
 	own    map[int64]*carried
-	// created are services whose staged creation went live, and archive
-	// those staged for archiving (an environment apply archives them).
+
 	created []int64
 	archive []int64
 }
@@ -364,8 +342,6 @@ func (a *applied) ownOf(serviceID int64) *carried {
 	return a.own[serviceID]
 }
 
-// applyPending makes staged changes live. With only set, it applies just
-// that service's own changes (variables, settings, volumes).
 func applyPending(ctx context.Context, q *store.Queries, envID int64, only *int64) (applied, error) {
 	res := applied{services: map[int64]bool{}, own: map[int64]*carried{}}
 	vars, err := q.ListVariables(ctx, envID)
@@ -408,7 +384,7 @@ func applyPending(ctx context.Context, q *store.Queries, envID int64, only *int6
 	if err != nil {
 		return res, err
 	}
-	staged := false // some service had staged settings
+	staged := false
 	for _, s := range svcs {
 		if only != nil && s.ID != *only {
 			continue
@@ -436,11 +412,10 @@ func applyPending(ctx context.Context, q *store.Queries, envID int64, only *int6
 			}
 			res.count += len(settingChanges(s.Name, live, *next))
 			res.ownOf(s.ID).Settings = &carriedSettings{Old: live, New: *next}
-			// Build-only settings take effect on the next build; no release.
+
 			buildOnly := live
 			buildOnly.DockerfilePath, buildOnly.BuildCommand = next.DockerfilePath, next.BuildCommand
-			// Nor does an image the service already serves, alone: "use
-			// 1.3.0 again" after a failed 1.4.0 must not restart 1.3.0.
+
 			imageOnly := live
 			imageOnly.Image = next.Image
 			serving := false
@@ -475,7 +450,6 @@ func applyPending(ctx context.Context, q *store.Queries, envID int64, only *int6
 	return res, err
 }
 
-// servesImage reports whether the service's active release runs image.
 func servesImage(ctx context.Context, q *store.Queries, serviceID int64, image string) (bool, error) {
 	active, err := q.GetActiveRelease(ctx, serviceID)
 	if store.IsNotFound(err) {
@@ -535,7 +509,7 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 		if err != nil {
 			return err
 		}
-		svcs, err := q.ListServices(ctx, es.env.ID) // by name
+		svcs, err := q.ListServices(ctx, es.env.ID)
 		if err != nil {
 			return err
 		}
@@ -543,9 +517,9 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 			ss, rel, err := c.createRelease(ctx, q, a, svcScope{es, s}, spec)
 			switch {
 			case errors.Is(err, errNoActiveRelease):
-				return nil // gets the new config on its first deploy
+				return nil
 			case CodeOf(err) == apitypes.CodeDeployInProgress:
-				// Its deploy runs without them; they stay staged.
+
 				out.Skipped = append(out.Skipped, s.Name)
 				if own := res.own[s.ID]; own != nil {
 					n, err := restageIn(ctx, q, es.env.ID, s.ID, *own)
@@ -581,14 +555,12 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 			if _, own := res.services[s.ID]; s.ArchivedAt != nil || !own && maps.Equal(before[s.ID], after[s.ID]) && !slices.Contains(res.created, s.ID) {
 				continue
 			}
-			// A broken reference rolls the whole apply back instead of
-			// failing releases one by one.
+
 			if err := broken[s.ID]; err != nil {
 				return err
 			}
 			if slices.Contains(res.created, s.ID) {
-				// New: a first release if it runs from an image; a source
-				// service waits for `dock deploy` or a git push.
+
 				if s.Image != "" || s.Template != "" {
 					first = append(first, s)
 				}
@@ -637,10 +609,6 @@ func (c *Core) applyEnv(ctx context.Context, a Actor, es envScope, deps map[stri
 	return out, nil
 }
 
-// applyStagedDomains runs an environment's staged domain changes after the
-// rest of an apply, each with the code `dock domain add`, `generate` and
-// `remove` use (and their permission checks). A change that fails stays
-// staged and is listed in out.Failed. It returns how many it applied.
 func (c *Core) applyStagedDomains(ctx context.Context, a Actor, es envScope, domains []store.ListEnvironmentStagedDomainsRow, out *apitypes.AppliedChanges) int {
 	n := 0
 	for _, d := range domains {
@@ -670,10 +638,6 @@ func (c *Core) applyStagedDomains(ctx context.Context, a Actor, es envScope, dom
 	return n
 }
 
-// stagedChanges lists an environment's staged changes and counts them,
-// without what they would affect (pendingChanges adds that, which needs
-// every service's variables resolved twice). It also returns the
-// services (by name) and variables it loaded.
 func (c *Core) stagedChanges(ctx context.Context, q *store.Queries, es envScope, reveal bool) (apitypes.PendingChanges, []store.Service, []store.Variable, error) {
 	out := apitypes.PendingChanges{
 		Project: es.project.Name, Environment: es.env.Name,
@@ -750,20 +714,17 @@ func (c *Core) stagedChanges(ctx context.Context, q *store.Queries, es envScope,
 	return out, svcs, vars, nil
 }
 
-// pendingChanges builds the diff of an environment's staged changes,
-// including the services applying them would affect.
 func (c *Core) pendingChanges(ctx context.Context, q *store.Queries, es envScope, reveal bool) (apitypes.PendingChanges, error) {
 	out, svcs, vars, err := c.stagedChanges(ctx, q, es, reveal)
 	if err != nil || out.Count == 0 {
 		return out, err
 	}
-	env, err := q.GetEnvironment(ctx, es.env.ID) // es may predate an apply
+	env, err := q.GetEnvironment(ctx, es.env.ID)
 	if err != nil {
 		return out, err
 	}
 	out.LastFailure = env.ApplyError
-	// Services with changes of their own, plus those whose resolved
-	// variables would change (or stop resolving).
+
 	own := map[string]bool{}
 	for _, v := range out.Variables {
 		own[v.Service] = true
@@ -780,7 +741,7 @@ func (c *Core) pendingChanges(ctx context.Context, q *store.Queries, es envScope
 	for _, d := range out.Domains {
 		own[d.Service] = true
 	}
-	// Loaded once, resolved as it is and as it would be.
+
 	ev, err := loadEnvVars(ctx, q, es, svcs, vars)
 	if err != nil {
 		return out, err
@@ -805,7 +766,7 @@ func (c *Core) pendingChanges(ctx context.Context, q *store.Queries, es envScope
 	for _, sv := range out.Services {
 		staged[sv.Service] = sv.Action
 	}
-	for _, s := range svcs { // by name
+	for _, s := range svcs {
 		if s.ArchivedAt != nil || !own[s.Name] && broken[s.ID] == nil && maps.Equal(live[s.ID], next[s.ID]) {
 			continue
 		}
@@ -836,10 +797,6 @@ func variableAction(v store.Variable) apitypes.ChangeAction {
 	}
 }
 
-// openValue decrypts a nullable value of the variable named key, stored
-// where aad names (variableAAD, orgVariableAAD). A value that doesn't open
-// (moved from another row, or corrupted) is a conflict naming the key, so
-// whoever sees it knows which variable to set again.
 func (c *Core) openValue(sealed []byte, aad secrets.AAD, key string) (*string, error) {
 	if sealed == nil {
 		return nil, nil
@@ -853,7 +810,6 @@ func (c *Core) openValue(sealed []byte, aad secrets.AAD, key string) (*string, e
 	return &s, nil
 }
 
-// settingChanges lists the fields that differ between two settings.
 func settingChanges(service string, old, next apitypes.ServiceSettings) []apitypes.SettingChange {
 	fields := []struct {
 		name     string

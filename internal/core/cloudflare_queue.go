@@ -26,40 +26,29 @@ const (
 	cfPresent = "present"
 	cfAbsent  = "absent"
 
-	// cfCallTimeout bounds one step's Cloudflare calls.
 	cfCallTimeout = 30 * time.Second
-	// cfRetryMin and cfRetryMax bound the backoff of a failed step:
-	// 5 s, 10 s, 20 s … 5 min.
+
 	cfRetryMin = 5 * time.Second
 	cfRetryMax = 5 * time.Minute
-	// cfRateLimitPause is how long the worker waits after a 429 without
-	// a Retry-After: Cloudflare blocks for five minutes.
+
 	cfRateLimitPause = 5 * time.Minute
-	// cfBatch is how many records one query of a pass loads.
+
 	cfBatch = 50
-	// cfMaxBatches bounds one pass, so a row whose status can't be saved
-	// can't keep the worker busy.
+
 	cfMaxBatches = 20
-	// cfConnectorsTimeout bounds reading a tunnel's connectors for a
-	// server page.
+
 	cfConnectorsTimeout = 5 * time.Second
-	// ensureTunnelTimeout bounds having a server run its tunnel, which
-	// may pull the cloudflared image first.
+
 	ensureTunnelTimeout = 5 * time.Minute
 )
 
-// errRateLimited stops a pass: Cloudflare is rate limiting Dock.
 var errRateLimited = errors.New("rate limited by Cloudflare")
 
-// runCloudflare is the worker. It runs from Start until Close.
-//
-// Its timer only exists while a row waits for a retry: it fires at the
-// earliest retry_at, or when a rate limit ends.
 func (c *Core) runCloudflare() {
 	defer c.wg.Done()
 	var timer *time.Timer
 	for {
-		// A panic in a pass ends that pass: the next comes in a minute.
+
 		next, err := caught(c.log, "a pass of the Cloudflare worker", func() (time.Time, error) { return c.cloudflarePass(c.ctx), nil })
 		if err != nil {
 			next = time.Now().Add(time.Minute)
@@ -81,8 +70,6 @@ func (c *Core) runCloudflare() {
 	}
 }
 
-// cloudflarePass works through what is due and returns when the next
-// retry is (zero for none).
 func (c *Core) cloudflarePass(ctx context.Context) time.Time {
 	c.cf.mu.Lock()
 	pause := c.cf.pauseUntil
@@ -109,7 +96,6 @@ func (c *Core) cloudflarePass(ctx context.Context) time.Time {
 	return c.nextCloudflareRetry(ctx)
 }
 
-// nextCloudflareRetry is the earliest held-back retry, zero for none.
 func (c *Core) nextCloudflareRetry(ctx context.Context) time.Time {
 	var next time.Time
 	for _, q := range []func(context.Context) ([]*time.Time, error){c.store.NextCloudflareTunnelRetry, c.store.NextCloudflareRecordRetry, c.store.NextCloudflareRedirectRetry} {
@@ -124,13 +110,11 @@ func (c *Core) nextCloudflareRetry(ctx context.Context) time.Time {
 	return next
 }
 
-// cfConn is a connection and its client, loaded once per pass.
 type cfConn struct {
 	row    store.CloudflareConnection
 	client *cloudflare.Client
 }
 
-// conn loads a connection for a pass.
 func (c *Core) conn(ctx context.Context, conns map[int64]*cfConn, id int64) (*cfConn, error) {
 	if cc, ok := conns[id]; ok {
 		return cc, nil
@@ -148,25 +132,18 @@ func (c *Core) conn(ctx context.Context, conns map[int64]*cfConn, id int64) (*cf
 	return cc, nil
 }
 
-// cfOutcome is what a failed step means for its row.
 type cfOutcome struct {
-	// status is the row's new status: pending (retry at retryAt, or when
-	// its connection works again if retryAt is nil) or error.
 	status  string
 	reason  string
 	retryAt *time.Time
-	// attempts is the row's new attempt count.
+
 	attempts int64
 }
 
-// failed decides what a step's error means. A refused token is checked:
-// if Cloudflare refuses the token itself, the connection is marked
-// invalid and its rows wait for a new token; otherwise the token lacks
-// the permission perm names. Rate limits pause the whole worker.
 func (c *Core) failed(ctx context.Context, cc *cfConn, attempts int64, err error, perm string) (cfOutcome, error) {
 	e, ok := cloudflare.AsError(err)
 	if !ok && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-		// The step's own deadline: Cloudflare was too slow this time.
+
 		e, ok = &cloudflare.Error{Op: "call Cloudflare", Message: "no answer in time"}, true
 	}
 	switch {
@@ -195,7 +172,7 @@ func (c *Core) failed(ctx context.Context, cc *cfConn, attempts int64, err error
 		cancel()
 		ve, ok := cloudflare.AsError(verr)
 		if verr != nil && (!ok || ve.Temporary()) {
-			// Can't tell a refused token from a missing permission now.
+
 			return c.failed(ctx, cc, attempts, verr, perm)
 		}
 		if ok && ve.Denied() {
@@ -211,8 +188,7 @@ func (c *Core) failed(ctx context.Context, cc *cfConn, attempts int64, err error
 			c.cloudflareFailed(ctx, cc.row, reason+". Its tunnels and records wait until then.", set)
 			return cfOutcome{status: "pending", reason: "waiting for a working token for Cloudflare connection " + cc.row.Name, attempts: attempts}, nil
 		}
-		// An org's admins can't retry everything, as operators do; a
-		// refresh retries their connection's failed domains.
+
 		retry := "dock cloudflare retry"
 		if cc.row.OrgID != nil {
 			retry = "dock cloudflare refresh " + cc.row.Name
@@ -224,7 +200,6 @@ func (c *Core) failed(ctx context.Context, cc *cfConn, attempts int64, err error
 	return cfOutcome{status: "error", reason: e.Error()}, nil
 }
 
-// cloudflareTunnels works through the due tunnels.
 func (c *Core) cloudflareTunnels(ctx context.Context, conns map[int64]*cfConn) error {
 	due, err := c.store.ListDueCloudflareTunnels(ctx, ptr(now()))
 	if err != nil {
@@ -236,7 +211,7 @@ func (c *Core) cloudflareTunnels(ctx context.Context, conns map[int64]*cfConn) e
 			return err
 		}
 		if cc.row.Status != string(apitypes.CloudflareOK) {
-			continue // turned invalid in this pass
+			continue
 		}
 		var stepErr error
 		if t.Want == cfAbsent {
@@ -267,17 +242,10 @@ func (c *Core) cloudflareTunnels(ctx context.Context, conns map[int64]*cfConn) e
 	return nil
 }
 
-// tunnelName is the name of the tunnel Dock makes for tunnel row rowID of
-// a server: an interrupted step finds its own tunnel by it, and never the
-// one of a server by that name that was removed and is still being
-// deleted.
 func (c *Core) tunnelName(server string, rowID int64) string {
 	return "dock-" + c.install + "-" + server + "-" + strconv.FormatInt(rowID, 10)
 }
 
-// makeTunnel creates a server's tunnel (or finds the one an interrupted
-// step created), routes everything to the server's Caddy, saves its
-// token sealed, and has the server run it.
 func (c *Core) makeTunnel(ctx context.Context, cc *cfConn, t store.CloudflareTunnel) error {
 	if t.ServerID == nil {
 		return c.store.DeleteCloudflareTunnel(ctx, store.DeleteCloudflareTunnelParams{ID: t.ID, Gen: t.Gen})
@@ -298,8 +266,7 @@ func (c *Core) makeTunnel(ctx context.Context, cc *cfConn, t store.CloudflareTun
 	defer cancel()
 	acct := cc.row.AccountID
 	if t.TunnelID == "" {
-		// The row's name, not the server's: a rename leaves a tunnel
-		// without an ID its first name, so a retry finds what it made.
+
 		name := c.tunnelName(t.ServerName, t.ID)
 		found, err := cc.client.TunnelNamed(ctx, acct, name)
 		if err != nil {
@@ -313,8 +280,7 @@ func (c *Core) makeTunnel(ctx context.Context, cc *cfConn, t store.CloudflareTun
 			found = &made
 		}
 		t.TunnelID = found.ID
-		// Saved at once, whatever else changed: a crash, or the server's
-		// removal, finds it by ID.
+
 		if err := c.store.SetCloudflareTunnelID(ctx, store.SetCloudflareTunnelIDParams{TunnelID: t.TunnelID, ID: t.ID}); err != nil {
 			return err
 		}
@@ -336,16 +302,12 @@ func (c *Core) makeTunnel(ctx context.Context, cc *cfConn, t store.CloudflareTun
 		Token: sealed, Status: "ok", UpdatedAt: now(), ID: t.ID, Gen: t.Gen,
 	})
 	if err != nil || saved == 0 {
-		return err // saved == 0: asked to go meanwhile; the next step deletes it
+		return err
 	}
 	c.tunnelReady(ctx, srv, t.ID, t.TunnelID, token)
 	return nil
 }
 
-// tunnelReady follows tunnel row rowID becoming ready: ingressOf names
-// the tunnel, the domains waiting for it follow, and the server runs it,
-// in the background (it may pull the cloudflared image first; offline, it
-// does when it reconnects; a failure is the row's reason until then).
 func (c *Core) tunnelReady(ctx context.Context, srv store.Server, rowID int64, tunnelID, token string) {
 	hostname := cloudflare.Tunnel{ID: tunnelID}.Hostname()
 	c.setManagedTunnel(srv.ID, hostname)
@@ -377,8 +339,6 @@ func (c *Core) tunnelReady(ctx context.Context, srv store.Server, rowID int64, t
 	})
 }
 
-// deleteTunnel deletes the tunnel of a server that went, unless Dock
-// adopted it (someone else made it), then forgets it.
 func (c *Core) deleteTunnel(ctx context.Context, cc *cfConn, t store.CloudflareTunnel) error {
 	if t.TunnelID != "" && !t.Adopted {
 		ctx, cancel := context.WithTimeout(ctx, cfCallTimeout)
@@ -393,8 +353,6 @@ func (c *Core) deleteTunnel(ctx context.Context, cc *cfConn, t store.CloudflareT
 	return c.store.DeleteCloudflareTunnel(ctx, store.DeleteCloudflareTunnelParams{ID: t.ID, Gen: t.Gen})
 }
 
-// catchAll is the tunnel configuration Dock sets: everything to the
-// server's Caddy, which routes by hostname.
 func catchAll(port int) cloudflare.TunnelConfig {
 	return cloudflare.TunnelConfig{Ingress: []cloudflare.IngressRule{{Service: "http://127.0.0.1:" + strconv.Itoa(port)}}}
 }
@@ -423,9 +381,6 @@ func (c *Core) tunnelPort(srv store.Server) int {
 	return 80
 }
 
-// noTunnelListener explains why a server can't take a tunnel now: it is
-// offline (its hello facts aren't known), or a direct server without a
-// tunnel listener.
 func (c *Core) noTunnelListener(srv store.Server) string {
 	switch {
 	case srv.Local:
@@ -436,9 +391,6 @@ func (c *Core) noTunnelListener(srv store.Server) string {
 	return fmt.Sprintf("server %s has no tunnel listener: upgrade dock on it (or set [caddy] tunnel_port in its config.toml)", srv.Name)
 }
 
-// runServerTunnel has a server that (re)connected run the tunnel Dock
-// manages for it, if any: one indexed read, and the server only acts when
-// something changed.
 func (c *Core) runServerTunnel(ctx context.Context, serverID int64, rt node.Runtime) {
 	t, err := c.store.GetCloudflareTunnelByServer(ctx, &serverID)
 	if err != nil || t.Status != "ok" || t.Want != cfPresent || len(t.Token) == 0 {
@@ -500,13 +452,6 @@ func (c *Core) SetServerTunnel(ctx context.Context, a Actor, name string, req ap
 	return c.serverDetail(ctx, srv.ID)
 }
 
-// serverTunnelFor returns the tunnel row Dock runs for a tunnel server,
-// so a domain from conn's zones can go through it: the one it has, the
-// one the server runs already (adopted), or a new one (created in the
-// background). The tunnel and the zone must be in one Cloudflare
-// account: a CNAME can't point at another account's tunnel. Tunnels are
-// the platform's, so for a zone of an org's own connection a new one is
-// made with a platform connection in the same account.
 func (c *Core) serverTunnelFor(ctx context.Context, a Actor, srv store.Server, conn store.CloudflareConnection) error {
 	t, err := c.store.GetCloudflareTunnelByServer(ctx, &srv.ID)
 	switch {
@@ -537,9 +482,6 @@ func (c *Core) serverTunnelFor(ctx context.Context, a Actor, srv store.Server, c
 	return c.createTunnel(ctx, a, srv, conn)
 }
 
-// platformConnectionIn is a working platform connection in Cloudflare
-// account accountID, to make srv's tunnel with for a domain in an org's
-// own zone there.
 func (c *Core) platformConnectionIn(ctx context.Context, srv store.Server, accountID, accountName string) (store.CloudflareConnection, error) {
 	rows, err := c.store.ListCloudflareConnectionsOf(ctx, 0)
 	if err != nil {
@@ -553,8 +495,6 @@ func (c *Core) platformConnectionIn(ctx context.Context, srv store.Server, accou
 	return store.CloudflareConnection{}, invalid("server %s has no Cloudflare tunnel, and the platform has no connection in account %s to make one with; a domain can only go through a tunnel in its zone's account. Ask the platform's operator, or use a zone the platform shares", srv.Name, accountName)
 }
 
-// createTunnel has Dock create a tunnel for a server that can take one, in
-// the background.
 func (c *Core) createTunnel(ctx context.Context, a Actor, srv store.Server, conn store.CloudflareConnection) error {
 	if _, err := c.store.CreateCloudflareTunnel(ctx, store.CreateCloudflareTunnelParams{
 		ServerID: &srv.ID, ServerName: srv.Name, ConnectionID: conn.ID, Status: "pending", UpdatedAt: now(),
@@ -566,11 +506,6 @@ func (c *Core) createTunnel(ctx context.Context, a Actor, srv store.Server, conn
 	return nil
 }
 
-// adoptTunnel takes over the tunnel a server already runs (made in the
-// dashboard and installed with its token): its token is saved, and the
-// server runs it in Dock's container as another connector next to the
-// old one, so traffic doesn't drop. Its routes stay; domains Dock adds get
-// their own when its catch-all doesn't go to Caddy.
 func (c *Core) adoptTunnel(ctx context.Context, a Actor, srv store.Server, ing serverIngress, conn store.CloudflareConnection) error {
 	id, ok := strings.CutSuffix(ing.tunnel, ".cfargotunnel.com")
 	if !ok || id == "" {
@@ -612,8 +547,6 @@ func (c *Core) adoptTunnel(ctx context.Context, a Actor, srv store.Server, ing s
 	return nil
 }
 
-// serverTunnels returns the tunnel Dock manages for each server, by
-// server ID, in one query.
 func (c *Core) serverTunnels(ctx context.Context) (map[int64]apitypes.ServerTunnel, error) {
 	rows, err := c.store.ListCloudflareTunnels(ctx)
 	if err != nil {
@@ -644,8 +577,6 @@ func (c *Core) serverTunnels(ctx context.Context) (map[int64]apitypes.ServerTunn
 	return out, nil
 }
 
-// tunnelConnectors reads a ready tunnel's connectors from Cloudflare, for
-// one server's page. Nil when it can't.
 func (c *Core) tunnelConnectors(ctx context.Context, serverID int64) []apitypes.TunnelConnector {
 	t, err := c.store.GetCloudflareTunnelByServer(ctx, &serverID)
 	if err != nil || t.TunnelID == "" || t.Want != cfPresent {

@@ -82,9 +82,7 @@ func (c *Core) registryInfo(ctx context.Context) (apitypes.Registry, error) {
 	if err != nil {
 		return apitypes.Registry{}, err
 	}
-	// The size lists a bucket, which mustn't hold the page when the bucket
-	// is slow: it gets storedTimeout, and isn't asked while failing (0
-	// shows as unknown).
+
 	bucket := c.reg.Bucket()
 	var stored int64
 	if bucket == nil || bucket.State != "failing" {
@@ -129,8 +127,7 @@ func (c *Core) registryInfo(ctx context.Context) (apitypes.Registry, error) {
 		out.LastPruneAt = &at
 	}
 	u.mu.Unlock()
-	// The setting after the migration state: a migration commits before
-	// it reads as finished, so a finished one shows with its storage.
+
 	if out.Storage, err = c.registryStorageName(ctx); err != nil {
 		return apitypes.Registry{}, err
 	}
@@ -169,8 +166,7 @@ func (c *Core) PruneRegistry(ctx context.Context, a Actor) (apitypes.Registry, e
 	u.pruning = true
 	u.mu.Unlock()
 	c.audit(ctx, a.platform(), "registry.prune", nil, nil, "registry", "started a registry prune")
-	// The answer is read before the prune starts, so it says pruning
-	// however fast the prune is.
+
 	info, err := c.registryInfo(ctx)
 	c.wg.Add(1)
 	c.goCaught("pruning the registry", func() {
@@ -237,8 +233,7 @@ func (c *Core) MigrateRegistry(ctx context.Context, a Actor, req apitypes.Migrat
 		u.mu.Unlock()
 		return apitypes.Registry{}, conflict("builds or pulls are using the registry; migrate once they finish")
 	}
-	// Read where the images are only now: a migration commits while it
-	// holds the gate, so the setting can't change under this one.
+
 	fromID, err := c.registryStorageID(ctx)
 	var from registryEnd
 	if err == nil {
@@ -265,18 +260,14 @@ func (c *Core) MigrateRegistry(ctx context.Context, a Actor, req apitypes.Migrat
 	return info, err
 }
 
-// registryBucketRoot is where the registry keeps its images in a bucket
-// (registry.BucketRoot; core doesn't import the registry package).
 const registryBucketRoot = "dock-registry"
 
-// registryEnd is one side of a migration: "local" or a connection.
 type registryEnd struct {
 	name   string
 	id     *int64
 	bucket *s3.Bucket
 }
 
-// registryEnd loads the storage a connection ID names (nil: local).
 func (c *Core) registryEnd(ctx context.Context, id *int64) (registryEnd, error) {
 	if id == nil {
 		return registryEnd{name: "local"}, nil
@@ -294,8 +285,6 @@ func (c *Core) registryEnd(ctx context.Context, id *int64) (registryEnd, error) 
 	return registryEnd{}, fmt.Errorf("the registry's storage connection %d is gone", *id)
 }
 
-// pickStorage is the connection named name, or the only one if name is
-// empty.
 func (c *Core) pickStorage(ctx context.Context, name string) (store.StorageConnection, error) {
 	if name != "" {
 		row, err := c.store.GetStorageConnection(ctx, name)
@@ -317,8 +306,6 @@ func (c *Core) pickStorage(ctx context.Context, name string) (store.StorageConne
 	return store.StorageConnection{}, invalid("there are %d storage connections; name one with --storage", len(rows))
 }
 
-// migrateRegistry runs a migration MigrateRegistry started, which holds
-// the gate, and records how it went.
 func (c *Core) migrateRegistry(ctx context.Context, a Actor, from, to registryEnd) {
 	u := &c.images
 	committed := false
@@ -358,8 +345,6 @@ func (c *Core) migrateRegistry(ctx context.Context, a Actor, from, to registryEn
 	}
 }
 
-// holdRegistry takes the registry for a change that restarts it, the way
-// a prune does: refused while a build, pull, prune or migration uses it.
 func (c *Core) holdRegistry() (release func(), err error) {
 	u := &c.images
 	u.mu.Lock()
@@ -370,8 +355,6 @@ func (c *Core) holdRegistry() (release func(), err error) {
 	return u.gate.release, nil
 }
 
-// registryMigrating reports whether a running migration moves images to
-// or from storage connection id.
 func (c *Core) registryMigrating(id int64) bool {
 	u := &c.images
 	u.mu.Lock()
@@ -387,8 +370,6 @@ func (c *Core) registryMigrating(id int64) bool {
 	return false
 }
 
-// registryStorageName is "local" or the name of the registry's storage
-// connection.
 func (c *Core) registryStorageName(ctx context.Context) (string, error) {
 	id, err := c.registryStorageID(ctx)
 	if err != nil || id == nil {
@@ -410,9 +391,6 @@ func (c *Core) RegistryBucket(ctx context.Context) (*s3.Bucket, error) {
 	return end.bucket, err
 }
 
-// applyRegistryStorage points the registry at the storage the settings
-// name, on start: the config follows the setting even if the daemon
-// stopped in the middle of a migration.
 func (c *Core) applyRegistryStorage(ctx context.Context) {
 	if c.reg == nil {
 		return
@@ -465,7 +443,7 @@ func (c *Core) InstallRegistryStorage(ctx context.Context, a Actor, req apitypes
 		return apitypes.Storage{}, err
 	}
 	if regID == nil || *regID != row.ID {
-		// Two registries in one bucket would collect each other's layers.
+
 		b, err := c.bucketOf(row)
 		if err != nil {
 			return apitypes.Storage{}, err
@@ -486,11 +464,8 @@ func (c *Core) InstallRegistryStorage(ctx context.Context, a Actor, req apitypes
 	return st, nil
 }
 
-// storedTimeout bounds measuring the registry's size for GetRegistry.
 const storedTimeout = 5 * time.Second
 
-// registryStorageSays starts what a failed push's error adds about the
-// registry's bucket (bucketTrouble); the push_failed diagnosis reads it.
 const registryStorageSays = "the registry's storage: "
 
 // bucketTrouble says what is wrong with the registry's bucket or spool
@@ -509,7 +484,6 @@ func bucketTrouble(b *apitypes.RegistryBucket) string {
 	return ""
 }
 
-// registryBucketAlertKey names the alert of the registry's bucket.
 const registryBucketAlertKey = "registry:bucket"
 
 // RegistryBucketChanged raises, updates or resolves the platform alert

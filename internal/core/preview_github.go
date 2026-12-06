@@ -20,17 +20,13 @@ import (
 // connection's own token); without any, nothing is posted. Posting never
 // blocks or fails a preview: failures are recorded as its last event.
 
-// previewStatusContext is the commit status context previews post.
 const previewStatusContext = "dock/preview"
 
-// githubComment is an issue comment as GitHub lists it.
 type githubComment struct {
 	ID   int64  `json:"id"`
 	Body string `json:"body"`
 }
 
-// sendJSON sends a request with a JSON body and decodes the answer into v
-// (nil: discarded).
 func (g githubClient) sendJSON(ctx context.Context, method, path string, cred githubCred, what string, body, v any) error {
 	ctx, cancel := context.WithTimeout(ctx, githubCallTimeout)
 	defer cancel()
@@ -49,8 +45,6 @@ func (g githubClient) sendJSON(ctx context.Context, method, path string, cred gi
 	return nil
 }
 
-// comments lists a pull request's first 100 comments, where Dock's own
-// is looked for when it lost track of it.
 func (g githubClient) comments(ctx context.Context, repo string, number int64, cred githubCred) ([]githubComment, error) {
 	var out []githubComment
 	err := g.sendJSON(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/issues/%d/comments?per_page=100", repo, number), cred,
@@ -58,7 +52,6 @@ func (g githubClient) comments(ctx context.Context, repo string, number int64, c
 	return out, err
 }
 
-// createComment comments on a pull request and returns the comment's ID.
 func (g githubClient) createComment(ctx context.Context, repo string, number int64, cred githubCred, body string) (int64, error) {
 	var out githubComment
 	err := g.sendJSON(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/issues/%d/comments", repo, number), cred,
@@ -66,16 +59,11 @@ func (g githubClient) createComment(ctx context.Context, repo string, number int
 	return out.ID, err
 }
 
-// editComment replaces a comment's body.
 func (g githubClient) editComment(ctx context.Context, repo string, id int64, cred githubCred, body string) error {
 	return g.sendJSON(ctx, http.MethodPatch, fmt.Sprintf("/repos/%s/issues/comments/%d", repo, id), cred,
 		fmt.Sprintf("comment %d in %s", id, repo), map[string]string{"body": body}, nil)
 }
 
-// refreshPreview makes sure a preview's comment and status get brought up
-// to date, in the background: one refresh per preview at a time, and
-// requests while one runs make it run once more, so a burst of releases
-// edits the comment a few times, not once per release.
 func (c *Core) refreshPreview(id int64) {
 	c.previews.refreshMu.Lock()
 	defer c.previews.refreshMu.Unlock()
@@ -95,7 +83,7 @@ func (c *Core) refreshPreview(id int64) {
 			c.previews.refreshMu.Lock()
 			r.again = false
 			c.previews.refreshMu.Unlock()
-			// A panic ends this refresh; one asked for meanwhile still runs.
+
 			c.safely("refreshing a preview", func() { c.syncPreview(id) })
 			c.previews.refreshMu.Lock()
 			if r.again && c.ctx.Err() == nil {
@@ -109,8 +97,6 @@ func (c *Core) refreshPreview(id int64) {
 	})
 }
 
-// syncPreview posts a preview's commit status, if it changed, and writes
-// its comment.
 func (c *Core) syncPreview(id int64) {
 	ctx := c.ctx
 	pv, err := c.store.GetPreview(ctx, id)
@@ -137,7 +123,7 @@ func (c *Core) syncPreview(id int64) {
 		return
 	}
 	if pv.ClosedAt != nil {
-		// The archive renamed it; the pull request knew it as pr-N.
+
 		out.Environment, _, _ = strings.Cut(e.Name, "~")
 	}
 	conn, ok, err := c.previewConnectionOf(ctx, pv)
@@ -187,9 +173,6 @@ func (c *Core) syncPreview(id int64) {
 	}
 }
 
-// writePreviewComment writes the preview's one comment: edits the one it
-// made, else finds it by its marker (a crash lost its ID), else creates
-// it, and records its ID.
 func (c *Core) writePreviewComment(ctx context.Context, pv store.Preview, repo string, cred githubCred, body string) error {
 	id := pv.CommentID
 	if id != 0 {
@@ -197,7 +180,7 @@ func (c *Core) writePreviewComment(ctx context.Context, pv store.Preview, repo s
 		if CodeOf(err) != apitypes.CodeNotFound {
 			return err
 		}
-		id = 0 // deleted on GitHub: make a new one
+		id = 0
 	}
 	marker := c.previewMarker(pv.ProjectID)
 	list, err := c.git.github.comments(ctx, repo, pv.Number, cred)
@@ -224,9 +207,6 @@ func (c *Core) writePreviewComment(ctx context.Context, pv store.Preview, repo s
 	return nil
 }
 
-// previewMarker is the hidden line that marks Dock's comment for a
-// project, so two projects (or installs) previewing one repository keep
-// a comment each.
 func (c *Core) previewMarker(projectID int64) string {
 	return fmt.Sprintf("<!-- tempo-dock-preview %s/%d -->", c.install, projectID)
 }
@@ -250,13 +230,13 @@ func (c *Core) previewComment(p store.Project, pv apitypes.Preview, link string,
 				if u.Active {
 					fmt.Fprintf(&b, "| %s | %s |\n", u.Service, u.URL)
 				} else {
-					// Code, so GitHub doesn't link it before it resolves.
+
 					fmt.Fprintf(&b, "| %s | `%s` (setting up) |\n", u.Service, strings.TrimPrefix(strings.TrimPrefix(u.URL, "https://"), "http://"))
 				}
 			}
 		}
 		if pv.Status == apitypes.PreviewFailed {
-			// The comment is public: why it failed is in Dock.
+
 			b.WriteString("\nA service failed to deploy; its release in Tempo Dock says why.\n")
 		}
 		if sleepAfter > 0 && len(pv.URLs) > 0 {
@@ -274,8 +254,6 @@ func (c *Core) previewComment(p store.Project, pv apitypes.Preview, link string,
 	return b.String()
 }
 
-// previewLink is the preview environment's page in Dock's UI, or "" with
-// no UI address.
 func (c *Core) previewLink(ctx context.Context, p store.Project, env string) string {
 	ui := cmp.Or(c.cfg.Hooks.UIURL, c.publicURL())
 	if ui == "" {
@@ -288,10 +266,6 @@ func (c *Core) previewLink(ctx context.Context, p store.Project, env string) str
 	return fmt.Sprintf("%s/%s/%s/%s", ui, org.Slug, p.Name, env)
 }
 
-// previewConnectionOf is the connection whose credentials a preview
-// posts with: one of its own (copies of the base's), or once it is
-// archived (its own are deleted) one of the base's. ok is false when
-// neither has one with credentials.
 func (c *Core) previewConnectionOf(ctx context.Context, pv store.Preview) (store.GitConnection, bool, error) {
 	for _, env := range []int64{pv.EnvironmentID, pv.BaseEnvironmentID} {
 		conns, err := c.store.ListEnvGitConnections(ctx, env)
@@ -307,9 +281,6 @@ func (c *Core) previewConnectionOf(ctx context.Context, pv store.Preview) (store
 	return store.GitConnection{}, false, nil
 }
 
-// postPreviewStatus posts a dock/preview status for a pull request that
-// got no preview (from a fork, over the limit), in the background with
-// the base connection's credentials.
 func (c *Core) postPreviewStatus(base envScope, conn store.GitConnection, sha, state, desc, target string) {
 	if conn.InstallationID == 0 && len(conn.Token) == 0 {
 		return
@@ -329,8 +300,6 @@ func (c *Core) postPreviewStatus(base envScope, conn store.GitConnection, sha, s
 	})
 }
 
-// previewTell is an open preview of a project being deleted, with what
-// its pull request is told through.
 type previewTell struct {
 	pv   store.Preview
 	env  string
@@ -338,9 +307,6 @@ type previewTell struct {
 	cred githubCred
 }
 
-// previewsToTell reads what DeleteProject's open previews post with,
-// before their git connections go with the project. One without
-// credentials is skipped: nothing was posted for it.
 func (c *Core) previewsToTell(ctx context.Context, d deletion) []previewTell {
 	rows, err := c.store.ListOpenPreviews(ctx, d.project.ID)
 	if err != nil {
@@ -362,11 +328,6 @@ func (c *Core) previewsToTell(ctx context.Context, d deletion) []previewTell {
 	return out
 }
 
-// tellPreviewsDeleted tells open previews' pull requests, in the
-// background, that the preview went with its project: the comment says
-// so, and the dock/preview status stops linking to an address that is
-// gone. The status stays a success, so a deleted project never blocks a
-// merge. Failures are logged; there is no preview left to record them on.
 func (c *Core) tellPreviewsDeleted(p store.Project, tells []previewTell) {
 	if len(tells) == 0 {
 		return

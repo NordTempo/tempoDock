@@ -17,12 +17,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// gitReplayWindow is how long deliveries (their IDs and body hashes) are
-// remembered: a delivery seen again within it is answered without effect.
 const gitReplayWindow = 7 * 24 * time.Hour
 
-// gitMaxPushCommits is the most commits GitHub lists in a push payload; a
-// push with that many may have more, so its changed paths are unknown.
 const gitMaxPushCommits = 2048
 
 // GitDelivery is one webhook request from GitHub, as the hooks listener
@@ -40,7 +36,6 @@ type GitDelivery struct {
 	Client string
 }
 
-// pushPayload is the part of GitHub's push event push-to-deploy reads.
 type pushPayload struct {
 	Ref        string `json:"ref"`
 	After      string `json:"after"`
@@ -48,11 +43,10 @@ type pushPayload struct {
 	Repository struct {
 		ID       int64  `json:"id"`
 		FullName string `json:"full_name"`
-		// PushedAt is when the push happened: a Unix time in push events
-		// (GitHub sends a timestamp string in other events).
+
 		PushedAt json.RawMessage `json:"pushed_at"`
 	} `json:"repository"`
-	// Installation is set on deliveries to the GitHub App.
+
 	Installation struct {
 		ID int64 `json:"id"`
 	} `json:"installation"`
@@ -63,7 +57,6 @@ type pushPayload struct {
 	Commits    []pushCommit `json:"commits"`
 }
 
-// pushedAt is when the push happened, false when the payload doesn't say.
 func (p pushPayload) pushedAt() (time.Time, bool) {
 	raw := p.Repository.PushedAt
 	if n, err := strconv.ParseInt(string(raw), 10, 64); err == nil {
@@ -90,7 +83,6 @@ type pushCommit struct {
 	Modified []string `json:"modified"`
 }
 
-// hookIDRe matches the hook IDs GitConnect makes (randomHex(16)).
 var hookIDRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // GitHookExists reports not_found unless hookID is a webhook connection's
@@ -101,8 +93,6 @@ func (c *Core) GitHookExists(ctx context.Context, hookID string) error {
 	return err
 }
 
-// hookTarget is what a webhook URL delivers to: a webhook connection, or
-// a GitHub App (app is set). Errors: not_found.
 func (c *Core) hookTarget(ctx context.Context, hookID string) (store.GitConnection, *store.GithubApp, error) {
 	if !hookIDRe.MatchString(hookID) {
 		return store.GitConnection{}, nil, notFound("no such webhook")
@@ -121,8 +111,6 @@ func (c *Core) hookTarget(ctx context.Context, hookID string) (store.GitConnecti
 	return conn, nil, err
 }
 
-// webhookConnection is the webhook connection with hookID. App
-// connections keep a hook ID, unused, which is not found here.
 func (c *Core) webhookConnection(ctx context.Context, hookID string) (store.GitConnection, error) {
 	conn, err := c.store.GetGitConnectionByHook(ctx, hookID)
 	if err == nil && conn.InstallationID != 0 {
@@ -159,8 +147,7 @@ func (c *Core) GitWebhook(ctx context.Context, d GitDelivery) (string, error) {
 	if !validSignature(secret, d.Body, d.Signature) {
 		return "", c.badSignature(d, "signature missing or wrong; set the webhook's secret to the one `dock git connect` printed (or rotate it with --rotate-secret)")
 	}
-	// Only the secret's holder spends this: the bound keeps a sender
-	// gone wrong (or a stolen secret) from queueing work without end.
+
 	if !c.git.limit.Allow(conn.HookID, time.Now()) {
 		return "", errf(apitypes.CodeRateLimited, "too many deliveries for this webhook; try again in a minute")
 	}
@@ -185,12 +172,6 @@ func (c *Core) GitWebhook(ctx context.Context, d GitDelivery) (string, error) {
 	return c.queuePush(ctx, conn, nil, p)
 }
 
-// badSignature is the answer to a delivery whose signature is missing or
-// wrong: unauthorized with msg, which says how to fix the secret, and
-// rate_limited once the client has sent more of them to this webhook
-// than a misconfigured sender would (ten, then one every six seconds).
-// Counted per webhook and client, apart from the allowance of signed
-// deliveries, which these never touch.
 func (c *Core) badSignature(d GitDelivery, msg string) error {
 	if !c.git.badLimit.Allow(d.HookID+"|"+httpkit.ClientKey(d.Client), time.Now()) {
 		return errf(apitypes.CodeRateLimited, "too many deliveries with a missing or wrong signature; fix the webhook's secret and try again in a minute")
@@ -198,12 +179,6 @@ func (c *Core) badSignature(d GitDelivery, msg string) error {
 	return errf(apitypes.CodeUnauthorized, "%s", msg)
 }
 
-// gitDelivery records a signature-checked delivery by its ID and by a
-// hash of its hook and body; a non-empty answer means either was seen
-// within the replay window and the delivery has no effect. The ID alone
-// isn't enough: it isn't signed, so a captured body could be resent under
-// a new one. The hook is in the hash because GitHub sends the same body
-// to every webhook of a repository.
 func (c *Core) gitDelivery(ctx context.Context, d GitDelivery) (string, error) {
 	if !deliveryRe.MatchString(d.ID) {
 		return "", invalid("X-GitHub-Delivery header missing or malformed")
@@ -281,8 +256,7 @@ func (c *Core) gitAppWebhook(ctx context.Context, app store.GithubApp, d GitDeli
 	msgs := make([]string, 0, len(conns)+len(composed))
 	msgs = append(msgs, composed...)
 	for _, conn := range conns {
-		// The scope names the service in the answer and publishes its
-		// git events, read once per connection.
+
 		var scope *svcScope
 		if ss, err := c.scopeOf(ctx, conn.ServiceID); err == nil {
 			scope = &ss
@@ -299,12 +273,6 @@ func (c *Core) gitAppWebhook(ctx context.Context, app store.GithubApp, d GitDeli
 	return strings.Join(msgs, "\n"), nil
 }
 
-// adoptAppConnections moves a repository's App connections off an
-// installation Dock no longer knows onto the one a delivery for it came
-// from, if that one is assigned to their org (AdoptAppGitConnections).
-// Replacing the App (CreateGitHubApp) or reinstalling it forgets the old
-// installations; without this their connections would silently stop
-// deploying on pushes until someone reconnected each one.
 func (c *Core) adoptAppConnections(ctx context.Context, repoID, installationID int64) error {
 	if repoID == 0 || installationID == 0 {
 		return nil
@@ -316,11 +284,6 @@ func (c *Core) adoptAppConnections(ctx context.Context, repoID, installationID i
 	return err
 }
 
-// gitAppInstallation handles an App's installation events: an org's own
-// App's new installation becomes the org's (recordOrgInstallation), and
-// an uninstalled one is unassigned, so the console doesn't list it as
-// assigned; its connections then fail to fetch with a reason. The App's
-// signed delivery is GitHub's word for the installation's account.
 func (c *Core) gitAppInstallation(ctx context.Context, app store.GithubApp, body []byte) (string, error) {
 	var e struct {
 		Action       string             `json:"action"`
@@ -353,13 +316,8 @@ func (c *Core) gitAppInstallation(ctx context.Context, app store.GithubApp, body
 	return fmt.Sprintf("installation %d removed", id), nil
 }
 
-// queuePush queues the push's commit on a connection, unless the
-// connection doesn't deploy it or it is already live or deploying, and
-// returns what happened. ss is the connection's service scope for its git
-// events, nil to look it up.
 func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcScope, p pushPayload) (string, error) {
-	// A push older than the replay window may have been forgotten by
-	// gitDelivery, so a captured body could be replayed: refuse it.
+
 	if at, ok := p.pushedAt(); ok && now().Sub(at) > gitReplayWindow {
 		msg := fmt.Sprintf("push %s: ignored, it was pushed %s, longer ago than deliveries are remembered; push again to deploy it",
 			shortSHA(p.After), at.UTC().Format(time.DateOnly))
@@ -396,11 +354,8 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 	return msg, nil
 }
 
-// deliveryRe matches GitHub's delivery IDs (GUIDs), loosely.
 var deliveryRe = regexp.MustCompile(`^[A-Za-z0-9-]{1,100}$`)
 
-// validSignature checks X-Hub-Signature-256 ("sha256=<hex HMAC of body>")
-// in constant time.
 func validSignature(secret, body []byte, header string) bool {
 	hexSig, ok := strings.CutPrefix(header, "sha256=")
 	if !ok {
@@ -415,11 +370,8 @@ func validSignature(secret, body []byte, header string) bool {
 	return hmac.Equal(sig, mac.Sum(nil))
 }
 
-// pushDecision returns the commit a push deploys, or why it is ignored:
-// another repository (for a webhook connection) or branch, a tag, a deleted branch, or (with a
-// directory) no changed file inside it.
 func pushDecision(conn store.GitConnection, p pushPayload) (apitypes.Commit, string) {
-	// App connections were routed by repository ID, which survives renames.
+
 	if conn.RepoID == 0 && !strings.EqualFold(p.Repository.FullName, conn.Repo) {
 		return apitypes.Commit{}, fmt.Sprintf("ignored: push to %s, connected to %s", cleanLine(p.Repository.FullName, 140), conn.Repo)
 	}
@@ -446,9 +398,6 @@ func pushDecision(conn store.GitConnection, p pushPayload) (apitypes.Commit, str
 	return commit, ""
 }
 
-// touches reports whether the pushed commits change anything in dir. With
-// no commits listed (a force push to an older commit) or the most GitHub
-// lists, it can't tell, and says yes.
 func touches(commits []pushCommit, dir string) bool {
 	if len(commits) == 0 || len(commits) >= gitMaxPushCommits {
 		return true
@@ -465,8 +414,6 @@ func touches(commits []pushCommit, dir string) bool {
 	return false
 }
 
-// loginOf keeps a GitHub login's characters (letters, digits, -), so an
-// actor name can't carry anything else.
 func loginOf(name string) string {
 	login := strings.Map(func(r rune) rune {
 		if r == '-' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {

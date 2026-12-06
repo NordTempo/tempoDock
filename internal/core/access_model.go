@@ -28,8 +28,6 @@ func (c *Core) initAccessModel(ctx context.Context) error {
 	return err
 }
 
-// loadAccessModel reads the mode into memory at start, after making a
-// new install enforce; reading it fails to shadow, the old checks.
 func (c *Core) loadAccessModel(ctx context.Context) {
 	if err := c.initAccessModel(ctx); err != nil {
 		c.log.Error("set a new install's permission model", "err", err)
@@ -41,7 +39,6 @@ func (c *Core) loadAccessModel(ctx context.Context) {
 	c.enforceGrants.Store(apitypes.AccessModelMode(m) == apitypes.AccessModelEnforce)
 }
 
-// accessMode is the mode in force.
 func (c *Core) accessMode() apitypes.AccessModelMode {
 	if c.enforceGrants.Load() {
 		return apitypes.AccessModelEnforce

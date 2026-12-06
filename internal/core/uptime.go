@@ -36,9 +36,7 @@ import (
 
 const (
 	uptimeMaxChecks = 10
-	// uptimeOrgMaxChecks caps an organization's checks, and
-	// uptimeOrgProbes and uptimeMaxProbes the probes running at once per
-	// organization and in all (uptimeState.inFlight).
+
 	uptimeOrgMaxChecks    = 50
 	uptimeOrgProbes       = 2
 	uptimeMaxProbes       = 8
@@ -47,26 +45,20 @@ const (
 	uptimeDefaultInterval = time.Minute
 	uptimeDefaultTimeout  = 10 * time.Second
 	uptimeMaxTimeout      = 30 * time.Second
-	// A check's failures in a row before it is down (failures), and how
-	// soon it is probed again after one (retry_s), by default and at most.
+
 	uptimeDefaultFailures = 3
 	uptimeMaxFailures     = 10
 	uptimeDefaultRetry    = 20 * time.Second
 	uptimeMinRetry        = 10 * time.Second
 	uptimeMaxRetry        = time.Minute
-	// uptimeIncidents is how many of a check's alerts its results show,
-	// uptimeHistory how many of its blips and probe problems.
+
 	uptimeIncidents = 5
 	uptimeHistory   = 10
-	// uptimeEventMerge: a blip or probe problem that starts within this of
-	// the end of the check's last one of its kind is counted into it, so
-	// a flapping site adds a few rows an hour, not one a minute.
+
 	uptimeEventMerge = 10 * time.Minute
-	// uptimeKeepEvents is how long blips and probe problems are kept;
-	// downs are kept as long as status pages show (uptimeKeepDay).
+
 	uptimeKeepEvents = 7 * 24 * time.Hour
-	// Results: minute rows are kept a day and summed into 30-minute
-	// buckets for the strip, hour rows 30 days.
+
 	uptimeMinute     = 60
 	uptimeHour       = 3600
 	uptimeBucket     = 1800
@@ -78,109 +70,77 @@ const (
 	uptimeKeepDay = apitypes.StatusDays * uptimeDay
 )
 
-// uptimeState is the scheduler's kick and the checks' state in memory.
 type uptimeState struct {
-	// kick asks the scheduler to reload its checks.
 	kick chan struct{}
-	// inFlight and orgInFlight count the probes running, in all and per
-	// organization (entries go at zero). A probe that would pass
-	// uptimeMaxProbes or uptimeOrgProbes is skipped that round, never
-	// queued: one organization's checks against a site that hangs can't
-	// hold up anyone else's.
+
 	inFlight    int
 	orgInFlight map[int64]int
-	// second is how long a second of a check's interval lasts: a second
-	// but in tests (Options.UptimeSecond).
+
 	second time.Duration
-	// wake asks the scheduler to take retries, without a reload.
+
 	wake chan struct{}
 
 	mu sync.Mutex
-	// checks holds each scheduled check's state, by check ID; entries
-	// go when the check does (the scheduler's reload).
+
 	checks map[int64]*checkState
-	// retries are when checks that just failed are probed again, for the
-	// scheduler to take (wake).
+
 	retries map[int64]time.Time
-	// rolledTo is the end of the last hour rolled into hour rows (unix
-	// seconds), 0 before the first statistics tick.
+
 	rolledTo int64
-	// dayRolledTo is the first day not rolled into day rows yet, 0 before
-	// the first hour is rolled.
+
 	dayRolledTo int64
 }
 
-// checkState is what the probes of one check said.
 type checkState struct {
-	// running: a probe of the check hasn't finished.
 	running bool
-	// protected: the check is of a domain behind a password or a Dock
-	// login, so the control plane probes it (uptimeEntry.access), as of
-	// the last reload.
+
 	protected bool
-	// failures counts the failed probes in a row; held and heldLatency
-	// are those of them on the interval (not retries), held back from
-	// the statistics until the run ends.
+
 	failures    int64
 	held        int64
 	heldLatency int64
-	// since is when the current run of failures began, failedOn and
-	// lastErr the server and error of its latest failure.
+
 	since             time.Time
 	failedOn, lastErr string
 	state             apitypes.UptimeState
 	last              *apitypes.UptimeProbe
-	// blip and problem are the check's last blip and probe problem
-	// recorded, for uptimeEventMerge.
+
 	blip, problem lastEvent
-	// downs are the starts and ends of downs not written yet, in order:
-	// a write that failed is tried again (flushDowns) with its own time.
+
 	downs []downWrite
-	// flushing: a flushDowns of the check is writing, alone.
+
 	flushing bool
-	// gen counts the runs a sleep ended (resolveUptimeAlerts); probeGen
-	// is gen when the running probe started: a probe from before a sleep
-	// says nothing about the run after it.
+
 	gen, probeGen int
 }
 
-// downWrite is a down's start (open, at its first failure) or end (at
-// the success that ended it) to write.
 type downWrite struct {
 	open        bool
 	at          time.Time
 	err, server string
 }
 
-// lastEvent is a recorded uptime event: its row and when it ended.
 type lastEvent struct {
 	id  int64
 	end time.Time
 }
 
-// uptimeStep is what one probe did to a check (checkState.step).
 type uptimeStep int
 
 const (
-	// stepUp: it answered, and was not down.
 	stepUp uptimeStep = iota
-	// stepBlip: it answered after failures that never made it down.
+
 	stepBlip
-	// stepRecovered: it answered after being down.
+
 	stepRecovered
-	// stepFailing: it failed, not often enough to be down: retry soon.
+
 	stepFailing
-	// stepDown: it failed for the failures-th time in a row: down now.
+
 	stepDown
-	// stepStillDown: it failed while down.
+
 	stepStillDown
 )
 
-// step moves a check's state by one probe: up or not, on the interval
-// (regular) or a retry, at at, with failures failed probes in a row
-// making it down. held is the failed probes on the interval held back
-// that the step releases (stepBlip: as up, stepDown: as down), run the
-// failures of the run a blip ended.
 func (st *checkState) step(up, regular bool, at time.Time, latency, failures int64) (s uptimeStep, held, heldLatency, run int64) {
 	if up {
 		held, heldLatency, run = st.held, st.heldLatency, st.failures
@@ -216,13 +176,10 @@ func (st *checkState) step(up, regular bool, at time.Time, latency, failures int
 	return stepFailing, 0, 0, 0
 }
 
-// newUptimeState is the state of a Core without checks loaded yet.
 func newUptimeState() uptimeState {
 	return uptimeState{kick: make(chan struct{}, 1), wake: make(chan struct{}, 1), orgInFlight: map[int64]int{}, second: time.Second, checks: map[int64]*checkState{}}
 }
 
-// kickUptime has the scheduler reload its checks: one was added,
-// changed or removed, or a service archived.
 func (c *Core) kickUptime() {
 	select {
 	case c.uptime.kick <- struct{}{}:
@@ -230,7 +187,6 @@ func (c *Core) kickUptime() {
 	}
 }
 
-// uptimeKey is the alert key of a check.
 func uptimeKey(checkID int64) string { return "uptime:" + strconv.FormatInt(checkID, 10) }
 
 // AddUptimeCheck adds an uptime check to a service. Project admins only.
@@ -269,9 +225,6 @@ func (c *Core) AddUptimeCheck(ctx context.Context, a Actor, ref ServiceRef, req 
 	return out, nil
 }
 
-// insertUptimeChecks adds checks to a service within its and its
-// organization's caps, audits each and kicks the scheduler. With skip a
-// check past a cap is left out; without, it is refused.
 func (c *Core) insertUptimeChecks(ctx context.Context, a Actor, ss svcScope, params []store.CreateUptimeCheckParams, skip bool) ([]store.UptimeCheck, error) {
 	var rows []store.UptimeCheck
 	err := c.store.Tx(ctx, func(q *store.Queries) error {
@@ -375,7 +328,7 @@ func (c *Core) autoUptimeChecks(ctx context.Context, ss svcScope, host string) {
 		return
 	}
 	if _, err := c.store.GetActiveRelease(ctx, ss.svc.ID); err != nil {
-		return // not deployed yet: its first release adds them
+		return
 	}
 	domains, err := c.store.ListDomainsByService(ctx, ss.svc.ID)
 	if err == nil && host != "" {
@@ -404,8 +357,6 @@ func (c *Core) autoUptimeChecks(ctx context.Context, ss svcScope, host string) {
 	}
 }
 
-// parseExpectStatus turns "200", "2xx" or "3xx" ("" is 200) into
-// node.ProbeRequest's ExpectStatus.
 func parseExpectStatus(s string) (int64, error) {
 	switch s {
 	case "":
@@ -422,7 +373,6 @@ func parseExpectStatus(s string) (int64, error) {
 	return int64(n), nil
 }
 
-// expectStatusString is parseExpectStatus's inverse.
 func expectStatusString(v int64) string {
 	if v == node.ExpectClass2xx || v == node.ExpectClass3xx {
 		return strconv.FormatInt(v, 10) + "xx"
@@ -430,10 +380,8 @@ func expectStatusString(v int64) string {
 	return strconv.FormatInt(v, 10)
 }
 
-// uptimeSettings is a check's settings as stored (ID aside).
 type uptimeSettings = store.UpdateUptimeCheckParams
 
-// defaultUptimeSettings are a new check's settings by default.
 func defaultUptimeSettings() uptimeSettings {
 	return uptimeSettings{
 		ExpectStatus: 200, IntervalS: int64(uptimeDefaultInterval / time.Second), TimeoutMs: uptimeDefaultTimeout.Milliseconds(),
@@ -441,16 +389,11 @@ func defaultUptimeSettings() uptimeSettings {
 	}
 }
 
-// createParams is a new check's row with settings s; the caller sets
-// whose it is, its URL and who adds it.
 func createParams(s uptimeSettings) store.CreateUptimeCheckParams {
 	return store.CreateUptimeCheckParams{ExpectStatus: s.ExpectStatus, IntervalS: s.IntervalS, TimeoutMs: s.TimeoutMs,
 		Failures: s.Failures, RetryS: s.RetryS, SlowMs: s.SlowMs, Confirm: s.Confirm}
 }
 
-// newUptimeSettings is a new check's settings from req, defaults for what
-// it leaves out, validated (validCheck) with an interval of at least
-// floor.
 func newUptimeSettings(req apitypes.AddUptimeCheckRequest, floor time.Duration) (uptimeSettings, error) {
 	s := defaultUptimeSettings()
 	var err error
@@ -467,7 +410,6 @@ func newUptimeSettings(req apitypes.AddUptimeCheckRequest, floor time.Duration) 
 	return s, validCheck(s, floor)
 }
 
-// applyUptimeSettings sets what req gives of when a check is down.
 func applyUptimeSettings(s *uptimeSettings, req apitypes.CheckSettings) {
 	if req.FailuresBeforeDown != 0 {
 		s.Failures = int64(req.FailuresBeforeDown)
@@ -483,10 +425,6 @@ func applyUptimeSettings(s *uptimeSettings, req apitypes.CheckSettings) {
 	}
 }
 
-// validCheck refuses settings out of range: an interval of floor to an
-// hour, a timeout of 1 to 30 seconds and shorter than it, 1 to 10
-// failures before down, a retry after 10 to 60 seconds and a slow
-// threshold below the timeout.
 func validCheck(s uptimeSettings, floor time.Duration) error {
 	interval, timeout := time.Duration(s.IntervalS)*time.Second, time.Duration(s.TimeoutMs)*time.Millisecond
 	retry := time.Duration(s.RetryS) * time.Second
@@ -507,7 +445,6 @@ func validCheck(s uptimeSettings, floor time.Duration) error {
 	return nil
 }
 
-// checkSummary is a check's settings in words, for the audit log.
 func checkSummary(s uptimeSettings) string {
 	slow := "slow answers count as up"
 	if s.SlowMs > 0 {
@@ -521,12 +458,8 @@ func checkSummary(s uptimeSettings) string {
 		s.IntervalS, expectStatusString(s.ExpectStatus), time.Duration(s.TimeoutMs)*time.Millisecond, s.Failures, s.RetryS, slow, confirm)
 }
 
-// seconds says a whole number of seconds in words: "30 seconds".
 func seconds(d time.Duration) string { return strconv.Itoa(int(d/time.Second)) + " seconds" }
 
-// parseCheckURL validates a check's URL and returns it parsed and
-// normalized (lower-case host, no port or fragment, path at least "/"): http or
-// https, no credentials, no port other than the scheme's.
 func parseCheckURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -544,7 +477,7 @@ func parseCheckURL(raw string) (*url.URL, error) {
 	}
 	u.Host, u.Fragment, u.RawFragment = strings.ToLower(u.Hostname()), "", ""
 	if strings.Contains(u.Host, ":") {
-		u.Host = "[" + u.Host + "]" // an IPv6 address stays bracketed
+		u.Host = "[" + u.Host + "]"
 	}
 	if u.Path == "" {
 		u.Path = "/"
@@ -552,9 +485,6 @@ func parseCheckURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// checkURL validates a service check's URL and returns it normalized
-// (parseCheckURL), with a host that is one of the service's verified
-// domains.
 func checkURL(raw string, ss svcScope, domains []store.Domain) (string, error) {
 	u, err := parseCheckURL(raw)
 	if err != nil {
@@ -562,7 +492,7 @@ func checkURL(raw string, ss svcScope, domains []store.Domain) (string, error) {
 	}
 	host := u.Hostname()
 	if i := slices.IndexFunc(domains, func(d store.Domain) bool { return d.Hostname == host }); i >= 0 && domains[i].VerifiedAt == nil {
-		// Its DNS may point anywhere until it is proven the service's.
+
 		return "", invalid("%s isn't verified yet; add its TXT record (`dock domain show %s`), then add the check", host, host)
 	}
 	if !slices.ContainsFunc(domains, func(d store.Domain) bool { return d.Hostname == host }) {
@@ -600,11 +530,6 @@ func (c *Core) UpdateUptimeCheck(ctx context.Context, a Actor, ref ServiceRef, i
 	return c.uptimeCheck(ctx, ss, a.Operator, id)
 }
 
-// updateCheck changes check id by req (checkUpdate, an interval of at
-// least floor) in one transaction, read and write, so two changes at
-// once never undo each other. mine says whether the row is the caller's;
-// missing is the error when it isn't, or is gone. It returns the row as
-// it was, the settings and whether they changed.
 func (c *Core) updateCheck(ctx context.Context, id int64, req apitypes.UpdateUptimeCheckRequest, floor time.Duration,
 	mine func(store.UptimeCheck) bool, missing error) (store.UptimeCheck, uptimeSettings, bool, error) {
 	var row store.UptimeCheck
@@ -631,19 +556,15 @@ func (c *Core) updateCheck(ctx context.Context, id int64, req apitypes.UpdateUpt
 	return row, params, changed, err
 }
 
-// ofService reports whether r is one of ss's checks.
 func ofService(r store.UptimeCheck, ss svcScope) bool {
 	return r.ServiceID != nil && *r.ServiceID == ss.svc.ID
 }
 
-// settingsOf is a check's settings as stored.
 func uptimeSettingsOf(r store.UptimeCheck) uptimeSettings {
 	return uptimeSettings{ID: r.ID, IntervalS: r.IntervalS, ExpectStatus: r.ExpectStatus, TimeoutMs: r.TimeoutMs,
 		Failures: r.Failures, RetryS: r.RetryS, SlowMs: r.SlowMs, Confirm: r.Confirm}
 }
 
-// checkUpdate is row's settings with req's changes, validated
-// (validCheck).
 func checkUpdate(row store.UptimeCheck, req apitypes.UpdateUptimeCheckRequest, floor time.Duration) (uptimeSettings, error) {
 	s := uptimeSettingsOf(row)
 	if req == (apitypes.UpdateUptimeCheckRequest{}) {
@@ -665,7 +586,6 @@ func checkUpdate(row store.UptimeCheck, req apitypes.UpdateUptimeCheckRequest, f
 	return s, validCheck(s, floor)
 }
 
-// uptimeCheck is one of a service's checks with its results.
 func (c *Core) uptimeCheck(ctx context.Context, ss svcScope, operator bool, id int64) (apitypes.UptimeCheck, error) {
 	checks, err := c.uptimeChecks(ctx, ss, operator)
 	if err != nil {
@@ -711,7 +631,6 @@ func (c *Core) ListUptimeChecks(ctx context.Context, a Actor, ref ServiceRef) ([
 	return c.uptimeChecks(ctx, ss, a.Operator)
 }
 
-// uptimeChecks is ListUptimeChecks after its permission check.
 func (c *Core) uptimeChecks(ctx context.Context, ss svcScope, operator bool) ([]apitypes.UptimeCheck, error) {
 	rows, err := c.store.ListServiceUptimeChecks(ctx, ss.svc.ID)
 	if err != nil || len(rows) == 0 {
@@ -740,7 +659,6 @@ func (c *Core) uptimeChecks(ctx context.Context, ss svcScope, operator bool) ([]
 	return c.checkResults(ctx, rows, ss.env.ServerID, operator, n, checkHistory{totals, series, incidents, events})
 }
 
-// checkHistory is what checkResults reads checks' results from.
 type checkHistory struct {
 	totals    []store.UptimeTotalsRow
 	series    []store.UptimeSeriesRow
@@ -748,9 +666,6 @@ type checkHistory struct {
 	events    []store.UptimeEvent
 }
 
-// checkResults puts checks together with their results: percentages
-// from totals, the strip from series, and incidents and events, newest
-// first. envServer is where their service runs, 0 for outside checks.
 func (c *Core) checkResults(ctx context.Context, rows []store.UptimeCheck, envServer int64, operator bool, n time.Time, h checkHistory) ([]apitypes.UptimeCheck, error) {
 	totals, series, incidents := h.totals, h.series, h.incidents
 	servers, err := c.store.ListServers(ctx)
@@ -795,9 +710,6 @@ func (c *Core) checkResults(ctx context.Context, rows []store.UptimeCheck, envSe
 	return out, nil
 }
 
-// toUptimeCheck is a check without its history: settings, state, last
-// probe and the server that probes it.
-// Servers are named for operators only (serverLabel).
 func (c *Core) toUptimeCheck(r store.UptimeCheck, envServer int64, servers []store.Server, operator bool) apitypes.UptimeCheck {
 	out := apitypes.UptimeCheck{
 		ID: r.ID, URL: r.Url, ExpectStatus: expectStatusString(r.ExpectStatus),
@@ -829,8 +741,6 @@ func (c *Core) toUptimeCheck(r store.UptimeCheck, envServer int64, servers []sto
 	return out
 }
 
-// checkStatus is a check's state and last probe from memory. A check
-// not probed since the daemon started is down while its alert is open.
 func (c *Core) checkStatus(id int64) (apitypes.UptimeState, *apitypes.UptimeProbe) {
 	c.uptime.mu.Lock()
 	st := c.uptime.checks[id]
@@ -851,7 +761,6 @@ func (c *Core) checkStatus(id int64) (apitypes.UptimeState, *apitypes.UptimeProb
 	return state, last
 }
 
-// percent is up of total as a percentage, nil without probes.
 func percent(up, total int64) *float64 {
 	if total <= 0 {
 		return nil
@@ -859,14 +768,11 @@ func percent(up, total int64) *float64 {
 	return ptr(100 * float64(up) / float64(total))
 }
 
-// seriesStart is the first 30-minute bucket of the strip ending at now.
 func seriesStart(now time.Time) int64 {
 	cur := now.Unix() - now.Unix()%uptimeBucket
 	return cur - (uptimeKeepMinute/uptimeBucket-1)*uptimeBucket
 }
 
-// uptimeSeries lays a check's bucket rows out on the 48 buckets of the
-// last day, oldest first.
 func uptimeSeries(rows func(yield func(store.UptimeSeriesRow) bool), now time.Time) []apitypes.UptimeBucket {
 	start := seriesStart(now)
 	out := make([]apitypes.UptimeBucket, uptimeKeepMinute/uptimeBucket)
@@ -884,9 +790,6 @@ func uptimeSeries(rows func(yield func(store.UptimeSeriesRow) bool), now time.Ti
 	return out
 }
 
-// uptimeMinuteFrom is where minute rows take over from hour rows in
-// percentages: the end of the last hour rolled up, or before the first
-// rollup the oldest whole hour minute rows still cover.
 func (c *Core) uptimeMinuteFrom(now time.Time) int64 {
 	c.uptime.mu.Lock()
 	defer c.uptime.mu.Unlock()
@@ -897,9 +800,6 @@ func (c *Core) uptimeMinuteFrom(now time.Time) int64 {
 	return from - from%uptimeHour + uptimeHour
 }
 
-// uptimeDayFrom is where hour rows take over from day rows in status
-// pages' history: the first day not rolled into day rows, or before the
-// first rollup the first day hour rows still cover whole.
 func (c *Core) uptimeDayFrom(now time.Time) int64 {
 	c.uptime.mu.Lock()
 	defer c.uptime.mu.Unlock()
@@ -909,14 +809,11 @@ func (c *Core) uptimeDayFrom(now time.Time) int64 {
 	return firstWholeDay(now)
 }
 
-// firstWholeDay is the first UTC day whose hour rows are all still kept.
 func firstWholeDay(now time.Time) int64 {
 	oldest := now.Unix() - uptimeKeepHour
 	return oldest - oldest%uptimeDay + uptimeDay
 }
 
-// serviceUptimes sums up a project's checks per service for the
-// overview: one query.
 func (c *Core) serviceUptimes(ctx context.Context, projectID int64) (map[int64]*apitypes.ServiceUptime, error) {
 	rows, err := c.store.UptimeProjectSummary(ctx, store.UptimeProjectSummaryParams{ProjectID: projectID, Since: time.Now().Unix() - uptimeKeepMinute})
 	if err != nil || len(rows) == 0 {
@@ -952,15 +849,6 @@ func (c *Core) serviceUptimes(ctx context.Context, projectID int64) (map[int64]*
 // from a second server passed: a probe problem (ADR 0055).
 type overridden struct{ server, err string }
 
-// recordProbe stores one probe's result, moves the check's state
-// (checkState.step) and raises or resolves its alert. regular says the
-// probe was on the check's interval, not a retry: only those count in
-// the statistics, a failed one once its run ends. over, when set, says
-// res is a second server's passing repeat of a probe that failed: the
-// run ends as a probe problem instead of a blip. A change of state, a
-// blip or a probe problem is published as an uptime event. It reports
-// whether the check should be probed again soon (it failed but isn't
-// down yet).
 func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow, server string, res node.ProbeResult, at time.Time, regular bool, over *overridden) (retry bool) {
 	// During a maintenance window over the check (ADR 0073), a probe is
 	// shown but neither counted nor a failure.
@@ -971,7 +859,7 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 	u.mu.Lock()
 	st := u.checks[chk.ID]
 	if st == nil {
-		// Removed while it was probed.
+
 		u.mu.Unlock()
 		return false
 	}
@@ -994,15 +882,15 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 	case step == stepDown:
 		st.downs = append(st.downs, downWrite{open: true, at: since, err: res.Error, server: server})
 	case res.Up && before != apitypes.UptimeUp:
-		// Down, or unknown after a restart while a down was open.
+
 		st.downs = append(st.downs, downWrite{at: at})
 	}
 	u.mu.Unlock()
 	c.flushDowns(ctx, chk.ID)
 
-	if step != stepFailing { // a failing probe is held (step)
+	if step != stepFailing {
 		var up, total, latency int64
-		if regular && !muted { // a muted probe isn't counted; held ones are
+		if regular && !muted {
 			total, latency = 1, res.Latency.Milliseconds()
 			if res.Up {
 				up = 1
@@ -1010,7 +898,7 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 		}
 		total, latency = total+held, latency+heldLatency
 		if step == stepBlip {
-			up += held // a blip's failures count as up
+			up += held
 		}
 		c.addUptimeProbes(ctx, chk.ID, up, total, latency)
 	}
@@ -1018,13 +906,12 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 	history := false
 	switch step {
 	case stepUp, stepBlip, stepRecovered:
-		// Through the alert engine, like every alert: its channels get the
-		// opening and the resolution.
+
 		c.signalAlert(ctx, alertSignal{Key: key, Resolve: true})
 		switch {
 		case over != nil:
 			if run == 0 {
-				since = at // the one failure was the one repeated
+				since = at
 			}
 			c.noteUptimeEvent(ctx, chk.ID, apitypes.UptimeProbeProblem, since, at, sanitizeProbeError(over.err), over.server, server)
 			history = true
@@ -1035,11 +922,7 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 	case stepFailing:
 		return true
 	case stepDown, stepStillDown:
-		// Raise the alert, then look again: an archive (the check gone,
-		// loadUptime) or a sleep (gen, resolveUptimeAlerts) since the
-		// state was read ended this run's down and alert, perhaps before
-		// the down or the alert above went in: end them too. One that
-		// comes after this look ends them itself.
+
 		if !c.runEnded(chk.ID, gen) {
 			c.signalAlert(ctx, uptimeDown(chk, c.serverLabel(server, false), res.Error, since))
 		}
@@ -1054,9 +937,6 @@ func (c *Core) recordProbe(ctx context.Context, chk store.ListUptimeScheduleRow,
 	return false
 }
 
-// runEnded reports whether the run of failures a probe recorded in (gen,
-// checkState.gen when it did) was ended since: the check is gone, or a
-// sleep reset it.
 func (c *Core) runEnded(checkID int64, gen int) bool {
 	c.uptime.mu.Lock()
 	defer c.uptime.mu.Unlock()
@@ -1064,12 +944,6 @@ func (c *Core) runEnded(checkID int64, gen int) bool {
 	return st == nil || st.gen != gen
 }
 
-// flushDowns writes a check's pending down starts and ends
-// (checkState.downs) in order, and stops at the first that fails: the
-// next probe tries it again, with the time it had, before anything
-// after it. Every probe calls it; with nothing pending it is a map
-// lookup. One call writes a check's queue at a time: another finds it
-// busy and leaves what it queued to that one, so no write is made twice.
 func (c *Core) flushDowns(ctx context.Context, checkID int64) {
 	u := &c.uptime
 	u.mu.Lock()
@@ -1079,10 +953,10 @@ func (c *Core) flushDowns(ctx context.Context, checkID int64) {
 		return
 	}
 	st.flushing = true
-	defer func() { st.flushing = false }() // under u.mu, as the loop ends
+	defer func() { st.flushing = false }()
 	for len(st.downs) > 0 {
 		w := st.downs[0]
-		u.mu.Unlock() // no store write under u.mu
+		u.mu.Unlock()
 		at := w.at.UTC()
 		var err error
 		if w.open {
@@ -1101,9 +975,6 @@ func (c *Core) flushDowns(ctx context.Context, checkID int64) {
 	}
 }
 
-// endUptimeDowns ends the open downs of checks at t: each answered
-// again, or isn't probed any more (archived, asleep). It reports whether
-// every write went through; failures are logged.
 func (c *Core) endUptimeDowns(ctx context.Context, ids []int64, t time.Time) bool {
 	end, ok := t.UTC(), true
 	for _, id := range ids {
@@ -1115,9 +986,6 @@ func (c *Core) endUptimeDowns(ctx context.Context, ids []int64, t time.Time) boo
 	return ok
 }
 
-// addUptimeProbes adds probes to a check's row of the current minute:
-// the minute a run of failures ended for those held back, which an
-// hour's rollup can't have taken yet.
 func (c *Core) addUptimeProbes(ctx context.Context, checkID, up, total, latency int64) {
 	if total == 0 {
 		return
@@ -1129,7 +997,6 @@ func (c *Core) addUptimeProbes(ctx context.Context, checkID, up, total, latency 
 	}
 }
 
-// checkState is a check's state in memory, "" when it is gone.
 func (c *Core) checkState(id int64) apitypes.UptimeState {
 	c.uptime.mu.Lock()
 	defer c.uptime.mu.Unlock()
@@ -1139,9 +1006,6 @@ func (c *Core) checkState(id int64) apitypes.UptimeState {
 	return ""
 }
 
-// noteUptimeEvent records a blip or probe problem of a check from since
-// to end: counted into the check's last one of its kind when that ended
-// within uptimeEventMerge, else a new row. Best effort.
 func (c *Core) noteUptimeEvent(ctx context.Context, checkID int64, kind apitypes.UptimeEventKind, since, end time.Time, errText, server, other string) {
 	u := &c.uptime
 	pick := func(st *checkState) *lastEvent {
@@ -1178,16 +1042,12 @@ func (c *Core) noteUptimeEvent(ctx context.Context, checkID int64, kind apitypes
 	u.mu.Unlock()
 }
 
-// publishUptime sends a check's state, last probe and whether its
-// history changed as an uptime event: to its service's watchers, or its
-// organization's for an outside check. Everyone watching gets it, so
-// servers go unnamed.
 func (c *Core) publishUptime(chk store.ListUptimeScheduleRow, state apitypes.UptimeState, probe *apitypes.UptimeProbe, history bool) {
 	shown := *probe
 	shown.Server = c.serverLabel(shown.Server, false)
 	ev := apitypes.Event{Type: apitypes.EventUptime, Uptime: &apitypes.UptimeUpdate{ID: chk.ID, State: state, LastProbe: &shown, History: history}}
 	if chk.ServiceID == 0 {
-		// An outside check: the organization's.
+
 		c.bus.publish(busEvent{orgID: chk.OrgID, ev: ev})
 		return
 	}
@@ -1198,8 +1058,6 @@ func (c *Core) publishUptime(chk store.ListUptimeScheduleRow, state apitypes.Upt
 	c.publish(ss, ev)
 }
 
-// uptimeDown is the alert for a check that failed its failures times
-// in a row.
 func uptimeDown(chk store.ListUptimeScheduleRow, server, reason string, since time.Time) alertSignal {
 	where := chk.Url
 	if u, err := url.Parse(chk.Url); err == nil {
@@ -1217,7 +1075,7 @@ func uptimeDown(chk store.ListUptimeScheduleRow, server, reason string, since ti
 	}
 	msg += " since " + since.UTC().Format("15:04 MST") + "."
 	if chk.ServiceID == 0 {
-		// An outside check (no service): the organization's alert.
+
 		return alertSignal{
 			Key: uptimeKey(chk.ID), Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityCritical,
 			Title: where + " is down", Message: msg + " The site is outside Dock; `dock uptime list --outside` shows its check.",
@@ -1232,10 +1090,6 @@ func uptimeDown(chk store.ListUptimeScheduleRow, server, reason string, since ti
 	}
 }
 
-// sanitizeProbeError makes a node's probe error safe to store, show and
-// send in alerts: at most maxProbeError bytes, without control
-// characters. Nodes run code the control plane doesn't, so what they
-// report is never trusted as is.
 func sanitizeProbeError(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -1252,7 +1106,6 @@ func sanitizeProbeError(s string) string {
 	return s
 }
 
-// maxProbeError caps a probe's error text.
 const maxProbeError = 200
 
 // serverLabel is how a probing server is named to actor: by name for
@@ -1268,9 +1121,6 @@ func (c *Core) serverLabel(name string, operator bool) string {
 	return "another server"
 }
 
-// dropUptimeChecks removes a service's checks on host, a domain it no
-// longer has (RemoveDomain): the hostname could become anyone's, and its
-// DNS point anywhere. Their open alerts resolve. Best effort.
 func (c *Core) dropUptimeChecks(ctx context.Context, ss svcScope, host string) {
 	rows, err := c.store.ListServiceUptimeChecks(ctx, ss.svc.ID)
 	if err != nil {
