@@ -201,8 +201,10 @@ async function dock(): Promise<Instance> {
 /** Whether devd records an instance; an unreadable record (devd up and
  * down refuse it) isn't one to reuse, so screenshots go throwaway. */
 function devdRecorded() {
+  // Outside the try: a devd dir that isn't ours must still stop us.
+  const dir = devdDir();
   try {
-    return !!readInstance(devdDir());
+    return !!readInstance(dir);
   } catch (e) {
     log(`not reusing devd: ${e instanceof Error ? e.message : e}`);
     return false;
