@@ -223,6 +223,10 @@ export class Page {
   #inFlight = new Map<string, { method: string; url: string }>();
   /** Documents (by loaderId) that fired load, so a route waits for its own. */
   #loaded = new Set<string>();
+  /** Requests by id, for the method a response or failure belongs to. */
+  #requests = new Map<string, { method: string; url: string }>();
+  /** Ids sent before this route's open: what they report is the last route's. */
+  #stale = new Set<string>();
   /** The top frame's current document, which a reload (Vite's) replaces. */
   #document = "";
   #lastChange = Date.now();
@@ -230,7 +234,6 @@ export class Page {
   private constructor(cdp: Cdp, chrome: ChildProcess) {
     this.cdp = cdp;
     this.#chrome = chrome;
-    const requests = new Map<string, { method: string; url: string }>();
     cdp.on("Page.lifecycleEvent", (p) => {
       if (p.name === "load") this.#loaded.add(String(p.loaderId));
     });
@@ -239,7 +242,7 @@ export class Page {
     cdp.on("Network.requestWillBeSent", (p) => {
       const req = p.request as { method: string; url: string };
       const r = { method: req.method, url: req.url };
-      requests.set(String(p.requestId), r);
+      this.#requests.set(String(p.requestId), r);
       this.#inFlight.set(String(p.requestId), r);
       this.#lastChange = Date.now();
     });
@@ -249,16 +252,18 @@ export class Page {
         mimeType?: string;
         url: string;
       };
-      const req = requests.get(String(p.requestId));
-      this.events.push({
-        kind: "response",
-        method: req?.method ?? "GET",
-        url: res.url,
-        status: res.status,
-      });
       if (res.mimeType === "text/event-stream") {
         this.#inFlight.delete(String(p.requestId));
       }
+      // Not this route's: sent before it, or by a document since replaced.
+      const req = this.#requests.get(String(p.requestId));
+      if (!req || this.#stale.has(String(p.requestId))) return;
+      this.events.push({
+        kind: "response",
+        method: req.method,
+        url: res.url,
+        status: res.status,
+      });
     });
     // A new document (Vite reloading after optimizing a dependency, say)
     // ends the old one's requests without a word.
@@ -268,23 +273,27 @@ export class Page {
         this.#document = String(frame.loaderId);
         this.#lastChange = Date.now();
         this.#inFlight.clear();
-        requests.clear();
+        this.#requests.clear();
       }
     });
     cdp.on("Network.loadingFinished", (p) => {
-      requests.delete(String(p.requestId));
+      this.#requests.delete(String(p.requestId));
       this.#inFlight.delete(String(p.requestId));
       this.#lastChange = Date.now();
     });
     cdp.on("Network.loadingFailed", (p) => {
-      const req = requests.get(String(p.requestId));
-      requests.delete(String(p.requestId));
-      this.#inFlight.delete(String(p.requestId));
+      const id = String(p.requestId);
+      const req = this.#requests.get(id);
+      this.#requests.delete(id);
+      this.#inFlight.delete(id);
       this.#lastChange = Date.now();
+      // Not this route's: sent before it, or by a document since replaced
+      // (a reload fails its requests with ERR_NETWORK_CHANGED).
+      if (!req || this.#stale.has(id)) return;
       this.events.push({
         kind: "failed",
-        method: req?.method ?? "GET",
-        url: req?.url ?? "?",
+        method: req.method,
+        url: req.url,
         error: String(p.errorText),
         canceled: p.canceled === true,
       });
@@ -382,17 +391,22 @@ export class Page {
   }
 
   /**
-   * Opens url and waits for it to load and go quiet (no request for
-   * 500 ms, at most 15 s) and its fonts (at most 5 s), then `wait` ms
-   * more. Clears `events` first; whatever isn't done in time adds a
-   * "pending" event, so an unfinished look isn't taken for a clean one.
+   * Opens url and waits, within 15 s, for it to settle: the document now
+   * showing has loaded, no request is in flight, and none came or went
+   * for 500 ms. Then its fonts (at most 5 s) and `wait` ms more, after
+   * which whatever that let in (a reload, a fetch) must finish too.
+   * Clears `events` first; whatever isn't done in time adds a "pending"
+   * event, so an unfinished look isn't taken for a clean one. Throws when
+   * the page doesn't even start loading, so nothing captures the last
+   * route in its place.
    */
   async open(url: string, wait: number) {
     this.events = [];
-    // One deadline for loading and settling together.
     const until = Date.now() + 15_000;
-    // No clearing here: a #section stays on the same document, whose
-    // requests still run; a new document clears them (frameNavigated).
+    // What requests from before this route report is the last route's.
+    // (No clearing in flight here: a #section keeps its document's.)
+    this.#stale = new Set(this.#requests.keys());
+    this.#loaded.clear();
     // Set by frameNavigated from here on (in whatever order it comes
     // relative to navigate's reply); the reply only fills it in if empty.
     this.#document = "";
@@ -406,35 +420,10 @@ export class Page {
       navigating,
       sleep(Math.max(0, until - Date.now())).then(() => undefined),
     ]);
-    if (!nav) {
-      this.events.push({ kind: "pending", what: "load" });
-      return;
-    }
+    if (!nav) throw new Error(`${url}: didn't start loading in 15s`);
     if (nav.errorText) throw new Error(`${url}: ${nav.errorText}`);
-    // Settled: the document now showing has loaded (its own, or the one
-    // a reload put in its place; a #section has no new one, and a late
-    // load of the last route's doesn't count), no request is in flight
-    // and none came or went for 500 ms.
     if (nav.loaderId && !this.#document) this.#document = nav.loaderId;
-    const loading = () => !!this.#document && !this.#loaded.has(this.#document);
-    while (
-      loading() ||
-      this.#inFlight.size > 0 ||
-      Date.now() - this.#lastChange < 500
-    ) {
-      if (Date.now() > until) {
-        if (loading()) this.events.push({ kind: "pending", what: "load" });
-        for (const r of this.#inFlight.values()) {
-          this.events.push({ kind: "pending", ...r });
-        }
-        if (!loading() && this.#inFlight.size === 0) {
-          this.events.push({ kind: "pending", what: "quiet" });
-        }
-        break;
-      }
-      await sleep(50);
-    }
-    this.#loaded.clear();
+    await this.#settle(until, true);
     // A font that never arrives would hold fonts.ready forever.
     const fonts = await evaluate<boolean>(
       this.cdp,
@@ -442,6 +431,37 @@ export class Page {
     );
     if (!fonts) this.events.push({ kind: "pending", what: "fonts" });
     await sleep(wait);
+    // A grace of 2 s past the deadline: the wait may have outlasted it.
+    await this.#settle(Math.max(until, Date.now() + 2_000), false);
+  }
+
+  /**
+   * Waits for the document now showing (a reload replaces it; a #section
+   * has none) to load and its requests to finish, and with `quiet` for
+   * 500 ms without a request that end by `until`. Adds "pending" events
+   * for whatever is still outstanding at `until`.
+   */
+  async #settle(until: number, quiet: boolean) {
+    const loading = () => !!this.#document && !this.#loaded.has(this.#document);
+    const settled = () =>
+      !loading() &&
+      this.#inFlight.size === 0 &&
+      (!quiet ||
+        (Date.now() - this.#lastChange >= 500 &&
+          this.#lastChange + 500 <= until));
+    while (!settled()) {
+      if (Date.now() > until) {
+        if (loading()) this.events.push({ kind: "pending", what: "load" });
+        for (const r of this.#inFlight.values()) {
+          this.events.push({ kind: "pending", ...r });
+        }
+        if (quiet && !loading() && this.#inFlight.size === 0) {
+          this.events.push({ kind: "pending", what: "quiet" });
+        }
+        return;
+      }
+      await sleep(50);
+    }
   }
 
   /** Signs in through the UI's own origin (base), as the seed's user. */

@@ -17,7 +17,7 @@ const instance: Instance = {
   email: "ada@acme.example",
   password: "pw",
   buildId: "a/b",
-  procs: [],
+  procs: [{ name: "dock", pid: 4242, marker: "config.toml" }],
   started: "2026-12-06T00:00:00Z",
 };
 const ok = { instance, alive: true, healthy: true, buildId: "a/b" };
@@ -54,6 +54,7 @@ test("no record reads as none, a broken one refuses to", () => {
     assert.throws(() => readInstance(dir), /state.json is unreadable/);
     const broken = [
       null,
+      { ...instance, procs: [] },
       { ...instance, dir: undefined },
       { ...instance, procs: [{ name: "dock", pid: 7, marker: "" }] },
       { ...instance, procs: [{ name: "dock", pid: 7, marker: 1 }] },

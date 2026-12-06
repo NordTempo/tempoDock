@@ -165,6 +165,7 @@ function isInstance(x: unknown): x is Instance {
     strings.every((k) => typeof i[k] === "string" && i[k] !== "") &&
     (i.ui === undefined || typeof i.ui === "string") &&
     Array.isArray(i.procs) &&
+    i.procs.length > 0 &&
     i.procs.every((p: unknown) => {
       const { pid, marker } = (p ?? {}) as Partial<Proc>;
       return (
@@ -215,7 +216,8 @@ export function build(binDir: string, log: (s: string) => void) {
     ["build", "-o", `${binDir}/`, "./cmd/dock", "./cmd/dock-demo"],
     { cwd: repo, stdio: ["ignore", "inherit", "inherit"] },
   );
-  return { buildId: buildId(dock) };
+  // dock-demo's too: it writes the seed, which a reused instance keeps.
+  return { buildId: `${buildId(dock)} ${buildId(join(binDir, "dock-demo"))}` };
 }
 
 const buildId = (bin: string) =>

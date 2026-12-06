@@ -32,7 +32,7 @@ and Vite serving web/src. No Docker.
   up      start it, or reuse the running one when it is healthy and runs
           the current dock (rebuilt when Go code changed); prints the
           export lines, the env file to source and the UI's URL
-  env     the export lines, for eval "$(scripts/dev/devd env)"
+  env     the export lines: e=$(scripts/dev/devd env) && eval "$e"
   status  whether it runs; exit 1 when it doesn't
   down    stop what devd started and remove its data
 

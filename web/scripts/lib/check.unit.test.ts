@@ -192,7 +192,7 @@ test("outline says when there is no main, and caps its length", () => {
 test("a11y flags unnamed controls and names that leave out what shows", () => {
   const nodes = tree([
     ["1", "RootWebArea", "", ["2"]],
-    ["2", "main", "", ["3", "4", "5", "6", "7"]],
+    ["2", "main", "", ["3", "4", "5", "6", "7", "8"]],
     ["3", "form", "Source", ["3a", "3b"]],
     ["3a", "button", "", []],
     ["3b", "button", "", []],
@@ -204,6 +204,9 @@ test("a11y flags unnamed controls and names that leave out what shows", () => {
     ["5", "button", "Search CtrlK", ["5a", "5b"]],
     ["5a", "StaticText", "Ctrl", []],
     ["5b", "StaticText", "K", []],
+    // A word inside another word isn't the word.
+    ["8", "link", "Catalogs", ["8a"]],
+    ["8a", "StaticText", "Logs", []],
     // An icon's glyph is not compared.
     ["6", "button", "Close", ["6a"]],
     ["6a", "StaticText", "×", []],
@@ -216,5 +219,6 @@ test("a11y flags unnamed controls and names that leave out what shows", () => {
   assert.deepEqual(texts, [
     'a11y: button with no name in "Source" (+1 more)',
     'a11y: button "Groups of ada" shows "Admins": its name should contain what it shows',
+    'a11y: link "Catalogs" shows "Logs": its name should contain what it shows',
   ]);
 });

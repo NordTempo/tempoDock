@@ -445,11 +445,27 @@ function cap(lines: { depth: number; text: string }[], max: number) {
 
 /** Where an a11y finding is: these, when named, around it. */
 const contexts = new Set([...landmarks, "form", "group"]);
+/** s's words, lowercase: its runs of letters and digits. */
+const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
 /**
- * A name's letters and digits, for comparing a control's name with what
- * it shows: spacing differs between the two (inline <kbd>s join).
+ * Whether name holds what a control shows as whole words, spacing
+ * aside: inline <kbd>s join (shows "Ctrl K", named "Search CtrlK"), but
+ * "Logs" isn't in "Catalogs".
  */
-const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+function holds(name: string, shown: string) {
+  const want = words(shown).join("");
+  const have = words(name);
+  return have.some((_, i) => {
+    let run = "";
+    for (const w of have.slice(i)) {
+      run += w;
+      if (run === want) return true;
+      if (run.length >= want.length) return false;
+    }
+    return false;
+  });
+}
 
 /**
  * The accessibility problems in a page's tree, one event per rule and
@@ -502,8 +518,7 @@ export function a11y(nodes: AxNode[]): PageEvent[] {
         });
       } else if (controls.has(r)) {
         const text = shows(n);
-        const seen = words(text);
-        if (seen.length > 1 && !words(label).includes(seen)) {
+        if (words(text).join("").length > 1 && !holds(label, text)) {
           note({
             kind: "a11y",
             rule: "mismatch",

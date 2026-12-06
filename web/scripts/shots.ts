@@ -272,7 +272,14 @@ async function shoot(page: Page) {
   for (const v of viewports) {
     await page.size(v);
     for (const route of routes) {
-      await page.open(base + route, wait);
+      try {
+        await page.open(base + route, wait);
+      } catch (e) {
+        // No image: it would show the last route under this one's name.
+        console.log(`shots: ${route}: ${e instanceof Error ? e.message : e}`);
+        failed++;
+        continue;
+      }
       const shot = await page.cdp.send<{ data: string }>(
         "Page.captureScreenshot",
         { format: "png" },
