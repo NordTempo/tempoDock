@@ -165,20 +165,6 @@ export class Cdp {
     this.#handlers.set(event, [...(this.#handlers.get(event) ?? []), handler]);
   }
 
-  /** Resolves on the next `event`. */
-  once(event: string) {
-    return new Promise<void>((ok) => {
-      const h = () => {
-        this.#handlers.set(
-          event,
-          (this.#handlers.get(event) ?? []).filter((x) => x !== h),
-        );
-        ok();
-      };
-      this.on(event, h);
-    });
-  }
-
   close() {
     this.#ws.close();
   }
@@ -231,12 +217,17 @@ export class Page {
   events: PageEvent[] = [];
   #chrome: ChildProcess;
   #inFlight = new Map<string, { method: string; url: string }>();
+  /** Documents (by loaderId) that fired load, so a route waits for its own. */
+  #loaded = new Set<string>();
   #lastChange = Date.now();
 
   private constructor(cdp: Cdp, chrome: ChildProcess) {
     this.cdp = cdp;
     this.#chrome = chrome;
     const requests = new Map<string, { method: string; url: string }>();
+    cdp.on("Page.lifecycleEvent", (p) => {
+      if (p.name === "load") this.#loaded.add(String(p.loaderId));
+    });
     // Requests in flight, so a page counts as loaded once its data came.
     // Event streams never finish and don't count.
     cdp.on("Network.requestWillBeSent", (p) => {
@@ -357,6 +348,7 @@ export class Page {
     );
     await Promise.all([
       page.cdp.send("Page.enable"),
+      page.cdp.send("Page.setLifecycleEventsEnabled", { enabled: true }),
       page.cdp.send("Network.enable"),
       page.cdp.send("Runtime.enable"),
       page.cdp.send("Emulation.setEmulatedMedia", {
@@ -391,7 +383,6 @@ export class Page {
     this.events = [];
     // One deadline for loading and settling together.
     const until = Date.now() + 15_000;
-    const loaded = this.cdp.once("Page.loadEventFired");
     // The last page's requests end with it, some without saying so.
     this.#inFlight.clear();
     const navigating = this.cdp.send<{
@@ -410,12 +401,14 @@ export class Page {
     }
     if (nav.errorText) throw new Error(`${url}: ${nav.errorText}`);
     // Only a new document fires load; a #section on the same page doesn't.
+    // Its own document's load: a late one of the last route's doesn't count.
     if (nav.loaderId) {
-      const fired = await Promise.race([
-        loaded.then(() => true),
-        sleep(Math.max(0, until - Date.now())).then(() => false),
-      ]);
-      if (!fired) this.events.push({ kind: "pending", what: "load" });
+      const id = nav.loaderId;
+      while (!this.#loaded.has(id) && Date.now() < until) await sleep(50);
+      if (!this.#loaded.has(id)) {
+        this.events.push({ kind: "pending", what: "load" });
+      }
+      this.#loaded.clear();
     }
     while (this.#inFlight.size > 0 || Date.now() - this.#lastChange < 500) {
       if (Date.now() > until) {
