@@ -54,9 +54,12 @@ var (
 	prRE           = regexp.MustCompile(` \(#([0-9]+)\)$`)
 )
 
-// parseCommit reads a commit subject; one that isn't conventional keeps
-// its whole subject as the title and no type.
-func parseCommit(subject string) commit {
+var breakingRE = regexp.MustCompile(`(?m)^BREAKING[ -]CHANGE: `)
+
+// parseCommit reads a commit's subject and body; one that isn't
+// conventional keeps its whole subject as the title and no type. A
+// BREAKING CHANGE footer in the body makes it breaking, as a "!" does.
+func parseCommit(subject, body string) commit {
 	c := commit{title: subject}
 	if m := prRE.FindStringSubmatch(subject); m != nil {
 		c.pr, _ = strconv.Atoi(m[1])
@@ -65,6 +68,7 @@ func parseCommit(subject string) commit {
 	if m := conventionalRE.FindStringSubmatch(c.title); m != nil {
 		c.typ, c.scope, c.breaking, c.title = m[1], m[2], m[3] == "!", m[4]
 	}
+	c.breaking = c.breaking || breakingRE.MatchString(body)
 	return c
 }
 

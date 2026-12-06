@@ -14,8 +14,8 @@
 //
 // A slot belongs to the checkout that brought it up (a claim in
 // /tmp/<slot>/claim, gone with down): up and down refuse a slot another
-// checkout claims, or one that is up without a claim (e2e/vm/up.sh run by
-// hand, nightly.sh's), unless --force. While up or down runs it holds the
+// checkout claims, one that is up without a claim (e2e/vm/up.sh run by
+// hand) or one of nightly.sh's, unless --force. While up or down runs it holds the
 // slot's lock (/tmp/e2e-slot-<slot>.lock), so two never pick the same slot
 // or work on one at once; --force doesn't override that. NAME left out
 // means the slot this checkout claims.
@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -44,6 +45,7 @@ import (
 type slot struct {
 	name, subnet string
 	any          bool // up may pick it when none is named
+	nightly      bool // nightly.sh's: --force only, as it takes no lock
 }
 
 var rowRE = regexp.MustCompile("^\\| `([a-z0-9][a-z0-9-]*)` \\| `(10\\.[0-9]+\\.[0-9]+\\.0/24)` \\| (.*) \\|$")
@@ -59,7 +61,7 @@ func parseSlots(readme string) ([]slot, error) {
 		if slices.ContainsFunc(slots, func(s slot) bool { return s.name == m[1] || s.subnet == m[2] }) {
 			return nil, fmt.Errorf("e2e/README.md has slot %s or subnet %s twice", m[1], m[2])
 		}
-		slots = append(slots, slot{name: m[1], subnet: m[2], any: strings.HasPrefix(m[3], "any")})
+		slots = append(slots, slot{name: m[1], subnet: m[2], any: strings.HasPrefix(m[3], "any"), nightly: strings.HasPrefix(m[3], "`nightly.sh`")})
 	}
 	if len(slots) == 0 {
 		return nil, errors.New("no slot table in e2e/README.md")
@@ -71,7 +73,7 @@ func parseSlots(readme string) ([]slot, error) {
 // and whether Docker has a slot's servers.
 type host struct {
 	tmp  string
-	isUp func(name string) bool
+	isUp func(name string) (bool, error)
 }
 
 func (h host) envFile(name string) string   { return filepath.Join(h.tmp, name, "env") }
@@ -86,7 +88,7 @@ var errBusy = errors.New("busy")
 // lock takes the slot's lock without waiting: errBusy when another
 // process holds it. The lock is flock(2), so it goes with the process.
 func (h host) lock(name string) (release func(), err error) {
-	f, err := os.OpenFile(h.lockFile(name), os.O_CREATE|os.O_RDWR, 0o666)
+	f, err := os.OpenFile(h.lockFile(name), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o666)
 	if err != nil {
 		return nil, err
 	}
@@ -127,12 +129,37 @@ func (h host) claim(name string) (claim, bool) {
 	return c, true
 }
 
+// writeClaim makes me the owner of slot name. The slot's directory is in
+// a shared /tmp, so it must be a real directory of this user's, and the
+// claim goes in by rename, which replaces a link instead of following it.
 func (h host) writeClaim(name, me string) error {
-	if err := os.MkdirAll(filepath.Join(h.tmp, name), 0o755); err != nil {
+	dir := filepath.Join(h.tmp, name)
+	if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
-	return os.WriteFile(h.claimFile(name), fmt.Appendf(nil, "owner %s\nsince %s\n", me, time.Now().Format(time.RFC3339)), 0o644)
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() {
+		return fmt.Errorf("%s isn't a directory of yours; remove it", dir)
+	}
+	f, err := os.CreateTemp(dir, ".claim-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	if _, err := fmt.Fprintf(f, "owner %s\nsince %s\n", me, time.Now().Format(time.RFC3339)); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), h.claimFile(name))
 }
+
+var errNoSlot = errors.New("this checkout has no slot: name one (e2e/slot list)")
 
 // find returns the table's slot called name or, with name empty, the one
 // me claims.
@@ -152,7 +179,7 @@ func (h host) find(slots []slot, me, name string) (slot, error) {
 	}
 	switch len(own) {
 	case 0:
-		return slot{}, errors.New("this checkout has no slot: name one (e2e/slot list)")
+		return slot{}, errNoSlot
 	case 1:
 		return own[0], nil
 	}
@@ -160,18 +187,21 @@ func (h host) find(slots []slot, me, name string) (slot, error) {
 }
 
 // mayTouch says why me may not bring up or remove s, which it has locked:
-// another live checkout claims it, or it is up without a claim. force
-// overrides both.
+// another live checkout claims it, it is up without a claim, or it is
+// nightly.sh's. force overrides those; a failed look at Docker it doesn't.
 func (h host) mayTouch(s slot, me string, force bool) error {
-	if force {
-		return nil
+	up, err := h.isUp(s.name)
+	if err != nil || force {
+		return err
 	}
 	c, claimed := h.claim(s.name)
 	switch {
 	case claimed && c.live && c.owner != me:
 		return fmt.Errorf("slot %s belongs to %s (since %s); --force takes it", s.name, c.owner, c.since)
-	case (!claimed || !c.live) && h.isUp(s.name):
-		return fmt.Errorf("slot %s is up without a claim (e2e/vm/up.sh by hand, nightly.sh, or a removed checkout): --force takes it", s.name)
+	case s.nightly && (!claimed || !c.live):
+		return fmt.Errorf("slot %s is nightly.sh's: --force takes it", s.name)
+	case (!claimed || !c.live) && up:
+		return fmt.Errorf("slot %s is up without a claim (e2e/vm/up.sh by hand, or a removed checkout): --force takes it", s.name)
 	}
 	return nil
 }
@@ -181,8 +211,12 @@ func (h host) mayTouch(s slot, me string, force bool) error {
 // lock once up.sh is done.
 func (h host) take(slots []slot, me, name string, force bool) (slot, func(), error) {
 	if name == "" {
-		if s, err := h.find(slots, me, ""); err == nil {
+		s, err := h.find(slots, me, "")
+		switch {
+		case err == nil:
 			name = s.name
+		case !errors.Is(err, errNoSlot):
+			return slot{}, nil, err
 		}
 	}
 	if name != "" {
@@ -215,7 +249,12 @@ func (h host) take(slots []slot, me, name string, force bool) (slot, func(), err
 			continue
 		}
 		c, claimed := h.claim(s.name)
-		if (claimed && c.live) || h.isUp(s.name) {
+		up, err := h.isUp(s.name)
+		if err != nil {
+			release()
+			return slot{}, nil, err
+		}
+		if (claimed && c.live) || up {
 			release()
 			continue
 		}
@@ -322,19 +361,50 @@ func run(args []string) error {
 		if err := h.mayTouch(s, me, force); err != nil {
 			return err
 		}
-		return script(me, "e2e/vm/down.sh", s)
+		if err := script(me, "e2e/vm/down.sh", s); err != nil {
+			return err
+		}
+		// down.sh goes on past a failed docker rm.
+		if up, err := h.isUp(s.name); err != nil {
+			return err
+		} else if up {
+			return fmt.Errorf("slot %s's servers or network are still there: run e2e/slot down %s --force again", s.name, s.name)
+		}
+		return nil
 	case "list":
 		return list(h, slots)
 	}
 	return fmt.Errorf("no command %s: up, env, down or list", cmd)
 }
 
-// script runs one of e2e/vm's scripts for slot s, on this terminal.
+// script runs one of e2e/vm's scripts for slot s, on this terminal. The
+// slot's lock is this process's, so the script mustn't outlive it: a
+// signal to this process goes to the script, which this process waits
+// for, and the script is stopped if this process dies (stopWithParent).
 func script(root, path string, s slot, args ...string) error {
 	cmd := exec.Command(filepath.Join(root, path), args...)
 	cmd.Env = append(os.Environ(), "E2E_SLOT="+s.name, "E2E_SUBNET="+s.subnet)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return cmd.Run()
+	// The parent-death signal follows the thread that started the script.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	stopWithParent(cmd)
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigs)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	for {
+		select {
+		case sig := <-sigs:
+			_ = cmd.Process.Signal(sig)
+		case err := <-done:
+			return err
+		}
+	}
 }
 
 func printEnv(h host, s slot) error {
@@ -346,10 +416,22 @@ func printEnv(h host, s slot) error {
 	return nil
 }
 
-// dockerHas says whether Docker has slot name's control plane or network.
-func dockerHas(name string) bool {
-	return exec.Command("docker", "container", "inspect", name+"-cp").Run() == nil ||
-		exec.Command("docker", "network", "inspect", name+"-net").Run() == nil
+// dockerHas says whether Docker has slot name's control plane or
+// network; an error when Docker can't say.
+func dockerHas(name string) (bool, error) {
+	for _, args := range [][]string{
+		{"ps", "-aq", "--filter", "name=^" + name + "-cp$"},
+		{"network", "ls", "-q", "--filter", "name=^" + name + "-net$"},
+	} {
+		out, err := exec.Command("docker", args...).Output()
+		if err != nil {
+			return false, fmt.Errorf("docker %s: %w", strings.Join(args, " "), err)
+		}
+		if len(strings.TrimSpace(string(out))) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func list(h host, slots []slot) error {
@@ -357,7 +439,9 @@ func list(h host, slots []slot) error {
 	_, _ = fmt.Fprintln(w, "SLOT\tSUBNET\tSTATE\tOWNER")
 	for _, s := range slots {
 		state := "down"
-		if h.isUp(s.name) {
+		if up, err := h.isUp(s.name); err != nil {
+			return err
+		} else if up {
 			state = "up"
 		}
 		if release, err := h.lock(s.name); err == nil {

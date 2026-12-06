@@ -9,7 +9,7 @@
 # The code and the details: scripts/release/cutter.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
-bin="${TMPDIR:-/tmp}/dock-release-cut.$$"
-trap 'rm -f "$bin"' EXIT
-(cd "$root" && go build -o "$bin" ./scripts/release/cutter)
-"$bin" "$@"
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+(cd "$root" && go build -o "$dir/cut" ./scripts/release/cutter)
+"$dir/cut" "$@"

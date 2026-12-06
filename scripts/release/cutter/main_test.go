@@ -27,13 +27,17 @@ func TestNextVersion(t *testing.T) {
 	} {
 		var commits []commit
 		for _, s := range tc.subjects {
-			commits = append(commits, parseCommit(s))
+			commits = append(commits, parseCommit(s, ""))
 		}
 		if got := nextVersion(last, commits).String(); got != tc.want {
 			t.Errorf("%q: got %s, want %s", tc.subjects, got, tc.want)
 		}
 	}
-	if got := nextVersion(version{1, 2, 3}, []commit{parseCommit("feat(cli)!: x")}).String(); got != "v2.0.0" {
+	footer := parseCommit("fix(api): drop a field (#4)", "Callers move to v2.\n\nBREAKING CHANGE: the field is gone")
+	if got := nextVersion(last, []commit{footer}).String(); got != "v0.81.0" {
+		t.Errorf("BREAKING CHANGE footer: got %s, want v0.81.0", got)
+	}
+	if got := nextVersion(version{1, 2, 3}, []commit{parseCommit("feat(cli)!: x", "")}).String(); got != "v2.0.0" {
 		t.Errorf("breaking from 1.x: got %s, want v2.0.0", got)
 	}
 }
@@ -61,7 +65,7 @@ func TestDraftNotesGroupsByType(t *testing.T) {
 		"feat(analytics): crawler rules (#3)",
 		"feat: a map (#2)",
 	} {
-		commits = append(commits, parseCommit(s))
+		commits = append(commits, parseCommit(s, ""))
 	}
 	got := draftNotes(version{0, 2, 0}, version{0, 1, 0}, commits, upgrade{migrations: []string{"0148", "0152"}, protocol: 44, lastProtocol: 43})
 	want := `## Highlights
@@ -133,6 +137,8 @@ type scratch struct {
 	dir, origin string
 	head        string
 	ghCalls     [][]string
+	notes       string   // what gh release edit was given
+	runFails    bool     // release.yml's run fails
 	assets      []string // the release's assets, as gh release view lists them
 	runPolls    int      // release.yml's run completes after this many polls
 }
@@ -192,7 +198,14 @@ func (s *scratch) cutter(out *bytes.Buffer) *cutter {
 				case polls == s.runPolls:
 					return "in_progress  https://run", nil
 				}
+				if s.runFails {
+					return "completed failure https://run", nil
+				}
 				return "completed success https://run", nil
+			case args[0] == "release" && args[1] == "edit":
+				b, err := os.ReadFile(args[len(args)-1])
+				s.notes = string(b)
+				return "", err
 			case args[0] == "release" && args[1] == "view":
 				rel := map[string]any{"isDraft": false, "assets": []map[string]string{}}
 				for _, n := range s.assets {
@@ -234,9 +247,8 @@ func TestCutPublishes(t *testing.T) {
 	if got := s.remoteTag(t, "v0.2.0"); got != s.head {
 		t.Errorf("v0.2.0 on origin is %q, want %s\n%s", got, s.head, out.String())
 	}
-	edit := []string{"release", "edit", "v0.2.0", "--notes-file", notes}
-	if !slices.ContainsFunc(s.ghCalls, func(c []string) bool { return slices.Equal(c, edit) }) {
-		t.Errorf("no gh %v in %v", edit, s.ghCalls)
+	if s.notes != "## Highlights\n\nA page.\n" {
+		t.Errorf("notes applied: %q, calls %v", s.notes, s.ghCalls)
 	}
 	if !strings.Contains(out.String(), "ok: release v0.2.0 has its 4 assets") {
 		t.Errorf("no asset check in:\n%s", out.String())
@@ -256,8 +268,23 @@ func TestCutFailsOnAMissingSignature(t *testing.T) {
 	}
 }
 
+func TestCutLeavesAFailedReleaseRunAlone(t *testing.T) {
+	s := newScratch(t)
+	s.runFails = true
+	var out bytes.Buffer
+	c := s.cutter(&out)
+	if err := c.cut(options{notes: writeNotes(t, "notes")}); err != nil {
+		t.Fatal(err)
+	}
+	if c.failures == 0 || s.notes != "" {
+		t.Errorf("failures %d, notes applied %q:\n%s", c.failures, s.notes, out.String())
+	}
+}
+
 func TestCutDraftsAndStopsWithoutNotes(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("HOME", cache)
 	s := newScratch(t)
 	var out bytes.Buffer
 	c := s.cutter(&out)
@@ -267,7 +294,9 @@ func TestCutDraftsAndStopsWithoutNotes(t *testing.T) {
 	if s.remoteTag(t, "v0.2.0") != "" || len(s.ghCalls) > 0 {
 		t.Errorf("a draft run tagged or called gh: %v", s.ghCalls)
 	}
-	draft, err := os.ReadFile(filepath.Join(os.TempDir(), "release", "notes-v0.2.0.md"))
+	dir, _ := os.UserCacheDir()
+	path := filepath.Join(dir, "dock-release", "notes-v0.2.0-"+s.head[:9]+".md")
+	draft, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +304,7 @@ func TestCutDraftsAndStopsWithoutNotes(t *testing.T) {
 		t.Errorf("draft:\n%s", draft)
 	}
 	// The notes as drafted are refused.
-	err = s.cutter(&out).cut(options{version: "v0.2.0", notes: filepath.Join(os.TempDir(), "release", "notes-v0.2.0.md")})
+	err = s.cutter(&out).cut(options{version: "v0.2.0", notes: path})
 	if err == nil || !strings.Contains(err.Error(), placeholder) {
 		t.Errorf("draft notes accepted: %v", err)
 	}
@@ -303,6 +332,16 @@ func TestCutGoesOnFromAPushedTag(t *testing.T) {
 	if !strings.Contains(out.String(), "going on from the push") || !strings.Contains(out.String(), "has its 4 assets") {
 		t.Errorf("output:\n%s", out.String())
 	}
+	// Another session released v0.3.0 since: the resumed v0.2.0 still
+	// counts from v0.1.0.
+	s.must(t, s.dir, "commit", "-q", "--allow-empty", "-m", "feat: later (#5)")
+	s.must(t, s.dir, "tag", "-a", "v0.3.0", "-m", "v0.3.0")
+	s.must(t, s.dir, "push", "-q", "origin", "main", "v0.3.0")
+	out.Reset()
+	c = s.cutter(&out)
+	if err := c.cut(options{version: "v0.2.0", sha: s.head, notes: writeNotes(t, "n")}); err != nil || c.failures > 0 {
+		t.Fatalf("resumed after a newer release: %v\n%s", err, out.String())
+	}
 	// On another commit it is refused.
 	s.must(t, s.dir, "commit", "-q", "--allow-empty", "-m", "fix: more (#4)")
 	s.must(t, s.dir, "push", "-q", "origin", "main")
@@ -326,5 +365,20 @@ func TestPushTagTrustsLsRemote(t *testing.T) {
 	}
 	if err := c.pushTag(version{0, 2, 0}, s.head); err != nil {
 		t.Errorf("landed push refused: %v", err)
+	}
+}
+
+func TestGithubRepo(t *testing.T) {
+	for url, want := range map[string]string{
+		"https://github.com/NordTempo/tempoDock.git": "NordTempo/tempoDock",
+		"https://github.com/NordTempo/tempoDock":     "NordTempo/tempoDock",
+		"git@github.com:someone/tempoDock.git":       "someone/tempoDock",
+		"ssh://git@github.com/o/r.git":               "o/r",
+		"https://gitlab.com/o/r.git":                 "",
+		"/tmp/origin":                                "",
+	} {
+		if got := githubRepo(url); got != want {
+			t.Errorf("%s: got %q, want %q", url, got, want)
+		}
 	}
 }

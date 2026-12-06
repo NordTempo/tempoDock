@@ -16,9 +16,11 @@
 // pushes the tag and checks it with ls-remote (GitHub's ruleset prints
 // "creations being restricted" while the admin bypass lets the tag
 // through), waits for release.yml, applies the notes and checks the
-// release against scripts/release/assets. A run interrupted after the
+// release against scripts/release/assets. A failed release.yml run gets
+// no notes: re-run its failed jobs. A run interrupted or failed after the
 // push is run again with the same flags: a tag already on the commit is
-// taken as pushed.
+// taken as pushed. Drafts live in the user's cache, one per version and
+// commit; the repository is origin's.
 //
 // --dry-run makes every check and changes nothing on GitHub.
 package main
@@ -34,6 +36,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -94,12 +97,16 @@ func main() {
 		gh:    func(args ...string) (string, error) { return run(root, "gh", args...) },
 		sleep: time.Sleep,
 	}
-	c.repo = os.Getenv("GITHUB_REPOSITORY")
-	if c.repo == "" {
-		if c.repo, err = c.gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"); err != nil {
-			fmt.Fprintln(os.Stderr, "FAIL: which GitHub repository (gh repo view):", err)
-			os.Exit(1)
-		}
+	// The repository is origin's: the tag goes there, so the workflow,
+	// the release and its notes are looked for there too.
+	url, err := c.git("remote", "get-url", "origin")
+	if c.repo = githubRepo(url); err != nil || c.repo == "" {
+		fmt.Fprintf(os.Stderr, "FAIL: origin (%s) isn't a GitHub repository\n", url)
+		os.Exit(1)
+	}
+	if env := os.Getenv("GITHUB_REPOSITORY"); env != "" && env != c.repo {
+		fmt.Fprintf(os.Stderr, "FAIL: GITHUB_REPOSITORY is %s but origin is %s\n", env, c.repo)
+		os.Exit(1)
 	}
 	c.ciPassed = func(sha string) (string, error) {
 		cmd := exec.Command(filepath.Join(root, "scripts/release/wait-for-ci.sh"), sha, "0")
@@ -116,6 +123,16 @@ func main() {
 	if c.failures > 0 {
 		os.Exit(1)
 	}
+}
+
+var githubRE = regexp.MustCompile(`^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([\w.-]+/[\w.-]+?)(?:\.git)?/?$`)
+
+// githubRepo reads owner/name from a GitHub remote URL; "" for another.
+func githubRepo(url string) string {
+	if m := githubRE.FindStringSubmatch(url); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 // run runs name with args in dir and returns its trimmed stdout; the
@@ -157,9 +174,11 @@ func (c *cutter) cut(o options) error {
 		}
 		resumeSHA = tagged[o.version]
 	}
+	// A resumed release counts from the release before it, whatever was
+	// released since.
 	var names []string
 	for n := range tagged {
-		if n != o.version || resumeSHA == "" {
+		if v, ok := parseVersion(n); ok && (resumeSHA == "" || v.compare(want) < 0) {
 			names = append(names, n)
 		}
 	}
@@ -183,16 +202,19 @@ func (c *cutter) cut(o options) error {
 		return fmt.Errorf("%s exists, on %.9s, not %.9s: pick another version", o.version, resumeSHA, sha)
 	}
 
-	log, err := c.git("log", "--format=%s", last.String()+".."+sha)
+	// Subject and body: a BREAKING CHANGE footer counts as a "!".
+	log, err := c.git("log", "--format=%s%x1f%b%x1e", last.String()+".."+sha)
 	if err != nil {
 		return err
 	}
-	if log == "" {
-		return fmt.Errorf("nothing to release: %.9s has no commits since %s", sha, last)
-	}
 	var commits []commit
-	for s := range strings.SplitSeq(log, "\n") {
-		commits = append(commits, parseCommit(s))
+	for rec := range strings.SplitSeq(log, "\x1e") {
+		if subject, body, _ := strings.Cut(strings.TrimSpace(rec), "\x1f"); subject != "" {
+			commits = append(commits, parseCommit(subject, body))
+		}
+	}
+	if len(commits) == 0 {
+		return fmt.Errorf("nothing to release: %.9s has no commits since %s", sha, last)
 	}
 	next := nextVersion(last, commits)
 	v := next
@@ -213,7 +235,13 @@ func (c *cutter) cut(o options) error {
 	}
 
 	if o.notes == "" {
-		path := filepath.Join(os.TempDir(), "release", "notes-"+v.String()+".md")
+		// Per user and per commit: a draft is never another's, or another
+		// commit's.
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return err
+		}
+		path := filepath.Join(cache, "dock-release", fmt.Sprintf("notes-%s-%.9s.md", v, sha))
 		if err := c.writeDraft(path, v, last, sha, commits); err != nil {
 			return err
 		}
@@ -230,6 +258,18 @@ func (c *cutter) cut(o options) error {
 		return fmt.Errorf("%s still has its %s line: replace it with prose", o.notes, placeholder)
 	}
 	c.ok("notes: %s", o.notes)
+	// gh gets these checked bytes, whatever happens to the file meanwhile.
+	snapshot, err := os.CreateTemp("", "dock-release-notes-*.md")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(snapshot.Name()) }()
+	if _, err := snapshot.Write(notes); err != nil {
+		return err
+	}
+	if err := snapshot.Close(); err != nil {
+		return err
+	}
 
 	if o.dryRun {
 		if resumeSHA != "" {
@@ -249,7 +289,7 @@ func (c *cutter) cut(o options) error {
 	} else {
 		c.ok("%s is on origin at %.9s already: going on from the push", v, sha)
 	}
-	c.publish(v, o.notes, assets)
+	c.publish(v, snapshot.Name(), assets)
 	if c.failures == 0 {
 		c.printf("released %s: https://github.com/%s/releases/tag/%s\n", v, c.repo, v)
 	}

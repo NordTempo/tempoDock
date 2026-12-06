@@ -31,13 +31,18 @@ func (c *cutter) pushTag(v version, sha string) error {
 	return nil
 }
 
-// publish waits for release.yml's run for v, applies the notes and checks
-// the release's assets. Each failure is reported and the rest still run.
+// publish waits for release.yml's run for v and, once it passed, applies
+// the notes and checks the release's assets. A failed run is left as it
+// is: re-run its failed jobs, then cut again with the same flags, which
+// waits for the new attempt.
 func (c *cutter) publish(v version, notes string, assets []string) {
-	if run, ok := c.waitRelease(v); ok {
-		c.ok("release.yml passed: %s", run)
+	run, ok := c.waitRelease(v)
+	if !ok {
+		c.fail("notes not applied: re-run release.yml's failed jobs (gh run rerun --failed), then cut again with the same flags")
+		return
 	}
-	if _, err := c.gh("release", "edit", v.String(), "--notes-file", notes); err != nil {
+	c.ok("release.yml passed: %s", run)
+	if _, err := c.gh("release", "edit", v.String(), "--repo", c.repo, "--notes-file", notes); err != nil {
 		c.fail("applying the notes: %v", err)
 	} else {
 		c.ok("notes applied")
@@ -81,7 +86,7 @@ func (c *cutter) waitRelease(v version) (string, bool) {
 // verify checks that release v is published with exactly the assets
 // listed, the signatures among them.
 func (c *cutter) verify(v version, want []string) {
-	out, err := c.gh("release", "view", v.String(), "--json", "isDraft,assets")
+	out, err := c.gh("release", "view", v.String(), "--repo", c.repo, "--json", "isDraft,assets")
 	if err != nil {
 		c.fail("release %s: %v", v, err)
 		return

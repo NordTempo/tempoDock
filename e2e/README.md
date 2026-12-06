@@ -40,7 +40,8 @@ below (or NAME), runs `e2e/vm/up.sh` for it and prints `source <env
 file>` with the slot's `DOCK_URL`; `e2e/slot env` prints them again,
 `e2e/slot list` shows which slots are up and whose, `e2e/slot down`
 removes the servers. A slot belongs to the checkout that brought it up:
-another checkout's `up` or `down` refuses it (`--force` takes it), and
+another checkout's `up` or `down` refuses it, as it does a slot up
+without a claim and `nightly.sh`'s slots (`--force` takes them), and
 two commands never work on one slot at once. Slots need Linux and
 Docker.
 

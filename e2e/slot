@@ -9,7 +9,7 @@
 # The code and the details: e2e/vm/slot.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-bin="${TMPDIR:-/tmp}/dock-e2e-slot.$$"
-trap 'rm -f "$bin"' EXIT
-(cd "$root" && go build -o "$bin" ./e2e/vm/slot)
-"$bin" "$@"
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+(cd "$root" && go build -o "$dir/slot" ./e2e/vm/slot)
+"$dir/slot" "$@"

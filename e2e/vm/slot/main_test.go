@@ -24,8 +24,8 @@ func TestREADMEIsTheSlotTable(t *testing.T) {
 	if !slices.Contains(slots, slot{name: "e2e2", subnet: "10.250.250.0/24", any: true}) {
 		t.Errorf("no e2e2 slot marked any in %v", slots)
 	}
-	if slices.Contains(slots, slot{name: "e2e-nightly", subnet: "10.250.251.0/24", any: true}) {
-		t.Error("up may pick nightly.sh's slot")
+	if !slices.Contains(slots, slot{name: "e2e-nightly", subnet: "10.250.251.0/24", nightly: true}) {
+		t.Errorf("e2e-nightly isn't nightly.sh's alone in %v", slots)
 	}
 	pair := regexp.MustCompile(`E2E_(?:FRESH_)?SLOT=([a-z0-9-]+) E2E_(?:FRESH_)?SUBNET=([0-9./]+)`)
 	scripts, _ := filepath.Glob("../../*.sh")
@@ -58,14 +58,15 @@ var table = []slot{
 	{name: "s1", subnet: "10.250.1.0/24", any: true},
 	{name: "s2", subnet: "10.250.2.0/24", any: true},
 	{name: "s3", subnet: "10.250.3.0/24", any: true},
-	{name: "nightly", subnet: "10.250.9.0/24"},
+	{name: "nightly", subnet: "10.250.9.0/24", nightly: true},
+	{name: "rw", subnet: "10.250.8.0/24"},
 }
 
 // testHost is a host in a temporary directory; up lists the slots Docker
 // has. me and other are two checkouts' directories.
 func testHost(t *testing.T, up ...string) (h host, me, other string) {
 	t.Helper()
-	h = host{tmp: t.TempDir(), isUp: func(name string) bool { return slices.Contains(up, name) }}
+	h = host{tmp: t.TempDir(), isUp: func(name string) (bool, error) { return slices.Contains(up, name), nil }}
 	return h, t.TempDir(), t.TempDir()
 }
 
@@ -185,5 +186,59 @@ func TestDockURLFromTheEnvFile(t *testing.T) {
 	env := "export DOCK_URL=http://10.250.244.10:7070 DOCK_TOKEN=x E2E_SLOT=e2e-a\nexport E2E_ADMIN_EMAIL=admin@localhost\n"
 	if got := dockURL(env); got != "http://10.250.244.10:7070" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestNightlySlotsNeedForce(t *testing.T) {
+	h, me, _ := testHost(t) // nightly's servers are down: between its down and up
+	if _, _, err := h.take(table, me, "nightly", false); err == nil {
+		t.Error("nightly.sh's slot taken without --force")
+	}
+	if _, release, err := h.take(table, me, "rw", false); err != nil {
+		t.Errorf("a named slot that isn't nightly's: %v", err)
+	} else {
+		release()
+	}
+}
+
+func TestUpWithSeveralSlotsAsksForAName(t *testing.T) {
+	h, me, _ := testHost(t)
+	_ = h.writeClaim("s1", me)
+	_ = h.writeClaim("s2", me)
+	if s, _, err := h.take(table, me, "", false); err == nil {
+		t.Errorf("up without a name took %s", s.name)
+	}
+}
+
+func TestDockerFailingClaimsNothing(t *testing.T) {
+	h, me, _ := testHost(t)
+	h.isUp = func(string) (bool, error) { return false, errors.New("docker is down") }
+	if _, _, err := h.take(table, me, "", false); err == nil {
+		t.Error("a slot picked while Docker can't say what is up")
+	}
+	if _, ok := h.claim("s1"); ok {
+		t.Error("claimed while Docker can't say what is up")
+	}
+}
+
+func TestClaimRefusesALinkedSlotDirectory(t *testing.T) {
+	h, me, _ := testHost(t)
+	victim := t.TempDir()
+	if err := os.Symlink(victim, filepath.Join(h.tmp, "s1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.writeClaim("s1", me); err == nil {
+		t.Error("claim written through a link")
+	}
+	// A link where the claim goes is replaced, not followed.
+	target := filepath.Join(victim, "precious")
+	_ = os.WriteFile(target, []byte("keep"), 0o644)
+	_ = os.MkdirAll(filepath.Join(h.tmp, "s2"), 0o755)
+	_ = os.Symlink(target, h.claimFile("s2"))
+	if err := h.writeClaim("s2", me); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(target); string(b) != "keep" {
+		t.Errorf("the link's target was written: %q", b)
 	}
 }
