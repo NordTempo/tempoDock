@@ -9,11 +9,19 @@ import (
 )
 
 // prePush is the git hook `make hooks` installs: make check before every
-// push, in the worktree that pushes.
+// push, in the worktree that pushes. A push stops when check fails, and
+// when it rewrote files (formatting, generated code): what git would push
+// is then not what passed.
 const prePush = `#!/bin/sh
 # Installed by make hooks (scripts/check/hook.go): runs make check before
 # a push. git push --no-verify skips it once; delete this file to stop.
-exec make check
+state() { git status --porcelain=v1 -z; git diff; }
+before=$(state | cksum)
+make check || exit 1
+if [ "$(state | cksum)" != "$before" ]; then
+	echo "make check rewrote files: commit them, then push again" >&2
+	exit 1
+fi
 `
 
 // installHook writes the pre-push hook into the repository's hooks

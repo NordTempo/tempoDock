@@ -38,15 +38,16 @@ func findChange(root, base string) (change, error) {
 	} else if _, err := git(root, "rev-parse", "--verify", "--quiet", base+"^{commit}"); err != nil {
 		return change{}, fmt.Errorf("BASE=%s is not a commit", base)
 	}
-	diff, err := git(root, "diff", "--name-only", "--no-renames", base)
+	// -z: names as they are, not quoted ("caf\303\251.go").
+	diff, err := git(root, "diff", "-z", "--name-only", "--no-renames", base)
 	if err != nil {
 		return change{}, err
 	}
-	untracked, err := git(root, "ls-files", "--others", "--exclude-standard")
+	untracked, err := git(root, "ls-files", "-z", "--others", "--exclude-standard")
 	if err != nil {
 		return change{}, err
 	}
-	files := slices.Concat(lines(diff), lines(untracked))
+	files := slices.Concat(nulFields(diff), nulFields(untracked))
 	slices.Sort(files)
 	c := change{base: base, label: label, files: slices.Compact(files)}
 	if len(c.files) == 0 {
@@ -94,6 +95,11 @@ func git(dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// nulFields splits git's -z output into its names.
+func nulFields(s string) []string {
+	return slices.DeleteFunc(strings.Split(s, "\x00"), func(f string) bool { return f == "" })
 }
 
 // lines splits output into its non-empty lines.

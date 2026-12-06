@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,7 +22,7 @@ func testGraph() *graph {
 	g := &graph{pkgs: map[string]*pkg{}, reads: map[string][]string{
 		"docs/guide":   {"docs/guide/agents.md"},
 		"internal/cli": {"web/src/routes"},
-	}}
+	}, replaced: []string{"third_party/huma"}}
 	for _, p := range pkgs {
 		g.pkgs[p.Dir] = p
 	}
@@ -46,6 +47,8 @@ func TestAffectedPackages(t *testing.T) {
 			[]string{"internal/cli"}, []string{"internal/cli"}},
 		{"testdata", []string{"internal/core/testdata/plan.json"},
 			[]string{"internal/core"}, []string{"internal/api", "internal/core"}},
+		{"a Go fixture in testdata", []string{"internal/core/testdata/fixture.go"},
+			[]string{"internal/core"}, []string{"internal/api", "internal/core"}},
 		{"nothing Go reads", []string{"web/src/app.tsx", "README.md", "Makefile"}, nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -61,8 +64,14 @@ func TestAffectedPackages(t *testing.T) {
 			}
 		})
 	}
-	if _, all := g.changedPackages([]string{"go.sum"}); !all {
-		t.Error("go.sum: want all packages")
+	for _, f := range []string{
+		"go.sum",
+		"third_party/huma/huma.go", // go.mod replaces Huma with it
+		"internal/gone/gone.go",    // a package deleted: its importers break
+	} {
+		if _, all := g.changedPackages([]string{f}); !all {
+			t.Errorf("%s: want all packages", f)
+		}
 	}
 }
 
@@ -120,5 +129,15 @@ func TestGeneratorsAreKnown(t *testing.T) {
 		if !slices.Contains(known, d) {
 			t.Errorf("%s: make check doesn't run this generator: add it to generate in scripts/check/main.go and to known here", d)
 		}
+	}
+}
+
+func TestRewrittenSet(t *testing.T) {
+	before := map[string]string{"graph.go": "staged", "main.go": "a"}
+	after := map[string]string{"main.go": "b", "lock.go": "c"}
+	// graph.go went back to its staged content: no longer dirty, rewritten.
+	got := slices.Sorted(maps.Keys(rewrittenSet(before, after)))
+	if want := []string{"graph.go", "lock.go", "main.go"}; !slices.Equal(got, want) {
+		t.Errorf("rewritten %v, want %v", got, want)
 	}
 }

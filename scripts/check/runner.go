@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -99,11 +98,11 @@ func stale(out string, ins ...string) bool {
 // dirty returns the files that differ from the index or are untracked,
 // with a hash of their content, so a step can tell which it rewrote.
 func (c *checker) dirty() map[string]string {
-	out, err := git(".", "ls-files", "--modified", "--others", "--exclude-standard")
+	out, err := git(".", "ls-files", "-z", "--modified", "--others", "--exclude-standard")
 	if err != nil {
 		return nil
 	}
-	files := slices.DeleteFunc(lines(out), func(f string) bool { return !exists(f) })
+	files := slices.DeleteFunc(nulFields(out), func(f string) bool { return !exists(f) })
 	if len(files) == 0 {
 		return nil
 	}
@@ -123,7 +122,8 @@ func (c *checker) dirty() map[string]string {
 }
 
 // rewrittenSet returns the files whose content differs between two dirty
-// snapshots.
+// snapshots: changed or newly dirty, and dirty ones a step made match the
+// index again.
 func rewrittenSet(before, after map[string]string) map[string]bool {
 	set := map[string]bool{}
 	for f, h := range after {
@@ -131,12 +131,16 @@ func rewrittenSet(before, after map[string]string) map[string]bool {
 			set[f] = true
 		}
 	}
+	for f := range before {
+		if _, ok := after[f]; !ok && exists(f) {
+			set[f] = true
+		}
+	}
 	return set
 }
 
-// rewritten lists the files a step rewrote, for its ok line.
-func rewritten(before, after map[string]string) string {
-	files := slices.Sorted(maps.Keys(rewrittenSet(before, after)))
+// describeRewritten lists the files a step rewrote, for its ok line.
+func describeRewritten(files []string) string {
 	switch {
 	case len(files) == 0:
 		return ""

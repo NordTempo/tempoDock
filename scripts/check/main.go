@@ -31,6 +31,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -127,7 +128,16 @@ func run(o options) int {
 		c.static(p)
 	} else {
 		c.format(p)
-		c.generate(p, g)
+		if regenerated := c.generate(p, g); len(regenerated) > 0 && !o.full {
+			// What generate rewrote (sqlc's code for a query edit, say) is
+			// part of the change: lint and test it and what imports it.
+			ch.files = slices.Compact(slices.Sorted(slices.Values(append(ch.files, regenerated...))))
+			if ch.goCode, ch.web, ch.site, err = classify(root, ch.files); err != nil {
+				fmt.Println("FAIL:", err)
+				return 1
+			}
+			p = changePlan(ch, g)
+		}
 		c.static(p)
 		c.test(p)
 	}
@@ -242,12 +252,13 @@ func (c *checker) format(p plan) {
 				return "", err
 			}
 		}
-		return rewritten(before, c.dirty()), nil
+		return describeRewritten(slices.Sorted(maps.Keys(rewrittenSet(before, c.dirty())))), nil
 	})
 }
 
-// generate regenerates what the change makes stale.
-func (c *checker) generate(p plan, g *graph) {
+// generate regenerates what the change makes stale and returns the files
+// it rewrote.
+func (c *checker) generate(p plan, g *graph) []string {
 	sqlc := p.touched("internal/store/queries/", "internal/store/migrations/", "internal/store/sqlc.yaml")
 	openapi := p.full
 	if !openapi {
@@ -262,8 +273,9 @@ func (c *checker) generate(p plan, g *graph) {
 	recorder := p.touched("web/src/recorder/", "web/vite.recorder.config.ts", "web/pnpm-lock.yaml")
 	featuremap := p.web
 	if !sqlc && !openapi && !schema && !recorder && !featuremap {
-		return
+		return nil
 	}
+	var files []string
 	c.step("generate", func(l *bytes.Buffer) (string, error) {
 		before := c.dirty()
 		if sqlc {
@@ -294,11 +306,13 @@ func (c *checker) generate(p plan, g *graph) {
 				return "", err
 			}
 		}
-		if files := rewritten(before, c.dirty()); files != "" {
-			return files, nil
+		files = slices.Sorted(maps.Keys(rewrittenSet(before, c.dirty())))
+		if len(files) > 0 {
+			return describeRewritten(files), nil
 		}
 		return "up to date", nil
 	})
+	return files
 }
 
 // static runs the linters and the scripts/ci checks.

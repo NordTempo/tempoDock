@@ -36,8 +36,9 @@ type pkg struct {
 // its Go files: embedded files and the paths its tests open relative to
 // their directory ("../../web/src/routes").
 type graph struct {
-	pkgs  map[string]*pkg
-	reads map[string][]string // package dir -> repo-relative paths it reads
+	pkgs     map[string]*pkg
+	reads    map[string][]string // package dir -> repo-relative paths it reads
+	replaced []string            // local directories go.mod replaces a module with
 }
 
 // loadGraph runs go list in dir (a module root under root) and returns its
@@ -52,6 +53,9 @@ func loadGraph(root, dir string) (*graph, error) {
 		return nil, fmt.Errorf("go list in %s: %w: %s", dir, err, stderr.String())
 	}
 	g := &graph{pkgs: map[string]*pkg{}, reads: map[string][]string{}}
+	if g.replaced, err = localReplacements(root, dir); err != nil {
+		return nil, err
+	}
 	dec := json.NewDecoder(bytes.NewReader(out))
 	for {
 		var p pkg
@@ -73,6 +77,34 @@ func loadGraph(root, dir string) (*graph, error) {
 		g.reads[p.Dir] = reads
 	}
 	return g, nil
+}
+
+// localReplacements returns the directories, relative to root, that the
+// go.mod in dir replaces modules with.
+func localReplacements(root, dir string) ([]string, error) {
+	cmd := exec.Command("go", "mod", "edit", "-json")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("go mod edit -json in %s: %w", dir, err)
+	}
+	var mod struct {
+		Replace []struct{ New struct{ Path string } }
+	}
+	if err := json.Unmarshal(out, &mod); err != nil {
+		return nil, err
+	}
+	var dirs []string
+	for _, r := range mod.Replace {
+		if p := r.New.Path; strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../") {
+			rel, err := filepath.Rel(root, filepath.Join(dir, p))
+			if err != nil {
+				return nil, err
+			}
+			dirs = append(dirs, filepath.ToSlash(rel))
+		}
+	}
+	return dirs, nil
 }
 
 // Relative paths a test opens: "../../web/src/routes" as a string, or
@@ -123,7 +155,9 @@ func pkgReads(root string, p *pkg) ([]string, error) {
 // files touches: a Go file's own package, a package that embeds a file
 // or whose tests read it (or a directory above it), and a package whose
 // testdata holds it. all is true when the change can affect every
-// package (go.mod, go.sum).
+// package: go.mod or go.sum, a module go.mod replaces with a local
+// directory (third_party/huma), or a package that is gone, whose
+// importers no longer build.
 func (g *graph) changedPackages(files []string) (dirs []string, all bool) {
 	set := map[string]bool{}
 	for _, f := range files {
@@ -131,11 +165,19 @@ func (g *graph) changedPackages(files []string) (dirs []string, all bool) {
 		case "go.mod", "go.sum":
 			return nil, true
 		}
-		if strings.HasSuffix(f, ".go") {
-			if _, ok := g.pkgs[path.Dir(f)]; ok {
-				set[path.Dir(f)] = true
+		for _, r := range g.replaced {
+			if strings.HasPrefix(f, r+"/") {
+				return nil, true
 			}
-			continue
+		}
+		testdata := strings.Index(f, "/testdata/")
+		if strings.HasSuffix(f, ".go") && testdata < 0 {
+			dir := path.Dir(f)
+			if _, ok := g.pkgs[dir]; ok {
+				set[dir] = true
+			} else if !exists(f) && !inNestedModule(dir) {
+				return nil, true
+			}
 		}
 		for dir, reads := range g.reads {
 			for _, r := range reads {
@@ -144,13 +186,24 @@ func (g *graph) changedPackages(files []string) (dirs []string, all bool) {
 				}
 			}
 		}
-		if i := strings.Index(f, "/testdata/"); i >= 0 {
-			if _, ok := g.pkgs[f[:i]]; ok {
-				set[f[:i]] = true
+		if testdata >= 0 {
+			if _, ok := g.pkgs[f[:testdata]]; ok {
+				set[f[:testdata]] = true
 			}
 		}
 	}
 	return sortedKeys(set), false
+}
+
+// inNestedModule reports whether dir lies in a module of its own
+// (cmd/dock-caddy), which the root's graph doesn't hold.
+func inNestedModule(dir string) bool {
+	for ; dir != "." && dir != "/"; dir = path.Dir(dir) {
+		if exists(path.Join(dir, "go.mod")) {
+			return true
+		}
+	}
+	return false
 }
 
 // affected returns the packages to test for a change to dirs: those
