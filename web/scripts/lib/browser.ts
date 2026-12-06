@@ -394,10 +394,20 @@ export class Page {
     const loaded = this.cdp.once("Page.loadEventFired");
     // The last page's requests end with it, some without saying so.
     this.#inFlight.clear();
-    const nav = await this.cdp.send<{ loaderId?: string; errorText?: string }>(
-      "Page.navigate",
-      { url },
-    );
+    const navigating = this.cdp.send<{
+      loaderId?: string;
+      errorText?: string;
+    }>("Page.navigate", { url });
+    // Given up on below, it may still reject later; nobody awaits it then.
+    navigating.catch(() => {});
+    const nav = await Promise.race([
+      navigating,
+      sleep(Math.max(0, until - Date.now())).then(() => undefined),
+    ]);
+    if (!nav) {
+      this.events.push({ kind: "pending", what: "load" });
+      return;
+    }
     if (nav.errorText) throw new Error(`${url}: ${nav.errorText}`);
     // Only a new document fires load; a #section on the same page doesn't.
     if (nav.loaderId) {
