@@ -37,7 +37,6 @@ const touches = ({ ref }: { ref: EnvRef }) => [
   ["audit"],
 ];
 
-/** Puts the environment a lock call answers with into the overview at once. */
 function patchEnvironment(queryClient: QueryClient, environment: Environment) {
   queryClient.setQueryData<ProjectOverview>(
     keys.overview(environment.project),
@@ -52,7 +51,6 @@ function patchEnvironment(queryClient: QueryClient, environment: Environment) {
   return environment;
 }
 
-/** Locks an environment, or closes one opened for a while. */
 function useLock() {
   const queryClient = useQueryClient();
   return useAction(
@@ -78,7 +76,6 @@ function useLock() {
   );
 }
 
-/** Unlocks an environment (0 minutes) or opens it for that long. */
 function useUnlock() {
   const queryClient = useQueryClient();
   return useAction(
@@ -96,7 +93,6 @@ function useUnlock() {
   );
 }
 
-/** What Pause for offers, as minutes and as `--for`. */
 const openFor = [
   [15, "15 min", "15m"],
   [60, "1 hour", "1h"],
@@ -225,8 +221,6 @@ export function LockPill({
                   <span className="flex flex-wrap items-center gap-1.5">
                     <span className="mr-0.5 text-mut">Pause for</span>
                     {openFor.map(([minutes, label, flag]) => (
-                      // The CLI as a tooltip, as in a menu: three Act
-                      // hints would crowd the row.
                       <Button
                         key={minutes}
                         small
@@ -330,11 +324,6 @@ export function LockPill({
   );
 }
 
-/**
- * A ref callback for the lock form, opened by clicking Lock: the reason
- * is the first thing to type, and the whole form (with what locking
- * does) is on screen.
- */
 const showLockForm = (form: HTMLFormElement | null) => {
   form?.querySelector("input")?.focus({ preventScroll: true });
   form?.scrollIntoView({ block: "nearest" });
@@ -354,8 +343,6 @@ export function LockForm({
 }) {
   const lock = useLock();
   const [reason, setReason] = useState("");
-  // For agents by default, as the CLI: the full freeze is a choice (ADR
-  // 0044, amended 2026-11-26).
   const [people, setPeople] = useState(false);
   const cli = `dock environment lock ${ref.environment}${reason.trim() ? ` --reason ${shellQuote(reason.trim())}` : ""}${people ? " --people" : ""}`;
   return (

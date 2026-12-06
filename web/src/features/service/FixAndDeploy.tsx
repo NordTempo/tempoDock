@@ -75,7 +75,6 @@ export function FixAndDeploy({
       ? undefined
       : "Enter a path that starts with /.";
   const error = v.tried ? problem : undefined;
-  // An image release deploys its image again, a git build its commit.
   const image = release.source === "image" ? release.image_ref : "";
   const commit = image ? undefined : release.commit;
   const what = commit
@@ -83,7 +82,6 @@ export function FixAndDeploy({
     : image
       ? shortImage(imageLabel(release))
       : "";
-  // Other staged changes of this service go out with the deploy too.
   const others =
     changes.settings.filter(
       (c) => c.service === ref.service && c.field !== fix.edit,
@@ -95,7 +93,6 @@ export function FixAndDeploy({
   const pending =
     stage.isPending || deployImage.isPending || gitDeploy.isPending;
 
-  // Production-affecting like any deploy: asked first, in the one Confirm.
   const [asking, setAsking] = useState(false);
   const submit = () => {
     if (!v.check(!problem)) return;
@@ -114,7 +111,6 @@ export function FixAndDeploy({
       },
     );
   };
-  // Or only save it, to apply later with other changes (no deploy now).
   const saveOnly = () => {
     if (!v.check(!problem)) return;
     const patch = port ? { port: Number(typed) } : { health_check_path: typed };

@@ -8,12 +8,10 @@ import type { DataPage, DataReferences, DataRow } from "./types";
 import { dataLimits } from "./types";
 
 // The daemon's data endpoints (ADR 0016 section 8) as a DataSource bound
-// to one service.
 
 const P =
   "/api/v1/projects/{project}/environments/{environment}/services/{service}/data";
 
-/** The server encodes each row as DataCell[]; the schema only says unknown. */
 const page = (p: components["schemas"]["DataPage"]): DataPage => ({
   ...p,
   rows: p.rows as DataRow[] | null,

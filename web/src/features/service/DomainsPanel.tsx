@@ -37,13 +37,8 @@ import { domainState } from "../../ui/status";
 import { daysLeft } from "../certificates/data";
 import { AccessLine } from "./AccessLine";
 
-// Loads when it opens.
 const AddDomainDialog = lazy(() => import("./AddDomainDialog"));
 
-/**
- * What a notice says about a domain just added, in the words its row
- * uses: serving, routed through Cloudflare, or the record still to create.
- */
 function addedNotice(d: Domain, service: string) {
   const record = d.dns_records?.[0];
   if (d.status === "active")
@@ -92,10 +87,7 @@ export function DomainsPanel({
           hasGenerated={domains.some((d) => d.generated)}
           onAdded={(d) => {
             setAdded(d.hostname);
-            // Its first DNS check hasn't come back yet: say so once it has.
             if (d.status === "added" && !d.dns && !d.verification) {
-              // Until the overview lists it, it waits; removed after
-              // that, the watch ends.
               let listed = false;
               watchQuery(
                 client,
@@ -167,7 +159,6 @@ export function DomainsPanel({
   );
 }
 
-/** The section's Add domain (N), and Generate one while it has no generated domain. */
 function AddDomain({
   serviceRef: ref,
   hasGenerated,
@@ -209,7 +200,6 @@ function AddDomain({
   );
 }
 
-/** How Dock routes a domain added from Cloudflare, in words. */
 function routedWords(dns: NonNullable<Domain["dns"]>) {
   switch (dns.status) {
     case "pending":
@@ -225,10 +215,6 @@ function routedWords(dns: NonNullable<Domain["dns"]>) {
   }
 }
 
-/**
- * Checks a domain now instead of at the server's next retry. The domain
- * event it publishes updates the page.
- */
 const useCheckDomain = () =>
   useAction(
     ({ ref, hostname }: { ref: ServiceRef; hostname: string }) =>
@@ -241,12 +227,6 @@ const useCheckDomain = () =>
     () => [],
   );
 
-/**
- * Under a domain's row while it isn't serving yet: the DNS records to
- * create (the TXT record that proves control first, while the domain
- * isn't verified), what the name resolves to now, progress, and Check
- * again, which asks now instead of at the server's next retry.
- */
 function DnsSteps({
   serviceRef: ref,
   domain,
@@ -278,7 +258,6 @@ function DnsSteps({
       className="flex flex-col gap-3 py-1.5"
     >
       <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1.5">
-        {/* Steps, not counts: joined by arrows, only the current one coloured. */}
         <ol
           aria-label="Progress"
           className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs"
@@ -401,10 +380,6 @@ function DnsSteps({
   );
 }
 
-/**
- * When the server last looked the hostname up and what it found, as
- * `dock domain list --wide` shows it.
- */
 function lastCheck(d: Domain) {
   if (!d.checked_at) return "";
   const ips = d.resolved_ips ?? [];
@@ -472,11 +447,6 @@ function OwnCertificate({
   );
 }
 
-/**
- * A domain's row: hostname, state, where it goes, and its menu (Remove).
- * `fresh` marks one just added here; `waiting` opens what it
- * still needs (DnsSteps) under it.
- */
 function DomainRow({
   serviceRef: ref,
   domain: d,
@@ -498,8 +468,6 @@ function DomainRow({
         className={`${fresh ? "[&>td]:bg-sel" : ""} ${waiting ? "[&>td]:border-b-transparent" : ""}`}
       >
         <td className="font-mono">
-          {/* A link only once it works: a visit before its DNS is
-              ready leaves "no such name" in the browser's cache. */}
           {d.status === "active" && !isWildcard(d.hostname) ? (
             <a
               href={d.url}

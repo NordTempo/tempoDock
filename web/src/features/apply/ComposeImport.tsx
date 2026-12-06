@@ -34,16 +34,12 @@ export default function ComposeImport({
   const navigate = useNavigate();
   const [compose, setCompose] = useState("");
   const [fileName, setFileName] = useState("docker-compose.yml");
-  // .env and the env_file files, by the path the Compose file names them.
   const [envFiles, setEnvFiles] = useState<EnvFiles>({});
-  // Secrets' values as typed, by secretId; never shown back.
   const [values, setValues] = useState<Record<string, string>>({});
   const preview = useImportCompose();
   const create = useImportCompose();
   const busy = preview.isPending || create.isPending;
 
-  // A preview is shown only for what is in the form now; an edit to the
-  // name or the files makes it stale (values aren't part of it).
   const last = preview.variables;
   const shown =
     last?.project === project &&

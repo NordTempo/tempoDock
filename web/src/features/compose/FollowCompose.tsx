@@ -11,7 +11,6 @@ import { useGitHubRepos } from "../git/api";
 import { type ComposeSource, useFollowCompose } from "./data";
 import { SyncOutcome } from "./SyncOutcome";
 
-/** The most warnings the dialog lists. */
 const maxWarnings = 50;
 
 /**

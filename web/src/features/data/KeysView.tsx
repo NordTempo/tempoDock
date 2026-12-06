@@ -24,16 +24,9 @@ import type {
 } from "./types";
 
 // The Keys tab of a key-value database (Redis, ADR 0072, mock B): one
-// dense grid of keys found with SCAN, filtered by match, type and
-// database, and the open key's value in a drawer on the right. Enter
-// opens the key full width; clicking a segment of a key's name filters by
-// that prefix. Nothing refreshes by itself. In edit mode the drawer
-// stages key changes (KeyEdit.tsx), reviewed beside it as one changeset;
-// they stay staged across keys of one database.
 
 const keyTypes: KeyType[] = ["string", "hash", "list", "set", "zset", "stream"];
 
-/** A TTL in milliseconds as "28s", "4m", "23h", "3d"; -1 is none. */
 function ttlText(ms: number) {
   if (ms < 0) return "none";
   const s = Math.round(ms / 1000);
@@ -43,14 +36,8 @@ function ttlText(ms: number) {
   return `${Math.round(s / 86400)}d`;
 }
 
-/** c with the regular expression meaning of its characters quoted. */
 const quote = (c: string) => c.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
 
-/**
- * Whether key matches a Redis glob (* ? [a-z] [^a] \x), with the server's
- * rules (data.KeyMatch), so the drawer knows a sensitive key needs a
- * reveal before asking for it.
- */
 function keyMatch(pattern: string, key: string): boolean {
   let re = "";
   for (let i = 0; i < pattern.length; i++) {
@@ -76,7 +63,6 @@ function keyMatch(pattern: string, key: string): boolean {
   return new RegExp(`^${re}$`).test(key);
 }
 
-/** The prefix filter for a click on segment i of a key's name. */
 const prefixMatch = (segments: string[], i: number) =>
   i === segments.length - 1
     ? segments.join(":")
@@ -117,11 +103,8 @@ export default function KeysView({
   const source = useDataSource();
   const canEdit = editing && !!actions;
   const matchRef = useRef<HTMLInputElement>(null);
-  // The field is a draft of view.match: a new match from elsewhere (a
-  // prefix picked below) replaces it.
   if (useChanged(view.match)) setMatch(view.match ?? "");
 
-  /** Stage a change; a key's new TTL replaces one staged before. */
   const stage = (c: DataKeyChange) =>
     setStaged((all) => [
       ...all.filter(
@@ -195,7 +178,6 @@ export default function KeysView({
         <select
           className="g-field w-[150px]"
           aria-label="Database"
-          // A changeset is in one database.
           disabled={staged.length > 0}
           title={
             staged.length > 0
@@ -256,7 +238,6 @@ export default function KeysView({
                 <tbody>
                   {keys.map((k, i) => (
                     <tr
-                      // Masked keys share a pattern; their order tells them apart.
                       key={k.masked ? `${k.key}\u0000${i}` : k.key}
                       aria-selected={k.key === selected}
                       className={
@@ -366,7 +347,6 @@ export default function KeysView({
   );
 }
 
-/** A key's name with each ':' segment a prefix filter. */
 function Segments({
   name,
   onPrefix,
@@ -378,13 +358,10 @@ function Segments({
   return (
     <>
       {segments.map((s, i) => (
-        // A segment's text can repeat in a name; its place is its identity.
         <span key={`${i}:${s}`}>
           {i > 0 && <span className="text-(--g-dim)">:</span>}
           <button
             type="button"
-            // min-w-0: inline in the name, so "1" in user:1:name isn't
-            // centered in the 24px every other button gets.
             className="min-w-0 hover:text-(--g-link)"
             title={`Show keys matching ${prefixMatch(segments, i)}`}
             onClick={(e) => {
@@ -400,7 +377,6 @@ function Segments({
   );
 }
 
-/** The open key: its facts and its value a page at a time. */
 function KeyPane({
   db,
   name,
@@ -419,7 +395,6 @@ function KeyPane({
   hex: boolean;
   sensitive: boolean;
   access: DataPermission;
-  /** Edit mode's staged changes (undefined: not editing). */
   staged?: readonly DataKeyChange[];
   onStage: (change: DataKeyChange) => void;
   onUnstage: (index: number) => void;
@@ -438,7 +413,6 @@ function KeyPane({
   const first = value.data?.pages[0];
   const rows = value.data?.pages.flatMap((p) => p.rows ?? []) ?? [];
   const cols = first?.columns ?? [];
-  // A key named in hex can't be written: changes name keys as text.
   const editable = !!staged && !hex && !!first;
   const [editingRow, setEditingRow] = useState<number>();
   const flags = [db && `--db ${db}`, hex && "--hex", reveal && "--reveal"]
@@ -516,7 +490,6 @@ function KeyPane({
             </p>
           )}
           {cols.length > 0 && (
-            // The drawer scrolls as a whole: the table never shrinks.
             <div className="shrink-0">
               <Scroll>
                 <table className="g-table">
@@ -543,7 +516,6 @@ function KeyPane({
                       const change = staged?.[at];
                       const removed = change && change.value === undefined;
                       return (
-                        // Value rows have no identity but their place.
                         <tr
                           key={`${i}`}
                           className={
@@ -653,7 +625,6 @@ function KeyPane({
   );
 }
 
-/** An admin's list of sensitive key patterns, one per line. */
 function SensitiveKeys({
   patterns,
   onDone,

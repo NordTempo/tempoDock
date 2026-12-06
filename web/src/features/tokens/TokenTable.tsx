@@ -57,7 +57,6 @@ export function TokenTable({
   );
 }
 
-/** "Feb 3, 2027": a token's expiry, far enough out to need the year. */
 const longDay = (iso: string) =>
   new Date(iso).toLocaleDateString("en", {
     month: "short",
@@ -65,10 +64,6 @@ const longDay = (iso: string) =>
     year: "numeric",
   });
 
-/**
- * One token. `made` counts the live tokens it created, which revoking it
- * leaves working; the confirmation says so.
- */
 function TokenRow({
   token,
   mine,
@@ -190,7 +185,6 @@ function TokenRow({
               )}
             </Menu>
           )}
-          {/* The modal inherits the cell's alignment and nowrap. */}
           <div className="contents text-left whitespace-normal">
             {confirming && (
               <Confirm

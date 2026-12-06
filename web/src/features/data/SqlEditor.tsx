@@ -25,10 +25,6 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import type { DataEngine } from "./engines";
 import type { DataTable } from "./types";
 
-// The SQL editor: CodeMirror 6 with the database's dialect, completion
-// from the schema, and Mod-Enter to run. Lives in the lazy SQL chunk only.
-
-// Style G (G3): the panel's mono stack and colours.
 const mono = "ui-monospace, 'SF Mono', Menlo, monospace";
 
 const theme = EditorView.theme(
@@ -71,7 +67,6 @@ const theme = EditorView.theme(
   { dark: true },
 );
 
-// Quiet highlighting: keywords blue, strings amber, comments faint.
 const highlight = HighlightStyle.define([
   { tag: tags.keyword, color: "#9cb8ff" },
   { tag: tags.string, color: "#e5c07b" },
@@ -81,7 +76,6 @@ const highlight = HighlightStyle.define([
   { tag: tags.typeName, color: "#d4d4d4" },
 ]);
 
-/** Completion namespace: schema → table → columns; public is the default. */
 function namespace(tables: readonly DataTable[]): SQLNamespace {
   const out: Record<string, Record<string, string[]>> = {};
   for (const t of tables) {
@@ -93,10 +87,6 @@ function namespace(tables: readonly DataTable[]): SQLNamespace {
   return out;
 }
 
-// MySQL's "schemas" are its databases: unqualified names complete from
-// the first one's tables (usually the only one).
-// Redis commands and MongoDB's shell lines get no SQL language: plain
-// text.
 const language = (tables: readonly DataTable[], dialect: DataEngine) =>
   dialect === "redis" || dialect === "mongodb"
     ? []
@@ -170,7 +160,6 @@ export function SqlEditor({
     return () => editor.destroy();
   }, []);
 
-  // A query loaded from history or saved queries replaces the text.
   useEffect(() => {
     const editor = view.current;
     if (!editor || editor.state.doc.toString() === value) return;

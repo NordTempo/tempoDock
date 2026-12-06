@@ -77,7 +77,6 @@ export function GeneralPage() {
                         aria-invalid={!!nameError}
                         className={`field min-w-0 flex-[1_1_220px] py-[5px] ${nameError ? "border-fail" : ""}`}
                       />
-                      {/* Always there, so the field reads as one that saves. */}
                       <Act
                         small
                         primary
@@ -268,7 +267,6 @@ function SlugField({ slug, name }: { slug: string; name: string }) {
   );
 }
 
-/** Hours an access request may wait, as the API allows. */
 const TTL_MIN = 1;
 const TTL_MAX = 720;
 
@@ -393,13 +391,8 @@ function LockSettings() {
   );
 }
 
-/**
- * Whether members must sign in with a second factor (`dock org two-factor`):
- * a switch for admins, the setting for everyone else.
- */
 function RequireTwoFactor({ on, admin }: { on: boolean; admin: boolean }) {
   const set = useSetOrgTwoFactor();
-  // Turning it on can lock members out of acting, so that asks first.
   const [asking, setAsking] = useState(false);
   if (!admin) {
     return on ? "Two-factor sign-in required" : "Password alone is enough";
@@ -447,7 +440,6 @@ function RequireTwoFactor({ on, admin }: { on: boolean; admin: boolean }) {
   );
 }
 
-/** Drops everything cached for the org just left, and goes home. */
 function useGone() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -458,7 +450,6 @@ function useGone() {
   };
 }
 
-/** A row of the danger block: what it does, and its button. */
 function DangerRow({
   title,
   note,
@@ -479,10 +470,6 @@ function DangerRow({
   );
 }
 
-/**
- * Leaving the organization. An org keeps at least one admin, so its only
- * admin can't leave; the button says so instead of failing.
- */
 function Leave({ name, admin }: { name: string; admin: boolean }) {
   const leave = useLeaveOrg();
   const gone = useGone();
@@ -523,10 +510,6 @@ function Leave({ name, admin }: { name: string; admin: boolean }) {
   );
 }
 
-/**
- * Deleting the organization: only once it has no projects, archived ones
- * included (the API refuses otherwise), and after typing its slug.
- */
 function Delete({ name, slug }: { name: string; slug: string }) {
   const remove = useDeleteOrg();
   const gone = useGone();

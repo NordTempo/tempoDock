@@ -94,7 +94,6 @@ export function TopicBody({
   );
 }
 
-/** A thing to do: its words, its command to copy, and its screen when there is one here. */
 function DoRow({
   row,
   here,
@@ -130,10 +129,6 @@ function DoRow({
   );
 }
 
-/**
- * A link to a row's screen, when the page has what it needs (a service
- * for a tab) and isn't that screen already.
- */
 function PlaceLink({
   at,
   here,
@@ -154,7 +149,6 @@ function PlaceLink({
     const place: { to: string; label: string; hash?: string } =
       servicePlaces[at.s];
     const params = { org, project, environment, service };
-    // A section's link stays on its own page: it scrolls there.
     if (!place.hash && matchRoute({ to: servicePlaces[at.s].to, params }))
       return null;
     return (
@@ -217,10 +211,6 @@ function PlaceLink({
   );
 }
 
-/**
- * A command that wraps only between its words, so a flag (--memory)
- * stays whole; a word wider than the line still breaks inside.
- */
 function CliWords({ cli }: { cli: string }) {
   let at = 0;
   const words = cli.split(" ").map((word) => {

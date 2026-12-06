@@ -3,17 +3,10 @@ import type { TopicId } from "./topics";
 
 type RouteId = FileRouteTypes["id"];
 
-/** Every route id and each of its parents' paths: "/_app/$org/images/$id" gives "/_app/$org/images" too. */
 type Prefixes<S extends string> = S extends `${infer Head}/${infer Rest}`
   ? Head | `${Head}/${Prefixes<Rest>}`
   : S;
 
-/**
- * The topic ? opens on each page, by route id or a parent of one. The
- * longest entry that is a prefix of the page's route wins, so a page
- * needs an entry only when it differs from its parent; anything unmapped
- * gets Getting around. A renamed route fails the typecheck here.
- */
 const helpAt = {
   "/_app/$org": "start",
   "/_app/$org/$project/compare": "deploying",

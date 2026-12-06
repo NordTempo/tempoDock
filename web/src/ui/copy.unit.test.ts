@@ -32,7 +32,7 @@ test("counts use plural, not a hand-rolled ending", () => {
 // Comment lines wider than 100 columns left in the UI (2026-12-04: lines
 // extended in place). The test fails above it, and below it so that a
 // rewrapped line lowers it and no new one slips into the gap.
-const longCommentBudget = 14;
+const longCommentBudget = 8;
 
 test("comments fit the line", () => {
   const found: string[] = [];

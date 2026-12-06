@@ -40,7 +40,6 @@ export function EnvSwitch({
   const link = (
     { env, view }: { env: Environment; view: ServiceView },
     className: string,
-    /** Set inside the previews menu: closes it, and makes the link an item. */
     close?: () => void,
   ) => {
     const here = env.name === environment;
@@ -65,7 +64,6 @@ export function EnvSwitch({
       >
         {env.name}
         <LockMark lock={env.lock} />
-        {/* The header's own chip says the state of the one in view. */}
         {!here && (tone === "fail" || tone === "warn") && (
           <ToneDot tone={tone} />
         )}
@@ -114,10 +112,6 @@ export function EnvSwitch({
   );
 }
 
-/**
- * The service tab in view: the one whose address the page's starts
- * with, Overview when none does (Overview's is every tab's prefix).
- */
 function useServiceTab() {
   const matchRoute = useMatchRoute();
   return (

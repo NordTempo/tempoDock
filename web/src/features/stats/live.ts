@@ -10,11 +10,6 @@ import type {
   ServiceUsage,
 } from "../../data/types";
 
-// Live statistics: while a server or service page is open and the browser
-// tab is visible, its `stats/live` stream patches the latest sample into
-// the query cache (every few seconds). The daemon samples only while
-// someone watches, so hiding the tab stops the sampling too.
-
 const onVisibility = (notify: () => void) => {
   document.addEventListener("visibilitychange", notify);
   return () => document.removeEventListener("visibilitychange", notify);

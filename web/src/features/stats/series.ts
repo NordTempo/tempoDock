@@ -32,7 +32,6 @@ export const validateRange = (
   return range ? { range } : {};
 };
 
-/** Most points a chart draws per series. */
 const MAX_POINTS = 300;
 
 /**
@@ -65,7 +64,6 @@ export function downsample(
   for (const bucket of buckets) {
     const first = bucket[0];
     if (!first) {
-      // Gaps before the first point aren't breaks, just no data yet.
       if (seen && out.at(-1) !== null) out.push(null);
       continue;
     }

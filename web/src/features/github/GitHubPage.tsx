@@ -23,17 +23,9 @@ import {
   useSetClientSecret,
 } from "./data";
 
-// The console's GitHub page (mock G1, P-B for several Apps): every GitHub
-// App stacked, each as a list of properties with its installations below
 // and the org each deploys for (ADR 0031, 0105). The platform's Apps come
-// first, then each org's own, which its admins manage. Creating and
-// installing continue on github.com, and Dock checks with GitHub who
 // installed a platform App (ADR 0066).
 
-/**
- * How many Apps the page shows: the platform's (at most ten) come first,
- * and orgs' own past this are left to `dock github status`.
- */
 const shownApps = 30;
 
 export function GitHubPage() {
@@ -107,7 +99,6 @@ export function GitHubPage() {
   );
 }
 
-/** An App, its webhook and permissions; Remove asks first. */
 function AppPanel({
   app: a,
   callbackURL,
@@ -207,10 +198,6 @@ function AppPanel({
   );
 }
 
-/**
- * For an App made before Dock kept its OAuth client: the callback URL to
- * add on GitHub and the client secret generated there.
- */
 function ClientSecretForm({
   slug,
   callbackURL,
@@ -262,10 +249,6 @@ function ClientSecretForm({
   );
 }
 
-/**
- * An App's installations: a platform App's each assigned to an org from a
- * select, an org's own App's with the org they count for.
- */
 function Installations({
   app: a,
   orgs,
@@ -327,11 +310,6 @@ function Installations({
   );
 }
 
-/**
- * An installation and its org. owner is set for an org's own App, whose
- * installations aren't assigned: they count for its org on owner's
- * account only.
- */
 function InstallationRow({
   installation: i,
   owner,
@@ -394,7 +372,6 @@ function InstallationRow({
   );
 }
 
-/** Opens a platform App's install page on GitHub for the chosen org. */
 function InstallForm({ app, orgs }: { app: string; orgs: string[] }) {
   const install = useInstall();
   const [org, setOrg] = useState(orgs[0] ?? "");
@@ -430,10 +407,6 @@ function InstallForm({ app, orgs }: { app: string; orgs: string[] }) {
   );
 }
 
-/**
- * Creates a platform App: Dock's page posts its manifest to GitHub.
- * onCancel closes it, when there are Apps already.
- */
 function CreateForm({
   disabled,
   onCancel,

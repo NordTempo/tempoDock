@@ -16,7 +16,6 @@ type Node = {
   childNodes?: Node[];
 };
 
-/** The parts of rrweb's incremental events that carry addresses. */
 type Incremental = {
   source?: number;
   adds?: { parentId?: number; node?: Node; rule?: string }[];
@@ -28,7 +27,6 @@ type Incremental = {
   styles?: { rules?: { rule?: string }[] }[];
 };
 
-/** rrweb's event types and incremental sources, as its events number them. */
 const fullSnapshot = 2;
 const incremental = 3;
 const mutation = 0;
@@ -44,20 +42,15 @@ const adoptedStyleSheet = 15;
 export function assetRewriter(endpoint: string, hosts: string[]) {
   const on = new Set(hosts.map((h) => h.toLowerCase()));
   const sep = endpoint.includes("?") ? "&" : "?";
-  // A fragment (an SVG sprite's #id) stays on the proxied address, for
-  // the browser; the daemon fetches the file without it.
   const url = (raw: string) => {
     if (!/^https?:\/\//i.test(raw)) return raw;
     try {
       const u = new URL(raw);
-      // A wildcard domain (*.example.com) covers one label under it.
       const dot = u.host.indexOf(".");
       if (!on.has(u.host) && (dot < 0 || !on.has(`*${u.host.slice(dot)}`)))
         return raw;
       const hash = u.hash;
       u.hash = "";
-      // encodeURIComponent leaves ' ( ) as they are, and each would end
-      // a url() in CSS.
       const q = encodeURIComponent(u.href).replace(
         /['()]/g,
         (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
@@ -67,10 +60,6 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
       return raw;
     }
   };
-  // A srcset, scanned once as the HTML spec parses it: skip spaces and
-  // commas, take the run of non-space as the address (a data URL keeps
-  // its own commas); trailing commas end the candidate there, else its
-  // descriptor runs to the next comma. Everything else stays as recorded.
   const space = (c: string) =>
     c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f";
   const srcset = (text: string) => {
@@ -96,9 +85,6 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
     }
     return out;
   };
-  // Where the CSS string opening at `at` ends: past its closing quote,
-  // or at a newline or the end for an unclosed one. A backslash escapes
-  // the next character.
   const stringEnd = (text: string, at: number) => {
     const quote = text.charAt(at);
     let j = at + 1;
@@ -112,10 +98,6 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
     return text.length;
   };
   const ident = (c: string) => /[\w-]/.test(c);
-  // Each url() in CSS text, any case, scanned once and skipping strings
-  // and comments: a quoted address runs to its closing quote
-  // (parentheses allowed), an unquoted one to the first ")". Only the
-  // address is replaced; one with a CSS escape stays as recorded.
   const css = (text: string) => {
     let out = "";
     let from = 0;
@@ -147,8 +129,6 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
         i = stringEnd(text, start);
         start++;
         end = i - 1;
-        // An unclosed string isn't an address, nor is one the ")" doesn't
-        // follow.
         if (end < start || text.charAt(end) !== quote) continue;
         let k = i;
         while (k < text.length && space(text.charAt(k))) k++;
@@ -166,11 +146,8 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
     }
     return out + text.slice(from);
   };
-  // An attribute's value, by its name; tag is the element's, when known.
   const attr = (name: string, value: unknown, tag?: string): unknown => {
     if (typeof value !== "string") {
-      // A style change names properties: each value, or [value,
-      // priority] for !important, may hold url().
       if (name === "style" && value && typeof value === "object") {
         for (const [k, v] of Object.entries(value)) {
           if (typeof v === "string")
@@ -200,12 +177,7 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
     if (!a) return;
     for (const [k, v] of Object.entries(a)) a[k] = attr(k, v, tag);
   };
-  // SVG <image> nodes by id: a later change names only the id, and only
-  // an image's href is something the page loads.
   const images = new Set<number>();
-  // <style> elements and their text nodes by id: the recorder marks
-  // neither, so a text node is CSS when its parent is a <style>, and a
-  // later change to its text is CSS too.
   const styleElements = new Set<number>();
   const styleTexts = new Set<number>();
   const walk = (node: Node | undefined, inStyle: boolean) => {
@@ -217,7 +189,6 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
     }
     if (node.type === 2) attrs(node.attributes, tag);
     else if (node.type === 3) {
-      // A node keeps its id when it moves, in or out of a <style>.
       if (node.id !== undefined)
         inStyle ? styleTexts.add(node.id) : styleTexts.delete(node.id);
       if (inStyle && node.textContent) node.textContent = css(node.textContent);
@@ -255,7 +226,6 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
         case styleSheetRule:
           for (const add of d.adds ?? [])
             if (add.rule) add.rule = css(add.rule);
-          // CSSStyleSheet.replace() and replaceSync(): the whole sheet.
           if (d.replace) d.replace = css(d.replace);
           if (d.replaceSync) d.replaceSync = css(d.replaceSync);
           break;

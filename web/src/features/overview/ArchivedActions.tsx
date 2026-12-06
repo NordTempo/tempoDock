@@ -10,17 +10,9 @@ import { Act, Confirm } from "../../ui/kit";
 import { notify } from "../../ui/notice";
 
 // Rename and Delete permanently for an archived project (ADR 0078), on
-// its page and in Organization settings. Both need an admin of the whole
-// org; the server checks again.
 
 const RenameProject = lazy(() => import("./RenameProject"));
 
-/**
- * `dock project delete`: deletes the project and everything in it, its
- * name typed again in the dialog. It touches no cache itself: refetching
- * the project's queries now answers 404 (and retries), so the dialog
- * drops them once it left the project's page.
- */
 const useDeleteProject = (project: Project) =>
   useAction(
     () =>
@@ -98,8 +90,6 @@ export function ArchivedActions({
             })
           }
           onCancel={() => {
-            // A request still running keeps its pending state, so the
-            // dialog opened again can't send a second one.
             if (!remove.isPending) remove.reset();
             setDeleting(false);
           }}

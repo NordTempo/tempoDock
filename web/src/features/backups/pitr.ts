@@ -51,9 +51,6 @@ export function windowOf(p: PITR, now: number): Window | undefined {
   const first = ranges[0];
   const last = ranges.at(-1);
   if (!first || !last) {
-    // A base backup and no word on where its archive ends (the archiver
-    // can't be asked): the server decides how far it reaches, and the
-    // dialog lets a time up to now through.
     const from = Date.parse(p.from);
     const all = { from, through: Math.max(from, now) };
     return { ...all, ranges: [all] };
@@ -105,7 +102,6 @@ export function stretch(ms: number) {
   return h ? `${d}d ${h}h` : `${d}d`;
 }
 
-/** A base backup that a restore can start from: done and still kept. */
 const isBase = (r: BackupRun) =>
   r.kind === "pitr" &&
   r.operation === "backup" &&
@@ -170,10 +166,8 @@ export type DeployMark = {
 /** Marks per kind the strip draws at most: the newest are kept. */
 export const maxMarks = 120;
 
-/** Ticks closer than this (of the span) merge into one. */
 const mergeWithin = 0.004;
 
-/** A deploy label's width as a share of the strip, for spacing them. */
 const labelWidth = 0.06;
 
 const runLabel = (r: BackupRun) => (r.kind === "pitr" ? "base backup" : "dump");

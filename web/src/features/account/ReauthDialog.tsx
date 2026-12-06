@@ -35,13 +35,9 @@ export default function ReauthDialog({
   const withPasskey =
     passkeysAvailable() && factors.some((f) => f.kind === "passkey");
   const withApp = factors.some((f) => f.kind === "totp");
-  // A passkey user without an app on a page that can't use passkeys
-  // still sees the code field; the daemon says what is wrong.
   const withCode = withApp || (factors.length > 0 && !withPasskey);
   const passkeyOnly = withPasskey && !withCode;
 
-  // Not a useMutation: a wrong password answers 401, which the mutation
-  // cache would take for a lost session and sign out.
   async function confirm(verification: () => Promise<Verification>) {
     setPending(true);
     setError(null);
@@ -65,7 +61,6 @@ export default function ReauthDialog({
       ),
     }));
 
-  // Opens once it knows which to ask for, so the field gets focus.
   if (twoFactor.isPending) return null;
   if (sso && factors.length === 0)
     return <SSOAgain onCancel={() => onDone(false)} />;
@@ -141,11 +136,6 @@ export default function ReauthDialog({
   );
 }
 
-/**
- * A session that signed in through an identity provider, without a Dock
- * second factor, confirms by signing in through that provider again,
- * landing back on this page; the action is then tried again by hand.
- */
 function SSOAgain({ onCancel }: { onCancel: () => void }) {
   const me = useSession();
   const start = useStartSSO();

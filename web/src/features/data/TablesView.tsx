@@ -55,8 +55,6 @@ export function TablesView({
   /** Show another table, or this one filtered or sorted differently. */
   onQuery: (next: TableQuery) => void;
 }) {
-  // Revealed sensitive columns, for callers who may see them. Like edit
-  // mode it's per mount and never remembered.
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -68,20 +66,13 @@ export function TablesView({
   });
   const [edits, dispatch] = useReducer(editsReducer, noEdits);
   const [selected, setSelected] = useState<number | null>(null);
-  // The row whose details are open. Outside edit mode it follows the
-  // selection; in edit mode a click is for cells and Space (or Details)
-  // opens them, so the grid never narrows under a double-click.
   const [details, setDetails] = useState<number | null>(null);
-  // Stages an edit, insert, delete or restore. Open details close, so the
-  // pending changes show what was just staged.
   const stage = (action: EditAction) => {
     dispatch(action);
     setDetails(null);
   };
   const [adding, setAdding] = useState(false);
-  // The new-row form, open in edit mode.
   const [addingRow, setAddingRow] = useState(false);
-  // An exact count of the rows matching, asked for (`dock db rows --count`).
   const [counting, setCounting] = useState(false);
   const source = useDataSource();
   const exact = useQuery({
@@ -118,8 +109,6 @@ export function TablesView({
     .filter((c) => c.sensitive)
     .map((c) => c.name);
   const canReveal = info.access.sensitive === "visible";
-  // A reveal fetches all of the table's sensitive values; the columns not
-  // revealed yet stay masked on screen.
   const data = useMemo(() => {
     const all = (rows.data?.pages ?? []).flatMap((p) => p.rows ?? []);
     const cols = rows.data?.pages[0]?.columns ?? [];
@@ -152,8 +141,6 @@ export function TablesView({
       (fk) => fk.columns?.length === 1 && fk.columns[0] === column,
     );
   const canEdit = editing && table.editable && !!actions;
-  // Turning edit mode on closes the details: editing starts with the
-  // grid at full width.
   const [wasEditing, setWasEditing] = useState(canEdit);
   if (canEdit !== wasEditing) {
     setWasEditing(canEdit);
@@ -203,8 +190,6 @@ export function TablesView({
     });
 
   const loaded = data.length;
-  // An exact count asked for wins, then the schema's count of a
-  // never-analysed table, then the estimate.
   const total = {
     estimated: pages[0]?.estimated_rows ?? table.estimated_rows,
     exact: pages.at(-1)?.exact_rows ?? table.exact_rows,
@@ -229,7 +214,6 @@ export function TablesView({
       : filters.length
         ? `${loaded}${rows.hasNextPage ? "+" : ""} matching`
         : rowCount(total, noun);
-  // Worth counting: more rows than loaded, and no exact count yet.
   const canCount =
     typeof counted !== "number" &&
     rows.hasNextPage &&
@@ -256,7 +240,6 @@ export function TablesView({
             <Btn aria-pressed={adding} onClick={() => setAdding(!adding)}>
               Filter <Kbd>/</Kbd>
             </Btn>
-            {/* Edit mode's row actions, beside the keys that do the same. */}
             {canEdit && (
               <>
                 <Btn
@@ -372,8 +355,6 @@ export function TablesView({
           onCancel={() => setAddingRow(false)}
         />
       )}
-      {/* The side pane (details, or the review) opens beside the grid,
-          under the full-width header, so the header never wraps for it. */}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="relative mt-3 min-h-[300px] flex-1 px-3">
@@ -404,7 +385,6 @@ export function TablesView({
                 onDetails={canEdit ? setDetails : undefined}
                 onEscape={() => setDetails(null)}
                 onSort={sortBy}
-                // In edit mode a click is for the cell, a link too.
                 onFollow={canEdit ? undefined : follow}
                 onEdit={
                   canEdit
@@ -447,16 +427,11 @@ export function TablesView({
             )}
           </p>
         </div>
-        {/* Details asked for (Space, Details) show over the pending changes,
-            which stay mounted, hidden, so a commit in flight and the
-            reviewer's message survive; closing the details, or the next
-            edit, brings them back. */}
         {review && (
           <div className={detailsRow ? "hidden" : "contents"}>
             <ReviewPanel
               table={table.name}
               body={{ changes }}
-              // A proposal writes nothing: its approver confirms instead.
               confirmCommit={
                 info.access.confirm_commit && info.access.level !== "propose"
               }
@@ -495,11 +470,6 @@ export function TablesView({
   );
 }
 
-/**
- * MongoDB's find filter (mock A): Extended JSON as typed in the shell,
- * applied on Enter, ANDed with the filters below it. Esc puts back the
- * one applied.
- */
 function WhereBar({
   where,
   onWhere,
@@ -541,11 +511,6 @@ function WhereBar({
   );
 }
 
-/**
- * A new row's values, one field per column that isn't generated. An empty
- * field is left out, so the column's default (or NULL) applies. Staged
- * like other edits: it shows in the review pane until committed.
- */
 function AddRow({
   columns,
   onAdd,

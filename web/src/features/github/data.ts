@@ -23,7 +23,6 @@ export const githubQuery = () =>
 
 export const useGitHub = () => useSuspenseQuery(githubQuery());
 
-/** Opens a page in this tab: GitHub sends the browser back afterwards. */
 const go = (link: { url: string }) => window.location.assign(link.url);
 
 /**

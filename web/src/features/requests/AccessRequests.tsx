@@ -18,14 +18,9 @@ import type { Tone } from "../../ui/status";
 import { isPending, requestQueries, useDecideRequest } from "./data";
 
 // Access requests (ADR 0044) in the Inbox (ADR 0076), as its "Waiting for
-// you": one line per request (who asks to do what, where, until when,
-// with Reject and Approve and run), opened under its line on a click
-// with its exact call and arguments and what changed since. Live over
-// `access_request` events.
 
 type Status = AccessRequest["status"];
 
-/** A status's tone: its chip, like statuses everywhere else. */
 const statusTone: Record<Status, Tone> = {
   pending: "warn",
   approved: "prog",
@@ -35,7 +30,6 @@ const statusTone: Record<Status, Tone> = {
   expired: "mut",
 };
 
-/** The status in the list's words: "waiting", "running", "failed". */
 const statusWord: Record<Status, string> = {
   pending: "waiting",
   approved: "running",
@@ -45,11 +39,9 @@ const statusWord: Record<Status, string> = {
   expired: "expired",
 };
 
-/** The status as read now: a pending request past its time is expired. */
 const statusOf = (r: AccessRequest): Status =>
   r.status === "pending" && !isPending(r) ? "expired" : r.status;
 
-/** An API message as a sentence: capital first letter, full stop. */
 function sentence(text: string) {
   const t = text.trim();
   const s = t.charAt(0).toUpperCase() + t.slice(1);
@@ -99,7 +91,6 @@ export function AccessRequests({ selected }: { selected?: number }) {
             <RequestLine key={r.id} request={r} open={r.id === selected} />
           ))}
           {selected !== undefined && !opened && (
-            // One older than the list, opened from a link.
             <li className="border-b border-soft bg-panel">
               <Detail id={selected} />
             </li>
@@ -110,15 +101,8 @@ export function AccessRequests({ selected }: { selected?: number }) {
   );
 }
 
-/** "Restart a service" as it reads after "asks to": "restart a service". */
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-/**
- * A request in one line: who asks to do what and where, then until when
- * (waiting) or how it ended, and for a waiting one Reject and Approve and
- * run. The words open it under the line (and close it again); the open
- * one decides inside, with a comment.
- */
 function RequestLine({
   request: r,
   open,
@@ -168,7 +152,6 @@ function RequestLine({
   );
 }
 
-/** A request's arguments as rows, when they are a flat object. */
 function argRows(args: unknown): [string, string][] | null {
   if (typeof args !== "object" || args === null || Array.isArray(args)) {
     return null;
@@ -179,7 +162,6 @@ function argRows(args: unknown): [string, string][] | null {
   ]);
 }
 
-/** The service a request's arguments name, for a link to it. */
 function argService(args: unknown): string | undefined {
   if (typeof args !== "object" || args === null) return undefined;
   const found = Object.entries(args).find(
@@ -188,12 +170,6 @@ function argService(args: unknown): string | undefined {
   return typeof found?.[1] === "string" ? found[1] : undefined;
 }
 
-/**
- * One request: what it asks, as the exact call and its arguments, then
- * the decision and, apart from it, how the run went. The list's copy
- * shows at once; the detail adds the arguments and the changes since
- * (admins). One older than the list is fetched by itself.
- */
 function Detail({ id, item }: { id: number; item?: AccessRequest }) {
   const org = useOrg();
   const detail = useQuery(requestQueries.one(id));
@@ -333,9 +309,6 @@ function Detail({ id, item }: { id: number; item?: AccessRequest }) {
   );
 }
 
-// VariableDiff is what approving a variables request would change now
-// (GetRequest's changes, admins only): each key's current value against
-// the requested one.
 function VariableDiff({
   changes,
 }: {
@@ -376,15 +349,6 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/**
- * Reject, or Approve and run (the primary, on the right like every
- * confirm), with an optional comment. When the pre-check says the run
- * would fail, Approve is disabled with the reason, and the service to fix
- * is a link away. `compact` is the request's line: the two buttons only
- * (no comment, the reason in Approve's tooltip). Only whoever decides it
- * (r.decide), in a UI session, decides; tokens never can, so there is no
- * CLI equivalent.
- */
 function Decide({
   request: r,
   compact,
@@ -398,10 +362,7 @@ function Decide({
   const decide = useDecideRequest();
   const [comment, setComment] = useState("");
   const [asking, setAsking] = useState(false);
-  // The server says who decides: an approver there, or the person whose
-  // agent asked them first.
   const admin = session?.kind === "user" && !!r.decide;
-  // The server's dry run of this request, asked when it is shown.
   const check = useQuery({ ...requestQueries.check(id), enabled: admin }).data;
   const doomed = check && !check.ok ? check : undefined;
   if (!admin) {
@@ -454,8 +415,6 @@ function Decide({
       </span>
     );
   }
-  // Approving runs the call at once in a locked environment: asked first,
-  // in the one Confirm, like every other change that affects what runs.
   return (
     <div className="flex flex-col gap-2">
       <textarea

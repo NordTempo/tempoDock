@@ -13,8 +13,6 @@ import {
 import { GrantForm } from "./GrantForm";
 
 // An org agent's access (ADR 0080, phase 6b): one of the organization's
-// tokens, whose scope and limit became grants. Its grants with a way to
-// end each and give more, and the groups it is in.
 
 const accessKey = (id: number) => ["access", "agent", id];
 

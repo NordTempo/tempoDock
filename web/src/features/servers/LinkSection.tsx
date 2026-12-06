@@ -101,14 +101,12 @@ export function LinkSection({ server: s }: { server: Server }) {
   );
 }
 
-/** How a node's link reaches the control plane, by its source address. */
 const VIA = {
   tailscale: "Tailscale",
   lan: "LAN",
   internet: "the internet",
 } as const satisfies Record<NonNullable<Server["link_via"]>, string>;
 
-/** When the status began, how the link runs, and why it ended if it did. */
 function statusDetail(s: Server) {
   switch (s.status) {
     case "online":
@@ -136,7 +134,6 @@ function statusDetail(s: Server) {
   }
 }
 
-/** Generated hostnames go under the server's base domain. */
 function BaseDomain({ server }: { server: Server }) {
   const update = useUpdateServer();
   const saved = server.base_domain;
@@ -190,10 +187,6 @@ function BaseDomain({ server }: { server: Server }) {
 
 type Ask = "rotate" | "revoke" | "remove";
 
-/**
- * Rotate the key (online only), revoke it, and remove the server once
- * nothing is placed on it (or cancel one that is still joining).
- */
 function Actions({ server: s }: { server: Server }) {
   const rotate = useRotateServerKey();
   const revoke = useRevokeServer();

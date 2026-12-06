@@ -16,10 +16,6 @@ import { count, country } from "./parts";
 import { custom } from "./ranges";
 
 // A site's users (ADR 0122): the people seen in the range, the most
-// sessions first, and beside them one person's facts and the days they
-// came in the last five weeks. A person is a yearly hash once the site
-// remembers visitors; until then the list is today's visitors. Each has
-// a name made from the hash, so a row is easy to talk about.
 
 const day = 86_400_000;
 
@@ -145,7 +141,6 @@ export function NeedsRemember({
   );
 }
 
-/** One person's facts, and the days they came in the last five weeks. */
 function Profile({
   project,
   site,
@@ -217,7 +212,6 @@ function Profile({
   );
 }
 
-/** Where a person was last: "Oslo, Norway". */
 const where = (u: SiteUser) =>
   [u.city, u.country && country(u.country)].filter(Boolean).join(", ");
 

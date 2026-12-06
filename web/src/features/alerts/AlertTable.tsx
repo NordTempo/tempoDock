@@ -6,15 +6,11 @@ import { AlertLink, alertText } from "./source";
 import { type AlertGroup, groupTitle } from "./summary";
 
 // Alert rows (ADR 0062): what, where, for how long and the button to its
-// fix, with Resolve in each row's "···". The Inbox lists them all; the
-// Projects page's Needs you shows the first few.
 
-/** The CLI flag that picks the scope: --platform for the platform's. */
 const flag = (scope: AlertScope) => (scope === "platform" ? " --platform" : "");
 
 const severityTone = { critical: "fail", warning: "warn" } as const;
 
-/** Where an alert is: project/environment/service, or a server. */
 function where(a: Alert) {
   if (a.project && a.environment && a.service) {
     return `${a.project}/${a.environment}/${a.service}`;
@@ -63,11 +59,6 @@ export function AlertTable({
   );
 }
 
-/**
- * One row: the severity's mark, the alert (or how many like it), where,
- * how long, then its fixing link and a ··· with Resolve. A group's link
- * opens all of its errors, and Resolve closes every alert in it.
- */
 function AlertRow({
   scope,
   group,
@@ -84,7 +75,6 @@ function AlertRow({
   const many = alerts.length > 1;
   const tone = a.resolved_at ? "text-mut" : toneText[severityTone[a.severity]];
   const { text, cli } = alertText(a);
-  // A group's link goes to the site's (or service's) errors, not one issue.
   const linked = many
     ? { ...a, target: { ...a.target, error_group: undefined } }
     : a;
@@ -92,7 +82,6 @@ function AlertRow({
     (first, x) => (x.opened_at < first ? x.opened_at : first),
     a.opened_at,
   );
-  // One at a time; a failure stops there and shows as resolve.error.
   const resolveAll = async () => {
     try {
       for (const x of alerts) await resolve.mutateAsync(x.id);

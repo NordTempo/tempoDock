@@ -2,8 +2,6 @@ import { type ComponentProps, type ReactNode, useState } from "react";
 import { CliHint } from "../../ui/CliHint";
 import "./g.css";
 
-// Style G's small parts (./g.css), for the data panel in Dock.
-
 type BtnProps = ComponentProps<"button"> & {
   primary?: boolean;
   small?: boolean;

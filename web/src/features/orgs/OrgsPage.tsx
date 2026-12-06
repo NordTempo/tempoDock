@@ -53,21 +53,14 @@ import {
 } from "./data";
 
 // The console's Organizations page (ADR 0062, mock B): every org, biggest
-// first, with the numbers that rank them, and the selected one's people,
-// use and the operator's actions in a column beside it (under it below
-// 1400px). Orgs and use only: an org's alerts and errors are its admins'.
-// The operator may create an org with nobody in it and invite its people.
 
-/** Cores from a CPU percent of one core: "1.84". */
 const cores = (percent: number) => (percent / 100).toFixed(2);
 
-/** CPU growth over a week as "+62%", when there is a week to compare. */
 function growth(o: ConsoleOrg): number | null {
   const { cpu_percent: now, cpu_week_ago_percent: then } = o.usage;
   return then >= 5 ? Math.round((100 * (now - then)) / then) : null;
 }
 
-/** How fast use grows before it reads as worth a look. */
 const FAST = 50;
 
 const statusState = {
@@ -80,7 +73,6 @@ export function OrgsPage({ selected }: { selected?: string }) {
   const orgs = useConsoleOrgs(true);
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
-  // The org just created opens on its people, to invite them.
   const [created, setCreated] = useState<string>();
   const current = orgs.find((o) => o.slug === selected) ?? orgs[0];
   const maxCPU = Math.max(1, ...orgs.map((o) => o.usage.cpu_percent));
@@ -211,7 +203,6 @@ export function OrgsPage({ selected }: { selected?: string }) {
   );
 }
 
-/** A thin bar for a share of the biggest org's use. */
 function Bar({ share, hot }: { share: number; hot?: boolean }) {
   return (
     <span className="mr-2 inline-block h-1 w-14 overflow-hidden rounded-full bg-chip align-middle">
@@ -225,7 +216,6 @@ function Bar({ share, hot }: { share: number; hot?: boolean }) {
 
 type Opened = "rename" | "members" | "join" | "stop" | "suspend" | "delete";
 
-/** The selected org: who runs it, what it uses, and the operator's actions. */
 function Detail({ org: o, initial }: { org: ConsoleOrg; initial?: Opened }) {
   const [open, setOpen] = useState<Opened | null>(initial ?? null);
   const up = growth(o);
@@ -234,7 +224,6 @@ function Detail({ org: o, initial }: { org: ConsoleOrg; initial?: Opened }) {
   return (
     <aside
       aria-label={`Organization ${o.slug}`}
-      // Under the same hairline as the table beside it, so their tops line up.
       className="flex flex-col gap-4 border-t border-line pt-2"
     >
       <div>
@@ -252,8 +241,6 @@ function Detail({ org: o, initial }: { org: ConsoleOrg; initial?: Opened }) {
           )}
         </p>
       </div>
-      {/* Side by side while the column sits under the table (below
-          1400px), one column beside it. */}
       <div className="grid items-start gap-x-10 gap-y-4 sm:max-[1400px]:grid-cols-[minmax(0,1fr)_320px]">
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs [&_dt]:text-mut">
           <dt>Admins</dt>
@@ -292,8 +279,6 @@ function Detail({ org: o, initial }: { org: ConsoleOrg; initial?: Opened }) {
         </dl>
         <div className="flex flex-col gap-1.5">
           <h3 className="text-xs font-semibold">Operate</h3>
-          {/* Small buttons that wrap, like a row's actions; the one that
-              can't be undone in red. */}
           <div className="flex flex-wrap gap-1.5">
             <Button small onClick={() => setOpen("rename")}>
               Edit settings
@@ -311,7 +296,6 @@ function Detail({ org: o, initial }: { org: ConsoleOrg; initial?: Opened }) {
             >
               Stop all services
             </Button>
-            {/* Its confirmation says what suspending blocks. */}
             <Button small onClick={() => setOpen("suspend")}>
               {o.status === "suspended" ? "Unsuspend" : "Suspend"}
             </Button>
@@ -337,10 +321,6 @@ function Detail({ org: o, initial }: { org: ConsoleOrg; initial?: Opened }) {
 
 type DialogProps = { org: ConsoleOrg; onClose: () => void };
 
-/**
- * A new org with nobody in it: a slug and an optional name. Its people
- * come in through invites, opened once it exists.
- */
 function CreateOrg({
   taken,
   onCreated,
@@ -436,7 +416,6 @@ function Rename({ org, onClose }: DialogProps) {
       },
       {
         onSuccess: (o) => {
-          // The operator's own org too, so "Back to projects" finds it.
           if (currentOrg() === org.slug) setOrg(o.slug);
           if (moved)
             navigate({
@@ -517,12 +496,6 @@ function Rename({ org, onClose }: DialogProps) {
 
 const roles: Role[] = ["read", "deploy", "admin"];
 
-/**
- * An org's people: members with their roles, open invites, and a row to
- * add someone by email: an address with an account is added at once, any
- * other gets an invite link. The first invite of an org without an admin
- * is for an admin.
- */
 function Members({ org, onClose }: DialogProps) {
   const members = useConsoleMembers(org.slug);
   const invites = useConsoleInvites(org.slug);
@@ -540,7 +513,6 @@ function Members({ org, onClose }: DialogProps) {
   const [link, setLink] = useState<InviteLinkInfo>();
   const typed = email.trim();
   const valid = /^[^\s@]+@[^\s@]+$/.test(typed);
-  // Emails match without case, as the users table does.
   const existing = accounts.data?.some(
     (a) => a.email.toLowerCase() === typed.toLowerCase(),
   );
@@ -743,7 +715,6 @@ function Join({ org, onClose }: DialogProps) {
           <p className="text-xs text-sec">
             You are an admin of {org.slug} until{" "}
             {new Date(join.data.expires_at).toLocaleString()}.{" "}
-            {/* No preload: from the console it would read without the org. */}
             <Link to="/$org" params={{ org: org.slug }} preload={false}>
               Open {org.slug}
             </Link>

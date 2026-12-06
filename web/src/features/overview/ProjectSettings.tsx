@@ -9,7 +9,6 @@ import { ago } from "../../ui/format";
 import { Act, Button, Confirm } from "../../ui/kit";
 
 // Pieces of a project's Project settings (ADR 0059, 0099): its name, its
-// config file and archiving it.
 
 const RenameProject = lazy(() => import("./RenameProject"));
 
@@ -68,7 +67,6 @@ export function Export({
 }) {
   const path = `/api/v1/projects/${encodeURIComponent(project)}/export`;
   return (
-    // Buttons, not inline links: downloading and applying are actions.
     <div className="flex flex-wrap items-center gap-2 text-mut">
       <span className="mr-1 min-w-0 flex-1">the whole project as one file</span>
       <a

@@ -7,10 +7,7 @@ import { bounds } from "./ranges";
 import { NeedsRemember } from "./UsersView";
 
 // A site's retention (ADR 0122): the people first seen in each day or
-// week of the range, and the share of them seen again in each one after,
-// bluer the more came back. Needs Remember visitors.
 
-/** The most periods a cohort table shows (the API's cap). */
 const maxPeriods = 16;
 const day = 86_400_000;
 
@@ -30,8 +27,6 @@ export function RetentionView({
   bucket?: "day" | "week";
   onBucket: (b: "day" | "week") => void;
 }) {
-  // Days fit while the range touches at most 16 UTC days, partial ones
-  // included, as the API counts them; past that Days isn't asked for.
   const [from, to] = bounds(range);
   const fitsDays =
     Math.floor((to - 1) / day) - Math.floor(from / day) < maxPeriods;
@@ -81,7 +76,6 @@ export function RetentionView({
     return <p className="text-warn-text">{data.store_error}</p>;
   const cohorts = data.cohorts ?? [];
   const periods = Math.max(1, ...cohorts.map((c) => (c.active ?? []).length));
-  // Each column's offset from the cohort's own period: 0, 1, 2...
   const offsets = Array.from({ length: periods }, (_, i) => i);
   const word = data.bucket === "week" ? "Week" : "Day";
   return (

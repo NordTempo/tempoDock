@@ -4,8 +4,6 @@ import { keys } from "../../data/queries";
 import type { ApplyRequest, ComposeImportRequest } from "../../data/types";
 
 // Project files (`dock apply FILE`, ADR 0049): plan one against the live
-// project, or stage it; and Compose files converted into one. Only the
-// Apply file dialog and New project's From Compose use these.
 
 type FileRequest = ApplyRequest & { project: string };
 
@@ -35,7 +33,6 @@ export const useStageFile = () =>
           body: request,
         }),
       ),
-    // The project's tree holds its overview, services and staged changes.
     ({ project }) => [keys.project(project), ["audit"]],
   );
 

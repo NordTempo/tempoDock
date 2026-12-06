@@ -18,10 +18,6 @@ import { orgQueries, roleNote, useAcceptInvite, useInviteSignUp } from "./data";
 
 type InviteInfo = components["schemas"]["InviteInfo"];
 
-/**
- * The frame of the invite page and its error: the same narrow column as
- * the sign-in page, outside the app shell.
- */
 function Frame({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col items-center px-4 pt-[16vh] pb-10">
@@ -39,10 +35,6 @@ function Frame({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/**
- * Signs out and comes back to this page, for someone signed in as
- * another person than the one invited.
- */
 function SwitchAccount() {
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -110,7 +102,6 @@ export function InvitePage({ code }: { code: string }) {
   );
 }
 
-/** Joins the organization as the signed-in person the invite is for. */
 function Accept({ code, invite }: { code: string; invite: InviteInfo }) {
   const accept = useAcceptInvite();
   const navigate = useNavigate();
@@ -125,7 +116,6 @@ function Accept({ code, invite }: { code: string; invite: InviteInfo }) {
           onClick={() =>
             accept.mutate(code, {
               onSuccess: async (org) => {
-                // Act in the org just joined: the session changes.
                 setOrg(org.slug);
                 await queryClient.refetchQueries({ queryKey: keys.session });
                 await navigate({ to: "/$org", params: { org: org.slug } });
@@ -199,13 +189,8 @@ function SignedOut({ code, invite }: { code: string; invite: InviteInfo }) {
   );
 }
 
-/** The API's minimum for a new password. */
 const MIN_PASSWORD = 12;
 
-/**
- * Creates the account for the invite's email, which joins the
- * organization and signs in; then the organization opens.
- */
 function CreateAccount({
   code,
   invite,
@@ -292,10 +277,6 @@ function CreateAccount({
   );
 }
 
-/**
- * A labelled input of the account form, with a note beside the label and
- * what is wrong with it under it (useValidation).
- */
 function Field({
   label,
   note,
@@ -339,8 +320,6 @@ export function InviteError({ error }: { error: unknown }) {
       title={dead ? "This invite link doesn't work" : "The invite didn't load"}
     >
       {dead ? (
-        // The API can't tell these apart (a dead code reads as unknown),
-        // so the page lists them with what to do.
         <div className="flex flex-col gap-2">
           <p>Usually one of these:</p>
           <ul className="flex list-disc flex-col gap-1 pl-5 text-sec">

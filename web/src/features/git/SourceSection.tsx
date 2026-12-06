@@ -78,7 +78,6 @@ export function SourceSection({
   const canEdit = session?.scope === "deploy" || session?.scope === "admin";
   const path = { params: { path: ref } };
   const source = useGitSource(ref);
-  // The secret of a new or rotated webhook: shown until dismissed.
   const [created, setCreated] = useState<ConnectResult | null>(null);
   const [confirming, setConfirming] = useState<"disconnect" | "rotate" | null>(
     null,
@@ -89,8 +88,6 @@ export function SourceSection({
       keys.git(ref),
       (old) => old && { ...old, connection },
     );
-  // The answer replaces the cached connection; git.* audit events
-  // refetch the rest.
   const connect = useAction(
     async (req: ConnectRequest) => {
       const res = await body(api.PUT(gitPath, { ...path, body: req }));
@@ -108,14 +105,12 @@ export function SourceSection({
       setConfirming(null);
       setCreated(null);
     },
-    // Previews follow the source.
     () => [keys.previews(ref.project)],
   );
 
   const flags = `-s ${ref.service} -e ${ref.environment}`;
   const conn = source.data?.connection;
   const appReady = !!source.data?.app_ready;
-  /** `dock git connect` for a target. */
   const connectCli = (
     repo: string,
     branch: string,
@@ -123,7 +118,6 @@ export function SourceSection({
     mode?: string,
   ) =>
     `dock git connect ${repo || "owner/repo"} --branch ${branch || "main"}${dir ? ` --dir ${dir}` : ""}${mode ? ` --mode ${mode}` : ""} ${flags}`;
-  /** Saves one change of the connection, keeping the rest. */
   const save = (patch: Partial<ConnectRequest>, onDone: () => void) =>
     conn &&
     connect.mutate(
@@ -131,8 +125,6 @@ export function SourceSection({
       { onSuccess: onDone },
     );
 
-  // Until the source is known, the image waits too, so it doesn't show
-  // and then leave for a repository.
   const known = source.data !== undefined || source.error !== null;
   return (
     <div className="flex flex-col">
@@ -292,7 +284,6 @@ export function SourceSection({
                     onSubmit={(e) => e.preventDefault()}
                     onKeyDown={(e) => e.key === "Escape" && close()}
                   >
-                    {/* Like Deploys from: one connection save at a time. */}
                     <fieldset disabled={connect.isPending} className="min-w-0">
                       <Choice
                         label="Commit statuses"
@@ -404,11 +395,6 @@ export function SourceSection({
   );
 }
 
-/**
- * A settings row: the label, and the value, which opens `edit` (a small
- * form that calls close when done) with `hint` over it, for people who
- * can change it.
- */
 function Row({
   label,
   hint,
@@ -420,7 +406,6 @@ function Row({
   label: string;
   hint?: string;
   value: ReactNode;
-  /** Links or buttons of its own beside the value (not inside its target). */
   after?: ReactNode;
   edit?: (close: () => void) => ReactNode;
   canEdit?: boolean;
@@ -455,7 +440,6 @@ function Row({
   );
 }
 
-/** An edit form's last line: the error, Cancel, the named action. */
 function EditFoot({
   error,
   cli,
@@ -466,7 +450,6 @@ function EditFoot({
   error: Error | null;
   cli?: string;
   pending?: boolean;
-  /** The submit button's word; none for pick lists, which save on ↵. */
   submit?: string;
   onCancel: () => void;
 }) {
@@ -487,7 +470,6 @@ function EditFoot({
   );
 }
 
-/** A connection's one typed value (webhook mode), saved with ↵. */
 function TextEdit({
   label,
   initial,
@@ -538,7 +520,6 @@ function TextEdit({
   );
 }
 
-/** Picks the branch through the App: the repository's branches. */
 function BranchPick({
   repo,
   current,
@@ -590,11 +571,6 @@ function BranchPick({
   );
 }
 
-/**
- * Picks the directory through the App: the ones that look like an app
- * first, with their marker files and the services building them; ↵ on
- * text that matches none uses it as typed.
- */
 function PathPick({
   repo,
   branch,
@@ -670,11 +646,6 @@ function PathPick({
   );
 }
 
-/**
- * The repository and how Dock reaches it: through the App (picked from
- * its repositories; another repository starts at its default branch and
- * root) or a webhook (typed, with a token for private ones).
- */
 function RepoEdit({
   conn,
   appReady,
@@ -787,7 +758,6 @@ function RepoEdit({
   );
 }
 
-/** A webhook connection's token: set, replace or remove; or a new secret. */
 function TokenEdit({
   conn,
   pending,
@@ -848,7 +818,6 @@ function TokenEdit({
   );
 }
 
-/** The environment's other services from the same repository. */
 function Siblings({
   serviceRef: ref,
   siblings,
@@ -880,7 +849,6 @@ function Siblings({
   );
 }
 
-/** The parts of a repository source its editor changes, one at a time. */
 type SourcePart = "repository" | "branch" | "path";
 
 const sourceParts: readonly (readonly [SourcePart, string, string])[] = [
@@ -893,13 +861,6 @@ const sourceParts: readonly (readonly [SourcePart, string, string])[] = [
   ],
 ];
 
-/**
- * The Deploys from row's editor: pick the repository, branch or path and
- * change it with its own editor (branch first, the usual change); under
- * them who connected it, a link to it on GitHub and Disconnect. While a
- * save is `pending` the picks are disabled: each save sends the whole
- * connection from the cache, so a second one would undo the first.
- */
 function SourceEdit({
   conn,
   pending,
@@ -1076,11 +1037,6 @@ function PreviewsRow({
   );
 }
 
-/**
- * The rows under Previews of a service that builds pull requests: its
- * environment's numbers (`dock env previews set`), which every preview
- * of it shares, and the open previews cloned from it.
- */
 function BaseRows({
   serviceRef: ref,
   canEdit,
@@ -1135,7 +1091,6 @@ function BaseRows({
   );
 }
 
-/** Edits a service's previews (`dock service previews`). */
 function PreviewsEdit({
   serviceRef: ref,
   branch,
@@ -1326,11 +1281,6 @@ function PreviewDataChoice({
   );
 }
 
-/**
- * Connects a repository: through the App, picked from the org's
- * repositories, then the branch and directory; else typed, with a token
- * for a private repository.
- */
 function ConnectForm({
   appReady,
   pending,
@@ -1492,7 +1442,6 @@ function ConnectForm({
   );
 }
 
-/** The webhook to add on GitHub, with its secret: shown once. */
 function WebhookSetup({
   result,
   onDone,

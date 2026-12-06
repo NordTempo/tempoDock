@@ -19,7 +19,6 @@ const kinds: Array<{ kind: Kind; note: string }> = [
   { kind: "email", note: "through Dock's email server" },
 ];
 
-// Where each URL-based kind's webhook usually lives.
 const urlPlaceholders: Partial<Record<Kind, string>> = {
   webhook: "https://hooks.example.com/dock",
   slack: "https://hooks.slack.com/services/…",
@@ -49,17 +48,13 @@ export function AddChannel({
   const nameError = v.required(!name.trim(), "Name the channel, like ops.");
   const [kind, setKind] = useState<Kind>("slack");
   const [url, setUrl] = useState("");
-  // A webhook's own signing secret; one is generated when left empty.
   const [signing, setSigning] = useState("");
   const [severity, setSeverity] = useState<Severity>("warning");
   const [hours, setHours] = useState("4");
-  // An email channel's recipients, comma separated.
   const [to, setTo] = useState("");
-  // A Pushover channel's user (or group) key and application token.
   const [user, setUser] = useState("");
   const [token, setToken] = useState("");
   const [secret, setSecret] = useState<string>();
-  // Why the new channel can't send yet: email while it isn't set up.
   const [warning, setWarning] = useState<string>();
 
   if (warning) {
@@ -119,7 +114,6 @@ export function AddChannel({
       ref={v.form}
       aria-label="Add channel"
       className={`flex max-w-[760px] flex-col gap-3.5 ${rule}`}
-      // In a Dialog, Esc is the dialog's.
       onKeyDown={(e) => !dialog && e.key === "Escape" && onClose()}
       onSubmit={(e) => {
         e.preventDefault();

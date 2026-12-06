@@ -22,9 +22,6 @@ import { count, country, duration } from "./parts";
 import { bounds } from "./ranges";
 
 // A site's sessions (ADR 0120): its visits one by one, newest first, with
-// the flags that narrow them. A row opens to the visit's events in order,
-// each page view with the server that answered it and how fast: what the
-// proxy and the script saw together.
 
 const flagLabels: Record<SessionFlag, string> = {
   long: "Longer than 30s",
@@ -35,7 +32,6 @@ const flagLabels: Record<SessionFlag, string> = {
   error: "Had an error",
 };
 
-/** A first byte this slow (ms) marks a page, as the store's slow flag does. */
 const slowByte = 1000;
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -148,7 +144,6 @@ export function SessionsView({
   );
 }
 
-/** The range's sessions in numbers, from the overview the Overview reads. */
 function Band({
   project,
   site,
@@ -266,7 +261,6 @@ function Tag({
   );
 }
 
-/** A session's events in order beside who it was. */
 function Detail({
   session: x,
   project,
@@ -297,7 +291,6 @@ function Detail({
         {!data && !error && <p className="text-mut">Loading…</p>}
         {(data?.events ?? []).map((e, i) => (
           <div
-            // Events have no ID; the list is replaced whole.
             key={i}
             className="grid grid-cols-[64px_minmax(0,1fr)] gap-2.5 py-0.5 sm:grid-cols-[64px_minmax(0,1fr)_auto]"
           >
@@ -365,7 +358,6 @@ function Detail({
   );
 }
 
-/** An event's properties as key=value pairs. */
 function props(json: string) {
   try {
     return Object.entries(JSON.parse(json) as Record<string, unknown>)

@@ -53,10 +53,6 @@ export {
 import { rangeQuery } from "./ranges";
 
 // Dock Analytics (ADR 0037): sites, their dashboards and settings, the
-// install's defaults and the analytics server. analytics.* audit events
-// refetch the site's or the project's keys (data/live.ts relies on the
-// ["analytics", view, project, site, ...] order); dashboards don't update
-// by themselves, only the live view does, over its own stream.
 
 type Schemas = components["schemas"];
 export type Site = Schemas["Site"];
@@ -105,8 +101,6 @@ export const siteStatsQuery = (
           },
         }),
       ),
-    // Changing the range or a filter keeps the old numbers up meanwhile;
-    // changing the comparison doesn't, as they'd show under its new label.
     placeholderData: (prev, q) => (q?.queryKey[6] === cmp ? prev : undefined),
   });
 
@@ -153,7 +147,6 @@ export const useBreakdown = (
   filters: readonly Filter[],
   dimension: string,
   enabled: boolean,
-  /** How many values: a panel's 10, or every country for the globe. */
   limit = 10,
 ) =>
   useQuery({
@@ -188,7 +181,6 @@ export type Place = Schemas["Place"];
 export type Route = Schemas["Route"];
 export type SiteServer = Schemas["SiteServer"];
 
-/** An analytics mutation: refetches analytics, the audit log and `also`. */
 const useAnalyticsAction = <Vars, Data>(
   mutationFn: (vars: Vars) => Promise<Data>,
   also: QueryKey[] = [],
@@ -295,13 +287,10 @@ export function useSiteLive(project: string, site: string) {
   const [view, setView] = useState<{ site: string; live: SiteLive } | null>(
     null,
   );
-  // A failed stream stays closed for its site until the tab is hidden and
-  // shown again; another site gets its own try.
   const [failed, setFailed] = useState<{ site: string; error: string } | null>(
     null,
   );
   const lost = failed?.site === site ? failed.error : null;
-  // A hidden tab forgets the failure: showing it again opens a new stream.
   if (!visible && failed) setFailed(null);
   useEventStream<SiteLive>(
     visible && !lost
@@ -310,7 +299,6 @@ export function useSiteLive(project: string, site: string) {
     ["live"],
     (_, live) => {
       setView({ site, live });
-      // An event on the live stream means the script works.
       const at = live.recent?.[0]?.at;
       if (at) {
         client.setQueryData<SiteTracking>(
@@ -395,9 +383,6 @@ export async function loadRecording(
       skew = skews.get(String(v.segment)) ?? 0;
     }
   }
-  // A page load is recorded in time order and its skew moves all of it,
-  // so the events are a few sorted runs, usually one: sorting (TimSort,
-  // which merges runs) is needed only where page loads overlap.
   return ordered ? events : events.sort((a, b) => a.timestamp - b.timestamp);
 }
 
@@ -584,8 +569,6 @@ export const siteSessionsQuery = (
       ),
     initialPageParam: "",
     getNextPageParam: (last) => last.next || undefined,
-    // At most 500 sessions in the list: older pages drop the newest ones,
-    // which Newest sessions reads again.
     maxPages: 10,
     placeholderData: keepPreviousData,
   });
@@ -604,8 +587,6 @@ export const siteSessionQuery = (
           params: { path: { project, site, session } },
         }),
       ),
-    // A live session gains events, and none of them reach the page as
-    // they come: opening it again after half a minute reads it again.
     staleTime: 30_000,
   });
 
@@ -641,7 +622,6 @@ export const siteJourneysQuery = (
           },
         }),
       ),
-    // Another step count's paths would draw past the diagram's columns.
     placeholderData: (prev, q) => (q?.queryKey[6] === steps ? prev : undefined),
   });
 

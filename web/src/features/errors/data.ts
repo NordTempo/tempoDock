@@ -8,9 +8,6 @@ import type { components } from "../../api/schema";
 import { useAction } from "../../data/mutations";
 
 // Error issues (ADR 0062): errors grouped by fingerprint from the browser
-// (Analytics), the services' logs and 5xx spikes, for the org's Errors
-// page and a service's Errors tab. A new or regressed issue raises an
-// alert, and alert events refetch the list (data/live.ts); nothing polls.
 
 type Schemas = components["schemas"];
 export type ErrorIssue = Schemas["ErrorIssue"];

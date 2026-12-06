@@ -45,7 +45,6 @@ export function RegistriesPage() {
 
 function Registries() {
   const creds = useSuspenseQuery(orgQueries.registryCredentials()).data;
-  // The form's host and username; Replace on a row fills them in.
   const [host, setHost] = useState("");
   const [username, setUsername] = useState("");
   const password = useRef<HTMLInputElement>(null);
@@ -122,10 +121,6 @@ function Registries() {
   );
 }
 
-/**
- * One registry login: Replace on the row (the usual change, a new
- * password), Remove in its "···" menu since it breaks deploys.
- */
 function CredentialRow({
   host,
   username,
@@ -188,7 +183,6 @@ function CredentialRow({
   );
 }
 
-/** Adds a credential, or replaces the one for the same host. */
 function CredentialForm({
   host,
   username,
@@ -207,7 +201,6 @@ function CredentialForm({
   const set = useSetRegistryCredential();
   const [secret, setSecret] = useState("");
   const v = useValidation();
-  // Each empty field, marked once a submit was tried.
   const mark = (empty: boolean) =>
     v.required(empty, "missing") ? "border-fail" : "";
   return (

@@ -94,7 +94,6 @@ export function RolesPage({
                   <tr key={r.key}>
                     <td className="py-1.5">{r.name}</td>
                     <td className="py-1.5 text-mut">
-                      {/* A role with one level has no level names. */}
                       {(r.levels ?? [])
                         .map((l) => l.name)
                         .filter(Boolean)
@@ -119,11 +118,9 @@ export function RolesPage({
   );
 }
 
-/** The level an area role is included at in a role's includes. */
 const levelIn = (r: AreaRole, includes: string[]) =>
   (r.levels ?? []).find((l) => includes.includes(l.role))?.role ?? "";
 
-/** Makes a role, or edits role. */
 function RoleEditor({
   role,
   builtIn,
@@ -140,7 +137,6 @@ function RoleEditor({
   const [includes, setIncludes] = useState<string[]>(role?.includes ?? []);
   const [perms, setPerms] = useState<string[]>(role?.permissions ?? []);
   const areas = builtIn.filter((r) => r.key !== "full");
-  // What the included roles hold, so their permissions show as included.
   const included = new Set(
     areas.flatMap(
       (r) =>

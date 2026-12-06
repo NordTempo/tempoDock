@@ -51,7 +51,6 @@ export function FunnelsView({
   const current = funnels.find((f) => f.name === selected) ?? funnels[0];
   return (
     <div className="flex flex-col gap-4">
-      {/* The funnels to pick from, with the shown one's Edit and Remove beside them. */}
       <div className="flex flex-wrap items-center gap-3 text-sm">
         {funnels.map((f) => (
           <button
@@ -141,7 +140,6 @@ export function FunnelsView({
   );
 }
 
-/** The funnel over the range: a column per step, what is left after it. */
 function Chart({
   project,
   site,
@@ -192,13 +190,11 @@ function Chart({
               key={`${s.kind}:${s.match}`}
               className="flex min-w-0 flex-col gap-1"
             >
-              {/* The step names its column, above its bar and numbers. */}
               <span className="truncate text-xs" title={`${s.kind} ${s.match}`}>
                 {i + 1}. <span className="text-mut">{s.kind}</span>{" "}
                 <span className="font-mono">{s.match}</span>
               </span>
               <div className="relative h-36 rounded-ctl bg-hover">
-                {/* A nonzero count always shows a bar you can see. */}
                 <div
                   className="absolute inset-x-0 bottom-0 rounded-ctl bg-info/40"
                   style={{
@@ -211,7 +207,6 @@ function Chart({
               <span className="text-sm font-semibold tabular-nums">
                 {count(s.sessions)}
               </span>
-              {/* Each share names its basis: the step before, and the first. */}
               <span className="truncate text-xs text-mut tabular-nums">
                 {prev !== undefined && prev > 0 && first > 0
                   ? `${pct(s.sessions, prev)} of step ${i} · ${pct(s.sessions, first)} overall`
@@ -225,10 +220,8 @@ function Chart({
   );
 }
 
-/** "3.6%": a share with one decimal. */
 const pct = (n: number, of: number) => `${((n / of) * 100).toFixed(1)}%`;
 
-/** A funnel's steps being written: a new one, or an old one replaced. */
 function Editor({
   project,
   site,
@@ -260,8 +253,6 @@ function Editor({
       className="flex flex-col gap-2"
       onSubmit={async (e) => {
         e.preventDefault();
-        // Funnels are replaced whole: the old one goes, the new one comes.
-        // If the new one is refused, the old one is put back.
         if (funnel)
           await remove.mutateAsync({ project, site, funnel: funnel.name });
         add.mutate(
@@ -293,7 +284,6 @@ function Editor({
       </label>
       <ol className="flex flex-col gap-1.5">
         {steps.map((s, i) => (
-          // Steps have no ID; their place is who they are.
           <li key={i} className="flex flex-wrap items-center gap-2 text-xs">
             <span className="w-14 text-mut">{i + 1}</span>
             <span className="seg">

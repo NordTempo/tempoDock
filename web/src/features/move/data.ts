@@ -88,7 +88,6 @@ export function applyMoveEvent(
   const before = queryClient.getQueryData<EnvironmentMove | null>(moveKey(ref));
   queryClient.setQueryData(moveKey(ref), move);
   const ended = move.status === "succeeded" || move.status === "failed";
-  // Started, or ended: the overview's moving_to changes with it.
   const started = !ended && !moveRunning(before ?? null);
   if (started || (ended && before?.status !== move.status)) {
     queryClient.invalidateQueries({ queryKey: keys.project(move.project) });

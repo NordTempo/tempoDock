@@ -122,10 +122,6 @@ export function ServiceBar({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   );
 }
 
-/**
- * Where a service deploys from, when GitHub: repository · branch · path,
- * linking to that directory on GitHub. Hidden on narrow screens.
- */
 function SourceLine({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const conn = useGitSource(ref).data?.connection;
   if (!conn) return null;
@@ -160,7 +156,6 @@ export function ServiceTabs({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       label: tab.label.toLowerCase(),
       run: () => navigate({ to: tab.to, params: { org, ...ref } }),
     })),
-    // S means settings everywhere: here, the Settings tab.
     {
       key: "s",
       label: "settings",
@@ -186,9 +181,6 @@ export function ServiceTabs({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   ]);
   const mine = (c: { service?: string }) =>
     !c.service || c.service === ref.service;
-  // Two marks: the staged-change dot ("1 change staged") for changes not
-  // yet applied, and ▲ with a word for something that needs a look
-  // ("▲ domain"); its title and accessible name say the whole of it.
   const staged: Partial<Record<ServiceTab["label"], boolean>> = {
     Variables: changes.variables.some(mine),
     Settings:
@@ -222,8 +214,6 @@ export function ServiceTabs({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           <Link
             to={tab.to}
             params={{ org, ...ref }}
-            // A tab stays marked on its own views (Requests' Visitors);
-            // Overview, every tab's prefix, only on itself.
             activeOptions={{
               exact: tab.label === "Overview",
               includeSearch: false,
@@ -231,8 +221,6 @@ export function ServiceTabs({ serviceRef: ref }: { serviceRef: ServiceRef }) {
             title={`${tab.label} (${tab.key.toUpperCase()})`}
           >
             {tab.label}
-            {/* A mark's name follows the label as its own phrase
-                ("Settings, changes waiting to apply"), not run into it. */}
             {staged[tab.label] && (
               <span
                 className="ml-1.5 text-warn"
@@ -291,13 +279,10 @@ export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         <FactLabel>{running ? "Image" : "Source"}</FactLabel>
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-mono" title={running}>
-            {/* A digest only as long as it needs to be. */}
             {running
               ? running.replace(/@sha256:([0-9a-f]{7})[0-9a-f]+/, "@$1")
               : "built from source"}
           </span>
-          {/* After a failed new tag, the status line says it once; this
-              is only for a rollback that left the setting ahead. */}
           {image.differs && !image.failed && (
             <span className="truncate text-mut" title={image.next}>
               next deploy uses{" "}
@@ -348,7 +333,6 @@ export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         <FactLabel>Runs on</FactLabel>
         <span className="truncate">
           <span className="font-mono">:{listenPort(service)}</span>
-          {/* Only operators see which server; others see it only when down. */}
           {(server || serverDown) && (
             <>
               {" "}
@@ -365,7 +349,6 @@ export function ServiceFacts({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         </span>
         <Chevron />
       </Link>
-      {/* Only a command someone set: the image's own is the default. */}
       {service.start_command && (
         <Link to={settings} params={params} hash="running" className={factRow}>
           <FactLabel>Start command</FactLabel>
@@ -386,7 +369,6 @@ export function StatusSentence({ view }: { view: ServiceView }) {
   const org = useOrg();
   const mayDeploy = useCanDeploy(refOf(view.service));
   const { service, deploying, latest_release: latest } = view;
-  // A release named in the sentence links to its page, which says why.
   const releaseLink = (number: number, text: string) => (
     <Link
       to="/$org/$project/$environment/$service/history/$number"
@@ -399,7 +381,6 @@ export function StatusSentence({ view }: { view: ServiceView }) {
   const { status } = service;
   const serving = service.active_release;
   const mut = (text: string) => <span className="text-mut">{text}</span>;
-  // The live release's diagnosis while it crash loops or is unhealthy
   // (ADR 0071): the likely cause, and the way to the evidence.
   const liveCause = (kind: "crash_loop" | "unhealthy") => {
     const d = view.active_release?.diagnosis;
@@ -482,7 +463,6 @@ export function StatusSentence({ view }: { view: ServiceView }) {
           mayDeploy && (
             <button
               type="button"
-              // The sentence's size and colour, like its release links.
               className="text-inherit underline decoration-faint underline-offset-2 hover:decoration-current"
               onClick={() => openDeploy(refOf(service))}
             >
@@ -516,8 +496,6 @@ export function StatusSentence({ view }: { view: ServiceView }) {
     const domain = view.domains.find(
       (d) => d.status === "active" && !isWildcard(d.hostname),
     );
-    // Until its ongoing health check first passes it is starting, as the
-    // header and sidebar say.
     const starting = status.health === "starting";
     sentence = (
       <>
@@ -532,8 +510,6 @@ export function StatusSentence({ view }: { view: ServiceView }) {
         ) : (
           <>
             <span className="text-ok">●</span> {mono(`r${serving}`)} is serving
-            {/* The container's own start, not the status's last update,
-                which a daemon restart resets. */}
             {status.started_at &&
               (since(status.started_at) === "now"
                 ? ", just started"
@@ -561,18 +537,12 @@ export function StatusSentence({ view }: { view: ServiceView }) {
     );
   }
   return (
-    // The overview's focal point (chosen in a blind trial, 2026-11): what
-    // serves and since when, larger than everything under it.
     <p className="text-xl leading-7 font-semibold [&_.text-mut]:font-normal">
       {sentence}
     </p>
   );
 }
 
-/**
- * A stateful service's last good backup, and a failed newest one said
- * first, not hidden behind an older success. Its row opens Backups.
- */
 function BackupsFact({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const runs = useQuery(queries.backups(ref)).data?.runs ?? [];
   const backups = runs.filter((r) => r.operation === "backup");
@@ -612,7 +582,6 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const releases = useReleases(ref);
   const denied = useWhyNot("deploy", ref);
   const mayDeploy = denied === undefined;
-  // One primary per view: while changes wait, the header's Apply is it.
   const waiting = useChanges(ref).count > 0;
   const restart = useRestartService();
   const client = useQueryClient();
@@ -624,8 +593,6 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
     "rollback" | "stop" | "archive" | "restart" | null
   >(null);
   const stopped = !!service.stopped_at;
-  // Its environment is asleep: anyone who sees it may wake it, as opening
-  // its address does.
   const wake = useWakeEnvironment();
   const envRef = { project: ref.project, environment: ref.environment };
   const wakeButton = service.status.state === "asleep" && (
@@ -638,7 +605,6 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       {wake.isPending ? "Waking" : "Wake"}
     </Act>
   );
-  // An unreachable server blocks every action that starts a release.
   const blocked = useDeployBlock(ref);
   const busy =
     blocked ?? (deploying ? `r${deploying.number} is deploying` : undefined);
@@ -658,8 +624,6 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         },
       },
     );
-  // Once the restart's release serves (its health check passed) or fails,
-  // say so: the same "starting until healthy" as the header and overview.
   const restartSettled = (number: number, view: ServiceView | undefined) => {
     if (!view) return true;
     const { service, latest_release: latest } = view;
@@ -674,7 +638,6 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       return true;
     }
     if (latest?.number !== number) return false;
-    // A cancel says so itself.
     if (latest.status === "canceled") return true;
     if (latest.status !== "failed") return false;
     notify(
@@ -694,12 +657,10 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const askRestart = () =>
     production ? setConfirming("restart") : doRestart();
 
-  // A GitHub deploy queues behind a running one; the window says what applies.
   const canDeploy = mayDeploy && !blocked;
   const canRestart =
     !!service.active_release && !stopped && !busy && !restart.isPending;
   const canRollback = !!target && !busy && !rollback.isPending;
-  // Stop and start need the server as well: busy covers an unreachable one.
   const canStop = !!service.active_release && !busy && !stop.isPending;
   const canStart = !busy && !start.isPending;
 
@@ -710,7 +671,6 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       disabled: !canDeploy,
       run: onDeploy,
     },
-    // Keys only for the buttons shown.
     ...(!stopped && service.active_release
       ? [
           {
@@ -731,19 +691,15 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           },
         ]
       : []),
-    // Stop and Start have no key: S opens Settings (settings
-    // everywhere), and stopping is rare and destructive.
   ];
   useShortcuts(mayDeploy ? shortcuts : []);
 
-  // "Run a command" is the Jobs tab's box; the tab focuses it from #run.
   const runCommand = () =>
     navigate({
       to: "/$org/$project/$environment/$service/jobs",
       params: { org, ...ref },
       hash: "run",
     });
-  // `dock connect` reaches an app's set port once it was deployed.
   const connectable = service.port > 0 && !service.template && !!latest;
   const [connecting, setConnecting] = useState(false);
   const connectDialog = connecting && (
@@ -760,13 +716,11 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
     notify("Copied the command", "info");
   };
 
-  // Callers who can't change the service see its actions disabled, each
   // saying why and what would allow it (ADR 0080).
   if (denied) {
     return (
       <div className="flex flex-wrap items-center gap-2">
         {wakeButton}
-        {/* Said, not only a tooltip: a disabled button shows none. */}
         <span className="max-w-[26rem] text-right text-xs text-mut">
           {denied}
         </span>
@@ -805,7 +759,6 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   }
 
   const close = () => setConfirming(null);
-  // The question in a modal over the page; the buttons stay where they are.
   const asking =
     confirming === "restart" ? (
       <Confirm
@@ -869,12 +822,10 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       {asking}
-      {/* Changes waiting to apply: their count and Apply, first in the row. */}
       <ApplyControl env={envPath(ref)} service={ref.service} />
       {wakeButton}
       {stopped ? (
         <Act
-          // Stopped, starting it is the next step: it is the primary.
           primary={!waiting}
           cli={`dock service start ${ref.service} -e ${ref.environment}`}
           disabled={!canStart}
@@ -884,7 +835,6 @@ function Actions({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           Start
         </Act>
       ) : (
-        // Nothing deployed has nothing to restart.
         service.active_release && (
           <Act
             cli={`dock restart ${flags}`}

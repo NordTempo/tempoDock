@@ -40,13 +40,9 @@ import {
 import { Sources } from "./parts";
 
 // Incidents on a status page (ADR 0073, editor mock E2). What is posted
-// is public at once; drafts, authors, alerts and the services behind the
-// components stay in Dock.
 
-/** When something happened, in the viewer's time: "Nov 11 14:02". */
 const when = (iso: string) => `${day(iso)} ${clock(iso)}`;
 
-/** The states an update posts, in the order an incident goes through them. */
 const postStates = [
   "investigating",
   "identified",
@@ -54,7 +50,6 @@ const postStates = [
   "resolved",
 ] as const satisfies IncidentState[];
 
-/** The states an incident may open in, besides draft. */
 const openStates = [
   "investigating",
   "identified",
@@ -62,16 +57,11 @@ const openStates = [
 ] as const satisfies IncidentState[];
 type OpenState = (typeof openStates)[number];
 
-/**
- * The states an update may post on a maintenance window, by where it is:
- * a note in its state, or a move on.
- */
 const windowStates: Partial<Record<IncidentState, PostState[]>> = {
   scheduled: ["scheduled", "in_progress", "cancelled"],
   in_progress: ["in_progress", "completed", "cancelled"],
 };
 
-/** What posting moves a window to, on its button. */
 const windowAction: Partial<Record<PostState, string>> = {
   scheduled: "Post note",
   in_progress: "Start now",
@@ -79,14 +69,12 @@ const windowAction: Partial<Record<PostState, string>> = {
   cancelled: "Cancel window",
 };
 
-/** The `dock maintenance` command for each move. */
 const windowVerb: Partial<Record<PostState, string>> = {
   in_progress: "start",
   completed: "complete",
   cancelled: "cancel",
 };
 
-/** A time as a datetime-local input's value, in the viewer's zone. */
 const toLocalInput = (iso: string) => {
   const d = new Date(iso);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000)
@@ -94,10 +82,8 @@ const toLocalInput = (iso: string) => {
     .slice(0, 16);
 };
 
-/** A datetime-local input's value as an ISO time. */
 const fromLocalInput = (v: string) => new Date(v).toISOString();
 
-/** A datetime-local input's value in UTC for a CLI hint, as typed until valid. */
 const cliTime = (v: string) =>
   Number.isNaN(Date.parse(v)) ? v : `${fromLocalInput(v).slice(0, 16)}Z`;
 
@@ -107,13 +93,11 @@ export const windowText = (inc: StatusIncident) =>
     ? `${when(inc.started_at)} to ${clock(inc.ends_at)}`
     : when(inc.started_at);
 
-/** --component flags for an incident's impact. */
 const componentFlags = (ims: StatusImpact[]) =>
   ims.map(
     (im) => `--component "${im.component}:${im.impact.replace("_outage", "")}"`,
   );
 
-/** One impact a choice can be: the component's name and how bad. */
 function ImpactsEditor({
   page,
   value,
@@ -189,7 +173,6 @@ function ImpactsEditor({
   );
 }
 
-/** A plain text box for an update's words. */
 function MessageBox({
   value,
   onChange,
@@ -470,11 +453,6 @@ function IncidentView({
   );
 }
 
-/**
- * Posting an update: its state, words and impact. On a draft, the words
- * start as the draft's and posting publishes it; the draft can be saved
- * instead.
- */
 function PostUpdate({ page, inc }: { page: StatusPage; inc: StatusIncident }) {
   if (inc.kind === "maintenance") return <PostWindowUpdate inc={inc} />;
   const draft = inc.state === "draft";
@@ -559,7 +537,6 @@ function PostUpdate({ page, inc }: { page: StatusPage; inc: StatusIncident }) {
   );
 }
 
-/** The updates newest first, then how the incident began. */
 function Timeline({ inc, canPost }: { inc: StatusIncident; canPost: boolean }) {
   const edit = useEditIncidentUpdate(inc.id);
   const [editing, setEditing] = useState<{ id: number; text: string } | null>(
@@ -672,10 +649,6 @@ function Timeline({ inc, canPost }: { inc: StatusIncident; canPost: boolean }) {
   );
 }
 
-/**
- * What the components the incident names say now and what they are
- * built from (private), so whoever posts sees what is still broken.
- */
 function Affected({ page, inc }: { page: StatusPage; inc: StatusIncident }) {
   const named = page.components.filter((c) =>
     inc.components.some((im) => im.component === c.name),
@@ -705,10 +678,6 @@ function Affected({ page, inc }: { page: StatusPage; inc: StatusIncident }) {
   );
 }
 
-/**
- * A maintenance window's controls: a note, starting, completing or
- * cancelling it, and moving its times.
- */
 function PostWindowUpdate({ inc }: { inc: StatusIncident }) {
   const post = usePostIncidentUpdate(inc.id);
   const move = useUpdateIncident(inc.id);

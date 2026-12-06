@@ -10,8 +10,6 @@ import {
 } from "./data";
 
 // A role at a place (ADR 0080): a built-in role, the org or a project or
-// one environment, optionally some environment kinds or a while. The
-// group editor and a member's one-off grants both use it.
 
 const kindsList = ["production", "other", "previews"] as const;
 type Kind = (typeof kindsList)[number];
@@ -53,8 +51,6 @@ export function GrantForm({
     : allOwn;
   const projects = useProjects();
   const [chosen, setRole] = useState("");
-  // The role the select shows: one that left the lists since (an org's
-  // role removed elsewhere) is no choice, so nothing is granted with it.
   const offered = new Set([
     ...own.map((r) => r.name),
     ...roles.flatMap((r) => (r.levels ?? []).map((l) => l.role)),
@@ -64,7 +60,6 @@ export function GrantForm({
   const [environment, setEnvironment] = useState("");
   const [kinds, setKinds] = useState<Kind[]>([]);
   const [hours, setHours] = useState(0);
-  // Only the picked project's environments: one overview, not every one.
   const envs =
     useQuery({
       ...queries.overview(project),

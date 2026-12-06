@@ -4,9 +4,6 @@ import type { components } from "../../api/schema";
 import { useAction } from "../../data/action";
 
 // Host checks (ADR 0109): each server's read-only security check of its
-// host, for the console's Security page. Operators and platform viewers
-// only. server.host_* audit events refetch it (data/live.ts); a server's
-// daily check shows at the next load.
 
 type Schemas = components["schemas"];
 export type HostChecks = Schemas["HostChecks"];
@@ -22,7 +19,6 @@ export const hostChecksQuery = () =>
 
 export const useHostChecks = () => useSuspenseQuery(hostChecksQuery()).data;
 
-/** A host check call: refetches the page and the activity log. */
 const useHostAction = <Vars, Data>(mutationFn: (vars: Vars) => Promise<Data>) =>
   useAction(mutationFn, () => [hostChecksKey, ["audit"]]);
 

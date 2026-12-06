@@ -99,7 +99,6 @@ export function OpenPreviews({ env }: { env: EnvRef }) {
   );
 }
 
-/** The sleep choices, in minutes; 0 never. */
 const sleepChoices = [0, 15, 30, 60, 120, 360, 1440];
 
 /**

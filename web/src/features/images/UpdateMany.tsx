@@ -40,7 +40,6 @@ export function updateTargets(item: {
     }));
 }
 
-/** Services named in the Confirm; the rest are counted. */
 const LIST_CAP = 20;
 
 const keyOf = (t: UpdateTarget) =>
@@ -68,7 +67,6 @@ export function UpdateMany({
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [pending, setPending] = useState(false);
-  // Started in this Confirm: trying again skips them.
   const [started, setStarted] = useState<ReadonlySet<string>>(new Set());
   const targets = all.filter((t) => canDeploy(session, t.ref));
   if (targets.length === 0) return null;
@@ -105,7 +103,6 @@ export function UpdateMany({
         small={small}
         cli={cli}
         onClick={() => {
-          // A new Confirm starts over; only a retry within one skips.
           setStarted(new Set());
           setError(null);
           setAsking(true);

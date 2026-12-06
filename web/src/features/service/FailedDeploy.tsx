@@ -45,7 +45,6 @@ export function FailedDeploy({
   );
 }
 
-/** "✕ r8 failed its health check · 21 min ago", and Details at the end. */
 function Heading({
   serviceRef: ref,
   failed,
@@ -71,7 +70,6 @@ function Heading({
   );
 }
 
-/** The cause, where the image works, and the buttons. */
 function Body({
   serviceRef: ref,
   view,
@@ -91,14 +89,10 @@ function Body({
   const where = servedElsewhere(overview.environments, view, failed);
   const there = where?.view.service.environment;
   const port = where?.diffs.find((d) => d.label === "port");
-  // Nothing answered and no rule said why: the app most often listens on
-  // another port than the one set, so the port is the setting to look at.
   const refused =
     failed.error_code === "health_check_failed" &&
     /connection refused/i.test(failed.error ?? "");
   const edit = diagnosis ? fixEdit(diagnosis.cause.fix) : undefined;
-  // The diagnosis's fix first; else the port the working environment
-  // uses; else, when nothing answered, the port to type.
   const fix =
     edit && "inPlace" in edit
       ? {

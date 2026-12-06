@@ -38,13 +38,11 @@ const macros: Record<string, string> = {
   "@hourly": "0 * * * *",
 };
 
-/** The five fields of an expression, macros expanded. */
 const split = (expr: string) => {
   const e = expr.trim().toLowerCase();
   return (macros[e] ?? e).split(/\s+/).filter(Boolean);
 };
 
-/** One value of a field, a number or a name, in range. */
 function value(f: Field, text: string) {
   const named = f.names?.indexOf(text) ?? -1;
   if (named >= 0) return f.min + named;
@@ -56,7 +54,6 @@ function value(f: Field, text: string) {
   return v;
 }
 
-/** One field as the set of values it matches. */
 function parseField(f: Field, text: string) {
   const out = new Set<number>();
   for (const item of text.split(",")) {
@@ -86,7 +83,6 @@ function parseField(f: Field, text: string) {
   return out;
 }
 
-/** Days in each month, February's leap day included. */
 const monthDays = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /**
@@ -105,7 +101,7 @@ export function parseCron(
     const [minute, hour, dom, month, dow] = fields.map((f, i) =>
       parseField(f, parts[i] ?? ""),
     ) as [Set<number>, Set<number>, Set<number>, Set<number>, Set<number>];
-    if (dow.has(7)) dow.add(0); // 7 is Sunday too
+    if (dow.has(7)) dow.add(0);
     const schedule = {
       minute,
       hour,
@@ -129,7 +125,6 @@ export function parseCron(
   }
 }
 
-/** Whether a wall clock day (UTC fields of `d`) is one the schedule runs on. */
 function dayMatches(s: Schedule, d: Date) {
   const dom = s.dom.has(d.getUTCDate());
   const dow = s.dow.has(d.getUTCDay());
@@ -142,13 +137,8 @@ function dayMatches(s: Schedule, d: Date) {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-/** The last timezone's wall clock, kept since the editor asks repeatedly. */
 let lastZone: { tz: string; format: Intl.DateTimeFormat } | undefined;
 
-/**
- * A timezone's wall clock: an instant's local time there, as ms since the
- * epoch read as UTC. Throws a RangeError for an unknown timezone.
- */
 function wallClock(tz: string) {
   if (lastZone?.tz !== tz) {
     const format = new Intl.DateTimeFormat("en-US", {
@@ -186,14 +176,7 @@ export function knownZone(tz: string) {
   }
 }
 
-/**
- * The first instant after `after` the schedule is due in a timezone, or
- * undefined within nine years. Walks the wall clock like the daemon: a
- * time that doesn't exist that day is skipped, one that happens twice is
- * due once (the first time, unless that one has passed).
- */
 function next(s: Schedule, wallOf: (at: number) => number, after: number) {
-  // The instants a wall time names: none, one, or two when clocks go back.
   const instant = (wall: number) => {
     const at = [
       wall - (wallOf(wall - 24 * HOUR) - (wall - 24 * HOUR)),
@@ -242,7 +225,6 @@ const fullDays =
   "Sundays Mondays Tuesdays Wednesdays Thursdays Fridays Saturdays".split(" ");
 const title = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** A day-of-week set in words: "weekdays", "Sundays", "Mon, Thu". */
 function daysInWords(dow: Set<number>) {
   dow.delete(7);
   const days = [...dow].sort();

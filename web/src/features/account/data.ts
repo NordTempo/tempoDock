@@ -26,8 +26,6 @@ export const twoFactorQuery = () =>
     },
   });
 
-// Adding or removing a factor changes what the session counts as
-// (Me.two_factor, two_factor_required), and the org may open up.
 const factorsChanged = () => [twoFactorKey, keys.session, keys.orgs];
 
 /**

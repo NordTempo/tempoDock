@@ -39,11 +39,6 @@ const marks: Record<VariableChange["action"], string> = {
   remove: "−",
 };
 
-/**
- * What applying an environment's staged changes does, and the mutations:
- * one state for the service header's control, its review drawer and the
- * shared variables' panel. Applying is all or nothing, like the API.
- */
 function useStaged({
   env,
   shows = () => false,
@@ -51,14 +46,8 @@ function useStaged({
   service,
 }: {
   env: EnvRef;
-  /**
-   * Which staged variables show old and new values: those the table
-   * above shows (admin, on request). The rest stay masked, as there.
-   */
   shows?: (change: VariableChange) => boolean;
-  /** All variables of the environment, to name overriding services. */
   variables?: Variable[];
-  /** The service on screen: its own changes can be discarded alone. */
   service?: string | null;
 }) {
   const changes = useChanges(env);
@@ -72,9 +61,6 @@ function useStaged({
   const busy = apply.isPending || discard.isPending;
   const affected = affectedServices(changes, services);
   const releases = affected.map(nextRelease);
-  // A config release keeps the serving image; say so where the image
-  // setting differs (after a failed deploy of a new tag, or a rollback)
-  // and the image itself isn't staged.
   const keptImages = affected.flatMap((s) => {
     const serving = s.active_release && imageLabel(s.active_release);
     const setting = s.service.image.replace(/^docker\.io\/(library\/)?/, "");
@@ -83,14 +69,10 @@ function useStaged({
     );
     return serving && setting && serving !== setting && !staged
       ? [
-          // Applying never retries the image setting (a failed new tag);
-          // say what does, so a fixed setting isn't taken for a fixed deploy.
           `${s.service.name}'s new release runs ${shortImage(serving)}, the image serving now. To try ${shortImage(setting)} again with these changes, deploy instead.`,
         ]
       : [];
   });
-  // A service with a volume stops its old container before the new one
-  // starts: said as the rollback confirm says it.
   const stopping = affected.filter(
     (s) =>
       s.service.stateful && s.service.active_release && !s.service.stopped_at,
@@ -99,11 +81,9 @@ function useStaged({
     (s) =>
       `${s.service.name} is down for a few seconds while r${s.service.active_release} stops and the new release starts: only one copy can use its volume at a time.`,
   );
-  // Releases can't start on an unreachable server.
   const blocked = useDeployBlock(env);
   const applyBlocked = releases.length > 0 ? blocked : undefined;
 
-  // The service's own changes, as `dock discard -s` selects them.
   const own: DiscardSelection = {
     variables: changes.variables
       .filter((c) => c.scope === "service" && c.service === service)
@@ -220,7 +200,6 @@ function useStaged({
         </>
       ),
     })),
-    // Generated domains to add have no hostname yet, so the index keeps keys apart.
     ...changes.domains.map((d, i) => ({
       id: `d:${i}:${d.service}:${d.hostname ?? ""}`,
       mark: marks[d.action],
@@ -239,7 +218,6 @@ function useStaged({
     releases,
     keptImages,
     downtimes,
-    /** The services applying stops for a few seconds, by name. */
     stopping: stopping.map((s) => s.service.name),
     applyBlocked,
     own,
@@ -310,7 +288,6 @@ export function ApplyControl({
   const run = () => {
     if (downtimes.length > 0 && !open) return setOpen(true);
     apply.mutate(env, {
-      // The header's state follows the releases; this says it started.
       onSuccess: (r) =>
         notify(
           r.releases?.length
@@ -321,7 +298,7 @@ export function ApplyControl({
   };
   useKeydown((event) => {
     if (changes.count === 0 || busy || applyBlocked) return;
-    if (open) return; // the drawer's own Apply has it
+    if (open) return;
     if (isModEnter(event)) {
       event.preventDefault();
       run();
@@ -347,9 +324,6 @@ export function ApplyControl({
             <span className="text-warn">
               <span className="dot" />
             </span>
-            {/* Says what waits: "2 to apply", and which service applying
-                stops for a moment ("▲ restarts web"), short so the header's
-                action row doesn't wrap; the title says how long. */}
             {changes.count} to apply
             {stopping.length > 0 && (
               <span className="text-warn" title={downtimes.join(" ")}>
@@ -386,11 +360,6 @@ export function ApplyControl({
   );
 }
 
-/**
- * The staged changes as a list: what applying does, then Apply, Discard
- * and, on a service, Discard its own; after applying, each release as it
- * goes. In the drawer, ⌘↵ applies and Esc closes.
- */
 function StagedReview({
   staged,
   drawer,
@@ -417,8 +386,6 @@ function StagedReview({
     applyLabel,
   } = staged;
   const applyNow = () => apply.mutate(env);
-  // In the drawer, ⌘↵ applies (the header's control stands aside while
-  // it is open; the panel has its own).
   useKeydown((event) => {
     if (!drawer || changes.count === 0 || busy || applyBlocked) return;
     if (isModEnter(event)) {
@@ -499,8 +466,6 @@ function StagedReview({
           {changes.last_failure}
         </p>
       )}
-      {/* Long values wrap: nothing to scroll sideways, so the whole change
-          is readable (and reachable without a mouse). */}
       <div className="font-mono text-xs leading-[1.9]">
         {lines.map((line) => (
           <div key={line.id} className="wrap-break-word whitespace-pre-wrap">
@@ -561,11 +526,6 @@ function StagedReview({
   );
 }
 
-/**
- * A release an apply started, as it goes, from the live service view:
- * "web r11 is serving", or in the fail colour "web r11 failed its health
- * check · Details". The release number links to its page.
- */
 function AppliedRelease({
   release: r,
   view,
@@ -596,7 +556,6 @@ function AppliedRelease({
   );
   const latest = view?.latest_release;
   if (view?.service.active_release === r.number) {
-    // Traffic moved, but it serves once its health check passes.
     return view.service.status.health === "starting" ? (
       <p>
         <span className="text-prog">

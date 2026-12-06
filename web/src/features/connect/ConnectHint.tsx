@@ -25,10 +25,6 @@ export function ConnectHint({ serviceRef }: { serviceRef: ServiceRef }) {
   return <ConnectLines serviceRef={serviceRef} />;
 }
 
-/**
- * The `dock connect` line and whether you may run it, then (for Postgres,
- * MySQL and Redis) the client's line, each with Copy.
- */
 function ConnectLines({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const production = useEnvironment(ref).environment.kind === "production";
   const info = useQuery({
@@ -38,7 +34,6 @@ function ConnectLines({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         api.GET(
           "/api/v1/projects/{project}/environments/{environment}/services/{service}/connect",
           {
-            // The environment's name confirms production; others ignore it.
             params: {
               path: servicePath(ref),
               query: { confirm: ref.environment },

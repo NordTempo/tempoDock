@@ -12,17 +12,11 @@ const BARS = 60;
 /** A line as the chart needs it: when, and how logLevel reads it. */
 export type ChartLine = { at: number | null; level: LogLevel };
 
-/** One bar's time, from inclusive to exclusive, in ms. */
 type Slice = readonly [from: number, to: number];
 
-/**
- * The bars a drag (or Shift and arrows) has covered so far, as times: new
- * lines rescale the bars, and the pick keeps the times it was made on.
- */
 type Pick = {
   anchor: Slice;
   head: Slice;
-  /** The pointer dragging it; none for a keyboard pick. */
   pointer?: number;
 };
 
@@ -70,33 +64,25 @@ export function LogChart({
     const most = Math.max(...bars.map((b) => b.other + b.warn + b.error));
     return { start, span, bars, most };
   }, [lines]);
-  // The bar the keyboard is on; the newest until it moves.
   const [current, setCurrent] = useState(BARS - 1);
   const [pick, setPick] = useState<Pick | null>(null);
-  // Bars that go away take their pointer handlers with them: drop the
-  // pick, or a drag cut short would block the next one.
   if (!chart && pick) setPick(null);
   if (!chart) return null;
   const { start, span, bars, most } = chart;
   const height = (n: number) => `${(n / most) * 100}%`;
   const at = (i: number) => start + (span * i) / BARS;
   const slice = (i: number): Slice => [at(i), at(i + 1)];
-  // Seconds once the chart covers less than ten minutes (a zoomed range).
   const time = (ms: number) =>
     (span < 600_000 ? clockSec : clock)(new Date(ms).toISOString());
 
-  // A pick of one bar jumps to it; a wider one zooms into its bars.
   const finish = (p: Pick) => {
     setPick(null);
     if (p.anchor[0] === p.head[0]) return onJump(p.anchor[0]);
-    // Whole ms, rounded up at both ends so no line from the bar before
-    // gets in.
     onRange(
       Math.ceil(Math.min(p.anchor[0], p.head[0])),
       Math.ceil(Math.max(p.anchor[1], p.head[1])),
     );
   };
-  // The bar under the pointer, wherever the drag has wandered.
   const barAt = (e: PointerEvent<HTMLButtonElement>) => {
     const box = e.currentTarget.parentElement?.getBoundingClientRect();
     if (!box) return 0;
@@ -151,7 +137,6 @@ export function LogChart({
           const label = `${time(at(i))}: ${b.other + b.warn + b.error} lines${b.warn ? `, ${b.warn} warn` : ""}${b.error ? `, ${b.error} error` : ""}`;
           return (
             <button
-              // Bars are positions in time, never reordered.
               key={i}
               type="button"
               tabIndex={i === current ? 0 : -1}
@@ -160,16 +145,12 @@ export function LogChart({
               onKeyDown={(e) => step(e, i)}
               onFocus={() => setCurrent(i)}
               onPointerDown={(e) => {
-                // A second finger can't take over a drag; a drag can
-                // replace a keyboard pick.
                 if (e.button !== 0 || pick?.pointer !== undefined) return;
-                // Moves outside the bar still reach it until release.
                 e.currentTarget.setPointerCapture(e.pointerId);
                 const bar = slice(i);
                 setPick({ anchor: bar, head: bar, pointer: e.pointerId });
               }}
               onPointerMove={(e) => {
-                // Only the drag's own pointer: a hover leaves a pick alone.
                 if (pick?.pointer !== e.pointerId) return;
                 const head = slice(barAt(e));
                 if (head[0] !== pick.head[0]) setPick({ ...pick, head });
@@ -180,7 +161,6 @@ export function LogChart({
               onPointerCancel={(e) => {
                 if (pick?.pointer === e.pointerId) setPick(null);
               }}
-              // A pointer finishes on release; this is Enter and Space.
               onClick={(e) => {
                 if (e.detail === 0) {
                   finish(pick ?? { anchor: slice(i), head: slice(i) });

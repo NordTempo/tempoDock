@@ -8,9 +8,6 @@ import type { components } from "../../api/schema";
 import { useAction } from "../../data/mutations";
 
 // The platform console's organizations (ADR 0062): every org with its
-// people, size and use, for operators, and what they may do to one
-// without being a member, including creating one and inviting its people. org.* audit events and disk readings refetch
-// the list (data/live.ts); nothing polls.
 
 type Schemas = components["schemas"];
 export type ConsoleOrg = Schemas["OperatorOrg"];
@@ -114,7 +111,6 @@ export const useRenameConsoleOrg = () =>
           body: change,
         }),
       ),
-    // The org list too: an operator's own orgs may have moved.
     ({ org }) => [...touches(org), ["orgs"]],
     (_, o) => `Saved ${o.slug}`,
   );

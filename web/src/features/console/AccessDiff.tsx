@@ -6,9 +6,6 @@ import { CliHint } from "../../ui/CliHint";
 import { Act, ErrorText, SectionHead } from "../../ui/kit";
 
 // The permission model of ADR 0080: whether groups and grants decide
-// people's checks (enforce) or only watch beside their roles (shadow),
-// and where the model answered differently from today's checks since the
-// daemon started. Read when the page opens; nothing polls.
 
 type Mode = "shadow" | "enforce";
 const modelKey = ["console", "access-model"];

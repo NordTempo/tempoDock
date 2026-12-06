@@ -8,10 +8,6 @@ import { focusOnMount } from "../../ui/hooks";
 import { Act, Button, ErrorText, StateText } from "../../ui/kit";
 
 // Sleeping environments (ADR 0070, mock A): an asleep environment's
-// state, how much memory it gave back and Wake, in its heading on the
-// project and environment pages. Awake ones say nothing here; their
-// services' states tell the rest. Nothing moves: the waking state is a
-// static glyph, and each service turns running as its event arrives.
 
 type EnvRef = { project: string; environment: string };
 
@@ -126,7 +122,6 @@ export function SleepState({ environment }: { environment: Environment }) {
   );
 }
 
-/** The choices of SleepForm, in minutes; 0 is never. */
 const choices = [0, 15, 30, 60, 120, 360, 1440];
 
 /**
@@ -144,7 +139,6 @@ export function SleepForm({
   onDone: () => void;
 }) {
   const set = useSetSleep();
-  // Opened from the menu: the choice is the first thing to make.
   const ref = { project: environment.project, environment: environment.name };
   const current = environment.sleep?.after_minutes ?? 0;
   const [pick, setPick] = useState(

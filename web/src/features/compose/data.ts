@@ -30,8 +30,6 @@ export const composeQueries = {
 export const useComposeSource = (e: EnvRef) =>
   useSuspenseQuery(composeQueries.source(e)).data.source ?? null;
 
-// A sync stages changes: the source, the environment's changes and the
-// overview's counts move with it.
 const touched = (e: EnvRef) => [
   composeKey(e),
   [...keys.env(e), "changes"],

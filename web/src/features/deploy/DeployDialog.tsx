@@ -53,22 +53,18 @@ export default function DeployDialog({
 }) {
   const view = useService(ref);
   const blocked = useDeployBlock(ref);
-  // The release this window started, once it has; then it follows it.
   const [release, setRelease] = useState<number | null>(null);
-  // Not refetched on every release event while following one.
   const git = useGitSource(ref, release === null);
   const conn = git.data?.connection;
   const [chosen, setChosen] = useState(start.dropped ? "folder" : start.mode);
   const mode: DeployMode =
     chosen ?? (view.service.image ? "image" : conn ? "git" : "folder");
-  // A source or image deploy is refused while another one runs.
   const busy =
     blocked ??
     (view.deploying
       ? `r${view.deploying.number} is deploying; deploy again once it finishes`
       : undefined);
 
-  // The same order as New service's sources: Image, Folder, GitHub.
   const modes: [DeployMode, string][] = [
     ["image", "Image"],
     ["folder", "Folder"],
@@ -122,10 +118,6 @@ export default function DeployDialog({
   );
 }
 
-/**
- * Marks the control the window focuses when it opens: the native <dialog>
- * focuses an [autofocus] element, and React's autoFocus doesn't set one.
- */
 const autofocus = (el: HTMLElement | null) => el?.setAttribute("autofocus", "");
 
 type Source = { folder: Folder } | { file: File };
@@ -136,7 +128,6 @@ type Phase =
   | { step: "uploading"; name: string; summary: string; sent: Sent }
   | { step: "failed"; error: Error };
 
-/** The server's upload limit, from /version; 0 when unknown. */
 const maxUpload = (client: QueryClient) =>
   client
     .fetchQuery({
@@ -152,12 +143,6 @@ const tooLarge = (max: number) =>
     `The archive is larger than the server's limit of ${Math.floor(max / 2 ** 20)} MB. Add large files to .dockerignore, or deploy an image.`,
   );
 
-/**
- * Packs a folder into a gzip Blob, stopping once it passes the server's
- * limit. A Blob, not a stream: browsers upload streams only over HTTP/2
- * and without progress. Only the compressed archive is held; the files
- * are read a chunk at a time.
- */
 async function packToBlob(
   folder: Folder,
   dockerfile: string,
@@ -170,8 +155,6 @@ async function packToBlob(
     dockerfile,
     onProgress: () => onProgress(stats, compressed),
   });
-  // Read here, not with Response.blob(): it replaces the packer's errors
-  // ("x: its size changed") with a bare "Failed to fetch".
   const reader = stream.getReader();
   const parts: Uint8Array<ArrayBuffer>[] = [];
   try {
@@ -184,14 +167,12 @@ async function packToBlob(
       parts.push(value);
     }
   } catch (e) {
-    // Not awaited: with the gzip stage backed up, cancelling settles late.
     reader.cancel().catch(() => {});
     throw e;
   }
   return { blob: new Blob(parts), stats, compressed };
 }
 
-/** Pick or drop a folder or archive; pack, upload, then hand over the release. */
 function FolderDeploy({
   serviceRef: ref,
   dropped,
@@ -205,7 +186,6 @@ function FolderDeploy({
 }) {
   const client = useQueryClient();
   const { service } = useService(ref);
-  // A deploy changes the service's view, the overview and the audit log.
   const upload = useAction(
     (u: {
       archive: Blob;
@@ -219,7 +199,6 @@ function FolderDeploy({
   const folderInput = useRef<HTMLInputElement | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | null>(null);
-  // Packing reports every file; the screen updates once a frame.
   const frame = useRef(0);
   const later = useRef<Phase | null>(null);
   const showLater = (p: Phase) => {
@@ -299,7 +278,6 @@ function FolderDeploy({
     }
   };
 
-  // Opened by a drop: deploy what was dropped. Closing stops the upload.
   useMountEffect(() => {
     if (dropped) {
       void run(
@@ -379,7 +357,6 @@ function FolderDeploy({
         )}
       </div>
       {busy && !working && <p className="text-xs text-fail">{busy}.</p>}
-      {/* mt-4 leaves room for the CLI line under the focused button. */}
       <p className="mt-4 text-xs text-faint">
         Packed here like <code className="font-mono">dock deploy</code>:
         .dockerignore, else .gitignore files.
@@ -388,7 +365,6 @@ function FolderDeploy({
   );
 }
 
-/** Packing and upload progress as numbers and a static bar. */
 function Progress({ phase }: { phase: Phase }) {
   switch (phase.step) {
     case "choose":
@@ -425,11 +401,6 @@ function Progress({ phase }: { phase: Phase }) {
   }
 }
 
-/**
- * Deploys an image, by default the service's image setting again; the
- * serving image instead when the setting's image failed last time, with
- * the other one a click away. A known-failed image is never the primary.
- */
 function ImageDeploy({
   serviceRef: ref,
   busy,
@@ -452,12 +423,9 @@ function ImageDeploy({
     setting.differs && setting.failed ? servingImage : current,
   );
   const wanted = image.trim();
-  // The newest release of this very image, when it failed: say so before
-  // the same deploy runs again.
   const lastOfImage = releases.find((r) => r.image_ref === wanted);
   const failedBefore =
     lastOfImage?.status === "failed" ? lastOfImage : undefined;
-  // The image setting and the serving image, when they differ: one click.
   const choices = setting.differs
     ? [
         { ref: servingImage, label: `serving as r${setting.serving?.number}` },
@@ -520,8 +488,6 @@ function ImageDeploy({
           {failedBefore.error ? `: ${failedBefore.error}` : "."}
         </p>
       )}
-      {/* What it deploys, what serves now, and whether that means downtime,
-          in the words the rollback confirm uses. */}
       {wanted && (
         <div className="flex flex-col gap-1 text-xs text-sec [&_b]:font-semibold [&_b]:text-fg">
           <p>
@@ -569,11 +535,6 @@ function ImageDeploy({
   );
 }
 
-/**
- * What the new release does to the serving one, in the words the rollback
- * confirm uses: a service with a volume is down while the old container
- * stops; others keep serving until the new release passes its check.
- */
 function Cutover({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const { service } = useService(ref);
   const serving = service.active_release;
@@ -593,7 +554,6 @@ function Cutover({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   );
 }
 
-/** Queues the connected branch's head, or another commit, branch or tag. */
 function GitDeploy({
   serviceRef: ref,
   conn,
@@ -657,7 +617,6 @@ function GitDeploy({
   );
 }
 
-/** A started release: its step and the tail of its build log, live. */
 function Following({
   serviceRef: ref,
   number,
@@ -670,7 +629,6 @@ function Following({
   const org = useOrg();
   const release = useReleases(ref).find((r) => r.number === number);
   const log = useBuildLog(ref, number);
-  // Newest first in the stream; the last lines, oldest first, here.
   const lines = log.lines.slice(0, 14).reverse();
   const status = release?.status ?? "queued";
   return (

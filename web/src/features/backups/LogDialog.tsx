@@ -25,7 +25,6 @@ export default function LogDialog({
       : snapshotLogQuery(ref, point.snapshot.id),
   );
   const flags = `-s ${ref.service} -e ${ref.environment}`;
-  // The CLI has no snapshot log yet.
   const cli =
     point.kind === "backup" ? `dock backup log ${point.run.id} ${flags}` : "";
   return (

@@ -19,13 +19,6 @@ import { bsonText, isBson } from "./bson";
 import { type CellKind, cellKind, cellText, isNumericType } from "./cells";
 import type { DataCell, DataResultColumn, DataRow } from "./types";
 
-// The data grid: Glide Data Grid (MIT, canvas) with only the text cell
-// renderer, so its markdown, image and number editors stay out of the
-// bundle. Used for table pages and SQL results; it lives in the lazy Data
-// chunk only.
-
-// Style G (./g.css): the canvas needs literal colors, so translucent
-// tints are pre-blended onto the panel's #000.
 const sans =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 const mono = 'ui-monospace, "SF Mono", Menlo, monospace';
@@ -66,8 +59,6 @@ const theme: Partial<Theme> = {
   roundingRadius: 6,
 };
 
-// Ids, numbers, times and raw values in mono and quieter, as G1 shows them;
-// only NULL and masked values are dim.
 const monoCell: Partial<Theme> = { fontFamily: mono, baseFontStyle: "12px" };
 const quietMono: Partial<Theme> = { ...monoCell, textDark: "#a3a3a3" };
 const kindTheme: Partial<Record<CellKind, Partial<Theme>>> = {
@@ -101,8 +92,6 @@ export type GridCol = DataResultColumn & {
   editable?: boolean;
 };
 
-// Glide's overlay editor renders into #portal: the grid's module brings
-// one, as it loads only with the Data panel.
 if (!document.getElementById("portal")) {
   const el = document.createElement("div");
   el.id = "portal";
@@ -110,21 +99,15 @@ if (!document.getElementById("portal")) {
   document.body.append(el);
 }
 
-// Glide types each renderer by its cell kind but takes them as one array of
-// the union, which TypeScript can't relate; its own AllCellRenderers is
-// declared the same widened way.
 const renderers = [textCellRenderer, markerCellRenderer] as NonNullable<
   ComponentProps<typeof DataEditorCore>["renderers"]
 >;
 
-// Required by the core editor; no image cells here, so it stays idle.
 const imageWindowLoader = new ImageWindowLoaderImpl();
 
-/** A column's header: "customer_id →", "created_at UTC ↓". */
 const headerTitle = (c: GridCol) =>
   `${c.name}${c.type_name === "timestamptz" ? " UTC" : ""}${c.link ? " →" : ""}${c.sort ? ` ${c.sort}` : ""}`;
 
-/** Width from the header and the first rows: characters × a constant. */
 function columnWidth(
   title: string,
   typeName: string,
@@ -198,7 +181,6 @@ export function Grid({
       }),
     [columns, rows],
   );
-  // Glide left-aligns every header; numeric ones go right, over their values.
   const drawHeader = useCallback<DrawHeaderCallback>(
     ({ ctx, column, columnIndex, rect, theme, isSelected }, drawContent) => {
       const type = columns[columnIndex]?.type_name;
@@ -270,7 +252,6 @@ export function Grid({
     };
   };
 
-  // Never taller than the rows, so short results don't trail empty lines.
   const maxHeight = 32 + rows.length * 34 + 14;
 
   return (
@@ -311,8 +292,6 @@ export function Grid({
             : undefined
         }
         onCellClicked={([col, row]) => {
-          // A click on the cell already selected changes no selection;
-          // it still asks for its row (its details, outside edit mode).
           onSelectRow?.(row);
           const column = columns[col];
           if (column?.link && onFollow && rows[row]?.[col] !== null)
@@ -329,9 +308,7 @@ export function Grid({
         }
         onKeyDown={(e) => {
           if (e.key === "Escape") onEscape?.();
-          // The selected cell's row, or the selected row (Shift+Space).
           const row = selection.current?.cell[1] ?? selection.rows.first();
-          // Plain Space only: Shift and Ctrl+Space select rows and columns.
           const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
           if (onDetails && plain && e.key === " " && row !== undefined) {
             e.cancel();
@@ -339,7 +316,6 @@ export function Grid({
             onDetails(row);
           }
         }}
-        // Delete stages the row's deletion instead of clearing cells.
         onDelete={(sel) => {
           const row = sel.current?.cell[1] ?? sel.rows.first();
           if (onDeleteRow && row !== undefined) onDeleteRow(row);

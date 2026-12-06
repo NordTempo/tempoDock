@@ -15,7 +15,6 @@ import { imageLabel } from "../service/releases";
 import { ReleaseSteps } from "../service/Steps";
 import { type PlanRow, promoteCli } from "./plan";
 
-/** Why the API skipped a service, when it sends no message. */
 const skipReasons: Record<SkippedService["reason"], string> = {
   missing_in_target: "not in the target environment",
   no_active_release: "nothing active in the source",
@@ -67,8 +66,6 @@ export function PromotePanel({
   }
 
   const services = goes.map((r) => r.service).filter((s) => picked.has(s));
-  // Services skipped here are left out of the request, so name the rest
-  // unless the plan has nothing to skip.
   const all = services.length === plan.length;
   const cli = promoteCli(source, target, all ? undefined : services);
   const production = to.environment.kind === "production";
@@ -175,7 +172,6 @@ export function PromotePanel({
   );
 }
 
-/** The releases a promote created, live, and what it skipped. */
 function Progress({
   project,
   from,
@@ -193,7 +189,6 @@ function Progress({
   const target = to.environment.name;
   const promoted = result.promoted ?? [];
   const skipped = result.skipped ?? [];
-  // Release events patch these as the deploys move (data/live.ts).
   const releases = useQueries({
     queries: promoted.map(({ service, release }) =>
       queries.release(
@@ -209,7 +204,6 @@ function Progress({
   });
   const busy = rows.some((r) => inFlight(r.release.status));
   const failed = rows.find((r) => r.release.status === "failed");
-  // The steps of the one in flight, else the one that failed.
   const focus = rows.find((r) => inFlight(r.release.status)) ?? failed;
   const twin =
     focus && to.services.find((s) => s.service.name === focus.service);

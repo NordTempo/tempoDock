@@ -46,7 +46,6 @@ export function AccessLine({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   );
 }
 
-/** What a mode means for visitors, in one line. */
 function note(mode: AccessMode, ref: ServiceRef) {
   switch (mode) {
     case "password":
@@ -58,7 +57,6 @@ function note(mode: AccessMode, ref: ServiceRef) {
   }
 }
 
-/** A note as a sentence of its own: "Visitors type ... too." */
 const sentence = (s: string) => `${s.charAt(0).toUpperCase()}${s.slice(1)}.`;
 
 function AccessEditor({
@@ -74,7 +72,6 @@ function AccessEditor({
   const [mode, setMode] = useState(current.mode);
   const [username, setUsername] = useState(current.username ?? "");
   const [password, setPassword] = useState("");
-  // A service with a password keeps it when the field is left empty.
   const keeps = current.mode === "password" && password === "";
   const req: SetAccess =
     mode === "password"

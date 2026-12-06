@@ -38,7 +38,6 @@ export function RowDrawer({
       (fk) => fk.columns?.length === 1 && fk.columns[0] === column,
     );
 
-  // "orders · id 4", or "orders" and why a row without a key is plain.
   const keyText = key
     ? Object.entries(key)
         .map(([k, v]) => `${k} ${v}`)

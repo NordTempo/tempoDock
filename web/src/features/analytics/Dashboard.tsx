@@ -122,7 +122,6 @@ function Main({
   const o = stats.overview;
   const p = stats.previous;
   const panel = { project, site, stats, range, filters, onPick };
-  // What the changes are against, for each tile's hover.
   const against =
     cmp === "year" ? "a year before" : `previous ${length(range)}`;
   const changes = {
@@ -138,7 +137,6 @@ function Main({
   };
   return (
     <>
-      {/* Six tiles in one row on wide windows; two rows of three below 1400px. */}
       <div className="grid grid-cols-3 gap-x-4 gap-y-3 tabular-nums min-[1400px]:grid-cols-6">
         <Kpi
           label="Visitors"
@@ -180,7 +178,6 @@ function Main({
         />
         <Kpi label="Events" value={count(o.events)} change={changes.events} />
       </div>
-      {/* Said once, and only when a tile shows a change. */}
       {Object.values(changes).some(Boolean) && (
         <p className="-mt-2 text-xs text-faint">
           Changes compare with{" "}
@@ -258,11 +255,6 @@ function Main({
   );
 }
 
-/**
- * The chosen metric per hour or day, zero where nothing happened. The axis
- * starts at the first bucket's start, so the partial first hour or day
- * shows; a range with nothing in it shows the empty text, not a flat line.
- */
 function Chart({
   stats,
   metric,
@@ -270,7 +262,6 @@ function Chart({
 }: {
   stats: SiteStats;
   metric: Metric;
-  /** The range ended before now: picked days with an end. */
   ended: boolean;
 }) {
   const step = stats.bucket === "hour" ? 3_600_000 : 86_400_000;
@@ -286,7 +277,6 @@ function Chart({
     return out;
   }, [stats, metric, step, start]);
   const markers = useMemo(() => chartMarkers(stats.markers), [stats.markers]);
-  // Outages from the service's uptime checks; one still open runs to now.
   const bands = useMemo(
     () =>
       (stats.outages ?? []).map((o) => {
@@ -320,10 +310,6 @@ function Chart({
   );
 }
 
-/**
- * A panel of one dimension's top values, with tabs for related ones. The
- * dashboard's own dimensions come with it; the others load when picked.
- */
 function Breakdown({
   title,
   tabs,
@@ -346,7 +332,6 @@ function Breakdown({
   const [tab, setTab] = useState(0);
   const [label, dimension] = tabs[tab] ?? ["Top", "page"];
   const loaded = stats.breakdowns[dimension];
-  // Not while the store is unreachable: the dashboard already says so.
   const fetched = useBreakdown(
     project,
     site,
@@ -359,7 +344,6 @@ function Breakdown({
     <section aria-label={title} className="flex min-w-0 flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 className="text-sm font-semibold">{title}</h3>
-        {/* The app's one segmented control, as everywhere else. */}
         {tabs.length > 1 && (
           <span className="seg">
             {tabs.map(([l], i) => (
@@ -392,7 +376,6 @@ const kindLabel = {
   outbound: "link",
 } as const;
 
-/** Live visitors and the latest events, over the site's live stream. */
 function Live({ project, site }: { project: string; site: string }) {
   const { live, lost, paused } = useSiteLive(project, site);
   return (
@@ -417,7 +400,6 @@ function Live({ project, site }: { project: string; site: string }) {
       <ol className="flex flex-col text-xs">
         {live?.recent?.map((v, i) => (
           <li
-            // Events have no ID; the list is replaced whole on each view.
             key={i}
             className="grid grid-cols-[52px_40px_minmax(0,1fr)] gap-x-2 border-b border-soft py-1"
           >

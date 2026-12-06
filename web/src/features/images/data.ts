@@ -10,10 +10,6 @@ import { keys, servicePath } from "../../data/queries";
 import type { Release, ServiceRef } from "../../data/types";
 
 // Image vulnerability scanning (ADR 0074): the org's Images page, one
-// image's page, a service's live image on its overview and a release's
-// scan on its page. Scans change through `scan` events (applyScanEvent,
-// from data/live.ts); nothing polls. In the initial bundle with live.ts,
-// so it holds keys, queries and the event only.
 
 type Schemas = components["schemas"];
 export type ImageScan = Schemas["ImageScan"];
@@ -83,7 +79,6 @@ export const useScanService = () =>
           { params: { path: servicePath(ref) }, body: { release } },
         ),
       ),
-    // Its scan events patch the overview and releases as it moves on.
     () => [imageKeys.all, ["audit"]],
     (_vars, scan) => [`Scan of ${scan.image} queued`, "info"],
   );

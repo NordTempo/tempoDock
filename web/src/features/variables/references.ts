@@ -1,6 +1,5 @@
 import type { Variable } from "../../data/types";
 
-/** Matches ${{service.KEY}} and ${{shared.KEY}}, like the daemon. */
 const refRe = /\$\{\{\s*([a-z0-9-]+)\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 
 export const hasReference = (value: string) => /\$\{\{/.test(value);

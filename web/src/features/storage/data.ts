@@ -5,8 +5,6 @@ import { useAction } from "../../data/action";
 import { registryKey } from "../registry/data";
 
 // Storage connections (ADR 0034): S3-compatible buckets defined once and
-// used by what keeps data in object storage. storage.* audit events
-// refetch the list (data/live.ts).
 
 type Schemas = components["schemas"];
 export type Storage = Schemas["Storage"];
@@ -23,7 +21,6 @@ export const storageQuery = () =>
 
 export const useStorage = () => useSuspenseQuery(storageQuery()).data;
 
-/** A storage mutation: refetches the list and the registry, which names it. */
 const useStorageAction = <Vars, Data>(
   mutationFn: (vars: Vars) => Promise<Data>,
 ) => useAction(mutationFn, () => [storageKey, registryKey, ["audit"]]);

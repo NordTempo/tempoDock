@@ -19,8 +19,6 @@ const Window = lazy(() => import("./DeployDialog"));
 
 type Open = { serviceRef: ServiceRef; start: DeployStart; n: number };
 
-// The open window lives outside React, like the create dialogs, so the
-// palette and pages can open one without a provider of their own.
 let current: Open | null = null;
 let opened = 0;
 const listeners = new Set<() => void>();
@@ -58,10 +56,6 @@ export function DeployHost() {
 const isDirectory = (e: FileSystemEntry): e is FileSystemDirectoryEntry =>
   e.isDirectory;
 
-/**
- * The deployable item of a drop. Entries must be taken during the drop
- * event; the browser empties the DataTransfer afterwards.
- */
 function readDrop(data: DataTransfer): Dropped | null {
   const item = data.items[0];
   const entry = item?.webkitGetAsEntry();
@@ -79,9 +73,6 @@ export function useDropTarget(
   onDrop: (dropped: Dropped) => void,
 ) {
   const [over, setOver] = useState(false);
-  // dragenter and dragleave fire for every element crossed; count them.
-  // A fresh count each time it turns on: a drag that ended while it was
-  // off left its count behind.
   const depth = useMemo(() => ({ current: 0 }), [enabled]);
   const files = (e: DragEvent) =>
     e.dataTransfer?.types.includes("Files") ?? false;

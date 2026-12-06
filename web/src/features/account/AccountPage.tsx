@@ -17,18 +17,8 @@ import { AgentSettings } from "./AgentSettings";
 import { myEmailQuery, useSetMyEmail, useUpdateName } from "./data";
 import { TwoFactorSection } from "./TwoFactorSection";
 
-// The signed-in person's own account (`dock whoami`, `dock me name`, `dock
-// token list --mine`, `dock me password`, `dock me two-factor`): who they
-// are, their name, role and tokens, two-factor sign-in and changing their
-// password.
-
-/** The API's minimum for a new password. */
 const MIN_PASSWORD = 12;
 
-/**
- * Changes the caller's password. The answer sets a fresh session cookie;
- * every other session and `dock login` token of theirs ends.
- */
 const useChangePassword = () =>
   useAction(
     (req: components["schemas"]["ChangePasswordRequest"]) =>
@@ -118,7 +108,6 @@ export function AccountPage() {
             This session is a token; tokens have no password.
           </p>
         )}
-        {/* The page's CLI equivalents, in the usual mono footer. */}
         <p className="font-mono text-2xs text-mut">
           dock whoami · dock can · dock agent settings · dock me password · dock
           me two-factor · dock me email · dock token list --mine
@@ -128,10 +117,6 @@ export function AccountPage() {
   );
 }
 
-/**
- * The caller's display name as a field: Save sends it once it differs,
- * and says Saved until it is edited again.
- */
 function NameField({ name }: { name: string }) {
   const update = useUpdateName();
   const [value, setValue] = useState(name);
@@ -215,10 +200,6 @@ function MyAgents() {
   );
 }
 
-/**
- * The caller's `dock login` tokens and those they created, which they may
- * revoke with any role. Admins create tokens in the organization's settings.
- */
 function OwnTokens() {
   const tokens = useOwnTokens();
   const admin = useIsAdmin();
@@ -240,10 +221,6 @@ function OwnTokens() {
   );
 }
 
-/**
- * The mail you may turn off: access requests waiting for you to decide.
- * Security notices, invites and reset links always come.
- */
 function EmailSection() {
   const mine = useQuery(myEmailQuery()).data;
   const set = useSetMyEmail();
@@ -289,7 +266,6 @@ function ChangePassword() {
     (mismatch ? "Doesn't match the new password." : undefined) ??
     v.required(!again && !!next, "Type the new password again.");
   const ready = !!current && next.length >= MIN_PASSWORD && again === next;
-  // Typing again clears the last answer.
   const edit = (set: (value: string) => void) => (value: string) => {
     set(value);
     change.reset();
@@ -366,10 +342,6 @@ function ChangePassword() {
   );
 }
 
-/**
- * A password input with its label, a note after the label, and what is
- * wrong with it under it (useValidation).
- */
 function Password({
   label,
   note,

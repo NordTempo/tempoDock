@@ -21,9 +21,6 @@ import {
 } from "./data";
 
 // The platform's outside heartbeat (ADR 0097), on the console's Alerts
-// page under its channels: a URL Dock requests every few minutes while
-// it runs, so a monitor outside this server notices when the pings
-// stop. One status line; the URL is a secret and only ever typed here.
 
 const what =
   "Dock requests this URL every few minutes while it runs, so a monitor outside this server notices when the pings stop.";
@@ -81,7 +78,6 @@ export function Heartbeat() {
         <SetHeartbeat
           minutes={heartbeat?.minutes}
           onClose={() => {
-            // The last test was of the heartbeat this one replaces.
             test.reset();
             setEditing(false);
           }}
@@ -122,10 +118,6 @@ export function Heartbeat() {
   );
 }
 
-/**
- * How the pings are going, on one line; while they fail, the last error,
- * when one last went through and the alert they opened.
- */
 function Status({ heartbeat: hb }: { heartbeat: HeartbeatState }) {
   const alert = useOpenAlerts("platform").find(isHeartbeatAlert);
   const failing = hb.failures > 0;
@@ -182,15 +174,10 @@ function Status({ heartbeat: hb }: { heartbeat: HeartbeatState }) {
   );
 }
 
-/**
- * The form that sets the heartbeat, or replaces it: the URL is never
- * returned, so a change types it again.
- */
 function SetHeartbeat({
   minutes,
   onClose,
 }: {
-  /** The interval now, when one is set. */
   minutes: number | undefined;
   onClose: () => void;
 }) {

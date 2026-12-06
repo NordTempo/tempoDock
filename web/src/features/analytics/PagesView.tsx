@@ -5,10 +5,7 @@ import { type Filter, type StatsRange, sitePagesQuery } from "./data";
 import { count, duration, filled, Spark } from "./parts";
 
 // A site's pages (ADR 0121): each page's visitors over the range, views,
-// time to the next page, bounce and exit rates, and LCP, the most visited
-// first.
 
-/** LCP's limits: good up to 2.5 s, poor past 4 s (Web Vitals). */
 const lcpGood = 2500;
 const lcpPoor = 4000;
 
@@ -111,6 +108,5 @@ export function PagesView({
   );
 }
 
-/** n of all as a whole percentage, "-" when all is 0. */
 const rate = (n: number, all: number) =>
   all ? `${Math.round((n / all) * 100)}%` : "-";

@@ -46,10 +46,6 @@ export function AgentRulesPage() {
   );
 }
 
-/**
- * The organization's tokens, each with whether the rules apply to it.
- * Nothing for someone who may read the rules but not the tokens.
- */
 function Bypass() {
   const tokens = (useQuery(queries.tokens()).data ?? []).filter(
     (t) => t.origin === "manual" && !t.revoked_at && !t.platform,
@@ -90,7 +86,6 @@ function Bypass() {
                   ` on ${t.project}${t.environment ? `/${t.environment}` : ""}`}
               </td>
               <td className="py-0">
-                {/* The label is the hit area: at least 24 px square. */}
                 <label
                   className="inline-flex min-h-[24px] min-w-[24px] cursor-pointer items-center justify-center"
                   title={

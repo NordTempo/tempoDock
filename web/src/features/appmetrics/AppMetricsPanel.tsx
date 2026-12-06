@@ -18,11 +18,6 @@ import {
 import { MetricChart } from "./MetricChart";
 
 // The Metrics tab's app metrics (ADR 0075, mock C): the service's pinned
-// charts of what its apps send over OTLP, Dock's charts of their runtime
-// metrics until someone pins others, and Add chart: a metric, how it
-// combines and the attribute that splits it, previewed before pinning.
-// Pinning is a service setting (deploy access); the whole dashboard is
-// saved in order.
 
 const MAX_CHARTS = 24;
 
@@ -43,13 +38,10 @@ export function AppMetricsPanel({
   serviceRef: ServiceRef;
   range: AppMetricsRange;
 }) {
-  // Not suspense: a trace store that doesn't answer costs this section,
-  // not the tab. The route prefetches it.
   const { data: m, error } = useQuery(appMetricsQuery(ref, range));
   const canDeploy = useCanDeploy(ref);
   const pin = usePinCharts(ref);
   const [adding, setAdding] = useState(false);
-  // Unpin shows while editing: one button a chart is too much chrome.
   const [editing, setEditing] = useState(false);
   if (!m)
     return (
@@ -97,7 +89,6 @@ export function AppMetricsPanel({
       >
         App metrics
       </SectionHead>
-      {/* The heading keeps its own margin, as the tab's other sections. */}
       <div className="flex flex-col gap-3">
         <Why metrics={m} />
         {adding && (
@@ -170,11 +161,6 @@ export function AppMetricsPanel({
   );
 }
 
-/**
- * Why there is nothing to chart, or what the caps cut: tracing off, the
- * service's metrics going elsewhere, none sent yet, or a metric whose
- * new series were cut, with the attribute to drop.
- */
 function Why({ metrics: m }: { metrics: AppMetrics }) {
   if (m.tracing_off)
     return (
@@ -217,7 +203,6 @@ function Why({ metrics: m }: { metrics: AppMetrics }) {
   );
 }
 
-/** Add chart: pick a metric, its aggregation and attribute; preview; pin. */
 function AddChart({
   serviceRef: ref,
   range,

@@ -2,12 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { accessQueries, useRoles } from "./data";
 
 // Effective access (ADR 0080): what a person can do, worked out from
-// their groups and one-off grants. Rows are the area roles, columns the
-// environments they see; a cell is the role's level there, and hovering
-// it says which grants give it. Org-wide roles (members, org settings,
-// usage) are one line above.
 
-/** At most this many environments side by side; the rest scroll. */
 const maxColumns = 40;
 
 export function AccessView({ who }: { who: string }) {

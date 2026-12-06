@@ -105,12 +105,6 @@ export function EnvironmentTable({ env }: { env: EnvironmentView }) {
   );
 }
 
-/**
- * One service: its status, its release (with a failed deploy marked
- * beside it) and where it's reached: its domain, or the private address
- * other services use. `hidden` is a failed deploy a later rollback or
- * restart hides (failed.ts), marked until a newer deploy succeeds.
- */
 const ServiceRow = memo(function ServiceRow({
   view,
   hidden,
@@ -126,7 +120,6 @@ const ServiceRow = memo(function ServiceRow({
     latest_release: latest,
   } = view;
   const ref = serviceRef(service);
-  // The latest release if it failed, else one a rollback or restart hides.
   const failed =
     (!deploying && latest?.status === "failed" ? latest : undefined) ?? hidden;
   const [primary, ...rest] = [...view.domains].sort(
@@ -154,8 +147,6 @@ const ServiceRow = memo(function ServiceRow({
       <td className="py-2.5 font-mono">
         {active ? `r${active.number}` : <span className="text-faint">·</span>}
         {deploying && <span className="text-prog"> → r{deploying.number}</span>}
-        {/* A failed deploy is state here, a mark beside what serves; the
-            problems above say what went wrong (a failure is said once). */}
         {failed && (
           <Link
             to="/$org/$project/$environment/$service/history/$number"
@@ -175,7 +166,6 @@ const ServiceRow = memo(function ServiceRow({
             {rest.length > 0 && (
               <span className="text-mut"> +{rest.length}</span>
             )}
-            {/* What a domain waits for, in words, not a bare mark. */}
             {primary.status !== "active" ? (
               <div
                 className={`font-sans text-2xs ${toneText[domainState(primary).tone]}`}

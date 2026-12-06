@@ -14,10 +14,6 @@ import { Frame, FrameReader, frame, resizeFrame } from "./frames";
 
 type ExecTicket = components["schemas"]["ExecTicket"];
 
-/**
- * The Exit frame's payload, apitypes.ExecEnd. It travels only over the
- * socket, so OpenAPI has no schema for it to derive from.
- */
 type ExecEnd = {
   exit_code?: number;
   code?: string;
@@ -26,7 +22,6 @@ type ExecEnd = {
   release: number;
 };
 
-/** Where a session is: not opened, opening, open, or ended (how). */
 type Session =
   | { at: "idle" }
   | { at: "connecting" }
@@ -49,12 +44,9 @@ export function ShellPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const [ticket, setTicket] = useState<ExecTicket | null>(null);
   const [ready, setReady] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  // Counts connection attempts: Disconnect and leaving the tab move it on,
-  // so a ticket that arrives for an older attempt opens nothing.
   const attempt = useRef(0);
   const connectId = useId();
   const denied = useWhyNot("admin", ref);
-  // Set when Disconnect closes the socket, to say so.
   const leaving = useRef(false);
   const getTicket = useAction(
     () =>
@@ -67,8 +59,6 @@ export function ShellPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
     () => [],
   );
 
-  // One terminal for the tab's life; a session writes into it. xterm.js
-  // and its stylesheet load here, so no other page pays for them.
   useMountEffect(() => {
     let gone = false;
     let cleanup = () => {};
@@ -103,10 +93,8 @@ export function ShellPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         t.open(box.current);
         fit.fit();
         term.current = { t, fit };
-        // Once the terminal is there, Connect has focus: Enter opens the shell.
         flushSync(() => setReady(true));
         document.getElementById(connectId)?.focus();
-        // Fits to the box when the window or the layout changes it.
         const seen = new ResizeObserver(() => fit.fit());
         seen.observe(box.current);
         const input = t.onData((d) =>
@@ -143,7 +131,6 @@ export function ShellPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       if (attempt.current === mine) setSession({ at: "idle" });
       return;
     }
-    // Disconnected (or left) while the ticket was on its way.
     if (attempt.current !== mine) return;
     setTicket(tk);
     tt.t.reset();
@@ -246,7 +233,6 @@ export function ShellPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   );
 }
 
-/** The line under the terminal: what the session is doing or how it ended. */
 function SessionLine({ session }: { session: Session }) {
   switch (session.at) {
     case "idle":

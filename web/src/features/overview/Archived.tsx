@@ -10,7 +10,6 @@ import { imageLabel } from "../service/releases";
 import { ArchivedPageActions } from "./ArchivedActions";
 import { Activity } from "./Live";
 
-/** What an archived service ran: its last release's image, or its own. */
 const lastImage = ({ service, active_release, latest_release }: ServiceView) =>
   (active_release && imageLabel(active_release)) ||
   (latest_release && imageLabel(latest_release)) ||

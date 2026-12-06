@@ -7,7 +7,6 @@ import { dockBuilt } from "../service/builtImage";
 import { shortImage } from "../service/releases";
 import { type Step, stages, step } from "./pipeline";
 
-/** Services a grid shows before "N more" sends you to the project. */
 const MAX_ROWS = 12;
 
 /**
@@ -22,7 +21,6 @@ export function ProjectGrid({ overview }: { overview: ProjectOverview }) {
   const org = useOrg();
   const project = overview.project.name;
   const { previews, lanes } = stages(overview.environments);
-  // Production's services first, in its order, then any only elsewhere.
   const names = [
     ...new Set(
       [...lanes]
@@ -86,7 +84,6 @@ export function ProjectGrid({ overview }: { overview: ProjectOverview }) {
                       key={e.environment.name}
                       project={project}
                       view={here}
-                      // What lies between the column before and this one.
                       between={
                         before && {
                           from: before.environment.name,
@@ -113,10 +110,6 @@ export function ProjectGrid({ overview }: { overview: ProjectOverview }) {
   );
 }
 
-/**
- * An environment's column heads: the step column before it (unnamed),
- * then its name with its lock and how many changes wait to apply.
- */
 function LaneHead({
   env,
   first,
@@ -146,7 +139,6 @@ function LaneHead({
   );
 }
 
-/** A service's previews by pull request: "pr212, pr88", or "none". */
 function previewsOf(previews: ProjectOverview["environments"], name: string) {
   const prs = previews
     .filter((e) => e.services.some((s) => s.service.name === name))
@@ -157,11 +149,6 @@ function previewsOf(previews: ProjectOverview["environments"], name: string) {
     : prs.join(", ");
 }
 
-/**
- * A service's cells in one environment: what lies between it and the
- * column before (the step), then its state, release and image, linking
- * to the service there.
- */
 function LaneCells({
   project,
   view,
@@ -209,12 +196,6 @@ function LaneCells({
   );
 }
 
-/**
- * What lies between two environments for one service, said briefly:
- * the earlier one's image failing in the later one links to that release, a newer image offers Promote (the
- * project's compare page with the promote panel open), settings that
- * differ are counted with the list in the title.
- */
 function StepCell({
   project,
   from,

@@ -17,9 +17,6 @@ import {
 } from "../../ui/kit";
 
 // The platform's tokens (ADR 0080): credentials that run the platform
-// with a platform role and act in no organization, the platform logins
-// people made with `dock login --platform`, and legacy tokens from before
-// that are both an org's and the platform's until split.
 
 type Token = components["schemas"]["Token"];
 type Role = components["schemas"]["CreatePlatformTokenRequest"]["role"];
@@ -62,7 +59,6 @@ const useSplit = () =>
     () => [tokensKey, ["audit"]],
   );
 
-/** What a token in the platform's list is. */
 function kind(t: Token) {
   if (t.platform === "login") return `platform login of ${t.user}`;
   if (t.platform) return `platform ${t.platform}`;
@@ -232,7 +228,6 @@ export function PlatformTokensPage() {
   );
 }
 
-/** Creating a platform token: a name, a role and when it expires. */
 function CreateForm({
   onCreated,
   onCancel,

@@ -18,9 +18,6 @@ import {
 } from "./drain";
 
 // The server page's Drain section (ADR 0063): plan moving every
-// environment (or every one of a kind) off the server, start it, follow it
-// one environment at a time, and see what the server forwards after. The
-// drain's state comes from server_drain events (drain.ts).
 
 type Kind = EnvironmentKind | "";
 
@@ -54,10 +51,6 @@ export function DrainSection({ detail }: { detail: ServerDetail }) {
   );
 }
 
-/**
- * Kinds the server no longer accepts but still holds environments of,
- * with how many: what unticking a kind left behind.
- */
 function leftBehind(detail: ServerDetail): [EnvironmentKind, number][] {
   const s = detail.server;
   const out: [EnvironmentKind, number][] = [];
@@ -72,7 +65,6 @@ function leftBehind(detail: ServerDetail): [EnvironmentKind, number][] {
   return out;
 }
 
-/** The CLI equivalent of a drain request. */
 function drainCli(name: string, req: DrainRequest) {
   const parts = [`dock server drain ${name}`];
   if (req.kind) parts.push(`--kind ${kindLabel[req.kind]}`);
@@ -82,7 +74,6 @@ function drainCli(name: string, req: DrainRequest) {
   return parts.join(" ");
 }
 
-/** Why a server can't take an environment of kind, or "" when it can. */
 function unfit(s: Server, kind: EnvironmentKind) {
   if (s.status !== "online") return s.status;
   if (s.drain) return "draining";
@@ -91,7 +82,6 @@ function unfit(s: Server, kind: EnvironmentKind) {
   return accepts ? "" : `no ${kindLabel[kind]}`;
 }
 
-/** What to drain, the plan with a target per project, and Start. */
 function Planner({ detail }: { detail: ServerDetail }) {
   const name = detail.server.name;
   const servers = useServers().filter(
@@ -101,7 +91,6 @@ function Planner({ detail }: { detail: ServerDetail }) {
   const start = useStartDrain();
   const [kind, setKind] = useState<Kind>("");
   const [hold, setHold] = useState(30);
-  // A project's target, by "org/project", where the operator chose one.
   const [targets, setTargets] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState(false);
   const req = (k: Kind, t: Record<string, string>): DrainRequest => ({
@@ -282,7 +271,6 @@ function Planner({ detail }: { detail: ServerDetail }) {
   );
 }
 
-/** One planned environment, with a choice of target for its project. */
 function PlanRow({
   item: it,
   servers,
@@ -342,7 +330,6 @@ const itemTone: Record<DrainItem["status"], string> = {
   skipped: "text-mut",
 };
 
-/** What a moving environment is doing: its step, or its latest pass. */
 function stepWords(it: DrainItem) {
   const m = it.move;
   if (!m || it.status !== "moving") return it.status === "moved" ? "done" : "";
@@ -357,7 +344,6 @@ function stepWords(it: DrainItem) {
   return m.step;
 }
 
-/** A running or paused drain: what it does now, and the way on. */
 function DrainRun({ drain }: { drain: ServerDrain }) {
   const name = drain.server;
   const resume = useResumeDrain();
@@ -419,7 +405,6 @@ function DrainRun({ drain }: { drain: ServerDrain }) {
   );
 }
 
-/** A drain's environments with how far each got. */
 function Items({ drain }: { drain: ServerDrain }) {
   return (
     <Panel>
@@ -470,7 +455,6 @@ function Items({ drain }: { drain: ServerDrain }) {
   );
 }
 
-/** The last drain's outcome, once it ended. */
 function DrainResult({ drain }: { drain: ServerDrain }) {
   const moved = (drain.items ?? []).filter((i) => i.status === "moved").length;
   const skipped = (drain.items ?? []).filter(
@@ -495,7 +479,6 @@ function DrainResult({ drain }: { drain: ServerDrain }) {
   );
 }
 
-/** Ports the server forwards for services that moved away from it. */
 function Forwards({ drain }: { drain: ServerDrain }) {
   return (
     <div className="flex flex-col gap-1.5">

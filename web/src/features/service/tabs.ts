@@ -33,7 +33,6 @@ export const serviceTabs = [
     key: "g t",
     group: "watch",
   },
-  // Services with a domain only: their site's browser errors for now
   // (ADR 0059), next to Logs and Requests, the other places problems show.
   {
     label: "Errors",
@@ -41,7 +40,6 @@ export const serviceTabs = [
     key: "g e",
     group: "watch",
   },
-  // CPU and memory, and where a service has them its uptime checks
   // (ADR 0055) and the health check on its server: Resources and Uptime
   // in one (ADR 0076).
   {
@@ -59,14 +57,12 @@ export const serviceTabs = [
     group: "operate",
   },
   // A terminal in the running container (ADR 0111), for those with admin
-  // there (canShell). G X, "exec".
   {
     label: "Shell",
     to: "/$org/$project/$environment/$service/shell",
     key: "g x",
     group: "operate",
   },
-  // Database services only (isDatabase). G B, "base".
   {
     label: "Data",
     to: "/$org/$project/$environment/$service/data",
@@ -80,16 +76,12 @@ export const serviceTabs = [
     group: "operate",
   },
   // Releases and the audit trail; a release opens under it (ADR 0076).
-  // History and Settings are the service's record and its configuration.
   {
     label: "History",
     to: "/$org/$project/$environment/$service/history",
     key: "g h",
     group: "record",
   },
-  // Everything that configures it, on one page with a list of sections:
-  // source, running, deploys, health and uptime, domains and, when
-  // stateful, backups. Last, as on every level. G S, settings everywhere.
   {
     label: "Settings",
     to: "/$org/$project/$environment/$service/settings",

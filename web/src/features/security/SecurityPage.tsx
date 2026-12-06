@@ -23,7 +23,6 @@ import {
 
 const DismissFinding = lazy(() => import("./DismissFinding"));
 
-/** A result with the server it is from. */
 type Row = { server: string; check: HostCheck };
 
 /**
@@ -39,8 +38,6 @@ export function SecurityPage() {
   const check = useCheckHost();
   const restore = useRestoreFinding();
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set());
-  // Why each server's last Check now failed, shown beside it until retried.
-  // A Map, so a server named like an Object member reads nothing.
   const [failed, setFailed] = useState<ReadonlyMap<string, string>>(new Map());
   const [dismissing, setDismissing] = useState<Row | null>(null);
 
@@ -297,10 +294,8 @@ export function SecurityPage() {
   );
 }
 
-/** Rows a list shows at most; `dock server checks` lists every one. */
 const maxRows = 200;
 
-/** Says how many rows a capped list left out. */
 function More({ shown, total }: { shown: number; total: number }) {
   if (total <= shown) return null;
   return (
@@ -311,13 +306,10 @@ function More({ shown, total }: { shown: number; total: number }) {
   );
 }
 
-/** The line in place of findings when there are none: all clear only when every server checked. */
 function allClear(all: HostChecks[]) {
   const unchecked = all.filter((s) => !s.checked_at).length;
   if (unchecked === all.length)
     return "No server has checked its host yet. Servers check about once a day.";
-  // A last check that failed shows an earlier one (if any), and an unchecked
-  // server shows nothing: neither is an all-clear.
   const failed = all.filter((s) => s.error).length;
   const notes = [
     unchecked > 0 &&
@@ -330,7 +322,6 @@ function allClear(all: HostChecks[]) {
   return "Nothing to fix on any server.";
 }
 
-/** A finding's severity as a dot; grey for one that can't tell. */
 function Dot({ check }: { check: HostCheck }) {
   const color =
     check.status !== "finding"
@@ -349,7 +340,6 @@ function Dot({ check }: { check: HostCheck }) {
   );
 }
 
-/** A server's last check in a few words: "1 critical, 3 warnings" or why it failed. */
 function Summary({ checks: s }: { checks: HostChecks }) {
   if (!s.checked_at) return <span className="text-mut">not checked yet</span>;
   const { critical, warning, info } = s.counts;
@@ -388,7 +378,6 @@ function Summary({ checks: s }: { checks: HostChecks }) {
   );
 }
 
-/** Text with `commands` in backticks shown as code. */
 function Commands({ text }: { text: string }) {
   if (!text) return <span className="text-mut">-</span>;
   return (
@@ -406,7 +395,6 @@ function Commands({ text }: { text: string }) {
   );
 }
 
-/** Splits text on backticks: each part, whether it is code, and where it starts (a key). */
 function codeParts(text: string) {
   let at = 0;
   return text.split("`").map((part, i) => {

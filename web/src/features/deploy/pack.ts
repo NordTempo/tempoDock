@@ -28,7 +28,6 @@ export type Entry =
   | { kind: "dir"; name: string; list: List };
 export type List = () => Promise<Entry[]>;
 
-/** Archive bytes; ArrayBuffer-backed, as CompressionStream takes them. */
 type Bytes = Uint8Array<ArrayBuffer>;
 
 export type PackStats = {
@@ -71,13 +70,10 @@ export function pack(
   return { stream: tar.pipeThrough(new CompressionStream("gzip")), stats };
 }
 
-// ---- The walk (internal/pack.Write) ----
-
 type Decision = "include" | "skip" | "descend";
 
 type Filter = {
   decide(rel: string, isDir: boolean): Decision;
-  /** An included directory's entries, before they are visited. */
   enter(rel: string, entries: Entry[]): Promise<void>;
 };
 
@@ -107,12 +103,11 @@ async function* tarChunks(
   }
 
   const out = new Batch();
-  // A directory's modification time isn't exposed; use the packing time.
   const now = Math.floor(Date.now() / 1000);
 
   async function* walk(entries: Entry[], base: string): AsyncGenerator<Bytes> {
     for (const e of entries) {
-      if (e.name === ".git") continue; // the repo, or a submodule's .git file
+      if (e.name === ".git") continue;
       const rel = base ? `${base}/${e.name}` : e.name;
       const dec = filter.decide(rel, e.kind === "dir");
       if (dec === "skip") continue;
@@ -132,15 +127,13 @@ async function* tarChunks(
 
   await filter.enter("", top);
   yield* walk(top, "");
-  yield* out.add(new Uint8Array(1024)); // two zero blocks end the archive
+  yield* out.add(new Uint8Array(1024));
   if (out.size) yield out.take();
 }
 
-/** Byte order for ASCII names, like os.ReadDir's sort. */
 const sorted = (entries: Entry[]) =>
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
-/** Reads one file into the archive, checking it didn't change meanwhile. */
 async function* addFile(
   out: Batch,
   rel: string,
@@ -174,7 +167,6 @@ async function* addFile(
   stats.bytes += size;
 }
 
-/** Collects small writes into 64 KiB chunks, as pack.Write's bufio does. */
 class Batch {
   private buf = new Uint8Array(1 << 16);
   size = 0;
@@ -235,7 +227,6 @@ export function clean(p: string): string {
   return rooted ? `/${s}` : s || ".";
 }
 
-/** Go's path.Dir for a clean relative path. */
 const dirname = (p: string) => {
   const i = p.lastIndexOf("/");
   return i < 0 ? "." : p.slice(0, i);
@@ -269,10 +260,6 @@ type Pattern = {
   match: (path: string) => boolean;
 };
 
-/**
- * The root .dockerignore with Docker's matcher, so the build sees what
- * `docker build` would. Files in keep are sent even if ignored.
- */
 function dockerignore(lines: string[], keep: string[]): Filter {
   const patterns: Pattern[] = [];
   for (let p of [...lines, ...keep.map((k) => `!${k}`)]) {
@@ -291,7 +278,6 @@ function dockerignore(lines: string[], keep: string[]): Filter {
     patterns.push({ text: p, exclusion, match: compilePattern(p) });
   }
 
-  // PatternMatcher.MatchesOrParentMatches.
   const matches = (file: string) => {
     let matched = false;
     const parent = dirname(file);
@@ -313,8 +299,6 @@ function dockerignore(lines: string[], keep: string[]): Filter {
     decide(rel, isDir) {
       if (!matches(rel)) return "include";
       if (!isDir) return "skip";
-      // Walk into an ignored directory only if an exclusion pattern could
-      // re-include something inside it (the Docker CLI's shortcut).
       const within = patterns.some(
         (p) => p.exclusion && `${p.text}/`.startsWith(`${rel}/`),
       );
@@ -324,10 +308,6 @@ function dockerignore(lines: string[], keep: string[]): Filter {
   };
 }
 
-/**
- * Pattern.compile and Pattern.match: exact, prefix ("dir/**"), suffix
- * ("**\/name") or a regular expression.
- */
 function compilePattern(pattern: string): (path: string) => boolean {
   let re = "^";
   let type: "exact" | "prefix" | "suffix" | "regexp" = "exact";
@@ -395,27 +375,18 @@ function compilePattern(pattern: string): (path: string) => boolean {
   }
 }
 
-/** Whether Go's path.Match accepts the pattern: well-formed [classes] and escapes. */
 function validGlob(p: string): boolean {
   return globRegExp(p, false) !== null;
 }
 
-// ---- .gitignore (internal/pack's git rules) ----
-
 type Rule = {
   base: string;
-  /** Pattern segments; "**" matches any number of directories. */
   segs: (RegExp | "**")[];
   anchored: boolean;
   dirOnly: boolean;
   negate: boolean;
 };
 
-/**
- * .gitignore files at the root and in every directory: deeper files take
- * precedence, the last matching pattern wins, and nothing inside an ignored
- * directory can be re-included (it is never walked).
- */
 function gitignore(keep: string[]): Filter {
   const rules: Rule[] = [];
   return {
@@ -442,7 +413,6 @@ function gitignore(keep: string[]): Filter {
 /** One .gitignore line found in directory base, or null for none. */
 export function parseRule(base: string, line: string): Rule | null {
   line = line.replace(/^\ufeff/, "");
-  // Trailing spaces are ignored unless escaped with a backslash.
   while (line.endsWith(" ") && !line.endsWith("\\ ")) line = line.slice(0, -1);
   if (line === "" || line[0] === "#") return null;
   const r: Rule = {
@@ -470,9 +440,8 @@ export function parseRule(base: string, line: string): Rule | null {
       r.segs.push("**");
       continue;
     }
-    // git negates a bracket expression with "!", path.Match with "^".
     const rx = globRegExp(s.replaceAll("[!", "[^"), true);
-    if (!rx) return null; // malformed pattern; git ignores these too
+    if (!rx) return null;
     r.segs.push(rx);
   }
   return r;
@@ -484,20 +453,18 @@ function matchRule(r: Rule, rel: string, isDir: boolean) {
     if (!rel.startsWith(`${r.base}/`)) return false;
     rel = rel.slice(r.base.length + 1);
   }
-  // A pattern without a slash matches the name at any depth.
   if (!r.anchored) {
     return matchSegs(r.segs, [rel.slice(rel.lastIndexOf("/") + 1)]);
   }
   return matchSegs(r.segs, rel.split("/"));
 }
 
-/** Path segments against pattern segments; "**" matches any number of directories. */
 function matchSegs(pat: (RegExp | "**")[], name: string[]): boolean {
   for (let p = 0, n = 0; ; p++, n++) {
     const seg = pat[p];
     if (seg === undefined) return n === name.length;
     if (seg === "**") {
-      if (p === pat.length - 1) return name.length - n > 0; // "dir/**": everything inside
+      if (p === pat.length - 1) return name.length - n > 0;
       for (let i = n; i <= name.length; i++) {
         if (matchSegs(pat.slice(p + 1), name.slice(i))) return true;
       }
@@ -508,11 +475,6 @@ function matchSegs(pat: (RegExp | "**")[], name: string[]): boolean {
   }
 }
 
-/**
- * A Go path.Match pattern as a regular expression: * and ? stop at "/",
- * [classes] with ^ and ranges, \ escapes. Null when Go would report
- * ErrBadPattern. Anchored when `whole`; only the syntax is checked otherwise.
- */
 function globRegExp(p: string, whole: boolean): RegExp | null {
   const lit = (c: string) => c.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
   const chars = [...p];
@@ -548,7 +510,6 @@ function globRegExp(p: string, whole: boolean): RegExp | null {
           i = h.next;
         }
         ranges++;
-        // Go matches nothing for an inverted range; a RegExp throws.
         if (lo.c <= hi.c)
           cls += lo.c === hi.c ? lit(lo.c) : `${lit(lo.c)}-${lit(hi.c)}`;
       }
@@ -558,7 +519,6 @@ function globRegExp(p: string, whole: boolean): RegExp | null {
   return whole ? new RegExp(`^${re}$`) : /(?:)/;
 }
 
-/** One character of a [class], maybe escaped; null at the end or a bare "]" or "-". */
 function classChar(
   chars: string[],
   i: number,
@@ -573,11 +533,8 @@ function classChar(
   return { c, next: i + 1 };
 }
 
-// ---- tar (USTAR, with PAX records for long or non-ASCII names) ----
-
 const enc = new TextEncoder();
 
-/** A file ("0") or directory ("5") header, preceded by a PAX header if needed. */
 function header(
   name: string,
   mode: number,
@@ -588,7 +545,6 @@ function header(
   const ascii = enc.encode(name).length === name.length;
   const split = ascii ? ustarSplit(name) : null;
   if (split) return block(split[1], split[0], mode, mtime, type, size);
-  // PAX: the real path in a record; the headers carry stand-ins.
   const record = paxRecord("path", name);
   const safe = name.replace(/[^\x20-\x7e]/g, "_");
   const pad = (512 - (record.length % 512)) % 512;
@@ -611,7 +567,6 @@ function header(
   return out;
 }
 
-/** [prefix, name] for USTAR's 155 + 100 byte fields, or null. */
 function ustarSplit(name: string): [string, string] | null {
   if (name.length <= 100) return ["", name];
   const max = Math.min(name.length - 1, 155);
@@ -627,7 +582,6 @@ function ustarSplit(name: string): [string, string] | null {
   return null;
 }
 
-/** "<len> key=value\n", where len counts the whole record. */
 function paxRecord(key: string, value: string): Bytes {
   const body = enc.encode(` ${key}=${value}\n`);
   let n = body.length + 1;
@@ -655,11 +609,11 @@ function block(
     put(at, n.toString(8).padStart(width - 1, "0"));
   put(0, name);
   octal(100, 8, mode);
-  octal(108, 8, 0); // uid
-  octal(116, 8, 0); // gid
+  octal(108, 8, 0);
+  octal(116, 8, 0);
   octal(124, 12, size);
   octal(136, 12, Math.max(0, mtime));
-  put(148, "        "); // checksum, counted as spaces
+  put(148, "        ");
   put(156, type);
   put(257, "ustar\u000000");
   put(345, prefix);

@@ -92,7 +92,6 @@ export function PromoteLine({ serviceRef: ref }: { serviceRef: ServiceRef }) {
     );
   }
   if (said.length === 0) return null;
-  // Tucked under the sentence, as its second line.
   return (
     <p className="-mt-2 flex flex-wrap gap-x-3 text-sm text-mut">{said}</p>
   );

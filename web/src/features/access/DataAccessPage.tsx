@@ -19,30 +19,20 @@ import {
 import { GrantForm } from "./GrantForm";
 
 // Settings › Data access (ADR 0115): who can read or change the data in
-// the org's database services. Every grant of a Data panel level,
-// Sensitive columns, Approver or Full access, with whom it is for; a
-// grant made only for data access can be ended here, and more given to a
-// group, a person or a token. The same grants show on the Groups page and
-// a token's row.
 
-/** The roles this page gives: what data access is made of. */
 const dataRoles = {
   roles: ["data", "sensitive", "approver"],
   perms: "data.",
 } as const;
 
-/** Rows shown before "Show all": the page stays light in a big org. */
 const shownRows = 200;
 
-/** Grants this page ends: those made for data access only. Full access
- * and an org's own roles give more than that. */
 const endsHere = (g: DataGrant["grant"]) =>
   !g.custom &&
   (g.role.startsWith("data:") ||
     g.role === "sensitive" ||
     g.role === "approver");
 
-/** Whom a new grant is for, as the holder select's value: "group:Developers". */
 type Holder = `${DataGrant["holder_kind"]}:${string}`;
 
 export function DataAccessPage() {
@@ -173,7 +163,6 @@ export function DataAccessPage() {
   );
 }
 
-/** Give a group, a person or a token a Data panel role. */
 function GiveDataAccess() {
   const groups = useGroups();
   const members = useSuspenseQuery(orgQueries.members()).data;
@@ -191,8 +180,6 @@ function GiveDataAccess() {
     ...members.map((m) => `person:${m.email}`),
     ...tokens.map((t) => `token:${t.name}`),
   ]);
-  // One that left the list since (a revoked token, a removed member) is
-  // no choice: pick again.
   const picked = options.has(holder) ? holder : "";
   const [kind, name] = picked ? splitHolder(picked) : ["group" as const, ""];
   const action =
@@ -261,11 +248,9 @@ function GiveDataAccess() {
   );
 }
 
-/** A holder select value's kind and name. */
 function splitHolder(h: Holder): [DataGrant["holder_kind"], string] {
   const i = h.indexOf(":");
   return [h.slice(0, i) as DataGrant["holder_kind"], h.slice(i + 1)];
 }
 
-/** A name as the CLI takes it: quoted when it has a space. */
 const quoted = (s: string) => (s.includes(" ") ? `"${s}"` : s);

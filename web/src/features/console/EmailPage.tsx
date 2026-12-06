@@ -23,8 +23,6 @@ import {
 } from "./email";
 
 // The console's Email page (ADR 0079, `dock email`): a strip that says
-// whether mail goes out, the SMTP server and sender as one form, and the
-// latest mail. Chosen layout A of the 2026-11-13 mocks.
 
 type Security = NonNullable<EmailSettings["security"]>;
 
@@ -91,7 +89,6 @@ export function EmailPage() {
   );
 }
 
-/** Whether mail goes out, from the latest attempt, and the queue. */
 function Strip({ settings: st }: { settings: EmailSettings }) {
   const s = st.status;
   const failing =
@@ -148,13 +145,11 @@ function Strip({ settings: st }: { settings: EmailSettings }) {
           <span className="text-mut">{s.failed_day} failed today</span>
         </>
       )}
-      {/* The CLI that does the same, at the strip's far end. */}
       <code className="ml-auto font-mono text-2xs text-faint">dock email</code>
     </div>
   );
 }
 
-/** The server and the sender, saved together. */
 function SettingsForm({ settings: st }: { settings: EmailSettings }) {
   const save = useSetEmail();
   const [host, setHost] = useState(st.host ?? "");
@@ -347,7 +342,6 @@ function SettingsForm({ settings: st }: { settings: EmailSettings }) {
   );
 }
 
-/** A labelled control: `children` gets the id its input takes. */
 function Field({
   label,
   children,
@@ -366,7 +360,6 @@ function Field({
   );
 }
 
-/** The latest mail, patched live from `email` events. */
 function RecentMail() {
   const deliveries = useSuspenseQuery(outboxQuery()).data.deliveries ?? [];
   return (
@@ -419,7 +412,6 @@ const kindName: Record<EmailDelivery["kind"], string> = {
   access_request: "Access request",
 };
 
-/** A mail's outcome. */
 function Result({ delivery: d }: { delivery: EmailDelivery }) {
   if (d.status === "sent") return <span className="text-ok">sent</span>;
   if (d.status === "failed")
@@ -433,7 +425,6 @@ function Result({ delivery: d }: { delivery: EmailDelivery }) {
   );
 }
 
-/** Asks before turning email off. */
 function TurnOff({ queued, onDone }: { queued: number; onDone: () => void }) {
   const remove = useRemoveEmail();
   return (
@@ -453,7 +444,6 @@ function TurnOff({ queued, onDone }: { queued: number; onDone: () => void }) {
   );
 }
 
-/** "14:02" today, "Nov 12 14:02" before. */
 function when(iso: string) {
   const sameDay = new Date(iso).toDateString() === new Date().toDateString();
   return sameDay ? clock(iso) : `${day(iso)} ${clock(iso)}`;

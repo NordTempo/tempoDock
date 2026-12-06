@@ -79,7 +79,6 @@ export function CertificatesPage() {
   );
 }
 
-/** A certificate that serves domains and is close to its end, or past it. */
 function EndingLine({ cert: c }: { cert: Certificate }) {
   const left = daysLeft(c.not_after);
   const n = c.domains.length;
@@ -97,7 +96,6 @@ function EndingLine({ cert: c }: { cert: Certificate }) {
   );
 }
 
-/** The certificates, newest first, as the API lists them. */
 function CertificateTable({ certs }: { certs: Certificate[] }) {
   return (
     <Panel>
@@ -124,7 +122,6 @@ function CertificateTable({ certs }: { certs: Certificate[] }) {
   );
 }
 
-/** How far a certificate's end is, coloured by how close it is. */
 function Expiry({ cert: c }: { cert: Certificate }) {
   const left = daysLeft(c.not_after);
   const when =
@@ -146,7 +143,6 @@ function Expiry({ cert: c }: { cert: Certificate }) {
   );
 }
 
-/** One certificate; Remove is in its "···" menu. */
 function CertificateRow({ cert: c }: { cert: Certificate }) {
   const remove = useRemoveCertificate();
   const [asking, setAsking] = useState(false);
@@ -241,22 +237,13 @@ function CertificateRow({ cert: c }: { cert: Certificate }) {
   );
 }
 
-/**
- * How many of a certificate's domains its row lists: a wildcard may serve
- * hundreds, and the rest is a count.
- */
 const shownDomains = 5;
 
-/** Names hosts in a sentence: the first few, then how many more. */
 function hostList(hosts: string[]) {
   if (hosts.length <= shownDomains) return hosts.join(", ");
   return `${hosts.slice(0, shownDomains).join(", ")} and ${hosts.length - shownDomains} more`;
 }
 
-/**
- * Reads a chosen PEM file into a field, unless it is larger than the API
- * takes (limit): then it says so and leaves the field as it was.
- */
 function readFile(
   file: File | undefined,
   limit: number,
@@ -274,21 +261,14 @@ function readFile(
   void file.text().then(set);
 }
 
-/** The API's limits on an upload (AddCertificateRequest). */
 const maxChain = 64 << 10;
 const maxKey = 16 << 10;
 
-/**
- * The upload form: the chain and the key as PEM, pasted or chosen as
- * files, and an optional domain to check it against. The key is sealed
- * and never shown again.
- */
 function UploadForm({ onClose }: { onClose: () => void }) {
   const add = useAddCertificate();
   const [chain, setChain] = useState("");
   const [key, setKey] = useState("");
   const [domain, setDomain] = useState("");
-  // A chosen file too large to be a PEM file, not read.
   const [fileError, setFileError] = useState("");
   const host = domain.trim();
   const cli = `dock certificate add --cert chain.pem --key key.pem${host ? ` --domain ${host}` : ""}`;

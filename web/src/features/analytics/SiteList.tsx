@@ -9,9 +9,6 @@ import type { OrgSitesRange } from "./loaders";
 import { delta, Spark } from "./parts";
 
 // The Analytics area's sites (ADR 0059) in two views the page bar
-// switches between: rows by project, or tiles. Each site shows its
-// visitors and page views over the range with the change against the
-// range before, and its visitors as a sparkline.
 
 type OrgSite = components["schemas"]["OrgSite"];
 
@@ -173,7 +170,6 @@ export function SiteTiles({
   );
 }
 
-/** A site's page on the list's range, as a block. */
 function SiteLink({
   site: { project, site },
   range,
@@ -191,7 +187,6 @@ function SiteLink({
       to="/$org/analytics/$project/$site"
       params={{ org, project, site: site.name }}
       search={{ range }}
-      // group: the site's name underlines with the row, so the row reads as a link.
       className={`group text-faint hover:text-fg ${className}`}
     >
       {children}
@@ -199,12 +194,10 @@ function SiteLink({
   );
 }
 
-/** The services a site's hostnames serve. */
 const services = (s: OrgSite) => [
   ...new Set((s.site.hostnames ?? []).flatMap((h) => h.service || [])),
 ];
 
-/** The site's first letter on a chip, where a favicon would go. */
 function SiteGlyph({ name }: { name: string }) {
   return (
     <span
@@ -216,7 +209,6 @@ function SiteGlyph({ name }: { name: string }) {
   );
 }
 
-/** A number over the range with its change; a dash while the store is away. */
 function Metric({
   label,
   site,
@@ -260,7 +252,6 @@ function Metric({
   );
 }
 
-/** Visitors per bucket, stretched to its box. */
 function Sparkline({
   series,
   className,

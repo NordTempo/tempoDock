@@ -96,7 +96,6 @@ export const searchView = (search: DataSearch): DataPanelView => ({
 
 /** The search for a view, leaving defaults out of the URL. */
 export const viewSearch = (view: DataPanelView): DataSearch => ({
-  // Tables and Keys are each engine's first tab: the default.
   tab: view.tab === "tables" || view.tab === "keys" ? undefined : view.tab,
   table: view.table,
   order: view.order,

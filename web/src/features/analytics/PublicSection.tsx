@@ -36,7 +36,6 @@ export function publicChange(site: Site, d: PublicDraft) {
     settings.public = on;
     flags.push(`--public ${on ? "on" : "off"}`);
   }
-  // Off keeps the domain for the next time it's on.
   const domain =
     d.mode === "domain" ? d.domain.trim() : d.mode === "dock" ? "" : was.domain;
   if (domain !== was.domain) {
@@ -72,8 +71,6 @@ export function PublicSection({
   onChange: (d: PublicDraft) => void;
 }) {
   const saved = publicDraft(site);
-  // Checked when the dialog opens and on request: a DNS lookup and a TLS
-  // handshake per address.
   const status = useQuery({
     ...sitePublicQuery(project, site.name),
     enabled: saved.mode !== "off",
@@ -81,7 +78,6 @@ export function PublicSection({
   const addresses = status.data?.addresses ?? [];
   const dock = addresses.find((a) => !a.own);
   const own = addresses.find((a) => a.own);
-  // What the address will be is known once saved; until then, the mode's.
   const unsaved =
     draft.mode !== saved.mode ||
     (draft.mode === "domain" && draft.domain.trim() !== saved.domain);
@@ -166,7 +162,6 @@ export function PublicSection({
   );
 }
 
-/** An address with its status, and the DNS record it needs while it isn't served. */
 function Address({
   address: a,
   records,

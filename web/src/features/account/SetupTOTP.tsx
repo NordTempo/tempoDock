@@ -76,10 +76,6 @@ export default function SetupTOTP({
   );
 }
 
-/**
- * A QR code as one SVG path, black on white whatever the theme so every
- * phone camera reads it.
- */
 function QRCode({ text }: { text: string }) {
   const { path, size } = useMemo(() => {
     const { data } = encode(text, { ecc: "M", border: 2 });

@@ -1,9 +1,6 @@
 import type { components, operations } from "../../api/schema";
 
 // Database panel types (ADR 0016): the generated API schemas, except where
-// rows are concerned. The API types a row as json.RawMessage (`unknown`);
-// DataCell and DataRow say what the server actually encodes, and the types
-// that carry rows use them.
 
 type Schemas = components["schemas"];
 

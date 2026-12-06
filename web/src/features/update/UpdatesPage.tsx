@@ -21,18 +21,12 @@ import {
 import { headlines, Inline, Notes } from "./Notes";
 
 // The console's Updates page (ADR 0028, mock A): the newer releases' notes
-// beside what an update does to each server, in order. While an update
-// runs its steps replace the plan; a failed or rolled-back update stays on
-// top with the end of its log. Update events keep it current.
 
-/** The install guide's section on updating by hand. */
 const UPGRADING =
   "https://github.com/NordTempo/tempoDock/blob/main/docs/guide/install.md#upgrading";
 
-/** How many releases are listed; older ones are a count. */
 const NOTES_SHOWN = 10;
 
-/** How many of the newest releases open with their headlines. */
 const NOTES_OPEN = 3;
 
 export function UpdatesPage() {
@@ -91,7 +85,6 @@ export function UpdatesPage() {
         }
       />
       <Page>
-        {/* Status in the body, not beside the title. */}
         <p className="text-sec">
           Runs <span className="font-mono text-fg">{st.version}</span>
           {st.checked_at && <>, releases checked {ago(st.checked_at)}</>}.
@@ -114,13 +107,6 @@ export function UpdatesPage() {
   );
 }
 
-/**
- * The release check's error: what failed as one sentence, and the fix on
- * a second line, linked to the install guide when it is the token. The
- * daemon's text is "Couldn't check for releases: what; how to fix it."
- * (the technical detail stays in the title and the log). The header's
- * Check now tries again.
- */
 function CheckError({ error, detail }: { error: string; detail?: string }) {
   const [what = error, ...rest] = error.split(/;\s*/);
   const fix = rest.join("; ").replace(/\.$/, "");
@@ -144,7 +130,6 @@ function CheckError({ error, detail }: { error: string; detail?: string }) {
   );
 }
 
-/** Why the check or an update can't happen, and what to do. */
 function Problems({ st }: { st: UpdateStatus }) {
   return (
     <>
@@ -208,16 +193,10 @@ function LastFailed({ last }: { last: NonNullable<UpdateStatus["last"]> }) {
   );
 }
 
-/**
- * The newer releases, newest first: the newest few open with each
- * section's headlines, the rest one line each that opens the same way.
- * The full notes are behind a disclosure and on the release's page.
- */
 function ReleaseNotes({ st }: { st: UpdateStatus }) {
   const releases = st.releases ?? [];
   const shown = releases.slice(0, NOTES_SHOWN);
   const more = releases.length - shown.length;
-  // The source's list of releases, from a release's own page.
   const all = releases[0]?.url?.replace(/\/tag\/[^/]+$/, "");
   return (
     <section aria-labelledby="notes" className="min-w-0">
@@ -267,10 +246,6 @@ function ReleaseNotes({ st }: { st: UpdateStatus }) {
   );
 }
 
-/**
- * One release: version and date, then its headlines (one line while
- * closed, a row per section when open), the full notes and its page.
- */
 function Release({
   release: r,
   open,
@@ -279,7 +254,6 @@ function Release({
   open: boolean;
 }) {
   const sections = headlines(r.notes);
-  // Closed, upgrade steps are noise; open, they are their own row.
   const line = sections
     .filter((s) => !/^upgrading$/i.test(s.title))
     .flatMap((s) => s.lines)
@@ -342,13 +316,11 @@ function Release({
   );
 }
 
-/** What an update does to each server, in order. */
 function Plan({ st }: { st: UpdateStatus }) {
   const target = st.available && st.latest ? st.latest : st.version;
   const selfUpdate = target !== st.version;
   const cp = (st.servers ?? []).find((s) => s.local);
   const nodes = (st.servers ?? []).filter((s) => !s.local);
-  // A failed check can't tell whether anything is behind.
   const current = st.check_error ? (
     <span className="text-mut">unknown</span>
   ) : (
@@ -443,7 +415,6 @@ function NodeRow({
   s: UpdateServer;
   target: string;
   step: number | null;
-  /** What a server on the target shows: up to date, or unknown. */
   current: ReactNode;
 }) {
   const offline = s.status !== "online";
@@ -479,7 +450,6 @@ function NodeRow({
 
 type Step = { key: string; glyph: GlyphChar; tone: Tone; text: string };
 
-/** The steps of the running update, done, current and to come. */
 function Progress({ st }: { st: UpdateStatus }) {
   const run = st.running;
   if (!run) return null;

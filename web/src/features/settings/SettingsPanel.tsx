@@ -60,7 +60,6 @@ import {
 
 type KeyedChange = SettingChange & { key: SettingKey };
 
-/** The Settings section a setting's row is in, for ?edit=<setting>. */
 function sectionOf(key: TextSettingKey) {
   if (key === "image" || key === "dockerfile_path" || key === "build_command")
     return "source";
@@ -100,14 +99,10 @@ export function SettingsPanel({
 
   const change = (key: SettingKey) => changes.find((c) => c.key === key);
   const portFix = usePortFix(ref, service, change("port"));
-  // ?edit=port (a failed release's fix) opens that editor: bring its
-  // section into view once. Else the address's #hash (a search result)
-  // names the section, which only exists once the page has rendered.
   const hash = useLocation({ select: (l) => l.hash });
   useLinkedTarget(edit ? sectionOf(edit) : hash, (id) =>
     document.getElementById(id)?.scrollIntoView(),
   );
-  // One row of settings: its fields edit together in one small form.
   const row = (
     label: string,
     hint: string,
@@ -143,7 +138,6 @@ export function SettingsPanel({
             [{ key: "image" }],
             <ImageNote serviceRef={ref} />,
           )}
-          // ?edit=image (a fix for a failed deploy) needs the row too.
           imageSet={
             service.image !== "" || !!change("image") || edit === "image"
           }
@@ -159,7 +153,6 @@ export function SettingsPanel({
           {row(
             "Port",
             "Where the app listens.",
-            // Unset, it is the template's port (5432, 6379) or 8080.
             [
               {
                 key: "port",
@@ -179,7 +172,6 @@ export function SettingsPanel({
           {row("Limits", "The most it may use.", [
             {
               key: "cpus",
-              // "1 CPU" says it; "CPU" only before "no limit".
               word: service.effective_cpus ? undefined : "CPU",
               shown: limitText(service, "cpu"),
             },
@@ -197,7 +189,6 @@ export function SettingsPanel({
             </Item>
           )}
         </dl>
-        {/* Only for databases: detected, or set here (so it can be undone). */}
         {(service.data_engine || service.database !== "") && (
           <DatabaseSettings serviceRef={ref} service={service} />
         )}
@@ -313,10 +304,6 @@ export function SettingsPanel({
   );
 }
 
-/**
- * Stages a volume (POST .../volumes), applied with the environment's other
- * staged changes or, with apply, at once.
- */
 const useAddVolume = () =>
   useAction(
     ({
@@ -334,15 +321,9 @@ const useAddVolume = () =>
           { params: { path: servicePath(ref) }, body: volume },
         ),
       ),
-    // The environment's subtree holds the service's volumes too.
     ({ ref }) => staging(ref),
   );
 
-/**
- * The Volumes row: the service's volumes, a staged one with Discard
- * under it, and the value opens a form to add one (a name, a mount path
- * and whether to apply now).
- */
 function VolumesRow({
   serviceRef: ref,
   volumes,
@@ -472,7 +453,6 @@ function VolumesRow({
   );
 }
 
-/** A settings row: its label, and the value (or what opens its editor). */
 function Item({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
@@ -484,7 +464,6 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** A formatted setting with its "(default)" part quiet, so set values stand out. */
 function Shown({ text }: { text: string }) {
   if (!text.endsWith(" (default)")) return text;
   return (
@@ -495,12 +474,6 @@ function Shown({ text }: { text: string }) {
   );
 }
 
-/**
- * Under the image: when it isn't what serves (a failed deploy of a new
- * tag, a rollback), the serving image, so it is plain which one Apply
- * keeps and which one Deploy runs; and a link to a release that failed
- * with it.
- */
 function ImageNote({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const org = useOrg();
   const { service } = useService(ref);
@@ -527,17 +500,10 @@ function ImageNote({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   );
 }
 
-/** One field in a settings row: its key, the word before it, and how to show it. */
 type Part = { key: TextSettingKey; word?: string; shown?: string };
 
-/** An on/off setting in a row's form, a checkbox: `word` is its label. */
-/**
- * An on/off setting in a row; cli, the `dock service update` flag that
- * sets it, makes a row of only the flag show its command on Save.
- */
 type Flag = { key: FlagSettingKey; word: string; title: string; cli?: string };
 
-/** A value the evidence suggests for a row's field, with why: "Use 8080". */
 type Suggestion = { key: TextSettingKey; value: string; why: string };
 
 /**
@@ -567,18 +533,6 @@ function usePortFix(
   };
 }
 
-/**
- * A row of settings that edit together: the values as text; a click on
- * them opens a small form with one field per setting, and `hint` (what
- * the setting does) over it. Save stages the
- * change (it goes live with Apply in the bar under the page, like
- * variables); Cancel or Esc leaves it. Saved values show old → new until
- * applied, with Discard. `open` starts in the form (?edit=port). The
- * form names Apply only once the environment has staged changes
- * (`staged`), when the header shows it. `suggest`, open or not, stages
- * a value the evidence suggests in one click. `flag` adds an on/off
- * setting to the form, shown in the row while it is on.
- */
 function SettingRow({
   serviceRef: ref,
   label,
@@ -617,15 +571,12 @@ function SettingRow({
   const [draft, setDraft] = useState<Record<TextSettingKey, string> | null>(
     () => (open ? start() : null),
   );
-  // The flag as it will be once applied: staged ("true"), or live.
   const flagStart = () => {
     if (!flag) return false;
     const c = change(flag.key);
     return c ? c.new === "true" : service[flag.key];
   };
   const [flagOn, setFlagOn] = useState(flagStart);
-  // What the open editor started from: a save sends only what differs
-  // from it, so a change staged elsewhere meanwhile isn't overwritten.
   const [opened, setOpened] = useState(() =>
     open ? { text: start(), flag: flagStart() } : null,
   );
@@ -846,7 +797,6 @@ const engineNames: Record<NonNullable<Service["data_engine"]>, string> = {
   mongodb: "MongoDB",
 };
 
-/** What detection decided, in words. */
 function detectedText(service: Service) {
   if (service.database === "none") return "not a database: no Data tab";
   if (service.database) return `${engineNames[service.database]}, set here`;
@@ -879,7 +829,6 @@ function DatabaseSettings({
           { params: { path: ref }, body: req },
         ),
       ),
-    // The overview carries the service (and whether it has a Data tab).
     () => [keys.overview(ref.project), keys.data(ref), ["audit"]],
   );
   const [draft, setDraft] = useState<string | null>(null);
@@ -913,7 +862,6 @@ function DatabaseSettings({
                     <button
                       key={c.label}
                       type="button"
-                      // Focus starts on the current one, so Esc cancels.
                       ref={service.database === c.value ? autofocus : undefined}
                       aria-pressed={service.database === c.value}
                       disabled={save.isPending}

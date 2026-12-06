@@ -12,7 +12,6 @@ import {
 
 const minute = 60_000;
 
-/** What the strip draws, from pitr.ts's stripMarks. */
 type StripMarks = ReturnType<typeof stripMarks>;
 
 /**
@@ -93,8 +92,6 @@ export function PitrStrip({
   const shownX = shown === undefined ? undefined : x(m.span, shown);
   const selected = value ?? (hover === undefined ? cursor : undefined);
 
-  // Heights: deploy labels, their marks, the band, snapshots, the axis.
-  // Without deploy labels (the dialog, or none to show) the band moves up.
   const labels = !compact && m.deploys.some((d) => d.labelled);
   const top = labels
     ? { mark: 18, band: 32, tick: 28, diamond: 56, axis: 66, h: 86 }
@@ -117,7 +114,6 @@ export function PitrStrip({
               top: top.band,
               height: band,
               left: `${x(m.span, g.from) * 100}%`,
-              // At least 6px: a short gap is invisible on seven days.
               width: `max(${(x(m.span, g.through) - x(m.span, g.from)) * 100}%, 6px)`,
             }}
           />
@@ -133,7 +129,6 @@ export function PitrStrip({
           style={{
             top: top.band,
             height: band,
-            // At least 24px: half an hour is invisible on seven days.
             left: `min(${m.tail.x * 100}%, calc(100% - 24px))`,
           }}
         />
@@ -241,10 +236,6 @@ export function PitrStrip({
   );
 }
 
-/**
- * A label's place at fraction `f`: centred on it, but held inside the
- * strip at either end.
- */
 function edge(f: number) {
   if (f <= 0.04) return { left: 0 };
   if (f >= 0.96) return { right: 0 };

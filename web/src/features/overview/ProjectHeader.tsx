@@ -72,8 +72,6 @@ export function ProjectHeader({
     (e) => e.environment.name === environment,
   );
   const ref = { project, environment: environment ?? "" };
-  // The project's analytics: the site for the picked environment, else
-  // the first one the project has.
   const site = useQuery({
     ...sitesQuery(project),
     select: (sites) => {
@@ -82,8 +80,6 @@ export function ProjectHeader({
     },
   }).data;
   const canNewEnv = canCreateEnvironment(session, project);
-  // A new service goes to the picked environment, else one the caller may
-  // deploy to; the dialog lets them pick another.
   const deployable = overview.environments.filter((e) =>
     canDeploy(session, { project, environment: e.environment.name }),
   );
@@ -102,7 +98,6 @@ export function ProjectHeader({
   >(null);
   const toggle = (what: NonNullable<typeof open>) =>
     setOpen(open === what ? null : what);
-  // The palette's "Lock <env>" opens the lock form here.
   if (useLockRequested(ref) && open !== "lock") {
     lockRequestDone();
     setOpen("lock");
@@ -129,7 +124,6 @@ export function ProjectHeader({
   const pr = e?.preview;
   const canClone = canCreateEnvironment(session, project);
   const mayDeploy = !!e && canDeploy(session, ref);
-  // Production never sleeps; an asleep one wakes from its page.
   const canSleep =
     mayDeploy &&
     e?.kind === "non_production" &&
@@ -141,7 +135,6 @@ export function ProjectHeader({
 
   return (
     <>
-      {/* Header and tabs stick together, so the tabs never slide under it. */}
       <div className="sticky top-(--shell-top) z-10 bg-page">
         <PageBar
           title={project}
@@ -217,8 +210,6 @@ export function ProjectHeader({
             <div className="ml-auto flex flex-wrap items-center gap-2">
               {e &&
                 (e.lock ? (
-                  // Keyed: an open Unlock question never carries over to
-                  // another environment.
                   <LockPill key={e.id} envRef={ref} lock={e.lock} />
                 ) : (
                   admin && (
@@ -336,11 +327,6 @@ export function ProjectHeader({
   );
 }
 
-/**
- * What the picked environment says or asks under the header: a running
- * move, and the form its "···" item or Lock opened.
- * Nothing when there's nothing to say.
- */
 function EnvironmentStrips({
   env,
   open,
@@ -380,12 +366,6 @@ function EnvironmentStrips({
   );
 }
 
-/**
- * The project's environments, next to its name in the header
- * (EnvButtons): a dot on one with a problem, so trouble in staging shows
- * while production is open; "+" makes a new environment. Each keeps the
- * tab you're on.
- */
 function EnvironmentSwitch({
   project,
   environment,
@@ -401,8 +381,6 @@ function EnvironmentSwitch({
   const navigate = useNavigate();
   const { environments } = useSuspenseQuery(queries.overview(project)).data;
   const tones = useProblemTones(project);
-  // On Project settings no environment is picked; picking one opens its
-  // Services.
   const off = tab === "project";
   const go = (name: string) =>
     tab === "settings"
@@ -439,10 +417,6 @@ function EnvironmentSwitch({
   );
 }
 
-/**
- * Services, Activity and Settings, for the picked environment, in the
- * environment's row. None is marked on Project settings.
- */
 function ProjectTabs({
   project,
   environment,
@@ -455,13 +429,9 @@ function ProjectTabs({
   const org = useOrg();
   const overview = useSuspenseQuery(queries.overview(project)).data;
   const staged = overview.environments.some((e) => e.pending_changes > 0);
-  // Marked by the tab we're on, not by the address: Services and
-  // Activity share one, and the project's own address shows Services.
   const here = { "aria-current": "page" as const };
   const exact = { exact: true, includeSearch: true };
   return (
-    // py-[5px] gives back the links' -5px target margin (index.css), which
-    // the sideways scroll would otherwise clip, underline and all.
     <nav
       aria-label="Project"
       className="tabs flex gap-0.5 overflow-x-auto py-[5px] whitespace-nowrap"

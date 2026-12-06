@@ -6,9 +6,6 @@ import type { Registry } from "./data";
 type Bucket = NonNullable<Registry["bucket"]>;
 
 // The Registry page's Storage section (ADR 0084): the bucket's health
-// from the calls the storage gateway makes to it anyway, and the spool on
-// the control plane's disk where pushes land before they upload. One
-// line while all is well; a table of what is wrong otherwise.
 
 const bucketStates: Record<Bucket["state"], State> = {
   healthy: { tone: "ok", glyph: "●", label: "healthy" },
@@ -23,8 +20,6 @@ export function BucketSection({ bucket: b }: { bucket: Bucket }) {
   if (quiet) {
     return (
       <section aria-labelledby="bucket">
-        {/* The state beside the heading, not at the far edge, so the one
-            line reads as one. */}
         <SectionHead
           id="bucket"
           aside={
@@ -170,7 +165,6 @@ export function BucketSection({ bucket: b }: { bucket: Bucket }) {
   );
 }
 
-/** A state as colored text with its glyph: "▲ degraded since 14:02". */
 function Tone({ state }: { state: State }) {
   return (
     <span className={toneText[state.tone]}>
@@ -179,7 +173,6 @@ function Tone({ state }: { state: State }) {
   );
 }
 
-/** A thin fixed-width bar, filled to percent; a progressbar named `label`. */
 function Bar({
   label,
   percent,
@@ -209,7 +202,6 @@ function Bar({
   );
 }
 
-/** "31 s", "450 ms" */
 function seconds(ms: number) {
   return ms < 1000 ? `${ms} ms` : `${Math.round(ms / 1000)} s`;
 }

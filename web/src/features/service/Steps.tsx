@@ -30,7 +30,6 @@ const stepOrder = [
   "active",
 ];
 
-/** "canceled by ada" as a sentence start: "Canceled by ada". */
 const upper = (s?: string) => (s ? s[0]?.toUpperCase() + s.slice(1) : "");
 
 const at = (r: Release, pattern: RegExp, last = false) => {
@@ -47,8 +46,6 @@ const at = (r: Release, pattern: RegExp, last = false) => {
   );
 };
 
-// What the build step does: building or pulling, or waiting for a build
-// slot or the platform registry, which write no build output.
 const buildPhase = /^(Building|Pulling|Waiting for)/;
 
 /**
@@ -66,7 +63,6 @@ export function deploySteps(
   const created = Date.parse(r.created_at);
   const end = r.finished_at ? Date.parse(r.finished_at) : now;
   const build = at(r, buildPhase);
-  // The newest of them says what a running build step waits on now.
   const phase = at(r, buildPhase, true);
   const built = at(r, /^Built /);
   const started = at(r, /^Started container /);
@@ -74,18 +70,14 @@ export function deploySteps(
   const switched = at(r, / is live$/);
   const failed = r.status === "failed";
   // Canceled (ADR 0086) ends like a failure, on the step it was on, but
-  // reads as a choice, not an error.
   const canceled = r.status === "canceled";
   const ended = failed || canceled;
 
-  // Which step the release is on, or ended on (endedStep).
   let current = Math.max(0, stepOrder.indexOf(r.status) - 1);
   if (ended) {
     current = endedStep({
       error: r.error,
       error_code: r.error_code,
-      // Built elsewhere, the image is pulled after "Built": not ready
-      // until that pull is over.
       built: !!built && !(phase && built.index < phase.index),
       started: !!started,
       healthy: !!healthy,
@@ -136,7 +128,6 @@ export function deploySteps(
       name: "Start",
       state: state(1),
       ms: span(buildEnd, started?.time ?? (current === 1 ? end : undefined)),
-      // The container's name (dock_p1_e1_s1_r8) only in its title.
       detail:
         state(1) === "failed" ? (
           <span className="text-fail">{errorSummary(r)}</span>

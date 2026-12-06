@@ -24,11 +24,9 @@ import {
   useRegistry,
 } from "./data";
 
-// The console's Registry page: what the platform registry stores and
 // where (ADR 0034), how pruning and moves went since the daemon started,
 // and the services keeping images in it (ADR 0014 section 4).
 
-/** Turns the registry on: install.sh again, from the release's deploy/. */
 const ENABLE = "sudo REGISTRY=1 ./deploy/install.sh";
 
 export function RegistryPage() {
@@ -41,8 +39,6 @@ export function RegistryPage() {
       <>
         <PageBar title="Registry" />
         <Page gap="gap-3">
-          {/* Muted like every console page's empty state; the command in a
-              box that fits it, the guide a link in the sentence. */}
           <p className="max-w-[70ch] text-mut">
             No registry: images stay on the server that built them, and a second
             server needs one. Run install.sh again on the control plane with{" "}
@@ -244,7 +240,6 @@ function LastPrune({ registry: r }: { registry: Registry }) {
   );
 }
 
-/** The latest move of the images, while it runs and once it ended. */
 function Migration({ registry: r }: { registry: Registry }) {
   const m = r.migration;
   if (!m) return null;
@@ -272,7 +267,6 @@ function Migration({ registry: r }: { registry: Registry }) {
   );
 }
 
-/** Picks where the images go: this server's disk or a storage connection. */
 function MoveImages({
   registry,
   onClose,
@@ -285,8 +279,6 @@ function MoveImages({
   const targets = ["local", ...storage.map((s) => s.name)].filter(
     (n) => n !== registry.storage,
   );
-  // The connections may load after the form opens: the first one counts
-  // as chosen until the admin picks another.
   const [picked, setTo] = useState<string>();
   const to = picked ?? targets[0] ?? "";
   const cli =

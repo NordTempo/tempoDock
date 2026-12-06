@@ -41,13 +41,8 @@ import {
 } from "./settings";
 import { TrackingStatus } from "./Tracking";
 
-// A site's settings page in the Analytics area (Saile's pick, 2026-11-13;
 // it replaced a dialog): the site, what it means for consent (ADR 0085),
-// its hostnames, goals, what it collects, replay, retention and sharing. Rows in the app's settings model: the
-// value as text and one Edit that opens a small form, Save or Esc. Each
-// setting is the site's own or its organization's default.
 
-/** The settings in each section, in settings.ts's words. */
 const sections: { id: string; title: string; keys: Key[] }[] = [
   {
     id: "set-collection",
@@ -187,7 +182,6 @@ function Section({
   );
 }
 
-/** A label with its short line, and what it holds. */
 function Row({
   label,
   hint,
@@ -208,11 +202,6 @@ function Row({
   );
 }
 
-/**
- * A row whose value opens a form with Edit. `form` gets `close`; the form
- * saves and closes itself, and closes on Esc (escapes). Read-only people
- * see the value.
- */
 function EditRow({
   label,
   hint,
@@ -250,12 +239,10 @@ function EditRow({
   );
 }
 
-/** A form's Esc: cancels it, like Cancel. */
 const escapes = (cancel: () => void) => (e: KeyboardEvent) => {
   if (e.key === "Escape") cancel();
 };
 
-/** Save and Cancel at the end of a row's form, with the error under them. */
 function FormEnd({
   cli,
   disabled,
@@ -290,7 +277,6 @@ function FormEnd({
   );
 }
 
-/** The site's name; renaming keeps the page open under the new one. */
 function NameRow({
   project,
   site,
@@ -383,7 +369,6 @@ function NameForm({
   );
 }
 
-/** A setting as a row shows it: a list's entries, "30 days", "on". */
 function shownValue(s: SiteSettings, key: Key) {
   const v = s[key];
   if (Array.isArray(v)) return v.length ? v.join(", ") : "none";
@@ -391,10 +376,6 @@ function shownValue(s: SiteSettings, key: Key) {
   return t === "on" ? "On" : t === "off" ? "Off" : t;
 }
 
-/**
- * One site setting: its value, "(default)" while it is the organization's.
- * The form chooses Default or Custom, as the dialog it replaced did.
- */
 function SettingRow({
   project,
   site,
@@ -507,7 +488,6 @@ function SettingForm({
   );
 }
 
-/** The public dashboard: off, at Dock's address or at a domain of its own. */
 function SharingRow({
   project,
   site,
@@ -641,7 +621,6 @@ function Hostnames({ project, site }: { project: string; site: Site }) {
   );
 }
 
-/** The CLI command a goal's form stands for. */
 const goalCli = (
   org: string,
   project: string,
@@ -652,10 +631,6 @@ const goalCli = (
 ) =>
   `dock analytics goals add ${shellQuote(site)} ${shellQuote(name || "Name")} ${shellQuote(`${kind}:${match || (kind === "page" ? "/path" : "event")}`)} --org ${shellQuote(org)} -p ${shellQuote(project)}`;
 
-/**
- * The site's goals, with their visitors over 30 days, to remove; and the
- * form for a new one. The Overview's Goals panel shows their conversions.
- */
 function Goals({
   project,
   site,
@@ -711,7 +686,6 @@ function Goals({
   );
 }
 
-/** A new goal: its name, page or event, and what it matches. */
 function GoalForm({ project, site }: { project: string; site: string }) {
   const org = useOrg();
   const [name, setName] = useState("");

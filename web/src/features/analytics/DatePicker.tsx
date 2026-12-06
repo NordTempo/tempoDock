@@ -11,15 +11,8 @@ import {
 } from "./data";
 import { bounds, custom, dayAfter, dayStart, length, nextDay } from "./ranges";
 
-// The site's date picker (Saile's pick: A): ‹ the range › in the bar, the
-// arrows stepping by its length. It opens on named ranges with their
-// keys, ranges from the service's releases and its latest outage, two
-// months with release and outage dots to pick days on, and what the
-// numbers are compared with.
-
 const DAY = 86_400_000;
 
-/** The picker's named ranges, their labels and keys. */
 const presets: [PickedRange, string, string?][] = [
   ["today", "Today", "T"],
   ["yesterday", "Yesterday", "Y"],
@@ -40,7 +33,6 @@ const keyed = new Map(
   presets.flatMap(([r, , k]) => (k ? [[k.toLowerCase(), r] as const] : [])),
 );
 
-/** "Nov 3", or "Nov 3, 2025" outside this year. */
 function date(t: number) {
   const d = new Date(t);
   return d.toLocaleDateString("en", {
@@ -50,13 +42,11 @@ function date(t: number) {
   });
 }
 
-/** "Nov 3 – Nov 9": first and last day; one day alone. */
 const days = (from: number, last: number) =>
   dayStart(from) === dayStart(last)
     ? date(from)
     : `${date(from)} – ${date(last)}`;
 
-/** The bar's words for a range: its name, or its days. */
 function label(value: PickedRange, resolved: StatsRange) {
   const name = names.get(value);
   if (name) return name;
@@ -71,7 +61,6 @@ const compared = (resolved: StatsRange, cmp?: CompareTo) =>
       ? "vs a year before"
       : `vs previous ${length(resolved)}`;
 
-/** Whether a key press is someone typing rather than a shortcut. */
 const typing = (e: KeyboardEvent) =>
   e.ctrlKey ||
   e.metaKey ||
@@ -104,7 +93,6 @@ export function DatePicker({
   const [from, to] = bounds(resolved);
   const now = Date.now();
   const len = to - from;
-  // A step that reaches now runs until now again.
   const step = (dir: -1 | 1) => {
     const f = from + dir * len;
     const t = to + dir * len;
@@ -163,13 +151,11 @@ export function DatePicker({
   );
 }
 
-/** The first of t's month, moved by n months. */
 const month = (t: number, n = 0) => {
   const d = new Date(t);
   return new Date(d.getFullYear(), d.getMonth() + n, 1).getTime();
 };
 
-/** The picker's panel: named and release ranges, two months, compare. */
 function Panel({
   project,
   site,
@@ -187,12 +173,10 @@ function Panel({
   cmp?: CompareTo;
   onPick: (change: { range: PickedRange; cmp: CompareTo | null }) => void;
 }) {
-  // Days picked so far, first and last; last null until the second click.
   const [pick, setPick] = useState<{ first: number; last: number | null }>({
     first: dayStart(from),
     last: dayStart(to - 1),
   });
-  // The right of the two months shown.
   const [shown, setShown] = useState(() => month(to - 1));
   const [compare, setCompare] = useState<CompareTo | null>(cmp ?? null);
   const cal = useQuery(
@@ -220,8 +204,6 @@ function Panel({
     ]);
   }
   const last = pick.last ?? pick.first;
-  // Days not touched keep the range as it is: a comparison changed alone
-  // leaves "Last 24 hours" running until now.
   const [touched, setTouched] = useState(false);
   const apply = () => {
     if (!touched) return pickRange(value);
@@ -328,7 +310,6 @@ function Panel({
   );
 }
 
-/** A month's days, Monday first, with release and outage dots. */
 function Month({
   start,
   pick,
@@ -345,7 +326,6 @@ function Month({
   };
   onDay: (t: number) => void;
   onMove: (n: number) => void;
-  /** Which side's arrow this month has. */
   arrow: -1 | 1;
 }) {
   const first = new Date(start);

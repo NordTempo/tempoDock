@@ -14,8 +14,6 @@ import {
 } from "./ignores";
 
 // Ignores one vulnerability from an image's All table (ADR 0074, mock
-// I1): where (a service that runs the image, its project, or the whole
-// organization), only in its package (prefilled), why, and until when.
 
 const untils = [
   { days: 30, label: "30 days" },
@@ -32,7 +30,6 @@ type Place = {
   service?: string;
 };
 
-/** The places an image's finding can be ignored: its services, their projects, the org. */
 function placesOf(uses: ImageUse[]): Place[] {
   const out: Place[] = [];
   const seen = new Set<string>();
@@ -68,7 +65,6 @@ export default function IgnoreDialog({
   const session = useSession();
   const ignore = useIgnoreVuln();
   const live = uses.filter((u) => u.live);
-  // Production first: it is what an ignore is most often about.
   const ordered = (live.length > 0 ? live : uses).toSorted(
     (a, b) => Number(b.production) - Number(a.production),
   );

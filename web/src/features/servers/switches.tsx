@@ -6,10 +6,6 @@ import { Check, Confirm } from "../../ui/kit";
 import { kindLabel } from "../../ui/status";
 import { Saved } from "../create/form";
 
-/**
- * A switch turned off, waiting for a yes. `last` when this server is the
- * only one taking that kind of work, so turning it off stops it.
- */
 type Ask = {
   patch: ServerPatch;
   action: string;
@@ -39,7 +35,6 @@ export function useServerSwitches(server: Server) {
   const { name } = server;
   const apply = (patch: ServerPatch) =>
     update.mutate({ name, patch }, { onSuccess: () => setAsk(null) });
-  // Saved beside the switches the last change was for.
   const saved = (...fields: (keyof ServerPatch)[]) => (
     <Saved
       ok={
@@ -52,7 +47,6 @@ export function useServerSwitches(server: Server) {
   const kindSwitch = (kind: EnvironmentKind) => {
     const field = acceptsField[kind];
     const words = kindLabel[kind];
-    // Where new environments of this kind can still go.
     const others = servers.filter(
       (s) => s.name !== name && s[field] && !s.disabled_for_placement,
     );
@@ -111,8 +105,6 @@ export function useServerSwitches(server: Server) {
     );
   };
 
-  // Production goes only where placement is open: closing the last open
-  // server would leave new projects nowhere to run.
   const lastPlacement =
     !server.disabled_for_placement &&
     !servers.some((s) => s.name !== name && !s.disabled_for_placement);

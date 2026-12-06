@@ -40,6 +40,5 @@ export const useSetAutoUpdate = () =>
           { params: { path: servicePath(ref) }, body: { auto_update: on } },
         ),
       ),
-    // The Images page shows which services update on their own.
     ({ ref }) => [...serviceWide(ref), imageKeys.all],
   );

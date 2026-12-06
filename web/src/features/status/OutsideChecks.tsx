@@ -34,13 +34,7 @@ import {
 } from "./data";
 
 // The organization's checks of sites outside Dock (ADR 0055), under its
-// status pages: what components show besides Dock's own services. Admins
-// add, change and remove them (with their Advanced settings: when a
-// check counts as down); the component dialog adds them too. Their
-// history (incidents, blips, probe problems) is under the table. Live
-// state comes from uptime events (data/live.ts).
 
-/** Outside checks are probed at most once a minute. */
 const floor = 60;
 
 const outsideIntervals = [
@@ -55,7 +49,6 @@ export function OutsideChecks() {
   const admin = useIsAdmin();
   const checks = useSuspenseQuery(statusQueries.outside()).data;
   const [adding, setAdding] = useState(false);
-  // The check added here, marked until the page changes.
   const [added, setAdded] = useState<number | null>(null);
   return (
     <section aria-labelledby="outside-checks" className="flex flex-col gap-3">
@@ -125,7 +118,6 @@ export function OutsideChecks() {
   );
 }
 
-/** "acme / Vendor, status / API": the components a check feeds. */
 const usedBy = (c: OutsideCheck) =>
   c.used_by.map((u) => `${u.page} / ${u.component}`).join(", ");
 
@@ -255,10 +247,8 @@ function OutsideRow({
   );
 }
 
-/** One height for the add form's inputs and buttons. */
 const control = "h-[34px]";
 
-/** The add form, in place above the table. */
 function AddOutside({
   onAdded,
   onCancel,
@@ -295,7 +285,6 @@ function AddOutside({
         <label className="flex flex-col gap-1">
           <span className="text-xs text-sec">URL</span>
           <input
-            // The form opens from Check a URL: the URL takes the focus.
             ref={focusOnMount}
             value={url}
             onChange={(e) => setUrl(e.target.value)}

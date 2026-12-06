@@ -1,12 +1,7 @@
 import type { components } from "../../api/schema";
 
-// Open alerts in words, for the Inbox's rows and the Projects page's
-// Needs you: alerts of one kind about one place grouped ("3 new errors on
-// shop.example.com"). Pure, so the wording is unit tested.
-
 type Alert = components["schemas"]["Alert"];
 
-/** Alert kinds about error issues: one site's or service's group as one. */
 const errorKinds = new Set(["new_error", "error_regressed", "error_spike"]);
 
 /**
@@ -16,7 +11,6 @@ const errorKinds = new Set(["new_error", "error_regressed", "error_spike"]);
  */
 export type AlertGroup = { lead: Alert; alerts: Alert[] };
 
-/** Where an alert is, for grouping: its site, else its service or server. */
 function placeKey(a: Alert) {
   const site = a.target?.site;
   const at = [a.project, a.environment, a.service, a.server].join("/");

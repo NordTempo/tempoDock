@@ -86,7 +86,7 @@ export function headlines(text: string): Headlines[] {
       sections.push(cur);
       continue;
     }
-    if (!raw.trim() || /^\s/.test(raw)) continue; // blank, or nested
+    if (!raw.trim() || /^\s/.test(raw)) continue;
     if (!cur) {
       cur = { title: "", items: [] };
       sections.push(cur);
@@ -115,7 +115,6 @@ export function headlines(text: string): Headlines[] {
     .filter((s) => s.lines.length > 0);
 }
 
-/** A headline without references, keys, bold marks or end punctuation. */
 const tidy = (s: string) =>
   s
     .replace(/\s*\((?:ADR|#)[^)]*\)/g, "")
@@ -136,7 +135,6 @@ export function Inline({ text, plain }: { text: string; plain?: boolean }) {
 const token =
   /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s)]+)/g;
 
-/** Bold, code and links in one line (links as words when `plain`); the rest is text. */
 function inline(s: string, plain = false): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
@@ -144,7 +142,6 @@ function inline(s: string, plain = false): ReactNode[] {
     const i = m.index ?? 0;
     if (i > last) out.push(s.slice(last, i));
     const [, bold, code, label, href, bare] = m;
-    // Bold may hold code: **`[updates] trusted_keys`**.
     if (bold) out.push(<strong key={i}>{inline(bold, plain)}</strong>);
     else if (code) out.push(<code key={i}>{code}</code>);
     else if (plain) out.push(label ?? shortLink(href ?? bare ?? ""));
@@ -168,7 +165,6 @@ function inline(s: string, plain = false): ReactNode[] {
   return out;
 }
 
-/** GitHub pull request and compare links as "#12" and "v0.2.0...v0.3.0". */
 function shortLink(url: string) {
   const pr = /\/pull\/(\d+)$/.exec(url);
   if (pr) return `#${pr[1]}`;

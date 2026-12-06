@@ -40,7 +40,6 @@ export type EditAction =
   | { type: "insert"; values: Record<string, string | null> }
   | { type: "discard" };
 
-/** New rows are numbered in the order they were staged. */
 let inserted = 0;
 
 export function editsReducer(edits: Edits, action: EditAction): Edits {
@@ -72,7 +71,6 @@ export function editsReducer(edits: Edits, action: EditAction): Edits {
         action.column in current.old ? current.old[action.column] : action.old;
       const values = { ...current.new, [action.column]: action.value };
       const olds = { ...current.old, [action.column]: old ?? null };
-      // Setting a cell back to what it was unstages it.
       if (action.value === old) {
         delete values[action.column];
         delete olds[action.column];

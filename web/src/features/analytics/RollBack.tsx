@@ -17,8 +17,6 @@ export default function RollBack({
 }) {
   const releases = useReleases(serviceRef);
   const target = releases.find((r) => r.number === to);
-  // Past the releases loaded (failed deploys count too): the Releases
-  // tab has them all.
   if (!target)
     return (
       <p className="mt-2 text-mut">

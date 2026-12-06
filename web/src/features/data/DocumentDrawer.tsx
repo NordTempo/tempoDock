@@ -4,8 +4,6 @@ import { bsonText } from "./bson";
 import type { DataResultColumn, DataRow, DataTable } from "./types";
 
 // The open MongoDB document (ADR 0110, mock A): its fields as a tree, each
-// with its value as the shell shows it and its BSON type; documents and
-// arrays open in place. Esc closes. Edits are the grid's, like any table's.
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 
@@ -27,7 +25,6 @@ const wrapperTypes: Record<string, string> = {
   $undefined: "undefined",
 };
 
-/** A value's children when it is a document or an array (not a wrapper). */
 function children(v: Json): [string, Json][] | null {
   if (Array.isArray(v)) return v.map((e, i) => [String(i), e]);
   if (v === null || typeof v !== "object") return null;
@@ -155,7 +152,7 @@ export function DocumentDrawer({
       <div className="flex flex-col font-mono text-xs leading-5">
         {columns.map((c, i) => {
           const cell = row[i] ?? null;
-          if (cell === null) return null; // the document has no such field
+          if (cell === null) return null;
           if (typeof cell === "object") {
             return (
               <div key={c.name} className="flex items-center gap-2 py-0.5">

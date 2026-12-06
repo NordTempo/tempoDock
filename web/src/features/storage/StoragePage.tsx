@@ -46,7 +46,6 @@ export function StoragePage() {
         }
       />
       <Page>
-        {/* One list, named by the page title: no heading of its own. */}
         <section aria-label="Storage buckets" className="flex flex-col gap-2">
           {storage.length > 0 ? (
             <Panel>
@@ -168,11 +167,6 @@ function StorageRow({
   );
 }
 
-/**
- * Adds a connection, or changes one (storage). When changing, blank keys
- * keep the stored ones and only changed fields are sent; the endpoint and
- * bucket of storage in use can't change.
- */
 function StorageForm({
   storage,
   onClose,
@@ -228,7 +222,6 @@ function StorageForm({
     update.mutate({ name: storage.name, change }, { onSuccess: onClose });
   };
 
-  // The CLI equivalent: add, or a rename or key change of this one.
   const cli = !storage
     ? `dock storage add ${v.name.trim() || "<name>"} --endpoint ${v.endpoint.trim() || "<url>"} --bucket ${v.bucket.trim() || "<bucket>"}${v.region.trim() ? ` --region ${v.region.trim()}` : ""}${v.pathStyle ? "" : " --path-style=false"} --access-key-id … --secret-access-key-stdin`
     : v.name.trim() !== storage.name

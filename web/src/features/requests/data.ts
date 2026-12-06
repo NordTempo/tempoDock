@@ -9,11 +9,7 @@ import { useIsAdmin } from "../../data/queries";
 import type { AccessRequest } from "../../data/types";
 
 // Access requests (ADR 0044): calls a lock stopped, waiting for an admin.
-// The inbox, the nav badge and the environment strips share one list;
-// `access_request` events patch it and the open detail (applyAccessRequestEvent).
-// Nothing polls.
 
-/** Requests the inbox loads, newest first; events keep it at this. */
 const LIMIT = 100;
 
 export const requestKeys = {

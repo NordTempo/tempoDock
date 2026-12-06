@@ -44,8 +44,6 @@ export default function UpdateFromCompose({
   const stage = useImportCompose();
   const busy = preview.isPending || stage.isPending;
 
-  // The preview shown is for what is in the form now: an edit to the
-  // files or the checkbox makes it stale (values aren't part of it).
   const last = preview.variables;
   const shown =
     last?.compose === compose &&

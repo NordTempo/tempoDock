@@ -114,7 +114,6 @@ export function Kpi({
   on?: boolean;
   onClick?: () => void;
 }) {
-  // The change on its own line, never wrapped; none without a previous period.
   const content = (
     <>
       <span className={`block truncate text-xs ${on ? "text-fg" : "text-mut"}`}>

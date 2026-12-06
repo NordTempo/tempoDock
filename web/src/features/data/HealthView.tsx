@@ -23,14 +23,7 @@ import type {
 } from "./types";
 
 // The Health tab (ADR 0069, mock B): how the database is doing, read live
-// from its own statistics when the tab opens and on Refresh (R). Views
-// are the API's: an overview with what needs a look, then one dense list
-// each for queries, sessions, tables and indexes, with details on the
-// side; Redis has commands, clients and key prefixes instead (engines.ts).
-// Nothing refreshes by itself except Follow on Sessions, a timer
-// that runs only while the tab is visible and stops after followFor.
 
-/** How often Follow refreshes the sessions, and for how long at most. */
 const followEvery = 5_000;
 const followFor = 10 * 60_000;
 
@@ -65,8 +58,6 @@ export default function HealthView({
   onExplain: (sql: string) => void;
 }) {
   const { health: views, healthLabels } = engines[engine];
-  // A view the engine doesn't have (a link from another database) is
-  // the overview.
   const view = views.includes(asked) ? asked : "overview";
   const [order, setOrder] = useState<DataStatementOrder>("total");
   const insights = useInsights(order);
@@ -80,7 +71,6 @@ export default function HealthView({
       : []),
   ]);
 
-  // The read before the current one, for the queries view's changes.
   const previous = usePrevious(insights.data);
 
   const open = (v: DataInsightView, subject?: string) => {
@@ -137,7 +127,6 @@ export default function HealthView({
             .filter(
               (u) =>
                 u.view === view &&
-                // QueryStatsOff says it, with what to do.
                 !(
                   view === "queries" &&
                   ins.overview &&
@@ -192,7 +181,6 @@ export default function HealthView({
   );
 }
 
-/** The value before the latest one. */
 function usePrevious<T>(value: T | undefined) {
   const ref = useRef<{ current?: T; previous?: T }>({});
   if (value !== ref.current.current) {
@@ -201,7 +189,6 @@ function usePrevious<T>(value: T | undefined) {
   return ref.current.previous;
 }
 
-/** Warnings per view, and sessions not idle, for the view buttons. */
 function viewCounts(
   ins: DataInsights,
 ): Partial<Record<DataInsightView, number>> {
@@ -218,7 +205,6 @@ function viewCounts(
   return out;
 }
 
-/** The one-line facts over every view. */
 function Facts({ ins }: { ins: DataInsights }) {
   const ov = ins.overview;
   if (!ov) return null;
@@ -253,14 +239,12 @@ function Facts({ ins }: { ins: DataInsights }) {
   );
 }
 
-/** "3d 4h ago (server start)" */
 function sinceWords(ins: DataInsights) {
   if (!ins.since) return "";
   const d = elapsedLong(Date.parse(ins.read_at) - Date.parse(ins.since));
   return `${d} ago (${ins.since_reason === "reset" ? "stats reset" : "server start"})`;
 }
 
-/** A duration with days: "3d 4h", else elapsed's "1m 12s". */
 function elapsedLong(ms: number) {
   const h = Math.floor(ms / 3_600_000);
   if (h < 24) return elapsed(ms);
@@ -272,7 +256,6 @@ const percent = (r: number | undefined) =>
 
 const count = (n: number) => n.toLocaleString("en");
 
-/** A statement time in ms: "0.32 ms", "41 ms", "2.05 s", "41m 8s". */
 function ms(n: number) {
   if (n < 1) return `${n.toFixed(2)} ms`;
   if (n < 1000) return `${Math.round(n)} ms`;
@@ -280,11 +263,9 @@ function ms(n: number) {
   return elapsed(n);
 }
 
-/** How long ago `iso` was, as of the read. */
 const forAt = (ins: DataInsights, iso: string | undefined) =>
   iso ? elapsed(Date.parse(ins.read_at) - Date.parse(iso)) : "-";
 
-/** The overview: the numbers, then what needs a look. */
 function Overview({
   ins,
   onOpen,
@@ -357,7 +338,6 @@ function Overview({
   );
 }
 
-/** Redis' vital numbers: clients, memory against its limit, hits. */
 function RedisFacts({ ins, ov }: { ins: DataInsights; ov: DataOverview }) {
   const near = !!ov.max_bytes && ov.bytes >= 0.8 * ov.max_bytes;
   return (
@@ -408,7 +388,6 @@ function Fact({
   );
 }
 
-/** One hint: its level, what, the subject and evidence, and its actions. */
 function HintRow({
   hint,
   onOpen,
@@ -442,14 +421,12 @@ function HintRow({
   );
 }
 
-/** A session ID is "pid.start"; people know the pid. */
 const subjectLabel = (s: string | undefined) => {
   if (!s) return "";
   const m = /^(\d+)\.\d+$/.exec(s);
   return m ? `pid ${m[1]}` : s;
 };
 
-/** Statements with their changes since the previous read. */
 function deltas(ins: DataInsights, previous: DataInsights) {
   const before = new Map((previous.queries ?? []).map((q) => [q.id, q]));
   return (ins.queries ?? []).flatMap((q) => {
@@ -490,7 +467,6 @@ function Queries({
   onExplain: (sql: string) => void;
   canRead: boolean;
   access: DataPermission;
-  /** Read again after an action. */
   onDone: () => void;
 }) {
   const [changes, setChanges] = useState(false);
@@ -500,7 +476,6 @@ function Queries({
   const current = list.find((q) => q.id === selected);
   const all = ins.queries ?? [];
   const totalAll = all.reduce((n, q) => n + q.total_ms, 0);
-  // Redis counts commands: no users, rows, cache or temp files.
   const sql = ins.engine !== "redis";
   const noun = sql ? "statements" : "commands";
   return (
@@ -554,7 +529,6 @@ function Queries({
           {ins.queries_tracked !== undefined && (
             <span className="ml-auto">
               {all.length} of {count(ins.queries_tracked)} {noun}
-              {/* MySQL's digests aren't per user: Dock's own show too. */}
               {ins.engine === "postgres" && " · Dock's own hidden"}
             </span>
           )}
@@ -653,7 +627,6 @@ function Queries({
           st={current}
           share={totalAll ? current.total_ms / totalAll : undefined}
           tables={ins.tables ?? []}
-          // MySQL's digests have ? for values: nothing to explain.
           onExplain={
             canRead && ins.engine === "postgres" ? onExplain : undefined
           }
@@ -674,7 +647,6 @@ function Num({ children, warn }: { children: ReactNode; warn?: boolean }) {
   );
 }
 
-/** One statement in full, its numbers and the tables it names. */
 function StatementPane({
   st,
   share,
@@ -763,7 +735,6 @@ function StatementPane({
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Sessions, those blocking others first, with Follow. */
 function Sessions({
   ins,
   selected,
@@ -789,7 +760,6 @@ function Sessions({
     blocks,
   );
   const current = all.find((s) => s.id === selected);
-  // Redis' clients have IDs and run commands, without transactions.
   const redis = ins.engine === "redis";
   const id = redis ? "id" : "pid";
   return (
@@ -945,7 +915,6 @@ function Sessions({
   );
 }
 
-/** Follow: refresh every followEvery while the page is visible, at most followFor. */
 function useFollow(refresh: () => void) {
   const [since, setSince] = useState<number | null>(null);
   useInterval(
@@ -961,7 +930,6 @@ function useFollow(refresh: () => void) {
   };
 }
 
-/** Sessions with each blocked one under its blocker, roots first. */
 function ordered(list: DataSession[], blocks: Map<string, number>) {
   const ids = new Set(list.map((s) => s.id));
   const children = new Map<string, DataSession[]>();
@@ -1009,7 +977,6 @@ function stateTone(s: DataSession, blocks: Map<string, number>) {
     : "text-xs text-(--g-dim)";
 }
 
-/** Hints by subject, for the notes columns. */
 const hintsOf = (ins: DataInsights, view: DataInsightView) => {
   const m = new Map<string, DataHint[]>();
   for (const h of ins.hints ?? [])
@@ -1027,7 +994,6 @@ function Tables({
 }) {
   const notes = hintsOf(ins, "tables");
   const indexNotes = hintsOf(ins, "indexes");
-  // MySQL counts rows read, not scans, and has no vacuum or dead rows.
   const pg = ins.engine === "postgres";
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -1145,10 +1111,6 @@ function Tables({
   );
 }
 
-/**
- * Redis' key prefixes by estimated size, from a sample of each
- * database's keys, with the sample's biggest key of each.
- */
 function KeyPrefixes({ ins }: { ins: DataInsights }) {
   const notes = hintsOf(ins, "keys");
   const list: DataKeyPrefix[] = ins.keys ?? [];
@@ -1289,11 +1251,6 @@ const indexKind = (x: DataIndexStats) =>
           ? "invalid"
           : "";
 
-/**
- * Turning on query stats when they are off: what it involves in the
- * host's words, and the action where the caller may take it (Dock stages
- * the start command change; creating the extension is for admins).
- */
 function QueryStatsOff({
   engine,
   state,
@@ -1346,7 +1303,6 @@ function QueryStatsOff({
   );
 }
 
-/** POST /data/insights/queries/enable, then read again. */
 function useEnableQueryStats(onDone: () => void) {
   const source = useDataSource();
   return useAction(
@@ -1359,7 +1315,6 @@ function useEnableQueryStats(onDone: () => void) {
   );
 }
 
-/** Reset query stats (admins), asking first in place. */
 function ResetStats({ onDone }: { onDone: () => void }) {
   const source = useDataSource();
   const cli = useCli();
@@ -1398,12 +1353,6 @@ function ResetStats({ onDone }: { onDone: () => void }) {
   );
 }
 
-/**
- * Cancel a session's query, or end the session, from its side pane.
- * Needs level write. Cancelling asks nothing (the client just gets an
- * error); ending the session asks first, and on production for the
- * name. Redis can't cancel a command: its clients can only be ended.
- */
 function SessionActions({
   session,
   redis,

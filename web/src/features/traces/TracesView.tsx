@@ -17,9 +17,6 @@ import { ms } from "./format";
 import { INLINE_SPANS, SpanDetails, Waterfall } from "./Waterfall";
 
 // Requests' Traces view (ADR 0075, mock B): the service's traces, each
-// its entry span (Caddy's edge span, or the app's), newest or slowest
-// first; a row opens its waterfall in place, and a span its details, the
-// way Errors rows open. "Open full trace" is the trace's own page.
 
 const kept = {
   sampled: "text-mut",
@@ -40,7 +37,6 @@ export function TracesView({
   const { data: list } = useSuspenseQuery(tracesQuery(serviceRef, filter));
   const [open, setOpen] = useState<string>();
   const longest = Math.max(1, ...list.traces.map((t) => t.duration_ms));
-  // Off is a state, not a failure: said the way Metrics says it.
   if (list.tracing_off)
     return (
       <p className="text-mut">
@@ -223,7 +219,6 @@ function TraceRow({
   );
 }
 
-/** A list row's trace, read when it opens. */
 function OpenTrace({
   serviceRef,
   summary,

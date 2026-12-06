@@ -40,7 +40,6 @@ export function copiedConfig(r: Release) {
 export function errorSummary(r: Pick<ReleaseSummary, "error">) {
   const error = r.error ?? "";
   const last = error.split(": ").at(-1) ?? error;
-  // A cause cut out of "(last: …)" keeps its closing bracket; drop it.
   const open = last.split("(").length;
   const close = last.split(")").length;
   return close > open ? last.replace(/\)+$/, "") : last;
@@ -64,7 +63,6 @@ export function imageLabel(r: Pick<ReleaseSummary, "image_ref" | "image_id">) {
   return r.image_id ? shortId(r.image_id) : "";
 }
 
-/** An image reference without Docker Hub's implied prefix, for comparing. */
 const bare = (ref: string) => ref.replace(/^docker\.io\/(library\/)?/, "");
 
 /**
@@ -83,11 +81,8 @@ export function imageSetting(service: Service, releases: Release[]) {
     : undefined;
   return {
     serving,
-    /** The image that serves now, as imageLabel shows it. */
     now,
-    /** The image setting, without docker.io/. */
     next,
-    /** The setting differs from what serves. */
     differs: !!next && !!serving && next !== now,
     failed: lastTry?.status === "failed" ? lastTry : undefined,
   };

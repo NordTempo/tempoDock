@@ -6,9 +6,6 @@ import { servicePath } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 
 // A service's app metrics (ADR 0075, phase 6): its pinned charts and
-// what its apps send over OTLP, read when the Metrics tab opens. Points
-// arrive a minute apart, so nothing here is live: a dashboard is fresh
-// for half a minute and reloads when the tab regains focus.
 
 type Schemas = components["schemas"];
 export type AppMetricChart = Omit<
@@ -34,7 +31,6 @@ export type AppMetricsRange = NonNullable<
 >;
 export type ChartAgg = NonNullable<ChartSpec["agg"]>;
 
-/** Every aggregation, to read one back from a select. */
 const aggs = [
   "sum",
   "max",
@@ -62,7 +58,6 @@ export const appMetricsKey = (s: ServiceRef) =>
     "app-metrics",
   ] as const;
 
-/** Nulls from the API as empty lists, so charts never check. */
 const chart = (c: Schemas["AppMetricChart"]): AppMetricChart => ({
   ...c,
   aggs: c.aggs ?? [],

@@ -91,7 +91,6 @@ export function Placements({ project }: { project: string }) {
   );
 }
 
-/** Admin only: choose the server before the first environment of a kind. */
 function Pin({ project, kind }: { project: string; kind: EnvironmentKind }) {
   const servers = useServers().filter((s) =>
     kind === "production" ? s.accepts_production : s.accepts_non_production,

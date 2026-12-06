@@ -7,7 +7,6 @@ import { Dialog } from "../../ui/Dialog";
 import { Act, Button, ErrorText } from "../../ui/kit";
 import { alertQueries, useSetVulnAlerts } from "./data";
 
-// The form loads when the dialog opens.
 const AddChannel = lazy(() =>
   import("./AddChannel").then((m) => ({ default: m.AddChannel })),
 );
@@ -35,10 +34,6 @@ function Hint({ about }: { about: "vulnerabilities" | "down" }) {
   const [adding, setAdding] = useState(false);
   const off = about === "vulnerabilities" && status?.alert === "off";
   const noChannel = status?.has_channels === false;
-  // The dialog stays open past the channel it added, which hides the row:
-  // a webhook's signing secret is shown in it once. So it is the row's
-  // sibling, in the same place either way, and keeps its state when the
-  // row goes (a <dialog> is drawn in the top layer wherever it sits).
   return (
     <>
       {(off || noChannel) && (

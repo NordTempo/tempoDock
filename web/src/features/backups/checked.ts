@@ -2,9 +2,6 @@ import type { components } from "../../api/schema";
 import type { State } from "../../ui/status";
 
 // Checked backups (ADR 0096) in words: a repository's weekly check and a
-// template database's restore drill, as the service's Backups tab and the
-// console's Backups page say them. Pure, so the wording is unit tested;
-// the callers pass the app's time formatting in (`Words`).
 
 type Check = components["schemas"]["BackupCheck"];
 
@@ -17,7 +14,6 @@ export type Words = {
 /** One part of the line: its state, and the command that says more. */
 export type CheckedPart = State & { key: string; hint?: string };
 
-/** What a service's backups say about checks (`ServiceBackups`). */
 type Checked = { check?: Check; drill?: Check; next_check_at?: string };
 
 const ended = (c: Check) => c.finished_at ?? c.started_at;
@@ -99,7 +95,6 @@ export function checkedParts(
         label: `${parts.length ? "Next" : "First check"} ${words.at(next_check_at)}`,
       },
     ];
-  // No next check means the weekly checks are off.
   if (parts.length && !check)
     return [
       ...parts,

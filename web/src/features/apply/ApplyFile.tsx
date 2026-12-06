@@ -27,7 +27,6 @@ export default function ApplyFile({
   const { environments } = useProjectOverview(project);
   const [file, setFile] = useState("");
   const [name, setName] = useState(`${project}.dock.toml`);
-  // An environment-limited token can only plan and apply its own.
   const [environment, setEnvironment] = useState(session?.environment ?? "");
   const [prune, setPrune] = useState(false);
   const plan = usePlanFile();
@@ -42,7 +41,6 @@ export default function ApplyFile({
   const flags = `${prune ? " --prune" : ""}${request.environment ? ` -e ${request.environment}` : ""}`;
   const cli = `dock apply ${name} -p ${project}`;
 
-  // An edit makes the plan and result shown stale.
   const edit =
     <T,>(set: (value: T) => void) =>
     (value: T) => {

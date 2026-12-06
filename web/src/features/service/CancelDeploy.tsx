@@ -32,7 +32,6 @@ export function CancelDeploy({
       ? member.mutate({ ref, number }, { onSettled })
       : operator.mutate({ id: releaseId, number }, { onSettled });
   const [asking, setAsking] = useState(false);
-  // The question goes away by itself after a while.
   const expire = useTimeout();
   const ask = () => {
     setAsking(true);
@@ -80,9 +79,6 @@ export function CancelDeploy({
       </>
     );
   return (
-    // The trigger stays neutral (kit rule); the answer that stops the
-    // deploy is the red one. The answers' 24px targets overlap the
-    // padding (-my-1), so the row keeps its height.
     <fieldset
       aria-label={`Cancel ${r}?`}
       className="btn m-0 gap-2.5"
@@ -100,7 +96,6 @@ export function CancelDeploy({
       </button>
       <span className="text-faint">·</span>
       <button
-        // The safe answer has the focus.
         ref={focusOnMount}
         type="button"
         className="-my-1 underline decoration-faint underline-offset-2 hover:decoration-current"

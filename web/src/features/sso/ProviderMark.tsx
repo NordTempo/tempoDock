@@ -2,10 +2,6 @@ import type { components } from "../../api/schema";
 
 type Kind = components["schemas"]["SSOProvider"]["kind"];
 
-/**
- * Each kind's mark, a 16 by 16 path drawn in one colour (even-odd, so a
- * mark's holes show through): simplified, never the brand's colours.
- */
 const marks: Record<Kind, string> = {
   google:
     "M15.7 8.2c0-.6-.1-1.1-.2-1.6H8v3.1h4.3a3.7 3.7 0 0 1-1.6 2.4v2h2.6c1.5-1.4 2.4-3.4 2.4-5.9ZM8 16c2.2 0 4-.7 5.3-2l-2.6-2c-.7.5-1.6.8-2.7.8-2.1 0-3.9-1.4-4.5-3.3H.8v2.1A8 8 0 0 0 8 16Zm-4.5-6.5a4.8 4.8 0 0 1 0-3V4.4H.8a8 8 0 0 0 0 7.2l2.7-2.1ZM8 3.2c1.2 0 2.3.4 3.1 1.2l2.3-2.3A8 8 0 0 0 .8 4.4l2.7 2.1C4.1 4.6 5.9 3.2 8 3.2Z",

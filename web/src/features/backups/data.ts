@@ -11,9 +11,6 @@ import type { ServiceBackups, ServiceRef } from "../../data/types";
 import { backupSettingsKey } from "./settings";
 
 // A stateful service's volume snapshots (ADR 0045), and its backup runs'
-// logs. The keys sit under the service, so snapshot.* audit events (which
-// name the project and environment) refetch them through data/live.ts;
-// nothing polls.
 
 type Schemas = components["schemas"];
 export type Snapshot = Schemas["Snapshot"];
@@ -152,7 +149,6 @@ export const useSwitchReferences = () =>
 export const switchPlanQuery = (ref: ServiceRef, to: string) =>
   queryOptions({
     queryKey: [...keys.service(ref), "switch-plan", to],
-    // Takes the signal: closing the dialog aborts a dry run still running.
     queryFn: ({ signal }) =>
       body(
         api.POST(
@@ -165,7 +161,6 @@ export const switchPlanQuery = (ref: ServiceRef, to: string) =>
         ),
       ),
     retry: false,
-    // Each opening asks again: the switch must match what it showed.
     staleTime: 0,
     gcTime: 0,
   });

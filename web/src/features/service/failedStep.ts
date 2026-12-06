@@ -14,9 +14,6 @@ export type Ended = Pick<Release, "error" | "error_code"> & {
   healthy: boolean;
 };
 
-// Errors of the start step that come before a container runs: its
-// network, volumes, stopping the old container of a stateful service,
-// the pre-deploy command (and its snapshot), and the container itself.
 const startErrors =
   /^(start container|create network|create volume|stop release|pre-deploy|snapshot of)/i;
 
