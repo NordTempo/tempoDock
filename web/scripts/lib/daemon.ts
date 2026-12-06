@@ -165,7 +165,11 @@ function isInstance(x: unknown): x is Instance {
     strings.every((k) => typeof i[k] === "string" && i[k] !== "") &&
     (i.ui === undefined || typeof i.ui === "string") &&
     Array.isArray(i.procs) &&
-    i.procs.length > 0 &&
+    // Dock always, Vite with a UI: down stops by these, and one left out
+    // would outlive its record.
+    i.procs.some((p: Partial<Proc> | null) => p?.name === "dock") &&
+    (i.ui === undefined ||
+      i.procs.some((p: Partial<Proc> | null) => p?.name === "vite")) &&
     i.procs.every((p: unknown) => {
       const { pid, marker } = (p ?? {}) as Partial<Proc>;
       return (
@@ -186,7 +190,7 @@ const unreadable = (file: string, dir: string, e: unknown) => {
 };
 
 /** s quoted for a POSIX shell. */
-const sq = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+export const sq = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
 /**
  * The env file to source, always from the recorded instance it is
@@ -421,7 +425,13 @@ function guarded(dir: string, fn: () => void) {
   } catch {
     rmSync(mine, { recursive: true, force: true });
     const holder = Number(readOr(join(recover, "pid"), "0"));
-    if (holder && !running(holder)) {
+    // Read again once found dead: a holder that released and exited
+    // between the two reads left no guard, or someone else's.
+    if (
+      holder &&
+      !running(holder) &&
+      Number(readOr(join(recover, "pid"), "0")) === holder
+    ) {
       throw new Error(
         `${recover} was left by devd ${holder}, which died: remove it and retry`,
       );

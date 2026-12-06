@@ -49,8 +49,9 @@ node web/scripts/shots.ts '/$org/$project/$environment/$service/shell' '/console
 - Both modes use this worktree's devd (`scripts/dev/devd`: free ports, its
   own data dir and HOME, never your `dock` contexts). `--check` starts it
   when needed and leaves it up (`scripts/dev/devd down` stops it);
-  screenshots without a running devd boot a throwaway one that stops
-  with them. `--help` lists the rest.
+  screenshots use devd only while it is healthy and current, and
+  otherwise boot a throwaway one that stops with them (devd left as is,
+  so what you changed in it won't be in the images). `--help` lists the rest.
 
 ## Attach to the PR
 

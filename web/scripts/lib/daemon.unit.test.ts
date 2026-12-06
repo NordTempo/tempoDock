@@ -17,7 +17,10 @@ const instance: Instance = {
   email: "ada@acme.example",
   password: "pw",
   buildId: "a/b",
-  procs: [{ name: "dock", pid: 4242, marker: "config.toml" }],
+  procs: [
+    { name: "dock", pid: 4242, marker: "config.toml" },
+    { name: "vite", pid: 4243, marker: "--port 2" },
+  ],
   started: "2026-12-06T00:00:00Z",
 };
 const ok = { instance, alive: true, healthy: true, buildId: "a/b" };
@@ -55,6 +58,9 @@ test("no record reads as none, a broken one refuses to", () => {
     const broken = [
       null,
       { ...instance, procs: [] },
+      // Dock or Vite left out: down would stop the other and leave it.
+      { ...instance, procs: instance.procs.slice(1) },
+      { ...instance, procs: instance.procs.slice(0, 1) },
       { ...instance, dir: undefined },
       { ...instance, procs: [{ name: "dock", pid: 7, marker: "" }] },
       { ...instance, procs: [{ name: "dock", pid: 7, marker: 1 }] },

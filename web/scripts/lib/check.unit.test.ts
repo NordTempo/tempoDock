@@ -8,6 +8,7 @@ import {
   classify,
   consoleText,
   findings,
+  notFound,
   outline,
 } from "./check.ts";
 
@@ -192,7 +193,7 @@ test("outline says when there is no main, and caps its length", () => {
 test("a11y flags unnamed controls and names that leave out what shows", () => {
   const nodes = tree([
     ["1", "RootWebArea", "", ["2"]],
-    ["2", "main", "", ["3", "4", "5", "6", "7", "8"]],
+    ["2", "main", "", ["3", "4", "5", "6", "7", "8", "9"]],
     ["3", "form", "Source", ["3a", "3b"]],
     ["3a", "button", "", []],
     ["3b", "button", "", []],
@@ -212,6 +213,9 @@ test("a11y flags unnamed controls and names that leave out what shows", () => {
     ["6a", "StaticText", "×", []],
     ["7", "link", "Logs", ["7a"]],
     ["7a", "StaticText", "Logs", []],
+    // The same word, its accent composed in one and combined in the other.
+    ["9", "button", "Café settings", ["9a"]],
+    ["9a", "StaticText", "Cafe\u0301", []],
   ]);
   const texts = a11y(
     nodes.map((n) => (n.nodeId === "4a" ? { ...n, ignored: true } : n)),
@@ -221,4 +225,18 @@ test("a11y flags unnamed controls and names that leave out what shows", () => {
     'a11y: button "Groups of ada" shows "Admins": its name should contain what it shows',
     'a11y: link "Catalogs" shows "Logs": its name should contain what it shows',
   ]);
+});
+
+test("notFound flags the app's Not found page, not a page that mentions it", () => {
+  const page = (heading: string) =>
+    tree([
+      ["1", "RootWebArea", "", ["2", "3"]],
+      ["2", "heading", heading, [], { level: 1 }],
+      ["3", "StaticText", "Not found", []],
+    ]);
+  assert.deepEqual(
+    notFound(page("Not found")).map((e) => classify(e, origin)?.text),
+    ["not found: the app shows its Not found page here"],
+  );
+  assert.deepEqual(notFound(page("Releases")), []);
 });

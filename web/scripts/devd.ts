@@ -20,6 +20,7 @@ import {
   locked,
   observe,
   readInstance,
+  sq,
   stop,
 } from "./lib/daemon.ts";
 
@@ -45,7 +46,7 @@ const log = (s: string) => console.log(`# devd: ${s}`);
 function describe(i: Instance, how: string) {
   const dock = join(i.dir, "bin", "dock");
   console.log(envLines(i).join("\n"));
-  console.log(`# devd: ${how} ${i.api}; source ${envFile(i.dir)}`);
+  console.log(`# devd: ${how} ${i.api}; source ${sq(envFile(i.dir))}`);
   console.log(`# dock: ${dock} (on PATH after sourcing)`);
   if (i.ui)
     console.log(`# ui: ${i.ui} (sign in as ${i.email} / ${i.password})`);

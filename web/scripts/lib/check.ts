@@ -25,6 +25,8 @@ export type PageEvent =
       url?: string;
       what?: "load" | "quiet" | "fonts";
     }
+  /** The app showed its "Not found" page in place of the route's. */
+  | { kind: "notFound" }
   | {
       kind: "a11y";
       /** unnamed: a control, field or image with no name; mismatch: a
@@ -106,6 +108,12 @@ export function classify(e: PageEvent, origin: string): Finding | undefined {
                 ? "fonts after 5s"
                 : "no load event in 15s"
         }`,
+      };
+    case "notFound":
+      return {
+        level: "error",
+        kind: e.kind,
+        text: "not found: the app shows its Not found page here",
       };
     case "a11y": {
       const more = e.more ? ` (+${e.more} more)` : "";
@@ -445,8 +453,15 @@ function cap(lines: { depth: number; text: string }[], max: number) {
 
 /** Where an a11y finding is: these, when named, around it. */
 const contexts = new Set([...landmarks, "form", "group"]);
-/** s's words, lowercase: its runs of letters and digits. */
-const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+/**
+ * s's words, lowercase: its runs of letters, marks and digits, composed
+ * first so "é" typed as e + accent is the same word as "é".
+ */
+const words = (s: string) =>
+  s
+    .normalize("NFC")
+    .toLowerCase()
+    .match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
 /**
  * Whether name holds what a control shows as whole words, spacing
@@ -536,4 +551,19 @@ export function a11y(nodes: AxNode[]): PageEvent[] {
   };
   if (nodes[0]) visit(nodes[0], "");
   return [...found.values()];
+}
+
+/**
+ * The app's "Not found" page (RouteStates' NotFound, the console's own)
+ * in place of the route's: its bar's heading says so. A route that
+ * resolves there logs nothing else, so without this it would pass.
+ */
+export function notFound(nodes: AxNode[]): PageEvent[] {
+  const shown = nodes.some(
+    (n) =>
+      !n.ignored &&
+      n.role?.value === "heading" &&
+      String(n.name?.value ?? "").trim() === "Not found",
+  );
+  return shown ? [{ kind: "notFound" }] : [];
 }

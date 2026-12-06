@@ -36,7 +36,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { closeBrowsers, Page } from "./lib/browser.ts";
-import { type AxNode, a11y, findings, outline } from "./lib/check.ts";
+import { type AxNode, a11y, findings, notFound, outline } from "./lib/check.ts";
 import {
   boot,
   decide,
@@ -244,7 +244,7 @@ async function check(page: Page) {
       failed++;
       continue;
     }
-    const events = [...page.events, ...a11y(nodes)];
+    const events = [...page.events, ...notFound(nodes), ...a11y(nodes)];
     console.log(`== ${route}`);
     console.log(outline(nodes).join("\n"));
     const found = findings(events, new URL(base).origin);
@@ -299,7 +299,8 @@ async function shoot(page: Page) {
     }
   }
   if (flags.video) await record(page);
-  if (flags.hold) {
+  // Holding would hide a missing image (and the exit status) behind Ctrl-C.
+  if (flags.hold && !missing) {
     // A borrowed devd outlives this script; only a throwaway Dock stops with it.
     const stops = throwawayDir
       ? "Ctrl-C stops it"
