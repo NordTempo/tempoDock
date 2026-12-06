@@ -110,6 +110,11 @@ jobs:
   # rebuild.
   release:
     needs: [ci, build, analytics]
+    # One release job at a time, so a re-run of an older release can't
+    # pass Publish's latest check and then write after a newer one.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-24.04' }}
     # The signing key lives in this environment's secrets.
     environment: release
@@ -172,7 +177,7 @@ jobs:
               echo "::error::$GITHUB_REF_NAME is a draft left by a failed upload: delete it (gh release delete $GITHUB_REF_NAME) and re-run"
               exit 1
             fi
-            latest="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName')"
+            latest="$(gh release list --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')"
             if [[ "$GITHUB_REF_NAME" != *-* && "$latest" != "$GITHUB_REF_NAME" ]]; then
               echo "::error::$GITHUB_REF_NAME is published and $latest is newer: its later steps would roll the tap, the demo and the action back"
               exit 1

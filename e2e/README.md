@@ -56,7 +56,7 @@ servers, so each has its own subnet. This table is the list of slots
 
 | Slot | Subnet | Used by |
 | --- | --- | --- |
-| `e2e2` | `10.250.250.0/24` | any: the default of `up.sh` and `lib.sh` |
+| `e2e2` | `10.250.250.0/24` | `up.sh` and `lib.sh` by default: by hand, `e2e/slot up e2e2` |
 | `e2e-a` | `10.250.244.0/24` | any |
 | `e2e-b` | `10.250.245.0/24` | any |
 | `e2e-c` | `10.250.246.0/24` | any |

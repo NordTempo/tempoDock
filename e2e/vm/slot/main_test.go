@@ -24,8 +24,13 @@ func TestREADMEIsTheSlotTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(slots, slot{name: "e2e2", subnet: "10.250.250.0/24", any: true}) {
-		t.Errorf("no e2e2 slot marked any in %v", slots)
+	// up.sh and lib.sh run in e2e2 unless told otherwise, without the
+	// claim or the lock: up never picks it on its own.
+	if !slices.Contains(slots, slot{name: "e2e2", subnet: "10.250.250.0/24"}) {
+		t.Errorf("e2e2 missing or picked by up in %v", slots)
+	}
+	if !slices.ContainsFunc(slots, func(s slot) bool { return s.any }) {
+		t.Error("no slot up may pick")
 	}
 	if !slices.Contains(slots, slot{name: "e2e-nightly", subnet: "10.250.251.0/24", nightly: true}) {
 		t.Errorf("e2e-nightly isn't nightly.sh's alone in %v", slots)
