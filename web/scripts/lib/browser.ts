@@ -453,8 +453,14 @@ export class Page {
       navigating,
       sleep(Math.max(0, until - Date.now())).then(() => undefined),
     ]);
-    if (!nav) throw new Error(`${url}: didn't start loading in 15s`);
-    if (nav.errorText) throw new Error(`${url}: ${nav.errorText}`);
+    if (!nav || nav.errorText) {
+      // Still on the old document unless a new one committed meanwhile:
+      // the next open must know whose requests are left over.
+      this.#document ||= this.#leaving;
+      throw new Error(
+        `${url}: ${nav ? nav.errorText : "didn't start loading in 15s"}`,
+      );
+    }
     if (nav.loaderId && !this.#document) this.#document = nav.loaderId;
     // No loader: a same-document navigation, which commits at once and
     // stays in the document it left. Only this reply says so: the old
