@@ -234,6 +234,10 @@ export class Page {
    * one's scripts log or throw meanwhile isn't this route's.
    */
   #committed = true;
+  /** The document being navigated away from, whose requests aren't this route's. */
+  #leaving = "";
+  /** The top frame's id: an iframe's #section commits nothing. */
+  #topFrame = "";
   #lastChange = Date.now();
 
   private constructor(cdp: Cdp, chrome: ChildProcess) {
@@ -247,6 +251,11 @@ export class Page {
     cdp.on("Network.requestWillBeSent", (p) => {
       const req = p.request as { method: string; url: string };
       const r = { method: req.method, url: req.url };
+      // Sent by the old document while the new one hasn't committed
+      // (the new one's own request carries the new loader).
+      if (!this.#committed && p.loaderId === this.#leaving) {
+        this.#stale.add(String(p.requestId));
+      }
       this.#requests.set(String(p.requestId), r);
       this.#inFlight.set(String(p.requestId), r);
       this.#lastChange = Date.now();
@@ -273,8 +282,13 @@ export class Page {
     // A new document (Vite reloading after optimizing a dependency, say)
     // ends the old one's requests without a word.
     cdp.on("Page.frameNavigated", (p) => {
-      const frame = p.frame as { parentId?: string; loaderId?: string };
+      const frame = p.frame as {
+        id: string;
+        parentId?: string;
+        loaderId?: string;
+      };
       if (!frame.parentId) {
+        this.#topFrame = frame.id;
         this.#committed = true;
         this.#document = String(frame.loaderId);
         this.#lastChange = Date.now();
@@ -305,8 +319,8 @@ export class Page {
       });
     });
     // A #section stays in its document: nothing new to wait for.
-    cdp.on("Page.navigatedWithinDocument", () => {
-      this.#committed = true;
+    cdp.on("Page.navigatedWithinDocument", (p) => {
+      if (p.frameId === this.#topFrame) this.#committed = true;
     });
     cdp.on("Runtime.exceptionThrown", (p) => {
       if (!this.#committed) return;
@@ -384,6 +398,11 @@ export class Page {
         features: [{ name: "prefers-color-scheme", value: "dark" }],
       }),
     ]);
+    const { frameTree } = await page.cdp.send<{
+      frameTree: { frame: { id: string; loaderId: string } };
+    }>("Page.getFrameTree");
+    page.#topFrame = frameTree.frame.id;
+    page.#document = frameTree.frame.loaderId;
     return page;
   }
 
@@ -421,6 +440,7 @@ export class Page {
     this.#loaded.clear();
     // Set by frameNavigated from here on (in whatever order it comes
     // relative to navigate's reply); the reply only fills it in if empty.
+    this.#leaving = this.#document;
     this.#document = "";
     this.#committed = false;
     const navigating = this.cdp.send<{
