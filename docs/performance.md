@@ -45,7 +45,7 @@ than on a quiet machine.
 | UI initial CSS (gzip) | ≤ 30 KB | 13.9 KB |
 | UI initial fonts (preloaded or declared by the initial CSS, woff2 as shipped) | ≤ 100 KB | 63.6 KB (Inter and JetBrains Mono, Latin subsets) |
 | UI fonts (all font files) | ≤ 150 KB | 63.6 KB |
-| Binary size (`bin/dock`, UI and dock-probe embedded) | ≤ baseline + 3% (64.5 MB) | 62.6 MB (2026-11-15, re-recorded with the sign-in hardening after the features since 2026-11-11 used the headroom): measure before adding a dependency |
+| Binary size (`bin/dock`, UI and dock-probe embedded) | ≤ baseline + 3% (69.4 MB) | 67.4 MB (2026-12-05, the baseline re-recorded with #576 crawler rules): measure before adding a dependency; CI's perf comment on every pull request has the current size |
 | Go benchmarks | ns/op ≤ baseline + 30%, allocs/op ≤ baseline + 3% (+2); a rise past 1% (+2) warns | see `scripts/perf/baseline.json` |
 
 `make perf` also prints, without a budget, the daemon's memory after
