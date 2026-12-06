@@ -26,7 +26,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -301,25 +300,27 @@ export async function locked<T>(fn: (dir: string) => Promise<T>): Promise<T> {
 
 /**
  * Removes a dead owner's lock, one waiter at a time: only the holder of
- * lock.recover removes it, after reading its pid again, so a lock a live
- * owner took meanwhile stays. A recoverer that died holding lock.recover
- * (its work takes milliseconds) is given ten seconds. False when another
- * waiter is recovering.
+ * lock.recover removes it, after reading its pid again. While the guard
+ * is held nobody else can take or drop the stale lock, so it is still
+ * the dead owner's however long the holder pauses. Only its holder
+ * removes the guard; one whose holder died (inside a few milliseconds of
+ * work) is reported, not taken over, since taking it over would race
+ * the same way. False when another waiter is recovering.
  */
 function recoverStale(dir: string, lock: string) {
   const recover = join(dir, "lock.recover");
   try {
     mkdirSync(recover);
   } catch {
-    try {
-      if (Date.now() - statSync(recover).mtimeMs > 10_000) {
-        rmSync(recover, { recursive: true, force: true });
-      }
-    } catch {
-      // gone already
+    const holder = Number(readOr(join(recover, "pid"), "0"));
+    if (holder && !running(holder)) {
+      throw new Error(
+        `${recover} was left by devd ${holder}, which died: remove it and retry`,
+      );
     }
     return false;
   }
+  writeFileSync(join(recover, "pid"), String(process.pid));
   try {
     const pid = Number(readOr(join(lock, "pid"), "0"));
     if (pid && !running(pid)) dropLock(lock, dir);
