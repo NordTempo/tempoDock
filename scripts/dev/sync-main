@@ -1,0 +1,16 @@
+#!/bin/sh
+# Rebases this branch onto origin/main: fetches it, takes main's side of
+# conflicts in generated files (sqlc's code, the OpenAPI spec, the UI's
+# schema, the feature map, the ADR index), stops with a list of the other
+# conflicts (resolve them, git add them, run it again), then renumbers,
+# regenerates and commits what that changed, and prints main's new
+# commits that touch files this branch changes. The code:
+# scripts/check/syncmain.go.
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+# Built before the rebase starts, so a conflict in scripts/check can't
+# stop it from going on.
+bin="${TMPDIR:-/tmp}/dock-sync-main.$$"
+trap 'rm -f "$bin"' EXIT
+go build -o "$bin" ./scripts/check
+"$bin" sync-main "$@"

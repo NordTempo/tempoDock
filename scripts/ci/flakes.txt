@@ -1,0 +1,11 @@
+# Known CI flakes: one regular expression per line, matched against a
+# failed check's name and its failing lines. `agentkit pr wait` marks a
+# failure that matches as a known flake (rerun it); nothing else reads
+# this. Fix the flake and remove its line.
+
+# TestIntegrationCheckedBackups: parallel integration harnesses share one
+# Docker daemon, and one's archive prune removes an image another just
+# pulled.
+No such image
+# TestPITRWindowAcrossOffAndOn (internal/core/pitr_test.go).
+bucket listings for a window that was read before

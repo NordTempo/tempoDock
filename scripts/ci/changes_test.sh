@@ -4,8 +4,10 @@
 # First a few paths and the go/web/site/dev each must set. Then every file Go
 # reads that isn't Go itself must count as Go, so a change to it runs the
 # Go jobs: what //go:embed embeds, and what tests read by a relative path
-# ("../../web/src/routes", or filepath.Join("..", "..", "web", ...)). A
-# file found here that changes.sh files under web or docs only fails this.
+# ("../../web/src/routes", filepath.Join("..", "..", "web", ...), or
+# filepath.Join(root, "web", "src") with root such a path). A directory a
+# test walks counts as any file in it (web/src/any-file). A file found
+# here that changes.sh files under web or docs only fails this.
 set -eu
 dir=$(dirname "$0")
 root=$(cd "$dir/../.." && pwd)

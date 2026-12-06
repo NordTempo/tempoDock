@@ -1,0 +1,13 @@
+#!/bin/sh
+# Moves this branch's migration, ADR and node protocol numbers past
+# origin/main's when main took them (scripts/ci/numbering.sh fails then).
+# Renames the files, rewrites the references on the lines this branch
+# added, regenerates sqlc's code and the ADR index, and prints what it
+# changed; a second run changes nothing. Run it after a rebase (or use
+# scripts/dev/sync-main, which runs it). The code: scripts/check/renumber.go.
+#
+#   scripts/dev/renumber                # against origin/main
+#   scripts/dev/renumber -base REV      # against another tip
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+exec go run ./scripts/check renumber "$@"

@@ -195,9 +195,10 @@ func tool(name, versionArg, want, pkg string) ([]string, error) {
 }
 
 // printGoReads lists the tracked files Go reads besides Go source, in
-// every module of the repository: what packages embed, and the first file
-// under each path a test opens by a relative path. changes_test.sh checks
-// that changes.sh counts each as Go.
+// every module of the repository: what packages embed, and what tests
+// open by a path relative to their directory. A directory read stands as
+// "DIR/any-file": a change to any file in it, a new one too, must count
+// as Go. changes_test.sh checks that changes.sh counts each as Go.
 func printGoReads(root string) error {
 	mods, err := git(root, "ls-files", "*go.mod")
 	if err != nil {
@@ -228,7 +229,7 @@ func printGoReads(root string) error {
 				break
 			}
 			if strings.HasPrefix(files[i], r+"/") {
-				out = append(out, files[i])
+				out = append(out, r+"/any-file")
 				break
 			}
 			if files[i] > r+"/\xff" {

@@ -1,0 +1,62 @@
+# agentkit (NordTempo/agent-kit), an optional helper for agents: `agentkit
+# verify` runs make check and records the result, `agentkit pr wait` waits
+# on a pull request's checks and reviews. Nothing in the repo needs it.
+# This file's presence also opts the repo in to its Claude Code Stop hook.
+
+# What `agentkit verify` runs.
+check = "make check"
+
+[pr]
+# CodeRabbit is detected from .coderabbit.yaml; listed for clarity.
+expect = ["CodeRabbit"]
+# One regular expression per line; matching failures are marked as known flakes.
+flakes = "scripts/ci/flakes.txt"
+
+# The perf comment's tables: show only rows whose Result is warn or fail.
+[[pr.comments]]
+name = "perf"
+author = "github-actions[bot]"
+marker = "<!-- dock-perf -->"
+rows = '\|\s*(warn|fail)\s*\|\s*$'
+
+# Dock-specific repeated work for `agentkit recall` (from the agent
+# environment plan's transcript scan).
+[[recall.intents]]
+name = "heavy-lock/TMPDIR/GOFLAGS boilerplate"
+match = 'flock [^\n]*dock-heavy|TMPDIR=|GOFLAGS=-p'
+
+[[recall.intents]]
+name = "num-race: next migration/ADR/protocol on origin/main"
+match = 'ls-tree[^\n]*origin/main[^\n]*(migrations|decisions)|origin/main:internal/node/remote/protocol|show origin/main:[^\n]*(protocol|decisions/README)'
+
+[[recall.intents]]
+name = "dev daemon start (dock serve, fake runtime)"
+match = 'dock serve|DOCK_FAKE_RUNTIME|make dev'
+
+[[recall.intents]]
+name = "kill stray daemon"
+match = '(pkill|kill)[^\n]*dock|dock[^\n]*serve[^\n]*kill'
+
+[[recall.intents]]
+name = "token/login bootstrap on a test daemon"
+match = 'token create|auth/(login|demo)|/api/v1/auth'
+
+[[recall.intents]]
+name = "e2e slot env"
+match = 'source /tmp/e2e|E2E_SLOT|e2e/[a-z-]+\.sh'
+
+[[recall.intents]]
+name = "screenshots (shots.ts, playwright)"
+match = 'shots\.ts|shots-publish|playwright'
+
+[[recall.intents]]
+name = "make perf / bench"
+match = 'make perf|-bench'
+
+[[recall.intents]]
+name = "integration tests"
+match = 'test-integration|-tags[ =]integration'
+
+[[recall.intents]]
+name = "make web (UI build)"
+match = 'make web\b'

@@ -5,7 +5,8 @@
 //  1. formats the changed Go files (gofmt, goimports) and, when the UI or
 //     the site changed, runs their pnpm format;
 //  2. regenerates what the change makes stale: sqlc's code, the OpenAPI
-//     spec, the UI's API client, the analytics recorder, the feature map;
+//     spec, the UI's API client, the analytics recorder, the feature map,
+//     the ADR index;
 //  3. runs golangci-lint on the changed packages, go vet on them and
 //     their importers, and the scripts/ci checks;
 //  4. tests the changed packages and the packages that import them, the
@@ -23,7 +24,10 @@
 //	make hooks            # a pre-push hook that runs make check
 //
 // With DOCK_HEAVY_LOCK set it holds that lock while it runs, and
-// `check lock CMD...` runs a command under it (lock.go).
+// `check lock CMD...` runs a command under it (lock.go). `check renumber`
+// and `check sync-main` are scripts/dev/renumber and scripts/dev/sync-main
+// (renumber.go, syncmain.go); `check adr-index` writes the ADR index
+// (adrindex.go).
 package main
 
 import (
@@ -35,6 +39,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -51,6 +56,16 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "adr-index":
+			if _, err := writeADRIndex(filepath.Join(mustRoot(), adrDir)); err != nil {
+				fmt.Fprintln(os.Stderr, "FAIL: adr-index:", err)
+				os.Exit(1)
+			}
+			return
+		case "renumber":
+			os.Exit(renumberCommand(os.Args[2:]))
+		case "sync-main":
+			os.Exit(syncMainCommand(os.Args[2:]))
 		case "go-reads":
 			if err := printGoReads(mustRoot()); err != nil {
 				fmt.Fprintln(os.Stderr, err)
@@ -125,10 +140,10 @@ func run(o options) int {
 		// no-binaries.sh still checks the branch and the uncommitted files,
 		// when there is a base to compare with (a shallow CI clone has
 		// none; CI runs it on its own).
-		base, _, err := resolveBase(root, o.base)
+		base, label, err := resolveBase(root, o.base)
 		switch {
 		case err == nil:
-			p.base = base
+			p.base, p.main = base, label
 		case o.base != "":
 			fmt.Println("FAIL:", err)
 			return 1
@@ -167,6 +182,7 @@ func run(o options) int {
 type plan struct {
 	full bool
 	base string // the commit compared with, for no-binaries.sh; empty when there is none
+	main string // main's tip (origin/main, or BASE), for numbering.sh; empty when there is none
 
 	files     []string // changed files
 	goFiles   []string // changed Go files that exist, to format
@@ -186,7 +202,7 @@ func fullPlan() plan {
 // changePlan checks what ch touches: the changed packages are linted, and
 // they and their importers vetted and tested.
 func changePlan(ch change, g *graph) plan {
-	p := plan{base: ch.base, files: ch.files, goCode: ch.goCode, web: ch.web, site: ch.site}
+	p := plan{base: ch.base, main: ch.label, files: ch.files, goCode: ch.goCode, web: ch.web, site: ch.site}
 	for _, f := range ch.files {
 		switch {
 		case strings.HasPrefix(f, "cmd/dock-caddy/"):
@@ -298,9 +314,10 @@ func (c *checker) generate(p plan, g *graph) []string {
 	sqlc := p.touched("internal/store/queries/", "internal/store/migrations/", "internal/store/sqlc.yaml")
 	openapi := openapiStale(p, g)
 	schema := p.touched("web/openapi.json", "web/src/api/schema.d.ts")
-	recorder := p.touched("web/src/recorder/", "web/vite.recorder.config.ts", "web/pnpm-lock.yaml")
+	recorder := p.touched("web/src/recorder/", "web/vite.recorder.config.ts", "web/pnpm-lock.yaml", "web/package.json")
 	featuremap := p.web
-	if !sqlc && !openapi && !schema && !recorder && !featuremap {
+	adrIndex := p.touched(adrDir + "/")
+	if !sqlc && !openapi && !schema && !recorder && !featuremap && !adrIndex {
 		return nil
 	}
 	var files []string
@@ -321,6 +338,11 @@ func (c *checker) generate(p plan, g *graph) []string {
 			}
 			if _, changed := rewrittenSet(before, c.dirty())["web/openapi.json"]; changed {
 				schema = true
+			}
+		}
+		if adrIndex {
+			if _, err := writeADRIndex(adrDir); err != nil {
+				return "", err
 			}
 		}
 		for _, gen := range []struct {
@@ -373,9 +395,15 @@ func (c *checker) static(p plan) {
 			{"scripts/ci/suppressions.sh"},
 			{"scripts/ci/no-adr-refs.sh"},
 			{"scripts/ci/no-binaries_test.sh"},
+			{"scripts/ci/numbering_test.sh"},
 		}
 		if p.base != "" {
 			scripts = append(scripts, []string{"scripts/ci/no-binaries.sh", p.base})
+		}
+		if p.main != "" {
+			// Against main's tip, not the merge base: what collides is
+			// what main took since the branch started.
+			scripts = append(scripts, []string{"scripts/ci/numbering.sh", p.main})
 		}
 		if p.goCode {
 			scripts = append(scripts, []string{"scripts/ci/changes_test.sh"}, []string{"make", "--no-print-directory", "analytics-deps"})
