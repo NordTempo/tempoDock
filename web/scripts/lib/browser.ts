@@ -449,16 +449,24 @@ export class Page {
     }>("Page.navigate", { url });
     // Given up on below, it may still reject later; nobody awaits it then.
     navigating.catch(() => {});
+    // On any failure: still on the old document unless a new one
+    // committed meanwhile, and the next open must know whose requests
+    // are left over.
+    const stay = (e: unknown) => {
+      this.#document ||= this.#leaving;
+      return e;
+    };
     const nav = await Promise.race([
       navigating,
       sleep(Math.max(0, until - Date.now())).then(() => undefined),
-    ]);
+    ]).catch((e) => {
+      throw stay(e);
+    });
     if (!nav || nav.errorText) {
-      // Still on the old document unless a new one committed meanwhile:
-      // the next open must know whose requests are left over.
-      this.#document ||= this.#leaving;
-      throw new Error(
-        `${url}: ${nav ? nav.errorText : "didn't start loading in 15s"}`,
+      throw stay(
+        new Error(
+          `${url}: ${nav ? nav.errorText : "didn't start loading in 15s"}`,
+        ),
       );
     }
     if (nav.loaderId && !this.#document) this.#document = nav.loaderId;
