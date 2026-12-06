@@ -28,6 +28,7 @@ web/src/features/service/tabs.ts go=false web=true site=false dev=false
 web/src/routes/_app.\$org.inbox.tsx go=true web=true site=false dev=false
 web/src/features/deploy/pack.ts go=true web=true site=false dev=false
 web/src/features/help/topics.ts go=true web=true site=false dev=false
+web/cli.json go=true web=true site=false dev=false
 internal/api/api.go go=true web=true site=false dev=false
 docs/guide/agents.md go=true web=true site=true dev=false
 docs/guide/guide_test.go go=true web=false site=false dev=false

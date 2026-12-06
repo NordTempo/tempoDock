@@ -15,7 +15,8 @@
 #
 # The API's contract sets both: its Go types and handlers, the OpenAPI
 # specs generated from them, the UI's clients generated from those, and
-# the recorder script the UI builds into internal/analytics. So do the UI
+# the recorder script the UI builds into internal/analytics, and the CLI's
+# spec (web/cli.json), which Go regenerates and the UI's tests read. So do the UI
 # files Go tests read (routes, the browser's pack, the help topics) and the
 # site's install scripts, which Go tests run. Docs
 # a binary embeds (the guide) set go; the human docs set web, whose unit
@@ -72,7 +73,7 @@ while IFS= read -r f; do
 		;;
 	site/*) site=true ;;
 	internal/apitypes/* | internal/api/* | \
-		web/openapi.json | web/src/api/* | \
+		web/openapi.json | web/cli.json | web/src/api/* | \
 		internal/analytics/ingest/recorder/*)
 		go=true
 		web=true
