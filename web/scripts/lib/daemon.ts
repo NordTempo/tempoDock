@@ -757,9 +757,16 @@ source = ${path(dir, "releases")}
     }
     await viteUp;
     // Seeding and Vite can succeed after Dock (or Vite) died: never
-    // record a dead instance as up.
+    // record a dead instance as up. Asked of ps, not only Node: the
+    // synchronous seeding held the event loop, so an exit may not be
+    // in exitCode yet (and an unreaped child is a <defunct> to ps).
     for (const [name, child] of children) {
-      if (child.exitCode !== null || child.signalCode !== null) {
+      const proc = procs.find((p) => p.pid === child.pid);
+      if (
+        child.exitCode !== null ||
+        child.signalCode !== null ||
+        (proc && !owns(proc))
+      ) {
         throw new Error(
           `${name} exited during startup\n${readOr(join(dir, `${name}.log`), "").slice(-3000)}`,
         );
