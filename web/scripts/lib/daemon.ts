@@ -251,11 +251,13 @@ function defunct(pid: number) {
   try {
     const stat = execFileSync("ps", ["-p", String(pid), "-o", "stat="], {
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
     });
     return stat.trim().startsWith("Z");
-  } catch {
-    return false;
+  } catch (e) {
+    // Gone (ps exits 1); anything else can't tell, so stop keeps state.
+    if ((e as { status?: number | null }).status === 1) return false;
+    throw new Error(`ps -p ${pid}: ${e instanceof Error ? e.message : e}`);
   }
 }
 
