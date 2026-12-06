@@ -221,15 +221,21 @@ export function build(binDir: string, log: (s: string) => void) {
 const buildId = (bin: string) =>
   execFileSync("go", ["tool", "buildid", bin], { encoding: "utf8" }).trim();
 
-/** Whether pid runs and its command line still names marker. */
+/**
+ * Whether pid runs and its command line still names marker. ps exits 1
+ * for a pid that doesn't exist; anything else (no ps at all) throws, so
+ * stop never takes "can't look" for "gone" and drops a live record.
+ */
 function owns(p: Proc) {
   try {
     const cmd = execFileSync("ps", ["-p", String(p.pid), "-o", "command="], {
       encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
     });
     return cmd.includes(p.marker);
-  } catch {
-    return false;
+  } catch (e) {
+    if ((e as { status?: number | null }).status === 1) return false;
+    throw new Error(`ps -p ${p.pid}: ${e instanceof Error ? e.message : e}`);
   }
 }
 
