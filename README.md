@@ -25,7 +25,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/NordTempo/tempoDock" alt="License"></a>
 </p>
 
-https://github.com/user-attachments/assets/f4f3e115-3ad6-43eb-be13-169019aa1581
+https://github.com/user-attachments/assets/6789500a-ee50-4c25-8240-ed41a4ce6423
 
 ## Install
 
