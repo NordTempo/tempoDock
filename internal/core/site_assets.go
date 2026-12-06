@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/version"
 )
 
@@ -92,20 +93,35 @@ func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string
 			names = append(names, h.Hostname)
 		}
 	}
-	return c.fetchSiteAsset(ctx, names, raw, release)
+	var service int64
+	if s.site.ServiceID != nil {
+		service = *s.site.ServiceID
+	}
+	return c.fetchSiteAsset(ctx, service, names, raw, release)
 }
 
 // fetchSiteAsset fetches raw when it is on one of hosts (a hostname, a
 // wildcard domain covering it, or host:port in tests), and returns its
-// body and media type. It holds a fetch slot that release frees: when
+// body and media type. A host under a wildcard that is another
+// service's own domain isn't the site's: that service's address may be
+// one only Dock reaches. It holds a fetch slot that release frees: when
 // the body is closed, or on an error the caller frees it.
-func (c *Core) fetchSiteAsset(ctx context.Context, hosts []string, raw string, release func()) (io.ReadCloser, string, error) {
+func (c *Core) fetchSiteAsset(ctx context.Context, service int64, hosts []string, raw string, release func()) (io.ReadCloser, string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
 		return nil, "", invalid("%q isn't an http or https address", raw)
 	}
-	if host := strings.ToLower(u.Host); !slices.Contains(hosts, host) && !slices.Contains(hosts, wildcardOf(host)) {
-		return nil, "", notFound("%s isn't one of the site's hostnames; a replay loads images only from those", u.Host)
+	host := strings.ToLower(u.Host)
+	if !slices.Contains(hosts, host) {
+		if !slices.Contains(hosts, wildcardOf(host)) {
+			return nil, "", notFound("%s isn't one of the site's hostnames; a replay loads images only from those", u.Host)
+		}
+		switch d, err := c.store.GetDomainByHostname(ctx, strings.ToLower(u.Hostname())); {
+		case err == nil && d.ServiceID != service:
+			return nil, "", notFound("%s is another service's domain; a replay loads images only from the site's", u.Host)
+		case err != nil && !store.IsNotFound(err):
+			return nil, "", err
+		}
 	}
 	u.Fragment = ""
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
