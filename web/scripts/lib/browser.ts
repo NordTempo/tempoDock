@@ -407,6 +407,10 @@ export class Page {
         "--hide-scrollbars",
         "--no-first-run",
         "--no-default-browser-check",
+        // A page left for the next route goes, with its connections: in
+        // the back/forward cache its live event stream stays open, and a
+        // few of those fill Chrome's six per host, so later routes wait.
+        "--disable-features=BackForwardCache",
         "--remote-debugging-port=0",
         `--user-data-dir=${profile}`,
         "about:blank",
