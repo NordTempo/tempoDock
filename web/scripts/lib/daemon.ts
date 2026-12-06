@@ -263,10 +263,13 @@ export async function observe(dir: string, log: (s: string) => void) {
   const { buildId } = build(join(dir, "bin"), log);
   const instance = readInstance(dir);
   const alive = !!instance && isAlive(instance);
+  // Owned again after the probes: one may have exited while the other
+  // was being asked.
   const healthy =
     alive &&
     (await answers(`${instance.api}/api/v1/health`)) &&
-    (!instance.ui || (await answers(instance.ui)));
+    (!instance.ui || (await answers(instance.ui))) &&
+    isAlive(instance);
   return { instance, alive, healthy, buildId } satisfies Observed;
 }
 
@@ -672,6 +675,7 @@ source = ${path(dir, "releases")}
   }
 
   const procs: Proc[] = [];
+  const children: [string, ChildProcess][] = [];
   const startProc = (
     name: string,
     cmd: string,
@@ -691,6 +695,7 @@ source = ${path(dir, "releases")}
     if (!child.pid) throw new Error(`${name} didn't start`);
     if (o.persistent) child.unref();
     owned.push(child);
+    children.push([name, child]);
     procs.push({ name, pid: child.pid, marker });
     return child;
   };
@@ -751,6 +756,15 @@ source = ${path(dir, "releases")}
       }
     }
     await viteUp;
+    // Seeding and Vite can succeed after Dock (or Vite) died: never
+    // record a dead instance as up.
+    for (const [name, child] of children) {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        throw new Error(
+          `${name} exited during startup\n${readOr(join(dir, `${name}.log`), "").slice(-3000)}`,
+        );
+      }
+    }
 
     const instance: Instance = {
       repo,

@@ -239,7 +239,7 @@ function kill(chrome: ChildProcess) {
 
 /** A page in a headless Chrome of its own, dark, recording PageEvents. */
 /** A request, and the document (loaderId) it was sent for. */
-type Req = { method: string; url: string; loader: string };
+type Req = { method: string; url: string; loader: string; at: number };
 
 export class Page {
   cdp: Cdp;
@@ -284,6 +284,7 @@ export class Page {
         method: req.method,
         url: req.url,
         loader: String(p.loaderId),
+        at: Date.now(),
       };
       // Sent by the old document while the new one hasn't committed
       // (the new one's own request carries the new loader).
@@ -301,6 +302,9 @@ export class Page {
         url: string;
       };
       if (res.mimeType === "text/event-stream") {
+        // A stream is done once its headers come; ones that come only
+        // after a settle's deadline were pending at it.
+        this.#noteLate(String(p.requestId));
         this.#inFlight.delete(String(p.requestId));
       }
       // Not this route's: sent before it, or by a document since replaced.
@@ -528,7 +532,9 @@ export class Page {
   /** Keeps a request that was still in flight at the deadline, though it ends now. */
   #noteLate(id: string) {
     const r = this.#inFlight.get(id);
-    if (r && Date.now() > this.#deadline) this.#late.push(r);
+    if (r && r.at <= this.#deadline && Date.now() > this.#deadline) {
+      this.#late.push(r);
+    }
   }
 
   async #settle(until: number, quiet: boolean) {
@@ -549,7 +555,11 @@ export class Page {
     };
     // A request that ended after until was outstanding at it, however
     // late the poll that notices.
-    const outstanding = () => [...this.#inFlight.values(), ...this.#late];
+    // Only what was in flight at until: one sent after it is new work.
+    const outstanding = () => [
+      ...[...this.#inFlight.values()].filter((r) => r.at <= until),
+      ...this.#late,
+    ];
     const settled = () =>
       !loading() &&
       outstanding().length === 0 &&
