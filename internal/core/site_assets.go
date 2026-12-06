@@ -44,9 +44,14 @@ var siteAssetTypes = []string{
 // SiteAsset fetches an image or font of one of the site's pages for its
 // replays: raw must be an http or https URL on one of the site's
 // hostnames. The caller closes the body. Scope: read, and the replays
-// permission, as the replays themselves. It waits for a fetch slot
-// first, so access and hostnames are checked as the fetch starts.
+// permission, as the replays themselves. Access is checked before it
+// waits for a fetch slot, so a caller who can't read the site never
+// queues, and again with the hostnames once it has one, so a long wait
+// doesn't fetch with a stale answer.
 func (c *Core) SiteAsset(ctx context.Context, a Actor, project, name, raw string) (_ io.ReadCloser, _ string, err error) {
+	if _, err := c.loadSite(ctx, a, project, name, apitypes.ScopeRead, "watching a site's replays"); err != nil {
+		return nil, "", err
+	}
 	select {
 	case c.tracking.assets <- struct{}{}:
 	case <-ctx.Done():

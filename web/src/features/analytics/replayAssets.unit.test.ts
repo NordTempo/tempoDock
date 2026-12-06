@@ -109,3 +109,31 @@ test("data URLs in a srcset, fragments, !important styles and SVG image changes"
   assert.equal(change.attributes.href, proxy(img));
   assert.equal(link.attributes.href, img);
 });
+
+test("quoted CSS addresses with parentheses, escapes, and later <style> text", () => {
+  const rewrite = assetRewriter("/asset", ["shop.example.com"]);
+  const hero = "https://shop.example.com/hero(1).png";
+  const img = "https://shop.example.com/a.png";
+  const proxy = (u: string) =>
+    `/asset?url=${encodeURIComponent(u).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"))}`;
+  const styleText = { id: 3, type: 3, isStyle: true, textContent: "" };
+  const plainText = { id: 4, type: 3, textContent: "" };
+  const css = `.a{background:url( "${hero}" )} .b{background:url( ${img} )} .c{background:url("https://shop.example.com/\\"q.png")}`;
+  const texts = [
+    { id: 3, value: css },
+    { id: 4, value: `url(${img})` },
+  ];
+  rewrite([
+    {
+      type: 2,
+      data: { node: { type: 0, childNodes: [styleText, plainText] } },
+    },
+    { type: 3, data: { source: 0, texts } },
+  ]);
+  assert.equal(
+    texts[0]?.value,
+    `.a{background:url( "${proxy(hero)}" )} .b{background:url( ${proxy(img)} )} .c{background:url("https://shop.example.com/\\"q.png")}`,
+  );
+  // Text outside a <style> is page text, not CSS.
+  assert.equal(texts[1]?.value, `url(${img})`);
+});

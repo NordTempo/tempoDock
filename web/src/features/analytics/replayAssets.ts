@@ -22,6 +22,7 @@ type Incremental = {
   source?: number;
   adds?: { node?: Node; rule?: string }[];
   attributes?: { id?: number; attributes?: Record<string, unknown> }[];
+  texts?: { id?: number; value?: string | null }[];
   set?: { value?: string };
   styles?: { rules?: { rule?: string }[] }[];
 };
@@ -33,9 +34,6 @@ const mutation = 0;
 const styleSheetRule = 8;
 const styleDeclaration = 13;
 const adoptedStyleSheet = 15;
-
-/** CSS url() references, quoted or not. */
-const cssURL = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g;
 
 /**
  * A rewriter of a recording's events, in place, for the site whose asset
@@ -54,18 +52,17 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
       if (!on.has(u.host)) return raw;
       const hash = u.hash;
       u.hash = "";
-      return `${endpoint}${sep}url=${encodeURIComponent(u.href)}${hash}`;
+      // encodeURIComponent leaves ' ( ) as they are, and each would end
+      // a url() in CSS.
+      const q = encodeURIComponent(u.href).replace(
+        /['()]/g,
+        (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+      );
+      return `${endpoint}${sep}url=${q}${hash}`;
     } catch {
       return raw;
     }
   };
-  const css = (text: string) =>
-    text.includes("url(")
-      ? text.replace(cssURL, (whole, q: string, u: string) => {
-          const to = url(u.trim());
-          return to === u.trim() ? whole : `url(${q}${to}${q})`;
-        })
-      : text;
   // A srcset, scanned once as the HTML spec parses it: skip spaces and
   // commas, take the run of non-space as the address (a data URL keeps
   // its own commas); trailing commas end the candidate there, else its
@@ -94,6 +91,34 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
       i = j;
     }
     return out;
+  };
+  // Each url() in CSS text, scanned once: a quoted address runs to its
+  // closing quote (parentheses allowed), an unquoted one to the first
+  // ")". Only the address is replaced; one with a CSS escape stays as
+  // recorded, as does everything after an unclosed one.
+  const css = (text: string) => {
+    let out = "";
+    let i = 0;
+    for (;;) {
+      const at = text.indexOf("url(", i);
+      if (at < 0) break;
+      let start = at + 4;
+      while (start < text.length && space(text.charAt(start))) start++;
+      const quote = text.charAt(start);
+      let end: number;
+      if (quote === '"' || quote === "'") {
+        start++;
+        end = text.indexOf(quote, start);
+      } else {
+        end = text.indexOf(")", start);
+        while (end > start && space(text.charAt(end - 1))) end--;
+      }
+      if (end < 0) break;
+      const raw = text.slice(start, end);
+      out += text.slice(i, start) + (raw.includes("\\") ? raw : url(raw));
+      i = end;
+    }
+    return out + text.slice(i);
   };
   // An attribute's value, by its name; tag is the element's, when known.
   const attr = (name: string, value: unknown, tag?: string): unknown => {
@@ -132,13 +157,17 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
   // SVG <image> nodes by id: a later change names only the id, and only
   // an image's href is something the page loads.
   const images = new Set<number>();
+  // <style> text nodes by id, whose later text changes are CSS too.
+  const styles = new Set<number>();
   const walk = (node: Node | undefined) => {
     if (!node) return;
     const tag = node.type === 2 ? node.tagName?.toLowerCase() : undefined;
     if (tag === "image" && node.id !== undefined) images.add(node.id);
     if (node.type === 2) attrs(node.attributes, tag);
-    else if (node.isStyle && node.textContent)
-      node.textContent = css(node.textContent);
+    else if (node.isStyle) {
+      if (node.id !== undefined) styles.add(node.id);
+      if (node.textContent) node.textContent = css(node.textContent);
+    }
     for (const child of node.childNodes ?? []) walk(child);
   };
   return <E extends { type: number; data?: unknown }>(events: E[]) => {
@@ -154,6 +183,9 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
       switch (d.source) {
         case mutation:
           for (const add of d.adds ?? []) walk(add.node);
+          for (const t of d.texts ?? [])
+            if (t.value && t.id !== undefined && styles.has(t.id))
+              t.value = css(t.value);
           for (const change of d.attributes ?? [])
             attrs(
               change.attributes,
