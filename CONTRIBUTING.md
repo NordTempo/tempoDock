@@ -26,8 +26,15 @@ make perf              # performance budgets (docs/performance.md)
 `cd web && pnpm dev` serves the UI with hot reload, proxying `/api` to the
 daemon. `e2e/fresh-install.sh` runs [`deploy/install.sh`](deploy/install.sh)
 and [`install-cli.sh`](scripts/release/install-cli.sh) on bare servers.
-`make release-local VERSION=v0.0.0-dev` builds a release's artifacts into
-`dist/`; pushing a `v*` tag publishes one.
+`e2e/slot up` brings up throwaway servers for the scenarios in
+[e2e](e2e/README.md). `make release-local VERSION=v0.0.0-dev` builds a
+release's artifacts into `dist/`; pushing a `v*` tag publishes one.
+`scripts/release/cut` cuts a release: a first run picks main's newest
+commit that passed CI and the version, and drafts the notes from the
+pull requests; a second, with the notes rewritten, tags and pushes,
+waits for the release workflow, applies the notes and checks the
+release's assets against `scripts/release/assets`. `--dry-run` changes
+nothing.
 
 ## Rules
 

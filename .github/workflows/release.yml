@@ -110,6 +110,13 @@ jobs:
   # rebuild.
   release:
     needs: [ci, build, analytics]
+    # One tag's release job at a time, so a re-run of an older release
+    # can't pass Publish's latest check and then write after a newer one.
+    # Dry runs (by hand, on main) stay out of the group, so they never
+    # replace a tag's pending job.
+    concurrency:
+      group: ${{ github.ref_type == 'tag' && 'release-publish' || format('release-dry-run-{0}', github.run_id) }}
+      cancel-in-progress: false
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-24.04' }}
     # The signing key lives in this environment's secrets.
     environment: release
@@ -149,6 +156,10 @@ jobs:
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: go run ./scripts/release/sign dist "$VERSION"
+      # dist/ holds exactly the assets scripts/release/assets lists, which
+      # scripts/release/cut checks the published release against.
+      - name: Check the asset list
+        run: diff <(sed -e '/^#/d' -e '/^$/d' -e "s/{version}/$VERSION/" scripts/release/assets | sort) <(ls dist | sort)
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/*
@@ -157,6 +168,38 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A stable release older than the latest, made now or re-run,
+          # would move the tap, the demo's latest and the action back.
+          latest=""
+          if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+            # Only a 404 (no release yet) means there is no latest.
+            if ! latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2> "$RUNNER_TEMP/latest.err")"; then
+              grep -q 'HTTP 404' "$RUNNER_TEMP/latest.err" || { cat "$RUNNER_TEMP/latest.err"; exit 1; }
+              latest=""
+            fi
+            if [[ -n "$latest" && "$latest" != "$GITHUB_REF_NAME" &&
+              "$(printf '%s\n%s\n' "${latest#v}" "${GITHUB_REF_NAME#v}" | sort -V | tail -n 1)" != "${GITHUB_REF_NAME#v}" ]]; then
+              echo "::error::$latest is newer than $GITHUB_REF_NAME: its steps would roll the tap, the demo and the action back"
+              exit 1
+            fi
+          fi
+          # A re-run of a job that failed after this step finds the release
+          # made: releases are immutable, so it stays as it is and the steps
+          # after this one run again. Not for a draft (a failed upload, to
+          # delete first).
+          if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2> /dev/null)"; then
+            if [[ "$draft" == true ]]; then
+              echo "::error::$GITHUB_REF_NAME is a draft left by a failed upload: delete it (gh release delete $GITHUB_REF_NAME) and re-run"
+              exit 1
+            fi
+            # The steps after this one ship the published bytes, not this
+            # attempt's build.
+            rm -rf dist && gh release download "$GITHUB_REF_NAME" -D dist
+            # Downloads lose the executable bit; the demo image runs dock.
+            chmod 0755 dist/dock-linux-* dist/dock-cli-* dist/dock-caddy-* dist/dock-analytics-* dist/install.sh dist/install-cli.sh
+            echo "::notice::$GITHUB_REF_NAME is published already; the steps after this one use its assets"
+            exit 0
+          fi
           flags=()
           [[ "$GITHUB_REF_NAME" != *-* ]] || flags+=(--prerelease)
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --title "$GITHUB_REF_NAME" "${flags[@]}"

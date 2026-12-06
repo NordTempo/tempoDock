@@ -42,6 +42,13 @@ git -C "$root" show HEAD:LICENSE > LICENSE
 git add -A
 if git diff --cached --quiet; then
   echo "$repo is up to date with contrib/github-action"
+  # The major tag not on the newest version: a sync whose second push
+  # failed, or a rollback on purpose. Which one isn't for this script to
+  # guess, so it says so and leaves the tag.
+  last="$(git tag --list 'v*.*.*' --sort=-version:refname | head -n 1)"
+  if [ -n "$last" ] && [ "$(git rev-parse -q --verify "${last%%.*}^{commit}" || true)" != "$(git rev-parse "$last^{commit}")" ]; then
+    echo "::warning::${last%%.*} isn't on $last. If a sync was cut short, move it: git tag -f ${last%%.*} $last && git push -f origin ${last%%.*}"
+  fi
   exit 0
 fi
 git diff --cached --stat

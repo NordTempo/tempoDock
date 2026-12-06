@@ -1,0 +1,15 @@
+#!/bin/sh
+# One command for e2e/vm's slots: brings up a free one (or NAME), prints
+# the env file to source, lists who has which, removes them.
+#
+#   e2e/slot up [NAME] [--nodes N]    # then: source the printed file
+#   e2e/slot env|down [NAME]
+#   e2e/slot list
+#
+# The code and the details: e2e/vm/slot.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+(cd "$root" && go build -o "$dir/slot" ./e2e/vm/slot)
+"$dir/slot" "$@"
