@@ -426,6 +426,9 @@ export async function locked<T>(fn: (dir: string) => Promise<T>): Promise<T> {
       await sleep(250);
     }
   }
+  // Again once it's ours: a down may have died holding the guard while
+  // this waited. Left as is, the lock is a dead owner's on exit.
+  refuseAbandoned(dir);
   try {
     return await fn(dir);
   } finally {
