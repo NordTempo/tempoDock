@@ -57,9 +57,10 @@ export function findChrome(
   ].flatMap((name) =>
     (env.PATH ?? "").split(delimiter).map((d) => join(d, name)),
   );
-  const found = [...mac, ...onPath, ...playwrightShells(platform)].find(
-    executable,
-  );
+  // Playwright's cache only when nothing installed works.
+  const found =
+    [...mac, ...onPath].find(executable) ??
+    playwrightShells(platform).find(executable);
   if (found) return found;
   const install =
     platform === "darwin"
@@ -76,13 +77,20 @@ function playwrightShells(platform: NodeJS.Platform) {
     platform === "darwin"
       ? join(homedir(), "Library/Caches/ms-playwright")
       : join(homedir(), ".cache/ms-playwright");
-  if (!existsSync(cache)) return [];
-  return readdirSync(cache)
+  // A stray file where a version dir should be is skipped, not fatal.
+  const dirs = (d: string) => {
+    try {
+      return readdirSync(d);
+    } catch {
+      return [];
+    }
+  };
+  return dirs(cache)
     .filter((d) => d.startsWith("chromium_headless_shell-"))
     .sort()
     .reverse()
     .flatMap((d) =>
-      readdirSync(join(cache, d))
+      dirs(join(cache, d))
         .filter((sub) => sub.startsWith("chrome-headless-shell-"))
         .map((sub) => join(cache, d, sub, "chrome-headless-shell")),
     );
@@ -122,11 +130,26 @@ export class Cdp {
     });
   }
 
+  /** Connects to a DevTools socket, giving up (and closing it) after 10 s. */
   static connect(url: string): Promise<Cdp> {
     const ws = new WebSocket(url);
     return new Promise((ok, no) => {
-      ws.addEventListener("open", () => ok(new Cdp(ws)));
-      ws.addEventListener("error", () => no(new Error(`connect ${url}`)));
+      const timer = new AbortController();
+      sleep(10_000, undefined, { signal: timer.signal, ref: false }).then(
+        () => {
+          ws.close();
+          no(new Error(`connect ${url}: no answer in 10s`));
+        },
+        () => {}, // connected or failed first
+      );
+      ws.addEventListener("open", () => {
+        timer.abort();
+        ok(new Cdp(ws));
+      });
+      ws.addEventListener("error", () => {
+        timer.abort();
+        no(new Error(`connect ${url}`));
+      });
     });
   }
 
@@ -243,6 +266,9 @@ export class Page {
   /** The document being navigated away from, whose requests aren't this route's. */
   #leaving = "";
   #lastChange = Date.now();
+  /** The running settle's deadline, and requests in flight then that ended after it. */
+  #deadline = Number.POSITIVE_INFINITY;
+  #late: Req[] = [];
 
   private constructor(cdp: Cdp, chrome: ChildProcess) {
     this.cdp = cdp;
@@ -303,6 +329,7 @@ export class Page {
       }
     });
     cdp.on("Network.loadingFinished", (p) => {
+      this.#noteLate(String(p.requestId));
       this.#requests.delete(String(p.requestId));
       this.#inFlight.delete(String(p.requestId));
       this.#lastChange = Date.now();
@@ -310,6 +337,7 @@ export class Page {
     cdp.on("Network.loadingFailed", (p) => {
       const id = String(p.requestId);
       const req = this.#requests.get(id);
+      this.#noteLate(id);
       this.#requests.delete(id);
       this.#inFlight.delete(id);
       this.#lastChange = Date.now();
@@ -383,7 +411,9 @@ export class Page {
     }
     if (!port) throw new Error("Chrome didn't start");
     const targets: { type: string; webSocketDebuggerUrl: string }[] = await (
-      await fetch(`http://127.0.0.1:${port}/json/list`)
+      await fetch(`http://127.0.0.1:${port}/json/list`, {
+        signal: AbortSignal.timeout(10_000),
+      })
     ).json();
     const target = targets.find((t) => t.type === "page");
     if (!target) throw new Error("Chrome has no page");
@@ -495,25 +525,44 @@ export class Page {
    * 500 ms without a request that end by `until`. Adds "pending" events
    * for whatever is still outstanding at `until`.
    */
+  /** Keeps a request that was still in flight at the deadline, though it ends now. */
+  #noteLate(id: string) {
+    const r = this.#inFlight.get(id);
+    if (r && Date.now() > this.#deadline) this.#late.push(r);
+  }
+
   async #settle(until: number, quiet: boolean) {
+    this.#deadline = until;
+    this.#late = [];
+    try {
+      await this.#settleBy(until, quiet);
+    } finally {
+      this.#deadline = Number.POSITIVE_INFINITY;
+    }
+  }
+
+  async #settleBy(until: number, quiet: boolean) {
     // Loaded by the deadline, not merely by the time of a late poll.
     const loading = () => {
       const at = this.#loaded.get(this.#document);
       return !!this.#document && !(at !== undefined && at <= until);
     };
+    // A request that ended after until was outstanding at it, however
+    // late the poll that notices.
+    const outstanding = () => [...this.#inFlight.values(), ...this.#late];
     const settled = () =>
       !loading() &&
-      this.#inFlight.size === 0 &&
+      outstanding().length === 0 &&
       (!quiet ||
         (Date.now() - this.#lastChange >= 500 &&
           this.#lastChange + 500 <= until));
     while (!settled()) {
       if (Date.now() > until) {
         if (loading()) this.events.push({ kind: "pending", what: "load" });
-        for (const r of this.#inFlight.values()) {
+        for (const r of outstanding()) {
           this.events.push({ kind: "pending", method: r.method, url: r.url });
         }
-        if (quiet && !loading() && this.#inFlight.size === 0) {
+        if (quiet && !loading() && outstanding().length === 0) {
           this.events.push({ kind: "pending", what: "quiet" });
         }
         return;

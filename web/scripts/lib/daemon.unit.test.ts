@@ -62,9 +62,13 @@ test("no record reads as none, a broken one refuses to", () => {
       { ...instance, procs: instance.procs.slice(1) },
       { ...instance, procs: instance.procs.slice(0, 1) },
       { ...instance, dir: undefined },
-      { ...instance, procs: [{ name: "dock", pid: 7, marker: "" }] },
-      { ...instance, procs: [{ name: "dock", pid: 7, marker: 1 }] },
-      { ...instance, procs: [{ name: "dock", pid: -7, marker: "x" }] },
+      // The valid record with only Dock's pid or marker broken.
+      ...[{ marker: "" }, { marker: 1 }, { pid: -7 }, { pid: 1 }].map(
+        (bad) => ({
+          ...instance,
+          procs: [{ ...instance.procs[0], ...bad }, instance.procs[1]],
+        }),
+      ),
     ];
     for (const record of broken) {
       writeFileSync(join(dir, "state.json"), JSON.stringify(record));
