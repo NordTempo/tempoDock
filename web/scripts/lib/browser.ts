@@ -389,6 +389,8 @@ export class Page {
    */
   async open(url: string, wait: number) {
     this.events = [];
+    // One deadline for loading and settling together.
+    const until = Date.now() + 15_000;
     const loaded = this.cdp.once("Page.loadEventFired");
     // The last page's requests end with it, some without saying so.
     this.#inFlight.clear();
@@ -401,11 +403,10 @@ export class Page {
     if (nav.loaderId) {
       const fired = await Promise.race([
         loaded.then(() => true),
-        sleep(15_000).then(() => false),
+        sleep(Math.max(0, until - Date.now())).then(() => false),
       ]);
       if (!fired) this.events.push({ kind: "pending", what: "load" });
     }
-    const until = Date.now() + 15_000;
     while (this.#inFlight.size > 0 || Date.now() - this.#lastChange < 500) {
       if (Date.now() > until) {
         for (const r of this.#inFlight.values()) {

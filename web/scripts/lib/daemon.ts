@@ -295,13 +295,15 @@ export async function ensure(log: (s: string) => void) {
  */
 export async function stop(dir: string, inst: Instance) {
   const ours = inst.procs.filter(owns);
+  // By group: a child (Vite's esbuild, say) can outlive its leader.
+  const live = (p: Proc) => running(-p.pid);
   for (const p of ours) signal(p.pid, "SIGTERM");
-  for (let i = 0; i < 50 && ours.some(owns); i++) await sleep(100);
-  for (const p of ours.filter(owns)) signal(p.pid, "SIGKILL");
-  for (let i = 0; i < 20 && ours.some(owns); i++) await sleep(100);
-  // One that outlives SIGKILL (we may not signal it) keeps the record,
-  // so a later down can still find it.
-  const left = ours.filter(owns);
+  for (let i = 0; i < 50 && ours.some(live); i++) await sleep(100);
+  for (const p of ours.filter(live)) signal(p.pid, "SIGKILL");
+  for (let i = 0; i < 20 && ours.some(live); i++) await sleep(100);
+  // A group that outlives SIGKILL (we may not signal it) keeps the
+  // record, so a later down can still find it.
+  const left = ours.filter(live);
   if (left.length > 0) {
     throw new Error(
       `couldn't stop ${left.map((p) => `${p.name} (pid ${p.pid})`).join(", ")}; kept ${stateFile(dir)}`,
