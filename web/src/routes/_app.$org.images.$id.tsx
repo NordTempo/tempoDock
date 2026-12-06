@@ -47,8 +47,6 @@ import {
 } from "../ui/kit";
 
 // One image (ADR 0074): where it runs, its scan, its findings grouped by
-// what fixes them, all of them behind a switch (each can be ignored,
-// mock I1), and the ignores that hide some (L2). /acme/images/12?view=all
 type View = "all" | "ignored";
 type Search = { view?: View };
 
@@ -78,7 +76,6 @@ function ImagePage() {
   const detail = useImage(Number(Route.useParams().id));
   const { scan } = detail;
   const uses = detail.used_by ?? [];
-  // The service the buttons act through: the first that runs it live.
   const use = uses.find((u) => u.live) ?? uses[0];
   return (
     <>
@@ -159,13 +156,6 @@ function ImagePage() {
   );
 }
 
-/**
- * The tag the image follows (deployed by tag: "· follows
- * postgres:17-alpine") or the image a Dockerfile build was built on
- * ("· built on node:22-alpine"), and once the tag has a newer image what
- * picks it up: Update, or a rebuild. Check now asks the registry at once,
- * through the first live service the reader may deploy.
- */
 function BaseLine({
   base,
   lead,
@@ -176,7 +166,6 @@ function BaseLine({
   detail: ImageDetail;
 }) {
   const session = useSession();
-  // Check now asks through a live service the reader may deploy.
   const via = (detail.used_by ?? []).find(
     (u) => u.live && canDeploy(session, refOf(u)),
   );
@@ -234,7 +223,6 @@ function BaseLine({
   );
 }
 
-/** "shop / production / web, release 42 (live)", linking to the release. */
 function UseLine({ use }: { use: ImageUse }) {
   const org = useOrg();
   return (
@@ -252,11 +240,6 @@ function UseLine({ use }: { use: ImageUse }) {
   );
 }
 
-/**
- * SBOM and Scan again, through the first service that runs the image
- * live: the SBOM once it was scanned, a rescan for deployers while none
- * is waiting or running.
- */
 function Actions({ detail, use }: { detail: ImageDetail; use: ImageUse }) {
   const ref = refOf(use);
   const { scan } = detail;
@@ -322,18 +305,15 @@ function Actions({ detail, use }: { detail: ImageDetail; use: ImageUse }) {
   );
 }
 
-/** The SBOM's download formats: as stored, and the two standards. */
 const sbomFormats = [
   { format: "syft-json", label: "Syft JSON" },
   { format: "cyclonedx-json", label: "CycloneDX 1.6" },
   { format: "spdx-json", label: "SPDX 2.3" },
 ] as const;
 
-/** Lines drawn at first in a group, and rows in the table. */
 const GROUP_CAP = 20;
 const TABLE_CAP = 200;
 
-/** The findings: grouped by what fixes them, or all of them in a table. */
 function Vulnerabilities({
   detail,
   use,
@@ -415,10 +395,6 @@ function Vulnerabilities({
   );
 }
 
-/**
- * One kind of fix as a ruled block: its title and counts, then one mono
- * line per package, "openssl 3.3.1-r0 → 3.3.2-r0 · CVE-2026-31337 exploited +2".
- */
 function Group({
   group,
   use,
@@ -499,10 +475,6 @@ function Group({
   );
 }
 
-/**
- * Every finding not ignored, worst first as the API sorts them; a page at
- * first. Each can be ignored by those who may somewhere the image runs.
- */
 function FindingsTable({
   findings,
   uses,

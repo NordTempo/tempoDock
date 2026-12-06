@@ -19,10 +19,8 @@ function GuidePage() {
     queryKey: ["guide", page],
     queryFn: () =>
       body(api.GET("/api/v1/guide/{page}", { params: { path: { page } } })),
-    // The guide changes only with the daemon's version.
     staleTime: Number.POSITIVE_INFINITY,
   });
-  // The heading a link points at exists once the page has loaded.
   useLinkedTarget(guide.data ? hash : undefined, (id) =>
     document.getElementById(id)?.scrollIntoView(),
   );

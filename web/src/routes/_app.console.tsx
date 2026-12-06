@@ -21,7 +21,6 @@ export const Route = createFileRoute("/_app/console")({
   pendingComponent: RoutePending,
 });
 
-/** A console address with no page, inside the console's shell. */
 function ConsoleNotFound() {
   return (
     <>

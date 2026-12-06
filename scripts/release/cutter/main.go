@@ -47,21 +47,17 @@ type options struct {
 	dryRun              bool
 }
 
-// cutter is a cut's view of the world: git in the checkout, gh, and
-// whether main's ci passed for a commit. Tests replace gh and ciPassed.
 type cutter struct {
 	out  io.Writer
-	repo string // owner/name on GitHub
+	repo string
 	git  func(args ...string) (string, error)
 	gh   func(args ...string) (string, error)
-	// ciPassed says why ci hasn't passed on main for sha, nil when it has;
-	// the string is its one-line report either way.
+
 	ciPassed func(sha string) (string, error)
 	sleep    func(time.Duration)
 	failures int
 }
 
-// printf writes to the run's output; a failed write has nowhere to go.
 func (c *cutter) printf(format string, a ...any) { _, _ = fmt.Fprintf(c.out, format, a...) }
 
 func (c *cutter) ok(format string, a ...any) { c.printf("ok: "+format+"\n", a...) }
@@ -97,14 +93,13 @@ func main() {
 		gh:    func(args ...string) (string, error) { return run(root, "gh", args...) },
 		sleep: time.Sleep,
 	}
-	// The repository is origin's: the tag goes there, so the workflow,
-	// the release and its notes are looked for there too.
+
 	url, err := c.git("remote", "get-url", "origin")
 	if c.repo = githubRepo(url); err != nil || c.repo == "" {
 		fmt.Fprintf(os.Stderr, "FAIL: origin (%s) isn't a GitHub repository\n", url)
 		os.Exit(1)
 	}
-	// The tag goes to origin's push URLs: each must be the same repository.
+
 	push, err := c.git("remote", "get-url", "--push", "--all", "origin")
 	for u := range strings.SplitSeq(push, "\n") {
 		if err != nil || githubRepo(u) != c.repo {
@@ -120,7 +115,7 @@ func main() {
 		cmd := exec.Command(filepath.Join(root, "scripts/release/wait-for-ci.sh"), sha, "0")
 		cmd.Env = append(os.Environ(), "GITHUB_REPOSITORY="+c.repo)
 		out, err := cmd.CombinedOutput()
-		// Its first sentence; the rest speaks to the workflow it gates.
+
 		line, _, _ := strings.Cut(strings.TrimPrefix(string(out), "::error::"), "\n")
 		line, _, _ = strings.Cut(line, ". ")
 		return line, err
@@ -135,7 +130,6 @@ func main() {
 
 var shellSafeRE = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
 
-// shellQuote quotes s for a POSIX shell when it needs it.
 func shellQuote(s string) string {
 	if shellSafeRE.MatchString(s) {
 		return s
@@ -145,7 +139,6 @@ func shellQuote(s string) string {
 
 var githubRE = regexp.MustCompile(`^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([\w.-]+/[\w.-]+?)(?:\.git)?/?$`)
 
-// githubRepo reads owner/name from a GitHub remote URL; "" for another.
 func githubRepo(url string) string {
 	if m := githubRE.FindStringSubmatch(url); m != nil {
 		return m[1]
@@ -153,8 +146,6 @@ func githubRepo(url string) string {
 	return ""
 }
 
-// run runs name with args in dir and returns its trimmed stdout; the
-// error carries stderr.
 func run(dir, name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
@@ -167,22 +158,17 @@ func run(dir, name string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// cut runs every check, then drafts the notes or, with o.notes, publishes.
-// A failed check is its error; failures after the push are counted in
-// c.failures, so each is reported and the rest still run.
 func (c *cutter) cut(o options) error {
 	if _, err := c.git("fetch", "--quiet", "--force", "--tags", "origin", "+refs/heads/main:refs/remotes/origin/main"); err != nil {
 		return err
 	}
-	// The remote's tags, not the checkout's: a tag left behind by a failed
-	// push must not count.
+
 	refs, err := c.git("ls-remote", "--tags", "origin")
 	if err != nil {
 		return err
 	}
 	tagged := remoteTags(refs)
-	// A tag for the wanted version on the wanted commit is a cut that got
-	// as far as the push: it goes on from there.
+
 	var want version
 	resumeSHA := ""
 	if o.version != "" {
@@ -192,8 +178,7 @@ func (c *cutter) cut(o options) error {
 		}
 		resumeSHA = tagged[o.version]
 	}
-	// A resumed release counts from the release before it, whatever was
-	// released since.
+
 	var names []string
 	for n := range tagged {
 		if v, ok := parseVersion(n); ok && (resumeSHA == "" || v.compare(want) < 0) {
@@ -220,7 +205,6 @@ func (c *cutter) cut(o options) error {
 		return fmt.Errorf("%s exists, on %.9s, not %.9s: pick another version", o.version, resumeSHA, sha)
 	}
 
-	// Subject and body: a BREAKING CHANGE footer counts as a "!".
 	log, err := c.git("log", "--format=%s%x1f%b%x1e", last.String()+".."+sha)
 	if err != nil {
 		return err
@@ -253,8 +237,7 @@ func (c *cutter) cut(o options) error {
 	}
 
 	if o.notes == "" {
-		// Per user and per commit: a draft is never another's, or another
-		// commit's.
+
 		cache, err := os.UserCacheDir()
 		if err != nil {
 			return err
@@ -276,7 +259,7 @@ func (c *cutter) cut(o options) error {
 		return fmt.Errorf("%s still has its %s line: replace it with prose", o.notes, placeholder)
 	}
 	c.ok("notes: %s", o.notes)
-	// gh gets these checked bytes, whatever happens to the file meanwhile.
+
 	snapshot, err := os.CreateTemp("", "dock-release-notes-*.md")
 	if err != nil {
 		return err
@@ -288,7 +271,7 @@ func (c *cutter) cut(o options) error {
 	if err := snapshot.Close(); err != nil {
 		return err
 	}
-	// gh runs in the checkout's root; a relative TMPDIR would point it elsewhere.
+
 	snapshotPath, err := filepath.Abs(snapshot.Name())
 	if err != nil {
 		return err
@@ -297,7 +280,7 @@ func (c *cutter) cut(o options) error {
 	if o.dryRun {
 		if resumeSHA != "" {
 			c.printf("would go on from the push of %s, already on %.9s\n", v, sha)
-			// Read-only: what a resumed run would find.
+
 			c.verify(v, assets)
 		} else {
 			c.printf("would tag %s on %.9s and push it\n", v, sha)
@@ -319,8 +302,6 @@ func (c *cutter) cut(o options) error {
 	return nil
 }
 
-// remoteTags reads git ls-remote --tags into tag name -> commit, peeled
-// for annotated tags.
 func remoteTags(refs string) map[string]string {
 	tags := map[string]string{}
 	for line := range strings.SplitSeq(refs, "\n") {
@@ -338,8 +319,6 @@ func remoteTags(refs string) map[string]string {
 	return tags
 }
 
-// pickSHA is the commit to release: o.sha, which must be on main with ci
-// passed there, or main's newest commit since last whose ci passed.
 func (c *cutter) pickSHA(o options, last version) (string, error) {
 	if o.sha != "" {
 		sha, err := c.git("rev-parse", "--verify", o.sha+"^{commit}")
@@ -374,13 +353,10 @@ func (c *cutter) pickSHA(o options, last version) (string, error) {
 	return "", fmt.Errorf("no commit on main since %s (newest 30) has passed ci", last)
 }
 
-// assets is the release's asset list: scripts/release/assets as of sha,
-// with {version} filled in.
 func (c *cutter) assets(sha string, v version) ([]string, error) {
 	src, err := c.git("show", sha+":scripts/release/assets")
 	if err != nil {
-		// A commit from before the list (until a release has it): the
-		// checkout's list.
+
 		local, lerr := c.git("show", ":scripts/release/assets")
 		if lerr != nil {
 			return nil, fmt.Errorf("no scripts/release/assets at %.9s: %w", sha, err)
@@ -391,7 +367,6 @@ func (c *cutter) assets(sha string, v version) ([]string, error) {
 	return parseAssets(src, v), nil
 }
 
-// parseAssets reads scripts/release/assets: a name per line, # comments.
 func parseAssets(src string, v version) []string {
 	var names []string
 	for line := range strings.SplitSeq(src, "\n") {
@@ -403,8 +378,6 @@ func parseAssets(src string, v version) []string {
 	return names
 }
 
-// writeDraft writes the notes' draft to path, unless a draft there was
-// rewritten already (it no longer has the placeholder): that one is kept.
 func (c *cutter) writeDraft(path string, v, last version, sha string, commits []commit) error {
 	if old, err := os.ReadFile(path); err == nil && !bytes.Contains(old, []byte(placeholder)) {
 		c.ok("notes kept, already rewritten: %s", path)
@@ -431,12 +404,10 @@ func (c *cutter) writeDraft(path string, v, last version, sha string, commits []
 	return nil
 }
 
-// missing returns the names in want that got lacks.
 func missing(want, got []string) []string {
 	return slices.DeleteFunc(slices.Clone(want), func(n string) bool { return slices.Contains(got, n) })
 }
 
-// countTypes says how many commits of each type there are: "3 feat, 1 fix".
 func countTypes(commits []commit) string {
 	counts := map[string]int{}
 	var order []string

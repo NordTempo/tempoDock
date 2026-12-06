@@ -10,7 +10,6 @@ import { useSiteView } from "../features/analytics/SitePage";
 import { VitalsView } from "../features/analytics/VitalsView";
 
 // A site's Web Vitals (ADR 0037): …/vitals?m=inp&device=mobile, m the
-// vital charted (LCP if none), device the devices shown.
 type Search = AnalyticsSearch & { m?: Vital; device?: string };
 
 export const Route = createFileRoute(

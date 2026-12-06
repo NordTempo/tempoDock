@@ -28,10 +28,6 @@ func BaseTag(serviceID int64) string { return Tag(serviceID) + "-base" }
 // picked (DOCK_FORGET) failed: they are kept and stay listed.
 const ForgetFailed = "dock: removing old base backups failed; they are kept"
 
-// forget removes the snapshots Dock chose (DOCK_FORGET: IDs separated by
-// spaces), unless there are none. It runs after base backups, and after
-// a dump while a database with point-in-time restore off still has base
-// backups ageing out. Like retention, failing doesn't fail the backup.
 const forget = `if [ -n "${DOCK_FORGET:-}" ]; then
   if ! $R forget --quiet --retry-lock ` + RetryLock + ` --prune $DOCK_FORGET >/dev/null; then
     echo "` + ForgetFailed + `" >&2

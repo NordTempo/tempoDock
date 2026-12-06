@@ -11,19 +11,14 @@ export const api = createFetchClient<paths>({
   credentials: "include",
 });
 
-// The organization the UI acts in, sent as the `org` parameter of every
 // call (ADR 0027): the one in the URL (/$org/...), remembered for pages
-// outside any org (the console, your account) and the next visit. Unset
-// lets the daemon use the user's only one.
 const orgKey = "dock.org";
 let org = localStorage.getItem(orgKey) ?? undefined;
 
 /** The organization the UI acts in. */
 export const currentOrg = () => org;
 
-// In the platform console nothing depends on the current organization
 // (ADR 0062): its calls go without one. The session's own call (/me)
-// keeps it, so the shell still knows where to go back to.
 let inConsole = false;
 
 /** Whether the UI is in the platform console; set on every navigation. */
@@ -52,9 +47,6 @@ export function withOrg(url: string) {
   return u.pathname + u.search;
 }
 
-// The org rides in a header: adding the `org` parameter would mean
-// rebuilding the request, and a rebuilt request loses its body.
-// A call that names its org itself (movedOrg) keeps it.
 api.use({
   onRequest({ request }) {
     if (request.headers.has("Dock-Org")) return undefined;
@@ -67,13 +59,7 @@ api.use({
 type Problem = components["schemas"]["Error"];
 
 // Step-ups (ADR 0057), in one place for every call: a 403 with code
-// reauth_required asks the person to confirm it's them (./reauth.ts) and
-// sends the call again. A request's body is spent once sent, so each one
-// is cloned on the way out; only JSON and bodiless ones, so an upload is
-// never held in memory twice. Cancelling the prompt answers with the
-// original 403.
 const retries = new Map<string, Request>();
-// Calls that pass reauth_required through without a prompt (noPrompt).
 const quiet = new Set<string>();
 
 const retryable = (request: Request) =>
@@ -98,8 +84,6 @@ api.use({
       return undefined;
     }
     if (!(await confirmIdentity())) return undefined;
-    // Unbound: window.fetch called as options.fetch(...) throws
-    // "Illegal invocation".
     const { fetch } = options;
     return fetch(retry);
   },
@@ -148,14 +132,12 @@ const isProblem = (body: unknown): body is Problem =>
 
 function toError(response: Response, body: unknown) {
   if (!isProblem(body)) {
-    // A proxy's page or an empty body: say what it means, not "Bad Gateway".
     const message =
       response.status >= 500
         ? `Dock's server didn't answer properly (${response.status}).`
         : response.statusText || `The request failed (${response.status}).`;
     return new ApiError(response.status, "", message);
   }
-  // Validation errors say what is wrong in `errors`, not in `detail`.
   const details = body.errors?.map((e) => e.message).join("; ");
   return new ApiError(
     body.status,
@@ -167,7 +149,6 @@ function toError(response: Response, body: unknown) {
 
 type Result<T> = { data?: T; error?: unknown; response: Response };
 
-/** Status 0: the request never got an answer (offline, Dock down). */
 const unreachable = () =>
   new ApiError(
     0,
@@ -175,10 +156,6 @@ const unreachable = () =>
     "Can't reach Dock. The request never arrived.",
   );
 
-/**
- * Awaits a call, turning fetch's "Failed to fetch" TypeError into an
- * ApiError with status 0 and a message people understand.
- */
 async function settle<T>(request: Promise<Result<T>>) {
   try {
     return await request;

@@ -259,7 +259,7 @@ func (u Updates) Extra(node bool) (keys []ed25519.PublicKey, ignored bool) {
 		return nil, true
 	}
 	for _, k := range u.TrustedKeys {
-		b, _ := base64.StdEncoding.DecodeString(k) // checked by validate
+		b, _ := base64.StdEncoding.DecodeString(k)
 		keys = append(keys, b)
 	}
 	return keys, false
@@ -646,8 +646,6 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
-// validate checks the rules beyond what the field types enforce, and
-// normalizes [network].
 func (c *Config) validate() error {
 	if err := c.Network.validate(); err != nil {
 		return err
@@ -662,8 +660,7 @@ func (c *Config) validate() error {
 		if err := CheckHostPort("[node] addrs", a); err != nil {
 			return err
 		}
-		// Nodes dial these: a missing or unspecified host would send a
-		// node to itself.
+
 		host, _, _ := net.SplitHostPort(a)
 		if ip := net.ParseIP(host); strings.Contains(a, ",") || host == "" || (ip != nil && ip.IsUnspecified()) {
 			return fmt.Errorf("[node] addrs %q must be an address nodes can dial, like \"100.64.0.10:7443\" or \"cp.example.com:7443\"", a)
@@ -775,7 +772,6 @@ func (c *Config) validate() error {
 	return nil
 }
 
-// validate normalizes public_host and ui_url and checks them.
 func (h *Hooks) validate() error {
 	h.PublicHost = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h.PublicHost)), ".")
 	if h.PublicHost != "" && !hostnameRe.MatchString(h.PublicHost) {
@@ -785,7 +781,7 @@ func (h *Hooks) validate() error {
 		return err
 	}
 	if h.PublicHost != "" {
-		// Caddy on this server proxies to it; nothing else may reach it.
+
 		host, _, _ := net.SplitHostPort(h.Listen)
 		if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
 			return fmt.Errorf("[hooks] listen %q must be a loopback address like 127.0.0.1:7072", h.Listen)
@@ -811,8 +807,6 @@ func (c Config) CloudflaredPort() int {
 	return c.Caddy.TunnelPort
 }
 
-// checkTunnelPort refuses a tunnel_port that another of this server's
-// listeners uses: Caddy couldn't load its config with it.
 func (c Config) checkTunnelPort() error {
 	p := c.Caddy.TunnelPort
 	if p == 0 {
@@ -835,7 +829,6 @@ func (c Config) checkTunnelPort() error {
 	return nil
 }
 
-// tunnelHostnameRe matches a Cloudflare tunnel's CNAME target.
 var tunnelHostnameRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.cfargotunnel\.com$`)
 
 // ValidTunnelHostname reports whether h is <tunnel-id>.cfargotunnel.com,
@@ -843,7 +836,6 @@ var tunnelHostnameRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-
 // at.
 func ValidTunnelHostname(h string) bool { return tunnelHostnameRe.MatchString(h) }
 
-// hostnameRe matches lower-case DNS names with at least two labels.
 var hostnameRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // CheckHostPort accepts "" (unset) or "host:port" with a port in 1-65535.
@@ -863,7 +855,6 @@ func CheckHostPort(field, addr string) error {
 	return nil
 }
 
-// githubSourceRe matches "github.com/OWNER/REPO".
 var githubSourceRe = regexp.MustCompile(`^github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 func (u Updates) validate() error {

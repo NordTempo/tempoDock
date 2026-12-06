@@ -17,8 +17,6 @@ import (
 // on its map. Events keep only the names; Places breaks a range down by
 // city, rolled up like any dimension, and adds the coordinates.
 
-// placesSchema holds a row per city ever located, a few thousand in a
-// busy store. Never pruned: a city's coordinates don't change.
 const placesSchema = `
 CREATE TABLE IF NOT EXISTS places (
     country VARCHAR NOT NULL,
@@ -30,22 +28,14 @@ CREATE TABLE IF NOT EXISTS places (
 );
 `
 
-// dimPlace breaks events down by city as "country|region|city": the
-// store's own dimension for Places, rolled up with the others but not one
-// dashboards show.
 const dimPlace analytics.Dimension = "place"
 
-// placeExpr is dimPlace's value, in SQL.
 const placeExpr = "(country || '|' || region || '|' || city)"
 
-// maxKnownPlaces bounds the cities the store remembers having written;
-// past it, it starts over, and a city written again is only rewritten.
 const maxKnownPlaces = 20_000
 
 type placeKey struct{ country, region, city string }
 
-// newPlaces returns the batch's located cities the store hasn't written
-// since it started, with their coordinates.
 func (s *Store) newPlaces(events []analytics.Event) map[placeKey][2]float64 {
 	var out map[placeKey][2]float64
 	for i := range events {
@@ -65,7 +55,6 @@ func (s *Store) newPlaces(events []analytics.Event) map[placeKey][2]float64 {
 	return out
 }
 
-// writePlaces writes new cities in the open transaction.
 func writePlaces(ctx context.Context, ex driver.ExecerContext, places map[placeKey][2]float64) error {
 	if len(places) == 0 {
 		return nil
@@ -93,14 +82,6 @@ func writePlaces(ctx context.Context, ex driver.ExecerContext, places map[placeK
 	return err
 }
 
-// fillPlaces adds the cities to days rolled up before rollups had them,
-// from the days' events while retention keeps them, so Places counts
-// those days too. The first BuildRollups of a run calls it, in the
-// builder's goroutine, so it never runs beside buildDay. It finds the
-// days without city rows, then fills one day at a time, as buildDay
-// rolls up, to keep its memory to a day's events; a day filled, or
-// rolled up since, has its rows and isn't found again. Writes only mark
-// days stale, and a stale day is rebuilt whole.
 func (s *Store) fillPlaces(ctx context.Context) error {
 	days, err := s.daysWithoutPlaces(ctx)
 	if err != nil {
@@ -124,7 +105,6 @@ func (s *Store) fillPlaces(ctx context.Context) error {
 	return nil
 }
 
-// daysWithoutPlaces lists the rolled-up days with no city rows, by day.
 func (s *Store) daysWithoutPlaces(ctx context.Context) ([]siteDay, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -148,7 +128,6 @@ ORDER BY day, site_id`)
 	return out, errors.Join(rows.Err(), rows.Close())
 }
 
-// fillDay writes one day's city rows.
 func (s *Store) fillDay(ctx context.Context, sel string, p params) error {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -156,7 +135,6 @@ func (s *Store) fillDay(ctx context.Context, sel string, p params) error {
 	return err
 }
 
-// knowPlaces remembers places once their write has committed.
 func (s *Store) knowPlaces(places map[placeKey][2]float64) {
 	if len(s.places)+len(places) > maxKnownPlaces {
 		s.places = map[placeKey]struct{}{}
@@ -274,9 +252,6 @@ func (s *Store) FillCoordinates(ctx context.Context, find CityFinder, after stri
 	return len(places), next, nil
 }
 
-// citiesWithoutCoordinates lists the cities rolled up that the places
-// table doesn't have, in name order after after, at most maxKnownPlaces,
-// and the last one's name when there may be more.
 func (s *Store) citiesWithoutCoordinates(ctx context.Context, after string) (map[City]bool, string, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()

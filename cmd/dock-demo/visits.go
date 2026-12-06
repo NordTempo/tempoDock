@@ -14,19 +14,16 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 )
 
-// visitsFor names where the shop's visits happened.
 type visitsFor struct {
 	Site, Service, Release int64
 	Host                   string
 }
 
-// weighted is one choice of a weighted pick.
 type weighted[T any] struct {
 	v T
 	w int
 }
 
-// pick chooses one of xs, as likely as its weight.
 func pick[T any](r *rand.Rand, xs []weighted[T]) T {
 	total := 0
 	for _, x := range xs {
@@ -43,15 +40,12 @@ func pick[T any](r *rand.Rand, xs []weighted[T]) T {
 
 type referrer struct{ host, channel string }
 
-// place is a city, its region and its coordinates.
 type place struct {
 	country, region, city string
 	lat, lon              float64
 }
 type agent struct{ browser, os, device string }
 
-// The shop's traffic: what visitors open, where they come from, where
-// they are and what they use.
 var (
 	paths = []weighted[string]{
 		{"/", 30}, {"/products", 18}, {"/products/:id", 22}, {"/cart", 9}, {"/checkout", 6}, {"/blog/launch", 5}, {"/pricing", 7}, {"/about", 3},
@@ -80,7 +74,7 @@ var (
 		{agent{"Chrome", "Mac OS", "desktop"}, 40}, {agent{"Safari", "iOS", "mobile"}, 25}, {agent{"Firefox", "Linux", "desktop"}, 10},
 		{agent{"Chrome", "Android", "mobile"}, 15}, {agent{"Edge", "Windows", "desktop"}, 10},
 	}
-	// frontendErrors are the shop's three recurring browser errors.
+
 	frontendErrors = []struct {
 		msg, typ, frame, path string
 		group                 uint64
@@ -91,12 +85,6 @@ var (
 	}
 )
 
-// writeVisits writes the last 24 hours of the shop's visits before now
-// to path, as the ingest's JSON lines (DOCK_FAKE_SPOOL): about 4,200
-// pageviews by 900 visitors, add-to-cart and purchase events, web vitals
-// and a few dozen frontend errors, and the visits of 600 earlier people
-// in the 8 weeks before, a fifth of the day's visitors among them
-// (returning). The same seed gives the same visits.
 func writeVisits(path string, at visitsFor, now time.Time) error {
 	r := rand.New(rand.NewPCG(7, 7))
 	end := now.UnixMilli()
@@ -106,7 +94,7 @@ func writeVisits(path string, at visitsFor, now time.Time) error {
 	}
 	var out []analytics.Event
 	for range 4200 {
-		// Busier towards now.
+
 		t := end - int64(math.Pow(r.Float64(), 1.3)*24*3600*1000)
 		ref, pl, ag := pick(r, referrers), pick(r, places), pick(r, agents)
 		e := analytics.Event{
@@ -118,8 +106,7 @@ func writeVisits(path string, at visitsFor, now time.Time) error {
 		if ref.channel == "email" {
 			e.UTMSource, e.UTMMedium, e.UTMCampaign = "newsletter", "email", "november"
 		}
-		// The wait for the page's first byte grows with the distance to the
-		// demo's server in Frankfurt (deploy/demo: 203.0.113.10).
+
 		e.FirstByte = uint32(max(15, 25+distanceKm(pl.lat, pl.lon, 50.11, 8.68)/45+r.NormFloat64()*12))
 		out = append(out, e)
 		if e.Path == "/cart" && r.Float64() < 0.5 {
@@ -156,9 +143,7 @@ func writeVisits(path string, at visitsFor, now time.Time) error {
 			},
 		})
 	}
-	// Page loads left out as bots' (the Bots view): a crawler with a
-	// browser's engine, an automated browser and scrapers without the
-	// headers browsers send.
+
 	for _, b := range []struct {
 		name   string
 		reason analytics.BotReason
@@ -194,7 +179,6 @@ func writeVisits(path string, at visitsFor, now time.Time) error {
 	return f.Close()
 }
 
-// distanceKm is the great-circle distance between two points, in km.
 func distanceKm(lat1, lon1, lat2, lon2 float64) float64 {
 	rad := math.Pi / 180
 	dLat, dLon := (lat2-lat1)*rad, (lon2-lon1)*rad

@@ -6,18 +6,10 @@ import (
 	"strings"
 )
 
-// maxNormalized caps a normalized message: the fingerprint of a long
-// message is its start's.
 const maxNormalized = 512
 
-// maxJSONLine is the longest line read as JSON for its message; a longer
-// one's title is its text.
 const maxJSONLine = 16 << 10
 
-// lineMessage is what an error line says, without its timestamp and
-// level: a JSON line's msg (and err) fields and the stack one carried, a
-// logfmt line's msg, a console format's message column, or a plain
-// line's text.
 func lineMessage(s string) (msg, stack string) {
 	t := strings.TrimSpace(s)
 	if strings.HasPrefix(t, "{") && len(t) <= maxJSONLine {
@@ -39,9 +31,6 @@ func lineMessage(s string) (msg, stack string) {
 	return plainMessage(t), ""
 }
 
-// jsonMessage reads a structured logger's line: msg or message, with
-// error or err (a string, or an object with a type, message and stack,
-// as pino writes it) after it, and a stack or stacktrace field (zap).
 func jsonMessage(s string) (msg, stack string, ok bool) {
 	var j struct {
 		Msg        string          `json:"msg"`
@@ -98,8 +87,6 @@ func jsonMessage(s string) (msg, stack string, ok bool) {
 	return msg, stack, true
 }
 
-// logfmtValue returns the value of the first of keys in a logfmt line:
-// key=word or key="quoted".
 func logfmtValue(s string, keys ...string) (string, bool) {
 	for _, key := range keys {
 		at := 0
@@ -131,9 +118,6 @@ func logfmtValue(s string, keys ...string) (string, bool) {
 	return "", false
 }
 
-// consoleMessage reads a tab-separated console line (zap's, Caddy's):
-// time, level, then a logger or caller and the message, then JSON fields.
-// The message is the last column after the level that isn't JSON.
 func consoleMessage(s string) (string, bool) {
 	cols := strings.Split(s, "\t")
 	level := -1
@@ -154,14 +138,12 @@ func consoleMessage(s string) (string, bool) {
 	return "", false
 }
 
-// plainMessage is a plain line without a leading timestamp and level
-// ("2026-11-07 12:00:01 ERROR [main] x" is "[main] x").
 func plainMessage(s string) string {
 	i := 0
 	for i < len(s) && strings.IndexByte("0123456789-:./TZ+, ", s[i]) >= 0 {
 		i++
 	}
-	// Only a run that held digits was a timestamp ("- - [01/Jan..." isn't).
+
 	if !strings.ContainsAny(s[:i], "0123456789") {
 		i = 0
 	}
@@ -227,7 +209,6 @@ func Normalize(s string) string {
 	return string(b[:min(len(b), maxNormalized)])
 }
 
-// appendToken appends a word with its numbers made alike.
 func appendToken(b []byte, w string) []byte {
 	if len(w) > 2 && w[0] == '0' && w[1]|0x20 == 'x' && allHex(w[2:]) {
 		return append(b, "<hex>"...)
@@ -250,7 +231,6 @@ func appendToken(b []byte, w string) []byte {
 	return b
 }
 
-// allHex reports whether s is all hex digits.
 func allHex(s string) bool {
 	for i := range len(s) {
 		c := s[i] | 0x20
@@ -261,8 +241,6 @@ func allHex(s string) bool {
 	return s != ""
 }
 
-// isUUID reports whether s starts with a UUID (8-4-4-4-12 hex digits)
-// not followed by more of a word.
 func isUUID(s string) bool {
 	if len(s) < 36 || len(s) > 36 && isWord(s[36]) {
 		return false
@@ -292,7 +270,7 @@ func Fingerprint(typ, msg string, frames []string) string {
 		for i := range len(s) {
 			h = (h ^ uint64(s[i])) * 1099511628211
 		}
-		h *= 1099511628211 // a zero byte between fields
+		h *= 1099511628211
 	}
 	add(typ)
 	add(Normalize(msg))

@@ -82,14 +82,12 @@ func main() {
 	os.Exit(run(o))
 }
 
-// options are check's flags.
 type options struct {
 	full       bool
 	base       string
 	staticOnly bool
 }
 
-// mustRoot returns the repository's top directory, or exits.
 func mustRoot() string {
 	root, err := git(".", "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -99,7 +97,6 @@ func mustRoot() string {
 	return root
 }
 
-// run checks the change (or everything) and returns the exit status.
 func run(o options) int {
 	root := mustRoot()
 	release, err := heavyLock(os.Getenv(lockEnv), os.Stdout)
@@ -108,7 +105,7 @@ func run(o options) int {
 		return 1
 	}
 	defer release()
-	// What check runs must not wait for the lock check holds.
+
 	_ = os.Unsetenv(lockEnv)
 
 	if err := os.Chdir(root); err != nil {
@@ -137,9 +134,7 @@ func run(o options) int {
 	}
 	p := fullPlan()
 	if o.full {
-		// no-binaries.sh still checks the branch and the uncommitted files,
-		// when there is a base to compare with (a shallow CI clone has
-		// none; CI runs it on its own).
+
 		base, label, err := resolveBase(root, o.base)
 		switch {
 		case err == nil:
@@ -157,9 +152,7 @@ func run(o options) int {
 		rewrote := c.format(p)
 		rewrote = append(rewrote, c.generate(p, g)...)
 		if len(rewrote) > 0 && !o.full {
-			// What format and generate rewrote (sqlc's code for a query
-			// edit, files a new Biome setting reformats) is part of the
-			// change: lint and test it and what imports it.
+
 			if ch, err = ch.with(root, rewrote); err != nil {
 				fmt.Println("FAIL:", err)
 				return 1
@@ -178,29 +171,25 @@ func run(o options) int {
 	return 0
 }
 
-// plan is what to check. A nil list of Go directories means all of them.
 type plan struct {
 	full bool
-	base string // the commit compared with, for no-binaries.sh; empty when there is none
-	main string // main's tip (origin/main, or BASE), for numbering.sh; empty when there is none
+	base string
+	main string
 
-	files     []string // changed files
-	goFiles   []string // changed Go files that exist, to format
-	lintDirs  []string // packages to lint
-	testDirs  []string // packages to vet and test
+	files     []string
+	goFiles   []string
+	lintDirs  []string
+	testDirs  []string
 	goCode    bool
 	web, site bool
-	caddy     bool // cmd/dock-caddy, its own module
-	analytics bool // cmd/dock-analytics, its own module (CGO)
+	caddy     bool
+	analytics bool
 }
 
-// fullPlan checks everything.
 func fullPlan() plan {
 	return plan{full: true, goCode: true, web: true, site: true, caddy: true, analytics: true}
 }
 
-// changePlan checks what ch touches: the changed packages are linted, and
-// they and their importers vetted and tested.
 func changePlan(ch change, g *graph) plan {
 	p := plan{base: ch.base, main: ch.label, files: ch.files, goCode: ch.goCode, web: ch.web, site: ch.site}
 	for _, f := range ch.files {
@@ -216,13 +205,12 @@ func changePlan(ch change, g *graph) plan {
 	}
 	dirs, all := g.changedPackages(ch.files)
 	if all || slices.Contains(ch.files, ".golangci.yml") {
-		return p // nil lintDirs and testDirs: all packages
+		return p
 	}
 	p.lintDirs = dirs
 	p.testDirs = g.affected(dirs)
 	if !slices.Contains(p.testDirs, "scripts/ci/checks") {
-		// The tree-wide checks (TestEvery*) read Go, the UI's source and
-		// docs/performance.md: any change can break one.
+
 		p.testDirs = append(p.testDirs, "scripts/ci/checks")
 	}
 	if len(p.lintDirs) == 0 {
@@ -231,8 +219,6 @@ func changePlan(ch change, g *graph) plan {
 	return p
 }
 
-// touched reports whether the change includes a file under one of prefixes
-// (a directory ending in /, or a whole path).
 func (p plan) touched(prefixes ...string) bool {
 	if p.full {
 		return true
@@ -247,7 +233,6 @@ func (p plan) touched(prefixes ...string) bool {
 	return false
 }
 
-// pkgArgs returns go command package patterns for dirs, or ./... for nil.
 func pkgArgs(dirs []string) []string {
 	if dirs == nil {
 		return []string{"./..."}
@@ -259,7 +244,6 @@ func pkgArgs(dirs []string) []string {
 	return args
 }
 
-// format runs the formatters on what changed.
 func (c *checker) format(p plan) []string {
 	if len(p.goFiles) == 0 && !p.full && !p.web && !p.site {
 		return nil
@@ -276,8 +260,7 @@ func (c *checker) format(p plan) []string {
 				return "", err
 			}
 		}
-		// Biome's format also applies its safe fixes; what it can't fix
-		// fails pnpm check below, so its exit status is left to that.
+
 		for _, dir := range c.nodeDirs(p) {
 			if err := c.pnpm(l, dir, "format"); err != nil && !isExit(err) {
 				return "", err
@@ -289,9 +272,6 @@ func (c *checker) format(p plan) []string {
 	return files
 }
 
-// openapiStale reports whether the change can alter web/openapi.json: Go
-// code internal/api links, or a module go.mod replaces with a local
-// directory (Huma, which writes the spec).
 func openapiStale(p plan, g *graph) bool {
 	if p.full {
 		return true
@@ -308,8 +288,6 @@ func openapiStale(p plan, g *graph) bool {
 	return false
 }
 
-// generate regenerates what the change makes stale and returns the files
-// it rewrote.
 func (c *checker) generate(p plan, g *graph) []string {
 	sqlc := p.touched("internal/store/queries/", "internal/store/migrations/", "internal/store/sqlc.yaml")
 	openapi := openapiStale(p, g)
@@ -365,7 +343,6 @@ func (c *checker) generate(p plan, g *graph) []string {
 	return files
 }
 
-// static runs the linters and the scripts/ci checks.
 func (c *checker) static(p plan) {
 	if p.goCode && (p.lintDirs == nil || len(p.lintDirs) > 0) {
 		c.step("lint", func(l *bytes.Buffer) (string, error) {
@@ -377,15 +354,13 @@ func (c *checker) static(p plan) {
 		})
 	}
 	if p.goCode && (p.testDirs == nil || len(p.testDirs) > 0) {
-		// With the integration tests, which go test leaves out (they need
-		// Docker): vet still compiles them against the change.
+
 		c.step("vet", func(l *bytes.Buffer) (string, error) {
 			return count(p.testDirs, "package"), c.cmd(l, ".", append([]string{"go", "vet", "-tags", "integration"}, pkgArgs(p.testDirs)...)...)
 		})
 	}
 	if p.full {
-		// People build and test on Macs too, where syscall types differ
-		// (Statfs_t.Bsize is a uint32): Linux CI alone missed that.
+
 		c.step("vet macos", func(l *bytes.Buffer) (string, error) {
 			return "", c.cmd(l, ".", "env", "GOOS=darwin", "GOARCH=arm64", "go", "vet", "./...")
 		})
@@ -401,8 +376,7 @@ func (c *checker) static(p plan) {
 			scripts = append(scripts, []string{"scripts/ci/no-binaries.sh", p.base})
 		}
 		if p.main != "" {
-			// Against main's tip, not the merge base: what collides is
-			// what main took since the branch started.
+
 			scripts = append(scripts, []string{"scripts/ci/numbering.sh", p.main})
 		}
 		if p.goCode {
@@ -430,7 +404,6 @@ func (c *checker) static(p plan) {
 	}
 }
 
-// test runs the tests the change can affect.
 func (c *checker) test(p plan) {
 	if p.testDirs == nil || len(p.testDirs) > 0 {
 		c.step("test", func(l *bytes.Buffer) (string, error) {
@@ -464,7 +437,6 @@ func (c *checker) test(p plan) {
 	}
 }
 
-// nodeDirs returns the pnpm projects the plan reaches.
 func (c *checker) nodeDirs(p plan) []string {
 	var dirs []string
 	if p.web {
@@ -476,8 +448,6 @@ func (c *checker) nodeDirs(p plan) []string {
 	return dirs
 }
 
-// count describes how many dirs a step covers: "3 packages", or "all
-// packages" for nil.
 func count(dirs []string, noun string) string {
 	switch {
 	case dirs == nil:
@@ -488,14 +458,11 @@ func count(dirs []string, noun string) string {
 	return fmt.Sprintf("%d %ss", len(dirs), noun)
 }
 
-// exists reports whether a repository path exists in the working tree.
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
 
-// isExit reports whether err is a command's non-zero exit, as opposed to
-// one that couldn't start.
 func isExit(err error) bool {
 	_, ok := errors.AsType[*exec.ExitError](err)
 	return ok

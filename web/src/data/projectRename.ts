@@ -52,7 +52,6 @@ export function followProjectRename(
     const cached = client
       .getQueryData<Project[]>(keys.projects)
       ?.find((p) => p.id === project.id);
-    // A response for an earlier rename can arrive after its successor.
     if (cached && cached.name !== previous && cached.name !== project.name) {
       return;
     }
@@ -69,8 +68,6 @@ export function followProjectRename(
     await client.cancelQueries({
       predicate: (q) => projectQuery(q.queryKey, previous),
     });
-    // The sidebar suspends on every project's overview. Load the new one
-    // before moving the list, just as project creation does.
     const overview = await client
       .ensureQueryData(queries.overview(project.name, project.id))
       .catch((error: unknown) => {
@@ -83,8 +80,6 @@ export function followProjectRename(
         return undefined;
       });
     if (!overview || overview.project.id !== project.id) {
-      // Another rename can overtake this fetch, or its name may be reused.
-      // Resolve the identity once and guard the next name-based request too.
       project = await body(
         api.GET("/api/v1/project-ids/{id}", {
           params: { path: { id: project.id } },
@@ -122,7 +117,6 @@ export function followProjectRename(
     client.removeQueries({
       predicate: (q) => projectQuery(q.queryKey, previous),
     });
-    // These cross-project views contain copied project names too.
     await Promise.all(
       [keys.tokens, keys.servers, ["audit"]].map((queryKey) =>
         client.invalidateQueries({ queryKey }),
@@ -142,7 +136,6 @@ export async function reconcileProjectNames(
   router: RenameRouter,
   org: string,
 ) {
-  // The console has no organization, so no projects to reconcile.
   if (isInConsole()) return;
   if (currentOrg() !== org) return;
   const previous = client.getQueryData<Project[]>(keys.projects) ?? [];

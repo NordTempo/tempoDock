@@ -93,11 +93,9 @@ export const staging = (env: EnvRef): QueryKey[] => [
 
 type VariableEdit = {
   env: EnvRef;
-  /** null for shared (environment-level) variables. */
   service: string | null;
   set?: Record<string, string>;
   unset?: string[];
-  /** Also apply everything staged in the environment (`--deploy`). */
   apply?: boolean;
 };
 
@@ -279,7 +277,6 @@ export const useBackupSchedule = () =>
       ref: ServiceRef;
       enabled?: boolean;
       hour?: number;
-      /** Follow the install's hour (`dock backup configure --hour`). */
       default_hour?: boolean;
     }) =>
       body(
@@ -572,7 +569,6 @@ export function useLogout() {
     async () => {
       const res = await body(api.POST("/api/v1/auth/logout"));
       if (res.end_session_url) {
-        // Leaving the page drops everything cached for the old session.
         window.location.assign(res.end_session_url);
         return;
       }

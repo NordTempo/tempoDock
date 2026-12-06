@@ -103,10 +103,8 @@ func Mark(name string) string {
 	return markPath(svg)
 }
 
-// pathRe finds the path data of a Simple Icons SVG.
 var pathRe = regexp.MustCompile(`<path[^>]*\sd="([^"]+)"`)
 
-// markPath is the path data of a mark's SVG ("" when it has none).
 func markPath(svg []byte) string {
 	if m := pathRe.FindSubmatch(svg); m != nil {
 		return string(m[1])
@@ -157,12 +155,8 @@ func Parse(b []byte) (Template, error) {
 	return t, t.check()
 }
 
-// nameRe is a template's and its services' names: Dock's name rules.
 var nameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`)
 
-// check checks a template's structure: names, the main service, inputs
-// naming real services, references to its own services, and no keys a
-// template can't set (domains, git, secrets by name).
 func (t Template) check() error {
 	if !nameRe.MatchString(t.Name) {
 		return fmt.Errorf("name %q must be lower case letters, digits and dashes", t.Name)
@@ -249,7 +243,6 @@ func (t Template) check() error {
 	return nil
 }
 
-// refRe matches variable references, as core resolves them.
 var refRe = regexp.MustCompile(`\$\{\{\s*([a-z0-9-]+)\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
 
 // Info describes a template for the picker, the CLI and agents.
@@ -272,7 +265,7 @@ func (t Template) Info() apitypes.AppTemplate {
 		}
 		out.Services = append(out.Services, svc)
 	}
-	// Main first, then as the file lists them.
+
 	slices.SortStableFunc(out.Services, func(x, y apitypes.AppTemplateService) int { return boolInt(y.Main) - boolInt(x.Main) })
 	return out
 }
@@ -349,7 +342,7 @@ func (t Template) Expand(env string, u Use) (Expanded, error) {
 			fs.DependsOn = append(fs.DependsOn, names[d])
 		}
 		for _, k := range slices.Sorted(maps.Keys(s.Generate)) {
-			v, _ := generate(s.Generate[k]) // checked by Parse
+			v, _ := generate(s.Generate[k])
 			fs.Variables = append(fs.Variables, k)
 			out.Values = append(out.Values, apitypes.VariableValue{Environment: env, Service: fs.Name, Key: k, Value: v})
 		}
@@ -386,7 +379,7 @@ func (t Template) Expand(env string, u Use) (Expanded, error) {
 			fs.Values[in.Key] = v
 		}
 	}
-	// The main service first, so a plan reads from the app down.
+
 	slices.SortStableFunc(out.Services, func(x, y apitypes.ServiceExport) int { return boolInt(y.Name == main) - boolInt(x.Name == main) })
 	return out, nil
 }
@@ -402,9 +395,6 @@ func (t Template) inputKeys() string {
 	return strings.Join(keys, ", ")
 }
 
-// generate makes a value of a generate kind: password (32 base32
-// characters, safe in URLs and shells), hex:N and base64:N (N random
-// bytes) or uuid (version 4).
 func generate(kind string) (string, error) {
 	name, n, hasN := strings.Cut(kind, ":")
 	size := 0

@@ -23,9 +23,6 @@ export const Route = createFileRoute("/cli-login")({
   component: CliLogin,
 });
 
-// userCode turns what was typed into "BCDF-GHJK", or null until it is a
-// whole code. Letters as in core's userCodeAlphabet; checking them here
-// keeps typos from spending the server's wrong-code allowance.
 function userCode(typed: string): string | null {
   const s = typed.replace(/[\s-]/g, "").toUpperCase();
   return /^[BCDFGHJKLMNPQRSTVWXZ]{8}$/.test(s)
@@ -46,7 +43,6 @@ function CliLogin() {
         }),
       ),
     enabled: code !== null,
-    // Wrong codes count towards a lockout; never retry one.
     retry: false,
   });
   const decide = useAction(
@@ -61,7 +57,6 @@ function CliLogin() {
     },
     () => [],
   );
-  // Only a login found by the code typed right now can be decided.
   const l = code !== null ? request.data : undefined;
 
   if (decide.isSuccess) {
@@ -83,7 +78,6 @@ function CliLogin() {
     );
   }
 
-  // Nothing shows until a whole code is typed.
   let found: ReactNode = null;
   if (code !== null && request.isError) {
     found = <ErrorText error={request.error} />;
@@ -164,8 +158,6 @@ function CliLogin() {
           className="field px-3 py-2.5 font-mono text-xl uppercase tracking-[0.12em]"
         />
       </label>
-      {/* Always rendered, so screen readers announce what the lookup finds;
-          the negative margin cancels the page gap while it is empty. */}
       <div aria-live="polite" className="-mt-[22px]">
         {found && <div className="pt-[22px]">{found}</div>}
       </div>
@@ -197,7 +189,6 @@ function CliLogin() {
   );
 }
 
-/** The page's frame; the title names the computer once its login is found. */
 function Shell({
   title = "Sign in the dock CLI?",
   children,

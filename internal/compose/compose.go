@@ -71,7 +71,6 @@ type Build struct {
 	Service, Context, Dockerfile string
 }
 
-// environmentName is the one environment a converted project has.
 const environmentName = "production"
 
 // Convert converts a Compose file. It fails only when the file can't be
@@ -96,42 +95,37 @@ func Convert(in Input) (Result, error) {
 	return c.result(), nil
 }
 
-// converter holds the state of one conversion.
 type converter struct {
 	in       Input
 	project  string
 	dotenv   map[string]string
-	files    map[string]string // env files by cleaned path
-	services []*svc            // sorted by Compose name
-	byName   map[string]*svc   // by Compose name
+	files    map[string]string
+	services []*svc
+	byName   map[string]*svc
 	volumes  map[string]map[string]any
 	warnings []Warning
-	// missing are env files that weren't sent (Result.MissingFiles).
+
 	missing []string
 }
 
-// svc is one service being converted.
 type svc struct {
 	compose string
 	name    string
 	def     *service
 	out     apitypes.ServiceExport
 	vars    map[string]*variable
-	// mounts are the Compose volume names this service mounts.
+
 	mounts []string
-	// password is a Redis service's password from its command
-	// (--requirepass) or environment, or a MongoDB service's root
-	// password, to recognise it in other services.
+
 	password string
-	// pg are a postgres template's credentials in the Compose file.
+
 	pg *pgCreds
-	// portVar is the PORT variable, which Dock sets itself.
+
 	portVar *variable
-	// build is set for a source service.
+
 	build *Build
 }
 
-// newConverter reads the env files.
 func newConverter(in Input) *converter {
 	c := &converter{in: in, dotenv: map[string]string{}, files: map[string]string{}}
 	for p, content := range in.EnvFiles {
@@ -151,13 +145,11 @@ func newConverter(in Input) *converter {
 	return c
 }
 
-// lookup finds a variable in .env for interpolation.
 func (c *converter) lookup(name string) (string, bool) {
 	v, ok := c.dotenv[name]
 	return v, ok
 }
 
-// warn adds a warning about s (nil for the top level).
 func (c *converter) warn(s *svc, key, format string, args ...any) {
 	w := Warning{Key: key, Message: fmt.Sprintf(format, args...)}
 	if s != nil {
@@ -166,8 +158,6 @@ func (c *converter) warn(s *svc, key, format string, args ...any) {
 	c.warnings = append(c.warnings, w)
 }
 
-// str interpolates a scalar that isn't a variable value: an unset
-// variable becomes "" with a warning.
 func (c *converter) str(s *svc, key string, v scalar) string {
 	out, missing := interpolate(v.text, c.lookup)
 	for _, name := range missing {
@@ -176,7 +166,6 @@ func (c *converter) str(s *svc, key string, v scalar) string {
 	return out
 }
 
-// topLevel handles the file's top-level keys and the project name.
 func (c *converter) topLevel(f *file) {
 	for _, k := range f.keys {
 		switch {
@@ -215,8 +204,6 @@ func (c *converter) topLevel(f *file) {
 	}
 }
 
-// networks warns about external networks: services can't join a network
-// made outside the project, such as a reverse proxy's.
 func (c *converter) networks(defs map[string]map[string]any) {
 	for _, name := range slices.Sorted(maps.Keys(defs)) {
 		def := defs[name]
@@ -231,8 +218,6 @@ func (c *converter) networks(defs map[string]map[string]any) {
 	}
 }
 
-// secretSource says where a top-level secret or config comes from, as a
-// parenthesised suffix, or "".
 func secretSource(def map[string]any) string {
 	switch {
 	case def["file"] != nil:
@@ -247,7 +232,6 @@ func secretSource(def map[string]any) string {
 	return ""
 }
 
-// topVolume warns about a top-level volume's settings Dock doesn't apply.
 func (c *converter) topVolume(name string, def map[string]any) {
 	key := "volumes." + name
 	for _, k := range slices.Sorted(maps.Keys(def)) {
@@ -272,7 +256,6 @@ func (c *converter) topVolume(name string, def map[string]any) {
 	}
 }
 
-// newServices assigns Dock names and warns about the changed ones.
 func (c *converter) newServices(defs map[string]*service) []*svc {
 	names := slices.Sorted(maps.Keys(defs))
 	dock := assignNames(names, "service", reservedNames)
@@ -298,11 +281,8 @@ func (c *converter) newServices(defs map[string]*service) []*svc {
 	return out
 }
 
-// service finds a service by its Compose name.
 func (c *converter) service(composeName string) *svc { return c.byName[composeName] }
 
-// sharedVolumes warns when services share a named volume: in Dock each
-// service has its own volumes.
 func (c *converter) sharedVolumes() {
 	users := map[string][]string{}
 	for _, s := range c.services {
@@ -320,7 +300,6 @@ func (c *converter) sharedVolumes() {
 	}
 }
 
-// result assembles the project file, secrets, builds and warnings.
 func (c *converter) result() Result {
 	var r Result
 	env := apitypes.EnvironmentExport{Name: environmentName, Kind: apitypes.KindProduction}

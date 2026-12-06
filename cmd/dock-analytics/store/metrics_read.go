@@ -14,28 +14,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 )
 
-// Reading app metrics: a chart is a metric of one service, its points
-// in steps and its series grouped into lines by an attribute. Per chart
-// one query over the day tables the range covers (minute points), or for
-// steps of an hour or more over hours (metric_hours, the days rolled up)
-// and the minute points summed into hours; and for all of a query's
-// charts one query for their series and one for their attributes.
-//
-// A level's step is its points' average, and a line combines its series
-// by the chart's aggregation. A counter's step is the sum of its deltas.
-// A histogram's step sums its bucket counts, and its percentiles are
-// interpolated within a bucket (MetricBucketScale). Cumulative points
-// (older SDKs, and counters and histograms an SDK didn't make deltas)
-// that aren't levels are read as each series' last total in a step, summed into the line;
-// the step's value is what the total grew since the step before, or the
-// total itself after a reset. A cumulative histogram's hours are sums of
-// totals, so only its minute points' days read right.
-
-// metricSteps caps a query's steps.
 const metricSteps = 500
 
-// chartSeries is the series a chart reads: its metric's most common
-// kind, unit and temporality, and how many series have them.
 type chartSeries struct {
 	kind                  analytics.MetricKind
 	unit                  string
@@ -80,16 +60,14 @@ func (s *Traces) QueryMetrics(ctx context.Context, q analytics.MetricsQuery) (an
 			out.Attrs = []analytics.MetricAttr{}
 		}
 		if !ok {
-			res.Charts = append(res.Charts, out) // no series in the range
+			res.Charts = append(res.Charts, out)
 			continue
 		}
 		out.Unit, out.Kind, out.Shape, out.Series = cs.unit, cs.kind, analytics.ShapeOf(cs.kind, cs.monotonic, cs.cumulative), cs.count
 		if out.Agg == "" {
 			out.Agg = analytics.Aggs(out.Shape)[0]
 		} else if out.Error = analytics.AggError(c.Name, out.Shape, out.Agg); out.Error != "" {
-			// This chart can't be read; the others still are, so one
-			// pinned with an aggregation its metric doesn't take costs
-			// that chart, not the dashboard.
+
 			res.Charts = append(res.Charts, out)
 			continue
 		}
@@ -101,9 +79,6 @@ func (s *Traces) QueryMetrics(ctx context.Context, q analytics.MetricsQuery) (an
 	return res, nil
 }
 
-// chartSeries reads, for each of names, its series' most common shape
-// and their attributes with their values' counts, among the series of
-// q's service seen in q's days.
 func (s *Traces) chartSeries(ctx context.Context, q analytics.MetricsQuery, names []string) (map[string]chartSeries, map[string][]analytics.MetricAttr, error) {
 	args := []any{uint32(q.Service), uint32(q.Org), utcDay(time.Unix(q.From, 0)), utcDay(time.Unix(q.To-1, 0))}
 	marks := make([]string, len(names))
@@ -151,10 +126,6 @@ func (s *Traces) chartSeries(ctx context.Context, q analytics.MetricsQuery, name
 	return series, attrs, rows.Err()
 }
 
-// readChart reads c's lines: the query's steps, and one before them
-// for cumulative points' growth. Two queries: the chart's series (their
-// labels read here), then their points by series and step, from hours
-// where they are rolled up and minute points after.
 func (s *Traces) readChart(ctx context.Context, q analytics.MetricsQuery, cs chartSeries, c *analytics.MetricChart) error {
 	labels, nums, err := s.seriesLabels(ctx, q, cs, c)
 	if err != nil || len(nums) == 0 {
@@ -162,8 +133,7 @@ func (s *Traces) readChart(ctx context.Context, q analytics.MetricsQuery, cs cha
 	}
 	shape := analytics.ShapeOf(cs.kind, cs.monotonic, cs.cumulative)
 	hist := shape == analytics.ShapeHistogram
-	// Cumulative counters and histograms grow; a cumulative level (an
-	// UpDownCounter) is read like a gauge.
+
 	grows := cs.cumulative && shape != analytics.ShapeLevel
 	var cols, aggs []string
 	switch {
@@ -198,11 +168,10 @@ func (s *Traces) readChart(ctx context.Context, q analytics.MetricsQuery, cs cha
 		v       float64
 		n       uint64
 		buckets []uint64
-		// level holds a level's values in the step, a series each, for
-		// the chart's aggregation.
+
 		level []float64
 	}
-	// By label, the cells from step -1 (the one before the range).
+
 	lines := map[string][]*cell{}
 	for res.Next() {
 		var series uint32
@@ -270,7 +239,7 @@ func (s *Traces) readChart(ctx context.Context, q analytics.MetricsQuery, cs cha
 				continue
 			}
 			if grows {
-				// What the totals grew since the step before.
+
 				prev := cells[i-1]
 				if prev == nil {
 					continue
@@ -326,8 +295,6 @@ func (s *Traces) readChart(ctx context.Context, q analytics.MetricsQuery, cs cha
 	return nil
 }
 
-// combine is a level's series' values in a step, by agg: sum, max, min
-// or avg; false without values.
 func combine(vs []float64, agg analytics.MetricAgg) (float64, bool) {
 	if len(vs) == 0 {
 		return 0, false
@@ -349,8 +316,6 @@ func combine(vs []float64, agg analytics.MetricAgg) (float64, bool) {
 	return out, true
 }
 
-// seriesLabels are the numbers of c's series seen in q's days, and the
-// line each one is in: its value of c.By, "" for none.
 func (s *Traces) seriesLabels(ctx context.Context, q analytics.MetricsQuery, cs chartSeries, c *analytics.MetricChart) (map[uint32]string, []int64, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT num, attrs FROM metric_series
     WHERE service_id = $1 AND org_id = $2 AND name = $3 AND kind = $4 AND unit = $5 AND monotonic = $6 AND cumulative = $7
@@ -382,8 +347,6 @@ func (s *Traces) seriesLabels(ctx context.Context, q analytics.MetricsQuery, cs 
 	return labels, nums, rows.Err()
 }
 
-// grew is what a cumulative total grew from prev to now: now itself
-// after a reset.
 func grew(now, prev float64) float64 {
 	if now < prev {
 		return now
@@ -391,7 +354,6 @@ func grew(now, prev float64) float64 {
 	return now - prev
 }
 
-// aggQuantile is a percentile aggregation's quantile.
 func aggQuantile(a analytics.MetricAgg) float64 {
 	switch a {
 	case analytics.AggP50:
@@ -402,8 +364,6 @@ func aggQuantile(a analytics.MetricAgg) float64 {
 	return 0.95
 }
 
-// percentile is the q quantile of a histogram's counts in Dock's buckets
-// of scale, interpolated within its bucket; false without counts.
 func percentile(buckets []uint64, q, scale float64) (float64, bool) {
 	var total uint64
 	for _, n := range buckets {
@@ -429,10 +389,6 @@ func percentile(buckets []uint64, q, scale float64) (float64, bool) {
 	return math.Ldexp(scale, len(buckets)-1), true
 }
 
-// chartRows is the FROM of readChart: the points of series (numbers)
-// from lo ($3) to to ($4) as series, t and cols of v, pts, last, n and
-// buckets: from hours before the first day of minute points not rolled
-// up yet, then a row a point. "" when there are none.
 func (s *Traces) chartRows(cols []string, series []int64, lo, to, step int64) string {
 	in := "series IN (" + intList(series) + ")"
 	minute := map[string]string{"v": "value AS v", "pts": "1 AS pts", "last": "value AS last", "n": "n", "buckets": "buckets"}
@@ -447,7 +403,7 @@ func (s *Traces) chartRows(cols []string, series []int64, lo, to, step int64) st
 	var parts []string
 	days := s.metricDaysIn(lo, to)
 	if step >= 3600 {
-		// Hours up to the first day not rolled up, minute points from it.
+
 		cut := s.rolledCut()
 		if cut > lo {
 			parts = append(parts, "SELECT series, hour AS t, "+pick(hour)+" FROM metric_hours WHERE "+in+

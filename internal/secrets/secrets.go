@@ -26,21 +26,19 @@ import (
 // KeySize is the length of the key file in bytes (AES-256).
 const KeySize = 32
 
-// The first byte of every sealed value is its format.
 const (
-	unbound byte = 1 // version || nonce || ciphertext, no associated data
-	bound   byte = 2 // the same, with the AAD as associated data
+	unbound byte = 1
+	bound   byte = 2
 )
 
 // Box seals and opens values with one key.
 type Box struct {
 	aead cipher.AEAD
-	// nonceKey derives Reseal's nonces; it is derived from the key and
-	// used for nothing else.
+
 	nonceKey []byte
-	// tagKey is Tag's key, derived the same way.
+
 	tagKey []byte
-	// refuseUnbound is set once the host has resealed its values.
+
 	refuseUnbound atomic.Bool
 }
 
@@ -95,7 +93,7 @@ func create(path string) ([]byte, error) {
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	// O_EXCL: if another process created the key concurrently, use theirs.
+
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
 		return os.ReadFile(path)
@@ -126,7 +124,6 @@ func New(key []byte) (*Box, error) {
 	return &Box{aead: aead, nonceKey: subkey(key, "tempo dock secrets: reseal nonce"), tagKey: subkey(key, "tempo dock secrets: tag")}, nil
 }
 
-// subkey is a key for one purpose, derived from the Box's key.
 func subkey(key []byte, purpose string) []byte {
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(purpose))
@@ -141,7 +138,7 @@ func (b *Box) Tag(purpose string, data []byte) []byte {
 	mac := hmac.New(sha256.New, b.tagKey)
 	var n [8]byte
 	binary.BigEndian.PutUint64(n[:], uint64(len(purpose)))
-	mac.Write(n[:]) // the length keeps purpose || data unambiguous
+	mac.Write(n[:])
 	mac.Write([]byte(purpose))
 	mac.Write(data)
 	return mac.Sum(nil)
@@ -218,7 +215,7 @@ func (b *Box) Reseal(sealed []byte, aad AAD) ([]byte, error) {
 		return sealed, err
 	}
 	mac := hmac.New(sha256.New, b.nonceKey)
-	mac.Write(aad.b) // self-delimiting, so aad || sealed is unambiguous
+	mac.Write(aad.b)
 	mac.Write(sealed)
 	return b.seal(mac.Sum(nil)[:b.aead.NonceSize()], pt, aad), nil
 }

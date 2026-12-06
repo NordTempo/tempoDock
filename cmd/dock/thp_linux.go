@@ -24,13 +24,12 @@ func withoutTHP() {
 		return
 	}
 	if off, err := unix.PrctlRetInt(unix.PR_GET_THP_DISABLE, 0, 0, 0, 0); err != nil || off == 1 {
-		return // an old kernel, or already the second start
+		return
 	}
 	if err := unix.Prctl(unix.PR_SET_THP_DISABLE, 1, 0, 0, 0); err != nil {
 		return
 	}
-	// By its path, not /proc/self/exe, so the process keeps its name
-	// (ps, top and journald's identifier say dock, not exe).
+
 	exe, err := os.Executable()
 	if err != nil {
 		return

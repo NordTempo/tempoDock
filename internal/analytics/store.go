@@ -128,7 +128,6 @@ type StoreLimits struct {
 	MaxBytes int64
 }
 
-// query adds the limits that are set to a write's query.
 func (l StoreLimits) query(q url.Values) {
 	for name, v := range map[string]int64{"site_day_events": l.SiteDayEvents, "site_day_replay_bytes": l.SiteDayReplayBytes, "max_bytes": l.MaxBytes} {
 		if v != 0 {

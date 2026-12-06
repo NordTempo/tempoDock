@@ -18,7 +18,6 @@ export const Route = createFileRoute("/_app/$org/inbox")({
     return { request: Number.isInteger(id) && id > 0 ? id : undefined };
   },
   loader: async ({ context: { queryClient } }) => {
-    // Admins' access requests load with the alerts, not after them.
     const session = await queryClient.ensureQueryData(queries.session());
     await Promise.all([
       queryClient.ensureQueryData(alertQueries.open("org")),
@@ -38,7 +37,6 @@ function Inbox() {
       <PageBar title="Inbox" />
       <Page>
         {admin && <AccessRequests selected={request} />}
-        {/* Admins decide access requests above; their alerts would repeat them. */}
         <AlertLists
           scope="org"
           title="Alerts"

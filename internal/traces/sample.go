@@ -51,45 +51,33 @@ const (
 const ProbeTraceHi = 0x646f636b70726265
 
 const (
-	// ringChunk is the unit the ring is allocated and recycled in.
 	ringChunk = 1 << 20
-	// decidedCap is how many decisions each generation of dropped and of
-	// kept traces holds: about 3 MB at most for all four. Kept traces
-	// are bounded per service and minute (budget and rescues), so a flood
-	// of new traces turns the dropped ones over, never the kept.
+
 	decidedCap = 32 << 10
-	// idleRelease is how long the sampler keeps its memory after the
-	// last span.
+
 	idleRelease = 2 * time.Minute
-	// randomBits are the bits of a trace ID W3C requires to be random,
-	// the rightmost 56.
+
 	randomBits = 56
 )
 
-// sampler holds the ingest's sampling state.
 type sampler struct {
 	mu       sync.Mutex
 	services map[int64]*serviceSample
-	// dropped and kept are the decisions, by org and trace ID: one org's
-	// app can't reach another's traces even with their IDs.
+
 	dropped, kept generations
 	ring          ring
-	// last is the last span's arrival, release the timer that frees the
-	// state after idleRelease without one.
+
 	last    time.Time
 	release *time.Timer
-	// line is the buffer a rescued span is rewritten in.
+
 	line []byte
 }
 
-// traceKey is a trace in an org.
 type traceKey struct {
 	org   int64
 	trace analytics.TraceID
 }
 
-// generations holds decisions in two maps: when the newer fills it
-// becomes the older and the older is dropped, so there is no timer.
 type generations struct{ cur, old map[traceKey]decision }
 
 func (g *generations) get(k traceKey) (decision, bool) {
@@ -116,42 +104,32 @@ func (g *generations) remove(k traceKey) {
 	delete(g.old, k)
 }
 
-// decision is what a trace got: dropped, or kept for a reason.
 type decision struct {
 	kept   bool
 	reason analytics.Kept
 }
 
-// serviceSample is a service's sampling state in the current minute.
 type serviceSample struct {
 	minute time.Time
-	// seen and kept count the service's new traces this minute;
-	// rescued its rescues.
+
 	seen, kept, rescued int
-	// threshold keeps a trace when its random bits are below it; set
-	// at each minute's start from the minute before.
+
 	threshold uint64
 }
 
-// sampleLimits are the sampler's limits with their defaults applied.
 type sampleLimits struct {
 	budget, rescues, ringBytes int
 	slow                       time.Duration
 }
 
-// emit is where kept spans go, as JSON lines.
 type emit func(line []byte) error
 
-// signals are what the ingest saw in a span beyond analytics.Span.
 type signals struct {
-	// exception: the span has an exception event.
 	exception bool
-	// probe: Dock's health or uptime probe sent the request (its user
-	// agent), for SDKs that don't take the probe's trace context.
+
 	probe bool
 }
 
-// signalsOf reads a decoded span's signals.
 func signalsOf(sp *rawSpan) signals {
 	var sig signals
 	for _, e := range sp.events {
@@ -166,11 +144,6 @@ func signalsOf(sp *rawSpan) signals {
 	return sig
 }
 
-// span decides one span: emits it (and any of its trace's dropped spans
-// it rescues), or keeps it in the ring. line is the span as JSON, with
-// Kept unset. A kept span says the strongest reason its trace has so far
-// (error, then slow, then sampled), so a trace's entry span, which ends
-// last, says whether anything in it failed.
 func (sm *sampler) span(s *analytics.Span, line []byte, sig signals, l sampleLimits, now time.Time, out emit) error {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
@@ -196,8 +169,7 @@ func (sm *sampler) span(s *analytics.Span, line []byte, sig signals, l sampleLim
 		d.reason = reason
 		sm.remember(k, d)
 	case probe && d.kept && d.reason == analytics.KeptSampled:
-		// Sampled before its probe span said what it was: the rest of
-		// the trace, its entry span with it, isn't kept.
+
 		d = decision{}
 		sm.remember(k, d)
 	}
@@ -208,8 +180,6 @@ func (sm *sampler) span(s *analytics.Span, line []byte, sig signals, l sampleLim
 	return out(withKept(&sm.line, line, d.reason))
 }
 
-// trigger reports whether s rescues its trace, and why: an error, or a
-// slow entry span, but for a probe's trace an error only.
 func trigger(s *analytics.Span, exception, probe bool, l sampleLimits) (analytics.Kept, bool) {
 	switch {
 	case s.Error() || exception:
@@ -220,14 +190,10 @@ func trigger(s *analytics.Span, exception, probe bool, l sampleLimits) (analytic
 	return 0, false
 }
 
-// strength orders the reasons to keep a trace: forced, error, slow, then
-// sampled.
 func strength(k analytics.Kept) int {
 	return [...]int{analytics.KeptSampled: 0, analytics.KeptSlow: 1, analytics.KeptError: 2, analytics.KeptForced: 3}[min(int(k), 3)]
 }
 
-// decide decides a trace from its first span, of service svc; a probe's
-// trace is never sampled.
 func (sm *sampler) decide(id traceKey, svc *serviceSample, probe bool, l sampleLimits) decision {
 	_, lo := id.trace.Halves()
 	svc.seen++
@@ -240,8 +206,6 @@ func (sm *sampler) decide(id traceKey, svc *serviceSample, probe bool, l sampleL
 	return d
 }
 
-// service is a service's state, rolled over to now's minute: the new
-// minute's threshold keeps about the budget of the last minute's traces.
 func (sm *sampler) service(id int64, l sampleLimits, now time.Time) *serviceSample {
 	minute := now.Truncate(time.Minute)
 	svc := sm.services[id]
@@ -259,7 +223,6 @@ func (sm *sampler) service(id int64, l sampleLimits, now time.Time) *serviceSamp
 	return svc
 }
 
-// lookup is a trace's decision, if it has one.
 func (sm *sampler) lookup(k traceKey) (decision, bool) {
 	if d, ok := sm.kept.get(k); ok {
 		return d, true
@@ -267,7 +230,6 @@ func (sm *sampler) lookup(k traceKey) (decision, bool) {
 	return sm.dropped.get(k)
 }
 
-// remember records a trace's decision, with the kept or the dropped.
 func (sm *sampler) remember(k traceKey, d decision) {
 	if d.kept {
 		sm.kept.put(k, d)
@@ -278,7 +240,6 @@ func (sm *sampler) remember(k traceKey, d decision) {
 	sm.kept.remove(k)
 }
 
-// rescue emits the trace's spans in the ring, kept for reason.
 func (sm *sampler) rescue(id traceKey, reason analytics.Kept, out emit) error {
 	var err error
 	sm.ring.take(id, func(line []byte) {
@@ -289,9 +250,6 @@ func (sm *sampler) rescue(id traceKey, reason analytics.Kept, out emit) error {
 	return err
 }
 
-// withKept is a span's JSON line with its reason for being kept: the
-// line has none (Kept's zero value, sampled, is omitted), so a reason is
-// written first in the object. buf is reused.
 func withKept(buf *[]byte, line []byte, reason analytics.Kept) []byte {
 	if reason == analytics.KeptSampled || len(line) < 2 {
 		return line
@@ -304,8 +262,6 @@ func withKept(buf *[]byte, line []byte, reason analytics.Kept) []byte {
 	return b
 }
 
-// touch notes a span's arrival, allocating the state on the first and
-// arming the timer that frees it.
 func (sm *sampler) touch(now time.Time) {
 	sm.last = now
 	if sm.services != nil {
@@ -313,16 +269,13 @@ func (sm *sampler) touch(now time.Time) {
 	}
 	sm.services = map[int64]*serviceSample{}
 	if sm.release == nil {
-		// Freeing the sampler's memory after the last span: one timer,
-		// armed while spans arrive (docs/performance.md).
+
 		sm.release = time.AfterFunc(idleRelease, sm.free)
 	} else {
 		sm.release.Reset(idleRelease)
 	}
 }
 
-// free drops the sampler's state once spans stopped two minutes ago,
-// and otherwise waits for the rest of the two minutes.
 func (sm *sampler) free() {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
@@ -334,32 +287,22 @@ func (sm *sampler) free() {
 	sm.ring = ring{}
 }
 
-// ring holds recently dropped spans, so a trace that turns out to matter
-// can be rescued: chunks of 1 MB, allocated as needed up to its size,
-// the oldest recycled whole when they're all full.
 type ring struct {
 	chunks []*chunk
 	cur    int
 }
 
-// chunk is a ring's unit: span lines back to back, with their traces.
-// orgs[i] is recs[i]'s org, apart because a rescue scans every record and
-// reads the org only where the trace ID matches: 24-byte records instead
-// of 32 keep that scan of the whole ring a third smaller
-// (BenchmarkSampleRescue).
 type chunk struct {
 	data []byte
 	recs []rec
 	orgs []int64
 }
 
-// rec is a span line in a chunk; a taken one has a zero trace.
 type rec struct {
 	trace     analytics.TraceID
 	off, size int32
 }
 
-// add keeps a dropped span's line, for a ring of at most size bytes.
 func (r *ring) add(key traceKey, line []byte, size int) {
 	if len(line) > ringChunk {
 		return
@@ -382,13 +325,10 @@ func (r *ring) add(key traceKey, line []byte, size int) {
 	c.data = append(c.data, line...)
 }
 
-// newChunk allocates a ring chunk.
 func newChunk() *chunk {
 	return &chunk{data: make([]byte, 0, ringChunk), recs: make([]rec, 0, ringChunk/512), orgs: make([]int64, 0, ringChunk/512)}
 }
 
-// take calls fn with each of the trace's lines, oldest first, and
-// forgets them.
 func (r *ring) take(key traceKey, fn func(line []byte)) {
 	for i := range r.chunks {
 		c := r.chunks[(r.cur+1+i)%len(r.chunks)]

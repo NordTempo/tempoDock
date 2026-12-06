@@ -18,15 +18,13 @@ export function remembered<T extends string>(
         const saved = localStorage.getItem(storageKey);
         return options.find((o) => o === saved) ?? fallback;
       } catch {
-        return fallback; // storage blocked: the page's default
+        return fallback;
       }
     },
     set: (value: T) => {
       try {
         localStorage.setItem(storageKey, value);
-      } catch {
-        // Storage blocked or full: the pick lasts until the page is left.
-      }
+      } catch {}
     },
   };
 }

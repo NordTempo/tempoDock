@@ -65,8 +65,6 @@ func Write(w io.Writer, dir string, opts Options) (Stats, error) {
 		return Stats{}, fmt.Errorf("read .dockerignore: %w", err)
 	}
 
-	// gzip writes a few hundred bytes at a time; through an io.Pipe into an
-	// HTTP request each of those is a goroutine hand-off and a chunk.
 	bw := bufio.NewWriterSize(w, 64<<10)
 	zw := gzip.NewWriter(bw)
 	tw := tar.NewWriter(zw)
@@ -86,7 +84,7 @@ func Write(w io.Writer, dir string, opts Options) (Stats, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if d.Name() == ".git" { // the repo, or a submodule's .git file
+		if d.Name() == ".git" {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -122,8 +120,6 @@ func Write(w io.Writer, dir string, opts Options) (Stats, error) {
 	return st, bw.Flush()
 }
 
-// add writes one entry. Directories and regular files keep their permission
-// bits, symlinks keep their target, anything else is skipped.
 func add(tw *tar.Writer, p, rel string, d fs.DirEntry, st *Stats) error {
 	info, err := d.Info()
 	if err != nil {
@@ -148,7 +144,7 @@ func add(tw *tar.Writer, p, rel string, d fs.DirEntry, st *Stats) error {
 	case mode.IsRegular():
 		return addFile(tw, p, h, st)
 	default:
-		return nil // sockets, devices, pipes
+		return nil
 	}
 }
 
@@ -158,7 +154,7 @@ func addFile(tw *tar.Writer, p string, h *tar.Header, st *Stats) error {
 		return err
 	}
 	defer func() { _ = file.Close() }()
-	// Stat the open file, so the size matches what is read.
+
 	info, err := file.Stat()
 	if err != nil {
 		return err

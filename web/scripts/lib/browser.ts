@@ -57,7 +57,6 @@ export function findChrome(
   ].flatMap((name) =>
     (env.PATH ?? "").split(delimiter).map((d) => join(d, name)),
   );
-  // Playwright's cache only when nothing installed works.
   const found =
     [...mac, ...onPath].find(executable) ??
     playwrightShells(platform).find(executable);
@@ -71,13 +70,11 @@ export function findChrome(
   );
 }
 
-/** Playwright's cached headless shells, newest first. */
 function playwrightShells(platform: NodeJS.Platform) {
   const cache =
     platform === "darwin"
       ? join(homedir(), "Library/Caches/ms-playwright")
       : join(homedir(), ".cache/ms-playwright");
-  // A stray file where a version dir should be is skipped, not fatal.
   const dirs = (d: string) => {
     try {
       return readdirSync(d);
@@ -123,7 +120,6 @@ export class Cdp {
         for (const h of this.#handlers.get(m.method) ?? []) h(m.params ?? {});
       }
     });
-    // Chrome gone: no call waits for a reply that can't come.
     ws.addEventListener("close", () => {
       for (const c of this.#calls.values()) c.no(new Error("Chrome closed"));
       this.#calls.clear();
@@ -140,7 +136,7 @@ export class Cdp {
           ws.close();
           no(new Error(`connect ${url}: no answer in 10s`));
         },
-        () => {}, // connected or failed first
+        () => {},
       );
       ws.addEventListener("open", () => {
         timer.abort();
@@ -159,7 +155,6 @@ export class Cdp {
    */
   send<T = unknown>(method: string, params: object = {}): Promise<T> {
     const id = ++this.#id;
-    // A closed socket drops what it's sent without a word.
     if (this.#ws.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error(`${method}: Chrome is gone`));
     }
@@ -170,7 +165,7 @@ export class Cdp {
           this.#calls.delete(id);
           no(new Error(`${method}: no reply in 60s`));
         },
-        () => {}, // answered first
+        () => {},
       );
       this.#calls.set(id, {
         done: (m) => {
@@ -214,7 +209,6 @@ export async function evaluate<T>(cdp: Cdp, expression: string): Promise<T> {
   return r.result.value as T;
 }
 
-/** Every Chrome launched and not closed yet, with its profile. */
 const browsers = new Map<ChildProcess, string>();
 
 /**
@@ -225,20 +219,15 @@ export function closeBrowsers() {
   for (const chrome of [...browsers.keys()]) kill(chrome);
 }
 
-/** Kills one Chrome's process group and removes its profile. */
 function kill(chrome: ChildProcess) {
   try {
     if (chrome.pid) process.kill(-chrome.pid, "SIGKILL");
-  } catch {
-    // already gone
-  }
+  } catch {}
   const profile = browsers.get(chrome);
   if (profile) rmSync(profile, { recursive: true, force: true });
   browsers.delete(chrome);
 }
 
-/** A page in a headless Chrome of its own, dark, recording PageEvents. */
-/** A request, and the document (loaderId) it was sent for. */
 type Req = { method: string; url: string; loader: string; at: number };
 
 export class Page {
@@ -280,19 +269,14 @@ export class Page {
     cdp.on("Page.lifecycleEvent", (p) => {
       if (p.name === "load") this.#loaded.set(String(p.loaderId), Date.now());
     });
-    // Requests in flight, so a page counts as loaded once its data came.
-    // Event streams never finish and don't count.
     cdp.on("Network.requestWillBeSent", (p) => {
       const req = p.request as { method: string; url: string };
       const r = {
         method: req.method,
         url: req.url,
         loader: String(p.loaderId),
-        // A redirect's next hop keeps its id, and when the request began.
         at: this.#inFlight.get(String(p.requestId))?.at ?? Date.now(),
       };
-      // Sent by the old document while the new one hasn't committed
-      // (the new one's own request carries the new loader).
       if (!this.#committed && p.loaderId === this.#leaving) {
         this.#stale.add(String(p.requestId));
       }
@@ -307,12 +291,9 @@ export class Page {
         url: string;
       };
       if (res.mimeType === "text/event-stream") {
-        // A stream is done once its headers come; ones that come only
-        // after a settle's deadline were pending at it.
         this.#noteLate(String(p.requestId));
         this.#inFlight.delete(String(p.requestId));
       }
-      // Not this route's: sent before it, or by a document since replaced.
       const req = this.#requests.get(String(p.requestId));
       if (!req || this.#stale.has(String(p.requestId))) return;
       this.events.push({
@@ -322,16 +303,12 @@ export class Page {
         status: res.status,
       });
     });
-    // A new document (Vite reloading after optimizing a dependency, say)
-    // ends the old one's requests without a word.
     cdp.on("Page.frameNavigated", (p) => {
       const frame = p.frame as { parentId?: string; loaderId?: string };
       if (!frame.parentId) {
         this.#committed = true;
         this.#document = String(frame.loaderId);
         this.#touch();
-        // The new document's own request (its body may still fail) stays.
-        // One pending at a settle's deadline stays reported as late.
         for (const [id, r] of this.#inFlight) {
           if (r.loader !== this.#document) this.#noteLate(id);
         }
@@ -354,8 +331,6 @@ export class Page {
       this.#requests.delete(id);
       this.#inFlight.delete(id);
       this.#touch();
-      // Not this route's: sent before it, or by a document since replaced
-      // (a reload fails its requests with ERR_NETWORK_CHANGED).
       if (!req || this.#stale.has(id)) return;
       this.events.push({
         kind: "failed",
@@ -376,8 +351,6 @@ export class Page {
         text: d.exception?.description?.split("\n")[0] ?? d.text,
       });
     });
-    // What the browser itself logs as an error (a script CSP blocked,
-    // say); a failed request's own line is left to loadingFailed.
     cdp.on("Log.entryAdded", (p) => {
       const e = p.entry as { level: string; source: string; text: string };
       if (!this.#committed || e.level !== "error" || e.source === "network") {
@@ -407,9 +380,6 @@ export class Page {
         "--hide-scrollbars",
         "--no-first-run",
         "--no-default-browser-check",
-        // A page left for the next route goes, with its connections: in
-        // the back/forward cache its live event stream stays open, and a
-        // few of those fill Chrome's six per host, so later routes wait.
         "--disable-features=BackForwardCache",
         "--remote-debugging-port=0",
         `--user-data-dir=${profile}`,
@@ -418,13 +388,10 @@ export class Page {
       { detached: true, stdio: ["ignore", "ignore", "pipe"] },
     );
     browsers.set(chrome, profile);
-    // Its last words, for when it doesn't start (read on, so it never
-    // blocks on a full pipe).
     let said = "";
     chrome.stderr?.on("data", (b: Buffer) => {
       said = (said + b.toString()).slice(-600);
     });
-    // A CHROME that's missing or not executable fails here, not later.
     const failed = new Promise<never>((_, no) =>
       chrome.once("error", (e) =>
         no(new Error(`starting Chrome: ${e.message}`)),
@@ -445,7 +412,6 @@ export class Page {
   /** Connects to a started Chrome's page and sets it up. */
   static async #connect(chrome: ChildProcess, profile: string) {
     let port = "";
-    // 30 s: a first start on a fresh machine (CI) builds its caches.
     for (let i = 0; i < 300 && !port; i++) {
       await sleep(100);
       if (chrome.exitCode !== null || chrome.signalCode !== null) {
@@ -514,11 +480,7 @@ export class Page {
   async open(url: string, wait: number) {
     this.events = [];
     const until = Date.now() + 15_000;
-    // What requests from before this route report is the last route's.
-    // (No clearing in flight here: a #section keeps its document's.)
     this.#stale = new Set(this.#requests.keys());
-    // Set by frameNavigated from here on (in whatever order it comes
-    // relative to navigate's reply); the reply only fills it in if empty.
     this.#leaving = this.#document;
     this.#document = "";
     this.#committed = false;
@@ -526,11 +488,7 @@ export class Page {
       loaderId?: string;
       errorText?: string;
     }>("Page.navigate", { url });
-    // Given up on below, it may still reject later; nobody awaits it then.
     navigating.catch(() => {});
-    // On any failure: still on the old document unless a new one
-    // committed meanwhile, and the next open must know whose requests
-    // are left over.
     const stay = (e: unknown) => {
       this.#document ||= this.#leaving;
       return e;
@@ -549,24 +507,17 @@ export class Page {
       );
     }
     if (nav.loaderId && !this.#document) this.#document = nav.loaderId;
-    // No loader: a same-document navigation, which commits at once and
-    // stays in the document it left. Only this reply says so: the old
-    // document's own pushState looks the same as an event.
     if (!nav.loaderId) {
       this.#committed = true;
       this.#document ||= this.#leaving;
     }
     await this.#settle(until, true);
-    // A font that never arrives would hold fonts.ready forever.
-    // A document replaced meanwhile aborts the call: no word on fonts
-    // either way, and the settle below waits for the new one.
     const fonts = await evaluate<boolean>(
       this.cdp,
       "Promise.race([document.fonts.ready.then(() => true), new Promise((r) => setTimeout(() => r(false), 5000))])",
     ).catch(() => undefined);
     if (fonts === false) this.events.push({ kind: "pending", what: "fonts" });
     await sleep(wait);
-    // A grace of 2 s past the deadline: the wait may have outlasted it.
     await this.#settle(Math.max(until, Date.now() + 2_000), false);
   }
 
@@ -607,21 +558,15 @@ export class Page {
   }
 
   async #settleBy(until: number, quiet: boolean) {
-    // Loaded by the deadline, not merely by the time of a late poll; and
-    // past it, the document showing then, not one that replaced it since.
     const loading = () => {
       const doc = Date.now() > until ? this.#documentBefore : this.#document;
       const at = this.#loaded.get(doc);
       return !!doc && !(at !== undefined && at <= until);
     };
-    // What was in flight at until, however late the poll that notices
-    // (#late: ended after it); one sent after it is new work.
     const outstanding = () => [
       ...[...this.#inFlight.values()].filter((r) => r.at <= until),
       ...this.#late,
     ];
-    // 500 ms without a change, ending by until; past it, judged by the
-    // changes up to it (one after it is new work, as above).
     const quietBy = () => {
       const last = Date.now() > until ? this.#lastBefore : this.#lastChange;
       return Date.now() - last >= 500 && last + 500 <= until;

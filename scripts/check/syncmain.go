@@ -10,20 +10,6 @@ import (
 	"strings"
 )
 
-// sync-main (scripts/dev/sync-main) rebases the branch onto origin/main
-// and settles what a rebase between parallel branches usually stops on:
-//
-//  1. fetches main and rebases onto it; a conflict in a generated file
-//     it can regenerate (sqlc's code, the OpenAPI spec, the UI's schema,
-//     the feature map, the recorder) takes main's side, to be
-//     regenerated, and one in the ADR index keeps the prose of the side
-//     that changed it and regenerates the table;
-//  2. stops on any other conflict with the list of files: resolve them,
-//     git add them, and run it again to go on;
-//  3. after the rebase, moves the branch's colliding numbers past main's
-//     (renumber), regenerates, and commits what those two changed;
-//  4. prints main's new commits that touch files the branch changes.
-
 const upstream = "origin/main"
 
 // generatedFiles are the generated files sync-main regenerates (make
@@ -68,8 +54,7 @@ func syncMain(root string) error {
 		return err
 	}
 	if !rebasing(root) {
-		// Untracked files would feed the generators (an ADR's index row)
-		// but stay out of the commit.
+
 		if out, _ := git(root, "status", "--porcelain"); out != "" {
 			return fmt.Errorf("uncommitted or untracked files: commit or remove them first (git status)")
 		}
@@ -84,8 +69,7 @@ func syncMain(root string) error {
 		if err != nil {
 			return err
 		}
-		// The merge base before, and the branch's head, which git keeps as
-		// the rebase's orig-head: a later rebase isn't this one.
+
 		if err := os.WriteFile(state, []byte(before+"\n"+head+"\n"), 0o644); err != nil {
 			return err
 		}
@@ -96,7 +80,7 @@ func syncMain(root string) error {
 	} else if !ownRebase(root, state) {
 		return fmt.Errorf("a rebase sync-main didn't start is in progress: finish it (git rebase --continue) or abort it first")
 	} else if out, _ := git(root, "ls-files", "--others", "--exclude-standard"); out != "" {
-		// They would end up in the commit below.
+
 		return fmt.Errorf("untracked files: git add the ones the resolution needs, remove the rest:\n%s", out)
 	} else {
 		fmt.Println("sync-main: going on with the rebase")
@@ -124,8 +108,7 @@ func syncMain(root string) error {
 	if len(c.failed) > 0 {
 		return fmt.Errorf("regenerating failed; fix it, then commit")
 	}
-	// sync-main starts and resumes with no untracked files, so any now are
-	// what renumber and the generators wrote (a new query's sqlc file).
+
 	if _, err := git(root, "add", "-A"); err != nil {
 		return err
 	}
@@ -187,7 +170,7 @@ func settleRebase(root string) error {
 		}
 		args := []string{"-c", "core.editor=true", "rebase", "--continue"}
 		if _, err := git(root, "diff", "--cached", "--quiet"); err == nil {
-			// Only generated changes, now main's: the commit is empty.
+
 			args = []string{"rebase", "--skip"}
 		}
 		out, err := gitCombined(root, args...)
@@ -230,13 +213,13 @@ func mergeADRIndex(root string) (bool, error) {
 	for _, stage := range []string{"1", "2", "3"} {
 		src, err := git(root, "show", ":"+stage+":"+f)
 		if err != nil {
-			return false, nil // added or deleted on one side
+			return false, nil
 		}
 		if prose[stage], err = replaceADRTable(src+"\n", mark); err != nil {
 			return false, nil
 		}
 	}
-	// A record in conflict can't be read: the index waits for it.
+
 	if _, err := readADRs(filepath.Join(root, adrDir)); err != nil {
 		return false, nil
 	}

@@ -40,12 +40,8 @@ func init() {
 	caddy.RegisterModule(Handler{})
 }
 
-// maxScan is how far into a page the opening <head> tag is looked for;
-// past it the page goes out unchanged.
 const maxScan = 16 << 10
 
-// gzipLevel trades a little size for speed: pages are compressed on every
-// load.
 const gzipLevel = 5
 
 // Handler adds the script tag to pages on Hosts.
@@ -58,7 +54,7 @@ type Handler struct {
 	Src string `json:"src,omitempty"`
 
 	hosts map[string]bool
-	// under are the wildcards' parents: "example.com" for *.example.com.
+
 	under map[string]bool
 }
 
@@ -102,13 +98,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyht
 		return next.ServeHTTP(w, r)
 	}
 	if !pageLoad(r) {
-		// HTML that isn't a page load (a fragment, an object) mustn't be
-		// cached for the page, or the page for it.
+
 		return next.ServeHTTP(&varyWriter{ResponseWriter: w}, r)
 	}
 	gz := acceptsGzip(r.Header.Values("Accept-Encoding"))
-	// An uncompressed page can be changed as it streams; gzip comes back
-	// on here.
+
 	r.Header.Del("Accept-Encoding")
 	r.Header.Del("If-Modified-Since")
 	if tags := upstreamTags(r.Header.Values("If-None-Match")); tags != "" {
@@ -124,13 +118,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyht
 	return err
 }
 
-// pageLoad reports whether a GET loads a whole page.
 func pageLoad(r *http.Request) bool {
 	if r.Header.Get("Range") != "" || r.Header.Get("Upgrade") != "" {
 		return false
 	}
-	// htmx, Turbo and fetch() ask for HTML fragments with "empty"; only
-	// whole documents get the script.
+
 	switch r.Header.Get("Sec-Fetch-Dest") {
 	case "", "document", "iframe":
 		return true
@@ -138,8 +130,6 @@ func pageLoad(r *http.Request) bool {
 	return false
 }
 
-// ours reports whether r is for one of the hosts, or a name a wildcard
-// among them covers.
 func (h *Handler) ours(r *http.Request) bool {
 	host := r.Host
 	if hp, _, err := net.SplitHostPort(host); err == nil {
@@ -153,26 +143,21 @@ func (h *Handler) ours(r *http.Request) bool {
 	return ok && h.under[parent]
 }
 
-// writer rewrites one response: it decides at WriteHeader whether the
-// page gets the tag, then holds the start of the body until the opening
-// <head> tag has gone by.
 type writer struct {
 	http.ResponseWriter
 	src  string
-	gzip bool // the visitor takes gzip
+	gzip bool
 
 	wroteHeader bool
-	rewrite     bool // this response gets the tag
+	rewrite     bool
 	tag         []byte
-	searching   bool   // the tag isn't in yet
-	held        []byte // the body so far, while searching
-	from        int    // where in held to look for <head next
+	searching   bool
+	held        []byte
+	from        int
 	out         io.Writer
 	zw          *gzip.Writer
 }
 
-// varyWriter adds Vary: Sec-Fetch-Dest to an HTML response it passes on
-// unchanged, at its final status: a 1xx before it clears the headers.
 type varyWriter struct {
 	http.ResponseWriter
 	done bool
@@ -200,7 +185,6 @@ func (w *varyWriter) Write(p []byte) (int, error) {
 // Unwrap lets http.ResponseController reach the connection underneath.
 func (w *varyWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// gzips are pooled: a writer's state is a few hundred KB.
 var gzips sync.Pool
 
 // WriteHeader decides whether the response is a page that gets the tag
@@ -210,7 +194,7 @@ func (w *writer) WriteHeader(code int) {
 		return
 	}
 	if code < 200 {
-		// 103 Early Hints and the like; the real status follows.
+
 		w.ResponseWriter.WriteHeader(code)
 		return
 	}
@@ -218,7 +202,7 @@ func (w *writer) WriteHeader(code int) {
 	hdr := w.Header()
 	w.out = w.ResponseWriter
 	if code == http.StatusNotModified {
-		// The upstream matched a tag of a changed page: the browser keeps it.
+
 		if etag := hdr.Get("ETag"); etag != "" {
 			hdr.Set("ETag", dockTag(etag))
 		}
@@ -266,7 +250,7 @@ func (w *writer) Write(p []byte) (int, error) {
 	if !w.searching {
 		return w.out.Write(p)
 	}
-	// Usually the tag is in the first write, which is then never copied.
+
 	buf := p
 	if len(w.held) > 0 {
 		w.held = append(w.held, p...)
@@ -280,14 +264,12 @@ func (w *writer) Write(p []byte) (int, error) {
 		return len(p), w.release(buf)
 	}
 	if len(w.held) == 0 {
-		w.held = append([]byte(nil), p...) // p isn't ours to keep
+		w.held = append([]byte(nil), p...)
 	}
 	w.from = from
 	return len(p), nil
 }
 
-// release writes the held body (with the tag, or given up on) and stops
-// searching.
 func (w *writer) release(parts ...[]byte) error {
 	w.searching = false
 	for _, b := range parts {
@@ -302,8 +284,7 @@ func (w *writer) release(parts ...[]byte) error {
 // FlushError sends what there is: a page that flushes part of its body
 // before its <head> tag goes out unchanged.
 func (w *writer) FlushError() error {
-	// A flush of the headers alone (Caddy's proxy flushes before a body of
-	// unknown length) keeps looking for the tag.
+
 	if w.searching && len(w.held) > 0 {
 		if err := w.release(w.held); err != nil {
 			return err
@@ -320,7 +301,6 @@ func (w *writer) FlushError() error {
 // Unwrap lets http.ResponseController reach the connection underneath.
 func (w *writer) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// close ends the body: a page without a <head> tag goes out as it was.
 func (w *writer) close() error {
 	var err error
 	if w.searching {
@@ -337,17 +317,13 @@ func (w *writer) close() error {
 	return err
 }
 
-// headEnd finds the end of the opening <head> tag in b, looking for its
-// start from from on, past comments and quoted attribute values. It
-// returns the index just past its ">", or -1 and where to look again once
-// more of the page is in.
 func headEnd(b []byte, from int) (end, next int) {
 	for i := from; i < len(b); i++ {
 		if b[i] != '<' {
 			continue
 		}
 		if len(b)-i < 6 {
-			return -1, i // "<head" and the byte after it, or "<!--", aren't all in
+			return -1, i
 		}
 		if string(b[i+1:i+4]) == "!--" {
 			e := bytes.Index(b[i+4:], []byte("-->"))
@@ -378,7 +354,6 @@ func headEnd(b []byte, from int) (end, next int) {
 	return -1, len(b)
 }
 
-// endsName reports whether c ends a tag name ("<head>" but not "<header>").
 func endsName(c byte) bool {
 	switch c {
 	case '>', ' ', '\t', '\n', '\r', '\f', '/':
@@ -387,8 +362,6 @@ func endsName(c byte) bool {
 	return false
 }
 
-// scriptTag is the tag put into pages. data-dock-auto tells s.js it was
-// added here, so it gives way to a tag the page has itself.
 func scriptTag(src, nonce string) []byte {
 	t := `<script src="` + src + `" defer data-dock-auto`
 	if nonce != "" {
@@ -397,14 +370,11 @@ func scriptTag(src, nonce string) []byte {
 	return []byte(t + `></script>`)
 }
 
-// isHTML reports whether a Content-Type is text/html.
 func isHTML(ct string) bool {
 	mt, _, _ := strings.Cut(ct, ";")
 	return strings.EqualFold(strings.TrimSpace(mt), "text/html")
 }
 
-// hasToken reports whether comma-separated header values hold token,
-// ignoring case and parameters.
 func hasToken(values []string, token string) bool {
 	for _, v := range values {
 		for t := range strings.SplitSeq(v, ",") {
@@ -417,10 +387,8 @@ func hasToken(values []string, token string) bool {
 	return false
 }
 
-// acceptsGzip reports whether Accept-Encoding takes gzip: named without
-// q=0, or not named and * without q=0.
 func acceptsGzip(values []string) bool {
-	named, star := 0, 0 // 0 not listed, 1 refused, 2 taken
+	named, star := 0, 0
 	for _, v := range values {
 		for t := range strings.SplitSeq(v, ",") {
 			name, params, _ := strings.Cut(t, ";")
@@ -444,8 +412,6 @@ func acceptsGzip(values []string) bool {
 	return star == 2
 }
 
-// dockTag is the ETag of a changed page: the upstream's, weak, with -dock
-// at the end of its value; "" for a malformed one.
 func dockTag(etag string) string {
 	v := strings.TrimPrefix(etag, "W/")
 	if len(v) < 2 || v[0] != '"' || v[len(v)-1] != '"' {
@@ -454,9 +420,6 @@ func dockTag(etag string) string {
 	return `W/"` + v[1:len(v)-1] + `-dock"`
 }
 
-// upstreamTags are the If-None-Match tags of changed pages (dockTag), as
-// the upstream made them; other tags are of pages from before the script,
-// and are left out.
 func upstreamTags(values []string) string {
 	var out []string
 	for _, v := range values {
@@ -469,8 +432,6 @@ func upstreamTags(values []string) string {
 	return strings.Join(out, ", ")
 }
 
-// splitTags splits an If-None-Match value at the commas between its
-// tags; a tag's quoted value may hold commas of its own.
 func splitTags(v string) []string {
 	var out []string
 	start, quoted := 0, false
@@ -488,7 +449,6 @@ func splitTags(v string) []string {
 	return append(out, strings.TrimSpace(v[start:]))
 }
 
-// Interface guards.
 var (
 	_ caddy.Provisioner           = (*Handler)(nil)
 	_ caddy.Validator             = (*Handler)(nil)

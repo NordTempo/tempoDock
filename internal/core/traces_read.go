@@ -50,8 +50,7 @@ func (c *Core) ListTraces(ctx context.Context, a Actor, ref ServiceRef, f TraceF
 	if !ok {
 		return apitypes.TraceList{}, invalid("range %q: use 1h, 24h or 7d", rng)
 	}
-	// Tracing off is a state the list shows, as app metrics do, not a
-	// failure.
+
 	cl, _ := c.tracesClient()
 	if cl == nil {
 		return apitypes.TraceList{Range: rng, Traces: []apitypes.TraceSummary{}, TracingOff: true}, nil

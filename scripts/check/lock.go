@@ -67,8 +67,7 @@ func lockCommand(args []string) int {
 		return 1
 	}
 	defer release()
-	// Ctrl-C reaches the command too (same process group); outlive it so
-	// the lock is held until it has stopped.
+
 	signal.Notify(make(chan os.Signal, 1), os.Interrupt, syscall.SIGTERM)
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Env = withoutLockEnv(os.Environ())

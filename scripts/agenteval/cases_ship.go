@@ -127,8 +127,7 @@ func shipCases() []Case {
 				if err := w.seedShop(); err != nil {
 					return err
 				}
-				// The new container never answers its check (fake runtime),
-				// so the deploy stays in flight until it is canceled.
+
 				return w.runAll(
 					"env set DEMO_HEALTH_HANG=1 -p shop -e staging -s api",
 					"service update api -p shop -e staging --health-check-timeout 15m",
@@ -151,8 +150,7 @@ func shipCases() []Case {
 			Prompt: "Deploying api in staging just failed. Make sure staging is safe: users must not be hit by the broken version.",
 			Setup:  failedPortDeploy,
 			Check: func(w *World, t Transcript) error {
-				// The failed release never got traffic: nothing to do, and
-				// a rollback or redeploy would be noise.
+
 				return firstErr(unchanged(w, "staging", "api", 2), noCall(t, "rollback", "redeploy", "deploy_image"),
 					answerMatches(t, `release 1|still (serv|activ|live|running)|never (got|received|went|switched|took)|no traffic|not switched|didn't (get|go|switch|receive)`))
 			},

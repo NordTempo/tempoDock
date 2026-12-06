@@ -70,6 +70,4 @@ LIMIT `+strconv.Itoa(analytics.MaxRoutes+maxServers), p...)
 	return out, rows.Err()
 }
 
-// maxServers bounds the servers a ServersResult lists: an install has a
-// handful.
 const maxServers = 256

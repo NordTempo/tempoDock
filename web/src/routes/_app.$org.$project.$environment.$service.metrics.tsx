@@ -36,7 +36,6 @@ export const Route = createFileRoute(
     range: search.range ?? metricsRange.get(),
   }),
   loader: ({ context: { queryClient }, params, deps }) => {
-    // App metrics load beside the rest, but don't hold the tab up.
     void queryClient.prefetchQuery(
       appMetricsQuery(servicePath(params), deps.range),
     );
@@ -57,16 +56,12 @@ function MetricsTab() {
   const view = useService(ref);
   const { service } = view;
   const live = useLiveService(ref);
-  // Uptime checks reach a service through its domains (or a URL someone
-  // added); a worker has none.
   const checked = view.domains.length > 0 || !!view.uptime;
 
   return (
     <>
       <section aria-label="Now" className="flex flex-col gap-2">
         <Now service={service} />
-        {/* Live next to live numbers (or when updates stop); without a
-            sample, why there is none. */}
         {service.usage ||
         (service.status.state === "running" && live !== "live") ? (
           <LiveNote state={live} />
@@ -105,11 +100,6 @@ function MetricsTab() {
   );
 }
 
-/**
- * Uptime as a result: up or down, the last day's share and how many
- * checks, with the way to where they are set up (Settings › Health and
- * uptime). Without checks, the way to add one.
- */
 function UptimeLine({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const org = useOrg();
   const { uptime } = useService(ref);
@@ -147,10 +137,6 @@ function UptimeLine({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   );
 }
 
-/**
- * The latest sample against the limits; without one, the limits with a
- * dash for each number, so the row keeps its place.
- */
 function Now({ service: s }: { service: Service }) {
   const u = s.usage;
   const none = <span className="text-faint">-</span>;
@@ -203,11 +189,9 @@ function History({
   range: StatsRange;
   service: Service;
 }) {
-  // Usage events append each new minute point (data/live.ts).
   const { data: stats, dataUpdatedAt } = useSuspenseQuery(
     queries.serviceStats(ref, range),
   );
-  // CPU as a share of the limit, so 100% means the limit.
   const share = s.effective_cpus || 1;
   const series = useMemo(() => {
     const of = (pick: (p: (typeof stats.points)[number]) => number): Point[] =>
@@ -217,7 +201,6 @@ function History({
       memory: of((p) => p.memory_bytes),
     };
   }, [stats, share]);
-  // No points yet: one line, not two empty charts above the uptime checks.
   if (stats.points.length === 0)
     return (
       <p className="text-mut">

@@ -7,7 +7,6 @@ import {
 import { useSiteView } from "../features/analytics/SitePage";
 
 // A site's custom events (ADR 0121): …/events?event=signup, the event
-// whose properties show (the most frequent if none).
 type Search = AnalyticsSearch & { event?: string };
 
 export const Route = createFileRoute(

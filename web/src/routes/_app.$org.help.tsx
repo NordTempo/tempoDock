@@ -20,7 +20,6 @@ export const Route = createFileRoute("/_app/$org/help")({
 function HelpPages() {
   const org = useOrg();
   const operator = useIsOperator();
-  // Every guide page is under The full guide, so it stays marked there.
   const inGuide = !!useMatch({
     from: "/_app/$org/help/guide/$page",
     shouldThrow: false,
@@ -28,7 +27,6 @@ function HelpPages() {
   return (
     <>
       <PageBar title="Help" />
-      {/* Narrow windows: the open topic first, the list after it. */}
       <div className="flex w-full max-w-[1400px] flex-col-reverse md:flex-row">
         <div className="border-b border-line px-3 py-3 md:sticky md:top-[calc(var(--shell-top)+64px)] md:max-h-[calc(100vh-var(--shell-top)-64px)] md:w-[220px] md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0 md:py-4">
           <TopicList

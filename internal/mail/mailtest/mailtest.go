@@ -29,7 +29,7 @@ type Server struct {
 	ln       net.Listener
 	mu       sync.Mutex
 	msgs     []Message
-	reject   map[string]string // recipient: the answer to its RCPT
+	reject   map[string]string
 	down     bool
 	received chan struct{}
 }
@@ -84,7 +84,6 @@ func (s *Server) serve() {
 	}
 }
 
-// handle speaks just enough SMTP for net/smtp's client.
 func (s *Server) handle(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 	tp := textproto.NewConn(conn)
@@ -146,8 +145,6 @@ func (s *Server) handle(conn net.Conn) {
 	}
 }
 
-// readDot reads DATA up to the lone dot, keeping CRLF line ends and
-// undoing dot-stuffing.
 func readDot(r *bufio.Reader) (string, error) {
 	var b strings.Builder
 	for {
@@ -162,7 +159,6 @@ func readDot(r *bufio.Reader) (string, error) {
 	}
 }
 
-// addrOf takes the address out of "FROM:<a@b> SIZE=1" or "TO:<a@b>".
 func addrOf(arg string) string {
 	if i := strings.IndexByte(arg, '<'); i >= 0 {
 		if j := strings.IndexByte(arg[i:], '>'); j > 0 {

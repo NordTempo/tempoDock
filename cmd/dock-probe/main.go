@@ -50,8 +50,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node/pgready"
 )
 
-// version is what `dock-probe version` prints; dock checks the probe can
-// run on the host with it before using it.
 const version = "dock-probe 1"
 
 func main() {
@@ -62,7 +60,6 @@ func main() {
 	}
 }
 
-// run parses the arguments and runs one probe.
 func run(args []string) error {
 	if len(args) == 1 && args[0] == "version" {
 		_, _ = os.Stdout.WriteString(version + "\n")
@@ -101,11 +98,8 @@ func run(args []string) error {
 	return errors.New(usage)
 }
 
-// usage is the error for arguments that name no probe.
 const usage = "usage: dock-probe tcp PORT TIMEOUT_MS | http PORT PATH TIMEOUT_MS | pg PORT TIMEOUT_MS"
 
-// probePG asks the PostgreSQL server on port whether it accepts
-// connections (pgready.Check).
 func probePG(port int, deadline time.Time) error {
 	conn, err := dial(port, deadline)
 	if err != nil {
@@ -120,8 +114,6 @@ func probePG(port int, deadline time.Time) error {
 	return describe("PostgreSQL on port "+strconv.Itoa(port), err)
 }
 
-// dial connects to port on loopback, or on the container's other
-// addresses when nothing listens on loopback.
 func dial(port int, deadline time.Time) (net.Conn, error) {
 	p := strconv.Itoa(port)
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", p), time.Until(deadline))
@@ -142,7 +134,6 @@ func dial(port int, deadline time.Time) (net.Conn, error) {
 	return nil, describe("connect to port "+p, first)
 }
 
-// probeHTTP sends GET path and reads the status line.
 func probeHTTP(port int, path string, deadline time.Time) error {
 	conn, err := dial(port, deadline)
 	if err != nil {
@@ -157,8 +148,7 @@ func probeHTTP(port int, path string, deadline time.Time) error {
 	if _, err := conn.Write([]byte(req)); err != nil {
 		return describe(what, err)
 	}
-	// "HTTP/1.1 200 OK": the status is bytes 9-11. One read usually holds
-	// the whole line; keep reading until it does.
+
 	buf := make([]byte, 0, 64)
 	for len(buf) < 12 {
 		n, err := conn.Read(buf[len(buf):cap(buf)])
@@ -183,16 +173,10 @@ func probeHTTP(port int, path string, deadline time.Time) error {
 	return nil
 }
 
-// traceparent is the W3C trace context the probe sends: a trace ID that
-// starts with "dockprbe" (internal/traces.ProbeTraceHi). An app's
-// OpenTelemetry SDK continues the trace, and Dock's ingest knows every
-// span of it for a probe's: it never samples one, but keeps one that
-// fails, so a failing health check can be read like any other request.
 func traceparent(random uint64) string {
 	return "00-646f636b70726265" + hex16(random) + "-" + hex16(random|1) + "-01"
 }
 
-// hex16 is v as 16 hex digits.
 func hex16(v uint64) string {
 	s := strconv.FormatUint(v, 16)
 	for len(s) < 16 {
@@ -201,7 +185,6 @@ func hex16(v uint64) string {
 	return s
 }
 
-// describe turns a network error into a short reason.
 func describe(what string, err error) error {
 	switch {
 	case err == nil:
@@ -218,8 +201,6 @@ func describe(what string, err error) error {
 	return errors.New(what + ": " + err.Error())
 }
 
-// relay serves addr until stdin ends, joining each connection to the
-// Unix socket sock.
 func relay(addr, sock string, stdin io.Reader) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -234,14 +215,12 @@ func relay(addr, sock string, stdin io.Reader) error {
 	for {
 		c, err := ln.Accept()
 		if err != nil {
-			return nil // stdin ended
+			return nil
 		}
 		go join(c, sock)
 	}
 }
 
-// join copies between c and a new connection to sock until both sides
-// are done, passing on each side's end of stream.
 func join(c net.Conn, sock string) {
 	defer func() { _ = c.Close() }()
 	u, err := net.Dial("unix", sock)
@@ -260,14 +239,8 @@ func join(c net.Conn, sock string) {
 	<-done
 }
 
-// walPushTimeout bounds one archive_command: connecting, sending a 16 MB
-// segment and the archiver's upload of it. Postgres retries one that
-// fails.
 const walPushTimeout = 10 * time.Minute
 
-// walPush sends the file at path to the archiver at addr as
-// `PUT /wal/<file>` (HTTP/1.0, just enough of it) with its length and
-// mtime, and reads the answer: 200, or the archiver's error.
 func walPush(addr, path, file string) error {
 	f, err := os.Open(path)
 	if err != nil {
@@ -293,7 +266,7 @@ func walPush(addr, path, file string) error {
 	if _, err := io.CopyN(conn, f, info.Size()); err != nil {
 		return describe(what, err)
 	}
-	// HTTP/1.0: the archiver closes the connection after its answer.
+
 	answer, err := io.ReadAll(io.LimitReader(conn, 4096))
 	if err != nil && len(answer) == 0 {
 		return describe(what, err)

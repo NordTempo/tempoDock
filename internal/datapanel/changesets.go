@@ -19,15 +19,11 @@ import (
 // expire after apitypes.DataChangesetExpiry; nothing runs on a timer, they
 // are expired lazily (Host.ExpireChangesets) before they are read.
 
-// decisions keeps two decisions on one changeset (two approvals, an
-// approval and a rejection) from running at once in this process: a
-// commit must not run twice against the database.
 type decisions struct {
 	mu  sync.Mutex
 	ids map[int64]bool
 }
 
-// claim marks a changeset as being decided; false if it already is.
 func (d *decisions) claim(id int64) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -47,11 +43,6 @@ func (d *decisions) done(id int64) {
 	d.mu.Unlock()
 }
 
-// changesetFor converts a stored changeset for tg's caller. Callers who
-// see sensitive columns masked (tg.sensitive loaded) get a changeset that
-// touches one masked too: those columns' values are left out of its
-// changes and conflicts, and the literals in its SQL become ?. The
-// host's changeset is never modified.
 func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChangeset {
 	expires := cs.ExpiresAt
 	out := apitypes.DataChangeset{
@@ -67,8 +58,7 @@ func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChange
 	if changes, conflicts, touched := maskChanges(out.Changes, out.Conflicts, tg.sensitive, paths); touched {
 		out.Changes, out.Conflicts, out.SQL = changes, conflicts, p.redact(tg.db.Engine, out.SQL)
 		if paths {
-			// A document's keys can hold data too, and the redacted
-			// command keeps keys: it goes like Redis's.
+
 			out.SQL = redactedText
 		}
 	}
@@ -78,9 +68,6 @@ func (p *Panel[D]) changesetFor(tg *target[D], cs Changeset) apitypes.DataChange
 	return out
 }
 
-// maskKeyChanges returns key changes with keys matching a sensitive
-// pattern shown as the pattern and without values, conflicts on them
-// without current values, and whether there were any.
 func maskKeyChanges(changes []apitypes.DataKeyChange, conflicts []apitypes.DataConflict, patterns []string) ([]apitypes.DataKeyChange, []apitypes.DataConflict, bool) {
 	touched := false
 	for i, ch := range changes {
@@ -102,8 +89,6 @@ func maskKeyChanges(changes []apitypes.DataKeyChange, conflicts []apitypes.DataC
 	return changes, conflicts, touched
 }
 
-// checkSensitiveKeyChanges refuses key changes to keys the caller sees
-// masked.
 func checkSensitiveKeyChanges[D any](tg *target[D], changes []apitypes.DataKeyChange) error {
 	if tg.db.Perm.Sensitive == apitypes.SensitiveVisible {
 		return nil
@@ -116,8 +101,6 @@ func checkSensitiveKeyChanges[D any](tg *target[D], changes []apitypes.DataKeyCh
 	return nil
 }
 
-// summarizeKeyChanges says what a key changeset touches, e.g. "3 changes
-// to keys in db 0". Key names are data: they stay out of summaries.
 func summarizeKeyChanges(changes []apitypes.DataKeyChange) string {
 	noun := "changes"
 	if len(changes) == 1 {
@@ -130,10 +113,6 @@ func summarizeKeyChanges(changes []apitypes.DataKeyChange) string {
 	return fmt.Sprintf("%d %s to keys in db %d", len(changes), noun, db)
 }
 
-// touches reports whether a change reads or writes col.
-// With paths (MongoDB, whose marks are field paths), a field holding the
-// marked path or held by it touches it too: customer holds
-// customer.email.
 func touches(ch apitypes.DataChange, col apitypes.DataColumnRef, paths bool) bool {
 	if ch.Table != col.Schema+"."+col.Table {
 		return false
@@ -141,8 +120,6 @@ func touches(ch apitypes.DataChange, col apitypes.DataColumnRef, paths bool) boo
 	return hasOverlap(ch.Key, col.Column, paths) || hasOverlap(ch.Old, col.Column, paths) || hasOverlap(ch.New, col.Column, paths)
 }
 
-// overlaps reports whether a change's field and a marked column are one,
-// or (with paths) one holds the other.
 func overlaps(field, col string, paths bool) bool {
 	return field == col || paths && (strings.HasPrefix(col, field+".") || strings.HasPrefix(field, col+"."))
 }
@@ -156,9 +133,6 @@ func hasOverlap[V any](m map[string]V, col string, paths bool) bool {
 	return false
 }
 
-// maskChanges returns changes and conflicts without the sensitive
-// columns' values, and whether there were any. It copies what it
-// changes; the arguments stay as they are.
 func maskChanges(changes []apitypes.DataChange, conflicts []apitypes.DataConflict, sensitive []apitypes.DataColumnRef, paths bool) ([]apitypes.DataChange, []apitypes.DataConflict, bool) {
 	touched := false
 	for i, ch := range changes {
@@ -182,8 +156,6 @@ func maskChanges(changes []apitypes.DataChange, conflicts []apitypes.DataConflic
 	return changes, conflicts, touched
 }
 
-// without returns m without the fields that overlap col, copied when it
-// had any.
 func without[V any](m map[string]V, col string, paths bool) map[string]V {
 	if !hasOverlap(m, col, paths) {
 		return m
@@ -193,7 +165,6 @@ func without[V any](m map[string]V, col string, paths bool) map[string]V {
 	return m
 }
 
-// isAuthor reports whether the actor wrote the changeset.
 func isAuthor(a Actor, cs Changeset) bool {
 	switch {
 	case a.UserID != 0:
@@ -204,8 +175,6 @@ func isAuthor(a Actor, cs Changeset) bool {
 	return false
 }
 
-// checkSensitiveChanges refuses changes that read or write a column the
-// caller sees masked.
 func checkSensitiveChanges[D any](tg *target[D], changes []apitypes.DataChange) error {
 	if tg.db.Perm.Sensitive == apitypes.SensitiveVisible {
 		return nil
@@ -221,8 +190,6 @@ func checkSensitiveChanges[D any](tg *target[D], changes []apitypes.DataChange) 
 	return nil
 }
 
-// summarizeChanges says what a changeset touches, e.g. "3 changes to
-// public.orders".
 func summarizeChanges(changes []apitypes.DataChange) string {
 	var tables []string
 	for _, ch := range changes {
@@ -309,8 +276,6 @@ func (p *Panel[D]) CreateChangeset(ctx context.Context, a Actor, db *Database[D]
 	return p.changesetFor(tg, cs), nil
 }
 
-// loadChangeset expires overdue changesets, then loads one of the
-// database's.
 func (p *Panel[D]) loadChangeset(ctx context.Context, db *Database[D], id int64) (Changeset, error) {
 	if err := p.host.ExpireChangesets(ctx, now()); err != nil {
 		return Changeset{}, err
@@ -322,8 +287,6 @@ func (p *Panel[D]) loadChangeset(ctx context.Context, db *Database[D], id int64)
 	return cs, err
 }
 
-// sensitiveTarget is db with its sensitive columns (or key patterns: the
-// engine says which), for showing changesets to its caller.
 func (p *Panel[D]) sensitiveTarget(ctx context.Context, db *Database[D]) (*target[D], error) {
 	tg := &target[D]{db: db, eng: p.engines[db.Engine]}
 	return tg, p.loadSensitive(ctx, tg)
@@ -379,8 +342,6 @@ func (p *Panel[D]) Changeset(ctx context.Context, a Actor, db *Database[D], id i
 	return p.changesetFor(tg, cs), nil
 }
 
-// decidable loads a pending changeset for a decision and claims it; call
-// p.deciding.done(id) when finished.
 func (p *Panel[D]) decidable(ctx context.Context, db *Database[D], id int64, verb string) (Changeset, error) {
 	cs, err := p.loadChangeset(ctx, db, id)
 	if err != nil {
@@ -466,7 +427,7 @@ func (p *Panel[D]) Commit(ctx context.Context, a Actor, db *Database[D], id int6
 			rows += n
 		}
 	}
-	// The database has decided; record it even if the caller went away.
+
 	ctx = context.WithoutCancel(ctx)
 	decided, err := p.host.DecideChangeset(ctx, d)
 	if err != nil {
@@ -530,7 +491,6 @@ func (p *Panel[D]) Reject(ctx context.Context, a Actor, db *Database[D], id int6
 	return p.changesetFor(tg, decided), nil
 }
 
-// nonNilChanges is changes, or none (a key changeset's rows).
 func nonNilChanges(changes []apitypes.DataChange) []apitypes.DataChange {
 	if changes == nil {
 		return []apitypes.DataChange{}

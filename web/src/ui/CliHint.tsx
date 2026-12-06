@@ -1,7 +1,6 @@
 import { type ReactNode, useCallback, useState } from "react";
 import { useEventListener, useTimeout } from "./hooks";
 
-/** How long the pointer rests on an action before its CLI line shows. */
 const hoverMs = 450;
 
 /**
@@ -25,13 +24,10 @@ export function CliHint({
     setAnchor(null);
   };
 
-  // Placed when it appears: a ref callback, which React calls again for a
-  // new anchor, and a new text is a new element (its key).
   const place = useCallback(
     (hint: HTMLSpanElement | null) => {
       if (!anchor || !hint) return;
       const { clientWidth, clientHeight } = document.documentElement;
-      // clientWidth excludes classic scrollbars, unlike CSS viewport units.
       hint.style.maxWidth = `${Math.max(0, Math.min(600, clientWidth - 16))}px`;
       const { width, height } = hint.getBoundingClientRect();
       hint.style.left = `${Math.max(8, Math.min(anchor.left, clientWidth - width - 8))}px`;
@@ -44,7 +40,6 @@ export function CliHint({
     [anchor],
   );
 
-  // Only an open hint listens; scrolling or resizing invalidates its anchor.
   const open = { enabled: !!anchor };
   const close = () => setAnchor(null);
   useEventListener(window, "scroll", close, { ...open, capture: true });

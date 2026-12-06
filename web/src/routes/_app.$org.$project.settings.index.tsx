@@ -86,11 +86,7 @@ function Settings() {
     );
   }
   const env = { project, environment: view.environment.name };
-  // Rows with state of their own (an open dialog, a draft) remount when
-  // the environment or the project changes: the page itself stays mounted.
   const envKey = `${project}/${env.environment}`;
-  // Staging needs deploy here: a read session, another project's token
-  // or another environment's sees the row without its actions.
   const canChange =
     !!session &&
     session.scope !== "read" &&
@@ -139,10 +135,6 @@ function Settings() {
   );
 }
 
-/**
- * The server the environment runs on, with Move for operators (the
- * move's form and progress open under it).
- */
 function EnvironmentServer({ environment: e }: { environment: Environment }) {
   const operator = useSeesPlatform();
   const [moving, setMoving] = useState(false);

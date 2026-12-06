@@ -27,7 +27,7 @@ func findChange(root, base string) (change, error) {
 	if err != nil {
 		return change{}, err
 	}
-	// -z: names as they are, not quoted ("caf\303\251.go").
+
 	diff, err := gitNames(root, "diff", "-z", "--name-only", "--no-renames", base)
 	if err != nil {
 		return change{}, err
@@ -39,8 +39,7 @@ func findChange(root, base string) (change, error) {
 	files := slices.Concat(diff, untracked)
 	slices.Sort(files)
 	for _, f := range files {
-		// changes.sh, as CI runs it, and git hash-object read names a line
-		// each; no-binaries.sh refuses such a name too.
+
 		if strings.ContainsAny(f, "\n\r") {
 			return change{}, fmt.Errorf("%q: a file name with a line break; rename it", f)
 		}

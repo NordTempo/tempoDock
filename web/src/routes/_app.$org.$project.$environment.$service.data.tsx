@@ -27,20 +27,17 @@ function DataTab() {
   const { project, environment, service } = Route.useParams();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  // A stable source: the panel's hooks key callbacks on it.
   const source = useMemo(
     () => serviceSource({ project, environment, service }),
     [project, environment, service],
   );
   return (
-    // dock-g: the panel's style G, in Dock's font and buttons (index.css).
     <div className="dock-g flex flex-col gap-3">
       <ConnectHint serviceRef={{ project, environment, service }} />
       <DataSourceContext value={source}>
         <DataPanel
           view={searchView(search)}
           onView={(next) => navigate({ search: viewSearch(next) })}
-          // The default height, less the connect line.
           className="h-[calc(100vh-276px)] min-h-[480px]"
         />
       </DataSourceContext>

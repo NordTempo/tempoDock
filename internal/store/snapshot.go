@@ -70,8 +70,6 @@ func inspect(ctx context.Context, path string) (SnapshotInfo, error) {
 	return info, nil
 }
 
-// openPlain opens one connection to the database at path, with a busy
-// timeout and nothing else: no migrations, no journal mode change.
 func openPlain(path string) (*sql.DB, error) {
 	q := url.Values{}
 	q.Add("_pragma", "busy_timeout(10000)")

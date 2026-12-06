@@ -14,9 +14,6 @@ import (
 	"time"
 )
 
-// Exit statuses of wal fetch: restore_command's "not archived" ends
-// recovery's search for a file; above 125, Postgres aborts the recovery
-// instead of taking a download error for the end of the archive.
 const (
 	exitNotArchived = 1
 	exitAbort       = 126
@@ -84,7 +81,6 @@ func usage() int {
 	return 2
 }
 
-// report prints err and returns the exit status.
 func report(err error) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dock: "+err.Error())
@@ -93,7 +89,6 @@ func report(err error) int {
 	return 0
 }
 
-// serve runs the archiver until it is stopped.
 func serveMain(ctx context.Context, cfg Config, pgdata string) error {
 	a := NewArchiver(cfg, pgdata)
 	go func() {
@@ -119,8 +114,6 @@ func serveMain(ctx context.Context, cfg Config, pgdata string) error {
 	return nil
 }
 
-// index lists the archive into file and checks it holds every commit
-// from the base backup's start segment up to the target time.
 func indexMain(ctx context.Context, cfg Config, start, segBytes, targetMS, file string) error {
 	seg, err := strconv.ParseInt(segBytes, 10, 64)
 	if err != nil {
@@ -140,8 +133,6 @@ func indexMain(ctx context.Context, cfg Config, start, segBytes, targetMS, file 
 	return WriteIndex(file, ix)
 }
 
-// fetch is restore_command: the file from the archive, with a few tries
-// for a store that hiccups.
 func fetchMain(ctx context.Context, cfg Config, file, dest string) error {
 	index := os.Getenv("DOCK_WAL_INDEX")
 	var err error

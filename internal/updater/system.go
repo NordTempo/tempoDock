@@ -32,12 +32,8 @@ type Host struct {
 	HealthTimeout time.Duration
 }
 
-// versionPath is the API's anonymous version endpoint (api.Prefix +
-// "/version"); the updater doesn't link the API package.
 const versionPath = "/api/v1/version"
 
-// systemPath is install.sh's PATH: nothing from the unit's environment
-// reaches it.
 const systemPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 func systemctl(ctx context.Context, args ...string) error {
@@ -113,7 +109,6 @@ func (h Host) Healthy(ctx context.Context, version string, since time.Time) erro
 	}
 }
 
-// apiVersion asks the API for its version, on this machine.
 func (h Host) apiVersion(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -138,8 +133,6 @@ func (h Host) apiVersion(ctx context.Context) (string, error) {
 	return v.Version, nil
 }
 
-// connected reads the version the node wrote once it reached its control
-// plane after since.
 func (h Host) connected(since time.Time) (string, error) {
 	var c update.Connected
 	if err := update.ReadJSON(update.Dir(h.Config.DataDir), update.ConnectedFile, &c); err != nil {
@@ -151,7 +144,6 @@ func (h Host) connected(since time.Time) (string, error) {
 	return c.Version, nil
 }
 
-// localAddr turns a listen address into one to dial on this machine.
 func localAddr(listen string) string {
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil {
@@ -211,7 +203,6 @@ func (h Host) RestoreDB(ctx context.Context, path string) error {
 	return nil
 }
 
-// fixOwner gives files root created in the data dir to the dir's owner.
 func fixOwner(dataDir string, files ...string) {
 	o, err := ownerOf(dataDir)
 	if err != nil || os.Geteuid() != 0 {

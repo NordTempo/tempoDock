@@ -42,7 +42,6 @@ type Image struct {
 	Created time.Time
 }
 
-// artifact is what is converted of one of Syft's packages.
 type artifact struct {
 	ID       string          `json:"id"`
 	Name     string          `json:"name"`
@@ -53,8 +52,6 @@ type artifact struct {
 	Licenses json.RawMessage `json:"licenses"`
 }
 
-// cpe is the first CPE: Syft's schema has them as objects ({"cpe": ...})
-// since v13 and as strings before.
 func (a artifact) cpe() string {
 	var objs []struct {
 		CPE string `json:"cpe"`
@@ -69,8 +66,6 @@ func (a artifact) cpe() string {
 	return ""
 }
 
-// licenses are the package's licenses: an SPDX expression when Syft found
-// one, else the value as written. Older schemas list plain strings.
 func (a artifact) licenses() []license {
 	var objs []struct {
 		Value string `json:"value"`
@@ -94,7 +89,6 @@ func (a artifact) licenses() []license {
 	return out
 }
 
-// license is one license: its SPDX expression, or a name.
 type license struct{ spdx, name string }
 
 // Convert reads a Syft JSON SBOM from r and writes it to w as format.
@@ -130,16 +124,12 @@ func formatList() string {
 	return "use " + strings.Join(names, ", ")
 }
 
-// writer writes one output format: a head, each package, a tail.
 type writer interface {
 	head(w *bufio.Writer) error
 	pkg(w *bufio.Writer, a artifact) error
 	tail(w *bufio.Writer) error
 }
 
-// convert streams r's artifacts through f. The document's head is
-// written first, so the subject comes from img, not from the SBOM's own
-// source and distro (which Syft writes after the artifacts).
 func convert(out io.Writer, r io.Reader, f writer) error {
 	w := bufio.NewWriter(out)
 	if err := f.head(w); err != nil {
@@ -173,7 +163,7 @@ func convert(out io.Writer, r io.Reader, f writer) error {
 				return err
 			}
 		}
-		// Nothing after the artifacts is converted.
+
 		break
 	}
 	if err := f.tail(w); err != nil {
@@ -200,23 +190,20 @@ func readErr(err error) error {
 	return fmt.Errorf("read the SBOM: %w", err)
 }
 
-// writeJSON writes v as JSON, without HTML escaping.
 func writeJSON(w *bufio.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	return enc.Encode(v) // a trailing newline is valid JSON whitespace
+	return enc.Encode(v)
 }
 
-// uuid is a random version 4 UUID.
 func uuid() string {
 	var b [16]byte
-	_, _ = rand.Read(b[:]) // never fails
+	_, _ = rand.Read(b[:])
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// distro splits "alpine 3.20.3" into its name and version.
 func distro(s string) (name, version string) {
 	name, version, _ = strings.Cut(strings.TrimSpace(s), " ")
 	return name, version

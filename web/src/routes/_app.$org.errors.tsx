@@ -4,8 +4,6 @@ import { ErrorsPicker, ErrorsView } from "../features/errors/ErrorsView";
 import { Page, PageBar } from "../ui/kit";
 
 // The org's errors (ADR 0062): error issues from every service grouped by
-// service, the full width, picked by project and service in the header.
-// /acme/errors?project=shop&environment=production&service=web&all=1
 const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 export const Route = createFileRoute("/_app/$org/errors")({

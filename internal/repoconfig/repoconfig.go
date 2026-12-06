@@ -31,8 +31,6 @@ import (
 // FileName is the config file's name at the root of a repo.
 const FileName = "dock.toml"
 
-// maxSize caps how much of a dock.toml is read, so a hostile upload
-// can't make the server buffer an arbitrarily large file.
 const maxSize = 64 << 10
 
 // Config is the parsed file. A zero field means "not set by the file", so the
@@ -112,8 +110,6 @@ type Deploy struct {
 // `health_check_interval = "off"`: no ongoing health check.
 const IntervalOff time.Duration = -1
 
-// file mirrors the TOML layout. Durations stay strings until validation so
-// errors can name the key.
 type file struct {
 	Build struct {
 		Dockerfile *string `toml:"dockerfile"`
@@ -147,19 +143,14 @@ type file struct {
 	} `toml:"jobs"`
 }
 
-// jobName is a job's name, as the platform takes it.
 var jobName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 
-// maxJobs, maxJobTimeout and maxJobConcurrency bound [[jobs]] like the
-// platform does (apitypes.MaxJobConcurrency).
 const (
 	maxJobs           = 50
 	maxJobTimeout     = 24 * time.Hour
 	maxJobConcurrency = 16
 )
 
-// Bounds of the deploy section's health check keys; the platform's
-// service settings have the same ones.
 const (
 	maxHealthCheckTimeout = time.Hour
 	maxInterval           = time.Hour
@@ -214,7 +205,7 @@ func Parse(b []byte) (Config, error) {
 	if p := cfg.Deploy.HealthCheckPath; p != "" && !strings.HasPrefix(p, "/") {
 		bad("deploy.health_check_path", "%q must start with /", p)
 	}
-	// duration parses an optional duration key, 1s to most.
+
 	duration := func(key string, s *string, most time.Duration) time.Duration {
 		if s == nil {
 			return 0
@@ -301,7 +292,6 @@ func Parse(b []byte) (Config, error) {
 	return cfg, nil
 }
 
-// decodeError rewrites go-toml errors as "dock.toml:line:col: message".
 func decodeError(err error) error {
 	var strict *toml.StrictMissingError
 	if errors.As(err, &strict) {
@@ -320,8 +310,6 @@ func decodeError(err error) error {
 	return fmt.Errorf("%s: %w", FileName, err)
 }
 
-// describe turns go-toml's type errors, which name Go struct types, into
-// "deploy.port must be an integer, not a string".
 func describe(de *toml.DecodeError) string {
 	msg := strings.TrimPrefix(de.Error(), "toml: ")
 	got, ok := strings.CutPrefix(msg, "cannot decode TOML ")

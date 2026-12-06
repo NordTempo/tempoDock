@@ -10,9 +10,9 @@ const (
 	// MaxLines and MaxSample cap an event's sample.
 	MaxLines  = 50
 	MaxSample = 8 << 10
-	// maxTitle caps a title, in runes.
+
 	maxTitle = 200
-	// maxFrames is how many top frames a fingerprint takes.
+
 	maxFrames = 3
 )
 
@@ -31,16 +31,15 @@ type Event struct {
 	Sample string
 }
 
-// mode is what an open event is.
 type mode uint8
 
 const (
-	modeNone   mode = iota
-	modeLine        // an error line, which a stack may follow
-	modeStack       // a JavaScript or Java exception's "at" frames
-	modeGo          // a Go panic and its goroutine traces
-	modePython      // a Python traceback, up to its exception line
-	modeNpm         // npm's "npm error" block, after its script ended
+	modeNone mode = iota
+	modeLine
+	modeStack
+	modeGo
+	modePython
+	modeNpm
 )
 
 // Assembler turns one container's lines into events. Feed it every line
@@ -50,39 +49,30 @@ const (
 // bounded. Not safe for concurrent use.
 type Assembler struct {
 	mode mode
-	// head is the line naming the event's type and message.
+
 	head string
-	// lines counts the event's lines; sample holds those kept.
+
 	lines  int
 	sample []byte
-	// frames are the event's top frames, normalized for the
-	// fingerprint; culprit is the first as written.
+
 	frames  []string
 	culprit string
-	// goFunc is a Go trace's function line waiting for its file line;
-	// goroutines counts the trace's goroutines (only the first one's
-	// frames count).
+
 	goFunc     string
 	goroutines int
-	// cause: a Java exception's "Caused by" was read; its frames don't
-	// count.
+
 	cause bool
-	// pyDone: a traceback's exception line was read; more follows only
-	// for a chained exception. pyFrames are its frames, innermost last.
+
 	pyDone   bool
 	pyFrames []pyFrame
-	// stopped: an npm block says its script was stopped (npmStopped).
+
 	stopped bool
-	// quoted: the open error line came right after a Node location
-	// ("/app/server.js:12"), so it may be the line Node quotes above an
-	// uncaught exception, which a caret line under it then shows.
+
 	quoted bool
-	// prev is the last line outside an event: a JavaScript or Java
-	// exception's first line, if frames follow it.
+
 	prev string
 }
 
-// pyFrame is a traceback's frame: normalized, and as written.
 type pyFrame struct{ norm, raw string }
 
 // Open reports whether an event is being assembled.
@@ -96,8 +86,7 @@ func (a *Assembler) Line(s string) (Event, bool) {
 		return Event{}, false
 	}
 	if a.quoted && a.lines == 1 && isCaret(s) {
-		// Node's quote of the line that threw, above the exception it
-		// prints next: no error of its own.
+
 		a.reset()
 		return Event{}, false
 	}
@@ -118,8 +107,6 @@ func (a *Assembler) Flush() (Event, bool) {
 	return a.finish()
 }
 
-// start opens an event if s begins one, and otherwise remembers it as
-// the line before the next.
 func (a *Assembler) start(s string) {
 	switch {
 	case strings.HasPrefix(s, "Traceback (most recent call last):"):
@@ -143,7 +130,6 @@ func (a *Assembler) start(s string) {
 	a.add(s)
 }
 
-// add keeps s in the sample while there is room.
 func (a *Assembler) add(s string) {
 	a.lines++
 	if a.lines > MaxLines || len(a.sample) >= MaxSample {
@@ -159,8 +145,6 @@ func (a *Assembler) add(s string) {
 	a.sample = append(a.sample, s...)
 }
 
-// continues reports whether s belongs to the open event, noting the
-// frames and exception lines it brings.
 func (a *Assembler) continues(s string) bool {
 	switch a.mode {
 	case modePython:
@@ -176,12 +160,12 @@ func (a *Assembler) continues(s string) bool {
 	}
 	switch {
 	case strings.HasPrefix(s, "goroutine ") && strings.Contains(s, " ["):
-		// A recovered panic's trace ("http: panic serving ...").
+
 		a.mode = modeGo
 		return a.goLine(s)
 	case isAtFrame(s):
 		a.mode = modeStack
-		if !a.cause { // only the first exception's frames
+		if !a.cause {
 			a.frame(strings.TrimPrefix(strings.TrimSpace(s), "at "))
 		}
 		return true
@@ -189,21 +173,19 @@ func (a *Assembler) continues(s string) bool {
 		a.cause = true
 		return true
 	case a.mode == modeStack && strings.HasPrefix(s, "Emitted '"):
-		// Node's unhandled 'error' event: where it was emitted, with
-		// frames that don't count.
+
 		a.cause = true
 		return true
 	case s != "" && isSpace(s[0]):
 		return true
 	case a.mode == modeLine && a.lines == 1 && looksLikeException(s):
-		// A logger's error line, then the exception it logged (Java).
+
 		a.head = s
 		return true
 	}
 	return false
 }
 
-// pythonLine continues a traceback.
 func (a *Assembler) pythonLine(s string) bool {
 	switch {
 	case strings.HasPrefix(s, "Traceback (most recent call last):"):
@@ -224,12 +206,11 @@ func (a *Assembler) pythonLine(s string) bool {
 		}
 		return true
 	}
-	// The exception: "ValueError: invalid literal".
+
 	a.head, a.pyDone = s, true
 	return true
 }
 
-// pythonFrame reads `  File "/app/x.py", line 12, in handler`.
 func pythonFrame(s string) (pyFrame, bool) {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(s), `File "`)
 	if !ok {
@@ -251,9 +232,6 @@ func pythonFrame(s string) (pyFrame, bool) {
 	return pyFrame{norm: Normalize(fn + " (" + file + ")"), raw: raw}, true
 }
 
-// npmRest is the text of one of npm's error lines after its prefix
-// ("npm error " from npm 10 on, "npm ERR! " before), which a blank line
-// of the block lacks; ok is false for another line.
 func npmRest(s string) (rest string, ok bool) {
 	if len(s) < 8 || s[0] != 'n' {
 		return "", false
@@ -266,16 +244,11 @@ func npmRest(s string) (rest string, ok bool) {
 	return "", false
 }
 
-// isNpm reports whether s is one of npm's error lines.
 func isNpm(s string) bool {
 	_, ok := npmRest(s)
 	return ok
 }
 
-// npmLine notes a line of npm's block: a block is one error, named by its
-// first line that says more than where and what ran ("npm error code
-// ENOENT", "npm error signal SIGTERM", "npm error Missing script:
-// start"), and dropped when its script was stopped (npmStopped).
 func (a *Assembler) npmLine(s string) {
 	rest, _ := npmRest(s)
 	if npmStopped(rest) {
@@ -287,11 +260,6 @@ func (a *Assembler) npmLine(s string) {
 	}
 }
 
-// npmStopped reports whether an npm line says its script ended on
-// SIGTERM or SIGINT (or exited 143 or 130, as a script that handles them
-// does): something asked it to stop, Dock's own stop or redeploy above
-// all, which is no error of the app's. A crash ends on another signal
-// (SIGKILL when out of memory, SIGSEGV) or exit code, and stays one.
 func npmStopped(rest string) bool {
 	switch rest {
 	case "signal SIGTERM", "signal SIGINT", "code 143", "code 130":
@@ -300,8 +268,6 @@ func npmStopped(rest string) bool {
 	return false
 }
 
-// npmBoilerplate reports whether an npm line only says where and what
-// ran, or where its debug log went.
 func npmBoilerplate(rest string) bool {
 	if rest == "" {
 		return true
@@ -314,7 +280,6 @@ func npmBoilerplate(rest string) bool {
 	return false
 }
 
-// goLine continues a Go trace.
 func (a *Assembler) goLine(s string) bool {
 	switch {
 	case s == "":
@@ -341,8 +306,6 @@ func (a *Assembler) goLine(s string) bool {
 	return false
 }
 
-// goFrame notes a Go frame: its function without arguments, and where.
-// The runtime's own frames (the panic itself) don't count.
 func (a *Assembler) goFrame(fn, loc string) {
 	if i := strings.LastIndexByte(fn, '('); i > 0 {
 		fn = fn[:i]
@@ -362,8 +325,6 @@ func (a *Assembler) goFrame(fn, loc string) {
 	}
 }
 
-// frame notes a JavaScript or Java frame, as written after "at ".
-// Normalizing turns its line and column into zeros.
 func (a *Assembler) frame(f string) {
 	if len(a.frames) == 0 {
 		a.culprit = f
@@ -373,8 +334,6 @@ func (a *Assembler) frame(f string) {
 	}
 }
 
-// finish builds the open event and resets for the next; ok is false for
-// one that is no error (a stopped npm script).
 func (a *Assembler) finish() (ev Event, ok bool) {
 	if a.stopped {
 		a.reset()
@@ -434,19 +393,14 @@ func (a *Assembler) finish() (ev Event, ok bool) {
 	return ev, true
 }
 
-// reset forgets the event just ended.
 func (a *Assembler) reset() {
 	a.mode, a.head, a.lines = modeNone, "", 0
 	a.frames, a.culprit, a.goFunc, a.goroutines, a.cause = a.frames[:0], "", "", 0, false
 	a.pyDone, a.pyFrames, a.stopped, a.quoted = false, a.pyFrames[:0], false, false
-	// An idle follower keeps no sample buffer; errors are rare enough to
-	// allocate one each.
+
 	a.sample = nil
 }
 
-// stackFrames reads frames from a stack a structured log line carried
-// in a field: JavaScript's or Java's "at" lines, Python's File lines or
-// Go's function and file lines.
 func (a *Assembler) stackFrames(stack string) {
 	var py []pyFrame
 	fn := ""
@@ -475,10 +429,6 @@ func (a *Assembler) stackFrames(stack string) {
 	}
 }
 
-// nodeLocation reports whether s is where Node says an uncaught
-// exception was thrown, the line above the source line it quotes: a path
-// or a node: module, and a line number ("/app/server.js:12",
-// "node:events:497", "file:///app/x.mjs:3").
 func nodeLocation(s string) bool {
 	i := strings.LastIndexByte(s, ':')
 	if i <= 0 || i == len(s)-1 || digits(s[i+1:]) != len(s)-i-1 || strings.ContainsAny(s[:i], " \t") {
@@ -487,17 +437,11 @@ func nodeLocation(s string) bool {
 	return strings.ContainsAny(s[:i], `/\`) || strings.HasPrefix(s, "node:")
 }
 
-// isCaret reports whether s is the caret line Node puts under the
-// source line it quotes.
 func isCaret(s string) bool {
 	t := strings.TrimSpace(s)
 	return t != "" && strings.Trim(t, "^") == ""
 }
 
-// routineMessages are what Postgres logs at FATAL when it is started,
-// stopped or restarted, which Dock does itself (deploys, restores,
-// moves): to a client that connects meanwhile, and to the connections a
-// shutdown ends. They are no error of the app's.
 var routineMessages = [...]string{
 	"the database system is starting up",
 	"the database system is not yet accepting connections",
@@ -505,7 +449,6 @@ var routineMessages = [...]string{
 	"terminating connection due to administrator command",
 }
 
-// routine reports whether s is Postgres logging one of routineMessages.
 func routine(s string) bool {
 	_, rest, ok := strings.Cut(s, "FATAL:")
 	if !ok {
@@ -520,7 +463,6 @@ func routine(s string) bool {
 	return false
 }
 
-// isAtFrame reports whether s is an indented "at ..." stack frame.
 func isAtFrame(s string) bool {
 	if s == "" || !isSpace(s[0]) {
 		return false
@@ -528,9 +470,6 @@ func isAtFrame(s string) bool {
 	return strings.HasPrefix(strings.TrimLeft(s, " \t"), "at ")
 }
 
-// looksLikeException reports whether s starts with an exception's type:
-// a name ending in Error or Exception ("TypeError: x",
-// "java.lang.IllegalStateException", "Uncaught RangeError: y").
 func looksLikeException(s string) bool {
 	s = strings.TrimPrefix(s, "Uncaught ")
 	n := 0
@@ -544,7 +483,6 @@ func looksLikeException(s string) bool {
 	return false
 }
 
-// splitException splits "TypeError: message" into its type and message.
 func splitException(s string) (typ, msg string) {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "Uncaught ")
 	if t, m, ok := strings.Cut(s, ": "); ok && !strings.ContainsAny(t, " \t") {
@@ -556,7 +494,6 @@ func splitException(s string) (typ, msg string) {
 	return "", s
 }
 
-// oneLine collapses s's whitespace and cuts it to n runes.
 func oneLine(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) <= n {
@@ -568,7 +505,6 @@ func oneLine(s string, n int) string {
 	return s
 }
 
-// cutUTF8 cuts s to at most n bytes on a rune boundary.
 func cutUTF8(s string, n int) string {
 	if n >= len(s) {
 		return s

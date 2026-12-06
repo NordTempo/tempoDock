@@ -1,8 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import type { TopicId } from "../features/help/topics";
 
-// /help opens Getting around; the old one-page help's anchors
-// (#apply, #releases, ...) open the topic that took their place.
 const anchors: Record<string, TopicId> = {
   projects: "start",
   releases: "deploying",

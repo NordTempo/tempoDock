@@ -44,7 +44,6 @@ function OrgShell() {
   useLiveUpdates();
   const mode = useShellMode();
   const demo = useSession()?.demo === true;
-  // The project tree sits beside Projects and the pages inside a project.
   const projects = useProjectsColumn();
   return (
     <PaletteProvider>
@@ -54,8 +53,6 @@ function OrgShell() {
       >
         Skip to content
       </a>
-      {/* One sticky stack, so the not-live strip sits under the bars
-          instead of sticking over them (index.css counts it in --shell-top). */}
       <div className="sticky top-0 z-30">
         {demo && <DemoBar />}
         {mode === "app" && <TopBar />}
@@ -115,7 +112,6 @@ export function ShellPending() {
             <div className="hidden flex-col gap-0.5 lg:flex">
               {wide ? (
                 <>
-                  {/* ConsoleNav's heading, or AppNav's row over the tree. */}
                   {inConsole ? (
                     <span className="px-2.5 pt-1 pb-2 font-semibold">
                       Platform
@@ -159,15 +155,8 @@ export function ShellPending() {
   );
 }
 
-/**
- * TopBar's fixed parts in their places, for ShellPending: the org's
- * badge and slug (its name isn't loaded yet), its views as links, Search,
- * Inbox, Settings, ? and the account's circle.
- */
 function TopBarFrame({ path }: { path: string }) {
   const [org = "", area] = path.split("/").filter(Boolean);
-  // The view the address is in, from the path alone: the router's own
-  // active state isn't settled while the first load is pending.
   const here = area ? `/$org/${area}` : "/$org";
   return (
     <header className={topBarClass}>
@@ -185,7 +174,6 @@ function TopBarFrame({ path }: { path: string }) {
             key={to}
             to={to}
             params={{ org }}
-            // Current by `here`; exact keeps the router from marking a parent too.
             activeOptions={{ exact: true }}
             aria-current={to === here ? "page" : undefined}
             className={topLinkClass}
@@ -241,11 +229,6 @@ function DemoBar() {
   );
 }
 
-/**
- * What a second factor would unlock (Me.two_factor_required): org pages
- * and the console answer two_factor_required until the person signs in
- * with one, so say so on every page.
- */
 function TwoFactorNotice() {
   const needs = useSession()?.two_factor_required;
   if (!needs) return null;
@@ -263,11 +246,6 @@ function TwoFactorNotice() {
   );
 }
 
-/**
- * The shell with no organization to act in, because the person's needs
- * a second factor or single sign-on: the notice and their account page,
- * nothing that reads an org (projects, servers, live events).
- */
 function AccountOnly() {
   const logout = useLogout();
   return (

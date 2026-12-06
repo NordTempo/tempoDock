@@ -45,7 +45,6 @@ import (
 // seen that day go on, so a cardinality bomb costs the bomb's metric,
 // not the app's runtime charts.
 
-// metricsSchema is what metrics hold besides their day tables.
 var metricsSchema = `
 CREATE TABLE IF NOT EXISTS metric_series (
     id         BIGINT PRIMARY KEY,
@@ -88,11 +87,6 @@ CREATE TABLE IF NOT EXISTS metric_cuts (
 );
 `
 
-// metricDayTableSchema is one day's points table; %s is its name.
-// Columns are in the order WriteMetrics appends them: value is a gauge's
-// or sum's value or a histogram's sum, n a histogram's count, min and max
-// a histogram's (NULL otherwise or when not sent), buckets a histogram's
-// counts.
 const metricDayTableSchema = `
 CREATE TABLE IF NOT EXISTS %s (
     series     UINTEGER NOT NULL,
@@ -106,23 +100,16 @@ CREATE TABLE IF NOT EXISTS %s (
     buckets    UBIGINT[]
 )`
 
-// maxCutNames bounds the metric names a service's cut rows name a day;
-// past it cuts are counted under "".
 const maxCutNames = 50
 
-// todaySeries is a service's series (their IDs' numbers) and metric
-// names today, for the caps, and the names cut.
 type todaySeries struct {
 	ids   map[int64]uint32
 	names map[string]bool
 	cuts  map[string]bool
 }
 
-// metricDayTable is the name of day's points table.
 func metricDayTable(day time.Time) string { return "metrics_" + day.Format("20060102") }
 
-// seriesID names p's series: its service, name, unit, kind, temporality
-// and attributes, hashed.
 func seriesID(p *analytics.MetricPoint) int64 {
 	h := fnv.New64a()
 	var b [32]byte
@@ -140,11 +127,9 @@ func seriesID(p *analytics.MetricPoint) int64 {
 	if id := int64(h.Sum64()); id != 0 {
 		return id
 	}
-	return 1 // 0 marks a point WriteMetrics rejected
+	return 1
 }
 
-// loadSeries reads day's series and cut names into memory, and the next
-// series number.
 func (s *Traces) loadSeries(ctx context.Context, day time.Time) error {
 	s.seriesDay, s.series = day, map[int64]*todaySeries{}
 	if err := s.db.QueryRowContext(ctx, "SELECT coalesce(max(num), 0) + 1 FROM metric_series").Scan(&s.nextSeries); err != nil {
@@ -185,7 +170,6 @@ func (s *Traces) loadSeries(ctx context.Context, day time.Time) error {
 	return rows.Err()
 }
 
-// todayOf is service's series today, made if it has none.
 func (s *Traces) todayOf(service int64) *todaySeries {
 	ss := s.series[service]
 	if ss == nil {
@@ -195,28 +179,22 @@ func (s *Traces) todayOf(service int64) *todaySeries {
 	return ss
 }
 
-// cutKey names a cut row of today.
 type cutKey struct {
 	service int64
 	name    string
 }
 
-// metricRow is a point to append, with its series' number.
 type metricRow struct {
 	series uint32
 	p      *analytics.MetricPoint
 }
 
-// newSeries is a series a write sees for the first time today: its ID,
-// its number and a point naming it.
 type newSeries struct {
 	id  int64
 	num uint32
 	p   *analytics.MetricPoint
 }
 
-// seriesNums are the numbers of the series ids that have one, read from
-// metric_series: those new today may have been seen before.
 func (s *Traces) seriesNums(ctx context.Context, ids []int64) (map[int64]uint32, error) {
 	nums := make(map[int64]uint32, len(ids))
 	for chunk := range slices.Chunk(ids, 1000) {
@@ -255,7 +233,7 @@ func (s *Traces) WriteMetrics(ctx context.Context, source string, position uint6
 	if source != "" {
 		cur, err := s.cursorLocked(ctx, source)
 		if err != nil || position <= cur {
-			return res, err // written before
+			return res, err
 		}
 	}
 	now := s.now()
@@ -265,16 +243,14 @@ func (s *Traces) WriteMetrics(ctx context.Context, source string, position uint6
 			return res, err
 		}
 	}
-	// A day's first write (since the store started, too) rolls the days
-	// before it up into hours.
+
 	if s.rolledTo.Before(today) {
 		if err := s.rollupBefore(ctx, today); err != nil {
 			return res, fmt.Errorf("roll up the days before %s: %w", today.Format(time.DateOnly), err)
 		}
 		s.rolledTo = today
 	}
-	// The in-memory series change as points are decided; if the write
-	// fails they are read again.
+
 	defer func() {
 		if err != nil {
 			s.seriesDay = time.Time{}
@@ -283,8 +259,6 @@ func (s *Traces) WriteMetrics(ctx context.Context, source string, position uint6
 	keepFrom := later(s.keepFrom, today.Add(-maxTraceAge))
 	lastDay := today.Add(24 * time.Hour)
 
-	// The points the store takes, and the IDs of their series; those not
-	// seen today may have numbers from before.
 	ids := make([]int64, len(points))
 	var unseen []int64
 	for i := range points {
@@ -306,12 +280,12 @@ func (s *Traces) WriteMetrics(ctx context.Context, source string, position uint6
 	}
 
 	byDay := map[time.Time][]metricRow{}
-	var touch []newSeries // to insert, or mark seen today
+	var touch []newSeries
 	cuts := map[cutKey]int64{}
 	for i := range points {
 		p, id := &points[i], ids[i]
 		if id == 0 {
-			continue // rejected
+			continue
 		}
 		ss := s.todayOf(p.Service)
 		num, ok := ss.ids[id]
@@ -419,8 +393,6 @@ func (s *Traces) WriteMetrics(ctx context.Context, source string, position uint6
 	return res, nil
 }
 
-// cursorLocked is source's position, read with mu held: a metrics write
-// checks its batch against it before deciding anything.
 func (s *Traces) cursorLocked(ctx context.Context, source string) (uint64, error) {
 	var pos uint64
 	err := s.db.QueryRowContext(ctx, "SELECT position FROM cursors WHERE source = $1", source).Scan(&pos)
@@ -430,11 +402,8 @@ func (s *Traces) cursorLocked(ctx context.Context, source string) (uint64, error
 	return pos, nil
 }
 
-// seriesChunk is how many series one statement upserts.
 const seriesChunk = 200
 
-// upsertSeries inserts the series new today, or marks them seen today:
-// each once a write, and a series once a day.
 func upsertSeries(ctx context.Context, ex driver.ExecerContext, series []newSeries, today time.Time) error {
 	const cols = 14
 	for chunk := range slices.Chunk(series, seriesChunk) {
@@ -471,8 +440,6 @@ func upsertSeries(ctx context.Context, ex driver.ExecerContext, series []newSeri
 	return nil
 }
 
-// appendPoints writes rows to table with DuckDB's appender, in the open
-// transaction on c.
 func appendPoints(c driver.Conn, table string, rows []metricRow) error {
 	a, err := duckdb.NewAppenderFromConn(c, "", table)
 	if err != nil {
@@ -497,17 +464,15 @@ func appendPoints(c driver.Conn, table string, rows []metricRow) error {
 			return err
 		}
 	}
-	return a.Close() // flushes
+	return a.Close()
 }
 
-// hasMetricDay reports whether day has a points table.
 func (s *Traces) hasMetricDay(day time.Time) bool {
 	s.daysMu.RLock()
 	defer s.daysMu.RUnlock()
 	return s.mdays[day]
 }
 
-// metricDays lists every points day table, oldest first.
 func (s *Traces) metricDays() []time.Time {
 	s.daysMu.RLock()
 	defer s.daysMu.RUnlock()
@@ -519,9 +484,6 @@ func (s *Traces) metricDays() []time.Time {
 	return days
 }
 
-// rollupMetricDay rolls day's points up into hours, once: an hour of a
-// series is its points' count, sum, last value, extremes (a gauge's or
-// sum's values, a histogram's min and max) and bucket counts.
 func (s *Traces) rollupMetricDay(ctx context.Context, day time.Time) error {
 	s.daysMu.RLock()
 	skip := !s.mdays[day] || s.rolled[day]
@@ -560,7 +522,6 @@ func (s *Traces) rollupMetricDay(ctx context.Context, day time.Time) error {
 	return nil
 }
 
-// dropMetricDay drops day's points, rolled up into hours first.
 func (s *Traces) dropMetricDay(ctx context.Context, day time.Time) error {
 	if err := s.rollupMetricDay(ctx, day); err != nil {
 		return err
@@ -574,8 +535,6 @@ func (s *Traces) dropMetricDay(ctx context.Context, day time.Time) error {
 	return nil
 }
 
-// rollupBefore rolls up the days of points before today not rolled up
-// yet: on a day's first write, so the day before is in hours.
 func (s *Traces) rollupBefore(ctx context.Context, today time.Time) error {
 	for _, d := range s.metricDays() {
 		if !d.Before(today) {
@@ -588,9 +547,6 @@ func (s *Traces) rollupBefore(ctx context.Context, today time.Time) error {
 	return nil
 }
 
-// rolledCut is where a chart's hours end and its minute points start
-// (Unix seconds): the first day of points not rolled up yet, else the
-// end of the last rolled up, else never.
 func (s *Traces) rolledCut() int64 {
 	s.daysMu.RLock()
 	defer s.daysMu.RUnlock()
@@ -614,9 +570,6 @@ func (s *Traces) rolledCut() int64 {
 	return last.Add(24 * time.Hour).Unix()
 }
 
-// pruneMetrics rolls up and drops the points days before before, and
-// deletes the hours, series and cut rows before hoursBefore (zero keeps
-// them).
 func (s *Traces) pruneMetrics(ctx context.Context, before, hoursBefore time.Time) ([]string, error) {
 	var days []string
 	for _, d := range s.metricDays() {
@@ -691,8 +644,7 @@ func (s *Traces) MetricNames(ctx context.Context, q analytics.MetricNamesQuery) 
 	if err := rows.Err(); err != nil {
 		return res, err
 	}
-	// Cut rows name a service the caller may read (the services are the
-	// caller's), by day.
+
 	rows, err = s.db.QueryContext(ctx, `SELECT service_id, name, sum(points) FROM metric_cuts
     WHERE service_id IN (`+intList(q.Services)+`) AND day >= $1 AND day <= $2 GROUP BY ALL`,
 		utcDay(time.Unix(q.From, 0)), utcDay(time.Unix(q.To-1, 0)))
@@ -715,8 +667,7 @@ func (s *Traces) MetricNames(ctx context.Context, q analytics.MetricNamesQuery) 
 	if err := rows.Err(); err != nil {
 		return res, err
 	}
-	// For each cut metric, the attribute with the most values: one query
-	// for all of them, only when there are cuts.
+
 	var cut []string
 	var args []any
 	for _, m := range res.Metrics {
@@ -750,8 +701,6 @@ func (s *Traces) MetricNames(ctx context.Context, q analytics.MetricNamesQuery) 
 	return res, rows.Err()
 }
 
-// metricDaysIn lists the points day tables of minutes in [from, to)
-// (Unix seconds), oldest first.
 func (s *Traces) metricDaysIn(from, to int64) []time.Time {
 	first, last := utcDay(time.Unix(from, 0)), utcDay(time.Unix(to-1, 0))
 	return slices.DeleteFunc(s.metricDays(), func(d time.Time) bool { return d.Before(first) || d.After(last) })

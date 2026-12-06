@@ -12,56 +12,42 @@ import (
 	"github.com/NordTempo/tempoDock/internal/errparse"
 )
 
-// Caps on what a span keeps (the ingest's, before anything is stored).
 const (
 	maxName      = 256
 	maxAttrs     = 64
 	maxValue     = 1 << 10
-	maxLongValue = 2 << 10 // URLs and database statements
-	maxStack     = 8 << 10 // an exception's stack
+	maxLongValue = 2 << 10
+	maxStack     = 8 << 10
 	maxAttrsJSON = 4 << 10
 	maxEvents    = 16
 	maxEventJSON = 12 << 10
 	maxList      = 32
 )
 
-// mask replaces a sensitive value: the same as secret values in logs.
 const mask = "*****"
 
-// longValues are attributes that keep up to maxLongValue.
 var longValues = map[string]bool{
 	"url.full": true, "http.url": true, "url.original": true, "db.query.text": true, "db.statement": true,
 }
 
-// urlValues are attributes holding URLs or query strings, whose sensitive
-// query parameters are masked.
 var urlValues = map[string]bool{
 	"url.full": true, "http.url": true, "url.original": true, "url.query": true, "http.target": true,
 }
 
-// sensitiveWords are the words of an attribute or parameter name whose
-// value is masked: "db.password", "x-api-key", "auth_token". Words, not
-// substrings, so "llm.usage.total_tokens" keeps its count.
 var sensitiveWords = map[string]bool{
 	"password": true, "passwd": true, "pwd": true, "secret": true, "token": true, "authorization": true,
 	"cookie": true, "credential": true, "credentials": true, "apikey": true, "signature": true, "sig": true,
 }
 
-// sensitivePairs are two consecutive words that mark a name sensitive.
 var sensitivePairs = map[[2]string]bool{
 	{"api", "key"}: true, {"private", "key"}: true, {"access", "key"}: true, {"secret", "key"}: true, {"set", "cookie"}: true,
 }
 
-// headerAllow are the request and response headers whose values are kept;
-// every other http.*.header.* value is masked.
 var headerAllow = map[string]bool{
 	"content-type": true, "content-length": true, "content-encoding": true, "user-agent": true, "accept": true,
 	"accept-encoding": true, "accept-language": true, "host": true, "x-request-id": true, "cache-control": true,
 }
 
-// sensitive reports whether the attribute or parameter name k holds a
-// value that is masked. Its words are split at separators and at camel
-// case ("accessToken", "APIKey"), then lowercased.
 func sensitive(k string) bool {
 	lower := strings.ToLower(k)
 	for _, prefix := range []string{"http.request.header.", "http.response.header."} {
@@ -78,9 +64,6 @@ func sensitive(k string) bool {
 	return false
 }
 
-// nameWords splits a name into lowercase words at '.', '_', '-' and
-// spaces, and where case changes: "clientSecret" is client, secret;
-// "APIKey" is api, key.
 func nameWords(k string) []string {
 	var words []string
 	start := 0
@@ -107,14 +90,8 @@ func nameWords(k string) []string {
 func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
 func isLower(c byte) bool { return c >= 'a' && c <= 'z' }
 
-// paramWords are query and fragment parameter names masked besides the
-// sensitive ones: an API key and an OAuth code travel in URLs as these.
 var paramWords = map[string]bool{"key": true, "code": true}
 
-// maskQuery masks what a URL can carry that is secret: the password of
-// its user info, and the values of sensitive query and fragment
-// parameters (names URL-decoded first). A bare query string is masked
-// as a query.
 func maskQuery(s string) string {
 	out := s
 	if i := strings.Index(out, "://"); i >= 0 {
@@ -135,7 +112,7 @@ func maskQuery(s string) string {
 	case hasQ:
 		out = base + "?" + maskParams(q)
 	case strings.Contains(rest, "=") && !strings.Contains(rest, "/"):
-		out = maskParams(rest) // a bare query string
+		out = maskParams(rest)
 	default:
 		out = rest
 	}
@@ -148,7 +125,6 @@ func maskQuery(s string) string {
 	return out
 }
 
-// maskParams masks the values of sensitive parameters in "a=1&b=2".
 func maskParams(q string) string {
 	params := strings.Split(q, "&")
 	changed := false
@@ -171,7 +147,6 @@ func maskParams(q string) string {
 	return strings.Join(params, "&")
 }
 
-// cut is s cut to at most n bytes, on a rune boundary.
 func cut(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -182,9 +157,6 @@ func cut(s string, n int) string {
 	return s[:n]
 }
 
-// convert turns a decoded span into the span the store keeps, for the
-// service c names. ok is false for a span that can't be kept: no trace
-// or span ID, or no start.
 func convert(sp *rawSpan, c Claims) (analytics.Span, bool) {
 	if sp.traceID == ([16]byte{}) || sp.spanID == 0 || sp.start == 0 {
 		return analytics.Span{}, false
@@ -271,8 +243,6 @@ func exceptionFingerprint(sp *rawSpan) string {
 	return ""
 }
 
-// appendAttrs appends attrs as a JSON object, at most n of them and about
-// budget bytes; nil when there are none.
 func appendAttrs(b []byte, attrs []attr, n, budget int) jsontext.Value {
 	if len(attrs) == 0 {
 		return nil
@@ -292,7 +262,7 @@ func appendAttrs(b []byte, attrs []attr, n, budget int) jsontext.Value {
 		b = append(b, ':')
 		b = appendAttrValue(b, a)
 		if len(b)-start > budget {
-			b = b[:mark] // it doesn't fit: the next, shorter ones may
+			b = b[:mark]
 			continue
 		}
 		kept++
@@ -304,8 +274,6 @@ func appendAttrs(b []byte, attrs []attr, n, budget int) jsontext.Value {
 	return b
 }
 
-// appendAttrValue appends a's value: masked when its name is sensitive,
-// its URL's sensitive parameters masked, cut to its cap.
 func appendAttrValue(b []byte, a attr) []byte {
 	if sensitive(a.key) {
 		b, _ = jsontext.AppendQuote(b, mask)
@@ -325,7 +293,6 @@ func appendAttrValue(b []byte, a attr) []byte {
 	return appendValue(b, v, limit, 0)
 }
 
-// appendValue appends v as JSON, strings cut to limit.
 func appendValue(b []byte, v value, limit, depth int) []byte {
 	switch v.kind {
 	case valueString:
@@ -377,9 +344,6 @@ func appendValue(b []byte, v value, limit, depth int) []byte {
 	return b
 }
 
-// appendEvents appends sp's events as a JSON array, exceptions first, at
-// most maxEvents and about maxEventJSON bytes; nil when there are none.
-// Each event's time is microseconds after the span's start.
 func appendEvents(b []byte, sp *rawSpan) jsontext.Value {
 	if len(sp.events) == 0 {
 		return nil

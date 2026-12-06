@@ -44,20 +44,15 @@ const (
 	MaxBatchBytes = 512 << 10
 )
 
-// segment is one file of the log.
 type segment struct {
 	seq  uint32
 	size int64
-	// lines counts the events in it; -1 for segments from before a
-	// restart, which are estimated (estLine) rather than read.
+
 	lines int64
 }
 
-// estLine is the typical size of an event's line, for estimating counts
-// of segments that weren't written by this process.
 const estLine = 400
 
-// estLines is about how many events sg holds after byte offset from.
 func (sg segment) estLines(from int64) int64 {
 	if sg.lines >= 0 && sg.size > 0 {
 		return sg.lines * (sg.size - from) / sg.size
@@ -73,22 +68,20 @@ type Spool struct {
 	maxLine      int
 
 	mu    sync.Mutex
-	segs  []segment // oldest first; the last is appended to
+	segs  []segment
 	cur   *os.File
 	total int64
-	// acked is the position the control plane acknowledged last.
+
 	acked uint64
-	// pending counts the events after acked (an estimate across drops).
+
 	pending int64
-	// dropped counts the events deleted at the cap since the spool was
-	// opened, and capDropped is the last segment deleted at the cap.
+
 	dropped    int64
 	capDropped uint32
-	// appended is closed by the next append, waking Wait; nil while no
-	// one waits, so appends allocate nothing for it.
+
 	appended chan struct{}
 	closed   bool
-	// buf is reused for each appended line and its newline.
+
 	buf []byte
 }
 
@@ -160,7 +153,6 @@ func Open(dir string, opts Options) (*Spool, error) {
 	return s, nil
 }
 
-// cmpOr is v, or def when v is zero.
 func cmpOr(v, def int64) int64 {
 	if v <= 0 {
 		return def
@@ -168,8 +160,6 @@ func cmpOr(v, def int64) int64 {
 	return v
 }
 
-// trimTorn truncates f, of size n, after its last newline; a line is at
-// most maxLine bytes.
 func trimTorn(f *os.File, n int64, maxLine int) (int64, error) {
 	if n == 0 {
 		return 0, nil
@@ -186,7 +176,6 @@ func trimTorn(f *os.File, n int64, maxLine int) (int64, error) {
 	return keep, f.Truncate(keep)
 }
 
-// path is a segment's file.
 func (s *Spool) path(seq uint32) string {
 	return filepath.Join(s.dir, fmt.Sprintf("%010d.seg", seq))
 }
@@ -194,7 +183,6 @@ func (s *Spool) path(seq uint32) string {
 // Pos makes a position from a segment and an offset in it.
 func Pos(seq uint32, offset int64) uint64 { return uint64(seq)<<32 | uint64(offset) }
 
-// split takes a position apart.
 func split(p uint64) (uint32, int64) { return uint32(p >> 32), int64(p & 0xffffffff) }
 
 // Append adds one event's JSON line (without its newline). At the cap the
@@ -215,8 +203,7 @@ func (s *Spool) Append(line []byte) error {
 		}
 		last = &s.segs[len(s.segs)-1]
 	}
-	// One write with the newline, so a reader never sees half a line
-	// that is followed by more.
+
 	s.buf = append(append(s.buf[:0], line...), '\n')
 	if _, err := s.cur.Write(s.buf); err != nil {
 		return err
@@ -237,7 +224,6 @@ func (s *Spool) Append(line []byte) error {
 	return nil
 }
 
-// rotate starts a new segment.
 func (s *Spool) rotate() error {
 	seq := s.segs[len(s.segs)-1].seq + 1
 	f, err := os.OpenFile(s.path(seq), os.O_CREATE|os.O_WRONLY|os.O_APPEND|os.O_TRUNC, 0o600)
@@ -250,9 +236,6 @@ func (s *Spool) rotate() error {
 	return nil
 }
 
-// dropOldest deletes the oldest segment at the cap, counting its unread
-// events (an estimate, without reading the file under the lock) as
-// dropped.
 func (s *Spool) dropOldest() {
 	sg := s.segs[0]
 	var unread int64
@@ -270,7 +253,6 @@ func (s *Spool) dropOldest() {
 	s.segs = s.segs[1:]
 }
 
-// estimateAfter is about how many events there are after position p.
 func (s *Spool) estimateAfter(p uint64) int64 {
 	seq, off := split(p)
 	var n int64
@@ -333,13 +315,11 @@ func (s *Spool) Read(p uint64, maxLines int) (Batch, error) {
 		s.mu.Unlock()
 		return b, nil
 	case s.segs[i].seq > seq || (i == 0 && p == 0):
-		// The segment is gone (dropped at the cap, or acknowledged and
-		// deleted) or never was: start at the oldest one left. Only a
-		// drop at the cap lost events.
+
 		b.Skipped = p != 0 && seq <= s.capDropped
 		seq, off = s.segs[i].seq, 0
 	}
-	// Past the end of a finished segment: the next one.
+
 	for i < len(s.segs)-1 && off >= s.segs[i].size {
 		i++
 		seq, off = s.segs[i].seq, 0
@@ -362,8 +342,7 @@ func (s *Spool) Read(p uint64, maxLines int) (Batch, error) {
 	}
 	chunk = chunk[:n]
 	if off > 0 && !lineStart(f, off) {
-		// Not where a line starts (a position from before a power loss
-		// cut the segment): skip to the next one.
+
 		j := bytes.IndexByte(chunk, '\n')
 		if j < 0 {
 			return b, nil
@@ -385,7 +364,6 @@ func (s *Spool) Read(p uint64, maxLines int) (Batch, error) {
 	return b, nil
 }
 
-// lineStart reports whether offset off of f is the start of a line.
 func lineStart(f *os.File, off int64) bool {
 	var c [1]byte
 	_, err := f.ReadAt(c[:], off-1)
@@ -414,12 +392,11 @@ func (s *Spool) Wait(ctx context.Context, p uint64) error {
 	}
 }
 
-// hasAfter reports whether there is an event after p. Called with mu.
 func (s *Spool) hasAfter(p uint64) bool {
 	seq, off := split(p)
 	last := s.segs[len(s.segs)-1]
 	if seq < last.seq {
-		// An older segment: anything left in it or after it?
+
 		for _, sg := range s.segs {
 			if (sg.seq == seq && off < sg.size) || (sg.seq > seq && sg.size > 0) {
 				return true
@@ -448,8 +425,6 @@ func (s *Spool) Ack(p uint64, events int) error {
 	return os.Rename(tmp, filepath.Join(s.dir, "acked"))
 }
 
-// dropAcked deletes the finished segments before the acknowledged
-// position. Called with mu.
 func (s *Spool) dropAcked() {
 	seq, off := split(s.acked)
 	for len(s.segs) > 1 && (s.segs[0].seq < seq || (s.segs[0].seq == seq && off >= s.segs[0].size)) {

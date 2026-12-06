@@ -150,10 +150,6 @@ func Obtain(ctx context.Context, r Request) (Certificate, error) {
 	return certificate(der, keyPEM)
 }
 
-// answer fulfils the pending authorizations' DNS-01 challenges: all their
-// records first (both names share one TXT name), one wait for them to be
-// visible, then the challenges. Authorizations the CA already holds as
-// valid for the account need nothing.
 func answer(ctx context.Context, cl *acme.Client, r Request, urls []string) (err error) {
 	var pending []*acme.Challenge
 	var authzs []string
@@ -182,7 +178,7 @@ func answer(ctx context.Context, cl *acme.Client, r Request, urls []string) (err
 
 	name := ChallengeName(r.Domain)
 	defer func() {
-		// Clean up with a context of its own: ctx may be what ended.
+
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
 		if cerr := r.DNS.CleanUp(cctx, name); cerr != nil && err == nil {
@@ -208,7 +204,6 @@ func answer(ctx context.Context, cl *acme.Client, r Request, urls []string) (err
 	return nil
 }
 
-// newKey makes an ECDSA P-256 key, returned with its PKCS #8 PEM.
 func newKey() (crypto.Signer, []byte, error) {
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -221,7 +216,6 @@ func newKey() (crypto.Signer, []byte, error) {
 	return k, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), nil
 }
 
-// certificate PEM-encodes an issued chain (DER, leaf first).
 func certificate(der [][]byte, keyPEM []byte) (Certificate, error) {
 	if len(der) == 0 {
 		return Certificate{}, errors.New("acmedns: the CA returned no certificate")

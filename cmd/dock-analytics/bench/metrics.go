@@ -31,9 +31,6 @@ type SeedMetricsOptions struct {
 	Progress func(minute, minutes, written int)
 }
 
-// metricNames are the seed's metrics: a stock Node SDK's runtime
-// metrics, a database pool, and the app's own, a third of them
-// histograms.
 var metricNames = []struct {
 	name, unit string
 	kind       analytics.MetricKind

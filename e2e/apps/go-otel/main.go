@@ -35,7 +35,7 @@ func main() {
 	if os.Getenv("BOMB") != "" {
 		bombs, _ := otel.Meter("go-otel").Int64Counter("bomb.hits")
 		time.AfterFunc(15*time.Second, func() {
-			for i := range 2000 { // the SDK's own cap a metric
+			for i := range 2000 {
 				bombs.Add(ctx, 1, metric.WithAttributes(attribute.String("user.id", strconv.Itoa(i))))
 			}
 		})

@@ -47,8 +47,6 @@ function ProjectSettings() {
   )
     ? env
     : defaultEnvironment(overview);
-  // Staging a file needs deploy in the project (environment-limited
-  // tokens only their own environment, which the dialog fixes).
   const canApply =
     !!session &&
     session.scope !== "read" &&

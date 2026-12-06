@@ -18,9 +18,6 @@ import (
 // network, and hits from a hosting provider's network that showed some
 // signs of automation (Event.Signs). Either way only a count is kept.
 
-// botsSchema holds the counts: a row per UTC day, site, bot, network and
-// reason, pruned with the site's events (Prune). Bot is the catalog's ID ("" when no user agent named it),
-// network the network's ID for the network reasons.
 const botsSchema = `
 CREATE TABLE IF NOT EXISTS bot_days (
     day     DATE NOT NULL,
@@ -33,20 +30,13 @@ CREATE TABLE IF NOT EXISTS bot_days (
 );
 `
 
-// botKey is a bot_days row's key.
 type botKey struct {
-	day          int64 // Unix ms of the day's start
+	day          int64
 	site         int64
 	bot, network string
 	reason       analytics.BotReason
 }
 
-// leaveOutBots takes the bot hits out of a batch, counted in hits, and
-// looks up each kept event's location once (filling it in and dropping
-// the prefix, so append doesn't look it up again). A bot's other events
-// than page loads are dropped without a count, as the ingest does.
-// Without locate there are no networks to go by, and events pass as
-// they are.
 func leaveOutBots(events []analytics.Event, locate Locator) (kept []analytics.Event, hits map[botKey]uint64) {
 	kept = events[:0:0]
 	for i := range events {
@@ -55,8 +45,7 @@ func leaveOutBots(events []analytics.Event, locate Locator) (kept []analytics.Ev
 			hits = addHit(hits, &e, e.Name, "", e.Reason)
 			continue
 		}
-		// Coordinates come from the store's own lookup, never from the
-		// writer: they go into places, which every site shares.
+
 		e.Lat, e.Lon = 0, 0
 		if locate != nil && e.IPPrefix != "" {
 			loc := locate(e.IPPrefix)
@@ -78,7 +67,6 @@ func leaveOutBots(events []analytics.Event, locate Locator) (kept []analytics.Ev
 	return kept, hits
 }
 
-// addHit counts one hit, making the map on the first.
 func addHit(hits map[botKey]uint64, e *analytics.Event, bot, network string, reason analytics.BotReason) map[botKey]uint64 {
 	if hits == nil {
 		hits = map[botKey]uint64{}
@@ -87,10 +75,8 @@ func addHit(hits map[botKey]uint64, e *analytics.Event, bot, network string, rea
 	return hits
 }
 
-// dayMs is a day in milliseconds.
 const dayMs = int64(24 * time.Hour / time.Millisecond)
 
-// writeBotHits adds a batch's counts in the open transaction.
 func writeBotHits(ctx context.Context, ex driver.ExecerContext, hits map[botKey]uint64) error {
 	for k, n := range hits {
 		_, err := ex.ExecContext(ctx, `INSERT INTO bot_days VALUES ($1, $2, $3, $4, $5, $6)

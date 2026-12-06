@@ -63,7 +63,6 @@ export const useShellMode = (): ShellMode =>
  * scrolls; narrow ones put it above the page.
  */
 export function Sidebar({ mode }: { mode: ShellMode }) {
-  // Narrow screens fold the sidebar behind a button; moving on folds it.
   const [open, setOpen] = useState(false);
   const [tree, toggleTree] = useTreeOpen();
   useShortcuts(
@@ -92,7 +91,6 @@ export function Sidebar({ mode }: { mode: ShellMode }) {
         {open ? "Hide navigation" : "Navigation"}
       </button>
       <div
-        // Rows never shrink below their height: a long tree scrolls instead.
         className={`${open ? "flex" : "hidden"} flex-1 flex-col gap-0.5 *:shrink-0 lg:flex`}
       >
         {mode === "app" ? (
@@ -130,11 +128,6 @@ export const useProjectsColumn = () =>
       ),
   });
 
-/**
- * Whether the left column shows the full project tree or only the project
- * rail (Saile's pick, option 3): an explicit toggle, kept per browser
- * until changed. `[` toggles it.
- */
 const treeKey = "dock.tree";
 export function useTreeOpen() {
   const [open, setOpen] = useState(
@@ -148,14 +141,9 @@ export function useTreeOpen() {
   return [open, toggle] as const;
 }
 
-/**
- * The org's left column (option 3): the project tree, or the rail of
- * project tiles; the org's views are in the top bar (TopBar).
- */
 function AppNav({ tree, onToggle }: { tree: boolean; onToggle: () => void }) {
   return (
     <>
-      {/* Expanded stays expanded until collapsed again (Saile). */}
       <button
         type="button"
         onClick={onToggle}
@@ -164,7 +152,6 @@ function AppNav({ tree, onToggle }: { tree: boolean; onToggle: () => void }) {
         title={`${tree ? "Collapse to the project rail" : "Expand to the project tree"} ([)`}
         className={`group nav-row text-faint ${tree ? "" : "justify-center px-0"}`}
       >
-        {/* The panel icon toggles both ways; the shortcut shows on hover or focus. */}
         {tree && (
           <>
             <span className="flex-1 text-left text-2xs font-medium">
@@ -182,12 +169,6 @@ function AppNav({ tree, onToggle }: { tree: boolean; onToggle: () => void }) {
   );
 }
 
-/**
- * The collapsed column: a tile per project, its initials and a dot for
- * its health, worst of its services (failing red, needs a look amber,
- * running green; none while nothing is deployed). The current project's
- * tile is marked.
- */
 function ProjectRail() {
   const org = useOrg();
   const projects = useProjects();
@@ -252,8 +233,6 @@ function ProjectRail() {
 export function TopBar() {
   const openPalette = usePalette();
   return (
-    // Sticky over every page in the shell's top stack; its height is
-    // --shell-top (index.css).
     <header className={topBarClass}>
       <OrgSwitcher />
       <nav
@@ -266,7 +245,6 @@ export function TopBar() {
           </TopLink>
         ))}
       </nav>
-      {/* Narrow windows: the same views in a menu. */}
       <ViewsMenu />
       <span className="flex-1" />
       <button
@@ -275,7 +253,6 @@ export function TopBar() {
         className="flex min-h-[28px] items-center gap-2 rounded-ctl border border-line px-2.5 text-mut hover:border-edge hover:text-sec"
       >
         <Icon name="search" />
-        {/* Named by its text (WCAG 2.5.3); on narrow screens the word is only read. */}
         <span className="sr-only sm:not-sr-only">Search</span>
         <kbd className="hidden sm:inline">{modKey.trim()}K</kbd>
       </button>
@@ -283,9 +260,6 @@ export function TopBar() {
       <TopLink to="/$org/inbox">
         Inbox <InboxCount />
       </TopLink>
-      {/* "Settings", the word every level uses for its last tab: a
-          project's and a service's are tabs on their pages, so this one is
-          the organization's (members, alerts, connections). */}
       <TopLink to="/$org/settings">Settings</TopLink>
       <HelpButton />
       <AccountMenu />
@@ -311,7 +285,6 @@ export const orgViews = [
   ["/$org/status", "Status"],
 ] as const;
 
-/** The top bar's views below md: one menu, named after the current view. */
 function ViewsMenu() {
   const org = useOrg();
   const navigate = useNavigate();
@@ -351,7 +324,6 @@ function ViewsMenu() {
   );
 }
 
-/** A link in the top bar; current on its page (Projects only exactly). */
 function TopLink({
   to,
   children,
@@ -360,7 +332,6 @@ function TopLink({
   children: ReactNode;
 }) {
   const org = useOrg();
-  // Projects stays marked inside a project, not only on its list.
   const inProjects = useProjectsColumn();
   return (
     <Link
@@ -375,7 +346,6 @@ function TopLink({
   );
 }
 
-/** The top bar's ?: opens or closes help for the page (features/help). */
 function HelpButton() {
   const open = useHelpOpen();
   return (
@@ -385,7 +355,6 @@ function HelpButton() {
       aria-expanded={open}
       title="Help (?)"
       onClick={() => (open ? closeHelp() : openHelp())}
-      // Phones reach Help from the account menu, so the bar fits 360px.
       className="hidden min-h-[28px] items-center rounded-ctl px-2.5 text-mut hover:text-fg aria-expanded:bg-sel aria-expanded:text-fg sm:flex"
     >
       <span aria-hidden>?</span>
@@ -393,7 +362,6 @@ function HelpButton() {
   );
 }
 
-// Badge colours tell organizations apart in the switcher.
 const badgeColours = ["bg-fg", "bg-info", "bg-ok", "bg-warn"];
 
 /**
@@ -404,8 +372,6 @@ export function OrgBadge({ org }: { org: Pick<Org, "slug" | "name"> }) {
   let h = 0;
   for (const c of org.slug) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return (
-    // The letter is drawn by CSS, not text: it's decoration, and as text it
-    // would become part of the switcher's accessible name.
     <span
       aria-hidden
       data-letter={(org.name || org.slug).charAt(0).toUpperCase()}
@@ -432,7 +398,6 @@ function OrgSwitcher() {
         button={
           <span className="flex min-w-0 flex-1 items-center gap-2 rounded-ctl p-1.5 hover:bg-panel">
             {current && <OrgBadge org={current} />}
-            {/* Phones show the badge alone; the button's label names it. */}
             <span className="hidden truncate font-semibold sm:inline">
               {current?.name ?? "No organization"}
             </span>
@@ -506,15 +471,10 @@ function OrgSwitcher() {
   );
 }
 
-/**
- * The signed-in person (or token) and what they may do; opens their
- * account (password).
- */
 function Me() {
   const session = useSession();
   const logout = useLogout();
   if (!session) return null;
-  // The account, and Log out beside it, where people look for it.
   return (
     <div className="flex items-center gap-1">
       <Link
@@ -550,10 +510,6 @@ function Me() {
   );
 }
 
-/**
- * The top bar's account menu: who is signed in, the account page, Help
- * and Log out (option 3).
- */
 function AccountMenu() {
   const session = useSession();
   const logout = useLogout();
@@ -621,15 +577,10 @@ function AccountMenu() {
   );
 }
 
-/**
- * What waits in the Inbox: open alerts (an access request has one), in
- * the worst one's colour; nothing when none.
- */
 function InboxCount() {
   return <OpenAlertCount open={useOrgOpenAlerts()} bare />;
 }
 
-/** The newer release, or that an update runs; nothing when up to date. */
 function UpdateBadge() {
   const st = useUpdateNote();
   if (st?.running) return <span className="text-2xs text-prog">updating</span>;
@@ -642,19 +593,16 @@ function UpdateBadge() {
   );
 }
 
-/** The platform's open alerts, counted (operators only). */
 function PlatformAlertCount() {
   return <OpenAlertCount open={usePlatformOpenAlerts()} />;
 }
 
-/** How many alerts are open, in the worst one's colour; nothing when none. */
 function OpenAlertCount({ open, bare }: { open: Alert[]; bare?: boolean }) {
   if (open.length === 0) return null;
   const critical = open.some((a) => a.severity === "critical");
   return (
     <span className={`text-2xs ${critical ? "text-fail" : "text-warn"}`}>
       {open.length}
-      {/* The console's row says "alerts"; the Inbox's count is its own. */}
       {bare ? (
         <span className="sr-only"> waiting</span>
       ) : (
@@ -664,14 +612,6 @@ function OpenAlertCount({ open, bare }: { open: Alert[]; bare?: boolean }) {
   );
 }
 
-/**
- * Projects, each with the services of one environment: the current
- * project the one in the URL, others production. Switching environments
- * is the project header's job.
- * The current project is open; others open on demand. A project whose
- * services haven't loaded (or failed to) still gets its row. "New
- * project" sits under the last one for those who may create one.
- */
 function ProjectTree() {
   const org = useOrg();
   const projects = useProjects();
@@ -692,8 +632,6 @@ function ProjectTree() {
       New project
     </button>
   );
-  // Folds the reader chose, by project. A project without one is open
-  // only while current, so moving on folds what it opened by itself.
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
   const setFold = (name: string, expanded: boolean) =>
     setFolds((prev) => new Map(prev).set(name, expanded));
@@ -783,11 +721,6 @@ function ProjectTree() {
   );
 }
 
-/**
- * The + on a project row: a new service in the environment the tree
- * shows, or a new environment. Always shown on the current project;
- * others show it on hover or focus on wide screens.
- */
 function NewInProject({
   project,
   environment,
@@ -795,7 +728,6 @@ function NewInProject({
 }: {
   project: string;
   environment: string | undefined;
-  /** The project the page is in: its + always shows. */
   current: boolean;
 }) {
   const session = useSession();
@@ -850,11 +782,6 @@ function NewInProject({
   );
 }
 
-/**
- * "deploying" or "1 failed" in any environment, else how many services
- * the project has: names counted once across its environments, so the
- * number doesn't change with the environment the tree shows.
- */
 function ProjectNote({ services }: { services: ServiceView[] }) {
   const failed = services.filter((s) => serviceState(s).tone === "fail");
   if (services.some((s) => s.deploying)) {
@@ -877,7 +804,6 @@ function ServiceLink({ view }: { view: ServiceView }) {
   const org = useOrg();
   const state = serviceState(view);
   const { service } = view;
-  // Only what needs a look: a healthy service says nothing.
   const note =
     service.staged === "archive" && !view.deploying
       ? "archive waits for apply"
@@ -899,7 +825,6 @@ function ServiceLink({ view }: { view: ServiceView }) {
           <Glyph char={state.glyph} />
         </span>
       ) : (
-        // A staged new service runs nothing: no dot, the space for one.
         <span aria-hidden className="w-[7px] flex-none" />
       )}
       <span className="flex-1 truncate">{service.name}</span>
@@ -926,13 +851,6 @@ function ConsoleNav() {
   return (
     <>
       {/* In place of the organization: the console has none (ADR 0062). */}
-      {/* One header row, all of it the way back (Saile's pick C): the title
-          left, "Projects" right. On wide screens it is as tall as the page
-          bar beside it, so their bottom lines meet, and 18px down like that
-          bar's crumb slot (ui/kit.tsx), so the two titles share a line.
-          Narrow screens put it under the Navigation button, plain.
-          No preload: it would read the org's projects from inside the
-          console, which sends no organization (api/client.ts). */}
       <Link
         to="/"
         preload={false}
@@ -957,11 +875,8 @@ function ConsoleNav() {
           )}
         </ConsoleLink>
       ))}
-      {/* Every org's deploy queue opens beside the page, as in the org's
-          top bar (there a count), so it is a button among the pages. */}
       <ConsoleDeploys className="nav-row w-full aria-expanded:bg-sel aria-expanded:text-fg" />
       <div className="min-h-2 flex-1" />
-      {/* Updates by the account: both are about this Dock itself. */}
       {updates && (
         <ConsoleLink entry={updates} current={updates === here}>
           <span className="flex-1">Updates</span>
@@ -973,10 +888,6 @@ function ConsoleNav() {
   );
 }
 
-/**
- * A console sidebar entry: opens its first page, current on any of its
- * pages (a server's own page counts under Servers).
- */
 function ConsoleLink({
   entry,
   current,
@@ -987,9 +898,6 @@ function ConsoleLink({
   children: ReactNode;
 }) {
   return (
-    // Exact: the router's own mark would otherwise light Overview
-    // ("/console") on every console page; `current` marks the entry on
-    // any of its pages.
     <Link
       to={entry.pages[0].to}
       className="nav-row"

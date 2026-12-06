@@ -17,16 +17,12 @@ export type PageEvent =
       error: string;
       canceled: boolean;
     }
-  /** Not done loading in time: a request, or the page's load event, its
-   * network going quiet (500 ms without a request) or its fonts. */
   | {
       kind: "pending";
       method?: string;
       url?: string;
       what?: "load" | "quiet" | "fonts";
     }
-  /** The app showed its "Not found" page (marked data-not-found) in
-   * place of the route's. */
   | { kind: "notFound" }
   | {
       kind: "a11y";
@@ -58,7 +54,6 @@ const oneLine = (s: string, max = 200) => {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 };
 
-/** url's path and query when it is on origin, else the whole url. */
 const where = (url: string, origin: string) =>
   oneLine(url.startsWith(origin) ? url.slice(origin.length) || "/" : url, 160);
 
@@ -180,17 +175,14 @@ export type AxNode = {
   childIds?: string[];
 };
 
-/** A line before merging: its depth, its kind and its text. */
 type Item = {
   depth: number;
   role: string;
   text: string;
-  /** For text: the element it is in, and the list item, row or cell. */
   parent?: string;
   block?: string;
 };
 
-/** Containers that get a line of their own and indent what they hold. */
 const landmarks = new Set([
   "main",
   "navigation",
@@ -202,7 +194,6 @@ const landmarks = new Set([
   "dialog",
   "alertdialog",
 ]);
-/** Controls shown by name, several in a row on one line. */
 const controls = new Set([
   "link",
   "button",
@@ -224,9 +215,7 @@ const fields = new Set([
   "listbox",
 ]);
 const tables = new Set(["table", "grid", "treegrid"]);
-/** Shown as their text: a paragraph, a live message. */
 const prose = new Set(["paragraph", "alert", "status", "note", "blockquote"]);
-/** Text in one of these never runs on into the next one's. */
 const blocks = new Set(["listitem", "row", "cell", "gridcell", "article"]);
 
 const str = (v: unknown) =>
@@ -251,7 +240,6 @@ export function outline(nodes: AxNode[], max = 60): string[] {
   const kids = (n: AxNode) =>
     (n.childIds ?? []).flatMap((id) => byId.get(id) ?? []);
 
-  /** n's own text: its name, else its text nodes' (inline pieces joined as rendered). */
   const textOf = (n: AxNode): string => {
     const own = name(n);
     if (own) return own;
@@ -283,8 +271,6 @@ export function outline(nodes: AxNode[], max = 60): string[] {
       const text = str(n.name?.value);
       if (text) items.push({ depth, role: "text", text, parent, block });
     } else if (r === "LabelText") {
-      // Its text is the name of the field it labels; a field it wraps
-      // (<label><input> Follow</label>) still gets its own line.
       for (const k of kids(n)) {
         if (role(k) !== "StaticText") walk(k, depth, parent, block);
       }
@@ -314,12 +300,10 @@ export function outline(nodes: AxNode[], max = 60): string[] {
         role: r,
         text: `${r}: ${label || "(unnamed)"}${value ? ` = ${JSON.stringify(clip(value, 60))}` : ""}`,
       });
-      // A listbox's options are what it offers (and which is chosen).
       if (r === "listbox") inner(depth + 1);
     } else if (tables.has(r)) {
       items.push({ depth, role: r, text: table(n, label) });
     } else if (prose.has(r) && holdsControl(n)) {
-      // Its text as its own runs, so the controls keep their role and state.
       for (const k of kids(n)) walk(k, depth, n.nodeId, n.nodeId);
     } else if (prose.has(r)) {
       const text = textOf(n);
@@ -334,7 +318,6 @@ export function outline(nodes: AxNode[], max = 60): string[] {
     }
   };
 
-  /** "table Name: [A | B] 3 rows": its header row and how many rows follow. */
   const table = (n: AxNode, label: string) => {
     const rows: AxNode[] = [];
     const visit = (x: AxNode) => {
@@ -373,7 +356,6 @@ export function outline(nodes: AxNode[], max = 60): string[] {
     });
     walk(root, 0, "");
   }
-  // Dialogs and alerts outside main (portals): what the page is saying now.
   if (main) {
     const inMain = new Set<string>();
     const mark = (n: AxNode) => {
@@ -395,7 +377,6 @@ export function outline(nodes: AxNode[], max = 60): string[] {
   return cap(merge(items), max);
 }
 
-/** Text pieces as rendered: one element's side by side, others apart. */
 function joinText(pieces: { text: string; parent?: string }[]) {
   return pieces
     .map((t, k) =>
@@ -406,7 +387,6 @@ function joinText(pieces: { text: string; parent?: string }[]) {
     .trim();
 }
 
-/** Joins runs of the same control (`links: A | B`) and of text into one line each. */
 function merge(items: Item[]): { depth: number; text: string }[] {
   const out: { depth: number; text: string }[] = [];
   for (let i = 0; i < items.length; ) {
@@ -428,11 +408,9 @@ function merge(items: Item[]): { depth: number; text: string }[] {
         out.push({ depth: first.depth, text: `text: ${clip(text, 160)}` });
     } else if (run.length > 1) {
       const names = run.map((t) => t.text);
-      // checkboxes, switches; links, buttons.
       const plural = first.role.replace(/(x|ch)$/, "$1e");
       let line = `${plural}s: ${clip(names[0] ?? "", 80)}`;
       let k = 1;
-      // Room for the separator and a " +N more" after it.
       for (
         ;
         k < names.length &&
@@ -454,33 +432,19 @@ function merge(items: Item[]): { depth: number; text: string }[] {
   return out;
 }
 
-/**
- * Indents the lines and keeps at most max, saying how many it left out;
- * each line at most 180 characters (a heading or name can run long).
- */
 function cap(lines: { depth: number; text: string }[], max: number) {
   const text = lines.map((l) => `${"  ".repeat(l.depth)}${clip(l.text, 180)}`);
   if (text.length <= max) return text;
   return [...text.slice(0, max - 1), `… ${text.length - max + 1} more lines`];
 }
 
-/** Where an a11y finding is: these, when named, around it. */
 const contexts = new Set([...landmarks, "form", "group"]);
-/**
- * s's words, lowercase: its runs of letters, marks and digits, composed
- * first so "é" typed as e + accent is the same word as "é".
- */
 const words = (s: string) =>
   s
     .normalize("NFC")
     .toLowerCase()
     .match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
-/**
- * Whether name holds what a control shows as whole words, spacing
- * aside: inline <kbd>s join (shows "Ctrl K", named "Search CtrlK"), but
- * "Logs" isn't in "Catalogs".
- */
 function holds(name: string, shown: string) {
   const want = words(shown).join("");
   const have = words(name);
@@ -509,7 +473,6 @@ export function a11y(nodes: AxNode[]): PageEvent[] {
     (n.childIds ?? []).flatMap((id) => byId.get(id) ?? []);
   const role = (n: AxNode) => str(n.role?.value);
   const name = (n: AxNode) => str(n.name?.value).replace(/\s+/g, " ").trim();
-  // Through ignored wrappers (a span is "none"); hidden text is ignored itself.
   const shows = (n: AxNode): string =>
     kids(n)
       .map((k) =>
@@ -546,8 +509,6 @@ export function a11y(nodes: AxNode[]): PageEvent[] {
         });
       } else if (controls.has(r)) {
         const text = shows(n);
-        // One character is an avatar's initial or an icon, not a label:
-        // the Account button shows "A" and is rightly named Account.
         if (words(text).join("").length > 1 && !holds(label, text)) {
           note({
             kind: "a11y",

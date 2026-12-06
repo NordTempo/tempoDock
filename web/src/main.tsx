@@ -15,7 +15,6 @@ import { ReauthHost } from "./ui/ReauthHost";
 import { NotFound, RouteError } from "./ui/RouteStates";
 import "./index.css";
 
-// A 401 anywhere means the session is gone: log in again, then come back.
 function onError(error: unknown) {
   const { pathname, href } = router.state.location;
   if (isUnauthorized(error) && pathname !== "/login") {
@@ -27,7 +26,6 @@ const queryClient = new QueryClient({
   queryCache: new QueryCache({ onError }),
   mutationCache: new MutationCache({ onError }),
   defaultOptions: {
-    // Live events keep the cache current, so focus refetches are noise.
     queries: { staleTime: 30_000, refetchOnWindowFocus: false },
   },
 });
@@ -35,17 +33,12 @@ const queryClient = new QueryClient({
 const router = createRouter({
   routeTree,
   context: { queryClient },
-  // Loaders read from the query cache, which has its own staleness rules.
   defaultPreloadStaleTime: 0,
   defaultPreload: "intent",
-  // Route errors render in place, so the sidebar stays usable.
   defaultErrorComponent: RouteError,
   defaultNotFoundComponent: NotFound,
 });
 
-// Pages outside any project open the project last looked at. On
-// navigation, not in a page's render: a hovered link's preload changes
-// nothing.
 router.subscribe("onResolved", () => {
   for (const match of router.state.matches) {
     if (

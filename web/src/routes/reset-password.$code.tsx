@@ -12,7 +12,6 @@ export const Route = createFileRoute("/reset-password/$code")({
   component: ResetPassword,
 });
 
-/** The rule for every password a person sets (checkNewPassword). */
 const MIN_PASSWORD = 12;
 
 const field = "field px-3 py-2.5 text-md aria-invalid:border-fail";

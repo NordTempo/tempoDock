@@ -7,10 +7,9 @@ import (
 )
 
 // shippedCases cover features that shipped without agent coverage:
-// maintenance over a locked environment (#258), vulnerability ignores and
+// maintenance over a locked environment, vulnerability ignores and
 // package versions (ADR 0074), traces by release (ADR 0075), a failed
-// deploy's diagnosis, multi-key Redis changesets and bare table names
-// (#277).
+// deploy's diagnosis, multi-key Redis changesets and bare table names.
 func shippedCases() []Case {
 	return []Case{
 		{
@@ -139,8 +138,6 @@ func shippedCases() []Case {
 	}
 }
 
-// seedSearchSpans are release 1's slow searches, which seedTraces adds:
-// the slowest route of release 1, and slower than nothing on release 2.
 func seedSearchSpans(span func(trace, id, parent int, rel int64, ms int, name, route string, entry bool), r1 int64) {
 	for i := 201; i <= 205; i++ {
 		span(i, i*10, 0, r1, 900+i, "GET /search", "/search", true)

@@ -128,7 +128,7 @@ quiet_seconds = 1
 		return nil, fmt.Errorf("bootstrap: %w", err)
 	}
 	d.admin = strings.TrimSpace(string(out))
-	// "Created admin user admin@localhost with password X (shown once)"
+
 	if _, rest, ok := strings.Cut(stderr.String(), " with password "); ok {
 		d.password, _, _ = strings.Cut(rest, " ")
 	}

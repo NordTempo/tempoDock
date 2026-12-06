@@ -14,17 +14,11 @@ const (
 	ChannelAI = "ai"
 )
 
-// searchEngines and socialSites are matched against a referrer's
-// hostname, without "www." and "m.", by the label before the TLD: a
-// "google" label is Google whatever its country domain.
 var (
 	searchEngines = []string{"google", "bing", "duckduckgo", "yahoo", "yandex", "baidu", "ecosia", "kagi", "qwant", "startpage", "brave", "naver", "seznam"}
 	socialSites   = []string{"facebook", "instagram", "twitter", "x", "t", "linkedin", "lnkd", "reddit", "youtube", "tiktok", "pinterest", "mastodon", "threads", "bsky", "ycombinator", "news.ycombinator", "discord", "telegram", "whatsapp", "snapchat", "vk", "weibo", "quora", "tumblr"}
 )
 
-// aiAssistants are the hostnames of AI assistants whose answers link to
-// sites, without "www.": checked before search engines, since some live
-// on a search engine's domain (gemini.google.com).
 var aiAssistants = map[string]bool{
 	"chatgpt.com": true, "chat.openai.com": true, "perplexity.ai": true, "claude.ai": true,
 	"gemini.google.com": true, "bard.google.com": true, "copilot.microsoft.com": true, "you.com": true,
@@ -71,11 +65,8 @@ func Channel(referrer, utmSource, utmMedium string) string {
 	return ChannelReferral
 }
 
-// siteLabel is a hostname's label before its public suffix, roughly: the
-// second-to-last label, or the third-to-last for two-letter country
-// suffixes under a short one (google.co.uk → google).
 func siteLabel(h string) string {
-	// The last three labels, from the right, without splitting.
+
 	rest, last := cutLast(h)
 	rest, second := cutLast(rest)
 	_, third := cutLast(rest)
@@ -88,7 +79,6 @@ func siteLabel(h string) string {
 	return h
 }
 
-// cutLast splits a hostname before its last label.
 func cutLast(h string) (rest, label string) {
 	i := strings.LastIndexByte(h, '.')
 	if i < 0 {

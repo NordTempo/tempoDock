@@ -35,11 +35,9 @@ const FirstSignedRelease = "v0.56.0"
 // workflow signs with it, and keep signing with the old one too until
 // the releases that only know it are no longer supported.
 var releaseKeys = []string{
-	"8uQjZq1kO37ezVv7EzN8eyrqOYXRGK2nsCRL/d3RSdU=", // bc6c45a08a65c136, 2026-11-17
+	"8uQjZq1kO37ezVv7EzN8eyrqOYXRGK2nsCRL/d3RSdU=",
 }
 
-// testKeys are keys TrustForTest added; extraKeys the server's
-// [updates] trusted_keys, set by TrustExtra.
 var (
 	testKeysMu sync.Mutex
 	testKeys   []ed25519.PublicKey
@@ -100,8 +98,6 @@ func VerifySums(version string, sums, sig []byte) (signed bool, err error) {
 	return true, nil
 }
 
-// signedByTrusted reports whether a line of sig is a trusted key's valid
-// signature of sums. Lines of keys it doesn't know are skipped.
 func signedByTrusted(sums, sig []byte) bool {
 	keys := trusted()
 	sc := bufio.NewScanner(bytes.NewReader(sig))
@@ -133,8 +129,6 @@ func TrustExtra(keys []ed25519.PublicKey) {
 	extraKeys = slices.Clone(keys)
 }
 
-// trusted decodes releaseKeys, plus the extra and test keys. Decoded per check,
-// which is rare, so nothing runs at start-up.
 func trusted() []ed25519.PublicKey {
 	out := make([]ed25519.PublicKey, 0, len(releaseKeys))
 	for _, k := range releaseKeys {

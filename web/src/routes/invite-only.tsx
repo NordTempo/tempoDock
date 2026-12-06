@@ -1,15 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSignInMethods } from "../features/sso/data";
 
-// Where an invite-only Dock sends someone an identity provider signed in
 // who has no account and no open invite (ADR 0065). They aren't signed
-// in: the query only says who the provider vouched for, for the page.
-// Anyone can make a link to this page, so it shows the provider only as
-// one of this Dock's own, by its label, and the email only if it is
-// shaped like one.
 type Search = { provider?: string; email?: string };
 
-/** An address as the page shows it: one email address, of a sane length. */
 const emailShape = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const Route = createFileRoute("/invite-only")({

@@ -12,11 +12,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 )
 
-// column is how a dimension reads from the events table: the SQL
-// expression for its value, the event kind it is about (0: any), and
-// whether it is the same on every event of a session (a visitor's
-// location, browser and device, a session's source). Every SQL fragment
-// here is a constant; values only ever travel as parameters.
 type column struct {
 	expr    string
 	kind    analytics.Kind
@@ -50,13 +45,8 @@ var columns = map[analytics.Dimension]column{
 	dimPlace:                    {placeExpr, 0, true},
 }
 
-// The entry page is the path of the event marked entry, a session's first
-// page view; the exit page is found per session at query time.
 const exitPage = "arg_max(path, ts)"
 
-// wholeSessions reports whether q's filters keep or drop whole sessions,
-// so the events they keep carry every session mark: no filter, or only
-// session dimensions and entry and exit pages.
 func wholeSessions(q analytics.Query) bool {
 	for _, f := range q.Filters {
 		if f.Dimension != analytics.DimEntryPage && f.Dimension != analytics.DimExitPage && !columns[f.Dimension].session {
@@ -72,12 +62,10 @@ type QueryError struct{ msg string }
 
 func (e *QueryError) Error() string { return e.msg }
 
-// badQuery returns a QueryError.
 func badQuery(format string, args ...any) error {
 	return &QueryError{msg: fmt.Sprintf(format, args...)}
 }
 
-// check validates q's range and filters.
 func check(q analytics.Query) error {
 	if q.To <= q.From {
 		return badQuery("the range is empty: from %d is not before to %d", q.From, q.To)
@@ -98,49 +86,34 @@ func check(q analytics.Query) error {
 	return nil
 }
 
-// known reports whether the store knows d: a column, or the entry or
-// exit page.
 func known(d analytics.Dimension) bool {
 	_, ok := columns[d]
 	return ok || d == analytics.DimEntryPage || d == analytics.DimExitPage
 }
 
-// params collects a statement's parameters.
 type params []any
 
-// add binds v and returns its placeholder.
 func (p *params) add(v any) string {
 	*p = append(*p, v)
 	return "$" + strconv.Itoa(len(*p))
 }
 
-// finish closes rows read to the end and returns what went wrong: an
-// error that ended the reading early (rows.Next only says it stopped),
-// or closing. Read loops that keep going after one result set end with it.
 func finish(rows *sql.Rows) error {
 	return errors.Join(rows.Err(), rows.Close())
 }
 
-// addU64 binds a UBIGINT (a fingerprint, segment or visitor ID) and
-// returns its placeholder. database/sql refuses uint64 arguments with the
-// high bit set, which random IDs have half the time, so it goes as text.
 func (p *params) addU64(v uint64) string {
 	return p.add(strconv.FormatUint(v, 10)) + "::UBIGINT"
 }
 
-// where is the WHERE clause for q's site and filters over events in
-// [from, to) (Unix ms), binding its values to p. q must be checked.
 func where(p *params, q analytics.Query, from, to int64) string {
 	return filtered(p, q, from, to, false)
 }
 
-// eventWhere is where for reads of custom events: a page filter keeps the
-// events sent on that page, not only its page views.
 func eventWhere(p *params, q analytics.Query, from, to int64) string {
 	return filtered(p, q, from, to, true)
 }
 
-// filtered is where; onAnyKind lets a page filter match any kind of event.
 func filtered(p *params, q analytics.Query, from, to int64, onAnyKind bool) string {
 	site, lo, hi := p.add(uint32(q.Site)), p.add(time.UnixMilli(from).UTC()), p.add(time.UnixMilli(to).UTC())
 	scope := "site_id = " + site + " AND ts >= " + lo + " AND ts < " + hi
@@ -174,11 +147,6 @@ func filtered(p *params, q analytics.Query, from, to int64, onAnyKind bool) stri
 	return b.String()
 }
 
-// distinct is the SQL that counts the distinct values of col: exact for
-// unfiltered queries, whose raw events are a day or two at the edges of
-// rolled-up days, and HyperLogLog (about 2% off) for filtered ones, which
-// read raw events over the whole range: an exact distinct count of
-// millions of visitors needs memory DuckDB's limit doesn't cover.
 func distinct(q analytics.Query, col string) string {
 	if len(q.Filters) > 0 {
 		return "approx_count_distinct(" + col + ")"
@@ -186,13 +154,10 @@ func distinct(q analytics.Query, col string) string {
 	return "count(DISTINCT " + col + ")"
 }
 
-// escapeLike escapes LIKE's wildcards in s.
 func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
-// plan splits q's range into rolled-up days and the raw events around
-// them (rollupSpan); filtered queries read raw events only.
 func (s *Store) plan(ctx context.Context, q analytics.Query) (span, error) {
 	if len(q.Filters) > 0 {
 		return span{raw: [][2]int64{{q.From, q.To}}}, nil
@@ -224,9 +189,7 @@ WHERE site_id = `+p.add(uint32(q.Site))+` AND day >= `+p.add(sp.from)+` AND day 
 	for _, r := range sp.raw {
 		w := where(&p, q, r[0], r[1])
 		if wholeSessions(q) {
-			// Only the sessions that began in the range: one that began
-			// before it has its entry outside, so its other marks must
-			// not count either.
+
 			began := "session_start >= " + p.add(time.UnixMilli(r[0]).UTC())
 			parts = append(parts, `SELECT `+distinct(q, "visitor_id")+`, count(*) FILTER (WHERE kind = 1), count(*) FILTER (WHERE entry),
        count(*) FILTER (WHERE engaged AND `+began+`), coalesce(sum(grew_ms) FILTER (WHERE `+began+`), 0), count(*) FILTER (WHERE kind <> 1)
@@ -258,7 +221,6 @@ FROM (` + strings.Join(parts, "\nUNION ALL\n") + `) AS parts (v, pv, se, en, gr,
 	return o, nil
 }
 
-// bucketWidths are the SQL intervals of the buckets, and their length.
 var bucketWidths = map[analytics.Bucket]struct {
 	sql string
 	ms  int64
@@ -268,8 +230,6 @@ var bucketWidths = map[analytics.Bucket]struct {
 	analytics.BucketDay:    {"INTERVAL 1 DAY", 86_400_000},
 }
 
-// maxPoints caps a series, so a minute series over a year is refused
-// instead of returning half a million points.
 const maxPoints = 2000
 
 // Series returns visitors and page views per bucket, for buckets with
@@ -322,8 +282,6 @@ GROUP BY b ORDER BY b`, p...)
 	return out, rows.Err()
 }
 
-// breakdownSQL is the raw-event part of a breakdown of q's dimension over
-// the events matching w: one row per value with its visitors and count.
 func breakdownSQL(q analytics.BreakdownQuery, w string) string {
 	visitors := distinct(q.Query, "visitor_id")
 	switch q.Dimension {
@@ -484,8 +442,7 @@ func (s *Store) Traffic(ctx context.Context, q analytics.TrafficQuery) ([]analyt
 		from := q.Hour - int64(d)*86_400_000
 		hours = append(hours, "(ts >= "+p.add(time.UnixMilli(from).UTC())+" AND ts < "+p.add(time.UnixMilli(from+3_600_000).UTC())+")")
 	}
-	// An event d days before the hour is 0 to 3,599,999 ms short of
-	// d whole days before the hour's last millisecond.
+
 	last := p.add(q.Hour + 3_599_999)
 	rows, err := s.db.QueryContext(ctx, `SELECT site_id, ((`+last+` - epoch_ms(ts)) // 86400000)::INTEGER AS ago, count(*)
 FROM events WHERE kind = 1 AND (`+strings.Join(hours, " OR ")+`) GROUP BY 1, 2`, p...)

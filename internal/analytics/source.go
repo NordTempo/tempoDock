@@ -5,9 +5,6 @@ import (
 	"strings"
 )
 
-// A source names where a batch of events came from, for the store's
-// cursors: "server:<id>" for a server's events spool. Other spools
-// prefix it with their name ("replay:server:<id>").
 const serverSourcePrefix = "server:"
 
 // ServerSource is the source of a server's events spool.

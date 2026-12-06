@@ -13,10 +13,6 @@ import (
 	"time"
 )
 
-// The requests below serve the registry's gateway
-// (internal/registry/gateway): it reads through to the bucket and uploads
-// what the registry wrote to its spool.
-
 // Info is an object's metadata, from a HEAD or a listing.
 type Info struct {
 	Key          string
@@ -158,7 +154,7 @@ func (c *Client) CompleteMultipart(ctx context.Context, key, id string, parts []
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	// S3 may answer 200 and put an error in the body.
+
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
 		return fmt.Errorf("s3: read the completed upload: %w", err)
@@ -180,13 +176,11 @@ func (c *Client) AbortMultipart(ctx context.Context, key, id string) error {
 	return resp.Body.Close()
 }
 
-// lastModified parses a Last-Modified header; zero when absent.
 func lastModified(h http.Header) time.Time {
 	t, _ := http.ParseTime(h.Get("Last-Modified"))
 	return t
 }
 
-// cmpOr is cmp.Or for ints (kept local to read like the call sites).
 func cmpOr(v, def int) int {
 	if v == 0 {
 		return def
@@ -203,5 +197,5 @@ func IsTransient(err error) bool {
 	if e, ok := errors.AsType[*Error](err); ok {
 		return e.Status >= 500 || e.Status == http.StatusTooManyRequests || e.Status == http.StatusRequestTimeout
 	}
-	return !errors.Is(err, context.Canceled) // a deadline is the store's slowness
+	return !errors.Is(err, context.Canceled)
 }

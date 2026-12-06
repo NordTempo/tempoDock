@@ -15,31 +15,12 @@ import (
 	"strconv"
 )
 
-// Each object is gzip, then AES-256-GCM in chunks of chunkSize bytes
-// (the STREAM construction), under a key of its own:
-//
-//	header = magic || salt (16 random bytes)
-//	key    = HKDF-SHA256(database key, salt, "dock-wal object " || file)
-//	chunk i is sealed under nonce 0 (7 bytes) || i (4 bytes) || last (1 byte)
-//	with header || file as additional data
-//
-// The database key is the archive key with the service's ID in its
-// derivation (ServiceKey), so no two databases share a key, and no two
-// objects do either: a fresh salt per object makes counter nonces safe
-// however many objects there are. A truncated object, chunks in another
-// order, a changed header or salt, or an object renamed to another file
-// or moved to another database fail to open.
-
-// magic starts every object.
 const magic = "DWAL2"
 
-// saltSize is the random salt in each object's header.
 const saltSize = 16
 
-// headerSize is magic and salt.
 const headerSize = len(magic) + saltSize
 
-// chunkSize is how much plaintext one sealed chunk holds.
 const chunkSize = 64 << 10
 
 // KeySize is the size of the archive key and of the keys derived from
@@ -64,8 +45,6 @@ func ServiceKey(archiveKey []byte, serviceID int64) ([]byte, error) {
 	return hkdf.Key(sha256.New, archiveKey, nil, "dock-wal service "+strconv.FormatInt(serviceID, 10), KeySize)
 }
 
-// objectKey is one object's key, from the database key, the object's
-// salt and its file name.
 func objectKey(key, salt []byte, file string) ([]byte, error) {
 	if len(key) != KeySize {
 		return nil, fmt.Errorf("the WAL archive key must be %d bytes", KeySize)
@@ -120,7 +99,6 @@ func Open(r io.Reader, key []byte, file string) (io.Reader, error) {
 	return gzip.NewReader(cr)
 }
 
-// objectAEAD is the cipher of the object whose header is header.
 func objectAEAD(key, header []byte, file string) (cipher.AEAD, error) {
 	k, err := objectKey(key, header[len(magic):], file)
 	if err != nil {
@@ -129,7 +107,6 @@ func objectAEAD(key, header []byte, file string) (cipher.AEAD, error) {
 	return newAEAD(k)
 }
 
-// additional is every chunk's additional data: the header and the file.
 func additional(header []byte, file string) []byte {
 	return append(append([]byte{}, header...), file...)
 }
@@ -145,8 +122,6 @@ func newAEAD(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-// nonce is chunk n's nonce: the object's key is its own, so a counter
-// is enough.
 func nonce(n uint32, last bool) []byte {
 	out := make([]byte, 12)
 	binary.BigEndian.PutUint32(out[7:], n)
@@ -156,7 +131,6 @@ func nonce(n uint32, last bool) []byte {
 	return out
 }
 
-// chunkWriter seals what it is given in chunks.
 type chunkWriter struct {
 	w    io.Writer
 	aead cipher.AEAD
@@ -169,7 +143,7 @@ func (c *chunkWriter) Write(p []byte) (int, error) {
 	written := 0
 	for len(p) > 0 {
 		if len(c.buf) == chunkSize {
-			// Full and more follows: not the last chunk.
+
 			if err := c.flush(false); err != nil {
 				return written, err
 			}
@@ -194,7 +168,6 @@ func (c *chunkWriter) flush(last bool) error {
 
 func (c *chunkWriter) close() error { return c.flush(true) }
 
-// chunkReader opens sealed chunks in order.
 type chunkReader struct {
 	r     *bufio.Reader
 	aead  cipher.AEAD
@@ -218,8 +191,6 @@ func (c *chunkReader) Read(p []byte) (int, error) {
 	return k, nil
 }
 
-// next opens the next chunk: a full one followed by more data, or the
-// last (which may be full too).
 func (c *chunkReader) next() error {
 	sealed := make([]byte, chunkSize+c.aead.Overhead())
 	k, err := io.ReadFull(c.r, sealed)

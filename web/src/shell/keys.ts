@@ -46,7 +46,6 @@ export type Shortcut = {
 
 export type LegendItem = { key: string; label: string };
 
-// Every mounted page's labelled shortcuts, for the legend and ? help.
 const legends = new Map<symbol, LegendItem[]>();
 let legendSnapshot: LegendItem[] = [];
 const listeners = new Set<() => void>();
@@ -66,7 +65,6 @@ export const useLegend = () =>
     () => legendSnapshot,
   );
 
-// A g-sequence is waiting for its second key until this time.
 let sequenceUntil = 0;
 
 /**

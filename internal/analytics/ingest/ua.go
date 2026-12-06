@@ -10,8 +10,6 @@ type Agent struct {
 	Device string
 }
 
-// browsers are checked in order: Chromium-based browsers also say Chrome
-// and Safari, so they come before them.
 var browsers = []struct{ mark, name string }{
 	{"Edg/", "Edge"}, {"EdgA/", "Edge"}, {"EdgiOS/", "Edge"}, {"OPR/", "Opera"},
 	{"SamsungBrowser/", "Samsung Internet"}, {"YaBrowser/", "Yandex"}, {"Vivaldi/", "Vivaldi"},
@@ -56,7 +54,6 @@ func ParseAgent(ua string) Agent {
 	return a
 }
 
-// major is the leading number of a version.
 func major(s string) string {
 	i := 0
 	for i < len(s) && i < 6 && s[i] >= '0' && s[i] <= '9' {
@@ -65,7 +62,6 @@ func major(s string) string {
 	return s[:i]
 }
 
-// osVersion is the major version after mark (iOS writes 17_4, macOS 10_15).
 func osVersion(ua, mark string) string {
 	i := strings.Index(ua, mark)
 	if i < 0 {

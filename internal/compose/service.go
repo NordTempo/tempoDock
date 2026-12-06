@@ -14,15 +14,11 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// mappedKeys are the service keys convertService maps (or warns about
-// itself, value by value).
 var mappedKeys = []string{
 	"image", "build", "environment", "env_file", "ports", "expose", "volumes", "depends_on",
 	"healthcheck", "command", "entrypoint", "mem_limit", "cpus", "deploy", "restart",
 }
 
-// unsupportedKeys are Compose service keys Dock can't apply, with what
-// happens instead ("" for the generic sentence).
 var unsupportedKeys = map[string]string{
 	"privileged":   "Privileged mode isn't supported, so the container runs unprivileged.",
 	"cap_add":      "Added capabilities aren't supported, so the container runs with Docker's default capabilities.",
@@ -35,7 +31,7 @@ var unsupportedKeys = map[string]string{
 	"volumes_from": "volumes_from isn't supported: Dock volumes belong to one service. Give this service its own volume.",
 	"ulimits":      "ulimits aren't applied, so the container runs with the server's default limits. If it needs more open files, raise default-ulimits in the server's Docker daemon settings.",
 	"init":         "init isn't applied, so the service's command runs as PID 1 without an init process. If it leaves zombie processes or ignores stop signals, add tini to the image as its entrypoint.",
-	// 30s is core's stopTimeout.
+
 	"stop_grace_period": "stop_grace_period isn't applied: Dock gives a container 30s to stop before it kills it.",
 	"shm_size":          "shm_size isn't applied, so /dev/shm has Docker's default 64 MB. Services that need more (browsers, some databases) may fail; write to a volume instead.",
 	"extra_hosts":       "extra_hosts isn't applied, so those hostnames don't resolve in the container. Use the service names of the environment, or full hostnames in variables.",
@@ -51,8 +47,6 @@ var unsupportedKeys = map[string]string{
 	"annotations": "", "attach": "", "label_file": "", "use_api_socket": "", "models": "", "provider": "",
 }
 
-// ignoredKeys are Compose service keys Dock ignores because it does the
-// job itself, with the reason; %[1]s stands for the service's Dock name.
 var ignoredKeys = map[string]string{
 	"container_name": "Dock names containers itself, so container_name is ignored. Other services in the environment reach this one at %[1]s.",
 	"hostname":       "Dock sets the hostname, so hostname is ignored. Other services in the environment reach this one at %[1]s.",
@@ -66,7 +60,6 @@ var ignoredKeys = map[string]string{
 	"tty":            "Dock services don't get a terminal, so tty is ignored.",
 }
 
-// convertService maps one service's settings.
 func (c *converter) convertService(s *svc) {
 	d := s.def
 	c.serviceKeys(s)
@@ -93,7 +86,6 @@ func (c *converter) convertService(s *svc) {
 	}
 }
 
-// serviceKeys warns about every key that isn't mapped.
 func (c *converter) serviceKeys(s *svc) {
 	for _, k := range s.def.keys {
 		if slices.Contains(mappedKeys, k) || strings.HasPrefix(k, "x-") {
@@ -131,8 +123,6 @@ func (c *converter) serviceKeys(s *svc) {
 	}
 }
 
-// source maps image and build, and recognises the database templates. It
-// returns the service's template.
 func (c *converter) source(s *svc) apitypes.Template {
 	d := s.def
 	image := ""
@@ -175,17 +165,10 @@ func (c *converter) source(s *svc) apitypes.Template {
 	return s.out.Template
 }
 
-// pgCompatible are PostgreSQL images with extensions, by repository name:
-// they stay image services, since the template runs plain PostgreSQL.
 var pgCompatible = []string{"pgvecto-rs", "pgvector", "postgis", "timescaledb", "timescaledb-ha", "vchord-postgres", "postgresql", "postgres"}
 
-// otherDatabases are database images Dock has no template for (or not
-// from Compose files yet: mysql and mariadb), by repository name; the
-// official mongo image is the mongodb template.
 var otherDatabases = []string{"mysql", "mariadb", "mongo", "mongodb", "clickhouse-server"}
 
-// databaseImage warns that a database image that isn't a template runs as
-// a plain image service, without Dock's backups.
 func (c *converter) databaseImage(s *svc, ref imageRef) {
 	switch name := ref.name(); {
 	case slices.Contains(pgCompatible, name):
@@ -195,8 +178,6 @@ func (c *converter) databaseImage(s *svc, ref imageRef) {
 	}
 }
 
-// build makes a source service: no image, a Dockerfile path inside the
-// context, and a Build entry saying where to deploy it from.
 func (c *converter) build(s *svc) {
 	b := s.def.Build
 	ctx := "."
@@ -231,9 +212,6 @@ func (c *converter) build(s *svc) {
 	}
 }
 
-// templateSettings handles a template service's settings: the template
-// replaces its command, volumes and health check. A Redis password in the
-// command is remembered so other services' copies become references.
 func (c *converter) templateSettings(s *svc) {
 	if s.out.Template != apitypes.TemplateRedis {
 		return
@@ -252,27 +230,22 @@ func (c *converter) templateSettings(s *svc) {
 	}
 }
 
-// candidate is a port that could be the service's port.
 type candidate struct {
 	portSpec
 	fromPorts bool
 }
 
-// nonHTTPPorts are well-known ports that don't speak HTTP.
 var nonHTTPPorts = []int{
 	21, 22, 25, 53, 110, 143, 389, 465, 587, 636, 993, 995, 1433, 1521, 1883, 2181, 3306, 4222,
 	5432, 5671, 5672, 6379, 6380, 8883, 9042, 9092, 11211, 27017, 61616,
 }
 
-// nonHTTPImages are images (by repository name) that don't speak HTTP.
 var nonHTTPImages = []string{
 	"mysql", "mariadb", "mongo", "mongodb", "rabbitmq", "memcached", "postgres", "postgresql", "postgis",
 	"redis", "redis-stack-server", "valkey", "keydb", "mosquitto", "eclipse-mosquitto", "nats", //nolint:misspell // image names
 	"zookeeper", "kafka", "cp-kafka", "cassandra",
 }
 
-// ports picks the service's port from ports and expose, and gives a
-// service that publishes an HTTP port a generated domain.
 func (c *converter) ports(s *svc, template apitypes.Template) {
 	var cands []candidate
 	for _, p := range s.def.Ports {
@@ -294,8 +267,7 @@ func (c *converter) ports(s *svc, template apitypes.Template) {
 	if template != apitypes.TemplateNone {
 		return
 	}
-	// The port is the first TCP one, preferring ports that aren't
-	// well-known non-HTTP ones (Pi-hole publishes DNS before its web UI).
+
 	var chosen *candidate
 	for i := range cands {
 		p := &cands[i]
@@ -345,7 +317,6 @@ func (c *converter) ports(s *svc, template apitypes.Template) {
 	}
 }
 
-// port parses one ports entry, in either form.
 func (c *converter) port(s *svc, p port) (portSpec, error) {
 	if p.long == nil {
 		return parsePort(c.str(s, "ports", p.short))
@@ -376,13 +347,10 @@ func (c *converter) port(s *svc, p port) (portSpec, error) {
 	return spec, nil
 }
 
-// isLoopback reports whether a host address is a loopback one.
 func isLoopback(ip string) bool {
 	return ip == "localhost" || ip == "::1" || strings.HasPrefix(ip, "127.")
 }
 
-// mounts maps named volumes, and anonymous ones to named volumes after
-// their path; bind mounts and tmpfs are warned about and not mounted.
 func (c *converter) mounts(s *svc) {
 	type named struct{ name, target string }
 	var vols []named
@@ -433,8 +401,7 @@ func (c *converter) mounts(s *svc) {
 			c.warn(s, "volumes", "The tmpfs mount at %s isn't supported, so files written there go to the container's own filesystem and are lost on the next deploy.", target)
 			continue
 		case "anonymous":
-			// Dock never makes anonymous volumes (they leak, one per
-			// container): the files get a named volume of their own.
+
 			source = path.Base(path.Clean(target))
 			c.warn(s, "volumes", "The anonymous volume at %s becomes a named volume, %s, so its files are kept across deploys.", target, source)
 		default:
@@ -478,9 +445,6 @@ func (c *converter) mounts(s *svc) {
 	slices.SortFunc(s.out.Volumes, func(a, b apitypes.VolumeExport) int { return strings.Compare(a.Name, b.Name) })
 }
 
-// bindMount warns that a bind mount isn't mounted, with what to do for
-// the kind of files it holds: the host's time zone or Docker socket, a
-// config file, or a data directory whose files would be lost.
 func (c *converter) bindMount(s *svc, source, target string, readOnly bool) {
 	mount := source + ":" + target
 	switch base := path.Base(target); {
@@ -495,7 +459,6 @@ func (c *converter) bindMount(s *svc, source, target string, readOnly bool) {
 	}
 }
 
-// volumePath is where the service mounts a volume, or "".
 func (s *svc) volumePath(name string) string {
 	for _, v := range s.out.Volumes {
 		if v.Name == name {
@@ -505,7 +468,6 @@ func (s *svc) volumePath(name string) string {
 	return ""
 }
 
-// dependsOn maps depends_on to Dock names.
 func (c *converter) dependsOn(s *svc) {
 	for _, dep := range s.def.DependsOn {
 		other := c.service(dep.service)
@@ -523,15 +485,12 @@ func (c *converter) dependsOn(s *svc) {
 	slices.Sort(s.out.DependsOn)
 }
 
-// defaultInterval and defaultRetries are Compose's health check defaults.
 const (
 	defaultInterval = 30 * time.Second
 	defaultRetries  = 3
 	maxTimeout      = 3600
 )
 
-// healthcheck maps an HTTP health check to the health check path, and
-// start_period to the timeout.
 func (c *converter) healthcheck(s *svc) {
 	h := s.def.Healthcheck
 	if h == nil {
@@ -616,8 +575,6 @@ func (c *converter) healthcheck(s *svc) {
 	s.out.HealthCheckTimeoutSeconds = min(maxTimeout, int((total+time.Second-1)/time.Second))
 }
 
-// httpCheck recognises an HTTP GET by curl or wget of a local URL and
-// returns its path and port (0: not given, or not a number).
 func httpCheck(words []string) (checkPath string, port int, ok bool) {
 	if len(words) < 2 {
 		return "", 0, false
@@ -626,7 +583,7 @@ func httpCheck(words []string) (checkPath string, port int, ok bool) {
 	if tool != "curl" && tool != "wget" {
 		return "", 0, false
 	}
-	// valueFlags take the next word as their value.
+
 	valueFlags := map[string][]string{
 		"curl": {"-o", "--output", "-w", "--write-out", "-H", "--header", "-m", "--max-time", "--connect-timeout",
 			"-u", "--user", "--retry", "--retry-delay", "-A", "--user-agent", "-e", "--referer", "-x", "--proxy", "--resolve"},
@@ -691,7 +648,7 @@ func (c *converter) command(s *svc) {
 		if words := c.commandWords(s, "command", s.def.Command); len(words) > 0 {
 			var b strings.Builder
 			enc := json.NewEncoder(&b)
-			enc.SetEscapeHTML(false) // && reads as && in the file
+			enc.SetEscapeHTML(false)
 			_ = enc.Encode(words)
 			s.out.StartCommand = strings.TrimSpace(b.String())
 		}
@@ -703,8 +660,6 @@ func (c *converter) command(s *svc) {
 	c.warn(s, "entrypoint", "Dock keeps the image's own entrypoint and runs the start command after it, so this entrypoint runs inside it instead of replacing it. Check that the image's entrypoint runs its arguments as a command.")
 }
 
-// commandWords splits a command into its arguments, as Compose does with
-// a string, interpolating each.
 func (c *converter) commandWords(s *svc, key string, cmd command) []string {
 	if !cmd.set {
 		return nil
@@ -721,7 +676,6 @@ func (c *converter) commandWords(s *svc, key string, cmd command) []string {
 	return words
 }
 
-// commandLine renders a command or entrypoint as one shell line.
 func (c *converter) commandLine(s *svc, key string, cmd command) string {
 	if !cmd.set {
 		return ""
@@ -736,7 +690,6 @@ func (c *converter) commandLine(s *svc, key string, cmd command) string {
 	return shellJoin(words)
 }
 
-// resources maps memory and CPU limits and warns about the rest of deploy.
 func (c *converter) resources(s *svc) {
 	d := s.def
 	memory, cpus := d.MemLimit, d.CPUs
@@ -815,7 +768,6 @@ func (c *converter) resources(s *svc) {
 	}
 }
 
-// upperFirst capitalises a sentence's first letter.
 func upperFirst(s string) string {
 	if s == "" {
 		return s
@@ -823,16 +775,11 @@ func upperFirst(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-// hostRuleRe matches a Traefik Host(...) matcher; quotedRe the hostnames
-// in it.
 var (
 	hostRuleRe = regexp.MustCompile(`Host\(([^)]*)\)`)
 	quotedRe   = regexp.MustCompile("[`\"']([^`\"']+)[`\"']")
 )
 
-// labels warns that container labels are ignored. A reverse proxy's
-// labels (Traefik, Caddy) get a warning naming the hostnames they route,
-// so the user can add them as domains.
 func (c *converter) labels(s *svc) {
 	all := labelsOf(s.def.Labels)
 	var proxies, hosts []string
@@ -882,7 +829,6 @@ func (c *converter) labels(s *svc) {
 		strings.Join(proxies, " and "), add)
 }
 
-// joinNames lists the names a service's secrets or configs entries refer to.
 func joinNames(entries []any) string {
 	names := make([]string, len(entries))
 	for i, e := range entries {
@@ -891,7 +837,6 @@ func joinNames(entries []any) string {
 	return strings.Join(names, ", ")
 }
 
-// isntArent agrees "isn't" with a count.
 func isntArent(n int) string {
 	if n == 1 {
 		return "isn't"
@@ -899,7 +844,6 @@ func isntArent(n int) string {
 	return "aren't"
 }
 
-// firstOr is the first element of list, or fallback.
 func firstOr(list []string, fallback string) string {
 	if len(list) == 0 {
 		return fallback
@@ -907,8 +851,6 @@ func firstOr(list []string, fallback string) string {
 	return list[0]
 }
 
-// extendsTarget says what an extends entry names: `extends: web`, or a map
-// with a service and maybe a file.
 func extendsTarget(v any) string {
 	m, ok := v.(map[any]any)
 	if !ok {

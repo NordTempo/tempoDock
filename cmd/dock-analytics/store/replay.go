@@ -59,7 +59,6 @@ CREATE TABLE IF NOT EXISTS replay_chunks (
 );
 `
 
-// replayDir is where a store's replay files are: next to its database.
 func (s *Store) replayDir() string {
 	if s.path == "" {
 		return ""
@@ -67,22 +66,17 @@ func (s *Store) replayDir() string {
 	return filepath.Join(filepath.Dir(s.path), "replay")
 }
 
-// replayFile is a site and day's file, relative to replayDir.
 func replayFile(site int64, day time.Time) string {
 	return filepath.Join(strconv.FormatInt(site, 10), day.Format(time.DateOnly), "chunks.zst")
 }
 
-// zstd coders, shared: EncodeAll and DecodeAll are safe for concurrent
-// use.
 var (
 	zenc, _ = zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
 	zdec, _ = zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(64<<20))
 )
 
-// gunzipPool reuses gzip readers for chunks' data.
 var gunzipPool sync.Pool
 
-// gunzip decompresses a chunk's data, at most max bytes.
 func gunzip(data []byte, max int64) ([]byte, error) {
 	zr, _ := gunzipPool.Get().(*gzip.Reader)
 	var err error
@@ -105,11 +99,8 @@ func gunzip(data []byte, max int64) ([]byte, error) {
 	return out, nil
 }
 
-// maxChunkRaw caps a chunk's events uncompressed: rrweb's JSON compresses
-// about ten times, so this is far above anything a 384 KB chunk holds.
 const maxChunkRaw = 32 << 20
 
-// placed is a chunk where its frame went.
 type placed struct {
 	day    time.Time
 	off    int64
@@ -141,8 +132,6 @@ func (s *Store) WriteReplayLimited(ctx context.Context, source string, position 
 	return res, nil
 }
 
-// writeReplay is WriteReplayLimited's transaction; due says the store's
-// size is to be checked now, with the locks let go.
 func (s *Store) writeReplay(ctx context.Context, source string, position uint64, chunks []analytics.ReplayChunk, locate Locator, lim analytics.StoreLimits) (res analytics.WriteResult, today time.Time, due bool, err error) {
 	dir := s.replayDir()
 	if dir == "" {
@@ -182,15 +171,14 @@ func (s *Store) writeReplay(ctx context.Context, source string, position uint64,
 			return err
 		}
 		if position <= cur {
-			return nil // written before
+			return nil
 		}
 		places, n, err := s.appendFrames(dir, chunks)
 		if err != nil {
 			return err
 		}
 		skipped = n
-		// The day's use is what went to disk: the frames, not the
-		// chunks as they came (which decided what fits).
+
 		clear(sp.add)
 		for i, p := range places {
 			if p.length > 0 {
@@ -237,9 +225,6 @@ func (s *Store) writeReplay(ctx context.Context, source string, position uint64,
 	return res, today, s.sizeDue(), nil
 }
 
-// appendFrames recompresses each chunk's events as a zstd frame and
-// appends it to its site and day's file, then syncs the files. A chunk
-// that isn't gzip gets no place (length 0) and is counted.
 func (s *Store) appendFrames(dir string, chunks []analytics.ReplayChunk) ([]placed, int, error) {
 	places := make([]placed, len(chunks))
 	files := map[string]*os.File{}
@@ -286,14 +271,11 @@ func (s *Store) appendFrames(dir string, chunks []analytics.ReplayChunk) ([]plac
 	return places, skipped, nil
 }
 
-// replayColumns are what replays filter by, as the chunks name them.
 var replayColumns = map[analytics.Dimension]string{
 	analytics.DimPage: "path", analytics.DimCountry: "country", analytics.DimBrowser: "browser",
 	analytics.DimOS: "os", analytics.DimDevice: "device", analytics.DimRelease: "release_id::VARCHAR",
 }
 
-// segmentsSQL is the segments of a site's chunks between two days, with
-// their visitors, times and what they share, bound to p.
 func segmentsSQL(p *params, site int64, from, to time.Time, having string) string {
 	return `SELECT segment, any_value(visitor_id) AS v, min(ts_first) AS s, max(ts_last) AS e,
        arg_min(path, seq) AS entry, arg_max(path, seq) AS exit, any_value(country) AS country, any_value(browser) AS browser,
@@ -338,7 +320,7 @@ func (s *Store) Replays(ctx context.Context, q analytics.ReplaysQuery) ([]analyt
 		limit = analytics.MaxReplays
 	}
 	from, to := time.UnixMilli(q.From).UTC(), time.UnixMilli(q.To).UTC()
-	// A replay that began in the range may have segments the day after.
+
 	segs := segmentsSQL(&p, q.Site, from.Truncate(24*time.Hour), to.Add(24*time.Hour), hv)
 	site := p.add(uint32(q.Site))
 	lo, hi := p.add(from), p.add(to)
@@ -390,8 +372,6 @@ FROM counted`+errorsOnly+` ORDER BY s DESC LIMIT `+strconv.Itoa(limit), p...)
 	return out, s.replayMarks(ctx, q.Site, out, visitors)
 }
 
-// replayMarks fills listed replays' marks: their visitors' page views and
-// errors in their time spans, in one query for the list.
 func (s *Store) replayMarks(ctx context.Context, site int64, out []analytics.Replay, visitors []uint64) error {
 	lo, hi := out[0].Start, out[0].End
 	in := make([]string, 0, len(visitors))
@@ -436,7 +416,6 @@ func (s *Store) replayMarks(ctx context.Context, site int64, out []analytics.Rep
 	return rows.Err()
 }
 
-// segmentRow is a segment as Replay reads it.
 type segmentRow struct {
 	id               uint64
 	visitor          uint64
@@ -468,7 +447,7 @@ func (s *Store) Replay(ctx context.Context, q analytics.ReplayQuery) (analytics.
 	if err != nil {
 		return analytics.ReplayDetail{}, err
 	}
-	// The visitor's segments around it: a visitor ID lasts a day.
+
 	var p params
 	segs := segmentsSQL(&p, q.Site, at.Truncate(24*time.Hour).Add(-24*time.Hour), at.Add(24*time.Hour), " HAVING any_value(visitor_id) = "+p.addU64(visitor))
 	rows, err := s.db.QueryContext(ctx, `SELECT segment, v, s, e, entry, exit, country, browser, os, device, rel, bytes::BIGINT, skew FROM (`+segs+`) ORDER BY s`, p...)
@@ -539,8 +518,6 @@ func (s *Store) Replay(ctx context.Context, q analytics.ReplayQuery) (analytics.
 	return d, tl.Err()
 }
 
-// stitch returns the session among a visitor's segments (by start) that
-// holds segment id: the run around it with no gap over the session gap.
 func stitch(segs []segmentRow, id uint64) []segmentRow {
 	start := 0
 	for i := range segs {
@@ -657,7 +634,6 @@ func (s *Store) ReplayData(ctx context.Context, site int64, segments []string, s
 	return bw.Flush()
 }
 
-// maxReplaySegments caps the segments of one ReplayData.
 const maxReplaySegments = 200
 
 // PruneReplays deletes a site's replays recorded on days before q.Before:

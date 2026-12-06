@@ -102,8 +102,7 @@ func (c *Client) Dashboard(ctx context.Context, q DashboardQuery) (Dashboard, er
 	if se, ok := errors.AsType[*StoreError](err); ok && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed) {
 		return c.dashboardParts(ctx, q)
 	}
-	// A store older than Compare compared with the range before: the
-	// comparison asked for is read on its own.
+
 	if err == nil && res.Compare != q.Compare {
 		res.Previous, res.Compare = Overview{}, q.Compare
 		if prev, ok := q.Previous(); ok {
@@ -113,15 +112,8 @@ func (c *Client) Dashboard(ctx context.Context, q DashboardQuery) (Dashboard, er
 	return res, err
 }
 
-// partsParallel is how many of dashboardParts' requests are in flight
-// at once: the store runs them one at a time, so more only saves round
-// trips to a store on another server.
 const partsParallel = 4
 
-// dashboardParts is Dashboard for a store without DashboardPath: an
-// overview for the range and the one before it, the series and each
-// breakdown, a request each, partsParallel at a time. The first error
-// cancels the rest and is the answer.
 func (c *Client) dashboardParts(ctx context.Context, q DashboardQuery) (Dashboard, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -227,7 +219,7 @@ func (c *Client) ReplayData(ctx context.Context, site int64, segments []string, 
 	q := url.Values{"site": {strconv.FormatInt(site, 10)}, "segment": segments}
 	var h http.Header
 	if gzipped {
-		// Set by hand, the transport leaves the answer compressed.
+
 		h = http.Header{"Accept-Encoding": {"gzip"}}
 	}
 	resp, err := c.sendWith(ctx, http.MethodGet, ReplayDataPath+"?"+q.Encode(), nil, -1, h)
@@ -347,7 +339,6 @@ func (c *Client) Restore(ctx context.Context, r io.Reader, size int64) (Restored
 	return res, json.UnmarshalRead(io.LimitReader(resp.Body, maxAnswer), &res)
 }
 
-// post sends in as JSON and decodes the answer into out.
 func (c *Client) post(ctx context.Context, path string, in, out any) error {
 	b, err := json.Marshal(in)
 	if err != nil {
@@ -356,12 +347,8 @@ func (c *Client) post(ctx context.Context, path string, in, out any) error {
 	return c.do(ctx, http.MethodPost, path, bytes.NewReader(b), out)
 }
 
-// maxAnswer caps an answer from the store.
 const maxAnswer = 8 << 20
 
-// do makes one call. A store that can't be reached is ErrOffline
-// (wrapped), a busy one ErrBusy; one that answers with an error returns
-// its message as a StoreError.
 func (c *Client) do(ctx context.Context, method, path string, body io.Reader, out any) error {
 	resp, err := c.send(ctx, method, path, body, -1)
 	if err != nil {
@@ -371,16 +358,10 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader, ou
 	return json.UnmarshalRead(io.LimitReader(resp.Body, maxAnswer), out)
 }
 
-// send makes one call and returns the answer when it is 200, for the
-// caller to read and close; size is the body's length, or -1 for do's
-// small bodies. A store that can't be reached is ErrOffline (wrapped), a
-// busy one ErrBusy; one that answers with an error returns its message as
-// a StoreError.
 func (c *Client) send(ctx context.Context, method, path string, body io.Reader, size int64) (*http.Response, error) {
 	return c.sendWith(ctx, method, path, body, size, nil)
 }
 
-// sendWith is send with extra request headers.
 func (c *Client) sendWith(ctx context.Context, method, path string, body io.Reader, size int64, header http.Header) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(c.BaseURL, "/")+path, body)
 	if err != nil {
@@ -485,8 +466,6 @@ func (c *Client) Retention(ctx context.Context, q RetentionQuery) ([]Cohort, err
 	return optional[[]Cohort](ctx, c, RetentionPath, q)
 }
 
-// optional posts q to path for a T, answering T's zero value when the
-// store is older than the path (404 or 405).
 func optional[T any](ctx context.Context, c *Client, path string, q any) (T, error) {
 	var res T
 	err := c.post(ctx, path, q, &res)

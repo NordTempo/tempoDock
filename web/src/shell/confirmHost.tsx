@@ -9,7 +9,6 @@ export type ConfirmRequest =
   | { kind: "restart"; ref: ServiceRef }
   | { kind: "rollback"; ref: ServiceRef; to: number };
 
-// Outside React, like openCreate: commands open it without a provider.
 let current: ConfirmRequest | null = null;
 const listeners = new Set<() => void>();
 

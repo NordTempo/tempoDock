@@ -84,7 +84,6 @@ export const healthRestarts = (status: ServiceView["service"]["status"]) =>
 export const isUnhealthy = (status: ServiceView["service"]["status"]) =>
   status.state === "running" && status.health === "unhealthy";
 
-/** How recent a restart must be for a running container to count as looping. */
 const LOOP_WINDOW_MS = 10 * 60_000;
 
 /**
@@ -130,7 +129,6 @@ export function containerState({
   }
   switch (status.state) {
     case "running":
-      // Health only qualifies running: empty means no ongoing check.
       if (status.health === "unhealthy") {
         return {
           tone: "fail",
@@ -159,10 +157,8 @@ export function containerState({
     // Stopped on purpose (ADR 0050): quiet, not a failure.
     case "stopped":
       return { tone: "mut", glyph: "○", label: "stopped" };
-    // Its environment is asleep: quiet too, the next request wakes it.
     case "asleep":
       return { tone: "info", glyph: "◌", label: "asleep" };
-    // With an active release, no container is a failure.
     case "none":
       return active_release
         ? { tone: "fail", glyph: "✕", label: "no container" }

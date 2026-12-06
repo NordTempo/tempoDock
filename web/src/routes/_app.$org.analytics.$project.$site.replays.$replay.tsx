@@ -4,10 +4,6 @@ import { analyticsSearch, devices } from "../features/analytics/loaders";
 import { ReplayPlayer } from "../features/analytics/ReplayPlayer";
 
 // A session replay (ADR 0037, phase A3), inside its site's page:
-// /nordtempo/analytics/shop/shop.example.com/replays/9f3c0a1b2c3d4e5f?t=146
-// t is seconds into the replay; at a moment (Unix ms), as an error's link
-// gives it, which opens a few seconds before. The list's range, filters,
-// errors and device come along for Previous and Next.
 type Search = AnalyticsSearch & {
   t?: number;
   at?: number;

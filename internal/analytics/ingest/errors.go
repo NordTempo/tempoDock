@@ -81,7 +81,7 @@ func topFrame(stack string) string {
 		}
 		file, ok := scriptFile(loc)
 		if !ok {
-			continue // <anonymous>, native code
+			continue
 		}
 		if fn = cut(fn, 120); fn != "" {
 			return fn + " (" + file + ")"

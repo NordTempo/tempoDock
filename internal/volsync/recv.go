@@ -46,14 +46,10 @@ func Recv(root string, ops io.Reader, manifest io.Writer) (Report, error) {
 	return a.rep, nil
 }
 
-// applier applies one pass's operations under root.
 type applier struct {
 	root string
 	r    *reader
-	// dirTimes are the times directories get once the pass is done,
-	// since creating and removing entries in them changes theirs: the
-	// source's for directories the pass sent, their own from before for
-	// the parents of what it changed.
+
 	dirTimes map[string]int64
 	tmp      int
 	rep      Report
@@ -116,7 +112,6 @@ func (a *applier) run() error {
 	}
 }
 
-// cut explains a stream that ended in the middle of a pass.
 func cut(err error) error {
 	if errors.Is(err, io.ErrUnexpectedEOF) {
 		return errors.New("the stream ended before the pass did: the source stopped sending")
@@ -124,8 +119,6 @@ func cut(err error) error {
 	return err
 }
 
-// finish gives directories their times, deepest first, and flushes the
-// file system so the copy is on disk before the pass reports success.
 func (a *applier) finish() error {
 	dirs := make([]string, 0, len(a.dirTimes))
 	for d := range a.dirTimes {
@@ -161,8 +154,6 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// touch notes the time of rel's parent before the pass changes what is
-// in it, unless it is noted already.
 func (a *applier) touch(rel string) {
 	if rel == "" {
 		return
@@ -183,8 +174,6 @@ func (a *applier) touch(rel string) {
 	}
 }
 
-// prepare returns rel's absolute path with whatever was there removed,
-// ready to be created anew.
 func (a *applier) prepare(rel string) (string, error) {
 	if rel == "" {
 		return "", errors.New("the stream replaces the volume's root: it is damaged")
@@ -208,8 +197,6 @@ func (a *applier) delete(rel string) error {
 	return nil
 }
 
-// dirOrMeta creates a directory (opDir) or updates an entry that stays
-// (opMeta), with mode, owner and time.
 func (a *applier) dirOrMeta(op byte, rel string, mode uint32, uid, gid int, mtime int64) error {
 	p, err := safePath(a.root, rel)
 	if err != nil {
@@ -249,8 +236,6 @@ func (a *applier) dirOrMeta(op byte, rel string, mode uint32, uid, gid int, mtim
 	return setTime(p, mtime)
 }
 
-// file writes a file's content into a temporary file next to it, checks
-// its hash, sets its metadata and renames it into place.
 func (a *applier) file(rel string) error {
 	p, err := safePath(a.root, rel)
 	if err != nil || rel == "" {
@@ -328,7 +313,7 @@ func (a *applier) file(rel string) error {
 	}
 	done = true
 	if racy != 0 {
-		mtime = 0 // sent again by the next pass
+		mtime = 0
 		a.rep.Racy++
 	}
 	if err := setTime(p, mtime); err != nil {
@@ -339,7 +324,6 @@ func (a *applier) file(rel string) error {
 	return nil
 }
 
-// createTemp creates a new file in dir that no entry of the pass uses.
 func (a *applier) createTemp(dir string) (*os.File, string, error) {
 	for {
 		a.tmp++
@@ -404,7 +388,6 @@ func (a *applier) node(rel string, mode uint32, rdev uint64, uid, gid int, mtime
 	return nil
 }
 
-// setTime sets a file's access and modification time to mtime.
 func setTime(p string, mtime int64) error {
 	ts := syscall.NsecToTimespec(mtime)
 	if err := syscall.UtimesNano(p, []syscall.Timespec{ts, ts}); err != nil {

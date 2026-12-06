@@ -11,10 +11,6 @@ import (
 	"strings"
 )
 
-// OTLP/JSON (the protobuf JSON mapping, with hex trace and span IDs):
-// 64-bit integers may come as strings or numbers, and enums as numbers or
-// their names.
-
 type jsonSpan struct {
 	TraceID           string         `json:"traceId"`
 	SpanID            string         `json:"spanId"`

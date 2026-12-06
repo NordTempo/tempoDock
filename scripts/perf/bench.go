@@ -67,11 +67,11 @@ func updateBaseline(o options) error {
 		About:   "Recorded by `make perf-baseline` (scripts/perf). Commit it with the change that moved the numbers; see docs/performance.md.",
 		Go:      runtime.Version(),
 		Waivers: old.Waivers,
-		// Kept for the parts -checks leaves out.
+
 		BinaryBytes: old.BinaryBytes, CalibrationNs: old.CalibrationNs, Benchmarks: old.Benchmarks,
 	}
 	if o.rerecord != "" {
-		// A few rows: the rest, the toolchain's name included, stay.
+
 		b.Go = old.Go
 		if err := rerecordBenchmarks(o, &b); err != nil {
 			return err
@@ -130,7 +130,7 @@ func checkBench(o options, t *table) error {
 	if err != nil {
 		return err
 	}
-	speed := 1.0 // how much slower this machine is than the baseline's
+	speed := 1.0
 	if base.CalibrationNs > 0 {
 		speed = calib / base.CalibrationNs
 	}
@@ -138,20 +138,13 @@ func checkBench(o options, t *table) error {
 	// o.baseRev on this machine (benchAtRev), and revName that revision.
 	var atRev map[string]bench
 	revName := ""
-	// judge compares a benchmark with its baseline. Allocations are the
-	// same on every machine, so allocsOK always gates; nsOK is a timing
-	// budget, which -soft-timing reports as a warning. With -soft-timing a
-	// time over its budget passes when the base revision, timed on this
-	// machine, is as slow: the change didn't make it slower.
+
 	judge := func(name string, r bench) (measured, budget string, allocsOK, nsOK bool) {
 		b := base.Benchmarks[name]
 		nsDelta := r.NsOp/speed/b.NsOp - 1
 		allocsOK = r.AllocsOp <= b.AllocsOp*(1+o.allocsTol)+2
 		measured = fmt.Sprintf("%s (%+.0f%%), %.0f allocs (%+.0f)", nsString(r.NsOp), nsDelta*100, r.AllocsOp, r.AllocsOp-b.AllocsOp)
-		// Parallel benchmarks' time depends on the core count, and file
-		// benchmarks' (io=) on the disk, kernel and other jobs' I/O, none
-		// of which calibration's CPU workload captures: only their
-		// allocations are gated. Their time still prints.
+
 		if strings.Contains(name, "parallel=") || strings.Contains(name, "io=") {
 			return measured, fmt.Sprintf("allocs +%.0f%%", o.allocsTol*100), allocsOK, true
 		}
@@ -186,14 +179,7 @@ func checkBench(o options, t *table) error {
 	}
 	if len(again) > 0 {
 		pattern := "^(" + strings.Join(funcs, "|") + ")$"
-		// One calibration number can't stand for every kind of code: a
-		// GitHub-hosted runner times the calibration about as fast as the
-		// baseline's machine but tight, allocation-free loops 1.5-2.8x
-		// slower (BenchmarkDrainEnqueue, BenchmarkScanBusy), so they read
-		// as regressions on every pull request. On shared runners
-		// (-soft-timing) the base revision, timed here, says whether this
-		// change made them slower. A local run keeps to the baseline, so
-		// a slowdown spread over several changes still shows.
+
 		if o.softTiming && o.baseRev != "" {
 			fmt.Fprintf(os.Stderr, "perf: timing benchmarks over budget at %s too: %s in %s\n", o.baseRev, pattern, strings.Join(again, " "))
 			br, name, err := benchAtRev(o, o.baseRev, again, pattern)
@@ -231,11 +217,7 @@ func checkBench(o options, t *table) error {
 			t.within("bench "+name, measured, budget, false)
 			continue
 		}
-		// Allocations are all but deterministic, so any rise past noise is
-		// a change's own: it warns, so the pull request that made it fixes
-		// it or re-records it with the reason, instead of the next one
-		// failing on the sum (#366 added 855 allocations to
-		// BenchmarkCoreReads/Changes under a 15% gate, unnoticed).
+
 		if b := base.Benchmarks[name].AllocsOp; r.AllocsOp > b*(1+allocsNoise)+2 {
 			t.add("bench "+name, measured, "allocs above the baseline: fix it, or re-record it with the reason", warn)
 			continue
@@ -276,8 +258,7 @@ type benchRuns struct {
 // row's time that moved past the ns tolerance: the scaling is rougher
 // than the tolerance between machines (CI and a dev VM differ by ~15%),
 // so rewriting every time would tighten budgets by noise. Rows edited by
-// hand skip the scaling and drift (#386's BenchmarkCheckEnvShadowed sat
-// 47% under its real time).
+// hand skip the scaling and drift.
 func rerecordBenchmarks(o options, b *baseline) error {
 	if b.CalibrationNs <= 0 {
 		return fmt.Errorf("the baseline has no calibration; record it whole with `make perf-baseline`")
@@ -344,8 +325,7 @@ func runBenchmarks(o options, dir string, pkgs []string, pattern string) (benchR
 		}
 	}
 	calib := []float64{calibrate(), calibrate()}
-	// A package of a nested module (cmd/dock-caddy) is tested from its
-	// module's directory: the root module doesn't have it.
+
 	byModule := map[string][]string{}
 	for _, p := range pkgs {
 		m := moduleOf(dir, p)

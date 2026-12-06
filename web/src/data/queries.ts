@@ -41,9 +41,6 @@ import type {
   TrafficRange,
 } from "./types";
 
-// Query keys are hierarchical so one invalidation covers a subtree:
-// ["project", "shop"] refreshes the overview, every environment's variables
-// and changes, and every service's releases.
 const envKey = (e: EnvRef) => ["project", e.project, "env", e.environment];
 const serviceKey = (s: ServiceRef) => [...envKey(s), "service", s.service];
 
@@ -145,7 +142,6 @@ export const serviceRef = (s: Service): ServiceRef => ({
 
 type Template = NonNullable<Service["template"]>;
 
-/** The port each database template listens on. */
 const templatePorts: Record<Template, number> = {
   postgres: 5432,
   pgvector: 5432,
@@ -720,8 +716,6 @@ export function useRevealedQuery<T, K extends QueryKey>(
   const { queryFn } = options;
   const { data, error } = useQuery({
     ...options,
-    // Reading the signal tells the query to cancel a reveal still on its
-    // way once nothing shows it, so its values never land in the cache.
     queryFn:
       typeof queryFn === "function"
         ? (context) => {

@@ -30,11 +30,9 @@ const src = join(web, "src");
 const out = resolve(web, "../docs/feature-map.md");
 
 const read = (path: string) => readFileSync(path, "utf8");
-/** Text for a table cell. */
 const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
 const code = (s: string) => `\`${s}\``;
 
-/** Where a help "Do" row's link goes, as a route with an optional #section. */
 function placeRoute(at: Place): string {
   if ("s" in at) return withHash(servicePlaces[at.s]);
   if ("p" in at) return withHash(projectPlaces[at.p]);
@@ -45,7 +43,6 @@ function withHash(p: { to: string; hash?: string }) {
   return p.hash ? `${p.to}#${p.hash}` : p.to;
 }
 
-// The routes, from the router's generated tree: id, path and file.
 const tree = read(join(src, "routeTree.gen.ts"));
 const files = new Map(
   [
@@ -64,11 +61,6 @@ const routes: Route[] = [
   redirect: redirectOf(files.get(name) ?? ""),
 }));
 
-/**
- * Where an old address sends people: a route with no component whose
- * beforeLoad throws a redirect, to a route (and #section) or to an href
- * it computes.
- */
 function redirectOf(file: string) {
   const text = read(join(src, file));
   const at = text.indexOf("throw redirect({");
@@ -80,10 +72,6 @@ function redirectOf(file: string) {
   return hash ? `${to}#${hash}` : to;
 }
 
-/**
- * A route that only says "Not found" (a catch-all whose beforeLoad
- * throws notFound, with no component): not a page.
- */
 function notFoundOnly(file: string) {
   const text = read(join(src, file));
   return (
@@ -92,13 +80,11 @@ function notFoundOnly(file: string) {
   );
 }
 
-/** The feature folders a source file imports, statically or lazily. */
 const featuresOf = (file: string) =>
   [...read(join(src, file)).matchAll(/["']\.\.\/features\/([\w-]+)\//g)].map(
     ([, f]) => `features/${f}`,
   );
 
-// Names people use for a page: help's places, then the console's tabs.
 const names = new Map<string, string>();
 for (const places of [servicePlaces, projectPlaces, orgPlaces]) {
   for (const p of Object.values(places)) {
@@ -113,11 +99,6 @@ for (const entry of consoleNav) {
     );
   }
 }
-/**
- * A page's name: declared, or its path's last words ("settings ›
- * members"); one under a list is "images › one", a project's or an
- * environment's own page its "overview".
- */
 function nameOf(path: string) {
   const known = names.get(path);
   if (known) return known;
@@ -133,7 +114,6 @@ function nameOf(path: string) {
     : `${last.slice(1)} overview`;
 }
 
-// The do rows' commands, by the route (and #section) they point at.
 const cliAt = new Map<string, string[]>();
 for (const id of topicIds) {
   for (const row of topics[id].do) {
@@ -144,7 +124,6 @@ for (const id of topicIds) {
   }
 }
 
-/** Which part of the UI a route belongs to. */
 function scopeOf(path: string) {
   if (path.startsWith("/console")) return "console";
   if (path.startsWith("/$org/$project/$environment/$service")) return "service";
@@ -153,8 +132,6 @@ function scopeOf(path: string) {
   return path === "/account" ? "account" : "signed out";
 }
 
-// One row per page; a layout and its index share a path and a row, whose
-// file is the layout's. Old addresses that only redirect get their own list.
 const pages = new Map<string, { route: Route; features: Set<string> }>();
 const redirects = new Map<string, string>();
 for (const route of routes) {
@@ -247,7 +224,6 @@ for (const s of sections) {
   );
 }
 
-// Panels and dialogs: no route, opened by a function in a feature.
 lines.push(
   "",
   "## Panels and dialogs",
@@ -311,9 +287,7 @@ if (process.argv.includes("--check")) {
   let current = "";
   try {
     current = read(out);
-  } catch {
-    // missing: stale
-  }
+  } catch {}
   if (current !== map) {
     console.error(
       "docs/feature-map.md is stale: run `pnpm gen:featuremap` in web/ (or make generate) and commit it.",

@@ -43,7 +43,6 @@ import {
 export const Route = createFileRoute("/_app/$org/")({
   loader: async ({ context: { queryClient } }) => {
     const projects = await queryClient.ensureQueryData(queries.projects());
-    // One project failing to load leaves its row without numbers.
     await Promise.allSettled(
       projects.map((p) =>
         queryClient.ensureQueryData(queries.overview(p.name)),
@@ -154,19 +153,10 @@ function Home() {
   );
 }
 
-/**
- * A project's health in one phrase, its worst state first: a failing
- * service or a failed deploy by name when there is one ("web r8 failed,
- * r9 still serving"), else a count; a deploy running; else what runs and
- * what doesn't. `last` is when its newest release was made. rank orders
- * the rows, worst first.
- */
 function health(o: ProjectOverview | undefined) {
   if (!o) return undefined;
   const services = (o.environments ?? []).flatMap((e) => e.services ?? []);
   const failing = services.filter(isFailing);
-  // A failed deploy counts while it is the news: the latest release, or
-  // the one a rollback answered (the overview's rule).
   const failedDeploys = services.flatMap((s) => {
     if (s.deploying) return [];
     if (s.latest_release?.status === "failed")
@@ -224,7 +214,6 @@ function health(o: ProjectOverview | undefined) {
       glyph: "◐" as const,
       text: "deploying",
     };
-  // Nothing broken: say what isn't running, if anything.
   const idle = [
     [
       services.filter((s) => !s.service.active_release && !s.deploying).length,
@@ -263,12 +252,6 @@ function health(o: ProjectOverview | undefined) {
   };
 }
 
-/**
- * Whether a project shows as a pipeline on the page: something in it is
- * broken, deploying or waiting (health ranks it), changes wait to apply,
- * a backup failed, or an image waits to be promoted. Quiet projects are a
- * row each, so ten of them still fit on a screen.
- */
 function busy(o: ProjectOverview | undefined, h: ReturnType<typeof health>) {
   if (!o) return false;
   if ((h?.rank ?? 0) > 0) return true;
@@ -291,7 +274,6 @@ function busy(o: ProjectOverview | undefined, h: ReturnType<typeof health>) {
 
 function NoProjects() {
   const org = useOrg();
-  // Only operators can list servers, so only they see where it runs.
   const server = useServersIfOperator().find((s) => s.local)?.name;
   const canCreate = canCreateProject(useSession());
   const steps = [
@@ -367,7 +349,6 @@ function NoProjects() {
   );
 }
 
-/** Open alerts the page lists; the rest are a count into the Inbox. */
 const NEEDS_SHOWN = 5;
 
 /**
@@ -411,18 +392,12 @@ function NeedsYou() {
   );
 }
 
-/** A release's image without its registry path, digests cut to 7. */
 const shortImage = (ref: string) =>
   (ref.split("/").at(-1) ?? ref).replace(
     /@sha256:([0-9a-f]{7})[0-9a-f]+/,
     "@$1",
   );
 
-/**
- * A deploy's audit event as a sentence after the service's name:
- * "r9 rolled back to r7", "deployed r1 from shop-web:1.4.0", "deployed r3"
- * for a build (dockBuilt).
- */
 function deployWords(e: AuditEvent) {
   const back = e.summary.match(/^release (\d+) rolls back to release (\d+)/);
   if (back) return `r${back[1]} rolled back to r${back[2]}`;
@@ -434,10 +409,6 @@ function deployWords(e: AuditEvent) {
   return `${pastLabel(e.action)} ${rest}`;
 }
 
-/**
- * The latest five deploys, rollbacks and restarts across the
- * organization: the service, what happened, where and how long ago.
- */
 function RecentDeploys() {
   const org = useOrg();
   const events = useQuery(queries.audit({ action: "release.", limit: 5 })).data;

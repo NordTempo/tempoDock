@@ -175,8 +175,7 @@ func (s *spdx) head(w *bufio.Writer) error {
 		},
 		"documentDescribes": []string{"SPDXRef-Image"},
 	}
-	// The head is the document without its closing brace, so packages and
-	// relationships can follow as they stream.
+
 	b, err := json.Marshal(doc)
 	if err != nil {
 		return err

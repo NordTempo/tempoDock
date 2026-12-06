@@ -6,9 +6,6 @@ import { remembered } from "./remembered";
 import type { ServiceRef } from "./types";
 
 // Traces (ADR 0075): a service's list and one trace, read when a view
-// opens. Spans arrive in batches from SDKs, so nothing here is live: a
-// list is fresh for half a minute, and a trace, once read, doesn't change
-// unless spans were still on their way.
 
 type Schemas = components["schemas"];
 export type TraceSummary = Schemas["TraceSummary"];

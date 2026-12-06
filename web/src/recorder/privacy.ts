@@ -54,13 +54,10 @@ export function withoutQuery(url: string) {
   return at < 0 ? url : url.slice(0, at);
 }
 
-/** The <meta> names a replay needs to look right; the rest lose their content. */
 const keptMeta = new Set(["viewport", "theme-color", "color-scheme"]);
 
-/** An rrweb event, as far as the scrubber reads it. */
 type Recorded = { type: number; data?: unknown };
 
-/** A serialized DOM node: only elements (type 2) have a tag and attributes. */
 type Node = {
   id?: number;
   type?: number;
@@ -69,20 +66,17 @@ type Node = {
   childNodes?: Node[];
 };
 
-/** A mutation's added nodes and changed attributes. */
 type Mutation = {
   source?: number;
   adds?: { node?: Node }[];
   attributes?: { id: number; attributes?: Record<string, unknown> }[];
 };
 
-/** rrweb's event types and the mutation source, as its events number them. */
 const fullSnapshot = 2;
 const incremental = 3;
 const meta = 4;
 const mutation = 0;
 
-/** The attribute an element loses (part of), if any. */
 function scrubbed(node: Node): "href" | "action" | "content" | undefined {
   switch (node.tagName?.toLowerCase()) {
     case "a":
@@ -101,7 +95,6 @@ function scrubbed(node: Node): "href" | "action" | "content" | undefined {
   return undefined;
 }
 
-/** attrs without what attr may not carry: a URL's query, or all of a meta's content. */
 function clean(attrs: Record<string, unknown> | undefined, attr: string) {
   const value = attrs?.[attr];
   if (!attrs || typeof value !== "string") return;

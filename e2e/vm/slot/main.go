@@ -46,16 +46,14 @@ import (
 	"time"
 )
 
-// slot is a row of e2e/README.md's table.
 type slot struct {
 	name, subnet string
-	any          bool // up may pick it when none is named
-	direct       bool // its Used by names a script, which takes no lock: --force only
+	any          bool
+	direct       bool
 }
 
 var rowRE = regexp.MustCompile("^\\| `([a-z0-9][a-z0-9-]*)` \\| `(10\\.[0-9]+\\.[0-9]+\\.0/24)` \\| (.*) \\|$")
 
-// parseSlots reads the slot table from e2e/README.md.
 func parseSlots(readme string) ([]slot, error) {
 	var slots []slot
 	for line := range strings.SplitSeq(readme, "\n") {
@@ -74,9 +72,6 @@ func parseSlots(readme string) ([]slot, error) {
 	return slots, nil
 }
 
-// host is where slots live: their state under tmp (/tmp/<slot>, up.sh's),
-// their locks under locks (this user's own directory) and whether Docker
-// has a slot's servers.
 type host struct {
 	tmp, locks string
 	isUp       func(name string) (bool, error)
@@ -85,9 +80,6 @@ type host struct {
 func (h host) envFile(name string) string   { return filepath.Join(h.tmp, name, "env") }
 func (h host) claimFile(name string) string { return filepath.Join(h.tmp, name, "claim") }
 
-// The lock is out of the slot's directory, which down.sh removes while
-// down holds the lock, and out of the shared /tmp, where another user's
-// file could stand in for it.
 func (h host) lockFile(name string) string { return filepath.Join(h.locks, name+".lock") }
 
 var (
@@ -95,15 +87,10 @@ var (
 	errForeign = errors.New("not a directory of yours (another user's slot, or a link)")
 )
 
-// slotLock is a slot's lock, held: flock(2) on its open file. The
-// scripts run under it inherit the file, so the lock is held until the
-// last process with it open (a docker command up.sh started, say) is gone.
 type slotLock struct{ f *os.File }
 
 func (l slotLock) release() { _ = l.f.Close() }
 
-// lock takes the slot's lock without waiting: errBusy when another
-// process holds it.
 func (h host) lock(name string) (slotLock, error) {
 	if err := os.MkdirAll(h.locks, 0o700); err != nil {
 		return slotLock{}, err
@@ -122,15 +109,13 @@ func (h host) lock(name string) (slotLock, error) {
 	return slotLock{f}, nil
 }
 
-// claim is who brought a slot up: a checkout's directory. live is false
-// once that directory is gone, which frees the slot.
 type claim struct {
 	owner, since string
 	live         bool
 }
 
 func (h host) claim(name string) (claim, bool) {
-	// A regular file only: a pipe left there would block the read.
+
 	if fi, err := os.Lstat(h.claimFile(name)); err != nil || !fi.Mode().IsRegular() {
 		return claim{}, false
 	}
@@ -153,9 +138,6 @@ func (h host) claim(name string) (claim, bool) {
 	return c, true
 }
 
-// writeClaim makes me the owner of slot name. The slot's directory is in
-// a shared /tmp, so it must be a real directory of this user's, and the
-// claim goes in by rename, which replaces a link instead of following it.
 func (h host) writeClaim(name, me string) error {
 	dir := filepath.Join(h.tmp, name)
 	if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
@@ -179,7 +161,6 @@ func (h host) writeClaim(name, me string) error {
 	return os.Rename(f.Name(), h.claimFile(name))
 }
 
-// ownDir checks that dir is a directory of this user's, not a link.
 func ownDir(dir string) error {
 	fi, err := os.Lstat(dir)
 	if err != nil {
@@ -193,8 +174,6 @@ func ownDir(dir string) error {
 
 var errNoSlot = errors.New("this checkout has no slot: name one (e2e/slot list)")
 
-// find returns the table's slot called name or, with name empty, the one
-// me claims.
 func (h host) find(slots []slot, me, name string) (slot, error) {
 	if name != "" {
 		i := slices.IndexFunc(slots, func(s slot) bool { return s.name == name })
@@ -218,9 +197,6 @@ func (h host) find(slots []slot, me, name string) (slot, error) {
 	return slot{}, fmt.Errorf("this checkout has %d slots: name one (e2e/slot list)", len(own))
 }
 
-// mayTouch says why me may not bring up or remove s, which it has locked:
-// another live checkout claims it, it is up without a claim, or it is
-// used by scripts that take no lock. force overrides those; a failed look at Docker it doesn't.
 func (h host) mayTouch(s slot, me string, force bool) error {
 	up, err := h.isUp(s.name)
 	if err != nil || force {
@@ -238,9 +214,6 @@ func (h host) mayTouch(s slot, me string, force bool) error {
 	return nil
 }
 
-// take locks the slot to bring up for me and claims it: NAME, the slot
-// me has, or the first free slot marked "any". The caller releases the
-// lock once up.sh is done.
 func (h host) take(slots []slot, me, name string, force bool) (slot, slotLock, error) {
 	if name == "" {
 		s, err := h.find(slots, me, "")
@@ -302,7 +275,6 @@ func (h host) take(slots []slot, me, name string, force bool) (slot, slotLock, e
 	return slot{}, slotLock{}, errors.New("no free slot: every slot marked \"any\" in e2e/README.md is up or claimed (e2e/slot list)")
 }
 
-// dockURL reads DOCK_URL from a slot's env file.
 func dockURL(env string) string {
 	for f := range strings.FieldsSeq(env) {
 		if v, ok := strings.CutPrefix(f, "DOCK_URL="); ok {
@@ -361,9 +333,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	// One place per user that never moves: the passwd entry's home, not
-	// $HOME or XDG_CACHE_HOME, which differ between shells.
-	// LookupId, unlike Current, never falls back to $HOME.
+
 	u, err := user.LookupId(strconv.Itoa(os.Getuid()))
 	if err != nil {
 		return fmt.Errorf("no passwd entry for uid %d, to keep the slot locks under: %w", os.Getuid(), err)
@@ -387,7 +357,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		// Not while up or down runs: the env file is written part way.
+
 		lk, err := h.lock(s.name)
 		if errors.Is(err, errBusy) {
 			return fmt.Errorf("slot %s is coming up or going down: wait for it, then e2e/slot env %s", s.name, s.name)
@@ -414,7 +384,7 @@ func run(args []string) error {
 		if err := script(me, "e2e/vm/down.sh", s, lk); err != nil {
 			return err
 		}
-		// down.sh goes on past a failed docker rm.
+
 		if up, err := h.isUp(s.name); err != nil {
 			return err
 		} else if up {
@@ -432,18 +402,12 @@ func run(args []string) error {
 	return fmt.Errorf("no command %s: up, env, down or list", cmd)
 }
 
-// script runs one of e2e/vm's scripts for slot s, on this terminal,
-// under the slot's lock lk. The script and what it starts inherit the
-// lock, so it is held until the last of them is gone, whatever happens to
-// this process. A signal to this process goes to the script, which this
-// process waits for; if this process dies the script is stopped
-// (stopWithParent).
 func script(root, path string, s slot, lk slotLock, args ...string) error {
 	cmd := exec.Command(filepath.Join(root, path), args...)
 	cmd.Env = append(os.Environ(), "E2E_SLOT="+s.name, "E2E_SUBNET="+s.subnet)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.ExtraFiles = []*os.File{lk.f}
-	// The parent-death signal follows the thread that started the script.
+
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	stopWithParent(cmd)
@@ -465,8 +429,6 @@ func script(root, path string, s slot, lk slotLock, args ...string) error {
 	}
 }
 
-// printEnv prints the line that sources slot s's env file, which must be
-// this user's own file: whoever wrote it decides what the shell runs.
 func printEnv(h host, s slot) error {
 	if err := ownDir(filepath.Dir(h.envFile(s.name))); err != nil {
 		return err
@@ -482,7 +444,7 @@ func printEnv(h host, s slot) error {
 	if err != nil {
 		return err
 	}
-	// up.sh writes E2E_SERVER_IPS last, once every server is up.
+
 	if !strings.Contains(string(env), "E2E_SERVER_IPS=") {
 		return fmt.Errorf("slot %s's bring-up didn't finish: e2e/slot up %s again, or down", s.name, s.name)
 	}
@@ -490,8 +452,6 @@ func printEnv(h host, s slot) error {
 	return nil
 }
 
-// dockerHas says whether Docker has any of slot name's containers (those
-// down.sh removes) or its network; an error when Docker can't say.
 func dockerHas(name string) (bool, error) {
 	for _, args := range [][]string{
 		{"ps", "-aq", "--filter", "name=^" + name + "-(cp|minio|node[0-9]+)$"},

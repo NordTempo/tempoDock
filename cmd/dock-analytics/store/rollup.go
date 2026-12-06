@@ -54,21 +54,15 @@ CREATE TABLE IF NOT EXISTS rollup_days (
 );
 `
 
-// span is how a query's range is read: rolled-up days [from, to) and raw
-// events in the raw ranges (Unix ms), all disjoint.
 type span struct {
 	from, to time.Time
 	raw      [][2]int64
 }
 
-// rolled reports whether the span has rolled-up days.
 func (s span) rolled() bool { return s.to.After(s.from) }
 
 const day = 24 * time.Hour
 
-// rollupSpan splits [from, to) (Unix ms) into the whole days that are
-// rolled up for site, and raw events before and after them. The rolled-up
-// days end at the first stale one and at the builder's progress.
 func (s *Store) rollupSpan(ctx context.Context, site, from, to int64) (span, error) {
 	first := time.UnixMilli(from).UTC().Add(day - time.Millisecond).Truncate(day)
 	last := time.UnixMilli(to).UTC().Truncate(day)
@@ -100,23 +94,17 @@ func (s *Store) rollupSpan(ctx context.Context, site, from, to int64) (span, err
 	return sp, nil
 }
 
-// builtThrough is the day the builder has rolled up every site to.
 func (s *Store) builtThrough() time.Time {
 	s.rollMu.Lock()
 	defer s.rollMu.Unlock()
 	return s.rolledTo
 }
 
-// siteDay names one site's day.
 type siteDay struct {
 	site int64
 	day  time.Time
 }
 
-// markStale records, in the open write transaction, that events arrived
-// for days that are over (a backlog, or a write across midnight), so
-// their rollups are rebuilt. It reports whether it marked any. Called
-// with writeMu held.
 func (s *Store) markStale(ctx context.Context, ex driver.ExecerContext, events []analytics.Event, now time.Time) (bool, error) {
 	today := now.UTC().Truncate(day).UnixMilli()
 	var days map[siteDay]bool
@@ -138,9 +126,6 @@ func (s *Store) markStale(ctx context.Context, ex driver.ExecerContext, events [
 	return len(days) > 0, nil
 }
 
-// kickRollups wakes the builder (RunRollups) after a write that made work
-// for it: stale days, or the first write of a new day. Called with
-// writeMu held.
 func (s *Store) kickRollups(now time.Time, stale bool) {
 	today := now.UTC().Truncate(day)
 	if !stale && today.Equal(s.lastWriteDay) {
@@ -175,7 +160,7 @@ func (s *Store) RunRollups(ctx context.Context, logf func(string, ...any)) {
 // write that brought them kicks it); any other failure stops the pass
 // there, so later days wait.
 func (s *Store) BuildRollups(ctx context.Context) error {
-	// A failed fill doesn't hold up the rollups; the next pass tries again.
+
 	var fillErr error
 	if !s.placesFilled.Load() {
 		if fillErr = s.fillPlaces(ctx); fillErr != nil {
@@ -202,16 +187,13 @@ func (s *Store) BuildRollups(ctx context.Context) error {
 		i = j
 	}
 	s.setBuiltThrough(today)
-	// After the days, so the cities they rolled up are asked for too.
+
 	if fillErr == nil {
 		fillErr = s.fillCities(ctx)
 	}
 	return fillErr
 }
 
-// fillCities runs the current registration's next batch of
-// FillCoordinates (FindCities): a full batch wakes the next pass at once,
-// the last one marks the registration done.
 func (s *Store) fillCities(ctx context.Context) error {
 	find := s.cities.Load()
 	if find == nil || find == s.citiesDone.Load() {
@@ -236,9 +218,6 @@ func (s *Store) fillCities(ctx context.Context) error {
 	return nil
 }
 
-// rollupWork lists the site days to roll up: the stale ones, and those
-// with events since the builder's progress that aren't rolled up, oldest
-// first.
 func (s *Store) rollupWork(ctx context.Context) ([]siteDay, error) {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -264,23 +243,14 @@ ORDER BY 2`, s.builtThrough(), s.now().UTC().Truncate(day))
 	return work, rows.Err()
 }
 
-// setBuiltThrough records the builder's progress (builtThrough).
 func (s *Store) setBuiltThrough(t time.Time) {
 	s.rollMu.Lock()
 	defer s.rollMu.Unlock()
 	s.rolledTo = t
 }
 
-// rollupDims are the dimensions rolled up: all of them, and the cities
-// for Places.
 var rollupDims = append(analytics.Dimensions[:len(analytics.Dimensions):len(analytics.Dimensions)], dimPlace)
 
-// buildDay rolls up one day for sites in one transaction, replacing what
-// was there. The events are read in the transaction's snapshot; if a
-// write marked one of the days stale meanwhile, the transaction is
-// dropped and the days stay stale, for the next pass. rollup_days, which
-// writes touch too, is only written at the commit, with writes held off,
-// so a write never conflicts with an open rollup.
 func (s *Store) buildDay(ctx context.Context, d time.Time, sites []int64) error {
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -331,8 +301,7 @@ FROM events WHERE `+scope+` GROUP BY site_id`, p...); err != nil {
 	defer s.writeMu.Unlock()
 	for i, site := range sites {
 		if s.staleGen[siteDay{site, d}] != gens[i] {
-			// Events arrived meanwhile: drop this rollup, and make sure
-			// the days read as stale, also after a restart.
+
 			_ = tx.Rollback()
 			for _, site := range sites {
 				if _, err := s.db.ExecContext(ctx, "INSERT OR REPLACE INTO rollup_days VALUES ($1, $2, true)", uint32(site), d); err != nil {
@@ -356,9 +325,6 @@ FROM events WHERE `+scope+` GROUP BY site_id`, p...); err != nil {
 	return nil
 }
 
-// rollupSQL selects one dimension's rollup rows for a day: (day, site,
-// dim, value, visitors, count), with day the placeholder of the day and
-// scope the WHERE clause for its sites and events.
 func rollupSQL(d analytics.Dimension, dayP, scope string) string {
 	head := "SELECT " + dayP + ", site_id, '" + string(d) + "', "
 	switch d {
@@ -377,7 +343,6 @@ func rollupSQL(d analytics.Dimension, dayP, scope string) string {
 	return head + c.expr + ", count(DISTINCT visitor_id), count(*) FROM events WHERE " + scope + kind + " GROUP BY site_id, " + c.expr
 }
 
-// loadRollupState reads how far rollups were built, at open.
 func (s *Store) loadRollupState(ctx context.Context) error {
 	var last sql.NullTime
 	if err := s.db.QueryRowContext(ctx, "SELECT max(day)::TIMESTAMP FROM rollup_days WHERE NOT stale").Scan(&last); err != nil {
@@ -389,8 +354,6 @@ func (s *Store) loadRollupState(ctx context.Context) error {
 	return nil
 }
 
-// pruneStep is how much of a site's events one delete covers, so a first
-// prune of a long history doesn't hold writes up for long.
 const pruneStep = 7 * day
 
 // Prune deletes a site's raw events and bot counts before q.Before (Unix

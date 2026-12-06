@@ -25,16 +25,14 @@ import (
 // Schedule is a parsed expression.
 type Schedule struct {
 	minute, hour, dom, month, dow uint64
-	// domAny and dowAny are fields written `*`: then only the other day
-	// field decides.
+
 	domAny, dowAny bool
 }
 
-// field is one position of an expression.
 type field struct {
 	name     string
 	min, max int
-	names    []string // names[i] is the value min+i
+	names    []string
 }
 
 var fields = [5]field{
@@ -71,7 +69,7 @@ func Parse(expr string) (Schedule, error) {
 		*dst[i] = bits
 	}
 	s.domAny, s.dowAny = parts[2] == "*", parts[4] == "*"
-	if s.dow&(1<<7) != 0 { // 7 is Sunday too
+	if s.dow&(1<<7) != 0 {
 		s.dow |= 1
 	}
 	if !s.matchesSomeDay() {
@@ -80,16 +78,13 @@ func Parse(expr string) (Schedule, error) {
 	return s, nil
 }
 
-// parse turns one field into a bit set of its values.
 func (f field) parse(p string) (uint64, error) {
 	var bits uint64
 	for item := range strings.SplitSeq(p, ",") {
 		rng, stepText, hasStep := strings.Cut(item, "/")
 		step := 1
 		if hasStep {
-			// A step past the field's values would only ever pick the
-			// first one, and one near the largest int would overflow the
-			// loop below.
+
 			most := f.max - f.min + 1
 			n, err := strconv.Atoi(stepText)
 			if err != nil || n < 1 || n > most {
@@ -129,7 +124,6 @@ func (f field) parse(p string) (uint64, error) {
 	return bits, nil
 }
 
-// value reads one number or name of the field.
 func (f field) value(s string) (int, error) {
 	for i, n := range f.names {
 		if s == n {
@@ -146,8 +140,6 @@ func (f field) value(s string) (int, error) {
 	return v, nil
 }
 
-// matchesSomeDay reports whether a day-of-month restriction can ever be
-// met by the months (31 in February never is), unless the weekday can.
 func (s Schedule) matchesSomeDay() bool {
 	if !s.dowAny && !s.domAny || s.domAny {
 		return true
@@ -166,7 +158,6 @@ func (s Schedule) matchesSomeDay() bool {
 	return false
 }
 
-// dayMatches reports whether t's day is one the schedule runs on.
 func (s Schedule) dayMatches(t time.Time) bool {
 	dom := s.dom&(1<<t.Day()) != 0
 	dow := s.dow&(1<<int(t.Weekday())) != 0
@@ -181,9 +172,6 @@ func (s Schedule) dayMatches(t time.Time) bool {
 	return dom || dow
 }
 
-// maxYears bounds Next's search; an expression that parses matches at
-// least once every few years (29 February every 4, with a leap year
-// skipped at most once in 8).
 const maxYears = 9
 
 // Next returns the first time after t (to the minute, in t's location)
@@ -191,8 +179,7 @@ const maxYears = 9
 func (s Schedule) Next(t time.Time) time.Time {
 	loc := t.Location()
 	t = t.Truncate(time.Minute)
-	// Due times only move forward on the wall clock: when it falls back
-	// an hour, the repeated times were due already.
+
 	from := wall(t)
 	t = t.Add(time.Minute)
 	limit := t.Year() + maxYears
@@ -205,7 +192,7 @@ func (s Schedule) Next(t time.Time) time.Time {
 			t = time.Date(y, mo, d+1, 0, 0, 0, 0, loc)
 		case s.hour&(1<<t.Hour()) == 0:
 			next := time.Date(y, mo, d, t.Hour()+1, 0, 0, 0, loc)
-			if !next.After(t) { // a repeated hour: move past it
+			if !next.After(t) {
 				next = t.Add(time.Hour).Truncate(time.Hour)
 			}
 			t = next
@@ -218,7 +205,6 @@ func (s Schedule) Next(t time.Time) time.Time {
 	return time.Time{}
 }
 
-// wall is t's wall clock reading, to compare across a clock change.
 func wall(t time.Time) time.Time {
 	y, mo, d := t.Date()
 	return time.Date(y, mo, d, t.Hour(), t.Minute(), 0, 0, time.UTC)

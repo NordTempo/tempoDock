@@ -25,7 +25,7 @@ var dbImages = map[string]struct {
 	args []string
 	port string
 }{
-	// pg_stat_statements loaded, for the Health view's slow queries.
+
 	"postgres": {[]string{"-e", "POSTGRES_PASSWORD=" + pgPassword, "-e", "POSTGRES_DB=app", "postgres:17-alpine", "-c", "shared_preload_libraries=pg_stat_statements"}, "5432"},
 	"redis":    {[]string{"redis:7-alpine"}, "6379"},
 }
@@ -52,7 +52,7 @@ func startDatabase(kind string) (*database, error) {
 	d.addr = strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
 	ready := []string{"exec", d.name, "redis-cli", "ping"}
 	if kind == "postgres" {
-		// The image's init runs a server without TCP first; wait for the real one.
+
 		ready = []string{"exec", d.name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "app"}
 	}
 	for start := time.Now(); exec.Command("docker", ready...).Run() != nil; time.Sleep(200 * time.Millisecond) {

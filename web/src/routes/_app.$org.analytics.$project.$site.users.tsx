@@ -7,7 +7,6 @@ import { useSiteView } from "../features/analytics/SitePage";
 import { UsersView } from "../features/analytics/UsersView";
 
 // A site's users (ADR 0122): …/users?user=<id>, the person whose profile
-// shows (the first if none).
 type Search = AnalyticsSearch & { user?: string };
 
 export const Route = createFileRoute(

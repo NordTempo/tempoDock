@@ -23,7 +23,6 @@ export function isFailing(s: ServiceView) {
   return expected && state === "none";
 }
 
-/** Worst first: broken things, then things waiting on a human. */
 const severity = (p: Problem) => {
   switch (p.kind) {
     case "crashed":
@@ -43,10 +42,6 @@ const severity = (p: Problem) => {
   }
 };
 
-/**
- * Alert kinds the overview already derives from live state; their alerts
- * would show twice.
- */
 const derived = new Set([
   "deploy_failed",
   "crash_loop",

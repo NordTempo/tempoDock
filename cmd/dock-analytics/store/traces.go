@@ -40,49 +40,37 @@ type Traces struct {
 	db          *sql.DB
 	connector   *duckdb.Connector
 	memoryLimit string
-	// gate lets everything that uses the database run together (read
-	// locked), and Trim alone (locked), as for the analytics store.
+
 	gate sync.RWMutex
 
-	// mu serializes span writes and prunes: one transaction at a time,
-	// and the usage counts below.
 	mu sync.Mutex
-	// usageDay is the UTC day usage counts; a write on a new day starts
-	// it over.
+
 	usageDay time.Time
 	usage    map[usageKey]*usageRow
 	orgSpans map[int64]int64
-	// keepFrom is the first day spans are taken for (the last prune's).
+
 	keepFrom time.Time
-	// writes counts writes since the last size check, and unchecked the
-	// bytes of spans (spanBytes) written since.
+
 	writes    int
 	unchecked int64
-	// full are the orgs whose spans are refused until a size check finds
-	// the database within its size again (enforceTraceSize).
+
 	full map[int64]bool
 
-	// daysMu guards days and mdays: the spans and metric points day
-	// tables there are, which queries read without waiting for a write.
 	daysMu sync.RWMutex
 	days   map[time.Time]bool
 	mdays  map[time.Time]bool
-	// rolled are the days of metric points rolled up into hours.
+
 	rolled map[time.Time]bool
 
-	// seriesDay is the UTC day series holds each service's series and
-	// metric names of, for the metrics caps (metrics.go); mu guards them.
 	seriesDay  time.Time
 	series     map[int64]*todaySeries
 	nextSeries uint32
-	// rolledTo is the day before which every day of points is rolled up
-	// into hours (rollupBefore), as of the last write; mu guards it.
+
 	rolledTo time.Time
 
 	now func() time.Time
 }
 
-// tracesSchema is what the traces database holds besides its day tables.
 const tracesSchema = `
 CREATE TABLE IF NOT EXISTS cursors (
     source   VARCHAR PRIMARY KEY,
@@ -101,9 +89,6 @@ CREATE TABLE IF NOT EXISTS usage (
 );
 `
 
-// dayTableSchema is one day's spans table; %s is its name. Columns are in
-// the order WriteSpans appends them. Low-cardinality strings (names,
-// routes, methods) are dictionary-encoded by DuckDB per row group.
 const dayTableSchema = `
 CREATE TABLE IF NOT EXISTS %s (
     start_us    BIGINT NOT NULL,
@@ -132,29 +117,18 @@ CREATE TABLE IF NOT EXISTS %s (
     events      VARCHAR NOT NULL
 )`
 
-// spanColumns are a day table's columns as a span is read back.
 const spanColumns = `org_id, project_id, env_id, service_id, release_id, trace_hi, trace_lo, span_id, parent_id,
     start_us, dur_us, name, kind, status, entry, method, route, http_status, error_fp, kept, attrs, events`
 
-// Days the store takes spans for, around now: a span for a day further
-// back than maxTraceAge (or before the last prune) or after tomorrow is
-// rejected, so a clock that is off can't create tables for random days.
 const maxTraceAge = 30 * 24 * time.Hour
 
-// sizeCheckEvery is how many writes go between two checks of the traces
-// database's size against TraceLimits.MaxBytes (and a new day's first
-// write checks too). Spans worth a sizeCheckShare of MaxBytes are checked
-// at once, so what is written between two checks is small next to the
-// size whatever the spans weigh.
 const (
 	sizeCheckEvery = 100
 	sizeCheckShare = 16
 )
 
-// usageKey names a service's usage row.
 type usageKey struct{ org, service int64 }
 
-// usageRow is a service's usage today.
 type usageRow struct{ spans, errors, bytes, rejected int64 }
 
 // OpenTraces opens (creating if needed) the trace store's database at
@@ -177,8 +151,6 @@ func OpenTraces(ctx context.Context, path string, opts Options) (*Traces, error)
 	return s, nil
 }
 
-// load creates the tables and loads the day tables there are and
-// today's usage and series.
 func (s *Traces) load(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, tracesSchema+metricsSchema); err != nil {
 		return fmt.Errorf("create the traces tables: %w", err)
@@ -272,7 +244,6 @@ func (s *Traces) FileBytes(ctx context.Context) (int64, error) {
 	return fi.Size(), nil
 }
 
-// loadUsage reads day's usage rows into memory.
 func (s *Traces) loadUsage(ctx context.Context, day time.Time) error {
 	t := s
 	t.usageDay, t.usage, t.orgSpans = day, map[usageKey]*usageRow{}, map[int64]int64{}
@@ -293,17 +264,13 @@ func (s *Traces) loadUsage(ctx context.Context, day time.Time) error {
 	return rows.Err()
 }
 
-// utcDay is t's UTC day at midnight.
 func utcDay(t time.Time) time.Time {
 	y, m, d := t.UTC().Date()
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
-// dayTable is the name of day's spans table.
 func dayTable(day time.Time) string { return "spans_" + day.Format("20060102") }
 
-// spanBytes is about what a span costs on disk before compression, for
-// the usage counts.
 func spanBytes(sp *analytics.Span) int64 {
 	return int64(64 + len(sp.Name) + len(sp.Method) + len(sp.Route) + len(sp.ErrorFP) + len(sp.Attrs) + len(sp.Events))
 }
@@ -330,8 +297,6 @@ func (s *Traces) WriteSpans(ctx context.Context, source string, position uint64,
 	keepFrom := later(t.keepFrom, today.Add(-maxTraceAge))
 	lastDay := today.Add(24 * time.Hour)
 
-	// Decide every span first: the caps' counts change only once the
-	// write commits.
 	byDay := map[time.Time][]*analytics.Span{}
 	delta := map[usageKey]*usageRow{}
 	orgDelta := map[int64]int64{}
@@ -339,7 +304,7 @@ func (s *Traces) WriteSpans(ctx context.Context, source string, position uint64,
 	for i := range spans {
 		sp := &spans[i]
 		if sp.Org <= 0 || sp.Service <= 0 {
-			invalid++ // no service to count it for
+			invalid++
 			continue
 		}
 		k := usageKey{sp.Org, sp.Service}
@@ -357,8 +322,7 @@ func (s *Traces) WriteSpans(ctx context.Context, source string, position uint64,
 			d.rejected++
 			continue
 		}
-		// A failed span is an error span whatever it says it was kept
-		// for: nodes before kept reasons left them unset.
+
 		important := sp.Kept == analytics.KeptError || sp.Kept == analytics.KeptForced || sp.Error()
 		switch {
 		case important && lim.ErrorDay > 0 && u.errors+d.errors >= lim.ErrorDay,
@@ -490,8 +454,6 @@ func (s *Traces) WriteSpans(ctx context.Context, source string, position uint64,
 	return res, nil
 }
 
-// tracesCursorOf reads source's position in the traces database, 0 for a
-// new source.
 func tracesCursorOf(ctx context.Context, qr driver.QueryerContext, source string) (uint64, error) {
 	rows, err := qr.QueryContext(ctx, "SELECT position FROM cursors WHERE source = $1", []driver.NamedValue{{Ordinal: 1, Value: source}})
 	if err != nil {
@@ -500,7 +462,7 @@ func tracesCursorOf(ctx context.Context, qr driver.QueryerContext, source string
 	defer func() { _ = rows.Close() }()
 	dest := make([]driver.Value, 1)
 	if err := rows.Next(dest); err != nil {
-		return 0, nil // no row: a new source
+		return 0, nil
 	}
 	v, _ := dest[0].(uint64)
 	return v, nil
@@ -518,8 +480,6 @@ func (s *Traces) SpansCursor(ctx context.Context, source string) (uint64, error)
 	return pos, err
 }
 
-// appendSpans writes spans to table with DuckDB's appender, in the open
-// transaction on c.
 func appendSpans(c driver.Conn, table string, spans []*analytics.Span) error {
 	a, err := duckdb.NewAppenderFromConn(c, "", table)
 	if err != nil {
@@ -535,18 +495,15 @@ func appendSpans(c driver.Conn, table string, spans []*analytics.Span) error {
 			return err
 		}
 	}
-	return a.Close() // flushes
+	return a.Close()
 }
 
-// hasDay reports whether day has a spans table.
 func (s *Traces) hasDay(day time.Time) bool {
 	s.daysMu.RLock()
 	defer s.daysMu.RUnlock()
 	return s.days[day]
 }
 
-// daysIn lists the day tables that hold spans starting in [from, to)
-// (Unix µs), oldest first.
 func (s *Traces) daysIn(from, to int64) []time.Time {
 	s.daysMu.RLock()
 	defer s.daysMu.RUnlock()
@@ -561,7 +518,6 @@ func (s *Traces) daysIn(from, to int64) []time.Time {
 	return days
 }
 
-// allDays lists every day table, oldest first.
 func (s *Traces) allDays() []time.Time {
 	s.daysMu.RLock()
 	defer s.daysMu.RUnlock()
@@ -573,9 +529,6 @@ func (s *Traces) allDays() []time.Time {
 	return days
 }
 
-// spansOf is a FROM clause reading cols of days' tables as one: a UNION
-// ALL that DuckDB pushes filters into. Table names come from days, never
-// from input.
 func spansOf(days []time.Time, cols string) string {
 	var b strings.Builder
 	b.WriteString("(")
@@ -589,8 +542,6 @@ func spansOf(days []time.Time, cols string) string {
 	return b.String()
 }
 
-// traceSlack is how far Trace reads around the time it is given: a
-// trace's spans start within it of each other.
 const traceSlack = time.Hour
 
 // Traces lists the entry spans that match q, in two queries however many
@@ -615,15 +566,12 @@ func (s *Traces) Traces(ctx context.Context, q analytics.TracesQuery) (analytics
 	case analytics.SortNewest, "":
 		order = "start_us DESC"
 	case analytics.SortSlowest:
-		// No tie-breaker: a second sort key doubles the sort, and equal
-		// durations to the microsecond are rare.
+
 		order = "dur_us DESC"
 	default:
 		return res, &QueryError{fmt.Sprintf("unknown order %q; use newest or slowest", q.Sort)}
 	}
-	// Every fragment is a constant and values are parameters, but for the
-	// services, which are integer literals (intList). cols are what the
-	// filters read, which the first query's day tables select.
+
 	where := "entry AND org_id = $1 AND service_id IN (" + intList(q.Services) + ") AND start_us >= $2 AND start_us < $3"
 	cols := []string{"start_us", "dur_us", "entry", "org_id", "service_id"}
 	args := []any{uint32(q.Org), q.From, q.To}
@@ -670,8 +618,7 @@ func (s *Traces) Traces(ctx context.Context, q analytics.TracesQuery) (analytics
 	if q.MinDuration > 0 {
 		add("dur_us >= $%d", "", q.MinDuration)
 	}
-	// Twice the page: a trace can enter the service twice (Caddy's edge
-	// span and the app's, or a call to itself), and is listed once.
+
 	args = append(args, 2*limit+1)
 	s.gate.RLock()
 	defer s.gate.RUnlock()
@@ -680,7 +627,6 @@ func (s *Traces) Traces(ctx context.Context, q analytics.TracesQuery) (analytics
 		return res, nil
 	}
 
-	// The page: entry spans by start and duration alone.
 	rows, err := s.db.QueryContext(ctx, fmt.Sprintf("SELECT start_us, dur_us FROM %s WHERE %s ORDER BY %s LIMIT $%d",
 		spansOf(days, columnList(cols)), where, order, len(args)), args...)
 	if err != nil {
@@ -706,9 +652,6 @@ func (s *Traces) Traces(ctx context.Context, q analytics.TracesQuery) (analytics
 		return res, nil
 	}
 
-	// The page's spans: the same filters within the box of starts and
-	// durations the page spans hold the page and only ties beside it,
-	// which its starts and durations tell apart.
 	first, last, shortest, longest := page[0].start, page[0].start, page[0].dur, page[0].dur
 	at := make(map[pageKey][]int, len(page))
 	for i, k := range page {
@@ -737,7 +680,7 @@ func (s *Traces) Traces(ctx context.Context, q analytics.TracesQuery) (analytics
 		}
 		slots := at[k]
 		if len(slots) == 0 {
-			continue // a tie beside the page
+			continue
 		}
 		i := slots[0]
 		at[k] = slots[1:]
@@ -756,11 +699,8 @@ func (s *Traces) Traces(ctx context.Context, q analytics.TracesQuery) (analytics
 	return res, nil
 }
 
-// pageKey is an entry span of a trace list's page: its start and
-// duration.
 type pageKey struct{ start, dur int64 }
 
-// columnList joins cols, each once, for a SELECT.
 func columnList(cols []string) string {
 	seen := make(map[string]bool, len(cols))
 	var b strings.Builder
@@ -777,9 +717,6 @@ func columnList(cols []string) string {
 	return b.String()
 }
 
-// intList writes ids as a list of SQL integer literals, "1, 2, 3": safe
-// in SQL, since they are numbers formatted here. DuckDB filters IN with
-// literals while it scans.
 func intList(ids []int64) string {
 	var b strings.Builder
 	for i, id := range ids {
@@ -815,7 +752,7 @@ func (s *Traces) Trace(ctx context.Context, q analytics.TraceQuery) (analytics.T
 	if limit <= 0 || limit > analytics.MaxTraceSpans {
 		limit = analytics.MaxTraceSpans
 	}
-	// A page starts after the cursor, by start and span ID (the order).
+
 	afterStart, afterSpan := int64(-1<<62), int64(-1<<63)
 	if q.After != nil {
 		afterStart, afterSpan = q.After.Start, int64(q.After.Span)
@@ -931,7 +868,6 @@ func (s *Traces) PruneTraces(ctx context.Context, q analytics.TracePrune) (analy
 	return res, nil
 }
 
-// dropDay drops day's spans table.
 func (s *Traces) dropDay(ctx context.Context, day time.Time) error {
 	if _, err := s.db.ExecContext(ctx, "DROP TABLE IF EXISTS "+dayTable(day)); err != nil {
 		return fmt.Errorf("drop the spans of %s: %w", day.Format(time.DateOnly), err)
@@ -942,21 +878,6 @@ func (s *Traces) dropDay(ctx context.Context, day time.Time) error {
 	return nil
 }
 
-// enforceTraceSize keeps the traces database within maxBytes, and no org
-// pays for another's spans. While it uses more:
-//
-//   - an org that holds more than half of the spans kept (by the usage
-//     table's bytes), with other orgs in the store, loses its own oldest
-//     day of spans, and the other orgs keep theirs;
-//   - otherwise the oldest day of spans and metric points (rolled up into
-//     hours) goes, for every org;
-//   - never today's: with nothing older to take, the orgs that hold an
-//     equal share of the size or more have their spans refused
-//     (Traces.full) until a later check finds the database within its
-//     size, so today is bounded too.
-//
-// A checkpoint before each measure moves new rows out of the write-ahead
-// log into blocks and frees what was dropped. Call with mu held.
 func (s *Traces) enforceTraceSize(ctx context.Context, maxBytes int64, today time.Time) error {
 	s.full = nil
 	for {
@@ -991,8 +912,7 @@ func (s *Traces) enforceTraceSize(ctx context.Context, maxBytes int64, today tim
 				continue
 			}
 		}
-		// Nothing older to take: an org's part of the size is its part of
-		// the bytes kept.
+
 		s.full = map[int64]bool{}
 		for _, o := range orgs {
 			if float64(used)*float64(o.bytes)/float64(total) >= float64(maxBytes)/float64(len(orgs)) {
@@ -1003,16 +923,11 @@ func (s *Traces) enforceTraceSize(ctx context.Context, maxBytes int64, today tim
 	}
 }
 
-// orgUse is the bytes of spans an org holds and the oldest day it has
-// any for, by the usage table.
 type orgUse struct {
 	org, bytes int64
 	oldest     time.Time
 }
 
-// orgUsage is what each org holds in the usage table's days from since
-// on, the largest first, and their total: one query over a row a service
-// a day.
 func (s *Traces) orgUsage(ctx context.Context, since time.Time) ([]orgUse, int64, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT org_id, sum(bytes)::BIGINT AS held, min(day)::TIMESTAMP
@@ -1036,13 +951,6 @@ FROM usage WHERE day >= $1 AND bytes > 0 GROUP BY org_id ORDER BY held DESC, org
 	return orgs, total, rows.Err()
 }
 
-// dropOrgDay takes org's spans of day out of the store, and their bytes
-// off its usage, so the next measure counts what it has left. The day's
-// table is written again without them and the old one dropped, in one
-// transaction: a DELETE leaves the rows' blocks in use until DuckDB
-// rewrites their row group, and a dropped table's are free at the next
-// checkpoint. What is copied is the other orgs' spans of the day, less
-// than what goes.
 func (s *Traces) dropOrgDay(ctx context.Context, org int64, day time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1068,15 +976,12 @@ func (s *Traces) dropOrgDay(ctx context.Context, org int64, day time.Time) error
 	return tx.Commit()
 }
 
-// tracesUsed is the bytes of blocks the traces database uses: its file
-// less the blocks freed for reuse, as of its last checkpoint.
 func (s *Traces) tracesUsed(ctx context.Context) (int64, error) {
 	var used int64
 	err := s.db.QueryRowContext(ctx, "SELECT used_blocks * block_size FROM pragma_database_size() WHERE database_name = current_database()").Scan(&used)
 	return used, err
 }
 
-// later is the later of a and b.
 func later(a, b time.Time) time.Time {
 	if a.After(b) {
 		return a

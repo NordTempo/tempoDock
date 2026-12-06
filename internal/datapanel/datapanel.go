@@ -194,7 +194,6 @@ func AccessColumns(key string) (reader, writer secrets.Column) {
 		secrets.Column{Table: "data_access", Name: "writer_secret", Key: []string{key}}
 }
 
-// accessAADs are the AADs of a database's role passwords.
 func accessAADs(id int64) (reader, writer secrets.AAD) {
 	r, w := AccessColumns("")
 	key := strconv.FormatInt(id, 10)

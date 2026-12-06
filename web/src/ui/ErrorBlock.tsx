@@ -35,20 +35,14 @@ export function ErrorBlock({
   );
 }
 
-/** The error's message, starting with a capital like a sentence. */
 const errorMessage = (error: unknown) => {
   const m = error instanceof Error ? error.message : "";
-  // SQLite's busy error is Dock's own database being busy, not the user's.
   if (/database is locked/i.test(m)) {
     return "Dock's database was busy and the request timed out.";
   }
   return m ? m[0]?.toUpperCase() + m.slice(1) : "Something went wrong.";
 };
 
-/**
- * A plain next step for an error, from its HTTP status; none when there is
- * no status to go on (the message says it, and Try again is the button).
- */
 function nextStep(error: unknown) {
   const status =
     typeof error === "object" && error && "status" in error

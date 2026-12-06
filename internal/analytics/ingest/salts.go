@@ -79,7 +79,7 @@ func (s *Salts) Set(days map[int64][]byte, years map[int][]byte, now time.Time) 
 		}
 	}
 	if err := s.save(stored); err != nil {
-		// A hand-out that didn't land whole: no person IDs until one does.
+
 		s.dropYears()
 		return err
 	}
@@ -89,7 +89,6 @@ func (s *Salts) Set(days map[int64][]byte, years map[int][]byte, now time.Time) 
 	return nil
 }
 
-// save writes stored to the salts file, when there is one.
 func (s *Salts) save(stored map[string][]byte) error {
 	b, err := json.Marshal(stored)
 	if err != nil || s.path == "" {
@@ -105,8 +104,6 @@ func (s *Salts) save(stored map[string][]byte) error {
 	return os.Rename(tmp, s.path)
 }
 
-// dropYears forgets the yearly salts, so no event gets a person ID until
-// the next Set.
 func (s *Salts) dropYears() {
 	s.mu.Lock()
 	s.years = nil
@@ -120,7 +117,6 @@ func (s *Salts) Remembers(t time.Time) bool {
 	return ok
 }
 
-// get returns day's salt.
 func (s *Salts) get(day int64) ([]byte, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -128,7 +124,6 @@ func (s *Salts) get(day int64) ([]byte, bool) {
 	return v, ok
 }
 
-// year returns year's salt (a UTC year).
 func (s *Salts) year(year int) ([]byte, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -136,11 +131,8 @@ func (s *Salts) year(year int) ([]byte, bool) {
 	return v, ok
 }
 
-// maxHashedAgent caps the user agent bytes that go into a visitor ID.
 const maxHashedAgent = 400
 
-// visitorID is hash(salt, site, IP, user agent): the same person on the
-// same day and site, and nothing that names them.
 func visitorID(salt []byte, site int64, ip, ua string) uint64 {
 	var buf [SaltBytes + 8 + 46 + 1 + maxHashedAgent]byte
 	n := copy(buf[:], salt)

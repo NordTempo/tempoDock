@@ -114,8 +114,6 @@ func initialAssets(dist string) (assets, error) {
 	}
 	a := assets{js: entry + preload, jsFiles: entries + preloads, css: css}
 
-	// Font URLs starting with / are from the dist root; others from the file
-	// that names them.
 	fonts := map[string]bool{}
 	add := func(from, ref string) {
 		if strings.HasPrefix(ref, "/") {

@@ -36,8 +36,6 @@ func Operators() []string {
 // Kinds are the kinds rules can name, in the order the UI lists them.
 var Kinds = []Kind{KindAITraining, KindAISearch, KindAIAgent, KindSearch, KindSEO, KindPreview, KindMonitor, KindScanner, KindAutomation, KindClient}
 
-// operators are the catalog's operators that rules can name: all but
-// Dock, whose uptime probes are always served.
 var operators = func() map[string]bool {
 	m := map[string]bool{}
 	for _, e := range catalog {
@@ -48,7 +46,6 @@ var operators = func() map[string]bool {
 	return m
 }()
 
-// dockOperator is Dock's own bots' operator: rules never touch them.
 const dockOperator = "Dock"
 
 // Check refuses a rule for something the catalog doesn't name, or an

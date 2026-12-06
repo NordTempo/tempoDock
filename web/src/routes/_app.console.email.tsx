@@ -14,7 +14,6 @@ export const Route = createFileRoute("/_app/console/email")({
   component: Tabbed,
 });
 
-/** The page under its sidebar entry's tab row (ConsoleTabs). */
 function Tabbed() {
   return (
     <ConsoleTabs>

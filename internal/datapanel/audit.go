@@ -18,33 +18,22 @@ import (
 // host's audit log sees them. The SQL of queries and commits goes in the
 // detail.
 
-// browseInterval is how often one actor's browsing of one table is
-// audited (data.browse): the first page, then at most once per interval.
-// Reveals (data.reveal) are throttled the same way.
 const browseInterval = 10 * time.Minute
 
-// browseLogMax bounds the browse throttle's memory: past it, entries older
-// than browseInterval are dropped when the next one is added.
 const browseLogMax = 1024
 
-// browseLog remembers when each actor last had a data.browse or
-// data.reveal event per table, in memory only: after a restart the next
-// page is audited again. No timer: old entries are swept when the map
-// grows.
 type browseLog struct {
 	mu   sync.Mutex
 	last map[browseKey]time.Time
 }
 
 type browseKey struct {
-	// action is the audit action, AuditDataBrowse or AuditDataReveal.
 	action   string
 	actor    string
 	database int64
 	table    string
 }
 
-// due reports whether a browse should be audited now, and if so records it.
 func (b *browseLog) due(k browseKey, at time.Time) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -77,7 +66,6 @@ func ActorKey(a Actor) string {
 	return a.Kind + ":" + a.Name
 }
 
-// cutSQL cuts SQL to AuditSQLMaxBytes on a character boundary.
 func cutSQL(sql string) string {
 	if len(sql) <= apitypes.AuditSQLMaxBytes {
 		return sql
@@ -89,9 +77,6 @@ func cutSQL(sql string) string {
 	return sql[:cut]
 }
 
-// sqlSummary is the start of a statement on one line, for an audit
-// summary. Callers redact it first: summaries are visible to everyone who
-// may read the audit log, data access or not.
 func sqlSummary(sql string) string {
 	s := strings.Join(strings.Fields(sql), " ")
 	if len(s) > 80 {
@@ -104,8 +89,6 @@ func sqlSummary(sql string) string {
 	return s
 }
 
-// audit records a data event through the host, its detail's SQL cut to
-// AuditSQLMaxBytes.
 func (p *Panel[D]) audit(ctx context.Context, a Actor, db *Database[D], action, summary string, detail *AuditDetail) {
 	if detail != nil {
 		detail.SQL = cutSQL(detail.SQL)
@@ -113,9 +96,6 @@ func (p *Panel[D]) audit(ctx context.Context, a Actor, db *Database[D], action, 
 	p.host.Audit(ctx, a, db.Host, AuditEntry{Action: action, Summary: summary, Detail: detail})
 }
 
-// auditQuery records one SQL statement (data.query) with its outcome. The
-// summary shows the statement with its values redacted; the full text is
-// in the detail.
 func (p *Panel[D]) auditQuery(ctx context.Context, a Actor, db *Database[D], sql string, stats data.QueryStats, err error) {
 	outcome := stats.Outcome
 	if err != nil && outcome == apitypes.OutcomeOK {
@@ -130,9 +110,6 @@ func (p *Panel[D]) auditQuery(ctx context.Context, a Actor, db *Database[D], sql
 	})
 }
 
-// auditBrowse records reading a table page (data.browse), at most once per
-// actor and table every browseInterval. The summary names the filtered
-// columns and operators, never the values.
 func (p *Panel[D]) auditBrowse(ctx context.Context, a Actor, db *Database[D], req apitypes.DataPageRequest) {
 	if !p.browse.due(browseKey{apitypes.AuditDataBrowse, ActorKey(a), db.ID, req.Table}, time.Now()) {
 		return
@@ -151,9 +128,6 @@ func (p *Panel[D]) auditBrowse(ctx context.Context, a Actor, db *Database[D], re
 	p.audit(ctx, a, db, apitypes.AuditDataBrowse, summary, nil)
 }
 
-// auditReveal records a page that revealed a table's sensitive columns
-// (data.reveal), at most once per actor and table every browseInterval.
-// A table without sensitive columns reveals nothing and isn't audited.
 func (p *Panel[D]) auditReveal(ctx context.Context, a Actor, tg *target[D], table string) {
 	var cols []string
 	for _, s := range tg.sensitive {

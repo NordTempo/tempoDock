@@ -32,16 +32,10 @@ import (
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 )
 
-// maxRequestBytes caps a request body. The largest legitimate one is a
-// data changeset of 500 rows or a long SQL statement.
 const maxRequestBytes = 4 << 20
 
-// writeTimeout bounds each write to a client, so one that stops reading
-// can't hold a call (and what it subscribed to) open.
 const writeTimeout = 15 * time.Second
 
-// protocolVersions are the MCP versions served, newest first. Every one
-// has what the hosts use: tools, resources, progress notifications.
 var protocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26"}
 
 // Options configure a Server for one host; A is the host's actor.
@@ -96,11 +90,9 @@ type Server[A any] struct {
 	once      sync.Once
 	tools     []*tool[A]
 	toolsByID map[string]*tool[A]
-	toolsList []byte // the tools/list result, encoded once
+	toolsList []byte
 	docs      []doc
 
-	// views are the tools/list results of Options.View's views, encoded
-	// on first use: a handful (scope and limits), never per caller.
 	viewsMu sync.Mutex
 	views   map[string][]byte
 }
@@ -122,7 +114,6 @@ func New[A any](o Options[A]) *Server[A] {
 	return &Server[A]{o: o, log: cmp.Or(o.Logger, slog.Default())}
 }
 
-// build fills the tool and resource tables on first use.
 func (s *Server[A]) build() {
 	s.once.Do(func() {
 		if s.o.Tools != nil {
@@ -134,13 +125,12 @@ func (s *Server[A]) build() {
 		}
 		var err error
 		if s.toolsList, err = json.Marshal(map[string]any{"tools": s.tools}); err != nil {
-			panic(err) // schemas are built from Go types; a failure is a bug
+			panic(err)
 		}
 		s.docs = s.o.Docs.load()
 	})
 }
 
-// viewList is tools/list as v shows it, encoded once per view.
 func (s *Server[A]) viewList(v View) []byte {
 	if len(v.Hide)+len(v.Implied)+len(v.Only) == 0 && !v.ReadOnly {
 		return s.toolsList
@@ -165,7 +155,7 @@ func (s *Server[A]) viewList(v View) []byte {
 	}
 	b, err := json.Marshal(map[string]any{"tools": tools})
 	if err != nil {
-		panic(err) // as in build
+		panic(err)
 	}
 	if s.views == nil {
 		s.views = map[string][]byte{}
@@ -174,8 +164,6 @@ func (s *Server[A]) viewList(v View) []byte {
 	return b
 }
 
-// withoutProperties is an input schema without the named top-level
-// properties.
 func withoutProperties(schema json.RawMessage, names []string) json.RawMessage {
 	var v map[string]any
 	if len(names) == 0 || json.Unmarshal(schema, &v) != nil {
@@ -194,8 +182,6 @@ func withoutProperties(schema json.RawMessage, names []string) json.RawMessage {
 	}
 	return b
 }
-
-// JSON-RPC 2.0 messages.
 
 type rpcMessage struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -216,7 +202,6 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
-// JSON-RPC and MCP error codes.
 const (
 	codeParse          = -32700
 	codeInvalidRequest = -32600
@@ -238,9 +223,7 @@ func (s *Server[A]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusMethodNotAllowed, apitypes.CodeValidation, "the MCP endpoint takes POST requests only; it keeps no sessions or streams")
 		return
 	}
-	// Browsers can't send the bearer token cross-site without a CORS
-	// preflight, which the hosts never allow; refusing foreign origins on
-	// top is what the MCP spec asks of servers.
+
 	if o := r.Header.Get("Origin"); o != "" {
 		if u, err := url.Parse(o); err != nil || u.Host != r.Host {
 			problem(w, http.StatusForbidden, apitypes.CodeForbidden, "cross-origin request refused (origin "+o+")")
@@ -274,7 +257,7 @@ func (s *Server[A]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{codeParse, "not a JSON-RPC 2.0 message"}})
 		return
 	case len(msg.ID) == 0 || msg.Method == "":
-		// A notification, or a response to a request we never send.
+
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
@@ -294,7 +277,6 @@ func (s *Server[A]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	out.finish(resp)
 }
 
-// dispatch runs one request.
 func (s *Server[A]) dispatch(ctx context.Context, out *responder, a A, msg rpcMessage) (any, error) {
 	switch msg.Method {
 	case "initialize":
@@ -354,9 +336,6 @@ func (s *Server[A]) dispatch(ctx context.Context, out *responder, a A, msg rpcMe
 	return nil, &rpcError{codeNoMethod, "method " + msg.Method + " is not supported"}
 }
 
-// authenticate resolves the bearer token to an actor. Only tokens are
-// accepted, no cookies, so a browser page can't call tools on someone's
-// behalf.
 func (s *Server[A]) authenticate(w http.ResponseWriter, r *http.Request) (A, bool) {
 	var zero A
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -384,8 +363,6 @@ func (s *Server[A]) authenticate(w http.ResponseWriter, r *http.Request) (A, boo
 	return a, true
 }
 
-// acceptsStream reports whether the client takes an event stream as the
-// response (MCP clients send both application/json and text/event-stream).
 func acceptsStream(r *http.Request) bool {
 	for _, v := range r.Header.Values("Accept") {
 		for part := range strings.SplitSeq(v, ",") {
@@ -397,20 +374,14 @@ func acceptsStream(r *http.Request) bool {
 	return false
 }
 
-// responder writes the answer to one request: a single JSON response, or,
-// once the call sends a notification, an event stream that ends with the
-// response.
 type responder struct {
 	w       http.ResponseWriter
 	id      json.RawMessage
-	streams bool // the client accepts an event stream
+	streams bool
 	rc      *http.ResponseController
-	failed  bool // a stream write failed; the client is gone
+	failed  bool
 }
 
-// notify sends a notification ahead of the response, switching the
-// response to an event stream. It does nothing for clients that only
-// accept JSON, and never blocks longer than writeTimeout.
 func (o *responder) notify(method string, params any) {
 	if !o.streams || o.failed {
 		return
@@ -426,7 +397,6 @@ func (o *responder) notify(method string, params any) {
 	o.event(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
 }
 
-// event writes one SSE message event and flushes it.
 func (o *responder) event(v any) {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -443,8 +413,6 @@ func (o *responder) event(v any) {
 	}
 }
 
-// finish writes the response: as the stream's last event if a stream was
-// started, else as JSON.
 func (o *responder) finish(resp rpcResponse) {
 	if o.rc == nil {
 		writeJSON(o.w, http.StatusOK, resp)
@@ -462,8 +430,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// problem writes an HTTP-level error (before any JSON-RPC message was
-// read) as the API's problem document.
 func problem(w http.ResponseWriter, status int, code apitypes.ErrorCode, detail string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)

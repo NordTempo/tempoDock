@@ -7,15 +7,8 @@ import (
 	"strings"
 )
 
-// rowDelete is one statement of deleting a project's or an environment's
-// rows. where selects them through the sets below, written {envs},
-// {services}, {releases}, {sites} and {moves}: the deleted environments'
-// IDs and what hangs off them. project adds the rows tied to the project
-// itself (?1 is its ID) and runs only when the whole project goes; a
-// table with no where is the project's alone.
 type rowDelete struct{ table, where, project string }
 
-// The sets a rowDelete's where uses, over {envs}.
 var deleteSets = []string{
 	"{services}", `(SELECT id FROM services WHERE environment_id IN {envs})`,
 	"{releases}", `(SELECT id FROM releases WHERE service_id IN {services})`,
@@ -46,11 +39,10 @@ var deleteSets = []string{
 // point within their own environment.
 var projectDeletes = []rowDelete{
 	{"alerts", `service_id IN {services}`, `project_id = +?1`},
-	// A token's requests go with it, whatever they were filed under.
+
 	{"access_requests", `environment_id IN {envs} OR token_id IN (SELECT id FROM tokens WHERE environment_id IN {envs})`,
 		`project_id = +?1 OR token_id IN (SELECT id FROM tokens WHERE project_id = +?1)`},
-	// Tokens limited to the project or environment: without it they could
-	// do nothing, and dropping the limit would widen them.
+
 	{"tokens", `environment_id IN {envs}`, `project_id = +?1`},
 	// Grants on the project or its environments (ADR 0080): what they
 	// gave there is gone with it.
@@ -108,24 +100,15 @@ var projectDeletes = []rowDelete{
 	{"projects", ``, `id = +?1`},
 }
 
-// deleteUnlinks are the foreign keys whose rows stay when what they point
-// at goes, set to NULL first: a backup restored into a service of another
-// project or environment, and a release promoted from one of the deleted
-// environments' releases (`dock promote staging production`), which keeps
-// its source 'promote' and its image digest. Each is table, column and
-// the set it points into.
 var deleteUnlinks = [][3]string{
 	{"backups", "restored_to", "{services}"},
 	{"releases", "promoted_from_release_id", "{releases}"},
 }
 
-// deleteStatements are deleteUnlinks and projectDeletes as statements
-// over envs, the subquery of the environments that go (its parameter is
-// ?1); whole adds the project's own rows.
 func deleteStatements(envs string, whole bool) (unlinks, stmts []string) {
 	r := strings.NewReplacer(deleteSets...)
 	expand := func(where string) string {
-		// Sets refer to sets: replace until none is left.
+
 		for strings.Contains(where, "{") {
 			where = strings.ReplaceAll(r.Replace(where), "{envs}", envs)
 		}
@@ -171,8 +154,6 @@ func (s *Store) DeleteEnvironments(ctx context.Context, envIDs []int64, check fu
 	return s.deleteRows(ctx, append(unlinks, stmts...), string(ids), check)
 }
 
-// deleteRows runs check and stmts in one transaction, each statement with
-// arg as ?1. A failed statement is named in the error.
 func (s *Store) deleteRows(ctx context.Context, stmts []string, arg any, check func(q *Queries) error) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {

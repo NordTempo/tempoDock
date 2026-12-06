@@ -10,10 +10,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 )
 
-// OTLP/JSON metrics, decoded a metric at a time within the protobuf
-// caps: at most maxMetricPoints points a metric (the rest rejected) and
-// maxJSONBuckets bucket counts or bounds a point.
-
 type jsonMetric struct {
 	Name                 string          `json:"name"`
 	Unit                 string          `json:"unit"`
@@ -141,7 +137,7 @@ func jsonMetricPoints(jm *jsonMetric, opts json.Options, add func(m *rawMetric, 
 	case jm.ExponentialHistogram != nil:
 		m.kind, data = analytics.MetricHistogram, jm.ExponentialHistogram
 	case jm.Summary != nil:
-		data = jm.Summary // kind 0: each point rejected
+		data = jm.Summary
 	default:
 		return nil
 	}
@@ -150,7 +146,7 @@ func jsonMetricPoints(jm *jsonMetric, opts json.Options, add func(m *rawMetric, 
 	for _, raw := range data.DataPoints {
 		var jp jsonPoint
 		if json.Unmarshal(raw, &jp, opts) != nil {
-			if err := add(&rawMetric{name: m.name}, &rawPoint{}); err != nil { // rejected
+			if err := add(&rawMetric{name: m.name}, &rawPoint{}); err != nil {
 				return err
 			}
 			continue

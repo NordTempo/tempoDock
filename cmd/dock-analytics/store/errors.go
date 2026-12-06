@@ -78,9 +78,6 @@ CREATE TABLE IF NOT EXISTS vitals (
 );
 `
 
-// splitKinds separates a batch's errors and vitals from the events the
-// events table keeps, in their order. A batch without either is returned
-// as it is.
 func splitKinds(events []analytics.Event) (regular, errs, vitals []analytics.Event) {
 	n := 0
 	for i := range events {
@@ -105,7 +102,6 @@ func splitKinds(events []analytics.Event) (regular, errs, vitals []analytics.Eve
 	return regular, errs, vitals
 }
 
-// appendVitals writes page loads' vitals in the open transaction on c.
 func appendVitals(c driver.Conn, events []analytics.Event, locate Locator) error {
 	a, err := duckdb.NewAppenderFromConn(c, "", "vitals")
 	if err != nil {
@@ -126,8 +122,6 @@ func appendVitals(c driver.Conn, events []analytics.Event, locate Locator) error
 	return a.Close()
 }
 
-// ms is a vital in milliseconds for the appender: nil (NULL) when
-// unmeasured.
 func ms(v float64) any {
 	if v < 0 {
 		return nil
@@ -135,7 +129,6 @@ func ms(v float64) any {
 	return uint32(v)
 }
 
-// score is CLS for the appender: nil (NULL) when unmeasured.
 func score(v float64) any {
 	if v < 0 {
 		return nil
@@ -143,7 +136,6 @@ func score(v float64) any {
 	return float32(v)
 }
 
-// lookup is locate(prefix), or no location.
 func lookup(locate Locator, prefix string) Location {
 	if locate == nil || prefix == "" {
 		return Location{}
@@ -151,8 +143,6 @@ func lookup(locate Locator, prefix string) Location {
 	return locate(prefix)
 }
 
-// place is where an event came from: looked up from its prefix, or what
-// leaveOutBots already looked up (and dropped the prefix of).
 func place(locate Locator, e *analytics.Event) Location {
 	if e.IPPrefix == "" {
 		return Location{Country: e.Country, Region: e.Region, City: e.City, Lat: e.Lat, Lon: e.Lon}
@@ -160,17 +150,11 @@ func place(locate Locator, e *analytics.Event) Location {
 	return lookup(locate, e.IPPrefix)
 }
 
-// groupKey names an error group: its site and fingerprint.
 type groupKey struct {
 	site int64
 	grp  uint64
 }
 
-// appendErrors writes errors in the open transaction on c and records
-// the groups seen for the first time, which it returns. The store keeps
-// the groups it has in memory (known, primed at open), so a batch of
-// known errors costs no query; the new ones join known once the write
-// commits (Write).
 func (s *Store) appendErrors(ctx context.Context, c driver.Conn, ex driver.ExecerContext, events []analytics.Event, locate Locator) ([]analytics.NewError, error) {
 	a, err := duckdb.NewAppenderFromConn(c, "", "errors")
 	if err != nil {
@@ -218,8 +202,7 @@ func (s *Store) appendErrors(ctx context.Context, c driver.Conn, ex driver.Exece
 			driver.NamedValue{Ordinal: n + 3, Value: time.UnixMilli(f.Time).UTC()}, driver.NamedValue{Ordinal: n + 4, Value: uint32(f.Release)})
 		news = append(news, analytics.NewError{Site: k.site, Group: groupHex(k.grp), Type: f.Error.Type, Message: f.Name, Path: f.Path, Release: f.Release})
 	}
-	// A group known to the file but not to memory can't happen (known is
-	// primed from the file), but must not fail the write if it does.
+
 	b.WriteString(" ON CONFLICT DO NOTHING")
 	if _, err := ex.ExecContext(ctx, b.String(), args); err != nil {
 		return nil, err
@@ -228,10 +211,6 @@ func (s *Store) appendErrors(ctx context.Context, c driver.Conn, ex driver.Exece
 	return news, nil
 }
 
-// loadGroups primes known from the database: every site's error groups.
-// It holds as many as the sites' error retention keeps, a few bytes
-// each. Called at open and after a prune, with writeMu held or before
-// any write.
 func (s *Store) loadGroups(ctx context.Context) error {
 	rows, err := s.db.QueryContext(ctx, "SELECT site_id, grp FROM error_groups")
 	if err != nil {
@@ -251,10 +230,8 @@ func (s *Store) loadGroups(ctx context.Context) error {
 	return rows.Err()
 }
 
-// groupHex is a fingerprint as the API writes it.
 func groupHex(g uint64) string { return fmt.Sprintf("%016x", g) }
 
-// parseGroup reads a fingerprint the API wrote.
 func parseGroup(s string) (uint64, error) {
 	g, err := strconv.ParseUint(s, 16, 64)
 	if err != nil {
@@ -263,8 +240,6 @@ func parseGroup(s string) (uint64, error) {
 	return g, nil
 }
 
-// errorColumns are the dimensions of errors and vitals rows: both tables
-// name them alike.
 var errorColumns = map[analytics.Dimension]string{
 	analytics.DimPage:           "path",
 	analytics.DimHostname:       "hostname",
@@ -277,8 +252,6 @@ var errorColumns = map[analytics.Dimension]string{
 	analytics.DimRelease:        "release_id::VARCHAR",
 }
 
-// errorWhere is the WHERE clause over the errors or vitals of q's site
-// and range that match its filters, binding values to p.
 func errorWhere(p *params, q analytics.Query) (string, error) {
 	if q.To <= q.From {
 		return "", badQuery("the range is empty: from %d is not before to %d", q.From, q.To)
@@ -308,7 +281,6 @@ func errorWhere(p *params, q analytics.Query) (string, error) {
 	return b.String(), nil
 }
 
-// bucketOf checks a series' bucket over q's range: "" is no series.
 func bucketOf(b analytics.Bucket, q analytics.Query) (string, error) {
 	if b == "" {
 		return "", nil
@@ -371,8 +343,7 @@ ORDER BY e.n DESC, e.last DESC LIMIT `+strconv.Itoa(limit), p...)
 	if err := finish(rows); err != nil {
 		return out, err
 	}
-	// The totals: new groups are those whose first error ever is in the
-	// range.
+
 	var sp params
 	sw, _ := errorWhere(&sp, q.Query)
 	if err := s.db.QueryRowContext(ctx, `SELECT count(*), count(DISTINCT session_id) FILTER (WHERE session_id <> 0),
@@ -412,10 +383,8 @@ FROM errors WHERE `+sw+` GROUP BY grp, b ORDER BY b`, sp...)
 	return out, series.Err()
 }
 
-// errorBreakdowns are the breakdowns of an error group's detail.
 var errorBreakdowns = []analytics.Dimension{analytics.DimPage, analytics.DimBrowser, analytics.DimOS, analytics.DimDevice, analytics.DimRelease}
 
-// errorBreakdownRows caps each breakdown of an error group.
 const errorBreakdownRows = 10
 
 // Error returns one error group in q's range: its counts, the latest
@@ -488,8 +457,7 @@ FROM errors WHERE `+w+` GROUP BY v ORDER BY n DESC, v LIMIT `+strconv.Itoa(error
 			d.Releases = append(d.Releases, out...)
 		}
 	}
-	// Each occurrence with a recorded page load of the visitor's around it,
-	// if one was.
+
 	rows, err := s.db.QueryContext(ctx, `SELECT epoch_ms(e.ts), e.path, e.browser, e.browser_version, e.os, e.device, e.country,
        e.service_id, e.release_id, e.session_id,
        (SELECT min(r.segment) FROM replay_chunks r WHERE r.site_id = e.site_id AND r.visitor_id = e.visitor_id
@@ -534,23 +502,12 @@ FROM (SELECT * FROM errors WHERE `+w+` ORDER BY ts DESC LIMIT `+strconv.Itoa(ana
 	return d, series.Err()
 }
 
-// vitalsSample is the reservoir each percentile is taken from: p75 of
-// 2,048 samples is within about a percentile point, and the reservoir is
-// what the query's time goes to (8,192 took three times as long).
 const vitalsSample = 2048
 
-// p75 is the SQL for a vital's 75th percentile, -1 with no samples. It
-// is of a reservoir sample: memory stays bounded however many page loads
-// a range holds, and it is several times faster than a t-digest or an
-// exact quantile.
 func p75(col string) string {
 	return "coalesce(reservoir_quantile(" + col + ", 0.75, " + strconv.Itoa(vitalsSample) + ")::DOUBLE, -1)"
 }
 
-// vitalsSelect computes every vital's 75th percentile and samples, and
-// the good and poor counts of those counts says, in VitalNames' order.
-// Breakdowns count only the vital the view shows: each count costs about
-// as much as a percentile.
 func vitalsSelect(counts func(analytics.Vital) bool) string {
 	var b strings.Builder
 	for _, v := range analytics.VitalNames {
@@ -564,7 +521,6 @@ func vitalsSelect(counts func(analytics.Vital) bool) string {
 	return b.String()
 }
 
-// scanVitals reads a row of vitalsSelect after its leading columns.
 func scanVitals(sc interface{ Scan(...any) error }, lead []any, counts func(analytics.Vital) bool, r *analytics.VitalsRow) error {
 	dest := lead
 	for i, st := range []*analytics.VitalStat{&r.LCP, &r.INP, &r.CLS, &r.FCP, &r.TTFB} {
@@ -576,7 +532,6 @@ func scanVitals(sc interface{ Scan(...any) error }, lead []any, counts func(anal
 	return sc.Scan(dest...)
 }
 
-// allVitals counts every vital.
 func allVitals(analytics.Vital) bool { return true }
 
 // Vitals returns q's Web Vitals: over all its page loads (with good and
@@ -616,8 +571,7 @@ func (s *Store) Vitals(ctx context.Context, q analytics.VitalsQuery) (analytics.
 	metric := func(v analytics.Vital) bool { return v == q.Metric }
 	for _, d := range q.Dimensions {
 		col := errorColumns[d]
-		// Percentiles only for the values shown: the top values by page
-		// loads first, then their vitals.
+
 		rows, err := s.db.QueryContext(ctx, `SELECT `+col+` AS v, count(*) AS n`+vitalsSelect(metric)+` FROM vitals WHERE `+w+
 			` AND `+col+` IN (SELECT `+col+` FROM vitals WHERE `+w+` GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT `+strconv.Itoa(limit)+`)
 GROUP BY v ORDER BY n DESC, v`, p...)
@@ -640,7 +594,7 @@ GROUP BY v ORDER BY n DESC, v`, p...)
 	if width == "" || q.Metric == "" {
 		return out, nil
 	}
-	// The metric is one of VitalNames: a column name, not a value.
+
 	col := string(q.Metric)
 	rows, err := s.db.QueryContext(ctx, `SELECT epoch_ms(time_bucket(`+width+`, ts)) AS b, `+p75(col)+`, count(`+col+`)
 FROM vitals WHERE `+w+` GROUP BY b ORDER BY b`, p...)
@@ -660,10 +614,6 @@ FROM vitals WHERE `+w+` GROUP BY b ORDER BY b`, p...)
 	return out, rows.Err()
 }
 
-// pruneErrors deletes a site's errors before before and the groups left
-// without errors; and its vitals before vitalsBefore, a step at a time
-// from the oldest like its events. A group that comes back after that is
-// new again.
 func (s *Store) pruneErrors(ctx context.Context, site int64, before, vitalsBefore time.Time) (errs int64, err error) {
 	if _, err := s.pruneTable(ctx, "vitals", site, vitalsBefore); err != nil {
 		return 0, err
@@ -682,8 +632,6 @@ func (s *Store) pruneErrors(ctx context.Context, site int64, before, vitalsBefor
 	return errs, s.loadGroups(ctx)
 }
 
-// pruneTable deletes a site's rows of table before before, pruneStep at a
-// time from the oldest, letting writes in between. table is a constant.
 func (s *Store) pruneTable(ctx context.Context, table string, site int64, before time.Time) (int64, error) {
 	var oldest sql.NullTime
 	if err := s.db.QueryRowContext(ctx, "SELECT min(ts) FROM "+table+" WHERE site_id = $1", uint32(site)).Scan(&oldest); err != nil || !oldest.Valid {

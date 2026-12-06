@@ -19,7 +19,6 @@ export const Route = createFileRoute("/_app/console/analytics")({
   component: Tabbed,
 });
 
-/** The page under its sidebar entry's tab row (ConsoleTabs). */
 function Tabbed() {
   return (
     <ConsoleTabs>

@@ -62,7 +62,7 @@ func seed(ctx context.Context, log *slog.Logger, sc seedConfig) error {
 	if s.err != nil {
 		return s.err
 	}
-	// Last: the demo is ready once its user exists.
+
 	if sc.DemoUser == "" {
 		log.Info("seeded", "took", time.Since(start).Round(time.Millisecond))
 		return nil
@@ -117,7 +117,7 @@ func (s *seeder) deploy(path, image string) int64 {
 func (s *seeder) org() {
 	s.call(http.MethodPatch, "/me", apitypes.UpdateMeRequest{Name: "Ada Lovelace"}, nil)
 	s.call(http.MethodPatch, "/org", apitypes.UpdateOrgRequest{Name: "Acme", Slug: "acme"}, nil)
-	// Acme from now on, also once the seed user is in a second org.
+
 	s.c.org = "acme"
 	// The control plane is named after its host, a container ID here.
 	var servers []apitypes.Server
@@ -171,14 +171,14 @@ func (s *seeder) shop() {
 	s.call(http.MethodPost, svc("shop", "production", "db")+"/snapshots", apitypes.CreateSnapshotRequest{Note: "before the orders migration"}, nil)
 	s.call(http.MethodPost, api+"/runs", apitypes.RunCommandRequest{Command: "node scripts/migrate.js"}, nil)
 	s.call(http.MethodPost, api+"/jobs/cleanup/runs", nil, nil)
-	// A change waiting to be applied, for the Apply bar.
+
 	s.call(http.MethodPatch, "/projects/shop/environments/production/variables", apitypes.SetVariablesRequest{
 		Service: "web", Set: map[string]string{"FEATURE_CHECKOUT_V2": "true"}, Unset: []string{"STRIPE_PUBLIC_KEY"},
 	}, nil)
 
 	s.service("shop", "staging", apitypes.CreateServiceRequest{Name: "web", Image: "ghcr.io/acme/shop-web:1.4.0-rc1", Port: 3000})
 	s.service("shop", "staging", apitypes.CreateServiceRequest{Name: "db", Template: apitypes.TemplatePostgres})
-	// A worker that keeps crashing, for Needs attention and its diagnosis.
+
 	s.service("shop", "staging", apitypes.CreateServiceRequest{Name: "worker", Image: "ghcr.io/acme/shop-worker:2.5.0-rc1", StartCommand: "node worker.js"})
 	s.call(http.MethodPatch, "/projects/shop/environments/staging/variables", apitypes.SetVariablesRequest{
 		Service: "worker", Apply: true, Set: map[string]string{"DEMO_CRASH_LOOP": "1"},
@@ -215,7 +215,7 @@ func (s *seeder) people() {
 	s.call(http.MethodPost, "/tokens", apitypes.CreateTokenRequest{Name: "grafana", Scope: apitypes.ScopeRead}, nil)
 	s.call(http.MethodPut, "/org/registry-credentials/ghcr.io", apitypes.SetRegistryCredentialRequest{Username: "acme-bot", Password: "ghp_demo" + rand.Text()}, nil)
 	s.call(http.MethodPut, "/org/variables/SENTRY_DSN", apitypes.SetOrgVariableRequest{Value: "https://demo@o1.ingest.sentry.io/1"}, nil)
-	// Email alerts: the demo has no mail server, so nothing is sent.
+
 	s.call(http.MethodPost, "/alerts/channels", apitypes.CreateAlertChannelRequest{Name: "ops", Kind: apitypes.ChannelEmail, To: []string{"ops@acme.example"}}, nil)
 	s.call(http.MethodPost, "/orgs", apitypes.CreateOrgRequest{Slug: "side-projects", Name: "Side projects"}, nil)
 }
@@ -228,7 +228,7 @@ func (s *seeder) analytics(spool string) {
 	if s.err != nil {
 		return
 	}
-	// The demo's first and only site gets ID 1.
+
 	if s.err = writeVisits(spool, visitsFor{Site: 1, Service: s.webService, Release: s.webRelease, Host: shopHost}, time.Now()); s.err != nil {
 		return
 	}
@@ -274,7 +274,7 @@ func (s *seeder) lockBlog() {
 		return
 	}
 	bot := &client{base: s.c.base, http: &http.Client{Timeout: 30 * time.Second}, token: tok.Secret}
-	// A locked environment turns the token's restart into a request: 423.
+
 	err := bot.do(s.ctx, http.MethodPost, svc("blog", "production", "ghost")+"/restart", nil, nil)
 	if ae, ok := errors.AsType[*apiError](err); !ok || ae.Status != http.StatusLocked {
 		s.err = fmt.Errorf("file the blog's access request: want 423 Locked, got %w", err)

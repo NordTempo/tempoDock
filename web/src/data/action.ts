@@ -7,16 +7,6 @@ import {
 } from "@tanstack/react-query";
 import { type NoticeTone, notify } from "../ui/notice";
 
-// Every call that changes something goes through useAction (Biome refuses
-// useMutation elsewhere), or settling for one that isn't a mutation. It
-// names the cache subtrees the call changes, refetched once it ends; live
-// events (./live.ts) refetch the same subtrees on other pages.
-
-// The subtrees of calls still waiting for their answer. Every mutation is
-// audited and the server publishes the audit event before it answers, so
-// that event usually arrives first: live.ts leaves these subtrees to the
-// refetch the call makes once it ends (always later than the event)
-// instead of fetching them twice.
 const awaiting = new Set<readonly QueryKey[]>();
 
 /** True while a call in flight will refetch the query once it ends. */
@@ -57,10 +47,6 @@ export async function settling<T>(
 export function useAction<Vars, Data>(
   mutationFn: (vars: Vars) => Promise<Data>,
   touches: (vars: Vars) => QueryKey[],
-  /**
-   * What to tell the person once it worked, as a notice: "Archived web",
-   * or with a tone, ["Restarting web", "info"] for work that runs on.
-   */
   said?: (vars: Vars, data: Data) => string | [string, NoticeTone],
 ) {
   const queryClient = useQueryClient();

@@ -1,9 +1,5 @@
 import type { components } from "../api/schema";
 
-// The UI speaks the API's words: most types are the generated API schemas.
-// Where the API returns `null` for empty lists (Go nil slices), the hooks in
-// ./queries.ts normalize to arrays, and the types below say so.
-
 type Schemas = components["schemas"];
 
 export type Scope = Schemas["User"]["role"];
@@ -176,7 +172,5 @@ export type Problem =
   | { kind: "backup_failed"; service: ServiceView; backup: BackupRun }
   | { kind: "domain"; service: ServiceView; domain: Domain }
   | { kind: "staged"; environment: EnvironmentView }
-  /** An environment whose server is offline; only operators see which. */
   | { kind: "server_offline"; environment: Environment }
-  /** An open alert live state doesn't show (a full disk, a failed backup). */
   | { kind: "alert"; alert: Schemas["Alert"] };

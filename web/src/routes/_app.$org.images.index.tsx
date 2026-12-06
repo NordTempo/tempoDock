@@ -26,11 +26,6 @@ import { Icon } from "../ui/icons";
 import { Button, Page, PageBar, Panel } from "../ui/kit";
 
 // The org's images in use (ADR 0074, mock I1): one row per image however
-// many services run it, worst first as the API sorts them, with counts by
-// severity, and (image updates, mock A) what a newer image of the tag it
-// follows offers: Update, or Update all of them. Above the table, for
-// admins, a row when vulnerability alerts are off or reach no channel.
-// /acme/images?everywhere=1&show=vulnerable
 type Show = "vulnerable" | "updates" | "unscanned";
 type Search = { everywhere?: true; show?: Show };
 
@@ -48,13 +43,11 @@ export const Route = createFileRoute("/_app/$org/images/")({
   component: Images,
 });
 
-/** Rows drawn at first; images in use are few, but a list is capped. */
 const CAP = 200;
 
 const scanned = (i: ImageListItem) => hasFindings(i.scan);
 const vulnerable = (i: ImageListItem) =>
   hasFindings(i.scan) && total(i.scan) > 0;
-/** The tag it follows, or its build's base, has a newer image. */
 const behind = (i: ImageListItem) => !!i.scan?.base?.moved;
 
 function Images() {
@@ -79,8 +72,6 @@ function Images() {
           : true,
   );
   const updates = rows.flatMap(updateTargets);
-  // The daily check writes every tag's answer at once: the newest says
-  // when it last ran.
   const checked = images
     .map((i) => i.scan?.base?.checked_at)
     .filter((t): t is string => !!t)
@@ -112,8 +103,6 @@ function Images() {
         }
       />
       <Page gap="gap-3">
-        {/* Two groups, where and which, split by the divider the service
-            tab strip uses. */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="seg">
             <button
@@ -220,7 +209,6 @@ function Images() {
   );
 }
 
-/** A count, dim at zero. */
 function Count({
   n,
   tone = "",
@@ -238,12 +226,9 @@ function Count({
   );
 }
 
-/** One image: its counts once scanned, else why not, dimmed. */
 function Row({ item }: { item: ImageListItem }) {
   const org = useOrg();
   const { scan } = item;
-  // A pinned digest shows its first 7 characters, as elsewhere; the full
-  // reference is the title.
   const [ref = "", digest] = item.image.split("@sha256:");
   const name = (
     <span className="font-mono break-all" title={item.image}>
@@ -301,11 +286,6 @@ function Row({ item }: { item: ImageListItem }) {
   );
 }
 
-/**
- * What a newer image offers: Update for an image deployed by tag (and
- * whether its services update on their own), a note for one Dock built,
- * whose next deploy builds on the newer base.
- */
 function UpdateCell({ item }: { item: ImageListItem }) {
   const base = item.scan?.base;
   if (!base?.moved)

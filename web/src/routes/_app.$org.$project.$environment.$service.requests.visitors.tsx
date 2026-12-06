@@ -7,8 +7,6 @@ import {
   parseFilter,
   siteRange,
 } from "../features/analytics/data";
-// The route's own options come from loaders, not data: what they import
-// stays in the first bundle.
 import { analyticsSearch, sitesQuery } from "../features/analytics/loaders";
 import { ServiceSite } from "../features/analytics/ServiceSite";
 
@@ -32,7 +30,6 @@ function Visitors() {
   const range = search.range ?? siteRange.get();
   const filters = (search.f ?? []).flatMap((f) => parseFilter(f) ?? []);
   const onChange = (change: AnalyticsChange) => {
-    // A range of its own is the link's; the named one picked stays.
     if (change.range && !change.range.includes(".."))
       siteRange.set(change.range);
     navigate({ search: (s) => applyChange(s, change), replace: true });

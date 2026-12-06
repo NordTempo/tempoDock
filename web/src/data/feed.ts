@@ -58,8 +58,6 @@ export function recordLiveEvent(event: LiveEvent) {
         text: `crashed, exit ${exit_code}`,
       });
     } else if (state === "running" && health === "unhealthy") {
-      // Status events repeat while it stays unhealthy; a new health
-      // restart changes the text, so it shows again.
       const text = health_restarts
         ? `health check failing, ${plural(health_restarts, "health restart")}`
         : "health check failing";

@@ -6,9 +6,6 @@ import { Shell, ShellPending } from "../shell/Shell";
 // Pathless layout for everything behind login: sidebar, palette, live updates.
 export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ context, location, preload }) => {
-    // The console's calls go without the current organization; leaving
-    // it, they carry it again (api/client.ts). Only a real navigation
-    // decides: a hovered link's preload must not flip it.
     if (!preload)
       setInConsole(
         location.pathname === "/console" ||
@@ -20,10 +17,7 @@ export const Route = createFileRoute("/_app")({
     if (!session) {
       throw redirect({ to: "/login", search: { redirect: location.href } });
     }
-    // The shell shows one organization's projects; with none, there's a
-    // page saying so (and invite links work outside the shell). An org
     // that requires a second factor (ADR 0057) the session didn't use
-    // leaves only the account page, with the way back.
     if (!session.org && session.kind === "user") {
       if (!session.two_factor_required) {
         throw redirect({ to: "/no-org" });
@@ -38,9 +32,7 @@ export const Route = createFileRoute("/_app")({
   loader: async ({ context: { queryClient }, location }) => {
     const session = await queryClient.ensureQueryData(queries.session());
     if (session?.kind === "user" && !session.org) return;
-    // The console has no organization: its pages load their own data.
     if (location.pathname.startsWith("/console")) return;
-    // Only operators can list servers (the move and placement controls).
     const [projects] = await Promise.all([
       queryClient.ensureQueryData(queries.projects()),
       session?.platform && queryClient.ensureQueryData(queries.servers()),

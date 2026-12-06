@@ -39,7 +39,6 @@ const (
 	dbFile = "internal/core/templates.go"
 )
 
-// dbImage is a database template's image in dbFile.
 var dbImage = regexp.MustCompile(`"([a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64})"`)
 
 func main() {
@@ -96,7 +95,6 @@ var (
 	revisionLine = regexp.MustCompile(`(?m)^revision\s*=\s*(\d+)`)
 )
 
-// pinDB pins every database template's tag to its current digest.
 func pinDB(ctx context.Context) error {
 	b, err := os.ReadFile(dbFile)
 	if err != nil {
@@ -121,7 +119,6 @@ func pinDB(ctx context.Context) error {
 	return os.WriteFile(dbFile, []byte(out), 0o644)
 }
 
-// update pins (and with bump, moves) every image of one template file.
 func update(ctx context.Context, path string, bump bool) (bool, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -136,7 +133,7 @@ func update(ctx context.Context, path string, bump bool) (bool, error) {
 		}
 		cur := line[m[4]:m[5]]
 		track := ""
-		// The track is the next track line of the same service.
+
 		for _, next := range lines[i+1:] {
 			if strings.Contains(next, "[[services]]") {
 				break
@@ -166,7 +163,6 @@ func update(ctx context.Context, path string, bump bool) (bool, error) {
 	return true, os.WriteFile(path, []byte(out), 0o644)
 }
 
-// resolve returns ref pinned: with bump, at the newest tag on track.
 func resolve(ctx context.Context, ref, track string, bump bool) (string, error) {
 	name, _, _ := strings.Cut(ref, "@")
 	repo, tag := name, "latest"
@@ -206,7 +202,6 @@ func resolve(ctx context.Context, ref, track string, bump bool) (string, error) 
 	return repo + ":" + tag + "@" + digest, nil
 }
 
-// registryOf splits an image repository into its registry host and path.
 func registryOf(repo string) (string, string) {
 	first, rest, ok := strings.Cut(repo, "/")
 	if ok && (strings.ContainsAny(first, ".:") || first == "localhost") {
@@ -220,7 +215,6 @@ func registryOf(repo string) (string, string) {
 
 var digits = regexp.MustCompile(`\d+`)
 
-// compareVersions orders tags by their numbers (1.10 after 1.9).
 func compareVersions(a, b string) int {
 	x, y := digits.FindAllString(a, -1), digits.FindAllString(b, -1)
 	for i := range min(len(x), len(y)) {
@@ -233,15 +227,12 @@ func compareVersions(a, b string) int {
 	return cmp.Or(cmp.Compare(len(x), len(y)), cmp.Compare(a, b))
 }
 
-// registry is an anonymous client for one repository.
 type registry struct {
 	host, repo, token string
 }
 
 const indexTypes = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json"
 
-// index returns the digest of tag's image index, checking it has both
-// platforms Dock servers run.
 func (r *registry) index(ctx context.Context, tag string) (string, error) {
 	resp, err := r.get(ctx, "/manifests/"+tag, indexTypes)
 	if err != nil {
@@ -272,7 +263,6 @@ func (r *registry) index(ctx context.Context, tag string) (string, error) {
 	return d, nil
 }
 
-// tags lists the repository's tags, following pages.
 func (r *registry) tags(ctx context.Context) ([]string, error) {
 	var out []string
 	next := "/tags/list?n=1000"
@@ -300,8 +290,6 @@ func (r *registry) tags(ctx context.Context) ([]string, error) {
 
 var challengeParam = regexp.MustCompile(`(\w+)="([^"]*)"`)
 
-// get requests a path under the repository, fetching an anonymous token
-// when the registry asks for one.
 func (r *registry) get(ctx context.Context, path, accept string) (*http.Response, error) {
 	for range 2 {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+r.host+"/v2/"+r.repo+path, nil)
@@ -334,7 +322,6 @@ func (r *registry) get(ctx context.Context, path, accept string) (*http.Response
 	return nil, errors.New("the registry refused the anonymous token")
 }
 
-// login gets an anonymous pull token from the challenge's realm.
 func (r *registry) login(ctx context.Context, challenge string) error {
 	params := map[string]string{}
 	for _, m := range challengeParam.FindAllStringSubmatch(challenge, -1) {

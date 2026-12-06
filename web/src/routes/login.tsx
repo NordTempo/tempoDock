@@ -72,10 +72,8 @@ export const Route = createFileRoute("/login")({
 
 const field = "field px-3 py-2.5 text-md aria-invalid:border-fail";
 
-/** A field's own message, shown under it. */
 type FieldErrors = { email?: string; password?: string };
 
-/** Checks the form before it is sent, so the server's wording never shows. */
 function check(email: string, password: string): FieldErrors {
   const e = email.trim();
   return {
@@ -88,7 +86,6 @@ function check(email: string, password: string): FieldErrors {
   };
 }
 
-/** An API message as a sentence: capital first letter, full stop. */
 const sentence = (text: string) => {
   const t = text.trim();
   if (!t) return t;
@@ -96,7 +93,6 @@ const sentence = (text: string) => {
   return /[.!?]$/.test(s) ? s : `${s}.`;
 };
 
-/** A failed sign-in in the words the page uses. */
 function loginMessage(error: Error) {
   if (error instanceof ApiError && error.status === 401) {
     return "Wrong email or password.";
@@ -107,11 +103,6 @@ function loginMessage(error: Error) {
   return sentence(error.message);
 }
 
-/**
- * Why the visitor is asked to sign in, from where they were going: an
- * invite link, a CLI login, a protected service, an access request or any
- * other page send them here first.
- */
 function purpose(back: string | undefined): { title: string; note?: string } {
   const path = back?.split("?")[0] ?? "";
   const query = new URLSearchParams(back?.split("?")[1]);
@@ -160,11 +151,6 @@ type SecondFactor = NonNullable<
   components["schemas"]["LoginResult"]["second_factor"]
 >[number];
 
-/**
- * Asks the browser for a passkey answering the challenge purpose starts:
- * "login" signs in with it alone, "second" finishes a password sign-in.
- * The WebAuthn helpers load on first use, not with the page.
- */
 async function askPasskey(purpose: "login" | "second") {
   const [{ getPasskey }, challenge] = await Promise.all([
     import("../api/webauthn"),
@@ -173,7 +159,6 @@ async function askPasskey(purpose: "login" | "second") {
   return getPasskey(challenge);
 }
 
-/** Signs in with a passkey alone (no password): it is both factors. */
 function usePasskeyLogin() {
   const queryClient = useQueryClient();
   return useAction(
@@ -186,13 +171,8 @@ function usePasskeyLogin() {
   );
 }
 
-/**
- * The factors a single sign-on's second step offers: the page can't know
- * which the person has, so the app comes first and a passkey is a switch.
- */
 const ssoFactors: SecondFactor[] = ["totp", "passkey", "recovery"];
 
-/** Whether this page can offer passkeys (https or localhost, WebAuthn). */
 const passkeys = window.isSecureContext && "PublicKeyCredential" in window;
 
 function Login() {
@@ -202,12 +182,10 @@ function Login() {
   const passkeyLogin = usePasskeyLogin();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  // Set by a submit the page checked first; cleared as the field changes.
   const [invalid, setInvalid] = useState<FieldErrors>({});
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const ids = useId();
-  // The buttons, one per identity provider, and whether passwords work.
   const methods = useSignInMethods();
   const start = useStartSSO();
   // The public demo (ADR 0100): one button, no form.
@@ -215,23 +193,16 @@ function Login() {
   const demoLogin = useDemoSignIn();
   const passwords = !demo && (methods.data?.password ?? true);
   const providers = methods.data?.providers ?? [];
-  // Why a single sign-on failed, in this page's words; nothing for a
-  // reason it doesn't know.
   const failure =
     error === undefined
       ? undefined
       : ssoFailure(error, providers.find((p) => p.name === provider)?.label);
-  // Set while the password (or single sign-on) was right and a second
-  // factor is due.
   const [factors, setFactors] = useState<SecondFactor[] | null>(
     second ? ssoFactors : null,
   );
-  // Why the second step ended (expired, too many wrong codes).
   const [ended, setEnded] = useState<Error | null>(null);
-  // Same-origin paths only, never an absolute URL from the query.
   const to = localPath(back);
   const done = () => navigate({ href: to ?? "/" });
-  // A single sign-on's answer is read once; starting over drops it.
   const fresh = () =>
     navigate({ to: "/login", search: { redirect: back }, replace: true });
   const health = useQuery({
@@ -323,7 +294,6 @@ function Login() {
                     else done();
                   },
                   onError: (error) => {
-                    // A wrong password: type it again, the email stays.
                     if (error instanceof ApiError && error.status === 401) {
                       passwordRef.current?.select();
                       passwordRef.current?.focus();
@@ -375,8 +345,6 @@ function Login() {
               email={email}
               canEmail={methods.data?.password_reset ?? false}
             />
-            {/* A line kept for the answer, so a failed sign-in appears in
-                place, as a red line above the button, and nothing moves. */}
             <p role="alert" className="min-h-[1lh] text-fail">
               {failed && loginMessage(failed)}
             </p>
@@ -466,32 +434,24 @@ function Login() {
   );
 }
 
-/** How each second factor is offered when it isn't the one shown. */
 const useInstead: Record<SecondFactor, string> = {
   passkey: "Use a passkey",
   totp: "Use your authenticator app",
   recovery: "Use a recovery code",
 };
 
-/**
- * The sign-in's second step: a passkey, the code from the authenticator
- * app (sent as soon as six digits are in), or one of the recovery codes.
- */
 function SecondStep({
   email,
   factors,
   onDone,
   onEnded,
 }: {
-  /** Who signed in; unknown after a single sign-on. */
   email?: string;
   factors: SecondFactor[];
   onDone: () => void;
-  /** Back to the password, with why (null: the person went back). */
   onEnded: (error: Error | null) => void;
 }) {
   const verify = useLoginVerify();
-  // The browser's part of a passkey; verify sends its answer.
   const passkey = useAction(
     () => askPasskey("second"),
     () => [],
@@ -501,7 +461,6 @@ function SecondStep({
   );
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState("");
-  // The pending sign-in expired or saw too many wrong factors.
   const ended = (error: Error) => {
     if (!(error instanceof ApiError && error.status === 410)) return false;
     onEnded(error);
@@ -612,10 +571,6 @@ function SecondStep({
 }
 
 /**
- * "Forgot password?" under the password: Dock sends no email, so it says
- * who can reset one.
- */
-/**
  * "Forgot password?": with email that carries links set up (ADR 0079),
  * it emails a reset link to the address typed above; without, it says
  * who resets passwords. The answer is the same whether or not the
@@ -686,7 +641,6 @@ function Forgot({ email, canEmail }: { email: string; canEmail: boolean }) {
   );
 }
 
-/** A field's message under it, or nothing. */
 function FieldError({ id, text }: { id: string; text?: string }) {
   if (!text) return null;
   return (

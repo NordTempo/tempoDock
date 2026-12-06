@@ -129,16 +129,7 @@ export const actorKind = (name: string): AuditEvent["actor_kind"] =>
 type ButtonProps = ComponentProps<"button"> & {
   primary?: boolean;
   small?: boolean;
-  /**
-   * Red, for destructive actions (docs/design/README.md): outlined on the
-   * page's button that opens the question (Remove, Revoke, Delete),
-   * filled in the Confirm that runs it. Undoable actions stay neutral.
-   */
   danger?: boolean;
-  /**
-   * Why the button is disabled, shown as text beside it while it is (a
-   * title alone is invisible to touch and keyboard users).
-   */
   reason?: string;
 };
 
@@ -216,11 +207,6 @@ export function CopyButton({
   );
 }
 
-/**
- * "Copy command" for a dialog's `dock` equivalent: the command is its
- * tooltip and goes to the clipboard on click. A small bordered button in
- * every dialog, whether it renders inside the page's main or not.
- */
 function CopyCommand({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   const reset = useTimeout();
@@ -267,7 +253,6 @@ export function Check({
     >
       <input
         type="checkbox"
-        // A 16px box with margin: a 24px target (WCAG 2.5.8).
         className="m-[4px] size-[16px] accent-fg"
         checked={checked}
         disabled={disabled}
@@ -275,7 +260,6 @@ export function Check({
         onChange={(e) => onChange(e.target.checked)}
       />
       {label}
-      {/* A muted second line under the box, wrapping in narrow cells. */}
       {why && (
         <span
           id={id}
@@ -328,7 +312,6 @@ export function Confirm({
       <form
         className="flex flex-col"
         onSubmit={(e) => {
-          // A Confirm can open inside another form; its submit is its own.
           e.preventDefault();
           e.stopPropagation();
           if (ready) onConfirm();
@@ -399,7 +382,6 @@ export function DialogFoot({
       className={`-mx-5 -mb-4 flex flex-col gap-2.5 border-t border-line px-5 py-3 ${className}`}
     >
       <div className="flex flex-wrap items-center gap-2">
-        {/* The CLI equivalent one click away, not a second line of text. */}
         {lines.length > 0 && <CopyCommand text={lines.join("\n")} />}
         <span className="min-w-0 flex-1 text-xs">{note}</span>
         {children}
@@ -460,14 +442,8 @@ export function PageBar({
 }) {
   return (
     <header className="page-bar sticky top-(--shell-top) z-10 flex min-h-[64px] flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-line bg-page px-4 py-2.5 sm:px-7">
-      {/* Two lines (chosen in the 2026-11 trial): the way up, small, over a
-          large title with what follows it. */}
       <div className="flex min-w-0 flex-col">
-        {/* The line is kept when there is no way up, so every title sits
-            at the same height. */}
         {parent ? (
-          // 18px like the spacer below, whatever its links' targets are,
-          // so every title sits at the same height.
           <nav
             aria-label="Breadcrumb"
             className="flex h-[18px] items-center text-xs text-mut"
@@ -650,9 +626,6 @@ export function Menu({
   const root = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
-  // Kept inside the viewport: a wide popup lined up with a button near the
-  // other edge (the lock pill on a phone) would start off screen. Placed
-  // as it appears (a ref callback, again for a new `at`).
   const place = useCallback(
     (el: HTMLDivElement | null) => {
       popup.current = el;
@@ -666,18 +639,14 @@ export function Menu({
     },
     [at, dialog],
   );
-  // An action in a dialog closes it and leaves focus where it was opened;
-  // a Confirm or a page it opens takes focus after this.
   const close = () => {
     setAt(null);
     if (dialog) trigger.current?.focus();
   };
-  // Only an open popup listens.
   const open = { enabled: !!at };
   const dismiss = () => setAt(null);
   const inside = (target: EventTarget | null, el: HTMLElement | null) =>
     target instanceof Node && !!el?.contains(target);
-  // Scrolling inside the popup (a capped one) leaves it open.
   useEventListener(
     window,
     "scroll",
@@ -691,7 +660,6 @@ export function Menu({
     (event) => inside(event.target, root.current) || dismiss(),
     open,
   );
-  // Esc closes; the arrow keys move between the items (role="menuitem").
   useEventListener(
     document,
     "keydown",
@@ -710,7 +678,6 @@ export function Menu({
         return;
       }
       if (event.key !== "Escape") return;
-      // Only the menu: a <dialog> around it would cancel on the same key.
       event.preventDefault();
       dismiss();
       trigger.current?.focus();
@@ -735,8 +702,6 @@ export function Menu({
       {at && (
         <div
           ref={place}
-          // Spread: Biome reads a role it can't know statically as none,
-          // and then refuses the label both roles take.
           {...{ role: dialog ? "dialog" : "menu", "aria-label": label }}
           tabIndex={dialog ? -1 : undefined}
           style={{
@@ -774,8 +739,6 @@ export function MoreMenu({
   children: (close: () => void) => ReactNode;
 }) {
   return (
-    // inline-flex: sized to its button, so a row's menu sits at the end of
-    // a right-aligned cell instead of stretching across it.
     <Menu
       label={label}
       right

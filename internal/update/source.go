@@ -48,7 +48,6 @@ func (e *SourceError) Error() string {
 	return e.Plain + " (" + e.Detail + ")"
 }
 
-// sourceErr is a SourceError.
 func sourceErr(detail, format string, args ...any) error {
 	return &SourceError{Plain: fmt.Sprintf(format, args...), Detail: detail}
 }
@@ -81,13 +80,12 @@ func NewSource(cfgSource, tokenFile string) Source {
 
 // Limits on what a source may send.
 const (
-	// maxReleaseList caps the release list's JSON (30 releases with notes).
 	maxReleaseList = 8 << 20
-	// maxNotes caps one directory release's notes.md.
+
 	maxNotes = 256 << 10
 	// MaxAsset caps a downloaded asset; the binary is ~35 MB.
 	MaxAsset = 512 << 20
-	// maxSums caps SHA256SUMS.
+
 	maxSums = 64 << 10
 )
 
@@ -107,15 +105,12 @@ type GitHub struct {
 	// large); every call is bounded by its ctx.
 	Client *http.Client
 
-	// mu guards assets: the asset URLs of the releases last listed, so a
-	// download right after a check needs no lookup.
 	mu     sync.Mutex
 	assets map[string]map[string]string
 }
 
 func (g *GitHub) String() string { return "github.com/" + g.Repo }
 
-// ghRelease is the part of GitHub's release object we use.
 type ghRelease struct {
 	TagName     string    `json:"tag_name"`
 	Name        string    `json:"name"`
@@ -126,8 +121,7 @@ type ghRelease struct {
 	Prerelease  bool      `json:"prerelease"`
 	Assets      []struct {
 		Name string `json:"name"`
-		// URL is the asset's API URL, which serves its bytes with
-		// Accept: application/octet-stream.
+
 		URL string `json:"url"`
 	} `json:"assets"`
 }
@@ -189,7 +183,6 @@ func (g *GitHub) Open(ctx context.Context, version, asset string) (io.ReadCloser
 	return resp.Body, nil
 }
 
-// getJSON GETs an API path into v.
 func (g *GitHub) getJSON(ctx context.Context, path string, v any) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -204,9 +197,6 @@ func (g *GitHub) getJSON(ctx context.Context, path string, v any) error {
 	return nil
 }
 
-// do sends a GET with the token, if there is one, and turns error statuses
-// into errors that say what to do. Go drops the Authorization header when
-// GitHub redirects an asset download to its storage host.
 func (g *GitHub) do(ctx context.Context, url, accept string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -256,7 +246,6 @@ func (g *GitHub) do(ctx context.Context, url, accept string) (*http.Response, er
 	return nil, sourceErr(detail, "GitHub refused the request (%s); check [updates] source in the config", resp.Status)
 }
 
-// token reads TokenFile; a missing file is no token.
 func (g *GitHub) token() (string, error) {
 	if g.TokenFile == "" {
 		return "", nil

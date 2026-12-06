@@ -56,31 +56,25 @@ func UIHandler(dist fs.FS, placeholder string) http.Handler {
 		}
 		a, ok := assets[strings.TrimPrefix(r.URL.Path, "/")]
 		if !ok {
-			a = index // a client-side route
+			a = index
 		}
 		a.serve(w, r, ok && strings.HasPrefix(r.URL.Path, "/assets/"))
 	})
 }
 
-// uiAsset is one file of the UI, prepared on its first request.
 type uiAsset struct {
 	fsys fs.FS
-	// name is the file in fsys; served the path it answers for (name
-	// without .gz when gzipped).
+
 	name, served string
 	gzipped      bool
 
 	once sync.Once
 	err  error
-	// size is the uncompressed size; gzSize the file's when gzipped.
+
 	size, gzSize int
 	etag, ctype  string
 }
 
-// load computes the asset's sizes, ETag and type. A gzipped file's
-// uncompressed size is its gzip trailer's (the UI's files are far below
-// 4 GB); its ETag is of the compressed bytes, which the build makes
-// reproducibly. Nothing is kept but these.
 func (a *uiAsset) load() {
 	raw, err := fs.ReadFile(a.fsys, a.name)
 	if err != nil {
@@ -102,9 +96,6 @@ func (a *uiAsset) load() {
 	}
 }
 
-// serve writes the asset, gzipped when it is and the client accepts it,
-// or 304 when the client's copy is current. immutable marks a
-// content-hashed file.
 func (a *uiAsset) serve(w http.ResponseWriter, r *http.Request, immutable bool) {
 	a.once.Do(a.load)
 	if a.err != nil {
@@ -154,7 +145,6 @@ func (a *uiAsset) serve(w http.ResponseWriter, r *http.Request, immutable bool) 
 	_, _ = io.Copy(w, body)
 }
 
-// acceptsGzip reports whether an Accept-Encoding header allows gzip.
 func acceptsGzip(header string) bool {
 	for part := range strings.SplitSeq(header, ",") {
 		coding, params, _ := strings.Cut(strings.TrimSpace(part), ";")
@@ -167,8 +157,6 @@ func acceptsGzip(header string) bool {
 	return false
 }
 
-// etagMatch reports whether an If-None-Match header lists etag (or *).
-// Weak validators match too: the comparison is weak, as for GET.
 func etagMatch(header, etag string) bool {
 	for part := range strings.SplitSeq(header, ",") {
 		t := strings.TrimPrefix(strings.TrimSpace(part), "W/")

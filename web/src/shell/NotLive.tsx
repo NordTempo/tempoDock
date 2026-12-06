@@ -53,12 +53,6 @@ export function NotLive() {
   );
 }
 
-/**
- * The live status, but "live" until the stream has been down for
- * NOT_LIVE_DELAY: a one-shot timer per drop (docs/performance.md), so a
- * restart of Dock or a network blip doesn't flash the strip. Back to live
- * clears it at once.
- */
 function useShownStatus(): LiveStatus {
   const status = useLiveStatus();
   return useDelayed(status !== "live", NOT_LIVE_DELAY) ? status : "live";

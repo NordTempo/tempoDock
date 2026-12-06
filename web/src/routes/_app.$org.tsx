@@ -48,11 +48,6 @@ export const Route = createFileRoute("/_app/$org")({
   pendingComponent: RoutePending,
 });
 
-/**
- * The slug of the org that slug names now, when it is one the org had;
- * undefined when it names none of the caller's. Asked only for a slug
- * that isn't among the caller's orgs.
- */
 async function movedOrg(slug: string) {
   const { data } = await api.GET("/api/v1/org", {
     headers: { "Dock-Org": slug },

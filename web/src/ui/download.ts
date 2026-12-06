@@ -5,6 +5,5 @@ export function downloadText(name: string, text: string, type: string) {
   a.href = url;
   a.download = name;
   a.click();
-  // After the click has started the download.
   setTimeout(() => URL.revokeObjectURL(url));
 }
