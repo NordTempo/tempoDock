@@ -100,17 +100,25 @@ type CdpMessage = {
 export class Cdp {
   #ws: WebSocket;
   #id = 0;
-  #calls = new Map<number, (m: CdpMessage) => void>();
+  #calls = new Map<
+    number,
+    { done: (m: CdpMessage) => void; no: (e: Error) => void }
+  >();
   #handlers = new Map<string, ((p: Record<string, unknown>) => void)[]>();
 
   private constructor(ws: WebSocket) {
     this.#ws = ws;
     ws.addEventListener("message", (e) => {
       const m: CdpMessage = JSON.parse(String(e.data));
-      if (m.id !== undefined) this.#calls.get(m.id)?.(m);
+      if (m.id !== undefined) this.#calls.get(m.id)?.done(m);
       else if (m.method) {
         for (const h of this.#handlers.get(m.method) ?? []) h(m.params ?? {});
       }
+    });
+    // Chrome gone: no call waits for a reply that can't come.
+    ws.addEventListener("close", () => {
+      for (const c of this.#calls.values()) c.no(new Error("Chrome closed"));
+      this.#calls.clear();
     });
   }
 
@@ -122,16 +130,34 @@ export class Cdp {
     });
   }
 
-  /** Calls a method; the result's shape is the caller's to name. */
+  /**
+   * Calls a method; the result's shape is the caller's to name. Fails
+   * after a minute without a reply.
+   */
   send<T = unknown>(method: string, params: object = {}): Promise<T> {
     const id = ++this.#id;
-    this.#ws.send(JSON.stringify({ id, method, params }));
     return new Promise((ok, no) => {
-      this.#calls.set(id, (m) => {
-        this.#calls.delete(id);
-        if (m.error) no(new Error(`${method}: ${m.error.message}`));
-        else ok(m.result as T);
+      const timer = new AbortController();
+      sleep(60_000, undefined, { signal: timer.signal, ref: false }).then(
+        () => {
+          this.#calls.delete(id);
+          no(new Error(`${method}: no reply in 60s`));
+        },
+        () => {}, // answered first
+      );
+      this.#calls.set(id, {
+        done: (m) => {
+          timer.abort();
+          this.#calls.delete(id);
+          if (m.error) no(new Error(`${method}: ${m.error.message}`));
+          else ok(m.result as T);
+        },
+        no: (e) => {
+          timer.abort();
+          no(e);
+        },
       });
+      this.#ws.send(JSON.stringify({ id, method, params }));
     });
   }
 
@@ -275,6 +301,16 @@ export class Page {
       ],
       { detached: true, stdio: "ignore" },
     );
+    try {
+      return await Page.#connect(chrome, profile);
+    } catch (e) {
+      Page.#kill(chrome, profile);
+      throw e;
+    }
+  }
+
+  /** Connects to a started Chrome's page and sets it up. */
+  static async #connect(chrome: ChildProcess, profile: string) {
     let port = "";
     for (let i = 0; i < 100 && !port; i++) {
       await sleep(100);
@@ -304,14 +340,18 @@ export class Page {
     return page;
   }
 
-  /** Kills Chrome and removes its profile; safe in process.on("exit"). */
-  close() {
+  static #kill(chrome: ChildProcess, profile: string) {
     try {
-      if (this.#chrome.pid) process.kill(-this.#chrome.pid, "SIGKILL");
+      if (chrome.pid) process.kill(-chrome.pid, "SIGKILL");
     } catch {
       // already gone
     }
-    rmSync(this.#profile, { recursive: true, force: true });
+    rmSync(profile, { recursive: true, force: true });
+  }
+
+  /** Kills Chrome and removes its profile; safe in process.on("exit"). */
+  close() {
+    Page.#kill(this.#chrome, this.#profile);
   }
 
   /** Sizes the page to a viewport. */

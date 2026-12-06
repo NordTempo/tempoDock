@@ -5,7 +5,7 @@
  * projects (`dock-demo -seed`), and Vite serving web/src against it.
  *
  * Two users: scripts/dev/devd keeps one running per worktree (`ensure`,
- * `stop`), and web/scripts/shots.ts reuses it or boots a throwaway one
+ * `stop`, `locked`), and web/scripts/shots.ts reuses it or boots a throwaway one
  * (`boot` with persistent false) that dies with the script. No Docker.
  */
 import {
@@ -16,12 +16,15 @@ import {
 } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -92,10 +95,26 @@ export function decide(o: Observed): Decision {
   return { action: "reuse" };
 }
 
-/** devd's directory for this worktree: one instance per checkout. */
+/**
+ * devd's directory for this worktree (one instance per checkout), made
+ * private to this user: it holds a token, and devd deletes what is in it,
+ * so one another account made in a shared temp dir is refused.
+ */
 export function devdDir() {
   const id = createHash("sha256").update(repo).digest("hex").slice(0, 10);
-  return join(tmpdir(), `dock-devd-${id}`);
+  const dir = join(tmpdir(), `dock-devd-${id}`);
+  try {
+    mkdirSync(dir, { mode: 0o700 });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+  }
+  const st = lstatSync(dir);
+  const uid = process.getuid?.();
+  if (!st.isDirectory() || (uid !== undefined && st.uid !== uid)) {
+    throw new Error(`${dir} isn't a directory of yours: remove it`);
+  }
+  chmodSync(dir, 0o700);
+  return dir;
 }
 
 const stateFile = (dir: string) => join(dir, "state.json");
@@ -165,14 +184,13 @@ export async function observe(dir: string, log: (s: string) => void) {
  * and replacing a dead or outdated one. Returns it and what happened.
  */
 export async function ensure(log: (s: string) => void) {
-  const dir = devdDir();
-  return withLock(dir, async () => {
+  return locked(async (dir) => {
     const seen = await observe(dir, log);
     const d = decide(seen);
     if (d.action === "reuse" && seen.instance) {
       return { instance: seen.instance, how: "reused" };
     }
-    if (seen.instance) await stop(seen.instance);
+    if (seen.instance) await stop(dir, seen.instance);
     if (d.action === "replace") log(`replacing the running one: ${d.why}`);
     const instance = await boot({
       dir,
@@ -188,20 +206,26 @@ export async function ensure(log: (s: string) => void) {
   });
 }
 
-/** Stops what an instance started (its process groups) and empties its dir, keeping the built binaries. */
-export async function stop(inst: Instance) {
+/**
+ * Stops what an instance started (its process groups, when still its
+ * own) and empties dir, keeping the built binaries. dir is the caller's
+ * (devdDir), never the state file's.
+ */
+export async function stop(dir: string, inst: Instance) {
   const ours = inst.procs.filter(owns);
   for (const p of ours) signal(p.pid, "SIGTERM");
   for (let i = 0; i < 50 && ours.some(owns); i++) await sleep(100);
   for (const p of ours.filter(owns)) signal(p.pid, "SIGKILL");
-  clearDir(inst.dir);
+  clearDir(dir);
 }
 
-/** Empties dir but for bin/, so the next start needs no fresh build. */
+/** Empties dir but for bin/ (so the next start needs no fresh build) and the lock. */
 function clearDir(dir: string) {
   if (!existsSync(dir)) return;
   for (const f of readdirSync(dir)) {
-    if (f !== "bin") rmSync(join(dir, f), { recursive: true, force: true });
+    if (f !== "bin" && !f.startsWith("lock")) {
+      rmSync(join(dir, f), { recursive: true, force: true });
+    }
   }
 }
 
@@ -214,20 +238,26 @@ function signal(pid: number, sig: NodeJS.Signals) {
 }
 
 /**
- * Runs fn holding dir's lock (a sibling directory, so two `devd up` or
- * --check runs in one worktree boot one daemon). A holder that died
- * leaves its lock behind; the next one takes it over.
+ * Runs fn holding the worktree's devd lock, so `up`, `down` and --check
+ * runs in one worktree never boot or stop at once. The lock is a
+ * directory renamed into place with its owner's pid already in it; one
+ * whose owner died is taken over.
  */
-async function withLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
-  const lock = `${dir}.lock`;
+export async function locked<T>(fn: (dir: string) => Promise<T>): Promise<T> {
+  const dir = devdDir();
+  const lock = join(dir, "lock");
+  const mine = join(dir, `lock.${process.pid}`);
   for (let i = 0; ; i++) {
+    rmSync(mine, { recursive: true, force: true });
+    mkdirSync(mine);
+    writeFileSync(join(mine, "pid"), String(process.pid));
     try {
-      mkdirSync(lock);
-      writeFileSync(join(lock, "pid"), String(process.pid));
+      renameSync(mine, lock);
       break;
     } catch {
+      rmSync(mine, { recursive: true, force: true });
       const pid = Number(readOr(join(lock, "pid"), "0"));
-      if (!pid || !running(pid)) {
+      if (pid && !running(pid)) {
         rmSync(lock, { recursive: true, force: true });
         continue;
       }
@@ -238,9 +268,11 @@ async function withLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
     }
   }
   try {
-    return await fn();
+    return await fn(dir);
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    if (readOr(join(lock, "pid"), "") === String(process.pid)) {
+      rmSync(lock, { recursive: true, force: true });
+    }
   }
 }
 
@@ -261,12 +293,16 @@ function running(pid: number) {
   }
 }
 
-/** A throwaway instance's processes, which `killThrowaway` ends. */
-const throwaway: ChildProcess[] = [];
+/**
+ * Processes that die with this script: a throwaway instance's, and a
+ * devd instance's until its state file is written (so an interrupted
+ * boot leaves nothing running that devd doesn't know of).
+ */
+let owned: ChildProcess[] = [];
 
-/** Kills a throwaway instance's processes now (process.on("exit") safe). */
-export function killThrowaway() {
-  for (const child of throwaway.reverse()) {
+/** Kills the processes this script owns now (process.on("exit") safe). */
+export function killOwned() {
+  for (const child of owned.reverse()) {
     if (child.pid && child.exitCode === null) signal(child.pid, "SIGKILL");
   }
 }
@@ -431,7 +467,7 @@ source = "${dir}/releases"
     closeSync(out);
     if (!child.pid) throw new Error(`${name} didn't start`);
     if (o.persistent) child.unref();
-    else throwaway.push(child);
+    owned.push(child);
     procs.push({ name, pid: child.pid, marker });
     return child;
   };
@@ -502,10 +538,15 @@ source = "${dir}/releases"
       started: new Date().toISOString(),
     };
     if (o.persistent) {
-      writeFileSync(stateFile(dir), `${JSON.stringify(instance, null, 2)}\n`);
+      writeFileSync(stateFile(dir), `${JSON.stringify(instance, null, 2)}\n`, {
+        mode: 0o600,
+      });
       writeFileSync(envFile(dir), `${envLines(instance).join("\n")}\n`, {
         mode: 0o600,
       });
+      // Committed: devd down stops these from now on.
+      const ids = new Set(procs.map((p) => p.pid));
+      owned = owned.filter((c) => !ids.has(c.pid ?? -1));
     }
     return instance;
   };

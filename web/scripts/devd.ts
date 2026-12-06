@@ -15,6 +15,8 @@ import {
   envFile,
   envLines,
   type Instance,
+  killOwned,
+  locked,
   observe,
   readInstance,
   stop,
@@ -48,6 +50,12 @@ function describe(i: Instance, how: string) {
     console.log(`# ui: ${i.ui} (sign in as ${i.email} / ${i.password})`);
 }
 
+// An interrupted `up` stops what it started before devd recorded it.
+process.on("exit", killOwned);
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sig, () => process.exit(130));
+}
+
 try {
   switch (process.argv[2]) {
     case "up": {
@@ -77,16 +85,14 @@ try {
       );
       break;
     }
-    case "down": {
-      const i = readInstance(devdDir());
-      if (!i) {
-        console.log("devd: not running");
-        break;
-      }
-      await stop(i);
-      console.log(`devd: stopped ${i.api}`);
+    case "down":
+      await locked(async (dir) => {
+        const i = readInstance(dir);
+        if (!i) return console.log("devd: not running");
+        await stop(dir, i);
+        console.log(`devd: stopped ${i.api}`);
+      });
       break;
-    }
     case "-h":
     case "--help":
     case "help":

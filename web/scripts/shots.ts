@@ -17,8 +17,8 @@
  * $environment and $service become the seed's acme, shop, production and
  * web unless --param says otherwise. --check uses this worktree's devd
  * (scripts/dev/devd), starting it when it isn't running and leaving it
- * up; screenshots use it when it runs, or boot a throwaway daemon that
- * stops with the script.
+ * up; screenshots use it when it runs healthy and current, or boot a
+ * throwaway daemon that stops with the script.
  */
 import { spawnSync } from "node:child_process";
 import {
@@ -38,10 +38,13 @@ import { evaluate, Page } from "./lib/browser.ts";
 import { type AxNode, findings, outline, type PageEvent } from "./lib/check.ts";
 import {
   boot,
+  decide,
   devdDir,
   ensure,
   type Instance,
-  killThrowaway,
+  killOwned,
+  locked,
+  observe,
   readInstance,
   repo,
 } from "./lib/daemon.ts";
@@ -140,12 +143,24 @@ const viewports = [
 );
 if (viewports.length === 0) fail("--only is desktop or phone");
 
-// Exits stop Chrome and a throwaway daemon; once exiting, nothing else runs.
+// Older shots go first, so a run that fails early leaves none behind.
+// Only this script's own files: --out may be any directory.
+if (!flags.check) {
+  mkdirSync(flags.out, { recursive: true });
+  for (const f of readdirSync(flags.out)) {
+    if (/\.(desktop|phone)\.png$|^flow\.webm$/.test(f)) {
+      rmSync(join(flags.out, f));
+    }
+  }
+}
+
+// Exits stop Chrome and what this script started and still owns; once
+// exiting, nothing else runs.
 let page: Page | undefined;
 let throwawayDir = "";
 process.on("exit", () => {
   page?.close();
-  killThrowaway();
+  killOwned();
   if (throwawayDir) rmSync(throwawayDir, { recursive: true, force: true });
 });
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
@@ -153,11 +168,12 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
 }
 
 /**
- * The Dock to look at: devd (started if --check needs it, reused when it
- * runs), else a throwaway one that stops with this script.
+ * The Dock to look at: for --check devd (started or replaced as needed);
+ * for screenshots devd when it runs healthy and current, else a
+ * throwaway one that stops with this script, leaving devd alone.
  */
 async function dock(): Promise<Instance> {
-  if (!flags["no-seed"] && (flags.check || readInstance(devdDir()))) {
+  if (flags.check && !flags["no-seed"]) {
     const { instance, how } = await ensure(log);
     if (how !== "reused") {
       log(
@@ -165,6 +181,10 @@ async function dock(): Promise<Instance> {
       );
     }
     return instance;
+  }
+  if (!flags["no-seed"] && readInstance(devdDir())) {
+    const seen = await locked(() => observe(devdDir(), log));
+    if (decide(seen).action === "reuse" && seen.instance) return seen.instance;
   }
   throwawayDir = mkdtempSync(join(tmpdir(), "dock-shots-"));
   log(`starting a throwaway Dock (${throwawayDir})`);
@@ -201,10 +221,12 @@ async function check(page: Page) {
   let failed = 0;
   for (const route of routes) {
     await page.open(base + route, wait);
-    const events = [...page.events, ...(await axe(page, axeSource))];
+    const violations = await axe(page, axeSource);
     const { nodes } = await page.cdp.send<{ nodes: AxNode[] }>(
       "Accessibility.getFullAXTree",
     );
+    // After the audit, so what the page logged meanwhile counts too.
+    const events = [...page.events, ...violations];
     console.log(`== ${route}`);
     console.log(outline(nodes).join("\n"));
     const found = findings(events, new URL(base).origin);
@@ -235,14 +257,6 @@ async function axe(page: Page, source: string): Promise<PageEvent[]> {
 
 /** Default mode: screenshots, a video on --video, then hold on --hold. */
 async function shoot(page: Page) {
-  // Older shots go first, so a run that fails early leaves none behind.
-  // Only this script's own files: --out may be any directory.
-  mkdirSync(flags.out, { recursive: true });
-  for (const f of readdirSync(flags.out)) {
-    if (/\.(desktop|phone)\.png$|^flow\.webm$/.test(f)) {
-      rmSync(join(flags.out, f));
-    }
-  }
   const slug = (route: string) =>
     route.replace(/^\/+|\/+$/g, "").replace(/[^\w.-]+/g, "-") || "index";
   let failed = 0;
