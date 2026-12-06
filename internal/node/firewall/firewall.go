@@ -55,24 +55,21 @@ type Spec struct {
 	HostTCP, HostUDP []int
 }
 
-// Chains are the iptables chains the firewall owns, in the mangle table.
 const (
-	chainForward = "DOCK-FORWARD" // hooked from FORWARD; dispatches by bridge
-	chainInput   = "DOCK-INPUT"   // hooked from INPUT; dispatches by bridge
-	chainEgress  = "DOCK-EGRESS"  // what app traffic leaving the server may reach
-	chainHost    = "DOCK-HOST"    // what app traffic to the server may reach
+	chainForward = "DOCK-FORWARD"
+	chainInput   = "DOCK-INPUT"
+	chainEgress  = "DOCK-EGRESS"
+	chainHost    = "DOCK-HOST"
 )
 
-// hooks maps each built-in mangle chain to the DOCK chain it jumps to.
 var hooks = [][2]string{{"FORWARD", chainForward}, {"INPUT", chainInput}}
 
-// family is one IP version and its iptables commands.
 type family struct {
 	name    string
-	cmd     string // iptables or ip6tables
-	restore string // iptables-restore or ip6tables-restore
+	cmd     string
+	restore string
 	is6     bool
-	// blocked are the private destinations app traffic may not reach.
+
 	blocked []netip.Prefix
 }
 
@@ -80,46 +77,29 @@ var (
 	ipv4 = family{
 		name: "IPv4", cmd: "iptables", restore: "iptables-restore",
 		blocked: prefixes(
-			"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", // RFC 1918: the LAN
-			"100.64.0.0/10",  // CGNAT: the Tailscale tailnet and its DNS, 100.100.100.100
-			"169.254.0.0/16", // link-local: cloud metadata endpoints
+			"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+			"100.64.0.0/10",
+			"169.254.0.0/16",
 		),
 	}
 	ipv6 = family{
 		name: "IPv6", cmd: "ip6tables", restore: "ip6tables-restore", is6: true,
 		blocked: append(prefixes(
-			"fc00::/7",  // unique local, includes the tailnet's fd7a:115c:a1e0::/48
-			"fe80::/10", // link-local
+			"fc00::/7",
+			"fe80::/10",
 		), carried(ipv4.blocked)...),
 	}
 	families = []family{ipv4, ipv6}
 )
 
-// IPv6 ranges whose addresses carry an IPv4 address: a translator or a
-// tunnel on the way (the server's own, or its network's) delivers the
-// packet to that IPv4 address, past the IPv4 rules.
 var (
-	// nat64 is the well-known NAT64 prefix (RFC 6052): the IPv4 address
-	// is the last 32 bits. A server on an IPv6-only network reaches the
-	// IPv4 internet through it, so only the blocked ranges inside it are
-	// dropped.
 	nat64 = netip.MustParsePrefix("64:ff9b::/96")
-	// sixToFour is 6to4 (RFC 3056): the IPv4 address follows the first 16
-	// bits. Again only the blocked ranges inside it are dropped.
+
 	sixToFour = netip.MustParsePrefix("2002::/16")
-	// carriedWhole are dropped whole, since no prefix match can pick the
-	// private addresses out of them and nothing public is served there:
-	// the local-use NAT64 prefix (RFC 8215), where each network chooses
-	// where in the address the IPv4 one sits; Teredo (RFC 4380), which
-	// ends in the IPv4 address with its bits flipped; and the
-	// IPv4-compatible and IPv4-mapped forms (RFC 4291), which are never
-	// valid destinations on the wire. A network that does run its own
-	// NAT64 on the local-use prefix lists it in [network] allow_private.
+
 	carriedWhole = prefixes("64:ff9b:1::/48", "2001::/32", "::/96", "::ffff:0:0/96")
 )
 
-// carried returns the IPv6 forms of the IPv4 ranges v4: each range
-// inside the NAT64 and 6to4 prefixes, then the ranges dropped whole.
 func carried(v4 []netip.Prefix) []netip.Prefix {
 	var out []netip.Prefix
 	for _, outer := range []netip.Prefix{nat64, sixToFour} {
@@ -130,9 +110,6 @@ func carried(v4 []netip.Prefix) []netip.Prefix {
 	return append(out, carriedWhole...)
 }
 
-// embed returns the IPv6 prefix of the addresses in outer that carry an
-// IPv4 address in v4 right after outer's bits: 10.0.0.0/8 in 2002::/16 is
-// 2002:a00::/24.
 func embed(outer, v4 netip.Prefix) netip.Prefix {
 	b := outer.Addr().As16()
 	a := v4.Masked().Addr().As4()
@@ -157,7 +134,6 @@ func Blocked(ip netip.Addr) bool {
 	return false
 }
 
-// prefixes parses ss; they are constants, so a bad one panics at start.
 func prefixes(ss ...string) []netip.Prefix {
 	out := make([]netip.Prefix, len(ss))
 	for i, s := range ss {
@@ -176,9 +152,6 @@ func Rules(s Spec) string {
 	return b.String()
 }
 
-// rules renders s for one IP version as iptables-restore input. Declaring a
-// chain flushes it, so loading this with --noflush swaps the DOCK chains'
-// contents atomically and leaves every other rule alone.
 func (s Spec) rules(f family) string {
 	var b strings.Builder
 	add := func(chain string, args ...string) {
@@ -193,9 +166,6 @@ func (s Spec) rules(f family) string {
 		add(chainInput, "-i", br, "-j", chainHost)
 	}
 
-	// Leaving the server: anything public, but no private destinations
-	// beyond dock's own networks, the allowlist and DNS. --ctorigdst is the
-	// address before Docker's port forwarding rewrote it.
 	add(chainEgress, "-m conntrack --ctstate RELATED,ESTABLISHED -j RETURN")
 	for _, p := range f.prefixes(s.Internal) {
 		add(chainEgress, "-m conntrack --ctorigdst", p.String(), "-j RETURN")
@@ -212,10 +182,9 @@ func (s Spec) rules(f family) string {
 		add(chainEgress, "-m conntrack --ctorigdst", p.String(), "-j DROP")
 	}
 
-	// To the server: only Caddy's ports, the allowlist and DNS.
 	add(chainHost, "-m conntrack --ctstate RELATED,ESTABLISHED -j RETURN")
 	if f.is6 {
-		add(chainHost, "-p ipv6-icmp -j RETURN") // neighbour discovery
+		add(chainHost, "-p ipv6-icmp -j RETURN")
 	}
 	if len(s.HostTCP) > 0 {
 		add(chainHost, "-p tcp -m multiport --dports", ports(s.HostTCP), "-j RETURN")
@@ -236,7 +205,6 @@ func (s Spec) rules(f family) string {
 	return b.String()
 }
 
-// prefixes and addrs keep the entries of f's IP version.
 func (f family) prefixes(ps []netip.Prefix) []netip.Prefix {
 	return slices.DeleteFunc(slices.Clone(ps), func(p netip.Prefix) bool { return p.Addr().Is6() != f.is6 })
 }
@@ -272,7 +240,7 @@ func Apply(ctx context.Context, s Spec) (skipped []string, err error) {
 		}
 		for _, h := range hooks {
 			if run(ctx, "", f.cmd, "-w", "-t", "mangle", "-C", h[0], "-j", h[1]) == nil {
-				continue // already hooked
+				continue
 			}
 			if err := run(ctx, "", f.cmd, "-w", "-t", "mangle", "-I", h[0], "1", "-j", h[1]); err != nil {
 				return skipped, fmt.Errorf("hook %s %s: %w", f.name, h[1], err)
@@ -290,7 +258,7 @@ func Remove(ctx context.Context) error {
 			continue
 		}
 		for _, h := range hooks {
-			for range 10 { // every copy, should someone have added more
+			for range 10 {
 				if run(ctx, "", f.cmd, "-w", "-t", "mangle", "-D", h[0], "-j", h[1]) != nil {
 					break
 				}
@@ -307,7 +275,6 @@ func Remove(ctx context.Context) error {
 	return nil
 }
 
-// run executes name with stdin, folding its stderr into the error.
 func run(ctx context.Context, stdin, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin = strings.NewReader(stdin)
@@ -322,9 +289,6 @@ func run(ctx context.Context, stdin, name string, args ...string) error {
 	return nil
 }
 
-// resolvConfs are where Docker finds the host's DNS servers. On
-// systemd-resolved hosts /etc/resolv.conf only lists the 127.0.0.53 stub and
-// Docker uses the real upstreams from the second file.
 var resolvConfs = []string{"/etc/resolv.conf", "/run/systemd/resolve/resolv.conf"}
 
 // Resolvers returns the host's non-loopback DNS servers. Loopback ones need
@@ -353,8 +317,6 @@ func Resolvers() ([]netip.Addr, error) {
 	return out, nil
 }
 
-// nameservers parses resolv.conf, keeping servers containers can reach
-// through a bridge: not loopback, not link-local.
 func nameservers(r io.Reader) ([]netip.Addr, error) {
 	var out []netip.Addr
 	sc := bufio.NewScanner(r)
@@ -378,7 +340,6 @@ func nameservers(r io.Reader) ([]netip.Addr, error) {
 // no iptables access, reads it to tell whether its server is protected.
 const AppliedPath = "/run/dock-firewall/applied"
 
-// appliedPath is AppliedPath; tests point it at a temporary directory.
 var appliedPath = AppliedPath
 
 // MarkApplied writes the marker (the time, RFC 3339) after Apply worked.
@@ -387,7 +348,7 @@ func MarkApplied() error {
 	if err := os.MkdirAll(filepath.Dir(appliedPath), 0o755); err != nil {
 		return fmt.Errorf("mark the firewall applied: %w", err)
 	}
-	// Written whole: a reader sees the old marker or the new one.
+
 	tmp := appliedPath + ".tmp"
 	if err := os.WriteFile(tmp, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o644); err != nil {
 		return fmt.Errorf("mark the firewall applied: %w", err)

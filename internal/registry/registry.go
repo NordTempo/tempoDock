@@ -71,8 +71,7 @@ const (
 	ContainerName = "dock-registry"
 	// Image is the Distribution image the registry runs.
 	Image = "registry:3.1.2@sha256:be9a7062dd7e3316e5c0368e42740dc991a9ceb5d382317675a8738db0112af0"
-	// configPath is the config file inside the container (its config dir
-	// is mounted at /etc/distribution).
+
 	configPath = "/etc/distribution/config.yml"
 )
 
@@ -117,7 +116,6 @@ type Storage struct {
 	Gateway string
 }
 
-// throughGateway: the registry reaches its bucket through the gateway.
 func (st Storage) throughGateway() bool {
 	return st.Bucket != nil && st.Listen != "" && st.Gateway != ""
 }
@@ -153,15 +151,14 @@ func ConfigYAML(s *Signer, st Storage) ([]byte, error) {
 	if cfg.Service == "" || cfg.Realm == "" {
 		return nil, errors.New("registry config: service and realm are required")
 	}
-	q := func(s string) string { b, _ := json.Marshal(s); return string(b) } // a JSON string is a YAML scalar
+	q := func(s string) string { b, _ := json.Marshal(s); return string(b) }
 	secret := sha256.Sum256(append([]byte("dock registry http.secret\x00"), s.key.Seed()...))
 	driver := `
   filesystem:
     rootdirectory: /var/lib/registry`
 	switch b := st.Bucket; {
 	case st.throughGateway():
-		// Path style to the gateway; uploads are never copied in parts
-		// (the gateway links a finished upload into place instead).
+
 		access, secret := GatewayKeys(s)
 		driver = fmt.Sprintf(`
   s3:
@@ -254,8 +251,6 @@ func WriteConfig(dir string, s *Signer, st Storage) (changed bool, err error) {
 	return changed, nil
 }
 
-// writeIfChanged atomically replaces path with content unless it already
-// holds exactly that.
 func writeIfChanged(path string, content []byte) (bool, error) {
 	old, err := os.ReadFile(path)
 	if err == nil && bytes.Equal(old, content) {
@@ -276,9 +271,7 @@ func writeIfChanged(path string, content []byte) (bool, error) {
 	if err := tmp.Close(); err != nil {
 		return false, err
 	}
-	// config.yml can hold the bucket's keys. install.sh makes dir setgid
-	// dock-registry, so the registry process (which doesn't run as root)
-	// reads it through its group.
+
 	if err := os.Chmod(tmp.Name(), 0o640); err != nil {
 		return false, err
 	}

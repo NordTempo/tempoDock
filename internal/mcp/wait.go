@@ -14,17 +14,10 @@ import (
 	"github.com/NordTempo/tempoDock/internal/mcpkit"
 )
 
-// Waiting for releases. Tools that start releases (deploy, redeploy, start,
-// rollback, promote, apply) wait until each is active or failed, up to the
-// caller's wait_seconds, and return the final state; wait_for_release
-// does the same for a release already running. They follow the event bus
-// like `dock deploy` follows /events: nothing polls.
-
 const (
 	defaultWait = 300 * time.Second
 	maxWait     = 900 * time.Second
-	// failureLogLines is how many container and build log lines explain a
-	// failed release.
+
 	failureLogLines = 40
 )
 
@@ -42,8 +35,6 @@ type ApplyInput struct {
 	Apply bool `json:"apply,omitempty" doc:"Also apply staged changes now (one call, one access request if locked)."`
 }
 
-// stagedReply is a staging tool's reply: what is staged and in which
-// environment, or with apply the releases that took it live.
 func (h *handler) stagedReply(ctx context.Context, c *call, did string, ref core.EnvRef, res apitypes.ChangeResult) (mcpkit.Reply, error) {
 	if res.Applied == nil {
 		return mcpkit.Reply{Summary: fmt.Sprintf("Staged: %s. %d changes staged in %s/%s; review with show_changes, then apply_changes takes them live.",
@@ -52,8 +43,6 @@ func (h *handler) stagedReply(ctx context.Context, c *call, did string, ref core
 	return h.appliedReply(ctx, c, did+". Applied", *res.Applied, defaultWait)
 }
 
-// appliedReply waits for the releases applying staged changes started and
-// says how they ended.
 func (h *handler) appliedReply(ctx context.Context, c *call, action string, a apitypes.AppliedChanges, wait time.Duration) (mcpkit.Reply, error) {
 	vs, err := h.waitReleases(ctx, c, a.Releases, wait)
 	if err != nil {
@@ -77,7 +66,6 @@ func (w WaitInput) duration() (time.Duration, error) {
 	return d, nil
 }
 
-// errAllDone ends the event stream once every release is done.
 var errAllDone = errors.New("all releases done")
 
 type releaseKey struct {
@@ -85,10 +73,6 @@ type releaseKey struct {
 	number  int64
 }
 
-// waitReleases waits until every release in rels is done or wait passes,
-// sending each deploy step as a progress notification. rels must be in
-// one environment. It returns the releases as they are then, with their
-// progress lines, and failed ones with the logs that explain them.
 func (h *handler) waitReleases(ctx context.Context, c *call, rels []apitypes.Release, wait time.Duration) ([]releaseView, error) {
 	if len(rels) == 0 {
 		return []releaseView{}, nil
@@ -116,12 +100,6 @@ func (h *handler) waitReleases(ctx context.Context, c *call, rels []apitypes.Rel
 	return out, nil
 }
 
-// follow subscribes to the environment's events and returns when no
-// release in pending is left unfinished, or wait passes. After
-// subscribing it reads each release once, so a release that finished
-// before the subscription isn't waited for in vain, and the steps a
-// deploy took before it are sent as progress too. Steps are sent once
-// each, by their sequence number.
 func (h *handler) follow(ctx context.Context, c *call, env core.EnvRef, pending map[releaseKey]bool, wait time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
@@ -130,15 +108,14 @@ func (h *handler) follow(ctx context.Context, c *call, env core.EnvRef, pending 
 		return err
 	}
 	var readErr error
-	sent := map[releaseKey]int64{} // the last step sent per release
+	sent := map[releaseKey]int64{}
 	step := func(k releaseKey, ev apitypes.ReleaseEvent) {
 		if ev.Seq > sent[k] {
 			sent[k] = ev.Seq
 			c.Notify(fmt.Sprintf("%s #%d: %s", k.service, k.number, ev.Message))
 		}
 	}
-	// refresh reads every pending release, sends its steps not sent yet
-	// and drops the finished ones.
+
 	refresh := func() bool {
 		for k := range pending {
 			r, err := h.core.GetRelease(ctx, c.Actor, core.ServiceRef{Project: env.Project, Environment: env.Environment, Service: k.service}, k.number)
@@ -194,8 +171,6 @@ func (h *handler) follow(ctx context.Context, c *call, env core.EnvRef, pending 
 	return nil
 }
 
-// releaseDetails returns a release with its progress lines and, when it
-// failed, the last lines of its container's output and of its build.
 func (h *handler) releaseDetails(ctx context.Context, a core.Actor, ref core.ServiceRef, number int64, lines int) (releaseView, error) {
 	r, err := h.core.GetRelease(ctx, a, ref, number)
 	if err != nil {
@@ -206,8 +181,7 @@ func (h *handler) releaseDetails(ctx context.Context, a core.Actor, ref core.Ser
 		return v, nil
 	}
 	logs := &failureLogs{}
-	// A release that never started a container has no container logs;
-	// that's not an error here.
+
 	if out, err := h.logLines(ctx, a, ref, core.LogQuery{Release: number, Tail: lines}, lines); err == nil {
 		logs.Container = out
 	} else if core.CodeOf(err) != apitypes.CodeNotFound {
@@ -222,7 +196,6 @@ func (h *handler) releaseDetails(ctx context.Context, a core.Actor, ref core.Ser
 	return v, nil
 }
 
-// logLines reads up to max lines of a release's container output.
 func (h *handler) logLines(ctx context.Context, a core.Actor, ref core.ServiceRef, q core.LogQuery, max int) ([]string, error) {
 	stream, err := h.core.ServiceLogs(ctx, a, ref, q)
 	if err != nil {
@@ -241,8 +214,6 @@ func (h *handler) logLines(ctx context.Context, a core.Actor, ref core.ServiceRe
 	return out, err
 }
 
-// buildTail returns the last n lines of a release's build (or pull)
-// output, reading the log through with n lines in memory.
 func (h *handler) buildTail(ctx context.Context, a core.Actor, ref core.ServiceRef, number int64, n int) ([]string, error) {
 	f, err := h.core.BuildLog(ctx, a, ref, number)
 	if err != nil {
@@ -252,8 +223,6 @@ func (h *handler) buildTail(ctx context.Context, a core.Actor, ref core.ServiceR
 	return tail(f, n)
 }
 
-// tail returns the last n lines of r, keeping at most n lines in memory.
-// Lines over 64 KB are cut.
 func tail(r io.Reader, n int) ([]string, error) {
 	ring := make([]string, 0, n)
 	next := 0
@@ -274,8 +243,6 @@ func tail(r io.Reader, n int) ([]string, error) {
 	return append(ring[next:len(ring):len(ring)], ring[:next]...), nil
 }
 
-// waitSummary describes releases after a wait: each one's state, and what
-// to do about unfinished ones.
 func waitSummary(action string, vs []releaseView) string {
 	parts := make([]string, 0, len(vs))
 	unfinished := 0

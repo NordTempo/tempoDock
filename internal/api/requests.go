@@ -11,8 +11,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core"
 )
 
-// maxRequestWait caps one wait for an access request, under the server's
-// 40 s write timeout; `dock request wait` asks again.
 const maxRequestWait = 30
 
 // RequestPath addresses an access request.
@@ -52,7 +50,7 @@ func registerRequests(s *Server, a huma.API) {
 		OperationID: "check-request", Method: http.MethodPost, Path: base + "/{id}/check",
 		Summary:     "Check an access request",
 		Description: "Whether approving would run now, against live state, without running it: the call goes through its own checks as the token that asked and stops at the environment's lock. `reason` says why it would fail, `service` names the service where that is fixed. Admins in a UI session only.", Tags: tags,
-		// Checking is never itself a request.
+
 		Metadata: map[string]any{"replay": false},
 	}, func(ctx context.Context, actor core.Actor, in *RequestPath) (*out[apitypes.AccessRequestCheck], error) {
 		return reply(s.core.CheckRequest(ctx, actor, in.ID))
@@ -67,7 +65,7 @@ func registerRequests(s *Server, a huma.API) {
 		authed(s, a, huma.Operation{
 			OperationID: id, Method: http.MethodPost, Path: base + "/{id}/" + map[bool]string{true: "approve", false: "reject"}[approve],
 			Summary: summary, Description: desc, Tags: tags,
-			// Deciding is never itself a request.
+
 			Metadata: map[string]any{"replay": false},
 		}, func(ctx context.Context, actor core.Actor, in *struct {
 			RequestPath

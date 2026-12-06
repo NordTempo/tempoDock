@@ -53,8 +53,6 @@ type Collector struct {
 
 var _ node.Analytics = (*Collector)(nil)
 
-// batchWait is how long new events gather before a batch goes out once
-// the tail has caught up: the plan's "up to 1,000 events or 1 s".
 const batchWait = time.Second
 
 // SetAnalytics implements node.Analytics.
@@ -145,7 +143,6 @@ func (c *Collector) AckSpool(_ context.Context, which node.Spool, position uint6
 	return sp.Ack(position, events)
 }
 
-// spool is the named spool.
 func (c *Collector) spool(which node.Spool) (*spool.Spool, error) {
 	switch which {
 	case node.SpoolEvents:
@@ -166,10 +163,8 @@ func (c *Collector) spool(which node.Spool) (*spool.Spool, error) {
 	return nil, fmt.Errorf("this server has no %q spool", which)
 }
 
-// errNoStore is the answer of a server that can't run a store.
 var errNoStore = errors.New("this server can't run the analytics or trace store: it has no Docker runtime")
 
-// store is the Store of kind, nil if this server has none.
 func (c *Collector) store(kind node.StoreKind) Store {
 	if kind == node.StoreTraces {
 		return c.Traces

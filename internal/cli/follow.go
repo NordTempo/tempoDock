@@ -15,17 +15,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/cli/output"
 )
 
-// Live progress. Commands that start releases (deploy, rollback, restart,
-// service start, apply) open the /events stream *before* the request that
-// starts them, so no step is missed, then print build output and deploy
-// steps until every release is active or failed. The stream is the only source of progress;
-// a slow refetch is the safety net for a dropped stream or missed events.
-
-// refetchEvery is how often unfinished releases are fetched again while
-// the event stream is healthy, in case an event was missed.
 const refetchEvery = 15 * time.Second
 
-// watcher is an open /events stream.
 type watcher struct {
 	g      *globals
 	s      *session
@@ -33,7 +24,6 @@ type watcher struct {
 	cancel context.CancelFunc
 }
 
-// watch opens the event stream for t (a project, environment or service).
 func (g *globals) watch(ctx context.Context, s *session, t target) (*watcher, error) {
 	q := url.Values{"project": {t.Project}}
 	if t.Environment != "" {
@@ -64,27 +54,21 @@ func (g *globals) watch(ctx context.Context, s *session, t target) (*watcher, er
 	return &watcher{g: g, s: s, events: events, cancel: cancel}, nil
 }
 
-// close stops the stream. Safe on a nil watcher.
 func (w *watcher) close() {
 	if w != nil {
 		w.cancel()
 	}
 }
 
-// releaseKey identifies an open release among an apply's several services.
 type releaseKey struct {
 	service string
 	number  int64
 }
 
-// releasePath is r's API path.
 func releasePath(r apitypes.Release) string {
 	return releaseTarget(r).servicePath() + "/releases/" + itoa(r.Number)
 }
 
-// follow prints the progress of rels until each is done, and returns them
-// fetched once more at the end (with their events). Several releases (from
-// an apply) get their lines prefixed with the service name.
 func (w *watcher) follow(ctx context.Context, rels []apitypes.Release) ([]apitypes.Release, error) {
 	io := w.g.io
 	open := map[releaseKey]int{}
@@ -103,7 +87,7 @@ func (w *watcher) follow(ctx context.Context, rels []apitypes.Release) ([]apityp
 		for k, i := range open {
 			r, err := get[apitypes.Release](ctx, w.s, releasePath(rels[i]))
 			if err != nil {
-				continue // the next refetch or event will do
+				continue
 			}
 			rels[i] = r
 			if r.Status.Done() {
@@ -172,8 +156,6 @@ func (w *watcher) follow(ctx context.Context, rels []apitypes.Release) ([]apityp
 	return rels, nil
 }
 
-// interrupted turns giving up on following (Ctrl-C) into a clear message:
-// the server carries on regardless.
 func interrupted(err error, rels []apitypes.Release) error {
 	if !errors.Is(err, context.Canceled) || len(rels) == 0 {
 		return err
@@ -190,9 +172,6 @@ func interrupted(err error, rels []apitypes.Release) error {
 	}
 }
 
-// firstFailure is releaseFailure for the first of rels that didn't go
-// live, so a command that started several deploys exits deploy_failed
-// (or deploy_canceled) when one didn't.
 func firstFailure(ctx context.Context, s *session, rels []apitypes.Release) error {
 	for _, r := range rels {
 		if err := releaseFailure(ctx, s, r); err != nil {
@@ -251,18 +230,12 @@ func releaseFailure(ctx context.Context, s *session, r apitypes.Release) error {
 		Hint:    serving + " " + see,
 	}
 	if r.Error != "" && strings.Contains(s.said[releaseKey{r.Service, r.Number}], r.Error) {
-		// The live progress just printed this reason; the terminal says it
-		// once, the JSON (--json-file) keeps it.
+
 		e.Human = fmt.Sprintf("release %d of %s failed", r.Number, r.Service)
 	}
 	return e
 }
 
-// deployInProgress gives a deploy_in_progress error a hint that waits for
-// the deploy holding t: `dock release wait N -p -e -s`, with the number of
-// the release the server names. Without one (an older server), plain
-// `dock release wait` follows the in-flight release just the same. Other
-// errors are returned as they are.
 func deployInProgress(err error, t target) error {
 	e, ok := errors.AsType[*output.Error](err)
 	if !ok || e.Code != string(apitypes.CodeDeployInProgress) {
@@ -291,8 +264,6 @@ func (g *globals) printNotLive(service string, r apitypes.Release) bool {
 	return true
 }
 
-// startAndFollow runs start (which starts one release) and follows it
-// unless detach is set. The service's events are watched before start.
 func (g *globals) startAndFollow(ctx context.Context, s *session, t target, detach bool, start func() (apitypes.Release, error)) error {
 	var w *watcher
 	if !detach {
@@ -320,11 +291,6 @@ func (g *globals) startAndFollow(ctx context.Context, s *session, t target, deta
 	return g.finishRelease(ctx, s, rels[0])
 }
 
-// finishRelease prints a finished release: its JSON, or where it is live.
-// A failed release is a deploy_failed error, a canceled one a
-// deploy_canceled error (after its JSON, with --json).
-// Its JSON carries the end of its logs; humans see the end of its output,
-// since its build log was either streamed already or is named by the hint.
 func (g *globals) finishRelease(ctx context.Context, s *session, r apitypes.Release) error {
 	v := g.viewRelease(ctx, s, r, defaultLogLines)
 	err := g.io.Print(v, func() error {
@@ -344,8 +310,6 @@ func (g *globals) finishRelease(ctx context.Context, s *session, r apitypes.Rele
 	return releaseFailure(ctx, s, r)
 }
 
-// printLastOutput prints the end of a failed release's output for a
-// reader in the terminal; JSON carries it in the release view instead.
 func (g *globals) printLastOutput(v releaseView) {
 	if v.Logs == nil || len(v.Logs.Container) == 0 {
 		return
@@ -356,14 +320,11 @@ func (g *globals) printLastOutput(v releaseView) {
 	}
 }
 
-// printLive says that r is live and lists the URLs it serves.
 func (g *globals) printLive(ctx context.Context, s *session, r apitypes.Release) {
 	g.io.Successf("Release %d of %s is live", r.Number, r.Service)
 	g.printURLs(ctx, s, releaseTarget(r))
 }
 
-// printURLs lists the URLs service t serves, one per line, leaving out
-// hostnames that only redirect. Nice to have: errors print nothing.
 func (g *globals) printURLs(ctx context.Context, s *session, t target) {
 	domains, err := get[[]apitypes.Domain](ctx, s, t.servicePath()+"/domains")
 	if err != nil {

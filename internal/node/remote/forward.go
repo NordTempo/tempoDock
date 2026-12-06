@@ -60,7 +60,6 @@ func (c *Client) Forward(ctx context.Context, port int) (net.Listener, error) {
 		addr: linkAddr(fmt.Sprintf("%s/127.0.0.1:%d", s.name(), port))}, nil
 }
 
-// linkListener is a node's listener on the control plane.
 type linkListener struct {
 	s      *session
 	port   int
@@ -69,14 +68,12 @@ type linkListener struct {
 	cancel context.CancelFunc
 	addr   linkAddr
 	once   sync.Once
-	mu     sync.Mutex // one Accept at a time reads lines
+	mu     sync.Mutex
 	log    *slog.Logger
-	// warned is when a refused connection was last logged (Unix seconds).
+
 	warned atomic.Int64
 }
 
-// warnRefused logs that the listener closed a connection at the server's
-// cap, at most once a minute: under load every new connection is one.
 func (l *linkListener) warnRefused() {
 	now := time.Now().Unix()
 	if last := l.warned.Load(); now-last >= 60 && l.warned.CompareAndSwap(last, now) {
@@ -104,9 +101,7 @@ func (l *linkListener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, fmt.Errorf("server %s: bad connection id %q", l.s.name(), line)
 		}
-		// Over the cap the connection is still claimed, to close it at
-		// once: left alone, its client would wait out the node's claim
-		// timeout for nothing.
+
 		over := l.s.forwards.Add(1) > maxForwards
 		ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
 		conn, err := openConn(ctx, l.s, opForwardAccept, forwardAcceptRequest{Port: l.port, ID: id}, string(l.addr), func() { l.s.forwards.Add(-1) })
@@ -135,7 +130,6 @@ func (l *linkListener) Close() error {
 
 func (l *linkListener) Addr() net.Addr { return l.addr }
 
-// forwards is a node's accepted connections waiting to be claimed.
 type forwards struct {
 	mu   sync.Mutex
 	next uint64
@@ -147,8 +141,6 @@ type forwardKey struct {
 	id   uint64
 }
 
-// hold keeps conn for a forward-accept and returns its ID; it is closed
-// if nobody claims it in time.
 func (f *forwards) hold(port int, conn net.Conn) uint64 {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -171,8 +163,6 @@ func (f *forwards) take(k forwardKey) net.Conn {
 	return c
 }
 
-// serveForwardListen listens with the runtime and announces every
-// connection until the call ends.
 func (f *forwards) serveForwardListen(rt node.Runtime) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		a, _, err := readArgs[forwardListenRequest](r)
@@ -209,7 +199,6 @@ func (f *forwards) serveForwardListen(rt node.Runtime) http.HandlerFunc {
 	}
 }
 
-// serveForwardAccept pipes a held connection through the call.
 func (f *forwards) serveForwardAccept() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		a, up, err := readArgs[forwardAcceptRequest](r)

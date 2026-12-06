@@ -16,12 +16,6 @@ import (
 	"time"
 )
 
-// Multipart uploads are how Distribution's driver writes a layer as it
-// arrives: one part per 10 MB chunk, resumed across a push's requests by
-// listing the uploads and their parts. They live in the spool's mp/
-// directory and never reach the bucket; completing one stores the joined
-// object like a PUT.
-
 // mpUpload is a multipart upload in the spool.
 type mpUpload struct {
 	key     string
@@ -130,9 +124,8 @@ func (g *Gateway) uploadPartCopy(ctx context.Context, w http.ResponseWriter, r *
 		return err
 	}
 	rng := r.Header.Get("X-Amz-Copy-Source-Range")
-	// The range's bytes land in the spool first (a copy or a download),
-	// then become the part.
-	tmpKey := "gateway/_uploads/" + id + "-" + strconv.Itoa(n) // local: never queued
+
+	tmpKey := "gateway/_uploads/" + id + "-" + strconv.Itoa(n)
 	g.mu.Lock()
 	e := g.sp.idx[src]
 	var path string
@@ -221,7 +214,7 @@ func (g *Gateway) adoptPart(id, key string, n int, tmpKey string) (string, error
 		g.mu.Unlock()
 		return "", errNoSuchKey
 	}
-	delete(g.sp.idx, tmpKey) // its bytes stay counted, as the part's
+	delete(g.sp.idx, tmpKey)
 	path, size, etag := g.sp.path(tmpKey, e.local), e.size, e.etag
 	g.mu.Unlock()
 	if err := g.placePart(id, key, n, path, size, etag); err != nil {

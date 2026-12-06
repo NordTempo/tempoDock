@@ -15,52 +15,41 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// fakeAnalytics is the fake's node.Analytics: an in-memory spool whose
-// positions are line numbers, the salts it was handed and the store's
-// spec. Tests append events with AppendSpool.
 type fakeAnalytics struct {
 	mu sync.Mutex
-	// spools are the events' and the replay spool's lines (node.Spool).
+
 	spools    map[node.Spool]*fakeSpool
 	salts     map[int64][]byte
 	yearSalts map[int][]byte
-	// traceKey is the trace ingest's key SetAnalytics handed over.
+
 	traceKey []byte
 	sites    map[int64]node.SiteRules
 	store    *node.AnalyticsStoreSpec
-	// fakeStore runs while the store does, on storeLn: an in-memory store
-	// with the real one's API, which DialAnalyticsStore reaches.
+
 	fakeStore *fakestore.Store
 	storeLn   net.Listener
 	failSet   error
-	// failEnsure makes EnsureAnalyticsStore fail.
+
 	failEnsure error
-	// traces is the trace store's spec, and traceStore the in-memory
-	// trace store that runs for it on traceLn.
+
 	traces     *node.AnalyticsStoreSpec
 	traceStore *fakestore.Traces
 	traceLn    net.Listener
-	// keptStore and keptTraces are stores StopAnalyticsStore stopped with
-	// their data, under the token they ran with: an ensure with that token
-	// runs them again.
+
 	keptStore  *fakestore.Store
 	keptTraces *fakestore.Traces
 	keptToken  map[node.StoreKind]string
-	// demo, demoSpans and demoMetrics append DOCK_FAKE_SPOOL's,
-	// DOCK_FAKE_SPANS's and DOCK_FAKE_METRICS's lines once, on the first
-	// tail of their spool.
+
 	demo, demoSpans, demoMetrics sync.Once
 }
 
-// fakeSpool is one in-memory spool.
 type fakeSpool struct {
 	lines [][]byte
 	acked uint64
-	// appended is closed by the next append, waking tails.
+
 	appended chan struct{}
 }
 
-// spool returns the named spool. Called with mu held.
 func (a *fakeAnalytics) spool(which node.Spool) *fakeSpool {
 	if a.spools == nil {
 		a.spools = map[node.Spool]*fakeSpool{}
@@ -96,7 +85,6 @@ func (r *Runtime) TraceKey() []byte {
 	return r.analytics.traceKey
 }
 
-// appendTo adds lines to a spool and wakes its tails.
 func (r *Runtime) appendTo(which node.Spool, lines [][]byte) {
 	a := &r.analytics
 	a.mu.Lock()
@@ -372,7 +360,6 @@ func (r *Runtime) StopAnalyticsStore(_ context.Context, kind node.StoreKind) err
 	return nil
 }
 
-// stopStore stops the in-memory store; mu is held.
 func (a *fakeAnalytics) stopStore() {
 	if a.storeLn != nil {
 		_ = a.storeLn.Close()
@@ -380,7 +367,6 @@ func (a *fakeAnalytics) stopStore() {
 	a.store, a.fakeStore, a.storeLn = nil, nil, nil
 }
 
-// stopTraces stops the in-memory trace store; mu is held.
 func (a *fakeAnalytics) stopTraces() {
 	if a.traceLn != nil {
 		_ = a.traceLn.Close()
@@ -404,12 +390,6 @@ func (r *Runtime) DialAnalyticsStore(ctx context.Context, kind node.StoreKind) (
 	return d.DialContext(ctx, "tcp", ln.Addr().String())
 }
 
-// appendDemoSpool appends the lines of the file the environment variable
-// env names (JSON lines, as the ingest writes them) to a spool, so a
-// `make dev` daemon's analytics pages have visits, errors and vitals to
-// show (DOCK_FAKE_SPOOL, the events spool) and its traces spans
-// (DOCK_FAKE_SPANS, analytics.Span lines). Read once, when the collector
-// first tails the spool; a missing file adds nothing.
 func (r *Runtime) appendDemoSpool(env string, which node.Spool) {
 	path := os.Getenv(env)
 	if path == "" {

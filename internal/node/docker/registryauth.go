@@ -17,8 +17,6 @@ func RegistryAuth(token string) string {
 	return encodeAuth(registry.AuthConfig{Username: "dock", Password: token, RegistryToken: token})
 }
 
-// dockerHubAddress is the server address Docker's own login records for
-// Docker Hub.
 const dockerHubAddress = "https://index.docker.io/v1/"
 
 // PasswordAuth encodes a username and password (or access token) for the
@@ -36,7 +34,6 @@ func PasswordAuth(ref, username, password string) string {
 	return encodeAuth(auth)
 }
 
-// encodeAuth is X-Registry-Auth's encoding: URL-safe base64 of the JSON.
 func encodeAuth(auth registry.AuthConfig) string {
 	b, _ := json.Marshal(auth)
 	return base64.URLEncoding.EncodeToString(b)

@@ -46,8 +46,6 @@ func (s *Signer) Handler() http.Handler {
 	})
 }
 
-// presented returns the token a token request carries: the basic auth
-// password, the OAuth2 password grant's password, or a bearer token.
 func presented(r *http.Request) string {
 	if _, pass, ok := r.BasicAuth(); ok {
 		return pass

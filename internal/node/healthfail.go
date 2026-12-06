@@ -8,13 +8,6 @@ import (
 	"strings"
 )
 
-// A deploy's health check (Containers.HealthCheck) fails with an error
-// whose message says why. It crosses the node link as text, so core reads
-// it back with ParseHealthFailure for a deploy diagnosis. The messages
-// about the container itself are made here (ExitedError); the probes'
-// ("connect to ...", "GET ... returned 404 Not Found") are the Docker
-// runtime's, and its tests run them through the parser too.
-
 // HealthFailureKind is what ParseHealthFailure found a failed health check
 // to say.
 type HealthFailureKind string
@@ -60,8 +53,7 @@ func ExitedError(code int, oom bool, limit int64) error {
 	case oom:
 		return errors.New("container ran out of memory and was killed during health check")
 	case code == 137 && limit > 0:
-		// SIGKILL. Some kernels don't report the OOM kill to Docker, so
-		// name the likely cause without claiming it.
+
 		return fmt.Errorf("container was killed (exit code 137) during health check, most likely out of memory (limit %d MB)", limit>>20)
 	}
 	return fmt.Errorf("container exited with code %d during health check", code)

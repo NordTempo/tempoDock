@@ -101,8 +101,6 @@ runtime metrics the app sends.`,
 	return cmd
 }
 
-// newMetricShowCmd is `dock metrics show`: one metric, a line per value
-// of an attribute, with its latest value and range.
 func newMetricShowCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var spec apitypes.MetricChartSpec
@@ -168,8 +166,6 @@ func newMetricShowCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// newMetricPinCmd is `dock metrics pin` (or unpin): a chart on the
-// service's dashboard, a service setting.
 func newMetricPinCmd(g *globals, pin bool) *cobra.Command {
 	var f targetFlags
 	var spec apitypes.MetricChartSpec
@@ -187,8 +183,7 @@ func newMetricPinCmd(g *globals, pin bool) *cobra.Command {
 				return err
 			}
 			spec.Name = args[0]
-			// The whole dashboard is saved: the charts shown now (Dock's,
-			// until someone pinned charts), changed.
+
 			m, err := get[apitypes.AppMetrics](cmd.Context(), s, t.servicePath()+"/app-metrics?range=1h")
 			if err != nil {
 				return err
@@ -235,7 +230,6 @@ func newMetricPinCmd(g *globals, pin bool) *cobra.Command {
 	return cmd
 }
 
-// chartName is how a chart is named: "queue.depth max by queue".
 func chartName(s apitypes.MetricChartSpec, agg string) string {
 	out := s.Name
 	if agg != "" {
@@ -247,8 +241,6 @@ func chartName(s apitypes.MetricChartSpec, agg string) string {
 	return out
 }
 
-// chartFlags are the flags that name a chart's aggregation and
-// attribute in a command: " --agg p99 --by route".
 func chartFlags(s apitypes.MetricChartSpec) string {
 	out := ""
 	if s.Agg != "" {
@@ -260,8 +252,6 @@ func chartFlags(s apitypes.MetricChartSpec) string {
 	return out
 }
 
-// chartAgg is the aggregation a chart was read with: its own, or its
-// metric's default (the first of Aggs).
 func chartAgg(c apitypes.AppMetricChart) string {
 	if c.Agg == "" && len(c.Aggs) > 0 {
 		return c.Aggs[0]
@@ -269,10 +259,6 @@ func chartAgg(c apitypes.AppMetricChart) string {
 	return c.Agg
 }
 
-// lineStats are a chart's latest value and its lowest and highest of any
-// line. With several lines, the latest is their sum where lines add up
-// (a sum or a rate), the lowest line's for min, and the highest line's
-// otherwise: p95s or averages summed are no latency or level.
 func lineStats(c apitypes.AppMetricChart) (now, lo, hi *float64) {
 	agg := chartAgg(c)
 	for _, l := range c.Lines {
@@ -299,7 +285,6 @@ func lineStats(c apitypes.AppMetricChart) (now, lo, hi *float64) {
 	return now, lo, hi
 }
 
-// valuesStats are a line's latest value and its lowest and highest.
 func valuesStats(vs []*float64) (now, lo, hi *float64) {
 	for _, v := range vs {
 		if v == nil {
@@ -316,8 +301,6 @@ func valuesStats(vs []*float64) (now, lo, hi *float64) {
 	return now, lo, hi
 }
 
-// metricValue formats v in its chart's unit: bytes, durations, a
-// counter's rate a minute, percent for ratios ("1").
 func metricValue(v *float64, c apitypes.AppMetricChart) string {
 	if v == nil {
 		return "-"
@@ -346,8 +329,6 @@ func metricValue(v *float64, c apitypes.AppMetricChart) string {
 	return compact(x)
 }
 
-// compact is a number with three significant digits, thousands as k
-// and millions as M.
 func compact(x float64) string {
 	switch a := math.Abs(x); {
 	case a >= 1e6:
@@ -360,7 +341,6 @@ func compact(x float64) string {
 	return strconv.FormatFloat(x, 'g', 3, 64)
 }
 
-// cutText is a metric's cut points, or nothing.
 func cutText(n int64) string {
 	if n == 0 {
 		return ""

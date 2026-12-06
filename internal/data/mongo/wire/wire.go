@@ -16,7 +16,6 @@ import (
 	"strings"
 )
 
-// opMsg is OP_MSG, the one opcode MongoDB 6.0+ needs.
 const opMsg = 2013
 
 // Limits a Conn works within.
@@ -24,7 +23,7 @@ const (
 	// DefaultMaxReply is the largest reply a Conn reads unless the caller
 	// sets MaxReply: a little over the server's 16 MB document limit.
 	DefaultMaxReply = 17 << 20
-	// maxRequest is the largest command a Conn sends.
+
 	maxRequest = 16 << 20
 )
 
@@ -97,8 +96,8 @@ func (c *Conn) Run(db string, cmd D) (D, error) {
 	id := c.next
 	b := c.buf[:0]
 	b = append(b, make([]byte, 16)...)
-	b = binary.LittleEndian.AppendUint32(b, 0) // flags
-	b = append(b, 0)                           // section kind 0: the body
+	b = binary.LittleEndian.AppendUint32(b, 0)
+	b = append(b, 0)
 	b, err := AppendDoc(b, body)
 	if err != nil {
 		return nil, err
@@ -125,7 +124,6 @@ func (c *Conn) Run(db string, cmd D) (D, error) {
 	return reply, nil
 }
 
-// read reads the reply to request id: one OP_MSG with a body section.
 func (c *Conn) read(id int32) (D, error) {
 	var h [16]byte
 	if _, err := io.ReadFull(c.r, h[:]); err != nil {
@@ -148,15 +146,14 @@ func (c *Conn) read(id int32) (D, error) {
 		return nil, err
 	}
 	flags := binary.LittleEndian.Uint32(msg)
-	// The low 16 bits are required: a flag Dock doesn't know there means
-	// a reply it can't read right.
+
 	if flags&0xFFFC != 0 {
 		return nil, fmt.Errorf("a reply with flags 0x%x Dock doesn't know", flags&0xFFFF)
 	}
-	if flags&1 != 0 { // checksumPresent
+	if flags&1 != 0 {
 		msg = msg[:len(msg)-4]
 	}
-	if flags&2 != 0 { // moreToCome: Dock never asks for it
+	if flags&2 != 0 {
 		return nil, errors.New("an unrequested exhaust reply")
 	}
 	if len(msg) < 5 || msg[4] != 0 {
@@ -243,8 +240,6 @@ func (c *Conn) Handshake(app, user, password, authDB string) (Hello, error) {
 	return h, nil
 }
 
-// scram logs in with SCRAM-SHA-256 (RFC 7677), the password prepared
-// with SASLprep (saslPrep) as the server prepares it.
 func (c *Conn) scram(user, password, db string) error {
 	nonce := make([]byte, 24)
 	_, _ = rand.Read(nonce)
@@ -304,7 +299,7 @@ func (c *Conn) scram(user, password, db string) error {
 		return errors.New("the server's SCRAM signature doesn't match: not the server Dock logged in to")
 	}
 	if done, _ := cont.Get("done"); done != true {
-		// Without skipEmptyExchange support the server wants one more round.
+
 		last, err := c.Run(db, D{{Key: "saslContinue", Value: int32(1)}, {Key: "conversationId", Value: conv}, {Key: "payload", Value: Binary{}}})
 		if err != nil {
 			return err
@@ -316,7 +311,6 @@ func (c *Conn) scram(user, password, db string) error {
 	return nil
 }
 
-// scramAttrs splits "r=...,s=...,i=4096".
 func scramAttrs(s string) map[string]string {
 	out := map[string]string{}
 	for part := range strings.SplitSeq(s, ",") {

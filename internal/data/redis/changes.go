@@ -20,24 +20,17 @@ import (
 // change's type is checked under WATCH first: the only failures EXEC can
 // still meet are ones that abort it whole (OOM under noeviction).
 
-// maxValueBytes caps one value a key change writes.
 const maxValueBytes = 512 << 10
 
-// commitFailed is DataConflict.Change when EXEC didn't run (a watched key
-// changed after the comparison).
 const commitFailed = -1
 
-// keyPlan is one validated key change: the command it runs, the type
-// the key must have, and how to read what the editor saw.
 type keyPlan struct {
 	ch   apitypes.DataKeyChange
 	cmd  []string
-	want []string // types the key may have now ("none": it may not exist)
-	read []string // reads the compared value; nil compares the type only
+	want []string
+	read []string
 }
 
-// planKeys validates changes: one database, known ops with what each
-// needs, Old on everything but pushes.
 func planKeys(changes []apitypes.DataKeyChange) (int, []keyPlan, error) {
 	if len(changes) == 0 || len(changes) > apitypes.DataChangesetMaxRows {
 		return 0, nil, fmt.Errorf("%w: a changeset has 1 to %d changes", data.ErrInvalid, apitypes.DataChangesetMaxRows)
@@ -158,7 +151,6 @@ func deref(s *string) string {
 	return *s
 }
 
-// renderScript is the commands as they run, quoted for redis-cli.
 func renderScript(db int, plans []keyPlan) string {
 	var b strings.Builder
 	line := func(args ...string) {
@@ -186,7 +178,6 @@ func renderScript(db int, plans []keyPlan) string {
 	return b.String()
 }
 
-// quoteArg quotes an argument the way parseCommand reads it back.
 func quoteArg(a string) string {
 	if a != "" && !strings.ContainsAny(a, " \t\r\n\"'\\") && strings.ToValidUTF8(a, "") == a {
 		return a
@@ -300,7 +291,7 @@ func (e *Engine) CommitKeys(ctx context.Context, t data.Target, _ data.Call, cha
 		res.Duration = time.Since(start)
 		switch exec.Kind {
 		case resp.Error:
-			// EXECABORT: a command was refused when queued (OOM, ...).
+
 			for _, r := range replies[1 : len(replies)-1] {
 				if r.Kind == resp.Error {
 					exec = r
@@ -315,7 +306,7 @@ func (e *Engine) CommitKeys(ctx context.Context, t data.Target, _ data.Call, cha
 		}
 		for i, r := range exec.Arr {
 			if r.Kind == resp.Error {
-				// A type checked under WATCH can't fail here; if it does, say so.
+
 				return res, fmt.Errorf("change %d failed inside EXEC after the others ran: %s", i+1, r.Str)
 			}
 			n := int64(1)
@@ -328,8 +319,6 @@ func (e *Engine) CommitKeys(ctx context.Context, t data.Target, _ data.Call, cha
 	})
 }
 
-// conflictOf compares change i's key with what its editor saw: the type
-// first, then the compared value (a set member as "1" when present).
 func conflictOf(i int, p keyPlan, typ string, cur resp.Value) (apitypes.DataConflict, bool) {
 	var now *string
 	switch {
@@ -362,7 +351,7 @@ func conflictOf(i int, p keyPlan, typ string, cur resp.Value) (apitypes.DataConf
 	old := p.ch.Old
 	switch {
 	case old == nil:
-		return apitypes.DataConflict{}, false // a push: nothing to compare
+		return apitypes.DataConflict{}, false
 	case old.Type != typ && typ == "none":
 		return missing("the key no longer exists")
 	case old.Type != typ:
@@ -377,7 +366,6 @@ func conflictOf(i int, p keyPlan, typ string, cur resp.Value) (apitypes.DataConf
 	return changed("the value changed since it was read")
 }
 
-// sameScore compares sorted set scores as numbers ("1" and "1.0").
 func sameScore(a, b string) bool {
 	x, err1 := strconv.ParseFloat(a, 64)
 	y, err2 := strconv.ParseFloat(b, 64)

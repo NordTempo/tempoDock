@@ -35,8 +35,7 @@ optional and links the whole environment when left out.`,
 			if err != nil {
 				return err
 			}
-			// Re-linking keeps what's already linked: `dock link -s api` in a
-			// linked directory only adds the service.
+
 			if s.link != nil && s.link.Context == s.server.Name && f.project == "" {
 				if err := s.refreshLinkedProject(cmd.Context()); err != nil {
 					return err
@@ -89,8 +88,7 @@ func (g *globals) pickLink(ctx context.Context, s *session, f targetFlags) (clie
 		return l, err
 	}
 	l.Project = clientconfig.Ref{ID: itoa(p.ID), Name: p.Name}
-	// The org the project was found in, so this directory keeps acting
-	// there whichever org the context uses later.
+
 	me, err := get[apitypes.Me](ctx, s, apiPrefix+"/me")
 	if err != nil {
 		return l, err

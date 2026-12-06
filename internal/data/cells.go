@@ -7,11 +7,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// Cell encoding shared by the engines: how a value in a database's text
-// format becomes a JSON cell of apitypes.DataRow. Engines decide each
-// column's CellKind from their own type system and append rows with
-// AppendCell.
-
 // CellKind is how a column's text value becomes a JSON cell.
 type CellKind uint8
 
@@ -47,8 +42,7 @@ func AppendCell(dst, v []byte, k CellKind, full bool) []byte {
 			return append(dst, "false"...)
 		}
 	case CellNumber:
-		// Databases print numbers JSON-compatibly; NaN and ±Infinity (and
-		// anything unexpected) go out as strings.
+
 		if IsJSONNumber(v) {
 			return append(dst, v...)
 		}

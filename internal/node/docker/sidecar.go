@@ -16,11 +16,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/version"
 )
 
-// labelSidecar holds a hash of the spec a sidecar runs, so a changed
-// spec recreates it and the same one leaves it running.
 const labelSidecar = "dock.sidecar.spec"
 
-// isSidecar reports whether a container is one of EnsureSidecar's.
 func isSidecar(labels map[string]string) bool {
 	return isManaged(labels) && labels[node.LabelRole] == node.RoleSidecar
 }
@@ -30,8 +27,7 @@ func (r *Runtime) EnsureSidecar(ctx context.Context, spec node.SidecarSpec) erro
 	if r.Self == "" {
 		return fmt.Errorf("sidecar %s: %w", spec.Name, node.ErrNoDock)
 	}
-	// The version too: a new dock binary replaces the sidecar, which
-	// otherwise runs the old one's inode for as long as it lives.
+
 	b, err := json.Marshal(struct {
 		Spec                 node.SidecarSpec
 		Probe, Self, Version string
@@ -69,8 +65,7 @@ func (r *Runtime) EnsureSidecar(ctx context.Context, spec node.SidecarSpec) erro
 	if len(spec.Args) == 0 {
 		return fmt.Errorf("sidecar %s has no command", spec.Name)
 	}
-	// The first argument is the entrypoint, so the image's own (Postgres's
-	// docker-entrypoint.sh) never runs.
+
 	cfg := &container.Config{Image: spec.Image, Labels: labels, Env: envList(spec.Env), Entrypoint: spec.Args[:1], Cmd: spec.Args[1:]}
 	host := &container.HostConfig{
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},

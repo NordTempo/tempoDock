@@ -16,23 +16,17 @@ import (
 	"github.com/NordTempo/tempoDock/internal/clientconfig"
 )
 
-// apiPrefix is the base path of every API operation.
 const apiPrefix = "/api/" + apitypes.APIVersion
 
-// session is what an API command works with: a client for the resolved
-// server and the current directory's link, if any.
 type session struct {
 	api    *apiclient.Client
 	cfg    userConfig
 	server clientconfig.Resolved
 	link   *clientconfig.Link
-	// said is the last progress line follow printed for each release, so
-	// releaseFailure doesn't repeat a reason the reader just saw.
+
 	said map[releaseKey]string
 }
 
-// connect resolves the server for the current directory and fails early,
-// with what to do, when there is no token to send.
 func (g *globals) connect() (*session, error) {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -47,7 +41,7 @@ func (g *globals) connect() (*session, error) {
 		return nil, err
 	}
 	if r.Token == "" && r.PlatformToken != "" {
-		// Only a platform login here: it runs the platform's commands.
+
 		r.Token = r.PlatformToken
 	}
 	if r.Token == "" {
@@ -67,7 +61,7 @@ func (g *globals) connect() (*session, error) {
 	api.Org, api.Reason = r.Org, g.reason
 	api.SetPlatformToken(r.PlatformToken)
 	g.warnPlaintext(api, r.Server)
-	if api.Remote() && !g.io.JSON { // warnings are silent with --json
+	if api.Remote() && !g.io.JSON {
 		to := r.Server + " (" + clientconfig.EnvURL + ")"
 		if r.Name != "" {
 			to = r.Name + " (" + r.Server + ")"
@@ -77,11 +71,6 @@ func (g *globals) connect() (*session, error) {
 	return &session{api: api, cfg: cfg, server: r, link: link}, nil
 }
 
-// warnPlaintext warns once per command when api reaches server, a remote
-// one, over plain http. Every command that sends a token calls it before
-// its first request: connect, and login. It prints with --json too: it's
-// one line before any JSON on stderr, and the secrets go over the wire
-// whatever the output format.
 func (g *globals) warnPlaintext(api *apiclient.Client, server string) {
 	if g.warnedPlain || !api.Remote() || !api.Plaintext() {
 		return
@@ -90,9 +79,6 @@ func (g *globals) warnPlaintext(api *apiclient.Client, server string) {
 	_, _ = fmt.Fprintf(g.io.Err, "%s %s is plain http: your token and any keys, passwords and variables go to it unencrypted. Serve Dock over HTTPS with `dock address set <hostname>`, or ignore this over an encrypted tunnel such as Tailscale.\n", output.GlyphWarn, server)
 }
 
-// checkTokens refuses a token with whitespace or control characters in
-// it (a pasted newline, say), which HTTP can't send: it says which token
-// and where it came from, instead of failing to reach the server.
 func checkTokens(r clientconfig.Resolved) error {
 	from := "the token of context " + r.Name + " (dock login stores it in the config file)"
 	platformFrom := "the platform login of context " + r.Name
@@ -111,24 +97,20 @@ func checkTokens(r clientconfig.Resolved) error {
 	return nil
 }
 
-// get decodes a GET response into a T.
 func get[T any](ctx context.Context, s *session, path string) (T, error) {
 	return apiclient.Get[T](ctx, s.api, path)
 }
 
-// send sends in as JSON with method and decodes the response into a T.
 func send[T any](ctx context.Context, s *session, method, path string, in any) (T, error) {
 	var out T
 	err := s.api.JSON(ctx, method, path, in, &out)
 	return out, err
 }
 
-// del sends a DELETE that returns no body.
 func del(ctx context.Context, s *session, path string) error {
 	return s.api.JSON(ctx, http.MethodDelete, path, nil, nil)
 }
 
-// target is the project, environment and service a command acts on.
 type target struct {
 	Project, Environment, Service string
 }
@@ -152,10 +134,6 @@ func (t target) String() string {
 	return strings.Join(parts, "/")
 }
 
-// flags renders t as the -p, -e and -s flags that address it ("-p shop -e
-// production -s web"), for hints that name a command to run next: with them
-// the command works outside a linked directory too. Names are DNS-safe, so
-// they need no quoting.
 func (t target) flags() string {
 	parts := make([]string, 0, 6)
 	for _, f := range [...]struct{ flag, name string }{{"-p", t.Project}, {"-e", t.Environment}, {"-s", t.Service}} {
@@ -166,12 +144,10 @@ func (t target) flags() string {
 	return strings.Join(parts, " ")
 }
 
-// releaseTarget is the service r belongs to.
 func releaseTarget(r apitypes.Release) target {
 	return target{r.Project, r.Environment, r.Service}
 }
 
-// scope says how much of a target a command needs.
 type scope int
 
 const (
@@ -180,13 +156,10 @@ const (
 	needService
 )
 
-// targetFlags are --project, --environment and --service, which override
-// the directory's link.
 type targetFlags struct {
 	project, environment, service string
 }
 
-// add registers the flags a command at level s understands.
 func (f *targetFlags) add(cmd *cobra.Command, s scope) {
 	cmd.Flags().StringVarP(&f.project, "project", "p", "", "project (default: the linked one)")
 	if s >= needEnvironment {
@@ -197,10 +170,6 @@ func (f *targetFlags) add(cmd *cobra.Command, s scope) {
 	}
 }
 
-// resolve merges the flags with link. Naming another project than the
-// linked one drops the linked environment and service; naming another
-// environment keeps the linked service name, so `-e staging` means "this
-// service, in staging".
 func (f targetFlags) resolve(link *clientconfig.Link, s scope) (target, error) {
 	var t target
 	if link != nil {
@@ -230,8 +199,6 @@ func noTarget(what, hint string) error {
 	return &output.Error{Exit: output.ExitUsage, Message: "no " + what + " selected; missing --" + what, Hint: hint}
 }
 
-// open connects and resolves the target in one step, which is how most
-// commands start.
 func (g *globals) open(f targetFlags, s scope) (*session, target, error) {
 	sess, err := g.connect()
 	if err != nil {
@@ -246,8 +213,7 @@ func (g *globals) open(f targetFlags, s scope) (*session, target, error) {
 		}
 	}
 	t, err := f.resolve(sess.link, s)
-	// A project with a single environment needs no --environment: most
-	// first projects have only production.
+
 	if err != nil && s >= needEnvironment && t.Project != "" && t.Environment == "" {
 		if env := sess.onlyEnvironment(g.ctx, t); env != "" {
 			f.environment = env
@@ -257,9 +223,6 @@ func (g *globals) open(f targetFlags, s scope) (*session, target, error) {
 	return sess, t, err
 }
 
-// onlyEnvironment is the name of t's project's environment when it has
-// exactly one, else "" (also when the project can't be read: the caller's
-// own error then stands).
 func (s *session) onlyEnvironment(ctx context.Context, t target) string {
 	envs, err := get[[]apitypes.Environment](ctx, s, t.projectPath()+"/environments")
 	if err != nil || len(envs) != 1 {
@@ -268,8 +231,6 @@ func (s *session) onlyEnvironment(ctx context.Context, t target) string {
 	return envs[0].Name
 }
 
-// refreshLinkedProject resolves a directory by stable ID, never by its cached
-// name. A missing identity fails closed, even if another project reused its name.
 func (s *session) refreshLinkedProject(ctx context.Context) error {
 	if s.link == nil {
 		return nil

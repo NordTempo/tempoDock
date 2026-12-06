@@ -25,13 +25,10 @@ import (
 //go:embed status_page.html
 var statusPageSource string
 
-// statusPageTmpl holds the pages' templates: page (/), one
-// (/incidents/<id>) and history (/history).
 var statusPageTmpl = template.Must(template.New("status").Funcs(template.FuncMap{
 	"css": func() template.CSS { return template.CSS(statusCSS) },
 }).Parse(statusPageSource))
 
-// statusCSS is the page's style, allowed by its hash.
 const statusCSS = `*{box-sizing:border-box}
 body{margin:0;background:#000;color:#fafafa;font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,sans-serif;font-variant-numeric:tabular-nums}
 main{max-width:720px;margin:0 auto;padding:28px 20px 32px}
@@ -69,15 +66,12 @@ time{color:#8b8b94;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;mar
 .none{color:#8b8b94}
 footer{font-size:12px;color:#8b8b94;margin-top:22px}`
 
-// statusCSP lets the page use its one style and nothing else: no
-// scripts, requests, frames or forms.
 var statusCSP = func() string {
 	sum := sha256.Sum256([]byte(statusCSS))
 	return "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) +
 		"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }()
 
-// statusData is what the page template shows.
 type statusData struct {
 	Title, Headline, Tone, Updated string
 	Open, Maintenance              []statusIncidentView
@@ -85,25 +79,18 @@ type statusData struct {
 	Past                           []statusPast
 }
 
-// statusIncidentView is an incident as the pages show it: Tone is its
-// worst impact's border, Link whether its title links to its own page.
 type statusIncidentView struct {
-	// Window is a maintenance window's time ("13 Nov 02:00 to 02:30 UTC").
 	ID, Title, State, Tone, Affects, Window string
 	Link                                    bool
 	Updates                                 []statusUpdateView
 }
 
-// statusUpdateView is a posted update; Body is its words as paragraphs
-// with links (statusText).
 type statusUpdateView struct {
 	When, State string
 	Edited      bool
 	Body        template.HTML
 }
 
-// statusPast is a line of the page's past incidents: one incident, or a
-// day without any (no ID).
 type statusPast struct{ Date, ID, Title, State string }
 
 type statusGroup struct {
@@ -113,24 +100,18 @@ type statusGroup struct {
 
 type statusComponent struct {
 	Name, Description, Label, Tone, Uptime string
-	// Bar is the 90 days' markup (statusBar), written out here rather
-	// than by the template, which would take most of a render on it.
+
 	Bar template.HTML
 }
 
-// statusDay is a day of a bar: its colour class (g fine, w some downtime,
-// r 5 minutes or more, b maintenance, n no probes) and what hovering it
-// says.
 type statusDay struct{ Class, Title string }
 
-// statusLabels are the words for each status.
 var statusLabels = map[apitypes.ComponentStatus]string{
 	apitypes.StatusOperational: "Operational", apitypes.StatusIdle: "Idle", apitypes.StatusDegraded: "Degraded",
 	apitypes.StatusPartialOutage: "Partial outage", apitypes.StatusMajorOutage: "Major outage",
 	apitypes.StatusMaintenance: "Maintenance",
 }
 
-// incidentStateLabels are the words for an incident's states.
 var incidentStateLabels = map[apitypes.IncidentState]string{
 	apitypes.IncidentInvestigating: "Investigating", apitypes.IncidentIdentified: "Identified",
 	apitypes.IncidentMonitoring: "Monitoring", apitypes.IncidentResolved: "Resolved",
@@ -138,7 +119,6 @@ var incidentStateLabels = map[apitypes.IncidentState]string{
 	apitypes.MaintenanceCompleted: "Completed", apitypes.MaintenanceCancelled: "Cancelled",
 }
 
-// renderStatusPage renders a page's HTML.
 func renderStatusPage(p apitypes.PublicStatusPage) ([]byte, error) {
 	now := p.GeneratedAt.UTC()
 	d := statusData{Title: p.Title, Tone: string(p.Status), Headline: statusHeadline(p), Updated: now.Format("15:04 MST")}
@@ -164,7 +144,6 @@ func renderStatusPage(p apitypes.PublicStatusPage) ([]byte, error) {
 	return execStatus("page", d)
 }
 
-// execStatus runs one of the pages' templates.
 func execStatus(name string, d any) ([]byte, error) {
 	var b bytes.Buffer
 	if err := statusPageTmpl.ExecuteTemplate(&b, name, d); err != nil {
@@ -173,8 +152,6 @@ func execStatus(name string, d any) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// incidentView is an incident for the templates, its updates newest
-// first with times relative to now's day.
 func incidentView(inc apitypes.PublicIncident, now time.Time, link bool) statusIncidentView {
 	v := statusIncidentView{ID: inc.ID, Title: inc.Title, State: incidentStateLabels[inc.State], Link: link, Tone: "b-operational"}
 	if inc.Kind == apitypes.KindMaintenance {
@@ -208,8 +185,6 @@ func incidentView(inc apitypes.PublicIncident, now time.Time, link bool) statusI
 	return v
 }
 
-// statusWindow is a maintenance window's time as "Thu 13 Nov 02:00 to
-// 02:30 UTC": its planned end, or its real one once over.
 func statusWindow(w apitypes.PublicIncident) string {
 	start := w.StartedAt.UTC()
 	var end time.Time
@@ -228,7 +203,6 @@ func statusWindow(w apitypes.PublicIncident) string {
 	return start.Format("Mon 2 Jan 15:04") + " to " + end.Format(layout)
 }
 
-// statusRank orders impacts from none to a major outage.
 func statusRank(s apitypes.ComponentStatus) int {
 	switch s {
 	case apitypes.StatusDegraded:
@@ -241,7 +215,6 @@ func statusRank(s apitypes.ComponentStatus) int {
 	return 0
 }
 
-// statusWhen is a time as "14:02" on now's day, "9 Nov 14:02" before.
 func statusWhen(t, now time.Time) string {
 	t = t.UTC()
 	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
@@ -250,11 +223,6 @@ func statusWhen(t, now time.Time) string {
 	return t.Format("2 Jan 15:04")
 }
 
-// statusPastDays are the page's last StatusRecentDays days, newest
-// first: each day's incidents and windows that began (by the day they
-// started, or the window's first day for older ones), or a line saying it
-// had none. Open incidents and windows in progress count too, so a day
-// with one never reads "No incidents"; scheduled windows haven't begun.
 func statusPastDays(p apitypes.PublicStatusPage, now time.Time) []statusPast {
 	today := now.Truncate(24 * time.Hour)
 	first := today.AddDate(0, 0, -(apitypes.StatusRecentDays - 1))
@@ -287,8 +255,6 @@ func statusPastDays(p apitypes.PublicStatusPage, now time.Time) []statusPast {
 	return out
 }
 
-// statusText is an update's words as HTML: paragraphs at blank lines,
-// line breaks kept, https links made links, everything else escaped.
 func statusText(s string) template.HTML {
 	var b strings.Builder
 	for _, para := range strings.Split(strings.TrimSpace(s), "\n\n") {
@@ -308,8 +274,6 @@ func statusText(s string) template.HTML {
 	return template.HTML(b.String())
 }
 
-// writeLinked writes a line escaped, with its https links as links.
-// Punctuation that ends a sentence isn't part of a link.
 func writeLinked(b *strings.Builder, line string) {
 	for {
 		i := strings.Index(line, "https://")
@@ -333,14 +297,11 @@ func writeLinked(b *strings.Builder, line string) {
 	}
 }
 
-// statusOneData is what an incident's own page shows.
 type statusOneData struct {
 	Title, Span string
 	Incident    statusIncidentView
 }
 
-// renderIncidentPage renders an incident's own page on the page titled
-// title.
 func renderIncidentPage(title string, inc apitypes.PublicIncident, now time.Time) ([]byte, error) {
 	if inc.Kind == apitypes.KindMaintenance {
 		return execStatus("one", statusOneData{Title: title, Span: statusWindow(inc), Incident: incidentView(inc, now.UTC(), false)})
@@ -358,7 +319,6 @@ func renderIncidentPage(title string, inc apitypes.PublicIncident, now time.Time
 	return execStatus("one", statusOneData{Title: title, Span: span, Incident: incidentView(inc, now.UTC(), false)})
 }
 
-// statusHistoryData is what /history shows: incidents by month.
 type statusHistoryData struct {
 	Title  string
 	Months []statusMonth
@@ -370,7 +330,6 @@ type statusMonth struct {
 	Incidents []statusPast
 }
 
-// renderHistoryPage renders a page's /history.
 func renderHistoryPage(h apitypes.PublicStatusHistory) ([]byte, error) {
 	d := statusHistoryData{Title: h.Title, More: h.More}
 	for _, inc := range h.Incidents {
@@ -385,8 +344,6 @@ func renderHistoryPage(h apitypes.PublicStatusHistory) ([]byte, error) {
 	return execStatus("history", d)
 }
 
-// statusHeadline is the line at the top: all is well, or the worst
-// status and the components that have it.
 func statusHeadline(p apitypes.PublicStatusPage) string {
 	if p.Status == apitypes.StatusOperational || p.Status == apitypes.StatusIdle {
 		return "All systems operational"
@@ -406,9 +363,6 @@ func statusHeadline(p apitypes.PublicStatusPage) string {
 	return label + ": " + strings.Join(names, ", ")
 }
 
-// statusBar is a component's days as the bar's cells. Dock's own words
-// (dates, percentages, fixed phrases) go in as they are; an incident's
-// title, which a person typed, escaped.
 func statusBar(days []apitypes.StatusDay, numbers bool) template.HTML {
 	var b strings.Builder
 	b.Grow(len(days) * 40)
@@ -423,10 +377,8 @@ func statusBar(days []apitypes.StatusDay, numbers bool) template.HTML {
 	return template.HTML(b.String())
 }
 
-// statusMonths are the months' short names, for dates on the bars.
 var statusMonths = [...]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
 
-// statusDate is "2026-11-09" as "9 Nov", without parsing a time per day.
 func statusDate(d string) string {
 	if len(d) != 10 {
 		return d
@@ -482,12 +434,8 @@ func statusDayOf(d apitypes.StatusDay, numbers bool) statusDay {
 	return out
 }
 
-// statusRedMinutes of confirmed downtime in a day make it red; less is
-// amber.
 const statusRedMinutes = 5
 
-// statusPercent shows 100% only for a perfect record and otherwise at
-// most 99.99%, so a single failed probe never rounds away.
 func statusPercent(p float64) string {
 	if p >= 100 {
 		return "100%"
@@ -495,21 +443,16 @@ func statusPercent(p float64) string {
 	return strconv.FormatFloat(min(p, 99.99), 'f', 2, 64) + "%"
 }
 
-// statusJSONPage is a page's status.json: for other dashboards and
-// agents. Field names only ever get added.
 type statusJSONPage struct {
 	Page       string                `json:"page"`
 	Status     string                `json:"status"`
 	UpdatedAt  time.Time             `json:"updated_at"`
 	Components []statusJSONComponent `json:"components"`
 	Incidents  []statusJSONIncident  `json:"incidents"`
-	// Maintenance are the windows scheduled or in progress, soonest
-	// first.
+
 	Maintenance []statusJSONIncident `json:"maintenance"`
 }
 
-// statusJSONIncident is an open incident in status.json, updates newest
-// first.
 type statusJSONIncident struct {
 	ID         string                  `json:"id"`
 	URL        string                  `json:"url"`
@@ -535,7 +478,6 @@ type statusJSONComponent struct {
 	Uptime *float64 `json:"uptime_90d,omitempty"`
 }
 
-// jsonIncident is an incident or window in status.json.
 func jsonIncident(inc apitypes.PublicIncident) statusJSONIncident {
 	ji := statusJSONIncident{ID: inc.ID, URL: "/incidents/" + inc.ID, Title: inc.Title, State: inc.State, StartedAt: inc.StartedAt.UTC(),
 		Components: inc.Components, Updates: make([]statusJSONUpdate, len(inc.Updates))}
@@ -549,7 +491,6 @@ func jsonIncident(inc apitypes.PublicIncident) statusJSONIncident {
 	return ji
 }
 
-// renderStatusJSON renders a page's status.json.
 func renderStatusJSON(p apitypes.PublicStatusPage) ([]byte, error) {
 	out := statusJSONPage{Page: p.Title, Status: string(p.Status), UpdatedAt: p.GeneratedAt.UTC(), Components: []statusJSONComponent{},
 		Incidents: []statusJSONIncident{}, Maintenance: []statusJSONIncident{}}
@@ -567,8 +508,6 @@ func renderStatusJSON(p apitypes.PublicStatusPage) ([]byte, error) {
 	return json.Marshal(out)
 }
 
-// atomFeed is a page's Atom feed (RFC 4287): one entry per posted
-// update, newest first.
 type atomFeed struct {
 	XMLName xml.Name    `xml:"http://www.w3.org/2005/Atom feed"`
 	Title   string      `xml:"title"`
@@ -602,8 +541,6 @@ type atomContent struct {
 	Text string `xml:",chardata"`
 }
 
-// renderStatusFeed renders a page's feed; base is the page's address
-// (scheme and host), for the absolute links Atom wants.
 func renderStatusFeed(f apitypes.PublicStatusFeed, base string) ([]byte, error) {
 	out := atomFeed{Title: f.Title + " status", ID: base + "/", Updated: f.Updated.UTC().Format(time.RFC3339), Author: atomAuthor{Name: f.Title},
 		Links: []atomLink{{Rel: "alternate", Href: base + "/"}, {Rel: "self", Href: base + "/feed.atom"}}}

@@ -18,12 +18,11 @@ import (
 	"github.com/NordTempo/tempoDock/internal/version"
 )
 
-// loginView is the JSON shape of `dock login`.
 type loginView struct {
 	Context string      `json:"context"`
 	Server  string      `json:"server"`
 	Me      apitypes.Me `json:"me"`
-	// User is who approved a browser login.
+
 	User          string           `json:"user,omitempty"`
 	ServerVersion apitypes.Version `json:"serverVersion"`
 }
@@ -88,8 +87,7 @@ the process list. Create the first token on the server with
 			} else if !contextName.MatchString(name) {
 				return &output.Error{Exit: output.ExitUsage, Message: fmt.Sprintf("invalid context name %q", name), Hint: "Use letters, digits, '.', '_' and '-'."}
 			}
-			// No token flag: log in in the browser, on a terminal or when
-			// asked to print the link (--no-browser).
+
 			browser := token == "" && !tokenStdin && (g.io.Interactive || noBrowser)
 			if !browser {
 				if token, err = g.loginToken(token, tokenStdin); err != nil {
@@ -148,8 +146,7 @@ the process list. Create the first token on the server with
 			} else {
 				next.Token, next.LoginToken = token, browser
 			}
-			// A token from an earlier browser login here is replaced: revoke
-			// it rather than leave it valid for months.
+
 			if oldLogin && oldToken != "" && oldToken != token {
 				if err := revokeOwnToken(ctx, server, oldToken); err != nil {
 					g.io.Warnf("Could not revoke the previous login's token: %v", err)
@@ -188,10 +185,8 @@ the process list. Create the first token on the server with
 	return cmd
 }
 
-// maxTokenInput bounds what --token-stdin reads.
 const maxTokenInput = 4 << 10
 
-// loginToken returns the token from --token or stdin (--token-stdin).
 func (g *globals) loginToken(flag string, fromStdin bool) (string, error) {
 	switch {
 	case flag != "" && fromStdin:
@@ -214,9 +209,6 @@ func (g *globals) loginToken(flag string, fromStdin bool) (string, error) {
 			"or log in in the browser: run `dock login` on a terminal, or pass --no-browser to only print the link.")
 }
 
-// contextNameFor picks the context for a login to u: the context that
-// already points at u, else one named after its host. A different server
-// already using that name is a conflict, never silently replaced.
 func contextNameFor(cfg userConfig, u *url.URL) (string, error) {
 	for name, c := range cfg.Contexts {
 		if c.Server == u.String() {
@@ -239,7 +231,6 @@ func contextNameFor(cfg userConfig, u *url.URL) (string, error) {
 
 var nonNameChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
-// describeMe is "token, scope deploy, limited to shop/staging".
 func describeMe(me apitypes.Me) string {
 	s := me.Kind + ", scope " + string(me.Scope)
 	if me.Scope == "" {

@@ -24,21 +24,15 @@ import (
 // (they would wait in that lock's queue and hold up everyone behind).
 
 const (
-	// insightTimeout is statement_timeout of insight reads.
 	insightTimeout = 2 * time.Second
-	// insightLockTimeout is their lock_timeout: a size function that still
-	// meets a lock gives up quickly instead of queueing.
+
 	insightLockTimeout = 200 * time.Millisecond
-	// monitorStatementTimeout caps the monitor role's statements (ALTER
-	// ROLE ... SET), in case a call ever runs outside insightTimeout.
+
 	monitorStatementTimeout = 5 * time.Second
-	// insufficientPrivilege is what Postgres shows for another role's
-	// statement text to a role without pg_read_all_stats.
+
 	insufficientPrivilege = "<insufficient privilege>"
 )
 
-// pressureSQL counts connections against the limit. The monitor's own
-// backend counts as used but not in the states or the oldest transaction.
 const pressureSQL = `SELECT count(*) FILTER (WHERE backend_type = 'client backend'),
   current_setting('max_connections')::int,
   current_setting('superuser_reserved_connections')::int + coalesce(current_setting('reserved_connections', true)::int, 0),
@@ -49,19 +43,14 @@ const pressureSQL = `SELECT count(*) FILTER (WHERE backend_type = 'client backen
   min(xact_start) FILTER (WHERE backend_type = 'client backend' AND pid <> pg_backend_pid())
 FROM pg_stat_activity`
 
-// statsSQL reads the database's counters and whether pg_stat_statements
-// is loaded and created (and in which schema).
 const statsSQL = `SELECT d.blks_hit, d.blks_read, d.deadlocks, d.temp_bytes, d.stats_reset, pg_postmaster_start_time(),
   age(db.datfrozenxid)::int8, current_setting('shared_preload_libraries'),
   (SELECT n.nspname FROM pg_extension x JOIN pg_namespace n ON n.oid = x.extnamespace WHERE x.extname = 'pg_stat_statements')
 FROM pg_stat_database d JOIN pg_database db ON db.oid = d.datid
 WHERE d.datname = current_database()`
 
-// sizeSQL is the database's size: it stats every file of the database,
-// so only the overview reads it.
 const sizeSQL = `SELECT pg_database_size(current_database())`
 
-// sessionsSQL lists the database's sessions, those not idle first.
 const sessionsSQL = `SELECT pid, backend_start, coalesce(usename, ''), coalesce(application_name, ''),
   coalesce(host(client_addr), ''), coalesce(backend_type, ''), coalesce(state, ''),
   xact_start, query_start, state_change, coalesce(wait_event_type, ''), coalesce(wait_event, ''),
@@ -72,19 +61,14 @@ WHERE datname = current_database() AND pid <> pg_backend_pid()
 ORDER BY coalesce(state, '') = 'idle', xact_start NULLS LAST, backend_start
 LIMIT +$1`
 
-// textMax is apitypes.DataInsightTextMaxBytes as SQL (a test keeps them
-// equal).
 const textMax = "4096"
 
-// lockedSQL is the relations an ACCESS EXCLUSIVE lock is held or queued
-// on in this database, as a CTE for the size queries.
 const lockedSQL = `WITH locked AS (
   SELECT DISTINCT relation FROM pg_locks
   WHERE locktype = 'relation' AND mode = 'AccessExclusiveLock'
     AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))
 `
 
-// tablesSQL lists user tables, largest first by the catalog's page count.
 const tablesSQL = lockedSQL + `SELECT s.schemaname, s.relname, c.reltuples::int8, s.n_live_tup, s.n_dead_tup,
   coalesce(s.seq_scan, 0), coalesce(s.seq_tup_read, 0), coalesce(s.idx_scan, 0),
   greatest(s.last_vacuum, s.last_autovacuum), greatest(s.last_analyze, s.last_autoanalyze),
@@ -100,9 +84,6 @@ CROSS JOIN LATERAL (SELECT c.oid IN (SELECT relation FROM locked) AS locked) k
 ORDER BY c.relpages DESC, 1, 2
 LIMIT +$1`
 
-// indexesSQL lists user indexes, largest first. last_idx_scan (Postgres
-// 16+) is read through to_jsonb, so the query works on 14 and 15 too.
-// dup is the same key for indexes with the same definition.
 const indexesSQL = lockedSQL + `SELECT s.schemaname, s.relname, s.indexrelname,
   CASE WHEN k.locked THEN NULL ELSE pg_relation_size(s.indexrelid) END,
   coalesce(s.idx_scan, 0), (to_jsonb(s) ->> 'last_idx_scan')::timestamptz,
@@ -118,9 +99,6 @@ CROSS JOIN LATERAL (SELECT s.indexrelid IN (SELECT relation FROM locked) OR s.re
 ORDER BY ic.relpages DESC, 1, 2, 3
 LIMIT +$1`
 
-// statementsSQL lists top-level statements of this database, Dock's
-// monitor's own left out; %[1]s is the extension's schema, %[2]s the
-// order and %[3]s textMax.
 const statementsSQL = `SELECT coalesce(s.queryid::text, ''), left(s.query, %[3]s), coalesce(r.rolname, ''),
   s.calls, s.total_exec_time, s.mean_exec_time, s.max_exec_time, s.rows,
   s.shared_blks_hit::float8 / nullif(s.shared_blks_hit + s.shared_blks_read, 0),
@@ -133,7 +111,6 @@ WHERE s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
 ORDER BY %[2]s DESC NULLS LAST
 LIMIT +$1`
 
-// statementOrders are the queries view's orders as columns.
 var statementOrders = map[apitypes.DataStatementOrder]string{
 	apitypes.OrderTotal: "s.total_exec_time",
 	apitypes.OrderMean:  "s.mean_exec_time",
@@ -141,7 +118,6 @@ var statementOrders = map[apitypes.DataStatementOrder]string{
 	apitypes.OrderRows:  "s.rows",
 }
 
-// dbStats is statsSQL's row.
 type dbStats struct {
 	blksHit, blksRead, deadlocks, tempBytes int64
 	statsReset                              *time.Time
@@ -151,7 +127,6 @@ type dbStats struct {
 	pgssSchema                              *string
 }
 
-// queryStats says whether pg_stat_statements can be read.
 func (s dbStats) queryStats() apitypes.DataQueryStatsState {
 	loaded := false
 	for _, lib := range strings.Split(s.preload, ",") {
@@ -190,8 +165,7 @@ func (e *Engine) Insights(ctx context.Context, t data.Target, c data.Call, req a
 		}
 		out.Since, out.SinceReason = &since, reason
 		ev.blksRead = st.blksRead
-		// Each view runs in a savepoint, so one that errors (a timeout)
-		// leaves the transaction usable for the next.
+
 		view := func(v apitypes.DataInsightView, fn func() error) error {
 			if !want(v) {
 				return nil
@@ -234,17 +208,14 @@ func (e *Engine) Insights(ctx context.Context, t data.Target, c data.Call, req a
 	return out, nil
 }
 
-// evidence is what the hints need beyond the API's fields.
 type evidence struct {
 	blksRead int64
-	// dupGroups maps a duplicate index to its definition's key.
+
 	dupGroups map[string]string
-	// dealloc is pg_stat_statements_info.dealloc: statements dropped for
-	// lack of room.
+
 	dealloc int64
 }
 
-// readOverview reads the connections, counters and size.
 func readOverview(ctx context.Context, pg *pgx.Conn, st dbStats, out *apitypes.DataInsights) error {
 	p, err := scanPressure(ctx, pg)
 	if err != nil {
@@ -263,7 +234,6 @@ func readOverview(ctx context.Context, pg *pgx.Conn, st dbStats, out *apitypes.D
 	return nil
 }
 
-// queryStatsOff says why the queries view is empty.
 func queryStatsOff(s apitypes.DataQueryStatsState) apitypes.DataUnavailable {
 	reason := "the server doesn't load pg_stat_statements: add it to shared_preload_libraries and restart the database"
 	if s == apitypes.QueryStatsNoExtension {
@@ -272,8 +242,6 @@ func queryStatsOff(s apitypes.DataQueryStatsState) apitypes.DataUnavailable {
 	return apitypes.DataUnavailable{View: apitypes.InsightQueries, Reason: reason}
 }
 
-// appendOnce appends u unless an entry for its view with the same reason
-// is there.
 func appendOnce(list []apitypes.DataUnavailable, u apitypes.DataUnavailable) []apitypes.DataUnavailable {
 	if slices.Contains(list, u) {
 		return list
@@ -281,7 +249,6 @@ func appendOnce(list []apitypes.DataUnavailable, u apitypes.DataUnavailable) []a
 	return append(list, u)
 }
 
-// ratio is hit / (hit + read), nil without reads.
 func ratio(hit, read int64) *float64 {
 	if hit+read == 0 {
 		return nil
@@ -290,7 +257,6 @@ func ratio(hit, read int64) *float64 {
 	return &r
 }
 
-// scanPressure runs pressureSQL.
 func scanPressure(ctx context.Context, pg *pgx.Conn) (apitypes.DataPressure, error) {
 	var p apitypes.DataPressure
 	err := pg.QueryRow(ctx, pressureSQL).Scan(&p.Used, &p.Max, &p.Reserved, &p.Active, &p.Idle, &p.IdleInTransaction, &p.Waiting, &p.OldestTransactionAt)
@@ -315,7 +281,6 @@ func (e *Engine) Pressure(ctx context.Context, t data.Target) (apitypes.DataPres
 	return p, err
 }
 
-// readStatements reads the queries view from pg_stat_statements.
 func readStatements(ctx context.Context, pg *pgx.Conn, st dbStats, req apitypes.DataInsightsRequest, out *apitypes.DataInsights, ev *evidence) error {
 	if s := st.queryStats(); s != apitypes.QueryStatsOn {
 		out.Unavailable = appendOnce(out.Unavailable, queryStatsOff(s))
@@ -352,15 +317,11 @@ func readStatements(ctx context.Context, pg *pgx.Conn, st dbStats, req apitypes.
 	return pg.QueryRow(ctx, "SELECT dealloc FROM "+schema+".pg_stat_statements_info").Scan(&ev.dealloc)
 }
 
-// textsHidden is the partial note when the monitor can't read other
-// roles' statement texts.
 func textsHidden(v apitypes.DataInsightView) apitypes.DataUnavailable {
 	return apitypes.DataUnavailable{View: v, Partial: true,
 		Reason: "statement texts of other roles are hidden: the monitor role lacks pg_read_all_stats; a superuser can run GRANT pg_monitor TO the monitor role"}
 }
 
-// readSessions reads the sessions view and links blocked sessions to the
-// IDs of their blockers.
 func (e *Engine) readSessions(ctx context.Context, pg *pgx.Conn, out *apitypes.DataInsights) error {
 	rows, err := pg.Query(ctx, sessionsSQL, apitypes.DataInsightSessionsLimit)
 	if err != nil {
@@ -388,8 +349,7 @@ func (e *Engine) readSessions(ctx context.Context, pg *pgx.Conn, out *apitypes.D
 		ids[s.PID] = s.ID
 		s.Kind = e.sessionKind(backendType, s.Application)
 		s.State = sessionState(state)
-		// Client and Activity waits are what idle sessions and background
-		// processes do; only other waits say something.
+
 		if waitType != "" && waitType != "Client" && waitType != "Activity" {
 			s.Wait = waitType + ": " + wait
 		}
@@ -420,14 +380,10 @@ func (e *Engine) readSessions(ctx context.Context, pg *pgx.Conn, out *apitypes.D
 	return nil
 }
 
-// sessionID binds a process ID to its backend's start, since Postgres
-// reuses process IDs: "4121.1731248400123456".
 func sessionID(pid int64, start time.Time) string {
 	return strconv.FormatInt(pid, 10) + "." + strconv.FormatInt(start.UnixMicro(), 10)
 }
 
-// sessionKind maps backend_type, telling Dock's own sessions apart by
-// application_name.
 func (e *Engine) sessionKind(backendType, app string) string {
 	switch {
 	case backendType == "client backend" && strings.HasPrefix(app, data.AppName+":"):
@@ -440,7 +396,6 @@ func (e *Engine) sessionKind(backendType, app string) string {
 	return "background"
 }
 
-// sessionState maps pg_stat_activity.state.
 func sessionState(s string) string {
 	switch s {
 	case "active", "idle":
@@ -451,7 +406,6 @@ func sessionState(s string) string {
 	return "other"
 }
 
-// utc converts timestamps to UTC in place.
 func utc(ts ...*time.Time) {
 	for _, t := range ts {
 		if t != nil {
@@ -460,7 +414,6 @@ func utc(ts ...*time.Time) {
 	}
 }
 
-// readTables reads the tables view.
 func readTables(ctx context.Context, pg *pgx.Conn, out *apitypes.DataInsights) error {
 	rows, err := pg.Query(ctx, tablesSQL, apitypes.DataInsightTablesLimit)
 	if err != nil {
@@ -476,7 +429,7 @@ func readTables(ctx context.Context, pg *pgx.Conn, out *apitypes.DataInsights) e
 			return err
 		}
 		if t.EstimatedRows < 0 {
-			// Never analysed (reltuples -1): the statistics' live count.
+
 			t.EstimatedRows = live
 		}
 		utc(t.VacuumedAt, t.AnalyzedAt)
@@ -485,7 +438,6 @@ func readTables(ctx context.Context, pg *pgx.Conn, out *apitypes.DataInsights) e
 	return rows.Err()
 }
 
-// readIndexes reads the indexes view.
 func readIndexes(ctx context.Context, pg *pgx.Conn, out *apitypes.DataInsights, ev *evidence) error {
 	rows, err := pg.Query(ctx, indexesSQL, apitypes.DataInsightIndexesLimit)
 	if err != nil {
@@ -531,9 +483,6 @@ func (e *Engine) EnsureMonitor(ctx context.Context, t data.Target, owner data.Cr
 	return nil
 }
 
-// ensureMonitor brings the monitor role to spec on an owner connection:
-// LOGIN, nothing privileged, read-only by default, a statement timeout,
-// CONNECT on the database, then (best effort) pg_monitor.
 func ensureMonitor(ctx context.Context, pg *pgx.Conn, name data.Role, password, database string) error {
 	verifier, err := scramVerifier(password)
 	if err != nil {

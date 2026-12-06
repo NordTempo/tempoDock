@@ -36,7 +36,7 @@ func (g *Gateway) get(ctx context.Context, w http.ResponseWriter, r *http.Reques
 			defer func() { _ = f.Close() }()
 			return serveFile(w, r, f, size, etag, mod, head)
 		}
-		// Uploaded and removed in between: the bucket has it now.
+
 	}
 	if isLocal(key) {
 		return errNoSuchKey
@@ -89,7 +89,7 @@ func parseRange(h string, size int64) (from, to int64, ranged bool, _ error) {
 	spec, ok := strings.CutPrefix(h, "bytes=")
 	a, b, ok2 := strings.Cut(spec, "-")
 	if !ok || !ok2 || strings.Contains(spec, ",") {
-		return 0, size, false, nil // unsupported: the whole object, as S3 does
+		return 0, size, false, nil
 	}
 	from, err := strconv.ParseInt(a, 10, 64)
 	if err != nil || from < 0 {
@@ -208,15 +208,14 @@ func (g *Gateway) readOnce(ctx context.Context, w http.ResponseWriter, r *http.R
 		}
 	}
 	w.WriteHeader(resp.StatusCode)
-	// The body streams as fast as the registry takes it; only a read that
-	// waits on the bucket longer than Stall cancels it.
+
 	wd := newWatchdog(g.t.Stall, cancel)
 	defer wd.stop()
 	_, err = io.Copy(w, &stallReader{r: resp.Body, w: wd})
 	if err != nil && wd.fired() {
 		g.record(start, errStalled, true)
 	}
-	return true, false, nil // the status is sent: a cut body is the registry's error
+	return true, false, nil
 }
 
 // answered: the bucket's answer is final (a missing key, a bad range or

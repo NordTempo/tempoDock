@@ -34,12 +34,10 @@ import (
 )
 
 const (
-	// connectTimeout bounds dialing plus the login.
 	connectTimeout = 10 * time.Second
-	// callTimeout bounds one call's commands when ctx has no deadline.
+
 	callTimeout = 10 * time.Second
-	// minVersion is the oldest supported server: 7.0 (ACL selectors and
-	// key permissions; Valkey starts at 7.2).
+
 	minVersion = 70000
 )
 
@@ -67,18 +65,15 @@ func New() *Engine {
 // Kind is Redis (Valkey included).
 func (e *Engine) Kind() apitypes.DataEngine { return apitypes.EngineRedis }
 
-// conn is one logged-in connection.
 type conn struct {
 	*resp.Conn
 	info data.ServerInfo
-	// db is the selected logical database.
+
 	db int
 }
 
-// cached is one connection held from the cache.
 type cached = conncache.Conn[*conn]
 
-// acquire hands out a connection to t as role. Release it with release.
 func (e *Engine) acquire(ctx context.Context, t data.Target, role data.Role) (*cached, error) {
 	cred, err := credentials(t, role)
 	if err != nil {
@@ -88,7 +83,7 @@ func (e *Engine) acquire(ctx context.Context, t data.Target, role data.Role) (*c
 		return e.open(ctx, t, cred, role == data.RoleReader)
 	})
 	if err != nil {
-		// Dock's users vanish when Redis restarts: sync them back.
+
 		return nil, loginError(ctx, err, data.ErrNoPrivilege)
 	}
 	return cn, nil
@@ -96,7 +91,6 @@ func (e *Engine) acquire(ctx context.Context, t data.Target, role data.Role) (*c
 
 func (e *Engine) release(cn *cached) { e.conns.Release(cn) }
 
-// credentials picks the login for one of the engine's roles.
 func credentials(t data.Target, role data.Role) (data.Credentials, error) {
 	var cred data.Credentials
 	switch role {
@@ -113,10 +107,6 @@ func credentials(t data.Target, role data.Role) (data.Credentials, error) {
 	return cred, nil
 }
 
-// open dials t and logs in with HELLO (which also says the server's
-// version and mode), names the connection and, for the reader, turns on
-// CLIENT NO-TOUCH so browsing never changes the keys' LRU or LFU data
-// (Redis 7.2+; ignored where unknown). One round trip after the dial.
 func (e *Engine) open(ctx context.Context, t data.Target, cred data.Credentials, noTouch bool) (*conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
@@ -129,7 +119,7 @@ func (e *Engine) open(ctx context.Context, t data.Target, cred data.Credentials,
 	c := &conn{Conn: resp.New(nc)}
 	hello := []string{"HELLO", "2", "AUTH", cmp.Or(cred.User, "default"), cred.Password, "SETNAME", data.AppName}
 	if cred.Password == "" && cmp.Or(cred.User, "default") == "default" {
-		// A server without requirepass: the default user needs no AUTH.
+
 		hello = []string{"HELLO", "2", "SETNAME", data.AppName}
 	}
 	cmds := [][]string{hello}
@@ -154,8 +144,6 @@ func (e *Engine) open(ctx context.Context, t data.Target, cred data.Credentials,
 	return c, nil
 }
 
-// helloInfo reads the server and version from a HELLO reply (a flat
-// list of names and values), and refuses cluster mode.
 func helloInfo(v resp.Value) (data.ServerInfo, error) {
 	fields := map[string]string{}
 	for i := 0; i+1 < len(v.Arr); i += 2 {
@@ -168,7 +156,6 @@ func helloInfo(v resp.Value) (data.ServerInfo, error) {
 	return info, nil
 }
 
-// serverInfo is "Redis 8.2.1" or "Valkey 8.1.1", numbered 80201.
 func serverInfo(server, version string) data.ServerInfo {
 	num := 0
 	for i, part := range strings.SplitN(version, ".", 3) {
@@ -182,7 +169,6 @@ func serverInfo(server, version string) data.ServerInfo {
 	return data.ServerInfo{Version: name + " " + version, VersionNum: num}
 }
 
-// unsupported is ErrUnsupported for a server older than 7.0, or nil.
 func unsupported(info data.ServerInfo) error {
 	if info.VersionNum < minVersion {
 		return fmt.Errorf("%w: %s is older than 7.0; the data panel needs Redis 7.0 or Valkey 7.2 or later", data.ErrUnsupported, info.Version)
@@ -190,10 +176,6 @@ func unsupported(info data.ServerInfo) error {
 	return nil
 }
 
-// loginError maps a connect error: a refused login becomes loginErr
-// (ErrNoPrivilege for Dock's users, which a sync creates again;
-// ErrLoginFailed for the owner), a full server ErrFull, anything else
-// ErrUnreachable.
 func loginError(ctx context.Context, err, loginErr error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -213,8 +195,6 @@ func loginError(ctx context.Context, err, loginErr error) error {
 	return fmt.Errorf("%w: %w", data.ErrUnreachable, err)
 }
 
-// call runs fn on cn with a deadline from ctx (callTimeout without one),
-// marking the connection broken when fn fails on the wire.
 func call[T any](ctx context.Context, cn *cached, fn func(c *conn) (T, error)) (T, error) {
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -230,7 +210,6 @@ func call[T any](ctx context.Context, cn *cached, fn func(c *conn) (T, error)) (
 	return out, err
 }
 
-// selectDB selects db on c when it isn't selected.
 func (c *conn) selectDB(db int) error {
 	if c.db == db {
 		return nil
@@ -256,8 +235,6 @@ func (e *Engine) Status(ctx context.Context, t data.Target) (data.ServerInfo, er
 	return cn.Conn.info, unsupported(cn.Conn.info)
 }
 
-// ownerConn opens an uncached connection as the owner (the default user
-// with requirepass, or the URL's user) and checks the version.
 func (e *Engine) ownerConn(ctx context.Context, t data.Target, owner data.Credentials) (*conn, data.ServerInfo, error) {
 	if t.Dial == nil {
 		return nil, data.ServerInfo{}, fmt.Errorf("%w: no way to reach the database", data.ErrUnreachable)
@@ -296,14 +273,9 @@ func (e *Engine) Check(ctx context.Context, t data.Target, owner data.Credential
 	return info, nil
 }
 
-// Command lists of Dock's ACL users. Each starts from nothing (-@all) and
-// names every command, subcommands included, so a server version that
-// moves commands between categories changes nothing. No KEYS, scripting,
-// pub/sub, blocking commands, MONITOR, DEBUG or CONFIG.
 var (
 	aclConnection = []string{"hello", "ping", "select", "client|setname", "client|no-touch", "client|id"}
-	// aclReader reads: the browser's bounded commands and the console's
-	// read commands (whole-value ones are checked first, see query.go).
+
 	aclReader = []string{
 		"info", "dbsize", "scan", "type", "ttl", "pttl", "exists", "memory|usage", "object|encoding",
 		"get", "getrange", "mget", "strlen", "getbit", "bitcount", "bitpos",
@@ -320,13 +292,10 @@ var (
 		"set", "unlink", "pexpire", "persist", "hset", "hdel", "lset", "lpush", "rpush", "lrem", "sadd", "srem", "zadd", "zrem",
 		"watch", "unwatch", "multi", "exec", "discard",
 	}
-	// aclMonitor reads the server's statistics, never keys (resetkeys):
-	// no CONFIG GET, which would return requirepass.
+
 	aclMonitor = []string{"info", "slowlog|get", "slowlog|len", "client|list", "client|info", "memory|stats", "dbsize"}
 )
 
-// aclRules renders ACL SETUSER for one user: reset, on, one password,
-// keys (none for the monitor), and the commands.
 func aclRules(name data.Role, password string, keys bool, cmds ...[]string) []string {
 	out := []string{"ACL", "SETUSER", string(name), "reset", "on", ">" + password, "resetchannels"}
 	if keys {
@@ -341,8 +310,6 @@ func aclRules(name data.Role, password string, keys bool, cmds ...[]string) []st
 	return out
 }
 
-// users are the ACL users of t with their rules (the monitor's when t
-// has its login).
 func (e *Engine) users(t data.Target) [][]string {
 	out := [][]string{
 		aclRules(data.RoleReader, t.Reader.Password, true, aclConnection, aclReader),
@@ -354,7 +321,6 @@ func (e *Engine) users(t data.Target) [][]string {
 	return out
 }
 
-// applyUsers sends ACL SETUSER for each user as the owner.
 func (e *Engine) applyUsers(c *conn, users [][]string) error {
 	replies, err := c.Pipeline(users...)
 	if err != nil {

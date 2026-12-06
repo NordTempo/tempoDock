@@ -140,7 +140,7 @@ func closeConn(pg *pgx.Conn, broken bool) {
 	if broken {
 		_ = pg.PgConn().Conn().SetDeadline(time.Now().Add(closeTimeout))
 	}
-	// Background: a canceled context would make pgx send a cancel request.
+
 	_ = pg.Close(context.Background())
 }
 
@@ -186,15 +186,14 @@ func (e *Engine) connect(ctx context.Context, t data.Target, cred data.Credentia
 		"TimeZone":         "UTC",
 		"bytea_output":     "hex",
 	}
-	// On a canceled context, ask the server to cancel the query (through
-	// Dial again) rather than cutting the connection.
+
 	cfg.BuildContextWatcherHandler = func(pc *pgconn.PgConn) ctxwatch.Handler {
 		return &pgconn.CancelRequestContextWatcherHandler{Conn: pc, DeadlineDelay: cancelGrace}
 	}
 	cfg.StatementCacheCapacity = stmtCacheSize
 	cfg.DescriptionCacheCapacity = stmtCacheSize
 	cfg.MaxProtocolMessageBodyLen = maxMessageBytes
-	// Metered above TLS, so PgConn().Conn() is the meter (readItsShare).
+
 	cfg.AfterNetConnect = func(_ context.Context, _ *pgconn.Config, nc net.Conn) (net.Conn, error) {
 		return data.Meter(nc, maxAnswerBytes), nil
 	}

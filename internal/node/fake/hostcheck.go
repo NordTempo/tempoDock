@@ -8,8 +8,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// fakeHostChecks is the fake's node.HostChecker: scripted results, and
-// how many times it was asked.
 type fakeHostChecks struct {
 	mu      sync.Mutex
 	results []node.HostCheck
@@ -17,8 +15,6 @@ type fakeHostChecks struct {
 	asked   int
 }
 
-// defaultHostChecks is what a fake host looks like until SetHostChecks:
-// every check passes, so `make dev` shows a clean console.
 var defaultHostChecks = []node.HostCheck{
 	{Check: "ssh_password", Status: node.HostPass, Title: "SSH takes keys only"},
 	{Check: "open_port", Status: node.HostPass, Title: "No port is open to the internet but SSH and Dock's"},

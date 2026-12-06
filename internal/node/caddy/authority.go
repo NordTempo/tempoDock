@@ -62,7 +62,7 @@ func (p *Proxy) zoneServers(ctx context.Context, hostname, zone string) ([]strin
 		for rest := hostname; ; {
 			_, parent, ok := strings.Cut(rest, ".")
 			if !ok || !strings.Contains(parent, ".") {
-				break // a top-level domain's servers only refer onwards
+				break
 			}
 			names, rest = append(names, parent), parent
 		}

@@ -36,8 +36,6 @@ func (g *globals) browserLogin(ctx context.Context, server string, open, platfor
 		return apitypes.CLILoginWait{}, &output.Error{Exit: output.ExitIncompatible, Message: fmt.Sprintf("the server sent an invalid login link %q", start.VerificationURL)}
 	}
 
-	// The link and code are what to act on, so they show even with --json
-	// (on stderr; stdout stays one JSON value).
 	_, _ = fmt.Fprintf(g.io.Err, "Open %s and enter the code %s\n\n", page, start.UserCode)
 	if open && canOpenBrowser() && openBrowser(page.String()) == nil {
 		g.io.Progressf("Opened your browser")
@@ -50,7 +48,7 @@ func (g *globals) browserLogin(ctx context.Context, server string, open, platfor
 		switch {
 		case err == nil && res.Status == "approved":
 			return res, nil
-		case err == nil: // still pending: the server held the request ~30s
+		case err == nil:
 			continue
 		case errors.Is(err, context.Canceled):
 			return res, &output.Error{Exit: output.ExitError, Message: "login cancelled"}
@@ -62,8 +60,7 @@ func (g *globals) browserLogin(ctx context.Context, server string, open, platfor
 		case ok && e.Code == string(apitypes.CodeExpired):
 			return res, &output.Error{Exit: output.ExitAuth, Code: e.Code, Message: "the login link expired before it was approved", Hint: "Run `dock login` again; links last 10 minutes.", Err: err}
 		case ok && e.Exit == output.ExitUnreachable && time.Now().Before(start.ExpiresAt):
-			// The daemon restarted or a proxy cut the request: the login
-			// survives both, so try again shortly.
+
 			select {
 			case <-time.After(2 * time.Second):
 			case <-ctx.Done():

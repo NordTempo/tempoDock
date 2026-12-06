@@ -11,12 +11,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data"
 )
 
-// maxUserConnections is MAX_USER_CONNECTIONS of Dock's users: the cached
-// connections per user plus one that kills a query.
 const maxUserConnections = data.MaxConnsPerKey + 1
 
-// user is a Dock user at any host: Dock dials from the network's gateway,
-// whose address the server sees, so the host part can't be narrower.
 func user(name data.Role) string { return quoteString(string(name)) + "@'%'" }
 
 // Setup creates Dock's users as the owner, or rotates their passwords
@@ -54,8 +50,6 @@ func (e *Engine) Setup(ctx context.Context, t data.Target, owner, reader, writer
 	return info, nil
 }
 
-// ensureUser creates a user or sets its password, caps its connections,
-// and takes every privilege it has away (grants follow).
 func ensureUser(ctx context.Context, c *conn, name data.Role, password string) error {
 	pw := quoteString(password)
 	for _, sql := range []string{
@@ -70,8 +64,6 @@ func ensureUser(ctx context.Context, c *conn, name data.Role, password string) e
 	return nil
 }
 
-// userDatabases lists the databases Dock's users get: database when set,
-// else every user database the owner sees.
 func userDatabases(ctx context.Context, c *conn, database string) ([]string, error) {
 	if database != "" {
 		return []string{database}, nil
@@ -85,11 +77,6 @@ func userDatabases(ctx context.Context, c *conn, database string) ([]string, err
 	return dbs, nil
 }
 
-// grantsSQL gives the reader SELECT and SHOW VIEW and the writer SELECT
-// and DML on each database. Database-level grants cover tables created
-// later, so an app migrating as the owner needs no sync. Neither gets
-// anything on mysql.* (password hashes), nor EXECUTE (stored functions
-// that could change session state), nor FILE (INTO OUTFILE, LOAD_FILE).
 func grantsSQL(dbs []string) []string {
 	var out []string
 	for _, db := range dbs {
@@ -140,10 +127,6 @@ func (e *Engine) SyncGrants(ctx context.Context, t data.Target, owner data.Crede
 	return data.GrantsHash(schema.Tables), nil
 }
 
-// maskedGrantsSQL gives the masked reader SELECT on each table: the whole
-// table when nothing in it is sensitive, else its other columns (none
-// left: nothing). Revoked first, so marks taken away take effect. While
-// any column is sensitive it gets no views (maskedViews).
 func maskedGrantsSQL(tables []apitypes.DataTable) []string {
 	views := maskedViews(tables)
 	var out []string
@@ -171,11 +154,6 @@ func maskedGrantsSQL(tables []apitypes.DataTable) []string {
 	return out
 }
 
-// maskedViews reports whether masked readers may read views: only while no
-// column is sensitive. A view reads its tables with its definer's
-// privileges (or, as the panel's pages do, as the reader), and MySQL
-// can't say which columns MariaDB's views use, so any view could carry a
-// sensitive column past the masked reader's column grants.
 func maskedViews(tables []apitypes.DataTable) bool {
 	for _, tb := range tables {
 		for _, col := range tb.Columns {

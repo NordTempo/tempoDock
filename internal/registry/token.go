@@ -48,12 +48,10 @@ func Push(repo string) Access {
 	return Access{Type: "repository", Name: repo, Actions: []string{"pull", "push"}}
 }
 
-// deleteAccess grants reading and deleting manifests in repo (pruning).
 func deleteAccess(repo string) Access {
 	return Access{Type: "repository", Name: repo, Actions: []string{"pull", "delete"}}
 }
 
-// catalogAccess grants listing the registry's repositories (pruning).
 var catalogAccess = Access{Type: "registry", Name: "catalog", Actions: []string{"*"}}
 
 // Claims are the claims of a registry token, as Distribution reads them.
@@ -68,8 +66,6 @@ type Claims struct {
 	Access    []Access `json:"access"`
 }
 
-// header is a token's JOSE header. Distribution finds the verification key
-// by kid in the JWKS the control plane writes for it (WriteConfig).
 type header struct {
 	Alg string `json:"alg"`
 	Typ string `json:"typ"`
@@ -82,7 +78,7 @@ type Signer struct {
 	key ed25519.PrivateKey
 	kid string
 	cfg Config
-	// now is time.Now, except in tests.
+
 	now func() time.Time
 }
 
@@ -116,7 +112,7 @@ func createKey(path string) ([]byte, error) {
 	if _, err := rand.Read(seed); err != nil {
 		return nil, err
 	}
-	// O_EXCL: if another process created the key concurrently, use theirs.
+
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
 		return os.ReadFile(path)
@@ -131,7 +127,6 @@ func createKey(path string) ([]byte, error) {
 	return seed, f.Close()
 }
 
-// keyID is the RFC 7638 thumbprint of an Ed25519 public key.
 func keyID(pub ed25519.PublicKey) string {
 	sum := sha256.Sum256([]byte(`{"crv":"Ed25519","kty":"OKP","x":"` + b64(pub) + `"}`))
 	return b64(sum[:])

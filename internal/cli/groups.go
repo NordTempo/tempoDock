@@ -16,8 +16,6 @@ import (
 // Groups and grants (ADR 0080): `dock group`, `dock grant`, `dock can`, `dock role`.
 // (`dock access` is a service's access protection, ADR 0030.)
 
-// grantFlags are the flags that say where a grant applies and for how
-// long.
 type grantFlags struct {
 	project, environment string
 	kinds                []string
@@ -31,7 +29,6 @@ func (f *grantFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.forDur, "for", "", "end it by itself after this long, like 4h or 30d (default never)")
 }
 
-// request is the grant the flags describe, of role.
 func (f grantFlags) request(role string) (apitypes.GrantRequest, error) {
 	req := apitypes.GrantRequest{Role: role, Project: f.project, Environment: f.environment, Kinds: f.kinds}
 	if f.forDur == "" {
@@ -45,7 +42,6 @@ func (f grantFlags) request(role string) (apitypes.GrantRequest, error) {
 	return req, nil
 }
 
-// parseLifetime reads 4h, 90m or 30d.
 func parseLifetime(s string) (time.Duration, error) {
 	if days, ok := strings.CutSuffix(s, "d"); ok {
 		var n int
@@ -57,7 +53,6 @@ func parseLifetime(s string) (time.Duration, error) {
 	return time.ParseDuration(s)
 }
 
-// grantPlace is a grant's place in words: "the org", "shop", "shop/staging (other)".
 func grantPlace(g apitypes.Grant) string {
 	place := "the org"
 	switch {
@@ -261,7 +256,6 @@ access.`,
 	return cmd
 }
 
-// newRevokeGrantCmd ends a grant by its ID (a group's or a one-off).
 func newRevokeGrantCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use: "revoke <grant-id>", Short: "End a grant (a group's or a one-off), by the ID `dock group show` and `dock grant list` show", Args: cobra.ExactArgs(1),
@@ -511,7 +505,6 @@ func newRoleCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// printRole shows one of the organization's roles.
 func printRole(g *globals, r apitypes.Role) error {
 	return g.io.Print(r, func() error {
 		return g.io.Fields(

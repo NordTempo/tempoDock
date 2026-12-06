@@ -67,14 +67,12 @@ func Internal(c *core.Core, log *slog.Logger, registryToken, accessCheck, wakeCh
 	if registryToken != nil {
 		mux.Handle(RegistryTokenPath, registryToken)
 	}
-	// Anyone on the machine may call it; it only makes the daemon read a
-	// file that only dock and root can write.
+
 	mux.HandleFunc("POST "+update.NotifyPath, func(w http.ResponseWriter, r *http.Request) {
 		c.UpdateFinished(r.Context())
 		w.WriteHeader(http.StatusNoContent)
 	})
-	// The listener is open to every process on the machine, so the caller
-	// proves it can read the data dir: root or the dock user.
+
 	recovering := func(w http.ResponseWriter, r *http.Request) (core.Actor, bool) {
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		a, ok := c.RecoveryActor(token)
@@ -138,7 +136,7 @@ func Internal(c *core.Core, log *slog.Logger, registryToken, accessCheck, wakeCh
 		w.WriteHeader(http.StatusNoContent)
 	})
 	if pprofOn {
-		mux.HandleFunc("GET /debug/pprof/", pprof.Index) // also serves heap, goroutine, allocs, ...
+		mux.HandleFunc("GET /debug/pprof/", pprof.Index)
 		mux.HandleFunc("GET /debug/pprof/cmdline", pprof.Cmdline)
 		mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
 		mux.HandleFunc("GET /debug/pprof/symbol", pprof.Symbol)

@@ -14,7 +14,6 @@ import (
 // Locked environments (ADR 0044): `dock environment lock|unlock`, also
 // registered under `dock env`.
 
-// newEnvironmentLockCmd is `dock environment lock [<environment>]`.
 func newEnvironmentLockCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var reason string
@@ -64,7 +63,6 @@ needs an approver there.`,
 	return cmd
 }
 
-// newEnvironmentUnlockCmd is `dock environment unlock [<environment>]`.
 func newEnvironmentUnlockCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var open time.Duration
@@ -107,8 +105,6 @@ approves in the UI. Unlocking from the UI takes effect at once.`,
 	return cmd
 }
 
-// lockTarget is the environment a lock command names: its argument, else
-// the linked or --environment one.
 func lockTarget(g *globals, f targetFlags, args []string) (target, *session, error) {
 	need := needEnvironment
 	if len(args) == 1 {
@@ -124,8 +120,6 @@ func lockTarget(g *globals, f targetFlags, args []string) (target, *session, err
 	return t, s, nil
 }
 
-// lockWords describes an environment's lock for a status line; "" when
-// unlocked.
 func lockWords(l *apitypes.EnvironmentLock) string {
 	switch {
 	case l == nil:
@@ -138,7 +132,6 @@ func lockWords(l *apitypes.EnvironmentLock) string {
 	return "locked by " + l.LockedBy
 }
 
-// newOrgLocksCmd is `dock org locks`: the organization's lock settings.
 func newOrgLocksCmd(g *globals) *cobra.Command {
 	var production string
 	var ttl time.Duration

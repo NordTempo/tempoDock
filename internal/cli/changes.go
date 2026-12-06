@@ -13,10 +13,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// Staged changes: variables, settings and volumes are staged
-// next to the live values and go live with `dock apply` (or a deploy of the
-// service, for its own changes).
-
 // stageOpts are the options of a command that stages a change.
 type stageOpts struct {
 	// what describes the change for humans, e.g. "Set A, B on web".
@@ -187,7 +183,7 @@ func printChanges(g *globals, p apitypes.PendingChanges, reveal bool) error {
 	}
 	redeploys := p.Redeploys
 	if redeploys == nil {
-		redeploys = p.Affected // a daemon that doesn't send redeploys
+		redeploys = p.Affected
 	}
 	if len(redeploys) > 0 {
 		_, _ = fmt.Fprintf(g.io.Out, "Applying redeploys: %s\n", strings.Join(redeploys, ", "))
@@ -239,9 +235,7 @@ the shared ones with --shared.`,
 			if err != nil {
 				return err
 			}
-			// Keys name the service's variables unless --shared. Without
-			// keys, the linked service only narrows the selection when
-			// named explicitly: plain `dock discard` stays environment-wide.
+
 			owner, only := t.Service, ""
 			if shared {
 				owner = ""

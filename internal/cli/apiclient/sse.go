@@ -29,7 +29,6 @@ type EventReader struct {
 	lastID string
 }
 
-// maxLine bounds one line of the stream (a log line can be long).
 const maxLine = 1 << 20
 
 // NewEventReader reads events from body; Close closes body.
@@ -48,7 +47,7 @@ func (r *EventReader) Next() (Event, error) {
 	hasData := false
 	for r.sc.Scan() {
 		line := r.sc.Text()
-		if line == "" { // blank line dispatches
+		if line == "" {
 			if !hasData {
 				typ = ""
 				continue
@@ -59,7 +58,7 @@ func (r *EventReader) Next() (Event, error) {
 			return Event{ID: r.lastID, Type: typ, Data: strings.TrimSuffix(data.String(), "\n")}, nil
 		}
 		if line[0] == ':' {
-			continue // comment, e.g. a keep-alive
+			continue
 		}
 		field, value, _ := strings.Cut(line, ":")
 		value = strings.TrimPrefix(value, " ")
@@ -75,7 +74,7 @@ func (r *EventReader) Next() (Event, error) {
 				r.lastID = value
 			}
 		}
-		// "retry" and unknown fields are ignored: we don't reconnect.
+
 	}
 	if err := r.sc.Err(); err != nil {
 		return Event{}, err
@@ -86,13 +85,12 @@ func (r *EventReader) Next() (Event, error) {
 // Close closes the underlying stream.
 func (r *EventReader) Close() error { return r.body.Close() }
 
-// scanLines splits on "\r\n", "\n" or a lone "\r", per the SSE spec.
 func scanLines(data []byte, atEOF bool) (advance int, token []byte, err error) {
 	if i := bytes.IndexAny(data, "\r\n"); i >= 0 {
 		if data[i] == '\n' {
 			return i + 1, data[:i], nil
 		}
-		// "\r": need one more byte to tell "\r\n" from a lone "\r".
+
 		if i+1 < len(data) {
 			if data[i+1] == '\n' {
 				return i + 2, data[:i], nil

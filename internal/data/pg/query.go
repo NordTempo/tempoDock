@@ -14,18 +14,13 @@ import (
 )
 
 const (
-	// maxReadTimeout is the longest statement timeout a read may ask for;
-	// setup also makes it dock_reader's default.
 	maxReadTimeout = apitypes.DataQueryMaxTimeout
-	// frameMaxBytes ends a rows frame early when its encoded rows reach
-	// this size, so wide rows don't make a 500-row frame huge.
+
 	frameMaxBytes = 1 << 20
-	// queryGrace is how long past its statement timeout a query may take
-	// before the engine gives up on the connection (a hung link).
+
 	queryGrace = 5 * time.Second
 )
 
-// textFormats asks for every result column in text format.
 var textFormats = []int16{pgx.TextFormatCode}
 
 // Query runs one read statement as the reader and streams its result.
@@ -101,8 +96,7 @@ func (e *Engine) Query(ctx context.Context, t data.Target, c data.Call, req apit
 			DurationMS: stats.Duration.Milliseconds(),
 		})
 	}
-	// A canceled context leaves the connection in an unknown state; one
-	// that broke on the wire is closed already (release drops both).
+
 	if qctx.Err() != nil || cn.Conn.IsClosed() {
 		cn.Broken = true
 	}
@@ -114,16 +108,8 @@ func (e *Engine) Query(ctx context.Context, t data.Target, c data.Call, req apit
 	return stats, nil
 }
 
-// endQuerySQL ends a query's transaction and undoes what a rollback
-// doesn't: session-level advisory locks, which would otherwise stay held
-// on the cached connection (blocking the app's migrations or leader
-// election). checkReadStatement already refuses the lock functions; this
-// covers calls it can't see (a view or function that takes one). Both
-// statements go in one round trip.
 const endQuerySQL = "ROLLBACK; SELECT pg_advisory_unlock_all()"
 
-// stream is one query's result on its way to send. Its row buffer and
-// frame are reused for every frame.
 type stream struct {
 	send      func(apitypes.DataQueryFrame) error
 	limit     int64
@@ -138,8 +124,6 @@ type stream struct {
 	out  []apitypes.DataRow
 }
 
-// run prepares and executes sql on cn, sending the header and row frames.
-// Database errors are returned for the caller's error frame.
 func (s *stream) run(ctx context.Context, cn *conn, sql string) error {
 	pc := cn.Conn.PgConn()
 	sd, err := pc.Prepare(ctx, "", sql, nil)
@@ -187,8 +171,7 @@ func (s *stream) run(ctx context.Context, cn *conn, sql string) error {
 		}
 	}
 	if s.truncated || s.sendErr != nil {
-		// Cut the connection instead of draining the rest of the result;
-		// the server stops when its next write fails.
+
 		cn.Broken = true
 		_ = pc.Conn().Close()
 		_, _ = rr.Close()
@@ -205,8 +188,6 @@ func (s *stream) run(ctx context.Context, cn *conn, sql string) error {
 	return nil
 }
 
-// flush sends the buffered rows as one frame and resets the buffer. It
-// reports false when send failed.
 func (s *stream) flush() bool {
 	if len(s.ends) == 0 || s.sendErr != nil {
 		return s.sendErr == nil
@@ -223,9 +204,6 @@ func (s *stream) flush() bool {
 	return s.sendErr == nil
 }
 
-// resultColumns names the result's columns and types and picks their cell
-// kinds. Types pgx doesn't know (enums, extensions) are looked up in one
-// query.
 func resultColumns(ctx context.Context, pg *pgx.Conn, fields []pgconn.FieldDescription) ([]apitypes.DataResultColumn, []data.CellKind, error) {
 	cols := make([]apitypes.DataResultColumn, len(fields))
 	kinds := make([]data.CellKind, len(fields))
@@ -275,7 +253,6 @@ func containsOID(list []uint32, oid uint32) bool {
 	return false
 }
 
-// outcome classifies a query error for the audit detail.
 func outcome(parent context.Context, err error) apitypes.DataOutcome {
 	if parent.Err() != nil {
 		return apitypes.OutcomeCanceled
@@ -289,8 +266,6 @@ func outcome(parent context.Context, err error) apitypes.DataOutcome {
 	return apitypes.OutcomeError
 }
 
-// errorFrame reports err, with Postgres' fields when it is a database
-// error.
 func errorFrame(err error) apitypes.DataQueryFrame {
 	qe := &apitypes.DataQueryError{Message: err.Error()}
 	if tooLarge(err) {

@@ -137,7 +137,6 @@ does (` + "`dock analytics on`" + `). The store's data stays for that, unless
 	return cmd
 }
 
-// snippet is the line a site's pages need.
 const snippet = `<script src="/_dock/a/s.js" defer></script>`
 
 func newAnalyticsEnableCmd(g *globals) *cobra.Command {
@@ -315,19 +314,16 @@ func newAnalyticsStatsCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// statsQuery is the range and filters flags of a site's reads.
 type statsQuery struct {
 	r       string
 	filters []string
 }
 
-// add registers the flags.
 func (sq *statsQuery) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&sq.r, "range", "30d", "24h, 7d, 30d, 90d or 12m")
 	cmd.Flags().StringArrayVar(&sq.filters, "filter", nil, "dimension:op:value (op is, is_not or contains); repeat for more")
 }
 
-// values are the query's parameters.
 func (sq *statsQuery) values() url.Values {
 	q := url.Values{"range": {sq.r}}
 	for _, fl := range sq.filters {
@@ -377,7 +373,6 @@ browser_version, os, device, service and release.`,
 	return cmd
 }
 
-// printSiteErrors prints error groups as a table.
 func printSiteErrors(g *globals, st apitypes.SiteErrors) error {
 	if !st.StoreOnline {
 		g.io.Warnf("%s", st.StoreError)
@@ -397,7 +392,6 @@ func printSiteErrors(g *globals, st apitypes.SiteErrors) error {
 	return tb.Flush()
 }
 
-// printSiteError prints one error group.
 func printSiteError(g *globals, d apitypes.SiteError) error {
 	err := g.io.Fields(
 		"error", d.Type+": "+d.Message,
@@ -489,7 +483,6 @@ dock analytics site set SITE --replay on.`,
 	return cmd
 }
 
-// printReplays prints replays as a table.
 func printReplays(g *globals, l apitypes.SiteReplays) error {
 	if !l.StoreOnline {
 		g.io.Warnf("%s", l.StoreError)
@@ -513,7 +506,6 @@ func printReplays(g *globals, l apitypes.SiteReplays) error {
 	return tb.Flush()
 }
 
-// printReplay prints a replay's page loads and timeline.
 func printReplay(g *globals, d apitypes.ReplayDetail) error {
 	err := g.io.Fields(
 		"replay", d.ID,
@@ -589,7 +581,6 @@ events, outbound clicks and errors.`,
 	return cmd
 }
 
-// printSessions prints sessions as a table.
 func printSessions(g *globals, l apitypes.SiteSessions) error {
 	if !l.StoreOnline {
 		g.io.Warnf("%s", l.StoreError)
@@ -613,7 +604,6 @@ func printSessions(g *globals, l apitypes.SiteSessions) error {
 	return nil
 }
 
-// sessionFlags names what a session did of the flags --only takes.
 func sessionFlags(x apitypes.SiteSession) string {
 	var out []string
 	if x.Goal {
@@ -631,7 +621,6 @@ func sessionFlags(x apitypes.SiteSession) string {
 	return strings.Join(out, ",")
 }
 
-// printSessionEvents prints a session's events in order.
 func printSessionEvents(g *globals, d apitypes.SiteSessionEvents) error {
 	if len(d.Events) == 0 {
 		return nil
@@ -961,7 +950,6 @@ Name an event to count each value of each of its properties instead.`,
 	return cmd
 }
 
-// goalStepFlag reads "page:/pricing" or "event:signup".
 func goalStepFlag(v string) (apitypes.GoalStep, error) {
 	kind, match, ok := strings.Cut(v, ":")
 	if !ok || (kind != "page" && kind != "event") || match == "" {
@@ -1259,8 +1247,6 @@ browser, country, service or release.`,
 	return cmd
 }
 
-// printSiteVitals prints vitals as a table: all page loads, then each
-// value's.
 func printSiteVitals(g *globals, v apitypes.SiteVitals) error {
 	if !v.StoreOnline {
 		g.io.Warnf("%s", v.StoreError)
@@ -1291,7 +1277,6 @@ func printSiteVitals(g *globals, v apitypes.SiteVitals) error {
 	return nil
 }
 
-// vital is a 75th percentile with its rating: "1.8 s good".
 func vital(v apitypes.SiteVitals, name string, st apitypes.VitalStat) string {
 	if st.P75 < 0 {
 		return "-"
@@ -1313,7 +1298,6 @@ func vital(v apitypes.SiteVitals, name string, st apitypes.VitalStat) string {
 	return val + " fair"
 }
 
-// printSiteStats prints a dashboard as text.
 func printSiteStats(g *globals, st apitypes.SiteStats) error {
 	if !st.StoreOnline {
 		g.io.Warnf("%s", st.StoreError)
@@ -1356,7 +1340,6 @@ func printSiteStats(g *globals, st apitypes.SiteStats) error {
 	return nil
 }
 
-// change is " (+12%)" against the previous period, or nothing.
 func change(now, before int64) string {
 	if before == 0 {
 		return ""
@@ -1387,8 +1370,6 @@ func newAnalyticsSiteCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// newAnalyticsSitePublicCmd shows where a site's public dashboard is and
-// whether each address works yet.
 func newAnalyticsSitePublicCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	cmd := &cobra.Command{
@@ -1441,7 +1422,6 @@ then its certificate. Turn the dashboard on with
 	return cmd
 }
 
-// siteSettingFlags set a site's (or the defaults') settings from flags.
 type siteSettingFlags struct {
 	replay, maskText, errors, public    string
 	autoScript, remember                string
@@ -1472,7 +1452,6 @@ func (sf *siteSettingFlags) add(cmd *cobra.Command) {
 	fl.StringArrayVar(&sf.reset, "reset", nil, "set a setting back to the default, by its JSON name (e.g. replay_sample_rate); repeat for more")
 }
 
-// request turns the flags that were given into an update.
 func (sf *siteSettingFlags) request(cmd *cobra.Command) (apitypes.UpdateSiteRequest, error) {
 	req := apitypes.UpdateSiteRequest{Name: sf.name, Reset: sf.reset}
 	set := &req.Settings
@@ -1618,7 +1597,6 @@ func newAnalyticsDefaultsCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// printSite prints a site with its hostnames and settings.
 func printSite(g *globals, st apitypes.Site) error {
 	hosts := make([]string, len(st.Hostnames))
 	for i, h := range st.Hostnames {
@@ -1660,7 +1638,6 @@ func printPrivacy(g *globals, p apitypes.SitePrivacy) error {
 	return nil
 }
 
-// printSettings prints settings, marking those overrides sets.
 func printSettings(g *globals, s, overrides apitypes.SiteSettings) error {
 	b := func(v *bool) string {
 		if v != nil && *v {
@@ -1707,8 +1684,6 @@ func printSettings(g *globals, s, overrides apitypes.SiteSettings) error {
 	)
 }
 
-// crawlerRules prints crawler rules as "ai-training block, Meta slow",
-// sorted, or "none".
 func crawlerRules(r *map[string]string) string {
 	if r == nil || len(*r) == 0 {
 		return "none"
@@ -1720,7 +1695,6 @@ func crawlerRules(r *map[string]string) string {
 	return strings.Join(out, ", ")
 }
 
-// printAnalytics prints the state as fields.
 func printAnalytics(g *globals, st apitypes.AnalyticsStatus) error {
 	state := "off"
 	if st.Enabled {

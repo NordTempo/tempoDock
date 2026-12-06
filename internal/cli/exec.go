@@ -57,7 +57,7 @@ there to open it for a while. The exit code is the command's.`,
 					Hint: "Put the command after --: `dock exec web -- " + strings.Join(before[1:], " ") + "`."}
 			}
 			if len(command) == 0 {
-				// A shell is interactive.
+
 				stdin, tty = true, true
 			}
 			serviceArg(&f, before)
@@ -88,8 +88,6 @@ there to open it for a while. The exit code is the command's.`,
 	return cmd
 }
 
-// execExit is how `dock exec` exits: with the command's exit code, or an
-// error saying why the session ended without one.
 func execExit(end apitypes.ExecEnd) error {
 	if end.ExitCode != nil {
 		if *end.ExitCode == 0 {
@@ -106,7 +104,7 @@ func execExit(end apitypes.ExecEnd) error {
 	case apitypes.CodeForbidden:
 		e.Exit = output.ExitAuth
 	case apitypes.CodeEnvironmentLocked:
-		// Locked after the session was opened, before it started.
+
 		e.Exit, e.Hint = output.ExitConflict, "Ask an approver there to open the environment for a while."
 	}
 	return e

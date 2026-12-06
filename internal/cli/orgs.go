@@ -11,7 +11,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/clientconfig"
 )
 
-// orgView is the JSON shape of an organization in `dock org list`.
 type orgView struct {
 	apitypes.Org
 	Current bool `json:"current"`

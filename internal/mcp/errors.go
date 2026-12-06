@@ -11,7 +11,6 @@ import (
 // Error issues (ADR 0062, "One place for errors"), for agents: read only,
 // with read permission. Resolving one is for people and the CLI.
 
-// addErrorTools registers the errors tool.
 func (h *handler) addErrorTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "list_errors", "List error issues",
 		"Error issues grouped by fingerprint: from container logs, browsers and 5xx spikes. With id, one issue's latest sample.",

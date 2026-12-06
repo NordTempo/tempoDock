@@ -26,11 +26,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 )
 
-// newAdminRecoverCmd is `dock admin recover`: what comes back on a
-// control plane restored onto a server that replaced a lost one (ADR
-// 0098). It talks to the running daemon over its loopback listener and
-// proves itself with the token in the data dir's recovery file, so it
-// needs no sign-in: shell access to the server is the proof.
 func newAdminRecoverCmd() *cobra.Command {
 	configPath := config.DefaultPath
 	var done, asJSON, yes, report bool
@@ -161,8 +156,6 @@ Run it on the server, as root or the dock user, while dock runs.`,
 	return cmd
 }
 
-// recoverCall sends one request to the daemon's recovery endpoints and
-// decodes the answer into out (nil: none expected).
 func recoverCall(ctx context.Context, method, url, token string, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -190,7 +183,6 @@ func recoverCall(ctx context.Context, method, url, token string, out any) error 
 	return json.NewDecoder(res.Body).Decode(out)
 }
 
-// printRecoveryPlan prints a plan as a table, with what it means below.
 func printRecoveryPlan(w io.Writer, plan apitypes.RecoveryPlan) error {
 	_, _ = fmt.Fprintf(w, "Restored from %s.\nBackups are read from: %s\n\n", plan.From, plan.Repository)
 	if len(plan.Services) == 0 {
@@ -228,12 +220,8 @@ func printRecoveryPlan(w io.Writer, plan apitypes.RecoveryPlan) error {
 	return err
 }
 
-// recoveryPoll is how often a running recovery's report is read. Tests
-// shorten it.
 var recoveryPoll = 2 * time.Second
 
-// watchRecovery prints a running recovery's results as they come and
-// returns its report once it finished.
 func watchRecovery(ctx context.Context, w io.Writer, url, token string) (apitypes.RecoveryReport, error) {
 	shown := 0
 	for {
@@ -256,7 +244,6 @@ func watchRecovery(ctx context.Context, w io.Writer, url, token string) (apitype
 	}
 }
 
-// printRecoveryResult prints one service of a recovery's report.
 func printRecoveryResult(w io.Writer, r apitypes.RecoveryResult) {
 	name := strings.Join([]string{r.Org, r.Project, r.Environment, r.Service}, "/")
 	line := fmt.Sprintf("%-10s %s", r.Outcome, name)
@@ -269,8 +256,6 @@ func printRecoveryResult(w io.Writer, r apitypes.RecoveryResult) {
 	_, _ = fmt.Fprintln(w, line)
 }
 
-// printRecoverySummary prints a finished recovery's counts and returns
-// how many services failed.
 func printRecoverySummary(w io.Writer, rep apitypes.RecoveryReport) int {
 	n := map[apitypes.RecoveryOutcome]int{}
 	for _, r := range rep.Results {

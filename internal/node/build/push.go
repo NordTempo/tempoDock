@@ -21,8 +21,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node/docker"
 )
 
-// checkPushTarget rejects a push target that can't work before anything is
-// built.
 func checkPushTarget(p *node.PushTarget) error {
 	named, err := reference.ParseNormalizedNamed(p.Ref)
 	if err != nil {
@@ -37,15 +35,6 @@ func checkPushTarget(p *node.PushTarget) error {
 	return nil
 }
 
-// dockerPush pushes the built image (tag, in the local Docker) to p.Ref
-// and logs the pushed manifest's digest and how long the push took.
-//
-// It is the push for a builder without the relay (relayHost): BuildKit
-// can't reach the registry on the host's loopback then, Docker can. It
-// uses plain HTTP for loopback registries without extra config and sends
-// the token as is (docker.RegistryAuth). The layers stream from Docker's
-// store to the registry; nothing passes through the daemon. p.Ref is
-// only a temporary second name for the image.
 func (b *Builder) dockerPush(ctx context.Context, tag string, p *node.PushTarget, logs io.Writer) error {
 	if _, err := b.docker.ImageTag(ctx, client.ImageTagOptions{Source: tag, Target: p.Ref}); err != nil {
 		return fmt.Errorf("tag %s: %w", p.Ref, err)
@@ -79,11 +68,6 @@ func (b *Builder) dockerPush(ctx context.Context, tag string, p *node.PushTarget
 	return nil
 }
 
-// pull fetches the image BuildKit pushed (p.Ref) into the local Docker
-// and names it tag, which is what a build without a push loads: the
-// layers Docker already has (an earlier release's) stay, only new ones
-// come over loopback. p.Ref is only a temporary second name, as in
-// dockerPush.
 func (b *Builder) pull(ctx context.Context, tag string, p *node.PushTarget, logs io.Writer) error {
 	started := time.Now()
 	resp, err := b.docker.ImagePull(ctx, p.Ref, client.ImagePullOptions{RegistryAuth: docker.RegistryAuth(p.Token)})
@@ -107,12 +91,6 @@ func (b *Builder) pull(ctx context.Context, tag string, p *node.PushTarget, logs
 	return nil
 }
 
-// registryAuth gives BuildKit the push token for the one registry host
-// it pushes to, through the build's session. BuildKit asks the session
-// for a token directly only when it names a token authority (a key it
-// can check the session with), so registryAuth names a fresh one per
-// build. Other registries (base images) get neither and are pulled
-// anonymously, as without it.
 type registryAuth struct {
 	auth.UnimplementedAuthServer
 	host, token string
@@ -145,9 +123,6 @@ func (a *registryAuth) FetchToken(_ context.Context, req *auth.FetchTokenRequest
 	return &auth.FetchTokenResponse{Token: a.token}, nil
 }
 
-// pushedDigest reads the pushed manifest's digest from a push progress
-// message: the "<tag>: digest: sha256:... size: N" status line, or the
-// aux record Docker's classic image store sends with it.
 func pushedDigest(msg jsonstream.Message) (string, bool) {
 	if msg.Aux != nil {
 		var aux struct{ Digest string }

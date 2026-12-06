@@ -17,25 +17,17 @@ import (
 )
 
 const (
-	// maxReferenceFKs caps how many incoming foreign keys References reads
-	// (one query each).
 	maxReferenceFKs = 50
-	// maxOffset is how deep a table without a key pages (by offset, which
-	// costs the server every skipped row); past it, use SQL.
+
 	maxOffset = 10_000
 )
 
-// outCol is how one output column is encoded: its index in the row read
-// (-1 for a masked column), its cell kind, and whether its bytes go out
-// as \x hex.
 type outCol struct {
 	src  int
 	kind data.CellKind
 	hex  bool
 }
 
-// appendRow appends one row as a JSON array (see apitypes.DataRow).
-// scratch is reused for hex text.
 func appendRow(dst []byte, vals [][]byte, cols []outCol, full bool, scratch *[]byte) []byte {
 	dst = append(dst, '[')
 	for i, c := range cols {
@@ -56,7 +48,6 @@ func appendRow(dst []byte, vals [][]byte, cols []outCol, full bool, scratch *[]b
 	return append(dst, ']')
 }
 
-// cellOf is the encoding of a column of DATA_TYPE t.
 func cellOf(t string) (data.CellKind, bool) {
 	switch t {
 	case "tinyint", "smallint", "mediumint", "int", "integer", "year", "float", "double", "real":
@@ -65,10 +56,6 @@ func cellOf(t string) (data.CellKind, bool) {
 	return data.CellString, binaryType(t)
 }
 
-// resultColumn names a result column's type and picks its encoding from
-// the protocol: integers that fit a double and floats are numbers,
-// BIGINT and DECIMAL exact strings, binary strings, BIT and geometry \x
-// hex.
 func resultColumn(c wire.Column) (apitypes.DataResultColumn, outCol) {
 	binary := c.Charset == wire.CharsetBinary
 	name, kind, hexed := "text", data.CellString, false
@@ -100,7 +87,7 @@ func resultColumn(c wire.Column) (apitypes.DataResultColumn, outCol) {
 	case wire.TypeTimestamp:
 		name = "timestamp"
 	case wire.TypeJSON:
-		// MySQL reports JSON with the binary charset; it is text.
+
 		name = "json"
 	case wire.TypeBit:
 		name, hexed = "bit", true
@@ -130,34 +117,28 @@ func resultColumn(c wire.Column) (apitypes.DataResultColumn, outCol) {
 	return apitypes.DataResultColumn{Name: c.Name, TypeName: name}, outCol{kind: kind, hex: hexed}
 }
 
-// orderCol is one column of a page's ORDER BY.
 type orderCol struct {
 	name     string
 	nullable bool
-	// at is the column's index in the row read (cursor values).
+
 	at int
 }
 
-// pagePlan is a compiled page request.
 type pagePlan struct {
 	sql      string
 	countSQL string
 	columns  []apitypes.DataResultColumn
 	cols     []outCol
-	// selTypes is each selected column's DATA_TYPE, for cursor values.
+
 	selTypes []string
 	order    []orderCol
 	limit    int
 	full     bool
-	// offset is the row offset of a table without a key; -1 for keyset
-	// pages.
+
 	offset int64
 	check  string
 }
 
-// cursor is the decoded form of DataPage.Next: a check of the request it
-// belongs to, then the last row's order values (keyset) or the offset.
-// The panel seals cursors before they leave the daemon.
 type cursor struct {
 	C string    `json:"c"`
 	K []*string `json:"k,omitempty"`
@@ -189,7 +170,7 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 		return apitypes.DataPage{}, err
 	}
 	if c.Masked && len(c.Sensitive) > 0 && tm.Kind == apitypes.TableKindView {
-		// Like the masked reader's grants (maskedViews).
+
 		return apitypes.DataPage{}, fmt.Errorf("%w: %s.%s is a view, and views can read sensitive columns, which your access shows masked; read its tables instead", data.ErrInvalid, tm.Schema, tm.Name)
 	}
 	plan, err := planPage(tm, req, masked)
@@ -210,7 +191,7 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 		})
 		switch code := wire.ErrorCode(err); {
 		case code == errMySQLTimeout || code == errMariaDBTimeout:
-			// Counting took too long: no exact count.
+
 		case err != nil:
 			return page, dbError(err)
 		default:
@@ -220,8 +201,6 @@ func (e *Engine) Page(ctx context.Context, t data.Target, c data.Call, req apity
 	return page, nil
 }
 
-// checkMaskedUse rejects filtering or sorting by a masked column, which
-// would reveal its values.
 func checkMaskedUse(req apitypes.DataPageRequest, masked map[string]bool) error {
 	if col := strings.TrimPrefix(req.Order, "-"); masked[col] {
 		return fmt.Errorf("%w: can't sort by sensitive column %s", data.ErrInvalid, col)
@@ -234,9 +213,6 @@ func checkMaskedUse(req apitypes.DataPageRequest, masked map[string]bool) error 
 	return nil
 }
 
-// planPage compiles a page request against tm. Masked columns are left
-// out of the select list. Every identifier is quoted and every value
-// rendered by literal.
 func planPage(tm *tableMeta, req apitypes.DataPageRequest, masked map[string]bool) (*pagePlan, error) {
 	limit := req.Limit
 	if limit == 0 {
@@ -268,7 +244,6 @@ func planPage(tm *tableMeta, req apitypes.DataPageRequest, masked map[string]boo
 		plan.selTypes = append(plan.selTypes, col.TypeName)
 	}
 
-	// Order: the requested column, then the key.
 	sort, desc := strings.CutPrefix(req.Order, "-")
 	var names []string
 	if sort != "" {
@@ -363,9 +338,6 @@ func whereClause(conds []string) string {
 	return " WHERE " + strings.Join(conds, " AND ")
 }
 
-// compileFilters turns filters into SQL conditions with literal values.
-// like and ilike match the column's text, so they work on any type; JSON
-// compares as text too.
 func compileFilters(tm *tableMeta, filters []apitypes.DataFilter) ([]string, error) {
 	out := make([]string, 0, len(filters))
 	for _, f := range filters {
@@ -428,10 +400,6 @@ func compileFilters(tm *tableMeta, filters []apitypes.DataFilter) ([]string, err
 	return out, nil
 }
 
-// keysetPredicate is the condition for rows after the cursor values vals
-// in the order cols (all ascending, or all descending). Only the first
-// column may be nullable (a sort column); MySQL sorts nulls first
-// ascending and last descending.
 func keysetPredicate(tm *tableMeta, cols []orderCol, vals []*string, desc bool) (string, error) {
 	if len(vals) != len(cols) || len(cols) == 0 {
 		return "", errBadCursor
@@ -462,12 +430,11 @@ func keysetPredicate(tm *tableMeta, cols []orderCol, vals []*string, desc bool) 
 	firstExpr := quoteIdent(first.name)
 	switch {
 	case vals[0] != nil && (!first.nullable || !desc):
-		// No nulls, or (ascending) past them: a plain row compare, which
-		// excludes nulls.
+
 		r, err := row(cols, vals)
 		return "(" + r + ")", err
 	case vals[0] != nil:
-		// Descending: the nulls come last, after every value.
+
 		r, err := row(cols, vals)
 		return "(" + r + " OR " + firstExpr + " IS NULL)", err
 	case !first.nullable || len(cols) == 1:
@@ -481,9 +448,6 @@ func keysetPredicate(tm *tableMeta, cols []orderCol, vals []*string, desc bool) 
 	}
 }
 
-// requestCheck fingerprints what a cursor is valid for, so one used with
-// another table, order or filter is refused with a clear error. It isn't
-// a security check (see cursor).
 func requestCheck(tm *tableMeta, req apitypes.DataPageRequest) string {
 	h := fnv.New64a()
 	h.Write([]byte(tableKey(tm.Schema, tm.Name)))
@@ -509,8 +473,6 @@ func decodeCursor(s, check string) (cursor, error) {
 	return c, nil
 }
 
-// runPage runs a planned page and encodes its rows. It reads limit+1 rows
-// to know whether there's a next page.
 func runPage(ctx context.Context, c *conn, comment string, plan *pagePlan) (apitypes.DataPage, error) {
 	page := apitypes.DataPage{Columns: plan.columns, Rows: []apitypes.DataRow{}}
 	var buf, scratch []byte
@@ -518,7 +480,7 @@ func runPage(ctx context.Context, c *conn, comment string, plan *pagePlan) (apit
 	var last []*string
 	more := false
 	stop := c.watch(ctx)
-	// The query reads limit+1 rows: the last one only says there's more.
+
 	err := c.Query(comment+plan.sql, func(got []wire.Column) error {
 		if len(got) < len(plan.selTypes) {
 			return fmt.Errorf("%w: the server sent %d columns, want %d", data.ErrUnreachable, len(got), len(plan.selTypes))
@@ -626,7 +588,7 @@ fk:
 		for i, col := range in.fk.Columns {
 			v := values[in.fk.RefColumns[i]]
 			if v == nil {
-				continue fk // a NULL is never referenced
+				continue fk
 			}
 			filters[i] = apitypes.DataFilter{Column: col, Op: apitypes.FilterEq, Value: *v}
 		}
@@ -648,8 +610,6 @@ fk:
 	return out, nil
 }
 
-// usesMasked reports whether reading the rows of foreign key in needs a
-// masked column (see pg's usesMasked).
 func usesMasked(in incomingFK, refMasked, fromMasked map[string]bool) bool {
 	for _, col := range in.fk.RefColumns {
 		if refMasked[col] {
@@ -664,7 +624,6 @@ func usesMasked(in incomingFK, refMasked, fromMasked map[string]bool) bool {
 	return false
 }
 
-// checkKey requires key to name exactly tm's primary key columns.
 func checkKey(tm *tableMeta, key map[string]string) error {
 	if len(tm.PrimaryKey) == 0 {
 		return fmt.Errorf("%w: %s.%s has no primary key", data.ErrInvalid, tm.Schema, tm.Name)
@@ -680,7 +639,6 @@ func checkKey(tm *tableMeta, key map[string]string) error {
 	return nil
 }
 
-// keyCondition matches tm's primary key against key.
 func keyCondition(tm *tableMeta, key map[string]string) (string, error) {
 	conds := make([]string, len(tm.PrimaryKey))
 	for i, k := range tm.PrimaryKey {
@@ -693,9 +651,6 @@ func keyCondition(tm *tableMeta, key map[string]string) (string, error) {
 	return strings.Join(conds, " AND "), nil
 }
 
-// referencedValues returns the referenced row's values of every column the
-// foreign keys point at: from the key when they are key columns, else
-// read from the row (one query).
 func referencedValues(ctx context.Context, c *conn, comment string, tm *tableMeta, key map[string]string, fks []incomingFK) (map[string]*string, error) {
 	values := make(map[string]*string, len(key))
 	for k, v := range key {

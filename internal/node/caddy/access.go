@@ -12,7 +12,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/access"
 )
 
-// accessCookie holds a visitor's session on a login-protected hostname.
 const accessCookie = access.CookieName
 
 // AccessHandler is the access check for routes that need a Dock login
@@ -79,11 +78,8 @@ func AccessHandler() http.Handler {
 	})
 }
 
-// secure reports whether the visitor reached Caddy over HTTPS.
 func secure(r *http.Request) bool { return r.Header.Get("X-Forwarded-Proto") == "https" }
 
-// nonceCookie is the name of the browser's nonce cookie for this request:
-// the __Host- one over HTTPS.
 func nonceCookie(r *http.Request) string {
 	if secure(r) {
 		return access.SecureNonceCookie
@@ -91,10 +87,6 @@ func nonceCookie(r *http.Request) string {
 	return access.NonceCookie
 }
 
-// browserNonce is the nonce of the visitor's browser on this hostname,
-// for a page load on its way to Dock: the one its cookie holds, so
-// several tabs signing in at once share it, or a new one. Either way the
-// cookie is set again, for access.NonceTTL.
 func browserNonce(w http.ResponseWriter, r *http.Request) string {
 	name, nonce := nonceCookie(r), ""
 	if c, err := r.Cookie(name); err == nil && access.ValidNonce(c.Value) {
@@ -109,13 +101,8 @@ func browserNonce(w http.ResponseWriter, r *http.Request) string {
 	return nonce
 }
 
-// signIn trades a grant from Dock for a session cookie on this hostname
-// and sends the visitor on to where they were going. The grant has to be
-// a bound one, made for the nonce this browser holds, and not traded
-// before: a sign-in link works once, in the browser that asked for it.
 func signIn(w http.ResponseWriter, r *http.Request, spent *spentGrants, key []byte, host string, q url.Values, now time.Time) {
-	// A browser that is signed in already (another tab traded the same
-	// link a moment ago) just goes on.
+
 	if c, err := r.Cookie(accessCookie); err == nil {
 		if user, ok := access.Verify(key, c.Value, access.Session, host, now); ok && user != access.ProbeUser {
 			redirectTo(w, access.LocalPath(q.Get("to")))
@@ -146,41 +133,29 @@ func signIn(w http.ResponseWriter, r *http.Request, spent *spentGrants, key []by
 		Path: "/", MaxAge: int(access.SessionTTL.Seconds()), HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Secure: secure(r),
 	})
-	// The nonce has done its work; the next sign-in gets a new one.
+
 	http.SetCookie(w, &http.Cookie{Name: name, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure(r)})
-	// The grant stays out of the next page's Referer.
+
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	redirectTo(w, access.LocalPath(q.Get("to")))
 }
 
-// maxSpentGrants bounds spentGrants. A full set means that many sign-ins
-// on this server within one minute.
 const maxSpentGrants = 4096
 
-// What spentGrants.spend found.
 const (
 	grantFresh = iota
 	grantUsed
 	grantsFull
 )
 
-// spentGrants remembers the grants traded on this server until they
-// expire, so each works once. It stays small without a timer: only a
-// grant that Dock signed, that hasn't expired (one minute) and that came
-// from the browser it was made for gets in, expired ones are dropped when
-// a new one finds the set grown, and it never holds more than
-// maxSpentGrants. A restart forgets it; a grant is still bound to its
-// browser then.
 type spentGrants struct {
 	mu sync.Mutex
-	// until maps a grant's SHA-256 to its expiry (Unix seconds).
+
 	until map[[sha256.Size]byte]int64
-	// sweepAt is the size at which the next spend drops expired entries.
+
 	sweepAt int
 }
 
-// spend records a verified grant expiring at exp as traded at now, and
-// reports whether it was fresh, already traded, or the set is full.
 func (s *spentGrants) spend(token string, exp, now int64) int {
 	id := sha256.Sum256([]byte(token))
 	s.mu.Lock()
@@ -197,7 +172,7 @@ func (s *spentGrants) spend(token string, exp, now int64) int {
 				delete(s.until, k)
 			}
 		}
-		// Sweep again only once it has doubled, so sweeps stay amortized.
+
 		s.sweepAt = min(2*len(s.until), maxSpentGrants)
 		if len(s.until) >= maxSpentGrants {
 			return grantsFull
@@ -207,8 +182,6 @@ func (s *spentGrants) spend(token string, exp, now int64) int {
 	return grantFresh
 }
 
-// pageLoad reports whether the request is a browser loading a page, which
-// can be sent to sign in; a script's fetch can't follow that.
 func pageLoad(r *http.Request) bool {
 	if m := r.Header.Get(forwardedMethod); m != http.MethodGet && m != http.MethodHead {
 		return false
@@ -219,14 +192,11 @@ func pageLoad(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
-// redirectTo answers 302 to location as given (http.Redirect would clean
-// the path and could change the query).
 func redirectTo(w http.ResponseWriter, location string) {
 	w.Header().Set("Location", location)
 	w.WriteHeader(http.StatusFound)
 }
 
-// hostOnly is a Host header without its port.
 func hostOnly(h string) string {
 	if i := strings.LastIndexByte(h, ':'); i >= 0 && !strings.Contains(h[i:], "]") {
 		h = h[:i]

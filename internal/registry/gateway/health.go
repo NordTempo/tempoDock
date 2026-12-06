@@ -17,11 +17,6 @@ const (
 	Failing  = "failing"
 )
 
-// windowSize is how many recent bucket calls health looks at (within
-// Timing.Window). degradedAt of them failing or slow make a healthy store
-// degraded; the newest failingAt all bad make it failing. An unhealthy
-// store stays degraded until the newest recoverAt calls were all good,
-// and the window starts over then.
 const (
 	windowSize = 64
 	degradedAt = 4
@@ -29,29 +24,25 @@ const (
 	recoverAt  = 8
 )
 
-// outcome is one bucket call's result.
 type outcome struct {
 	at  time.Time
 	dur time.Duration
 	bad bool
 }
 
-// health is the window of recent outcomes, guarded by Gateway.mu.
 type health struct {
 	ring    [windowSize]outcome
 	n, next int
 	lastErr string
 	since   time.Time
 	state   string
-	// failed: calls made the store unhealthy, until recoverAt good ones.
+
 	failed bool
 
 	probe      *time.Timer
 	probeDelay time.Duration
 }
 
-// record adds a bucket call's outcome: an error other than a missing key
-// or range is bad, and so is a call slower than Timing.Slow.
 func (g *Gateway) record(start time.Time, err error, stalled bool) {
 	now := g.now()
 	dur := now.Sub(start)
@@ -71,7 +62,7 @@ func (g *Gateway) record(start time.Time, err error, stalled bool) {
 		h.lastErr = err.Error()
 	}
 	if !bad {
-		g.retryNowLocked() // the bucket answers again: don't wait out the backoffs
+		g.retryNowLocked()
 	}
 	g.mu.Unlock()
 	g.notify()
@@ -146,7 +137,7 @@ func (g *Gateway) statusLocked(now time.Time) Status {
 		}
 	}
 	h := &g.health
-	// The newest calls in a row that were bad, or good.
+
 	badRun, goodRun, inRun := 0, 0, true
 	for i := range h.n {
 		o := h.ring[(h.next-1-i+windowSize)%windowSize]
@@ -171,14 +162,13 @@ func (g *Gateway) statusLocked(now time.Time) Status {
 	if st.Bad > 0 {
 		st.LastError = h.lastErr
 	}
-	// Failed calls stick until recoverAt good ones; a long wait to upload
-	// counts only while it lasts.
+
 	switch {
 	case badRun >= failingAt:
 		st.State = Failing
 	case h.failed && goodRun >= recoverAt:
 		st.State = Healthy
-		h.n, h.next = 0, 0 // the failures before don't count any more
+		h.n, h.next = 0, 0
 	case h.failed, st.Bad >= degradedAt:
 		st.State = Degraded
 	default:
@@ -201,18 +191,13 @@ func (g *Gateway) statusLocked(now time.Time) Status {
 	return st
 }
 
-// stateKey is what OnChange reports changes of.
 type stateKey struct{ state, refusing string }
 
-// notify tells OnChange when the state or refusal changed, and keeps the
-// probe going while the store is unhealthy and nothing else talks to it.
 func (g *Gateway) notify() {
 	g.mu.Lock()
 	st := g.statusLocked(g.now())
 	k := stateKey{st.State, st.Refusing}
-	// Healthy is reported first only on evidence: recoverAt calls, none
-	// bad. Until then a new daemon has nothing to say (an alert the last
-	// one opened stays open until it does).
+
 	evidence := k != stateKey{state: Healthy} || st.Calls >= recoverAt && st.Bad == 0
 	changed := k != g.reported && (g.reported != stateKey{} || evidence)
 	if changed {
@@ -229,9 +214,6 @@ func (g *Gateway) notify() {
 	}
 }
 
-// scheduleProbeLocked starts the probe's timer when the store is unhealthy
-// and idle (no upload runs, queues or waits a retry; those tell anyway).
-// It backs off from ProbeMin to ProbeMax and stops once healthy.
 func (g *Gateway) scheduleProbeLocked(st Status) {
 	h := &g.health
 	idle := g.up.running == 0 && len(g.up.queue) == 0 && len(g.up.timers) == 0
@@ -257,7 +239,6 @@ func (g *Gateway) scheduleProbeLocked(st Status) {
 	})
 }
 
-// stopProbeLocked stops the probe (Close).
 func (h *health) stopProbeLocked() {
 	if h.probe != nil {
 		h.probe.Stop()

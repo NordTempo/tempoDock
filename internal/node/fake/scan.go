@@ -14,8 +14,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// fakeScans is the scripted side of node.Scanner: findings per image, the
-// database's build time, a gate that holds scans, and the scans seen.
 type fakeScans struct {
 	mu       sync.Mutex
 	findings map[string][]node.Finding
@@ -23,7 +21,7 @@ type fakeScans struct {
 	gate     chan struct{}
 	err      error
 	started  chan string
-	// remote are the digests registries serve for tags (RemoteDigest).
+
 	remote map[string]string
 }
 
@@ -51,7 +49,6 @@ func (r *Runtime) SetScanFindings(repo string, findings []node.Finding) {
 	s.findings[repo] = findings
 }
 
-// repoOf is ref without its tag or digest.
 func repoOf(ref string) string {
 	if i := strings.IndexByte(ref, '@'); i >= 0 {
 		return ref[:i]
@@ -82,8 +79,6 @@ func (r *Runtime) FailScans(err error) {
 	r.scans.mu.Unlock()
 }
 
-// fakeSBOM is the SBOM the fake writes: the image it was made of, so Match
-// finds that image's findings, in syft-json's shape.
 type fakeSBOM struct {
 	Image     string            `json:"dock_fake_image"`
 	Artifacts []json.RawMessage `json:"artifacts"`
@@ -255,9 +250,6 @@ func (r *Runtime) ImportScanDatabase(ctx context.Context, req node.ScanDatabaseR
 	return node.ScanDatabase{Built: next, Schema: "v6"}, ctx.Err()
 }
 
-// demoFindings are the findings in the file DOCK_FAKE_FINDINGS names
-// (`make dev` demos, like DOCK_FAKE_LOGS): one JSON node.Finding per line,
-// found in every image no test scripted. None without the variable.
 func demoFindings() []node.Finding {
 	path := os.Getenv("DOCK_FAKE_FINDINGS")
 	if path == "" {

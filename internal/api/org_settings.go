@@ -214,8 +214,6 @@ func registerOrgSettings(s *Server, a huma.API) {
 	})
 }
 
-// inviteInput is an invite link's code, and how the request arrived (for
-// rate limits).
 type inviteInput struct {
 	Code   string `path:"code"`
 	client client
@@ -227,7 +225,6 @@ func (in *inviteInput) Resolve(ctx huma.Context) []error {
 	return nil
 }
 
-// inviteSignUpInput creates an account from an invite link.
 type inviteSignUpInput struct {
 	Code   string `path:"code"`
 	Body   apitypes.InviteSignUpRequest

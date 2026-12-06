@@ -23,7 +23,6 @@ import (
 // run is a `dock run` started by the clock, so its output is
 // `dock runs show <id>`.
 
-// newJobCmd is the `dock job` group.
 func newJobCmd(g *globals) *cobra.Command {
 	cmd := group(&cobra.Command{
 		Use:     "job",
@@ -42,12 +41,10 @@ still be turned off and run now here.`,
 	return cmd
 }
 
-// jobPath is the API path of job name on t's service.
 func jobPath(t target, name string) string {
 	return t.servicePath() + "/jobs/" + url.PathEscape(name)
 }
 
-// newJobListCmd is `dock job list [service]`.
 func newJobListCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	cmd := &cobra.Command{
@@ -82,7 +79,6 @@ func newJobListCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// jobSetOptions are `dock job set`'s flags besides the target.
 type jobSetOptions struct {
 	schedule, timezone, overlap string
 	timeout                     time.Duration
@@ -90,7 +86,6 @@ type jobSetOptions struct {
 	disabled                    bool
 }
 
-// newJobSetCmd is `dock job set <name> --schedule ... -- <command...>`.
 func newJobSetCmd(g *globals) *cobra.Command {
 	var (
 		f targetFlags
@@ -166,7 +161,6 @@ job.set.`,
 	return cmd
 }
 
-// printJob is a job's human output after set, enable and disable.
 func printJob(g *globals, j apitypes.Job) error {
 	return g.io.Fields(
 		"schedule", j.Schedule+" ("+j.Timezone+")",
@@ -181,7 +175,6 @@ func printJob(g *globals, j apitypes.Job) error {
 	)
 }
 
-// newJobRemoveCmd is `dock job remove <name>`.
 func newJobRemoveCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var yes bool
@@ -215,8 +208,6 @@ func newJobRemoveCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// newJobEnabledCmd is `dock job enable <name>` (on) or `dock job disable
-// <name>`.
 func newJobEnabledCmd(g *globals, on bool) *cobra.Command {
 	var f targetFlags
 	use, short := "enable", "Turn a job on: it runs on its schedule again"
@@ -250,7 +241,6 @@ func newJobEnabledCmd(g *globals, on bool) *cobra.Command {
 	return cmd
 }
 
-// newJobRunCmd is `dock job run <name> [--detach]`.
 func newJobRunCmd(g *globals) *cobra.Command {
 	var (
 		f      targetFlags
@@ -278,7 +268,7 @@ scope; audited as job.run.`,
 			ctx := cmd.Context()
 			var w *watcher
 			if !detach {
-				// Before the run starts, so its end can't be missed.
+
 				if w, err = g.watch(ctx, s, t); err != nil {
 					return err
 				}
@@ -309,10 +299,6 @@ scope; audited as job.run.`,
 	return cmd
 }
 
-// waitCommandRun waits on w (opened before r started) until run r of t's
-// service ended, and returns it read once more, with its output. Its end
-// comes as a run event; after a lagged stream the run is read again, and
-// a lost stream or Ctrl-C is an error pointing at `dock runs show`.
 func (w *watcher) waitCommandRun(ctx context.Context, t target, r apitypes.CommandRun) (apitypes.CommandRun, error) {
 	path := t.servicePath() + "/runs/" + itoa(r.ID)
 	lost := func(msg string) error {
@@ -346,9 +332,6 @@ func (w *watcher) waitCommandRun(ctx context.Context, t target, r apitypes.Comma
 	return get[apitypes.CommandRun](ctx, w.s, path)
 }
 
-// printJobRun is `dock job run`'s human output: the run's output tail on
-// stdout, then how it ended on stderr. A run without an exit code says so
-// through jobRunExit's error instead.
 func printJobRun(g *globals, name string, r apitypes.CommandRun) error {
 	if r.Output != "" {
 		if _, err := io.WriteString(g.io.Out, strings.TrimSuffix(r.Output, "\n")+"\n"); err != nil {
@@ -368,7 +351,6 @@ func printJobRun(g *globals, name string, r apitypes.CommandRun) error {
 	return nil
 }
 
-// jobRunExit is runExit with hints for a job: its timeout is the job's.
 func jobRunExit(name string, r apitypes.CommandRun) error {
 	err := runExit(r)
 	if e, ok := errors.AsType[*output.Error](err); ok {
@@ -382,7 +364,6 @@ func jobRunExit(name string, r apitypes.CommandRun) error {
 	return err
 }
 
-// newJobHistoryCmd is `dock job history <name>`.
 func newJobHistoryCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	cmd := &cobra.Command{
@@ -421,8 +402,6 @@ and skipped ones. ` + "`dock runs show <id>`" + ` shows one with its output.`,
 	return cmd
 }
 
-// jobNext is a job's next time for humans, relative and in local time:
-// "in 5h (Thu Nov 5 03:00)", "-" while it is off.
 func jobNext(t *time.Time) string {
 	if t == nil {
 		return "-"
@@ -442,8 +421,6 @@ func jobNext(t *time.Time) string {
 	return in + " (" + t.Local().Format("Mon Jan 2 15:04") + ")"
 }
 
-// jobLast is a job's latest run for tables: "succeeded 2h ago", "failed
-// exit 3 2h ago", "-" before its first.
 func jobLast(r *apitypes.CommandRun) string {
 	if r == nil {
 		return "-"
@@ -455,7 +432,6 @@ func jobLast(r *apitypes.CommandRun) string {
 	return s + " " + ago(r.StartedAt)
 }
 
-// jobSource names where a job is defined: "api" or "dock.toml".
 func jobSource(s apitypes.JobSource) string {
 	if s == apitypes.JobFromRepo {
 		return "dock.toml"
@@ -463,7 +439,6 @@ func jobSource(s apitypes.JobSource) string {
 	return string(s)
 }
 
-// yesNo is a boolean for tables.
 func yesNo(b bool) string {
 	if b {
 		return "yes"

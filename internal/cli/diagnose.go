@@ -58,7 +58,6 @@ with -r. With --json, the whole bundle.`,
 	return cmd
 }
 
-// releaseQuery is the list's release filter.
 func releaseQuery(n int64) string {
 	if n <= 0 {
 		return ""
@@ -66,7 +65,6 @@ func releaseQuery(n int64) string {
 	return "&release=" + strconv.FormatInt(n, 10)
 }
 
-// printDiagnosis prints a diagnosis the way the release page shows it.
 func printDiagnosis(g *globals, d apitypes.Diagnosis, flags string) error {
 	out := g.io.Out
 	after := "after " + humanDuration(d.Failure.DurationMS)
@@ -123,7 +121,6 @@ func printDiagnosis(g *globals, d apitypes.Diagnosis, flags string) error {
 	return nil
 }
 
-// traceText names the release's failed trace and how to read it.
 func traceText(t *apitypes.DiagnosisTrace, flags string) string {
 	if t == nil {
 		return ""
@@ -135,7 +132,6 @@ func traceText(t *apitypes.DiagnosisTrace, flags string) string {
 	return fmt.Sprintf("%s%s, %s: `dock traces show %s --at %s %s`", t.Name, status, msString(t.DurationMS), t.ID, t.At.Format(time.RFC3339Nano), flags)
 }
 
-// humanDuration says milliseconds as people read them.
 func humanDuration(ms int64) string {
 	switch {
 	case ms < 60_000:

@@ -22,10 +22,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/s3"
 )
 
-// storageMount is where the registry container mounts StorageDir.
 const storageMount = "/var/lib/registry"
 
-// uploads is how many objects Migrate writes to a bucket at once.
 const uploads = 8
 
 // Migrate implements core.Registry: it moves the registry's images from
@@ -64,7 +62,7 @@ func (p *Platform) Migrate(ctx context.Context, to *s3.Bucket, owner string, com
 		if committed {
 			return
 		}
-		// Back to where the images still are, taking pushes again.
+
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 		defer cancel()
 		if copying && to != nil {
@@ -78,8 +76,7 @@ func (p *Platform) Migrate(ctx context.Context, to *s3.Bucket, owner string, com
 	}()
 
 	if from != nil && p.Gateway != nil {
-		// What waits on this server's disk must be in the bucket before
-		// it is copied (the registry is read-only now: nothing new comes).
+
 		dctx, cancel := context.WithTimeout(ctx, DrainTimeout)
 		err := p.Gateway.Drain(dctx)
 		cancel()
@@ -127,9 +124,6 @@ const DrainTimeout = 10 * time.Minute
 // BucketRoot/docker/).
 const OwnerKey = BucketRoot + "/dock-install"
 
-// prepareBucket makes c's bucket ready for a migration's copy: empty
-// under BucketRoot, or holding only what an earlier migration of owner
-// left there, which is deleted. It then writes OwnerKey.
 func prepareBucket(ctx context.Context, c *s3.Client, owner string) error {
 	used, err := c.HasPrefix(ctx, BucketRoot+"/")
 	if err != nil {
@@ -147,7 +141,7 @@ func prepareBucket(ctx context.Context, c *s3.Client, owner string) error {
 		if !mine {
 			return fmt.Errorf("bucket %s already holds registry data under %s/, maybe another Dock's; empty that folder or use another bucket", c.Bucket.Name, BucketRoot)
 		}
-		// A copy an interrupted migration of this install left.
+
 		if err := dropBucket(ctx, c); err != nil {
 			return fmt.Errorf("remove an earlier partial copy: %w", err)
 		}
@@ -160,14 +154,12 @@ func prepareBucket(ctx context.Context, c *s3.Client, owner string) error {
 // uses. Migrate's caller drops the source once the move is recorded.
 func (p *Platform) Drop(ctx context.Context, storage *s3.Bucket) error {
 	if storage == nil {
-		// The storage dir belongs to the registry's user: delete as it.
+
 		return p.exec(ctx, "rm", "-rf", storageMount+"/docker")
 	}
 	return dropBucket(ctx, &s3.Client{Bucket: *storage})
 }
 
-// dropBucket deletes everything under BucketRoot in c's bucket, a page
-// of up to 1000 objects at a time.
 func dropBucket(ctx context.Context, c *s3.Client) error {
 	return c.List(ctx, BucketRoot+"/", func(page []s3.Object) error {
 		keys := make([]string, len(page))
@@ -178,7 +170,6 @@ func dropBucket(ctx context.Context, c *s3.Client) error {
 	})
 }
 
-// sameStorage reports whether a and b are the same storage.
 func sameStorage(a, b *s3.Bucket) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -186,16 +177,12 @@ func sameStorage(a, b *s3.Bucket) bool {
 	return strings.TrimRight(a.Endpoint, "/") == strings.TrimRight(b.Endpoint, "/") && a.Name == b.Name
 }
 
-// object is one file of the registry's storage, relative to its root
-// (docker/registry/v2/...).
 type object struct {
 	rel  string
 	size int64
 	open func(context.Context) (io.ReadCloser, error)
 }
 
-// walk calls fn with every object in storage (nil: StorageDir) under
-// docker/, in path order, leaving out unfinished uploads.
 func (p *Platform) walk(ctx context.Context, storage *s3.Bucket, fn func(object) error) error {
 	if storage != nil {
 		c := &s3.Client{Bucket: *storage}
@@ -239,13 +226,11 @@ func (p *Platform) walk(ctx context.Context, storage *s3.Bucket, fn func(object)
 		}})
 	})
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil // nothing pushed yet
+		return nil
 	}
 	return err
 }
 
-// measure counts the objects and bytes in storage (nil: StorageDir), as
-// walk sees them.
 func (p *Platform) measure(ctx context.Context, storage *s3.Bucket) (n int, size int64, err error) {
 	err = p.walk(ctx, storage, func(o object) error {
 		n++
@@ -255,8 +240,6 @@ func (p *Platform) measure(ctx context.Context, storage *s3.Bucket) (n int, size
 	return n, size, err
 }
 
-// copyTo copies every object from from to to and returns how many it
-// copied and their size.
 func (p *Platform) copyTo(ctx context.Context, from, to *s3.Bucket) (n int, size int64, err error) {
 	if to == nil {
 		return p.download(ctx, from)
@@ -276,8 +259,6 @@ func (p *Platform) copyTo(ctx context.Context, from, to *s3.Bucket) (n int, size
 	return n, size, err
 }
 
-// upload copies one object into dst under BucketRoot, trying three times:
-// one failed request out of thousands shouldn't fail a migration.
 func upload(ctx context.Context, dst *s3.Client, o object) error {
 	if o.size > s3.MaxPut {
 		return fmt.Errorf("%s is %d bytes; a migration copies objects up to 5 GB", o.rel, o.size)
@@ -304,10 +285,6 @@ func upload(ctx context.Context, dst *s3.Client, o object) error {
 	return fmt.Errorf("copy %s: %w", o.rel, err)
 }
 
-// download copies the registry's objects from a bucket into the storage
-// dir: one tar stream into the container, so the files and directories
-// belong to the registry's user (CopyUIDGID). Directories are written
-// before their first file; Docker would create missing ones as root.
 func (p *Platform) download(ctx context.Context, from *s3.Bucket) (n int, size int64, err error) {
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)
@@ -350,8 +327,6 @@ func (p *Platform) download(ctx context.Context, from *s3.Bucket) (n int, size i
 	return n, size, err
 }
 
-// mkdirs writes a directory entry for dir and each of its parents not in
-// seen yet.
 func mkdirs(tw *tar.Writer, seen map[string]bool, dir string, mtime time.Time) error {
 	if dir == "." || dir == "/" || seen[dir] {
 		return nil
@@ -363,8 +338,6 @@ func mkdirs(tw *tar.Writer, seen map[string]bool, dir string, mtime time.Time) e
 	return tw.WriteHeader(&tar.Header{Name: dir + "/", Mode: 0o755, ModTime: mtime, Typeflag: tar.TypeDir})
 }
 
-// exec runs cmd in the registry container, as its user, and fails with
-// its output if it exits non-zero.
 func (p *Platform) exec(ctx context.Context, cmd ...string) error {
 	created, err := p.Docker.ExecCreate(ctx, p.container(), client.ExecCreateOptions{Cmd: cmd, AttachStdout: true, AttachStderr: true})
 	if err != nil {

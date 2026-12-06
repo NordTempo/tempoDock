@@ -41,8 +41,7 @@ A service named with --service that doesn't exist yet is created first.`,
   dock deploy --image ghcr.io/acme/web:1.4 --detach`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// An empty value is usually a variable that was never set: it
-			// would deploy the current directory instead.
+
 			if err := blankFlag(cmd, "image", "Pass the image to deploy, e.g. --image ghcr.io/acme/web:1.4, or leave out --image to deploy this directory."); err != nil {
 				return err
 			}
@@ -218,7 +217,7 @@ func (g *globals) upload(ctx context.Context, s *session, t target, src *source,
 	req.Header.Set("Content-Type", "application/gzip")
 	req.Header.Set("Expect", "100-continue")
 	resp, err := s.api.Do(req)
-	body.once.Do(func() {}) // waits for the progress line; none from here on
+	body.once.Do(func() {})
 	_ = pr.CloseWithError(errUploadEnded)
 	p := <-done
 	if p.err != nil && !errors.Is(p.err, errUploadEnded) {

@@ -15,9 +15,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/cli/output"
 )
 
-// backupPoll is how often `dock backup run`, `restore` and the volume
-// snapshot commands check on a run they wait for. A variable so tests can
-// wait less.
 var backupPoll = 2 * time.Second
 
 func newBackupCmd(g *globals) *cobra.Command {
@@ -64,7 +61,6 @@ func newBackupListCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// newBackupLogCmd prints what a backup or restore run's job printed.
 func newBackupLogCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	cmd := &cobra.Command{
@@ -102,7 +98,6 @@ the service's newest 20 runs keep their log. Needs deploy access.`,
 	return cmd
 }
 
-// backupMethod names how a kind is backed up.
 var backupMethod = map[apitypes.BackupKind]string{
 	apitypes.BackupPostgres: "pg_dump",
 	apitypes.BackupRedis:    "Redis snapshot",
@@ -118,7 +113,7 @@ func printBackups(g *globals, b apitypes.ServiceBackups) error {
 	}
 	drillNext := b.NextCheckAt
 	if !b.Restorable {
-		drillNext = nil // volume backups have no drill
+		drillNext = nil
 	}
 	if err := g.io.Fields("service", b.Service, "method", backupMethod[b.Kind], "to", where, "schedule", scheduleText(b.Schedule),
 		"repository check", checkText(b.Check, b.NextCheckAt, "check"), "restore drill", checkText(b.Drill, drillNext, "drill")); err != nil {
@@ -152,7 +147,7 @@ func checkText(c *apitypes.BackupCheck, next *time.Time, what string) string {
 		if next == nil {
 			return ""
 		}
-		return "first " + what + " " + next.Format("Mon 15:04 MST") // the control plane's zone, as its hour
+		return "first " + what + " " + next.Format("Mon 15:04 MST")
 	}
 	when, note := c.StartedAt, c.Detail
 	if c.FinishedAt != nil {
@@ -175,8 +170,6 @@ func checkText(c *apitypes.BackupCheck, next *time.Time, what string) string {
 	return out
 }
 
-// checkTarget names what a repository check read: the repository, and
-// the server holding a local one.
 func checkTarget(c apitypes.BackupCheck) string {
 	if c.Server == "" {
 		return c.Repository
@@ -188,8 +181,7 @@ func scheduleText(s apitypes.BackupSchedule) string {
 	if !s.Enabled {
 		return "off"
 	}
-	// The hour is the control plane's, and NextAt comes in its zone too:
-	// both print in it, never one converted to this machine's.
+
 	zone := ""
 	if s.NextAt != nil {
 		zone = " " + s.NextAt.Format("MST")
@@ -227,8 +219,6 @@ func runNote(r apitypes.BackupRun) string {
 	return ""
 }
 
-// printPITR prints a database's point-in-time restore: its window and
-// how archiving does, or how to turn it on.
 func printPITR(g *globals, p *apitypes.PITR) {
 	if p == nil {
 		return
@@ -250,9 +240,6 @@ func printPITR(g *globals, p *apitypes.PITR) {
 	}
 }
 
-// restorableText is a database's restorable window: each range that
-// restores, oldest first (more than one after archiving stopped and
-// started again). A server from before ranges gives one window.
 func restorableText(p *apitypes.PITR) string {
 	at := func(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 	switch {
@@ -265,7 +252,7 @@ func restorableText(p *apitypes.PITR) string {
 	case p.From == nil:
 		return "nothing yet: the first base backup is on its way"
 	case p.Through == nil || p.Ranges != nil:
-		// A base backup, and no word on how far its archive reaches.
+
 		return "from " + at(*p.From)
 	}
 	return "from " + at(*p.From) + " to " + at(*p.Through)
@@ -278,7 +265,6 @@ func sizeText(r apitypes.BackupRun) string {
 	return bytesize(r.SizeBytes)
 }
 
-// snapshotID is a snapshot's short form, as restic prints it.
 func snapshotID(id string) string { return id[:min(8, len(id))] }
 
 func newBackupRunCmd(g *globals) *cobra.Command {
@@ -333,9 +319,6 @@ to move the control plane with, run ` + "`dock admin backup`" + ` on its server.
 	return cmd
 }
 
-// runControlPlaneBackup is `dock backup run --control-plane`: start the
-// control plane's backup and, unless detach, poll the backup settings
-// until it finished. A failed run is an error.
 func runControlPlaneBackup(ctx context.Context, g *globals, detach bool) error {
 	s, err := g.connect()
 	if err != nil {
@@ -377,8 +360,6 @@ func runControlPlaneBackup(ctx context.Context, g *globals, detach bool) error {
 	})
 }
 
-// waitRun polls a service's backups until run id finished. A failed run
-// is an error.
 func waitRun(ctx context.Context, s *session, t target, id int64) (apitypes.BackupRun, error) {
 	tick := time.NewTicker(backupPoll)
 	defer tick.Stop()
@@ -482,7 +463,7 @@ the first runs. Nothing stops; it is the way to look at old data.`,
 				return deployInProgress(err, t)
 			}
 			what := "snapshot " + snapshotID(res.Restore.Snapshot)
-			// The server's word on the time: latest is resolved there.
+
 			if at := res.Restore.ToTime; at != nil {
 				what = t.Service + " as of " + at.UTC().Format(time.RFC3339)
 			}
@@ -520,7 +501,6 @@ the first runs. Nothing stops; it is the way to look at old data.`,
 	return cmd
 }
 
-// newBackupPITRCmd turns a database's point-in-time restore on or off.
 func newBackupPITRCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var days int
@@ -557,9 +537,7 @@ checkpoint. Operators only.`,
 			if err != nil {
 				return err
 			}
-			// Off when it is off already changes nothing and restarts
-			// nothing, so it is read first and said so. A platform token
-			// can't read an org's backups: then what it was isn't known.
+
 			wasOff, known := false, false
 			if !*req.Enabled {
 				if cur, err := get[apitypes.ServiceBackups](cmd.Context(), s, t.servicePath()+"/backups"); err == nil {
@@ -731,20 +709,16 @@ func printBackupSettings(g *globals, set apitypes.BackupSettings) error {
 	return nil
 }
 
-// weeklyChecksText is the weekly checks' line in `dock backup status`:
-// on with the next one, or off.
 func weeklyChecksText(set apitypes.BackupSettings) string {
 	switch {
 	case !set.Verify:
 		return "off (turn them on with `dock backup check --on`)"
 	case set.NextCheckAt != nil:
-		return "on, next " + set.NextCheckAt.Format("Mon 15:04 MST") // the control plane's zone, as its hour
+		return "on, next " + set.NextCheckAt.Format("Mon 15:04 MST")
 	}
 	return "on"
 }
 
-// newBackupCheckCmd is `dock backup check`: check every repository now,
-// or turn the weekly checks and drills on or off.
 func newBackupCheckCmd(g *globals) *cobra.Command {
 	var on, off, detach bool
 	cmd := &cobra.Command{
@@ -824,8 +798,6 @@ the weekly checks and drills off, --on back on. Operators only.`,
 	return cmd
 }
 
-// waitChecks polls the backup settings until no repository check is
-// running, and answers with them.
 func waitChecks(ctx context.Context, s *session, set apitypes.BackupSettings) (apitypes.BackupSettings, error) {
 	running := func() bool {
 		for _, c := range set.Checks {
@@ -851,8 +823,6 @@ func waitChecks(ctx context.Context, s *session, set apitypes.BackupSettings) (a
 	return set, nil
 }
 
-// newBackupDrillCmd is `dock backup drill`: start one database's restore
-// drill now.
 func newBackupDrillCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	cmd := &cobra.Command{
@@ -893,7 +863,6 @@ It runs in the background; ` + "`dock backup list`" + ` shows the result. Operat
 	return cmd
 }
 
-// newBackupMoveCmd is `dock backup move`.
 func newBackupMoveCmd(g *globals) *cobra.Command {
 	var req apitypes.MoveBackupsRequest
 	var yes bool
@@ -945,8 +914,6 @@ keys: restic copies with one set.`,
 	return cmd
 }
 
-// controlPlaneText is the control plane backup's line in `dock backup
-// status`: its latest run and the next.
 func controlPlaneText(cp apitypes.ControlPlaneBackup) string {
 	out := "no backup yet"
 	if l := cp.Latest; l != nil {
@@ -956,7 +923,7 @@ func controlPlaneText(cp apitypes.ControlPlaneBackup) string {
 		}
 	}
 	if cp.NextAt != nil {
-		out += ", next " + cp.NextAt.Format("Mon 15:04 MST") // the control plane's zone, as its hour
+		out += ", next " + cp.NextAt.Format("Mon 15:04 MST")
 	}
 	return out
 }

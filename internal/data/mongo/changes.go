@@ -13,27 +13,16 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data/mongo/wire"
 )
 
-// A changeset changes one document: a single server has no
-// transactions, and one updateOne, insert or deleteOne is atomic on its
-// own. An update and a delete match _id and every old value the editor
-// saw, whole (a field it saw missing must still be missing), so a
-// document whose seen fields changed since makes the changeset a
-// conflict. Fields the editor didn't see aren't guarded: an update
-// doesn't write them, and a delete removes them with the document.
-// Values are Extended JSON text; nil in New removes the field ($unset).
-
-// op is one change as the command that runs it.
 type op struct {
 	db, coll string
 	kind     apitypes.DataChangeOp
 	filter   wire.D
 	update   wire.D
 	doc      wire.D
-	// compared are the fields the filter compares, for the conflict.
+
 	compared []string
 }
 
-// plan checks the changes and builds their command.
 func plan(changes []apitypes.DataChange, masked func(db, coll string) []string) (op, error) {
 	if len(changes) != 1 {
 		return op{}, fmt.Errorf("%w: a MongoDB changeset changes one document (a single server has no transactions); send each document's change on its own", data.ErrInvalid)
@@ -48,13 +37,7 @@ func plan(changes []apitypes.DataChange, masked func(db, coll string) []string) 
 		if k == "" || strings.HasPrefix(k, "$") {
 			return o, fmt.Errorf("%w: %q isn't a field", data.ErrInvalid, k)
 		}
-		// A position (tags.0) or a placeholder (tags.$[]) reaches into an
-		// array, which the old-value guard can't compare: change the
-		// whole field instead.
-		// A change names a top-level field, as the grid's columns are.
-		// A dot would be read as a path: the field "a.b" and a.b inside
-		// a are not the same, and positions (tags.0) or placeholders
-		// (tags.$[]) reach into arrays the guard can't compare.
+
 		if strings.Contains(k, ".") {
 			return o, fmt.Errorf("%w: %q names a path; change the whole top-level field (%s)", data.ErrInvalid, k, strings.SplitN(k, ".", 2)[0])
 		}
@@ -78,8 +61,7 @@ func plan(changes []apitypes.DataChange, masked func(db, coll string) []string) 
 		if err != nil {
 			return o, err
 		}
-		// $eq, so an _id that looks like an operator ({$ne: null}) is
-		// still the one document's literal key.
+
 		o.filter = wire.D{{Key: "_id", Value: wire.D{{Key: "$eq", Value: id}}}}
 		var same wire.A
 		for _, k := range slices.Sorted(maps.Keys(ch.Old)) {
@@ -95,13 +77,9 @@ func plan(changes []apitypes.DataChange, masked func(db, coll string) []string) 
 			if err != nil {
 				return o, err
 			}
-			// The whole value, as $expr compares it: a query's {$eq: "B"}
-			// would also match an array holding "B", and null a missing
-			// field. $literal keeps a "$..." string from naming a field.
+
 			same = append(same, wire.D{{Key: "$eq", Value: wire.A{"$" + k, wire.D{{Key: "$literal", Value: v}}}}})
-			// $eq takes int32 7 for int64 7: the type must be the one seen
-			// too (of the field itself; inside a document or an array,
-			// values compare as $eq does).
+
 			if t := typeName(v); t != "other" {
 				same = append(same, wire.D{{Key: "$eq", Value: wire.A{wire.D{{Key: "$type", Value: "$" + k}}, t}}})
 			}
@@ -162,12 +140,8 @@ func plan(changes []apitypes.DataChange, masked func(db, coll string) []string) 
 	return o, nil
 }
 
-// binary compares strings byte for byte, whatever collation the
-// collection has: under a case-insensitive one, "A" would pass a guard
-// on "a".
 var binary = wire.E{Key: "collation", Value: wire.D{{Key: "locale", Value: "simple"}}}
 
-// text is the command as the shell would read it, values inlined.
 func (o op) text() string {
 	target := "db.getSiblingDB(" + wire.Compact(o.db) + ").getCollection(" + wire.Compact(o.coll) + ")"
 	switch o.kind {
@@ -218,8 +192,7 @@ func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes
 		return res, queryError(err)
 	}
 	if werr, _ := reply.Get("writeErrors"); len(asArray(werr)) > 0 {
-		// The server's message can quote values (a duplicate key's,
-		// sensitive ones too): only its code goes to the caller.
+
 		code := asInt(asDoc(asArray(werr)[0]).Get("code"))
 		msg := fmt.Sprintf("MongoDB refused the write (error %d)", code)
 		if code == 11000 {
@@ -233,7 +206,7 @@ func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes
 	if n == 1 || o.kind == apitypes.DataChangeInsert {
 		return res, nil
 	}
-	// Nothing matched: gone, or changed since it was read.
+
 	res.RowsAffected = nil
 	current, err := run(ctx, cn, o.db, wire.D{{Key: "find", Value: o.coll}, {Key: "filter", Value: o.filter[:1]}, {Key: "limit", Value: int64(1)}, {Key: "singleBatch", Value: true}, binary})
 	if err != nil {
@@ -257,7 +230,6 @@ func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes
 	return res, nil
 }
 
-// lookup reads a dotted path through documents.
 func lookup(d wire.D, path string) (any, bool) {
 	var v any = d
 	for part := range strings.SplitSeq(path, ".") {

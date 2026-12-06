@@ -162,7 +162,6 @@ func printRegistryBucket(g *globals, b apitypes.RegistryBucket) error {
 	return nil
 }
 
-// fmtMillis is a duration in milliseconds as people read it.
 func fmtMillis(ms int64) string {
 	if ms < 1000 {
 		return strconv.FormatInt(ms, 10) + " ms"
@@ -198,7 +197,6 @@ Refused while builds or pulls use the registry.`,
 	}
 }
 
-// newRegistryMigrateCmd is `dock registry migrate`.
 func newRegistryMigrateCmd(g *globals) *cobra.Command {
 	var req apitypes.MigrateRegistryRequest
 	var yes bool
@@ -256,10 +254,8 @@ background; ` + "`dock registry`" + ` shows how it went.`,
 	return cmd
 }
 
-// registryCredentialsPath is where the org's registry credentials are.
 const registryCredentialsPath = apiPrefix + "/org/registry-credentials"
 
-// newRegistryLoginCmd is `dock registry login`.
 func newRegistryLoginCmd(g *globals) *cobra.Command {
 	var req apitypes.SetRegistryCredentialRequest
 	var passwordStdin bool
@@ -312,12 +308,8 @@ shown again. Builds don't use it: a Dockerfile's FROM image must be public.`,
 	return cmd
 }
 
-// maxRegistryPassword bounds what --password-stdin reads: a token, or a
-// JSON key some registries take as the password (as core allows).
 const maxRegistryPassword = 16 << 10
 
-// readRegistryPassword reads --password-stdin's password: all of stdin
-// but a final line break, as `docker login --password-stdin` does.
 func readRegistryPassword(g *globals) (string, error) {
 	b, err := io.ReadAll(io.LimitReader(g.io.In, maxRegistryPassword+1))
 	if err != nil {
@@ -333,7 +325,6 @@ func readRegistryPassword(g *globals) (string, error) {
 	return pw, nil
 }
 
-// newRegistryLogoutCmd is `dock registry logout`.
 func newRegistryLogoutCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout <host>",
@@ -356,7 +347,6 @@ func newRegistryLogoutCmd(g *globals) *cobra.Command {
 	}
 }
 
-// newRegistryCredentialsCmd is `dock registry credentials`.
 func newRegistryCredentialsCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "credentials",

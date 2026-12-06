@@ -28,7 +28,6 @@ drain can't keep up, new lines are dropped and counted.`,
 	return cmd
 }
 
-// drainsPath is an environment's log drains in the API.
 func drainsPath(t target) string { return t.envPath() + "/log-drains" }
 
 func newLogDrainListCmd(g *globals) *cobra.Command {
@@ -144,7 +143,6 @@ from stdin. URLs, headers and tokens are stored encrypted and never shown.`,
 	return cmd
 }
 
-// findDrain resolves a drain's ID or name in an environment.
 func (g *globals) findDrain(ctx context.Context, s *session, t target, idOrName string) (apitypes.LogDrain, error) {
 	drains, err := get[[]apitypes.LogDrain](ctx, s, drainsPath(t))
 	if err != nil {

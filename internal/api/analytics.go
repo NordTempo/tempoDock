@@ -15,8 +15,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core"
 )
 
-// registerAnalytics registers Dock Analytics' platform settings (ADR
-// 0037): which server runs the store, and whether it answers.
 func registerAnalytics(s *Server, a huma.API) {
 	tags := []string{"analytics"}
 	authed(s, a, huma.Operation{
@@ -47,8 +45,6 @@ func registerAnalytics(s *Server, a huma.API) {
 	})
 }
 
-// registerTracing registers tracing's platform switch: the trace store
-// beside the analytics store, and whether it answers.
 func registerTracing(s *Server, a huma.API) {
 	tags := []string{"tracing"}
 	authed(s, a, huma.Operation{
@@ -95,7 +91,6 @@ type StatsParams struct {
 	Filter []string `query:"filter,explode" doc:"dimension:op:value, op is, is_not or contains; repeat for more"`
 }
 
-// query parses the parameters for core.
 func (p StatsParams) query() (core.StatsQuery, error) {
 	q := core.StatsQuery{Range: p.Range, From: p.From, To: p.To}
 	fs, err := core.ParseFilters(p.Filter)
@@ -108,8 +103,6 @@ func (p StatsParams) query() (core.StatsQuery, error) {
 
 const sitesPath = projectPathT + "/sites"
 
-// assetWriteTimeout bounds sending one replay image or font (up to 8 MB):
-// a client that stops reading gives its fetch slot back by then.
 const assetWriteTimeout = 30 * time.Second
 
 // registerSites registers Dock Analytics' sites (ADR 0037).
@@ -454,15 +447,12 @@ func registerSites(s *Server, a huma.API) {
 		}
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {
 			defer func() { _ = body.Close() }()
-			// A client that stops reading gives up the fetch's slot
-			// (core's siteAssetsAtOnce) after assetWriteTimeout.
+
 			_, w := humago.Unwrap(hctx)
 			rc := http.NewResponseController(w)
 			_ = rc.SetWriteDeadline(time.Now().Add(assetWriteTimeout))
 			defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
-			// The guard's no-store stays: the address names no account,
-			// so a cached copy could reach another account in the same
-			// browser.
+
 			hctx.SetHeader("Content-Type", typ)
 			hctx.SetStatus(http.StatusOK)
 			_, _ = io.Copy(hctx.BodyWriter(), body)

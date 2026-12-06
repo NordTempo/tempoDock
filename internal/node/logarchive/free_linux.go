@@ -2,8 +2,6 @@ package logarchive
 
 import "syscall"
 
-// diskFree reads the free (for unprivileged writers) and total bytes of
-// the filesystem holding path.
 func diskFree(path string) (free, total uint64, ok bool) {
 	var st syscall.Statfs_t
 	if syscall.Statfs(path, &st) != nil {

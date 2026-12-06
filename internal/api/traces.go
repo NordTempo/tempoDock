@@ -24,7 +24,6 @@ type TracesQuery struct {
 	Limit        int                 `query:"limit" minimum:"0" maximum:"200" doc:"At most this many (0: 50)"`
 }
 
-// registerTraces registers reading traces through a service.
 func registerTraces(s *Server, a huma.API) {
 	tags := []string{"traces"}
 	authed(s, a, huma.Operation{

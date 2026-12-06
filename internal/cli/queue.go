@@ -43,7 +43,7 @@ line. Cancel one with ` + "`dock release cancel`" + `. Needs read scope.`,
 				for _, b := range q.Builders {
 					running := b.Running
 					if len(running) == 0 && b.Building != nil {
-						running = []apitypes.QueueItem{*b.Building} // a daemon from before parallel builds
+						running = []apitypes.QueueItem{*b.Building}
 					}
 					for _, it := range running {
 						tb.Row(queueRow(b.Label, "building", it, it.Since)...)
@@ -61,8 +61,6 @@ line. Cancel one with ` + "`dock release cancel`" + `. Needs read scope.`,
 	}
 }
 
-// queueRow is one release of the queue as a table row: where it is, its
-// place, the release, its step, since when (from), who started it.
 func queueRow(where, place string, it apitypes.QueueItem, from time.Time) []string {
 	if it.Hidden {
 		return []string{where, place, "another's release", "", ago(from), ""}

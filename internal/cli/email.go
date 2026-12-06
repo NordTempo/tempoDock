@@ -66,7 +66,7 @@ Send a test with ` + "`dock email test`" + `.`,
 			if err != nil {
 				return err
 			}
-			// Start from what is set, then the flags given.
+
 			out := apitypes.SetEmailRequest{Host: cur.Host, Port: cur.Port, Security: cur.Security, Username: cur.Username, From: cur.From, FromName: cur.FromName, ReplyTo: cur.ReplyTo}
 			f := cmd.Flags()
 			if f.Changed("host") {
@@ -211,7 +211,6 @@ func newEmailOffCmd(g *globals) *cobra.Command {
 	}
 }
 
-// printEmail prints the settings and how sending goes.
 func printEmail(g *globals, st apitypes.EmailSettings) error {
 	if !st.Configured {
 		g.io.Detail("Email isn't set up: Dock sends no mail. Set a server with `dock email set`.")
@@ -239,7 +238,6 @@ func printEmail(g *globals, st apitypes.EmailSettings) error {
 	)
 }
 
-// securityName is how a security mode reads.
 func securityName(s apitypes.EmailSecurity) string {
 	if s == apitypes.EmailTLS {
 		return "TLS"
@@ -247,7 +245,6 @@ func securityName(s apitypes.EmailSecurity) string {
 	return "STARTTLS"
 }
 
-// emailStatus says whether sending works, from the latest attempt.
 func emailStatus(s apitypes.EmailStatus) string {
 	switch {
 	case s.LastErrorAt != nil && (s.LastOKAt == nil || s.LastErrorAt.After(*s.LastOKAt)):
@@ -259,7 +256,6 @@ func emailStatus(s apitypes.EmailStatus) string {
 	}
 }
 
-// deliveryResult is a mail's outcome, as a cell.
 func deliveryResult(d apitypes.EmailDelivery) string {
 	switch d.Status {
 	case apitypes.EmailFailed:

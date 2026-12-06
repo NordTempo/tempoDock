@@ -14,27 +14,19 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data"
 )
 
-// commitFailed is DataConflict.Change when the COMMIT itself failed (a
-// deferred constraint, a serialization failure) rather than one change.
 const commitFailed = -1
 
-// changePlan is one compiled change: the parameterised statement that
-// runs, the same statement with literals for review, and how to read the
-// row's current values when it matches nothing.
 type changePlan struct {
 	op     apitypes.DataChangeOp
 	sql    string
 	args   []any
 	render string
-	// checkSQL reads checkCols of the row by key as text (update and
-	// delete).
+
 	checkSQL  string
 	checkArgs []any
 	checkCols []string
 }
 
-// sqlPair builds a statement twice: with bound parameters to run, and with
-// quoted literals to show.
 type sqlPair struct {
 	exec, show strings.Builder
 	p          params
@@ -45,7 +37,6 @@ func (s *sqlPair) raw(v string) {
 	s.show.WriteString(v)
 }
 
-// val writes a value: NULL, or a parameter (exec) and a literal (show).
 func (s *sqlPair) val(v *string) {
 	if v == nil {
 		s.raw("NULL")
@@ -152,7 +143,6 @@ func (e *Engine) Commit(ctx context.Context, t data.Target, c data.Call, changes
 	return res, nil
 }
 
-// diagnose explains why change i matched no row.
 func diagnose(ctx context.Context, pg *pgx.Conn, i int, p changePlan) (apitypes.DataConflict, error) {
 	rows, err := pg.Query(ctx, p.checkSQL, append([]any{textResults}, p.checkArgs...)...)
 	if err != nil {
@@ -177,7 +167,6 @@ func diagnose(ctx context.Context, pg *pgx.Conn, i int, p changePlan) (apitypes.
 	return apitypes.DataConflict{Change: i, Reason: apitypes.ConflictChanged, Current: current, Message: "the row changed since it was read"}, nil
 }
 
-// renderTx is the transaction of plans as a reviewer reads it.
 func renderTx(plans []changePlan) string {
 	var b strings.Builder
 	b.WriteString("BEGIN;\n")
@@ -189,8 +178,6 @@ func renderTx(plans []changePlan) string {
 	return b.String()
 }
 
-// planChanges validates changes against the catalog and compiles them.
-// Columns always come in table order, so the SQL is deterministic.
 func planChanges(cat *catalog, changes []apitypes.DataChange) ([]changePlan, error) {
 	if len(changes) == 0 || len(changes) > apitypes.DataChangesetMaxRows {
 		return nil, fmt.Errorf("%w: a changeset has 1 to %d changes", data.ErrInvalid, apitypes.DataChangesetMaxRows)
@@ -294,9 +281,6 @@ func planChange(cat *catalog, ch apitypes.DataChange) (changePlan, error) {
 	return p, nil
 }
 
-// writeMatch writes the WHERE clause of an update or delete: the primary
-// key, then every old value (IS NULL for nulls; through text for types
-// without equality).
 func writeMatch(s *sqlPair, tm *tableMeta, key map[string]string, old map[string]*string, oldCols []string) {
 	s.raw(" WHERE ")
 	for j, k := range tm.PrimaryKey {
@@ -322,8 +306,6 @@ func writeMatch(s *sqlPair, tm *tableMeta, key map[string]string, old map[string
 	}
 }
 
-// changeColumns returns the columns of values in table order, rejecting
-// unknown columns and, for values to write, generated ones.
 func changeColumns(tm *tableMeta, values map[string]*string, writing bool) ([]string, error) {
 	for name := range values {
 		j, ok := tm.col[name]

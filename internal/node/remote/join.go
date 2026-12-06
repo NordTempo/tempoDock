@@ -70,7 +70,6 @@ func SetControlPlane(dataDir, addr string) (Link, error) {
 	return l, writeFileAtomic(filepath.Join(dataDir, StateFile), raw)
 }
 
-// joinWait bounds a whole join, dial to answer.
 const joinWait = 30 * time.Second
 
 // Join joins this server to the control plane in token (ADR 0014
@@ -126,7 +125,7 @@ func Join(ctx context.Context, token, dataDir string, facts Facts) (Link, error)
 	var a joinedRequest
 	select {
 	case a = <-answer:
-		// The control plane closes the connection once it has our reply.
+
 		<-served
 	case <-served:
 		select {
@@ -152,8 +151,6 @@ func Join(ctx context.Context, token, dataDir string, facts Facts) (Link, error)
 	return link, nil
 }
 
-// unreachable is a join that reached none of the control plane's
-// addresses, with what to do about it.
 func unreachable(addrs []string, err error) error {
 	return fmt.Errorf("can't reach the control plane at %s. Open that port on the control plane's firewall, or put this server on the same Tailscale network or LAN: %w",
 		strings.Join(addrs, " or "), err)
@@ -184,7 +181,6 @@ func CheckReach(ctx context.Context, token string) (string, error) {
 	return "", unreachable(t.Addrs, errors.Join(errs...))
 }
 
-// saveJoin writes the node's key and link, replacing any earlier join.
 func saveJoin(dataDir string, id Identity, link Link) error {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return err

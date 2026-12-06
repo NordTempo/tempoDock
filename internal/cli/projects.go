@@ -78,8 +78,6 @@ func newProjectCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// newProjectArchiveCmd archives a project. The name is required, never
-// taken from the directory's link.
 func newProjectArchiveCmd(g *globals) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
@@ -257,10 +255,7 @@ func newEnvironmentCmd(g *globals) *cobra.Command {
 				return err
 			}
 			return g.io.Print(envs, func() error {
-				// Preview environments name their pull request; the column
-				// shows only when there is one.
-				// The server column is for platform operators, the only ones
-				// the API names servers to.
+
 				previews := slices.ContainsFunc(envs, func(e apitypes.Environment) bool { return e.Preview != nil })
 				sleeps := slices.ContainsFunc(envs, func(e apitypes.Environment) bool { return e.Sleep != nil })
 				servers := slices.ContainsFunc(envs, func(e apitypes.Environment) bool { return e.Server != "" })
@@ -333,7 +328,6 @@ eligible server with the most free memory.`,
 	return cmd
 }
 
-// newProjectRenameCmd renames an explicit project without changing its identity.
 func newProjectRenameCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use: "rename <current> <new>", Short: "Rename a project and its address, keeping services and domains unchanged",

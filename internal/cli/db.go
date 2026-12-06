@@ -56,9 +56,6 @@ commits need --confirm <environment>.`,
 	return cmd
 }
 
-// dbCmd is a `dock db` subcommand acting on one service: it adds the
-// target flags and runs fn with a session, the target and its data path.
-// Errors from the data endpoints get hints that point at what to do.
 func dbCmd(g *globals, cmd *cobra.Command, fn func(ctx context.Context, s *session, t target, data string, args []string) error) *cobra.Command {
 	var f targetFlags
 	f.add(cmd, needService)
@@ -72,8 +69,6 @@ func dbCmd(g *globals, cmd *cobra.Command, fn func(ctx context.Context, s *sessi
 	return cmd
 }
 
-// dataHint replaces the generic hints of permission and availability
-// errors with data-specific ones.
 func dataHint(err error) error {
 	e, ok := errors.AsType[*output.Error](err)
 	p, isProblem := errors.AsType[*apiclient.Problem](err)
@@ -126,8 +121,6 @@ func newDBStatusCmd(g *globals) *cobra.Command {
 	})
 }
 
-// accessSummary is one line about a DataPermission, e.g. "read, sensitive
-// masked".
 func accessSummary(p apitypes.DataPermission, t target) string {
 	parts := []string{string(p.Level), "sensitive " + string(p.Sensitive)}
 	if p.Approve {
@@ -216,9 +209,6 @@ POSTGRES_*).`,
 	return cmd
 }
 
-// schemaOf reads the database's schema. With a table to find in it, the
-// server reads its catalog again when its cached one lacks it (made by a
-// migration a moment ago).
 func schemaOf(ctx context.Context, s *session, data, table string) (apitypes.DataSchema, error) {
 	path := data + "/schema"
 	if table != "" {
@@ -247,8 +237,6 @@ func newDBTablesCmd(g *globals) *cobra.Command {
 	})
 }
 
-// estimate renders Postgres' row estimate: "~12431", or "?" when the
-// table was never analysed.
 func estimate(n int64) string {
 	if n < 0 {
 		return "?"
@@ -256,8 +244,6 @@ func estimate(n int64) string {
 	return "~" + itoa(n)
 }
 
-// tableRows renders a table's row count: exact when the server counted a
-// never-analysed table, else the estimate.
 func tableRows(tb apitypes.DataTable) string {
 	if tb.ExactRows != nil {
 		return itoa(*tb.ExactRows)
@@ -302,8 +288,6 @@ func newDBSchemaCmd(g *globals) *cobra.Command {
 	})
 }
 
-// findTable finds "schema.name", or a bare name (public first, then any
-// schema).
 func findTable(sc apitypes.DataSchema, name string) (apitypes.DataTable, error) {
 	schema, table, qualified := strings.Cut(name, ".")
 	var found []apitypes.DataTable
@@ -327,7 +311,6 @@ func findTable(sc apitypes.DataSchema, name string) (apitypes.DataTable, error) 
 	return apitypes.DataTable{}, &output.Error{Exit: output.ExitNotFound, Message: fmt.Sprintf("no table %q", name), Hint: "Tables are listed by `dock db tables`."}
 }
 
-// describeTable prints one table's structure.
 func describeTable(o *output.IO, tb apitypes.DataTable) error {
 	_, _ = fmt.Fprintf(o.Out, "%s.%s  %s  %s rows  %s\n", tb.Schema, tb.Name, tb.Kind, tableRows(tb), bytesize(tb.SizeBytes))
 	if tb.Comment != "" {
@@ -391,14 +374,11 @@ func describeTable(o *output.IO, tb apitypes.DataTable) error {
 	return nil
 }
 
-// filterOps are the operators a --filter can name, by their API name.
 var filterOps = []apitypes.DataFilterOp{
 	apitypes.FilterEq, apitypes.FilterNe, apitypes.FilterLt, apitypes.FilterLte, apitypes.FilterGt, apitypes.FilterGte,
 	apitypes.FilterLike, apitypes.FilterILike, apitypes.FilterIn, apitypes.FilterIsNull, apitypes.FilterNotNull,
 }
 
-// parseFilter reads a --filter: "col=value" (equals), "col=op:value",
-// "col=in:a,b,c", or "col=is_null" / "col=not_null".
 func parseFilter(s string) (apitypes.DataFilter, error) {
 	col, rhs, ok := strings.Cut(s, "=")
 	if !ok || col == "" {
@@ -468,7 +448,7 @@ With --json, the page as the API returns it, including next.`,
 		if reveal {
 			q.Set("reveal", "true")
 		}
-		// The server resolves a bare name (public first, else its one schema).
+
 		page, err := get[apitypes.DataPage](ctx, s, data+"/tables/"+url.PathEscape(args[0])+"/rows?"+q.Encode())
 		if err != nil {
 			return err
@@ -513,10 +493,6 @@ With --json, the page as the API returns it, including next.`,
 	return cmd
 }
 
-// qualify names a table as schema.table: as given when qualified, else the
-// table of that name in the database's schema (findTable: Postgres's public
-// first), so a bare name works on MySQL, whose schemas are databases. For
-// requests that carry the schema separately (sensitive columns).
 func qualify(ctx context.Context, s *session, data, name string) (string, error) {
 	if strings.Contains(name, ".") {
 		return name, nil
@@ -532,13 +508,12 @@ func qualify(ctx context.Context, s *session, data, name string) (string, error)
 	return tb.Schema + "." + tb.Name, nil
 }
 
-// queryFlags are the options of commands that run SQL.
 type queryFlags struct {
 	file    string
 	limit   int
 	timeout time.Duration
 	csv     bool
-	// db is the logical database Redis commands run in.
+
 	db int
 }
 
@@ -552,7 +527,6 @@ func (f *queryFlags) add(cmd *cobra.Command, withFile bool) {
 	cmd.Flags().IntVar(&f.db, "db", 0, "logical database (Redis)")
 }
 
-// request builds the query request for sql.
 func (f queryFlags) request(sql string) (apitypes.DataQueryRequest, error) {
 	if f.limit < 1 || f.limit > apitypes.DataQueryMaxLimit {
 		return apitypes.DataQueryRequest{}, usageError(fmt.Sprintf("invalid --limit %d", f.limit), fmt.Sprintf("Use 1 to %d.", apitypes.DataQueryMaxLimit))
@@ -563,8 +537,6 @@ func (f queryFlags) request(sql string) (apitypes.DataQueryRequest, error) {
 	return apitypes.DataQueryRequest{SQL: sql, Limit: f.limit, TimeoutSeconds: int(math.Ceil(f.timeout.Seconds())), DB: f.db}, nil
 }
 
-// readSQL takes SQL from the argument, --file, or stdin ("-", or no
-// argument with stdin not a terminal).
 func (g *globals) readSQL(args []string, file string) (string, error) {
 	var b []byte
 	var err error
@@ -625,7 +597,6 @@ says when. Exit 2 for SQL the database refuses as invalid, 3 for writes
 	return cmd
 }
 
-// runQuery streams a query's NDJSON frames to stdout.
 func (g *globals) runQuery(ctx context.Context, s *session, data string, req apitypes.DataQueryRequest, asCSV bool) error {
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -668,12 +639,8 @@ func (g *globals) runQuery(ctx context.Context, s *session, data string, req api
 	}
 }
 
-// maxCellWidth is the widest a cell is printed in human tables.
 const maxCellWidth = 40
 
-// queryPrinter writes query frames as they arrive: raw frames with --json,
-// CSV with --csv, else a table whose column widths come from the first
-// rows frame (later, wider cells are cut to fit).
 type queryPrinter struct {
 	io     *output.IO
 	out    *bufio.Writer
@@ -683,7 +650,6 @@ type queryPrinter struct {
 	rows   int64
 }
 
-// frame handles one frame; done is set after the last one.
 func (p *queryPrinter) frame(raw json.RawMessage, f apitypes.DataQueryFrame) (done bool, err error) {
 	if p.io.JSON {
 		_, _ = p.out.Write(raw)
@@ -704,7 +670,7 @@ func (p *queryPrinter) frame(raw json.RawMessage, f apitypes.DataQueryFrame) (do
 		}
 	case apitypes.FrameEnd:
 		if p.widths == nil && p.csv == nil && !p.io.JSON {
-			p.writeTable(nil) // the header of an empty result
+			p.writeTable(nil)
 		}
 		if err := p.flush(); err != nil {
 			return true, err
@@ -728,7 +694,6 @@ func (p *queryPrinter) frame(raw json.RawMessage, f apitypes.DataQueryFrame) (do
 	return false, p.flush()
 }
 
-// flush writes out what is buffered, once per frame.
 func (p *queryPrinter) flush() error {
 	if p.csv != nil {
 		p.csv.Flush()
@@ -759,7 +724,6 @@ func (p *queryPrinter) writeRows(rows []apitypes.DataRow) error {
 	return nil
 }
 
-// writeTable prints rows aligned, fixing the column widths on first use.
 func (p *queryPrinter) writeTable(rows [][]string) {
 	if p.widths == nil {
 		p.widths = make([]int, len(p.cols))
@@ -798,9 +762,6 @@ func (p *queryPrinter) writeLine(cells []string) {
 	_ = p.out.WriteByte('\n')
 }
 
-// oneLine is s for one row of a table: tabs and line breaks become
-// spaces, and other control characters U+FFFD, so text a visitor or a
-// database sent can't move the cursor or clear the terminal.
 func oneLine(s string) string {
 	return strings.Map(func(r rune) rune {
 		switch {
@@ -813,7 +774,6 @@ func oneLine(s string) string {
 	}, s)
 }
 
-// cut shortens s to at most n runes, ending in "…" when it was longer.
 func cut(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s
@@ -822,8 +782,6 @@ func cut(s string, n int) string {
 	return string(r[:n-1]) + "…"
 }
 
-// rowCells renders one result row. For CSV, NULL is an empty field;
-// otherwise it reads NULL.
 func rowCells(row apitypes.DataRow, forCSV bool) ([]string, error) {
 	var raw []json.RawMessage
 	if err := json.Unmarshal(row, &raw); err != nil {
@@ -836,9 +794,6 @@ func rowCells(row apitypes.DataRow, forCSV bool) ([]string, error) {
 	return cells, nil
 }
 
-// cellText renders one cell (see apitypes.DataRow): strings unquoted,
-// numbers and booleans as sent, truncated values with "…", masked values
-// as "(masked)".
 func cellText(c json.RawMessage, forCSV bool) string {
 	switch {
 	case len(c) == 0 || string(c) == "null":
@@ -866,9 +821,6 @@ func cellText(c json.RawMessage, forCSV bool) string {
 	return string(c)
 }
 
-// queryError turns an error frame into an exit-coded error: SQL the
-// database refuses (class 42) is a usage error, a write in the read-only
-// transaction or a missing privilege is a permission error.
 func queryError(e *apitypes.DataQueryError) error {
 	if e == nil {
 		e = &apitypes.DataQueryError{Message: "the query failed"}
@@ -889,8 +841,7 @@ func queryError(e *apitypes.DataQueryError) error {
 			hint = "Queries are read-only; change data with `dock db apply`."
 		}
 	case e.SQLState == "42501":
-		// Insufficient privilege: a masked reader selecting a sensitive
-		// column, or a function or table the reader roles aren't granted.
+
 		exit = output.ExitAuth
 		if hint == "" {
 			hint = "Your access can't read that. If it is a table, its sensitive columns are masked for you: select the other columns (`dock db schema TABLE` marks them)."
@@ -1031,7 +982,6 @@ func newDBSavedCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// findSaved finds one of the caller's saved queries by name or id.
 func findSaved(ctx context.Context, s *session, data, which string) (apitypes.DataSavedQuery, error) {
 	saved, err := get[[]apitypes.DataSavedQuery](ctx, s, data+"/saved-queries")
 	if err != nil {
@@ -1149,7 +1099,6 @@ func changesetID(s string) (int64, error) {
 	return id, nil
 }
 
-// printChangeset prints a changeset's state, changes and SQL.
 func printChangeset(o *output.IO, cs apitypes.DataChangeset) error {
 	decided := ""
 	if cs.DecidedAt != nil {
@@ -1180,8 +1129,6 @@ func printChangeset(o *output.IO, cs apitypes.DataChangeset) error {
 	return nil
 }
 
-// commitChangeset commits cs, asking for the environment's name on
-// production when --confirm wasn't given.
 func (g *globals) commitChangeset(ctx context.Context, s *session, t target, data string, cs apitypes.DataChangeset, confirm string) error {
 	if cs.ConfirmCommit && confirm == "" {
 		var err error
@@ -1268,7 +1215,7 @@ Production commits need --confirm <environment>.`,
 		}
 		commit := !propose && info.Access.Level.Includes(apitypes.LevelWrite)
 		if commit && info.Access.ConfirmCommit && confirm == "" {
-			// Ask before anything is stored, so a refusal leaves nothing pending.
+
 			if confirm, err = g.io.Prompt(fmt.Sprintf("This commits to %s. Type the environment's name to confirm", t.Environment), "confirm"); err != nil {
 				return err
 			}
@@ -1300,8 +1247,6 @@ Production commits need --confirm <environment>.`,
 	return cmd
 }
 
-// readChanges reads a changeset request (or a bare array of changes) from
-// file.
 func (g *globals) readChanges(file string) (apitypes.DataChangesetRequest, error) {
 	var req apitypes.DataChangesetRequest
 	if file == "" {
@@ -1340,8 +1285,7 @@ func newDBPolicyCmd(_ *globals) *cobra.Command {
 		Use:    "policy",
 		Short:  "Replaced by Data panel grants",
 		Hidden: true,
-		// Whatever the old command took is accepted, so the answer is
-		// this message; global flags (--json) still parse.
+
 		Args:               cobra.ArbitraryArgs,
 		FParseErrWhitelist: cobra.FParseErrWhitelist{UnknownFlags: true},
 		RunE: func(*cobra.Command, []string) error {
@@ -1370,8 +1314,7 @@ see them; callers with visible reveal them with ` + "`dock db rows TABLE --revea
 			return err
 		}
 		if sc.Keyspace != nil || sc.SensitiveKeys != nil {
-			// A key-value database: its patterns, as `set --keys` prints
-			// them, so a new one can be added to the list it replaces.
+
 			patterns := append([]string{}, sc.SensitiveKeys...)
 			return g.io.Print(patterns, func() error {
 				for _, p := range patterns {

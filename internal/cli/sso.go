@@ -17,7 +17,6 @@ import (
 // providers in the browser; the break-glass is `dock admin
 // password-sign-in on`.
 
-// newSSOCmd is `dock sso`: the platform's identity providers.
 func newSSOCmd(g *globals) *cobra.Command {
 	cmd := group(&cobra.Command{
 		Use:   "sso",
@@ -82,7 +81,6 @@ func newSSOListCmd(g *globals) *cobra.Command {
 	}
 }
 
-// kindWord names a provider's kind, with its issuer for a custom one.
 func kindWord(p apitypes.SSOProvider) string {
 	if p.Kind == apitypes.SSOOIDC {
 		return p.Issuer
@@ -90,7 +88,6 @@ func kindWord(p apitypes.SSOProvider) string {
 	return apitypes.SSOKindNames[p.Kind]
 }
 
-// onWord is on or off.
 func onWord(on bool) string {
 	if on {
 		return "on"
@@ -98,7 +95,6 @@ func onWord(on bool) string {
 	return "off"
 }
 
-// ssoFlags are the provider settings add and set take.
 type ssoFlags struct {
 	kind, issuer, label, clientID string
 	tenant, domain, realm         string
@@ -118,7 +114,6 @@ func (f *ssoFlags) register(cmd *cobra.Command, add bool) {
 	cmd.Flags().BoolVar(&f.secretStdin, "client-secret-stdin", false, "read its client secret from stdin")
 }
 
-// readClientSecret reads a client secret piped to stdin.
 func readClientSecret(g *globals, cmdline string) (string, error) {
 	b, err := io.ReadAll(io.LimitReader(g.io.In, maxSecretInput))
 	if err != nil {
@@ -282,8 +277,6 @@ password sign-in is off.`,
 	return cmd
 }
 
-// printSSOProvider reports a saved provider and the redirect URL to
-// register at it.
 func printSSOProvider(cmd *cobra.Command, g *globals, s *session, p apitypes.SSOProvider, verb string) error {
 	return g.io.Print(p, func() error {
 		g.io.Successf("%s identity provider %s: the sign-in page shows Continue with %s", verb, p.Name, p.Label)
@@ -295,7 +288,6 @@ func printSSOProvider(cmd *cobra.Command, g *globals, s *session, p apitypes.SSO
 	})
 }
 
-// newSignInSwitchCmd is `dock sso password-sign-in|invite-only [on|off]`.
 func newSignInSwitchCmd(g *globals, name string) *cobra.Command {
 	short, long := "Show or set whether the sign-in page takes passwords (operator)", `Without an argument, show whether people sign in with email and password.
 With on or off, change it.

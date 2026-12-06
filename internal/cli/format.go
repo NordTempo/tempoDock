@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// Small formatting helpers for human output.
-
 // bytesize renders n as "512 B", "1.2 MB" and so on (powers of 1024).
 func bytesize(n int64) string {
 	const unit = 1024

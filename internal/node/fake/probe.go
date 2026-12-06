@@ -8,14 +8,12 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// fakeProbes is the fake's node.Prober: scripted results by URL and the
-// probes it was asked for.
 type fakeProbes struct {
 	mu      sync.Mutex
 	results map[string]node.ProbeResult
-	// asked lists the probes asked for, in order.
+
 	asked []node.ProbeRequest
-	// gate, when set, holds every probe until it is closed.
+
 	gate chan struct{}
 }
 

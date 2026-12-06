@@ -26,13 +26,8 @@ import (
 // never removes it. Grype's image has no shell, so a job in a small one
 // that has (node.ScanImages.Tool) sizes and removes them.
 
-// scanLeftoverGlob matches what cut-off downloads leave, as the tool
-// job's shell expands it.
 const scanLeftoverGlob = scanDB + "/grype-db-download*"
 
-// scanLeftovers sizes what cut-off downloads left in the database's
-// volume and, with remove, removes it; it returns the bytes. A volume
-// without leftovers answers 0.
 func (r *Runtime) scanLeftovers(ctx context.Context, tool string, labels node.Labels, remove bool) (int64, error) {
 	if err := r.ensureScanImage(ctx, tool); err != nil {
 		return 0, err
@@ -62,8 +57,6 @@ func (r *Runtime) scanLeftovers(ctx context.Context, tool string, labels node.La
 	return kb << 10, err
 }
 
-// cleanScanLeftovers removes what cut-off downloads left before Grype
-// writes the database again, when the request names a tool image.
 func (r *Runtime) cleanScanLeftovers(ctx context.Context, req node.ScanDatabaseRequest) error {
 	if req.Images.Tool == "" {
 		return nil
@@ -80,7 +73,7 @@ func (r *Runtime) PruneScanDatabase(ctx context.Context, req node.ScanDatabasePr
 	res, err := r.cli.VolumeInspect(ctx, vol, client.VolumeInspectOptions{})
 	switch {
 	case cerrdefs.IsNotFound(err):
-		return node.PruneResult{}, nil // no database: nothing to free
+		return node.PruneResult{}, nil
 	case err != nil:
 		return node.PruneResult{}, fmt.Errorf("inspect volume %s: %w", vol, err)
 	}
@@ -104,8 +97,6 @@ func (r *Runtime) PruneScanDatabase(ctx context.Context, req node.ScanDatabasePr
 	return node.PruneResult{Removed: 1, ReclaimedBytes: size}, nil
 }
 
-// volumeSize is a volume's size as Docker's disk usage measures it; 0
-// when it can't say.
 func (r *Runtime) volumeSize(ctx context.Context, name string) int64 {
 	res, err := r.cli.DiskUsage(ctx, client.DiskUsageOptions{Volumes: true, Verbose: true})
 	if err != nil {

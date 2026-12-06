@@ -12,7 +12,6 @@ import (
 // Host checks (ADR 0109): `dock server checks`, read-only security checks
 // of a server's host, for operators and platform viewers.
 
-// newServerChecksCmd is `dock server checks`.
 func newServerChecksCmd(g *globals) *cobra.Command {
 	var now bool
 	cmd := &cobra.Command{
@@ -48,8 +47,6 @@ fixing can be dismissed with a reason (` + "`dock server checks dismiss`" + `).`
 	return cmd
 }
 
-// printHostChecks prints a server's checks: findings with what to do,
-// then a line per check that passed or couldn't tell.
 func printHostChecks(g *globals, v apitypes.HostChecks) error {
 	if v.CheckedAt == nil {
 		_, _ = fmt.Fprintf(g.io.Out, "Server %s hasn't checked its host yet; `dock server checks %s --now` checks it.\n", v.Server, v.Server)
@@ -87,7 +84,6 @@ func printHostChecks(g *globals, v apitypes.HostChecks) error {
 	return rest.Flush()
 }
 
-// newServerChecksDismissCmd is `dock server checks dismiss`.
 func newServerChecksDismissCmd(g *globals) *cobra.Command {
 	var reason string
 	cmd := &cobra.Command{
@@ -117,7 +113,6 @@ doesn't need fixing: it stops counting and alerting until restored.`,
 	return cmd
 }
 
-// newServerChecksRestoreCmd is `dock server checks restore`.
 func newServerChecksRestoreCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "restore <server> <finding>",

@@ -36,15 +36,13 @@ import (
 )
 
 const (
-	// connectTimeout bounds dialing plus the login.
 	connectTimeout = 10 * time.Second
-	// callTimeout bounds one call's commands when ctx has no deadline.
+
 	callTimeout = 30 * time.Second
-	// authDB is where Dock's users and the template's root live.
+
 	authDB = "admin"
 )
 
-// systemDBs are the server's own databases, never browsed.
 var systemDBs = map[string]bool{"admin": true, "config": true, "local": true}
 
 // Engine is the MongoDB data.Engine. Create it with New; it is safe for
@@ -54,8 +52,7 @@ type Engine struct {
 
 	mu      sync.Mutex
 	schemas map[int64]*catalog
-	// gen goes up on Forget, so a catalog read that started before one
-	// isn't kept.
+
 	gen    uint64
 	closed bool
 }
@@ -73,8 +70,7 @@ func New() *Engine {
 		Reusable: func(c *conn) bool { return !c.Broken() },
 		Close:    func(c *conn, _ bool) { _ = c.Close() },
 		Emptied: func(id int64) {
-			// Called with the cache's lock held; e.mu is never held
-			// around the cache.
+
 			e.mu.Lock()
 			delete(e.schemas, id)
 			e.mu.Unlock()
@@ -89,7 +85,6 @@ func (e *Engine) Kind() apitypes.DataEngine { return apitypes.EngineMongoDB }
 // MasksItself: MongoDB has no field privileges.
 func (e *Engine) MasksItself() {}
 
-// conn is one logged-in connection.
 type conn struct {
 	*wire.Conn
 	info data.ServerInfo
@@ -97,7 +92,6 @@ type conn struct {
 
 type cached = conncache.Conn[*conn]
 
-// acquire hands out a connection to t as role. Release it with release.
 func (e *Engine) acquire(ctx context.Context, t data.Target, role data.Role) (*cached, error) {
 	cred, err := credentials(t, role)
 	if err != nil {
@@ -114,8 +108,6 @@ func (e *Engine) acquire(ctx context.Context, t data.Target, role data.Role) (*c
 
 func (e *Engine) release(cn *cached) { e.conns.Release(cn) }
 
-// credentials picks the login for one of the engine's roles. The masked
-// reader logs in as the reader: masking is the engine's.
 func credentials(t data.Target, role data.Role) (data.Credentials, error) {
 	var cred data.Credentials
 	switch role {
@@ -132,7 +124,6 @@ func credentials(t data.Target, role data.Role) (data.Credentials, error) {
 	return cred, nil
 }
 
-// open dials t and logs in: hello, SCRAM-SHA-256 and buildInfo.
 func (e *Engine) open(ctx context.Context, t data.Target, cred data.Credentials) (*conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
@@ -142,12 +133,12 @@ func (e *Engine) open(ctx context.Context, t data.Target, cred data.Credentials)
 	}
 	deadline, _ := ctx.Deadline()
 	_ = nc.SetDeadline(deadline)
-	// A caller that gives up cuts the login short too.
+
 	stop := context.AfterFunc(ctx, func() { _ = nc.SetDeadline(time.Now()) })
 	c := &conn{Conn: wire.New(nc)}
 	hello, err := c.Handshake(data.AppName, cred.User, cred.Password, authDB)
 	if !stop() && err == nil {
-		err = ctx.Err() // the cut may land after the deadline is cleared below
+		err = ctx.Err()
 	}
 	if err != nil {
 		_ = c.Close()
@@ -158,7 +149,6 @@ func (e *Engine) open(ctx context.Context, t data.Target, cred data.Credentials)
 	return c, nil
 }
 
-// serverInfo is "MongoDB 8.0.38", numbered 80038.
 func serverInfo(version string) data.ServerInfo {
 	num := 0
 	for i, part := range strings.SplitN(version, ".", 3) {
@@ -168,7 +158,6 @@ func serverInfo(version string) data.ServerInfo {
 	return data.ServerInfo{Version: "MongoDB " + version, VersionNum: num}
 }
 
-// loginError maps a failed dial or login: a refused login is loginErr.
 func loginError(ctx context.Context, err, loginErr error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -189,9 +178,6 @@ func loginError(ctx context.Context, err, loginErr error) error {
 	return fmt.Errorf("%w: %w", data.ErrUnreachable, err)
 }
 
-// run runs one command on cn with a deadline from ctx (callTimeout
-// without one), marking the connection broken when it failed on the
-// wire.
 func run(ctx context.Context, cn *cached, db string, cmd wire.D) (wire.D, error) {
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -201,8 +187,7 @@ func run(ctx context.Context, cn *cached, db string, cmd wire.D) (wire.D, error)
 	_ = nc.SetDeadline(deadline)
 	stop := context.AfterFunc(ctx, func() { _ = nc.SetDeadline(time.Now()) })
 	reply, err := cn.Conn.Run(db, cmd)
-	// A cancel that came as the command ended may still set its deadline
-	// after this one clears it: the connection isn't reused then.
+
 	if !stop() {
 		cn.Broken = true
 	}
@@ -217,8 +202,6 @@ func run(ctx context.Context, cn *cached, db string, cmd wire.D) (wire.D, error)
 	return reply, err
 }
 
-// owner logs in as the owner for one call; owner connections are never
-// cached.
 func (e *Engine) owner(ctx context.Context, t data.Target, owner data.Credentials) (*cached, error) {
 	if t.Dial == nil {
 		return nil, fmt.Errorf("%w: no way to reach the database", data.ErrUnreachable)
@@ -230,7 +213,6 @@ func (e *Engine) owner(ctx context.Context, t data.Target, owner data.Credential
 	return &cached{Conn: c}, nil
 }
 
-// minVersion is MongoDB 6.0.
 const minVersion = 60000
 
 // Check logs in as the owner and checks the server and that the owner
@@ -255,13 +237,10 @@ func (e *Engine) Check(ctx context.Context, t data.Target, owner data.Credential
 	return info, nil
 }
 
-// canCreateUsers reads connectionStatus' privileges (showPrivileges), so
-// a role that inherits them counts: setup creates and updates users in
-// admin and grants them built-in roles there.
 func canCreateUsers(status wire.D) bool {
 	auth, _ := status.Get("authInfo")
 	privs, _ := asDoc(auth).Get("authenticatedUserPrivileges")
-	// updateUser, for users that exist: a new password and their roles.
+
 	need := map[string]bool{"createUser": false, "grantRole": false, "revokeRole": false, "changePassword": false}
 	for _, p := range asArray(privs) {
 		pd := asDoc(p)
@@ -304,7 +283,6 @@ func (e *Engine) Status(ctx context.Context, t data.Target) (data.ServerInfo, er
 	return info, nil
 }
 
-// userRoles are each of Dock's users' built-in roles.
 func (e *Engine) userRoles(role data.Role) wire.A {
 	name := map[data.Role]string{
 		data.RoleReader: "readAnyDatabase", data.RoleWriter: "readWriteAnyDatabase", data.RoleMonitor: "clusterMonitor",
@@ -333,8 +311,6 @@ func (e *Engine) Setup(ctx context.Context, t data.Target, owner, reader, writer
 	return info, nil
 }
 
-// ensureUser creates user with its role, or updates its password and
-// roles.
 func (e *Engine) ensureUser(ctx context.Context, cn *cached, user data.Role, password string) error {
 	roles := e.userRoles(user)
 	_, err := run(ctx, cn, authDB, wire.D{

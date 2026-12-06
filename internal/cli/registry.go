@@ -22,10 +22,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/registry/gateway"
 )
 
-// registrySigner loads (or, the first time, creates) the control plane's
-// registry signing key in the data dir. `dock serve` mints tokens with it
-// and `dock admin registry-config` writes the registry's config for it, so
-// both must agree on the registry.Config built here.
 func registrySigner(cfg config.Config) (*registry.Signer, error) {
 	if !cfg.Registry.Enabled {
 		return nil, errors.New("the registry is off on this server; set [registry] enabled = true (install.sh: REGISTRY=1)")
@@ -73,10 +69,6 @@ func platformRegistry(cfg config.Config, s *registry.Signer, log *slog.Logger, o
 	}, nil
 }
 
-// newRegistryConfigCmd writes the registry container's config.yml and
-// jwks.json. install.sh runs it as the dock user (it reads the signing
-// key and the database) on every run and recreates the container only
-// when they changed.
 func newRegistryConfigCmd() *cobra.Command {
 	configPath := config.DefaultPath
 	var out string
@@ -126,10 +118,6 @@ bucket's keys: it is written 0640.`,
 	return cmd
 }
 
-// newRegistryStorageCmd points a new registry at a bucket: install.sh runs
-// it (as the dock user, before starting the daemon) when the installer
-// chooses S3-compatible storage. Moving images that are already stored is
-// `dock registry migrate`.
 func newRegistryStorageCmd() *cobra.Command {
 	configPath := config.DefaultPath
 	var req apitypes.CreateStorageRequest
@@ -187,8 +175,6 @@ empty. Images already stored move with ` + "`dock registry migrate`" + `.`,
 	return cmd
 }
 
-// adminCore opens the state and a Core without a runtime, for admin
-// commands that run next to the daemon. close closes the state.
 func adminCore(ctx context.Context, cfg config.Config) (c *core.Core, closeState func(), err error) {
 	st, box, err := openState(ctx, cfg)
 	if err != nil {

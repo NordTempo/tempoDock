@@ -87,9 +87,6 @@ func WakeHandler(w Waker) http.Handler {
 	})
 }
 
-// writeWaking answers a held request whose environment isn't awake yet:
-// a page load gets the waking page, which the Refresh header reloads,
-// anything else a 503 to retry.
 func writeWaking(w http.ResponseWriter, page bool) {
 	if !page {
 		w.Header().Set("Retry-After", "5")
@@ -104,8 +101,6 @@ func writeWaking(w http.ResponseWriter, page bool) {
 	_, _ = io.WriteString(w, wakingPage)
 }
 
-// wakingPage is what a page load of an asleep environment sees while it
-// wakes: the look of the stopped and 404 pages, nothing that moves.
 const wakingPage = `<!doctype html>
 <html lang="en">
 <head>
@@ -125,12 +120,8 @@ p{margin:0}
 </html>
 `
 
-// errNoLink: a node couldn't ask its control plane to wake anything.
 var errNoLink = errors.New("the control plane can't be reached")
 
-// wakeAskEvery is how often a node asks its control plane to wake one
-// environment again while requests keep arriving: the control plane
-// joins a wake in flight anyway, this only keeps the link quiet.
 const wakeAskEvery = 2 * time.Second
 
 // NodeWaker is a node's Waker. Asleep reads the routes the control plane
@@ -145,7 +136,7 @@ type NodeWaker struct {
 	Request func(key, request string) bool
 
 	mu    sync.Mutex
-	asked map[string]time.Time // bounded by environments asleep here
+	asked map[string]time.Time
 }
 
 // Asleep implements Waker.
@@ -177,17 +168,12 @@ func (n *NodeWaker) Wake(ctx context.Context, key, request string) error {
 	return n.Proxy.waitAwake(ctx, key)
 }
 
-// wakeState is the Proxy's view of asleep environments, from the routes
-// it last applied: their keys, and channels closed for those waiting on
-// one once routes no longer hold it.
 type wakeState struct {
 	mu      sync.Mutex
-	keys    map[string]bool // nil until routes were applied
+	keys    map[string]bool
 	waiters map[string]chan struct{}
 }
 
-// setWakeKeys records the keys of routes just applied and releases those
-// waiting on keys no longer asleep.
 func (p *Proxy) setWakeKeys(routes []node.Route) {
 	keys := map[string]bool{}
 	for _, r := range routes {
@@ -207,8 +193,6 @@ func (p *Proxy) setWakeKeys(routes []node.Route) {
 	}
 }
 
-// wakeHeld reports whether key's routes are held for a wake: asleep in
-// the last applied routes, or any key before routes were applied.
 func (p *Proxy) wakeHeld(key string) bool {
 	w := &p.wake
 	w.mu.Lock()
@@ -216,7 +200,6 @@ func (p *Proxy) wakeHeld(key string) bool {
 	return w.keys == nil || w.keys[key]
 }
 
-// waitAwake waits until applied routes no longer hold key, or ctx ends.
 func (p *Proxy) waitAwake(ctx context.Context, key string) error {
 	w := &p.wake
 	w.mu.Lock()

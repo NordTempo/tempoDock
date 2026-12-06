@@ -7,10 +7,6 @@ import (
 	"strings"
 )
 
-// Decimal128 text, as the BSON spec writes and reads it: plain notation
-// ("249.00") where the exponent is small, else scientific ("1.5E+40"),
-// and "Infinity", "-Infinity", "NaN".
-
 const (
 	decBias   = 6176
 	decMaxExp = 6111
@@ -35,10 +31,10 @@ func (d Decimal128) String() string {
 	case (d.H>>58)&0x1F == 0x1E:
 		return sign + "Infinity"
 	case (d.H>>61)&3 == 3:
-		// A coefficient past 10^34 - 1: non-canonical, read as zero.
+
 		exp = int((d.H>>47)&0x3FFF) - decBias
 	case d.H&(1<<49-1) == 0:
-		// The common case: a coefficient that fits 64 bits, no big.Int.
+
 		exp = int((d.H>>49)&0x3FFF) - decBias
 		return decimalText(sign, strconv.FormatUint(d.L, 10), exp)
 	default:
@@ -112,8 +108,6 @@ func ParseDecimal128(s string) (Decimal128, error) {
 	return d, nil
 }
 
-// decimalText is a coefficient's digits with its exponent, as the BSON
-// spec writes them.
 func decimalText(sign, digits string, exp int) string {
 	adjusted := exp + len(digits) - 1
 	if exp > 0 || adjusted < -6 {

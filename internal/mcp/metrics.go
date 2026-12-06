@@ -20,7 +20,6 @@ import (
 // points a line would fill a context window to say what three numbers
 // do. Pinning stays in the UI and CLI.
 
-// metricsInput reads a service's dashboard, or with Name one metric.
 type metricsInput struct {
 	ServiceInput
 	Name  string `json:"name,omitempty" doc:"One metric, as the app names it: its lines instead of the dashboard."`
@@ -29,8 +28,6 @@ type metricsInput struct {
 	Range string `json:"range,omitempty" enum:"1h,24h,7d,30d" doc:"Default 1h."`
 }
 
-// metricLine is a line's latest, lowest and highest values, and when
-// the highest was.
 type metricLine struct {
 	Label string    `json:"label,omitempty"`
 	Now   *float64  `json:"now,omitempty"`
@@ -39,7 +36,6 @@ type metricLine struct {
 	MaxAt time.Time `json:"max_at,omitzero"`
 }
 
-// metricChart is a chart for an agent: its lines' values, not points.
 type metricChart struct {
 	Name  string       `json:"name"`
 	Agg   string       `json:"agg,omitempty"`
@@ -50,11 +46,10 @@ type metricChart struct {
 	More  int          `json:"more,omitempty"`
 	Attrs []string     `json:"attrs,omitempty"`
 	Aggs  []string     `json:"aggs,omitempty"`
-	// Error says why a pinned chart can't be read.
+
 	Error string `json:"error,omitempty"`
 }
 
-// addMetricTools registers the metrics tool.
 func (h *handler) addMetricTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "metrics", "A service's app metrics",
 		"A service's app metrics over OTLP: the metric list and pinned charts' latest, min and max; with name, one metric split by an attribute. Needs tracing on.",
@@ -74,8 +69,6 @@ func (h *handler) addMetricTools(s *mcpkit.Server[core.Actor]) {
 		})
 }
 
-// metricsDashboard is the service's pinned charts' values and the
-// metrics it sent.
 func (h *handler) metricsDashboard(ctx context.Context, c *call, ref core.ServiceRef, rng apitypes.AppMetricsRange) (mcpkit.Reply, error) {
 	m, err := h.core.AppMetrics(ctx, c.Actor, ref, rng)
 	if err != nil {
@@ -104,7 +97,7 @@ func (h *handler) metricsDashboard(ctx context.Context, c *call, ref core.Servic
 		data.Charts = append(data.Charts, mc)
 		switch {
 		case mc.Error != "":
-			// Not the caller's arguments: a chart someone pinned.
+
 			broken = append(broken, fmt.Sprintf(" The pinned chart %s %s can't be read (%s); someone with deploy access unpins it with `dock metrics unpin %s --agg %s` or the Metrics tab's Edit.",
 				mc.Name, mc.Agg, mc.Error, mc.Name, mc.Agg))
 		case len(parts) < 4:
@@ -132,7 +125,6 @@ func (h *handler) metricsDashboard(ctx context.Context, c *call, ref core.Servic
 	return mcpkit.Reply{Summary: sum, Data: data}, nil
 }
 
-// metricChart is one metric's lines.
 func (h *handler) metricChart(ctx context.Context, c *call, ref core.ServiceRef, in metricsInput, rng apitypes.AppMetricsRange) (mcpkit.Reply, error) {
 	r, err := h.core.AppMetricChart(ctx, c.Actor, ref, apitypes.MetricChartSpec{Name: in.Name, Agg: in.Agg, By: in.By}, rng)
 	if err != nil {
@@ -149,7 +141,6 @@ func (h *handler) metricChart(ctx context.Context, c *call, ref core.ServiceRef,
 	return mcpkit.Reply{Summary: sum + ".", Data: mc}, nil
 }
 
-// chartOf reads a chart's lines into values.
 func chartOf(ch apitypes.AppMetricChart, from time.Time, step time.Duration) metricChart {
 	agg := ch.Agg
 	if agg == "" && len(ch.Aggs) > 0 {
@@ -180,8 +171,6 @@ func chartOf(ch apitypes.AppMetricChart, from time.Time, step time.Duration) met
 	return mc
 }
 
-// chartSummary says a chart's top line: "v8js.memory.heap.used 212 MB
-// now (min 120 MB, max 212 MB at 14:05)".
 func chartSummary(mc metricChart) string {
 	name := mc.Name
 	if mc.Agg != "" {
@@ -198,8 +187,6 @@ func chartSummary(mc metricChart) string {
 	return fmt.Sprintf("%s %s now (min %s, max %s at %s UTC)", name, f(l.Now), f(l.Min), f(l.Max), l.MaxAt.UTC().Format("Jan 2 15:04"))
 }
 
-// metricValue is v in its unit, as the UI shows it: bytes, durations, a
-// rate a minute, percent for ratios, else a number with the unit's word.
 func metricValue(v float64, unit, agg string) string {
 	num := func(x float64) string {
 		if math.Abs(x) >= 100 || x == math.Trunc(x) {

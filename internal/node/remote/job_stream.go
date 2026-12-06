@@ -28,7 +28,6 @@ import (
 // run-job-stream.
 const StreamJobProtocol = 16
 
-// jobStreamRequest is run-job-stream's argument.
 type jobStreamRequest struct {
 	jobRequest
 	TTY   bool   `json:"tty,omitempty"`
@@ -37,13 +36,11 @@ type jobStreamRequest struct {
 	Stdin bool   `json:"stdin,omitempty"`
 }
 
-// jobStreamEnd is the Exit frame's payload.
 type jobStreamEnd struct {
 	ExitCode int    `json:"exit_code"`
 	Error    *Error `json:"error,omitempty"`
 }
 
-// streamJob runs a job with a Stream on the node (RunJob).
 func (c *Client) streamJob(ctx context.Context, spec node.JobSpec) (node.JobResult, error) {
 	if err := c.needProtocol(ctx, StreamJobProtocol, "run commands (`dock run`)"); err != nil {
 		return node.JobResult{}, err
@@ -68,13 +65,8 @@ func (c *Client) streamJob(ctx context.Context, spec node.JobSpec) (node.JobResu
 	return res, err
 }
 
-// errStreamOutput marks a streamCall whose caller stopped taking output.
 var errStreamOutput = errors.New("the caller stopped taking output")
 
-// streamCall is one full-duplex call carrying a stream (run-job-stream,
-// exec): req, then st's input as frames up; output frames down into st
-// (and tail, when set) until the Exit frame, whose exit code it returns.
-// Returning resets the call, which ends the work on the node.
 func streamCall(ctx context.Context, s *session, op string, req any, st *node.JobStream, tail *tailWriter) (int, error) {
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -84,10 +76,7 @@ func streamCall(ctx context.Context, s *session, op string, req any, st *node.Jo
 		_ = upW.Close()
 		return 0, err
 	}
-	// Canceling (or returning, through the deferred cancel) closes both
-	// bodies: the transport doesn't watch ctx while it waits for input.
-	// The input ends with the cancel's error, not a clean EOF: the node
-	// must see the call reset, not a stream whose input simply ended.
+
 	context.AfterFunc(callCtx, func() { _, _ = upW.CloseWithError(context.Canceled), body.Close() })
 	ended := make(chan struct{})
 	defer close(ended)
@@ -121,21 +110,18 @@ func streamCall(ctx context.Context, s *session, op string, req any, st *node.Jo
 				return end.ExitCode, end.Error
 			}
 			if err := ctx.Err(); err != nil {
-				// Canceled while the end was on its way: the work was
-				// stopped, however it ended on the node.
+
 				return end.ExitCode, err
 			}
 			return end.ExitCode, nil
 		}
 		if werr != nil {
-			// The caller stopped taking output: returning resets the call
-			// and the work ends on the node.
+
 			return 0, fmt.Errorf("%w: %w", errStreamOutput, werr)
 		}
 	}
 }
 
-// writeTo writes p to w, if any.
 func writeTo(w io.Writer, p []byte) (int, error) {
 	if w == nil {
 		return len(p), nil
@@ -143,8 +129,6 @@ func writeTo(w io.Writer, p []byte) (int, error) {
 	return w.Write(p)
 }
 
-// sendJobInput frames a job's input and terminal sizes into the call's
-// request body until both end or the job ended.
 func sendJobInput(fw *runframe.Writer, w *io.PipeWriter, st *node.JobStream, ended <-chan struct{}) {
 	if st.Stdin != nil {
 		go func() {
@@ -175,7 +159,6 @@ func sendJobInput(fw *runframe.Writer, w *io.PipeWriter, st *node.JobStream, end
 	}
 }
 
-// serveRunJobStream serves run-job-stream on the node.
 func serveRunJobStream(rt node.Runtime) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		a, up, err := readArgs[jobStreamRequest](r)
@@ -192,9 +175,6 @@ func serveRunJobStream(rt node.Runtime) http.HandlerFunc {
 	}
 }
 
-// serveStream answers a stream call on the node (run-job-stream, exec):
-// 200, then run's output as frames while it reads its input from up's
-// frames, then one Exit frame with how it ended.
 func serveStream(w http.ResponseWriter, r *http.Request, up io.Reader, tty bool, cols, rows uint16, stdin bool, run func(*node.JobStream) (int, error)) {
 	rc := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -202,10 +182,7 @@ func serveStream(w http.ResponseWriter, r *http.Request, up io.Reader, tty bool,
 	if err := rc.Flush(); err != nil {
 		return
 	}
-	// The runtime may still be writing when run returns (a job's or a
-	// session's output copy, once its caller's end frees it): out takes
-	// no write after the end, which the handler's return would make a
-	// write to a finished response.
+
 	out := &endedWriter{w: flushWriter{w, rc}}
 	defer out.end()
 	fw := runframe.NewWriter(out)
@@ -223,7 +200,7 @@ func serveStream(w http.ResponseWriter, r *http.Request, up io.Reader, tty bool,
 	go receiveJobInput(runframe.NewReader(up), stdinW, resize)
 	code, err := run(st)
 	if stdinW != nil {
-		_ = stdinW.Close() // ends the runtime's copy of the input
+		_ = stdinW.Close()
 	}
 	end := jobStreamEnd{ExitCode: code}
 	if err != nil {
@@ -233,9 +210,6 @@ func serveStream(w http.ResponseWriter, r *http.Request, up io.Reader, tty bool,
 	_ = fw.Frame(runframe.Exit, raw)
 }
 
-// receiveJobInput reads the control plane's input frames into the job's
-// stdin (nil: it takes none) and terminal size changes. The request body
-// ending (the call is over) ends it.
 func receiveJobInput(fr *runframe.Reader, stdin *io.PipeWriter, resize chan node.TermSize) {
 	defer close(resize)
 	for {
@@ -262,7 +236,7 @@ func receiveJobInput(fr *runframe.Reader, stdin *io.PipeWriter, resize chan node
 			if err != nil {
 				continue
 			}
-			// Only the latest size matters: drop one still unread.
+
 			select {
 			case <-resize:
 			default:
@@ -272,8 +246,6 @@ func receiveJobInput(fr *runframe.Reader, stdin *io.PipeWriter, resize chan node
 	}
 }
 
-// tailWriter keeps the last node.MaxJobOutput bytes written to it, the
-// result's Output.
 type tailWriter struct{ b []byte }
 
 // Write trims before it appends, so the buffer never holds more than
@@ -291,7 +263,6 @@ func (t *tailWriter) Write(p []byte) (int, error) {
 
 func (t *tailWriter) String() string { return string(t.b) }
 
-// teeTail writes to w (if any) and the tail.
 func teeTail(w io.Writer, tail *tailWriter) io.Writer {
 	if w == nil {
 		return tail
@@ -299,8 +270,6 @@ func teeTail(w io.Writer, tail *tailWriter) io.Writer {
 	return io.MultiWriter(w, tail)
 }
 
-// endedWriter passes writes to w until end, then refuses them. end waits
-// for a write in progress.
 type endedWriter struct {
 	mu    sync.Mutex
 	w     io.Writer

@@ -24,8 +24,6 @@ var lifecycleActions = []string{
 	"pause", "unpause", "destroy", string(events.ActionHealthStatus),
 }
 
-// sidecarActions are the events of sidecars Events passes on: whether
-// one runs and how its health check does.
 var sidecarActions = map[string]bool{"start": true, "die": true, string(events.ActionHealthStatus): true}
 
 const (
@@ -47,7 +45,7 @@ func (r *Runtime) Events(ctx context.Context) (<-chan node.ContainerEvent, error
 		for {
 			opts := client.EventsListOptions{Filters: filters}
 			if !since.IsZero() {
-				// Resume just after the last event so nothing is repeated.
+
 				next := since.Add(time.Nanosecond)
 				opts.Since = fmt.Sprintf("%d.%09d", next.Unix(), next.Nanosecond())
 			}
@@ -90,10 +88,6 @@ func (r *Runtime) Events(ctx context.Context) (<-chan node.ContainerEvent, error
 	return ch, nil
 }
 
-// toEvent maps a Docker container event to node.ContainerEvent. Docker puts
-// the container's labels and, for die events, the exit code in Attributes.
-// A "health_status: <state>" action becomes "health_status" with Health
-// set to the state.
 func toEvent(msg events.Message) node.ContainerEvent {
 	ev := node.ContainerEvent{
 		ContainerID: msg.Actor.ID,

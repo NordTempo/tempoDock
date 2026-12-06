@@ -32,18 +32,12 @@ import (
 )
 
 const (
-	// maxHosts bounds the hostnames counted between two drains. Caddy only
-	// logs routed hostnames, so it is only reached by datagrams that
-	// didn't come from Caddy.
 	maxHosts = 4096
-	// maxPaths bounds the paths counted per hostname between two drains.
-	// Past it the least requested path gives way to the new one
-	// (Space-Saving), so a scanner probing thousands of paths can't push
-	// out the real ones.
+
 	maxPaths = 256
 	// DrainPaths is how many of a hostname's paths a drain reports.
 	DrainPaths = 50
-	// maxLine is the largest datagram read; Caddy's lines are far smaller.
+
 	maxLine = 64 << 10
 )
 
@@ -54,23 +48,19 @@ type Counter struct {
 	hosts map[string]*hostCount
 	// bots remembers which user agents are bots' (ADR 0116).
 	bots bots.Cache
-	// addr is where Listen listens.
+
 	addr net.Addr
-	// edge gets traced requests (OnEdge).
+
 	edge atomic.Pointer[func(Edge)]
 }
 
-// hostCount is one hostname's counts since the last drain.
 type hostCount struct {
 	node.HostTraffic
 	paths map[pathKey]*pathCount
-	// bots are each bot's requests, bytes served, and requests refused
-	// and slowed by crawler rules, by ID: at most the catalog's bots, a
-	// couple of hundred.
+
 	bots map[string]*[4]uint64
 }
 
-// pathCount is one path's counts since the last drain.
 type pathCount struct {
 	n, errors uint64
 	latency   [len(node.LatencyBounds) + 1]uint64
@@ -85,14 +75,13 @@ func NewCounter() *Counter {
 	return &Counter{hosts: map[string]*hostCount{}}
 }
 
-// accessLine is the part of a Caddy access log line that is counted.
 type accessLine struct {
 	Request struct {
 		Method string `json:"method"`
 		Host   string `json:"host"`
 		URI    string `json:"uri"`
 	} `json:"request"`
-	// Duration is in seconds, Caddy's default.
+
 	Duration float64 `json:"duration"`
 	Size     uint64  `json:"size"`
 	Status   int     `json:"status"`
@@ -115,7 +104,6 @@ type accessLine struct {
 	Crawl crawl `json:"crawl"`
 }
 
-// crawl reads "crawl" (block or slow), without keeping the string.
 type crawl uint8
 
 const (
@@ -137,8 +125,6 @@ func (c *crawl) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// document reads "dest" as whether it is a page load, without keeping
-// the string: one fewer allocation per line.
 type document bool
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -147,7 +133,6 @@ func (d *document) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// said reads a field as whether it says anything, without keeping it.
 type said bool
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -182,7 +167,7 @@ func (c *Counter) Add(line []byte) {
 		host = h
 	}
 	host = strings.ToLower(host)
-	class := 0 // Caddy logs 0 when Go wrote the 200 itself
+	class := 0
 	switch {
 	case l.Status >= 500:
 		class = 3
@@ -236,8 +221,7 @@ func (c *Counter) Add(line []byte) {
 		}
 		n[0]++
 		if l.Crawl == crawlServed {
-			// What the bot was served: a refusal's few bytes would skew
-			// the bandwidth a refusal saves, which is estimated by it.
+
 			n[1] += l.Size
 		} else {
 			n[1+l.Crawl]++
@@ -245,10 +229,6 @@ func (c *Counter) Add(line []byte) {
 	}
 }
 
-// countPath adds a request to key and returns its counts, making room
-// with Space-Saving when the table is full: the least requested path is
-// replaced, and the new one inherits its count plus one, an upper bound
-// on its real count (its errors and latency start over).
 func (h *hostCount) countPath(key pathKey) *pathCount {
 	if p, ok := h.paths[key]; ok {
 		p.n++
@@ -313,7 +293,7 @@ func Listen(ctx context.Context, addr string, log *slog.Logger) (*Counter, error
 	if err != nil {
 		return nil, err
 	}
-	// Room for bursts while the reader is busy (the kernel may cap it).
+
 	_ = conn.(*net.UDPConn).SetReadBuffer(1 << 20)
 	c := NewCounter()
 	c.addr = conn.LocalAddr()

@@ -24,11 +24,8 @@ func newMaintenanceCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// timeLayouts are the times --from and --to take, UTC unless they say.
 var timeLayouts = []string{time.RFC3339, "2006-01-02T15:04Z07:00", "2006-01-02T15:04Z", "2006-01-02T15:04", "2006-01-02 15:04"}
 
-// parseWhen reads a time: "now", or a date and time (UTC unless it has an
-// offset).
 func parseWhen(flag, s string) (time.Time, error) {
 	if s == "" || s == "now" {
 		return time.Now().UTC(), nil
@@ -98,8 +95,6 @@ uptime isn't counted. Times are UTC unless they carry an offset.`,
 	return cmd
 }
 
-// newMaintenanceMoveCmd posts an update moving a window to state to;
-// done is the verb its success line starts with ("Completed").
 func newMaintenanceMoveCmd(g *globals, use, done, short string, to apitypes.IncidentState, def string) *cobra.Command {
 	var message string
 	cmd := &cobra.Command{

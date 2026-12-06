@@ -36,31 +36,20 @@ import (
 // behind a port that accepts, for up to node.HoldFor (ADR 0091).
 const keyedRetryFor = 10 * time.Second
 
-// upstreamFileMode lets Caddy (the directory's group) read the files.
 const upstreamFileMode = 0o640
 
-// keyed reports whether r's upstream lives in a file: it has a Key, it
-// proxies, and opts keep upstreams in files.
 func keyed(opts Options, r node.Route) bool {
 	return opts.UpstreamsDir != "" && r.Key != "" && r.RedirectTo == "" && r.Stopped == ""
 }
 
-// keyedDial is the dial address of a keyed route. dir is clean
-// (validUpstreamsDir), so a plain join is filepath.Join's.
 func keyedDial(dir, key string) string { return "{file." + dir + "/" + key + "}" }
 
-// keyedRetry is every keyed route's retry setting, shared: it never
-// changes.
 var keyedRetry = &loadBalancing{TryDuration: keyedRetryFor.String(), TryInterval: holdInterval.String()}
 
-// keyedTag is an analytics tag ("site.service.release") of a keyed route
-// with the release read from <key>.release.
 func keyedTag(dir, key, tag string) string {
 	return tag[:strings.LastIndexByte(tag, '.')+1] + "{file." + dir + "/" + key + ".release}"
 }
 
-// keyedFiles are the files the config of routes reads: path → content.
-// Routes with one key must agree on what goes in its files.
 func keyedFiles(opts Options, routes []node.Route) (map[string]string, error) {
 	files := map[string]string{}
 	set := func(path, content string) error {
@@ -86,9 +75,6 @@ func keyedFiles(opts Options, routes []node.Route) (map[string]string, error) {
 	return files, nil
 }
 
-// writeUpstreamFile replaces path's content atomically: Caddy reads the
-// old file or the new one, never half of one. It is synced before the
-// rename, so a crash leaves no empty file for Caddy to dial.
 func writeUpstreamFile(path, content string) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
@@ -125,8 +111,6 @@ func CheckUpstreamsDir(dir string) error {
 	return writeUpstreamFile(filepath.Join(dir, ".check"), "")
 }
 
-// validUpstreamsDir keeps the directory a plain absolute path: it goes
-// into placeholders, where Caddy would expand "{" or "}".
 func validUpstreamsDir(dir string) bool {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
 		return false
@@ -139,8 +123,6 @@ func validUpstreamsDir(dir string) bool {
 	return true
 }
 
-// validKey accepts a route key: lower-case letters and digits, as file
-// names in the upstreams directory and in placeholders.
 func validKey(k string) bool {
 	if k == "" || len(k) > 64 {
 		return false
@@ -153,13 +135,8 @@ func validKey(k string) bool {
 	return true
 }
 
-// upstreamFiles is what the upstreams directory holds, as far as the
-// Proxy knows: path → content.
 type upstreamFiles map[string]string
 
-// before writes the files want has that don't exist yet, ahead of the
-// config that reads them. A file it didn't know is read once, so after a
-// restart only a changed one is written, and only after the load.
 func (u upstreamFiles) before(want map[string]string) error {
 	for path, content := range want {
 		if _, ok := u[path]; ok {
@@ -181,9 +158,6 @@ func (u upstreamFiles) before(want map[string]string) error {
 	return nil
 }
 
-// after writes the files want changes, once the config that reads them
-// runs, and removes those no route reads any more. sweep also removes
-// files in dir the Proxy never knew (a route gone while dock was down).
 func (u upstreamFiles) after(dir string, want map[string]string, sweep bool) error {
 	var errs []error
 	for path, content := range want {

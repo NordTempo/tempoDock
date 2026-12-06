@@ -38,15 +38,13 @@ type Runtime struct {
 	images     map[string]string
 	networks   map[string]node.Labels
 	volumes    map[string]node.Labels
-	// data is what volumes hold, for jobs that archive or unpack one
-	// (SetVolumeData).
+
 	data   map[string][]byte
 	routes []node.Route
 	certs  []node.Certificate
 	ops    []string
 	logs   map[string][]node.LogLine
-	// changed is closed (and cleared) when logs or a container's state
-	// change, waking Logs followers.
+
 	changed  chan struct{}
 	subs     []chan node.ContainerEvent
 	nextPort int
@@ -58,9 +56,9 @@ type Runtime struct {
 	stopErr    error
 	restartErr error
 	resumeErr  error
-	// removeVolumeErr fails RemoveVolume (FailRemoveVolume).
+
 	removeVolumeErr error
-	// openRequests is what OpenRequests answers (SetOpenRequests).
+
 	openRequests int
 	healthErr    func(node.ContainerSpec) error
 	exitOnStart  bool
@@ -68,34 +66,29 @@ type Runtime struct {
 	routesHold   *routesHold
 	healthGate   chan struct{}
 	buildGate    chan struct{}
-	builderCaps  node.BuilderSettings // the last ConfigureBuilder
-	// passHealth, when set (PassHealthAfter), turns a started container's
-	// health from starting to healthy that long after it starts.
+	builderCaps  node.BuilderSettings
+
 	passHealth  time.Duration
 	stopGate    chan struct{}
 	domainCheck func(hostname string) node.DomainCheck
-	// domainChecks are the last 100 CheckDomain calls, "<hostname> zone=<zone>".
+
 	domainChecks []string
 	dialAddr     string
-	// forwards are Forward's listeners by the port asked for; each
-	// listens on a free loopback port (ForwardAddr).
+
 	forwards map[int]net.Listener
-	// occupied are host ports something outside Dock listens on (Occupy).
+
 	occupied map[int]bool
 	onJob    func(context.Context, node.JobSpec) (node.JobResult, error)
-	// onRunning is WatchRunning's function.
+
 	onRunning func(running []node.Container)
 	jobs      []node.JobSpec
-	// sidecars are EnsureSidecar's specs by name; sidecarErr fails it.
+
 	sidecars   map[string]node.SidecarSpec
 	sidecarErr error
 
-	// imageVolumes are the VOLUMEs images declare (SetImageVolumes);
-	// keptAnon names the containers Remove kept the anonymous volumes of.
 	imageVolumes map[string][]string
 	keptAnon     []string
 
-	// tunnel is what EnsureTunnel last ran; nil when cloudflared isn't.
 	tunnel *node.TunnelSpec
 
 	traffic    []node.HostTraffic
@@ -108,16 +101,13 @@ type Runtime struct {
 
 	analytics fakeAnalytics
 
-	// archives are the log archives by service and release (logarchive.go).
 	archives   map[string]map[string]*fakeArchive
 	archiveErr error
 
-	// probes are scripted uptime probe results (probe.go).
 	probes fakeProbes
-	// hostChecks are scripted host check results (hostcheck.go).
+
 	hostChecks fakeHostChecks
 
-	// scans are scripted image scans (scan.go).
 	scans fakeScans
 }
 
@@ -205,9 +195,6 @@ func (r *Runtime) SetHealth(id, health, output string) {
 // starting.
 func (r *Runtime) PassHealthAfter(d time.Duration) { r.mu.Lock(); r.passHealth = d; r.mu.Unlock() }
 
-// passHealthLater arms passHealth's one-shot timer for container id,
-// started at started; a restart since (a new StartedAt) or a health
-// state other than starting leaves it alone. Called with r.mu held.
 func (r *Runtime) passHealthLater(id string, started time.Time) {
 	if r.passHealth <= 0 {
 		return
@@ -224,11 +211,6 @@ func (r *Runtime) passHealthLater(id string, started time.Time) {
 	})
 }
 
-// demoCrashLoop is a `make dev` demo of a crash loop's diagnosis (ADR
-// 0071), for a service with the variable DEMO_CRASH_LOOP=<exit code>:
-// 8 s after it starts (past a deploy's grace), its container says a
-// variable is missing and exits with code, and Docker restarts it, five
-// times a second apart.
 func (r *Runtime) demoCrashLoop(id string, code int) {
 	for i := range 5 {
 		time.AfterFunc(time.Duration(8+i)*time.Second, func() {
@@ -261,10 +243,9 @@ func (r *Runtime) FailHealthCheck(fn func(node.ContainerSpec) error) {
 // health checks fail and a die event is emitted.
 func (r *Runtime) ExitOnStart(exit bool) { r.mu.Lock(); r.exitOnStart = exit; r.mu.Unlock() }
 
-// routesHold blocks the ApplyRoutes calls match picks until release.
 type routesHold struct {
 	match   func([]node.Route) bool
-	held    chan struct{} // closed when the first matching call waits
+	held    chan struct{}
 	release chan struct{}
 	once    sync.Once
 }
@@ -415,7 +396,6 @@ func (r *Runtime) AddLogs(name string, lines ...string) { r.addLogs(name, "stdou
 // AddStderr appends stderr lines to a container, by name.
 func (r *Runtime) AddStderr(name string, lines ...string) { r.addLogs(name, "stderr", lines) }
 
-// addLogs appends lines written to stream to the container named name.
 func (r *Runtime) addLogs(name, stream string, lines []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -429,9 +409,6 @@ func (r *Runtime) addLogs(name, stream string, lines []string) {
 	r.notifyLocked()
 }
 
-// containerIDs numbers the containers of every fake runtime in the
-// process: like Docker's, an ID names one container on any server (the
-// control plane keys its removals by ID alone).
 var containerIDs atomic.Int64
 
 // WatchRunning calls fn with every running container each time the set
@@ -444,7 +421,6 @@ func (r *Runtime) WatchRunning(fn func(running []node.Container)) {
 	r.mu.Unlock()
 }
 
-// runningLocked calls WatchRunning's function (r.mu held).
 func (r *Runtime) runningLocked() {
 	if r.onRunning == nil {
 		return
@@ -458,7 +434,6 @@ func (r *Runtime) runningLocked() {
 	r.onRunning(running)
 }
 
-// notifyLocked wakes Logs followers (r.mu held).
 func (r *Runtime) notifyLocked() {
 	if r.changed != nil {
 		close(r.changed)
@@ -466,7 +441,6 @@ func (r *Runtime) notifyLocked() {
 	}
 }
 
-// changedLocked returns a channel closed at the next change (r.mu held).
 func (r *Runtime) changedLocked() <-chan struct{} {
 	if r.changed == nil {
 		r.changed = make(chan struct{})
@@ -518,8 +492,6 @@ func (r *Runtime) Emit(ev node.ContainerEvent) {
 	r.mu.Unlock()
 }
 
-// sendLocked delivers ev to subscribers without blocking (r.mu held), like
-// the events Docker emits for the runtime's own Stop and Remove.
 func (r *Runtime) sendLocked(ev node.ContainerEvent) {
 	if ev.Time.IsZero() {
 		ev.Time = time.Now()
@@ -638,8 +610,6 @@ func (r *Runtime) PruneImages(_ context.Context, req node.PruneImagesRequest) (n
 	return node.PruneResult{}, nil
 }
 
-// pruneOp is how a prune request is recorded: keep and repos always, the
-// other lists and flags when set.
 func pruneOp(req node.PruneImagesRequest) string {
 	s := "keep=" + strings.Join(req.Keep, ",") + " repos=" + strings.Join(req.Repos, ",")
 	for _, l := range []struct {
@@ -1071,9 +1041,6 @@ func (r *Runtime) Logs(ctx context.Context, id string, opts node.LogOptions) (<-
 	return ch, nil
 }
 
-// follow sends a container's lines from index pos on (skipping those
-// before since), then new ones as they are added, until the container
-// isn't running or ctx ends.
 func (r *Runtime) follow(ctx context.Context, id string, pos int, since time.Time, ch chan<- node.LogLine) {
 	defer close(ch)
 	for {
@@ -1129,7 +1096,7 @@ func (r *Runtime) DialTo(addr string) { r.mu.Lock(); r.dialAddr = addr; r.mu.Unl
 // running service containers and sidecars (by name); the connection goes
 // to the DialTo address.
 func (r *Runtime) Dial(ctx context.Context, req node.DialRequest) (net.Conn, error) {
-	// The container's fields are read under the lock: Stop changes them.
+
 	r.mu.Lock()
 	c, ok := r.containers[req.ContainerID]
 	var service string
@@ -1186,9 +1153,7 @@ func (r *Runtime) Exec(ctx context.Context, req node.ExecRequest) (int, error) {
 		_, err := fmt.Fprintln(st.Stdout, strings.Join(req.Cmd, " "))
 		return 0, err
 	}
-	// Like the node link, a write in progress holds the session until it
-	// returns (JobStream.Cut frees it); a wait for input doesn't. Writes
-	// are admitted under mu, so none starts once the session ended.
+
 	var mu sync.Mutex
 	writing, ended := false, false
 	done := make(chan error, 1)
@@ -1264,9 +1229,6 @@ func (r *Runtime) Forward(_ context.Context, port int) (net.Listener, error) {
 	return ln, nil
 }
 
-// portBound reports whether a host port is bound on this server: by a
-// forward, a running container or something Occupy put there. Called
-// with mu held.
 func (r *Runtime) portBound(port int) bool {
 	if ln, ok := r.forwards[port]; (ok && !isClosed(ln)) || r.occupied[port] {
 		return true
@@ -1298,7 +1260,6 @@ func (r *Runtime) ForwardAddr(port int) string {
 	return ""
 }
 
-// fakeListener remembers being closed, so a port can be forwarded again.
 type fakeListener struct {
 	net.Listener
 	closed atomic.Bool
@@ -1413,8 +1374,6 @@ func (r *Runtime) syncJob(spec node.JobSpec) (node.JobResult, error) {
 // it does without one.
 var ErrDefault = errors.New("fake: answer as by default")
 
-// tarVolume is the volume a job archives or unpacks, as the fake plays
-// it: a script containing op ("tar -cf" or "tar -xf") with one mount.
 func tarVolume(spec node.JobSpec, op string) (string, bool) {
 	if !strings.Contains(spec.Script, op) || len(spec.Mounts) != 1 {
 		return "", false
@@ -1552,7 +1511,7 @@ func (r *Runtime) RunJob(ctx context.Context, spec node.JobSpec) (node.JobResult
 		}
 	}
 	if st := spec.Stream; st != nil && st.Stdin != nil {
-		// Like `cat`: the input comes back as output, until its end.
+
 		var out strings.Builder
 		w := io.Writer(&out)
 		if st.Stdout != nil {
@@ -1564,8 +1523,6 @@ func (r *Runtime) RunJob(ctx context.Context, spec node.JobSpec) (node.JobResult
 	return node.JobResult{}, nil
 }
 
-// pauseLocked checks spec.Pause like Docker's runtime and pauses the
-// running ones, returning their IDs (r.mu held).
 func (r *Runtime) pauseLocked(spec node.JobSpec) ([]string, error) {
 	want := node.Labels{ControlPlane: spec.Labels.ControlPlane}
 	for _, id := range spec.Pause {
@@ -1586,7 +1543,6 @@ func (r *Runtime) pauseLocked(spec node.JobSpec) ([]string, error) {
 	return paused, nil
 }
 
-// unpause ends RunJob's pause of ids, those still there and paused.
 func (r *Runtime) unpause(ids []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1697,7 +1653,7 @@ func (r *Runtime) WarmBuilder(context.Context) error {
 func (r *Runtime) ConfigureBuilder(_ context.Context, s node.BuilderSettings) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if s.MemoryMB > 0 { // 0 keeps the caps it has, as a real builder does
+	if s.MemoryMB > 0 {
 		r.builderCaps = s
 		r.op("configure builder parallel=%d memory=%d cpus=%g", s.Parallel, s.MemoryMB, s.CPUs)
 	} else {
@@ -1761,7 +1717,7 @@ func (r *Runtime) ApplyRoutes(ctx context.Context, routes []node.Route, certs []
 func (r *Runtime) CheckDomain(_ context.Context, hostname, zone string) (node.DomainCheck, error) {
 	r.mu.Lock()
 	fn := r.domainCheck
-	if len(r.domainChecks) == 100 { // `make dev` checks pending domains for as long as it runs
+	if len(r.domainChecks) == 100 {
 		r.domainChecks = r.domainChecks[1:]
 	}
 	r.domainChecks = append(r.domainChecks, hostname+" zone="+zone)
@@ -1775,10 +1731,6 @@ func (r *Runtime) CheckDomain(_ context.Context, hostname, zone string) (node.Do
 	return node.DomainCheck{ExpectedIPs: []string{"127.0.0.1"}, ResolvedIPs: []string{"127.0.0.1"}, DNSOK: true, CertificateOK: true}, nil
 }
 
-// demoPendingDomain reports whether DOCK_FAKE_PENDING_DOMAINS (hostnames,
-// comma-separated) names hostname: a `make dev` daemon keeps those
-// waiting for DNS, so the UI shows the record to create. Read per check,
-// which runs every few seconds at most per pending domain.
 func demoPendingDomain(hostname string) bool {
 	for h := range strings.SplitSeq(os.Getenv("DOCK_FAKE_PENDING_DOMAINS"), ",") {
 		if strings.EqualFold(strings.TrimSpace(h), hostname) {
@@ -1844,9 +1796,6 @@ func (r *Runtime) HostStats(context.Context) (node.HostStats, error) {
 	return r.host, nil
 }
 
-// fakeMemoryParts makes up a breakdown of used memory and its total: 48
-// MiB per running app container, typical platform and system units and
-// kernel memory. r.mu is held.
 func (r *Runtime) fakeMemoryParts() (parts []node.MemoryPart, used uint64) {
 	parts = []node.MemoryPart{
 		{Group: node.MemoryPlatform, Name: "BuildKit", Bytes: 412 << 20},
@@ -1901,7 +1850,6 @@ func (r *Runtime) ContainerStats(_ context.Context, ids []string) ([]node.Contai
 	return out, nil
 }
 
-// demoLogLines is DOCK_FAKE_LOGS's content, read once.
 var demoLogLines = sync.OnceValue(func() []string {
 	path := os.Getenv("DOCK_FAKE_LOGS")
 	if path == "" {
@@ -1914,10 +1862,6 @@ var demoLogLines = sync.OnceValue(func() []string {
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
 })
 
-// demoLogs is the output a `make dev` daemon gives every container it
-// starts when DOCK_FAKE_LOGS names a file: its lines, a few seconds apart
-// and ending now, on stdout, or stderr for lines that start with "E ".
-// Without it containers start silent, as in tests.
 func demoLogs() []node.LogLine {
 	lines := demoLogLines()
 	out := make([]node.LogLine, 0, len(lines))

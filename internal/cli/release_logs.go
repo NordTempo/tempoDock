@@ -51,11 +51,7 @@ func (g *globals) viewRelease(ctx context.Context, s *session, r apitypes.Releas
 	path := releaseTarget(r).servicePath()
 	logs := &releaseLogs{}
 	var err error
-	// A release that never started a container has no output, and one
-	// that deployed an image may have no build log: neither is an error.
-	// Its diagnosis holds the output from before Dock stopped the
-	// container. The log goes on with what the app wrote while shutting
-	// down, which can push the error out of the last n lines.
+
 	if logs.Container = diagnosedTail(ctx, s, path, r, n); len(logs.Container) == 0 {
 		if logs.Container, err = containerTail(ctx, s, path, r.Number, n); err != nil && output.ExitCodeOf(err) != output.ExitNotFound {
 			g.io.Warnf("Could not read the output of release %d: %v", r.Number, err)

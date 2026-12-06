@@ -51,15 +51,13 @@ type sshValue struct{ value, file string }
 // address does.
 func (c Checker) readSSH() sshSettings {
 	s := sshSettings{values: map[string]sshValue{}, all: map[string]sshValue{}}
-	// Missing is no SSH server; anything else (a directory Dock can't
-	// enter) is one Dock can't read.
+
 	if _, err := c.stat(sshdConfig); isNotExist(err) {
 		return s
 	}
 	s.installed = true
 	c.readSSHFile(&s, sshdConfig, s.values, 0)
-	// A ListenAddress with a port listens there; one without, or none at
-	// all, listens on the Port lines' ports, 22 without any.
+
 	s.ports = s.listenPorts
 	if !s.listens || s.bareListen {
 		def := s.portLines
@@ -88,8 +86,7 @@ func (c Checker) readSSHFile(s *sshSettings, file string, into map[string]sshVal
 		}
 		return
 	}
-	// into is where this file's values go: the global section, `Match
-	// all`'s, or nil inside a Match block with criteria.
+
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	for sc.Scan() {
 		key, value := sshLine(sc.Text())
@@ -125,8 +122,7 @@ func (c Checker) readSSHFile(s *sshSettings, file string, into map[string]sshVal
 			continue
 		case key == "listenaddress":
 			s.listens = true
-			// "host:port" or "[v6]:port" listens on that port; a bare
-			// address on the Port lines' (SplitHostPort refuses it).
+
 			n := 0
 			if _, p, err := net.SplitHostPort(firstWord(value)); err == nil {
 				n, _ = strconv.Atoi(p)
@@ -138,12 +134,12 @@ func (c Checker) readSSHFile(s *sshSettings, file string, into map[string]sshVal
 			}
 			continue
 		case key == "challengeresponseauthentication":
-			key = "kbdinteractiveauthentication" // the old name
+			key = "kbdinteractiveauthentication"
 		}
 		if _, set := into[key]; !set {
 			v := firstWord(value)
 			if key == "authenticationmethods" {
-				v = value // a list of method lists
+				v = value
 			}
 			into[key] = sshValue{value: strings.ToLower(v), file: file}
 		}
@@ -165,13 +161,13 @@ func (c Checker) glob(pattern string) (matches []string, unreadable string) {
 				case err == nil:
 					next = append(next, filepath.Join(dir, elem))
 				case !isNotExist(err) && !errors.Is(err, syscall.ENOTDIR) && unreadable == "":
-					unreadable = dir // a directory on the way it can't enter
+					unreadable = dir
 				}
 				continue
 			}
 			entries, err := os.ReadDir(c.path(dir))
 			if err != nil {
-				// A file where a wildcard expects a directory matches nothing.
+
 				if !isNotExist(err) && !errors.Is(err, syscall.ENOTDIR) && unreadable == "" {
 					unreadable = dir
 				}
@@ -208,13 +204,13 @@ func sshLine(line string) (key, value string) {
 	escaped := false
 	for j, r := range value {
 		if escaped {
-			escaped = false // a backslash takes the next character as it is
+			escaped = false
 			continue
 		}
 		if r == '\\' {
 			escaped = true
 		} else if (r == '"' || r == '\'') && (quote == 0 || quote == r) {
-			quote = r ^ quote // opens, or closes the one open
+			quote = r ^ quote
 		} else if r == '#' && quote == 0 && (j == 0 || value[j-1] == ' ' || value[j-1] == '\t') {
 			value = value[:j]
 			break
@@ -235,8 +231,7 @@ func sshArgs(value string) []string {
 	for _, r := range value {
 		switch {
 		case escaped:
-			// A glob character keeps its backslash, so Include matches it
-			// as itself (site\[1].conf), as sshd's glob does.
+
 			if strings.ContainsRune(`*?[]`, r) {
 				arg.WriteRune('\\')
 			}

@@ -303,7 +303,7 @@ func replaceBinary(ctx context.Context, src update.Source, version, asset, exe s
 		return false, unwritable(exe, version, err)
 	}
 	tmp := f.Name()
-	defer func() { _ = os.Remove(tmp) }() // a no-op after the rename
+	defer func() { _ = os.Remove(tmp) }()
 	signed, err = update.Fetch(ctx, src, version, asset, f)
 	if cerr := f.Close(); err == nil {
 		err = cerr

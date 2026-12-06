@@ -16,11 +16,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data"
 )
 
-// catalogSQL reads every user table, view, materialized view and foreign
-// table (partitions are covered by their parent) with columns, keys,
-// foreign keys, indexes and constraints, as one JSON document whose shape
-// matches apitypes.DataTable plus index columns. One round trip, whatever
-// the number of tables.
 const catalogSQL = `
 SELECT coalesce(json_agg(r ORDER BY r.schema, r.name), '[]')::text FROM (
   SELECT n.nspname AS schema, c.relname AS name,
@@ -83,49 +78,37 @@ SELECT coalesce(json_agg(r ORDER BY r.schema, r.name), '[]')::text FROM (
     AND n.nspname !~ '^pg_(toast|temp_)'
 ) r`
 
-// rawTable is one table as catalogSQL returns it.
 type rawTable struct {
 	apitypes.DataTable
 	Idx []rawIndex `json:"idx"`
 }
 
-// rawIndex is an index plus its key columns (nil for expression or partial
-// indexes).
 type rawIndex struct {
 	apitypes.DataIndex
 	Cols []string `json:"cols"`
 }
 
-// colRef names a column, for sensitive marks.
 type colRef struct{ schema, table, column string }
 
-// catalog is one introspection of a database, shared by every caller until
-// it expires. Nothing in it is modified after load.
 type catalog struct {
 	readAt time.Time
 	tables []apitypes.DataTable
-	// byName finds a table by tableKey(schema, name).
+
 	byName map[string]*tableMeta
-	// incoming lists the foreign keys referencing each table, by
-	// tableKey, in schema/table/constraint order.
+
 	incoming map[string][]incomingFK
 }
 
-// tableMeta is a table plus what the engine needs to read and write it.
 type tableMeta struct {
 	*apitypes.DataTable
-	// col finds a column's index in Columns.
+
 	col map[string]int
-	// key orders pages: the primary key, else a unique index on NOT NULL
-	// columns. Empty: sysKey.
+
 	key []string
-	// sysKey is the system columns that order pages of a table without
-	// a key (ctid; tableoid too for partitioned tables). Empty with an
-	// empty key (views, foreign tables): pages go by offset.
+
 	sysKey []string
 }
 
-// incomingFK is a foreign key of from that references some table.
 type incomingFK struct {
 	from *tableMeta
 	fk   apitypes.DataForeignKey
@@ -133,8 +116,6 @@ type incomingFK struct {
 
 func tableKey(schema, name string) string { return schema + "\x00" + name }
 
-// table resolves "schema.name". Names may contain dots, so every split is
-// tried.
 func (cat *catalog) table(name string) (*tableMeta, error) {
 	for i := 0; i < len(name); i++ {
 		if name[i] == '.' {
@@ -168,9 +149,6 @@ func (e *Engine) Schema(ctx context.Context, t data.Target, c data.Call, sensiti
 	return markSensitive(cat, marks), nil
 }
 
-// markSensitive returns cat's schema with marks applied. Tables without a
-// sensitive column share the cached column slices; callers must not modify
-// the result.
 func markSensitive(cat *catalog, marks map[colRef]bool) apitypes.DataSchema {
 	out := apitypes.DataSchema{ReadAt: cat.readAt, Tables: slices.Clone(cat.tables)}
 	if len(marks) == 0 {
@@ -194,9 +172,6 @@ func markSensitive(cat *catalog, marks map[colRef]bool) apitypes.DataSchema {
 	return out
 }
 
-// catalog returns the service's cached catalog, or reads it on cn. Reads
-// run in a read transaction (inTx) and also count a few never-analysed
-// tables (countUnanalysed); Commit's read outside one doesn't.
 func (e *Engine) catalog(ctx context.Context, t data.Target, cn *conn, inTx bool) (*catalog, error) {
 	e.mu.Lock()
 	cat := e.schemas[t.ServiceID]
@@ -225,19 +200,11 @@ func (e *Engine) catalog(ctx context.Context, t data.Target, cn *conn, inTx bool
 	return cat, nil
 }
 
-// Exact counts for never-analysed tables, whose reltuples is -1 until the
-// first ANALYZE or autovacuum: rather than "unknown", count the smallest
-// few, each under a short statement timeout.
 const (
 	maxExactCounts    = 4
 	exactCountTimeout = 200 * time.Millisecond
 )
 
-// countUnanalysed sets ExactRows on up to maxExactCounts never-analysed
-// tables and materialized views of cat, smallest first, as the reader in
-// cn's read transaction. Each count runs in a savepoint under
-// e.countTimeout, so a timeout (or any database error) only leaves that
-// table unknown and the transaction, its timeouts included, as it was.
 func (e *Engine) countUnanalysed(ctx context.Context, cn *conn, cat *catalog) error {
 	var todo []*apitypes.DataTable
 	for i := range cat.tables {
@@ -270,7 +237,6 @@ func (e *Engine) countUnanalysed(ctx context.Context, cn *conn, cat *catalog) er
 	return nil
 }
 
-// parseCatalog builds a catalog from catalogSQL's document.
 func parseCatalog(doc []byte, readAt time.Time) (*catalog, error) {
 	var raw []rawTable
 	if err := json.Unmarshal(doc, &raw); err != nil {
@@ -321,8 +287,6 @@ func parseCatalog(doc []byte, readAt time.Time) (*catalog, error) {
 	return cat, nil
 }
 
-// pageKey picks the columns that make a page order total: the primary key,
-// else the unique index on NOT NULL columns with the fewest columns.
 func pageKey(tm *tableMeta, idx []rawIndex) []string {
 	if len(tm.PrimaryKey) > 0 {
 		return tm.PrimaryKey
@@ -353,7 +317,6 @@ func nonNil[T any](s []T) []T {
 	return s
 }
 
-// markSet indexes sensitive columns.
 func markSet(sensitive []apitypes.DataColumnRef) map[colRef]bool {
 	marks := make(map[colRef]bool, len(sensitive))
 	for _, s := range sensitive {
@@ -362,8 +325,6 @@ func markSet(sensitive []apitypes.DataColumnRef) map[colRef]bool {
 	return marks
 }
 
-// masks returns which of tm's columns a call must not see: its sensitive
-// columns for masked calls, none otherwise.
 func masks(c data.Call, tm *tableMeta) map[string]bool {
 	if !c.Masked {
 		return nil
@@ -380,8 +341,6 @@ func masks(c data.Call, tm *tableMeta) map[string]bool {
 	return out
 }
 
-// noEquality reports whether a type has no = operator, so comparisons go
-// through its text output.
 func noEquality(typeName string) bool {
 	switch strings.TrimPrefix(typeName, "_") {
 	case "json", "xml", "point", "line", "lseg", "box", "path", "polygon", "circle":

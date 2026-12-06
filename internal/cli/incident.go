@@ -24,16 +24,13 @@ func newIncidentCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// incidentPath is an incident's API path.
 func incidentPath(id string) string { return apiPrefix + "/incidents/" + url.PathEscape(id) }
 
-// impactNames are the impacts --component takes, short and full.
 var impactNames = map[string]apitypes.ComponentStatus{
 	"degraded": apitypes.StatusDegraded, "partial": apitypes.StatusPartialOutage, "partial_outage": apitypes.StatusPartialOutage,
 	"major": apitypes.StatusMajorOutage, "major_outage": apitypes.StatusMajorOutage,
 }
 
-// parseImpacts reads --component NAME:IMPACT flags.
 func parseImpacts(flags []string) ([]apitypes.StatusImpact, error) {
 	out := make([]apitypes.StatusImpact, 0, len(flags))
 	for _, f := range flags {
@@ -48,7 +45,6 @@ func parseImpacts(flags []string) ([]apitypes.StatusImpact, error) {
 	return out, nil
 }
 
-// impactsLine is what an incident does, in a line.
 func impactsLine(ims []apitypes.StatusImpact) string {
 	parts := make([]string, len(ims))
 	for i, im := range ims {
@@ -123,7 +119,6 @@ func newIncidentShowCmd(g *globals) *cobra.Command {
 	}
 }
 
-// startsText is when an incident started, or a window's time.
 func startsText(inc apitypes.StatusIncident) string {
 	if inc.Kind == apitypes.KindMaintenance && inc.EndsAt != nil {
 		return inc.StartedAt.UTC().Format("2 Jan 15:04") + " to " + inc.EndsAt.UTC().Format("15:04 MST")
@@ -131,8 +126,6 @@ func startsText(inc apitypes.StatusIncident) string {
 	return ago(inc.StartedAt)
 }
 
-// printIncident shows an incident: what it is and does, then its
-// updates oldest first.
 func printIncident(g *globals, inc apitypes.StatusIncident) error {
 	w := g.io.Out
 	_, _ = fmt.Fprintf(w, "%s %q on %s: %s %s\n", inc.ID, inc.Title, inc.Page, inc.Kind, inc.State)
@@ -164,7 +157,6 @@ func printIncident(g *globals, inc apitypes.StatusIncident) error {
 	return t.Flush()
 }
 
-// printIncidentDone says what happened to an incident and where it is.
 func printIncidentDone(g *globals, inc apitypes.StatusIncident, done string) error {
 	return g.io.Print(inc, func() error {
 		msg := fmt.Sprintf("%s %s (%s)", done, inc.ID, inc.State)
@@ -223,7 +215,6 @@ scope; a token limited to a project names only components built from it.`,
 	return cmd
 }
 
-// postUpdate posts an update on an incident.
 func postUpdate(ctx context.Context, g *globals, id string, req apitypes.PostIncidentUpdateRequest, done string) error {
 	s, err := g.connect()
 	if err != nil {

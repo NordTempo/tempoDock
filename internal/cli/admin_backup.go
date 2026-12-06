@@ -25,7 +25,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// secretsWarning goes with every control plane archive written.
 const secretsWarning = "It holds every secret of the platform (secret.key opens all variables and credentials, link.key is what nodes trust): keep it 0600, store it encrypted, and delete copies you no longer need."
 
 // newAdminBackupCmd is `dock admin backup`: the control plane's state in
@@ -80,9 +79,6 @@ type adminBackupOptions struct {
 	move       bool
 }
 
-// adminBackup writes the archive as o says, gzipped. A file is written
-// next to its final name and renamed once complete, so a failed backup
-// never leaves a file that looks whole.
 func adminBackup(ctx context.Context, stdout, stderr io.Writer, cfg config.Config, o adminBackupOptions) error {
 	if _, err := os.Stat(cfg.DBPath()); err != nil {
 		if errors.Is(err, fs.ErrPermission) {
@@ -163,7 +159,6 @@ never restored anywhere: delete %s and start dock.
 	return nil
 }
 
-// writeArchive writes a gzipped archive of src to w.
 func writeArchive(ctx context.Context, w io.Writer, src cpbackup.Source) (cpbackup.Manifest, error) {
 	gz := gzip.NewWriter(w)
 	m, err := cpbackup.Write(ctx, gz, src)
@@ -173,9 +168,6 @@ func writeArchive(ctx context.Context, w io.Writer, src cpbackup.Source) (cpback
 	return m, gz.Close()
 }
 
-// writeArchiveFile writes a gzipped archive of src to path, created 0600:
-// first as path.partial, renamed when complete. An existing file is never
-// overwritten.
 func writeArchiveFile(ctx context.Context, path string, src cpbackup.Source) (cpbackup.Manifest, int64, error) {
 	if _, err := os.Lstat(path); err == nil {
 		return cpbackup.Manifest{}, 0, usageError(path+" already exists", "Pick another name with -o.")
@@ -208,7 +200,6 @@ func writeArchiveFile(ctx context.Context, path string, src cpbackup.Source) (cp
 	return m, cw.n, nil
 }
 
-// countWriter counts what goes through it.
 type countWriter struct {
 	w io.Writer
 	n int64
@@ -220,10 +211,6 @@ func (c *countWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// fixDBOwner gives the database's -wal and -shm files back to the
-// database's owner. Root opening a stopped control plane's database
-// (`dock admin backup --move`) can create them; SQLite removes them on
-// close, but one left behind owned by root would stop dock serve.
 func fixDBOwner(db string) {
 	fi, err := os.Stat(db)
 	if err != nil {
@@ -300,8 +287,6 @@ one. ` + "`dock admin recover`" + ` shows what will be restored and ends the mod
 	return cmd
 }
 
-// openArchiveArg opens the archive named on the command line (- for
-// stdin).
 func openArchiveArg(stdin io.Reader, name string) (io.Reader, func(), error) {
 	if name == "-" {
 		return stdin, func() {}, nil
@@ -380,8 +365,6 @@ func adminRestore(ctx context.Context, stderr io.Writer, in io.Reader, cfg confi
 	return nil
 }
 
-// chownTree gives root and everything under it to the named system user
-// and its group.
 func chownTree(root, name string) error {
 	u, err := user.Lookup(name)
 	if err != nil {
