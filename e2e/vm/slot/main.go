@@ -97,7 +97,12 @@ func (l slotLock) release() { _ = l.f.Close() }
 // process holds it.
 func (h host) lock(name string) (slotLock, error) {
 	// Read-only is enough for flock, and lets another user's file serve.
-	f, err := os.OpenFile(h.lockFile(name), os.O_CREATE|os.O_RDONLY|syscall.O_NOFOLLOW, 0o644)
+	// Created only when missing: with fs.protected_regular, an O_CREAT
+	// open of another user's file in /tmp is refused.
+	f, err := os.OpenFile(h.lockFile(name), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		f, err = os.OpenFile(h.lockFile(name), os.O_CREATE|os.O_RDONLY|syscall.O_NOFOLLOW, 0o644)
+	}
 	if err != nil {
 		return slotLock{}, err
 	}

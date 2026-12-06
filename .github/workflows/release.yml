@@ -186,7 +186,10 @@ jobs:
                 exit 1
               fi
             fi
-            echo "::notice::$GITHUB_REF_NAME is published already"
+            # The steps after this one ship the published bytes, not this
+            # attempt's build.
+            rm -rf dist && gh release download "$GITHUB_REF_NAME" -D dist
+            echo "::notice::$GITHUB_REF_NAME is published already; the steps after this one use its assets"
             exit 0
           fi
           flags=()
