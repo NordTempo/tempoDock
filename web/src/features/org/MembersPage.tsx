@@ -594,13 +594,14 @@ function GroupsField({
   onToggle: (group: string, add: boolean) => void;
 }) {
   if (allGroups.length === 0) return <span className="text-mut">none</span>;
+  const shown = groups.length ? groups.join(", ") : "No group";
   return (
     <Menu
-      label={`Groups of ${email}`}
+      label={`Groups of ${email}: ${shown}`}
       button={
         <span className="field inline-flex max-w-[280px] items-center gap-2 py-0.5 text-left">
           <span className={`truncate ${groups.length ? "" : "text-mut"}`}>
-            {groups.length ? groups.join(", ") : "No group"}
+            {shown}
           </span>
           <span aria-hidden className="ml-auto text-mut">
             ▾

@@ -40,6 +40,15 @@ export function TracesView({
   const { data: list } = useSuspenseQuery(tracesQuery(serviceRef, filter));
   const [open, setOpen] = useState<string>();
   const longest = Math.max(1, ...list.traces.map((t) => t.duration_ms));
+  // Off is a state, not a failure: said the way Metrics says it.
+  if (list.tracing_off)
+    return (
+      <p className="text-mut">
+        Tracing is off. An operator turns it on with{" "}
+        <code>dock tracing on</code>. Apps with an OpenTelemetry SDK then send
+        their traces with their next deploy.
+      </p>
+    );
   return (
     <section aria-label="Traces" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">

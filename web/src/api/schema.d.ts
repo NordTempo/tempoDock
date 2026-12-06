@@ -5424,7 +5424,7 @@ export interface paths {
         };
         /**
          * List a service's traces
-         * @description The traces that entered the service over the range: each one's entry span (name, route, status, duration, release) and why Dock kept it. Needs tracing on (`dock tracing on`).
+         * @description The traces that entered the service over the range: each one's entry span (name, route, status, duration, release) and why Dock kept it. Needs tracing on (`dock tracing on`); without it, tracing_off.
          */
         get: operations["list-traces"];
         put?: never;
@@ -14128,6 +14128,7 @@ export interface components {
             /** Format: date-time */
             since: string;
             traces: components["schemas"]["TraceSummary"][] | null;
+            tracing_off?: boolean;
         };
         TraceRef: {
             /** Format: date-time */
@@ -46855,15 +46856,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TraceList"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Error"];
                 };
             };
             /** @description Unprocessable Entity */

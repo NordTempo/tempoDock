@@ -111,6 +111,7 @@ export function DatePicker({
     onChange({ range: t >= now - 60_000 ? custom(f) : custom(f, t) });
   };
   const sub = compared(resolved, cmp);
+  const shown = label(value, resolved);
   return (
     <span className="inline-flex items-stretch rounded-ctl border border-edge">
       <button
@@ -122,14 +123,14 @@ export function DatePicker({
         ‹
       </button>
       <Menu
-        label="Date range"
+        label={`Date range: ${shown}${sub ? ` ${sub}` : ""}`}
         dialog
         right
         className="border-x border-edge"
         popupClassName="p-0"
         button={
           <span className="flex items-baseline gap-2 px-2.5 py-1 text-sm hover:bg-hover">
-            <span className="text-fg">{label(value, resolved)}</span>
+            <span className="text-fg">{shown}</span>
             {sub && <span className="text-xs text-mut">{sub}</span>}
           </span>
         }
