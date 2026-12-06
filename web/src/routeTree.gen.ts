@@ -30,6 +30,7 @@ import { Route as AppOrgInboxRouteImport } from './routes/_app.$org.inbox'
 import { Route as AppOrgRequestsRouteImport } from './routes/_app.$org.requests'
 import { Route as AppOrgSettingsRouteImport } from './routes/_app.$org.settings'
 import { Route as AppConsoleIndexRouteImport } from './routes/_app.console.index'
+import { Route as AppConsoleSplatRouteImport } from './routes/_app.console.$'
 import { Route as AppConsoleAddressRouteImport } from './routes/_app.console.address'
 import { Route as AppConsoleAlertsRouteImport } from './routes/_app.console.alerts'
 import { Route as AppConsoleAnalyticsRouteImport } from './routes/_app.console.analytics'
@@ -241,6 +242,11 @@ const AppOrgSettingsRoute = AppOrgSettingsRouteImport.update({
 const AppConsoleIndexRoute = AppConsoleIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppConsoleRoute,
+} as any)
+const AppConsoleSplatRoute = AppConsoleSplatRouteImport.update({
+  id: '/$',
+  path: '/$',
   getParentRoute: () => AppConsoleRoute,
 } as any)
 const AppConsoleAddressRoute = AppConsoleAddressRouteImport.update({
@@ -864,6 +870,7 @@ export interface FileRoutesByFullPath {
   '/$org/inbox': typeof AppOrgInboxRoute
   '/$org/requests': typeof AppOrgRequestsRoute
   '/$org/settings': typeof AppOrgSettingsRouteWithChildren
+  '/console/$': typeof AppConsoleSplatRoute
   '/console/address': typeof AppConsoleAddressRoute
   '/console/alerts': typeof AppConsoleAlertsRoute
   '/console/analytics': typeof AppConsoleAnalyticsRoute
@@ -990,6 +997,7 @@ export interface FileRoutesByTo {
   '/$org/errors': typeof AppOrgErrorsRoute
   '/$org/inbox': typeof AppOrgInboxRoute
   '/$org/requests': typeof AppOrgRequestsRoute
+  '/console/$': typeof AppConsoleSplatRoute
   '/console/address': typeof AppConsoleAddressRoute
   '/console/alerts': typeof AppConsoleAlertsRoute
   '/console/analytics': typeof AppConsoleAnalyticsRoute
@@ -1117,6 +1125,7 @@ export interface FileRoutesById {
   '/_app/$org/inbox': typeof AppOrgInboxRoute
   '/_app/$org/requests': typeof AppOrgRequestsRoute
   '/_app/$org/settings': typeof AppOrgSettingsRouteWithChildren
+  '/_app/console/$': typeof AppConsoleSplatRoute
   '/_app/console/address': typeof AppConsoleAddressRoute
   '/_app/console/alerts': typeof AppConsoleAlertsRoute
   '/_app/console/analytics': typeof AppConsoleAnalyticsRoute
@@ -1249,6 +1258,7 @@ export interface FileRouteTypes {
     | '/$org/inbox'
     | '/$org/requests'
     | '/$org/settings'
+    | '/console/$'
     | '/console/address'
     | '/console/alerts'
     | '/console/analytics'
@@ -1375,6 +1385,7 @@ export interface FileRouteTypes {
     | '/$org/errors'
     | '/$org/inbox'
     | '/$org/requests'
+    | '/console/$'
     | '/console/address'
     | '/console/alerts'
     | '/console/analytics'
@@ -1501,6 +1512,7 @@ export interface FileRouteTypes {
     | '/_app/$org/inbox'
     | '/_app/$org/requests'
     | '/_app/$org/settings'
+    | '/_app/console/$'
     | '/_app/console/address'
     | '/_app/console/alerts'
     | '/_app/console/analytics'
@@ -1771,6 +1783,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/console/'
       preLoaderRoute: typeof AppConsoleIndexRouteImport
+      parentRoute: typeof AppConsoleRoute
+    }
+    '/_app/console/$': {
+      id: '/_app/console/$'
+      path: '/$'
+      fullPath: '/console/$'
+      preLoaderRoute: typeof AppConsoleSplatRouteImport
       parentRoute: typeof AppConsoleRoute
     }
     '/_app/console/address': {
@@ -2856,6 +2875,7 @@ const AppOrgRouteWithChildren =
   AppOrgRoute._addFileChildren(AppOrgRouteChildren)
 
 interface AppConsoleRouteChildren {
+  AppConsoleSplatRoute: typeof AppConsoleSplatRoute
   AppConsoleAddressRoute: typeof AppConsoleAddressRoute
   AppConsoleAlertsRoute: typeof AppConsoleAlertsRoute
   AppConsoleAnalyticsRoute: typeof AppConsoleAnalyticsRoute
@@ -2881,6 +2901,7 @@ interface AppConsoleRouteChildren {
 }
 
 const AppConsoleRouteChildren: AppConsoleRouteChildren = {
+  AppConsoleSplatRoute: AppConsoleSplatRoute,
   AppConsoleAddressRoute: AppConsoleAddressRoute,
   AppConsoleAlertsRoute: AppConsoleAlertsRoute,
   AppConsoleAnalyticsRoute: AppConsoleAnalyticsRoute,

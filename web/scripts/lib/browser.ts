@@ -407,13 +407,23 @@ export class Page {
         "--hide-scrollbars",
         "--no-first-run",
         "--no-default-browser-check",
+        // A page left for the next route goes, with its connections: in
+        // the back/forward cache its live event stream stays open, and a
+        // few of those fill Chrome's six per host, so later routes wait.
+        "--disable-features=BackForwardCache",
         "--remote-debugging-port=0",
         `--user-data-dir=${profile}`,
         "about:blank",
       ],
-      { detached: true, stdio: "ignore" },
+      { detached: true, stdio: ["ignore", "ignore", "pipe"] },
     );
     browsers.set(chrome, profile);
+    // Its last words, for when it doesn't start (read on, so it never
+    // blocks on a full pipe).
+    let said = "";
+    chrome.stderr?.on("data", (b: Buffer) => {
+      said = (said + b.toString()).slice(-600);
+    });
     // A CHROME that's missing or not executable fails here, not later.
     const failed = new Promise<never>((_, no) =>
       chrome.once("error", (e) =>
@@ -425,6 +435,9 @@ export class Page {
       return await Promise.race([Page.#connect(chrome, profile), failed]);
     } catch (e) {
       kill(chrome);
+      if (e instanceof Error && said.trim()) {
+        e.message += `: ${said.trim().split("\n").slice(-3).join(" | ")}`;
+      }
       throw e;
     }
   }
@@ -432,8 +445,14 @@ export class Page {
   /** Connects to a started Chrome's page and sets it up. */
   static async #connect(chrome: ChildProcess, profile: string) {
     let port = "";
-    for (let i = 0; i < 100 && !port; i++) {
+    // 30 s: a first start on a fresh machine (CI) builds its caches.
+    for (let i = 0; i < 300 && !port; i++) {
       await sleep(100);
+      if (chrome.exitCode !== null || chrome.signalCode !== null) {
+        throw new Error(
+          `Chrome exited (${chrome.exitCode ?? chrome.signalCode}) before it started`,
+        );
+      }
       const file = join(profile, "DevToolsActivePort");
       if (existsSync(file))
         port = readFileSync(file, "utf8").split("\n")[0] ?? "";

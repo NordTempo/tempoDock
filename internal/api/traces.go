@@ -30,8 +30,8 @@ func registerTraces(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "list-traces", Method: http.MethodGet, Path: servicePathT + "/traces",
 		Summary: "List a service's traces", Tags: tags,
-		Description: "The traces that entered the service over the range: each one's entry span (name, route, status, duration, release) and why Dock kept it. Needs tracing on (`dock tracing on`).",
-		Errors:      []int{http.StatusConflict, http.StatusServiceUnavailable},
+		Description: "The traces that entered the service over the range: each one's entry span (name, route, status, duration, release) and why Dock kept it. Needs tracing on (`dock tracing on`); without it, tracing_off.",
+		Errors:      []int{http.StatusServiceUnavailable},
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
 		TracesQuery

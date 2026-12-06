@@ -61,6 +61,10 @@ tracing on (` + "`dock tracing on`" + `); see the guide's variables page.
 				return err
 			}
 			return g.io.Print(list, func() error {
+				if list.TracingOff {
+					_, _ = fmt.Fprintln(g.io.Out, "Tracing is off, so Dock keeps no traces; an operator turns it on with `dock tracing on`.")
+					return nil
+				}
 				if v := list.ExportsElsewhere; v != "" {
 					_, _ = fmt.Fprintf(g.io.Out, "%s sets %s, so it sends its traces there, not to Dock.\n\n", t, v)
 				}

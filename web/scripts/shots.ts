@@ -12,12 +12,13 @@
  * Usage (from the repo root):
  *
  *   node web/scripts/shots.ts --check '/$org/$project/$environment/$service/logs' /acme/inbox
+ *   node web/scripts/shots.ts --check --all
  *   node web/scripts/shots.ts '/$org/$project/$environment/$service/logs'
  *   node web/scripts/shots.ts --help
  *
  * Routes are paths as in docs/feature-map.md: $org, $project,
  * $environment and $service become the seed's acme, shop, production and
- * web unless --param says otherwise. --check uses this worktree's devd
+ * web unless --param says otherwise; --all takes every page there. --check uses this worktree's devd
  * (scripts/dev/devd), starting it when it isn't running and leaving it
  * up; screenshots use it when it runs healthy and current, or boot a
  * throwaway daemon that stops with the script.
@@ -28,6 +29,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -65,6 +67,8 @@ const usage = `node web/scripts/shots.ts [flags] [route ...]
                     outline of the main region, ok when clean; exit 1 on any FAIL. Desktop
                     width unless --only phone. Uses this worktree's devd
                     (starts it if needed; scripts/dev/devd down stops it)
+  --all             every page in docs/feature-map.md whose parameters
+                    the seed fills (CI's web job runs --check --all)
 
 Without --check: screenshots of each route at desktop (1440x900) and
 phone (390x844) width, dark mode, into --out as <route>.desktop.png and
@@ -75,7 +79,9 @@ phone (390x844) width, dark mode, into --out as <route>.desktop.png and
   --ui dev|built    dev: Vite serves web/src (default); built: the UI in
                     web/dist, embedded at build (run make web first)
   --param k=v       a route parameter: org, project, environment, service
-                    (default acme, shop, production, web); repeatable
+                    (default acme, shop, production, web), site, server,
+                    number, topic (shop.example.com, acme-1, 3,
+                    deploying); repeatable
   --only desktop|phone   one width
   --no-seed         an empty Dock (only the first user), always throwaway
   --video           also flow.webm: the routes one after another, desktop
@@ -90,6 +96,7 @@ const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     check: { type: "boolean", default: false },
+    all: { type: "boolean", default: false },
     out: { type: "string", default: join(repo, ".data/shots") },
     ui: { type: "string", default: "dev" },
     param: { type: "string", multiple: true, default: [] },
@@ -120,6 +127,11 @@ const params: Record<string, string> = {
   project: "shop",
   environment: "production",
   service: "web",
+  // The seed's, for the pages under one of them.
+  site: "shop.example.com",
+  server: "acme-1",
+  number: "3",
+  topic: "deploying",
 };
 for (const p of flags.param) {
   const [k, v] = p.split("=");
@@ -127,8 +139,28 @@ for (const p of flags.param) {
   params[k] = v;
 }
 
-const routes = (
-  positionals.length > 0
+/** The routes of docs/feature-map.md's Pages table, for --all. */
+function featureMapPages() {
+  const md = readFileSync(join(repo, "docs/feature-map.md"), "utf8");
+  const pages = md.split("\n## Pages\n")[1]?.split("\n## ")[0];
+  if (!pages) fail("docs/feature-map.md has no Pages section");
+  return [...pages.matchAll(/^\|[^|\n]*\| `([^`]+)` \|/gm)].flatMap(
+    (m) => m[1] ?? [],
+  );
+}
+
+const fill = (r: string) =>
+  r.replace(/\$(\w+)/g, (m, k: string) => params[k.replace(/_$/, "")] ?? m);
+// --all leaves out pages that need a parameter the seed has no value for
+// (a trace, an image); a route given by hand goes as is.
+const pages = flags.all ? featureMapPages().map(fill) : [];
+const unfilled = pages.filter((r) => r.includes("$"));
+if (unfilled.length > 0) {
+  log(`left out (no seeded value): ${unfilled.join(" ")}`);
+}
+const routes = [
+  ...pages.filter((r) => !r.includes("$")),
+  ...(positionals.length > 0 || flags.all
     ? positionals
     : [
         "/$org",
@@ -136,9 +168,8 @@ const routes = (
         "/$org/$project/$environment/$service",
         "/$org/$project/$environment/$service/logs",
       ]
-).map((r) =>
-  r.replace(/\$(\w+)/g, (m, k: string) => params[k.replace(/_$/, "")] ?? m),
-);
+  ).map(fill),
+];
 
 const viewports = [
   { name: "desktop", width: 1440, height: 900, scale: 1, mobile: false },

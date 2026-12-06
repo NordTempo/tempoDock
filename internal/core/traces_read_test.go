@@ -66,8 +66,8 @@ func TestReadingTraces(t *testing.T) {
 	}
 	web := tracedService(t, h, "web")
 	api := tracedService(t, h, "api")
-	if _, err := h.c.ListTraces(h.ctx, testSystem, ref, TraceFilter{}); CodeOf(err) != apitypes.CodeConflict {
-		t.Fatalf("tracing off: %v", err)
+	if l, err := h.c.ListTraces(h.ctx, testSystem, ref, TraceFilter{}); err != nil || !l.TracingOff {
+		t.Fatalf("tracing off: %+v, %v", l, err)
 	}
 	if _, err := h.c.EnableTraces(h.ctx, testSystem); err != nil {
 		t.Fatal(err)

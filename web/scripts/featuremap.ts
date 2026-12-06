@@ -80,6 +80,18 @@ function redirectOf(file: string) {
   return hash ? `${to}#${hash}` : to;
 }
 
+/**
+ * A route that only says "Not found" (a catch-all whose beforeLoad
+ * throws notFound, with no component): not a page.
+ */
+function notFoundOnly(file: string) {
+  const text = read(join(src, file));
+  return (
+    /beforeLoad: \(\) => \{\s*throw notFound\(\);\s*\}/.test(text) &&
+    !/\bcomponent:/.test(text)
+  );
+}
+
 /** The feature folders a source file imports, statically or lazily. */
 const featuresOf = (file: string) =>
   [...read(join(src, file)).matchAll(/["']\.\.\/features\/([\w-]+)\//g)].map(
@@ -146,7 +158,7 @@ function scopeOf(path: string) {
 const pages = new Map<string, { route: Route; features: Set<string> }>();
 const redirects = new Map<string, string>();
 for (const route of routes) {
-  if (route.id === "/_app") continue;
+  if (route.id === "/_app" || notFoundOnly(route.file)) continue;
   const row = pages.get(route.path);
   const features = featuresOf(route.file);
   if (row) {

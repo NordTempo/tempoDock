@@ -61,6 +61,9 @@ func (h *handler) traceList(ctx context.Context, c *call, ref core.ServiceRef, i
 	if err != nil {
 		return mcpkit.Reply{}, err
 	}
+	if l.TracingOff {
+		return mcpkit.Reply{Summary: "Tracing is off, so Dock keeps no traces; an operator turns it on with `dock tracing on`.", Data: l}, nil
+	}
 	if l.ExportsElsewhere != "" && len(l.Traces) == 0 {
 		return mcpkit.Reply{Summary: fmt.Sprintf("%s sets %s, so it sends its traces there, not to Dock.", ref, l.ExportsElsewhere), Data: l}, nil
 	}

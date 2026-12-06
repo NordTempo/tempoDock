@@ -53,10 +53,6 @@ func (c *Core) ListTraces(ctx context.Context, a Actor, ref ServiceRef, f TraceF
 	if err != nil {
 		return apitypes.TraceList{}, err
 	}
-	cl, err := c.traceReader()
-	if err != nil {
-		return apitypes.TraceList{}, err
-	}
 	rng := f.Range
 	if rng == "" {
 		rng = apitypes.TraceRange24h
@@ -64,6 +60,12 @@ func (c *Core) ListTraces(ctx context.Context, a Actor, ref ServiceRef, f TraceF
 	span, ok := traceRanges[rng]
 	if !ok {
 		return apitypes.TraceList{}, invalid("range %q: use 1h, 24h or 7d", rng)
+	}
+	// Tracing off is a state the list shows, as app metrics do, not a
+	// failure.
+	cl, _ := c.tracesClient()
+	if cl == nil {
+		return apitypes.TraceList{Range: rng, Traces: []apitypes.TraceSummary{}, TracingOff: true}, nil
 	}
 	if f.Limit < 0 || f.Limit > analytics.MaxTraces {
 		return apitypes.TraceList{}, invalid("a list shows at most %d traces", analytics.MaxTraces)

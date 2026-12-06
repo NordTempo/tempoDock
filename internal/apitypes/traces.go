@@ -66,6 +66,8 @@ type TraceList struct {
 	// traces somewhere else, or turns them off: Dock gives it none of its
 	// OpenTelemetry variables, so its traces don't come here.
 	ExportsElsewhere string `json:"exports_elsewhere,omitempty"`
+	// TracingOff says nothing is collected: tracing is off on this Dock.
+	TracingOff bool `json:"tracing_off,omitempty"`
 }
 
 // TraceSummary is one trace in a list: the span where it entered the
