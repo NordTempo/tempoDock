@@ -269,6 +269,8 @@ async function shoot(page: Page) {
   const slug = (route: string) =>
     route.replace(/^\/+|\/+$/g, "").replace(/[^\w.-]+/g, "-") || "index";
   let failed = 0;
+  // Images not taken: what was asked for isn't all there, so exit 1.
+  let missing = 0;
   for (const v of viewports) {
     await page.size(v);
     for (const route of routes) {
@@ -277,7 +279,7 @@ async function shoot(page: Page) {
       } catch (e) {
         // No image: it would show the last route under this one's name.
         console.log(`shots: ${route}: ${e instanceof Error ? e.message : e}`);
-        failed++;
+        missing++;
         continue;
       }
       const shot = await page.cdp.send<{ data: string }>(
@@ -308,8 +310,9 @@ async function shoot(page: Page) {
     await new Promise(() => {});
   }
   if (failed) log(`${failed} page(s) logged errors (above)`);
+  if (missing) log(`${missing} image(s) not taken (above)`);
   await flushed();
-  process.exit(0);
+  process.exit(missing ? 1 : 0);
 }
 
 /** ffmpeg for --video: FFMPEG, PATH, or Playwright's. */

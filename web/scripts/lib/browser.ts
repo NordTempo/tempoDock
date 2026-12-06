@@ -222,20 +222,25 @@ export class Page {
   #chrome: ChildProcess;
   #inFlight = new Map<string, { method: string; url: string }>();
   /** Documents (by loaderId) that fired load, so a route waits for its own. */
-  #loaded = new Set<string>();
+  #loaded = new Map<string, number>();
   /** Requests by id, for the method a response or failure belongs to. */
   #requests = new Map<string, { method: string; url: string }>();
   /** Ids sent before this route's open: what they report is the last route's. */
   #stale = new Set<string>();
   /** The top frame's current document, which a reload (Vite's) replaces. */
   #document = "";
+  /**
+   * False from navigating until the new document commits: what the old
+   * one's scripts log or throw meanwhile isn't this route's.
+   */
+  #committed = true;
   #lastChange = Date.now();
 
   private constructor(cdp: Cdp, chrome: ChildProcess) {
     this.cdp = cdp;
     this.#chrome = chrome;
     cdp.on("Page.lifecycleEvent", (p) => {
-      if (p.name === "load") this.#loaded.add(String(p.loaderId));
+      if (p.name === "load") this.#loaded.set(String(p.loaderId), Date.now());
     });
     // Requests in flight, so a page counts as loaded once its data came.
     // Event streams never finish and don't count.
@@ -270,6 +275,7 @@ export class Page {
     cdp.on("Page.frameNavigated", (p) => {
       const frame = p.frame as { parentId?: string; loaderId?: string };
       if (!frame.parentId) {
+        this.#committed = true;
         this.#document = String(frame.loaderId);
         this.#lastChange = Date.now();
         this.#inFlight.clear();
@@ -298,7 +304,12 @@ export class Page {
         canceled: p.canceled === true,
       });
     });
+    // A #section stays in its document: nothing new to wait for.
+    cdp.on("Page.navigatedWithinDocument", () => {
+      this.#committed = true;
+    });
     cdp.on("Runtime.exceptionThrown", (p) => {
+      if (!this.#committed) return;
       const d = p.exceptionDetails as {
         exception?: { description?: string };
         text: string;
@@ -309,6 +320,7 @@ export class Page {
       });
     });
     cdp.on("Runtime.consoleAPICalled", (p) => {
+      if (!this.#committed) return;
       const args = p.args as { value?: unknown; description?: string }[];
       this.events.push({
         kind: "console",
@@ -410,6 +422,7 @@ export class Page {
     // Set by frameNavigated from here on (in whatever order it comes
     // relative to navigate's reply); the reply only fills it in if empty.
     this.#document = "";
+    this.#committed = false;
     const navigating = this.cdp.send<{
       loaderId?: string;
       errorText?: string;
@@ -423,6 +436,8 @@ export class Page {
     if (!nav) throw new Error(`${url}: didn't start loading in 15s`);
     if (nav.errorText) throw new Error(`${url}: ${nav.errorText}`);
     if (nav.loaderId && !this.#document) this.#document = nav.loaderId;
+    // No loader: a same-document navigation, which commits at once.
+    if (!nav.loaderId) this.#committed = true;
     await this.#settle(until, true);
     // A font that never arrives would hold fonts.ready forever.
     const fonts = await evaluate<boolean>(
@@ -442,7 +457,11 @@ export class Page {
    * for whatever is still outstanding at `until`.
    */
   async #settle(until: number, quiet: boolean) {
-    const loading = () => !!this.#document && !this.#loaded.has(this.#document);
+    // Loaded by the deadline, not merely by the time of a late poll.
+    const loading = () => {
+      const at = this.#loaded.get(this.#document);
+      return !!this.#document && !(at !== undefined && at <= until);
+    };
     const settled = () =>
       !loading() &&
       this.#inFlight.size === 0 &&

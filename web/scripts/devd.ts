@@ -15,6 +15,7 @@ import {
   envFile,
   envLines,
   type Instance,
+  isAlive,
   killOwned,
   locked,
   observe,
@@ -66,11 +67,15 @@ try {
     case "env": {
       const i = readInstance(devdDir());
       if (!i) throw new Error("not running: scripts/dev/devd up");
+      // A record left by a Dock that exited without `down` would point
+      // the shell at nothing.
+      if (!isAlive(i)) throw new Error("stopped: scripts/dev/devd up");
       console.log(envLines(i).join("\n"));
       break;
     }
     case "status": {
-      const seen = await observe(devdDir(), log);
+      // Locked: observe builds into the bin/ that a starting `up` runs from.
+      const seen = await locked((dir) => observe(dir, log));
       const d = decide(seen);
       if (!seen.instance) {
         console.log("devd: not running");

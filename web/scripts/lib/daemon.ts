@@ -249,11 +249,16 @@ async function answers(url: string, ms = 3000) {
   }
 }
 
+/** Whether every process an instance recorded still runs as its own. */
+export function isAlive(i: Instance) {
+  return i.procs.every(owns);
+}
+
 /** Looks at devd's state for this worktree, building dock first. */
 export async function observe(dir: string, log: (s: string) => void) {
   const { buildId } = build(join(dir, "bin"), log);
   const instance = readInstance(dir);
-  const alive = !!instance && instance.procs.every(owns);
+  const alive = !!instance && isAlive(instance);
   const healthy =
     alive &&
     (await answers(`${instance.api}/api/v1/health`)) &&
