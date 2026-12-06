@@ -136,6 +136,10 @@ export class Cdp {
    */
   send<T = unknown>(method: string, params: object = {}): Promise<T> {
     const id = ++this.#id;
+    // A closed socket drops what it's sent without a word.
+    if (this.#ws.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error(`${method}: Chrome is gone`));
+    }
     return new Promise((ok, no) => {
       const timer = new AbortController();
       sleep(60_000, undefined, { signal: timer.signal, ref: false }).then(
@@ -262,6 +266,7 @@ export class Page {
       const frame = p.frame as { parentId?: string; loaderId?: string };
       if (!frame.parentId) {
         this.#document = String(frame.loaderId);
+        this.#lastChange = Date.now();
         this.#inFlight.clear();
         requests.clear();
       }
@@ -406,30 +411,30 @@ export class Page {
       return;
     }
     if (nav.errorText) throw new Error(`${url}: ${nav.errorText}`);
-    // Only a new document fires load; a #section on the same page doesn't.
-    // The load of the document now showing: its own, or the one a reload
-    // put in its place; a late one of the last route's doesn't count.
-    if (nav.loaderId) {
-      if (!this.#document) this.#document = nav.loaderId;
-      const done = () => this.#loaded.has(this.#document);
-      while (!done() && Date.now() < until) await sleep(50);
-      if (!done()) {
-        this.events.push({ kind: "pending", what: "load" });
-      }
-      this.#loaded.clear();
-    }
-    while (this.#inFlight.size > 0 || Date.now() - this.#lastChange < 500) {
+    // Settled: the document now showing has loaded (its own, or the one
+    // a reload put in its place; a #section has no new one, and a late
+    // load of the last route's doesn't count), no request is in flight
+    // and none came or went for 500 ms.
+    if (nav.loaderId && !this.#document) this.#document = nav.loaderId;
+    const loading = () => !!this.#document && !this.#loaded.has(this.#document);
+    while (
+      loading() ||
+      this.#inFlight.size > 0 ||
+      Date.now() - this.#lastChange < 500
+    ) {
       if (Date.now() > until) {
+        if (loading()) this.events.push({ kind: "pending", what: "load" });
         for (const r of this.#inFlight.values()) {
           this.events.push({ kind: "pending", ...r });
         }
-        if (this.#inFlight.size === 0) {
+        if (!loading() && this.#inFlight.size === 0) {
           this.events.push({ kind: "pending", what: "quiet" });
         }
         break;
       }
-      await sleep(100);
+      await sleep(50);
     }
+    this.#loaded.clear();
     // A font that never arrives would hold fonts.ready forever.
     const fonts = await evaluate<boolean>(
       this.cdp,

@@ -453,7 +453,10 @@ let owned: ChildProcess[] = [];
 /** Kills the processes this script owns now (process.on("exit") safe). */
 export function killOwned() {
   for (const child of owned.reverse()) {
-    if (child.pid && child.exitCode === null) signal(child.pid, "SIGKILL");
+    // Also a group whose leader exited but whose members run on.
+    if (child.pid && (child.exitCode === null || running(-child.pid))) {
+      signal(child.pid, "SIGKILL");
+    }
   }
 }
 
@@ -480,6 +483,8 @@ async function waitFor(
 /** The shell lines that point `dock` at an instance (devd env). */
 export function envLines(i: Instance) {
   return [
+    // A context, or a platform token for another Dock, mustn't ride along.
+    "unset DOCK_CONTEXT DOCK_PLATFORM_TOKEN",
     `export DOCK_URL=${i.api}`,
     `export DOCK_TOKEN=${i.token}`,
     `export DOCK_ORG=${seedOrg}`,
