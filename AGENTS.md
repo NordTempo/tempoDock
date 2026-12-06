@@ -9,6 +9,7 @@ make check              # is my change good? fixes, regenerates, lints, tests wh
 make check FULL=1       # the same on everything, before a pull request
 ```
 
+Releases: `scripts/release/cut`. e2e servers: `e2e/slot up`.
 Commit what `make check` rewrites. On a shared host,
 `DOCK_HEAVY_LOCK=<file>` makes heavy targets take turns. With agentkit
 (optional), verify with `agentkit verify` (runs make check, records the

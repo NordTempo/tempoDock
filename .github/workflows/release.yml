@@ -149,6 +149,10 @@ jobs:
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: go run ./scripts/release/sign dist "$VERSION"
+      # dist/ holds exactly the assets scripts/release/assets lists, which
+      # scripts/release/cut checks the published release against.
+      - name: Check the asset list
+        run: diff <(sed -e '/^#/d' -e '/^$/d' -e "s/{version}/$VERSION/" scripts/release/assets | sort) <(ls dist | sort)
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/*

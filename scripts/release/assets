@@ -1,0 +1,20 @@
+# Every asset of a release, as release.yml publishes it ({version} is the
+# tag). release.yml checks dist/ against this list before it publishes, and
+# scripts/release/cut checks the published release against it, so the two
+# can't drift: an asset added to the build is added here too.
+dock-linux-amd64
+dock-linux-arm64
+dock-cli-darwin-arm64
+dock-cli-darwin-amd64
+dock-cli-linux-amd64
+dock-cli-linux-arm64
+dock-caddy-linux-amd64
+dock-caddy-linux-arm64
+dock-analytics-linux-amd64
+dock-analytics-linux-arm64
+dock-install-{version}.tar.gz
+install.sh
+install-cli.sh
+SHA256SUMS
+SHA256SUMS.sig
+SHA256SUMS.sshsig

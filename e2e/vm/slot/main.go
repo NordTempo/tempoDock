@@ -1,0 +1,383 @@
+// Command slot is e2e/slot: one command for e2e/vm's slots, sets of
+// throwaway servers (e2e/README.md, "Servers").
+//
+//	e2e/slot up [NAME] [--nodes N] [--force]   # a free slot, or NAME; prints `source <env file>`
+//	e2e/slot env [NAME]                        # prints that again
+//	e2e/slot down [NAME] [--force]             # removes its servers
+//	e2e/slot list                              # every slot: up or not, and whose
+//
+// The slots and their subnets are the table in e2e/README.md; up picks the
+// first free one marked "any" there, and runs e2e/vm/up.sh with its
+// E2E_SLOT and E2E_SUBNET (E2E_RELEASE and the rest pass through). The env
+// file sets DOCK_URL and DOCK_TOKEN, so the dock CLI talks to the slot and
+// never falls back to a context from your config.
+//
+// A slot belongs to the checkout that brought it up (a claim in
+// /tmp/<slot>/claim, gone with down): up and down refuse a slot another
+// checkout claims, or one that is up without a claim (e2e/vm/up.sh run by
+// hand, nightly.sh's), unless --force. While up or down runs it holds the
+// slot's lock (/tmp/e2e-slot-<slot>.lock), so two never pick the same slot
+// or work on one at once; --force doesn't override that. NAME left out
+// means the slot this checkout claims.
+//
+// The servers are privileged systemd containers with Docker inside, so
+// slots need Linux and Docker.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+)
+
+// slot is a row of e2e/README.md's table.
+type slot struct {
+	name, subnet string
+	any          bool // up may pick it when none is named
+}
+
+var rowRE = regexp.MustCompile("^\\| `([a-z0-9][a-z0-9-]*)` \\| `(10\\.[0-9]+\\.[0-9]+\\.0/24)` \\| (.*) \\|$")
+
+// parseSlots reads the slot table from e2e/README.md.
+func parseSlots(readme string) ([]slot, error) {
+	var slots []slot
+	for line := range strings.SplitSeq(readme, "\n") {
+		m := rowRE.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil {
+			continue
+		}
+		if slices.ContainsFunc(slots, func(s slot) bool { return s.name == m[1] || s.subnet == m[2] }) {
+			return nil, fmt.Errorf("e2e/README.md has slot %s or subnet %s twice", m[1], m[2])
+		}
+		slots = append(slots, slot{name: m[1], subnet: m[2], any: strings.HasPrefix(m[3], "any")})
+	}
+	if len(slots) == 0 {
+		return nil, errors.New("no slot table in e2e/README.md")
+	}
+	return slots, nil
+}
+
+// host is where slots live: their state under tmp (/tmp/<slot>, up.sh's)
+// and whether Docker has a slot's servers.
+type host struct {
+	tmp  string
+	isUp func(name string) bool
+}
+
+func (h host) envFile(name string) string   { return filepath.Join(h.tmp, name, "env") }
+func (h host) claimFile(name string) string { return filepath.Join(h.tmp, name, "claim") }
+
+// The lock is beside the slot's directory, not in it: down.sh removes the
+// directory while down holds the lock.
+func (h host) lockFile(name string) string { return filepath.Join(h.tmp, "e2e-slot-"+name+".lock") }
+
+var errBusy = errors.New("busy")
+
+// lock takes the slot's lock without waiting: errBusy when another
+// process holds it. The lock is flock(2), so it goes with the process.
+func (h host) lock(name string) (release func(), err error) {
+	f, err := os.OpenFile(h.lockFile(name), os.O_CREATE|os.O_RDWR, 0o666)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, errBusy
+		}
+		return nil, err
+	}
+	return func() { _ = f.Close() }, nil
+}
+
+// claim is who brought a slot up: a checkout's directory. live is false
+// once that directory is gone, which frees the slot.
+type claim struct {
+	owner, since string
+	live         bool
+}
+
+func (h host) claim(name string) (claim, bool) {
+	b, err := os.ReadFile(h.claimFile(name))
+	if err != nil {
+		return claim{}, false
+	}
+	var c claim
+	for line := range strings.SplitSeq(string(b), "\n") {
+		k, v, _ := strings.Cut(line, " ")
+		switch k {
+		case "owner":
+			c.owner = v
+		case "since":
+			c.since = v
+		}
+	}
+	_, err = os.Stat(c.owner)
+	c.live = c.owner != "" && err == nil
+	return c, true
+}
+
+func (h host) writeClaim(name, me string) error {
+	if err := os.MkdirAll(filepath.Join(h.tmp, name), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(h.claimFile(name), fmt.Appendf(nil, "owner %s\nsince %s\n", me, time.Now().Format(time.RFC3339)), 0o644)
+}
+
+// find returns the table's slot called name or, with name empty, the one
+// me claims.
+func (h host) find(slots []slot, me, name string) (slot, error) {
+	if name != "" {
+		i := slices.IndexFunc(slots, func(s slot) bool { return s.name == name })
+		if i < 0 {
+			return slot{}, fmt.Errorf("no slot %s in e2e/README.md's table (e2e/slot list)", name)
+		}
+		return slots[i], nil
+	}
+	var own []slot
+	for _, s := range slots {
+		if c, ok := h.claim(s.name); ok && c.owner == me {
+			own = append(own, s)
+		}
+	}
+	switch len(own) {
+	case 0:
+		return slot{}, errors.New("this checkout has no slot: name one (e2e/slot list)")
+	case 1:
+		return own[0], nil
+	}
+	return slot{}, fmt.Errorf("this checkout has %d slots: name one (e2e/slot list)", len(own))
+}
+
+// mayTouch says why me may not bring up or remove s, which it has locked:
+// another live checkout claims it, or it is up without a claim. force
+// overrides both.
+func (h host) mayTouch(s slot, me string, force bool) error {
+	if force {
+		return nil
+	}
+	c, claimed := h.claim(s.name)
+	switch {
+	case claimed && c.live && c.owner != me:
+		return fmt.Errorf("slot %s belongs to %s (since %s); --force takes it", s.name, c.owner, c.since)
+	case (!claimed || !c.live) && h.isUp(s.name):
+		return fmt.Errorf("slot %s is up without a claim (e2e/vm/up.sh by hand, nightly.sh, or a removed checkout): --force takes it", s.name)
+	}
+	return nil
+}
+
+// take locks the slot to bring up for me and claims it: NAME, the slot
+// me has, or the first free slot marked "any". The caller releases the
+// lock once up.sh is done.
+func (h host) take(slots []slot, me, name string, force bool) (slot, func(), error) {
+	if name == "" {
+		if s, err := h.find(slots, me, ""); err == nil {
+			name = s.name
+		}
+	}
+	if name != "" {
+		s, err := h.find(slots, me, name)
+		if err != nil {
+			return slot{}, nil, err
+		}
+		release, err := h.lock(s.name)
+		if errors.Is(err, errBusy) {
+			return slot{}, nil, fmt.Errorf("slot %s is busy: another e2e/slot is bringing it up or down", s.name)
+		} else if err != nil {
+			return slot{}, nil, err
+		}
+		if err := h.mayTouch(s, me, force); err != nil {
+			release()
+			return slot{}, nil, err
+		}
+		if err := h.writeClaim(s.name, me); err != nil {
+			release()
+			return slot{}, nil, err
+		}
+		return s, release, nil
+	}
+	for _, s := range slots {
+		if !s.any {
+			continue
+		}
+		release, err := h.lock(s.name)
+		if err != nil {
+			continue
+		}
+		c, claimed := h.claim(s.name)
+		if (claimed && c.live) || h.isUp(s.name) {
+			release()
+			continue
+		}
+		if err := h.writeClaim(s.name, me); err != nil {
+			release()
+			return slot{}, nil, err
+		}
+		return s, release, nil
+	}
+	return slot{}, nil, errors.New("no free slot: every slot marked \"any\" in e2e/README.md is up or claimed (e2e/slot list)")
+}
+
+// dockURL reads DOCK_URL from a slot's env file.
+func dockURL(env string) string {
+	for f := range strings.FieldsSeq(env) {
+		if v, ok := strings.CutPrefix(f, "DOCK_URL="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "e2e/slot:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: e2e/slot up|env|down|list [NAME] [--nodes N] [--force]")
+	}
+	cmd, args := args[0], args[1:]
+	var name string
+	nodes, force := 1, false
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--force":
+			force = true
+		case a == "--nodes" && i+1 < len(args) && cmd == "up":
+			n, err := strconv.Atoi(args[i+1])
+			if err != nil || n < 0 {
+				return fmt.Errorf("--nodes %s isn't a number of nodes", args[i+1])
+			}
+			nodes, i = n, i+1
+		case name == "" && !strings.HasPrefix(a, "-"):
+			name = a
+		default:
+			return fmt.Errorf("%s: unexpected %s", cmd, a)
+		}
+	}
+	if runtime.GOOS != "linux" {
+		return errors.New("e2e slots need Linux and Docker: their servers are privileged systemd containers with Docker inside. Run them on a Linux host")
+	}
+	if err := exec.Command("docker", "info").Run(); err != nil {
+		return errors.New("e2e slots need Docker, and `docker info` fails here")
+	}
+	out, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return errors.New("run it in Dock's checkout")
+	}
+	me := strings.TrimSpace(string(out))
+	readme, err := os.ReadFile(filepath.Join(me, "e2e/README.md"))
+	if err != nil {
+		return err
+	}
+	slots, err := parseSlots(string(readme))
+	if err != nil {
+		return err
+	}
+	h := host{tmp: "/tmp", isUp: dockerHas}
+
+	switch cmd {
+	case "up":
+		s, release, err := h.take(slots, me, name, force)
+		if err != nil {
+			return err
+		}
+		defer release()
+		fmt.Printf("==> slot %s (%s)\n", s.name, s.subnet)
+		if err := script(me, "e2e/vm/up.sh", s, strconv.Itoa(nodes)); err != nil {
+			return fmt.Errorf("e2e/vm/up.sh for slot %s: %w; the slot stays claimed (e2e/slot down %s)", s.name, err, s.name)
+		}
+		return printEnv(h, s)
+	case "env":
+		s, err := h.find(slots, me, name)
+		if err != nil {
+			return err
+		}
+		return printEnv(h, s)
+	case "down":
+		s, err := h.find(slots, me, name)
+		if err != nil {
+			return err
+		}
+		release, err := h.lock(s.name)
+		if errors.Is(err, errBusy) {
+			return fmt.Errorf("slot %s is busy: another e2e/slot is bringing it up or down", s.name)
+		} else if err != nil {
+			return err
+		}
+		defer release()
+		if err := h.mayTouch(s, me, force); err != nil {
+			return err
+		}
+		return script(me, "e2e/vm/down.sh", s)
+	case "list":
+		return list(h, slots)
+	}
+	return fmt.Errorf("no command %s: up, env, down or list", cmd)
+}
+
+// script runs one of e2e/vm's scripts for slot s, on this terminal.
+func script(root, path string, s slot, args ...string) error {
+	cmd := exec.Command(filepath.Join(root, path), args...)
+	cmd.Env = append(os.Environ(), "E2E_SLOT="+s.name, "E2E_SUBNET="+s.subnet)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
+func printEnv(h host, s slot) error {
+	env, err := os.ReadFile(h.envFile(s.name))
+	if err != nil {
+		return fmt.Errorf("slot %s has no env file: it isn't up (e2e/slot up %s)", s.name, s.name)
+	}
+	fmt.Printf("source %s\nDOCK_URL=%s\n", h.envFile(s.name), dockURL(string(env)))
+	return nil
+}
+
+// dockerHas says whether Docker has slot name's control plane or network.
+func dockerHas(name string) bool {
+	return exec.Command("docker", "container", "inspect", name+"-cp").Run() == nil ||
+		exec.Command("docker", "network", "inspect", name+"-net").Run() == nil
+}
+
+func list(h host, slots []slot) error {
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "SLOT\tSUBNET\tSTATE\tOWNER")
+	for _, s := range slots {
+		state := "down"
+		if h.isUp(s.name) {
+			state = "up"
+		}
+		if release, err := h.lock(s.name); err == nil {
+			release()
+		} else {
+			state = "busy"
+		}
+		owner := "-"
+		if c, ok := h.claim(s.name); ok {
+			owner = c.owner
+			if !c.live {
+				owner += " (gone)"
+			}
+		} else if state != "down" {
+			owner = "(no claim)"
+		}
+		if s.any && owner == "-" && state == "down" {
+			state = "free"
+		}
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", s.name, s.subnet, state, owner)
+	}
+	return w.Flush()
+}

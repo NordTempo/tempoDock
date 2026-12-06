@@ -103,6 +103,8 @@ while IFS= read -r f; do
 	docs/feature-map.md) web=true ;;
 	# TestEveryTimerIsListed (scripts/ci/checks) checks its timer table.
 	docs/performance.md) go=true ;;
+	# e2e/slot's slot table (e2e/vm/slot's TestREADMEIsTheSlotTable).
+	e2e/README.md) go=true ;;
 	docs/* | *.md) ;;
 	web/*) web=true ;;
 	*) go=true ;;

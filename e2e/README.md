@@ -28,23 +28,45 @@ and the CLI always runs with `DOCK_URL`, never a context from your config.
 
 ## Servers: e2e/vm
 
-`e2e/vm/up.sh [NODES]` starts a control plane and NODES nodes as
-privileged systemd containers with their own Docker, installed with
-`deploy/install.sh`; `source /tmp/e2e2/env` points the scenarios at them;
-`e2e/vm/down.sh` removes them.
+```sh
+e2e/slot up            # a free slot: a control plane, a node, MinIO
+source /tmp/<slot>/env # the line it printed: DOCK_URL is the slot's
+e2e/run.sh perms       # scenarios, and dock, talk to the slot only
+e2e/slot down
+```
 
-Servers live in a **slot**, `E2E_SLOT` (default `e2e2`): containers
-`$SLOT-cp` and `$SLOT-node<N>`, network `$SLOT-net`, state `/tmp/$SLOT`.
-Two slots never touch each other's servers, so give each its own subnet:
+`e2e/slot up [NAME] [--nodes N]` picks the first free slot marked "any"
+below (or NAME), runs `e2e/vm/up.sh` for it and prints `source <env
+file>` with the slot's `DOCK_URL`; `e2e/slot env` prints them again,
+`e2e/slot list` shows which slots are up and whose, `e2e/slot down`
+removes the servers. A slot belongs to the checkout that brought it up:
+another checkout's `up` or `down` refuses it (`--force` takes it), and
+two commands never work on one slot at once. Slots need Linux and
+Docker.
+
+Underneath, `e2e/vm/up.sh [NODES]` starts a control plane and NODES
+nodes as privileged systemd containers with their own Docker, installed
+with `deploy/install.sh`, and writes `/tmp/$SLOT/env`; `e2e/vm/down.sh`
+removes them. Both take the slot from `E2E_SLOT` (default `e2e2`) and
+`E2E_SUBNET`: containers `$SLOT-cp` and `$SLOT-node<N>`, network
+`$SLOT-net`, state `/tmp/$SLOT`. Two slots never touch each other's
+servers, so each has its own subnet. This table is the list of slots
+`e2e/slot` reads:
 
 | Slot | Subnet | Used by |
 | --- | --- | --- |
-| `e2e2` | `10.250.250.0/24` | interactive work (bug hunts, release walks) |
+| `e2e2` | `10.250.250.0/24` | any: the default of `up.sh` and `lib.sh` |
+| `e2e-a` | `10.250.244.0/24` | any |
+| `e2e-b` | `10.250.245.0/24` | any |
+| `e2e-c` | `10.250.246.0/24` | any |
 | `e2e-nightly` | `10.250.251.0/24` | `nightly.sh` only |
 | `e2e-nightly-fresh` | `10.250.252.0/24` | `nightly.sh`'s `fresh-install.sh` |
 | `e2e-nightly-recover` | `10.250.253.0/24` | `nightly.sh`'s `recover.sh` |
 | `e2e-fresh` | `10.250.255.0/24` | `fresh-install.sh` by hand (`E2E_FRESH_SLOT`, `E2E_FRESH_SUBNET`) |
-| `e2e-rw`, `e2e-rw-*` | `10.250.241.0/24` to `10.250.249.0/24` | real-world tests by hand (drains, SSO, alert channels, Cloudflare, GitHub Apps): `e2e-rw` has .241, `e2e-rw-sso` .242, `e2e-rw-slack` .243, `e2e-rw-recover` .247 |
+| `e2e-rw` | `10.250.241.0/24` | real-world tests by hand (drains, alert channels, Cloudflare, GitHub Apps) |
+| `e2e-rw-sso` | `10.250.242.0/24` | real-world tests of single sign-on |
+| `e2e-rw-slack` | `10.250.243.0/24` | real-world tests of Slack alerts |
+| `e2e-rw-recover` | `10.250.247.0/24` | real-world tests of recovering a server |
 
 A new scenario names containers through `$SLOT` and addresses through
 `$SUBNET_PREFIX` (both from `lib.sh`), never `e2e2-*` or `10.250.250.*`,
