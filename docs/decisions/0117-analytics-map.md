@@ -41,8 +41,12 @@ and the map counts none for it.
 writes the countries at 1:110m (100 KB, drawn whole) and 1:50m (735 KB,
 fetched once the map is zoomed in), and each country's first-level
 regions from the 1:10m admin-1 data, simplified with mapshaper to a
-tenth of their points: 240 files, 1.7 MB in all (0.6 MB gzipped), each
-fetched when the map zooms in on its country. Regions Natural Earth
+two fifths of their points (a tenth left Norway's fjords as blocks):
+240 files, 3.9 MB in all (1.1 MB gzipped), each fetched when the map
+zooms in on its country. A country drawn by its regions is drawn by them
+alone, coast and borders included: the 1:50m outline doesn't line up
+with theirs, and shading by region over it spilled into the sea and
+missed land. Regions Natural Earth
 still draws apart that have since merged are merged (Norway's 2020
 counties), and Crimea and Sevastopol are filed under Ukraine, as their
 ISO codes and the location database have them. The files are hashed assets the daemon serves with the UI;
@@ -53,7 +57,11 @@ turned or panned by dragging, zoomed by scrolling, double-clicking, the
 is drawn into a layer of its own, again only when the view, data or map
 files change; a new highlight copies it and draws the highlighted area,
 dots, lines and labels on top (hovering zoomed in to regions went from
-about 150 ms a move to within a frame). A country's dot without cities
+about 150 ms a move to within a frame). Dragging changes the view, so it
+draws the land every frame: only the areas whose bounding circle can
+reach the screen, each projected once for its fill and border, and the
+1:110m world and a copy of the regions with one point in four until the
+drag ends (a frame zoomed in went from about 70 ms to 8). A country's dot without cities
 sits at its mainland's centre, or where that is near its edge (Norway's
 is on the Swedish border), at the point farthest inside it.
 

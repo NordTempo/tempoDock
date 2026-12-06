@@ -7,7 +7,7 @@
 //     whole and the second once zoomed in.
 //   - regions/<CC>.json: each country's first-level regions (states,
 //     counties, provinces), simplified with mapshaper (run through npx;
-//     a tool, not a dependency) to a tenth of their points, fetched when
+//     a tool, not a dependency) to two fifths of their points, fetched when
 //     the map zooms in on the country. Properties: n the English name,
 //     c the ISO 3166-2 code. Regions since merged are merged (merged), and
 //     a few filed under the wrong country are moved (moved) or misnamed
@@ -127,7 +127,7 @@ execFileSync(
     "c",
     "copy-fields=n,iso_a2",
     "-simplify",
-    "10%",
+    "40%",
     "weighted",
     "keep-shapes",
     "-split",
