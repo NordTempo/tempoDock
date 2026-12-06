@@ -204,9 +204,8 @@ func (c *Core) wildcardBases(ctx context.Context) (map[string][]store.Server, er
 // for the wildcards and the orgs' uploaded certificates (ownCertPass,
 // ADR 0112).
 //
-// Its timer (a doc comment is required for every timer, see
-// docs/performance.md) exists while a certificate is issued or uploaded,
-// or an attempt failed: it fires at the earliest wildcard renewal (a
+// Its timer exists while a certificate is issued or uploaded, or an
+// attempt failed: it fires at the earliest wildcard renewal (a
 // third of the certificate's lifetime before it ends: 30 days for Let's
 // Encrypt's 90), retry or expiry, or an upload's next expiry stage (30
 // and 7 days before it ends, and the end), weeks apart once certificates

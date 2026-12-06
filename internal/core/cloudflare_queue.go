@@ -53,9 +53,8 @@ var errRateLimited = errors.New("rate limited by Cloudflare")
 
 // runCloudflare is the worker. It runs from Start until Close.
 //
-// Its timer (a doc comment is required for every timer, see
-// docs/performance.md) only exists while a row waits for a retry: it
-// fires at the earliest retry_at, or when a rate limit ends.
+// Its timer only exists while a row waits for a retry: it fires at the
+// earliest retry_at, or when a rate limit ends.
 func (c *Core) runCloudflare() {
 	defer c.wg.Done()
 	var timer *time.Timer

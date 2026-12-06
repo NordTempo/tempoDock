@@ -40,9 +40,9 @@ reviews:
         migration must come with regenerated sqlc output.
     - path: "internal/{api,core,node,mcp}/**/*.go"
       instructions: >-
-        Flag new polling, tickers or timers that lack a doc comment saying
-        why (docs/performance.md), N+1 queries, buffering of uploads, logs
-        or images, and unbounded caches. Core operations must check the
+        Flag new polling, tickers or timers missing from docs/performance.md
+        ("Idle means idle"), N+1 queries, buffering of uploads, logs or
+        images, and unbounded caches. Core operations must check the
         calling Actor's permissions.
     - path: "web/src/**"
       instructions: >-
