@@ -3794,7 +3794,7 @@
      "type": "string"
     },
     "sleep-after": {
-     "type": "duration|off"
+     "type": "minutes|off"
     }
    },
    "examples": [
@@ -4194,7 +4194,7 @@
      "type": "string"
     },
     "sleep-after": {
-     "type": "duration|off"
+     "type": "minutes|off"
     }
    },
    "examples": [

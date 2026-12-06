@@ -303,6 +303,18 @@ function parse(flags: Map<string, Named>, rest: string[]) {
 
 const duration = /^[+-]?(0|((\d+(\.\d*)?|\.\d+)(ns|us|µs|ms|s|m|h))+)$/;
 
+test("typed flag values follow their parsers", () => {
+  const sleep: Flag = { type: "minutes|off" };
+  const interval: Flag = { type: "duration|off" };
+  for (const v of ["60", "30m", "2h", "1h30m", "off", "OFF"])
+    assert.equal(badValue(sleep, v), "", v);
+  for (const v of ["1s", "1.5h", "tomorrow"])
+    assert.notEqual(badValue(sleep, v), "", v);
+  for (const v of ["45s", "5m", "off"])
+    assert.equal(badValue(interval, v), "", v);
+  for (const v of ["60", "soon"]) assert.notEqual(badValue(interval, v), "", v);
+});
+
 function badValue(f: Flag, v: string): string {
   if (isPlaceholder(v)) return "";
   if (f.values && !f.values.includes(v))
@@ -313,6 +325,12 @@ function badValue(f: Flag, v: string): string {
     return "takes a duration such as 30s or 5m";
   if (f.type === "duration|off" && v !== "off" && !duration.test(v))
     return "takes a duration such as 30m, or off";
+  if (
+    f.type === "minutes|off" &&
+    !/^off$/i.test(v) &&
+    !/^(\d+|\d+h|\d+m|\d+h\d+m)$/.test(v)
+  )
+    return "takes minutes (60), whole minutes (30m, 2h) or off";
   if (
     f.type === "bool" &&
     !/^(1|0|t|f|true|false|TRUE|FALSE|True|False)$/.test(v)
