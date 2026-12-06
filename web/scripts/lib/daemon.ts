@@ -134,16 +134,38 @@ export function readInstance(dir: string): Instance | undefined {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw unreadable(file, dir, e);
   }
+  let record: unknown;
   try {
-    return JSON.parse(text) as Instance;
+    record = JSON.parse(text);
   } catch (e) {
     throw unreadable(file, dir, e);
   }
+  if (!isInstance(record)) throw unreadable(file, dir, "not an instance");
+  return record;
+}
+
+/** Whether a parsed state.json has what stop and decide rely on. */
+function isInstance(x: unknown): x is Instance {
+  if (typeof x !== "object" || x === null) return false;
+  const i = x as Record<string, unknown>;
+  return (
+    typeof i.api === "string" &&
+    typeof i.token === "string" &&
+    typeof i.buildId === "string" &&
+    Array.isArray(i.procs) &&
+    i.procs.every(
+      (p: unknown) =>
+        typeof p === "object" &&
+        p !== null &&
+        typeof (p as Proc).pid === "number" &&
+        typeof (p as Proc).marker === "string",
+    )
+  );
 }
 
 const unreadable = (file: string, dir: string, e: unknown) =>
   new Error(
-    `${file} is unreadable (${e instanceof Error ? e.message : e}): stop its dock and vite (ps -ef | grep ${dir}), then rm -rf ${dir}`,
+    `${file} is unreadable (${e instanceof Error ? e.message : e}): stop its dock and vite (ps -ef | grep -e ${dir} -e ${join(repo, "web/node_modules/vite")}), then rm -rf ${dir}`,
   );
 
 /** Writes path whole or not at all, so a reader never sees half a record. */
@@ -646,8 +668,10 @@ source = "${dir}/releases"
       started: new Date().toISOString(),
     };
     if (o.persistent) {
-      writeWhole(envFile(dir), `${envLines(instance).join("\n")}\n`);
+      // The record first: it is what down stops by. The env file only
+      // appears for an instance that is recorded.
       writeWhole(stateFile(dir), `${JSON.stringify(instance, null, 2)}\n`);
+      writeWhole(envFile(dir), `${envLines(instance).join("\n")}\n`);
       // Committed: devd down stops these from now on.
       const ids = new Set(procs.map((p) => p.pid));
       owned = owned.filter((c) => !ids.has(c.pid ?? -1));

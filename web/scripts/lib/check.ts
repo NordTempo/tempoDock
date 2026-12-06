@@ -226,6 +226,11 @@ export function outline(nodes: AxNode[], max = 60): string[] {
     return joinText(pieces);
   };
 
+  const holdsControl = (n: AxNode): boolean =>
+    kids(n).some(
+      (k) => controls.has(role(k)) || fields.has(role(k)) || holdsControl(k),
+    );
+
   const items: Item[] = [];
   const walk = (n: AxNode, depth: number, parent: string, block = "") => {
     const r = role(n);
@@ -265,6 +270,9 @@ export function outline(nodes: AxNode[], max = 60): string[] {
       });
     } else if (tables.has(r)) {
       items.push({ depth, role: r, text: table(n, label) });
+    } else if (prose.has(r) && holdsControl(n)) {
+      // Its text as its own runs, so the controls keep their role and state.
+      for (const k of kids(n)) walk(k, depth, n.nodeId, n.nodeId);
     } else if (prose.has(r)) {
       const text = textOf(n);
       if (text)

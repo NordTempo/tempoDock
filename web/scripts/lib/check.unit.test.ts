@@ -158,6 +158,23 @@ test("outline keeps main's landmarks, headings, controls, fields and tables", ()
   ]);
 });
 
+test("a paragraph holding a control keeps the control's role and state", () => {
+  const nodes = tree([
+    ["1", "main", "", ["2", "3"]],
+    ["2", "paragraph", "", ["2a"]],
+    ["2a", "StaticText", "Plain words", []],
+    ["3", "paragraph", "", ["3a", "3b"]],
+    ["3a", "StaticText", "From template shop.", []],
+    ["3b", "button", "Remove template", [], { disabled: true }],
+  ]);
+  assert.deepEqual(outline(nodes), [
+    "main",
+    "  text: Plain words",
+    "  text: From template shop.",
+    "  button: Remove template (disabled)",
+  ]);
+});
+
 test("outline says when there is no main, and caps its length", () => {
   const items = Array.from({ length: 80 }, (_, i) => `h${i}`);
   const nodes = tree([

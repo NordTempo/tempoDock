@@ -52,6 +52,8 @@ test("no record reads as none, a broken one refuses to", () => {
     assert.equal(readInstance(dir), undefined);
     writeFileSync(join(dir, "state.json"), '{"api": ');
     assert.throws(() => readInstance(dir), /state.json is unreadable/);
+    writeFileSync(join(dir, "state.json"), "null");
+    assert.throws(() => readInstance(dir), /not an instance/);
   } finally {
     rmSync(dir, { recursive: true });
   }

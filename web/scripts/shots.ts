@@ -106,9 +106,6 @@ function fail(msg: string): never {
 const log = (s: string) => console.log(`shots: ${s}`);
 
 if (flags.ui !== "dev" && flags.ui !== "built") fail("--ui is dev or built");
-if (flags.ui === "built" && !existsSync(join(repo, "web/dist/index.html"))) {
-  fail("--ui built needs web/dist: run make web first");
-}
 
 const params: Record<string, string> = {
   org: "acme",
@@ -152,6 +149,9 @@ if (!flags.check) {
       rmSync(join(flags.out, f));
     }
   }
+}
+if (flags.ui === "built" && !existsSync(join(repo, "web/dist/index.html"))) {
+  fail("--ui built needs web/dist: run make web first");
 }
 
 // Exits stop Chrome and what this script started and still owns; once
