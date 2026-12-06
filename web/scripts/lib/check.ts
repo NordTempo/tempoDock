@@ -274,7 +274,11 @@ export function outline(nodes: AxNode[], max = 60): string[] {
       const text = str(n.name?.value);
       if (text) items.push({ depth, role: "text", text, parent, block });
     } else if (r === "LabelText") {
-      // The field it labels carries the same name.
+      // Its text is the name of the field it labels; a field it wraps
+      // (<label><input> Follow</label>) still gets its own line.
+      for (const k of kids(n)) {
+        if (role(k) !== "StaticText") walk(k, depth, parent, block);
+      }
     } else if (r === "heading") {
       items.push({
         depth,

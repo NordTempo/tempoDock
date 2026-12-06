@@ -383,8 +383,8 @@ export class Page {
     this.events = [];
     // One deadline for loading and settling together.
     const until = Date.now() + 15_000;
-    // The last page's requests end with it, some without saying so.
-    this.#inFlight.clear();
+    // No clearing here: a #section stays on the same document, whose
+    // requests still run; a new document clears them (frameNavigated).
     const navigating = this.cdp.send<{
       loaderId?: string;
       errorText?: string;

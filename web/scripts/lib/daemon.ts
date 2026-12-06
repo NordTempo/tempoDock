@@ -300,7 +300,11 @@ export async function ensure(log: (s: string) => void) {
  * (devdDir), never the state file's.
  */
 export async function stop(dir: string, inst: Instance) {
-  const ours = inst.procs.filter(owns);
+  // Ours: a leader that is still ours, or a group whose leader is gone
+  // (a group's id isn't reused while any member lives).
+  const ours = inst.procs.filter(
+    (p) => owns(p) || (!running(p.pid) && running(-p.pid)),
+  );
   // By group: a child (Vite's esbuild, say) can outlive its leader.
   const live = (p: Proc) => running(-p.pid);
   for (const p of ours) signal(p.pid, "SIGTERM");

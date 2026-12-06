@@ -142,6 +142,16 @@ test("outline keeps main's landmarks, headings, controls, fields and tables", ()
   ]);
 });
 
+test("a label wrapping a checkbox keeps the checkbox", () => {
+  const nodes = tree([
+    ["1", "main", "", ["2"]],
+    ["2", "LabelText", "", ["2a", "2b"]],
+    ["2a", "checkbox", "Follow", [], { checked: "true" }],
+    ["2b", "StaticText", "Follow", []],
+  ]);
+  assert.deepEqual(outline(nodes), ["main", "  checkbox: Follow [x]"]);
+});
+
 test("a paragraph holding a control keeps the control's role and state", () => {
   const nodes = tree([
     ["1", "main", "", ["2", "3"]],
