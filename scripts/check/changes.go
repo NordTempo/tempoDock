@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -54,6 +53,15 @@ func findChange(root, base string) (change, error) {
 	return c, err
 }
 
+// with returns the change with files added (what format and generate
+// rewrote), classified again.
+func (c change) with(root string, files []string) (change, error) {
+	c.files = slices.Compact(slices.Sorted(slices.Values(slices.Concat(c.files, files))))
+	var err error
+	c.goCode, c.web, c.site, err = classify(root, c.files)
+	return c, err
+}
+
 // resolveBase returns the commit to compare with and how to name it:
 // base when given, or else the merge base with origin/main (then
 // upstream/main, then main).
@@ -75,7 +83,7 @@ func resolveBase(root, base string) (commit, label string, err error) {
 // classify runs scripts/ci/changes.sh on files: whether they reach Go,
 // the UI and the landing page.
 func classify(root string, files []string) (goCode, web, site bool, err error) {
-	cmd := exec.Command("sh", filepath.Join(root, "scripts/ci/changes.sh"))
+	cmd := exec.Command("sh", "scripts/ci/changes.sh")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "CHANGES_FILES=-", "GITHUB_OUTPUT=/dev/stdout")
 	cmd.Stdin = strings.NewReader(strings.Join(files, "\n") + "\n")

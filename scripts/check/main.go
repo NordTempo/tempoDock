@@ -140,8 +140,7 @@ func run(o options) int {
 			// What format and generate rewrote (sqlc's code for a query
 			// edit, files a new Biome setting reformats) is part of the
 			// change: lint and test it and what imports it.
-			ch.files = slices.Compact(slices.Sorted(slices.Values(append(ch.files, rewrote...))))
-			if ch.goCode, ch.web, ch.site, err = classify(root, ch.files); err != nil {
+			if ch, err = ch.with(root, rewrote); err != nil {
 				fmt.Println("FAIL:", err)
 				return 1
 			}

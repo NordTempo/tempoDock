@@ -168,6 +168,23 @@ func TestGraphSeesIntegrationImports(t *testing.T) {
 	}
 }
 
+// TestRewritesJoinThePlan: a Biome setting alone reaches no Go package,
+// but a file the formatter rewrites with it can be one a Go test reads.
+func TestRewritesJoinThePlan(t *testing.T) {
+	g := testGraph()
+	ch := change{files: []string{"web/biome.json"}}
+	if p := changePlan(ch, g); slices.Contains(p.testDirs, "internal/cli") {
+		t.Fatalf("before the rewrite: tests %v, want no internal/cli", p.testDirs)
+	}
+	ch, err := ch.with("../..", []string{"web/src/routes/_app.tsx"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := changePlan(ch, g); !slices.Contains(p.testDirs, "internal/cli") {
+		t.Errorf("after the rewrite: tests %v, want internal/cli (its test reads web/src/routes)", p.testDirs)
+	}
+}
+
 // TestOpenapiStale: the spec is regenerated for Go code internal/api
 // links and for Huma, which go.mod replaces with third_party/huma.
 func TestOpenapiStale(t *testing.T) {
