@@ -223,11 +223,11 @@ func printMainCommits(root, before string) error {
 	if err != nil || len(files) == 0 {
 		return err
 	}
-	out, err := git(root, append([]string{"log", "--format=  %h %s", before + ".." + upstream, "--"}, files...)...)
+	out, err := gitRaw(root, append([]string{"log", "--format=  %h %s", before + ".." + upstream, "--"}, files...)...)
 	if err != nil {
 		return err
 	}
-	if out == "" {
+	if out = strings.TrimRight(out, "\n"); out == "" {
 		fmt.Println("sync-main: done; main's new commits touch none of this branch's files")
 		return nil
 	}

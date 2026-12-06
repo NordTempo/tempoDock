@@ -114,8 +114,12 @@ func renumber(root, base string, out io.Writer) (bool, error) {
 		moves []move
 	}{{migrationDir, "migration", migrations}, {adrDir, "ADR", adrs}} {
 		for _, m := range kind.moves {
-			if err := b.rename(path.Join(kind.dir, m.file), path.Join(kind.dir, m.newFile())); err != nil {
+			from, to := path.Join(kind.dir, m.file), path.Join(kind.dir, m.newFile())
+			if err := b.rename(from, to); err != nil {
 				return false, err
+			}
+			if i := slices.Index(rewritten, from); i >= 0 {
+				rewritten[i] = to
 			}
 			say("%s %s -> %s", kind.label, m.file, m.newFile())
 		}
