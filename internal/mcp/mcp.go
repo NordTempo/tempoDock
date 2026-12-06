@@ -34,17 +34,14 @@ type Options struct {
 	Logger *slog.Logger
 }
 
-// handler holds what Dock's tools call.
 type handler struct {
 	core *core.Core
-	// srv is the endpoint itself, for request_access to run a tool.
+
 	srv *mcpkit.Server[core.Actor]
 }
 
-// call is one tool call by a Dock actor.
 type call = mcpkit.Call[core.Actor]
 
-// orgKey carries the request's `org` parameter to Authenticate.
 type orgKey struct{}
 
 // Handler returns the MCP endpoint, which the API mounts at /api/v1/mcp.
@@ -89,9 +86,6 @@ func Handler(c *core.Core, opts Options) http.Handler {
 	})
 }
 
-// caller is the instructions' last line: who the token is and what it may
-// do, and for a token limited to a project, its environments, which tools
-// then need named.
 func (h *handler) caller(ctx context.Context, a core.Actor) string {
 	line := "You act as " + whoLine(a.Me())
 	if a.ProjectName == "" || a.EnvironmentName != "" {
@@ -108,11 +102,8 @@ func (h *handler) caller(ctx context.Context, a core.Actor) string {
 	return line + " Its environments: " + strings.Join(names, ", ") + "."
 }
 
-// maxReason caps a reason's length in bytes, as the API's Dock-Reason.
 const maxReason = 500
 
-// dataTools are the data tools a caller without data access can't use;
-// data_status stays, to say why.
 var dataTools = []string{"data_schema", "data_rows", "data_keys", "data_query", "data_insights", "data_cancel", "propose_data_changes"}
 
 // platformTools are the tools a platform credential lists: who it is,
@@ -120,15 +111,6 @@ var dataTools = []string{"data_schema", "data_rows", "data_keys", "data_query", 
 // (list_alerts with platform).
 var platformTools = []string{"whoami", "list_servers", "host_checks", "list_alerts"}
 
-// view is the tools an actor's tools/list shows (mcpkit.View): the
-// arguments its limits fill and the tools it can never use are left out.
-// A token limited to one environment can't promote, clone or see other
-// projects, and without data access there (the default for tokens) has
-// data_status only; only the platform's operators and viewers list servers, only admins registry
-// credentials (connections.manage), and nobody a tool whose permission
-// they hold nowhere (toolPerms); read tokens change nothing. A client lists tools once per
-// session: access granted later shows in a new one (the tools answer
-// calls either way).
 func (h *handler) view(ctx context.Context, a core.Actor) mcpkit.View {
 	var v mcpkit.View
 	if a.Me().PlatformLogin {
@@ -151,7 +133,7 @@ func (h *handler) view(ctx context.Context, a core.Actor) mcpkit.View {
 	if a.Platform == "" {
 		v.Hide = append(v.Hide, "list_servers", "host_checks")
 	}
-	// What the caller holds nowhere can't work for it (toolPerms).
+
 	for name, p := range toolPerms {
 		if !a.Holds(p) {
 			v.Hide = append(v.Hide, name)
@@ -161,8 +143,6 @@ func (h *handler) view(ctx context.Context, a core.Actor) mcpkit.View {
 	return v
 }
 
-// instructions are sent to the client on initialize; clients show them to
-// the model, so they state the safety model up front.
 const instructions = `Tempo Dock deploys Docker apps to your own servers. You act with a scoped token; who it is and its limits are at the end, and tools default project and environment to them.
 
 - A forbidden error means the token can't: report it; never look for another credential or a workaround.
@@ -174,7 +154,6 @@ const instructions = `Tempo Dock deploys Docker apps to your own servers. You ac
 - Only a person archives services or projects, deletes snapshots, locks environments or creates tokens, and nothing deletes volumes: say so; don't work around it (e.g. with run_command).
 - Every change is audited. dock://docs/agents is the full guide.`
 
-// hints tell the model what to do next where the message doesn't.
 var hints = map[apitypes.ErrorCode]string{
 	apitypes.CodeForbidden:        "The token can't do this. Stop and tell the user what refusal says (why, and who or what can allow it); don't look for another credential or a workaround.",
 	apitypes.CodeDeployInProgress: "Another release of this service is deploying (its number is in release). Call wait_for_release, then retry.",
@@ -191,8 +170,6 @@ var hints = map[apitypes.ErrorCode]string{
 	apitypes.CodeTooLarge:      "Over the server's size limit. Ask for less (a smaller tail, limit or log_lines) or report it.",
 }
 
-// errf is a core error raised by the endpoint itself, mostly invalid
-// input core can't see (defaults it couldn't fill).
 func errf(code apitypes.ErrorCode, format string, args ...any) error {
 	return &core.Error{Code: code, Msg: fmt.Sprintf(format, args...)}
 }

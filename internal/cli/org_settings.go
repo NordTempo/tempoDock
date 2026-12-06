@@ -42,7 +42,6 @@ func newOrgMembersCmd(g *globals) *cobra.Command {
 	}
 }
 
-// findMember resolves a member of the organization by email or id.
 func findMember(cmd *cobra.Command, s *session, who string) (apitypes.User, error) {
 	users, err := get[[]apitypes.User](cmd.Context(), s, apiPrefix+"/org/members")
 	if err != nil {
@@ -118,8 +117,6 @@ func newOrgMemberCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// inviteMailNote says whether the link is being emailed, and what to do
-// with the printed one.
 func inviteMailNote(m apitypes.InviteMail) string {
 	const once = "it works once, for 7 days, and isn't shown again."
 	switch m.Status {
@@ -133,7 +130,6 @@ func inviteMailNote(m apitypes.InviteMail) string {
 	return "Dock's email isn't set up, so send them the link; " + once
 }
 
-// inviteMail is an invite's mail, as a cell.
 func inviteMail(m *apitypes.InviteMail) string {
 	switch {
 	case m == nil:
@@ -146,7 +142,6 @@ func inviteMail(m *apitypes.InviteMail) string {
 	return string(m.Status)
 }
 
-// inviteView is an invite with its link, as `dock org invite` prints it.
 type inviteView struct {
 	apitypes.CreatedInvite
 	URL string `json:"url"`
@@ -252,7 +247,7 @@ func newOrgJoinCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			s.api.Org = "" // the invite names the org
+			s.api.Org = ""
 			o, err := send[apitypes.Org](cmd.Context(), s, http.MethodPost, apiPrefix+"/invites/"+url.PathEscape(code)+"/accept", nil)
 			if err != nil {
 				return err
@@ -394,7 +389,6 @@ starts those.`,
 	return cmd
 }
 
-// describeVarUses is "shop/production/web, blog/staging (shared)".
 func describeVarUses(uses []apitypes.VariableUse) string {
 	parts := make([]string, len(uses))
 	for i, u := range uses {
@@ -408,9 +402,6 @@ func describeVarUses(uses []apitypes.VariableUse) string {
 	return strings.Join(parts, ", ")
 }
 
-// newOrgRenameCmd is `dock org rename [<name>] [--slug <slug>]`. A new
-// slug is also written into this machine's contexts and links on the same
-// server that named the old one; the old slug keeps working anyway.
 func newOrgRenameCmd(g *globals) *cobra.Command {
 	var slug string
 	cmd := &cobra.Command{
@@ -466,8 +457,6 @@ people's CLI contexts, until another organization takes it.`,
 	return cmd
 }
 
-// followSlug points the contexts and links for server that name org
-// slug from at to instead, and reports whether any did.
 func (c userConfig) followSlug(server, from, to string) bool {
 	changed := false
 	for name, ctx := range c.Contexts {
@@ -488,11 +477,6 @@ func (c userConfig) followSlug(server, from, to string) bool {
 	return changed
 }
 
-// newOrgGoneCmd is `dock org leave` and `dock org delete`: confirmed, then
-// method on /org (path suffix).
-// newOrgLeaveMovedCmd answers `dock org leave`, which the CLI can't do:
-// a person leaves an organization signed in to the web UI, and the CLI
-// acts with a token.
 func newOrgLeaveMovedCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:                "leave",

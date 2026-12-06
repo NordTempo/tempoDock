@@ -88,8 +88,6 @@ use it stop working; the private address keeps working.`,
 	return cmd
 }
 
-// printAddress prints the addresses, and the DNS record while the public
-// one isn't active.
 func printAddress(g *globals, a apitypes.Address) error {
 	public := "none (`dock address set <hostname>`)"
 	if a.URL != "" {
@@ -119,8 +117,6 @@ func printAddress(g *globals, a apitypes.Address) error {
 	return nil
 }
 
-// wildcardWords says where a base domain's wildcard certificate is (ADR
-// 0090), and what its generated hostnames get without one.
 func wildcardWords(w apitypes.Wildcard) string {
 	day := func(t *time.Time) string { return t.UTC().Format(time.DateOnly) }
 	switch {

@@ -18,11 +18,8 @@ import (
 // Updating Dock itself (ADR 0028): the console's Updates, from the CLI.
 
 const (
-	// updatePoll is how often `dock update apply` asks how the update is
-	// going, while it waits.
 	updatePoll = 2 * time.Second
-	// updateWait bounds that wait: the control plane's update and every
-	// node's, one at a time.
+
 	updateWait = 30 * time.Minute
 )
 
@@ -129,9 +126,6 @@ func runningVersion(st apitypes.UpdateStatus) string {
 	return st.Version
 }
 
-// waitUpdate polls the update status until no update runs. While the
-// control plane restarts its API doesn't answer; those errors are waited
-// out.
 func waitUpdate(ctx context.Context, g *globals, s *session, st apitypes.UpdateStatus) (apitypes.UpdateStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, updateWait)
 	defer cancel()
@@ -146,7 +140,7 @@ func waitUpdate(ctx context.Context, g *globals, s *session, st apitypes.UpdateS
 		}
 		next, err := get[apitypes.UpdateStatus](ctx, s, apiPrefix+"/update")
 		if err != nil {
-			continue // restarting
+			continue
 		}
 		st = next
 		if st.Running != nil && st.Running.Stage != stage {
@@ -162,8 +156,6 @@ func waitUpdate(ctx context.Context, g *globals, s *session, st apitypes.UpdateS
 	return st, nil
 }
 
-// updateOutcome is an error when the update to target didn't get
-// everywhere it should have.
 func updateOutcome(st apitypes.UpdateStatus, target string) error {
 	if st.Version != target {
 		msg := "the control plane didn't update"
@@ -184,8 +176,6 @@ func updateOutcome(st apitypes.UpdateStatus, target string) error {
 	return nil
 }
 
-// printUpdateStatus prints the versions, the update running or last
-// finished, each server and, with notes, the newer releases' notes.
 func printUpdateStatus(g *globals, st apitypes.UpdateStatus, notes bool) error {
 	latest := st.Latest
 	switch {

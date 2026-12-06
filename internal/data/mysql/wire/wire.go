@@ -21,7 +21,6 @@ import (
 	"slices"
 )
 
-// Capability flags (CLIENT_*) Dock sends or reads.
 const (
 	capLongPassword     = 1 << 0
 	capFoundRows        = 1 << 1
@@ -36,29 +35,21 @@ const (
 	capPluginAuthLenenc = 1 << 21
 )
 
-// Status flags (SERVER_*) in OK and EOF packets.
 const (
 	statusInTrans         = 1 << 0
 	statusMoreResults     = 1 << 3
 	statusInTransReadonly = 1 << 13
 )
 
-// charsetUTF8MB4 is utf8mb4_general_ci, which MySQL and MariaDB both know.
 const charsetUTF8MB4 = 45
 
-// maxPacket is the payload size at which a packet continues in the next.
 const maxPacket = 1<<24 - 1
 
-// Caps on what a server may send, so a broken or hostile one can't make
-// Dock allocate past them: a logical packet (continuations joined; a row
-// of the console's DataQueryMaxBytes fits) and a result's columns
-// (MySQL's own limit is 4096 a table).
 const (
 	maxLogicalPacket = 80 << 20
 	maxColumns       = 4096
 )
 
-// Commands.
 const (
 	comQuit  = 0x01
 	comQuery = 0x03
@@ -101,16 +92,16 @@ type Conn struct {
 	nc  net.Conn
 	r   *bufio.Reader
 	seq uint8
-	// buf is reused for packets read and written.
+
 	buf []byte
 	// ID is the server's connection ID (KILL takes it).
 	ID uint32
 	// Version is the server's version string, e.g. "8.4.3" or
 	// "11.4.4-MariaDB-ubu2404".
 	Version string
-	// status is the last OK or EOF packet's status flags.
+
 	status uint16
-	// broken: a call failed in a way that leaves the stream unusable.
+
 	broken bool
 	tls    bool
 }
@@ -262,7 +253,7 @@ func (c *Conn) Query(sql string, columns func([]Column) error, row func([][]byte
 	case len(pkt) > 0 && pkt[0] == 0xff:
 		return c.parseErr(pkt)
 	case len(pkt) > 0 && pkt[0] == 0xfb:
-		// LOCAL INFILE: never asked for (no CLIENT_LOCAL_FILES).
+
 		return c.fail(errors.New("the server asked for a local file"))
 	}
 	n, _, ok := lenencInt(pkt)
@@ -309,8 +300,6 @@ func (c *Conn) Query(sql string, columns func([]Column) error, row func([][]byte
 	}
 }
 
-// noMoreResults fails on a second result set, which needs CLIENT_MULTI_*
-// flags Dock never sends.
 func (c *Conn) noMoreResults(err error) error {
 	if err == nil && c.status&statusMoreResults != 0 {
 		return c.fail(errors.New("unexpected second result set"))
@@ -318,7 +307,6 @@ func (c *Conn) noMoreResults(err error) error {
 	return err
 }
 
-// readEOF reads the EOF packet after column definitions.
 func (c *Conn) readEOF() error {
 	pkt, err := c.readPacket()
 	if err != nil {
@@ -334,13 +322,11 @@ func (c *Conn) readEOF() error {
 	return nil
 }
 
-// fail marks the connection broken and wraps err with ErrBadConn.
 func (c *Conn) fail(err error) error {
 	c.broken = true
 	return fmt.Errorf("%w: %w", ErrBadConn, err)
 }
 
-// readResult reads an OK or an error packet.
 func (c *Conn) readResult() (Result, error) {
 	pkt, err := c.readPacket()
 	if err != nil {
@@ -362,7 +348,6 @@ func firstByte(b []byte) byte {
 	return b[0]
 }
 
-// parseOK reads an OK packet (header 0x00 or 0xfe).
 func (c *Conn) parseOK(pkt []byte) (Result, error) {
 	var r Result
 	p := pkt[1:]
@@ -382,14 +367,12 @@ func (c *Conn) parseOK(pkt []byte) (Result, error) {
 	return r, nil
 }
 
-// parseEOF reads an EOF packet's status flags.
 func (c *Conn) parseEOF(pkt []byte) {
 	if len(pkt) >= 5 {
 		c.status = binary.LittleEndian.Uint16(pkt[3:])
 	}
 }
 
-// parseErr turns an error packet into *Error.
 func (c *Conn) parseErr(pkt []byte) error {
 	if len(pkt) < 3 {
 		return c.fail(errors.New("short error packet"))
@@ -403,7 +386,6 @@ func (c *Conn) parseErr(pkt []byte) error {
 	return e
 }
 
-// parseColumn reads a ColumnDefinition41 packet.
 func parseColumn(pkt []byte) (Column, error) {
 	var col Column
 	var fields [6]string
@@ -416,8 +398,7 @@ func parseColumn(pkt []byte) (Column, error) {
 		fields[i], p = string(s), p[n:]
 	}
 	col.Schema, col.Table, col.Name = fields[1], fields[2], fields[4]
-	// Fixed-length fields: their length (0x0c), charset, length, type,
-	// flags, decimals.
+
 	if len(p) < 13 {
 		return col, errors.New("short column definition")
 	}
@@ -429,8 +410,6 @@ func parseColumn(pkt []byte) (Column, error) {
 	return col, nil
 }
 
-// parseRow splits a text protocol row into vals (nil for NULL), pointing
-// into pkt.
 func parseRow(pkt []byte, vals [][]byte) error {
 	p := pkt
 	for i := range vals {
@@ -450,8 +429,6 @@ func parseRow(pkt []byte, vals [][]byte) error {
 	return nil
 }
 
-// lenencInt reads a length-encoded integer: the value and how many bytes
-// it took.
 func lenencInt(b []byte) (uint64, int, bool) {
 	if len(b) == 0 {
 		return 0, 0, false
@@ -478,7 +455,6 @@ func lenencInt(b []byte) (uint64, int, bool) {
 	return uint64(b[0]), 1, true
 }
 
-// lenencString reads a length-encoded string and how many bytes it took.
 func lenencString(b []byte) ([]byte, int, bool) {
 	n, m, ok := lenencInt(b)
 	if !ok || uint64(len(b)-m) < n {
@@ -487,7 +463,6 @@ func lenencString(b []byte) ([]byte, int, bool) {
 	return b[m : m+int(n)], m + int(n), true
 }
 
-// appendLenencInt appends n length-encoded.
 func appendLenencInt(b []byte, n uint64) []byte {
 	switch {
 	case n < 251:
@@ -501,13 +476,10 @@ func appendLenencInt(b []byte, n uint64) []byte {
 	return binary.LittleEndian.AppendUint64(b, n)
 }
 
-// appendLenencString appends s length-encoded.
 func appendLenencString(b []byte, s string) []byte {
 	return append(appendLenencInt(b, uint64(len(s))), s...)
 }
 
-// readPacket reads one logical packet (joining continuations, at most
-// maxLogicalPacket) into c.buf. The result is valid until the next read.
 func (c *Conn) readPacket() ([]byte, error) {
 	c.buf = c.buf[:0]
 	for {
@@ -534,7 +506,6 @@ func (c *Conn) readPacket() ([]byte, error) {
 	}
 }
 
-// writeCommand writes a command byte and its argument.
 func (c *Conn) writeCommand(cmd byte, arg string) error {
 	b := append(c.buf[:0], cmd)
 	b = append(b, arg...)
@@ -542,7 +513,6 @@ func (c *Conn) writeCommand(cmd byte, arg string) error {
 	return c.writePacket(b)
 }
 
-// writePacket writes payload, split at maxPacket.
 func (c *Conn) writePacket(payload []byte) error {
 	for {
 		n := min(len(payload), maxPacket)

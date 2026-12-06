@@ -12,20 +12,12 @@ import (
 )
 
 const (
-	// multipartFrom is the size from which an object uploads in parts,
-	// partSize each, so a failed part is retried alone and a failed
-	// upload resumes after the parts the bucket has.
 	multipartFrom = 64 << 20
 	partSize      = 32 << 20
-	// partAttempts is how often a part is tried, RetryMin and twice that
-	// apart, before the object's upload fails (and backs off).
+
 	partAttempts = 3
 )
 
-// uploader moves the spool's objects to the bucket. Its fields are
-// guarded by Gateway.mu. Workers run only while something is queued; a
-// failed object waits its backoff on its own timer, so an idle spool has
-// neither goroutines nor timers.
 type uploader struct {
 	queue   []string
 	queued  map[string]bool
@@ -33,12 +25,10 @@ type uploader struct {
 	running int
 	closed  bool
 	wg      sync.WaitGroup
-	// drained are Drain's waiters, closed when nothing waits to upload.
+
 	drained []chan struct{}
 }
 
-// resume is a multipart upload in the bucket that failed part way: the
-// next attempt for the same generation continues after its parts.
 type resume struct {
 	id    string
 	gen   uint64
@@ -46,7 +36,6 @@ type resume struct {
 	parts []s3.Part
 }
 
-// enqueue queues key's upload unless it is queued or waits a retry.
 func (u *uploader) enqueue(key string, e *entry, _ time.Time) {
 	if e.local || u.queued[key] || u.timers[key] != nil {
 		return
@@ -58,7 +47,6 @@ func (u *uploader) enqueue(key string, e *entry, _ time.Time) {
 	u.queue = append(u.queue, key)
 }
 
-// stopTimersLocked stops every retry timer (Close).
 func (u *uploader) stopTimersLocked() {
 	for k, t := range u.timers {
 		t.Stop()
@@ -66,14 +54,12 @@ func (u *uploader) stopTimersLocked() {
 	}
 }
 
-// kickLocked starts workers for what is queued, up to Timing.Workers.
 func (g *Gateway) kickLocked() {
 	u := &g.up
 	if g.bucket == nil || u.closed {
 		return
 	}
-	// A worker that just finished takes from the queue too; one started
-	// for nothing finds it empty and exits.
+
 	for range min(g.t.Workers-u.running, len(u.queue)) {
 		u.running++
 		u.wg.Add(1)
@@ -81,7 +67,6 @@ func (g *Gateway) kickLocked() {
 	}
 }
 
-// worker uploads queued objects until the queue is empty.
 func (g *Gateway) worker() {
 	defer g.up.wg.Done()
 	for {
@@ -104,7 +89,6 @@ func (g *Gateway) worker() {
 	}
 }
 
-// nextLocked pops the next object to upload.
 func (g *Gateway) nextLocked() (string, *entry, *s3.Client) {
 	u := &g.up
 	for len(u.queue) > 0 && g.bucket != nil && !u.closed {
@@ -118,12 +102,10 @@ func (g *Gateway) nextLocked() (string, *entry, *s3.Client) {
 	return "", nil, nil
 }
 
-// upload sends path's object to the bucket as key: in one request, or in
-// parts, continuing res when it is the same generation's.
 func (g *Gateway) upload(ctx context.Context, c *s3.Client, key, path string, gen uint64, res *resume) (*resume, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err // removed meanwhile: finish sees the entry gone
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
@@ -180,20 +162,17 @@ func (g *Gateway) upload(ctx context.Context, c *s3.Client, key, path string, ge
 	return nil, nil
 }
 
-// finish records an upload's outcome: on success the spool's file goes
-// (unless a newer write replaced it), on failure the object retries after
-// its backoff.
 func (g *Gateway) finish(key string, e *entry, gen uint64, res *resume, err error) {
 	g.mu.Lock()
 	close(e.busy)
 	e.busy, e.cancel = nil, nil
 	switch {
 	case g.sp.idx[key] != e:
-		// Deleted while uploading; the delete waited for this to end.
+
 	case err == nil && e.gen == gen:
 		e.resume = nil
 		if g.pushes > 0 {
-			// keepWhilePushing (PushStarted): a pull right after reads it here.
+
 			e.uploaded = true
 		} else {
 			g.sp.removeLocked(key)
@@ -228,8 +207,6 @@ func (g *Gateway) finish(key string, e *entry, gen uint64, res *resume, err erro
 	g.notify()
 }
 
-// afterRemoveLocked ends Drain's waits when nothing waits to upload any
-// more, and a refusal once there is room again.
 func (g *Gateway) afterRemoveLocked() {
 	if g.sp.refusing != "" {
 		if free, total, err := diskStat(g.sp.dir); err == nil && g.sp.used < g.sp.max && float64(free) >= g.sp.minFree*float64(total) {
@@ -245,7 +222,6 @@ func (g *Gateway) afterRemoveLocked() {
 	g.up.drained = nil
 }
 
-// waitingLocked counts the objects waiting to upload.
 func (g *Gateway) waitingLocked() int {
 	n := 0
 	for _, e := range g.sp.idx {
@@ -280,8 +256,6 @@ func (g *Gateway) Drain(ctx context.Context) error {
 	}
 }
 
-// retryNowLocked queues every object waiting out its backoff now: the
-// bucket just answered a call, or Drain wants everything uploaded.
 func (g *Gateway) retryNowLocked() {
 	if len(g.up.timers) == 0 {
 		return
@@ -305,10 +279,6 @@ func (e *DrainError) Error() string {
 	return "objects still wait on this server's disk to upload to the bucket"
 }
 
-// call makes one bucket request with the stall watchdog: body wraps a
-// request body so each read pushes the deadline Timing.Stall out, and the
-// request is canceled once nothing moved for that long (also while
-// waiting for the answer). The outcome feeds health.
 func (g *Gateway) call(ctx context.Context, do func(ctx context.Context, body func(io.Reader) io.Reader) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -325,10 +295,8 @@ func (g *Gateway) call(ctx context.Context, do func(ctx context.Context, body fu
 	return err
 }
 
-// errStalled is a bucket request the watchdog canceled.
 var errStalled = errors.New("the bucket stopped answering")
 
-// watchdog cancels after d without a poke.
 type watchdog struct {
 	d    time.Duration
 	t    *time.Timer
@@ -355,7 +323,6 @@ func (w *watchdog) fired() bool {
 	return w.done
 }
 
-// progress pokes a watchdog on every read.
 type progress struct {
 	r io.Reader
 	w *watchdog
@@ -367,7 +334,6 @@ func (p *progress) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// backoff is lo doubled per failure, capped at hi.
 func backoff(lo, hi time.Duration, failures int) time.Duration {
 	d := lo
 	for i := 1; i < failures && d < hi; i++ {
@@ -376,7 +342,6 @@ func backoff(lo, hi time.Duration, failures int) time.Duration {
 	return min(d, hi)
 }
 
-// sleep waits d or until ctx ends; false if it ended.
 func sleep(ctx context.Context, d time.Duration) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()

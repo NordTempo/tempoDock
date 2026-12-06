@@ -20,10 +20,6 @@ import (
 	"time"
 )
 
-// Both ends authenticate like SSH: each has an Ed25519 key and pins the
-// other's fingerprint. There is no CA and nothing expires; the self-signed
-// certificate only exists because TLS carries keys in certificates.
-
 // Key files in the data dir (ADR 0014 section 2), 0600.
 const (
 	// ControlPlaneKeyFile is the control plane's key, created by the first
@@ -31,8 +27,7 @@ const (
 	ControlPlaneKeyFile = "link.key"
 	// NodeKeyFile is a node's key, created by Join.
 	NodeKeyFile = "node.key"
-	// nextKeyFile holds a node's new key during a rotation, until the
-	// control plane accepted it.
+
 	nextKeyFile = "node.key.next"
 )
 
@@ -51,9 +46,6 @@ func NewIdentity() (Identity, error) {
 	return identityFor(priv)
 }
 
-// identityFor wraps priv in a certificate. Only the key matters: the
-// fingerprint is of the public key, so a fresh certificate on every load
-// is the same identity.
 func identityFor(priv ed25519.PrivateKey) (Identity, error) {
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
 	if err != nil {
@@ -98,7 +90,6 @@ func fingerprint(cert *x509.Certificate) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// fingerprintBytes parses a fingerprint back into its 32 bytes.
 func fingerprintBytes(fp string) ([]byte, error) {
 	b, err := hex.DecodeString(strings.TrimPrefix(fp, "sha256:"))
 	if err != nil || len(b) != sha256.Size || !strings.HasPrefix(fp, "sha256:") {
@@ -130,8 +121,6 @@ func KeyFingerprint(path string) (string, error) {
 	return id.Fingerprint(), nil
 }
 
-// loadIdentity reads a key file. Like ssh, it refuses a key that other
-// users can read.
 func loadIdentity(path string) (Identity, error) {
 	fi, err := os.Stat(path)
 	if err != nil {
@@ -159,7 +148,6 @@ func loadIdentity(path string) (Identity, error) {
 	return identityFor(priv)
 }
 
-// save writes the key to path, 0600, replacing it atomically.
 func (id Identity) save(path string) error {
 	der, err := x509.MarshalPKCS8PrivateKey(id.cert.PrivateKey)
 	if err != nil {
@@ -168,12 +156,8 @@ func (id Identity) save(path string) error {
 	return writeFileAtomic(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 }
 
-// writeFileAtomic writes data to path with mode 0600 through a temporary
-// file, so a crash never leaves a half-written key or link file. A file
-// it replaces keeps its owner: root changing a node's link (`dock node
-// set-control-plane`) must leave it readable by the dock user.
 func writeFileAtomic(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*") // 0600
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
 	}
@@ -196,8 +180,6 @@ func writeFileAtomic(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-// keepOwner gives f the owner of the file at path, when that exists and
-// belongs to someone else (which only root can do anything about).
 func keepOwner(f *os.File, path string) error {
 	fi, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -213,7 +195,6 @@ func keepOwner(f *os.File, path string) error {
 	return f.Chown(int(st.Uid), int(st.Gid))
 }
 
-// peerFingerprint returns the fingerprint of the key the peer presented.
 func peerFingerprint(cs tls.ConnectionState) (string, error) {
 	if len(cs.PeerCertificates) == 0 {
 		return "", errors.New("peer presented no key")
@@ -221,9 +202,6 @@ func peerFingerprint(cs tls.ConnectionState) (string, error) {
 	return fingerprint(cs.PeerCertificates[0]), nil
 }
 
-// controlPlaneTLS is the control plane's side: it requires a key from every
-// node and lets verify decide during the handshake, so an unknown or
-// revoked node gets a TLS alert rather than a connection.
 func controlPlaneTLS(id Identity, verify func(cs tls.ConnectionState, fingerprint string) error) *tls.Config {
 	return &tls.Config{
 		MinVersion:   tls.VersionTLS13,
@@ -240,15 +218,12 @@ func controlPlaneTLS(id Identity, verify func(cs tls.ConnectionState, fingerprin
 	}
 }
 
-// nodeTLS is the node's side: it presents its key and only talks to the
-// control plane whose fingerprint it pinned at join. The pin is checked in
-// the handshake, before the node sends a single byte of its own.
 func nodeTLS(id Identity, controlPlane, proto string) *tls.Config {
 	return &tls.Config{
 		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{id.cert},
 		NextProtos:   []string{proto},
-		// Certificate chains don't apply; VerifyConnection pins the key.
+
 		InsecureSkipVerify: true,
 		VerifyConnection: func(cs tls.ConnectionState) error {
 			fp, err := peerFingerprint(cs)
@@ -263,8 +238,6 @@ func nodeTLS(id Identity, controlPlane, proto string) *tls.Config {
 	}
 }
 
-// pinError is a control plane that presented a different key than the
-// pinned one: an impostor, or a control plane whose key was replaced.
 type pinError struct{ got, want string }
 
 func (e *pinError) Error() string {

@@ -15,8 +15,6 @@ import (
 // and the platform's requirements. Factors are set up in the browser, on
 // the account page; the break-glass reset is `dock admin reset-2fa`.
 
-// newMeTwoFactorCmd is `dock me two-factor`: the caller's second factors
-// and how many recovery codes are left.
 func newMeTwoFactorCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:     "two-factor",
@@ -67,7 +65,6 @@ used one (` + "`dock whoami`" + ` says).`,
 	}
 }
 
-// factorKind names a factor kind as the account page does.
 func factorKind(kind string) string {
 	switch kind {
 	case "totp":
@@ -78,8 +75,6 @@ func factorKind(kind string) string {
 	return kind
 }
 
-// newOrgTwoFactorCmd is `dock org two-factor [on|off]`: show or change
-// whether members must sign in with a second factor.
 func newOrgTwoFactorCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:     "two-factor [on|off]",
@@ -132,8 +127,6 @@ don't lock yourself out.`,
 	}
 }
 
-// newSecurityCmd is `dock security`: the platform's sign-in policy, for
-// operators.
 func newSecurityCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "security",
@@ -194,8 +187,6 @@ Turning it on needs your own sign-in to have used a second factor.`,
 	return cmd
 }
 
-// parseOnOff parses an on|off argument; example is the command to show on a
-// usage error.
 func parseOnOff(arg, example string) (bool, error) {
 	switch strings.ToLower(arg) {
 	case "on":
@@ -206,7 +197,6 @@ func parseOnOff(arg, example string) (bool, error) {
 	return false, usageError(strconv.Quote(arg)+" is not on or off", "For example: `"+example+"`.")
 }
 
-// requiredWord shows a two-factor requirement in tables and fields.
 func requiredWord(required bool) string {
 	if required {
 		return "required"

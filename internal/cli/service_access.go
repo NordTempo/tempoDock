@@ -51,7 +51,6 @@ service, generated ones included, and changes take effect at once:
 	return cmd
 }
 
-// describeAccess says who can open a service, as `dock access` prints it.
 func describeAccess(a apitypes.Access) string {
 	switch a.Mode {
 	case apitypes.AccessPassword:
@@ -62,7 +61,6 @@ func describeAccess(a apitypes.Access) string {
 	return "anyone can open its domains"
 }
 
-// newAccessSetCmd is `dock access public` and `dock access login`.
 func newAccessSetCmd(g *globals, mode apitypes.AccessMode) *cobra.Command {
 	var f targetFlags
 	short := "Let anyone open the service's domains"
@@ -113,7 +111,6 @@ On a service that already has a password, an empty one keeps it, so
 	return cmd
 }
 
-// newAccessPassword reads the password from stdin or prompts for it twice.
 func (g *globals) newAccessPassword(fromStdin bool) (string, error) {
 	if fromStdin {
 		line, err := bufio.NewReader(io.LimitReader(g.io.In, maxPasswordInput)).ReadString('\n')
@@ -136,7 +133,6 @@ func (g *globals) newAccessPassword(fromStdin bool) (string, error) {
 	return p, nil
 }
 
-// setAccess sends a change of access and prints the result.
 func (g *globals) setAccess(cmd *cobra.Command, f targetFlags, req apitypes.SetAccessRequest) error {
 	s, t, err := g.open(f, needService)
 	if err != nil {

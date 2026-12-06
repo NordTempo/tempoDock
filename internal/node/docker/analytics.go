@@ -35,16 +35,13 @@ const (
 	// the analytics store, and TracesVolume holds its spans.
 	TracesContainer = "dock-traces"
 	TracesVolume    = "dock-traces-data"
-	// analyticsPort is the store's port inside the container.
+
 	analyticsPort = 7076
-	// analyticsHome is where the volume is mounted: the base image's
-	// nonroot home, so a new volume is created owned by that user.
+
 	analyticsHome = "/home/nonroot"
-	// labelAnalytics holds a hash of what the container runs with, so a
-	// new binary, token or limit recreates it and the same ones don't.
+
 	labelAnalytics = "dock.analytics.config"
-	// analyticsStop is how long the store gets to checkpoint and close
-	// its database when it is replaced.
+
 	analyticsStop = 30
 )
 
@@ -55,30 +52,22 @@ const (
 // (NewTraceStore) are one each, apart in everything but the binary.
 type AnalyticsStore struct {
 	cli *client.Client
-	// name and volume are the container's and its volume's names,
-	// AnalyticsContainer and AnalyticsVolume or TracesContainer and
-	// TracesVolume (tests change them).
+
 	name, volume string
-	// kind is the store it runs: its role label, command and settings
-	// (storeKinds).
+
 	kind storeKind
-	// port is the host's loopback port the store is published on
-	// ([analytics] store_port).
+
 	port int
-	// owner is the data dir of the dock runtime it belongs to
-	// (node.LabelOwner): one runtime per Docker host.
+
 	owner string
-	// mu makes Ensure one at a time, so two callers can't both create
-	// the container or remove each other's.
+
 	mu sync.Mutex
 }
 
-// storeKind is what differs between the stores the binary runs.
 type storeKind struct {
 	node node.StoreKind
 	role string
-	// cmd is the binary's command, and dbEnv and listenEnv the variables
-	// it reads its database file and address from.
+
 	cmd, dbEnv, listenEnv, file string
 	// duckEighths is the eighths of the container's memory limit DuckDB
 	// gets as its memory limit and trim mark: DuckDB holds memory past
@@ -86,9 +75,6 @@ type storeKind struct {
 	duckEighths int64
 }
 
-// storeKinds are the analytics store (192 MB of a 512 MB container) and
-// the trace store (128 MB of 512 MB: writes at full speed took it to 300
-// to 390 MB whatever its limit).
 var storeKinds = map[node.StoreKind]storeKind{
 	node.StoreAnalytics: {node.StoreAnalytics, node.RoleAnalytics, "serve", "DOCK_ANALYTICS_DB", "DOCK_ANALYTICS_LISTEN", "analytics.duckdb", 3},
 	node.StoreTraces:    {node.StoreTraces, node.RoleTraces, "traces", "DOCK_TRACES_DB", "DOCK_TRACES_LISTEN", "traces.duckdb", 2},
@@ -131,7 +117,7 @@ func (a *AnalyticsStore) Ensure(ctx context.Context, spec node.AnalyticsStoreSpe
 		}
 		return a.start(ctx)
 	}
-	// Pulled before the old one goes, so a failed pull leaves it running.
+
 	if err := a.pull(ctx, node.AnalyticsBaseImage); err != nil {
 		return err
 	}
@@ -164,7 +150,7 @@ func (a *AnalyticsStore) Ensure(ctx context.Context, spec node.AnalyticsStoreSpe
 				"DOCK_ANALYTICS_TOKEN=" + spec.Token,
 				a.kind.dbEnv + "=" + analyticsHome + "/" + a.kind.file,
 				a.kind.listenEnv + "=:" + strconv.Itoa(analyticsPort),
-				// The Go side is small; DuckDB's memory is outside it.
+
 				"GOMEMLIMIT=48MiB",
 			},
 			Labels:       labels,
@@ -176,7 +162,7 @@ func (a *AnalyticsStore) Ensure(ctx context.Context, spec node.AnalyticsStoreSpe
 				{Type: mount.TypeBind, Source: spec.Binary, Target: "/dock-analytics", ReadOnly: true},
 				{Type: mount.TypeVolume, Source: a.volume, Target: analyticsHome},
 			},
-			// DuckDB writes only to its volume, its spill dir included.
+
 			ReadonlyRootfs: true,
 			CapDrop:        []string{"ALL"},
 			SecurityOpt:    []string{"no-new-privileges"},
@@ -237,7 +223,6 @@ func (a *AnalyticsStore) Stop(ctx context.Context) error {
 	return a.remove(ctx)
 }
 
-// inspect looks the container up and checks dock made it.
 func (a *AnalyticsStore) inspect(ctx context.Context) (client.ContainerInspectResult, bool, error) {
 	inspect, err := a.cli.ContainerInspect(ctx, a.name, client.ContainerInspectOptions{})
 	if cerrdefs.IsNotFound(err) {
@@ -249,8 +234,6 @@ func (a *AnalyticsStore) inspect(ctx context.Context) (client.ContainerInspectRe
 	return inspect, true, a.checkOwner(inspect.Container.Config.Labels)
 }
 
-// remove stops the store, giving it time to close its database, and
-// removes its container.
 func (a *AnalyticsStore) remove(ctx context.Context) error {
 	timeout := analyticsStop
 	if _, err := a.cli.ContainerStop(ctx, a.name, client.ContainerStopOptions{Timeout: &timeout}); err != nil && !cerrdefs.IsNotFound(err) {
@@ -262,7 +245,6 @@ func (a *AnalyticsStore) remove(ctx context.Context) error {
 	return nil
 }
 
-// start starts the container.
 func (a *AnalyticsStore) start(ctx context.Context) error {
 	if _, err := a.cli.ContainerStart(ctx, a.name, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("start %s: %w", a.name, err)
@@ -270,7 +252,6 @@ func (a *AnalyticsStore) start(ctx context.Context) error {
 	return nil
 }
 
-// pull fetches the image unless it is there.
 func (a *AnalyticsStore) pull(ctx context.Context, image string) error {
 	if _, err := a.cli.ImageInspect(ctx, image); err == nil {
 		return nil
@@ -287,8 +268,6 @@ func (a *AnalyticsStore) pull(ctx context.Context, image string) error {
 	return nil
 }
 
-// checkOwner refuses a container under the store's name that dock didn't
-// make, or that another dock runtime on this Docker host made.
 func (a *AnalyticsStore) checkOwner(labels map[string]string) error {
 	if labels[node.LabelManaged] != "true" || labels[node.LabelRole] != a.kind.role {
 		return fmt.Errorf("a container named %s exists that dock didn't create; dock runs the %s store under that name, so rename or remove that container", a.name, a.kind.role)

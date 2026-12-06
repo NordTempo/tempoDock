@@ -16,8 +16,6 @@ import (
 // The organization's by default; --platform (cloudflare's persistent
 // flag) for the platform's.
 
-// newCloudflareRedirectsCmd is `dock cloudflare redirects`: the list, and
-// add, set, remove and retry.
 func newCloudflareRedirectsCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "redirects",
@@ -63,12 +61,10 @@ well as Zone › DNS › Edit.`,
 	return cmd
 }
 
-// redirectPath is the API path of one redirect.
 func redirectPath(cmd *cobra.Command, host, suffix string) string {
 	return withPlatform(cmd, apiPrefix+"/cloudflare/redirects/"+url.PathEscape(host)+suffix)
 }
 
-// printRedirect reports a saved redirect.
 func printRedirect(g *globals, r apitypes.CloudflareRedirect, verb string) error {
 	return g.io.Print(r, func() error {
 		g.io.Successf("%s redirect %s → %s (%d)", verb, r.Hostname, r.Target, r.StatusCode)
@@ -80,7 +76,6 @@ func printRedirect(g *globals, r apitypes.CloudflareRedirect, verb string) error
 	})
 }
 
-// newRedirectAddCmd is `dock cloudflare redirects add`.
 func newRedirectAddCmd(g *globals) *cobra.Command {
 	var req apitypes.CreateCloudflareRedirectRequest
 	cmd := &cobra.Command{
@@ -115,7 +110,6 @@ that Dock didn't make.`,
 	return cmd
 }
 
-// newRedirectSetCmd is `dock cloudflare redirects set`.
 func newRedirectSetCmd(g *globals) *cobra.Command {
 	var target string
 	var code int
@@ -156,7 +150,6 @@ func newRedirectSetCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// newRedirectRemoveCmd is `dock cloudflare redirects remove`.
 func newRedirectRemoveCmd(g *globals) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
@@ -186,7 +179,6 @@ func newRedirectRemoveCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// newRedirectRetryCmd is `dock cloudflare redirects retry`.
 func newRedirectRetryCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "retry <hostname>",

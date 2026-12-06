@@ -48,7 +48,7 @@ import (
 func newRuntime(ctx context.Context, cfg config.Config, marker string, log *slog.Logger) (node.Runtime, *caddy.Proxy, ingests, error) {
 	if os.Getenv("DOCK_FAKE_RUNTIME") == "1" {
 		rt := fake.New()
-		rt.PassHealthAfter(time.Second) // health checks pass, as on Docker
+		rt.PassHealthAfter(time.Second)
 		if addr := os.Getenv("DOCK_FAKE_DIAL"); addr != "" {
 			rt.DialTo(addr)
 		}
@@ -69,11 +69,11 @@ func newRuntime(ctx context.Context, cfg config.Config, marker string, log *slog
 	if containers.Self, err = os.Executable(); err != nil {
 		log.Warn("point-in-time restore is off on this server", "err", err)
 	}
-	// Without dock-sync, environments can't move to or from this server.
+
 	if containers.Sync, err = probe.InstallSync(cfg.DataDir); err != nil {
 		log.Warn("environments can't move to or from this server", "err", err)
 	}
-	// Apps keep running if this fails; only their swap limit stays loose.
+
 	if n, err := containers.UpgradeSwapLimits(ctx); err != nil {
 		log.Error("upgrade container swap limits", "err", err)
 	} else if n > 0 {
@@ -91,7 +91,7 @@ func newRuntime(ctx context.Context, cfg config.Config, marker string, log *slog
 	var counter node.Traffic = noTraffic{}
 	var lines *traffic.Counter
 	if opts.TrafficAddr != "" {
-		// Apps are served either way; only their traffic goes uncounted.
+
 		if c, err := traffic.Listen(ctx, opts.TrafficAddr, log); err != nil {
 			log.Error("traffic statistics are off", "traffic_listen", opts.TrafficAddr, "err", err)
 			opts.TrafficAddr = ""
@@ -100,7 +100,7 @@ func newRuntime(ctx context.Context, cfg config.Config, marker string, log *slog
 		}
 	}
 	if opts.UpstreamsDir != "" {
-		// Apps are served either way; switches reload Caddy without it.
+
 		if err := caddy.CheckUpstreamsDir(opts.UpstreamsDir); err != nil {
 			log.Warn("traffic switches reload Caddy: the upstreams directory can't be used", "upstreams_dir", opts.UpstreamsDir, "err", err)
 			opts.UpstreamsDir = ""
@@ -125,15 +125,13 @@ func newRuntime(ctx context.Context, cfg config.Config, marker string, log *slog
 		if err != nil {
 			return nil, nil, ingests{}, fmt.Errorf("docker client: %w", err)
 		}
-		// BuildKit gets its own network from the pool, so the app firewall
-		// covers build steps like any app.
+
 		if err := containers.EnsureNetwork(ctx, buildkitNetwork, node.Labels{}); err != nil {
 			return nil, nil, ingests{}, err
 		}
 		b := build.New(cli, cfg.BuildKit, filepath.Join(cfg.DataDir, "builds", "work"))
 		b.Network = buildkitNetwork
-		// One dock runtime per Docker host: the BuildKit container is
-		// this data dir's, and another runtime's is refused.
+
 		b.Owner = owner
 		// BuildKit pushes to the registry itself through dock-probe's
 		// relay; without the probe, Docker pushes (ADR 0089 amendment).
@@ -149,8 +147,7 @@ func newRuntime(ctx context.Context, cfg config.Config, marker string, log *slog
 	}
 	coll.Traces = docker.NewTraceStore(containers, cfg.Traces.StorePort, owner)
 	if lines != nil {
-		// Traced routes' requests become their traces' edge spans (ADR
-		// 0075), from the access log lines traffic already reads.
+
 		edge := &traces.Edge{In: in.traces}
 		lines.OnEdge(func(e traffic.Edge) {
 			if tok := proxy.TraceToken(e.Host); tok != "" {
@@ -165,18 +162,11 @@ func newRuntime(ctx context.Context, cfg config.Config, marker string, log *slog
 	return node.Local{Containers: containers, Builder: builder, Proxy: proxy, Stats: st, Traffic: counter, Tunnel: tunnel, Analytics: coll, Prober: uptime.New(false), Scanner: containers, HostChecker: host}, proxy, in, nil
 }
 
-// ingests are a server's ingests: Dock Analytics' events and the trace
-// ingest's spans. Both nil on the fake runtime.
 type ingests struct {
 	analytics *ingest.Ingest
 	traces    *traces.Ingest
 }
 
-// ingestServers are the ingests' listeners: the analytics ingest on
-// [analytics] ingest_listen and the trace ingest on [traces]
-// ingest_listen, each left out when it or its setting is empty. Their own
-// listeners: Caddy forwards public requests to the first and containers'
-// to the second, so nothing else may answer on them.
 func ingestServers(cfg config.Config, in ingests) []*http.Server {
 	var out []*http.Server
 	if in.analytics != nil && cfg.Analytics.IngestListen != "" {
@@ -205,8 +195,7 @@ func newCollector(cfg config.Config, store collect.Store, log *slog.Logger) (*co
 	if err != nil {
 		return nil, ingests{}, fmt.Errorf("analytics spool: %w", err)
 	}
-	// Replays have their own spool, a quarter of the size: a long outage
-	// fills it first and costs replays, never page views.
+
 	replay, err := spool.Open(filepath.Join(dir, "replay"), spool.Options{MaxBytes: int64(cfg.Analytics.SpoolMaxMB) << 20 / 4, MaxLine: analytics.MaxReplayLine})
 	if err != nil {
 		return nil, ingests{}, fmt.Errorf("analytics replay spool: %w", err)
@@ -219,13 +208,12 @@ func newCollector(cfg config.Config, store collect.Store, log *slog.Logger) (*co
 	if err != nil {
 		return nil, ingests{}, fmt.Errorf("analytics site rules: %w", err)
 	}
-	// Spans have their own spool and cap (tracing over OTLP): a flood of
-	// spans can never push out page views.
+
 	spans, err := spool.Open(filepath.Join(cfg.DataDir, "traces", "spool"), spool.Options{MaxBytes: int64(cfg.Traces.SpoolMaxMB) << 20, MaxLine: analytics.MaxSpanBytes})
 	if err != nil {
 		return nil, ingests{}, fmt.Errorf("spans spool: %w", err)
 	}
-	// App metrics' points too, so a cardinality bomb can't push out spans.
+
 	metrics, err := spool.Open(filepath.Join(cfg.DataDir, "traces", "metrics"), spool.Options{MaxBytes: int64(cfg.Traces.MetricsSpoolMaxMB) << 20, MaxLine: analytics.MaxMetricLine})
 	if err != nil {
 		return nil, ingests{}, fmt.Errorf("metrics spool: %w", err)
@@ -238,8 +226,6 @@ func newCollector(cfg config.Config, store collect.Store, log *slog.Logger) (*co
 		}, nil
 }
 
-// dockerRoot asks Docker once where it keeps images, volumes and logs, for
-// disk statistics. The usual location is the fallback.
 func dockerRoot() string {
 	cli, err := client.New(client.FromEnv)
 	if err != nil {
@@ -255,11 +241,8 @@ func dockerRoot() string {
 	return info.Info.DockerRootDir
 }
 
-// buildkitNetwork is the dock network the BuildKit container runs on.
 const buildkitNetwork = "dock_buildkit"
 
-// askPath is where Caddy's on-demand TLS check is served on the internal
-// listener: by core on the control plane, by the proxy itself on a node.
 const askPath = "/internal/caddy/ask"
 
 // accessPath is where the access check for login-protected routes
@@ -272,15 +255,8 @@ const accessPath = "/internal/caddy/access"
 // the control plane and on nodes alike.
 const wakePath = "/internal/caddy/wake"
 
-// unjoinedMarker stands in for a server's marker where Caddy needs one
-// before the server knows its own: `dock admin caddy-config` on a tunnel
-// node that hasn't joined yet. The daemon replaces the whole config with
-// the real marker when it starts.
 const unjoinedMarker = "dock-unjoined"
 
-// caddyOptions maps the config onto the Caddy proxy's options. marker is
-// the server's Dock-Server header value (remote.ServerMarker); empty means not
-// known yet.
 func caddyOptions(cfg config.Config, marker string) caddy.Options {
 	if marker == "" && cfg.Ingress.Mode == config.IngressCloudflareTunnel {
 		marker = unjoinedMarker
@@ -301,20 +277,16 @@ func caddyOptions(cfg config.Config, marker string) caddy.Options {
 		TunnelHostname: cfg.Ingress.TunnelHostname,
 		TrafficAddr:    cfg.Caddy.TrafficListen,
 		AnalyticsAddr:  cfg.Analytics.IngestListen,
-		// Traced apps' exports reach the trace ingest through Caddy.
+
 		TraceIngestAddr: cfg.Traces.IngestListen,
 		UpstreamsDir:    cfg.Caddy.UpstreamsDir,
 	}
 }
 
-// noTraffic is the counter of a server whose traffic_listen is off or
-// taken: it never counts anything.
 type noTraffic struct{}
 
 func (noTraffic) DrainTraffic(context.Context) ([]node.HostTraffic, error) { return nil, nil }
 
-// publicIPs are the addresses DNS should point at: public_ip on a direct
-// server, none behind a tunnel.
 func publicIPs(cfg config.Config) []string {
 	if cfg.PublicIP == "" || cfg.Ingress.Mode == config.IngressCloudflareTunnel {
 		return nil

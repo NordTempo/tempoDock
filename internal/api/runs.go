@@ -27,15 +27,11 @@ import (
 // apitypes.RunProtocol, then runframe frames both ways, as `dock run`
 // uses it. Like tunnels, the stream takes bearer tokens only.
 
-// runCommandInput is run-command's input. A streamed run a locked
-// environment refuses is filed as this operation (runCommandOp), so
-// approving it runs the command in the background.
 type runCommandInput struct {
 	ServicePath
 	Body apitypes.RunCommandRequest
 }
 
-// runCommandOp is POST .../runs.
 var runCommandOp = huma.Operation{OperationID: "run-command", Summary: "Run a command"}
 
 func registerRuns(s *Server, a huma.API, mux *http.ServeMux) {
@@ -69,11 +65,6 @@ func registerRuns(s *Server, a huma.API, mux *http.ServeMux) {
 	mux.HandleFunc("GET "+servicePathT+"/run", s.demoOff(s.streamRun))
 }
 
-// streamRun serves one streamed command: authenticate, open the run in
-// core (permission, checks, the record), answer 101, then run it with
-// its input and terminal size from the client's frames and its output
-// to them, and end with an Exit frame holding the run. Errors before the
-// upgrade are problem responses. The client going away cancels the run.
 func (s *Server) streamRun(w http.ResponseWriter, r *http.Request) {
 	actor, ok := s.upgradeActor(w, r, apitypes.RunProtocol, "`dock run` does. Without streaming, POST to .../runs")
 	if !ok {
@@ -96,8 +87,7 @@ func (s *Server) streamRun(w http.ResponseWriter, r *http.Request) {
 	in := runCommandInput{ServicePath: ServicePath{EnvPath: EnvPath{ProjectPath: ProjectPath{Project: r.PathValue("project")}, Environment: r.PathValue("environment")}, Service: r.PathValue("service")}, Body: req}
 	run, err := s.core.OpenRun(r.Context(), actor, in.ref(), req, tty)
 	if err != nil {
-		// A terminal can't wait for an approval: the request runs it in
-		// the background, as POST .../runs would.
+
 		ctx := r.Context()
 		if reason := strings.TrimSpace(r.Header.Get(reasonHeader)); reason != "" {
 			ctx = core.WithReason(ctx, reason[:min(len(reason), maxReason)])
@@ -114,19 +104,12 @@ func (s *Server) streamRun(w http.ResponseWriter, r *http.Request) {
 	serveFrames(r.Context(), conn, brw, tty, size, stdin, func(ctx context.Context, st *node.JobStream) any { return run.Wait(ctx, st) })
 }
 
-// serveFrames runs a streamed call on its upgraded connection: input,
-// close-stdin and resize frames from the client into st, wait's output
-// to it as frames, then wait's result as the Exit frame (JSON). The
-// client going away ends wait's ctx.
 func serveFrames(ctx context.Context, conn net.Conn, brw *bufio.ReadWriter, tty bool, size node.TermSize, stdin bool, wait func(context.Context, *node.JobStream) any) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	fw := runframe.NewWriter(conn)
 	resize := make(chan node.TermSize, 1)
-	// A cut (core's, when the run or session ends early) fails a write to
-	// a client that stopped reading at once. One that runs after wait
-	// returned would also fail the Exit frame, which has a deadline of its
-	// own: ended keeps it from doing that.
+
 	var cutMu sync.Mutex
 	ended := false
 	st := &node.JobStream{Stdout: fw.Stream(runframe.Stdout), Stderr: fw.Stream(runframe.Stderr), TTY: tty, Size: size, Resize: resize,
@@ -156,9 +139,6 @@ func serveFrames(ctx context.Context, conn net.Conn, brw *bufio.ReadWriter, tty 
 	_ = fw.Frame(runframe.Exit, raw)
 }
 
-// readRunInput reads a streamed run's input frames from the client: its
-// stdin (nil: it takes none) and terminal sizes. The connection ending
-// means the client went away: cancel stops the run.
 func readRunInput(fr *runframe.Reader, stdin *io.PipeWriter, resize chan node.TermSize, cancel context.CancelFunc) {
 	defer close(resize)
 	for {
@@ -185,7 +165,7 @@ func readRunInput(fr *runframe.Reader, stdin *io.PipeWriter, resize chan node.Te
 		case runframe.Resize:
 			if cols, rows, err := runframe.ParseResize(p); err == nil {
 				select {
-				case <-resize: // only the latest size matters
+				case <-resize:
 				default:
 				}
 				resize <- node.TermSize{Cols: cols, Rows: rows}
@@ -194,12 +174,6 @@ func readRunInput(fr *runframe.Reader, stdin *io.PipeWriter, resize chan node.Te
 	}
 }
 
-// upgradeActor checks that r upgrades to protocol over HTTP/1.1 and
-// authenticates its bearer token (the only credential a streamed call
-// takes) in the org its `org` parameter or Dock-Org header names, with
-// the project its Dock-Project-ID expects, writing the problem and
-// returning false otherwise. hint ends
-// the detail of a request that doesn't upgrade.
 func (s *Server) upgradeActor(w http.ResponseWriter, r *http.Request, protocol, hint string) (core.Actor, bool) {
 	if r.ProtoMajor != 1 || !headerHas(r.Header, "Connection", "upgrade") || !strings.EqualFold(r.Header.Get("Upgrade"), protocol) {
 		w.Header().Set("Upgrade", protocol)
@@ -222,8 +196,7 @@ func (s *Server) upgradeActor(w http.ResponseWriter, r *http.Request, protocol, 
 		s.writeProblem(w, s.problem(err))
 		return core.Actor{}, false
 	}
-	// A directory linked by ID names its project's, so a project renamed
-	// or replaced under the same name is refused, as on every other route.
+
 	if v := r.Header.Get("Dock-Project-ID"); v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || id < 1 {
@@ -236,10 +209,6 @@ func (s *Server) upgradeActor(w http.ResponseWriter, r *http.Request, protocol, 
 	return actor, true
 }
 
-// switchProtocols takes the connection over and answers 101 for protocol.
-// The server's header timeout set a deadline; the stream has its own
-// bounds, so it is cleared. false means the connection is gone (and
-// closed).
 func (s *Server) switchProtocols(w http.ResponseWriter, protocol string) (net.Conn, *bufio.ReadWriter, bool) {
 	conn, brw, err := http.NewResponseController(w).Hijack()
 	if err != nil {
@@ -254,8 +223,6 @@ func (s *Server) switchProtocols(w http.ResponseWriter, protocol string) (net.Co
 	return conn, brw, true
 }
 
-// termSize reads a streamed call's cols and rows; bad names those that
-// aren't numbers.
 func termSize(q url.Values) (size node.TermSize, bad []string) {
 	for name, dst := range map[string]*uint16{"cols": &size.Cols, "rows": &size.Rows} {
 		if v := q.Get(name); v != "" {
@@ -269,7 +236,6 @@ func termSize(q url.Values) (size node.TermSize, bad []string) {
 	return size, bad
 }
 
-// notANumber is the problem for query parameters that must be numbers.
 func notANumber(names []string) *apitypes.Error {
 	return &apitypes.Error{Status: http.StatusBadRequest, Title: http.StatusText(http.StatusBadRequest), Code: apitypes.CodeValidation,
 		Detail: "not a number: " + strings.Join(names, ", ")}

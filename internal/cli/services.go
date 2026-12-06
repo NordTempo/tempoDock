@@ -71,8 +71,6 @@ func releaseNumber(n *int64) string {
 	return itoa(*n)
 }
 
-// settingsFlags are the service settings shared by `service create` and
-// `service update`.
 type settingsFlags struct {
 	image, healthCheckPath, startCommand, dockerfile, buildCommand string
 	port, memoryMB, healthCheckRetries                             int
@@ -85,8 +83,6 @@ type settingsFlags struct {
 	cpus                                                           float64
 }
 
-// intervalFlag is --health-check-interval in whole seconds: a duration,
-// 0 for the default, or "off" (-1, the API's value for no ongoing check).
 type intervalFlag int
 
 func (v *intervalFlag) Set(s string) error {
@@ -148,9 +144,6 @@ func (f *settingsFlags) create(name string) apitypes.CreateServiceRequest {
 	}
 }
 
-// update sets only the fields whose flags were given, so an empty value
-// clears a setting and a missing flag leaves it alone. It also returns the
-// names of those flags.
 func (f *settingsFlags) update(fs *pflag.FlagSet) (apitypes.UpdateServiceRequest, []string) {
 	var req apitypes.UpdateServiceRequest
 	var changed []string
@@ -263,8 +256,6 @@ Find repositories with ` + "`dock github repos`" + ` and directories with
 	return cmd
 }
 
-// serviceArg lets commands take the service as an optional argument as
-// well as --service.
 func serviceArg(f *targetFlags, args []string) {
 	if len(args) == 1 {
 		f.service = args[0]
@@ -295,8 +286,6 @@ func newServiceShowCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// preDeployNote is a service's pre-deploy command with its timeout and
-// whether stateful services are snapshotted first, if it has one.
 func preDeployNote(s apitypes.ServiceSettings) string {
 	if s.PreDeployCommand == "" {
 		return ""
@@ -518,8 +507,6 @@ Start it again with ` + "`dock service start`" + ` or any deploy.`,
 	return cmd
 }
 
-// newServiceStartCmd is `dock service start`: a restart-source release of
-// a stopped service, followed like `dock restart`.
 func newServiceStartCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var detach bool

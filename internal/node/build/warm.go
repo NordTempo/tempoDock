@@ -17,8 +17,6 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// warmMarker is the file, next to the work dir, naming the Railpack
-// images WarmBuilder last fetched.
 const warmMarker = "railpack-images"
 
 // WarmBuilder implements node.Builder: it fetches the images Railpack
@@ -37,8 +35,7 @@ const warmMarker = "railpack-images"
 // cache's pruning removes later are fetched by the next build that needs
 // them, as before.
 func (b *Builder) WarmBuilder(ctx context.Context) error {
-	// Held even when there is nothing to fetch: its release arms the idle
-	// stop, so a BuildKit left running by a daemon before this one stops.
+
 	defer b.idle.hold(false)()
 	b.warmMu.Lock()
 	defer b.warmMu.Unlock()
@@ -68,9 +65,6 @@ func (b *Builder) WarmBuilder(ctx context.Context) error {
 	return os.WriteFile(marker, []byte(want), 0o600)
 }
 
-// fetchImage pulls ref into BuildKit's cache. BuildKit fetches an
-// image's layers only once something reads its files, so it stats the
-// root: that unpacks the image as a build step would.
 func fetchImage(ctx context.Context, c gateway.Client, ref string) error {
 	def, err := llb.Image(ref).Marshal(ctx)
 	if err != nil {
@@ -93,7 +87,6 @@ func fetchImage(ctx context.Context, c gateway.Client, ref string) error {
 	return nil
 }
 
-// warmList is the marker's content: the pinned references, one a line.
 func warmList() string {
 	var sb strings.Builder
 	for _, ref := range slices.Sorted(maps.Keys(railpackImages)) {

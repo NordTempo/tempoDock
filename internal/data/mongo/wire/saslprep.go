@@ -33,10 +33,10 @@ func saslPrep(s string) (string, error) {
 		case r == utf8.RuneError:
 			return "", errors.New("the password isn't valid UTF-8")
 		case r == 0x00A0, r == 0x1680, r >= 0x2000 && r <= 0x200B, r == 0x202F, r == 0x205F, r == 0x3000:
-			mapped = append(mapped, ' ') // RFC 3454 C.1.2
+			mapped = append(mapped, ' ')
 		case r == 0x00AD, r == 0x034F, r == 0x1806, r >= 0x180B && r <= 0x180D, r >= 0x200C && r <= 0x200D,
 			r == 0x2060, r >= 0xFE00 && r <= 0xFE0F, r == 0xFEFF:
-			// RFC 3454 B.1: mapped to nothing.
+
 		default:
 			mapped = append(mapped, r)
 		}

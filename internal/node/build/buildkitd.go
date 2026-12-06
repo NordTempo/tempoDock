@@ -30,26 +30,13 @@ const (
 	// CacheVolume holds BuildKit's state and build cache across restarts.
 	CacheVolume = node.BuildCacheVolume
 
-	// labelConfig records the settings the container was created with, so a
-	// config change recreates it.
 	labelConfig = "dock.buildkit.config"
-	// roleBuildKit is the container's node.LabelRole.
+
 	roleBuildKit = node.RoleBuildKit
 
-	// cpuShares is a quarter of Docker's default weight, so app containers
-	// win any CPU contention with a build.
 	cpuShares = 256
 )
 
-// ensureDaemon makes sure the BuildKit container exists with the current
-// config and limits and is running, then returns a client connected to it.
-//
-// The memory cap is verified where it takes effect, in the container's
-// cgroup, before every build, and a container whose limits are off is
-// recreated. The swap setting (docker.NoSwap) survives a systemd
-// daemon-reload; this catches `docker update` and anything else outside
-// the platform that loosens it, since a build swapping past the cap
-// thrashes the disk.
 func (b *Builder) ensureDaemon(ctx context.Context, logs io.Writer) (*bkclient.Client, error) {
 	select {
 	case b.daemon <- struct{}{}:
@@ -63,12 +50,11 @@ func (b *Builder) ensureDaemon(ctx context.Context, logs io.Writer) (*bkclient.C
 		want += " net=" + b.Network
 	}
 	if b.Owner != "" {
-		// A container from before owners were recorded is recreated
-		// with this runtime's.
+
 		want += " owner=" + b.Owner
 	}
 	if b.Probe != "" && b.RelayDir != "" {
-		want += " relay" // mounts the relay's directories (relay.go)
+		want += " relay"
 	}
 	mem := int64(c.memoryMB) << 20
 
@@ -99,7 +85,7 @@ func (b *Builder) ensureDaemon(ctx context.Context, logs io.Writer) (*bkclient.C
 		}
 		if problem != "" {
 			_, _ = fmt.Fprintf(logs, "recreating %s: %s\n", b.name, problem)
-			// Anonymous volumes go with it; the cache is the named CacheVolume.
+
 			if _, err := b.docker.ContainerRemove(ctx, b.name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil {
 				return nil, fmt.Errorf("remove %s: %w", b.name, err)
 			}
@@ -109,7 +95,7 @@ func (b *Builder) ensureDaemon(ctx context.Context, logs io.Writer) (*bkclient.C
 		}
 	}
 
-	if err := b.relayDir(); err != nil { // its mount fails the start without it
+	if err := b.relayDir(); err != nil {
 		return nil, err
 	}
 	if _, err := b.docker.ContainerStart(ctx, b.name, client.ContainerStartOptions{}); err != nil {
@@ -118,11 +104,6 @@ func (b *Builder) ensureDaemon(ctx context.Context, logs io.Writer) (*bkclient.C
 	return b.connect(ctx)
 }
 
-// checkOwner refuses a BuildKit container (by its labels) this runtime
-// may not use: one dock didn't create, or one another dock runtime on the
-// same Docker host did (node.LabelOwner). Recreating that one would kill
-// the other runtime's builds, and both would keep doing it. A container
-// without an owner is from before owners were recorded, and is taken over.
 func (b *Builder) checkOwner(labels map[string]string) error {
 	if labels[node.LabelManaged] != "true" || labels[node.LabelRole] != roleBuildKit {
 		return fmt.Errorf("a container named %s exists that dock didn't create; dock runs BuildKit under that name, so rename or remove that container", b.name)
@@ -169,10 +150,9 @@ func (b *Builder) createDaemon(ctx context.Context, configLabel string, c caps, 
 			Labels: labels,
 		},
 		HostConfig: &container.HostConfig{
-			// Rootful BuildKit needs privileges to create the sandboxes
-			// build steps run in. See the package doc.
+
 			Privileged:    true,
-			NetworkMode:   container.NetworkMode(b.Network), // "" is the default bridge
+			NetworkMode:   container.NetworkMode(b.Network),
 			RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
 			LogConfig: container.LogConfig{
 				Type:   "local",
@@ -181,7 +161,7 @@ func (b *Builder) createDaemon(ctx context.Context, configLabel string, c caps, 
 			Mounts: b.mounts(),
 			Resources: container.Resources{
 				Memory:     mem,
-				MemorySwap: docker.NoSwap(mem), // hitting the cap fails the build instead of thrashing the disk
+				MemorySwap: docker.NoSwap(mem),
 				NanoCPUs:   int64(c.cpuCap() * 1e9),
 				CPUShares:  cpuShares,
 			},
@@ -193,10 +173,6 @@ func (b *Builder) createDaemon(ctx context.Context, configLabel string, c caps, 
 	return nil
 }
 
-// mounts are the BuildKit container's mounts: its cache volume, and the
-// relay's directories when it has them. Probe's directory, not the file:
-// an update replaces dock-probe through a rename, which a mounted file
-// wouldn't show.
 func (b *Builder) mounts() []mount.Mount {
 	m := []mount.Mount{{Type: mount.TypeVolume, Source: b.cacheVolume, Target: "/var/lib/buildkit"}}
 	if b.Probe != "" && b.RelayDir != "" {
@@ -207,7 +183,6 @@ func (b *Builder) mounts() []mount.Mount {
 	return m
 }
 
-// relayDir creates RelayDir, which the container mounts, if it has one.
 func (b *Builder) relayDir() error {
 	if b.Probe == "" || b.RelayDir == "" {
 		return nil
@@ -247,7 +222,7 @@ func (b *Builder) PruneBuildCache(ctx context.Context, keepBytes int64) (node.Pr
 		if covered {
 			return node.PruneResult{}, nil
 		}
-		if err := b.relayDir(); err != nil { // its mount fails the start without it
+		if err := b.relayDir(); err != nil {
 			return node.PruneResult{}, err
 		}
 		if _, err := b.docker.ContainerStart(ctx, b.name, client.ContainerStartOptions{}); err != nil {
@@ -279,13 +254,8 @@ func (b *Builder) PruneBuildCache(ctx context.Context, keepBytes int64) (node.Pr
 	return out, nil
 }
 
-// cgroupLimitsScript prints the container's cgroup v2 memory.max and
-// memory.swap.max, or "unknown" for each one that doesn't exist (cgroup v1,
-// or swap accounting off).
 const cgroupLimitsScript = `for f in memory.max memory.swap.max; do cat /sys/fs/cgroup/$f 2>/dev/null || echo unknown; done`
 
-// readCgroupLimits returns cgroupLimitsScript's output from the running
-// BuildKit container, or "" if it can't be read.
 func (b *Builder) readCgroupLimits(ctx context.Context) string {
 	conn, err := b.exec(ctx, "sh", "-c", cgroupLimitsScript)
 	if err != nil {
@@ -296,9 +266,6 @@ func (b *Builder) readCgroupLimits(ctx context.Context) string {
 	return string(out)
 }
 
-// cgroupProblem explains how the effective limits in out (see
-// cgroupLimitsScript) differ from a memory cap of mem bytes with no swap,
-// or returns "" if they match or can't be told.
 func cgroupProblem(out string, mem int64) string {
 	f := strings.Fields(out)
 	if len(f) != 2 || mem == 0 {
@@ -313,8 +280,6 @@ func cgroupProblem(out string, mem int64) string {
 	return ""
 }
 
-// connect returns a BuildKit client once buildkitd answers, which takes a
-// moment after the container (re)starts.
 func (b *Builder) connect(ctx context.Context) (*bkclient.Client, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -336,9 +301,6 @@ func (b *Builder) connect(ctx context.Context) (*bkclient.Client, error) {
 	}
 }
 
-// exec runs cmd in the BuildKit container and returns its stdin/stdout as a
-// connection. This goes through the Docker API, so reaching BuildKit needs
-// no socket or port beyond the Docker socket the daemon already uses.
 func (b *Builder) exec(ctx context.Context, cmd ...string) (net.Conn, error) {
 	created, err := b.docker.ExecCreate(ctx, b.name, client.ExecCreateOptions{
 		Cmd:          cmd,
@@ -357,7 +319,7 @@ func (b *Builder) exec(ctx context.Context, cmd ...string) (net.Conn, error) {
 	if mt, _ := hr.MediaType(); mt == "application/vnd.docker.raw-stream" {
 		return &execConn{Conn: hr.Conn, r: hr.Reader, hr: hr}, nil
 	}
-	// Without a TTY, stdout and stderr arrive multiplexed.
+
 	pr, pw := io.Pipe()
 	c := &execConn{Conn: hr.Conn, r: pr, hr: hr}
 	go func() {
@@ -370,13 +332,11 @@ func (b *Builder) exec(ctx context.Context, cmd ...string) (net.Conn, error) {
 	return c, nil
 }
 
-// execConn is a hijacked exec session: writes go to the process's stdin,
-// reads come from its stdout.
 type execConn struct {
 	net.Conn
 	r      io.Reader
 	hr     client.HijackedResponse
-	stderr bytes.Buffer // only read after r returns an error
+	stderr bytes.Buffer
 }
 
 func (c *execConn) Read(p []byte) (int, error) { return c.r.Read(p) }

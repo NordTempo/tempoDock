@@ -22,9 +22,6 @@ func newUptimeCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// uptimeOpen connects for an uptime command: to the service's checks, or
-// with outside to the organization's outside checks. It returns the
-// checks' API path and what they belong to, for messages.
 func uptimeOpen(g *globals, f targetFlags, outside bool) (*session, string, string, error) {
 	if outside {
 		s, err := g.connect()
@@ -34,7 +31,6 @@ func uptimeOpen(g *globals, f targetFlags, outside bool) (*session, string, stri
 	return s, t.servicePath() + "/uptime-checks", t.String(), err
 }
 
-// addOutsideFlag adds --outside to an uptime command.
 func addOutsideFlag(cmd *cobra.Command, outside *bool) {
 	cmd.Flags().BoolVar(outside, "outside", false, "the organization's checks of sites outside Dock, for status pages, instead of a service's")
 }
@@ -108,8 +104,6 @@ status page components that show them.`,
 	return cmd
 }
 
-// printUptimeHistory prints the newest blips and probe problems of
-// checks, at most five: failures that never counted as down.
 func printUptimeHistory(g *globals, checks []apitypes.UptimeCheck) {
 	type line struct {
 		at   time.Time
@@ -119,7 +113,7 @@ func printUptimeHistory(g *globals, checks []apitypes.UptimeCheck) {
 	for _, c := range checks {
 		for _, e := range c.History {
 			if e.Kind == apitypes.UptimeDownEvent || e.EndedAt == nil {
-				continue // downs are incidents, above
+				continue
 			}
 			what := "blip"
 			if e.Kind == apitypes.UptimeProbeProblem {
@@ -144,8 +138,6 @@ func printUptimeHistory(g *globals, checks []apitypes.UptimeCheck) {
 	}
 }
 
-// downRule says when a check is down: "down after 3 failures 20s apart,
-// confirmed from the control plane".
 func downRule(c apitypes.UptimeCheck) string {
 	s := fmt.Sprintf("down after %d failures %ds apart", c.FailuresBeforeDown, c.RetrySeconds)
 	if c.SlowMs > 0 {
@@ -160,8 +152,6 @@ func downRule(c apitypes.UptimeCheck) string {
 	return s
 }
 
-// usedBy lists the components an outside check feeds as page/component,
-// "-" for none.
 func usedBy(uses []apitypes.UptimeCheckUse) string {
 	if len(uses) == 0 {
 		return "-"
@@ -173,7 +163,6 @@ func usedBy(uses []apitypes.UptimeCheckUse) string {
 	return strings.Join(out, ", ")
 }
 
-// pct formats an uptime percentage, "-" without probes.
 func pct(p *float64) string {
 	if p == nil {
 		return "-"
@@ -181,8 +170,6 @@ func pct(p *float64) string {
 	return uptimePercent(*p)
 }
 
-// uptimePercent shows 100% only for a perfect record and otherwise at
-// most 99.99%, so a single failed probe never rounds away.
 func uptimePercent(p float64) string {
 	if p >= 100 {
 		return "100%"
@@ -190,7 +177,6 @@ func uptimePercent(p float64) string {
 	return strconv.FormatFloat(min(p, 99.99), 'f', 2, 64) + "%"
 }
 
-// lastProbe is a probe as "200 in 41 ms, 20s ago" or "502: <error>, 20s ago".
 func lastProbe(p *apitypes.UptimeProbe) string {
 	if p == nil {
 		return "-"
@@ -210,7 +196,6 @@ type downFlags struct {
 	confirm     bool
 }
 
-// add adds the flags to cmd.
 func (d *downFlags) add(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&d.failures, "failures", 3, "failed probes in a row before the check is down, 1 to 10")
 	cmd.Flags().DurationVar(&d.retry, "retry", 20*time.Second, "how soon to probe again after a failure, 10s to 60s")
@@ -218,15 +203,13 @@ func (d *downFlags) add(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&d.confirm, "confirm", true, "repeat a failing probe from another server before the check is down")
 }
 
-// settings is what of d the command line set, or with all every flag.
 func (d *downFlags) settings(cmd *cobra.Command, all bool) (apitypes.CheckSettings, error) {
 	var s apitypes.CheckSettings
 	set := func(name string) bool { return all || cmd.Flags().Changed(name) }
 	if d.retry%time.Second != 0 || d.slow%time.Millisecond != 0 {
 		return s, &output.Error{Exit: output.ExitUsage, Message: "--retry is whole seconds and --slow whole milliseconds", Hint: "For example --retry 30s --slow 800ms."}
 	}
-	// The API reads 0 as "the default" or "unchanged": a 0 given here
-	// would be taken silently, so it is refused like any other bad value.
+
 	if set("failures") {
 		if d.failures < 1 || d.failures > 10 {
 			return s, &output.Error{Exit: output.ExitUsage, Message: fmt.Sprintf("--failures must be 1 to 10, not %d", d.failures), Hint: "For example --failures 3."}
@@ -343,8 +326,6 @@ and removes them with the domain; this catches up domains from before.`,
 	return cmd
 }
 
-// newUptimeUpdateCmd is `dock uptime update`: a check's settings,
-// changed in place with its history kept.
 func newUptimeUpdateCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var status string

@@ -13,11 +13,8 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data/mysql/wire"
 )
 
-// frameMaxBytes ends a rows frame early when its encoded rows reach this
-// size, so wide rows don't make a 500-row frame huge.
 const frameMaxBytes = 1 << 20
 
-// errCapped stops reading a result at a row or byte cap.
 var errCapped = errors.New("result capped")
 
 // Query runs one read statement as the reader and streams its result.
@@ -112,8 +109,6 @@ func (e *Engine) Query(ctx context.Context, t data.Target, c data.Call, req apit
 	return stats, nil
 }
 
-// commandTag is the end frame's command: the statement's first keyword
-// and the row count, like Postgres' "SELECT 12".
 func commandTag(sql string, rows int64) string {
 	word := ""
 	_ = scanSQL(sql, func(kind tokenKind, text string) {
@@ -124,8 +119,6 @@ func commandTag(sql string, rows int64) string {
 	return word + " " + strconv.FormatInt(rows, 10)
 }
 
-// stream is one query's result on its way to send. Its buffers and frame
-// are reused for every frame.
 type stream struct {
 	send      func(apitypes.DataQueryFrame) error
 	limit     int64
@@ -141,7 +134,6 @@ type stream struct {
 	out     []apitypes.DataRow
 }
 
-// header sends the header frame for the result's columns.
 func (s *stream) header(cols []wire.Column) error {
 	out := make([]apitypes.DataResultColumn, len(cols))
 	s.cols = make([]outCol, len(cols))
@@ -157,7 +149,6 @@ func (s *stream) header(cols []wire.Column) error {
 	return nil
 }
 
-// row encodes one row, flushing a full frame; at a cap it stops the read.
 func (s *stream) row(vals [][]byte) error {
 	if s.rows == s.limit {
 		s.truncated = true
@@ -181,8 +172,6 @@ func (s *stream) row(vals [][]byte) error {
 	return nil
 }
 
-// flush sends the buffered rows as one frame and resets the buffer. It
-// reports false when send failed.
 func (s *stream) flush() bool {
 	if len(s.ends) == 0 || s.sendErr != nil {
 		return s.sendErr == nil
@@ -199,7 +188,6 @@ func (s *stream) flush() bool {
 	return s.sendErr == nil
 }
 
-// outcome classifies a query error for the audit detail.
 func outcome(parent context.Context, err error) apitypes.DataOutcome {
 	if parent.Err() != nil {
 		return apitypes.OutcomeCanceled
@@ -214,8 +202,6 @@ func outcome(parent context.Context, err error) apitypes.DataOutcome {
 	return apitypes.OutcomeError
 }
 
-// errorFrame reports err, with the server's SQLSTATE and error number
-// when it is a server error.
 func errorFrame(err error) apitypes.DataQueryFrame {
 	qe := &apitypes.DataQueryError{Message: err.Error()}
 	if e, ok := errors.AsType[*wire.Error](err); ok {

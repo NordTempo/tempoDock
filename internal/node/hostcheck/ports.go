@@ -35,7 +35,7 @@ func (c Checker) listeners() ([]listener, error) {
 	for _, f := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
 		data, err := c.read(f)
 		if isNotExist(err) && f == "/proc/net/tcp6" {
-			continue // IPv6 is off
+			continue
 		}
 		if err != nil {
 			return nil, err
@@ -49,10 +49,10 @@ func (c Checker) listeners() ([]listener, error) {
 func parseProcNet(data []byte) []listener {
 	var out []listener
 	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Scan() // the header
+	sc.Scan()
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())
-		if len(f) < 4 || f[3] != "0A" { // 0A: TCP_LISTEN
+		if len(f) < 4 || f[3] != "0A" {
 			continue
 		}
 		host, portHex, ok := strings.Cut(f[1], ":")
@@ -125,11 +125,9 @@ func (c Checker) openPorts(ssh sshSettings, containers []Container, containersEr
 	if err != nil {
 		return []node.HostCheck{unknown("open_port", "Can't tell which ports are open", "Dock can't read the host's sockets: "+err.Error())}
 	}
-	// Dock's config names its own ports, on whatever address they bind.
+
 	known := slices.Concat(c.DockPorts, ssh.ports, dockerAPIPorts)
-	// A container's publication is matched by address and port, so one
-	// on loopback says nothing of another program on a public address.
-	// publisher is the container a listener is the publication of.
+
 	publisher := func(l listener) (Container, bool) {
 		for _, ct := range containers {
 			if slices.ContainsFunc(ct.Ports, func(p netip.AddrPort) bool { return publishes(p, l) }) {
@@ -138,10 +136,7 @@ func (c Checker) openPorts(ssh sshSettings, containers []Container, containersEr
 		}
 		return Container{}, false
 	}
-	// publishedBy names the container that published each reported port,
-	// "" where some listener on it isn't that container's (another
-	// container's or a program's); open says a port listens on a public
-	// address, not only private ones.
+
 	publishedBy := map[int]string{}
 	mixed := map[int]bool{}
 	open := map[int]bool{}
@@ -159,7 +154,7 @@ func (c Checker) openPorts(ssh sshSettings, containers []Container, containersEr
 		case !ok || seen && prev != ct.Name || mixed[l.port]:
 			mixed[l.port] = true
 		case !seen && len(bound[l.port]) > 0:
-			mixed[l.port] = true // an earlier listener was nobody's
+			mixed[l.port] = true
 		default:
 			publishedBy[l.port] = ct.Name
 		}
@@ -171,9 +166,7 @@ func (c Checker) openPorts(ssh sshSettings, containers []Container, containersEr
 			bound[l.port] = append(bound[l.port], s)
 		}
 	}
-	// With Docker's userland proxy off, a published port has no listener
-	// here (iptables forwards it): another container's publication on a
-	// public address counts by itself.
+
 	for _, ct := range containers {
 		for _, p := range ct.Ports {
 			port, a := int(p.Port()), p.Addr().Unmap()

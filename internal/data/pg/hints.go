@@ -107,7 +107,7 @@ func (e *Engine) hints(in *apitypes.DataInsights, ev evidence, now time.Time) []
 			continue
 		case x.Duplicate:
 			if g := ev.dupGroups[name]; !kept[g] {
-				kept[g] = true // the first of a group (constraints first) stays
+				kept[g] = true
 			} else if !x.Constraint {
 				add("warn", apitypes.InsightIndexes, apitypes.HintDuplicateIndex, name, "Duplicate index",
 					fmt.Sprintf("same definition as another index on %s; %s", x.Table, sizeText(x.Bytes)), drop)

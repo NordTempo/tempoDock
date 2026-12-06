@@ -21,8 +21,6 @@ import (
 // Image vulnerability scanning (ADR 0074): `dock vulns`, `dock images`,
 // `dock scan`, `dock sbom` and the operators' `dock scanning`.
 
-// newVulnsCmd is `dock vulns [-r N]`: the vulnerabilities in a service's
-// live image, or with --all across the org's live releases.
 func newVulnsCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var release int64
@@ -98,8 +96,6 @@ releases, worst first, with where it runs and the version that fixes it.`,
 	return cmd
 }
 
-// newVulnIgnoreCmd is `dock vulns ignore <id>`: leave a vulnerability
-// out where it doesn't matter, with why.
 func newVulnIgnoreCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var req apitypes.IgnoreVulnRequest
@@ -162,7 +158,6 @@ the reason and expiry.`,
 	return cmd
 }
 
-// ignoreWhere says where an ignore applies.
 func ignoreWhere(ig apitypes.VulnIgnore) string {
 	switch ig.Scope {
 	case apitypes.IgnoreService:
@@ -173,7 +168,6 @@ func ignoreWhere(ig apitypes.VulnIgnore) string {
 	return "the whole organization"
 }
 
-// ignoreUntil is "2027-02-08", "always" or "expired 2026-11-02".
 func ignoreUntil(ig apitypes.VulnIgnore) string {
 	switch {
 	case ig.Expires == nil:
@@ -184,7 +178,6 @@ func ignoreUntil(ig apitypes.VulnIgnore) string {
 	return ig.Expires.Format("2006-01-02")
 }
 
-// newVulnIgnoresCmd is `dock vulns ignores`: every ignore of the org.
 func newVulnIgnoresCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "ignores",
@@ -221,7 +214,6 @@ ignores no longer apply and are listed for 30 days.`,
 	}
 }
 
-// newVulnUnignoreCmd is `dock vulns unignore <id>`.
 func newVulnUnignoreCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "unignore <id>",
@@ -246,7 +238,6 @@ func newVulnUnignoreCmd(g *globals) *cobra.Command {
 	}
 }
 
-// newVulnAlertsCmd is `dock alerts vulns [critical|high|off]`.
 func newVulnAlertsCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "vulns [critical|high|off]",
@@ -286,7 +277,6 @@ argument, shows the setting; changing it takes an organization admin.`,
 	}
 }
 
-// severityRank orders severities, critical highest.
 func severityRank(s apitypes.VulnSeverity) int {
 	switch s {
 	case apitypes.VulnCritical:
@@ -323,7 +313,6 @@ func keepFixableFindings(in []apitypes.Finding) []apitypes.Finding {
 	return out
 }
 
-// countsText is "2 critical, 5 high, 11 more (6 fixable)".
 func countsText(n apitypes.VulnCounts) string {
 	var parts []string
 	if n.Critical > 0 {
@@ -352,7 +341,6 @@ func countsText(n apitypes.VulnCounts) string {
 	return s
 }
 
-// scanText says where a scan is, for one that isn't scanned.
 func scanText(s apitypes.ImageScan) string {
 	switch s.State {
 	case apitypes.ScanScanned:
@@ -366,7 +354,6 @@ func scanText(s apitypes.ImageScan) string {
 	return string(s.State)
 }
 
-// fixTitle names a fix group.
 func fixTitle(g apitypes.FixGroup) string {
 	switch g.Kind {
 	case apitypes.FixRebuild:
@@ -461,7 +448,6 @@ func printOrgFindings(g *globals, r apitypes.OrgFindings) error {
 	return nil
 }
 
-// newImagesCmd is `dock images`: every image the org's live releases run.
 func newImagesCmd(g *globals) *cobra.Command {
 	var production bool
 	cmd := &cobra.Command{
@@ -526,7 +512,6 @@ func printImages(g *globals, l apitypes.ImageList) error {
 	return nil
 }
 
-// newScanCmd is `dock scan [-r N]`: queue a service's image for a scan.
 func newScanCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var release int64
@@ -600,7 +585,7 @@ it points at a newer image and whether the service updates on its own.
 			if err != nil {
 				return err
 			}
-			// 404 until the live image is scanned: no tag known yet.
+
 			detail, err := get[apitypes.ImageDetail](ctx, s, t.servicePath()+"/vulnerabilities")
 			if e, ok := errors.AsType[*output.Error](err); err != nil && (!ok || e.Exit != output.ExitNotFound) {
 				return err
@@ -613,17 +598,12 @@ it points at a newer image and whether the service updates on its own.
 	return cmd
 }
 
-// imageUpdates is `dock image-updates --json`: whether the service
-// updates on its own, and the tag its image follows (none before its
-// first scan, or for an image deployed by digest).
 type imageUpdates struct {
 	Service    string              `json:"service"`
 	AutoUpdate bool                `json:"auto_update"`
 	Base       *apitypes.ImageBase `json:"base,omitempty"`
 }
 
-// printImageUpdates prints the status as fields on stdout, and what to
-// run next as a hint.
 func printImageUpdates(g *globals, st imageUpdates) error {
 	mode := "manual"
 	if st.AutoUpdate {
@@ -663,7 +643,6 @@ func printImageUpdates(g *globals, st imageUpdates) error {
 	return nil
 }
 
-// newSBOMCmd is `dock sbom [-r N]`: a service's image's SBOM to stdout.
 func newSBOMCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var release int64
@@ -709,8 +688,6 @@ tools that take those. Redirect it to a file:
 	return cmd
 }
 
-// newScanningCmd is `dock scanning [on|off]`: image scanning on the
-// platform (operators).
 func newScanningCmd(g *globals) *cobra.Command {
 	var removeDatabase bool
 	show := func(cmd *cobra.Command, set *bool) error {
@@ -761,8 +738,6 @@ again; with [scan] offline, import one again with ` + "`dock scanning import`" +
 	return cmd
 }
 
-// newScanningImportCmd is `dock scanning import FILE`: a database archive
-// for builders that can't download one.
 func newScanningImportCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "import FILE",

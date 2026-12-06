@@ -25,29 +25,23 @@ import (
 // for its last CONFIG RESETSTAT, so Since stays unset.
 
 const (
-	// insightsDeadline bounds one Insights call.
 	insightsDeadline = 10 * time.Second
-	// slowlogEntries is how much of the slow log the queries view reads
-	// for each command's slowest call.
+
 	slowlogEntries = "128"
-	// sampleKeys caps the keys the keys view sizes, over all databases;
-	// sampleSteps the SCAN steps per database and sampleTime the time all
-	// of them take.
+
 	sampleKeys  = 1000
 	sampleSteps = 20
 	sampleTime  = 200 * time.Millisecond
-	// prefixesLimit caps the keys view, biggest estimates first.
+
 	prefixesLimit = 100
 )
 
-// Hint thresholds (data.Hints has the shared ones).
 const (
 	memoryNote = 0.80
 	memoryWarn = 0.90
 	bigKeyNote = 16 << 20
 )
 
-// info is one INFO reply: its fields, the command stats and keyspace.
 type info struct {
 	now    time.Time
 	fields map[string]string
@@ -55,7 +49,6 @@ type info struct {
 	dbs    []apitypes.DataKeyspaceDB
 }
 
-// cmdStat is one INFO commandstats line.
 type cmdStat struct {
 	calls, failed int64
 	usec          float64
@@ -66,12 +59,10 @@ func (in info) int(k string) int64 {
 	return n
 }
 
-// started is the server's start, from its uptime.
 func (in info) started() time.Time {
 	return in.now.Add(-time.Duration(in.int("uptime_in_seconds")) * time.Second)
 }
 
-// readInfo reads the INFO sections the views need in one command.
 func readInfo(c *conn) (info, error) {
 	v, err := c.Do("INFO", "server", "clients", "memory", "persistence", "stats", "keyspace", "commandstats")
 	if err != nil {
@@ -83,8 +74,6 @@ func readInfo(c *conn) (info, error) {
 	return parseInfo(v.Str, time.Now().UTC()), nil
 }
 
-// parseInfo reads INFO's "name:value" lines; commandstats lines are
-// "cmdstat_get:calls=3,usec=12,...".
 func parseInfo(text string, now time.Time) info {
 	in := info{now: now, fields: map[string]string{}, cmds: map[string]cmdStat{}, dbs: parseKeyspace(text)}
 	for line := range strings.SplitSeq(text, "\n") {
@@ -114,9 +103,6 @@ func parseInfo(text string, now time.Time) info {
 	return in
 }
 
-// acquireMonitor hands out a monitor connection. A refused login is
-// ErrNotSetUp, so the panel creates the monitor (again: a restart drops
-// ACL users) and retries.
 func (e *Engine) acquireMonitor(ctx context.Context, t data.Target) (*cached, error) {
 	cn, err := e.acquire(ctx, t, data.RoleMonitor)
 	if errors.Is(err, data.ErrNoPrivilege) {
@@ -125,9 +111,6 @@ func (e *Engine) acquireMonitor(ctx context.Context, t data.Target) (*cached, er
 	return cn, err
 }
 
-// pressure is the connection counts from INFO clients. active_clients
-// (Redis 8) counts the monitor itself; servers without it leave the
-// active and idle counts at zero.
 func pressure(in info) apitypes.DataPressure {
 	p := apitypes.DataPressure{Used: int(in.int("connected_clients")), Max: int(in.int("maxclients"))}
 	if _, ok := in.fields["active_clients"]; ok {
@@ -207,14 +190,11 @@ func (e *Engine) Insights(ctx context.Context, t data.Target, c data.Call, req a
 	return out, nil
 }
 
-// runOn is call for fn that set their results themselves.
 func runOn(ctx context.Context, cn *cached, fn func(c *conn) error) error {
 	_, err := call(ctx, cn, func(c *conn) (struct{}, error) { return struct{}{}, fn(c) })
 	return err
 }
 
-// overview is the server's vital numbers, with the memory, eviction,
-// persistence and connection hints.
 func overview(in info, h *data.Hints) *apitypes.DataOverview {
 	started := in.started()
 	ov := &apitypes.DataOverview{
@@ -264,9 +244,6 @@ func overview(in info, h *data.Hints) *apitypes.DataOverview {
 	return ov
 }
 
-// statements are the command stats, the top req.Limit by req.Order,
-// with each command's slowest call in the slow log. Their text is the
-// command's name: INFO counts commands, not statements with values.
 func statements(c *conn, in info, req apitypes.DataInsightsRequest) ([]apitypes.DataStatement, int64, error) {
 	slowest := map[string]float64{}
 	v, err := c.Do("SLOWLOG", "GET", slowlogEntries)
@@ -277,7 +254,7 @@ func statements(c *conn, in info, req apitypes.DataInsightsRequest) ([]apitypes.
 		return nil, 0, accessError(err)
 	}
 	for _, entry := range v.Arr {
-		// id, time, microseconds, arguments, ...
+
 		if len(entry.Arr) < 4 || len(entry.Arr[3].Arr) == 0 {
 			continue
 		}
@@ -308,7 +285,7 @@ func statements(c *conn, in info, req apitypes.DataInsightsRequest) ([]apitypes.
 		apitypes.OrderTotal: func(s apitypes.DataStatement) float64 { return s.TotalMs },
 		apitypes.OrderMean:  func(s apitypes.DataStatement) float64 { return s.MeanMs },
 		apitypes.OrderCalls: func(s apitypes.DataStatement) float64 { return float64(s.Calls) },
-		// Commands return no rows: rows sorts by calls.
+
 		apitypes.OrderRows: func(s apitypes.DataStatement) float64 { return float64(s.Calls) },
 	}[req.Order]
 	if by == nil {
@@ -324,15 +301,10 @@ func statements(c *conn, in info, req apitypes.DataInsightsRequest) ([]apitypes.
 	return out, tracked, nil
 }
 
-// sessionID names a client for Cancel: its ID and the server's start
-// (IDs start over after a restart).
 func sessionID(id int64, started time.Time) string {
 	return strconv.FormatInt(id, 10) + "." + strconv.FormatInt(started.Unix(), 10)
 }
 
-// sessions reads CLIENT LIST: clients in MULTI or blocked first, then the
-// most recently active, at most DataInsightSessionsLimit. partial: there
-// were more (or the list was cut at the reply limit).
 func (e *Engine) sessions(c *conn, in info) ([]apitypes.DataSession, bool, error) {
 	v, err := c.Do("CLIENT", "LIST")
 	if err != nil {
@@ -372,11 +344,11 @@ func (e *Engine) sessions(c *conn, in info) ([]apitypes.DataSession, bool, error
 		case f["name"] == data.AppName || slices.Contains([]string{string(data.RoleReader), string(data.RoleWriter), string(data.RoleMonitor)}, f["user"]):
 			s.Kind = "dock"
 		case strings.ContainsAny(flags, "SMP"):
-			s.Kind = "background" // replication links, pub/sub
+			s.Kind = "background"
 		}
 		switch {
 		case strings.Contains(flags, "x"):
-			s.State = "idle_in_transaction" // queued commands, waiting for EXEC
+			s.State = "idle_in_transaction"
 		case strings.Contains(flags, "b"):
 			s.State, s.Wait = "other", "blocked on "+s.Text
 		case idle == 0:
@@ -401,7 +373,6 @@ func (e *Engine) sessions(c *conn, in info) ([]apitypes.DataSession, bool, error
 	return out, partial, nil
 }
 
-// clientFields reads one CLIENT LIST line, "id=7 addr=... name=app".
 func clientFields(line string) map[string]string {
 	f := map[string]string{}
 	for part := range strings.FieldsSeq(line) {
@@ -412,7 +383,6 @@ func clientFields(line string) map[string]string {
 	return f
 }
 
-// hostOnly is an address without its port ("10.0.0.5:51234").
 func hostOnly(addr string) string {
 	if i := strings.LastIndexByte(addr, ':'); i > 0 {
 		return addr[:i]
@@ -420,7 +390,6 @@ func hostOnly(addr string) string {
 	return addr
 }
 
-// prefix is a key's part up to and with its first ':' ("" without one).
 func prefix(key string) string {
 	if i := strings.IndexByte(key, ':'); i >= 0 {
 		return key[:i+1]
@@ -428,11 +397,6 @@ func prefix(key string) string {
 	return ""
 }
 
-// prefixes samples each database's keys as the reader (sampleSteps SCAN
-// steps, sampleKeys in all, within sampleTime), sizes them with MEMORY
-// USAGE and groups them by prefix, scaled to each database's key count.
-// The sample's big keys are hints; sensitive keys show by pattern to
-// masked callers.
 func (e *Engine) prefixes(ctx context.Context, t data.Target, c data.Call, in info, h *data.Hints) ([]apitypes.DataKeyPrefix, error) {
 	cn, err := e.acquire(ctx, t, data.RoleReader)
 	if err != nil {
@@ -506,8 +470,6 @@ func (e *Engine) prefixes(ctx context.Context, t data.Target, c data.Call, in in
 	return out, nil
 }
 
-// sample SCANs db for up to n keys in sampleSteps steps or until
-// deadline, then sizes them in one pipeline.
 func sample(c *conn, db, n int, deadline time.Time) ([]string, []int64, error) {
 	if err := c.selectDB(db); err != nil {
 		return nil, nil, err
@@ -548,7 +510,7 @@ func sample(c *conn, db, n int, deadline time.Time) ([]string, []int64, error) {
 	sizes := make([]int64, len(keys))
 	for i, r := range replies {
 		if r.Kind == resp.Int {
-			sizes[i] = r.Int // a key gone since the SCAN is Null: 0
+			sizes[i] = r.Int
 		}
 	}
 	return keys, sizes, nil
@@ -579,7 +541,6 @@ func (e *Engine) ResetQueryStats(ctx context.Context, t data.Target, owner data.
 	return nil
 }
 
-// errNoCancel: Redis runs one command at a time and can't stop it.
 var errNoCancel = fmt.Errorf("%w: Redis can't cancel a running command; end the client instead (terminate)", data.ErrInvalid)
 
 // Cancel ends a client (CLIENT KILL ID) as the owner; cancelling a
@@ -605,7 +566,7 @@ func (e *Engine) Cancel(ctx context.Context, t data.Target, owner data.Credentia
 		return data.CancelResult{}, err
 	}
 	if d := in.started().Unix() - start; d < -2 || d > 2 {
-		return data.CancelResult{}, nil // the server restarted since
+		return data.CancelResult{}, nil
 	}
 	replies, err := c.Pipeline([]string{"CLIENT", "LIST", "ID", idText}, []string{"CLIENT", "KILL", "ID", idText})
 	if err != nil {
@@ -618,7 +579,7 @@ func (e *Engine) Cancel(ctx context.Context, t data.Target, owner data.Credentia
 	}
 	f := clientFields(replies[0].Str)
 	if replies[1].Int == 0 || f["id"] != strconv.FormatInt(id, 10) {
-		return data.CancelResult{}, nil // gone
+		return data.CancelResult{}, nil
 	}
 	age, _ := strconv.ParseInt(f["age"], 10, 64)
 	return data.CancelResult{

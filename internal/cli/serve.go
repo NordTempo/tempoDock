@@ -49,8 +49,6 @@ func newServeCmd() *cobra.Command {
 	return cmd
 }
 
-// openState opens the database (running migrations) and the secrets key,
-// creating the data directory on first start.
 func openState(ctx context.Context, cfg config.Config) (*store.Store, *secrets.Box, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, nil, err
@@ -67,11 +65,6 @@ func openState(ctx context.Context, cfg config.Config) (*store.Store, *secrets.B
 	return st, box, nil
 }
 
-// serve runs the control plane until ctx ends: the API and UI (on
-// [listen], and on [public_listen] for Caddy), the loopback-only internal
-// endpoints and, with [node] listen set, the port nodes connect to. It holds the data dir's lock while it runs, and
-// refuses to start a control plane that moved to another server (ADR
-// 0021). configPath is archived by the control plane's own backups.
 func serve(ctx context.Context, cfg config.Config, configPath string) error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if msg := trustUpdateKeys(cfg, false); msg != "" {
@@ -107,8 +100,7 @@ func serve(ctx context.Context, cfg config.Config, configPath string) error {
 		return err
 	}
 	defer func() { _ = st.Close() }()
-	// The link key identifies the control plane to nodes, and gives this
-	// server its Caddy marker.
+
 	linkID, err := remote.LoadOrCreateIdentity(cfg.LinkKeyPath())
 	if err != nil {
 		return err
@@ -128,7 +120,7 @@ func serve(ctx context.Context, cfg config.Config, configPath string) error {
 	opts := core.Options{Config: cfg, Store: st, Secrets: box, Runtime: rt, Logger: log, ConfigPath: configPath, FirewallApplied: firewallCheck(), Recovery: recovery}
 	var signer *registry.Signer
 	var reg *registry.Platform
-	// The gateway reports to core, which starts after it.
+
 	var coreRef atomic.Pointer[core.Core]
 	if cfg.Registry.Enabled {
 		if err := checkLoopback("[registry] gateway_listen", cfg.Registry.GatewayListen); err != nil {
@@ -146,19 +138,13 @@ func serve(ctx context.Context, cfg config.Config, configPath string) error {
 			return err
 		}
 		defer reg.Gateway.Close()
-		// A garbage collection cut short by a crash leaves the registry
-		// stopped; nothing pushes until it runs again.
+
 		if err := reg.Recover(ctx); err != nil {
 			log.Error("registry: recover from an interrupted garbage collection", "err", err)
 		}
 		opts.Registry = reg
 	}
-	// Caddy holds requests for the control plane's own routes while this
-	// daemon is down (an update's restart). Their listeners are bound
-	// before core starts, so the held requests connect at once and wait
-	// in the backlog until they are served: a Caddy reload while core
-	// starts (its routes, applied again) can't end them, as it would end
-	// Caddy's retries.
+
 	held := map[string]net.Listener{}
 	for _, addr := range heldAddrs(cfg) {
 		ln, err := net.Listen("tcp", addr)
@@ -175,7 +161,7 @@ func serve(ctx context.Context, cfg config.Config, configPath string) error {
 	defer c.Close()
 	coreRef.Store(c)
 	if reg != nil {
-		// What the gateway reported before core was there to hear it.
+
 		if st := reg.Gateway.Status(); st.Reported {
 			c.RegistryBucketChanged(ctx, registry.BucketStatus(st))
 		}
@@ -235,8 +221,7 @@ func serve(ctx context.Context, cfg config.Config, configPath string) error {
 	errc := make(chan error, len(servers)+1)
 	for _, srv := range servers {
 		if ln := held[srv.Addr]; ln != nil {
-			// One server per listener: another on the same address (a
-			// misconfiguration) fails to bind, as without the held ones.
+
 			delete(held, srv.Addr)
 			go func() { errc <- srv.Serve(ln) }()
 			continue
@@ -263,7 +248,7 @@ func serve(ctx context.Context, cfg config.Config, configPath string) error {
 	case <-ctx.Done():
 		log.Info("shutting down")
 	}
-	cancel() // closes the node port and every node session
+	cancel()
 	shutdownCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
 	for _, srv := range servers {
@@ -277,9 +262,6 @@ func serve(ctx context.Context, cfg config.Config, configPath string) error {
 	return err
 }
 
-// heldAddrs are the listeners Caddy's Hold routes for the control plane
-// reach (core's withControlRoutes): Dock's public address, its webhooks,
-// sites' public dashboards and status pages.
 func heldAddrs(cfg config.Config) []string {
 	addrs := []string{cfg.PublicListen, cfg.Analytics.StatsListen, cfg.Status.Listen}
 	if cfg.Hooks.PublicHost != "" {
@@ -288,9 +270,6 @@ func heldAddrs(cfg config.Config) []string {
 	return slices.DeleteFunc(addrs, func(a string) bool { return a == "" })
 }
 
-// startCore creates and starts core and, with [node] listen set, the node
-// hub (not yet serving): the hub takes core's store and status callback,
-// and core the hub, plugged in after New and before Start.
 func startCore(ctx context.Context, opts core.Options, linkID remote.Identity) (*core.Core, *remote.Hub, error) {
 	c, err := core.New(ctx, opts)
 	if err != nil {
@@ -318,8 +297,6 @@ func startCore(ctx context.Context, opts core.Options, linkID remote.Identity) (
 	return c, hub, nil
 }
 
-// checkLoopback refuses to serve internal endpoints, or the listener
-// only Caddy may reach, anywhere but loopback. key names the setting.
 func checkLoopback(key, addr string) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {

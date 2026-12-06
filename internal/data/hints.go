@@ -16,8 +16,6 @@ import (
 // pool, ...) with Hints.Add. Words name things and give numbers, never
 // values from the data.
 
-// Thresholds of the shared hints. Notes are worth knowing, warnings worth
-// doing something about soon.
 const (
 	connectionsNote = 0.80
 	connectionsWarn = 0.95

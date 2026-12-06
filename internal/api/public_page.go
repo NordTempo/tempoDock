@@ -26,22 +26,16 @@ import (
 //go:embed public_page.html
 var publicPageSource string
 
-// publicPage is the page's template.
 var publicPage = template.Must(template.New("public").Parse(publicPageSource))
 
-// publicScript names countries in the reader's browser, which knows them
-// all ("NO" is Norway), so Dock carries no table of names.
 const publicScript = `for(const e of document.querySelectorAll("[data-cc]"))try{e.textContent=new Intl.DisplayNames(["en"],{type:"region"}).of(e.dataset.cc)}catch{}`
 
-// publicCSP lets the page run its one script and inline styles, and
-// nothing else: no requests, frames or forms.
 var publicCSP = func() string {
 	sum := sha256.Sum256([]byte(publicScript))
 	return "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) +
 		"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }()
 
-// pageData is what the template shows.
 type pageData struct {
 	Site    string
 	Ranges  []pageRange
@@ -72,14 +66,12 @@ type pageTable struct {
 
 type pageRow struct {
 	Value, Count string
-	// Country is the ISO code the page's script names; Mono sets the
-	// value in monospace (paths).
+
 	Country string
 	Mono    bool
 	Share   int
 }
 
-// renderPublic renders a dashboard's page.
 func renderPublic(st apitypes.PublicStats) ([]byte, error) {
 	d := pageData{Site: st.Site, Offline: !st.StoreOnline, Script: template.JS(publicScript)}
 	for _, r := range core.PublicRanges {
@@ -137,7 +129,6 @@ func renderPublic(st apitypes.PublicStats) ([]byte, error) {
 	return b.Bytes(), err
 }
 
-// withDelta is a headline number with its change on the period before.
 func withDelta(name string, now, before int64) pageKPI {
 	k := pageKPI{Name: name, Value: grouped(now)}
 	if before > 0 {
@@ -150,7 +141,6 @@ func withDelta(name string, now, before int64) pageKPI {
 	return k
 }
 
-// table is a breakdown's rows, each with its share of the first's.
 func table(name, unit string, rows []apitypes.PublicRow, tweak func(*pageRow)) pageTable {
 	t := pageTable{Name: name, Unit: unit}
 	var top int64
@@ -170,8 +160,6 @@ func table(name, unit string, rows []apitypes.PublicRow, tweak func(*pageRow)) p
 	return t
 }
 
-// chart draws visitors per day in a 700×150 box: the line, the area under
-// it, and the highest day. Days without visits are zero.
 func chart(pts []apitypes.AnalyticsPoint, from, to int64) (line, area, peak string) {
 	const w, h, day = 700.0, 150.0, int64(24 * time.Hour / time.Millisecond)
 	start := from - from%day
@@ -200,7 +188,6 @@ func chart(pts []apitypes.AnalyticsPoint, from, to int64) (line, area, peak stri
 	return line, line + fmt.Sprintf(" L%.0f %.0f L0 %.0f Z", w, h, h), grouped(top)
 }
 
-// grouped is n with thousands separators: 18,420.
 func grouped(n int64) string {
 	s := strconv.FormatInt(n, 10)
 	neg := strings.HasPrefix(s, "-")
@@ -218,7 +205,6 @@ func grouped(n int64) string {
 	return b.String()
 }
 
-// visitLength is a visit's average length: 2m 48s.
 func visitLength(ms int64) string {
 	s := (ms + 500) / 1000
 	if s < 60 {

@@ -10,7 +10,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core"
 )
 
-// registerRegistry registers the platform registry's console endpoints.
 func registerRegistry(s *Server, a huma.API) {
 	tags := []string{"registry"}
 	authed(s, a, huma.Operation{

@@ -21,7 +21,6 @@ import (
 // so the CLI stays free of YAML and Compose code: it sends the files and
 // prints what comes back.
 
-// maxImportFile caps each file the CLI sends with an import.
 const maxImportFile = 1 << 20
 
 func newImportCmd(g *globals) *cobra.Command {
@@ -33,8 +32,6 @@ func newImportCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// newImportComposeCmd is `dock import compose`: convert a Compose file
-// into a project file, show the plan, and with --apply stage and apply it.
 func newImportComposeCmd(g *globals) *cobra.Command {
 	var project, env, outPath string
 	var apply, stage, prune, yes bool
@@ -139,7 +136,7 @@ and changes, and those it leaves out, which are kept unless --prune.
 		},
 	}
 	cmd.Flags().StringVarP(&project, "project", "p", "", "project name (default: the Compose file's directory)")
-	_ = cmd.RegisterFlagCompletionFunc("project", cobra.NoFileCompletions) // a new name
+	_ = cmd.RegisterFlagCompletionFunc("project", cobra.NoFileCompletions)
 	cmd.Flags().StringVarP(&env, "environment", "e", "", "the environment the services go in (default: production)")
 	cmd.Flags().StringVarP(&outPath, "output", "o", "", "also write the project file here")
 	cmd.Flags().BoolVar(&prune, "prune", false, "also archive the environment's services the file leaves out (admin)")
@@ -149,8 +146,6 @@ and changes, and those it leaves out, which are kept unless --prune.
 	return cmd
 }
 
-// composePath is the Compose file to read: the argument, or the first of
-// the default names that exists.
 func composePath(args []string) (string, error) {
 	if len(args) == 1 {
 		return args[0], nil
@@ -165,7 +160,6 @@ func composePath(args []string) (string, error) {
 
 var notName = regexp.MustCompile(`[^a-z0-9-]+`)
 
-// projectFromDir is a project name from the Compose file's directory.
 func projectFromDir(path string) string {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -181,7 +175,6 @@ func projectFromDir(path string) string {
 	return name
 }
 
-// composeRequest reads the Compose file and the .env next to it.
 func composeRequest(path string) (apitypes.ComposeImportRequest, error) {
 	var req apitypes.ComposeImportRequest
 	b, err := readLimited(path)
@@ -196,8 +189,6 @@ func composeRequest(path string) (apitypes.ComposeImportRequest, error) {
 	return req, nil
 }
 
-// addEnvFiles adds the env files the daemon asked for, read relative to
-// the Compose file's directory, and reports whether it found any.
 func addEnvFiles(req *apitypes.ComposeImportRequest, dir string, names []string) bool {
 	found := false
 	for _, name := range names {
@@ -213,7 +204,6 @@ func addEnvFiles(req *apitypes.ComposeImportRequest, dir string, names []string)
 	return found
 }
 
-// readLimited reads a file the CLI sends, refusing one over maxImportFile.
 func readLimited(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -227,7 +217,6 @@ func readLimited(path string) ([]byte, error) {
 	return b, err
 }
 
-// writeNew writes the project file, never over an existing file.
 func writeNew(path, content string) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if errors.Is(err, fs.ErrExist) {
@@ -243,8 +232,6 @@ func writeNew(path, content string) error {
 	return f.Close()
 }
 
-// importFlags are the -e and --prune flags of an import, for the hint
-// that repeats it.
 func importFlags(env string, prune bool) string {
 	var out string
 	if env != "" {
@@ -263,9 +250,6 @@ func applyLater(outPath string) string {
 	return fmt.Sprintf(", or apply %s with `dock apply %s`", outPath, outPath)
 }
 
-// askSecrets asks for each secret's value on a terminal: Enter keeps the
-// Compose file's. Without a terminal (or with --yes) the Compose file's
-// values are used, and a secret without one stays to be set.
 func askSecrets(g *globals, secrets []apitypes.ComposeSecret, yes bool) ([]apitypes.VariableValue, error) {
 	var out []apitypes.VariableValue
 	if yes || !g.io.Interactive || g.io.JSON {
@@ -281,7 +265,7 @@ func askSecrets(g *globals, secrets []apitypes.ComposeSecret, yes bool) ([]apity
 		v, err := g.io.PromptSecret(label, "yes")
 		if err != nil {
 			if e, ok := errors.AsType[*output.Error](err); ok && e.Exit == output.ExitUsage {
-				continue // empty: keep
+				continue
 			}
 			return nil, err
 		}
@@ -290,7 +274,6 @@ func askSecrets(g *globals, secrets []apitypes.ComposeSecret, yes bool) ([]apity
 	return out, nil
 }
 
-// printImport prints a conversion: warnings, secrets, builds and the plan.
 func printImport(g *globals, project string, res apitypes.ComposeImport, outPath string) {
 	for _, w := range res.Warnings {
 		where := w.Service
@@ -312,8 +295,6 @@ func printImport(g *globals, project string, res apitypes.ComposeImport, outPath
 	}
 }
 
-// printImported reports what --apply or --stage did, and how to deploy
-// services built from source.
 func printImported(g *globals, project string, res apitypes.ComposeImport) {
 	if res.Result == nil {
 		return

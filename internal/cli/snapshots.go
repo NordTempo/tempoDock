@@ -69,7 +69,6 @@ use ` + "`dock backup`" + `.`,
 	return cmd
 }
 
-// newSnapshotListCmd is `dock volume snapshot list`.
 func newSnapshotListCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	cmd := &cobra.Command{
@@ -93,7 +92,6 @@ func newSnapshotListCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// printSnapshots is `dock volume snapshot list`'s human output.
 func printSnapshots(g *globals, t target, ss apitypes.ServiceSnapshots) error {
 	restores := "in place"
 	if ss.IntoNew {
@@ -138,7 +136,6 @@ func printSnapshots(g *globals, t target, ss apitypes.ServiceSnapshots) error {
 	return tb.Flush()
 }
 
-// newSnapshotRestoreCmd is `dock volume snapshot restore`.
 func newSnapshotRestoreCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var req apitypes.RestoreSnapshotRequest
@@ -187,9 +184,7 @@ Other services restore in place only.`,
 					return err
 				}
 			}
-			// The volumes added since the snapshot, which the restore
-			// doesn't touch. Only a note: failing to read them doesn't
-			// fail a restore that started.
+
 			out := snapshotRestoreOutput{SnapshotRestoreResult: res}
 			if res.Restore.InPlace {
 				if ss, err := get[apitypes.ServiceSnapshots](cmd.Context(), s, t.servicePath()+"/snapshots"); err == nil {
@@ -224,19 +219,12 @@ Other services restore in place only.`,
 	return cmd
 }
 
-// snapshotRestoreOutput is `dock volume snapshot restore`'s result: the
-// restore, and for one in place the volumes it left as they are.
 type snapshotRestoreOutput struct {
 	apitypes.SnapshotRestoreResult
-	// VolumesLeft are the service's volumes the snapshot doesn't hold
-	// (added after it was taken), which an in-place restore doesn't touch.
+
 	VolumesLeft []string `json:"volumes_left,omitempty"`
 }
 
-// volumesLeft names the volumes in-place restore r left as they are: the
-// ones its safety snapshot holds (every volume the service has now) that
-// the restored snapshot doesn't. ss is the service's snapshots, read
-// after the restore started.
 func volumesLeft(ss apitypes.ServiceSnapshots, r apitypes.SnapshotRestore) []string {
 	var restored, now []string
 	for _, sn := range ss.Snapshots {
@@ -248,7 +236,7 @@ func volumesLeft(ss apitypes.ServiceSnapshots, r apitypes.SnapshotRestore) []str
 		}
 	}
 	if restored == nil {
-		return nil // the snapshot is gone from the list: nothing to compare
+		return nil
 	}
 	var left []string
 	for _, v := range now {
@@ -259,7 +247,6 @@ func volumesLeft(ss apitypes.ServiceSnapshots, r apitypes.SnapshotRestore) []str
 	return left
 }
 
-// newSnapshotDeleteCmd is `dock volume snapshot delete`.
 func newSnapshotDeleteCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var yes bool
@@ -301,7 +288,6 @@ func newSnapshotDeleteCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// snapshotArg parses a snapshot ID argument.
 func snapshotArg(arg string) (int64, error) {
 	id, err := strconv.ParseInt(arg, 10, 64)
 	if err != nil || id <= 0 {
@@ -310,7 +296,6 @@ func snapshotArg(arg string) (int64, error) {
 	return id, nil
 }
 
-// snapshotRef is a restore's snapshot in a table: its ID, or "deleted".
 func snapshotRef(id int64) string {
 	if id == 0 {
 		return "deleted"
@@ -318,7 +303,6 @@ func snapshotRef(id int64) string {
 	return strconv.FormatInt(id, 10)
 }
 
-// pausedText is how long a snapshot paused the service, e.g. "180ms".
 func pausedText(ms int64) string {
 	if ms == 0 {
 		return "not running"
@@ -326,8 +310,6 @@ func pausedText(ms int64) string {
 	return (time.Duration(ms) * time.Millisecond).String()
 }
 
-// waitSnapshot polls a service's snapshots until snapshot id finished.
-// A failed snapshot is an error.
 func waitSnapshot(ctx context.Context, s *session, t target, id int64) (apitypes.Snapshot, error) {
 	return waitSnapshots(ctx, s, t, func(ss apitypes.ServiceSnapshots) (apitypes.Snapshot, bool, error) {
 		for _, sn := range ss.Snapshots {
@@ -343,8 +325,6 @@ func waitSnapshot(ctx context.Context, s *session, t target, id int64) (apitypes
 	})
 }
 
-// waitSnapshotRestore polls a service's snapshots until restore id
-// finished. A failed restore is an error.
 func waitSnapshotRestore(ctx context.Context, s *session, t target, id int64) (apitypes.SnapshotRestore, error) {
 	return waitSnapshots(ctx, s, t, func(ss apitypes.ServiceSnapshots) (apitypes.SnapshotRestore, bool, error) {
 		for _, r := range ss.Restores {
@@ -361,7 +341,6 @@ func waitSnapshotRestore(ctx context.Context, s *session, t target, id int64) (a
 	})
 }
 
-// restoreFailedHint says what to do after a failed restore into t.
 func restoreFailedHint(t target, r apitypes.SnapshotRestore) string {
 	if r.InPlace {
 		return fmt.Sprintf("Snapshot %d holds the data the service had; restore it with `dock volume snapshot restore %d --in-place %s`.", r.Safety, r.Safety, t.flags())
@@ -369,8 +348,6 @@ func restoreFailedHint(t target, r apitypes.SnapshotRestore) string {
 	return fmt.Sprintf("%s is kept for a look; archive it when done (`dock service archive %s %s`).", r.To, r.To, target{Project: t.Project, Environment: t.Environment}.flags())
 }
 
-// waitSnapshots fetches a service's snapshots every backupPoll until
-// done finds what it waits for finished, and returns what it found.
 func waitSnapshots[T any](ctx context.Context, s *session, t target, done func(apitypes.ServiceSnapshots) (T, bool, error)) (T, error) {
 	tick := time.NewTicker(backupPoll)
 	defer tick.Stop()

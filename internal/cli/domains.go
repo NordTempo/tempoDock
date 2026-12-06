@@ -206,10 +206,7 @@ func (g *globals) addDomain(ctx context.Context, f domainFlags, path string, bod
 			g.io.Progressf("Redeploying %s to publish its port (release %d)", d.Service, dc.Release.Number)
 		}
 	}
-	// The redeploy that publishes the port goes first: the domain only
-	// serves once it is live, and a failed one is the command's failure:
-	// its error only, in JSON (--json and --json-file alike), with the end
-	// of its output for a reader in the terminal.
+
 	if w != nil && dc.Release != nil {
 		rels, err := w.follow(ctx, []apitypes.Release{*dc.Release})
 		if err != nil {
@@ -222,9 +219,7 @@ func (g *globals) addDomain(ctx context.Context, f domainFlags, path string, bod
 			return releaseFailure(ctx, s, rels[0])
 		}
 	}
-	// With --json the caller is a script or an agent: a domain waiting for
-	// a TXT record someone has to create can't go live meanwhile, so it
-	// gets the records now instead of after the timeout.
+
 	if w != nil && (!g.io.JSON || d.Verification == nil) {
 		if dc.Domain, err = g.waitForDomain(ctx, w, t, d, f.timeout); err != nil {
 			return err
@@ -236,7 +231,7 @@ func (g *globals) addDomain(ctx context.Context, f domainFlags, path string, bod
 			_, err := fmt.Fprintf(g.io.Out, "%s is live.\n", dc.Domain.URL)
 			return err
 		case apitypes.DomainError:
-			return nil // reported as an error below
+			return nil
 		default:
 			if !f.detach {
 				g.io.Warnf("Still %s after %s: %s", strings.ReplaceAll(string(dc.Domain.Status), "_", " "), f.timeout, dash(dc.Domain.StatusReason))
@@ -267,10 +262,9 @@ func (g *globals) waitForDomain(ctx context.Context, w *watcher, t target, d api
 			}
 		}
 	}
-	// Events from before the wait (while a redeploy was followed) went
-	// unread, so start from the domain as it is now.
+
 	refetch()
-	open := "" // the step printed without its "ok." yet
+	open := ""
 	step := func(name string) {
 		if open == name || g.io.JSON {
 			return
@@ -385,8 +379,7 @@ func newDomainRemoveCmd(g *globals) *cobra.Command {
 					return err
 				}
 			}
-			// Read before removing: the redirects that will be left
-			// pointing at a hostname that no longer serves.
+
 			domains, err := get[[]apitypes.Domain](cmd.Context(), s, t.servicePath()+"/domains")
 			if err != nil {
 				return err

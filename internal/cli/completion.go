@@ -11,13 +11,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// Shell completion of names: projects, environments, services and release
-// numbers, read from the API. Completions run only under cobra's hidden
-// __complete command (which `dock completion <shell>` scripts call), so
-// they cost nothing at start-up. They resolve the server, organization and
-// target like commands do, narrowed by the -p and -e already typed, and
-// fail silent: offline, logged out or not found completes nothing.
-
 // completionTimeout bounds the API calls one completion makes, so a server
 // that doesn't answer never hangs the shell.
 const completionTimeout = 3 * time.Second

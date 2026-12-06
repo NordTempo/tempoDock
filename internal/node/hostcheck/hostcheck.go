@@ -77,22 +77,17 @@ func (c Checker) CheckHost(ctx context.Context) ([]node.HostCheck, error) {
 	return out, ctx.Err()
 }
 
-// path is p on the host.
 func (c Checker) path(p string) string { return filepath.Join(c.Root, p) }
 
-// read reads a file on the host.
 func (c Checker) read(p string) ([]byte, error) { return os.ReadFile(c.path(p)) }
 
-// exists reports whether p is on the host.
 func (c Checker) exists(p string) bool {
 	_, err := os.Stat(c.path(p))
 	return err == nil
 }
 
-// stat stats p on the host.
 func (c Checker) stat(p string) (fs.FileInfo, error) { return os.Stat(c.path(p)) }
 
-// now is the checker's clock.
 func (c Checker) now() time.Time {
 	if c.Now != nil {
 		return c.Now()
@@ -100,22 +95,18 @@ func (c Checker) now() time.Time {
 	return time.Now()
 }
 
-// pass is a check that found nothing.
 func pass(check, title string) node.HostCheck {
 	return node.HostCheck{Check: check, Status: node.HostPass, Title: title}
 }
 
-// unknown is a check that couldn't tell.
 func unknown(check, title, detail string) node.HostCheck {
 	return node.HostCheck{Check: check, Status: node.HostUnknown, Title: title, Detail: detail}
 }
 
-// skipped is a check that doesn't apply.
 func skipped(check, title string) node.HostCheck {
 	return node.HostCheck{Check: check, Status: node.HostSkipped, Title: title}
 }
 
-// finding is something to fix.
 func finding(check, subject, severity, title, detail, fix string) node.HostCheck {
 	return node.HostCheck{Check: check, Subject: subject, Status: node.HostFinding, Severity: severity, Title: title, Detail: detail, Fix: fix}
 }

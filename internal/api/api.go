@@ -41,21 +41,18 @@ type Options struct {
 type Server struct {
 	core *core.Core
 	opts Options
-	// data replaces core for the database panel endpoints in tests.
+
 	data dataCore
 	// replays runs the API's changes again for approved access requests
 	// (ADR 0044), by operation ID; nil while building the spec.
 	replays map[string]func(context.Context, core.Actor, json.RawMessage) (json.RawMessage, error)
 }
 
-// retiredOps are operations an access request filed before an upgrade
-// may name that this Dock no longer has, with what to do instead.
 var retiredOps = map[string]string{
 	// ADR 0115: data access is a grant.
 	"set-environment-data-policy": "the data access policy is gone; reject the request and give a Data panel role instead, in Settings › Data access or with `dock group grant <group> data:read -p <project> -e <environment>`",
 }
 
-// replay is the API's core.Replayer.
 func (s *Server) replay(ctx context.Context, a core.Actor, op string, args json.RawMessage) (json.RawMessage, error) {
 	run, ok := s.replays[op]
 	if !ok {
@@ -104,13 +101,10 @@ func newAPI(mux *http.ServeMux, s *Server) huma.API {
 	cfg := huma.DefaultConfig("Tempo Dock", version.Version)
 	cfg.Info.Description = "The Tempo Dock API. The CLI and web UI are thin clients of it."
 	cfg.OpenAPIPath = Prefix + "/openapi"
-	// No docs page: Huma's loads its script from a CDN, and the daemon
-	// serves nothing that makes a browser fetch from another site. The
-	// spec itself is served, for any viewer pointed at it.
+
 	cfg.DocsPath = ""
 	cfg.SchemasPath = Prefix + "/schemas"
-	// No `$schema` field in response bodies: the JSON contract stays exactly
-	// the apitypes fields.
+
 	cfg.CreateHooks = nil
 	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		"bearer":  {Type: "http", Scheme: "bearer", Description: "API token (dock_...)"},
@@ -181,13 +175,6 @@ func newAPI(mux *http.ServeMux, s *Server) huma.API {
 	return a
 }
 
-// shareErrorResponses points every operation's error responses at one
-// *huma.Response per status code. Huma builds a fresh response, content
-// map and schema ref for each code of each operation (~2,000 in all) and
-// keeps them for the life of the daemon; sharing frees them. Only a
-// response deeply equal to the shared one is replaced, so the OpenAPI
-// document stays byte-identical. Runs once, after every operation is
-// registered, so nothing mutates a shared response afterwards.
 func shareErrorResponses(o *huma.OpenAPI) {
 	ct := (&apitypes.Error{}).ContentType("application/json")
 	ref := o.Components.Schemas.Schema(reflect.TypeFor[apitypes.Error](), true, "Error")
@@ -219,7 +206,7 @@ func shareErrorResponses(o *huma.OpenAPI) {
 }
 
 func init() {
-	// Every error Huma writes (validation, auth, ours) is an apitypes.Error.
+
 	huma.NewError = func(status int, msg string, errs ...error) huma.StatusError {
 		e := &apitypes.Error{Status: status, Title: http.StatusText(status), Detail: msg, Code: codeForStatus(status)}
 		for _, err := range errs {
@@ -292,8 +279,6 @@ func statusForCode(code apitypes.ErrorCode) int {
 	return http.StatusInternalServerError
 }
 
-// problem converts an error from core into an API error. Unexpected errors
-// are logged and hidden behind a generic message.
 func (s *Server) problem(err error) error {
 	if ae, ok := errors.AsType[*apitypes.Error](err); ok {
 		return ae
@@ -315,7 +300,6 @@ func (s *Server) problem(err error) error {
 	}
 }
 
-// out wraps a response body.
 type out[T any] struct{ Body T }
 
 func reply[T any](v T, err error) (*out[T], error) {
@@ -325,7 +309,6 @@ func reply[T any](v T, err error) (*out[T], error) {
 	return &out[T]{Body: v}, nil
 }
 
-// security is attached to every authenticated operation.
 var security = []map[string][]string{{"bearer": {}}, {"session": {}}}
 
 // orgParam is the `org` query parameter every authenticated operation
@@ -335,11 +318,6 @@ var orgParam = &huma.Param{
 	Description: "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
 }
 
-// authed registers an operation that requires a caller. The handler gets
-// the authenticated actor; core errors are mapped to problem responses.
-// It is a typed shell around authedOp and serveAuthed: a generic body is
-// compiled once per input and output shape, so the logic lives in those
-// two once (docs/performance.md, "Binary size").
 func authed[I, O any](s *Server, a huma.API, op huma.Operation, h func(context.Context, core.Actor, *I) (*O, error)) {
 	call := func(ctx context.Context, actor core.Actor, in any) (any, error) {
 		o, err := h(ctx, actor, in.(*I))
@@ -358,14 +336,8 @@ func authed[I, O any](s *Server, a huma.API, op huma.Operation, h func(context.C
 	})
 }
 
-// authedCall is an authed handler with its input (*I) and output (*O)
-// as any; the output is nil when the handler returned none.
 type authedCall func(ctx context.Context, actor core.Actor, in any) (any, error)
 
-// authedOp completes an authed operation's description (security, the org
-// parameter, its errors) and registers its replay when a locked
-// environment can refuse it, returning the operation and whether it is
-// replayable. newIn returns a new, empty input.
 func (s *Server) authedOp(op huma.Operation, newIn func() any, call authedCall) (huma.Operation, bool) {
 	op.Security = security
 	op.Parameters = append(op.Parameters, orgParam)
@@ -377,9 +349,7 @@ func (s *Server) authedOp(op huma.Operation, newIn func() any, call authedCall) 
 		// panel's writes are capped at proposing instead.
 		op.Errors = append(slices.Clone(op.Errors), http.StatusLocked)
 	}
-	// A change a locked environment refuses becomes an access request
-	// that runs it again, from its decoded input, once approved. Inputs
-	// that don't survive JSON (a streamed upload) opt out.
+
 	replayable := op.Method != http.MethodGet && op.Metadata["replay"] != false
 	if replayable && s.replays != nil {
 		s.replays[op.OperationID] = func(ctx context.Context, actor core.Actor, args json.RawMessage) (json.RawMessage, error) {
@@ -397,10 +367,6 @@ func (s *Server) authedOp(op huma.Operation, newIn func() any, call authedCall) 
 	return op, replayable
 }
 
-// serveAuthed runs an authed operation's handler for a request: as the
-// request's actor, scoped to the project its input names, with its error
-// filed as an access request (when replayable) and mapped to a problem.
-// The demo and an update's hold refuse changes first.
 func (s *Server) serveAuthed(ctx context.Context, op *huma.Operation, replayable bool, in any, call authedCall) (any, error) {
 	if err := s.demoRefusal(ctx, op); err != nil {
 		return nil, err
@@ -426,8 +392,6 @@ func (s *Server) serveAuthed(ctx context.Context, op *huma.Operation, replayable
 	return o, nil
 }
 
-// fileRequest files an access request for a call a locked environment
-// refused (core.FileRequest); other errors pass through.
 func (s *Server) fileRequest(ctx context.Context, actor core.Actor, op huma.Operation, in any, err error) error {
 	if _, ok := errors.AsType[*core.LockedError](err); !ok {
 		return err
@@ -436,12 +400,10 @@ func (s *Server) fileRequest(ctx context.Context, actor core.Actor, op huma.Oper
 	if merr != nil {
 		return err
 	}
-	// The reason is in ctx (core.WithReason, from the Dock-Reason header).
+
 	return s.core.FileRequest(ctx, actor, err, core.Call{Via: "api", Op: op.OperationID, Title: op.Summary, Args: args})
 }
 
-// replyBody is a handler's response body as JSON: the Body field of the
-// out struct (nil for a response without one).
 func replyBody(o any) (json.RawMessage, error) {
 	v := reflect.ValueOf(o)
 	if v.Kind() == reflect.Pointer && !v.IsNil() {
@@ -456,7 +418,6 @@ func replyBody(o any) (json.RawMessage, error) {
 	return nil, nil
 }
 
-// public registers an operation that needs no credentials.
 func public[I, O any](a huma.API, op huma.Operation, h func(context.Context, *I) (*O, error)) {
 	op.Metadata = map[string]any{"public": true}
 	huma.Register(a, op, h)

@@ -30,7 +30,6 @@ To update from a local file once instead, use ` + "`dock import compose`" + `.`,
 	return cmd
 }
 
-// newComposeFollowCmd is `dock compose follow OWNER/REPO`.
 func newComposeFollowCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var req apitypes.ComposeSourceRequest
@@ -78,7 +77,6 @@ changes what it follows.
 	return cmd
 }
 
-// newComposeStatusCmd is `dock compose status`.
 func newComposeStatusCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	cmd := &cobra.Command{
@@ -120,7 +118,6 @@ func newComposeStatusCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// newComposeSyncCmd is `dock compose sync`.
 func newComposeSyncCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	cmd := &cobra.Command{
@@ -155,7 +152,6 @@ and exits 1.`,
 	return cmd
 }
 
-// newComposeUnfollowCmd is `dock compose unfollow`.
 func newComposeUnfollowCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	cmd := &cobra.Command{
@@ -180,11 +176,8 @@ func newComposeUnfollowCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// shortSHA is a commit's first seven characters.
 func shortSHA(sha string) string { return sha[:min(7, len(sha))] }
 
-// printComposeSync prints a sync: its commit and outcome, the warnings
-// and the plan, and where to review what it staged.
 func printComposeSync(g *globals, res apitypes.ComposeSyncResult) {
 	src := res.Source
 	l := src.Last

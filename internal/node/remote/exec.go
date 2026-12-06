@@ -16,7 +16,6 @@ import (
 // ExecProtocol is the first node protocol that serves exec.
 const ExecProtocol = 39
 
-// execRequest is exec's argument.
 type execRequest struct {
 	ContainerID string     `json:"container_id"`
 	Labels      wireLabels `json:"labels"`
@@ -30,8 +29,7 @@ type execRequest struct {
 
 // Exec implements node.Containers on a remote server.
 func (c *Client) Exec(ctx context.Context, req node.ExecRequest) (int, error) {
-	// One session for the check and the call: a node that reconnected in
-	// between on an older dock would get a call it has no route for.
+
 	s, err := c.session(ctx)
 	if err != nil {
 		return 0, err
@@ -47,7 +45,6 @@ func (c *Client) Exec(ctx context.Context, req node.ExecRequest) (int, error) {
 	return streamCall(ctx, s, opExec, args, st, nil)
 }
 
-// serveExec serves exec on the node.
 func serveExec(rt node.Runtime) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		a, up, err := readArgs[execRequest](r)

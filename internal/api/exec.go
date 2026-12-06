@@ -40,9 +40,6 @@ func registerExec(s *Server, a huma.API, mux *http.ServeMux) {
 	mux.HandleFunc("GET "+servicePathT+"/exec/ws", s.demoOff(s.execSocket))
 }
 
-// streamExec serves one exec session: authenticate, open it in core
-// (permission, lock, the audit), answer 101, then run it connected to the
-// client's frames. Errors before the upgrade are problem responses.
 func (s *Server) streamExec(w http.ResponseWriter, r *http.Request) {
 	actor, ok := s.upgradeActor(w, r, apitypes.ExecProtocol, "`dock exec` does")
 	if !ok {
@@ -70,14 +67,8 @@ func (s *Server) streamExec(w http.ResponseWriter, r *http.Request) {
 	serveFrames(r.Context(), conn, brw, tty, size, stdin, func(ctx context.Context, st *node.JobStream) any { return ex.Wait(ctx, st) })
 }
 
-// execSocket serves a browser's exec session: a WebSocket from the
-// console's own origin presenting an exec ticket (ExecTicket) as its
-// second subprotocol, whose binary messages carry runframe frames both
-// ways. The session runs as the person the ticket was made for, checked
-// again by OpenExec. Errors before the upgrade are problem responses.
 func (s *Server) execSocket(w http.ResponseWriter, r *http.Request) {
-	// Browsers don't apply CORS to WebSockets: a socket from another page
-	// is refused here, whatever it presents.
+
 	if origin := r.Header.Get("Origin"); origin == "" || !sameOrigin(origin, r.Host) {
 		s.writeProblem(w, &apitypes.Error{Status: http.StatusForbidden, Title: http.StatusText(http.StatusForbidden), Code: apitypes.CodeForbidden,
 			Detail: "a shell's WebSocket opens from the console's own page"})
@@ -105,15 +96,14 @@ func (s *Server) execSocket(w http.ResponseWriter, r *http.Request) {
 		s.writeProblem(w, s.problem(err))
 		return
 	}
-	// A deploy between the ticket and now: the console showed another
-	// release than the shell would open in.
+
 	if ex.Release() != release {
 		ex.Abandon()
 		s.writeProblem(w, &apitypes.Error{Status: http.StatusConflict, Title: http.StatusText(http.StatusConflict), Code: apitypes.CodeConflict,
 			Detail: "a deploy replaced the service's container since the shell was asked for; open it again"})
 		return
 	}
-	// The server's header timeout set a deadline; a session has its own.
+
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Time{})
 	_ = rc.SetWriteDeadline(time.Time{})
@@ -130,8 +120,6 @@ func (s *Server) execSocket(w http.ResponseWriter, r *http.Request) {
 	serveFrames(ctx, conn, rw, true, size, true, func(ctx context.Context, st *node.JobStream) any { return ex.Wait(ctx, st) })
 }
 
-// sameOrigin reports whether origin (a browser's Origin header) is the
-// host the request reached.
 func sameOrigin(origin, host string) bool {
 	u, err := url.Parse(origin)
 	return err == nil && u.Host != "" && strings.EqualFold(u.Host, host)

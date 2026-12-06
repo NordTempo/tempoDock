@@ -112,7 +112,7 @@ func (x *extractor) entry(tr *tar.Reader, hdr *tar.Header, name string) error {
 		}
 		n, err := io.CopyN(f, tr, x.budget+1)
 		x.budget -= n
-		if err == nil { // the file holds more than the budget
+		if err == nil {
 			_ = f.Close()
 			return errTooLarge
 		}
@@ -122,8 +122,7 @@ func (x *extractor) entry(tr *tar.Reader, hdr *tar.Header, name string) error {
 		}
 		return f.Close()
 	case tar.TypeSymlink:
-		// A cheap early check; checkLinks does the real one once the whole
-		// tree is on disk.
+
 		if path.IsAbs(hdr.Linkname) || !fs.ValidPath(path.Join(path.Dir(name), hdr.Linkname)) {
 			return fmt.Errorf("symlink points outside the source: %q", hdr.Linkname)
 		}
@@ -137,8 +136,7 @@ func (x *extractor) entry(tr *tar.Reader, hdr *tar.Header, name string) error {
 		if p := x.viaLink(target); p != "" && p != target {
 			return fmt.Errorf("link target goes through symlink %q", p)
 		}
-		// link(2) doesn't follow a symlink target, so this creates a copy
-		// of the symlink at a new location.
+
 		if x.links[target] {
 			x.links[name] = true
 		}

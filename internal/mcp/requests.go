@@ -17,9 +17,6 @@ import (
 // refuses becomes a request (refused), approving it runs the tool again
 // (replay), and three tools ask first, wait and list.
 
-// refused files an access request for a tool call a locked environment
-// refused, and completes any refusal with who can change it
-// (core.Explain); other errors pass through.
 func (h *handler) refused(ctx context.Context, a core.Actor, t *mcpkit.ToolInfo, args json.RawMessage, err error) error {
 	if !t.Annotations.ReadOnly {
 		err = h.core.FileRequest(ctx, a, err, core.Call{Via: "mcp", Op: t.Name, Title: t.Title, Args: args})
@@ -27,8 +24,6 @@ func (h *handler) refused(ctx context.Context, a core.Actor, t *mcpkit.ToolInfo,
 	return h.core.Explain(ctx, a, err)
 }
 
-// replay is MCP's core.Replayer: it runs the tool again and returns its
-// reply as {"summary", "data"}.
 func (h *handler) replay(ctx context.Context, a core.Actor, tool string, args json.RawMessage) (json.RawMessage, error) {
 	r, err := h.srv.Call(ctx, a, tool, args)
 	if err != nil {
@@ -37,14 +32,11 @@ func (h *handler) replay(ctx context.Context, a core.Actor, tool string, args js
 	return json.Marshal(map[string]any{"summary": r.Summary, "data": r.Data})
 }
 
-// notAskable are tools request_access refuses: its own, and data tools,
-// whose changes are changesets an admin approves in the Data panel.
 func notAskable(name string) bool {
 	return strings.HasSuffix(name, "_request") || strings.HasSuffix(name, "_requests") || name == "request_access" ||
 		strings.HasPrefix(name, "data_") || name == "propose_data_changes"
 }
 
-// requestView is a request for the model.
 type requestView struct {
 	ID        int64                        `json:"id"`
 	Status    apitypes.AccessRequestStatus `json:"status"`
@@ -67,7 +59,6 @@ func viewRequest(r apitypes.AccessRequest) requestView {
 	return v
 }
 
-// requestLine says where a request is, in a sentence.
 func requestLine(r apitypes.AccessRequest) string {
 	switch r.Status {
 	case apitypes.RequestPending:
@@ -81,7 +72,7 @@ func requestLine(r apitypes.AccessRequest) string {
 	case apitypes.RequestRejected:
 		return fmt.Sprintf("Access request #%d was rejected by %s%s. Don't retry it; ask the user.", r.ID, r.DecidedBy, commentSuffix(r.Comment))
 	}
-	if r.Comment != "" { // ended early, e.g. its environment was unlocked
+	if r.Comment != "" {
 		return fmt.Sprintf("Access request #%d ended without a decision: %s.", r.ID, r.Comment)
 	}
 	return fmt.Sprintf("Access request #%d expired without a decision.", r.ID)
@@ -94,8 +85,6 @@ func commentSuffix(c string) string {
 	return ": " + c
 }
 
-// addRequestTools registers request_access, wait_for_request and
-// list_requests.
 func (h *handler) addRequestTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "request_access", "Ask before a change",
 		"Ask a person to approve a change first: once approved, the tool runs as you with these arguments. Also adds a reason to a request a locked environment filed for the same call.",
@@ -113,8 +102,7 @@ func (h *handler) addRequestTools(s *mcpkit.Server[core.Actor]) {
 			case notAskable(in.Tool):
 				return mcpkit.Reply{}, mcpkit.Invalid("%s can't be asked for; data changes are proposals (propose_data_changes)", in.Tool)
 			}
-			// A reason among the arguments is the request's, as on a direct
-			// call; the stored arguments go without it.
+
 			reason, args := h.srv.SplitReason(in.Tool, in.Arguments)
 			if in.Reason == "" {
 				in.Reason = reason
@@ -136,8 +124,6 @@ func (h *handler) addRequestTools(s *mcpkit.Server[core.Actor]) {
 			return mcpkit.Reply{Summary: requestLine(r) + " Follow it with wait_for_request.", Data: viewRequest(r)}, nil
 		})
 
-	// Read-only though reason annotates the request: only the caller's
-	// own, which it filed; clients shouldn't ask a person to allow a wait.
 	mcpkit.AddTool(s, "wait_for_request", "Wait for an access request",
 		"Wait for an access request's decision and, if approved, its run. A rejection is final: report it.",
 		mcpkit.ReadOnly, func(ctx context.Context, c *call, in struct {

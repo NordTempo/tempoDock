@@ -58,27 +58,14 @@ func registerGit(s *Server, a huma.API) {
 	})
 }
 
-// maxHookBody caps a webhook delivery. GitHub's push payloads are a few
-// KB; ones listing thousands of changed files can reach a few MB.
 const maxHookBody = 4 << 20
 
-// hookReadTimeout bounds reading a delivery's body. GitHub gives up on a
-// delivery after 10 seconds.
 const hookReadTimeout = 15 * time.Second
 
-// hookReadIdle is how long a delivery's body may send nothing before its
-// read ends: GitHub sends a body at once, and a sender that trickles one
-// holds a read slot. A variable so tests can shorten it.
 var hookReadIdle = 3 * time.Second
 
-// maxHookReads bounds deliveries being read at once, so concurrent large
-// bodies can't add up to more than maxHookReads × maxHookBody of memory.
-// One webhook's deliveries are read one at a time (hookTurn), so the
-// slots a single webhook's senders can hold is one.
 const maxHookReads = 4
 
-// hookBody reads a delivery's body with the connection's read deadline
-// hookReadIdle past each read, and never past end.
 type hookBody struct {
 	io.ReadCloser
 	rc  *http.ResponseController
@@ -94,9 +81,6 @@ func (b *hookBody) Read(p []byte) (int, error) {
 	return b.ReadCloser.Read(p)
 }
 
-// signatureShaped reports whether header looks like GitHub's
-// X-Hub-Signature-256: "sha256=" and 64 hex digits. A delivery without
-// one can't pass the check, so it is refused before its body is read.
 func signatureShaped(header string) bool {
 	hexPart, ok := strings.CutPrefix(header, "sha256=")
 	if !ok || len(hexPart) != 64 {
@@ -106,7 +90,6 @@ func signatureShaped(header string) bool {
 	return err == nil
 }
 
-// hooksPath is the prefix of every webhook URL.
 const hooksPath = "/hooks/github/"
 
 // Hooks returns the webhook handler: for [hooks] listen, the loopback
@@ -129,8 +112,7 @@ const hooksPath = "/hooks/github/"
 // else's.
 func Hooks(c *core.Core, log *slog.Logger) http.Handler {
 	sem := make(chan struct{}, maxHookReads)
-	// turns holds a one-place channel per webhook that had a delivery:
-	// as many as there are webhooks, which exist before they get one.
+
 	var turns sync.Map
 	mux := http.NewServeMux()
 	fail := func(w http.ResponseWriter, err error) {

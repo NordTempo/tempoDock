@@ -20,17 +20,15 @@ import (
 // PruneImages share imageRules, so what the console says a prune frees
 // is what it removes.
 
-// imageRules is a prune request made fast to ask, at one moment.
 type imageRules struct {
 	keep, unneeded, rollbacks map[string]bool
 	repos                     []string
-	// pinned are the digests of the platform's own images, by familiar
-	// repository name ("moby/buildkit").
+
 	pinned map[string][]string
-	// protect are references whose images stay, normalized.
+
 	protect map[string]bool
 	only    bool
-	// before: an image made after it is too new to remove unasked.
+
 	before int64
 }
 
@@ -61,7 +59,7 @@ func (r *Runtime) imageRules(req node.PruneImagesRequest) imageRules {
 		if err != nil {
 			continue
 		}
-		// Without a digest no version can be told apart: never prune it.
+
 		if d, ok := named.(reference.Digested); ok {
 			name := reference.FamiliarName(named)
 			ru.pinned[name] = append(ru.pinned[name], d.Digest().String())
@@ -70,8 +68,6 @@ func (r *Runtime) imageRules(req node.PruneImagesRequest) imageRules {
 	return ru
 }
 
-// removable reports whether a prune of images (not of rollbacks) removes
-// img, leaving aside whether a container uses it.
 func (ru imageRules) removable(img image.Summary) bool {
 	pinned, current := ru.pinnedVersion(img)
 	if ru.keep[img.ID] || img.Created > ru.before || current || ru.protected(img) {
@@ -80,9 +76,6 @@ func (ru imageRules) removable(img image.Summary) bool {
 	return pinned || ru.unneeded[img.ID] || ownedImage(img.Labels, img.RepoDigests, ru.repos)
 }
 
-// prunes reports whether PruneImages removes img, leaving aside whether
-// a container uses it: with only, just the rollbacks; either way never
-// the pinned version in use nor a protected one.
 func (ru imageRules) prunes(img image.Summary) bool {
 	if !ru.only {
 		return ru.removable(img)
@@ -91,9 +84,6 @@ func (ru imageRules) prunes(img image.Summary) bool {
 	return ru.rollbacks[img.ID] && !current && !ru.protected(img)
 }
 
-// pinnedVersion reports whether img is of a repository of one of the
-// platform's own images and, if so, whether it is the version pinned
-// now, which is never removed, whatever else used it.
 func (ru imageRules) pinnedVersion(img image.Summary) (pinned, current bool) {
 	if len(ru.pinned) == 0 {
 		return false, false
@@ -115,7 +105,6 @@ func (ru imageRules) pinnedVersion(img image.Summary) (pinned, current bool) {
 	return pinned, false
 }
 
-// protected reports whether one of img's names is a protected reference.
 func (ru imageRules) protected(img image.Summary) bool {
 	if len(ru.protect) == 0 {
 		return false
@@ -128,9 +117,6 @@ func (ru imageRules) protected(img image.Summary) bool {
 	return false
 }
 
-// canonicalRef is a reference as Docker resolves it, for comparing: the
-// full name, ":latest" without a tag or digest, and only the digest when
-// it has both ("moby/buildkit:v1@sha256:..." is "docker.io/moby/buildkit@sha256:...").
 func canonicalRef(ref string) (string, bool) {
 	named, err := reference.ParseDockerRef(ref)
 	if err != nil {
@@ -139,7 +125,6 @@ func canonicalRef(ref string) (string, bool) {
 	return named.String(), true
 }
 
-// imageNames are an image's tags and digest references, "<none>" left out.
 func imageNames(img image.Summary) []string {
 	var names []string
 	for _, n := range slices.Concat(img.RepoTags, img.RepoDigests) {
@@ -150,10 +135,6 @@ func imageNames(img image.Summary) []string {
 	return names
 }
 
-// ownedImage reports whether the platform made an image with these labels
-// and digest references (repo@sha256:...): it built it (node.LabelImage),
-// or pulled it from a repository under one of repos (the platform
-// registry's). An image it can't tell is never its own.
 func ownedImage(labels map[string]string, repoDigests, repos []string) bool {
 	if labels[node.LabelImage] == "true" {
 		return true
@@ -199,7 +180,6 @@ func (r *Runtime) PruneImages(ctx context.Context, req node.PruneImagesRequest) 
 	return out, nil
 }
 
-// usedImages are the IDs of the images containers use, stopped ones too.
 func (r *Runtime) usedImages(ctx context.Context) (map[string]bool, error) {
 	res, err := r.cli.ContainerList(ctx, client.ContainerListOptions{All: true})
 	if err != nil {
@@ -212,29 +192,19 @@ func (r *Runtime) usedImages(ctx context.Context) (map[string]bool, error) {
 	return used, nil
 }
 
-// removeImage removes an image the listing picked and reports whether
-// it is gone. Nothing is forced, so Docker refuses to remove the last
-// name of an image any container uses, stopped ones and one created
-// since the listing too. The platform's own images (owned) lose only the
-// platform's names, its build tags and registry names (repos), each only
-// while it still names this image: a pull or tag since the listing may
-// have moved it to a newer one, which nothing checked. A name other work
-// gave the image keeps it. Any other image goes by ID, which Docker
-// refuses while another repository names it too. An image refused, or
-// gone already, is no error.
 func (r *Runtime) removeImage(ctx context.Context, img image.Summary, owned bool, repos []string) (bool, error) {
 	names := []string{img.ID}
 	if owned {
 		names = slices.DeleteFunc(imageNames(img), func(n string) bool { return !platformName(n, repos) })
 		if len(names) == 0 && len(imageNames(img)) == 0 {
-			names = []string{img.ID} // no names left at all
+			names = []string{img.ID}
 		}
 	}
 	for _, name := range names {
 		if name != img.ID {
 			cur, err := r.cli.ImageInspect(ctx, name)
 			if cerrdefs.IsNotFound(err) || (err == nil && cur.ID != img.ID) {
-				continue // gone, or now another image's
+				continue
 			}
 			if err != nil {
 				return false, fmt.Errorf("inspect image %s: %w", name, err)
@@ -255,15 +225,10 @@ func (r *Runtime) removeImage(ctx context.Context, img image.Summary, owned bool
 	case err != nil:
 		return false, fmt.Errorf("inspect image %s: %w", img.ID, err)
 	default:
-		return false, nil // another name keeps it
+		return false, nil
 	}
 }
 
-// platformName reports whether name is one the platform gives images: a
-// build tag ("dock/p3_e4_s5:12", node.BuildTagPrefix and the IDs) or the
-// same repository under its registry ("127.0.0.1:5000/dock/p3_e4_s5@..."
-// for repos "127.0.0.1:5000/dock/p"). Another repository that only
-// starts the same ("dock/postgres") is not.
 func platformName(name string, repos []string) bool {
 	if platformRepo.MatchString(name) {
 		return true
@@ -274,5 +239,4 @@ func platformName(name string, repos []string) bool {
 	})
 }
 
-// platformRepo matches a build repository's name with its tag or digest.
 var platformRepo = regexp.MustCompile(`^` + regexp.QuoteMeta(node.BuildTagPrefix) + `\d+_e\d+_s\d+[:@]`)

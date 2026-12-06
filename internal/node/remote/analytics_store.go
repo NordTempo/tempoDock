@@ -22,31 +22,23 @@ import (
 // dock-analytics binary, which the control plane sends once per release
 // (put-analytics-binary) when the node doesn't have it.
 
-// errNoAnalyticsBinary is a node without the binary it was asked to run.
 var errNoAnalyticsBinary = errors.New("this server doesn't have the analytics store's binary yet")
 
-// analyticsBinaryPrefix names the received binaries: the prefix and the
-// hash.
 const analyticsBinaryPrefix = "dock-analytics-"
 
-// analyticsBinDir holds the binaries the node received.
 func (n *Node) analyticsBinDir() string {
 	return filepath.Join(n.DataDir, "analytics", "bin")
 }
 
-// analyticsBinary is where the binary with hash sum is kept.
 func (n *Node) analyticsBinary(sum string) string {
 	return filepath.Join(n.analyticsBinDir(), analyticsBinaryPrefix+sum)
 }
 
-// analyticsStoreRoutes serves the store's calls that need the node's
-// data directory, for the binaries.
 func (n *Node) analyticsStoreRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/"+opRunAnalytics, unary(func(ctx context.Context, a analyticsStoreRequest) (empty, error) {
 		return empty{}, n.ensureAnalyticsStore(ctx, a.Spec)
 	}))
-	// Protocol 10's call, from a control plane older than this node: it
-	// ran the store from an image, which nothing publishes.
+
 	mux.Handle("POST /v1/"+opEnsureAnalytics, unary(func(context.Context, json.RawMessage) (empty, error) {
 		return empty{}, errors.New("this server runs the analytics store from the release's binary; update the control plane to its version")
 	}))
@@ -56,19 +48,17 @@ func (n *Node) analyticsStoreRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /v1/"+opRemoveAnalytics, unary(func(ctx context.Context, a storeKindRequest) (empty, error) {
 		kind := node.StoreKind(a.Kind)
 		if err := n.Runtime.RemoveAnalyticsStore(ctx, kind); err != nil || kind != node.StoreAnalytics {
-			// The trace store runs the analytics store's binary: it stays.
+
 			return empty{}, err
 		}
 		return empty{}, os.RemoveAll(n.analyticsBinDir())
 	}))
-	// The binary stays: the store runs on it again when turned on.
+
 	mux.Handle("POST /v1/"+opStopAnalytics, unary(func(ctx context.Context, a storeKindRequest) (empty, error) {
 		return empty{}, n.Runtime.StopAnalyticsStore(ctx, node.StoreKind(a.Kind))
 	}))
 }
 
-// ensureAnalyticsStore runs the store from the binary with the spec's
-// hash, then deletes the binaries it no longer runs.
 func (n *Node) ensureAnalyticsStore(ctx context.Context, w wireAnalyticsStoreSpec) error {
 	if !validSum(w.SHA256) {
 		return fmt.Errorf("%q is not a SHA-256", w.SHA256)
@@ -94,8 +84,6 @@ func (n *Node) ensureAnalyticsStore(ctx context.Context, w wireAnalyticsStoreSpe
 	return nil
 }
 
-// receiveAnalyticsBinary writes the binary the control plane sends,
-// checking its size and hash before it can be run.
 func (n *Node) receiveAnalyticsBinary(a putAnalyticsBinaryRequest, body io.Reader) error {
 	if !validSum(a.SHA256) || a.Size <= 0 || a.Size > update.MaxAsset {
 		return fmt.Errorf("an analytics binary needs a SHA-256 and a size of at most %d MB", update.MaxAsset>>20)
@@ -126,7 +114,6 @@ func (n *Node) receiveAnalyticsBinary(a putAnalyticsBinaryRequest, body io.Reade
 	return os.Rename(tmp, dst)
 }
 
-// validSum reports whether s is a hex SHA-256 (it names a file).
 func validSum(s string) bool {
 	_, err := hex.DecodeString(s)
 	return len(s) == 64 && err == nil && strings.ToLower(s) == s

@@ -29,13 +29,11 @@ type gate struct {
 	mu    sync.Mutex
 	limit int
 	used  int
-	// alone is set while the one running build started alone.
+
 	alone bool
-	// wake is closed and replaced whenever a place may have come free.
+
 	wake chan struct{}
-	// starting, when set, runs under mu as the first build takes a place
-	// with none running: the one moment new BuildKit caps can take effect
-	// without recreating BuildKit under a running build.
+
 	starting func()
 }
 
@@ -43,9 +41,6 @@ func newGate() *gate {
 	return &gate{limit: 1, wake: make(chan struct{})}
 }
 
-// acquire waits for a place, or for ctx to end. waiting, when set, is
-// called once if the build has to wait. alone reports that the build
-// runs alone; release must be called once it ends.
 func (g *gate) acquire(ctx context.Context, waiting func()) (alone bool, err error) {
 	for told := false; ; told = true {
 		g.mu.Lock()
@@ -72,7 +67,6 @@ func (g *gate) acquire(ctx context.Context, waiting func()) (alone bool, err err
 	}
 }
 
-// release frees an acquired place; last reports that no build runs now.
 func (g *gate) release() (last bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -82,8 +76,6 @@ func (g *gate) release() (last bool) {
 	return g.used == 0
 }
 
-// whenIdle runs fn under the gate's lock if no build runs, so none can
-// start meanwhile; it reports whether fn ran.
 func (g *gate) whenIdle(fn func()) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -94,8 +86,6 @@ func (g *gate) whenIdle(fn func()) bool {
 	return true
 }
 
-// setLimit changes how many builds may run at once (at least 1). Builds
-// running past a lower limit finish; new ones wait for them.
 func (g *gate) setLimit(n int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -108,7 +98,6 @@ func (g *gate) wakeLocked() {
 	g.wake = make(chan struct{})
 }
 
-// caps are BuildKit's memory and CPU caps; cpus 0 is half the cores.
 type caps struct {
 	memoryMB int
 	cpus     float64
@@ -128,16 +117,12 @@ func (c caps) cpuCap() float64 {
 	return float64(min(n, max(2, n/2)))
 }
 
-// capsNow are the caps in effect: the config file's until the control
-// plane sends its own (ConfigureBuilder).
 func (b *Builder) capsNow() caps {
 	b.capsMu.Lock()
 	defer b.capsMu.Unlock()
 	return b.caps
 }
 
-// applyPending puts caps the control plane sent into effect; the gate
-// calls it with no build running (gate.starting, gate.whenIdle).
 func (b *Builder) applyPending() {
 	b.capsMu.Lock()
 	defer b.capsMu.Unlock()
@@ -178,8 +163,7 @@ func (b *Builder) BuilderStatus(ctx context.Context) (node.BuilderStatus, error)
 	default:
 		out.Running = inspect.Container.State != nil && inspect.Container.State.Running
 		if mem, cpus, ok := labelCaps(inspect.Container.Config); ok {
-			// The container runs with the caps it was made with until
-			// the next build recreates it: those are in effect.
+
 			out.Pending = out.Pending || mem != c.memoryMB || cpus != c.cpuCap()
 			out.MemoryMB, out.CPUs = mem, cpus
 		}
@@ -187,8 +171,6 @@ func (b *Builder) BuilderStatus(ctx context.Context) (node.BuilderStatus, error)
 	return out, nil
 }
 
-// labelCaps reads the caps a BuildKit container was made with from its
-// config label (ensureDaemon's "image mem=NMB cpus=N ...").
 func labelCaps(cfg *container.Config) (memoryMB int, cpus float64, ok bool) {
 	if cfg == nil {
 		return 0, 0, false

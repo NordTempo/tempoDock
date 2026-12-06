@@ -12,7 +12,6 @@ import (
 
 // Two-factor sign-in, step-ups and managing second factors (ADR 0057).
 
-// verifyInput finishes a pending sign-in, from its cookie.
 type verifyInput struct {
 	Body    apitypes.Verification
 	pending string
@@ -26,8 +25,6 @@ func (in *verifyInput) Resolve(ctx huma.Context) []error {
 	return nil
 }
 
-// passkeyOptionsInput starts a passkey sign-in. Origin is the page's,
-// which the passkey is bound to.
 type passkeyOptionsInput struct {
 	Origin  string `header:"Origin"`
 	Body    apitypes.PasskeyOptionsRequest
@@ -42,7 +39,6 @@ func (in *passkeyOptionsInput) Resolve(ctx huma.Context) []error {
 	return nil
 }
 
-// passkeyLoginInput answers a passkey sign-in challenge.
 type passkeyLoginInput struct {
 	Body   apitypes.PasskeyResponse
 	client client
@@ -54,7 +50,6 @@ func (in *passkeyLoginInput) Resolve(ctx huma.Context) []error {
 	return nil
 }
 
-// originInput carries the page's origin, which a passkey is bound to.
 type originInput struct {
 	Origin string `header:"Origin"`
 }

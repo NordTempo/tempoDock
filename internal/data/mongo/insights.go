@@ -18,11 +18,8 @@ import (
 // (clusterMonitor). Dock leaves the profiler off, so there is no queries
 // view; cancelling is killOp, as the owner.
 
-// insightsTimeout bounds one insights read.
 const insightsTimeout = 5 * time.Second
 
-// acquireMonitor hands out a monitor connection; a refused login is
-// ErrNotSetUp, so the panel creates the monitor and retries.
 func (e *Engine) acquireMonitor(ctx context.Context, t data.Target) (*cached, error) {
 	cn, err := e.acquire(ctx, t, data.RoleMonitor)
 	if errors.Is(err, data.ErrNoPrivilege) {
@@ -45,7 +42,6 @@ func (e *Engine) Pressure(ctx context.Context, t data.Target) (apitypes.DataPres
 	return pressure(status), nil
 }
 
-// serverStatus leaves out the big sections Dock doesn't read.
 var serverStatus = wire.D{{Key: "serverStatus", Value: int32(1)}, {Key: "repl", Value: int32(0)}, {Key: "metrics", Value: int32(0)}, {Key: "locks", Value: int32(0)}, {Key: "wiredTiger", Value: int32(0)}, {Key: "tcmalloc", Value: int32(0)}}
 
 func pressure(status wire.D) apitypes.DataPressure {
@@ -105,10 +101,8 @@ func (e *Engine) Insights(ctx context.Context, t data.Target, c data.Call, req a
 	return out, nil
 }
 
-// sessions lists the client operations running now (currentOp), with
-// their command as Extended JSON.
 func (e *Engine) sessions(ctx context.Context, mon *cached) ([]apitypes.DataSession, error) {
-	// secs_running is as of this command: each start counts back from it.
+
 	now := time.Now()
 	reply, err := run(ctx, mon, authDB, wire.D{{Key: "currentOp", Value: int32(1)}, {Key: "$all", Value: false}})
 	if err != nil {
@@ -179,8 +173,7 @@ func (e *Engine) Cancel(ctx context.Context, t data.Target, owner data.Credentia
 		return data.CancelResult{}, nil
 	}
 	od := asDoc(asArray(ops)[0])
-	// The operation the caller saw, not a later one with its ID (IDs start
-	// again with the server).
+
 	if queryStartedAt != nil {
 		running := time.Duration(asInt(od.Get("secs_running"))) * time.Second
 		if started := time.Now().Add(-running); started.Sub(*queryStartedAt).Abs() > 2*time.Second {

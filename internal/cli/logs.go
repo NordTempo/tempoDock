@@ -63,7 +63,7 @@ With --json, every line is one JSON object on its own line.`,
 				err = g.serviceLogs(ctx, s, t, f)
 			}
 			if errors.Is(err, context.Canceled) {
-				return nil // Ctrl-C ends --follow
+				return nil
 			}
 			return err
 		},
@@ -93,7 +93,7 @@ func (g *globals) serviceLogs(ctx context.Context, s *session, t target, f logsF
 		return err
 	}
 	if svc.ActiveRelease == nil {
-		return g.releaseLogs(ctx, s, t, f) // the server says why there is nothing
+		return g.releaseLogs(ctx, s, t, f)
 	}
 	for f.release = *svc.ActiveRelease; ; {
 		if err := g.releaseLogs(ctx, s, t, f); err != nil {

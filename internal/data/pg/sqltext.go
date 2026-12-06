@@ -182,7 +182,7 @@ func scanSQL(sql string, fn func(kind tokenKind, text string) error) error {
 				break
 			}
 			for end < len(s) && s[end] >= '0' && s[end] <= '9' {
-				end++ // a parameter, $1
+				end++
 			}
 		case c >= '0' && c <= '9' || c == '.' && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9':
 			for end < len(s) && (isIdentChar(s[end]) && s[end] != '$' || s[end] == '.' ||
@@ -232,7 +232,7 @@ func splitFirst(sql string) (first, rest string, err error) {
 		c := s[i]
 		switch {
 		case c == '\'':
-			// E'...' strings allow backslash escapes.
+
 			escapes := i > 0 && (s[i-1] == 'e' || s[i-1] == 'E') && (i < 2 || !isIdentChar(s[i-2]))
 			j, ok := skipQuoted(s, i, '\'', escapes)
 			if !ok {

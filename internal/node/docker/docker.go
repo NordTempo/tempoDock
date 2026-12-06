@@ -40,9 +40,9 @@ import (
 // Runtime is a node.Containers backed by the local Docker Engine.
 type Runtime struct {
 	cli *client.Client
-	// pool is where network subnets come from (config [network] pool).
+
 	pool netip.Prefix
-	// netMu serialises picking a free subnet and creating the network.
+
 	netMu sync.Mutex
 	// DataDir is dock's data dir, which DiskUsage measures and log
 	// archives live in (ADR 0046); "" skips both.
@@ -97,16 +97,8 @@ func New(pool netip.Prefix) (*Runtime, error) {
 // with a few thousand threads), far below what a server has.
 const DefaultPidsLimit = 4096
 
-// noPidsLimit is what "no limit" asks Docker for: the most the kernel
-// counts (PID_MAX_LIMIT). Leaving the limit out is not the same: Docker
-// then sets none, and systemd gives the container's scope its own
-// default, DefaultTasksMax, 15% of the server's thread limit (which
-// grows with its memory): a small server's "no limit" would be near the
-// default it was meant to lift.
 const noPidsLimit = 4194304
 
-// pidsLimit is HostConfig's PidsLimit for the containers r starts. It is
-// always set, for no limit to noPidsLimit.
 func (r *Runtime) pidsLimit() *int64 {
 	switch {
 	case r.PidsLimit < 0:
@@ -120,22 +112,16 @@ func (r *Runtime) pidsLimit() *int64 {
 // Close releases the underlying Docker client.
 func (r *Runtime) Close() error { return r.cli.Close() }
 
-// managedFilter matches only platform-managed resources.
 func managedFilter() client.Filters {
 	return client.Filters{}.Add("label", node.LabelManaged+"=true")
 }
 
 func isManaged(labels map[string]string) bool { return labels[node.LabelManaged] == "true" }
 
-// isApp reports whether a container is a managed app container rather than
-// platform infrastructure such as BuildKit.
 func isApp(labels map[string]string) bool {
 	return isManaged(labels) && labels[node.LabelRole] == ""
 }
 
-// notFound is returned for missing and for unmanaged resources alike, so
-// callers can't tell (or care) that something unmanaged exists.
-// The error matches both node.ErrNotFound and containerd's not-found class.
 func notFound(kind, name string) error {
 	return notFoundError(fmt.Sprintf("%s %q not found", kind, name))
 }
@@ -199,7 +185,7 @@ func (r *Runtime) Pull(ctx context.Context, ref string, logs io.Writer, opts ...
 			return img.ID, nil
 		}
 	}
-	// What the reference names before the pull, if anything.
+
 	before := ""
 	if !platform {
 		if img, err := r.cli.ImageInspect(ctx, ref); err == nil {
@@ -242,22 +228,15 @@ func (r *Runtime) Pull(ctx context.Context, ref string, logs io.Writer, opts ...
 	return img.ID, nil
 }
 
-// fetchedLayer reports whether a pull progress message says a layer came
-// from the registry, rather than being on the server already.
 func fetchedLayer(msg jsonstream.Message) bool {
 	return msg.ID != "" && (strings.HasPrefix(msg.Status, "Download") || msg.Status == "Pull complete")
 }
 
-// mayPull asks ref's registry for its manifest with auth: nil if it gives
-// it, else the registry's refusal (or why it couldn't be asked).
 func (r *Runtime) mayPull(ctx context.Context, ref, auth string) error {
 	_, err := r.cli.DistributionInspect(ctx, ref, client.DistributionInspectOptions{EncodedRegistryAuth: auth})
 	return err
 }
 
-// pullLine renders a pull progress message as a log line. Byte-level
-// progress updates and repeated statuses per layer are dropped; seen tracks
-// the last status printed per layer ID.
 func pullLine(msg jsonstream.Message, seen map[string]string) (string, bool) {
 	if msg.Status == "" || msg.Progress != nil && msg.Progress.Total > 0 {
 		return "", false
@@ -367,15 +346,11 @@ func (r *Runtime) EnsureNetwork(ctx context.Context, name string, labels node.La
 	return nil
 }
 
-// bridgeName is the host interface of network name: BridgePrefix plus a
-// hash, as interface names are limited to 15 characters.
 func bridgeName(name string) string {
 	sum := sha256.Sum256([]byte(name))
 	return BridgePrefix + hex.EncodeToString(sum[:5])
 }
 
-// freeSubnet returns the first /24 of the pool that no Docker network,
-// managed or not, overlaps.
 func (r *Runtime) freeSubnet(ctx context.Context) (netip.Prefix, error) {
 	res, err := r.cli.NetworkList(ctx, client.NetworkListOptions{})
 	if err != nil {
@@ -390,8 +365,6 @@ func (r *Runtime) freeSubnet(ctx context.Context) (netip.Prefix, error) {
 	return firstFree(r.pool, used)
 }
 
-// firstFree returns the first /24 in pool (an IPv4 prefix of /24 or larger)
-// that overlaps nothing in used.
 func firstFree(pool netip.Prefix, used []netip.Prefix) (netip.Prefix, error) {
 	for p := netip.PrefixFrom(pool.Addr(), 24); pool.Contains(p.Addr()); {
 		if !slices.ContainsFunc(used, p.Overlaps) {
@@ -400,7 +373,7 @@ func firstFree(pool netip.Prefix, used []netip.Prefix) (netip.Prefix, error) {
 		a := p.Addr().As4()
 		next := binary.BigEndian.Uint32(a[:]) + 1<<8
 		if next == 0 {
-			break // wrapped past 255.255.255.0/24
+			break
 		}
 		binary.BigEndian.PutUint32(a[:], next)
 		p = netip.PrefixFrom(netip.AddrFrom4(a), 24)
@@ -483,9 +456,7 @@ func (r *Runtime) Start(ctx context.Context, spec node.ContainerSpec) (node.Cont
 	if err != nil {
 		return node.Container{}, fmt.Errorf("create container %s: %w", spec.Name, err)
 	}
-	// From here on, any failure (including ctx being cancelled) removes the
-	// container: the caller gets no ID, so it could never clean it up, and a
-	// stray container on a stateful service's volume must not keep running.
+
 	cleanup := func() {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
@@ -504,8 +475,6 @@ func (r *Runtime) Start(ctx context.Context, spec node.ContainerSpec) (node.Cont
 	return c, nil
 }
 
-// checkDeps refuses to attach a container to unmanaged networks or volumes.
-// Docker would otherwise silently create missing volumes without labels.
 func (r *Runtime) checkDeps(ctx context.Context, spec node.ContainerSpec) error {
 	if spec.Network != "" {
 		res, err := r.cli.NetworkInspect(ctx, spec.Network, client.NetworkInspectOptions{})
@@ -584,11 +553,6 @@ func ownInit(entrypoint, cmd, imageCmd []string) bool {
 	return false
 }
 
-// createOptions translates spec into Docker's create request. probe is the
-// host path of dock-probe (Runtime.Probe); without one, spec.Health is
-// ignored. anon are the image's VOLUME paths no spec mount covers: each
-// gets the anonymous volume Docker would make anyway, but labelled
-// (anonymousMount), so Remove can find what it kept for the service.
 func createOptions(spec node.ContainerSpec, probe string, anon []string) client.ContainerCreateOptions {
 	cfg := &container.Config{
 		Image:  spec.Image,
@@ -611,9 +575,7 @@ func createOptions(spec node.ContainerSpec, probe string, anon []string) client.
 		},
 		Resources: container.Resources{
 			Memory: spec.Resources.MemoryBytes,
-			// No swap (Docker's default is twice the limit), so the limit is
-			// what the app gets and an app over it is killed instead of
-			// thrashing the disk.
+
 			MemorySwap: NoSwap(spec.Resources.MemoryBytes),
 			NanoCPUs:   spec.Resources.NanoCPUs,
 		},
@@ -651,23 +613,14 @@ func createOptions(spec node.ContainerSpec, probe string, anon []string) client.
 	return opts
 }
 
-// noHealthcheck turns off the image's own HEALTHCHECK, for containers
-// without an ongoing check of Dock's and for jobs.
 func noHealthcheck() *container.HealthConfig {
 	return &container.HealthConfig{Test: []string{"NONE"}}
 }
 
-// probePath is where dock-probe is bind-mounted in a container.
 const probePath = node.ProbePath
 
-// probeMargin is how much longer Docker waits for a probe than the probe
-// waits for the app, so the probe prints why it timed out before Docker
-// kills it (Docker would only log that the check timed out).
 const probeMargin = time.Second
 
-// healthcheck is Docker's healthcheck running dock-probe for hc. A zero
-// Timeout is probeTimeout; Docker's defaults apply to the other zero
-// settings.
 func healthcheck(hc node.LivenessCheck) *container.HealthConfig {
 	timeout := hc.Timeout
 	if timeout <= 0 {
@@ -691,7 +644,6 @@ func healthcheck(hc node.LivenessCheck) *container.HealthConfig {
 	}
 }
 
-// volumeMount mounts a named volume.
 func volumeMount(m node.Mount) mount.Mount {
 	return mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Path, ReadOnly: m.ReadOnly}
 }
@@ -700,24 +652,18 @@ func volumeMount(m node.Mount) mount.Mount {
 // image's VOLUMEs, next to the container's own labels (ADR 0052).
 const labelAnonymous = "dock.anonymous"
 
-// anonymousMount is an anonymous volume at path, labelled for the
-// container's service and release. With no Source it is still anonymous
-// to Docker: removing the container with RemoveVolumes removes it, and
-// the image's files at path are copied in like for a VOLUME.
 func anonymousMount(path string, labels node.Labels) mount.Mount {
 	l := labels.Map()
 	l[labelAnonymous] = "true"
 	return mount.Mount{Type: mount.TypeVolume, Target: path, VolumeOptions: &mount.VolumeOptions{Labels: l}}
 }
 
-// networking joins one network with aliases.
 func networking(name string, aliases []string) *network.NetworkingConfig {
 	return &network.NetworkingConfig{
 		EndpointsConfig: map[string]*network.EndpointSettings{name: {Aliases: aliases}},
 	}
 }
 
-// envList renders env as sorted KEY=value pairs.
 func envList(env map[string]string) []string {
 	out := make([]string, 0, len(env))
 	for k, v := range env {
@@ -800,14 +746,9 @@ func (r *Runtime) Remove(ctx context.Context, id string, opts node.RemoveOptions
 	return nil
 }
 
-// removeKept removes the anonymous volumes Start made for the service of
-// labels that no container uses, except keep: what Remove kept of earlier
-// containers. Docker refuses to remove a volume in use, so a running
-// container's never goes. Failures are logged: the container is gone
-// either way, and the next removal tries again.
 func (r *Runtime) removeKept(ctx context.Context, labels node.Labels, keep []string) {
 	if labels.ControlPlane == "" || labels.Service == "" {
-		return // from before control plane labels: Start labelled nothing
+		return
 	}
 	f := client.Filters{}.Add("dangling", "true").Add("label",
 		labelAnonymous+"=true",
@@ -862,7 +803,7 @@ func (r *Runtime) MemoryOwner(ctx context.Context, id string) (node.MemoryPart, 
 	case role == "":
 		return node.MemoryPart{Group: node.MemoryApps, Name: name, Service: labels[node.LabelService]}, nil
 	case role == node.RoleSidecar:
-		// A database's archiver counts with the apps, under its service.
+
 		return node.MemoryPart{Group: node.MemoryApps, Name: name, Service: labels[node.LabelService]}, nil
 	case role == node.RoleBuildKit:
 		return node.MemoryPart{Group: node.MemoryPlatform, Name: "BuildKit"}, nil
@@ -871,17 +812,14 @@ func (r *Runtime) MemoryOwner(ctx context.Context, id string) (node.MemoryPart, 
 	case role == node.RoleTraces:
 		return node.MemoryPart{Group: node.MemoryPlatform, Name: node.MemoryTraceStore}, nil
 	case role == node.RoleCloudflared:
-		// The same name as dock-cloudflared.service (stats.platformUnits).
+
 		return node.MemoryPart{Group: node.MemoryPlatform, Name: "cloudflared"}, nil
 	default:
-		// Jobs, backups, scans, volume copies: the containers Dock runs
-		// for a piece of work and removes after.
+
 		return node.MemoryPart{Group: node.MemoryPlatform, Name: "jobs"}, nil
 	}
 }
 
-// registryContainer is the platform registry deploy/install.sh runs
-// (registry.ContainerName, which this package can't import).
 const registryContainer = "dock-registry"
 
 // UpgradeSwapLimits gives app containers created with Docker's plain "no
@@ -901,7 +839,7 @@ func (r *Runtime) UpgradeSwapLimits(ctx context.Context) (int, error) {
 		g.Go(func() error {
 			c, err := r.inspect(ctx, s.ID)
 			if cerrdefs.IsNotFound(err) {
-				return nil // removed since listing, or not an app
+				return nil
 			}
 			if err != nil {
 				return err
@@ -937,7 +875,7 @@ func (r *Runtime) List(ctx context.Context) ([]node.Container, error) {
 	for _, s := range res.Items {
 		c, err := r.Inspect(ctx, s.ID)
 		if cerrdefs.IsNotFound(err) {
-			continue // removed since listing
+			continue
 		}
 		if err != nil {
 			return nil, err
@@ -965,7 +903,6 @@ func (r *Runtime) ReleaseContainers(ctx context.Context, want node.Labels) ([]st
 	return ids, nil
 }
 
-// inspect fetches a container, treating unmanaged ones as not found.
 func (r *Runtime) inspect(ctx context.Context, id string) (container.InspectResponse, error) {
 	res, err := r.cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	if cerrdefs.IsNotFound(err) {
@@ -980,7 +917,6 @@ func (r *Runtime) inspect(ctx context.Context, id string) (container.InspectResp
 	return res.Container, nil
 }
 
-// toContainer maps Docker's inspect response to node.Container.
 func toContainer(c container.InspectResponse) node.Container {
 	out := node.Container{
 		ID:           c.ID,
@@ -1011,11 +947,8 @@ func toContainer(c container.InspectResponse) node.Container {
 	return out
 }
 
-// maxHealthOutput caps node.Container.HealthOutput.
 const maxHealthOutput = 256
 
-// lastFailure is the trimmed output of the newest failed probe in log
-// (oldest first), at most maxHealthOutput bytes.
 func lastFailure(log []*container.HealthcheckResult) string {
 	for _, r := range slices.Backward(log) {
 		if r == nil || r.ExitCode == 0 {
@@ -1030,8 +963,6 @@ func lastFailure(log []*container.HealthcheckResult) string {
 	return ""
 }
 
-// hostPort returns the loopback host port of the first published TCP port.
-// Containers created by Start publish at most one.
 func hostPort(ports network.PortMap) int {
 	for p, bindings := range ports {
 		if p.Proto() != network.TCP {
@@ -1069,8 +1000,7 @@ func (r *Runtime) HostContainers(ctx context.Context) ([]hostcheck.Container, er
 			}
 		}
 		for _, p := range s.Ports {
-			// The checks read TCP listeners: a UDP publication on the same
-			// port is another socket.
+
 			if p.PublicPort != 0 && p.IP.IsValid() && p.Type == "tcp" {
 				c.Ports = append(c.Ports, netip.AddrPortFrom(p.IP, p.PublicPort))
 			}

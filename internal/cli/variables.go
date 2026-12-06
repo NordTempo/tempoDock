@@ -234,7 +234,7 @@ func parseDotenvLine(line string) (key, value string, ok bool, err error) {
 	case len(value) >= 2 && value[0] == '\'' && value[len(value)-1] == '\'':
 		value = value[1 : len(value)-1]
 	default:
-		// Unquoted values end at an inline comment.
+
 		if i := strings.Index(value, " #"); i >= 0 {
 			value = strings.TrimSpace(value[:i])
 		}

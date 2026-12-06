@@ -16,17 +16,10 @@ import (
 	"net"
 )
 
-// maxMessage caps the answer read from the server: a real first answer
-// is well under a kilobyte.
 const maxMessage = 64 << 10
 
-// notReady is the SQLSTATE of cannot_connect_now.
 const notReady = "57P03"
 
-// startup is a protocol 3.0 StartupMessage for user and database
-// postgres: its length, the version 196608 and the parameters. Neither
-// has to exist: the server says it can't take connections before it
-// looks at them.
 var startup = func() []byte {
 	params := "user\x00postgres\x00database\x00postgres\x00\x00"
 	n := 8 + len(params)
@@ -77,8 +70,7 @@ func Check(conn net.Conn) error {
 	if head[0] != 'E' {
 		return nil
 	}
-	// An ErrorResponse is fields of one type byte and a zero-terminated
-	// string, ended by a zero byte: C is the SQLSTATE, M the message.
+
 	var code, message string
 	for len(body) > 1 {
 		end := 1
@@ -102,7 +94,6 @@ func Check(conn net.Conn) error {
 	return nil
 }
 
-// eof makes a connection closed before any answer a cut-short one too.
 func eof(err error) error {
 	if errors.Is(err, io.EOF) {
 		return io.ErrUnexpectedEOF

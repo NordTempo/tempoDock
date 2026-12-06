@@ -62,7 +62,7 @@ func GarbageCollect(ctx context.Context, docker *client.Client, registry string,
 			return fmt.Errorf("garbage collect: stop %s: %w", registry, err)
 		}
 		defer func() {
-			// Restart even if ctx ended: a stopped registry fails every deploy.
+
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 			defer cancel()
 			if _, serr := docker.ContainerStart(ctx, registry, client.ContainerStartOptions{}); serr != nil && err == nil {
@@ -72,7 +72,7 @@ func GarbageCollect(ctx context.Context, docker *client.Client, registry string,
 	}
 
 	name := registry + "-gc"
-	// A collector left over from a crash would hold the name.
+
 	if _, err := docker.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true}); err != nil && !cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("garbage collect: remove old %s: %w", name, err)
 	}
@@ -80,7 +80,7 @@ func GarbageCollect(ctx context.Context, docker *client.Client, registry string,
 	created, err := docker.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name: name,
 		Config: &container.Config{
-			Image:  inspect.Container.Image, // the registry's own image ID
+			Image:  inspect.Container.Image,
 			Cmd:    []string{"garbage-collect", "--delete-untagged", configPath},
 			Labels: map[string]string{node.LabelManaged: "true", node.LabelRole: node.RoleRegistryGC},
 		},
@@ -94,8 +94,7 @@ func GarbageCollect(ctx context.Context, docker *client.Client, registry string,
 		return fmt.Errorf("garbage collect: create %s: %w", name, err)
 	}
 	defer func() {
-		// Without RemoveVolumes: the collector's volumes are the registry's
-		// own (VolumesFrom), which must stay.
+
 		_, _ = docker.ContainerRemove(context.WithoutCancel(ctx), created.ID, client.ContainerRemoveOptions{Force: true})
 	}()
 	if _, err := docker.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {

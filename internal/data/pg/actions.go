@@ -20,11 +20,8 @@ import (
 // superuser, which pg_signal_backend can't signal, and creating an
 // extension or resetting its stats needs the owner anyway.
 
-// terminateWait is how long ending a session waits for it to go.
 const terminateWait = 5 * time.Second
 
-// pgssState reads whether the server loads pg_stat_statements and in
-// which schema its extension is ("" when it isn't created).
 func pgssState(ctx context.Context, pg *pgx.Conn) (loaded bool, schema string, err error) {
 	var preload string
 	var sch *string
@@ -83,9 +80,6 @@ func (e *Engine) ResetQueryStats(ctx context.Context, t data.Target, owner data.
 	return nil
 }
 
-// cancelSQL signals one client session of this database, matched by its
-// process ID and backend start (so a reused process ID is never hit) and,
-// when given, its query's start (so a later query is never cancelled).
 const cancelSQL = `SELECT CASE WHEN $4 THEN pg_terminate_backend(pid, $5) ELSE pg_cancel_backend(pid) END,
   coalesce(usename, ''), coalesce(application_name, ''), left(coalesce(query, ''), ` + textMax + `),
   extract(epoch FROM now() - coalesce(CASE WHEN $4 THEN xact_start END, query_start, backend_start))::float8
@@ -120,7 +114,6 @@ func (e *Engine) Cancel(ctx context.Context, t data.Target, owner data.Credentia
 	return res, nil
 }
 
-// parseSessionID reads a sessionID: "pid.backend start in microseconds".
 func parseSessionID(id string) (int64, time.Time, error) {
 	p, s, ok := strings.Cut(id, ".")
 	pid, perr := strconv.ParseInt(p, 10, 32)

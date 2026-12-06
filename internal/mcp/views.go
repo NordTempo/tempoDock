@@ -8,11 +8,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// Compact views of API types. Tool results go into a model's context, so
-// they leave out what an agent doesn't act on (IDs, image IDs, resolved
-// config) and keep what it does (status, errors, names).
-
-// releaseView is a release as tools return it.
 type releaseView struct {
 	Service     string                 `json:"service"`
 	Number      int64                  `json:"number"`
@@ -25,21 +20,18 @@ type releaseView struct {
 	CreatedBy   string                 `json:"created_by"`
 	CreatedAt   time.Time              `json:"created_at"`
 	FinishedAt  *time.Time             `json:"finished_at,omitempty"`
-	// Events are the deploy's progress lines (release_details and waits).
+
 	Events []string `json:"events,omitempty"`
-	// Logs explain a failed release (release_details and waits).
+
 	Logs *failureLogs `json:"logs,omitempty"`
 	// Diagnosis names a failed release's likely cause; the diagnose tool
 	// has its evidence (ADR 0071).
 	Diagnosis *apitypes.DiagnosisRef `json:"diagnosis,omitempty"`
 }
 
-// failureLogs are the last lines that explain a failed release.
 type failureLogs struct {
-	// Container is what the release's container wrote before it was
-	// stopped (a crash or a failed health check).
 	Container []string `json:"container,omitempty"`
-	// Build is the end of the build or image pull output.
+
 	Build []string `json:"build,omitempty"`
 }
 
@@ -63,7 +55,6 @@ func viewReleases(rs []apitypes.Release) []releaseView {
 	return out
 }
 
-// releaseSummary is a release's short form inside service views.
 type releaseSummary struct {
 	Number    int64                  `json:"number"`
 	Status    apitypes.ReleaseStatus `json:"status"`
@@ -81,7 +72,6 @@ func summarize(r *apitypes.ReleaseSummary) *releaseSummary {
 	return &releaseSummary{Number: r.Number, Status: r.Status, Image: r.ImageRef, Error: r.Error, ErrorCode: r.ErrorCode, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt}
 }
 
-// overviewView is a project with its environments and services.
 type overviewView struct {
 	Project      string    `json:"project"`
 	Environments []envView `json:"environments"`
@@ -90,8 +80,7 @@ type overviewView struct {
 type envView struct {
 	Name string                   `json:"name"`
 	Kind apitypes.EnvironmentKind `json:"kind"`
-	// Server is set for platform operators only; ServerStatus says
-	// whether deploys can reach it, for everyone.
+
 	Server         string                `json:"server,omitempty"`
 	ServerStatus   apitypes.ServerStatus `json:"server_status"`
 	PendingChanges int                   `json:"pending_changes"`
@@ -101,24 +90,20 @@ type envView struct {
 	Services []serviceView `json:"services"`
 }
 
-// serviceView is a service's live state.
 type serviceView struct {
 	Name     string                `json:"name"`
 	Image    string                `json:"image,omitempty"`
 	State    apitypes.ServiceState `json:"state"`
 	Restarts int                   `json:"restarts,omitempty"`
-	// Health is the ongoing health check's state while it runs (ADR
-	// 0043): unhealthy means the process runs but doesn't answer.
+
 	Health apitypes.HealthState `json:"health,omitempty"`
-	// HealthRestarts are the control plane's restarts for a failing
-	// health check; Restarts doesn't include them.
+
 	HealthRestarts int `json:"health_restarts,omitempty"`
-	// OOMKilled: the container hit its memory limit (MemoryMB).
+
 	OOMKilled bool `json:"oom_killed,omitempty"`
 	ExitCode  int  `json:"exit_code,omitempty"`
 	MemoryMB  int  `json:"memory_mb"`
-	// Stateful services have volumes and deploy with downtime (stop, then
-	// start).
+
 	Stateful       bool                `json:"stateful,omitempty"`
 	Database       apitypes.DataEngine `json:"database,omitempty"`
 	PendingChanges int                 `json:"pending_changes,omitempty"`
@@ -127,16 +112,14 @@ type serviceView struct {
 	Latest         *releaseSummary     `json:"latest_release,omitempty"`
 	Domains        []string            `json:"domains,omitempty"`
 	Archived       bool                `json:"archived,omitempty"`
-	// PreDeployCommand runs before each new release gets traffic.
+
 	PreDeployCommand string `json:"pre_deploy_command,omitempty"`
-	// StoppedAt is set while the service is stopped on purpose (ADR
-	// 0050): no container runs and its domains answer 503 until
-	// start_service or a deploy runs it again.
+
 	StoppedAt *time.Time `json:"stopped_at,omitempty"`
 	StoppedBy string     `json:"stopped_by,omitempty"`
-	// PreDeploySnapshot snapshots stateful services before that command.
+
 	PreDeploySnapshot bool `json:"pre_deploy_snapshot,omitempty"`
-	// SecurityHeaders: Dock adds security headers to its responses.
+
 	SecurityHeaders bool `json:"security_headers,omitempty"`
 }
 
@@ -171,8 +154,6 @@ func viewOverview(o apitypes.ProjectOverview) overviewView {
 	return out
 }
 
-// domainLine is a domain as one line: its URL, and its status unless it
-// is active.
 func domainLine(d apitypes.Domain) string {
 	if d.Status == apitypes.DomainActive {
 		return d.URL
@@ -184,7 +165,6 @@ func domainLine(d apitypes.Domain) string {
 	return s + ")"
 }
 
-// logLine renders a log line as "time text", with stderr marked.
 func logLine(l apitypes.LogLine) string {
 	var b strings.Builder
 	b.WriteString(l.Time.UTC().Format(time.RFC3339))
@@ -196,8 +176,6 @@ func logLine(l apitypes.LogLine) string {
 	return b.String()
 }
 
-// serverView is a server as agents need it: where things run and whether
-// it is up.
 type serverView struct {
 	Name                 string                `json:"name"`
 	Status               apitypes.ServerStatus `json:"status"`
@@ -219,8 +197,6 @@ func viewServer(s apitypes.Server) serverView {
 	}
 }
 
-// describeRelease is a release in a summary line, e.g. "release 12 of
-// web: active" or "release 12 of web: failed (health_check_failed: ...)".
 func describeRelease(r apitypes.Release) string {
 	s := fmt.Sprintf("release %d of %s: %s", r.Number, r.Service, r.Status)
 	if (r.Status == apitypes.ReleaseFailed || r.Status == apitypes.ReleaseCanceled) && r.Error != "" {
@@ -229,9 +205,6 @@ func describeRelease(r apitypes.Release) string {
 	return s
 }
 
-// snapshotLine is a snapshot in a summary line, e.g. "12 (manual):
-// ready, 48.0 MB, paused 180ms" or "13 (before_deploy): failed (not
-// enough disk ...)".
 func snapshotLine(s apitypes.Snapshot) string {
 	line := fmt.Sprintf("%d (%s): %s", s.ID, s.Trigger, s.Status)
 	switch s.Status {

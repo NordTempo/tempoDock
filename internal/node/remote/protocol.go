@@ -42,8 +42,7 @@ const (
 	// dock-node/2, the control plane keeps accepting dock-node/1 for one
 	// release cycle (acceptedALPN).
 	ALPN = "dock-node/1"
-	// joinALPN marks the one connection that joins a new node: an unknown
-	// key is allowed, and the control plane only asks for the join secret.
+
 	joinALPN = "dock-join/1"
 
 	// Protocol is the minor version, exchanged in hello. Within a major
@@ -126,8 +125,6 @@ const (
 	DefaultKeepAlive = 15 * time.Second
 )
 
-// acceptedALPN are the major versions the control plane speaks, newest
-// first.
 var acceptedALPN = []string{ALPN}
 
 // Size limits. The control plane trusts nodes less than itself (ADR 0014,
@@ -136,23 +133,16 @@ var acceptedALPN = []string{ALPN}
 // unbounded in total but flow through one bounded message at a time, and
 // Dial's raw bytes are bounded by HTTP/2 flow control.
 const (
-	// maxMessage caps one JSON line: request arguments, a response frame
-	// or an error body.
 	maxMessage = 1 << 20
-	// maxLogChunk is the largest progress chunk in one log frame; the node
-	// splits bigger writes. JSON escaping can grow it 6x, still well under
-	// maxMessage.
+
 	maxLogChunk = 64 << 10
-	// maxLogText truncates one container log line.
+
 	maxLogText = 64 << 10
-	// maxErrorMessage truncates error messages that cross the link.
+
 	maxErrorMessage = 4 << 10
-	// maxHeaderBytes caps HTTP/2 headers in both directions.
+
 	maxHeaderBytes = 64 << 10
-	// maxListItems caps the elements of any list in a node's answer
-	// (containers, IDs, samples, IPs). A frame under maxMessage can still
-	// hold 300k empty objects, each a full struct once decoded; capped
-	// lists reject such a message instead of allocating it.
+
 	maxListItems = 10_000
 )
 
@@ -164,13 +154,12 @@ var (
 	// version this control plane no longer drives. Core maps it to
 	// version_incompatible.
 	ErrIncompatible = errors.New("server runs an incompatible version of dock; upgrade dock on it")
-	// errTooLarge is a message over maxMessage.
+
 	errTooLarge = fmt.Errorf("message over the %d byte limit", maxMessage)
-	// errTooMany is a list over maxListItems.
+
 	errTooMany = fmt.Errorf("list over the %d item limit", maxListItems)
 )
 
-// Operations, served at POST /v1/<op>.
 const (
 	opHello            = "hello"
 	opPull             = "pull"
@@ -179,9 +168,9 @@ const (
 	opPruneImages      = "prune-images"
 	opPruneCache       = "prune-build-cache"
 	opEnsureNetwork    = "ensure-network"
-	opRemoveNetwork    = "remove-network" // protocol 3
+	opRemoveNetwork    = "remove-network"
 	opEnsureVolume     = "ensure-volume"
-	opRemoveVolume     = "remove-volume" // protocol 20
+	opRemoveVolume     = "remove-volume"
 	opStart            = "start"
 	opStop             = "stop"
 	opRestart          = "restart"
@@ -193,61 +182,57 @@ const (
 	opLogs             = "logs"
 	opEvents           = "events"
 	opBuild            = "build"
-	opWarmBuilder      = "warm-builder"      // protocol 32
-	opConfigureBuilder = "configure-builder" // protocol 41
-	opBuilderStatus    = "builder-status"    // protocol 43
-	opEnsureSidecar    = "ensure-sidecar"    // protocol 33
-	opRemoveSidecar    = "remove-sidecar"    // protocol 33
+	opWarmBuilder      = "warm-builder"
+	opConfigureBuilder = "configure-builder"
+	opBuilderStatus    = "builder-status"
+	opEnsureSidecar    = "ensure-sidecar"
+	opRemoveSidecar    = "remove-sidecar"
 	opApplyRoutes      = "apply-routes"
 	opCheckDomain      = "check-domain"
 	opHostStats        = "host-stats"
 	opCtrStats         = "container-stats"
-	opDrainTraffic     = "drain-traffic" // protocol 6
-	opDiskUsage        = "disk-usage"    // protocol 7
-	opEnsureTunnel     = "ensure-tunnel" // protocol 8
-	opDial             = "dial"          // full duplex, raw bytes: see dial.go
+	opDrainTraffic     = "drain-traffic"
+	opDiskUsage        = "disk-usage"
+	opEnsureTunnel     = "ensure-tunnel"
+	opDial             = "dial"
 	// Analytics (ADR 0037), protocol 10.
 	opSetAnalytics    = "set-analytics"
 	opTailSpool       = "tail-spool"
 	opAckSpool        = "ack-spool"
 	opEnsureAnalytics = "ensure-analytics-store"
-	opDialAnalytics   = "dial-analytics" // raw bytes, like dial
+	opDialAnalytics   = "dial-analytics"
 	// Forwarding a moved environment's connections (ADR 0063), protocol
 	// 21: see forward.go.
 	opForwardListen = "forward-listen"
-	opForwardAccept = "forward-accept" // raw bytes, like dial
-	// Protocol 11.
+	opForwardAccept = "forward-accept"
+
 	opRunAnalytics       = "run-analytics-store"
 	opPutAnalyticsBinary = "put-analytics-binary"
 	opRemoveAnalytics    = "remove-analytics-store"
-	opStopAnalytics      = "stop-analytics-store" // protocol 35
+	opStopAnalytics      = "stop-analytics-store"
 	// Log history (ADR 0046), protocol 14.
 	opArchiveLogs  = "archive-logs"
 	opArchivedLogs = "archived-logs"
 	opPruneLogs    = "prune-logs"
-	opRunJob       = "run-job"        // protocol 2
-	opRunJobStream = "run-job-stream" // protocol 16, full duplex: see job_stream.go
-	opExec         = "exec"           // protocol 39, full duplex: see exec.go
-	opProbe        = "probe"          // protocol 19
-	opResume       = "resume"         // protocol 22
-	opOpenRequests = "open-requests"  // protocol 22
+	opRunJob       = "run-job"
+	opRunJobStream = "run-job-stream"
+	opExec         = "exec"
+	opProbe        = "probe"
+	opResume       = "resume"
+	opOpenRequests = "open-requests"
 	opRotate       = "rotate"
-	opUpdate       = "update" // protocol 4
-	// Joining mode (join.go) only.
+	opUpdate       = "update"
+
 	opJoin   = "join"
 	opJoined = "joined"
 )
 
-// frame is one line of a 200 response body. A response is any number of
-// log or item frames followed by exactly one end frame; a body that stops
-// without one means the connection was lost.
 type frame struct {
-	// Log is a chunk of progress output (Pull, Build).
 	Log string `json:"log,omitempty"`
-	// Item is one element of a stream (Logs, Events).
+
 	Item json.RawMessage `json:"item,omitempty"`
 	End  bool            `json:"end,omitempty"`
-	// Result (on success) or Error (on failure) come with End.
+
 	Result json.RawMessage `json:"result,omitempty"`
 	Error  *Error          `json:"error,omitempty"`
 }
@@ -266,12 +251,11 @@ const (
 	codeDeadline   = "deadline_exceeded"
 	codeBadRequest = "bad_request"
 	codeInternal   = "internal"
-	// codeNoBinary is a node without the analytics binary it was asked
-	// to run: the control plane sends it (put-analytics-binary).
+
 	codeNoBinary = "no_analytics_binary"
-	// codeNotRunning is Restart's node.ErrNotRunning (protocol 13).
+
 	codeNotRunning = "not_running"
-	// codeNoScanDatabase is Match's node.ErrNoScanDatabase (protocol 23).
+
 	codeNoScanDatabase = "no_scan_database"
 )
 
@@ -296,7 +280,6 @@ func (e *Error) Is(target error) bool {
 	return false
 }
 
-// wireError classifies a node-side error for the control plane.
 func wireError(err error) *Error {
 	code := codeInternal
 	switch {
@@ -316,7 +299,6 @@ func wireError(err error) *Error {
 	return &Error{Code: code, Message: truncate(err.Error(), maxErrorMessage)}
 }
 
-// truncate cuts s to at most n bytes, on a rune boundary.
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -327,8 +309,6 @@ func truncate(s string, n int) string {
 	return s[:n]
 }
 
-// lineReader reads JSON lines of at most maxMessage bytes, so a peer can't
-// make the reader buffer without bound.
 type lineReader struct {
 	br  *bufio.Reader
 	buf []byte
@@ -338,8 +318,6 @@ func newLineReader(r io.Reader) *lineReader {
 	return &lineReader{br: bufio.NewReaderSize(r, 16<<10)}
 }
 
-// next returns the next line without its newline. The slice is only valid
-// until the next call. A stream that ends cleanly between lines is io.EOF.
 func (r *lineReader) next() ([]byte, error) {
 	r.buf = r.buf[:0]
 	for {
@@ -361,12 +339,8 @@ func (r *lineReader) next() ([]byte, error) {
 	}
 }
 
-// opaqueConn hides a *tls.Conn from net/http, so it speaks HTTP/2 with
-// prior knowledge on it instead of looking at the TLS state (our ALPN is
-// "dock-node/1", not "h2"). TLS is still there underneath.
 type opaqueConn struct{ net.Conn }
 
-// h2Only makes net/http speak HTTP/2 with prior knowledge and nothing else.
 func h2Only() *http.Protocols {
 	var p http.Protocols
 	p.SetUnencryptedHTTP2(true)
@@ -381,9 +355,6 @@ func or[T comparable](v, def T) T {
 	return v
 }
 
-// trimJobOutput keeps the last maxLogChunk bytes of a job's output (on a
-// rune boundary), so its frame stays under maxMessage however much JSON
-// escaping grows it.
 func trimJobOutput(s string) string {
 	if len(s) <= maxLogChunk {
 		return s

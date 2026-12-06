@@ -24,7 +24,6 @@ func newStatusPageCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// statusPagePath is a page's API path.
 func statusPagePath(slug string) string { return apiPrefix + "/status-pages/" + url.PathEscape(slug) }
 
 func newStatusPageListCmd(g *globals) *cobra.Command {
@@ -76,8 +75,6 @@ func newStatusPageShowCmd(g *globals) *cobra.Command {
 	}
 }
 
-// printStatusPage shows a page: its address and state, then a row per
-// component.
 func printStatusPage(g *globals, p apitypes.StatusPage) error {
 	state := "unpublished"
 	if p.Published {
@@ -106,7 +103,6 @@ func printStatusPage(g *globals, p apitypes.StatusPage) error {
 	return t.Flush()
 }
 
-// sourceText is a component's source in a table.
 func sourceText(src apitypes.StatusSource) string {
 	s := src.Service
 	switch {
@@ -182,9 +178,6 @@ func newStatusPageUpdateCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// newStatusPageRenameCmd changes a page's name, and so its generated
-// address (keeping its random part); the old ones keep working,
-// redirecting, until another of the organization's pages takes the name.
 func newStatusPageRenameCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "rename <page> <new>",
@@ -226,8 +219,6 @@ func newStatusPagePublishCmd(g *globals, publish bool) *cobra.Command {
 	}
 }
 
-// patchStatusPage sends a page's change and says done (with the page's
-// name, and its address once published).
 func patchStatusPage(ctx context.Context, g *globals, slug string, req apitypes.UpdateStatusPageRequest, done string) error {
 	s, err := g.connect()
 	if err != nil {
@@ -277,16 +268,12 @@ func newStatusPageRemoveCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// newStatusComponentCmd is `dock status-page component`: changing a
-// page's component list, which the API takes whole.
 func newStatusComponentCmd(g *globals) *cobra.Command {
 	cmd := group(&cobra.Command{Use: "component", Short: "Add, remove and order a status page's components (admin)"})
 	cmd.AddCommand(newStatusComponentAddCmd(g), newStatusComponentRemoveCmd(g), newStatusComponentMoveCmd(g))
 	return cmd
 }
 
-// editComponents reads a page's components, changes them with edit and
-// sends the whole list back.
 func editComponents(ctx context.Context, g *globals, slug string, edit func([]apitypes.StatusComponentInput) ([]apitypes.StatusComponentInput, error), done string) error {
 	s, err := g.connect()
 	if err != nil {
@@ -322,8 +309,6 @@ func editComponents(ctx context.Context, g *globals, slug string, edit func([]ap
 	})
 }
 
-// componentIndex is the position of the component called name, or a
-// usage error.
 func componentIndex(list []apitypes.StatusComponentInput, page, name string) (int, error) {
 	for i, c := range list {
 		if strings.EqualFold(c.Name, name) {
@@ -426,8 +411,6 @@ func newStatusComponentMoveCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// printStatusHostname shows a page's custom hostname: served, or the
-// records it waits for.
 func printStatusHostname(g *globals, p apitypes.StatusPage) {
 	h := p.Hostname
 	w := g.io.Out
@@ -499,15 +482,12 @@ makes the record itself and the hostname needs no TXT record.`,
 	return cmd
 }
 
-// newStatusHookCmd is `dock status-page hook`: where a page's public
-// updates are posted.
 func newStatusHookCmd(g *globals) *cobra.Command {
 	cmd := group(&cobra.Command{Use: "hook", Short: "Post a status page's updates to Slack, Discord or a webhook (admin)"})
 	cmd.AddCommand(newStatusHookListCmd(g), newStatusHookAddCmd(g), newStatusHookRemoveCmd(g), newStatusHookTestCmd(g))
 	return cmd
 }
 
-// statusHookPath is a page's hook's API path.
 func statusHookPath(page, hook string) string {
 	return statusPagePath(page) + "/hooks/" + url.PathEscape(hook)
 }

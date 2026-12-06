@@ -14,18 +14,12 @@ import (
 // HostCheckProtocol is the first protocol whose nodes check their host.
 const HostCheckProtocol = 38
 
-// opCheckHost is node.HostChecker.CheckHost, protocol 38.
 const opCheckHost = "check-host"
 
-// checkHostTimeout bounds CheckHost: the simulated apt upgrade is the
-// slow part, a second or two, bounded at a minute on the node.
 const checkHostTimeout = 2 * time.Minute
 
-// maxHostChecks caps the results a node may send: ten checks, a few
-// dozen ports and containers at most on any sane host. More is refused.
 const maxHostChecks = 500
 
-// wireHostCheck is node.HostCheck on the wire.
 type wireHostCheck struct {
 	Check    string `json:"check"`
 	Subject  string `json:"subject,omitempty"`
@@ -36,7 +30,6 @@ type wireHostCheck struct {
 	Fix      string `json:"fix,omitempty"`
 }
 
-// checkHostResult is check-host's answer.
 type checkHostResult struct {
 	Checks capped[wireHostCheck] `json:"checks"`
 }
@@ -50,8 +43,7 @@ func (c *Client) CheckHost(ctx context.Context) ([]node.HostCheck, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A cut list would read as a complete check with findings missing:
-	// refuse it, and the check before it stays with this error.
+
 	if len(r.Checks) > maxHostChecks {
 		return nil, fmt.Errorf("server sent %d host check results, over the limit of %d", len(r.Checks), maxHostChecks)
 	}
@@ -65,7 +57,6 @@ func (c *Client) CheckHost(ctx context.Context) ([]node.HostCheck, error) {
 	return out, nil
 }
 
-// checkHost is the node's side of check-host.
 func checkHost(ctx context.Context, rt node.Runtime) (checkHostResult, error) {
 	res, err := rt.CheckHost(ctx)
 	out := checkHostResult{Checks: make(capped[wireHostCheck], len(res))}

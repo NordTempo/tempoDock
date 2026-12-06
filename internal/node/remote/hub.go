@@ -132,7 +132,6 @@ type HubOptions struct {
 }
 
 const (
-	// handshakeTimeout bounds TLS plus hello on a new connection.
 	handshakeTimeout = 10 * time.Second
 	// maxHandshakes caps connections still in their handshake, and
 	// maxHandshakesPerClient those from one address (httpkit.ClientKey):
@@ -142,7 +141,7 @@ const (
 	// closed at once and the node retries with backoff.
 	maxHandshakes          = 128
 	maxHandshakesPerClient = 8
-	// joinTimeout is how long a joining-mode connection may stay open.
+
 	joinTimeout = 10 * time.Second
 )
 
@@ -151,31 +150,26 @@ type Hub struct {
 	o     HubOptions
 	log   *slog.Logger
 	joins joinLimiter
-	// shaking counts connections in their handshake, in all and per
-	// client (handshakeSlot).
+
 	shakeMu  sync.Mutex
 	shaking  int
 	shakeFor map[string]int
 
-	// statusMu serializes status changes with their OnStatus calls, so
-	// they arrive in order. Taken before mu.
 	statusMu sync.Mutex
 
 	mu       sync.Mutex
 	sessions map[int64]*session
-	// names remembers server names for errors while they are offline.
+
 	names map[int64]string
-	// changed is closed and replaced whenever sessions changes.
+
 	changed chan struct{}
 }
 
-// session is one live connection to a node.
 type session struct {
 	id int64
-	// label is the server's name, which Rename can change while it is
-	// connected; read it with name.
+
 	label atomic.Pointer[string]
-	// fingerprint is the node's key, checked again when registering.
+
 	fingerprint string
 	hello       Hello
 	status      Status
@@ -183,18 +177,15 @@ type session struct {
 	cc          *http.ClientConn
 	closed      atomic.Bool
 	done        chan struct{}
-	// ctx ends with the session, for calls that live as long as it.
+
 	ctx    context.Context
 	cancel context.CancelFunc
-	// dials counts open Dial calls, capped at maxDials.
+
 	dials atomic.Int32
-	// forwards counts open forwarded connections, capped at maxForwards:
-	// those its listeners accepted and Dial calls with Forwarded set.
+
 	forwards atomic.Int32
 }
 
-// close closes the connection once. Not a sync.Once: cc.Close can run the
-// state hook, which calls close again on the same goroutine.
 func (s *session) close() {
 	if s.closed.CompareAndSwap(false, true) {
 		s.cancel()
@@ -203,7 +194,6 @@ func (s *session) close() {
 	}
 }
 
-// newSession wraps a new connection's HTTP/2 client.
 func newSession(ctx context.Context, id int64, name string, cc *http.ClientConn) *session {
 	s := &session{id: id, cc: cc, done: make(chan struct{})}
 	s.label.Store(&name)
@@ -211,7 +201,6 @@ func newSession(ctx context.Context, id int64, name string, cc *http.ClientConn)
 	return s
 }
 
-// name is the server's current name, for messages and logs.
 func (s *session) name() string { return *s.label.Load() }
 
 func (s *session) state() State {
@@ -240,7 +229,6 @@ func (h *Hub) MintJoinToken() (JoinToken, error) {
 	return newJoinToken(h.Fingerprint(), h.addrs())
 }
 
-// addrs is HubOptions.Addrs, or none.
 func (h *Hub) addrs() []string {
 	if h.o.Addrs == nil {
 		return nil
@@ -280,8 +268,7 @@ func (h *Hub) Serve(ctx context.Context, ln net.Listener) error {
 		go func() {
 			dock, err := h.handle(ctx, raw, release)
 			if err != nil {
-				// Port scanners and stray TLS clients never offer a
-				// dock ALPN; on a public port they would flood the log.
+
 				level := slog.LevelDebug
 				if dock {
 					level = slog.LevelWarn
@@ -293,8 +280,6 @@ func (h *Hub) Serve(ctx context.Context, ln net.Listener) error {
 	}
 }
 
-// handshakeSlot counts a new connection against maxHandshakes and
-// maxHandshakesPerClient; release, called once, frees its slot.
 func (h *Hub) handshakeSlot(addr net.Addr) (release func(), ok bool) {
 	key := addr.String()
 	if host, _, err := net.SplitHostPort(key); err == nil {
@@ -317,7 +302,6 @@ func (h *Hub) handshakeSlot(addr net.Addr) (release func(), ok bool) {
 	}), true
 }
 
-// explainRejection turns a handshake failure into words for the log.
 func explainRejection(err error) error {
 	if strings.Contains(err.Error(), "unsupported application protocols") {
 		return fmt.Errorf("the node speaks a protocol version this control plane doesn't (it speaks %v); upgrade dock, control plane first: %w", acceptedALPN, err)
@@ -325,11 +309,6 @@ func explainRejection(err error) error {
 	return err
 }
 
-// handle authenticates a connection, then joins the node or starts its
-// session. dock reports whether the client offered a dock protocol in
-// its TLS hello (any version), which tells a node's failure from a
-// stranger's. release frees the connection's handshake slot once the
-// handshake (and hello, or the join) is over.
 func (h *Hub) handle(ctx context.Context, raw net.Conn, release func()) (dock bool, err error) {
 	defer release()
 	hsCtx, cancel := context.WithTimeout(ctx, handshakeTimeout)
@@ -372,7 +351,6 @@ func (h *Hub) handle(ctx context.Context, raw net.Conn, release func()) (dock bo
 	return true, h.connect(ctx, hsCtx, conn, key, keyFP)
 }
 
-// newClientConn starts the control plane's HTTP/2 client on conn.
 func (h *Hub) newClientConn(ctx context.Context, conn net.Conn) (*http.ClientConn, error) {
 	ka := or(h.o.KeepAlive, DefaultKeepAlive)
 	tr := &http.Transport{
@@ -386,7 +364,6 @@ func (h *Hub) newClientConn(ctx context.Context, conn net.Conn) (*http.ClientCon
 	return tr.NewClientConn(ctx, "http", "node:80")
 }
 
-// connect says hello to a known node and registers its session.
 func (h *Hub) connect(ctx, helloCtx context.Context, conn *tls.Conn, key NodeKey, fp string) error {
 	cc, err := h.newClientConn(ctx, conn)
 	if err != nil {
@@ -474,13 +451,6 @@ func checkFacts(f *Facts) (dropped []string, err error) {
 	return dropped, nil
 }
 
-// register makes s the server's session. A node that reconnects before its
-// old connection timed out replaces it.
-//
-// The node's key was checked in the handshake, but hello can take seconds,
-// and a revoke in between finds no session to close. So the key is looked
-// up again here, under statusMu, which Disconnect takes too: either this
-// lookup sees the revoked (or removed) key, or Disconnect sees the session.
 func (h *Hub) register(ctx context.Context, s *session) error {
 	h.statusMu.Lock()
 	defer h.statusMu.Unlock()
@@ -491,7 +461,7 @@ func (h *Hub) register(ctx context.Context, s *session) error {
 	if !ok || k.ID != s.id {
 		return fmt.Errorf("node key %s was revoked during hello", s.fingerprint)
 	}
-	s.label.Store(&k.Name) // renamed during hello
+	s.label.Store(&k.Name)
 	h.mu.Lock()
 	old := h.sessions[s.id]
 	h.sessions[s.id] = s
@@ -507,7 +477,6 @@ func (h *Hub) register(ctx context.Context, s *session) error {
 	return nil
 }
 
-// unregister removes s if it is still the server's session.
 func (h *Hub) unregister(s *session) bool {
 	h.statusMu.Lock()
 	defer h.statusMu.Unlock()
@@ -591,7 +560,6 @@ func (h *Hub) RotateKey(ctx context.Context, serverID int64) (string, error) {
 	return r.Fingerprint, nil
 }
 
-// callTimeout is HubOptions.CallTimeout or its default.
 func (h *Hub) callTimeout() time.Duration { return or(h.o.CallTimeout, DefaultCallTimeout) }
 
 func (h *Hub) session(serverID int64) *session {
@@ -631,7 +599,6 @@ func (h *Hub) WaitOnline(ctx context.Context, serverID int64) error {
 	return err
 }
 
-// wait returns the server's online session, waiting for it to connect.
 func (h *Hub) wait(ctx context.Context, serverID int64) (*session, error) {
 	for {
 		h.mu.Lock()
@@ -648,9 +615,6 @@ func (h *Hub) wait(ctx context.Context, serverID int64) (*session, error) {
 	}
 }
 
-// join runs a joining-mode connection: the node presents the token's
-// secret and its facts, the store redeems the token, and the node learns
-// which server it is. Nothing else is ever called on it.
 func (h *Hub) join(ctx context.Context, conn *tls.Conn) error {
 	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
 	defer cancel()
@@ -681,8 +645,7 @@ func (h *Hub) join(ctx context.Context, conn *tls.Conn) error {
 		}
 	}
 	if cerr := call(ctx, s, opJoined, reply, nil, nil, nil, nil); cerr != nil && err == nil {
-		// The server exists now; the node can't know. It joins again with
-		// a new token after the admin removes this server.
+
 		h.log.Warn("node joined but missed the answer", "server", srv.Name, "err", cerr)
 	}
 	if err != nil {
@@ -692,7 +655,6 @@ func (h *Hub) join(ctx context.Context, conn *tls.Conn) error {
 	return nil
 }
 
-// redeem checks what a joining node sent and redeems its token.
 func (h *Hub) redeem(ctx context.Context, fp string, jr joinResult, remote string) (Server, error) {
 	if len(jr.Secret) != secretSize {
 		return Server{}, ErrJoinRejected
@@ -711,8 +673,6 @@ func (h *Hub) redeem(ctx context.Context, fp string, jr joinResult, remote strin
 	return srv, err
 }
 
-// internalJoinError is a store failure: logged on the control plane, not
-// shown to the node.
 type internalJoinError struct{ err error }
 
 func (e *internalJoinError) Error() string { return e.err.Error() }
@@ -734,14 +694,10 @@ type joinWindow struct {
 const (
 	joinAttempts = 5
 	joinWindowOf = time.Minute
-	// joinTracked caps the addresses remembered; when full of fresh
-	// entries, joins wait.
+
 	joinTracked = 1024
 )
 
-// allow counts a join attempt from addr and reports whether it may go on.
-// An IPv6 client counts as its /48 (httpkit.ClientKey), so one host
-// can't pick fresh addresses to get around it.
 func (l *joinLimiter) allow(addr net.Addr) bool {
 	host := addr.String()
 	if h, _, err := net.SplitHostPort(host); err == nil {
@@ -772,8 +728,6 @@ func (l *joinLimiter) allow(addr net.Addr) bool {
 	return true
 }
 
-// offline wraps a transport failure. A call whose ctx ended reports that
-// instead, so callers can tell "gave up" from "lost the node".
 func offline(ctx context.Context, server string, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()

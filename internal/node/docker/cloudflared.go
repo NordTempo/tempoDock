@@ -18,11 +18,9 @@ const (
 	// Cloudflare Tunnel connector when the control plane manages the
 	// tunnel (ADR 0036).
 	CloudflaredContainer = "dock-cloudflared"
-	// labelTunnel holds a hash of the image and token the container runs
-	// with, so a new token or image recreates it and the same ones don't.
+
 	labelTunnel = "dock.cloudflared.config"
-	// cloudflaredMemory caps cloudflared, like the systemd unit install.sh
-	// used before (MemoryMax=256M).
+
 	cloudflaredMemory = 256 << 20
 )
 
@@ -31,15 +29,13 @@ const (
 // trusts forwarding headers from loopback alone.
 type Cloudflared struct {
 	cli *client.Client
-	// name is the container's name, CloudflaredContainer (tests change it).
+
 	name string
-	// image is the pinned cloudflared image ([ingress] cloudflared_image).
+
 	image string
-	// owner is the data dir of the dock runtime the container belongs to
-	// (node.LabelOwner), as for BuildKit: one runtime per Docker host.
+
 	owner string
-	// onHostname, when set, is told the tunnel's hostname each time a
-	// tunnel is ensured (Caddy's domain checks name it in messages).
+
 	onHostname func(string)
 }
 
@@ -84,7 +80,7 @@ func (c *Cloudflared) EnsureTunnel(ctx context.Context, spec *node.TunnelSpec) e
 		}
 		return c.start(ctx)
 	}
-	// Pulled before the old one goes, so a failed pull leaves it running.
+
 	if err := c.pull(ctx); err != nil {
 		return err
 	}
@@ -105,11 +101,7 @@ func (c *Cloudflared) EnsureTunnel(ctx context.Context, spec *node.TunnelSpec) e
 		Name: c.name,
 		Config: &container.Config{
 			Image: c.image,
-			// The image's entrypoint is `cloudflared --no-autoupdate`.
-			// Metrics stay on loopback: the default is 0.0.0.0, which the
-			// host network would make public. Port 0 picks a free one, so
-			// a cloudflared already on the host (install.sh's systemd unit,
-			// during adoption) doesn't clash.
+
 			Cmd:    []string{"tunnel", "--metrics", "127.0.0.1:0", "run"},
 			Env:    []string{"TUNNEL_TOKEN=" + spec.Token},
 			Labels: labels,
@@ -133,7 +125,6 @@ func (c *Cloudflared) EnsureTunnel(ctx context.Context, spec *node.TunnelSpec) e
 	return c.start(ctx)
 }
 
-// start starts the container.
 func (c *Cloudflared) start(ctx context.Context) error {
 	if _, err := c.cli.ContainerStart(ctx, c.name, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("start %s: %w", c.name, err)
@@ -141,7 +132,6 @@ func (c *Cloudflared) start(ctx context.Context) error {
 	return nil
 }
 
-// pull fetches the image unless it is there.
 func (c *Cloudflared) pull(ctx context.Context) error {
 	if _, err := c.cli.ImageInspect(ctx, c.image); err == nil {
 		return nil
@@ -158,8 +148,6 @@ func (c *Cloudflared) pull(ctx context.Context) error {
 	return nil
 }
 
-// checkOwner refuses a container named dock-cloudflared that dock didn't
-// make, or that another dock runtime on this Docker host made.
 func (c *Cloudflared) checkOwner(labels map[string]string) error {
 	if labels[node.LabelManaged] != "true" || labels[node.LabelRole] != node.RoleCloudflared {
 		return fmt.Errorf("a container named %s exists that dock didn't create; dock runs the Cloudflare tunnel under that name, so rename or remove that container", c.name)

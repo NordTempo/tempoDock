@@ -15,29 +15,13 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// visitTimeout bounds one visit request; addrTryTimeout one connection
-// attempt to an edge address that isn't the last to try.
 const (
 	visitTimeout   = 15 * time.Second
 	addrTryTimeout = 4 * time.Second
 )
 
-// cloudflareCode finds Cloudflare's error code in its error pages: "error
-// code: 1033" in plain-text bodies, "Error 1033" in HTML ones.
 var cloudflareCode = regexp.MustCompile(`[Ee]rror(?: code:)? ?(1\d{3})\b`)
 
-// checkTunnel requests https://<hostname>/ the way a visitor would, through
-// DNS, Cloudflare's edge and the tunnel, and looks for this server's marker
-// header on the response. A match means DNS and the edge certificate both
-// work, so DNSOK and CertificateOK are set together; anything else explains
-// what answered instead. Redirects are not followed: they come from Caddy
-// and carry the marker too.
-//
-// The hostname is looked up at its zone's name servers (edgeAddrs; zone
-// as for CheckDomain), so a lookup made before its record existed isn't
-// what every later check sees. Without an answer from them, the server's
-// resolver is used; for a hostname the control plane doesn't manage also
-// when they know no address, as for a CNAME to a name outside the zone.
 func (p *Proxy) checkTunnel(ctx context.Context, hostname, zone string) (node.DomainCheck, error) {
 	var dc node.DomainCheck
 	addrs, err := p.edgeAddrs(ctx, hostname, zone)
@@ -95,7 +79,7 @@ func (p *Proxy) checkTunnel(ctx context.Context, hostname, zone string) (node.Do
 	case resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout:
 		port := p.opts.HTTPPort
 		if !p.opts.tunnel() {
-			port = p.opts.TunnelPort // a direct server's tunnel listener
+			port = p.opts.TunnelPort
 		}
 		dc.Error = fmt.Sprintf("Cloudflare reached a tunnel for %s, but no web server answered (%s); check that Caddy is running and cloudflared forwards to http://127.0.0.1:%d",
 			hostname, resp.Status, port)
@@ -106,12 +90,6 @@ func (p *Proxy) checkTunnel(ctx context.Context, hostname, zone string) (node.Do
 	return dc, nil
 }
 
-// visit requests https://<hostname>/ the way a visitor would, through
-// public DNS and whatever proxy sits in front, so CheckDomain can look for
-// this server's marker header on the response. Redirects are not followed.
-// addrs, when set, are the addresses to connect to, in order, instead of
-// what the server's resolver says (edgeAddrs); TLS and the request still
-// name hostname. The caller closes the body.
 func (p *Proxy) visit(ctx context.Context, hostname string, addrs []netip.Addr) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+hostname+"/", nil)
 	if err != nil {
@@ -127,8 +105,7 @@ func (p *Proxy) visit(ctx context.Context, hostname string, addrs []netip.Addr) 
 			}
 			var errs []error
 			for i, a := range addrs {
-				// Each address but the last gets a bounded try, so one
-				// that drops packets leaves time for the next.
+
 				dctx, cancel := ctx, context.CancelFunc(func() {})
 				if i < len(addrs)-1 {
 					dctx, cancel = context.WithTimeout(ctx, addrTryTimeout)
@@ -149,7 +126,7 @@ func (p *Proxy) visit(ctx context.Context, hostname string, addrs []netip.Addr) 
 		Transport: &http.Transport{
 			DialContext:     dial,
 			TLSClientConfig: &tls.Config{RootCAs: p.rootCAs},
-			// Checks are rare; keep no idle connection around.
+
 			DisableKeepAlives: true,
 			ForceAttemptHTTP2: true,
 		},
@@ -158,7 +135,6 @@ func (p *Proxy) visit(ctx context.Context, hostname string, addrs []netip.Addr) 
 	return client.Do(req)
 }
 
-// tunnelRequestError explains why the request to hostname failed.
 func (p *Proxy) tunnelRequestError(hostname string, err error) string {
 	var dnsErr *net.DNSError
 	var certErr *tls.CertificateVerificationError
@@ -169,8 +145,7 @@ func (p *Proxy) tunnelRequestError(hostname string, err error) string {
 	case errors.As(err, &certErr):
 		return fmt.Sprintf("the certificate served for %s is not valid: %v", hostname, certErr.Err)
 	case errors.As(err, &opErr) && opErr.Op == "remote error":
-		// crypto/tls reports a TLS alert from the server this way, e.g. a
-		// handshake failure when Cloudflare has no certificate for the name.
+
 		return fmt.Sprintf("Cloudflare has no certificate for %s (%v); its free certificates cover one level under the zone, like web-staging.<zone>", hostname, err)
 	default:
 		return fmt.Sprintf("could not reach https://%s: %v", hostname, err)
@@ -183,7 +158,6 @@ func (p *Proxy) SetTunnelHostname(hostname string) {
 	p.tunnel.Store(&hostname)
 }
 
-// tunnelTarget names the CNAME target for instructions.
 func (p *Proxy) tunnelTarget() string {
 	host := p.opts.TunnelHostname
 	if t := p.tunnel.Load(); t != nil && *t != "" {

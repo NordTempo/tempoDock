@@ -35,7 +35,6 @@ func PublicStats(c *core.Core, log *slog.Logger) http.Handler {
 	return mux
 }
 
-// Bounds of the public dashboards.
 const (
 	publicBurst        = 20
 	publicQueries      = 4
@@ -44,32 +43,25 @@ const (
 	publicLimitEntries = 10_000
 )
 
-// publicStats is the handler's state.
 type publicStats struct {
 	c       *core.Core
 	log     *slog.Logger
 	slots   chan struct{}
 	limiter *ipLimiter
-	// load reads a dashboard: read, or a stand-in in tests.
+
 	load func(ctx context.Context, k publicKey) ([]byte, bool, error)
-	// dashboard is core.PublicDashboard, or a stand-in in tests.
+
 	dashboard func(host string) (gen int64, ok bool)
 
 	mu    sync.Mutex
 	cache map[publicKey]*publicEntry
 }
 
-// publicKey is a dashboard and range under a generation of the sites'
-// settings (core.PublicDashboard): a change to any site's makes pages read
-// before it stale.
 type publicKey struct {
 	host, rng string
 	gen       int64
 }
 
-// publicEntry is a dashboard's answer: its page, when it was read and
-// whether the store answered. loading is closed once a read in progress
-// is done; nil while none is.
 type publicEntry struct {
 	body    []byte
 	at      time.Time
@@ -77,7 +69,6 @@ type publicEntry struct {
 	loading chan struct{}
 }
 
-// page answers GET /?range=, the dashboard's page.
 func (p *publicStats) page(w http.ResponseWriter, r *http.Request) {
 	if !p.limiter.allow(clientIP(r), time.Now()) {
 		w.Header().Set("Retry-After", "5")
@@ -124,13 +115,8 @@ func (p *publicStats) page(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-// errPublicBusy is every query slot taken for longer than a request
-// waits.
 var errPublicBusy = errors.New("the dashboard is busy; try again in a few seconds")
 
-// answer returns a dashboard's page: cached while fresh, read from the
-// store otherwise, once however many ask at the same time. A read that
-// finds the store offline keeps the last answer the store gave.
 func (p *publicStats) answer(ctx context.Context, k publicKey) ([]byte, error) {
 	for {
 		p.mu.Lock()
@@ -169,8 +155,7 @@ func (p *publicStats) answer(ctx context.Context, k publicKey) ([]byte, error) {
 		case online || !e.online:
 			e.body, e.at, e.online = body, time.Now(), online
 		default:
-			// Offline now, online before: keep the last numbers, and ask
-			// again after the next publicFresh.
+
 			e.at = time.Now()
 		}
 		body = e.body
@@ -182,7 +167,6 @@ func (p *publicStats) answer(ctx context.Context, k publicKey) ([]byte, error) {
 	}
 }
 
-// read asks core for a dashboard within a query slot and renders it.
 func (p *publicStats) read(ctx context.Context, k publicKey) ([]byte, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -202,8 +186,6 @@ func (p *publicStats) read(ctx context.Context, k publicKey) ([]byte, bool, erro
 	return b, st.StoreOnline, err
 }
 
-// evictLocked makes room for an entry: the stalest one goes once the
-// cache is full. Called with mu held.
 func (p *publicStats) evictLocked() {
 	if len(p.cache) < publicCacheEntries {
 		return
@@ -218,8 +200,6 @@ func (p *publicStats) evictLocked() {
 	delete(p.cache, oldest)
 }
 
-// clientIP is the client's address as Caddy set it (core.ClientIPHeader):
-// only Caddy reaches this listener.
 func clientIP(r *http.Request) string {
 	if ip := r.Header.Get(core.ClientIPHeader); ip != "" {
 		return ip
@@ -228,10 +208,6 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
-// ipLimiter is a token bucket per client address: burst requests,
-// refilled at rate a second (publicBurst and one a second when zero). It
-// holds at most publicLimitEntries addresses; when full it forgets those
-// whose buckets are full again, and refuses new ones while none are.
 type ipLimiter struct {
 	burst, rate float64
 
@@ -239,13 +215,11 @@ type ipLimiter struct {
 	buckets map[string]*bucket
 }
 
-// bucket is one address's tokens as of at.
 type bucket struct {
 	tokens float64
 	at     time.Time
 }
 
-// allow takes a token for ip, if it has one.
 func (l *ipLimiter) allow(ip string, now time.Time) bool {
 	burst, rate := l.burst, l.rate
 	if burst == 0 {

@@ -99,7 +99,7 @@ func aptUpgrades(out []byte) (security []string, others int) {
 		if len(f) < 2 {
 			continue
 		}
-		// Inst openssl [3.0.11-1] (3.0.15-1 Debian-Security:12/stable-security [amd64])
+
 		origin := line[strings.LastIndexByte(line, '(')+1:]
 		if strings.Contains(origin, "-security") || strings.Contains(origin, "Debian-Security") {
 			security = append(security, f[1])

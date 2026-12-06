@@ -48,7 +48,7 @@ type Client struct {
 	// it runs the platform (ADR 0080): the context's platform login.
 	platformToken string
 	http          *http.Client
-	// upgrades is the HTTP/1.1-only client of Upgrade, made on first use.
+
 	upgrades     *http.Client
 	upgradesOnce sync.Once
 }
@@ -61,12 +61,9 @@ func New(server, token string) (*Client, error) {
 		return nil, err
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
-	// Fail fast when the server is down; streams may run for a long time,
-	// so there is deliberately no overall request timeout.
+
 	tr.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
-	// Redirects are never followed: the token must only ever go to the
-	// server the user named, and an API that moved should be logged in to
-	// again at its new URL. Do turns a 3xx into an error naming the target.
+
 	noRedirects := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{base: u, token: token, http: &http.Client{Transport: tr, CheckRedirect: noRedirects}}, nil
 }
@@ -174,9 +171,6 @@ func (c *Client) Do(req *http.Request) (*http.Response, error) {
 // with it, once (ADR 0080). Org calls never use it.
 func (c *Client) SetPlatformToken(token string) { c.platformToken = token }
 
-// asPlatform is req again with the platform token, when err is the
-// server's refusal of a platform call made with another credential and
-// the body can be sent again; nil otherwise.
 func (c *Client) asPlatform(req *http.Request, err error) *http.Request {
 	p, ok := errors.AsType[*Problem](err)
 	if !ok || p.Refusal == nil || p.Refusal.DecidedBy != apitypes.RefusedPlatform || p.Refusal.Need == "org" ||
@@ -198,7 +192,6 @@ func (c *Client) asPlatform(req *http.Request, err error) *http.Request {
 	return retry
 }
 
-// redirectError reports a redirect, which the client never follows.
 func redirectError(req *http.Request, resp *http.Response) error {
 	target := resp.Header.Get("Location")
 	if loc, err := resp.Location(); err == nil {

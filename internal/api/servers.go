@@ -27,7 +27,6 @@ type TrafficRangeQuery struct {
 
 const serverPathT = Prefix + "/servers/{server}"
 
-// withOffline adds 503 server_offline to the documented errors.
 var withOffline = []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable}
 
 func registerServers(s *Server, a huma.API) {

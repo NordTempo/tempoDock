@@ -13,9 +13,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/cli/output"
 )
 
-// Sleeping environments: `dock env sleep|wake|sleep-after`, also under
-// `dock environment`.
-
 // newEnvironmentSleepCmd is `dock env sleep [<environment>]`.
 func newEnvironmentSleepCmd(g *globals) *cobra.Command {
 	var f targetFlags
@@ -137,7 +134,7 @@ func parseSleepAfter(s string) (int, error) {
 	if strings.EqualFold(s, "off") {
 		return -1, nil
 	}
-	// A bare number is minutes, as the setting is everywhere else.
+
 	if n, err := strconv.Atoi(s); err == nil {
 		s = strconv.Itoa(n) + "m"
 	}

@@ -41,8 +41,6 @@ func StatusPages(c *core.Core, log *slog.Logger) http.Handler {
 	return newStatusServer(c.StatusPageAt, c.StatusPageMoved, c, log).handler()
 }
 
-// statusSource is what the listener reads from core: *core.Core, or a
-// stand-in in tests.
 type statusSource interface {
 	PublicStatusPage(ctx context.Context, id int64) (apitypes.PublicStatusPage, error)
 	PublicStatusIncident(ctx context.Context, page int64, id string) (apitypes.PublicIncident, string, error)
@@ -50,7 +48,6 @@ type statusSource interface {
 	PublicStatusFeed(ctx context.Context, page int64) (apitypes.PublicStatusFeed, error)
 }
 
-// Bounds of the public status pages.
 const (
 	statusBurst      = 60
 	statusRate       = 2
@@ -60,7 +57,6 @@ const (
 	statusCacheBytes = 8 << 20
 )
 
-// statusFormat is what a path of a page serves.
 type statusFormat uint8
 
 const (
@@ -71,11 +67,9 @@ const (
 	statusFeed
 )
 
-// statusServer is the handler's state.
 type statusServer struct {
-	// at is core.StatusPageAt, or a stand-in in tests.
 	at func(host string) (id, gen int64, ok bool)
-	// moved is core.StatusPageMoved, or a stand-in in tests.
+
 	moved   func(host string) (to string, ok bool)
 	src     statusSource
 	log     *slog.Logger
@@ -87,17 +81,12 @@ type statusServer struct {
 	bytes int
 }
 
-// statusKey is a page in a format; arg is the incident's ID for
-// statusIncident, the page's address for statusFeed.
 type statusKey struct {
 	id     int64
 	format statusFormat
 	arg    string
 }
 
-// statusEntry is a rendered page: gzipped, under the generation it was
-// rendered at. loading is closed once a render in progress is done; nil
-// while none is.
 type statusEntry struct {
 	statusBody
 	gen     int64
@@ -105,19 +94,16 @@ type statusEntry struct {
 	loading chan struct{}
 }
 
-// statusBody is what a response sends.
 type statusBody struct {
 	gz          []byte
 	etag, ctype string
 }
 
-// newStatusServer is the handler's state over what it reads from core.
 func newStatusServer(at func(string) (int64, int64, bool), moved func(string) (string, bool), src statusSource, log *slog.Logger) *statusServer {
 	return &statusServer{at: at, moved: moved, src: src, log: log, slots: make(chan struct{}, statusRenders),
 		limiter: &ipLimiter{burst: statusBurst, rate: statusRate, buckets: map[string]*bucket{}}, cache: map[statusKey]*statusEntry{}}
 }
 
-// handler routes the paths a page has.
 func (p *statusServer) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", p.serve(statusHTML))
@@ -129,17 +115,12 @@ func (p *statusServer) handler() http.Handler {
 	return mux
 }
 
-// statusNotFound is the one answer for an unknown host, path or an
-// unpublished page, so none says more than another.
 func statusNotFound(w http.ResponseWriter) {
 	http.Error(w, "no status page here", http.StatusNotFound)
 }
 
-// errStatusBusy is every render slot taken for longer than a request
-// waits.
 var errStatusBusy = errors.New("the status page is busy; try again in a few seconds")
 
-// serve answers a page in format f.
 func (p *statusServer) serve(f statusFormat) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !p.limiter.allow(clientIP(r), time.Now()) {
@@ -152,7 +133,7 @@ func (p *statusServer) serve(f statusFormat) http.HandlerFunc {
 			host = h
 		}
 		if to, ok := p.moved(host); ok {
-			// Cached an hour, not for good: another page may take the name.
+
 			w.Header().Set("Cache-Control", "public, max-age=3600")
 			http.Redirect(w, r, to+r.URL.RequestURI(), http.StatusMovedPermanently)
 			return
@@ -205,8 +186,7 @@ func (p *statusServer) serve(f statusFormat) http.HandlerFunc {
 			_, _ = w.Write(b.gz)
 			return
 		}
-		// Every browser takes gzip; the rare client that doesn't gets it
-		// unpacked as it is sent.
+
 		zr, err := gzip.NewReader(bytes.NewReader(b.gz))
 		if err != nil {
 			http.Error(w, "the status page couldn't be read; try again later", http.StatusInternalServerError)
@@ -216,9 +196,6 @@ func (p *statusServer) serve(f statusFormat) http.HandlerFunc {
 	}
 }
 
-// answer returns a page's bytes: cached while fresh, rendered otherwise,
-// once however many ask at the same time. While a render runs, or for
-// statusMinAge after one, requests get the bytes there are.
 func (p *statusServer) answer(ctx context.Context, k statusKey, gen int64) (statusBody, error) {
 	for {
 		p.mu.Lock()
@@ -258,7 +235,7 @@ func (p *statusServer) answer(ctx context.Context, k statusKey, gen int64) (stat
 		case err != nil && e.gz == nil:
 			delete(p.cache, k)
 		case err != nil:
-			// Keep the last bytes; try again after statusMinAge.
+
 			e.at = time.Now()
 			b, err = e.statusBody, nil
 		default:
@@ -271,8 +248,6 @@ func (p *statusServer) answer(ctx context.Context, k statusKey, gen int64) (stat
 	}
 }
 
-// evictLocked drops the oldest entries but keep while the cache holds
-// more than statusCacheBytes. Called with mu held.
 func (p *statusServer) evictLocked(keep statusKey) {
 	for p.bytes > statusCacheBytes {
 		var oldest statusKey
@@ -290,8 +265,6 @@ func (p *statusServer) evictLocked(keep statusKey) {
 	}
 }
 
-// render reads a page from core within a render slot and renders it in
-// its format, gzipped.
 func (p *statusServer) render(ctx context.Context, k statusKey) (statusBody, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -317,7 +290,6 @@ func (p *statusServer) render(ctx context.Context, k statusKey) (statusBody, err
 	return statusBody{gz: buf.Bytes(), etag: `"` + hex.EncodeToString(sum[:8]) + `"`, ctype: ctype}, nil
 }
 
-// read reads what k shows from core and renders it.
 func (p *statusServer) read(ctx context.Context, k statusKey) ([]byte, string, error) {
 	const html = "text/html; charset=utf-8"
 	switch k.format {

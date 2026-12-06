@@ -12,7 +12,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// hostSet is the set of hostnames Caddy has routes for.
 type hostSet map[string]struct{}
 
 // askSet is what AskHandler answers from: the hostnames with routes, and
@@ -27,8 +26,6 @@ type askSet struct {
 	uploaded map[string][]byte
 }
 
-// allows reports whether host may get an on-demand certificate: it has a
-// route, and no loaded certificate covers it.
 func (s *askSet) allows(host string) bool {
 	if _, ok := s.hosts[host]; !ok {
 		return false
@@ -36,7 +33,6 @@ func (s *askSet) allows(host string) bool {
 	return !slices.ContainsFunc(s.covered, func(n string) bool { return covers(n, host) })
 }
 
-// certNames are the names certs cover.
 func certNames(certs []node.Certificate) []string {
 	var names []string
 	for _, c := range certs {
@@ -45,8 +41,6 @@ func certNames(certs []node.Certificate) []string {
 	return names
 }
 
-// uploadedLeaves are the DER leaves of certs' uploaded certificates, by
-// hostname; nil without any.
 func uploadedLeaves(certs []node.Certificate) map[string][]byte {
 	var m map[string][]byte
 	for _, c := range certs {
@@ -67,13 +61,11 @@ func uploadedLeaves(certs []node.Certificate) map[string][]byte {
 	return m
 }
 
-// routeHosts collects the hostnames of routes, redirects included: they
-// need a certificate to redirect over HTTPS. TunnelOnly routes don't.
 func routeHosts(routes []node.Route) *hostSet {
 	s := hostSet{}
 	for _, r := range routes {
 		if r.TunnelOnly {
-			continue // resolves to Cloudflare: no certificate of ours
+			continue
 		}
 		for _, h := range r.Hostnames {
 			s[h] = struct{}{}
@@ -97,8 +89,7 @@ func (p *Proxy) AskHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hosts, err := p.knownHosts(r.Context())
 		if err != nil {
-			// Caddy refuses the certificate on any non-2xx and asks again
-			// on a later handshake.
+
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
@@ -108,9 +99,6 @@ func (p *Proxy) AskHandler() http.Handler {
 	})
 }
 
-// knownHosts returns the hostnames and covered names of the last applied
-// config, reading them from Caddy once if nothing was applied since
-// start-up.
 func (p *Proxy) knownHosts(ctx context.Context) (*askSet, error) {
 	if h := p.hosts.Load(); h != nil {
 		return h, nil
@@ -124,14 +112,11 @@ func (p *Proxy) knownHosts(ctx context.Context) (*askSet, error) {
 	if err != nil {
 		return nil, err
 	}
-	// An ApplyRoutes that finished meanwhile is newer; keep it.
+
 	p.hosts.CompareAndSwap(nil, h)
 	return p.hosts.Load(), nil
 }
 
-// runningHosts reads the hostnames matched by the routes of Caddy's
-// running config, and the names its loaded certificates' connection
-// policies match.
 func (p *Proxy) runningHosts(ctx context.Context) (*askSet, error) {
 	resp, err := p.admin(ctx, http.MethodGet, "/config/apps/http/servers", nil)
 	if err != nil {
@@ -151,7 +136,7 @@ func (p *Proxy) runningHosts(ctx context.Context) (*askSet, error) {
 	s := &askSet{hosts: hostSet{}}
 	for name, srv := range servers {
 		if name == tunnelServer {
-			continue // TunnelOnly routes: no certificate of ours
+			continue
 		}
 		for _, p := range srv.Policies {
 			if p.Match != nil && p.CertificateSelection != nil {

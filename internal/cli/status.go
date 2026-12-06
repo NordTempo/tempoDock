@@ -62,23 +62,18 @@ service in the environment.`,
 	return cmd
 }
 
-// serviceState is the service's state for a table cell, or "archived". On
-// a server that can't be reached it is the last known one, and says so.
 func serviceState(svc apitypes.Service) string {
 	switch {
 	case svc.ArchivedAt != nil:
 		return "archived"
 	case svc.Status.ServerOffline && svc.Status.UpdatedAt == nil:
-		return "unknown" // nothing reported since the daemon started
+		return "unknown"
 	case svc.Status.ServerOffline:
 		return runState(svc.Status) + " (last known)"
 	}
 	return runState(svc.Status)
 }
 
-// runState is a container's state with its ongoing health check (ADR
-// 0043): a running container reads "unhealthy" while the check keeps
-// failing and "starting" until it first passes, else "running".
 func runState(s apitypes.ServiceStatus) string {
 	if s.State == apitypes.ServiceRunning && (s.Health == apitypes.HealthUnhealthy || s.Health == apitypes.HealthStarting) {
 		return string(s.Health)
@@ -86,9 +81,6 @@ func runState(s apitypes.ServiceStatus) string {
 	return string(s.State)
 }
 
-// restartsNote counts a service's restarts, Docker's and the control
-// plane's for a failing health check: " (2 restarts, 1 health restart)",
-// or empty without any.
 func restartsNote(s apitypes.ServiceStatus) string {
 	var parts []string
 	if s.RestartCount > 0 {
@@ -103,9 +95,6 @@ func restartsNote(s apitypes.ServiceStatus) string {
 	return " (" + strings.Join(parts, ", ") + ")"
 }
 
-// serverNote says a live service's server can't be reached, so its state
-// is the last known: "server t3node is offline: last known running"
-// ("the server" for those who don't see server names). Empty otherwise.
 func serverNote(svc apitypes.Service) string {
 	s := svc.Status
 	if !s.ServerOffline || svc.ArchivedAt != nil {
@@ -117,9 +106,6 @@ func serverNote(svc apitypes.Service) string {
 	return fmt.Sprintf("%s is %s: last known %s", serverWords(s.Server), s.ServerStatus, runState(s))
 }
 
-// serverWords names a server in a sentence: "server t3node", or "the
-// server" when the API left the name out (only platform operators see
-// server names).
 func serverWords(name string) string {
 	if name == "" {
 		return "the server"
@@ -127,8 +113,6 @@ func serverWords(name string) string {
 	return "server " + name
 }
 
-// onServer is " on t3node" after an environment's name, or nothing when
-// the API left the server out.
 func onServer(name string) string {
 	if name == "" {
 		return ""
@@ -145,8 +129,6 @@ func stoppedNote(svc apitypes.Service) string {
 	return "stopped " + ago(*svc.StoppedAt) + " by " + cmp.Or(svc.StoppedBy, "unknown") + " (start it with `dock service start " + target{svc.Project, svc.Environment, svc.Name}.flags() + "`)"
 }
 
-// oomNote says a service's container was killed for running out of
-// memory, or is empty.
 func oomNote(s apitypes.ServiceStatus) string {
 	switch {
 	case !s.OOMKilled:

@@ -18,7 +18,6 @@ const (
 	maxRunWait     = 900
 )
 
-// addRunTools registers the run tools.
 func (h *handler) addRunTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "run_command", "Run a command",
 		"Run a one-off command (sh -c) in a service's image with its variables and network, and wait. Returns exit code and output.",
@@ -64,7 +63,6 @@ func (h *handler) addRunTools(s *mcpkit.Server[core.Actor]) {
 		})
 }
 
-// runSummary says how a run ended in one line.
 func runSummary(r apitypes.CommandRun) string {
 	took := ""
 	if r.FinishedAt != nil {

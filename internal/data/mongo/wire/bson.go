@@ -80,7 +80,6 @@ type (
 	Undefined struct{}
 )
 
-// BSON element types.
 const (
 	tDouble     = 0x01
 	tString     = 0x02
@@ -105,8 +104,6 @@ const (
 	tMaxKey     = 0x7F
 )
 
-// maxDepth is how deeply documents and arrays may nest (MongoDB's own
-// limit is 100 for stored documents).
 const maxDepth = 128
 
 // ErrBSON is a malformed BSON document.
@@ -216,7 +213,6 @@ func appendElem(b []byte, key string, v any, depth int) ([]byte, error) {
 	return b, nil
 }
 
-// typeOf is the BSON type of v.
 func typeOf(v any) (byte, error) {
 	switch v.(type) {
 	case float64:
@@ -278,8 +274,6 @@ func ReadDoc(b []byte) (D, error) {
 	return d, nil
 }
 
-// reader decodes BSON from b, checking every length against what is
-// left.
 type reader struct {
 	b []byte
 	i int
@@ -342,8 +336,6 @@ func (r *reader) str() (string, error) {
 	return string(p[:n-1]), nil
 }
 
-// doc reads a document: its length, elements and terminator, all within
-// the length it states.
 func (r *reader) doc(depth int) (D, error) {
 	if depth > maxDepth {
 		return nil, r.fail("nested too deeply")

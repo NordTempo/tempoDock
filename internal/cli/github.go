@@ -25,7 +25,6 @@ func newGitHubCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// appLine describes an App in one line: its name and link, and whose it is.
 func appLine(a apitypes.GitHubApp) string {
 	whose := "platform"
 	if a.Org != "" {
@@ -34,7 +33,6 @@ func appLine(a apitypes.GitHubApp) string {
 	return a.Slug + " (" + whose + ", on " + a.Owner + ") " + a.URL
 }
 
-// installState is an installation's state for the tables.
 func installState(i apitypes.GitHubInstallation) string {
 	switch {
 	case i.Missing:
@@ -45,8 +43,6 @@ func installState(i apitypes.GitHubInstallation) string {
 	return "ok"
 }
 
-// newGitHubInstallationsCmd is `dock github installations`: the Apps as
-// the org's admins see them.
 func newGitHubInstallationsCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "installations",
@@ -132,7 +128,6 @@ func newGitHubStatusCmd(g *globals) *cobra.Command {
 	}
 }
 
-// printAppStatus prints one App of `dock github status`.
 func (g *globals) printAppStatus(a apitypes.GitHubAppStatus, callbackURL string) error {
 	installs := "checked against the installer's GitHub account"
 	switch {
@@ -278,8 +273,6 @@ platform has one App without its secret.`,
 	}
 }
 
-// unsecretedApp is the platform's only App without its client secret,
-// for `dock github app secret` without a slug.
 func unsecretedApp(cmd *cobra.Command, s *session) (string, error) {
 	st, err := get[apitypes.GitHubStatus](cmd.Context(), s, apiPrefix+"/github")
 	if err != nil {
@@ -485,7 +478,6 @@ func newGitHubReposCmd(g *globals) *cobra.Command {
 	}
 }
 
-// newGitHubBranchesCmd is `dock github branches <repo>`.
 func newGitHubBranchesCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "branches <owner/repo>",
@@ -521,8 +513,6 @@ func newGitHubBranchesCmd(g *globals) *cobra.Command {
 	}
 }
 
-// newGitHubPathsCmd is `dock github paths <repo>`: the directories a
-// service could build, the ones that look like an app first.
 func newGitHubPathsCmd(g *globals) *cobra.Command {
 	var branch string
 	var all bool
@@ -575,13 +565,11 @@ directories are left out.`,
 	return cmd
 }
 
-// repoPath checks an owner/name argument and escapes it for a URL path.
 func repoPath(repo string) string {
 	owner, name, _ := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(repo), "https://github.com/"), ".git"), "/")
 	return url.PathEscape(owner) + "/" + url.PathEscape(name)
 }
 
-// installationID checks an installation ID argument.
 func installationID(arg string) (string, error) {
 	if n, err := strconv.ParseInt(arg, 10, 64); err != nil || n <= 0 {
 		return "", usageError(fmt.Sprintf("%q is not an installation ID", arg), "See the IDs with `dock github status`.")
@@ -589,8 +577,6 @@ func installationID(arg string) (string, error) {
 	return arg, nil
 }
 
-// openLink prints a link to continue in a browser (on stderr with --json,
-// so stdout stays one JSON value) and opens it when it can.
 func (g *globals) openLink(link string, open bool, what string) {
 	if u, err := url.Parse(link); err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		g.io.Warnf("the server sent an invalid link %q", link)

@@ -8,7 +8,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data"
 )
 
-// errNoRows: row changes never apply, Redis has keys.
 var errNoRows = fmt.Errorf("%w: Redis has keys, not rows: send key_changes", data.ErrInvalid)
 
 // Render refuses row changes (see RenderKeys).

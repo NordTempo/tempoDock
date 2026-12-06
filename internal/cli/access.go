@@ -15,8 +15,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/cli/output"
 )
 
-// Admin commands: tokens, users, the audit log and servers.
-
 func newTokenCmd(g *globals) *cobra.Command {
 	cmd := group(&cobra.Command{
 		Use:   "token",
@@ -141,8 +139,6 @@ Data panel role (` + "`dock token grant <token> data:read`" + `).`,
 	return cmd
 }
 
-// parseExpiry turns "90d", "90" or a Go duration into whole days (rounded
-// up). Empty means never.
 func parseExpiry(s string) (int, error) {
 	if s == "" {
 		return 0, nil
@@ -350,7 +346,6 @@ func newUserCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// findUser resolves a user given by email or id.
 func findUser(cmd *cobra.Command, s *session, who string) (apitypes.User, error) {
 	users, err := get[[]apitypes.User](cmd.Context(), s, apiPrefix+"/users")
 	if err != nil {

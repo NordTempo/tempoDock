@@ -2,13 +2,8 @@ package traffic
 
 import "strings"
 
-// maxPathLen caps a counted path; longer ones are cut.
 const maxPathLen = 160
 
-// normalizePath turns a request URI into the path it is counted under:
-// without the query, IDs replaced by ":id" so /users/12 and /users/13 are
-// one endpoint, and at most maxPathLen bytes. It allocates only when it
-// changes something.
 func normalizePath(uri string) string {
 	if i := strings.IndexAny(uri, "?#"); i >= 0 {
 		uri = uri[:i]
@@ -37,7 +32,6 @@ func normalizePath(uri string) string {
 	return uri
 }
 
-// needsRewrite reports whether a segment of p is an ID.
 func needsRewrite(p string) bool {
 	for p != "" {
 		seg, rest, _ := strings.Cut(p, "/")
@@ -49,9 +43,6 @@ func needsRewrite(p string) bool {
 	return false
 }
 
-// idLike reports whether a path segment looks like an ID rather than a
-// name: a number, a UUID, a long hex string (hashes, object IDs) or a long
-// token with digits (base64url). Slugs, with their hyphens, stay names.
 func idLike(seg string) bool {
 	if seg == "" {
 		return false
@@ -64,7 +55,7 @@ func idLike(seg string) bool {
 			digits++
 		case c >= 'a' && c <= 'f', c >= 'A' && c <= 'F':
 		case c == '-' && len(seg) == 36:
-			token = false // a UUID's hyphens keep it hex
+			token = false
 		case c >= 'g' && c <= 'z', c >= 'G' && c <= 'Z', c == '_':
 			hex = false
 		default:
@@ -80,11 +71,8 @@ func idLike(seg string) bool {
 	return token && len(seg) >= 20 && digits > 0
 }
 
-// methods are the request methods counted by name; others count as OTHER,
-// so a client can't fill the table with made-up ones.
 var methods = [...]string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE"}
 
-// normalizeMethod returns m if it is a known method, else "OTHER".
 func normalizeMethod(m string) string {
 	for _, k := range methods {
 		if m == k {

@@ -98,10 +98,7 @@ func sse[I, T any](s *Server, a huma.API, op huma.Operation, events []string, f 
 			case err != nil && !w.started():
 				w.problem(s.problem(err))
 			case errors.Is(err, core.ErrAccessChanged):
-				// The actor's access changed: the stream is over, and
-				// the connection closes without the clean end's cleared
-				// deadline. A client that connects again is checked as
-				// it is now.
+
 				_ = w.write(sseEvent{name: "end", data: []byte("{}")})
 			case err != nil && ctx.Err() == nil:
 				b, _ := json.Marshal(s.problem(err))
@@ -267,7 +264,7 @@ func registerStreams(s *Server, a huma.API) {
 			"The `event:` name equals the payload's `type`. After a `lagged` event the client missed events and should refetch.",
 	}, eventNames, sseFormat[core.LiveEvent]{
 		name: func(e core.LiveEvent) string { return string(e.Type) }, id: eventID,
-		// Encoded once per event, not once per client.
+
 		data: core.LiveEvent.JSON, schema: reflect.TypeFor[apitypes.Event](),
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Project     string `query:"project"`

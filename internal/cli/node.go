@@ -27,8 +27,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/version"
 )
 
-// newNodeCmd is `dock node`, the daemon of a server that joined a control
-// plane (dock-node.service), and `dock node join`.
 func newNodeCmd() *cobra.Command {
 	configPath := config.DefaultPath
 	cmd := &cobra.Command{
@@ -55,9 +53,6 @@ policy and keep serving.`,
 	return cmd
 }
 
-// newNodeJoinCmd is `dock node join <token>`: install.sh --node runs it
-// once, as root, before starting dock-node.service, with the token on
-// stdin (--token-file -) so it never shows in the process list.
 func newNodeJoinCmd(configPath *string) *cobra.Command {
 	var tokenFile string
 	var check bool
@@ -109,9 +104,6 @@ anything.`,
 	return cmd
 }
 
-// joinOutput prints a `dock node join` result: v as JSON under the root's
-// --json, else text; --json-file gets the JSON either way. Server commands
-// don't get the client's output settings, so it reads the flags.
 func joinOutput(cmd *cobra.Command, v any, text string) error {
 	if f := cmd.Flag("json-file"); f != nil && f.Value.String() != "" {
 		b, err := json.Marshal(v)
@@ -166,8 +158,6 @@ within 30 seconds. Run it as root (or the dock user).`,
 	}
 }
 
-// joinToken is the token given as the argument or in --token-file (path
-// or - for stdin), exactly one of them.
 func joinToken(stdin io.Reader, args []string, file string) (string, error) {
 	switch {
 	case len(args) == 1 && file != "":
@@ -197,13 +187,8 @@ func joinToken(stdin io.Reader, args []string, file string) (string, error) {
 	return token, nil
 }
 
-// runNode runs the node daemon until ctx ends: the link to the control
-// plane, the registry proxy and, on the internal listener, Caddy's `ask`
-// answered from the last applied routes, the access check and the wake
-// check of asleep environments.
 func runNode(ctx context.Context, cfg config.Config, log *slog.Logger) error {
-	// The node's updater checks what its control plane sends; logged here
-	// too so the keys show where the node's logs are read.
+
 	if msg := trustUpdateKeys(cfg, true); msg != "" {
 		log.Warn(msg)
 	}
@@ -214,8 +199,7 @@ func runNode(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	// The key exists once the server joined; its fingerprint gives the
-	// Caddy marker, as on the control plane.
+
 	key, err := remote.LoadOrCreateIdentity(cfg.NodeKeyPath())
 	if err != nil {
 		return err
@@ -229,10 +213,7 @@ func runNode(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		DataDir: cfg.DataDir,
 		Addr:    cfg.Node.ControlPlane,
 		Runtime: rt,
-		// Facts don't change while the node runs: Docker restarting
-		// restarts this unit too (Requires=docker.service).
-		// The firewall is the exception, read at every hello: it can be
-		// applied or removed while the node runs.
+
 		Facts: func(context.Context) (remote.Facts, error) {
 			f := facts
 			if check := firewallCheck(); check != nil {
@@ -308,7 +289,7 @@ func nodeFacts(ctx context.Context, cfg config.Config) remote.Facts {
 		Ingress:   remote.Ingress(cfg.Ingress.Mode),
 		PublicIPs: publicIPs(cfg),
 		Builder:   true, // Dock decides which servers build (ADR 0113)
-		// The file's caps, which the control plane takes once.
+
 		BuildMemoryMB: cfg.BuildKit.MemoryMB, BuildCPUs: cfg.BuildKit.CPUs,
 		PlainHTTP:  cfg.Caddy.DisableTLS && cfg.Ingress.Mode == config.IngressDirect,
 		BaseDomain: strings.TrimPrefix(cfg.BaseDomain, "*."),

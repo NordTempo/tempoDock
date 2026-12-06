@@ -38,20 +38,16 @@ import (
 // function evaluates the result first) and stops when the export ends,
 // so no step of any build ever reaches the registry through it.
 const (
-	// relayProbeDir is where the container sees Probe's directory.
 	relayProbeDir = "/dock/probe"
-	// relaySockDir is where the container sees RelayDir.
+
 	relaySockDir = "/run/dock-relay"
 	relaySock    = "registry.sock"
-	// relayReady bounds how long dock-probe relay may take to listen.
+
 	relayReady = 10 * time.Second
-	// relayDial bounds the daemon's connection to the registry.
+
 	relayDial = 10 * time.Second
 )
 
-// relayHost returns the registry host BuildKit can push p to through
-// the relay: p's registry when it is on loopback and this builder has
-// the probe and a socket directory. Otherwise "", and Docker pushes.
 func (b *Builder) relayHost(p *node.PushTarget) string {
 	if b.Probe == "" || b.RelayDir == "" {
 		return ""
@@ -68,9 +64,6 @@ func (b *Builder) relayHost(p *node.PushTarget) string {
 	return host
 }
 
-// openRelay serves the registry at host (a loopback address) to the
-// BuildKit container until stop is called: the daemon's socket first,
-// then dock-probe relay in the container, once it listens.
 func (b *Builder) openRelay(ctx context.Context, host string) (stop func(), err error) {
 	srv, err := listenRelay(filepath.Join(b.RelayDir, relaySock), host)
 	if err != nil {
@@ -83,7 +76,7 @@ func (b *Builder) openRelay(ctx context.Context, host string) (stop func(), err 
 	}
 	stopExec := func() {
 		if hc, ok := conn.(halfCloser); ok {
-			_ = hc.CloseWrite() // its stdin ends: dock-probe relay exits
+			_ = hc.CloseWrite()
 		}
 		_ = conn.Close()
 	}
@@ -119,8 +112,6 @@ func (b *Builder) openRelay(ctx context.Context, host string) (stop func(), err 
 	}, nil
 }
 
-// relayServer is the daemon's end of the relay: a Unix socket whose
-// connections it joins to the registry.
 type relayServer struct {
 	ln     net.Listener
 	target string
@@ -131,8 +122,6 @@ type relayServer struct {
 	wg     sync.WaitGroup
 }
 
-// listenRelay serves path (replacing a socket a previous daemon left)
-// for connections to target.
 func listenRelay(path, target string) (*relayServer, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
@@ -171,7 +160,6 @@ func (s *relayServer) serve() {
 	}
 }
 
-// track records c so close can end it; false (and c closed) once closed.
 func (s *relayServer) track(c net.Conn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -190,9 +178,6 @@ func (s *relayServer) untrack(c net.Conn) {
 	s.mu.Unlock()
 }
 
-// close stops listening and ends every connection, including the idle
-// keep-alive ones BuildKit's client would hold open, then waits for
-// their goroutines.
 func (s *relayServer) close() {
 	_ = s.ln.Close()
 	s.mu.Lock()
@@ -205,11 +190,8 @@ func (s *relayServer) close() {
 	_ = os.Remove(s.ln.Addr().String())
 }
 
-// halfCloser is a connection that can end its write side alone.
 type halfCloser interface{ CloseWrite() error }
 
-// join copies between a and b until both sides are done, passing on
-// each side's end of stream.
 func join(a, b net.Conn) {
 	done := make(chan struct{})
 	go func() {

@@ -66,9 +66,6 @@ func StartAll(images ...string) ([]*Server, error) {
 	return servers, nil
 }
 
-// start runs image with root's password and the app database on a random
-// loopback port, and waits up to two minutes for a login (the images
-// initialise on a server without networking first).
 func start(image string) (*Server, error) {
 	name := fmt.Sprintf("dock-mysqltest-%d", time.Now().UnixNano())
 	args := []string{"run", "-d", "--rm", "--name", name,
@@ -76,7 +73,7 @@ func start(image string) (*Server, error) {
 		"-e", "MYSQL_DATABASE=" + Database, "-e", "MARIADB_DATABASE=" + Database,
 		"-p", "127.0.0.1::3306", image}
 	if strings.HasPrefix(image, "mariadb") {
-		// MariaDB ships performance_schema off; the insights tests need it.
+
 		args = append(args, "--performance-schema=ON")
 	}
 	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
@@ -103,7 +100,6 @@ func start(image string) (*Server, error) {
 	}
 }
 
-// ping logs in as root once.
 func (s *Server) ping() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

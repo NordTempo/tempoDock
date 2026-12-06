@@ -82,8 +82,7 @@ Issues resolve by themselves after 7 days without an error.`,
 			})
 		},
 	}
-	// Not f.add: without --service the list is the organization's, not
-	// the linked project's.
+
 	cmd.Flags().StringVarP(&f.project, "project", "p", "", "only this project's errors")
 	cmd.Flags().StringVarP(&f.environment, "environment", "e", "", "only this environment's errors (of every project, without --project)")
 	cmd.Flags().StringVarP(&f.service, "service", "s", "", "only this service's errors (in the linked project and environment by default)")
@@ -93,7 +92,6 @@ Issues resolve by themselves after 7 days without an error.`,
 	return cmd
 }
 
-// errorID reads an error issue's ID argument.
 func errorID(arg string) (int64, error) {
 	id, err := strconv.ParseInt(arg, 10, 64)
 	if err != nil {
@@ -154,7 +152,6 @@ func newErrorShowCmd(g *globals) *cobra.Command {
 	}
 }
 
-// releaseNote is " (release N)", or nothing when it isn't known.
 func releaseNote(n int64) string {
 	if n == 0 {
 		return ""
@@ -188,7 +185,6 @@ func newErrorResolveCmd(g *globals) *cobra.Command {
 	}
 }
 
-// latestTrace is the command that shows an issue's latest trace, or "".
 func latestTrace(d apitypes.ErrorIssueDetail) string {
 	t := d.LatestTrace
 	if t == nil {

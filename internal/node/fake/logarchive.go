@@ -103,7 +103,6 @@ func (r *Runtime) ArchiveLogs(_ context.Context, id string, limits node.LogLimit
 	return out, nil
 }
 
-// enforceLocked drops a service's archives past limits, oldest first.
 func (r *Runtime) enforceLocked(service string, limits node.LogLimits, now time.Time) node.PruneResult {
 	var out node.PruneResult
 	rels := r.archives[service]
@@ -157,7 +156,7 @@ func (r *Runtime) PruneLogs(_ context.Context, p node.LogPrune) (node.PruneResul
 			out.ReclaimedBytes += res.ReclaimedBytes
 			continue
 		}
-		// Like the real runtime, a service archived to lately stays.
+
 		if slices.ContainsFunc(slices.Collect(maps.Values(rels)), func(a *fakeArchive) bool { return now.Sub(a.at) < time.Hour }) {
 			continue
 		}

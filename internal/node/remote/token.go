@@ -40,7 +40,7 @@ type JoinToken struct {
 
 // String encodes the token for `dock node join <token>`.
 func (t JoinToken) String() string {
-	fp, _ := fingerprintBytes(t.ControlPlane) // valid for minted and parsed tokens
+	fp, _ := fingerprintBytes(t.ControlPlane)
 	payload := make([]byte, 0, len(fp)+secretSize+64)
 	payload = append(payload, fp...)
 	payload = append(payload, t.Secret[:]...)
@@ -56,7 +56,6 @@ func hashSecret(secret []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// newJoinToken mints a token with a fresh secret.
 func newJoinToken(controlPlane string, addrs []string) (JoinToken, error) {
 	if len(addrs) == 0 {
 		return JoinToken{}, errors.New("no node addresses configured: set the address nodes dial in the [nodes] config")
@@ -70,7 +69,7 @@ func newJoinToken(controlPlane string, addrs []string) (JoinToken, error) {
 		return JoinToken{}, err
 	}
 	t := JoinToken{Addrs: addrs, ControlPlane: controlPlane}
-	_, _ = rand.Read(t.Secret[:]) // never fails
+	_, _ = rand.Read(t.Secret[:])
 	return t, nil
 }
 

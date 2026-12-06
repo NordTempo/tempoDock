@@ -11,17 +11,12 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core"
 )
 
-// Path parameters. Resources are addressed by name; names are unique in
-// their parent. A project can be renamed; its ID stays stable. (Exported because Huma only finds parameters
-// in exported embedded structs.)
-
 // ProjectPath addresses a project.
 type ProjectPath struct {
 	Project    string `path:"project" doc:"Project name"`
 	ExpectedID int64  `json:"-" header:"Dock-Project-ID" minimum:"1" doc:"Expected project identity for linked clients"`
 }
 
-// expectedProjectID lets authed constrain name-based requests to their identity.
 func (p ProjectPath) expectedProjectID() int64 { return p.ExpectedID }
 
 // EnvPath addresses an environment.
@@ -212,8 +207,7 @@ func registerProjects(s *Server, a huma.API) {
 	}) (*out[apitypes.ComposeImport], error) {
 		return reply(s.core.ImportCompose(ctx, actor, in.Project, in.Body))
 	})
-	// The same export as TOML, as `dock project export` prints it, so the
-	// UI can download it without a TOML encoder of its own.
+
 	authed(s, a, huma.Operation{
 		OperationID: "export-project-toml", Method: http.MethodGet, Path: projectPathT + "/export.toml",
 		Summary: "Export a project's config as TOML", Tags: []string{"projects"},

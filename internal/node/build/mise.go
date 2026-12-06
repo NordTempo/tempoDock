@@ -123,8 +123,7 @@ func placeMise(ctx context.Context, dir, base, version string, asset miseAsset, 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create mise's directory: %w", err)
 	}
-	// The path is fixed and under /tmp: another user who made it first
-	// could swap the binary after the check.
+
 	for _, d := range []string{filepath.Dir(dir), dir} {
 		if err := ownDir(d); err != nil {
 			return err
@@ -194,7 +193,7 @@ func writeMiseMarker(bin string, asset miseAsset) error {
 	if err != nil {
 		return fmt.Errorf("record mise's checksum: %w", err)
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }() // gone already once renamed
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	_, err = tmp.WriteString(miseMarker(asset, fi))
 	if err = errors.Join(err, tmp.Close()); err == nil {
 		err = os.Rename(tmp.Name(), bin+".sha256")
@@ -233,7 +232,7 @@ func downloadMise(ctx context.Context, bin, base, version string, asset miseAsse
 	ctx, cancel := context.WithTimeoutCause(ctx, miseTimeout, errMiseTimeout)
 	defer cancel()
 	url := fmt.Sprintf("%s/v%s/mise-v%s-%s.tar.gz", base, version, version, asset.platform)
-	// failed wraps a transport or disk error with what to do about it.
+
 	failed := func(err error) error {
 		if errors.Is(context.Cause(ctx), errMiseTimeout) {
 			err = fmt.Errorf("it took longer than %s", miseTimeout)
@@ -245,7 +244,7 @@ func downloadMise(ctx context.Context, bin, base, version string, asset miseAsse
 	if err != nil {
 		return failed(err)
 	}
-	resp, err := http.DefaultClient.Do(req) // bounded by ctx
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return failed(err)
 	}
@@ -258,7 +257,7 @@ func downloadMise(ctx context.Context, bin, base, version string, asset miseAsse
 	if err != nil {
 		return failed(err)
 	}
-	defer func() { // the file is gone already once renamed
+	defer func() {
 		_ = tmp.Close()
 		_ = os.Remove(tmp.Name())
 	}()
@@ -266,7 +265,7 @@ func downloadMise(ctx context.Context, bin, base, version string, asset miseAsse
 	archiveSum, binarySum := sha256.New(), sha256.New()
 	body := io.TeeReader(io.LimitReader(resp.Body, miseMaxArchive), archiveSum)
 	unpackErr := unpackMise(body, io.MultiWriter(tmp, binarySum))
-	// The archive's digest covers all of it, also what follows the binary.
+
 	if _, err := io.Copy(io.Discard, body); err != nil {
 		return failed(err)
 	}

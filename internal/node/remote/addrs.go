@@ -23,9 +23,8 @@ const (
 )
 
 var (
-	// tailnetV4 is 100.64.0.0/10, the CGNAT range Tailscale hands out.
 	tailnetV4 = netip.MustParsePrefix("100.64.0.0/10")
-	// tailnetV6 is Tailscale's IPv6 range.
+
 	tailnetV6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
 )
 
@@ -77,7 +76,6 @@ func ListenAddrs(listen, publicIP string, explicit []string) func() []string {
 	}
 }
 
-// tailscaleAddr is this machine's Tailscale IPv4 address, if it has one.
 func tailscaleAddr() (netip.Addr, bool) {
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
@@ -91,10 +89,6 @@ func tailscaleAddr() (netip.Addr, bool) {
 	return netip.Addr{}, false
 }
 
-// mergeAddrs is the address list a node keeps after a hello: the control
-// plane's list, plus the address this connection came over when it isn't
-// in it (one set by hand with `dock node set-control-plane`, say), so a
-// path that works is never dropped.
 func mergeAddrs(pushed []string, used string) []string {
 	out := slices.Clone(pushed)
 	if used != "" && !slices.Contains(out, used) {

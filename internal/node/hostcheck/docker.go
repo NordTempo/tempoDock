@@ -114,9 +114,9 @@ func (c Checker) dockerdArgs() ([]string, error) {
 		comm, err := c.read(filepath.Join("/proc", e.Name(), "comm"))
 		switch {
 		case isNotExist(err) || errors.Is(err, syscall.ESRCH):
-			continue // exited while listing
+			continue
 		case err != nil:
-			// /proc mounted with hidepid: dockerd can't be told apart.
+
 			return nil, err
 		case string(bytes.TrimSpace(comm)) != "dockerd":
 			continue

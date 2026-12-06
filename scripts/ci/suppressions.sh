@@ -50,7 +50,7 @@ budgeted "lint suppressions" 45 \
 # the words people use to excuse a workaround, and a TODO, FIXME or XXX
 # with no issue (#123) or link on its line.
 comment='((^|[^:])//|/\*|^\s*\*)'
-budgeted "comments that justify a workaround" 4 \
+budgeted "comments that justify a workaround" 2 \
 	"(?i)$comment.*(\\bhack(s|y|ed)?\\b|\\bwork-?arounds?\\b|\\bwork around\\b|\\bkludge|\\bband-?aid\\b|for some reason|(not sure|no idea|don.t know) why|\\b(temporary|temp|quick) fix|\\bseems to (fix|help|work)\\b|\\bmakes? it work\\b|\\bjust in case\\b|\\bshould be enough\\b|\\bto be safe\\b|\\bgives? .{0,30}\\btime to\\b|\\b(has|have) time to\\b|\\b(waits?|sleeps?|delays?|pauses?) (a bit|briefly|a moment|a little)\\b|\\bsleeps? (to let|so that|so the|to give|to make sure)\\b|\\bsleeps?\\b.{0,40}\\bto settle\\b)|$comment\\s*(?-i:TODO|FIXME|XXX)\\b(?!.*(#[0-9]+|https?://))" \
 	"Fix the cause in code instead of explaining the workaround: wait for the event itself (a channel, a bus event, a condition polled to a deadline), not for time to pass; make a rule a check or a test; put a TODO in an issue and link it (TODO(#123)). A comment says what code is for and how to call it."
 

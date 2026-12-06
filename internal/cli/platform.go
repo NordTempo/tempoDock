@@ -66,8 +66,6 @@ both modes.`,
 	}
 }
 
-// newAccessModelCmd is `dock platform access-model [shadow|enforce]` (ADR
-// 0080): shows the mode, or switches it.
 func newAccessModelCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "access-model [shadow|enforce]",
@@ -108,7 +106,6 @@ platform.settings, showing platform.view.`,
 	}
 }
 
-// platformTokenKind says what a token in the platform's list is.
 func platformTokenKind(t apitypes.Token) string {
 	switch {
 	case t.Platform == "login":
@@ -255,7 +252,6 @@ its person runs ` + "`dock login --platform`" + `.`,
 	}
 }
 
-// tokenIDArg reads a token's ID argument.
 func tokenIDArg(arg string) (int64, error) {
 	var id int64
 	if _, err := fmt.Sscan(arg, &id); err != nil || id <= 0 {
@@ -264,7 +260,6 @@ func tokenIDArg(arg string) (int64, error) {
 	return id, nil
 }
 
-// newUserPlatformRoleCmd is `dock user platform-role`.
 func newUserPlatformRoleCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "platform-role <email|id> operator|viewer|none",

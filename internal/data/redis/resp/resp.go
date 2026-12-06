@@ -81,17 +81,14 @@ const (
 	// DefaultMaxBulk is how much of one bulk string a reply keeps unless
 	// the caller sets MaxBulk.
 	DefaultMaxBulk = 1 << 20
-	// maxArray is the most elements one array may have (Dock's own
-	// commands ask for at most 10 000).
+
 	maxArray = 200_000
-	// maxReplyValues and maxReplyBytes bound one whole reply, nested
-	// arrays and all: a value is ~64 bytes decoded however short it is
-	// sent ("*0\r\n" is 4), and every bulk may keep MaxBulk.
+
 	maxReplyValues = 200_000
 	maxReplyBytes  = 64 << 20
-	// maxDepth is how deeply arrays may nest (streams nest three deep).
+
 	maxDepth = 8
-	// maxLine is the longest status, error or header line.
+
 	maxLine = 64 << 10
 )
 
@@ -105,7 +102,7 @@ type Conn struct {
 	MaxBulk int
 	broken  bool
 	pending int
-	// values and bytes are what the reply being read may still hold.
+
 	values, bytes int
 }
 
@@ -165,8 +162,6 @@ func (c *Conn) Receive() (Value, error) {
 	return c.receive()
 }
 
-// receive reads the next reply within what is left of c.values and
-// c.bytes.
 func (c *Conn) receive() (Value, error) {
 	v, err := c.read(0)
 	if err != nil {
@@ -216,11 +211,8 @@ func (c *Conn) fail(err error) error {
 	return fmt.Errorf("%w: %w", ErrBadConn, err)
 }
 
-// errTooBig is a reply past maxReplyValues or maxReplyBytes.
 var errTooBig = errors.New("reply too big")
 
-// read parses one reply at nesting depth, within what the reply may still
-// hold (c.values, c.bytes).
 func (c *Conn) read(depth int) (Value, error) {
 	if c.values--; c.values < 0 {
 		return Value{}, errTooBig
@@ -270,7 +262,7 @@ func (c *Conn) read(depth int) (Value, error) {
 		if depth == maxDepth {
 			return Value{}, errors.New("reply nested too deep")
 		}
-		// Grown as elements arrive: a length alone allocates nothing.
+
 		arr := make([]Value, 0, min(n, 1024))
 		for range n {
 			v, err := c.read(depth + 1)
@@ -284,7 +276,6 @@ func (c *Conn) read(depth int) (Value, error) {
 	return Value{}, fmt.Errorf("unknown reply type %q", line[0])
 }
 
-// bulk reads a bulk string of n bytes, keeping at most MaxBulk.
 func (c *Conn) bulk(n int64) (Value, error) {
 	keep := int64(c.MaxBulk)
 	if keep <= 0 {
@@ -311,7 +302,6 @@ func (c *Conn) bulk(n int64) (Value, error) {
 	return Value{Kind: Bulk, Str: string(buf), Len: n}, nil
 }
 
-// line reads one CRLF-terminated line, without the CRLF.
 func (c *Conn) line() ([]byte, error) {
 	line, err := c.r.ReadSlice('\n')
 	if errors.Is(err, bufio.ErrBufferFull) {

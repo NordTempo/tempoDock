@@ -11,11 +11,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/core"
 )
 
-// Browser login for the CLI (see internal/core/cli_login.go). Start and
-// wait are public: the CLI has no credentials yet, and its device code is
-// what proves it started the login. Looking a login up and deciding it
-// need a signed-in user; the CSRF guard covers approve and deny.
-
 type cliStartInput struct {
 	Body   apitypes.CLILoginStartRequest
 	client client
@@ -70,9 +65,7 @@ func registerCLILogin(s *Server, a huma.API) {
 		if err != nil {
 			return nil, s.problem(err)
 		}
-		// The page asks for the code rather than carrying it: a link with the
-		// code in it would let anyone who can start a login phish a signed-in
-		// user into approving it with one click.
+
 		page := url.URL{Scheme: "http", Host: in.host, Path: "/cli-login"}
 		if in.client.secure {
 			page.Scheme = "https"

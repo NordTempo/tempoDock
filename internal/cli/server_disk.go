@@ -14,13 +14,11 @@ import (
 
 // Where a server's disk goes, and pruning it on demand (ADR 0035).
 
-// diskGroupNames are the console's words for the disk groups.
 var diskGroupNames = map[apitypes.DiskGroup]string{
 	apitypes.DiskApps: "app data", apitypes.DiskImages: "images kept", apitypes.DiskReclaimable: "reclaimable",
 	apitypes.DiskBuild: "build cache", apitypes.DiskDock: "dock", apitypes.DiskOther: "other",
 }
 
-// newServerDiskCmd is `dock server disk`.
 func newServerDiskCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "disk <name>",
@@ -79,8 +77,6 @@ image and volume for it, which takes a few seconds.`,
 	}
 }
 
-// pruneTargetNames are the CLI's and console's words for prune targets:
-// what each frees, and what it costs later for the unsafe ones.
 var pruneTargetNames = map[apitypes.PruneTarget]string{
 	apitypes.PruneImages:    "images nothing needs",
 	apitypes.PruneScanner:   "scanner leftovers",
@@ -90,7 +86,6 @@ var pruneTargetNames = map[apitypes.PruneTarget]string{
 	apitypes.PruneScanDB:    "the vulnerability database (downloaded again before the next scan)",
 }
 
-// newServerPruneCmd is `dock server prune`.
 func newServerPruneCmd(g *globals) *cobra.Command {
 	var yes bool
 	var only []string

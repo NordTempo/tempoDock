@@ -9,8 +9,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// featureNames are the CLI's and console's words for the features, and
-// the commands that switch them.
 var featureNames = map[apitypes.FeatureKey]struct{ name, cmd string }{
 	apitypes.FeatureScanning:  {"vulnerability scanning", "dock scanning on|off [--remove-database]"},
 	apitypes.FeatureAnalytics: {"analytics", "dock analytics on|off [--remove-data]"},

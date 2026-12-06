@@ -68,7 +68,6 @@ func newTemplateListCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// memText is a memory size in MB as the CLI shows it.
 func memText(mb int) string {
 	if mb >= 1024 && mb%512 == 0 {
 		return strconv.FormatFloat(float64(mb)/1024, 'f', -1, 64) + " GB"
@@ -168,7 +167,7 @@ Dock's own; saving again replaces it.`,
   dock template show umami --toml > stats.toml && dock template save --file stats.toml`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// Empty would save the environment's services instead.
+
 			if err := blankFlag(cmd, "file", "Pass the template file to save, or leave out --file to save the environment's services."); err != nil {
 				return err
 			}

@@ -90,7 +90,6 @@ type helloRequest struct {
 	Addrs       []string `json:"addrs,omitempty"`
 }
 
-// Joining mode (join.go).
 type (
 	joinResult struct {
 		Hello  Hello  `json:"hello"`
@@ -99,14 +98,13 @@ type (
 	joinedRequest struct {
 		ServerID int64  `json:"server_id,omitempty"`
 		Server   string `json:"server,omitempty"`
-		// Error, when set, says why the join was refused.
+
 		Error string `json:"error,omitempty"`
 	}
 	rotateResult struct {
 		Fingerprint string `json:"fingerprint"`
 	}
-	// updateRequest is the update call's arguments (protocol 4, ADR
-	// 0028). The files follow in the body, back to back, in this order.
+
 	updateRequest struct {
 		Version     string       `json:"version"`
 		RequestedBy string       `json:"requested_by"`
@@ -119,7 +117,6 @@ type (
 	}
 )
 
-// Requests and results of the Runtime operations.
 type (
 	empty        struct{}
 	imageRequest struct {
@@ -127,7 +124,7 @@ type (
 	}
 	pullRequest struct {
 		Ref string `json:"ref"`
-		// Token is the registry token for this pull; empty is anonymous.
+
 		Token string `json:"token,omitempty"`
 		// Username and Password sign in to another registry (protocol
 		// 15, ADR 0051). Password is a secret.
@@ -137,8 +134,7 @@ type (
 	imageIDResult struct {
 		ImageID string `json:"image_id"`
 	}
-	// buildResult is a build's image ID and (protocol 27; older nodes
-	// leave them out) the image its final stage was built on.
+
 	buildResult struct {
 		ImageID    string `json:"image_id"`
 		Base       string `json:"base,omitempty"`
@@ -157,8 +153,7 @@ type (
 	containerRequest struct {
 		ID string `json:"id"`
 	}
-	// openRequestsRequest is open-requests': the upstreams (host:port) to
-	// count Caddy's open requests to (protocol 22).
+
 	openRequestsRequest struct {
 		Upstreams []string `json:"upstreams"`
 	}
@@ -184,8 +179,7 @@ type (
 	containersResult struct {
 		Containers capped[wireContainer] `json:"containers"`
 	}
-	// releaseRequest asks for a release's containers. Labels narrows them
-	// (node.Labels.Matches); control planes before it sent only the ID.
+
 	releaseRequest struct {
 		ReleaseID int64       `json:"release_id"`
 		Labels    *wireLabels `json:"labels,omitempty"`
@@ -218,18 +212,17 @@ type (
 		// 31, ADR 0090), sent only to nodes that know them.
 		Certificates []wireCertificate `json:"certificates,omitempty"`
 	}
-	// wireCertificate is a node.Certificate: PEM travels as text.
+
 	wireCertificate struct {
 		Names []string `json:"names"`
 		Chain string   `json:"chain"`
 		Key   string   `json:"key"`
-		// Uploaded marks an org's own certificate (protocol 40).
+
 		Uploaded bool `json:"uploaded,omitempty"`
 	}
 	domainRequest struct {
 		Hostname string `json:"hostname"`
-		// Zone is set for a hostname whose Cloudflare record Dock
-		// manages; optional, an older node ignores it.
+
 		Zone string `json:"zone,omitempty"`
 	}
 	containerStatsRequest struct {
@@ -237,9 +230,8 @@ type (
 	}
 	pruneImagesRequest struct {
 		Keep  []string `json:"keep"`
-		Repos []string `json:"repos,omitempty"` // protocol 3
-		// Protocol 34 (PruneProtocol); older nodes prune only dangling
-		// images of the platform's.
+		Repos []string `json:"repos,omitempty"`
+
 		Unneeded      []string `json:"unneeded,omitempty"`
 		Pinned        []string `json:"pinned,omitempty"`
 		Protect       []string `json:"protect,omitempty"`
@@ -247,42 +239,42 @@ type (
 		OnlyRollbacks bool     `json:"only_rollbacks,omitempty"`
 		Tool          string   `json:"tool,omitempty"`
 	}
-	// archiveLogsRequest is ArchiveLogs' container and limits.
+
 	archiveLogsRequest struct {
 		ID       string `json:"id"`
 		MaxBytes int64  `json:"max_bytes,omitempty"`
 		MaxAgeMS int64  `json:"max_age_ms,omitempty"`
-		// MaxTotalBytes is LogLimits.MaxTotalBytes.
+
 		MaxTotalBytes int64 `json:"max_total_bytes,omitempty"`
 	}
-	// archiveLogsResult is node.LogArchive.
+
 	archiveLogsResult struct {
 		Service string `json:"service"`
 		Release string `json:"release"`
 		Bytes   int64  `json:"bytes"`
 	}
-	// archivedLogsRequest is node.LogArchiveQuery.
+
 	archivedLogsRequest struct {
 		Service string    `json:"service"`
 		Release string    `json:"release"`
 		Tail    int       `json:"tail,omitempty"`
 		Since   time.Time `json:"since,omitzero"`
 	}
-	// pruneLogsRequest is node.LogPrune.
+
 	pruneLogsRequest struct {
 		KeepServices []string `json:"keep_services"`
 		MaxBytes     int64    `json:"max_bytes,omitempty"`
 		MaxAgeMS     int64    `json:"max_age_ms,omitempty"`
-		// MaxTotalBytes is LogLimits.MaxTotalBytes.
+
 		MaxTotalBytes int64 `json:"max_total_bytes,omitempty"`
 	}
-	// builderSettings is node.BuilderSettings.
+
 	builderSettings struct {
 		Parallel int     `json:"parallel"`
-		MemoryMB int     `json:"memory_mb,omitempty"` // protocol 43
-		CPUs     float64 `json:"cpus,omitempty"`      // protocol 43
+		MemoryMB int     `json:"memory_mb,omitempty"`
+		CPUs     float64 `json:"cpus,omitempty"`
 	}
-	// builderStatus is node.BuilderStatus.
+
 	builderStatus struct {
 		Running  bool    `json:"running"`
 		MemoryMB int     `json:"memory_mb"`
@@ -303,13 +295,13 @@ type (
 	trafficResult struct {
 		Hosts capped[wireHostTraffic] `json:"hosts"`
 	}
-	// wireDiskUsage is node.DiskUsage.
+
 	wireDiskUsage struct {
 		ImagesRunning     int64                   `json:"images_running"`
 		ImagesKept        int64                   `json:"images_kept"`
 		ImagesReclaimable int64                   `json:"images_reclaimable"`
-		ImagesRollbacks   int64                   `json:"images_rollbacks,omitempty"` // protocol 34
-		ScanLeftovers     int64                   `json:"scan_leftovers,omitempty"`   // protocol 34
+		ImagesRollbacks   int64                   `json:"images_rollbacks,omitempty"`
+		ScanLeftovers     int64                   `json:"scan_leftovers,omitempty"`
 		ImagesOther       int64                   `json:"images_other"`
 		ImagesShared      int64                   `json:"images_shared"`
 		Volumes           capped[wireVolumeUsage] `json:"volumes"`
@@ -321,20 +313,20 @@ type (
 		Name         string `json:"name"`
 		Service      string `json:"service,omitempty"`
 		ControlPlane string `json:"control_plane,omitempty"`
-		Role         string `json:"role,omitempty"` // protocol 34
+		Role         string `json:"role,omitempty"`
 		Bytes        int64  `json:"bytes"`
 	}
 	dialRequest struct {
 		ContainerID string `json:"container_id"`
 		Port        int    `json:"port"`
 	}
-	// probeRequest is node.ProbeRequest (protocol 19).
+
 	probeRequest struct {
 		URL          string `json:"url"`
 		ExpectStatus int    `json:"expect_status,omitempty"`
 		TimeoutMS    int64  `json:"timeout_ms"`
 	}
-	// probeResult is node.ProbeResult.
+
 	probeResult struct {
 		Up        bool   `json:"up"`
 		Status    int    `json:"status,omitempty"`
@@ -343,9 +335,6 @@ type (
 	}
 )
 
-// capped is a list in a node's answer: decoding fails with errTooMany past
-// maxListItems elements, before they are allocated. It encodes like a
-// plain slice.
 type capped[T any] []T
 
 // UnmarshalJSON implements json.Unmarshaler, one element at a time.
@@ -373,7 +362,7 @@ func (l *capped[T]) UnmarshalJSON(b []byte) error {
 		}
 		out = append(out, v)
 	}
-	if _, err := d.Token(); err != nil { // the closing ]
+	if _, err := d.Token(); err != nil {
 		return err
 	}
 	*l = out
@@ -450,12 +439,11 @@ type wireSpec struct {
 	Mounts      []wireMount       `json:"mounts,omitempty"`
 	MemoryBytes int64             `json:"memory_bytes,omitempty"`
 	NanoCPUs    int64             `json:"nano_cpus,omitempty"`
-	// Health is new in protocol 13 (healthProtocol); older nodes ignore
-	// it and start the container without an ongoing check.
+
 	Health *wireLivenessCheck `json:"health,omitempty"`
-	// ExtraHosts is new in protocol 26 (TraceAppsProtocol).
+
 	ExtraHosts []string `json:"extra_hosts,omitempty"`
-	// Args is new in protocol 29 (ExecFormProtocol).
+
 	Args []string `json:"args,omitempty"`
 }
 
@@ -491,12 +479,10 @@ func (w wireSpec) node() node.ContainerSpec {
 	return s
 }
 
-// wireLivenessCheck is node.LivenessCheck on the wire (protocol 13).
 type wireLivenessCheck struct {
 	Port int    `json:"port"`
 	Path string `json:"path,omitempty"`
-	// Kind is optional like wireHealthCheck's: an older node ignores it
-	// and has dock-probe run the TCP check.
+
 	Kind            string `json:"kind,omitempty"`
 	IntervalMS      int64  `json:"interval_ms,omitempty"`
 	TimeoutMS       int64  `json:"timeout_ms,omitempty"`
@@ -505,7 +491,6 @@ type wireLivenessCheck struct {
 	StartIntervalMS int64  `json:"start_interval_ms,omitempty"`
 }
 
-// jobRequest is RunJob's argument (protocol 2).
 type jobRequest struct {
 	Name        string            `json:"name"`
 	Image       string            `json:"image"`
@@ -516,11 +501,11 @@ type jobRequest struct {
 	Mounts      []wireMount       `json:"mounts,omitempty"`
 	MemoryBytes int64             `json:"memory_bytes,omitempty"`
 	NanoCPUs    int64             `json:"nano_cpus,omitempty"`
-	// Pause is node.JobSpec.Pause (protocol 15, SnapshotProtocol).
+
 	Pause []string `json:"pause,omitempty"`
-	// Sync is node.JobSpec.Sync (protocol 21, MoveSyncProtocol).
+
 	Sync bool `json:"sync,omitempty"`
-	// Dock is node.JobSpec.Dock (protocol 33, SidecarProtocol).
+
 	Dock bool `json:"dock,omitempty"`
 }
 
@@ -540,9 +525,6 @@ func (w jobRequest) node() node.JobSpec {
 	}
 }
 
-// jobResult is RunJob's answer. Output is at most node.MaxJobOutput
-// bytes, so the frame stays under maxMessage unless it is mostly bytes
-// JSON escapes; the node trims it further if needed (trimJobOutput).
 type jobResult struct {
 	ExitCode int    `json:"exit_code"`
 	Output   string `json:"output,omitempty"`
@@ -559,7 +541,7 @@ type wireContainer struct {
 	ExitCode     int        `json:"exit_code,omitempty"`
 	RestartCount int        `json:"restart_count,omitempty"`
 	OOMKilled    bool       `json:"oom_killed,omitempty"`
-	// Health and HealthOutput are new in protocol 13.
+
 	Health       string `json:"health,omitempty"`
 	HealthOutput string `json:"health_output,omitempty"`
 	// AnonymousVolumes is new with ADR 0052; older nodes leave it out.
@@ -601,9 +583,7 @@ func fromWireContainers(ws []wireContainer) []node.Container {
 type wireHealthCheck struct {
 	Path string `json:"path,omitempty"`
 	Port int    `json:"port,omitempty"`
-	// Kind (node.HealthKind) came without a protocol bump: a node that
-	// doesn't know the field ignores it (its JSON decoder allows unknown
-	// fields) and runs the TCP check, as before it existed.
+
 	Kind       string `json:"kind,omitempty"`
 	TimeoutMS  int64  `json:"timeout_ms,omitempty"`
 	IntervalMS int64  `json:"interval_ms,omitempty"`
@@ -642,13 +622,13 @@ type wireEvent struct {
 	Labels      wireLabels `json:"labels"`
 	Action      string     `json:"action"`
 	ExitCode    int        `json:"exit_code,omitempty"`
-	// Health is new in protocol 13: a health_status event's new state.
+
 	Health string    `json:"health,omitempty"`
 	Time   time.Time `json:"time"`
 	// Request is new in protocol 22: what woke an environment, on an
 	// ActionWake event (ADR 0070).
 	Request string `json:"request,omitempty"`
-	// Role is new in protocol 33: a sidecar's event (SidecarProtocol).
+
 	Role string `json:"role,omitempty"`
 }
 
@@ -660,8 +640,6 @@ func (w wireEvent) node() node.ContainerEvent {
 	return node.ContainerEvent{ContainerID: w.ContainerID, Labels: w.Labels.node(), Action: w.Action, ExitCode: w.ExitCode, Health: w.Health, Time: w.Time, Request: w.Request, Role: w.Role}
 }
 
-// sidecarRequest is ensure-sidecar's argument (protocol 33): the sidecar
-// travels as a container spec, the fields they share.
 type sidecarRequest struct {
 	Spec wireSpec `json:"spec"`
 }
@@ -686,16 +664,13 @@ type wireRoute struct {
 	Upstream   string   `json:"upstream,omitempty"`
 	RedirectTo string   `json:"redirect_to,omitempty"`
 	PathPrefix string   `json:"path_prefix,omitempty"`
-	// Access is new in protocol 5 (AccessProtocol).
+
 	Access *wireAccess `json:"access,omitempty"`
-	// Traffic is new in protocol 6 (TrafficProtocol); older nodes don't
-	// count.
+
 	Traffic bool `json:"traffic,omitempty"`
-	// TunnelOnly is new in protocol 9 (TunnelListenerProtocol); routes
-	// with it aren't sent to older nodes at all.
+
 	TunnelOnly bool `json:"tunnel_only,omitempty"`
-	// Analytics is new in protocol 10 (AnalyticsProtocol); older nodes
-	// get routes without it.
+
 	Analytics []wireAnalyticsHosts `json:"analytics,omitempty"`
 	// Stopped is new in protocol 17 (ADR 0050); older nodes ignore it and
 	// proxy to Upstream, the stopped release's port, so they answer 502.
@@ -722,21 +697,18 @@ type wireRoute struct {
 	Crawlers bots.Rules `json:"crawlers,omitempty"`
 }
 
-// wireAnalyticsHosts is node.AnalyticsHosts.
 type wireAnalyticsHosts struct {
 	Hostnames []string `json:"hostnames"`
 	Tag       string   `json:"tag"`
 	Script    bool     `json:"script,omitempty"`
 }
 
-// wireAccess is node.Access; the key travels as base64.
 type wireAccess struct {
 	Username     string `json:"username,omitempty"`
 	PasswordHash string `json:"password_hash,omitempty"`
 	Key          []byte `json:"key,omitempty"`
 	LoginURL     string `json:"login_url,omitempty"`
-	// ProbeKey is optional and newer than protocol 5: an older node
-	// leaves it out and keeps asking uptime probes for the password.
+
 	ProbeKey []byte `json:"probe_key,omitempty"`
 }
 
@@ -805,9 +777,6 @@ func (w wireDomainCheck) node() node.DomainCheck {
 	return node.DomainCheck{ExpectedIPs: w.ExpectedIPs, ResolvedIPs: w.ResolvedIPs, DNSOK: w.DNSOK, CertificateOK: w.CertificateOK, Error: w.Error}
 }
 
-// wireHostTraffic is node.HostTraffic; the duration travels as
-// milliseconds. Nodes before v0.13.0 also send a "visitors" sketch, which is
-// ignored.
 type wireHostTraffic struct {
 	Host       string                `json:"host"`
 	Requests   uint64                `json:"requests"`
@@ -892,7 +861,7 @@ type wireHostStats struct {
 	MemoryAvailable uint64           `json:"memory_available"`
 	Load1           float64          `json:"load1"`
 	Disks           capped[wireDisk] `json:"disks,omitempty"`
-	// MemoryParts is the memory breakdown; nodes before it send none.
+
 	MemoryParts capped[wireMemoryPart] `json:"memory_parts,omitempty"`
 }
 
@@ -983,13 +952,10 @@ func fromWireDiskUsage(w wireDiskUsage) node.DiskUsage {
 	return d
 }
 
-// tunnelRequest is ensure-tunnel's argument: the tunnel cloudflared runs,
-// or none (Spec nil) to stop it.
 type tunnelRequest struct {
 	Spec *wireTunnelSpec `json:"spec,omitempty"`
 }
 
-// wireTunnelSpec is node.TunnelSpec on the wire. Token is a secret.
 type wireTunnelSpec struct {
 	Token    string `json:"token"`
 	Hostname string `json:"hostname"`
@@ -997,26 +963,23 @@ type wireTunnelSpec struct {
 
 // Analytics (ADR 0037).
 
-// setAnalyticsRequest is node.AnalyticsConfig.
 type setAnalyticsRequest struct {
 	Salts map[int64][]byte `json:"salts"`
 	// YearSalts are new with ADR 0122; an older node ignores them and
 	// keeps no person IDs.
 	YearSalts map[int][]byte `json:"year_salts,omitempty"`
-	// Sites null keeps the server's rules; {} clears them.
+
 	Sites map[int64]wireSiteRules `json:"sites"`
-	// TraceKey is the trace ingest's key while tracing is on (protocol
-	// 25); an older node has no trace ingest and ignores it.
+
 	TraceKey []byte `json:"trace_key,omitempty"`
 }
 
-// wireSiteRules is node.SiteRules.
 type wireSiteRules struct {
 	ExcludedPaths []string `json:"excluded_paths,omitempty"`
 	IgnoredIPs    []string `json:"ignored_ips,omitempty"`
-	// ErrorsOff is new in A2; an older node ignores it and collects.
+
 	ErrorsOff bool `json:"errors_off,omitempty"`
-	// Replay settings, new in protocol 12; an older node records nothing.
+
 	ReplayPercent int  `json:"replay_percent,omitempty"`
 	MaskAllText   bool `json:"mask_all_text,omitempty"`
 	// Consent is new with ADR 0085; an older node ignores it and records
@@ -1028,12 +991,10 @@ type wireSiteRules struct {
 
 type tailSpoolRequest struct {
 	After uint64 `json:"after"`
-	// Spool is node.Spool; empty is the events' (protocol 12).
+
 	Spool string `json:"spool,omitempty"`
 }
 
-// wireSpoolBatch is node.SpoolBatch; the events travel as one string of
-// JSON lines.
 type wireSpoolBatch struct {
 	Position uint64 `json:"position"`
 	Events   string `json:"events"`
@@ -1055,8 +1016,6 @@ type ackSpoolRequest struct {
 	Spool    string `json:"spool,omitempty"`
 }
 
-// analyticsStoreRequest is run-analytics-store's spec. The binary goes by
-// its hash: the node runs the copy it received with that hash.
 type analyticsStoreRequest struct {
 	Spec wireAnalyticsStoreSpec `json:"spec"`
 }
@@ -1065,24 +1024,19 @@ type wireAnalyticsStoreSpec struct {
 	SHA256      string `json:"sha256"`
 	Token       string `json:"token"`
 	MemoryBytes int64  `json:"memory_bytes"`
-	// Kind is the store, "" for analytics (protocol 24).
+
 	Kind string `json:"kind,omitempty"`
 }
 
-// storeKindRequest names the store remove-analytics-store and
-// dial-analytics act on, "" for analytics (protocol 24). An older node
-// reads it as an empty request, so the client never sends a kind to one.
 type storeKindRequest struct {
 	Kind string `json:"kind,omitempty"`
 }
 
-// putAnalyticsBinaryRequest precedes the binary's bytes.
 type putAnalyticsBinaryRequest struct {
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
 }
 
-// toWirePrune is a prune request on the wire.
 func toWirePrune(req node.PruneImagesRequest) pruneImagesRequest {
 	return pruneImagesRequest{
 		Keep: req.Keep, Repos: req.Repos, Unneeded: req.Unneeded, Pinned: req.Pinned, Protect: req.Protect,
@@ -1090,7 +1044,6 @@ func toWirePrune(req node.PruneImagesRequest) pruneImagesRequest {
 	}
 }
 
-// node is the request a node's runtime gets.
 func (a pruneImagesRequest) node() node.PruneImagesRequest {
 	return node.PruneImagesRequest{
 		Keep: a.Keep, Repos: a.Repos, Unneeded: a.Unneeded, Pinned: a.Pinned, Protect: a.Protect,

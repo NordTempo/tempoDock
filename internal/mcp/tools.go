@@ -13,10 +13,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/mcpkit"
 )
 
-// Tool inputs. Project and environment default to what the token is
-// limited to, so an agent with a token for shop/staging only names the
-// service.
-
 // ProjectInput names a project. The instructions say once what the
 // defaults are, rather than every tool's schema.
 type ProjectInput struct {
@@ -35,8 +31,6 @@ type ServiceInput struct {
 	Service string `json:"service"`
 }
 
-// projectOf, envOf and serviceOf resolve an input to a reference, filling in the
-// token's limits. Core still checks the result against them.
 func projectOf(c *call, in ProjectInput) (string, error) {
 	if p := in.Project; p != "" {
 		return p, nil
@@ -76,8 +70,6 @@ func serviceOf(c *call, in ServiceInput) (core.ServiceRef, error) {
 	return core.ServiceRef{Project: e.Project, Environment: e.Environment, Service: in.Service}, nil
 }
 
-// whoLine says who the caller is and what it may do: whoami's summary, and
-// the last line of the instructions.
 func whoLine(me apitypes.Me) string {
 	where := "every project"
 	switch {
@@ -94,9 +86,6 @@ func whoLine(me apitypes.Me) string {
 	return fmt.Sprintf("%s %q, scope %s, limited to %s: may %s.", me.Kind, me.Name, me.Scope, where, can)
 }
 
-// filterLimits fills a filter's project and environment from the token's
-// limits, as envOf does for the tools that act on one: tools/list leaves
-// both out for a token limited to them.
 func filterLimits(c *call, project, env string) (string, string) {
 	if project == "" {
 		project = c.Actor.ProjectName
@@ -107,8 +96,6 @@ func filterLimits(c *call, project, env string) (string, string) {
 	return project, env
 }
 
-// addPlatformTools registers the tools for projects, services, releases,
-// logs, variables, domains, previews, servers, the audit log and alerts.
 func (h *handler) addPlatformTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "whoami", "Who am I",
 		"The token's name, scope and the project and environment it is limited to.",
@@ -406,7 +393,7 @@ func (h *handler) addPlatformTools(s *mcpkit.Server[core.Actor]) {
 			if err != nil {
 				return mcpkit.Reply{}, err
 			}
-			// A filter over the last 100 lines rarely finds what it's for.
+
 			def := 100
 			if in.Grep != "" || in.Stderr {
 				def = 1000
@@ -532,8 +519,6 @@ func (h *handler) addPlatformTools(s *mcpkit.Server[core.Actor]) {
 	h.addServiceTools(s)
 }
 
-// addReleaseTools registers the tools that start releases, and
-// wait_for_release. Each waits for its releases to finish (waitReleases).
 func (h *handler) addReleaseTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "wait_for_release", "Wait for a release",
 		"Wait for a deploying release (default the in-flight one) to end, and return it like deploy_image.",
@@ -556,8 +541,7 @@ func (h *handler) addReleaseTools(s *mcpkit.Server[core.Actor]) {
 					return mcpkit.Reply{}, err
 				}
 			} else {
-				// Only one release of a service deploys at a time, and it
-				// is the newest.
+
 				rels, err := h.core.ListReleases(ctx, c.Actor, ref, 1)
 				if err != nil {
 					return mcpkit.Reply{}, err
@@ -658,7 +642,7 @@ func (h *handler) addReleaseTools(s *mcpkit.Server[core.Actor]) {
 			}
 			summary := waitSummary("Start", vs)
 			if v := vs[0]; v.Status == apitypes.ReleaseFailed {
-				// Not waitSummary's "the previous one still serves": nothing does.
+
 				summary = fmt.Sprintf("Start: %s #%d failed (%s). The service stays stopped. Read error and logs, fix, then start_service again or deploy.", v.Service, v.Number, v.ErrorCode)
 			}
 			return mcpkit.Reply{Summary: summary, Data: vs[0]}, nil
@@ -806,7 +790,6 @@ func (h *handler) addReleaseTools(s *mcpkit.Server[core.Actor]) {
 		})
 }
 
-// waitOne waits for one release and replies with it.
 func (h *handler) waitOne(ctx context.Context, c *call, action string, rel apitypes.Release, wait time.Duration) (mcpkit.Reply, error) {
 	vs, err := h.waitReleases(ctx, c, []apitypes.Release{rel}, wait)
 	if err != nil {
@@ -815,8 +798,6 @@ func (h *handler) waitOne(ctx context.Context, c *call, action string, rel apity
 	return mcpkit.Reply{Summary: waitSummary(action, vs), Data: vs[0]}, nil
 }
 
-// addConfigTools registers the tools for variables, staged changes and
-// domains.
 func (h *handler) addConfigTools(s *mcpkit.Server[core.Actor]) {
 	mcpkit.AddTool(s, "list_variables", "List variables",
 		"An environment's variables, shared and per service, with staged changes. Names only unless reveal (admin).",
@@ -1008,8 +989,6 @@ func (h *handler) addConfigTools(s *mcpkit.Server[core.Actor]) {
 		})
 }
 
-// domainReply waits for the release a domain change started, if any, and
-// replies with the domain.
 func (h *handler) domainReply(ctx context.Context, c *call, ref core.ServiceRef, dc apitypes.DomainChange) (mcpkit.Reply, error) {
 	out := map[string]any{"domain": dc.Domain}
 	summary := fmt.Sprintf("Added %s to %s", domainLine(dc.Domain), ref)
@@ -1035,7 +1014,6 @@ func (h *handler) domainReply(ctx context.Context, c *call, ref core.ServiceRef,
 	return mcpkit.Reply{Summary: summary, Data: out}, nil
 }
 
-// list joins names for a summary, or says none.
 func list(names []string) string {
 	if len(names) == 0 {
 		return "none"
@@ -1051,13 +1029,10 @@ type projectFileInput struct {
 	Prune       bool   `json:"prune,omitempty" doc:"Also remove what the file doesn't mention (never volumes or environments)."`
 }
 
-// request is the API request, its environment defaulting to the one
-// the caller is limited to (tools/list leaves the argument out for it).
 func (in projectFileInput) request(c *call) apitypes.ApplyRequest {
 	return apitypes.ApplyRequest{File: in.File, Environment: cmp.Or(in.Environment, c.Actor.EnvironmentName), Prune: in.Prune}
 }
 
-// planSummary counts a plan's lines for a tool's summary.
 func planSummary(p apitypes.ApplyPlan) string {
 	s := fmt.Sprintf("Plan for %s: %d changes, %d kept (not in the file), %d need a person.", p.Project, len(p.Changes), len(p.Kept), len(p.Manual))
 	for _, m := range p.Manual {
@@ -1066,11 +1041,6 @@ func planSummary(p apitypes.ApplyPlan) string {
 	return s
 }
 
-// discardInput names staged changes as short strings rather than the
-// API's objects, which cost an agent's context in every tools/list:
-// variables KEY (shared) or service.KEY, settings service.field, volumes
-// service.name, domains service or service.hostname. Variable keys and
-// service names have no dots, so the first one splits.
 type discardInput struct {
 	EnvInput
 	Variables []string `json:"variables,omitempty" doc:"KEY (shared) or service.KEY."`
@@ -1080,7 +1050,6 @@ type discardInput struct {
 	Services  []string `json:"services,omitempty" doc:"Staged services to drop, with all staged on them."`
 }
 
-// request is the API's discard request.
 func (in discardInput) request() apitypes.DiscardChangesRequest {
 	r := apitypes.DiscardChangesRequest{Services: in.Services}
 	for _, v := range in.Variables {

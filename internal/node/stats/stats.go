@@ -43,18 +43,12 @@ type Reader struct {
 
 	mu  sync.Mutex
 	buf []byte
-	// path is the file being read, built in place; its first dirLen bytes
-	// are the current directory.
+
 	path   []byte
 	dirLen int
-	// layout is how Docker names container cgroups here, found from the
-	// first container that exists.
+
 	layout layout
 
-	// The memory breakdown's state (memory.go): describe is
-	// Options.Container, units and ctrs remember unit names and described
-	// containers until a walk (gen) doesn't see them, and dirBuf holds
-	// directory entries.
 	describe    func(ctx context.Context, id string) (node.MemoryPart, error)
 	units, ctrs map[string]*owner
 	gen         uint32
@@ -64,11 +58,10 @@ type Reader struct {
 type layout int
 
 const (
-	_ layout = iota // not found yet
-	// layoutSystemd is Docker's systemd cgroup driver (the default on
-	// systemd hosts): system.slice/docker-<id>.scope.
+	_ layout = iota
+
 	layoutSystemd
-	// layoutCgroupfs is the cgroupfs driver: docker/<id>.
+
 	layoutCgroupfs
 )
 
@@ -126,7 +119,7 @@ func (r *Reader) ContainerStats(_ context.Context, ids []string) ([]node.Contain
 		}
 		s, err := r.container()
 		if errors.Is(err, fs.ErrNotExist) {
-			continue // gone between listing and reading
+			continue
 		}
 		if err != nil {
 			return out, err
@@ -137,8 +130,6 @@ func (r *Reader) ContainerStats(_ context.Context, ids []string) ([]node.Contain
 	return out, nil
 }
 
-// containerDir points the path buffer at id's cgroup directory and
-// reports whether there is one.
 func (r *Reader) containerDir(id string) bool {
 	switch r.layout {
 	case layoutSystemd:
@@ -160,7 +151,6 @@ func (r *Reader) containerDir(id string) bool {
 	return false
 }
 
-// container reads the cgroup directory containerDir set.
 func (r *Reader) container() (node.ContainerStats, error) {
 	var s node.ContainerStats
 	b, err := r.read("/cpu.stat")
@@ -175,13 +165,12 @@ func (r *Reader) container() (node.ContainerStats, error) {
 	if b, err = r.read("/memory.max"); err != nil {
 		return s, err
 	}
-	s.MemoryLimit = parseUint(bytes.TrimSpace(b)) // "max" parses as 0: no limit
+	s.MemoryLimit = parseUint(bytes.TrimSpace(b))
 	if b, err = r.read("/memory.stat"); err != nil {
 		return s, err
 	}
 	s.Memory = workingSet(usage, field(b, "inactive_file "))
-	// io.stat is missing when the io controller isn't enabled; then there
-	// is simply no IO to report.
+
 	if b, err = r.read("/io.stat"); err == nil {
 		s.IORead, s.IOWrite = parseIOStat(b)
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -190,7 +179,6 @@ func (r *Reader) container() (node.ContainerStats, error) {
 	return s, nil
 }
 
-// setDir sets the directory read's names are relative to.
 func (r *Reader) setDir(parts ...string) {
 	r.path = r.path[:0]
 	for _, p := range parts {
@@ -199,11 +187,8 @@ func (r *Reader) setDir(parts ...string) {
 	r.dirLen = len(r.path)
 }
 
-// read reads a small file in the current directory into the shared
-// buffer, growing it for files that don't fit. The result is valid until
-// the next read.
 func (r *Reader) read(name string) ([]byte, error) {
-	r.path = append(append(r.path[:r.dirLen], name...), 0) // NUL-terminated for open
+	r.path = append(append(r.path[:r.dirLen], name...), 0)
 	fd, errno := open(r.path)
 	if errno != 0 {
 		return nil, r.pathError("open", errno)
@@ -232,8 +217,6 @@ func (r *Reader) pathError(op string, err error) error {
 	return &fs.PathError{Op: op, Path: string(r.path[:len(r.path)-1]), Err: err}
 }
 
-// workingSet is memory usage without inactive page cache, which the
-// kernel reclaims first; `docker stats` reports the same.
 func workingSet(usage, inactiveFile uint64) uint64 {
 	if inactiveFile < usage {
 		return usage - inactiveFile
@@ -241,28 +224,25 @@ func workingSet(usage, inactiveFile uint64) uint64 {
 	return usage
 }
 
-// parseProcStat reads the aggregate "cpu" line of /proc/stat: busy and
-// total ticks, and the number of per-CPU lines.
 func parseProcStat(b []byte) (busy, total uint64, cpus int) {
 	for len(b) > 0 {
 		var line []byte
 		line, b, _ = bytes.Cut(b, []byte{'\n'})
 		if !bytes.HasPrefix(line, []byte("cpu")) {
-			break // the cpu lines come first
+			break
 		}
 		if len(line) > 3 && line[3] != ' ' {
 			cpus++
 			continue
 		}
-		// cpu user nice system idle iowait irq softirq steal guest guest_nice;
-		// guest time is already counted in user and nice.
+
 		for i, f := range bytes.Fields(line[3:]) {
 			if i >= 8 {
 				break
 			}
 			v := parseUint(f)
 			total += v
-			if i != 3 && i != 4 { // idle and iowait
+			if i != 3 && i != 4 {
 				busy += v
 			}
 		}
@@ -270,19 +250,16 @@ func parseProcStat(b []byte) (busy, total uint64, cpus int) {
 	return busy, total, cpus
 }
 
-// parseMeminfo returns MemTotal and MemAvailable in bytes.
 func parseMeminfo(b []byte) (total, available uint64) {
 	return field(b, "MemTotal:") * 1024, field(b, "MemAvailable:") * 1024
 }
 
-// parseLoad1 reads the first number of /proc/loadavg.
 func parseLoad1(b []byte) float64 {
 	f, _, _ := bytes.Cut(bytes.TrimSpace(b), []byte{' '})
 	v, _ := strconv.ParseFloat(string(f), 64)
 	return v
 }
 
-// parseIOStat sums rbytes and wbytes over the devices in io.stat.
 func parseIOStat(b []byte) (read, write uint64) {
 	for len(b) > 0 {
 		var f []byte
@@ -297,7 +274,6 @@ func parseIOStat(b []byte) (read, write uint64) {
 	return read, write
 }
 
-// field finds the line starting with key and parses the number after it.
 func field(b []byte, key string) uint64 {
 	for len(b) > 0 {
 		var line []byte
@@ -309,7 +285,6 @@ func field(b []byte, key string) uint64 {
 	return 0
 }
 
-// parseUint parses leading decimal digits; anything else (like "max") is 0.
 func parseUint(b []byte) uint64 {
 	var v uint64
 	for _, c := range b {

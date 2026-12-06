@@ -29,28 +29,23 @@ func Execute() int {
 	return run(ctx, os.Args[1:], output.Std())
 }
 
-// globals is state shared by all commands.
 type globals struct {
 	ctx  context.Context
 	io   *output.IO
 	json bool
-	// jsonFile is --json-file: where the --json value goes as well.
+
 	jsonFile string
-	// org is --org: the organization to act in, over DOCK_ORG, the link's
-	// and the context's.
+
 	org string
 	// reason is --reason: why this command's changes are made, shown with
 	// an access request they file (ADR 0044).
 	reason string
-	// started is set once flags and arguments were accepted, so errors
-	// before that point are usage errors.
+
 	started bool
-	// warnedPlain is set once connect warned that the server is plain
-	// http, so a command that connects twice warns once.
+
 	warnedPlain bool
 }
 
-// run executes one command line against io and returns the exit code.
 func run(ctx context.Context, args []string, io *output.IO) int {
 	g := &globals{io: io, ctx: ctx}
 	root := newRoot(g)
@@ -66,7 +61,7 @@ func run(ctx context.Context, args []string, io *output.IO) int {
 		return 0
 	}
 	if code, ok := errors.AsType[exitStatus](err); ok {
-		return int(code) // `dock run`: the command's own status, nothing to print
+		return int(code)
 	}
 	io.JSON = g.json
 	if p, ok := errors.AsType[*apiclient.Problem](err); ok {
@@ -79,10 +74,6 @@ func run(ctx context.Context, args []string, io *output.IO) int {
 	return int(output.ExitCodeOf(err))
 }
 
-// flagLocations names the command's flags in p's validation errors where
-// a request field is one ("body.pre_deploy_timeout_seconds" is
-// --pre-deploy-timeout, in seconds): the API's field names mean nothing
-// to someone who typed flags.
 func flagLocations(cmd *cobra.Command, p *apiclient.Problem) {
 	for i, d := range p.Errors {
 		_, field, ok := strings.Cut(d.Location, ".")
@@ -104,7 +95,6 @@ func flagLocations(cmd *cobra.Command, p *apiclient.Problem) {
 	}
 }
 
-// newRoot is the `dock` command with every subcommand, sharing g.
 func newRoot(g *globals) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "dock",
@@ -118,8 +108,7 @@ func newRoot(g *globals) *cobra.Command {
 			if g.jsonFile == "" {
 				return nil
 			}
-			// Emptied now, so a bad path fails before anything is done and
-			// no stale result is left behind.
+
 			if err := os.WriteFile(g.jsonFile, nil, 0o600); err != nil {
 				return &output.Error{Exit: output.ExitUsage, Err: err, Hint: "Pass --json-file a path in a directory that exists and you can write to."}
 			}
@@ -148,7 +137,6 @@ func newRoot(g *globals) *cobra.Command {
 	return root
 }
 
-// addGroup adds cmds to root under a help heading.
 func addGroup(root *cobra.Command, id, title string, cmds ...*cobra.Command) {
 	root.AddGroup(&cobra.Group{ID: id, Title: title})
 	for _, c := range cmds {
@@ -157,8 +145,6 @@ func addGroup(root *cobra.Command, id, title string, cmds ...*cobra.Command) {
 	}
 }
 
-// group makes cmd a parent of subcommands that shows help when run alone
-// and fails with a usage error on an unknown subcommand.
 func group(cmd *cobra.Command) *cobra.Command {
 	cmd.Args = cobra.ArbitraryArgs
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -174,7 +160,6 @@ func group(cmd *cobra.Command) *cobra.Command {
 	return cmd
 }
 
-// userConfig is the loaded CLI config and where to save it.
 type userConfig struct {
 	*clientconfig.Config
 	path string
@@ -194,15 +179,11 @@ func loadConfig() (userConfig, error) {
 
 func (c userConfig) save() error { return c.Save(c.path) }
 
-// resolve picks the context for the current directory (see
-// clientconfig.Config.Resolve) and turns failures into exit-coded errors.
 func (c userConfig) resolve() (clientconfig.Resolved, error) {
 	_, link := c.currentLink()
 	return c.resolveFor(link)
 }
 
-// currentLink returns the link that applies to the working directory and
-// the directory it is stored under, or nil.
 func (c userConfig) currentLink() (string, *clientconfig.Link) {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -215,7 +196,6 @@ func (c userConfig) currentLink() (string, *clientconfig.Link) {
 	return dir, &l
 }
 
-// resolveFor is resolve with a given link (which may be nil).
 func (c userConfig) resolveFor(link *clientconfig.Link) (clientconfig.Resolved, error) {
 	r, err := c.Resolve(link)
 	switch {
