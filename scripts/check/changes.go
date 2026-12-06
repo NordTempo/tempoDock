@@ -24,19 +24,9 @@ type change struct {
 // findChange compares the working tree with base, or by default with its
 // merge base with origin/main (then upstream/main, then main).
 func findChange(root, base string) (change, error) {
-	label := base
-	if base == "" {
-		for _, ref := range []string{"origin/main", "upstream/main", "main"} {
-			if mb, err := git(root, "merge-base", "HEAD", ref); err == nil {
-				base, label = mb, ref
-				break
-			}
-		}
-		if base == "" {
-			return change{}, errors.New("no origin/main to compare with: git fetch origin main, or pass BASE=<rev>; FULL=1 checks everything")
-		}
-	} else if _, err := git(root, "rev-parse", "--verify", "--quiet", base+"^{commit}"); err != nil {
-		return change{}, fmt.Errorf("BASE=%s is not a commit", base)
+	base, label, err := resolveBase(root, base)
+	if err != nil {
+		return change{}, err
 	}
 	// -z: names as they are, not quoted ("caf\303\251.go").
 	diff, err := git(root, "diff", "-z", "--name-only", "--no-renames", base)
@@ -62,6 +52,24 @@ func findChange(root, base string) (change, error) {
 	}
 	c.goCode, c.web, c.site, err = classify(root, c.files)
 	return c, err
+}
+
+// resolveBase returns the commit to compare with and how to name it:
+// base when given, or else the merge base with origin/main (then
+// upstream/main, then main).
+func resolveBase(root, base string) (commit, label string, err error) {
+	if base != "" {
+		if _, err := git(root, "rev-parse", "--verify", "--quiet", base+"^{commit}"); err != nil {
+			return "", "", fmt.Errorf("BASE=%s is not a commit", base)
+		}
+		return base, base, nil
+	}
+	for _, ref := range []string{"origin/main", "upstream/main", "main"} {
+		if mb, err := git(root, "merge-base", "HEAD", ref); err == nil {
+			return mb, ref, nil
+		}
+	}
+	return "", "", errors.New("no origin/main to compare with: git fetch origin main, or pass BASE=<rev>; FULL=1 checks everything")
 }
 
 // classify runs scripts/ci/changes.sh on files: whether they reach Go,

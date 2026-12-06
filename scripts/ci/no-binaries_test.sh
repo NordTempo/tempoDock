@@ -38,6 +38,7 @@ mkdir -p web && head -c 1100000 /dev/zero | tr '\0' 'a' >web/openapi.json && git
 printf 'echo hi\n' >run && chmod +x run && git add run && expect fail "an executable without #!"
 printf '#!/bin/sh\necho hi\n' >run.sh && chmod +x run.sh && git add run.sh && expect pass "an executable script"
 printf 'MZ is how this note starts\n' >note.txt && git add note.txt && expect pass "a text file starting with MZ"
+printf 'hei\n' >café.txt && git add café.txt && expect pass "a name with bytes over ASCII"
 
 # Locally (make check) the uncommitted ones count too.
 { printf '\000'; head -c 2048 /dev/urandom; } >untracked.bin

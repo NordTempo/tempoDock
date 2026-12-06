@@ -63,9 +63,11 @@ fail() {
 # which is HEAD in CI; locally (make check) that takes in uncommitted
 # changes, and untracked files get the same verdict from grep -I (an
 # empty pattern matches blank lines, so only binary content fails it).
+# core.quotePath=false: a name with bytes over ASCII (café.txt) as it is;
+# git still quotes one with a tab, newline, quote or backslash.
 list="${TMPDIR:-/tmp}/no-binaries.$$"
-git diff --numstat --diff-filter=ACMR --no-renames "$base" >"$list"
-git ls-files --others --exclude-standard | while IFS= read -r path; do
+git -c core.quotePath=false diff --numstat --diff-filter=ACMR --no-renames "$base" >"$list"
+git -c core.quotePath=false ls-files --others --exclude-standard | while IFS= read -r path; do
 	if [ -s "$path" ] && ! grep -Iq '' "$path"; then added=-; else added=0; fi
 	printf '%s\t0\t%s\n' "$added" "$path"
 done >>"$list"

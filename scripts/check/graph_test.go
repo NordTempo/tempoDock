@@ -10,7 +10,8 @@ import (
 )
 
 // testGraph is a small module: core imports store, api imports core,
-// cli's tests import api, and docs/guide embeds its markdown.
+// cli's tests import api, docs/guide embeds its markdown, and mail embeds
+// its templates directory.
 func testGraph() *graph {
 	pkgs := []*pkg{
 		{ImportPath: "m/store", Dir: "internal/store"},
@@ -18,6 +19,7 @@ func testGraph() *graph {
 		{ImportPath: "m/api", Dir: "internal/api", Imports: []string{"m/core", "fmt"}},
 		{ImportPath: "m/cli", Dir: "internal/cli", XTestImports: []string{"m/api"}},
 		{ImportPath: "m/guide", Dir: "docs/guide"},
+		{ImportPath: "m/mail", Dir: "internal/mail", EmbedPatterns: []string{"all:templates"}, TestEmbedPatterns: []string{"*.golden"}},
 	}
 	g := &graph{pkgs: map[string]*pkg{}, reads: map[string][]string{
 		"docs/guide":   {"docs/guide/agents.md"},
@@ -51,6 +53,10 @@ func TestAffectedPackages(t *testing.T) {
 			[]string{"internal/core"}, []string{"internal/api", "internal/core"}},
 		{"assembly go build compiles into the package", []string{"internal/store/sum_amd64.s"},
 			[]string{"internal/store"}, []string{"internal/core", "internal/store"}},
+		{"a deleted file an embed pattern names", []string{"internal/mail/templates/invite.html"},
+			[]string{"internal/mail"}, []string{"internal/mail"}},
+		{"a deleted file a test's embed glob names", []string{"internal/mail/invite.golden"},
+			[]string{"internal/mail"}, []string{"internal/mail"}},
 		{"nothing Go reads", []string{"web/src/app.tsx", "README.md", "Makefile"}, nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -159,6 +165,23 @@ func TestGraphSeesIntegrationImports(t *testing.T) {
 	got := g.affected([]string{"internal/data/mysql/mysqltest"})
 	if !slices.Contains(got, "internal/data/mysql/wire") {
 		t.Errorf("affected %v, want internal/data/mysql/wire (its integration_test.go imports mysqltest)", got)
+	}
+}
+
+// TestOpenapiStale: the spec is regenerated for Go code internal/api
+// links and for Huma, which go.mod replaces with third_party/huma.
+func TestOpenapiStale(t *testing.T) {
+	g := testGraph()
+	for f, want := range map[string]bool{
+		"internal/store/x.go":        true,
+		"internal/store/x_test.go":   false,
+		"internal/cli/x.go":          false,
+		"third_party/huma/schema.go": true,
+		"web/src/app.tsx":            false,
+	} {
+		if got := openapiStale(plan{files: []string{f}}, g); got != want {
+			t.Errorf("%s: %v, want %v", f, got, want)
+		}
 	}
 }
 

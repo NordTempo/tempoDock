@@ -34,7 +34,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -121,7 +121,14 @@ func run(o options) int {
 		return 1
 	}
 	p := fullPlan()
-	if !o.full {
+	if o.full {
+		// no-binaries.sh still checks the branch and the uncommitted files,
+		// when there is a base to compare with (a shallow CI clone has
+		// none; CI runs it on its own).
+		if base, _, err := resolveBase(root, o.base); err == nil {
+			p.base = base
+		}
+	} else {
 		p = changePlan(ch, g)
 	}
 	if o.staticOnly {
@@ -155,7 +162,7 @@ func run(o options) int {
 // plan is what to check. A nil list of Go directories means all of them.
 type plan struct {
 	full bool
-	base string // the commit compared with, for no-binaries.sh; empty when full
+	base string // the commit compared with, for no-binaries.sh; empty when there is none
 
 	files     []string // changed files
 	goFiles   []string // changed Go files that exist, to format
@@ -262,19 +269,30 @@ func (c *checker) format(p plan) []string {
 	return files
 }
 
+// openapiStale reports whether the change can alter web/openapi.json: Go
+// code internal/api links, or a module go.mod replaces with a local
+// directory (Huma, which writes the spec).
+func openapiStale(p plan, g *graph) bool {
+	if p.full {
+		return true
+	}
+	apiDeps := g.deps("internal/api")
+	for _, f := range p.files {
+		if !strings.HasSuffix(f, ".go") || strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		if apiDeps[path.Dir(f)] || slices.ContainsFunc(g.replaced, func(r string) bool { return strings.HasPrefix(f, r+"/") }) {
+			return true
+		}
+	}
+	return false
+}
+
 // generate regenerates what the change makes stale and returns the files
 // it rewrote.
 func (c *checker) generate(p plan, g *graph) []string {
 	sqlc := p.touched("internal/store/queries/", "internal/store/migrations/", "internal/store/sqlc.yaml")
-	openapi := p.full
-	if !openapi {
-		apiDeps := g.deps("internal/api")
-		for _, f := range p.files {
-			if strings.HasSuffix(f, ".go") && !strings.HasSuffix(f, "_test.go") && apiDeps[filepath.Dir(f)] {
-				openapi = true
-			}
-		}
-	}
+	openapi := openapiStale(p, g)
 	schema := p.touched("web/openapi.json", "web/src/api/schema.d.ts")
 	recorder := p.touched("web/src/recorder/", "web/vite.recorder.config.ts", "web/pnpm-lock.yaml")
 	featuremap := p.web

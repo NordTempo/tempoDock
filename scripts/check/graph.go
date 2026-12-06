@@ -26,9 +26,14 @@ type pkg struct {
 	EmbedFiles      []string
 	TestEmbedFiles  []string
 	XTestEmbedFiles []string
-	TestGoFiles     []string
-	XTestGoFiles    []string
-	IgnoredGoFiles  []string
+	// The //go:embed patterns, to match a deleted file (EmbedFiles lists
+	// only those that exist).
+	EmbedPatterns      []string
+	TestEmbedPatterns  []string
+	XTestEmbedPatterns []string
+	TestGoFiles        []string
+	XTestGoFiles       []string
+	IgnoredGoFiles     []string
 }
 
 // graph is the root module's packages, keyed by directory relative to the
@@ -46,7 +51,7 @@ type graph struct {
 func loadGraph(root, dir string) (*graph, error) {
 	// -tags integration: integration tests import packages too, and a
 	// change to one must reach them (vet compiles them).
-	cmd := exec.Command("go", "list", "-e", "-tags", "integration", "-json=ImportPath,Dir,Imports,TestImports,XTestImports,EmbedFiles,TestEmbedFiles,XTestEmbedFiles,TestGoFiles,XTestGoFiles,IgnoredGoFiles", "./...")
+	cmd := exec.Command("go", "list", "-e", "-tags", "integration", "-json=ImportPath,Dir,Imports,TestImports,XTestImports,EmbedFiles,TestEmbedFiles,XTestEmbedFiles,EmbedPatterns,TestEmbedPatterns,XTestEmbedPatterns,TestGoFiles,XTestGoFiles,IgnoredGoFiles", "./...")
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -156,7 +161,8 @@ func pkgReads(root string, p *pkg) ([]string, error) {
 // changedPackages returns the directories of the packages a change to
 // files touches: a Go file's own package, a package that embeds a file
 // or whose tests read it (or a directory above it), and a package whose
-// testdata holds it. all is true when the change can affect every
+// testdata holds it, and a package whose //go:embed patterns name a
+// deleted file. all is true when the change can affect every
 // package: go.mod or go.sum, a module go.mod replaces with a local
 // directory (third_party/huma), or a package that is gone, whose
 // importers no longer build.
@@ -193,6 +199,13 @@ func (g *graph) changedPackages(files []string) (dirs []string, all bool) {
 				}
 			}
 		}
+		if !exists(f) {
+			for dir, p := range g.pkgs {
+				if p.embeds(f) {
+					set[dir] = true
+				}
+			}
+		}
 		if testdata >= 0 {
 			if _, ok := g.pkgs[f[:testdata]]; ok {
 				set[f[:testdata]] = true
@@ -200,6 +213,24 @@ func (g *graph) changedPackages(files []string) (dirs []string, all bool) {
 		}
 	}
 	return sortedKeys(set), false
+}
+
+// embeds reports whether one of p's //go:embed patterns names f (a path
+// relative to the repository root), or a directory above it.
+func (p *pkg) embeds(f string) bool {
+	rel, ok := strings.CutPrefix(f, p.Dir+"/")
+	if !ok {
+		return false
+	}
+	for _, pat := range slices.Concat(p.EmbedPatterns, p.TestEmbedPatterns, p.XTestEmbedPatterns) {
+		pat = strings.TrimPrefix(pat, "all:")
+		for d := rel; d != "."; d = path.Dir(d) {
+			if m, _ := path.Match(pat, d); m {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // compiled reports whether go build compiles f into its directory's
