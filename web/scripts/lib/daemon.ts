@@ -97,16 +97,11 @@ export function decide(o: Observed): Decision {
 }
 
 /**
- * devd's directory for this worktree under the temp dir (one instance
- * per checkout and TMPDIR: tools sharing an environment share it), made
- * private to this user: it holds a token, and devd deletes what is in it,
- * so one another account made in a shared temp dir is refused.
+ * The temp dir's real path, for a Dock's directories. Checked before
+ * anything is made: Vite serves web/, and what a Dock keeps (a token, a
+ * password, its data) under it, or linked into it, would be served too.
  */
-export function devdDir() {
-  const id = createHash("sha256").update(repo).digest("hex").slice(0, 10);
-  // Real paths, before anything is made: Vite serves web/, and a token
-  // and password in there (a TMPDIR under it, or linked into it) would
-  // be served too.
+export function tempRoot() {
   const parent = realpathSync(tmpdir());
   const web = realpathSync(join(repo, "web"));
   if (`${parent}${sep}`.startsWith(`${web}${sep}`)) {
@@ -114,7 +109,18 @@ export function devdDir() {
       `${tmpdir()} is inside web/, which Vite serves: set TMPDIR elsewhere`,
     );
   }
-  const dir = join(parent, `dock-devd-${id}`);
+  return parent;
+}
+
+/**
+ * devd's directory for this worktree under the temp dir (one instance
+ * per checkout and TMPDIR: tools sharing an environment share it), made
+ * private to this user: it holds a token, and devd deletes what is in it,
+ * so one another account made in a shared temp dir is refused.
+ */
+export function devdDir() {
+  const id = createHash("sha256").update(repo).digest("hex").slice(0, 10);
+  const dir = join(tempRoot(), `dock-devd-${id}`);
   try {
     mkdirSync(dir, { mode: 0o700 });
   } catch (e) {
@@ -348,7 +354,10 @@ export async function stop(dir: string, inst: Instance) {
   // Ours: a leader that is still ours, or a group whose leader is gone
   // or a zombie (a group's id isn't reused while any member lives).
   const ours = inst.procs.filter(
-    (p) => owns(p) || ((!running(p.pid) || defunct(p.pid)) && running(-p.pid)),
+    (p) =>
+      owns(p) ||
+      // Zombie first: one reaped between the two checks then reads gone.
+      ((defunct(p.pid) || !running(p.pid)) && running(-p.pid)),
   );
   // By group: a child (Vite's esbuild, say) can outlive its leader.
   const live = (p: Proc) => running(-p.pid);
@@ -395,6 +404,9 @@ export async function locked<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = devdDir();
   const lock = join(dir, "lock");
   const mine = join(dir, `lock.${process.pid}`);
+  // Before starting anything: with the guard abandoned, this lock could
+  // be taken but never released.
+  refuseAbandoned(dir);
   for (let i = 0; ; i++) {
     rmSync(mine, { recursive: true, force: true });
     mkdirSync(mine);
@@ -441,6 +453,27 @@ function recoverStale(dir: string, lock: string) {
 }
 
 /**
+ * Throws when lock.recover was left by a devd that died: only a person
+ * removes it (taking it over would race), and until then neither the
+ * lock's release nor its recovery can run.
+ */
+function refuseAbandoned(dir: string) {
+  const recover = join(dir, "lock.recover");
+  const holder = Number(readOr(join(recover, "pid"), "0"));
+  // Read again once found dead: a holder that released and exited
+  // between the two reads left no guard, or someone else's.
+  if (
+    holder &&
+    !running(holder) &&
+    Number(readOr(join(recover, "pid"), "0")) === holder
+  ) {
+    throw new Error(
+      `${recover} was left by devd ${holder}, which died: remove it and retry`,
+    );
+  }
+}
+
+/**
  * Runs fn holding lock.recover, which recovering a stale lock and
  * releasing one both take. The guard is published like the lock, its
  * pid already inside, and only its holder removes it; one whose holder
@@ -458,18 +491,7 @@ function guarded(dir: string, fn: () => void) {
     renameSync(mine, recover);
   } catch {
     rmSync(mine, { recursive: true, force: true });
-    const holder = Number(readOr(join(recover, "pid"), "0"));
-    // Read again once found dead: a holder that released and exited
-    // between the two reads left no guard, or someone else's.
-    if (
-      holder &&
-      !running(holder) &&
-      Number(readOr(join(recover, "pid"), "0")) === holder
-    ) {
-      throw new Error(
-        `${recover} was left by devd ${holder}, which died: remove it and retry`,
-      );
-    }
+    refuseAbandoned(dir);
     return false;
   }
   try {

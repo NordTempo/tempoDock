@@ -541,6 +541,8 @@ export function a11y(nodes: AxNode[]): PageEvent[] {
         });
       } else if (controls.has(r)) {
         const text = shows(n);
+        // One character is an avatar's initial or an icon, not a label:
+        // the Account button shows "A" and is rightly named Account.
         if (words(text).join("").length > 1 && !holds(label, text)) {
           note({
             kind: "a11y",

@@ -31,7 +31,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -54,6 +54,7 @@ import {
   observe,
   readInstance,
   repo,
+  tempRoot,
 } from "./lib/daemon.ts";
 
 const usage = `node web/scripts/shots.ts [flags] [route ...]
@@ -201,7 +202,7 @@ async function dock(): Promise<Instance> {
       log(`not reusing devd: ${e instanceof Error ? e.message : e}`);
     }
   }
-  throwawayDir = mkdtempSync(join(tmpdir(), "dock-shots-"));
+  throwawayDir = mkdtempSync(join(tempRoot(), "dock-shots-"));
   log(`starting a throwaway Dock (${throwawayDir})`);
   return boot({
     dir: throwawayDir,
