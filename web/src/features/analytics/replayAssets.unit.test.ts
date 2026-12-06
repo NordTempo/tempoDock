@@ -120,6 +120,8 @@ test("CSS: quoted addresses with parentheses, any case, strings, comments, escap
       `url( "${hero}" ) URL( ${img} )`,
       `content:"url(";/* url( */ background:url(${img})`,
       `url("https://shop.example.com/\\"q.png") myurl(${img})`,
+      `url("https://shop.example.com/\\" url(${img})") url("${img}" x)`,
+      `url("${img}"`,
     ].join(";"),
   };
   rewrite([{ type: 3, data: { source: 13, set } }]);
@@ -129,6 +131,10 @@ test("CSS: quoted addresses with parentheses, any case, strings, comments, escap
       `url( "${proxy(hero)}" ) URL( ${proxy(img)} )`,
       `content:"url(";/* url( */ background:url(${proxy(img)})`,
       `url("https://shop.example.com/\\"q.png") myurl(${img})`,
+      // An escaped quote doesn't end the address, and an address the
+      // ")" doesn't follow stays as recorded.
+      `url("https://shop.example.com/\\" url(${img})") url("${img}" x)`,
+      `url("${img}"`,
     ].join(";"),
   );
 });

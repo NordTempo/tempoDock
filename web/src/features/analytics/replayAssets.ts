@@ -142,8 +142,12 @@ export function assetRewriter(endpoint: string, hosts: string[]) {
         i = stringEnd(text, start);
         start++;
         end = i - 1;
-        // An unclosed string isn't an address.
+        // An unclosed string isn't an address, nor is one the ")" doesn't
+        // follow.
         if (end < start || text.charAt(end) !== quote) continue;
+        let k = i;
+        while (k < text.length && space(text.charAt(k))) k++;
+        if (text.charAt(k) !== ")") continue;
       } else {
         const close = text.indexOf(")", start);
         i = close < 0 ? text.length : close;
