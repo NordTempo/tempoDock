@@ -254,11 +254,14 @@ async function check(page: Page) {
     if (found.some((f) => f.level === "error")) failed++;
     else console.log(`ok: ${route}`);
   }
-  if (failed) {
-    console.log(`FAIL: ${failed} of ${routes.length} route(s)`);
-    process.exit(1);
-  }
-  process.exit(0);
+  if (failed) console.log(`FAIL: ${failed} of ${routes.length} route(s)`);
+  await flushed();
+  process.exit(failed ? 1 : 0);
+}
+
+/** Resolves once stdout has written everything (a pipe is async; exit would cut it). */
+function flushed() {
+  return new Promise<void>((done) => process.stdout.write("", () => done()));
 }
 
 /** Default mode: screenshots, a video on --video, then hold on --hold. */
@@ -298,6 +301,7 @@ async function shoot(page: Page) {
     await new Promise(() => {});
   }
   if (failed) log(`${failed} page(s) logged errors (above)`);
+  await flushed();
   process.exit(0);
 }
 

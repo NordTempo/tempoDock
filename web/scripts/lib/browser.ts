@@ -219,6 +219,8 @@ export class Page {
   #inFlight = new Map<string, { method: string; url: string }>();
   /** Documents (by loaderId) that fired load, so a route waits for its own. */
   #loaded = new Set<string>();
+  /** The top frame's current document, which a reload (Vite's) replaces. */
+  #document = "";
   #lastChange = Date.now();
 
   private constructor(cdp: Cdp, chrome: ChildProcess) {
@@ -257,8 +259,9 @@ export class Page {
     // A new document (Vite reloading after optimizing a dependency, say)
     // ends the old one's requests without a word.
     cdp.on("Page.frameNavigated", (p) => {
-      const frame = p.frame as { parentId?: string };
+      const frame = p.frame as { parentId?: string; loaderId?: string };
       if (!frame.parentId) {
+        this.#document = String(frame.loaderId);
         this.#inFlight.clear();
         requests.clear();
       }
@@ -401,11 +404,13 @@ export class Page {
     }
     if (nav.errorText) throw new Error(`${url}: ${nav.errorText}`);
     // Only a new document fires load; a #section on the same page doesn't.
-    // Its own document's load: a late one of the last route's doesn't count.
+    // The load of the document now showing: its own, or the one a reload
+    // put in its place; a late one of the last route's doesn't count.
     if (nav.loaderId) {
-      const id = nav.loaderId;
-      while (!this.#loaded.has(id) && Date.now() < until) await sleep(50);
-      if (!this.#loaded.has(id)) {
+      this.#document = nav.loaderId;
+      const done = () => this.#loaded.has(this.#document);
+      while (!done() && Date.now() < until) await sleep(50);
+      if (!done()) {
         this.events.push({ kind: "pending", what: "load" });
       }
       this.#loaded.clear();
