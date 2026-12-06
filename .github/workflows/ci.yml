@@ -382,6 +382,9 @@ jobs:
       # errors, failed requests or controls named apart from what they
       # show. About two minutes, in this job rather than a runner of its own.
       - uses: ./.github/actions/setup-go
+      # Ubuntu 24.04 keeps unprivileged user namespaces from programs
+      # without an AppArmor profile, and Chrome's sandbox needs them.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: node scripts/shots.ts --check --all
 
   # make check on a Mac, as people and agents run it there: bash 3.2, BSD

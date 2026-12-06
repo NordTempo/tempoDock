@@ -411,9 +411,15 @@ export class Page {
         `--user-data-dir=${profile}`,
         "about:blank",
       ],
-      { detached: true, stdio: "ignore" },
+      { detached: true, stdio: ["ignore", "ignore", "pipe"] },
     );
     browsers.set(chrome, profile);
+    // Its last words, for when it doesn't start (read on, so it never
+    // blocks on a full pipe).
+    let said = "";
+    chrome.stderr?.on("data", (b: Buffer) => {
+      said = (said + b.toString()).slice(-600);
+    });
     // A CHROME that's missing or not executable fails here, not later.
     const failed = new Promise<never>((_, no) =>
       chrome.once("error", (e) =>
@@ -425,6 +431,9 @@ export class Page {
       return await Promise.race([Page.#connect(chrome, profile), failed]);
     } catch (e) {
       kill(chrome);
+      if (e instanceof Error && said.trim()) {
+        e.message += `: ${said.trim().split("\n").slice(-3).join(" | ")}`;
+      }
       throw e;
     }
   }

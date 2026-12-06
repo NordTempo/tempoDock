@@ -149,27 +149,27 @@ function featureMapPages() {
   );
 }
 
-const filled = (
-  flags.all
-    ? [...featureMapPages(), ...positionals]
-    : positionals.length > 0
-      ? positionals
-      : [
-          "/$org",
-          "/$org/$project",
-          "/$org/$project/$environment/$service",
-          "/$org/$project/$environment/$service/logs",
-        ]
-).map((r) =>
-  r.replace(/\$(\w+)/g, (m, k: string) => params[k.replace(/_$/, "")] ?? m),
-);
+const fill = (r: string) =>
+  r.replace(/\$(\w+)/g, (m, k: string) => params[k.replace(/_$/, "")] ?? m);
 // --all leaves out pages that need a parameter the seed has no value for
 // (a trace, an image); a route given by hand goes as is.
-const unfilled = flags.all ? filled.filter((r) => r.includes("$")) : [];
-const routes = filled.filter((r) => !unfilled.includes(r));
+const pages = flags.all ? featureMapPages().map(fill) : [];
+const unfilled = pages.filter((r) => r.includes("$"));
 if (unfilled.length > 0) {
   log(`left out (no seeded value): ${unfilled.join(" ")}`);
 }
+const routes = [
+  ...pages.filter((r) => !r.includes("$")),
+  ...(positionals.length > 0 || flags.all
+    ? positionals
+    : [
+        "/$org",
+        "/$org/$project",
+        "/$org/$project/$environment/$service",
+        "/$org/$project/$environment/$service/logs",
+      ]
+  ).map(fill),
+];
 
 const viewports = [
   { name: "desktop", width: 1440, height: 900, scale: 1, mobile: false },
