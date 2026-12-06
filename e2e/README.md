@@ -41,7 +41,8 @@ file>` with the slot's `DOCK_URL`; `e2e/slot env` prints them again,
 `e2e/slot list` shows which slots are up and whose, `e2e/slot down`
 removes the servers. A slot belongs to the checkout that brought it up:
 another checkout's `up` or `down` refuses it, as it does a slot up
-without a claim and `nightly.sh`'s slots (`--force` takes them), and
+without a claim and those the scripts use without its lock, `e2e2` and
+`nightly.sh`'s (`--force` takes them), and
 two commands never work on one slot at once. Slots need Linux and
 Docker.
 
@@ -56,7 +57,7 @@ servers, so each has its own subnet. This table is the list of slots
 
 | Slot | Subnet | Used by |
 | --- | --- | --- |
-| `e2e2` | `10.250.250.0/24` | `up.sh` and `lib.sh` by default: by hand, `e2e/slot up e2e2` |
+| `e2e2` | `10.250.250.0/24` | `up.sh` and `lib.sh` by default |
 | `e2e-a` | `10.250.244.0/24` | any |
 | `e2e-b` | `10.250.245.0/24` | any |
 | `e2e-c` | `10.250.246.0/24` | any |

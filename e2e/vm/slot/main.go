@@ -15,7 +15,8 @@
 // A slot belongs to the checkout that brought it up (a claim in
 // /tmp/<slot>/claim, gone with down): up and down refuse a slot another
 // checkout claims, one that is up without a claim (e2e/vm/up.sh run by
-// hand) or one of nightly.sh's, unless --force. While up or down runs it holds the
+// hand) or one that scripts use without the lock (nightly.sh's, and
+// e2e2, up.sh's default), unless --force. While up or down runs it holds the
 // slot's lock (/tmp/e2e-slot-<slot>.lock), so two never pick the same slot
 // or work on one at once; --force doesn't override that. NAME left out
 // means the slot this checkout claims.
@@ -45,7 +46,7 @@ import (
 type slot struct {
 	name, subnet string
 	any          bool // up may pick it when none is named
-	nightly      bool // nightly.sh's: --force only, as it takes no lock
+	direct       bool // used by scripts that take no lock (nightly.sh, up.sh's default): --force only
 }
 
 var rowRE = regexp.MustCompile("^\\| `([a-z0-9][a-z0-9-]*)` \\| `(10\\.[0-9]+\\.[0-9]+\\.0/24)` \\| (.*) \\|$")
@@ -61,7 +62,7 @@ func parseSlots(readme string) ([]slot, error) {
 		if slices.ContainsFunc(slots, func(s slot) bool { return s.name == m[1] || s.subnet == m[2] }) {
 			return nil, fmt.Errorf("e2e/README.md has slot %s or subnet %s twice", m[1], m[2])
 		}
-		slots = append(slots, slot{name: m[1], subnet: m[2], any: strings.HasPrefix(m[3], "any"), nightly: strings.HasPrefix(m[3], "`nightly.sh`")})
+		slots = append(slots, slot{name: m[1], subnet: m[2], any: strings.HasPrefix(m[3], "any"), direct: strings.HasPrefix(m[3], "`nightly.sh`") || strings.HasPrefix(m[3], "`up.sh`")})
 	}
 	if len(slots) == 0 {
 		return nil, errors.New("no slot table in e2e/README.md")
@@ -195,7 +196,7 @@ func (h host) find(slots []slot, me, name string) (slot, error) {
 
 // mayTouch says why me may not bring up or remove s, which it has locked:
 // another live checkout claims it, it is up without a claim, or it is
-// nightly.sh's. force overrides those; a failed look at Docker it doesn't.
+// used by scripts that take no lock. force overrides those; a failed look at Docker it doesn't.
 func (h host) mayTouch(s slot, me string, force bool) error {
 	up, err := h.isUp(s.name)
 	if err != nil || force {
@@ -205,8 +206,8 @@ func (h host) mayTouch(s slot, me string, force bool) error {
 	switch {
 	case claimed && c.live && c.owner != me:
 		return fmt.Errorf("slot %s belongs to %s (since %s); --force takes it", s.name, c.owner, c.since)
-	case s.nightly:
-		return fmt.Errorf("slot %s is nightly.sh's: --force takes it", s.name)
+	case s.direct:
+		return fmt.Errorf("slot %s is used by scripts that take no lock (nightly.sh, or up.sh and lib.sh by default): --force takes it", s.name)
 	case (!claimed || !c.live) && up:
 		return fmt.Errorf("slot %s is up without a claim (e2e/vm/up.sh by hand, or a removed checkout): --force takes it", s.name)
 	}

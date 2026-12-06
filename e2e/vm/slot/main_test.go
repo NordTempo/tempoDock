@@ -26,13 +26,13 @@ func TestREADMEIsTheSlotTable(t *testing.T) {
 	}
 	// up.sh and lib.sh run in e2e2 unless told otherwise, without the
 	// claim or the lock: up never picks it on its own.
-	if !slices.Contains(slots, slot{name: "e2e2", subnet: "10.250.250.0/24"}) {
+	if !slices.Contains(slots, slot{name: "e2e2", subnet: "10.250.250.0/24", direct: true}) {
 		t.Errorf("e2e2 missing or picked by up in %v", slots)
 	}
 	if !slices.ContainsFunc(slots, func(s slot) bool { return s.any }) {
 		t.Error("no slot up may pick")
 	}
-	if !slices.Contains(slots, slot{name: "e2e-nightly", subnet: "10.250.251.0/24", nightly: true}) {
+	if !slices.Contains(slots, slot{name: "e2e-nightly", subnet: "10.250.251.0/24", direct: true}) {
 		t.Errorf("e2e-nightly isn't nightly.sh's alone in %v", slots)
 	}
 	pair := regexp.MustCompile(`E2E_(?:FRESH_)?SLOT=([a-z0-9-]+) E2E_(?:FRESH_)?SUBNET=([0-9./]+)`)
@@ -66,7 +66,7 @@ var table = []slot{
 	{name: "s1", subnet: "10.250.1.0/24", any: true},
 	{name: "s2", subnet: "10.250.2.0/24", any: true},
 	{name: "s3", subnet: "10.250.3.0/24", any: true},
-	{name: "nightly", subnet: "10.250.9.0/24", nightly: true},
+	{name: "nightly", subnet: "10.250.9.0/24", direct: true},
 	{name: "rw", subnet: "10.250.8.0/24"},
 }
 
