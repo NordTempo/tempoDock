@@ -172,10 +172,15 @@ function isInstance(x: unknown): x is Instance {
   );
 }
 
-const unreadable = (file: string, dir: string, e: unknown) =>
-  new Error(
-    `${file} is unreadable (${e instanceof Error ? e.message : e}): stop its dock and vite (ps -ef | grep -e ${dir} -e ${join(repo, "web/node_modules/vite")}), then rm -rf ${dir}`,
+const unreadable = (file: string, dir: string, e: unknown) => {
+  const vite = join(repo, "web/node_modules/vite");
+  return new Error(
+    `${file} is unreadable (${e instanceof Error ? e.message : e}): stop its dock and vite (ps -ef | grep -F -e ${sq(dir)} -e ${sq(vite)}), then rm -rf ${sq(dir)}`,
   );
+};
+
+/** s quoted for a POSIX shell. */
+const sq = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
 /** Writes path whole or not at all, so a reader never sees half a record. */
 function writeWhole(path: string, text: string) {
