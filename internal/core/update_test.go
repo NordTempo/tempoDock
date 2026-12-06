@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
@@ -195,6 +196,71 @@ func TestUpdateControlPlaneThenNodes(t *testing.T) {
 	p.restart()
 	if len(p.platformAudit("platform.updated")) != 1 {
 		t.Error("the result was audited twice")
+	}
+}
+
+// Changes are held before the updater's request, which waits for the
+// ones already admitted, so its backup has every change the daemon
+// accepted; the hold lasts until the updater reports back.
+func TestUpdateHoldsChanges(t *testing.T) {
+	p, _ := updatePool(t)
+	done, err := p.c.BeginChange()
+	if err != nil {
+		t.Fatalf("held before an update: %v", err)
+	}
+	if _, err := p.c.StartUpdate(p.ctx, testSystem, apitypes.StartUpdateRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the hold", func() bool { return p.c.UpdateHold() != nil })
+	if _, err := p.c.BeginChange(); CodeOf(err) != apitypes.CodeUpdating || !strings.Contains(err.Error(), "v1.1.0") {
+		t.Fatalf("BeginChange in the hold = %v", err)
+	}
+	dir := update.Dir(p.opts.Config.DataDir)
+	if update.Exists(dir, update.RequestFile) {
+		t.Fatal("the updater was asked while an admitted change still ran")
+	}
+	done()
+	var req update.Request
+	eventually(t, "the request", func() bool { return update.ReadJSON(dir, update.RequestFile, &req) == nil })
+
+	// The updater failed before it stopped the daemon: changes go on.
+	if err := update.WriteJSON(dir, update.ResultFile, update.Result{
+		Request: req, From: "v1.0.0", Status: update.Failed, Error: "SHA256SUMS mismatch", StartedAt: now(), FinishedAt: now(),
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	p.c.UpdateFinished(p.ctx)
+	if err := p.c.UpdateHold(); err != nil {
+		t.Errorf("held after the update failed: %v", err)
+	}
+}
+
+// A change admitted before the hold that outlasts drainWait stops the
+// update before the updater is asked: its backup could miss the change.
+func TestUpdateStopsForUnfinishedChanges(t *testing.T) {
+	p, _ := updatePool(t)
+	p.c.updates.drainWait = time.Millisecond
+	done, err := p.c.BeginChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	if _, err := p.c.StartUpdate(p.ctx, testSystem, apitypes.StartUpdateRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the update to stop", func() bool {
+		st, err := p.c.UpdateStatus(p.ctx, testSystem, false)
+		return err == nil && st.Running == nil && st.Last != nil
+	})
+	if update.Exists(update.Dir(p.opts.Config.DataDir), update.RequestFile) {
+		t.Error("the updater was asked anyway")
+	}
+	if err := p.c.UpdateHold(); err != nil {
+		t.Errorf("still held: %v", err)
+	}
+	eventually(t, "the failure audited", func() bool { return len(p.platformAudit("platform.update_failed")) == 1 })
+	if evs := p.platformAudit("platform.update_failed"); !strings.Contains(evs[0].Summary, "still running") {
+		t.Errorf("platform.update_failed %+v", evs)
 	}
 }
 

@@ -74,6 +74,7 @@ func Handler(c *core.Core, opts Options) http.Handler {
 			mcpkit.DataKeyTools(s, c, serviceOf)
 		},
 		Refused: h.refused,
+		Hold:    c.BeginChange,
 		Docs: mcpkit.Docs{
 			FS: guide.Pages, URI: "dock://docs/",
 			IndexDescription: "Index of the Tempo Dock guide and the words it uses (project, environment, service, release, ...).",
@@ -179,6 +180,7 @@ var hints = map[apitypes.ErrorCode]string{
 	apitypes.CodeDeployInProgress: "Another release of this service is deploying (its number is in release). Call wait_for_release, then retry.",
 	apitypes.CodeNotFound:         "Check names with list_projects and project_overview. Don't create things to make it pass unless asked.",
 	apitypes.CodeServerOffline:    "The server the environment runs on is offline. Retry later, then report it.",
+	apitypes.CodeUpdating:         "Dock is updating itself and takes changes again in a minute or two. Wait, then retry once; reads work meanwhile.",
 	apitypes.CodeEnvironmentLocked: "A human locked this environment. This call filed an access request (its number is in request): tell the user what you asked for and why, then call wait_for_request with it and your reason; " +
 		"approved, the change runs as you. Don't retry, work around it or look for another token. Staging tools take apply, so one request covers staging and applying.",
 	apitypes.CodeInternal:      "Something failed inside Dock (the daemon log has it). Retry once; if it fails again, stop and report it.",

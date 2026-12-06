@@ -1023,8 +1023,10 @@ dock update apply       # update to the newest release and wait until every serv
 dock update apply v0.4.0 --detach
 ```
 
-Apps and routing keep running; the API is down for a few seconds while
-the control plane restarts. What happens:
+Apps and routing keep running, and so does the console: while the
+control plane is backed up it shows everything but takes no changes (they
+answer `updating`; try again in a minute), and while it restarts pages
+wait a few seconds and then load. What happens:
 
 1. The control plane downloads the release (its binary for every server's
    architecture, the install tarball, `SHA256SUMS` and its signature) and
@@ -1032,9 +1034,11 @@ the control plane restarts. What happens:
    doesn't match `SHA256SUMS`.
 2. It asks its updater: `dock-update.service`, which runs as root,
    started by `dock-update.path`. The updater copies the release out of
-   the daemon's reach and checks it again, signature included, stops `dock`, writes a control
-   plane backup to `/var/lib/dock-update/`, and runs the new release's
-   `install.sh`, which swaps the binary and refreshes the units, as below.
+   the daemon's reach and checks it again, signature included, writes a
+   control plane backup to `/var/lib/dock-update/`, stops `dock`, and runs
+   the new release's `install.sh`, which swaps the binary and refreshes
+   the units, as below. From the request until then, Dock takes no
+   changes, so the backup has every one it accepted.
 3. If `install.sh` fails, or the new version doesn't answer on the API
    within 90 seconds, the updater puts the old binary, units and database
    (from the backup) back and starts it. Changes made in those seconds are

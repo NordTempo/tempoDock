@@ -280,7 +280,7 @@ func statusForCode(code apitypes.ErrorCode) int {
 		return http.StatusRequestEntityTooLarge
 	case apitypes.CodeRateLimited:
 		return http.StatusTooManyRequests
-	case apitypes.CodeServerOffline:
+	case apitypes.CodeServerOffline, apitypes.CodeUpdating:
 		return http.StatusServiceUnavailable
 	case apitypes.CodeDenied, apitypes.CodeReauthRequired, apitypes.CodeTwoFactorRequired, apitypes.CodeSSORequired:
 		return http.StatusForbidden
@@ -400,9 +400,17 @@ func (s *Server) authedOp(op huma.Operation, newIn func() any, call authedCall) 
 // serveAuthed runs an authed operation's handler for a request: as the
 // request's actor, scoped to the project its input names, with its error
 // filed as an access request (when replayable) and mapped to a problem.
+// The demo and an update's hold refuse changes first.
 func (s *Server) serveAuthed(ctx context.Context, op *huma.Operation, replayable bool, in any, call authedCall) (any, error) {
 	if err := s.demoRefusal(ctx, op); err != nil {
 		return nil, err
+	}
+	if changes(op) {
+		done, err := s.core.BeginChange()
+		if err != nil {
+			return nil, s.problem(err)
+		}
+		defer done()
 	}
 	actor := actorFrom(ctx)
 	if p, ok := in.(interface{ expectedProjectID() int64 }); ok {

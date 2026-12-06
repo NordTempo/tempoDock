@@ -103,3 +103,24 @@ the files against `SHA256SUMS` like on the control plane.
 - A release source that is a directory makes air-gapped updates possible:
   copy the release's assets to the control plane and point
   `[updates] source` at them.
+
+## Amendment (2026-12-05): the console stays up through an update
+
+Updating from the console showed Cloudflare's 502 page: the updater
+stopped `dock` before the backup, so the API was gone for the backup,
+`install.sh` and the restart, and Caddy answered every request with 502.
+
+| Topic | Decision |
+|---|---|
+| Hold | From before writing the request until the updater stops it or reports a failure, the daemon refuses changes with `503 updating` (`core.UpdateHold`): every signed-in API operation but GETs and `demoAllowed`'s, every MCP tool that isn't read-only, and the public operations whose loss would matter (an invite's sign-up, a password reset). Changes admitted before the hold finish first (`BeginChange`) before the request is written; if one is still running after a minute, the update stops without changing anything and says to try again. The wait covers requests, not the background work they start: a deploy whose request has returned may still be running, and the restart interrupts it like any other, so the new daemon marks it failed on start, and it needs deploying again. Reads, live events, sign-ins and webhooks go on. The hold ends by itself after 25 minutes, past `dock-update.service`'s own 20-minute limit, so an updater that dies without a word can't keep changes refused, and one still running can't go on with a backup older than an accepted change |
+| Backup | The updater writes the backup while the daemon runs (the database snapshot is one read transaction, [0021](0021-control-plane-backup-and-move.md)), then stops it. The rollback point still has every change a person or agent made: none was accepted after the request |
+| Restart | The control plane's own routes (the public address, webhooks, public dashboards, status pages) are `Hold` routes ([0063](0063-moves-without-downtime-and-server-drains.md)): Caddy retries a refused connection for up to 60 s instead of answering 502. Their listeners are bound before core starts and served once it has, so held requests connect at once and wait in the backlog: the route loads of a start, which can reload Caddy and end its retries, can't end a connection it made |
+
+What a rollback can still lose besides what the new version wrote: the
+daemon's own background writes between the backup and its stop (a
+container's state, a probe's result), a few seconds' worth, which the
+old version finds again from Docker and its next probes; a sign-in's
+session; a deploy a webhook started in it, which the next push starts
+again; and a deploy that was still running when the backup was taken:
+the restored daemon finds it in flight and fails it, even if it went
+live before the stop, so it needs deploying again.

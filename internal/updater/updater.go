@@ -6,8 +6,9 @@
 // copies the staged files out of the daemon's reach and checks them
 // against the release's SHA256SUMS there, whose signature it checks with
 // the keys built into this binary (ADR 0088), checks the binary reports that
-// version, saves what it replaces, backs up the control plane with the
-// daemon stopped, and runs the release's own install.sh. If install.sh
+// version, saves what it replaces, backs up the control plane while the
+// daemon runs and holds changes (core.UpdateHold), stops it, and runs the
+// release's own install.sh. If install.sh
 // fails or the new version isn't healthy in time, it puts the old binary,
 // units and database back.
 package updater
@@ -47,8 +48,8 @@ type System interface {
 	// and works: the API answers on a control plane, the node reached its
 	// control plane on a node. It gives up after the timeout.
 	Healthy(ctx context.Context, version string, since time.Time) error
-	// Backup writes the control plane backup to path, with the daemon
-	// stopped. Not called on nodes.
+	// Backup writes the control plane backup to path while the daemon
+	// runs (a consistent database snapshot). Not called on nodes.
 	Backup(ctx context.Context, path string) error
 	// RestoreDB puts the database in the backup at path back.
 	RestoreDB(ctx context.Context, path string) error
@@ -207,8 +208,12 @@ func (r *run) apply(ctx context.Context) update.Result {
 		unit = nodeUnit
 	} else {
 		if err := r.backUp(ctx); err != nil {
-			_ = r.o.System.Start(ctx, unit)
 			return finish(update.Failed, fmt.Errorf("back up the control plane: %w; nothing was changed", err))
+		}
+		r.say("stop dock")
+		if err := r.o.System.Stop(ctx, unit); err != nil {
+			_ = r.o.System.Start(ctx, unit)
+			return finish(update.Failed, fmt.Errorf("stop dock: %w; nothing was changed", err))
 		}
 	}
 	_ = update.RemoveIfExists(update.Dir(r.o.DataDir), update.ConnectedFile)
@@ -361,13 +366,12 @@ func (r *run) save() error {
 	return nil
 }
 
-// backUp stops the daemon and writes the control plane backup, the
-// rollback point. Older backups go once it is written.
+// backUp writes the control plane backup, the rollback point, while the
+// daemon runs: it takes no changes from its request on (core.UpdateHold),
+// so the backup has every change it accepted, and the console stays
+// readable meanwhile. Older backups go once it is written.
 func (r *run) backUp(ctx context.Context) error {
-	r.say("stop dock and back up the control plane")
-	if err := r.o.System.Stop(ctx, controlPlaneUnit); err != nil {
-		return err
-	}
+	r.say("back up the control plane")
 	name := fmt.Sprintf("backup-%s-%s.tar.gz", r.o.Current, r.o.Now().UTC().Format("20060102-150405"))
 	path := filepath.Join(r.o.StateDir, name)
 	if err := r.o.System.Backup(ctx, path); err != nil {

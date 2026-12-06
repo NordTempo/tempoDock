@@ -15,7 +15,8 @@ import (
 // change nothing, so nothing they send is kept, run or passed on.
 
 // demoAllowed are the operations besides GETs the demo lets visitors
-// call: signing in and out, and reads sent as POST.
+// call: signing in and out, and reads sent as POST. An update's hold on
+// changes lets them through too (changes).
 var demoAllowed = map[string]bool{
 	"demo-sign-in":      true,
 	"logout":            true,
@@ -26,11 +27,18 @@ var demoAllowed = map[string]bool{
 // demoViewOnly is what the demo answers everything that changes something.
 const demoViewOnly = "Not in the demo: it is view-only, so look around as much as you like. Install Dock on your own server to try it."
 
-// demoRefusal refuses, in the demo, every operation that isn't a GET or in
-// demoAllowed. Until the demo is ready nobody can sign in to it, and its
+// changes reports whether op can change something: every operation but
+// GETs and demoAllowed's. The demo refuses them, and so does an update's
+// hold (core.UpdateHold).
+func changes(op *huma.Operation) bool {
+	return op.Method != http.MethodGet && !demoAllowed[op.OperationID]
+}
+
+// demoRefusal refuses, in the demo, every operation that changes
+// something. Until the demo is ready nobody can sign in to it, and its
 // seed (cmd/dock-demo) may do anything.
 func (s *Server) demoRefusal(ctx context.Context, op *huma.Operation) error {
-	if !s.core.Demo() || op.Method == http.MethodGet || demoAllowed[op.OperationID] {
+	if !s.core.Demo() || !changes(op) {
 		return nil
 	}
 	if ready, err := s.core.DemoReady(ctx); err != nil || !ready {

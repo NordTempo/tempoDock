@@ -37,6 +37,15 @@ const (
 	// pickupTimeout is how long the updater has to take a request before
 	// the control plane withdraws it: dock-update.path isn't running.
 	pickupTimeout = 30 * time.Second
+	// holdLimit bounds the hold on changes (UpdateHold), so an updater
+	// that dies without a word can't keep them refused. It is longer than
+	// dock-update.service's TimeoutStartSec (20 min): by then systemd has
+	// stopped the updater, which can't go on with its backup after
+	// changes are taken again.
+	holdLimit = 25 * time.Minute
+	// drainWait bounds how long the hold waits for changes admitted
+	// before it (BeginChange) to finish; past it the update stops.
+	drainWait = time.Minute
 	// nodeOnlineWait is how long a node that is offline when its turn
 	// comes may take to connect (nodes reconnect within 30 s of a control
 	// plane restart) before it is skipped.
@@ -59,6 +68,8 @@ type updates struct {
 	src update.Source
 	// pathUnit is update.PathUnit; tests point it elsewhere.
 	pathUnit string
+	// drainWait is drainWait; tests shorten it.
+	drainWait time.Duration
 
 	// checkMu makes one check at a time; the others wait for it.
 	checkMu sync.Mutex
@@ -69,6 +80,13 @@ type updates struct {
 	checkErr  error
 	// running is the update this daemon is driving; nil when none.
 	running *apitypes.UpdateRun
+	// holdSince is when running reached UpdateApplying, which holds
+	// changes (UpdateHold).
+	holdSince time.Time
+	// changes counts the changes BeginChange admitted that are still
+	// running; drained, when set, is closed once none is.
+	changes int
+	drained chan struct{}
 	// last is the control plane's last update result.
 	last *update.Result
 	// nodes are the node update states since the daemon started, by
@@ -83,7 +101,7 @@ func newUpdates(o Options) updates {
 	if src == nil {
 		src = update.NewSource(o.Config.Updates.Source, o.Config.Updates.TokenFile)
 	}
-	return updates{src: src, pathUnit: cmp.Or(o.UpdaterUnit, update.PathUnit), nodes: map[int64]nodeUpdate{}}
+	return updates{src: src, pathUnit: cmp.Or(o.UpdaterUnit, update.PathUnit), drainWait: drainWait, nodes: map[int64]nodeUpdate{}}
 }
 
 // UpdateStatus describes updating Dock: this version, the newer releases
@@ -323,12 +341,40 @@ func (c *Core) updateControlPlane(r update.Request) {
 		c.endUpdate(fmt.Errorf("download %s: %w", r.Version, err), r)
 		return
 	}
+	// Changes are held from before the updater can start, and the ones
+	// already admitted finish first, so its backup has every change
+	// accepted.
+	u := &c.updates
+	u.mu.Lock()
+	if u.running != nil {
+		u.running.Stage = apitypes.UpdateApplying
+	}
+	u.holdSince = now()
+	var drained chan struct{}
+	if u.changes > 0 {
+		u.drained = make(chan struct{})
+		drained = u.drained
+	}
+	u.mu.Unlock()
+	if st, err := c.updateStatus(c.ctx, false); err == nil {
+		c.publishUpdate(st)
+	}
+	if drained != nil {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-drained:
+		case <-time.After(u.drainWait):
+			// Its backup could miss them: stop here, changing nothing.
+			c.endUpdate(fmt.Errorf("changes started before the update were still running after %s; try again once they are done", u.drainWait), r)
+			return
+		}
+	}
 	dir := update.Dir(c.cfg.DataDir)
 	if err := update.WriteJSON(dir, update.RequestFile, r, nil); err != nil {
 		c.endUpdate(fmt.Errorf("ask the updater: %w", err), r)
 		return
 	}
-	c.setStage(apitypes.UpdateApplying)
 	c.log.Info("update staged; the updater takes over", "version", r.Version)
 	// The updater renames the request as it starts, then stops this
 	// daemon. A request still there after pickupTimeout was never seen.
@@ -337,11 +383,60 @@ func (c *Core) updateControlPlane(r update.Request) {
 		return
 	case <-time.After(pickupTimeout):
 	}
-	if !update.Exists(dir, update.RequestFile) {
+	// Withdrawn by a rename, as the updater claims it: exactly one of the
+	// two wins. If the updater did, changes stay held until it stops this
+	// daemon or reports back.
+	withdrawn := filepath.Join(dir, ".withdrawn-"+update.RequestFile)
+	if err := os.Rename(filepath.Join(dir, update.RequestFile), withdrawn); err != nil {
 		return
 	}
-	_ = update.RemoveIfExists(dir, update.RequestFile)
+	_ = os.Remove(withdrawn)
 	c.endUpdate(errors.New("the updater didn't start; check it is installed and enabled: sudo systemctl enable --now dock-update.path"), r)
+}
+
+// UpdateHold refuses changes while the updater backs up and replaces
+// this control plane (ADR 0028): from its request until the updater stops
+// this daemon or reports a failure, for at most holdLimit. The backup,
+// taken while this daemon runs, is the rollback point, so a change
+// accepted after it would be lost on a rollback. The API and MCP hold
+// every operation that can change something, and so do the public ones
+// whose loss would matter (an invite's sign-up, a password reset), all
+// through BeginChange; reads, sign-ins and webhooks carry on.
+func (c *Core) UpdateHold() error {
+	u := &c.updates
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.holdErr()
+}
+
+// BeginChange is UpdateHold for a change that runs on after it is
+// admitted (an API operation, an MCP tool): done marks it finished, and
+// the hold waits for admitted changes before asking the updater.
+func (c *Core) BeginChange() (done func(), err error) {
+	u := &c.updates
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if err := u.holdErr(); err != nil {
+		return nil, err
+	}
+	u.changes++
+	return sync.OnceFunc(func() {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		if u.changes--; u.changes == 0 && u.drained != nil {
+			close(u.drained)
+			u.drained = nil
+		}
+	}), nil
+}
+
+// holdErr is UpdateHold's refusal, or nil; u.mu is held.
+func (u *updates) holdErr() error {
+	r := u.running
+	if r == nil || r.Stage != apitypes.UpdateApplying || now().Sub(u.holdSince) >= holdLimit {
+		return nil
+	}
+	return errf(apitypes.CodeUpdating, "Dock is updating to %s and takes no changes until it is back, in a minute or two. Try again then.", r.Version)
 }
 
 // stage downloads release v for this server and for every node it
@@ -544,18 +639,6 @@ func (c *Core) nodeUpdateAlert(ctx context.Context, s store.Server, version, msg
 		Message: fmt.Sprintf("Updating server %s to %s failed: %s. It keeps running its version; the next update tries again.", s.Name, version, strings.TrimRight(msg, ". ")),
 		Command: "dock update",
 	})
-}
-
-func (c *Core) setStage(s apitypes.UpdateStage) {
-	u := &c.updates
-	u.mu.Lock()
-	if u.running != nil {
-		u.running.Stage = s
-	}
-	u.mu.Unlock()
-	if st, err := c.updateStatus(c.ctx, false); err == nil {
-		c.publishUpdate(st)
-	}
 }
 
 func (c *Core) setNode(id int64, state, msg string) {
