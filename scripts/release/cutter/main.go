@@ -104,6 +104,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "FAIL: origin (%s) isn't a GitHub repository\n", url)
 		os.Exit(1)
 	}
+	// The tag goes to origin's push URLs: each must be the same repository.
+	push, err := c.git("remote", "get-url", "--push", "--all", "origin")
+	for u := range strings.SplitSeq(push, "\n") {
+		if err != nil || githubRepo(u) != c.repo {
+			fmt.Fprintf(os.Stderr, "FAIL: origin fetches from %s but pushes to %s\n", c.repo, u)
+			os.Exit(1)
+		}
+	}
 	if env := os.Getenv("GITHUB_REPOSITORY"); env != "" && env != c.repo {
 		fmt.Fprintf(os.Stderr, "FAIL: GITHUB_REPOSITORY is %s but origin is %s\n", env, c.repo)
 		os.Exit(1)
