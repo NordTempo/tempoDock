@@ -94,7 +94,14 @@ var a = "../../web/src/routes"
 var b = filepath.Join("..", "..", "docs", "guide")
 var c = filepath.Join("..", "..", "..")
 var d = "../../.."
+func f() {
+	root := filepath.Join(UP, UP)
+	filepath.WalkDir(filepath.Join(root, "web", "src"), nil)
+	filepath.Join(unknown, "docs")
+}
 `
+	// UP keeps this file's own scan (go-reads) from reading web/src.
+	src = strings.ReplaceAll(src, "UP", `".."`)
 	if err := os.WriteFile(filepath.Join(dir, "x_test.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +109,7 @@ var d = "../../.."
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"docs/guide", "internal/core/seed/a.sql", "web/src/routes"}
+	want := []string{"docs/guide", "internal/core/seed/a.sql", "web/src", "web/src/routes"}
 	if !slices.Equal(reads, want) {
 		t.Errorf("reads %v, want %v", reads, want)
 	}
@@ -128,6 +135,7 @@ func TestGeneratorsAreKnown(t *testing.T) {
 	known := []string{
 		"internal/store/store.go://go:generate sqlc generate",
 		"web/embed.go://go:generate go run ../cmd/dock openapi -o openapi.json",
+		"scripts/check/adrindex.go://go:generate go run . adr-index",
 	}
 	out, err := git("../..", "grep", "--untracked", "--full-name", "-e", "^//go:generate ", "--", "*.go", ":!third_party")
 	if err != nil {

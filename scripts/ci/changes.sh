@@ -20,7 +20,9 @@
 # site's install scripts, which Go tests run. Docs
 # a binary embeds (the guide) set go; other markdown and
 # docs/ set nothing. changes_test.sh checks all of it: every file Go
-# embeds or a test reads by relative path must set go. A change to .github/
+# embeds or a test reads by relative path must set go. A check that scans
+# all of the UI's source belongs in the UI's unit tests (web/src/ui/
+# copy.unit.test.ts), not in Go, or every UI change would run Go. A change to .github/
 # runs everything, and so does anything this can't diff.
 #
 # A pull request's checkout is its merge commit, whose first parent is the

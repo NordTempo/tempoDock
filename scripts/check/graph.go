@@ -114,11 +114,15 @@ func localReplacements(root, dir string) ([]string, error) {
 	return dirs, nil
 }
 
-// Relative paths a test opens: "../../web/src/routes" as a string, or
-// filepath.Join("..", "..", "web", "src") as literal arguments.
+// Relative paths a test opens: "../../web/src/routes" as a string,
+// filepath.Join("..", "..", "web", "src") as literal arguments, or
+// filepath.Join(root, "web", "src") after root := filepath.Join("..",
+// "..") (or "../..") anywhere in the package's tests.
 var (
 	relString = regexp.MustCompile(`"(\.\./)+[^"]+"`)
 	relJoin   = regexp.MustCompile(`"\.\.", ("\.\.", )*"[^"]+"(, "[^"]+")*`)
+	relRoot   = regexp.MustCompile(`(\w+)\s*:?=\s*(?:filepath\.Join\(((?:"\.\.",?\s*)+)\)|"((?:\.\./)*\.\.)")`)
+	rootJoin  = regexp.MustCompile(`Join\((\w+), ("[^"]+"(?:, "[^"]+")*)\)`)
 )
 
 // pkgReads returns the repo-relative paths a package reads besides its Go
@@ -131,6 +135,7 @@ func pkgReads(root string, p *pkg) ([]string, error) {
 	for _, f := range slices.Concat(p.EmbedFiles, p.TestEmbedFiles, p.XTestEmbedFiles) {
 		reads = append(reads, path.Join(p.Dir, filepath.ToSlash(f)))
 	}
+	var srcs [][]byte
 	for _, f := range slices.Concat(p.TestGoFiles, p.XTestGoFiles, p.IgnoredGoFiles) {
 		if !strings.HasSuffix(f, "_test.go") {
 			continue
@@ -139,12 +144,30 @@ func pkgReads(root string, p *pkg) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
+		srcs = append(srcs, src)
+	}
+	roots := map[string]string{} // variable -> the relative directory it holds
+	for _, src := range srcs {
+		for _, m := range relRoot.FindAllSubmatch(src, -1) {
+			if len(m[3]) > 0 {
+				roots[string(m[1])] = string(m[3])
+			} else {
+				roots[string(m[1])] = strings.Repeat("../", strings.Count(string(m[2]), `".."`))
+			}
+		}
+	}
+	for _, src := range srcs {
 		var rels []string
 		for _, m := range relString.FindAll(src, -1) {
 			rels = append(rels, strings.Trim(string(m), `"`))
 		}
 		for _, m := range relJoin.FindAll(src, -1) {
 			rels = append(rels, strings.ReplaceAll(strings.Trim(string(m), `"`), `", "`, "/"))
+		}
+		for _, m := range rootJoin.FindAllSubmatch(src, -1) {
+			if dir, ok := roots[string(m[1])]; ok {
+				rels = append(rels, path.Join(dir, strings.ReplaceAll(strings.Trim(string(m[2]), `"`), `", "`, "/")))
+			}
 		}
 		for _, rel := range rels {
 			r := path.Join(p.Dir, rel)
