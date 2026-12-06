@@ -54,18 +54,22 @@ func TestEveryReadLoopFinishes(t *testing.T) {
 
 // unfinishedReads returns the variables in body assigned a query's rows
 // that are read with Next but not asked Err (see
-// TestEveryReadLoopFinishes), each at the assignment.
+// TestEveryReadLoopFinishes), each at the assignment. A query's rows are
+// followed up to the next plain = to the same name.
 func unfinishedReads(body *ast.BlockStmt) []*ast.Ident {
 	type assign struct {
 		name  *ast.Ident
 		query bool
+		// redeclares is a :=, which may declare a new variable in an
+		// inner block rather than replace this one.
+		redeclares bool
 	}
 	var assigns []assign
 	ast.Inspect(body, func(n ast.Node) bool {
 		if a, ok := n.(*ast.AssignStmt); ok {
 			for _, l := range a.Lhs {
 				if id, ok := l.(*ast.Ident); ok && id.Name != "_" {
-					assigns = append(assigns, assign{id, isQuery(a.Rhs[0])})
+					assigns = append(assigns, assign{id, isQuery(a.Rhs[0]), a.Tok == token.DEFINE})
 				}
 			}
 		}
@@ -78,7 +82,7 @@ func unfinishedReads(body *ast.BlockStmt) []*ast.Ident {
 		}
 		end := body.End()
 		for _, later := range assigns[i+1:] {
-			if later.name.Name == a.name.Name {
+			if later.name.Name == a.name.Name && !later.redeclares {
 				end = later.name.Pos()
 				break
 			}

@@ -298,7 +298,7 @@ function CheckRow({
   const p = c.last_probe;
   const useUpdate = () => useUpdateUptimeCheck(ref);
   const update = useUpdate();
-  const target = `-s ${ref.service} -e ${ref.environment}`;
+  const targetFlags = `-s ${ref.service} -e ${ref.environment}`;
   return (
     <>
       <tr className={fresh ? "[&>td]:bg-sel" : ""}>
@@ -321,10 +321,18 @@ function CheckRow({
           )}
         </td>
         <td className="whitespace-nowrap">
-          <IntervalEdit check={c} useUpdate={useUpdate} target={target} />
+          <IntervalEdit
+            check={c}
+            useUpdate={useUpdate}
+            targetFlags={targetFlags}
+          />
         </td>
         <td className="whitespace-nowrap">
-          <StatusEdit check={c} useUpdate={useUpdate} target={target} />
+          <StatusEdit
+            check={c}
+            useUpdate={useUpdate}
+            targetFlags={targetFlags}
+          />
         </td>
         <td>
           <Strip series={c.series} />
@@ -344,7 +352,7 @@ function CheckRow({
               <>
                 <MoreItem
                   close={close}
-                  cli={`dock uptime update ${c.id} --failures <n> ${target}`}
+                  cli={`dock uptime update ${c.id} --failures <n> ${targetFlags}`}
                   onClick={() => setAdvanced(true)}
                 >
                   Advanced…
@@ -387,7 +395,7 @@ function CheckRow({
             <AdvancedEdit
               check={c}
               update={update}
-              cli={`dock uptime update ${c.id} ${target}`}
+              cli={`dock uptime update ${c.id} ${targetFlags}`}
               onClose={() => {
                 update.reset();
                 setAdvanced(false);
@@ -415,7 +423,7 @@ export function LastProbe({
 type EditProps = {
   check: Pick<UptimeCheck, "id" | "url" | "interval_seconds" | "expect_status">;
   useUpdate: () => CheckEdit;
-  target: string;
+  targetFlags: string;
   floor?: number;
 };
 
@@ -426,7 +434,7 @@ type EditProps = {
 export function IntervalEdit({
   check: c,
   useUpdate,
-  target,
+  targetFlags,
   floor = 0,
 }: EditProps) {
   const update = useUpdate();
@@ -440,7 +448,7 @@ export function IntervalEdit({
     <span className="flex items-center gap-1.5">
       <select
         aria-label={`Interval of ${c.url}`}
-        title={`dock uptime update ${c.id} --interval <d> ${target}`}
+        title={`dock uptime update ${c.id} --interval <d> ${targetFlags}`}
         value={c.interval_seconds}
         disabled={update.isPending}
         onChange={(e) =>
@@ -464,7 +472,7 @@ export function IntervalEdit({
  * A check's expected status, a text value: click to edit, Enter saves,
  * Esc cancels (the app's save model for text).
  */
-export function StatusEdit({ check: c, useUpdate, target }: EditProps) {
+export function StatusEdit({ check: c, useUpdate, targetFlags }: EditProps) {
   const update = useUpdate();
   const [draft, setDraft] = useState<string | null>(null);
   const cancel = () => {
@@ -477,7 +485,7 @@ export function StatusEdit({ check: c, useUpdate, target }: EditProps) {
         <button
           type="button"
           className="lnk font-mono"
-          title={`Change the status that means up: dock uptime update ${c.id} --status <code> ${target}`}
+          title={`Change the status that means up: dock uptime update ${c.id} --status <code> ${targetFlags}`}
           onClick={() => setDraft(c.expect_status)}
         >
           {c.expect_status}

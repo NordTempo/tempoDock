@@ -150,7 +150,7 @@ function OutsideRow({
             <IntervalEdit
               check={c}
               useUpdate={useUpdateOutsideCheck}
-              target="--outside"
+              targetFlags="--outside"
               floor={floor}
             />
           ) : (
@@ -162,7 +162,7 @@ function OutsideRow({
             <StatusEdit
               check={c}
               useUpdate={useUpdateOutsideCheck}
-              target="--outside"
+              targetFlags="--outside"
             />
           ) : (
             <span className="font-mono">{c.expect_status}</span>

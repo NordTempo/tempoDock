@@ -2,7 +2,6 @@
  "commands": {
   "": {
    "args": [
-    0,
     0
    ],
    "group": true,
@@ -33,7 +32,6 @@
   },
   "access": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -59,7 +57,6 @@
   },
   "access login": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -79,7 +76,6 @@
   },
   "access password": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -111,7 +107,6 @@
   },
   "access public": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -131,19 +126,16 @@
   },
   "address": {
    "args": [
-    0,
     0
    ]
   },
   "address remove": {
    "args": [
-    0,
     0
    ]
   },
   "address set": {
    "args": [
-    1,
     1
    ],
    "examples": [
@@ -153,13 +145,19 @@
   "admin": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "admin backup": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -188,7 +186,6 @@
   },
   "admin bootstrap": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -202,7 +199,6 @@
   },
   "admin caddy-config": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -213,7 +209,6 @@
   },
   "admin fetch-backup": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -233,13 +228,19 @@
   "admin firewall": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "admin firewall apply": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -254,13 +255,11 @@
   },
   "admin firewall remove": {
    "args": [
-    0,
     0
    ]
   },
   "admin password-sign-in": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -278,7 +277,6 @@
   },
   "admin recover": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -320,7 +318,6 @@
   },
   "admin registry-config": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -334,7 +331,6 @@
   },
   "admin registry-storage": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -356,8 +352,7 @@
     }
    },
    "examples": [
-    "printf '%s\\n%s\\n' \"$KEY_ID\" \"$SECRET\" | dock admin registry-storage hetzner \\",
-    "--endpoint https://fsn1.your-objectstorage.com --region fsn1 --bucket dock-images"
+    "printf '%s\\n%s\\n' \"$KEY_ID\" \"$SECRET\" | dock admin registry-storage hetzner --endpoint https://fsn1.your-objectstorage.com --region fsn1 --bucket dock-images"
    ]
   },
   "admin reset-2fa": {
@@ -365,7 +360,6 @@
     "reset-two-factor"
    ],
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -379,7 +373,6 @@
   },
   "admin restore": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -402,7 +395,6 @@
   },
   "admin update": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -414,14 +406,27 @@
   "agent": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "agent rule": {
    "args": [
     1,
-    -1
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "flags": {
     "ask": {
@@ -449,14 +454,19 @@
   },
   "agent rules": {
    "args": [
-    0,
     0
    ]
   },
   "agent set": {
    "args": [
     1,
-    -1
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "flags": {
     "agent": {
@@ -487,7 +497,6 @@
   },
   "agent settings": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -498,7 +507,6 @@
   },
   "alerts": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -519,13 +527,19 @@
   "alerts channel": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "alerts channel add": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -586,13 +600,11 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ]
   },
   "alerts channel remove": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -605,13 +617,11 @@
   },
   "alerts channel test": {
    "args": [
-    1,
     1
    ]
   },
   "alerts heartbeat": {
    "args": [
-    0,
     0
    ],
    "examples": [
@@ -622,7 +632,6 @@
   },
   "alerts heartbeat remove": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -635,7 +644,6 @@
   },
   "alerts heartbeat set": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -646,13 +654,11 @@
   },
   "alerts heartbeat test": {
    "args": [
-    0,
     0
    ]
   },
   "alerts resolve": {
    "args": [
-    1,
     1
    ]
   },
@@ -669,13 +675,11 @@
   },
   "analytics": {
    "args": [
-    0,
     0
    ]
   },
   "analytics check": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -690,13 +694,11 @@
   },
   "analytics defaults": {
    "args": [
-    0,
     0
    ]
   },
   "analytics defaults set": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -755,7 +757,6 @@
   },
   "analytics disable": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -775,7 +776,6 @@
   },
   "analytics enable": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -891,7 +891,10 @@
   "analytics funnels add": {
    "args": [
     4,
-    -1
+    5,
+    6,
+    7,
+    8
    ],
    "flags": {
     "project": {
@@ -902,7 +905,6 @@
   },
   "analytics funnels remove": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -914,7 +916,6 @@
   },
   "analytics goals": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -944,7 +945,6 @@
   },
   "analytics goals add": {
    "args": [
-    3,
     3
    ],
    "flags": {
@@ -956,7 +956,6 @@
   },
   "analytics goals remove": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -968,7 +967,6 @@
   },
   "analytics journeys": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1002,7 +1000,6 @@
   },
   "analytics move": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1024,7 +1021,6 @@
   },
   "analytics off": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -1041,13 +1037,11 @@
   },
   "analytics on": {
    "args": [
-    0,
     0
    ]
   },
   "analytics pages": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1078,7 +1072,6 @@
   },
   "analytics releases": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1130,7 +1123,6 @@
   },
   "analytics retention": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1216,7 +1208,6 @@
   },
   "analytics site": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1228,7 +1219,6 @@
   },
   "analytics site public": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1240,7 +1230,6 @@
   },
   "analytics site set": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1311,7 +1300,6 @@
   },
   "analytics sites": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -1323,7 +1311,6 @@
   },
   "analytics stats": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1388,7 +1375,6 @@
   },
   "analytics vitals": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1464,7 +1450,6 @@
   },
   "audit": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -1496,13 +1481,19 @@
   "backup": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "backup check": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -1526,7 +1517,6 @@
   },
   "backup configure": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -1608,7 +1598,6 @@
   },
   "backup log": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1631,7 +1620,6 @@
   },
   "backup move": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -1799,7 +1787,6 @@
   },
   "backup status": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -1812,13 +1799,19 @@
   "builder": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "builder add": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1855,7 +1848,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ]
   },
@@ -1864,7 +1856,6 @@
     "rm"
    ],
    "args": [
-    1,
     1
    ],
    "examples": [
@@ -1873,7 +1864,6 @@
   },
   "builder update": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1922,13 +1912,19 @@
    ],
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "certificate add": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -1952,7 +1948,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ]
   },
@@ -1961,7 +1956,6 @@
     "rm"
    ],
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -1974,7 +1968,6 @@
   },
   "changes": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -1994,7 +1987,6 @@
   },
   "cli-spec": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2006,7 +1998,6 @@
   },
   "cloudflare": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2019,7 +2010,6 @@
   },
   "cloudflare add": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2042,19 +2032,16 @@
   },
   "cloudflare records": {
    "args": [
-    0,
     0
    ]
   },
   "cloudflare redirects": {
    "args": [
-    0,
     0
    ]
   },
   "cloudflare redirects add": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -2076,7 +2063,6 @@
   },
   "cloudflare redirects remove": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2089,13 +2075,11 @@
   },
   "cloudflare redirects retry": {
    "args": [
-    1,
     1
    ]
   },
   "cloudflare redirects set": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2116,13 +2100,11 @@
   },
   "cloudflare refresh": {
    "args": [
-    1,
     1
    ]
   },
   "cloudflare remove": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2139,13 +2121,11 @@
   },
   "cloudflare retry": {
    "args": [
-    0,
     0
    ]
   },
   "cloudflare set": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2168,19 +2148,16 @@
   },
   "cloudflare zones": {
    "args": [
-    0,
     0
    ]
   },
   "completion": {
    "args": [
-    0,
     0
    ]
   },
   "completion bash": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2192,7 +2169,6 @@
   },
   "completion fish": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2204,7 +2180,6 @@
   },
   "completion powershell": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2216,7 +2191,6 @@
   },
   "completion zsh": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2229,12 +2203,18 @@
   "compose": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ]
   },
   "compose follow": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2268,7 +2248,6 @@
   },
   "compose status": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2284,7 +2263,6 @@
   },
   "compose sync": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2300,7 +2278,6 @@
   },
   "compose unfollow": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2352,13 +2329,19 @@
   "context": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "context add": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2376,7 +2359,6 @@
   },
   "context current": {
    "args": [
-    0,
     0
    ]
   },
@@ -2385,7 +2367,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ]
   },
@@ -2394,20 +2375,25 @@
     "rm"
    ],
    "args": [
-    1,
     1
    ]
   },
   "context use": {
    "args": [
-    1,
     1
    ]
   },
   "db": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
@@ -2416,7 +2402,6 @@
     "propose"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2459,7 +2444,6 @@
   },
   "db cancel": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2487,13 +2471,19 @@
   "db changes": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "db changes commit": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2519,7 +2509,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2542,7 +2531,6 @@
   },
   "db changes reject": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2565,7 +2553,6 @@
   },
   "db changes show": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2585,7 +2572,6 @@
   },
   "db health": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2605,7 +2591,6 @@
   },
   "db history": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2632,7 +2617,6 @@
   },
   "db key": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2716,12 +2700,18 @@
   "db policy": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ]
   },
   "db queries": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2747,7 +2737,6 @@
   },
   "db queries enable": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2767,7 +2756,6 @@
   },
   "db queries reset": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2834,7 +2822,6 @@
   },
   "db rows": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2885,7 +2872,14 @@
   "db saved": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
@@ -2894,7 +2888,6 @@
     "rm"
    ],
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -2917,7 +2910,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -2937,7 +2929,6 @@
   },
   "db saved run": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -3019,7 +3010,14 @@
   "db sensitive": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
@@ -3028,7 +3026,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3049,7 +3046,14 @@
   "db sensitive set": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "flags": {
     "clear": {
@@ -3081,7 +3085,6 @@
   },
   "db sessions": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3105,7 +3108,6 @@
   },
   "db settings": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3131,7 +3133,6 @@
   },
   "db setup": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3156,7 +3157,6 @@
   },
   "db status": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3176,7 +3176,6 @@
   },
   "db storage": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3210,7 +3209,6 @@
   },
   "db tables": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3263,7 +3261,6 @@
   },
   "diagnose": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3288,7 +3285,14 @@
   "discard": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "flags": {
     "environment": {
@@ -3323,13 +3327,19 @@
   "domain": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "domain add": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -3369,7 +3379,6 @@
   },
   "domain check": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -3392,7 +3401,6 @@
   },
   "domain generate": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3423,7 +3431,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3451,7 +3458,6 @@
     "rm"
    ],
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -3476,13 +3482,11 @@
   },
   "email": {
    "args": [
-    0,
     0
    ]
   },
   "email log": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3493,13 +3497,11 @@
   },
   "email off": {
    "args": [
-    0,
     0
    ]
   },
   "email set": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3537,7 +3539,6 @@
   },
   "email test": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3549,13 +3550,19 @@
   "env": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "env clone": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -3587,7 +3594,6 @@
   },
   "env import": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -3623,7 +3629,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3715,7 +3720,6 @@
   },
   "env previews": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -3734,7 +3738,6 @@
   },
   "env previews close": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -3754,7 +3757,6 @@
   },
   "env previews refresh": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -3778,7 +3780,6 @@
   },
   "env previews set": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -3804,7 +3805,13 @@
   "env set": {
    "args": [
     1,
-    -1
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "flags": {
     "deploy": {
@@ -3898,7 +3905,13 @@
   "env unset": {
    "args": [
     1,
-    -1
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "flags": {
     "deploy": {
@@ -3950,13 +3963,19 @@
   "environment": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "environment clone": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -3988,7 +4007,6 @@
   },
   "environment create": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -4003,7 +4021,6 @@
   },
   "environment delete": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -4024,7 +4041,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -4104,7 +4120,6 @@
   },
   "environment previews": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -4123,7 +4138,6 @@
   },
   "environment previews close": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -4143,7 +4157,6 @@
   },
   "environment previews refresh": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -4167,7 +4180,6 @@
   },
   "environment previews set": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -4272,7 +4284,6 @@
   },
   "errors": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -4298,20 +4309,25 @@
   },
   "errors resolve": {
    "args": [
-    1,
     1
    ]
   },
   "errors show": {
    "args": [
-    1,
     1
    ]
   },
   "exec": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "flags": {
     "environment": {
@@ -4365,20 +4381,25 @@
   },
   "features": {
    "args": [
-    0,
     0
    ]
   },
   "git": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "git connect": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -4429,7 +4450,6 @@
   },
   "git deploy": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -4452,7 +4472,6 @@
   },
   "git disconnect": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -4477,7 +4496,6 @@
   },
   "git status": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -4498,20 +4516,33 @@
   "github": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "github app": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "github app create": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -4539,7 +4570,6 @@
   },
   "github app remove": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -4564,7 +4594,6 @@
   },
   "github assign": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -4578,7 +4607,6 @@
   },
   "github branches": {
    "args": [
-    1,
     1
    ]
   },
@@ -4604,13 +4632,11 @@
   },
   "github installations": {
    "args": [
-    0,
     0
    ]
   },
   "github paths": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -4629,25 +4655,21 @@
   },
   "github repos": {
    "args": [
-    0,
     0
    ]
   },
   "github status": {
    "args": [
-    0,
     0
    ]
   },
   "github unassign": {
    "args": [
-    1,
     1
    ]
   },
   "grant": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -4675,26 +4697,30 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ]
   },
   "grant revoke": {
    "args": [
-    1,
     1
    ]
   },
   "group": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "group add": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -4706,19 +4732,16 @@
   },
   "group create": {
    "args": [
-    1,
     1
    ]
   },
   "group delete": {
    "args": [
-    1,
     1
    ]
   },
   "group grant": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -4748,13 +4771,11 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ]
   },
   "group remove": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -4766,26 +4787,30 @@
   },
   "group rename": {
    "args": [
-    2,
     2
    ]
   },
   "group revoke": {
    "args": [
-    1,
     1
    ]
   },
   "group show": {
    "args": [
-    1,
     1
    ]
   },
   "help": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ]
   },
   "image-updates": {
@@ -4815,7 +4840,6 @@
   },
   "images": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -4828,7 +4852,14 @@
   "import": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ]
   },
   "import compose": {
@@ -4877,13 +4908,19 @@
   "incident": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "incident edit": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -4920,7 +4957,6 @@
   },
   "incident open": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -4946,7 +4982,6 @@
   },
   "incident publish": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -4964,7 +4999,6 @@
     "rm"
    ],
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -4977,7 +5011,6 @@
   },
   "incident resolve": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -4989,13 +5022,11 @@
   },
   "incident show": {
    "args": [
-    1,
     1
    ]
   },
   "incident update": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5022,13 +5053,19 @@
    ],
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "job disable": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5048,7 +5085,6 @@
   },
   "job enable": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5068,7 +5104,6 @@
   },
   "job history": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5114,7 +5149,6 @@
     "rm"
    ],
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5139,7 +5173,6 @@
   },
   "job run": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5169,7 +5202,14 @@
   "job set": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "flags": {
     "concurrency": {
@@ -5212,7 +5252,6 @@
   },
   "link": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -5264,7 +5303,6 @@
   },
   "logout": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -5276,7 +5314,6 @@
   },
   "logs": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -5324,13 +5361,19 @@
   "logs drain": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "logs drain add": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -5364,7 +5407,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -5380,7 +5422,6 @@
   },
   "logs drain remove": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5401,7 +5442,6 @@
   },
   "logs drain test": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5418,13 +5458,19 @@
   "maintenance": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "maintenance cancel": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5436,7 +5482,6 @@
   },
   "maintenance complete": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5448,7 +5493,6 @@
   },
   "maintenance extend": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5465,7 +5509,6 @@
   },
   "maintenance schedule": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -5493,7 +5536,6 @@
   },
   "maintenance start": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5505,7 +5547,6 @@
   },
   "mcp": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -5520,14 +5561,20 @@
    "examples": [
     "dock mcp",
     "dock mcp --json | jq .mcp_json",
-    "claude mcp add --transport http --scope project dock https://dock.example.com/api/v1/mcp \\",
-    "--header 'Authorization: Bearer ${DOCK_TOKEN}'"
+    "claude mcp add --transport http --scope project dock https://dock.example.com/api/v1/mcp --header 'Authorization: Bearer ${DOCK_TOKEN}'"
    ]
   },
   "me": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
@@ -5543,7 +5590,6 @@
   },
   "me name": {
    "args": [
-    1,
     1
    ],
    "examples": [
@@ -5552,7 +5598,6 @@
   },
   "me password": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -5571,13 +5616,11 @@
     "2fa"
    ],
    "args": [
-    0,
     0
    ]
   },
   "metrics": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -5611,7 +5654,6 @@
   },
   "metrics pin": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5637,7 +5679,6 @@
   },
   "metrics show": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5672,7 +5713,6 @@
   },
   "metrics unpin": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5698,7 +5738,6 @@
   },
   "node": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -5725,7 +5764,6 @@
   },
   "node set-control-plane": {
    "args": [
-    1,
     1
    ],
    "examples": [
@@ -5734,7 +5772,6 @@
   },
   "openapi": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -5747,13 +5784,19 @@
   "org": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "org create": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5764,7 +5807,6 @@
   },
   "org delete": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -5778,7 +5820,14 @@
   "org env": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
@@ -5787,7 +5836,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -5799,25 +5847,35 @@
   },
   "org env redeploy": {
    "args": [
-    1,
     1
    ]
   },
   "org env set": {
    "args": [
     1,
-    -1
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ]
   },
   "org env unset": {
    "args": [
     1,
-    -1
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ]
   },
   "org invite": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5828,26 +5886,30 @@
   },
   "org invites": {
    "args": [
-    0,
     0
    ]
   },
   "org invites revoke": {
    "args": [
-    1,
     1
    ]
   },
   "org join": {
    "args": [
-    1,
     1
    ]
   },
   "org leave": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ]
   },
   "org list": {
@@ -5855,13 +5917,11 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ]
   },
   "org locks": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -5879,13 +5939,19 @@
   "org member": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "org member remove": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -5898,13 +5964,11 @@
   },
   "org member role": {
    "args": [
-    2,
     2
    ]
   },
   "org members": {
    "args": [
-    0,
     0
    ]
   },
@@ -5927,13 +5991,27 @@
   "org sso": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ]
   },
   "org sso-only": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ]
   },
   "org two-factor": {
@@ -5951,20 +6029,25 @@
   },
   "org use": {
    "args": [
-    1,
     1
    ]
   },
   "platform": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "platform access-diff": {
    "args": [
-    0,
     0
    ]
   },
@@ -5985,13 +6068,19 @@
   "platform token": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "platform token create": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6011,32 +6100,35 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ]
   },
   "platform token revoke": {
    "args": [
-    1,
     1
    ]
   },
   "platform token split": {
    "args": [
-    1,
     1
    ]
   },
   "project": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "project archive": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6049,13 +6141,11 @@
   },
   "project create": {
    "args": [
-    1,
     1
    ]
   },
   "project delete": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6091,7 +6181,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -6103,7 +6192,6 @@
   },
   "project pin": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6120,13 +6208,11 @@
   },
   "project rename": {
    "args": [
-    2,
     2
    ]
   },
   "promote": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -6151,7 +6237,6 @@
   },
   "queue": {
    "args": [
-    0,
     0
    ],
    "examples": [
@@ -6161,19 +6246,16 @@
   },
   "registry": {
    "args": [
-    0,
     0
    ]
   },
   "registry credentials": {
    "args": [
-    0,
     0
    ]
   },
   "registry login": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6193,13 +6275,11 @@
   },
   "registry logout": {
    "args": [
-    1,
     1
    ]
   },
   "registry migrate": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -6223,14 +6303,20 @@
   },
   "registry prune": {
    "args": [
-    0,
     0
    ]
   },
   "release": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
@@ -6259,7 +6345,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -6308,7 +6393,6 @@
   },
   "release show": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6358,7 +6442,6 @@
   },
   "releases": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -6383,7 +6466,14 @@
   "request": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
@@ -6392,7 +6482,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -6403,13 +6492,11 @@
   },
   "request show": {
    "args": [
-    1,
     1
    ]
   },
   "request wait": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6420,7 +6507,6 @@
   },
   "restart": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -6446,13 +6532,19 @@
   "role": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "role create": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6472,13 +6564,11 @@
   },
   "role delete": {
    "args": [
-    1,
     1
    ]
   },
   "role edit": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6505,7 +6595,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -6517,7 +6606,6 @@
   },
   "role show": {
    "args": [
-    1,
     1
    ]
   },
@@ -6549,7 +6637,14 @@
   "run": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "flags": {
     "detach": {
@@ -6620,7 +6715,6 @@
   },
   "runs show": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6643,7 +6737,6 @@
   },
   "sbom": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -6670,7 +6763,6 @@
   },
   "scan": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -6694,19 +6786,16 @@
   },
   "scanning": {
    "args": [
-    0,
     0
    ]
   },
   "scanning import": {
    "args": [
-    1,
     1
    ]
   },
   "scanning off": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -6718,13 +6807,11 @@
   },
   "scanning on": {
    "args": [
-    0,
     0
    ]
   },
   "security": {
    "args": [
-    0,
     0
    ]
   },
@@ -6733,7 +6820,6 @@
     "operators-2fa"
    ],
    "args": [
-    1,
     1
    ],
    "examples": [
@@ -6742,7 +6828,6 @@
   },
   "self-update": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -6766,7 +6851,6 @@
   },
   "serve": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -6778,13 +6862,19 @@
   "server": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "server add": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6815,7 +6905,6 @@
   },
   "server checks": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6827,7 +6916,6 @@
   },
   "server checks dismiss": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -6839,19 +6927,16 @@
   },
   "server checks restore": {
    "args": [
-    2,
     2
    ]
   },
   "server disk": {
    "args": [
-    1,
     1
    ]
   },
   "server drain": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6906,13 +6991,11 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ]
   },
   "server prune": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6933,7 +7016,6 @@
   },
   "server remove": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6946,7 +7028,6 @@
   },
   "server rename": {
    "args": [
-    2,
     2
    ],
    "examples": [
@@ -6955,7 +7036,6 @@
   },
   "server revoke": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -6968,26 +7048,30 @@
   },
   "server rotate-key": {
    "args": [
-    1,
     1
    ]
   },
   "server show": {
    "args": [
-    1,
     1
    ]
   },
   "server tunnel": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "server tunnel adopt": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7001,7 +7085,6 @@
   },
   "server tunnel create": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7015,7 +7098,6 @@
   },
   "server update": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7084,7 +7166,14 @@
   "service": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
@@ -7115,7 +7204,6 @@
   },
   "service create": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7205,7 +7293,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -7463,13 +7550,19 @@
   "sso": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "sso add": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7503,10 +7596,8 @@
     "printf %s \"$CLIENT_SECRET\" | dock sso add google --client-id 123.apps.googleusercontent.com --client-secret-stdin",
     "printf %s \"$CLIENT_SECRET\" | dock sso add github --client-id Ov23li... --client-secret-stdin",
     "printf %s \"$CLIENT_SECRET\" | dock sso add microsoft --tenant contoso.onmicrosoft.com --client-id 0f1e... --client-secret-stdin",
-    "printf %s \"$CLIENT_SECRET\" | dock sso add staff --kind keycloak --domain id.example.com --realm staff \\",
-    "--label \"Example ID\" --client-id dock --client-secret-stdin",
-    "printf %s \"$CLIENT_SECRET\" | dock sso add corp --kind oidc --issuer https://id.example.com --label \"Example ID\" \\",
-    "--client-id dock --client-secret-stdin"
+    "printf %s \"$CLIENT_SECRET\" | dock sso add staff --kind keycloak --domain id.example.com --realm staff --label \"Example ID\" --client-id dock --client-secret-stdin",
+    "printf %s \"$CLIENT_SECRET\" | dock sso add corp --kind oidc --issuer https://id.example.com --label \"Example ID\" --client-id dock --client-secret-stdin"
    ]
   },
   "sso invite-only": {
@@ -7524,7 +7615,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ]
   },
@@ -7540,7 +7630,6 @@
   },
   "sso remove": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7553,7 +7642,6 @@
   },
   "sso set": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7588,7 +7676,6 @@
   },
   "status": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -7614,20 +7701,33 @@
   "status-page": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "status-page component": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "status-page component add": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -7655,7 +7755,6 @@
   },
   "status-page component move": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -7670,13 +7769,11 @@
     "rm"
    ],
    "args": [
-    2,
     2
    ]
   },
   "status-page create": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7693,13 +7790,19 @@
   "status-page hook": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "status-page hook add": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -7726,7 +7829,6 @@
     "ls"
    ],
    "args": [
-    1,
     1
    ]
   },
@@ -7735,13 +7837,11 @@
     "rm"
    ],
    "args": [
-    2,
     2
    ]
   },
   "status-page hook test": {
    "args": [
-    2,
     2
    ]
   },
@@ -7771,13 +7871,11 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ]
   },
   "status-page publish": {
    "args": [
-    1,
     1
    ]
   },
@@ -7786,7 +7884,6 @@
     "rm"
    ],
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7799,25 +7896,21 @@
   },
   "status-page rename": {
    "args": [
-    2,
     2
    ]
   },
   "status-page show": {
    "args": [
-    1,
     1
    ]
   },
   "status-page unpublish": {
    "args": [
-    1,
     1
    ]
   },
   "status-page update": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7836,13 +7929,11 @@
   },
   "storage": {
    "args": [
-    0,
     0
    ]
   },
   "storage add": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7868,15 +7959,12 @@
     }
    },
    "examples": [
-    "printf %s \"$SECRET\" | dock storage add hetzner --endpoint https://fsn1.your-objectstorage.com \\",
-    "--region fsn1 --bucket dock-images --access-key-id \"$KEY_ID\" --secret-access-key-stdin",
-    "printf %s \"$SECRET\" | dock storage add r2 --endpoint https://\u003caccount\u003e.r2.cloudflarestorage.com \\",
-    "--region auto --bucket dock-images --access-key-id \"$KEY_ID\" --secret-access-key-stdin"
+    "printf %s \"$SECRET\" | dock storage add hetzner --endpoint https://fsn1.your-objectstorage.com --region fsn1 --bucket dock-images --access-key-id \"$KEY_ID\" --secret-access-key-stdin",
+    "printf %s \"$SECRET\" | dock storage add r2 --endpoint https://\u003caccount\u003e.r2.cloudflarestorage.com --region auto --bucket dock-images --access-key-id \"$KEY_ID\" --secret-access-key-stdin"
    ]
   },
   "storage remove": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7889,13 +7977,11 @@
   },
   "storage rename": {
    "args": [
-    2,
     2
    ]
   },
   "storage set": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7927,12 +8013,18 @@
   "template": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ]
   },
   "template list": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -7943,7 +8035,6 @@
   },
   "template remove": {
    "args": [
-    1,
     1
    ]
   },
@@ -7984,7 +8075,6 @@
   },
   "template show": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -7996,7 +8086,6 @@
   },
   "template use": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -8040,19 +8129,24 @@
   "token": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "token access": {
    "args": [
-    1,
     1
    ]
   },
   "token bypass": {
    "args": [
-    2,
     2
    ],
    "validArgs": [
@@ -8063,7 +8157,6 @@
   },
   "token create": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -8092,7 +8185,6 @@
   },
   "token grant": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -8121,7 +8213,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -8133,13 +8224,11 @@
   },
   "token revoke": {
    "args": [
-    1,
     1
    ]
   },
   "traces": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -8198,7 +8287,6 @@
   },
   "traces show": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -8221,13 +8309,11 @@
   },
   "tracing": {
    "args": [
-    0,
     0
    ]
   },
   "tracing off": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -8240,13 +8326,11 @@
   },
   "tracing on": {
    "args": [
-    0,
     0
    ]
   },
   "tracing rotate-key": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -8259,7 +8343,6 @@
   },
   "traffic": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -8282,13 +8365,11 @@
   },
   "unlink": {
    "args": [
-    0,
     0
    ]
   },
   "update": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -8317,13 +8398,19 @@
   "uptime": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "uptime add": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -8375,7 +8462,6 @@
   },
   "uptime domains": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -8398,7 +8484,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -8429,7 +8514,6 @@
     "rm"
    ],
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -8457,7 +8541,6 @@
   },
   "uptime update": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -8511,13 +8594,19 @@
   "user": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "user create": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -8541,7 +8630,6 @@
   },
   "user delete": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -8554,13 +8642,11 @@
   },
   "user disable": {
    "args": [
-    1,
     1
    ]
   },
   "user enable": {
    "args": [
-    1,
     1
    ]
   },
@@ -8569,19 +8655,16 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ]
   },
   "user platform-role": {
    "args": [
-    2,
     2
    ]
   },
   "user reset-password": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -8592,20 +8675,25 @@
   },
   "version": {
    "args": [
-    0,
     0
    ]
   },
   "volume": {
    "args": [
     0,
-    -1
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
    ],
    "group": true
   },
   "volume add": {
    "args": [
-    2,
     2
    ],
    "flags": {
@@ -8637,7 +8725,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -8657,7 +8744,6 @@
   },
   "volume snapshot": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -8692,7 +8778,6 @@
     "rm"
    ],
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -8720,7 +8805,6 @@
     "ls"
    ],
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -8740,7 +8824,6 @@
   },
   "volume snapshot restore": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -8780,7 +8863,6 @@
   },
   "vulns": {
    "args": [
-    0,
     0
    ],
    "flags": {
@@ -8819,7 +8901,6 @@
   },
   "vulns ignore": {
    "args": [
-    1,
     1
    ],
    "flags": {
@@ -8859,19 +8940,16 @@
   },
   "vulns ignores": {
    "args": [
-    0,
     0
    ]
   },
   "vulns unignore": {
    "args": [
-    1,
     1
    ]
   },
   "whoami": {
    "args": [
-    0,
     0
    ]
   }

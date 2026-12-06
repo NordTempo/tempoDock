@@ -24,9 +24,9 @@ type cliSpec struct {
 
 type commandSpec struct {
 	Aliases []string `json:"aliases,omitempty"`
-	// Args are the counts of arguments it takes, [min, max]; max is -1
-	// for any number.
-	Args [2]int `json:"args"`
+	// Args are the counts of arguments it takes, up to maxProbedArgs;
+	// that last one means that many or more.
+	Args []int `json:"args"`
 	// Group is a command that only groups others (dock itself, and those
 	// made with group): a word after it must name one of them.
 	Group bool `json:"group,omitempty"`
@@ -130,8 +130,15 @@ func commandOf(c *cobra.Command) commandSpec {
 	for _, k := range slices.Sorted(maps.Keys(groups)) {
 		s.Exclusive = append(s.Exclusive, groups[k])
 	}
+	cont := ""
 	for l := range strings.SplitSeq(c.Example, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
+		l = cont + strings.TrimSpace(l)
+		if body, more := strings.CutSuffix(l, `\`); more {
+			cont = body
+			continue
+		}
+		cont = ""
+		if l != "" {
 			s.Examples = append(s.Examples, l)
 		}
 	}
@@ -139,8 +146,9 @@ func commandOf(c *cobra.Command) commandSpec {
 }
 
 // argCounts tries c's argument check with 0 to maxProbedArgs arguments,
-// filled with placeholders or with the words its usage shows.
-func argCounts(c *cobra.Command) [2]int {
+// filled with placeholders or with the words its usage shows, and
+// returns the counts it takes.
+func argCounts(c *cobra.Command) []int {
 	usage := strings.Fields(c.Use)[1:]
 	for i, u := range usage {
 		usage[i], _, _ = strings.Cut(strings.Trim(u, "[]<>"), "|")
@@ -159,17 +167,11 @@ func argCounts(c *cobra.Command) [2]int {
 		}
 		return c.Args(c, filled) == nil || c.Args(c, used) == nil
 	}
-	counts := [2]int{-1, -1}
+	counts := []int{}
 	for n := 0; n <= maxProbedArgs; n++ {
 		if ok(n) {
-			if counts[0] < 0 {
-				counts[0] = n
-			}
-			counts[1] = n
+			counts = append(counts, n)
 		}
-	}
-	if counts[1] == maxProbedArgs {
-		counts[1] = -1
 	}
 	return counts
 }
