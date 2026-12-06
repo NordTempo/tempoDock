@@ -1,0 +1,520 @@
+/**
+ * A seeded Dock on the fake runtime, for seeing a change in the real app:
+ * `dock serve` on free ports with its own data dir, HOME and config (so it
+ * never reads a personal `dock` context), seeded with the public demo's
+ * projects (`dock-demo -seed`), and Vite serving web/src against it.
+ *
+ * Two users: scripts/dev/devd keeps one running per worktree (`ensure`,
+ * `stop`), and web/scripts/shots.ts reuses it or boots a throwaway one
+ * (`boot` with persistent false) that dies with the script. No Docker.
+ */
+import {
+  type ChildProcess,
+  execFileSync,
+  spawn,
+  spawnSync,
+} from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+export const repo = resolve(import.meta.dirname, "../../..");
+const web = join(repo, "web");
+
+/** The seed's first user (cmd/dock-demo), and the org it builds. */
+export const seedEmail = "ada@acme.example";
+export const seedOrg = "acme";
+
+/** A process an instance started, and how to tell it is still ours. */
+type Proc = { name: string; pid: number; marker: string };
+
+/** One running Dock; devd keeps it as state.json in its dir. */
+export type Instance = {
+  repo: string;
+  dir: string;
+  /** The daemon's API (and the built UI it embeds). */
+  api: string;
+  /** Vite serving web/src, when started with one. */
+  ui?: string;
+  /** The bootstrap's operator token; DOCK_TOKEN. */
+  token: string;
+  email: string;
+  password: string;
+  /** Go build ID of the dock binary it runs. */
+  buildId: string;
+  procs: Proc[];
+  started: string;
+};
+
+/** What `ensure` found, checked against the state file. */
+export type Observed = {
+  instance?: Instance;
+  /** Every process it started still runs (and is still its own). */
+  alive: boolean;
+  /** The API and the UI answer. */
+  healthy: boolean;
+  /** Build ID of the dock binary just built. */
+  buildId: string;
+};
+
+export type Decision =
+  | { action: "reuse" }
+  | { action: "start" }
+  | { action: "replace"; why: string };
+
+/**
+ * Whether devd reuses the running instance: only a live, answering one
+ * that runs this worktree's current binary. A dead one, or one running a
+ * dock since rebuilt, is replaced by a fresh one.
+ */
+export function decide(o: Observed): Decision {
+  if (!o.instance) return { action: "start" };
+  if (o.instance.repo !== repo) {
+    return { action: "replace", why: "it belongs to another checkout" };
+  }
+  if (!o.alive) return { action: "replace", why: "it stopped" };
+  if (!o.healthy) return { action: "replace", why: "it stopped answering" };
+  if (o.instance.buildId !== o.buildId) {
+    return { action: "replace", why: "dock was rebuilt" };
+  }
+  return { action: "reuse" };
+}
+
+/** devd's directory for this worktree: one instance per checkout. */
+export function devdDir() {
+  const id = createHash("sha256").update(repo).digest("hex").slice(0, 10);
+  return join(tmpdir(), `dock-devd-${id}`);
+}
+
+const stateFile = (dir: string) => join(dir, "state.json");
+export const envFile = (dir: string) => join(dir, "env");
+
+export function readInstance(dir: string): Instance | undefined {
+  try {
+    return JSON.parse(readFileSync(stateFile(dir), "utf8")) as Instance;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Builds dock and dock-demo into binDir and returns dock's build ID. Go
+ * skips the work when the binaries are current (a fraction of a second).
+ */
+export function build(binDir: string, log: (s: string) => void) {
+  const dock = join(binDir, "dock");
+  if (!existsSync(dock)) log("building dock and dock-demo");
+  mkdirSync(binDir, { recursive: true });
+  execFileSync(
+    "go",
+    ["build", "-o", `${binDir}/`, "./cmd/dock", "./cmd/dock-demo"],
+    { cwd: repo, stdio: ["ignore", "inherit", "inherit"] },
+  );
+  return { buildId: buildId(dock) };
+}
+
+const buildId = (bin: string) =>
+  execFileSync("go", ["tool", "buildid", bin], { encoding: "utf8" }).trim();
+
+/** Whether pid runs and its command line still names marker. */
+function owns(p: Proc) {
+  try {
+    const cmd = execFileSync("ps", ["-p", String(p.pid), "-o", "command="], {
+      encoding: "utf8",
+    });
+    return cmd.includes(p.marker);
+  } catch {
+    return false;
+  }
+}
+
+async function answers(url: string) {
+  try {
+    return (await fetch(url, { signal: AbortSignal.timeout(3000) })).ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Looks at devd's state for this worktree, building dock first. */
+export async function observe(dir: string, log: (s: string) => void) {
+  const { buildId } = build(join(dir, "bin"), log);
+  const instance = readInstance(dir);
+  const alive = !!instance && instance.procs.every(owns);
+  const healthy =
+    alive &&
+    (await answers(`${instance.api}/api/v1/health`)) &&
+    (!instance.ui || (await answers(instance.ui)));
+  return { instance, alive, healthy, buildId } satisfies Observed;
+}
+
+/**
+ * Makes sure devd runs for this worktree, reusing a healthy instance
+ * and replacing a dead or outdated one. Returns it and what happened.
+ */
+export async function ensure(log: (s: string) => void) {
+  const dir = devdDir();
+  return withLock(dir, async () => {
+    const seen = await observe(dir, log);
+    const d = decide(seen);
+    if (d.action === "reuse" && seen.instance) {
+      return { instance: seen.instance, how: "reused" };
+    }
+    if (seen.instance) await stop(seen.instance);
+    if (d.action === "replace") log(`replacing the running one: ${d.why}`);
+    const instance = await boot({
+      dir,
+      persistent: true,
+      seed: true,
+      vite: true,
+      log,
+    });
+    return {
+      instance,
+      how: d.action === "replace" ? "replaced" : "started",
+    };
+  });
+}
+
+/** Stops what an instance started (its process groups) and empties its dir, keeping the built binaries. */
+export async function stop(inst: Instance) {
+  const ours = inst.procs.filter(owns);
+  for (const p of ours) signal(p.pid, "SIGTERM");
+  for (let i = 0; i < 50 && ours.some(owns); i++) await sleep(100);
+  for (const p of ours.filter(owns)) signal(p.pid, "SIGKILL");
+  clearDir(inst.dir);
+}
+
+/** Empties dir but for bin/, so the next start needs no fresh build. */
+function clearDir(dir: string) {
+  if (!existsSync(dir)) return;
+  for (const f of readdirSync(dir)) {
+    if (f !== "bin") rmSync(join(dir, f), { recursive: true, force: true });
+  }
+}
+
+function signal(pid: number, sig: NodeJS.Signals) {
+  try {
+    process.kill(-pid, sig);
+  } catch {
+    // already gone
+  }
+}
+
+/**
+ * Runs fn holding dir's lock (a sibling directory, so two `devd up` or
+ * --check runs in one worktree boot one daemon). A holder that died
+ * leaves its lock behind; the next one takes it over.
+ */
+async function withLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  const lock = `${dir}.lock`;
+  for (let i = 0; ; i++) {
+    try {
+      mkdirSync(lock);
+      writeFileSync(join(lock, "pid"), String(process.pid));
+      break;
+    } catch {
+      const pid = Number(readOr(join(lock, "pid"), "0"));
+      if (!pid || !running(pid)) {
+        rmSync(lock, { recursive: true, force: true });
+        continue;
+      }
+      if (i === 0)
+        console.log("devd: waiting for another devd in this worktree");
+      if (i > 1200) throw new Error(`${lock} is held by ${pid}`);
+      await sleep(250);
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+const readOr = (path: string, fallback: string) => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return fallback;
+  }
+};
+
+function running(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A throwaway instance's processes, which `killThrowaway` ends. */
+const throwaway: ChildProcess[] = [];
+
+/** Kills a throwaway instance's processes now (process.on("exit") safe). */
+export function killThrowaway() {
+  for (const child of throwaway.reverse()) {
+    if (child.pid && child.exitCode === null) signal(child.pid, "SIGKILL");
+  }
+}
+
+/** Waits until url answers 200, failing early with the log's tail when child exits. */
+async function waitFor(
+  url: string,
+  seconds: number,
+  child: ChildProcess,
+  log: string,
+) {
+  for (let i = 0; i < seconds * 5; i++) {
+    if (child.exitCode !== null) {
+      throw new Error(
+        `${url}: exited with ${child.exitCode}\n${readOr(log, "").slice(-3000)}`,
+      );
+    }
+    if (await answers(url)) return;
+    await sleep(200);
+  }
+  throw new Error(`${url} didn't answer in ${seconds}s (log: ${log})`);
+}
+
+/** The shell lines that point `dock` at an instance (devd env). */
+export function envLines(i: Instance) {
+  return [
+    `export DOCK_URL=${i.api}`,
+    `export DOCK_TOKEN=${i.token}`,
+    `export DOCK_ORG=${seedOrg}`,
+    `export PATH="${join(i.dir, "bin")}:$PATH"`,
+  ];
+}
+
+/** A free TCP port on loopback. */
+export function freePort(): Promise<number> {
+  return new Promise((ok, no) => {
+    const srv = createServer();
+    srv.on("error", no);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      srv.close(() =>
+        typeof addr === "object" && addr ? ok(addr.port) : no(addr),
+      );
+    });
+  });
+}
+
+/** The env every process of an instance gets: no DOCK_* of the caller's, and HOME inside dir. */
+function isolatedEnv(dir: string, extra: Record<string, string> = {}) {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined && !k.startsWith("DOCK_")) env[k] = v;
+  }
+  const home = join(dir, "home");
+  return {
+    ...env,
+    HOME: home,
+    XDG_CONFIG_HOME: join(home, ".config"),
+    ...extra,
+  };
+}
+
+type BootOptions = {
+  dir: string;
+  /** Outlives this process (devd) instead of dying with it (shots). */
+  persistent: boolean;
+  seed: boolean;
+  vite: boolean;
+  log: (s: string) => void;
+};
+
+/**
+ * Starts a Dock in dir: builds it, writes a config with every listener on
+ * a free port (so it never meets `make dev` or another instance),
+ * bootstraps the first user, serves, seeds and starts Vite. A throwaway
+ * instance's processes are killed by `killNow` on exit.
+ */
+export async function boot(o: BootOptions): Promise<Instance> {
+  const { dir } = o;
+  clearDir(dir);
+  mkdirSync(join(dir, "home"), { recursive: true });
+  mkdirSync(join(dir, "releases"), { recursive: true });
+  const bin = join(dir, "bin");
+  const { buildId } = build(bin, o.log);
+
+  const [api, internal, pub, traffic, tunnel, ingest, stats, status] =
+    await Promise.all(Array.from({ length: 8 }, freePort));
+  const [storeA, storeT, otlp, registry, gateway, hooks, http, https] =
+    await Promise.all(Array.from({ length: 8 }, freePort));
+  const local = (p?: number) => `"127.0.0.1:${p}"`;
+  // The analytics store must exist as a file for analytics to start; the
+  // fake runtime runs its own store in its place.
+  writeFileSync(join(dir, "no-store"), "");
+  const config = join(dir, "config.toml");
+  writeFileSync(
+    config,
+    `data_dir = "${join(dir, "data")}"
+listen = ${local(api)}
+internal_listen = ${local(internal)}
+public_listen = ${local(pub)}
+public_ip = "203.0.113.10"
+base_domain = "localhost"
+[caddy]
+admin_socket = "${dir}/caddy.sock"
+upstreams_dir = "${dir}/upstreams"
+http_port = ${http}
+https_port = ${https}
+disable_tls = true
+traffic_listen = ${local(traffic)}
+tunnel_port = ${tunnel}
+[analytics]
+store_binary = "${dir}/no-store"
+ingest_listen = ${local(ingest)}
+stats_listen = ${local(stats)}
+store_port = ${storeA}
+[traces]
+store_port = ${storeT}
+ingest_listen = ${local(otlp)}
+[status]
+listen = ${local(status)}
+[registry]
+listen = ${local(registry)}
+gateway_listen = ${local(gateway)}
+storage_dir = "${dir}/registry"
+config_dir = "${dir}/registry-config"
+[hooks]
+listen = ${local(hooks)}
+[updates]
+source = "${dir}/releases"
+`,
+  );
+
+  const fake = { DOCK_FAKE_RUNTIME: "1" };
+  // bootstrap prints the token on stdout and the password on stderr, once.
+  const boot = spawnSync(
+    join(bin, "dock"),
+    ["admin", "bootstrap", "--config", config, "--email", seedEmail],
+    { env: isolatedEnv(dir, fake), encoding: "utf8" },
+  );
+  const token = boot.stdout.trim();
+  const password = /with password (\S+) \(shown once\)/.exec(boot.stderr)?.[1];
+  if (boot.status !== 0 || !token || !password) {
+    throw new Error(`dock admin bootstrap: ${boot.stderr}`);
+  }
+
+  const procs: Proc[] = [];
+  const startProc = (
+    name: string,
+    cmd: string,
+    args: string[],
+    env: Record<string, string>,
+    marker: string,
+    cwd = repo,
+  ) => {
+    const out = openSync(join(dir, `${name}.log`), "a");
+    const child = spawn(cmd, args, {
+      cwd,
+      env,
+      detached: true,
+      stdio: ["ignore", out, out],
+    });
+    closeSync(out);
+    if (!child.pid) throw new Error(`${name} didn't start`);
+    if (o.persistent) child.unref();
+    else throwaway.push(child);
+    procs.push({ name, pid: child.pid, marker });
+    return child;
+  };
+
+  const serve = async (): Promise<Instance> => {
+    const spool = join(dir, "spool.jsonl");
+    const dock = startProc(
+      "dock",
+      join(bin, "dock"),
+      ["serve", "--config", config],
+      isolatedEnv(dir, {
+        ...fake,
+        DOCK_FAKE_LOGS: join(repo, "deploy/demo/logs.txt"),
+        DOCK_FAKE_FINDINGS: join(repo, "deploy/demo/findings.jsonl"),
+        DOCK_FAKE_SPOOL: spool,
+        DOCK_FAKE_PENDING_DOMAINS: "blog.example.com",
+      }),
+      config,
+    );
+    const apiURL = `http://127.0.0.1:${api}`;
+    await waitFor(`${apiURL}/api/v1/health`, 60, dock, join(dir, "dock.log"));
+
+    let ui: string | undefined;
+    let viteUp = Promise.resolve();
+    if (o.vite) {
+      const vite = join(web, "node_modules/vite/bin/vite.js");
+      if (!existsSync(vite))
+        throw new Error("no Vite: run pnpm install in web/");
+      const port = await freePort();
+      const child = startProc(
+        "vite",
+        process.execPath,
+        [vite, "--port", String(port), "--strictPort", "--host", "127.0.0.1"],
+        isolatedEnv(dir, { HOME: process.env.HOME ?? "", DOCK_API: apiURL }),
+        `--port ${port}`,
+        web,
+      );
+      ui = `http://127.0.0.1:${port}`;
+      // Seeding and Vite's start overlap.
+      viteUp = waitFor(ui, 60, child, join(dir, "vite.log"));
+    }
+    if (o.seed) {
+      o.log("seeding the demo's projects");
+      try {
+        execFileSync(
+          join(bin, "dock-demo"),
+          ["-seed", apiURL, "-password", password, "-spool", spool],
+          { env: isolatedEnv(dir), stdio: ["ignore", "ignore", "pipe"] },
+        );
+      } catch (e) {
+        throw new Error(
+          `dock-demo -seed: ${(e as { stderr?: Buffer }).stderr}`,
+        );
+      }
+    }
+    await viteUp;
+
+    const instance: Instance = {
+      repo,
+      dir,
+      api: apiURL,
+      ui,
+      token,
+      email: seedEmail,
+      password,
+      buildId,
+      procs,
+      started: new Date().toISOString(),
+    };
+    if (o.persistent) {
+      writeFileSync(stateFile(dir), `${JSON.stringify(instance, null, 2)}\n`);
+      writeFileSync(envFile(dir), `${envLines(instance).join("\n")}\n`, {
+        mode: 0o600,
+      });
+    }
+    return instance;
+  };
+
+  try {
+    return await serve();
+  } catch (e) {
+    // A boot that failed halfway leaves nothing running.
+    for (const p of procs) signal(p.pid, "SIGKILL");
+    throw e;
+  }
+}

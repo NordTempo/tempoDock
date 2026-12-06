@@ -1,0 +1,44 @@
+// devd's reuse decision: a running instance is reused only when it is
+// alive, answers and runs this worktree's current dock. Run by
+// `pnpm check:unit`.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decide, type Instance, repo } from "./daemon.ts";
+
+const instance: Instance = {
+  repo,
+  dir: "/tmp/dock-devd-x",
+  api: "http://127.0.0.1:1",
+  ui: "http://127.0.0.1:2",
+  token: "dock_x",
+  email: "ada@acme.example",
+  password: "pw",
+  buildId: "a/b",
+  procs: [],
+  started: "2026-12-06T00:00:00Z",
+};
+const ok = { instance, alive: true, healthy: true, buildId: "a/b" };
+
+test("devd reuses a healthy instance of the current dock", () => {
+  assert.deepEqual(decide(ok), { action: "reuse" });
+});
+
+test("devd starts one when none ran", () => {
+  assert.deepEqual(decide({ ...ok, instance: undefined, alive: false }), {
+    action: "start",
+  });
+});
+
+test("devd replaces a dead, silent, outdated or foreign instance", () => {
+  const why = (o: Partial<typeof ok>) => {
+    const d = decide({ ...ok, ...o });
+    return d.action === "replace" ? d.why : d.action;
+  };
+  assert.equal(why({ alive: false, healthy: false }), "it stopped");
+  assert.equal(why({ healthy: false }), "it stopped answering");
+  assert.equal(why({ buildId: "c/d" }), "dock was rebuilt");
+  assert.equal(
+    why({ instance: { ...instance, repo: "/elsewhere" } }),
+    "it belongs to another checkout",
+  );
+});

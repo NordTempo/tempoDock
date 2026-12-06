@@ -1,0 +1,368 @@
+/**
+ * A headless Chrome page driven over the DevTools protocol with Node's own
+ * WebSocket (no npm packages), for shots.ts: finds a Chrome, opens routes,
+ * waits for them to settle and records what the page reported (console,
+ * exceptions, responses) as check.ts's events.
+ */
+import { type ChildProcess, spawn } from "node:child_process";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { consoleText, type PageEvent } from "./check.ts";
+
+const executable = (path: string) => {
+  try {
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The Chrome to drive: CHROME, an installed Chrome or Chromium (macOS
+ * apps, then the usual Linux names on PATH), then Playwright's newest
+ * headless shell. Throws with the platform's install command when none.
+ */
+export function findChrome(
+  env: NodeJS.ProcessEnv = process.env,
+  platform = process.platform,
+): string {
+  if (env.CHROME) return env.CHROME;
+  const apps = [
+    "Google Chrome.app/Contents/MacOS/Google Chrome",
+    "Chromium.app/Contents/MacOS/Chromium",
+    "Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
+  ];
+  const mac =
+    platform === "darwin"
+      ? ["/Applications", join(homedir(), "Applications")].flatMap((d) =>
+          apps.map((a) => join(d, a)),
+        )
+      : [];
+  const onPath = [
+    "chromium",
+    "chromium-browser",
+    "google-chrome",
+    "google-chrome-stable",
+  ].flatMap((name) =>
+    (env.PATH ?? "").split(delimiter).map((d) => join(d, name)),
+  );
+  const found = [...mac, ...onPath, ...playwrightShells(platform)].find(
+    executable,
+  );
+  if (found) return found;
+  const install =
+    platform === "darwin"
+      ? "brew install --cask google-chrome"
+      : "sudo apt install chromium (Debian, Ubuntu) or sudo dnf install chromium (Fedora)";
+  throw new Error(
+    `no Chrome or Chromium found: ${install}, or pnpm dlx playwright install chromium-headless-shell, or set CHROME to one`,
+  );
+}
+
+/** Playwright's cached headless shells, newest first. */
+function playwrightShells(platform: NodeJS.Platform) {
+  const cache =
+    platform === "darwin"
+      ? join(homedir(), "Library/Caches/ms-playwright")
+      : join(homedir(), ".cache/ms-playwright");
+  if (!existsSync(cache)) return [];
+  return readdirSync(cache)
+    .filter((d) => d.startsWith("chromium_headless_shell-"))
+    .sort()
+    .reverse()
+    .flatMap((d) =>
+      readdirSync(join(cache, d))
+        .filter((sub) => sub.startsWith("chrome-headless-shell-"))
+        .map((sub) => join(cache, d, sub, "chrome-headless-shell")),
+    );
+}
+
+type CdpMessage = {
+  id?: number;
+  method?: string;
+  params?: Record<string, unknown>;
+  result?: unknown;
+  error?: { message: string };
+};
+
+/** A DevTools protocol connection to one page. */
+export class Cdp {
+  #ws: WebSocket;
+  #id = 0;
+  #calls = new Map<number, (m: CdpMessage) => void>();
+  #handlers = new Map<string, ((p: Record<string, unknown>) => void)[]>();
+
+  private constructor(ws: WebSocket) {
+    this.#ws = ws;
+    ws.addEventListener("message", (e) => {
+      const m: CdpMessage = JSON.parse(String(e.data));
+      if (m.id !== undefined) this.#calls.get(m.id)?.(m);
+      else if (m.method) {
+        for (const h of this.#handlers.get(m.method) ?? []) h(m.params ?? {});
+      }
+    });
+  }
+
+  static connect(url: string): Promise<Cdp> {
+    const ws = new WebSocket(url);
+    return new Promise((ok, no) => {
+      ws.addEventListener("open", () => ok(new Cdp(ws)));
+      ws.addEventListener("error", () => no(new Error(`connect ${url}`)));
+    });
+  }
+
+  /** Calls a method; the result's shape is the caller's to name. */
+  send<T = unknown>(method: string, params: object = {}): Promise<T> {
+    const id = ++this.#id;
+    this.#ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((ok, no) => {
+      this.#calls.set(id, (m) => {
+        this.#calls.delete(id);
+        if (m.error) no(new Error(`${method}: ${m.error.message}`));
+        else ok(m.result as T);
+      });
+    });
+  }
+
+  on(event: string, handler: (p: Record<string, unknown>) => void) {
+    this.#handlers.set(event, [...(this.#handlers.get(event) ?? []), handler]);
+  }
+
+  /** Resolves on the next `event`. */
+  once(event: string) {
+    return new Promise<void>((ok) => {
+      const h = () => {
+        this.#handlers.set(
+          event,
+          (this.#handlers.get(event) ?? []).filter((x) => x !== h),
+        );
+        ok();
+      };
+      this.on(event, h);
+    });
+  }
+
+  close() {
+    this.#ws.close();
+  }
+}
+
+/** Evaluates expression in the page and returns its value. */
+export async function evaluate<T>(cdp: Cdp, expression: string): Promise<T> {
+  const r = await cdp.send<{
+    result: { value?: T };
+    exceptionDetails?: { exception?: { description?: string }; text: string };
+  }>("Runtime.evaluate", {
+    expression,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  if (r.exceptionDetails) {
+    const d = r.exceptionDetails;
+    throw new Error(d.exception?.description?.split("\n")[0] ?? d.text);
+  }
+  return r.result.value as T;
+}
+
+/** A page in a headless Chrome of its own, dark, recording PageEvents. */
+export class Page {
+  cdp: Cdp;
+  /** What the page reported since the last open. */
+  events: PageEvent[] = [];
+  #chrome: ChildProcess;
+  #profile: string;
+  #inFlight = new Map<string, { method: string; url: string }>();
+  #lastChange = Date.now();
+
+  private constructor(cdp: Cdp, chrome: ChildProcess, profile: string) {
+    this.cdp = cdp;
+    this.#chrome = chrome;
+    this.#profile = profile;
+    const requests = new Map<string, { method: string; url: string }>();
+    // Requests in flight, so a page counts as loaded once its data came.
+    // Event streams never finish and don't count.
+    cdp.on("Network.requestWillBeSent", (p) => {
+      const req = p.request as { method: string; url: string };
+      const r = { method: req.method, url: req.url };
+      requests.set(String(p.requestId), r);
+      this.#inFlight.set(String(p.requestId), r);
+      this.#lastChange = Date.now();
+    });
+    cdp.on("Network.responseReceived", (p) => {
+      const res = p.response as {
+        status: number;
+        mimeType?: string;
+        url: string;
+      };
+      const req = requests.get(String(p.requestId));
+      this.events.push({
+        kind: "response",
+        method: req?.method ?? "GET",
+        url: res.url,
+        status: res.status,
+      });
+      if (res.mimeType === "text/event-stream") {
+        this.#inFlight.delete(String(p.requestId));
+      }
+    });
+    // A new document (Vite reloading after optimizing a dependency, say)
+    // ends the old one's requests without a word.
+    cdp.on("Page.frameNavigated", (p) => {
+      const frame = p.frame as { parentId?: string };
+      if (!frame.parentId) this.#inFlight.clear();
+    });
+    cdp.on("Network.loadingFinished", (p) => {
+      this.#inFlight.delete(String(p.requestId));
+      this.#lastChange = Date.now();
+    });
+    cdp.on("Network.loadingFailed", (p) => {
+      const req = requests.get(String(p.requestId));
+      this.#inFlight.delete(String(p.requestId));
+      this.#lastChange = Date.now();
+      this.events.push({
+        kind: "failed",
+        method: req?.method ?? "GET",
+        url: req?.url ?? "?",
+        error: String(p.errorText),
+        canceled: p.canceled === true,
+      });
+    });
+    cdp.on("Runtime.exceptionThrown", (p) => {
+      const d = p.exceptionDetails as {
+        exception?: { description?: string };
+        text: string;
+      };
+      this.events.push({
+        kind: "exception",
+        text: d.exception?.description?.split("\n")[0] ?? d.text,
+      });
+    });
+    cdp.on("Runtime.consoleAPICalled", (p) => {
+      const args = p.args as { value?: unknown; description?: string }[];
+      this.events.push({
+        kind: "console",
+        level: String(p.type),
+        text: consoleText(args),
+      });
+    });
+  }
+
+  /** Starts Chrome with a throwaway profile and connects to its page. */
+  static async launch(): Promise<Page> {
+    const profile = mkdtempSync(join(tmpdir(), "dock-chrome-"));
+    const chrome = spawn(
+      findChrome(),
+      [
+        "--headless",
+        "--disable-gpu",
+        "--hide-scrollbars",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--remote-debugging-port=0",
+        `--user-data-dir=${profile}`,
+        "about:blank",
+      ],
+      { detached: true, stdio: "ignore" },
+    );
+    let port = "";
+    for (let i = 0; i < 100 && !port; i++) {
+      await sleep(100);
+      const file = join(profile, "DevToolsActivePort");
+      if (existsSync(file))
+        port = readFileSync(file, "utf8").split("\n")[0] ?? "";
+    }
+    if (!port) throw new Error("Chrome didn't start");
+    const targets: { type: string; webSocketDebuggerUrl: string }[] = await (
+      await fetch(`http://127.0.0.1:${port}/json/list`)
+    ).json();
+    const target = targets.find((t) => t.type === "page");
+    if (!target) throw new Error("Chrome has no page");
+    const page = new Page(
+      await Cdp.connect(target.webSocketDebuggerUrl),
+      chrome,
+      profile,
+    );
+    await Promise.all([
+      page.cdp.send("Page.enable"),
+      page.cdp.send("Network.enable"),
+      page.cdp.send("Runtime.enable"),
+      page.cdp.send("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-color-scheme", value: "dark" }],
+      }),
+    ]);
+    return page;
+  }
+
+  /** Kills Chrome and removes its profile; safe in process.on("exit"). */
+  close() {
+    try {
+      if (this.#chrome.pid) process.kill(-this.#chrome.pid, "SIGKILL");
+    } catch {
+      // already gone
+    }
+    rmSync(this.#profile, { recursive: true, force: true });
+  }
+
+  /** Sizes the page to a viewport. */
+  size(v: { width: number; height: number; scale: number; mobile: boolean }) {
+    return this.cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: v.width,
+      height: v.height,
+      deviceScaleFactor: v.scale,
+      mobile: v.mobile,
+    });
+  }
+
+  /**
+   * Opens url and waits for it to load and go quiet (no request for
+   * 500 ms, at most 15 s), then `wait` ms more. Clears `events` first.
+   */
+  async open(url: string, wait: number) {
+    this.events = [];
+    const loaded = this.cdp.once("Page.loadEventFired");
+    // The last page's requests end with it, some without saying so.
+    this.#inFlight.clear();
+    const nav = await this.cdp.send<{ loaderId?: string; errorText?: string }>(
+      "Page.navigate",
+      { url },
+    );
+    if (nav.errorText) throw new Error(`${url}: ${nav.errorText}`);
+    // Only a new document fires load; a #section on the same page doesn't.
+    if (nav.loaderId) await Promise.race([loaded, sleep(15_000)]);
+    const until = Date.now() + 15_000;
+    while (this.#inFlight.size > 0 || Date.now() - this.#lastChange < 500) {
+      if (Date.now() > until) {
+        const urls = [...this.#inFlight.values()].map((r) => r.url);
+        const more = urls.length > 3 ? ` +${urls.length - 3} more` : "";
+        console.log(
+          `# ${url} still loading after 15s: ${urls.slice(0, 3).join(", ")}${more}`,
+        );
+        break;
+      }
+      await sleep(100);
+    }
+    await evaluate(this.cdp, "document.fonts.ready.then(() => true)");
+    await sleep(wait);
+  }
+
+  /** Signs in through the UI's own origin (base), as the seed's user. */
+  async signIn(base: string, email: string, password: string) {
+    await this.open(`${base}/login`, 0);
+    const status = await evaluate<number>(
+      this.cdp,
+      `fetch("/api/v1/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(${JSON.stringify({ email, password })}) }).then((r) => r.status)`,
+    );
+    if (status >= 300) throw new Error(`sign-in answered ${status}`);
+  }
+}

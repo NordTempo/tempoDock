@@ -14,10 +14,22 @@ what people see in the UI carries them.
 "Builders", "the queue panel") to its route, code and `dock` commands. Use
 its routes as written.
 
+## Check first, as text
+
+```sh
+node web/scripts/shots.ts --check '/$org/$project/$environment/$service/shell'
+```
+
+Use `--check` while you work: about 1 KB per route (an outline of the
+main region, `FAIL:` lines for console errors, exceptions, failed or 5xx
+requests and serious axe violations, `warn:` for 4xx), exit 1 on a FAIL,
+2 to 3 seconds per run once devd is up. Read images only when the look
+itself is the question (layout, spacing, colour), and to shoot for the PR.
+
 ## Shoot
 
-From the repo root (needs Go, `pnpm install` in web/, and Playwright's
-headless Chromium in `~/.cache/ms-playwright` or `CHROME`):
+From the repo root (needs Go, `pnpm install` in web/, and a Chrome or
+Chromium: `CHROME`, an installed one, or Playwright's headless shell):
 
 ```sh
 node web/scripts/shots.ts '/$org/$project/$environment/$service/shell' '/console/builders'
@@ -34,9 +46,11 @@ node web/scripts/shots.ts '/$org/$project/$environment/$service/shell' '/console
   it all running and prints the URL and password, for poking around.
 - A line naming errors means the page threw or logged console errors: fix
   them or say why in the PR.
-- It runs its own daemon on free ports with its own data dir and stops
-  only what it started, so it is safe beside `make dev` and other runs.
-  `--help` lists the rest.
+- Both modes use this worktree's devd (`scripts/dev/devd`: free ports, its
+  own data dir and HOME, never your `dock` contexts). `--check` starts it
+  when needed and leaves it up (`scripts/dev/devd down` stops it);
+  screenshots without a running devd boot a throwaway one that stops
+  with them. `--help` lists the rest.
 
 ## Attach to the PR
 

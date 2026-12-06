@@ -1,0 +1,12 @@
+#!/bin/sh
+# devd: a seeded Dock on the fake runtime for this worktree, kept running
+# between commands. `scripts/dev/devd help` explains; web/scripts/devd.ts
+# does the work. Needs Go, Node 24 and pnpm install in web/.
+set -e
+root=$(cd "$(dirname "$0")/../.." && pwd)
+if ! command -v node >/dev/null 2>&1 ||
+	! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)'; then
+	echo "devd: needs Node 24 or newer (https://nodejs.org)" >&2
+	exit 1
+fi
+exec node "$root/web/scripts/devd.ts" "$@"

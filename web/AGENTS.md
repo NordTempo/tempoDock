@@ -1,0 +1,20 @@
+# web
+
+## See a change in the running app
+
+```sh
+node web/scripts/shots.ts --check '/$org/$project/$environment/$service/logs' /console/builders
+```
+
+Each route as text: an outline of its main region, `FAIL:` lines for
+console errors, exceptions, failed or 5xx requests and serious axe
+violations, `warn:` for 4xx, `ok:` when clean; exit 1 on any FAIL. Routes
+come from `docs/feature-map.md`. It uses this worktree's devd, a seeded
+fake-runtime Dock with Vite serving `web/src`, starting it if needed, so
+your edits show without a build.
+
+- `--check` to verify a change; screenshots (the `ui-shots` skill) when
+  layout or looks matter, and for the PR.
+- `scripts/dev/devd up` prints `DOCK_URL`, `DOCK_TOKEN` and the `dock` to
+  drive the same Dock from the CLI; `scripts/dev/devd down` when done.
+  Don't start daemons, tokens or browsers by hand.
