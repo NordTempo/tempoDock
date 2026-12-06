@@ -138,16 +138,38 @@ execFileSync(
     `${regions}/`,
     "format=topojson",
     "singles",
-    "quantization=10000",
+    "quantization=30000",
   ],
   { stdio: "inherit" },
 );
-// Each file's one object is named "regions", whatever the country.
+// Each file's one object is named "regions", whatever the country. A
+// country across the antimeridian is quantized over the whole globe, so
+// its points snap to a coarser grid, where a small island can fold over
+// itself: no arc may cross itself.
 for (const f of readdirSync(regions)) {
   const topo = JSON.parse(readFileSync(join(regions, f), "utf8"));
   const [obj] = Object.values(topo.objects);
   topo.objects = { regions: obj };
+  const crossed = topo.arcs.filter(crosses).length;
+  if (crossed) throw new Error(`${f}: ${crossed} arcs cross themselves; raise the quantization`);
   writeFileSync(join(regions, f), JSON.stringify(topo));
+}
+
+/** Whether a quantized arc's edges cross each other (its ends may meet). */
+function crosses(arc) {
+  let x = 0;
+  let y = 0;
+  const pts = arc.map(([dx, dy]) => [(x += dx), (y += dy)]);
+  const side = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  const cut = (a, b, c, d) => side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+  const n = pts.length;
+  for (let i = 0; i < n - 1; i++) {
+    for (let j = i + 2; j < n - 1; j++) {
+      if (i === 0 && j === n - 2) continue;
+      if (cut(pts[i], pts[i + 1], pts[j], pts[j + 1])) return true;
+    }
+  }
+  return false;
 }
 
 /** A TopoJSON file's polygons as rings of [lon, lat], per geometry. */

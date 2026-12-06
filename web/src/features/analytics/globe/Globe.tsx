@@ -478,11 +478,11 @@ export default function Globe({
       if (!flat) return geoDistance(a.mid, middle) - a.reach < sight;
       const q = p(a.mid);
       if (!q) return true;
-      const r = a.reach * p.scale() * 2;
       const lon = Math.abs(
         ((((a.mid[0] - v.centre[0]) % 360) + 540) % 360) - 180,
       );
       const lat = Math.min(89, Math.abs(a.mid[1]) + a.reach * DEG);
+      const r = a.reach * p.scale() * Math.max(2, 1 / Math.cos(lat / DEG));
       return (
         180 - lon < (a.reach * DEG) / Math.cos(lat / DEG) ||
         (q[0] + r > 0 && q[0] - r < w && q[1] + r > 0 && q[1] - r < h)

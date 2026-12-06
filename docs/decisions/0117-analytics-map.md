@@ -41,8 +41,11 @@ and the map counts none for it.
 writes the countries at 1:110m (100 KB, drawn whole) and 1:50m (735 KB,
 fetched once the map is zoomed in), and each country's first-level
 regions from the 1:10m admin-1 data, simplified with mapshaper to a
-two fifths of their points (a tenth left Norway's fjords as blocks):
-240 files, 3.9 MB in all (1.1 MB gzipped), each fetched when the map
+two fifths of their points (a tenth left Norway's fjords as blocks),
+quantized to 30,000 steps across each file (a country across the
+antimeridian spans the globe, and at 10,000 its small islands folded
+over themselves; the build refuses an arc that crosses itself):
+240 files, 4.2 MB in all (1.4 MB gzipped), each fetched when the map
 zooms in on its country. A country drawn by its regions is drawn by them
 alone, coast and borders included: the 1:50m outline doesn't line up
 with theirs, and shading by region over it spilled into the sea and
