@@ -167,7 +167,12 @@ function isInstance(x: unknown): x is Instance {
     Array.isArray(i.procs) &&
     i.procs.every((p: unknown) => {
       const { pid, marker } = (p ?? {}) as Partial<Proc>;
-      return Number.isInteger(pid) && Number(pid) > 1 && !!marker;
+      return (
+        Number.isInteger(pid) &&
+        Number(pid) > 1 &&
+        typeof marker === "string" &&
+        marker !== ""
+      );
     })
   );
 }

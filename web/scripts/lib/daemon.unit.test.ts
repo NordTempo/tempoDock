@@ -56,6 +56,7 @@ test("no record reads as none, a broken one refuses to", () => {
       null,
       { ...instance, dir: undefined },
       { ...instance, procs: [{ name: "dock", pid: 7, marker: "" }] },
+      { ...instance, procs: [{ name: "dock", pid: 7, marker: 1 }] },
       { ...instance, procs: [{ name: "dock", pid: -7, marker: "x" }] },
     ];
     for (const record of broken) {
