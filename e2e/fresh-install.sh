@@ -197,7 +197,9 @@ uninstall_keep() {
 reinstall() {
 	on sed -i 's/^public_ip = .*/public_ip = "203.0.113.7"/' /etc/dock/config.toml &&
 		install --yes && laptop project list | grep -q fresh &&
-		has 'root@203\.0\.113\.7 +# from the internet' && has "root@$IP +# from this server's network"
+		grep -A1 '^ *From the internet:$' "$STATE/$NAME-install.log" | grep -q 'root@203\.0\.113\.7$' &&
+		grep -A1 "^ *From this server's network:$" "$STATE/$NAME-install.log" | grep -q "root@$IP$" ||
+		{ echo "install output lacks both labelled tunnel lines" >&2; return 1; }
 }
 
 purge() {

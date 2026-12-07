@@ -626,14 +626,16 @@ private_address() {
 
 # tunnel_lines PORT PUBLIC prints the ssh commands that forward the
 # console's PORT to a laptop. An install run over SSH from a private
-# network or tailnet gets the address that session reached, with its port.
-# Otherwise it gets PUBLIC, plus this machine's own address when PUBLIC
-# isn't on it, as behind a home router.
+# network or tailnet gets the address that session reached, with its port,
+# unless that is loopback. Otherwise it gets PUBLIC, plus this machine's own
+# address when PUBLIC isn't on it, as behind a home router, each under a
+# label of its own so either command pastes whole into any shell.
 tunnel_lines() {
   local port=$1 public=$2 user="${SUDO_USER:-root}" client cport server sport own
   local fwd="-L $port:127.0.0.1:$port"
   read -r client cport server sport _ <<< "$(ssh_session)" || true
   server="${server#::ffff:}"
+  [[ "$server" != 127.* && "$server" != ::1 ]] || server=""
   if [[ -n "$server" ]] && { [[ -z "$public" ]] || private_address "$client"; }; then
     [[ -z "$sport" || "$sport" == 22 ]] || fwd="-p $sport $fwd"
     say "ssh $fwd $user@$server"
@@ -646,8 +648,10 @@ tunnel_lines() {
   elif [[ -z "$own" ]] || hostname -I 2> /dev/null | tr ' ' '\n' | grep -qxF "$public"; then
     say "ssh $fwd $user@$public"
   else
-    say "ssh $fwd $user@$public   # from the internet"
-    say "ssh $fwd $user@$own   # from this server's network"
+    say "From the internet:"
+    say "ssh $fwd $user@$public"
+    say "From this server's network:"
+    say "ssh $fwd $user@$own"
   fi
 }
 
