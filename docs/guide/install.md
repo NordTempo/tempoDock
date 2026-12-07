@@ -73,6 +73,11 @@ It ends with what to do next:
   Apps      get hostnames under apps.example.com; it needs DNS: *.apps.example.com  A  203.0.113.7
 ```
 
+The tunnel line names the address you reached the server on when you
+installed over SSH from your own network or tailnet. Behind a home router
+with no SSH session, it prints two lines: the public address from the
+internet, and the server's own address from your network.
+
 The console and API listen on loopback, or on the Tailscale address when
 the server has one ([Network access](#network-access)); to reach Dock
 from anywhere without a tunnel, give it a [public address](#public-address).

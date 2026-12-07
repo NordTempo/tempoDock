@@ -91,8 +91,11 @@ laptop() { docker exec -e XDG_CONFIG_HOME=/root/laptop "$C" dock "$@"; }
 
 # install [ARGS...] pipes deploy/install.sh into bash on the server, as
 # `curl -fsSL .../install.sh | sudo bash -s -- ARGS`, output in $STATE/$NAME-install.log.
+# SESSION, when set, is the SSH_CONNECTION the install runs in.
 install() {
-	docker exec -i -e DOCK_RELEASE_DIR=/root/release -e DOCK_TRUSTED_KEYS="$TRUSTED" \
+	local session=()
+	[[ -z ${SESSION:-} ]] || session=(-e "SSH_CONNECTION=$SESSION")
+	docker exec -i "${session[@]}" -e DOCK_RELEASE_DIR=/root/release -e DOCK_TRUSTED_KEYS="$TRUSTED" \
 		-e PUBLIC_IP="$IP" -e DISABLE_TLS=true -e BASE_DOMAIN="$NAME.test" -e DOCK_ADMIN_EMAIL=you@example.com \
 		"$C" bash -s -- "$@" <deploy/install.sh >"$STATE/$NAME-install.log" 2>&1 ||
 		{ tail -20 "$STATE/$NAME-install.log" >&2; return 1; }
@@ -112,10 +115,13 @@ first_install() {
 	on docker version --format '{{.Server.Version}}' >/dev/null
 }
 
-# rerun installs again over the running app: nothing new is created and
-# the app keeps serving.
+# rerun installs again over the running app, over SSH from the LAN:
+# nothing new is created, the app keeps serving, and the tunnel line names
+# the address and port the session reached.
 rerun() {
-	install --yes && has 'with the admin account from the first install' && ! has 'admin token:' 2>/dev/null &&
+	SESSION="10.99.0.1 50123 192.0.2.10 2222" install --yes &&
+		has 'ssh -p 2222 -L 7070:127\.0\.0\.1:7070 root@192\.0\.2\.10$' &&
+		has 'with the admin account from the first install' && ! has 'admin token:' 2>/dev/null &&
 		[[ $(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --connect-to "${APP#http://}:80:$IP:80" "$APP/") == 200 ]]
 }
 
@@ -186,8 +192,12 @@ uninstall_keep() {
 		[[ -z $(on docker ps -aq --filter label=dock.managed) ]]
 }
 
+# reinstall also stands the server behind a router: a public address that
+# isn't on it gets the server's own address on a second tunnel line.
 reinstall() {
-	install --yes && laptop project list | grep -q fresh
+	on sed -i 's/^public_ip = .*/public_ip = "203.0.113.7"/' /etc/dock/config.toml &&
+		install --yes && laptop project list | grep -q fresh &&
+		has 'root@203\.0\.113\.7 +# from the internet' && has "root@$IP +# from this server's network"
 }
 
 purge() {
@@ -274,9 +284,9 @@ for image in "${IMAGES[@]}"; do
 		step "$image: dock login with a device code" device_login &&
 		step "$image: template without --environment, URL printed and served" template &&
 		step "$image: domain add prints the DNS record" domain &&
-		step "$image: install again changes nothing, the app keeps serving" rerun &&
+		step "$image: install again over SSH from the LAN changes nothing, the app keeps serving" rerun &&
 		step "$image: uninstall keeps the data" uninstall_keep &&
-		step "$image: install again brings the projects back" reinstall &&
+		step "$image: install again brings the projects back, behind a router" reinstall &&
 		step "$image: uninstall --purge leaves nothing" purge &&
 		step "$image: a download that fails changes nothing and says what to do" download_fails &&
 		step "$image: the site's install.sh checks the release before it runs its script" site_script &&

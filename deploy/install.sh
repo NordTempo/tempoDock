@@ -590,26 +590,89 @@ ask_base_domain() {
   printf '%s\n' "${domain,,}"
 }
 
+# ssh_session prints the SSH connection this install runs in, as sshd sets
+# SSH_CONNECTION ("client client_port server server_port"): from this
+# script's environment, else from the nearest process that started it,
+# since sudo leaves the variable out. It prints nothing without one.
+ssh_session() {
+  local pid=$$ found
+  if [[ -n "${SSH_CONNECTION:-}" ]]; then
+    printf '%s\n' "$SSH_CONNECTION"
+    return
+  fi
+  while pid="$(awk '/^PPid:/ { print $2 }' "/proc/$pid/status" 2> /dev/null)" && ((pid > 1)); do
+    found="$(tr '\0' '\n' 2> /dev/null < "/proc/$pid/environ" | sed -n 's/^SSH_CONNECTION=//p' || true)"
+    if [[ -n "$found" ]]; then
+      printf '%s\n' "$found"
+      return
+    fi
+  done
+}
+
+# private_address succeeds when ADDR is on a private network, a tailnet or
+# this machine: RFC 1918, 100.64.0.0/10, loopback, IPv6 ULA or link-local.
+private_address() {
+  local a="${1#::ffff:}" b
+  case "$a" in
+    10.* | 192.168.* | 127.* | [fF][cdCD]*:* | [fF][eE]80:* | ::1) return 0 ;;
+    172.* | 100.*)
+      b="${a#*.}" b="${b%%.*}"
+      [[ "$b" =~ ^[0-9]+$ ]] || return 1
+      if [[ "$a" == 172.* ]]; then ((b >= 16 && b <= 31)); else ((b >= 64 && b <= 127)); fi
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+# tunnel_lines PORT PUBLIC prints the ssh commands that forward the
+# console's PORT to a laptop. An install run over SSH from a private
+# network or tailnet gets the address that session reached, with its port.
+# Otherwise it gets PUBLIC, plus this machine's own address when PUBLIC
+# isn't on it, as behind a home router.
+tunnel_lines() {
+  local port=$1 public=$2 user="${SUDO_USER:-root}" client cport server sport own
+  local fwd="-L $port:127.0.0.1:$port"
+  read -r client cport server sport _ <<< "$(ssh_session)" || true
+  server="${server#::ffff:}"
+  if [[ -n "$server" ]] && { [[ -z "$public" ]] || private_address "$client"; }; then
+    [[ -z "$sport" || "$sport" == 22 ]] || fwd="-p $sport $fwd"
+    say "ssh $fwd $user@$server"
+    return
+  fi
+  own="$(ip -o route get 1.1.1.1 2> /dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' || true)"
+  [[ -n "$own" ]] || own="$(hostname -I 2> /dev/null | awk '{ print $1 }' || true)"
+  if [[ -z "$public" ]]; then
+    say "ssh $fwd $user@$own"
+  elif [[ -z "$own" ]] || hostname -I 2> /dev/null | tr ' ' '\n' | grep -qxF "$public"; then
+    say "ssh $fwd $user@$public"
+  else
+    say "ssh $fwd $user@$public   # from the internet"
+    say "ssh $fwd $user@$own   # from this server's network"
+  fi
+}
+
 # summary prints how to reach a control plane: the console (with the SSH
 # tunnel to open first when the API listens on loopback only), the first
 # admin's login and token when this run created them, the one line that
 # installs and signs in the CLI on a laptop, and where apps get hostnames.
 summary() {
-  local listen host port console ssh_line public base
+  local listen host port console tunnels="" line public base
   listen="$(toml_get "$CONF" "" listen)"
   host="${listen%:*}" port="${listen##*:}"
   console="http://$listen"
   public="$(toml_get "$CONF" "" public_ip)"
   if [[ "$host" == 127.* || "$host" == localhost ]]; then
     console="http://localhost:$port"
-    ssh_line="ssh -L $port:127.0.0.1:$port ${SUDO_USER:-root}@${public:-$(hostname -I 2> /dev/null | awk '{ print $1 }')}"
+    tunnels="$(tunnel_lines "$port" "$public")"
   fi
   say "Tempo Dock $("/usr/local/bin/dock" --version 2> /dev/null | awk '{ print $NF }') is installed."
   say ""
   say "  Console   $console"
-  if [[ -n "${ssh_line:-}" ]]; then
+  if [[ -n "$tunnels" ]]; then
     say "            The console listens on this server only. On your laptop, open a tunnel first:"
-    say "            $ssh_line"
+    while IFS= read -r line; do
+      say "            $line"
+    done <<< "$tunnels"
   fi
   if [[ -n "$token" ]]; then
     say "  Sign in   $admin_email with password ${admin_password:-(see above)} (shown once)"
