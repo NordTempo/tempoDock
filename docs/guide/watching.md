@@ -231,15 +231,16 @@ saved. From the CLI, `dock analytics site set shop.example.com --crawler
 ai-training=block --crawler OpenAI=allow`; `dock analytics defaults set`
 sets them for every site.
 
-**Releases.** The Overview opens with the latest release of the site's
-service: the time since it went live against as long a time before,
-with a verdict. Bounce rate and the share of visitors reaching a goal
+**Releases.** At the bottom of the Overview, the newest releases of the
+site's service each get the time since they went live against as long
+a time before, up to a week each side, with a verdict (**Show all**
+lists the rest). Bounce rate and the share of visitors reaching a goal
 count when they changed past chance and by enough to matter; how fast
 pages paint (LCP) counts when it moved by a fifth and at least 200 ms,
-with 30 samples each side; visitors are shown but not judged. A release that
-looks worse has **Roll back** next to it. Under the chart, the latest
-releases each get the same comparison, up to a week each side, and the
-chart shades the times the service's uptime checks saw it down.
+with 30 samples each side; visitors are shown but not judged. Traffic
+moves for many reasons besides a release, so a verdict is a hint, not
+a cause. The chart shades the times the service's uptime checks saw it
+down.
 Under Visitors, **+ about N the script missed** estimates the visitors
 the script didn't count (blocked, or gone before it ran), from the
 pages Dock's proxy saw browsers load in the last 30 days.

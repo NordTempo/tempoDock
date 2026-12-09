@@ -27,7 +27,7 @@ import {
   Kpi,
   points,
 } from "./parts";
-import { ReleasesTable, ReleaseVerdict } from "./Releases";
+import { ReleasesTable } from "./Releases";
 import { length } from "./ranges";
 
 // A site's dashboard (ADR 0037, mock C): the numbers against the period
@@ -66,7 +66,6 @@ export function Dashboard({
       {stats?.notice && <p className="text-mut">{stats.notice}</p>}
       <div className="grid gap-x-8 gap-y-6 min-[1400px]:grid-cols-[minmax(0,1fr)_300px]">
         <div className="flex min-w-0 flex-col gap-6">
-          <ReleaseVerdict project={project} site={site} />
           {stats ? (
             <Main
               project={project}

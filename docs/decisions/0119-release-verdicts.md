@@ -1,6 +1,7 @@
 # 0119: Release verdicts, outages and missed visitors in analytics
 
-Status: accepted (Saile, 2026-11-29: the whole-page mock v3, its
+Status: accepted, amended 2026-12-09 (see Roll back where it is seen)
+(Saile, 2026-11-29: the whole-page mock v3, its
 Overview opens with the latest release's verdict and Roll back, a
 Releases table under the chart, outage bands on it and "+ about N the
 script missed" under Visitors)
@@ -52,7 +53,11 @@ same when none counts, and early while either side has fewer than 30
 sessions. Visitors are shown, never judged: traffic moves for reasons a
 release doesn't cause.
 
-**Roll back where it is seen.** The newest release's verdict stands
+**Roll back where it is seen.** (Superseded 2026-12-09, Saile: visits
+move with marketing and much else, so a release's verdict is no reason
+to lead the Overview or offer Roll back there. The banner is gone; the
+Releases table sits below every panel and shows the newest five.) The
+newest release's verdict stood
 above the numbers while it is a week old at most. When it is worse or
 mixed, the release still serves and the reader may deploy, Roll back to
 the release before it opens the service's own rollback confirm, with
