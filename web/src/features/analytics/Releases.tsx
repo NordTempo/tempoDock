@@ -1,12 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { lazy, Suspense, useState } from "react";
-import { useCanDeploy } from "../../data/queries";
-import { useOrg } from "../../shell/location";
+import { useState } from "react";
 import { clock, day } from "../../ui/format";
-import { Act } from "../../ui/kit";
+import { Button } from "../../ui/kit";
 import {
-  type ReleaseCounts,
   type Site,
   type SiteRelease,
   type SiteReleases,
@@ -14,36 +10,8 @@ import {
 } from "./data";
 import { count, delta, points } from "./parts";
 
-// What each release did to the site's visits (ADR 0119): the newest
-
-const RollBack = lazy(() => import("./RollBack"));
-
-/** The site's releases, for the strip and the table; one request. */
-export const useSiteReleases = (project: string, site: string) =>
-  useQuery(siteReleasesQuery(project, site)).data;
-
 type Change = NonNullable<SiteRelease["changes"]>[number];
 type Metric = Change["metric"];
-
-const said: Record<
-  Metric,
-  (worse: boolean, b: ReleaseCounts, a: ReleaseCounts) => string
-> = {
-  bounce_rate: (worse, b, a) =>
-    `${worse ? "more" : "fewer"} visits bounce (${percent(b.bounce_rate)} → ${percent(a.bounce_rate)})`,
-  goal_rate: (worse, b, a) =>
-    `${worse ? "fewer" : "more"} visitors reach a goal (${percent(b.goal_rate)} → ${percent(a.goal_rate)})`,
-  lcp: (worse, b, a) =>
-    `pages load ${worse ? "slower" : "faster"} (LCP ${seconds(b.lcp_ms)} → ${seconds(a.lcp_ms)})`,
-};
-
-const head: Record<SiteRelease["verdict"], string> = {
-  worse: "Looks worse.",
-  better: "Looks better.",
-  mixed: "Mixed.",
-  same: "No clear change.",
-  early: "Too early to tell.",
-};
 
 const tone: Record<SiteRelease["verdict"], string> = {
   worse: "text-warn-text",
@@ -61,20 +29,12 @@ const word: Record<SiteRelease["verdict"], string> = {
   early: "Too early",
 };
 
-const percent = (r: number) => `${(r * 100).toFixed(1)}%`;
 const seconds = (ms: number) =>
   ms < 0
     ? "n/a"
     : ms < 1000
       ? `${Math.round(ms)} ms`
       : `${(ms / 1000).toFixed(1)} s`;
-
-function span(ms: number) {
-  const m = Math.round(ms / 60_000);
-  if (m < 60) return `${Math.max(1, m)} min`;
-  const h = Math.round(m / 60);
-  return h < 48 ? `${h} h` : `${Math.round(h / 24)} days`;
-}
 
 function shipped(iso: string) {
   const d = new Date(iso);
@@ -92,113 +52,12 @@ function Name({ r }: { r: SiteRelease }) {
   );
 }
 
-function sentence(r: SiteRelease) {
-  const { before: b, after: a } = r;
-  const clause = (c: Change) => said[c.metric](c.worse, b, a);
-  const worse = (r.changes ?? []).filter((c) => c.worse).map(clause);
-  const better = (r.changes ?? []).filter((c) => !c.worse).map(clause);
-  let text = "";
-  if (r.verdict === "early") {
-    text = `${count(a.sessions)} ${a.sessions === 1 ? "session" : "sessions"} since and ${count(b.sessions)} before; a verdict needs 30 on each side.`;
-  } else if (r.verdict === "same") {
-    text = "Bounce rate, page load and goal rate moved within chance.";
-  } else {
-    const parts = [worse.join(" and "), better.join(" and ")].filter(Boolean);
-    text = `${parts.join(", but ")}.`;
-    text = text.charAt(0).toUpperCase() + text.slice(1);
-  }
-  const visitors = delta(a.visitors, b.visitors);
-  if (r.verdict !== "early" && visitors) {
-    text += ` Visitors ${visitors.text}.`;
-  }
-  return text;
-}
-
-/**
- * The newest release's verdict, while it is a week old at most: above
- * the numbers, since it says what to do. Roll back stands next to a
- * worse or mixed one when the release still serves and the reader may
- * deploy.
- */
-export function ReleaseVerdict({
-  project,
-  site,
-}: {
-  project: string;
-  site: Site;
-}) {
-  const data = useSiteReleases(project, site.name);
-  const org = useOrg();
-  const environment = data?.environment ?? site.environment;
-  const mayDeploy = useCanDeploy({ project, environment });
-  const [rolling, setRolling] = useState(false);
-  const [r, previous] = data?.releases ?? [];
-  if (!data?.store_online || !r || !data.service) return null;
-  if (Date.now() - Date.parse(r.at) > 7 * 86_400_000) return null;
-  const ref = { project, environment, service: data.service };
-  const bad = r.verdict === "worse" || r.verdict === "mixed";
-  const canRollBack = bad && r.active && mayDeploy && previous !== undefined;
-  return (
-    <section
-      aria-label="The latest release"
-      className={`flex flex-col gap-1 rounded-ctl border px-3 py-2 ${bad ? "border-warn/40" : "border-line"}`}
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Name r={r} />
-        {r.commit && (
-          <span className="font-mono text-xs text-mut">
-            {r.commit.slice(0, 7)}
-          </span>
-        )}
-        <span className="text-xs text-mut">
-          {shipped(r.at)} · {span(r.window_ms)} vs the {span(r.window_ms)}{" "}
-          before
-        </span>
-        <span className="flex-1" />
-        {canRollBack && !rolling && (
-          <Act
-            small
-            danger
-            cli={`dock rollback ${previous.number} -p ${project} -s ${data.service} -e ${environment}`}
-            onClick={() => setRolling(true)}
-          >
-            Roll back to r{previous.number}
-          </Act>
-        )}
-      </div>
-      <p className="text-sm text-sec">
-        <b className={`font-semibold ${tone[r.verdict]}`}>{head[r.verdict]}</b>{" "}
-        {sentence(r)}
-        {bad && (
-          <>
-            {" "}
-            Errors since are on the service's{" "}
-            <Link
-              to="/$org/$project/$environment/$service/errors"
-              params={{ org, ...ref }}
-            >
-              Errors tab
-            </Link>
-            .
-          </>
-        )}
-      </p>
-      {rolling && previous && (
-        <Suspense fallback={null}>
-          <RollBack
-            serviceRef={ref}
-            to={previous.number}
-            onDone={() => setRolling(false)}
-          />
-        </Suspense>
-      )}
-    </section>
-  );
-}
+const SHOWN = 5;
 
 /**
  * The latest releases, each one's after against its before: changes
- * past chance in colour, the rest quiet.
+ * past chance in colour, the rest quiet. The newest five until asked
+ * for all.
  */
 export function ReleasesTable({
   project,
@@ -207,8 +66,11 @@ export function ReleasesTable({
   project: string;
   site: Site;
 }) {
-  const data = useSiteReleases(project, site.name);
-  if (!data?.releases?.length) return null;
+  const { data } = useQuery(siteReleasesQuery(project, site.name));
+  const [all, setAll] = useState(false);
+  const releases = data?.releases ?? [];
+  if (!data || !releases.length) return null;
+  const shown = all ? releases : releases.slice(0, SHOWN);
   return (
     <section aria-labelledby="releases" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline gap-x-3">
@@ -238,12 +100,17 @@ export function ReleasesTable({
             </tr>
           </thead>
           <tbody>
-            {(data.releases ?? []).map((r) => (
+            {shown.map((r) => (
               <Row key={r.number} r={r} data={data} />
             ))}
           </tbody>
         </table>
       </div>
+      {releases.length > SHOWN && (
+        <Button small className="self-start" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${releases.length}`}
+        </Button>
+      )}
     </section>
   );
 }
