@@ -30,8 +30,9 @@ the exact screen it is about.
 
 ## Consequences
 
-- The web's add channel form doesn't offer `phone` yet; `dock alerts
-  channel add <name> --phones` adds one, for example a second channel
-  for critical alerts with reminders.
+- More phone channels are for other rules, like critical alerts with
+  reminders: the web's Add channel form names the phone channels there
+  are and fills that in when phone is picked (mock B), and `dock alerts
+  channel add <name> --phones` adds one from the CLI.
 - Push works only in builds with an EAS project id and push credentials
   (EAS sets them up); Expo Go and simulators register nothing.
