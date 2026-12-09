@@ -10,3 +10,17 @@ test("events split across chunks come out whole", () => {
     { event: "audit", data: "x\ny" },
   ]);
 });
+
+test("a CRLF split across chunks ends one line", () => {
+  const parse = sseParser();
+  assert.deepEqual(parse("data: x\r"), []);
+  assert.deepEqual(parse("\ndata: y\r\n\r\n"), [
+    { event: "message", data: "x\ny" },
+  ]);
+});
+
+test("an event past the limit throws", () => {
+  const parse = sseParser(8);
+  assert.throws(() => parse("data: 0123456789"));
+  assert.throws(() => sseParser(7)("data: 0123\ndata: 4567\n"));
+});

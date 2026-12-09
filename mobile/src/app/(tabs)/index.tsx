@@ -6,7 +6,7 @@ import { useAccounts } from "../../api/accounts.ts";
 import type { Alert } from "../../api/schema.ts";
 import {
   type From,
-  useActivity,
+  useDeploysToday,
   useOpenAlerts,
   useOverviews,
   useResolvedToday,
@@ -14,7 +14,7 @@ import {
 } from "../../data/queries.ts";
 import { type Bucket, sections } from "../../inbox/rank.ts";
 import { alertTone, host, place, serviceState } from "../../ui/describe.ts";
-import { ago, plural, today } from "../../ui/format.ts";
+import { ago, plural } from "../../ui/format.ts";
 import { Chip, Failure, Muted, Row, Section, s, Title } from "../../ui/kit.tsx";
 import { color } from "../../ui/theme.ts";
 
@@ -29,7 +29,7 @@ export default function Inbox() {
   const open = useOpenAlerts();
   const running = useRunning();
   const resolved = useResolvedToday();
-  const activity = useActivity();
+  const deploys = useDeploysToday();
   const overviews = useOverviews();
   const [refreshing, setRefreshing] = useState(false);
   const many = accounts.length > 1;
@@ -44,7 +44,8 @@ export default function Inbox() {
       open.refetch(),
       running.refetch(),
       resolved.refetch(),
-      activity.refetch(),
+      deploys.refetch(),
+      overviews.refetch(),
     ]);
     setRefreshing(false);
   };
@@ -71,9 +72,13 @@ export default function Inbox() {
         ))}
         {quiet ? (
           <Calm
-            services={overviews.data
-              .flatMap((o) => o.environments ?? [])
-              .flatMap((e) => e.services ?? [])}
+            services={
+              overviews.pending || overviews.failed.length
+                ? undefined
+                : overviews.data
+                    .flatMap((o) => o.environments ?? [])
+                    .flatMap((e) => e.services ?? [])
+            }
           />
         ) : null}
         {(Object.keys(headings) as Bucket[]).map((bucket) =>
@@ -117,12 +122,8 @@ export default function Inbox() {
             ))}
           </>
         ) : null}
-        {quiet ? (
-          <Today
-            deploys={activity.data.filter(
-              (e) => e.action === "release.deploy" && today(e.created_at),
-            )}
-          />
+        {quiet && !deploys.pending && !deploys.failed.length ? (
+          <Today deploys={deploys.data} />
         ) : null}
         {resolved.data.length ? (
           <>
@@ -143,12 +144,13 @@ export default function Inbox() {
   );
 }
 
+/** The quiet Inbox; `services` is undefined while their states are unknown. */
 function Calm({
   services,
 }: {
-  services: Parameters<typeof serviceState>[0][];
+  services?: Parameters<typeof serviceState>[0][];
 }) {
-  const live = services.filter((o) => serviceState(o).tone === "ok").length;
+  const live = services?.filter((o) => serviceState(o).tone === "ok").length;
   return (
     <View
       style={{
@@ -160,7 +162,9 @@ function Calm({
       <Text style={{ color: color.fg, fontSize: 22, fontWeight: "600" }}>
         <Text style={{ color: color.ok }}>✓</Text> Nothing needs you
       </Text>
-      <Muted style={{ marginTop: 4 }}>{plural(live, "service")} live.</Muted>
+      {live === undefined ? null : (
+        <Muted style={{ marginTop: 4 }}>{plural(live, "service")} live.</Muted>
+      )}
     </View>
   );
 }

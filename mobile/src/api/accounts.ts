@@ -69,22 +69,42 @@ export function useAccounts() {
   return data;
 }
 
-/** Adds or replaces an account, and removes one, keeping the keychain in step. */
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Runs account changes one at a time, so none reads a list another is saving. */
+const serial = <T>(change: () => Promise<T>): Promise<T> => {
+  const next = queue.then(change);
+  queue = next.catch(() => undefined);
+  return next;
+};
+
+/**
+ * Adds or replaces an account, and removes one, keeping the keychain in
+ * step. Either drops what the account's queries cached, so a new sign-in
+ * to the same org never sees the last one's data.
+ */
 export function useAccountActions() {
   const client = useQueryClient();
-  const current = () => client.getQueryData<Account[]>(queryKey) ?? [];
+  const change = async (key: string, next: (list: Account[]) => Account[]) => {
+    const list = next(client.getQueryData<Account[]>(queryKey) ?? []);
+    await save(list);
+    await client.cancelQueries({ predicate: (q) => q.queryKey[1] === key });
+    client.removeQueries({ predicate: (q) => q.queryKey[1] === key });
+    client.setQueryData(queryKey, list);
+  };
   return {
-    async add(account: Account) {
-      await store.set(tokenKey(account.key), account.token);
-      const next = [...current().filter((a) => a.key !== account.key), account];
-      await save(next);
-      client.setQueryData(queryKey, next);
-    },
-    async remove(key: string) {
-      await store.del(tokenKey(key));
-      const next = current().filter((a) => a.key !== key);
-      await save(next);
-      client.setQueryData(queryKey, next);
-    },
+    add: (account: Account) =>
+      serial(async () => {
+        await store.set(tokenKey(account.key), account.token);
+        await change(account.key, (list) => [
+          ...list.filter((a) => a.key !== account.key),
+          account,
+        ]);
+      }),
+    remove: (key: string) =>
+      serial(async () => {
+        await change(key, (list) => list.filter((a) => a.key !== key));
+        await store.del(tokenKey(key));
+      }),
   };
 }

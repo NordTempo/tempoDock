@@ -74,6 +74,7 @@ export function Row({
     <Pressable
       onPress={onPress}
       disabled={!onPress}
+      accessibilityRole={onPress ? "button" : undefined}
       style={({ pressed }) => [
         s.row,
         pressed && { backgroundColor: color.panel },

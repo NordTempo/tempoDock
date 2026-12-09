@@ -25,3 +25,15 @@ test("a failure older than the live release is forgotten", () => {
     { tone: "ok", line: "release 49" },
   );
 });
+
+test("a live release without a container is a failure", () => {
+  const none = { status: { state: "none" as const } };
+  assert.deepEqual(
+    serviceState({ service: none, active_release: { number: 3 } }),
+    { tone: "fail", line: "no container" },
+  );
+  assert.deepEqual(serviceState({ service: none }), {
+    tone: "off",
+    line: "not deployed",
+  });
+});

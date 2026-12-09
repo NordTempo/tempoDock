@@ -5,7 +5,7 @@ import { useOpenAlerts, useResolvedToday } from "../../../data/queries.ts";
 import { bucket } from "../../../inbox/rank.ts";
 import { host, place } from "../../../ui/describe.ts";
 import { ago, since } from "../../../ui/format.ts";
-import { Button, Muted, s } from "../../../ui/kit.tsx";
+import { Button, Failure, Muted, s } from "../../../ui/kit.tsx";
 import { color, mono } from "../../../ui/theme.ts";
 
 const label = {
@@ -25,11 +25,20 @@ export default function AlertScreen() {
     (a) => a.account.key === account && String(a.id) === id,
   );
   if (!alert) {
+    const failed = [...open.failed, ...resolved.failed].find(
+      (f) => f.account.key === account,
+    );
     return (
       <View style={[s.page, s.list]}>
-        <Muted>
-          {open.pending ? "Loading…" : "This alert is gone: it was resolved."}
-        </Muted>
+        {failed ? (
+          <Failure>{failed.error.message}</Failure>
+        ) : (
+          <Muted>
+            {open.pending || resolved.pending
+              ? "Loading…"
+              : "This alert isn't open anymore."}
+          </Muted>
+        )}
       </View>
     );
   }

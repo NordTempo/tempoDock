@@ -60,18 +60,57 @@ export const useOpenAlerts = () =>
     list(api(account).GET("/api/v1/alerts")).then(tag(account)),
   );
 
-/** Alerts resolved today, newest first. */
+/**
+ * Pages back through a newest-first list by ID until a page holds nothing
+ * `keep` wants (or `pages` pages), keeping what it wants.
+ */
+async function pageBack<T extends { id: number }>(
+  page: (before: number | undefined) => Promise<T[]>,
+  keep: (item: T) => boolean,
+  pages = 5,
+) {
+  const kept: T[] = [];
+  let before: number | undefined;
+  for (let i = 0; i < pages; i++) {
+    const items = await page(before);
+    const wanted = items.filter(keep);
+    kept.push(...wanted);
+    const last = items.at(-1);
+    if (!last || !wanted.length) break;
+    before = last.id;
+  }
+  return kept;
+}
+
+/** Alerts resolved today. */
 export const useResolvedToday = () =>
   useEveryAccount<From<Alert>>("resolved", (account) =>
-    list(
-      api(account).GET("/api/v1/alerts", {
-        params: { query: { all: true, limit: 50 } },
-      }),
-    )
-      .then((alerts) =>
-        alerts.filter((a) => a.resolved_at && today(a.resolved_at)),
-      )
-      .then(tag(account)),
+    pageBack(
+      (before) =>
+        list(
+          api(account).GET("/api/v1/alerts", {
+            params: { query: { all: true, limit: 100, before } },
+          }),
+        ),
+      (a) => !!a.resolved_at && today(a.resolved_at),
+    ).then(tag(account)),
+  );
+
+/** Today's deploys on every account. */
+export const useDeploysToday = () =>
+  useEveryAccount<From<AuditEvent>>("deploys", (account) =>
+    pageBack(
+      (before) =>
+        list(
+          api(account).GET("/api/v1/audit", {
+            params: {
+              query: { action: "release.deploy", limit: 100, before },
+            },
+          }),
+        ),
+      (e) => today(e.created_at),
+      20,
+    ).then(tag(account)),
   );
 
 /** Releases building, waiting to build, or deploying, on every account. */

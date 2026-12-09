@@ -12,15 +12,19 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { accountKey, useAccountActions, useAccounts } from "../api/accounts.ts";
-import { anonymous, body } from "../api/client.ts";
-import { Button, Failure, Muted, s, Title } from "../ui/kit.tsx";
+import { anonymous, body, done, list } from "../api/client.ts";
+import type { Org } from "../api/schema.ts";
+import { Button, Failure, Muted, Row, s, Title } from "../ui/kit.tsx";
 import { color, mono } from "../ui/theme.ts";
 
 const apiVersion = "v1";
 
+type Login = { origin: string; token: string; user?: string };
+
 type Step =
   | { name: "server" }
-  | { name: "approve"; code: string; page: string };
+  | { name: "approve"; code: string; page: string }
+  | { name: "org"; login: Login; orgs: Org[] };
 
 /**
  * Signs in to a Dock server the way `dock login` does: the server shows a
@@ -35,54 +39,14 @@ export default function SignIn() {
   const [error, setError] = useState<string>();
   const cancel = useRef<AbortController>(null);
 
-  const start = async () => {
+  /** Runs one attempt; a newer attempt or Back makes it drop out quietly. */
+  const attempt = async (run: (signal: AbortSignal) => Promise<void>) => {
     setError(undefined);
     cancel.current?.abort();
     const abort = new AbortController();
     cancel.current = abort;
     try {
-      const origin = serverOrigin(server);
-      const client = anonymous(origin);
-      const version = await body(client.GET("/api/v1/version"));
-      if (version.api_version !== apiVersion) {
-        throw new Error(
-          `The server speaks API ${version.api_version}, this app ${apiVersion}. Update the older one.`,
-        );
-      }
-      const login = await body(
-        client.POST("/api/v1/auth/cli", {
-          body: {
-            client_name:
-              Platform.OS === "ios" ? "Dock for iPhone" : "Dock for Android",
-            hostname: "phone",
-            os: `${Platform.OS}/${Platform.Version}`,
-          },
-        }),
-      );
-      await Clipboard.setStringAsync(login.user_code);
-      setStep({
-        name: "approve",
-        code: login.user_code,
-        page: login.verification_url,
-      });
-      void WebBrowser.openBrowserAsync(login.verification_url);
-      const { token, user } = await approved(
-        origin,
-        login.device_code,
-        abort.signal,
-      );
-      WebBrowser.dismissBrowser();
-      const me = await body(anonymous(origin, token).GET("/api/v1/me"));
-      if (!me.org) throw new Error("This login acts in no organization.");
-      await add({
-        key: accountKey(origin, me.org),
-        server: origin,
-        org: me.org,
-        user: user || me.email || me.org,
-        operator: me.operator,
-        token,
-      });
-      router.replace("/");
+      await run(abort.signal);
     } catch (e) {
       if (abort.signal.aborted) return;
       setError(e instanceof Error ? e.message : String(e));
@@ -90,8 +54,86 @@ export default function SignIn() {
     }
   };
 
+  const finish = async (login: Login, org: string, signal: AbortSignal) => {
+    const me = await body(
+      anonymous(login.origin, login.token).GET("/api/v1/me", {
+        params: { query: { org } },
+        signal,
+      }),
+    );
+    alive(signal);
+    if (!me.org) throw new Error("This login acts in no organization.");
+    await add({
+      key: accountKey(login.origin, me.org),
+      server: login.origin,
+      org: me.org,
+      user: login.user || me.email || me.org,
+      operator: me.operator,
+      token: login.token,
+    });
+    alive(signal);
+    router.replace("/");
+  };
+
+  const start = () =>
+    attempt(async (signal) => {
+      const origin = serverOrigin(server);
+      const client = anonymous(origin);
+      const version = await body(client.GET("/api/v1/version", { signal }));
+      alive(signal);
+      if (version.api_version !== apiVersion) {
+        throw new Error(
+          `The server speaks API ${version.api_version}, this app ${apiVersion}. Update the older one.`,
+        );
+      }
+      const started = await body(
+        client.POST("/api/v1/auth/cli", {
+          body: {
+            client_name:
+              Platform.OS === "ios" ? "Dock for iPhone" : "Dock for Android",
+            hostname: "phone",
+            os: `${Platform.OS}/${Platform.Version}`,
+          },
+          signal,
+        }),
+      );
+      alive(signal);
+      await Clipboard.setStringAsync(started.user_code);
+      alive(signal);
+      setStep({
+        name: "approve",
+        code: started.user_code,
+        page: started.verification_url,
+      });
+      void WebBrowser.openBrowserAsync(started.verification_url);
+      const { token, user } = await approved(
+        origin,
+        started.device_code,
+        signal,
+      );
+      WebBrowser.dismissBrowser();
+      const login = { origin, token, user };
+      const orgs = await list(
+        anonymous(origin, token).GET("/api/v1/orgs", { signal }),
+      );
+      alive(signal);
+      const [only] = orgs;
+      if (!only) throw new Error("You're in no organization on this server.");
+      if (orgs.length === 1) return finish(login, only.slug, signal);
+      setStep({ name: "org", login, orgs });
+    });
+
+  const pick = (login: Login, org: string) =>
+    attempt((signal) => finish(login, org, signal));
+
   const back = () => {
     cancel.current?.abort();
+    if (step.name === "org") {
+      const { origin, token } = step.login;
+      void done(anonymous(origin, token).DELETE("/api/v1/me/token")).catch(
+        () => undefined,
+      );
+    }
     setStep({ name: "server" });
   };
 
@@ -129,6 +171,23 @@ export default function SignIn() {
               ) : null}
             </View>
           </>
+        ) : step.name === "org" ? (
+          <>
+            <Muted>Which organization is this phone for?</Muted>
+            <View style={{ marginTop: 14 }}>
+              {step.orgs.map((o) => (
+                <Row
+                  key={o.slug}
+                  title={o.name}
+                  sub={`${o.slug} · ${o.role}`}
+                  onPress={() => void pick(step.login, o.slug)}
+                />
+              ))}
+            </View>
+            <View style={styles.actions}>
+              <Button label="Back" onPress={back} />
+            </View>
+          </>
         ) : (
           <>
             <Muted>
@@ -159,6 +218,11 @@ function serverOrigin(typed: string) {
   const text = typed.trim();
   const url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
   return url.origin;
+}
+
+/** Throws once the attempt was dropped, so it changes nothing after. */
+function alive(signal: AbortSignal) {
+  if (signal.aborted) throw new Error("Canceled.");
 }
 
 /** Waits (long polls) until the login is approved; its token and approver. */

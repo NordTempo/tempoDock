@@ -17,9 +17,10 @@ const quiet = new Set([
 
 /**
  * Follows each account's live event stream while the app is in front,
- * refetching that account's queries (at most once a second) when
- * something changes. Reconnects with backoff, and refetches after every
- * reconnect since events may have been missed.
+ * refetching that account's queries when something changes: at most once
+ * a second, one refetch at a time, with one more after it for the events
+ * it missed. Reconnects with backoff, and refetches on every connect since
+ * events may have been missed while away.
  */
 export function useLive(accounts: readonly Account[]) {
   const client = useQueryClient();
@@ -28,7 +29,7 @@ export function useLive(accounts: readonly Account[]) {
     const start = () => {
       stop?.();
       const stops = accounts.map((account) => {
-        const refetch = throttle(() =>
+        const refetch = coalesce(() =>
           client.invalidateQueries({
             predicate: (q) => q.queryKey[1] === account.key,
           }),
@@ -76,7 +77,7 @@ async function follow(
       if (response.status === 401 || response.status === 403) return;
       if (!response.ok || !response.body)
         throw new Error(`events: ${response.status}`);
-      if (tries > 0) changed();
+      changed();
       tries = 0;
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -98,23 +99,41 @@ async function follow(
 
 function wait(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => {
+    const done = () => {
       clearTimeout(timer);
+      signal.removeEventListener("abort", done);
       resolve();
-    });
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
   });
 }
 
-function throttle(run: () => void) {
+function coalesce(run: () => Promise<unknown>) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let running = false;
+  let again = false;
+  let stopped = false;
   const call = () => {
-    if (timer) return;
-    timer = setTimeout(() => {
+    if (stopped || timer) return;
+    if (running) {
+      again = true;
+      return;
+    }
+    timer = setTimeout(async () => {
       timer = undefined;
-      run();
+      running = true;
+      await run().catch(() => undefined);
+      running = false;
+      if (again) {
+        again = false;
+        call();
+      }
     }, 1000);
   };
-  call.cancel = () => clearTimeout(timer);
+  call.cancel = () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
   return call;
 }

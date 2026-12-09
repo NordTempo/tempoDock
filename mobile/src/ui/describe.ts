@@ -53,6 +53,8 @@ export function serviceState(o: Facts): { tone: Tone; line: string } {
     return { tone: "fail", line: "restarting" };
   if (status?.health === "unhealthy")
     return { tone: "fail", line: "unhealthy" };
+  if (status?.state === "none" && active)
+    return { tone: "fail", line: "no container" };
   if (o.deploying) {
     return {
       tone: "warn",

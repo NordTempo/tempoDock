@@ -1,4 +1,5 @@
 import { router } from "expo-router";
+import { useState } from "react";
 import { Alert, Platform, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -6,17 +7,47 @@ import {
   useAccountActions,
   useAccounts,
 } from "../../api/accounts.ts";
-import { api, done } from "../../api/client.ts";
+import { ApiError, api, done } from "../../api/client.ts";
 import { host } from "../../ui/describe.ts";
-import { Button, Row, Section, s, Title } from "../../ui/kit.tsx";
+import { Button, Failure, Row, Section, s, Title } from "../../ui/kit.tsx";
 
 export default function You() {
   const accounts = useAccounts() ?? [];
   const { remove } = useAccountActions();
+  const [error, setError] = useState<string>();
 
   const signOut = async (account: Account) => {
-    await done(api(account).DELETE("/api/v1/me/token")).catch(() => undefined);
+    setError(undefined);
+    try {
+      await done(api(account).DELETE("/api/v1/me/token"));
+    } catch (e) {
+      // A token the server no longer knows is as good as revoked.
+      if (!(e instanceof ApiError && e.status === 401)) {
+        const message = e instanceof Error ? e.message : String(e);
+        keepOrForget(account, message);
+        return;
+      }
+    }
     await remove(account.key);
+  };
+  const keepOrForget = (account: Account, message: string) => {
+    const what = `Couldn't revoke the token on ${host(account.server)}: ${message}`;
+    if (Platform.OS === "web") {
+      setError(what);
+      return;
+    }
+    Alert.alert(
+      "Still signed in",
+      `${what} Try again later, or forget it here and revoke it on the server.`,
+      [
+        { text: "Keep", style: "cancel" },
+        {
+          text: "Forget",
+          style: "destructive",
+          onPress: () => void remove(account.key),
+        },
+      ],
+    );
   };
   const confirm = (account: Account) => {
     const what = `Sign out of ${account.org} on ${host(account.server)}?`;
@@ -48,6 +79,7 @@ export default function You() {
             onPress={() => confirm(a)}
           />
         ))}
+        {error ? <Failure>{error}</Failure> : null}
         <View style={{ marginTop: 20 }}>
           <Button
             label="Add a server"
