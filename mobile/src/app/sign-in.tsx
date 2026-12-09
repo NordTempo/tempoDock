@@ -1,7 +1,7 @@
 import * as Clipboard from "expo-clipboard";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -38,16 +38,24 @@ type Step =
  * passkeys and two-factor work), and the app collects a 90 day token.
  * Someone with a platform role is then offered the platform's alerts,
  * which take a platform login: a second approval, as with
- * `dock login --platform`.
+ * `dock login --platform`. A link can fill the server in:
+ * dock://sign-in?server=dock.example.com.
  */
 export default function SignIn() {
   const accounts = useAccounts() ?? [];
   const platformLogins = usePlatformLogins() ?? [];
   const { add } = useAccountActions();
-  const [server, setServer] = useState("");
+  const linked = useLocalSearchParams<{ server?: string }>().server;
+  const [server, setServer] = useState(linked ?? "");
   const [step, setStep] = useState<Step>({ name: "server" });
   const [error, setError] = useState<string>();
   const cancel = useRef<AbortController>(null);
+
+  // A link (dock://sign-in?server=…) fills the server in; Continue is
+  // still the user's, so a link alone never contacts a server.
+  useEffect(() => {
+    if (linked) setServer(linked);
+  }, [linked]);
 
   /**
    * Runs one attempt; a newer attempt or Back makes it drop out quietly.
