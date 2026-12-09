@@ -1,0 +1,6 @@
+# The Inbox opens on the server's alerts, or says nothing needs you.
+appId: com.nordtempo.dock
+---
+- runFlow: subflows/signed-in.yaml
+- assertVisible: Inbox
+- assertVisible: "(Waiting on you|Users affected|Nobody affected|Nothing needs you)"

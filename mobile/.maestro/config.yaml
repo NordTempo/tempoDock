@@ -1,0 +1,6 @@
+# Device flows for an EAS build: maestro test mobile/.maestro
+# against a Dock server with -e SERVER=dock.example.com -e EMAIL=… -e PASSWORD=…
+# (-e ORG=… when the user has several organizations) and, for alert.yaml,
+# -e ALERT="<title of an open alert>".
+flows:
+  - "*"

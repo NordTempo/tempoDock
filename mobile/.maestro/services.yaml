@@ -1,0 +1,10 @@
+# Services lists every service and filters by name.
+appId: com.nordtempo.dock
+---
+- runFlow: subflows/signed-in.yaml
+- tapOn: Services
+- assertVisible: Search services
+- tapOn: Search services
+- inputText: zzz-no-such-service
+- assertNotVisible: "release.*"
+- eraseText

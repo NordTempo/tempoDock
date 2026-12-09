@@ -1,0 +1,18 @@
+# Signing out of the last organization revokes its token (and the
+# server's platform login with it) and asks for a server.
+appId: com.nordtempo.dock
+---
+- runFlow: subflows/signed-in.yaml
+- tapOn: You
+- tapOn: Sign out
+- runFlow:
+    when:
+      visible: The app's token for it is revoked.
+    commands:
+      - tapOn:
+          text: Sign out
+          index: 1
+- extendedWaitUntil:
+    visible:
+      id: server
+    timeout: 10000

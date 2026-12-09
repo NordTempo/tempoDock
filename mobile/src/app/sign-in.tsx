@@ -217,6 +217,7 @@ export default function SignIn() {
             </Muted>
             <TextInput
               accessibilityLabel="Server address"
+              testID="server"
               value={server}
               onChangeText={setServer}
               placeholder="dock.example.com"
@@ -283,6 +284,7 @@ export default function SignIn() {
             </Muted>
             <Text
               style={styles.code}
+              testID="login-code"
               accessibilityLabel={step.code.split("").join(" ")}
             >
               {step.code}
