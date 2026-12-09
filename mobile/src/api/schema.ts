@@ -13,3 +13,4 @@ export type QueueItem = Schemas["QueueItem"];
 export type Me = Schemas["Me"];
 export type Problem = Schemas["Error"];
 export type Org = Schemas["Org"];
+export type Release = Schemas["Release"];

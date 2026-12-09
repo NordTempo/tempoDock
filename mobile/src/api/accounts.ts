@@ -108,3 +108,6 @@ export function useAccountActions() {
       }),
   };
 }
+
+/** Every signed-in account, read from the keychain outside React, as background tasks do. */
+export { load as loadAccounts };
