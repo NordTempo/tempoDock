@@ -100,6 +100,7 @@ type alertEngine struct {
 	hooks  deliveryQueue[hookDelivery]
 
 	pushoverURL string
+	expoURL     string
 	// client posts to the platform's channels (newChannelClient), never
 	// to addresses guard refuses; orgClient to orgs' channels and status
 	// page hooks, never to what orgGuard refuses, which also keeps
@@ -165,6 +166,7 @@ func newAlertEngine(allow []netip.Prefix) *alertEngine {
 		causes: map[string]alertCause{}, diagnosing: map[string]bool{}, busy: map[string]chan struct{}{},
 		outbox:      outbox{queues: map[int64][]apitypes.AlertNotification{}},
 		pushoverURL: defaultPushoverURL,
+		expoURL:     defaultExpoURL,
 	}
 	e.guard.what = "alerts"
 	e.orgGuard.what, e.orgGuard.private, e.orgGuard.allow = "alerts", true, allow

@@ -31,13 +31,13 @@ import (
 // Notification channels (ADR 0020). An org's admins add channels for its
 // alerts, operators channels for the platform's (ADR 0062): a generic webhook
 // (JSON, HMAC-signed), a Slack-compatible incoming webhook, a Discord
-// webhook, Pushover, or email over SMTP. A channel gets alerts at or above its minimum severity when they
+// webhook, Pushover, email over SMTP, or the org's phones (phones.go). A channel gets alerts at or above its minimum severity when they
 // open, escalate, repeat (ADR 0097) and resolve, and a reminder every
 // renotify_minutes while one stays open. Each channel's notifications are
 // sent in order by a goroutine that runs while it has some queued. It
 // first waits groupWindow, then sends what is queued as one group (ADR
 // 0097): a Slack, Discord or Pushover channel gets one message listing
-// every alert (grouped), a webhook one POST per notification as before. Each delivery is retried with
+// every alert, a phone channel one push per phone (grouped), a webhook one POST per notification as before. Each delivery is retried with
 // backoff (deliveryBackoff, longer when the receiver asks with
 // Retry-After; never after an answer retrying can't change,
 // deliveryError.final); the outcome is kept on the channel, so failures
@@ -444,6 +444,8 @@ func brokenText(kind apitypes.AlertChannelKind, de *deliveryError) string {
 	switch {
 	case kind == apitypes.ChannelDiscord && de.status == http.StatusNotFound:
 		return fmt.Sprintf("Discord says this webhook no longer exists (404 %s). Nothing reaches the channel: remove it and add it again with a new webhook URL.", de.answer)
+	case kind == apitypes.ChannelPhone:
+		return fmt.Sprintf("Expo's push service refused the pushes (%d %s). Nothing reaches the phones until it accepts them again.", de.status, de.answer)
 	case kind == apitypes.ChannelPushover:
 		return fmt.Sprintf("Pushover refused the channel's keys (%d %s). Nothing reaches the channel: remove it and add it again with the right user key and application token.", de.status, de.answer)
 	case kind == apitypes.ChannelSlack && de.status == http.StatusNotFound:
@@ -472,7 +474,7 @@ func (c *Core) send(ctx context.Context, ch store.AlertChannel, n apitypes.Alert
 		return c.alerts.post(ctx, ch.OrgID != nil, cfg.URL, body, map[string]string{
 			SignatureHeader: signWebhook(cfg.Secret, time.Now(), body), "Dock-Event": n.Event,
 		})
-	case apitypes.ChannelSlack, apitypes.ChannelDiscord, apitypes.ChannelPushover:
+	case apitypes.ChannelSlack, apitypes.ChannelDiscord, apitypes.ChannelPushover, apitypes.ChannelPhone:
 		return c.postGroup(ctx, ch, cfg, []apitypes.AlertNotification{n})
 	case apitypes.ChannelEmail:
 		subject, text := emailText(n)
@@ -482,7 +484,7 @@ func (c *Core) send(ctx context.Context, ch store.AlertChannel, n apitypes.Alert
 }
 
 func grouped(kind apitypes.AlertChannelKind) bool {
-	return kind == apitypes.ChannelSlack || kind == apitypes.ChannelDiscord || kind == apitypes.ChannelPushover
+	return kind == apitypes.ChannelSlack || kind == apitypes.ChannelDiscord || kind == apitypes.ChannelPushover || kind == apitypes.ChannelPhone
 }
 
 func (c *Core) postGroup(ctx context.Context, ch store.AlertChannel, cfg channelConfig, group []apitypes.AlertNotification) error {
@@ -491,6 +493,8 @@ func (c *Core) postGroup(ctx context.Context, ch store.AlertChannel, cfg channel
 		return c.postDiscord(ctx, ch, cfg, group)
 	case apitypes.ChannelPushover:
 		return c.postPushover(ctx, ch, cfg, group)
+	case apitypes.ChannelPhone:
+		return c.postPhones(ctx, ch, group)
 	}
 	return c.postSlack(ctx, ch, cfg, group)
 }
@@ -682,6 +686,11 @@ func (e *alertEngine) guardFor(org bool) (*egressGuard, *http.Client) {
 }
 
 func (e *alertEngine) post(ctx context.Context, org bool, target string, body []byte, headers map[string]string) error {
+	return e.postFor(ctx, org, target, body, headers, nil)
+}
+
+// postFor is post that decodes a JSON answer into answer, unless nil.
+func (e *alertEngine) postFor(ctx context.Context, org bool, target string, body []byte, headers map[string]string, answer any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -709,6 +718,12 @@ func (e *alertEngine) post(ctx context.Context, org bool, target string, body []
 			de.retryAfter = time.Duration(s) * time.Second
 		}
 		return de
+	}
+	if answer != nil {
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(answer); err != nil {
+			return fmt.Errorf("read the channel's answer: %w", err)
+		}
+		return nil
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	return nil
@@ -971,6 +986,14 @@ func (e *alertEngine) channelSettings(req apitypes.CreateAlertChannelRequest, or
 		}
 		cfg.User, cfg.Token = req.User, req.Token
 		target = "pushover.net"
+	case apitypes.ChannelPhone:
+		if !org {
+			return cfg, "", "", invalid("phone channels are an organization's: the app signs in to organizations")
+		}
+		if req.URL != "" || req.Secret != "" || len(req.To) > 0 {
+			return cfg, "", "", invalid("phone channels push to the members' phones; they take no URL, secret or recipients")
+		}
+		target = phonesTarget
 	case apitypes.ChannelEmail:
 		if len(req.To) == 0 {
 			return cfg, "", "", invalid("an email channel needs at least one recipient")
@@ -990,7 +1013,7 @@ func (e *alertEngine) channelSettings(req apitypes.CreateAlertChannelRequest, or
 		}
 		target = strings.Join(cfg.To, ", ")
 	default:
-		return cfg, "", "", invalid("channel kind must be webhook, slack, discord, pushover or email")
+		return cfg, "", "", invalid("channel kind must be webhook, slack, discord, pushover, email or phone")
 	}
 	return cfg, target, generated, nil
 }

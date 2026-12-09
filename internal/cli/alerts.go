@@ -164,11 +164,11 @@ const maxSecretInput = 4 << 10
 
 func newAlertChannelAddCmd(g *globals) *cobra.Command {
 	var webhook, slack, discord, pushover, email, minSeverity, oldSMTP string
-	var oldPasswordStdin bool
+	var oldPasswordStdin, phones bool
 	var renotify time.Duration
 	var req apitypes.CreateAlertChannelRequest
 	cmd := &cobra.Command{
-		Use:   "add <name> (--webhook <url> | --slack <url> | --discord <url> | --pushover <user key> --pushover-token <token> | --email <to,...>)",
+		Use:   "add <name> (--webhook <url> | --slack <url> | --discord <url> | --pushover <user key> --pushover-token <token> | --email <to,...> | --phones)",
 		Short: "Add an alert channel (admin)",
 		Long: `Add a channel alerts are sent to: when they open, when their severity goes
 up, as reminders while they stay open (--renotify), and when they resolve.
@@ -184,6 +184,9 @@ application whose API token --pushover-token gives (create one at
 pushover.net/apps). Critical alerts get high priority.
 --email sends mail through Dock's email server, which an operator sets
 up with ` + "`dock email set`" + ` (ADR 0079).
+--phones pushes to the phones the organization's members signed in to with
+Dock's app: each alert's title and one line, to the people who see it.
+The organization's first phone adds a phones channel by itself.
 
 URLs often hold tokens: pass - to read the URL from stdin instead of the
 command line. URLs, secrets and passwords are stored encrypted and never
@@ -192,7 +195,8 @@ shown again.`,
   dock alerts channel add team --discord - < discord-webhook-url
   dock alerts channel add phone --pushover uQiRzpo4DXghDmr9QzzfQu27cmVRsG --pushover-token - < pushover-token
   dock alerts channel add pager --webhook https://hooks.example.com/dock --min-severity critical
-  dock alerts channel add mail --email ops@example.com,oncall@example.com`,
+  dock alerts channel add mail --email ops@example.com,oncall@example.com
+  dock alerts channel add oncall --phones --min-severity critical --renotify 0`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req.Name = args[0]
@@ -206,8 +210,12 @@ shown again.`,
 					set++
 				}
 			}
+			if phones {
+				req.Kind = apitypes.ChannelPhone
+				set++
+			}
 			if set != 1 {
-				return usageError("pass exactly one of --webhook, --slack, --discord, --pushover or --email", "Run `dock alerts channel add --help` for examples.")
+				return usageError("pass exactly one of --webhook, --slack, --discord, --pushover, --email or --phones", "Run `dock alerts channel add --help` for examples.")
 			}
 			if (req.Kind == apitypes.ChannelPushover) != (req.Token != "") {
 				return usageError("--pushover and --pushover-token go together", "Pass the user key with --pushover and the application's token with --pushover-token (- reads it from stdin).")
@@ -272,6 +280,7 @@ shown again.`,
 	f.StringVar(&req.Token, "pushover-token", "", "the Pushover application's API token (- reads it from stdin)")
 	f.StringVar(&req.Secret, "secret", "", "webhook signing secret (generated when not given)")
 	f.StringVar(&email, "email", "", "send email to these addresses, comma separated")
+	f.BoolVar(&phones, "phones", false, "push to the members' phones (Dock's app)")
 	// The SMTP flags from before ADR 0079, hidden, to say where they went.
 	for _, name := range []string{"smtp-host", "smtp-port", "smtp-user", "from"} {
 		f.StringVar(&oldSMTP, name, "", "gone: Dock's email server sends (dock email)")

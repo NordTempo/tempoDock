@@ -73,7 +73,7 @@ func registerAlerts(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "create-alert-channel", Method: http.MethodPost, Path: Prefix + "/alerts/channels",
 		Summary: "Add an alert channel", Tags: tags, DefaultStatus: http.StatusCreated,
-		Description: "A webhook (JSON, signed with HMAC-SHA256 in the Dock-Signature header), a Slack-compatible incoming webhook, a Discord webhook, Pushover (a user or group key and an application token), or email over SMTP, for the organization's alerts (with platform, the platform's). A webhook's generated signing secret is returned once. Organization admins; operators for the platform's.",
+		Description: "A webhook (JSON, signed with HMAC-SHA256 in the Dock-Signature header), a Slack-compatible incoming webhook, a Discord webhook, Pushover (a user or group key and an application token), email over SMTP, or the members' phones (Dock's app), for the organization's alerts (with platform, the platform's). A webhook's generated signing secret is returned once. Organization admins; operators for the platform's.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		PlatformQuery
 		Body apitypes.CreateAlertChannelRequest
@@ -93,5 +93,21 @@ func registerAlerts(s *Server, a huma.API) {
 		Description: "Sends a test notification once, without retries, and says whether it went through. Organization admins; operators for the platform's.",
 	}, func(ctx context.Context, actor core.Actor, in *ChannelInput) (*out[apitypes.AlertChannelTest], error) {
 		return reply(s.core.TestAlertChannel(ctx, actor, in.Platform, in.Channel))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "register-phone", Method: http.MethodPut, Path: Prefix + "/me/phone",
+		Summary: "Register this phone for pushes", Tags: tags, DefaultStatus: http.StatusNoContent,
+		Description: "Dock's app registers the phone holding the token in use, with its Expo push token, for the organization's phone channels: they push the alerts its person sees, a title and one line each. Registering again replaces it; revoking the token ends it. The organization's first phone adds a phone channel named phones. Tokens of a person only.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		Body apitypes.RegisterPhoneRequest
+	}) (*struct{}, error) {
+		return nil, s.core.RegisterPhone(ctx, actor, in.Body)
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "unregister-phone", Method: http.MethodDelete, Path: Prefix + "/me/phone",
+		Summary: "Stop pushes to this phone", Tags: tags, DefaultStatus: http.StatusNoContent,
+		Description: "Removes the phone the token in use registered in the organization. Tokens of a person only.",
+	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*struct{}, error) {
+		return nil, s.core.UnregisterPhone(ctx, actor)
 	})
 }
