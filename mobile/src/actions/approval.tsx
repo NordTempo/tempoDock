@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { router } from "expo-router";
+import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { Account } from "../api/accounts.ts";
 import { api, body } from "../api/client.ts";
@@ -10,6 +11,7 @@ import { Button, Failure, Muted } from "../ui/kit.tsx";
 import { color } from "../ui/theme.ts";
 import { useAct } from "./act.ts";
 import { Changes } from "./changes.tsx";
+import type { Decision } from "./decide.ts";
 import { askFirst } from "./service-actions.tsx";
 
 /** Minutes or hours until an ISO time: "24m", "3h". */
@@ -42,8 +44,18 @@ function outcome(r: AccessRequest): { text: string; tone: string } | undefined {
 /**
  * An access request as the phone decides it: what the agent will do,
  * where, why and what changes, then Deny and Approve, each behind Face ID.
+ * `decide` (a notification's Approve or Deny) runs that once, the same
+ * way, as soon as the request is known to wait on this phone.
  */
-export function Approval({ account, id }: { account: Account; id: number }) {
+export function Approval({
+  account,
+  id,
+  decide,
+}: {
+  account: Account;
+  id: number;
+  decide?: Decision;
+}) {
   const client = api(account);
   const path = { params: { path: { id } } };
   const request = useQuery({
@@ -62,6 +74,21 @@ export function Approval({ account, id }: { account: Account; id: number }) {
   const deny = useAct(account, () =>
     body(client.POST("/api/v1/requests/{id}/reject", { ...path, body: {} })),
   );
+
+  const run = (d: Decision, title: string) =>
+    d === "approve"
+      ? approve.run(`Approve ${title.toLowerCase()}`)
+      : deny.run(`Deny ${title.toLowerCase()}`);
+  const asked = useRef(false);
+  const onLoaded = useEffectEvent((r: AccessRequest, d: Decision) => {
+    asked.current = true;
+    router.setParams({ decide: undefined });
+    if (r.status === "pending" && r.decide) void run(d, r.title);
+  });
+  useEffect(() => {
+    if (decide && request.data && !asked.current)
+      onLoaded(request.data, decide);
+  }, [decide, request.data]);
 
   if (request.error) return <Failure>{request.error.message}</Failure>;
   const r = approve.done?.result ?? deny.done?.result ?? request.data;
@@ -105,7 +132,7 @@ export function Approval({ account, id }: { account: Account; id: number }) {
               <Button
                 label="Deny"
                 disabled={busy}
-                onPress={() => void deny.run(`Deny ${r.title.toLowerCase()}`)}
+                onPress={() => void run("deny", r.title)}
               />
             </View>
             <View style={styles.grow}>
@@ -113,9 +140,7 @@ export function Approval({ account, id }: { account: Account; id: number }) {
                 primary
                 label="Approve"
                 disabled={busy}
-                onPress={() =>
-                  void approve.run(`Approve ${r.title.toLowerCase()}`)
-                }
+                onPress={() => void run("approve", r.title)}
               />
             </View>
           </View>

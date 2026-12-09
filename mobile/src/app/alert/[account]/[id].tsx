@@ -2,6 +2,7 @@ import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Approval } from "../../../actions/approval.tsx";
+import { decision } from "../../../actions/decide.ts";
 import { ServiceActions } from "../../../actions/service-actions.tsx";
 import { useAccounts } from "../../../api/accounts.ts";
 import { useOpenAlerts, useRecentlyResolved } from "../../../data/queries.ts";
@@ -18,9 +19,10 @@ const label = {
 } as const;
 
 export default function AlertScreen() {
-  const { account, id } = useLocalSearchParams<{
+  const { account, id, decide } = useLocalSearchParams<{
     account: string;
     id: string;
+    decide?: string;
   }>();
   const accounts = useAccounts();
   const open = useOpenAlerts();
@@ -88,7 +90,11 @@ export default function AlertScreen() {
         <Muted>{ago(alert.updated_at)}</Muted>
       </View>
       {request ? (
-        <Approval account={alert.account} id={request} />
+        <Approval
+          account={alert.account}
+          id={request}
+          decide={decision(decide)}
+        />
       ) : (
         <>
           <Text style={styles.title}>{alert.title}</Text>
