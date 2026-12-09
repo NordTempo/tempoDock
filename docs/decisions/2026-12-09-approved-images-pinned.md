@@ -48,8 +48,8 @@ the approved deploy still pulls from it, with the same credentials.
 ## Consequences
 
 - What a person approves is what ships, whatever happens to the tag.
-- Filing an image deploy request asks the registry once (bounded at 20
-  seconds).
+- Filing an image deploy request by tag asks the registry once (bounded
+  at 20 seconds); a digest reference asks nothing.
 - Requests filed before this change still replay as `api`/`mcp` calls
   and pull the tag until they expire (a day by default, up to the
   organization's request lifetime).
