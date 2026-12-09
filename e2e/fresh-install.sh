@@ -133,7 +133,7 @@ console() {
 # installs the latest published CLI and prints the login line.
 cli_installer() {
 	local out
-	out=$(docker exec -i -e DOCK_VERSION=latest -e DOCK_INSTALL_DIR=/root/laptop/bin "$C" sh -s -- http://localhost:7070 \
+	out=$(docker exec -i -e DOCK_VERSION=latest -e DOCK_INSTALL_DIR=/root/laptop/bin -e DO_NOT_TRACK=1 "$C" sh -s -- http://localhost:7070 \
 		<scripts/release/install-cli.sh 2>&1) || { echo "$out" >&2; return 1; }
 	grep -q 'Installed dock version v' <<<"$out" && grep -q 'Sign in with: dock login http://localhost:7070' <<<"$out" ||
 		{ echo "$out" >&2; return 1; }

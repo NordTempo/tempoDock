@@ -98,6 +98,9 @@
 #                     made and run by Dock through a Cloudflare connection (ADR 0036;
 #                     `dock server add --tunnel` prints it). Once Dock runs a tunnel
 #                     this script installed, a re-run removes dock-cloudflared.service
+#   DO_NOT_TRACK  "1" leaves out the one request that tells dock.nordtempo.com a
+#                 new install of a published release finished (/installed/server
+#                 or /installed/node, nothing else sent; counted like a download)
 # Control plane only:
 #   LISTEN            API/UI address (default: Tailscale IP:7070 if present, else 127.0.0.1:7070)
 #   NODE_LISTEN       accept nodes on this address → [node] listen. A new control plane
@@ -166,6 +169,16 @@ MACHINE_KEYS=(:data_dir :listen :internal_listen :public_ip
   registry:listen registry:storage_dir registry:config_dir)
 
 say() { printf '%s\n' "$*"; }
+
+# report_installed KIND fetches dock.nordtempo.com/installed/KIND once a new
+# install of a published release is through, which the site counts like a
+# download. It sends nothing but the request, prints nothing and never
+# fails the install; DO_NOT_TRACK=1, a local binary or a release directory
+# leave it out.
+report_installed() {
+  [[ "${DO_NOT_TRACK:-}" != 1 && -z "${DOCK_BINARY:-}" && -z "${DOCK_RELEASE_DIR:-}" ]] || return 0
+  curl -fsS -o /dev/null --max-time 5 "https://dock.nordtempo.com/installed/$1" > /dev/null 2>&1 || true
+}
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 # public_address prints this server's public address for the config's
@@ -1548,6 +1561,9 @@ CONF
     admin_password="$(sed -n 's/.*with password \([^ ]*\) .*/\1/p' "$bootstrap_err")"
   fi
 
+  if [[ "$fresh" == true && -z "$restore" ]]; then
+    if [[ "$node_mode" == true ]]; then report_installed node; else report_installed server; fi
+  fi
   say ""
   if [[ "$node_mode" == true ]]; then
     say "Tempo Dock node is installed and connecting to the control plane."

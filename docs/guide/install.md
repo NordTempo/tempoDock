@@ -37,7 +37,11 @@ does the same for `install-cli.sh`.
 
 dock.nordtempo.com counts requests for `install.sh` and `cli.sh` as
 downloads: the day, the country and a hash of the address that changes
-daily. The address itself isn't kept, and the scripts send nothing.
+daily. The address itself isn't kept. When a new install of a published
+release finishes, the script fetches `dock.nordtempo.com/installed/server`
+(`node`, or `cli` for the CLI) once, counted the same way; nothing else
+is sent. `DO_NOT_TRACK=1` leaves it out:
+`curl -fsSL https://dock.nordtempo.com/install.sh | sudo DO_NOT_TRACK=1 bash`.
 
 `install.sh` then downloads the release's
 install tarball (`deploy/`: the script and the systemd units) and the
