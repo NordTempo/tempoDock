@@ -122,9 +122,7 @@ function CliLogin() {
         ) : l.approver ? (
           <Prop label="Access">
             <b className="font-semibold">{l.scope}</b>,{" "}
-            <b className="font-semibold text-warn">
-              approves access requests
-            </b>{" "}
+            <b className="font-semibold text-warn">approves access requests</b>{" "}
             <span className="text-mut">
               agents' requests wait on it. Approve only your own phone
             </span>
