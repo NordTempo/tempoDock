@@ -787,18 +787,19 @@ type MetricDashboard struct {
 }
 
 type Org struct {
-	ID                int64
-	Slug              string
-	Name              string
-	CreatedAt         time.Time
-	LockProduction    int64
-	RequestTtlHours   int64
-	RequireTwoFactor  bool
-	SuspendedAt       *time.Time
-	SuspendedBy       string
-	DeletedAt         *time.Time
-	VulnAlerts        string
-	DataPolicyPending int64
+	ID                 int64
+	Slug               string
+	Name               string
+	CreatedAt          time.Time
+	LockProduction     int64
+	RequestTtlHours    int64
+	RequireTwoFactor   bool
+	SuspendedAt        *time.Time
+	SuspendedBy        string
+	DeletedAt          *time.Time
+	VulnAlerts         string
+	DataPolicyPending  int64
+	PhonesChannelAdded bool
 }
 
 type OrgInvite struct {
@@ -859,6 +860,15 @@ type PasswordReset struct {
 	CreatedAt time.Time
 	ExpiresAt time.Time
 	UsedAt    *time.Time
+}
+
+type PhoneDevice struct {
+	ID        int64
+	OrgID     int64
+	TokenID   int64
+	PushToken string
+	Account   string
+	CreatedAt time.Time
 }
 
 type Pitr struct {

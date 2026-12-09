@@ -9,6 +9,7 @@ import { type Account, loadAccounts, useAccounts } from "../api/accounts.ts";
 import { useLive } from "../data/live.ts";
 import { deserialize, persisted, serialize } from "../data/persist.ts";
 import { Lockscreen } from "../lockscreen";
+import { canPush, usePush } from "../push/push.ts";
 import { color } from "../ui/theme.ts";
 
 const day = 24 * 60 * 60 * 1000;
@@ -51,6 +52,7 @@ export default function Root() {
         <StatusBar style="light" />
         <Live />
         <Lockscreen />
+        {canPush ? <Push /> : null}
         <Stack
           screenOptions={{
             headerShown: false,
@@ -73,5 +75,10 @@ const none: Account[] = [];
 
 function Live() {
   useLive(useAccounts() ?? none);
+  return null;
+}
+
+function Push() {
+  usePush(useAccounts());
   return null;
 }

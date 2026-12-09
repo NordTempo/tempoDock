@@ -185,13 +185,17 @@ const (
 	ChannelPushover AlertChannelKind = "pushover"
 	// ChannelEmail sends mail through an SMTP server.
 	ChannelEmail AlertChannelKind = "email"
+	// ChannelPhone pushes to the phones the org's members signed in to
+	// with Dock's app (RegisterPhoneRequest), through Expo's push service:
+	// each alert's title and one line, and only alerts the member sees.
+	ChannelPhone AlertChannelKind = "phone"
 )
 
 // AlertChannel is a configured destination for alerts. Its URL, signing
 // secret and SMTP password are stored encrypted and never returned.
 type AlertChannel struct {
 	Name string           `json:"name"`
-	Kind AlertChannelKind `json:"kind" enum:"webhook,slack,discord,pushover,email"`
+	Kind AlertChannelKind `json:"kind" enum:"webhook,slack,discord,pushover,email,phone"`
 	// Target is where it sends, without secrets: a URL's scheme and host,
 	// or the email recipients.
 	Target string `json:"target"`
@@ -213,7 +217,7 @@ type AlertChannel struct {
 // CreateAlertChannelRequest adds a channel.
 type CreateAlertChannelRequest struct {
 	Name string           `json:"name" pattern:"^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$"`
-	Kind AlertChannelKind `json:"kind" enum:"webhook,slack,discord,pushover,email"`
+	Kind AlertChannelKind `json:"kind" enum:"webhook,slack,discord,pushover,email,phone"`
 	// URL is where webhook, slack and discord channels POST (http or
 	// https).
 	URL string `json:"url,omitempty" maxLength:"2048" doc:"webhook, slack and discord: where to POST. Stored encrypted, never returned"`
@@ -239,6 +243,15 @@ type CreatedAlertChannel struct {
 	// Warning says why the channel can't send yet: an email channel
 	// while Dock's email server isn't set up.
 	Warning string `json:"warning,omitempty" doc:"Why the channel can't send yet, such as an email channel while Dock's email isn't set up"`
+}
+
+// RegisterPhoneRequest registers the phone holding the token in use for
+// pushes from the org's phone channels; registering again replaces it.
+type RegisterPhoneRequest struct {
+	PushToken string `json:"push_token" maxLength:"256" doc:"The phone's Expo push token, ExponentPushToken[...]"`
+	// Account is the app's name for this server and org, which each push
+	// carries back as data.account.
+	Account string `json:"account" minLength:"1" maxLength:"256" doc:"The app's name for this account, sent back in each push's data"`
 }
 
 // AlertChannelTest is the outcome of sending a test notification.

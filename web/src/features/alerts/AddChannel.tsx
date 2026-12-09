@@ -1,8 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Act, Button, CopyButton, ErrorText } from "../../ui/kit";
 import { useValidation } from "../create/form";
 import {
   type AlertScope,
+  alertQueries,
   type NewAlertChannel,
   type Severity,
   scopeFlag,
@@ -17,6 +19,7 @@ const kinds: Array<{ kind: Kind; note: string }> = [
   { kind: "discord", note: "a Discord webhook, mentions off" },
   { kind: "pushover", note: "push to phones, critical at high priority" },
   { kind: "email", note: "through Dock's email server" },
+  { kind: "phone", note: "the members' phones, through Dock's app" },
 ];
 
 const urlPlaceholders: Partial<Record<Kind, string>> = {
@@ -42,6 +45,8 @@ export function AddChannel({
   dialog?: boolean;
 }) {
   const rule = dialog ? "" : "border-t border-line pt-3.5";
+  const channels = useQuery(alertQueries.channels(scope)).data ?? [];
+  const phones = channels.filter((c) => c.kind === "phone");
   const create = useCreateAlertChannel(scope);
   const [name, setName] = useState("");
   const v = useValidation();
@@ -102,7 +107,9 @@ export function AddChannel({
       ? `--email ${to.replace(/\s/g, "") || "<to>"}`
       : kind === "pushover"
         ? "--pushover <user key> --pushover-token -"
-        : `--${kind} -`,
+        : kind === "phone"
+          ? "--phones"
+          : `--${kind} -`,
     kind === "webhook" && signing && "--secret …",
     severity === "critical" && "--min-severity critical",
     hours !== "4" && `--renotify ${Number(hours) || 0}h`,
@@ -132,7 +139,7 @@ export function AddChannel({
         } else if (kind === "pushover") {
           input.user = user.trim();
           input.token = token.trim();
-        } else {
+        } else if (kind !== "phone") {
           input.url = url.trim();
           if (kind === "webhook" && signing) input.secret = signing;
         }
@@ -192,20 +199,28 @@ export function AddChannel({
       <fieldset>
         <legend className="mb-1.5">Kind</legend>
         <div className="flex flex-col gap-1.5">
-          {kinds.map((k) => (
-            <label key={k.kind} className="flex items-baseline gap-2">
-              <input
-                type="radio"
-                name="kind"
-                checked={kind === k.kind}
-                onChange={() => setKind(k.kind)}
-              />
-              <span>
-                <b className="font-medium">{k.kind}</b>{" "}
-                <span className="text-mut">{k.note}</span>
-              </span>
-            </label>
-          ))}
+          {kinds
+            .filter((k) => scope === "org" || k.kind !== "phone")
+            .map((k) => (
+              <label key={k.kind} className="flex items-baseline gap-2">
+                <input
+                  type="radio"
+                  name="kind"
+                  checked={kind === k.kind}
+                  onChange={() => {
+                    setKind(k.kind);
+                    if (k.kind === "phone" && phones.length) {
+                      setSeverity("critical");
+                      setHours("1");
+                    }
+                  }}
+                />
+                <span>
+                  <b className="font-medium">{k.kind}</b>{" "}
+                  <span className="text-mut">{k.note}</span>
+                </span>
+              </label>
+            ))}
         </div>
       </fieldset>
       {kind === "email" ? (
@@ -223,6 +238,29 @@ export function AddChannel({
             className="field font-mono"
           />
         </label>
+      ) : kind === "phone" ? (
+        <p>
+          {phones.length ? (
+            <>
+              <span className="font-mono">
+                {phones.map((c) => c.name).join(", ")}
+              </span>{" "}
+              <span className="text-mut">
+                already pushes{" "}
+                {phones.every((c) => c.min_severity === "critical")
+                  ? "critical alerts"
+                  : "warning and up"}{" "}
+                to these phones, so a second one is for another rule, like
+                critical alerts with reminders.
+              </span>
+            </>
+          ) : (
+            <span className="text-mut">
+              Every phone signed in to this organization with Dock's app. Each
+              person gets only the alerts they can see.
+            </span>
+          )}
+        </p>
       ) : kind === "pushover" ? (
         <div className="flex flex-wrap gap-3">
           <label className="flex flex-[1_1_280px] flex-col gap-1.5">

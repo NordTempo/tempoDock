@@ -74,7 +74,8 @@
         {
           "faceIDPermission": "Dock asks for Face ID before it approves, denies, rolls back or restarts anything."
         }
-      ]
+      ],
+      "expo-notifications"
     ]
   }
 }

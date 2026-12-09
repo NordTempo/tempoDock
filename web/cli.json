@@ -555,6 +555,10 @@
     "min-severity": {
      "type": "string"
     },
+    "phones": {
+     "type": "bool",
+     "bare": "true"
+    },
     "pushover": {
      "type": "string"
     },
@@ -592,7 +596,8 @@
     "dock alerts channel add team --discord - \u003c discord-webhook-url",
     "dock alerts channel add phone --pushover uQiRzpo4DXghDmr9QzzfQu27cmVRsG --pushover-token - \u003c pushover-token",
     "dock alerts channel add pager --webhook https://hooks.example.com/dock --min-severity critical",
-    "dock alerts channel add mail --email ops@example.com,oncall@example.com"
+    "dock alerts channel add mail --email ops@example.com,oncall@example.com",
+    "dock alerts channel add oncall --phones --min-severity critical --renotify 0"
    ]
   },
   "alerts channel list": {

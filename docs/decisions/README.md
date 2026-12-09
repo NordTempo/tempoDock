@@ -157,6 +157,7 @@ decided.
 | [2026-12-09-phone-approvals](2026-12-09-phone-approvals.md) | Phone approvals | accepted |
 | [2026-12-09-phone-lock-screen](2026-12-09-phone-lock-screen.md) | Phone app on the lock screen | accepted |
 | [2026-12-09-phone-platform-alerts](2026-12-09-phone-platform-alerts.md) | Platform alerts on the phone, last data and offline | accepted |
+| [2026-12-09-phone-push](2026-12-09-phone-push.md) | Phone push | accepted |
 
 ## Template
 
