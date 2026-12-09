@@ -41,6 +41,8 @@ export type DeployCard = {
   elapsed: string;
   /** The release that served when watching began. */
   serving?: number;
+  /** The app's colours, for the layout's fixed text and background. */
+  ink: Palette;
 };
 
 type Seen = Pick<
@@ -163,6 +165,7 @@ export function deployCard(
     started,
     elapsed,
     serving,
+    ink: palette,
   };
 }
 

@@ -53,7 +53,11 @@ export async function refreshLockscreen() {
         alerts: alerts.flatMap((r) =>
           r.status === "fulfilled" ? r.value : [],
         ),
-        unreachable: alerts.filter((r) => r.status === "rejected").length,
+        unreachable: new Set(
+          accounts
+            .filter((_, i) => alerts[i]?.status === "rejected")
+            .map((a) => a.server),
+        ).size,
         services: services.every((r) => r.status === "fulfilled")
           ? services.flatMap((r) => (r.status === "fulfilled" ? r.value : []))
           : undefined,

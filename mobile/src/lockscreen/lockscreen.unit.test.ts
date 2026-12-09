@@ -9,7 +9,11 @@ const palette = {
   fail: "fail",
   info: "info",
   off: "off",
+  page: "page",
   fg: "fg",
+  sec: "sec",
+  mut: "mut",
+  dim: "dim",
   track: "track",
 };
 const now = new Date(Date.UTC(2026, 11, 9, 9, 41));

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import {
   Alert,
+  AppState,
   PermissionsAndroid,
   Platform,
   Pressable,
@@ -39,8 +40,13 @@ import { surfaces } from "./widgets";
  */
 export function Lockscreen() {
   useEffect(() => {
-    void restoreWatching();
+    const restore = () => void restoreWatching().catch(() => undefined);
+    restore();
     void registerRefresh().catch(() => undefined);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") restore();
+    });
+    return () => sub.remove();
   }, []);
   useSummary();
   useFollow();
@@ -59,7 +65,7 @@ function useSummary() {
         accounts: accounts.length,
         servers: new Set(accounts.map((a) => a.server)).size,
         alerts: open.data,
-        unreachable: open.failed.length,
+        unreachable: new Set(open.failed.map((f) => f.account.server)).size,
         services:
           overviews.pending || overviews.failed.length
             ? undefined
@@ -77,9 +83,6 @@ function useSummary() {
   });
 }
 
-// Every few seconds while the app runs, and on every live event of the
-// account (src/data/live.ts refetches its queries), so the card and its
-// stale date stay fresh.
 function useFollow() {
   const watching = useWatching();
   const accounts = useAccounts();

@@ -6,6 +6,8 @@ import type { Tone } from "../ui/theme.ts";
 
 /** One Inbox row as the medium widget shows it. */
 export type WidgetRow = {
+  /** Unique among the rows. */
+  key: string;
   title: string;
   where: string;
   color: string;
@@ -38,6 +40,8 @@ export type InboxSummary = {
   servers: string;
   /** When the app last heard from the servers, "09:38". */
   at: string;
+  /** The app's colours, for the layout's fixed text and background. */
+  ink: Palette;
 };
 
 type Facts = Parameters<typeof serviceState>[0];
@@ -59,7 +63,7 @@ export type SummaryInput = {
   servers: number;
   /** Open alerts of every account that answered. */
   alerts: readonly Open[];
-  /** Accounts whose alerts couldn't be read. */
+  /** Servers whose alerts couldn't be read. */
   unreachable: number;
   /** Every service, when all overviews loaded. */
   services?: readonly Facts[];
@@ -67,10 +71,13 @@ export type SummaryInput = {
 };
 
 /**
- * The colour of each tone, of plain text and of an empty progress track:
- * theme.ts's in the app.
+ * The colour of each tone, of the page, of text from plain (fg) to faint
+ * (sec, mut, dim) and of an empty progress track: theme.ts's in the app.
  */
-export type Palette = Record<Tone | "fg" | "track", string>;
+export type Palette = Record<
+  Tone | "page" | "fg" | "sec" | "mut" | "dim" | "track",
+  string
+>;
 
 const said: Record<Bucket, { one: string; tone: "info" | "fail" | "warn" }> = {
   affected: { one: "hurting users", tone: "fail" },
@@ -78,8 +85,6 @@ const said: Record<Bucket, { one: string; tone: "info" | "fail" | "warn" }> = {
   unaffected: { one: "need a look", tone: "warn" },
 };
 
-// The headline goes to what hurts users first: the widget answers "is
-// everything fine", where the Inbox puts the person's own to-dos first.
 const urgency: Bucket[] = ["affected", "waiting", "unaffected"];
 const inboxOrder: Bucket[] = ["waiting", "affected", "unaffected"];
 
@@ -90,22 +95,23 @@ export function summarize(input: SummaryInput, palette: Palette): InboxSummary {
     minute: "2-digit",
   });
   const servers = input.servers > 1 ? plural(input.servers, "server") : "";
-  const base = { rows: [], more: 0, servers, at };
+  const base = { rows: [], more: 0, servers, at, ink: palette };
   if (input.accounts === 0) {
     return { ...base, label: "Sign in to Dock", color: palette.off, at: "" };
   }
 
   const grouped = sections(input.alerts);
-  const rows = inboxOrder.flatMap((bucket) =>
-    grouped[bucket].map(
-      (alert): WidgetRow => ({
+  const rows = inboxOrder
+    .flatMap((bucket) => grouped[bucket].map((alert) => ({ alert, bucket })))
+    .map(
+      ({ alert, bucket }, n): WidgetRow => ({
+        key: `row${n}`,
         title: alert.title,
         where: place(alert),
         color: palette[alertTone(alert, bucket)],
         age: ago(alert.updated_at, input.now.getTime()),
       }),
-    ),
-  );
+    );
   const [first, ...others] = urgency.filter((b) => grouped[b].length);
   if (!first) {
     const live = input.services?.filter(

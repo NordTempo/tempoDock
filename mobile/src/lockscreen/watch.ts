@@ -6,7 +6,6 @@ import { api, list } from "../api/client.ts";
 import { color, toneColor } from "../ui/theme.ts";
 import { type DeployCard, deployCard, type Watch } from "./deploy.ts";
 import type { Palette } from "./summary.ts";
-// Extensionless, so the bundler picks widgets.android.tsx on Android.
 import { surfaces } from "./widgets";
 
 /** The watched release and the card last shown for it. */
@@ -15,7 +14,11 @@ export type Watching = { watch: Watch; card: DeployCard };
 /** The app's colours for the lock screen pieces. */
 export const palette: Palette = {
   ...toneColor,
+  page: color.page,
   fg: color.fg,
+  sec: color.sec,
+  mut: color.mut,
+  dim: color.off,
   track: color.edge,
 };
 
@@ -32,15 +35,24 @@ async function save(next: Watching | null) {
   else await SecureStore.deleteItemAsync(storeKey);
 }
 
-/** The watched release, read once from the keychain after a restart. */
+/**
+ * The watched release, read once from the keychain after a restart. A
+ * failed read (a locked phone) is tried again on the next call.
+ */
 export function restoreWatching() {
   restored ??=
     Platform.OS === "web"
       ? Promise.resolve()
-      : SecureStore.getItemAsync(storeKey).then((raw) => {
-          current = raw ? (JSON.parse(raw) as Watching) : null;
-          for (const listener of listeners) listener();
-        });
+      : SecureStore.getItemAsync(storeKey).then(
+          (raw) => {
+            current = raw ? (JSON.parse(raw) as Watching) : null;
+            for (const listener of listeners) listener();
+          },
+          (error: unknown) => {
+            restored = undefined;
+            throw error;
+          },
+        );
   return restored.then(() => current);
 }
 
@@ -80,50 +92,63 @@ export const fetchReleases = (account: Account, watch: Watch) =>
     ),
   );
 
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Runs card changes one at a time, so an update never lands on a newer watch's card. */
+const serial = <T>(change: () => Promise<T>): Promise<T> => {
+  const next = queue.then(change);
+  queue = next.catch(() => undefined);
+  return next;
+};
+
 /** Starts watching a release on the lock screen, replacing any other. */
-export async function startWatching(account: Account, watch: Watch) {
-  const releases = await fetchReleases(account, watch);
-  const card = deployCard(watch, releases, undefined, palette, Date.now());
-  if (card.phase !== "running") {
-    throw new Error(`Release ${watch.release} ${card.status} already.`);
-  }
-  await surfaces.startDeploy(card);
-  await save({ watch, card });
-}
+export const startWatching = (account: Account, watch: Watch) =>
+  serial(async () => {
+    const releases = await fetchReleases(account, watch);
+    const card = deployCard(watch, releases, undefined, palette, Date.now());
+    if (card.phase !== "running") {
+      throw new Error(`Release ${watch.release} ${card.status} already.`);
+    }
+    await surfaces.startDeploy(card);
+    await save({ watch, card });
+  });
 
 /** Stops watching and removes the card. */
-export async function stopWatching() {
-  await surfaces.clearDeploy();
-  await save(null);
-}
+export const stopWatching = () =>
+  serial(async () => {
+    await surfaces.clearDeploy();
+    await save(null);
+  });
 
 /**
  * Moves the watched release's card on from fresh releases: updates it
  * while it runs, ends it on live, failed or stopped, and stops watching
  * when the person dismissed it.
  */
-export async function advance(
+export const advance = (
   watching: Watching,
   releases: Parameters<typeof deployCard>[1],
-) {
-  if (!current || !same(current.watch, watching.watch)) return;
-  const card = deployCard(
-    watching.watch,
-    releases,
-    watching.card,
-    palette,
-    Date.now(),
-  );
-  if (card.phase !== "running") {
-    await surfaces.endDeploy(card);
-    await save(null);
-    return;
-  }
-  if (!(await surfaces.updateDeploy(card))) {
-    await save(null);
-    return;
-  }
-  const moved =
-    card.step !== watching.card.step || card.serving !== watching.card.serving;
-  if (moved) await save({ watch: watching.watch, card });
-}
+) =>
+  serial(async () => {
+    if (!current || !same(current.watch, watching.watch)) return;
+    const card = deployCard(
+      watching.watch,
+      releases,
+      watching.card,
+      palette,
+      Date.now(),
+    );
+    if (card.phase !== "running") {
+      await surfaces.endDeploy(card);
+      await save(null);
+      return;
+    }
+    if (!(await surfaces.updateDeploy(card))) {
+      await save(null);
+      return;
+    }
+    const moved =
+      card.step !== watching.card.step ||
+      card.serving !== watching.card.serving;
+    if (moved) await save({ watch: watching.watch, card });
+  });

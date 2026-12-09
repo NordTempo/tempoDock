@@ -20,11 +20,6 @@ import type { DeployCard } from "./deploy.ts";
 import type { InboxSummary } from "./summary.ts";
 import type { Surfaces } from "./surface.ts";
 
-// Functions marked 'widget' run in the widget extension's own runtime:
-// they see only their props and the @expo/ui components imported above,
-// so their few fixed colours are spelled out (theme.ts's mut #b9b9c1,
-// off #8b8b94, sec #e4e4e7, fg #fafafa).
-
 const Status = (p: InboxSummary) => {
   "widget";
   return (
@@ -32,7 +27,7 @@ const Status = (p: InboxSummary) => {
       alignment="leading"
       spacing={2}
       modifiers={[
-        containerBackground("#000000", "widget"),
+        containerBackground(p.ink.page, "widget"),
         frame({
           maxWidth: Infinity,
           maxHeight: Infinity,
@@ -40,7 +35,7 @@ const Status = (p: InboxSummary) => {
         }),
       ]}
     >
-      <Text modifiers={[font({ size: 12 }), foregroundStyle("#b9b9c1")]}>
+      <Text modifiers={[font({ size: 12 }), foregroundStyle(p.ink.mut)]}>
         DOCK
       </Text>
       {p.count === undefined ? (
@@ -65,7 +60,12 @@ const Status = (p: InboxSummary) => {
           >
             {String(p.count)}
           </Text>
-          <Text modifiers={[font({ size: 14, weight: "medium" })]}>
+          <Text
+            modifiers={[
+              font({ size: 14, weight: "medium" }),
+              foregroundStyle(p.ink.fg),
+            ]}
+          >
             {p.label}
           </Text>
         </>
@@ -74,7 +74,7 @@ const Status = (p: InboxSummary) => {
         <Text
           modifiers={[
             font({ size: 12 }),
-            foregroundStyle("#b9b9c1"),
+            foregroundStyle(p.ink.mut),
             lineLimit(2),
             padding({ top: 2 }),
           ]}
@@ -95,7 +95,7 @@ const Status = (p: InboxSummary) => {
             {p.aside.text}
           </Text>
         ) : (
-          <Text modifiers={[font({ size: 11 }), foregroundStyle("#8b8b94")]}>
+          <Text modifiers={[font({ size: 11 }), foregroundStyle(p.ink.dim)]}>
             {p.at}
           </Text>
         )}
@@ -108,7 +108,7 @@ const Status = (p: InboxSummary) => {
 const Inbox = (p: InboxSummary) => {
   "widget";
   const small = (text: string) => (
-    <Text modifiers={[font({ size: 11 }), foregroundStyle("#8b8b94")]}>
+    <Text modifiers={[font({ size: 11 }), foregroundStyle(p.ink.dim)]}>
       {text}
     </Text>
   );
@@ -117,7 +117,7 @@ const Inbox = (p: InboxSummary) => {
       alignment="leading"
       spacing={0}
       modifiers={[
-        containerBackground("#000000", "widget"),
+        containerBackground(p.ink.page, "widget"),
         frame({
           maxWidth: Infinity,
           maxHeight: Infinity,
@@ -126,7 +126,7 @@ const Inbox = (p: InboxSummary) => {
       ]}
     >
       <HStack>
-        <Text modifiers={[font({ size: 12 }), foregroundStyle("#b9b9c1")]}>
+        <Text modifiers={[font({ size: 12 }), foregroundStyle(p.ink.mut)]}>
           DOCK · INBOX
         </Text>
         <Spacer />
@@ -135,7 +135,7 @@ const Inbox = (p: InboxSummary) => {
       {p.rows.length ? (
         p.rows.map((row) => (
           <HStack
-            key={`${row.title}/${row.where}`}
+            key={row.key}
             spacing={8}
             modifiers={[padding({ vertical: 4 })]}
           >
@@ -145,13 +145,19 @@ const Inbox = (p: InboxSummary) => {
                 frame({ width: 8, height: 8 }),
               ]}
             />
-            <Text modifiers={[font({ size: 14 }), lineLimit(1)]}>
+            <Text
+              modifiers={[
+                font({ size: 14 }),
+                foregroundStyle(p.ink.fg),
+                lineLimit(1),
+              ]}
+            >
               {row.title}
             </Text>
             <Text
               modifiers={[
                 font({ size: 12 }),
-                foregroundStyle("#b9b9c1"),
+                foregroundStyle(p.ink.mut),
                 lineLimit(1),
               ]}
             >
@@ -161,7 +167,7 @@ const Inbox = (p: InboxSummary) => {
             <Text
               modifiers={[
                 font({ size: 12 }),
-                foregroundStyle("#b9b9c1"),
+                foregroundStyle(p.ink.mut),
                 monospacedDigit(),
               ]}
             >
@@ -184,7 +190,7 @@ const Inbox = (p: InboxSummary) => {
             {p.label}
           </Text>
           {p.line ? (
-            <Text modifiers={[font({ size: 13 }), foregroundStyle("#b9b9c1")]}>
+            <Text modifiers={[font({ size: 13 }), foregroundStyle(p.ink.mut)]}>
               {p.line}
             </Text>
           ) : null}
@@ -210,7 +216,7 @@ const Deploy = (p: DeployCard, env: LiveActivityEnvironment) => {
         dateStyle="timer"
         modifiers={[
           font({ size, design: "monospaced" }),
-          foregroundStyle("#b9b9c1"),
+          foregroundStyle(p.ink.mut),
           monospacedDigit(),
         ]}
       />
@@ -218,7 +224,7 @@ const Deploy = (p: DeployCard, env: LiveActivityEnvironment) => {
       <Text
         modifiers={[
           font({ size, design: "monospaced" }),
-          foregroundStyle("#b9b9c1"),
+          foregroundStyle(p.ink.mut),
         ]}
       >
         {p.elapsed}
@@ -231,12 +237,12 @@ const Deploy = (p: DeployCard, env: LiveActivityEnvironment) => {
       spacing={4}
       modifiers={[
         padding({ horizontal: 14, vertical: 12 }),
-        activityBackgroundTint("#000000"),
+        activityBackgroundTint(p.ink.page),
         opacity(env.isStale && running ? 0.75 : 1),
       ]}
     >
       <HStack>
-        <Text modifiers={[font({ size: 12 }), foregroundStyle("#b9b9c1")]}>
+        <Text modifiers={[font({ size: 12 }), foregroundStyle(p.ink.mut)]}>
           {`DOCK · ${p.where}`}
         </Text>
         <Spacer />
@@ -264,7 +270,7 @@ const Deploy = (p: DeployCard, env: LiveActivityEnvironment) => {
         ))}
       </HStack>
       {running && env.isStale ? (
-        <Text modifiers={[font({ size: 13 }), foregroundStyle("#b9b9c1")]}>
+        <Text modifiers={[font({ size: 13 }), foregroundStyle(p.ink.mut)]}>
           Open Dock for the latest
         </Text>
       ) : running ? (
@@ -274,7 +280,7 @@ const Deploy = (p: DeployCard, env: LiveActivityEnvironment) => {
               key={name}
               modifiers={[
                 font({ size: 12 }),
-                foregroundStyle(p.names[i] ?? "#8b8b94"),
+                foregroundStyle(p.names[i] ?? p.ink.dim),
                 frame({
                   maxWidth: Infinity,
                   alignment: i === 3 ? "trailing" : "leading",
@@ -292,7 +298,7 @@ const Deploy = (p: DeployCard, env: LiveActivityEnvironment) => {
             modifiers={[
               font({ size: 13 }),
               foregroundStyle(
-                i === 0 && p.phase === "failed" ? "#e4e4e7" : "#b9b9c1",
+                i === 0 && p.phase === "failed" ? p.ink.sec : p.ink.mut,
               ),
               lineLimit(1),
             ]}
@@ -310,7 +316,7 @@ const Deploy = (p: DeployCard, env: LiveActivityEnvironment) => {
       <Text
         modifiers={[
           font({ size: 14, weight: "semibold" }),
-          foregroundStyle(p.bars[p.step] ?? "#fafafa"),
+          foregroundStyle(p.bars[p.step] ?? p.ink.fg),
         ]}
       >
         {`● ${number}`}
@@ -318,10 +324,15 @@ const Deploy = (p: DeployCard, env: LiveActivityEnvironment) => {
     ),
     compactTrailing: elapsed(14),
     minimal: (
-      <Text modifiers={[foregroundStyle(p.bars[p.step] ?? "#fafafa")]}>●</Text>
+      <Text modifiers={[foregroundStyle(p.bars[p.step] ?? p.ink.fg)]}>●</Text>
     ),
     expandedLeading: (
-      <Text modifiers={[font({ size: 14, weight: "semibold" })]}>
+      <Text
+        modifiers={[
+          font({ size: 14, weight: "semibold" }),
+          foregroundStyle(p.ink.fg),
+        ]}
+      >
         {p.title}
       </Text>
     ),
@@ -331,7 +342,7 @@ const Deploy = (p: DeployCard, env: LiveActivityEnvironment) => {
         <Text modifiers={[font({ size: 13 }), foregroundStyle(p.statusColor)]}>
           {p.status}
         </Text>
-        <Text modifiers={[font({ size: 12 }), foregroundStyle("#b9b9c1")]}>
+        <Text modifiers={[font({ size: 12 }), foregroundStyle(p.ink.mut)]}>
           {p.lines[0] ?? p.where}
         </Text>
       </VStack>
@@ -343,12 +354,9 @@ const status = createWidget("DockStatus", Status);
 const inbox = createWidget("DockInbox", Inbox);
 const deploy = createLiveActivity("DockDeploy", Deploy);
 
-// A watched deploy shows as stale (dimmed, "Open Dock for the latest")
-// when the app hasn't updated it for this long, which is how iOS tells
-// a suspended app's card apart from a live one.
 const stale = () => new Date(Date.now() + 2 * 60_000);
 
-/** The iPhone's lock screen pieces; no-ops in the web build. */
+/** The iPhone's lock screen pieces. */
 export const surfaces: Surfaces = {
   showSummary(summary) {
     status.updateSnapshot(summary);
