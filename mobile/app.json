@@ -18,12 +18,57 @@
         "backgroundColor": "#000000",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      }
+      },
+      "permissions": ["android.permission.POST_NOTIFICATIONS"]
     },
     "web": {
       "favicon": "./assets/favicon.png",
       "output": "single"
     },
-    "plugins": ["expo-router", "expo-secure-store", "expo-web-browser"]
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-web-browser",
+      [
+        "expo-widgets",
+        {
+          "groupIdentifier": "group.com.nordtempo.dock",
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "DockStatus",
+              "displayName": "Status",
+              "description": "Whether anything needs you, on every Dock server you sign in to.",
+              "ios": {
+                "supportedFamilies": ["systemSmall"],
+                "initialLayout": "./src/lockscreen/widgets.tsx"
+              },
+              "android": {
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "minWidth": 110,
+                "minHeight": 110,
+                "initialLayout": "./src/lockscreen/widgets.android.tsx"
+              }
+            },
+            {
+              "name": "DockInbox",
+              "displayName": "Inbox",
+              "description": "The top of your Dock Inbox.",
+              "ios": {
+                "supportedFamilies": ["systemMedium"],
+                "initialLayout": "./src/lockscreen/widgets.tsx"
+              },
+              "android": {
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "initialLayout": "./src/lockscreen/widgets.android.tsx"
+              }
+            }
+          ]
+        }
+      ],
+      "expo-background-task"
+    ]
   }
 }

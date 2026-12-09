@@ -13,6 +13,7 @@ import {
   useRunning,
 } from "../../data/queries.ts";
 import { type Bucket, sections } from "../../inbox/rank.ts";
+import { WatchButton } from "../../lockscreen";
 import { alertTone, host, place, serviceState } from "../../ui/describe.ts";
 import { ago, plural } from "../../ui/format.ts";
 import { Chip, Failure, Muted, Row, Section, s, Title } from "../../ui/kit.tsx";
@@ -117,7 +118,12 @@ export default function Inbox() {
                 tone="warn"
                 title={`${item.service}: release ${item.release} ${(item.status ?? "queued").replace("_", " ")}`}
                 sub={`${item.project} · ${item.environment}`}
-                right={ago(item.since || item.queued_at)}
+                right={
+                  <WatchButton
+                    item={item}
+                    fallback={ago(item.since || item.queued_at)}
+                  />
+                }
               />
             ))}
           </>

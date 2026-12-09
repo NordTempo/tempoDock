@@ -3,6 +3,7 @@ import { DarkTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { type Account, useAccounts } from "../api/accounts.ts";
 import { useLive } from "../data/live.ts";
+import { Lockscreen } from "../lockscreen";
 import { color } from "../ui/theme.ts";
 
 const client = new QueryClient({
@@ -27,6 +28,7 @@ export default function Root() {
       <ThemeProvider value={theme}>
         <StatusBar style="light" />
         <Live />
+        <Lockscreen />
         <Stack
           screenOptions={{
             headerShown: false,
