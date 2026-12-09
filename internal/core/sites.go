@@ -32,11 +32,11 @@ type siteScope struct {
 func defaultSiteSettings() apitypes.SiteSettings {
 	f, t := false, true
 	sample, events, replays, errs := 20, 396, 30, 90
-	paths, ips, domain, consent, crawlers := []string{}, []string{}, "", apitypes.ConsentReplay, map[string]string{}
+	paths, ips, downloads, domain, consent, crawlers := []string{}, []string{}, []string{}, "", apitypes.ConsentReplay, map[string]string{}
 	return apitypes.SiteSettings{
 		Consent: &consent, Replay: &f, ReplaySampleRate: &sample, MaskAllText: &f, ErrorsAndVitals: &t, AutoScript: &t, RememberVisitors: &f,
 		EventRetentionDays: &events, ReplayRetentionDays: &replays, ErrorRetentionDays: &errs,
-		ExcludedPaths: &paths, IgnoredIPs: &ips, Public: &f, PublicDomain: &domain, PublicErrors: &f, Crawlers: &crawlers,
+		ExcludedPaths: &paths, IgnoredIPs: &ips, Downloads: &downloads, Public: &f, PublicDomain: &domain, PublicErrors: &f, Crawlers: &crawlers,
 	}
 }
 
@@ -58,7 +58,8 @@ func mergeSettings(base, o apitypes.SiteSettings) apitypes.SiteSettings {
 		ReplayRetentionDays: over(base.ReplayRetentionDays, o.ReplayRetentionDays),
 		ErrorRetentionDays:  over(base.ErrorRetentionDays, o.ErrorRetentionDays),
 		ExcludedPaths:       over(base.ExcludedPaths, o.ExcludedPaths), IgnoredIPs: over(base.IgnoredIPs, o.IgnoredIPs),
-		Public: over(base.Public, o.Public), PublicDomain: over(base.PublicDomain, o.PublicDomain),
+		Downloads: over(base.Downloads, o.Downloads),
+		Public:    over(base.Public, o.Public), PublicDomain: over(base.PublicDomain, o.PublicDomain),
 		PublicErrors: over(base.PublicErrors, o.PublicErrors),
 		Crawlers:     over(base.Crawlers, o.Crawlers),
 	}
@@ -91,6 +92,8 @@ func resetSettings(s *apitypes.SiteSettings, names []string) error {
 			s.ExcludedPaths = nil
 		case "ignored_ips":
 			s.IgnoredIPs = nil
+		case "downloads":
+			s.Downloads = nil
 		case "public":
 			s.Public = nil
 		case "public_domain":
@@ -114,8 +117,10 @@ func addsScript(s apitypes.SiteSettings) bool {
 }
 
 func touchesRoutes(set apitypes.SiteSettings, reset []string) bool {
-	return set.AutoScript != nil || set.Consent != nil || set.Crawlers != nil ||
-		slices.ContainsFunc(reset, func(n string) bool { return n == "auto_script" || n == "consent" || n == "crawlers" })
+	return set.AutoScript != nil || set.Consent != nil || set.Crawlers != nil || set.Downloads != nil ||
+		slices.ContainsFunc(reset, func(n string) bool {
+			return n == "auto_script" || n == "consent" || n == "crawlers" || n == "downloads"
+		})
 }
 
 // crawlerRules are a site's crawler rules (ADR 0123) as the proxy takes
@@ -150,6 +155,16 @@ func checkSettings(s apitypes.SiteSettings) error {
 		for _, path := range *p {
 			if !strings.HasPrefix(path, "/") || len(path) > 200 {
 				return invalid("excluded path %q must start with / (and * matches anything), at most 200 characters", path)
+			}
+		}
+	}
+	if p := s.Downloads; p != nil {
+		if len(*p) > 20 {
+			return invalid("at most 20 download paths")
+		}
+		for _, path := range *p {
+			if !strings.HasPrefix(path, "/") || len(path) > 200 || strings.ContainsAny(path, "{}?# ") {
+				return invalid("download path %q must start with / (and * matches anything), with no query, at most 200 characters", path)
 			}
 		}
 	}

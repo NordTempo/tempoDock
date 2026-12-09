@@ -29,6 +29,14 @@ export const fields = [
     placeholder: "203.0.113.7\n10.0.0.0/8",
   },
   {
+    key: "downloads",
+    kind: "list",
+    flag: "--download",
+    label: "Downloads",
+    help: "Counted from any client, curl too; * matches anything.",
+    placeholder: "/install.sh",
+  },
+  {
     key: "remember_visitors",
     kind: "switch",
     flag: "--remember-visitors",

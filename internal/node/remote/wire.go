@@ -701,6 +701,7 @@ type wireAnalyticsHosts struct {
 	Hostnames []string `json:"hostnames"`
 	Tag       string   `json:"tag"`
 	Script    bool     `json:"script,omitempty"`
+	Downloads []string `json:"downloads,omitempty"`
 }
 
 type wireAccess struct {

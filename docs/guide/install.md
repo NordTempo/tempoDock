@@ -35,6 +35,10 @@ release's `install.sh` only when the script matches its line in
 `SHA256SUMS`, with your options and variables as they are. `cli.sh` below
 does the same for `install-cli.sh`.
 
+dock.nordtempo.com counts requests for `install.sh` and `cli.sh` as
+downloads: the day, the country and a hash of the address that changes
+daily. The address itself isn't kept, and the scripts send nothing.
+
 `install.sh` then downloads the release's
 install tarball (`deploy/`: the script and the systemd units) and the
 `dock-linux-<arch>` binary, checks both against the release's

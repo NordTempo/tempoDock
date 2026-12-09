@@ -50,6 +50,7 @@ const sections: { id: string; title: string; keys: Key[] }[] = [
     keys: [
       "excluded_paths",
       "ignored_ips",
+      "downloads",
       "errors_and_vitals",
       "remember_visitors",
     ],

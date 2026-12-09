@@ -1430,7 +1430,8 @@ type siteSettingFlags struct {
 	autoScript, remember                string
 	publicDomain, publicErrors, consent string
 	sample, events, replays, errorsDays int
-	paths, ips, crawlers, reset         []string
+	paths, ips, downloads, crawlers     []string
+	reset                               []string
 	name                                string
 }
 
@@ -1448,6 +1449,7 @@ func (sf *siteSettingFlags) add(cmd *cobra.Command) {
 	fl.IntVar(&sf.errorsDays, "error-retention-days", 0, "days errors are kept")
 	fl.StringArrayVar(&sf.paths, "exclude-path", nil, "a path not counted, * matches anything; repeat for more (replaces the list)")
 	fl.StringArrayVar(&sf.ips, "ignore-ip", nil, "an address or CIDR range not counted; repeat for more (replaces the list)")
+	fl.StringArrayVar(&sf.downloads, "download", nil, "a path whose requests count as a download event from any client, curl too (e.g. /install.sh), * matches anything; repeat for more (replaces the list)")
 	fl.StringArrayVar(&sf.crawlers, "crawler", nil, "what Dock's proxy does with bots of a kind (ai-training, ai-search, ai-agent, search, seo, preview, monitor, scanner, automation, client) or a company (OpenAI, Meta...): KIND=allow|slow|block, e.g. ai-training=block; a company's rule wins over its kind's; repeat for more (replaces the rules)")
 	fl.StringVar(&sf.public, "public", "", "a public, read-only dashboard at stats-<site>-<random>.<base domain>: on or off")
 	fl.StringVar(&sf.publicDomain, "public-domain", "", "also show the public dashboard at this domain of yours, e.g. stats.example.com (a site's own; \"\" for none)")
@@ -1503,6 +1505,9 @@ func (sf *siteSettingFlags) request(cmd *cobra.Command) (apitypes.UpdateSiteRequ
 	if cmd.Flags().Changed("ignore-ip") {
 		set.IgnoredIPs = &sf.ips
 	}
+	if cmd.Flags().Changed("download") {
+		set.Downloads = &sf.downloads
+	}
 	if cmd.Flags().Changed("crawler") {
 		rules := make(map[string]string, len(sf.crawlers))
 		for _, c := range sf.crawlers {
@@ -1527,6 +1532,7 @@ func newAnalyticsSiteSetCmd(g *globals) *cobra.Command {
 setting back to the install's default (` + "`dock analytics defaults`" + `).`,
 		Example: "  dock analytics site set shop.example.com --exclude-path '/admin/*' --ignore-ip 203.0.113.0/24\n" +
 			"  dock analytics site set shop.example.com --crawler ai-training=block --crawler OpenAI=allow\n" +
+			"  dock analytics site set shop.example.com --download /install.sh --download '/releases/*'\n" +
 			"  dock analytics site set shop.example.com --reset excluded_paths",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1680,6 +1686,7 @@ func printSettings(g *globals, s, overrides apitypes.SiteSettings) error {
 		"errors kept", mark(o.ErrorRetentionDays != nil, n(s.ErrorRetentionDays)+" days"),
 		"excluded paths", mark(o.ExcludedPaths != nil, l(s.ExcludedPaths)),
 		"ignored addresses", mark(o.IgnoredIPs != nil, l(s.IgnoredIPs)),
+		"downloads", mark(o.Downloads != nil, l(s.Downloads)),
 		"public dashboard", mark(o.Public != nil, b(s.Public)),
 		"public domain", mark(o.PublicDomain != nil, dash(deref(s.PublicDomain))),
 		"public errors", mark(o.PublicErrors != nil, b(s.PublicErrors)),

@@ -88,6 +88,7 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 	type countedSite struct {
 		id        int64
 		script    bool
+		downloads []string
 		crawlers  bots.Rules
 		forwarded bool
 	}
@@ -105,7 +106,7 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 				continue
 			}
 			set := mergeSettings(defaults, siteOverrides(store.Site{Settings: s.Settings}))
-			siteOf[*s.ServiceID] = countedSite{s.SiteID, addsScript(set), crawlerRules(set), s.Forwarded}
+			siteOf[*s.ServiceID] = countedSite{s.SiteID, addsScript(set), *set.Downloads, crawlerRules(set), s.Forwarded}
 		}
 	}
 	traced, err := c.edgeTraced(ctx, rows, override)
@@ -162,7 +163,7 @@ func (c *Core) applyRoutesLocked(ctx context.Context, serverID int64, override m
 
 			if site, ok := siteOf[d.ServiceID]; ok && !stopped {
 				if !site.forwarded {
-					addAnalyticsHost(r, d.Hostname, fmt.Sprintf("%d.%d.%d", site.id, d.ServiceID, release), site.script)
+					addAnalyticsHost(r, d.Hostname, node.AnalyticsHosts{Tag: fmt.Sprintf("%d.%d.%d", site.id, d.ServiceID, release), Script: site.script, Downloads: site.downloads})
 				}
 				r.Crawlers = site.crawlers
 			}
@@ -231,14 +232,15 @@ func (c *Core) tunnelOnlyHosts(ctx context.Context, serverID int64) (map[string]
 	return hosts, nil
 }
 
-func addAnalyticsHost(r *node.Route, hostname, tag string, script bool) {
+func addAnalyticsHost(r *node.Route, hostname string, group node.AnalyticsHosts) {
 	for i := range r.Analytics {
-		if r.Analytics[i].Tag == tag {
+		if r.Analytics[i].Tag == group.Tag {
 			r.Analytics[i].Hostnames = append(r.Analytics[i].Hostnames, hostname)
 			return
 		}
 	}
-	r.Analytics = append(r.Analytics, node.AnalyticsHosts{Hostnames: []string{hostname}, Tag: tag, Script: script})
+	group.Hostnames = []string{hostname}
+	r.Analytics = append(r.Analytics, group)
 }
 
 func (c *Core) applySiteRoutes(ctx context.Context, on []int64, services ...int64) {

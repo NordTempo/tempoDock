@@ -51,7 +51,8 @@ type Counter struct {
 
 	addr net.Addr
 
-	edge atomic.Pointer[func(Edge)]
+	edge     atomic.Pointer[func(Edge)]
+	download atomic.Pointer[func(Download)]
 }
 
 type hostCount struct {
@@ -102,6 +103,11 @@ type accessLine struct {
 	// Crawl is what Dock's Caddy did with a bot's request by the site's
 	// crawler rules (dock_crawl, ADR 0123): refused or slowed it.
 	Crawl crawl `json:"crawl"`
+	// DL and IP mark a request for one of a site's download paths: its
+	// site and service ("3.40") and the client's address, which Caddy's
+	// log_append adds only to those.
+	DL string `json:"dl"`
+	IP string `json:"ip"`
 }
 
 type crawl uint8
@@ -156,6 +162,20 @@ type Edge struct {
 // goroutine: fn must not block.
 func (c *Counter) OnEdge(fn func(Edge)) { c.edge.Store(&fn) }
 
+// Download is a request for one of a site's download paths (the
+// analytics ingest's Download has the same fields): Group is the site
+// and service ("3.40"), Path the request's path without its query.
+type Download struct {
+	Group, Host, Method, Path string
+	Status                    int
+	IP, UA                    string
+	End                       time.Time
+}
+
+// OnDownload sends each request for a download path to fn, on the
+// reader's goroutine: fn must not block for long.
+func (c *Counter) OnDownload(fn func(Download)) { c.download.Store(&fn) }
+
 // Add counts one access log line. Lines that don't parse are ignored.
 func (c *Counter) Add(line []byte) {
 	var l accessLine
@@ -181,6 +201,16 @@ func (c *Counter) Add(line []byte) {
 		d := time.Duration(l.Duration * float64(time.Second))
 		(*fn)(Edge{Host: host, Method: key.method, Route: key.path, Status: l.Status,
 			End: time.UnixMicro(int64(math.Round(l.TS * 1e6))), Duration: d, TraceID: l.TraceID, SpanID: l.SpanID})
+	}
+
+	if fn := c.download.Load(); fn != nil && l.DL != "" {
+		path, _, _ := strings.Cut(l.Request.URI, "?")
+		var ua string
+		if l.UA != nil {
+			ua = *l.UA
+		}
+		(*fn)(Download{Group: l.DL, Host: host, Method: l.Request.Method, Path: path, Status: l.Status, IP: l.IP, UA: ua,
+			End: time.UnixMicro(int64(math.Round(l.TS * 1e6)))})
 	}
 
 	c.mu.Lock()

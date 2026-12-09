@@ -453,6 +453,9 @@ func Render(opts Options, routes []node.Route, certs []node.Certificate) ([]byte
 			handle = append(handle, handler{Handler: "log_append", Key: "ua", Value: "{http.request.header.User-Agent}"},
 				handler{Handler: "log_append", Key: "dest", Value: "{http.request.header.Sec-Fetch-Dest}"},
 				handler{Handler: "log_append", Key: "purpose", Value: "{http.request.header.Sec-Purpose}"})
+			if dl := downloadLog(r); dl != nil {
+				handle = append(handle, *dl)
+			}
 		}
 		if r.ClientIPHeader != "" && r.RedirectTo == "" {
 
@@ -704,6 +707,30 @@ func analyticsRoute(a node.AnalyticsHosts, addr string) route {
 		},
 		Terminal: true,
 	}
+}
+
+// downloadLog marks the access log lines of requests for r's groups'
+// Downloads with the group's site and service ("3.40") and the client's
+// address, which the traffic counter hands the analytics ingest as
+// download events; nil when no group counts downloads.
+func downloadLog(r node.Route) *handler {
+	var routes []route
+	for _, a := range r.Analytics {
+		if len(a.Downloads) == 0 {
+			continue
+		}
+		routes = append(routes, route{
+			Match: []match{{Host: a.Hostnames, Path: a.Downloads}},
+			Handle: []handler{
+				{Handler: "log_append", Key: "dl", Value: a.Tag[:strings.LastIndexByte(a.Tag, '.')]},
+				{Handler: "log_append", Key: "ip", Value: "{http.vars.client_ip}"},
+			},
+		})
+	}
+	if routes == nil {
+		return nil
+	}
+	return &handler{Handler: "subroute", Routes: routes}
 }
 
 // scriptInject is the dock_inject handler (cmd/dock-caddy, ADR 0106) that
@@ -977,6 +1004,11 @@ func validateRoutes(opts Options, routes []node.Route) error {
 					return fmt.Errorf("route for %s: analytics hostname %s isn't one of the route's", r.Hostnames[0], h)
 				}
 			}
+			for _, p := range a.Downloads {
+				if !validDownload(p) {
+					return fmt.Errorf("route for %s: download path %q must start with / and hold no placeholder, query or space", r.Hostnames[0], p)
+				}
+			}
 		}
 		if r.Key != "" && !validKey(r.Key) {
 			return fmt.Errorf("route for %s: key %q must be lower-case letters and digits", r.Hostnames[0], r.Key)
@@ -1053,6 +1085,10 @@ func validTag(t string) bool {
 		}
 	}
 	return true
+}
+
+func validDownload(p string) bool {
+	return strings.HasPrefix(p, "/") && len(p) <= 200 && !strings.ContainsAny(p, "{}?# \t\r\n")
 }
 
 func validPathPrefix(p string) bool {
