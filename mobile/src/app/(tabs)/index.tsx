@@ -50,8 +50,13 @@ export default function Inbox() {
     ]);
     setRefreshing(false);
   };
-  const where = (a: From<Alert>) =>
-    many ? `${place(a)} · ${host(a.account.server)}` : place(a);
+  const where = (a: From<Alert>) => {
+    const at = a.account.platform ? `${place(a)} · platform` : place(a);
+    return many ? `${at} · ${host(a.account.server)}` : at;
+  };
+  const resolvedToday = [...resolved.data].sort(
+    (a, b) => Date.parse(b.resolved_at ?? "") - Date.parse(a.resolved_at ?? ""),
+  );
 
   return (
     <SafeAreaView style={s.page} edges={["top"]}>
@@ -131,10 +136,10 @@ export default function Inbox() {
         {quiet && !deploys.pending && !deploys.failed.length ? (
           <Today deploys={deploys.data} />
         ) : null}
-        {resolved.data.length ? (
+        {resolvedToday.length ? (
           <>
-            <Section>Recently resolved</Section>
-            {resolved.data.map((alert) => (
+            <Section>Resolved today</Section>
+            {resolvedToday.map((alert) => (
               <Row
                 key={`${alert.account.key}/${alert.id}`}
                 tone="off"

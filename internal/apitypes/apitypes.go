@@ -69,6 +69,9 @@ type Me struct {
 	// --platform`, a platform token), which acts in no organization.
 	Platform      PlatformRole `json:"platform,omitempty" enum:"operator,viewer"`
 	PlatformLogin bool         `json:"platform_login,omitempty"`
+	// UserPlatform is the platform role of the person an org login acts
+	// for, which the login doesn't carry: their platform login does.
+	UserPlatform PlatformRole `json:"user_platform,omitempty" enum:"operator,viewer"`
 	// Project and Environment are set when a token is limited to them.
 	Project     string `json:"project,omitempty"`
 	Environment string `json:"environment,omitempty"`

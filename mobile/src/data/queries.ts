@@ -1,5 +1,9 @@
 import { type QueryKey, useQueries } from "@tanstack/react-query";
-import { type Account, useAccounts } from "../api/accounts.ts";
+import {
+  type Account,
+  useAccounts,
+  usePlatformLogins,
+} from "../api/accounts.ts";
 import { api, body, list } from "../api/client.ts";
 import type {
   Alert,
@@ -32,15 +36,22 @@ export type Merged<T> = {
   refetch: () => Promise<unknown>;
 };
 
+// A platform login has no event stream, so its queries poll while shown.
+const platformRefresh = 30_000;
+
 function useEveryAccount<T>(
   name: string,
   fetch: (account: Account) => Promise<T[]>,
+  { platform = false } = {},
 ): Merged<T> {
-  const accounts = useAccounts() ?? [];
+  const orgs = useAccounts() ?? [];
+  const logins = usePlatformLogins() ?? [];
+  const accounts = platform ? [...orgs, ...logins] : orgs;
   return useQueries({
     queries: accounts.map((account) => ({
       queryKey: keyOf(name, account),
       queryFn: () => fetch(account),
+      refetchInterval: account.platform ? platformRefresh : undefined,
     })),
     combine: (results) => ({
       data: results.flatMap((r) => r.data ?? []),
@@ -54,24 +65,48 @@ function useEveryAccount<T>(
   });
 }
 
-/** Every account's open alerts. */
+/** Every account's open alerts, and each platform login's. */
 export const useOpenAlerts = () =>
-  useEveryAccount<From<Alert>>("alerts", (account) =>
-    list(api(account).GET("/api/v1/alerts")).then(tag(account)),
+  useEveryAccount<From<Alert>>(
+    "alerts",
+    (account) =>
+      list(
+        api(account).GET("/api/v1/alerts", {
+          params: { query: { platform: !!account.platform } },
+        }),
+      ).then(tag(account)),
+    { platform: true },
   );
 
-/** Alerts resolved today among the newest 100, newest first. */
+/** Every alert resolved today, on every account and platform login. */
 export const useRecentlyResolved = () =>
-  useEveryAccount<From<Alert>>("resolved", (account) =>
-    list(
-      api(account).GET("/api/v1/alerts", {
-        params: { query: { all: true, limit: 100 } },
-      }),
-    )
-      .then((alerts) =>
-        alerts.filter((a) => a.resolved_at && today(a.resolved_at)),
-      )
-      .then(tag(account)),
+  useEveryAccount<From<Alert>>(
+    "resolved",
+    async (account) => {
+      const resolved: Alert[] = [];
+      const since = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
+      let before: number | undefined;
+      for (;;) {
+        const page = await list(
+          api(account).GET("/api/v1/alerts", {
+            params: {
+              query: {
+                platform: !!account.platform,
+                resolved_since: since,
+                limit: 500,
+                before,
+              },
+            },
+          }),
+        );
+        resolved.push(...page);
+        const last = page.at(-1);
+        if (!last) break;
+        before = last.id;
+      }
+      return tag<Alert>(account)(resolved);
+    },
+    { platform: true },
   );
 
 /** Every deploy today on every account, paging back through the audit log. */

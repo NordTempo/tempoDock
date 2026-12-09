@@ -6,13 +6,14 @@ import {
   type Account,
   useAccountActions,
   useAccounts,
+  usePlatformLogins,
 } from "../../api/accounts.ts";
 import { ApiError, api, done } from "../../api/client.ts";
 import { host } from "../../ui/describe.ts";
 import { Button, Failure, Row, Section, s, Title } from "../../ui/kit.tsx";
 
 export default function You() {
-  const accounts = useAccounts() ?? [];
+  const accounts = [...(useAccounts() ?? []), ...(usePlatformLogins() ?? [])];
   const { remove } = useAccountActions();
   const [error, setError] = useState<string>();
 
@@ -50,7 +51,7 @@ export default function You() {
     );
   };
   const confirm = (account: Account) => {
-    const what = `Sign out of ${account.org} on ${host(account.server)}?`;
+    const what = `Sign out of ${account.org || "the platform"} on ${host(account.server)}?`;
     if (Platform.OS === "web") {
       void signOut(account);
       return;
@@ -74,7 +75,7 @@ export default function You() {
           <Row
             key={a.key}
             title={host(a.server)}
-            sub={`${a.user} · ${a.org}`}
+            sub={`${a.user} · ${a.platform ? `platform ${a.platform}` : a.org}`}
             right="Sign out"
             onPress={() => confirm(a)}
           />

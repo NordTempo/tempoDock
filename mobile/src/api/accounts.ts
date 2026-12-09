@@ -4,7 +4,9 @@ import { Platform } from "react-native";
 
 /**
  * A signed-in organization on a Dock server: where to call, who for, and
- * the token (kept in the keychain, never in the list itself).
+ * the token (kept in the keychain, never in the list itself). A platform
+ * login (`platform` is its role) reads the server's own alerts and acts
+ * in no organization: its org is "".
  */
 export type Account = {
   /** server and org, unique per account and safe in a route. */
@@ -13,6 +15,7 @@ export type Account = {
   org: string;
   user: string;
   operator: boolean;
+  platform?: "operator" | "viewer";
   token: string;
 };
 
@@ -36,7 +39,7 @@ const store =
         del: (k: string) => SecureStore.deleteItemAsync(k),
       };
 
-/** The account key for a server's organization. */
+/** The account key for a server's organization, "" for its platform login. */
 export const accountKey = (server: string, org: string) =>
   `${new URL(server).host}~${org}`;
 
@@ -59,14 +62,30 @@ async function save(accounts: Account[]) {
 
 const queryKey = ["accounts"] as const;
 
-/** Every signed-in account, loaded once from the keychain. */
-export function useAccounts() {
-  const { data } = useQuery({
+const orgs = (list: Account[]) => list.filter((a) => !a.platform);
+const platforms = (list: Account[]) => list.filter((a) => a.platform);
+
+const useStored = <T>(select: (list: Account[]) => T) =>
+  useQuery({
     queryKey,
     queryFn: load,
     staleTime: Number.POSITIVE_INFINITY,
+    select,
   });
-  return data;
+
+/** Every signed-in organization, loaded once from the keychain. */
+export const useAccounts = () => useStored(orgs).data;
+
+/** Every platform login, at most one per server. */
+export const usePlatformLogins = () => useStored(platforms).data;
+
+/**
+ * Whether the keychain could be read: `failed` with its error, and
+ * `retry` to read it again.
+ */
+export function useKeychain() {
+  const { error, refetch } = useStored(orgs);
+  return { failed: error, retry: () => void refetch() };
 }
 
 let queue: Promise<unknown> = Promise.resolve();

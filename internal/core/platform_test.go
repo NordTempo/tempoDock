@@ -112,7 +112,8 @@ func (h *harness) auth(secret string) Actor {
 // TestPlatformApart: running the platform takes a platform credential
 // (ADR 0080). A platform token runs it with its role and never acts in an
 // org; a viewer only reads; an operator's org login doesn't run it and
-// says to log in to the platform; a platform login follows its person's
+// says to log in to the platform (its me names their role); a platform
+// login reads platform alerts and follows its person's
 // role as it is now; org tokens can't be made operators; and a legacy
 // token, once split, is the org's only, with a platform token beside it.
 func TestPlatformApart(t *testing.T) {
@@ -162,9 +163,18 @@ func TestPlatformApart(t *testing.T) {
 	if _, err := h.c.CreateProject(h.ctx, orgLogin, apitypes.CreateProjectRequest{Name: "blog"}); err != nil {
 		t.Fatalf("org login creates a project: %v", err)
 	}
+	if me := orgLogin.Me(); me.UserPlatform != apitypes.PlatformOperator || me.Platform != "" {
+		t.Fatalf("org login's me = %+v, want the person's platform role beside none of its own", me)
+	}
+	if _, err := h.c.ListAlerts(h.ctx, orgLogin, true, false, 0, 0); err == nil {
+		t.Fatal("org login reads the platform's alerts")
+	}
 	platformSecret := h.loginToken(op, true)
 	if a := h.auth(platformSecret); !a.Me().PlatformLogin || a.Platform != apitypes.PlatformOperator || a.Me().Org != "" {
 		t.Fatalf("platform login = %+v", a.Me())
+	}
+	if _, err := h.c.ListAlerts(h.ctx, h.auth(platformSecret), true, false, 0, 0); err != nil {
+		t.Fatalf("platform login reads the platform's alerts: %v", err)
 	}
 	h.exec(`UPDATE users SET platform_role = 'viewer' WHERE id = ?`, op.UserID)
 	if _, err := h.c.AddServer(h.ctx, h.auth(platformSecret), apitypes.AddServerRequest{Name: "homelab", AcceptsNonProduction: true}); CodeOf(err) != apitypes.CodeForbidden {

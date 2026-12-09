@@ -11,7 +11,12 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { accountKey, useAccountActions, useAccounts } from "../api/accounts.ts";
+import {
+  accountKey,
+  useAccountActions,
+  useAccounts,
+  usePlatformLogins,
+} from "../api/accounts.ts";
 import { anonymous, body, done, list } from "../api/client.ts";
 import type { Org } from "../api/schema.ts";
 import { Button, Failure, Muted, Row, s, Title } from "../ui/kit.tsx";
@@ -23,24 +28,35 @@ type Login = { origin: string; token: string; user?: string };
 
 type Step =
   | { name: "server" }
-  | { name: "approve"; code: string; page: string }
-  | { name: "org"; login: Login; orgs: Org[] };
+  | { name: "approve"; code: string; page: string; platform?: boolean }
+  | { name: "org"; login: Login; orgs: Org[] }
+  | { name: "platform"; origin: string };
 
 /**
  * Signs in to a Dock server the way `dock login` does: the server shows a
  * code, the user approves it on the server's page in the browser (where
  * passkeys and two-factor work), and the app collects a 90 day token.
+ * Someone with a platform role is then offered the platform's alerts,
+ * which take a platform login: a second approval, as with
+ * `dock login --platform`.
  */
 export default function SignIn() {
   const accounts = useAccounts() ?? [];
+  const platformLogins = usePlatformLogins() ?? [];
   const { add } = useAccountActions();
   const [server, setServer] = useState("");
   const [step, setStep] = useState<Step>({ name: "server" });
   const [error, setError] = useState<string>();
   const cancel = useRef<AbortController>(null);
 
-  /** Runs one attempt; a newer attempt or Back makes it drop out quietly. */
-  const attempt = async (run: (signal: AbortSignal) => Promise<void>) => {
+  /**
+   * Runs one attempt; a newer attempt or Back makes it drop out quietly.
+   * A failure shows on the `failed` step.
+   */
+  const attempt = async (
+    run: (signal: AbortSignal) => Promise<void>,
+    failed: Step = { name: "server" },
+  ) => {
     setError(undefined);
     cancel.current?.abort();
     const abort = new AbortController();
@@ -50,8 +66,42 @@ export default function SignIn() {
     } catch (e) {
       if (abort.signal.aborted) return;
       setError(e instanceof Error ? e.message : String(e));
-      setStep({ name: "server" });
+      setStep(failed);
     }
+  };
+
+  /** Starts a browser approval, shows its code, and waits for it. */
+  const approval = async (
+    origin: string,
+    platform: boolean,
+    signal: AbortSignal,
+  ) => {
+    const started = await body(
+      anonymous(origin).POST("/api/v1/auth/cli", {
+        body: {
+          client_name:
+            Platform.OS === "ios" ? "Dock for iPhone" : "Dock for Android",
+          hostname: "phone",
+          os: `${Platform.OS}/${Platform.Version}`,
+          platform,
+          approver: !platform,
+        },
+        signal,
+      }),
+    );
+    alive(signal);
+    await Clipboard.setStringAsync(started.user_code);
+    alive(signal);
+    setStep({
+      name: "approve",
+      code: started.user_code,
+      page: started.verification_url,
+      platform,
+    });
+    void WebBrowser.openBrowserAsync(started.verification_url);
+    const login = await approved(origin, started.device_code, signal);
+    WebBrowser.dismissBrowser();
+    return login;
   };
 
   const finish = async (login: Login, org: string, signal: AbortSignal) => {
@@ -72,8 +122,38 @@ export default function SignIn() {
       token: login.token,
     });
     alive(signal);
-    router.replace("/");
+    const offer =
+      me.user_platform &&
+      !platformLogins.some((p) => p.server === login.origin);
+    if (offer) setStep({ name: "platform", origin: login.origin });
+    else router.replace("/");
   };
+
+  const addPlatform = (origin: string) =>
+    attempt(
+      async (signal) => {
+        const login = await approval(origin, true, signal);
+        const me = await body(
+          anonymous(origin, login.token).GET("/api/v1/me", { signal }),
+        );
+        alive(signal);
+        if (!me.platform_login || !me.platform) {
+          throw new Error("This login doesn't run the platform.");
+        }
+        await add({
+          key: accountKey(origin, ""),
+          server: origin,
+          org: "",
+          user: login.user || me.email || me.name,
+          operator: me.platform === "operator",
+          platform: me.platform,
+          token: login.token,
+        });
+        alive(signal);
+        router.replace("/");
+      },
+      { name: "platform", origin },
+    );
 
   const start = () =>
     attempt(async (signal) => {
@@ -86,33 +166,7 @@ export default function SignIn() {
           `The server speaks API ${version.api_version}, this app ${apiVersion}. Update the older one.`,
         );
       }
-      const started = await body(
-        client.POST("/api/v1/auth/cli", {
-          body: {
-            client_name:
-              Platform.OS === "ios" ? "Dock for iPhone" : "Dock for Android",
-            hostname: "phone",
-            os: `${Platform.OS}/${Platform.Version}`,
-            approver: true,
-          },
-          signal,
-        }),
-      );
-      alive(signal);
-      await Clipboard.setStringAsync(started.user_code);
-      alive(signal);
-      setStep({
-        name: "approve",
-        code: started.user_code,
-        page: started.verification_url,
-      });
-      void WebBrowser.openBrowserAsync(started.verification_url);
-      const { token, user } = await approved(
-        origin,
-        started.device_code,
-        signal,
-      );
-      WebBrowser.dismissBrowser();
+      const { token, user } = await approval(origin, false, signal);
       const login = { origin, token, user };
       const orgs = await list(
         anonymous(origin, token).GET("/api/v1/orgs", { signal }),
@@ -135,13 +189,19 @@ export default function SignIn() {
         () => undefined,
       );
     }
+    if (step.name === "approve" && step.platform) {
+      router.replace("/");
+      return;
+    }
     setStep({ name: "server" });
   };
 
   return (
     <SafeAreaView style={s.page}>
       <KeyboardAvoidingView behavior="padding" style={[s.list, { flex: 1 }]}>
-        <Title>Sign in</Title>
+        <Title>
+          {step.name === "approve" && step.platform ? "Platform" : "Sign in"}
+        </Title>
         {step.name === "server" ? (
           <>
             <Muted>
@@ -172,6 +232,22 @@ export default function SignIn() {
               ) : null}
             </View>
           </>
+        ) : step.name === "platform" ? (
+          <>
+            <Muted>
+              You run this server's platform. Its alerts (servers, Dock itself)
+              need one more approval.
+            </Muted>
+            {error ? <Failure>{error}</Failure> : null}
+            <View style={styles.actions}>
+              <Button
+                primary
+                label="Add platform alerts"
+                onPress={() => void addPlatform(step.origin)}
+              />
+              <Button label="Not now" onPress={() => router.replace("/")} />
+            </View>
+          </>
         ) : step.name === "org" ? (
           <>
             <Muted>Which organization is this phone for?</Muted>
@@ -192,8 +268,9 @@ export default function SignIn() {
         ) : (
           <>
             <Muted>
-              Sign in on the page that opened, paste this code there and
-              approve.
+              {step.platform
+                ? "Approve the platform login on the page that opened, with this code."
+                : "Sign in on the page that opened, paste this code there and approve."}
             </Muted>
             <Text style={styles.code}>{step.code}</Text>
             <Muted style={{ textAlign: "center" }}>
@@ -205,7 +282,7 @@ export default function SignIn() {
                 label="Open the page again"
                 onPress={() => void WebBrowser.openBrowserAsync(step.page)}
               />
-              <Button label="Back" onPress={back} />
+              <Button label={step.platform ? "Skip" : "Back"} onPress={back} />
             </View>
           </>
         )}
