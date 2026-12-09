@@ -25,7 +25,9 @@ const defaultExpoURL = "https://exp.host/--/api/v2/push/send"
 
 const (
 	phonesChannel = "phones"
-	phonesTarget  = "the members' phones"
+	// approvalCategory is the app's category with Approve and Deny.
+	approvalCategory = "approval"
+	phonesTarget     = "the members' phones"
 
 	expoBatch      = 100
 	pushTitleLimit = 100
@@ -109,6 +111,9 @@ type expoMessage struct {
 	Data     pushData `json:"data"`
 	Sound    string   `json:"sound,omitempty"`
 	Priority string   `json:"priority"`
+	// CategoryID names the app's notification category, whose buttons
+	// show on the push: approvalCategory on an access request.
+	CategoryID string `json:"categoryId,omitempty"`
 }
 
 // pushData is what a tap needs: the app's account, and the alert to open
@@ -252,7 +257,11 @@ func phonePush(d store.PhoneDevice, group []apitypes.AlertNotification) expoMess
 		}
 	}
 	if len(group) == 1 {
-		m.Title, m.Data.Alert = titles[0], group[0].Alert.ID
+		n := group[0]
+		m.Title, m.Data.Alert = titles[0], n.Alert.ID
+		if n.Alert.Kind == apitypes.AlertAccessRequest && n.Event != "resolved" {
+			m.CategoryID = approvalCategory
+		}
 		return m
 	}
 	m.Title = strconv.Itoa(len(group)) + " alerts"

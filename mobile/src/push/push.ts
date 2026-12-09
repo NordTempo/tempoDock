@@ -18,6 +18,17 @@ if (canPush) {
       shouldSetBadge: false,
     }),
   });
+  // Both buttons open the app: Face ID can only ask in front, and a
+  // button that leaves the app closed never reaches it once killed.
+  const opens = { opensAppToForeground: true, isAuthenticationRequired: true };
+  void Notifications.setNotificationCategoryAsync("approval", [
+    {
+      identifier: "deny",
+      buttonTitle: "Deny",
+      options: { ...opens, isDestructive: true },
+    },
+    { identifier: "approve", buttonTitle: "Approve", options: opens },
+  ]);
 }
 
 /**
@@ -49,7 +60,8 @@ async function pushToken(ask: boolean): Promise<string | undefined> {
  * Registers this phone for pushes with every signed-in account: all of
  * them at launch, and each one as it signs in. Permission is asked for
  * after a sign-in, never at launch. A tapped push opens the screen it is
- * about. Call once, from the root layout, on a build that can push.
+ * about; Approve or Deny on one opens its alert to decide there, behind
+ * Face ID. Call once, from the root layout, on a build that can push.
  */
 export function usePush(accounts: readonly Account[] | undefined) {
   const atLaunch = useRef<ReadonlySet<string>>(undefined);
@@ -78,17 +90,12 @@ export function usePush(accounts: readonly Account[] | undefined) {
 
   const response = Notifications.useLastNotificationResponse();
   useEffect(() => {
-    if (
-      !response ||
-      !accounts ||
-      response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER
-    ) {
-      return;
-    }
+    if (!response || !accounts) return;
     Notifications.clearLastNotificationResponse();
     const target = pushTarget(
       response.notification.request.content.data,
       accounts.map((a) => a.key),
+      response.actionIdentifier,
     );
     if (target) router.push(target);
   }, [response, accounts]);

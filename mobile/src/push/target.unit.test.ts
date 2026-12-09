@@ -25,3 +25,28 @@ test("a push for an account that signed out opens nothing", () => {
   );
   assert.equal(pushTarget("junk", accounts), undefined);
 });
+
+test("Approve on an access request's push opens its alert to approve", () => {
+  assert.deepEqual(
+    pushTarget(
+      { account: "dock.example.com~acme", alert: 7 },
+      accounts,
+      "approve",
+    ),
+    {
+      pathname: "/alert/[account]/[id]",
+      params: { account: "dock.example.com~acme", id: "7", decide: "approve" },
+    },
+  );
+  assert.deepEqual(
+    pushTarget(
+      { account: "dock.example.com~acme", alert: 7 },
+      accounts,
+      "other",
+    ),
+    {
+      pathname: "/alert/[account]/[id]",
+      params: { account: "dock.example.com~acme", id: "7" },
+    },
+  );
+});

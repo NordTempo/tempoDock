@@ -132,7 +132,7 @@ func TestPhonePush(t *testing.T) {
 }
 
 // A group of alerts is one push that opens the Inbox; resolutions are
-// silent.
+// silent; an open access request carries Approve and Deny.
 func TestPhonePushText(t *testing.T) {
 	d := store.PhoneDevice{PushToken: "ExponentPushToken[x]", Account: "acct"}
 	down := apitypes.Alert{ID: 4, Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityWarning, Title: "web is down", Server: "vps-1", Count: 3}
@@ -142,6 +142,13 @@ func TestPhonePushText(t *testing.T) {
 		t.Fatalf("resolved push = %+v", one)
 	}
 	group := phonePush(d, []apitypes.AlertNotification{{Event: "opened", Alert: down}, {Event: "opened", Alert: disk}})
+	ask := apitypes.Alert{ID: 6, Kind: apitypes.AlertAccessRequest, Severity: apitypes.SeverityWarning, Title: "Agent asks to set 2 variables", Project: "shop", Environment: "production"}
+	if p := phonePush(d, []apitypes.AlertNotification{{Event: "opened", Alert: ask}}); p.CategoryID != approvalCategory || p.Data.Alert != 6 {
+		t.Fatalf("access request push = %+v, want Approve and Deny on it", p)
+	}
+	if p := phonePush(d, []apitypes.AlertNotification{{Event: "resolved", Alert: ask}}); p.CategoryID != "" {
+		t.Fatalf("a decided request's push has buttons: %+v", p)
+	}
 	if group.Title != "2 alerts" || group.Body != "web is down; Disk 91% full on vps-1" || group.Data.Alert != 0 || group.Priority != "high" {
 		t.Fatalf("group push = %+v", group)
 	}
