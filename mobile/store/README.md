@@ -44,17 +44,45 @@ The password lives in the consoles and the server's variables only.
 
 ## Privacy answers
 
-- App Store, App Privacy: **Data Not Collected**. The app talks only to
-  the servers people add; nothing reaches NordTempo or a partner.
-- Google Play, Data safety: **no data collected, no data shared**. Data
-  is encrypted in transit: yes. People can ask for their data to be
-  deleted: signing out revokes the token, deleting the app removes the
-  rest.
-- With push in a build, the phone's push token reaches Expo. Then the
-  App Store answer becomes Identifiers › Device ID, for App
-  Functionality, not linked to the person, no tracking; and Play's
-  Device or other IDs, collected and shared with Expo, for App
-  functionality. Update the privacy page in the same change.
+What leaves the phone: requests to the servers people add, and, once
+they allow notifications, the phone's Expo push token. The app gets the
+token from Expo's push service and registers it with each server it is
+signed in to; a server then sends each push (an alert's title and where
+it is, plus the account and alert id to open) through Expo to Apple or
+Google. Expo keeps push tokens so it can deliver, and doesn't keep what
+a push says ([Expo's push FAQ](https://docs.expo.dev/push-notifications/faq/)).
+
+**App Store, App Privacy:** Identifiers › Device ID. Used for App
+Functionality, not linked to the person, not used for tracking.
+
+- Apple counts data as collected when it leaves the device and you or a
+  partner can access it longer than it takes to serve the request.
+  Expo, the push service NordTempo's project uses, keeps the token:
+  collected. A push token is a device-level identifier: Device ID.
+- Not linked: Expo gets the token and nothing that names the person.
+  The server that knows who it belongs to is the person's own (or their
+  team's), not NordTempo's or a partner's.
+- What a push says passes through Expo without being kept, and
+  requests to people's own servers reach neither NordTempo nor a
+  partner, so neither counts as collected.
+
+**Google Play, Data safety:** Data collected: Device or other IDs.
+Collected, not shared; optional (only with notifications allowed); not
+processed ephemerally; purpose App functionality. Encrypted in transit:
+yes. Deletion: signing out removes the phone from that server, and
+uninstalling ends the token.
+
+- Google counts any data sent off the phone as collected, wherever it
+  goes. The push token is an identifier for this install, Google's
+  Device or other IDs. Expo keeps it, so it isn't ephemeral.
+- Not shared: Google doesn't count a transfer to a service provider
+  that processes it for the developer, which is what Expo does.
+- The push's text is processed ephemerally (Expo forwards it and keeps
+  nothing), which Google exempts. The app sends none of Google's other
+  data types; it reads people's data from their own servers.
+
+Change these answers and the privacy page together when the app sends
+something new.
 
 Content rating questionnaires: no violence, no user-generated content
 shared between people, no gambling; the Play target audience is 18 and
@@ -87,5 +115,5 @@ server, so they show the app as it is and the sample company:
 
 - Every feature `description.txt` names is in the build, and
   `whats-new.txt` says what changed since the last one.
-- The privacy answers above still match the build (push changes them).
+- The privacy answers above still match what the build sends.
 - The review server runs and the reviewer can sign in.

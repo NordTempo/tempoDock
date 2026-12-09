@@ -17,8 +17,8 @@ import { site } from "../site";
 
   <h2 id="app">The Dock app</h2>
   <p>
-    The app talks to the Dock servers you sign in to, and to nothing else. NordTempo runs no server the app reports to: no account
-    with us, no analytics, no ads, no crash reporting.
+    The app talks to the Dock servers you sign in to, and to Expo's push service if you allow notifications. NordTempo runs no
+    server the app reports to: no account with us, no analytics, no ads, no crash reporting.
   </p>
   <h3>On your phone</h3>
   <p>For each server and organization you sign in to, the app keeps:</p>
@@ -42,9 +42,10 @@ import { site } from "../site";
       server, never through the app.
     </li>
     <li>
-      Push notifications, once you turn them on for an account: the app gets a push address for your phone from Expo's push service
-      and gives it to your server. The server then sends an alert's title and one line through Expo, and Apple or Google, to your
-      phone. While push is off, none of this happens.
+      Push notifications, if you allow them: the app gets a push token for your phone from Expo's push service and registers it
+      with each server you are signed in to. A server sends an alert's title and where it is (project, environment, service)
+      through Expo, and Apple or Google, to your phone. Expo keeps the push token so it can deliver; it doesn't keep what a push
+      says. Signing out of an account unregisters the phone there. Without your permission, none of this happens.
     </li>
   </ul>
   <p>
