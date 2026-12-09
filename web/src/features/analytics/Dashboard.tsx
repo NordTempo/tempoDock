@@ -188,7 +188,6 @@ function Main({
         </p>
       )}
       <Chart stats={stats} metric={metric} ended={/\.\.\d/.test(range)} />
-      <ReleasesTable project={project} site={info} />
       <div className="grid gap-x-6 gap-y-6 lg:grid-cols-2">
         <Breakdown
           {...panel}
@@ -251,6 +250,7 @@ function Main({
           ]}
         />
       </div>
+      <ReleasesTable project={project} site={info} />
     </>
   );
 }

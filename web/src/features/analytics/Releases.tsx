@@ -4,7 +4,7 @@ import { lazy, Suspense, useState } from "react";
 import { useCanDeploy } from "../../data/queries";
 import { useOrg } from "../../shell/location";
 import { clock, day } from "../../ui/format";
-import { Act } from "../../ui/kit";
+import { Act, Button } from "../../ui/kit";
 import {
   type ReleaseCounts,
   type Site,
@@ -196,9 +196,12 @@ export function ReleaseVerdict({
   );
 }
 
+const SHOWN = 5;
+
 /**
  * The latest releases, each one's after against its before: changes
- * past chance in colour, the rest quiet.
+ * past chance in colour, the rest quiet. The newest five until asked
+ * for all.
  */
 export function ReleasesTable({
   project,
@@ -208,7 +211,10 @@ export function ReleasesTable({
   site: Site;
 }) {
   const data = useSiteReleases(project, site.name);
-  if (!data?.releases?.length) return null;
+  const [all, setAll] = useState(false);
+  const releases = data?.releases ?? [];
+  if (!data || !releases.length) return null;
+  const shown = all ? releases : releases.slice(0, SHOWN);
   return (
     <section aria-labelledby="releases" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline gap-x-3">
@@ -238,12 +244,17 @@ export function ReleasesTable({
             </tr>
           </thead>
           <tbody>
-            {(data.releases ?? []).map((r) => (
+            {shown.map((r) => (
               <Row key={r.number} r={r} data={data} />
             ))}
           </tbody>
         </table>
       </div>
+      {releases.length > SHOWN && (
+        <Button small className="self-start" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${releases.length}`}
+        </Button>
+      )}
     </section>
   );
 }
