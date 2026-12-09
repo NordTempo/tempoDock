@@ -527,6 +527,10 @@ type releaseSpec struct {
 	pitrOff bool
 
 	autoFrom string
+
+	// staged, when set, is what the deploy may take from the service's
+	// staged changes (stagedFor); others refuse it.
+	staged string
 }
 
 func (spec releaseSpec) takesStaged() bool {
@@ -668,6 +672,11 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		}
 		if pc, err := c.pendingChanges(ctx, q, ss.envScope, false); err != nil || pc.CountFor(svc.Name) > 0 {
 			return ss, rel, conflict("%s has staged changes, which an update would take live; apply or discard them, and the next daily check updates it", ss)
+		}
+	}
+	if spec.staged != "" {
+		if err := sameStaged(ctx, q, svcScope{ss.envScope, svc}, spec.staged); err != nil {
+			return ss, rel, err
 		}
 	}
 	ss.svc = svc
@@ -837,8 +846,14 @@ func deployInProgress(ss svcScope, r store.Release) error {
 
 // DeployImage deploys a prebuilt image (default: the service's image
 // setting), taking the service's staged changes with it.
+//
+// One that a locked environment holds for approval is pinned first
+// (holdImage): approving deploys the digest the image named when asked.
 func (c *Core) DeployImage(ctx context.Context, a Actor, ref ServiceRef, req apitypes.DeployImageRequest) (apitypes.Release, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeDeploy, "deploying")
+	if le, ok := errors.AsType[*LockedError](err); ok && le.files(a) {
+		return apitypes.Release{}, c.holdImage(ctx, le, ss, req.Image)
+	}
 	if err != nil {
 		return apitypes.Release{}, err
 	}

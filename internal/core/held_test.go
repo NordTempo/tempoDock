@@ -251,3 +251,67 @@ func TestHeldPushRejectedStatus(t *testing.T) {
 		t.Fatalf("statuses: %q", statuses)
 	}
 }
+
+// TestHeldImageDeploy: a token's image deploy into a locked environment
+// is asked as the digest its tag names then, and approving deploys that
+// digest though the tag moved since. An image whose registry doesn't
+// answer isn't asked at all.
+func TestHeldImageDeploy(t *testing.T) {
+	h := newRequestHarness(t)
+	web := ServiceRef{"shop", "production", "web"}
+	asked, moved := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	h.rt.SetRemoteDigest("app:2", asked)
+	_, err := h.c.DeployImage(h.ctx, h.agent, web, apitypes.DeployImageRequest{Image: "app:2"})
+	err = h.c.FileRequest(h.ctx, h.agent, err, Call{Via: "api", Op: "deploy-image", Title: "Deploy an image", Args: json.RawMessage(`{"Body":{"image":"app:2"}}`)})
+	le, ok := errors.AsType[*LockedError](err)
+	if !ok || le.Request == 0 {
+		t.Fatalf("held: %v", err)
+	}
+	r, _ := h.c.GetRequest(h.ctx, h.admin, le.Request)
+	var args heldDeploy
+	_ = json.Unmarshal(r.Args, &args)
+	if r.Via != "image" || args.Image != "app:2" || args.ImageDigest != asked || args.StagedChanges != "none" {
+		t.Fatalf("request: %+v %s", r, r.Args)
+	}
+
+	h.rt.SetRemoteDigest("app:2", moved)
+	out, err := h.c.DecideRequest(h.ctx, h.admin, le.Request, true, apitypes.DecideAccessRequest{})
+	if err != nil || out.Status != apitypes.RequestDone {
+		t.Fatalf("approve: %+v %v", out, err)
+	}
+	if rel := h.wait(web, 1); rel.Status != apitypes.ReleaseActive || rel.ImageRef != "app:2@"+asked || !slices.Contains(h.rt.Ops(), "pull app:2@"+asked) {
+		t.Fatalf("release %+v, ops %v", rel, h.rt.Ops())
+	}
+
+	_, err = h.c.DeployImage(h.ctx, h.agent, web, apitypes.DeployImageRequest{Image: "app:3"})
+	if CodeOf(err) != apitypes.CodeConflict || !strings.Contains(err.Error(), "--image name@sha256:") {
+		t.Fatalf("unresolved image: %v", err)
+	}
+}
+
+// TestHeldImageStagedChanged: approving an image deploy refuses when
+// the service's staged changes, which it would take live, changed since
+// it was asked.
+func TestHeldImageStagedChanged(t *testing.T) {
+	h := newRequestHarness(t)
+	web := ServiceRef{"shop", "production", "web"}
+	h.rt.SetRemoteDigest("app:2", "sha256:"+strings.Repeat("a", 64))
+	_, err := h.c.DeployImage(h.ctx, h.agent, web, apitypes.DeployImageRequest{Image: "app:2"})
+	le, _ := errors.AsType[*LockedError](h.c.FileRequest(h.ctx, h.agent, err, Call{Via: "api", Op: "deploy-image"}))
+	if le == nil || le.Request == 0 {
+		t.Fatalf("held: %v", err)
+	}
+	if _, err := h.c.SetVariables(h.ctx, testSystem, EnvRef{"shop", "production"}, apitypes.SetVariablesRequest{Service: "web", Set: map[string]string{"B": "2"}}); err != nil {
+		t.Fatal(err)
+	}
+	if check, err := h.c.CheckRequest(h.ctx, h.admin, le.Request); err != nil || check.OK || !strings.Contains(check.Reason, "staged changes") {
+		t.Fatalf("check: %+v %v", check, err)
+	}
+	out, err := h.c.DecideRequest(h.ctx, h.admin, le.Request, true, apitypes.DecideAccessRequest{})
+	if err != nil || out.Status != apitypes.RequestFailed || !strings.Contains(out.Error, "Deploy again") {
+		t.Fatalf("approve: %+v %v", out, err)
+	}
+	if rels, _ := h.c.ListReleases(h.ctx, testSystem, web, 10); len(rels) != 0 {
+		t.Fatalf("released: %+v", rels)
+	}
+}

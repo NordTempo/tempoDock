@@ -81,11 +81,14 @@ var sealedRequestArgs = secrets.Column{Table: "access_requests", Name: "args", K
 // one an identical call filed. Any other error is returned as it is.
 func (c *Core) FileRequest(ctx context.Context, a Actor, err error, call Call) error {
 	le, ok := errors.AsType[*LockedError](err)
-	if !ok || le.Request != 0 || (a.Kind != "token" || a.TokenID == 0) && !le.person {
+	if !ok || !le.files(a) {
 		return err
 	}
 	if call.Reason == "" {
 		call.Reason = reasonOf(ctx)
+	}
+	if le.held != nil {
+		call = Call{Via: "image", Op: "deploy-image", Title: "Deploy image", Args: le.held, Reason: call.Reason}
 	}
 	r, ferr := c.fileRequest(ctx, a, le, call)
 	if ferr != nil {
@@ -93,6 +96,12 @@ func (c *Core) FileRequest(ctx context.Context, a Actor, err error, call Call) e
 		return err
 	}
 	return le.withRequest(r.ID)
+}
+
+// files reports whether FileRequest files a request for a's call that
+// the environment refused with e.
+func (e *LockedError) files(a Actor) bool {
+	return e.Request == 0 && !a.checkOnly && (a.Kind == "token" && a.TokenID != 0 || e.person)
 }
 
 func personOf(a Actor, le *LockedError) *int64 {

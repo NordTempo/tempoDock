@@ -73,9 +73,11 @@ type AccessRequest struct {
 	Project     string              `json:"project"`
 	Environment string              `json:"environment"`
 	// Via is how it was asked and runs again: the API (and so the CLI)
-	// or MCP. Operation is the API's operation ID or MCP's tool name;
-	// Title is its name for people ("Set variables").
-	Via       string `json:"via" enum:"api,mcp"`
+	// or MCP, or a deploy Dock holds itself: a source upload, a GitHub
+	// push, an image pinned to its digest. Operation is the API's
+	// operation ID or MCP's tool name; Title is its name for people
+	// ("Set variables").
+	Via       string `json:"via" enum:"api,mcp,source,git,image"`
 	Operation string `json:"operation"`
 	Title     string `json:"title"`
 	// Summary is one line: "token claude wants to set variables in

@@ -151,6 +151,7 @@ decided.
 | [0123](0123-crawler-rules.md) | Crawler rules at the proxy | accepted |
 | [0124](0124-replay-images-through-dock.md) | A replay's images and fonts through Dock | accepted |
 | [2026-12-06-records-named-by-date](2026-12-06-records-named-by-date.md) | Records named by date | accepted |
+| [2026-12-09-approved-images-pinned](2026-12-09-approved-images-pinned.md) | Approved image deploys are pinned to a digest | accepted |
 | [2026-12-09-download-counts](2026-12-09-download-counts.md) | Downloads counted at the proxy | accepted |
 
 ## Template

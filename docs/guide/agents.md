@@ -270,6 +270,14 @@ $ dock request wait 12
   checked and kept, and deployed once approved. A newer upload of the
   service replaces the one waiting. Pushes to a connected GitHub branch
   deploy as usual: they are people's merges.
+- `dock deploy --image app:v2` asks for the exact image `app:v2` names
+  when you ask: the request shows its registry digest next to the tag,
+  and approving deploys that digest even if the tag moved since. The
+  service's staged changes go along as they were asked; if they change
+  before the approval, the approval fails and you deploy again to ask
+  anew. If the image's registry can't be asked (offline, or private
+  without credentials), nothing is asked: deploy it by digest
+  (`--image app@sha256:...`).
 - Tokens never approve, not even admin tokens and not their own requests.
   An admin can also open the environment for a while instead.
 - Data panel changes in a locked environment are changesets for an admin

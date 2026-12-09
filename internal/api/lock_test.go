@@ -143,6 +143,7 @@ func sample(reg huma.Registry, s *huma.Schema) any {
 func TestLockedEnvironmentRefusesTokens(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
+	f.rt.SetRemoteDigest("app:1", "sha256:"+strings.Repeat("a", 64)) // an image deploy is asked by digest
 	if _, err := f.core.LockEnvironment(ctx, sys, core.EnvRef{Project: "shop", Environment: "production"}, apitypes.LockEnvironmentRequest{Reason: "live"}); err != nil {
 		t.Fatal(err)
 	}

@@ -17,6 +17,7 @@ import (
 func TestLockedEnvironmentRefusesTools(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
+	f.rt.SetRemoteDigest("app:1", "sha256:"+strings.Repeat("a", 64)) // an image deploy is asked by digest
 	if _, err := f.core.LockEnvironment(ctx, sys, core.EnvRef{Project: "shop", Environment: "staging"}, apitypes.LockEnvironmentRequest{}); err != nil {
 		t.Fatal(err)
 	}

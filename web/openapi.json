@@ -199,7 +199,10 @@
           "via": {
             "enum": [
               "api",
-              "mcp"
+              "mcp",
+              "source",
+              "git",
+              "image"
             ],
             "type": "string"
           }
