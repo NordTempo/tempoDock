@@ -95,6 +95,9 @@ var (
 // rate limited per client IP. VerificationURL is left for the API to fill
 // in, since only it knows the server's address.
 func (c *Core) StartCLILogin(ctx context.Context, req apitypes.CLILoginStartRequest, clientIP string) (apitypes.CLILoginStart, error) {
+	if req.Platform && req.Approver {
+		return apitypes.CLILoginStart{}, invalid("a platform login acts in no organization, so it has no access requests to approve; ask for one or the other")
+	}
 	t := now()
 	if !c.cliLogins.starts.Allow("ip:"+httpkit.ClientKey(clientIP), t) {
 		return apitypes.CLILoginStart{}, errf(apitypes.CodeRateLimited, "too many logins started from %s; wait a minute and try again", clientIP)
@@ -120,6 +123,7 @@ func (c *Core) StartCLILogin(ctx context.Context, req apitypes.CLILoginStartRequ
 		CreatedAt:  t,
 		ExpiresAt:  t.Add(cliLoginTTL),
 		Platform:   req.Platform,
+		Approver:   req.Approver,
 	}
 	for range 3 {
 		params.UserCode = newUserCode()
@@ -238,15 +242,19 @@ func (c *Core) issueCLIToken(ctx context.Context, l store.CliLogin) (apitypes.CL
 		}
 		tok, err = q.CreateCLILoginToken(ctx, store.CreateCLILoginTokenParams{
 			Name: name, Hash: hash, Scope: string(apitypes.ScopeAdmin), CreatedBy: u.Email, UserID: &u.ID, ExpiresAt: ptr(now().Add(cliTokenTTL)),
-			TwoFactor: l.TwoFactor, Platform: platform,
+			TwoFactor: l.TwoFactor, Platform: platform, Approver: l.Approver,
 		})
 		return err
 	})
 	if err != nil {
 		return apitypes.CLILoginWait{}, err
 	}
+	role := "acting with their role"
+	if l.Approver {
+		role += ", and approving access requests"
+	}
 	c.audit(ctx, userActor(u), "token.cli_login", nil, nil, "token "+tok.Name,
-		fmt.Sprintf("approved dock login from %s (%s, %s); created token %q (id %d), acting with their role", l.Ip, l.Hostname, l.Os, tok.Name, tok.ID))
+		fmt.Sprintf("approved dock login from %s (%s, %s); created token %q (id %d), %s", l.Ip, l.Hostname, l.Os, tok.Name, tok.ID, role))
 	out := apitypes.CLILoginWait{Status: "approved", Token: secret, User: u.Email}
 	if l.Platform {
 		out.Platform = apitypes.PlatformRole(deref(u.PlatformRole))
@@ -272,7 +280,7 @@ func (c *Core) CLILogin(ctx context.Context, a Actor, userCode, clientIP string)
 		UserCode: formatUserCode(l.UserCode), ClientName: l.ClientName, Hostname: l.Hostname, OS: l.Os, IP: l.Ip,
 		CreatedAt: l.CreatedAt, ExpiresAt: l.ExpiresAt, Status: l.Status,
 		Scope: a.Scope, TokenName: cliTokenName(l.Hostname), TokenDays: int(cliTokenTTL / (24 * time.Hour)),
-		Platform: l.Platform,
+		Platform: l.Platform, Approver: l.Approver,
 	}, nil
 }
 

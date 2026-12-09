@@ -1121,6 +1121,9 @@ type Token struct {
 	// RulesBypass: the organization's agent rules don't apply to this org
 	// token (Settings › Agent rules, `dock token bypass`).
 	RulesBypass bool `json:"rules_bypass,omitempty"`
+	// Approver marks a `dock login` that may approve and reject access
+	// requests: the phone app's.
+	Approver bool `json:"approver,omitempty"`
 	// Operator marks a legacy token that is both an org's and the
 	// platform's (ADR 0080): it keeps working until it is split.
 	Operator bool `json:"operator,omitempty"`

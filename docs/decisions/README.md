@@ -154,6 +154,7 @@ decided.
 | [2026-12-09-approved-images-pinned](2026-12-09-approved-images-pinned.md) | Approved image deploys are pinned to a digest | accepted |
 | [2026-12-09-download-counts](2026-12-09-download-counts.md) | Downloads counted at the proxy | accepted |
 | [2026-12-09-phone-app](2026-12-09-phone-app.md) | Phone app | accepted |
+| [2026-12-09-phone-approvals](2026-12-09-phone-approvals.md) | Phone approvals | accepted |
 | [2026-12-09-phone-lock-screen](2026-12-09-phone-lock-screen.md) | Phone app on the lock screen | accepted |
 
 ## Template

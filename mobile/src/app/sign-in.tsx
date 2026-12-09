@@ -93,6 +93,7 @@ export default function SignIn() {
               Platform.OS === "ios" ? "Dock for iPhone" : "Dock for Android",
             hostname: "phone",
             os: `${Platform.OS}/${Platform.Version}`,
+            approver: true,
           },
           signal,
         }),

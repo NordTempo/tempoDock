@@ -2653,6 +2653,9 @@
       "CLILogin": {
         "additionalProperties": false,
         "properties": {
+          "approver": {
+            "type": "boolean"
+          },
           "client_name": {
             "type": "string"
           },
@@ -2779,6 +2782,9 @@
       "CLILoginStartRequest": {
         "additionalProperties": false,
         "properties": {
+          "approver": {
+            "type": "boolean"
+          },
           "client_name": {
             "examples": [
               "dock CLI"
@@ -21506,6 +21512,9 @@
       "Token": {
         "additionalProperties": false,
         "properties": {
+          "approver": {
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -81316,7 +81325,7 @@
     },
     "/api/v1/requests/{id}/approve": {
       "post": {
-        "description": "Runs the call as the token that asked, through every check it would pass now, with the environment's lock lifted for that call. Answers within seconds with the outcome, or while it still runs. Admins in a UI session only.",
+        "description": "Runs the call as the token that asked, through every check it would pass now, with the environment's lock lifted for that call. Answers within seconds with the outcome, or while it still runs. Admins in a UI session, or on their phone (an approver login); never a token that asked it.",
         "operationId": "approve-request",
         "parameters": [
           {
@@ -81458,7 +81467,7 @@
     },
     "/api/v1/requests/{id}/check": {
       "post": {
-        "description": "Whether approving would run now, against live state, without running it: the call goes through its own checks as the token that asked and stops at the environment's lock. `reason` says why it would fail, `service` names the service where that is fixed. Admins in a UI session only.",
+        "description": "Whether approving would run now, against live state, without running it: the call goes through its own checks as the token that asked and stops at the environment's lock. `reason` says why it would fail, `service` names the service where that is fixed. Admins in a UI session, or on their phone (an approver login); never a token that asked it.",
         "operationId": "check-request",
         "parameters": [
           {
@@ -81590,7 +81599,7 @@
     },
     "/api/v1/requests/{id}/reject": {
       "post": {
-        "description": "Nothing runs. Admins in a UI session only.",
+        "description": "Nothing runs. Admins in a UI session, or on their phone (an approver login); never a token that asked it.",
         "operationId": "reject-request",
         "parameters": [
           {

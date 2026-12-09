@@ -12,6 +12,10 @@ type CLILoginStartRequest struct {
 	// 0080): it runs the platform with the user's platform role and acts
 	// in no organization.
 	Platform bool `json:"platform,omitempty"`
+	// Approver asks for a login that may approve and reject access
+	// requests, which the phone app does behind Face ID. The approval page
+	// says so; no other token may decide them.
+	Approver bool `json:"approver,omitempty"`
 }
 
 // CLILoginStart is a pending browser login. The user opens VerificationURL,
@@ -57,7 +61,10 @@ type CLILogin struct {
 	TokenName string `json:"token_name" example:"cli: ada-laptop"`
 	// Platform: approving gives a platform login (ADR 0080), with the
 	// approver's platform role, acting in no organization.
-	Platform  bool `json:"platform,omitempty"`
+	Platform bool `json:"platform,omitempty"`
+	// Approver: approving gives a login that may approve and reject
+	// access requests (the phone app).
+	Approver  bool `json:"approver,omitempty"`
 	TokenDays int  `json:"token_days" doc:"Days until the token expires"`
 }
 

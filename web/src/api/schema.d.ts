@@ -6652,7 +6652,7 @@ export interface paths {
         put?: never;
         /**
          * Approve an access request
-         * @description Runs the call as the token that asked, through every check it would pass now, with the environment's lock lifted for that call. Answers within seconds with the outcome, or while it still runs. Admins in a UI session only.
+         * @description Runs the call as the token that asked, through every check it would pass now, with the environment's lock lifted for that call. Answers within seconds with the outcome, or while it still runs. Admins in a UI session, or on their phone (an approver login); never a token that asked it.
          */
         post: operations["approve-request"];
         delete?: never;
@@ -6672,7 +6672,7 @@ export interface paths {
         put?: never;
         /**
          * Check an access request
-         * @description Whether approving would run now, against live state, without running it: the call goes through its own checks as the token that asked and stops at the environment's lock. `reason` says why it would fail, `service` names the service where that is fixed. Admins in a UI session only.
+         * @description Whether approving would run now, against live state, without running it: the call goes through its own checks as the token that asked and stops at the environment's lock. `reason` says why it would fail, `service` names the service where that is fixed. Admins in a UI session, or on their phone (an approver login); never a token that asked it.
          */
         post: operations["check-request"];
         delete?: never;
@@ -6692,7 +6692,7 @@ export interface paths {
         put?: never;
         /**
          * Reject an access request
-         * @description Nothing runs. Admins in a UI session only.
+         * @description Nothing runs. Admins in a UI session, or on their phone (an approver login); never a token that asked it.
          */
         post: operations["reject-request"];
         delete?: never;
@@ -8464,6 +8464,7 @@ export interface components {
             registry: boolean;
         };
         CLILogin: {
+            approver?: boolean;
             client_name: string;
             /** Format: date-time */
             created_at: string;
@@ -8506,6 +8507,7 @@ export interface components {
             verification_url: string;
         };
         CLILoginStartRequest: {
+            approver?: boolean;
             /** @example dock CLI */
             client_name: string;
             /** @example ada-laptop */
@@ -14077,6 +14079,7 @@ export interface components {
             path: string;
         };
         Token: {
+            approver?: boolean;
             /** Format: date-time */
             created_at: string;
             created_by: string;

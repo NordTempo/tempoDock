@@ -49,18 +49,18 @@ func registerRequests(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "check-request", Method: http.MethodPost, Path: base + "/{id}/check",
 		Summary:     "Check an access request",
-		Description: "Whether approving would run now, against live state, without running it: the call goes through its own checks as the token that asked and stops at the environment's lock. `reason` says why it would fail, `service` names the service where that is fixed. Admins in a UI session only.", Tags: tags,
+		Description: "Whether approving would run now, against live state, without running it: the call goes through its own checks as the token that asked and stops at the environment's lock. `reason` says why it would fail, `service` names the service where that is fixed. Admins in a UI session, or on their phone (an approver login); never a token that asked it.", Tags: tags,
 
 		Metadata: map[string]any{"replay": false},
 	}, func(ctx context.Context, actor core.Actor, in *RequestPath) (*out[apitypes.AccessRequestCheck], error) {
 		return reply(s.core.CheckRequest(ctx, actor, in.ID))
 	})
 	for _, approve := range []bool{true, false} {
-		id, summary, desc := "reject-request", "Reject an access request", "Nothing runs. Admins in a UI session only."
+		id, summary, desc := "reject-request", "Reject an access request", "Nothing runs. Admins in a UI session, or on their phone (an approver login); never a token that asked it."
 		if approve {
 			id, summary, desc = "approve-request", "Approve an access request",
 				"Runs the call as the token that asked, through every check it would pass now, with the environment's lock lifted for that call. "+
-					"Answers within seconds with the outcome, or while it still runs. Admins in a UI session only."
+					"Answers within seconds with the outcome, or while it still runs. Admins in a UI session, or on their phone (an approver login); never a token that asked it."
 		}
 		authed(s, a, huma.Operation{
 			OperationID: id, Method: http.MethodPost, Path: base + "/{id}/" + map[bool]string{true: "approve", false: "reject"}[approve],

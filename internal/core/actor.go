@@ -68,6 +68,10 @@ type Actor struct {
 
 	askFirst bool
 
+	// approver marks a `dock login` token whose login asked to decide
+	// access requests and was approved as such (the phone app).
+	approver bool
+
 	// SessionID is the UI session a user signed in with; 0 for tokens and
 	// the system. VerifiedAt is when that session last proved who it is,
 	// for sensitive actions (requireRecent).

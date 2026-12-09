@@ -68,7 +68,13 @@
           ]
         }
       ],
-      "expo-background-task"
+      "expo-background-task",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Dock asks for Face ID before it approves, denies, rolls back or restarts anything."
+        }
+      ]
     ]
   }
 }

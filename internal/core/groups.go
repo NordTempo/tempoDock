@@ -241,6 +241,17 @@ func (c *Core) loadAccess(ctx context.Context, a Actor) (Actor, error) {
 		}
 		cp := capOf(settings, rules, true)
 		entries, a.agent = cp.capEntries(entries), &cp
+	} else if a.Kind == "token" && a.approver {
+		// An approver login is its person, not their agent, but the
+		// organization's agent rules hold every token.
+		rules, err := c.orgRules(ctx, a.OrgID)
+		if err != nil {
+			return a, err
+		}
+		if len(rules) > 0 {
+			cp := capOf(nil, rules, false)
+			entries, a.agent = cp.capEntries(entries), &cp
+		}
 	}
 	if !c.enforceGrants.Load() {
 

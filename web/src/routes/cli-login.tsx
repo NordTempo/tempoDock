@@ -125,6 +125,14 @@ function CliLogin() {
             <span className="text-mut">same as you, {session?.name}</span>
           </Prop>
         )}
+        {l.approver && (
+          <Prop label="Approves">
+            <b className="font-semibold text-warn">access requests</b>{" "}
+            <span className="text-mut">
+              agents' requests wait on it. Approve only your own phone
+            </span>
+          </Prop>
+        )}
         <Prop label="Token">
           <span className="font-mono">{l.token_name}</span>{" "}
           <span className="text-mut">expires in {l.token_days} days</span>
@@ -138,12 +146,14 @@ function CliLogin() {
     <Shell
       title={
         decidable && l
-          ? `Approve ${l.platform ? "a platform " : "dock "}login from ${l.hostname}?`
+          ? l.approver
+            ? `Approve ${l.client_name} as an approver?`
+            : `Approve ${l.platform ? "a platform " : "dock "}login from ${l.hostname}?`
           : undefined
       }
     >
       <label className="flex flex-col gap-1.5">
-        <span>Code shown in your terminal</span>
+        <span>Code shown in your terminal or phone</span>
         <input
           // biome-ignore lint/a11y/noAutofocus: typing the code is the first step here
           autoFocus
@@ -182,7 +192,7 @@ function CliLogin() {
       </div>
       <p className="text-xs text-mut">
         Only approve a login you just started yourself, with a code from your
-        own terminal. Anyone with this CLI gets your access until the token
+        own terminal or phone. Anyone with it gets your access until the token
         expires or is revoked.
       </p>
     </Shell>

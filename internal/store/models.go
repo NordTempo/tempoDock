@@ -268,6 +268,7 @@ type CliLogin struct {
 	UserID     *int64
 	TwoFactor  bool
 	Platform   bool
+	Approver   bool
 }
 
 type CloudflareConnection struct {
@@ -1439,6 +1440,7 @@ type Token struct {
 	Granted           bool
 	OwnGrants         bool
 	RulesBypass       bool
+	Approver          bool
 }
 
 type TrafficBot struct {
