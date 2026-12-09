@@ -38,6 +38,7 @@ export function sseParser(max = 1 << 20) {
   };
 
   return (chunk: string): ServerEvent[] => {
+    if (!chunk) return [];
     const out: ServerEvent[] = [];
     // Only the new chunk is scanned; a partial line waits in pieces.
     const skip = afterCR && chunk.startsWith("\n") ? 1 : 0;

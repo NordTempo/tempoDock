@@ -14,6 +14,7 @@ test("events split across chunks come out whole", () => {
 test("a CRLF split across chunks ends one line", () => {
   const parse = sseParser();
   assert.deepEqual(parse("data: x\r"), []);
+  assert.deepEqual(parse(""), []);
   assert.deepEqual(parse("\ndata: y\r\n\r\n"), [
     { event: "message", data: "x\ny" },
   ]);
