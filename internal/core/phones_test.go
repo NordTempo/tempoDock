@@ -13,26 +13,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// phoneLogin signs email in as the app does (a browser approved login)
-// and returns its token as an actor in org 1.
-func (h *harness) phoneLogin(email string, role apitypes.Scope) Actor {
-	h.t.Helper()
-	person := h.cliUser(email, role)
-	s := h.startCLILogin()
-	if err := h.c.DecideCLILogin(h.ctx, person, s.UserCode, "203.0.113.1", true); err != nil {
-		h.t.Fatal(err)
-	}
-	w, err := h.c.WaitCLILogin(h.ctx, s.DeviceCode)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	a, err := h.c.AuthenticateToken(h.ctx, w.Token, "")
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return a
-}
-
 // fakeExpo answers like Expo's push API: ok for each message, except
 // DeviceNotRegistered for a token naming "gone", and refuses a whole
 // request holding a token naming "other" (another Expo project's). It
@@ -80,9 +60,9 @@ func TestPhonePush(t *testing.T) {
 	url, got := fakeExpo(t)
 	h.c.alerts.expoURL = url
 
-	ada := h.phoneLogin("ada@example.com", apitypes.ScopeDeploy)
-	bob := h.phoneLogin("bob@example.com", apitypes.ScopeRead)
-	cy := h.phoneLogin("cy@example.com", apitypes.ScopeRead)
+	ada := h.phoneLogin(h.cliUser("ada@example.com", apitypes.ScopeDeploy), false)
+	bob := h.phoneLogin(h.cliUser("bob@example.com", apitypes.ScopeRead), false)
+	cy := h.phoneLogin(h.cliUser("cy@example.com", apitypes.ScopeRead), false)
 	for _, p := range []struct {
 		who  Actor
 		push string
@@ -173,7 +153,7 @@ func TestPhonePushAroundTrouble(t *testing.T) {
 	h.c.alerts.expoURL = url
 	h.channel(apitypes.CreateAlertChannelRequest{Name: "phones", Kind: apitypes.ChannelSlack, URL: url + "/slack"})
 
-	ada := h.phoneLogin("ada@example.com", apitypes.ScopeDeploy)
+	ada := h.phoneLogin(h.cliUser("ada@example.com", apitypes.ScopeDeploy), false)
 	if err := h.c.RegisterPhone(h.ctx, ada, apitypes.RegisterPhoneRequest{PushToken: "ExponentPushToken[ada]", Account: "a"}); err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +164,7 @@ func TestPhonePushAroundTrouble(t *testing.T) {
 	if CodeOf(err) != apitypes.CodeNotFound {
 		t.Fatalf("a phones channel while its name was taken: %+v, %v", test, err)
 	}
-	dee := h.phoneLogin("dee@example.com", apitypes.ScopeRead)
+	dee := h.phoneLogin(h.cliUser("dee@example.com", apitypes.ScopeRead), false)
 	if err := h.c.RegisterPhone(h.ctx, dee, apitypes.RegisterPhoneRequest{PushToken: "ExponentPushToken[other]", Account: "d"}); err != nil {
 		t.Fatal(err)
 	}
