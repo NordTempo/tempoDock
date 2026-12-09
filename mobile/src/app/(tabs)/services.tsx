@@ -11,7 +11,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useAccounts } from "../../api/accounts.ts";
 import { useOverviews } from "../../data/queries.ts";
 import { host, serviceState } from "../../ui/describe.ts";
-import { Chip, Failure, Row, Section, s, Title } from "../../ui/kit.tsx";
+import { Chip, Row, Section, s, Title } from "../../ui/kit.tsx";
+import { Status } from "../../ui/status.tsx";
 import { color } from "../../ui/theme.ts";
 
 export default function Services() {
@@ -76,11 +77,7 @@ export default function Services() {
           clearButtonMode="while-editing"
           style={styles.search}
         />
-        {overviews.failed.map(({ account, error }) => (
-          <Failure key={account.key}>
-            {host(account.server)}: {error.message}
-          </Failure>
-        ))}
+        <Status of={overviews} />
         {groups.map((g) =>
           g.services.length ? (
             <View key={g.key}>

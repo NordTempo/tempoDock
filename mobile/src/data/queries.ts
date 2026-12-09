@@ -4,7 +4,7 @@ import {
   useAccounts,
   usePlatformLogins,
 } from "../api/accounts.ts";
-import { api, body, list } from "../api/client.ts";
+import { ApiError, api, body, list } from "../api/client.ts";
 import type {
   Alert,
   AuditEvent,
@@ -28,13 +28,25 @@ const tag =
 export const keyOf = (name: string, account: Account, ...rest: unknown[]) =>
   [name, account.key, ...rest] satisfies QueryKey;
 
-/** The result of one query per account, merged. */
+/**
+ * The result of one query per account, merged. `offline` says no account's
+ * server could be reached; `updatedAt` is when the oldest data shown was
+ * fetched (0 for none), and `fetching` that a refresh is under way.
+ */
 export type Merged<T> = {
   data: T[];
   pending: boolean;
+  fetching: boolean;
+  offline: boolean;
+  updatedAt: number;
   failed: { account: Account; error: Error }[];
   refetch: () => Promise<unknown>;
 };
+
+const oldest = (times: number[]) => (times.length ? Math.min(...times) : 0);
+
+const unreachable = (error: unknown) =>
+  error instanceof ApiError && error.code === "unreachable";
 
 // A platform login has no event stream, so its queries poll while shown.
 const platformRefresh = 30_000;
@@ -56,6 +68,11 @@ function useEveryAccount<T>(
     combine: (results) => ({
       data: results.flatMap((r) => r.data ?? []),
       pending: results.some((r) => r.isPending),
+      fetching: results.some((r) => r.isFetching),
+      offline: results.length > 0 && results.every((r) => unreachable(r.error)),
+      updatedAt: oldest(
+        results.filter((r) => r.data).map((r) => r.dataUpdatedAt),
+      ),
       failed: results.flatMap((r, i) => {
         const account = accounts[i];
         return r.error && account ? [{ account, error: r.error }] : [];

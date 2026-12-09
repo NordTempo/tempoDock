@@ -16,7 +16,8 @@ import { type Bucket, sections } from "../../inbox/rank.ts";
 import { WatchButton } from "../../lockscreen";
 import { alertTone, host, place, serviceState } from "../../ui/describe.ts";
 import { ago, plural } from "../../ui/format.ts";
-import { Chip, Failure, Muted, Row, Section, s, Title } from "../../ui/kit.tsx";
+import { Chip, Muted, Row, Section, s, Title } from "../../ui/kit.tsx";
+import { Status } from "../../ui/status.tsx";
 import { color } from "../../ui/theme.ts";
 
 const headings: Record<Bucket, { label: string; tone?: "fail" }> = {
@@ -71,11 +72,7 @@ export default function Inbox() {
         }
       >
         <Title aside={<Chip>{plural(servers, "server")}</Chip>}>Inbox</Title>
-        {open.failed.map(({ account, error }) => (
-          <Failure key={account.key}>
-            {host(account.server)}: {error.message}
-          </Failure>
-        ))}
+        <Status of={open} age />
         {quiet ? (
           <Calm
             services={
