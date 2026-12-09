@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks changes.sh's classification. Run by `make lint` and CI's lint job.
 #
-# First a few paths and the go/web/site/dev each must set. Then every file Go
+# First a few paths and the go/web/site/mobile/dev each must set. Then every file Go
 # reads that isn't Go itself must count as Go, so a change to it runs the
 # Go jobs: what //go:embed embeds, and what tests read by a relative path
 # ("../../web/src/routes", filepath.Join("..", "..", "web", ...), or
@@ -23,25 +23,27 @@ while read -r file want; do
 		fail=1
 	fi
 done <<EOF2
-internal/core/core.go go=true web=false site=false dev=false
-web/src/features/service/tabs.ts go=false web=true site=false dev=false
-web/src/routes/_app.\$org.inbox.tsx go=true web=true site=false dev=false
-web/src/features/deploy/pack.ts go=true web=true site=false dev=false
-web/src/features/help/topics.ts go=true web=true site=false dev=false
-web/cli.json go=true web=true site=false dev=false
-internal/api/api.go go=true web=true site=false dev=false
-docs/guide/agents.md go=true web=true site=true dev=false
-docs/guide/guide_test.go go=true web=false site=false dev=false
-docs/decisions/0001-one-binary.md go=false web=false site=false dev=false
-docs/feature-map.md go=false web=true site=false dev=false
-docs/performance.md go=true web=true site=false dev=false
-docs/cli.md go=false web=true site=false dev=false
-README.md go=false web=true site=false dev=false
-docs/roadmap.md go=false web=false site=false dev=false
-site/src/pages/index.astro go=false web=false site=true dev=false
-site/public/install.sh go=true web=false site=true dev=false
-Makefile go=true web=false site=false dev=true
-scripts/check/main.go go=true web=false site=false dev=true
+internal/core/core.go go=true web=false site=false mobile=false dev=false
+web/src/features/service/tabs.ts go=false web=true site=false mobile=false dev=false
+web/src/routes/_app.\$org.inbox.tsx go=true web=true site=false mobile=false dev=false
+web/src/features/deploy/pack.ts go=true web=true site=false mobile=false dev=false
+web/src/features/help/topics.ts go=true web=true site=false mobile=false dev=false
+web/cli.json go=true web=true site=false mobile=true dev=false
+internal/api/api.go go=true web=true site=false mobile=true dev=false
+docs/guide/agents.md go=true web=true site=true mobile=false dev=false
+docs/guide/guide_test.go go=true web=false site=false mobile=false dev=false
+docs/decisions/0001-one-binary.md go=false web=false site=false mobile=false dev=false
+docs/feature-map.md go=false web=true site=false mobile=false dev=false
+docs/performance.md go=true web=true site=false mobile=false dev=false
+docs/cli.md go=false web=true site=false mobile=false dev=false
+README.md go=false web=true site=false mobile=false dev=false
+docs/roadmap.md go=false web=false site=false mobile=false dev=false
+site/src/pages/index.astro go=false web=false site=true mobile=false dev=false
+site/public/install.sh go=true web=false site=true mobile=false dev=false
+mobile/src/app/sign-in.tsx go=false web=false site=false mobile=true dev=false
+web/src/api/client.ts go=true web=true site=false mobile=true dev=false
+Makefile go=true web=false site=false mobile=false dev=true
+scripts/check/main.go go=true web=false site=false mobile=false dev=true
 EOF2
 
 # The tracked files Go reads: what packages embed, and what tests open by

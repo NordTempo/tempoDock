@@ -33,8 +33,9 @@ permissions:
   contents: read
 
 jobs:
-  # What a change touches: Go, the UI (web/), the landing page (site/), or
-  # some of them; an API change is both Go and UI (scripts/ci/changes.sh).
+  # What a change touches: Go, the UI (web/), the landing page (site/), the
+  # phone app (mobile/), or some of them; an API change is Go, UI and phone
+  # app (scripts/ci/changes.sh).
   # The other jobs skip what a change can't affect. A skipped job counts as
   # passed, so every commit on main still gets a green run to release from.
   changes:
@@ -43,6 +44,7 @@ jobs:
       go: ${{ steps.diff.outputs.go }}
       web: ${{ steps.diff.outputs.web }}
       site: ${{ steps.diff.outputs.site }}
+      mobile: ${{ steps.diff.outputs.mobile }}
       dev: ${{ steps.diff.outputs.dev }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -349,6 +351,30 @@ jobs:
   # The UI. Its API clients are checked against the committed specs
   # (pnpm check), which lint checks against the Go source, so a change to
   # either side runs the check that can catch it.
+  # The phone app: typecheck, Biome, unit tests and Expo's dependency
+  # check, then a web export, which bundles every screen the way the
+  # phone builds do.
+  mobile:
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: mobile/package.json
+          cache: true
+          cache_dependency_path: mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm exec expo export --platform web --output-dir "$RUNNER_TEMP/mobile-web"
+
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true'

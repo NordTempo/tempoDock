@@ -2,8 +2,8 @@
 // agents alike. Against the merge base with origin/main (committed,
 // staged, unstaged and untracked files) it:
 //
-//  1. formats the changed Go files (gofmt, goimports) and, when the UI or
-//     the site changed, runs their pnpm format;
+//  1. formats the changed Go files (gofmt, goimports) and, when the UI,
+//     the site or the phone app changed, runs their pnpm format;
 //  2. regenerates what the change makes stale: sqlc's code, the OpenAPI
 //     spec, the UI's API client, the analytics recorder, the feature map,
 //     the ADR index;
@@ -11,7 +11,8 @@
 //     their importers, and the scripts/ci checks;
 //  4. tests the changed packages and the packages that import them, the
 //     tree-wide checks in scripts/ci/checks, the Caddy and analytics
-//     modules when they changed, and pnpm check for the UI and the site.
+//     modules when they changed, and pnpm check for the UI, the site and
+//     the phone app.
 //
 // Each step prints one line, ok or FAIL, and a failing step the tail of
 // its output; the exit status is non-zero when one failed. Which parts a
@@ -182,16 +183,17 @@ type plan struct {
 	testDirs  []string
 	goCode    bool
 	web, site bool
+	mobile    bool
 	caddy     bool
 	analytics bool
 }
 
 func fullPlan() plan {
-	return plan{full: true, goCode: true, web: true, site: true, caddy: true, analytics: true}
+	return plan{full: true, goCode: true, web: true, site: true, mobile: true, caddy: true, analytics: true}
 }
 
 func changePlan(ch change, g *graph) plan {
-	p := plan{base: ch.base, main: ch.label, files: ch.files, goCode: ch.goCode, web: ch.web, site: ch.site}
+	p := plan{base: ch.base, main: ch.label, files: ch.files, goCode: ch.goCode, web: ch.web, site: ch.site, mobile: ch.mobile}
 	for _, f := range ch.files {
 		switch {
 		case strings.HasPrefix(f, "cmd/dock-caddy/"):
@@ -245,7 +247,7 @@ func pkgArgs(dirs []string) []string {
 }
 
 func (c *checker) format(p plan) []string {
-	if len(p.goFiles) == 0 && !p.full && !p.web && !p.site {
+	if len(p.goFiles) == 0 && !p.full && !p.web && !p.site && !p.mobile {
 		return nil
 	}
 	var files []string
@@ -450,6 +452,9 @@ func (c *checker) nodeDirs(p plan) []string {
 	}
 	if p.site {
 		dirs = append(dirs, "site")
+	}
+	if p.mobile {
+		dirs = append(dirs, "mobile")
 	}
 	return dirs
 }
