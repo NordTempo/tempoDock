@@ -153,6 +153,7 @@ decided.
 | [2026-12-06-records-named-by-date](2026-12-06-records-named-by-date.md) | Records named by date | accepted |
 | [2026-12-09-download-counts](2026-12-09-download-counts.md) | Downloads counted at the proxy | accepted |
 | [2026-12-09-phone-app](2026-12-09-phone-app.md) | Phone app | accepted |
+| [2026-12-09-phone-app-stores](2026-12-09-phone-app-stores.md) | Phone app in the stores | accepted |
 
 ## Template
 

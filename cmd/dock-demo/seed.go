@@ -32,6 +32,10 @@ type seedConfig struct {
 	Password string
 	// DemoUser is [demo] user, created last; none when empty (-seed).
 	DemoUser string
+	// Reviewer is -reviewer: an admin of Acme who signs in with
+	// ReviewerPassword like anyone on an ordinary server, created last
+	// instead of DemoUser.
+	Reviewer, ReviewerPassword string
 	// Spool is DOCK_FAKE_SPOOL: seed writes the shop's visits there
 	// before analytics starts reading it.
 	Spool string
@@ -63,16 +67,20 @@ func seed(ctx context.Context, log *slog.Logger, sc seedConfig) error {
 		return s.err
 	}
 
-	if sc.DemoUser == "" {
+	var last apitypes.CreateUserRequest
+	switch {
+	case sc.DemoUser != "":
+		last = apitypes.CreateUserRequest{Email: sc.DemoUser, Name: "Demo", Password: rand.Text(), Role: apitypes.ScopeAdmin, Operator: true}
+	case sc.Reviewer != "":
+		last = apitypes.CreateUserRequest{Email: sc.Reviewer, Name: "App Review", Password: sc.ReviewerPassword, Role: apitypes.ScopeAdmin}
+	default:
 		log.Info("seeded", "took", time.Since(start).Round(time.Millisecond))
 		return nil
 	}
-	if err := c.do(ctx, http.MethodPost, "/users", apitypes.CreateUserRequest{
-		Email: sc.DemoUser, Name: "Demo", Password: rand.Text(), Role: apitypes.ScopeAdmin, Operator: true,
-	}, nil); err != nil {
+	if err := c.do(ctx, http.MethodPost, "/users", last, nil); err != nil {
 		return err
 	}
-	log.Info("seeded the demo", "took", time.Since(start).Round(time.Millisecond))
+	log.Info("seeded", "user", last.Email, "took", time.Since(start).Round(time.Millisecond))
 	return nil
 }
 

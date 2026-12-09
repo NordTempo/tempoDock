@@ -6,7 +6,7 @@
   "main": "expo-router/entry",
   "packageManager": "pnpm@12.14.0",
   "scripts": {
-    "start": "expo start",
+    "start": "expo start --go",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
@@ -22,6 +22,7 @@
     "expo": "58.1.1",
     "expo-clipboard": "58.0.4",
     "expo-constants": "58.0.16",
+    "expo-dev-client": "58.0.22",
     "expo-linking": "58.0.17",
     "expo-local-authentication": "58.0.3",
     "expo-router": "58.0.34",

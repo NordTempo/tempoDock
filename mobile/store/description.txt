@@ -1,0 +1,15 @@
+Tempo Dock is a deploy platform you run on your own servers. This app is its companion for the moments you are away from a laptop: something broke, or an agent waits on you.
+
+The Inbox puts what is open in order of who it hurts. First what waits on you, like an agent asking to change a locked environment. Then problems your users feel: a site that is down, a spike in errors, a crash loop. Then what nobody notices yet, and what is deploying right now. On a quiet day it says "Nothing needs you" and nothing more.
+
+Open an alert to see what happened and when, and act on it from your phone: approve or deny an agent's access request, roll back a release. Anything that changes something asks for Face ID or your phone's passcode first.
+
+Services lists every project's services on every server you use, with search.
+
+Activity is the audit log: deploys, changes and what agents did, filtered the way you want.
+
+Sign in the way you do on the web. The app opens your server's own sign-in page, so passkeys, two-factor and single sign-on just work. Add as many servers and organizations as you like; every list merges them. While the app is open, everything updates live.
+
+Your data stays between your phone and your servers. The app has no account with us, no analytics and no ads. It keeps its tokens in the phone's keychain.
+
+You need a Tempo Dock server to use this app. Install one in a minute from dock.nordtempo.com.

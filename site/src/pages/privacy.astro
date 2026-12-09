@@ -1,0 +1,72 @@
+---
+import Prose from "../layouts/Prose.astro";
+import { site } from "../site";
+
+/** The privacy policy of the Dock phone app and of this site: the address both stores link to. */
+---
+
+<Prose
+  title="Privacy"
+  description="What the Dock phone app and this website keep, and where it goes. The app sends nothing to NordTempo."
+>
+  <h1>Privacy</h1>
+  <p>
+    NordTempo makes Tempo Dock, the Dock app for iPhone and Android and this website. This page says what each of them keeps and
+    where it goes. Last changed 9 December 2026.
+  </p>
+
+  <h2 id="app">The Dock app</h2>
+  <p>
+    The app talks to the Dock servers you sign in to, and to nothing else. NordTempo runs no server the app reports to: no account
+    with us, no analytics, no ads, no crash reporting.
+  </p>
+  <h3>On your phone</h3>
+  <p>For each server and organization you sign in to, the app keeps:</p>
+  <ul>
+    <li>the server's address and the organization's name,</li>
+    <li>the email address you signed in with, to label the account,</li>
+    <li>the token the server gave the app, which lets it read and act for you.</li>
+  </ul>
+  <p>
+    All of it is in the phone's keychain (iOS) or encrypted storage (Android). What the app shows from your server (alerts, services,
+    activity) is kept in memory while the app runs and gone when it closes.
+  </p>
+  <h3>What leaves your phone</h3>
+  <ul>
+    <li>
+      Requests to your Dock servers, over HTTPS, with the account's token. Whoever runs a server sees what the app asks it, as they do
+      for its web console.
+    </li>
+    <li>
+      Signing in opens the server's own sign-in page in your phone's browser. Your password, passkey or single sign-on goes to the
+      server, never through the app.
+    </li>
+    <li>
+      Push notifications, once you turn them on for an account: the app gets a push address for your phone from Expo's push service
+      and gives it to your server. The server then sends an alert's title and one line through Expo, and Apple or Google, to your
+      phone. While push is off, none of this happens.
+    </li>
+  </ul>
+  <p>
+    Before it approves a request or changes anything, the app asks for Face ID, a fingerprint or the phone's passcode. That check
+    happens in the phone's system; the app learns only whether you passed. Apple and Google may share
+    crash and usage numbers with NordTempo if you allowed that in your phone's settings; they name no one.
+  </p>
+  <h3>Removing it</h3>
+  <p>
+    Signing out of an account in the app revokes its token on the server and removes it from the phone. Deleting the app removes
+    everything it kept. Your account and its data live on the Dock server you signed in to, run by you or your team, not by NordTempo.
+  </p>
+
+  <h2 id="site">This website</h2>
+  <p>
+    This site counts visits with Dock Analytics, first party and without cookies: nothing is stored in your browser, and a visitor
+    is a hash that changes every day, so nothing names you. The site sets no cookies and loads nothing from other companies.
+  </p>
+
+  <h2 id="contact">Contact</h2>
+  <p>
+    Questions about this page or your data: <a href={`mailto:${site.earlyAccessEmail}`}>{site.earlyAccessEmail}</a>. Help with the
+    app is on its <a href="/app">support page</a>.
+  </p>
+</Prose>

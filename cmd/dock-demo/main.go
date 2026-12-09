@@ -10,6 +10,15 @@
 //
 //	dock-demo -config /demo/config.toml -dock /usr/local/bin/dock
 //
+// With -reviewer it runs a server for the app stores' reviewers instead:
+// the same seed on a config without [demo], so sign-in is ordinary (the
+// phone app's browser approval works), and the reviewer, an admin of
+// Acme, signs in with $DOCK_REVIEWER_PASSWORD. -reset 0 keeps it until
+// the container restarts or the data dir grows too large.
+//
+//	DOCK_REVIEWER_PASSWORD=... dock-demo -config /demo/review.toml \
+//		-reviewer reviewer@acme.example -reset 0
+//
 // With -seed it only seeds a daemon someone else started, as the seed
 // user with that password, and exits: web/scripts/shots.ts runs it so
 // screenshots show the demo's projects. No demo user is created, so the
@@ -39,10 +48,11 @@ import (
 )
 
 func main() {
-	configPath := flag.String("config", "/demo/config.toml", "the demo daemon's config file; it must have [demo] user")
+	configPath := flag.String("config", "/demo/config.toml", "the demo daemon's config file; it must have [demo] user, unless -reviewer")
 	dock := flag.String("dock", "dock", "the dock binary")
 	content := flag.String("content", "/demo", "directory with the demo's logs.txt and findings.jsonl")
-	reset := flag.Duration("reset", time.Hour, "how often the demo starts again from its seed")
+	reset := flag.Duration("reset", time.Hour, "how often the demo starts again from its seed; 0 never")
+	reviewer := flag.String("reviewer", "", "seed an ordinary server whose last user is this admin, with $DOCK_REVIEWER_PASSWORD, for app review")
 	maxDisk := flag.Int64("max-disk-mb", 1024, "start again early when the data dir grows past this")
 	seedURL := flag.String("seed", "", "only seed the running daemon at this URL as "+seedUser+", then exit")
 	password := flag.String("password", "", "with -seed: "+seedUser+"'s password, from `dock admin bootstrap` (default $DOCK_DEMO_PASSWORD, which keeps it out of ps)")
@@ -62,6 +72,13 @@ func main() {
 		return
 	}
 	d := demo{log: log, configPath: *configPath, dock: *dock, content: *content, maxDisk: *maxDisk << 20}
+	if *reviewer != "" {
+		d.reviewer, d.reviewerPassword = *reviewer, os.Getenv("DOCK_REVIEWER_PASSWORD")
+		if d.reviewerPassword == "" {
+			log.Error("-reviewer needs DOCK_REVIEWER_PASSWORD")
+			os.Exit(2)
+		}
+	}
 	if err := d.loop(ctx, *reset); err != nil {
 		log.Error("demo", "err", err)
 		os.Exit(1)
@@ -69,8 +86,9 @@ func main() {
 }
 
 type demo struct {
-	log                       *slog.Logger
-	configPath, dock, content string
+	log                        *slog.Logger
+	configPath, dock, content  string
+	reviewer, reviewerPassword string
 
 	maxDisk int64
 }
@@ -79,7 +97,10 @@ var errReset = errors.New("reset")
 
 func (d demo) loop(ctx context.Context, every time.Duration) error {
 	for {
-		runCtx, cancel := context.WithTimeoutCause(ctx, every, errReset)
+		runCtx, cancel := ctx, context.CancelFunc(func() {})
+		if every > 0 {
+			runCtx, cancel = context.WithTimeoutCause(ctx, every, errReset)
+		}
 		err := d.run(runCtx)
 		cancel()
 		if err != nil || ctx.Err() != nil {
@@ -94,7 +115,10 @@ func (d demo) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !cfg.Demo.Enabled() {
+	switch {
+	case d.reviewer != "" && cfg.Demo.Enabled():
+		return fmt.Errorf("%s has a [demo] user: -reviewer signs in as usual, so it needs a config without one", d.configPath)
+	case d.reviewer == "" && !cfg.Demo.Enabled():
 		return fmt.Errorf("%s has no [demo] user: dock-demo empties the data dir, so it only runs a demo's", d.configPath)
 	}
 	if err := os.RemoveAll(cfg.DataDir); err != nil {
@@ -126,10 +150,12 @@ func (d demo) run(ctx context.Context) error {
 	seeded := make(chan error, 1)
 	go func() {
 		seeded <- seed(ctx, d.log, seedConfig{
-			URL:      "http://" + dialable(cfg.Listen),
-			Password: password,
-			DemoUser: cfg.Demo.User,
-			Spool:    spool,
+			URL:              "http://" + dialable(cfg.Listen),
+			Password:         password,
+			DemoUser:         cfg.Demo.User,
+			Reviewer:         d.reviewer,
+			ReviewerPassword: d.reviewerPassword,
+			Spool:            spool,
 		})
 	}()
 
@@ -166,7 +192,7 @@ func (d demo) run(ctx context.Context) error {
 				return fmt.Errorf("seed the demo: %w", err)
 			}
 			if err == nil {
-				d.log.Info("the demo is ready", "user", cfg.Demo.User)
+				d.log.Info("the demo is ready")
 			}
 		case <-ctx.Done():
 			_ = stop()

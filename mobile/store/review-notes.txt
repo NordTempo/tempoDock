@@ -1,0 +1,15 @@
+Tempo Dock is a deploy platform people run on their own servers. This app signs in to such a server, so we run one for review with a sample company's data. Nothing on it is real: deploys, alerts and rollbacks act on a simulated runtime, so try anything.
+
+To sign in:
+1. Open the app. In the address field type review.nordtempo.com and tap Continue.
+2. The app shows a code and opens the server's sign-in page. Sign in with the email and password from the sign-in fields of this form.
+3. Check that the page shows the same code and tap Approve. Back in the app, pick Acme.
+
+What to look at:
+- Inbox: open alerts, sorted by whether users feel them, and an agent's access request under "Waiting on you".
+- Tap the access request to approve or deny it, or an alert for its details and actions. Anything that changes something asks for Face ID or the device passcode first.
+- Services: every service, with search. Activity: the audit log, with All, Deploys and Agents filters.
+- You: the account. Sign out revokes the app's token on the server.
+
+The app sends nothing to us: it talks only to the servers you sign in to. Privacy: https://dock.nordtempo.com/privacy
+Support: https://dock.nordtempo.com/app

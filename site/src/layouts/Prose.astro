@@ -1,0 +1,24 @@
+---
+import Footer from "../components/Footer.astro";
+import Nav from "../components/Nav.astro";
+import Page from "./Page.astro";
+import "../styles/docs.css";
+
+/** A page of text outside the docs (the app's support and privacy pages), set like a guide. */
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+---
+
+<Page title={`${title} · Tempo Dock`} description={description}>
+  <Nav />
+  <main class="guide mx-auto mt-7 max-w-[1200px] border-t border-line px-6 pt-8 pb-20 md:px-14">
+    <div class="max-w-[720px]">
+      <slot />
+    </div>
+  </main>
+  <Footer />
+</Page>

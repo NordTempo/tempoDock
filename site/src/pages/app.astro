@@ -1,0 +1,53 @@
+---
+import Prose from "../layouts/Prose.astro";
+import { site } from "../site";
+
+/** The phone app's support page: the address both stores link to for help. */
+---
+
+<Prose
+  title="Dock for phones"
+  description="Help with the Dock app for iPhone and Android: signing in, what it needs from your server, and how to reach us."
+>
+  <h1>Dock for phones</h1>
+  <p>
+    The Dock app shows what needs you on every Dock server you sign in to: open alerts sorted by whether your users feel them, access
+    requests from agents, your services and what people and agents did. Approve or deny a request and roll back a release from it,
+    behind Face ID or your phone's passcode. Settings stay in the web console.
+  </p>
+
+  <h2 id="sign-in">Signing in</h2>
+  <ol>
+    <li>Type your server's address, as you open it in a browser.</li>
+    <li>The app shows a code and opens your server's sign-in page.</li>
+    <li>Sign in there as you always do, check that the code matches, and approve.</li>
+    <li>Pick the organization. Add more servers or organizations under You.</li>
+  </ol>
+  <p>
+    The app needs a Dock server it can reach over HTTPS from your phone. On a private network, connect your phone to it first, for
+    example with Tailscale. The app's token shows in your tokens on the server as <code>cli: phone</code>.
+  </p>
+
+  <h2 id="problems">When something is wrong</h2>
+  <ul>
+    <li>
+      <strong>"The server speaks API ..."</strong>: the app and your server are too far apart in versions. Update the older one: the
+      server with <code>dock update apply</code>, the app from the store.
+    </li>
+    <li>
+      <strong>The server can't be reached</strong>: open the same address in your phone's browser. If that fails too, the phone isn't
+      on a network that reaches the server.
+    </li>
+    <li>
+      <strong>An account stops loading</strong>: its token was revoked on the server or ran out after 90 days. Sign out of it under
+      You and sign in again.
+    </li>
+  </ul>
+
+  <h2 id="contact">Contact</h2>
+  <p>
+    Write to <a href={`mailto:${site.earlyAccessEmail}`}>{site.earlyAccessEmail}</a> or open an issue on
+    <a href={`${site.repoUrl}/issues`}>GitHub</a>. Say which phone you use and your server's version (<code>dock update</code> shows it).
+  </p>
+  <p>What the app keeps and sends is on the <a href="/privacy">privacy page</a>.</p>
+</Prose>

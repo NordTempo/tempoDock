@@ -29,7 +29,7 @@ ARG TARGETARCH
 COPY dist/dock-linux-${TARGETARCH} /usr/local/bin/dock
 COPY --from=build /out/dock-demo /usr/local/bin/dock-demo
 COPY --from=build /out/demo /demo
-COPY deploy/demo/config.toml deploy/demo/logs.txt deploy/demo/findings.jsonl /demo/
+COPY deploy/demo/config.toml deploy/demo/review.toml deploy/demo/logs.txt deploy/demo/findings.jsonl /demo/
 # The daemon and dock-demo share the service's memory limit.
 ENV GOMEMLIMIT=192MiB
 EXPOSE 7070

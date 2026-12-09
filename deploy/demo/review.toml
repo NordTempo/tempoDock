@@ -1,0 +1,25 @@
+# The app stores' review server: dock-demo -reviewer runs it from the demo
+# image (deploy/demo/Dockerfile) on the fake runtime, with the demo's seed
+# but no [demo] user, so signing in is ordinary and the phone app's
+# browser approval works. Nothing it runs is real; the data dir lives in
+# the container.
+data_dir = "/tmp/dock-review"
+listen = "0.0.0.0:7070"
+public_ip = "203.0.113.10"
+max_upload_mb = 1
+base_domain = "apps.example.com"
+
+[caddy]
+admin_socket = "/tmp/dock-review/caddy-admin.sock"
+upstreams_dir = "/tmp/dock-review/upstreams"
+disable_tls = true
+
+[analytics]
+store_binary = "/demo/no-store"
+
+[updates]
+source = "/demo/releases"
+
+[registry]
+storage_dir = "/tmp/dock-review/registry"
+config_dir = "/tmp/dock-review/registry-config"
