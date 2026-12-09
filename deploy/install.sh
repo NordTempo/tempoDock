@@ -171,12 +171,11 @@ MACHINE_KEYS=(:data_dir :listen :internal_listen :public_ip
 say() { printf '%s\n' "$*"; }
 
 # report_installed KIND fetches dock.nordtempo.com/installed/KIND once a new
-# install of a published release is through, which the site counts like a
-# download. It sends nothing but the request, prints nothing and never
-# fails the install; DO_NOT_TRACK=1, a local binary or a release directory
-# leave it out.
+# install of a published release ($published) is through, which the site
+# counts like a download. It sends nothing but the request, prints nothing
+# and never fails the install; DO_NOT_TRACK=1 leaves it out.
 report_installed() {
-  [[ "${DO_NOT_TRACK:-}" != 1 && -z "${DOCK_BINARY:-}" && -z "${DOCK_RELEASE_DIR:-}" ]] || return 0
+  [[ "${DO_NOT_TRACK:-}" != 1 && "$published" == 1 ]] || return 0
   curl -fsS -o /dev/null --max-time 5 "https://dock.nordtempo.com/installed/$1" > /dev/null 2>&1 || true
 }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -529,7 +528,7 @@ bootstrap() {
     download_assets "$dir" "$version" "dock-install-$version.tar.gz" "dock-linux-$ARCH"
   tar -xzf "$dir/dock-install-$version.tar.gz" -C "$dir"
   chmod 0755 "$dir/dock-linux-$ARCH"
-  DOCK_BINARY="$dir/dock-linux-$ARCH" DOCK_VERSION="$version" \
+  DOCK_BINARY="$dir/dock-linux-$ARCH" DOCK_VERSION="$version" DOCK_PUBLISHED="$published" \
     bash "$dir/deploy/install.sh" "$@" < /dev/null || rc=$?
   exit "$rc"
 }
@@ -896,6 +895,11 @@ setup_registry() {
 # main installs, upgrades or removes Dock on this server. Everything runs from
 # here, called on the last line, so a download cut short runs nothing.
 main() {
+  # published: this run installs a release it fetches from GitHub, not a
+  # binary or release directory it was given; a bootstrapped run, which
+  # gets the binary it fetched, is told (DOCK_PUBLISHED).
+  published="${DOCK_PUBLISHED:-}"
+  [[ -n "${DOCK_BINARY:-}" || -n "${DOCK_RELEASE_DIR:-}" ]] || published=1
   node_mode=false
   restore=""
   # from_bucket: --restore-from-bucket. restore then names the archive that

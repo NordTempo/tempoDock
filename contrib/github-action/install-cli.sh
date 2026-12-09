@@ -206,9 +206,12 @@ else
 fi
 
 mkdir -p "$dir"
+# new: no dock was here; an upgrade isn't reported as an install.
+new=1
+[ ! -e "$dir/dock" ] || new=0
 install -m 0755 "$tmp/$asset" "$dir/dock"
 printf 'Installed %s to %s/dock\n' "$("$dir/dock" --version)" "$dir"
-[ "${DO_NOT_TRACK:-}" = 1 ] ||
+[ "${DO_NOT_TRACK:-}" = 1 ] || [ "$new" = 0 ] ||
   curl -fsS -o /dev/null --max-time 5 https://dock.nordtempo.com/installed/cli > /dev/null 2>&1 || true
 case ":$PATH:" in
   *":$dir:"*) ;;
