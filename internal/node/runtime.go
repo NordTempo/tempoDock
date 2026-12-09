@@ -1370,7 +1370,7 @@ const HoldFor = 60 * time.Second
 // of the site the hostnames belong to and the service and release that
 // serve them. Script has Caddy add the analytics script to their HTML
 // pages (ADR 0106); without it a page loads the script itself. Downloads
-// are paths (Caddy path patterns) whose requests count as download
+// are paths (* matches any run of characters) whose requests count as download
 // events, from any client. An older node ignores both.
 type AnalyticsHosts struct {
 	Hostnames []string

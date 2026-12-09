@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -119,7 +120,13 @@ type match struct {
 	Header   map[string][]string `json:"header,omitempty"`
 	RemoteIP *remoteIP           `json:"remote_ip,omitempty"`
 
+	PathRegexp *pathRegexp `json:"path_regexp,omitempty"`
+
 	Not []match `json:"not,omitempty"`
+}
+
+type pathRegexp struct {
+	Pattern string `json:"pattern"`
 }
 
 type remoteIP struct {
@@ -720,7 +727,7 @@ func downloadLog(r node.Route) *handler {
 			continue
 		}
 		routes = append(routes, route{
-			Match: []match{{Host: a.Hostnames, Path: a.Downloads}},
+			Match: []match{{Host: a.Hostnames, PathRegexp: &pathRegexp{Pattern: downloadPattern(a.Downloads)}}},
 			Handle: []handler{
 				{Handler: "log_append", Key: "dl", Value: a.Tag[:strings.LastIndexByte(a.Tag, '.')]},
 				{Handler: "log_append", Key: "ip", Value: "{http.vars.client_ip}"},
@@ -731,6 +738,20 @@ func downloadLog(r node.Route) *handler {
 		return nil
 	}
 	return &handler{Handler: "subroute", Routes: routes}
+}
+
+// downloadPattern is the regular expression for download paths, where *
+// matches any run of characters, slashes included, as in excluded paths.
+func downloadPattern(paths []string) string {
+	alts := make([]string, len(paths))
+	for i, p := range paths {
+		parts := strings.Split(p, "*")
+		for j, part := range parts {
+			parts[j] = regexp.QuoteMeta(part)
+		}
+		alts[i] = strings.Join(parts, ".*")
+	}
+	return "^(?:" + strings.Join(alts, "|") + ")$"
 }
 
 // scriptInject is the dock_inject handler (cmd/dock-caddy, ADR 0106) that
@@ -1088,7 +1109,9 @@ func validTag(t string) bool {
 }
 
 func validDownload(p string) bool {
-	return strings.HasPrefix(p, "/") && len(p) <= 200 && !strings.ContainsAny(p, "{}?# \t\r\n")
+	return strings.HasPrefix(p, "/") && len(p) <= 200 && !strings.ContainsFunc(p, func(r rune) bool {
+		return r <= ' ' || r == 0x7f || strings.ContainsRune("{}?#", r)
+	})
 }
 
 func validPathPrefix(p string) bool {

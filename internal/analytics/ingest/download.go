@@ -59,7 +59,7 @@ func (in *Ingest) Download(d Download) {
 		in.stats.Excluded.Add(1)
 		return
 	}
-	if !in.limits.allow(d.End, false, site, d.IP, int64(len(path))) {
+	if !in.limits.allow(in.now(), false, site, d.IP, int64(len(path))) {
 		in.stats.Limited.Add(1)
 		return
 	}

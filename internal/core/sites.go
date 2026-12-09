@@ -163,8 +163,10 @@ func checkSettings(s apitypes.SiteSettings) error {
 			return invalid("at most 20 download paths")
 		}
 		for _, path := range *p {
-			if !strings.HasPrefix(path, "/") || len(path) > 200 || strings.ContainsAny(path, "{}?# ") {
-				return invalid("download path %q must start with / (and * matches anything), with no query, at most 200 characters", path)
+			if !strings.HasPrefix(path, "/") || len(path) > 200 || strings.ContainsFunc(path, func(r rune) bool {
+				return r <= ' ' || r == 0x7f || strings.ContainsRune("{}?#", r)
+			}) {
+				return invalid("download path %q must start with / (and * matches anything), with no query, spaces or control characters, at most 200 characters", path)
 			}
 		}
 	}

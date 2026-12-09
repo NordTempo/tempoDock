@@ -897,10 +897,10 @@ func TestIntegrationDownloads(t *testing.T) {
 		o.DisableTLS, o.TrafficAddr = true, conn.LocalAddr().String()
 	})
 	tc.applyRoutes(t, []node.Route{{Hostnames: []string{"dock.test"}, Upstream: backend(t, "app"), Traffic: true,
-		Analytics: []node.AnalyticsHosts{{Hostnames: []string{"dock.test"}, Tag: "3.40.981", Downloads: []string{"/install.sh", "/releases/*"}}}}})
+		Analytics: []node.AnalyticsHosts{{Hostnames: []string{"dock.test"}, Tag: "3.40.981", Downloads: []string{"/install.sh", "/releases/*.tar.gz"}}}}})
 	tc.get(t, tc.url("http", "dock.test", "/install.sh?v=1"))
 	tc.get(t, tc.url("http", "dock.test", "/"))
-	tc.get(t, tc.url("http", "dock.test", "/releases/v1.tar.gz"))
+	tc.get(t, tc.url("http", "dock.test", "/releases/v1/dock.tar.gz"))
 
 	counter := traffic.NewCounter()
 	var got []traffic.Download
@@ -918,7 +918,7 @@ func TestIntegrationDownloads(t *testing.T) {
 		counter.Add(buf[:n])
 	}
 	if len(got) != 2 || got[0].Group != "3.40" || got[0].Path != "/install.sh" || got[0].IP != "127.0.0.1" || got[0].Status != 200 ||
-		got[1].Path != "/releases/v1.tar.gz" {
+		got[1].Path != "/releases/v1/dock.tar.gz" {
 		t.Errorf("downloads = %+v", got)
 	}
 }

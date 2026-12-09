@@ -15,13 +15,15 @@ rightly distrust. The request for the file itself reaches Dock anyway.
 
 ## Decision
 
-**A site setting, `downloads`**: up to 20 paths (Caddy path patterns, `*`
-for any run of characters, no placeholders or query) whose requests
+**A site setting, `downloads`**: up to 20 paths (`*` for any run of
+characters, slashes included, as in excluded paths; no placeholders,
+query, spaces or control characters) whose requests
 count. It goes to the routes with the site's analytics group
 (`node.AnalyticsHosts.Downloads`), like `crawlers`.
 
 **Caddy marks the lines; the node makes the events.** On a counted
 route, a subroute matching the group's hostnames and download paths
+(one `path_regexp`: Caddy's `path` matcher's middle `*` stops at `/`)
 adds `dl` (the site and service, `3.40`: `log_append` takes one
 placeholder or plain text, and a keyed route's release is a file
 placeholder) and `ip` (the client's address) to the access log line the

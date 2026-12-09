@@ -97,7 +97,8 @@ func TestSiteAutoScript(t *testing.T) {
 }
 
 // A site's download paths go to its service's route at once, and its
-// privacy status lists them; a path with a query is refused.
+// privacy status lists them; a path with a query or a control character
+// is refused.
 func TestSiteDownloads(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
@@ -117,9 +118,11 @@ func TestSiteDownloads(t *testing.T) {
 	}) {
 		t.Errorf("privacy = %+v", s.Privacy.Features)
 	}
-	bad := []string{"/install.sh?v=1"}
-	if _, err := h.c.UpdateSite(h.ctx, testSystem, "shop", site.Name, apitypes.UpdateSiteRequest{Settings: apitypes.SiteSettings{Downloads: &bad}}); err == nil {
-		t.Errorf("a query: %v", err)
+	for _, p := range []string{"/install.sh?v=1", "/install.sh\n"} {
+		bad := []string{p}
+		if _, err := h.c.UpdateSite(h.ctx, testSystem, "shop", site.Name, apitypes.UpdateSiteRequest{Settings: apitypes.SiteSettings{Downloads: &bad}}); err == nil {
+			t.Errorf("%q was saved", p)
+		}
 	}
 	if _, err := h.c.UpdateSite(h.ctx, testSystem, "shop", site.Name, apitypes.UpdateSiteRequest{Reset: []string{"downloads"}}); err != nil {
 		t.Fatal(err)
