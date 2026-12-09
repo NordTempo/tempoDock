@@ -37,6 +37,10 @@ func sitePrivacy(set apitypes.SiteSettings) apitypes.SitePrivacy {
 		}
 		p.Features = append(p.Features, apitypes.PrivacyFeature{Name: "Errors and Web Vitals", Consent: basics, Why: why})
 	}
+	if len(*set.Downloads) > 0 {
+		p.Features = append(p.Features, apitypes.PrivacyFeature{Name: "Downloads", Consent: apitypes.PrivacyNotNeeded,
+			Why: "Counted from the request the server answers anyway: nothing runs on the device, so nothing waits for consent."})
+	}
 	replay := *set.Replay
 	if replay {
 		f := apitypes.PrivacyFeature{Name: "Session replay, " + strconv.Itoa(*set.ReplaySampleRate) + "%",

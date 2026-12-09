@@ -541,6 +541,7 @@ func TestRenderAnalytics(t *testing.T) {
 		"a placeholder in the tag":    {Hostnames: []string{"shop.example.com"}, Tag: "{http.request.host}"},
 		"two numbers":                 {Hostnames: []string{"shop.example.com"}, Tag: "3.40"},
 		"a hostname of another route": {Hostnames: []string{"evil.example.com"}, Tag: "3.40.981"},
+		"a placeholder in a download": {Hostnames: []string{"shop.example.com"}, Tag: "3.40.981", Downloads: []string{"/{http.request.host}"}},
 	} {
 		bad := []node.Route{{Hostnames: []string{"shop.example.com"}, Upstream: "127.0.0.1:20001", Analytics: []node.AnalyticsHosts{a}}}
 		if _, err := Render(opts, bad, nil); err == nil {

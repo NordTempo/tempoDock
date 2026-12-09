@@ -13610,6 +13610,8 @@ export interface components {
             crawlers?: {
                 [key: string]: string;
             };
+            /** @description Paths whose requests count as a download event from any client, curl and wget too (no script runs for them), e.g. /install.sh; * matches any run of characters */
+            downloads?: string[];
             /** Format: int64 */
             error_retention_days?: number;
             /** @description Collect errors and Web Vitals (phase A2) */

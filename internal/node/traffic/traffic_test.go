@@ -145,6 +145,25 @@ func TestCounterSendsTracedRequests(t *testing.T) {
 	}
 }
 
+// A line Caddy marked as a download goes to OnDownload with its site and
+// service, the client's address and the path without its query, and
+// counts like any other line; an unmarked one only counts.
+func TestCounterSendsDownloads(t *testing.T) {
+	c := NewCounter()
+	var got []Download
+	c.OnDownload(func(d Download) { got = append(got, d) })
+	c.Add([]byte(`{"ts":1800000000.25,"request":{"method":"GET","host":"Dock.example.com","uri":"/install.sh?v=1"},"status":200,"ua":"curl/8.5.0","dl":"3.40","ip":"203.0.113.7"}`))
+	c.Add([]byte(`{"request":{"method":"GET","host":"dock.example.com","uri":"/"},"status":200,"ua":"curl/8.5.0"}`))
+	want := Download{Group: "3.40", Host: "dock.example.com", Method: "GET", Path: "/install.sh", Status: 200, IP: "203.0.113.7", UA: "curl/8.5.0",
+		End: time.UnixMilli(1_800_000_000_250)}
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("downloads = %+v, want %+v", got, want)
+	}
+	if h, _ := c.DrainTraffic(t.Context()); len(h) != 1 || h[0].Requests != 2 {
+		t.Errorf("counts = %+v", h)
+	}
+}
+
 // TestCounterCountsBots counts requests by the bot their user agent names,
 // and those crawler rules refused or slowed, and leaves browsers and lines
 // without a user agent field out of them.

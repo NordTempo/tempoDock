@@ -883,6 +883,46 @@ func TestIntegrationTraffic(t *testing.T) {
 	}
 }
 
+// TestIntegrationDownloads marks the access log line of a request for a
+// group's download path with the group's site and service and the
+// client's address, which the counter hands on; other paths stay
+// unmarked and keep the address out of the log.
+func TestIntegrationDownloads(t *testing.T) {
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	tc := startCaddyWith(t, func(o *Options) {
+		o.DisableTLS, o.TrafficAddr = true, conn.LocalAddr().String()
+	})
+	tc.applyRoutes(t, []node.Route{{Hostnames: []string{"dock.test"}, Upstream: backend(t, "app"), Traffic: true,
+		Analytics: []node.AnalyticsHosts{{Hostnames: []string{"dock.test"}, Tag: "3.40.981", Downloads: []string{"/install.sh", "/releases/*.tar.gz"}}}}})
+	tc.get(t, tc.url("http", "dock.test", "/install.sh?v=1"))
+	tc.get(t, tc.url("http", "dock.test", "/"))
+	tc.get(t, tc.url("http", "dock.test", "/releases/v1/dock.tar.gz"))
+
+	counter := traffic.NewCounter()
+	var got []traffic.Download
+	counter.OnDownload(func(d traffic.Download) { got = append(got, d) })
+	buf := make([]byte, 64<<10)
+	for i := range 3 {
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		n, _, err := conn.ReadFrom(buf)
+		if err != nil {
+			t.Fatalf("line %d: %v", i, err)
+		}
+		if i == 1 && bytes.Contains(buf[:n], []byte(`"ip"`)) {
+			t.Errorf("a line for another path has the address: %s", buf[:n])
+		}
+		counter.Add(buf[:n])
+	}
+	if len(got) != 2 || got[0].Group != "3.40" || got[0].Path != "/install.sh" || got[0].IP != "127.0.0.1" || got[0].Status != 200 ||
+		got[1].Path != "/releases/v1/dock.tar.gz" {
+		t.Errorf("downloads = %+v", got)
+	}
+}
+
 // TestIntegrationEdgeTrace serves a traced route with a real Caddy (ADR
 // 0075): the visitor's traceparent never reaches the app, Caddy's own
 // does, and the access log line has the trace and span IDs it passed on,

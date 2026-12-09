@@ -19934,6 +19934,14 @@
             "description": "What Dock's proxy does with bots, by kind (ai-training, ai-search, ai-agent, search, seo, preview, monitor, scanner, automation, client) or by company (OpenAI, Meta...): allow, slow (60 requests a minute, then 429) or block (403; /robots.txt is still served). A company's rule wins over its bots' kind's",
             "type": "object"
           },
+          "downloads": {
+            "description": "Paths whose requests count as a download event from any client, curl and wget too (no script runs for them), e.g. /install.sh; * matches any run of characters",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
           "error_retention_days": {
             "format": "int64",
             "maximum": 3650,

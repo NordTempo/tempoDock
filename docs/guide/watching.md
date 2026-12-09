@@ -231,6 +231,17 @@ saved. From the CLI, `dock analytics site set shop.example.com --crawler
 ai-training=block --crawler OpenAI=allow`; `dock analytics defaults set`
 sets them for every site.
 
+**Downloads.** A file fetched with `curl` or `wget` runs no script, so
+a site can name paths whose requests count anyway: `dock analytics site
+set shop --download /install.sh --download '/releases/*'`, or
+**Downloads** in its settings. Dock's proxy counts each served `GET` of
+one as a `download` event, with the file and the client (`curl`,
+`Wget`, `browser`...) as its properties, and the visitor and country
+counted as for a page view. Crawlers and scanners are left out, and the
+site's ignored addresses and excluded paths apply. They are in the
+**Events** view, and `dock analytics events shop download` lists them.
+Nothing runs on the visitor's device, so nothing waits for consent.
+
 **Releases.** At the bottom of the Overview, the newest releases of the
 site's service each get the time since they went live against as long
 a time before, up to a week each side, with a verdict (**Show all**

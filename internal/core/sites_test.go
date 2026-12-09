@@ -96,6 +96,42 @@ func TestSiteAutoScript(t *testing.T) {
 	}
 }
 
+// A site's download paths go to its service's route at once, and its
+// privacy status lists them; a path with a query or a control character
+// is refused.
+func TestSiteDownloads(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
+	h.deploy(web, "nginx:1")
+	h.domain(web, "shop.example.com")
+	site := h.countVisits(web)
+	paths := []string{"/install.sh", "/releases/*"}
+	s, err := h.c.UpdateSite(h.ctx, testSystem, "shop", site.Name, apitypes.UpdateSiteRequest{Settings: apitypes.SiteSettings{Downloads: &paths}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := analyticsRoute(h, "shop.example.com"); !slices.Equal(r.Downloads, paths) {
+		t.Errorf("route downloads = %v, want %v", r.Downloads, paths)
+	}
+	if !slices.ContainsFunc(s.Privacy.Features, func(f apitypes.PrivacyFeature) bool {
+		return f.Name == "Downloads" && f.Consent == apitypes.PrivacyNotNeeded
+	}) {
+		t.Errorf("privacy = %+v", s.Privacy.Features)
+	}
+	for _, p := range []string{"/install.sh?v=1", "/install.sh\n"} {
+		bad := []string{p}
+		if _, err := h.c.UpdateSite(h.ctx, testSystem, "shop", site.Name, apitypes.UpdateSiteRequest{Settings: apitypes.SiteSettings{Downloads: &bad}}); err == nil {
+			t.Errorf("%q was saved", p)
+		}
+	}
+	if _, err := h.c.UpdateSite(h.ctx, testSystem, "shop", site.Name, apitypes.UpdateSiteRequest{Reset: []string{"downloads"}}); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := analyticsRoute(h, "shop.example.com"); len(r.Downloads) != 0 {
+		t.Errorf("reset, and the route still counts %v", r.Downloads)
+	}
+}
+
 // A site's crawler rules go to its service's route, the site's own over
 // the platform's defaults; rules for what Dock doesn't know are refused
 // (ADR 0123).

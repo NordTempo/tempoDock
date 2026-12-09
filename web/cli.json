@@ -711,6 +711,9 @@
     "crawler": {
      "type": "stringArray"
     },
+    "download": {
+     "type": "stringArray"
+    },
     "error-retention-days": {
      "type": "int"
     },
@@ -1242,6 +1245,9 @@
     "crawler": {
      "type": "stringArray"
     },
+    "download": {
+     "type": "stringArray"
+    },
     "error-retention-days": {
      "type": "int"
     },
@@ -1295,6 +1301,7 @@
    "examples": [
     "dock analytics site set shop.example.com --exclude-path '/admin/*' --ignore-ip 203.0.113.0/24",
     "dock analytics site set shop.example.com --crawler ai-training=block --crawler OpenAI=allow",
+    "dock analytics site set shop.example.com --download /install.sh --download '/releases/*'",
     "dock analytics site set shop.example.com --reset excluded_paths"
    ]
   },
