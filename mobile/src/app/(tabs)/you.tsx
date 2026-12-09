@@ -9,6 +9,7 @@ import {
   usePlatformLogins,
 } from "../../api/accounts.ts";
 import { ApiError, api, done } from "../../api/client.ts";
+import { unregisterPhone } from "../../push/push.ts";
 import { host } from "../../ui/describe.ts";
 import { Button, Failure, Row, Section, s, Title } from "../../ui/kit.tsx";
 
@@ -19,6 +20,7 @@ export default function You() {
 
   const signOut = async (account: Account) => {
     setError(undefined);
+    await unregisterPhone(account);
     try {
       await done(api(account).DELETE("/api/v1/me/token"));
     } catch (e) {

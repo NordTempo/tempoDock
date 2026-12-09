@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { pushTarget } from "./target.ts";
+
+const accounts = ["dock.example.com~acme"];
+
+test("a push about an alert opens that alert", () => {
+  assert.deepEqual(
+    pushTarget({ account: "dock.example.com~acme", alert: 42 }, accounts),
+    {
+      pathname: "/alert/[account]/[id]",
+      params: { account: "dock.example.com~acme", id: "42" },
+    },
+  );
+});
+
+test("a group of alerts opens the Inbox", () => {
+  assert.equal(pushTarget({ account: "dock.example.com~acme" }, accounts), "/");
+});
+
+test("a push for an account that signed out opens nothing", () => {
+  assert.equal(
+    pushTarget({ account: "old~org", alert: 1 }, accounts),
+    undefined,
+  );
+  assert.equal(pushTarget("junk", accounts), undefined);
+});
