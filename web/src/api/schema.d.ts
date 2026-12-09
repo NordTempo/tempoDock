@@ -125,7 +125,7 @@ export interface paths {
         };
         /**
          * List alerts
-         * @description The organization's open alerts (its projects and services), critical first, then newest first; with platform, the platform's (servers, Dock itself), for operators. With all, every alert including resolved ones, newest first and paged with before. Live changes arrive as `alert` events.
+         * @description The organization's open alerts (its projects and services), critical first, then newest first; with platform, the platform's (servers, Dock itself), for operators. With all, every alert including resolved ones, newest first and paged with before; with resolved_since, those resolved since then. Live changes arrive as `alert` events.
          */
         get: operations["list-alerts"];
         put?: never;
@@ -11153,6 +11153,8 @@ export interface components {
             sso_label?: string;
             two_factor?: string;
             two_factor_required?: string;
+            /** @enum {string} */
+            user_platform?: "operator" | "viewer";
         };
         MemoryPart: {
             /** Format: int64 */
@@ -15551,9 +15553,11 @@ export interface operations {
                 platform?: boolean;
                 /** @description Include resolved alerts */
                 all?: boolean;
-                /** @description With all: only alerts with a smaller ID (paging) */
+                /** @description Only alerts resolved at or after this time (RFC 3339), newest first and paged like all */
+                resolved_since?: string;
+                /** @description With all or resolved_since: only alerts with a smaller ID (paging) */
                 before?: number;
-                /** @description With all: how many */
+                /** @description With all or resolved_since: how many */
                 limit?: number;
             };
             header?: never;

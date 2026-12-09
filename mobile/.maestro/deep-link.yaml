@@ -1,0 +1,9 @@
+# dock://sign-in?server= fills the server in and contacts nothing.
+appId: com.nordtempo.dock
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- openLink: dock://sign-in?server=${SERVER}
+- assertVisible: ${SERVER}
+- assertVisible: Continue

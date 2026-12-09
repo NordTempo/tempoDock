@@ -11,7 +11,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useAccounts } from "../../api/accounts.ts";
 import { useOverviews } from "../../data/queries.ts";
 import { host, serviceState } from "../../ui/describe.ts";
-import { Chip, Failure, Row, Section, s, Title } from "../../ui/kit.tsx";
+import { Chip, Row, Section, s, Title } from "../../ui/kit.tsx";
+import { Status } from "../../ui/status.tsx";
 import { color } from "../../ui/theme.ts";
 
 export default function Services() {
@@ -67,6 +68,7 @@ export default function Services() {
       >
         <Title aside={<Chip>{total}</Chip>}>Services</Title>
         <TextInput
+          accessibilityLabel="Search services"
           value={query}
           onChangeText={setQuery}
           placeholder="Search services"
@@ -76,11 +78,7 @@ export default function Services() {
           clearButtonMode="while-editing"
           style={styles.search}
         />
-        {overviews.failed.map(({ account, error }) => (
-          <Failure key={account.key}>
-            {host(account.server)}: {error.message}
-          </Failure>
-        ))}
+        <Status of={overviews} />
         {groups.map((g) =>
           g.services.length ? (
             <View key={g.key}>
@@ -113,7 +111,8 @@ export default function Services() {
 
 const styles = StyleSheet.create({
   search: {
-    height: 44,
+    minHeight: 44,
+    paddingVertical: 10,
     borderRadius: 12,
     backgroundColor: "#141416",
     borderWidth: 1,

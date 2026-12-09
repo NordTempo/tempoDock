@@ -33,7 +33,7 @@ type Actor struct {
 	// Operator is true for the operator role (withPlatform sets both).
 	// platformOnly marks a platform credential, which acts in no org;
 	// userPlatform is the platform role of the person an org login acts
-	// for, which it doesn't have, to say why in a refusal.
+	// for, which it doesn't have: Me reports it, and refusals say why.
 	Platform apitypes.PlatformRole
 	Operator bool
 	// grants are what a person holds in the org (ADR 0080), and
@@ -125,7 +125,7 @@ func (a Actor) platform() Actor {
 func (a Actor) Me() apitypes.Me {
 	return apitypes.Me{
 		Kind: a.Kind, Name: a.Name, Email: a.Email, DisplayName: a.DisplayName, Scope: a.Scope, Org: a.orgShown(), Operator: a.Operator,
-		Platform: a.Platform, PlatformLogin: a.platformOnly,
+		Platform: a.Platform, PlatformLogin: a.platformOnly, UserPlatform: a.userPlatform,
 		Project: a.ProjectName, Environment: a.EnvironmentName,
 		TwoFactor: a.Factor, TwoFactorRequired: a.twoFactorRequired(),
 		SSO: a.SSOProvider, SSOLabel: a.SSOLabel, AccessModel: a.accessModel(),

@@ -1100,7 +1100,7 @@ func (c *Core) ListAlerts(ctx context.Context, a Actor, platform, all bool, limi
 	if err != nil {
 		return nil, err
 	}
-	sees := func(r store.Alert) bool { return alertOrgID(r) == org && (org == 0 || a.seesAlert(r)) }
+	sees := seesIn(a, org)
 	if !all {
 		c.alerts.mu.Lock()
 		out := make([]apitypes.Alert, 0, len(c.alerts.open))
@@ -1113,23 +1113,56 @@ func (c *Core) ListAlerts(ctx context.Context, a Actor, platform, all bool, limi
 		sortAlerts(out)
 		return out, nil
 	}
+	return pageAlerts(limit, beforeID, sees, func(before, n int64) ([]store.Alert, error) {
+		return c.store.ListAlerts(ctx, store.ListAlertsParams{Org: org, BeforeID: before, MaxRows: n})
+	})
+}
+
+// ListResolvedAlerts returns the alerts of the actor's org (with platform,
+// the platform's) resolved at or after since, newest first, limit at most
+// maxAlertList and paged with beforeID like ListAlerts with all.
+func (c *Core) ListResolvedAlerts(ctx context.Context, a Actor, platform bool, since time.Time, limit int, beforeID int64) ([]apitypes.Alert, error) {
+	org, err := alertsIn(a, platform, apitypes.ScopeRead, "reading alerts")
+	if err != nil {
+		return nil, err
+	}
+	since = since.UTC()
+	return pageAlerts(limit, beforeID, seesIn(a, org), func(before, n int64) ([]store.Alert, error) {
+		return c.store.ListResolvedAlerts(ctx, store.ListResolvedAlertsParams{ResolvedSince: &since, Org: org, BeforeID: before, MaxRows: n})
+	})
+}
+
+// pageAlerts reads rows newest first, before beforeID, until limit of them
+// are seen or none are left: a page short of limit is the last, however
+// many rows the actor may not see.
+func pageAlerts(limit int, beforeID int64, sees func(store.Alert) bool, read func(before, n int64) ([]store.Alert, error)) ([]apitypes.Alert, error) {
 	if limit <= 0 || limit > maxAlertList {
 		limit = maxAlertList
 	}
 	if beforeID <= 0 {
 		beforeID = math.MaxInt64
 	}
-	rows, err := c.store.ListAlerts(ctx, store.ListAlertsParams{Org: org, BeforeID: beforeID, MaxRows: int64(limit)})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]apitypes.Alert, 0, len(rows))
-	for _, r := range rows {
-		if sees(r) {
-			out = append(out, toAlert(r))
+	out := make([]apitypes.Alert, 0, limit)
+	for len(out) < limit {
+		rows, err := read(beforeID, int64(limit))
+		if err != nil {
+			return nil, err
 		}
+		for _, r := range rows {
+			if sees(r) && len(out) < limit {
+				out = append(out, toAlert(r))
+			}
+		}
+		if len(rows) < limit {
+			break
+		}
+		beforeID = rows[len(rows)-1].ID
 	}
 	return out, nil
+}
+
+func seesIn(a Actor, org int64) func(store.Alert) bool {
+	return func(r store.Alert) bool { return alertOrgID(r) == org && (org == 0 || a.seesAlert(r)) }
 }
 
 func sortAlerts(as []apitypes.Alert) {

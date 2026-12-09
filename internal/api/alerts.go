@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -39,13 +40,17 @@ func registerAlerts(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "list-alerts", Method: http.MethodGet, Path: Prefix + "/alerts",
 		Summary: "List alerts", Tags: tags,
-		Description: "The organization's open alerts (its projects and services), critical first, then newest first; with platform, the platform's (servers, Dock itself), for operators. With all, every alert including resolved ones, newest first and paged with before. Live changes arrive as `alert` events.",
+		Description: "The organization's open alerts (its projects and services), critical first, then newest first; with platform, the platform's (servers, Dock itself), for operators. With all, every alert including resolved ones, newest first and paged with before; with resolved_since, those resolved since then. Live changes arrive as `alert` events.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		PlatformQuery
-		All    bool  `query:"all" doc:"Include resolved alerts"`
-		Before int64 `query:"before" doc:"With all: only alerts with a smaller ID (paging)"`
-		Limit  int   `query:"limit" default:"100" minimum:"1" maximum:"500" doc:"With all: how many"`
+		All           bool      `query:"all" doc:"Include resolved alerts"`
+		ResolvedSince time.Time `query:"resolved_since" doc:"Only alerts resolved at or after this time (RFC 3339), newest first and paged like all"`
+		Before        int64     `query:"before" doc:"With all or resolved_since: only alerts with a smaller ID (paging)"`
+		Limit         int       `query:"limit" default:"100" minimum:"1" maximum:"500" doc:"With all or resolved_since: how many"`
 	}) (*out[[]apitypes.Alert], error) {
+		if !in.ResolvedSince.IsZero() {
+			return reply(s.core.ListResolvedAlerts(ctx, actor, in.Platform, in.ResolvedSince, in.Limit, in.Before))
+		}
 		return reply(s.core.ListAlerts(ctx, actor, in.Platform, in.All, in.Limit, in.Before))
 	})
 	authed(s, a, huma.Operation{

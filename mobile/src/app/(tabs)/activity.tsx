@@ -13,7 +13,8 @@ import type { AuditEvent } from "../../api/schema.ts";
 import { useActivity } from "../../data/queries.ts";
 import { host } from "../../ui/describe.ts";
 import { ago } from "../../ui/format.ts";
-import { Failure, Row, s, Title } from "../../ui/kit.tsx";
+import { Row, s, Title } from "../../ui/kit.tsx";
+import { Status } from "../../ui/status.tsx";
 import { color } from "../../ui/theme.ts";
 
 const filters = {
@@ -70,11 +71,7 @@ export default function Activity() {
             </Pressable>
           ))}
         </View>
-        {activity.failed.map(({ account, error }) => (
-          <Failure key={account.key}>
-            {host(account.server)}: {error.message}
-          </Failure>
-        ))}
+        <Status of={activity} />
         {events.map((e) => (
           <Row
             key={`${e.account.key}/${e.id}`}
@@ -96,7 +93,7 @@ export default function Activity() {
 }
 
 const styles = StyleSheet.create({
-  chips: { flexDirection: "row", gap: 6, marginBottom: 6 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 6 },
   chip: {
     borderWidth: 1,
     borderColor: color.edge,

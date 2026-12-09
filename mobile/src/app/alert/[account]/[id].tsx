@@ -4,7 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Approval } from "../../../actions/approval.tsx";
 import { decision } from "../../../actions/decide.ts";
 import { ServiceActions } from "../../../actions/service-actions.tsx";
-import { useAccounts } from "../../../api/accounts.ts";
+import { useAccounts, usePlatformLogins } from "../../../api/accounts.ts";
 import { useOpenAlerts, useRecentlyResolved } from "../../../data/queries.ts";
 import { bucket } from "../../../inbox/rank.ts";
 import { host, place } from "../../../ui/describe.ts";
@@ -24,7 +24,9 @@ export default function AlertScreen() {
     id: string;
     decide?: string;
   }>();
-  const accounts = useAccounts();
+  const orgs = useAccounts();
+  const platformLogins = usePlatformLogins();
+  const accounts = orgs && [...orgs, ...(platformLogins ?? [])];
   const open = useOpenAlerts();
   const resolved = useRecentlyResolved();
   const alert = [...open.data, ...resolved.data].find(

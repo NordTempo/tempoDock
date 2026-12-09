@@ -23,9 +23,16 @@ const task = "dock.lockscreen";
  * up.
  */
 export async function refreshLockscreen() {
-  const accounts = await loadAccounts();
+  const signedIn = await loadAccounts();
+  const accounts = signedIn.filter((a) => !a.platform);
   const alerts = await Promise.allSettled(
-    accounts.map((a) => list(api(a).GET("/api/v1/alerts"))),
+    signedIn.map((a) =>
+      list(
+        api(a).GET("/api/v1/alerts", {
+          params: { query: { platform: !!a.platform } },
+        }),
+      ),
+    ),
   );
   const services = await Promise.allSettled(
     accounts.map(async (account) => {
@@ -54,7 +61,7 @@ export async function refreshLockscreen() {
           r.status === "fulfilled" ? r.value : [],
         ),
         unreachable: new Set(
-          accounts
+          signedIn
             .filter((_, i) => alerts[i]?.status === "rejected")
             .map((a) => a.server),
         ).size,

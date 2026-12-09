@@ -1,0 +1,63 @@
+# Signs in when the app isn't: the browser approval `dock login` uses,
+# with the code read from the app and pasted on the server's page.
+appId: com.nordtempo.dock
+---
+- launchApp
+- runFlow:
+    when:
+      visible:
+        id: server
+    commands:
+      - tapOn:
+          id: server
+      - inputText: ${SERVER}
+      - tapOn: Continue
+      - extendedWaitUntil:
+          visible: Copied. Waiting for your approval.
+          timeout: 15000
+          optional: true
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn: Done
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - back
+      - copyTextFrom:
+          id: login-code
+      - tapOn: Open the page again
+      - runFlow:
+          when:
+            visible: Email
+          commands:
+            - tapOn: Email
+            - inputText: ${EMAIL}
+            - tapOn: Password
+            - inputText: ${PASSWORD}
+            - tapOn: Sign in
+      - tapOn: XXXX-XXXX
+      - pasteText
+      - tapOn:
+          text: Approve
+          enabled: true
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - back
+      - runFlow:
+          when:
+            visible: Which organization is this phone for?
+          commands:
+            - tapOn: ${ORG}
+      - runFlow:
+          when:
+            visible: Not now
+          commands:
+            - tapOn: Not now
+- extendedWaitUntil:
+    visible: Inbox
+    timeout: 20000

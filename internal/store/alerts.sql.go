@@ -670,6 +670,71 @@ func (q *Queries) ListOpenAlerts(ctx context.Context) ([]Alert, error) {
 	return items, nil
 }
 
+const listResolvedAlerts = `-- name: ListResolvedAlerts :many
+SELECT id, "key", kind, severity, title, message, project, environment, service, server, opened_at, updated_at, resolved_at, project_id, service_id, command, target, org_id, muted_by, count, cleared_at FROM alerts
+WHERE resolved_at >= ?1 AND coalesce(org_id, 0) = +CAST(?2 AS INTEGER) AND id < +?3
+ORDER BY id DESC LIMIT +?4
+`
+
+type ListResolvedAlertsParams struct {
+	ResolvedSince *time.Time
+	Org           int64
+	BeforeID      int64
+	MaxRows       int64
+}
+
+// An org's alerts (org 0: the platform's) resolved at or after
+// resolved_since, newest first; page with before_id.
+func (q *Queries) ListResolvedAlerts(ctx context.Context, arg ListResolvedAlertsParams) ([]Alert, error) {
+	rows, err := q.db.QueryContext(ctx, listResolvedAlerts,
+		arg.ResolvedSince,
+		arg.Org,
+		arg.BeforeID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Alert
+	for rows.Next() {
+		var i Alert
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Kind,
+			&i.Severity,
+			&i.Title,
+			&i.Message,
+			&i.Project,
+			&i.Environment,
+			&i.Service,
+			&i.Server,
+			&i.OpenedAt,
+			&i.UpdatedAt,
+			&i.ResolvedAt,
+			&i.ProjectID,
+			&i.ServiceID,
+			&i.Command,
+			&i.Target,
+			&i.OrgID,
+			&i.MutedBy,
+			&i.Count,
+			&i.ClearedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const openAlert = `-- name: OpenAlert :one
 INSERT INTO alerts (key, kind, severity, title, message, project, environment, service, server, opened_at, updated_at, project_id, service_id, command, target, org_id, muted_by)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

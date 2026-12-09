@@ -1,0 +1,13 @@
+# A fresh install signs in up to the server's page in the browser.
+appId: com.nordtempo.dock
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- tapOn:
+    id: server
+- inputText: ${SERVER}
+- tapOn: Continue
+- extendedWaitUntil:
+    visible: Sign in to approve a dock login
+    timeout: 20000

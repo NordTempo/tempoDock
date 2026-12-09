@@ -6,13 +6,14 @@ import {
   type Account,
   useAccountActions,
   useAccounts,
+  usePlatformLogins,
 } from "../../api/accounts.ts";
 import { ApiError, api, done } from "../../api/client.ts";
 import { host } from "../../ui/describe.ts";
 import { Button, Failure, Row, Section, s, Title } from "../../ui/kit.tsx";
 
 export default function You() {
-  const accounts = useAccounts() ?? [];
+  const accounts = [...(useAccounts() ?? []), ...(usePlatformLogins() ?? [])];
   const { remove } = useAccountActions();
   const [error, setError] = useState<string>();
 
@@ -28,7 +29,12 @@ export default function You() {
         return;
       }
     }
-    await remove(account.key);
+    await forget(account);
+  };
+  // A server's platform login goes with its last organization.
+  const forget = async (account: Account) => {
+    const platform = await remove(account.key);
+    if (platform) await signOut(platform);
   };
   const keepOrForget = (account: Account, message: string) => {
     const what = `Couldn't revoke the token on ${host(account.server)}: ${message}`;
@@ -44,13 +50,13 @@ export default function You() {
         {
           text: "Forget",
           style: "destructive",
-          onPress: () => void remove(account.key),
+          onPress: () => void forget(account),
         },
       ],
     );
   };
   const confirm = (account: Account) => {
-    const what = `Sign out of ${account.org} on ${host(account.server)}?`;
+    const what = `Sign out of ${account.org || "the platform"} on ${host(account.server)}?`;
     if (Platform.OS === "web") {
       void signOut(account);
       return;
@@ -74,7 +80,7 @@ export default function You() {
           <Row
             key={a.key}
             title={host(a.server)}
-            sub={`${a.user} · ${a.org}`}
+            sub={`${a.user} · ${a.platform ? `platform ${a.platform}` : a.org}`}
             right="Sign out"
             onPress={() => confirm(a)}
           />

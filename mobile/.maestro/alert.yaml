@@ -1,0 +1,20 @@
+# An open alert opens from the Inbox with its facts, and goes back.
+appId: com.nordtempo.dock
+---
+- runFlow: subflows/signed-in.yaml
+- scrollUntilVisible:
+    element: ${ALERT}
+- tapOn: ${ALERT}
+- assertVisible: Opened
+- assertVisible: ${ALERT}
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: Back
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- assertVisible: Inbox

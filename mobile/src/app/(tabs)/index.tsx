@@ -15,8 +15,9 @@ import {
 import { type Bucket, sections } from "../../inbox/rank.ts";
 import { WatchButton } from "../../lockscreen";
 import { alertTone, host, place, serviceState } from "../../ui/describe.ts";
-import { ago, plural } from "../../ui/format.ts";
-import { Chip, Failure, Muted, Row, Section, s, Title } from "../../ui/kit.tsx";
+import { ago, plural, today } from "../../ui/format.ts";
+import { Chip, Muted, Row, Section, s, Title } from "../../ui/kit.tsx";
+import { Status } from "../../ui/status.tsx";
 import { color } from "../../ui/theme.ts";
 
 const headings: Record<Bucket, { label: string; tone?: "fail" }> = {
@@ -50,8 +51,16 @@ export default function Inbox() {
     ]);
     setRefreshing(false);
   };
-  const where = (a: From<Alert>) =>
-    many ? `${place(a)} · ${host(a.account.server)}` : place(a);
+  const where = (a: From<Alert>) => {
+    const at = a.account.platform ? `${place(a)} · platform` : place(a);
+    return many ? `${at} · ${host(a.account.server)}` : at;
+  };
+  const resolvedToday = resolved.data
+    .filter((a) => a.resolved_at && today(a.resolved_at))
+    .sort(
+      (a, b) =>
+        Date.parse(b.resolved_at ?? "") - Date.parse(a.resolved_at ?? ""),
+    );
 
   return (
     <SafeAreaView style={s.page} edges={["top"]}>
@@ -66,11 +75,7 @@ export default function Inbox() {
         }
       >
         <Title aside={<Chip>{plural(servers, "server")}</Chip>}>Inbox</Title>
-        {open.failed.map(({ account, error }) => (
-          <Failure key={account.key}>
-            {host(account.server)}: {error.message}
-          </Failure>
-        ))}
+        <Status of={open} age />
         {quiet ? (
           <Calm
             services={
@@ -131,10 +136,10 @@ export default function Inbox() {
         {quiet && !deploys.pending && !deploys.failed.length ? (
           <Today deploys={deploys.data} />
         ) : null}
-        {resolved.data.length ? (
+        {resolvedToday.length ? (
           <>
-            <Section>Recently resolved</Section>
-            {resolved.data.map((alert) => (
+            <Section>Resolved today</Section>
+            {resolvedToday.map((alert) => (
               <Row
                 key={`${alert.account.key}/${alert.id}`}
                 tone="off"

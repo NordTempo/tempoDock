@@ -4,7 +4,9 @@ import { Platform } from "react-native";
 
 /**
  * A signed-in organization on a Dock server: where to call, who for, and
- * the token (kept in the keychain, never in the list itself).
+ * the token (kept in the keychain, never in the list itself). A platform
+ * login (`platform` is its role) reads the server's own alerts and acts
+ * in no organization: its org is "".
  */
 export type Account = {
   /** server and org, unique per account and safe in a route. */
@@ -13,6 +15,7 @@ export type Account = {
   org: string;
   user: string;
   operator: boolean;
+  platform?: "operator" | "viewer";
   token: string;
 };
 
@@ -36,11 +39,15 @@ const store =
         del: (k: string) => SecureStore.deleteItemAsync(k),
       };
 
-/** The account key for a server's organization. */
+/** The account key for a server's organization, "" for its platform login. */
 export const accountKey = (server: string, org: string) =>
   `${new URL(server).host}~${org}`;
 
-async function load(): Promise<Account[]> {
+/**
+ * Every signed-in account and platform login, read from the keychain;
+ * also outside React, as background tasks do.
+ */
+export async function loadAccounts(): Promise<Account[]> {
   const raw = await store.get(listKey);
   const list: Stored[] = raw ? JSON.parse(raw) : [];
   const accounts = await Promise.all(
@@ -59,14 +66,30 @@ async function save(accounts: Account[]) {
 
 const queryKey = ["accounts"] as const;
 
-/** Every signed-in account, loaded once from the keychain. */
-export function useAccounts() {
-  const { data } = useQuery({
+const orgs = (list: Account[]) => list.filter((a) => !a.platform);
+const platforms = (list: Account[]) => list.filter((a) => a.platform);
+
+const useStored = <T>(select: (list: Account[]) => T) =>
+  useQuery({
     queryKey,
-    queryFn: load,
+    queryFn: loadAccounts,
     staleTime: Number.POSITIVE_INFINITY,
+    select,
   });
-  return data;
+
+/** Every signed-in organization, loaded once from the keychain. */
+export const useAccounts = () => useStored(orgs).data;
+
+/** Every platform login, at most one per server. */
+export const usePlatformLogins = () => useStored(platforms).data;
+
+/**
+ * Whether the keychain could be read: `failed` with its error, and
+ * `retry` to read it again.
+ */
+export function useKeychain() {
+  const { error, refetch } = useStored(orgs);
+  return { failed: error, retry: () => void refetch() };
 }
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -81,7 +104,9 @@ const serial = <T>(change: () => Promise<T>): Promise<T> => {
 /**
  * Adds or replaces an account, and removes one, keeping the keychain in
  * step. Either drops what the account's queries cached, so a new sign-in
- * to the same org never sees the last one's data.
+ * to the same org never sees the last one's data. `remove` resolves to
+ * the server's platform login when it removed that server's last
+ * organization, for the caller to sign out too.
  */
 export function useAccountActions() {
   const client = useQueryClient();
@@ -103,11 +128,15 @@ export function useAccountActions() {
       }),
     remove: (key: string) =>
       serial(async () => {
-        await change(key, (list) => list.filter((a) => a.key !== key));
+        const list = client.getQueryData<Account[]>(queryKey) ?? [];
+        const gone = list.find((a) => a.key === key);
+        const rest = list.filter((a) => a.key !== key);
+        await change(key, () => rest);
         await store.del(tokenKey(key));
+        const here = (a: Account) => a.server === gone?.server;
+        const last =
+          !gone?.platform && !rest.some((a) => here(a) && !a.platform);
+        return last ? rest.find((a) => here(a) && a.platform) : undefined;
       }),
   };
 }
-
-/** Every signed-in account, read from the keychain outside React, as background tasks do. */
-export { load as loadAccounts };

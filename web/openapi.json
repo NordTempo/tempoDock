@@ -11957,6 +11957,13 @@
           },
           "two_factor_required": {
             "type": "string"
+          },
+          "user_platform": {
+            "enum": [
+              "operator",
+              "viewer"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -24844,7 +24851,7 @@
     },
     "/api/v1/alerts": {
       "get": {
-        "description": "The organization's open alerts (its projects and services), critical first, then newest first; with platform, the platform's (servers, Dock itself), for operators. With all, every alert including resolved ones, newest first and paged with before. Live changes arrive as `alert` events.",
+        "description": "The organization's open alerts (its projects and services), critical first, then newest first; with platform, the platform's (servers, Dock itself), for operators. With all, every alert including resolved ones, newest first and paged with before; with resolved_since, those resolved since then. Live changes arrive as `alert` events.",
         "operationId": "list-alerts",
         "parameters": [
           {
@@ -24876,24 +24883,35 @@
             }
           },
           {
-            "description": "With all: only alerts with a smaller ID (paging)",
+            "description": "Only alerts resolved at or after this time (RFC 3339), newest first and paged like all",
+            "explode": false,
+            "in": "query",
+            "name": "resolved_since",
+            "schema": {
+              "description": "Only alerts resolved at or after this time (RFC 3339), newest first and paged like all",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "With all or resolved_since: only alerts with a smaller ID (paging)",
             "explode": false,
             "in": "query",
             "name": "before",
             "schema": {
-              "description": "With all: only alerts with a smaller ID (paging)",
+              "description": "With all or resolved_since: only alerts with a smaller ID (paging)",
               "format": "int64",
               "type": "integer"
             }
           },
           {
-            "description": "With all: how many",
+            "description": "With all or resolved_since: how many",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
               "default": 100,
-              "description": "With all: how many",
+              "description": "With all or resolved_since: how many",
               "format": "int64",
               "maximum": 500,
               "minimum": 1,

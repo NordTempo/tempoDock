@@ -1,6 +1,10 @@
 import { type QueryKey, useQueries } from "@tanstack/react-query";
-import { type Account, useAccounts } from "../api/accounts.ts";
-import { api, body, list } from "../api/client.ts";
+import {
+  type Account,
+  useAccounts,
+  usePlatformLogins,
+} from "../api/accounts.ts";
+import { ApiError, api, body, list } from "../api/client.ts";
 import type {
   Alert,
   AuditEvent,
@@ -24,27 +28,51 @@ const tag =
 export const keyOf = (name: string, account: Account, ...rest: unknown[]) =>
   [name, account.key, ...rest] satisfies QueryKey;
 
-/** The result of one query per account, merged. */
+/**
+ * The result of one query per account, merged. `offline` says no account's
+ * server could be reached; `updatedAt` is when the oldest data shown was
+ * fetched (0 for none), and `fetching` that a refresh is under way.
+ */
 export type Merged<T> = {
   data: T[];
   pending: boolean;
+  fetching: boolean;
+  offline: boolean;
+  updatedAt: number;
   failed: { account: Account; error: Error }[];
   refetch: () => Promise<unknown>;
 };
 
+const oldest = (times: number[]) => (times.length ? Math.min(...times) : 0);
+
+const unreachable = (error: unknown) =>
+  error instanceof ApiError && error.code === "unreachable";
+
+// A platform login has no event stream, so its queries poll while shown.
+const platformRefresh = 30_000;
+
 function useEveryAccount<T>(
   name: string,
   fetch: (account: Account) => Promise<T[]>,
+  { platform = false } = {},
 ): Merged<T> {
-  const accounts = useAccounts() ?? [];
+  const orgs = useAccounts() ?? [];
+  const logins = usePlatformLogins() ?? [];
+  const accounts = platform ? [...orgs, ...logins] : orgs;
   return useQueries({
     queries: accounts.map((account) => ({
       queryKey: keyOf(name, account),
       queryFn: () => fetch(account),
+      refetchInterval: account.platform ? platformRefresh : undefined,
     })),
     combine: (results) => ({
       data: results.flatMap((r) => r.data ?? []),
       pending: results.some((r) => r.isPending),
+      fetching: results.some((r) => r.isFetching),
+      offline: results.length > 0 && results.every((r) => unreachable(r.error)),
+      updatedAt: oldest(
+        results.filter((r) => r.data).map((r) => r.dataUpdatedAt),
+      ),
       failed: results.flatMap((r, i) => {
         const account = accounts[i];
         return r.error && account ? [{ account, error: r.error }] : [];
@@ -54,24 +82,51 @@ function useEveryAccount<T>(
   });
 }
 
-/** Every account's open alerts. */
+/** Every account's open alerts, and each platform login's. */
 export const useOpenAlerts = () =>
-  useEveryAccount<From<Alert>>("alerts", (account) =>
-    list(api(account).GET("/api/v1/alerts")).then(tag(account)),
+  useEveryAccount<From<Alert>>(
+    "alerts",
+    (account) =>
+      list(
+        api(account).GET("/api/v1/alerts", {
+          params: { query: { platform: !!account.platform } },
+        }),
+      ).then(tag(account)),
+    { platform: true },
   );
 
-/** Alerts resolved today among the newest 100, newest first. */
+/** Every alert resolved today, on every account and platform login. */
 export const useRecentlyResolved = () =>
-  useEveryAccount<From<Alert>>("resolved", (account) =>
-    list(
-      api(account).GET("/api/v1/alerts", {
-        params: { query: { all: true, limit: 100 } },
-      }),
-    )
-      .then((alerts) =>
-        alerts.filter((a) => a.resolved_at && today(a.resolved_at)),
-      )
-      .then(tag(account)),
+  useEveryAccount<From<Alert>>(
+    "resolved",
+    async (account) => {
+      const resolved: Alert[] = [];
+      const since = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
+      const limit = 500;
+      let before: number | undefined;
+      for (;;) {
+        const page = await list(
+          api(account).GET("/api/v1/alerts", {
+            params: {
+              query: {
+                platform: !!account.platform,
+                resolved_since: since,
+                limit,
+                before,
+              },
+            },
+          }),
+        );
+        // A server without resolved_since sends its open alerts, once.
+        resolved.push(...page.filter((a) => a.resolved_at));
+        const last = page.at(-1);
+        if (!last || page.length < limit || last.id >= (before ?? Infinity))
+          break;
+        before = last.id;
+      }
+      return tag<Alert>(account)(resolved);
+    },
+    { platform: true },
   );
 
 /** Every deploy today on every account, paging back through the audit log. */

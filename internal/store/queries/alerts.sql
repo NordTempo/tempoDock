@@ -34,6 +34,13 @@ SELECT * FROM alerts
 WHERE coalesce(org_id, 0) = +CAST(sqlc.arg(org) AS INTEGER) AND id < +sqlc.arg(before_id)
 ORDER BY id DESC LIMIT +sqlc.arg(max_rows);
 
+-- name: ListResolvedAlerts :many
+-- An org's alerts (org 0: the platform's) resolved at or after
+-- resolved_since, newest first; page with before_id.
+SELECT * FROM alerts
+WHERE resolved_at >= sqlc.arg(resolved_since) AND coalesce(org_id, 0) = +CAST(sqlc.arg(org) AS INTEGER) AND id < +sqlc.arg(before_id)
+ORDER BY id DESC LIMIT +sqlc.arg(max_rows);
+
 -- name: AlertProjectOrg :one
 -- The org of the project an alert is about.
 SELECT org_id FROM projects WHERE id = +?;
