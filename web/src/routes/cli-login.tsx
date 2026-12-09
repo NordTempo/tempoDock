@@ -119,18 +119,18 @@ function CliLogin() {
               organization
             </span>
           </Prop>
-        ) : l.approver ? (
-          <Prop label="Access">
-            <b className="font-semibold">{l.scope}</b>,{" "}
-            <b className="font-semibold text-warn">approves access requests</b>{" "}
-            <span className="text-mut">
-              agents' requests wait on it. Approve only your own phone
-            </span>
-          </Prop>
         ) : (
           <Prop label="Access">
             <b className="font-semibold">{l.scope}</b>{" "}
             <span className="text-mut">same as you, {session?.name}</span>
+          </Prop>
+        )}
+        {l.approver && (
+          <Prop label="Approves">
+            <b className="font-semibold text-warn">access requests</b>{" "}
+            <span className="text-mut">
+              agents' requests wait on it. Approve only your own phone
+            </span>
           </Prop>
         )}
         <Prop label="Token">

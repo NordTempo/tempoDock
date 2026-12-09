@@ -1,7 +1,7 @@
 # Phone approvals
 
 Status: accepted (server design approved by the coordinator, 2026-12-09;
-approval page copy from mock A)
+approval page from mock B, Saile's pick)
 
 ## Context
 
@@ -24,7 +24,7 @@ slow for the moment the app exists for.
 
 | Topic | Decision |
 |---|---|
-| Approver login | `POST /auth/cli` takes `approver: true`. The approval page says so in its Access row ("approves access requests: approve only your own phone") and its title names the client. The token it gives (`tokens.approver`) may approve and reject access requests, and check them |
+| Approver login | `POST /auth/cli` takes `approver: true`. The approval page says so in an Approves row under Access ("access requests: approve only your own phone") and its title names the client. The token it gives (`tokens.approver`) may approve and reject access requests, and check them |
 | Who sees it | The person approving the login. Only they can tell their phone from an agent asking for the same thing, so the page has to tell them |
 | Other tokens | Unchanged: API tokens, plain `dock login` tokens and MCP never decide |
 | Own requests | No token decides a request it asked itself. The lock holds an approver login like any token, so a change it makes in a locked environment becomes a request that someone else decides |
