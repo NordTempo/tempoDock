@@ -23,7 +23,8 @@ an image deploy that will become a request, core resolves the image's
 tag to its registry digest (`RemoteDigest` through the environment's
 server, with the org's registry credentials) and files the request as
 Dock's own `image` call, like `source` and `git`: args `image` (the tag
-as asked, or the service's image setting), `image_digest`, and
+as asked, or the service's image setting as its staged changes leave
+it), `image_digest`, and
 `staged_changes`. A reference that already has a digest keeps it. The
 Inbox and `dock request show` show the digest next to the tag; approving
 deploys `image@digest`, so the release and the service's image setting
@@ -41,7 +42,8 @@ offline, the registry unreachable, a private image without credentials,
 a tag that doesn't exist), the deploy is refused with that reason and no
 request is filed, rather than falling back to the tag: a request that
 doesn't pin the image would promise what it can't keep. Deploying by
-digest (`--image name@sha256:...`) always works.
+digest (`--image name@sha256:...`) files without asking the registry;
+the approved deploy still pulls from it, with the same credentials.
 
 ## Consequences
 
@@ -49,7 +51,8 @@ digest (`--image name@sha256:...`) always works.
 - Filing an image deploy request asks the registry once (bounded at 20
   seconds).
 - Requests filed before this change still replay as `api`/`mcp` calls
-  and pull the tag; they expire within a day.
+  and pull the tag until they expire (a day by default, up to the
+  organization's request lifetime).
 - After an approved deploy the service's image setting is pinned
   (`app:v2@sha256:...`); the daily image update check follows the tag as
   it does for templates.

@@ -225,14 +225,22 @@ func (c *Core) replayGit(ctx context.Context, a Actor, _ string, raw json.RawMes
 
 const digestLookupWait = 20 * time.Second
 
-// holdImage pins a deploy of image (the service's image setting when
-// empty) into a locked environment before it is filed: the returned
+// holdImage pins a deploy of image (the service's image setting, as its
+// staged changes leave it, when empty) into a locked environment before
+// it is filed: the returned
 // LockedError carries the call FileRequest files instead of the refused
 // one, with the digest the image's registry names now and the service's
 // staged changes the deploy would take along.
 func (c *Core) holdImage(ctx context.Context, le *LockedError, ss svcScope, image string) error {
 	if image == "" {
+		next, err := pendingSettings(ss.svc)
+		if err != nil {
+			return err
+		}
 		image = ss.svc.Image
+		if next != nil {
+			image = next.Image
+		}
 	}
 	if image == "" {
 		return invalid("no image given and service %s has no image setting", ss)

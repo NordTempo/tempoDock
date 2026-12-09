@@ -315,3 +315,28 @@ func TestHeldImageStagedChanged(t *testing.T) {
 		t.Fatalf("released: %+v", rels)
 	}
 }
+
+// TestHeldImageStagedSetting: a deploy of the service's image setting
+// is asked as the image its staged change sets, as a direct deploy
+// would deploy it.
+func TestHeldImageStagedSetting(t *testing.T) {
+	h := newRequestHarness(t)
+	web := ServiceRef{"shop", "production", "web"}
+	staged := "app:2"
+	if _, err := h.c.UpdateService(h.ctx, testSystem, web, apitypes.UpdateServiceRequest{Image: &staged}); err != nil {
+		t.Fatal(err)
+	}
+	digest := "sha256:" + strings.Repeat("a", 64)
+	h.rt.SetRemoteDigest("app:2", digest)
+	_, err := h.c.DeployImage(h.ctx, h.agent, web, apitypes.DeployImageRequest{})
+	le, _ := errors.AsType[*LockedError](h.c.FileRequest(h.ctx, h.agent, err, Call{Via: "api", Op: "deploy-image"}))
+	if le == nil || le.Request == 0 {
+		t.Fatalf("held: %v", err)
+	}
+	if _, err := h.c.DecideRequest(h.ctx, h.admin, le.Request, true, apitypes.DecideAccessRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if rel := h.wait(web, 1); rel.ImageRef != "app:2@"+digest {
+		t.Fatalf("release %+v", rel)
+	}
+}
