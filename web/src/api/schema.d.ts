@@ -7765,7 +7765,7 @@ export interface components {
             summary: string;
             title: string;
             /** @enum {string} */
-            via: "api" | "mcp";
+            via: "api" | "mcp" | "source" | "git" | "image";
         };
         AccessRequestCheck: {
             ok: boolean;

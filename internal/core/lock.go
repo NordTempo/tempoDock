@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -72,6 +73,9 @@ type LockedError struct {
 	person bool
 
 	rule bool
+
+	// held is the call to file in place of the refused one (holdImage).
+	held json.RawMessage
 }
 
 func (e *LockedError) Error() string { return e.err.Msg }

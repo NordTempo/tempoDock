@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,14 +10,20 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // Deploys into a locked environment wait for approval (ADR 0044). They
-// can't be stored as calls: a source upload streams, and a GitHub push
-// isn't a token's call at all. A token's `dock deploy` keeps its checked
+// can't be stored as calls: a source upload streams, a GitHub push
+// isn't a token's call at all, and an image's tag can move before the
+// approval. An image deploy keeps the registry digest its tag named
+// when it was asked, and what it would take from the service's staged
+// changes (holdImage); approving deploys that digest, and refuses if
+// the staged changes differ. A token's `dock deploy` keeps its checked
 // archive in the requests directory; a push into an environment locked
 // for people too becomes a request naming its commit (a plain lock lets
 // pushes through: it is for agents). A newer upload or push of the service replaces the one
@@ -36,6 +43,10 @@ type heldDeploy struct {
 	Author  string `json:"author,omitempty"`
 	Repo    string `json:"repo,omitempty"`
 	Branch  string `json:"branch,omitempty"`
+
+	Image         string `json:"image,omitempty"`
+	ImageDigest   string `json:"image_digest,omitempty"`
+	StagedChanges string `json:"staged_changes,omitempty"`
 }
 
 func (h heldDeploy) ref() ServiceRef { return ServiceRef{h.Project, h.Environment, h.Service} }
@@ -210,6 +221,151 @@ func (c *Core) replayGit(ctx context.Context, a Actor, _ string, raw json.RawMes
 	c.audit(ctx, a, "git.deploy", &ss.project, &ss.env, ss.String(), fmt.Sprintf("queued %s %s from %s", shortSHA(h.SHA), h.Message, h.Repo))
 	c.kickGit(ss.svc.ID, true)
 	return json.Marshal(map[string]string{"queued": h.SHA})
+}
+
+const digestLookupWait = 20 * time.Second
+
+// holdImage pins a deploy of image (the service's image setting, as its
+// staged changes leave it, when empty) into a locked environment before
+// it is filed: the returned
+// LockedError carries the call FileRequest files instead of the refused
+// one, with the digest the image's registry names now and the service's
+// staged changes the deploy would take along.
+func (c *Core) holdImage(ctx context.Context, le *LockedError, ss svcScope, image string) error {
+	if image == "" {
+		next, err := pendingSettings(ss.svc)
+		if err != nil {
+			return err
+		}
+		image = ss.svc.Image
+		if next != nil {
+			image = next.Image
+		}
+	}
+	if image == "" {
+		return invalid("no image given and service %s has no image setting", ss)
+	}
+	if err := validateImageRef(image, c.registryHost(), &c.pulls); err != nil {
+		return err
+	}
+	image, digest, pinned := strings.Cut(image, "@")
+	if !pinned {
+		var err error
+		if digest, err = c.imageDigest(ctx, ss, image); err != nil {
+			return err
+		}
+	}
+	staged, err := stagedFor(ctx, c.store.Queries, ss.svc)
+	if err != nil {
+		return err
+	}
+	args, err := json.Marshal(heldDeploy{Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
+		Image: image, ImageDigest: digest, StagedChanges: staged})
+	if err != nil {
+		return err
+	}
+	held := *le
+	held.held = args
+	return &held
+}
+
+func (c *Core) imageDigest(ctx context.Context, ss svcScope, image string) (string, error) {
+	srv, err := c.store.GetServer(ctx, ss.env.ServerID)
+	if err != nil {
+		return "", err
+	}
+	rt, err := c.runtimeFor(srv.ID)
+	if err != nil {
+		return "", err
+	}
+	opts, err := c.pullOptionsFor(ctx, ss.project.OrgID, image, srv)
+	if err != nil {
+		return "", err
+	}
+	lctx, cancel := context.WithTimeout(ctx, digestLookupWait)
+	defer cancel()
+	digest, err := rt.RemoteDigest(lctx, image, opts)
+	if err == nil {
+		err = validateImageRef(image+"@"+digest, "", &c.pulls)
+	}
+	if err != nil {
+		return "", conflict("%s waits for approval as the exact image %s names now, and its registry didn't say which that is (%v); nothing was asked. "+
+			"Deploy it by digest (--image name@sha256:...), or, if it is private, an admin adds credentials for its registry with `dock registry login`", ss.envScope, image, err)
+	}
+	return digest, nil
+}
+
+// stagedFor sums up the staged changes a deploy of svc takes along (its
+// own: applyPending with only): "none", or their count and a
+// fingerprint that changes with any of them.
+func stagedFor(ctx context.Context, q *store.Queries, svc store.Service) (string, error) {
+	h, n := sha256.New(), 0
+	if svc.Staged == "create" {
+		n++
+		_, _ = fmt.Fprint(h, "create\x00")
+	}
+	if svc.PendingSettings != nil {
+		n++
+		_, _ = fmt.Fprintf(h, "settings %s\x00", *svc.PendingSettings)
+	}
+	vars, err := q.ListVariables(ctx, svc.EnvironmentID)
+	if err != nil {
+		return "", err
+	}
+	for _, v := range vars {
+		if v.Pending != "" && v.ServiceID != nil && *v.ServiceID == svc.ID {
+			n++
+			_, _ = fmt.Fprintf(h, "variable %d %s %s %x\x00", v.ID, v.Key, v.Pending, v.PendingValue)
+		}
+	}
+	vols, err := q.ListVolumes(ctx, svc.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, v := range vols {
+		if v.Pending {
+			n++
+			_, _ = fmt.Fprintf(h, "volume %d %s %s\x00", v.ID, v.Name, v.MountPath)
+		}
+	}
+	if n == 0 {
+		return "none", nil
+	}
+	return fmt.Sprintf("%d (%x)", n, h.Sum(nil)[:6]), nil
+}
+
+func sameStaged(ctx context.Context, q *store.Queries, ss svcScope, want string) error {
+	got, err := stagedFor(ctx, q, ss.svc)
+	if err != nil || got == want {
+		return err
+	}
+	return conflict("%s's staged changes are not the ones the deploy was asked with, and approving it would take them live; nothing ran. Deploy again to ask anew", ss)
+}
+
+func (c *Core) replayImage(ctx context.Context, a Actor, _ string, raw json.RawMessage) (json.RawMessage, error) {
+	var h heldDeploy
+	if err := json.Unmarshal(raw, &h); err != nil {
+		return nil, err
+	}
+	if ss, err := c.loadService(ctx, a.OrgID, h.ref()); err == nil {
+		if err := sameStaged(ctx, c.store.Queries, ss, h.StagedChanges); err != nil {
+			return nil, err
+		}
+	}
+	ss, err := c.serviceFor(ctx, a, h.ref(), apitypes.ScopeDeploy, "deploying")
+	if err != nil {
+		return nil, err
+	}
+	rel, err := c.startRelease(ctx, a, ss, releaseSpec{source: apitypes.SourceImage, imageRef: h.Image + "@" + h.ImageDigest, staged: h.StagedChanges})
+	if err != nil {
+		return nil, err
+	}
+	c.audit(ctx, a, "release.deploy", &ss.project, &ss.env, ss.String(), fmt.Sprintf("release %d from image %s", rel.Number, rel.ImageRef))
+	out, err := c.toRelease(ctx, ss, rel, false)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(out)
 }
 
 type reasonKey struct{}

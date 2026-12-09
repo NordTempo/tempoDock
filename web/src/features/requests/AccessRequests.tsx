@@ -197,7 +197,8 @@ function Detail({ id, item }: { id: number; item?: AccessRequest }) {
         <Row label="Call">
           {r.title}{" "}
           <span className="font-mono text-mut">
-            {r.operation} via {r.via === "mcp" ? "MCP" : "API"}
+            {r.operation}
+            {r.via === "mcp" ? " via MCP" : r.via === "api" ? " via API" : ""}
           </span>
         </Row>
         {args?.map(([k, v]) => (
