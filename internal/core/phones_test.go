@@ -75,8 +75,11 @@ func TestPhonePush(t *testing.T) {
 	ada := h.phoneLogin("ada@example.com", apitypes.ScopeDeploy)
 	bob := h.phoneLogin("bob@example.com", apitypes.ScopeRead)
 	cy := h.phoneLogin("cy@example.com", apitypes.ScopeRead)
-	for a, push := range map[*Actor]string{&ada: "ExponentPushToken[ada]", &bob: "ExponentPushToken[bob]", &cy: "ExponentPushToken[gone]"} {
-		if err := h.c.RegisterPhone(h.ctx, *a, apitypes.RegisterPhoneRequest{PushToken: push, Account: "dock.example.com~" + a.Email}); err != nil {
+	for _, p := range []struct {
+		who  Actor
+		push string
+	}{{ada, "ExponentPushToken[ada]"}, {bob, "ExponentPushToken[bob]"}, {cy, "ExponentPushToken[gone]"}} {
+		if err := h.c.RegisterPhone(h.ctx, p.who, apitypes.RegisterPhoneRequest{PushToken: p.push, Account: "dock.example.com~" + p.who.Email}); err != nil {
 			t.Fatal(err)
 		}
 	}
