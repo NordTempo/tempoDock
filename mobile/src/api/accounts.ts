@@ -43,7 +43,8 @@ const store =
 export const accountKey = (server: string, org: string) =>
   `${new URL(server).host}~${org}`;
 
-async function load(): Promise<Account[]> {
+/** Every signed-in account and platform login, read from the keychain. */
+export async function loadAccounts(): Promise<Account[]> {
   const raw = await store.get(listKey);
   const list: Stored[] = raw ? JSON.parse(raw) : [];
   const accounts = await Promise.all(
@@ -68,7 +69,7 @@ const platforms = (list: Account[]) => list.filter((a) => a.platform);
 const useStored = <T>(select: (list: Account[]) => T) =>
   useQuery({
     queryKey,
-    queryFn: load,
+    queryFn: loadAccounts,
     staleTime: Number.POSITIVE_INFINITY,
     select,
   });

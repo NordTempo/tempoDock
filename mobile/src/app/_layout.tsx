@@ -1,14 +1,36 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
+import { QueryClient } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import Constants from "expo-constants";
 import { DarkTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { type Account, useAccounts } from "../api/accounts.ts";
+import { type Account, loadAccounts, useAccounts } from "../api/accounts.ts";
 import { useLive } from "../data/live.ts";
+import { deserialize, persisted, serialize } from "../data/persist.ts";
 import { Lockscreen } from "../lockscreen";
 import { color } from "../ui/theme.ts";
 
+const day = 24 * 60 * 60 * 1000;
+
 const client = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
+  defaultOptions: { queries: { staleTime: 30_000, gcTime: day, retry: 1 } },
 });
+
+// The app opens on what it showed last time, then refreshes it.
+const persistOptions = {
+  persister: createAsyncStoragePersister({
+    storage: AsyncStorage,
+    key: "dock.cache",
+    serialize,
+    deserialize: async (text) => deserialize(text, await loadAccounts()),
+  }),
+  maxAge: day,
+  buster: Constants.expoConfig?.version,
+  dehydrateOptions: { shouldDehydrateQuery: persisted },
+};
+
+export const unstable_settings = { initialRouteName: "(tabs)" };
 
 const theme = {
   ...DarkTheme,
@@ -24,7 +46,7 @@ const theme = {
 
 export default function Root() {
   return (
-    <QueryClientProvider client={client}>
+    <PersistQueryClientProvider client={client} persistOptions={persistOptions}>
       <ThemeProvider value={theme}>
         <StatusBar style="light" />
         <Live />
@@ -43,7 +65,7 @@ export default function Root() {
           />
         </Stack>
       </ThemeProvider>
-    </QueryClientProvider>
+    </PersistQueryClientProvider>
   );
 }
 
