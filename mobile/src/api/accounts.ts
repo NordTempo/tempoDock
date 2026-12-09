@@ -43,7 +43,10 @@ const store =
 export const accountKey = (server: string, org: string) =>
   `${new URL(server).host}~${org}`;
 
-/** Every signed-in account and platform login, read from the keychain. */
+/**
+ * Every signed-in account and platform login, read from the keychain;
+ * also outside React, as background tasks do.
+ */
 export async function loadAccounts(): Promise<Account[]> {
   const raw = await store.get(listKey);
   const list: Stored[] = raw ? JSON.parse(raw) : [];
@@ -137,6 +140,3 @@ export function useAccountActions() {
       }),
   };
 }
-
-/** Every signed-in account, read from the keychain outside React, as background tasks do. */
-export { load as loadAccounts };
