@@ -1,5 +1,5 @@
 #!/bin/sh
-# Writes go=, web=, site= and dev=true|false to $GITHUB_OUTPUT: which
+# Writes go=, web=, site=, mobile= and dev=true|false to $GITHUB_OUTPUT: which
 # parts of the repo a change touches, so ci.yml runs only the jobs it can
 # affect. make check (scripts/check) reads go, web and site the same way.
 #
@@ -10,10 +10,12 @@
 #         UI checks (the binary embeds the UI).
 #   site  the landing page under site/, and the guide its docs pages
 #         render (docs/guide).
+#   mobile the phone app under mobile/, which type-checks against the
+#         UI's API client (web/src/api).
 #   dev   the local checks themselves: the Makefile and scripts/, which
 #         the macos job runs on a Mac (they count as go too).
 #
-# The API's contract sets both: its Go types and handlers, the OpenAPI
+# The API's contract sets go, web and mobile: its Go types and handlers, the OpenAPI
 # specs generated from them, the UI's clients generated from those, and
 # the recorder script the UI builds into internal/analytics, and the CLI's
 # spec (web/cli.json), which Go regenerates and the UI's tests read. So do the UI
@@ -38,7 +40,7 @@ set -eu
 out=${GITHUB_OUTPUT:-/dev/stdout}
 
 all() {
-	printf 'go=true\nweb=true\nsite=true\ndev=true\n' >>"$out"
+	printf 'go=true\nweb=true\nsite=true\nmobile=true\ndev=true\n' >>"$out"
 	exit 0
 }
 
@@ -61,6 +63,7 @@ fi
 go=false
 web=false
 site=false
+mobile=false
 dev=false
 while IFS= read -r f; do
 	case "$f" in
@@ -72,11 +75,13 @@ while IFS= read -r f; do
 		site=true
 		;;
 	site/*) site=true ;;
+	mobile/*) mobile=true ;;
 	internal/apitypes/* | internal/api/* | \
 		web/openapi.json | web/cli.json | web/src/api/* | \
 		internal/analytics/ingest/recorder/*)
 		go=true
 		web=true
+		mobile=true
 		;;
 	# Go tests read these: the reserved project names cover the routes
 	# (internal/core/reserved_test.go), the browser's pack matches the
@@ -121,4 +126,4 @@ while IFS= read -r f; do
 done <<EOF2
 $files
 EOF2
-printf 'go=%s\nweb=%s\nsite=%s\ndev=%s\n' "$go" "$web" "$site" "$dev" >>"$out"
+printf 'go=%s\nweb=%s\nsite=%s\nmobile=%s\ndev=%s\n' "$go" "$web" "$site" "$mobile" "$dev" >>"$out"

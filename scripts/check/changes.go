@@ -14,11 +14,14 @@ import (
 // the base (committed, staged, unstaged or untracked) and which parts of
 // the repository they reach, as scripts/ci/changes.sh decides for CI.
 type change struct {
-	base              string // the commit the files are compared with
-	label             string // how to name it: origin/main, or BASE
-	files             []string
-	goCode, web, site bool
+	base  string // the commit the files are compared with
+	label string // how to name it: origin/main, or BASE
+	files []string
+	parts
 }
+
+// parts says which parts of the repository a change reaches.
+type parts struct{ goCode, web, site, mobile bool }
 
 // findChange compares the working tree with base, or by default with its
 // merge base with origin/main (then upstream/main, then main).
@@ -48,7 +51,7 @@ func findChange(root, base string) (change, error) {
 	if len(c.files) == 0 {
 		return c, nil
 	}
-	c.goCode, c.web, c.site, err = classify(root, c.files)
+	c.parts, err = classify(root, c.files)
 	return c, err
 }
 
@@ -57,7 +60,7 @@ func findChange(root, base string) (change, error) {
 func (c change) with(root string, files []string) (change, error) {
 	c.files = slices.Compact(slices.Sorted(slices.Values(slices.Concat(c.files, files))))
 	var err error
-	c.goCode, c.web, c.site, err = classify(root, c.files)
+	c.parts, err = classify(root, c.files)
 	return c, err
 }
 
@@ -80,8 +83,8 @@ func resolveBase(root, base string) (commit, label string, err error) {
 }
 
 // classify runs scripts/ci/changes.sh on files: whether they reach Go,
-// the UI and the landing page.
-func classify(root string, files []string) (goCode, web, site bool, err error) {
+// the UI, the landing page and the phone app.
+func classify(root string, files []string) (parts, error) {
 	cmd := exec.Command("sh", "scripts/ci/changes.sh")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "CHANGES_FILES=-", "GITHUB_OUTPUT=/dev/stdout")
@@ -90,20 +93,23 @@ func classify(root string, files []string) (goCode, web, site bool, err error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return false, false, false, fmt.Errorf("scripts/ci/changes.sh: %w: %s", err, stderr.String())
+		return parts{}, fmt.Errorf("scripts/ci/changes.sh: %w: %s", err, stderr.String())
 	}
+	var p parts
 	for _, l := range lines(string(out)) {
 		k, v, _ := strings.Cut(l, "=")
 		switch k {
 		case "go":
-			goCode = v == "true"
+			p.goCode = v == "true"
 		case "web":
-			web = v == "true"
+			p.web = v == "true"
 		case "site":
-			site = v == "true"
+			p.site = v == "true"
+		case "mobile":
+			p.mobile = v == "true"
 		}
 	}
-	return goCode, web, site, nil
+	return p, nil
 }
 
 // git runs a git command in dir and returns its trimmed output.

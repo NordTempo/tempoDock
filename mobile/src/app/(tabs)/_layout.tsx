@@ -1,0 +1,58 @@
+import Feather from "@expo/vector-icons/Feather";
+import { Redirect } from "expo-router";
+import { Tabs } from "expo-router/tabs";
+import type { ComponentProps } from "react";
+import { useAccounts } from "../../api/accounts.ts";
+import { useOpenAlerts } from "../../data/queries.ts";
+import { color } from "../../ui/theme.ts";
+
+type Glyph = ComponentProps<typeof Feather>["name"];
+
+const icon =
+  (name: Glyph) =>
+  ({ focused }: { focused: boolean }) => (
+    <Feather name={name} size={22} color={focused ? color.fg : color.mut} />
+  );
+
+export default function TabsLayout() {
+  const accounts = useAccounts();
+  const open = useOpenAlerts();
+  if (accounts === undefined) return null;
+  if (accounts.length === 0) return <Redirect href="/sign-in" />;
+  return (
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        tabBarActiveTintColor: color.fg,
+        tabBarInactiveTintColor: color.mut,
+        tabBarStyle: {
+          backgroundColor: color.page,
+          borderTopColor: color.line,
+        },
+        sceneStyle: { backgroundColor: color.page },
+      }}
+    >
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: "Inbox",
+          tabBarIcon: icon("inbox"),
+          tabBarBadge: open.data.length || undefined,
+          tabBarBadgeStyle: { backgroundColor: color.fail, color: "#000" },
+        }}
+      />
+      <Tabs.Screen
+        name="services"
+        options={{ title: "Services", tabBarIcon: icon("layers") }}
+      />
+      <Tabs.Screen
+        name="activity"
+        options={{ title: "Activity", tabBarIcon: icon("activity") }}
+      />
+      <Tabs.Screen
+        name="you"
+        options={{ title: "You", tabBarIcon: icon("user") }}
+      />
+    </Tabs>
+  );
+}

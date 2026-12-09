@@ -152,6 +152,7 @@ decided.
 | [0124](0124-replay-images-through-dock.md) | A replay's images and fonts through Dock | accepted |
 | [2026-12-06-records-named-by-date](2026-12-06-records-named-by-date.md) | Records named by date | accepted |
 | [2026-12-09-download-counts](2026-12-09-download-counts.md) | Downloads counted at the proxy | accepted |
+| [2026-12-09-phone-app](2026-12-09-phone-app.md) | Phone app | accepted |
 
 ## Template
 
