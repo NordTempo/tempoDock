@@ -115,6 +115,7 @@ func (c *Core) tokenActor(ctx context.Context, row store.GetTokenByIDWithOwnerRo
 		if t.TwoFactor {
 			a.Factor = factorLogin
 		}
+		a.approver = t.Approver
 		return c.actIn(ctx, c.gateOperator(a), org, apitypes.Scope(t.Scope))
 	}
 	if t.Operator {

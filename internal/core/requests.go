@@ -292,12 +292,39 @@ func (a Actor) seesRequest(r store.AccessRequest, kind uint8) bool {
 
 // decides reports whether the actor decides a request in an environment
 // of kind: the person whose agent asked them first (ADR 0080, their agent
-// setting), signed in themselves; otherwise whoever may approve there.
+// setting), signed in themselves or on their phone; otherwise whoever may
+// approve there.
 func (a Actor) decides(r store.AccessRequest, kind uint8) bool {
 	if r.AskUserID != nil {
-		return a.Kind != "token" && a.UserID == *r.AskUserID
+		return a.decider() && a.UserID == *r.AskUserID
 	}
 	return a.approves(r.ProjectID, r.EnvironmentID, kind)
+}
+
+// decider reports whether the actor may decide access requests at all: a
+// person in a UI session, or their phone (an approver login, ADR
+// 2026-12-09-phone-approvals). Other tokens never do.
+func (a Actor) decider() bool {
+	return a.Kind == "user" || a.Kind == "token" && a.approver && a.UserID != 0
+}
+
+func (a Actor) deciding() error {
+	if !a.decider() {
+		return errf(apitypes.CodeForbidden, "%s can't decide access requests: an admin decides them in the Inbox, in the browser or the phone app", a)
+	}
+	return nil
+}
+
+// mayDecide refuses an actor that can't decide r: a token that isn't an
+// approver login, and any token deciding a request it filed itself.
+func (a Actor) mayDecide(r store.AccessRequest) error {
+	if err := a.deciding(); err != nil {
+		return err
+	}
+	if r.TokenID != nil && a.TokenID == *r.TokenID {
+		return errf(apitypes.CodeForbidden, "%s can't decide access request #%d: it asked it itself", a, r.ID)
+	}
+	return nil
 }
 
 // RequestFilter narrows ListRequests.
@@ -325,7 +352,7 @@ func (c *Core) ListRequests(ctx context.Context, a Actor, f RequestFilter) ([]ap
 	}
 	var rows []row
 	switch {
-	case a.Kind == "token" && rank(a.Scope) < rank(apitypes.ScopeAdmin):
+	case a.Kind == "token" && !a.decider() && rank(a.Scope) < rank(apitypes.ScopeAdmin):
 		got, err := c.store.ListTokenAccessRequests(ctx, store.ListTokenAccessRequestsParams{TokenID: &a.TokenID, Limit: limit})
 		if err != nil {
 			return nil, err
@@ -344,7 +371,7 @@ func (c *Core) ListRequests(ctx context.Context, a Actor, f RequestFilter) ([]ap
 			}
 			rows = append(rows, row{g.AccessRequest, g.ProjectName, g.EnvironmentName})
 		}
-	case a.Kind != "token" && a.UserID != 0:
+	case a.decider() && a.UserID != 0:
 
 		got, err := c.store.ListAskedAccessRequests(ctx, store.ListAskedAccessRequestsParams{UserID: &a.UserID, OrgID: a.OrgID, Limit: limit})
 		if err != nil {
@@ -362,7 +389,7 @@ func (c *Core) ListRequests(ctx context.Context, a Actor, f RequestFilter) ([]ap
 			continue
 		}
 		v := c.toRequest(r.r, envScope{store.Project{Name: r.project}, store.Environment{Name: r.env}}, false)
-		v.Decide = a.Kind != "token" && a.decides(r.r, kinds[r.r.EnvironmentID])
+		v.Decide = a.mayDecide(r.r) == nil && a.decides(r.r, kinds[r.r.EnvironmentID])
 		if f.Status == "" || v.Status == f.Status {
 			out = append(out, v)
 		}
@@ -429,7 +456,7 @@ func (c *Core) GetRequest(ctx context.Context, a Actor, id int64) (apitypes.Acce
 	}
 	admin := a.decides(r, envKind(es.env))
 	out := c.toRequest(r, es, admin)
-	out.Decide = admin && a.Kind != "token"
+	out.Decide = admin && a.mayDecide(r) == nil
 	if admin {
 		n, err := c.store.CountEnvironmentAuditSince(ctx, store.CountEnvironmentAuditSinceParams{EnvironmentID: &r.EnvironmentID, ID: r.AuditMark})
 		if err != nil {
@@ -521,8 +548,8 @@ func (c *Core) DecideRequest(ctx context.Context, a Actor, id int64, approve boo
 	if approve {
 		verb = "approving"
 	}
-	if a.Kind == "token" {
-		return apitypes.AccessRequest{}, errf(apitypes.CodeForbidden, "%s can't decide access requests: an admin decides them in the UI, in the Inbox", a)
+	if err := a.deciding(); err != nil {
+		return apitypes.AccessRequest{}, err
 	}
 	// Approving lets a token change what it couldn't alone: a step-up
 	// (ADR 0057), before anything about the request is told. Rejecting
@@ -534,6 +561,9 @@ func (c *Core) DecideRequest(ctx context.Context, a Actor, id int64, approve boo
 	}
 	r, es, err := c.loadRequest(ctx, a, id)
 	if err != nil {
+		return apitypes.AccessRequest{}, err
+	}
+	if err := a.mayDecide(r); err != nil {
 		return apitypes.AccessRequest{}, err
 	}
 	if r.AskUserID == nil {
@@ -632,11 +662,14 @@ var restartOps = map[string]bool{"api:restart": true, "mcp:redeploy": true}
 // Whoever may decide the request may check it; no step-up, since
 // nothing runs.
 func (c *Core) CheckRequest(ctx context.Context, a Actor, id int64) (apitypes.AccessRequestCheck, error) {
-	if a.Kind == "token" {
-		return apitypes.AccessRequestCheck{}, errf(apitypes.CodeForbidden, "%s can't decide access requests: an admin decides them in the UI, in the Inbox", a)
+	if err := a.deciding(); err != nil {
+		return apitypes.AccessRequestCheck{}, err
 	}
 	r, es, err := c.loadRequest(ctx, a, id)
 	if err != nil {
+		return apitypes.AccessRequestCheck{}, err
+	}
+	if err := a.mayDecide(r); err != nil {
 		return apitypes.AccessRequestCheck{}, err
 	}
 	if r.AskUserID == nil {

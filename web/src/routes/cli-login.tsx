@@ -119,6 +119,16 @@ function CliLogin() {
               organization
             </span>
           </Prop>
+        ) : l.approver ? (
+          <Prop label="Access">
+            <b className="font-semibold">{l.scope}</b>,{" "}
+            <b className="font-semibold text-warn">
+              approves access requests
+            </b>{" "}
+            <span className="text-mut">
+              agents' requests wait on it. Approve only your own phone
+            </span>
+          </Prop>
         ) : (
           <Prop label="Access">
             <b className="font-semibold">{l.scope}</b>{" "}
@@ -138,12 +148,14 @@ function CliLogin() {
     <Shell
       title={
         decidable && l
-          ? `Approve ${l.platform ? "a platform " : "dock "}login from ${l.hostname}?`
+          ? l.approver
+            ? `Approve ${l.client_name} as an approver?`
+            : `Approve ${l.platform ? "a platform " : "dock "}login from ${l.hostname}?`
           : undefined
       }
     >
       <label className="flex flex-col gap-1.5">
-        <span>Code shown in your terminal</span>
+        <span>Code shown in your terminal or phone</span>
         <input
           // biome-ignore lint/a11y/noAutofocus: typing the code is the first step here
           autoFocus

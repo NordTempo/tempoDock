@@ -1,12 +1,14 @@
 import * as Clipboard from "expo-clipboard";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Approval } from "../../../actions/approval.tsx";
+import { ServiceActions } from "../../../actions/service-actions.tsx";
 import { useAccounts } from "../../../api/accounts.ts";
 import { useOpenAlerts, useRecentlyResolved } from "../../../data/queries.ts";
 import { bucket } from "../../../inbox/rank.ts";
 import { host, place } from "../../../ui/describe.ts";
 import { ago, since } from "../../../ui/format.ts";
-import { Button, Failure, Muted, s } from "../../../ui/kit.tsx";
+import { Button, Failure, Muted, Row, s } from "../../../ui/kit.tsx";
 import { color, mono } from "../../../ui/theme.ts";
 
 const label = {
@@ -62,6 +64,16 @@ export default function AlertScreen() {
     ["On", host(alert.account.server)],
   ];
   const command = alert.command;
+  const request =
+    alert.kind === "access_request" ? alert.target?.request : undefined;
+  const service =
+    alert.project && alert.environment && alert.service
+      ? {
+          project: alert.project,
+          environment: alert.environment,
+          service: alert.service,
+        }
+      : undefined;
   return (
     <ScrollView style={s.page} contentContainerStyle={s.list}>
       <View style={styles.head}>
@@ -75,30 +87,53 @@ export default function AlertScreen() {
         </Text>
         <Muted>{ago(alert.updated_at)}</Muted>
       </View>
-      <Text style={styles.title}>{alert.title}</Text>
-      <Muted>{place(alert)}</Muted>
-      {alert.message ? (
-        <Text style={styles.message}>{alert.message}</Text>
-      ) : null}
-      <View style={styles.facts}>
-        {facts.map(([k, v]) =>
-          v ? (
-            <View key={k} style={styles.fact}>
-              <Muted style={styles.key}>{k}</Muted>
-              <Text style={styles.value}>{v}</Text>
-            </View>
-          ) : null,
-        )}
-      </View>
-      {command ? (
+      {request ? (
+        <Approval account={alert.account} id={request} />
+      ) : (
         <>
-          <Text style={styles.command}>{command}</Text>
-          <Button
-            label="Copy command"
-            onPress={() => void Clipboard.setStringAsync(command)}
-          />
+          <Text style={styles.title}>{alert.title}</Text>
+          <Muted>{place(alert)}</Muted>
+          {alert.message ? (
+            <Text style={styles.message}>{alert.message}</Text>
+          ) : null}
+          <View style={styles.facts}>
+            {facts.map(([k, v]) =>
+              v ? (
+                <View key={k} style={styles.fact}>
+                  <Muted style={styles.key}>{k}</Muted>
+                  <Text style={styles.value}>{v}</Text>
+                </View>
+              ) : null,
+            )}
+          </View>
+          {service && !alert.resolved_at ? (
+            <ServiceActions account={alert.account} service={service} />
+          ) : null}
+          {service ? (
+            <Row
+              title={`Open ${service.service}`}
+              sub="releases and state"
+              right="›"
+              onPress={() =>
+                router.push({
+                  pathname:
+                    "/service/[account]/[project]/[environment]/[service]",
+                  params: { account: alert.account.key, ...service },
+                })
+              }
+            />
+          ) : null}
+          {command ? (
+            <View style={styles.copy}>
+              <Text style={styles.command}>{command}</Text>
+              <Button
+                label="Copy command"
+                onPress={() => void Clipboard.setStringAsync(command)}
+              />
+            </View>
+          ) : null}
         </>
-      ) : null}
+      )}
     </ScrollView>
   );
 }
@@ -125,6 +160,7 @@ const styles = StyleSheet.create({
   fact: { flexDirection: "row", gap: 14 },
   key: { width: 70 },
   value: { color: color.fg, fontSize: 14, flex: 1 },
+  copy: { marginTop: 18 },
   command: {
     color: color.sec,
     fontFamily: mono,

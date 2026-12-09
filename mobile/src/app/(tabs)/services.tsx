@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { useState } from "react";
 import {
   RefreshControl,
@@ -31,6 +32,11 @@ export default function Services() {
       );
       return {
         key: `${o.account.key}/${o.project.name}/${env.environment.name}`,
+        params: {
+          account: o.account.key,
+          project: o.project.name,
+          environment: env.environment.name,
+        },
         label: many ? `${label} · ${host(o.account.server)}` : label,
         services,
       };
@@ -87,6 +93,13 @@ export default function Services() {
                     tone={state.tone}
                     title={svc.service.name}
                     sub={state.line}
+                    onPress={() =>
+                      router.push({
+                        pathname:
+                          "/service/[account]/[project]/[environment]/[service]",
+                        params: { ...g.params, service: svc.service.name },
+                      })
+                    }
                   />
                 );
               })}

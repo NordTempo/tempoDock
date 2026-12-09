@@ -169,7 +169,7 @@ func (c agentCap) capEntries(entries []grantEntry) []grantEntry {
 }
 
 func (a Actor) isPersonalAgent() bool {
-	return a.Kind == "token" && a.UserID != 0 && !a.platformOnly
+	return a.Kind == "token" && a.UserID != 0 && !a.platformOnly && !a.approver
 }
 
 func (a Actor) asksOwner(need apitypes.Scope, action string, e store.Environment) bool {
