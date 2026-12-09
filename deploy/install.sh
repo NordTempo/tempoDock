@@ -172,11 +172,12 @@ say() { printf '%s\n' "$*"; }
 
 # report_installed KIND fetches dock.nordtempo.com/installed/KIND once a new
 # install of a published release ($published) is through, which the site
-# counts like a download. It sends nothing but the request, prints nothing
-# and never fails the install; DO_NOT_TRACK=1 leaves it out.
+# counts like a download. It sends nothing but the request (curl -q: no
+# ~/.curlrc headers), prints nothing and never fails the install;
+# DO_NOT_TRACK=1 leaves it out.
 report_installed() {
   [[ "${DO_NOT_TRACK:-}" != 1 && "$published" == 1 ]] || return 0
-  curl -fsS -o /dev/null --max-time 5 "https://dock.nordtempo.com/installed/$1" > /dev/null 2>&1 || true
+  curl -q -fsS -o /dev/null --max-time 5 "https://dock.nordtempo.com/installed/$1" > /dev/null 2>&1 || true
 }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 

@@ -59,6 +59,7 @@ new install of a published release is through (not an upgrade, a
 restore, a local binary or a release directory, so e2e runs stay out),
 and `install-cli.sh` fetches `/installed/cli`. Nothing is sent but the
 request, nothing is printed, a failure is ignored, and `DO_NOT_TRACK=1`
-leaves it out. The site answers `/installed/*` with 204, and its
-downloads include `/installed/*`. The install guide says so: counting
+leaves it out. `curl -q` keeps a `~/.curlrc`'s headers out of it. The
+site answers only those three paths with 204, and its downloads list
+them exactly, so no other path under `/installed/` becomes an event. The install guide says so: counting
 without saying would be the part that costs trust.

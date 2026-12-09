@@ -26,7 +26,8 @@
 	# What install.sh and install-cli.sh fetch once a new install finished
 	# (unless DO_NOT_TRACK=1): an empty answer, which Dock counts as a
 	# download of the path.
-	handle /installed/* {
+	@installed path /installed/server /installed/node /installed/cli
+	handle @installed {
 		respond 204
 	}
 
