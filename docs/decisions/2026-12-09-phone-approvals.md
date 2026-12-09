@@ -27,9 +27,10 @@ slow for the moment the app exists for.
 | Approver login | `POST /auth/cli` takes `approver: true`. The approval page says so in an Approves row under Access ("access requests: approve only your own phone") and its title names the client. The token it gives (`tokens.approver`) may approve and reject access requests, and check them |
 | Who sees it | The person approving the login. Only they can tell their phone from an agent asking for the same thing, so the page has to tell them |
 | Other tokens | Unchanged: API tokens, plain `dock login` tokens and MCP never decide |
-| Own requests | No token decides a request it asked itself. The lock holds an approver login like any token, so a change it makes in a locked environment becomes a request that someone else decides |
-| Agent settings | An approver login is its person, not their agent: their agent settings don't cap it. It is still capped by their role |
+| Own requests | No token decides a request it asked itself. The lock holds an approver login like any token, so a change it makes in a locked environment becomes a request that another login or person decides. "Own" is per token: the person's agent asks, their phone decides |
+| Agent settings | An approver login is its person, not their agent: their own agent settings don't cap it. Their role does, and so do the organization's agent rules, which hold every token |
 | Face ID | The app asks for Face ID (or the device passcode) before approve, reject, roll back and restart, and before it shows a request's values (which the server sends only to someone who may reveal them there). This is on the device only; the server trusts the approver login, not the biometrics |
+| Seen after | The tokens list marks an approver login ("approves access requests") and the audit of its approval says so, so a person or admin finds and revokes one they didn't mean to give |
 | Platform logins | A login can't be both: a platform login acts in no organization, so it has no requests to approve |
 
 ## Consequences

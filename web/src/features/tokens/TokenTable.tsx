@@ -109,6 +109,14 @@ function TokenRow({
               also runs the platform
             </span>
           )}
+          {token.approver && (
+            <span
+              className="block text-2xs text-warn"
+              title="A phone's login: it approves and rejects access requests. Revoke it if it isn't your phone"
+            >
+              approves access requests
+            </span>
+          )}
         </td>
         <td className="py-2 font-mono">
           {token.project ? (

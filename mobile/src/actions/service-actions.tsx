@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import type { Account } from "../api/accounts.ts";
-import { api, body, list } from "../api/client.ts";
+import { ApiError, api, body, list } from "../api/client.ts";
 import type { Release } from "../api/schema.ts";
 import { keyOf } from "../data/queries.ts";
 import { since } from "../ui/format.ts";
@@ -78,7 +78,11 @@ export function ServiceActions({
       ),
     ),
   );
-  const act = pick === "rollback" ? rollback : restart;
+  const choice =
+    (pick === "rollback" && target) || (pick === "restart" && active)
+      ? pick
+      : undefined;
+  const act = choice === "rollback" ? rollback : restart;
   const started = rollback.done?.result ?? restart.done?.result;
 
   if (releases.error) return <Failure>{releases.error.message}</Failure>;
@@ -99,7 +103,7 @@ export function ServiceActions({
       </View>
     );
   }
-  if (!pick) {
+  if (!choice) {
     return (
       <View style={styles.buttons}>
         {target ? (
@@ -121,13 +125,13 @@ export function ServiceActions({
   }
   const run = () =>
     void act.run(
-      pick === "rollback"
+      choice === "rollback"
         ? `Roll back ${service.service} to ${target?.number}`
         : `Restart ${service.service}`,
     );
   return (
     <View style={styles.box}>
-      {pick === "rollback" && target ? (
+      {choice === "rollback" && target ? (
         <>
           <Section>{`Roll back ${service.service}`}</Section>
           <Change label="Now" release={active} />
@@ -147,7 +151,7 @@ export function ServiceActions({
           </Muted>
         </>
       )}
-      {act.error ? <Failure>{act.error.message}</Failure> : null}
+      {act.error ? <Failure>{failure(act.error)}</Failure> : null}
       <View style={styles.buttons}>
         <View style={styles.grow}>
           <Button label="Cancel" onPress={() => setPick(undefined)} />
@@ -157,7 +161,9 @@ export function ServiceActions({
             primary
             disabled={act.pending}
             label={
-              pick === "rollback" ? `Roll back to ${target?.number}` : "Restart"
+              choice === "rollback"
+                ? `Roll back to ${target?.number}`
+                : "Restart"
             }
             onPress={run}
           />
@@ -167,6 +173,12 @@ export function ServiceActions({
     </View>
   );
 }
+
+/** What went wrong, saying what a lock means for an action from the phone. */
+const failure = (error: Error) =>
+  error instanceof ApiError && error.code === "environment_locked"
+    ? "This environment is locked, and the lock holds the phone like an agent: it now waits as an access request for another approver. Or do it in the browser."
+    : error.message;
 
 /** What the phone asks for before an action, for the line under its button. */
 export const askFirst =

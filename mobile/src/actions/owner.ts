@@ -3,6 +3,9 @@ import { Platform } from "react-native";
 
 const cancelled = new Set(["user_cancel", "system_cancel", "app_cancel"]);
 
+/** Whether the app can ask for Face ID or the passcode: not on the web build. */
+export const canAsk = Platform.OS !== "web";
+
 /**
  * Asks whoever holds the phone to show it is its owner (Face ID, a
  * fingerprint or the passcode) before an action. Resolves false when they
@@ -10,7 +13,7 @@ const cancelled = new Set(["user_cancel", "system_cancel", "app_cancel"]);
  * ID and asks nothing.
  */
 export async function owner(prompt: string): Promise<boolean> {
-  if (Platform.OS === "web") return true;
+  if (!canAsk) return true;
   const level = await LocalAuthentication.getEnrolledLevelAsync();
   if (level === LocalAuthentication.SecurityLevel.NONE) {
     throw new Error("Set a passcode on this phone to act from it.");

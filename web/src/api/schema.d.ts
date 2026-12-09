@@ -14079,6 +14079,7 @@ export interface components {
             path: string;
         };
         Token: {
+            approver?: boolean;
             /** Format: date-time */
             created_at: string;
             created_by: string;

@@ -12,6 +12,7 @@ import { color } from "../ui/theme.ts";
 import { useAct } from "./act.ts";
 import { Changes } from "./changes.tsx";
 import type { Decision } from "./decide.ts";
+import { canAsk } from "./owner.ts";
 import { askFirst } from "./service-actions.tsx";
 
 /** Minutes or hours until an ISO time: "24m", "3h". */
@@ -83,7 +84,7 @@ export function Approval({
   const onLoaded = useEffectEvent((r: AccessRequest, d: Decision) => {
     asked.current = true;
     router.setParams({ decide: undefined });
-    if (r.status === "pending" && r.decide) void run(d, r.title);
+    if (canAsk && r.status === "pending" && r.decide) void run(d, r.title);
   });
   useEffect(() => {
     if (decide && request.data && !asked.current)
@@ -91,7 +92,9 @@ export function Approval({
   }, [decide, request.data]);
 
   if (request.error) return <Failure>{request.error.message}</Failure>;
-  const r = approve.done?.result ?? deny.done?.result ?? request.data;
+  const settled = request.data?.status === "pending" ? undefined : request.data;
+  const r =
+    settled ?? approve.done?.result ?? deny.done?.result ?? request.data;
   if (!r) return <Muted>Loading…</Muted>;
   const end = outcome(r);
   const changes = r.changes ?? [];
@@ -101,7 +104,7 @@ export function Approval({
     <View>
       <Text style={styles.title}>{r.title}</Text>
       <Muted>
-        {r.project} · {r.environment} (locked for agents)
+        {r.project} · {r.environment}
       </Muted>
       <View style={styles.facts}>
         <Fact label="Asked by">

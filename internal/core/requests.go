@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -388,6 +389,17 @@ func (c *Core) ListRequests(ctx context.Context, a Actor, f RequestFilter) ([]ap
 		}
 		for _, g := range got {
 			rows = append(rows, row{g.AccessRequest, g.ProjectName, g.EnvironmentName})
+		}
+		if a.Kind == "token" {
+			own, err := c.store.ListTokenAccessRequests(ctx, store.ListTokenAccessRequestsParams{TokenID: &a.TokenID, Limit: limit})
+			if err != nil {
+				return nil, err
+			}
+			for _, g := range own {
+				rows = append(rows, row{g.AccessRequest, g.ProjectName, g.EnvironmentName})
+			}
+			slices.SortFunc(rows, func(x, y row) int { return cmp.Compare(y.r.ID, x.r.ID) })
+			rows = rows[:min(len(rows), int(limit))]
 		}
 	default:
 		return nil, errf(apitypes.CodeForbidden, "%s has scope %s; access requests are for admins", a, a.Scope)

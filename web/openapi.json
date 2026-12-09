@@ -21512,6 +21512,9 @@
       "Token": {
         "additionalProperties": false,
         "properties": {
+          "approver": {
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"

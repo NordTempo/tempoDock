@@ -249,8 +249,12 @@ func (c *Core) issueCLIToken(ctx context.Context, l store.CliLogin) (apitypes.CL
 	if err != nil {
 		return apitypes.CLILoginWait{}, err
 	}
+	role := "acting with their role"
+	if l.Approver {
+		role += ", and approving access requests"
+	}
 	c.audit(ctx, userActor(u), "token.cli_login", nil, nil, "token "+tok.Name,
-		fmt.Sprintf("approved dock login from %s (%s, %s); created token %q (id %d), acting with their role", l.Ip, l.Hostname, l.Os, tok.Name, tok.ID))
+		fmt.Sprintf("approved dock login from %s (%s, %s); created token %q (id %d), %s", l.Ip, l.Hostname, l.Os, tok.Name, tok.ID, role))
 	out := apitypes.CLILoginWait{Status: "approved", Token: secret, User: u.Email}
 	if l.Platform {
 		out.Platform = apitypes.PlatformRole(deref(u.PlatformRole))

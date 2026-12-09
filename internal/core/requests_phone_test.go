@@ -10,7 +10,7 @@ import (
 
 // phoneLogin signs who in through the browser approval, as the phone app
 // does, and returns the token's actor.
-func (h *requestHarness) phoneLogin(who Actor, approver bool) Actor {
+func (h *harness) phoneLogin(who Actor, approver bool) Actor {
 	h.t.Helper()
 	s, err := h.c.StartCLILogin(h.ctx, apitypes.CLILoginStartRequest{ClientName: "Dock for iPhone", Hostname: "phone", OS: "ios/19", Approver: approver}, "198.51.100.7")
 	if err != nil {
@@ -94,5 +94,36 @@ func TestPhoneApproves(t *testing.T) {
 	}
 	if _, err := h.c.StartCLILogin(h.ctx, apitypes.CLILoginStartRequest{ClientName: "x", Platform: true, Approver: true}, "198.51.100.8"); CodeOf(err) != apitypes.CodeValidation {
 		t.Fatalf("platform approver login: %v", err)
+	}
+}
+
+// TestPhoneHeldByAgentRules: the organization's agent rules cap an
+// approver login like every token, though it is no one's agent.
+func TestPhoneHeldByAgentRules(t *testing.T) {
+	h := newHarness(t)
+	h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
+	h.enforce()
+	phone := h.phoneLogin(h.cliUser("ada@example.com", apitypes.ScopeAdmin), true)
+	set := apitypes.SetVariablesRequest{Service: "web", Set: map[string]string{"A": "1"}}
+	if _, err := h.c.SetVariables(h.ctx, phone, EnvRef{"shop", "production"}, set); err != nil {
+		t.Fatalf("without rules: %v", err)
+	}
+	if _, err := h.c.SetAgentRules(h.ctx, testSystem.InOrg(1), apitypes.AgentSettings{Settings: []apitypes.AgentSetting{{Area: "variables", Kind: "production", Level: "view"}}}); err != nil {
+		t.Fatal(err)
+	}
+	phone = h.phoneLogin(h.in(userActor(h.userRow(phone.UserID)), ""), true)
+	if _, err := h.c.SetVariables(h.ctx, phone, EnvRef{"shop", "production"}, set); CodeOf(err) != apitypes.CodeForbidden {
+		t.Fatalf("under a rule capping variables at view: %v, want forbidden", err)
+	}
+}
+
+// TestPhoneHearsWhatAsksItsPerson: a request an agent asks its person
+// first reaches that person's phone live, and not their plain logins.
+func TestPhoneHearsWhatAsksItsPerson(t *testing.T) {
+	h := newHarness(t)
+	ada := h.cliUser("ada@example.com", apitypes.ScopeDeploy)
+	ev := busEvent{adminsOnly: true, asker: ada.UserID}
+	if !ev.seenBy(h.phoneLogin(ada, true)) || ev.seenBy(h.phoneLogin(ada, false)) {
+		t.Fatal("the asked person's phone, and only it among their tokens, sees the request")
 	}
 }

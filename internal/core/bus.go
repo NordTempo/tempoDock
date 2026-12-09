@@ -47,7 +47,7 @@ func (e busEvent) seenBy(a Actor) bool {
 	case !e.adminsOnly, e.requester != 0 && a.TokenID == e.requester:
 		return true
 	case e.asker != 0:
-		return a.Kind != "token" && a.UserID == e.asker
+		return a.decider() && a.UserID == e.asker
 	}
 	return a.approves(e.projectID, e.envID, e.envKind)
 }
