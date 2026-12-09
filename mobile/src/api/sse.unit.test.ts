@@ -26,3 +26,11 @@ test("an event past the limit throws", () => {
   assert.throws(() => sseParser(8)("data: 0123456789\n\n"));
   assert.throws(() => sseParser(8)("data:\n".repeat(9)));
 });
+
+test("a stream fed one character at a time parses the same", () => {
+  const text = "event: a\r\ndata: x\r\n\r\n: hi\ndata: y\rdata: z\n\n";
+  const parse = sseParser();
+  const events = [...text].flatMap((c) => parse(c));
+  assert.deepEqual(events, sseParser()(text));
+  assert.equal(events.length, 2);
+});
