@@ -7,5 +7,14 @@ appId: com.nordtempo.dock
 - tapOn: ${ALERT}
 - assertVisible: Opened
 - assertVisible: ${ALERT}
-- back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: Back
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
 - assertVisible: Inbox

@@ -56,6 +56,7 @@ export default function SignIn() {
   useEffect(() => {
     if (linked) setServer(linked);
   }, [linked]);
+  useEffect(() => () => cancel.current?.abort(), []);
 
   /**
    * Runs one attempt; a newer attempt or Back makes it drop out quietly.
@@ -255,7 +256,13 @@ export default function SignIn() {
                 label="Add platform alerts"
                 onPress={() => void addPlatform(step.origin)}
               />
-              <Button label="Not now" onPress={() => router.replace("/")} />
+              <Button
+                label="Not now"
+                onPress={() => {
+                  cancel.current?.abort();
+                  router.replace("/");
+                }}
+              />
             </View>
           </>
         ) : step.name === "org" ? (

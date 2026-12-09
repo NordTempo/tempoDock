@@ -43,8 +43,19 @@ test("a signed-out account's data is dropped on restore", () => {
   assert.deepEqual(keys, [acme.key]);
 });
 
-test("the account list itself is never kept", () => {
-  const state = { status: "success" } as const;
-  assert.equal(persisted({ queryKey: ["accounts"], state } as never), false);
-  assert.equal(persisted({ queryKey: ["alerts", "k"], state } as never), true);
+test("data is kept after a failed refresh, the account list never", () => {
+  const failed = { status: "error", data: [] };
+  assert.equal(
+    persisted({ queryKey: ["alerts", "k"], state: failed } as never),
+    true,
+  );
+  assert.equal(
+    persisted({ queryKey: ["accounts"], state: failed } as never),
+    false,
+  );
+  const empty = { status: "error", data: undefined };
+  assert.equal(
+    persisted({ queryKey: ["alerts", "k"], state: empty } as never),
+    false,
+  );
 });

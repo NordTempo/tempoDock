@@ -3,4 +3,4 @@ appId: com.nordtempo.dock
 ---
 - runFlow: subflows/signed-in.yaml
 - assertVisible: Inbox
-- assertVisible: "(Waiting on you|Users affected|Nobody affected|Nothing needs you)"
+- assertVisible: "(Waiting on you|Users affected|Nobody affected|.*Nothing needs you)"

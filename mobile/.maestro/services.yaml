@@ -1,10 +1,12 @@
-# Services lists every service and filters by name.
+# Services lists every service and filters by name (-e SERVICE=<a
+# service's name on the server>).
 appId: com.nordtempo.dock
 ---
 - runFlow: subflows/signed-in.yaml
 - tapOn: Services
-- assertVisible: Search services
+- assertVisible: ${SERVICE}
 - tapOn: Search services
 - inputText: zzz-no-such-service
-- assertNotVisible: "release.*"
+- assertNotVisible: ${SERVICE}
 - eraseText
+- assertVisible: ${SERVICE}

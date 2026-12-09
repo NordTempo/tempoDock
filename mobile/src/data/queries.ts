@@ -102,6 +102,7 @@ export const useRecentlyResolved = () =>
     async (account) => {
       const resolved: Alert[] = [];
       const since = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
+      const limit = 500;
       let before: number | undefined;
       for (;;) {
         const page = await list(
@@ -110,15 +111,17 @@ export const useRecentlyResolved = () =>
               query: {
                 platform: !!account.platform,
                 resolved_since: since,
-                limit: 500,
+                limit,
                 before,
               },
             },
           }),
         );
-        resolved.push(...page);
+        // A server without resolved_since sends its open alerts, once.
+        resolved.push(...page.filter((a) => a.resolved_at));
         const last = page.at(-1);
-        if (!last) break;
+        if (!last || page.length < limit || last.id >= (before ?? Infinity))
+          break;
         before = last.id;
       }
       return tag<Alert>(account)(resolved);

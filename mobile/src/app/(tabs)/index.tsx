@@ -15,7 +15,7 @@ import {
 import { type Bucket, sections } from "../../inbox/rank.ts";
 import { WatchButton } from "../../lockscreen";
 import { alertTone, host, place, serviceState } from "../../ui/describe.ts";
-import { ago, plural } from "../../ui/format.ts";
+import { ago, plural, today } from "../../ui/format.ts";
 import { Chip, Muted, Row, Section, s, Title } from "../../ui/kit.tsx";
 import { Status } from "../../ui/status.tsx";
 import { color } from "../../ui/theme.ts";
@@ -55,9 +55,12 @@ export default function Inbox() {
     const at = a.account.platform ? `${place(a)} · platform` : place(a);
     return many ? `${at} · ${host(a.account.server)}` : at;
   };
-  const resolvedToday = [...resolved.data].sort(
-    (a, b) => Date.parse(b.resolved_at ?? "") - Date.parse(a.resolved_at ?? ""),
-  );
+  const resolvedToday = resolved.data
+    .filter((a) => a.resolved_at && today(a.resolved_at))
+    .sort(
+      (a, b) =>
+        Date.parse(b.resolved_at ?? "") - Date.parse(a.resolved_at ?? ""),
+    );
 
   return (
     <SafeAreaView style={s.page} edges={["top"]}>

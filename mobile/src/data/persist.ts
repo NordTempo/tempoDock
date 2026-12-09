@@ -10,9 +10,12 @@ const isAccount = (v: unknown): v is Account =>
 const isRef = (v: unknown): v is { [ref]: string } =>
   typeof v === "object" && v !== null && ref in v;
 
-/** Whether a query is kept on disk: an account's data, never the account list. */
+/**
+ * Whether a query is kept on disk: an account's data, also after a failed
+ * refresh, never the account list.
+ */
 export const persisted = (q: Pick<Query, "queryKey" | "state">) =>
-  q.state.status === "success" && q.queryKey[0] !== "accounts";
+  q.state.data !== undefined && q.queryKey[0] !== "accounts";
 
 /**
  * The query cache as text for disk, every account in it reduced to its

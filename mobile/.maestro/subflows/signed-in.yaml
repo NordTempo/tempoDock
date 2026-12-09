@@ -40,7 +40,9 @@ appId: com.nordtempo.dock
             - tapOn: Sign in
       - tapOn: XXXX-XXXX
       - pasteText
-      - tapOn: Approve
+      - tapOn:
+          text: Approve
+          enabled: true
       - runFlow:
           when:
             platform: Android

@@ -13,9 +13,7 @@ import { host } from "../../ui/describe.ts";
 import { Button, Failure, Row, Section, s, Title } from "../../ui/kit.tsx";
 
 export default function You() {
-  const orgs = useAccounts() ?? [];
-  const platformLogins = usePlatformLogins() ?? [];
-  const accounts = [...orgs, ...platformLogins];
+  const accounts = [...(useAccounts() ?? []), ...(usePlatformLogins() ?? [])];
   const { remove } = useAccountActions();
   const [error, setError] = useState<string>();
 
@@ -31,13 +29,12 @@ export default function You() {
         return;
       }
     }
-    await remove(account.key);
-    // A server's platform login goes with its last organization.
-    const platform = platformLogins.find((p) => p.server === account.server);
-    const last = !orgs.some(
-      (a) => a.key !== account.key && a.server === account.server,
-    );
-    if (!account.platform && platform && last) await signOut(platform);
+    await forget(account);
+  };
+  // A server's platform login goes with its last organization.
+  const forget = async (account: Account) => {
+    const platform = await remove(account.key);
+    if (platform) await signOut(platform);
   };
   const keepOrForget = (account: Account, message: string) => {
     const what = `Couldn't revoke the token on ${host(account.server)}: ${message}`;
@@ -53,7 +50,7 @@ export default function You() {
         {
           text: "Forget",
           style: "destructive",
-          onPress: () => void remove(account.key),
+          onPress: () => void forget(account),
         },
       ],
     );

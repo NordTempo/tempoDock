@@ -4,7 +4,11 @@ import { Tabs } from "expo-router/tabs";
 import type { ComponentProps } from "react";
 import { Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useAccounts, useKeychain } from "../../api/accounts.ts";
+import {
+  useAccounts,
+  useKeychain,
+  usePlatformLogins,
+} from "../../api/accounts.ts";
 import { useOpenAlerts } from "../../data/queries.ts";
 import { plural } from "../../ui/format.ts";
 import { Button, Muted, s, Title } from "../../ui/kit.tsx";
@@ -20,13 +24,16 @@ const icon =
 
 export default function TabsLayout() {
   const accounts = useAccounts();
+  const platformLogins = usePlatformLogins();
   const keychain = useKeychain();
   const open = useOpenAlerts();
   if (keychain.failed) {
     return <Unreadable error={keychain.failed} retry={keychain.retry} />;
   }
   if (accounts === undefined) return null;
-  if (accounts.length === 0) return <Redirect href="/sign-in" />;
+  if (accounts.length === 0 && !platformLogins?.length) {
+    return <Redirect href="/sign-in" />;
+  }
   return (
     <Tabs
       screenOptions={{

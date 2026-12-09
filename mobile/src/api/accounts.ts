@@ -101,7 +101,9 @@ const serial = <T>(change: () => Promise<T>): Promise<T> => {
 /**
  * Adds or replaces an account, and removes one, keeping the keychain in
  * step. Either drops what the account's queries cached, so a new sign-in
- * to the same org never sees the last one's data.
+ * to the same org never sees the last one's data. `remove` resolves to
+ * the server's platform login when it removed that server's last
+ * organization, for the caller to sign out too.
  */
 export function useAccountActions() {
   const client = useQueryClient();
@@ -123,8 +125,15 @@ export function useAccountActions() {
       }),
     remove: (key: string) =>
       serial(async () => {
-        await change(key, (list) => list.filter((a) => a.key !== key));
+        const list = client.getQueryData<Account[]>(queryKey) ?? [];
+        const gone = list.find((a) => a.key === key);
+        const rest = list.filter((a) => a.key !== key);
+        await change(key, () => rest);
         await store.del(tokenKey(key));
+        const here = (a: Account) => a.server === gone?.server;
+        const last =
+          !gone?.platform && !rest.some((a) => here(a) && !a.platform);
+        return last ? rest.find((a) => here(a) && a.platform) : undefined;
       }),
   };
 }
