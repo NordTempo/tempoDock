@@ -6,6 +6,7 @@ import { Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAccounts, useKeychain } from "../../api/accounts.ts";
 import { useOpenAlerts } from "../../data/queries.ts";
+import { plural } from "../../ui/format.ts";
 import { Button, Muted, s, Title } from "../../ui/kit.tsx";
 import { color } from "../../ui/theme.ts";
 
@@ -30,6 +31,7 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
+        tabBarAllowFontScaling: false,
         tabBarActiveTintColor: color.fg,
         tabBarInactiveTintColor: color.mut,
         tabBarStyle: {
@@ -45,6 +47,9 @@ export default function TabsLayout() {
           title: "Inbox",
           tabBarIcon: icon("inbox"),
           tabBarBadge: open.data.length || undefined,
+          tabBarAccessibilityLabel: open.data.length
+            ? `Inbox, ${plural(open.data.length, "open alert")}`
+            : "Inbox",
           tabBarBadgeStyle: { backgroundColor: color.fail, color: "#000" },
         }}
       />

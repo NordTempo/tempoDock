@@ -216,6 +216,7 @@ export default function SignIn() {
               Your Dock server's address, as you open it in a browser.
             </Muted>
             <TextInput
+              accessibilityLabel="Server address"
               value={server}
               onChangeText={setServer}
               placeholder="dock.example.com"
@@ -280,7 +281,12 @@ export default function SignIn() {
                 ? "Approve the platform login on the page that opened, with this code."
                 : "Sign in on the page that opened, paste this code there and approve."}
             </Muted>
-            <Text style={styles.code}>{step.code}</Text>
+            <Text
+              style={styles.code}
+              accessibilityLabel={step.code.split("").join(" ")}
+            >
+              {step.code}
+            </Text>
             <Muted style={{ textAlign: "center" }}>
               Copied. Waiting for your approval.
             </Muted>
@@ -329,7 +335,8 @@ async function approved(server: string, device: string, signal: AbortSignal) {
 
 const styles = StyleSheet.create({
   input: {
-    height: 50,
+    minHeight: 50,
+    paddingVertical: 12,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: "#5e5e66",

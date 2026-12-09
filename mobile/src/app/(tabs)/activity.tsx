@@ -93,7 +93,7 @@ export default function Activity() {
 }
 
 const styles = StyleSheet.create({
-  chips: { flexDirection: "row", gap: 6, marginBottom: 6 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 6 },
   chip: {
     borderWidth: 1,
     borderColor: color.edge,

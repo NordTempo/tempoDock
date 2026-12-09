@@ -138,7 +138,12 @@ export const s = StyleSheet.create({
     paddingTop: 6,
     paddingBottom: 8,
   },
-  titleText: { color: color.fg, fontSize: 30, fontWeight: "700" },
+  titleText: {
+    color: color.fg,
+    fontSize: 30,
+    fontWeight: "700",
+    flexShrink: 1,
+  },
   chip: {
     color: color.mut,
     fontSize: 13,
@@ -164,7 +169,9 @@ export const s = StyleSheet.create({
   muted: { color: color.mut, fontSize: 14 },
   right: { textAlign: "right" },
   button: {
-    height: 48,
+    minHeight: 48,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: color.edge,

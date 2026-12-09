@@ -68,6 +68,7 @@ export default function Services() {
       >
         <Title aside={<Chip>{total}</Chip>}>Services</Title>
         <TextInput
+          accessibilityLabel="Search services"
           value={query}
           onChangeText={setQuery}
           placeholder="Search services"
@@ -110,7 +111,8 @@ export default function Services() {
 
 const styles = StyleSheet.create({
   search: {
-    height: 44,
+    minHeight: 44,
+    paddingVertical: 10,
     borderRadius: 12,
     backgroundColor: "#141416",
     borderWidth: 1,
