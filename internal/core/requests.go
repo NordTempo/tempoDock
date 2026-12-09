@@ -308,6 +308,15 @@ func (a Actor) decider() bool {
 	return a.Kind == "user" || a.Kind == "token" && a.approver && a.UserID != 0
 }
 
+// decidedBy names who decided a request: the person, also when they
+// decided on their phone.
+func (a Actor) decidedBy() string {
+	if a.Kind == "token" && a.approver && a.Email != "" {
+		return a.Email
+	}
+	return a.Name
+}
+
 func (a Actor) deciding() error {
 	if !a.decider() {
 		return errf(apitypes.CodeForbidden, "%s can't decide access requests: an admin decides them in the Inbox, in the browser or the phone app", a)
@@ -583,7 +592,7 @@ func (c *Core) DecideRequest(ctx context.Context, a Actor, id int64, approve boo
 	}
 	t := now()
 	decided, err := c.store.DecideAccessRequest(ctx, store.DecideAccessRequestParams{
-		Status: string(status), DecidedBy: a.Name, DecidedAt: &t, Comment: req.Comment, ID: r.ID, ExpiresAt: t,
+		Status: string(status), DecidedBy: a.decidedBy(), DecidedAt: &t, Comment: req.Comment, ID: r.ID, ExpiresAt: t,
 	})
 	if store.IsNotFound(err) {
 		cur := c.toRequest(r, es, false)
@@ -756,9 +765,9 @@ func (c *Core) replayRequest(ctx context.Context, r store.AccessRequest, es envS
 		a.checkOnly = true
 	case r.AskUserID != nil:
 
-		a.ownerApproved, a.approval = es.env.ID, &approval{id: r.ID, by: by.Name}
+		a.ownerApproved, a.approval = es.env.ID, &approval{id: r.ID, by: by.decidedBy()}
 	default:
-		a.granted, a.approval = es.env.ID, &approval{id: r.ID, by: by.Name}
+		a.granted, a.approval = es.env.ID, &approval{id: r.ID, by: by.decidedBy()}
 	}
 	return run(ctx, a, r.Operation, args)
 }

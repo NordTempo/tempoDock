@@ -62,7 +62,7 @@ func TestPhoneApproves(t *testing.T) {
 		t.Fatalf("phone checks: %+v %v", c, err)
 	}
 	done, err := h.c.DecideRequest(h.ctx, phone, first, true, apitypes.DecideAccessRequest{})
-	if err != nil || done.Status != apitypes.RequestDone || !h.staged() {
+	if err != nil || done.Status != apitypes.RequestDone || done.DecidedBy != "ada@example.com" || !h.staged() {
 		t.Fatalf("phone approves: %+v %v", done, err)
 	}
 	if rejected, err := h.c.DecideRequest(h.ctx, phone, h.ask("2", "").Request, false, apitypes.DecideAccessRequest{}); err != nil || rejected.Status != apitypes.RequestRejected {

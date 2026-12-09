@@ -192,7 +192,7 @@ function CliLogin() {
       </div>
       <p className="text-xs text-mut">
         Only approve a login you just started yourself, with a code from your
-        own terminal. Anyone with this CLI gets your access until the token
+        own terminal or phone. Anyone with it gets your access until the token
         expires or is revoked.
       </p>
     </Shell>

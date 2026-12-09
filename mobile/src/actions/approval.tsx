@@ -5,6 +5,7 @@ import type { Account } from "../api/accounts.ts";
 import { api, body } from "../api/client.ts";
 import type { AccessRequest } from "../api/schema.ts";
 import { keyOf } from "../data/queries.ts";
+import { plural } from "../ui/format.ts";
 import { Button, Failure, Muted } from "../ui/kit.tsx";
 import { color, mono } from "../ui/theme.ts";
 import { useAct } from "./act.ts";
@@ -101,12 +102,13 @@ export function Approval({ account, id }: { account: Account; id: number }) {
           ))}
         </View>
       ) : null}
-      {r.changes_since ? (
+      {r.status === "pending" && r.changes_since ? (
         <Muted style={styles.note}>
-          {r.environment} changed {r.changes_since} times since it asked.
+          {r.environment} changed {plural(r.changes_since, "time")} since it
+          asked.
         </Muted>
       ) : null}
-      {check.data && !check.data.ok ? (
+      {r.status === "pending" && check.data && !check.data.ok ? (
         <Failure>Approving would fail now: {check.data.reason}</Failure>
       ) : null}
       {end ? (
