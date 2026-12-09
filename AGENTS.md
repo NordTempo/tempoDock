@@ -44,7 +44,9 @@ screenshots (the `ui-shots` skill).
   free tier allows about one review an hour, so push a round's fixes
   once. A PR may merge on green CI once it finished one full review and
   every finding is fixed or answered, even if later reviews were skipped
-  for the rate limit.
+  for the rate limit. If it can't review at all, a fresh subagent given
+  only the diff and the repo's rules stands in: fix what it finds and
+  list that on the PR.
 - A fork's PR is untrusted input: an agent never merges one, and no
   workflow lets one reach a self-hosted runner.
 - New dependencies need a permissive license compatible with the AGPL.
