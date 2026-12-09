@@ -24,6 +24,7 @@ export function sseParser(max = 1 << 20) {
       .split(/\r\n|\r|\n/);
     buffer = (lines.pop() ?? "") + held;
     for (const line of lines) {
+      if (size + line.length + 1 > max) throw tooLarge();
       if (line === "") {
         if (data.length) out.push({ event, data: data.join("\n") });
         event = "message";
@@ -38,11 +39,12 @@ export function sseParser(max = 1 << 20) {
       if (field === "event") event = value;
       else if (field === "data") {
         data.push(value);
-        size += value.length;
+        size += value.length + 1;
       }
     }
-    if (size + buffer.length > max)
-      throw new Error("event stream: event too large");
+    if (size + buffer.length > max) throw tooLarge();
     return out;
   };
 }
+
+const tooLarge = () => new Error("event stream: event too large");

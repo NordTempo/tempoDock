@@ -9,7 +9,7 @@ import {
   useDeploysToday,
   useOpenAlerts,
   useOverviews,
-  useResolvedToday,
+  useRecentlyResolved,
   useRunning,
 } from "../../data/queries.ts";
 import { type Bucket, sections } from "../../inbox/rank.ts";
@@ -28,7 +28,7 @@ export default function Inbox() {
   const accounts = useAccounts() ?? [];
   const open = useOpenAlerts();
   const running = useRunning();
-  const resolved = useResolvedToday();
+  const resolved = useRecentlyResolved();
   const deploys = useDeploysToday();
   const overviews = useOverviews();
   const [refreshing, setRefreshing] = useState(false);
@@ -127,7 +127,7 @@ export default function Inbox() {
         ) : null}
         {resolved.data.length ? (
           <>
-            <Section>Resolved today</Section>
+            <Section>Recently resolved</Section>
             {resolved.data.map((alert) => (
               <Row
                 key={`${alert.account.key}/${alert.id}`}

@@ -23,4 +23,6 @@ test("an event past the limit throws", () => {
   const parse = sseParser(8);
   assert.throws(() => parse("data: 0123456789"));
   assert.throws(() => sseParser(7)("data: 0123\ndata: 4567\n"));
+  assert.throws(() => sseParser(8)("data: 0123456789\n\n"));
+  assert.throws(() => sseParser(8)("data:\n".repeat(9)));
 });

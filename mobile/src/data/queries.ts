@@ -60,58 +60,39 @@ export const useOpenAlerts = () =>
     list(api(account).GET("/api/v1/alerts")).then(tag(account)),
   );
 
-/**
- * Pages back through a newest-first list by ID until a page holds nothing
- * `keep` wants (or `pages` pages), keeping what it wants.
- */
-async function pageBack<T extends { id: number }>(
-  page: (before: number | undefined) => Promise<T[]>,
-  keep: (item: T) => boolean,
-  pages = 5,
-) {
-  const kept: T[] = [];
-  let before: number | undefined;
-  for (let i = 0; i < pages; i++) {
-    const items = await page(before);
-    const wanted = items.filter(keep);
-    kept.push(...wanted);
-    const last = items.at(-1);
-    if (!last || !wanted.length) break;
-    before = last.id;
-  }
-  return kept;
-}
-
-/** Alerts resolved today. */
-export const useResolvedToday = () =>
+/** Alerts resolved today among the newest 100, newest first. */
+export const useRecentlyResolved = () =>
   useEveryAccount<From<Alert>>("resolved", (account) =>
-    pageBack(
-      (before) =>
-        list(
-          api(account).GET("/api/v1/alerts", {
-            params: { query: { all: true, limit: 100, before } },
-          }),
-        ),
-      (a) => !!a.resolved_at && today(a.resolved_at),
-    ).then(tag(account)),
+    list(
+      api(account).GET("/api/v1/alerts", {
+        params: { query: { all: true, limit: 100 } },
+      }),
+    )
+      .then((alerts) =>
+        alerts.filter((a) => a.resolved_at && today(a.resolved_at)),
+      )
+      .then(tag(account)),
   );
 
-/** Today's deploys on every account. */
+/** Every deploy today on every account, paging back through the audit log. */
 export const useDeploysToday = () =>
-  useEveryAccount<From<AuditEvent>>("deploys", (account) =>
-    pageBack(
-      (before) =>
-        list(
-          api(account).GET("/api/v1/audit", {
-            params: {
-              query: { action: "release.deploy", limit: 100, before },
-            },
-          }),
-        ),
-      (e) => today(e.created_at),
-      20,
-    ).then(tag(account)),
-  );
+  useEveryAccount<From<AuditEvent>>("deploys", async (account) => {
+    const deploys: AuditEvent[] = [];
+    let before: number | undefined;
+    for (;;) {
+      const page = await list(
+        api(account).GET("/api/v1/audit", {
+          params: { query: { action: "release.deploy", limit: 100, before } },
+        }),
+      );
+      const fresh = page.filter((e) => today(e.created_at));
+      deploys.push(...fresh);
+      const last = page.at(-1);
+      if (!last || fresh.length < page.length) break;
+      before = last.id;
+    }
+    return tag<AuditEvent>(account)(deploys);
+  });
 
 /** Releases building, waiting to build, or deploying, on every account. */
 export const useRunning = () =>

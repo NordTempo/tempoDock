@@ -1,7 +1,8 @@
 import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams } from "expo-router";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { useOpenAlerts, useResolvedToday } from "../../../data/queries.ts";
+import { useAccounts } from "../../../api/accounts.ts";
+import { useOpenAlerts, useRecentlyResolved } from "../../../data/queries.ts";
 import { bucket } from "../../../inbox/rank.ts";
 import { host, place } from "../../../ui/describe.ts";
 import { ago, since } from "../../../ui/format.ts";
@@ -19,8 +20,9 @@ export default function AlertScreen() {
     account: string;
     id: string;
   }>();
+  const accounts = useAccounts();
   const open = useOpenAlerts();
-  const resolved = useResolvedToday();
+  const resolved = useRecentlyResolved();
   const alert = [...open.data, ...resolved.data].find(
     (a) => a.account.key === account && String(a.id) === id,
   );
@@ -28,16 +30,19 @@ export default function AlertScreen() {
     const failed = [...open.failed, ...resolved.failed].find(
       (f) => f.account.key === account,
     );
+    const note = !accounts
+      ? "Loading…"
+      : !accounts.some((a) => a.key === account)
+        ? "This alert's server isn't signed in on this phone."
+        : open.pending || resolved.pending
+          ? "Loading…"
+          : "This alert isn't open anymore.";
     return (
       <View style={[s.page, s.list]}>
         {failed ? (
           <Failure>{failed.error.message}</Failure>
         ) : (
-          <Muted>
-            {open.pending || resolved.pending
-              ? "Loading…"
-              : "This alert isn't open anymore."}
-          </Muted>
+          <Muted>{note}</Muted>
         )}
       </View>
     );

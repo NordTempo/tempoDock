@@ -82,12 +82,16 @@ async function follow(
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       const parse = sseParser();
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        for (const e of parse(decoder.decode(value, { stream: true }))) {
-          if (!quiet.has(e.event)) changed();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          for (const e of parse(decoder.decode(value, { stream: true }))) {
+            if (!quiet.has(e.event)) changed();
+          }
         }
+      } finally {
+        void reader.cancel().catch(() => undefined);
       }
     } catch {
       if (signal.aborted) return;
