@@ -29,7 +29,7 @@ slow for the moment the app exists for.
 | Other tokens | Unchanged: API tokens, plain `dock login` tokens and MCP never decide |
 | Own requests | No token decides a request it asked itself. The lock holds an approver login like any token, so a change it makes in a locked environment becomes a request that someone else decides |
 | Agent settings | An approver login is its person, not their agent: their agent settings don't cap it. It is still capped by their role |
-| Face ID | The app asks for Face ID (or the device passcode) before approve, reject, roll back and restart. This is on the device only; the server trusts the approver login, not the biometrics |
+| Face ID | The app asks for Face ID (or the device passcode) before approve, reject, roll back and restart, and before it shows a request's values (which the server sends only to someone who may reveal them there). This is on the device only; the server trusts the approver login, not the biometrics |
 | Platform logins | A login can't be both: a platform login acts in no organization, so it has no requests to approve |
 
 ## Consequences

@@ -83,6 +83,15 @@ func TestPhoneApproves(t *testing.T) {
 	if _, err := h.c.DecideRequest(h.ctx, phone, le.Request, true, apitypes.DecideAccessRequest{}); CodeOf(err) != apitypes.CodeForbidden {
 		t.Fatalf("phone approves its own request: %v", err)
 	}
+	// It sees the values its person may reveal, which the app shows after Face ID.
+	_, locked := h.c.SetVariables(h.ctx, h.agent, EnvRef{"shop", "production"}, apitypes.SetVariablesRequest{Service: "web", Set: map[string]string{"B": "x"}})
+	mcp, ok := errors.AsType[*LockedError](h.c.FileRequest(h.ctx, h.agent, locked, Call{Via: "mcp", Op: "set_variables", Args: []byte(`{"project":"shop","environment":"production","service":"web","set":{"B":"secret"}}`)}))
+	if !ok {
+		t.Fatalf("no request filed: %v", locked)
+	}
+	if got, err := h.c.GetRequest(h.ctx, phone, mcp.Request); err != nil || len(got.Changes) != 1 || got.Changes[0].New == nil || *got.Changes[0].New != "secret" {
+		t.Fatalf("phone's preview: %+v %v", got.Changes, err)
+	}
 	if _, err := h.c.StartCLILogin(h.ctx, apitypes.CLILoginStartRequest{ClientName: "x", Platform: true, Approver: true}, "198.51.100.8"); CodeOf(err) != apitypes.CodeValidation {
 		t.Fatalf("platform approver login: %v", err)
 	}

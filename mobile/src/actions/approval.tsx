@@ -7,11 +7,10 @@ import type { AccessRequest } from "../api/schema.ts";
 import { keyOf } from "../data/queries.ts";
 import { plural } from "../ui/format.ts";
 import { Button, Failure, Muted } from "../ui/kit.tsx";
-import { color, mono } from "../ui/theme.ts";
+import { color } from "../ui/theme.ts";
 import { useAct } from "./act.ts";
+import { Changes } from "./changes.tsx";
 import { askFirst } from "./service-actions.tsx";
-
-const how = { add: "added", update: "changed", remove: "removed" } as const;
 
 /** Minutes or hours until an ISO time: "24m", "3h". */
 function left(iso: string, now = Date.now()) {
@@ -86,22 +85,7 @@ export function Approval({ account, id }: { account: Account; id: number }) {
           <Fact label="Expires">in {left(r.expires_at)}</Fact>
         ) : null}
       </View>
-      {changes.length ? (
-        <View style={styles.changes}>
-          <Muted style={styles.heading}>Changes</Muted>
-          {changes.map((c) => (
-            <View key={`${c.service ?? ""}/${c.key}`} style={styles.change}>
-              <Text style={styles.key} numberOfLines={1}>
-                {c.key}
-              </Text>
-              <Muted>
-                {how[c.action]}
-                {c.service ? ` on ${c.service}` : ""}
-              </Muted>
-            </View>
-          ))}
-        </View>
-      ) : null}
+      {changes.length ? <Changes changes={changes} /> : null}
       {r.status === "pending" && r.changes_since ? (
         <Muted style={styles.note}>
           {r.environment} changed {plural(r.changes_since, "time")} since it
@@ -168,17 +152,6 @@ const styles = StyleSheet.create({
   fact: { flexDirection: "row", gap: 14 },
   label: { width: 70 },
   value: { color: color.fg, fontSize: 14, flex: 1 },
-  changes: { marginTop: 18 },
-  heading: { marginBottom: 4 },
-  change: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 10,
-    paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.edge,
-  },
-  key: { color: color.fg, fontFamily: mono, fontSize: 14, flex: 1 },
   note: { marginTop: 12 },
   end: { fontSize: 15, marginTop: 18 },
   buttons: { flexDirection: "row", gap: 10, marginTop: 18 },
