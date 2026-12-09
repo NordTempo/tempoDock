@@ -1,7 +1,8 @@
-# Platform alerts on the phone
+# Platform alerts on the phone, last data and offline
 
-Status: accepted (decided by the agent; Saile's pick of where the app
-offers it pending, built as the agent's pick A)
+Status: accepted (Saile, 2026-12-09: the platform login offered on one
+screen after the org sign-in, from three mocked places; the offline
+line as mocked. The rest decided by the agent.)
 
 ## Context
 
@@ -23,6 +24,11 @@ be read left a blank screen.
 | Inbox | Platform alerts join the same groups (Users affected, Nobody affected), labelled "platform". A platform login has no event stream (it acts in no org), so its alerts refetch every 30 seconds while the app is open |
 | Resolved today | `GET /alerts?resolved_since=<time>` lists the alerts resolved since then, newest first and paged by ID like `all`. The app asks from local midnight and pages to the end: every alert resolved today |
 | Keychain | When the keychain can't be read the tabs give way to "Can't read your sign-ins" with Try again, instead of the sign-in screen |
+| Last data | The query cache is kept on disk for a day, so the app opens on what it showed last. Accounts in it are written as their keys and linked back from the keychain on restore: no token reaches the disk, and a signed-out account's data is dropped |
+| Offline | When no server answers, one line under the title ("Offline · updated 12m ago" in the Inbox) instead of one error per account. While the Inbox refreshes data over a minute old it says "Updated 2h ago". Nothing when all is current |
+| Signing out | A server's platform login is signed out with its last organization there |
+| Links | dock://alert/<account>/<id> and the other screens' paths open them, with the tabs behind; dock://sign-in?server= fills the server in but never contacts it by itself |
+| Device tests | Maestro flows in `mobile/.maestro` for an EAS build, run by hand against a real server |
 
 ## Consequences
 
