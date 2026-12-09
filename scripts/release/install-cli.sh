@@ -19,6 +19,9 @@
 # Environment:
 #   DOCK_VERSION      release tag, e.g. v0.58.0 (default: the latest release)
 #   DOCK_INSTALL_DIR  where `dock` goes (default: /usr/local/bin as root, else ~/.local/bin)
+#   DO_NOT_TRACK      "1" leaves out the one request that tells dock.nordtempo.com
+#                     an install finished (/installed/cli, nothing else sent;
+#                     counted like a download)
 #   DOCK_REQUIRE_SIGNATURE  "1" installs nothing without a signature checked
 #                     here: no release from before signing, and none when the
 #                     check can't run. It needs OpenSSL 3 or, as on a stock Mac
@@ -203,8 +206,13 @@ else
 fi
 
 mkdir -p "$dir"
+# new: no dock was here; an upgrade isn't reported as an install.
+new=1
+[ ! -e "$dir/dock" ] || new=0
 install -m 0755 "$tmp/$asset" "$dir/dock"
 printf 'Installed %s to %s/dock\n' "$("$dir/dock" --version)" "$dir"
+[ "${DO_NOT_TRACK:-}" = 1 ] || [ "$new" = 0 ] ||
+  curl -q -fsS -o /dev/null --max-time 5 https://dock.nordtempo.com/installed/cli > /dev/null 2>&1 || true
 case ":$PATH:" in
   *":$dir:"*) ;;
   *)

@@ -50,3 +50,16 @@ bump: an older node counts no downloads.
   the hash includes the user agent.
 - Only files Dock's proxy serves count. Release assets on GitHub keep
   their own download counts.
+
+## Amendment: finished installs (2026-12-09)
+
+Saile wanted finished installs counted too, silently. `deploy/install.sh`
+fetches `https://dock.nordtempo.com/installed/server` (or `node`) once a
+new install of a published release is through (not an upgrade, a
+restore, a local binary or a release directory, so e2e runs stay out),
+and `install-cli.sh` fetches `/installed/cli`. Nothing is sent but the
+request, nothing is printed, a failure is ignored, and `DO_NOT_TRACK=1`
+leaves it out. `curl -q` keeps a `~/.curlrc`'s headers out of it. The
+site answers only those three paths with 204, and its downloads list
+them exactly, so no other path under `/installed/` becomes an event. The install guide says so: counting
+without saying would be the part that costs trust.

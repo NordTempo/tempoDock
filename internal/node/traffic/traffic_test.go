@@ -146,7 +146,7 @@ func TestCounterSendsTracedRequests(t *testing.T) {
 }
 
 // A line Caddy marked as a download goes to OnDownload with its site and
-// service, the client's address and the path without its query, and
+// service, the client's address and the path in its canonical escaping, and
 // counts like any other line; an unmarked one only counts.
 func TestCounterSendsDownloads(t *testing.T) {
 	c := NewCounter()
@@ -154,12 +154,19 @@ func TestCounterSendsDownloads(t *testing.T) {
 	c.OnDownload(func(d Download) { got = append(got, d) })
 	c.Add([]byte(`{"ts":1800000000.25,"request":{"method":"GET","host":"Dock.example.com","uri":"/install.sh?v=1"},"status":200,"ua":"curl/8.5.0","dl":"3.40","ip":"203.0.113.7"}`))
 	c.Add([]byte(`{"request":{"method":"GET","host":"dock.example.com","uri":"/"},"status":200,"ua":"curl/8.5.0"}`))
+	c.Add([]byte(`{"request":{"method":"GET","host":"dock.example.com","uri":"/install%2Esh"},"status":200,"ua":"curl/8.5.0","dl":"3.40","ip":"203.0.113.7"}`))
+	c.Add([]byte(`{"request":{"method":"GET","host":"dock.example.com","uri":"/files/my%20file.pdf"},"status":200,"ua":"curl/8.5.0","dl":"3.40","ip":"203.0.113.7"}`))
 	want := Download{Group: "3.40", Host: "dock.example.com", Method: "GET", Path: "/install.sh", Status: 200, IP: "203.0.113.7", UA: "curl/8.5.0",
 		End: time.UnixMilli(1_800_000_000_250)}
-	if len(got) != 1 || got[0] != want {
+	if len(got) != 3 || got[0] != want {
 		t.Fatalf("downloads = %+v, want %+v", got, want)
 	}
-	if h, _ := c.DrainTraffic(t.Context()); len(h) != 1 || h[0].Requests != 2 {
+	// An escaped spelling is the path Caddy matched, not another file;
+	// what must be escaped stays escaped, as excluded paths write it.
+	if got[1].Path != "/install.sh" || got[2].Path != "/files/my%20file.pdf" {
+		t.Errorf("paths = %q, %q", got[1].Path, got[2].Path)
+	}
+	if h, _ := c.DrainTraffic(t.Context()); len(h) != 1 || h[0].Requests != 4 {
 		t.Errorf("counts = %+v", h)
 	}
 }

@@ -78,3 +78,4 @@ runs:
         INPUT_WAIT: ${{ inputs.wait }}
         INPUT_VERSION: ${{ inputs.version }}
         INPUT_CLI: ${{ inputs.cli }}
+        DO_NOT_TRACK: "1"

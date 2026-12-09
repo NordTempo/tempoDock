@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"math"
 	"net"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -164,7 +165,9 @@ func (c *Counter) OnEdge(fn func(Edge)) { c.edge.Store(&fn) }
 
 // Download is a request for one of a site's download paths (the
 // analytics ingest's Download has the same fields): Group is the site
-// and service ("3.40"), Path the request's path without its query.
+// and service ("3.40"), Path the request's path without its query, in
+// its canonical escaping: one spelling per path Caddy matched, escaped as
+// page views' paths and excluded paths are.
 type Download struct {
 	Group, Host, Method, Path string
 	Status                    int
@@ -205,6 +208,9 @@ func (c *Counter) Add(line []byte) {
 
 	if fn := c.download.Load(); fn != nil && l.DL != "" {
 		path, _, _ := strings.Cut(l.Request.URI, "?")
+		if u, err := url.ParseRequestURI(l.Request.URI); err == nil {
+			path = (&url.URL{Path: u.Path}).EscapedPath()
+		}
 		var ua string
 		if l.UA != nil {
 			ua = *l.UA

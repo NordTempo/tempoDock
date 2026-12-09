@@ -456,3 +456,41 @@ func TestInstallShFetchesDockCaddy(t *testing.T) {
 		})
 	}
 }
+
+// A new install of a published release fetches /installed/KIND once;
+// DO_NOT_TRACK=1, an install that isn't of a published release, and a CLI
+// already in place (an upgrade) fetch nothing.
+func TestInstallsReported(t *testing.T) {
+	const server, cli = "any https://dock.nordtempo.com/installed/server\n", "any https://dock.nordtempo.com/installed/cli\n"
+	for _, c := range []struct {
+		name string
+		vars []string
+		run  string
+		want string
+	}{
+		{"published", nil, "published=1; report_installed server", server},
+		{"DO_NOT_TRACK=1", []string{"DO_NOT_TRACK=1"}, "published=1; report_installed server", ""},
+		{"not published", nil, "published=; report_installed server", ""},
+	} {
+		o := newOffline(t)
+		if out, err := o.installSh(t, c.vars, "eval", c.run); err != nil || o.asked() != c.want {
+			t.Errorf("%s: asked %q (%v: %s), want %q", c.name, o.asked(), err, out, c.want)
+		}
+	}
+
+	const old = "v0.52.0"
+	o := newOffline(t)
+	o.unsignedCLI(t, old, true)
+	pinned := []string{"DOCK_VERSION=" + old}
+	if out, err := o.installCLI(pinned); err != nil || strings.Count(o.asked(), cli) != 1 {
+		t.Fatalf("a new CLI: asked %q (%v: %s)", o.asked(), err, out)
+	}
+	if out, err := o.installCLI(pinned); err != nil || strings.Count(o.asked(), cli) != 1 {
+		t.Errorf("an upgrade was reported: asked %q (%v: %s)", o.asked(), err, out)
+	}
+	o = newOffline(t)
+	o.unsignedCLI(t, old, true)
+	if out, err := o.installCLI(append(pinned, "DO_NOT_TRACK=1")); err != nil || strings.Contains(o.asked(), "/installed/") {
+		t.Errorf("DO_NOT_TRACK=1: asked %q (%v: %s)", o.asked(), err, out)
+	}
+}
