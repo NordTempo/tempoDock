@@ -3,8 +3,10 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -78,12 +80,13 @@ func phoneToken(a Actor) error {
 
 func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
 
+// addPhonesChannel adds the org's phones channel unless it was added
+// before or the org has a phone channel; it is marked added only once
+// one exists, so a name taken by another channel is tried again with the
+// next phone.
 func (c *Core) addPhonesChannel(ctx context.Context, org int64) {
-	claimed, err := c.store.ClaimPhonesChannel(ctx, org)
-	if err != nil || claimed == 0 {
-		if err != nil {
-			c.log.Error("phones: claim the phones channel", "org", org, "err", err)
-		}
+	o, err := c.store.GetOrg(ctx, org)
+	if err != nil || o.PhonesChannelAdded {
 		return
 	}
 	channels, err := c.store.ListAlertChannels(ctx, org)
@@ -91,16 +94,19 @@ func (c *Core) addPhonesChannel(ctx context.Context, org int64) {
 		c.log.Error("phones: list channels", "org", org, "err", err)
 		return
 	}
-	for _, ch := range channels {
-		if apitypes.AlertChannelKind(ch.Kind) == apitypes.ChannelPhone {
+	if !slices.ContainsFunc(channels, func(ch store.AlertChannel) bool {
+		return apitypes.AlertChannelKind(ch.Kind) == apitypes.ChannelPhone
+	}) {
+		never := 0
+		if _, err := c.CreateAlertChannel(ctx, System.InOrg(org), false, apitypes.CreateAlertChannelRequest{
+			Name: phonesChannel, Kind: apitypes.ChannelPhone, MinSeverity: apitypes.SeverityWarning, RenotifyMinutes: &never,
+		}); err != nil {
+			c.log.Warn("phones: add the phones channel", "org", org, "err", err)
 			return
 		}
 	}
-	never := 0
-	if _, err := c.CreateAlertChannel(ctx, System.InOrg(org), false, apitypes.CreateAlertChannelRequest{
-		Name: phonesChannel, Kind: apitypes.ChannelPhone, MinSeverity: apitypes.SeverityWarning, RenotifyMinutes: &never,
-	}); err != nil {
-		c.log.Warn("phones: add the phones channel", "org", org, "err", err)
+	if _, err := c.store.ClaimPhonesChannel(ctx, org); err != nil {
+		c.log.Error("phones: mark the phones channel added", "org", org, "err", err)
 	}
 }
 
@@ -178,11 +184,33 @@ func (c *Core) postPhones(ctx context.Context, ch store.AlertChannel, group []ap
 		msgs = append(msgs, phonePush(d, theirs))
 		to = append(to, d)
 	}
+	if len(msgs) == 0 && slices.ContainsFunc(group, func(n apitypes.AlertNotification) bool { return n.Event == "test" }) {
+		return errors.New("no phone gets this channel's pushes: nobody in the organization is signed in with Dock's app and allows notifications")
+	}
+	sent, failed := 0, error(nil)
 	for start := 0; start < len(msgs); start += expoBatch {
 		end := min(start+expoBatch, len(msgs))
-		if err := c.pushExpo(ctx, msgs[start:end], to[start:end]); err != nil {
-			return err
+		n, err := c.pushExpo(ctx, msgs[start:end], to[start:end])
+		if de, ok := errors.AsType[*deliveryError](err); ok && de.final() && end-start > 1 {
+			// Expo refuses a whole request for one bad phone (one from
+			// another Expo project): send each on its own.
+			for i := start; i < end; i++ {
+				one, err := c.pushExpo(ctx, msgs[i:i+1], to[i:i+1])
+				sent += one
+				if err != nil {
+					failed = err
+					c.log.Warn("phones: a push was refused", "phone", to[i].ID, "err", err)
+				}
+			}
+			continue
 		}
+		sent += n
+		if err != nil {
+			failed = err
+		}
+	}
+	if sent == 0 {
+		return failed
 	}
 	return nil
 }
@@ -213,18 +241,19 @@ func (c *Core) dropPhone(ctx context.Context, id int64) {
 	}
 }
 
-// pushExpo sends one batch. A phone Expo says is gone is dropped; the
-// batch fails only when no push went through, so a retry repeats none.
-func (c *Core) pushExpo(ctx context.Context, msgs []expoMessage, to []store.PhoneDevice) error {
+// pushExpo sends one batch and says how many pushes Expo took. A phone
+// Expo says is gone is dropped; postPhones fails only when no push went
+// through, so a retry repeats none.
+func (c *Core) pushExpo(ctx context.Context, msgs []expoMessage, to []store.PhoneDevice) (int, error) {
 	body, err := json.Marshal(msgs)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var answer struct {
 		Data []expoTicket `json:"data"`
 	}
 	if err := c.alerts.postFor(ctx, true, c.alerts.expoURL, body, map[string]string{"Accept": "application/json"}, &answer); err != nil {
-		return err
+		return 0, err
 	}
 	ok, refused := 0, ""
 	for i, t := range answer.Data {
@@ -238,10 +267,10 @@ func (c *Core) pushExpo(ctx context.Context, msgs []expoMessage, to []store.Phon
 			refused = strings.TrimSpace(t.Details.Error + " " + t.Message)
 		}
 	}
-	if ok == 0 && refused != "" {
-		return fmt.Errorf("expo refused every push: %s", clip(refused, 300))
+	if refused != "" {
+		return ok, fmt.Errorf("expo refused a push: %s", clip(refused, 300))
 	}
-	return nil
+	return ok, nil
 }
 
 func phonePush(d store.PhoneDevice, group []apitypes.AlertNotification) expoMessage {

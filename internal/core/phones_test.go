@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -33,7 +34,9 @@ func (h *harness) phoneLogin(email string, role apitypes.Scope) Actor {
 }
 
 // fakeExpo answers like Expo's push API: ok for each message, except
-// DeviceNotRegistered for a token naming "gone". It keeps what it got.
+// DeviceNotRegistered for a token naming "gone", and refuses a whole
+// request holding a token naming "other" (another Expo project's). It
+// keeps what it took.
 func fakeExpo(t *testing.T) (url string, got func() []expoMessage) {
 	var mu sync.Mutex
 	var msgs []expoMessage
@@ -41,6 +44,11 @@ func fakeExpo(t *testing.T) (url string, got func() []expoMessage) {
 		var batch []expoMessage
 		if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if slices.ContainsFunc(batch, func(m expoMessage) bool { return strings.Contains(m.To, "other") }) {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"errors": []map[string]string{{"code": "PUSH_TOO_MANY_EXPERIENCE_IDS"}}})
 			return
 		}
 		mu.Lock()
@@ -151,5 +159,49 @@ func TestPhonePushText(t *testing.T) {
 	}
 	if group.Title != "2 alerts" || group.Body != "web is down; Disk 91% full on vps-1" || group.Data.Alert != 0 || group.Priority != "high" {
 		t.Fatalf("group push = %+v", group)
+	}
+}
+
+// A phone from another Expo project, which makes Expo refuse a whole
+// request, doesn't keep the others' pushes from going out; a phones
+// channel whose name was taken is added with a later phone; testing a
+// phone channel no phone gets fails.
+func TestPhonePushAroundTrouble(t *testing.T) {
+	h := newHarness(t)
+	h.c.AllowLoopbackAlertChannels(true)
+	url, got := fakeExpo(t)
+	h.c.alerts.expoURL = url
+	h.channel(apitypes.CreateAlertChannelRequest{Name: "phones", Kind: apitypes.ChannelSlack, URL: url + "/slack"})
+
+	ada := h.phoneLogin("ada@example.com", apitypes.ScopeDeploy)
+	if err := h.c.RegisterPhone(h.ctx, ada, apitypes.RegisterPhoneRequest{PushToken: "ExponentPushToken[ada]", Account: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.c.RemoveAlertChannel(h.ctx, testSystem, false, "phones"); err != nil {
+		t.Fatal(err)
+	}
+	test, err := h.c.TestAlertChannel(h.ctx, testSystem, false, "phones")
+	if CodeOf(err) != apitypes.CodeNotFound {
+		t.Fatalf("a phones channel while its name was taken: %+v, %v", test, err)
+	}
+	dee := h.phoneLogin("dee@example.com", apitypes.ScopeRead)
+	if err := h.c.RegisterPhone(h.ctx, dee, apitypes.RegisterPhoneRequest{PushToken: "ExponentPushToken[other]", Account: "d"}); err != nil {
+		t.Fatal(err)
+	}
+	if test, err = h.c.TestAlertChannel(h.ctx, testSystem, false, "phones"); err != nil || !test.OK {
+		t.Fatalf("test with ada's phone among them = %+v, %v", test, err)
+	}
+	if msgs := got(); len(msgs) != 1 || msgs[0].To != "ExponentPushToken[ada]" {
+		t.Fatalf("pushed %+v, want ada's phone alone", msgs)
+	}
+
+	if err := h.c.UnregisterPhone(h.ctx, ada); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.c.UnregisterPhone(h.ctx, dee); err != nil {
+		t.Fatal(err)
+	}
+	if test, err = h.c.TestAlertChannel(h.ctx, testSystem, false, "phones"); err != nil || test.OK {
+		t.Fatalf("test with no phones = %+v, %v; want it to fail", test, err)
 	}
 }
