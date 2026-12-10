@@ -57,18 +57,22 @@ func GarbageCollect(ctx context.Context, docker *client.Client, registry string,
 		network = h.NetworkMode
 	}
 	if inspect.Container.State.Running {
-		timeout := 30
-		if _, err := docker.ContainerStop(ctx, registry, client.ContainerStopOptions{Timeout: &timeout}); err != nil {
-			return fmt.Errorf("garbage collect: stop %s: %w", registry, err)
+		uncancelled := func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		}
 		defer func() {
-
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			sctx, cancel := uncancelled()
 			defer cancel()
-			if _, serr := docker.ContainerStart(ctx, registry, client.ContainerStartOptions{}); serr != nil && err == nil {
+			if _, serr := docker.ContainerStart(sctx, registry, client.ContainerStartOptions{}); serr != nil && err == nil {
 				err = fmt.Errorf("garbage collect: restart %s: %w", registry, serr)
 			}
 		}()
+		sctx, cancel := uncancelled()
+		defer cancel()
+		timeout := 30
+		if _, err := docker.ContainerStop(sctx, registry, client.ContainerStopOptions{Timeout: &timeout}); err != nil {
+			return fmt.Errorf("garbage collect: stop %s: %w", registry, err)
+		}
 	}
 
 	name := registry + "-gc"
