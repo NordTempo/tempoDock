@@ -732,15 +732,14 @@ func (c *Core) checkCloudflare(ctx context.Context, token, accountID string) (cl
 	case err != nil:
 		account.ID = accountID
 	case accountID != "":
-		i := slices.IndexFunc(accounts, func(a cloudflare.Account) bool { return a.ID == accountID })
-		if i < 0 {
-			return account, nil, invalid("the token can't reach account %s; check the account ID, or the token's account resources", accountID)
+		account.ID = accountID
+		if i := slices.IndexFunc(accounts, func(a cloudflare.Account) bool { return a.ID == accountID }); i >= 0 {
+			account = accounts[i]
 		}
-		account = accounts[i]
 	case len(accounts) == 1:
 		account = accounts[0]
 	case len(accounts) == 0:
-		return account, nil, invalid("the token reaches no Cloudflare account; give it Account › Cloudflare Tunnel › Edit on one")
+		return account, nil, invalid("Dock can't tell which Cloudflare account the token is for; give it Zone › Zone › Read on a zone there, or enter the account ID")
 	default:
 		ids := make([]string, len(accounts))
 		for i, a := range accounts {

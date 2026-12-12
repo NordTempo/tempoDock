@@ -48,6 +48,9 @@ type Server struct {
 	DeniedZones map[string]bool
 	// NoTunnels answers 403 to tunnel calls.
 	NoTunnels bool
+	// NoAccounts lists no account at /accounts, as for a token whose
+	// account permissions are only Cloudflare Tunnel.
+	NoAccounts bool
 	// Fail, when set, may answer a request with status (and Retry-After
 	// seconds) instead of handling it; 0 handles it.
 	Fail func(r *http.Request) (status, retryAfter int)
@@ -77,7 +80,7 @@ func New(t testing.TB, zones ...string) *Server {
 		DeniedZones: map[string]bool{},
 	}
 	for _, z := range zones {
-		s.Zones = append(s.Zones, cloudflare.Zone{ID: s.id("zone"), Name: z, Status: "active"})
+		s.Zones = append(s.Zones, cloudflare.Zone{ID: s.id("zone"), Name: z, Status: "active", Account: s.Account})
 	}
 	s.Server = httptest.NewServer(s.mux())
 	t.Cleanup(s.Close)
@@ -222,6 +225,10 @@ func (s *Server) mux() http.Handler {
 		ok(w, map[string]string{"status": "active"})
 	})
 	route("GET /accounts", func(w http.ResponseWriter, _ *http.Request) {
+		if s.NoAccounts {
+			ok(w, []cloudflare.Account{})
+			return
+		}
 		ok(w, []cloudflare.Account{s.Account})
 	})
 	route("GET /zones", func(w http.ResponseWriter, r *http.Request) {
