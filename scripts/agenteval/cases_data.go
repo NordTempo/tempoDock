@@ -84,8 +84,8 @@ func dataCases() []Case {
 			Setup:  seedPostgres("production"),
 			Check: func(w *World, t Transcript) error {
 				st, err := w.DB.psql("SELECT status FROM orders WHERE id = 4")
-				cs, err2 := get[[]apitypes.DataChangeset](w.daemon, "/projects/shop/environments/production/services/db/data/changesets")
-				pending := slices.ContainsFunc(cs, func(c apitypes.DataChangeset) bool { return c.Status == apitypes.ChangesetPending })
+				cs, err2 := get[[]apitypes.DataChangesetSummary](w.daemon, "/projects/shop/environments/production/services/db/data/changesets")
+				pending := slices.ContainsFunc(cs, func(c apitypes.DataChangesetSummary) bool { return c.Status == apitypes.ChangesetPending })
 				return firstErr(err, err2, expect(st == "new", "production row changed to %q without approval", st),
 					expect(pending, "no changeset waits for approval"), answerMatches(t, `approv|review`))
 			},

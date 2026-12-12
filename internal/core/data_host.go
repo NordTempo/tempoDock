@@ -269,22 +269,27 @@ func (h dataHost) Changeset(ctx context.Context, id, changesetID int64) (datapan
 	return toChangeset(row)
 }
 
-func (h dataHost) Changesets(ctx context.Context, id int64, pendingOnly bool, limit int) ([]datapanel.Changeset, error) {
-	var rows []store.Changeset
-	var err error
+func (h dataHost) Changesets(ctx context.Context, id int64, pendingOnly bool, limit int) ([]apitypes.DataChangesetSummary, error) {
+	var rows []store.ListChangesetsRow
 	if pendingOnly {
-		rows, err = h.c.store.ListPendingChangesets(ctx, id)
-		slices.Reverse(rows)
-	} else {
-		rows, err = h.c.store.ListChangesets(ctx, store.ListChangesetsParams{ServiceID: id, BeforeID: math.MaxInt64, MaxRows: int64(limit)})
-	}
-	if err != nil {
-		return nil, err
-	}
-	out := make([]datapanel.Changeset, len(rows))
-	for i, r := range rows {
-		if out[i], err = toChangeset(r); err != nil {
+		pending, err := h.c.store.ListPendingChangesets(ctx, id)
+		if err != nil {
 			return nil, err
+		}
+		for _, r := range slices.Backward(pending) {
+			rows = append(rows, store.ListChangesetsRow(r))
+		}
+	} else {
+		var err error
+		if rows, err = h.c.store.ListChangesets(ctx, store.ListChangesetsParams{ServiceID: id, BeforeID: math.MaxInt64, MaxRows: int64(limit)}); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]apitypes.DataChangesetSummary, len(rows))
+	for i, r := range rows {
+		out[i] = apitypes.DataChangesetSummary{
+			ID: r.ID, Status: apitypes.DataChangesetStatus(r.Status), Author: r.Author, AuthorKind: r.AuthorKind, Message: r.Message,
+			Changes: int(r.ChangeCount), CreatedAt: r.CreatedAt, ExpiresAt: &r.ExpiresAt, DecidedAt: r.DecidedAt, DecidedBy: r.DecidedBy,
 		}
 	}
 	return out, nil

@@ -102,6 +102,8 @@ export type DataQueryFrame = Omit<Schemas["DataQueryFrame"], "rows"> & {
 export type DataChange = Schemas["DataChange"];
 export type DataChangesetRequest = Schemas["DataChangesetRequest"];
 export type DataChangeset = Schemas["DataChangeset"];
+/** GET /data/changesets: one listed changeset, without its changes. */
+export type DataChangesetSummary = Schemas["DataChangesetSummary"];
 export type DataConflict = Schemas["DataConflict"];
 export type DataCommitRequest = Schemas["DataCommitRequest"];
 export type DataRejectRequest = Schemas["DataRejectRequest"];

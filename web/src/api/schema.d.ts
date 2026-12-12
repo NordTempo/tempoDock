@@ -9174,6 +9174,25 @@ export interface components {
             key_changes?: components["schemas"]["DataKeyChange"][] | null;
             message?: string;
         };
+        DataChangesetSummary: {
+            author: string;
+            /** @enum {string} */
+            author_kind: "user" | "token";
+            /** Format: int64 */
+            changes: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            decided_at?: string;
+            decided_by?: string;
+            /** Format: date-time */
+            expires_at?: string;
+            /** Format: int64 */
+            id: number;
+            message?: string;
+            /** @enum {string} */
+            status: "pending" | "committed" | "rejected" | "expired" | "conflict";
+        };
         DataColumn: {
             comment?: string;
             default?: string;
@@ -39651,7 +39670,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DataChangeset"][] | null;
+                    "application/json": components["schemas"]["DataChangesetSummary"][] | null;
                 };
             };
             /** @description Bad Request */

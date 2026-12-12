@@ -674,6 +674,22 @@ type DataChangeset struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// DataChangesetSummary is a changeset as listed: who, when and how many
+// changes, without the changes or SQL (GET .../changesets/{id} has them).
+type DataChangesetSummary struct {
+	ID         int64               `json:"id"`
+	Status     DataChangesetStatus `json:"status" enum:"pending,committed,rejected,expired,conflict"`
+	Author     string              `json:"author"`
+	AuthorKind string              `json:"author_kind" enum:"user,token"`
+	Message    string              `json:"message,omitempty"`
+	// Changes counts the row (or key) changes.
+	Changes   int        `json:"changes"`
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	DecidedAt *time.Time `json:"decided_at,omitempty"`
+	DecidedBy string     `json:"decided_by,omitempty"`
+}
+
 // DataConflictReason says why a change didn't match the current data.
 type DataConflictReason string
 

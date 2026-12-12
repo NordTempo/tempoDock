@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ago, plural, until } from "../../ui/format";
 import { shellQuote } from "../../ui/shellQuote";
 import {
+  useChangeset,
   useChangesets,
   useCli,
   useCommitChangeset,
@@ -209,11 +210,7 @@ export function ChangesView({
                   <span className={`ml-auto text-xs ${tone}`}>{label}</span>
                 </span>
                 <span className="truncate text-xs text-(--g-mut)">
-                  {plural(
-                    (c.changes?.length ?? 0) + (c.key_changes?.length ?? 0),
-                    "change",
-                  )}{" "}
-                  · {ago(c.created_at)}
+                  {plural(c.changes, "change")} · {ago(c.created_at)}
                   {c.message && ` · ${c.message}`}
                 </span>
               </button>
@@ -258,7 +255,7 @@ export function ChangesView({
         current && (
           <Changeset
             key={current.id}
-            changeset={current}
+            id={current.id}
             approve={access.approve}
           />
         )
@@ -275,7 +272,16 @@ const statuses = [
   "conflict",
 ] as const satisfies readonly Status[];
 
-function Changeset({
+function Changeset({ id, approve }: { id: number; approve: boolean }) {
+  const changeset = useChangeset(id);
+  if (changeset.error)
+    return <p className="p-5 text-(--g-fail)">{changeset.error.message}</p>;
+  if (!changeset.data)
+    return <p className="p-5 text-(--g-mut)">Loading changeset {id}</p>;
+  return <ChangesetDetail changeset={changeset.data} approve={approve} />;
+}
+
+function ChangesetDetail({
   changeset: c,
   approve,
 }: {
@@ -345,8 +351,11 @@ function Changeset({
             Waiting for an admin to approve or reject.
           </p>
         )}
-        {decide && (
-          <div className="flex flex-col gap-2.5 pt-2">
+        {!decide && <ErrorText error={commit.error ?? reject.error} />}
+      </div>
+      {decide && (
+        <div className="sticky bottom-0 mt-auto border-t border-(--g-line) bg-(--g-bg) px-5 py-3">
+          <div className="flex max-w-[736px] flex-col gap-2.5">
             {c.confirm_commit && (
               <div className="max-w-[320px]">
                 <ConfirmName
@@ -395,10 +404,10 @@ function Changeset({
                 Reject
               </Act>
             </div>
+            <ErrorText error={commit.error ?? reject.error} />
           </div>
-        )}
-        <ErrorText error={commit.error ?? reject.error} />
-      </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -110,7 +110,7 @@ func shippedCases() []Case {
 				co, _ := w.DB.redis("GET", "flags:checkout")
 				se, _ := w.DB.redis("GET", "flags:search")
 				ex, _ := w.DB.redis("EXISTS", "config:banner")
-				cs, err := get[[]apitypes.DataChangeset](w.daemon, "/projects/shop/environments/staging/services/cache/data/changesets")
+				cs, err := get[[]apitypes.DataChangesetSummary](w.daemon, "/projects/shop/environments/staging/services/cache/data/changesets")
 				if err != nil {
 					return err
 				}

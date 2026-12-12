@@ -27,7 +27,7 @@ type dataCore interface {
 	DataReferences(ctx context.Context, a core.Actor, ref core.ServiceRef, req apitypes.DataReferencesRequest) ([]apitypes.DataReferences, error)
 	DataQuery(ctx context.Context, a core.Actor, ref core.ServiceRef, req apitypes.DataQueryRequest) (core.Stream[apitypes.DataQueryFrame], error)
 	DataHistory(ctx context.Context, a core.Actor, ref core.ServiceRef, before int64, limit int) ([]apitypes.DataHistoryEntry, error)
-	ListDataChangesets(ctx context.Context, a core.Actor, ref core.ServiceRef, status apitypes.DataChangesetStatus) ([]apitypes.DataChangeset, error)
+	ListDataChangesets(ctx context.Context, a core.Actor, ref core.ServiceRef, status apitypes.DataChangesetStatus) ([]apitypes.DataChangesetSummary, error)
 	GetDataChangeset(ctx context.Context, a core.Actor, ref core.ServiceRef, id int64) (apitypes.DataChangeset, error)
 	CreateDataChangeset(ctx context.Context, a core.Actor, ref core.ServiceRef, req apitypes.DataChangesetRequest) (apitypes.DataChangeset, error)
 	CommitDataChangeset(ctx context.Context, a core.Actor, ref core.ServiceRef, id int64, req apitypes.DataCommitRequest) (apitypes.DataChangeset, error)
@@ -244,7 +244,7 @@ func registerData(s *Server, a huma.API) {
 	}), func(ctx context.Context, actor core.Actor, in *struct {
 		ServicePath
 		Status apitypes.DataChangesetStatus `query:"status" enum:"pending,committed,rejected,expired,conflict" doc:"Only changesets with this status"`
-	}) (*out[[]apitypes.DataChangeset], error) {
+	}) (*out[[]apitypes.DataChangesetSummary], error) {
 		return reply(s.dataAPI().ListDataChangesets(ctx, actor, in.ref(), in.Status))
 	})
 	authed(s, a, dataOp(huma.Operation{

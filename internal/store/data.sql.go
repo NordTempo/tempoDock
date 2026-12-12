@@ -437,7 +437,10 @@ func (q *Queries) GetDataAccess(ctx context.Context, serviceID int64) (DataAcces
 }
 
 const listChangesets = `-- name: ListChangesets :many
-SELECT id, service_id, status, author, author_kind, user_id, token_id, message, changes, sql, rows_affected, conflicts, reason, created_at, expires_at, decided_at, decided_by, key_changes FROM changesets
+SELECT id, status, author, author_kind, message,
+    CAST(json_array_length(changes) + iif(key_changes = '', 0, json_array_length(key_changes)) AS INTEGER) AS change_count,
+    created_at, expires_at, decided_at, decided_by
+FROM changesets
 WHERE service_id = +?1 AND id < ?2
 ORDER BY id DESC
 LIMIT +?3
@@ -449,36 +452,41 @@ type ListChangesetsParams struct {
 	MaxRows   int64
 }
 
-// One database's changesets, newest first, with IDs below before_id (pass
-// math.MaxInt64 for the newest).
-func (q *Queries) ListChangesets(ctx context.Context, arg ListChangesetsParams) ([]Changeset, error) {
+type ListChangesetsRow struct {
+	ID          int64
+	Status      string
+	Author      string
+	AuthorKind  string
+	Message     string
+	ChangeCount int64
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	DecidedAt   *time.Time
+	DecidedBy   string
+}
+
+// One database's changesets without their changes or SQL, newest first,
+// with IDs below before_id (pass math.MaxInt64 for the newest).
+func (q *Queries) ListChangesets(ctx context.Context, arg ListChangesetsParams) ([]ListChangesetsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listChangesets, arg.ServiceID, arg.BeforeID, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Changeset
+	var items []ListChangesetsRow
 	for rows.Next() {
-		var i Changeset
+		var i ListChangesetsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.ServiceID,
 			&i.Status,
 			&i.Author,
 			&i.AuthorKind,
-			&i.UserID,
-			&i.TokenID,
 			&i.Message,
-			&i.Changes,
-			&i.Sql,
-			&i.RowsAffected,
-			&i.Conflicts,
-			&i.Reason,
+			&i.ChangeCount,
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.DecidedAt,
 			&i.DecidedBy,
-			&i.KeyChanges,
 		); err != nil {
 			return nil, err
 		}
@@ -566,41 +574,49 @@ func (q *Queries) ListDataQueryHistory(ctx context.Context, arg ListDataQueryHis
 }
 
 const listPendingChangesets = `-- name: ListPendingChangesets :many
-SELECT id, service_id, status, author, author_kind, user_id, token_id, message, changes, sql, rows_affected, conflicts, reason, created_at, expires_at, decided_at, decided_by, key_changes FROM changesets
+SELECT id, status, author, author_kind, message,
+    CAST(json_array_length(changes) + iif(key_changes = '', 0, json_array_length(key_changes)) AS INTEGER) AS change_count,
+    created_at, expires_at, decided_at, decided_by
+FROM changesets
 WHERE service_id = +?1 AND status = 'pending'
 ORDER BY id
 `
 
-// One database's pending changesets, oldest first. Run ExpireChangesets
-// first so none past expires_at show up.
-func (q *Queries) ListPendingChangesets(ctx context.Context, serviceID int64) ([]Changeset, error) {
+type ListPendingChangesetsRow struct {
+	ID          int64
+	Status      string
+	Author      string
+	AuthorKind  string
+	Message     string
+	ChangeCount int64
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	DecidedAt   *time.Time
+	DecidedBy   string
+}
+
+// ListChangesets' columns for one database's pending changesets, oldest
+// first. Run ExpireChangesets first so none past expires_at show up.
+func (q *Queries) ListPendingChangesets(ctx context.Context, serviceID int64) ([]ListPendingChangesetsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPendingChangesets, serviceID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Changeset
+	var items []ListPendingChangesetsRow
 	for rows.Next() {
-		var i Changeset
+		var i ListPendingChangesetsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.ServiceID,
 			&i.Status,
 			&i.Author,
 			&i.AuthorKind,
-			&i.UserID,
-			&i.TokenID,
 			&i.Message,
-			&i.Changes,
-			&i.Sql,
-			&i.RowsAffected,
-			&i.Conflicts,
-			&i.Reason,
+			&i.ChangeCount,
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.DecidedAt,
 			&i.DecidedBy,
-			&i.KeyChanges,
 		); err != nil {
 			return nil, err
 		}

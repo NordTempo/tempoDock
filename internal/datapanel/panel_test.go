@@ -127,10 +127,14 @@ func (h *fakeHost) Changeset(_ context.Context, _, id int64) (Changeset, error) 
 	return h.changesets[id-1], nil
 }
 
-func (h *fakeHost) Changesets(context.Context, int64, bool, int) ([]Changeset, error) {
+func (h *fakeHost) Changesets(context.Context, int64, bool, int) ([]apitypes.DataChangesetSummary, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return append([]Changeset(nil), h.changesets...), nil
+	out := make([]apitypes.DataChangesetSummary, len(h.changesets))
+	for i, cs := range h.changesets {
+		out[i] = apitypes.DataChangesetSummary{ID: cs.ID, Status: cs.Status, Author: cs.Author, Changes: len(cs.Changes) + len(cs.KeyChanges)}
+	}
+	return out, nil
 }
 
 func (h *fakeHost) DecideChangeset(_ context.Context, d Decision) (Changeset, error) {

@@ -4990,6 +4990,66 @@
         },
         "type": "object"
       },
+      "DataChangesetSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "author_kind": {
+            "enum": [
+              "user",
+              "token"
+            ],
+            "type": "string"
+          },
+          "changes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decided_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decided_by": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "committed",
+              "rejected",
+              "expired",
+              "conflict"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "author",
+          "author_kind",
+          "changes",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "DataColumn": {
         "additionalProperties": false,
         "properties": {
@@ -58176,7 +58236,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/DataChangeset"
+                    "$ref": "#/components/schemas/DataChangesetSummary"
                   },
                   "type": [
                     "array",

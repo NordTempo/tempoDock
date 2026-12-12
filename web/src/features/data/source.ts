@@ -144,6 +144,12 @@ export function serviceSource(ref: ServiceRef): DataSource {
     changeset: (req) =>
       body(api.POST(`${P}/changesets` as const, { ...params, body: req })),
     changesets: () => body(api.GET(`${P}/changesets` as const, params)),
+    getChangeset: (id) =>
+      body(
+        api.GET(`${P}/changesets/{id}` as const, {
+          params: { path: { ...path, id } },
+        }),
+      ),
     commitChangeset: (id, req) =>
       body(
         api.POST(`${P}/changesets/{id}/commit` as const, {

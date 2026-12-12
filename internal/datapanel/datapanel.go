@@ -133,7 +133,7 @@ type Ops[A, R any] interface {
 	ListSavedQueries(ctx context.Context, a A, ref R) ([]apitypes.DataSavedQuery, error)
 	SaveDataQuery(ctx context.Context, a A, ref R, id int64, req apitypes.SaveDataQueryRequest) (apitypes.DataSavedQuery, error)
 	DeleteSavedQuery(ctx context.Context, a A, ref R, id int64) error
-	ListDataChangesets(ctx context.Context, a A, ref R, status apitypes.DataChangesetStatus) ([]apitypes.DataChangeset, error)
+	ListDataChangesets(ctx context.Context, a A, ref R, status apitypes.DataChangesetStatus) ([]apitypes.DataChangesetSummary, error)
 	GetDataChangeset(ctx context.Context, a A, ref R, id int64) (apitypes.DataChangeset, error)
 	CreateDataChangeset(ctx context.Context, a A, ref R, req apitypes.DataChangesetRequest) (apitypes.DataChangeset, error)
 	CommitDataChangeset(ctx context.Context, a A, ref R, id int64, req apitypes.DataCommitRequest) (apitypes.DataChangeset, error)
@@ -279,9 +279,9 @@ type Host[D any] interface {
 	// Changeset loads one of the database's changesets; ErrNotFound if it
 	// has none with that ID.
 	Changeset(ctx context.Context, id, changesetID int64) (Changeset, error)
-	// Changesets lists the database's changesets, newest first: the
-	// pending ones, or the latest limit in any status.
-	Changesets(ctx context.Context, id int64, pendingOnly bool, limit int) ([]Changeset, error)
+	// Changesets lists the database's changesets without their changes,
+	// newest first: the pending ones, or the latest limit in any status.
+	Changesets(ctx context.Context, id int64, pendingOnly bool, limit int) ([]apitypes.DataChangesetSummary, error)
 	// DecideChangeset records a decision on a pending changeset;
 	// ErrNotFound when it is no longer pending.
 	DecideChangeset(ctx context.Context, d Decision) (Changeset, error)
