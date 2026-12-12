@@ -11,9 +11,10 @@ name: nightly
 # self-update and every other server only see releases. Run it by hand
 # (on main) to publish one now.
 #
-# The release-tags ruleset leaves v*-nightly.* tags to the nightly-tags
-# ruleset, which GitHub Actions may bypass: this workflow's token can make
-# nightly tags, never a release's.
+# The release-tags ruleset (admins only) leaves v*-nightly.* tags out, so
+# this workflow's token can make and delete nightly tags, never a
+# release's; the nightly-tags ruleset stops them moving. release.yml
+# publishes only a commit whose ci passed on main, whoever tagged it.
 on:
   schedule:
     - cron: '0 1 * * *'
