@@ -13,12 +13,10 @@ import (
 // for main's ci, then builds and publishes.
 const releaseWait = 75 * time.Minute
 
-// pushTag tags sha as v and pushes the tag. The push's own result isn't
+// pushTag tags sha as tag and pushes it. The push's own result isn't
 // trusted: GitHub's ruleset prints "creations being restricted" while the
 // admin bypass lets the tag through, so ls-remote decides.
-func (c *cutter) pushTag(v version, sha string) error {
-	tag := v.String()
-
+func (c *cutter) pushTag(tag, sha string) error {
 	local, _ := c.git("rev-parse", "-q", "--verify", "refs/tags/"+tag+"^{commit}")
 	created := false
 	switch local {

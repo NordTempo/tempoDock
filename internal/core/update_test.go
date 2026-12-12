@@ -139,6 +139,36 @@ func TestUpdateStatus(t *testing.T) {
 	}
 }
 
+// The stable channel leaves nightlies out; the nightly channel offers
+// them and starts an update with the newest.
+func TestUpdateChannel(t *testing.T) {
+	p, src := updatePool(t)
+	writeRelease(t, src.Source.(update.DirSource).Path, "v1.2.0-nightly.20261212")
+	if _, err := p.c.SetUpdateChannel(p.ctx, p.user("dev@x", apitypes.ScopeAdmin), apitypes.SetUpdateChannelRequest{Channel: apitypes.UpdateChannelNightly}); CodeOf(err) != apitypes.CodeForbidden {
+		t.Fatalf("an org admin who isn't an operator: %v", err)
+	}
+	if _, err := p.c.SetUpdateChannel(p.ctx, testSystem, apitypes.SetUpdateChannelRequest{Channel: "beta"}); CodeOf(err) != apitypes.CodeValidation {
+		t.Fatalf("an unknown channel: %v", err)
+	}
+	st, err := p.c.UpdateStatus(p.ctx, testSystem, false)
+	if err != nil || st.Channel != apitypes.UpdateChannelStable || st.Latest != "v1.1.0" || len(st.Releases) != 1 {
+		t.Fatalf("stable: %+v, %v", st, err)
+	}
+	st, err = p.c.SetUpdateChannel(p.ctx, testSystem, apitypes.SetUpdateChannelRequest{Channel: apitypes.UpdateChannelNightly})
+	if err != nil || st.Channel != apitypes.UpdateChannelNightly || st.Latest != "v1.2.0-nightly.20261212" || len(st.Releases) != 2 || !st.Releases[0].Prerelease {
+		t.Fatalf("nightly: %+v, %v", st, err)
+	}
+	if evs := p.platformAudit("platform.update_channel"); len(evs) != 1 {
+		t.Errorf("audit: %+v", evs)
+	}
+	// On a nightly, back on stable: nothing is offered until a newer release.
+	setVersion(t, "v1.2.0-nightly.20261212")
+	st, err = p.c.SetUpdateChannel(p.ctx, testSystem, apitypes.SetUpdateChannelRequest{Channel: apitypes.UpdateChannelStable})
+	if err != nil || st.Latest != "v1.1.0" || st.Available || len(st.Releases) != 0 {
+		t.Errorf("a nightly back on stable: %+v, %v", st, err)
+	}
+}
+
 // The control plane stages the release for itself and its nodes, asks the
 // updater, and the new version it restarts as audits the result and
 // updates the node.

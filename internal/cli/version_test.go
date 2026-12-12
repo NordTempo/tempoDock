@@ -65,3 +65,15 @@ func TestUpgradeHint(t *testing.T) {
 		}
 	}
 }
+
+func TestIsPublished(t *testing.T) {
+	for v, want := range map[string]bool{
+		"v1.2.3": true, "v1.2.3-rc.1": true,
+		"v1.2.3-nightly.20261212": true, "v1.2.3-nightly.20261212.2": true,
+		"v1.2.3-4-gabc1234": false, "v1.2.3-dirty": false, "v1.2.3-nightly.2026": false,
+	} {
+		if got := isPublished(v); got != want {
+			t.Errorf("isPublished(%q) = %v, want %v", v, got, want)
+		}
+	}
+}

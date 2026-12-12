@@ -25,3 +25,13 @@ ON CONFLICT (id) DO NOTHING;
 -- name: SetAccessModel :exec
 INSERT INTO platform_settings (id, access_model, updated_by, updated_at) VALUES (1, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET access_model = excluded.access_model, updated_by = excluded.updated_by, updated_at = excluded.updated_at;
+
+-- name: GetUpdateChannel :one
+-- Which releases updates offer; no row until a platform setting was
+-- first changed, which means stable.
+SELECT update_channel FROM platform_settings WHERE id = 1;
+
+-- name: SetUpdateChannel :exec
+INSERT INTO platform_settings (id, update_channel, updated_by, updated_at) VALUES (1, ?, ?, ?)
+ON CONFLICT (id) DO UPDATE SET
+    update_channel = excluded.update_channel, updated_by = excluded.updated_by, updated_at = excluded.updated_at;

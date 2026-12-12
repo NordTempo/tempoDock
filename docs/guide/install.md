@@ -1065,6 +1065,24 @@ wait a few seconds and then load. What happens:
 
 Everything is audited as platform events (`dock audit --platform`).
 
+### The nightly channel
+
+Each night main's newest build that passed its checks is published as a
+pre-release, `vX.Y.Z-nightly.YYYYMMDD`, signed like any release. A
+control plane on the nightly channel is offered those too, so you can
+try changes on your own servers before they are released to everyone:
+
+```sh
+dock update channel nightly   # offer nightlies as well as releases
+dock update apply             # take the newest
+dock update channel stable    # releases only again
+```
+
+Nothing updates by itself. Back on stable, the control plane keeps the
+nightly it runs until a newer release is out. Nightlies are deleted after
+30 days. New installs, `dock self-update --latest` and the Homebrew tap
+only ever take releases.
+
 Coming from v0.14 or v0.23? Read
 [Upgrading from 0.14 or 0.23](../upgrading/0.14-and-0.23-to-latest.md)
 first: services that keep data in an anonymous Docker volume lose it on

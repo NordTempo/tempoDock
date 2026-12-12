@@ -1,0 +1,53 @@
+name: nightly
+
+# The nightly channel: each night main's newest commit that passed ci is
+# published as a pre-release, vX.Y.Z-nightly.YYYYMMDD, by
+# `scripts/release/cut --nightly`. It pushes the tag and starts
+# release.yml on it, which builds, signs and publishes it as any release
+# but leaves the tap, the demo and the action alone. A commit already
+# released or published, or nothing new since the last release, publishes
+# nothing. Nightlies older than 30 days are deleted. Servers on
+# `dock update channel nightly` are offered them; install.sh, the CLI's
+# self-update and every other server only see releases. Run it by hand
+# (on main) to publish one now.
+#
+# The release-tags ruleset leaves v*-nightly.* tags to the nightly-tags
+# ruleset, which GitHub Actions may bypass: this workflow's token can make
+# nightly tags, never a release's.
+on:
+  schedule:
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    permissions:
+      # Push the tag and delete old nightlies; start release.yml and read
+      # ci's runs.
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Publish a nightly
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          scripts/release/cut --nightly

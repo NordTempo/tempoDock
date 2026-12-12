@@ -3,8 +3,11 @@ name: release
 # Pushing a v* tag checks that the tagged commit passed CI on main (it
 # doesn't run the checks again) alongside the release build (make
 # release-local, see scripts/release/build.sh), then publishes a
-# GitHub Release with generated notes. Tags with a "-" (v0.2.0-rc.1) are
-# marked as pre-releases, so "latest" never points at them. The public
+# GitHub Release with generated notes. Tags with a "-" (v0.2.0-rc.1, the
+# nightly channel's v0.85.0-nightly.20261212) are marked as pre-releases,
+# so "latest" never points at them, and leave the tap, the demo and the
+# action alone. nightly.yml starts this workflow on its tags by hand,
+# since a tag its token pushes starts none. The public
 # demo's image (ADR 0100) goes to ghcr.io/nordtempo/dock-demo. Dock
 # Analytics' store (ADR 0037) ships as dock-analytics-linux-{amd64,arm64}
 # in the release, which a Dock of the same version downloads when
@@ -16,7 +19,7 @@ name: release
 # build-provenance attestation (`gh attestation verify`). Running the
 # workflow by hand on main is a dry run: it builds, signs and attests
 # v0.0.0-dryrun.N and keeps dist/ as an artifact for a day, publishing
-# nothing.
+# nothing; run by hand on a tag, it releases the tag.
 on:
   push:
     tags: ['v*']
@@ -229,27 +232,26 @@ jobs:
           path: dist
           retention-days: 1
 
-      # Buildx and ghcr.io for the demo image below. Only on a v* tag.
+      # Buildx and ghcr.io for the demo image below. Only on a release's
+      # tag.
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       # The public demo's image (deploy/demo/Dockerfile, ADR 0100): the
       # dock binaries just released with dock-demo, built from the
-      # repository with dist/ in it. Only on a v* tag.
+      # repository with dist/ in it. Only on a release's tag.
       - name: Publish the demo image
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
         run: |
           image=ghcr.io/nordtempo/dock-demo
-          tags=(--tag "$image:$GITHUB_REF_NAME")
-          [[ "$GITHUB_REF_NAME" == *-* ]] || tags+=(--tag "$image:latest")
           docker buildx build --platform linux/amd64,linux/arm64 --push \
-            --file deploy/demo/Dockerfile "${tags[@]}" .
+            --file deploy/demo/Dockerfile --tag "$image:$GITHUB_REF_NAME" --tag "$image:latest" .
 
       # NordTempo/deploy-action, the GitHub Action's own repository (ADR
       # 0094), follows contrib/github-action: a new minor version, and v0

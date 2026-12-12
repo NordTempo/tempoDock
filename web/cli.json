@@ -8407,6 +8407,20 @@
     "dock update apply v0.4.0 --detach"
    ]
   },
+  "update channel": {
+   "args": [
+    0,
+    1
+   ],
+   "validArgs": [
+    "stable",
+    "nightly"
+   ],
+   "examples": [
+    "dock update channel",
+    "dock update channel nightly"
+   ]
+  },
   "uptime": {
    "args": [
     0,

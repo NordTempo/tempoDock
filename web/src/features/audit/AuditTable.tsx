@@ -267,6 +267,10 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "platform.sso_provider_add": ["add identity provider", "added"],
   "platform.sso_provider_remove": ["remove identity provider", "removed"],
   "platform.sso_provider_update": ["change identity provider", "changed"],
+  "platform.update_channel": [
+    "change update channel",
+    "changed the update channel of",
+  ],
   "platform.update_failed": ["update failed", "failed to update"],
   "platform.update_started": ["start update", "started updating"],
   "platform.updated": ["update done", "updated"],

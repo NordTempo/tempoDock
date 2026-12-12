@@ -17,8 +17,10 @@ type UpdateStatus struct {
 	Latest string `json:"latest,omitempty" example:"v0.4.0"`
 	// Available: Latest is newer than Version.
 	Available bool `json:"available"`
+	// Channel is which releases are offered.
+	Channel UpdateChannel `json:"channel" enum:"stable,nightly"`
 	// Releases are the releases newer than Version, newest first, with
-	// their notes. Pre-releases are left out unless Version is one.
+	// their notes. Pre-releases are left out on the stable channel.
 	Releases  []UpdateRelease `json:"releases"`
 	CheckedAt *time.Time      `json:"checked_at,omitempty"`
 	// CheckError is why the check failed and what to do, one sentence
@@ -35,6 +37,22 @@ type UpdateStatus struct {
 	// updated itself.
 	Last    *UpdateResult  `json:"last,omitempty"`
 	Servers []UpdateServer `json:"servers"`
+}
+
+// UpdateChannel is which releases a control plane is offered.
+type UpdateChannel string
+
+const (
+	// UpdateChannelStable offers releases only.
+	UpdateChannelStable UpdateChannel = "stable"
+	// UpdateChannelNightly offers pre-releases too: each night's build of
+	// main (vX.Y.Z-nightly.YYYYMMDD), to try changes before a release.
+	UpdateChannelNightly UpdateChannel = "nightly"
+)
+
+// SetUpdateChannelRequest switches which releases are offered.
+type SetUpdateChannelRequest struct {
+	Channel UpdateChannel `json:"channel" enum:"stable,nightly"`
 }
 
 // UpdateRelease is a published release.
