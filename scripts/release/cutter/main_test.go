@@ -363,7 +363,7 @@ func TestPushTagTrustsLsRemote(t *testing.T) {
 		}
 		return out, err
 	}
-	if err := c.pushTag(version{0, 2, 0}, s.head); err != nil {
+	if err := c.pushTag("v0.2.0", s.head); err != nil {
 		t.Errorf("landed push refused: %v", err)
 	}
 }
@@ -374,7 +374,7 @@ func TestPushTagReusesALocalTag(t *testing.T) {
 	s := newScratch(t)
 	var out bytes.Buffer
 	s.must(t, s.dir, "tag", "-a", "v0.2.0", "-m", "v0.2.0")
-	if err := s.cutter(&out).pushTag(version{0, 2, 0}, s.head); err != nil {
+	if err := s.cutter(&out).pushTag("v0.2.0", s.head); err != nil {
 		t.Errorf("local tag on the commit: %v", err)
 	}
 	// A push that doesn't land keeps a tag this run didn't make.
@@ -386,21 +386,21 @@ func TestPushTagReusesALocalTag(t *testing.T) {
 		}
 		return git(args...)
 	}
-	if err := c.pushTag(version{0, 4, 0}, s.head); err == nil {
+	if err := c.pushTag("v0.4.0", s.head); err == nil {
 		t.Error("a push that didn't land passed")
 	}
 	if _, err := run(s.dir, "git", "rev-parse", "-q", "--verify", "refs/tags/v0.4.0"); err == nil {
 		t.Error("a tag this run made is left after its failed push")
 	}
 	s.must(t, s.dir, "tag", "-a", "v0.4.0", "-m", "v0.4.0")
-	if err := c.pushTag(version{0, 4, 0}, s.head); err == nil {
+	if err := c.pushTag("v0.4.0", s.head); err == nil {
 		t.Error("a push that didn't land passed")
 	}
 	if _, err := run(s.dir, "git", "rev-parse", "-q", "--verify", "refs/tags/v0.4.0"); err != nil {
 		t.Error("a tag made before this run was deleted after its failed push")
 	}
 	s.must(t, s.dir, "tag", "-a", "v0.3.0", "-m", "v0.3.0", "HEAD^")
-	if err := s.cutter(&out).pushTag(version{0, 3, 0}, s.head); err == nil {
+	if err := s.cutter(&out).pushTag("v0.3.0", s.head); err == nil {
 		t.Error("a local tag on another commit was pushed")
 	}
 }

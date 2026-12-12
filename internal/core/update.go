@@ -138,9 +138,13 @@ func (c *Core) updateStatus(ctx context.Context, withReleases bool) (apitypes.Up
 	if err != nil {
 		return apitypes.UpdateStatus{}, err
 	}
+	channel, err := c.updateChannel(ctx)
+	if err != nil {
+		return apitypes.UpdateStatus{}, err
+	}
 	u := &c.updates
 	out := apitypes.UpdateStatus{
-		Version: version.Version, Source: u.src.String(), Releases: []apitypes.UpdateRelease{},
+		Version: version.Version, Source: u.src.String(), Channel: channel, Releases: []apitypes.UpdateRelease{},
 		Updater: fileExists(u.pathUnit), Servers: make([]apitypes.UpdateServer, 0, len(servers)),
 	}
 	u.mu.Lock()
@@ -151,9 +155,8 @@ func (c *Core) updateStatus(ctx context.Context, withReleases bool) (apitypes.Up
 	if u.checkErr != nil {
 		out.CheckError, out.CheckDetail = checkWords(u.checkErr)
 	}
-	pre := update.IsRelease(version.Version) && strings.Contains(version.Version, "-")
 	for _, r := range u.releases {
-		if r.Prerelease && !pre {
+		if r.Prerelease && channel != apitypes.UpdateChannelNightly {
 			continue
 		}
 		if out.Latest == "" {
@@ -185,6 +188,43 @@ func (c *Core) updateStatus(ctx context.Context, withReleases bool) (apitypes.Up
 		}
 	}
 	return out, nil
+}
+
+func (c *Core) updateChannel(ctx context.Context) (apitypes.UpdateChannel, error) {
+	ch, err := c.store.GetUpdateChannel(ctx)
+	if store.IsNotFound(err) {
+		return apitypes.UpdateChannelStable, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("load the update channel: %w", err)
+	}
+	return apitypes.UpdateChannel(ch), nil
+}
+
+// SetUpdateChannel switches which releases updates offer: stable, or
+// nightly for pre-releases too. A control plane that leaves nightly
+// keeps the nightly it runs until a newer release is out. Answers as
+// UpdateStatus does. Needs updates.apply.
+func (c *Core) SetUpdateChannel(ctx context.Context, a Actor, req apitypes.SetUpdateChannelRequest) (apitypes.UpdateStatus, error) {
+	if err := a.requirePlatform(UpdatesApply, "switching the update channel"); err != nil {
+		return apitypes.UpdateStatus{}, err
+	}
+	switch req.Channel {
+	case apitypes.UpdateChannelStable, apitypes.UpdateChannelNightly:
+	default:
+		return apitypes.UpdateStatus{}, invalid("the update channel is stable (releases) or nightly (each night's build too), not %q", req.Channel)
+	}
+	was, err := c.updateChannel(ctx)
+	if err != nil {
+		return apitypes.UpdateStatus{}, err
+	}
+	if err := c.store.SetUpdateChannel(ctx, store.SetUpdateChannelParams{UpdateChannel: string(req.Channel), UpdatedBy: a.String(), UpdatedAt: now()}); err != nil {
+		return apitypes.UpdateStatus{}, err
+	}
+	if was != req.Channel {
+		c.audit(ctx, a.platform(), "platform.update_channel", nil, nil, "dock", fmt.Sprintf("switched updates from the %s channel to %s", was, req.Channel))
+	}
+	return c.UpdateStatus(ctx, a, false)
 }
 
 func (c *Core) updateServer(s store.Server, nu nodeUpdate) apitypes.UpdateServer {

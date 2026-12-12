@@ -126,11 +126,12 @@ type ghRelease struct {
 	} `json:"assets"`
 }
 
-// Releases lists the newest 30 releases, without drafts and tags that
+// Releases lists the newest 100 releases, pre-releases included (a month
+// of nightlies leaves room for the releases), without drafts and tags that
 // aren't release versions.
 func (g *GitHub) Releases(ctx context.Context) ([]Release, error) {
 	var list []ghRelease
-	if err := g.getJSON(ctx, "/repos/"+g.Repo+"/releases?per_page=30", &list); err != nil {
+	if err := g.getJSON(ctx, "/repos/"+g.Repo+"/releases?per_page=100", &list); err != nil {
 		return nil, err
 	}
 	out := make([]Release, 0, len(list))

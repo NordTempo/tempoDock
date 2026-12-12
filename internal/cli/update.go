@@ -52,8 +52,53 @@ This updates the platform (the control plane and its nodes), not this CLI;
 		},
 	}
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "check the release source now")
-	cmd.AddCommand(newUpdateApplyCmd(g))
+	cmd.AddCommand(newUpdateApplyCmd(g), newUpdateChannelCmd(g))
 	return cmd
+}
+
+func newUpdateChannelCmd(g *globals) *cobra.Command {
+	return &cobra.Command{
+		Use:   "channel [stable|nightly]",
+		Short: "Show or choose which releases updates offer (operator)",
+		Long: `stable (the default) offers releases only. nightly offers pre-releases too:
+each night's build of main, vX.Y.Z-nightly.YYYYMMDD, to try changes on your
+own servers before they are released to everyone. Nothing updates by
+itself; ` + "`dock update apply`" + ` takes the newest the channel offers.
+
+Back on stable, the control plane keeps the nightly it runs until a newer
+release is out.`,
+		Example: `  dock update channel
+  dock update channel nightly`,
+		Args:      cobra.MaximumNArgs(1),
+		ValidArgs: []string{string(apitypes.UpdateChannelStable), string(apitypes.UpdateChannelNightly)},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := g.connect()
+			if err != nil {
+				return err
+			}
+			var st apitypes.UpdateStatus
+			if len(args) == 0 {
+				st, err = get[apitypes.UpdateStatus](cmd.Context(), s, apiPrefix+"/update")
+			} else {
+				st, err = send[apitypes.UpdateStatus](cmd.Context(), s, http.MethodPut, apiPrefix+"/update/channel",
+					apitypes.SetUpdateChannelRequest{Channel: apitypes.UpdateChannel(args[0])})
+			}
+			if err != nil {
+				return err
+			}
+			return g.io.Print(st, func() error {
+				if len(args) > 0 {
+					g.io.Successf("Updates follow the %s channel", st.Channel)
+				} else if err := g.io.Fields("channel", string(st.Channel), "latest", st.Latest); err != nil {
+					return err
+				}
+				if st.Available && st.Running == nil {
+					g.io.Detail("Update with `dock update apply` (" + st.Latest + ").")
+				}
+				return nil
+			})
+		},
+	}
 }
 
 func newUpdateApplyCmd(g *globals) *cobra.Command {
@@ -203,6 +248,7 @@ func printUpdateStatus(g *globals, st apitypes.UpdateStatus, notes bool) error {
 		"latest", latest,
 		"checked", checked,
 		"source", st.Source,
+		"channel", string(st.Channel),
 		"updating", running,
 		"last update", last,
 	); err != nil {

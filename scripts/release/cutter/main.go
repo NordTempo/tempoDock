@@ -4,6 +4,7 @@
 //
 //	scripts/release/cut [--version vX.Y.Z] [--sha SHA] [--dry-run]
 //	scripts/release/cut --version vX.Y.Z --sha SHA --notes FILE [--dry-run]
+//	scripts/release/cut --nightly [--sha SHA] [--dry-run]
 //
 // The first run fetches every tag (other sessions release too), picks the
 // commit (main's newest whose ci run on main passed, by
@@ -21,6 +22,9 @@
 // push is run again with the same flags: a tag already on the commit is
 // taken as pushed. Drafts live in the user's cache, one per version and
 // commit; the repository is origin's.
+//
+// --nightly publishes a pre-release on the nightly channel instead, with
+// GitHub's generated notes: .github/workflows/nightly.yml runs it.
 //
 // --dry-run makes every check and changes nothing on GitHub.
 package main
@@ -44,7 +48,7 @@ import (
 
 type options struct {
 	version, sha, notes string
-	dryRun              bool
+	dryRun, nightly     bool
 }
 
 type cutter struct {
@@ -73,12 +77,14 @@ func main() {
 	flag.StringVar(&o.sha, "sha", "", "commit on main to release (default: main's newest whose ci passed)")
 	flag.StringVar(&o.notes, "notes", "", "the release notes, rewritten from the draft; without it the run stops after the draft")
 	flag.BoolVar(&o.dryRun, "dry-run", false, "check everything and change nothing on GitHub")
+	flag.BoolVar(&o.nightly, "nightly", false, "publish main's newest green commit as a nightly pre-release")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: scripts/release/cut [--version vX.Y.Z] [--sha SHA] [--notes FILE] [--dry-run]")
+		fmt.Fprintln(os.Stderr, "       scripts/release/cut --nightly [--sha SHA] [--dry-run]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if flag.NArg() > 0 {
+	if flag.NArg() > 0 || o.nightly && (o.version != "" || o.notes != "") {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -120,7 +126,11 @@ func main() {
 		line, _, _ = strings.Cut(line, ". ")
 		return line, err
 	}
-	if err := c.cut(o); err != nil {
+	cut := c.cut
+	if o.nightly {
+		cut = func(o options) error { return c.nightly(o, time.Now()) }
+	}
+	if err := cut(o); err != nil {
 		c.fail("%v", err)
 	}
 	if c.failures > 0 {
@@ -205,15 +215,9 @@ func (c *cutter) cut(o options) error {
 		return fmt.Errorf("%s exists, on %.9s, not %.9s: pick another version", o.version, resumeSHA, sha)
 	}
 
-	log, err := c.git("log", "--format=%s%x1f%b%x1e", last.String()+".."+sha)
+	commits, err := c.commitsSince(last, sha)
 	if err != nil {
 		return err
-	}
-	var commits []commit
-	for rec := range strings.SplitSeq(log, "\x1e") {
-		if subject, body, _ := strings.Cut(strings.TrimSpace(rec), "\x1f"); subject != "" {
-			commits = append(commits, parseCommit(subject, body))
-		}
 	}
 	if len(commits) == 0 {
 		return fmt.Errorf("nothing to release: %.9s has no commits since %s", sha, last)
@@ -289,7 +293,7 @@ func (c *cutter) cut(o options) error {
 		return nil
 	}
 	if resumeSHA == "" {
-		if err := c.pushTag(v, sha); err != nil {
+		if err := c.pushTag(v.String(), sha); err != nil {
 			return err
 		}
 	} else {
@@ -300,6 +304,21 @@ func (c *cutter) cut(o options) error {
 		c.printf("released %s: https://github.com/%s/releases/tag/%s\n", v, c.repo, v)
 	}
 	return nil
+}
+
+// commitsSince reads the commits after last up to sha, newest first.
+func (c *cutter) commitsSince(last version, sha string) ([]commit, error) {
+	log, err := c.git("log", "--format=%s%x1f%b%x1e", last.String()+".."+sha)
+	if err != nil {
+		return nil, err
+	}
+	var commits []commit
+	for rec := range strings.SplitSeq(log, "\x1e") {
+		if subject, body, _ := strings.Cut(strings.TrimSpace(rec), "\x1f"); subject != "" {
+			commits = append(commits, parseCommit(subject, body))
+		}
+	}
+	return commits, nil
 }
 
 func remoteTags(refs string) map[string]string {

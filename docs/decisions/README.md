@@ -158,6 +158,7 @@ decided.
 | [2026-12-09-phone-lock-screen](2026-12-09-phone-lock-screen.md) | Phone app on the lock screen | accepted |
 | [2026-12-09-phone-platform-alerts](2026-12-09-phone-platform-alerts.md) | Platform alerts on the phone, last data and offline | accepted |
 | [2026-12-09-phone-push](2026-12-09-phone-push.md) | Phone push | accepted |
+| [2026-12-12-nightly-channel](2026-12-12-nightly-channel.md) | Nightly channel | accepted |
 
 ## Template
 

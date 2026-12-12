@@ -903,6 +903,7 @@ type PlatformSetting struct {
 	ScanDbImport       string
 	AccessModel        string
 	TagsCheckedAt      int64
+	UpdateChannel      string
 }
 
 type Preview struct {

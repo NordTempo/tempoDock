@@ -36,6 +36,19 @@ func (q *Queries) GetPublicHost(ctx context.Context) (string, error) {
 	return public_host, err
 }
 
+const getUpdateChannel = `-- name: GetUpdateChannel :one
+SELECT update_channel FROM platform_settings WHERE id = 1
+`
+
+// Which releases updates offer; no row until a platform setting was
+// first changed, which means stable.
+func (q *Queries) GetUpdateChannel(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, getUpdateChannel)
+	var update_channel string
+	err := row.Scan(&update_channel)
+	return update_channel, err
+}
+
 const initAccessModel = `-- name: InitAccessModel :execrows
 INSERT INTO platform_settings (id, access_model, updated_by, updated_at)
 SELECT 1, 'enforce', 'system', ?1 WHERE NOT EXISTS (SELECT 1 FROM users)
@@ -84,5 +97,22 @@ type SetPublicHostParams struct {
 
 func (q *Queries) SetPublicHost(ctx context.Context, arg SetPublicHostParams) error {
 	_, err := q.db.ExecContext(ctx, setPublicHost, arg.PublicHost, arg.UpdatedBy, arg.UpdatedAt)
+	return err
+}
+
+const setUpdateChannel = `-- name: SetUpdateChannel :exec
+INSERT INTO platform_settings (id, update_channel, updated_by, updated_at) VALUES (1, ?, ?, ?)
+ON CONFLICT (id) DO UPDATE SET
+    update_channel = excluded.update_channel, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+`
+
+type SetUpdateChannelParams struct {
+	UpdateChannel string
+	UpdatedBy     string
+	UpdatedAt     time.Time
+}
+
+func (q *Queries) SetUpdateChannel(ctx context.Context, arg SetUpdateChannelParams) error {
+	_, err := q.db.ExecContext(ctx, setUpdateChannel, arg.UpdateChannel, arg.UpdatedBy, arg.UpdatedAt)
 	return err
 }
