@@ -91,7 +91,7 @@ func TestChangesetLifecycle(t *testing.T) {
 	create := func(created time.Time) Changeset {
 		t.Helper()
 		cs, err := s.CreateChangeset(ctx, CreateChangesetParams{
-			ServiceID: f.svc.ID, Author: "agent", AuthorKind: "token", Changes: "[]", Sql: "BEGIN; COMMIT;",
+			ServiceID: f.svc.ID, Author: "agent", AuthorKind: "token", Changes: `[{"op":"insert"},{"op":"delete"}]`, Sql: "BEGIN; COMMIT;",
 			CreatedAt: created, ExpiresAt: created.Add(7 * 24 * time.Hour),
 		})
 		if err != nil {
@@ -129,8 +129,8 @@ func TestChangesetLifecycle(t *testing.T) {
 		t.Errorf("pending = %+v", pending)
 	}
 	all, _ := s.ListChangesets(ctx, ListChangesetsParams{ServiceID: f.svc.ID, BeforeID: math.MaxInt64, MaxRows: 10})
-	if len(all) != 2 || all[0].ID != old.ID {
-		t.Errorf("changesets = %+v, want newest first", all)
+	if len(all) != 2 || all[0].ID != old.ID || all[0].ChangeCount != 2 {
+		t.Errorf("changesets = %+v, want newest first with 2 changes each", all)
 	}
 }
 

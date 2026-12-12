@@ -20,6 +20,7 @@ import type {
   DataCancelResult,
   DataChangeset,
   DataChangesetRequest,
+  DataChangesetSummary,
   DataColumnRef,
   DataCommitRequest,
   DataFilter,
@@ -91,7 +92,9 @@ export type DataEndpoints = {
   /** POST /data/changesets: preview with dry_run, else stage it as pending. */
   changeset(req: DataChangesetRequest): Promise<DataChangeset>;
   /** GET /data/changesets: the changesets the caller may see, newest first. */
-  changesets(): Promise<DataChangeset[] | null>;
+  changesets(): Promise<DataChangesetSummary[] | null>;
+  /** GET /data/changesets/{id}: one changeset with its changes and SQL. */
+  getChangeset(id: number): Promise<DataChangeset>;
   /**
    * POST /data/changesets/{id}/commit: one's own with level write, anyone's
    * as an admin (approve). `confirm` is the source's `confirmName` on
@@ -406,6 +409,15 @@ export function useChangesets(enabled: boolean) {
     queryKey: [...source.key, "changesets"],
     queryFn: () => source.changesets(),
     enabled,
+  });
+}
+
+/** GET /data/changesets/{id}: one changeset with its changes and SQL. */
+export function useChangeset(id: number) {
+  const source = useDataSource();
+  return useQuery({
+    queryKey: [...source.key, "changesets", id],
+    queryFn: () => source.getChangeset(id),
   });
 }
 

@@ -292,20 +292,16 @@ func (p *Panel[D]) sensitiveTarget(ctx context.Context, db *Database[D]) (*targe
 	return tg, p.loadSensitive(ctx, tg)
 }
 
-// Changesets returns the database's changesets, newest first (at most
-// 200); status "" means all. Needs level read; masked callers get
-// sensitive values masked (changesetFor).
-func (p *Panel[D]) Changesets(ctx context.Context, a Actor, db *Database[D], status apitypes.DataChangesetStatus) ([]apitypes.DataChangeset, error) {
+// Changesets returns the database's changesets without their changes,
+// newest first (at most 200); status "" means all. Needs level read.
+// Changeset has one's changes and SQL.
+func (p *Panel[D]) Changesets(ctx context.Context, a Actor, db *Database[D], status apitypes.DataChangesetStatus) ([]apitypes.DataChangesetSummary, error) {
 	switch status {
 	case "", apitypes.ChangesetPending, apitypes.ChangesetCommitted, apitypes.ChangesetRejected, apitypes.ChangesetExpired, apitypes.ChangesetConflict:
 	default:
 		return nil, invalid("status must be pending, committed, rejected, expired or conflict")
 	}
 	if err := RequireLevel(db.Perm, apitypes.LevelRead, "listing changesets"); err != nil {
-		return nil, err
-	}
-	tg, err := p.sensitiveTarget(ctx, db)
-	if err != nil {
 		return nil, err
 	}
 	if err := p.host.ExpireChangesets(ctx, now()); err != nil {
@@ -315,14 +311,10 @@ func (p *Panel[D]) Changesets(ctx context.Context, a Actor, db *Database[D], sta
 	if err != nil {
 		return nil, err
 	}
-	out := make([]apitypes.DataChangeset, 0, len(rows))
-	for _, r := range rows {
-		if status != "" && r.Status != status {
-			continue
-		}
-		out = append(out, p.changesetFor(tg, r))
+	if status == "" {
+		return rows, nil
 	}
-	return out, nil
+	return slices.DeleteFunc(rows, func(r apitypes.DataChangesetSummary) bool { return r.Status != status }), nil
 }
 
 // Changeset returns one changeset. Needs level read; masked callers get

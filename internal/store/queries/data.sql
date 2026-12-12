@@ -91,17 +91,23 @@ RETURNING *;
 SELECT * FROM changesets WHERE id = sqlc.arg(id) AND service_id = +sqlc.arg(service_id);
 
 -- name: ListChangesets :many
--- One database's changesets, newest first, with IDs below before_id (pass
--- math.MaxInt64 for the newest).
-SELECT * FROM changesets
+-- One database's changesets without their changes or SQL, newest first,
+-- with IDs below before_id (pass math.MaxInt64 for the newest).
+SELECT id, status, author, author_kind, message,
+    CAST(json_array_length(changes) + iif(key_changes = '', 0, json_array_length(key_changes)) AS INTEGER) AS change_count,
+    created_at, expires_at, decided_at, decided_by
+FROM changesets
 WHERE service_id = +sqlc.arg(service_id) AND id < sqlc.arg(before_id)
 ORDER BY id DESC
 LIMIT +sqlc.arg(max_rows);
 
 -- name: ListPendingChangesets :many
--- One database's pending changesets, oldest first. Run ExpireChangesets
--- first so none past expires_at show up.
-SELECT * FROM changesets
+-- ListChangesets' columns for one database's pending changesets, oldest
+-- first. Run ExpireChangesets first so none past expires_at show up.
+SELECT id, status, author, author_kind, message,
+    CAST(json_array_length(changes) + iif(key_changes = '', 0, json_array_length(key_changes)) AS INTEGER) AS change_count,
+    created_at, expires_at, decided_at, decided_by
+FROM changesets
 WHERE service_id = +sqlc.arg(service_id) AND status = 'pending'
 ORDER BY id;
 

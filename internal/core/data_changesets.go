@@ -21,9 +21,10 @@ func (c *Core) CreateDataChangeset(ctx context.Context, a Actor, ref ServiceRef,
 	return c.panel.CreateChangeset(ctx, panelActor(a), db, req)
 }
 
-// ListDataChangesets returns the database's changesets, newest first (at
-// most 200); status "" means all. Needs level read.
-func (c *Core) ListDataChangesets(ctx context.Context, a Actor, ref ServiceRef, status apitypes.DataChangesetStatus) ([]apitypes.DataChangeset, error) {
+// ListDataChangesets returns the database's changesets without their
+// changes, newest first (at most 200); status "" means all. Needs level
+// read.
+func (c *Core) ListDataChangesets(ctx context.Context, a Actor, ref ServiceRef, status apitypes.DataChangesetStatus) ([]apitypes.DataChangesetSummary, error) {
 	db, err := c.dataDB(ctx, a, ref)
 	if err != nil {
 		return nil, err
