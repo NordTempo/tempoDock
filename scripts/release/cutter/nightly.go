@@ -60,24 +60,25 @@ func (c *cutter) publishNightly(o options, now time.Time) error {
 		return err
 	}
 	for name, at := range tagged {
-		_, release := parseVersion(name)
-		switch {
-		case at != sha:
-		case release:
+		if _, release := parseVersion(name); release && at == sha {
 			c.ok("%.9s is %s already: no nightly", sha, name)
 			return nil
-		case strings.Contains(name, "-nightly."):
-			runs, err := c.gh("run", "list", "--repo", c.repo, "--workflow", "release.yml", "--branch", name, "--json", "databaseId", "--jq", "length")
-			if err != nil {
-				return fmt.Errorf("looking for release.yml's run on %s: %w", name, err)
-			}
-			if runs != "0" {
-				c.ok("%.9s is %s already: no nightly", sha, name)
-				return nil
-			}
-			c.printf("note: release.yml never ran on %s; starting it\n", name)
-			return c.startRelease(name, o.dryRun)
 		}
+	}
+	for name, at := range tagged {
+		if at != sha || !strings.Contains(name, "-nightly.") {
+			continue
+		}
+		runs, err := c.gh("run", "list", "--repo", c.repo, "--workflow", "release.yml", "--branch", name, "--json", "databaseId", "--jq", "length")
+		if err != nil {
+			return fmt.Errorf("looking for release.yml's run on %s: %w", name, err)
+		}
+		if runs != "0" {
+			c.ok("%.9s is %s already: no nightly", sha, name)
+			return nil
+		}
+		c.printf("note: release.yml never ran on %s; starting it\n", name)
+		return c.startRelease(name, o.dryRun)
 	}
 	commits, err := c.commitsSince(last, sha)
 	if err != nil {
