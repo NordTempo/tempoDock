@@ -74,7 +74,8 @@ func (p *pool) record(host string) apitypes.CloudflareRecord {
 }
 
 // TestCloudflareConnection checks a token before saving it: a bad token
-// or one without tunnel permission is refused with what to fix, and zones
+// or one without tunnel permission is refused with what to fix, a token
+// Cloudflare lists no account for finds it through its zones, and zones
 // it can't read DNS records of are left out. Only operators manage
 // connections; anyone who can add domains sees the zones. A connection
 // that runs a tunnel can't be removed.
@@ -98,9 +99,10 @@ func TestCloudflareConnection(t *testing.T) {
 	}
 	cf.Mu.Lock()
 	cf.NoTunnels = false
+	cf.NoAccounts = true
 	cf.Mu.Unlock()
 	got, err := add(cloudflaretest.Token)
-	if err != nil || got.AccountID != cloudflaretest.AccountID || len(got.Zones) != 1 || got.Zones[0] != "tempo.run" || got.Status != apitypes.CloudflareOK {
+	if err != nil || got.AccountID != cloudflaretest.AccountID || got.AccountName != "Test account" || len(got.Zones) != 1 || got.Zones[0] != "tempo.run" || got.Status != apitypes.CloudflareOK {
 		t.Fatalf("add = %+v, %v", got, err)
 	}
 	deployer := Actor{Name: "ci", Kind: "token", Scope: apitypes.ScopeDeploy, OrgID: 1}

@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -108,9 +109,10 @@ type Account struct {
 
 // Zone is a domain on Cloudflare.
 type Zone struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
+	ID      string  `json:"id"`
+	Name    string  `json:"name"`
+	Status  string  `json:"status"`
+	Account Account `json:"account"`
 }
 
 // Record is a DNS record.
@@ -223,9 +225,25 @@ type apiMessage struct {
 	Message string `json:"message"`
 }
 
-// Accounts lists the accounts the token can reach.
+// Accounts lists the accounts the token can reach. Cloudflare lists an
+// account at /accounts only for some permissions, Cloudflare Tunnel not
+// among them, so when that is empty the accounts of the token's zones
+// count instead.
 func (c *Client) Accounts(ctx context.Context) ([]Account, error) {
-	return list[Account](ctx, c, "list accounts", "/accounts", nil)
+	accounts, err := list[Account](ctx, c, "list accounts", "/accounts", nil)
+	if err != nil || len(accounts) > 0 {
+		return accounts, err
+	}
+	zones, err := list[Zone](ctx, c, "list zones", "/zones", nil)
+	if e, ok := AsError(err); ok && e.Denied() {
+		return nil, nil
+	}
+	for _, z := range zones {
+		if z.Account.ID != "" && !slices.ContainsFunc(accounts, func(a Account) bool { return a.ID == z.Account.ID }) {
+			accounts = append(accounts, z.Account)
+		}
+	}
+	return accounts, err
 }
 
 // VerifyToken checks that the token is active. User tokens verify at
