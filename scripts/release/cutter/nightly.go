@@ -15,9 +15,19 @@ const nightlyKeep = 30 * 24 * time.Hour
 // version the next release would get. A commit a release or nightly
 // already has, or no commit since the last release, publishes nothing.
 // It pushes the tag and starts release.yml on it (a tag pushed with a
-// workflow's token starts no workflow), then deletes the nightlies older
-// than nightlyKeep. now is the time the nightly is named after.
+// workflow's token starts no workflow); a nightly tag release.yml never
+// ran on, left by a failed start, gets its run. Every run but a dry run
+// then deletes the nightlies older than nightlyKeep, whether it published
+// or not. now is the time the nightly is named after.
 func (c *cutter) nightly(o options, now time.Time) error {
+	if err := c.publishNightly(o, now); err != nil || o.dryRun {
+		return err
+	}
+	c.pruneNightlies(now)
+	return nil
+}
+
+func (c *cutter) publishNightly(o options, now time.Time) error {
 	if _, err := c.git("fetch", "--quiet", "--force", "--tags", "origin", "+refs/heads/main:refs/remotes/origin/main"); err != nil {
 		return err
 	}
@@ -50,14 +60,31 @@ func (c *cutter) nightly(o options, now time.Time) error {
 		return err
 	}
 	for name, at := range tagged {
-		if _, release := parseVersion(name); at == sha && (release || strings.Contains(name, "-nightly.")) {
+		_, release := parseVersion(name)
+		switch {
+		case at != sha:
+		case release:
 			c.ok("%.9s is %s already: no nightly", sha, name)
 			return nil
+		case strings.Contains(name, "-nightly."):
+			runs, err := c.gh("run", "list", "--repo", c.repo, "--workflow", "release.yml", "--branch", name, "--json", "databaseId", "--jq", "length")
+			if err != nil {
+				return fmt.Errorf("looking for release.yml's run on %s: %w", name, err)
+			}
+			if runs != "0" {
+				c.ok("%.9s is %s already: no nightly", sha, name)
+				return nil
+			}
+			c.printf("note: release.yml never ran on %s; starting it\n", name)
+			return c.startRelease(name, o.dryRun)
 		}
 	}
 	commits, err := c.commitsSince(last, sha)
 	if err != nil {
 		return err
+	}
+	if len(commits) == 0 {
+		return fmt.Errorf("nothing to publish: %.9s has no commits since %s", sha, last)
 	}
 	tag := nightlyTag(nextVersion(last, commits), now, tagged)
 	c.ok("%d commits since %s: %s", len(commits), last, tag)
@@ -68,11 +95,18 @@ func (c *cutter) nightly(o options, now time.Time) error {
 	if err := c.pushTag(tag, sha); err != nil {
 		return err
 	}
+	return c.startRelease(tag, false)
+}
+
+func (c *cutter) startRelease(tag string, dryRun bool) error {
+	if dryRun {
+		c.printf("would start release.yml on %s\n", tag)
+		return nil
+	}
 	if _, err := c.gh("workflow", "run", "release.yml", "--repo", c.repo, "--ref", tag); err != nil {
 		return fmt.Errorf("starting release.yml on %s: %w", tag, err)
 	}
 	c.ok("started release.yml on %s: https://github.com/%s/actions/workflows/release.yml", tag, c.repo)
-	c.pruneNightlies(now)
 	return nil
 }
 

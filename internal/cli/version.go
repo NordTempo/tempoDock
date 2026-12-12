@@ -97,11 +97,12 @@ func serverVersion(ctx context.Context, server string) (string, error) {
 }
 
 // isPublished reports whether v is a version releases are published
-// under: v1.2.3 or v1.2.3-rc.1, not a build between tags
+// under: v1.2.3, v1.2.3-rc.1 or a nightly (v1.2.3-nightly.20261212,
+// v1.2.3-nightly.20261212.2), not a build between tags
 // (v1.2.3-4-gabc1234) or a dirty one. Compiled per call, which is rare,
 // to keep it out of start-up.
 func isPublished(v string) bool {
-	return regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$`).MatchString(v)
+	return regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+|-nightly\.[0-9]{8}(\.[0-9]+)?)?$`).MatchString(v)
 }
 
 // upgradeHint is one line that gets the CLI to serverVersion: `dock

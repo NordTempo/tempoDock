@@ -28,7 +28,7 @@ import { type HostChecks, hostChecksKey } from "../features/security/data";
 import { diskKey } from "../features/servers/disk";
 import { applyDrainEvent } from "../features/servers/drain";
 import { storageKey } from "../features/storage/data";
-import { applyUpdateEvent } from "../features/update/data";
+import { applyUpdateEvent, updateKey } from "../features/update/data";
 import { applyUptimeEvent } from "../features/uptime/data";
 import { useOrg } from "../shell/location";
 import { useMountEffect } from "../ui/hooks";
@@ -672,6 +672,8 @@ function invalidateForAudit(
     return;
   }
   if (audit.action.startsWith("job.")) return;
+  // The channel decides which releases the Updates page lists.
+  if (audit.action === "platform.update_channel") invalidate(updateKey);
   const [kind] = audit.action.split(".");
   if (kind === "project") invalidate(keys.projects);
   if (kind === "token") invalidate(keys.tokens);

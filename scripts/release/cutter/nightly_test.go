@@ -42,13 +42,56 @@ func TestNightlyPublishesTheNextVersion(t *testing.T) {
 		t.Errorf("release.yml not started on the tag: %v", s.ghCalls)
 	}
 
-	// The same commit the next night: nothing.
+	// The same commit the next night: nothing new, but old nightlies go.
 	s.ghCalls = nil
-	if err := s.cutter(&out).nightly(options{}, nightlyNow.Add(24*time.Hour)); err != nil {
+	c = s.cutter(&out)
+	gh := c.gh
+	c.gh = func(args ...string) (string, error) {
+		if args[0] == "run" && args[1] == "list" {
+			return "1", nil
+		}
+		return gh(args...)
+	}
+	if err := c.nightly(options{}, nightlyNow.Add(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.ghCalls) > 0 || !strings.Contains(out.String(), "is v0.2.0-nightly.20261212 already") {
+	if startedRelease(s.ghCalls) || !strings.Contains(out.String(), "is v0.2.0-nightly.20261212 already") {
 		t.Errorf("a published commit was published again: %v\n%s", s.ghCalls, out.String())
+	}
+	if !slices.ContainsFunc(s.ghCalls, func(a []string) bool { return a[0] == "release" && a[1] == "list" }) {
+		t.Errorf("no prune when nothing was published: %v", s.ghCalls)
+	}
+
+	// A tag release.yml never ran on (its start failed) gets its run.
+	s.ghCalls = nil
+	c = s.cutter(&out)
+	gh = c.gh
+	c.gh = func(args ...string) (string, error) {
+		if args[0] == "run" && args[1] == "list" {
+			return "0", nil
+		}
+		return gh(args...)
+	}
+	if err := c.nightly(options{}, nightlyNow.Add(24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if !startedRelease(s.ghCalls) {
+		t.Errorf("release.yml not started on the left tag: %v\n%s", s.ghCalls, out.String())
+	}
+}
+
+func startedRelease(calls [][]string) bool {
+	return slices.ContainsFunc(calls, func(a []string) bool { return a[0] == "workflow" && a[1] == "run" })
+}
+
+func TestNightlyRefusesAnOldSha(t *testing.T) {
+	s := newScratch(t)
+	var out bytes.Buffer
+	s.must(t, s.dir, "tag", "-a", "v0.2.0", "-m", "v0.2.0")
+	s.must(t, s.dir, "push", "-q", "origin", "v0.2.0")
+	old := s.must(t, s.dir, "rev-parse", "HEAD^")
+	if err := s.cutter(&out).nightly(options{sha: old}, nightlyNow); err == nil || !strings.Contains(err.Error(), "nothing to publish") {
+		t.Errorf("a commit in the last release: %v", err)
 	}
 }
 
@@ -60,7 +103,7 @@ func TestNightlyWithNothingSinceTheRelease(t *testing.T) {
 	if err := s.cutter(&out).nightly(options{}, nightlyNow); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.ghCalls) > 0 || !strings.Contains(out.String(), "nothing since v0.2.0") {
+	if startedRelease(s.ghCalls) || !strings.Contains(out.String(), "nothing since v0.2.0") {
 		t.Errorf("published with nothing new: %v\n%s", s.ghCalls, out.String())
 	}
 }
