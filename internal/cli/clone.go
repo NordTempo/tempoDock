@@ -32,7 +32,8 @@ database templates get new credentials. Domains, git connections,
 releases, backups and staged changes are never copied.
 
 Nothing is deployed unless --deploy, which deploys the images serving in
-<from>, by digest, and follows them unless --detach. Needs read on
+<from> (by registry digest when Dock built them, otherwise by reference)
+and follows them unless --detach. Needs read on
 <from> and deploy on the project.`,
 		Example: `  dock environment clone staging staging-2
   dock environment clone production staging --deploy`,
@@ -90,7 +91,7 @@ Nothing is deployed unless --deploy, which deploys the images serving in
 	}
 	f.add(cmd, needProject)
 	cmd.Flags().StringVar(&kind, "kind", "", "production or non-production (default: from the name)")
-	cmd.Flags().BoolVar(&deploy, "deploy", false, "also deploy the images serving in <from>, by digest")
+	cmd.Flags().BoolVar(&deploy, "deploy", false, "also deploy the images serving in <from>")
 	cmd.Flags().BoolVar(&copyValues, "copy-values", false, "admin: also copy literal values between production and non-production")
 	addDetachFlag(cmd, &detach)
 	return cmd

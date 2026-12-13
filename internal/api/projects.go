@@ -159,7 +159,7 @@ func registerProjects(s *Server, a huma.API) {
 		Summary: "Clone an environment", Tags: tags, DefaultStatus: http.StatusCreated, Errors: withOffline,
 		Description: "Creates a new environment with this one's services, settings, variables and (new, empty) volumes, placed like any new environment of its kind. " +
 			"Reference-only values are always copied. Literal values are copied only for admins, and between production and non-production only with `copy_values` (admin; listed in `copied_across_kinds`); otherwise template credentials are made anew and the rest are listed in `skipped`. " +
-			"Domains, git connections, releases, backups and staged changes are never copied. Nothing is deployed unless `deploy: true`, which deploys the source's images by digest. Scope: read on this environment, deploy on the project.",
+			"Domains, git connections, releases, backups and staged changes are never copied. Nothing is deployed unless `deploy: true`, which deploys the source's images: by registry digest when Dock built them, otherwise by their reference. Scope: read on this environment, deploy on the project.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		EnvPath
 		Body apitypes.CloneEnvironmentRequest

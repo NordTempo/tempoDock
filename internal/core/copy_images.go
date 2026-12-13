@@ -39,7 +39,8 @@ func (c *Core) copyImages(ctx context.Context, a Actor, src, dst envScope, names
 
 // copyImageSteps deploys the images serving in src to the services of
 // the same name in dst, for clones and previews: per service, a release
-// in dst with the same image (by registry digest) and dst's own
+// in dst with the same image (by registry digest when it has one, else
+// by local image ID or reference) and dst's own
 // variables, settings and staged changes, deployed through the normal
 // health-checked path, one at a time in name order. Nothing is rebuilt.
 // Services missing in dst, without an active release in src, whose image

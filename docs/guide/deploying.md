@@ -584,18 +584,22 @@ UI, and agents have `list_jobs` (with `job`, its runs), `set_job`, `run_job` and
 
 ## Staging and production
 
-Each environment deploys on its own, with its own variables at build
-time and at runtime. Connect each to its branch, for example staging to
-`main` and production to `release`:
+Each environment deploys on its own. A source deploy or git push builds
+in that environment, with its variables at build time and at runtime.
+Each service connects to a branch on its own, for example web in staging
+to `main` and in production to `release`:
 
 ```sh
-dock git connect acme/shop -e staging --branch main
-dock git connect acme/shop -e production --branch release
+dock git connect acme/shop -p shop -e staging -s web --branch main
+dock git connect acme/shop -p shop -e production -s web --branch release
 ```
 
-To run the exact image you tested, build it once in CI and deploy the
-same tag to each environment, with `dock deploy --image` or the
-[GitHub Action](github-actions.md).
+To run the exact image you tested, build it once in CI and deploy it by
+digest (`ghcr.io/acme/web@sha256:...`) to each environment, with `dock
+deploy --image` or the [GitHub Action](github-actions.md): a tag can
+move between the two deploys. A prebuilt image keeps the build-time
+values it was built with, so build it with settings that don't depend on
+the environment and read the rest at runtime.
 
 In the UI, the Projects page shows each project with something going on
 as a grid of its services by environment: between two environments it
@@ -623,8 +627,11 @@ or the name, and it goes to the project's server for that kind.
 | Domains, git connections, releases, backups, staged changes | Not copied; the output counts them |
 
 Nothing runs until you deploy. `--deploy` deploys the images serving in
-the source (by digest, one service at a time) and
-follows them. It needs read on the source and deploy on the project.
+the source, one service at a time, and follows them. An image Dock built
+is pinned by its registry digest (or reused by image ID on the same
+server); any other image is deployed by its reference, which pulls its
+tag again, so deploy the source by digest to be sure the clone runs the
+same image. It needs read on the source and deploy on the project.
 
 ## Move an environment to another server
 
@@ -929,7 +936,7 @@ The `source` field of a release says what created it.
 | `config` | Applying staged changes, or adding a domain to a service whose port wasn't published yet |
 | `rollback` | `dock rollback` (`from_release` is the copied release) |
 | `restart` | `dock restart`, or `dock service start` |
-| `promote` | `dock environment clone --deploy`, a preview, or a restore into a copy: the image of another environment's active release, by digest |
+| `promote` | `dock environment clone --deploy`, a preview, or a restore into a copy: the image of another environment's active release |
 
 Releases that reuse an image (`config`, `rollback`, `restart`, `promote`)
 keep the `commit` of the release they copy, so the code a release runs is
