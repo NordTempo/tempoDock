@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { Fragment, useId, useState, useSyncExternalStore } from "react";
+import { Fragment, useId, useState } from "react";
 import type { ServiceView } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { ago, plural } from "../../ui/format";
+import { useResizeObserver } from "../../ui/hooks";
 import { Glyph } from "../../ui/kit";
 import { serviceState, toneText } from "../../ui/status";
 import { AlertLink, alertText } from "../alerts/source";
@@ -18,27 +19,14 @@ import { splitQuiet } from "./quiet";
 const NAMED = 4;
 const ALERTS_SHOWN = 2;
 
-const wide = "(min-width: 80rem)";
-const medium = "(min-width: 48rem)";
-const subscribe = (change: () => void) => {
-  const lists = [wide, medium].map((q) => window.matchMedia(q));
-  for (const l of lists) l.addEventListener("change", change);
-  return () => {
-    for (const l of lists) l.removeEventListener("change", change);
-  };
-};
-const columns = () =>
-  window.matchMedia(wide).matches
-    ? 3
-    : window.matchMedia(medium).matches
-      ? 2
-      : 1;
+/** Narrowest a cell gets before the board drops a column. */
+const CELL_MIN = 340;
 
 /**
- * Projects as a board, worst first: a cell each with its services, what
- * needs someone and its traffic, and with `fold` the quiet ones below, a
- * line each (splitQuiet). A cell with more than one environment opens
- * below its row to the pipeline (ProjectGrid). `traffic` is each
+ * Projects as a board, worst first, as many columns as fit: a cell each
+ * with its services, what needs someone and its traffic, and with `fold`
+ * the quiet ones below, a line each (splitQuiet). A cell with more than
+ * one environment opens below its row to the pipeline (ProjectGrid). `traffic` is each
  * project's requests per hour from `since` (ms), the last hour so far.
  */
 export function Board({
@@ -52,7 +40,10 @@ export function Board({
 }) {
   const [open, setOpen] = useState<string>();
   const id = useId();
-  const cols = useSyncExternalStore(subscribe, columns);
+  const [cols, setCols] = useState(1);
+  const grid = useResizeObserver<HTMLDivElement>((el) =>
+    setCols(Math.max(1, Math.floor(el.clientWidth / CELL_MIN))),
+  );
   const { cells, quiet } = fold
     ? splitQuiet(projects, cols)
     : { cells: projects, quiet: [] };
@@ -62,7 +53,11 @@ export function Board({
   const opened = cells[at];
   return (
     <>
-      <div className="grid grid-cols-1 border-t border-l border-line md:grid-cols-2 xl:grid-cols-3">
+      <div
+        ref={grid}
+        className="grid border-t border-l border-line"
+        style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+      >
         {cells.map((p, i) => {
           const name = p.overview.project.name;
           return (
@@ -351,7 +346,7 @@ function Quiet({ projects }: { projects: BoardProject[] }) {
           {plural(projects.length, "project")}, nothing deployed in 7 days
         </span>
       </h2>
-      <ul className="grid grid-cols-1 gap-x-7 border-t border-line sm:grid-cols-2 xl:grid-cols-4">
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(340px,100%),1fr))] gap-x-7 border-t border-line">
         {projects.map((p) => {
           const project = p.overview.project.name;
           const running = p.services.some(

@@ -109,7 +109,7 @@ function Home() {
           </>
         }
       />
-      <Page>
+      <Page width="max-w-none">
         {elsewhere.length > 0 && (
           <AlertTable
             scope="org"
