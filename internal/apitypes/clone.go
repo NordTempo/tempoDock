@@ -6,9 +6,9 @@ type CloneEnvironmentRequest struct {
 	Name string          `json:"name" pattern:"^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$" doc:"The new environment's DNS-safe name"`
 	Kind EnvironmentKind `json:"kind,omitempty" enum:"production,non_production" doc:"Default: production for an environment named production, otherwise non_production. Never changes."`
 	// Deploy also deploys the images running in the source: by registry
-	// digest when Dock built them, otherwise by their reference. Without
-	// it nothing is deployed.
-	Deploy bool `json:"deploy,omitempty" doc:"Also deploy the images serving in the source (by registry digest when Dock built them, otherwise by reference)"`
+	// digest when there is one, by local image ID on the same server,
+	// otherwise by their reference. Without it nothing is deployed.
+	Deploy bool `json:"deploy,omitempty" doc:"Also deploy the images serving in the source (by registry digest when there is one, by local image ID on the same server, otherwise by reference)"`
 	// CopyValues copies literal values into an environment of the other
 	// kind (production to non-production or the reverse), which a clone
 	// otherwise never does. Admin only; same-kind clones ignore it.

@@ -32,8 +32,8 @@ database templates get new credentials. Domains, git connections,
 releases, backups and staged changes are never copied.
 
 Nothing is deployed unless --deploy, which deploys the images serving in
-<from> (by registry digest when Dock built them, otherwise by reference)
-and follows them unless --detach. Needs read on
+<from> (by registry digest when there is one, by local image ID on the
+same server, otherwise by reference) and follows them unless --detach. Needs read on
 <from> and deploy on the project.`,
 		Example: `  dock environment clone staging staging-2
   dock environment clone production staging --deploy`,

@@ -3629,7 +3629,7 @@ export interface paths {
         put?: never;
         /**
          * Clone an environment
-         * @description Creates a new environment with this one's services, settings, variables and (new, empty) volumes, placed like any new environment of its kind. Reference-only values are always copied. Literal values are copied only for admins, and between production and non-production only with `copy_values` (admin; listed in `copied_across_kinds`); otherwise template credentials are made anew and the rest are listed in `skipped`. Domains, git connections, releases, backups and staged changes are never copied. Nothing is deployed unless `deploy: true`, which deploys the source's images: by registry digest when Dock built them, otherwise by their reference. Scope: read on this environment, deploy on the project.
+         * @description Creates a new environment with this one's services, settings, variables and (new, empty) volumes, placed like any new environment of its kind. Reference-only values are always copied. Literal values are copied only for admins, and between production and non-production only with `copy_values` (admin; listed in `copied_across_kinds`); otherwise template credentials are made anew and the rest are listed in `skipped`. Domains, git connections, releases, backups and staged changes are never copied. Nothing is deployed unless `deploy: true`, which deploys the source's images: by registry digest when there is one, by local image ID on the same server, otherwise by their reference. Scope: read on this environment, deploy on the project.
          */
         post: operations["clone-environment"];
         delete?: never;
@@ -8616,7 +8616,7 @@ export interface components {
         CloneEnvironmentRequest: {
             /** @description Admin only: also copy literal values when the clone's kind differs from the source's (e.g. production secrets into non-production) */
             copy_values?: boolean;
-            /** @description Also deploy the images serving in the source (by registry digest when Dock built them, otherwise by reference) */
+            /** @description Also deploy the images serving in the source (by registry digest when there is one, by local image ID on the same server, otherwise by reference) */
             deploy?: boolean;
             /**
              * @description Default: production for an environment named production, otherwise non_production. Never changes.
