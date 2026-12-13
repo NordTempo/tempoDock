@@ -23,11 +23,12 @@ const ALERTS_SHOWN = 2;
 const CELL_MIN = 340;
 
 /**
- * Projects as a board, worst first, as many columns as fit: a cell each
- * with its services, what needs someone and its traffic, and with `fold`
- * the quiet ones below, a line each (splitQuiet). A cell with more than
- * one environment opens below its row to the pipeline (ProjectGrid). `traffic` is each
- * project's requests per hour from `since` (ms), the last hour so far.
+ * Projects as a board, worst first, as many columns as fit: a cell each,
+ * a link to the project, with its services, what needs someone and its
+ * traffic, and with `fold` the quiet ones below, a line each
+ * (splitQuiet). A cell with more than one environment opens below its
+ * row to the pipeline (ProjectGrid). `traffic` is each project's
+ * requests per hour from `since` (ms), the last hour so far.
  */
 export function Board({
   projects,
@@ -134,13 +135,13 @@ function Cell({
   return (
     <section
       aria-label={project}
-      className={`flex min-w-0 flex-col gap-2 border-r border-b border-line px-4 pt-3.5 pb-3 ${tone}`}
+      className={`group relative flex min-w-0 flex-col gap-2 border-r border-b border-line px-4 pt-3.5 pb-3 hover:bg-hover ${tone}`}
     >
       <div className="flex items-baseline gap-2">
         <Link
           to="/$org/$project"
           params={{ org, project }}
-          className="truncate text-md font-semibold no-underline hover:underline"
+          className="truncate text-md font-semibold no-underline group-hover:underline after:absolute after:inset-0 after:content-['']"
         >
           {project}
         </Link>
@@ -154,7 +155,7 @@ function Cell({
           aria-expanded={open}
           aria-controls={open ? panel : undefined}
           onClick={onToggle}
-          className="-mt-1 self-start truncate text-left text-xs text-mut hover:text-fg"
+          className="relative -mt-1 self-start truncate text-left text-xs text-mut hover:text-fg"
         >
           {envs.join(" · ")} <span aria-hidden>{open ? "▴" : "▾"}</span>
         </button>
@@ -181,14 +182,18 @@ function Cell({
             </span>
             <AlertLink
               alert={g.lead}
-              className="btn sm no-underline"
+              className="btn sm relative no-underline"
               title={cli}
             />
           </div>
         );
       })}
       {groups.length > ALERTS_SHOWN && (
-        <Link to="/$org/inbox" params={{ org }} className="text-xs text-mut">
+        <Link
+          to="/$org/inbox"
+          params={{ org }}
+          className="relative self-start text-xs text-mut"
+        >
           {groups.length - ALERTS_SHOWN} more in the Inbox
         </Link>
       )}
@@ -200,7 +205,7 @@ function Cell({
           <Link
             to="/$org/$project/$environment"
             params={{ org, project, environment: p.staged.environment }}
-            className="btn sm no-underline"
+            className="btn sm relative no-underline"
           >
             Review
           </Link>
@@ -276,7 +281,7 @@ function Services({
                 environment: s.service.environment,
                 service: s.service.name,
               }}
-              className="flex min-w-0 items-baseline gap-2 no-underline hover:underline"
+              className="relative flex min-w-0 items-baseline gap-2 no-underline hover:underline"
             >
               <span className={toneText[state.tone]} title={state.label}>
                 <Glyph char={state.glyph ?? "●"} />
@@ -301,7 +306,7 @@ function Services({
         );
       })}
       {rest.length > 0 && (
-        <li className="flex flex-wrap items-center gap-x-1 text-xs text-mut">
+        <li className="relative flex flex-wrap items-center gap-x-1 self-start text-xs text-mut">
           {rest.map((s) => {
             const state = serviceState(s);
             return (
