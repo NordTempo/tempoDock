@@ -1,9 +1,13 @@
 import type { ReactNode } from "react";
+import { useSession } from "../../data/queries";
 import { ago, day, plural } from "../../ui/format";
+import { Icon } from "../../ui/icons";
 import {
   Act,
   ErrorText,
   Glyph,
+  Menu,
+  menuItem,
   Page,
   PageBar,
   Panel,
@@ -15,6 +19,7 @@ import {
   type UpdateServer,
   type UpdateStatus,
   useCheckNow,
+  useSetChannel,
   useStartUpdate,
   useUpdateStatus,
 } from "./data";
@@ -33,6 +38,8 @@ export function UpdatesPage() {
   const st = useUpdateStatus();
   const check = useCheckNow();
   const start = useStartUpdate();
+  const channel = useSetChannel();
+  const operator = useSession()?.platform === "operator";
   const behind = (st.servers ?? []).filter((s) => s.behind && !s.manual);
   const running = st.running;
   let action = null;
@@ -73,6 +80,17 @@ export function UpdatesPage() {
         title="Updates"
         actions={
           <>
+            {operator && (
+              <ChannelMenu
+                channel={
+                  channel.isPending && channel.variables
+                    ? channel.variables
+                    : st.channel
+                }
+                pending={channel.isPending}
+                onPick={(c) => channel.mutate(c)}
+              />
+            )}
             <Act
               cli="dock update"
               disabled={check.isPending}
@@ -89,7 +107,7 @@ export function UpdatesPage() {
           Runs <span className="font-mono text-fg">{st.version}</span>
           {st.checked_at && <>, releases checked {ago(st.checked_at)}</>}.
         </p>
-        <ErrorText error={start.error ?? check.error} />
+        <ErrorText error={channel.error ?? start.error ?? check.error} />
         <Problems st={st} />
         {st.last && st.last.status !== "succeeded" && !running && (
           <LastFailed last={st.last} />
@@ -104,6 +122,72 @@ export function UpdatesPage() {
         )}
       </Page>
     </>
+  );
+}
+
+type Channel = UpdateStatus["channel"];
+
+const CHANNELS = [
+  { channel: "stable", label: "Stable", note: "Releases only" },
+  {
+    channel: "nightly",
+    label: "Nightly",
+    note: "Main's builds too, every 4 hours when it changed. Nothing installs by itself.",
+  },
+] as const satisfies readonly {
+  channel: Channel;
+  label: string;
+  note: string;
+}[];
+
+function ChannelMenu({
+  channel,
+  pending,
+  onPick,
+}: {
+  channel: Channel;
+  pending: boolean;
+  onPick: (channel: Channel) => void;
+}) {
+  const current = CHANNELS.find((c) => c.channel === channel) ?? CHANNELS[0];
+  return (
+    <Menu
+      label={`Update channel: ${current.label}`}
+      right
+      popupClassName="w-80 p-1"
+      button={
+        <span
+          className={`btn ${channel === "nightly" ? "border-fg text-fg" : ""}`}
+        >
+          Channel: {current.label} <Icon name="chevronDown" size={12} />
+        </span>
+      }
+    >
+      {(close) =>
+        CHANNELS.map((c) => (
+          <button
+            key={c.channel}
+            type="button"
+            role="menuitemradio"
+            aria-checked={c.channel === channel}
+            disabled={pending}
+            className={`${menuItem} w-full items-start`}
+            onClick={() => {
+              if (c.channel !== channel) onPick(c.channel);
+              close();
+            }}
+          >
+            <span aria-hidden className="w-3 text-fg">
+              {c.channel === channel && "✓"}
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span className="text-fg">{c.label}</span>
+              <span className="text-xs text-mut">{c.note}</span>
+            </span>
+          </button>
+        ))
+      }
+    </Menu>
   );
 }
 
@@ -267,7 +351,8 @@ function Release({
         <span className="font-mono text-sm font-semibold">{r.version}</span>
         <span className="text-2xs whitespace-nowrap text-faint">
           {day(r.published_at)}
-          {r.prerelease && " · pre-release"}
+          {r.prerelease &&
+            (r.version.includes("-nightly.") ? " · nightly" : " · pre-release")}
         </span>
         <span className="min-w-0 flex-1 truncate text-xs text-sec group-open:hidden">
           <Inline text={line} plain />

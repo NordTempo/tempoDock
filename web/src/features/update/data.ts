@@ -56,6 +56,21 @@ export const useStartUpdate = () =>
     () => [updateKey, ["audit"]],
   );
 
+/** Switches which releases updates offer: stable, or nightly too. */
+export function useSetChannel() {
+  const queryClient = useQueryClient();
+  return useAction(
+    async (channel: UpdateStatus["channel"]) => {
+      const status = await body(
+        api.PUT("/api/v1/update/channel", { body: { channel } }),
+      );
+      queryClient.setQueryData(updateKey, status);
+      return status;
+    },
+    () => [["audit"]],
+  );
+}
+
 /** Patches an update event into the cached status, keeping the notes. */
 export function applyUpdateEvent(
   queryClient: QueryClient,
