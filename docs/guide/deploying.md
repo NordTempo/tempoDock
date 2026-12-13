@@ -627,11 +627,11 @@ or the name, and it goes to the project's server for that kind.
 | Domains, git connections, releases, backups, staged changes | Not copied; the output counts them |
 
 Nothing runs until you deploy. `--deploy` deploys the images serving in
-the source, one service at a time, and follows them. An image Dock built
-is pinned by its registry digest (or reused by image ID on the same
-server); any other image is deployed by its reference, which pulls its
-tag again, so deploy the source by digest to be sure the clone runs the
-same image. It needs read on the source and deploy on the project.
+the source, one service at a time, and follows them. An image in the
+registry is pinned by its digest; on the same server any image is reused
+by image ID; otherwise the image is deployed by its reference, which
+pulls its tag again if the server doesn't have it, so deploy the source
+by digest to be sure the clone runs the same image. It needs read on the source and deploy on the project.
 
 ## Move an environment to another server
 
