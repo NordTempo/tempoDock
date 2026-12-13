@@ -52,6 +52,7 @@ function Home() {
   if (projects.length === 0) return <NoProjects />;
   const names = new Set(projects.map((p) => p.name));
   const elsewhere = alerts.filter((a) => !a.project || !names.has(a.project));
+  const missing = projects.filter((_, i) => !overviews[i]?.data);
   const ranked = overviews
     .flatMap((q) => (q.data ? [q.data] : []))
     .map((o) =>
@@ -62,13 +63,16 @@ function Home() {
     )
     .sort(byUrgency);
   const need = ranked.filter((p) => p.alerts.length > 0 || p.rank === 4).length;
-  const q = filter.trim().toLowerCase();
+  const q = projects.length >= FILTER_FROM ? filter.trim().toLowerCase() : "";
   const shown = q
     ? ranked.filter((p) => p.overview.project.name.toLowerCase().includes(q))
     : ranked;
-  const lines = new Map(
-    (traffic?.projects ?? []).map((t) => [t.project, t.requests ?? []]),
-  );
+  const lines = traffic && {
+    since: Date.parse(traffic.since),
+    projects: new Map(
+      (traffic.projects ?? []).map((t) => [t.project, t.requests ?? []]),
+    ),
+  };
   return (
     <>
       <PageBar
@@ -118,6 +122,12 @@ function Home() {
           <Board projects={shown} fold={!q} traffic={lines} />
         ) : (
           <p className="text-mut">No project matches “{filter}”.</p>
+        )}
+        {missing.length > 0 && (
+          <p className="text-mut">
+            Couldn't load {missing.map((p) => p.name).join(", ")}. Their own
+            pages say why.
+          </p>
         )}
       </Page>
     </>

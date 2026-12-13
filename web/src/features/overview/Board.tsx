@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Fragment, useState, useSyncExternalStore } from "react";
+import { Fragment, useId, useState, useSyncExternalStore } from "react";
 import type { ServiceView } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { ago, plural } from "../../ui/format";
@@ -38,8 +38,8 @@ const columns = () =>
  * Projects as a board, worst first: a cell each with its services, what
  * needs someone and its traffic, and with `fold` the quiet ones below, a
  * line each (splitQuiet). A cell with more than one environment opens
- * below its row to the pipeline (ProjectGrid). `traffic` maps a project
- * to its requests per hour.
+ * below its row to the pipeline (ProjectGrid). `traffic` is each
+ * project's requests per hour from `since` (ms), the last hour so far.
  */
 export function Board({
   projects,
@@ -48,29 +48,39 @@ export function Board({
 }: {
   projects: BoardProject[];
   fold: boolean;
-  traffic: Map<string, number[]>;
+  traffic: { since: number; projects: Map<string, number[]> } | undefined;
 }) {
   const [open, setOpen] = useState<string>();
+  const id = useId();
   const cols = useSyncExternalStore(subscribe, columns);
   const { cells, quiet } = fold
     ? splitQuiet(projects, cols)
     : { cells: projects, quiet: [] };
+  const at = cells.findIndex((p) => p.overview.project.name === open);
+  const rowEnd =
+    at < 0 ? -1 : Math.min(cells.length - 1, at - (at % cols) + cols - 1);
+  const opened = cells[at];
   return (
     <>
-      <div className="grid grid-flow-row-dense grid-cols-1 border-t border-l border-line md:grid-cols-2 xl:grid-cols-3">
-        {cells.map((p) => {
+      <div className="grid grid-cols-1 border-t border-l border-line md:grid-cols-2 xl:grid-cols-3">
+        {cells.map((p, i) => {
           const name = p.overview.project.name;
           return (
             <Fragment key={p.overview.project.id}>
               <Cell
                 project={p}
-                traffic={traffic.get(name)}
+                hours={traffic?.projects.get(name)}
+                since={traffic?.since ?? 0}
                 open={open === name}
+                panel={`${id}-pipeline`}
                 onToggle={() => setOpen(open === name ? undefined : name)}
               />
-              {open === name && (
-                <div className="col-span-full border-r border-b border-line px-4 pt-4 pb-2">
-                  <ProjectGrid overview={p.overview} />
+              {i === rowEnd && opened && (
+                <div
+                  id={`${id}-pipeline`}
+                  className="col-span-full border-r border-b border-line px-4 pt-4 pb-2"
+                >
+                  <ProjectGrid overview={opened.overview} />
                 </div>
               )}
             </Fragment>
@@ -82,21 +92,38 @@ export function Board({
   );
 }
 
-const edge = {
+const edge: Partial<Record<number, string>> = {
   4: "shadow-[inset_0_2px_0_var(--color-fail)]",
   3: "shadow-[inset_0_2px_0_var(--color-prog)]",
   2: "shadow-[inset_0_2px_0_var(--color-warn)]",
-} as const;
+};
+
+const HOUR = 3_600_000;
+
+/**
+ * Hours for a line: the hour so far scaled to a whole one, so a line
+ * doesn't dip at the start of every hour; left out in its first minutes.
+ */
+function lineOf(hours: number[], since: number, now = Date.now()) {
+  const elapsed = now - (since + (hours.length - 1) * HOUR);
+  const last = hours.at(-1) ?? 0;
+  if (elapsed < 10 * 60_000) return hours.slice(0, -1);
+  return [...hours.slice(0, -1), (last * HOUR) / Math.min(elapsed, HOUR)];
+}
 
 function Cell({
   project: p,
-  traffic,
+  hours,
+  since,
   open,
+  panel,
   onToggle,
 }: {
   project: BoardProject;
-  traffic: number[] | undefined;
+  hours: number[] | undefined;
+  since: number;
   open: boolean;
+  panel: string;
   onToggle: () => void;
 }) {
   const org = useOrg();
@@ -106,9 +133,9 @@ function Cell({
     ...lanes.map((e) => e.environment.name),
     ...(previews.length > 0 ? [plural(previews.length, "preview")] : []),
   ];
-  const tone = p.rank >= 2 ? edge[p.rank as 2 | 3 | 4] : "";
+  const tone = edge[p.rank] ?? "";
   const groups = groupAlerts(p.alerts);
-  const total = traffic?.reduce((a, b) => a + b, 0) ?? 0;
+  const total = hours?.reduce((a, b) => a + b, 0) ?? 0;
   return (
     <section
       aria-label={project}
@@ -130,10 +157,11 @@ function Cell({
         <button
           type="button"
           aria-expanded={open}
+          aria-controls={open ? panel : undefined}
           onClick={onToggle}
           className="-mt-1 self-start truncate text-left text-xs text-mut hover:text-fg"
         >
-          {envs.join(" · ")} {open ? "▴" : "▾"}
+          {envs.join(" · ")} <span aria-hidden>{open ? "▴" : "▾"}</span>
         </button>
       )}
       <Services project={project} services={p.services} />
@@ -216,10 +244,15 @@ function Cell({
             "never deployed"
           )}
         </span>
-        {total > 0 && traffic && (
+        {total > 0 && hours && (
           <>
-            <span title="Requests in the last 24 hours">{requests(total)}</span>
-            <Spark values={traffic} className="ml-auto h-[26px] w-[92px]" />
+            <span title="Requests in the last 24 hours">
+              {compact.format(total)}/day
+            </span>
+            <Spark
+              values={lineOf(hours, since)}
+              className="ml-auto h-[26px] w-[92px]"
+            />
           </>
         )}
       </div>
@@ -227,12 +260,10 @@ function Cell({
   );
 }
 
-const requests = (n: number) =>
-  n >= 1_000_000
-    ? `${(n / 1_000_000).toFixed(1)}M/day`
-    : n >= 1000
-      ? `${(n / 1000).toFixed(1)}k/day`
-      : `${n}/day`;
+const compact = new Intl.NumberFormat("en", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
 
 /**
  * A cell's services by name, those with something going on first; past
@@ -315,6 +346,12 @@ function Services({
               ? "running"
               : "more"}
           </span>
+          <span className="sr-only">
+            :{" "}
+            {rest
+              .map((s) => `${s.service.name} ${serviceState(s).label}`)
+              .join(", ")}
+          </span>
         </li>
       )}
     </ul>
@@ -348,6 +385,9 @@ function Quiet({ projects }: { projects: BoardProject[] }) {
             >
               <span className={running ? "text-ok" : "text-mut"}>
                 <Glyph char={running ? "●" : "○"} />
+                <span className="sr-only">
+                  {running ? "running" : "not running"}
+                </span>
               </span>
               <Link
                 to="/$org/$project"
@@ -356,7 +396,10 @@ function Quiet({ projects }: { projects: BoardProject[] }) {
               >
                 {project}
               </Link>
-              <span className="text-xs text-mut">{p.services.length}</span>
+              <span className="text-xs text-mut">
+                {p.services.length}
+                <span className="sr-only"> services</span>
+              </span>
               <span className="ml-auto text-xs whitespace-nowrap text-mut">
                 {p.last ? ago(new Date(p.last).toISOString()) : "never"}
               </span>
