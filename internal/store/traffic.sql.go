@@ -248,6 +248,59 @@ func (q *Queries) ListTrafficStats(ctx context.Context, arg ListTrafficStatsPara
 	return items, nil
 }
 
+const orgTrafficHours = `-- name: OrgTrafficHours :many
+SELECT environments.project_id, services.environment_id, traffic_stats.at,
+       CAST(sum(traffic_stats.requests) AS INTEGER) AS requests
+FROM traffic_stats
+JOIN services ON services.id = traffic_stats.service_id
+JOIN environments ON environments.id = services.environment_id
+JOIN projects ON projects.id = environments.project_id
+WHERE projects.org_id = +?1 AND traffic_stats.res = 3600 AND traffic_stats.at >= +?2
+GROUP BY environments.project_id, services.environment_id, traffic_stats.at
+`
+
+type OrgTrafficHoursParams struct {
+	OrgID   int64
+	SinceAt int64
+}
+
+type OrgTrafficHoursRow struct {
+	ProjectID     int64
+	EnvironmentID int64
+	At            int64
+	Requests      int64
+}
+
+// OrgTrafficHours is each environment's requests per hour since a time,
+// across its services, for the Projects page's traffic lines.
+func (q *Queries) OrgTrafficHours(ctx context.Context, arg OrgTrafficHoursParams) ([]OrgTrafficHoursRow, error) {
+	rows, err := q.db.QueryContext(ctx, orgTrafficHours, arg.OrgID, arg.SinceAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OrgTrafficHoursRow
+	for rows.Next() {
+		var i OrgTrafficHoursRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.At,
+			&i.Requests,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pruneTrafficBots = `-- name: PruneTrafficBots :exec
 DELETE FROM traffic_bots WHERE at < +?
 `

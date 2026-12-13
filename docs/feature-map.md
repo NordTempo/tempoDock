@@ -17,7 +17,7 @@ parameter a real value, as in
 
 | Page | Route | Where | Help topic | Code | CLI |
 | --- | --- | --- | --- | --- | --- |
-| Projects | `/$org` | org | Getting around | routes/_app.$org.tsx, features/alerts, features/audit, features/create, features/overview, features/service | `dock org use acme` |
+| Projects | `/$org` | org | Getting around | routes/_app.$org.tsx, features/alerts, features/create, features/overview | `dock org use acme` |
 | project overview | `/$org/$project` | project | Getting around | routes/_app.$org.$project.index.tsx, features/overview |  |
 | environment overview | `/$org/$project/$environment` | project | Getting around | routes/_app.$org.$project.$environment.index.tsx, features/overview |  |
 | Overview | `/$org/$project/$environment/$service` | service | Services and settings | routes/_app.$org.$project.$environment.$service.tsx, features/backups, features/deploy, features/overview, features/service | `dock release cancel -s {service} -e {env}`, `dock service stop {service} -e {env}` |

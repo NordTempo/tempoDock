@@ -1673,6 +1673,20 @@ type ServiceTraffic struct {
 	Paths             []TrafficPath  `json:"paths" doc:"The most requested methods and paths, most first; IDs in paths are :id"`
 }
 
+// ProjectsTraffic is every project's requests per hour over the last
+// 24 hours, for the Projects page's traffic lines.
+type ProjectsTraffic struct {
+	Since    time.Time        `json:"since" doc:"Start of the first hour"`
+	Projects []ProjectTraffic `json:"projects" doc:"Projects with requests in the last 24 hours, by name"`
+}
+
+// ProjectTraffic is one project's requests per hour, across its
+// environments and services.
+type ProjectTraffic struct {
+	Project  string  `json:"project"`
+	Requests []int64 `json:"requests" doc:"Requests in each of the 24 hours, oldest first; the last is the hour so far"`
+}
+
 // TrafficCounts are the requests of an interval.
 type TrafficCounts struct {
 	Requests int64 `json:"requests"`
