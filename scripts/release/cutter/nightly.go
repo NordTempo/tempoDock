@@ -1,15 +1,19 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/mod/semver"
 )
 
-// nightlyKeep is how long a nightly release stays published.
-const nightlyKeep = 30 * 24 * time.Hour
+// nightlyKeep is how many nightlies stay published, newest first: a week
+// of six a day, so a server's nightly keeps its assets that long, and few
+// enough that the releases stay among the 100 the updater lists.
+const nightlyKeep = 42
 
 // nightly publishes main's newest commit that passed ci as a pre-release
 // on the nightly channel: vX.Y.Z-nightly.YYYYMMDD, where vX.Y.Z is the
@@ -18,13 +22,13 @@ const nightlyKeep = 30 * 24 * time.Hour
 // It pushes the tag, which starts release.yml when pushed with a deploy
 // key, and starts release.yml itself when no run shows up; a nightly tag
 // release.yml never ran on gets its run. Every run but a dry run
-// then deletes the nightlies older than nightlyKeep, whether it published
+// then deletes all but the newest nightlyKeep nightlies, whether it published
 // or not. now is the time the nightly is named after.
 func (c *cutter) nightly(o options, now time.Time) error {
 	if err := c.publishNightly(o, now); err != nil || o.dryRun {
 		return err
 	}
-	c.pruneNightlies(now)
+	c.pruneNightlies()
 	return nil
 }
 
@@ -155,62 +159,40 @@ func nightlyTag(next version, now time.Time, tagged map[string]string) string {
 	return tag
 }
 
-// pruneNightlies deletes the nightly releases published before now minus
-// nightlyKeep, then every nightly tag that old with no release left, with
-// a push: the nightly-tags ruleset lets the deploy key delete them, not a
-// workflow's token. A tag whose deletion failed is found again the next
-// night. A failure is reported, not fatal: the nightly itself is out.
-func (c *cutter) pruneNightlies(now time.Time) {
-	list, err := c.gh("release", "list", "--repo", c.repo, "--limit", "200", "--json", "tagName,publishedAt")
-	if err != nil {
-		c.printf("note: listing releases to prune old nightlies: %v\n", err)
-		return
-	}
-	var rs []struct {
-		TagName     string    `json:"tagName"`
-		PublishedAt time.Time `json:"publishedAt"`
-	}
-	if err := json.Unmarshal([]byte(list), &rs); err != nil {
-		c.printf("note: reading the release list: %v\n", err)
-		return
-	}
-	released := map[string]bool{}
-	for _, r := range rs {
-		released[r.TagName] = true
-		if !strings.Contains(r.TagName, "-nightly.") || r.PublishedAt.IsZero() || now.Sub(r.PublishedAt) < nightlyKeep {
-			continue
-		}
-		if _, err := c.gh("release", "delete", r.TagName, "--repo", c.repo, "--yes"); err != nil {
-			c.printf("note: deleting %s: %v\n", r.TagName, err)
-			continue
-		}
-		delete(released, r.TagName)
-		c.ok("deleted %s, published %s", r.TagName, r.PublishedAt.Format(time.DateOnly))
-	}
+// pruneNightlies deletes every nightly but the newest nightlyKeep, by
+// version: its release through the API, then its tag with a push (the
+// nightly-tags ruleset lets the deploy key delete it, not a workflow's
+// token). A nightly whose deletion failed is still beyond the newest the
+// next time. A failure is reported, not fatal: the nightly itself is out.
+func (c *cutter) pruneNightlies() {
 	refs, err := c.git("ls-remote", "--tags", "origin")
 	if err != nil {
 		c.printf("note: listing tags to prune old nightlies: %v\n", err)
 		return
 	}
+	var nightlies []string
 	for tag := range remoteTags(refs) {
-		day, ok := nightlyDay(tag)
-		if !ok || released[tag] || now.Sub(day) < nightlyKeep {
+		if strings.Contains(tag, "-nightly.") && semver.IsValid(tag) {
+			nightlies = append(nightlies, tag)
+		}
+	}
+	slices.SortFunc(nightlies, func(a, b string) int { return semver.Compare(b, a) })
+	for _, tag := range nightlies[min(nightlyKeep, len(nightlies)):] {
+		_, err := c.gh("release", "view", tag, "--repo", c.repo, "--json", "tagName")
+		switch {
+		case err == nil:
+			if _, err := c.gh("release", "delete", tag, "--repo", c.repo, "--yes"); err != nil {
+				c.printf("note: deleting %s: %v\n", tag, err)
+				continue
+			}
+		case !strings.Contains(err.Error(), "release not found"):
+			c.printf("note: looking up the release of %s: %v\n", tag, err)
 			continue
 		}
 		if _, err := c.git("push", "origin", "--delete", "refs/tags/"+tag); err != nil {
 			c.printf("note: deleting the tag %s: %v\n", tag, err)
 			continue
 		}
-		c.ok("deleted the tag %s", tag)
+		c.ok("deleted %s", tag)
 	}
-}
-
-// nightlyDay is the day a nightly tag is named after.
-func nightlyDay(tag string) (time.Time, bool) {
-	_, rest, ok := strings.Cut(tag, "-nightly.")
-	if !ok || len(rest) < 8 {
-		return time.Time{}, false
-	}
-	day, err := time.Parse("20060102", rest[:8])
-	return day, err == nil
 }

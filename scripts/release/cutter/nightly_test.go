@@ -52,14 +52,21 @@ func TestNightlyPublishesTheNextVersion(t *testing.T) {
 		}
 		return gh(args...)
 	}
+	git, tagLists := c.git, 0
+	c.git = func(args ...string) (string, error) {
+		if args[0] == "ls-remote" {
+			tagLists++
+		}
+		return git(args...)
+	}
 	if err := c.nightly(options{}, nightlyNow.Add(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if startedRelease(s.ghCalls) || !strings.Contains(out.String(), "is v0.2.0-nightly.20261212 already") {
 		t.Errorf("a published commit was published again: %v\n%s", s.ghCalls, out.String())
 	}
-	if !slices.ContainsFunc(s.ghCalls, func(a []string) bool { return a[0] == "release" && a[1] == "list" }) {
-		t.Errorf("no prune when nothing was published: %v", s.ghCalls)
+	if tagLists != 2 {
+		t.Errorf("tags listed %d times; want 2, the second to prune when nothing was published", tagLists)
 	}
 
 	// A tag release.yml never ran on (its start failed) gets its run.
@@ -129,47 +136,53 @@ func TestNightlyWithNothingSinceTheRelease(t *testing.T) {
 	}
 }
 
-func TestPruneNightliesDeletesOnlyOldNightlies(t *testing.T) {
-	var deleted, tagsDeleted []string
+func TestPruneNightliesKeepsTheNewest(t *testing.T) {
+	// 45 nightlies and a release. By version the oldest three go: an older
+	// minor's despite its later date, then the first day's base and .2
+	// (its .10 sorts above them). A newer minor's earlier date stays.
+	old, day1, day1second := "v0.84.1-nightly.20261230", "v0.85.0-nightly.20261201", "v0.85.0-nightly.20261201.2"
+	tags := []string{old, "v0.86.0-nightly.20261201", day1, day1second, day1 + ".10"}
+	for d := 2; d <= 21; d++ {
+		day := fmt.Sprintf("v0.85.0-nightly.202612%02d", d)
+		tags = append(tags, day, day+".2")
+	}
+	refs := "r\trefs/tags/v0.84.0\n"
+	for _, tag := range tags {
+		refs += "x\trefs/tags/" + tag + "\n"
+	}
+	var releasesDeleted, tagsDeleted []string
 	c := &cutter{
 		out:  &bytes.Buffer{},
 		repo: "o/r",
 		git: func(args ...string) (string, error) {
 			switch args[0] {
 			case "ls-remote":
-				// A tag whose release went on an earlier night, one with
-				// its release, and recent and release tags.
-				return "a\trefs/tags/v0.83.0-nightly.20261001\n" +
-					"b\trefs/tags/v0.84.0-nightly.20261101\n" +
-					"c\trefs/tags/v0.85.0-nightly.20261211\n" +
-					"d\trefs/tags/v0.84.0", nil
+				return refs, nil
 			case "push":
-				tagsDeleted = append(tagsDeleted, args[3])
+				tagsDeleted = append(tagsDeleted, strings.TrimPrefix(args[3], "refs/tags/"))
 			}
 			return "", nil
 		},
 		gh: func(args ...string) (string, error) {
 			switch args[1] {
-			case "list":
-				day := func(d int) string { return nightlyNow.AddDate(0, 0, -d).Format(time.RFC3339) }
-				return fmt.Sprintf(`[
-					{"tagName": "v0.85.0-nightly.20261211", "publishedAt": %q},
-					{"tagName": "v0.84.0", "publishedAt": %q},
-					{"tagName": "v0.84.0-nightly.20261101", "publishedAt": %q},
-					{"tagName": "v0.84.0-rc.1", "publishedAt": %q}
-				]`, day(1), day(60), day(41), day(61)), nil
+			case "view":
+				switch args[2] {
+				case old:
+					return "", fmt.Errorf("gh release view: HTTP 502")
+				case day1:
+					return "", fmt.Errorf("gh release view: exit status 1: release not found")
+				}
 			case "delete":
-				deleted = append(deleted, args[2])
+				releasesDeleted = append(releasesDeleted, args[2])
 			}
 			return "", nil
 		},
 	}
-	c.pruneNightlies(nightlyNow)
-	if want := []string{"v0.84.0-nightly.20261101"}; !slices.Equal(deleted, want) {
-		t.Errorf("deleted %v, want %v", deleted, want)
-	}
-	slices.Sort(tagsDeleted)
-	if want := []string{"refs/tags/v0.83.0-nightly.20261001", "refs/tags/v0.84.0-nightly.20261101"}; !slices.Equal(tagsDeleted, want) {
+	c.pruneNightlies()
+	if want := []string{day1second, day1}; !slices.Equal(tagsDeleted, want) {
 		t.Errorf("tags deleted %v, want %v", tagsDeleted, want)
+	}
+	if want := []string{day1second}; !slices.Equal(releasesDeleted, want) {
+		t.Errorf("releases deleted %v, want %v", releasesDeleted, want)
 	}
 }

@@ -1066,8 +1066,9 @@ Everything is audited as platform events (`dock audit --platform`).
 
 ### The nightly channel
 
-Each night main's newest build that passed its checks is published as a
-pre-release, `vX.Y.Z-nightly.YYYYMMDD`, signed like any release. A
+Every 4 hours, when main changed, its newest build that passed its checks
+is published as a pre-release, `vX.Y.Z-nightly.YYYYMMDD` (`.2`, `.3` for
+more that day), signed like any release. A
 control plane on the nightly channel is offered those too, so you can
 try changes on your own servers before they are released to everyone:
 
@@ -1078,8 +1079,8 @@ dock update channel stable    # releases only again
 ```
 
 Nothing updates by itself. Back on stable, the control plane keeps the
-nightly it runs until a newer release is out. Nightlies are deleted after
-30 days. New installs, `dock self-update --latest` and the Homebrew tap
+nightly it runs until a newer release is out. Only the newest 42 nightlies
+(a busy week) are kept. New installs, `dock self-update --latest` and the Homebrew tap
 only ever take releases.
 
 Coming from v0.14 or v0.23? Read
