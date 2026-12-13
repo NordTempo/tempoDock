@@ -29,7 +29,7 @@ func openTest(t *testing.T) *Store {
 // rows, so a statement also selects its rows by each foreign key into the
 // rows that go (deleteSets), or the key is unlinked, or its rows only
 // point within their own environment (sameEnvironment): otherwise a row
-// of a kept environment blocks the delete, as releases promoted from a
+// of a kept environment blocks the delete, as releases copied from a
 // deleted environment did.
 func TestProjectDeletesCoverForeignKeys(t *testing.T) {
 	st := openTest(t)
@@ -267,7 +267,7 @@ func TestDeleteEnvironments(t *testing.T) {
 		return e
 	}
 	keep, gone, preview := seed("production"), seed("staging"), seed("pr-1")
-	// Production's release was promoted from staging's.
+	// Production's release runs staging's image.
 	if _, err := st.DB.ExecContext(ctx, `UPDATE releases SET promoted_from_release_id =
 		(SELECT r.id FROM releases r JOIN services s ON s.id = r.service_id WHERE s.environment_id = ?2)
 		WHERE service_id IN (SELECT id FROM services WHERE environment_id = ?1)`, keep.ID, gone.ID); err != nil {

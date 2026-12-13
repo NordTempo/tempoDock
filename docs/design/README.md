@@ -148,7 +148,7 @@ it on its own, from when it also shipped as a standalone server.
   first five alerts with their buttons, the rest a count into the
   Inbox), then each project with something going on as a pipeline, its
   services by environment with what lies between two (same image,
-  settings that differ, Promote, an image that failed there), the quiet
+  settings that differ, an image that failed there), the quiet
   ones a row each, then recent deploys; a project page
   shows one environment at a time (the switch beside its name) in three
   tabs: Services (its problems, then its services and where each is
@@ -177,9 +177,8 @@ it on its own, from when it also shipped as a standalone server.
   (`settings#domains`) that links and search use. A setting has one home, at the level it applies to; a
   service's Variables tab shows what it sees, grouped by where each is
   set.
-- **Overview.** One column: status, a line under it when a neighbour in
-  the pipeline asks for action (a newer image to promote, this image
-  failing further on; the header's environment buttons switch), a failed deploy with its cause, where the same image
+- **Overview.** One column: status (the header's environment buttons
+  switch), a failed deploy with its cause, where the same image
   works and how that environment's settings differ, and the fix that
   fits, then what else needs attention, facts (each a row into its home
   in Settings, Metrics or Requests), the deploy in flight, the three

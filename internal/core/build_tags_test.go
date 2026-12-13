@@ -106,7 +106,7 @@ func TestOwnImageIsItsProjects(t *testing.T) {
 		own     bool
 	}{
 		{1, "dock/p1_e1_s1:1", true},
-		{1, "dock/p1_e2_s9:4", true}, // another environment of the project: where a promotion comes from
+		{1, "dock/p1_e2_s9:4", true}, // another environment of the project: where a clone's images come from
 		{2, "dock/p1_e1_s1:1", false},
 		{1, "dock/p11_e1_s1:1", false},
 		{1, "nginx:1.27", false},

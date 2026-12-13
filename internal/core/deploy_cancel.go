@@ -42,7 +42,7 @@ const (
 )
 
 // canceledError ends a deploy that was canceled (ADR 0086): by someone
-// (CancelRelease), or a promotion step whose earlier step was. Its
+// (CancelRelease), or an image copy step whose earlier step was. Its
 // release is recorded with CodeDeployCanceled.
 type canceledError struct{ msg string }
 

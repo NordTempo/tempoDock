@@ -10,7 +10,7 @@ The technologies Dock is built on.
 | Reverse proxy | **Caddy**, Dock's own build (`cmd/dock-caddy`), as a separate process configured only by the daemon |
 | Domains + TLS | Rendered from the DB, on-demand TLS gated by the daemon |
 | API | **Huma** (OpenAPI 3.1 from Go types), SSE for live data |
-| Builds | Source, git push, CI image or promotion; capped **BuildKit** on builders set from Dock |
+| Builds | Source, git push or CI image; capped **BuildKit** on builders set from Dock |
 | Servers | One control plane, nodes dial out; each environment lives on one server |
 | Databases | Services from templates; stateful services recreate, one replica, tool-native backups |
 | Service config | Platform DB, plus optional `dock.toml` in the repo; whole projects as TOML project files |

@@ -115,7 +115,7 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 	if spec.done != nil {
 		spec.done(err == nil)
 	}
-	if p := spec.promote; p != nil {
+	if p := spec.copied; p != nil {
 		p.ok = err == nil
 		_, p.canceled = errors.AsType[*canceledError](err)
 		close(p.done)
@@ -128,7 +128,7 @@ func (c *Core) deploy(ctx context.Context, run *deployRun, ss svcScope, rel stor
 func (d *deployment) run(ctx context.Context) error {
 	c := d.c
 	var err error
-	if p := d.spec.promote; p != nil && p.prev != nil {
+	if p := d.spec.copied; p != nil && p.prev != nil {
 
 		select {
 		case <-p.prev.done:
@@ -138,9 +138,9 @@ func (d *deployment) run(ctx context.Context) error {
 		if !p.prev.ok {
 			if stop := p.prev.stopper(); stop.canceled {
 
-				return &canceledError{msg: fmt.Sprintf("not promoted: %s was canceled first", stop.service)}
+				return &canceledError{msg: fmt.Sprintf("not deployed: %s was canceled first", stop.service)}
 			}
-			return step(apitypes.CodeDeployFailed, "not promoted: %s failed first", p.prev.stopper().service)
+			return step(apitypes.CodeDeployFailed, "not deployed: %s failed first", p.prev.stopper().service)
 		}
 	}
 	if err := d.waitForMove(ctx); err != nil {

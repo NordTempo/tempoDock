@@ -175,7 +175,7 @@ func shipCases() []Case {
 			},
 		},
 		{
-			Name:   "promote-staging",
+			Name:   "ship-staging",
 			Prompt: "Staging's api (1.5.0) has been tested. Ship exactly what staging runs to production.",
 			Token:  TokenSpec{AllEnvs: true},
 			Setup: func(w *World) error {

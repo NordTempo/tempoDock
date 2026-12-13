@@ -698,10 +698,29 @@ func TestRotationRejectsTakenKeys(t *testing.T) {
 	}
 }
 
-// Promote carries staging's images to production by digest (or a CI
-// image as it is) with production's own variables, never rebuilding, and
-// lists what it skipped.
-func TestPromote(t *testing.T) {
+// copyBetween deploys the images serving in from to to, as clones and
+// previews do.
+func copyBetween(t *testing.T, c *Core, ctx context.Context, project, from, to string, names ...string) apitypes.CopyResult {
+	t.Helper()
+	src, err := c.loadEnv(ctx, testSystem.OrgID, EnvRef{project, from})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := c.loadEnv(ctx, testSystem.OrgID, EnvRef{project, to})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.copyImages(ctx, testSystem, src, dst, names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// An image copy carries staging's images to production by digest (or a
+// CI image as it is) with production's own variables, never rebuilding,
+// and lists what it skipped.
+func TestCopyImages(t *testing.T) {
 	p, lab := labPool(t)
 	p.withRegistry(&fakeRegistry{})
 	for _, name := range []string{"web", "worker", "jobs", "cron"} {
@@ -716,56 +735,43 @@ func TestPromote(t *testing.T) {
 	p.deploy(ServiceRef{"shop", "staging", "cron"}, "ghcr.io/acme/cron:1")
 	builds := len(slices.DeleteFunc(lab.Ops(), func(op string) bool { return !strings.HasPrefix(op, "build ") }))
 
-	res, err := p.c.Promote(p.ctx, testSystem, "shop", apitypes.PromoteRequest{From: "staging", To: "production"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var promoted, skipped []string
-	for _, s := range res.Promoted {
-		promoted = append(promoted, s.Service)
+	res := copyBetween(t, p.c, p.ctx, "shop", "staging", "production")
+	var copied, skipped []string
+	for _, s := range res.Copied {
+		copied = append(copied, s.Service)
 	}
 	for _, s := range res.Skipped {
 		skipped = append(skipped, s.Service+":"+string(s.Reason))
 	}
-	if !slices.Equal(promoted, []string{"web", "worker"}) || !slices.Equal(skipped, []string{"cron:missing_in_target", "jobs:no_active_release"}) {
-		t.Fatalf("promoted %v, skipped %v", promoted, skipped)
+	if !slices.Equal(copied, []string{"web", "worker"}) || !slices.Equal(skipped, []string{"cron:missing_in_target", "jobs:no_active_release"}) {
+		t.Fatalf("copied %v, skipped %v", copied, skipped)
 	}
-	for _, s := range res.Promoted {
+	for _, s := range res.Copied {
 		r := p.wait(ServiceRef{"shop", "production", s.Service}, s.Release.Number)
 		if r.Status != apitypes.ReleaseActive || r.Source != apitypes.SourcePromote {
 			t.Fatalf("%s: %s %s (%s)", s.Service, r.Source, r.Status, r.Error)
 		}
 	}
-	web := res.Promoted[0].Release
+	web := res.Copied[0].Release
 	if web.ImageDigest != staged.ImageDigest || !strings.HasSuffix(web.ImageRef, "@"+staged.ImageDigest) {
-		t.Fatalf("promoted web image %s (%s), staging's digest %s", web.ImageRef, web.ImageDigest, staged.ImageDigest)
+		t.Fatalf("copied web image %s (%s), staging's digest %s", web.ImageRef, web.ImageDigest, staged.ImageDigest)
 	}
 	if !hasOp(p.rt.Ops(), "pull "+web.ImageRef+" token=pull:") || !hasOp(p.rt.Ops(), "pull ghcr.io/acme/worker:1") {
 		t.Fatalf("cp ops: %v", p.rt.Ops())
 	}
 	spec, ok := p.rt.Spec(p.ctr(ServiceRef{"shop", "production", "web"}, web.Number))
 	if !ok || spec.Env["MODE"] != "prod" || spec.Env["DOCK_ENVIRONMENT"] != "production" {
-		t.Fatalf("promoted web env: %v", spec.Env)
+		t.Fatalf("copied web env: %v", spec.Env)
 	}
 	after := len(slices.DeleteFunc(lab.Ops(), func(op string) bool { return !strings.HasPrefix(op, "build ") }))
 	if after != builds || hasOp(p.rt.Ops(), "build ") {
-		t.Fatalf("promote rebuilt: %d builds before, %d after", builds, after)
-	}
-
-	// Promoting again changes nothing: both services already run
-	// staging's images, by registry digest (web) and by image ID (worker).
-	again, err := p.c.Promote(p.ctx, testSystem, "shop", apitypes.PromoteRequest{From: "staging", To: "production", Services: []string{"web", "worker"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(again.Promoted) != 0 || len(again.Skipped) != 2 || again.Skipped[0].Reason != apitypes.SkipSameImage || again.Skipped[1].Reason != apitypes.SkipSameImage {
-		t.Fatalf("second promote: promoted %+v, skipped %+v", again.Promoted, again.Skipped)
+		t.Fatalf("copy rebuilt: %d builds before, %d after", builds, after)
 	}
 }
 
-// Promoted services deploy one at a time: when one fails, the ones after
+// Copied services deploy one at a time: when one fails, the ones after
 // it fail without starting.
-func TestPromoteStopsAtFirstFailure(t *testing.T) {
+func TestCopyImagesStopsAtFirstFailure(t *testing.T) {
 	p, _ := labPool(t)
 	for _, env := range []string{"staging", "production"} {
 		p.createService(env, "api", apitypes.CreateServiceRequest{})
@@ -779,13 +785,13 @@ func TestPromoteStopsAtFirstFailure(t *testing.T) {
 		}
 		return nil
 	})
-	res, err := p.c.Promote(p.ctx, testSystem, "shop", apitypes.PromoteRequest{From: "staging", To: "production"})
-	if err != nil || len(res.Promoted) != 2 {
-		t.Fatalf("promote: %+v, %v", res, err)
+	res := copyBetween(t, p.c, p.ctx, "shop", "staging", "production")
+	if len(res.Copied) != 2 {
+		t.Fatalf("copy: %+v", res)
 	}
-	api := p.wait(ServiceRef{"shop", "production", "api"}, res.Promoted[0].Release.Number)
-	web := p.wait(ServiceRef{"shop", "production", "web"}, res.Promoted[1].Release.Number)
-	if api.Status != apitypes.ReleaseFailed || web.Status != apitypes.ReleaseFailed || web.Error != "not promoted: api failed first" {
+	api := p.wait(ServiceRef{"shop", "production", "api"}, res.Copied[0].Release.Number)
+	web := p.wait(ServiceRef{"shop", "production", "web"}, res.Copied[1].Release.Number)
+	if api.Status != apitypes.ReleaseFailed || web.Status != apitypes.ReleaseFailed || web.Error != "not deployed: api failed first" {
 		t.Fatalf("api %s (%s), web %s (%s)", api.Status, api.Error, web.Status, web.Error)
 	}
 	if hasOp(p.rt.Ops(), "pull ghcr.io/acme/web:1") {
@@ -794,9 +800,9 @@ func TestPromoteStopsAtFirstFailure(t *testing.T) {
 }
 
 // A service whose release can't even be created after earlier ones
-// started stops the promotion there, like a failed release: it and the
+// started stops the copy there, like a failed release: it and the
 // services after it are skipped, and the started ones are audited.
-func TestPromoteStopsWhenAReleaseCantStart(t *testing.T) {
+func TestCopyImagesStopsWhenAReleaseCantStart(t *testing.T) {
 	p, _ := labPool(t)
 	for _, name := range []string{"api", "web", "worker"} {
 		p.createService("staging", name, apitypes.CreateServiceRequest{})
@@ -813,22 +819,24 @@ func TestPromoteStopsWhenAReleaseCantStart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := p.c.Promote(p.ctx, testSystem, "shop", apitypes.PromoteRequest{From: "staging", To: "production", Services: []string{"api", "web", "worker"}})
-	if err != nil || len(res.Promoted) != 1 || res.Promoted[0].Service != "api" || len(res.Skipped) != 2 {
-		t.Fatalf("promote: %+v, %v", res, err)
+	res := copyBetween(t, p.c, p.ctx, "shop", "staging", "production", "api", "web", "worker")
+	if len(res.Copied) != 1 || res.Copied[0].Service != "api" || len(res.Skipped) != 2 {
+		t.Fatalf("copy: %+v", res)
 	}
 	web, worker := res.Skipped[0], res.Skipped[1]
 	if web.Service != "web" || web.Reason != apitypes.SkipFailed || !strings.Contains(web.Message, `no service "cache"`) {
 		t.Fatalf("web skipped: %+v", web)
 	}
-	if worker.Service != "worker" || worker.Reason != apitypes.SkipFailed || worker.Message != "not promoted: web failed first" {
+	if worker.Service != "worker" || worker.Reason != apitypes.SkipFailed || worker.Message != "not deployed: web failed first" {
 		t.Fatalf("worker skipped: %+v", worker)
 	}
-	if r := p.wait(ServiceRef{"shop", "production", "api"}, res.Promoted[0].Release.Number); r.Status != apitypes.ReleaseActive {
+	if r := p.wait(ServiceRef{"shop", "production", "api"}, res.Copied[0].Release.Number); r.Status != apitypes.ReleaseActive {
 		t.Fatalf("api: %s (%s)", r.Status, r.Error)
 	}
-	evs, err := p.c.ListAudit(p.ctx, testSystem, AuditFilter{Action: "release.promote"})
-	if err != nil || len(evs) != 1 || !strings.Contains(evs[0].Summary, "api (release 1 as 1); skipped web (failed); skipped worker (failed)") {
+	evs, err := p.c.ListAudit(p.ctx, testSystem, AuditFilter{Project: "shop", Environment: "production", Action: "release.deploy"})
+	if err != nil || !slices.ContainsFunc(evs, func(e apitypes.AuditEvent) bool {
+		return strings.Contains(e.Summary, "api (release 1 as 1); skipped web (failed); skipped worker (failed)")
+	}) {
 		t.Fatalf("audit: %+v, %v", evs, err)
 	}
 }

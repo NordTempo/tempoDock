@@ -63,14 +63,7 @@ https://shop.example.com is live.
   with no DNS work.
 - The UI shows each domain's state and the exact DNS records to create.
 
-## Servers and promotion
-
-```
-$ dock promote staging production
-```
-
-Deploys the images serving in staging to production by digest, with
-production's own variables. Nothing is rebuilt.
+## Servers
 
 - Every environment shows its server's status; operators see all servers
   in the console (`dock server list`).

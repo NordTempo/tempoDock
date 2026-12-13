@@ -162,7 +162,7 @@ scenario_sleep() {
 	local h code t0 ENV_NAME=staging E2E_PROXY=${E2E_PROXY:-}
 	dk environment clone production staging -p "$P" >/dev/null 2>&1
 	dk service create web -p "$P" -e staging >/dev/null 2>&1 # when staging was cloned before web existed
-	dk promote production staging -p "$P" --service web >/dev/null 2>&1 || { fail "promoting web to staging"; return; }
+	(cd "$E2E_DIR/apps/node-otel" && dk deploy -p "$P" -e staging -s web >/dev/null 2>&1) || { fail "deploying web to staging"; return; }
 	h=$(generate_domain "$P" web)
 	use_proxy_of "$P" # staging's server
 	check "sleep-after on staging" dk env sleep-after staging 30m -p "$P"

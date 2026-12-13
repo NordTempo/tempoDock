@@ -172,7 +172,7 @@ instead; that is your login, so don't hand it to an agent.
 | Tools | |
 |---|---|
 | Look | `whoami`, `list_projects`, `project_overview`, `export_project`, `service_status`, `service_stats`, `list_releases`, `release_details`, `diagnose`, `logs`, `list_servers`, `host_checks` (a server's host security findings; operators and platform viewers), `list_alerts` (the org's; `platform` for operators), `status_pages`, `list_errors`, `traces` (a service's traces, slowest since a release; with `trace`, one trace's spans), `metrics` (a service's app metrics: its charts' latest, lowest and highest; with `name`, one metric split by an attribute), `list_vulnerabilities` (what is vulnerable in live images and the fix), `list_registry_credentials` (admin; hosts and usernames only), `audit_log` |
-| Ship | `deploy_image`, `redeploy`, `cancel_deploy`, `stop_service`, `start_service`, `rollback`, `promote`, `clone_environment`, `wait_for_release`, `run_command`, `list_runs` |
+| Ship | `deploy_image`, `redeploy`, `cancel_deploy`, `stop_service`, `start_service`, `rollback`, `clone_environment`, `wait_for_release`, `run_command`, `list_runs` |
 | Jobs | `list_jobs` (with `job`, its latest runs), `set_job`, `run_job`, `remove_job` |
 | Templates | `list_templates` (with `name`, its services and inputs), `use_template` (`plan` only says what it creates) |
 | Previews and sleep | `get_previews`, `get_preview`, `refresh_preview_data` (copy a preview's databases from its base again), `sleep_environment`, `wake_environment` |
@@ -189,7 +189,7 @@ instead; that is your login, so don't hand it to an agent.
   say who the token is; `whoami` shows it too.
 - **The tool list fits the token**, since every tool costs the agent's
   context on every turn: a token limited to one environment sees no
-  project or environment arguments and no `promote` or
+  project or environment arguments and no
   `clone_environment`, and without data access there (the default) only
   `data_status` of the data tools; a `read` token only tools that change
   nothing; only operators and admins their own tools. A client lists the
@@ -339,7 +339,7 @@ deploys or runs reads the service's variables: masking stops `dock run
 printenv`, not a command that encodes them first, so deploying and running
 reach the secrets of the environments a token may deploy to. So:
 
-- Limit agents to non-production environments; promote or deploy production
+- Limit agents to non-production environments; deploy production
   yourself.
 - Give services a health check path that checks their dependencies.
 - Review `dock audit --json`: every change is recorded with the token's name.

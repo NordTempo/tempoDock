@@ -18,7 +18,7 @@ import (
 // Copied, as they are live in from: every service that isn't archived
 // (settings, template and data panel settings), its volumes (as new, empty
 // volumes staged until the service's first deploy) and the variables.
-// Variables are live in the clone at once, so a first deploy or promote
+// Variables are live in the clone at once, so a first deploy
 // sees them all. A value that is nothing but references is always copied
 // (it holds no secret), except one that references an organization
 // variable, which is copied only for an actor who may add such a
@@ -32,7 +32,7 @@ import (
 // backups and staged changes; the result counts them.
 //
 // With req.Deploy the images serving in from are deployed through
-// promote's path, each release taking its service's staged volumes with
+// copyImages, each release taking its service's staged volumes with
 // it. Needs read on from and deploy on the project.
 func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req apitypes.CloneEnvironmentRequest) (apitypes.CloneResult, error) {
 	out := apitypes.CloneResult{
@@ -97,7 +97,7 @@ func (c *Core) CloneEnvironment(ctx context.Context, a Actor, from EnvRef, req a
 	c.audit(ctx, a, "environment.clone", &p, &dst.env, dst.String(), cloneSummary(src, out))
 
 	if req.Deploy {
-		res, err := c.promote(ctx, a, src, dst, nil, true)
+		res, err := c.copyImages(ctx, a, src, dst, nil)
 		if err != nil {
 			out.DeployError = err.Error()
 		} else {

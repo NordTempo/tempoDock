@@ -129,6 +129,8 @@ func describeSource(r apitypes.Release) string {
 			msg = string([]rune(msg)[:49]) + "…"
 		}
 		return strings.TrimSpace("git " + r.Commit.SHA[:min(7, len(r.Commit.SHA))] + " " + msg)
+	case r.Source == apitypes.SourcePromote:
+		return "copy"
 	}
 	return string(r.Source)
 }

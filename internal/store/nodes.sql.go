@@ -141,63 +141,7 @@ func (q *Queries) ConsumeJoinToken(ctx context.Context, arg ConsumeJoinTokenPara
 	return i, err
 }
 
-const createJoinToken = `-- name: CreateJoinToken :one
-
-INSERT INTO join_tokens (hash, server_name, accepts_production, accepts_non_production, builder, cloudflare_id, created_by, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, hash, server_name, accepts_production, accepts_non_production, builder, created_by, created_at, expires_at, used_at, used_by_server_id, cloudflare_id
-`
-
-type CreateJoinTokenParams struct {
-	Hash                 string
-	ServerName           string
-	AcceptsProduction    bool
-	AcceptsNonProduction bool
-	Builder              bool
-	CloudflareID         *int64
-	CreatedBy            string
-	CreatedAt            time.Time
-	ExpiresAt            time.Time
-}
-
-// Remote servers, join tokens and promotion (ADR 0014). Parameters compared
-// to indexed columns are written `= +?` (docs/performance.md, the
-// re-prepare pitfall). Server rows themselves are read with GetServer,
-// GetServerByName, ListServers and ListServerLoads (projects.sql).
-// Records a join token for `dock server add`; the secret itself is only
-// ever shown once, to the admin. cloudflare_id: make the server a tunnel
-// with that connection once it joins (ADR 0036).
-func (q *Queries) CreateJoinToken(ctx context.Context, arg CreateJoinTokenParams) (JoinToken, error) {
-	row := q.db.QueryRowContext(ctx, createJoinToken,
-		arg.Hash,
-		arg.ServerName,
-		arg.AcceptsProduction,
-		arg.AcceptsNonProduction,
-		arg.Builder,
-		arg.CloudflareID,
-		arg.CreatedBy,
-		arg.CreatedAt,
-		arg.ExpiresAt,
-	)
-	var i JoinToken
-	err := row.Scan(
-		&i.ID,
-		&i.Hash,
-		&i.ServerName,
-		&i.AcceptsProduction,
-		&i.AcceptsNonProduction,
-		&i.Builder,
-		&i.CreatedBy,
-		&i.CreatedAt,
-		&i.ExpiresAt,
-		&i.UsedAt,
-		&i.UsedByServerID,
-		&i.CloudflareID,
-	)
-	return i, err
-}
-
-const createPromotedRelease = `-- name: CreatePromotedRelease :one
+const createCopiedRelease = `-- name: CreateCopiedRelease :one
 INSERT INTO releases (service_id, number, source, image_ref, image_id, image_digest, built_on_server_id,
     promoted_from_release_id, config, host_port, created_by, carried, security_headers)
 VALUES (?1, ?2, 'promote', ?3, ?4, ?5,
@@ -206,7 +150,7 @@ VALUES (?1, ?2, 'promote', ?3, ?4, ?5,
 RETURNING id, service_id, number, status, source, from_release, image_ref, image_id, config, container_id, host_port, error, error_code, created_by, created_at, finished_at, carried, image_digest, built_on_server_id, promoted_from_release_id, commit_sha, commit_message, commit_author, history_trimmed, logs_server_id, image_scan_id, pinned_ref, base_image, base_digest, security_headers
 `
 
-type CreatePromotedReleaseParams struct {
+type CreateCopiedReleaseParams struct {
 	ServiceID             int64
 	Number                int64
 	ImageRef              string
@@ -221,11 +165,11 @@ type CreatePromotedReleaseParams struct {
 	SecurityHeaders       bool
 }
 
-// Creates a target service's release from a promoted one: the same image
+// Creates a target service's release from another environment's: the same image
 // by digest, with the target's own config. image_id is set when the
 // image is already on the target's server (same server, no registry).
-func (q *Queries) CreatePromotedRelease(ctx context.Context, arg CreatePromotedReleaseParams) (Release, error) {
-	row := q.db.QueryRowContext(ctx, createPromotedRelease,
+func (q *Queries) CreateCopiedRelease(ctx context.Context, arg CreateCopiedReleaseParams) (Release, error) {
+	row := q.db.QueryRowContext(ctx, createCopiedRelease,
 		arg.ServiceID,
 		arg.Number,
 		arg.ImageRef,
@@ -271,6 +215,62 @@ func (q *Queries) CreatePromotedRelease(ctx context.Context, arg CreatePromotedR
 		&i.BaseImage,
 		&i.BaseDigest,
 		&i.SecurityHeaders,
+	)
+	return i, err
+}
+
+const createJoinToken = `-- name: CreateJoinToken :one
+
+INSERT INTO join_tokens (hash, server_name, accepts_production, accepts_non_production, builder, cloudflare_id, created_by, created_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, hash, server_name, accepts_production, accepts_non_production, builder, created_by, created_at, expires_at, used_at, used_by_server_id, cloudflare_id
+`
+
+type CreateJoinTokenParams struct {
+	Hash                 string
+	ServerName           string
+	AcceptsProduction    bool
+	AcceptsNonProduction bool
+	Builder              bool
+	CloudflareID         *int64
+	CreatedBy            string
+	CreatedAt            time.Time
+	ExpiresAt            time.Time
+}
+
+// Remote servers, join tokens and image copies (ADR 0014). Parameters compared
+// to indexed columns are written `= +?` (docs/performance.md, the
+// re-prepare pitfall). Server rows themselves are read with GetServer,
+// GetServerByName, ListServers and ListServerLoads (projects.sql).
+// Records a join token for `dock server add`; the secret itself is only
+// ever shown once, to the admin. cloudflare_id: make the server a tunnel
+// with that connection once it joins (ADR 0036).
+func (q *Queries) CreateJoinToken(ctx context.Context, arg CreateJoinTokenParams) (JoinToken, error) {
+	row := q.db.QueryRowContext(ctx, createJoinToken,
+		arg.Hash,
+		arg.ServerName,
+		arg.AcceptsProduction,
+		arg.AcceptsNonProduction,
+		arg.Builder,
+		arg.CloudflareID,
+		arg.CreatedBy,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+	)
+	var i JoinToken
+	err := row.Scan(
+		&i.ID,
+		&i.Hash,
+		&i.ServerName,
+		&i.AcceptsProduction,
+		&i.AcceptsNonProduction,
+		&i.Builder,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.UsedAt,
+		&i.UsedByServerID,
+		&i.CloudflareID,
 	)
 	return i, err
 }
@@ -436,6 +436,75 @@ func (q *Queries) ListBuilderScopes(ctx context.Context) ([]ListBuilderScopesRow
 	return items, nil
 }
 
+const listCopyableReleases = `-- name: ListCopyableReleases :many
+SELECT services.name AS service_name, releases.id, releases.service_id, releases.number, releases.status, releases.source, releases.from_release, releases.image_ref, releases.image_id, releases.config, releases.container_id, releases.host_port, releases.error, releases.error_code, releases.created_by, releases.created_at, releases.finished_at, releases.carried, releases.image_digest, releases.built_on_server_id, releases.promoted_from_release_id, releases.commit_sha, releases.commit_message, releases.commit_author, releases.history_trimmed, releases.logs_server_id, releases.image_scan_id, releases.pinned_ref, releases.base_image, releases.base_digest, releases.security_headers
+FROM services JOIN releases ON releases.service_id = services.id AND releases.status = 'active'
+WHERE services.environment_id = +?1 AND services.archived_at IS NULL
+ORDER BY services.name
+`
+
+type ListCopyableReleasesRow struct {
+	ServiceName string
+	Release     Release
+}
+
+// What clones and previews copy from an environment: each live service's
+// active release, with the service's name to match in the target.
+func (q *Queries) ListCopyableReleases(ctx context.Context, environmentID int64) ([]ListCopyableReleasesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCopyableReleases, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCopyableReleasesRow
+	for rows.Next() {
+		var i ListCopyableReleasesRow
+		if err := rows.Scan(
+			&i.ServiceName,
+			&i.Release.ID,
+			&i.Release.ServiceID,
+			&i.Release.Number,
+			&i.Release.Status,
+			&i.Release.Source,
+			&i.Release.FromRelease,
+			&i.Release.ImageRef,
+			&i.Release.ImageID,
+			&i.Release.Config,
+			&i.Release.ContainerID,
+			&i.Release.HostPort,
+			&i.Release.Error,
+			&i.Release.ErrorCode,
+			&i.Release.CreatedBy,
+			&i.Release.CreatedAt,
+			&i.Release.FinishedAt,
+			&i.Release.Carried,
+			&i.Release.ImageDigest,
+			&i.Release.BuiltOnServerID,
+			&i.Release.PromotedFromReleaseID,
+			&i.Release.CommitSha,
+			&i.Release.CommitMessage,
+			&i.Release.CommitAuthor,
+			&i.Release.HistoryTrimmed,
+			&i.Release.LogsServerID,
+			&i.Release.ImageScanID,
+			&i.Release.PinnedRef,
+			&i.Release.BaseImage,
+			&i.Release.BaseDigest,
+			&i.Release.SecurityHeaders,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listKeptDigests = `-- name: ListKeptDigests :many
 SELECT DISTINCT releases.image_digest FROM releases
 JOIN services ON services.id = releases.service_id AND services.archived_at IS NULL
@@ -503,75 +572,6 @@ func (q *Queries) ListPendingJoinTokens(ctx context.Context, now time.Time) ([]J
 			&i.UsedAt,
 			&i.UsedByServerID,
 			&i.CloudflareID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPromotableReleases = `-- name: ListPromotableReleases :many
-SELECT services.name AS service_name, releases.id, releases.service_id, releases.number, releases.status, releases.source, releases.from_release, releases.image_ref, releases.image_id, releases.config, releases.container_id, releases.host_port, releases.error, releases.error_code, releases.created_by, releases.created_at, releases.finished_at, releases.carried, releases.image_digest, releases.built_on_server_id, releases.promoted_from_release_id, releases.commit_sha, releases.commit_message, releases.commit_author, releases.history_trimmed, releases.logs_server_id, releases.image_scan_id, releases.pinned_ref, releases.base_image, releases.base_digest, releases.security_headers
-FROM services JOIN releases ON releases.service_id = services.id AND releases.status = 'active'
-WHERE services.environment_id = +?1 AND services.archived_at IS NULL
-ORDER BY services.name
-`
-
-type ListPromotableReleasesRow struct {
-	ServiceName string
-	Release     Release
-}
-
-// What `dock promote` carries from an environment: each live service's
-// active release, with the service's name to match in the target.
-func (q *Queries) ListPromotableReleases(ctx context.Context, environmentID int64) ([]ListPromotableReleasesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPromotableReleases, environmentID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListPromotableReleasesRow
-	for rows.Next() {
-		var i ListPromotableReleasesRow
-		if err := rows.Scan(
-			&i.ServiceName,
-			&i.Release.ID,
-			&i.Release.ServiceID,
-			&i.Release.Number,
-			&i.Release.Status,
-			&i.Release.Source,
-			&i.Release.FromRelease,
-			&i.Release.ImageRef,
-			&i.Release.ImageID,
-			&i.Release.Config,
-			&i.Release.ContainerID,
-			&i.Release.HostPort,
-			&i.Release.Error,
-			&i.Release.ErrorCode,
-			&i.Release.CreatedBy,
-			&i.Release.CreatedAt,
-			&i.Release.FinishedAt,
-			&i.Release.Carried,
-			&i.Release.ImageDigest,
-			&i.Release.BuiltOnServerID,
-			&i.Release.PromotedFromReleaseID,
-			&i.Release.CommitSha,
-			&i.Release.CommitMessage,
-			&i.Release.CommitAuthor,
-			&i.Release.HistoryTrimmed,
-			&i.Release.LogsServerID,
-			&i.Release.ImageScanID,
-			&i.Release.PinnedRef,
-			&i.Release.BaseImage,
-			&i.Release.BaseDigest,
-			&i.Release.SecurityHeaders,
 		); err != nil {
 			return nil, err
 		}

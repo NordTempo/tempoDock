@@ -291,11 +291,11 @@ function step(it: QueueItem) {
 function by(it: QueueItem) {
   const from = it.commit
     ? `${it.commit.sha.slice(0, 7)}${it.commit.message ? ` ${it.commit.message}` : ""}`
-    : it.source === "promote" ||
-        it.source === "rollback" ||
-        it.source === "restart"
+    : it.source === "rollback" || it.source === "restart"
       ? `${it.source} of r${it.from_release}`
-      : it.source;
+      : it.source === "promote"
+        ? "copy"
+        : it.source;
   return `${it.created_by} · ${from}`;
 }
 

@@ -122,6 +122,6 @@ func TestNodeQueryPlans(t *testing.T) {
 		{"MoveArchivedEnvironments", moveArchivedEnvironments, []any{1, 2}},
 		{"DeleteServer", deleteServer, []any{1}},
 		{"SetReleaseDigest", setReleaseDigest, []any{"sha256:d", 1, 1}},
-		{"ListPromotableReleases", listPromotableReleases, []any{1}},
+		{"ListCopyableReleases", listCopyableReleases, []any{1}},
 	})
 }

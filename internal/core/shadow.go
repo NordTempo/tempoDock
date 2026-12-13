@@ -200,8 +200,6 @@ var actionPerms = map[actionKey]Perm{
 	{apitypes.ScopeRead, "opening "}:                                             PermEnvView,
 	{apitypes.ScopeRead, "opening an incident"}:                                  PermStatusPagesRead,
 	{apitypes.ScopeDeploy, "pinning charts"}:                                     PermConfigWrite,
-	{apitypes.ScopeDeploy, "promoting"}:                                          PermDeploy,
-	{apitypes.ScopeRead, "promoting"}:                                            PermEnvView,
 	{apitypes.ScopeDeploy, "putting an environment to sleep"}:                    PermServiceOperate,
 	{apitypes.ScopeRead, "reading SBOMs"}:                                        PermEnvView,
 	{apitypes.ScopeDeploy, "reading a backup's log"}:                             PermConfigWrite,

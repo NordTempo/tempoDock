@@ -611,7 +611,9 @@ const (
 	SourceConfig   ReleaseSource = "config"
 	SourceRollback ReleaseSource = "rollback"
 	SourceRestart  ReleaseSource = "restart"
-	SourcePromote  ReleaseSource = "promote"
+	// SourcePromote runs the image of another environment's release: a
+	// clone with deploy, a preview or a restore into a copy.
+	SourcePromote ReleaseSource = "promote"
 )
 
 // Release is an immutable snapshot of an image plus resolved config.
@@ -628,7 +630,7 @@ type Release struct {
 	ImageRef    string `json:"image_ref"`
 	ImageID     string `json:"image_id"`
 	// ImageDigest is the image's manifest digest in the platform registry
-	// (sha256:...), which other servers pull and promotions carry; empty
+	// (sha256:...), which other servers pull and image copies carry; empty
 	// for images that were never pushed there.
 	ImageDigest string `json:"image_digest,omitempty"`
 	// Commit is the commit the image was built from (push-to-deploy, ADR
@@ -1423,42 +1425,33 @@ type AddedServer struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// PromoteRequest promotes the images running in one environment to
-// another of the same project (`dock promote staging production`).
-type PromoteRequest struct {
-	From string `json:"from" minLength:"1"`
-	To   string `json:"to" minLength:"1"`
-	// Services limits the promotion to these services; empty means every
-	// service with an active release in From.
-	Services []string `json:"services,omitempty"`
+// CopyResult lists what deploying one environment's images to another
+// started (a clone with deploy, ADR 0022) and what it skipped. Copied
+// releases deploy one at a time in the listed order; when one fails, the
+// ones after it fail without starting.
+type CopyResult struct {
+	From    string           `json:"from"`
+	To      string           `json:"to"`
+	Copied  []CopiedService  `json:"copied"`
+	Skipped []SkippedService `json:"skipped"`
 }
 
-// PromoteResult lists what a promotion started and what it skipped.
-// Promoted releases deploy one at a time in the listed order; when one
-// fails, the ones after it fail without starting.
-type PromoteResult struct {
-	From     string            `json:"from"`
-	To       string            `json:"to"`
-	Promoted []PromotedService `json:"promoted"`
-	Skipped  []SkippedService  `json:"skipped"`
-}
-
-// PromotedService is one service's new release in the target environment.
-type PromotedService struct {
+// CopiedService is one service's new release in the target environment.
+type CopiedService struct {
 	Service string `json:"service"`
-	// FromRelease is the number of the source environment's release that
-	// was promoted.
+	// FromRelease is the number of the source environment's release whose
+	// image it runs.
 	FromRelease int64   `json:"from_release"`
 	Release     Release `json:"release"`
 }
 
-// SkipReason says why a promotion skipped a service.
+// SkipReason says why an image copy skipped a service.
 type SkipReason string
 
-// Reasons a promotion skips a service.
+// Reasons an image copy skips a service.
 const (
 	// SkipMissingInTarget: the target environment has no service of that
-	// name. Promote never creates services.
+	// name.
 	SkipMissingInTarget SkipReason = "missing_in_target"
 	// SkipNoActiveRelease: nothing is running in the source environment.
 	SkipNoActiveRelease SkipReason = "no_active_release"
@@ -1467,18 +1460,16 @@ const (
 	SkipNoDigest SkipReason = "no_digest"
 	// SkipDeployInProgress: the target service is deploying already.
 	SkipDeployInProgress SkipReason = "deploy_in_progress"
-	// SkipSameImage: the target service already runs the source's image.
-	SkipSameImage SkipReason = "same_image"
 	// SkipFailed: the service's release couldn't be created after earlier
-	// ones started, which stops the promotion there; the services after
+	// ones started, which stops the copy there; the services after
 	// it are skipped with this reason too.
 	SkipFailed SkipReason = "failed"
 )
 
-// SkippedService is a service a promotion left alone, and why.
+// SkippedService is a service an image copy left alone, and why.
 type SkippedService struct {
 	Service string     `json:"service"`
-	Reason  SkipReason `json:"reason" enum:"missing_in_target,no_active_release,no_digest,deploy_in_progress,same_image,failed"`
+	Reason  SkipReason `json:"reason" enum:"missing_in_target,no_active_release,no_digest,deploy_in_progress,failed"`
 	Message string     `json:"message"`
 }
 

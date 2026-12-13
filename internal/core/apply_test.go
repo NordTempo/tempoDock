@@ -428,7 +428,7 @@ project = "shop"
 		!slices.Equal(again.Unchanged, []string{"production"}) || len(again.Plan.Changes) == 0 || audits() != n {
 		t.Fatalf("staging twice: %+v, %v (%d audits, %d before)", again, err, audits(), n)
 	}
-	// A staged service can't be promoted or restarted into running.
+	// A staged service can't be restarted into running.
 	if _, err := h.c.Restart(h.ctx, testSystem, ServiceRef{"shop", "production", "api"}); err == nil {
 		t.Fatal("restarted a staged service")
 	}

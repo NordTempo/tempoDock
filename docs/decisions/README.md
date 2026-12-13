@@ -39,7 +39,7 @@ decided.
 | [0011](0011-stateful-services-and-databases.md) | Stateful services and databases | accepted; superseded in part by [0047](0047-volume-snapshots.md) |
 | [0012](0012-name-tempo-dock.md) | Name: Tempo Dock, CLI `dock` | accepted |
 | [0013](0013-homelab-ingress-cloudflare-tunnel.md) | Homelab ingress through Cloudflare Tunnel | accepted; superseded in part by [0036](0036-cloudflare-api.md) |
-| [0014](0014-node-protocol.md) | Node protocol | accepted; amended by [0034](0034-registry-object-storage.md), [0036](0036-cloudflare-api.md), [0043](0043-ongoing-health-checks.md), [0050](0050-stop-start-service.md), [0051](0051-registry-credentials.md), [0052](0052-anonymous-volumes-of-served-containers.md), [0070](0070-sleeping-environments.md), [0074](0074-image-vulnerability-scanning.md), [0084](0084-registry-storage-gateway.md), [0102](0102-nodes-over-any-network.md), [0113](0113-builders-set-from-dock.md) |
+| [0014](0014-node-protocol.md) | Node protocol | accepted; superseded in part by [2026-12-13-no-promote](2026-12-13-no-promote.md); amended by [0034](0034-registry-object-storage.md), [0036](0036-cloudflare-api.md), [0043](0043-ongoing-health-checks.md), [0050](0050-stop-start-service.md), [0051](0051-registry-credentials.md), [0052](0052-anonymous-volumes-of-served-containers.md), [0070](0070-sleeping-environments.md), [0074](0074-image-vulnerability-scanning.md), [0084](0084-registry-storage-gateway.md), [0102](0102-nodes-over-any-network.md), [0113](0113-builders-set-from-dock.md) |
 | [0015](0015-server-pools-and-placement.md) | Server pools, placement and the admin dashboard | accepted; superseded in part by [0025](0025-platform-console.md), [0053](0053-moving-environments.md) |
 | [0016](0016-database-panel.md) | Database panel | accepted; superseded in part by [0023](0023-connect-tunnels.md), [0024](0024-tempobase-standalone.md), [0115](0115-data-access-in-grants.md); amended by [0072](0072-mysql-and-redis-in-the-data-panel.md) |
 | [0017](0017-mcp-endpoint.md) | MCP endpoint | accepted; amended by [0051](0051-registry-credentials.md), [0074](0074-image-vulnerability-scanning.md) |
@@ -124,7 +124,7 @@ decided.
 | [0096](0096-checked-backups.md) | Checked backups: a weekly repository check and restore drill | accepted |
 | [0097](0097-outside-heartbeat-and-calmer-alerts.md) | An outside heartbeat and calmer alerts | accepted |
 | [0098](0098-recovering-a-lost-server.md) | Recovering a lost server in one flow | accepted |
-| [0099](0099-one-obvious-place-for-each-feature.md) | One obvious place for each feature | accepted; amended by [2026-12-13-one-settings-tab-per-project](2026-12-13-one-settings-tab-per-project.md) |
+| [0099](0099-one-obvious-place-for-each-feature.md) | One obvious place for each feature | accepted; superseded in part by [2026-12-13-no-promote](2026-12-13-no-promote.md); amended by [2026-12-13-one-settings-tab-per-project](2026-12-13-one-settings-tab-per-project.md) |
 | [0100](0100-public-demo.md) | A public demo | accepted |
 | [0101](0101-features-on-and-off.md) | Features on and off | accepted |
 | [0102](0102-nodes-over-any-network.md) | Nodes over any network | accepted |
@@ -159,6 +159,7 @@ decided.
 | [2026-12-09-phone-platform-alerts](2026-12-09-phone-platform-alerts.md) | Platform alerts on the phone, last data and offline | accepted |
 | [2026-12-09-phone-push](2026-12-09-phone-push.md) | Phone push | accepted |
 | [2026-12-12-nightly-channel](2026-12-12-nightly-channel.md) | Nightly channel | accepted |
+| [2026-12-13-no-promote](2026-12-13-no-promote.md) | No promote | accepted |
 | [2026-12-13-one-settings-tab-per-project](2026-12-13-one-settings-tab-per-project.md) | One Settings tab per project | accepted |
 
 ## Template

@@ -5,9 +5,9 @@ package apitypes
 type CloneEnvironmentRequest struct {
 	Name string          `json:"name" pattern:"^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$" doc:"The new environment's DNS-safe name"`
 	Kind EnvironmentKind `json:"kind,omitempty" enum:"production,non_production" doc:"Default: production for an environment named production, otherwise non_production. Never changes."`
-	// Deploy also deploys the images running in the source, by digest,
-	// through promote's path. Without it nothing is deployed.
-	Deploy bool `json:"deploy,omitempty" doc:"Also deploy the images serving in the source, by digest, like promote"`
+	// Deploy also deploys the images running in the source, by digest.
+	// Without it nothing is deployed.
+	Deploy bool `json:"deploy,omitempty" doc:"Also deploy the images serving in the source, by digest"`
 	// CopyValues copies literal values into an environment of the other
 	// kind (production to non-production or the reverse), which a clone
 	// otherwise never does. Admin only; same-kind clones ignore it.
@@ -36,10 +36,10 @@ type CloneResult struct {
 	// NotCopied names what a clone never copies, with counts, e.g.
 	// "2 domains".
 	NotCopied []string `json:"not_copied"`
-	// Deploy is the promotion that deploys the source's images (with
-	// deploy only); DeployError says why it didn't start.
-	Deploy      *PromoteResult `json:"deploy,omitempty"`
-	DeployError string         `json:"deploy_error,omitempty"`
+	// Deploy is what deploying the source's images started (with deploy
+	// only); DeployError says why it didn't start.
+	Deploy      *CopyResult `json:"deploy,omitempty"`
+	DeployError string      `json:"deploy_error,omitempty"`
 }
 
 // String is the variable as a reference names it: web.KEY or shared.KEY.

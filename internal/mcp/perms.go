@@ -43,7 +43,6 @@ var toolPerms = map[string]core.Perm{
 	"wait_for_request":          core.PermRequestsRead,
 	"audit_log":                 core.PermActivityRead,
 	"deploy_image":              core.PermDeploy,
-	"promote":                   core.PermDeploy,
 	"cancel_deploy":             core.PermDeploy,
 	"redeploy":                  core.PermServiceOperate,
 	"rollback":                  core.PermServiceOperate,

@@ -142,9 +142,6 @@ func TestPreviewLockedBase(t *testing.T) {
 		t.Fatalf("preview %+v, %v: starts unlocked", env.Lock, err)
 	}
 	agent := Actor{Kind: "token", OrgID: 1, Name: "agent", TokenID: 9, Scope: apitypes.ScopeAdmin}
-	if _, err := h.c.Promote(h.ctx, agent, "shop", apitypes.PromoteRequest{From: "pr-7", To: "staging"}); CodeOf(err) != apitypes.CodeEnvironmentLocked {
-		t.Fatalf("promote the preview into the locked base: %v", err)
-	}
 	if _, err := h.c.ClosePreview(h.ctx, agent, EnvRef{"shop", "staging"}); CodeOf(err) != apitypes.CodeEnvironmentLocked {
 		t.Fatalf("close the locked base as a preview: %v", err)
 	}

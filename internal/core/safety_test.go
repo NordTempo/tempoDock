@@ -261,7 +261,7 @@ func TestStrayContainersAreOneDriftEntry(t *testing.T) {
 func TestPullAllowed(t *testing.T) {
 	ss := svcScope{envScope{store.Project{ID: 12}, store.Environment{ID: 3}}, store.Service{ID: 4}}
 	for repo, ok := range map[string]bool{
-		"dock/p12_e3_s4": true, "dock/p12_e9_s7": true, // its own, a promotion's source
+		"dock/p12_e3_s4": true, "dock/p12_e9_s7": true, // its own, a clone's source
 		"dock/p1_e3_s4": false, "dock/p123_e3_s4": false, "dock/p12": false, "other/p12_e3_s4": false,
 	} {
 		if pullAllowed(ss, repo) != ok {

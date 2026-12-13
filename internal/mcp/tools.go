@@ -80,7 +80,7 @@ func whoLine(me apitypes.Me) string {
 	}
 	can := map[apitypes.Scope]string{
 		apitypes.ScopeRead:   "read status, releases, logs, resource use, variable names and the audit log, and wait for releases",
-		apitypes.ScopeDeploy: "read, and deploy, redeploy, roll back, promote, stop and start services, create services, stage and apply variables, settings and volumes, add and remove domains",
+		apitypes.ScopeDeploy: "read, and deploy, redeploy, roll back, stop and start services, create services, stage and apply variables, settings and volumes, add and remove domains",
 		apitypes.ScopeAdmin:  "everything, including secret values",
 	}[me.Scope]
 	return fmt.Sprintf("%s %q, scope %s, limited to %s: may %s.", me.Kind, me.Name, me.Scope, where, can)
@@ -690,46 +690,6 @@ func (h *handler) addReleaseTools(s *mcpkit.Server[core.Actor]) {
 			return mcpkit.Reply{Summary: describeRelease(rel) + ".", Data: viewRelease(rel)}, nil
 		})
 
-	mcpkit.AddTool(s, "promote", "Promote",
-		"Deploy the images an environment runs to another of the project (e.g. staging to production), with the target's own config, and wait.",
-		mcpkit.Mutating, func(ctx context.Context, c *call, in struct {
-			ProjectInput
-			From     string   `json:"from"`
-			To       string   `json:"to"`
-			Services []string `json:"services,omitempty" doc:"Default: all."`
-			WaitInput
-		}) (mcpkit.Reply, error) {
-			p, err := projectOf(c, in.ProjectInput)
-			if err != nil {
-				return mcpkit.Reply{}, err
-			}
-			wait, err := in.duration()
-			if err != nil {
-				return mcpkit.Reply{}, err
-			}
-			res, err := h.core.Promote(ctx, c.Actor, p, apitypes.PromoteRequest{From: in.From, To: in.To, Services: in.Services})
-			if err != nil {
-				return mcpkit.Reply{}, err
-			}
-			rels := make([]apitypes.Release, len(res.Promoted))
-			for i, pr := range res.Promoted {
-				rels[i] = pr.Release
-			}
-			vs, err := h.waitReleases(ctx, c, rels, wait)
-			if err != nil {
-				return mcpkit.Reply{}, err
-			}
-			summary := waitSummary(fmt.Sprintf("Promote %s to %s", res.From, res.To), vs)
-			if len(res.Skipped) > 0 {
-				skipped := make([]string, len(res.Skipped))
-				for i, sk := range res.Skipped {
-					skipped[i] = sk.Service + " (" + string(sk.Reason) + ")"
-				}
-				summary += " Skipped: " + strings.Join(skipped, ", ") + "."
-			}
-			return mcpkit.Reply{Summary: summary, Data: map[string]any{"releases": vs, "skipped": res.Skipped}}, nil
-		})
-
 	mcpkit.AddTool(s, "clone_environment", "Clone an environment",
 		"Create an environment as a copy of another: services, settings, variables and empty volumes, not domains or data. Secret values that can't be copied are listed. deploy also deploys from's images.",
 		mcpkit.Mutating, func(ctx context.Context, c *call, in struct {
@@ -777,8 +737,8 @@ func (h *handler) addReleaseTools(s *mcpkit.Server[core.Actor]) {
 			case res.DeployError != "":
 				summary += " Nothing deployed: " + res.DeployError
 			case res.Deploy != nil:
-				rels := make([]apitypes.Release, len(res.Deploy.Promoted))
-				for i, pr := range res.Deploy.Promoted {
+				rels := make([]apitypes.Release, len(res.Deploy.Copied))
+				for i, pr := range res.Deploy.Copied {
 					rels[i] = pr.Release
 				}
 				if vs, err = h.waitReleases(ctx, c, rels, wait); err != nil {

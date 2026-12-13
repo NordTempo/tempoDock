@@ -125,7 +125,7 @@ func (h *handler) view(ctx context.Context, a core.Actor) mcpkit.View {
 	}
 	if a.EnvironmentName != "" {
 		v.Implied = append(v.Implied, "environment")
-		v.Hide = append(v.Hide, "promote", "clone_environment")
+		v.Hide = append(v.Hide, "clone_environment")
 		if l, err := h.core.DataLevel(ctx, a, core.EnvRef{Project: a.ProjectName, Environment: a.EnvironmentName}); err == nil && l == apitypes.LevelNone {
 			v.Hide = append(v.Hide, dataTools...)
 		}

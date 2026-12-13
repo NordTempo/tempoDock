@@ -203,7 +203,7 @@ export function releaseWhat(r: Release | ReleaseSummary) {
     case "restart":
       return "restart";
     case "promote":
-      return "promote";
+      return "copy from another environment";
   }
 }
 

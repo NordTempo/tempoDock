@@ -10,7 +10,7 @@ import "time"
 type DeployQueue struct {
 	Builders []QueueBuilder `json:"builders"`
 	// Deploying are the releases in flight that aren't at a builder:
-	// queued behind a promotion step or a server move, pulling an image,
+	// queued behind an image copy step or a server move, pulling an image,
 	// waiting for the registry, starting or health checking.
 	Deploying []QueueItem `json:"deploying"`
 }
@@ -57,7 +57,7 @@ type QueueItem struct {
 	Release     int64         `json:"release,omitempty" doc:"The release's number in its service"`
 	Status      ReleaseStatus `json:"status,omitempty" enum:"queued,building,starting,health_checking"`
 	Source      ReleaseSource `json:"source,omitempty" enum:"upload,image,config,rollback,restart,promote"`
-	// FromRelease is the release a rollback, restart or promotion copied.
+	// FromRelease is the release a rollback, restart or image copy copied.
 	FromRelease int64   `json:"from_release,omitempty"`
 	CreatedBy   string  `json:"created_by,omitempty" doc:"Who or what started it: a person, a token, git push, a preview"`
 	Commit      *Commit `json:"commit,omitempty"`

@@ -221,7 +221,7 @@ function Cloned({
   const e = result.environment;
   const skipped = names(result.skipped);
   const copied = names(result.copied_across_kinds);
-  const promoted = result.deploy?.promoted?.length ?? 0;
+  const promoted = result.deploy?.copied?.length ?? 0;
   return (
     <div className="flex flex-col gap-2">
       <p>

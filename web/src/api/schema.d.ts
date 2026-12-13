@@ -3629,7 +3629,7 @@ export interface paths {
         put?: never;
         /**
          * Clone an environment
-         * @description Creates a new environment with this one's services, settings, variables and (new, empty) volumes, placed like any new environment of its kind. Reference-only values are always copied. Literal values are copied only for admins, and between production and non-production only with `copy_values` (admin; listed in `copied_across_kinds`); otherwise template credentials are made anew and the rest are listed in `skipped`. Domains, git connections, releases, backups and staged changes are never copied. Nothing is deployed unless `deploy: true`, which promotes the source's images. Scope: read on this environment, deploy on the project.
+         * @description Creates a new environment with this one's services, settings, variables and (new, empty) volumes, placed like any new environment of its kind. Reference-only values are always copied. Literal values are copied only for admins, and between production and non-production only with `copy_values` (admin; listed in `copied_across_kinds`); otherwise template credentials are made anew and the rest are listed in `skipped`. Domains, git connections, releases, backups and staged changes are never copied. Nothing is deployed unless `deploy: true`, which deploys the source's images by digest. Scope: read on this environment, deploy on the project.
          */
         post: operations["clone-environment"];
         delete?: never;
@@ -5850,26 +5850,6 @@ export interface paths {
         get: operations["get-previews"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project}/promote": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Promote between environments
-         * @description Queues a release in `to` for each of `from`'s active releases (all services, or the listed ones), with the same image by digest and `to`'s own variables and settings. They deploy one at a time and stop at the first failure. Services missing in `to` are skipped and listed. Returns immediately; follow `/events` or poll the releases. Scope: deploy on `to`.
-         */
-        post: operations["promote"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8636,7 +8616,7 @@ export interface components {
         CloneEnvironmentRequest: {
             /** @description Admin only: also copy literal values when the clone's kind differs from the source's (e.g. production secrets into non-production) */
             copy_values?: boolean;
-            /** @description Also deploy the images serving in the source, by digest, like promote */
+            /** @description Also deploy the images serving in the source, by digest */
             deploy?: boolean;
             /**
              * @description Default: production for an environment named production, otherwise non_production. Never changes.
@@ -8649,7 +8629,7 @@ export interface components {
         CloneResult: {
             /** @description Literal values copied from an environment of the other kind (copy_values) */
             copied_across_kinds: components["schemas"]["VariableRef"][] | null;
-            deploy?: components["schemas"]["PromoteResult"];
+            deploy?: components["schemas"]["CopyResult"];
             deploy_error?: string;
             environment: components["schemas"]["Environment"];
             from: string;
@@ -8912,6 +8892,18 @@ export interface components {
             status: "running" | "succeeded" | "failed";
             /** @enum {string} */
             trigger: "schedule" | "manual";
+        };
+        CopiedService: {
+            /** Format: int64 */
+            from_release: number;
+            release: components["schemas"]["Release"];
+            service: string;
+        };
+        CopyResult: {
+            copied: components["schemas"]["CopiedService"][] | null;
+            from: string;
+            skipped: components["schemas"]["SkippedService"][] | null;
+            to: string;
         };
         CountPoint: {
             /** Format: int64 */
@@ -11795,23 +11787,6 @@ export interface components {
              */
             since: string;
         };
-        PromoteRequest: {
-            from: string;
-            services?: string[] | null;
-            to: string;
-        };
-        PromoteResult: {
-            from: string;
-            promoted: components["schemas"]["PromotedService"][] | null;
-            skipped: components["schemas"]["SkippedService"][] | null;
-            to: string;
-        };
-        PromotedService: {
-            /** Format: int64 */
-            from_release: number;
-            release: components["schemas"]["Release"];
-            service: string;
-        };
         PruneFreed: {
             /** Format: int64 */
             bytes: number;
@@ -13893,7 +13868,7 @@ export interface components {
         SkippedService: {
             message: string;
             /** @enum {string} */
-            reason: "missing_in_target" | "no_active_release" | "no_digest" | "deploy_in_progress" | "same_image" | "failed";
+            reason: "missing_in_target" | "no_active_release" | "no_digest" | "deploy_in_progress" | "failed";
             service: string;
         };
         Snapshot: {
@@ -49585,120 +49560,6 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    promote: {
-        parameters: {
-            query?: {
-                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
-                org?: string;
-            };
-            header?: {
-                /** @description Expected project identity for linked clients */
-                "Dock-Project-ID"?: number;
-            };
-            path: {
-                /** @description Project name */
-                project: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PromoteRequest"];
-            };
-        };
-        responses: {
-            /** @description Accepted */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PromoteResult"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Locked */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };

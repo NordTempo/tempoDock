@@ -19,7 +19,7 @@ func newQueueCmd(g *globals) *cobra.Command {
 		Long: `Show the deploy queue: for each builder, the release it builds and the
 ones waiting behind it in order, then the releases deploying that aren't
 at a builder (pulling an image, starting, health checking, or queued
-behind a promotion step). A builder builds one release at a time. Another
+behind an image copy step). A builder builds one release at a time. Another
 organization's release, or one you can't read, shows only as its place in
 line. Cancel one with ` + "`dock release cancel`" + `. Needs read scope.`,
 		Example: `  dock queue

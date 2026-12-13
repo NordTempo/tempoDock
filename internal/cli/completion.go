@@ -126,14 +126,12 @@ var completeServices = completion(needEnvironment, 0, listServices)
 var completeReleases = completion(needService, 0, listReleases)
 
 // Positional arguments: the first argument of commands like `release show
-// <number>`, `service show [name]` and `project archive <name>`, and both
-// of `promote <from> <to>`.
+// <number>`, `service show [name]` and `project archive <name>`.
 var (
-	completeReleaseArg      = completion(needService, 1, listReleases)
-	completeProjectArg      = completion(needServer, 1, listProjects)
-	completeEnvironmentArg  = completion(needProject, 1, listEnvironments)
-	completeEnvironmentArgs = completion(needProject, 2, listEnvironments)
-	completeServiceArg      = completion(needEnvironment, 1, listServices)
+	completeReleaseArg     = completion(needService, 1, listReleases)
+	completeProjectArg     = completion(needServer, 1, listProjects)
+	completeEnvironmentArg = completion(needProject, 1, listEnvironments)
+	completeServiceArg     = completion(needEnvironment, 1, listServices)
 )
 
 // listProjects lists the project names the caller can see.
@@ -160,16 +158,6 @@ func listReleases(ctx context.Context, s *session, t target, _ []string) ([]cobr
 	return listNames(ctx, s, t.servicePath()+"/releases?limit=30", func(r apitypes.Release) string {
 		return cobra.CompletionWithDesc(itoa(r.Number), string(r.Status)+" "+describeSource(r))
 	})
-}
-
-// listFromServices lists the services of the environment named by the first
-// argument, `dock promote <from>`'s.
-func listFromServices(ctx context.Context, s *session, t target, args []string) ([]cobra.Completion, error) {
-	if len(args) == 0 {
-		return nil, nil
-	}
-	t.Environment = args[0]
-	return listServices(ctx, s, t, args)
 }
 
 // Numbers and names of other things commands take as their argument.

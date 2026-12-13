@@ -2,10 +2,8 @@ import { useQueries } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import {
-  deployBlock,
   queries,
   serviceRef,
-  useCanDeploy,
   useIsAdmin,
   useProjectOverview,
   useRevealedVariables,
@@ -17,18 +15,11 @@ import type {
   Variable,
   Volume,
 } from "../data/types";
-import { PromotePanel } from "../features/promote/PromotePanel";
-import {
-  defaultPair,
-  promoteCli,
-  promotionPlan,
-} from "../features/promote/plan";
 import { EnvServer } from "../features/servers/parts";
 import { imageLabel, shortImage } from "../features/service/releases";
-import { useShortcuts } from "../shell/keys";
 import { useOrg } from "../shell/location";
 import { limits } from "../ui/format";
-import { Act, Glyph, Page, PageBar, Panel } from "../ui/kit";
+import { Glyph, Page, PageBar, Panel } from "../ui/kit";
 import { serviceState, toneText } from "../ui/status";
 
 type CompareSearch = {
@@ -36,19 +27,16 @@ type CompareSearch = {
   to?: string;
   all?: boolean;
   values?: boolean;
-  promote?: boolean;
 };
 
 // Two environments side by side, service by service: release, image,
-// limits, variable names (values for admins who ask) and volumes. P
-// promotes the source's images to the target.
+// limits, variable names (values for admins who ask) and volumes.
 export const Route = createFileRoute("/_app/$org/$project/compare")({
   validateSearch: (s: Record<string, unknown>): CompareSearch => ({
     from: typeof s.from === "string" ? s.from : undefined,
     to: typeof s.to === "string" ? s.to : undefined,
     all: s.all === true ? true : undefined,
     values: s.values === true ? true : undefined,
-    promote: s.promote === true ? true : undefined,
   }),
   loader: async ({ context: { queryClient }, params }) => {
     const overview = await queryClient.ensureQueryData(
@@ -68,6 +56,16 @@ export const Route = createFileRoute("/_app/$org/$project/compare")({
   component: Compare,
 });
 
+/** Production last, so "from → to" reads in the order releases go. */
+function defaultPair(envs: EnvironmentView[]) {
+  const names = envs.map((e) => e.environment.name);
+  const to =
+    envs.find((e) => e.environment.kind === "production")?.environment.name ??
+    names.at(-1);
+  const from = names.find((n) => n !== to);
+  return { from, to };
+}
+
 function Compare() {
   const org = useOrg();
   const { project } = Route.useParams();
@@ -81,47 +79,6 @@ function Compare() {
   const to = environments.find((e) => e.environment.name === toName);
   const isAdmin = useIsAdmin();
   const pair = from && to && from !== to ? { from, to } : undefined;
-  const digests = useQueries({
-    queries: (pair ? [...pair.from.services, ...pair.to.services] : [])
-      .filter((s) => s.active_release)
-      .map((s) => queries.releases(serviceRef(s.service))),
-    combine: (results) =>
-      new Map(
-        results.flatMap((r) =>
-          (r.data ?? []).map((x) => [
-            `${x.environment}/${x.service}/${x.number}`,
-            x.image_digest,
-          ]),
-        ),
-      ),
-  });
-  const plan = pair
-    ? promotionPlan(pair.from, pair.to, (environment, service, number) =>
-        digests.get(`${environment}/${service}/${number}`),
-      )
-    : [];
-  const promotable = plan.filter((r) => !r.skip).length;
-  const allowed = useCanDeploy({ project, environment: toName ?? "" });
-  const blocked = deployBlock(to?.environment);
-  const notReady = !pair
-    ? "pick two different environments"
-    : !allowed
-      ? `promoting needs deploy permission on ${toName}`
-      : (blocked ?? (promotable ? undefined : "nothing to promote"));
-  const setPromote = (open: boolean) =>
-    navigate({
-      search: { ...search, promote: open || undefined },
-      replace: true,
-    });
-
-  useShortcuts([
-    {
-      key: "p",
-      label: "promote",
-      disabled: !!notReady,
-      run: () => setPromote(true),
-    },
-  ]);
 
   const pick = (
     label: string,
@@ -197,33 +154,10 @@ function Compare() {
               />
               Only differences
             </label>
-            <Act
-              primary
-              cli={promoteCli(fromName ?? "<from>", toName ?? "<to>")}
-              disabled={!!notReady || search.promote}
-              title={notReady}
-              onClick={() => setPromote(true)}
-            >
-              Promote {promotable} {promotable === 1 ? "service" : "services"}{" "}
-              <kbd>P</kbd>
-            </Act>
           </span>
         }
       />
       <Page>
-        {notReady && pair && (
-          <p className="text-mut">Promote is off: {notReady}.</p>
-        )}
-        {pair && search.promote && (
-          <PromotePanel
-            key={`${fromName}:${toName}`}
-            project={project}
-            from={pair.from}
-            to={pair.to}
-            plan={plan}
-            onClose={() => setPromote(false)}
-          />
-        )}
         {pair ? (
           <CompareTable
             project={project}
@@ -290,10 +224,6 @@ function CompareTable({
 
   return (
     <>
-      <p className="text-sec">
-        Promote moves only the <span className="text-warn">image</span>.
-        Variables, volumes and settings stay as each environment has them.
-      </p>
       <Panel>
         <table className="table-fixed">
           <thead>

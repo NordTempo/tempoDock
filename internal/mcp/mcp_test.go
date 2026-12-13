@@ -227,10 +227,10 @@ func TestScopedToken(t *testing.T) {
 			t.Errorf("tools/list lacks %s: %v", want, names)
 		}
 	}
-	// Nor tools it can never use: promoting needs a second environment,
+	// Nor tools it can never use: cloning needs a second environment,
 	// listing servers an operator, the data tools data access (tokens have
 	// none by default; data_status says so).
-	for _, hidden := range []string{"promote", "clone_environment", "list_projects", "list_servers", "host_checks", "list_registry_credentials", "data_query", "propose_data_changes"} {
+	for _, hidden := range []string{"clone_environment", "list_projects", "list_servers", "host_checks", "list_registry_credentials", "data_query", "propose_data_changes"} {
 		if slices.Contains(names, hidden) {
 			t.Errorf("tools/list shows %s to a token limited to shop/staging", hidden)
 		}

@@ -329,7 +329,7 @@ func TestCloneKeepsOrgReferencesForTheWholeOrg(t *testing.T) {
 	}
 }
 
-// With deploy, a clone promotes the images serving in its source: by
+// With deploy, a clone deploys the images serving in its source: by
 // digest, on the clone's own server, with the clone's variables, and each
 // release takes its service's staged volume live.
 func TestCloneDeploy(t *testing.T) {
@@ -350,16 +350,16 @@ func TestCloneDeploy(t *testing.T) {
 	if err != nil || res.DeployError != "" || res.Deploy == nil {
 		t.Fatalf("clone: %+v, %v", res, err)
 	}
-	if res.Environment.Server != p.c.localName() || len(res.Deploy.Promoted) != 2 || len(res.Deploy.Skipped) != 1 || res.Deploy.Skipped[0].Service != "idle" {
+	if res.Environment.Server != p.c.localName() || len(res.Deploy.Copied) != 2 || len(res.Deploy.Skipped) != 1 || res.Deploy.Skipped[0].Service != "idle" {
 		t.Fatalf("deploy = %+v on %s", res.Deploy, res.Environment.Server)
 	}
-	for _, s := range res.Deploy.Promoted {
+	for _, s := range res.Deploy.Copied {
 		r := p.wait(ServiceRef{"shop", "prod-eu", s.Service}, s.Release.Number)
 		if r.Status != apitypes.ReleaseActive || r.Source != apitypes.SourcePromote {
 			t.Fatalf("%s: %s %s (%s)", s.Service, r.Source, r.Status, r.Error)
 		}
 	}
-	webRel := res.Deploy.Promoted[1].Release
+	webRel := res.Deploy.Copied[1].Release
 	if webRel.ImageDigest != built.ImageDigest {
 		t.Fatalf("web runs %s, staging built %s", webRel.ImageDigest, built.ImageDigest)
 	}
@@ -368,7 +368,7 @@ func TestCloneDeploy(t *testing.T) {
 		t.Fatalf("web env = %v", spec.Env)
 	}
 	vols, _ := p.c.ListVolumes(p.ctx, testSystem, ServiceRef{"shop", "prod-eu", "db"})
-	dbSpec, _ := p.rt.Spec(p.ctr(ServiceRef{"shop", "prod-eu", "db"}, res.Deploy.Promoted[0].Release.Number))
+	dbSpec, _ := p.rt.Spec(p.ctr(ServiceRef{"shop", "prod-eu", "db"}, res.Deploy.Copied[0].Release.Number))
 	if len(vols) != 1 || vols[0].Pending || len(dbSpec.Mounts) != 1 || dbSpec.Mounts[0].Volume != vols[0].DockerName {
 		t.Fatalf("db volumes %+v, mounts %+v", vols, dbSpec.Mounts)
 	}

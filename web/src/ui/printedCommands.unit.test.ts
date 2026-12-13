@@ -42,7 +42,7 @@ const spec: Record<string, Command> = JSON.parse(
 ).commands;
 
 /** A `dock ...` command shown to people, and where. A code span in prose
- * or a UI string that is only a command and flags (`dock promote`,
+ * or a UI string that is only a command and flags (`dock deploy`,
  * `dock logs --grep`) mentions them rather than showing a line to run,
  * so only the names must exist. */
 type Printed = { at: string; line: string; mention: boolean };

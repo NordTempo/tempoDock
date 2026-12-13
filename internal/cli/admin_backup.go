@@ -41,8 +41,8 @@ link.key, registry.key), build logs and config.toml. The archive holds every
 secret of the platform. It is created 0600 and never overwrites a file.
 
 Registry images are left out: releases can be built or pushed again.
---include-registry adds the registry's storage (root), so rollbacks and
-promotions of old releases work right after a restore.
+--include-registry adds the registry's storage (root), so rollbacks of
+old releases work right after a restore.
 
 --move is for moving the control plane to another server: it needs the
 daemon stopped (sudo systemctl stop dock; apps keep running), writes the

@@ -236,7 +236,7 @@ export const useCreateDatabase = () =>
     ({ env }) => [keys.overview(env.project), keys.env(env), ["audit"]],
   );
 
-/** Clones an environment into a new one (ADR 0022); `deploy` also promotes. */
+/** Clones an environment into a new one (ADR 0022); `deploy` also deploys its images. */
 export const useCloneEnvironment = () =>
   useAction(
     ({ env, ...input }: { env: EnvRef } & NewClone) =>
@@ -474,31 +474,6 @@ export function useRemoveServer() {
     () => [],
   );
 }
-
-/**
- * Deploys the source environment's active images to the target, one
- * service at a time. Resolves once the releases exist; release events
- * follow their progress.
- */
-export const usePromote = () =>
-  useAction(
-    ({
-      project,
-      ...input
-    }: {
-      project: string;
-      from: string;
-      to: string;
-      services?: string[];
-    }) =>
-      body(
-        api.POST("/api/v1/projects/{project}/promote", {
-          params: { path: { project } },
-          body: input,
-        }),
-      ),
-    ({ project }) => [keys.overview(project), ["audit"]],
-  );
 
 /** Pins a project's environments of a kind to a server before any exist. */
 export const usePinPlacement = () =>

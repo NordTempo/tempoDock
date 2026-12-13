@@ -5,7 +5,6 @@ import { RestoredFrom } from "../features/backups/Restored";
 import { failedNews } from "../features/overview/pipeline";
 import { NeedsAttention } from "../features/service/Attention";
 import { FailedDeploy } from "../features/service/FailedDeploy";
-import { PromoteLine } from "../features/service/PromoteLine";
 import { ReleaseHistory } from "../features/service/ReleaseHistory";
 import { imageLabel } from "../features/service/releases";
 import {
@@ -19,8 +18,7 @@ import { elapsed } from "../ui/format";
 import { Actor, actorKind, SectionHead } from "../ui/kit";
 import { inFlight } from "../ui/status";
 
-// A service at a glance (A2, ADR 0099): status, the service in its other
-// environments (the pipeline strip), a failed deploy with its cause and
+// A service at a glance (A2, ADR 0099): status, a failed deploy with its cause and
 // fix, what else needs attention, facts that each open their one home
 // (uptime and visitors among them), the deploy in flight and the three
 // newest releases (all of them on History). Connecting from your machine
@@ -42,7 +40,6 @@ function ServiceOverview() {
       {/* What serves, then what needs a look, said once (ADR 0076). */}
       <div className="flex flex-col gap-3">
         <StatusSentence view={service} />
-        <PromoteLine serviceRef={ref} />
         {failed && (
           <FailedDeploy serviceRef={ref} view={service} failed={failed} />
         )}

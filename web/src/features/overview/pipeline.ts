@@ -7,10 +7,9 @@ import type {
 // A project as a pipeline (ADR 0099): its environments in the order a
 // release goes through them (previews apart, then the others, production
 // last), and for each service what lies between two of them: the same
-// image, a newer one to promote, a promote that failed, or settings that
-// differ. The Projects page's grid and a service's promote line
-// both read it; everything comes from the project overview, nothing more
-// is fetched.
+// image, a newer or older one, an image that failed in the later one, or
+// settings that differ. The Projects page's grid reads it; everything
+// comes from the project overview, nothing more is fetched.
 
 /**
  * A project's environments in pipeline order: `previews` (one per pull
@@ -75,7 +74,7 @@ export function failedNews(view: ServiceView): ReleaseSummary | undefined {
  * one (staging) and `to` the later (production):
  * - failed: `to`'s failed deploy (still the news) tried the image `from`
  *   serves, so that image failed there;
- * - ahead: `from` serves a newer image than `to`, ready to promote;
+ * - ahead: `from` serves a newer image than `to`;
  * - behind: `from` serves an older one (production got a fix first);
  * - same: the same image.
  * `diffs` are the settings that differ either way. Undefined when the
