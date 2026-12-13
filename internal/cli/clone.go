@@ -121,7 +121,7 @@ func (g *globals) printClone(res apitypes.CloneResult) {
 	case res.DeployError != "":
 		g.io.Warnf("Nothing deployed: %s", res.DeployError)
 	case res.Deploy == nil:
-		g.io.Progressf("Nothing is deployed. Deploy its services with `dock deploy -e %s`.", e.Name)
+		g.io.Progressf("Nothing is deployed.")
 	default:
 		for _, p := range res.Deploy.Copied {
 			r := p.Release
