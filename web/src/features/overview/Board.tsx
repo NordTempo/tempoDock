@@ -175,7 +175,7 @@ function Cell({
               <span className="sr-only">{g.lead.severity}</span>
             </span>
             <span
-              className="min-w-0 flex-1 truncate"
+              className="relative min-w-0 flex-1 truncate"
               title={text ? `${title}\n${text}` : title}
             >
               {title}
