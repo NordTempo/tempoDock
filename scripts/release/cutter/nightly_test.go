@@ -135,7 +135,15 @@ func TestPruneNightliesDeletesOnlyOldNightlies(t *testing.T) {
 		out:  &bytes.Buffer{},
 		repo: "o/r",
 		git: func(args ...string) (string, error) {
-			if args[0] == "push" && args[2] == "--delete" {
+			switch args[0] {
+			case "ls-remote":
+				// A tag whose release went on an earlier night, one with
+				// its release, and recent and release tags.
+				return "a\trefs/tags/v0.83.0-nightly.20261001\n" +
+					"b\trefs/tags/v0.84.0-nightly.20261101\n" +
+					"c\trefs/tags/v0.85.0-nightly.20261211\n" +
+					"d\trefs/tags/v0.84.0", nil
+			case "push":
 				tagsDeleted = append(tagsDeleted, args[3])
 			}
 			return "", nil
@@ -160,7 +168,8 @@ func TestPruneNightliesDeletesOnlyOldNightlies(t *testing.T) {
 	if want := []string{"v0.84.0-nightly.20261101"}; !slices.Equal(deleted, want) {
 		t.Errorf("deleted %v, want %v", deleted, want)
 	}
-	if want := []string{"refs/tags/v0.84.0-nightly.20261101"}; !slices.Equal(tagsDeleted, want) {
+	slices.Sort(tagsDeleted)
+	if want := []string{"refs/tags/v0.83.0-nightly.20261001", "refs/tags/v0.84.0-nightly.20261101"}; !slices.Equal(tagsDeleted, want) {
 		t.Errorf("tags deleted %v, want %v", tagsDeleted, want)
 	}
 }
