@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -14,9 +15,9 @@ const nightlyKeep = 30 * 24 * time.Hour
 // on the nightly channel: vX.Y.Z-nightly.YYYYMMDD, where vX.Y.Z is the
 // version the next release would get. A commit a release or nightly
 // already has, or no commit since the last release, publishes nothing.
-// It pushes the tag and starts release.yml on it (a tag pushed with a
-// workflow's token starts no workflow); a nightly tag release.yml never
-// ran on, left by a failed start, gets its run. Every run but a dry run
+// It pushes the tag, which starts release.yml when pushed with a deploy
+// key, and starts release.yml itself when no run shows up; a nightly tag
+// release.yml never ran on gets its run. Every run but a dry run
 // then deletes the nightlies older than nightlyKeep, whether it published
 // or not. now is the time the nightly is named after.
 func (c *cutter) nightly(o options, now time.Time) error {
@@ -69,11 +70,11 @@ func (c *cutter) publishNightly(o options, now time.Time) error {
 		if at != sha || !strings.Contains(name, "-nightly.") {
 			continue
 		}
-		runs, err := c.gh("run", "list", "--repo", c.repo, "--workflow", "release.yml", "--branch", name, "--json", "databaseId", "--jq", "length")
+		runs, err := c.releaseRuns(name)
 		if err != nil {
-			return fmt.Errorf("looking for release.yml's run on %s: %w", name, err)
+			return err
 		}
-		if runs != "0" {
+		if runs > 0 {
 			c.ok("%.9s is %s already: no nightly", sha, name)
 			return nil
 		}
@@ -96,7 +97,39 @@ func (c *cutter) publishNightly(o options, now time.Time) error {
 	if err := c.pushTag(tag, sha); err != nil {
 		return err
 	}
+	// A push with a deploy key starts release.yml itself; one with a
+	// workflow's token starts nothing.
+	for i := range releaseStartPolls {
+		if i > 0 {
+			c.sleep(releaseStartPoll)
+		}
+		if runs, err := c.releaseRuns(tag); err == nil && runs > 0 {
+			c.ok("the push started release.yml on %s: https://github.com/%s/actions/workflows/release.yml", tag, c.repo)
+			return nil
+		}
+	}
 	return c.startRelease(tag, false)
+}
+
+const (
+	releaseStartPolls = 6
+	releaseStartPoll  = 10 * time.Second
+)
+
+// releaseRuns counts release.yml's runs on tag.
+func (c *cutter) releaseRuns(tag string) (int, error) {
+	out, err := c.gh("run", "list", "--repo", c.repo, "--workflow", "release.yml", "--branch", tag, "--json", "databaseId", "--jq", "length")
+	if err != nil {
+		return 0, fmt.Errorf("looking for release.yml's runs on %s: %w", tag, err)
+	}
+	if out == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(out)
+	if err != nil {
+		return 0, fmt.Errorf("release.yml's runs on %s: %q isn't a count", tag, out)
+	}
+	return n, nil
 }
 
 func (c *cutter) startRelease(tag string, dryRun bool) error {
@@ -122,9 +155,11 @@ func nightlyTag(next version, now time.Time, tagged map[string]string) string {
 	return tag
 }
 
-// pruneNightlies deletes the nightly releases (and their tags) published
-// before now minus nightlyKeep. A failure is reported, not fatal: the
-// nightly itself is out.
+// pruneNightlies deletes the nightly releases published before now minus
+// nightlyKeep, then every nightly tag that old with no release left, with
+// a push: the nightly-tags ruleset lets the deploy key delete them, not a
+// workflow's token. A tag whose deletion failed is found again the next
+// night. A failure is reported, not fatal: the nightly itself is out.
 func (c *cutter) pruneNightlies(now time.Time) {
 	list, err := c.gh("release", "list", "--repo", c.repo, "--limit", "200", "--json", "tagName,publishedAt")
 	if err != nil {
@@ -139,14 +174,43 @@ func (c *cutter) pruneNightlies(now time.Time) {
 		c.printf("note: reading the release list: %v\n", err)
 		return
 	}
+	released := map[string]bool{}
 	for _, r := range rs {
+		released[r.TagName] = true
 		if !strings.Contains(r.TagName, "-nightly.") || r.PublishedAt.IsZero() || now.Sub(r.PublishedAt) < nightlyKeep {
 			continue
 		}
-		if _, err := c.gh("release", "delete", r.TagName, "--repo", c.repo, "--cleanup-tag", "--yes"); err != nil {
+		if _, err := c.gh("release", "delete", r.TagName, "--repo", c.repo, "--yes"); err != nil {
 			c.printf("note: deleting %s: %v\n", r.TagName, err)
 			continue
 		}
+		delete(released, r.TagName)
 		c.ok("deleted %s, published %s", r.TagName, r.PublishedAt.Format(time.DateOnly))
 	}
+	refs, err := c.git("ls-remote", "--tags", "origin")
+	if err != nil {
+		c.printf("note: listing tags to prune old nightlies: %v\n", err)
+		return
+	}
+	for tag := range remoteTags(refs) {
+		day, ok := nightlyDay(tag)
+		if !ok || released[tag] || now.Sub(day) < nightlyKeep {
+			continue
+		}
+		if _, err := c.git("push", "origin", "--delete", "refs/tags/"+tag); err != nil {
+			c.printf("note: deleting the tag %s: %v\n", tag, err)
+			continue
+		}
+		c.ok("deleted the tag %s", tag)
+	}
+}
+
+// nightlyDay is the day a nightly tag is named after.
+func nightlyDay(tag string) (time.Time, bool) {
+	_, rest, ok := strings.Cut(tag, "-nightly.")
+	if !ok || len(rest) < 8 {
+		return time.Time{}, false
+	}
+	day, err := time.Parse("20060102", rest[:8])
+	return day, err == nil
 }
