@@ -6,8 +6,8 @@ name: release
 # GitHub Release with generated notes. Tags with a "-" (v0.2.0-rc.1, the
 # nightly channel's v0.85.0-nightly.20261212) are marked as pre-releases,
 # so "latest" never points at them, and leave the tap, the demo and the
-# action alone. nightly.yml starts this workflow on its tags by hand,
-# since a tag its token pushes starts none. The public
+# action alone. nightly.yml pushes its tags with a deploy key, which
+# starts this workflow as any tag push does. The public
 # demo's image (ADR 0100) goes to ghcr.io/nordtempo/dock-demo. Dock
 # Analytics' store (ADR 0037) ships as dock-analytics-linux-{amd64,arm64}
 # in the release, which a Dock of the same version downloads when

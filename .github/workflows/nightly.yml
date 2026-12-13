@@ -2,8 +2,8 @@ name: nightly
 
 # The nightly channel: each night main's newest commit that passed ci is
 # published as a pre-release, vX.Y.Z-nightly.YYYYMMDD, by
-# `scripts/release/cut --nightly`. It pushes the tag and starts
-# release.yml on it, which builds, signs and publishes it as any release
+# `scripts/release/cut --nightly`. The tag it pushes starts release.yml,
+# which builds, signs and publishes it as any release
 # but leaves the tap, the demo and the action alone. A commit already
 # released or published, or nothing new since the last release, publishes
 # nothing. Nightlies older than 30 days are deleted. Servers on
@@ -11,10 +11,13 @@ name: nightly
 # self-update and every other server only see releases. Run it by hand
 # (on main) to publish one now.
 #
-# The release-tags ruleset (admins only) leaves v*-nightly.* tags out, so
-# this workflow's token can make and delete nightly tags, never a
-# release's; the nightly-tags ruleset stops them moving. release.yml
-# publishes only a commit whose ci passed on main, whoever tagged it.
+# Only admins may make v* tags (the release-tags ruleset) and a
+# workflow's token can't get past a ruleset, so the tag goes out with a
+# deploy key: NIGHTLY_DEPLOY_KEY, a secret of the `nightly` environment,
+# which only runs on main. release-tags leaves v*-nightly.* to the
+# nightly-tags ruleset, which admins and deploy keys bypass: nobody else
+# can make, move or delete a nightly tag, so a branch's workflow can't
+# get a build signed by tagging it.
 on:
   schedule:
     - cron: '0 1 * * *'
@@ -32,9 +35,10 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ${{ vars.RELEASE_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
+    environment: nightly
     permissions:
-      # Push the tag and delete old nightlies; start release.yml and read
-      # ci's runs.
+      # Delete old nightlies' releases; start release.yml and read ci's
+      # runs.
       contents: write
       actions: write
     steps:
@@ -48,7 +52,13 @@ jobs:
       - name: Publish a nightly
         env:
           GH_TOKEN: ${{ github.token }}
+          DEPLOY_KEY: ${{ secrets.NIGHTLY_DEPLOY_KEY }}
         run: |
+          key="$RUNNER_TEMP/deploy-key"
+          (umask 077 && printf '%s\n' "$DEPLOY_KEY" > "$key")
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+          git remote set-url --push origin "git@github.com:$GITHUB_REPOSITORY.git"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           scripts/release/cut --nightly
