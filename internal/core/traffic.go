@@ -31,6 +31,8 @@ const (
 
 	trafficTopPaths = 20
 
+	projectTrafficHours = 24
+
 	maxTrafficBots = 512
 )
 
@@ -315,6 +317,47 @@ func (c *Core) ServiceTraffic(ctx context.Context, a Actor, ref ServiceRef, r ap
 		out.Paths[i] = apitypes.TrafficPath{Method: p.Method, Path: p.Path, Requests: p.Requests, Errors: p.Errors,
 			P50MS: latencyQuantile(lat, 0.5), P95MS: latencyQuantile(lat, 0.95), P99MS: latencyQuantile(lat, 0.99)}
 	}
+	return out, nil
+}
+
+// ProjectsTraffic returns every project's requests per hour over the
+// last 24 hours, the hour so far last, counting only the environments the
+// actor sees. Projects without requests are left out.
+func (c *Core) ProjectsTraffic(ctx context.Context, a Actor) (apitypes.ProjectsTraffic, error) {
+	if err := a.require(apitypes.ScopeRead, "reading projects traffic"); err != nil {
+		return apitypes.ProjectsTraffic{}, err
+	}
+	now := time.Now().Unix()
+	first := now - now%trafficHour - (projectTrafficHours-1)*trafficHour
+	rows, err := c.store.OrgTrafficHours(ctx, store.OrgTrafficHoursParams{OrgID: a.OrgID, SinceAt: first})
+	if err != nil {
+		return apitypes.ProjectsTraffic{}, err
+	}
+	hours := map[int64][]int64{}
+	for _, r := range rows {
+		i := (r.At - first) / trafficHour
+		if i < 0 || i >= projectTrafficHours || !a.seesEnv(r.ProjectID, r.EnvironmentID) {
+			continue
+		}
+		if hours[r.ProjectID] == nil {
+			hours[r.ProjectID] = make([]int64, projectTrafficHours)
+		}
+		hours[r.ProjectID][i] += r.Requests
+	}
+	out := apitypes.ProjectsTraffic{Since: time.Unix(first, 0).UTC(), Projects: []apitypes.ProjectTraffic{}}
+	if len(hours) == 0 {
+		return out, nil
+	}
+	projects, err := c.store.ListProjects(ctx, a.OrgID)
+	if err != nil {
+		return apitypes.ProjectsTraffic{}, err
+	}
+	for _, p := range projects {
+		if h := hours[p.ID]; h != nil && p.ArchivedAt == nil {
+			out.Projects = append(out.Projects, apitypes.ProjectTraffic{Project: p.Name, Requests: h})
+		}
+	}
+	slices.SortFunc(out.Projects, func(x, y apitypes.ProjectTraffic) int { return strings.Compare(x.Project, y.Project) })
 	return out, nil
 }
 

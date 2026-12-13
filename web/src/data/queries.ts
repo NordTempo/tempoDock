@@ -106,6 +106,7 @@ export const keys = {
     s.service,
     range,
   ],
+  projectsTraffic: ["stats", "traffic", "projects"],
   serviceTraffic: (s: ServiceRef, range: TrafficRange) => [
     "stats",
     "traffic",
@@ -481,6 +482,13 @@ export const queries = {
         return { ...t, points: t.points ?? [], paths: t.paths ?? [] };
       },
       staleTime: 60_000,
+    }),
+  // Hourly points: fresh for five minutes.
+  projectsTraffic: () =>
+    queryOptions({
+      queryKey: keys.projectsTraffic,
+      queryFn: () => body(api.GET("/api/v1/traffic")),
+      staleTime: 300_000,
     }),
   tokens: () =>
     queryOptions({

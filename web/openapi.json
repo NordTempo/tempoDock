@@ -13883,6 +13883,55 @@
         ],
         "type": "object"
       },
+      "ProjectTraffic": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "requests": {
+            "description": "Requests in each of the 24 hours, oldest first; the last is the hour so far",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "project",
+          "requests"
+        ],
+        "type": "object"
+      },
+      "ProjectsTraffic": {
+        "additionalProperties": false,
+        "properties": {
+          "projects": {
+            "description": "Projects with requests in the last 24 hours, by name",
+            "items": {
+              "$ref": "#/components/schemas/ProjectTraffic"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "since": {
+            "description": "Start of the first hour",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "projects"
+        ],
+        "type": "object"
+      },
       "PromoteRequest": {
         "additionalProperties": false,
         "properties": {
@@ -88728,6 +88777,106 @@
         "summary": "Revoke every trace ingest token",
         "tags": [
           "tracing"
+        ]
+      }
+    },
+    "/api/v1/traffic": {
+      "get": {
+        "description": "Each project's requests per hour over the last 24 hours, across its environments and services, for the Projects page. Projects without requests are left out.",
+        "operationId": "projects-traffic",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectsTraffic"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Projects traffic",
+        "tags": [
+          "projects"
         ]
       }
     },

@@ -125,3 +125,34 @@ func TestTrafficHoursTrimAndPrune(t *testing.T) {
 		t.Errorf("paths after a month: %+v", top)
 	}
 }
+
+// The Projects page's traffic lines: a project's requests per hour over
+// the last 24 hours, the hour so far last, for the projects an actor sees.
+func TestProjectsTraffic(t *testing.T) {
+	h := newHarness(t)
+	ref := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
+	if _, err := h.c.AddDomain(h.ctx, testSystem, ref, apitypes.AddDomainRequest{Hostname: "shop.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	h.deploy(ref, "app:1")
+	now := time.Now().Truncate(time.Hour).Add(30 * time.Minute)
+	h.trafficTick(newCollector(), now.Add(-2*time.Hour), node.HostTraffic{Host: "shop.example.com", Requests: 4})
+	h.trafficTick(newCollector(), now, node.HostTraffic{Host: "shop.example.com", Requests: 7})
+
+	got, err := h.c.ProjectsTraffic(h.ctx, testSystem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Projects) != 1 || got.Projects[0].Project != ref.Project {
+		t.Fatalf("projects = %+v, want %s alone", got.Projects, ref.Project)
+	}
+	hours := got.Projects[0].Requests
+	if len(hours) != 24 || hours[23] != 7 || hours[21] != 4 {
+		t.Errorf("hours = %v, want 4 two hours ago and 7 in the hour so far", hours)
+	}
+
+	other := Actor{Kind: "token", OrgID: 1, Name: "blog", Scope: apitypes.ScopeRead, ProjectID: 99, ProjectName: "blog"}
+	if got, err := h.c.ProjectsTraffic(h.ctx, other); err != nil || len(got.Projects) != 0 {
+		t.Errorf("another project's token got %+v, %v; want nothing", got.Projects, err)
+	}
+}

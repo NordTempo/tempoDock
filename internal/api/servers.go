@@ -195,6 +195,15 @@ func registerServers(s *Server, a huma.API) {
 	}) (*out[apitypes.ServiceTraffic], error) {
 		return reply(s.core.ServiceTraffic(ctx, actor, in.ref(), in.Range))
 	})
+	authed(s, a, huma.Operation{
+		OperationID: "projects-traffic", Method: http.MethodGet, Path: Prefix + "/traffic",
+		Summary: "Projects traffic",
+		Description: "Each project's requests per hour over the last 24 hours, across its environments and services, " +
+			"for the Projects page. Projects without requests are left out.",
+		Tags: []string{"projects"},
+	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[apitypes.ProjectsTraffic], error) {
+		return reply(s.core.ProjectsTraffic(ctx, actor))
+	})
 	sse(s, a, huma.Operation{
 		OperationID: "service-stats-live", Method: http.MethodGet, Path: servicePathT + "/stats/live",
 		Summary: "Live service statistics", Tags: []string{"services"}, Errors: withOffline,

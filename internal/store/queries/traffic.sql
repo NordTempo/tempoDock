@@ -112,3 +112,15 @@ ORDER BY d.day;
 SELECT CAST(coalesce(sum(documents), 0) AS INTEGER) AS documents, CAST(coalesce(min(at), 0) AS INTEGER) AS since
 FROM traffic_stats
 WHERE service_id = +sqlc.arg(service_id) AND res = 3600 AND at >= +sqlc.arg(since) AND at < +sqlc.arg(until) AND documents > 0;
+
+-- OrgTrafficHours is each environment's requests per hour since a time,
+-- across its services, for the Projects page's traffic lines.
+-- name: OrgTrafficHours :many
+SELECT environments.project_id, services.environment_id, traffic_stats.at,
+       CAST(sum(traffic_stats.requests) AS INTEGER) AS requests
+FROM traffic_stats
+JOIN services ON services.id = traffic_stats.service_id
+JOIN environments ON environments.id = services.environment_id
+JOIN projects ON projects.id = environments.project_id
+WHERE projects.org_id = +sqlc.arg(org_id) AND traffic_stats.res = 3600 AND traffic_stats.at >= +sqlc.arg(since_at)
+GROUP BY environments.project_id, services.environment_id, traffic_stats.at;

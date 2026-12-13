@@ -56,11 +56,10 @@ export const useShellMode = (): ShellMode =>
   });
 
 /**
- * The left column: the project tree (or its rail) on the Projects page
- * and inside a project, the console's views on the console. The
- * organization's other views have none (useProjectsColumn; the shell
- * leaves it out there). Wide screens keep it in view while the page
- * scrolls; narrow ones put it above the page.
+ * The left column: the project tree (or its rail) inside a project, the
+ * console's views on the console. The organization's own views have none
+ * (useProjectsColumn; the shell leaves it out there). Wide screens keep
+ * it in view while the page scrolls; narrow ones put it above the page.
  */
 export function Sidebar({ mode }: { mode: ShellMode }) {
   const [open, setOpen] = useState(false);
@@ -120,12 +119,7 @@ export const columnClass = (wide: boolean) =>
  */
 export const useProjectsColumn = () =>
   useMatches({
-    select: (ms) =>
-      ms.some(
-        (m) =>
-          m.routeId === "/_app/$org/" ||
-          m.routeId.startsWith("/_app/$org/$project"),
-      ),
+    select: (ms) => ms.some((m) => m.routeId.startsWith("/_app/$org/$project")),
   });
 
 const treeKey = "dock.tree";

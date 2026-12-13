@@ -183,6 +183,7 @@ var actionPerms = map[actionKey]Perm{
 	{apitypes.ScopeRead, "listing log drains"}:                                           PermEnvView,
 	{apitypes.ScopeRead, "listing organization variables"}:                               PermVariablesRead,
 	{apitypes.ScopeRead, "listing projects"}:                                             PermEnvView,
+	{apitypes.ScopeRead, "reading projects traffic"}:                                     PermEnvView,
 	{apitypes.ScopeAdmin, "listing registry credentials"}:                                PermConnectionsManage,
 	{apitypes.ScopeRead, "listing releases"}:                                             PermEnvView,
 	{apitypes.ScopeRead, "listing services"}:                                             PermEnvView,
