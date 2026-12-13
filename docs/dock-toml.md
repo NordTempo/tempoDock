@@ -72,10 +72,10 @@ overlap = "skip"
 | `deploy.health_check_probe_timeout` | duration string | 1s to 5m |
 | `deploy.health_check_retries` | integer | 1-100 |
 | `deploy.health_check_start_period` | duration string | 1s to 1h |
-| `deploy.pre_deploy_command` | string | See [pre-deploy command](guide/deploying.md#pre-deploy-command) |
+| `deploy.pre_deploy_command` | string | See [pre-deploy command](guide/releases.md#pre-deploy-command) |
 | `deploy.pre_deploy_timeout` | duration string | 1s to 1h |
-| `deploy.pre_deploy_snapshot` | boolean | See [pre-deploy command](guide/deploying.md#pre-deploy-command); `false` turns the service's setting off |
-| `deploy.security_headers` | boolean | See [security headers](guide/domains.md#security-headers); `false` turns them off for releases from this source |
+| `deploy.pre_deploy_snapshot` | boolean | See [pre-deploy command](guide/releases.md#pre-deploy-command); `false` turns the service's setting off |
+| `deploy.security_headers` | boolean | See [security headers](guide/access.md#security-headers); `false` turns them off for releases from this source |
 | `jobs[].name` | string | Required. Lower-case letters, digits and dashes, at most 40; unique in the file |
 | `jobs[].schedule` | string | Required. Five cron fields, or `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly` |
 | `jobs[].timezone` | string | IANA name, e.g. `"Europe/Oslo"`. Default UTC |

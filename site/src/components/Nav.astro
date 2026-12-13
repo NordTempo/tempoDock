@@ -3,7 +3,12 @@ import { site } from "../site";
 import Button from "./Button.astro";
 import Logo from "./Logo.astro";
 
-/** The header: the docs and the demo (from sm up; the hero links it on phones), then the home page's sections. */
+/**
+ * The header: the docs and the demo (from sm up; the hero links it on
+ * phones), then the home page's sections, except on docs pages. Its slot
+ * goes at the right, before GitHub: the docs put their search there and
+ * leave GitHub to the footer on phones.
+ */
 interface Props {
   /** The part of the site the page belongs to, shown as the open link. */
   current?: "docs";
@@ -23,9 +28,12 @@ const links = [
   <a href="/" class="sm:mr-3"><Logo /></a>
   <a href="/docs" class:list={["text-[15px] hover:text-white", current === "docs" ? "text-white" : "text-neutral-400"]}>Docs</a>
   <a href={site.demoUrl} class="hidden text-[15px] text-neutral-400 hover:text-white sm:inline">Demo</a>
-  {links.map(([label, href]) => (
+  {current !== "docs" && links.map(([label, href]) => (
     <a href={href} class="hidden text-[15px] text-neutral-400 hover:text-white lg:inline">{label}</a>
   ))}
   <span class="flex-1"></span>
-  <Button href={site.repoUrl} size="sm">GitHub →</Button>
+  <slot />
+  <span class:list={[current === "docs" && "hidden sm:block"]}>
+    <Button href={site.repoUrl} size="sm">GitHub →</Button>
+  </span>
 </nav>

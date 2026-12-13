@@ -969,7 +969,7 @@ main() {
   convert=false
   if [[ "$node_mode" == true && -f /etc/systemd/system/dock.service ]]; then
     [[ -f "$MOVED" ]] \
-      || die "this server runs the control plane (dock.service); a node must be a separate server, or move the control plane away first (docs/guide/install.md#moving-the-control-plane)"
+      || die "this server runs the control plane (dock.service); a node must be a separate server, or move the control plane away first (docs/guide/move-control-plane.md)"
     [[ -n "${NODE_JOIN_TOKEN:-}" ]] \
       || die "set NODE_JOIN_TOKEN to turn this retired control plane into a node: run \`dock server add <name>\` against the new control plane"
     convert=true
@@ -1600,9 +1600,9 @@ CONF
         say "  The control plane is back; the apps are not yet. Next:"
         say "    sudo dock admin recover     shows what will be restored, service by service"
         say "  $restore holds every secret of the platform: delete it once this install works."
-        say "  Steps: docs/guide/install.md#the-server-is-gone"
+        say "  Steps: docs/guide/recover.md"
       else
-        say "  Next steps: docs/guide/install.md#moving-the-control-plane"
+        say "  Next steps: docs/guide/move-control-plane.md"
       fi
     fi
     if [[ "$(toml_get "$CONF" registry enabled)" == true ]]; then
@@ -1616,14 +1616,14 @@ CONF
     say "Public traffic arrives through a Cloudflare Tunnel that Dock creates (or adopts) and runs"
     say "in its dock-cloudflared container; no inbound ports are needed. On the control plane:"
     say "  dock server tunnel create|adopt <server>   (automatic for dock server add --tunnel)"
-    say "Steps: docs/guide/install.md#cloudflare-tunnel"
+    say "Steps: docs/guide/network.md#cloudflare-tunnel"
   elif [[ "$tunnel" == true ]]; then
     say "Public traffic arrives through the Cloudflare Tunnel; no inbound ports are needed."
     http_port="$(toml_get "$CONF" caddy http_port)"
     say "In Cloudflare, route all of the tunnel's traffic to http://127.0.0.1:${http_port:-80}"
     say "(not localhost: Caddy listens on IPv4 loopback only) and add a DNS record:"
     say "  *.<zone> CNAME $(toml_get "$CONF" ingress tunnel_hostname) (proxied)"
-    say "Steps: docs/guide/install.md#cloudflare-tunnel"
+    say "Steps: docs/guide/network.md#cloudflare-tunnel"
     say "Status: systemctl status dock-cloudflared"
   else
     say "Open 80/tcp and 443/tcp+udp (HTTP/3) to the internet. Keep the API and node ports private (Tailscale)."

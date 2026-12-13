@@ -2,13 +2,14 @@
 # `dock git connect NordTempo/tempoDock --dir site`).
 #
 # The docs pages render docs/guide, which is outside that context, so the
-# build takes the directory from the repository's main branch: there is no
-# copy of the guide under site/. BuildKit fetches the archive again when
-# main has moved.
+# build takes the directory from the repository at GUIDE_REF (main, or the
+# commit CI builds): there is no copy of the guide under site/. BuildKit
+# fetches the archive again when the ref has moved.
 # Bases are pinned by digest; the tag is for humans (Dependabot moves both).
 FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS build
-ADD https://github.com/NordTempo/tempoDock/archive/refs/heads/main.tar.gz /tmp/repo.tar.gz
-RUN tar -xzf /tmp/repo.tar.gz -C / --strip-components=1 tempoDock-main/docs/guide && rm /tmp/repo.tar.gz
+ARG GUIDE_REF=main
+ADD https://github.com/NordTempo/tempoDock/archive/${GUIDE_REF}.tar.gz /tmp/repo.tar.gz
+RUN tar -xzf /tmp/repo.tar.gz -C / --strip-components=1 "tempoDock-${GUIDE_REF}/docs/guide" && rm /tmp/repo.tar.gz
 ENV GUIDE_DIR=/docs/guide
 WORKDIR /site
 # Node 25 and later don't bundle corepack; it comes from npm, and it

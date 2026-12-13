@@ -44,7 +44,7 @@ export function RegistryPage() {
             server needs one. Run install.sh again on the control plane with{" "}
             <span className="font-mono">REGISTRY=1</span>, as the{" "}
             <a
-              href="https://github.com/NordTempo/tempoDock/blob/main/docs/guide/install.md#registry"
+              href="https://github.com/NordTempo/tempoDock/blob/main/docs/guide/registry.md"
               target="_blank"
               rel="noopener noreferrer"
               className="text-info underline decoration-info/50 underline-offset-[3px] hover:decoration-info"

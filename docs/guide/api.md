@@ -11,7 +11,7 @@ daemon's `listen` address. Anything they do, you can do with `curl`.
 
 These need no auth; everything else does. `/api/v1/mcp` is the MCP
 endpoint for agents (JSON-RPC, not in the spec; see
-[agents](agents.md#mcp)). `GET .../services/{s}/tunnel` carries one
+[agents](mcp.md)). `GET .../services/{s}/tunnel` carries one
 `dock connect` connection: an HTTP/1.1 upgrade to `dock-tunnel` with a
 bearer token, then raw bytes.
 
@@ -88,7 +88,7 @@ Validation errors add `errors: [{"message", "location"}]`.
 | `server_offline` | 503 | The server the operation needs isn't connected |
 | `updating` | 503 | Dock is updating itself and takes no changes until the new version runs, in a minute or two; reads work |
 | `reauth_required`, `two_factor_required`, `sso_required` | 403 | Confirm who you are again (`POST /api/v1/me/reauth`), or sign in with a second factor or through the identity provider, then retry ([two-factor](two-factor.md)) |
-| `environment_locked` | 423 | A token's change in a locked environment; `request` names the [access request](agents.md#locked-environments-and-access-requests) it became |
+| `environment_locked` | 423 | A token's change in a locked environment; `request` names the [access request](locks.md) it became |
 | `internal` | 500 | See the daemon log (`journalctl -u dock`) |
 
 A failed release is not an HTTP error: the release has `status: "failed"`,

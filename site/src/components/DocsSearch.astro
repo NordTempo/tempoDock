@@ -1,104 +1,216 @@
 ---
 /**
- * Search over the guides' titles and headings: the docs' one script.
- * The field stays hidden until the script runs, and the index
- * (/docs/headings.json, built with the site) loads on first use.
- * "/" focuses it, the arrows and Enter pick a result, Escape closes.
+ * The docs search: a field in the header that opens a search palette
+ * over every page's text. The index (/docs/search.json, built with the
+ * site) loads when it first opens. "/" or Cmd/Ctrl+K opens it from
+ * anywhere, the arrows and Enter pick a result, Escape closes. Any
+ * other button with data-docs-search opens it too.
  */
 ---
 
-<div id="docs-search" class="relative mb-5" hidden>
-  <input
-    type="search"
-    placeholder="Search headings"
-    aria-label="Search the docs' headings"
-    autocomplete="off"
-    class="w-full border border-edge bg-black px-2.5 py-1.5 text-sm text-white placeholder:text-meta focus:border-white focus:outline-none"
-  />
-  <kbd class="pointer-events-none absolute top-[7px] right-2 border border-edge px-1.5 font-mono text-[11px] text-body">/</kbd>
-  <ol class="absolute top-full right-0 left-0 z-10 max-h-[70vh] overflow-y-auto border border-t-0 border-edge bg-panel lg:w-[340px] lg:right-auto" hidden></ol>
-</div>
+<button
+  type="button"
+  data-docs-search
+  class="flex w-9 shrink-0 items-center whitespace-nowrap justify-between gap-3 border border-edge px-2.5 py-1 text-sm text-meta hover:border-neutral-500 hover:text-body sm:w-64"
+  aria-label="Search the docs"
+>
+  <span class="hidden sm:inline">Search docs</span>
+  <svg class="size-4 sm:hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3.5 3.5" /></svg>
+  <kbd data-shortcut class="hidden border border-edge px-1.5 font-mono text-[11px] text-body sm:inline">⌘K</kbd>
+</button>
+
+<dialog
+  id="docs-search"
+  aria-label="Search the docs"
+  class="docs-search m-0 mx-auto mt-[12vh] w-[min(660px,calc(100vw-32px))] max-w-none border border-edge bg-panel p-0 text-white"
+>
+  <div class="flex items-center gap-3 border-b border-edge px-4">
+    <input
+      type="search"
+      role="combobox"
+      aria-expanded="false"
+      aria-autocomplete="list"
+      placeholder="Search docs"
+      aria-label="Search the docs"
+      aria-controls="docs-search-results"
+      autocomplete="off"
+      spellcheck="false"
+      class="min-w-0 flex-1 bg-transparent py-3.5 [&::-webkit-search-cancel-button]:appearance-none text-base text-white placeholder:text-meta focus:outline-none"
+    />
+    <kbd class="border border-edge px-1.5 font-mono text-[11px] text-body">esc</kbd>
+  </div>
+  <ul id="docs-search-results" role="listbox" aria-label="Results" class="max-h-[60vh] overflow-y-auto"></ul>
+  <p data-empty class="hidden px-4 py-6 text-sm text-body"></p>
+  <div class="hidden gap-4 border-t border-line px-4 py-2 text-xs text-meta sm:flex">
+    <span>↑↓ choose</span><span>↵ open</span><span>esc close</span>
+  </div>
+</dialog>
+
+<style is:global>
+  .docs-search::backdrop {
+    background: rgb(0 0 0 / 0.72);
+  }
+  .docs-search [aria-selected="true"] a {
+    background: #171717;
+  }
+  .docs-search mark {
+    background: none;
+    color: #fff;
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--color-domains);
+    text-underline-offset: 2px;
+  }
+</style>
 
 <script>
-  /** A heading in the index: its text, its guide and its address. */
-  type Heading = { text: string; guide: string; href: string };
+  import { highlight, type Hit, matchPattern, type SearchIndex, searcher, snippet } from "../search";
 
-  const box = document.querySelector<HTMLElement>("#docs-search");
-  const input = box?.querySelector("input");
-  const list = box?.querySelector("ol");
-  if (box && input && list) {
-    let index: Promise<Heading[]> | undefined;
-    let hits: Heading[] = [];
+  const dialog = document.querySelector<HTMLDialogElement>("#docs-search");
+  const input = dialog?.querySelector("input");
+  const list = dialog?.querySelector("ul");
+  const empty = dialog?.querySelector<HTMLElement>("[data-empty]");
+  if (dialog && input && list && empty) {
+    let search: Promise<ReturnType<typeof searcher>> | undefined;
+    let hits: Hit[] = [];
     let picked = 0;
+
+    /** The search, once its index loaded; a failed load is tried again next time. */
     const load = () => {
-      index ??= fetch("/docs/headings.json").then((r) => r.json());
-      return index;
-    };
-
-    const draw = () => {
-      list.hidden = hits.length === 0;
-      list.replaceChildren(
-        ...hits.map((hit, n) => {
-          const item = document.createElement("li");
-          const link = item.appendChild(document.createElement("a"));
-          link.href = hit.href;
-          link.className = `block border-b border-line px-2.5 py-1.5 text-sm text-white hover:bg-neutral-900 ${n === picked ? "bg-neutral-900" : ""}`;
-          link.textContent = hit.text;
-          const guide = link.appendChild(document.createElement("span"));
-          guide.className = "block text-xs text-meta";
-          guide.textContent = hit.guide;
-          return item;
-        }),
-      );
-    };
-
-    const search = async () => {
-      const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
-      const all = words.length > 0 ? await load() : [];
-      const first = words[0] ?? "";
-      hits = all
-        .filter((h) => {
-          const text = `${h.text} ${h.guide}`.toLowerCase();
-          return words.every((word) => text.includes(word));
+      search ??= fetch("/docs/search.json")
+        .then((r) => {
+          if (!r.ok) throw new Error(`search index: ${r.status}`);
+          return r.json() as Promise<SearchIndex>;
         })
-        // Headings that start with what was typed come first.
-        .sort(
-          (a, b) =>
-            Number(b.text.toLowerCase().startsWith(first)) -
-            Number(a.text.toLowerCase().startsWith(first)),
-        )
-        .slice(0, 12);
-      picked = 0;
-      draw();
+        .then(searcher)
+        .catch((error: unknown) => {
+          search = undefined;
+          throw error;
+        });
+      return search;
     };
 
-    box.hidden = false;
-    input.addEventListener("focus", load);
-    input.addEventListener("input", search);
+    /** Text with its matched words in <mark>. */
+    const marked = (pieces: [string, boolean][]) =>
+      pieces.map(([text, match]) => {
+        if (!match) return document.createTextNode(text);
+        const mark = document.createElement("mark");
+        mark.textContent = text;
+        return mark;
+      });
+
+    const href = (hit: Hit) => hit.page.href + (hit.section.anchor ? `#${hit.section.anchor}` : "");
+
+    /** The results, grouped by page in the order of each page's best hit. */
+    const draw = (message?: string) => {
+      const groups: HTMLElement[] = [];
+      let options: HTMLElement | undefined;
+      let page = "";
+      hits.forEach((hit, n) => {
+        if (hit.page.href !== page || !options) {
+          page = hit.page.href;
+          const group = document.createElement("li");
+          group.setAttribute("role", "group");
+          group.setAttribute("aria-labelledby", `docs-search-group-${n}`);
+          const label = group.appendChild(document.createElement("div"));
+          label.id = `docs-search-group-${n}`;
+          label.className = "px-4 pt-3 pb-1 font-mono text-[11px] tracking-[0.1em] text-meta uppercase";
+          label.textContent = `${hit.page.group} › ${hit.page.title}`;
+          options = group.appendChild(document.createElement("ul"));
+          options.setAttribute("role", "none");
+          groups.push(group);
+        }
+        const item = document.createElement("li");
+        item.id = `docs-search-${n}`;
+        item.setAttribute("role", "option");
+        item.setAttribute("aria-selected", String(n === picked));
+        const link = item.appendChild(document.createElement("a"));
+        link.href = href(hit);
+        link.tabIndex = -1;
+        link.className = "block border-b border-line px-4 py-2 hover:bg-neutral-900";
+        const pattern = matchPattern(hit.matched);
+        const title = link.appendChild(document.createElement("span"));
+        title.className = "block text-sm font-medium text-white";
+        title.append(...marked(highlight(hit.section.heading, pattern)));
+        if (hit.section.text) {
+          const text = link.appendChild(document.createElement("span"));
+          text.className = "mt-0.5 block text-[13px] leading-snug text-body";
+          text.append(...marked(snippet(hit.section.text, pattern)));
+        }
+        link.addEventListener("mousemove", () => {
+          if (picked !== n) {
+            picked = n;
+            select();
+          }
+        });
+        options.append(item);
+      });
+      list.replaceChildren(...groups);
+      input.setAttribute("aria-expanded", String(hits.length > 0));
+      const typed = input.value.trim();
+      empty.classList.toggle("hidden", !message && (hits.length > 0 || typed === ""));
+      empty.textContent = message ?? `Nothing found for "${typed}".`;
+      select();
+    };
+
+    const select = () => {
+      for (const option of list.querySelectorAll("[role=option]"))
+        option.setAttribute("aria-selected", String(option.id === `docs-search-${picked}`));
+      const current = list.querySelector<HTMLElement>(`#docs-search-${picked}`);
+      if (current) {
+        input.setAttribute("aria-activedescendant", current.id);
+        current.scrollIntoView({ block: "nearest" });
+      } else input.removeAttribute("aria-activedescendant");
+    };
+
+    const open = () => {
+      if (dialog.open) return;
+      load();
+      dialog.showModal();
+      input.select();
+    };
+
+    input.addEventListener("input", async () => {
+      const query = input.value;
+      const run = await load().catch(() => undefined);
+      if (query !== input.value) return;
+      const found = run ? run(query, 12) : [];
+      const pages = [...new Set(found.map((hit) => hit.page.href))];
+      hits = pages.flatMap((page) => found.filter((hit) => hit.page.href === page));
+      picked = 0;
+      draw(run ? undefined : "Search could not load. Type again to retry.");
+    });
     input.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        input.value = "";
-        hits = [];
-        input.blur();
-      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         const step = event.key === "ArrowDown" ? 1 : -1;
         picked = Math.max(0, Math.min(hits.length - 1, picked + step));
-      } else if (event.key === "Enter") {
+        select();
+      } else if (event.key === "Enter" && !event.isComposing) {
         const hit = hits[picked];
-        if (hit) location.href = hit.href;
-        return;
-      } else return;
-      draw();
+        if (!hit) return;
+        dialog.close();
+        location.href = href(hit);
+      }
     });
+    // A click on the backdrop (the dialog itself, outside its box) closes it.
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+    list.addEventListener("click", (event) => {
+      if (event.target instanceof Element && event.target.closest("a")) dialog.close();
+    });
+    if (!/Mac|iPhone|iPad/.test(navigator.userAgent))
+      for (const key of document.querySelectorAll("[data-shortcut]")) key.textContent = "Ctrl K";
+    for (const button of document.querySelectorAll("[data-docs-search]"))
+      button.addEventListener("click", open);
     document.addEventListener("keydown", (event) => {
-      const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea");
-      if (event.key !== "/" || typing) return;
+      const typing =
+        event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable]");
+      const shortcut = (event.key === "k" && (event.metaKey || event.ctrlKey)) || (event.key === "/" && !typing);
+      if (!shortcut) return;
       event.preventDefault();
-      input.focus();
-    });
-    document.addEventListener("click", (event) => {
-      if (event.target instanceof Node && !box.contains(event.target)) list.hidden = true;
+      open();
     });
   }
 </script>

@@ -5,7 +5,7 @@ import { guideLinks, shellCommands } from "./src/markdown";
 
 // A static site: every page and illustration renders at build time. The
 // home page ships no JavaScript; the docs pages ship one small script,
-// their heading search. The Dockerfile serves dist/ with Caddy.
+// their search palette. The Dockerfile serves dist/ with Caddy.
 //
 // Pages are files (docs/install.html, served at /docs/install by the
 // Caddyfile). The guide's Markdown keeps its punctuation as written:

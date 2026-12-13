@@ -1,0 +1,157 @@
+# Restore a database
+
+## Restore
+
+[Backups](backups.md) and [snapshots](databases.md#snapshots) are both **restore points** of a service.
+The **Backups** tab lists them together, and one Restore action restores
+either:
+
+- A **template database** restores into a **new** service, `db-restored`
+  by default, and `db` keeps running untouched. Look at the data (the Data
+  panel works on it), then **Use db-restored**: every `${{db.KEY}}`
+  reference in the environment's variables becomes `${{db-restored.KEY}}`
+  and the services using it redeploy. Switching back is the same action
+  the other way, and `db` stays until you archive it.
+- **Any other service** restores a backup or a snapshot **in place**,
+  after a safety snapshot (see [Snapshots](databases.md#snapshots)): nothing refers
+  to it by name. The service stops, the safety snapshot keeps what its
+  volumes hold, the volumes in the backup are emptied and filled, and it
+  starts again. If that fails the safety snapshot is put back; restoring
+  it later undoes the restore. A volume added after the backup is left as
+  it is; one removed since must be added back first. To look at old data
+  without stopping anything, restore a backup into a copy instead
+  (`--as NAME`): a new service with the same settings, variables and
+  volumes and no domains, filled from the backup before it starts on the
+  image the service runs. The copy runs with the same variables as the
+  original, so one that sends mail or calls other systems does that
+  too. Archive the copy when you are done.
+
+From the CLI:
+
+```sh
+dock backup restore -s db --snapshot 4cf53263          # into db-restored
+dock volume snapshot restore 12 -s db                  # the same, from a snapshot
+dock backup restore -s uploads --snapshot 9d2c11f0 --in-place   # a service's volumes, in place
+dock backup restore -s uploads --snapshot 9d2c11f0 --as uploads-old   # or into a copy, nothing stops
+dock service switch-references db --to db-restored --dry-run   # who would redeploy
+dock service switch-references db --to db-restored     # use it
+dock service switch-references db-restored --to db     # switch back
+```
+
+A backup's restore gets new credentials, a snapshot's keeps the
+snapshot's. The switch needs every referenced key on the new service, and
+is refused while the environment has other staged changes (apply or
+discard them first). Literal URLs naming the host (`postgres://db:5432`)
+are not rewritten; use references so a switch catches them.
+
+The new service is no place to switch to until its restore succeeded: the
+switch is refused while the restore runs, and after it failed. A failed
+restore raises an alert and archives its service as
+`db-restored-failed-<restore id>`, volume kept for a look, so the name is
+free: run the restore again.
+
+Restores read only the repository backups go to now. A backup whose
+snapshot is in another one (its storage connection's endpoint or bucket
+changed, say) says so on Settings, Backups, Restore is off for it, and it is
+restored by hand.
+
+By hand, with the repository password: `restic -r <repository> restore
+<snapshot> --target <dir>` (locally, the repository is the
+`dock_backups_*` volume on the server). A volume backup holds one folder
+per volume. A service's scheduled snapshots are tagged `dock-s<id>`, its
+manual ones `dock-s<id>-manual`.
+
+A Postgres backup read by hand is one file, `/postgres.dump`: a 21-byte
+line `DOCKPG1 <length>`, the roles as SQL of that length, then the
+`pg_dump -Fc` archive. Take the two apart before `pg_restore`:
+
+```sh
+restic -r <repository> dump <snapshot> /postgres.dump > backup.bin
+n=$(head -c 21 backup.bin | cut -c9- | sed 's/^0*//')        # the length of the roles
+tail -c +22 backup.bin | head -c "${n:-0}" > roles.sql        # psql -f roles.sql
+tail -c +$((22 + ${n:-0})) backup.bin | pg_restore --no-owner --no-acl -d app
+```
+
+A file that starts with `PGDMP` is a backup from before roles were saved:
+pipe it into `pg_restore` as it is.
+
+## Point-in-time restore
+
+A daily dump loses up to a day. A Postgres template database (`postgres`,
+`pgvector`) with **point-in-time restore** on restores to any moment of the
+last days instead: Postgres hands each finished piece of its write-ahead
+log (WAL) to a small archiver next to the database, which stores it,
+encrypted, beside the backups; a base backup joins each daily dump (a
+`dock backup run` by hand takes the dump alone). It
+needs backups on a storage connection ([Where backups go](backups.md#where-backups-go)),
+and an operator turns it on per database:
+
+```sh
+dock backup pitr on db --days 7     # restarts db once, then takes a base backup
+dock backup list db                 # the restorable window, and how archiving does
+dock backup restore db --to-time 2026-11-17T14:01Z              # into db-restored
+dock backup restore db --to-time 2026-11-17T15:01+01:00 --in-place
+dock backup restore db --to-time latest --as db-now             # the newest moment archived
+dock backup pitr off db             # restarts db without archiving
+```
+
+- **The window** runs from the oldest base backup to the newest archived
+  WAL, usually under a minute behind (`archive_timeout` is 60 s). Times are
+  UTC unless they carry an offset. It is a list of ranges: usually one,
+  and one more each time archiving stopped and started again (turned off
+  and on, an in-place restore). `dock backup list` and the Backups tab
+  show each; a time between two is refused.
+- **Latest** (`--to-time latest`, the "latest" shortcut in the dialog)
+  restores the newest moment archived without naming a time: up to a
+  minute behind a running database, the last commit of a stopped one.
+  The restore says which moment it was.
+- **Into a new service** (`db-restored`, or `--as`) with the credentials
+  db had; check it, then **Use db-restored** as for any restore.
+  `--in-place` stops db, keeps what it holds in a safety snapshot
+  (restoring that one undoes it), restores, and starts it again; the
+  window starts over with a new base backup.
+- **Refusals** name what is possible: a time before the oldest base
+  backup, or past what the archive holds, or a lost WAL segment, says the
+  latest time it can reach. A quiet database's last minute may not be
+  archived yet: wait a minute and ask again. While the storage can't be
+  reached nothing restores to a time, and the refusal says so.
+- **Storage**: base backups deduplicate from day to day, so they cost
+  about the database's size; WAL costs about the database's writes for
+  the days kept, compressed. Retention runs with the daily backup. A
+  backup move (`dock backup move`) starts the window over in the new
+  storage.
+- **Turning it off** keeps the window until it ages out with the daily
+  backups; it ends with the database's last commit before the restart.
+  Turned on again, the window starts over with a new base backup: times
+  before it was off and after it came back restore, a time in between is
+  refused with the gap's ends and the ranges that restore. If the restart
+  fails before the database stopped, it still archives, so point-in-time
+  restore stays on and the audit log says so: fix what failed the release
+  and turn it off again.
+- **A stopped database** keeps its window, up to its last commit, and
+  restores into a new service like a running one; `--to-time latest`
+  gets that last commit.
+
+### When archiving stalls
+
+If the storage stops answering, or its keys stop working, Postgres keeps
+every WAL file it couldn't archive, and the database's disk fills until
+archiving catches up. Before that happens, the archiver's health check
+fails and an alert opens ("Archiving of shop/production/db is behind"): a
+finished WAL file waited over 5 minutes, or the waiting WAL takes over
+1 GB or a tenth of the database's disk. The alert and `dock backup list db`
+say how much waits, how long, and the last upload error. It resolves by
+itself once archiving catches up.
+
+To recover:
+
+1. Fix the storage (`dock storage`), and the archiver uploads what waits;
+   nothing is lost meanwhile, it is only not off the server yet.
+2. If the disk is close to full and the storage can't be fixed in time,
+   `dock backup pitr off db`. db restarts without archiving, and Postgres
+   frees the waiting WAL at its next checkpoint (within 5 minutes). The archive
+   settings are on db's command line, so only that restart drops them, not
+   a reload. Turn it on again when the storage works; it starts a new
+   window with a base backup.
+3. A database whose disk already filled stops writing. Free space on the
+   server (or grow the volume), then turn point-in-time restore off as in 2.

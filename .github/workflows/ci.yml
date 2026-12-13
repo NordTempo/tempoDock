@@ -475,5 +475,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm build
-      - run: docker build .
+      # The image renders the guide of the commit under test, not main's.
+      - run: docker build --build-arg GUIDE_REF=${{ github.event.pull_request.head.sha || github.sha }} .
 

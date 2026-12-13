@@ -74,7 +74,7 @@ func Handler(c *core.Core, opts Options) http.Handler {
 		Hold:    c.BeginChange,
 		Docs: mcpkit.Docs{
 			FS: guide.Pages, URI: "dock://docs/",
-			IndexDescription: "Index of the Tempo Dock guide and the words it uses (project, environment, service, release, ...).",
+			IndexDescription: "Index of the Tempo Dock guide: every page by section. dock://docs/words has the words it uses (project, environment, service, release, ...).",
 		},
 		Hints:  hints,
 		Logger: opts.Logger,
@@ -152,7 +152,7 @@ const instructions = `Tempo Dock deploys Docker apps to your own servers. You ac
 - A locked environment turns a change into an access request a person approves or rejects: tell the user, then wait_for_request; don't retry. Any tool takes reason, the approver reads it; request_access asks first.
 - Data tools follow your Data panel grants: data_status says what you may do and which grants give it (without access it is the only data tool listed). Tokens never write production data.
 - Only a person archives services or projects, deletes snapshots, locks environments or creates tokens, and nothing deletes volumes: say so; don't work around it (e.g. with run_command).
-- Every change is audited. dock://docs/agents is the full guide.`
+- Every change is audited. dock://docs/mcp is the full guide.`
 
 var hints = map[apitypes.ErrorCode]string{
 	apitypes.CodeForbidden:        "The token can't do this. Stop and tell the user what refusal says (why, and who or what can allow it); don't look for another credential or a workaround.",

@@ -28,7 +28,7 @@ import { headlines, Inline, Notes } from "./Notes";
 // The console's Updates page (ADR 0028, mock A): the newer releases' notes
 
 const UPGRADING =
-  "https://github.com/NordTempo/tempoDock/blob/main/docs/guide/install.md#upgrading";
+  "https://github.com/NordTempo/tempoDock/blob/main/docs/guide/upgrading.md";
 
 const NOTES_SHOWN = 10;
 

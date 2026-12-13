@@ -149,7 +149,7 @@ export const topics: Record<TopicId, Topic> = {
       "A builder builds one release at a time unless set to more; the top bar's count opens what builds and what waits.",
     ],
     related: ["services", "previews", "logs"],
-    guide: "deploying#how-a-release-goes-live",
+    guide: "releases#how-a-release-goes-live",
     words:
       "release rollback restart cancel build github git push cutover compose queue builder waiting",
   },
@@ -391,7 +391,7 @@ export const topics: Record<TopicId, Topic> = {
       "A job still running when it comes due again is skipped; --overlap allow runs up to 4 at once, --concurrency sets how many.",
     ],
     related: ["deploying", "logs", "data"],
-    guide: "deploying#scheduled-jobs",
+    guide: "jobs",
     words: "cron schedule run command shell migrate one-off",
   },
 
@@ -487,7 +487,7 @@ export const topics: Record<TopicId, Topic> = {
       "They stay on the server until an operator sets a repository off it.",
     ],
     related: ["data", "services", "servers"],
-    guide: "databases#backups",
+    guide: "backups",
     words:
       "restore snapshot restic dump pg_dump schedule pitr point in time wal",
   },
@@ -683,7 +683,7 @@ export const topics: Record<TopicId, Topic> = {
       "Replay records a sampled share of page loads, only on sites that turn it on, and waits for dock.consent(true) by default.",
     ],
     related: ["errors", "requests", "status-pages"],
-    guide: "watching#analytics",
+    guide: "analytics",
     words:
       "visitors pageviews vitals lcp replay funnel goal site events track bounce exit users retention cohort returning",
   },
@@ -754,7 +754,7 @@ export const topics: Record<TopicId, Topic> = {
       "A lock stops agents (any token, CI too); locked for people too, it holds people and GitHub pushes as well.",
     ],
     related: ["errors", "access", "agents"],
-    guide: "watching#alerts",
+    guide: "alerts",
     words:
       "notify slack discord pushover email webhook lock approve request inbox",
   },
@@ -785,7 +785,7 @@ export const topics: Record<TopicId, Topic> = {
       "Most fixes are a rebuild on a newer base image, or for an image deployed by tag, Update.",
     ],
     related: ["deploying", "alerts", "services"],
-    guide: "watching#images",
+    guide: "images",
     words: "cve vulnerability scan sbom security update newer image",
   },
 
@@ -951,7 +951,7 @@ export const topics: Record<TopicId, Topic> = {
       "Without the registry, builds run where the app runs.",
     ],
     related: ["servers", "deploying"],
-    guide: "deploying",
+    guide: "builds",
     words: "builder buildkit build parallel memory cpu timeout previews scans",
     operator: true,
   },
@@ -977,7 +977,7 @@ export const topics: Record<TopicId, Topic> = {
       "--json output and exit codes are stable for scripts.",
     ],
     related: ["agents", "start", "deploying"],
-    guide: "README#commands-at-a-glance",
+    guide: "commands",
     words:
       "terminal command line json context link apply toml version update install",
   },
@@ -1008,7 +1008,7 @@ export const topics: Record<TopicId, Topic> = {
       "A token limited to one project can't see the others.",
     ],
     related: ["access", "cli", "alerts"],
-    guide: "agents#mcp",
+    guide: "mcp",
     words: "mcp claude agent ai bot ci token",
   },
 };

@@ -6,7 +6,7 @@ Status: accepted (decided by the agent, on Saile's direction)
 
 Upgrading meant downloading a release by hand, checking it against
 `SHA256SUMS` and re-running `deploy/install.sh` as root on the control
-plane, then on every node ([install](../guide/install.md#upgrading)).
+plane, then on every node ([install](../guide/upgrading.md)).
 Operators could not tell from the console that a release was out, and
 nothing stopped them from skipping the backup the guide asks for.
 

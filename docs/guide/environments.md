@@ -1,0 +1,114 @@
+# Environments
+
+## Staging and production
+
+Each environment deploys on its own. A source deploy or git push builds
+in that environment, with its variables at build time and at runtime.
+Each service connects to a branch on its own, for example web in staging
+to `main` and in production to `release`:
+
+```sh
+dock git connect acme/shop -p shop -e staging -s web --branch main
+dock git connect acme/shop -p shop -e production -s web --branch release
+```
+
+To run the exact image you tested, build it once in CI and deploy it by
+digest (`ghcr.io/acme/web@sha256:...`) to each environment, with `dock
+deploy --image` or the [GitHub Action](github-actions.md): a tag can
+move between the two deploys. A prebuilt image keeps the build-time
+values it was built with, so build it with settings that don't depend on
+the environment and read the rest at runtime.
+
+In the UI, the Projects page shows each project with something going on
+as a grid of its services by environment: between two environments it
+says whether they run the same, a newer or an older image, which
+settings differ, or that the image failed in the later one. The
+project's Compare page shows two environments side by side.
+
+## Clone an environment
+
+```sh
+dock environment clone staging staging-2               # nothing deployed
+dock environment clone production staging --deploy     # and run the same images
+```
+
+Creates a new environment with the source's services, settings, variables
+and volumes as they are live there.
+It is placed like `dock environment create`: the kind comes from `--kind`
+or the name, and it goes to the project's server for that kind.
+
+| What | In the clone |
+|---|---|
+| Services and settings | Copied, archived services left out |
+| Volumes | New and empty, created on each service's first deploy |
+| Variables | Live at once. Values that are only references are always copied, except a reference to an organization variable (`${{org.KEY}}`), which is copied only if you may edit variables across the whole organization. Other values are copied if you may read them (admin), but never between production and non-production unless an admin passes `--copy-values` (the output then lists them). Otherwise database templates get new credentials and the rest are listed for you to set |
+| Domains, git connections, releases, backups, staged changes | Not copied; the output counts them |
+
+Nothing runs until you deploy. `--deploy` deploys the images serving in
+the source, one service at a time, and follows them. An image in the
+registry is pinned by its digest; on the same server any image is reused
+by image ID; otherwise the image is deployed by its reference, which
+pulls its tag again if the server doesn't have it, so deploy the source
+by digest to be sure the clone runs the same image. It needs read on the source and deploy on the project.
+
+## Move an environment to another server
+
+```sh
+dock env move staging --to homelab     # asks first, then follows each step
+dock env move staging --status         # the running or latest move
+```
+
+Operators move an environment when a server joins or is retired,
+without downtime; the UI has the same in the environment's settings. Everything is checked
+first: the server accepts the environment's kind, both servers are online
+and run Dock 0.34.0 or later (`dock update apply` updates them), and the
+target has the memory, disk, images and Cloudflare tunnels. Then:
+
+| Step | What happens |
+|---|---|
+| prepare | Images, network and volumes are made on the target |
+| sync | Volumes and snapshots copy while the services keep running, in passes that each send only what changed |
+| stop | Caddy holds the environment's requests and its containers stop cleanly on the source |
+| copy | A last exact pass, then a check pass that must find no difference; the services copy side by side |
+| start | Every service starts on the target and passes its health check: the ones with volumes first, each group side by side |
+| switch | The environment, routes, domains and placement point at the target, in one go; the hold ends |
+| cleanup | The source's containers go |
+
+Requests wait during the hold instead of failing. `--max-hold` (default
+30 s, 5 to 600) bounds it: a move whose final copy would not fit fails
+during sync, before anything stopped. A pass sends a changed file whole,
+so the hold grows with the files written during the move, not with the
+volume: a settled 400 MB Postgres taking writes to a small table held
+requests for about 4 s on e2e servers, a freshly loaded one (autovacuum
+rewriting its new 400 MB table) for 13 s. A failure before the switch rolls
+back: the environment stays where it was, its data untouched. After the
+switch the source keeps forwarding the services' domains to the target
+until the source server is removed, so DNS can catch up; Cloudflare
+domains follow by themselves, and the move lists the DNS records to
+change for the rest. The source's volumes stay as a last copy until you
+remove them (the move names them). A deploy during a move waits for it;
+`dock run` and jobs run except in the hold; backups, snapshots and
+restores are refused until it ends. The environment's lock applies to the
+move itself. To empty a whole server, see
+[draining a server](servers.md#moving-environments-and-draining-a-server).
+
+## Delete an environment
+
+On the environment's **Settings** tab, choose **Delete** at the bottom and
+type its name, or run:
+
+```sh
+dock environment delete staging -p shop --confirm staging
+```
+
+Its services are archived, then their containers, its network, volumes
+and volume snapshots are removed from its server, its sites' analytics
+events from the analytics store, and everything Dock knows of it
+(releases, variables, domains, jobs, the tokens limited to it) is deleted,
+which frees its name and its domains. Closed previews cloned from it go
+too. Its activity stays in the audit log and its backups in their restic
+repository; the answer says where. It takes an admin of the whole
+organization, with its server online, and can't be undone. The project's
+only environment can't be deleted (archive the project instead), a
+preview is closed rather than deleted, and open previews cloned from it
+are closed first.

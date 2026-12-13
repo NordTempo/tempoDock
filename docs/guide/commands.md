@@ -1,0 +1,20 @@
+# All CLI commands
+
+Every command takes `--json`. Exit codes are in [CLI conventions](../cli.md#exit-codes).
+`dock env clone`, `lock`, `unlock`, `move` and `previews` are the `dock environment` commands under a shorter name.
+
+| Area | Commands |
+|---|---|
+| Auth and servers | `dock login`, `dock logout`, `dock whoami`, `dock version`, `dock self-update`, `dock me name\|password\|two-factor\|email`, `dock context add\|list\|use\|current\|remove`, `dock mcp` |
+| Organizations | `dock org list\|use\|create\|rename\|delete\|join`, `dock org members`, `dock org member role\|remove`, `dock org invite\|invites\|invites revoke`, `dock org env list\|set\|unset\|redeploy`, `dock org locks`, `dock org two-factor` |
+| Where you deploy | `dock link`, `dock unlink`, `dock project list\|create\|rename\|export\|archive\|delete\|pin`, `dock export`, `dock apply FILE`, `dock import compose`, `dock compose follow\|status\|sync\|unfollow`, `dock template list\|show\|use\|save\|remove`, `dock environment list\|create\|clone\|delete\|lock\|unlock\|move\|previews`, `dock service list\|create\|show\|update\|start\|stop\|archive\|switch-references` |
+| Deploys | `dock deploy`, `dock status`, `dock queue`, `dock logs`, `dock diagnose`, `dock releases`, `dock release list\|show\|wait\|cancel\|rollback`, `dock rollback`, `dock restart`, `dock git connect\|status\|deploy\|disconnect`, `dock github status\|installations\|app\|install\|assign\|unassign\|repos` |
+| Run commands | `dock run`, `dock exec`, `dock runs`, `dock runs show`, `dock job list\|set\|run\|history\|enable\|disable\|remove`, `dock connect` |
+| Config | `dock env set\|unset\|list\|import`, `dock changes`, `dock apply`, `dock discard`, `dock volume list\|add`, `dock registry login\|logout\|credentials` |
+| Domains and access | `dock domain add\|list\|check\|remove\|generate`, `dock access public\|password\|login`, `dock uptime list\|add\|update\|remove\|domains`, `dock cloudflare zones\|records\|redirects`, `dock certificate list\|add\|remove` |
+| Databases and backups | `dock service create NAME --template postgres\|redis`, `dock backup list\|run\|log\|restore\|schedule\|status\|configure\|move`, `dock volume snapshot [list\|restore\|delete]` |
+| Data | `dock db status\|setup\|settings\|tables\|schema\|rows\|keys\|key\|query\|history\|saved\|changes\|apply\|policy\|sensitive\|health\|queries\|sessions\|storage\|cancel` |
+| Watch | `dock alerts`, `dock alerts resolve`, `dock alerts channel add\|list\|test\|remove`, `dock alerts heartbeat set\|test\|remove`, `dock errors`, `dock errors show\|resolve`, `dock traffic`, `dock analytics sites\|stats\|errors\|vitals\|replays\|goals\|funnels\|site\|enable\|disable\|defaults\|server`, `dock logs drain add\|list\|test\|remove`, `dock traces`, `dock metrics`, `dock vulns`, `dock images`, `dock image-updates`, `dock scan`, `dock sbom`, `dock status-page`, `dock incident`, `dock maintenance`, `dock audit`, `dock request list\|show\|wait` |
+| Access | `dock group`, `dock grant`, `dock role`, `dock can`, `dock agent settings\|rules`, `dock platform token\|access-model\|access-diff` |
+| Admin | `dock token list\|create\|revoke`, `dock user list\|create\|disable\|enable\|delete\|reset-password`, `dock server list\|show\|add\|update\|rename\|disk\|prune\|checks\|drain\|tunnel\|revoke\|rotate-key\|remove`, `dock builder list\|add\|update\|remove`, `dock features`, `dock scanning`, `dock analytics on\|off\|server`, `dock tracing on\|off`, `dock address set\|remove`, `dock email set\|test\|log\|off`, `dock cloudflare add\|set\|refresh\|retry\|remove`, `dock storage add\|set\|rename\|remove`, `dock registry`, `dock registry prune\|migrate`, `dock update`, `dock update apply`, `dock security operators-two-factor`, `dock sso list\|add\|set\|remove\|invite-only\|password-sign-in` |
+| On the server | `dock serve`, `dock admin bootstrap\|caddy-config\|registry-config\|registry-storage\|firewall`, `dock admin backup\|restore\|fetch-backup\|recover\|update`, `dock admin reset-2fa`, `dock admin password-sign-in`, `dock node join\|set-control-plane` |

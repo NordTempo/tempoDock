@@ -261,7 +261,7 @@ func printUpdateStatus(g *globals, st apitypes.UpdateStatus, notes bool) error {
 		g.io.Warnf("The last update %s: %s", strings.ReplaceAll(l.Status, "_", " "), l.Error)
 	}
 	if !st.Updater {
-		g.io.Warnf("This control plane has no updater (dock-update.path). Update it by hand once with install.sh from the new release (docs/guide/install.md#upgrading); later updates can run from here.")
+		g.io.Warnf("This control plane has no updater (dock-update.path). Update it by hand once with install.sh from the new release (docs/guide/upgrading.md); later updates can run from here.")
 	}
 	t := g.io.Table("server", "status", "version", "update")
 	for _, s := range st.Servers {

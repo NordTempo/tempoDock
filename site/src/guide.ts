@@ -13,30 +13,6 @@ export const guideDir = resolve(process.env["GUIDE_DIR"] ?? "../docs/guide");
 /** The guide's place in the repository, for links out to GitHub. */
 const guideRepoPath = "docs/guide/";
 
-/**
- * The docs' order: sections and the guides in each, by file name. A guide
- * in docs/guide that isn't here fails the build (docs.ts), so a new page
- * gets a place.
- */
-export const sections = [
-  ["Start", ["install", "getting-started"]],
-  [
-    "Deploy",
-    [
-      "deploying",
-      "variables",
-      "domains",
-      "previews",
-      "templates",
-      "github-actions",
-    ],
-  ],
-  ["Data", ["databases", "data"]],
-  ["Watch", ["watching", "tracing", "status-pages"]],
-  ["Team", ["organizations", "two-factor", "sso", "email"]],
-  ["Automate", ["agents", "api"]],
-] as const;
-
 /** The page a guide's file is served at: README.md is the docs' front page. */
 export const guideHref = (slug: string) =>
   slug === "readme" ? "/docs" : `/docs/${slug}`;

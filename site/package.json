@@ -10,7 +10,7 @@
     "preview": "astro preview",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "check": "astro check && biome check ."
+    "check": "astro check && biome check . && node --test src/*.test.ts"
   },
   "dependencies": {
     "@astrojs/markdown-satteri": "0.4.7",

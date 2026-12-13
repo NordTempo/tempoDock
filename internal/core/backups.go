@@ -463,7 +463,7 @@ func notRestorableHere(from, current string) string {
 	if repoLabel(from) == repoLabel(current) {
 		return ""
 	}
-	return fmt.Sprintf("its snapshot is in %s, but Dock restores only from where backups go now, %s; restore it by hand with restic and the repository password (docs/guide/databases.md#restore)",
+	return fmt.Sprintf("its snapshot is in %s, but Dock restores only from where backups go now, %s; restore it by hand with restic and the repository password (docs/guide/restore.md#restore)",
 		repoWords(from), repoWords(current))
 }
 
