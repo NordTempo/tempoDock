@@ -126,8 +126,8 @@ type ghRelease struct {
 	} `json:"assets"`
 }
 
-// Releases lists the newest 100 releases, pre-releases included (a month
-// of nightlies leaves room for the releases), without drafts and tags that
+// Releases lists the newest 100 releases, pre-releases included (the 20
+// nightlies kept leave room for the releases), without drafts and tags that
 // aren't release versions.
 func (g *GitHub) Releases(ctx context.Context) ([]Release, error) {
 	var list []ghRelease

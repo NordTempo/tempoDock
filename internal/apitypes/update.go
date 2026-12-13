@@ -45,7 +45,7 @@ type UpdateChannel string
 const (
 	// UpdateChannelStable offers releases only.
 	UpdateChannelStable UpdateChannel = "stable"
-	// UpdateChannelNightly offers pre-releases too: each night's build of
+	// UpdateChannelNightly offers pre-releases too: the builds of
 	// main (vX.Y.Z-nightly.YYYYMMDD), to try changes before a release.
 	UpdateChannelNightly UpdateChannel = "nightly"
 )

@@ -1,12 +1,13 @@
 name: nightly
 
-# The nightly channel: each night main's newest commit that passed ci is
-# published as a pre-release, vX.Y.Z-nightly.YYYYMMDD, by
+# The nightly channel: every 4 hours main's newest commit that passed ci
+# is published as a pre-release, vX.Y.Z-nightly.YYYYMMDD, by
 # `scripts/release/cut --nightly`. The tag it pushes starts release.yml,
 # which builds, signs and publishes it as any release
 # but leaves the tap, the demo and the action alone. A commit already
 # released or published, or nothing new since the last release, publishes
-# nothing. Nightlies older than 30 days are deleted. Servers on
+# nothing, so a quiet day costs a few seconds a run. All but the newest
+# 20 nightlies are deleted. Servers on
 # `dock update channel nightly` are offered them; install.sh, the CLI's
 # self-update and every other server only see releases. Run it by hand
 # (on main) to publish one now.
@@ -20,7 +21,7 @@ name: nightly
 # get a build signed by tagging it.
 on:
   schedule:
-    - cron: '0 1 * * *'
+    - cron: '0 */4 * * *'
   workflow_dispatch:
 
 permissions:

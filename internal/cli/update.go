@@ -61,9 +61,9 @@ func newUpdateChannelCmd(g *globals) *cobra.Command {
 		Use:   "channel [stable|nightly]",
 		Short: "Show or choose which releases updates offer (operator)",
 		Long: `stable (the default) offers releases only. nightly offers pre-releases too:
-each night's build of main, vX.Y.Z-nightly.YYYYMMDD, to try changes on your
-own servers before they are released to everyone. Nothing updates by
-itself; ` + "`dock update apply`" + ` takes the newest the channel offers.
+main's builds, vX.Y.Z-nightly.YYYYMMDD, published every 4 hours when main
+changed, to try changes on your own servers before they are released to
+everyone. Nothing updates by itself; ` + "`dock update apply`" + ` takes the newest the channel offers.
 
 Back on stable, the control plane keeps the nightly it runs until a newer
 release is out.`,
