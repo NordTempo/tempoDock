@@ -137,14 +137,16 @@ func TestNightlyWithNothingSinceTheRelease(t *testing.T) {
 }
 
 func TestPruneNightliesKeepsTheNewest(t *testing.T) {
-	// 22 nightlies over 11 days, two a day, and a release; the release of
-	// the oldest nightly is gone already.
-	refs := "r\trefs/tags/v0.84.0\n"
-	var tags []string
-	for d := 1; d <= 11; d++ {
+	// 45 nightlies and a release. By version the oldest three go: an older
+	// minor's despite its later date, then the first day's base and .2
+	// (its .10 sorts above them). A newer minor's earlier date stays.
+	old, day1, day1second := "v0.84.1-nightly.20261230", "v0.85.0-nightly.20261201", "v0.85.0-nightly.20261201.2"
+	tags := []string{old, "v0.86.0-nightly.20261201", day1, day1second, day1 + ".10"}
+	for d := 2; d <= 21; d++ {
 		day := fmt.Sprintf("v0.85.0-nightly.202612%02d", d)
 		tags = append(tags, day, day+".2")
 	}
+	refs := "r\trefs/tags/v0.84.0\n"
 	for _, tag := range tags {
 		refs += "x\trefs/tags/" + tag + "\n"
 	}
@@ -164,8 +166,11 @@ func TestPruneNightliesKeepsTheNewest(t *testing.T) {
 		gh: func(args ...string) (string, error) {
 			switch args[1] {
 			case "view":
-				if args[2] == tags[0] {
-					return "", fmt.Errorf("release not found")
+				switch args[2] {
+				case old:
+					return "", fmt.Errorf("gh release view: HTTP 502")
+				case day1:
+					return "", fmt.Errorf("gh release view: exit status 1: release not found")
 				}
 			case "delete":
 				releasesDeleted = append(releasesDeleted, args[2])
@@ -174,11 +179,10 @@ func TestPruneNightliesKeepsTheNewest(t *testing.T) {
 		},
 	}
 	c.pruneNightlies()
-	slices.Sort(tagsDeleted)
-	if want := tags[:2]; !slices.Equal(tagsDeleted, want) {
+	if want := []string{day1second, day1}; !slices.Equal(tagsDeleted, want) {
 		t.Errorf("tags deleted %v, want %v", tagsDeleted, want)
 	}
-	if want := tags[1:2]; !slices.Equal(releasesDeleted, want) {
+	if want := []string{day1second}; !slices.Equal(releasesDeleted, want) {
 		t.Errorf("releases deleted %v, want %v", releasesDeleted, want)
 	}
 }

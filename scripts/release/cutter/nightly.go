@@ -10,9 +10,10 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// nightlyKeep is how many nightlies stay published, newest first: the
-// updater lists 100 releases, and the releases must stay among them.
-const nightlyKeep = 20
+// nightlyKeep is how many nightlies stay published, newest first: a week
+// of six a day, so a server's nightly keeps its assets that long, and few
+// enough that the releases stay among the 100 the updater lists.
+const nightlyKeep = 42
 
 // nightly publishes main's newest commit that passed ci as a pre-release
 // on the nightly channel: vX.Y.Z-nightly.YYYYMMDD, where vX.Y.Z is the
@@ -177,11 +178,16 @@ func (c *cutter) pruneNightlies() {
 	}
 	slices.SortFunc(nightlies, func(a, b string) int { return semver.Compare(b, a) })
 	for _, tag := range nightlies[min(nightlyKeep, len(nightlies)):] {
-		if _, err := c.gh("release", "view", tag, "--repo", c.repo, "--json", "tagName"); err == nil {
+		_, err := c.gh("release", "view", tag, "--repo", c.repo, "--json", "tagName")
+		switch {
+		case err == nil:
 			if _, err := c.gh("release", "delete", tag, "--repo", c.repo, "--yes"); err != nil {
 				c.printf("note: deleting %s: %v\n", tag, err)
 				continue
 			}
+		case !strings.Contains(err.Error(), "release not found"):
+			c.printf("note: looking up the release of %s: %v\n", tag, err)
+			continue
 		}
 		if _, err := c.git("push", "origin", "--delete", "refs/tags/"+tag); err != nil {
 			c.printf("note: deleting the tag %s: %v\n", tag, err)

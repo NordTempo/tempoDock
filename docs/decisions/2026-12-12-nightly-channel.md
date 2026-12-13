@@ -19,7 +19,7 @@ soaked there.
 | Tags | Only admins may make `v*` tags (`release-tags`), and GitHub lets neither a workflow's token nor GitHub Actions past a repository ruleset. The tag goes out with a write deploy key, `NIGHTLY_DEPLOY_KEY`, a secret of the `nightly` environment that only runs on main. `release-tags` excludes `v*-nightly.*`; the `nightly-tags` ruleset covers them, bypassed by admins and deploy keys. Leaving nightly tags open to write access was tried and undone the same day: `release.yml` runs from the tagged commit, so a tag on a branch whose `release.yml` skips the ci check would get a signed build. A push with the key starts `release.yml` itself; `cut --nightly` starts it only if no run shows up |
 | The build | `release.yml` unchanged: same build, signature, attestation and asset list. Pre-releases skip the Homebrew tap, the GitHub Action and the demo image |
 | Not gated on e2e | `e2e/nightly.sh` has failed every night for weeks on flaky scenarios and the perf bench; gating on it would publish nothing. ci on main gates, as for a release, and our prod is the soak |
-| Retention | All but the newest 20 nightlies (by version) are deleted by every run, published or not: the release through the API, the tag with a push of the deploy key. The updater lists 100 releases, so 20 nightlies leave room for the releases. Kept by count, not age, since a busy day can publish six |
+| Retention | All but the newest 42 nightlies (by version) are deleted by every run, published or not: the release through the API, the tag with a push of the deploy key. The updater lists 100 releases, so 42 nightlies leave room for the releases. Kept by count, not age: 42 is a week of six a day, so a server on a nightly keeps its release assets (the analytics store, `dock self-update` to the server's version) at least that long |
 | Channel | A platform setting, `stable` (default) or `nightly`: `dock update channel`, `PUT /api/v1/update/channel`, audited as `platform.update_channel`. It decides alone which releases `dock update` offers; running a pre-release no longer shows pre-releases by itself, so a control plane switched back to stable keeps its nightly until a newer release |
 | Updating | Nothing updates by itself: `dock update apply` takes the newest the channel offers |
 | Elsewhere | install.sh, cli.sh, `dock self-update --latest`, the tap and the action follow GitHub's latest release, which skips pre-releases. A CLI following a server on a nightly installs that nightly |
@@ -40,5 +40,5 @@ soaked there.
 Saile asked for builds every 4 hours instead of once a night, published
 only when main changed (as before: a commit with a nightly or release
 publishes nothing, so a quiet run takes seconds). A busy day can publish
-six, so retention went from 30 days to the newest 20 nightlies. Tags stay
+six, so retention went from 30 days to the newest 42 nightlies (a busy week). Tags stay
 `vX.Y.Z-nightly.YYYYMMDD`, with `.2` and up for more that day.

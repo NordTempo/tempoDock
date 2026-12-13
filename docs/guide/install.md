@@ -1080,8 +1080,8 @@ dock update channel stable    # releases only again
 ```
 
 Nothing updates by itself. Back on stable, the control plane keeps the
-nightly it runs until a newer release is out. Only the newest 20 nightlies
-are kept. New installs, `dock self-update --latest` and the Homebrew tap
+nightly it runs until a newer release is out. Only the newest 42 nightlies
+(a busy week) are kept. New installs, `dock self-update --latest` and the Homebrew tap
 only ever take releases.
 
 Coming from v0.14 or v0.23? Read
