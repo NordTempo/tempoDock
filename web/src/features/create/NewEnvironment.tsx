@@ -221,7 +221,7 @@ function Cloned({
   const e = result.environment;
   const skipped = names(result.skipped);
   const copied = names(result.copied_across_kinds);
-  const promoted = result.deploy?.promoted?.length ?? 0;
+  const deployed = result.deploy?.copied?.length ?? 0;
   return (
     <div className="flex flex-col gap-2">
       <p>
@@ -240,7 +240,7 @@ function Cloned({
         {result.deploy_error
           ? `Nothing deployed: ${result.deploy_error}`
           : result.deploy
-            ? `Deploying ${plural(promoted, "service")}.`
+            ? `Deploying ${plural(deployed, "service")}.`
             : "Nothing deployed."}
       </p>
       {copied && (

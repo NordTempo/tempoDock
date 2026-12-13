@@ -22,7 +22,7 @@ import (
 // branch it deploys, that changes something in its directory, clones the
 // base into pr-<number> (non-production, placed by ADR 0015),
 // connects the matching services to the pull request's head commit,
-// promotes the base's images for the rest and gives every service that
+// deploys the base's images for the rest and gives every service that
 // has a domain in the base a generated one. New commits redeploy it; the
 // pull request closing archives it and frees its containers, network,
 // volumes and hostnames. One comment on the pull request, edited in place,
@@ -609,24 +609,24 @@ func (c *Core) createPreview(ctx context.Context, a Actor, base envScope, setup 
 	c.audit(ctx, a, "preview.create", &p, &dst.env, dst.String(), summary)
 
 	c.previewDomains(ctx, a, base, dst)
-	var promoted []string
+	var copied []string
 	for _, s := range svcs {
 		if s.ArchivedAt == nil && !gitSvcs[s.Name] {
-			promoted = append(promoted, s.Name)
+			copied = append(copied, s.Name)
 		}
 	}
 	// Databases with data to copy go first, and the rest once they are
 	// filled (ADR 0092).
-	if plans := previewDataPlans(base, setup, svcs, promoted); len(plans) > 0 {
-		rest := slices.DeleteFunc(promoted, func(name string) bool {
+	if plans := previewDataPlans(base, setup, svcs, copied); len(plans) > 0 {
+		rest := slices.DeleteFunc(copied, func(name string) bool {
 			return slices.ContainsFunc(plans, func(p previewDataPlan) bool { return p.from.svc.Name == name })
 		})
 		c.startPreviewData(a, base, dst, pv, plans, rest, conns)
 		c.refreshPreview(pv.ID)
 		return fmt.Sprintf("%s: preview %s created for %s", pr, name, shortSHA(head.sha)), nil
 	}
-	if len(promoted) > 0 {
-		if _, err := c.promote(ctx, a, base, dst, promoted, true); err != nil {
+	if len(copied) > 0 {
+		if _, err := c.copyImages(ctx, a, base, dst, copied); err != nil {
 			c.setPreviewEvent(pv.ID, "the base's images weren't deployed: "+c.errorLine(err))
 		}
 	}

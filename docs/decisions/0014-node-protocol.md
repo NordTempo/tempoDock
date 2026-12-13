@@ -1,6 +1,6 @@
 # 0014: Node protocol
 
-Status: accepted; updates over the link by [0028](0028-updates-from-the-console.md); builder settings by [0113](0113-builders-set-from-dock.md)
+Status: accepted; updates over the link by [0028](0028-updates-from-the-console.md); builder settings by [0113](0113-builders-set-from-dock.md); superseded in part by [2026-12-13-no-promote](2026-12-13-no-promote.md) (promote is gone; section 4's registry stays)
 
 ## Context
 

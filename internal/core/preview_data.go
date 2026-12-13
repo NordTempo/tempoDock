@@ -126,7 +126,7 @@ func (c *Core) startPreviewData(a Actor, base, dst envScope, pv store.Preview, p
 			return
 		}
 		if len(rest) > 0 {
-			if _, err := c.promote(ctx, a, base, dst, rest, true); err != nil {
+			if _, err := c.copyImages(ctx, a, base, dst, rest); err != nil {
 				c.setPreviewEvent(pv.ID, "the base's images weren't deployed: "+c.errorLine(err))
 			}
 		}
@@ -433,7 +433,7 @@ func (pc *previewCopy) deploy(ctx context.Context, refresh bool) error {
 		pc.up = true
 		return nil
 	}
-	res, last, err := c.promoteSteps(ctx, pc.a, pc.from.envScope, pc.to.envScope, []string{pc.from.svc.Name}, true)
+	res, last, err := c.copyImageSteps(ctx, pc.a, pc.from.envScope, pc.to.envScope, []string{pc.from.svc.Name})
 	if err != nil {
 		return err
 	}
@@ -791,7 +791,7 @@ func (c *Core) resumePreviewData(ctx context.Context) error {
 			}
 		}
 		if len(never) > 0 {
-			if _, err := c.promote(ctx, System.InOrg(es.project.OrgID), base, es, never, true); err != nil {
+			if _, err := c.copyImages(ctx, System.InOrg(es.project.OrgID), base, es, never); err != nil {
 				c.setPreviewEvent(pv.ID, "the base's images weren't deployed: "+c.errorLine(err))
 			}
 		}

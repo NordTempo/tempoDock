@@ -13,8 +13,8 @@ const MAX_ROWS = 12;
  * A project on the Projects page as a pipeline (ADR 0099): a row per
  * service, a column per environment in the order releases go through
  * them (previews first, production last), and between two columns what
- * lies there: the same image, settings that differ, a newer image with
- * Promote, or a promote that failed. Shown for projects with something
+ * lies there: the same, a newer or an older image, settings that differ,
+ * or an image that failed in the later one. Shown for projects with something
  * going on; the others are one row on the page.
  */
 export function ProjectGrid({ overview }: { overview: ProjectOverview }) {
@@ -237,27 +237,12 @@ function StepCell({
       </Link>
     );
   }
-  if (s.kind === "ahead") {
-    return (
-      <span className="inline-flex items-center gap-2 whitespace-nowrap">
-        <Link
-          to="/$org/$project/compare"
-          params={{ org, project }}
-          search={{ from, to, promote: true }}
-          className="btn sm no-underline"
-          title={`Promote ${from}'s images to ${to}`}
-        >
-          Promote →
-        </Link>
-        {differ && (
-          <span className="text-warn" title={title}>
-            {differ}
-          </span>
-        )}
-      </span>
-    );
-  }
-  const what = s.kind === "behind" ? "older image" : "same image";
+  const what =
+    s.kind === "ahead"
+      ? "newer image"
+      : s.kind === "behind"
+        ? "older image"
+        : "same image";
   return (
     <span className="text-faint" title={title || undefined}>
       {what}

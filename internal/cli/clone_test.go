@@ -11,7 +11,7 @@ import (
 )
 
 // A deploy token clones an environment (with --deploy, following the
-// promoted releases) and is told which values it couldn't copy; the
+// copied releases) and is told which values it couldn't copy; the
 // export is TOML that reads back as the API's export, with no values.
 func TestCloneAndExport(t *testing.T) {
 	setup(t)

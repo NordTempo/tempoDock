@@ -105,11 +105,11 @@ func TestDeleteEnvironment(t *testing.T) {
 	}
 }
 
-// Deleting an environment whose releases were promoted to another one
-// keeps the promoted releases. A step that fails says which step, what
+// Deleting an environment whose images another one runs keeps that
+// one's releases. A step that fails says which step, what
 // failed and why, and that the services are archived; deleting again
 // from there finishes.
-func TestDeleteEnvironmentPromotedFromAndRetried(t *testing.T) {
+func TestDeleteEnvironmentCopiedFromAndRetried(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{Port: 8080})
 	h.deploy(web, "app:1")
@@ -128,17 +128,17 @@ func TestDeleteEnvironmentPromotedFromAndRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.deploy(api, "app:2")
-	res, err := h.c.Promote(h.ctx, testSystem, "shop", apitypes.PromoteRequest{From: "staging", To: "production"})
-	if err != nil || len(res.Promoted) != 1 {
-		t.Fatalf("promote: %+v, %v", res, err)
+	res := copyBetween(t, h.c, h.ctx, "shop", "staging", "production")
+	if len(res.Copied) != 1 {
+		t.Fatalf("copy: %+v", res)
 	}
-	if rel := h.wait(web, res.Promoted[0].Release.Number); rel.Status != apitypes.ReleaseActive {
-		t.Fatalf("promoted release: %s %s", rel.Status, rel.Error)
+	if rel := h.wait(web, res.Copied[0].Release.Number); rel.Status != apitypes.ReleaseActive {
+		t.Fatalf("copied release: %s %s", rel.Status, rel.Error)
 	}
 	confirm := apitypes.DeleteEnvironmentRequest{Confirm: "staging"}
 
 	h.rt.FailRemoveVolume(errors.New("volume is in use"))
-	_, err = h.c.DeleteEnvironment(h.ctx, testSystem, staging, confirm)
+	_, err := h.c.DeleteEnvironment(h.ctx, testSystem, staging, confirm)
 	wantCode(t, "a volume that can't be removed", err, apitypes.CodeInternal)
 	for _, want := range []string{"removing what it has on its servers", "remove volume files of shop/staging/web", "volume is in use", "its services are archived and stopped", "deleting again picks up"} {
 		if !strings.Contains(err.Error(), want) {
@@ -155,7 +155,7 @@ func TestDeleteEnvironmentPromotedFromAndRetried(t *testing.T) {
 	}
 	rels, err := h.c.ListReleases(h.ctx, testSystem, web, 10)
 	if err != nil || len(rels) != 2 || rels[0].Source != apitypes.SourcePromote || rels[0].Status != apitypes.ReleaseActive {
-		t.Errorf("production's releases = %+v, %v; want the promoted one active", rels, err)
+		t.Errorf("production's releases = %+v, %v; want the copied one active", rels, err)
 	}
 }
 

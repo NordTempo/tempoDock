@@ -1,4 +1,4 @@
-import type { BoardProject } from "./board";
+import type { BoardProject } from "./boardData";
 
 // Which of the Projects page's projects fold into a line each.
 

@@ -86,11 +86,7 @@ export const topics: Record<TopicId, Topic> = {
       { what: "Sign in from your terminal", cli: "dock login" },
       { what: "Link a directory, so commands need no flags", cli: "dock link" },
       { what: "See what runs and how it is", cli: "dock status --all" },
-      {
-        what: "Compare two environments, promote one to the other",
-        cli: "dock promote staging production",
-        at: { p: "compare" },
-      },
+      { what: "Compare two environments", at: { p: "compare" } },
       {
         what: "Switch organization",
         cli: "dock org use acme",
@@ -137,11 +133,6 @@ export const topics: Record<TopicId, Topic> = {
         at: { s: "history" },
       },
       {
-        what: "Promote staging's images to production",
-        cli: "dock promote staging production",
-        at: { p: "compare" },
-      },
-      {
         what: "Update the services from a newer docker-compose.yml",
         cli: "dock import compose -p {project} -e {env} --stage",
         at: { p: "compose" },
@@ -160,7 +151,7 @@ export const topics: Record<TopicId, Topic> = {
     related: ["services", "previews", "logs"],
     guide: "deploying#how-a-release-goes-live",
     words:
-      "release rollback restart cancel build github git push promote cutover compose queue builder waiting",
+      "release rollback restart cancel build github git push cutover compose queue builder waiting",
   },
 
   services: {

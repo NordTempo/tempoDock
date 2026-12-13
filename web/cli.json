@@ -6223,30 +6223,6 @@
     2
    ]
   },
-  "promote": {
-   "args": [
-    2
-   ],
-   "flags": {
-    "detach": {
-     "short": "d",
-     "type": "bool",
-     "bare": "true"
-    },
-    "project": {
-     "short": "p",
-     "type": "string"
-    },
-    "service": {
-     "short": "s",
-     "type": "stringSlice"
-    }
-   },
-   "examples": [
-    "dock promote staging production",
-    "dock promote staging production -s web -s worker"
-   ]
-  },
   "queue": {
    "args": [
     0

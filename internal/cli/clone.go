@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/cli/output"
 )
 
 func newEnvironmentCloneCmd(g *globals) *cobra.Command {
@@ -31,7 +32,8 @@ database templates get new credentials. Domains, git connections,
 releases, backups and staged changes are never copied.
 
 Nothing is deployed unless --deploy, which deploys the images serving in
-<from> like ` + "`dock promote`" + ` and follows them unless --detach. Needs read on
+<from> (by registry digest when there is one, by local image ID on the
+same server, otherwise by reference) and follows them unless --detach. Needs read on
 <from> and deploy on the project.`,
 		Example: `  dock environment clone staging staging-2
   dock environment clone production staging --deploy`,
@@ -54,42 +56,42 @@ Nothing is deployed unless --deploy, which deploys the images serving in
 			if err != nil {
 				return err
 			}
-			if res.Deploy != nil && len(res.Deploy.Promoted) > 0 && !detach {
+			if res.Deploy != nil && len(res.Deploy.Copied) > 0 && !detach {
 
 				w, err := g.watch(ctx, s, target{Project: t.Project, Environment: res.Environment.Name})
 				if err != nil {
 					return err
 				}
 				defer w.close()
-				rels := make([]apitypes.Release, len(res.Deploy.Promoted))
-				for i, p := range res.Deploy.Promoted {
+				rels := make([]apitypes.Release, len(res.Deploy.Copied))
+				for i, p := range res.Deploy.Copied {
 					rels[i] = p.Release
 				}
 				rels, err = w.follow(ctx, rels)
 				if err != nil {
 					return interrupted(err, rels)
 				}
-				for i := range res.Deploy.Promoted {
-					res.Deploy.Promoted[i].Release = rels[i]
+				for i := range res.Deploy.Copied {
+					res.Deploy.Copied[i].Release = rels[i]
 				}
 			}
 			if err := g.io.Print(res, func() error { g.printClone(res); return nil }); err != nil {
 				return err
 			}
 			if res.Deploy != nil {
-				for _, p := range res.Deploy.Promoted {
+				for _, p := range res.Deploy.Copied {
 					if err := releaseFailure(ctx, s, p.Release); err != nil {
 						return err
 					}
 				}
-				return promoteStopped(res.Deploy.Skipped)
+				return cloneStopped(res.Deploy.Skipped)
 			}
 			return nil
 		},
 	}
 	f.add(cmd, needProject)
 	cmd.Flags().StringVar(&kind, "kind", "", "production or non-production (default: from the name)")
-	cmd.Flags().BoolVar(&deploy, "deploy", false, "also deploy the images serving in <from>, by digest, like promote")
+	cmd.Flags().BoolVar(&deploy, "deploy", false, "also deploy the images serving in <from>")
 	cmd.Flags().BoolVar(&copyValues, "copy-values", false, "admin: also copy literal values between production and non-production")
 	addDetachFlag(cmd, &detach)
 	return cmd
@@ -120,9 +122,9 @@ func (g *globals) printClone(res apitypes.CloneResult) {
 	case res.DeployError != "":
 		g.io.Warnf("Nothing deployed: %s", res.DeployError)
 	case res.Deploy == nil:
-		g.io.Progressf("Nothing is deployed. Deploy the same images with `dock promote %s %s`.", res.From, e.Name)
+		g.io.Progressf("Nothing is deployed.")
 	default:
-		for _, p := range res.Deploy.Promoted {
+		for _, p := range res.Deploy.Copied {
 			r := p.Release
 			switch r.Status {
 			case apitypes.ReleaseActive:
@@ -198,4 +200,17 @@ TOML by default; --format json (or --json) prints the API's JSON.`,
 	f.add(cmd, needProject)
 	cmd.Flags().StringVar(&format, "format", "toml", "toml or json")
 	return cmd
+}
+
+func cloneStopped(skipped []apitypes.SkippedService) error {
+	for _, sk := range skipped {
+		if sk.Reason == apitypes.SkipFailed {
+			return &output.Error{
+				Exit:    output.ExitDeployFailed,
+				Message: fmt.Sprintf("%s wasn't deployed: %s", sk.Service, sk.Message),
+				Hint:    "The services deployed before it stay live; the ones after it were skipped. Fix it and deploy them.",
+			}
+		}
+	}
+	return nil
 }

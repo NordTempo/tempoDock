@@ -832,15 +832,14 @@ logs: `journalctl -u dock-node`.
 What to expect, measured on two LAN machines (control plane building,
 node non-production only, plain HTTP): joining takes about 20 ms; a source
 deploy to the node (build on the control plane, push, pull by digest over
-the link, health check) 5 s with a warm build cache; promoting it to
-production 6 s. Upgrading the control plane drops node links for about a
+the link, health check) 5 s with a warm build cache. Upgrading the control plane drops node links for about a
 second. A stopped node turns `offline` at once, deploys to it fail
 immediately with `server_offline`, and its apps keep serving.
 
 ### Registry
 
 When images move between servers (built on one, deployed on another, or
-promoted), they go through a registry on the control plane: CNCF
+copied by a clone or preview), they go through a registry on the control plane: CNCF
 Distribution in the `dock-registry` container. It is never on a network:
 the control plane reaches it on `127.0.0.1:5000`, and every node serves it
 on its own `127.0.0.1:5000` through the node link, so image references are
@@ -1169,7 +1168,7 @@ ssh server 'sudo dock admin backup -o -' > dock.tar.gz
 | `registry.key` | Signs registry tokens |
 | `builds/` | Build logs and saved container output |
 | `config.toml` | `/etc/dock/config.toml` |
-| `registry/` | Only with `--include-registry` (root): the image registry's storage, so rollbacks and promotions of old releases work right after a move. Otherwise their images are built or pushed again. Not needed when the images are [in a bucket](#images-in-object-storage): the restored database points the new registry at it |
+| `registry/` | Only with `--include-registry` (root): the image registry's storage, so rollbacks to old releases work right after a move. Otherwise their images are built or pushed again. Not needed when the images are [in a bucket](#images-in-object-storage): the restored database points the new registry at it |
 
 **The archive holds every secret of the platform.** It is created 0600 and
 never overwrites a file; keep it that way, store it encrypted, and delete

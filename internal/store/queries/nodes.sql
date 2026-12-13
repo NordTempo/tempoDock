@@ -1,4 +1,4 @@
--- Remote servers, join tokens and promotion (ADR 0014). Parameters compared
+-- Remote servers, join tokens and image copies (ADR 0014). Parameters compared
 -- to indexed columns are written `= +?` (docs/performance.md, the
 -- re-prepare pitfall). Server rows themselves are read with GetServer,
 -- GetServerByName, ListServers and ListServerLoads (projects.sql).
@@ -193,16 +193,16 @@ WHERE servers.id = +sqlc.arg(id) AND servers.local = 0
 UPDATE releases SET image_digest = sqlc.arg(image_digest), built_on_server_id = sqlc.narg(built_on_server_id)
 WHERE id = +sqlc.arg(id);
 
--- name: ListPromotableReleases :many
--- What `dock promote` carries from an environment: each live service's
+-- name: ListCopyableReleases :many
+-- What clones and previews copy from an environment: each live service's
 -- active release, with the service's name to match in the target.
 SELECT services.name AS service_name, sqlc.embed(releases)
 FROM services JOIN releases ON releases.service_id = services.id AND releases.status = 'active'
 WHERE services.environment_id = +sqlc.arg(environment_id) AND services.archived_at IS NULL
 ORDER BY services.name;
 
--- name: CreatePromotedRelease :one
--- Creates a target service's release from a promoted one: the same image
+-- name: CreateCopiedRelease :one
+-- Creates a target service's release from another environment's: the same image
 -- by digest, with the target's own config. image_id is set when the
 -- image is already on the target's server (same server, no registry).
 INSERT INTO releases (service_id, number, source, image_ref, image_id, image_digest, built_on_server_id,

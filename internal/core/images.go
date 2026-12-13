@@ -463,7 +463,7 @@ func (c *Core) keepReleases() int { return max(c.cfg.Defaults.KeepReleases, 1) }
 
 func validateImageRef(ref, registry string, g *egressGuard) error {
 	if _, ok := buildTagProject(ref); ok {
-		return invalid("image %q is a name Dock gives the images it builds, which are deployed by their service, not by name; deploy from source or promote, or use an image's name on its own registry", ref)
+		return invalid("image %q is a name Dock gives the images it builds, which are deployed by their service, not by name; deploy from source, or use an image's name on its own registry", ref)
 	}
 	if _, err := reference.ParseNormalizedNamed(ref); ref != "" && err != nil {
 		return invalid("image %q is not a valid image reference; write it in lower case as name[:tag] or registry/name[:tag], like nginx:1.27 or ghcr.io/acme/app:v1", ref)
@@ -473,7 +473,7 @@ func validateImageRef(ref, registry string, g *egressGuard) error {
 		return nil
 	}
 	if registry != "" && strings.EqualFold(host, registry) {
-		return invalid("image %q is in the platform registry, which only holds images the platform built; deploy from source, promote, or use another registry", ref)
+		return invalid("image %q is in the platform registry, which only holds images the platform built; deploy from source or use another registry", ref)
 	}
 	h := registryAddr(host)
 	if h == "localhost" || strings.HasSuffix(h, ".localhost") {

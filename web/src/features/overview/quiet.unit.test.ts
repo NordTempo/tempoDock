@@ -2,7 +2,7 @@
 // `pnpm check:unit`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { BoardProject } from "./board";
+import type { BoardProject } from "./boardData";
 import { splitQuiet } from "./quiet.ts";
 
 const now = Date.parse("2026-12-13T10:00:00Z");

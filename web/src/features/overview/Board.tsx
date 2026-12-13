@@ -10,7 +10,7 @@ import { groupAlerts, groupTitle } from "../alerts/summary";
 import { Spark } from "../analytics/parts";
 import { dockBuilt } from "../service/builtImage";
 import { shortImage } from "../service/releases";
-import type { BoardProject } from "./board";
+import type { BoardProject } from "./boardData";
 import { ProjectGrid } from "./ProjectGrid";
 import { stages } from "./pipeline";
 import { splitQuiet } from "./quiet";
@@ -196,27 +196,6 @@ function Cell({
         <Link to="/$org/inbox" params={{ org }} className="text-xs text-mut">
           {groups.length - ALERTS_SHOWN} more in the Inbox
         </Link>
-      )}
-      {p.ahead && (
-        <div className="flex items-center gap-2.5">
-          <span className="text-mut" aria-hidden>
-            ↑
-          </span>
-          <span className="min-w-0 flex-1 truncate">
-            {p.ahead.services.length === 1
-              ? `${p.ahead.from} has a newer ${p.ahead.services[0]}`
-              : `${p.ahead.from} has ${p.ahead.services.length} newer services`}
-          </span>
-          <Link
-            to="/$org/$project/compare"
-            params={{ org, project }}
-            search={{ from: p.ahead.from, to: p.ahead.to, promote: true }}
-            className="btn sm no-underline"
-            title={`Promote ${p.ahead.from}'s images to ${p.ahead.to}`}
-          >
-            Promote →
-          </Link>
-        </div>
       )}
       {p.staged && (
         <div className="flex items-center gap-2.5">

@@ -13,7 +13,6 @@ served traffic can be started again exactly as it was.
 | Image | `dock deploy --image ghcr.io/acme/web:1.4.2` | Elsewhere (CI); the server only pulls | Available |
 | Git push | `dock git connect acme/shop --branch main`, then `git push` ([below](#deploy-on-git-push)) | On the server, by BuildKit, like `dock deploy` | Available |
 | GitHub Actions | The Deploy to Tempo Dock action, after your tests ([guide](github-actions.md)) | On the server, or in CI for an image | Available |
-| Promote | `dock promote staging production` | Nowhere: reuses the exact image that ran in staging ([below](#promote)) | Available |
 
 ### Image services and source services
 
@@ -448,7 +447,7 @@ changed; fix the cause (usually disk) or turn the setting off with
   serving can live with (expand first, contract in a later release).
 
 Releases that build or pull a new image or change config run it: source
-and image deploys, `dock apply`, git pushes and promotions. Rollbacks and
+and image deploys, `dock apply`, git pushes and clones. Rollbacks and
 restarts don't, since they run an image that already served traffic (an
 older migration tool may refuse a schema a newer one migrated); run the
 command by hand if a rollback needs it. To skip it once, remove it, deploy,
@@ -583,40 +582,30 @@ Jobs can live in `dock.toml` as `[[jobs]]` ([reference](../dock-toml.md));
 they follow the active release. The service's Jobs tab edits them in the
 UI, and agents have `list_jobs` (with `job`, its runs), `set_job`, `run_job` and `remove_job`.
 
-## Promote
+## Staging and production
+
+Each environment deploys on its own. A source deploy or git push builds
+in that environment, with its variables at build time and at runtime.
+Each service connects to a branch on its own, for example web in staging
+to `main` and in production to `release`:
 
 ```sh
-dock promote staging production              # every service running in staging
-dock promote staging production -s web,api   # only these
+dock git connect acme/shop -p shop -e staging -s web --branch main
+dock git connect acme/shop -p shop -e production -s web --branch release
 ```
 
-Deploys what is serving in one environment to another of the same project.
-For each service, production gets a new release with the exact image of
-staging's active release, pulled by digest from the registry, and
-production's own variables and settings. Nothing is rebuilt, and a later
-push to the same tag changes nothing.
-
-- Services deploy one at a time through the normal health-checked path,
-  and the CLI follows them like `dock deploy` (`--detach` returns once
-  they are queued).
-- The first failure stops it: the services after it fail without starting,
-  the ones already promoted stay live, and the CLI exits 6.
-- A service that already runs staging's image in production is left
-  alone, and listed: promoting a project never restarts its unchanged
-  database. `dock restart` is the command for that.
-- Services are matched by name. One missing in production, with nothing
-  running in staging, or still deploying in production is skipped and
-  listed. Promote never creates services.
-- It needs `deploy` on the target environment. The source's server is not
-  involved, so promoting from the homelab works while it is off, as long
-  as the image went through the [registry](install.md#registry).
+To run the exact image you tested, build it once in CI and deploy it by
+digest (`ghcr.io/acme/web@sha256:...`) to each environment, with `dock
+deploy --image` or the [GitHub Action](github-actions.md): a tag can
+move between the two deploys. A prebuilt image keeps the build-time
+values it was built with, so build it with settings that don't depend on
+the environment and read the rest at runtime.
 
 In the UI, the Projects page shows each project with something going on
-as a grid of its services by environment, and a service's Overview shows
-the same row as a strip: between two environments it says whether they
-run the same image, which settings differ, or that the image failed in
-the later one, and offers **Promote** where the earlier one is ahead.
-Promote opens the project's Compare page with the promote panel.
+as a grid of its services by environment: between two environments it
+says whether they run the same, a newer or an older image, which
+settings differ, or that the image failed in the later one. The
+project's Compare page shows two environments side by side.
 
 ## Clone an environment
 
@@ -638,8 +627,11 @@ or the name, and it goes to the project's server for that kind.
 | Domains, git connections, releases, backups, staged changes | Not copied; the output counts them |
 
 Nothing runs until you deploy. `--deploy` deploys the images serving in
-the source like `dock promote` (by digest, one service at a time) and
-follows them. It needs read on the source and deploy on the project.
+the source, one service at a time, and follows them. An image in the
+registry is pinned by its digest; on the same server any image is reused
+by image ID; otherwise the image is deployed by its reference, which
+pulls its tag again if the server doesn't have it, so deploy the source
+by digest to be sure the clone runs the same image. It needs read on the source and deploy on the project.
 
 ## Move an environment to another server
 
@@ -944,7 +936,7 @@ The `source` field of a release says what created it.
 | `config` | Applying staged changes, or adding a domain to a service whose port wasn't published yet |
 | `rollback` | `dock rollback` (`from_release` is the copied release) |
 | `restart` | `dock restart`, or `dock service start` |
-| `promote` | `dock promote`: the image of the source environment's active release, by digest |
+| `promote` | `dock environment clone --deploy`, a preview, or a restore into a copy: the image of another environment's active release |
 
 Releases that reuse an image (`config`, `rollback`, `restart`, `promote`)
 keep the `commit` of the release they copy, so the code a release runs is

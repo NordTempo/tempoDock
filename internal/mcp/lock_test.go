@@ -96,7 +96,7 @@ func toolArgs(schema any) map[string]any {
 			args[k] = "x"
 		}
 	}
-	if _, ok := s.Properties["from"]; ok { // promote: into the locked one
+	if _, ok := s.Properties["from"]; ok { // clone_environment: into the locked one
 		args["from"], args["to"] = "production", "staging"
 	}
 	return args

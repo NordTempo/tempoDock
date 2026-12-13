@@ -1217,7 +1217,7 @@ type BuildRequest struct {
 // PushTarget is where a build pushes its image (ADR 0014 section 4 and
 // amendment). The pushed manifest's digest is in the build log and is read
 // back from the registry by the control plane (registry.Client.Digest), so
-// other servers and promotions pull it as <repo>@sha256:...
+// other servers and image copies pull it as <repo>@sha256:...
 type PushTarget struct {
 	// Ref is the full image reference to push, with a tag:
 	// 127.0.0.1:5000/<project>/<service>:<env>-<release>.

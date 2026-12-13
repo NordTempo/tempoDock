@@ -22,7 +22,6 @@ import { openDeploy } from "../features/deploy/start";
 import { openHelp } from "../features/help/open";
 import { requestLock } from "../features/overview/lockRequest";
 import { projectSettingSections } from "../features/overview/sections";
-import { promoteCli, promotionPairs } from "../features/promote/plan";
 import { openQueue } from "../features/queue/open";
 import { rollbackTarget } from "../features/service/releases";
 import { tabsFor } from "../features/service/tabs";
@@ -162,30 +161,6 @@ export function useCommands({
         weight: inProject ? 1 : 0,
         run: () =>
           navigate({ to: "/$org/$project/compare", params: { org, project } }),
-      });
-    }
-    for (const { from, to } of promotionPairs(environments)) {
-      const target = { project, environment: to.environment.name };
-      if (!canDeploy(session, target)) continue;
-      const blocked = deployBlock(to.environment);
-      add({
-        id: `promote:${project}/${from.environment.name}/${to.environment.name}`,
-        group: "Actions",
-        label: `Promote ${from.environment.name} → ${to.environment.name}${inProject ? "" : ` · ${project}`}`,
-        strong: to.environment.name,
-        note: blocked ? { text: blocked, tone: "fail" } : undefined,
-        cli: `${promoteCli(from.environment.name, to.environment.name)}${pFlag}`,
-        weight: inProject ? 1.5 : 0,
-        run: () =>
-          navigate({
-            to: "/$org/$project/compare",
-            params: { org, project },
-            search: {
-              from: from.environment.name,
-              to: to.environment.name,
-              promote: true,
-            },
-          }),
       });
     }
 

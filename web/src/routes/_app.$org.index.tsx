@@ -13,7 +13,7 @@ import { groupAlerts } from "../features/alerts/summary";
 import { canCreateProject } from "../features/create/access";
 import { openCreate } from "../features/create/open";
 import { Board } from "../features/overview/Board";
-import { boardProject, byUrgency } from "../features/overview/board";
+import { boardProject, byUrgency } from "../features/overview/boardData";
 import { useOrg } from "../shell/location";
 import { cliInstallLine } from "../ui/cliInstall";
 import { plural } from "../ui/format";

@@ -85,7 +85,7 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 			c.finishVolumeCopy(ctx, ss, to, row, log, fmt.Errorf("%w; %s was never started", err, name))
 			return
 		}
-		rel, err := c.startRelease(ctx, a, to, releaseSpec{source: apitypes.SourcePromote, promote: step, done: func(ok bool) {
+		rel, err := c.startRelease(ctx, a, to, releaseSpec{source: apitypes.SourcePromote, copied: step, done: func(ok bool) {
 			var err error
 			if !ok {
 
@@ -105,7 +105,7 @@ func (c *Core) restoreVolumeCopy(ctx context.Context, a Actor, ss svcScope, req 
 	return apitypes.RestoreResult{Service: out, Restore: toBackupRun(row, ss.svc.Name, map[int64]string{to.svc.ID: name})}, err
 }
 
-func (c *Core) copyImage(ctx context.Context, ss svcScope, name string) (*promoteStep, error) {
+func (c *Core) copyImage(ctx context.Context, ss svcScope, name string) (*copyStep, error) {
 	rt, err := c.runtimeFor(ss.env.ServerID)
 	if err != nil {
 		return nil, err
@@ -128,8 +128,8 @@ func (c *Core) copyImage(ctx context.Context, ss svcScope, name string) (*promot
 				active.Number, ss, active.ImageRef, ss.svc.Name)
 		}
 	}
-	ref, id, _ := c.promotedImage(active, true)
-	return &promoteStep{service: name, from: active, imageRef: ref, imageID: id, done: make(chan struct{})}, nil
+	ref, id, _ := c.copiedImage(active, true)
+	return &copyStep{service: name, from: active, imageRef: ref, imageID: id, done: make(chan struct{})}, nil
 }
 
 func (c *Core) copyVolumeService(ctx context.Context, ss svcScope, name string) (svcScope, error) {

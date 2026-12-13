@@ -515,7 +515,7 @@ type releaseSpec struct {
 
 	carried carried
 
-	promote *promoteStep
+	copied *copyStep
 
 	applyStaged bool
 	// commit is the pushed commit an upload was fetched from (ADR 0018).
@@ -683,7 +683,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 	ch := spec.carried
 	takesStaged := spec.takesStaged()
 	if svc.Staged == "create" && !takesStaged {
-		// Promote, restart and rollback don't apply staged changes, so
+		// Restore copies, restarts and rollbacks don't apply staged changes, so
 		// they'd run a service whose creation isn't applied (ADR 0049).
 		return ss, rel, invalid("service %s is staged, not created yet; apply the environment's changes (`dock apply`) or deploy it", ss)
 	}
@@ -752,7 +752,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		repo = activeCfg.Repo
 		commit = commitOf(active)
 	case apitypes.SourcePromote:
-		p := spec.promote
+		p := spec.copied
 		params.ImageRef, params.ImageID = p.imageRef, p.imageID
 		params.ImageDigest, params.BuiltOnServerID = p.from.ImageDigest, p.from.BuiltOnServerID
 		fromCfg, err := c.openConfig(p.from)
@@ -790,9 +790,9 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		}
 	}
 	if spec.source == apitypes.SourcePromote {
-		rel, err = q.CreatePromotedRelease(ctx, store.CreatePromotedReleaseParams{
+		rel, err = q.CreateCopiedRelease(ctx, store.CreateCopiedReleaseParams{
 			ServiceID: params.ServiceID, Number: params.Number, ImageRef: params.ImageRef, ImageID: params.ImageID,
-			ImageDigest: params.ImageDigest, BuiltOnServerID: params.BuiltOnServerID, PromotedFromReleaseID: spec.promote.from.ID,
+			ImageDigest: params.ImageDigest, BuiltOnServerID: params.BuiltOnServerID, PromotedFromReleaseID: spec.copied.from.ID,
 			Config: params.Config, HostPort: params.HostPort, CreatedBy: params.CreatedBy, Carried: params.Carried,
 			SecurityHeaders: params.SecurityHeaders,
 		})

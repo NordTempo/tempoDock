@@ -162,7 +162,7 @@ recreate strategy instead: stop the old container, then start the new one,
 because two processes must never share a volume.
 
 Other ways a release starts: rollback, restart, `service start`, a config
-apply, `dock promote` (an image by digest, no rebuild) and preview
+apply, `dock environment clone --deploy` (an image by digest, no rebuild) and preview
 environments, which clone a base environment per GitHub pull request and
 deploy its commits.
 GitHub pushes arrive through a GitHub App: the platform's, shared by every
@@ -195,7 +195,6 @@ public address; Caddy routes only that path to a loopback listener.
   gateway, which takes pushes onto local disk first);
   nodes push and pull through a proxy on their own loopback that tunnels
   over the link, so image references are the same everywhere.
-  `dock promote` ships a tested image to production without rebuilding.
 - Running apps never depend on the control plane: if it is down, apps
   everywhere keep running; deploys stop. NordTempo runs production on a
   Hetzner VPS and non-production on a homelab, which production never
