@@ -1,19 +1,39 @@
 ---
-import { render } from "astro:content";
+import DocsSearch from "../../components/DocsSearch.astro";
+import Footer from "../../components/Footer.astro";
+import Nav from "../../components/Nav.astro";
 import { loadDocs } from "../../docs";
-import Docs from "../../layouts/Docs.astro";
+import Page from "../../layouts/Page.astro";
 
-/** The docs' front page: docs/guide/README.md as it is. */
-const { front } = await loadDocs();
-const { Content, headings } = await render(front);
+/** The docs' front page: the search and every page by section. */
+const { groups } = await loadDocs();
 ---
 
-<Docs
-  slug="readme"
-  title="Guide"
-  description="How to install, use and automate Tempo Dock: every guide, the words it uses and its commands at a glance."
-  headings={headings}
-  file="README.md"
+<Page
+  title="Docs · Tempo Dock"
+  description="How to install, use and automate Tempo Dock: every page by section, and a search over all of them."
 >
-  <Content />
-</Docs>
+  <Nav current="docs"><DocsSearch /></Nav>
+  <main class="mx-auto mt-7 max-w-[1200px] border-t border-line px-6 pt-10 pb-20 md:px-14">
+    <h1 class="text-[34px] leading-[1.1] font-[650] tracking-[-0.035em]">Docs</h1>
+    <button
+      type="button"
+      data-docs-search
+      class="mt-5 flex w-full max-w-[640px] items-center justify-between border border-edge px-3.5 py-2.5 text-left text-base text-meta hover:border-neutral-500"
+    >
+      Search docs
+      <kbd class="border border-edge px-1.5 font-mono text-[11px] text-body">/</kbd>
+    </button>
+    <div class="mt-10 grid grid-cols-1 gap-x-8 gap-y-8 border-t border-line pt-6 sm:grid-cols-2 lg:grid-cols-4">
+      {groups.map((group) => (
+        <section>
+          <h2 class="mb-2 text-sm font-semibold">{group.name}</h2>
+          {group.guides.map((guide) => (
+            <a href={guide.href} title={guide.summary} class="block py-0.5 text-sm text-body hover:text-white">{guide.title}</a>
+          ))}
+        </section>
+      ))}
+    </div>
+  </main>
+  <Footer />
+</Page>

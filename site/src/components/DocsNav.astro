@@ -1,7 +1,10 @@
 ---
 import { loadDocs } from "../docs";
 
-/** The docs' pages by section, with the open one marked. */
+/**
+ * The docs' pages by section, with the open one marked. The open page's
+ * section is unfolded; the others fold to their name and page count.
+ */
 interface Props {
   current: string;
 }
@@ -10,22 +13,30 @@ const { current } = Astro.props;
 const { groups } = await loadDocs();
 ---
 
-{groups.map((group) => (
-  <div class="mt-5 first:mt-0">
-    <p class="mb-1 text-[13px] font-semibold text-white">{group.name}</p>
-    {group.guides.map((guide) => (
-      <a
-        href={guide.href}
-        aria-current={guide.slug === current ? "page" : undefined}
-        class:list={[
-          "-ml-px block border-l py-[3px] pl-4 text-sm",
-          guide.slug === current
-            ? "border-white text-white"
-            : "border-transparent text-body hover:text-white",
-        ]}
-      >
-        {guide.title}
-      </a>
-    ))}
-  </div>
-))}
+{groups.map((group) => {
+  const here = group.guides.some((guide) => guide.slug === current);
+  return (
+    <details class="group mt-3 first:mt-0" open={here}>
+      <summary class="flex cursor-pointer list-none items-center justify-between py-0.5 text-[13px] font-semibold text-white group-not-open:font-medium group-not-open:text-body hover:text-white [&::-webkit-details-marker]:hidden">
+        {group.name}
+        <span class="font-normal text-dim group-open:hidden">{group.guides.length}</span>
+      </summary>
+      <div class="mt-1 mb-2 border-l border-line">
+        {group.guides.map((guide) => (
+          <a
+            href={guide.href}
+            aria-current={guide.slug === current ? "page" : undefined}
+            class:list={[
+              "-ml-px block border-l py-[3px] pl-4 text-sm",
+              guide.slug === current
+                ? "border-white text-white"
+                : "border-transparent text-body hover:text-white",
+            ]}
+          >
+            {guide.title}
+          </a>
+        ))}
+      </div>
+    </details>
+  );
+})}

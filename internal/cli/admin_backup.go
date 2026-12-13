@@ -153,7 +153,7 @@ func adminBackup(ctx context.Context, stdout, stderr io.Writer, cfg config.Confi
 This control plane is retired: dock serve refuses to start here from now on.
   sudo systemctl disable dock
 Then on the new server: install.sh --restore <archive>
-(docs/guide/install.md#moving-the-control-plane). To undo a move that was
+(docs/guide/move-control-plane.md). To undo a move that was
 never restored anywhere: delete %s and start dock.
 `, filepath.Join(cfg.DataDir, cpbackup.MovedFile))
 	return nil

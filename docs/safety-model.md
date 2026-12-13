@@ -219,7 +219,7 @@ tailnet. Apps and builds reach the public internet, nothing private:
   release of the project it was built for.
 
 BuildKit runs privileged to build images, so the firewall contains build
-steps but not a BuildKit escape. See the [install guide](guide/install.md#app-firewall)
+steps but not a BuildKit escape. See the [install guide](guide/network.md#app-firewall)
 for the exact rules.
 
 Known limit: Docker resolves a registry's name again for the pull, and

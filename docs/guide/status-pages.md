@@ -2,7 +2,7 @@
 
 A status page tells the people who use your apps how they are doing:
 each part of your product, its status now and its last 90 days. Dock
-builds it from the [uptime checks](domains.md#uptime-checks)
+builds it from the [uptime checks](uptime.md)
 it already runs and serves it at `status-<name>-<random>.<base domain>`
 (the random part keeps anyone from finding it by guessing).
 
@@ -45,7 +45,7 @@ Organization admins make and change pages; every member sees them.
 
 The page's headline is its worst component. The bars show 90 UTC days,
 coloured by confirmed downtime (an uptime check down, which raises an
-alert; [blips and probe problems](domains.md#uptime-checks) never count):
+alert; [blips and probe problems](uptime.md) never count):
 green without any, amber for under 5 minutes in the day or a degraded
 incident, red for 5 minutes or more or an incident that was an outage,
 blue for maintenance unless red, gray without probes. Hover a day for its

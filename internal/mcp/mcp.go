@@ -74,7 +74,7 @@ func Handler(c *core.Core, opts Options) http.Handler {
 		Hold:    c.BeginChange,
 		Docs: mcpkit.Docs{
 			FS: guide.Pages, URI: "dock://docs/",
-			IndexDescription: "Index of the Tempo Dock guide and the words it uses (project, environment, service, release, ...).",
+			IndexDescription: "Index of the Tempo Dock guide: every page by section. dock://docs/words has the words it uses (project, environment, service, release, ...).",
 		},
 		Hints:  hints,
 		Logger: opts.Logger,

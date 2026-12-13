@@ -9,9 +9,9 @@ import Page from "./Page.astro";
 import "../styles/docs.css";
 
 /**
- * A docs page: the guides down the left, the page in the middle and its
- * sections on the right. Narrow screens fold the guides into a menu and
- * drop the section list.
+ * A docs page: the search in the header, the pages down the left, the
+ * page in the middle and its sections on the right. Narrow screens fold
+ * the pages into a menu and drop the section list.
  */
 interface Props {
   /** The guide's file name without .md; "readme" for the front page. */
@@ -28,15 +28,14 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 ---
 
 <Page title={`${title} · Tempo Dock docs`} description={description}>
-  <Nav current="docs" />
-  <div class="mx-auto mt-7 grid max-w-[1200px] border-t border-line px-6 md:px-14 lg:grid-cols-[200px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,1fr)_200px]">
+  <Nav current="docs"><DocsSearch /></Nav>
+  <div class="mx-auto mt-7 grid max-w-[1200px] border-t border-line px-6 md:px-14 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_200px]">
     <aside class="border-line py-6 lg:sticky lg:top-0 lg:max-h-screen lg:overflow-y-auto lg:border-r lg:pr-5">
-      <DocsSearch />
       <details class="lg:hidden">
-        <summary class="cursor-pointer text-sm font-semibold text-white">All guides</summary>
-        <nav class="mt-4 border-l border-line" aria-label="Guides"><DocsNav current={slug} /></nav>
+        <summary class="cursor-pointer text-sm font-semibold text-white">All pages</summary>
+        <nav class="mt-4" aria-label="Pages"><DocsNav current={slug} /></nav>
       </details>
-      <nav class="hidden border-l border-line lg:block" aria-label="Guides"><DocsNav current={slug} /></nav>
+      <nav class="hidden lg:block" aria-label="Pages"><DocsNav current={slug} /></nav>
     </aside>
     <main class="guide min-w-0 pb-20 lg:px-10 lg:pt-8">
       <slot />

@@ -1,0 +1,188 @@
+# Servers and nodes
+
+The server `install.sh` sets up is the first server. It accepts both kinds
+of environment, production and non-production, so a single-server install
+needs no setup. More servers [join as nodes](#add-a-server); then an admin
+decides which kinds go where:
+
+```sh
+dock server list                                       # status, version, accepted kinds, builds, memory reserved
+dock server update vps --no-non-production              # production only from now on
+dock server update homelab --non-production --no-production
+dock server update vps-2 --disable-placement            # nothing new lands here
+dock server show homelab                                # what's placed there, current CPU, memory, disk
+```
+
+An environment's kind comes from its name (`production` is production,
+everything else non-production) unless `dock environment create --kind`
+says otherwise, and never changes. A project keeps all its environments of
+one kind on one server: the first one picks the online server accepting the
+kind with the most free memory (the memory limits of the services already
+placed there against the server's total; ties go to the server with fewer
+projects), and later ones follow it. Turning a kind off on a server only
+stops new placements; environments already there stay.
+
+To choose the server yourself, pin the project before its first
+environment of that kind exists:
+
+```sh
+dock project pin shop --kind production --server vps-2
+```
+
+When no server can take an environment, creating it fails and names the
+servers that accept the kind and why each is out (offline or disabled).
+
+## Moving environments and draining a server
+
+An environment moves to another server with its volumes, snapshots and
+domains, without downtime: see [moving an
+environment](environments.md#move-an-environment-to-another-server). To
+empty a server for maintenance or before removing it, drain it:
+
+```sh
+dock server drain hetzner-1 --dry-run                 # the plan: each environment and its target
+dock server drain hetzner-1 --to shop=hetzner-2 --yes
+dock server drain hetzner-1 --status                  # progress and the server's forwards
+```
+
+A drain moves the server's environments (or one kind's, `--kind`) one at a
+time, to the server placement would pick or the one `--to` names, and
+stops the server taking new ones. A failed move pauses it: `--resume`
+tries again, `--resume --skip` leaves that environment where it is,
+`--cancel` stops after the move that runs. Drains are for operators.
+
+Upgrading from a version with server roles keeps every environment where it
+is. A production-role server accepts production, a non-production one
+non-production; a lone server accepts both. Each project's placement per
+kind is taken from its environments; a project whose environments of one
+kind were already spread over servers keeps them there, and new ones follow
+the most recently created.
+
+## Add a server
+
+A node runs apps and builds for the control plane: Docker, Caddy, BuildKit
+and `dock node`, but no API, UI or database. It dials out to the control
+plane over TLS with pinned keys,
+so it works behind NAT and needs no inbound ports. Images travel over the
+same link, so nodes need nothing else.
+
+A node reaches the control plane over whatever works: it tries the
+control plane's Tailscale address first, then its public address. The
+link pins keys on both sides, so the public path is as safe; Tailscale
+only keeps port 7443 off the internet. The server page shows which path
+each node uses ("connected 3h ago via Tailscale").
+
+1. **Control plane, once:** a new control plane takes nodes on port 7443
+   of every interface (`[node] listen = ":7443"`). Allow 7443/tcp in a
+   cloud firewall in front of it for nodes off its tailnet, and run the
+   [registry](registry.md) so images can move between servers. To keep the
+   port on Tailscale only, set `NODE_LISTEN="$(tailscale ip -4):7443"`
+   instead.
+
+   ```sh
+   sudo REGISTRY=1 DOCK_BINARY=./dock ./deploy/install.sh
+   ```
+
+2. **Anywhere you're logged in as an admin:** add the server. Choose the
+   environment kinds it takes (`--production`, `--non-production` or both)
+   and `--builder` if it builds images. It prints a join token, valid for an
+   hour and usable once, inside the exact command for step 3. The token is
+   not shown again; `dock server list` shows the server as `joining` until
+   it connects.
+
+   ```sh
+   dock server add homelab --non-production --builder
+   ```
+
+3. **The new server:** run the printed command. On a bare Debian or
+   Ubuntu server it does everything: it checks that the server reaches the
+   control plane (and stops there, with nothing installed, if it doesn't),
+   downloads the control plane's release, checks it against its signed
+   SHA256SUMS, installs Docker when it is missing, and joins. Add
+   `CLOUDFLARE_TUNNEL_TOKEN` (and `BASE_DOMAIN`) for a
+   [tunnel](network.md#cloudflare-tunnel) server.
+
+   ```sh
+   export NODE_JOIN_TOKEN=dockjoin1_... && curl -fsSL https://dock.nordtempo.com/install.sh | sudo --preserve-env=NODE_JOIN_TOKEN DOCK_VERSION=v0.72.0 bash -s -- --yes
+   ```
+
+   The token goes through sudo's environment, so other users of the server
+   can't see it in the process list. To keep it out of the shell's history
+   too, read it instead (paste the token, Enter) and run the rest:
+
+   ```sh
+   read -rs NODE_JOIN_TOKEN && export NODE_JOIN_TOKEN
+   curl -fsSL https://dock.nordtempo.com/install.sh | sudo --preserve-env=NODE_JOIN_TOKEN DOCK_VERSION=v0.72.0 bash -s -- --yes
+   ```
+
+   To install from a copy of the control plane's release instead (a build
+   of your own, say), copy the `dock` binary and `deploy/` over (as in
+   [Install](install.md)) and, with Docker installed, run the command below.
+   It still downloads Caddy from github.com unless `/usr/local/bin/caddy`
+   already is the release's version.
+
+   ```sh
+   read -rs NODE_JOIN_TOKEN && export NODE_JOIN_TOKEN
+   sudo --preserve-env=NODE_JOIN_TOKEN DOCK_BINARY=./dock ./deploy/install.sh --node
+   ```
+
+   The script installs the same binaries, Caddy and app firewall as on the
+   control plane, runs `dock node join` once (it creates the node's key in
+   `/var/lib/dock/node.key`, pins the control plane's in
+   `/var/lib/dock/node.toml` and prints the server's name), then starts
+   `dock-node.service`. The node reports its ingress mode, public IP or
+   tunnel hostname, Docker version and memory every time it connects.
+
+4. **Check** that it's online. A `BASE_DOMAIN` given to the node's
+   install becomes its base domain for generated hostnames when it joins;
+   otherwise set one (this also changes it later):
+
+   ```sh
+   dock server list
+   dock server update homelab --base-domain example-apps.dev
+   ```
+
+   A builder builds images for the kinds it accepts. Once it has joined,
+   it can take production's builds off the control plane too:
+   let it build production (`dock builder update homelab --builds all`,
+   or the Builders page in the console). Production builds get production's
+   variables, so only do that for a server you trust with them. The
+   control plane then builds only while no other builder is online.
+
+   What a builder scans for vulnerabilities is its own setting: each
+   scanner keeps a database of a few GB. To build production on the
+   control plane but scan everything on the homelab:
+
+   ```sh
+   dock builder update homelab --builds non-production,previews --scans all
+   dock builder update <control plane> --scans none
+   dock server prune <control plane>   # removes its database
+   ```
+
+   The control plane scans only kinds no other server scans.
+
+The node daemon serves the control plane's registry on its own
+`127.0.0.1:5000` (over the link) and answers Caddy's certificate checks
+from the routes it last applied, so certificates keep issuing while the
+control plane is unreachable. Stopping or upgrading it never stops apps.
+
+| Command | What it does |
+|---|---|
+| `dock server revoke homelab` | Forgets its key and drops the link. It stays out until it joins again; its apps keep running, but nothing deploys there. Archiving a project there leaves its containers running; remove them on that machine |
+| `dock server rotate-key homelab` | The online node switches to a new key |
+| `dock server remove homelab` | Only once no live project uses it; archive projects first. Archived projects' environments move to the control plane's server. Containers a revoked or offline server still runs stay there; remove them by hand |
+
+Nodes are updated with the control plane, over their link
+([Upgrading](upgrading.md)). By hand, upgrade a node like the control
+plane: re-run `install.sh` with the new binary; no token needed. Upgrade
+the control plane first. To re-join (after
+`dock server revoke`, or once the control plane's key changed), get a new
+token with `dock server add` and re-run with it as `NODE_JOIN_TOKEN`. Node
+logs: `journalctl -u dock-node`.
+
+What to expect, measured on two LAN machines (control plane building,
+node non-production only, plain HTTP): joining takes about 20 ms; a source
+deploy to the node (build on the control plane, push, pull by digest over
+the link, health check) 5 s with a warm build cache. Upgrading the control plane drops node links for about a
+second. A stopped node turns `offline` at once, deploys to it fail
+immediately with `server_offline`, and its apps keep serving.

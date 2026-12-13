@@ -6,7 +6,7 @@ checkout, an image or a project file, follows the release and fails the
 job when the release fails. The log shows the build as it happens, and the
 job summary links the release in the console.
 
-Without CI, [git push deploys](deploying.md#deploy-on-git-push) through
+Without CI, [git push deploys](git-push.md) through
 Dock's GitHub App or a webhook do the same on every push, without a test
 step.
 
@@ -31,7 +31,7 @@ In the repository's **Settings › Secrets and variables › Actions**, add:
 | `DOCK_TOKEN` | Secret | The token's secret, `dock_...` |
 | `DOCK_URL` | Variable | Your Dock's address, like `https://dock.example.com` |
 
-The runner must reach that address: Dock's [public address](install.md#public-address),
+The runner must reach that address: Dock's [public address](network.md#public-address),
 or a tailnet the runner joins first (for example with
 `tailscale/github-action`). Never expose the API port itself.
 
@@ -118,7 +118,7 @@ credentials for its host once ([private registries](deploying.md#private-registr
 
 ### A project file
 
-Keep the project's config in git ([config as code](deploying.md#config-as-code-dock-apply-file))
+Keep the project's config in git ([config as code](config-as-code.md#config-as-code-dock-apply-file))
 and apply it from CI: the action stages the file in the environment, then
 applies it, following every release that starts.
 

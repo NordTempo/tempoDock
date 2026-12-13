@@ -30,7 +30,7 @@ dock org member remove ana@example.com
 ```
 
 Reading or changing database data is a role like the others, the Data
-panel's ([Data](data.md#who-may-do-what)). An admin can require two-factor
+panel's ([Data](data-changes.md#who-may-do-what)). An admin can require two-factor
 sign-in for every member (`dock org two-factor on`, see
 [Two-factor sign-in](two-factor.md)).
 

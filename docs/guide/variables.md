@@ -1,7 +1,7 @@
 # Variables
 
 Variables become environment variables in a service's container (and build
-args at build time, see [deploying](deploying.md#how-the-image-is-built)).
+args at build time, see [deploying](builds.md)).
 
 ## Scopes
 
@@ -176,7 +176,7 @@ Setting a variable back to its live value un-stages it.
   AES-256-GCM.
 - The key is `/var/lib/dock/secret.key`, outside the DB, so a leaked
   `dock.db` alone reveals nothing. Back up both
-  ([install](install.md#backups)).
+  ([install](platform-backups.md)).
 - Values are never in API responses unless explicitly revealed. Release
   objects only list variable names (`config.variable_keys`).
 
