@@ -245,9 +245,10 @@ function ServiceVariables({ env, service }: { env: EnvRef; service: string }) {
             <Link
               to="/$org/$project/settings"
               params={{ org, project: env.project }}
+              search={{ env: env.environment }}
               hash="variables"
             >
-              Edit in {env.project} › Settings
+              Edit in Settings › {env.environment}
             </Link>
           }
         >

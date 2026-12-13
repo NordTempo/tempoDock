@@ -146,10 +146,7 @@ export function useCommands({
         weight: inProject ? 1 : -0.5,
         run: () =>
           navigate({
-            to:
-              section.scope === "project"
-                ? "/$org/$project/project-settings"
-                : "/$org/$project/settings",
+            to: "/$org/$project/settings",
             params: { org, project },
             hash: section.id,
           }),

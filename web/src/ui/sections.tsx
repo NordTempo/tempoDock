@@ -34,10 +34,9 @@ export function SettingsSection({
 }
 
 /**
- * A setting on a project's Settings and Project settings (ADR 0099):
- * one row per setting, its name
- * on the left and what it is, with its buttons, beside it. `id` is the
- * address's #hash.
+ * A setting on a project's Settings: one row per setting, its name on
+ * the left and what it is, with its buttons, beside it, under a
+ * SettingsSection. `id` is the address's #hash.
  */
 export function SettingRow({
   id,
@@ -57,12 +56,9 @@ export function SettingRow({
       aria-labelledby={`${id}-h`}
       className="grid scroll-mt-[12px] gap-x-6 gap-y-2 border-b border-line py-3 first:border-t md:grid-cols-[170px_minmax(0,1fr)]"
     >
-      <h2
-        id={`${id}-h`}
-        className={`font-semibold ${danger ? "text-fail" : ""}`}
-      >
+      <h3 id={`${id}-h`} className={danger ? "text-fail" : "text-sec"}>
         {label}
-      </h2>
+      </h3>
       <div className="min-w-0">{children}</div>
     </section>
   );

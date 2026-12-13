@@ -84,6 +84,7 @@ export function SettingsPanel({
   serviceRef: ServiceRef;
   edit?: TextSettingKey;
 }) {
+  const org = useOrg();
   const view = useService(ref);
   const { service } = view;
   const { environment } = useEnvironment(ref);
@@ -129,6 +130,7 @@ export function SettingsPanel({
 
   return (
     <div className="flex max-w-[860px] flex-col gap-10">
+      <SettingsAbove serviceRef={ref} />
       <SettingsSection id="source" title="Source">
         <SourceSection
           serviceRef={ref}
@@ -185,7 +187,18 @@ export function SettingsPanel({
           {environment.server && (
             <Item label="Server">
               <EnvServer environment={environment} />{" "}
-              <span className="text-mut">set by {environment.name}</span>
+              <span className="text-mut">
+                set by{" "}
+                <Link
+                  to="/$org/$project/settings"
+                  params={{ org, project: ref.project }}
+                  search={{ env: ref.environment }}
+                  hash="server"
+                  className="text-sec"
+                >
+                  {environment.name}
+                </Link>
+              </span>
             </Item>
           )}
         </dl>
@@ -450,6 +463,41 @@ function VolumesRow({
         <ErrorText error={add.error} />
       </form>
     </Item>
+  );
+}
+
+/**
+ * Where a service's settings sit: its project's and its environment's
+ * settings, which every service there shares, linked above its own.
+ */
+function SettingsAbove({ serviceRef: ref }: { serviceRef: ServiceRef }) {
+  const org = useOrg();
+  return (
+    <nav
+      aria-label={`Settings ${ref.service} shares`}
+      className="-mb-6 flex flex-wrap gap-x-2 text-mut"
+    >
+      <Link
+        to="/$org/$project/settings"
+        params={{ org, project: ref.project }}
+        className="font-mono text-sec"
+      >
+        {ref.project}
+      </Link>
+      <span aria-hidden>›</span>
+      <Link
+        to="/$org/$project/settings"
+        params={{ org, project: ref.project }}
+        search={{ env: ref.environment }}
+        className="font-mono text-sec"
+      >
+        {ref.environment}
+      </Link>
+      <span aria-hidden>›</span>
+      <span className="font-mono text-fg" aria-current="page">
+        {ref.service}
+      </span>
+    </nav>
   );
 }
 
