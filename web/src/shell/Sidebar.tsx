@@ -150,17 +150,12 @@ function AppNav({ tree, onToggle }: { tree: boolean; onToggle: () => void }) {
         aria-expanded={tree}
         aria-label={tree ? "Collapse the projects" : "Expand the projects"}
         title={`${tree ? "Collapse to the project rail" : "Expand to the project tree"} ([)`}
-        className={`group nav-row text-faint ${tree ? "" : "justify-center px-0"}`}
+        className={`nav-row text-faint ${tree ? "" : "justify-center px-0"}`}
       >
         {tree && (
-          <>
-            <span className="flex-1 text-left text-2xs font-medium">
-              Projects
-            </span>
-            <kbd className="hidden group-hover:inline group-focus-visible:inline">
-              [
-            </kbd>
-          </>
+          <span className="flex-1 text-left text-2xs font-medium">
+            Projects
+          </span>
         )}
         <Icon name="sidebar" size={14} />
       </button>
