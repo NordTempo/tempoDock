@@ -10,7 +10,7 @@ import { groupAlerts, groupTitle } from "../alerts/summary";
 import { Spark } from "../analytics/parts";
 import { dockBuilt } from "../service/builtImage";
 import { shortImage } from "../service/releases";
-import type { BoardProject } from "./board";
+import type { BoardProject } from "./boardData";
 import { ProjectGrid } from "./ProjectGrid";
 import { stages } from "./pipeline";
 import { splitQuiet } from "./quiet";
