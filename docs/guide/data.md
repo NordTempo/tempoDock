@@ -2,7 +2,9 @@
 
 Browse, query and change the data in a database service: the **Data** tab
 on the service page, or `dock db` in the terminal. Both use the same API
-and the same permissions, and everything is in the audit log.
+and the same permissions, and everything is in the audit log. Who may do
+what is in [Change data](data-changes.md#who-may-do-what), and how the
+database is doing in [Database health](database-health.md).
 
 Postgres 14 or newer, MySQL 8.0 or newer and MariaDB 10.6 or newer, Redis
 7.0 or newer and Valkey 7.2 or newer, MongoDB 6.0 or newer. Redis has

@@ -3,6 +3,7 @@
 | What | How |
 |---|---|
 | Postgres template | The server's roles (`pg_dumpall --roles-only`) and `pg_dump -Fc`, in a short-lived container of the same image (so the tools match the server), streamed into restic |
+| MySQL and MariaDB templates | `mysqldump` (MariaDB: `mariadb-dump`) of every database but the server's own, with routines, triggers and events. `--single-transaction` makes it a consistent snapshot of InnoDB tables; writes to other engines during the dump can leave them inconsistent |
 | Redis template | `redis-cli --rdb`: a consistent snapshot over the replication protocol |
 | MongoDB template | `mongodump --archive` of every database. A single server has no oplog, so writes during the dump can leave it inconsistent, within a collection too: for an exact copy, stop the app's writes while it runs, or take a volume snapshot. No point-in-time restore |
 | Any other service with a volume | The volume's files, mounted read-only. A database writing while it is copied can leave an inconsistent copy: use a template for databases |

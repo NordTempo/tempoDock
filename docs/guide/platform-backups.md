@@ -38,7 +38,7 @@ copies you no longer need.
 
 Not in it:
 
-- App volumes: backed up per service ([databases and backups](databases.md)).
+- App volumes: backed up per service ([database backups](backups.md)).
 - `/var/lib/dock-caddy`: certificates, issued again on demand (slow, and it
   counts against CA rate limits with many domains).
 - The Cloudflare Tunnel token: in `/etc/dock/cloudflared.env` and the

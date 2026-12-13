@@ -6,6 +6,11 @@ containers and keep running when the daemon is stopped or upgraded. More
 servers can [join as nodes](servers.md#add-a-server) later; the first one stays the
 control plane.
 
+Upgrading, the registry, tunnels and moving or recovering a server have
+their own pages: [Upgrading Dock](upgrading.md), [Registry](registry.md),
+[Network and tunnels](network.md), [Move the control plane](move-control-plane.md)
+and [Recover a lost server](recover.md).
+
 ## Requirements
 
 | What | Needed |
@@ -136,7 +141,6 @@ else (no terminal is a no). `--uninstall` and `--purge`: see
 plane from a backup: see [Moving the control plane](move-control-plane.md).
 `--restore-from-bucket` fetches that backup from the backup bucket first,
 for a server that is lost: see [The server is gone](recover.md).
-To update an installed Dock, see [Upgrading Dock](upgrading.md).
 The rest are environment variables. `PUBLIC_IP`, `LISTEN`, `BASE_DOMAIN` and
 `DISABLE_TLS` are only used when `/etc/dock/config.toml` doesn't exist yet;
 the others also change an existing config, touching only their own keys.

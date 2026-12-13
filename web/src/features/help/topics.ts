@@ -951,7 +951,7 @@ export const topics: Record<TopicId, Topic> = {
       "Without the registry, builds run where the app runs.",
     ],
     related: ["servers", "deploying"],
-    guide: "deploying",
+    guide: "builds",
     words: "builder buildkit build parallel memory cpu timeout previews scans",
     operator: true,
   },
