@@ -1,10 +1,9 @@
 /**
  * The settings of a project, in page order: the palette's search reads
- * this. `words` are what people type looking for it. `scope` says which
- * page holds it (ADR 0099): "environment", the Settings tab, which shows
- * the environment picked in the header and nothing else; "project",
- * Project settings, which apply to every environment. Kept free of React
- * so the palette can load it cheaply.
+ * this. `words` are what people type looking for it. `scope` says whose
+ * settings hold it on the Settings tab: "environment", each
+ * environment's own; "project", the project's, which apply to every
+ * environment. Kept free of React so the palette can load it cheaply.
  */
 export const projectSettingSections = [
   {
@@ -32,6 +31,12 @@ export const projectSettingSections = [
     words: ["logs", "syslog", "forward logs"],
   },
   {
+    id: "delete",
+    label: "Delete environment",
+    scope: "environment",
+    words: ["delete environment", "remove environment"],
+  },
+  {
     id: "general",
     label: "Name",
     scope: "project",
@@ -57,7 +62,13 @@ export const projectSettingSections = [
   },
 ] as const;
 
-/** The #hashes that Project settings holds, for old Settings links. */
-export const projectScoped: ReadonlySet<string> = new Set(
-  projectSettingSections.filter((s) => s.scope === "project").map((s) => s.id),
-);
+const scoped = (scope: "project" | "environment"): ReadonlySet<string> =>
+  new Set(
+    projectSettingSections.filter((s) => s.scope === scope).map((s) => s.id),
+  );
+
+/** The #hashes the project's own settings hold, for old links. */
+export const projectScoped = scoped("project");
+
+/** The #hashes an environment's settings hold, for links that name none. */
+export const environmentScoped = scoped("environment");

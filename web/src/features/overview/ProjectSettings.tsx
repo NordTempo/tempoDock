@@ -8,13 +8,13 @@ import { useOrg } from "../../shell/location";
 import { ago } from "../../ui/format";
 import { Act, Button, Confirm } from "../../ui/kit";
 
-// Pieces of a project's Project settings (ADR 0059, 0099): its name, its
+// Pieces of a project's own settings (ADR 0059, 0099): its name, its
 
 const RenameProject = lazy(() => import("./RenameProject"));
 
 /**
  * The project's name and address, with Rename for admins of the whole
- * project: the Name row of its Project settings.
+ * project: the Name row of its own settings.
  */
 export function ProjectName({ project }: { project: Project }) {
   const org = useOrg();

@@ -2,10 +2,11 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { queries, useProjectOverview } from "../data/queries";
 import { defaultEnvironment } from "../features/overview/load";
 import { ProjectHeader } from "../features/overview/ProjectHeader";
+import { SettingsRail } from "../features/overview/SettingsRail";
 
-// A project's Settings tab (ADR 0059, 0099): the project page's header,
-// then the settings of one environment, the one ?env= names (the
-// header's switch). The project's own are on Project settings.
+// A project's Settings tab: the project page's header, the column that
+// picks whose settings show (the project's own, or one environment's,
+// ?env=) and those settings beside it.
 export const Route = createFileRoute("/_app/$org/$project/settings")({
   validateSearch: (search: Record<string, unknown>): { env?: string } => ({
     env: typeof search.env === "string" && search.env ? search.env : undefined,
@@ -19,19 +20,22 @@ function ProjectSettings() {
   const { project } = Route.useParams();
   const { env } = Route.useSearch();
   const overview = useProjectOverview(project);
-  const environment = overview.environments.some(
-    (e) => e.environment.name === env,
-  )
+  const picked = overview.environments.some((e) => e.environment.name === env)
     ? env
-    : defaultEnvironment(overview);
+    : undefined;
   return (
     <>
       <ProjectHeader
         project={project}
-        environment={environment}
-        tab="settings"
+        environment={picked ?? defaultEnvironment(overview)}
+        tab={picked ? "settings" : "project"}
       />
-      <Outlet />
+      <div className="flex min-w-0 flex-1 flex-col md:flex-row">
+        <SettingsRail project={project} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Outlet />
+        </div>
+      </div>
     </>
   );
 }

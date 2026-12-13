@@ -36,8 +36,7 @@ parameter a real value, as in
 | Shell | `/$org/$project/$environment/$service/shell` | service | Jobs | routes/_app.$org.$project.$environment.$service.shell.tsx, features/shell | `dock exec -s {service} -e {env}` |
 | Variables | `/$org/$project/$environment/$service/variables` | service | Variables | routes/_app.$org.$project.$environment.$service.variables.tsx, features/variables | `dock env set KEY=value -s {service} -e {env}` |
 | Compare | `/$org/$project/compare` | project | Deploying | routes/_app.$org.$project.compare.tsx, features/promote, features/servers, features/service | `dock promote staging production` |
-| project settings | `/$org/$project/project-settings` | project | Services and settings | routes/_app.$org.$project.project-settings.tsx, features/apply, features/overview, features/templates |  |
-| settings | `/$org/$project/settings` | project | Services and settings | routes/_app.$org.$project.settings.tsx, features/compose, features/logdrains, features/move, features/overview, features/variables |  |
+| settings | `/$org/$project/settings` | project | Services and settings | routes/_app.$org.$project.settings.tsx, features/apply, features/compose, features/logdrains, features/move, features/overview, features/templates, features/variables |  |
 | Analytics | `/$org/analytics` | org | Analytics | routes/_app.$org.analytics.index.tsx, features/analytics, features/stats | `dock analytics enable -s web` |
 | analytics › one | `/$org/analytics/$project/$site` | org | Analytics | routes/_app.$org.analytics.$project.$site.tsx, features/analytics |  |
 | analytics › bots | `/$org/analytics/$project/$site/bots` | org | Analytics | routes/_app.$org.analytics.$project.$site.bots.tsx, features/analytics |  |
@@ -133,8 +132,9 @@ Routes that only redirect, so old links keep working.
 | `/$org/$project/$environment/$service/settings/domains` | `/$org/$project/$environment/$service/settings#domains` |
 | `/$org/$project/$environment/$service/traffic` | `/$org/$project/$environment/$service/requests` |
 | `/$org/$project/$environment/$service/uptime` | `/$org/$project/$environment/$service/metrics#uptime` |
+| `/$org/$project/project-settings` | `/$org/$project/settings` |
 | `/$org/$project/settings/log-drains` | `/$org/$project/settings#log-drains` |
-| `/$org/$project/settings/previews` | `/$org/$project/project-settings` |
+| `/$org/$project/settings/previews` | `/$org/$project/settings` |
 | `/$org/$project/settings/variables` | `/$org/$project/settings#variables` |
 | `/$org/$project/settings/variables/$environment` | `/$org/$project/settings#variables` |
 | `/$org/alerts` | `/$org/inbox` |
@@ -162,10 +162,11 @@ Sections of the Settings pages, by anchor; the palette finds them by these words
 | Server | `/$org/$project/settings#server` | server, move, which server, placement |  |
 | Compose | `/$org/$project/settings#compose` | compose, docker-compose, import, update from compose | `dock import compose -p {project} -e {env} --stage`, `dock compose follow acme/shop -p {project} -e {env}` |
 | Log drains | `/$org/$project/settings#log-drains` | logs, syslog, forward logs | `dock logs drain add loki https://loki.example.com -e {env}` |
-| Name | `/$org/$project/project-settings#general` | name, rename, address |  |
-| New environments | `/$org/$project/project-settings#placement` | placement, kind, which server |  |
-| Config file | `/$org/$project/project-settings#config` | export, apply, toml, template |  |
-| Archive | `/$org/$project/project-settings#archive` | archive, delete project |  |
+| Delete environment | `/$org/$project/settings#delete` | delete environment, remove environment |  |
+| Name | `/$org/$project/settings#general` | name, rename, address |  |
+| New environments | `/$org/$project/settings#placement` | placement, kind, which server |  |
+| Config file | `/$org/$project/settings#config` | export, apply, toml, template |  |
+| Archive | `/$org/$project/settings#archive` | archive, delete project |  |
 
 ## Panels and dialogs
 

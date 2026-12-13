@@ -169,13 +169,11 @@ it on its own, from when it also shipped as a standalone server.
   `ui/sections.tsx`). Source is one "Deploys from" row (repository ·
   branch · path) when it has a repository; what pushes did is on
   History, deploying a commit is in the header's Deploy. The
-  organization's Settings lists its pages on the left. A project's
-  are one row per setting (`SettingRow`), split by scope: the Settings
-  tab shows the environment picked in the header and nothing else
-  (Shared variables, Server, Log drains); Project settings, the last
-  tab, apart at the end of the row, holds what applies to every
-  environment (Name, Previews, New environments, Config file, Archive)
-  and greys the environment switch out. Each section has an anchor
+  organization's Settings lists its pages on the left, and so does a
+  project's: the project itself (Name, New environments, Config file,
+  Archive), then each environment (Shared variables, Server, Compose,
+  Log drains, Delete), one row per setting (`SettingRow`) in sections.
+  The column picks whose settings show, not the header's switch. Each section has an anchor
   (`settings#domains`) that links and search use. A setting has one home, at the level it applies to; a
   service's Variables tab shows what it sees, grouped by where each is
   set.

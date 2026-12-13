@@ -124,7 +124,7 @@ decided.
 | [0096](0096-checked-backups.md) | Checked backups: a weekly repository check and restore drill | accepted |
 | [0097](0097-outside-heartbeat-and-calmer-alerts.md) | An outside heartbeat and calmer alerts | accepted |
 | [0098](0098-recovering-a-lost-server.md) | Recovering a lost server in one flow | accepted |
-| [0099](0099-one-obvious-place-for-each-feature.md) | One obvious place for each feature | accepted |
+| [0099](0099-one-obvious-place-for-each-feature.md) | One obvious place for each feature | accepted; amended by [2026-12-13-one-settings-tab-per-project](2026-12-13-one-settings-tab-per-project.md) |
 | [0100](0100-public-demo.md) | A public demo | accepted |
 | [0101](0101-features-on-and-off.md) | Features on and off | accepted |
 | [0102](0102-nodes-over-any-network.md) | Nodes over any network | accepted |
@@ -159,6 +159,7 @@ decided.
 | [2026-12-09-phone-platform-alerts](2026-12-09-phone-platform-alerts.md) | Platform alerts on the phone, last data and offline | accepted |
 | [2026-12-09-phone-push](2026-12-09-phone-push.md) | Phone push | accepted |
 | [2026-12-12-nightly-channel](2026-12-12-nightly-channel.md) | Nightly channel | accepted |
+| [2026-12-13-one-settings-tab-per-project](2026-12-13-one-settings-tab-per-project.md) | One Settings tab per project | accepted |
 
 ## Template
 

@@ -35,22 +35,23 @@ import { ArchiveConfirm } from "./ProjectSettings";
 const MovePanel = lazy(() => import("../move/MovePanel"));
 
 /**
- * A project page's tabs: Services, Activity and Settings for the picked
- * environment, then Project settings for every environment (ADR 0099).
+ * A project page's tabs: Services and Activity for the picked
+ * environment, then Settings. "settings" is the Settings tab on one
+ * environment's settings, "project" on the project's own, which no
+ * environment scopes.
  */
 export type ProjectTab = "services" | "activity" | "settings" | "project";
 
 /**
- * The header every project page shares (Services, Activity, Settings,
- * Project settings), one row per scope. The project's row: its name,
- * servers, Project settings and a "···" with what changes the whole
- * project. The environment's row: the switch, its tabs, then its lock
- * (a pill that opens the lock's details and controls) or Lock, New
- * service and a "···" with what changes that environment. Under it,
- * whatever the picked environment needs said or asked: a running move,
- * and the forms its menu or Lock opens. On Project settings, which
- * no environment scopes, no environment is marked and its actions, lock
- * and strips stay away.
+ * The header every project page shares (Services, Activity, Settings),
+ * one row per scope. The project's row: its name, servers and a "···"
+ * with what changes the whole project. The environment's row: the
+ * switch, its tabs, then its lock (a pill that opens the lock's details
+ * and controls) or Lock, New service and a "···" with what changes that
+ * environment. Under it, whatever the picked environment needs said or
+ * asked: a running move, and the forms its menu or Lock opens. On the
+ * project's own settings, which no environment scopes, no environment
+ * is marked and its actions, lock and strips stay away.
  */
 export function ProjectHeader({
   project,
@@ -151,15 +152,6 @@ export function ProjectHeader({
           }
           actions={
             <>
-              <Link
-                to="/$org/$project/project-settings"
-                params={{ org, project }}
-                search={environment ? { env: environment } : {}}
-                className="btn no-underline aria-[current=page]:bg-sel"
-                {...(projectWide && { "aria-current": "page" as const })}
-              >
-                Project settings
-              </Link>
               {(overview.environments.length > 1 || site || admin) && (
                 <MoreMenu label={`${project}: more actions`}>
                   {(close) => (
@@ -383,7 +375,7 @@ function EnvironmentSwitch({
   const tones = useProblemTones(project);
   const off = tab === "project";
   const go = (name: string) =>
-    tab === "settings"
+    tab === "settings" || tab === "project"
       ? navigate({
           to: "/$org/$project/settings",
           params: { org, project },
@@ -469,10 +461,10 @@ function ProjectTabs({
       <Link
         to="/$org/$project/settings"
         params={{ org, project }}
-        search={environment ? { env: environment } : {}}
+        search={environment && tab !== "project" ? { env: environment } : {}}
         title="Settings (S)"
         activeOptions={exact}
-        {...(tab === "settings" && here)}
+        {...((tab === "settings" || tab === "project") && here)}
       >
         Settings
         {staged && (

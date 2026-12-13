@@ -212,10 +212,7 @@ const sections = [
   })),
   ...projectSettingSections.map((s) => ({
     ...s,
-    route:
-      s.scope === "environment"
-        ? `/$org/$project/settings#${s.id}`
-        : `/$org/$project/project-settings#${s.id}`,
+    route: `/$org/$project/settings#${s.id}`,
   })),
 ];
 for (const s of sections) {

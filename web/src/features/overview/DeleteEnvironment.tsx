@@ -56,7 +56,7 @@ export function DeleteEnvironment({
     return (
       <p className="text-mut">
         {e.name} is the project's only environment. Create another first, or
-        archive the project on Project settings.
+        archive the project in Settings › {e.project}.
       </p>
     );
   }
