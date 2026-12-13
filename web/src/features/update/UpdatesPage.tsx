@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useSession } from "../../data/queries";
 import { ago, day, plural } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import {
@@ -38,6 +39,7 @@ export function UpdatesPage() {
   const check = useCheckNow();
   const start = useStartUpdate();
   const channel = useSetChannel();
+  const operator = useSession()?.platform === "operator";
   const behind = (st.servers ?? []).filter((s) => s.behind && !s.manual);
   const running = st.running;
   let action = null;
@@ -78,11 +80,17 @@ export function UpdatesPage() {
         title="Updates"
         actions={
           <>
-            <ChannelMenu
-              channel={st.channel}
-              pending={channel.isPending}
-              onPick={(c) => channel.mutate(c)}
-            />
+            {operator && (
+              <ChannelMenu
+                channel={
+                  channel.isPending && channel.variables
+                    ? channel.variables
+                    : st.channel
+                }
+                pending={channel.isPending}
+                onPick={(c) => channel.mutate(c)}
+              />
+            )}
             <Act
               cli="dock update"
               disabled={check.isPending}
@@ -99,7 +107,7 @@ export function UpdatesPage() {
           Runs <span className="font-mono text-fg">{st.version}</span>
           {st.checked_at && <>, releases checked {ago(st.checked_at)}</>}.
         </p>
-        <ErrorText error={start.error ?? check.error ?? channel.error} />
+        <ErrorText error={channel.error ?? start.error ?? check.error} />
         <Problems st={st} />
         {st.last && st.last.status !== "succeeded" && !running && (
           <LastFailed last={st.last} />
