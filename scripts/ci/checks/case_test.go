@@ -8,18 +8,16 @@ import (
 	"testing"
 )
 
-// TestEveryPathDiffersByMoreThanCase fails for two tracked files whose
-// paths match once case and a script extension are ignored, such as
-// board.ts and Board.tsx: on macOS's case-insensitive file system an
-// import of "./board" can't tell them apart, so the web build breaks
-// there and nowhere else. It stats the index and every directory it
-// lists, so go test reruns it when a file is added, renamed or staged.
+// TestEveryPathDiffersByMoreThanCase fails for two files (tracked, or new
+// and not ignored) whose paths match once case and a script extension are
+// ignored, such as board.ts and Board.tsx: on macOS's case-insensitive file
+// system an import of "./board" can't tell them apart, so the web build
+// breaks there and nowhere else. It stats every directory it lists, so go
+// test reruns it when a file is added or renamed.
 func TestEveryPathDiffersByMoreThanCase(t *testing.T) {
-	index := strings.TrimSpace(git(t, "rev-parse", "--path-format=absolute", "--git-path", "index"))
-	stat(t, index)
 	seen := map[string]string{}
 	dirs := map[string]bool{}
-	for path := range strings.SplitSeq(strings.TrimSuffix(git(t, "ls-files", "-z"), "\x00"), "\x00") {
+	for path := range strings.SplitSeq(strings.TrimSuffix(git(t, "ls-files", "-z", "--cached", "--others", "--exclude-standard"), "\x00"), "\x00") {
 		if dir := filepath.Dir(path); !dirs[dir] {
 			dirs[dir] = true
 			stat(t, filepath.Join(repoRoot, dir))
