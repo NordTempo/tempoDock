@@ -24,11 +24,11 @@ projects, hotfixes through staging and still a newer-release guard.
 
 | Topic | Decision |
 |---|---|
-| Promote | Removed: `dock promote`, `POST /v1/projects/{p}/promote`, the MCP `promote` tool, the Compare page's promote panel and `P`, the palette's promote actions, the grid's Promote button and the Overview's promote line |
+| Promote | Removed: `dock promote`, `POST /v1/projects/{p}/promote`, the MCP `promote` tool, the Compare page's promote panel and `P`, the palette's promote actions, the Projects board's and the grid's Promote buttons and the Overview's promote line |
 | Getting code to production | Each environment deploys on its own: a git connection per branch, `dock deploy`, or the same CI image tag deployed to each environment (`dock deploy --image`, the GitHub Action) when the exact tested image matters |
 | The image copy | Clones with `--deploy`, previews and restores into a copy still deploy another environment's images by digest, one at a time, stopping at the first failure (`copyImages` in core). Their result is `CopyResult` (`copied`, `skipped`). Without promote's same-image skip: every caller applies staged changes, which the skip never applied to |
 | Stored names | The release source stays `promote` and the column `promoted_from_release_id`, since a CHECK constraint holds the source and renaming means rebuilding `releases`. The UI and CLI show it as a copy. Old audit rows `release.promote` still render; copies audit as `release.deploy` |
-| Compare and the grid | Stay: two environments side by side, and the grid's newer, older or same image between columns, as information |
+| Compare and the grid | Stay: two environments side by side, and the grid's newer, older or same image between columns, as information. A newer image in an earlier environment is the normal state, so it no longer ranks a project up on the Projects board |
 
 ## Consequences
 

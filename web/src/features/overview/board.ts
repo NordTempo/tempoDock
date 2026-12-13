@@ -1,13 +1,10 @@
 import { isFailing } from "../../data/problems";
 import type { ProjectOverview, ServiceView } from "../../data/types";
 import type { Alert } from "../alerts/data";
-import { stages, step } from "./pipeline";
+import { stages } from "./pipeline";
 
 // The Projects page as a board: a cell per project, worst first (the
 // quiet ones fold into lines, ./quiet.ts).
-
-/** Promotable services between two environments, for a cell's Promote. */
-export type Ahead = { from: string; to: string; services: string[] };
 
 /** A project with what its cell shows, ranked for the board's order. */
 export type BoardProject = {
@@ -15,12 +12,11 @@ export type BoardProject = {
   /** The environment its cell lists: production, else the last lane. */
   services: ServiceView[];
   alerts: Alert[];
-  ahead: Ahead | undefined;
   staged: { environment: string; count: number } | undefined;
   deploying: boolean;
   /** Newest release's time, in ms; 0 for a project never deployed. */
   last: number;
-  /** 4 critical or failing, 3 deploying, 2 warning, 1 promote or staged. */
+  /** 4 critical or failing, 3 deploying, 2 warning, 1 staged. */
   rank: number;
 };
 
@@ -32,27 +28,6 @@ export function boardProject(
   const { lanes } = stages(overview.environments);
   const all = overview.environments.flatMap((e) => e.services);
   const services = lanes.at(-1)?.services ?? [];
-  let ahead: Ahead | undefined;
-  for (const [i, lane] of lanes.entries()) {
-    const before = lanes[i - 1];
-    if (!before) continue;
-    const names = lane.services
-      .filter(
-        (s) =>
-          step(
-            before.services.find((b) => b.service.name === s.service.name),
-            s,
-          )?.kind === "ahead",
-      )
-      .map((s) => s.service.name);
-    if (names.length > 0) {
-      ahead = {
-        from: before.environment.name,
-        to: lane.environment.name,
-        services: names,
-      };
-    }
-  }
   const pending = lanes.find((e) => e.pending_changes > 0);
   const deploying = all.some((s) => s.deploying);
   let last = 0;
@@ -68,14 +43,13 @@ export function boardProject(
       ? 3
       : alerts.length > 0
         ? 2
-        : ahead || pending
+        : pending
           ? 1
           : 0;
   return {
     overview,
     services,
     alerts,
-    ahead,
     staged: pending && {
       environment: pending.environment.name,
       count: pending.pending_changes,
