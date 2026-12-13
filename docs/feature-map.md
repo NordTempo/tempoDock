@@ -162,6 +162,7 @@ Sections of the Settings pages, by anchor; the palette finds them by these words
 | Server | `/$org/$project/settings#server` | server, move, which server, placement |  |
 | Compose | `/$org/$project/settings#compose` | compose, docker-compose, import, update from compose | `dock import compose -p {project} -e {env} --stage`, `dock compose follow acme/shop -p {project} -e {env}` |
 | Log drains | `/$org/$project/settings#log-drains` | logs, syslog, forward logs | `dock logs drain add loki https://loki.example.com -e {env}` |
+| Delete environment | `/$org/$project/settings#delete` | delete environment, remove environment |  |
 | Name | `/$org/$project/settings#general` | name, rename, address |  |
 | New environments | `/$org/$project/settings#placement` | placement, kind, which server |  |
 | Config file | `/$org/$project/settings#config` | export, apply, toml, template |  |

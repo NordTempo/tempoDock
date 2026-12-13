@@ -31,6 +31,12 @@ export const projectSettingSections = [
     words: ["logs", "syslog", "forward logs"],
   },
   {
+    id: "delete",
+    label: "Delete environment",
+    scope: "environment",
+    words: ["delete environment", "remove environment"],
+  },
+  {
     id: "general",
     label: "Name",
     scope: "project",
