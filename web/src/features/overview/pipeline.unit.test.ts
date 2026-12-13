@@ -90,7 +90,7 @@ test("a newer image in staging is ahead, the same one is the same", () => {
   assert.equal(step(staging, same)?.kind, "same");
 });
 
-test("a failed deploy of staging's image is a failed promote, with the port that differs", () => {
+test("a failed deploy of staging's image is failed, with the port that differs", () => {
   const staging = service("staging", release(14, "1.15.0"), {}, 8080);
   const failed = release(8, "1.15.0", {
     status: "failed",
