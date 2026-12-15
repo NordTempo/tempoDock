@@ -118,7 +118,10 @@ export function SiteRows({
   ));
 }
 
-/** Tiles, every site in one grid with its project under its line. */
+/**
+ * Tiles, every site in one grid of hairline cells, as many columns as
+ * fit, with its project under its line.
+ */
 export function SiteTiles({
   sites,
   range,
@@ -127,20 +130,22 @@ export function SiteTiles({
   range: OrgSitesRange;
 }) {
   return (
-    <ul className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
+    <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(340px,100%),1fr))] pt-px pl-px">
       {sites.map((s) => (
-        <li key={`${s.project}/${s.site.name}`}>
+        <li
+          key={`${s.project}/${s.site.name}`}
+          className="-mt-px -ml-px flex border border-line"
+        >
           <SiteLink
             site={s}
             range={range}
-            className="flex flex-col gap-3 rounded-panel border border-line bg-panel px-3.5 pt-3 pb-2.5 hover:bg-hover"
+            className="flex flex-1 flex-col gap-3 px-4 pt-3.5 pb-3 hover:bg-hover"
           >
             <span className="flex min-w-0 items-center gap-2.5">
               <SiteGlyph name={s.site.name} />
-              <span className="min-w-0 flex-1 truncate font-mono text-fg">
+              <span className="min-w-0 flex-1 truncate font-mono text-fg underline-offset-3 group-hover:underline">
                 {s.site.name}
               </span>
-              <Icon name="chevronRight" size={14} />
             </span>
             <span className="flex gap-7">
               <Metric
@@ -156,7 +161,7 @@ export function SiteTiles({
                 range={range}
               />
             </span>
-            <Sparkline series={s.series} className="h-14 w-full" />
+            <Sparkline series={s.series} className="mt-auto h-14 w-full" />
             <span className="flex justify-between gap-3 text-xs text-faint">
               <span className="truncate">
                 {s.project} · {s.site.environment}
