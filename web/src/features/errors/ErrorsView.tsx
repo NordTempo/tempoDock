@@ -93,8 +93,7 @@ export function ErrorsView({
                 name={showQuiet ? "chevronDown" : "chevronRight"}
                 size={12}
               />
-              {quiet.length} quiet {quiet.length === 1 ? "issue" : "issues"},
-              nothing in 24 hours
+              {foldLabel(quiet)}
             </button>
           )}
         </div>
@@ -128,6 +127,13 @@ const lastDay = (i: ErrorIssue) => (i.trend ?? []).reduce((n, c) => n + c, 0);
 const isQuiet = (i: ErrorIssue) =>
   i.state === "ignored" ||
   ((i.state === "ongoing" || i.state === "resolved") && lastDay(i) === 0);
+
+function foldLabel(quiet: ErrorIssue[]): string {
+  const issues = quiet.length === 1 ? "issue" : "issues";
+  return quiet.some((i) => i.state === "ignored")
+    ? `${quiet.length} quiet or ignored ${issues}`
+    : `${quiet.length} quiet ${issues}, nothing in 24 hours`;
+}
 
 /** New and regressed first, then the most in 24 hours, then the latest. */
 const byAttention = (a: ErrorIssue, b: ErrorIssue) =>

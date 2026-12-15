@@ -178,8 +178,6 @@ func TestErrorResolveAndRegress(t *testing.T) {
 	}
 }
 
-// An issue is new in the release it first appeared in, or for a day;
-// after both it is ongoing.
 // An ignored issue leaves the open list with its alerts; seen again, it
 // counts but stays ignored without alerting, and it outlives retention.
 // Stopping ignoring leaves it resolved, so the next error regresses it.
@@ -234,6 +232,8 @@ func TestErrorIgnore(t *testing.T) {
 	}
 }
 
+// An issue is new in the release it first appeared in, or for a day;
+// after both it is ongoing.
 func TestErrorState(t *testing.T) {
 	at := time.Now()
 	for _, tc := range []struct {
@@ -373,6 +373,14 @@ func TestResolveFrontendErrorResolvesSiteAlert(t *testing.T) {
 	if _, err := h.c.ResolveError(h.ctx, testSystem, issue.ID); err != nil {
 		t.Fatal(err)
 	}
+	h.openAlert(key, false)
+
+	// Ignored, the group gets no alert when Dock Analytics reports it new
+	// again after forgetting it.
+	if _, err := h.c.IgnoreError(h.ctx, testSystem, issue.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	h.c.newErrorAlert(h.ctx, analytics.NewError{Site: site, Group: "00000000000000ff", Type: "TypeError", Message: "x is undefined", Path: "/cart"}, time.Now())
 	h.openAlert(key, false)
 }
 
