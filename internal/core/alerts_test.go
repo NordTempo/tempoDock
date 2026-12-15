@@ -442,6 +442,67 @@ func TestDiscordAndPushoverChannels(t *testing.T) {
 	}
 }
 
+// Telegram and ntfy channels get their own bodies: Telegram's bot path
+// and chat, silent for resolutions; ntfy's topic at the server's root,
+// the access token as a bearer, and high priority while a critical alert
+// is open.
+func TestTelegramAndNtfyChannels(t *testing.T) {
+	h := newHarness(t)
+	h.c.AllowLoopbackAlertChannels(true)
+	var mu sync.Mutex
+	bodies, auth := map[string][]string{}, map[string]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies[r.URL.Path] = append(bodies[r.URL.Path], string(body))
+		auth[r.URL.Path] = r.Header.Get("Authorization")
+		mu.Unlock()
+	}))
+	t.Cleanup(srv.Close)
+	h.c.alerts.telegramURL = srv.URL
+	bot := "123456:" + strings.Repeat("A", 35)
+	tg := h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "tg", Kind: apitypes.ChannelTelegram, Token: bot, Chat: "-1001234"})
+	nt := h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "nt", Kind: apitypes.ChannelNtfy, URL: srv.URL + "/ntfy/dock-alerts", Token: "tk_secret"})
+	if tg.Channel.Target != "Telegram chat -1001234" || nt.Channel.Target != srv.URL {
+		t.Fatalf("targets = %q, %q", tg.Channel.Target, nt.Channel.Target)
+	}
+	h.c.signalAlert(h.ctx, alertSignal{Key: "k", Kind: "test", Severity: apitypes.SeverityCritical, Title: "Server down", Message: "No answer for 5 minutes."})
+	h.outboxSent()
+	mu.Lock()
+	defer mu.Unlock()
+
+	var m telegramMessage
+	sent := bodies["/bot"+bot+"/sendMessage"]
+	if len(sent) != 1 || json.Unmarshal([]byte(sent[0]), &m) != nil {
+		t.Fatalf("telegram got %q", bodies)
+	}
+	if m.ChatID != "-1001234" || m.Text != "[critical] Server down\nNo answer for 5 minutes." || m.DisableNotification || !m.LinkPreview.Disabled {
+		t.Fatalf("telegram message = %+v", m)
+	}
+	var n ntfyMessage
+	if len(bodies["/ntfy/"]) != 1 || json.Unmarshal([]byte(bodies["/ntfy/"][0]), &n) != nil {
+		t.Fatalf("ntfy got %q", bodies)
+	}
+	if n.Topic != "dock-alerts" || n.Title != "[critical] Server down" || n.Message != "No answer for 5 minutes." || n.Priority != 4 || auth["/ntfy/"] != "Bearer tk_secret" {
+		t.Fatalf("ntfy message = %+v, auth %q", n, auth["/ntfy/"])
+	}
+	if root, topic, err := splitNtfyURL("https://ntfy.example/base%23x/alerts"); err != nil || root != "https://ntfy.example/base%23x/" || topic != "alerts" {
+		t.Fatalf("escaped path: %q %q %v", root, topic, err)
+	}
+	for _, bad := range []apitypes.CreateAlertChannelRequest{
+		{Name: "a", Kind: apitypes.ChannelTelegram, Token: "not-a-token", Chat: "1"},
+		{Name: "b", Kind: apitypes.ChannelTelegram, Token: bot, Chat: "my chat"},
+		{Name: "c", Kind: apitypes.ChannelNtfy, URL: "https://ntfy.sh/"},
+		{Name: "d", Kind: apitypes.ChannelNtfy, URL: "https://ntfy.sh/a?b=c"},
+		{Name: "e", Kind: apitypes.ChannelSlack, URL: "https://x", Token: "t"},
+		{Name: "f", Kind: apitypes.ChannelNtfy, URL: "http://192.168.1.5/alerts"},
+	} {
+		if _, err := h.c.CreateAlertChannel(h.ctx, testSystem, false, bad); err == nil {
+			t.Fatalf("channel %+v was accepted", bad)
+		}
+	}
+}
+
 // Slack alerts link to the page that shows them, once Dock knows its UI's
 // address: the release a deploy alert names, a platform alert's server,
 // else the alerts page.

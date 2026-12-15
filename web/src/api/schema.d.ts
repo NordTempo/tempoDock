@@ -151,7 +151,7 @@ export interface paths {
         put?: never;
         /**
          * Add an alert channel
-         * @description A webhook (JSON, signed with HMAC-SHA256 in the Dock-Signature header), a Slack-compatible incoming webhook, a Discord webhook, Pushover (a user or group key and an application token), email over SMTP, or the members' phones (Dock's app), for the organization's alerts (with platform, the platform's). A webhook's generated signing secret is returned once. Organization admins; operators for the platform's.
+         * @description A webhook (JSON, signed with HMAC-SHA256 in the Dock-Signature header), a Slack-compatible incoming webhook, a Discord webhook, Pushover (a user or group key and an application token), Telegram (a bot's token and a chat), ntfy (a topic's URL and an optional access token), email over SMTP, or the members' phones (Dock's app), for the organization's alerts (with platform, the platform's). A webhook's generated signing secret is returned once. Organization admins; operators for the platform's.
          */
         post: operations["create-alert-channel"];
         delete?: never;
@@ -8058,7 +8058,7 @@ export interface components {
             /** Format: int64 */
             failures: number;
             /** @enum {string} */
-            kind: "webhook" | "slack" | "discord" | "pushover" | "email" | "phone";
+            kind: "webhook" | "slack" | "discord" | "pushover" | "telegram" | "ntfy" | "email" | "phone";
             last_error?: string;
             /** Format: date-time */
             last_error_at?: string;
@@ -8936,8 +8936,10 @@ export interface components {
             t: number;
         };
         CreateAlertChannelRequest: {
+            /** @description telegram: the chat's ID (-100... for groups and channels) or a public channel's @name. Stored encrypted */
+            chat?: string;
             /** @enum {string} */
-            kind: "webhook" | "slack" | "discord" | "pushover" | "email" | "phone";
+            kind: "webhook" | "slack" | "discord" | "pushover" | "telegram" | "ntfy" | "email" | "phone";
             /** @enum {string} */
             min_severity?: "warning" | "critical";
             name: string;
@@ -8950,9 +8952,9 @@ export interface components {
             secret?: string;
             /** @description email: the recipients; Dock's email server sends (dock email) */
             to?: string[] | null;
-            /** @description pushover: the application's API token. Stored encrypted, never returned */
+            /** @description pushover: the application's API token; telegram: the bot's token; ntfy: an access token, for a protected topic. Stored encrypted, never returned */
             token?: string;
-            /** @description webhook, slack and discord: where to POST. Stored encrypted, never returned */
+            /** @description webhook, slack and discord: where to POST; ntfy: the topic's URL, like https://ntfy.sh/my-alerts. Stored encrypted, never returned */
             url?: string;
             /** @description pushover: the user or group key. Stored encrypted, never returned */
             user?: string;

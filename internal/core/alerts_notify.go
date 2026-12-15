@@ -79,6 +79,7 @@ type channelConfig struct {
 
 	User  string `json:"user,omitempty"`
 	Token string `json:"token,omitempty"`
+	Chat  string `json:"chat,omitempty"`
 }
 
 // legacySMTP is an email channel's own SMTP server, as channels stored it
@@ -446,6 +447,12 @@ func brokenText(kind apitypes.AlertChannelKind, de *deliveryError) string {
 		return fmt.Sprintf("Discord says this webhook no longer exists (404 %s). Nothing reaches the channel: remove it and add it again with a new webhook URL.", de.answer)
 	case kind == apitypes.ChannelPhone:
 		return fmt.Sprintf("Expo's push service refused the pushes (%d %s). Nothing reaches the phones until it accepts them again.", de.status, de.answer)
+	case kind == apitypes.ChannelTelegram && de.status == http.StatusUnauthorized:
+		return fmt.Sprintf("Telegram refused the bot's token (401 %s). Nothing reaches the channel: remove it and add it again with the bot's current token from @BotFather.", de.answer)
+	case kind == apitypes.ChannelTelegram:
+		return fmt.Sprintf("Telegram refused the message (%d %s). Nothing reaches the channel: check that the chat ID is right and the bot is still in the chat, then remove the channel and add it again.", de.status, de.answer)
+	case kind == apitypes.ChannelNtfy && (de.status == http.StatusUnauthorized || de.status == http.StatusForbidden):
+		return fmt.Sprintf("The ntfy server refused to publish to the topic (%d %s). Nothing reaches the channel: remove it and add it again with an access token that may write to the topic.", de.status, de.answer)
 	case kind == apitypes.ChannelPushover:
 		return fmt.Sprintf("Pushover refused the channel's keys (%d %s). Nothing reaches the channel: remove it and add it again with the right user key and application token.", de.status, de.answer)
 	case kind == apitypes.ChannelSlack && de.status == http.StatusNotFound:
@@ -474,7 +481,7 @@ func (c *Core) send(ctx context.Context, ch store.AlertChannel, n apitypes.Alert
 		return c.alerts.post(ctx, ch.OrgID != nil, cfg.URL, body, map[string]string{
 			SignatureHeader: signWebhook(cfg.Secret, time.Now(), body), "Dock-Event": n.Event,
 		})
-	case apitypes.ChannelSlack, apitypes.ChannelDiscord, apitypes.ChannelPushover, apitypes.ChannelPhone:
+	case apitypes.ChannelSlack, apitypes.ChannelDiscord, apitypes.ChannelPushover, apitypes.ChannelTelegram, apitypes.ChannelNtfy, apitypes.ChannelPhone:
 		return c.postGroup(ctx, ch, cfg, []apitypes.AlertNotification{n})
 	case apitypes.ChannelEmail:
 		subject, text := emailText(n)
@@ -484,7 +491,11 @@ func (c *Core) send(ctx context.Context, ch store.AlertChannel, n apitypes.Alert
 }
 
 func grouped(kind apitypes.AlertChannelKind) bool {
-	return kind == apitypes.ChannelSlack || kind == apitypes.ChannelDiscord || kind == apitypes.ChannelPushover || kind == apitypes.ChannelPhone
+	switch kind {
+	case apitypes.ChannelSlack, apitypes.ChannelDiscord, apitypes.ChannelPushover, apitypes.ChannelTelegram, apitypes.ChannelNtfy, apitypes.ChannelPhone:
+		return true
+	}
+	return false
 }
 
 func (c *Core) postGroup(ctx context.Context, ch store.AlertChannel, cfg channelConfig, group []apitypes.AlertNotification) error {
@@ -493,6 +504,10 @@ func (c *Core) postGroup(ctx context.Context, ch store.AlertChannel, cfg channel
 		return c.postDiscord(ctx, ch, cfg, group)
 	case apitypes.ChannelPushover:
 		return c.postPushover(ctx, ch, cfg, group)
+	case apitypes.ChannelTelegram:
+		return c.postTelegram(ctx, ch, cfg, group)
+	case apitypes.ChannelNtfy:
+		return c.postNtfy(ctx, ch, cfg, group)
 	case apitypes.ChannelPhone:
 		return c.postPhones(ctx, ch, group)
 	}
@@ -945,8 +960,14 @@ const emailNotSetUpWarning = "Email isn't set up on this Dock, so nothing reache
 
 func (e *alertEngine) channelSettings(req apitypes.CreateAlertChannelRequest, org bool) (cfg channelConfig, target, generated string, err error) {
 	guard, _ := e.guardFor(org)
-	if req.Kind != apitypes.ChannelPushover && (req.User != "" || req.Token != "") {
-		return cfg, "", "", invalid("a user key and token are for pushover channels")
+	if req.Kind != apitypes.ChannelPushover && req.User != "" {
+		return cfg, "", "", invalid("a user key is for pushover channels")
+	}
+	if req.Kind != apitypes.ChannelTelegram && req.Chat != "" {
+		return cfg, "", "", invalid("a chat is for telegram channels")
+	}
+	if req.Token != "" && req.Kind != apitypes.ChannelPushover && req.Kind != apitypes.ChannelTelegram && req.Kind != apitypes.ChannelNtfy {
+		return cfg, "", "", invalid("a token is for pushover, telegram and ntfy channels")
 	}
 	switch req.Kind {
 	case apitypes.ChannelWebhook, apitypes.ChannelSlack, apitypes.ChannelDiscord:
@@ -986,6 +1007,35 @@ func (e *alertEngine) channelSettings(req apitypes.CreateAlertChannelRequest, or
 		}
 		cfg.User, cfg.Token = req.User, req.Token
 		target = "pushover.net"
+	case apitypes.ChannelTelegram:
+		if !telegramToken.MatchString(req.Token) {
+			return cfg, "", "", invalid("a telegram channel needs the bot's token from @BotFather, like 123456789:AA...")
+		}
+		if !telegramChat.MatchString(req.Chat) {
+			return cfg, "", "", invalid("a telegram channel needs the chat's ID (a number, -100... for groups and channels) or a public channel's @name")
+		}
+		if req.URL != "" || req.Secret != "" || len(req.To) > 0 {
+			return cfg, "", "", invalid("telegram channels take a bot token and a chat, not a URL, secret or recipients")
+		}
+		cfg.Token, cfg.Chat = req.Token, req.Chat
+		target = "Telegram chat " + req.Chat
+	case apitypes.ChannelNtfy:
+		root, _, perr := splitNtfyURL(req.URL)
+		if perr != nil {
+			return cfg, "", "", perr
+		}
+		if req.Token != "" && !ntfyToken.MatchString(req.Token) {
+			return cfg, "", "", invalid("an ntfy access token is one word of printable characters, like tk_...")
+		}
+		if req.Secret != "" || len(req.To) > 0 {
+			return cfg, "", "", invalid("ntfy channels take a topic URL and an optional token, not a secret or recipients")
+		}
+		u, _ := url.Parse(root)
+		if err := guard.hostErr(u.Hostname()); err != nil {
+			return cfg, "", "", invalid("%v", err)
+		}
+		cfg.URL, cfg.Token = req.URL, req.Token
+		target = u.Scheme + "://" + u.Host
 	case apitypes.ChannelPhone:
 		if !org {
 			return cfg, "", "", invalid("phone channels are an organization's: the app signs in to organizations")
@@ -1013,7 +1063,7 @@ func (e *alertEngine) channelSettings(req apitypes.CreateAlertChannelRequest, or
 		}
 		target = strings.Join(cfg.To, ", ")
 	default:
-		return cfg, "", "", invalid("channel kind must be webhook, slack, discord, pushover, email or phone")
+		return cfg, "", "", invalid("channel kind must be webhook, slack, discord, pushover, telegram, ntfy, email or phone")
 	}
 	return cfg, target, generated, nil
 }

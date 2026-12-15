@@ -65,6 +65,14 @@ func TestAlertChannelCommands(t *testing.T) {
 	if ch := ok[apitypes.CreatedAlertChannel](t, "alerts", "channel", "add", "phone", "--pushover", key, "--pushover-token", key); ch.Channel.Kind != apitypes.ChannelPushover {
 		t.Fatalf("pushover channel = %+v", ch)
 	}
+	// A Telegram channel takes the chat and the bot's token.
+	if code, _, stderr := exec(t, "alerts", "channel", "add", "tg", "--telegram", "-100123"); code != int(output.ExitUsage) || !strings.Contains(stderr, "--telegram-token") {
+		t.Fatalf("telegram without a token: exit %d %q", code, stderr)
+	}
+	if ch := ok[apitypes.CreatedAlertChannel](t, "alerts", "channel", "add", "tg", "--telegram", "-100123", "--telegram-token", "123:"+strings.Repeat("a", 35)); ch.Channel.Target != "Telegram chat -100123" {
+		t.Fatalf("telegram channel = %+v", ch)
+	}
+	exec(t, "alerts", "channel", "remove", "tg", "--yes")
 	exec(t, "alerts", "channel", "remove", "phone", "--yes")
 	exec(t, "alerts", "channel", "remove", "mail", "--yes")
 	if code, _, stderr := exec(t, "alerts", "channel", "remove", "down"); code != int(output.ExitUsage) || !strings.Contains(stderr, "--yes") {

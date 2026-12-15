@@ -18,6 +18,8 @@ const kinds: Array<{ kind: Kind; note: string }> = [
   { kind: "slack", note: "a Slack-compatible incoming webhook" },
   { kind: "discord", note: "a Discord webhook, mentions off" },
   { kind: "pushover", note: "push to phones, critical at high priority" },
+  { kind: "telegram", note: "a bot's message to a chat, group or channel" },
+  { kind: "ntfy", note: "an ntfy topic, critical at high priority" },
   { kind: "email", note: "through Dock's email server" },
   { kind: "phone", note: "the members' phones, through Dock's app" },
 ];
@@ -26,6 +28,7 @@ const urlPlaceholders: Partial<Record<Kind, string>> = {
   webhook: "https://hooks.example.com/dock",
   slack: "https://hooks.slack.com/services/…",
   discord: "https://discord.com/api/webhooks/…",
+  ntfy: "https://ntfy.sh/your-topic",
 };
 
 /**
@@ -58,6 +61,7 @@ export function AddChannel({
   const [hours, setHours] = useState("4");
   const [to, setTo] = useState("");
   const [user, setUser] = useState("");
+  const [chat, setChat] = useState("");
   const [token, setToken] = useState("");
   const [secret, setSecret] = useState<string>();
   const [warning, setWarning] = useState<string>();
@@ -107,9 +111,13 @@ export function AddChannel({
       ? `--email ${to.replace(/\s/g, "") || "<to>"}`
       : kind === "pushover"
         ? "--pushover <user key> --pushover-token -"
-        : kind === "phone"
-          ? "--phones"
-          : `--${kind} -`,
+        : kind === "telegram"
+          ? `--telegram ${chat.trim() || "<chat>"} --telegram-token -`
+          : kind === "phone"
+            ? "--phones"
+            : kind === "ntfy" && token
+              ? "--ntfy <topic url> --ntfy-token -"
+              : `--${kind} -`,
     kind === "webhook" && signing && "--secret …",
     severity === "critical" && "--min-severity critical",
     hours !== "4" && `--renotify ${Number(hours) || 0}h`,
@@ -139,9 +147,13 @@ export function AddChannel({
         } else if (kind === "pushover") {
           input.user = user.trim();
           input.token = token.trim();
+        } else if (kind === "telegram") {
+          input.chat = chat.trim();
+          input.token = token.trim();
         } else if (kind !== "phone") {
           input.url = url.trim();
           if (kind === "webhook" && signing) input.secret = signing;
+          if (kind === "ntfy" && token.trim()) input.token = token.trim();
         }
         create.mutate(input, {
           onSuccess: (created) =>
@@ -209,6 +221,7 @@ export function AddChannel({
                   checked={kind === k.kind}
                   onChange={() => {
                     setKind(k.kind);
+                    setToken("");
                     if (k.kind === "phone" && phones.length) {
                       setSeverity("critical");
                       setHours("1");
@@ -294,6 +307,39 @@ export function AddChannel({
             />
           </label>
         </div>
+      ) : kind === "telegram" ? (
+        <div className="flex flex-wrap gap-3">
+          <label className="flex flex-[1_1_280px] flex-col gap-1.5">
+            <span>
+              Chat{" "}
+              <span className="text-mut">
+                its ID, -100… for groups, or a channel's @name
+              </span>
+            </span>
+            <input
+              autoComplete="off"
+              value={chat}
+              onChange={(e) => setChat(e.target.value)}
+              placeholder="-1001234567890"
+              className="field font-mono"
+            />
+          </label>
+          <label className="flex flex-[1_1_280px] flex-col gap-1.5">
+            <span>
+              Bot token{" "}
+              <span className="text-mut">
+                from @BotFather; add the bot to the chat
+              </span>
+            </span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              className="field font-mono"
+            />
+          </label>
+        </div>
       ) : (
         <label className="flex flex-col gap-1.5">
           <span>
@@ -304,6 +350,21 @@ export function AddChannel({
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder={urlPlaceholders[kind]}
+            className="field font-mono"
+          />
+        </label>
+      )}
+      {kind === "ntfy" && (
+        <label className="flex flex-col gap-1.5">
+          <span>
+            Access token{" "}
+            <span className="text-mut">optional, for a protected topic</span>
+          </span>
+          <input
+            type="password"
+            autoComplete="new-password"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
             className="field font-mono"
           />
         </label>
