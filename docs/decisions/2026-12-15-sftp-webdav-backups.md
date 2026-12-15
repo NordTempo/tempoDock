@@ -21,7 +21,7 @@ binary with SFTP and WebDAV built in.
 
 | Topic | Decision |
 |---|---|
-| Kinds | A storage connection has a kind: `s3` (every existing one), `sftp` or `webdav` (migration 0157: `kind`, `username`, `host_key`) |
+| Kinds | A storage connection has a kind: `s3` (every existing one), `sftp` or `webdav` (migration 0158: `kind`, `username`, `host_key`) |
 | Transport | restic's `rclone:` backend for both new kinds. rclone comes from a pinned image (`backup.rclone_image`), copied into its own per-server volume (`dock_rclone_*`) the first time a job there needs it, and mounted read-only at `/dock-rclone`. Servers that only back up locally or to a bucket never pull it. The remote is configured through `RCLONE_CONFIG_*` variables in the job's environment, never a file |
 | Dock binary | Grows only by a connection check: an SSH handshake and an SFTP `realpath` (golang.org/x/crypto/ssh, already a dependency's module) and a WebDAV `PROPFIND` (net/http). No storage client in the daemon's data path |
 | SFTP | Host, port (22 default), user, a password or a private key (OpenSSH or PEM, no passphrase), and the server's host key. Adding a connection pins the key the server shows then (or takes `--host-key`); jobs refuse any other (rclone `host_keys`). A rotated key is trusted again with `dock storage set NAME --trust-host-key`. rclone runs no shell commands on the server (`shell_type none`), so restricted accounts work |
