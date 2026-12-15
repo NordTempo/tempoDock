@@ -56,7 +56,7 @@ export function Board({
     <>
       <div
         ref={grid}
-        className="grid border-t border-l border-line"
+        className="grid pt-px pl-px"
         style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
       >
         {cells.map((p, i) => {
@@ -74,7 +74,7 @@ export function Board({
               {i === rowEnd && opened && (
                 <div
                   id={`${id}-pipeline`}
-                  className="col-span-full border-r border-b border-line px-4 pt-4 pb-2"
+                  className="col-span-full -mt-px -ml-px border border-line px-4 pt-4 pb-2"
                 >
                   <ProjectGrid overview={opened.overview} />
                 </div>
@@ -135,7 +135,7 @@ function Cell({
   return (
     <section
       aria-label={project}
-      className={`group relative flex min-w-0 flex-col gap-2 border-r border-b border-line px-4 pt-3.5 pb-3 hover:bg-hover ${tone}`}
+      className={`group relative -mt-px -ml-px flex min-w-0 flex-col gap-2 border border-line px-4 pt-3.5 pb-3 hover:bg-hover ${tone}`}
     >
       <div className="flex items-baseline gap-2">
         <Link
