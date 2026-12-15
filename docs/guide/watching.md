@@ -82,6 +82,8 @@ Errors that differ only in numbers, IDs or line numbers are one issue,
 so an issue survives a deploy. An issue is **new** in its first release
 or day, **regressed** when it comes back after being resolved, and
 **resolved** by a person or by itself after 7 days without an error.
+An error you never want to see again you **ignore**: it keeps counting,
+but it never shows among the open issues, regresses or alerts.
 A deploy that fails opens issues for the errors its app logged, like a
 live release. Two things are left out: lines about Dock's own health
 check getting a 404, and what the app wrote while Dock stopped it.
@@ -96,4 +98,5 @@ dock errors                     # the organization's open issues
 dock errors -p shop -s web      # one service's
 dock errors show 12             # where, how often, since which release, a sample
 dock errors resolve 12          # seen again, it regresses and alerts
+dock errors ignore 12           # never again; unignore undoes it
 ```

@@ -1,30 +1,33 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useOrg } from "../../shell/location";
-import { since } from "../../ui/format";
+import { ago, since } from "../../ui/format";
 import { Icon } from "../../ui/icons";
-import { Button, ErrorText, Menu, menuItem, SectionHead } from "../../ui/kit";
+import { Button, ErrorText, Menu, menuItem } from "../../ui/kit";
 import {
-  byState,
   type ErrorFacet,
   type ErrorFilter,
   type ErrorIssue,
   useErrorIssue,
   useErrors,
+  useIgnoreError,
   useResolveError,
 } from "./data";
 
-// The errors view (ADR 0062, mock B): error issues grouped by service, new
-
-const PER_SERVICE = 20;
-
-const stateChip: Record<ErrorIssue["state"], string> = {
-  new: "text-fail bg-fail-bg",
-  regressed: "text-warn-text bg-warn-bg",
-  ongoing: "text-mut bg-hover",
-  resolved: "text-faint bg-hover",
+const stateText: Record<ErrorIssue["state"], string> = {
+  new: "text-fail",
+  regressed: "text-warn-text",
+  ongoing: "text-mut",
+  resolved: "text-faint",
+  ignored: "text-faint",
 };
 
+/**
+ * Error issues as one list: new and regressed first, then the busiest
+ * of the last 24 hours. Issues with nothing in 24 hours that need
+ * nothing from you fold away at the bottom. The org page shows a
+ * Service column; a service's tab, fixed to one service, leaves it out.
+ */
 export function ErrorsView({
   filter,
   onFilter,
@@ -33,17 +36,67 @@ export function ErrorsView({
   onFilter: (next: ErrorFilter) => void;
 }) {
   const list = useErrors(filter);
-  const groups = groupByService(list.issues ?? []);
-  const content = (
-    <div className="flex min-w-0 flex-col gap-4">
-      {groups.length === 0 ? (
+  const [showQuiet, setShowQuiet] = useState(false);
+  const withService = !filter.service;
+  const issues = [...(list.issues ?? [])].sort(byAttention);
+  const live = issues.filter((i) => !isQuiet(i));
+  const quiet = issues.filter(isQuiet);
+  const cols = withService ? colsWithService : colsOneService;
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {issues.length === 0 ? (
         <p className="text-mut">
           {filter.all
             ? "No errors seen."
             : "No open errors. New ones show here as they happen."}
         </p>
       ) : (
-        groups.map((g) => <ServiceIssues key={g.key} group={g} />)
+        <div>
+          <div
+            aria-hidden
+            className={`grid ${cols} gap-x-3 border-b border-line pb-1.5 text-xs text-faint`}
+          >
+            <span>State</span>
+            <span>Error</span>
+            {withService && <span className="hidden sm:block">Service</span>}
+            <span className="text-right">24 h</span>
+            <span className="hidden sm:block" />
+            <span className="hidden text-right sm:block">Last seen</span>
+          </div>
+          <ul>
+            {live.map((i) => (
+              <IssueRow
+                key={i.id}
+                issue={i}
+                cols={cols}
+                withService={withService}
+              />
+            ))}
+            {showQuiet &&
+              quiet.map((i) => (
+                <IssueRow
+                  key={i.id}
+                  issue={i}
+                  cols={cols}
+                  withService={withService}
+                />
+              ))}
+          </ul>
+          {quiet.length > 0 && (
+            <button
+              type="button"
+              aria-expanded={showQuiet}
+              onClick={() => setShowQuiet(!showQuiet)}
+              className="flex w-full items-center gap-1.5 border-b border-soft py-2.5 text-left text-xs text-mut hover:text-fg"
+            >
+              <Icon
+                name={showQuiet ? "chevronDown" : "chevronRight"}
+                size={12}
+              />
+              {foldLabel(quiet)}
+            </button>
+          )}
+        </div>
       )}
       {list.truncated && (
         <p className="text-xs text-faint">
@@ -57,42 +110,73 @@ export function ErrorsView({
           checked={!!filter.all}
           onChange={(e) => onFilter({ ...filter, all: e.target.checked })}
         />
-        Show resolved issues too
+        Show resolved and ignored issues too
       </label>
     </div>
   );
-  return content;
 }
 
-type Group = {
-  key: string;
-  project: string;
-  environment: string;
-  service: string;
-  issues: ErrorIssue[];
-  events: number;
+const colsWithService =
+  "grid-cols-[72px_minmax(0,1fr)_56px] sm:grid-cols-[84px_minmax(0,1fr)_minmax(0,180px)_64px_72px_72px]";
+const colsOneService =
+  "grid-cols-[72px_minmax(0,1fr)_56px] sm:grid-cols-[84px_minmax(0,1fr)_64px_72px_72px]";
+
+const lastDay = (i: ErrorIssue) => (i.trend ?? []).reduce((n, c) => n + c, 0);
+
+/** Ongoing or resolved, and nothing in the last 24 hours; or ignored. */
+const isQuiet = (i: ErrorIssue) =>
+  i.state === "ignored" ||
+  ((i.state === "ongoing" || i.state === "resolved") && lastDay(i) === 0);
+
+function foldLabel(quiet: ErrorIssue[]): string {
+  const issues = quiet.length === 1 ? "issue" : "issues";
+  return quiet.some((i) => i.state === "ignored")
+    ? `${quiet.length} quiet or ignored ${issues}`
+    : `${quiet.length} quiet ${issues}, nothing in 24 hours`;
+}
+
+/** New and regressed first, then the most in 24 hours, then the latest. */
+const byAttention = (a: ErrorIssue, b: ErrorIssue) =>
+  stateOrder[a.state] - stateOrder[b.state] ||
+  lastDay(b) - lastDay(a) ||
+  Date.parse(b.last_seen) - Date.parse(a.last_seen);
+
+const stateOrder: Record<ErrorIssue["state"], number> = {
+  new: 0,
+  regressed: 1,
+  ongoing: 2,
+  resolved: 3,
+  ignored: 4,
 };
 
-function groupByService(issues: ErrorIssue[]): Group[] {
-  const groups = new Map<string, Group>();
-  for (const i of [...issues].sort(byState)) {
-    const key = `${i.project}/${i.environment}/${i.service}`;
-    let g = groups.get(key);
-    if (!g) {
-      g = {
-        key,
-        project: i.project,
-        environment: i.environment,
-        service: i.service,
-        issues: [],
-        events: 0,
-      };
-      groups.set(key, g);
-    }
-    g.issues.push(i);
-    g.events += (i.trend ?? []).reduce((n, c) => n + c, 0);
-  }
-  return [...groups.values()];
+/**
+ * How many open issues are new, regressed and ongoing, for the page
+ * header: "1 new · 2 regressed · 5 ongoing".
+ */
+export function ErrorsSummary({ filter }: { filter: ErrorFilter }) {
+  const issues = useErrors(filter).issues ?? [];
+  const n = (s: ErrorIssue["state"]) =>
+    issues.filter((i) => i.state === s).length;
+  const parts = [
+    { text: `${n("new")} new`, n: n("new"), className: stateText.new },
+    {
+      text: `${n("regressed")} regressed`,
+      n: n("regressed"),
+      className: stateText.regressed,
+    },
+    { text: `${n("ongoing")} ongoing`, n: n("ongoing"), className: "" },
+  ].filter((p) => p.n > 0);
+  if (parts.length === 0) return null;
+  return (
+    <span className="text-sm text-mut">
+      {parts.map((p, x) => (
+        <span key={p.text}>
+          {x > 0 && " · "}
+          <span className={p.className}>{p.text}</span>
+        </span>
+      ))}
+    </span>
+  );
 }
 
 /**
@@ -145,42 +229,40 @@ export function ErrorsPicker({
         ]}
         onPick={onFilter}
       />
-      <span aria-hidden className="text-faint">
-        /
-      </span>
-      {filter.project ? (
-        <Segment
-          label="Service"
-          text={filter.service ?? "All services"}
-          on={!!filter.service}
-          items={[
-            {
-              key: "",
-              text: "All services",
-              facets: services,
-              on: !filter.service,
-              next: { ...filter, service: undefined },
-            },
-            ...services.map((f) => ({
-              key: `${f.environment}/${f.service}`,
-              text: withEnv ? `${f.service} · ${f.environment}` : f.service,
-              facets: [f],
-              on:
-                filter.service === f.service &&
-                (!filter.environment || filter.environment === f.environment),
-              next: {
-                ...filter,
-                service: f.service,
-                environment: filter.environment ?? f.environment,
+      {filter.project && (
+        <>
+          <span aria-hidden className="text-faint">
+            /
+          </span>
+          <Segment
+            label="Service"
+            text={filter.service ?? "All services"}
+            on={!!filter.service}
+            items={[
+              {
+                key: "",
+                text: "All services",
+                facets: services,
+                on: !filter.service,
+                next: { ...filter, service: undefined },
               },
-            })),
-          ]}
-          onPick={onFilter}
-        />
-      ) : (
-        <Button small disabled reason="pick a project first">
-          All services <Icon name="chevronDown" size={12} />
-        </Button>
+              ...services.map((f) => ({
+                key: `${f.environment}/${f.service}`,
+                text: withEnv ? `${f.service} · ${f.environment}` : f.service,
+                facets: [f],
+                on:
+                  filter.service === f.service &&
+                  (!filter.environment || filter.environment === f.environment),
+                next: {
+                  ...filter,
+                  service: f.service,
+                  environment: filter.environment ?? f.environment,
+                },
+              })),
+            ]}
+            onPick={onFilter}
+          />
+        </>
       )}
       {envs.length > 1 && (
         <Segment
@@ -272,97 +354,81 @@ function Segment({
   );
 }
 
-function ServiceIssues({ group: g }: { group: Group }) {
-  const org = useOrg();
-  const [all, setAll] = useState(false);
-  const shown = all ? g.issues : g.issues.slice(0, PER_SERVICE);
-  return (
-    <section aria-label={g.key}>
-      <SectionHead
-        aside={`${g.issues.length} ${g.issues.length === 1 ? "issue" : "issues"} · ${g.events} in 24 hours`}
-        right={
-          <Link
-            to="/$org/$project/$environment/$service/logs"
-            params={{
-              org,
-              project: g.project,
-              environment: g.environment,
-              service: g.service,
-            }}
-            className="text-xs text-mut hover:text-fg hover:underline"
-          >
-            Logs →
-          </Link>
-        }
-      >
-        <span className="font-mono">
-          {g.project}/{g.service}
-        </span>
-        <span className="ml-2 text-xs font-normal text-mut">
-          {g.environment}
-        </span>
-      </SectionHead>
-      <div
-        aria-hidden
-        className="grid grid-cols-[84px_minmax(0,1fr)_auto_76px_96px] gap-x-3 border-t border-line pt-2 pb-1 text-xs text-mut"
-      >
-        <span>State</span>
-        <span>Error</span>
-        <span>Source</span>
-        <span className="text-right">Events</span>
-        <span className="text-right">Last 24 h</span>
-      </div>
-      <ul className="border-t border-soft">
-        {shown.map((i) => (
-          <IssueRow key={i.id} issue={i} />
-        ))}
-      </ul>
-      {g.issues.length > shown.length && (
-        <Button small className="mt-2" onClick={() => setAll(true)}>
-          Show all {g.issues.length}
-        </Button>
-      )}
-    </section>
-  );
-}
-
-function IssueRow({ issue: i }: { issue: ErrorIssue }) {
+function IssueRow({
+  issue: i,
+  cols,
+  withService,
+}: {
+  issue: ErrorIssue;
+  cols: string;
+  withService: boolean;
+}) {
   const [open, setOpen] = useState(false);
+  const day = lastDay(i);
+  const where = `${i.project}/${i.service}`;
+  const note = releaseNote(i);
+  const sub = [
+    i.culprit && { key: "culprit", text: i.culprit, mono: "font-mono" },
+    note && { key: "note", text: note, mono: "" },
+  ].filter((p) => !!p);
   return (
     <li className="border-b border-soft">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="grid w-full grid-cols-[84px_minmax(0,1fr)_auto_76px_96px] items-baseline gap-x-3 py-2 text-left hover:bg-hover"
+        className={`grid w-full ${cols} items-baseline gap-x-3 py-2 text-left hover:bg-hover`}
       >
-        <span>
-          <span
-            className={`rounded-full px-2 text-tag leading-[18px] ${stateChip[i.state]}`}
-          >
-            {i.state}
-          </span>
-        </span>
+        <span className={`text-xs ${stateText[i.state]}`}>{i.state}</span>
         <span className="min-w-0">
-          <span className="block truncate font-medium" title={i.title}>
+          <span
+            className={`block truncate ${day ? "" : "text-sec"}`}
+            title={i.title}
+          >
             {i.title}
           </span>
-          {i.culprit && (
-            <span className="block truncate font-mono text-xs text-faint">
-              {i.culprit}
+          {(withService || sub.length > 0) && (
+            <span
+              className={`truncate text-xs text-faint ${sub.length ? "block" : "block sm:hidden"}`}
+            >
+              {withService && (
+                <span className="font-mono sm:hidden">
+                  {where}
+                  {sub.length > 0 && " · "}
+                </span>
+              )}
+              {sub.map((p, x) => (
+                <span key={p.key} className={p.mono}>
+                  {x > 0 && " · "}
+                  {p.text}
+                </span>
+              ))}
             </span>
           )}
         </span>
-        <span className="text-xs text-mut">{i.source}</span>
+        {withService && (
+          <span className="hidden min-w-0 truncate font-mono text-xs text-sec sm:block">
+            {where}
+            {i.environment !== "production" && (
+              <span className="ml-1.5 font-sans text-faint">
+                {i.environment}
+              </span>
+            )}
+          </span>
+        )}
         <span
-          className="text-right font-mono text-xs tabular-nums"
-          title={`${i.count} events`}
+          className={`text-right font-mono text-xs tabular-nums ${day ? "" : "text-faint"}`}
+          title={`${day} in the last 24 hours, ${i.count} in all`}
         >
-          {i.count}
+          {day}
         </span>
-        <span className="flex flex-col items-end gap-0.5">
+        <span className="hidden self-center sm:block">
           <Spark trend={i.trend ?? []} state={i.state} />
-          <span className="text-xs text-mut">{releaseNote(i)}</span>
+        </span>
+        <span
+          className={`hidden text-right text-xs sm:block ${day ? "" : "text-faint"}`}
+        >
+          {ago(i.last_seen)}
         </span>
       </button>
       {open && <IssueDetail issue={i} />}
@@ -370,13 +436,14 @@ function IssueRow({ issue: i }: { issue: ErrorIssue }) {
   );
 }
 
-function releaseNote(i: ErrorIssue): string {
+/** Only when it says something: the release it came back or started in. */
+function releaseNote(i: ErrorIssue): string | undefined {
   if (i.state === "regressed" && i.last_release)
     return `back in r${i.last_release}`;
-  if (i.first_release) return `since r${i.first_release}`;
-  return `${since(i.first_seen)} old`;
+  if (i.state === "new" && i.first_release) return `new in r${i.first_release}`;
 }
 
+/** The last 24 hours as one bar an hour; empty hours a faint baseline. */
 function Spark({
   trend,
   state,
@@ -384,25 +451,29 @@ function Spark({
   trend: number[];
   state: ErrorIssue["state"];
 }) {
-  const w = 72;
   const h = 16;
   const top = Math.max(1, ...trend);
-  const step = trend.length > 1 ? w / (trend.length - 1) : w;
-  const points = trend
-    .map(
-      (n, x) =>
-        `${(x * step).toFixed(1)},${(h - 1 - (n / top) * (h - 2)).toFixed(1)}`,
-    )
-    .join(" ");
-  const stroke =
+  const fill =
     state === "new"
       ? "var(--color-fail)"
       : state === "regressed"
         ? "var(--color-warn)"
         : "var(--color-mut)";
+  const bars = (pick: (n: number) => boolean) =>
+    trend
+      .map((n, x) => {
+        const bar = n ? Math.max(2, (n / top) * h) : 1;
+        return pick(n) ? `M${x * 3 + 1} ${h}V${h - bar}` : "";
+      })
+      .join("");
   return (
-    <svg width={w} height={h} aria-hidden className="block">
-      <polyline fill="none" stroke={stroke} strokeWidth="1.5" points={points} />
+    <svg width={72} height={h} aria-hidden className="ml-auto block">
+      <path
+        d={bars((n) => n === 0)}
+        stroke="var(--color-line)"
+        strokeWidth={2}
+      />
+      <path d={bars((n) => n > 0)} stroke={fill} strokeWidth={2} />
     </svg>
   );
 }
@@ -411,6 +482,7 @@ function IssueDetail({ issue: i }: { issue: ErrorIssue }) {
   const org = useOrg();
   const detail = useErrorIssue(i.id);
   const resolve = useResolveError();
+  const ignore = useIgnoreError();
   const svc = {
     org,
     project: i.project,
@@ -435,6 +507,10 @@ function IssueDetail({ issue: i }: { issue: ErrorIssue }) {
             </>
           ) : null}
         </dd>
+        <dt>Events</dt>
+        <dd>
+          {lastDay(i)} in 24 hours, {i.count} in all, from {i.source}
+        </dd>
         <dt>Last seen</dt>
         <dd>
           {since(i.last_seen)} ago
@@ -455,7 +531,16 @@ function IssueDetail({ issue: i }: { issue: ErrorIssue }) {
             </dd>
           </>
         )}
-        {i.resolved_at && (
+        {i.ignored_at && (
+          <>
+            <dt>Ignored</dt>
+            <dd>
+              {since(i.ignored_at)} ago
+              {i.ignored_by && ` by ${i.ignored_by}`}
+            </dd>
+          </>
+        )}
+        {i.resolved_at && !i.ignored_at && (
           <>
             <dt>Resolved</dt>
             <dd>
@@ -473,7 +558,7 @@ function IssueDetail({ issue: i }: { issue: ErrorIssue }) {
         <ErrorText error={detail.error} />
       )}
       <div className="flex items-center gap-2">
-        {i.state !== "resolved" && (
+        {i.state !== "resolved" && i.state !== "ignored" && (
           <Button
             small
             disabled={resolve.isPending}
@@ -483,8 +568,29 @@ function IssueDetail({ issue: i }: { issue: ErrorIssue }) {
             Resolve
           </Button>
         )}
-        <ErrorText error={resolve.error} />
-        <span className="text-xs text-faint">
+        <Button
+          small
+          disabled={ignore.isPending}
+          title={
+            i.state === "ignored"
+              ? "Seen again, it regresses and alerts"
+              : "Never show or alert on this error again"
+          }
+          onClick={() =>
+            ignore.mutate({ id: i.id, ignore: i.state !== "ignored" })
+          }
+        >
+          {i.state === "ignored" ? "Stop ignoring" : "Ignore"}
+        </Button>
+        <ErrorText error={resolve.error ?? ignore.error} />
+        <Link
+          to="/$org/$project/$environment/$service/logs"
+          params={svc}
+          className="text-xs text-mut hover:text-fg hover:underline"
+        >
+          Logs →
+        </Link>
+        <span className="ml-auto text-xs text-faint">
           fingerprint{" "}
           <span className="font-mono">{i.fingerprint.slice(0, 12)}</span>
         </span>

@@ -96,6 +96,7 @@ var actionPerms = map[actionKey]Perm{
 	{apitypes.ScopeAdmin, "removing members"}:                                   PermMembersManage,
 	{apitypes.ScopeAdmin, "removing redirects"}:                                 PermConnectionsManage,
 	{apitypes.ScopeDeploy, "resolving errors"}:                                  PermErrorsManage,
+	{apitypes.ScopeDeploy, "ignoring errors"}:                                   PermErrorsManage,
 	{apitypes.ScopeDeploy, "scheduling maintenance"}:                            PermStatusPagesPost,
 	{apitypes.ScopeDeploy, "turning analytics on for a service"}:                PermAnalyticsWrite,
 	{apitypes.ScopeDeploy, "moving a site"}:                                     PermAnalyticsWrite,

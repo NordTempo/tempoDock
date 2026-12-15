@@ -73,14 +73,18 @@ export const useResolveError = () =>
     (_id, issue) => `Resolved ${issue.title}`,
   );
 
-const order: Record<ErrorState, number> = {
-  new: 0,
-  regressed: 1,
-  ongoing: 2,
-  resolved: 3,
-};
-
-/** New and regressed first, then the most recently seen. */
-export const byState = (a: ErrorIssue, b: ErrorIssue) =>
-  order[a.state] - order[b.state] ||
-  Date.parse(b.last_seen) - Date.parse(a.last_seen);
+/** Ignore an issue for good (ignore true), or stop ignoring it. */
+export const useIgnoreError = () =>
+  useAction(
+    ({ id, ignore }: { id: number; ignore: boolean }) =>
+      body(
+        ignore
+          ? api.POST("/api/v1/errors/{id}/ignore", { params: { path: { id } } })
+          : api.DELETE("/api/v1/errors/{id}/ignore", {
+              params: { path: { id } },
+            }),
+      ),
+    () => [errorKeys.all, ["audit"]],
+    ({ ignore }, issue) =>
+      `${ignore ? "Ignored" : "No longer ignoring"} ${issue.title}`,
+  );

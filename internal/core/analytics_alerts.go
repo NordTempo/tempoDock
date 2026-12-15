@@ -172,6 +172,9 @@ func (c *Core) analyticsWritten(ctx context.Context, res analytics.WriteResult, 
 }
 
 func (c *Core) newErrorAlert(ctx context.Context, ne analytics.NewError, t time.Time) {
+	if c.frontendIgnored(ctx, ne) {
+		return
+	}
 	prefix := newErrorKey + strconv.FormatInt(ne.Site, 10) + ":"
 	e := c.alerts
 	e.mu.Lock()
@@ -194,6 +197,18 @@ func (c *Core) newErrorAlert(ctx context.Context, ne analytics.NewError, t time.
 		Title:   "New error on %s: " + cutText(ne.Type+": "+ne.Message, 120),
 		Message: "First seen on " + where + ".",
 		Command: "dock analytics errors %s " + ne.Group, Target: &apitypes.AlertTarget{ErrorGroup: ne.Group}}, t)
+}
+
+// frontendIgnored says whether the error group is an ignored issue of
+// the site's service. Dock Analytics forgets a group once its errors age
+// out and then reports it as new again; the issue remembers.
+func (c *Core) frontendIgnored(ctx context.Context, ne analytics.NewError) bool {
+	site, err := c.store.GetSite(ctx, ne.Site)
+	if err != nil || site.ServiceID == nil {
+		return false
+	}
+	i, err := c.store.GetErrorIssueByFingerprint(ctx, store.GetErrorIssueByFingerprintParams{ServiceID: *site.ServiceID, Fingerprint: frontendPrefix + ne.Group})
+	return err == nil && i.IgnoredAt != nil
 }
 
 func cutText(s string, n int) string {

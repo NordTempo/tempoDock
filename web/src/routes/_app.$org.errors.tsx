@@ -1,6 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { type ErrorFilter, errorsQuery } from "../features/errors/data";
-import { ErrorsPicker, ErrorsView } from "../features/errors/ErrorsView";
+import {
+  ErrorsPicker,
+  ErrorsSummary,
+  ErrorsView,
+} from "../features/errors/ErrorsView";
 import { Page, PageBar } from "../ui/kit";
 
 // The org's errors (ADR 0062): error issues from every service grouped by
@@ -26,7 +30,8 @@ function Errors() {
     <>
       <PageBar
         title="Errors"
-        after={
+        after={<ErrorsSummary filter={filter} />}
+        actions={
           <ErrorsPicker
             filter={filter}
             onFilter={(next) => navigate({ search: next, replace: true })}

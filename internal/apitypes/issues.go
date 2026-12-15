@@ -36,6 +36,8 @@ const (
 	ErrorOngoing ErrorState = "ongoing"
 	// ErrorResolved: resolved and not seen since.
 	ErrorResolved ErrorState = "resolved"
+	// ErrorIgnored: ignored by a person; seen again, it stays ignored.
+	ErrorIgnored ErrorState = "ignored"
 )
 
 // ErrorIssue is one group of errors with the same fingerprint in one
@@ -44,7 +46,7 @@ type ErrorIssue struct {
 	ID          int64       `json:"id"`
 	Fingerprint string      `json:"fingerprint" doc:"Stable within the service: the error's type, its message without numbers and IDs, and its top stack frames, hashed"`
 	Source      ErrorSource `json:"source" enum:"frontend,logs,traffic"`
-	State       ErrorState  `json:"state" enum:"new,regressed,ongoing,resolved"`
+	State       ErrorState  `json:"state" enum:"new,regressed,ongoing,resolved,ignored"`
 	// Title is the error's type and message ("TypeError: Cannot read
 	// properties of undefined"); Culprit where it happened: the top frame
 	// of its stack ("Cart.total (src/cart.ts:42)") or a route ("POST
@@ -66,6 +68,8 @@ type ErrorIssue struct {
 	LastRelease  int64      `json:"last_release,omitempty"`
 	ResolvedAt   *time.Time `json:"resolved_at,omitempty"`
 	ResolvedBy   string     `json:"resolved_by,omitempty"`
+	IgnoredAt    *time.Time `json:"ignored_at,omitempty"`
+	IgnoredBy    string     `json:"ignored_by,omitempty"`
 }
 
 // ErrorIssueDetail is an issue with its latest sample: a stack trace, a
