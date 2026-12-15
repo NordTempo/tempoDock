@@ -404,20 +404,23 @@ export function ErrorText({ error }: { error: Error | null | undefined }) {
  * A page's content column under its PageBar: 24px 28px padding, left
  * aligned, 24px between sections, at most 1400px wide. Every page of
  * tables uses that one width, so edges line up from page to page; a page
- * that is one form uses 760px.
+ * that is one form uses 760px. `wide` is for a grid of cells (Projects,
+ * Analytics tiles): up to 1680px, centered, under a `wide` PageBar.
  */
 export function Page({
   width = "max-w-[1400px]",
+  wide = false,
   gap = "gap-6",
   children,
 }: {
   width?: string;
+  wide?: boolean;
   gap?: string;
   children: ReactNode;
 }) {
   return (
     <div
-      className={`page flex w-full flex-1 flex-col px-4 pt-6 pb-10 sm:px-7 ${width} ${gap}`}
+      className={`page flex w-full flex-1 flex-col px-4 pt-6 pb-10 sm:px-7 ${wide ? "mx-auto max-w-[1680px]" : width} ${gap}`}
     >
       {children}
     </div>
@@ -427,21 +430,26 @@ export function Page({
 /**
  * The bar at the top of a page: an optional parent crumb ("blog /"), the
  * title, what follows it (an environment switch, a status) and actions on
- * the right. It sticks to the top while the page scrolls.
+ * the right. It sticks to the top while the page scrolls. `wide` lines its
+ * content up with a `wide` Page's centered column.
  */
 export function PageBar({
   parent,
   title,
   after,
   actions,
+  wide = false,
 }: {
   parent?: ReactNode;
   title: ReactNode;
   after?: ReactNode;
   actions?: ReactNode;
+  wide?: boolean;
 }) {
   return (
-    <header className="page-bar sticky top-(--shell-top) z-10 flex min-h-[64px] flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-line bg-page px-4 py-2.5 sm:px-7">
+    <header
+      className={`page-bar sticky top-(--shell-top) z-10 flex min-h-[64px] flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-line bg-page px-4 py-2.5 ${wide ? "sm:px-[max(1.75rem,calc((100%-1680px)/2+1.75rem))]" : "sm:px-7"}`}
+    >
       <div className="flex min-w-0 flex-col">
         {parent ? (
           <nav

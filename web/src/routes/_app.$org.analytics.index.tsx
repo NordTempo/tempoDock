@@ -46,6 +46,7 @@ function Sites() {
   return (
     <>
       <PageBar
+        wide={view === "tiles"}
         title="Analytics"
         actions={
           sites.length > 0 && (
@@ -63,7 +64,7 @@ function Sites() {
           )
         }
       />
-      <Page width={view === "tiles" ? "max-w-none" : undefined}>
+      <Page wide={view === "tiles"}>
         {sites.length === 0 ? (
           <p className="text-mut">
             No site counts visits yet. Turn counting on for a service in its
@@ -92,7 +93,7 @@ function WithoutAnalytics({ counted }: { counted: Set<string> }) {
   const off = useProjects().filter((p) => !counted.has(p.name));
   if (off.length === 0) return null;
   return (
-    <section aria-labelledby="off" className="max-w-[1344px]">
+    <section aria-labelledby="off">
       <SectionHead id="off">Without analytics</SectionHead>
       <Panel>
         <table>
