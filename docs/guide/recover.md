@@ -2,8 +2,9 @@
 
 The only server is lost: disk, provider or account. Everything comes back
 from the backup bucket onto a fresh server, in two commands. It works when
-backups went to an S3 repository; a local repository was lost with the
-server.
+backups went to an S3 bucket. A local repository was lost with the server,
+and step 1 can't read backups on an SFTP server or WebDAV folder yet: keep
+them in a bucket if this is the case you plan for.
 
 What you need, kept outside the platform:
 

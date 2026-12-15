@@ -525,6 +525,26 @@ func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off bool) {
 	})
 }
 
+// pitrNeedsBucket refuses moving the backups to storage name of kind
+// (SFTP, WebDAV) while point-in-time restore is on anywhere: its WAL
+// archive is written to a bucket.
+func (c *Core) pitrNeedsBucket(ctx context.Context, name string, kind apitypes.StorageKind) error {
+	rows, err := c.store.ListPITR(ctx)
+	if err != nil {
+		return err
+	}
+	on := 0
+	for _, r := range rows {
+		if r.Enabled {
+			on++
+		}
+	}
+	if on > 0 {
+		return conflict("point-in-time restore is on for %d databases and keeps their WAL in an S3 bucket, and %s is a %s connection; turn it off first, or move to a bucket", on, name, storageKindName(string(kind)))
+	}
+	return nil
+}
+
 func (c *Core) pitrAfterMove(ctx context.Context) {
 	if err := c.store.DetachBaseBackupsWAL(ctx); err != nil {
 		c.log.Warn("detach base backups from their WAL", "err", err)

@@ -101,7 +101,7 @@ parameter a real value, as in
 | Servers | `/console/servers` | console | Servers | routes/_app.console.servers.tsx, features/console, features/servers |  |
 | console › servers › one | `/console/servers/$server` | console | Servers | routes/_app.console.servers_.$server.tsx, features/builders, features/servers, features/service, features/stats |  |
 | People and access › Sign-in | `/console/sign-in` | console | Servers | routes/_app.console.sign-in.tsx, features/console |  |
-| Backups and storage › Storage buckets | `/console/storage` | console | Servers | routes/_app.console.storage.tsx, features/console, features/storage |  |
+| Backups and storage › Storage | `/console/storage` | console | Servers | routes/_app.console.storage.tsx, features/console, features/storage |  |
 | People and access › Tokens | `/console/tokens` | console | Servers | routes/_app.console.tokens.tsx, features/console |  |
 | Updates | `/console/updates` | console | Servers | routes/_app.console.updates.tsx, features/update |  |
 | People and access › Users | `/console/users` | console | Servers | routes/_app.console.users.tsx, features/console, features/create, features/org, features/orgs |  |

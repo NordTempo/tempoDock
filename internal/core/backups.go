@@ -45,7 +45,7 @@ type backupState struct {
 
 	freed chan struct{}
 
-	restic map[int64]bool
+	tools map[toolVolume]bool
 
 	controlPlane bool
 
@@ -68,7 +68,7 @@ func (c *Core) backupsMoving() bool {
 }
 
 func newBackupState() backupState {
-	return backupState{kick: make(chan struct{}, 1), running: map[int64]bool{}, freed: make(chan struct{}), restic: map[int64]bool{}, started: now()}
+	return backupState{kick: make(chan struct{}, 1), running: map[int64]bool{}, freed: make(chan struct{}), tools: map[toolVolume]bool{}, started: now()}
 }
 
 func (c *Core) kickBackups() {
@@ -144,7 +144,7 @@ func (c *Core) backupSettings(ctx context.Context) (store.BackupSetting, error) 
 	if err != nil {
 		return s, err
 	}
-	s.Repository = backup.S3URL(conn.Endpoint, conn.Bucket, s.StoragePath)
+	s.Repository = storageSpec{Kind: apitypes.StorageKind(conn.Kind), Endpoint: conn.Endpoint, Bucket: conn.Bucket, User: conn.Username}.repoURL(s.StoragePath)
 	return s, nil
 }
 
@@ -179,12 +179,11 @@ func (c *Core) repoOf(ctx context.Context, s store.BackupSetting) (backup.Repo, 
 		if err != nil {
 			return backup.Repo{}, err
 		}
-		b, err := c.bucketOf(conn)
+		spec, err := c.specOf(conn)
 		if err != nil {
 			return backup.Repo{}, err
 		}
-		repo.AccessKeyID, repo.SecretAccessKey, repo.Region, repo.PathStyle = b.AccessKeyID, b.SecretAccessKey, b.Region, b.PathStyle
-		return repo, nil
+		return spec.repo(s.StoragePath, repo.Password), nil
 	}
 	if s.Credentials != nil {
 		b, err := c.box.Open(s.Credentials, backupKeysAAD)
@@ -506,7 +505,7 @@ func jobLog(env map[string]string, out string) string {
 		return ""
 	}
 	secrets := map[string]string{}
-	for _, k := range append([]string{"RESTIC_PASSWORD", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD", "REDISCLI_AUTH", "MYSQL_PWD", backup.MongoPassword}, walarchive.Secrets...) {
+	for _, k := range append([]string{"RESTIC_PASSWORD", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD", "REDISCLI_AUTH", "MYSQL_PWD", backup.MongoPassword}, slices.Concat(walarchive.Secrets, backup.RemoteSecrets)...) {
 		if v := env[k]; v != "" {
 			secrets[k] = v
 		}
@@ -796,11 +795,17 @@ func (c *Core) activeEnv(ctx context.Context, ss svcScope) (map[string]string, e
 }
 
 func (c *Core) runResticJob(ctx context.Context, serverID int64, rt node.Runtime, repo backup.Repo, spec node.JobSpec) (string, error) {
-	bin, err := c.ensureRestic(ctx, serverID, rt)
-	if err != nil {
-		return "", err
+	tools := []jobTool{c.resticTool()}
+	if backup.UsesRclone(spec.Env) {
+		tools = append(tools, c.rcloneTool())
 	}
-	spec.Mounts = append(spec.Mounts, node.Mount{Volume: bin, Path: backup.BinDir, ReadOnly: true})
+	for _, t := range tools {
+		m, err := c.ensureTool(ctx, serverID, rt, t)
+		if err != nil {
+			return "", err
+		}
+		spec.Mounts = append(spec.Mounts, m)
+	}
 	if repo.Local() {
 		vol := c.localRepoVolume()
 		if err := rt.EnsureVolume(ctx, vol, node.Labels{ControlPlane: c.install}); err != nil {
@@ -834,7 +839,7 @@ func (c *Core) runResticJob(ctx context.Context, serverID int64, rt node.Runtime
 					where = "server " + srv.Name
 				}
 				c.connectionFailed(ctx, storage, storage, "Backup storage "+repo.URL+" can't be reached",
-					fmt.Sprintf("A backup job on %s got no answer from it: %v. Backups and restores there fail until it answers; check the bucket and its keys with `dock storage`.", where, err), "dock storage")
+					fmt.Sprintf("A backup job on %s got no answer from it: %v. Backups and restores there fail until it answers; check the storage and its credentials with `dock storage`.", where, err), "dock storage")
 			}
 			return res.Output, err
 		}
@@ -858,38 +863,65 @@ func (c *Core) localRepoVolume() string {
 	return backup.LocalVolumePrefix + hex.EncodeToString(sum[:4])
 }
 
-const resticVolumePrefix = "dock_restic_"
+const (
+	resticVolumePrefix = "dock_restic_"
+	rcloneVolumePrefix = "dock_rclone_"
+)
 
-func (c *Core) ensureRestic(ctx context.Context, serverID int64, rt node.Runtime) (string, error) {
-	sum := sha256.Sum256([]byte(c.install + "\x00" + c.cfg.Backup.ResticImage))
-	vol := resticVolumePrefix + hex.EncodeToString(sum[:6])
+// A job tool: a binary copied out of its image into a per-server volume
+// once, and mounted read-only into the jobs that need it (restic in
+// every backup job, rclone in those reaching SFTP or WebDAV).
+type jobTool struct {
+	name, image, volumePrefix, dir, install string
+}
+
+func (c *Core) resticTool() jobTool {
+	return jobTool{"restic", c.cfg.Backup.ResticImage, resticVolumePrefix, backup.BinDir, backup.InstallScript}
+}
+
+func (c *Core) rcloneTool() jobTool {
+	return jobTool{"rclone", c.cfg.Backup.RcloneImage, rcloneVolumePrefix, backup.RcloneDir, backup.RcloneInstallScript}
+}
+
+type toolVolume struct {
+	server int64
+	volume string
+}
+
+// ensureTool installs t on the server if this daemon hasn't yet and
+// answers the mount for it.
+func (c *Core) ensureTool(ctx context.Context, serverID int64, rt node.Runtime, t jobTool) (node.Mount, error) {
+	sum := sha256.Sum256([]byte(c.install + "\x00" + t.image))
+	vol := t.volumePrefix + hex.EncodeToString(sum[:6])
+	mount := node.Mount{Volume: vol, Path: t.dir, ReadOnly: true}
+	key := toolVolume{serverID, vol}
 	c.backups.mu.Lock()
-	ready := c.backups.restic[serverID]
+	ready := c.backups.tools[key]
 	c.backups.mu.Unlock()
 	if ready {
-		return vol, nil
+		return mount, nil
 	}
 	labels := node.Labels{ControlPlane: c.install}
 	if err := rt.EnsureVolume(ctx, vol, labels); err != nil {
-		return "", fmt.Errorf("create the restic volume: %w", c.nodeErr(serverID, err))
+		return mount, fmt.Errorf("create the %s volume: %w", t.name, c.nodeErr(serverID, err))
 	}
-	if err := c.ensureImage(ctx, serverID, rt, c.cfg.Backup.ResticImage); err != nil {
-		return "", err
+	if err := c.ensureImage(ctx, serverID, rt, t.image); err != nil {
+		return mount, err
 	}
 	res, err := rt.RunJob(ctx, node.JobSpec{
-		Name: fmt.Sprintf("dock_restic_install_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage, Labels: labels,
-		Script: backup.InstallScript, Mounts: []node.Mount{{Volume: vol, Path: backup.BinDir}},
+		Name: fmt.Sprintf("dock_%s_install_%d", t.name, now().UnixNano()), Image: t.image, Labels: labels,
+		Script: t.install, Mounts: []node.Mount{{Volume: vol, Path: t.dir}},
 	})
 	if err != nil {
-		return "", fmt.Errorf("install restic: %w", c.nodeErr(serverID, err))
+		return mount, fmt.Errorf("install %s: %w", t.name, c.nodeErr(serverID, err))
 	}
 	if res.ExitCode != 0 {
-		return "", fmt.Errorf("install restic: exit code %d%s", res.ExitCode, withOutput(res.Output))
+		return mount, fmt.Errorf("install %s: exit code %d%s", t.name, res.ExitCode, withOutput(res.Output))
 	}
 	c.backups.mu.Lock()
-	c.backups.restic[serverID] = true
+	c.backups.tools[key] = true
 	c.backups.mu.Unlock()
-	return vol, nil
+	return mount, nil
 }
 
 func (c *Core) ensureImage(ctx context.Context, serverID int64, rt node.Runtime, image string) error {

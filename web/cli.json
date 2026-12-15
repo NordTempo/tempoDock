@@ -7958,6 +7958,16 @@
     "endpoint": {
      "type": "string"
     },
+    "host-key": {
+     "type": "string"
+    },
+    "key-file": {
+     "type": "string"
+    },
+    "password-stdin": {
+     "type": "bool",
+     "bare": "true"
+    },
     "path-style": {
      "type": "bool",
      "bare": "true"
@@ -7968,11 +7978,21 @@
     "secret-access-key-stdin": {
      "type": "bool",
      "bare": "true"
+    },
+    "sftp": {
+     "type": "string"
+    },
+    "user": {
+     "type": "string"
+    },
+    "webdav": {
+     "type": "string"
     }
    },
    "examples": [
     "printf %s \"$SECRET\" | dock storage add hetzner --endpoint https://fsn1.your-objectstorage.com --region fsn1 --bucket dock-images --access-key-id \"$KEY_ID\" --secret-access-key-stdin",
-    "printf %s \"$SECRET\" | dock storage add r2 --endpoint https://\u003caccount\u003e.r2.cloudflarestorage.com --region auto --bucket dock-images --access-key-id \"$KEY_ID\" --secret-access-key-stdin"
+    "dock storage add storagebox --sftp u41233@u41233.your-storagebox.de:23 --key-file ~/.ssh/dock_backups",
+    "printf %s \"$APP_PASSWORD\" | dock storage add nas --webdav https://nas.example.com/remote.php/dav/files/dock --user dock --password-stdin"
    ]
   },
   "storage remove": {
@@ -8006,6 +8026,16 @@
     "endpoint": {
      "type": "string"
     },
+    "host-key": {
+     "type": "string"
+    },
+    "key-file": {
+     "type": "string"
+    },
+    "password-stdin": {
+     "type": "bool",
+     "bare": "true"
+    },
     "path-style": {
      "type": "bool",
      "bare": "true"
@@ -8016,10 +8046,19 @@
     "secret-access-key-stdin": {
      "type": "bool",
      "bare": "true"
+    },
+    "trust-host-key": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "user": {
+     "type": "string"
     }
    },
    "examples": [
-    "printf %s \"$NEW_SECRET\" | dock storage set hetzner --access-key-id \"$NEW_KEY_ID\" --secret-access-key-stdin"
+    "printf %s \"$NEW_SECRET\" | dock storage set hetzner --access-key-id \"$NEW_KEY_ID\" --secret-access-key-stdin",
+    "dock storage set storagebox --key-file ~/.ssh/dock_backups_2",
+    "dock storage set storagebox --trust-host-key"
    ]
   },
   "template": {

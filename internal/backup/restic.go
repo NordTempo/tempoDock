@@ -129,13 +129,18 @@ done
 
 // Repo is a restic repository and how to open it.
 type Repo struct {
-	// URL is an s3: repository URL; empty is the server's local one.
+	// URL names the repository: s3:<endpoint>/<bucket>/<path> (restic's
+	// own), sftp://user@host:port/<path> or webdav:<url>/<path> (a Remote);
+	// empty is the server's local one.
 	URL                                  string
 	AccessKeyID, SecretAccessKey, Region string
 	// PathStyle addresses the bucket in the URL's path; false puts it in
 	// the host name (restic's s3.bucket-lookup).
 	PathStyle bool
-	Password  string
+	// Remote is set for an SFTP or WebDAV repository, which restic reaches
+	// through rclone.
+	Remote   *Remote
+	Password string
 }
 
 // Local reports whether r is a server's local repository (not off-box).
@@ -147,7 +152,25 @@ func (r Repo) Env() map[string]string {
 	if r.Local() {
 		return env
 	}
-	env["RESTIC_REPOSITORY"] = r.URL
+	r.reach(env, "RESTIC_REPOSITORY", rcloneRemote)
+	if r.Remote != nil {
+		env["DOCK_STORAGE"] = r.URL
+	}
+	return env
+}
+
+// reach sets env's repository variable (RESTIC_REPOSITORY or
+// RESTIC_FROM_REPOSITORY) for r and what restic needs to open it, naming
+// its rclone remote remote. Options add to DOCK_RESTIC_OPTS.
+func (r Repo) reach(env map[string]string, variable, remote string) {
+	if r.Remote != nil {
+		env[variable] = "rclone:" + remote + ":" + r.Remote.Path
+		maps.Copy(env, r.Remote.env(remote))
+		env[rcloneConfig] = "/dev/null"
+		addOpt(env, "-o rclone.program="+RcloneDir+"/rclone")
+		return
+	}
+	env[variable] = r.URL
 	if r.AccessKeyID != "" {
 		env["AWS_ACCESS_KEY_ID"] = r.AccessKeyID
 		env["AWS_SECRET_ACCESS_KEY"] = r.SecretAccessKey
@@ -159,8 +182,14 @@ func (r Repo) Env() map[string]string {
 	if r.PathStyle {
 		lookup = "path"
 	}
-	env["DOCK_RESTIC_OPTS"] = "-o s3.bucket-lookup=" + lookup
-	return env
+	addOpt(env, "-o s3.bucket-lookup="+lookup)
+}
+
+func addOpt(env map[string]string, opt string) {
+	cur := env["DOCK_RESTIC_OPTS"]
+	if !strings.Contains(" "+cur+" ", " "+opt+" ") {
+		env["DOCK_RESTIC_OPTS"] = strings.TrimSpace(cur + " " + opt)
+	}
 }
 
 // S3URL is the restic URL of the repository in folder path of bucket at
@@ -211,7 +240,9 @@ func ValidPath(p string) error {
 	return nil
 }
 
-// ValidateURL checks a repository URL: empty (local) or s3:<endpoint>/<bucket>[/path].
+// ValidateURL checks a repository URL a person typed: empty (local) or
+// s3:<endpoint>/<bucket>[/path]. SFTP and WebDAV repositories come from
+// storage connections only.
 func ValidateURL(u string) error {
 	if u == "" {
 		return nil
@@ -278,7 +309,7 @@ reach() {
   rc=0
   RESTIC_REPOSITORY="$1" RESTIC_PASSWORD="$2" $T $R cat config </dev/null >/dev/null 2>&1 || rc=$?
   case $rc in 124|137)
-    echo "dock: can't reach the backup storage at ${1#s3:} from a backup job (no answer in ` + reachTimeout + `s). Jobs run in a container behind the app firewall: a loopback endpoint never works and a private one must be in [network] allow_private. Fix the storage endpoint and run it again" >&2
+    echo "dock: can't reach the backup storage at ${3:-${1#s3:}} from a backup job (no answer in ` + reachTimeout + `s). Jobs run in a container behind the app firewall: a loopback endpoint never works and a private one must be in [network] allow_private. Fix the storage endpoint and run it again" >&2
     exit ` + unreachableExit + ` ;;
   esac
 }
@@ -288,7 +319,7 @@ unstale() {
 }
 `
 
-const prelude = shell + `reach "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD"
+const prelude = shell + `reach "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD" "${DOCK_STORAGE:-}"
 unstale "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD"
 `
 
@@ -589,7 +620,7 @@ $R snapshots --json --retry-lock ` + RetryLock + ` | grep -oE '"(original|id)":"
 // exist, so their data deduplicates, then lists the source (ParseMoved).
 // Snapshots already copied are skipped. It runs in the restic image.
 const CopyScript = prelude + `target=$rc
-reach "$RESTIC_FROM_REPOSITORY" "$RESTIC_FROM_PASSWORD"
+reach "$RESTIC_FROM_REPOSITORY" "$RESTIC_FROM_PASSWORD" "${DOCK_FROM_STORAGE:-}"
 unstale "$RESTIC_FROM_REPOSITORY" "$RESTIC_FROM_PASSWORD"
 if [ "$target" != 0 ]; then
   $R init --from-repo "$RESTIC_FROM_REPOSITORY" --copy-chunker-params >/dev/null
@@ -624,12 +655,17 @@ find ` + LocalPath + ` -mindepth 1 -delete
 
 // CopyEnv is the job environment for copying from into to: to is the
 // job's repository, from the source (the same password: Dock uses one for
-// every repository; mounted at LocalPath when local).
+// every repository; mounted at LocalPath when local). Two buckets share
+// one set of keys (restic reads them from the same variables); a remote
+// source is rclone's second remote.
 func CopyEnv(from, to Repo) map[string]string {
 	env := to.Env()
 	env["RESTIC_FROM_REPOSITORY"] = LocalPath
 	if !from.Local() {
-		env["RESTIC_FROM_REPOSITORY"] = from.URL
+		from.reach(env, "RESTIC_FROM_REPOSITORY", rcloneFromRemote)
+		if from.Remote != nil {
+			env["DOCK_FROM_STORAGE"] = from.URL
+		}
 	}
 	env["RESTIC_FROM_PASSWORD"] = from.Password
 	return env

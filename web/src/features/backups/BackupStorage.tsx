@@ -10,6 +10,7 @@ import {
   SectionHead,
   StateText,
 } from "../../ui/kit";
+import { shortAddress } from "../storage/address";
 import { storageQuery } from "../storage/data";
 import { checkedWords } from "./CheckedLine";
 import { checkOf, repositoryChecked } from "./checked";
@@ -86,9 +87,7 @@ export function BackupStorage({
                     <td className="py-2 font-mono">
                       {r.server || (
                         <span className="font-sans text-mut">
-                          {r.repository === "local"
-                            ? "each server"
-                            : "storage bucket"}
+                          {r.repository === "local" ? "each server" : "storage"}
                         </span>
                       )}
                     </td>
@@ -178,7 +177,7 @@ function MoveForm({
     .reduce((n, r) => n + r.snapshots, 0);
   return (
     <form
-      aria-label="Move to a storage bucket"
+      aria-label="Move to storage"
       className="flex max-w-[760px] flex-col gap-3 border-t border-line pt-3.5"
       onKeyDown={(e) => e.key === "Escape" && onDone()}
       onSubmit={(e) => {
@@ -188,14 +187,17 @@ function MoveForm({
     >
       {storage.length === 0 ? (
         <p className="text-mut">
-          Add a storage bucket on the <Link to="/console/storage">Storage</Link>{" "}
-          page first.
+          Add a bucket, SFTP server or WebDAV folder on the{" "}
+          <Link to="/console/storage">Storage</Link> page first.
         </p>
       ) : (
         <div className="flex flex-wrap gap-3">
           <label className="flex flex-[2_1_240px] flex-col gap-1.5">
             <span>
-              Move to <span className="text-mut">a storage bucket</span>
+              Move to{" "}
+              <span className="text-mut">
+                a bucket, SFTP server or WebDAV folder
+              </span>
             </span>
             <select
               value={to}
@@ -204,13 +206,13 @@ function MoveForm({
             >
               {storage.map((s) => (
                 <option key={s.name} value={s.name}>
-                  {s.name} · {s.bucket}
+                  {s.name} · {shortAddress(s)}
                 </option>
               ))}
             </select>
           </label>
           <label className="flex flex-[1_1_160px] flex-col gap-1.5">
-            <span>Folder in the storage bucket</span>
+            <span>Folder in it</span>
             <input
               value={path}
               onChange={(e) => setPath(e.target.value)}
@@ -234,7 +236,7 @@ function MoveForm({
           cli={`dock backup move --storage ${to || "<name>"}${path.trim() && path.trim() !== "dock-backups" ? ` --path ${path.trim()}` : ""}`}
           disabled={!to || move.isPending}
         >
-          Move to {to || "the storage bucket"}
+          Move to {to || "storage"}
         </Act>
         <Button onClick={onDone}>Cancel</Button>
       </div>

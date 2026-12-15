@@ -47,7 +47,7 @@ export function BackupSettingsPage() {
           <>
             {!moving && (
               <Button disabled={busy} onClick={() => setMoving(true)}>
-                Move to a storage bucket
+                Move to storage
               </Button>
             )}
             <Act
@@ -66,7 +66,7 @@ export function BackupSettingsPage() {
             <>Moving backups to {settings.move?.to}.</>
           ) : settings.storage ? (
             <>
-              Kept off-site in the storage bucket{" "}
+              Kept off-site in the storage{" "}
               <span className="font-mono">{settings.storage}</span>, folder{" "}
               <span className="font-mono">{settings.path}</span>.
             </>

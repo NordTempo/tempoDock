@@ -7360,15 +7360,35 @@ export interface paths {
         };
         /**
          * List storage connections
-         * @description The S3-compatible buckets defined for Dock, and what keeps data in each. Keys are never returned. Operators only.
+         * @description The S3-compatible buckets, SFTP servers and WebDAV folders defined for Dock, and what keeps data in each. Keys and passwords are never returned. Operators only.
          */
         get: operations["list-storage"];
         put?: never;
         /**
          * Add a storage connection
-         * @description An S3-compatible bucket: endpoint, region, bucket, keys and addressing. Dock lists the bucket with the keys before saving it, so a mistake fails here (400, saying what to check). Operators only.
+         * @description An S3-compatible bucket (endpoint, region, bucket, keys and addressing), an SFTP server (host:port, user, password or private key, host key) or a WebDAV folder (URL, user, password); SFTP and WebDAV take backups only. Dock lists the bucket, or signs in, before saving it, so a mistake fails here (400, saying what to check). An SFTP server's key is pinned: the one given, else the one it shows. Operators only.
          */
         post: operations["create-storage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a storage connection without saving it
+         * @description The same check adding it runs. For an SFTP server it answers with the host key the server showed and its fingerprint, to compare with the provider's and send back as host_key when adding it. Operators only.
+         */
+        post: operations["check-storage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7387,14 +7407,14 @@ export interface paths {
         post?: never;
         /**
          * Remove a storage connection
-         * @description The bucket and its contents are left alone. 409 while the registry keeps its images in it. Operators only.
+         * @description The bucket, server or folder and its contents are left alone. 409 while the registry or the backups keep data in it. Operators only.
          */
         delete: operations["remove-storage"];
         options?: never;
         head?: never;
         /**
          * Change a storage connection
-         * @description Fields left out stay as they are; name renames it, and what uses it follows. The bucket is listed again unless only the name changed. While the registry keeps its images in it, the endpoint and bucket can't change (409), and new keys restart the registry. Operators only.
+         * @description Fields left out stay as they are; name renames it, and what uses it follows. The bucket is listed again, or Dock signs in again, unless only the name changed. While something keeps data in it, the endpoint, bucket and user can't change (409), and new keys for the registry's bucket restart the registry. trust_host_key pins the key an SFTP server shows now, after it changed. Operators only.
          */
         patch: operations["update-storage"];
         trace?: never;
@@ -9107,19 +9127,32 @@ export interface components {
             title?: string;
         };
         CreateStorageRequest: {
-            access_key_id: string;
-            bucket: string;
+            /** @description s3 only */
+            access_key_id?: string;
+            /** @description s3 only */
+            bucket?: string;
             /**
-             * @description the store's base URL, without the bucket
+             * @description s3: the store's base URL, without the bucket; sftp: host or host:port; webdav: the folder's URL
              * @example https://fsn1.your-objectstorage.com
              */
             endpoint: string;
+            /** @description sftp: the server's public key, as in known_hosts without the host; empty trusts the one it shows now */
+            host_key?: string;
+            /** @enum {string} */
+            kind?: "s3" | "sftp" | "webdav";
             name: string;
-            /** @description address the bucket in the path (https://endpoint/bucket); default true, which every S3-compatible store accepts */
+            /** @description sftp (or private_key) and webdav */
+            password?: string;
+            /** @description s3: address the bucket in the path (https://endpoint/bucket); default true, which every S3-compatible store accepts */
             path_style?: boolean;
-            /** @description empty signs as us-east-1 */
+            /** @description sftp: an unencrypted OpenSSH or PEM key, in place of a password */
+            private_key?: string;
+            /** @description s3: empty signs as us-east-1 */
             region?: string;
-            secret_access_key: string;
+            /** @description s3 only */
+            secret_access_key?: string;
+            /** @description sftp and webdav */
+            user?: string;
         };
         CreateTokenRequest: {
             /** @description Requires project */
@@ -14128,10 +14161,16 @@ export interface components {
             stopped: number;
         };
         Storage: {
+            /** @enum {string} */
+            auth?: "password" | "key";
             /** @example dock-images */
             bucket: string;
             /** @example https://fsn1.your-objectstorage.com */
             endpoint: string;
+            /** @example ED25519 SHA256:x9LqJr2c0bq1hQ+u8m3HkT0p5sVwZbYk4aXo1dTf0 */
+            host_key?: string;
+            /** @enum {string} */
+            kind: "s3" | "sftp" | "webdav";
             /** @example hetzner-images */
             name: string;
             path_style: boolean;
@@ -14140,6 +14179,12 @@ export interface components {
             updated_at: string;
             updated_by: string;
             used_by: string[] | null;
+            user?: string;
+        };
+        StorageCheck: {
+            /** @example ED25519 SHA256:x9LqJr2c0bq1hQ+u8m3HkT0p5sVwZbYk4aXo1dTf0 */
+            fingerprint?: string;
+            host_key?: string;
         };
         SwitchReferencesRequest: {
             dry_run?: boolean;
@@ -14635,10 +14680,15 @@ export interface components {
             access_key_id?: string;
             bucket?: string;
             endpoint?: string;
+            host_key?: string;
             name?: string;
+            password?: string;
             path_style?: boolean;
+            private_key?: string;
             region?: string;
             secret_access_key?: string;
+            trust_host_key?: boolean;
+            user?: string;
         };
         UpdateUptimeCheckRequest: {
             /** @description Confirm from another server before down; default true */
@@ -57923,6 +57973,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Storage"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "check-storage": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateStorageRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageCheck"];
                 };
             };
             /** @description Bad Request */

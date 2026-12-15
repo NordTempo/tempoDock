@@ -5,26 +5,87 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/s3"
+	"github.com/NordTempo/tempoDock/internal/storagecheck"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Storage connections (ADR 0034): S3-compatible buckets defined once, by
-// name, and pointed at by what keeps data in object storage. The registry
-// is the first user (platform_settings.registry_storage_id); backups are
-// to follow (the ADR's follow-up). Keys are sealed with c.box and never
-// returned. Operators only.
+// Storage connections (ADR 0034): S3-compatible buckets, SFTP servers and
+// WebDAV folders (ADR 2026-12-15-sftp-webdav-backups) defined once, by
+// name, and pointed at by what keeps data off the servers' disks: the
+// registry (buckets only, platform_settings.registry_storage_id) and the
+// backups. Keys and passwords are sealed with c.box and never returned.
+// Operators only.
 
 const storageCheckTimeout = 15 * time.Second
 
 type storageKeys struct {
 	AccessKeyID     string `json:"access_key_id"`
 	SecretAccessKey string `json:"secret_access_key"`
+	Password        string `json:"password,omitempty"`
+	PrivateKey      string `json:"private_key,omitempty"`
+}
+
+// storageSpec is a storage connection with its keys open.
+type storageSpec struct {
+	Kind                     apitypes.StorageKind
+	Endpoint, Region, Bucket string
+	PathStyle                bool
+	User, HostKey            string
+	storageKeys
+}
+
+func (s storageSpec) bucket() s3.Bucket {
+	return s3.Bucket{
+		Endpoint: s.Endpoint, Region: s.Region, Name: s.Bucket, PathStyle: s.PathStyle,
+		AccessKeyID: s.AccessKeyID, SecretAccessKey: s.SecretAccessKey,
+	}
+}
+
+func (s storageSpec) remote(path string) backup.Remote {
+	return backup.Remote{
+		Kind: s.Kind, Address: s.Endpoint, User: s.User, Password: s.Password,
+		PrivateKey: s.PrivateKey, HostKey: s.HostKey, Path: path,
+	}
+}
+
+// repoURL names the backup repository in folder path of s.
+func (s storageSpec) repoURL(path string) string {
+	if s.Kind == apitypes.StorageS3 {
+		return backup.S3URL(s.Endpoint, s.Bucket, path)
+	}
+	return s.remote(path).URL()
+}
+
+// repo is the backup repository in folder path of s.
+func (s storageSpec) repo(path, password string) backup.Repo {
+	if s.Kind != apitypes.StorageS3 {
+		return s.remote(path).Repo(password)
+	}
+	return backup.Repo{
+		URL: s.repoURL(path), AccessKeyID: s.AccessKeyID, SecretAccessKey: s.SecretAccessKey,
+		Region: s.Region, PathStyle: s.PathStyle, Password: password,
+	}
+}
+
+// where is how messages name s: the bucket, or the server or folder.
+func (s storageSpec) where() string {
+	switch s.Kind {
+	case apitypes.StorageSFTP:
+		return "SFTP server " + s.User + "@" + s.Endpoint
+	case apitypes.StorageWebDAV:
+		return "WebDAV folder " + s.Endpoint
+	}
+	return "bucket " + s.Bucket + " at " + s.Endpoint
 }
 
 // ListStorage returns the storage connections, by name.
@@ -42,13 +103,131 @@ func (c *Core) ListStorage(ctx context.Context, a Actor) ([]apitypes.Storage, er
 	}
 	out := make([]apitypes.Storage, len(rows))
 	for i, r := range rows {
-		out[i] = toStorage(r, uses)
+		out[i] = c.toStorage(r, uses)
 	}
 	return out, nil
 }
 
-// AddStorage saves a new storage connection after checking that its
-// bucket can be listed with its keys.
+// CheckStorage checks a storage connection without saving it: that its
+// bucket lists, or that its SFTP server or WebDAV folder signs Dock in.
+// For an SFTP server it answers with the host key the server showed, to
+// confirm and send back when adding it.
+func (c *Core) CheckStorage(ctx context.Context, a Actor, req apitypes.CreateStorageRequest) (apitypes.StorageCheck, error) {
+	if err := a.requirePlatform(BackupsManage, "checking storage connections"); err != nil {
+		return apitypes.StorageCheck{}, err
+	}
+	s, err := newStorageSpec(req)
+	if err != nil {
+		return apitypes.StorageCheck{}, err
+	}
+	if err := c.checkStorage(ctx, &s, req.Name, false); err != nil {
+		return apitypes.StorageCheck{}, err
+	}
+	return storageCheckOf(s), nil
+}
+
+func storageCheckOf(s storageSpec) apitypes.StorageCheck {
+	if s.HostKey == "" {
+		return apitypes.StorageCheck{}
+	}
+	k, _ := storagecheck.ParseHostKey(s.HostKey)
+	return apitypes.StorageCheck{HostKey: s.HostKey, Fingerprint: storagecheck.Fingerprint(k)}
+}
+
+func newStorageSpec(req apitypes.CreateStorageRequest) (storageSpec, error) {
+	s := storageSpec{
+		Kind: req.Kind, Endpoint: strings.TrimSpace(req.Endpoint),
+		User: strings.TrimSpace(req.User), HostKey: strings.TrimSpace(req.HostKey),
+		storageKeys: storageKeys{Password: req.Password, PrivateKey: strings.TrimSpace(req.PrivateKey)},
+	}
+	switch s.Kind {
+	case "", apitypes.StorageS3:
+		s.Kind = apitypes.StorageS3
+		s.Endpoint = strings.TrimRight(s.Endpoint, "/")
+		s.Region, s.Bucket = strings.TrimSpace(req.Region), strings.TrimSpace(req.Bucket)
+		s.PathStyle = req.PathStyle == nil || *req.PathStyle
+		s.AccessKeyID, s.SecretAccessKey = strings.TrimSpace(req.AccessKeyID), strings.TrimSpace(req.SecretAccessKey)
+		s.User, s.HostKey, s.Password, s.PrivateKey = "", "", "", ""
+	case apitypes.StorageSFTP, apitypes.StorageWebDAV:
+	default:
+		return s, invalid("kind must be s3, sftp or webdav")
+	}
+	return s, s.normalize()
+}
+
+// normalize checks s's fields for its kind and writes an SFTP address as
+// host:port.
+func (s *storageSpec) normalize() error {
+	switch s.Kind {
+	case apitypes.StorageSFTP:
+		host, port, err := net.SplitHostPort(s.Endpoint)
+		if err != nil {
+			host, port = s.Endpoint, "22"
+		}
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 || host == "" || strings.ContainsAny(host, "/@ ") {
+			return invalid("%q isn't an SFTP server: give its host, or host:port", s.Endpoint)
+		}
+		s.Endpoint = net.JoinHostPort(host, port)
+		if s.User == "" {
+			return invalid("an SFTP server needs a user")
+		}
+		if (s.Password == "") == (s.PrivateKey == "") {
+			return invalid("an SFTP server needs a password or a private key, one of the two")
+		}
+	case apitypes.StorageWebDAV:
+		if err := storagecheck.ValidWebDAVURL(s.Endpoint); err != nil {
+			return invalid("%v", err)
+		}
+		if s.User == "" || s.Password == "" {
+			return invalid("a WebDAV folder needs a user and a password")
+		}
+		s.HostKey, s.PrivateKey = "", ""
+	}
+	return nil
+}
+
+// checkStorage checks s as CheckStorage does. For an SFTP server it pins
+// the key the server shows when none is pinned yet or trust is set, and
+// refuses another key than the pinned one.
+func (c *Core) checkStorage(ctx context.Context, s *storageSpec, name string, trust bool) error {
+	if s.Kind == apitypes.StorageS3 {
+		return checkBucket(ctx, s.bucket())
+	}
+	ctx, cancel := context.WithTimeout(ctx, storageCheckTimeout)
+	defer cancel()
+	if s.Kind == apitypes.StorageWebDAV {
+		err := storagecheck.CheckWebDAV(ctx, http.DefaultClient, storagecheck.WebDAV{URL: s.Endpoint, User: s.User, Password: s.Password})
+		if err != nil {
+			return invalid("%v", err)
+		}
+		return nil
+	}
+	pinned := s.HostKey
+	if trust {
+		pinned = ""
+	}
+	shown, err := storagecheck.CheckSFTP(ctx, storagecheck.SFTP{
+		Address: s.Endpoint, User: s.User, Password: s.Password, PrivateKey: s.PrivateKey, HostKey: pinned,
+	})
+	if e, ok := errors.AsType[*storagecheck.HostKeyChangedError](err); ok {
+		return conflict("%v. If the server's key was replaced on purpose, trust the new one with `dock storage set %s --trust-host-key`", e, cmpName(name))
+	}
+	if err != nil {
+		return invalid("%v", err)
+	}
+	s.HostKey = shown
+	return nil
+}
+
+func cmpName(name string) string {
+	if name == "" {
+		return "<name>"
+	}
+	return name
+}
+
+// AddStorage saves a new storage connection after checking it
+// (checkStorage).
 func (c *Core) AddStorage(ctx context.Context, a Actor, req apitypes.CreateStorageRequest) (apitypes.Storage, error) {
 	if err := a.requirePlatform(BackupsManage, "adding storage connections"); err != nil {
 		return apitypes.Storage{}, err
@@ -56,47 +235,47 @@ func (c *Core) AddStorage(ctx context.Context, a Actor, req apitypes.CreateStora
 	if err := validName("storage connection", req.Name); err != nil {
 		return apitypes.Storage{}, err
 	}
-	b := s3.Bucket{
-		Endpoint: strings.TrimRight(strings.TrimSpace(req.Endpoint), "/"), Region: strings.TrimSpace(req.Region),
-		Name: strings.TrimSpace(req.Bucket), PathStyle: req.PathStyle == nil || *req.PathStyle,
-		AccessKeyID: strings.TrimSpace(req.AccessKeyID), SecretAccessKey: strings.TrimSpace(req.SecretAccessKey),
+	s, err := newStorageSpec(req)
+	if err != nil {
+		return apitypes.Storage{}, err
 	}
 	if _, err := c.store.GetStorageConnection(ctx, req.Name); err == nil {
 		return apitypes.Storage{}, conflict("a storage connection named %s exists; pick another name or change it with `dock storage set %s`", req.Name, req.Name)
 	} else if !store.IsNotFound(err) {
 		return apitypes.Storage{}, err
 	}
-	if err := checkBucket(ctx, b); err != nil {
+	if err := c.checkStorage(ctx, &s, req.Name, false); err != nil {
 		return apitypes.Storage{}, err
 	}
-	keys, err := c.sealKeys(b, req.Name)
+	keys, err := c.sealKeys(s.storageKeys, req.Name)
 	if err != nil {
 		return apitypes.Storage{}, err
 	}
 	t := now()
 	row, err := c.store.CreateStorageConnection(ctx, store.CreateStorageConnectionParams{
-		Name: req.Name, Endpoint: b.Endpoint, Region: b.Region, Bucket: b.Name, PathStyle: b.PathStyle,
-		Credentials: keys, CreatedAt: t, UpdatedAt: t, UpdatedBy: a.Name,
+		Name: req.Name, Kind: string(s.Kind), Endpoint: s.Endpoint, Region: s.Region, Bucket: s.Bucket, PathStyle: s.PathStyle,
+		Username: s.User, HostKey: s.HostKey, Credentials: keys, CreatedAt: t, UpdatedAt: t, UpdatedBy: a.Name,
 	})
 	if err != nil {
 		return apitypes.Storage{}, err
 	}
-	c.audit(ctx, a.platform(), "storage.create", nil, nil, req.Name, fmt.Sprintf("added storage %s: bucket %s at %s", req.Name, b.Name, b.Endpoint))
-	return toStorage(row, nil), nil
+	c.audit(ctx, a.platform(), "storage.create", nil, nil, req.Name, fmt.Sprintf("added storage %s: %s", req.Name, s.where()))
+	return c.toStorage(row, nil), nil
 }
 
-// UpdateStorage changes a storage connection and checks the bucket again
-// if anything but its name changed. While the registry keeps its images
-// in it, the endpoint and bucket stay (the images are there; `dock
-// registry migrate` moves them), and new keys or addressing are written
-// into the registry's config, restarting it, so that waits until no
-// build or pull uses the registry. A rename touches nothing else: the
-// registry refers to the connection by ID.
+// UpdateStorage changes a storage connection and checks it again if
+// anything but its name changed. While something keeps data in it, the
+// place stays (endpoint and bucket, or server and user: the data is
+// there; `dock registry migrate` and `dock backup move` move it). New
+// keys or addressing for the registry's bucket are written into its
+// config, restarting it, so that waits until no build or pull uses the
+// registry. A rename touches nothing else: users refer to the connection
+// by ID.
 func (c *Core) UpdateStorage(ctx context.Context, a Actor, name string, req apitypes.UpdateStorageRequest) (apitypes.Storage, error) {
 	if err := a.requirePlatform(BackupsManage, "changing storage connections"); err != nil {
 		return apitypes.Storage{}, err
 	}
-	row, b, err := c.storageByName(ctx, name)
+	row, s, err := c.storageByName(ctx, name)
 	if err != nil {
 		return apitypes.Storage{}, err
 	}
@@ -118,15 +297,29 @@ func (c *Core) UpdateStorage(ctx context.Context, a Actor, name string, req apit
 		s := strings.TrimRight(strings.TrimSpace(*v), cut)
 		return &s
 	}
-	old := b
-	patch(&b.Endpoint, trim(req.Endpoint, "/"))
-	patch(&b.Region, trim(req.Region, ""))
-	patch(&b.Name, trim(req.Bucket, ""))
-	patch(&b.PathStyle, req.PathStyle)
-	patch(&b.AccessKeyID, trim(req.AccessKeyID, ""))
-	patch(&b.SecretAccessKey, trim(req.SecretAccessKey, ""))
-	if len(usedBy) > 0 && (b.Endpoint != old.Endpoint || b.Name != old.Name) {
-		return apitypes.Storage{}, conflict("%s keeps its data in %s; move it elsewhere (`dock registry migrate`, `dock backup move`) before pointing it at another endpoint or bucket", strings.Join(usedBy, " and "), name)
+	old := s
+	patch(&s.Endpoint, trim(req.Endpoint, "/"))
+	if s.Kind != apitypes.StorageS3 {
+		patch(&s.User, trim(req.User, ""))
+		patch(&s.HostKey, trim(req.HostKey, ""))
+	} else {
+		patch(&s.Region, trim(req.Region, ""))
+		patch(&s.Bucket, trim(req.Bucket, ""))
+		patch(&s.PathStyle, req.PathStyle)
+		patch(&s.AccessKeyID, trim(req.AccessKeyID, ""))
+		patch(&s.SecretAccessKey, trim(req.SecretAccessKey, ""))
+	}
+	switch {
+	case req.Password != nil && s.Kind != apitypes.StorageS3:
+		s.Password, s.PrivateKey = *req.Password, ""
+	case req.PrivateKey != nil && s.Kind == apitypes.StorageSFTP:
+		s.Password, s.PrivateKey = "", strings.TrimSpace(*req.PrivateKey)
+	}
+	if err := s.normalize(); err != nil {
+		return apitypes.Storage{}, err
+	}
+	if len(usedBy) > 0 && (s.Endpoint != old.Endpoint || s.Bucket != old.Bucket || s.User != old.User) {
+		return apitypes.Storage{}, conflict("%s keeps its data in %s; move it elsewhere (`dock registry migrate`, `dock backup move`) before pointing it at another place", strings.Join(usedBy, " and "), name)
 	}
 	newName := name
 	if req.Name != nil && *req.Name != name {
@@ -140,18 +333,12 @@ func (c *Core) UpdateStorage(ctx context.Context, a Actor, name string, req apit
 			return apitypes.Storage{}, err
 		}
 	}
-	changed := b != old
+	changed := s != old || req.TrustHostKey
 	if !changed && newName == name {
-		return toStorage(row, uses), nil
-	}
-	// The keys are bound to the name (ADR 0041), so a rename seals them
-	// again too.
-	keys, err := c.sealKeys(b, newName)
-	if err != nil {
-		return apitypes.Storage{}, err
+		return c.toStorage(row, uses), nil
 	}
 	if changed {
-		if err := checkBucket(ctx, b); err != nil {
+		if err := c.checkStorage(ctx, &s, name, req.TrustHostKey); err != nil {
 			return apitypes.Storage{}, err
 		}
 		if inUse {
@@ -162,9 +349,15 @@ func (c *Core) UpdateStorage(ctx context.Context, a Actor, name string, req apit
 			defer release()
 		}
 	}
+	// The keys are bound to the name (ADR 0041), so a rename seals them
+	// again too.
+	keys, err := c.sealKeys(s.storageKeys, newName)
+	if err != nil {
+		return apitypes.Storage{}, err
+	}
 	row, err = c.store.UpdateStorageConnection(ctx, store.UpdateStorageConnectionParams{
-		Name: newName, Endpoint: b.Endpoint, Region: b.Region, Bucket: b.Name, PathStyle: b.PathStyle,
-		Credentials: keys, UpdatedAt: now(), UpdatedBy: a.Name, ID: row.ID,
+		Name: newName, Endpoint: s.Endpoint, Region: s.Region, Bucket: s.Bucket, PathStyle: s.PathStyle,
+		Username: s.User, HostKey: s.HostKey, Credentials: keys, UpdatedAt: now(), UpdatedBy: a.Name, ID: row.ID,
 	})
 	if err != nil {
 		return apitypes.Storage{}, err
@@ -176,17 +369,22 @@ func (c *Core) UpdateStorage(ctx context.Context, a Actor, name string, req apit
 	if changed {
 		did = append(did, "changed storage "+newName)
 	}
+	if s.HostKey != old.HostKey {
+		k, _ := storagecheck.ParseHostKey(s.HostKey)
+		did = append(did, "trusted host key "+storagecheck.Fingerprint(k))
+	}
 	c.audit(ctx, a.platform(), "storage.update", nil, nil, newName, strings.Join(did, "; "))
 	if changed && inUse && c.reg != nil {
+		b := s.bucket()
 		if err := c.reg.UseStorage(ctx, &b); err != nil {
-			return toStorage(row, uses), fmt.Errorf("saved, but the registry didn't take the change (restarting the daemon retries): %w", err)
+			return c.toStorage(row, uses), fmt.Errorf("saved, but the registry didn't take the change (restarting the daemon retries): %w", err)
 		}
 	}
-	return toStorage(row, uses), nil
+	return c.toStorage(row, uses), nil
 }
 
-// RemoveStorage deletes a storage connection nothing uses. The bucket and
-// what is in it are left alone.
+// RemoveStorage deletes a storage connection nothing uses. The bucket,
+// server or folder and what is in it are left alone.
 func (c *Core) RemoveStorage(ctx context.Context, a Actor, name string) error {
 	if err := a.requirePlatform(BackupsManage, "removing storage connections"); err != nil {
 		return err
@@ -215,20 +413,20 @@ func (c *Core) RemoveStorage(ctx context.Context, a Actor, name string) error {
 	if err := c.store.DeleteStorageConnection(ctx, row.ID); err != nil {
 		return err
 	}
-	c.audit(ctx, a.platform(), "storage.delete", nil, nil, name, "removed storage "+name+" (the bucket is untouched)")
+	c.audit(ctx, a.platform(), "storage.delete", nil, nil, name, "removed storage "+name+" (what it holds is untouched)")
 	return nil
 }
 
-func (c *Core) storageByName(ctx context.Context, name string) (store.StorageConnection, s3.Bucket, error) {
+func (c *Core) storageByName(ctx context.Context, name string) (store.StorageConnection, storageSpec, error) {
 	row, err := c.store.GetStorageConnection(ctx, name)
 	if store.IsNotFound(err) {
-		return row, s3.Bucket{}, notFound("no storage connection named %s; `dock storage` lists them", name)
+		return row, storageSpec{}, notFound("no storage connection named %s; `dock storage` lists them", name)
 	}
 	if err != nil {
-		return row, s3.Bucket{}, err
+		return row, storageSpec{}, err
 	}
-	b, err := c.bucketOf(row)
-	return row, b, err
+	s, err := c.specOf(row)
+	return row, s, err
 }
 
 func (c *Core) storageByID(ctx context.Context, id int64) (store.StorageConnection, error) {
@@ -239,23 +437,47 @@ func (c *Core) storageByID(ctx context.Context, id int64) (store.StorageConnecti
 	return row, err
 }
 
-func (c *Core) bucketOf(row store.StorageConnection) (s3.Bucket, error) {
+func (c *Core) specOf(row store.StorageConnection) (storageSpec, error) {
 	plain, err := c.box.Open(row.Credentials, sealedStorageKeys.AAD(row.Name))
 	if err != nil {
-		return s3.Bucket{}, fmt.Errorf("open the keys of storage %s: %w", row.Name, err)
+		return storageSpec{}, fmt.Errorf("open the keys of storage %s: %w", row.Name, err)
 	}
 	var k storageKeys
 	if err := json.Unmarshal(plain, &k); err != nil {
-		return s3.Bucket{}, fmt.Errorf("keys of storage %s: %w", row.Name, err)
+		return storageSpec{}, fmt.Errorf("keys of storage %s: %w", row.Name, err)
 	}
-	return s3.Bucket{
-		Endpoint: row.Endpoint, Region: row.Region, Name: row.Bucket, PathStyle: row.PathStyle,
-		AccessKeyID: k.AccessKeyID, SecretAccessKey: k.SecretAccessKey,
+	return storageSpec{
+		Kind: apitypes.StorageKind(row.Kind), Endpoint: row.Endpoint, Region: row.Region, Bucket: row.Bucket,
+		PathStyle: row.PathStyle, User: row.Username, HostKey: row.HostKey, storageKeys: k,
 	}, nil
 }
 
-func (c *Core) sealKeys(b s3.Bucket, name string) ([]byte, error) {
-	plain, err := json.Marshal(storageKeys{AccessKeyID: b.AccessKeyID, SecretAccessKey: b.SecretAccessKey})
+// bucketOf opens a bucket's connection, for what keeps data in buckets
+// only (the registry, point-in-time restore's WAL).
+func (c *Core) bucketOf(row store.StorageConnection) (s3.Bucket, error) {
+	if err := needBucket(row); err != nil {
+		return s3.Bucket{}, err
+	}
+	s, err := c.specOf(row)
+	return s.bucket(), err
+}
+
+func needBucket(row store.StorageConnection) error {
+	if row.Kind != string(apitypes.StorageS3) {
+		return invalid("storage %s is a %s connection and this needs an S3 bucket; add one with `dock storage add`", row.Name, storageKindName(row.Kind))
+	}
+	return nil
+}
+
+func storageKindName(kind string) string {
+	if kind == string(apitypes.StorageWebDAV) {
+		return "WebDAV"
+	}
+	return strings.ToUpper(kind)
+}
+
+func (c *Core) sealKeys(k storageKeys, name string) ([]byte, error) {
+	plain, err := json.Marshal(k)
 	if err != nil {
 		return nil, err
 	}
@@ -293,11 +515,20 @@ func (c *Core) registryStorageID(ctx context.Context) (*int64, error) {
 	return id, err
 }
 
-func toStorage(r store.StorageConnection, uses map[int64][]string) apitypes.Storage {
-	return apitypes.Storage{
-		Name: r.Name, Endpoint: r.Endpoint, Region: r.Region, Bucket: r.Bucket, PathStyle: r.PathStyle,
-		UsedBy: append([]string{}, uses[r.ID]...), UpdatedAt: r.UpdatedAt, UpdatedBy: r.UpdatedBy,
+func (c *Core) toStorage(r store.StorageConnection, uses map[int64][]string) apitypes.Storage {
+	st := apitypes.Storage{
+		Name: r.Name, Kind: apitypes.StorageKind(r.Kind), Endpoint: r.Endpoint, Region: r.Region, Bucket: r.Bucket, PathStyle: r.PathStyle,
+		User: r.Username, UsedBy: append([]string{}, uses[r.ID]...), UpdatedAt: r.UpdatedAt, UpdatedBy: r.UpdatedBy,
 	}
+	if st.Kind == apitypes.StorageSFTP {
+		k, _ := storagecheck.ParseHostKey(r.HostKey)
+		st.HostKey = storagecheck.Fingerprint(k)
+		st.Auth = "password"
+		if s, err := c.specOf(r); err == nil && s.PrivateKey != "" {
+			st.Auth = "key"
+		}
+	}
+	return st
 }
 
 func (c *Core) storageUses(ctx context.Context) (map[int64][]string, error) {

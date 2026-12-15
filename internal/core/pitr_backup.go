@@ -210,7 +210,7 @@ func (c *Core) pruneWALErr(ctx context.Context, ss svcScope) error {
 		return err
 	}
 	conn, err := c.storageByID(ctx, *set.StorageID)
-	if err != nil {
+	if err != nil || conn.Kind != string(apitypes.StorageS3) {
 		return err
 	}
 	b, err := c.bucketOf(conn)

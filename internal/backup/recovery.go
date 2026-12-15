@@ -20,7 +20,7 @@ const NewestMarker = "dock-newest-snapshots:"
 // Kept this small, a repository of well over a thousand services fits in
 // a job's output (node.MaxJobOutput), which the full JSON doesn't. It
 // runs in the restic image.
-const NewestScript = shell + `reach "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD"
+const NewestScript = shell + `reach "$RESTIC_REPOSITORY" "$RESTIC_PASSWORD" "${DOCK_STORAGE:-}"
 [ "$rc" = 0 ] || $R cat config --no-lock >/dev/null
 echo ` + NewestMarker + `
 $R snapshots --json --no-lock --latest 1 --group-by tags | grep -oE '"(time|id)":"[^"]*"|"tags":\[[^]]*\]' || true
