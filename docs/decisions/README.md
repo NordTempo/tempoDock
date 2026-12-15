@@ -161,6 +161,7 @@ decided.
 | [2026-12-12-nightly-channel](2026-12-12-nightly-channel.md) | Nightly channel | accepted |
 | [2026-12-13-no-promote](2026-12-13-no-promote.md) | No promote | accepted |
 | [2026-12-13-one-settings-tab-per-project](2026-12-13-one-settings-tab-per-project.md) | One Settings tab per project | accepted |
+| [2026-12-15-ignore-errors](2026-12-15-ignore-errors.md) | Ignore errors | accepted |
 
 ## Template
 

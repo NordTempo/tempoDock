@@ -180,6 +180,60 @@ func TestErrorResolveAndRegress(t *testing.T) {
 
 // An issue is new in the release it first appeared in, or for a day;
 // after both it is ongoing.
+// An ignored issue leaves the open list with its alerts; seen again, it
+// counts but stays ignored without alerting, and it outlives retention.
+// Stopping ignoring leaves it resolved, so the next error regresses it.
+func TestErrorIgnore(t *testing.T) {
+	h := newHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	h.deploy(web, "app:1")
+	h.sinkError(web, "bad ref", time.Now())
+	issue := h.errorsFor(ErrorFilter{}, 1).Issues[0]
+	newKey := "errors:" + itoa(h.serviceID(web)) + ":new:" + itoa(issue.ID)
+	h.openAlert(newKey, true)
+
+	dev := h.in(h.member("dev@x", map[string]apitypes.Scope{"test": apitypes.ScopeDeploy}), "test")
+	got, err := h.c.IgnoreError(h.ctx, dev, issue.ID, true)
+	if err != nil || got.State != apitypes.ErrorIgnored || got.IgnoredBy != dev.Name || got.ResolvedAt == nil {
+		t.Fatalf("ignored = %+v, %v", got, err)
+	}
+	h.openAlert(newKey, false)
+	if open, _ := h.c.ListErrors(h.ctx, testSystem, ErrorFilter{}); len(open.Issues) != 0 || len(open.Facets) != 0 {
+		t.Fatalf("open after ignoring = %+v", open)
+	}
+
+	h.sinkError(web, "bad ref", time.Now())
+	eventually(t, "the ignored issue counted", func() bool {
+		h.c.errorsTick(h.ctx, time.Now().Add(errorQuiet))
+		i, err := h.c.GetError(h.ctx, testSystem, issue.ID)
+		return err == nil && i.Count == 2
+	})
+	if i, _ := h.c.GetError(h.ctx, testSystem, issue.ID); i.State != apitypes.ErrorIgnored {
+		t.Fatalf("seen again = %+v", i.ErrorIssue)
+	}
+	h.openAlert("errors:"+itoa(h.serviceID(web))+":regressed:"+itoa(issue.ID), false)
+
+	if _, _, err := h.c.retainErrors(h.ctx, time.Now().Add(errorKeepFor+time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if i, err := h.c.GetError(h.ctx, testSystem, issue.ID); err != nil || i.State != apitypes.ErrorIgnored {
+		t.Fatalf("after retention = %+v, %v", i.ErrorIssue, err)
+	}
+
+	if got, err = h.c.IgnoreError(h.ctx, dev, issue.ID, false); err != nil || got.State != apitypes.ErrorResolved {
+		t.Fatalf("unignored = %+v, %v", got, err)
+	}
+	h.sinkError(web, "bad ref", time.Now())
+	if back := h.errorsFor(ErrorFilter{}, 1).Issues[0]; back.State != apitypes.ErrorRegressed {
+		t.Fatalf("seen after unignoring = %+v", back)
+	}
+	for _, action := range []string{"error.ignore", "error.unignore"} {
+		if events, err := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: action, Limit: 5}); err != nil || len(events) != 1 {
+			t.Fatalf("audit %s = %+v, %v", action, events, err)
+		}
+	}
+}
+
 func TestErrorState(t *testing.T) {
 	at := time.Now()
 	for _, tc := range []struct {

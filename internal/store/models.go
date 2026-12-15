@@ -579,6 +579,8 @@ type ErrorIssue struct {
 	ResolvedAt    *time.Time
 	ResolvedBy    string
 	RegressedAt   *time.Time
+	IgnoredAt     *time.Time
+	IgnoredBy     string
 }
 
 type GitConnection struct {

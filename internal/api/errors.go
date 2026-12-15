@@ -29,7 +29,7 @@ func registerErrors(s *Server, a huma.API) {
 		Project     string `query:"project" doc:"Only this project's issues"`
 		Environment string `query:"environment" doc:"Only this environment's issues (of every project, without project); also filters the facets"`
 		Service     string `query:"service" doc:"Only this service's issues; needs project and environment"`
-		State       string `query:"state" enum:"open,resolved,all" default:"open" doc:"open: not resolved"`
+		State       string `query:"state" enum:"open,resolved,all" default:"open" doc:"open: not resolved; resolved includes ignored ones"`
 		Limit       int    `query:"limit" default:"200" minimum:"1" maximum:"500" doc:"How many issues at most"`
 	}) (*out[apitypes.ErrorList], error) {
 		return reply(s.core.ListErrors(ctx, actor, core.ErrorFilter{
@@ -49,5 +49,19 @@ func registerErrors(s *Server, a huma.API) {
 		Description: "Marks an issue resolved and resolves its alerts. If the error is seen again, the issue regresses and alerts. Issues also resolve by themselves after 7 days without an error. Scope: deploy.",
 	}, func(ctx context.Context, actor core.Actor, in *ErrorPath) (*out[apitypes.ErrorIssue], error) {
 		return reply(s.core.ResolveError(ctx, actor, in.ID))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "ignore-error", Method: http.MethodPost, Path: Prefix + "/errors/{id}/ignore",
+		Summary: "Ignore an error issue", Tags: tags,
+		Description: "Ignores an issue for good: it is resolved with its alerts, and seen again it keeps counting but stays ignored, without regressing or alerting. Lists of open issues leave it out. Scope: deploy.",
+	}, func(ctx context.Context, actor core.Actor, in *ErrorPath) (*out[apitypes.ErrorIssue], error) {
+		return reply(s.core.IgnoreError(ctx, actor, in.ID, true))
+	})
+	authed(s, a, huma.Operation{
+		OperationID: "unignore-error", Method: http.MethodDelete, Path: Prefix + "/errors/{id}/ignore",
+		Summary: "Stop ignoring an error issue", Tags: tags,
+		Description: "Stops ignoring an issue. It stays resolved: seen again, it regresses and alerts. Scope: deploy.",
+	}, func(ctx context.Context, actor core.Actor, in *ErrorPath) (*out[apitypes.ErrorIssue], error) {
+		return reply(s.core.IgnoreError(ctx, actor, in.ID, false))
 	})
 }

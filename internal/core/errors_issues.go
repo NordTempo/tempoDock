@@ -223,6 +223,7 @@ func (c *Core) errorDetail(ctx context.Context, r store.GetErrorIssueRow) (apity
 		ID: i.ID, Fingerprint: i.Fingerprint, Source: i.Source, Title: i.Title, Culprit: i.Culprit, Count: i.Count,
 		FirstSeen: i.FirstSeen, LastSeen: i.LastSeen, FirstRelease: i.FirstRelease, LastRelease: i.LastRelease,
 		ResolvedAt: i.ResolvedAt, ResolvedBy: i.ResolvedBy, RegressedAt: i.RegressedAt,
+		IgnoredAt: i.IgnoredAt, IgnoredBy: i.IgnoredBy,
 		ProjectID: i.ProjectID, EnvironmentID: i.EnvironmentID, ServiceID: i.ServiceID,
 		Project: r.Project, Environment: r.Environment, Service: r.Service, ActiveRelease: r.ActiveRelease,
 	}
@@ -258,7 +259,35 @@ func (c *Core) errorIssue(ctx context.Context, a Actor, id int64) (store.GetErro
 // If it is seen again it regresses. Resolving a resolved issue changes
 // nothing.
 func (c *Core) ResolveError(ctx context.Context, a Actor, id int64) (apitypes.ErrorIssue, error) {
-	const action = "resolving errors"
+	return c.changeError(ctx, a, id, "resolving errors", func(i store.ErrorIssue, by string, t time.Time) (int64, string, error) {
+		if i.ResolvedAt != nil {
+			return 0, "", nil
+		}
+		n, err := c.store.ResolveErrorIssue(ctx, store.ResolveErrorIssueParams{ResolvedAt: &t, ResolvedBy: by, ID: i.ID})
+		return n, "resolve", err
+	})
+}
+
+// IgnoreError ignores an issue for good (ignore true) or stops ignoring
+// it, with ResolveError's permission. An ignored issue is resolved, its
+// alerts too; seen again, it counts but stays ignored: it never
+// regresses or alerts. One no longer ignored stays resolved.
+func (c *Core) IgnoreError(ctx context.Context, a Actor, id int64, ignore bool) (apitypes.ErrorIssue, error) {
+	return c.changeError(ctx, a, id, "ignoring errors", func(i store.ErrorIssue, by string, t time.Time) (int64, string, error) {
+		if !ignore {
+			n, err := c.store.UnignoreErrorIssue(ctx, i.ID)
+			return n, "unignore", err
+		}
+		n, err := c.store.IgnoreErrorIssue(ctx, store.IgnoreErrorIssueParams{At: &t, By: by, ID: i.ID})
+		return n, "ignore", err
+	})
+}
+
+// changeError checks the actor may change issue id (deploy in its
+// environment), runs change, and when it changed a row resolves the
+// issue's alerts and audits error.<verb>.
+func (c *Core) changeError(ctx context.Context, a Actor, id int64, action string,
+	change func(i store.ErrorIssue, by string, t time.Time) (int64, string, error)) (apitypes.ErrorIssue, error) {
 	if err := a.requireScope(apitypes.ScopeDeploy, action); err != nil {
 		return apitypes.ErrorIssue{}, err
 	}
@@ -278,17 +307,17 @@ func (c *Core) ResolveError(ctx context.Context, a Actor, id int64) (apitypes.Er
 	if err := a.checkEnv(apitypes.ScopeDeploy, action, p, e); err != nil {
 		return apitypes.ErrorIssue{}, err
 	}
-	if i.ResolvedAt == nil {
-		t := now()
-		n, err := c.store.ResolveErrorIssue(ctx, store.ResolveErrorIssueParams{ResolvedAt: &t, ResolvedBy: a.Name, ID: i.ID})
-		if err != nil {
-			return apitypes.ErrorIssue{}, err
-		}
-		if n > 0 {
+	t := now()
+	n, verb, err := change(i, a.Name, t)
+	if err != nil {
+		return apitypes.ErrorIssue{}, err
+	}
+	if n > 0 {
+		if verb != "unignore" {
 			c.resolveIssueAlerts(ctx, i, e.Name, t)
-			c.audit(ctx, a, "error.resolve", &p, &e, serviceKey(p.Name, e.Name, r.Service)+" error "+strconv.FormatInt(i.ID, 10),
-				"resolved error: "+cutText(i.Title, 120))
 		}
+		c.audit(ctx, a, "error."+verb, &p, &e, serviceKey(p.Name, e.Name, r.Service)+" error "+strconv.FormatInt(i.ID, 10),
+			verb+"d error: "+cutText(i.Title, 120))
 		if r, err = c.store.GetErrorIssue(ctx, id); err != nil {
 			return apitypes.ErrorIssue{}, err
 		}
@@ -309,6 +338,8 @@ func addTrend(trend []int64, since, hour, n int64) {
 
 func errorState(r issueRow, t time.Time) apitypes.ErrorState {
 	switch {
+	case r.IgnoredAt != nil:
+		return apitypes.ErrorIgnored
 	case r.ResolvedAt != nil:
 		return apitypes.ErrorResolved
 	case r.RegressedAt != nil:
@@ -320,7 +351,7 @@ func errorState(r issueRow, t time.Time) apitypes.ErrorState {
 }
 
 func stateRank(s apitypes.ErrorState) int {
-	return slices.Index([]apitypes.ErrorState{apitypes.ErrorNew, apitypes.ErrorRegressed, apitypes.ErrorOngoing, apitypes.ErrorResolved}, s)
+	return slices.Index([]apitypes.ErrorState{apitypes.ErrorNew, apitypes.ErrorRegressed, apitypes.ErrorOngoing, apitypes.ErrorResolved, apitypes.ErrorIgnored}, s)
 }
 
 func toErrorIssue(r issueRow, trend []int64, t time.Time) apitypes.ErrorIssue {
@@ -332,6 +363,7 @@ func toErrorIssue(r issueRow, trend []int64, t time.Time) apitypes.ErrorIssue {
 		Title: r.Title, Culprit: r.Culprit, Project: r.Project, Environment: r.Environment, Service: r.Service,
 		Count: r.Count, Trend: trend, FirstSeen: r.FirstSeen, LastSeen: r.LastSeen,
 		FirstRelease: r.FirstRelease, LastRelease: r.LastRelease, ResolvedAt: r.ResolvedAt, ResolvedBy: r.ResolvedBy,
+		IgnoredAt: r.IgnoredAt, IgnoredBy: r.IgnoredBy,
 	}
 }
 

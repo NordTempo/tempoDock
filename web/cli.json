@@ -4319,12 +4319,22 @@
     }
    }
   },
+  "errors ignore": {
+   "args": [
+    1
+   ]
+  },
   "errors resolve": {
    "args": [
     1
    ]
   },
   "errors show": {
+   "args": [
+    1
+   ]
+  },
+  "errors unignore": {
    "args": [
     1
    ]

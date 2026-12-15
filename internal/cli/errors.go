@@ -33,7 +33,8 @@ New issues come first (first seen in the service's running release, or
 in the last 24 hours), then regressed ones (seen again after being
 resolved), then ongoing ones. --project, --environment and --service
 narrow the list; --service takes the linked project and environment.
-Issues resolve by themselves after 7 days without an error.`,
+Issues resolve by themselves after 7 days without an error. Ignored
+issues are resolved for good: --state resolved or all shows them.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			q := url.Values{"state": {state}, "limit": {strconv.Itoa(limit)}}
@@ -88,7 +89,7 @@ Issues resolve by themselves after 7 days without an error.`,
 	cmd.Flags().StringVarP(&f.service, "service", "s", "", "only this service's errors (in the linked project and environment by default)")
 	cmd.Flags().StringVar(&state, "state", "open", "open, resolved or all")
 	cmd.Flags().IntVar(&limit, "limit", 200, "how many at most (500 at most)")
-	cmd.AddCommand(newErrorShowCmd(g), newErrorResolveCmd(g))
+	cmd.AddCommand(newErrorShowCmd(g), newErrorResolveCmd(g), newErrorIgnoreCmd(g, true), newErrorIgnoreCmd(g, false))
 	return cmd
 }
 
@@ -129,6 +130,9 @@ func newErrorShowCmd(g *globals) *cobra.Command {
 					if d.ResolvedBy == "" {
 						resolved = ago(*d.ResolvedAt) + ", by itself after 7 days without one"
 					}
+				}
+				if d.IgnoredAt != nil {
+					resolved = "ignored " + ago(*d.IgnoredAt) + " by " + dash(d.IgnoredBy)
 				}
 				err := g.io.Fields(
 					"error", d.Title,
@@ -179,6 +183,36 @@ func newErrorResolveCmd(g *globals) *cobra.Command {
 			}
 			return g.io.Print(i, func() error {
 				g.io.Successf("Resolved: %s", i.Title)
+				return nil
+			})
+		},
+	}
+}
+
+func newErrorIgnoreCmd(g *globals, ignore bool) *cobra.Command {
+	use, short, method, done := "ignore <id>", "Ignore an error issue for good (deploy): seen again, it never regresses or alerts", http.MethodPost, "Ignored"
+	if !ignore {
+		use, short, method, done = "unignore <id>", "Stop ignoring an error issue (deploy); it stays resolved until seen again", http.MethodDelete, "No longer ignored"
+	}
+	return &cobra.Command{
+		Use:   use,
+		Short: short,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := errorID(args[0])
+			if err != nil {
+				return err
+			}
+			s, err := g.connect()
+			if err != nil {
+				return err
+			}
+			i, err := send[apitypes.ErrorIssue](cmd.Context(), s, method, apiPrefix+"/errors/"+itoa(id)+"/ignore", nil)
+			if err != nil {
+				return err
+			}
+			return g.io.Print(i, func() error {
+				g.io.Successf("%s: %s", done, i.Title)
 				return nil
 			})
 		},

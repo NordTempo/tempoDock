@@ -233,16 +233,18 @@ func (c *Core) writeErrors(ctx context.Context, batch map[errorKey]*pendingError
 						upd.LastRelease = release
 					}
 				}
-				regressed := cur.ResolvedAt != nil
+				regressed := cur.ResolvedAt != nil && cur.IgnoredAt == nil
 				if regressed {
 					at := now.UTC()
 					upd.RegressedAt = &at
+				}
+				if cur.IgnoredAt != nil {
+					upd.ResolvedAt, upd.ResolvedBy = cur.ResolvedAt, cur.ResolvedBy
 				}
 				if err := q.UpdateErrorIssueSeen(ctx, upd); err != nil {
 					return err
 				}
 				if regressed {
-
 					cur.ResolvedAt, cur.ResolvedBy, cur.RegressedAt, cur.LastRelease = nil, "", upd.RegressedAt, upd.LastRelease
 					cur.Title, cur.Culprit, cur.Sample, cur.LastSeen = upd.Title, upd.Culprit, upd.Sample, upd.LastSeen
 					events = append(events, issueEvent{issue: cur, target: *t, regressed: true})

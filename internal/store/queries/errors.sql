@@ -14,7 +14,8 @@ RETURNING *;
 
 -- name: UpdateErrorIssueSeen :exec
 -- An issue seen again: the tick has read it in the same transaction and
--- passes what it becomes (a resolved one reopens as regressed).
+-- passes what it becomes (a resolved one reopens as regressed, an
+-- ignored one stays resolved).
 UPDATE error_issues SET count = ?, title = ?, culprit = ?, sample = ?, last_seen = ?, last_release = ?,
                         resolved_at = ?, resolved_by = ?, regressed_at = ?
 WHERE id = +?;
@@ -46,7 +47,7 @@ WHERE services.id = +?;
 -- environment '' is every environment; state 0 every issue, 1 open ones,
 -- 2 resolved ones.
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
-       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.project_id, i.environment_id, i.service_id,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
        p.name AS project, e.name AS environment, s.name AS service,
        CAST(coalesce(r.number, 0) AS INTEGER) AS active_release
 FROM error_issues i
@@ -64,7 +65,7 @@ LIMIT +sqlc.arg(max_rows);
 -- name: ListProjectErrorIssues :many
 -- ListOrgErrorIssues for one project.
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
-       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.project_id, i.environment_id, i.service_id,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
        p.name AS project, e.name AS environment, s.name AS service,
        CAST(coalesce(r.number, 0) AS INTEGER) AS active_release
 FROM error_issues i
@@ -82,7 +83,7 @@ LIMIT +sqlc.arg(max_rows);
 -- name: ListServiceErrorIssues :many
 -- ListOrgErrorIssues for one service.
 SELECT i.id, i.fingerprint, i.source, i.title, i.culprit, i.count, i.first_seen, i.last_seen, i.first_release,
-       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.project_id, i.environment_id, i.service_id,
+       i.last_release, i.resolved_at, i.resolved_by, i.regressed_at, i.ignored_at, i.ignored_by, i.project_id, i.environment_id, i.service_id,
        p.name AS project, e.name AS environment, s.name AS service,
        CAST(coalesce(r.number, 0) AS INTEGER) AS active_release
 FROM error_issues i
@@ -146,14 +147,26 @@ SELECT hour, count FROM error_counts WHERE issue_id = +? AND hour >= +? ORDER BY
 UPDATE error_issues SET resolved_at = ?, resolved_by = ?, regressed_at = NULL
 WHERE id = +? AND resolved_at IS NULL;
 
+-- name: IgnoreErrorIssue :execrows
+-- Ignoring resolves the issue too, so every open list leaves it out.
+UPDATE error_issues SET ignored_at = sqlc.arg(at), ignored_by = sqlc.arg(by), regressed_at = NULL,
+                        resolved_by = CASE WHEN resolved_at IS NULL THEN sqlc.arg(by) ELSE resolved_by END,
+                        resolved_at = coalesce(resolved_at, sqlc.arg(at))
+WHERE id = +sqlc.arg(id) AND ignored_at IS NULL;
+
+-- name: UnignoreErrorIssue :execrows
+-- It stays resolved: seen again, it regresses.
+UPDATE error_issues SET ignored_at = NULL, ignored_by = '' WHERE id = +? AND ignored_at IS NOT NULL;
+
 -- name: AutoResolveErrorIssues :execrows
 -- Open issues without an occurrence since cutoff resolve by themselves.
 UPDATE error_issues SET resolved_at = sqlc.arg(now), resolved_by = '', regressed_at = NULL
 WHERE resolved_at IS NULL AND last_seen < +sqlc.arg(cutoff);
 
 -- name: PruneErrorIssues :execrows
--- Resolved issues not seen since cutoff go, with their counts.
-DELETE FROM error_issues WHERE resolved_at IS NOT NULL AND last_seen < +?;
+-- Resolved issues not seen since cutoff go, with their counts; ignored
+-- ones stay, so the error stays ignored when it comes back.
+DELETE FROM error_issues WHERE resolved_at IS NOT NULL AND ignored_at IS NULL AND last_seen < +?;
 
 -- name: PruneErrorCounts :execrows
 DELETE FROM error_counts WHERE hour < +?;
