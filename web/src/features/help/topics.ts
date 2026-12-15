@@ -756,7 +756,7 @@ export const topics: Record<TopicId, Topic> = {
     related: ["errors", "access", "agents"],
     guide: "alerts",
     words:
-      "notify slack discord pushover email webhook lock approve request inbox",
+      "notify slack discord pushover telegram ntfy email webhook lock approve request inbox",
   },
 
   images: {
