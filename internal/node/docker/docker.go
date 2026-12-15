@@ -184,7 +184,7 @@ func (r *Runtime) Pull(ctx context.Context, ref string, logs io.Writer, opts ...
 		_, _ = fmt.Fprintf(logs, "%v; trying again in %s\n", err, wait)
 		select {
 		case <-ctx.Done():
-			return "", err
+			return "", errors.Join(err, context.Cause(ctx))
 		case <-time.After(wait):
 		}
 	}
