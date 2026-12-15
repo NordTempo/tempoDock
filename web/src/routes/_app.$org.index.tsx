@@ -76,6 +76,7 @@ function Home() {
   return (
     <>
       <PageBar
+        wide
         title="Projects"
         after={
           <span className="text-mut">
@@ -109,7 +110,7 @@ function Home() {
           </>
         }
       />
-      <Page width="max-w-none">
+      <Page wide>
         {elsewhere.length > 0 && (
           <AlertTable
             scope="org"

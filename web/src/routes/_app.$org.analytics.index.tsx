@@ -20,8 +20,8 @@ import { Page, PageBar, Panel, SectionHead } from "../ui/kit";
 // The Analytics area (ADR 0059, layout C): the organization's sites with
 // their visitors and page views over a range (?range=, else the one last
 // chosen on this browser, else 24h), as rows by project or as tiles. A
-// site opens its page on the same range. Tiles fill the window's width,
-// so they line up with the controls on the bar above. Projects that count
+// site opens its page on the same range. Tiles sit in the wide centered
+// column, lined up with the controls on the bar above. Projects that count
 // nothing yet are listed too, with the way to turn analytics on: a
 // domain's switch on its service's Domains tab.
 export const Route = createFileRoute("/_app/$org/analytics/")({
@@ -46,6 +46,7 @@ function Sites() {
   return (
     <>
       <PageBar
+        wide={view === "tiles"}
         title="Analytics"
         actions={
           sites.length > 0 && (
@@ -63,7 +64,7 @@ function Sites() {
           )
         }
       />
-      <Page width={view === "tiles" ? "max-w-none" : undefined}>
+      <Page wide={view === "tiles"}>
         {sites.length === 0 ? (
           <p className="text-mut">
             No site counts visits yet. Turn counting on for a service in its
@@ -92,7 +93,7 @@ function WithoutAnalytics({ counted }: { counted: Set<string> }) {
   const off = useProjects().filter((p) => !counted.has(p.name));
   if (off.length === 0) return null;
   return (
-    <section aria-labelledby="off" className="max-w-[1344px]">
+    <section aria-labelledby="off">
       <SectionHead id="off">Without analytics</SectionHead>
       <Panel>
         <table>
