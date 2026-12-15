@@ -30,7 +30,7 @@ var goAllowed = map[string]string{
 	"env_move.go:syncVolume":                  "runs Dock's own copier (dock-sync) between two pipes; the caller waits for its result on a channel",
 	"forwards.go:forwardConn":                 "copies bytes between two connections without reading them; its context.AfterFunc only closes them",
 	"forwards.go:serveForward":                "forwardConn defers recovered itself, so a connection costs no second closure; the context.AfterFunc only closes the listener",
-	"git_github.go:tarball":                   "re-roots a repository's archive inside caught: a panic closes the pipe with an error, which fails the deploy reading it",
+	"git_github.go:rerootedArchive":           "re-roots a repository's archive inside caught: a panic closes the pipe with an error, which fails the deploy reading it",
 	"placement.go:fanOut":                     "each call defers recovered itself (run), so a server costs no second closure",
 	"runs.go:wait":                            "context.AfterFunc: only cancels the run's context when the daemon stops",
 	"exec.go:wait":                            "context.AfterFunc: only cancels the session's context when the daemon stops",

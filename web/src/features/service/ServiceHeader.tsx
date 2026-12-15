@@ -49,7 +49,7 @@ import {
 } from "../../ui/status";
 import { ConnectHint } from "../connect/ConnectHint";
 import { openDeploy } from "../deploy/start";
-import { useGitSource } from "../git/api";
+import { treeURL, useGitSource } from "../git/api";
 import { sleepCli, useWakeEnvironment } from "../overview/EnvironmentSleep";
 import { ApplyControl } from "../variables/ApplyBox";
 import { ArchiveConfirm } from "./ArchiveConfirm";
@@ -127,10 +127,10 @@ function SourceLine({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   if (!conn) return null;
   return (
     <a
-      href={`https://github.com/${conn.repo}/tree/${conn.branch}${conn.dir ? `/${conn.dir}` : ""}`}
+      href={treeURL(conn)}
       target="_blank"
       rel="noreferrer"
-      title="The GitHub source: Settings › Source"
+      title="The repository: Settings › Source"
       className="hidden truncate font-mono text-faint text-xs no-underline hover:text-sec md:inline"
     >
       {conn.repo} · {conn.branch}

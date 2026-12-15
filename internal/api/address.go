@@ -43,15 +43,15 @@ func registerAddress(s *Server, a huma.API) {
 // control plane's Caddy connects, proxying Dock's public address. Caddy
 // sets core.ClientIPHeader to the client's address, so login rate limits
 // and tunnels see the client, not Caddy. Other listeners never read it.
-// GitHub's webhooks (/hooks/github/) go to hooks, so a public address is
-// all push-to-deploy needs (ADR 0031).
+// Webhooks (/hooks/github/, and /hooks/git/ for GitLab and Gitea) go to
+// hooks, so a public address is all push-to-deploy needs (ADR 0031).
 func Public(h, hooks http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ip := net.ParseIP(r.Header.Get(core.ClientIPHeader)); ip != nil {
 			r.RemoteAddr = net.JoinHostPort(ip.String(), "0")
 		}
 		r.Header.Del(core.ClientIPHeader)
-		if strings.HasPrefix(r.URL.Path, hooksPath) {
+		if strings.HasPrefix(r.URL.Path, "/hooks/") {
 			hooks.ServeHTTP(w, r)
 			return
 		}

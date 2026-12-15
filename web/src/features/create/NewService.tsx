@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { useDeploy } from "../../data/mutations";
 import {
   canDeploy,
@@ -12,8 +12,9 @@ import { EnvButtons } from "../../shell/EnvButtons";
 import { useOrg } from "../../shell/location";
 import { Dialog } from "../../ui/Dialog";
 import { plural } from "../../ui/format";
-import { Button, CopyButton, ErrorText } from "../../ui/kit";
-import { useGitHubRepos } from "../git/api";
+import { Button, ErrorText } from "../../ui/kit";
+import { targetText, useGitHubRepos } from "../git/api";
+import { WebhookSteps } from "../git/WebhookSteps";
 import { FromTemplate } from "../templates/FromTemplate";
 import { FromGitHub } from "./FromGitHub";
 import {
@@ -671,60 +672,14 @@ function Created({
     <div className="flex flex-col gap-3">
       <p>
         Created <span className="font-mono">{service.name}</span>, connected to{" "}
-        <span className="font-mono">
-          {conn.repo}@{conn.branch}
-        </span>
-        . On GitHub, open{" "}
-        <a
-          href={`https://github.com/${conn.repo}/settings/hooks/new`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          Settings → Webhooks → Add webhook
-        </a>{" "}
-        and set:
+        <span className="font-mono">{targetText(conn)}</span>.
       </p>
-      <dl className="props">
-        <Item label="Payload URL">
-          {conn.webhook_url ? (
-            <Copyable text={conn.webhook_url} />
-          ) : (
-            <span className="text-warn">none yet</span>
-          )}
-        </Item>
-        <Item label="Content type">
-          <span className="font-mono">application/json</span>
-        </Item>
-        {git.secret && (
-          <Item label="Secret">
-            <Copyable text={git.secret} />
-          </Item>
-        )}
-        <Item label="Events">Just the push event</Item>
-      </dl>
+      <WebhookSteps conn={conn} secret={git.secret} />
       {git.hooks_hint && <p className="text-xs text-warn">{git.hooks_hint}</p>}
       {git.secret && (
         <p className="text-warn">The secret is not shown again.</p>
       )}
       <div className="flex gap-2">{open}</div>
     </div>
-  );
-}
-
-function Item({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <>
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </>
-  );
-}
-
-function Copyable({ text }: { text: string }) {
-  return (
-    <span className="inline-flex flex-wrap items-baseline gap-2">
-      <span className="font-mono break-words">{text}</span>
-      <CopyButton text={text} />
-    </span>
   );
 }

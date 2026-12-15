@@ -4449,11 +4449,17 @@
      "short": "e",
      "type": "string"
     },
+    "host": {
+     "type": "string"
+    },
     "mode": {
      "type": "string"
     },
     "project": {
      "short": "p",
+     "type": "string"
+    },
+    "provider": {
      "type": "string"
     },
     "remove-token": {
@@ -4481,7 +4487,9 @@
     "dock git connect acme/shop --branch main",
     "dock git connect acme/monorepo --branch main --dir apps/web",
     "dock git connect acme/shop --mode webhook",
-    "printf %s \"$GITHUB_TOKEN\" | dock git connect acme/shop --mode webhook --token-stdin --status"
+    "printf %s \"$GITHUB_TOKEN\" | dock git connect acme/shop --mode webhook --token-stdin --status",
+    "dock git connect https://gitlab.com/acme/platform/shop --branch main",
+    "printf %s \"$TOKEN\" | dock git connect https://git.example.com/acme/shop --provider gitea --token-stdin --status"
    ]
   },
   "git deploy": {

@@ -18,7 +18,7 @@ func TestGitQueryPlans(t *testing.T) {
 	checkPlans(t, s, []planCase{
 		{"GetGitConnectionByService", getGitConnectionByService, []any{1}},
 		{"GetGitConnectionByHook", getGitConnectionByHook, []any{"h"}},
-		{"UpdateGitConnection", updateGitConnection, []any{"r", "b", "", nil, false, "h", []byte{1}, 0, 0, 1}},
+		{"UpdateGitConnection", updateGitConnection, []any{"r", "b", "", nil, false, "h", []byte{1}, 0, 0, "github", "", 1}},
 		{"GetAppGitConnections", getAppGitConnections, []any{42, 7}},
 		{"DeleteGitConnection", deleteGitConnection, []any{1}},
 		{"SetGitPending", setGitPending, []any{"s", "m", "a", "b", false, 0, 1}},

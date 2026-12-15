@@ -206,15 +206,24 @@ func (g githubClient) file(ctx context.Context, repo, ref, p string, cred github
 }
 
 func (g githubClient) tarball(ctx context.Context, repo, sha string, cred githubCred, dir string) (io.ReadCloser, error) {
+	return rerootedArchive(func() (*http.Response, error) {
+		return g.do(ctx, http.MethodGet, "/repos/"+repo+"/tarball/"+sha, cred, "commit "+shortSHA(sha)+" in "+repo, nil)
+	}, sha, dir, "GitHub")
+}
+
+// rerootedArchive fetches a host's gzipped archive of a commit (get) and
+// reads it as the build context at dir (rerootTar), streaming; closing
+// the reader it returns closes the response.
+func rerootedArchive(get func() (*http.Response, error), sha, dir, host string) (io.ReadCloser, error) {
 	//nolint:bodyclose // closed by tarballReader.Close and by the goroutine below
-	resp, err := g.do(ctx, http.MethodGet, "/repos/"+repo+"/tarball/"+sha, cred, "commit "+shortSHA(sha)+" in "+repo, nil)
+	resp, err := get()
 	if err != nil {
 		return nil, err
 	}
 	gz, err := gzip.NewReader(resp.Body)
 	if err != nil {
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("GitHub's tarball of %s is not gzip: %w", shortSHA(sha), err)
+		return nil, fmt.Errorf("%s's archive of %s is not gzip: %w", host, shortSHA(sha), err)
 	}
 	pr, pw := io.Pipe()
 	go func() {

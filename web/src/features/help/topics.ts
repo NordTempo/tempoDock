@@ -151,7 +151,7 @@ export const topics: Record<TopicId, Topic> = {
     related: ["services", "previews", "logs"],
     guide: "releases#how-a-release-goes-live",
     words:
-      "release rollback restart cancel build github git push cutover compose queue builder waiting",
+      "release rollback restart cancel build github gitlab gitea forgejo git push cutover compose queue builder waiting",
   },
 
   services: {

@@ -1,7 +1,7 @@
 # Deploy on git push
 
-Connect a service to a GitHub repository and branch, and every push to it
-deploys the service from source: the commit's files (or a subdirectory's)
+Connect a service to a repository and branch on GitHub, GitLab, Gitea or
+Forgejo, and every push to it deploys the service from source: the commit's files (or a subdirectory's)
 go through exactly the pipeline of `dock deploy`, `dock.toml` included.
 To run your tests first and deploy only when they pass, deploy from
 your workflow instead ([GitHub Actions](github-actions.md)).
@@ -9,6 +9,7 @@ your workflow instead ([GitHub Actions](github-actions.md)).
 ```sh
 dock git connect acme/shop --branch main
 dock git connect acme/monorepo --branch main --dir apps/web
+dock git connect https://gitlab.com/acme/platform/shop --branch main
 dock git status                                           # source, queued push, last delivery
 dock git deploy                                           # the branch's head now (or --ref <sha>)
 dock git disconnect
@@ -132,18 +133,54 @@ to go on without.
 | A delivery ID seen in the last 7 days (a replay or a GitHub redelivery) | Answered, nothing deployed; use `dock git deploy` instead |
 
 - **GitHub needs a public address to deliver to.** Dock's public address
-  ([`dock address set`](install.md)) serves `/hooks/github/`. To keep the
+  ([`dock address set`](install.md)) serves `/hooks/github/` (and
+  `/hooks/git/`, for GitLab and Gitea). To keep the
   API private, set [`[hooks] public_host`](config-toml.md) instead
   to a hostname that points at the control plane (like an app domain):
-  Caddy serves only `https://<public_host>/hooks/github/` there. Until
+  Caddy serves only `https://<public_host>/hooks/` there. Until
   there is one, `connect` works but says how to set it.
 - **Private repositories over a webhook** need a fine-grained token with Contents read
   access to the repository; `--status` (commit statuses: pending, then
   success or failure, linking to the release when `[hooks] ui_url` is set)
   also needs Commit statuses read and write. Tokens are stored encrypted
   and never shown again: the API and UI only say whether one is set.
-- Pushed releases are created by `github:<pusher>`; `dock git deploy`
+- Pushed releases are created by `github:<pusher>` (`gitlab:` and
+  `gitea:` for those hosts); `dock git deploy`
   releases by whoever ran it. Connecting, changing and deploying need
   `deploy` on the environment.
 - What happened to the latest delivery shows in `dock git status`, and in
   GitHub's delivery log (the response body).
+
+## From GitLab, Gitea or Forgejo
+
+A repository on gitlab.com or a GitLab of your own, or on a Gitea or
+Forgejo (codeberg.org, gitea.com, your own), connects through a webhook
+the same way. Pass the repository's address; Dock knows those hosts, and
+for another one `--provider gitlab` or `--provider gitea` (Forgejo
+included) says what it runs:
+
+```sh
+dock git connect https://gitlab.com/acme/platform/shop --branch main
+printf %s "$TOKEN" | dock git connect https://git.example.com/acme/shop --provider gitea --token-stdin --status
+```
+
+`connect` prints the webhook to add there, and the UI's **Settings ›
+Source** takes the address and shows the same steps:
+
+| Host | Where | Set |
+|---|---|---|
+| GitLab | Settings › Webhooks › Add new webhook | URL, Secret token, Trigger: Push events |
+| Gitea, Forgejo | Settings › Webhooks › Add webhook › Gitea (or Forgejo) | Target URL, content type `application/json`, Secret, Trigger on: Push events |
+
+A private repository needs an access token, and so do commit statuses:
+
+| Host | Token | For statuses |
+|---|---|---|
+| GitLab | A project access token (or a personal one) with `read_api` | `api`; Dock posts `running`, then `success` or `failed` |
+| Gitea, Forgejo | An access token with repository read | Repository write |
+
+Everything else is as above: branch, directory, queueing, locks,
+`dock git deploy`. Previews of merge and pull requests are built from
+GitHub only, for now. A host of your own must be at a public address,
+unless an operator allows private ones for apps
+([`[network] allow_private`](config-toml.md)).

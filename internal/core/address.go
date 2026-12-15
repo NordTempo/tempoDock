@@ -227,7 +227,7 @@ func (c *Core) withControlRoutes(serverID int64, routes []node.Route) []node.Rou
 		own = append(own, node.Route{Hostnames: []string{host}, Upstream: c.cfg.PublicListen, ClientIPHeader: ClientIPHeader})
 	}
 	if host := c.cfg.Hooks.PublicHost; host != "" && !taken(host) {
-		own = append(own, node.Route{Hostnames: []string{host}, Upstream: c.cfg.Hooks.Listen, PathPrefix: gitHookPath})
+		own = append(own, node.Route{Hostnames: []string{host}, Upstream: c.cfg.Hooks.Listen, PathPrefix: "/hooks/"})
 	}
 	// Sites' public dashboards (ADR 0037), on a listener of their own.
 	if m := c.analytics.public.hosts.Load(); m != nil && len(*m) > 0 {

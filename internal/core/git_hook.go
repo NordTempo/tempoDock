@@ -1,9 +1,11 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -21,16 +23,18 @@ const gitReplayWindow = 7 * 24 * time.Hour
 
 const gitMaxPushCommits = 2048
 
-// GitDelivery is one webhook request from GitHub, as the hooks listener
-// received it.
+// GitDelivery is one webhook request from GitHub, GitLab or a Gitea, as
+// the hooks listener received it.
 type GitDelivery struct {
 	// HookID is the last path segment of the webhook URL: a connection's
 	// hook ID or the GitHub App's.
 	HookID string
 	// Event, ID and Signature are the X-GitHub-Event, X-GitHub-Delivery
-	// and X-Hub-Signature-256 headers.
-	Event, ID, Signature string
-	Body                 []byte
+	// and X-Hub-Signature-256 headers (a Gitea's X-Gitea-*; GitLab's
+	// X-Gitlab-Event and X-Gitlab-Event-UUID). Token is GitLab's
+	// X-Gitlab-Token, the webhook's secret itself.
+	Event, ID, Signature, Token string
+	Body                        []byte
 	// Client is the address the request came from, which deliveries with
 	// a wrong signature are counted by.
 	Client string
@@ -51,7 +55,8 @@ type pushPayload struct {
 		ID int64 `json:"id"`
 	} `json:"installation"`
 	Pusher struct {
-		Name string `json:"name"`
+		Name  string `json:"name"`
+		Login string `json:"login"`
 	} `json:"pusher"`
 	HeadCommit *pushCommit  `json:"head_commit"`
 	Commits    []pushCommit `json:"commits"`
@@ -144,12 +149,19 @@ func (c *Core) GitWebhook(ctx context.Context, d GitDelivery) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("open webhook secret: %w", err)
 	}
-	if !validSignature(secret, d.Body, d.Signature) {
+	provider := apitypes.GitProvider(conn.Provider)
+	switch {
+	case provider == apitypes.GitLab && subtle.ConstantTimeCompare(secret, []byte(d.Token)) != 1:
+		return "", c.badSignature(d, "secret token missing or wrong; set the webhook's Secret token to the one `dock git connect` printed (or rotate it with --rotate-secret)")
+	case provider != apitypes.GitLab && !validSignature(secret, d.Body, d.Signature):
 		return "", c.badSignature(d, "signature missing or wrong; set the webhook's secret to the one `dock git connect` printed (or rotate it with --rotate-secret)")
 	}
 
 	if !c.git.limit.Allow(conn.HookID, time.Now()) {
 		return "", errf(apitypes.CodeRateLimited, "too many deliveries for this webhook; try again in a minute")
+	}
+	if provider != apitypes.GitHub {
+		return c.hostWebhook(ctx, conn, d)
 	}
 	switch d.Event {
 	case "ping":
@@ -341,7 +353,7 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 	}
 	if err := c.store.SetGitPending(ctx, store.SetGitPendingParams{
 		PendingSha: commit.SHA, PendingMessage: commit.Message, PendingAuthor: commit.Author,
-		PendingBy: "github:" + loginOf(p.Pusher.Name), ID: conn.ID,
+		PendingBy: conn.Provider + ":" + loginOf(cmp.Or(p.Pusher.Name, p.Pusher.Login)), ID: conn.ID,
 	}); err != nil {
 		return "", err
 	}
@@ -425,4 +437,82 @@ func loginOf(name string) string {
 		return "push"
 	}
 	return login[:min(39, len(login))]
+}
+
+// hostWebhook handles a GitLab or Gitea delivery whose secret checked
+// out: pushes deploy as GitHub's do; merge and pull requests don't build
+// previews (GitHub's only, for now), and other events are ignored.
+func (c *Core) hostWebhook(ctx context.Context, conn store.GitConnection, d GitDelivery) (string, error) {
+	gitlab := apitypes.GitProvider(conn.Provider) == apitypes.GitLab
+	switch {
+	case gitlab && d.Event == "Push Hook", !gitlab && d.Event == "push":
+	case d.Event == "Merge Request Hook", d.Event == "pull_request":
+		return "ignored: previews are built from GitHub pull requests only; send push events", nil
+	default:
+		return fmt.Sprintf("ignored: %q events don't deploy; send push events", cleanLine(d.Event, 60)), nil
+	}
+	if d.ID == "" {
+		h := sha256.Sum256(d.Body)
+		d.ID = "body-" + hex.EncodeToString(h[:16])
+	}
+	if seen, err := c.gitDelivery(ctx, d); seen != "" || err != nil {
+		return seen, err
+	}
+	var p pushPayload
+	if gitlab {
+		var g gitlabPush
+		if err := json.Unmarshal(d.Body, &g); err != nil {
+			return "", invalid("push payload is not JSON: %v", err)
+		}
+		p = g.payload()
+	} else if err := json.Unmarshal(d.Body, &p); err != nil {
+		return "", invalid("push payload is not JSON: %v; set the webhook's content type to application/json", err)
+	}
+	return c.queuePush(ctx, conn, nil, p)
+}
+
+// gitlabPush is GitLab's push event, which lists at most 20 commits.
+type gitlabPush struct {
+	Ref          string `json:"ref"`
+	After        string `json:"after"`
+	UserUsername string `json:"user_username"`
+	Project      struct {
+		ID                int64  `json:"id"`
+		PathWithNamespace string `json:"path_with_namespace"`
+	} `json:"project"`
+	Commits []struct {
+		ID      string `json:"id"`
+		Message string `json:"message"`
+		Author  struct {
+			Name string `json:"name"`
+		} `json:"author"`
+		Added    []string `json:"added"`
+		Removed  []string `json:"removed"`
+		Modified []string `json:"modified"`
+	} `json:"commits"`
+	TotalCommitsCount int `json:"total_commits_count"`
+}
+
+// payload is the push in GitHub's shape. A push with more commits than
+// the event lists has its file lists left out, so a directory filter
+// lets it through rather than miss a change.
+func (g gitlabPush) payload() pushPayload {
+	var p pushPayload
+	p.Ref, p.After, p.Deleted = g.Ref, g.After, strings.Trim(g.After, "0") == ""
+	p.Repository.ID, p.Repository.FullName = g.Project.ID, g.Project.PathWithNamespace
+	p.Pusher.Name = g.UserUsername
+	complete := g.TotalCommitsCount <= len(g.Commits)
+	for _, gc := range g.Commits {
+		pc := pushCommit{ID: gc.ID, Message: gc.Message}
+		pc.Author.Name = gc.Author.Name
+		if gc.ID == g.After {
+			head := pc
+			p.HeadCommit = &head
+		}
+		if complete {
+			pc.Added, pc.Removed, pc.Modified = gc.Added, gc.Removed, gc.Modified
+			p.Commits = append(p.Commits, pc)
+		}
+	}
+	return p
 }

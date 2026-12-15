@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -92,6 +93,9 @@ func signatureShaped(header string) bool {
 
 const hooksPath = "/hooks/github/"
 
+// hostHooksPath is GitLab's and Gitea's: the same handler.
+const hostHooksPath = "/hooks/git/"
+
 // Hooks returns the webhook handler: for [hooks] listen, the loopback
 // listener the control plane's Caddy proxies https://<public_host>/hooks/github/
 // to (ADR 0018), and for the same paths on Dock's public address (Public).
@@ -99,6 +103,7 @@ const hooksPath = "/hooks/github/"
 //
 //	POST /hooks/github/{id}  a delivery to a connection's webhook, or to the
 //	                         GitHub App's (ADR 0031) (core.GitWebhook)
+//	POST /hooks/git/{id}     the same, from GitLab or a Gitea
 //
 // Answers are plain text, which GitHub shows in the delivery log. The
 // webhook must exist, the body fit and a signature be there (checked by
@@ -124,7 +129,7 @@ func Hooks(c *core.Core, log *slog.Logger) http.Handler {
 		}
 		http.Error(w, ce.Msg, statusForCode(ce.Code))
 	}
-	mux.HandleFunc("POST "+hooksPath+"{id}", func(w http.ResponseWriter, r *http.Request) {
+	deliver := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		if err := c.GitHookExists(r.Context(), r.PathValue("id")); err != nil {
@@ -135,8 +140,9 @@ func Hooks(c *core.Core, log *slog.Logger) http.Handler {
 			http.Error(w, "payload larger than 4 MB", http.StatusRequestEntityTooLarge)
 			return
 		}
-		if !signatureShaped(r.Header.Get("X-Hub-Signature-256")) {
-			http.Error(w, "signature missing or wrong; set the webhook's secret in GitHub, which then signs each delivery (X-Hub-Signature-256)", http.StatusUnauthorized)
+		d := delivery(r)
+		if !signatureShaped(d.Signature) && (d.Token == "" || len(d.Token) > 256) {
+			http.Error(w, "signature missing or wrong; set the webhook's secret, which then signs each delivery (X-Hub-Signature-256) or comes as GitLab's X-Gitlab-Token", http.StatusUnauthorized)
 			return
 		}
 		turn, ok := turns.Load(r.PathValue("id"))
@@ -161,15 +167,31 @@ func Hooks(c *core.Core, log *slog.Logger) http.Handler {
 			http.Error(w, "could not read the payload", http.StatusBadRequest)
 			return
 		}
-		msg, err := c.GitWebhook(r.Context(), core.GitDelivery{
-			HookID: r.PathValue("id"), Event: r.Header.Get("X-GitHub-Event"), ID: r.Header.Get("X-GitHub-Delivery"),
-			Signature: r.Header.Get("X-Hub-Signature-256"), Body: body, Client: clientIP(r),
-		})
+		d.Body = body
+		msg, err := c.GitWebhook(r.Context(), d)
 		if err != nil {
 			fail(w, err)
 			return
 		}
 		_, _ = io.WriteString(w, msg+"\n")
-	})
+	}
+	mux.HandleFunc("POST "+hooksPath+"{id}", deliver)
+	mux.HandleFunc("POST "+hostHooksPath+"{id}", deliver)
 	return mux
+}
+
+// delivery reads a delivery's headers: GitHub's, which Gitea and Forgejo
+// send too, else Gitea's own, else GitLab's.
+func delivery(r *http.Request) core.GitDelivery {
+	h := r.Header
+	sig := h.Get("X-Hub-Signature-256")
+	if s := cmp.Or(h.Get("X-Gitea-Signature"), h.Get("X-Forgejo-Signature")); sig == "" && s != "" {
+		sig = "sha256=" + s
+	}
+	return core.GitDelivery{
+		HookID:    r.PathValue("id"),
+		Event:     cmp.Or(h.Get("X-GitHub-Event"), h.Get("X-Gitea-Event"), h.Get("X-Gitlab-Event")),
+		ID:        cmp.Or(h.Get("X-GitHub-Delivery"), h.Get("X-Gitea-Delivery"), h.Get("X-Gitlab-Event-UUID")),
+		Signature: sig, Token: h.Get("X-Gitlab-Token"), Client: clientIP(r),
+	}
 }

@@ -82,9 +82,9 @@ func (q *Queries) ClearGitPending(ctx context.Context, arg ClearGitPendingParams
 }
 
 const createGitConnection = `-- name: CreateGitConnection :one
-INSERT INTO git_connections (service_id, hook_id, repo, branch, dir, secret, token, post_status, installation_id, repo_id, created_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved
+INSERT INTO git_connections (service_id, hook_id, repo, branch, dir, secret, token, post_status, installation_id, repo_id, created_by, provider, host_url)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url
 `
 
 type CreateGitConnectionParams struct {
@@ -99,6 +99,8 @@ type CreateGitConnectionParams struct {
 	InstallationID int64
 	RepoID         int64
 	CreatedBy      string
+	Provider       string
+	HostUrl        string
 }
 
 func (q *Queries) CreateGitConnection(ctx context.Context, arg CreateGitConnectionParams) (GitConnection, error) {
@@ -114,6 +116,8 @@ func (q *Queries) CreateGitConnection(ctx context.Context, arg CreateGitConnecti
 		arg.InstallationID,
 		arg.RepoID,
 		arg.CreatedBy,
+		arg.Provider,
+		arg.HostUrl,
 	)
 	var i GitConnection
 	err := row.Scan(
@@ -138,6 +142,8 @@ func (q *Queries) CreateGitConnection(ctx context.Context, arg CreateGitConnecti
 		&i.InstallationID,
 		&i.RepoID,
 		&i.PendingApproved,
+		&i.Provider,
+		&i.HostUrl,
 	)
 	return i, err
 }
@@ -152,7 +158,7 @@ func (q *Queries) DeleteGitConnection(ctx context.Context, serviceID int64) erro
 }
 
 const getAppGitConnections = `-- name: GetAppGitConnections :many
-SELECT id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved FROM git_connections
+SELECT id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url FROM git_connections
 WHERE repo_id = +? AND installation_id = +?
   AND NOT EXISTS (SELECT 1 FROM services JOIN previews ON previews.environment_id = services.environment_id
                   WHERE services.id = git_connections.service_id)
@@ -197,6 +203,8 @@ func (q *Queries) GetAppGitConnections(ctx context.Context, arg GetAppGitConnect
 			&i.InstallationID,
 			&i.RepoID,
 			&i.PendingApproved,
+			&i.Provider,
+			&i.HostUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -212,7 +220,7 @@ func (q *Queries) GetAppGitConnections(ctx context.Context, arg GetAppGitConnect
 }
 
 const getGitConnectionByHook = `-- name: GetGitConnectionByHook :one
-SELECT id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved FROM git_connections WHERE hook_id = +?
+SELECT id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url FROM git_connections WHERE hook_id = +?
 `
 
 func (q *Queries) GetGitConnectionByHook(ctx context.Context, hookID string) (GitConnection, error) {
@@ -240,12 +248,14 @@ func (q *Queries) GetGitConnectionByHook(ctx context.Context, hookID string) (Gi
 		&i.InstallationID,
 		&i.RepoID,
 		&i.PendingApproved,
+		&i.Provider,
+		&i.HostUrl,
 	)
 	return i, err
 }
 
 const getGitConnectionByService = `-- name: GetGitConnectionByService :one
-SELECT id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved FROM git_connections WHERE service_id = +?
+SELECT id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url FROM git_connections WHERE service_id = +?
 `
 
 func (q *Queries) GetGitConnectionByService(ctx context.Context, serviceID int64) (GitConnection, error) {
@@ -273,6 +283,8 @@ func (q *Queries) GetGitConnectionByService(ctx context.Context, serviceID int64
 		&i.InstallationID,
 		&i.RepoID,
 		&i.PendingApproved,
+		&i.Provider,
+		&i.HostUrl,
 	)
 	return i, err
 }
@@ -371,7 +383,7 @@ func (q *Queries) PruneGitDeliveries(ctx context.Context, createdAt time.Time) e
 
 const setGitLastEvent = `-- name: SetGitLastEvent :one
 UPDATE git_connections SET last_event = ?, last_event_at = ? WHERE id = +?
-RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved
+RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url
 `
 
 type SetGitLastEventParams struct {
@@ -405,6 +417,8 @@ func (q *Queries) SetGitLastEvent(ctx context.Context, arg SetGitLastEventParams
 		&i.InstallationID,
 		&i.RepoID,
 		&i.PendingApproved,
+		&i.Provider,
+		&i.HostUrl,
 	)
 	return i, err
 }
@@ -462,9 +476,9 @@ func (q *Queries) SetReleaseCommit(ctx context.Context, arg SetReleaseCommitPara
 
 const updateGitConnection = `-- name: UpdateGitConnection :one
 UPDATE git_connections
-SET repo = ?, branch = ?, dir = ?, token = ?, post_status = ?, hook_id = ?, secret = ?, installation_id = ?, repo_id = ?
+SET repo = ?, branch = ?, dir = ?, token = ?, post_status = ?, hook_id = ?, secret = ?, installation_id = ?, repo_id = ?, provider = ?, host_url = ?
 WHERE id = +?
-RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved
+RETURNING id, service_id, hook_id, repo, branch, dir, secret, token, post_status, pending_sha, pending_message, pending_author, pending_by, pending_force, last_event, last_event_at, created_by, created_at, installation_id, repo_id, pending_approved, provider, host_url
 `
 
 type UpdateGitConnectionParams struct {
@@ -477,6 +491,8 @@ type UpdateGitConnectionParams struct {
 	Secret         []byte
 	InstallationID int64
 	RepoID         int64
+	Provider       string
+	HostUrl        string
 	ID             int64
 }
 
@@ -494,6 +510,8 @@ func (q *Queries) UpdateGitConnection(ctx context.Context, arg UpdateGitConnecti
 		arg.Secret,
 		arg.InstallationID,
 		arg.RepoID,
+		arg.Provider,
+		arg.HostUrl,
 		arg.ID,
 	)
 	var i GitConnection
@@ -519,6 +537,8 @@ func (q *Queries) UpdateGitConnection(ctx context.Context, arg UpdateGitConnecti
 		&i.InstallationID,
 		&i.RepoID,
 		&i.PendingApproved,
+		&i.Provider,
+		&i.HostUrl,
 	)
 	return i, err
 }

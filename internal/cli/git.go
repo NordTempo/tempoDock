@@ -11,9 +11,9 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// newGitCmd is `dock git`: GitHub push-to-deploy (ADR 0018).
+// newGitCmd is `dock git`: push-to-deploy from a repository host (ADR 0018).
 func newGitCmd(g *globals) *cobra.Command {
-	cmd := group(&cobra.Command{Use: "git", Short: "Deploy a service on every push to a GitHub branch"})
+	cmd := group(&cobra.Command{Use: "git", Short: "Deploy a service on every push to a branch of its repository"})
 	cmd.AddCommand(newGitConnectCmd(g), newGitStatusCmd(g), newGitDeployCmd(g), newGitDisconnectCmd(g))
 	return cmd
 }
@@ -22,11 +22,11 @@ func newGitConnectCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var req apitypes.GitConnectRequest
 	var tokenStdin, removeToken, status bool
-	var mode string
+	var mode, provider string
 	cmd := &cobra.Command{
-		Use:   "connect <owner/repo>",
-		Short: "Connect a GitHub repository: pushes to the branch deploy the service",
-		Long: `Connect the service to a GitHub repository and branch. Every push to the
+		Use:   "connect <owner/repo | repository address>",
+		Short: "Connect a repository on GitHub, GitLab, Gitea or Forgejo: pushes to the branch deploy the service",
+		Long: `Connect the service to a repository and branch. Every push to the
 branch then deploys the service from source, exactly like ` + "`dock deploy`" + ` of the
 repository (or of --dir in it): same build, same dock.toml. Pushes to other
 branches, tags, and (with --dir) pushes that change nothing in the directory
@@ -42,14 +42,23 @@ the webhook stays the same unless --rotate-secret.
 
 With a webhook, private repositories need a fine-grained token with
 Contents read access (and Commit statuses read and write for --status),
-from stdin. It is stored encrypted and never shown again.`,
+from stdin. It is stored encrypted and never shown again.
+
+For GitLab (gitlab.com or your own) and Gitea or Forgejo (codeberg.org,
+gitea.com or your own), pass the repository's address. Dock knows those
+hosts; for another, --provider says what it runs. It prints a webhook to
+add there. A private repository needs an access token from stdin: on
+GitLab a project access token with read_api (api for --status), on Gitea
+and Forgejo one with repository read (write for --status).`,
 		Example: `  dock git connect acme/shop --branch main
   dock git connect acme/monorepo --branch main --dir apps/web
   dock git connect acme/shop --mode webhook
-  printf %s "$GITHUB_TOKEN" | dock git connect acme/shop --mode webhook --token-stdin --status`,
+  printf %s "$GITHUB_TOKEN" | dock git connect acme/shop --mode webhook --token-stdin --status
+  dock git connect https://gitlab.com/acme/platform/shop --branch main
+  printf %s "$TOKEN" | dock git connect https://git.example.com/acme/shop --provider gitea --token-stdin --status`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req.Repo, req.Mode = args[0], apitypes.GitMode(mode)
+			req.Repo, req.Mode, req.Provider = args[0], apitypes.GitMode(mode), apitypes.GitProvider(provider)
 			switch {
 			case tokenStdin && removeToken:
 				return usageError("pass --token-stdin or --remove-token, not both", "")
@@ -75,7 +84,7 @@ from stdin. It is stored encrypted and never shown again.`,
 			}
 			return g.io.Print(res, func() error {
 				conn := res.Connection
-				verb := "Updated the GitHub source of"
+				verb := "Updated the source of"
 				if res.Created {
 					verb = "Connected"
 				}
@@ -89,23 +98,28 @@ from stdin. It is stored encrypted and never shown again.`,
 				if res.Secret == "" {
 					return g.io.Fields("webhook", dash(conn.WebhookURL), "token", setText(conn.TokenSet), "statuses", onOff(conn.Status))
 				}
-				_, _ = fmt.Fprintf(g.io.Out, "\nOn GitHub, open %s → Settings → Webhooks → Add webhook and set:\n\n", conn.Repo)
 				payload := conn.WebhookURL
 				if payload == "" {
 					payload = "(none yet: set [hooks] public_host on the server, then run `dock git status`)"
 				}
-				if err := g.io.Fields(
-					"  Payload URL", payload,
-					"  Content type", "application/json",
-					"  Secret", res.Secret,
-					"  SSL verification", "Enable",
-					"  Events", "Just the push event",
-				); err != nil {
+				var err error
+				switch conn.Provider {
+				case apitypes.GitLab:
+					_, _ = fmt.Fprintf(g.io.Out, "\nOn GitLab, open %s → Settings → Webhooks → Add new webhook and set:\n\n", conn.Repo)
+					err = g.io.Fields("  URL", payload, "  Secret token", res.Secret, "  Trigger", "Push events", "  SSL verification", "Enable")
+				case apitypes.Gitea:
+					_, _ = fmt.Fprintf(g.io.Out, "\nOn %s, open %s → Settings → Webhooks → Add webhook → Gitea (Forgejo on Forgejo) and set:\n\n", conn.Host, conn.Repo)
+					err = g.io.Fields("  Target URL", payload, "  HTTP method", "POST", "  Content type", "application/json", "  Secret", res.Secret, "  Trigger on", "Push events")
+				default:
+					_, _ = fmt.Fprintf(g.io.Out, "\nOn GitHub, open %s → Settings → Webhooks → Add webhook and set:\n\n", conn.Repo)
+					err = g.io.Fields("  Payload URL", payload, "  Content type", "application/json", "  Secret", res.Secret, "  SSL verification", "Enable", "  Events", "Just the push event")
+				}
+				if err != nil {
 					return err
 				}
 				_, _ = fmt.Fprintln(g.io.Out, "\nThe secret is not shown again; `dock git connect --rotate-secret` makes a new one.")
 				if !conn.TokenSet {
-					_, _ = fmt.Fprintln(g.io.Out, "No token: works for public repositories. For a private one, pipe a token with Contents read access to --token-stdin.")
+					_, _ = fmt.Fprintln(g.io.Out, "No token: works for public repositories. For a private one, pipe a token that can read it to --token-stdin.")
 				}
 				return nil
 			})
@@ -114,11 +128,13 @@ from stdin. It is stored encrypted and never shown again.`,
 	f.add(cmd, needService)
 	fl := cmd.Flags()
 	fl.StringVar(&mode, "mode", "", "app (Dock's GitHub App) or webhook (its own webhook and token); default: the App when installed for the org, else webhook, or the connection's current one")
+	fl.StringVar(&provider, "provider", "", "what the repository's host runs: github, gitlab, or gitea (Gitea and Forgejo); needed for a host Dock doesn't know")
+	fl.StringVar(&req.Host, "host", "", "the host's address, for one served under a path, like https://example.com/git")
 	fl.StringVar(&req.Branch, "branch", "main", "the branch whose pushes deploy")
 	fl.StringVar(&req.Dir, "dir", "", "subdirectory to build, for monorepos (default: the repository root)")
-	fl.BoolVar(&tokenStdin, "token-stdin", false, "read a GitHub token from stdin (private repositories, statuses)")
-	fl.BoolVar(&removeToken, "remove-token", false, "remove the stored GitHub token")
-	fl.BoolVar(&status, "status", false, "post commit statuses (pending, success, failure) to GitHub; needs a token")
+	fl.BoolVar(&tokenStdin, "token-stdin", false, "read an access token from stdin (private repositories, statuses)")
+	fl.BoolVar(&removeToken, "remove-token", false, "remove the stored token")
+	fl.BoolVar(&status, "status", false, "post commit statuses (pending, success, failure) to the repository; needs a token")
 	fl.BoolVar(&req.RotateSecret, "rotate-secret", false, "replace the webhook URL and secret")
 	return cmd
 }
@@ -139,7 +155,7 @@ func newGitStatusCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Show the service's GitHub source, webhook and latest push",
+		Short: "Show the service's repository, webhook and latest push",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, t, err := g.open(f, needService)
@@ -153,7 +169,7 @@ func newGitStatusCmd(g *globals) *cobra.Command {
 			return g.io.Print(src, func() error {
 				conn := src.Connection
 				if conn == nil {
-					g.io.Successf("%s has no GitHub source. Connect one with `dock git connect owner/repo --branch main`.", t)
+					g.io.Successf("%s has no repository source. Connect one with `dock git connect owner/repo --branch main`.", t)
 					return nil
 				}
 				if src.HooksHint != "" {
@@ -189,7 +205,7 @@ func newGitDeployCmd(g *globals) *cobra.Command {
 	var req apitypes.GitDeployRequest
 	cmd := &cobra.Command{
 		Use:   "deploy",
-		Short: "Deploy the branch's latest commit (or --ref) from GitHub now",
+		Short: "Deploy the branch's latest commit (or --ref) from the repository now",
 		Long: `Queue a commit of the connected repository as if it had been pushed: the
 branch's head, or --ref (a commit SHA, branch or tag). It deploys even if
 it is already live, so it also retries a failed push. Its release starts as
@@ -220,7 +236,7 @@ func newGitDisconnectCmd(g *globals) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "disconnect",
-		Short: "Stop deploying on pushes: remove the GitHub source and its token",
+		Short: "Stop deploying on pushes: remove the repository source and its token",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, t, err := g.open(f, needService)
@@ -228,7 +244,7 @@ func newGitDisconnectCmd(g *globals) *cobra.Command {
 				return err
 			}
 			if !yes {
-				if err := g.io.Confirm(fmt.Sprintf("Disconnect %s from GitHub? Its webhook stops working; releases are kept.", t), "yes"); err != nil {
+				if err := g.io.Confirm(fmt.Sprintf("Disconnect %s from its repository? Its webhook stops working; releases are kept.", t), "yes"); err != nil {
 					return err
 				}
 			}
@@ -238,7 +254,7 @@ func newGitDisconnectCmd(g *globals) *cobra.Command {
 			return g.io.Print(struct {
 				Disconnected bool `json:"disconnected"`
 			}{true}, func() error {
-				g.io.Successf("Disconnected %s; if it had a webhook, delete it on GitHub too", t)
+				g.io.Successf("Disconnected %s; if it had a webhook, delete it on the repository host too", t)
 				return nil
 			})
 		},
@@ -250,6 +266,9 @@ func newGitDisconnectCmd(g *globals) *cobra.Command {
 
 func gitTargetText(c apitypes.GitConnection) string {
 	s := c.Repo + "@" + c.Branch
+	if c.Provider != "" && c.Provider != apitypes.GitHub {
+		s = strings.TrimPrefix(strings.TrimPrefix(c.Host, "https://"), "http://") + "/" + s
+	}
 	if c.Dir != "" {
 		s += " in " + c.Dir + "/"
 	}

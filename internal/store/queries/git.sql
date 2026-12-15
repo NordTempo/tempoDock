@@ -33,8 +33,8 @@ WHERE git_connections.repo_id = +sqlc.arg(repo_id)
                                               WHERE github_installations.installation_id = +sqlc.arg(installation_id)));
 
 -- name: CreateGitConnection :one
-INSERT INTO git_connections (service_id, hook_id, repo, branch, dir, secret, token, post_status, installation_id, repo_id, created_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO git_connections (service_id, hook_id, repo, branch, dir, secret, token, post_status, installation_id, repo_id, created_by, provider, host_url)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: UpdateGitConnection :one
@@ -42,7 +42,7 @@ RETURNING *;
 -- the secret is rotated (the caller passes the old ones otherwise);
 -- installation_id and repo_id are 0 for a webhook connection.
 UPDATE git_connections
-SET repo = ?, branch = ?, dir = ?, token = ?, post_status = ?, hook_id = ?, secret = ?, installation_id = ?, repo_id = ?
+SET repo = ?, branch = ?, dir = ?, token = ?, post_status = ?, hook_id = ?, secret = ?, installation_id = ?, repo_id = ?, provider = ?, host_url = ?
 WHERE id = +?
 RETURNING *;
 

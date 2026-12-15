@@ -272,6 +272,9 @@ func (c *Core) SetServicePreviews(ctx context.Context, a Actor, ref ServiceRef, 
 	if (req.Build || req.AllowForks) && !connected {
 		return apitypes.ServicePreviews{}, invalid("%s has no GitHub source, so no pull request can build it; connect one first (`dock git connect owner/repo -s %s`)", ss, ss.svc.Name)
 	}
+	if req.Build && connected && conn.Provider != string(apitypes.GitHub) {
+		return apitypes.ServicePreviews{}, invalid("%s deploys from %s; previews are built from GitHub pull requests only, for now", ss, gitTarget(conn))
+	}
 	if req.AllowForks && !req.Build {
 		return apitypes.ServicePreviews{}, invalid("forks are previewed only when pull requests build %s; turn that on too", ss.svc.Name)
 	}

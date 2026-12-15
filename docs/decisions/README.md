@@ -161,6 +161,7 @@ decided.
 | [2026-12-12-nightly-channel](2026-12-12-nightly-channel.md) | Nightly channel | accepted |
 | [2026-12-13-no-promote](2026-12-13-no-promote.md) | No promote | accepted |
 | [2026-12-13-one-settings-tab-per-project](2026-12-13-one-settings-tab-per-project.md) | One Settings tab per project | accepted |
+| [2026-12-15-git-hosts](2026-12-15-git-hosts.md) | Deploy on push from GitLab, Gitea and Forgejo | accepted |
 | [2026-12-15-ignore-errors](2026-12-15-ignore-errors.md) | Ignore errors | accepted |
 | [2026-12-15-sftp-webdav-backups](2026-12-15-sftp-webdav-backups.md) | Backups to SFTP and WebDAV | accepted |
 | [2026-12-15-telegram-ntfy-channels](2026-12-15-telegram-ntfy-channels.md) | Telegram and ntfy alert channels | accepted |

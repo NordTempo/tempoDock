@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// rerootTar copies a GitHub tarball, whose entries all sit in one
-// top-level directory ("owner-repo-sha/"), to w as a plain tar rooted at
+// rerootTar copies a repository's archive, whose entries all sit in one
+// top-level directory ("owner-repo-sha/" on GitHub), to w as a plain tar rooted at
 // dir inside that directory ("" for the repository root): the build
 // context `dock deploy` would upload from there, dock.toml included.
 // Entries outside dir are skipped. It streams entry by entry.
@@ -22,7 +22,7 @@ func rerootTar(tr *tar.Reader, w io.Writer, dir string) error {
 			break
 		}
 		if err != nil {
-			return fmt.Errorf("read GitHub tarball: %w", err)
+			return fmt.Errorf("read the repository's archive: %w", err)
 		}
 		if h.Typeflag == tar.TypeXGlobalHeader {
 			continue
@@ -31,7 +31,7 @@ func rerootTar(tr *tar.Reader, w io.Writer, dir string) error {
 		if top == "" {
 			top = first
 		} else if first != top {
-			return fmt.Errorf("GitHub tarball has %q outside its top directory %s/", h.Name, top)
+			return fmt.Errorf("the repository's archive has %q outside its top directory %s/", h.Name, top)
 		}
 		name, ok := within(rest, dir)
 		if !ok || name == "" {
@@ -50,7 +50,7 @@ func rerootTar(tr *tar.Reader, w io.Writer, dir string) error {
 			return err
 		}
 		if _, err := io.Copy(tw, tr); err != nil {
-			return fmt.Errorf("read GitHub tarball: %w", err)
+			return fmt.Errorf("read the repository's archive: %w", err)
 		}
 		found = true
 	}
