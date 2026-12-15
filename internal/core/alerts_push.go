@@ -16,10 +16,11 @@ const defaultTelegramURL = "https://api.telegram.org"
 
 const (
 	telegramLimit = 4096
-	ntfyLimit     = 4096
+	// ntfyLimit is in runes; ntfy's is 4096 bytes (a longer message turns
+	// into an attachment), and a rune takes at most 4.
+	ntfyLimit = 1024
 	// pushTextLimit bounds one alert's message so that a single alert
-	// always fits a Telegram or ntfy message with its headline, command
-	// and link.
+	// always fits a Telegram message with its headline, command and link.
 	pushTextLimit = 3000
 )
 
@@ -161,7 +162,7 @@ func splitNtfyURL(raw string) (root, topic string, err error) {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return "", "", invalid("an ntfy channel needs the topic's http:// or https:// URL, like https://ntfy.sh/my-alerts")
 	}
-	dir, topic := "", strings.Trim(u.Path, "/")
+	dir, topic := "", strings.Trim(u.EscapedPath(), "/")
 	if i := strings.LastIndex(topic, "/"); i >= 0 {
 		dir, topic = topic[:i], topic[i+1:]
 	}

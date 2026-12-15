@@ -115,8 +115,9 @@ export function AddChannel({
           ? `--telegram ${chat.trim() || "<chat>"} --telegram-token -`
           : kind === "phone"
             ? "--phones"
-            : `--${kind} -`,
-    kind === "ntfy" && token && "--ntfy-token -",
+            : kind === "ntfy" && token
+              ? "--ntfy <topic url> --ntfy-token -"
+              : `--${kind} -`,
     kind === "webhook" && signing && "--secret …",
     severity === "critical" && "--min-severity critical",
     hours !== "4" && `--renotify ${Number(hours) || 0}h`,
@@ -220,6 +221,7 @@ export function AddChannel({
                   checked={kind === k.kind}
                   onChange={() => {
                     setKind(k.kind);
+                    setToken("");
                     if (k.kind === "phone" && phones.length) {
                       setSeverity("critical");
                       setHours("1");

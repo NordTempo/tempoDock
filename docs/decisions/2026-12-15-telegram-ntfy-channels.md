@@ -23,7 +23,7 @@ what queues together goes out as one message listing each alert.
 | Request | `POST api.telegram.org/bot<token>/sendMessage`, `{chat_id, text, disable_notification, link_preview_options}` | JSON publish to the server's root: `{topic, title, message, priority, tags, click}`, `Authorization: Bearer <token>` when set |
 | Text | Plain text: headline, message, command, link to the alert. HTML or Markdown would need escaping that clipping can break, and Telegram rejects a message whose markup doesn't parse, which would mark the channel broken | One alert's headline is the title and its message and command the body; a group's title counts them. The alert's link is the click action |
 | Urgency | Resolutions and tests arrive without a sound (`disable_notification`) | Open critical alerts priority 4 (high), resolutions 2 (low), the rest 3; emoji tags by the same rule |
-| Limits | 4096 characters; one alert's message is clipped to 3000 so it always fits | 4096 |
+| Limits | 4096 characters; one alert's message is clipped to 3000 so it always fits | 4096 bytes, so 1024 characters: a longer message would arrive as an attachment |
 | Broken | 401: the bot's token was revoked; any other final 4xx (chat not found, bot removed from the chat): check the chat and the bot | 401 or 403: the token may not write to the topic |
 | Reaching private addresses | api.telegram.org is public | The same guard as other channels: an org's ntfy must be public, the platform's may be on the LAN or tailnet (ADR 0020) |
 

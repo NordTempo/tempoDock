@@ -486,6 +486,9 @@ func TestTelegramAndNtfyChannels(t *testing.T) {
 	if n.Topic != "dock-alerts" || n.Title != "[critical] Server down" || n.Message != "No answer for 5 minutes." || n.Priority != 4 || auth["/ntfy/"] != "Bearer tk_secret" {
 		t.Fatalf("ntfy message = %+v, auth %q", n, auth["/ntfy/"])
 	}
+	if root, topic, err := splitNtfyURL("https://ntfy.example/base%23x/alerts"); err != nil || root != "https://ntfy.example/base%23x/" || topic != "alerts" {
+		t.Fatalf("escaped path: %q %q %v", root, topic, err)
+	}
 	for _, bad := range []apitypes.CreateAlertChannelRequest{
 		{Name: "a", Kind: apitypes.ChannelTelegram, Token: "not-a-token", Chat: "1"},
 		{Name: "b", Kind: apitypes.ChannelTelegram, Token: bot, Chat: "my chat"},

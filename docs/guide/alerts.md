@@ -26,9 +26,10 @@ deploy or backup that fails again while its alert is open sends
 `repeated` with the count. A webhook, Slack, Discord, Pushover, Telegram
 or ntfy channel waits 10 seconds and sends what arrived together: all but
 the webhook get one message listing each alert, a webhook one POST per
-notification. Pushover and ntfy send critical alerts at high priority,
-which gets past quiet hours; Telegram and ntfy deliver resolutions
-quietly. A Dock that restarts or
+notification. Pushover sends critical alerts at high priority, which
+gets past quiet hours; ntfy sends them at high priority too (whether that
+gets past Do Not Disturb is a setting of the ntfy app). Telegram and ntfy
+deliver resolutions quietly. A Dock that restarts or
 updates meanwhile sends what a channel still holds before it stops, once
 and without retries. A backed-up channel drops
 new alerts past 32 waiting, never a resolution. Email channels aren't
