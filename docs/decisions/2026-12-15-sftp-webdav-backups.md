@@ -29,7 +29,7 @@ binary with SFTP and WebDAV built in.
 | Folder | As for buckets: backups go to a folder (default `dock-backups`) under the connection, relative to the SFTP login directory or the WebDAV URL |
 | Repository names | `sftp://user@host:port/folder` and `webdav:https://host/base/folder`, beside `s3:...`. They label snapshots and checks as today |
 | Checks | The connection check runs on add and on any change but a rename. The weekly repository check and the restore drill ([0096](0096-checked-backups.md)) and restores run the same restic jobs with the rclone remote, so they work unchanged |
-| Moves | `dock backup move` copies to and from any kind; restic copies with the source's credentials beside the target's (a second rclone remote, `dockfrom`). Between two buckets it still needs one set of keys. An SFTP or WebDAV source is emptied by `rclone purge` of its folder in a job |
+| Moves | `dock backup move` copies to and from any kind; restic copies with the source's credentials beside the target's (a second rclone remote, `dockfrom`). Between two buckets it still needs one set of keys. An SFTP or WebDAV source is emptied by `rclone purge` of its folder in a job. Two connections can reach one place (an SFTP login and a WebDAV URL of the same box), so the copy refuses a target whose repository ID is the source's, and the purge leaves a source alone that holds another repository in a folder inside it |
 | Bucket only | The registry's images and point-in-time restore's WAL archive are written by Dock itself through its S3 client. They refuse an SFTP or WebDAV connection and say a bucket is needed |
 
 ## Left out

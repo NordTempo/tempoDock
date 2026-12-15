@@ -461,6 +461,7 @@ function StorageForm({
             <input
               value={v.user}
               onChange={set("user")}
+              disabled={inUse}
               autoComplete="off"
               className="field font-mono"
             />
@@ -522,7 +523,7 @@ function StorageForm({
       {inUse && (
         <p className="text-mut">
           {(storage?.used_by ?? []).join(" and ")} keep data here, so the
-          address stays. Move it with{" "}
+          address and user stay. Move it with{" "}
           <span className="font-mono">dock registry migrate</span> or{" "}
           <span className="font-mono">dock backup move</span> to change it.
         </p>

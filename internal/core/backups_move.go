@@ -138,8 +138,8 @@ func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur bac
 			return nil, err
 		}
 		bothBuckets := from.Kind == apitypes.StorageS3 && to.Kind == apitypes.StorageS3
-		if bothBuckets && (!strings.EqualFold(from.Endpoint, to.Endpoint) || from.AccessKeyID != to.AccessKeyID || from.PathStyle != to.PathStyle) {
-			return nil, invalid("moving backups between buckets needs the same endpoint, keys and addressing: restic copies with one set of keys")
+		if bothBuckets && (!strings.EqualFold(from.Endpoint, to.Endpoint) || from.AccessKeyID != to.AccessKeyID || from.PathStyle != to.PathStyle || from.Region != to.Region) {
+			return nil, invalid("moving backups between buckets needs the same endpoint, keys, region and addressing: restic copies with one set of keys")
 		}
 		samePlace := from.Kind == to.Kind && strings.EqualFold(from.Endpoint, to.Endpoint) && from.Bucket == to.Bucket && from.User == to.User
 		if samePlace && nested(set.StoragePath, toPath) {

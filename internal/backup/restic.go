@@ -622,6 +622,14 @@ $R snapshots --json --retry-lock ` + RetryLock + ` | grep -oE '"(original|id)":"
 const CopyScript = prelude + `target=$rc
 reach "$RESTIC_FROM_REPOSITORY" "$RESTIC_FROM_PASSWORD" "${DOCK_FROM_STORAGE:-}"
 unstale "$RESTIC_FROM_REPOSITORY" "$RESTIC_FROM_PASSWORD"
+if [ "$target" = 0 ]; then
+  to_id=$($R cat config </dev/null | grep '"id"')
+  from_id=$(RESTIC_REPOSITORY="$RESTIC_FROM_REPOSITORY" RESTIC_PASSWORD="$RESTIC_FROM_PASSWORD" $R cat config </dev/null | grep '"id"')
+  if [ "$to_id" = "$from_id" ]; then
+    echo "dock: the folder to move to holds the backup repository the backups are in now (another connection to the same place); pick another folder" >&2
+    exit 1
+  fi
+fi
 if [ "$target" != 0 ]; then
   $R init --from-repo "$RESTIC_FROM_REPOSITORY" --copy-chunker-params >/dev/null
 fi

@@ -27,10 +27,16 @@ mv ` + RcloneDir + `/rclone.tmp ` + RcloneDir + `/rclone
 `
 
 // PurgeScript deletes a remote repository's folder and everything in it,
-// once its snapshots were copied elsewhere. It runs in the restic image
-// with rclone mounted, in the repository's Env.
+// once its snapshots were copied elsewhere, unless another repository
+// sits in a folder inside it. It runs in the restic image with rclone
+// mounted, in the repository's Env.
 const PurgeScript = `set -eu
-` + RcloneDir + `/rclone purge "${RESTIC_REPOSITORY#rclone:}"
+src="${RESTIC_REPOSITORY#rclone:}"
+if ` + RcloneDir + `/rclone lsf -R --files-only --include config "$src" | grep -qv '^config$'; then
+  echo "dock: $DOCK_STORAGE holds another backup repository in a folder inside it, so it was left as is" >&2
+  exit 1
+fi
+` + RcloneDir + `/rclone purge "$src"
 `
 
 const (

@@ -15,6 +15,8 @@ func TestCheckWebDAV(t *testing.T) {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		case user != "dock" || pw != "secret":
 			w.WriteHeader(http.StatusUnauthorized)
+		case r.URL.Path == "/moved/":
+			http.Redirect(w, r, "/login", http.StatusFound)
 		case r.URL.Path != "/dav/":
 			w.WriteHeader(http.StatusNotFound)
 		default:
@@ -25,9 +27,10 @@ func TestCheckWebDAV(t *testing.T) {
 	for _, tc := range []struct {
 		path, pw, want string
 	}{
-		{"/dav/", "secret", ""},
+		{"/dav", "secret", ""},
 		{"/dav/", "wrong", "refused user dock"},
 		{"/nope/", "secret", "no folder"},
+		{"/moved", "secret", "redirects to /login"},
 	} {
 		err := CheckWebDAV(t.Context(), srv.Client(), WebDAV{URL: srv.URL + tc.path, User: "dock", Password: tc.pw})
 		if (err == nil) != (tc.want == "") || (err != nil && !strings.Contains(err.Error(), tc.want)) {

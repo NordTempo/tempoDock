@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -132,6 +133,27 @@ func TestIntegrationSFTPWebDAVBackups(t *testing.T) {
 	}
 	if out := execIn(t, c, ServiceRef{project, "production", "db-restored"}, "psql", "-U", "postgres", "-d", "app", "-tAc", "SELECT count(*) FROM notes"); out != "300" {
 		t.Errorf("restored rows: %q", out)
+	}
+
+	// A second connection into the current folder: the move copies into a
+	// folder inside it, so emptying the source would delete the copy too.
+	if _, err := c.AddStorage(ctx, testSystem, apitypes.CreateStorageRequest{Name: "dav-inside", Kind: apitypes.StorageWebDAV, Endpoint: "http://" + davAddr + "/dock-backups", User: "dock", Password: "dav-secret"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.MoveBackups(ctx, testSystem, apitypes.MoveBackupsRequest{Storage: "dav-inside"}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(500 * time.Millisecond) {
+		set, err := c.GetBackupSettings(ctx, testSystem, false)
+		if err == nil && set.Move != nil && !set.Move.Running {
+			if set.Storage != "dav-inside" || set.Move.Sources[0].Status != "copied" || !strings.Contains(set.Move.Sources[0].Error, "another backup repository") {
+				t.Fatalf("move into a folder inside the source: %+v %+v", set.Move, set.Move.Sources)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("move into a folder inside the source still running")
+		}
 	}
 }
 

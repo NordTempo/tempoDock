@@ -120,7 +120,7 @@ func (c *Core) CheckStorage(ctx context.Context, a Actor, req apitypes.CreateSto
 	if err != nil {
 		return apitypes.StorageCheck{}, err
 	}
-	if err := c.checkStorage(ctx, &s, req.Name, false); err != nil {
+	if err := c.checkStorage(ctx, &s, "", false); err != nil {
 		return apitypes.StorageCheck{}, err
 	}
 	return storageCheckOf(s), nil
@@ -175,6 +175,7 @@ func (s *storageSpec) normalize() error {
 			return invalid("an SFTP server needs a password or a private key, one of the two")
 		}
 	case apitypes.StorageWebDAV:
+		s.Endpoint = strings.TrimRight(s.Endpoint, "/")
 		if err := storagecheck.ValidWebDAVURL(s.Endpoint); err != nil {
 			return invalid("%v", err)
 		}
@@ -210,7 +211,10 @@ func (c *Core) checkStorage(ctx context.Context, s *storageSpec, name string, tr
 		Address: s.Endpoint, User: s.User, Password: s.Password, PrivateKey: s.PrivateKey, HostKey: pinned,
 	})
 	if e, ok := errors.AsType[*storagecheck.HostKeyChangedError](err); ok {
-		return conflict("%v. If the server's key was replaced on purpose, trust the new one with `dock storage set %s --trust-host-key`", e, cmpName(name))
+		if name == "" {
+			return conflict("the server shows another host key than the one given: %s. Check that it is the right server, then give its key or leave the key out to be shown it", fingerprintOf(e.Shown))
+		}
+		return conflict("%v. If the server's key was replaced on purpose, trust the new one with `dock storage set %s --trust-host-key`", e, name)
 	}
 	if err != nil {
 		return invalid("%v", err)
@@ -219,11 +223,9 @@ func (c *Core) checkStorage(ctx context.Context, s *storageSpec, name string, tr
 	return nil
 }
 
-func cmpName(name string) string {
-	if name == "" {
-		return "<name>"
-	}
-	return name
+func fingerprintOf(key string) string {
+	k, _ := storagecheck.ParseHostKey(key)
+	return storagecheck.Fingerprint(k)
 }
 
 // AddStorage saves a new storage connection after checking it
@@ -244,7 +246,7 @@ func (c *Core) AddStorage(ctx context.Context, a Actor, req apitypes.CreateStora
 	} else if !store.IsNotFound(err) {
 		return apitypes.Storage{}, err
 	}
-	if err := c.checkStorage(ctx, &s, req.Name, false); err != nil {
+	if err := c.checkStorage(ctx, &s, "", false); err != nil {
 		return apitypes.Storage{}, err
 	}
 	keys, err := c.sealKeys(s.storageKeys, req.Name)
@@ -318,7 +320,7 @@ func (c *Core) UpdateStorage(ctx context.Context, a Actor, name string, req apit
 	if err := s.normalize(); err != nil {
 		return apitypes.Storage{}, err
 	}
-	if len(usedBy) > 0 && (s.Endpoint != old.Endpoint || s.Bucket != old.Bucket || s.User != old.User) {
+	if len(usedBy) > 0 && (s.Endpoint != strings.TrimRight(old.Endpoint, "/") || s.Bucket != old.Bucket || s.User != old.User) {
 		return apitypes.Storage{}, conflict("%s keeps its data in %s; move it elsewhere (`dock registry migrate`, `dock backup move`) before pointing it at another place", strings.Join(usedBy, " and "), name)
 	}
 	newName := name

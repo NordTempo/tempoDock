@@ -23,7 +23,7 @@ func CheckWebDAV(ctx context.Context, client *http.Client, w WebDAV) error {
 	if err := ValidWebDAVURL(w.URL); err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, "PROPFIND", w.URL, strings.NewReader(
+	req, err := http.NewRequestWithContext(ctx, "PROPFIND", strings.TrimRight(w.URL, "/")+"/", strings.NewReader(
 		`<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>`))
 	if err != nil {
 		return err
@@ -31,7 +31,9 @@ func CheckWebDAV(ctx context.Context, client *http.Client, w WebDAV) error {
 	req.Header.Set("Depth", "0")
 	req.Header.Set("Content-Type", "application/xml")
 	req.SetBasicAuth(w.User, w.Password)
-	res, err := client.Do(req)
+	noRedirect := *client
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := noRedirect.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("%s didn't answer in time", w.URL)
@@ -41,7 +43,7 @@ func CheckWebDAV(ctx context.Context, client *http.Client, w WebDAV) error {
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 	_ = res.Body.Close()
 	switch res.StatusCode {
-	case http.StatusMultiStatus, http.StatusOK:
+	case http.StatusMultiStatus:
 		return nil
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return fmt.Errorf("%s refused user %s with that password (%s)", w.URL, w.User, res.Status)
@@ -50,7 +52,10 @@ func CheckWebDAV(ctx context.Context, client *http.Client, w WebDAV) error {
 	case http.StatusMethodNotAllowed:
 		return fmt.Errorf("%s isn't a WebDAV folder (PROPFIND not allowed)", w.URL)
 	}
-	return fmt.Errorf("%s answered %s", w.URL, res.Status)
+	if loc := res.Header.Get("Location"); res.StatusCode/100 == 3 && loc != "" {
+		return fmt.Errorf("%s redirects to %s; give the folder's own URL", w.URL, loc)
+	}
+	return fmt.Errorf("%s answered %s, not a WebDAV folder's listing", w.URL, res.Status)
 }
 
 // ValidWebDAVURL checks a WebDAV folder's URL: http or https with a host.
