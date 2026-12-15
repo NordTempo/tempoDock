@@ -27,8 +27,9 @@ deploy or backup that fails again while its alert is open sends
 or ntfy channel waits 10 seconds and sends what arrived together: all but
 the webhook get one message listing each alert, a webhook one POST per
 notification. Pushover sends critical alerts at high priority, which
-gets past quiet hours; ntfy sends them at high priority too (whether that
-gets past Do Not Disturb is a setting of the ntfy app). Telegram and ntfy
+gets past quiet hours; ntfy sends them at priority 4 (high), which gets
+past Do Not Disturb on Android only once you allow it for ntfy's
+high-priority notifications in Android's settings. Telegram and ntfy
 deliver resolutions quietly. A Dock that restarts or
 updates meanwhile sends what a channel still holds before it stops, once
 and without retries. A backed-up channel drops
