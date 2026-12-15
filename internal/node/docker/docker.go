@@ -68,10 +68,18 @@ type Runtime struct {
 	// without end runs into its own limit instead of the server's. Zero
 	// is DefaultPidsLimit; negative is no limit (noPidsLimit).
 	PidsLimit int64
-	// PruneGrace is how old an image must be before PruneImages removes
-	// it unasked (a build may not have recorded it on its release yet);
-	// zero is an hour. Tests shorten it.
+	// PruneGrace is how old an image, or how long ago Pull handed it out,
+	// must be before PruneImages removes it unasked (its release may not
+	// have recorded it yet); zero is an hour. Tests shorten it.
 	PruneGrace time.Duration
+
+	// pulled are the image IDs Pull handed out, with when: a release
+	// records its image only after its pull, so PruneImages keeps them for
+	// PruneGrace, as it does a fresh build. pulledMu is held across
+	// handing one out and across each prune removal, so neither runs in
+	// the middle of the other.
+	pulledMu sync.Mutex
+	pulled   map[string]time.Time
 
 	scan scanState
 }
@@ -160,10 +168,54 @@ func (e notFoundError) Is(target error) bool {
 // way (mayPull: it has to serve the manifest), and without that the
 // name the pull made is taken away again and the pull fails. A pull that
 // downloads, or finds the reference as it was, costs no extra request.
+//
+// A registry's passing trouble (a 5xx, or a 429 that asks to come back
+// in moments) is tried again a few times (passingTrouble); an exhausted
+// pull quota is not, since it lasts hours.
 func (r *Runtime) Pull(ctx context.Context, ref string, logs io.Writer, opts ...node.PullOptions) (string, error) {
 	if logs == nil {
 		logs = io.Discard
 	}
+	for _, wait := range pullRetries {
+		id, err := r.pull(ctx, ref, logs, opts...)
+		if err == nil || !passingTrouble(err) {
+			return id, err
+		}
+		_, _ = fmt.Fprintf(logs, "%v; trying again in %s\n", err, wait)
+		select {
+		case <-ctx.Done():
+			return "", err
+		case <-time.After(wait):
+		}
+	}
+	return r.pull(ctx, ref, logs, opts...)
+}
+
+// pullRetries are the waits before each new try of a pull that ran into
+// a registry's passing trouble.
+var pullRetries = []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second}
+
+// errPrunedMidPull is a pull whose image a prune removed before Pull
+// could hand it out; pulling again fetches it again.
+var errPrunedMidPull = errors.New("the image was pruned as it was pulled")
+
+// passingTrouble reports whether a pull's error is a registry's passing
+// trouble, which trying again in a few seconds may get past.
+func passingTrouble(err error) bool {
+	if errors.Is(err, errPrunedMidPull) {
+		return true
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "pull rate limit") {
+		return false
+	}
+	return slices.ContainsFunc([]string{
+		"429 Too Many Requests", "retry-after:",
+		"500 Internal Server Error", "502 Bad Gateway", "503 Service Unavailable", "504 Gateway Timeout",
+	}, func(s string) bool { return strings.Contains(msg, s) })
+}
+
+func (r *Runtime) pull(ctx context.Context, ref string, logs io.Writer, opts ...node.PullOptions) (string, error) {
 	var pull client.ImagePullOptions
 	platform := false
 	if len(opts) > 0 {
@@ -175,14 +227,14 @@ func (r *Runtime) Pull(ctx context.Context, ref string, logs io.Writer, opts ...
 		}
 	}
 	if strings.Contains(ref, "@sha256:") {
-		if img, err := r.cli.ImageInspect(ctx, ref); err == nil {
+		if id, err := r.handOut(ctx, ref); err == nil {
 			if !platform {
 				if err := r.mayPull(ctx, ref, pull.RegistryAuth); err != nil {
 					return "", err
 				}
 			}
 			_, _ = fmt.Fprintln(logs, "Image is already on the server")
-			return img.ID, nil
+			return id, nil
 		}
 	}
 
@@ -213,11 +265,14 @@ func (r *Runtime) Pull(ctx context.Context, ref string, logs io.Writer, opts ...
 		}
 	}
 
-	img, err := r.cli.ImageInspect(ctx, ref)
+	id, err := r.handOut(ctx, ref)
+	if cerrdefs.IsNotFound(err) {
+		return "", errPrunedMidPull
+	}
 	if err != nil {
 		return "", fmt.Errorf("inspect pulled image %s: %w", ref, err)
 	}
-	if !platform && !fetched && img.ID != before {
+	if !platform && !fetched && id != before {
 		if err := r.mayPull(ctx, ref, pull.RegistryAuth); err != nil {
 			if _, rerr := r.cli.ImageRemove(ctx, ref, client.ImageRemoveOptions{}); rerr != nil && !cerrdefs.IsNotFound(rerr) {
 				return "", fmt.Errorf("%s's registry does not serve the image it named, and the name could not be taken off the server: %w", ref, errors.Join(err, rerr))
@@ -225,7 +280,34 @@ func (r *Runtime) Pull(ctx context.Context, ref string, logs io.Writer, opts ...
 			return "", fmt.Errorf("%s's registry does not serve the image it named: %w", ref, err)
 		}
 	}
+	return id, nil
+}
+
+// handOut returns the ID of ref's image for a pull to hand out, and keeps
+// that image from PruneImages for the grace period (pulled). It fails as
+// ImageInspect does when ref isn't on the server.
+func (r *Runtime) handOut(ctx context.Context, ref string) (string, error) {
+	r.pulledMu.Lock()
+	defer r.pulledMu.Unlock()
+	img, err := r.cli.ImageInspect(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	now := time.Now()
+	if r.pulled == nil {
+		r.pulled = map[string]time.Time{}
+	}
+	maps.DeleteFunc(r.pulled, func(_ string, at time.Time) bool { return now.Sub(at) > r.pruneGrace() })
+	r.pulled[img.ID] = now
 	return img.ID, nil
+}
+
+// pruneGrace is PruneGrace, an hour when it isn't set.
+func (r *Runtime) pruneGrace() time.Duration {
+	if r.PruneGrace <= 0 {
+		return time.Hour
+	}
+	return r.PruneGrace
 }
 
 func fetchedLayer(msg jsonstream.Message) bool {

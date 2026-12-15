@@ -756,6 +756,26 @@ func TestDiskUsage(t *testing.T) {
 	}
 }
 
+// An image a pull handed out stays through prunes for the grace period:
+// its release records it only after the pull.
+func TestPruneSparesPulledImages(t *testing.T) {
+	e := newEnv(t)
+	e.PruneGrace = time.Hour
+	ctx := ctxTimeout(t, time.Minute)
+	id := e.importDangling(e.prefix+"-pulled", true)
+	if _, err := e.handOut(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	img := image.Summary{ID: id}
+	if gone, err := e.removeUnlessPulled(ctx, img, true, nil); gone || err != nil {
+		t.Fatalf("a prune removed the image a pull just handed out (gone %v, err %v)", gone, err)
+	}
+	e.PruneGrace = time.Nanosecond
+	if gone, err := e.removeUnlessPulled(ctx, img, true, nil); !gone || err != nil {
+		t.Fatalf("past the grace period the image stays (gone %v, err %v)", gone, err)
+	}
+}
+
 // PruneImages removes the platform's images nothing keeps, tagged or not,
 // and those the request names as unneeded, but never an image a
 // container uses, one it didn't make that other repositories name too,

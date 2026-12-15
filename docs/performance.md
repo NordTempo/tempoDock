@@ -289,8 +289,8 @@ masking secret values in logs (`BenchmarkRedactLine`, `BenchmarkRedactBuildLog`)
   in the commit message. Never update it to silence a regression you didn't
   mean. For a few rows, `-rerecord PATTERN` re-measures only the
   benchmarks it matches and keeps everything else; it scales their times
-  to the baseline's calibration and keeps a time that moved less than the
-  ns tolerance. Don't edit rows by hand: an unscaled time drifts from the
+  to the baseline's calibration and keeps a time that moved less than
+  half the ns tolerance. Don't edit rows by hand: an unscaled time drifts from the
   calibration (BenchmarkCheckEnvShadowed was recorded 47% fast that way),
   and the warn rows it leaves on every pull request hide real ones.
 - **Waivers.** `baseline.json` lists checks known to be over budget, with

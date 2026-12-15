@@ -255,10 +255,11 @@ type benchRuns struct {
 // keeping every other row and the calibration. Allocations and bytes are
 // taken as measured. ns/op is scaled by this machine's speed against the
 // baseline's calibration, as checkBench compares it, and only replaces a
-// row's time that moved past the ns tolerance: the scaling is rougher
-// than the tolerance between machines (CI and a dev VM differ by ~15%),
-// so rewriting every time would tighten budgets by noise. Rows edited by
-// hand skip the scaling and drift.
+// row's time that moved past half the ns tolerance: the scaling is
+// rougher than that between machines (CI and a dev VM differ by ~15%),
+// so rewriting every time would tighten budgets by noise, while a row
+// kept just under the tolerance fails on the next noisy run. Rows edited
+// by hand skip the scaling and drift.
 func rerecordBenchmarks(o options, b *baseline) error {
 	if b.CalibrationNs <= 0 {
 		return fmt.Errorf("the baseline has no calibration; record it whole with `make perf-baseline`")
@@ -275,7 +276,7 @@ func rerecordBenchmarks(o options, b *baseline) error {
 	for name, rs := range runs.byName {
 		s := summarize(rs)
 		s.NsOp = math.Round(s.NsOp/speed*10) / 10
-		if prev, ok := b.Benchmarks[name]; ok && math.Abs(s.NsOp/prev.NsOp-1) <= o.nsTol {
+		if prev, ok := b.Benchmarks[name]; ok && math.Abs(s.NsOp/prev.NsOp-1) <= o.nsTol/2 {
 			s.NsOp = prev.NsOp
 		}
 		b.Benchmarks[name] = s

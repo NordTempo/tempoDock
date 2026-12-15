@@ -65,9 +65,9 @@
       "allocs_op": 43
     },
     "api.BenchmarkNewAPI": {
-      "ns_op": 29381792,
-      "bytes_op": 15359669,
-      "allocs_op": 158507
+      "ns_op": 35964013.1,
+      "bytes_op": 15458521,
+      "allocs_op": 159585
     },
     "api.BenchmarkPublicPage": {
       "ns_op": 4753,
@@ -445,8 +445,8 @@
       "allocs_op": 4
     },
     "node/traffic.BenchmarkCounterAdd": {
-      "ns_op": 1320,
-      "bytes_op": 264,
+      "ns_op": 1658.7,
+      "bytes_op": 296,
       "allocs_op": 6
     },
     "pack.BenchmarkWrite": {

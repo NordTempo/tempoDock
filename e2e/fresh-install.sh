@@ -264,6 +264,19 @@ bare_image() {
 	[[ -n $created ]] && log "$1: using the bare image of $created"
 }
 
+# booted C waits up to a minute for C's systemd to finish booting
+# (until its bus is up, --wait returns at once).
+booted() {
+	local state
+	for _ in {1..60}; do
+		state=$(docker exec "$1" systemctl is-system-running --wait 2>/dev/null)
+		[[ $state == @(running|degraded) ]] && return 0
+		sleep 1
+	done
+	echo "$1: systemd is $state after a minute" >&2
+	return 1
+}
+
 i=0
 for image in "${IMAGES[@]}"; do
 	i=$((i + 1))
@@ -277,7 +290,7 @@ for image in "${IMAGES[@]}"; do
 		--network "$NET" --ip "$IP" "e2e-bare:$tag" >/dev/null || { fail "$image: start"; continue; }
 	# Booted, as a server is before anyone logs in: systemd's boot work
 	# (tmpfiles empties /tmp, units start) must not race the install.
-	docker exec "$C" systemctl is-system-running --wait >/dev/null 2>&1
+	booted "$C" || { fail "$image: boot"; docker rm -f -v "$C" >/dev/null; continue; }
 	docker cp "$REL" "$C:/root/release"
 	PASSWORD="" APP=""
 	step "$image: install, piped, Docker and iptables included" first_install &&
