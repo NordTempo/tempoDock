@@ -3,6 +3,7 @@ package docker
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"net/netip"
 	"reflect"
 	"slices"
@@ -270,6 +271,30 @@ func TestPullLine(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
+
+// Pulls that ran into a registry's passing trouble are tried again; an
+// exhausted Docker Hub quota and a refusal are not. The messages are
+// ones Docker gave.
+func TestPassingTrouble(t *testing.T) {
+	for _, tc := range []struct {
+		msg  string
+		want bool
+	}{
+		{`Error response from daemon: unknown: failed to copy: httpReadSeeker: failed open: unexpected status from GET request to https://registry-1.docker.io/v2/library/mariadb/blobs/sha256:376a: 502 Bad Gateway`, true},
+		{`Error response from daemon: error from registry: retry-after: 252.723µs, allowed: 44000/minute`, true},
+		{`Error response from daemon: unknown: failed to resolve reference "docker.io/stirlingtools/stirling-pdf@sha256:ed7b": unexpected status from HEAD request to https://registry-1.docker.io/v2/stirlingtools/stirling-pdf/manifests/sha256:ed7b: 429 Too Many Requests`, true},
+		{`error from registry: You have reached your unauthenticated pull rate limit. Sign in for a higher limit: https://www.docker.com/increase-rate-limit`, false},
+		{`Error response from daemon: pull access denied for nope/nope, repository does not exist or may require 'docker login'`, false},
+		{`Error response from daemon: manifest for alpine:nope not found: manifest unknown`, false},
+	} {
+		if got := passingTrouble(errors.New(tc.msg)); got != tc.want {
+			t.Errorf("passingTrouble(%q) = %v, want %v", tc.msg, got, tc.want)
+		}
+	}
+	if !passingTrouble(errPrunedMidPull) {
+		t.Error("a pull whose image was pruned isn't tried again")
 	}
 }
 

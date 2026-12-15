@@ -136,9 +136,9 @@ type Containers interface {
 	// release used (req.Unneeded), or that is another version of one of
 	// the platform's own images (req.Pinned), tagged or not. An image a
 	// container uses (running or stopped) is never removed, nor one made
-	// in the last hour (a build may not have recorded it yet), and no
-	// other image on the host is ever touched, so a server shared with
-	// other work keeps its own. Nothing is forced.
+	// or pulled in the last hour (its release may not have recorded it
+	// yet), and no other image on the host is ever touched, so a server
+	// shared with other work keeps its own. Nothing is forced.
 	PruneImages(ctx context.Context, req PruneImagesRequest) (PruneResult, error)
 	// DiskUsage says where Docker's data root and dock's data dir go on
 	// this server (ADR 0035). Images PruneImages would remove with req

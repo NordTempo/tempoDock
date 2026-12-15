@@ -22,7 +22,9 @@ import (
 
 type imageRules struct {
 	keep, unneeded, rollbacks map[string]bool
-	repos                     []string
+	// pulled are the images a pull handed out within the grace period.
+	pulled map[string]bool
+	repos  []string
 
 	pinned map[string][]string
 
@@ -33,10 +35,6 @@ type imageRules struct {
 }
 
 func (r *Runtime) imageRules(req node.PruneImagesRequest) imageRules {
-	grace := r.PruneGrace
-	if grace <= 0 {
-		grace = time.Hour
-	}
 	set := func(ids []string) map[string]bool {
 		m := make(map[string]bool, len(ids))
 		for _, id := range ids {
@@ -47,8 +45,9 @@ func (r *Runtime) imageRules(req node.PruneImagesRequest) imageRules {
 	ru := imageRules{
 		keep: set(req.Keep), unneeded: set(req.Unneeded), rollbacks: set(req.Rollbacks),
 		repos: req.Repos, pinned: map[string][]string{}, protect: map[string]bool{}, only: req.OnlyRollbacks,
-		before: time.Now().Add(-grace).Unix(),
+		before: time.Now().Add(-r.pruneGrace()).Unix(),
 	}
+	ru.pulled = r.pulledLately()
 	for _, ref := range req.Protect {
 		if key, ok := canonicalRef(ref); ok {
 			ru.protect[key] = true
@@ -70,7 +69,7 @@ func (r *Runtime) imageRules(req node.PruneImagesRequest) imageRules {
 
 func (ru imageRules) removable(img image.Summary) bool {
 	pinned, current := ru.pinnedVersion(img)
-	if ru.keep[img.ID] || img.Created > ru.before || current || ru.protected(img) {
+	if ru.keep[img.ID] || ru.pulled[img.ID] || img.Created > ru.before || current || ru.protected(img) {
 		return false
 	}
 	return pinned || ru.unneeded[img.ID] || ownedImage(img.Labels, img.RepoDigests, ru.repos)
@@ -166,7 +165,7 @@ func (r *Runtime) PruneImages(ctx context.Context, req node.PruneImagesRequest) 
 		if used[img.ID] || !ru.prunes(img) {
 			continue
 		}
-		gone, err := r.removeImage(ctx, img, ownedImage(img.Labels, img.RepoDigests, ru.repos), ru.repos)
+		gone, err := r.removeUnlessPulled(ctx, img, ownedImage(img.Labels, img.RepoDigests, ru.repos), ru.repos)
 		switch {
 		case gone:
 			out.Removed++
@@ -190,6 +189,31 @@ func (r *Runtime) usedImages(ctx context.Context) (map[string]bool, error) {
 		used[c.ImageID] = true
 	}
 	return used, nil
+}
+
+// removeUnlessPulled removes img (removeImage) unless a pull handed it out
+// within the grace period (handOut).
+func (r *Runtime) removeUnlessPulled(ctx context.Context, img image.Summary, owned bool, repos []string) (bool, error) {
+	r.pulledMu.Lock()
+	defer r.pulledMu.Unlock()
+	if at, ok := r.pulled[img.ID]; ok && time.Since(at) <= r.pruneGrace() {
+		return false, nil
+	}
+	return r.removeImage(ctx, img, owned, repos)
+}
+
+// pulledLately returns the images a pull handed out within the grace
+// period, by ID.
+func (r *Runtime) pulledLately() map[string]bool {
+	r.pulledMu.Lock()
+	defer r.pulledMu.Unlock()
+	ids := map[string]bool{}
+	for id, at := range r.pulled {
+		if time.Since(at) <= r.pruneGrace() {
+			ids[id] = true
+		}
+	}
+	return ids
 }
 
 func (r *Runtime) removeImage(ctx context.Context, img image.Summary, owned bool, repos []string) (bool, error) {
