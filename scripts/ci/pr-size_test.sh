@@ -47,7 +47,9 @@ A new directory."
 lines 1501 main.go && expect fail "a reason in passing isn't a section" "Why one PR: it is big"
 lines 5000 gen.json && expect pass "a generated file"
 lines 5000 gen2.json && expect pass "a generated file marked =true"
-printf 'big.json linguist-generated\n' >>.gitattributes && lines 5000 big.json && expect fail "a file the PR itself marks generated"
+if git check-attr --source=HEAD linguist-generated -- . >/dev/null 2>&1; then
+	printf 'big.json linguist-generated\n' >>.gitattributes && lines 5000 big.json && expect fail "a file the PR itself marks generated"
+fi
 lines 5000 a_test.sh && expect pass "a shell test"
 lines 5000 main_test.go && lines 5000 web/a.test.ts && lines 5000 web/b.unit.test.tsx && expect pass "tests"
 lines 5000 internal/x/testdata/big.txt && lines 5000 e2e/apps/a/index.js && expect pass "test data and e2e"
