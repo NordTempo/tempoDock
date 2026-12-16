@@ -116,6 +116,9 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 		if se := bySvc[g.ServiceID]; se != nil {
 			repo, provider, host := gitAddress(g.Provider, g.HostUrl, g.Repo)
 			se.Git = &apitypes.GitExport{Repository: repo, Provider: provider, Host: host, Branch: g.Branch, Directory: g.Dir, Statuses: g.PostStatus}
+			if g.Watch != "" {
+				se.Git.Watch = watchList(g.Watch)
+			}
 		}
 	}
 

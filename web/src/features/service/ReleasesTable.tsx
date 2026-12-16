@@ -6,14 +6,17 @@ import type { Release, ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { since } from "../../ui/format";
 import {
+  Act,
   Actor,
   actorKind,
   Button,
   Confirm,
+  ErrorText,
   Panel,
   StateText,
 } from "../../ui/kit";
 import { releaseState, releaseWhat } from "../../ui/status";
+import { type GitSkip, gitDeployCli, shortSha, useGitDeploy } from "../git/api";
 import { dockBuilt } from "./builtImage";
 import {
   copiedConfig,
@@ -30,16 +33,19 @@ import {
  * built it, who, when),
  * a failure's cause under it in full, Details on a failed row and a small
  * Roll back button on every superseded row (left out while a deploy runs,
- * and where the serving release already is a copy of it).
+ * and where the serving release already is a copy of it). Pushes skipped
+ * for the service's watch paths sit between them by time, with Deploy.
  */
 export function ReleasesTable({
   serviceRef: ref,
   releases,
+  skipped = [],
   deploying,
   quiet,
 }: {
   serviceRef: ServiceRef;
   releases: Release[];
+  skipped?: GitSkip[];
   /** Rollback is locked while a deploy is in flight. */
   deploying: boolean;
   /**
@@ -55,11 +61,16 @@ export function ReleasesTable({
   const starting = service.status.health === "starting";
   const mayDeploy = useCanDeploy(ref);
   const [confirming, setConfirming] = useState<number | null>(null);
+  const gitDeploy = useGitDeploy(ref);
   const target = releases.find((r) => r.number === confirming);
   const serving = releases.find((r) => r.status === "active");
-  if (releases.length === 0) {
+  if (releases.length === 0 && skipped.length === 0) {
     return <p className="text-mut">Not deployed yet.</p>;
   }
+  const rows: { at: number; r?: Release; s?: GitSkip }[] = [
+    ...releases.map((r) => ({ at: Date.parse(r.created_at), r })),
+    ...skipped.map((s) => ({ at: Date.parse(s.at), s })),
+  ].sort((a, b) => b.at - a.at);
   const page = (r: Release) => ({
     to: "/$org/$project/$environment/$service/history/$number" as const,
     params: { org, ...ref, number: String(r.number) },
@@ -67,7 +78,7 @@ export function ReleasesTable({
   return (
     <>
       <Panel>
-        <table className="table-fixed">
+        <table className="min-w-[600px] table-fixed">
           <colgroup>
             <col className="w-[68px]" />
             <col className="w-[100px]" />
@@ -87,7 +98,50 @@ export function ReleasesTable({
             </tr>
           </thead>
           <tbody>
-            {releases.map((r) => {
+            {rows.map(({ r, s }) => {
+              if (s) {
+                const sha = shortSha(s.commit.sha);
+                return (
+                  <tr key={`skip-${s.commit.sha}`} className="text-mut">
+                    <td className="font-mono">–</td>
+                    <td>
+                      <StateText
+                        state={{ tone: "mut", glyph: "○", label: "skipped" }}
+                      />
+                    </td>
+                    <td className="whitespace-normal">
+                      <span className="line-clamp-2 break-words">
+                        push <span className="font-mono">{sha}</span>{" "}
+                        {s.commit.message}
+                      </span>
+                      <div
+                        className="line-clamp-2 text-xs break-words"
+                        title={s.reason}
+                      >
+                        {s.reason}
+                      </div>
+                    </td>
+                    <td className="truncate" title={s.commit.author}>
+                      {s.commit.author}
+                    </td>
+                    <td className="text-faint">{since(s.at)}</td>
+                    <td className="py-[6px] text-right">
+                      {mayDeploy && (
+                        <Act
+                          small
+                          cli={gitDeployCli(ref, s.commit.sha)}
+                          aria-label={`Deploy skipped push ${sha}`}
+                          disabled={gitDeploy.isPending}
+                          onClick={() => gitDeploy.mutate(s.commit.sha)}
+                        >
+                          Deploy
+                        </Act>
+                      )}
+                    </td>
+                  </tr>
+                );
+              }
+              if (!r) return null;
               const image = imageLabel(r);
               return (
                 <tr key={r.id} className="group">
@@ -177,6 +231,7 @@ export function ReleasesTable({
           </tbody>
         </table>
       </Panel>
+      <ErrorText error={gitDeploy.error} />
       {target && (
         <RollbackConfirm
           serviceRef={ref}

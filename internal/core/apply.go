@@ -720,13 +720,23 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 		if ls.git != nil {
 			liveRepo, liveProvider, liveHost = gitAddress(ls.git.Provider, ls.git.HostUrl, ls.git.Repo)
 		}
-		if fs.Git != nil && (ls.git == nil || liveRepo != fs.Git.Repository || liveProvider != fileProvider(fs.Git.Provider) || liveHost != strings.TrimRight(fs.Git.Host, "/") || ls.git.Branch != fs.Git.Branch || ls.git.Dir != fs.Git.Directory || ls.git.PostStatus != fs.Git.Statuses) {
-			old := ""
-			if ls.git != nil {
-				old = gitText(liveRepo, ls.git.Branch, ls.git.Dir)
+		var fileGit apitypes.GitExport
+		if fs.Git != nil {
+			fileGit = *fs.Git
+			w, err := validWatch(fs.Git.Watch)
+			if err != nil {
+				return fmt.Errorf("service %s: %w", name, err)
 			}
-			line(&ep.manual, svc(apitypes.PlanChange{Kind: apitypes.PlanGit, Action: apitypes.ChangeUpdate, Name: "git", Old: old, New: gitText(fs.Git.Repository, fs.Git.Branch, fs.Git.Directory),
-				Note: fmt.Sprintf("connect it with `dock git connect %s --branch %s -s %s`", connectArgs(fs.Git), fs.Git.Branch, name)}))
+			fileGit.Watch = w
+		}
+		if fs.Git != nil && (ls.git == nil || liveRepo != fs.Git.Repository || liveProvider != fileProvider(fs.Git.Provider) || liveHost != strings.TrimRight(fs.Git.Host, "/") || ls.git.Branch != fs.Git.Branch || ls.git.Dir != fs.Git.Directory || ls.git.PostStatus != fs.Git.Statuses || !slices.Equal(watchList(ls.git.Watch), fileGit.Watch)) {
+			old, clear := "", false
+			if ls.git != nil {
+				old = gitText(liveRepo, ls.git.Branch, ls.git.Dir, watchList(ls.git.Watch))
+				clear = ls.git.Watch != "" && len(fileGit.Watch) == 0
+			}
+			line(&ep.manual, svc(apitypes.PlanChange{Kind: apitypes.PlanGit, Action: apitypes.ChangeUpdate, Name: "git", Old: old, New: gitText(fs.Git.Repository, fs.Git.Branch, fs.Git.Directory, fileGit.Watch),
+				Note: fmt.Sprintf("connect it with `dock git connect %s --branch %s -s %s`", connectArgs(&fileGit, clear), fs.Git.Branch, name)}))
 		}
 	}
 	if stopped := ls.row.StoppedAt != nil; fs.Stopped != stopped && (ls.row.ID != 0 || fs.Stopped) {
@@ -739,8 +749,14 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 		line(&ep.manual, ch)
 	}
 	if ls.row.ID == 0 && fs.Git != nil {
-		line(&ep.manual, svc(apitypes.PlanChange{Kind: apitypes.PlanGit, Action: apitypes.ChangeAdd, Name: "git", New: gitText(fs.Git.Repository, fs.Git.Branch, fs.Git.Directory),
-			Note: fmt.Sprintf("after applying, connect it with `dock git connect %s --branch %s -s %s`", connectArgs(fs.Git), fs.Git.Branch, name)}))
+		fileGit := *fs.Git
+		w, err := validWatch(fs.Git.Watch)
+		if err != nil {
+			return fmt.Errorf("service %s: %w", name, err)
+		}
+		fileGit.Watch = w
+		line(&ep.manual, svc(apitypes.PlanChange{Kind: apitypes.PlanGit, Action: apitypes.ChangeAdd, Name: "git", New: gitText(fs.Git.Repository, fs.Git.Branch, fs.Git.Directory, w),
+			Note: fmt.Sprintf("after applying, connect it with `dock git connect %s --branch %s -s %s`", connectArgs(&fileGit, false), fs.Git.Branch, name)}))
 	}
 
 	if err := ep.planVars(line, name, fs.Values, fs.Variables, given, ls.vars, ls.staged, implied, pr); err != nil {
@@ -1067,8 +1083,10 @@ func fileProvider(p apitypes.GitProvider) apitypes.GitProvider {
 	return p
 }
 
-// connectArgs is a project file's repository as `dock git connect` takes it.
-func connectArgs(g *apitypes.GitExport) string {
+// connectArgs is a project file's repository as `dock git connect` takes it;
+// clearWatch adds --no-watch, for a live connection with paths the file
+// doesn't list.
+func connectArgs(g *apitypes.GitExport, clearWatch bool) string {
 	s := g.Repository
 	if p := fileProvider(g.Provider); p != "" {
 		s += " --provider " + string(p)
@@ -1076,13 +1094,25 @@ func connectArgs(g *apitypes.GitExport) string {
 	if g.Host != "" {
 		s += " --host " + g.Host
 	}
+	if g.Directory != "" {
+		s += " --dir " + g.Directory
+	}
+	for _, w := range g.Watch {
+		s += " --watch '" + w + "'"
+	}
+	if clearWatch {
+		s += " --no-watch"
+	}
 	return s
 }
 
-func gitText(repo, branch, dir string) string {
+func gitText(repo, branch, dir string, watch []string) string {
 	s := repo + "@" + branch
 	if dir != "" {
 		s += " in " + dir
+	}
+	if len(watch) > 0 {
+		s += " watching " + strings.Join(watch, " ")
 	}
 	return s
 }

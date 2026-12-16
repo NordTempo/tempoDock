@@ -10835,6 +10835,8 @@ export interface components {
             rotate_secret?: boolean;
             status?: boolean;
             token?: string;
+            /** @description Paths a push must change to deploy: globs from the repository root like apps/web/** or packages/ui/**, ! in front to exclude like !**\/*.md; empty watches dir */
+            watch?: string[];
         };
         GitConnectResult: {
             connection: components["schemas"]["GitConnection"];
@@ -10863,6 +10865,14 @@ export interface components {
             repo: string;
             status: boolean;
             token_set: boolean;
+            /**
+             * @example [
+             *       "apps/web/**",
+             *       "packages/ui/**",
+             *       "!**\/*.md"
+             *     ]
+             */
+            watch: string[] | null;
             webhook_url: string;
         };
         GitDeployRequest: {
@@ -10880,6 +10890,7 @@ export interface components {
             provider?: "github" | "gitlab" | "gitea";
             repository: string;
             statuses?: boolean;
+            watch?: string[] | null;
         };
         GitHubApp: {
             /** Format: date-time */
@@ -11008,12 +11019,20 @@ export interface components {
             dir?: string;
             service: string;
         };
+        GitSkip: {
+            /** Format: date-time */
+            at: string;
+            commit: components["schemas"]["Commit"];
+            /** @example changed README.md and docs/setup.md, none watched */
+            reason: string;
+        };
         GitSource: {
             app_ready: boolean;
             connection?: components["schemas"]["GitConnection"];
             hooks_hint?: string;
             hooks_ready: boolean;
             same_repo: components["schemas"]["GitSibling"][] | null;
+            skipped: components["schemas"]["GitSkip"][] | null;
         };
         Goal: {
             /** Format: int64 */

@@ -63,12 +63,12 @@ func (c *Core) previewSetupOf(ctx context.Context, envID int64) (previewSetup, e
 }
 
 func (c *Core) previewTouches(ctx context.Context, base envScope, matched []store.GitConnection, ev pullRequestPayload) (string, bool) {
-	var dirs []string
+	var watched []string
 	for _, conn := range matched {
-		if conn.Dir == "" {
+		if conn.Dir == "" && conn.Watch == "" {
 			return "", true
 		}
-		dirs = append(dirs, conn.Dir+"/")
+		watched = append(watched, watchText(conn))
 	}
 	svc, err := c.store.GetService(ctx, matched[0].ServiceID)
 	if err != nil {
@@ -84,11 +84,11 @@ func (c *Core) previewTouches(ctx context.Context, base envScope, matched []stor
 	}
 	commits := []pushCommit{{Modified: files}}
 	for _, conn := range matched {
-		if touches(commits, conn.Dir) {
+		if skipReason(commits, watchOf(conn)) == "" {
 			return "", true
 		}
 	}
-	return strings.Join(dirs, " or "), false
+	return strings.Join(watched, " or "), false
 }
 
 const maxCompareFiles = 300

@@ -174,7 +174,9 @@ export function SourceSection({
                   {conn.dir ? `${conn.dir}/` : "/"}
                 </span>
                 <span className="text-xs text-mut">
-                  every push to {conn.branch} deploys,{" "}
+                  {conn.watch?.length || conn.dir
+                    ? `pushes to ${conn.branch} that change what it watches deploy, `
+                    : `every push to ${conn.branch} deploys, `}
                   {conn.mode === "app"
                     ? "through the GitHub App"
                     : "through a webhook"}
@@ -249,6 +251,46 @@ export function SourceSection({
                       />
                     ),
                 }}
+              />
+            )}
+          />
+        )}
+        {conn && (
+          <Row
+            key="watch"
+            label="Watches"
+            hint="Pushes that change nothing here are skipped."
+            canEdit={canEdit}
+            value={
+              conn.watch?.length ? (
+                <span className="flex flex-col font-mono">
+                  {conn.watch.map((w) => (
+                    <span key={w} className="break-all">
+                      {w}
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <span>
+                  <span className="font-mono">
+                    {conn.dir ? `${conn.dir}/` : "/"}
+                  </span>{" "}
+                  <span className="text-mut">
+                    {conn.dir ? "the build directory" : "the whole repository"}
+                  </span>
+                </span>
+              )
+            }
+            edit={(close) => (
+              <WatchEdit
+                conn={conn}
+                pending={connect.isPending}
+                error={connect.error}
+                cli={(w) =>
+                  `${connectCli(conn.repo, conn.branch, conn.dir ?? "")} ${w.length ? w.map((p) => `--watch '${p.replaceAll("'", "'\\''")}'`).join(" ") : "--no-watch"}`
+                }
+                onSave={(watch) => save({ watch }, close)}
+                onCancel={close}
               />
             )}
           />
@@ -524,6 +566,63 @@ function TextEdit({
       <EditFoot
         error={error}
         cli={cli(value.trim())}
+        pending={pending}
+        submit="Save"
+        onCancel={onCancel}
+      />
+    </form>
+  );
+}
+
+/** Watch paths, one per line; empty goes back to the build directory. */
+function WatchEdit({
+  conn,
+  error,
+  pending,
+  cli,
+  onSave,
+  onCancel,
+}: {
+  conn: GitConnection;
+  error: Error | null;
+  pending: boolean;
+  cli: (watch: string[]) => string;
+  onSave: (watch: string[]) => void;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState((conn.watch ?? []).join("\n"));
+  const watch = value
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return (
+    <form
+      aria-label="Edit watch paths"
+      className="max-w-[760px]"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(watch);
+      }}
+      onKeyDown={(e) => e.key === "Escape" && onCancel()}
+    >
+      <textarea
+        aria-label="Watch paths"
+        ref={autofocus}
+        rows={Math.min(10, Math.max(3, watch.length + 1))}
+        value={value}
+        placeholder={`${conn.dir ? `${conn.dir}/**` : "apps/web/**"}\npackages/ui/**\n!**/*.md`}
+        spellCheck={false}
+        autoComplete="off"
+        onChange={(e) => setValue(e.target.value)}
+        className="field w-full font-mono text-xs"
+      />
+      <p className="text-xs text-mut">
+        One per line, from the repository root. ** is any depth, ! leaves files
+        out. Empty watches {conn.dir ? `${conn.dir}/` : "the whole repository"}.
+      </p>
+      <EditFoot
+        error={error}
+        cli={cli(watch)}
         pending={pending}
         submit="Save"
         onCancel={onCancel}

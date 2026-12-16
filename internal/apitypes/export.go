@@ -144,6 +144,9 @@ type GitExport struct {
 	Branch    string `json:"branch" toml:"branch"`
 	Directory string `json:"directory,omitempty" toml:"directory,omitempty"`
 	Statuses  bool   `json:"statuses,omitempty" toml:"statuses,omitempty"`
+	// Watch are the paths a push must change to deploy; empty watches
+	// Directory.
+	Watch []string `json:"watch,omitempty" toml:"watch,omitempty" maxItems:"50"`
 }
 
 // TOML renders the export as `dock project export` prints it and the UI

@@ -351,6 +351,9 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 		c.gitEventIn(ss, conn.ID, msg)
 		return msg, nil
 	}
+	if why := skipReason(p.Commits, watchOf(conn)); why != "" {
+		return c.skipPush(ctx, ss, conn, commit, why)
+	}
 	if err := c.store.SetGitPending(ctx, store.SetGitPendingParams{
 		PendingSha: commit.SHA, PendingMessage: commit.Message, PendingAuthor: commit.Author,
 		PendingBy: conn.Provider + ":" + loginOf(cmp.Or(p.Pusher.Name, p.Pusher.Login)), ID: conn.ID,
@@ -396,9 +399,6 @@ func pushDecision(conn store.GitConnection, p pushPayload) (apitypes.Commit, str
 	if !shaRe.MatchString(p.After) {
 		return apitypes.Commit{}, "ignored: push has no valid commit SHA"
 	}
-	if conn.Dir != "" && !touches(p.Commits, conn.Dir) {
-		return apitypes.Commit{}, fmt.Sprintf("push %s: ignored, nothing changed in %s/", shortSHA(p.After), conn.Dir)
-	}
 	commit := apitypes.Commit{SHA: p.After}
 	if h := p.HeadCommit; h != nil && h.ID == p.After {
 		commit.Message = firstLine(h.Message)
@@ -408,22 +408,6 @@ func pushDecision(conn store.GitConnection, p pushPayload) (apitypes.Commit, str
 		}
 	}
 	return commit, ""
-}
-
-func touches(commits []pushCommit, dir string) bool {
-	if len(commits) == 0 || len(commits) >= gitMaxPushCommits {
-		return true
-	}
-	for _, c := range commits {
-		for _, files := range [][]string{c.Added, c.Removed, c.Modified} {
-			for _, f := range files {
-				if _, ok := within(f, dir); ok {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 func loginOf(name string) string {

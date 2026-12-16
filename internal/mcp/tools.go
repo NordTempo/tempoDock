@@ -517,6 +517,7 @@ func (h *handler) addPlatformTools(s *mcpkit.Server[core.Actor]) {
 		})
 
 	h.addServiceTools(s)
+	h.addGitTools(s)
 }
 
 func (h *handler) addReleaseTools(s *mcpkit.Server[core.Actor]) {
