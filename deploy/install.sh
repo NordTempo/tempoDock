@@ -41,10 +41,11 @@
 #   --old-server-becomes-node  with --restore: the old server keeps its apps and
 #                 joins this control plane as a node, instead of being replaced
 #   --restore-from-bucket  the server is gone (ADR 0098): fetch the newest control
-#                 plane backup from the backup bucket (`dock admin fetch-backup`, into
+#                 plane backup from backup storage, a bucket, SFTP server or WebDAV
+#                 folder (`dock admin fetch-backup`, into
 #                 /root/dock-recovered-<time>.tar), then install from it as --restore
 #                 does. The control plane starts in recovery mode: `sudo dock admin
-#                 recover` then shows what it will restore. The bucket comes from
+#                 recover` then shows what it will restore. The storage comes from
 #                 DOCK_RESTORE_* below; what is missing is asked on the terminal
 #                 (not with --yes). A run that fails later removes the fetched archive
 #
@@ -65,7 +66,12 @@
 #                 --restore-from-bucket: the store's URL (https://fsn1.your-objectstorage.com),
 #                 the bucket and the folder in it (may be empty) of the backup repository
 #   DOCK_RESTORE_REPOSITORY  instead of those three: the whole restic URL,
-#                 s3:https://<endpoint>/<bucket>/<folder>
+#                 s3:https://<endpoint>/<bucket>/<folder>; or an SFTP or WebDAV
+#                 repository as `dock backup status` names it:
+#                 sftp://<user>@<host>[:<port>]/<folder>, webdav:https://<host>/<path>/<folder>
+#   DOCK_RESTORE_SFTP_PASSWORD or DOCK_RESTORE_SFTP_KEY_FILE  signs in to the SFTP server
+#   DOCK_RESTORE_SFTP_HOST_KEY  its host key or SHA256 fingerprint (needed with --yes)
+#   DOCK_RESTORE_WEBDAV_USER, DOCK_RESTORE_WEBDAV_PASSWORD  signs in to the WebDAV folder
 #   DOCK_RESTORE_S3_ACCESS_KEY_ID, DOCK_RESTORE_S3_SECRET_ACCESS_KEY  the bucket's keys
 #   DOCK_RESTORE_S3_REGION  its region, if the store wants one
 #   DOCK_RESTORE_S3_PATH_STYLE  "0" puts the bucket in the host name (default 1: in the path)

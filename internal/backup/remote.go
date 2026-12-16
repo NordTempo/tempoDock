@@ -5,7 +5,9 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"net"
+	"net/url"
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -88,6 +90,39 @@ func (r Remote) URL() string {
 		return "sftp://" + r.User + "@" + r.Address + "/" + p
 	}
 	return "webdav:" + strings.TrimRight(r.Address, "/") + "/" + p
+}
+
+// ParseRemoteURL reads a repository name as Remote.URL writes it
+// (sftp://user@host[:port]/<path> or webdav:<url>/<path>) into the
+// remote's kind, address, user and path; port 22 is the default.
+func ParseRemoteURL(s string) (Remote, error) {
+	if rest, ok := strings.CutPrefix(s, "webdav:"); ok {
+		u, err := url.Parse(rest)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return Remote{}, errors.New("a WebDAV repository is webdav:https://<host>/<folder>")
+		}
+		dir, path := "", strings.Trim(u.Path, "/")
+		if i := strings.LastIndex(path, "/"); i >= 0 {
+			dir, path = path[:i], path[i+1:]
+		}
+		u.Path = "/" + dir
+		return Remote{Kind: apitypes.StorageWebDAV, Address: u.String(), Path: path}, nil
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "sftp" || u.Hostname() == "" || u.User == nil || u.User.Username() == "" || u.RawQuery != "" || u.Fragment != "" {
+		return Remote{}, errors.New("an SFTP repository is sftp://<user>@<host>[:<port>]/<folder>")
+	}
+	if _, pw := u.User.Password(); pw {
+		return Remote{}, errors.New("leave the password out of the SFTP repository's name")
+	}
+	port := u.Port()
+	if port == "" {
+		port = "22"
+	}
+	return Remote{
+		Kind: apitypes.StorageSFTP, Address: net.JoinHostPort(u.Hostname(), port),
+		User: u.User.Username(), Path: strings.Trim(u.Path, "/"),
+	}, nil
 }
 
 // env configures rclone remote name for r.

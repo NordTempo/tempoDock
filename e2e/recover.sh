@@ -27,6 +27,10 @@
 #
 # An app with a plain volume holding a marker file is part of the drill
 # (ADR 0095's volume restore); RECOVER_VOLUME_APP=0 leaves it out.
+#
+# RECOVER_FROM=sftp runs it against an SFTP server (rclone serve sftp at
+# the same address) instead of the bucket: the install is given the
+# repository's name, the password and the host key's fingerprint.
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
 RUN=${E2E_RUN:-$(date +%d%H%M%S)}
@@ -38,6 +42,9 @@ S3_URL=http://$MINIO_IP:9000
 STORAGE=recover-$RUN P=recover-$RUN
 MARKER=marker-$RUN
 VOLUME_APP=${RECOVER_VOLUME_APP:-1}
+FROM=${RECOVER_FROM:-s3}
+RCLONE_IMAGE=${RECOVER_RCLONE_IMAGE:-rclone/rclone:1.76.0}
+SFTP_PASS=recoverdrill-sftp-$RUN SFTP_ADDR=$MINIO_IP:2022
 TMP=$(mktemp -d)
 trap 'docker rm -fv "$MINIO" >/dev/null 2>&1; rm -rf "$TMP"' EXIT
 
@@ -70,28 +77,40 @@ held() { on journalctl -u dock --no-pager | grep -q 'recovery mode: scheduled ba
 # stop ends the drill early: what follows needs what just failed.
 stop() { fail "$*"; echo "$FAILURES failed" >&2; exit 1; }
 
-log "run $RUN: $P on $CP, bucket $BUCKET on $MINIO"
+log "run $RUN: $P on $CP, backups ($FROM) on $MINIO"
 
-# ---- the bucket elsewhere ---------------------------------------------------
+# ---- the storage elsewhere --------------------------------------------------
 
 docker rm -fv "$MINIO" >/dev/null 2>&1
-docker run -d --name "$MINIO" --network "$NET" --ip "$MINIO_IP" \
-	-e MINIO_ROOT_USER=$S3_KEY -e MINIO_ROOT_PASSWORD="$S3_SECRET" \
-	"$MINIO_IMAGE" server /data --address :9000 >/dev/null || stop "MinIO did not start"
-wait_for 60 curl -fsS -o /dev/null "$S3_URL/minio/health/live" 2>/dev/null || stop "MinIO never answered on $S3_URL"
-wait_for 20 curl -fsS -o /dev/null -X PUT --aws-sigv4 aws:amz:us-east-1:s3 --user "$S3_KEY:$S3_SECRET" "$S3_URL/$BUCKET" 2>/dev/null ||
-	stop "can't create the bucket"
-pass "MinIO runs with bucket $BUCKET"
+if [[ $FROM == sftp ]]; then
+	docker run -d --name "$MINIO" --network "$NET" --ip "$MINIO_IP" "$RCLONE_IMAGE" \
+		serve sftp /data --addr :2022 --user dock --pass "$SFTP_PASS" >/dev/null || stop "the SFTP server did not start"
+	wait_for 60 bash -c "echo >/dev/tcp/${SFTP_ADDR/:/\/}" 2>/dev/null || stop "the SFTP server never answered on $SFTP_ADDR"
+	pass "an SFTP server runs at $SFTP_ADDR"
+else
+	docker run -d --name "$MINIO" --network "$NET" --ip "$MINIO_IP" \
+		-e MINIO_ROOT_USER=$S3_KEY -e MINIO_ROOT_PASSWORD="$S3_SECRET" \
+		"$MINIO_IMAGE" server /data --address :9000 >/dev/null || stop "MinIO did not start"
+	wait_for 60 curl -fsS -o /dev/null "$S3_URL/minio/health/live" 2>/dev/null || stop "MinIO never answered on $S3_URL"
+	wait_for 20 curl -fsS -o /dev/null -X PUT --aws-sigv4 aws:amz:us-east-1:s3 --user "$S3_KEY:$S3_SECRET" "$S3_URL/$BUCKET" 2>/dev/null ||
+		stop "can't create the bucket"
+	pass "MinIO runs with bucket $BUCKET"
+fi
 
 # ---- the server before it is lost -------------------------------------------
 
 allow_minio
-printf %s "$S3_SECRET" | dk storage add "$STORAGE" --endpoint "$S3_URL" --bucket "$BUCKET" \
-	--access-key-id $S3_KEY --secret-access-key-stdin >/dev/null || stop "storage connection not added"
-dk backup move --storage "$STORAGE" --yes >/dev/null || stop "backups not moved to the bucket"
+if [[ $FROM == sftp ]]; then
+	printf %s "$SFTP_PASS" | dk storage add "$STORAGE" --sftp "dock@$SFTP_ADDR" --password-stdin >/dev/null ||
+		stop "storage connection not added"
+else
+	printf %s "$S3_SECRET" | dk storage add "$STORAGE" --endpoint "$S3_URL" --bucket "$BUCKET" \
+		--access-key-id $S3_KEY --secret-access-key-stdin >/dev/null || stop "storage connection not added"
+fi
+dk backup move --storage "$STORAGE" --yes >/dev/null || stop "backups not moved to the backup storage"
 sleep 1
-wait_for 300 move_done || stop "the move to the bucket did not finish"
-check "backups go to the bucket" test "$(dk backup status --json | jq -r .storage)" = "$STORAGE"
+wait_for 300 move_done || stop "the move to the backup storage did not finish"
+check "backups go to the backup storage" test "$(dk backup status --json | jq -r .storage)" = "$STORAGE"
 
 dk project create "$P" >/dev/null || stop "can't create $P"
 # The plan covers the control plane's own server: the project lives there.
@@ -123,13 +142,22 @@ if [[ $VOLUME_APP == 1 ]]; then
 	check "files is backed up" dk_p backup run files
 fi
 
-check "db is backed up to the bucket" dk_p backup run db
+check "db is backed up to the backup storage" dk_p backup run db
 # Last, as a scheduled pass does: the archive knows the backups above.
-check "the control plane is backed up to the bucket" dk backup run --control-plane
+check "the control plane is backed up to the backup storage" dk backup run --control-plane
 SETTINGS=$(dk backup status --reveal --json)
 PASSWORD=$(jq -r '.password // empty' <<<"$SETTINGS")
 FOLDER=$(jq -r '.path // empty' <<<"$SETTINGS")
 [[ -n $PASSWORD ]] || stop "dock backup status --reveal shows no repository password"
+if [[ $FROM == sftp ]]; then
+	REPOSITORY=$(jq -r '.repository // empty' <<<"$SETTINGS")
+	FINGERPRINT=$(dk storage --json | jq -r --arg n "$STORAGE" '.[] | select(.name == $n) | .host_key | sub("^[A-Z0-9-]+ "; "")')
+	[[ $REPOSITORY == sftp://* && $FINGERPRINT == SHA256:* ]] || stop "no SFTP repository ($REPOSITORY) or host key ($FINGERPRINT) to recover from"
+	RESTORE_ENV=(-e DOCK_RESTORE_REPOSITORY="$REPOSITORY" -e DOCK_RESTORE_SFTP_PASSWORD="$SFTP_PASS" -e DOCK_RESTORE_SFTP_HOST_KEY="$FINGERPRINT")
+else
+	RESTORE_ENV=(-e DOCK_RESTORE_S3_ENDPOINT="$S3_URL" -e DOCK_RESTORE_S3_BUCKET="$BUCKET" -e DOCK_RESTORE_S3_PATH="$FOLDER"
+		-e DOCK_RESTORE_S3_ACCESS_KEY_ID=$S3_KEY -e DOCK_RESTORE_S3_SECRET_ACCESS_KEY="$S3_SECRET" -e DOCK_RESTORE_S3_PATH_STYLE=1)
+fi
 pass "the repository password is known outside the server (folder $FOLDER)"
 
 # ---- the server is lost -----------------------------------------------------
@@ -158,9 +186,7 @@ docker cp "$BIN" "$CP:/root/dock/dock" >/dev/null && docker cp "$E2E_DIR/../depl
 log "install.sh --restore-from-bucket"
 t0=$SECONDS
 if docker exec -e DOCK_BINARY=/root/dock/dock -e PUBLIC_IP="$CP_IP" -e LISTEN="$CP_IP:7070" -e NODE_LISTEN="$CP_IP:7443" \
-	-e DOCK_RESTORE_S3_ENDPOINT="$S3_URL" -e DOCK_RESTORE_S3_BUCKET="$BUCKET" -e DOCK_RESTORE_S3_PATH="$FOLDER" \
-	-e DOCK_RESTORE_S3_ACCESS_KEY_ID=$S3_KEY -e DOCK_RESTORE_S3_SECRET_ACCESS_KEY="$S3_SECRET" \
-	-e DOCK_RESTORE_S3_PATH_STYLE=1 -e DOCK_RESTORE_PASSWORD="$PASSWORD" \
+	"${RESTORE_ENV[@]}" -e DOCK_RESTORE_PASSWORD="$PASSWORD" \
 	"$CP" /root/dock/deploy/install.sh --restore-from-bucket --yes >"$TMP/install.log" 2>&1 </dev/null; then
 	pass "install.sh --restore-from-bucket --yes went through ($((SECONDS - t0))s)"
 else
@@ -170,8 +196,8 @@ fi
 check "the install names the next command" grep -q 'dock admin recover' "$TMP/install.log"
 check "the fetched archive is named for deleting" grep -q 'holds every secret' "$TMP/install.log"
 check "dock runs" wait_for 60 curl -fsS -o /dev/null "$DOCK_URL/api/v1/health"
-# A restore from the bucket keeps the old allow list: the restore jobs
-# below reach MinIO only through it.
+# A restore from backup storage keeps the old allow list: the restore jobs
+# below reach the storage only through it.
 check "the install kept the old allow_private" on grep -q "^allow_private = \\[\"$SUBNET_PREFIX.0/24\"\\]" /etc/dock/config.toml
 
 # ---- recovery mode and the plan ---------------------------------------------
@@ -183,7 +209,9 @@ PLAN=$(on dock admin recover --json) || fail "dock admin recover --json failed: 
 db_plan() { jq -e --arg p "$P" '.services[] | select(.project == $p and .service == "db") | '"$1" <<<"$PLAN"; }
 check "the plan restores db" db_plan '.state == "restore" and .kind != ""'
 check "the plan names db's snapshot" db_plan '(.snapshot // "") != ""'
-check "the plan reads from the bucket" jq -e --arg b "$BUCKET" '.repository | contains($b)' <<<"$PLAN"
+WHERE=$BUCKET
+[[ $FROM == s3 ]] || WHERE=$SFTP_ADDR
+check "the plan reads from the backup storage" jq -e --arg b "$WHERE" '.repository | contains($b)' <<<"$PLAN"
 out=$(on dock admin recover 2>&1 </dev/null)
 if [[ $? -eq 0 ]] && grep -q 'Nothing changed' <<<"$out"; then
 	pass "without --yes and a terminal the plan changes nothing"

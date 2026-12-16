@@ -34,11 +34,8 @@ binary with SFTP and WebDAV built in.
 
 ## Left out
 
-- `dock admin recover` and `dock admin fetch` from SFTP or WebDAV:
-  recovering a lost control plane still reads a bucket. The control
-  plane's own backup goes to SFTP and WebDAV like the rest, and a
-  running Dock restores from it. Rebuilding with a new server needs a
-  bucket or the files copied to one.
+- `dock admin fetch-backup` from SFTP or WebDAV: since
+  [2026-12-16-recover-from-sftp-webdav](2026-12-16-recover-from-sftp-webdav.md).
 - SSH key passphrases, SFTP absolute paths outside the login directory,
   WebDAV vendor quirks (Nextcloud chunked uploads). restic's packs are
   small enough for plain PUTs.

@@ -118,8 +118,8 @@ func TestFetchBackupNoSecretInArgv(t *testing.T) {
 	var argv, env []string
 	o := fetchBackupOptions{
 		out: filepath.Join(t.TempDir(), "dock.tar"), image: "restic:test", getenv: envFrom(restoreEnv),
-		restic: func(_ context.Context, image string, e map[string]string, args []string, stdout io.Writer) (string, error) {
-			argv = append(argv, dockerArgs(image, e, args)...)
+		restic: func(_ context.Context, image string, e map[string]string, volumes, args []string, stdout io.Writer) (string, error) {
+			argv = append(argv, dockerArgs(image, e, volumes, args)...)
 			env = dockerEnv(e)
 			if slices.Contains(args, "snapshots") {
 				_, err := io.WriteString(stdout, `[{"id":"4cf53263aaaa","short_id":"4cf53263","time":"2026-11-18T03:00:00Z","hostname":"dock"}]`)
@@ -170,7 +170,7 @@ func TestFetchBackupFailures(t *testing.T) {
 	snapshots := "[]"
 	o := fetchBackupOptions{
 		out: out, getenv: envFrom(restoreEnv),
-		restic: func(_ context.Context, _ string, _ map[string]string, args []string, stdout io.Writer) (string, error) {
+		restic: func(_ context.Context, _ string, _ map[string]string, _, args []string, stdout io.Writer) (string, error) {
 			if slices.Contains(args, "snapshots") {
 				_, err := io.WriteString(stdout, snapshots)
 				return "", err
@@ -194,12 +194,127 @@ func TestFetchBackupFailures(t *testing.T) {
 	}
 
 	// restic's own words decide what the error says to do.
-	err = resticError("s3.example.com/backups", "Fatal: wrong password or no key found\n", errors.New("exit status 12"), false)
+	err = resticError(targetOf(backup.Repo{URL: "s3:https://s3.example.com/backups"}), "Fatal: wrong password or no key found\n", errors.New("exit status 12"), false)
 	if oe, ok := errors.AsType[*output.Error](err); !ok || oe.Exit != output.ExitAuth || !strings.Contains(oe.Hint, envRestorePassword) || !strings.Contains(oe.Message, "wrong password or no key found") {
 		t.Errorf("wrong password: %v", err)
 	}
-	err = resticError("s3.example.com/backups", "Fatal: unable to open config file: Stat: dial tcp: lookup s3.example.com: no such host\nIs there a repository at the following location?\n", errors.New("exit status 1"), false)
+	err = resticError(targetOf(backup.Repo{URL: "s3:https://s3.example.com/backups"}), "Fatal: unable to open config file: Stat: dial tcp: lookup s3.example.com: no such host\nIs there a repository at the following location?\n", errors.New("exit status 1"), false)
 	if oe, ok := errors.AsType[*output.Error](err); !ok || oe.Exit != output.ExitUnreachable || !strings.Contains(oe.Hint, envRestoreEndpoint) {
 		t.Errorf("unreachable: %v", err)
+	}
+}
+
+// hostKey is an SFTP server's key and its fingerprint.
+const (
+	hostKey            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	hostKeyFingerprint = "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"
+)
+
+// An SFTP repository is named as dock backup status shows it; its host
+// key is pinned before restic runs, from the environment or a yes on the
+// terminal, never taken unasked. restic gets rclone in a volume.
+func TestFetchBackupFromSFTP(t *testing.T) {
+	env := map[string]string{
+		envRestoreRepository: "sftp://u1@box.example.com:23/dock", envRestoreSFTPPass: "sftp-secret-value",
+		envRestorePassword: "repo-password-value",
+	}
+	var argv []string
+	var checked backup.Remote
+	o := fetchBackupOptions{
+		out: filepath.Join(t.TempDir(), "dock.tar"), image: "restic:test", rcloneImage: "rclone:test", getenv: envFrom(env),
+		check: func(_ context.Context, r backup.Remote) (string, error) { checked = r; return hostKey, nil },
+		rclone: func(_ context.Context, image string) (string, func(), error) {
+			if image != "rclone:test" {
+				t.Errorf("rclone image %s", image)
+			}
+			return "rclone-vol", func() {}, nil
+		},
+		restic: func(_ context.Context, image string, e map[string]string, volumes, args []string, stdout io.Writer) (string, error) {
+			argv = append(argv, dockerArgs(image, e, volumes, args)...)
+			if e["RCLONE_CONFIG_DOCK_HOST_KEYS"] != hostKey {
+				t.Errorf("host key not pinned: %q", e["RCLONE_CONFIG_DOCK_HOST_KEYS"])
+			}
+			if slices.Contains(args, "snapshots") {
+				_, err := io.WriteString(stdout, `[{"id":"4cf53263aaaa","short_id":"4cf53263","time":"2026-11-18T03:00:00Z"}]`)
+				return "", err
+			}
+			_, err := stdout.Write(controlPlaneTar(t))
+			return "", err
+		},
+	}
+
+	// No key given and no terminal: refused, naming the fingerprint to check.
+	err := fetchBackup(context.Background(), io.Discard, o)
+	if oe, ok := errors.AsType[*output.Error](err); !ok || oe.Exit != output.ExitUsage || !strings.Contains(oe.Message, hostKeyFingerprint) || !strings.Contains(oe.Hint, envRestoreHostKey+"="+hostKeyFingerprint) {
+		t.Fatalf("an unpinned key: %v", err)
+	}
+	if checked.Address != "box.example.com:23" || checked.User != "u1" || checked.Password != "sftp-secret-value" {
+		t.Errorf("signed in with %+v", checked)
+	}
+
+	// Another fingerprint: refused.
+	env[envRestoreHostKey] = "ED25519 SHA256:somethingelse"
+	if err := fetchBackup(context.Background(), io.Discard, o); err == nil || !strings.Contains(err.Error(), "shows host key") {
+		t.Fatalf("another key: %v", err)
+	}
+
+	// The fingerprint, as a provider publishes it (padding and all).
+	env[envRestoreHostKey] = hostKeyFingerprint + "="
+	if err := fetchBackup(context.Background(), io.Discard, o); err != nil {
+		t.Fatal(err)
+	}
+	line := strings.Join(argv, " ")
+	for _, want := range []string{"-v rclone-vol:/dock-rclone:ro", "restic:test -o rclone.program=/dock-rclone/rclone --no-lock snapshots"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("no %q on the command line: %s", want, line)
+		}
+	}
+	for _, secret := range []string{"sftp-secret-value", "repo-password-value"} {
+		if strings.Contains(line, secret) {
+			t.Errorf("%s is on the command line", secret)
+		}
+	}
+
+	// On a terminal, the key shown is asked about.
+	delete(env, envRestoreHostKey)
+	o.out = filepath.Join(t.TempDir(), "dock.tar")
+	o.ask = func(label string, _ bool) (string, error) {
+		if !strings.Contains(label, "Trust it") {
+			t.Errorf("asked %q", label)
+		}
+		return "no", nil
+	}
+	if err := fetchBackup(context.Background(), io.Discard, o); err == nil || !strings.Contains(err.Error(), "wasn't trusted") {
+		t.Errorf("a no: %v", err)
+	}
+}
+
+// A WebDAV repository asks for its user and password; with nothing in the
+// environment a terminal is first asked which kind of storage it is.
+func TestFetchBackupRepoWebDAV(t *testing.T) {
+	answers := map[string]string{
+		"Backups kept in":   "webdav",
+		"WebDAV repository": "https://dav.example.com/files/dock-backups",
+		"WebDAV user":       "dock",
+		"WebDAV password":   "dav-secret",
+		"Backup repository": "repo-password",
+	}
+	repo, err := restoreRepo(envFrom(nil), func(label string, _ bool) (string, error) {
+		for prefix, a := range answers {
+			if strings.HasPrefix(label, prefix) {
+				return a, nil
+			}
+		}
+		t.Fatalf("asked %q", label)
+		return "", nil
+	})
+	if err != nil || repo.Remote == nil || repo.URL != "webdav:https://dav.example.com/files/dock-backups" ||
+		repo.Remote.User != "dock" || repo.Remote.Password != "dav-secret" || repo.Password != "repo-password" {
+		t.Fatalf("%+v %+v, %v", repo, repo.Remote, err)
+	}
+
+	_, err = restoreRepo(envFrom(map[string]string{envRestoreRepository: "webdav:https://dav.example.com/files/dock-backups"}), nil)
+	if oe, ok := errors.AsType[*output.Error](err); !ok || !strings.Contains(oe.Message, envRestoreDAVUser) || !strings.Contains(oe.Message, envRestoreDAVPass) {
+		t.Errorf("missing WebDAV sign-in: %v", err)
 	}
 }

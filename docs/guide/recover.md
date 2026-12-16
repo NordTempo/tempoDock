@@ -1,14 +1,17 @@
 # Recover a lost server
 
 The only server is lost: disk, provider or account. Everything comes back
-from the backup bucket onto a fresh server, in two commands. It works when
-backups went to an S3 bucket. A local repository was lost with the server,
-and step 1 can't read backups on an SFTP server or WebDAV folder yet: keep
-them in a bucket if this is the case you plan for.
+from backup storage onto a fresh server, in two commands. It works when
+backups went to an S3 bucket, an SFTP server or a WebDAV folder; a local
+repository was lost with the server.
 
 What you need, kept outside the platform:
 
-- The bucket: its endpoint, name and folder, and keys that can read it.
+- Where the backups are: the bucket's endpoint, name and folder and keys
+  that can read it, or the repository `dock backup status` names
+  (`sftp://...` or `webdav:...`) and how to sign in.
+- For an SFTP server, its host key's fingerprint, as the provider
+  publishes it.
 - The backup repository's password.
 
 **1. Bring the control plane back.** On the new server, as root:
@@ -17,11 +20,12 @@ What you need, kept outside the platform:
 curl -fsSL https://dock.nordtempo.com/install.sh | sudo bash -s -- --restore-from-bucket
 ```
 
-It installs Docker and Dock, asks for the bucket and the password, fetches
-the newest control plane backup (`dock admin fetch-backup`) and installs
-from it as `--restore` does: same identity, users, tokens, secrets and
-history. To run it without questions, set these (with `sudo`, pass them
-through with `--preserve-env=`):
+It installs Docker and Dock, asks where the backups are and for the
+password, fetches the newest control plane backup (`dock admin
+fetch-backup`) and installs from it as `--restore` does: same identity,
+users, tokens, secrets and history. To run it without questions, set
+these (with `sudo`, pass them through with `--preserve-env=`). For a
+bucket:
 
 | Variable | Meaning |
 |---|---|
@@ -32,6 +36,16 @@ through with `--preserve-env=`):
 | `DOCK_RESTORE_S3_ACCESS_KEY_ID`, `DOCK_RESTORE_S3_SECRET_ACCESS_KEY` | The bucket's keys |
 | `DOCK_RESTORE_S3_REGION` | Its region, if the store wants one |
 | `DOCK_RESTORE_S3_PATH_STYLE` | `0` puts the bucket in the host name. Default `1`: in the path |
+| `DOCK_RESTORE_PASSWORD` | The backup repository's password |
+
+For an SFTP server or WebDAV folder:
+
+| Variable | Meaning |
+|---|---|
+| `DOCK_RESTORE_REPOSITORY` | The repository as `dock backup status` names it: `sftp://<user>@<host>[:<port>]/<folder>` or `webdav:https://<host>/<path>/<folder>` |
+| `DOCK_RESTORE_SFTP_PASSWORD` or `DOCK_RESTORE_SFTP_KEY_FILE` | The SFTP password, or a file with the private key |
+| `DOCK_RESTORE_SFTP_HOST_KEY` | The server's host key or its fingerprint (`SHA256:...`). Without it the fetch shows the key the server has and asks; with `--yes` it stops and names it |
+| `DOCK_RESTORE_WEBDAV_USER`, `DOCK_RESTORE_WEBDAV_PASSWORD` | The WebDAV user and password |
 | `DOCK_RESTORE_PASSWORD` | The backup repository's password |
 
 Add `PUBLIC_IP`, `BASE_DOMAIN`, `NODE_LISTEN` or `CLOUDFLARE_TUNNEL_TOKEN`
@@ -47,8 +61,8 @@ sudo dock admin recover
 ```
 
 It shows a plan and asks before it changes anything: each stateful
-service of this server with its newest backup in the bucket and how old
-it is, and what has none.
+service of this server with its newest backup and how old it is, and
+what has none.
 
 ```
 SERVICE                   KIND      PLAN       BACKUP    TAKEN   SIZE

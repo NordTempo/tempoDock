@@ -164,6 +164,7 @@ decided.
 | [2026-12-15-ignore-errors](2026-12-15-ignore-errors.md) | Ignore errors | accepted |
 | [2026-12-15-sftp-webdav-backups](2026-12-15-sftp-webdav-backups.md) | Backups to SFTP and WebDAV | accepted |
 | [2026-12-15-telegram-ntfy-channels](2026-12-15-telegram-ntfy-channels.md) | Telegram and ntfy alert channels | accepted |
+| [2026-12-16-recover-from-sftp-webdav](2026-12-16-recover-from-sftp-webdav.md) | Recover a lost server from SFTP and WebDAV backups | accepted |
 
 ## Template
 
