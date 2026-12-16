@@ -379,6 +379,7 @@ func (c *checker) static(p plan) {
 			{"scripts/ci/no-adr-refs.sh"},
 			{"scripts/ci/no-binaries_test.sh"},
 			{"scripts/ci/numbering_test.sh"},
+			{"scripts/ci/pr-size_test.sh"},
 		}
 		if p.base != "" {
 			scripts = append(scripts, []string{"scripts/ci/no-binaries.sh", p.base})
@@ -398,6 +399,28 @@ func (c *checker) static(p plan) {
 		}
 		return "", errors.Join(failed...)
 	})
+	if p.base != "" {
+		c.step("pr size", func(l *bytes.Buffer) (string, error) {
+			cmd := exec.Command("sh", "scripts/ci/pr-size.sh", p.base)
+			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=")
+			cmd.Stderr = l
+			out, err := cmd.Output()
+			if err != nil {
+				l.Write(out)
+				return "", err
+			}
+			var report string
+			for line := range strings.Lines(string(out)) {
+				if r, ok := strings.CutPrefix(strings.TrimSpace(line), "pr size: "); ok {
+					report = r
+				}
+				if strings.HasPrefix(line, "pr-size: over the limit") {
+					report += "; over it, split the PR or add a '## Why one PR' section to its description"
+				}
+			}
+			return report, nil
+		})
+	}
 	if p.caddy {
 		c.step("lint caddy", func(l *bytes.Buffer) (string, error) {
 			lint, err := golangciLint()

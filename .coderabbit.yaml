@@ -22,15 +22,25 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
-  # Generated or vendored: reviewed through their sources instead.
+  # Generated or vendored: reviewed through their sources instead. Every
+  # linguist-generated pattern in .gitattributes, as written there.
   path_filters:
-    - "!internal/store/**/*.sql.go"
+    - "!internal/store/*.sql.go"
+    - "!internal/store/db.go"
+    - "!internal/store/models.go"
+    - "!internal/analytics/bots/hosting.go"
+    - "!internal/analytics/bots/patterns.go"
+    - "!internal/analytics/ingest/recorder/r.js"
     - "!web/openapi.json"
+    - "!web/cli.json"
     - "!web/src/api/schema.d.ts"
     - "!web/src/routeTree.gen.ts"
-    - "!internal/analytics/ingest/recorder/r.js"
-    - "!**/pnpm-lock.yaml"
+    - "!web/src/features/analytics/globe/centres.ts"
+    - "!docs/decisions/README.md"
+    - "!docs/feature-map.md"
     - "!**/go.sum"
+    - "!**/pnpm-lock.yaml"
+    - "!**/package-lock.json"
     - "!web/dist/**"
   path_instructions:
     - path: "internal/store/**"

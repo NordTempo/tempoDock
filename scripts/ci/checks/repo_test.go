@@ -262,3 +262,37 @@ type actionStep struct {
 	Uses string
 	With map[string]any
 }
+
+// TestEveryGeneratedFileIsSkippedByCodeRabbit fails when a
+// linguist-generated pattern in .gitattributes has no matching "!pattern"
+// in .coderabbit.yaml's path_filters: a generated file is reviewed
+// through its source, and scripts/ci/pr-size.sh reads the same list.
+func TestEveryGeneratedFileIsSkippedByCodeRabbit(t *testing.T) {
+	attrs, err := os.ReadFile(filepath.Join(repoRoot, ".gitattributes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile(filepath.Join(repoRoot, ".coderabbit.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Reviews struct {
+			PathFilters []string `yaml:"path_filters"`
+		}
+	}
+	if err := yaml.Unmarshal(src, &cfg); err != nil {
+		t.Fatalf(".coderabbit.yaml: %v", err)
+	}
+	for line := range strings.Lines(string(attrs)) {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || strings.HasPrefix(fields[0], "#") || !slices.ContainsFunc(fields[1:], func(a string) bool {
+			return a == "linguist-generated" || a == "linguist-generated=true"
+		}) {
+			continue
+		}
+		if !slices.Contains(cfg.Reviews.PathFilters, "!"+fields[0]) {
+			t.Errorf(".gitattributes marks %s generated: add \"!%s\" to path_filters in .coderabbit.yaml", fields[0], fields[0])
+		}
+	}
+}
