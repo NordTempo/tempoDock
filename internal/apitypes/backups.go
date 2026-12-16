@@ -437,7 +437,7 @@ type DumpImport struct {
 	Service string `json:"service"`
 	// File is the uploaded file's name.
 	File   string `json:"file"`
-	Format string `json:"format" enum:"postgres-sql,postgres-custom,mysql-sql,mongodb-archive,redis-rdb"`
+	Format string `json:"format" enum:"postgres-sql,postgres-custom,mysql-sql,mongodb-archive,redis-rdb,libsql-sql"`
 	// Compression is how the upload was compressed, if it was.
 	Compression   string `json:"compression,omitempty" enum:"gzip"`
 	UploadedBytes int64  `json:"uploaded_bytes"`

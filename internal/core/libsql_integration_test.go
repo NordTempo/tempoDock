@@ -18,8 +18,9 @@ import (
 // token and refuses requests without it, a backup restores into a new
 // service with its own token and the data byte for byte (a trigger over
 // several lines and text with newlines and quotes included), a slow dump
-// of several requests loads whole, a restore drill passes, and a
-// preview's database starts with a copy of the base's.
+// of several requests loads whole, a restore drill passes, a preview's
+// database starts with a copy of the base's, and an imported SQLite dump
+// replaces everything in one transaction.
 func TestIntegrationLibSQL(t *testing.T) {
 	t.Parallel()
 	var install string
@@ -135,5 +136,33 @@ func TestIntegrationLibSQL(t *testing.T) {
 	}
 	if got := dump(ServiceRef{project, "pr-1", "db"}); got != live {
 		t.Errorf("the preview's dump differs:\n%s", got)
+	}
+
+	sqliteDump := "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\n" +
+		"CREATE TABLE IF NOT EXISTS \"odd name\"(id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT);\n" +
+		"INSERT INTO \"odd name\" VALUES(1,'a');\n" +
+		"CREATE VIEW v AS SELECT v FROM \"odd name\";\nCOMMIT;\n"
+	if _, err := c.ImportDump(ctx, testSystem, db, "app.sql", strings.NewReader(sqliteDump)); err != nil {
+		t.Fatal(err)
+	}
+	imported := dump(db)
+	if strings.Contains(imported, "notes") || !strings.Contains(imported, "INSERT INTO \"odd name\"(rowid,id,v) VALUES(1,1,'a');") || !strings.Contains(imported, "CREATE VIEW v") {
+		t.Errorf("after the import:\n%s", imported)
+	}
+	if _, err := c.ImportDump(ctx, testSystem, db, "bad.sql", strings.NewReader("CREATE TABLE b(n);\nINSERT INTO b VALUES(1);\nNOT SQL;\n")); err == nil || !strings.Contains(err.Error(), "nothing changed") {
+		t.Fatalf("a failing import: %v", err)
+	}
+	cut := sqliteDump[:strings.Index(sqliteDump, "COMMIT;")]
+	if _, err := c.ImportDump(ctx, testSystem, db, "cut.sql", strings.NewReader(cut)); err == nil || !strings.Contains(err.Error(), "without its COMMIT") {
+		t.Fatalf("a dump cut short: %v", err)
+	}
+	if got := dump(db); got != imported {
+		t.Errorf("a failed import changed the database:\n%s", got)
+	}
+	if _, err := c.ImportDump(ctx, testSystem, db, "b.sql", strings.NewReader("CREATE TABLE b(n);\nINSERT INTO b VALUES(1);\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := dump(db); strings.Contains(got, "odd") || strings.Contains(got, "VIEW") || !strings.Contains(got, "INSERT INTO b(rowid,n) VALUES(1,1);") {
+		t.Errorf("a dump without BEGIN didn't replace the database:\n%s", got)
 	}
 }

@@ -30,12 +30,13 @@ replacing everything it holds:
   MySQL, MariaDB   mysqldump SQL (--databases, not --all-databases)
   MongoDB          mongodump --archive (with or without --gzip)
   Redis, Valkey    an RDB file (dump.rdb)
+  libSQL           SQLite SQL (sqlite3 app.db .dump, or a libSQL dump)
 
 Any of them may be gzipped. A snapshot of the database's
 volume is taken first: restore it in place to undo the import
 (dock volume snapshot restore <id> --in-place). Postgres loads in one
 transaction, so a failure changes nothing, and leaves out the dump's
-owners and grants. MySQL and MongoDB load into the running server;
+owners and grants; libSQL loads in one transaction too. MySQL and MongoDB load into the running server;
 Redis and Valkey stop while the file is written into their volume.
 
 The file streams to the database as it is read; Ctrl-C cancels the

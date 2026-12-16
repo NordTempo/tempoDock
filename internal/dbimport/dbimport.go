@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/backup"
 )
 
 // Format is a dump's format, as Open finds it.
@@ -30,6 +31,7 @@ const (
 	MySQLSQL       Format = "mysql-sql"
 	MongoArchive   Format = "mongodb-archive"
 	RedisRDB       Format = "redis-rdb"
+	LibSQLSQL      Format = "libsql-sql"
 )
 
 // Title names f for people.
@@ -45,6 +47,8 @@ func (f Format) Title() string {
 		return "MongoDB archive"
 	case RedisRDB:
 		return "Redis RDB"
+	case LibSQLSQL:
+		return "SQLite SQL"
 	}
 	return string(f)
 }
@@ -125,25 +129,26 @@ func Open(r io.Reader, engine apitypes.BackupKind) (*Dump, error) {
 // sqlStarts are the first words a SQL dump without a tool's header may
 // start with.
 var sqlStarts = []string{"ALTER", "BEGIN", "COMMENT", "COPY", "CREATE", "DELETE", "DELIMITER", "DO", "DROP", "GRANT", "INSERT", "LOCK",
-	"REPLACE", "REVOKE", "SELECT", "SET", "START", "TRUNCATE", "UNLOCK", "UPDATE", "USE", "WITH"}
+	"PRAGMA", "REPLACE", "REVOKE", "SELECT", "SET", "START", "TRUNCATE", "UNLOCK", "UPDATE", "USE", "WITH"}
 
-// looksLikeSQL says whether text starts as SQL: comments (--, #, /* */;
+// sqlStart says whether text starts as SQL: comments (--, #, /* */;
 // MySQL's /*! is SQL) and then a statement's first word or a psql
-// command. whole says text is the entire upload, so ending inside
-// comments or blanks is an empty script rather than something else.
-// nested says block comments nest (Postgres) rather than end at the
-// first */ (MySQL).
-func looksLikeSQL(text []byte, whole, nested bool) bool {
+// command. word is that first word, upper case, when there is one.
+// whole says text is the entire upload, so ending inside comments or
+// blanks is an empty script rather than something else. nested says
+// block comments nest (Postgres) rather than end at the first */
+// (MySQL).
+func sqlStart(text []byte, whole, nested bool) (word string, ok bool) {
 	s := text
 	for {
 		s = bytes.TrimLeft(s, " \t\r\n\ufeff")
 		switch {
 		case bytes.HasPrefix(s, []byte("/*!")), bytes.HasPrefix(s, []byte("\\")):
-			return true
+			return "", true
 		case bytes.HasPrefix(s, []byte("--")), bytes.HasPrefix(s, []byte("#")):
 			i := bytes.IndexByte(s, '\n')
 			if i < 0 {
-				return whole
+				return "", whole
 			}
 			s = s[i+1:]
 			continue
@@ -153,7 +158,7 @@ func looksLikeSQL(text []byte, whole, nested bool) bool {
 				i = blockEnd(s)
 			}
 			if i < 2 {
-				return whole
+				return "", whole
 			}
 			s = s[i:]
 			continue
@@ -161,21 +166,22 @@ func looksLikeSQL(text []byte, whole, nested bool) bool {
 		break
 	}
 	if len(s) == 0 {
-		return whole
+		return "", whole
 	}
 	end := bytes.IndexFunc(s, func(r rune) bool { return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') })
 	if end < 0 {
 		if !whole {
-			return false // a word cut off by the end of what was read
+			return "", false // a word cut off by the end of what was read
 		}
 		end = len(s)
 	}
-	word := strings.ToUpper(string(s[:end]))
-	return slices.Contains(sqlStarts, word)
+	word = strings.ToUpper(string(s[:end]))
+	return word, slices.Contains(sqlStarts, word)
 }
 
 func sniff(head, wide []byte, whole bool, engine apitypes.BackupKind) (Format, error) {
 	text := !bytes.ContainsRune(head, 0)
+	word, sql := sqlStart(wide, whole, engine == apitypes.BackupPostgres)
 	var found Format
 	switch {
 	case bytes.HasPrefix(head, []byte("PGDMP")):
@@ -184,9 +190,11 @@ func sniff(head, wide []byte, whole bool, engine apitypes.BackupKind) (Format, e
 		found = MongoArchive
 	case bytes.HasPrefix(head, []byte("REDIS")), bytes.HasPrefix(head, []byte("VALKEY")):
 		found = RedisRDB
+	case bytes.HasPrefix(head, []byte("SQLite format 3\x00")):
+		return "", Problem("the upload is a SQLite database file, not a dump; dump it with `sqlite3 app.db .dump > app.sql` and import that")
 	case len(head) > 262 && bytes.Equal(head[257:262], []byte("ustar")):
 		return "", Problem("the upload is a tar archive; for Postgres, dump with pg_dump -Fc (custom) or as plain SQL")
-	case text && !looksLikeSQL(wide, whole, engine == apitypes.BackupPostgres):
+	case text && !sql:
 		return "", Problem("the upload is text but not SQL (it starts with neither a statement nor a comment); import a dump made by the database's own dump tool")
 	case text && bytes.Contains(head, []byte("PostgreSQL database cluster dump")):
 		return "", Problem("this is a pg_dumpall file of a whole server; import one database's dump (pg_dump), plain or custom (-Fc)")
@@ -194,6 +202,8 @@ func sniff(head, wide []byte, whole bool, engine apitypes.BackupKind) (Format, e
 		found = PostgresSQL
 	case text && (bytes.Contains(head, []byte("MySQL dump")) || bytes.Contains(head, []byte("MariaDB dump"))):
 		found = MySQLSQL
+	case text && word == "PRAGMA":
+		found = LibSQLSQL
 	case text:
 		// SQL without a dump tool's header: the database says which.
 		switch engine {
@@ -201,6 +211,8 @@ func sniff(head, wide []byte, whole bool, engine apitypes.BackupKind) (Format, e
 			return PostgresSQL, nil
 		case apitypes.BackupMySQL:
 			return MySQLSQL, nil
+		case apitypes.BackupLibSQL:
+			return LibSQLSQL, nil
 		}
 	}
 	want := map[apitypes.BackupKind][]Format{
@@ -208,6 +220,7 @@ func sniff(head, wide []byte, whole bool, engine apitypes.BackupKind) (Format, e
 		apitypes.BackupMySQL:    {MySQLSQL},
 		apitypes.BackupMongoDB:  {MongoArchive},
 		apitypes.BackupRedis:    {RedisRDB},
+		apitypes.BackupLibSQL:   {LibSQLSQL},
 	}[engine]
 	for _, w := range want {
 		if w == found {
@@ -330,8 +343,9 @@ func (c *countWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// Target is how the load job reaches the database. Redis is written into
-// its volume instead, mounted at DataDir while it is stopped.
+// Target is how the load job reaches the database (for libSQL, Password
+// is its auth token). Redis is written into its volume instead, mounted
+// at DataDir while it is stopped.
 type Target struct {
 	Host     string
 	Port     int
@@ -362,6 +376,8 @@ func (d *Dump) Env(t Target) map[string]string {
 		return map[string]string{"DOCK_DB_HOST": t.Host, "DOCK_DB_PORT": port, "DOCK_DB_USER": t.User, MongoPasswordEnv: t.Password}
 	case RedisRDB:
 		return map[string]string{"DOCK_DATA": t.DataDir}
+	case LibSQLSQL:
+		return map[string]string{"DOCK_DB_HOST": t.Host, "DOCK_DB_PORT": port, backup.LibSQLToken: t.Password, backup.LibSQLReplace: "1"}
 	}
 	return nil
 }
@@ -378,6 +394,8 @@ func (d *Dump) Script() string {
 		return shell + mongoLoad
 	case RedisRDB:
 		return shell + redisLoad
+	case LibSQLSQL:
+		return shell + "cat > /tmp/dock-libsql-load.pl <<'PERL'\n" + backup.LibSQLLoad + "PERL\nperl /tmp/dock-libsql-load.pl\n"
 	}
 	return ""
 }

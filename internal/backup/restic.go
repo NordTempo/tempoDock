@@ -52,6 +52,10 @@ const (
 // which the scripts send as a bearer token over its HTTP API.
 const LibSQLToken = "DOCK_LIBSQL_TOKEN"
 
+// LibSQLReplace, set in LibSQLLoad's environment, makes the load replace
+// everything the server holds rather than add to an empty one.
+const LibSQLReplace = "DOCK_LIBSQL_REPLACE"
+
 // LibSQLDump is a perl script that prints a libSQL server's SQL dump
 // (GET /dump, read in one transaction, rowids kept) from
 // DOCK_DB_HOST:DOCK_DB_PORT. It fails unless the server answers 200 and
@@ -81,7 +85,11 @@ $tail =~ /COMMIT;\n\z/ or die "dock: the dump ended early\n";
 // between row inserts, which the dump writes one per line, before the
 // indexes, triggers and views that may span lines. While the dump is
 // slow to come (a slow upload or bucket) it keeps the stream, which the
-// server ends after 10 idle seconds, open with a SELECT 1.
+// server ends after 10 idle seconds, open with a SELECT 1. With
+// LibSQLReplace set it first drops every table and view the server holds,
+// inside the dump's transaction (or one it opens, for a dump without
+// BEGIN), sends the COMMIT itself once the dump ended, and refuses a dump
+// that ends without one, in ROLLBACK, or goes on after it.
 const LibSQLLoad = `use strict;
 use IO::Select;
 use IO::Socket::INET;
@@ -98,6 +106,7 @@ sub call {
     die "dock: loading the dump failed: " . ($json =~ /"message":"((?:[^"\\]|\\.)*)"/ ? $1 : "HTTP $status") . "\n";
   }
   ($baton) = $json =~ /^\{"baton":"([^"]+)"/;
+  $json;
 }
 sub seq {
   (my $sql = $_[0]) =~ s/([\\"])/\\$1/g;
@@ -117,11 +126,36 @@ sub line {
     $eof = 1 if $n == 0;
   }
 }
-my ($buf, $data) = ('', 1);
-while (defined(my $line = line())) {
+my ($buf, $data, $replace, $begun, $done) = ('', 1, $ENV{` + LibSQLReplace + `}, 0, 0);
+my %esc = (n => "\n", t => "\t", r => "\r", b => "\b", f => "\f");
+sub dumped {
+  my $line = $_[0];
+  if ($replace) {
+    if ($done) { return if $line =~ /^\s*(?:--.*)?$/; die "dock: the dump goes on after its COMMIT; import one dump at a time\n" }
+    if ($line =~ /^(?:COMMIT|END)(?:\s+TRANSACTION)?\s*;\s*$/i) { $done = 1; return }
+    die "dock: the dump ends in ROLLBACK, as sqlite3 writes a dump it hit errors in; nothing was imported\n" if $line =~ /^ROLLBACK\b/i;
+  }
   $data = 0 if $line =~ /^CREATE (?:UNIQUE INDEX|INDEX|TRIGGER|VIEW) /;
-  if ($data && length($buf) >= 4194304 && $line =~ /^INSERT INTO / && $buf =~ /\);\n\z/) { seq($buf); $buf = '' }
+  if ($data && length($buf) >= 4194304 && $line =~ /^INSERT INTO / && $buf =~ /\);\r?\n\z/) { seq($buf); $buf = '' }
   $buf .= $line;
+}
+if ($replace) {
+  my ($head, $line) = ('', line());
+  $line =~ s/^\xEF\xBB\xBF// if defined $line;
+  while (defined $line && $line =~ /^(?:PRAGMA |--|\s*$)/i) { $head .= $line; $line = line() }
+  $begun = defined $line && $line =~ /^BEGIN(?:\s+(?:DEFERRED|IMMEDIATE|EXCLUSIVE))?(?:\s+TRANSACTION)?\s*;\s*$/i;
+  seq($head . ($begun ? $line : "BEGIN;\n"));
+  my $drops = call('{"type":"execute","stmt":{"sql":"' . q{SELECT group_concat('DROP ' || type || ' IF EXISTS ' || char(34) || replace(name, char(34), char(34) || char(34)) || char(34) || ';', '') AS drops FROM (SELECT type, name FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY type = 'table')} . '"}}');
+  if ($drops =~ /"value":"((?:[^"\\]|\\.)*)"/) {
+    (my $sql = $1) =~ s{\\(u[0-9a-fA-F]{4}|.)}{length($1) > 1 ? chr(hex(substr($1, 1))) : $esc{$1} // $1}ge;
+    seq($sql);
+  }
+  dumped($line) if defined $line && !$begun;
+}
+while (defined(my $line = line())) { dumped($line) }
+if ($replace) {
+  die "dock: the dump ends without its COMMIT (it was cut short), so nothing was imported\n" if $begun && !$done;
+  $buf .= "COMMIT;\n";
 }
 seq($buf) if length $buf;
 call('{"type":"close"}');

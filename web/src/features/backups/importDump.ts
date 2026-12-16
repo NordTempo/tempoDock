@@ -4,11 +4,8 @@ import type { ServiceBackups, ServiceRef } from "../../data/types";
 
 export type DumpImport = components["schemas"]["DumpImport"];
 type Format = DumpImport["format"];
-/** A database kind that takes a dump: every template database but ClickHouse and libSQL. */
-export type Engine = Exclude<
-  ServiceBackups["kind"],
-  "volume" | "clickhouse" | "libsql"
->;
+/** A database kind that takes a dump: every template database but ClickHouse. */
+export type Engine = Exclude<ServiceBackups["kind"], "volume" | "clickhouse">;
 
 export const formatTitle: Record<Format, string> = {
   "postgres-sql": "Postgres plain SQL",
@@ -16,6 +13,7 @@ export const formatTitle: Record<Format, string> = {
   "mysql-sql": "MySQL SQL",
   "mongodb-archive": "MongoDB archive",
   "redis-rdb": "Redis RDB",
+  "libsql-sql": "SQLite SQL",
 };
 
 /** What each database takes, for the drop zone and the dialog. */
@@ -24,6 +22,7 @@ export const takes: Record<Engine, string> = {
   mysql: "mysqldump SQL",
   mongodb: "mongodump --archive",
   redis: "an RDB file (dump.rdb)",
+  libsql: "SQLite SQL (sqlite3 .dump, or a libSQL dump)",
 };
 
 /** Whether a database of kind takes a dump. */
@@ -35,6 +34,7 @@ const fits: Record<Engine, Format[]> = {
   mysql: ["mysql-sql"],
   mongodb: ["mongodb-archive"],
   redis: ["redis-rdb"],
+  libsql: ["libsql-sql"],
 };
 
 /** What the first bytes of a picked file say, as the server reads them. */
@@ -74,10 +74,15 @@ async function head(file: File): Promise<{ bytes: Uint8Array; gz: boolean }> {
  * what it is before anything is uploaded. The server checks again.
  */
 export async function sniffDump(file: File, engine: Engine): Promise<Sniffed> {
-  const first = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  const first = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   if (starts(first, [0x28, 0xb5, 0x2f, 0xfd]))
     return {
       problem: "It's compressed with zstd: choose it uncompressed, or gzipped.",
+    };
+  if (starts(first, "SQLite format 3\u0000"))
+    return {
+      problem:
+        "It's a SQLite database file: dump it with sqlite3 app.db .dump > app.sql and choose that.",
     };
   if (starts(first, "PK\u0003\u0004"))
     return { problem: "It's a zip file: unzip it and choose the dump inside." };
@@ -106,8 +111,10 @@ export async function sniffDump(file: File, engine: Engine): Promise<Sniffed> {
     if (text.includes("PostgreSQL database dump")) format = "postgres-sql";
     else if (text.includes("MySQL dump") || text.includes("MariaDB dump"))
       format = "mysql-sql";
+    else if (/^\uFEFF?\s*PRAGMA\b/i.test(text)) format = "libsql-sql";
     else if (engine === "postgres") format = "postgres-sql";
     else if (engine === "mysql") format = "mysql-sql";
+    else if (engine === "libsql") format = "libsql-sql";
   }
   if (!format || !fits[engine].includes(format))
     return {

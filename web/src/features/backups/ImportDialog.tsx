@@ -33,6 +33,8 @@ const loads: Record<Engine, (db: string) => string> = {
     `It loads into the running server. If it fails partway, restore the snapshot to put back what ${db} held.`,
   redis: (db) =>
     `${db} stops while the file is written into its volume, then starts again.`,
+  libsql: () =>
+    "It loads in one transaction: if anything fails, nothing changes.",
 };
 
 /**
