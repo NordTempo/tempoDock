@@ -1,0 +1,50 @@
+name = "semaphore"
+title = "Semaphore UI"
+summary = "Run Ansible playbooks, Terraform and scripts from a web UI, with schedules and history"
+category = "automation"
+website = "https://semaphoreui.com"
+license = "MIT"
+revision = 2
+main = "app"
+domain = true
+notes = "Sign in with the admin user and password you chose. Playbooks run inside the service, so they reach your hosts from the server over SSH with the keys you add."
+
+[[inputs]]
+  key = "SEMAPHORE_ADMIN"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+
+[[inputs]]
+  key = "SEMAPHORE_ADMIN_EMAIL"
+  label = "Admin email"
+  kind = "email"
+
+[[inputs]]
+  key = "SEMAPHORE_ADMIN_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "semaphoreui/semaphore:v2.20.26@sha256:354676eb4ccf7e0cf136a68bbe59d1bce1dce63d286af84cb212177eecb6e33e"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/api/ping"
+  memory_mb = 1024
+  depends_on = ["db"]
+  volumes = [{ name = "config", mount_path = "/etc/semaphore" }]
+  generate = { SEMAPHORE_ACCESS_KEY_ENCRYPTION = "base64:32", SEMAPHORE_COOKIE_HASH = "base64:32", SEMAPHORE_COOKIE_ENCRYPTION = "base64:32" }
+  [services.values]
+    SEMAPHORE_ADMIN_NAME = "Admin"
+    SEMAPHORE_WEB_ROOT = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    SEMAPHORE_DB_DIALECT = "postgres"
+    SEMAPHORE_DB_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    SEMAPHORE_DB_PORT = "5432"
+    SEMAPHORE_DB = "${{db.POSTGRES_DB}}"
+    SEMAPHORE_DB_USER = "${{db.POSTGRES_USER}}"
+    SEMAPHORE_DB_PASS = "${{db.POSTGRES_PASSWORD}}"
+
+[[services]]
+  name = "db"
+  template = "postgres"

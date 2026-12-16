@@ -1,0 +1,49 @@
+name = "onedev"
+title = "OneDev"
+summary = "Git server with CI/CD, issues, pull requests and packages"
+category = "dev"
+website = "https://onedev.io"
+license = "MIT"
+revision = 2
+main = "app"
+domain = true
+notes = "Sign in with the admin user and password you chose. Git works over HTTPS; SSH isn't available on Dock. CI jobs run on the server's own executors, inside the service, as Dock gives it no Docker access."
+
+[[inputs]]
+  key = "initial_user"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+  help = "Letters, digits, dashes, dots and underscores"
+
+[[inputs]]
+  key = "initial_email"
+  label = "Admin email"
+  kind = "email"
+
+[[inputs]]
+  key = "initial_password"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "1dev/server:17.2.12@sha256:ae99b1e70b571598e9a3778a0ff1abda7411518585b3062d8d689e35ba927262"
+  track = '^\d+\.\d+\.\d+$'
+  port = 6610
+  health_check_path = "/readyz"
+  health_check_timeout_seconds = 300
+  memory_mb = 2048
+  depends_on = ["db"]
+  volumes = [{ name = "data", mount_path = "/opt/onedev" }]
+  [services.values]
+    initial_server_url = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    hibernate_dialect = "io.onedev.server.persistence.PostgreSQLDialect"
+    hibernate_connection_driver_class = "org.postgresql.Driver"
+    hibernate_connection_url = "jdbc:postgresql://${{db.DOCK_PRIVATE_DOMAIN}}:5432/${{db.POSTGRES_DB}}"
+    hibernate_connection_username = "${{db.POSTGRES_USER}}"
+    hibernate_connection_password = "${{db.POSTGRES_PASSWORD}}"
+
+[[services]]
+  name = "db"
+  template = "postgres"

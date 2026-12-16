@@ -1,0 +1,48 @@
+name = "answer"
+title = "Apache Answer"
+summary = "Questions and answers for a team or community, with votes, tags and badges"
+category = "content"
+website = "https://answer.apache.org"
+license = "Apache-2.0"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Sign in with the admin email and password you chose, then set your time zone under Admin, Interface. Everything, the SQLite database included, lives in the data volume. It starts behind your Dock sign-in, in case the install falls back to its setup page; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[inputs]]
+  key = "ADMIN_NAME"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+  help = "2 to 30 letters, digits, dots, dashes or underscores"
+
+[[inputs]]
+  key = "ADMIN_EMAIL"
+  label = "Admin email"
+  kind = "email"
+
+[[inputs]]
+  key = "ADMIN_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+  help = "8 to 32 characters"
+
+[[services]]
+  name = "app"
+  image = "apache/answer:2.0.3@sha256:0863470d8293294b899f8b39a373df6d6250c3f3e412ea0e483924b41e23428f"
+  track = '^\d+\.\d+\.\d+$'
+  port = 80
+  health_check_path = "/healthz"
+  health_check_timeout_seconds = 180
+  memory_mb = 256
+  volumes = [{ name = "data", mount_path = "/data" }]
+  [services.values]
+    AUTO_INSTALL = "true"
+    DB_TYPE = "sqlite3"
+    DB_FILE = "/data/answer.db"
+    LANGUAGE = "en_US"
+    SITE_NAME = "Answer"
+    SITE_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    CONTACT_EMAIL = "${{app.ADMIN_EMAIL}}"
+    EXTERNAL_CONTENT_DISPLAY = "ask_before_display"

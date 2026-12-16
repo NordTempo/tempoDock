@@ -1,0 +1,44 @@
+name = "invoiceshelf"
+title = "InvoiceShelf"
+summary = "Invoices, estimates, payments and expenses for small businesses"
+category = "finance"
+website = "https://invoiceshelf.com"
+license = "AGPL-3.0"
+revision = 2
+main = "app"
+domain = true
+private = true
+notes = "Open it to run the installer: the database step is already filled in, and the last steps create the admin and your company. Recurring invoices and reminders run inside the service. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "invoiceshelf/invoiceshelf:2.4.9@sha256:d5675a24dba1ebf43ae4cdccb964d5d7599af5601feb96b7acea874dbfdd753f"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8080
+  health_check_path = "/up"
+  health_check_timeout_seconds = 300
+  memory_mb = 512
+  depends_on = ["db"]
+  volumes = [{ name = "storage", mount_path = "/var/www/html/storage" }]
+  generate = { INVOICESHELF_KEY = "base64:32" }
+  [services.values]
+    APP_NAME = "InvoiceShelf"
+    APP_ENV = "production"
+    APP_DEBUG = "false"
+    APP_KEY = "base64:${{app.INVOICESHELF_KEY}}"
+    APP_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    SESSION_DOMAIN = "${{app.DOCK_PUBLIC_DOMAIN}}"
+    SANCTUM_STATEFUL_DOMAINS = "${{app.DOCK_PUBLIC_DOMAIN}}"
+    DB_CONNECTION = "pgsql"
+    DB_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    DB_PORT = "5432"
+    DB_DATABASE = "${{db.POSTGRES_DB}}"
+    DB_USERNAME = "${{db.POSTGRES_USER}}"
+    DB_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+    CACHE_STORE = "file"
+    SESSION_DRIVER = "file"
+    SESSION_LIFETIME = "240"
+
+[[services]]
+  name = "db"
+  template = "postgres"

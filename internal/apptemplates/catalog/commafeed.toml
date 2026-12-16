@@ -1,0 +1,29 @@
+name = "commafeed"
+title = "CommaFeed"
+summary = "RSS and Atom reader with categories, filters and keyboard shortcuts"
+category = "personal"
+website = "https://www.commafeed.com"
+license = "Apache-2.0"
+revision = 2
+main = "app"
+domain = true
+private = true
+notes = "Open it and create the admin account. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "athou/commafeed:8.0.0@sha256:90080b0b032ff2b7c2dc7f0008cb2eeb56ed5eb9b56a28e2704365390c830018"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8082
+  health_check_path = "/rest/server/get"
+  memory_mb = 384
+  depends_on = ["db"]
+  generate = { QUARKUS_HTTP_AUTH_SESSION_ENCRYPTION_KEY = "hex:32" }
+  [services.values]
+    QUARKUS_DATASOURCE_POSTGRESQL_JDBC_URL = "jdbc:postgresql://${{db.DOCK_PRIVATE_DOMAIN}}:5432/${{db.POSTGRES_DB}}"
+    QUARKUS_DATASOURCE_POSTGRESQL_USERNAME = "${{db.POSTGRES_USER}}"
+    QUARKUS_DATASOURCE_POSTGRESQL_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+
+[[services]]
+  name = "db"
+  template = "postgres"
