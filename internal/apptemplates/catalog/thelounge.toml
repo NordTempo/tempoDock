@@ -7,7 +7,7 @@ license = "MIT"
 revision = 1
 main = "app"
 domain = true
-notes = "Add a user before signing in: `dock run -it --volumes write thelounge -- thelounge add NAME`."
+notes = "Add a user before signing in: `dock run -it --volumes write thelounge -- thelounge add NAME`, with your service's name if you renamed it."
 
 [[services]]
   name = "app"

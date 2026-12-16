@@ -7,7 +7,7 @@ license = "MIT"
 revision = 1
 main = "app"
 domain = true
-notes = "Open it at once and finish setup: until you do, anyone who finds the domain can. Notes are Markdown files in the space volume."
+notes = "Open it at once and finish setup: until you do, anyone who finds the domain can. Notes are Markdown files in the data volume."
 
 [[services]]
   name = "app"
@@ -16,4 +16,4 @@ notes = "Open it at once and finish setup: until you do, anyone who finds the do
   port = 3000
   health_check_path = "/.instance"
   memory_mb = 192
-  volumes = [{ name = "space", mount_path = "/space" }]
+  volumes = [{ name = "data", mount_path = "/data" }]

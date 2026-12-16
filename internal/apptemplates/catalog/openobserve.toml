@@ -13,13 +13,13 @@ notes = "Sign in with the email and password you chose. Send OpenTelemetry data 
   key = "ZO_ROOT_USER_EMAIL"
   label = "Admin email"
   kind = "email"
-  help = "lower case"
+  help = "lower case letters, digits and . _ + - only"
 
 [[inputs]]
   key = "ZO_ROOT_USER_PASSWORD"
   label = "Admin password"
   kind = "secret"
-  help = "8 or more characters with upper and lower case, a digit and a symbol"
+  help = "8 to 128 characters with upper and lower case, a digit and a symbol"
 
 [[services]]
   name = "app"
