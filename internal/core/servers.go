@@ -194,7 +194,7 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 		BuildsProduction: srv.BuildsProduction, BuildsNonProduction: srv.BuildsNonProduction,
 		BuildsPreviews:  srv.BuildsPreviews,
 		ScansProduction: srv.ScansProduction, ScansNonProduction: srv.ScansNonProduction,
-		ParallelBuilds: srv.ParallelBuilds, ID: srv.ID,
+		ParallelBuilds: srv.ParallelBuilds, Shell: srv.Shell, ID: srv.ID,
 	}
 	if req.BaseDomain != nil {
 		base := strings.TrimPrefix(strings.TrimSpace(*req.BaseDomain), "*.")
@@ -236,6 +236,7 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 	}
 	set(&settings.ScansProduction, req.ScansProduction, "scans production", "no longer scans production")
 	set(&settings.ScansNonProduction, req.ScansNonProduction, "scans non-production", "no longer scans non-production")
+	set(&settings.Shell, req.Shell, "lets operators open a root shell", "no longer lets operators open a root shell")
 	if !settings.Builder && (deref(req.ScansProduction) || deref(req.ScansNonProduction)) {
 		return apitypes.Server{}, invalid("only builders scan images (they have the network the vulnerability database downloads through); make %s one with `dock server update %s --builder`", srv.Name, srv.Name)
 	}
@@ -678,7 +679,7 @@ func (c *Core) toServer(r store.ListServerLoadsRow, usage bool, tunnels map[int6
 		DockerVersion: s.DockerVersion, BaseDomain: ing.baseDomain,
 		AcceptsProduction: s.AcceptsProduction, AcceptsNonProduction: s.AcceptsNonProduction,
 		BuildsProduction: s.BuildsProduction, BuildsNonProduction: s.BuildsNonProduction, BuildsPreviews: s.BuildsPreviews,
-		ScansProduction: s.ScansProduction, ScansNonProduction: s.ScansNonProduction, ParallelBuilds: int(s.ParallelBuilds),
+		ScansProduction: s.ScansProduction, ScansNonProduction: s.ScansNonProduction, ParallelBuilds: int(s.ParallelBuilds), Shell: s.Shell,
 		DisabledForPlacement: s.DisabledForPlacement, MemoryBytes: s.MemoryBytes, ReservedMemoryBytes: r.ReservedMb << 20,
 		Projects: int(r.Projects), Environments: int(r.Environments), ThroughTunnel: ing.listener,
 	}

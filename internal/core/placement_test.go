@@ -372,3 +372,19 @@ func TestUpdateServerNeedsUnlimitedAdmin(t *testing.T) {
 		t.Fatalf("audit = %+v", audit)
 	}
 }
+
+func TestServerShellStartsOff(t *testing.T) {
+	h := newHarness(t)
+	name := h.c.localName()
+	if s, err := h.c.GetServer(h.ctx, testSystem, name); err != nil || s.Server.Shell {
+		t.Fatalf("new server = %+v, %v; want the shell off", s.Server, err)
+	}
+	s, err := h.c.UpdateServer(h.ctx, testSystem, name, apitypes.UpdateServerRequest{Shell: ptr(true)})
+	if err != nil || !s.Shell {
+		t.Fatalf("update = %+v, %v", s, err)
+	}
+	audit, _ := h.c.ListAudit(h.ctx, testSystem, AuditFilter{Action: "server.update", Limit: 1, Platform: true})
+	if len(audit) != 1 || !strings.Contains(audit[0].Summary, "lets operators open a root shell") {
+		t.Fatalf("audit = %+v", audit)
+	}
+}

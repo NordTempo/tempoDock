@@ -7282,6 +7282,10 @@
      "type": "bool",
      "bare": "true"
     },
+    "no-shell": {
+     "type": "bool",
+     "bare": "true"
+    },
     "no-tunnel": {
      "type": "bool",
      "bare": "true"
@@ -7300,6 +7304,10 @@
     "scans": {
      "type": "string"
     },
+    "shell": {
+     "type": "bool",
+     "bare": "true"
+    },
     "tunnel": {
      "type": "bool",
      "bare": "true"
@@ -7311,6 +7319,7 @@
     "dock server update homelab --scans all",
     "dock server update homelab --parallel-builds 3",
     "dock server update homelab --tunnel",
+    "dock server update homelab --shell",
     "dock server update vps-2 --disable-placement"
    ]
   },

@@ -12776,6 +12776,7 @@ export interface components {
             revoked_at?: string;
             scans_non_production: boolean;
             scans_production: boolean;
+            shell: boolean;
             /** @enum {string} */
             status: "online" | "offline" | "incompatible" | "joining" | "revoked";
             through_tunnel?: boolean;
@@ -14839,6 +14840,7 @@ export interface components {
             parallel_builds?: number;
             scans_non_production?: boolean;
             scans_production?: boolean;
+            shell?: boolean;
             tunnel?: boolean;
         };
         UpdateServiceRequest: {
