@@ -247,7 +247,7 @@ it on its own, from when it also shipped as a standalone server.
   pages the editor shows the default as its placeholder and offers Use
   default; in tables with a tooltip.
 - **Words.** Plain words over product terms ("Going live", "Before it goes
-  live", "Checks while running"): replaced (not superseded),
+  live", "Wait after start"): replaced (not superseded),
   traffic moved, downtime, waiting to apply, reached at, memory reserved,
   "1 CPU (default)".
 

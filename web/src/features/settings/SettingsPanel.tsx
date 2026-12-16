@@ -53,8 +53,8 @@ import {
   editText,
   type FlagSettingKey,
   formatSetting,
+  isDefaultSetting,
   isSettingKey,
-  isTextSettingKey,
   parseSetting,
   type SettingKey,
   settingLabel,
@@ -63,7 +63,14 @@ import {
 
 type KeyedChange = SettingChange & { key: SettingKey };
 
-function sectionOf(key: TextSettingKey) {
+const whileRunning = new Set<SettingKey>([
+  "health_check_probe_timeout_seconds",
+  "health_check_retries",
+  "health_check_start_period_seconds",
+]);
+
+function sectionOf(key: SettingKey) {
+  if (key === "security_headers") return "domains";
   if (key === "image" || key === "dockerfile_path" || key === "build_command")
     return "source";
   if (key.startsWith("health_check")) return "health";
@@ -103,9 +110,11 @@ export function SettingsPanel({
 
   const change = (key: SettingKey) => changes.find((c) => c.key === key);
   const portFix = usePortFix(ref, service, change("port"));
+  const checksOff = service.health_check_interval_seconds < 0;
   const setHere = Object.keys(settingLabel)
-    .filter(isTextSettingKey)
-    .filter((key) => service[key])
+    .filter(isSettingKey)
+    .filter((key) => !isDefaultSetting(key, service[key]))
+    .filter((key) => !(checksOff && whileRunning.has(key)))
     .map(sectionOf);
   const rail = serviceSettingSections
     .filter((s) => !("stateful" in s) || service.stateful)
@@ -501,7 +510,7 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
 /** A setting's value as shown in its row: dimmed while it is the default. */
 function Shown({ text, isDefault }: { text: string; isDefault: boolean }) {
   const value = text.replace(/ \(default\)$/, "");
-  return isDefault ? <span className="text-off">{value}</span> : value;
+  return isDefault ? <span className="text-mut">{value}</span> : value;
 }
 
 function ImageNote({ serviceRef: ref }: { serviceRef: ServiceRef }) {
@@ -616,9 +625,12 @@ function SettingRow({
   };
   const [error, setError] = useState<Error | null>(null);
   const [only, ...more] = parts;
-  const name =
-    only && more.length === 0 ? settingLabel[only.key] : label.toLowerCase();
-  const custom = parts.filter(({ key }) => key !== "image" && service[key]);
+  const visible = label.toLowerCase();
+  const own = only && more.length === 0 ? settingLabel[only.key] : visible;
+  const name = own === visible ? visible : `${visible} (${own})`;
+  const custom = parts.filter(
+    ({ key }) => key !== "image" && start()[key] !== "",
+  );
   const saved: SettingKey[] = [
     ...parts.filter(({ key }) => change(key)).map(({ key }) => key),
     ...(flag && change(flag.key) ? [flag.key] : []),
@@ -660,7 +672,7 @@ function SettingRow({
     return (
       <Shown
         text={shown ?? formatSetting(key, service[key])}
-        isDefault={!service[key]}
+        isDefault={isDefaultSetting(key, service[key])}
       />
     );
   };

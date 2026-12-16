@@ -32,6 +32,15 @@ export const settingLabel: Record<SettingKey, string> = {
   security_headers: "security headers",
 };
 
+/**
+ * Whether a service's value for a setting is its default: zero or
+ * empty, but security headers are on by default.
+ */
+export const isDefaultSetting = (
+  key: SettingKey,
+  value: string | number | boolean,
+) => (key === "security_headers" ? value !== false : !value);
+
 export const isSettingKey = (field: string): field is SettingKey =>
   field in settingLabel;
 
