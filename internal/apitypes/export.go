@@ -137,10 +137,13 @@ type GitExport struct {
 	Repository string `json:"repository" toml:"repository"`
 	// Provider is what the repository's host runs; written only for
 	// GitLab and Gitea.
-	Provider  GitProvider `json:"provider,omitempty" toml:"provider,omitempty" enum:"github,gitlab,gitea"`
-	Branch    string      `json:"branch" toml:"branch"`
-	Directory string      `json:"directory,omitempty" toml:"directory,omitempty"`
-	Statuses  bool        `json:"statuses,omitempty" toml:"statuses,omitempty"`
+	Provider GitProvider `json:"provider,omitempty" toml:"provider,omitempty" enum:"github,gitlab,gitea"`
+	// Host is the host\'s address when it is served under a path, like
+	// https://example.com/git.
+	Host      string `json:"host,omitempty" toml:"host,omitempty" maxLength:"300"`
+	Branch    string `json:"branch" toml:"branch"`
+	Directory string `json:"directory,omitempty" toml:"directory,omitempty"`
+	Statuses  bool   `json:"statuses,omitempty" toml:"statuses,omitempty"`
 }
 
 // TOML renders the export as `dock project export` prints it and the UI

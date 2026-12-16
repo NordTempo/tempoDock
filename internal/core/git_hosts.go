@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -63,6 +64,8 @@ func newHostClient(g *egressGuard) *http.Client {
 			DialContext:         (&net.Dialer{Timeout: githubCallTimeout, Control: g.control}).DialContext,
 			TLSHandshakeTimeout: githubCallTimeout,
 			ForceAttemptHTTP2:   true,
+			MaxIdleConns:        16,
+			IdleConnTimeout:     90 * time.Second,
 		},
 		CheckRedirect: keepAuthOnOrigin,
 	}
@@ -81,12 +84,23 @@ func keepAuthOnOrigin(req *http.Request, via []*http.Request) error {
 }
 
 // gitAddress is how a project file names a connection's repository:
-// owner/repo on GitHub, else its address and what its host runs.
-func gitAddress(provider, hostURL, repo string) (string, apitypes.GitProvider) {
-	if p := apitypes.GitProvider(provider); p != apitypes.GitHub && p != "" {
-		return strings.TrimRight(hostURL, "/") + "/" + repo, p
+// owner/repo on GitHub, else its address, what its host runs and, for a
+// host served under a path, the host's address.
+func gitAddress(provider, hostURL, repo string) (address string, p apitypes.GitProvider, host string) {
+	if p = apitypes.GitProvider(provider); p == apitypes.GitHub || p == "" {
+		return repo, "", ""
 	}
-	return repo, ""
+	hostURL = strings.TrimRight(hostURL, "/")
+	if u, err := url.Parse(hostURL); err == nil && u.Path != "" {
+		host = hostURL
+	}
+	return hostURL + "/" + repo, p, host
+}
+
+// cleartextTokens says whether a token may go to an http:// host: only
+// where the operator lets Dock reach private addresses (a homelab's LAN).
+func (c *Core) cleartextTokens() bool {
+	return len(c.git.hosts.allow) > 0 || c.git.hosts.loopback.Load()
 }
 
 // AllowLoopbackGitHosts lets GitLab and Gitea hosts be this server's own

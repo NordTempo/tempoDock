@@ -466,8 +466,18 @@ func (c *Core) hostWebhook(ctx context.Context, conn store.GitConnection, d GitD
 			return "", invalid("push payload is not JSON: %v", err)
 		}
 		p = g.payload()
-	} else if err := json.Unmarshal(d.Body, &p); err != nil {
-		return "", invalid("push payload is not JSON: %v; set the webhook's content type to application/json", err)
+	} else {
+		var g struct {
+			pushPayload
+			TotalCommits int `json:"total_commits"`
+		}
+		if err := json.Unmarshal(d.Body, &g); err != nil {
+			return "", invalid("push payload is not JSON: %v; set the webhook's content type to application/json", err)
+		}
+		p = g.pushPayload
+		if g.TotalCommits > len(p.Commits) {
+			p.Commits = nil
+		}
 	}
 	return c.queuePush(ctx, conn, nil, p)
 }

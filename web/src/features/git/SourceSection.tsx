@@ -1160,7 +1160,7 @@ function PreviewsEdit({
           )
         }
         checked={build}
-        disabled={!branch}
+        disabled={!branch && !build}
         reason={noBuild}
         onChange={setBuild}
       />
@@ -1401,7 +1401,7 @@ function ConnectForm({
               branch: branch.trim() || "main",
               dir: dir.trim(),
               ...(token ? { token } : {}),
-              ...(unknown ? { provider } : {}),
+              ...(address ? { provider } : {}),
             });
           }}
         >

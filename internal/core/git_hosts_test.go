@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -215,6 +216,35 @@ func TestKeepAuthOnOrigin(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer t")
 		if err := keepAuthOnOrigin(req, []*http.Request{first}); err != nil || (req.Header.Get("Authorization") != "") != keep {
 			t.Errorf("%s: auth %q, %v", target, req.Header.Get("Authorization"), err)
+		}
+	}
+}
+
+// Gitea lists only the first commits of a long push: a directory filter
+// lets an incomplete list through. A token never goes to an http host.
+func TestGiteaPushEdges(t *testing.T) {
+	h, _ := gitHarness(t)
+	token := "gitea-token"
+	svc := h.service("web", apitypes.CreateServiceRequest{})
+	if _, err := h.c.GitConnect(h.ctx, testSystem, svc, apitypes.GitConnectRequest{Repo: "http://git.example.com/acme/shop", Provider: apitypes.Gitea, Token: &token}); CodeOf(err) != apitypes.CodeValidation {
+		t.Fatalf("token over http: %v", err)
+	}
+	h.c.AllowLoopbackGitHosts(true)
+	f := newFakeForge(t)
+	res, err := h.c.GitConnect(h.ctx, testSystem, svc, apitypes.GitConnectRequest{Repo: f.URL + "/acme/shop", Provider: apitypes.Gitea, Branch: "main", Dir: "apps/web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := GitDelivery{HookID: path.Base(res.Connection.WebhookURL), Event: "push"}
+	for i, total := range []int{1, 6} {
+		var m map[string]any
+		_ = json.Unmarshal(pushBody("refs/heads/main", []string{shaA, shaB}[i], "docs/x"), &m)
+		m["total_commits"] = total
+		k.Body, _ = json.Marshal(m)
+		k.ID, k.Signature = fmt.Sprint("d", i), sign(res.Secret, k.Body)
+		msg, err := h.c.GitWebhook(h.ctx, k)
+		if queued := strings.HasSuffix(msg, ": queued"); err != nil || queued != (total > 1) {
+			t.Fatalf("total %d: %q, %v", total, msg, err)
 		}
 	}
 }

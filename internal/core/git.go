@@ -290,6 +290,9 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 			err = c.webhookTarget(ss.svc.ID, where.provider, req, &t, fresh)
 		}
 	}
+	if err == nil && len(t.token) > 0 && strings.HasPrefix(where.host, "http://") && !c.cleartextTokens() {
+		err = invalid("a token is sent only over https; use the host's https address, or connect without a token")
+	}
 	if err != nil {
 		return apitypes.GitConnectResult{}, err
 	}
@@ -299,6 +302,9 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 			Repo: repo, Branch: branch, Dir: dir, Token: t.token, PostStatus: t.status, HookID: t.hookID, Secret: t.secret,
 			InstallationID: t.installationID, RepoID: t.repoID, Provider: string(where.provider), HostUrl: where.host, ID: old.ID,
 		})
+		if err == nil && moved && old.PendingSha != "" {
+			_, err = c.store.ClearGitPending(ctx, store.ClearGitPendingParams{ID: old.ID, PendingSha: old.PendingSha})
+		}
 	} else {
 		conn, err = c.store.CreateGitConnection(ctx, store.CreateGitConnectionParams{
 			ServiceID: ss.svc.ID, HookID: t.hookID, Repo: repo, Branch: branch, Dir: dir, Secret: t.secret, Token: t.token,

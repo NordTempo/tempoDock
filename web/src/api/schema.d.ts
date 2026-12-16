@@ -10709,6 +10709,7 @@ export interface components {
         GitExport: {
             branch: string;
             directory?: string;
+            host?: string;
             /** @enum {string} */
             provider?: "github" | "gitlab" | "gitea";
             repository: string;

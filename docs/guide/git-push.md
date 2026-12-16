@@ -183,4 +183,6 @@ Everything else is as above: branch, directory, queueing, locks,
 `dock git deploy`. Previews of merge and pull requests are built from
 GitHub only, for now. A host of your own must be at a public address,
 unless an operator allows private ones for apps
-([`[network] allow_private`](config-toml.md)).
+([`[network] allow_private`](config-toml.md)). A token goes only to an
+`https://` host, or to an `http://` one where private addresses are
+allowed.
