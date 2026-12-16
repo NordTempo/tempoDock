@@ -8,7 +8,7 @@ revision = 1
 main = "app"
 domain = true
 private = true
-notes = "Open it to create the first account, which becomes the admin. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+notes = "Open it to create the first account, which becomes the admin, and turn off new sign-ups under Admin, Settings if nobody else should. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

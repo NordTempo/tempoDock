@@ -27,6 +27,7 @@ notes = "The admin is /admin, as the user and password you chose; it sets up its
   port = 8080
   memory_mb = 192
   depends_on = ["db"]
+  generate = { YOURLS_COOKIEKEY = "hex:32" }
   [services.values]
     YOURLS_SITE = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
     YOURLS_DB_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"

@@ -16,4 +16,4 @@ notes = "Sign in to a database in the project with its service name as the serve
   track = '^\d+\.\d+\.\d+$'
   port = 8080
   health_check_path = "/"
-  memory_mb = 64
+  memory_mb = 256

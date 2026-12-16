@@ -7,7 +7,7 @@ license = "AGPL-3.0"
 revision = 1
 main = "app"
 domain = true
-notes = "Create your account with `dock run --volumes write gotosocial -- /gotosocial/gotosocial admin account create --username NAME --email EMAIL --password PASSWORD`, then `... admin account promote --username NAME` to make it the admin (with your service's name if you renamed it). Sign-ups are closed. The domain becomes part of every account's address, so choose it first."
+notes = "Create your account with `dock run --volumes write gotosocial -- /gotosocial/gotosocial admin account create --username NAME --email EMAIL --password PASSWORD`, then `... admin account promote --username NAME` and `dock restart -s gotosocial` to make it the admin (with your service's name if you renamed it). Sign-ups are closed. The domain becomes part of every account's address, so choose it first."
 
 [[services]]
   name = "app"
