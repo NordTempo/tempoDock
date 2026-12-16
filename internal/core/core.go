@@ -245,6 +245,7 @@ type Core struct {
 	runs runState
 
 	execTickets execTickets
+	hostShells  hostShells
 
 	deploys deployRuns
 

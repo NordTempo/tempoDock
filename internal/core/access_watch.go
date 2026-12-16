@@ -17,6 +17,7 @@ var ErrAccessChanged = errf(apitypes.CodeUnauthorized, "your access changed whil
 
 // accessChange says whose access ended or changed (ADR 0080's
 // access.changed), for what they hold open to end on:
+//   - sessionID: that browser session (signed out);
 //   - tokenID: that token (revoked);
 //   - userID: that person's sessions and `dock login` tokens, everywhere
 //     or only in orgID, except token keepToken (the one that made the
@@ -32,6 +33,7 @@ var ErrAccessChanged = errf(apitypes.CodeUnauthorized, "your access changed whil
 // again as the actor is now, and a run or a tunnel asks whether its
 // actor may still hold it (heldOpen.still). An org's change always is.
 type accessChange struct {
+	sessionID              int64
 	userID, tokenID, orgID int64
 	keepToken              int64
 	changed, everyone      bool
@@ -42,6 +44,8 @@ type accessChange struct {
 
 func (ch accessChange) ends(a Actor) bool {
 	switch {
+	case ch.sessionID != 0:
+		return a.SessionID == ch.sessionID
 	case ch.tokenID != 0:
 		return a.TokenID == ch.tokenID
 	case ch.userID != 0:
@@ -88,7 +92,7 @@ func (w *accessWatch) watch(a Actor, env int64, end func(), still func(context.C
 
 func (c *Core) accessChanged(ch accessChange) {
 	w := &c.access
-	changed := ch.changed || ch.userID == 0 && ch.tokenID == 0
+	changed := ch.changed || ch.userID == 0 && ch.tokenID == 0 && ch.sessionID == 0
 	w.mu.Lock()
 	var ends []func()
 	var ask []*heldOpen

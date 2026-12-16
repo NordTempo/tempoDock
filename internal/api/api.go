@@ -169,6 +169,7 @@ func newAPI(mux *http.ServeMux, s *Server) huma.API {
 	registerConnect(s, a, mux)
 	registerRuns(s, a, mux)
 	registerExec(s, a, mux)
+	registerHostShell(s, a, mux)
 	registerJobs(s, a)
 	registerStatusPages(s, a)
 	registerIncidents(s, a)

@@ -162,24 +162,10 @@ func (e *Exec) wait(ctx context.Context, stream *node.JobStream) apitypes.ExecEn
 	ctx, unwatch := c.watched(win.ctx, e.actor, ss.env.ID, check)
 	defer unwatch()
 
-	cur, err := e.actor, error(nil)
-	if cur.UserID != 0 || cur.TokenID != 0 {
-		cur, err = c.actorNow(ctx, e.actor)
-	}
-
-	var sessionEnds time.Time
-	if err == nil && e.actor.SessionID != 0 {
-		var serr error
-		if sessionEnds, serr = c.store.SessionExpiry(ctx, store.SessionExpiryParams{ID: e.actor.SessionID, Now: now()}); serr != nil {
-			err = errors.New("the session ended")
-		}
-	}
-	if err != nil {
-		err = errf(apitypes.CodeForbidden, "your access changed before the session started; open it again")
-	} else {
+	cur, deadline, expires, err := c.sessionActor(ctx, e.actor)
+	if err == nil {
 		err = check(ctx, cur)
 	}
-
 	if err == nil {
 		if rel, rerr := c.execRelease(ctx, ss); rerr != nil {
 			err = rerr
@@ -192,21 +178,6 @@ func (e *Exec) wait(ctx context.Context, stream *node.JobStream) apitypes.ExecEn
 		return end
 	}
 
-	deadline, expires := now().Add(maxExecSeconds*time.Second), false
-	if e.actor.TokenID != 0 {
-		row, err := c.store.GetTokenByIDWithOwner(ctx, e.actor.TokenID)
-		if err != nil {
-			err = errf(apitypes.CodeForbidden, "your token couldn't be checked before the session started; open it again")
-			end.Code, end.Error = CodeOf(err), err.Error()
-			return end
-		}
-		if row.Token.ExpiresAt != nil && row.Token.ExpiresAt.Before(deadline) {
-			deadline, expires = *row.Token.ExpiresAt, true
-		}
-	}
-	if !sessionEnds.IsZero() && sessionEnds.Before(deadline) {
-		deadline, expires = sessionEnds, true
-	}
 	sctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	stop := context.AfterFunc(c.ctx, cancel)
@@ -251,6 +222,39 @@ func (e *Exec) wait(ctx context.Context, stream *node.JobStream) apitypes.ExecEn
 	}
 	end.Error = err.Error()
 	return end
+}
+
+// sessionActor reads a shell session's actor as it is right before the
+// session starts, and when it must end at the latest: after
+// maxExecSeconds, or when the actor's token or browser sign-in expires
+// before that (expires).
+func (c *Core) sessionActor(ctx context.Context, a Actor) (cur Actor, deadline time.Time, expires bool, err error) {
+	changed := errf(apitypes.CodeForbidden, "your access changed before the session started; open it again")
+	cur, deadline = a, now().Add(maxExecSeconds*time.Second)
+	if a.UserID != 0 || a.TokenID != 0 {
+		if cur, err = c.actorNow(ctx, a); err != nil {
+			return cur, deadline, false, changed
+		}
+	}
+	if a.SessionID != 0 {
+		ends, err := c.store.SessionExpiry(ctx, store.SessionExpiryParams{ID: a.SessionID, Now: now()})
+		if err != nil {
+			return cur, deadline, false, changed
+		}
+		if ends.Before(deadline) {
+			deadline, expires = ends, true
+		}
+	}
+	if a.TokenID != 0 {
+		row, err := c.store.GetTokenByIDWithOwner(ctx, a.TokenID)
+		if err != nil {
+			return cur, deadline, false, changed
+		}
+		if t := row.Token.ExpiresAt; t != nil && t.Before(deadline) {
+			deadline, expires = *t, true
+		}
+	}
+	return cur, deadline, expires, nil
 }
 
 // shellWindow ends a session (ctx, with ErrAccessChanged) when the open
@@ -304,4 +308,233 @@ func (w *shellWindow) stop() {
 	}
 	w.mu.Unlock()
 	w.cancel(nil)
+}
+
+// Root shells on servers (`dock server shell`, ADR 2026-12-16-host-shell).
+// Only a person who holds ServersShell opens one, only on a server whose
+// switch is on (servers.shell). A session is audited as server.shell when
+// it opens, keeps nothing of what was typed or shown, and ends with its
+// actor's access, its server's switch, or after maxExecSeconds.
+
+const actionHostShell = "opening a root shell"
+
+var errHostShellOff = errf(apitypes.CodeConflict, "root shells were turned off on this server, so the session was closed")
+
+// HostShell is a root shell session checked and audited, ready to run
+// once: Wait runs it. OpenHostShell makes one.
+type HostShell struct {
+	c     *Core
+	actor Actor
+	srv   store.Server
+	once  sync.Once
+
+	release func()
+}
+
+// OpenHostShell checks that the actor may open a root shell on the
+// server (a person holding servers.shell, recently confirmed in a
+// browser) and that its switch is on, and audits the session.
+func (c *Core) OpenHostShell(ctx context.Context, a Actor, server string) (*HostShell, error) {
+	srv, err := c.hostShellServer(ctx, a, server)
+	if err != nil {
+		return nil, err
+	}
+	closed, err := c.streams.open(a)
+	if err != nil {
+		return nil, err
+	}
+	how := "with `dock login --platform`"
+	if a.SessionID != 0 {
+		how = "from the console"
+	}
+	c.audit(ctx, a.platform(), "server.shell", nil, nil, "server "+srv.Name, fmt.Sprintf("opened a root shell on server %s %s", srv.Name, how))
+	return &HostShell{c: c, actor: a, srv: srv, release: closed}, nil
+}
+
+// HostShellTicket checks what OpenHostShell will and returns a ticket for
+// the actor's browser to open the shell's WebSocket with.
+func (c *Core) HostShellTicket(ctx context.Context, a Actor, server string) (apitypes.HostShellTicket, error) {
+	srv, err := c.hostShellServer(ctx, a, server)
+	if err != nil {
+		return apitypes.HostShellTicket{}, err
+	}
+	ticket, expires, err := c.execTickets.issue(execTicket{actor: a, server: srv.ID})
+	return apitypes.HostShellTicket{Ticket: ticket, ExpiresAt: expires}, err
+}
+
+// RedeemHostShellTicket returns the actor a ticket was made for, once, if
+// it is for the server and hasn't expired. The session is then opened
+// with OpenHostShell as that actor, which checks everything again.
+func (c *Core) RedeemHostShellTicket(ctx context.Context, ticket, server string) (Actor, error) {
+	found, ok := c.execTickets.take(ticket)
+	if !ok || found.server == 0 {
+		return Actor{}, errf(apitypes.CodeUnauthorized, "the shell's ticket is unknown, used or expired; open the shell again")
+	}
+	srv, err := c.loadServer(ctx, server)
+	if err != nil || srv.ID != found.server {
+		return Actor{}, errf(apitypes.CodeUnauthorized, "the shell's ticket is for another server; open the shell again")
+	}
+	return found.actor, nil
+}
+
+func (c *Core) hostShellServer(ctx context.Context, a Actor, name string) (store.Server, error) {
+	if err := mayHostShell(a); err != nil {
+		return store.Server{}, err
+	}
+	if err := a.requireRecent(actionHostShell); err != nil {
+		return store.Server{}, err
+	}
+	srv, err := c.loadServer(ctx, name)
+	if err != nil {
+		return srv, err
+	}
+	return srv, hostShellOn(srv)
+}
+
+// mayHostShell: a person (a browser session or a platform login) whose
+// platform role holds ServersShell. A token an operator made, an org
+// token and an agent never are.
+func mayHostShell(a Actor) error {
+	if err := a.requirePlatform(ServersShell, actionHostShell); err != nil {
+		return err
+	}
+	if a.SessionID == 0 && (!a.platformOnly || a.UserID == 0) {
+		return errf(apitypes.CodeForbidden, "%s isn't a person's sign-in; a root shell opens only from the console or with a platform login (`dock login --platform`), never with a token or by an agent", a)
+	}
+	return nil
+}
+
+func hostShellOn(srv store.Server) error {
+	if !srv.Shell {
+		return conflict("root shells are off on server %s; an operator turns them on with `dock server update %s --shell`", srv.Name, srv.Name)
+	}
+	return nil
+}
+
+// Abandon gives up a session that never ran. It does nothing once Wait
+// was called.
+func (h *HostShell) Abandon() { h.once.Do(h.release) }
+
+// Wait runs the session connected to stream and blocks until it ended:
+// the shell exited, ctx ended (the caller went away), the actor's access
+// or the server's switch changed, the control plane stopped or it ran
+// past maxExecSeconds. Only the first call runs it.
+func (h *HostShell) Wait(ctx context.Context, stream *node.JobStream) apitypes.HostShellEnd {
+	end := apitypes.HostShellEnd{Server: h.srv.Name, Error: "the session already ran"}
+	h.once.Do(func() {
+		defer h.release()
+		end = h.wait(ctx, stream)
+	})
+	return end
+}
+
+func (h *HostShell) wait(ctx context.Context, stream *node.JobStream) apitypes.HostShellEnd {
+	c := h.c
+	end := apitypes.HostShellEnd{Server: h.srv.Name}
+	check := func(ctx context.Context, now Actor) error {
+		if err := mayHostShell(now); err != nil {
+			return err
+		}
+		srv, err := c.store.GetServer(ctx, h.srv.ID)
+		if err != nil {
+			return err
+		}
+		return hostShellOn(srv)
+	}
+	ctx, unhold := c.hostShells.hold(ctx, h.srv.ID)
+	defer unhold()
+	ctx, unwatch := c.watched(ctx, h.actor, 0, check)
+	defer unwatch()
+
+	cur, deadline, expires, err := c.sessionActor(ctx, h.actor)
+	if err == nil {
+		err = check(ctx, cur)
+	}
+	if err != nil {
+		end.Code, end.Error = CodeOf(err), err.Error()
+		return end
+	}
+	sctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	defer context.AfterFunc(c.ctx, cancel)()
+	if stream.Cut != nil {
+		defer context.AfterFunc(sctx, stream.Cut)()
+	}
+
+	code, err := caught(c.log, actionHostShell, func() (int, error) {
+		rt, err := c.runtimeFor(h.srv.ID)
+		if err != nil {
+			return 0, err
+		}
+		image := c.cfg.Backup.ResticImage
+		if err := c.ensureImage(sctx, h.srv.ID, rt, image); err != nil {
+			return 0, err
+		}
+		return rt.HostShell(sctx, node.HostShellRequest{Image: image, Labels: node.Labels{ControlPlane: c.install}, Session: rand.Text(), Stream: stream})
+	})
+	cause := context.Cause(ctx)
+	switch {
+	case err == nil:
+		end.ExitCode = &code
+		return end
+	case errors.Is(cause, ErrAccessChanged):
+		err = errf(apitypes.CodeForbidden, "your access changed while the shell was open, so it was closed")
+	case errors.Is(cause, errHostShellOff):
+		err = errHostShellOff
+	case c.ctx.Err() != nil:
+		err = errf(apitypes.CodeServerOffline, "the control plane stopped; open the shell again once it is back")
+	case ctx.Err() != nil:
+		err = errors.New("the shell's caller went away, so it was closed")
+	case errors.Is(sctx.Err(), context.DeadlineExceeded) && expires:
+		err = errf(apitypes.CodeForbidden, "your token or sign-in expired while the shell was open, so it was closed")
+	case errors.Is(sctx.Err(), context.DeadlineExceeded):
+		err = fmt.Errorf("the shell was open for %s, the longest one may be, and was closed", maxExecSeconds*time.Second)
+	default:
+		err = c.nodeErr(h.srv.ID, err)
+	}
+	if code := CodeOf(err); code != apitypes.CodeInternal {
+		end.Code = code
+	}
+	end.Error = err.Error()
+	return end
+}
+
+// hostShells are the root shells open per server, so turning a server's
+// switch off (or removing it) ends them at once.
+type hostShells struct {
+	mu sync.Mutex
+	m  map[int64]map[*context.CancelCauseFunc]struct{}
+}
+
+func (s *hostShells) hold(ctx context.Context, serverID int64) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	key := &cancel
+	s.mu.Lock()
+	if s.m == nil {
+		s.m = map[int64]map[*context.CancelCauseFunc]struct{}{}
+	}
+	if s.m[serverID] == nil {
+		s.m[serverID] = map[*context.CancelCauseFunc]struct{}{}
+	}
+	s.m[serverID][key] = struct{}{}
+	s.mu.Unlock()
+	return ctx, func() {
+		s.mu.Lock()
+		delete(s.m[serverID], key)
+		if len(s.m[serverID]) == 0 {
+			delete(s.m, serverID)
+		}
+		s.mu.Unlock()
+		cancel(nil)
+	}
+}
+
+func (s *hostShells) end(serverID int64) {
+	s.mu.Lock()
+	held := s.m[serverID]
+	delete(s.m, serverID)
+	s.mu.Unlock()
+	for cancel := range held {
+		(*cancel)(errHostShellOff)
+	}
 }

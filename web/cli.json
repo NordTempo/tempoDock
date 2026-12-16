@@ -7202,6 +7202,14 @@
     1
    ]
   },
+  "server shell": {
+   "args": [
+    1
+   ],
+   "examples": [
+    "dock server shell homelab"
+   ]
+  },
   "server show": {
    "args": [
     1

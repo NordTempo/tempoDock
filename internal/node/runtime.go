@@ -271,6 +271,17 @@ type Containers interface {
 	// since node protocol 39; an older node's error says to upgrade it.
 	Exec(ctx context.Context, req ExecRequest) (int, error)
 
+	// HostShell runs a root login shell on the server itself (`dock
+	// server shell`), connected to its caller through req.Stream, and
+	// returns its exit code once it ended. It runs in a privileged
+	// container of req.Image (which needs busybox's nsenter) in the
+	// host's namespaces, labeled a job of req.Labels' control plane;
+	// removing that container when the shell exits or ctx ends kills
+	// everything the session started that systemd doesn't own. Nothing
+	// it shows is logged. On a remote server since node protocol 44; an
+	// older node's error says to upgrade it.
+	HostShell(ctx context.Context, req HostShellRequest) (int, error)
+
 	// EnsureSidecar runs a container Dock owns next to a service (ADR
 	// 0093: a Postgres database's WAL archiver): spec's image and
 	// arguments, dock-probe (for spec.Health) and the server's own dock
@@ -428,26 +439,6 @@ type JobStream struct {
 	// nothing upstream of it can.
 	Cut func()
 }
-
-// ExecRequest is a command to run in a running container (Exec).
-type ExecRequest struct {
-	// ContainerID is the full ID of a running app container, whose labels
-	// must match Labels (Labels.Matches): the release core expects there.
-	ContainerID string
-	Labels      Labels
-	// Cmd is the command and its arguments, run as they are (no shell),
-	// as the container's own user, in its working directory.
-	Cmd []string
-	// Session is a random token set as ExecSessionVar in the command's
-	// environment, so the processes it starts can be found and stopped
-	// when the session ends.
-	Session string
-	// Stream connects it to its caller; Stream.Stdout is required.
-	Stream *JobStream
-}
-
-// ExecSessionVar is the variable that marks an Exec session's processes.
-const ExecSessionVar = "DOCK_EXEC_SESSION"
 
 // TermSize is a terminal's size in characters.
 type TermSize struct{ Cols, Rows uint16 }

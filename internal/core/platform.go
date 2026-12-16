@@ -29,6 +29,9 @@ const (
 	// ServersManage adds, removes, drains and places servers, and moves
 	// environments between them.
 	ServersManage PlatformPerm = "servers.manage"
+	// ServersShell opens a root shell on a server whose switch is on
+	// (`dock server shell`), as a person, never with a token.
+	ServersShell PlatformPerm = "servers.shell"
 	// AccountsManage creates and manages user accounts, platform roles
 	// and platform tokens.
 	AccountsManage PlatformPerm = "accounts.manage"
@@ -53,7 +56,7 @@ const (
 )
 
 var platformRoles = map[apitypes.PlatformRole][]PlatformPerm{
-	apitypes.PlatformOperator: {PlatformView, ServersManage, AccountsManage, OrgsAdminister, OrgsJoin, BackupsManage,
+	apitypes.PlatformOperator: {PlatformView, ServersManage, ServersShell, AccountsManage, OrgsAdminister, OrgsJoin, BackupsManage,
 		RegistryManage, UpdatesApply, PlatformSettings, PlatformAlerts},
 	apitypes.PlatformViewer: {PlatformView},
 }

@@ -79,7 +79,7 @@ func (r *Runtime) RunJob(ctx context.Context, spec node.JobSpec) (_ node.JobResu
 		}
 	}()
 	if spec.Stream != nil {
-		return r.streamJob(ctx, created.ID, spec)
+		return r.streamJob(ctx, created.ID, spec.Name, spec.Stream)
 	}
 	if spec.Stdin != nil {
 		att, err := r.cli.ContainerAttach(ctx, created.ID, client.ContainerAttachOptions{Stream: true, Stdin: true})
@@ -131,16 +131,15 @@ func (r *Runtime) RunJob(ctx context.Context, spec node.JobSpec) (_ node.JobResu
 	}
 }
 
-func (r *Runtime) streamJob(ctx context.Context, id string, spec node.JobSpec) (node.JobResult, error) {
-	st := spec.Stream
+func (r *Runtime) streamJob(ctx context.Context, id, name string, st *node.JobStream) (node.JobResult, error) {
 	att, err := r.cli.ContainerAttach(ctx, id, client.ContainerAttachOptions{Stream: true, Stdin: st.Stdin != nil, Stdout: true, Stderr: true})
 	if err != nil {
-		return node.JobResult{}, fmt.Errorf("attach to job %s: %w", spec.Name, err)
+		return node.JobResult{}, fmt.Errorf("attach to job %s: %w", name, err)
 	}
 	defer att.Close()
 	wait := r.cli.ContainerWait(ctx, id, client.ContainerWaitOptions{Condition: container.WaitConditionNextExit})
 	if _, err := r.cli.ContainerStart(ctx, id, client.ContainerStartOptions{}); err != nil {
-		return node.JobResult{}, fmt.Errorf("start job %s: %w", spec.Name, err)
+		return node.JobResult{}, fmt.Errorf("start job %s: %w", name, err)
 	}
 	ended := make(chan struct{})
 	defer close(ended)
@@ -171,15 +170,15 @@ func (r *Runtime) streamJob(ctx context.Context, id string, spec node.JobSpec) (
 		case w := <-wait.Result:
 			res.ExitCode = int(w.StatusCode)
 			if w.Error != nil && w.Error.Message != "" {
-				return res, fmt.Errorf("job %s: %s", spec.Name, w.Error.Message)
+				return res, fmt.Errorf("job %s: %s", name, w.Error.Message)
 			}
 			done = true
 		case err := <-wait.Error:
-			return res, fmt.Errorf("wait for job %s: %w", spec.Name, err)
+			return res, fmt.Errorf("wait for job %s: %w", name, err)
 		case err := <-copied:
 			if err != nil && !errors.Is(err, io.EOF) {
 
-				return res, fmt.Errorf("job %s output: %w", spec.Name, err)
+				return res, fmt.Errorf("job %s output: %w", name, err)
 			}
 			copied = nil
 		case <-ctx.Done():

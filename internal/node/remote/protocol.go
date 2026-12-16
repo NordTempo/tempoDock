@@ -114,8 +114,10 @@ const (
 	// adds wildcard hostnames (*.zone) to apply-routes' routes (ADR 0036
 	// amendment, WildcardDomainProtocol). 43 adds BuildKit's caps to
 	// configure-builder, builder-status, and the file's caps in hello:
-	// builders set from Dock (ADR 0113, BuilderCapsProtocol).
-	Protocol = 43
+	// builders set from Dock (ADR 0113, BuilderCapsProtocol). 44 adds
+	// host-shell: a root shell on the server (ADR 2026-12-16-host-shell,
+	// HostShellProtocol).
+	Protocol = 44
 	// MinProtocol is the oldest minor version this control plane drives.
 	// Older nodes stay connected for hello only (StatusIncompatible).
 	MinProtocol = 1
@@ -217,6 +219,7 @@ const (
 	opRunJob       = "run-job"
 	opRunJobStream = "run-job-stream"
 	opExec         = "exec"
+	opHostShell    = "host-shell"
 	opProbe        = "probe"
 	opResume       = "resume"
 	opOpenRequests = "open-requests"

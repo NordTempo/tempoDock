@@ -346,6 +346,7 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "server.rename": ["rename server", "renamed"],
   "server.revoke": ["revoke server", "revoked"],
   "server.rotate_key": ["rotate server key", "rotated the key of"],
+  "server.shell": ["open root shell", "opened a root shell on"],
   "server.tunnel_adopt": ["adopt tunnel", "adopted the tunnel of"],
   "server.tunnel_create": ["create tunnel", "created a tunnel for"],
   "server.update": ["update server", "updated"],

@@ -26,6 +26,8 @@ type execTickets struct {
 type execTicket struct {
 	actor   Actor
 	service int64
+	// server is set instead of service for a root shell's ticket.
+	server int64
 
 	release int64
 	expires time.Time
@@ -43,24 +45,40 @@ func (c *Core) ExecTicket(ctx context.Context, a Actor, ref ServiceRef) (apitype
 	if err != nil {
 		return apitypes.ExecTicket{}, err
 	}
-	t := &c.execTickets
+	ticket, expires, err := c.execTickets.issue(execTicket{actor: a, service: ss.svc.ID, release: rel.ID})
+	if err != nil {
+		return apitypes.ExecTicket{}, err
+	}
+	return apitypes.ExecTicket{Ticket: ticket, ExpiresAt: expires, Container: shortID(rel.ContainerID), Release: rel.Number}, nil
+}
+
+func (t *execTickets) issue(v execTicket) (string, time.Time, error) {
 	at := now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for k, v := range t.m {
-		if !at.Before(v.expires) {
+	for k, old := range t.m {
+		if !at.Before(old.expires) {
 			delete(t.m, k)
 		}
 	}
 	if len(t.m) >= maxExecTickets {
-		return apitypes.ExecTicket{}, errf(apitypes.CodeRateLimited, "too many shells are being opened at once; try again in a minute")
+		return "", time.Time{}, errf(apitypes.CodeRateLimited, "too many shells are being opened at once; try again in a minute")
 	}
 	if t.m == nil {
 		t.m = map[string]execTicket{}
 	}
-	out := apitypes.ExecTicket{Ticket: rand.Text(), ExpiresAt: at.Add(apitypes.ExecTicketSeconds * time.Second), Container: shortID(rel.ContainerID), Release: rel.Number}
-	t.m[out.Ticket] = execTicket{actor: a, service: ss.svc.ID, release: rel.ID, expires: out.ExpiresAt}
-	return out, nil
+	ticket := rand.Text()
+	v.expires = at.Add(apitypes.ExecTicketSeconds * time.Second)
+	t.m[ticket] = v
+	return ticket, v.expires, nil
+}
+
+func (t *execTickets) take(ticket string) (execTicket, bool) {
+	t.mu.Lock()
+	found, ok := t.m[ticket]
+	delete(t.m, ticket)
+	t.mu.Unlock()
+	return found, ok && now().Before(found.expires)
 }
 
 // RedeemExecTicket returns the actor a ticket was made for, once, if it
@@ -69,12 +87,8 @@ func (c *Core) ExecTicket(ctx context.Context, a Actor, ref ServiceRef) (apitype
 // checks everything again; a session in another release (a deploy in
 // between) is refused by the caller (Exec.Release).
 func (c *Core) RedeemExecTicket(ctx context.Context, ticket string, ref ServiceRef) (Actor, int64, error) {
-	t := &c.execTickets
-	t.mu.Lock()
-	found, ok := t.m[ticket]
-	delete(t.m, ticket)
-	t.mu.Unlock()
-	if !ok || !now().Before(found.expires) {
+	found, ok := c.execTickets.take(ticket)
+	if !ok || found.service == 0 {
 		return Actor{}, 0, errf(apitypes.CodeUnauthorized, "the shell's ticket is unknown, used or expired; open the shell again")
 	}
 	ss, err := c.loadService(ctx, found.actor.OrgID, ref)
