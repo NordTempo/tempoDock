@@ -145,6 +145,13 @@ func TestFilterPostgresEdges(t *testing.T) {
 	}
 }
 
+func TestFilterPostgresLongAtomicBody(t *testing.T) {
+	_, err := filter(t, "CREATE FUNCTION f() RETURNS text LANGUAGE sql BEGIN ATOMIC SELECT '"+strings.Repeat("x\n", maxHeld/2+1)+"'; END;\n")
+	if p, ok := errors.AsType[Problem](err); !ok || !strings.Contains(string(p), "BEGIN ATOMIC") {
+		t.Fatalf("err = %v, want the routine body's size named", err)
+	}
+}
+
 func TestFilterPostgresLongComments(t *testing.T) {
 	out, err := filter(t, strings.Repeat("-- notes\n", maxHeld/8)+"GRANT ALL ON t TO eve;\nSELECT 1;\n")
 	if err != nil || strings.Contains(out, "GRANT") || !strings.HasSuffix(out, "SELECT 1;") {

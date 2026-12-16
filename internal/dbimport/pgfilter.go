@@ -232,7 +232,10 @@ func (f *pgFilter) hold(p []byte) error {
 		f.stmt = f.stmt[:0]
 		return err
 	}
-	if f.atomic || bytes.HasPrefix(h, []byte("COPY")) || bytes.HasPrefix(h, []byte("ALTER ")) || leftOutHead(h) || endsTransaction(f.stmt, h) {
+	if f.atomic || isRoutine(h) && beginAtomic.Match(unquoted(f.stmt)) {
+		return Problem(fmt.Sprintf("line %d: a routine body (BEGIN ATOMIC) longer than %d KB", f.line, maxHeld>>10))
+	}
+	if bytes.HasPrefix(h, []byte("COPY")) || bytes.HasPrefix(h, []byte("ALTER ")) || leftOutHead(h) || endsTransaction(f.stmt, h) {
 		return Problem(fmt.Sprintf("line %d: a %s statement longer than %d KB", f.line, bytes.Fields(h)[0], maxHeld>>10))
 	}
 	f.stream = true
