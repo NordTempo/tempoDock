@@ -1,0 +1,18 @@
+name = "chroma"
+title = "Chroma"
+summary = "Embedding database for search and retrieval in AI apps"
+category = "databases"
+website = "https://www.trychroma.com"
+license = "Apache-2.0"
+revision = 2
+main = "app"
+notes = "It has no sign-in, so it gets no domain: services in the project reach it at http://NAME:8000."
+
+[[services]]
+  name = "app"
+  image = "chromadb/chroma:1.5.9@sha256:1e0b73a187a28757c572acba508c46f48c9e8b0acaf5c20e6d95cdedce1acdf6"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8000
+  health_check_path = "/api/v2/healthcheck"
+  memory_mb = 1024
+  volumes = [{ name = "data", mount_path = "/data" }]

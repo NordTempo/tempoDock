@@ -1,0 +1,23 @@
+name = "typesense"
+title = "Typesense"
+summary = "Typo-tolerant search engine with a REST API"
+category = "databases"
+website = "https://typesense.org"
+license = "GPL-3.0"
+revision = 2
+main = "app"
+domain = true
+notes = "The admin API key is the variable TYPESENSE_API_KEY; send it in the X-TYPESENSE-API-KEY header and create search-only keys with it for browsers. Indexes live in memory, so give it memory for your data."
+
+[[services]]
+  name = "app"
+  image = "typesense/typesense:30.2@sha256:610f2d34b1f93d00762869da2c67736775e5798d19a2c8b91b014b8a0cc1e110"
+  track = '^\d+\.\d+$'
+  port = 8108
+  health_check_path = "/health"
+  memory_mb = 1024
+  volumes = [{ name = "data", mount_path = "/data" }]
+  generate = { TYPESENSE_API_KEY = "hex:32" }
+  [services.values]
+    TYPESENSE_DATA_DIR = "/data"
+    TYPESENSE_RESET_PEERS_ON_ERROR = "TRUE"

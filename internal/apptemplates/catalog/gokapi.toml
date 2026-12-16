@@ -1,0 +1,20 @@
+name = "gokapi"
+title = "Gokapi"
+summary = "Share files with links that expire after a set time or number of downloads"
+category = "files"
+website = "https://gokapi.readthedocs.io"
+license = "AGPL-3.0"
+revision = 2
+main = "app"
+domain = true
+private = true
+notes = "Open /setup to run the setup: choose username and password sign-in, which creates the admin, and https://YOUR-DOMAIN as the public URL. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains) so people can download what you share."
+
+[[services]]
+  name = "app"
+  image = "f0rc3/gokapi:v2.2.4@sha256:43cd93b9e1f02d760923f67f6e74e1c4d4a9cccb9b08fa42ad60770333f231eb"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 53842
+  health_check_path = "/login"
+  memory_mb = 256
+  volumes = [{ name = "data", mount_path = "/app/data" }, { name = "config", mount_path = "/app/config" }]

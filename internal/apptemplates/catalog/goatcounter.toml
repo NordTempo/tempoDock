@@ -1,0 +1,19 @@
+name = "goatcounter"
+title = "GoatCounter"
+summary = "Web analytics that collect no personal data and need no cookie banner"
+category = "analytics"
+website = "https://www.goatcounter.com"
+license = "EUPL-1.2 (modified)"
+revision = 2
+main = "app"
+domain = true
+private = true
+notes = "Open it to create the first site and user, then add the tracking script it shows to your pages. It starts behind your Dock sign-in; your visitors' browsers must reach it to be counted, so run `dock access public` (or Settings, Domains) once it's set up."
+
+[[services]]
+  name = "app"
+  image = "arp242/goatcounter:2.7.0@sha256:791df3317bf5ce379511181a4802aaf29127a318b372d4fe39ec59e1c5af44be"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8080
+  memory_mb = 256
+  volumes = [{ name = "data", mount_path = "/home/goatcounter/goatcounter-data" }]
