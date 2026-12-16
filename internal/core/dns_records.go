@@ -318,7 +318,7 @@ func (c *Core) workDNSRecord(ctx context.Context, conns map[int64]*dnsConn, r st
 		if !present {
 			n, err := c.store.DeleteDNSRecord(saveCtx, store.DeleteDNSRecordParams{ID: r.ID, Gen: r.Gen})
 			if err == nil && n == 0 {
-				err = c.store.SetDNSRecordAdded(saveCtx, store.SetDNSRecordAddedParams{Added: formatAdded(added), ID: r.ID})
+				err = c.keepAdded(saveCtx, r, formatAdded(added))
 			}
 			return err
 		}
@@ -334,7 +334,7 @@ func (c *Core) workDNSRecord(ctx context.Context, conns map[int64]*dnsConn, r st
 			return serr
 		}
 	} else if ctx.Err() != nil {
-		return c.store.SetDNSRecordAdded(saveCtx, store.SetDNSRecordAddedParams{Added: formatAdded(added), ID: r.ID})
+		return c.keepAdded(saveCtx, r, formatAdded(added))
 	}
 	return err
 }
@@ -392,12 +392,16 @@ func (c *Core) saveDNSOutcome(ctx context.Context, r store.DnsRecord, added stri
 		Added: added, Status: out.status, Reason: out.reason, Attempts: out.attempts, RetryAt: out.retryAt, UpdatedAt: now(), ID: r.ID, Gen: r.Gen,
 	})
 	if err == nil && n == 0 {
-		return c.store.SetDNSRecordAdded(ctx, store.SetDNSRecordAddedParams{Added: added, ID: r.ID})
+		return c.keepAdded(ctx, r, added)
 	}
 	if err == nil && r.DomainID != nil {
 		c.publishRecord(ctx, r.Hostname)
 	}
 	return err
+}
+
+func (c *Core) keepAdded(ctx context.Context, r store.DnsRecord, added string) error {
+	return c.store.SetDNSRecordAdded(ctx, store.SetDNSRecordAddedParams{Added: added, ID: r.ID, Hostname: r.Hostname, ConnectionID: r.ConnectionID})
 }
 
 func (c *Core) dnsStepFailed(ctx context.Context, dc *dnsConn, attempts int64, err error) (cfOutcome, error) {

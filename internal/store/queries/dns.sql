@@ -96,7 +96,10 @@ WHERE id = +sqlc.arg(id) AND gen = +sqlc.arg(gen);
 -- name: SetDNSRecordAdded :exec
 -- The values Dock added at the provider, saved even when the row changed
 -- since the worker loaded it: they are there whatever was asked meanwhile.
-UPDATE dns_records SET added = ? WHERE id = +sqlc.arg(id);
+-- Hostname and connection must still match, so a row that reused the id
+-- or moved to another connection keeps its own.
+UPDATE dns_records SET added = ?
+WHERE id = +sqlc.arg(id) AND hostname = +sqlc.arg(hostname) AND connection_id = +sqlc.arg(connection_id);
 
 -- name: DeleteDNSRecord :execrows
 -- A removed record's row, unless it was asked for again meanwhile.
