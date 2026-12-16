@@ -78,7 +78,7 @@ export function ReleasesTable({
   return (
     <>
       <Panel>
-        <table className="table-fixed">
+        <table className="min-w-[600px] table-fixed">
           <colgroup>
             <col className="w-[68px]" />
             <col className="w-[100px]" />
@@ -114,7 +114,12 @@ export function ReleasesTable({
                         push <span className="font-mono">{sha}</span>{" "}
                         {s.commit.message}
                       </span>
-                      <div className="text-xs break-words">{s.reason}</div>
+                      <div
+                        className="line-clamp-2 text-xs break-words"
+                        title={s.reason}
+                      >
+                        {s.reason}
+                      </div>
                     </td>
                     <td className="truncate" title={s.commit.author}>
                       {s.commit.author}
