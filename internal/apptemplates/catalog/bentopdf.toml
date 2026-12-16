@@ -1,0 +1,17 @@
+name = "bentopdf"
+title = "BentoPDF"
+summary = "Merge, split, sign and convert PDFs in the browser"
+category = "files"
+website = "https://bentopdf.com"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Files never leave the browser; the service only serves the page."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/alam00000/bentopdf:v2.8.12@sha256:beec9d0e0ccb96e59dbff6d26bd7c954c89c880a8c0be5c85004ecc707736516"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 8080
+  memory_mb = 64

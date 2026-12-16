@@ -1,0 +1,21 @@
+name = "papra"
+title = "Papra"
+summary = "Document archive: upload, tag and search your papers"
+category = "docs"
+website = "https://papra.app"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create your account."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/papra-hq/papra:26.7.1-root@sha256:9b1a64bbc7b8cd7987c7b672bb379ac96c8e1acd14235d886430a20574ab5032"
+  track = '^\d+\.\d+\.\d+-root$'
+  port = 1221
+  memory_mb = 256
+  volumes = [{ name = "data", mount_path = "/app/app-data" }]
+  generate = { AUTH_SECRET = "hex:32" }
+  [services.values]
+    APP_BASE_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"

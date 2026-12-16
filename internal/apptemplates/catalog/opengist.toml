@@ -1,0 +1,22 @@
+name = "opengist"
+title = "Opengist"
+summary = "Pastebin for code snippets, backed by Git"
+category = "dev"
+website = "https://opengist.io"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "The first account you register becomes the admin. Gists clone over HTTPS; SSH isn't available on Dock."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/thomiceli/opengist:1.16.0@sha256:a6f90c5ce5f62b484e40646c84518fcb45b16da86e653913f7faef0f7f9509f0"
+  track = '^\d+\.\d+\.\d+$'
+  port = 6157
+  health_check_path = "/healthcheck"
+  memory_mb = 128
+  volumes = [{ name = "data", mount_path = "/opengist" }]
+  [services.values]
+    OG_EXTERNAL_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    OG_SSH_GIT_ENABLED = "false"

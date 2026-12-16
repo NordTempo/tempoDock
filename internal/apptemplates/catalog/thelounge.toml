@@ -1,0 +1,22 @@
+name = "thelounge"
+title = "The Lounge"
+summary = "IRC client in the browser that stays connected"
+category = "chat"
+website = "https://thelounge.chat"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Add a user before signing in: `s6-setuidgid abc thelounge add NAME` in a shell (dock run)."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/linuxserver/thelounge:v4.5.2-ls238@sha256:934bbd3d6bcc8a7c689e56386982a5c3d525ef855ca4fd7926245fae64227577"
+  track = '^v\d+\.\d+\.\d+-ls\d+$'
+  port = 9000
+  memory_mb = 192
+  volumes = [{ name = "config", mount_path = "/config" }]
+  [services.values]
+    PUID = "1000"
+    PGID = "1000"
+    TZ = "Etc/UTC"

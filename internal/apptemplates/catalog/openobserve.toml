@@ -1,0 +1,32 @@
+name = "openobserve"
+title = "OpenObserve"
+summary = "Logs, metrics and traces in one place, with dashboards and alerts"
+category = "monitoring"
+website = "https://openobserve.ai"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in with the email and password you chose. Send OpenTelemetry data to https://YOUR-DOMAIN/api/default."
+
+[[inputs]]
+  key = "ZO_ROOT_USER_EMAIL"
+  label = "Admin email"
+  kind = "email"
+
+[[inputs]]
+  key = "ZO_ROOT_USER_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "public.ecr.aws/zinclabs/openobserve:v1.2.0@sha256:896361d533cac56ef346d940b1ddd6664e04d5f9606bd80b4a2e28069a33020e"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 5080
+  health_check_path = "/healthz"
+  memory_mb = 1024
+  volumes = [{ name = "data", mount_path = "/data" }]
+  [services.values]
+    ZO_DATA_DIR = "/data"
+    ZO_TELEMETRY = "false"
