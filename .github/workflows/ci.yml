@@ -159,6 +159,7 @@ jobs:
         run: |
           make test-caddy caddy-binary
           sudo install -m 0755 bin/dock-caddy /usr/local/bin/caddy
+      - uses: ./.github/actions/docker-hub-mirror
       # The analytics store's container test runs its binary (ADR 0037).
       - run: make analytics-binary VERSION=dev
       # Temp dirs under the job's workspace: the tests bind-mount them into
@@ -212,6 +213,7 @@ jobs:
           working-directory: cmd/dock-analytics
           skip-cache: ${{ steps.go.outputs.host-cache == 'true' }}
       - run: make test-analytics
+      - uses: ./.github/actions/docker-hub-mirror
       - run: make analytics-binary
 
   # Performance budgets (docs/performance.md): binary size, CLI start-up,
@@ -475,6 +477,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm build
+      - uses: ./.github/actions/docker-hub-mirror
       # The image renders the guide of the commit under test, not main's.
       - run: docker build --build-arg GUIDE_REF=${{ github.event.pull_request.head.sha || github.sha }} .
 
