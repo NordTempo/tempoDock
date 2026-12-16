@@ -871,6 +871,9 @@ const inventoryStale = 2 * time.Minute
 type inventoryState struct {
 	mu   sync.Mutex
 	last map[int64]map[string]keptSample
+	// forgets counts forget calls, so a read that overlapped one doesn't
+	// put a removed server's samples back.
+	forgets uint64
 }
 
 type keptSample struct {
@@ -990,8 +993,9 @@ func (c *Core) nodeTooOld(srv store.Server, protocol int, what string) error {
 // sampled once more after inventoryResample. What it read becomes the
 // server's last read.
 func (c *Core) inventoryUsage(ctx context.Context, serverID int64, rt node.Runtime, ids []string) (map[string]apitypes.ServiceUsage, error) {
+	forgets := c.inventory.forgetCount()
 	if len(ids) == 0 {
-		c.inventory.keep(serverID, nil)
+		c.inventory.keep(serverID, nil, forgets)
 		return nil, nil
 	}
 	cur, err := rt.ContainerStats(ctx, ids)
@@ -1026,7 +1030,7 @@ func (c *Core) inventoryUsage(ctx context.Context, serverID int64, rt node.Runti
 		}
 		cur = append(cur, again...)
 	}
-	c.inventory.keep(serverID, cur)
+	c.inventory.keep(serverID, cur, forgets)
 	return out, nil
 }
 
@@ -1044,11 +1048,29 @@ func (s *inventoryState) prev(serverID int64) map[string]node.ContainerStats {
 	return out
 }
 
-// keep makes cur the server's last read. A kept sample newer than cur's
-// for the same container (from a request that overlapped) stays.
-func (s *inventoryState) keep(serverID int64, cur []node.ContainerStats) {
+func (s *inventoryState) forgetCount() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.forgets
+}
+
+// forget drops a removed server's samples.
+func (s *inventoryState) forget(serverID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.forgets++
+	delete(s.last, serverID)
+}
+
+// keep makes cur the server's last read, unless a server was forgotten
+// since forgets was read. A kept sample newer than cur's for the same
+// container (from a request that overlapped) stays.
+func (s *inventoryState) keep(serverID int64, cur []node.ContainerStats, forgets uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.forgets != forgets {
+		return
+	}
 	if s.last == nil {
 		s.last = map[int64]map[string]keptSample{}
 	}

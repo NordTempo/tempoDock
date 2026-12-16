@@ -65,13 +65,14 @@ func TestServerContainers(t *testing.T) {
 func TestInventoryKeepsTheNewerSample(t *testing.T) {
 	var s inventoryState
 	t0 := time.Now()
-	s.keep(1, []node.ContainerStats{{ID: "x", Time: t0.Add(time.Second), CPUUsec: 2}})
-	s.keep(1, []node.ContainerStats{{ID: "x", Time: t0, CPUUsec: 1}, {ID: "y", Time: t0}})
+	s.keep(1, []node.ContainerStats{{ID: "x", Time: t0.Add(time.Second), CPUUsec: 2}}, 0)
+	s.keep(1, []node.ContainerStats{{ID: "x", Time: t0, CPUUsec: 1}, {ID: "y", Time: t0}}, 0)
 	if got := s.prev(1); got["x"].CPUUsec != 2 || len(got) != 2 {
 		t.Fatalf("after an older read = %+v, want x's newer sample and y", got)
 	}
-	s.keep(1, nil)
+	s.forget(1)
+	s.keep(1, []node.ContainerStats{{ID: "x", Time: t0.Add(2 * time.Second)}}, 0)
 	if got := s.prev(1); len(got) != 0 {
-		t.Fatalf("after forgetting = %+v", got)
+		t.Fatalf("a read that overlapped forgetting kept %+v", got)
 	}
 }
