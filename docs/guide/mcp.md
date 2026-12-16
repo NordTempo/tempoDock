@@ -37,6 +37,7 @@ instead; that is your login, so don't hand it to an agent.
 |---|---|
 | Look | `whoami`, `list_projects`, `project_overview`, `export_project`, `service_status`, `service_stats`, `list_releases`, `release_details`, `diagnose`, `logs`, `list_servers`, `host_checks` (a server's host security findings; operators and platform viewers), `list_alerts` (the org's; `platform` for operators), `status_pages`, `list_errors`, `traces` (a service's traces, slowest since a release; with `trace`, one trace's spans), `metrics` (a service's app metrics: its charts' latest, lowest and highest; with `name`, one metric split by an attribute), `list_vulnerabilities` (what is vulnerable in live images and the fix), `list_registry_credentials` (admin; hosts and usernames only), `audit_log` |
 | Ship | `deploy_image`, `redeploy`, `cancel_deploy`, `stop_service`, `start_service`, `rollback`, `clone_environment`, `wait_for_release`, `run_command`, `list_runs` |
+| Git | `git_source` (where pushes deploy from, watch paths, skipped pushes), `set_watch_paths`, `deploy_commit` (a commit, branch or tag; also a skipped push) |
 | Jobs | `list_jobs` (with `job`, its latest runs), `set_job`, `run_job`, `remove_job` |
 | Templates | `list_templates` (with `name`, its services and inputs), `use_template` (`plan` only says what it creates) |
 | Previews and sleep | `get_previews`, `get_preview`, `refresh_preview_data` (copy a preview's databases from its base again), `sleep_environment`, `wake_environment` |

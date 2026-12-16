@@ -107,6 +107,16 @@ func (q *Queries) ClearGitPending(ctx context.Context, arg ClearGitPendingParams
 	return result.RowsAffected()
 }
 
+const clearGitSkips = `-- name: ClearGitSkips :exec
+DELETE FROM git_skips WHERE connection_id = +?
+`
+
+// A connection moved to another repository or branch.
+func (q *Queries) ClearGitSkips(ctx context.Context, connectionID int64) error {
+	_, err := q.db.ExecContext(ctx, clearGitSkips, connectionID)
+	return err
+}
+
 const createGitConnection = `-- name: CreateGitConnection :one
 INSERT INTO git_connections (service_id, hook_id, repo, branch, dir, secret, token, post_status, installation_id, repo_id, created_by, provider, host_url, watch)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

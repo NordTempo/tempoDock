@@ -24,6 +24,7 @@ func TestGitQueryPlans(t *testing.T) {
 		{"PruneGitSkips", pruneGitSkips, []any{1}},
 		{"ListGitSkips", listGitSkips, []any{1}},
 		{"DeleteGitSkip", deleteGitSkip, []any{1, "s"}},
+		{"ClearGitSkips", clearGitSkips, []any{1}},
 		{"GetAppGitConnections", getAppGitConnections, []any{42, 7}},
 		{"DeleteGitConnection", deleteGitConnection, []any{1}},
 		{"SetGitPending", setGitPending, []any{"s", "m", "a", "b", false, 0, 1}},

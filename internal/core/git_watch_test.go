@@ -31,6 +31,8 @@ func TestSkipReason(t *testing.T) {
 		"exclude wins":            {[]string{"apps/web/**", "!**/*.md"}, "", commit("apps/web/README.md"), "not watched"},
 		"exclude alone keeps dir": {[]string{"!**/*.md"}, "apps/web", commit("apps/web/README.md", "apps/api/x.go"), "none watched"},
 		"exclude alone, in dir":   {[]string{"!**/*.md"}, "apps/web", commit("apps/web/README.md", "apps/web/x.ts"), ""},
+		"many double stars":       {[]string{strings.Repeat("**/", 84) + "x"}, "", commit(strings.Repeat("a/", 40) + "b"), "not watched"},
+		"double stars between":    {[]string{"**/src/**/*.ts"}, "", commit("apps/web/src/lib/a.ts"), ""},
 	} {
 		got := skipReason(tc.commits, newWatchSet(tc.watch, tc.dir))
 		if tc.skip == "" && got != "" || tc.skip != "" && !strings.Contains(got, tc.skip) {
@@ -44,7 +46,7 @@ func TestValidWatch(t *testing.T) {
 	if err != nil || strings.Join(got, ",") != "apps/web/**,packages/ui/,!**/*.md" {
 		t.Fatalf("got %q, %v", got, err)
 	}
-	for _, bad := range []string{"!", "../x", "a/[b", "!!a", "a\\b"} {
+	for _, bad := range []string{"!", "../x", "a/[b", "!!a", "a\\b", "it's/**", "a\tb"} {
 		if _, err := validWatch([]string{bad}); CodeOf(err) != apitypes.CodeValidation {
 			t.Errorf("%q: %v", bad, err)
 		}
@@ -94,6 +96,17 @@ func TestGitWatchSkipsAndManualDeploy(t *testing.T) {
 	if src, _ := h.c.GitStatus(h.ctx, testSystem, web); len(src.Connection.Watch) != 0 {
 		t.Fatalf("watch kept: %+v", src.Connection.Watch)
 	}
+
+	// Skips are of the branch they were pushed to.
+	if msg, err := h.push(k, pushBody("refs/heads/main", shaB, "README.md")); err != nil || !strings.Contains(msg, "skipped") {
+		t.Fatalf("push: %q, %v", msg, err)
+	}
+	if _, err := h.c.GitConnect(h.ctx, testSystem, web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "dev", Dir: "apps/web"}); err != nil {
+		t.Fatal(err)
+	}
+	if src, _ := h.c.GitStatus(h.ctx, testSystem, web); len(src.Skipped) != 0 {
+		t.Fatalf("skips kept across branches: %+v", src.Skipped)
+	}
 }
 
 func BenchmarkSkipReason(b *testing.B) {
@@ -104,5 +117,28 @@ func BenchmarkSkipReason(b *testing.B) {
 	}
 	for b.Loop() {
 		skipReason(commits, w)
+	}
+}
+
+// A project file carries the watch paths: its export plans nothing, and a
+// file without them says how to clear the live ones.
+func TestPlanWatchPaths(t *testing.T) {
+	h, _ := gitHarness(t)
+	web := h.service("web", apitypes.CreateServiceRequest{})
+	watch := []string{"apps/web/**", "!**/*.md"}
+	h.connect(web, apitypes.GitConnectRequest{Repo: "acme/shop", Branch: "main", Dir: "apps/web", Watch: &watch})
+
+	_, file := h.exportTOML(web.Project)
+	plan, err := h.c.PlanProject(h.ctx, testSystem, web.Project, apitypes.ApplyRequest{File: file})
+	if err != nil || len(plan.Manual) != 0 {
+		t.Fatalf("plan of the export: %v, %v\n%s", lines(plan.Manual), err, file)
+	}
+	bare := strings.Replace(file, `, watch = ['apps/web/**', '!**/*.md']`, "", 1)
+	if bare == file {
+		t.Fatalf("no watch in the export:\n%s", file)
+	}
+	plan, err = h.c.PlanProject(h.ctx, testSystem, web.Project, apitypes.ApplyRequest{File: bare})
+	if err != nil || len(plan.Manual) != 1 || !strings.Contains(plan.Manual[0].Note, "--no-watch") || !strings.Contains(plan.Manual[0].Old, "watching apps/web/**") {
+		t.Fatalf("plan without watch: %+v, %v", plan.Manual, err)
 	}
 }

@@ -82,6 +82,10 @@ WHERE git_skips.connection_id = +sqlc.arg(connection_id)
 -- name: ListGitSkips :many
 SELECT * FROM git_skips WHERE connection_id = +? ORDER BY id DESC;
 
+-- name: ClearGitSkips :exec
+-- A connection moved to another repository or branch.
+DELETE FROM git_skips WHERE connection_id = +?;
+
 -- name: DeleteGitSkip :exec
 -- A skipped push deployed by hand.
 DELETE FROM git_skips WHERE connection_id = +? AND sha = ?;

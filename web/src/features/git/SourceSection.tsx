@@ -287,7 +287,7 @@ export function SourceSection({
                 pending={connect.isPending}
                 error={connect.error}
                 cli={(w) =>
-                  `dock git connect ${conn.repo} ${w.length ? w.map((p) => `--watch '${p}'`).join(" ") : "--no-watch"} ${flags}`
+                  `${connectCli(conn.repo, conn.branch, conn.dir ?? "")} ${w.length ? w.map((p) => `--watch '${p.replaceAll("'", "'\\''")}'`).join(" ") : "--no-watch"}`
                 }
                 onSave={(watch) => save({ watch }, close)}
                 onCancel={close}

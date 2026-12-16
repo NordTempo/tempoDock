@@ -318,6 +318,9 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 		if err == nil && moved && old.PendingSha != "" {
 			_, err = c.store.ClearGitPending(ctx, store.ClearGitPendingParams{ID: old.ID, PendingSha: old.PendingSha})
 		}
+		if err == nil && (moved || !strings.EqualFold(old.Repo, repo) || old.Branch != branch) {
+			err = c.store.ClearGitSkips(ctx, old.ID)
+		}
 	} else {
 		conn, err = c.store.CreateGitConnection(ctx, store.CreateGitConnectionParams{
 			ServiceID: ss.svc.ID, HookID: t.hookID, Repo: repo, Branch: branch, Dir: dir, Secret: t.secret, Token: t.token,

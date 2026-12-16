@@ -341,9 +341,6 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 		c.gitEventIn(ss, conn.ID, ignored)
 		return ignored, nil
 	}
-	if why := skipReason(p.Commits, watchOf(conn)); why != "" {
-		return c.skipPush(ctx, ss, conn, commit, why)
-	}
 	if r, err := c.store.GetInFlightRelease(ctx, conn.ServiceID); err == nil && r.CommitSha == commit.SHA {
 		msg := fmt.Sprintf("push %s: ignored, release %d is deploying it", shortSHA(commit.SHA), r.Number)
 		c.gitEventIn(ss, conn.ID, msg)
@@ -353,6 +350,9 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 		msg := fmt.Sprintf("push %s: ignored, already live in release %d", shortSHA(commit.SHA), r.Number)
 		c.gitEventIn(ss, conn.ID, msg)
 		return msg, nil
+	}
+	if why := skipReason(p.Commits, watchOf(conn)); why != "" {
+		return c.skipPush(ctx, ss, conn, commit, why)
 	}
 	if err := c.store.SetGitPending(ctx, store.SetGitPendingParams{
 		PendingSha: commit.SHA, PendingMessage: commit.Message, PendingAuthor: commit.Author,

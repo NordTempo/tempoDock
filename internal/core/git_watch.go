@@ -43,7 +43,12 @@ func newWatchSet(patterns []string, dir string) watchSet {
 // names a file or a directory, so it also matches everything under it.
 func splitPattern(p string) []string {
 	p = strings.Trim(p, "/")
-	segs := strings.Split(p, "/")
+	var segs []string
+	for seg := range strings.SplitSeq(p, "/") {
+		if seg != "**" || len(segs) == 0 || segs[len(segs)-1] != "**" {
+			segs = append(segs, seg)
+		}
+	}
 	if !strings.ContainsAny(p, "*?[") {
 		segs = append(segs, "**")
 	}
@@ -57,26 +62,37 @@ func (w watchSet) watches(file string) bool {
 }
 
 // matchSegs matches path segments against pattern segments, where "**"
-// is any number of segments (none too) and others go by path.Match.
+// is any number of segments (none too) and others go by path.Match. It
+// fills a row per pattern segment (next[j]: the rest of the pattern
+// matches segs[j:]), so it takes len(pat)×len(segs) steps at most.
 func matchSegs(pat, segs []string) bool {
-	for len(pat) > 0 {
-		if pat[0] == "**" {
-			for i := len(segs); i >= 0; i-- {
-				if matchSegs(pat[1:], segs[i:]) {
-					return true
-				}
-			}
-			return false
-		}
-		if len(segs) == 0 {
-			return false
-		}
-		if ok, _ := path.Match(pat[0], segs[0]); !ok {
-			return false
-		}
-		pat, segs = pat[1:], segs[1:]
+	n := len(segs)
+	var buf [64]bool
+	var next, cur []bool
+	if n < 32 {
+		next, cur = buf[:n+1:32], buf[32:32+n+1]
+	} else {
+		next, cur = make([]bool, n+1), make([]bool, n+1)
 	}
-	return len(segs) == 0
+	next[n] = true
+	for i := len(pat) - 1; i >= 0; i-- {
+		for j := n; j >= 0; j-- {
+			switch {
+			case pat[i] == "**":
+				cur[j] = next[j] || (j < n && cur[j+1])
+			case j == n:
+				cur[j] = false
+			default:
+				ok := next[j+1]
+				if ok {
+					ok, _ = path.Match(pat[i], segs[j])
+				}
+				cur[j] = ok
+			}
+		}
+		next, cur = cur, next
+	}
+	return next[0]
 }
 
 // validWatch cleans watch patterns as `dock git connect --watch` and the
@@ -92,7 +108,7 @@ func validWatch(patterns []string) ([]string, error) {
 		switch {
 		case len(p) > maxWatchPattern:
 			return nil, invalid("watch path %q is longer than %d characters", p[:40]+"…", maxWatchPattern)
-		case body == "" || strings.ContainsAny(body, "\n\r\\") || strings.HasPrefix(body, "!"):
+		case body == "" || strings.ContainsFunc(body, func(r rune) bool { return r < 0x20 || r == '\\' || r == '\'' }) || strings.HasPrefix(body, "!"):
 			return nil, invalid("%q is not a watch path; use a path or glob from the repository root, like apps/web/** or !**/*.md", p)
 		}
 		for seg := range strings.SplitSeq(body, "/") {
@@ -201,6 +217,9 @@ func (c *Core) SetGitWatch(ctx context.Context, a Actor, ref ServiceRef, pattern
 // skipPush records a push that changed nothing the connection watches,
 // for History, and says so as the delivery's answer.
 func (c *Core) skipPush(ctx context.Context, ss *svcScope, conn store.GitConnection, commit apitypes.Commit, why string) (string, error) {
+	if err := c.store.DeleteGitSkip(ctx, store.DeleteGitSkipParams{ConnectionID: conn.ID, Sha: commit.SHA}); err != nil {
+		return "", err
+	}
 	if err := c.store.AddGitSkip(ctx, store.AddGitSkipParams{
 		ConnectionID: conn.ID, Sha: commit.SHA, Message: commit.Message, Author: commit.Author, Reason: why, CreatedAt: now(),
 	}); err != nil {
