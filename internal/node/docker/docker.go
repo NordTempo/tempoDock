@@ -609,7 +609,10 @@ func NoSwap(memory int64) int64 {
 // image's own, so it runs without Docker's init (HostConfig.Init): one
 // that must be PID 1 (s6-overlay's /init, systemd) or that already passes
 // signals on (tini, dumb-init). PID 1 is the entrypoint's first word, or
-// with none the command's: cmd as Dock runs it, else the image's.
+// the command's (cmd as Dock runs it, else the image's) when there is no
+// entrypoint or the entrypoint is a script that execs into an init named
+// by the command, as images built on s6-overlay often are
+// (`docker-php-serversideup-entrypoint` with the command `/init`).
 //
 // Every other app container runs under Docker's init, so a stop's SIGTERM
 // reaches the app: an app that is PID 1 itself (node, a shell's start
@@ -617,18 +620,17 @@ func NoSwap(memory int64) int64 {
 // SIGTERM, and each stop then waited the whole stop timeout, inside a
 // move's hold too (ADR 0063).
 func ownInit(entrypoint, cmd, imageCmd []string) bool {
-	first := entrypoint
-	switch {
-	case len(first) > 0:
-	case len(cmd) > 0:
-		first = cmd
-	default:
-		first = imageCmd
+	if len(cmd) == 0 {
+		cmd = imageCmd
 	}
-	if len(first) == 0 {
+	return isInit(entrypoint) || isInit(cmd)
+}
+
+func isInit(argv []string) bool {
+	if len(argv) == 0 {
 		return false
 	}
-	switch path.Base(first[0]) {
+	switch path.Base(argv[0]) {
 	case "init", "systemd", "tini", "tini-static", "dumb-init", "docker-init", "catatonit", "s6-svscan":
 		return true
 	}
