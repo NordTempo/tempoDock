@@ -285,7 +285,7 @@ func (c *Core) imagePrune(ctx context.Context, srv store.Server) (node.PruneImag
 }
 
 func (c *Core) pinnedImages(srv store.Server) []string {
-	pins := []string{c.cfg.Scan.SyftImage, c.cfg.Scan.GrypeImage, c.cfg.Backup.ResticImage, registry.Image, node.AnalyticsBaseImage}
+	pins := []string{c.cfg.Scan.SyftImage, c.cfg.Scan.GrypeImage, c.cfg.Backup.ResticImage, c.cfg.Backup.RcloneImage, registry.Image, node.AnalyticsBaseImage}
 	if srv.ID == c.localID {
 		pins = append(pins, c.cfg.BuildKit.Image, c.cfg.Ingress.CloudflaredImage)
 	}

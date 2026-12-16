@@ -276,7 +276,8 @@ function MoveImages({
 }) {
   const storage = useQuery(storageQuery()).data ?? [];
   const migrate = useMigrateRegistry();
-  const targets = ["local", ...storage.map((s) => s.name)].filter(
+  const buckets = storage.filter((s) => s.kind === "s3");
+  const targets = ["local", ...buckets.map((s) => s.name)].filter(
     (n) => n !== registry.storage,
   );
   const [picked, setTo] = useState<string>();

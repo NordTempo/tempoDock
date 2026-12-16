@@ -5,13 +5,13 @@ SELECT * FROM storage_connections ORDER BY name;
 SELECT * FROM storage_connections WHERE name = +?;
 
 -- name: CreateStorageConnection :one
-INSERT INTO storage_connections (name, endpoint, region, bucket, path_style, credentials, created_at, updated_at, updated_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO storage_connections (name, kind, endpoint, region, bucket, path_style, username, host_key, credentials, created_at, updated_at, updated_by)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: UpdateStorageConnection :one
 UPDATE storage_connections
-SET name = ?, endpoint = ?, region = ?, bucket = ?, path_style = ?, credentials = ?, updated_at = ?, updated_by = ?
+SET name = ?, endpoint = ?, region = ?, bucket = ?, path_style = ?, username = ?, host_key = ?, credentials = ?, updated_at = ?, updated_by = ?
 WHERE id = +?
 RETURNING *;
 

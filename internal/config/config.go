@@ -332,6 +332,10 @@ type Backup struct {
 	// ResticImage provides the restic binary jobs use. Pin it by digest.
 	// Volume snapshot jobs (ADR 0047) run in it too, for its cp and du.
 	ResticImage string `toml:"restic_image"`
+	// RcloneImage provides the rclone binary jobs reach SFTP and WebDAV
+	// backup storage with; only servers backing up there pull it. Pin it
+	// by digest.
+	RcloneImage string `toml:"rclone_image"`
 	// SnapshotKeep is how many volume snapshots each service keeps (ADR
 	// 0047), 5 when unset; SnapshotDays how many days any is kept, 7
 	// when unset.
@@ -592,6 +596,7 @@ func Default() Config {
 		Hooks: Hooks{Listen: "127.0.0.1:7072"},
 		Backup: Backup{
 			ResticImage: "restic/restic:0.18.1@sha256:39d9072fb5651c80d75c7a811612eb60b4c06b32ffe87c2e9f3c7222e1797e76",
+			RcloneImage: "rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466",
 		},
 		Logs: Logs{KeepMBPerService: 64, KeepMBPerServer: 2048, KeepDays: 30},
 		Scan: Scan{

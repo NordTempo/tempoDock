@@ -11,17 +11,20 @@ import (
 )
 
 const createStorageConnection = `-- name: CreateStorageConnection :one
-INSERT INTO storage_connections (name, endpoint, region, bucket, path_style, credentials, created_at, updated_at, updated_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, endpoint, region, bucket, path_style, credentials, created_at, updated_at, updated_by
+INSERT INTO storage_connections (name, kind, endpoint, region, bucket, path_style, username, host_key, credentials, created_at, updated_at, updated_by)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, name, endpoint, region, bucket, path_style, credentials, created_at, updated_at, updated_by, kind, username, host_key
 `
 
 type CreateStorageConnectionParams struct {
 	Name        string
+	Kind        string
 	Endpoint    string
 	Region      string
 	Bucket      string
 	PathStyle   bool
+	Username    string
+	HostKey     string
 	Credentials []byte
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
@@ -31,10 +34,13 @@ type CreateStorageConnectionParams struct {
 func (q *Queries) CreateStorageConnection(ctx context.Context, arg CreateStorageConnectionParams) (StorageConnection, error) {
 	row := q.db.QueryRowContext(ctx, createStorageConnection,
 		arg.Name,
+		arg.Kind,
 		arg.Endpoint,
 		arg.Region,
 		arg.Bucket,
 		arg.PathStyle,
+		arg.Username,
+		arg.HostKey,
 		arg.Credentials,
 		arg.CreatedAt,
 		arg.UpdatedAt,
@@ -52,6 +58,9 @@ func (q *Queries) CreateStorageConnection(ctx context.Context, arg CreateStorage
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.Kind,
+		&i.Username,
+		&i.HostKey,
 	)
 	return i, err
 }
@@ -79,7 +88,7 @@ func (q *Queries) GetRegistryStorageID(ctx context.Context) (*int64, error) {
 }
 
 const getStorageConnection = `-- name: GetStorageConnection :one
-SELECT id, name, endpoint, region, bucket, path_style, credentials, created_at, updated_at, updated_by FROM storage_connections WHERE name = +?
+SELECT id, name, endpoint, region, bucket, path_style, credentials, created_at, updated_at, updated_by, kind, username, host_key FROM storage_connections WHERE name = +?
 `
 
 func (q *Queries) GetStorageConnection(ctx context.Context, name string) (StorageConnection, error) {
@@ -96,12 +105,15 @@ func (q *Queries) GetStorageConnection(ctx context.Context, name string) (Storag
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.Kind,
+		&i.Username,
+		&i.HostKey,
 	)
 	return i, err
 }
 
 const getStorageConnectionByID = `-- name: GetStorageConnectionByID :one
-SELECT id, name, endpoint, region, bucket, path_style, credentials, created_at, updated_at, updated_by FROM storage_connections WHERE id = +?
+SELECT id, name, endpoint, region, bucket, path_style, credentials, created_at, updated_at, updated_by, kind, username, host_key FROM storage_connections WHERE id = +?
 `
 
 func (q *Queries) GetStorageConnectionByID(ctx context.Context, id int64) (StorageConnection, error) {
@@ -118,12 +130,15 @@ func (q *Queries) GetStorageConnectionByID(ctx context.Context, id int64) (Stora
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.Kind,
+		&i.Username,
+		&i.HostKey,
 	)
 	return i, err
 }
 
 const listStorageConnections = `-- name: ListStorageConnections :many
-SELECT id, name, endpoint, region, bucket, path_style, credentials, created_at, updated_at, updated_by FROM storage_connections ORDER BY name
+SELECT id, name, endpoint, region, bucket, path_style, credentials, created_at, updated_at, updated_by, kind, username, host_key FROM storage_connections ORDER BY name
 `
 
 func (q *Queries) ListStorageConnections(ctx context.Context) ([]StorageConnection, error) {
@@ -146,6 +161,9 @@ func (q *Queries) ListStorageConnections(ctx context.Context) ([]StorageConnecti
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.UpdatedBy,
+			&i.Kind,
+			&i.Username,
+			&i.HostKey,
 		); err != nil {
 			return nil, err
 		}
@@ -179,9 +197,9 @@ func (q *Queries) SetRegistryStorage(ctx context.Context, arg SetRegistryStorage
 
 const updateStorageConnection = `-- name: UpdateStorageConnection :one
 UPDATE storage_connections
-SET name = ?, endpoint = ?, region = ?, bucket = ?, path_style = ?, credentials = ?, updated_at = ?, updated_by = ?
+SET name = ?, endpoint = ?, region = ?, bucket = ?, path_style = ?, username = ?, host_key = ?, credentials = ?, updated_at = ?, updated_by = ?
 WHERE id = +?
-RETURNING id, name, endpoint, region, bucket, path_style, credentials, created_at, updated_at, updated_by
+RETURNING id, name, endpoint, region, bucket, path_style, credentials, created_at, updated_at, updated_by, kind, username, host_key
 `
 
 type UpdateStorageConnectionParams struct {
@@ -190,6 +208,8 @@ type UpdateStorageConnectionParams struct {
 	Region      string
 	Bucket      string
 	PathStyle   bool
+	Username    string
+	HostKey     string
 	Credentials []byte
 	UpdatedAt   time.Time
 	UpdatedBy   string
@@ -203,6 +223,8 @@ func (q *Queries) UpdateStorageConnection(ctx context.Context, arg UpdateStorage
 		arg.Region,
 		arg.Bucket,
 		arg.PathStyle,
+		arg.Username,
+		arg.HostKey,
 		arg.Credentials,
 		arg.UpdatedAt,
 		arg.UpdatedBy,
@@ -220,6 +242,9 @@ func (q *Queries) UpdateStorageConnection(ctx context.Context, arg UpdateStorage
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.Kind,
+		&i.Username,
+		&i.HostKey,
 	)
 	return i, err
 }

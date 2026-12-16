@@ -64,7 +64,7 @@ decided.
 | [0036](0036-cloudflare-api.md) | Cloudflare tunnels, and domains through them, from Dock | accepted; superseded in part by [0062](0062-org-alerts-and-operators.md), [0068](0068-redirects-on-cloudflare-zones.md); amended by [0090](0090-wildcard-certificates.md) |
 | [0037](0037-analytics.md) | Dock Analytics | accepted; superseded in part by [0059](0059-analytics-area-and-slimmer-service-page.md); amended by [0085](0085-analytics-consent.md), [0087](0087-unguessable-generated-hostnames.md), [0101](0101-features-on-and-off.md), [0104](0104-analytics-belong-to-the-service.md), [0106](0106-dock-adds-the-analytics-script.md) |
 | [0038](0038-own-tokens.md) | Tokens in organization settings, your own on your account | accepted; superseded in part by [0080](0080-permissions-roles-groups-and-agents.md) |
-| [0039](0039-backups-on-storage-connections.md) | Backups on storage connections, and moving them | accepted |
+| [0039](0039-backups-on-storage-connections.md) | Backups on storage connections, and moving them | accepted; amended by [2026-12-15-sftp-webdav-backups](2026-12-15-sftp-webdav-backups.md) |
 | [0040](0040-traffic-counts-requests.md) | Traffic counts requests; visitors are Analytics' | accepted |
 | [0041](0041-sealed-values-bound-to-their-place.md) | Sealed values are bound to where they are stored | accepted |
 | [0042](0042-domain-verification.md) | Custom domains are verified with a TXT record | accepted |
@@ -162,6 +162,7 @@ decided.
 | [2026-12-13-no-promote](2026-12-13-no-promote.md) | No promote | accepted |
 | [2026-12-13-one-settings-tab-per-project](2026-12-13-one-settings-tab-per-project.md) | One Settings tab per project | accepted |
 | [2026-12-15-ignore-errors](2026-12-15-ignore-errors.md) | Ignore errors | accepted |
+| [2026-12-15-sftp-webdav-backups](2026-12-15-sftp-webdav-backups.md) | Backups to SFTP and WebDAV | accepted |
 | [2026-12-15-telegram-ntfy-channels](2026-12-15-telegram-ntfy-channels.md) | Telegram and ntfy alert channels | accepted |
 
 ## Template

@@ -69,7 +69,7 @@ export const consoleNav: ConsoleEntry[] = [
     icon: "history",
     pages: [
       { to: "/console/backups", label: "Backups" },
-      { to: "/console/storage", label: "Storage buckets" },
+      { to: "/console/storage", label: "Storage" },
       { to: "/console/registry", label: "Registry" },
     ],
   },

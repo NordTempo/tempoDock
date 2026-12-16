@@ -291,19 +291,23 @@ func (c *Core) pickStorage(ctx context.Context, name string) (store.StorageConne
 		if store.IsNotFound(err) {
 			return row, notFound("no storage connection named %s; `dock storage` lists them", name)
 		}
+		if err == nil {
+			err = needBucket(row)
+		}
 		return row, err
 	}
 	rows, err := c.store.ListStorageConnections(ctx)
 	if err != nil {
 		return store.StorageConnection{}, err
 	}
+	rows = slices.DeleteFunc(rows, func(r store.StorageConnection) bool { return r.Kind != string(apitypes.StorageS3) })
 	switch len(rows) {
 	case 0:
-		return store.StorageConnection{}, invalid("there is no storage connection yet; add the bucket with `dock storage add` first")
+		return store.StorageConnection{}, invalid("there is no S3 bucket connection yet; add the bucket with `dock storage add` first")
 	case 1:
 		return rows[0], nil
 	}
-	return store.StorageConnection{}, invalid("there are %d storage connections; name one with --storage", len(rows))
+	return store.StorageConnection{}, invalid("there are %d bucket connections; name one with --storage", len(rows))
 }
 
 func (c *Core) migrateRegistry(ctx context.Context, a Actor, from, to registryEnd) {

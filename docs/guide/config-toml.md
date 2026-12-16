@@ -30,6 +30,7 @@ running).
 | `[buildkit] cpus` | `0` | Read once, like `memory_mb` (`dock builder update NAME --cpus 4`); 0 is half the server's cores, at least two. A node on a Dock from before builders were set in Dock (node protocol 43) keeps its file's `memory_mb` and `cpus` until it is upgraded |
 | `[buildkit] timeout_minutes` | `30` | Read once, on the control plane, as every builder's build timeout (`dock builder update NAME --timeout 60`). A release's build log stops at 16 MB |
 | `[backup] restic_image` | `restic/restic:0.18.1@sha256:39d9…` | Where backup jobs get the restic binary, pinned by digest. Retention is set with `dock backup configure`, the repository with `dock backup move` |
+| `[backup] rclone_image` | `rclone/rclone:1.76.0@sha256:7cbe…` | Where backup jobs get the rclone binary that reaches SFTP and WebDAV storage, pinned by digest. Only servers backing up there pull it |
 | `[backup] snapshot_keep`, `snapshot_days` | `5`, `7` | [Volume snapshots](databases.md#snapshots) kept per service, and for how many days at most |
 | `[network] pool` | `10.213.0.0/16` | IPv4 range app networks get their addresses from, a /24 per environment. Keep it clear of your LAN and VPNs |
 | `[network] allow_private` | `[]` | Private CIDRs apps and builds may reach and servers may pull images from, e.g. `["192.168.10.20/32"]` for a NAS. See [App firewall](network.md#app-firewall) |

@@ -1427,6 +1427,9 @@ type StorageConnection struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	UpdatedBy   string
+	Kind        string
+	Username    string
+	HostKey     string
 }
 
 type Token struct {

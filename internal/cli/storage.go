@@ -5,24 +5,29 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
-// Storage connections (ADR 0034): S3-compatible buckets defined once, by
-// name, for what keeps data in object storage (the registry's images).
+// Storage connections (ADR 0034): S3-compatible buckets, SFTP servers and
+// WebDAV folders defined once, by name, for what keeps data off the
+// servers' disks (the registry's images, the backups).
 
 func newStorageCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "storage",
-		Short: "S3-compatible storage connections (admin)",
+		Short: "Storage connections: S3 buckets, SFTP servers, WebDAV folders (admin)",
 		Long: `List the storage connections: S3-compatible buckets (AWS, Hetzner Object
-Storage, Cloudflare R2, Backblaze B2, MinIO, Garage) defined once and used
-by what keeps data in object storage. The registry keeps its images in one
-after ` + "`dock registry migrate --to s3`" + `. Keys are never shown.`,
+Storage, Cloudflare R2, Backblaze B2, MinIO, Garage), SFTP servers and
+WebDAV folders, defined once and used by what keeps data off the servers'
+disks. Backups go to any kind after ` + "`dock backup move --storage NAME`" + `;
+the registry keeps its images in a bucket after
+` + "`dock registry migrate --to s3`" + `. Keys and passwords are never shown.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, err := g.connect()
@@ -38,9 +43,9 @@ after ` + "`dock registry migrate --to s3`" + `. Keys are never shown.`,
 					g.io.Detail("No storage connections. Add one with `dock storage add`.")
 					return nil
 				}
-				t := g.io.Table("name", "endpoint", "bucket", "region", "addressing", "used by")
+				t := g.io.Table("name", "kind", "address", "details", "used by")
 				for _, st := range list {
-					t.Row(st.Name, st.Endpoint, st.Bucket, orDash(st.Region), addressing(st.PathStyle), orDash(strings.Join(st.UsedBy, ", ")))
+					t.Row(st.Name, string(st.Kind), storageAddress(st), storageDetails(st), orDash(strings.Join(st.UsedBy, ", ")))
 				}
 				return t.Flush()
 			})
@@ -50,11 +55,31 @@ after ` + "`dock registry migrate --to s3`" + `. Keys are never shown.`,
 	return cmd
 }
 
-func addressing(pathStyle bool) string {
-	if pathStyle {
-		return "path"
+func storageAddress(st apitypes.Storage) string {
+	switch st.Kind {
+	case apitypes.StorageSFTP:
+		return st.User + "@" + st.Endpoint
+	case apitypes.StorageWebDAV:
+		return st.Endpoint
 	}
-	return "host"
+	return st.Endpoint + "/" + st.Bucket
+}
+
+func storageDetails(st apitypes.Storage) string {
+	switch st.Kind {
+	case apitypes.StorageSFTP:
+		return st.Auth + ", " + st.HostKey
+	case apitypes.StorageWebDAV:
+		return "user " + st.User
+	}
+	d := "path addressing"
+	if !st.PathStyle {
+		d = "host addressing"
+	}
+	if st.Region != "" {
+		d = "region " + st.Region + ", " + d
+	}
+	return d
 }
 
 func orDash(s string) string {
@@ -71,37 +96,114 @@ func readSecret(g *globals, cmdline string) (string, error) {
 	}
 	secret := strings.TrimSpace(string(b))
 	if secret == "" {
-		return "", usageError("--secret-access-key-stdin read nothing", fmt.Sprintf("Pipe the secret in: `printf %%s \"$SECRET\" | %s`.", cmdline))
+		return "", usageError("read nothing from stdin", fmt.Sprintf("Pipe the secret in: `printf %%s \"$SECRET\" | %s`.", cmdline))
 	}
 	return secret, nil
 }
 
+// storageLogin fills an SFTP or WebDAV login from the add and set
+// commands' flags: --sftp user@host[:port] or --webdav <url>, the
+// password from stdin or the private key from a file.
+type storageLogin struct {
+	sftp, webdav, user, keyFile, hostKey string
+	passwordStdin                        bool
+}
+
+func (l *storageLogin) flags(fs *pflag.FlagSet, adding bool) {
+	if adding {
+		fs.StringVar(&l.sftp, "sftp", "", "an SFTP server for backups: user@host or user@host:port")
+		fs.StringVar(&l.webdav, "webdav", "", "a WebDAV folder for backups: its URL")
+	}
+	fs.StringVar(&l.user, "user", "", "the WebDAV (or SFTP) user")
+	fs.BoolVar(&l.passwordStdin, "password-stdin", false, "read the SFTP or WebDAV password from stdin")
+	fs.StringVar(&l.keyFile, "key-file", "", "sign in to the SFTP server with this private key (unencrypted)")
+	fs.StringVar(&l.hostKey, "host-key", "", `pin the SFTP server's key ("ssh-ed25519 AAAA..."); default: the one it shows now`)
+}
+
+func (l *storageLogin) password(g *globals, cmdline string) (string, error) {
+	if !l.passwordStdin {
+		return "", nil
+	}
+	return readSecret(g, cmdline+" --password-stdin")
+}
+
+func (l *storageLogin) privateKey() (string, error) {
+	if l.keyFile == "" {
+		return "", nil
+	}
+	f, err := os.Open(l.keyFile)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	return string(b), err
+}
+
 func newStorageAddCmd(g *globals) *cobra.Command {
 	var req apitypes.CreateStorageRequest
+	var login storageLogin
 	pathStyle := true
 	var secretStdin bool
 	cmd := &cobra.Command{
-		Use:   "add <name> --endpoint <url> --bucket <bucket> --access-key-id <id> --secret-access-key-stdin",
-		Short: "Add an S3-compatible storage connection (admin)",
-		Long: `Add a bucket in any S3-compatible store. The endpoint is the store's base
-URL, without the bucket. Dock lists the bucket with the keys before saving,
-so a wrong endpoint, bucket, region or key fails here. Path-style
+		Use:   "add <name> (--endpoint <url> --bucket <bucket> ... | --sftp <user@host[:port]> ... | --webdav <url> ...)",
+		Short: "Add a storage connection: an S3 bucket, SFTP server or WebDAV folder (admin)",
+		Long: `Add a bucket in any S3-compatible store, an SFTP server or a WebDAV folder.
+Dock lists the bucket, or signs in, before saving, so a mistake fails here.
+
+A bucket's endpoint is the store's base URL, without the bucket. Path-style
 addressing (https://endpoint/bucket) is the default and works everywhere;
---path-style=false puts the bucket in the host name.`,
+--path-style=false puts the bucket in the host name.
+
+An SFTP server signs Dock in with a password (--password-stdin) or a key
+without a passphrase (--key-file). Dock pins the server's host key: the
+one --host-key gives, else the one it shows now, printed with its
+fingerprint to compare with your provider's. Backups go in a folder under
+the login directory.
+
+A WebDAV folder takes its URL, --user and --password-stdin; backups go in
+a folder under it. SFTP servers and WebDAV folders hold backups only; the
+registry needs a bucket.`,
 		Example: `  printf %s "$SECRET" | dock storage add hetzner --endpoint https://fsn1.your-objectstorage.com \
       --region fsn1 --bucket dock-images --access-key-id "$KEY_ID" --secret-access-key-stdin
-  printf %s "$SECRET" | dock storage add r2 --endpoint https://<account>.r2.cloudflarestorage.com \
-      --region auto --bucket dock-images --access-key-id "$KEY_ID" --secret-access-key-stdin`,
+  dock storage add storagebox --sftp u41233@u41233.your-storagebox.de:23 --key-file ~/.ssh/dock_backups
+  printf %s "$APP_PASSWORD" | dock storage add nas --webdav https://nas.example.com/remote.php/dav/files/dock \
+      --user dock --password-stdin`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !secretStdin {
-				return usageError("the secret access key is required", "Pipe it in with --secret-access-key-stdin; it never goes in an argument.")
+			req.Name = args[0]
+			switch {
+			case login.sftp != "" && login.webdav != "":
+				return usageError("--sftp and --webdav exclude each other", "A connection is one kind: pick one.")
+			case login.sftp != "":
+				user, host, ok := cutLast(login.sftp, "@")
+				if !ok || user == "" {
+					return usageError("--sftp needs the user: user@host or user@host:port", "Like --sftp u41233@u41233.your-storagebox.de:23.")
+				}
+				req.Kind, req.User, req.Endpoint = apitypes.StorageSFTP, user, host
+			case login.webdav != "":
+				req.Kind, req.Endpoint, req.User = apitypes.StorageWebDAV, login.webdav, login.user
+			default:
+				if !secretStdin {
+					return usageError("the secret access key is required", "Pipe it in with --secret-access-key-stdin; it never goes in an argument.")
+				}
+				secret, err := readSecret(g, "dock storage add ... --secret-access-key-stdin")
+				if err != nil {
+					return err
+				}
+				req.SecretAccessKey, req.PathStyle = secret, &pathStyle
 			}
-			secret, err := readSecret(g, "dock storage add ... --secret-access-key-stdin")
-			if err != nil {
-				return err
+			if req.Kind != "" {
+				pw, err := login.password(g, "dock storage add "+req.Name+" ...")
+				if err != nil {
+					return err
+				}
+				key, err := login.privateKey()
+				if err != nil {
+					return fmt.Errorf("read --key-file: %w", err)
+				}
+				req.Password, req.PrivateKey, req.HostKey = pw, key, login.hostKey
 			}
-			req.Name, req.SecretAccessKey, req.PathStyle = args[0], secret, &pathStyle
 			s, err := g.connect()
 			if err != nil {
 				return err
@@ -111,8 +213,17 @@ addressing (https://endpoint/bucket) is the default and works everywhere;
 				return err
 			}
 			return g.io.Print(st, func() error {
-				g.io.Successf("Added storage %s: bucket %s at %s", st.Name, st.Bucket, st.Endpoint)
-				g.io.Detail("Move the registry's images there with `dock registry migrate --to s3 --storage " + st.Name + "`.")
+				switch st.Kind {
+				case apitypes.StorageSFTP:
+					g.io.Successf("Added storage %s: SFTP server %s", st.Name, storageAddress(st))
+					g.io.Detail("Pinned its host key " + st.HostKey + "; compare it with the fingerprint your provider publishes.")
+				case apitypes.StorageWebDAV:
+					g.io.Successf("Added storage %s: WebDAV folder %s", st.Name, st.Endpoint)
+				default:
+					g.io.Successf("Added storage %s: bucket %s at %s", st.Name, st.Bucket, st.Endpoint)
+					g.io.Detail("Move the registry's images there with `dock registry migrate --to s3 --storage " + st.Name + "`.")
+				}
+				g.io.Detail("Send the backups there with `dock backup move --storage " + st.Name + "`.")
 				return nil
 			})
 		},
@@ -124,21 +235,37 @@ addressing (https://endpoint/bucket) is the default and works everywhere;
 	fs.StringVar(&req.AccessKeyID, "access-key-id", "", "access key ID")
 	fs.BoolVar(&secretStdin, "secret-access-key-stdin", false, "read the secret access key from stdin")
 	fs.BoolVar(&pathStyle, "path-style", pathStyle, "address the bucket in the URL's path; false puts it in the host name")
+	login.flags(fs, true)
 	return cmd
+}
+
+func cutLast(s, sep string) (before, after string, found bool) {
+	i := strings.LastIndex(s, sep)
+	if i < 0 {
+		return "", s, false
+	}
+	return s[:i], s[i+len(sep):], true
 }
 
 func newStorageSetCmd(g *globals) *cobra.Command {
 	var endpoint, region, bucket, accessKey string
-	var pathStyle, secretStdin bool
+	var pathStyle, secretStdin, trust bool
+	var login storageLogin
 	cmd := &cobra.Command{
 		Use:   "set <name> [flags]",
-		Short: "Change a storage connection: keys, region, addressing (admin)",
+		Short: "Change a storage connection: keys, passwords, host key, region (admin)",
 		Long: `Change a storage connection. Flags left out stay as they are; the bucket is
-listed again with the result. While the registry keeps its images in it,
-the endpoint and bucket stay (move the images with ` + "`dock registry migrate`" + `),
-and new keys restart the registry for a second.`,
-		Example: `  printf %s "$NEW_SECRET" | dock storage set hetzner --access-key-id "$NEW_KEY_ID" --secret-access-key-stdin`,
-		Args:    cobra.ExactArgs(1),
+listed again, or Dock signs in again, with the result. While something
+keeps data in it, the endpoint, bucket and user stay (move the data with
+` + "`dock registry migrate`" + ` or ` + "`dock backup move`" + `), and new keys for the
+registry's bucket restart the registry for a second.
+
+When an SFTP server's host key changed on purpose, --trust-host-key pins
+the one it shows now.`,
+		Example: `  printf %s "$NEW_SECRET" | dock storage set hetzner --access-key-id "$NEW_KEY_ID" --secret-access-key-stdin
+  dock storage set storagebox --key-file ~/.ssh/dock_backups_2
+  dock storage set storagebox --trust-host-key`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var req apitypes.UpdateStorageRequest
 			fs := cmd.Flags()
@@ -148,6 +275,7 @@ and new keys restart the registry for a second.`,
 			}{
 				"endpoint": {&endpoint, &req.Endpoint}, "region": {&region, &req.Region},
 				"bucket": {&bucket, &req.Bucket}, "access-key-id": {&accessKey, &req.AccessKeyID},
+				"user": {&login.user, &req.User}, "host-key": {&login.hostKey, &req.HostKey},
 			} {
 				if fs.Changed(name) {
 					*v.dst = v.src
@@ -163,6 +291,21 @@ and new keys restart the registry for a second.`,
 				}
 				req.SecretAccessKey = &secret
 			}
+			if login.passwordStdin {
+				pw, err := login.password(g, "dock storage set "+args[0])
+				if err != nil {
+					return err
+				}
+				req.Password = &pw
+			}
+			if login.keyFile != "" {
+				key, err := login.privateKey()
+				if err != nil {
+					return fmt.Errorf("read --key-file: %w", err)
+				}
+				req.PrivateKey = &key
+			}
+			req.TrustHostKey = trust
 			s, err := g.connect()
 			if err != nil {
 				return err
@@ -184,6 +327,8 @@ and new keys restart the registry for a second.`,
 	fs.StringVar(&accessKey, "access-key-id", "", "access key ID")
 	fs.BoolVar(&secretStdin, "secret-access-key-stdin", false, "read the secret access key from stdin")
 	fs.BoolVar(&pathStyle, "path-style", true, "address the bucket in the URL's path; false puts it in the host name")
+	fs.BoolVar(&trust, "trust-host-key", false, "pin the key the SFTP server shows now, after it changed")
+	login.flags(fs, false)
 	return cmd
 }
 
@@ -191,7 +336,7 @@ func newStorageRenameCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "rename <current> <new>",
 		Short: "Rename a storage connection (admin)",
-		Long:  `Rename a storage connection. What uses it (the registry) follows; nothing restarts and the bucket is untouched.`,
+		Long:  `Rename a storage connection. What uses it (the registry, the backups) follows; nothing restarts and what it holds is untouched.`,
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := g.connect()
@@ -216,11 +361,11 @@ func newStorageRemoveCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "remove <name>",
 		Short: "Remove a storage connection nothing uses (admin)",
-		Long:  `Remove a storage connection. The bucket and what is in it are left alone. Refused while the registry keeps its images in it.`,
+		Long:  `Remove a storage connection. The bucket, server or folder and what is in it are left alone. Refused while the registry or the backups keep data in it.`,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !yes {
-				if err := g.io.Confirm(fmt.Sprintf("Remove storage connection %s? The bucket is left as it is.", args[0]), "yes"); err != nil {
+				if err := g.io.Confirm(fmt.Sprintf("Remove storage connection %s? What it holds is left as it is.", args[0]), "yes"); err != nil {
 					return err
 				}
 			}

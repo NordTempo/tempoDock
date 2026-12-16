@@ -46,7 +46,9 @@ masked, for a service's newest 20 runs, to anyone with deploy access.
 Out of the box each server keeps a local restic repository in a Docker
 volume: **not off-box**. Losing the server loses them. Send them to any
 S3-compatible bucket (AWS S3, Hetzner, Cloudflare R2, Backblaze B2, MinIO,
-Garage): add it once as a storage connection, then move the backups there:
+Garage), an SFTP server (a storage box, a NAS) or a WebDAV folder
+(Nextcloud, a NAS share): add it once as a storage connection, then move the
+backups there:
 
 ```sh
 printf %s "$SECRET" | dock storage add hetzner-backups --endpoint https://hel1.your-objectstorage.com \
@@ -55,14 +57,34 @@ dock backup move --storage hetzner-backups          # folder dock-backups in the
 dock backup status                                   # where the backups are, and how the move went
 ```
 
-The console has the same: the Storage page, and **Move backups** on the
-Backups page. A move copies every repository holding backups into the
-bucket, checks the copy, points each backup at its copy (restores keep
-working), makes the bucket where new backups go, and then empties the old
-repositories. Backups and restores wait while it runs; a failure before the
-switch changes nothing. Between two buckets, both connections need the same
-endpoint and keys. A repository URL set with `dock backup configure`
-before this became a storage connection on update.
+```sh
+dock storage add storagebox --sftp u41233@u41233.your-storagebox.de:23 --key-file ~/.ssh/dock_backups
+printf %s "$APP_PASSWORD" | dock storage add nas --webdav https://nas.example.com/remote.php/dav/files/dock \
+  --user dock --password-stdin
+```
+
+Dock signs in before saving an SFTP server or WebDAV folder, so a wrong
+password fails at once. An SFTP server signs Dock in with a password
+(`--password-stdin`) or a private key without a passphrase (`--key-file`).
+Dock pins the server's host key when adding it and prints its fingerprint:
+compare it with the one your provider publishes. If the server's key is
+ever replaced, backups stop until you trust the new one with
+`dock storage set storagebox --trust-host-key`. Backups go in a folder
+(`dock-backups` unless `--path` says otherwise) under the login directory
+or the WebDAV URL. Jobs reach both through rclone, which a server pulls the
+first time it backs up there. Point-in-time restore keeps its WAL in a
+bucket, so it needs backups in one, and so does bringing back a lost
+control plane in one command ([Recover a lost server](recover.md)).
+
+The console has the same: the Storage page (one address field:
+`s3://host/bucket`, `sftp://user@host:port` or a WebDAV `https://` URL),
+and **Move to storage** on the Backups page. A move copies every repository
+holding backups into the new place, checks the copy, points each backup at
+its copy (restores keep working), makes it where new backups go, and then
+empties the old repositories. Backups and restores wait while it runs; a
+failure before the switch changes nothing. Between two buckets, both
+connections need the same endpoint and keys. A repository URL set with
+`dock backup configure` before this became a storage connection on update.
 
 The repository password is made on first use; **store it** in your password
 manager: without it nobody can read the backups, including you after losing

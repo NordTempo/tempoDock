@@ -4,12 +4,14 @@ import type { components } from "../../api/schema";
 import { useAction } from "../../data/action";
 import { registryKey } from "../registry/data";
 
-// Storage connections (ADR 0034): S3-compatible buckets defined once and
+// Storage connections (ADR 0034): S3-compatible buckets, SFTP servers and
+// WebDAV folders defined once, by name.
 
 type Schemas = components["schemas"];
 export type Storage = Schemas["Storage"];
 export type NewStorage = Schemas["CreateStorageRequest"];
 export type StorageChange = Schemas["UpdateStorageRequest"];
+export type StorageCheck = Schemas["StorageCheck"];
 
 export const storageKey = ["storage"] as const;
 
@@ -28,6 +30,14 @@ const useStorageAction = <Vars, Data>(
 export const useAddStorage = () =>
   useStorageAction((input: NewStorage) =>
     body(api.POST("/api/v1/storage", { body: input })),
+  );
+
+/** Checks a connection without saving it; an SFTP server answers its host key. */
+export const useCheckStorage = () =>
+  useAction(
+    (input: NewStorage) =>
+      body(api.POST("/api/v1/storage/check", { body: input })),
+    () => [],
   );
 
 export const useUpdateStorage = () =>

@@ -49,23 +49,32 @@ func registerStorage(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "list-storage", Method: http.MethodGet, Path: Prefix + "/storage",
 		Summary: "List storage connections", Tags: tags,
-		Description: "The S3-compatible buckets defined for Dock, and what keeps data in each. Keys are never returned. Operators only.",
+		Description: "The S3-compatible buckets, SFTP servers and WebDAV folders defined for Dock, and what keeps data in each. Keys and passwords are never returned. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, _ *struct{}) (*out[[]apitypes.Storage], error) {
 		return reply(s.core.ListStorage(ctx, actor))
 	})
 	authed(s, a, huma.Operation{
 		OperationID: "create-storage", Method: http.MethodPost, Path: Prefix + "/storage",
 		Summary: "Add a storage connection", Tags: tags, DefaultStatus: http.StatusCreated,
-		Description: "An S3-compatible bucket: endpoint, region, bucket, keys and addressing. Dock lists the bucket with the keys before saving it, so a mistake fails here (400, saying what to check). Operators only.",
+		Description: "An S3-compatible bucket (endpoint, region, bucket, keys and addressing), an SFTP server (host:port, user, password or private key, host key) or a WebDAV folder (URL, user, password); SFTP and WebDAV take backups only. Dock lists the bucket, or signs in, before saving it, so a mistake fails here (400, saying what to check). An SFTP server's key is pinned: the one given, else the one it shows. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Body apitypes.CreateStorageRequest
 	}) (*out[apitypes.Storage], error) {
 		return reply(s.core.AddStorage(ctx, actor, in.Body))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "check-storage", Method: http.MethodPost, Path: Prefix + "/storage/check",
+		Summary: "Check a storage connection without saving it", Tags: tags,
+		Description: "The same check adding it runs. For an SFTP server it answers with the host key the server showed and its fingerprint, to compare with the provider's and send back as host_key when adding it. Operators only.",
+	}, func(ctx context.Context, actor core.Actor, in *struct {
+		Body apitypes.CreateStorageRequest
+	}) (*out[apitypes.StorageCheck], error) {
+		return reply(s.core.CheckStorage(ctx, actor, in.Body))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "update-storage", Method: http.MethodPatch, Path: one,
 		Summary: "Change a storage connection", Tags: tags,
-		Description: "Fields left out stay as they are; name renames it, and what uses it follows. The bucket is listed again unless only the name changed. While the registry keeps its images in it, the endpoint and bucket can't change (409), and new keys restart the registry. Operators only.",
+		Description: "Fields left out stay as they are; name renames it, and what uses it follows. The bucket is listed again, or Dock signs in again, unless only the name changed. While something keeps data in it, the endpoint, bucket and user can't change (409), and new keys for the registry's bucket restart the registry. trust_host_key pins the key an SFTP server shows now, after it changed. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		StoragePath
 		Body apitypes.UpdateStorageRequest
@@ -75,7 +84,7 @@ func registerStorage(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "remove-storage", Method: http.MethodDelete, Path: one,
 		Summary: "Remove a storage connection", Tags: tags, DefaultStatus: http.StatusNoContent,
-		Description: "The bucket and its contents are left alone. 409 while the registry keeps its images in it. Operators only.",
+		Description: "The bucket, server or folder and its contents are left alone. 409 while the registry or the backups keep data in it. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *StoragePath) (*struct{}, error) {
 		return nil, s.core.RemoveStorage(ctx, actor, in.Storage)
 	})

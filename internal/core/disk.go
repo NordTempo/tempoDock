@@ -197,7 +197,7 @@ func (c *Core) diskParts(srv store.Server, du node.DiskUsage, host node.HostStat
 			backups += v.Bytes
 		case strings.HasPrefix(v.Name, snapshotVolumePrefix):
 			snapshots += v.Bytes
-		case strings.HasPrefix(v.Name, resticVolumePrefix):
+		case strings.HasPrefix(v.Name, resticVolumePrefix), strings.HasPrefix(v.Name, rcloneVolumePrefix):
 			restic += v.Bytes
 		case v.Service != "":
 			name, ok := names[v.Service]
@@ -240,7 +240,7 @@ func (c *Core) diskParts(srv store.Server, du node.DiskUsage, host node.HostStat
 	add(apitypes.DiskDock, diskPartScanDB, "Grype's database for image scans; downloaded again if removed", scanDB-leftovers, 0)
 	add(apitypes.DiskDock, "local backups", "restic repository on this server, not off-box", backups, 0)
 	add(apitypes.DiskDock, "volume snapshots", "copies of volumes kept on this server (dock volume snapshot)", snapshots, 0)
-	add(apitypes.DiskDock, "backup tool", "the restic binary backups run", restic, 0)
+	add(apitypes.DiskDock, "backup tool", "the restic (and rclone) binaries backups run", restic, 0)
 	add(apitypes.DiskDock, "other volumes", "Dock's other volumes", dockVolumes, 0)
 	add(apitypes.DiskOther, "volumes not Dock's", "", du.OtherVolumes+otherVolumes, 0)
 

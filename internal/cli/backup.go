@@ -23,7 +23,8 @@ func newBackupCmd(g *globals) *cobra.Command {
 		Short: "Back up and restore stateful services",
 		Long: `Every service with a volume is backed up daily with restic: template databases
 with their own tool (pg_dump, Redis snapshots), other volumes file by file.
-Until they are moved to a bucket (dock backup move) backups stay on each
+Until they are moved to a bucket, SFTP server or WebDAV folder (dock backup
+move) backups stay on each
 server, not off-box. A database restores into a new service, and the live
 one is never touched; any other service's volumes restore in place, after a
 safety snapshot, or into a copy of the service (--as). Once a week the
@@ -123,7 +124,7 @@ func printBackups(g *globals, b apitypes.ServiceBackups) error {
 		g.io.Warnf("%s", b.Warning)
 	}
 	if !b.OffBox {
-		g.io.Warnf("Backups stay on the service's server. Add a bucket with `dock storage add`, then `dock backup move --storage <name>`.")
+		g.io.Warnf("Backups stay on the service's server. Add a bucket, SFTP server or WebDAV folder with `dock storage add`, then `dock backup move --storage <name>`.")
 	}
 	printPITR(g, b.PITR)
 	if len(b.Runs) == 0 {
@@ -704,7 +705,7 @@ func printBackupSettings(g *globals, set apitypes.BackupSettings) error {
 		}
 	}
 	if !set.OffBox {
-		g.io.Warnf("Backups are not off-box: losing a server loses its backups. Add a bucket with `dock storage add`, then `dock backup move --storage <name>`.")
+		g.io.Warnf("Backups are not off-box: losing a server loses its backups. Add a bucket, SFTP server or WebDAV folder with `dock storage add`, then `dock backup move --storage <name>`.")
 	}
 	return nil
 }
@@ -868,17 +869,19 @@ func newBackupMoveCmd(g *globals) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "move --storage <name> [--path <folder>]",
-		Short: "Move the backups to a storage connection's bucket (admin)",
+		Short: "Move the backups to a storage connection (admin)",
 		Long: `Copy every repository holding backups (each server's local one, or the
-current bucket's) into a folder of the storage connection's bucket, check the
-copy, point every backup at its copy so it stays restorable, make the bucket
-where new backups go, and empty the old repositories. It runs in the
+current storage's) into a folder of the storage connection (a bucket, an SFTP
+server or a WebDAV folder), check the copy, point every backup at its copy so
+it stays restorable, make it where new backups go, and empty the old
+repositories. It runs in the
 background; ` + "`dock backup status`" + ` shows how it goes. Backups and restores
 started meanwhile are refused; scheduled ones wait. A failure before the
 switch changes nothing.
 
 From one bucket to another, both connections need the same endpoint and
-keys: restic copies with one set.`,
+keys: restic copies with one set. Point-in-time restore keeps its WAL in a
+bucket, so it must be off to move to an SFTP server or WebDAV folder.`,
 		Example: `  dock storage add hetzner-backups ...     # once
   dock backup move --storage hetzner-backups
   dock backup move --storage hetzner-backups --path dock/backups`,

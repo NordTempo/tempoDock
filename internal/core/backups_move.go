@@ -40,13 +40,14 @@ type moveSource struct {
 }
 
 // MoveBackups moves the backups into a folder (req.Path, default
-// dock-backups) of a storage connection's bucket and makes it where new
-// backups go. It answers with the settings, the move running, and works
-// in the background; backup.moved or backup.move_failed is audited at the
-// end. A failure before the switch changes nothing but a partial copy in
-// the bucket, which a new move continues. Refused while backups or
-// restores run. From a bucket it needs the same endpoint and keys (restic
-// copies with one set). Operators only.
+// dock-backups) of a storage connection (a bucket, an SFTP server or a
+// WebDAV folder) and makes it where new backups go. It answers with the
+// settings, the move running, and works in the background; backup.moved
+// or backup.move_failed is audited at the end. A failure before the
+// switch changes nothing but a partial copy in the target, which a new
+// move continues. Refused while backups or restores run. Between two
+// buckets it needs the same endpoint and keys (restic copies with one
+// set). Operators only.
 func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackupsRequest) (apitypes.BackupSettings, error) {
 	if err := a.requirePlatform(BackupsManage, "moving backups"); err != nil {
 		return apitypes.BackupSettings{}, err
@@ -65,15 +66,20 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 	if err != nil {
 		return apitypes.BackupSettings{}, err
 	}
-	b, err := c.bucketOf(conn)
+	to, err := c.specOf(conn)
 	if err != nil {
 		return apitypes.BackupSettings{}, err
+	}
+	if to.Kind != apitypes.StorageS3 {
+		if err := c.pitrNeedsBucket(ctx, conn.Name, to.Kind); err != nil {
+			return apitypes.BackupSettings{}, err
+		}
 	}
 	set, err := c.backupSettings(ctx)
 	if err != nil {
 		return apitypes.BackupSettings{}, err
 	}
-	targetURL := backup.S3URL(conn.Endpoint, conn.Bucket, path)
+	targetURL := to.repoURL(path)
 	if targetURL == set.Repository {
 		return apitypes.BackupSettings{}, invalid("backups go to %s already", targetURL)
 	}
@@ -81,8 +87,8 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 	if err != nil {
 		return apitypes.BackupSettings{}, err
 	}
-	target := backup.Repo{URL: targetURL, AccessKeyID: b.AccessKeyID, SecretAccessKey: b.SecretAccessKey, Region: b.Region, PathStyle: b.PathStyle, Password: cur.Password}
-	sources, err := c.moveSources(ctx, set, cur, b, path)
+	target := to.repo(path, cur.Password)
+	sources, err := c.moveSources(ctx, set, cur, to, path)
 	if err != nil {
 		return apitypes.BackupSettings{}, err
 	}
@@ -118,7 +124,7 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 	return c.GetBackupSettings(ctx, a, false)
 }
 
-func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur backup.Repo, to s3.Bucket, toPath string) ([]moveSource, error) {
+func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur backup.Repo, to storageSpec, toPath string) ([]moveSource, error) {
 	if set.Repository != "" {
 		if set.StorageID == nil {
 			return nil, invalid("backups go to %s, set before storage connections; restart the daemon so it becomes one, then move", set.Repository)
@@ -127,18 +133,24 @@ func (c *Core) moveSources(ctx context.Context, set store.BackupSetting, cur bac
 		if err != nil {
 			return nil, err
 		}
-		from, err := c.bucketOf(conn)
+		from, err := c.specOf(conn)
 		if err != nil {
 			return nil, err
 		}
-		if !strings.EqualFold(from.Endpoint, to.Endpoint) || from.AccessKeyID != to.AccessKeyID || from.PathStyle != to.PathStyle {
-			return nil, invalid("moving backups between buckets needs the same endpoint, keys and addressing: restic copies with one set of keys")
+		bothBuckets := from.Kind == apitypes.StorageS3 && to.Kind == apitypes.StorageS3
+		if bothBuckets && (!strings.EqualFold(from.Endpoint, to.Endpoint) || from.AccessKeyID != to.AccessKeyID || from.PathStyle != to.PathStyle || from.Region != to.Region) {
+			return nil, invalid("moving backups between buckets needs the same endpoint, keys, region and addressing: restic copies with one set of keys")
 		}
-
-		if from.Name == to.Name && nested(set.StoragePath, toPath) {
-			return nil, invalid("folder %q and %q in bucket %s contain one another; pick a folder outside the current one", set.StoragePath, toPath, to.Name)
+		samePlace := from.Kind == to.Kind && strings.EqualFold(from.Endpoint, to.Endpoint) && from.Bucket == to.Bucket && from.User == to.User
+		if samePlace && nested(set.StoragePath, toPath) {
+			return nil, invalid("folder %q and %q in %s contain one another; pick a folder outside the current one", set.StoragePath, toPath, to.where())
 		}
-		return []moveSource{{label: set.Repository, serverID: c.localID, server: c.localName(), from: cur, bucket: &from, prefix: set.StoragePath}}, nil
+		src := moveSource{label: set.Repository, serverID: c.localID, server: c.localName(), from: cur, prefix: set.StoragePath}
+		if from.Kind == apitypes.StorageS3 {
+			b := from.bucket()
+			src.bucket = &b
+		}
+		return []moveSource{src}, nil
 	}
 	ids, err := c.store.ListLocalBackupServers(ctx)
 	if err != nil {
@@ -347,6 +359,13 @@ func (c *Core) move(ctx context.Context, sources []moveSource, target backup.Rep
 }
 
 func (c *Core) emptySource(ctx context.Context, src moveSource) error {
+	if src.from.Remote != nil {
+		_, err := c.runResticJob(ctx, c.localID, c.rt, src.from, node.JobSpec{
+			Name: fmt.Sprintf("dock_backup_move_empty_%d", now().UnixNano()), Image: c.cfg.Backup.ResticImage,
+			Labels: node.Labels{ControlPlane: c.install}, Script: backup.PurgeScript, Env: src.from.Env(),
+		})
+		return err
+	}
 	if src.bucket != nil {
 		if src.prefix == "" {
 			return errors.New("it is the bucket's root; Dock only deletes a folder")
@@ -470,7 +489,7 @@ func (c *Core) convertBackupRepository(ctx context.Context) error {
 		}
 		name = base + "-" + strconv.Itoa(i)
 	}
-	sealed, err := c.sealKeys(s3.Bucket{AccessKeyID: keys.AccessKeyID, SecretAccessKey: keys.SecretAccessKey}, name)
+	sealed, err := c.sealKeys(storageKeys{AccessKeyID: keys.AccessKeyID, SecretAccessKey: keys.SecretAccessKey}, name)
 	if err != nil {
 		return err
 	}
@@ -478,7 +497,7 @@ func (c *Core) convertBackupRepository(ctx context.Context) error {
 	t := now()
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		conn, err := q.CreateStorageConnection(ctx, store.CreateStorageConnectionParams{
-			Name: name, Endpoint: endpoint, Region: keys.Region, Bucket: bucket,
+			Name: name, Kind: string(apitypes.StorageS3), Endpoint: endpoint, Region: keys.Region, Bucket: bucket,
 
 			PathStyle:   !strings.Contains(endpoint, "amazonaws.com"),
 			Credentials: sealed, CreatedAt: t, UpdatedAt: t, UpdatedBy: "system",
