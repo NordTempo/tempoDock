@@ -395,8 +395,8 @@ function CredentialsForm({
   const p = providers[provider];
   const [name, setName] = useState(connection?.name ?? "");
   const [values, setValues] = useState<DNSCredentials>({});
-  const [endpoint, setEndpoint] = useState<(typeof endpoints)[number]>(
-    endpoints[0],
+  const [endpoint, setEndpoint] = useState<(typeof endpoints)[number] | "">(
+    connection ? "" : endpoints[0],
   );
   const pending = add.isPending || update.isPending;
   const v = useValidation();
@@ -412,7 +412,7 @@ function CredentialsForm({
       return;
     const credentials: DNSCredentials = {
       ...Object.fromEntries(p.fields.map((f) => [f, values[f]?.trim()])),
-      ...(provider === "ovh" && { endpoint }),
+      ...(provider === "ovh" && endpoint && { endpoint }),
     };
     if (!connection) {
       add.mutate(
@@ -428,7 +428,7 @@ function CredentialsForm({
   };
 
   const vars = p.fields.map((f) => `"$${f.toUpperCase()}"`).join(" ");
-  const ovh = provider === "ovh" ? ` --endpoint ${endpoint}` : "";
+  const ovh = provider === "ovh" && endpoint ? ` --endpoint ${endpoint}` : "";
   const cli = connection
     ? `printf '%s\\n' ${vars} | dock dns set ${connection.name} --credentials-stdin${ovh}${flag(scope)}`
     : `printf '%s\\n' ${vars} | dock dns add ${name.trim() || "<name>"} --provider ${provider} --credentials-stdin${ovh}${flag(scope)}`;
@@ -468,10 +468,11 @@ function CredentialsForm({
             <select
               value={endpoint}
               onChange={(e) =>
-                setEndpoint(e.target.value as (typeof endpoints)[number])
+                setEndpoint(e.target.value as (typeof endpoints)[number] | "")
               }
               className="field font-mono"
             >
+              {connection && <option value="">unchanged</option>}
               {endpoints.map((e) => (
                 <option key={e}>{e}</option>
               ))}

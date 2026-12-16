@@ -23,6 +23,9 @@ type memDNS struct {
 	records map[string]map[string][]string
 	deny    bool
 	token   string
+	// failAfterAdd makes the next Add store its values, then fail as a
+	// call whose answer never came back does.
+	failAfterAdd bool
 }
 
 func newMemDNS(zones ...string) *memDNS {
@@ -66,6 +69,10 @@ func (m *memDNS) Add(_ context.Context, _ dnsprovider.Zone, name, typ string, va
 		m.records[name] = map[string][]string{}
 	}
 	m.records[name][typ] = append(m.records[name][typ], values...)
+	if m.failAfterAdd {
+		m.failAfterAdd = false
+		return &dnsprovider.Error{Kind: dnsprovider.Hetzner, Op: "add records", Status: http.StatusBadGateway, Message: "bad gateway"}
+	}
 	return nil
 }
 
@@ -174,6 +181,26 @@ func TestDNSProviderDomain(t *testing.T) {
 	if txt := m.at("shop.example.com", "TXT"); len(txt) != 1 {
 		t.Errorf("TXT after removal: %v", txt)
 	}
+}
+
+// TestDNSProviderAddFailedAfterWriting: a value the provider stored
+// before the call failed is still Dock's, and goes with the domain.
+func TestDNSProviderAddFailedAfterWriting(t *testing.T) {
+	m := newMemDNS("example.com")
+	m.failAfterAdd = true
+	h := dnsHarness(t, m)
+	web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
+	if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "shop.example.com", DNS: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.until("the failed attempt", func() bool {
+		d := h.domainDNS(web, "shop.example.com")
+		return d != nil && strings.Contains(d.Reason, "bad gateway")
+	})
+	if err := h.c.RemoveDomain(h.ctx, testSystem, web, "shop.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	h.until("the stored value removed", func() bool { return len(m.at("shop.example.com", "A")) == 0 })
 }
 
 // TestDNSProviderDenied: once the provider refuses the credentials the

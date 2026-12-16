@@ -180,8 +180,8 @@ type httpClient struct {
 	http *http.Client
 }
 
-// do sends one call and decodes a 2xx body into out (JSON unless xml is
-// set by the caller through decode). auth adds the credentials.
+// do sends one call; auth adds the credentials, and decode, when set,
+// reads a 2xx body.
 func (h *httpClient) do(ctx context.Context, op, method, path string, body []byte, auth func(*http.Request, []byte), decode func([]byte) error) error {
 	req, err := http.NewRequestWithContext(ctx, method, h.api+path, bytes.NewReader(body))
 	if err != nil {

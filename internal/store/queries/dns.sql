@@ -46,12 +46,13 @@ INSERT INTO dns_zones (connection_id, zone_id, name) VALUES (?, ?, ?);
 -- name: SaveDNSRecord :execrows
 -- Gives a domain's hostname its records through a connection, pending.
 -- A row being deleted (absent, or its domain gone) comes back for the
--- domain, keeping what Dock added; a live domain's row is never taken
--- over.
+-- domain, keeping what Dock added through the same connection; a live
+-- domain's row is never taken over.
 INSERT INTO dns_records (hostname, domain_id, connection_id, zone_id, zone_name, updated_at)
 VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (hostname) DO UPDATE SET
     domain_id = excluded.domain_id, connection_id = excluded.connection_id, zone_id = excluded.zone_id, zone_name = excluded.zone_name,
+    added = CASE WHEN dns_records.connection_id = excluded.connection_id THEN dns_records.added ELSE '' END,
     want = 'present', status = 'pending', reason = '',
     attempts = 0, retry_at = NULL, gen = dns_records.gen + 1, updated_at = excluded.updated_at
 WHERE dns_records.want = 'absent' OR dns_records.domain_id IS NULL;

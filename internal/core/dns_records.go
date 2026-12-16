@@ -253,7 +253,7 @@ func (c *Core) dnsConnFor(ctx context.Context, conns map[int64]*dnsConn, id int6
 	return dc, nil
 }
 
-// added parses dns_records.added: "TYPE value" per line.
+// parseAdded parses dns_records.added: "TYPE value" per line.
 func parseAdded(s string) map[string][]string {
 	out := map[string][]string{}
 	for line := range strings.Lines(s) {
@@ -334,6 +334,8 @@ func (c *Core) workDNSRecord(ctx context.Context, conns map[int64]*dnsConn, r st
 
 // syncDNSValues adds the values of want the provider lacks and removes
 // those Dock added (added, updated as it goes) that want no longer has.
+// A value counts as added before the call, so one the provider made
+// before failing is still Dock's to remove.
 func (c *Core) syncDNSValues(ctx context.Context, dc *dnsConn, r store.DnsRecord, want, added map[string][]string) error {
 	z := dnsprovider.Zone{ID: r.ZoneID, Name: r.ZoneName}
 	have := map[string][]string{}
@@ -359,10 +361,14 @@ func (c *Core) syncDNSValues(ctx context.Context, dc *dnsConn, r store.DnsRecord
 			}
 		}
 		if len(add) > 0 {
+			for _, v := range add {
+				if !slices.Contains(added[typ], v) {
+					added[typ] = append(added[typ], v)
+				}
+			}
 			if err := dc.p.Add(ctx, z, r.Hostname, typ, add); err != nil {
 				return err
 			}
-			added[typ] = append(added[typ], add...)
 		}
 		if len(drop) > 0 {
 			if err := dc.p.Remove(ctx, z, r.Hostname, typ, drop); err != nil {

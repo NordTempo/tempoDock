@@ -345,6 +345,13 @@ func (c *Core) UpdateDNS(ctx context.Context, a Actor, platform bool, name strin
 	var changed *zoneChange
 	if req.Credentials != nil {
 		creds := toCredentials(*req.Credentials)
+		if creds.Endpoint == "" && dnsprovider.Kind(row.Provider) == dnsprovider.OVH {
+			old, err := c.dnsCredentials(row)
+			if err != nil {
+				return apitypes.DNSConnection{}, err
+			}
+			creds.Endpoint = old.Endpoint
+		}
 		if err := creds.Check(dnsprovider.Kind(row.Provider)); err != nil {
 			return apitypes.DNSConnection{}, invalid("%v", err)
 		}
@@ -573,7 +580,16 @@ func (c *Core) rehomeDNSRecords(ctx context.Context, q *store.Queries, conn stor
 	return failed, nil
 }
 
-const dnsCheckParallel = 8
+// dnsCheckParallel is how many zones checkDNS reads at once: Route 53
+// allows an account five requests a second, and Porkbun answers each
+// read with the whole zone.
+func dnsCheckParallel(kind dnsprovider.Kind) int {
+	switch kind {
+	case dnsprovider.Route53, dnsprovider.Porkbun:
+		return 1
+	}
+	return 8
+}
 
 // checkDNS signs in with creds, lists the zones and reads one name in
 // each, a few at a time; zones it may not read are left out.
@@ -590,7 +606,7 @@ func (c *Core) checkDNS(ctx context.Context, kind dnsprovider.Kind, creds dnspro
 	}
 	readable := make([]bool, len(zones))
 	errs := make([]error, len(zones))
-	sem := make(chan struct{}, dnsCheckParallel)
+	sem := make(chan struct{}, dnsCheckParallel(kind))
 	var wg sync.WaitGroup
 	for i, z := range zones {
 		goErr(&wg, c.log, "checking a DNS zone", &errs[i], func() error {

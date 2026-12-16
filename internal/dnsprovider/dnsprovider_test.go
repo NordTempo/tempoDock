@@ -204,7 +204,8 @@ func ovhFake(t *testing.T, d *zoneData) http.HandlerFunc {
 			if m["fieldType"] == "TXT" {
 				v = quote(v) // OVH hands TXT targets back quoted.
 			}
-			d.add(fqdn(m["subDomain"].(string)), m["fieldType"].(string), v)
+			id := d.add(fqdn(m["subDomain"].(string)), m["fieldType"].(string), v)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id})
 		case len(p) == 5 && r.Method == http.MethodGet:
 			id, _ := strconv.Atoi(p[4])
 			rec := d.recs[id]
@@ -370,6 +371,34 @@ func TestProviders(t *testing.T) {
 				t.Fatalf("error carries the credentials: %v", err)
 			}
 		})
+	}
+}
+
+// TestOVHUnpublished: when OVH won't publish the zone after an add, the
+// records just made are taken back, so a later attempt adds them again
+// instead of finding them listed but never served.
+func TestOVHUnpublished(t *testing.T) {
+	d := newZoneData()
+	fake := ovhFake(t, d)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/refresh") {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"message":"try later"}`)
+			return
+		}
+		fake(w, r)
+	}))
+	defer srv.Close()
+	p, err := New(OVH, Credentials{KeyID: "ak", Secret: "as", ConsumerKey: "ck"}, Options{API: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := Zone{ID: "example.com", Name: "example.com"}
+	if err := p.Add(context.Background(), z, "shop.example.com", "A", []string{"192.0.2.1"}); err == nil {
+		t.Fatal("add succeeded without a published zone")
+	}
+	if left := d.at("shop.example.com"); len(left) != 0 {
+		t.Fatalf("records left unpublished: %v", left)
 	}
 }
 

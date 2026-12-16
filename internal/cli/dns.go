@@ -247,7 +247,7 @@ connection's zones, and --shared=false stops that.
 		},
 	}
 	cmd.Flags().BoolVar(&credsStdin, "credentials-stdin", false, "read the credentials from stdin, one value per line")
-	cmd.Flags().StringVar(&endpoint, "endpoint", "", "OVH's API region: ovh-eu (default), ovh-ca or ovh-us")
+	cmd.Flags().StringVar(&endpoint, "endpoint", "", "OVH's API region: ovh-eu, ovh-ca or ovh-us; the current one when left out")
 	cmd.Flags().BoolVar(&shared, "shared", false, "with --platform: every organization's domains may use its zones")
 	return cmd
 }

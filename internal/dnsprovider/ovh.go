@@ -133,13 +133,25 @@ func (p *ovh) Add(ctx context.Context, z Zone, name, typ string, values []string
 	if len(values) == 0 {
 		return nil
 	}
+	var created []int64
 	for _, v := range values {
+		var rec struct {
+			ID int64 `json:"id"`
+		}
 		if err := p.call(ctx, "add a "+typ+" record at "+name, http.MethodPost, "/domain/zone/"+url.PathEscape(z.ID)+"/record",
-			map[string]any{"fieldType": typ, "subDomain": relative(name, z.Name), "target": v, "ttl": recordTTL}, nil); err != nil {
+			map[string]any{"fieldType": typ, "subDomain": relative(name, z.Name), "target": v, "ttl": recordTTL}, &rec); err != nil {
 			return err
 		}
+		created = append(created, rec.ID)
 	}
-	return p.refresh(ctx, z)
+	err := p.refresh(ctx, z)
+	if err != nil {
+		for _, id := range created {
+			_ = p.call(context.WithoutCancel(ctx), "delete a "+typ+" record at "+name, http.MethodDelete,
+				"/domain/zone/"+url.PathEscape(z.ID)+"/record/"+strconv.FormatInt(id, 10), nil, nil)
+		}
+	}
+	return err
 }
 
 func (p *ovh) Remove(ctx context.Context, z Zone, name, typ string, values []string) error {
