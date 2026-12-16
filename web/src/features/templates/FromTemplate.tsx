@@ -126,6 +126,11 @@ export function FromTemplate({
     shown.find((x) => x.name === picked) ??
     shown[0] ??
     all.find((x) => x.name === picked);
+  if (t && t.name !== picked) {
+    setPicked(t.name);
+    setTyped(null);
+    setInputs({});
+  }
 
   function pick(next: AppTemplate | undefined) {
     if (!next || next.name === t?.name) return;
