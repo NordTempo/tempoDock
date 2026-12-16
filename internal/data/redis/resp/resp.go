@@ -64,7 +64,7 @@ func (e *ServerError) Error() string { return e.Msg }
 
 // Code is the error reply's first word: "WRONGPASS", "NOPERM", "ERR".
 func (e *ServerError) Code() string {
-	for i := 0; i < len(e.Msg); i++ {
+	for i := range len(e.Msg) {
 		if e.Msg[i] == ' ' {
 			return e.Msg[:i]
 		}

@@ -168,7 +168,7 @@ func (c *Core) StartSSO(ctx context.Context, req apitypes.SSOStartRequest, clien
 		}
 	}
 	authURL := c.oauthConfig(p, prov, "").AuthCodeURL(state, opts...)
-	return SSOStart{SSOStart: apitypes.SSOStart{URL: authURL}, Binding: binding}, nil
+	return SSOStart{URL: authURL, Binding: binding}, nil
 }
 
 func ssoConfirmOptions(kind string) []oauth2.AuthCodeOption {
@@ -653,7 +653,7 @@ func dropSetUp(ctx context.Context, q *store.Queries, userID int64) (factors int
 	if err := q.ClearFactorFailures(ctx, userID); err != nil {
 		return 0, nil, err
 	}
-	tokens, err = q.RevokeUserTokens(ctx, store.RevokeUserTokensParams{Now: ptr(now()), UserID: &userID})
+	tokens, err = q.RevokeUserTokens(ctx, store.RevokeUserTokensParams{Now: new(now()), UserID: &userID})
 	return factors, tokens, err
 }
 

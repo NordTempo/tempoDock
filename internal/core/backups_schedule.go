@@ -82,7 +82,7 @@ func (c *Core) UpdateBackupSchedule(ctx context.Context, a Actor, ref ServiceRef
 		if *req.Hour < 0 || *req.Hour > 23 {
 			return apitypes.ServiceBackups{}, invalid("hour must be between 0 and 23")
 		}
-		params.Hour = ptr(int64(*req.Hour))
+		params.Hour = new(int64(*req.Hour))
 	}
 	if err := c.store.UpsertBackupSchedule(ctx, params); err != nil {
 		return apitypes.ServiceBackups{}, err

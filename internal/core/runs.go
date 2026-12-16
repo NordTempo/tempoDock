@@ -358,9 +358,9 @@ func (r *Run) wait(ctx context.Context, stream *node.JobStream) apitypes.Command
 	}
 	switch {
 	case err == nil && res.ExitCode == 0:
-		return r.finish(fctx, apitypes.RunSucceeded, ptr(0), "", output)
+		return r.finish(fctx, apitypes.RunSucceeded, new(0), "", output)
 	case err == nil:
-		return r.finish(fctx, apitypes.RunFailed, ptr(res.ExitCode), "", output)
+		return r.finish(fctx, apitypes.RunFailed, new(res.ExitCode), "", output)
 	case c.ctx.Err() != nil:
 		return r.finish(fctx, apitypes.RunInterrupted, nil, "the control plane stopped while it ran; run it again", output)
 	case ctx.Err() != nil:
@@ -404,7 +404,7 @@ func (r *Run) finish(ctx context.Context, status apitypes.RunStatus, exit *int, 
 	at := now()
 	var code *int64
 	if exit != nil {
-		code = ptr(int64(*exit))
+		code = new(int64(*exit))
 	}
 	cause := ""
 	if status == apitypes.RunFailed && exit != nil && !r.row.Tty {
@@ -596,7 +596,7 @@ func (c *Core) toRun(ss svcScope, rel store.Release, row store.ServiceRun) apity
 		Snapshot: deref(row.SnapshotID),
 	}
 	if row.ExitCode != nil {
-		out.ExitCode = ptr(int(*row.ExitCode))
+		out.ExitCode = new(int(*row.ExitCode))
 	}
 	return out
 }

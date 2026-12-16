@@ -210,7 +210,7 @@ type dnsConn struct {
 func (c *Core) dnsPass(ctx context.Context) time.Time {
 	conns := map[int64]*dnsConn{}
 	for range cfMaxBatches {
-		due, err := c.store.ListDueDNSRecords(ctx, store.ListDueDNSRecordsParams{Now: ptr(now()), Max: cfBatch})
+		due, err := c.store.ListDueDNSRecords(ctx, store.ListDueDNSRecordsParams{Now: new(now()), Max: cfBatch})
 		if err != nil {
 			if ctx.Err() == nil {
 				c.log.Error("DNS worker", "err", err)

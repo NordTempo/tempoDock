@@ -94,7 +94,7 @@ func (c *Core) runControlPlaneBackup(ctx context.Context, row store.ControlPlane
 	if ctx.Err() != nil {
 		return
 	}
-	fin := store.FinishControlPlaneBackupParams{Status: string(apitypes.BackupSucceeded), FinishedAt: ptr(now())}
+	fin := store.FinishControlPlaneBackupParams{Status: string(apitypes.BackupSucceeded), FinishedAt: new(now())}
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		c.audit(ctx, System, "backup.failed", nil, nil, "control plane", fmt.Sprintf("control plane backup failed: %v", err))
@@ -236,7 +236,7 @@ func AfterRestore(ctx context.Context, st *store.Store, from string, oldServerBe
 		}
 		summary := "restored the control plane from " + from + "; this server took the old one's place"
 		if oldServerBecomesNode {
-			srv, err := q.DetachLocalServer(ctx, ptr(now()))
+			srv, err := q.DetachLocalServer(ctx, new(now()))
 			if err != nil {
 				return fmt.Errorf("detach the old server: %w", err)
 			}

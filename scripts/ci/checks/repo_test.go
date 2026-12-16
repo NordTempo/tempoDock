@@ -142,7 +142,7 @@ func TestIntegrationTestsAreTagged(t *testing.T) {
 // are (platform, cgo, ...), and in it with the tag for some of them.
 func needsIntegration(t *testing.T, rel string, src []byte) bool {
 	var expr constraint.Expr
-	for _, line := range strings.Split(string(src), "\n") {
+	for line := range strings.SplitSeq(string(src), "\n") {
 		if strings.HasPrefix(line, "package ") {
 			break
 		}

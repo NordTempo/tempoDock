@@ -348,6 +348,7 @@ func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 			c.alerts.mu.Lock()
 			delete(c.alerts.restarts, svc)
 			c.alerts.mu.Unlock()
+		default:
 		}
 	case apitypes.EventServiceStatus:
 		if st := ev.ServiceStatus; st != nil {
@@ -392,6 +393,7 @@ func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 			delete(c.alerts.offline, s.ID)
 			c.alerts.mu.Unlock()
 		}
+	default:
 	}
 }
 
@@ -925,8 +927,9 @@ func settles(kind apitypes.AlertKind) bool {
 	switch kind {
 	case apitypes.AlertUnhealthy, apitypes.AlertUptimeDown, apitypes.AlertCrashLoop, apitypes.AlertServerOffline:
 		return true
+	default:
+		return false
 	}
-	return false
 }
 
 // repeats reports whether an open alert of kind whose target changed is
@@ -986,19 +989,19 @@ func (c *Core) resolveAlertID(ctx context.Context, key string, id int64, now tim
 		e.writes.RUnlock()
 		return
 	}
-	clear := ok && mode == resolveCleared && c.cfg.Alerts.SettleMinutes > 0 && settles(apitypes.AlertKind(a.Kind))
+	clearing := ok && mode == resolveCleared && c.cfg.Alerts.SettleMinutes > 0 && settles(apitypes.AlertKind(a.Kind))
 
-	if !ok || (clear && a.ClearedAt != nil) || (mode == resolveSettled && a.ClearedAt == nil) {
+	if !ok || (clearing && a.ClearedAt != nil) || (mode == resolveSettled && a.ClearedAt == nil) {
 		e.mu.Unlock()
 		e.writes.RUnlock()
 		return
 	}
-	if !clear {
+	if !clearing {
 		delete(e.causes, key)
 	}
 	e.mu.Unlock()
 	t := now.UTC()
-	if clear {
+	if clearing {
 		err := c.store.ClearAlert(ctx, store.ClearAlertParams{At: &t, ID: a.ID})
 		if err != nil {
 			e.writes.RUnlock()

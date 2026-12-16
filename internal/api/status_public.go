@@ -150,6 +150,7 @@ func (p *statusServer) serve(f statusFormat) http.HandlerFunc {
 				scheme = "http"
 			}
 			k.arg = scheme + "://" + host
+		default:
 		}
 		if !ok {
 			statusNotFound(w)
@@ -314,6 +315,7 @@ func (p *statusServer) read(ctx context.Context, k statusKey) ([]byte, string, e
 		}
 		b, err := renderStatusFeed(f, k.arg)
 		return b, "application/atom+xml; charset=utf-8", err
+	default:
 	}
 	page, err := p.src.PublicStatusPage(ctx, k.id)
 	if err != nil {

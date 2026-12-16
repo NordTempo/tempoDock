@@ -43,7 +43,7 @@ func (c *Core) CreatePlatformToken(ctx context.Context, a Actor, req apitypes.Cr
 		params.UserID = &a.UserID
 	}
 	if req.ExpiresInDays > 0 {
-		params.ExpiresAt = ptr(now().Add(time.Duration(req.ExpiresInDays) * 24 * time.Hour))
+		params.ExpiresAt = new(now().Add(time.Duration(req.ExpiresInDays) * 24 * time.Hour))
 	}
 	secret, hash := newSecret(platformTokenPrefix)
 	params.Hash = hash

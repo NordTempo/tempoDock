@@ -55,7 +55,7 @@ type spool struct {
 }
 
 // open prepares dir and loads what waits to upload.
-func (s *spool) open(dir string, max int64, minFree float64) error {
+func (s *spool) open(dir string, maxBytes int64, minFree float64) error {
 	s.dir, s.idx, s.uploads = dir, map[string]*entry{}, map[string]*mpUpload{}
 	for _, sub := range []string{"tmp", "mp", "in"} {
 		if err := os.RemoveAll(filepath.Join(dir, sub)); err != nil {
@@ -71,13 +71,13 @@ func (s *spool) open(dir string, max int64, minFree float64) error {
 	if err != nil {
 		return err
 	}
-	if max <= 0 {
-		max = min(20<<30, total/4)
+	if maxBytes <= 0 {
+		maxBytes = min(20<<30, total/4)
 	}
 	if minFree <= 0 {
 		minFree = 0.10
 	}
-	s.max, s.minFree = max, minFree
+	s.max, s.minFree = maxBytes, minFree
 	root := filepath.Join(dir, "obj")
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {

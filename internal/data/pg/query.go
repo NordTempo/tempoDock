@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -245,12 +246,7 @@ func resultColumns(ctx context.Context, pg *pgx.Conn, fields []pgconn.FieldDescr
 }
 
 func containsOID(list []uint32, oid uint32) bool {
-	for _, x := range list {
-		if x == oid {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, oid)
 }
 
 func outcome(parent context.Context, err error) apitypes.DataOutcome {

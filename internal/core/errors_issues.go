@@ -368,7 +368,7 @@ func toErrorIssue(r issueRow, trend []int64, t time.Time) apitypes.ErrorIssue {
 }
 
 func (c *Core) retainErrors(ctx context.Context, t time.Time) (resolved, pruned int64, err error) {
-	if resolved, err = c.store.AutoResolveErrorIssues(ctx, store.AutoResolveErrorIssuesParams{Now: ptr(t.UTC()), Cutoff: t.Add(-errorQuietFor).UTC()}); err != nil {
+	if resolved, err = c.store.AutoResolveErrorIssues(ctx, store.AutoResolveErrorIssuesParams{Now: new(t.UTC()), Cutoff: t.Add(-errorQuietFor).UTC()}); err != nil {
 		return 0, 0, err
 	}
 	if pruned, err = c.store.PruneErrorIssues(ctx, t.Add(-errorKeepFor).UTC()); err != nil {

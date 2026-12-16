@@ -106,6 +106,7 @@ func execExit(end apitypes.ExecEnd) error {
 	case apitypes.CodeEnvironmentLocked:
 
 		e.Exit, e.Hint = output.ExitConflict, "Ask an approver there to open the environment for a while."
+	default:
 	}
 	return e
 }

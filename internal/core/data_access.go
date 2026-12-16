@@ -147,7 +147,7 @@ func (c *Core) creatorCap(ctx context.Context, a Actor, es envScope, held Perms)
 	} else if err != nil {
 		return 0, "", err
 	}
-	rows, err := c.store.ListUserGrants(ctx, store.ListUserGrantsParams{UserID: t.UserID, OrgID: es.project.OrgID, Now: ptr(now().Unix())})
+	rows, err := c.store.ListUserGrants(ctx, store.ListUserGrantsParams{UserID: t.UserID, OrgID: es.project.OrgID, Now: new(now().Unix())})
 	if err != nil {
 		return 0, "", err
 	}
@@ -189,7 +189,7 @@ func lockedData(perm apitypes.DataPermission, es envScope) apitypes.DataPermissi
 func isAgent(a Actor) bool { return a.Kind == "token" && a.Email == "" }
 
 func (c *Core) dataSources(ctx context.Context, a Actor, es envScope) ([]string, error) {
-	grants, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: es.project.OrgID, Now: ptr(now().Unix())})
+	grants, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: es.project.OrgID, Now: new(now().Unix())})
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +256,7 @@ func (c *Core) DataGrants(ctx context.Context, a Actor) ([]apitypes.DataGrant, e
 	if err := a.requireUnlimited(apitypes.ScopeAdmin, "reading groups"); err != nil {
 		return nil, err
 	}
-	rows, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: a.OrgID, Now: ptr(now().Unix())})
+	rows, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: a.OrgID, Now: new(now().Unix())})
 	if err != nil {
 		return nil, err
 	}

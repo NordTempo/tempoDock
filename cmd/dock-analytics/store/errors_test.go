@@ -69,12 +69,12 @@ func TestErrorGroups(t *testing.T) {
 		len(d.Pages) != 1 || d.Pages[0].Count != 3 || len(d.Releases) != 2 || d.Recent[2].Replay != groupHex(hi|0xa1) || d.Recent[1].Replay != "" {
 		t.Errorf("detail %+v", d)
 	}
-	if _, err := s.Errors(ctx, analytics.ErrorsQuery{Query: analytics.Query{Site: 1, From: dayQuery.From, To: dayQuery.To,
-		Filters: []analytics.Filter{{Dimension: analytics.DimChannel, Op: analytics.OpIs, Value: "direct"}}}}); err == nil {
+	if _, err := s.Errors(ctx, analytics.ErrorsQuery{Site: 1, From: dayQuery.From, To: dayQuery.To,
+		Filters: []analytics.Filter{{Dimension: analytics.DimChannel, Op: analytics.OpIs, Value: "direct"}}}); err == nil {
 		t.Error("errors filtered by channel, which they don't record")
 	}
-	filtered, err := s.Errors(ctx, analytics.ErrorsQuery{Query: analytics.Query{Site: 1, From: dayQuery.From, To: dayQuery.To,
-		Filters: []analytics.Filter{{Dimension: analytics.DimRelease, Op: analytics.OpIs, Value: "102"}}}})
+	filtered, err := s.Errors(ctx, analytics.ErrorsQuery{Site: 1, From: dayQuery.From, To: dayQuery.To,
+		Filters: []analytics.Filter{{Dimension: analytics.DimRelease, Op: analytics.OpIs, Value: "102"}}})
 	if err != nil || len(filtered.Groups) != 1 || filtered.Groups[0].Count != 1 {
 		t.Errorf("filtered by release: %+v, %v", filtered, err)
 	}

@@ -142,7 +142,7 @@ func (p *pool) withRegistry(reg Registry) {
 	if _, err := p.store.UpdateServerSettings(p.ctx, store.UpdateServerSettingsParams{Builder: true, BuildsNonProduction: true, ScansNonProduction: true, ID: lab}); err != nil {
 		p.t.Fatal(err)
 	}
-	p.nodes.add(lab, p.rts[lab], remote.Hello{Facts: remote.Facts{Ingress: remote.IngressDirect, Builder: true}})
+	p.nodes.add(lab, p.rts[lab], remote.Hello{Ingress: remote.IngressDirect, Builder: true})
 	p.opts.Registry = reg
 	p.cpBuilds(false)
 	p.restart()
@@ -553,7 +553,7 @@ func TestBuildOnBuilderPushesAndPulls(t *testing.T) {
 		t.Fatal(err)
 	}
 	tag := buildTag(ss, 1)
-	repo := strings.Split(tag, ":")[0]
+	repo, _, _ := strings.Cut(tag, ":")
 	digest := digestOf(tag)
 	if !hasOp(lab.Ops(), "build "+tag) || !hasOp(lab.Ops(), "push 127.0.0.1:5000/"+tag+" token=push:"+repo) {
 		t.Fatalf("homelab ops: %v", lab.Ops())
@@ -958,7 +958,7 @@ func TestServerLifecycle(t *testing.T) {
 func TestDomainsFollowTheirServer(t *testing.T) {
 	p, _ := labPool(t)
 	lab := p.ids["homelab"]
-	p.nodes.add(lab, p.rts[lab], remote.Hello{Facts: remote.Facts{Ingress: remote.IngressCloudflareTunnel, TunnelHostname: "t1.cfargotunnel.com"}})
+	p.nodes.add(lab, p.rts[lab], remote.Hello{Ingress: remote.IngressCloudflareTunnel, TunnelHostname: "t1.cfargotunnel.com"})
 	p.c.NodeStatus(p.nodes.State(lab))
 	base := "up.example.dev"
 	if _, err := p.c.UpdateServer(p.ctx, testSystem, "homelab", apitypes.UpdateServerRequest{BaseDomain: &base}); err != nil {
@@ -984,7 +984,7 @@ func TestDomainsFollowTheirServer(t *testing.T) {
 func TestPlainHTTPNode(t *testing.T) {
 	p, _ := labPool(t)
 	lab := p.ids["homelab"]
-	p.nodes.add(lab, p.rts[lab], remote.Hello{Facts: remote.Facts{Ingress: remote.IngressDirect, PublicIPs: []string{"192.0.2.7"}, PlainHTTP: true}})
+	p.nodes.add(lab, p.rts[lab], remote.Hello{Ingress: remote.IngressDirect, PublicIPs: []string{"192.0.2.7"}, PlainHTTP: true})
 	p.c.NodeStatus(p.nodes.State(lab))
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
 	d, err := p.c.AddDomain(p.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "shop.example.com"})

@@ -36,7 +36,7 @@ func LineLevel(s string) Level {
 		return lv
 	}
 	words := false
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		c := s[i]
 		if c == '\t' {
 			if lv, ok := tabLevel(s[i+1:]); ok {
@@ -202,7 +202,7 @@ func errorWordAt(s string, i int) bool {
 }
 
 func hasErrorWord(s string) bool {
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		switch s[i] | 0x20 {
 		case 'e', 'f', 'p':
 			if errorWordAt(s, i) {

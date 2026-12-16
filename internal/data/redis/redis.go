@@ -100,6 +100,7 @@ func credentials(t data.Target, role data.Role) (data.Credentials, error) {
 		cred = t.Writer
 	case data.RoleMonitor:
 		cred = t.Monitor
+	default:
 	}
 	if cred.User == "" || t.Dial == nil {
 		return cred, fmt.Errorf("%w: no credentials for %s", data.ErrNotSetUp, role)

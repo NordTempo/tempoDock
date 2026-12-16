@@ -62,8 +62,8 @@ LIMIT `+strconv.Itoa(analytics.MaxRoutes+maxServers), p...)
 			continue
 		}
 		out.Routes = append(out.Routes, analytics.Route{
-			Place: analytics.Place{Country: country.String, Region: region.String, City: city.String,
-				Lat: lat.Float64, Lon: lon.Float64, Visitors: visitors},
+			Country: country.String, Region: region.String, City: city.String,
+			Lat: lat.Float64, Lon: lon.Float64, Visitors: visitors,
 			Server: int64(server), FirstByte: fb,
 		})
 	}

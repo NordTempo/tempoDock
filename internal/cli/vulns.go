@@ -164,8 +164,9 @@ func ignoreWhere(ig apitypes.VulnIgnore) string {
 		return ig.Project + "/" + ig.Environment + "/" + ig.Service
 	case apitypes.IgnoreProject:
 		return "every service of " + ig.Project
+	default:
+		return "the whole organization"
 	}
-	return "the whole organization"
 }
 
 func ignoreUntil(ig apitypes.VulnIgnore) string {
@@ -289,8 +290,9 @@ func severityRank(s apitypes.VulnSeverity) int {
 		return 2
 	case apitypes.VulnNegligible:
 		return 1
+	default:
+		return 0
 	}
-	return 0
 }
 
 func keepFixable(in []apitypes.OrgFinding) []apitypes.OrgFinding {
@@ -347,6 +349,7 @@ func scanText(s apitypes.ImageScan) string {
 		return countsText(s.VulnCounts)
 	case apitypes.ScanScanning:
 		return "scanning"
+	default:
 	}
 	if s.Error != "" {
 		return string(s.State) + ": " + s.Error
@@ -360,8 +363,9 @@ func fixTitle(g apitypes.FixGroup) string {
 		return "Rebuild on a newer base image"
 	case apitypes.FixUpgrade:
 		return fmt.Sprintf("Upgrade %s", plural(len(g.Packages), "package"))
+	default:
+		return "No fix yet"
 	}
-	return "No fix yet"
 }
 
 func printImageDetail(g *globals, d apitypes.ImageDetail, t target) error {

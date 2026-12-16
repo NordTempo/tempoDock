@@ -125,8 +125,9 @@ func pruneTargets(srv store.Server, asked []apitypes.PruneTarget) []apitypes.Pru
 			return !srv.Builder
 		case apitypes.PruneScanner, apitypes.PruneScanDB:
 			return !scansAny(srv)
+		default:
+			return false
 		}
-		return false
 	}
 	var out []apitypes.PruneTarget
 	for _, t := range apitypes.PruneTargets {
@@ -194,6 +195,7 @@ func (c *Core) pruneServer(ctx context.Context, srv store.Server, asked []apityp
 			out.ImageBytes += res.ReclaimedBytes
 		case apitypes.PruneCache, apitypes.PruneAllCache:
 			out.CacheBytes += res.ReclaimedBytes
+		default:
 		}
 	}
 	return out, errors.Join(errs...)

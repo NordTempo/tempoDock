@@ -119,7 +119,7 @@ func (c *Core) DeleteOrg(ctx context.Context, a Actor) error {
 				return err
 			}
 		}
-		if err := q.RevokeOrgTokens(ctx, store.RevokeOrgTokensParams{Now: ptr(now()), OrgID: &a.OrgID}); err != nil {
+		if err := q.RevokeOrgTokens(ctx, store.RevokeOrgTokensParams{Now: new(now()), OrgID: &a.OrgID}); err != nil {
 			return err
 		}
 		return q.DeleteOrg(ctx, a.OrgID)
@@ -421,7 +421,7 @@ func (c *Core) ListInvites(ctx context.Context, a Actor) ([]apitypes.Invite, err
 		if m, ok := byRef[refs[i]]; ok {
 			im := &apitypes.InviteMail{Status: apitypes.InviteMailStatus(m.Status), ID: m.ID, Error: m.Error}
 			if m.DoneAt != nil {
-				im.At = ptr(time.Unix(*m.DoneAt, 0).UTC())
+				im.At = new(time.Unix(*m.DoneAt, 0).UTC())
 			}
 			out[i].Mail = im
 		}
@@ -441,7 +441,7 @@ func (c *Core) RevokeInvite(ctx context.Context, a Actor, id int64) error {
 	if err != nil {
 		return err
 	}
-	if _, err := c.store.RevokeOrgInvite(ctx, store.RevokeOrgInviteParams{RevokedAt: ptr(now()), ID: id, OrgID: a.OrgID}); err != nil {
+	if _, err := c.store.RevokeOrgInvite(ctx, store.RevokeOrgInviteParams{RevokedAt: new(now()), ID: id, OrgID: a.OrgID}); err != nil {
 		return err
 	}
 	c.audit(ctx, a, "org.invite_revoke", nil, nil, inv.Email, "revoked the invite of "+inv.Email)
@@ -522,7 +522,7 @@ func (c *Core) AcceptInvite(ctx context.Context, a Actor, code string) (apitypes
 // through single sign-on (ADR 0058).
 func joinTx(ctx context.Context, q *store.Queries, org store.Org, inv *store.OrgInvite, userID int64, role string) error {
 	if inv != nil {
-		n, err := q.AcceptOrgInvite(ctx, store.AcceptOrgInviteParams{AcceptedAt: ptr(now()), ID: inv.ID})
+		n, err := q.AcceptOrgInvite(ctx, store.AcceptOrgInviteParams{AcceptedAt: new(now()), ID: inv.ID})
 		if err != nil {
 			return err
 		}

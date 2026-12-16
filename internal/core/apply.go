@@ -730,13 +730,13 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 			fileGit.Watch = w
 		}
 		if fs.Git != nil && (ls.git == nil || liveRepo != fs.Git.Repository || liveProvider != fileProvider(fs.Git.Provider) || liveHost != strings.TrimRight(fs.Git.Host, "/") || ls.git.Branch != fs.Git.Branch || ls.git.Dir != fs.Git.Directory || ls.git.PostStatus != fs.Git.Statuses || !slices.Equal(watchList(ls.git.Watch), fileGit.Watch)) {
-			old, clear := "", false
+			old, clearWatch := "", false
 			if ls.git != nil {
 				old = gitText(liveRepo, ls.git.Branch, ls.git.Dir, watchList(ls.git.Watch))
-				clear = ls.git.Watch != "" && len(fileGit.Watch) == 0
+				clearWatch = ls.git.Watch != "" && len(fileGit.Watch) == 0
 			}
 			line(&ep.manual, svc(apitypes.PlanChange{Kind: apitypes.PlanGit, Action: apitypes.ChangeUpdate, Name: "git", Old: old, New: gitText(fs.Git.Repository, fs.Git.Branch, fs.Git.Directory, fileGit.Watch),
-				Note: fmt.Sprintf("connect it with `dock git connect %s --branch %s -s %s`", connectArgs(&fileGit, clear), fs.Git.Branch, name)}))
+				Note: fmt.Sprintf("connect it with `dock git connect %s --branch %s -s %s`", connectArgs(&fileGit, clearWatch), fs.Git.Branch, name)}))
 		}
 	}
 	if stopped := ls.row.StoppedAt != nil; fs.Stopped != stopped && (ls.row.ID != 0 || fs.Stopped) {

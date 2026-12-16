@@ -185,7 +185,7 @@ func (c *Core) SiteStats(ctx context.Context, a Actor, project, name string, q S
 		out.StoreError = "analytics is off; it starts when a hostname collects"
 		return out, nil
 	}
-	d, err := cl.Dashboard(ctx, analytics.DashboardQuery{Query: analytics.Query{Site: s.site.ID, From: from, To: to, Filters: q.Filters},
+	d, err := cl.Dashboard(ctx, analytics.DashboardQuery{Site: s.site.ID, From: from, To: to, Filters: q.Filters,
 		Bucket: analytics.Bucket(out.Bucket), Dimensions: dashboardDimensions, Limit: dashboardRows, Compare: compare})
 	if err == nil {
 		out.Overview, out.Previous = toOverview(d.Overview), toOverview(d.Previous)
@@ -285,7 +285,7 @@ func (c *Core) SiteBreakdown(ctx context.Context, a Actor, project, name string,
 		return apitypes.SiteBreakdown{}, errf(apitypes.CodeServerOffline, "analytics is off; it starts when a hostname collects")
 	}
 	rows, err := cl.Breakdown(ctx, analytics.BreakdownQuery{
-		Query: analytics.Query{Site: s.site.ID, From: from, To: to, Filters: q.Filters}, Dimension: dim, Limit: min(max(limit, 1), analytics.MaxBreakdown),
+		Site: s.site.ID, From: from, To: to, Filters: q.Filters, Dimension: dim, Limit: min(max(limit, 1), analytics.MaxBreakdown),
 	})
 	if errors.Is(err, analytics.ErrOffline) || errors.Is(err, analytics.ErrBusy) {
 		return apitypes.SiteBreakdown{}, errf(apitypes.CodeServerOffline, "the analytics server is offline or busy; try again in a moment")

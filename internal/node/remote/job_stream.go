@@ -114,6 +114,7 @@ func streamCall(ctx context.Context, s *session, op string, req any, st *node.Jo
 				return end.ExitCode, err
 			}
 			return end.ExitCode, nil
+		default:
 		}
 		if werr != nil {
 
@@ -242,6 +243,7 @@ func receiveJobInput(fr *runframe.Reader, stdin *io.PipeWriter, resize chan node
 			default:
 			}
 			resize <- node.TermSize{Cols: cols, Rows: rows}
+		default:
 		}
 	}
 }

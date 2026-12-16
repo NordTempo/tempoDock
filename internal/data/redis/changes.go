@@ -184,7 +184,7 @@ func quoteArg(a string) string {
 	}
 	var b strings.Builder
 	b.WriteByte('"')
-	for i := 0; i < len(a); i++ {
+	for i := range len(a) {
 		switch c := a[i]; {
 		case c == '"' || c == '\\':
 			b.WriteByte('\\')
@@ -303,6 +303,7 @@ func (e *Engine) CommitKeys(ctx context.Context, t data.Target, _ data.Call, cha
 		case resp.Null:
 			res.Conflicts = []apitypes.DataConflict{{Change: commitFailed, Reason: apitypes.ConflictChanged, Message: "a key changed while the changeset was committed; nothing was written"}}
 			return res, nil
+		default:
 		}
 		for i, r := range exec.Arr {
 			if r.Kind == resp.Error {

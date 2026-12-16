@@ -164,6 +164,7 @@ func (c *Core) jobEnded(ss svcScope, job store.ServiceJob, row store.ServiceRun)
 			Target:  &apitypes.AlertTarget{Job: job.Name, Run: row.ID},
 			Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
 		}, now())
+	default:
 	}
 }
 
@@ -351,7 +352,7 @@ func (c *Core) ListJobs(ctx context.Context, a Actor, ref ServiceRef) ([]apitype
 				Status: apitypes.RunStatus(r.Status), StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 			}
 			if r.ExitCode != nil {
-				run.ExitCode = ptr(int(*r.ExitCode))
+				run.ExitCode = new(int(*r.ExitCode))
 			}
 			j.LastRun = &run
 		}

@@ -263,11 +263,12 @@ shown again.`,
 				if oldSMTP != "" || oldPasswordStdin {
 					return usageError("email channels send through Dock's email server now; they take no SMTP settings", "Leave out the --smtp-* and --from flags; an operator sets the server with `dock email set`.")
 				}
-				for _, to := range strings.Split(email, ",") {
+				for to := range strings.SplitSeq(email, ",") {
 					if to = strings.TrimSpace(to); to != "" {
 						req.To = append(req.To, to)
 					}
 				}
+			default:
 			}
 			req.MinSeverity = apitypes.AlertSeverity(minSeverity)
 			if cmd.Flags().Changed("renotify") {

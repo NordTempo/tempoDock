@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -67,8 +68,7 @@ func (m *drainManager) post(ctx context.Context, d *drain, contentType string, b
 	}
 	resp, err := m.client.Do(req)
 	if err != nil {
-		var ue *url.Error
-		if errors.As(err, &ue) {
+		if ue, ok := errors.AsType[*url.Error](err); ok {
 			err = ue.Err
 		}
 		return fmt.Errorf("POST to the drain's URL: %w", err)
@@ -104,13 +104,7 @@ func appendLoki(b []byte, batch []drainRecord) []byte {
 	streams := make([]lokiStream, 0, 4)
 	for _, r := range batch {
 		k := lokiStream{r.src, r.Stream}
-		found := false
-		for _, s := range streams {
-			if s == k {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(streams, k)
 		if !found {
 			streams = append(streams, k)
 		}

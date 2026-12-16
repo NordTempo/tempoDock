@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -112,8 +113,8 @@ func inBubble(stack []ast.Node) bool {
 // each sleep, up to a deadline, the way eventually does. A loop that only
 // repeats a fixed wait isn't one.
 func inLoop(stack []ast.Node) bool {
-	for i := len(stack) - 1; i >= 0; i-- {
-		switch n := stack[i].(type) {
+	for _, s := range slices.Backward(stack) {
+		switch n := s.(type) {
 		case *ast.ForStmt:
 			if n.Cond != nil || exits(n.Body) {
 				return true

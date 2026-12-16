@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -369,12 +370,7 @@ func cleanTitle(s string) (string, error) {
 }
 
 func postable(st apitypes.IncidentState) bool {
-	for _, s := range apitypes.IncidentStates {
-		if s == st {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(apitypes.IncidentStates, st)
 }
 
 func (c *Core) incidentChanged() { c.bus.statusGen.Add(1) }
@@ -694,6 +690,7 @@ func (c *Core) PostIncidentUpdate(ctx context.Context, a Actor, id string, req a
 		if row.State == string(apitypes.MaintenanceScheduled) {
 			next.StartsAt = t
 		}
+	default:
 	}
 	var posted store.StatusUpdate
 	var updated store.StatusIncident
@@ -947,7 +944,7 @@ func (c *Core) PublicStatusFeed(ctx context.Context, page int64) (apitypes.Publi
 	out := apitypes.PublicStatusFeed{Title: p.Title, Updated: p.CreatedAt}
 	for _, r := range rows {
 		e := apitypes.PublicFeedEntry{Incident: r.PublicID, Title: r.Title, Update: r.ID,
-			PublicUpdate: apitypes.PublicUpdate{State: apitypes.IncidentState(r.State), Message: r.Body, At: r.At, Edited: r.EditedAt != nil}}
+			State: apitypes.IncidentState(r.State), Message: r.Body, At: r.At, Edited: r.EditedAt != nil}
 		out.Entries = append(out.Entries, e)
 		updated := r.At
 		if r.EditedAt != nil {

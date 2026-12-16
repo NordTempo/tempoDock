@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -367,9 +368,7 @@ func (c *Client) sendWith(ctx context.Context, method, path string, body io.Read
 	if err != nil {
 		return nil, err
 	}
-	for k, v := range header {
-		req.Header[k] = v
-	}
+	maps.Copy(req.Header, header)
 	if size >= 0 {
 		req.ContentLength = size
 	}

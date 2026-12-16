@@ -1,6 +1,9 @@
 package ingest
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Channels a visit can come from.
 const (
@@ -51,15 +54,11 @@ func Channel(referrer, utmSource, utmMedium string) string {
 		return ChannelAI
 	}
 	for _, label := range []string{siteLabel(h), h[:max(0, strings.LastIndexByte(h, '.'))]} {
-		for _, s := range searchEngines {
-			if label == s {
-				return ChannelSearch
-			}
+		if slices.Contains(searchEngines, label) {
+			return ChannelSearch
 		}
-		for _, s := range socialSites {
-			if label == s {
-				return ChannelSocial
-			}
+		if slices.Contains(socialSites, label) {
+			return ChannelSocial
 		}
 	}
 	return ChannelReferral
@@ -80,9 +79,9 @@ func siteLabel(h string) string {
 }
 
 func cutLast(h string) (rest, label string) {
-	i := strings.LastIndexByte(h, '.')
-	if i < 0 {
+	before, after, ok := strings.CutLast(h, ".")
+	if !ok {
 		return "", h
 	}
-	return h[:i], h[i+1:]
+	return before, after
 }

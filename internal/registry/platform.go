@@ -123,8 +123,8 @@ var (
 )
 
 func validRepo(repo string) bool {
-	parts := strings.Split(repo, "/")
-	for _, part := range parts {
+	parts := strings.SplitSeq(repo, "/")
+	for part := range parts {
 		if !validPart.MatchString(part) {
 			return false
 		}

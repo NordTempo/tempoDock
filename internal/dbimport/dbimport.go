@@ -213,6 +213,7 @@ func sniff(head, wide []byte, whole bool, engine apitypes.BackupKind) (Format, e
 			return MySQLSQL, nil
 		case apitypes.BackupLibSQL:
 			return LibSQLSQL, nil
+		default:
 		}
 	}
 	want := map[apitypes.BackupKind][]Format{
@@ -222,10 +223,8 @@ func sniff(head, wide []byte, whole bool, engine apitypes.BackupKind) (Format, e
 		apitypes.BackupRedis:    {RedisRDB},
 		apitypes.BackupLibSQL:   {LibSQLSQL},
 	}[engine]
-	for _, w := range want {
-		if w == found {
-			return found, nil
-		}
+	if slices.Contains(want, found) {
+		return found, nil
 	}
 	if len(want) == 0 {
 		return "", Problem(fmt.Sprintf("%s databases don't take imports", engine))

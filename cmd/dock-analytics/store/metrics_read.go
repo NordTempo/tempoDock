@@ -360,8 +360,9 @@ func aggQuantile(a analytics.MetricAgg) float64 {
 		return 0.5
 	case analytics.AggP99:
 		return 0.99
+	default:
+		return 0.95
 	}
-	return 0.95
 }
 
 func percentile(buckets []uint64, q, scale float64) (float64, bool) {

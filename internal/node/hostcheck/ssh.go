@@ -152,7 +152,7 @@ func (c Checker) readSSHFile(s *sshSettings, file string, into map[string]sshVal
 // one a wildcard reached. Matches are host paths, sorted.
 func (c Checker) glob(pattern string) (matches []string, unreadable string) {
 	paths := []string{"/"}
-	for _, elem := range strings.Split(strings.Trim(filepath.Clean(pattern), "/"), "/") {
+	for elem := range strings.SplitSeq(strings.Trim(filepath.Clean(pattern), "/"), "/") {
 		var next []string
 		for _, dir := range paths {
 			if !strings.ContainsAny(elem, `*?[\`) {
@@ -306,7 +306,7 @@ func (v sshValue) where(keyword string) string {
 func (s sshSettings) passwords() (bool, string) {
 	if am := s.get("authenticationmethods", "any"); am.value != "any" {
 		alone := false
-		for _, list := range strings.Fields(am.value) {
+		for list := range strings.FieldsSeq(am.value) {
 			if !slices.Contains(strings.Split(list, ","), "publickey") {
 				alone = true
 			}

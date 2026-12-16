@@ -106,7 +106,7 @@ func (c *Core) loadWildcards(ctx context.Context) error {
 func (c *Core) setWildcard(base string, chain, key []byte, notAfter time.Time) {
 	c.wild.mu.Lock()
 	defer c.wild.mu.Unlock()
-	c.wild.certs[base] = wildCert{Certificate: node.Certificate{Names: acmedns.Names(base), ChainPEM: chain, KeyPEM: key}, notAfter: notAfter}
+	c.wild.certs[base] = wildCert{Names: acmedns.Names(base), ChainPEM: chain, KeyPEM: key, notAfter: notAfter}
 }
 
 func (c *Core) dropWildcard(base string) bool {

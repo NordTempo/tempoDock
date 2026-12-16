@@ -376,7 +376,7 @@ func (c *Core) finishToTime(ctx context.Context, from svcScope, to string, row s
 	if row.RestoreToTime != nil {
 		at = row.RestoreToTime.UTC().Format(time.RFC3339)
 	}
-	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: row.SnapshotID, FinishedAt: ptr(now()), ID: row.ID}
+	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: row.SnapshotID, FinishedAt: new(now()), ID: row.ID}
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		msg := fmt.Sprintf("restore to %s into %s failed: %v", at, to, err)

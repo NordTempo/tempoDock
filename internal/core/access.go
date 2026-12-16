@@ -233,8 +233,9 @@ func (c *Core) routeAccess(d store.ListRoutableDomainsRow) (*node.Access, error)
 			return nil, fmt.Errorf("open access key of %s: %w", d.Hostname, err)
 		}
 		return &node.Access{Key: key, LoginURL: c.dockURL() + "/access"}, nil
+	default:
+		return nil, nil
 	}
-	return nil, nil
 }
 
 // probeKey signs the sessions of uptime probes of a password-protected

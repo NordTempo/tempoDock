@@ -50,8 +50,8 @@ func (r *Runtime) SetScanFindings(repo string, findings []node.Finding) {
 }
 
 func repoOf(ref string) string {
-	if i := strings.IndexByte(ref, '@'); i >= 0 {
-		return ref[:i]
+	if before, _, ok := strings.Cut(ref, "@"); ok {
+		return before
 	}
 	if i := strings.LastIndexByte(ref, ':'); i > strings.LastIndexByte(ref, '/') {
 		return ref[:i]

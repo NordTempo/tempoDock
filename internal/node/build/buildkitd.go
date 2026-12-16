@@ -158,13 +158,11 @@ func (b *Builder) createDaemon(ctx context.Context, configLabel string, c caps, 
 				Type:   "local",
 				Config: map[string]string{"max-size": "10m", "max-file": "3"},
 			},
-			Mounts: b.mounts(),
-			Resources: container.Resources{
-				Memory:     mem,
-				MemorySwap: docker.NoSwap(mem),
-				NanoCPUs:   int64(c.cpuCap() * 1e9),
-				CPUShares:  cpuShares,
-			},
+			Mounts:     b.mounts(),
+			Memory:     mem,
+			MemorySwap: docker.NoSwap(mem),
+			NanoCPUs:   int64(c.cpuCap() * 1e9),
+			CPUShares:  cpuShares,
 		},
 	})
 	if err != nil {

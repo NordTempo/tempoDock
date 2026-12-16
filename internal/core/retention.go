@@ -160,7 +160,7 @@ func (c *Core) retain(ctx context.Context, now time.Time) retained {
 	if out.requests, err = c.store.PruneAccessRequests(ctx, now.Add(-days(c.cfg.Retention.AuditDays)).UTC()); err != nil {
 		c.log.Warn("retention: access requests", "err", err)
 	}
-	if out.alerts, err = c.store.PruneResolvedAlerts(ctx, ptr(now.Add(-days(c.cfg.Retention.AlertDays)).UTC())); err != nil {
+	if out.alerts, err = c.store.PruneResolvedAlerts(ctx, new(now.Add(-days(c.cfg.Retention.AlertDays)).UTC())); err != nil {
 		c.log.Warn("retention: alerts", "err", err)
 	}
 	if out.quietErrors, out.errors, err = c.retainErrors(ctx, now); err != nil {

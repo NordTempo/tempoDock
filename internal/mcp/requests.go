@@ -71,6 +71,7 @@ func requestLine(r apitypes.AccessRequest) string {
 		return fmt.Sprintf("Access request #%d was approved by %s but failed: %s", r.ID, r.DecidedBy, r.Error)
 	case apitypes.RequestRejected:
 		return fmt.Sprintf("Access request #%d was rejected by %s%s. Don't retry it; ask the user.", r.ID, r.DecidedBy, commentSuffix(r.Comment))
+	default:
 	}
 	if r.Comment != "" {
 		return fmt.Sprintf("Access request #%d ended without a decision: %s.", r.ID, r.Comment)

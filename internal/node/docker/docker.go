@@ -657,12 +657,10 @@ func createOptions(spec node.ContainerSpec, probe string, anon []string) client.
 			Type:   "local",
 			Config: map[string]string{"max-size": "10m", "max-file": "3"},
 		},
-		Resources: container.Resources{
-			Memory: spec.Resources.MemoryBytes,
+		Memory: spec.Resources.MemoryBytes,
 
-			MemorySwap: NoSwap(spec.Resources.MemoryBytes),
-			NanoCPUs:   spec.Resources.NanoCPUs,
-		},
+		MemorySwap:  NoSwap(spec.Resources.MemoryBytes),
+		NanoCPUs:    spec.Resources.NanoCPUs,
 		SecurityOpt: []string{"no-new-privileges"},
 	}
 	for _, m := range spec.Mounts {

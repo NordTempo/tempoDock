@@ -1,6 +1,7 @@
 package errparse
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -157,6 +158,7 @@ func (a *Assembler) continues(s string) bool {
 		}
 		a.npmLine(s)
 		return true
+	default:
 	}
 	switch {
 	case strings.HasPrefix(s, "goroutine ") && strings.Contains(s, " ["):
@@ -354,11 +356,11 @@ func (a *Assembler) finish() (ev Event, ok bool) {
 		if typ == "" && msg == "" {
 			typ = "Traceback"
 		}
-		for i := len(a.pyFrames) - 1; i >= 0; i-- {
+		for _, v := range slices.Backward(a.pyFrames) {
 			if len(a.frames) == 0 {
-				a.culprit = a.pyFrames[i].raw
+				a.culprit = v.raw
 			}
-			a.frames = append(a.frames, a.pyFrames[i].norm)
+			a.frames = append(a.frames, v.norm)
 		}
 	default:
 		if looksLikeException(a.head) {

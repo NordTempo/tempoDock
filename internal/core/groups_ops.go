@@ -57,7 +57,7 @@ func (c *Core) ListGroups(ctx context.Context, a Actor) ([]apitypes.Group, error
 	if err != nil {
 		return nil, err
 	}
-	grants, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: a.OrgID, Now: ptr(now().Unix())})
+	grants, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: a.OrgID, Now: new(now().Unix())})
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +93,7 @@ func toGrant(r store.ListOrgGrantsRow) apitypes.Grant {
 		g.Role, g.Custom = *r.CustomRole, true
 	}
 	if r.ExpiresAt != nil {
-		g.ExpiresAt = ptr(time.Unix(*r.ExpiresAt, 0).UTC())
+		g.ExpiresAt = new(time.Unix(*r.ExpiresAt, 0).UTC())
 	}
 	return g
 }
@@ -373,7 +373,7 @@ func (c *Core) grantParams(ctx context.Context, a Actor, req apitypes.GrantReque
 		p.ProjectID, place = &pr.ID, pr.Name
 	}
 	if req.ForHours > 0 {
-		p.ExpiresAt = ptr(now().Add(time.Duration(req.ForHours) * time.Hour).Unix())
+		p.ExpiresAt = new(now().Add(time.Duration(req.ForHours) * time.Hour).Unix())
 	}
 	if len(req.Kinds) > 0 {
 		place += " (" + strings.Join(req.Kinds, ", ") + ")"
@@ -474,7 +474,7 @@ func (c *Core) GrantMember(ctx context.Context, a Actor, who string, req apitype
 	c.audit(ctx, a, "access.grant", nil, nil, u.Email, fmt.Sprintf("gave %s %s on %s", u.Email, role, place))
 	out := apitypes.Grant{ID: row.ID, Role: role, Custom: row.RoleID != nil, Project: req.Project, Environment: req.Environment, Kinds: grantKindNames(uint8(row.Kinds)), User: u.Email}
 	if row.ExpiresAt != nil {
-		out.ExpiresAt = ptr(time.Unix(*row.ExpiresAt, 0).UTC())
+		out.ExpiresAt = new(time.Unix(*row.ExpiresAt, 0).UTC())
 	}
 	return out, nil
 }
@@ -484,7 +484,7 @@ func (c *Core) MemberGrants(ctx context.Context, a Actor) ([]apitypes.Grant, err
 	if err := a.require(apitypes.ScopeAdmin, "reading groups"); err != nil {
 		return nil, err
 	}
-	rows, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: a.OrgID, Now: ptr(now().Unix())})
+	rows, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: a.OrgID, Now: new(now().Unix())})
 	if err != nil {
 		return nil, err
 	}
@@ -530,7 +530,7 @@ func (c *Core) EffectiveAccess(ctx context.Context, a Actor, who string) (apityp
 	if err != nil {
 		return apitypes.EffectiveAccess{}, err
 	}
-	grants, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: a.OrgID, Now: ptr(now().Unix())})
+	grants, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: a.OrgID, Now: new(now().Unix())})
 	if err != nil {
 		return apitypes.EffectiveAccess{}, err
 	}

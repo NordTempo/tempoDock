@@ -141,8 +141,9 @@ func (r *restore) load(ctx context.Context) error {
 		return r.clickHouseRestore(ctx)
 	case apitypes.BackupLibSQL:
 		return r.libSQLRestore(ctx)
+	default:
+		return r.pgRestore(ctx)
 	}
-	return r.pgRestore(ctx)
 }
 
 func (r *restore) mysqlRestore(ctx context.Context) error {
@@ -292,7 +293,7 @@ func (r *restore) finish(ctx context.Context, err error) {
 		_ = c.ensureDataAccess(ctx, r.to)
 	}
 
-	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: r.snapshot, FinishedAt: ptr(now()), ID: r.row.ID}
+	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: r.snapshot, FinishedAt: new(now()), ID: r.row.ID}
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		kept := c.restoreTargetFailed(ctx, r.from, r.to.svc.ID, restoreInto{id: r.row.ID}, err)

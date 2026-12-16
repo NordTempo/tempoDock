@@ -116,7 +116,7 @@ func (c *Cloudflared) EnsureTunnel(ctx context.Context, spec *node.TunnelSpec) e
 				Type:   "local",
 				Config: map[string]string{"max-size": "10m", "max-file": "3"},
 			},
-			Resources: container.Resources{Memory: cloudflaredMemory, MemorySwap: NoSwap(cloudflaredMemory)},
+			Memory: cloudflaredMemory, MemorySwap: NoSwap(cloudflaredMemory),
 		},
 	})
 	if err != nil {

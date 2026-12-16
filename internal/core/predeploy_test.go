@@ -79,7 +79,7 @@ func TestPreDeployFailureKeepsOldRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.deploy(db, "app:1")
-	if _, err := h.c.UpdateService(h.ctx, testSystem, db, apitypes.UpdateServiceRequest{PreDeployCommand: ptr("migrate up")}); err != nil {
+	if _, err := h.c.UpdateService(h.ctx, testSystem, db, apitypes.UpdateServiceRequest{PreDeployCommand: new("migrate up")}); err != nil {
 		t.Fatal(err)
 	}
 	h.rt.OnJob(func(node.JobSpec) (node.JobResult, error) {
@@ -140,16 +140,16 @@ func TestPreDeploySettingsValidation(t *testing.T) {
 	h := newHarness(t)
 	web := h.service("web", apitypes.CreateServiceRequest{})
 	for _, req := range []apitypes.UpdateServiceRequest{
-		{PreDeployTimeoutSeconds: ptr(3601)},
-		{PreDeployTimeoutSeconds: ptr(-1)},
-		{PreDeployCommand: ptr("  ")},
+		{PreDeployTimeoutSeconds: new(3601)},
+		{PreDeployTimeoutSeconds: new(-1)},
+		{PreDeployCommand: new("  ")},
 	} {
 		if _, err := h.c.UpdateService(h.ctx, testSystem, web, req); CodeOf(err) != apitypes.CodeValidation {
 			t.Errorf("UpdateService(%+v) = %v, want a validation error", req, err)
 		}
 	}
 	reader := h.user("reader@example.com", apitypes.ScopeRead)
-	if _, err := h.c.UpdateService(h.ctx, reader, web, apitypes.UpdateServiceRequest{PreDeployCommand: ptr("x")}); CodeOf(err) != apitypes.CodeForbidden {
+	if _, err := h.c.UpdateService(h.ctx, reader, web, apitypes.UpdateServiceRequest{PreDeployCommand: new("x")}); CodeOf(err) != apitypes.CodeForbidden {
 		t.Fatalf("read-only user = %v", err)
 	}
 }
@@ -274,7 +274,7 @@ func TestPreDeployOutputInTheReleaseIsMasked(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.wait(web, h.deploy(web, "app:1").Number)
-	if _, err := h.c.UpdateService(h.ctx, testSystem, web, apitypes.UpdateServiceRequest{PreDeployCommand: ptr("migrate up")}); err != nil {
+	if _, err := h.c.UpdateService(h.ctx, testSystem, web, apitypes.UpdateServiceRequest{PreDeployCommand: new("migrate up")}); err != nil {
 		t.Fatal(err)
 	}
 	// What a migration tool prints when it can't connect.

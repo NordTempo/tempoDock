@@ -138,7 +138,7 @@ func settleRebase(root string) error {
 		if err != nil {
 			return err
 		}
-		var real []string
+		var actual []string
 		for _, f := range unmerged {
 			if f == adrDir+"/README.md" {
 				merged, err := mergeADRIndex(root)
@@ -148,12 +148,12 @@ func settleRebase(root string) error {
 				if merged {
 					fmt.Printf("sync-main: %s: merged the prose, regenerated the table\n", f)
 				} else {
-					real = append(real, f)
+					actual = append(actual, f)
 				}
 				continue
 			}
 			if !generated(root, f) {
-				real = append(real, f)
+				actual = append(actual, f)
 				continue
 			}
 			if err := takeMain(root, f); err != nil {
@@ -161,10 +161,10 @@ func settleRebase(root string) error {
 			}
 			fmt.Printf("sync-main: %s: took main's side, regenerated below\n", f)
 		}
-		if len(real) > 0 {
+		if len(actual) > 0 {
 			subject, _ := git(root, "log", "-1", "--format=%h %s", "REBASE_HEAD")
 			fmt.Printf("sync-main: stopped on %s; resolve these, git add them, then run scripts/dev/sync-main again:\n", subject)
-			for _, f := range real {
+			for _, f := range actual {
 				fmt.Println("  " + f)
 			}
 			return errStopped{}

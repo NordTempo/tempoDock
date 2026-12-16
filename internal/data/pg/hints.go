@@ -52,11 +52,11 @@ func (e *Engine) hints(in *apitypes.DataInsights, ev evidence, now time.Time) []
 				fmt.Sprintf("%.1f%% of block reads came from memory; the data read often is bigger than shared_buffers", *ov.CacheHit*100), "")
 		}
 		if ov.QueryStats != apitypes.QueryStatsOn {
-			detail, copy := "the server doesn't load pg_stat_statements, so slow and frequent queries can't be shown", ""
+			detail, copyText := "the server doesn't load pg_stat_statements, so slow and frequent queries can't be shown", ""
 			if ov.QueryStats == apitypes.QueryStatsNoExtension {
-				detail, copy = "pg_stat_statements is loaded but its extension isn't created in this database", "CREATE EXTENSION pg_stat_statements;"
+				detail, copyText = "pg_stat_statements is loaded but its extension isn't created in this database", "CREATE EXTENSION pg_stat_statements;"
 			}
-			add("note", apitypes.InsightQueries, apitypes.HintQueryStatsOff, "", "Query stats are off", detail, copy)
+			add("note", apitypes.InsightQueries, apitypes.HintQueryStatsOff, "", "Query stats are off", detail, copyText)
 		}
 	}
 

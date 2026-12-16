@@ -204,6 +204,7 @@ func planWhat(c apitypes.PlanChange) string {
 		}
 	case apitypes.PlanProject, apitypes.PlanEnvironment, apitypes.PlanService:
 		return string(c.Kind)
+	default:
 	}
 	return string(c.Kind) + " " + c.Name
 }

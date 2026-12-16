@@ -237,6 +237,7 @@ func (g *globals) streamFrames(ctx context.Context, s *session, path, protocol s
 			_, _ = g.io.Err.Write(p)
 		case runframe.Exit:
 			return p, nil
+		default:
 		}
 	}
 }

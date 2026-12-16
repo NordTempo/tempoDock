@@ -313,7 +313,7 @@ func (c *Core) recover(ctx context.Context) error {
 		}
 		msg := "daemon restarted during deploy"
 		err = c.store.Tx(ctx, func(q *store.Queries) error {
-			if err := q.FailRelease(ctx, store.FailReleaseParams{Error: msg, ErrorCode: string(apitypes.CodeDeployFailed), FinishedAt: ptr(now()), ID: r.ID}); err != nil {
+			if err := q.FailRelease(ctx, store.FailReleaseParams{Error: msg, ErrorCode: string(apitypes.CodeDeployFailed), FinishedAt: new(now()), ID: r.ID}); err != nil {
 				return err
 			}
 			return q.AddEnsureRunning(ctx, r.ServiceID)

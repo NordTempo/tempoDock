@@ -272,9 +272,9 @@ func (c *Core) scanPass() (more bool, retry time.Time) {
 		c.checkTags(ctx, builders[0])
 		return true, time.Time{}
 	}
-	row, err := c.store.NextImageScan(ctx, store.NextImageScanParams{Now: ptr(n.Unix()), ProductionBuilder: boolInt(prod), NonProductionBuilder: boolInt(nonProd)})
+	row, err := c.store.NextImageScan(ctx, store.NextImageScanParams{Now: new(n.Unix()), ProductionBuilder: boolInt(prod), NonProductionBuilder: boolInt(nonProd)})
 	if store.IsNotFound(err) {
-		due, err := c.store.NextImageScanRetry(ctx, ptr(n.Unix()))
+		due, err := c.store.NextImageScanRetry(ctx, new(n.Unix()))
 		if err != nil || due == 0 {
 			return false, time.Time{}
 		}
@@ -506,7 +506,7 @@ func (c *Core) runScan(ctx context.Context, row store.ImageScan, builders []stor
 		if why := c.scanParked(ctx, row); why != "" {
 
 			parked := row
-			parked.NextAttemptAt = ptr(now().Add(scanRetryMax).Unix())
+			parked.NextAttemptAt = new(now().Add(scanRetryMax).Unix())
 			c.setScanState(ctx, parked, apitypes.ScanQueued, why)
 			return
 		}
@@ -613,7 +613,7 @@ func (c *Core) ensureScanDatabase(ctx context.Context, srv store.Server, rt node
 	c.scans.mu.Lock()
 	c.scans.db[srv.ID] = db.Built
 	c.scans.mu.Unlock()
-	c.setServerScanError(srv.ID, ptr(db.Built.Unix()), "")
+	c.setServerScanError(srv.ID, new(db.Built.Unix()), "")
 	return nil
 }
 
@@ -663,8 +663,8 @@ func (c *Core) refreshScanDatabase(ctx context.Context, srv store.Server) {
 	c.scans.mu.Lock()
 	c.scans.db[srv.ID] = db.Built
 	c.scans.mu.Unlock()
-	c.setServerScanError(srv.ID, ptr(db.Built.Unix()), "")
-	n, err := c.store.RequeueStaleLiveScans(context.WithoutCancel(ctx), ptr(db.Built.Unix()))
+	c.setServerScanError(srv.ID, new(db.Built.Unix()), "")
+	n, err := c.store.RequeueStaleLiveScans(context.WithoutCancel(ctx), new(db.Built.Unix()))
 	if err != nil {
 		c.log.Error("queue images to match again", "err", err)
 		return
@@ -673,7 +673,7 @@ func (c *Core) refreshScanDatabase(ctx context.Context, srv store.Server) {
 }
 
 func (c *Core) setScanChecked(serverID int64) {
-	if err := c.store.SetServerScanChecked(context.WithoutCancel(c.ctx), store.SetServerScanCheckedParams{ScanDbCheckedAt: ptr(now().Unix()), ID: serverID}); err != nil {
+	if err := c.store.SetServerScanChecked(context.WithoutCancel(c.ctx), store.SetServerScanCheckedParams{ScanDbCheckedAt: new(now().Unix()), ID: serverID}); err != nil {
 		c.log.Warn("record the scan database check", "server", serverID, "err", err)
 	}
 }
@@ -735,7 +735,7 @@ func (c *Core) makeSBOM(ctx context.Context, row store.ImageScan, srv store.Serv
 		return err
 	}
 	return c.store.SetImageScanSBOM(context.WithoutCancel(ctx), store.SetImageScanSBOMParams{
-		Distro: res.Distro, Packages: int64(res.Packages), SbomBytes: res.Bytes, SbomAt: ptr(now().Unix()), ServerID: &srv.ID, ID: row.ID,
+		Distro: res.Distro, Packages: int64(res.Packages), SbomBytes: res.Bytes, SbomAt: new(now().Unix()), ServerID: &srv.ID, ID: row.ID,
 	})
 }
 
@@ -787,7 +787,7 @@ func (c *Core) writeFindings(ctx context.Context, scanID int64, found []node.Fin
 	counts := countFindings(found)
 	var built *int64
 	if !res.DatabaseBuilt.IsZero() {
-		built = ptr(res.DatabaseBuilt.Unix())
+		built = new(res.DatabaseBuilt.Unix())
 	}
 	fresh = map[findingKey]bool{}
 	return fresh, c.store.Tx(ctx, func(q *store.Queries) error {
@@ -890,7 +890,7 @@ func (c *Core) scanFailed(ctx context.Context, row store.ImageScan, err error) {
 	p := store.SetImageScanStateParams{State: string(apitypes.ScanFailed), Error: msg, Attempts: attempts, ID: row.ID}
 	if attempts < scanAttempts {
 		wait := min(scanRetryFirst<<(attempts-1), scanRetryMax)
-		p.State, p.NextAttemptAt = string(apitypes.ScanQueued), ptr(now().Add(wait).Unix())
+		p.State, p.NextAttemptAt = string(apitypes.ScanQueued), new(now().Add(wait).Unix())
 	}
 	c.log.Warn("image scan failed", "scan", row.ID, "image", row.ImageKey, "attempt", attempts, "err", err)
 	if err := c.store.SetImageScanState(ctx, p); err != nil {

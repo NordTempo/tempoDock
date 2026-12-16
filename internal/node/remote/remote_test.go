@@ -561,8 +561,7 @@ func TestRunJobOutlastsCallTimeout(t *testing.T) {
 func TestNodeCantSendResync(t *testing.T) {
 	h := newHarness(t)
 	ct := h.start("web-1")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	events, err := h.client.Events(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -762,8 +761,7 @@ func TestNoGoroutineLeaks(t *testing.T) {
 		reg := newFakeRegistry(t)
 		h := newHarness(t, func(o *HubOptions) { o.Registry = reg.addr })
 		base, client := h.serveRegistry()
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
+		ctx := t.Context()
 		ct := h.startService("db-1")
 		h.rt.DialTo(newTCPServer(t, serveEcho).addr)
 		c := h.dial(ctx, ct.ID)
@@ -812,8 +810,7 @@ func TestJoinRateLimit(t *testing.T) {
 func BenchmarkLogLineLatency(b *testing.B) {
 	h := newHarness(b)
 	ct := h.start("web-1")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := b.Context()
 	lines, err := h.client.Logs(ctx, ct.ID, node.LogOptions{Follow: true})
 	if err != nil {
 		b.Fatal(err)

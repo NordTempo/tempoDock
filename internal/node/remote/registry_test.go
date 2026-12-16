@@ -204,6 +204,7 @@ func newFakeRegistry(t testing.TB) *fakeRegistry {
 			r.open.Add(1)
 		case http.StateClosed, http.StateHijacked:
 			r.open.Add(-1)
+		default:
 		}
 	}
 	srv.Start()

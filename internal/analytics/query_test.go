@@ -9,7 +9,7 @@ import (
 func TestPreviousYearKeepsLength(t *testing.T) {
 	from := time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC).UnixMilli()
 	to := time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
-	prev, ok := DashboardQuery{Query: Query{From: from, To: to}, Compare: CompareYear}.Previous()
+	prev, ok := DashboardQuery{From: from, To: to, Compare: CompareYear}.Previous()
 	if !ok || prev.To-prev.From != to-from || prev.From != time.Date(2023, 3, 1, 0, 0, 0, 0, time.UTC).UnixMilli() {
 		t.Errorf("year before [%d, %d) = [%d, %d), want a day from 2023-03-01", from, to, prev.From, prev.To)
 	}

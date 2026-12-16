@@ -27,7 +27,7 @@ func quoteString(s string) string {
 	if !utf8.ValidString(s) {
 		return "X'" + hex.EncodeToString([]byte(s)) + "'"
 	}
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		if c := s[i]; c == '\\' || c < 0x20 || c == 0x7f {
 			return "_utf8mb4 X'" + hex.EncodeToString([]byte(s)) + "'"
 		}
@@ -274,6 +274,7 @@ func checkReadStatement(sql string) error {
 			if text == "(" && len(words) == 0 {
 				words = append(words, "(")
 			}
+		default:
 		}
 	})
 	if err != nil {

@@ -277,7 +277,7 @@ func (c *Core) emailOutcome(ctx context.Context, r store.EmailOutbox, err error)
 }
 
 func (c *Core) emailDone(ctx context.Context, r store.EmailOutbox, status apitypes.EmailState, msg string) {
-	row, err := c.store.FinishEmail(ctx, store.FinishEmailParams{Status: string(status), Error: msg, DoneAt: ptr(now().Unix()), ID: r.ID})
+	row, err := c.store.FinishEmail(ctx, store.FinishEmailParams{Status: string(status), Error: msg, DoneAt: new(now().Unix()), ID: r.ID})
 	if err != nil {
 		if !store.IsNotFound(err) {
 			c.log.Error("email: record the outcome", "id", r.ID, "err", err)
@@ -324,14 +324,14 @@ func toDelivery(r store.EmailOutbox, org string) apitypes.EmailDelivery {
 		d.Invite, _ = strconv.ParseInt(id, 10, 64)
 	}
 	if r.Status == string(apitypes.EmailQueued) {
-		d.NextAt = ptr(time.Unix(r.NextAt, 0).UTC())
+		d.NextAt = new(time.Unix(r.NextAt, 0).UTC())
 	}
 	if r.DoneAt != nil {
-		d.DoneAt = ptr(time.Unix(*r.DoneAt, 0).UTC())
+		d.DoneAt = new(time.Unix(*r.DoneAt, 0).UTC())
 	}
 	return d
 }
 
 func (c *Core) pruneEmail(ctx context.Context, n time.Time) (int64, error) {
-	return c.store.DeleteOldEmail(ctx, ptr(n.Add(-emailKeep).Unix()))
+	return c.store.DeleteOldEmail(ctx, new(n.Add(-emailKeep).Unix()))
 }

@@ -84,7 +84,7 @@ func (s *Server) streamRun(w http.ResponseWriter, r *http.Request) {
 		s.writeProblem(w, notANumber(bad))
 		return
 	}
-	in := runCommandInput{ServicePath: ServicePath{EnvPath: EnvPath{ProjectPath: ProjectPath{Project: r.PathValue("project")}, Environment: r.PathValue("environment")}, Service: r.PathValue("service")}, Body: req}
+	in := runCommandInput{Project: r.PathValue("project"), Environment: r.PathValue("environment"), Service: r.PathValue("service"), Body: req}
 	run, err := s.core.OpenRun(r.Context(), actor, in.ref(), req, tty)
 	if err != nil {
 
@@ -170,6 +170,7 @@ func readRunInput(fr *runframe.Reader, stdin *io.PipeWriter, resize chan node.Te
 				}
 				resize <- node.TermSize{Cols: cols, Rows: rows}
 			}
+		default:
 		}
 	}
 }

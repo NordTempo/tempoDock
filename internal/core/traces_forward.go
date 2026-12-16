@@ -264,6 +264,7 @@ func releaseEnded(r store.ListReleaseServicesRow) *time.Time {
 			return r.ReplacedAt
 		}
 		return r.FinishedAt
+	default:
+		return nil
 	}
-	return nil
 }

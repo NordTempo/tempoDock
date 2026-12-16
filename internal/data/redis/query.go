@@ -129,7 +129,7 @@ func redact(line string) string {
 // Redact keeps a command's name and hides its arguments.
 func (e *Engine) Redact(line string) string { return redact(line) }
 
-func checkSize(rc *conn, args []string, max int64) error {
+func checkSize(rc *conn, args []string, limit int64) error {
 	name := commandName(args)
 	sizer, what, instead := "", "", ""
 	switch name {
@@ -141,7 +141,7 @@ func checkSize(rc *conn, args []string, max int64) error {
 		if len(args) == 4 {
 			start, err1 := strconv.ParseInt(args[2], 10, 64)
 			stop, err2 := strconv.ParseInt(args[3], 10, 64)
-			if err1 == nil && err2 == nil && start >= 0 && stop >= 0 && stop-start < max {
+			if err1 == nil && err2 == nil && start >= 0 && stop >= 0 && stop-start < limit {
 				return nil
 			}
 		}
@@ -154,20 +154,20 @@ func checkSize(rc *conn, args []string, max int64) error {
 				start, err1 := strconv.ParseInt(args[2], 10, 64)
 				stop, err2 := strconv.ParseInt(args[3], 10, 64)
 				byIndex := !slices.ContainsFunc(args, func(a string) bool { return strings.EqualFold(a, "BYSCORE") || strings.EqualFold(a, "BYLEX") })
-				if byIndex && err1 == nil && err2 == nil && start >= 0 && stop >= 0 && stop-start < max {
+				if byIndex && err1 == nil && err2 == nil && start >= 0 && stop >= 0 && stop-start < limit {
 					return nil
 				}
 			}
 		}
 		if i := slices.IndexFunc(args, func(a string) bool { return strings.EqualFold(a, "LIMIT") }); i > 0 && i+2 < len(args) {
-			if n, err := strconv.ParseInt(args[i+2], 10, 64); err == nil && n >= 0 && n <= max {
+			if n, err := strconv.ParseInt(args[i+2], 10, 64); err == nil && n >= 0 && n <= limit {
 				return nil
 			}
 		}
 		sizer, what, instead = "ZCARD", "members", "a smaller range or LIMIT, ZSCAN, or open it in the key list"
 	case "xrange", "xrevrange":
 		if i := slices.IndexFunc(args, func(a string) bool { return strings.EqualFold(a, "COUNT") }); i > 0 && i+1 < len(args) {
-			if n, err := strconv.ParseInt(args[i+1], 10, 64); err == nil && n >= 0 && n <= max {
+			if n, err := strconv.ParseInt(args[i+1], 10, 64); err == nil && n >= 0 && n <= limit {
 				return nil
 			}
 		}
@@ -175,8 +175,8 @@ func checkSize(rc *conn, args []string, max int64) error {
 	case "hrandfield", "srandmember":
 		if len(args) >= 3 {
 			n, err := strconv.ParseInt(args[2], 10, 64)
-			if err != nil || n > max || n < -max {
-				return fmt.Errorf("%w: ask for at most %d", data.ErrInvalid, max)
+			if err != nil || n > limit || n < -limit {
+				return fmt.Errorf("%w: ask for at most %d", data.ErrInvalid, limit)
 			}
 		}
 		return nil
@@ -188,23 +188,23 @@ func checkSize(rc *conn, args []string, max int64) error {
 				return nil
 			}
 			n, err := strconv.ParseInt(args[i+1], 10, 64)
-			if err != nil || n <= 0 || n > max {
-				return fmt.Errorf("%w: %s takes 1 to %d", data.ErrInvalid, strings.ToUpper(args[i]), max)
+			if err != nil || n <= 0 || n > limit {
+				return fmt.Errorf("%w: %s takes 1 to %d", data.ErrInvalid, strings.ToUpper(args[i]), limit)
 			}
 			count = n
 		}
 		if name == "xinfo|stream" && count < 0 && slices.ContainsFunc(args, func(a string) bool { return strings.EqualFold(a, "FULL") }) {
-			return fmt.Errorf("%w: XINFO STREAM FULL needs COUNT, 1 to %d", data.ErrInvalid, max)
+			return fmt.Errorf("%w: XINFO STREAM FULL needs COUNT, 1 to %d", data.ErrInvalid, limit)
 		}
 		return nil
 	case "mget":
-		if int64(len(args)-1) > max {
-			return fmt.Errorf("%w: MGET at most %d keys", data.ErrInvalid, max)
+		if int64(len(args)-1) > limit {
+			return fmt.Errorf("%w: MGET at most %d keys", data.ErrInvalid, limit)
 		}
 		return nil
 	case "get":
 		sizer, what, instead = "STRLEN", "bytes", "GETRANGE"
-		max = stringMax
+		limit = stringMax
 	case "hget":
 		if len(args) != 3 {
 			return nil
@@ -227,8 +227,8 @@ func checkSize(rc *conn, args []string, max int64) error {
 	if err != nil {
 		return err
 	}
-	if v.Kind == resp.Int && v.Int > max {
-		return fmt.Errorf("%w: %s has %d %s, more than %d; use %s", data.ErrInvalid, args[1], v.Int, what, max, instead)
+	if v.Kind == resp.Int && v.Int > limit {
+		return fmt.Errorf("%w: %s has %d %s, more than %d; use %s", data.ErrInvalid, args[1], v.Int, what, limit, instead)
 	}
 	return nil
 }
@@ -375,8 +375,9 @@ func kindName(v resp.Value) string {
 		return "nil"
 	case resp.Status:
 		return "status"
+	default:
+		return "string"
 	}
-	return "string"
 }
 
 func valueCell(v resp.Value) []byte {
@@ -388,8 +389,9 @@ func valueCell(v resp.Value) []byte {
 	case resp.Array:
 		text, _ := json.Marshal(plain(v))
 		return cell(string(text), int64(len(text)), apitypes.DataCellMaxBytes)
+	default:
+		return cell(v.Str, v.Len, apitypes.DataCellMaxBytes)
 	}
-	return cell(v.Str, v.Len, apitypes.DataCellMaxBytes)
 }
 
 func plain(v resp.Value) any {
@@ -404,6 +406,7 @@ func plain(v resp.Value) any {
 			out[i] = plain(x)
 		}
 		return out
+	default:
+		return v.Str
 	}
-	return v.Str
 }

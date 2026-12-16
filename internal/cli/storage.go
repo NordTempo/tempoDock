@@ -63,8 +63,9 @@ func storageAddress(st apitypes.Storage) string {
 		return st.User + "@" + st.Endpoint
 	case apitypes.StorageWebDAV:
 		return st.Endpoint
+	default:
+		return st.Endpoint + "/" + st.Bucket
 	}
-	return st.Endpoint + "/" + st.Bucket
 }
 
 func storageDetails(st apitypes.Storage) string {
@@ -73,6 +74,7 @@ func storageDetails(st apitypes.Storage) string {
 		return st.Auth + ", " + st.HostKey
 	case apitypes.StorageWebDAV:
 		return "user " + st.User
+	default:
 	}
 	d := "path addressing"
 	if !st.PathStyle {
@@ -270,11 +272,11 @@ registry needs a bucket.`,
 }
 
 func cutLast(s, sep string) (before, after string, found bool) {
-	i := strings.LastIndex(s, sep)
-	if i < 0 {
+	before, after, ok := strings.CutLast(s, sep)
+	if !ok {
 		return "", s, false
 	}
-	return s[:i], s[i+len(sep):], true
+	return before, after, true
 }
 
 func newStorageSetCmd(g *globals) *cobra.Command {

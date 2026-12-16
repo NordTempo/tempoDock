@@ -314,7 +314,7 @@ func (c *Core) ListHostChecks(ctx context.Context, a Actor) ([]apitypes.HostChec
 			continue
 		}
 		own := slices.DeleteFunc(slices.Clone(dismissed), func(d store.HostCheckDismissal) bool { return d.ServerID != srv.ID })
-		out = append(out, hostChecksView(srv.Name, ptr(r.CheckedAt.UTC()), r.Error, decodeHostChecks(r.Results), own))
+		out = append(out, hostChecksView(srv.Name, new(r.CheckedAt.UTC()), r.Error, decodeHostChecks(r.Results), own))
 	}
 	return out, nil
 }
@@ -331,7 +331,7 @@ func (c *Core) hostChecksOf(ctx context.Context, srv store.Server) (apitypes.Hos
 	if err != nil {
 		return apitypes.HostChecks{}, err
 	}
-	return hostChecksView(srv.Name, ptr(row.CheckedAt.UTC()), row.Error, decodeHostChecks(row.Results), dismissed), nil
+	return hostChecksView(srv.Name, new(row.CheckedAt.UTC()), row.Error, decodeHostChecks(row.Results), dismissed), nil
 }
 
 // CheckHostNow checks a server's host now and returns the results; with

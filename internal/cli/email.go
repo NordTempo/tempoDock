@@ -265,6 +265,7 @@ func deliveryResult(d apitypes.EmailDelivery) string {
 			return "retrying: " + d.Error
 		}
 		return "queued"
+	default:
+		return "sent"
 	}
-	return "sent"
 }

@@ -59,7 +59,7 @@ func (c *Core) SiteBots(ctx context.Context, a Actor, project, name string, q St
 		out.StoreError = analyticsOff
 		return out, nil
 	}
-	res, err := cl.Bots(ctx, analytics.BotsQuery{Query: analytics.Query{Site: query.Site, From: query.From, To: query.To}})
+	res, err := cl.Bots(ctx, analytics.BotsQuery{Site: query.Site, From: query.From, To: query.To})
 	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
 		return out, err
 	}

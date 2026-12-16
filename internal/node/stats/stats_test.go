@@ -2,6 +2,7 @@ package stats
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -146,9 +147,7 @@ func BenchmarkContainerStats50(b *testing.B) {
 	files := map[string]string{}
 	for i := range ids {
 		ids[i] = strings.Repeat("a", 62) + string(rune('a'+i/26)) + string(rune('a'+i%26))
-		for k, v := range cgroupFiles("system.slice/docker-"+ids[i]+".scope", "536870912") {
-			files[k] = v
-		}
+		maps.Copy(files, cgroupFiles("system.slice/docker-"+ids[i]+".scope", "536870912"))
 	}
 	for name, body := range files {
 		p := filepath.Join(root, name)

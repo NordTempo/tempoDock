@@ -71,10 +71,10 @@ func (hb *heartbeat) view() (apitypes.Heartbeat, bool) {
 	}
 	out := apitypes.Heartbeat{Target: hb.target, Minutes: int(hb.every / time.Minute), LastError: hb.lastErr, Failures: hb.failures}
 	if !hb.lastOK.IsZero() {
-		out.LastSentAt = ptr(hb.lastOK.UTC())
+		out.LastSentAt = new(hb.lastOK.UTC())
 	}
 	if !hb.lastErrAt.IsZero() {
-		out.LastErrorAt = ptr(hb.lastErrAt.UTC())
+		out.LastErrorAt = new(hb.lastErrAt.UTC())
 	}
 	return out, true
 }

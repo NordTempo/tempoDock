@@ -122,7 +122,7 @@ func (c *Core) siteTracking(ctx context.Context, siteID int64) (apitypes.SiteTra
 		out.State, out.LastEventAt = apitypes.TrackingActive, &last
 		return out, nil
 	}
-	days, err := cl.Series(ctx, analytics.SeriesQuery{Query: analytics.Query{Site: siteID, From: t.AddDate(0, 0, -30).UnixMilli(), To: t.UnixMilli()}, Bucket: analytics.Bucket("day")})
+	days, err := cl.Series(ctx, analytics.SeriesQuery{Site: siteID, From: t.AddDate(0, 0, -30).UnixMilli(), To: t.UnixMilli(), Bucket: analytics.Bucket("day")})
 	if err != nil {
 		return trackingStoreError(out, err)
 	}

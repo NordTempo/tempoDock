@@ -23,7 +23,7 @@ func grantToken(ctx context.Context, q *store.Queries, t store.Token) error {
 	for _, r := range scopeRoles(apitypes.Scope(t.Scope)) {
 		if _, err := q.CreateGrant(ctx, store.CreateGrantParams{
 			OrgID: *t.OrgID, TokenID: &t.ID, Role: r, ProjectID: t.ProjectID, EnvironmentID: t.EnvironmentID,
-			Kinds: allKinds, Via: ptr("token"), GrantedBy: "system",
+			Kinds: allKinds, Via: new("token"), GrantedBy: "system",
 		}); err != nil {
 			return fmt.Errorf("grant token %d %s: %w", t.ID, r, err)
 		}
@@ -47,7 +47,7 @@ func (c *Core) grantTokens(ctx context.Context) error {
 func (c *Core) loadTokenAccess(ctx context.Context, a Actor, t store.Token, reach uint8) (Actor, error) {
 	var entries []grantEntry
 	if t.OwnGrants {
-		rows, err := c.store.ListTokenGrants(ctx, store.ListTokenGrantsParams{TokenID: &a.TokenID, Now: ptr(now().Unix())})
+		rows, err := c.store.ListTokenGrants(ctx, store.ListTokenGrantsParams{TokenID: &a.TokenID, Now: new(now().Unix())})
 		if err != nil {
 			return a, err
 		}
@@ -119,7 +119,7 @@ func (c *Core) AgentAccess(ctx context.Context, a Actor, ref string) (apitypes.A
 	if err != nil {
 		return apitypes.AgentAccess{}, err
 	}
-	grants, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: a.OrgID, Now: ptr(now().Unix())})
+	grants, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: a.OrgID, Now: new(now().Unix())})
 	if err != nil {
 		return apitypes.AgentAccess{}, err
 	}

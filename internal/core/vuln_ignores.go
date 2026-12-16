@@ -32,7 +32,7 @@ type ignoreSet []store.VulnIgnore
 type vulnUse struct{ project, service int64 }
 
 func (c *Core) ignoresOf(ctx context.Context, org int64) (ignoreSet, error) {
-	return c.store.ListActiveVulnIgnores(ctx, store.ListActiveVulnIgnoresParams{OrgID: org, Now: ptr(now().Unix())})
+	return c.store.ListActiveVulnIgnores(ctx, store.ListActiveVulnIgnoresParams{OrgID: org, Now: new(now().Unix())})
 }
 
 func covers(g store.VulnIgnore, vuln, pkg string, u vulnUse) bool {
@@ -300,7 +300,7 @@ func (c *Core) IgnoreVulnerability(ctx context.Context, a Actor, req apitypes.Ig
 	} else {
 		days := cmp.Or(req.Days, ignoreDays)
 		at := now().Add(time.Duration(days) * 24 * time.Hour)
-		expires, until = ptr(at.Unix()), at.Format("2006-01-02")
+		expires, until = new(at.Unix()), at.Format("2006-01-02")
 	}
 	row, err := c.store.UpsertVulnIgnore(ctx, store.UpsertVulnIgnoreParams{
 		OrgID: a.OrgID, ProjectID: where.use.project, ServiceID: where.use.service, VulnID: vuln, Package: pkg,
@@ -328,7 +328,7 @@ func (c *Core) ListVulnIgnores(ctx context.Context, a Actor) (apitypes.VulnIgnor
 	if err := a.require(apitypes.ScopeRead, "reading ignores"); err != nil {
 		return apitypes.VulnIgnores{}, err
 	}
-	rows, err := c.store.ListVulnIgnores(ctx, store.ListVulnIgnoresParams{OrgID: a.OrgID, Cutoff: ptr(now().Add(-keepExpiredIgnores).Unix())})
+	rows, err := c.store.ListVulnIgnores(ctx, store.ListVulnIgnoresParams{OrgID: a.OrgID, Cutoff: new(now().Add(-keepExpiredIgnores).Unix())})
 	if err != nil {
 		return apitypes.VulnIgnores{}, err
 	}
@@ -382,7 +382,7 @@ func envID(e *store.Environment) int64 {
 }
 
 func (c *Core) pruneVulnIgnores(ctx context.Context) (int64, error) {
-	return c.store.PruneVulnIgnores(ctx, ptr(now().Add(-keepExpiredIgnores).Unix()))
+	return c.store.PruneVulnIgnores(ctx, new(now().Add(-keepExpiredIgnores).Unix()))
 }
 
 func toVulnIgnore(g store.VulnIgnore, project, env, service string) apitypes.VulnIgnore {

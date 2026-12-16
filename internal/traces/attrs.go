@@ -73,7 +73,7 @@ func nameWords(k string) []string {
 		}
 		start = end
 	}
-	for i := 0; i < len(k); i++ {
+	for i := range len(k) {
 		c := k[i]
 		switch {
 		case c == '.' || c == '_' || c == '-' || c == ' ':

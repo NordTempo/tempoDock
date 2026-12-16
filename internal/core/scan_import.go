@@ -118,9 +118,9 @@ func (c *Core) importScanDatabase(ctx context.Context, srv store.Server) {
 	c.scans.mu.Lock()
 	c.scans.db[srv.ID] = db.Built
 	c.scans.mu.Unlock()
-	c.setServerScanError(srv.ID, ptr(db.Built.Unix()), "")
+	c.setServerScanError(srv.ID, new(db.Built.Unix()), "")
 	c.setScanChecked(srv.ID)
-	n, err := c.store.RequeueStaleLiveScans(wctx, ptr(db.Built.Unix()))
+	n, err := c.store.RequeueStaleLiveScans(wctx, new(db.Built.Unix()))
 	if err != nil {
 		c.log.Error("queue images to match again", "err", err)
 		return

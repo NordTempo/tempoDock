@@ -61,7 +61,7 @@ func BenchmarkListSiteDeploys(b *testing.B) {
 	if err := tx.Commit(); err != nil {
 		b.Fatal(err)
 	}
-	q := ListSiteDeploysParams{ServiceID: *site.ServiceID, FromAt: ptr(now.Add(-7 * 24 * time.Hour)), ToAt: ptr(now)}
+	q := ListSiteDeploysParams{ServiceID: *site.ServiceID, FromAt: new(now.Add(-7 * 24 * time.Hour)), ToAt: new(now)}
 	b.ReportAllocs()
 	for b.Loop() {
 		rows, err := s.ListSiteDeploys(ctx, q)
@@ -70,6 +70,3 @@ func BenchmarkListSiteDeploys(b *testing.B) {
 		}
 	}
 }
-
-// ptr is a pointer to v.
-func ptr[T any](v T) *T { return &v }

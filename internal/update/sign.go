@@ -55,7 +55,7 @@ var (
 // SignatureRequired reports whether release version must be signed: it
 // is FirstSignedRelease or newer, ignoring pre-release suffixes.
 func SignatureRequired(version string) bool {
-	core := strings.SplitN(semver.Canonical(version), "-", 2)[0]
+	core, _, _ := strings.Cut(semver.Canonical(version), "-")
 	return semver.Compare(core, FirstSignedRelease) >= 0
 }
 

@@ -323,8 +323,8 @@ func TestStatusIncidentPages(t *testing.T) {
 	// progress) are two entries to a reader, by their own IDs.
 	at := time.Date(2026, 11, 13, 2, 0, 0, 0, time.UTC)
 	b, err := renderStatusFeed(apitypes.PublicStatusFeed{Title: "Acme", Updated: at, Entries: []apitypes.PublicFeedEntry{
-		{Incident: "m2kqz7mnab", Title: "Window", Update: 8, PublicUpdate: apitypes.PublicUpdate{State: apitypes.MaintenanceInProgress, At: at}},
-		{Incident: "m2kqz7mnab", Title: "Window", Update: 7, PublicUpdate: apitypes.PublicUpdate{State: apitypes.MaintenanceScheduled, At: at}},
+		{Incident: "m2kqz7mnab", Title: "Window", Update: 8, State: apitypes.MaintenanceInProgress, At: at},
+		{Incident: "m2kqz7mnab", Title: "Window", Update: 7, State: apitypes.MaintenanceScheduled, At: at},
 	}}, "https://"+host)
 	if err != nil {
 		t.Fatal(err)

@@ -92,8 +92,7 @@ func Join(ctx context.Context, token, dataDir string, facts Facts) (Link, error)
 	defer cancel()
 	conn, _, err := dialControlPlane(ctx, t.Addrs, id, t.ControlPlane, joinALPN, DefaultKeepAlive)
 	if err != nil {
-		var pe *pinError
-		if errors.As(err, &pe) {
+		if pe, ok := errors.AsType[*pinError](err); ok {
 			return Link{}, fmt.Errorf("refusing to join: %w", pe)
 		}
 		if remoteAlert(err, 120) {

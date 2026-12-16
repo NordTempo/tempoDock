@@ -75,17 +75,17 @@ func matchSegs(pat, segs []string) bool {
 		next, cur = make([]bool, n+1), make([]bool, n+1)
 	}
 	next[n] = true
-	for i := len(pat) - 1; i >= 0; i-- {
+	for _, p := range slices.Backward(pat) {
 		for j := n; j >= 0; j-- {
 			switch {
-			case pat[i] == "**":
+			case p == "**":
 				cur[j] = next[j] || (j < n && cur[j+1])
 			case j == n:
 				cur[j] = false
 			default:
 				ok := next[j+1]
 				if ok {
-					ok, _ = path.Match(pat[i], segs[j])
+					ok, _ = path.Match(p, segs[j])
 				}
 				cur[j] = ok
 			}

@@ -51,7 +51,7 @@ func testMetrics(at time.Time) *collector.ExportMetricsServiceRequest {
 			}},
 		}}}}
 	}
-	max := 400.0
+	top := 400.0
 	return &collector.ExportMetricsServiceRequest{ResourceMetrics: []*metricspb.ResourceMetrics{{ScopeMetrics: []*metricspb.ScopeMetrics{{Metrics: []*metricspb.Metric{
 		gauge("v8js.memory.heap.used", 148e6),
 		{Name: "orders.created", Data: &metricspb.Metric_Sum{Sum: &metricspb.Sum{
@@ -65,14 +65,14 @@ func testMetrics(at time.Time) *collector.ExportMetricsServiceRequest {
 		{Name: "http.client.duration", Unit: "ms", Data: &metricspb.Metric_Histogram{Histogram: &metricspb.Histogram{
 			AggregationTemporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA,
 			DataPoints: []*metricspb.HistogramDataPoint{{
-				TimeUnixNano: ns, Count: 7, Sum: proto.Float64(560), Max: &max,
+				TimeUnixNano: ns, Count: 7, Sum: proto.Float64(560), Max: &top,
 				ExplicitBounds: []float64{5, 10, 25, 50, 100}, BucketCounts: []uint64{1, 2, 3, 0, 0, 1},
 			}},
 		}}},
 		{Name: "queue.wait", Unit: "s", Data: &metricspb.Metric_ExponentialHistogram{ExponentialHistogram: &metricspb.ExponentialHistogram{
 			AggregationTemporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA,
 			DataPoints: []*metricspb.ExponentialHistogramDataPoint{{
-				TimeUnixNano: ns, Count: 8, Sum: proto.Float64(0.01), Scale: 0, ZeroCount: 1,
+				TimeUnixNano: ns, Count: 8, Sum: new(0.01), Scale: 0, ZeroCount: 1,
 				Positive: &metricspb.ExponentialHistogramDataPoint_Buckets{Offset: -10, BucketCounts: []uint64{1, 2}},
 				Negative: &metricspb.ExponentialHistogramDataPoint_Buckets{BucketCounts: []uint64{4}},
 			}},

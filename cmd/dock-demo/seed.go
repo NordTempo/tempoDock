@@ -245,7 +245,7 @@ func (s *seeder) analytics(spool string) {
 	s.call(http.MethodPost, site+"/funnels", apitypes.CreateFunnelRequest{Name: "Checkout", Steps: []apitypes.GoalStep{
 		{Kind: "page", Match: "/products"}, {Kind: "page", Match: "/cart"}, {Kind: "event", Match: "purchase"},
 	}}, nil)
-	s.call(http.MethodPost, site+"/goals", apitypes.CreateGoalRequest{Name: "Purchase", GoalStep: apitypes.GoalStep{Kind: "event", Match: "purchase"}}, nil)
+	s.call(http.MethodPost, site+"/goals", apitypes.CreateGoalRequest{Name: "Purchase", Kind: "event", Match: "purchase"}, nil)
 }
 
 // statusPages publishes the shop's status page with an open incident.

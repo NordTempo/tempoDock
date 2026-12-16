@@ -233,6 +233,7 @@ func previewStatus(states []string) apitypes.PreviewStatus {
 			if out == apitypes.PreviewWaiting {
 				out = apitypes.PreviewLive
 			}
+		default:
 		}
 	}
 	return out

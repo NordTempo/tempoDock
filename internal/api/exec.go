@@ -52,7 +52,7 @@ func (s *Server) streamExec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tty, stdin := q.Get("tty") == "true", q.Get("stdin") == "true"
-	ref := ServicePath{EnvPath: EnvPath{ProjectPath: ProjectPath{Project: r.PathValue("project")}, Environment: r.PathValue("environment")}, Service: r.PathValue("service")}
+	ref := ServicePath{Project: r.PathValue("project"), Environment: r.PathValue("environment"), Service: r.PathValue("service")}
 	ex, err := s.core.OpenExec(r.Context(), actor, ref.ref(), q["cmd"], tty)
 	if err != nil {
 		s.writeProblem(w, s.problem(err))
@@ -75,7 +75,7 @@ func (s *Server) execSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var ticket string
-	for _, p := range strings.Split(r.Header.Get("Sec-WebSocket-Protocol"), ",") {
+	for p := range strings.SplitSeq(r.Header.Get("Sec-WebSocket-Protocol"), ",") {
 		if p = strings.TrimSpace(p); p != apitypes.ExecProtocol {
 			ticket = p
 		}
@@ -85,7 +85,7 @@ func (s *Server) execSocket(w http.ResponseWriter, r *http.Request) {
 		s.writeProblem(w, notANumber(bad))
 		return
 	}
-	ref := ServicePath{EnvPath: EnvPath{ProjectPath: ProjectPath{Project: r.PathValue("project")}, Environment: r.PathValue("environment")}, Service: r.PathValue("service")}
+	ref := ServicePath{Project: r.PathValue("project"), Environment: r.PathValue("environment"), Service: r.PathValue("service")}
 	actor, release, err := s.core.RedeemExecTicket(r.Context(), ticket, ref.ref())
 	if err != nil {
 		s.writeProblem(w, s.problem(err))

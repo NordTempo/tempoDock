@@ -320,6 +320,7 @@ func describeServicePreviews(conn store.GitConnection, req apitypes.SetServicePr
 		parts = append(parts, "previews start with a copy of it")
 	case apitypes.PreviewDataMasked:
 		parts = append(parts, "previews start with a copy of it, sensitive columns masked")
+	default:
 	}
 	if req.DataForks {
 		parts = append(parts, "forks get the data too")
@@ -388,11 +389,11 @@ func (c *Core) SetEnvironmentPreviews(ctx context.Context, a Actor, ref EnvRef, 
 	if err := c.notPreviewEnv(ctx, es); err != nil {
 		return apitypes.EnvironmentPreviews{}, err
 	}
-	max := req.MaxPreviews
-	if max == 0 {
-		max = defaultMaxPreviews
+	limit := req.MaxPreviews
+	if limit == 0 {
+		limit = defaultMaxPreviews
 	}
-	if max < 1 || max > maxMaxPreviews {
+	if limit < 1 || limit > maxMaxPreviews {
 		return apitypes.EnvironmentPreviews{}, invalid("max previews must be 1-%d", maxMaxPreviews)
 	}
 	sleepAfter := req.SleepAfterMinutes
@@ -413,7 +414,7 @@ func (c *Core) SetEnvironmentPreviews(ctx context.Context, a Actor, ref EnvRef, 
 	c.previews.mu.Lock()
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		if err := q.UpsertEnvironmentPreviews(ctx, store.UpsertEnvironmentPreviewsParams{
-			EnvironmentID: es.env.ID, MaxPreviews: int64(max), SleepAfterMinutes: int64(sleepAfter), CopyShared: string(list),
+			EnvironmentID: es.env.ID, MaxPreviews: int64(limit), SleepAfterMinutes: int64(sleepAfter), CopyShared: string(list),
 			UpdatedBy: a.Name, UpdatedAt: now(),
 		}); err != nil {
 			return err
@@ -426,7 +427,7 @@ func (c *Core) SetEnvironmentPreviews(ctx context.Context, a Actor, ref EnvRef, 
 		return apitypes.EnvironmentPreviews{}, err
 	}
 	c.reloadSleep(ctx)
-	summary := fmt.Sprintf("previews cloned from it: at most %d open", max)
+	summary := fmt.Sprintf("previews cloned from it: at most %d open", limit)
 	if sleepAfter > 0 {
 		summary += fmt.Sprintf(", they sleep after %d minutes without requests", sleepAfter)
 	} else {

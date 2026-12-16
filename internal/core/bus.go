@@ -142,6 +142,7 @@ func (b *bus) publish(e busEvent) {
 	switch e.ev.Type {
 	case apitypes.EventUptime, apitypes.EventAlert, apitypes.EventSleep:
 		b.statusGen.Add(1)
+	default:
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()

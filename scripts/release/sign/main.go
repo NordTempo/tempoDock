@@ -48,7 +48,7 @@ func run(args []string) error {
 		return err
 	}
 	var extra []ed25519.PublicKey
-	for _, k := range strings.Fields(os.Getenv("TRUSTED_KEYS")) {
+	for k := range strings.FieldsSeq(os.Getenv("TRUSTED_KEYS")) {
 		b, err := base64.StdEncoding.DecodeString(k)
 		if err != nil || len(b) != ed25519.PublicKeySize {
 			return fmt.Errorf("TRUSTED_KEYS: %q isn't a base64 Ed25519 public key", k)

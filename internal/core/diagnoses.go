@@ -69,7 +69,7 @@ func readContainer(ctx context.Context, rt node.Runtime, id string, memoryMB int
 			MemoryLimitMB: memoryMB, Restarts: ctr.RestartCount,
 		}
 		if !out.exit.Running {
-			out.exit.ExitCode = ptr(ctr.ExitCode)
+			out.exit.ExitCode = new(ctr.ExitCode)
 		}
 		out.healthOutput = ctr.HealthOutput
 	}
@@ -147,7 +147,7 @@ func (d *deployment) assemble(ctx context.Context, code apitypes.ErrorCode, msg 
 		}
 		if e := b.Failure.Exit; e != nil && e.Running && e.ExitCode == nil && in.health.Kind == node.HealthFailExited {
 
-			e.ExitCode = ptr(in.health.ExitCode)
+			e.ExitCode = new(in.health.ExitCode)
 		}
 	}
 	last, err := c.lastGoodRelease(ctx, d.ss.svc.ID, d.rel.Number)
@@ -219,7 +219,7 @@ func (c *Core) diagnoseRunning(ctx context.Context, ss svcScope, kind apitypes.D
 	in := diagInput{kind: kind, service: ss.svc.Name, environment: ss.env.Name, step: apitypes.ReleaseActive, cfg: cfg, exit: exit, container: cc.lines}
 	switch kind {
 	case apitypes.DiagnosisCrashLoop:
-		exit.ExitCode = ptr(st.ExitCode)
+		exit.ExitCode = new(st.ExitCode)
 		b.Failure.Error = fmt.Sprintf("restarted %d times; last exit code %d", exit.Restarts, st.ExitCode)
 	case apitypes.DiagnosisUnhealthy:
 		b.Failure.Error = "its health check keeps failing"
@@ -232,6 +232,7 @@ func (c *Core) diagnoseRunning(ctx context.Context, ss svcScope, kind apitypes.D
 		if cfg.HealthCheckPath != "" {
 			b.Health.Kind, b.Health.Path = "http", cfg.HealthCheckPath
 		}
+	default:
 	}
 	in.err = b.Failure.Error
 	b.Failure.Exit = exit
@@ -477,8 +478,8 @@ func (c *Core) ListDiagnoses(ctx context.Context, a Actor, ref ServiceRef, relea
 			continue
 		}
 		out = append(out, apitypes.DiagnosisSummary{
-			DiagnosisRef: apitypes.DiagnosisRef{ID: r.ID, Kind: apitypes.DiagnosisKind(r.Kind), Rule: r.Rule, Summary: r.Summary},
-			Release:      r.ReleaseNumber, CapturedAt: time.Unix(r.CreatedAt, 0).UTC(),
+			ID: r.ID, Kind: apitypes.DiagnosisKind(r.Kind), Rule: r.Rule, Summary: r.Summary,
+			Release: r.ReleaseNumber, CapturedAt: time.Unix(r.CreatedAt, 0).UTC(),
 		})
 		if len(out) == limit {
 			break

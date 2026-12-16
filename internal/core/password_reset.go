@@ -131,7 +131,7 @@ func (c *Core) ResetPasswordWithLink(ctx context.Context, code string, req apity
 	var tokens []int64
 	took := false
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
-		if _, err := q.UsePasswordReset(ctx, store.UsePasswordResetParams{UsedAt: ptr(now()), ID: row.PasswordReset.ID}); store.IsNotFound(err) {
+		if _, err := q.UsePasswordReset(ctx, store.UsePasswordResetParams{UsedAt: new(now()), ID: row.PasswordReset.ID}); store.IsNotFound(err) {
 			return errResetGone
 		} else if err != nil {
 			return err

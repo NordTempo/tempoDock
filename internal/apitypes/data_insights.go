@@ -33,8 +33,9 @@ func InsightViewsOf(e DataEngine) []DataInsightView {
 		return []DataInsightView{InsightOverview, InsightQueries, InsightSessions, InsightKeys}
 	case EngineMongoDB:
 		return []DataInsightView{InsightOverview, InsightSessions}
+	default:
+		return DataInsightViews[:5]
 	}
-	return DataInsightViews[:5]
 }
 
 // Level is the data access level a view needs.

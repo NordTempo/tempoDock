@@ -371,6 +371,7 @@ func (in *Ingest) event(r *http.Request, body []byte, e *analytics.Event) (keep,
 			return false, false
 		}
 		e.Vitals = b.Vitals.clean()
+	default:
 	}
 
 	ua := r.Header.Get("User-Agent")

@@ -30,7 +30,7 @@ func (c *Core) SitePlaces(ctx context.Context, a Actor, project, name string, q 
 	if cl == nil {
 		return apitypes.SitePlaces{}, errf(apitypes.CodeServerOffline, analyticsOff)
 	}
-	places, err := cl.Places(ctx, analytics.PlacesQuery{Query: analytics.Query{Site: s.site.ID, From: from, To: to, Filters: q.Filters}})
+	places, err := cl.Places(ctx, analytics.PlacesQuery{Site: s.site.ID, From: from, To: to, Filters: q.Filters})
 	if errors.Is(err, analytics.ErrOffline) || errors.Is(err, analytics.ErrBusy) {
 		return apitypes.SitePlaces{}, errf(apitypes.CodeServerOffline, "the analytics server is offline or busy; try again in a moment")
 	}

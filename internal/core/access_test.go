@@ -2,6 +2,7 @@ package core
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,10 +19,8 @@ import (
 func (h *harness) routeOf(host string) node.Route {
 	h.t.Helper()
 	for _, r := range h.rt.Routes() {
-		for _, n := range r.Hostnames {
-			if n == host {
-				return r
-			}
+		if slices.Contains(r.Hostnames, host) {
+			return r
 		}
 	}
 	h.t.Fatalf("no route for %s in %+v", host, h.rt.Routes())

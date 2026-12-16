@@ -57,8 +57,9 @@ func describeAccess(a apitypes.Access) string {
 		return "visitors need the password for " + a.Username
 	case apitypes.AccessLogin:
 		return "visitors need to sign in to Dock and be able to read the service"
+	default:
+		return "anyone can open its domains"
 	}
-	return "anyone can open its domains"
 }
 
 func newAccessSetCmd(g *globals, mode apitypes.AccessMode) *cobra.Command {

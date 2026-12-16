@@ -34,7 +34,7 @@ func (c *Core) SiteServers(ctx context.Context, a Actor, project, name string, q
 	if cl == nil {
 		return apitypes.SiteServers{}, errf(apitypes.CodeServerOffline, analyticsOff)
 	}
-	res, err := cl.Servers(ctx, analytics.ServersQuery{Query: analytics.Query{Site: s.site.ID, From: from, To: to, Filters: q.Filters}})
+	res, err := cl.Servers(ctx, analytics.ServersQuery{Site: s.site.ID, From: from, To: to, Filters: q.Filters})
 	if errors.Is(err, analytics.ErrOffline) || errors.Is(err, analytics.ErrBusy) {
 		return apitypes.SiteServers{}, errf(apitypes.CodeServerOffline, "the analytics server is offline or busy; try again in a moment")
 	}

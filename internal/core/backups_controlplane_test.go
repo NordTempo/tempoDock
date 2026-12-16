@@ -197,7 +197,7 @@ func TestAfterRestoreOldServerBecomesNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := h.store.StartControlPlaneBackup(h.ctx, store.StartControlPlaneBackupParams{
-		Trigger: "schedule", Repository: "", CreatedBy: "system", StartedAt: now(), ScheduledAt: ptr(now()),
+		Trigger: "schedule", Repository: "", CreatedBy: "system", StartedAt: now(), ScheduledAt: new(now()),
 	}); err != nil {
 		t.Fatal(err)
 	}

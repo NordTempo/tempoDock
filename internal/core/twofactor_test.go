@@ -197,7 +197,7 @@ func TestWrongSecondFactorsEndThePendingSignIn(t *testing.T) {
 // age makes the session's last verification older than ReauthWindow.
 func age(t *testing.T, h *harness, s signedIn) signedIn {
 	t.Helper()
-	if err := h.store.VerifySession(h.ctx, store.VerifySessionParams{VerifiedAt: ptr(now().Add(-ReauthWindow - time.Minute)), ID: s.a.SessionID}); err != nil {
+	if err := h.store.VerifySession(h.ctx, store.VerifySessionParams{VerifiedAt: new(now().Add(-ReauthWindow - time.Minute)), ID: s.a.SessionID}); err != nil {
 		t.Fatal(err)
 	}
 	return session(t, h, s.secret)
@@ -354,7 +354,7 @@ func TestCLILoginCarriesTheSecondFactor(t *testing.T) {
 	// Approving makes a token: a step-up first.
 	wantCode(t, "approving from a stale session", h.c.DecideCLILogin(h.ctx, s.a, start.UserCode, testClient, true), apitypes.CodeReauthRequired)
 	s = session(t, h, s.secret)
-	if err := h.store.VerifySession(h.ctx, store.VerifySessionParams{VerifiedAt: ptr(now()), ID: s.a.SessionID}); err != nil {
+	if err := h.store.VerifySession(h.ctx, store.VerifySessionParams{VerifiedAt: new(now()), ID: s.a.SessionID}); err != nil {
 		t.Fatal(err)
 	}
 	s = session(t, h, s.secret)
@@ -476,7 +476,7 @@ func TestCodeGuessingHasAnOverallCap(t *testing.T) {
 	}
 	wantCode(t, "right code right after ten wrong ones", tryCode(totpCode(key, totpStep(now()))), apitypes.CodeRateLimited)
 	for range factorLockAt {
-		if _, err := h.store.FailFactor(h.ctx, store.FailFactorParams{Now: ptr(now().Add(-2 * maxFactorWait)), ID: s.a.UserID}); err != nil {
+		if _, err := h.store.FailFactor(h.ctx, store.FailFactorParams{Now: new(now().Add(-2 * maxFactorWait)), ID: s.a.UserID}); err != nil {
 			t.Fatal(err)
 		}
 	}

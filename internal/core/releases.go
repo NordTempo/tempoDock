@@ -761,6 +761,7 @@ func (c *Core) createRelease(ctx context.Context, q *store.Queries, a Actor, ss 
 		}
 		repo = fromCfg.Repo
 		commit = commitOf(p.from)
+	default:
 	}
 
 	ch = ch.withImage(before, settingsOf(ss.svc))
@@ -1283,6 +1284,7 @@ func (c *Core) toReleaseWith(ctx context.Context, ss svcScope, r store.Release, 
 		} else if out.Diagnosis, err = c.diagnosisRef(ctx, r.ID); err != nil {
 			return out, err
 		}
+	default:
 	}
 	if withEvents {
 		evs, err := c.store.ListReleaseEvents(ctx, r.ID)

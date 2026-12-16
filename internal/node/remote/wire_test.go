@@ -153,6 +153,7 @@ func allSet(t *testing.T, v reflect.Value, path string, skip ...string) {
 			allSet(t, v.Index(0), path+"[0]")
 			return
 		}
+	default:
 	}
 	if v.IsZero() {
 		t.Fatalf("%s is not set in the test value", path)

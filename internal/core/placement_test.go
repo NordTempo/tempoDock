@@ -152,7 +152,7 @@ func newPool(t *testing.T, local poolServer, remotes ...poolServer) *pool {
 		rt := fake.New()
 		rt.SetHostStats(node.HostStats{CPUs: 4, MemoryTotal: uint64(s.memGiB * gib)})
 		p.rts[srv.ID] = rt
-		p.nodes.add(srv.ID, rt, remote.Hello{Protocol: remote.Protocol, Facts: remote.Facts{Ingress: remote.IngressDirect}})
+		p.nodes.add(srv.ID, rt, remote.Hello{Protocol: remote.Protocol, Ingress: remote.IngressDirect})
 		p.configure(srv.ID, s)
 	}
 	h.nodes = p.nodes
@@ -250,7 +250,7 @@ func TestPlacementKeepsProjectsTogether(t *testing.T) {
 	p.mustEnv("blog", "staging", "", "lab2")
 
 	// Placements stick even when the server stops taking new ones.
-	if _, err := p.c.UpdateServer(p.ctx, testSystem, "homelab", apitypes.UpdateServerRequest{DisabledForPlacement: ptr(true)}); err != nil {
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, "homelab", apitypes.UpdateServerRequest{DisabledForPlacement: new(true)}); err != nil {
 		t.Fatal(err)
 	}
 	p.mustEnv("shop", "preview", "", "homelab")
@@ -299,7 +299,7 @@ func TestPinPlacement(t *testing.T) {
 
 	// Pin before the first non-production environment: it goes to the
 	// pinned server, even one disabled for placement.
-	if _, err := p.c.UpdateServer(p.ctx, testSystem, "lab", apitypes.UpdateServerRequest{DisabledForPlacement: ptr(true)}); err != nil {
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, "lab", apitypes.UpdateServerRequest{DisabledForPlacement: new(true)}); err != nil {
 		t.Fatal(err)
 	}
 	pl, err := p.c.PinPlacement(p.ctx, testSystem, "shop", apitypes.KindNonProduction, "lab")
@@ -352,7 +352,7 @@ func TestUpdateServerNeedsUnlimitedAdmin(t *testing.T) {
 		{Kind: "token", OrgID: 1, Name: "ci", Scope: apitypes.ScopeDeploy},
 		{Kind: "token", OrgID: 1, Name: "ops", Scope: apitypes.ScopeAdmin, ProjectID: 1, ProjectName: "shop"},
 	} {
-		if _, err := h.c.UpdateServer(h.ctx, a, name, apitypes.UpdateServerRequest{AcceptsProduction: ptr(false)}); CodeOf(err) != apitypes.CodeForbidden {
+		if _, err := h.c.UpdateServer(h.ctx, a, name, apitypes.UpdateServerRequest{AcceptsProduction: new(false)}); CodeOf(err) != apitypes.CodeForbidden {
 			t.Errorf("%s: %v", a, err)
 		}
 		if _, err := h.c.GetServer(h.ctx, a, name); CodeOf(err) != apitypes.CodeForbidden {
@@ -362,7 +362,7 @@ func TestUpdateServerNeedsUnlimitedAdmin(t *testing.T) {
 			t.Errorf("%s: %v", a, err)
 		}
 	}
-	s, err := h.c.UpdateServer(h.ctx, testSystem, name, apitypes.UpdateServerRequest{AcceptsNonProduction: ptr(false), DisabledForPlacement: ptr(true)})
+	s, err := h.c.UpdateServer(h.ctx, testSystem, name, apitypes.UpdateServerRequest{AcceptsNonProduction: new(false), DisabledForPlacement: new(true)})
 	if err != nil || !s.AcceptsProduction || s.AcceptsNonProduction || !s.DisabledForPlacement {
 		t.Fatalf("update = %+v, %v", s, err)
 	}
@@ -379,7 +379,7 @@ func TestServerShellStartsOff(t *testing.T) {
 	if s, err := h.c.GetServer(h.ctx, testSystem, name); err != nil || s.Server.Shell {
 		t.Fatalf("new server = %+v, %v; want the shell off", s.Server, err)
 	}
-	s, err := h.c.UpdateServer(h.ctx, testSystem, name, apitypes.UpdateServerRequest{Shell: ptr(true)})
+	s, err := h.c.UpdateServer(h.ctx, testSystem, name, apitypes.UpdateServerRequest{Shell: new(true)})
 	if err != nil || !s.Shell {
 		t.Fatalf("update = %+v, %v", s, err)
 	}

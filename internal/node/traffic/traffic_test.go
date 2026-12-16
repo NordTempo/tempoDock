@@ -90,8 +90,7 @@ func TestNormalizePath(t *testing.T) {
 }
 
 func TestListenCountsDatagrams(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	c, err := Listen(ctx, "127.0.0.1:0", slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

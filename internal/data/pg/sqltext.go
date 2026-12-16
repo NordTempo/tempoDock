@@ -174,11 +174,11 @@ func scanSQL(sql string, fn func(kind tokenKind, text string) error) error {
 			kind, end = tokenComment, j
 		case c == '$':
 			if tag, ok := dollarTag(s[i:]); ok {
-				close := strings.Index(s[i+len(tag):], tag)
-				if close < 0 {
+				closeAt := strings.Index(s[i+len(tag):], tag)
+				if closeAt < 0 {
 					return errUnterminated
 				}
-				kind, end = tokenString, i+len(tag)+close+len(tag)
+				kind, end = tokenString, i+len(tag)+closeAt+len(tag)
 				break
 			}
 			for end < len(s) && s[end] >= '0' && s[end] <= '9' {
@@ -417,7 +417,7 @@ func arrayLiteral(values []string) string {
 			b.WriteByte(',')
 		}
 		b.WriteByte('"')
-		for j := 0; j < len(v); j++ {
+		for j := range len(v) {
 			if v[j] == '"' || v[j] == '\\' {
 				b.WriteByte('\\')
 			}

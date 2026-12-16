@@ -95,7 +95,7 @@ func (c *Core) releaseRedactor(rel store.Release) (*redactor, error) {
 	return newRedactor(cfg.Env), nil
 }
 
-func (c *Core) shownCommand(rel store.Release, cmd string, max int) string {
+func (c *Core) shownCommand(rel store.Release, cmd string, limit int) string {
 	red, err := c.releaseRedactor(rel)
 	if err != nil {
 		c.log.Warn("mask a command", "release", rel.ID, "err", err)
@@ -104,7 +104,7 @@ func (c *Core) shownCommand(rel store.Release, cmd string, max int) string {
 	if masked, ok := red.line(cmd); ok {
 		cmd = masked
 	}
-	return cleanLine(cmd, max)
+	return cleanLine(cmd, limit)
 }
 
 type redactor struct {

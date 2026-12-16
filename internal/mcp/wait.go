@@ -196,7 +196,7 @@ func (h *handler) releaseDetails(ctx context.Context, a core.Actor, ref core.Ser
 	return v, nil
 }
 
-func (h *handler) logLines(ctx context.Context, a core.Actor, ref core.ServiceRef, q core.LogQuery, max int) ([]string, error) {
+func (h *handler) logLines(ctx context.Context, a core.Actor, ref core.ServiceRef, q core.LogQuery, limit int) ([]string, error) {
 	stream, err := h.core.ServiceLogs(ctx, a, ref, q)
 	if err != nil {
 		return nil, err
@@ -206,8 +206,8 @@ func (h *handler) logLines(ctx context.Context, a core.Actor, ref core.ServiceRe
 		for _, l := range ls {
 			out = append(out, logLine(l))
 		}
-		if len(out) > max {
-			out = out[len(out)-max:]
+		if len(out) > limit {
+			out = out[len(out)-limit:]
 		}
 		return nil
 	})

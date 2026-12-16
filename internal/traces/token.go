@@ -68,11 +68,11 @@ func mac(key []byte, body string) []byte {
 }
 
 func cutLast(s, sep string) (string, string, bool) {
-	i := strings.LastIndex(s, sep)
-	if i < 0 {
+	before, after, ok := strings.CutLast(s, sep)
+	if !ok {
 		return s, "", false
 	}
-	return s[:i], s[i+len(sep):], true
+	return before, after, true
 }
 
 // Key holds the install's trace key on a server, which the control plane

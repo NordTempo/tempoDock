@@ -24,7 +24,7 @@ func TestSendBatchWithARefusedRecipient(t *testing.T) {
 	srv.Reject("gone@example.com", "550 5.1.1 no such user")
 	from, _ := mail.ParseAddress("Tempo Dock <dock@example.com>")
 	msg := func(to string) mail.Message {
-		return mail.Message{From: *from, To: []mail.Address{{Address: to}}, Content: mail.Content{Subject: "Hi", Text: "hello\n"}}
+		return mail.Message{From: *from, To: []mail.Address{{Address: to}}, Subject: "Hi", Text: "hello\n"}
 	}
 	errs := map[int]error{}
 	err := mail.Send(context.Background(), dial, mail.Server{Host: srv.Host, Port: srv.Port}, []mail.Message{msg("a@example.com"), msg("gone@example.com"), msg("b@example.com")}, func(i int, err error) { errs[i] = err })
@@ -68,7 +68,7 @@ func TestBuildKeepsHeadersClosed(t *testing.T) {
 	m := mail.Message{
 		From:    mail.Address{Name: "Ops\r\nBcc: x@evil.example", Address: from.Address},
 		To:      []mail.Address{{Address: "a@example.com"}},
-		Content: mail.Content{Subject: "Join acme\r\nBcc: x@evil.example", Text: "hi", HTML: "<p>hi</p>"},
+		Subject: "Join acme\r\nBcc: x@evil.example", Text: "hi", HTML: "<p>hi</p>",
 	}
 	b, err := mail.Build(m, time.Unix(0, 0))
 	if err != nil {

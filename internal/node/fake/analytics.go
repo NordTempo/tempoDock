@@ -203,6 +203,7 @@ func (r *Runtime) TailSpool(ctx context.Context, which node.Spool, after uint64)
 		a.demoSpans.Do(func() { r.appendDemoSpool("DOCK_FAKE_SPANS", which) })
 	case node.SpoolMetrics:
 		a.demoMetrics.Do(func() { r.appendDemoSpool("DOCK_FAKE_METRICS", which) })
+	default:
 	}
 	a.mu.Lock()
 	sp := a.spool(which)

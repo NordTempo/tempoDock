@@ -226,7 +226,7 @@ func parseADRStatus(status string) *adrRelations {
 func splitADRClauses(s string) []string {
 	var out []string
 	depth, start := 0, 0
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		switch c := s[i]; {
 		case c == '(':
 			depth++

@@ -1124,7 +1124,7 @@ func (c *Core) moveStop(ctx context.Context, es envScope, m store.EnvironmentMov
 	if err := c.applyRoutes(ctx, m.FromServerID); err != nil {
 		c.log.Warn("hold a moving environment's routes", "move", m.ID, "err", err)
 	}
-	if err := c.store.SetEnvironmentMoveDowntime(ctx, store.SetEnvironmentMoveDowntimeParams{DowntimeFrom: ptr(now()), ID: m.ID}); err != nil {
+	if err := c.store.SetEnvironmentMoveDowntime(ctx, store.SetEnvironmentMoveDowntimeParams{DowntimeFrom: new(now()), ID: m.ID}); err != nil {
 		return err
 	}
 	if len(fresh) > 0 {
@@ -1391,7 +1391,7 @@ func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentM
 	c.ensureForwards(ctx, m.ToServerID)
 	c.ensureForwards(ctx, m.FromServerID)
 
-	if err := c.store.SetEnvironmentMoveDowntime(ctx, store.SetEnvironmentMoveDowntimeParams{DowntimeTo: ptr(now()), ID: m.ID}); err != nil {
+	if err := c.store.SetEnvironmentMoveDowntime(ctx, store.SetEnvironmentMoveDowntimeParams{DowntimeTo: new(now()), ID: m.ID}); err != nil {
 		c.log.Warn("record the end of a move's hold", "move", m.ID, "err", err)
 	}
 	c.hold(svcs, false)
@@ -1466,7 +1466,7 @@ func (c *Core) cleanupMove(ctx context.Context, es envScope, m store.Environment
 	}
 	c.releaseMoving(m.ID)
 	if err := c.store.FinishEnvironmentMove(ctx, store.FinishEnvironmentMoveParams{
-		Status: string(apitypes.MoveSucceeded), Step: string(apitypes.MoveDone), Notes: strings.Join(notes, "\n"), FinishedAt: ptr(now()), ID: m.ID,
+		Status: string(apitypes.MoveSucceeded), Step: string(apitypes.MoveDone), Notes: strings.Join(notes, "\n"), FinishedAt: new(now()), ID: m.ID,
 	}); err != nil {
 		return err
 	}
@@ -1687,7 +1687,7 @@ func (c *Core) rollbackMove(ctx context.Context, es envScope, m store.Environmen
 	}
 	c.releaseMoving(m.ID)
 	if err := c.store.FinishEnvironmentMove(ctx, store.FinishEnvironmentMoveParams{
-		Status: string(apitypes.MoveFailed), Step: m.Step, Error: msg, Notes: notes, FinishedAt: ptr(now()), ID: m.ID,
+		Status: string(apitypes.MoveFailed), Step: m.Step, Error: msg, Notes: notes, FinishedAt: new(now()), ID: m.ID,
 	}); err != nil {
 		return err
 	}

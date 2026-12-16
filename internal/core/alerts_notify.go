@@ -396,7 +396,7 @@ func (c *Core) recordDelivery(id int64, title string, err error) {
 }
 
 func (c *Core) channelSent(ctx context.Context, id int64) {
-	if err := c.store.SetAlertChannelSent(ctx, store.SetAlertChannelSentParams{LastSentAt: ptr(now()), ID: id}); err != nil {
+	if err := c.store.SetAlertChannelSent(ctx, store.SetAlertChannelSentParams{LastSentAt: new(now()), ID: id}); err != nil {
 		c.log.Error("alerts: record delivery", "err", err)
 	}
 	c.connectionWorks(ctx, channelAlertKey(id))
@@ -414,7 +414,7 @@ func (c *Core) channelFailed(ctx context.Context, id int64, cause error) {
 		}
 		msg = brokenText(apitypes.AlertChannelKind(ch.Kind), de)
 	}
-	if err := c.store.SetAlertChannelFailed(ctx, store.SetAlertChannelFailedParams{LastError: clip(msg, 500), LastErrorAt: ptr(now()), ID: id}); err != nil {
+	if err := c.store.SetAlertChannelFailed(ctx, store.SetAlertChannelFailedParams{LastError: clip(msg, 500), LastErrorAt: new(now()), ID: id}); err != nil {
 		c.log.Error("alerts: record delivery", "err", err)
 	}
 	if !final {
@@ -494,8 +494,9 @@ func grouped(kind apitypes.AlertChannelKind) bool {
 	switch kind {
 	case apitypes.ChannelSlack, apitypes.ChannelDiscord, apitypes.ChannelPushover, apitypes.ChannelTelegram, apitypes.ChannelNtfy, apitypes.ChannelPhone:
 		return true
+	default:
+		return false
 	}
-	return false
 }
 
 func (c *Core) postGroup(ctx context.Context, ch store.AlertChannel, cfg channelConfig, group []apitypes.AlertNotification) error {
@@ -510,8 +511,9 @@ func (c *Core) postGroup(ctx context.Context, ch store.AlertChannel, cfg channel
 		return c.postNtfy(ctx, ch, cfg, group)
 	case apitypes.ChannelPhone:
 		return c.postPhones(ctx, ch, group)
+	default:
+		return c.postSlack(ctx, ch, cfg, group)
 	}
-	return c.postSlack(ctx, ch, cfg, group)
 }
 
 func (c *Core) postSlack(ctx context.Context, ch store.AlertChannel, cfg channelConfig, group []apitypes.AlertNotification) error {
@@ -718,8 +720,7 @@ func (e *alertEngine) postFor(ctx context.Context, org bool, target string, body
 	_, client := e.guardFor(org)
 	resp, err := client.Do(req)
 	if err != nil {
-		var ue *url.Error
-		if errors.As(err, &ue) {
+		if ue, ok := errors.AsType[*url.Error](err); ok {
 			err = ue.Err
 		}
 		return fmt.Errorf("POST to the channel's URL: %w", err)

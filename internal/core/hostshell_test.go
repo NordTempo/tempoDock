@@ -15,7 +15,7 @@ import (
 func (h *harness) shellServer() string {
 	h.t.Helper()
 	name := h.c.localName()
-	if _, err := h.c.UpdateServer(h.ctx, testSystem, name, apitypes.UpdateServerRequest{Shell: ptr(true)}); err != nil {
+	if _, err := h.c.UpdateServer(h.ctx, testSystem, name, apitypes.UpdateServerRequest{Shell: new(true)}); err != nil {
 		h.t.Fatal(err)
 	}
 	return name
@@ -97,7 +97,7 @@ func TestHostShellSwitch(t *testing.T) {
 	eventually(t, "the shell runs", func() bool {
 		return slices.ContainsFunc(h.rt.Ops(), func(op string) bool { return strings.HasPrefix(op, "host-shell ") })
 	})
-	if _, err := h.c.UpdateServer(h.ctx, testSystem, srv, apitypes.UpdateServerRequest{Shell: ptr(false)}); err != nil {
+	if _, err := h.c.UpdateServer(h.ctx, testSystem, srv, apitypes.UpdateServerRequest{Shell: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 	if end := <-ended; end.ExitCode != nil || end.Code != apitypes.CodeConflict || !strings.Contains(end.Error, "turned off") {

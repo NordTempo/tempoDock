@@ -186,11 +186,11 @@ const (
 	pageBytes    = 32 << 20
 )
 
-func drain(ctx context.Context, cn *cached, db string, reply wire.D, max, maxBytes int) (docs wire.A, cut bool, err error) {
+func drain(ctx context.Context, cn *cached, db string, reply wire.D, maxDocs, maxBytes int) (docs wire.A, cut bool, err error) {
 	docs = firstBatch(reply)
 	id, ns := cursorID(reply), cursorNS(reply)
 	bytes := cn.Conn.LastReply
-	for id != 0 && len(docs) < max {
+	for id != 0 && len(docs) < maxDocs {
 		if bytes > maxBytes {
 			cut = true
 			break
@@ -208,8 +208,8 @@ func drain(ctx context.Context, cn *cached, db string, reply wire.D, max, maxByt
 	if id != 0 {
 		closeCursor(ctx, cn, db, ns, id)
 	}
-	if len(docs) > max {
-		docs = docs[:max]
+	if len(docs) > maxDocs {
+		docs = docs[:maxDocs]
 	}
 	return docs, cut, nil
 }

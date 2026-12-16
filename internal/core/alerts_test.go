@@ -267,7 +267,7 @@ func TestAlertsReconcileOnStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.store.ActivateRelease(h.ctx, store.ActivateReleaseParams{FinishedAt: ptr(now()), ID: rel[0].ID}); err != nil {
+	if err := h.store.ActivateRelease(h.ctx, store.ActivateReleaseParams{FinishedAt: new(now()), ID: rel[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	h.c = h.start()

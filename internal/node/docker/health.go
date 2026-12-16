@@ -169,6 +169,7 @@ func awaitDie(ctx context.Context, evs <-chan events.Message, oom bool) (code in
 			case "die":
 				code, _ = strconv.Atoi(ev.Actor.Attributes["exitCode"])
 				died = true
+			default:
 			}
 		case <-t.C:
 			return code, died, oom
@@ -196,6 +197,7 @@ func crashed(st container.InspectResponse, baseRestarts int, oom bool) error {
 		return node.ExitedError(s.ExitCode, oom || s.OOMKilled, memoryLimit(st))
 	case container.StateRemoving:
 		return errors.New("container was removed during health check")
+	default:
 	}
 	if st.RestartCount > baseRestarts {
 		if oom {

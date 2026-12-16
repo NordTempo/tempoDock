@@ -639,8 +639,7 @@ func (h *Hub) join(ctx context.Context, conn *tls.Conn) error {
 	reply := joinedRequest{ServerID: srv.ID, Server: srv.Name}
 	if err != nil {
 		reply = joinedRequest{Error: err.Error()}
-		var internal *internalJoinError
-		if errors.As(err, &internal) {
+		if _, ok := errors.AsType[*internalJoinError](err); ok {
 			reply.Error = "the control plane couldn't complete the join; see its logs"
 		}
 	}

@@ -56,8 +56,9 @@ func copyEngine(s store.Service) (dbcopy.Engine, bool) {
 		return dbcopy.Mongo, true
 	case apitypes.BackupLibSQL:
 		return dbcopy.LibSQL, true
+	default:
+		return "", false
 	}
-	return "", false
 }
 
 func (c *Core) checkPreviewData(ctx context.Context, a Actor, ss svcScope, mode apitypes.PreviewData, forks bool) error {
@@ -505,7 +506,7 @@ func (pc *previewCopy) finish(ctx context.Context, err error) {
 	}
 	if ferr := c.store.FinishPreviewData(ctx, store.FinishPreviewDataParams{
 		Status: string(status), Message: cleanLine(msg, 500), Bytes: pc.stats.Bytes,
-		MaskedTables: int64(pc.stats.Tables), MaskedColumns: int64(pc.stats.Columns), FinishedAt: ptr(now()), ServiceID: pc.to.svc.ID,
+		MaskedTables: int64(pc.stats.Tables), MaskedColumns: int64(pc.stats.Columns), FinishedAt: new(now()), ServiceID: pc.to.svc.ID,
 	}); ferr != nil {
 		c.log.Error("record a preview copy", "service", pc.to.String(), "err", ferr)
 	}
@@ -522,8 +523,9 @@ func describeMode(mode apitypes.PreviewData) string {
 		return "newest snapshot"
 	case apitypes.PreviewDataMasked:
 		return "masked copy"
+	default:
+		return "copy"
 	}
-	return "copy"
 }
 
 func megabytes(b int64) string {
@@ -740,7 +742,7 @@ func (c *Core) resumePreviewData(ctx context.Context) error {
 	for _, r := range rows {
 		if r.ClosedAt != nil {
 
-			if err := c.store.FinishPreviewData(ctx, store.FinishPreviewDataParams{Status: string(apitypes.PreviewDataStartedEmpty), Message: "the preview closed during the copy", FinishedAt: ptr(now()), ServiceID: r.ServiceID}); err != nil {
+			if err := c.store.FinishPreviewData(ctx, store.FinishPreviewDataParams{Status: string(apitypes.PreviewDataStartedEmpty), Message: "the preview closed during the copy", FinishedAt: new(now()), ServiceID: r.ServiceID}); err != nil {
 				return err
 			}
 			continue
@@ -757,7 +759,7 @@ func (c *Core) resumePreviewData(ctx context.Context) error {
 		if _, err := c.emptyPreviewDB(ctx, ss); err != nil {
 			msg += "; emptying it failed (" + c.errorLine(err) + ")"
 		}
-		if err := c.store.FinishPreviewData(ctx, store.FinishPreviewDataParams{Status: string(apitypes.PreviewDataStartedEmpty), Message: cleanLine(msg, 500), FinishedAt: ptr(now()), ServiceID: r.ServiceID}); err != nil {
+		if err := c.store.FinishPreviewData(ctx, store.FinishPreviewDataParams{Status: string(apitypes.PreviewDataStartedEmpty), Message: cleanLine(msg, 500), FinishedAt: new(now()), ServiceID: r.ServiceID}); err != nil {
 			return err
 		}
 		c.setPreviewEvent(r.PreviewID, ss.svc.Name+": "+msg)

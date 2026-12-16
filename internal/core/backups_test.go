@@ -339,7 +339,7 @@ func TestVolumeBackupRestoresInPlace(t *testing.T) {
 		t.Errorf("volume backups = %+v", b)
 	}
 	// In place is the only way, and has to be asked for.
-	for _, req := range []apitypes.RestoreBackupRequest{{Snapshot: snap}, {Snapshot: snap, InPlace: true, As: "copy"}, {ToTime: ptr(now()), InPlace: true}} {
+	for _, req := range []apitypes.RestoreBackupRequest{{Snapshot: snap}, {Snapshot: snap, InPlace: true, As: "copy"}, {ToTime: new(now()), InPlace: true}} {
 		if _, err := h.c.RestoreBackup(h.ctx, testSystem, app, req); CodeOf(err) != apitypes.CodeValidation {
 			t.Errorf("restore %+v: %v", req, err)
 		}

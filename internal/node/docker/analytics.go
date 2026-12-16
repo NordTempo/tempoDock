@@ -168,7 +168,7 @@ func (a *AnalyticsStore) Ensure(ctx context.Context, spec node.AnalyticsStoreSpe
 			SecurityOpt:    []string{"no-new-privileges"},
 			RestartPolicy:  container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
 			LogConfig:      container.LogConfig{Type: "local", Config: map[string]string{"max-size": "10m", "max-file": "3"}},
-			Resources:      container.Resources{Memory: spec.MemoryBytes, MemorySwap: NoSwap(spec.MemoryBytes)},
+			Memory:         spec.MemoryBytes, MemorySwap: NoSwap(spec.MemoryBytes),
 		},
 	})
 	if err != nil {

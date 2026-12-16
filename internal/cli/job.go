@@ -359,6 +359,7 @@ func jobRunExit(name string, r apitypes.CommandRun) error {
 			e.Hint = fmt.Sprintf("Give it longer with `dock job set %s --timeout 2h ...` (at most 24h).", name)
 		case apitypes.RunSkipped:
 			e.Hint = "Check that the service has a release and runs: `dock status`."
+		default:
 		}
 	}
 	return err

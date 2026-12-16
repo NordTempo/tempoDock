@@ -175,6 +175,7 @@ func (g *globals) followDrainOrPrint(ctx context.Context, s *session, path strin
 				g.io.Failf("%s: %s", key, it.Error)
 			case apitypes.DrainMoving:
 				g.io.Progressf("%s → %s: %s", key, it.To, line)
+			default:
 			}
 		}
 	}

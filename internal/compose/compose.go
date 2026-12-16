@@ -210,11 +210,11 @@ func (c *converter) networks(defs map[string]map[string]any) {
 		if !isTrue(fmt.Sprint(def["external"])) {
 			continue
 		}
-		real := ""
+		resolved := ""
 		if n, ok := def["name"]; ok && fmt.Sprint(n) != name {
-			real = fmt.Sprintf(" (%v)", n)
+			resolved = fmt.Sprintf(" (%v)", n)
 		}
-		c.warn(nil, "networks."+name, "Network %s%s is external in Compose: it is made outside this file, often by a reverse proxy. Dock services don't join outside networks: Dock routes HTTP to services through their domains, and services in other projects aren't reachable by name.", name, real)
+		c.warn(nil, "networks."+name, "Network %s%s is external in Compose: it is made outside this file, often by a reverse proxy. Dock services don't join outside networks: Dock routes HTTP to services through their domains, and services in other projects aren't reachable by name.", name, resolved)
 	}
 }
 

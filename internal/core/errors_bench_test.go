@@ -62,7 +62,7 @@ func errorBench(b *testing.B) (*Core, []int64) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		_ = st.ActivateRelease(ctx, store.ActivateReleaseParams{FinishedAt: ptr(now()), ID: rel.ID})
+		_ = st.ActivateRelease(ctx, store.ActivateReleaseParams{FinishedAt: new(now()), ID: rel.ID})
 		ids = append(ids, svc.ID)
 	}
 	return c, ids

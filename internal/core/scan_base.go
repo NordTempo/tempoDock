@@ -103,7 +103,7 @@ func (c *Core) checkTag(ctx context.Context, srv store.Server, rt node.Runtime, 
 		return nil, err
 	}
 	rows, err := c.store.SetBaseImageDigest(context.WithoutCancel(ctx), store.SetBaseImageDigestParams{
-		Digest: digest, CheckedAt: ptr(now().Unix()), BaseImage: tag,
+		Digest: digest, CheckedAt: new(now().Unix()), BaseImage: tag,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("record %s's digest: %w", tag, err)
@@ -127,7 +127,7 @@ func (c *Core) templateImage(ctx context.Context, q *store.Queries, t dbTemplate
 	if tag == "" {
 		return t.image
 	}
-	d, err := q.GetTagDigest(ctx, store.GetTagDigestParams{BaseImage: tag, CheckedAfter: ptr(now().Add(-tagCheckFresh).Unix())})
+	d, err := q.GetTagDigest(ctx, store.GetTagDigestParams{BaseImage: tag, CheckedAfter: new(now().Add(-tagCheckFresh).Unix())})
 	if err != nil {
 		if !store.IsNotFound(err) {
 			c.log.Warn("read a template tag's digest", "image", tag, "err", err)

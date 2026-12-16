@@ -109,7 +109,7 @@ func TestLineStats(t *testing.T) {
 		{"min", nil, 0.0078},
 		{"", []string{"rate", "sum"}, 0.5146},
 	} {
-		now, _, hi := lineStats(apitypes.AppMetricChart{MetricChartSpec: apitypes.MetricChartSpec{Agg: tc.agg}, Aggs: tc.aggs, Lines: lines})
+		now, _, hi := lineStats(apitypes.AppMetricChart{Agg: tc.agg, Aggs: tc.aggs, Lines: lines})
 		if now == nil || math.Abs(*now-tc.want) > 1e-9 || *hi != 0.499 {
 			t.Errorf("%q %v: now %v, max %v; want now %v", tc.agg, tc.aggs, now, hi, tc.want)
 		}

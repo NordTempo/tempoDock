@@ -229,7 +229,7 @@ func (c *Core) finishVolumeRestore(ctx context.Context, ss svcScope, row store.B
 	}
 	c.keepBackupLog(ctx, ss.svc.ID, row.ID, log)
 	short := row.SnapshotID[:min(8, len(row.SnapshotID))]
-	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: row.SnapshotID, FinishedAt: ptr(now()), ID: row.ID}
+	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: row.SnapshotID, FinishedAt: new(now()), ID: row.ID}
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		c.audit(ctx, System, "backup.restore_failed", &ss.project, &ss.env, ss.String(), fmt.Sprintf("restore of backup %s in place failed: %v", short, err))

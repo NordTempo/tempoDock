@@ -393,7 +393,7 @@ func (c *Core) SuspendOrg(ctx context.Context, a Actor, slug string, suspend boo
 	params := store.SuspendOrgParams{ID: o.ID}
 	action, summary := "org.unsuspend", "the platform's operator lifted the suspension: deploys and changes work again"
 	if suspend {
-		params.SuspendedAt, params.SuspendedBy = ptr(now()), a.Name
+		params.SuspendedAt, params.SuspendedBy = new(now()), a.Name
 		action, summary = "org.suspend", "the platform's operator suspended the organization: its apps keep running, deploys and changes are refused"
 	}
 	if (o.SuspendedAt != nil) != suspend {
@@ -510,10 +510,10 @@ func (c *Core) OperatorDeleteOrg(ctx context.Context, a Actor, slug, confirm str
 				return err
 			}
 		}
-		if err := q.RevokeOrgTokens(ctx, store.RevokeOrgTokensParams{Now: ptr(now()), OrgID: &o.ID}); err != nil {
+		if err := q.RevokeOrgTokens(ctx, store.RevokeOrgTokensParams{Now: new(now()), OrgID: &o.ID}); err != nil {
 			return err
 		}
-		return q.MarkOrgDeleted(ctx, store.MarkOrgDeletedParams{DeletedAt: ptr(now()), ID: o.ID})
+		return q.MarkOrgDeleted(ctx, store.MarkOrgDeletedParams{DeletedAt: new(now()), ID: o.ID})
 	})
 	if err != nil {
 		return err
@@ -559,12 +559,12 @@ func (c *Core) JoinOrgAsOperator(ctx context.Context, a Actor, slug string, req 
 		if err := leaveOrgAccess(ctx, q, o.ID, a.UserID); err != nil {
 			return err
 		}
-		if err := q.AddExpiringOrgMember(ctx, store.AddExpiringOrgMemberParams{OrgID: o.ID, UserID: a.UserID, ExpiresAt: ptr(until.Unix())}); err != nil {
+		if err := q.AddExpiringOrgMember(ctx, store.AddExpiringOrgMemberParams{OrgID: o.ID, UserID: a.UserID, ExpiresAt: new(until.Unix())}); err != nil {
 			return err
 		}
 		// Full access until then, theirs alone (ADR 0080).
 		_, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: o.ID, UserID: &a.UserID, Role: "full", Kinds: allKinds,
-			ExpiresAt: ptr(until.Unix()), Via: ptr("operator"), GrantedBy: a.Name})
+			ExpiresAt: new(until.Unix()), Via: new("operator"), GrantedBy: a.Name})
 		return err
 	})
 	if err != nil {

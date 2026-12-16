@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -422,8 +423,7 @@ func ruleMissingVariable(in *diagInput) diagVerdict {
 	if in.pre != nil && in.pre.ExitCode != nil && *in.pre.ExitCode != 0 {
 		lines, fromPre = diagTexts(in.pre.Tail), true
 	}
-	for i := len(lines) - 1; i >= 0; i-- {
-		l := lines[i]
+	for i, l := range slices.Backward(lines) {
 		if !anyOf(l, varCueWords) || !varCue.MatchString(l) {
 			continue
 		}
@@ -466,11 +466,11 @@ type listenAt struct {
 }
 
 func lastListen(lines []string) (host string, port int, at int) {
-	for i := len(lines) - 1; i >= 0; i-- {
-		if !anyOf(lines[i], listenWords) {
+	for i, line := range slices.Backward(lines) {
+		if !anyOf(line, listenWords) {
 			continue
 		}
-		m := listenLine.FindStringSubmatch(lines[i])
+		m := listenLine.FindStringSubmatch(line)
 		if m == nil {
 			continue
 		}
@@ -507,8 +507,9 @@ func (in *diagInput) reachedWhy() string {
 		return "it exited before the port could answer"
 	case node.HealthFailKilled, node.HealthFailOOM:
 		return "it was killed before the port could answer"
+	default:
+		return "the port answered"
 	}
-	return "the port answered"
 }
 
 func rulePortMismatch(in *diagInput) diagVerdict {
@@ -599,8 +600,9 @@ func ruleNotListening(in *diagInput) diagVerdict {
 		return diagVerdict{matched: true, why: "connected, no answer",
 			summary: summary,
 			fix:     &apitypes.DiagnosisFix{Setting: "health_check_timeout", CLI: "dock service update --health-check-timeout 120s " + in.flags()}}
+	default:
+		return diagVerdict{why: in.reachedWhy()}
 	}
-	return diagVerdict{why: in.reachedWhy()}
 }
 
 func ruleExited(in *diagInput) diagVerdict {
@@ -658,8 +660,8 @@ func firstErrorLine(lines []apitypes.DiagnosisLine) (string, bool) {
 }
 
 func lastErrorIndex(lines []string) int {
-	for i := len(lines) - 1; i >= 0; i-- {
-		if errparse.LineLevel(lines[i]) == errparse.LevelError {
+	for i, line := range slices.Backward(lines) {
+		if errparse.LineLevel(line) == errparse.LevelError {
 			return i
 		}
 	}

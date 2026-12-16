@@ -158,8 +158,9 @@ func (l DataLevel) rank() int {
 		return 3
 	case LevelWrite:
 		return 4
+	default:
+		return 0
 	}
-	return 0
 }
 
 // Includes reports whether l allows everything other allows.

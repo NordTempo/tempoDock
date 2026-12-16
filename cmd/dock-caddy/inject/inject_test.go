@@ -2,6 +2,7 @@ package inject
 
 import (
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,9 +28,7 @@ type app struct {
 
 func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) error {
 	a.got = r
-	for k, v := range a.hdr {
-		w.Header()[k] = v
-	}
+	maps.Copy(w.Header(), a.hdr)
 	if w.Header().Get("Content-Type") == "" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	}

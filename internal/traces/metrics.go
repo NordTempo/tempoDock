@@ -99,6 +99,7 @@ func decodeMetric(b []byte, add func(m *rawMetric, p *rawPoint) error) error {
 			m.unit = string(v)
 		case 5, 7, 9, 10, 11:
 			data, dataNum = v, num
+		default:
 		}
 		return nil
 	})
@@ -112,6 +113,7 @@ func decodeMetric(b []byte, add func(m *rawMetric, p *rawPoint) error) error {
 		m.kind = analytics.MetricSum
 	case 9, 10:
 		m.kind = analytics.MetricHistogram
+	default:
 	}
 
 	err = fields(data, func(num protowire.Number, typ protowire.Type, _ []byte, n uint64) error {
@@ -146,6 +148,7 @@ func decodeMetric(b []byte, add func(m *rawMetric, p *rawPoint) error) error {
 			err = decodeHistogramPoint(v, &p, scale)
 		case 10:
 			err = decodeExpHistogramPoint(v, &p, scale)
+		default:
 		}
 		if err != nil {
 			return err

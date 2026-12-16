@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"testing"
 	"time"
 )
@@ -13,8 +12,7 @@ const drainBenchLine = `203.0.113.7 - - [03/Nov/2026:10:12:01 +0000] "GET /api/p
 // queueing it, never blocking. The sender is marked running, so none
 // starts; the queue is emptied as it fills.
 func BenchmarkDrainEnqueue(b *testing.B) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := b.Context()
 	c := &Core{ctx: ctx}
 	d := &drain{ctx: ctx, kick: make(chan struct{}, 1), running: true}
 	r := drainRecord{Time: time.Now(), Stream: "stdout", Text: drainBenchLine, src: newLogSource("shop", "production", "web", 12)}

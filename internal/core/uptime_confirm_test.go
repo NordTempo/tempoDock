@@ -50,7 +50,7 @@ func TestUptimeArchiveEndsDown(t *testing.T) {
 	web := h.uptimeService()
 	const url = "https://shop.example.com/"
 	h.rt.SetProbe(url, node.ProbeResult{Status: 502, Error: "answered 502, expected 200"})
-	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: url, CheckSettings: apitypes.CheckSettings{RetrySeconds: 10}})
+	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: url, RetrySeconds: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestUptimeRetriesUntilDown(t *testing.T) {
 	h.rt.SetProbe(url, node.ProbeResult{Status: 502, Error: "answered 502, expected 200"})
 	// Probed every 3.6 s, retried every 10 ms.
 	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: url, IntervalSeconds: 3600,
-		CheckSettings: apitypes.CheckSettings{RetrySeconds: 10}})
+		RetrySeconds: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestUptimeConfirmFromAnotherServer(t *testing.T) {
 	p.rts[edge].SetProbe(url, node.ProbeResult{Error: "connection timed out"})
 	p.rt.SetProbe(url, node.ProbeResult{Up: true, Status: 200})
 	chk, err := p.c.AddUptimeCheck(p.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: url,
-		CheckSettings: apitypes.CheckSettings{FailuresBeforeDown: 1}})
+		FailuresBeforeDown: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestUptimeConfirmFromAnotherServer(t *testing.T) {
 
 	// Without confirming, the same failure is down.
 	if _, err := p.c.UpdateUptimeCheck(p.ctx, testSystem, web, chk.ID, apitypes.UpdateUptimeCheckRequest{
-		CheckSettings: apitypes.CheckSettings{ConfirmElsewhere: new(false)}}); err != nil {
+		ConfirmElsewhere: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 	p.openAlert(uptime.Key(chk.ID), true)

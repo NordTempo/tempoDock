@@ -31,8 +31,8 @@ type Hints struct{ list []apitypes.DataHint }
 // Add records one hint: level "warn" or "note", the view it belongs to,
 // its kind and subject, a short title, the evidence in words and a
 // statement to copy (or "").
-func (h *Hints) Add(level string, view apitypes.DataInsightView, kind apitypes.DataHintKind, subject, title, detail, copy string) {
-	h.list = append(h.list, apitypes.DataHint{Kind: kind, Level: level, View: view, Subject: subject, Title: title, Detail: detail, Copy: copy})
+func (h *Hints) Add(level string, view apitypes.DataInsightView, kind apitypes.DataHintKind, subject, title, detail, copyText string) {
+	h.list = append(h.list, apitypes.DataHint{Kind: kind, Level: level, View: view, Subject: subject, Title: title, Detail: detail, Copy: copyText})
 }
 
 // Sorted returns the hints, warnings first, then in view order (stable

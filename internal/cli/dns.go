@@ -92,7 +92,7 @@ func readCredentials(g *globals, kind apitypes.DNSProvider, endpoint, cmdline st
 		return apitypes.DNSCredentials{}, err
 	}
 	var vals []string
-	for _, l := range strings.Split(string(b), "\n") {
+	for l := range strings.SplitSeq(string(b), "\n") {
 		if l = strings.TrimSpace(l); l != "" {
 			vals = append(vals, l)
 		}

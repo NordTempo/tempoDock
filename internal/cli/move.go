@@ -146,6 +146,7 @@ func (w *watcher) followMove(ctx context.Context, m apitypes.EnvironmentMove) (a
 					m = got
 					p.show(m)
 				}
+			default:
 			}
 		}
 	}
@@ -209,8 +210,9 @@ func moveStepWords(m apitypes.EnvironmentMove) string {
 		return "routes, domains and placement point at " + m.To + "; " + m.From + " forwards the rest"
 	case apitypes.MoveCleanup:
 		return "old containers go from " + m.From
+	default:
+		return ""
 	}
-	return ""
 }
 
 func downtimeWords(m apitypes.EnvironmentMove) string {

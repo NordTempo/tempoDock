@@ -107,12 +107,12 @@ func (c *Client) RemoveImage(ctx context.Context, ref string) error {
 
 const ownImagesProtocol = 3
 
-func (c *Client) needProtocol(ctx context.Context, min int, what string) error {
+func (c *Client) needProtocol(ctx context.Context, minVersion int, what string) error {
 	s, err := c.session(ctx)
 	if err != nil {
 		return err
 	}
-	if s.hello.Protocol < min {
+	if s.hello.Protocol < minVersion {
 		return fmt.Errorf("server %s runs dock %s, which can't %s; upgrade dock on it", s.name(), s.hello.Version, what)
 	}
 	return nil
@@ -845,11 +845,11 @@ const MetricsProtocol = 28
 // route. The control plane gives apps on older nodes no OTEL_* variables.
 const TraceAppsProtocol = 26
 
-func (c *Client) needStoreKind(ctx context.Context, kind node.StoreKind, min int, what string) error {
+func (c *Client) needStoreKind(ctx context.Context, kind node.StoreKind, minVersion int, what string) error {
 	if kind == node.StoreTraces {
 		return c.needProtocol(ctx, TraceStoreProtocol, what+" (the trace store)")
 	}
-	return c.needProtocol(ctx, min, what)
+	return c.needProtocol(ctx, minVersion, what)
 }
 
 // ReplayProtocol is the first protocol whose nodes record session
@@ -864,8 +864,9 @@ func spoolProtocol(spool node.Spool) (int, string) {
 		return TraceIngestProtocol, "take spans for tracing"
 	case node.SpoolMetrics:
 		return MetricsProtocol, "take app metrics"
+	default:
+		return AnalyticsProtocol, "collect analytics"
 	}
-	return AnalyticsProtocol, "collect analytics"
 }
 
 const analyticsStoreTimeout = 10 * time.Minute

@@ -20,11 +20,11 @@ type fake struct {
 
 // newCache returns a cache of fakes with the given limits, and open, which
 // opens a new fake each call.
-func newCache(t *testing.T, idle time.Duration, perKey, max int, emptied func(int64)) (*Cache[*fake], func(context.Context) (*fake, error)) {
+func newCache(t *testing.T, idle time.Duration, perKey, maxConns int, emptied func(int64)) (*Cache[*fake], func(context.Context) (*fake, error)) {
 	t.Helper()
 	var n atomic.Int32
 	c := New(Options[*fake]{
-		IdleTimeout: idle, MaxPerKey: perKey, Max: max,
+		IdleTimeout: idle, MaxPerKey: perKey, Max: maxConns,
 		Reusable: func(f *fake) bool { return !f.dirty },
 		Close:    func(f *fake, _ bool) { f.closed.Store(true) },
 		Emptied:  emptied,
