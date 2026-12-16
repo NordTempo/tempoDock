@@ -17,9 +17,10 @@ import (
 // from a second server passed: a probe problem (ADR 0055).
 type overridden struct{ server, err string }
 
-// RecordProbe records a probe of chk from server, as the scheduler does
-// with each result; regular says it was on the interval, not a retry.
-// retry says the check failed and isn't down yet.
+// RecordProbe records a probe of chk from server the way the scheduler
+// records each result: for tests that skip the scheduler. regular says
+// it was on the interval, not a retry; retry says the check failed and
+// isn't down yet.
 func (s *Service) RecordProbe(ctx context.Context, chk store.ListUptimeScheduleRow, server string, res node.ProbeResult, at time.Time, regular bool) (retry bool) {
 	return s.record(ctx, chk, server, res, at, regular, nil)
 }

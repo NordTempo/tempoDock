@@ -148,6 +148,7 @@ type Target struct {
 	Svc     store.Service
 }
 
+// String is the target as people write it: project/environment/service.
 func (t Target) String() string { return t.Project.Name + "/" + t.Env.Name + "/" + t.Svc.Name }
 
 // Service holds the checks' state and runs their scheduler. Make one with

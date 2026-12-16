@@ -267,24 +267,6 @@ func (h uptimeHost) Publish(chk store.ListUptimeScheduleRow, ev apitypes.Event) 
 }
 
 func (h uptimeHost) WatchServers() (<-chan struct{}, func()) {
-	sub := h.c.bus.subscribe(func(e busEvent) bool { return e.ev.Type == apitypes.EventServer })
-	changed, done := make(chan struct{}, 1), make(chan struct{})
-	h.c.goCaught("watching servers for uptime checks", func() {
-		for {
-			select {
-			case <-done:
-				return
-			case <-sub.ch:
-				sub.takeLagged()
-				select {
-				case changed <- struct{}{}:
-				default:
-				}
-			}
-		}
-	})
-	return changed, func() {
-		close(done)
-		sub.close()
-	}
+	sub := h.c.bus.notifyOn(func(e busEvent) bool { return e.ev.Type == apitypes.EventServer })
+	return sub.notify, sub.close
 }
