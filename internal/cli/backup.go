@@ -100,11 +100,12 @@ the service's newest 20 runs keep their log. Needs deploy access.`,
 }
 
 var backupMethod = map[apitypes.BackupKind]string{
-	apitypes.BackupPostgres: "pg_dump",
-	apitypes.BackupRedis:    "Redis snapshot",
-	apitypes.BackupMySQL:    "mysqldump",
-	apitypes.BackupMongoDB:  "mongodump",
-	apitypes.BackupVolume:   "volume files",
+	apitypes.BackupPostgres:   "pg_dump",
+	apitypes.BackupRedis:      "Redis snapshot",
+	apitypes.BackupMySQL:      "mysqldump",
+	apitypes.BackupMongoDB:    "mongodump",
+	apitypes.BackupClickHouse: "ClickHouse BACKUP",
+	apitypes.BackupVolume:     "volume files",
 }
 
 func printBackups(g *globals, b apitypes.ServiceBackups) error {

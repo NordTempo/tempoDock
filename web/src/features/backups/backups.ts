@@ -8,6 +8,7 @@ export const backupWhat: Record<Kind, string> = {
   redis: "Redis snapshots",
   mysql: "Database dumps",
   mongodb: "Database dumps",
+  clickhouse: "Database backups",
   volume: "Copies of its volumes' files",
 };
 

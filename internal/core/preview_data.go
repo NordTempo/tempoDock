@@ -71,6 +71,9 @@ func (c *Core) checkPreviewData(ctx context.Context, a Actor, ss svcScope, mode 
 		}
 	case apitypes.PreviewDataCopy, apitypes.PreviewDataMasked:
 		if _, ok := copyEngine(ss.svc); !ok {
+			if _, isTemplate := templateOf(ss.svc); isTemplate {
+				return invalid("previews can't copy a %s database; start %s from its newest snapshot instead (`--data snapshot`)", ss.svc.Template, ss)
+			}
 			return invalid("%s isn't a template database, so previews can't copy it; start it from its newest snapshot instead (`--data snapshot`)", ss)
 		}
 	default:

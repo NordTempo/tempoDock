@@ -103,6 +103,8 @@ Any of them may be gzipped; the format is read from the file itself.
 Not taken: `pg_dumpall` files, pg_dump's tar and directory formats,
 zip, zstd, bzip2 and xz. A plain Postgres dump made with
 `--clean` needs `--if-exists` too.
+ClickHouse takes no dump: load data with `clickhouse-client` (an
+`INSERT` from a file in any format it reads).
 
 The import doesn't stop the apps that use the database: stop or lock
 them first if they write while it runs. In a [locked environment](locks.md)

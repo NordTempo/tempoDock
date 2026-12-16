@@ -47,6 +47,34 @@ const (
 	MongoFile    = "/mongodb.archive"
 )
 
+// ClickHouseBackups is where a ClickHouse writes its BACKUPs and reads
+// what it RESTOREs: inside its data volume, which the job mounts at the
+// same path, as the template's start command allows
+// (backups.allowed_path). A backup is written in its folder "dock", a
+// restore read from "dock-restore"; the job removes both when it ends.
+const ClickHouseBackups = "/var/lib/clickhouse/dock-backups"
+
+// clickHouseAll names everything a ClickHouse backup holds: every
+// database but the server's own. Users and grants live in its users
+// configuration and are the new server's own, as for MySQL and MongoDB.
+const clickHouseAll = `ALL EXCEPT DATABASES system, information_schema, INFORMATION_SCHEMA`
+
+// clickHouseClient runs a statement as $CLICKHOUSE_USER (the environment
+// holds the host and the password, never an argument), with no limit on
+// how long the server takes to answer: a BACKUP or RESTORE answers once
+// it finished.
+const clickHouseClient = `clickhouse-client --receive_timeout=86400 --query`
+
+// clickHouseReady waits for a new ClickHouse to answer on its network:
+// the image's entrypoint first runs it on its loopback alone to create
+// the database.
+const clickHouseReady = `i=0
+until clickhouse-client --query 'SELECT 1' >/dev/null 2>&1; do
+  i=$((i + 1)); [ "$i" -lt 120 ] || { echo "dock: the new database didn't accept connections in 2 minutes" >&2; exit 1; }
+  sleep 1
+done
+`
+
 // MongoPassword is the job environment's key for a MongoDB user's
 // password. The tools read it from a config file the script writes
 // (mongoAuth), never from their arguments, where any process on the
@@ -374,6 +402,18 @@ rm -f /tmp/dock.rdb
 		run = mongoAuth + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(MongoFile, "/") + ` --stdin-from-command -- mongodump $AT --username="$DOCK_DB_USER" --archive --quiet
 rm -f /tmp/dock-mongo.yaml
 `
+	case apitypes.BackupClickHouse:
+		// The server's own BACKUP into its volume, then its files into
+		// restic: a table's parts are immutable, so unchanged ones cost
+		// nothing in the next snapshot. Each table is read at one moment.
+		run = `B=` + ClickHouseBackups + `
+rm -rf "$B/dock"
+trap 'rm -rf "$B/dock"' EXIT
+` + clickHouseClient + ` "BACKUP ` + clickHouseAll + ` TO File('dock/')" >/dev/null
+cd "$B/dock"
+$R backup ` + backupFlags + ` .
+cd / && rm -rf "$B/dock"
+`
 	case apitypes.BackupVolume:
 		run = `cd ` + VolumesPath + `
 $R backup ` + backupFlags + ` .
@@ -443,6 +483,8 @@ func dbEnv(src Source) map[string]string {
 		return map[string]string{"DOCK_DB_HOST": src.Host, "DOCK_DB_PORT": strconv.Itoa(src.Port), "MYSQL_PWD": src.Password}
 	case apitypes.BackupMongoDB:
 		return map[string]string{"DOCK_DB_HOST": src.Host, "DOCK_DB_PORT": strconv.Itoa(src.Port), "DOCK_DB_USER": src.User, MongoPassword: src.Password}
+	case apitypes.BackupClickHouse:
+		return map[string]string{"CLICKHOUSE_HOST": src.Host, "CLICKHOUSE_USER": src.User, "CLICKHOUSE_PASSWORD": src.Password}
 	}
 	return nil
 }
@@ -451,7 +493,9 @@ func dbEnv(src Source) map[string]string {
 // into a new service: pg_restore into the running new Postgres, the dump
 // into the running new MySQL or MariaDB, mongorestore into the running new
 // MongoDB (every database but admin and config, whose users and settings
-// are the new server's own), or the
+// are the new server's own), the files of a ClickHouse BACKUP into the
+// new, running ClickHouse's volume (mounted at its own path), which then
+// RESTOREs them, or the
 // RDB as the AOF base of the new Redis's volume, mounted at dataDir, before
 // it first starts (Redis with appendonly ignores a plain dump.rdb then).
 func RestoreScript(kind apitypes.BackupKind, dataDir string) (string, error) {
@@ -464,6 +508,15 @@ func RestoreScript(kind apitypes.BackupKind, dataDir string) (string, error) {
 `, nil
 	case apitypes.BackupMongoDB:
 		return prelude + mongoReady + mongoAuth + dump + MongoFile + ` | mongorestore $AT --username="$DOCK_DB_USER" --archive --nsExclude='admin.*' --nsExclude='config.*' --stopOnError
+`, nil
+	case apitypes.BackupClickHouse:
+		return prelude + `B=` + ClickHouseBackups + `
+rm -rf "$B/dock-restore"
+trap 'rm -rf "$B/dock-restore"' EXIT
+mkdir -p "$B/dock-restore"
+$R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$B/dock-restore" >/dev/null
+chown -R clickhouse:clickhouse "$B"
+` + clickHouseReady + clickHouseClient + ` "RESTORE ` + clickHouseAll + ` FROM File('dock-restore/')" >/dev/null
 `, nil
 	case apitypes.BackupRedis:
 		dir := dataDir + "/appendonlydir"

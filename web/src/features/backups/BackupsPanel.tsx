@@ -40,6 +40,7 @@ import {
   useSnapshots,
   useTakeSnapshot,
 } from "./data";
+import { takesDumps } from "./importDump";
 import type { PitrMode } from "./PitrDialog";
 import { PitrRow, PitrSection } from "./PitrSection";
 import { stripMarks, windowOf } from "./pitr";
@@ -74,6 +75,7 @@ const backupKind: Record<ServiceBackups["kind"], string> = {
   mysql: "dump",
   redis: "dump",
   mongodb: "dump",
+  clickhouse: "dump",
   volume: "file backup",
 };
 
@@ -160,7 +162,7 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       title="Backups"
       actions={
         <>
-          {backups.kind !== "volume" && (
+          {takesDumps(backups.kind) && (
             <Act
               cli={`dock db import <file> ${flags}`}
               disabled={!!why}
@@ -389,7 +391,7 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
             onClose={close}
           />
         )}
-        {open?.what === "import" && backups.kind !== "volume" && (
+        {open?.what === "import" && takesDumps(backups.kind) && (
           <ImportDialog
             key={`${org}/${ref.project}/${ref.environment}/${ref.service}`}
             serviceRef={ref}

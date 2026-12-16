@@ -256,6 +256,11 @@ func (c *Core) drillResult(ctx context.Context, from, to svcScope, restoreErr er
 }
 
 func (c *Core) drillQuery(ctx context.Context, from, to svcScope) (string, error) {
+	if t, _ := templateOf(to.svc); t.database == "" {
+		// No Data panel for its engine (ClickHouse): the restore loaded
+		// the backup without an error and the copy runs.
+		return "restored and running", nil
+	}
 	sys := System.InOrg(to.project.OrgID)
 	ref := ServiceRef{to.project.Name, to.env.Name, to.svc.Name}
 	s, err := c.DataSchema(ctx, sys, ref, "")

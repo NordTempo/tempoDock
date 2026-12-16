@@ -151,6 +151,7 @@ const templatePorts: Record<Template, number> = {
   redis: 6379,
   valkey: 6379,
   mongodb: 27017,
+  clickhouse: 8123,
 };
 
 /** The port a service listens on: its setting, its template's, or 8080. */

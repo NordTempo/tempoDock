@@ -158,6 +158,12 @@ func (c *converter) source(s *svc) apitypes.Template {
 		if ref.major() != "8" {
 			c.warn(s, "image", "The mongodb template runs MongoDB 8.0, and the Compose file uses %s. To move data from the old database, dump it with mongodump and load it into the new one with mongorestore.", image)
 		}
+	case "clickhouse/clickhouse-server", "clickhouse":
+		s.out.Template = apitypes.TemplateClickHouse
+		c.warn(s, "image", "%s becomes Dock's clickhouse template, which brings its own volume, port, health check, configuration and backups, so the service's ports, volumes, health check and command aren't used. Data in the Compose volumes isn't moved: the new database starts empty.", image)
+		if ref.tag != "26.8" && !strings.HasPrefix(ref.tag, "26.8.") && !strings.HasPrefix(ref.tag, "26.8-") {
+			c.warn(s, "image", "The clickhouse template runs ClickHouse 26.8, and the Compose file uses %s. To move data from the old database, BACKUP it and RESTORE it into the new one.", image)
+		}
 	default:
 		s.out.Image = image
 		c.databaseImage(s, ref)
@@ -167,7 +173,7 @@ func (c *converter) source(s *svc) apitypes.Template {
 
 var pgCompatible = []string{"pgvecto-rs", "pgvector", "postgis", "timescaledb", "timescaledb-ha", "vchord-postgres", "postgresql", "postgres"}
 
-var otherDatabases = []string{"mysql", "mariadb", "mongo", "mongodb", "clickhouse-server"}
+var otherDatabases = []string{"mysql", "mariadb", "mongo", "mongodb", "clickhouse-server", "clickhouse"}
 
 func (c *converter) databaseImage(s *svc, ref imageRef) {
 	switch name := ref.name(); {

@@ -6,6 +6,7 @@
 | MySQL and MariaDB templates | `mysqldump` (MariaDB: `mariadb-dump`) of every database but the server's own, with routines, triggers and events. `--single-transaction` makes it a consistent snapshot of InnoDB tables; writes to other engines during the dump can leave them inconsistent |
 | Redis template | `redis-cli --rdb`: a consistent snapshot over the replication protocol |
 | MongoDB template | `mongodump --archive` of every database. A single server has no oplog, so writes during the dump can leave it inconsistent, within a collection too: for an exact copy, stop the app's writes while it runs, or take a volume snapshot. No point-in-time restore |
+| ClickHouse template | ClickHouse's own `BACKUP` of every database but the server's, written into its volume and stored in restic file by file, so table parts that didn't change cost nothing the next day. Each table is read at one moment; tables aren't read at the same moment. Users created with `CREATE USER` aren't in it. While it runs, the volume needs free space for a copy of the data |
 | Any other service with a volume | The volume's files, mounted read-only. A database writing while it is copied can leave an inconsistent copy: use a template for databases |
 
 A Postgres backup is the template's database (`POSTGRES_DB`) and the
