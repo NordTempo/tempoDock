@@ -48,7 +48,7 @@ ORDER BY variables.environment_id, coalesce(variables.service_id, 0), variables.
 -- The non-secret settings of an environment's git connections, by
 -- service: what a plan compares (ADR 0049).
 SELECT git_connections.service_id, git_connections.repo, git_connections.branch, git_connections.dir,
-       git_connections.post_status
+       git_connections.post_status, git_connections.provider, git_connections.host_url
 FROM git_connections
 JOIN services ON services.id = git_connections.service_id
 WHERE services.environment_id = +?

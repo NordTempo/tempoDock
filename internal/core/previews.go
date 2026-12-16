@@ -676,6 +676,7 @@ func (c *Core) previewConnection(ctx context.Context, q *store.Queries, base sto
 	conn, err := q.CreateGitConnection(ctx, store.CreateGitConnectionParams{
 		ServiceID: serviceID, HookID: randomHex(16), Repo: base.Repo, Branch: head.branch, Dir: base.Dir, Secret: secret,
 		Token: token, InstallationID: base.InstallationID, RepoID: base.RepoID, CreatedBy: by,
+		Provider: base.Provider, HostUrl: base.HostUrl,
 	})
 	if err != nil {
 		return conn, err

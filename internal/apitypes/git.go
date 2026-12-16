@@ -10,9 +10,9 @@ type Commit struct {
 	Author  string `json:"author" doc:"GitHub login of the author, else their name"`
 }
 
-// GitSource is a service's GitHub push-to-deploy state.
+// GitSource is a service's push-to-deploy state.
 type GitSource struct {
-	// Connection is nil when the service has no GitHub source.
+	// Connection is nil when the service has no repository source.
 	Connection *GitConnection `json:"connection,omitempty"`
 	// HooksReady is false while the server has neither a public address
 	// nor [hooks] public_host: GitHub has nowhere to deliver pushes.
@@ -47,13 +47,31 @@ const (
 	GitModeWebhook GitMode = "webhook"
 )
 
+// GitProvider is what a repository's host runs (ADR 2026-12-15-git-hosts).
+type GitProvider string
+
+const (
+	// GitHub: github.com, through the GitHub App or a webhook.
+	GitHub GitProvider = "github"
+	// GitLab: gitlab.com or a GitLab of one's own, through a webhook and
+	// an access token.
+	GitLab GitProvider = "gitlab"
+	// Gitea: a Gitea or Forgejo (codeberg.org, gitea.com, one's own),
+	// through a webhook and an access token.
+	Gitea GitProvider = "gitea"
+)
+
 // GitConnection is a service's connected repository, branch and
 // directory. The webhook secret and the token are never returned.
 type GitConnection struct {
-	Mode   GitMode `json:"mode" enum:"app,webhook"`
-	Repo   string  `json:"repo" doc:"owner/name"`
-	Branch string  `json:"branch"`
-	Dir    string  `json:"dir,omitempty" doc:"Subdirectory used as the build context; empty for the repository root"`
+	Mode GitMode `json:"mode" enum:"app,webhook"`
+	// Provider and Host say where the repository lives: Host is the
+	// host's address, like https://gitlab.com.
+	Provider GitProvider `json:"provider" enum:"github,gitlab,gitea"`
+	Host     string      `json:"host" example:"https://github.com"`
+	Repo     string      `json:"repo" doc:"owner/name; a GitLab project's path may have subgroups"`
+	Branch   string      `json:"branch"`
+	Dir      string      `json:"dir,omitempty" doc:"Subdirectory used as the build context; empty for the repository root"`
 	// TokenSet says whether a GitHub token is stored (it never leaves the
 	// server).
 	TokenSet bool `json:"token_set"`
@@ -73,18 +91,30 @@ type GitConnection struct {
 	CreatedAt   time.Time  `json:"created_at"`
 }
 
-// GitConnectRequest connects a service to a GitHub repository, or changes
-// an existing connection.
+// GitConnectRequest connects a service to a repository on GitHub,
+// GitLab or a Gitea or Forgejo, or changes an existing connection.
 type GitConnectRequest struct {
 	// Mode is app or webhook. Omitted keeps an existing connection's mode;
 	// a new connection uses the App when the org has an installation.
-	Mode   GitMode `json:"mode,omitempty" enum:"app,webhook"`
-	Repo   string  `json:"repo" minLength:"3" maxLength:"140" doc:"owner/name"`
-	Branch string  `json:"branch" minLength:"1" maxLength:"255"`
-	Dir    string  `json:"dir,omitempty" maxLength:"255" doc:"Subdirectory to build; empty for the repository root"`
-	// Token sets a webhook connection's GitHub token: omitted keeps the
-	// stored one, "" removes it. A fine-grained token with Contents read
-	// (and Commit statuses write for Status).
+	// GitLab and Gitea connections are webhooks.
+	Mode GitMode `json:"mode,omitempty" enum:"app,webhook"`
+	// Repo is owner/name (a GitLab path may have subgroups), or the
+	// repository's address, which also gives the host.
+	Repo string `json:"repo" minLength:"3" maxLength:"400" doc:"owner/name, or the repository's address like https://gitlab.com/acme/shop"`
+	// Provider is what the host runs; Dock knows github.com, gitlab.com,
+	// codeberg.org and gitea.com. Omitted keeps an existing connection's
+	// when the host doesn't change.
+	Provider GitProvider `json:"provider,omitempty" enum:"github,gitlab,gitea" doc:"What the host runs; needed for a host Dock doesn't know"`
+	// Host is the host's address, for one served under a path (or with
+	// owner/name in Repo); a repository address in Repo gives it.
+	Host   string `json:"host,omitempty" maxLength:"300" doc:"The host's address, like https://git.example.com; default the repository address's, else github.com"`
+	Branch string `json:"branch" minLength:"1" maxLength:"255"`
+	Dir    string `json:"dir,omitempty" maxLength:"255" doc:"Subdirectory to build; empty for the repository root"`
+	// Token sets a webhook connection's token: omitted keeps the stored
+	// one, "" removes it. On GitHub a fine-grained token with Contents
+	// read (and Commit statuses write for Status); on GitLab an access
+	// token with read_api (api for Status); on Gitea and Forgejo one with
+	// repository read (write for Status).
 	Token *string `json:"token,omitempty" maxLength:"512"`
 	// Status turns commit statuses on or off; omitted keeps the setting
 	// (for a new connection: on through the App, off with a webhook).

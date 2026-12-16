@@ -702,7 +702,7 @@ func TestGitHookRoute(t *testing.T) {
 	var found bool
 	for _, r := range h.rt.Routes() {
 		if slices.Contains(r.Hostnames, "hooks.example.com") {
-			found = r.Upstream == "127.0.0.1:7072" && r.PathPrefix == gitHookPath
+			found = r.Upstream == "127.0.0.1:7072" && r.PathPrefix == "/hooks/"
 		}
 	}
 	if !found {

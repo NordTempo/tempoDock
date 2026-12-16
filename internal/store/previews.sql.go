@@ -443,7 +443,7 @@ func (q *Queries) GetServicePreviews(ctx context.Context, serviceID int64) (Serv
 }
 
 const listAppPreviewConnections = `-- name: ListAppPreviewConnections :many
-SELECT git_connections.id, git_connections.service_id, git_connections.hook_id, git_connections.repo, git_connections.branch, git_connections.dir, git_connections.secret, git_connections.token, git_connections.post_status, git_connections.pending_sha, git_connections.pending_message, git_connections.pending_author, git_connections.pending_by, git_connections.pending_force, git_connections.last_event, git_connections.last_event_at, git_connections.created_by, git_connections.created_at, git_connections.installation_id, git_connections.repo_id, git_connections.pending_approved FROM git_connections
+SELECT git_connections.id, git_connections.service_id, git_connections.hook_id, git_connections.repo, git_connections.branch, git_connections.dir, git_connections.secret, git_connections.token, git_connections.post_status, git_connections.pending_sha, git_connections.pending_message, git_connections.pending_author, git_connections.pending_by, git_connections.pending_force, git_connections.last_event, git_connections.last_event_at, git_connections.created_by, git_connections.created_at, git_connections.installation_id, git_connections.repo_id, git_connections.pending_approved, git_connections.provider, git_connections.host_url FROM git_connections
 JOIN services ON services.id = git_connections.service_id
 WHERE git_connections.repo_id = +? AND git_connections.installation_id = +? AND services.archived_at IS NULL
   AND (EXISTS (SELECT 1 FROM service_previews WHERE service_previews.service_id = services.id AND service_previews.build)
@@ -491,6 +491,8 @@ func (q *Queries) ListAppPreviewConnections(ctx context.Context, arg ListAppPrev
 			&i.InstallationID,
 			&i.RepoID,
 			&i.PendingApproved,
+			&i.Provider,
+			&i.HostUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -666,7 +668,7 @@ func (q *Queries) ListCopyingPreviewData(ctx context.Context) ([]ListCopyingPrev
 }
 
 const listEnvGitConnections = `-- name: ListEnvGitConnections :many
-SELECT git_connections.id, git_connections.service_id, git_connections.hook_id, git_connections.repo, git_connections.branch, git_connections.dir, git_connections.secret, git_connections.token, git_connections.post_status, git_connections.pending_sha, git_connections.pending_message, git_connections.pending_author, git_connections.pending_by, git_connections.pending_force, git_connections.last_event, git_connections.last_event_at, git_connections.created_by, git_connections.created_at, git_connections.installation_id, git_connections.repo_id, git_connections.pending_approved FROM git_connections
+SELECT git_connections.id, git_connections.service_id, git_connections.hook_id, git_connections.repo, git_connections.branch, git_connections.dir, git_connections.secret, git_connections.token, git_connections.post_status, git_connections.pending_sha, git_connections.pending_message, git_connections.pending_author, git_connections.pending_by, git_connections.pending_force, git_connections.last_event, git_connections.last_event_at, git_connections.created_by, git_connections.created_at, git_connections.installation_id, git_connections.repo_id, git_connections.pending_approved, git_connections.provider, git_connections.host_url FROM git_connections
 JOIN services ON services.id = git_connections.service_id
 WHERE services.environment_id = +?
 ORDER BY git_connections.service_id
@@ -705,6 +707,8 @@ func (q *Queries) ListEnvGitConnections(ctx context.Context, environmentID int64
 			&i.InstallationID,
 			&i.RepoID,
 			&i.PendingApproved,
+			&i.Provider,
+			&i.HostUrl,
 		); err != nil {
 			return nil, err
 		}

@@ -1,12 +1,14 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -34,6 +36,10 @@ import (
 
 const gitHookPath = "/hooks/github/"
 
+// hostHookPath is where GitLab and Gitea deliver: the same listener, by
+// a name that doesn't say GitHub.
+const hostHookPath = "/hooks/git/"
+
 const gitRetryDelay = 10 * time.Second
 
 type gitState struct {
@@ -47,6 +53,9 @@ type gitState struct {
 	badLimit *httpkit.Limiter
 	github   githubClient
 	app      githubAppState
+	// hosts guards hostClient, which reads GitLab and Gitea hosts.
+	hosts      egressGuard
+	hostClient *http.Client
 
 	statusMu   sync.Mutex
 	statusTail map[int64]chan struct{}
@@ -84,10 +93,15 @@ func validGitTarget(repo, branch, dir string) (string, string, string, error) {
 	if !repoRe.MatchString(repo) || strings.HasSuffix(repo, "/.") || strings.HasSuffix(repo, "/..") {
 		return "", "", "", invalid("%q is not a GitHub repository; use owner/name, e.g. acme/shop", repo)
 	}
+	branch, dir, err := validBranchDir(branch, dir)
+	return repo, branch, dir, err
+}
+
+func validBranchDir(branch, dir string) (string, string, error) {
 	branch = strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
 	if !branchRe.MatchString(branch) || strings.Contains(branch, "..") || strings.HasPrefix(branch, "/") ||
 		strings.HasSuffix(branch, "/") || strings.HasSuffix(branch, ".lock") {
-		return "", "", "", invalid("%q is not a valid branch name", branch)
+		return "", "", invalid("%q is not a valid branch name", branch)
 	}
 	dir = strings.Trim(strings.TrimSpace(dir), "/")
 	if dir == "." {
@@ -95,15 +109,15 @@ func validGitTarget(repo, branch, dir string) (string, string, string, error) {
 	}
 	if dir != "" {
 		if !dirRe.MatchString(dir) {
-			return "", "", "", invalid("%q is not a valid subdirectory; use a relative path like apps/web", dir)
+			return "", "", invalid("%q is not a valid subdirectory; use a relative path like apps/web", dir)
 		}
 		for part := range strings.SplitSeq(dir, "/") {
 			if part == "." || part == ".." {
-				return "", "", "", invalid("subdirectory %q may not contain . or ..", dir)
+				return "", "", invalid("subdirectory %q may not contain . or ..", dir)
 			}
 		}
 	}
-	return repo, branch, dir, nil
+	return branch, dir, nil
 }
 
 func randomHex(n int) string {
@@ -145,7 +159,8 @@ func (c *Core) GitStatus(ctx context.Context, a Actor, ref ServiceRef) (apitypes
 	}
 	for _, other := range conns {
 		i := slices.IndexFunc(svcs, func(s store.Service) bool { return s.ID == other.ServiceID })
-		same := (conn.RepoID != 0 && other.RepoID == conn.RepoID) || strings.EqualFold(other.Repo, conn.Repo)
+		same := (conn.RepoID != 0 && other.RepoID == conn.RepoID) ||
+			(strings.EqualFold(other.Repo, conn.Repo) && other.Provider == conn.Provider && other.HostUrl == conn.HostUrl)
 		if other.ServiceID != conn.ServiceID && same && i >= 0 && svcs[i].ArchivedAt == nil {
 			out.SameRepo = append(out.SameRepo, apitypes.GitSibling{Service: svcs[i].Name, Branch: other.Branch, Dir: other.Dir})
 		}
@@ -157,13 +172,13 @@ func (c *Core) hooksHint() string {
 	if c.hooksHost() != "" {
 		return ""
 	}
-	return "No public address for GitHub to deliver pushes to: set Dock's public address with `dock address set <hostname>` (or [hooks] public_host in config.toml)."
+	return "No public address for pushes to be delivered to: set Dock's public address with `dock address set <hostname>` (or [hooks] public_host in config.toml)."
 }
 
 func (c *Core) toGitConnection(conn store.GitConnection) apitypes.GitConnection {
 	out := apitypes.GitConnection{
-		Mode: apitypes.GitModeWebhook, Repo: conn.Repo, Branch: conn.Branch, Dir: conn.Dir, TokenSet: len(conn.Token) > 0, Status: conn.PostStatus,
-		WebhookURL: c.hookURL(conn.HookID), LastEvent: conn.LastEvent, LastEventAt: conn.LastEventAt,
+		Mode: apitypes.GitModeWebhook, Provider: apitypes.GitProvider(conn.Provider), Host: cmp.Or(conn.HostUrl, "https://github.com"), Repo: conn.Repo, Branch: conn.Branch, Dir: conn.Dir, TokenSet: len(conn.Token) > 0, Status: conn.PostStatus,
+		WebhookURL: c.connHookURL(conn), LastEvent: conn.LastEvent, LastEventAt: conn.LastEventAt,
 		CreatedBy: conn.CreatedBy, CreatedAt: conn.CreatedAt,
 	}
 	if conn.InstallationID != 0 {
@@ -175,18 +190,30 @@ func (c *Core) toGitConnection(conn store.GitConnection) apitypes.GitConnection 
 	return out
 }
 
-func (c *Core) hookURL(hookID string) string {
+func (c *Core) hookURL(hookID string) string { return c.hookAt(gitHookPath, hookID) }
+
+// connHookURL is where a webhook connection's host delivers: GitLab and
+// Gitea to /hooks/git/, which the same listener serves.
+func (c *Core) connHookURL(conn store.GitConnection) string {
+	if apitypes.GitProvider(conn.Provider) != apitypes.GitHub {
+		return c.hookAt(hostHookPath, conn.HookID)
+	}
+	return c.hookURL(conn.HookID)
+}
+
+func (c *Core) hookAt(path, hookID string) string {
 	host := c.hooksHost()
 	if host == "" {
 		return ""
 	}
-	return c.controlURL(host) + gitHookPath + hookID
+	return c.controlURL(host) + path + hookID
 }
 
-// GitConnect connects a service to a GitHub repository and branch, or
-// changes its connection. Through the GitHub App, the repository must be
-// readable by an installation assigned to the service's org. With a
-// webhook, a new connection (or RotateSecret, or a switch from the App)
+// GitConnect connects a service to a repository and branch on GitHub,
+// GitLab or a Gitea or Forgejo (parseGitRepo), or changes its
+// connection. Through the GitHub App, the repository must be readable by
+// an installation assigned to the service's org. With a webhook, a new
+// connection (or RotateSecret, a switch from the App or to another host)
 // gets a new webhook URL and secret, returned once. Scope: deploy.
 func (c *Core) GitConnect(ctx context.Context, a Actor, ref ServiceRef, req apitypes.GitConnectRequest) (apitypes.GitConnectResult, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeDeploy, "connecting a GitHub repository")
@@ -207,19 +234,41 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 	if ss.svc.ArchivedAt != nil {
 		return apitypes.GitConnectResult{}, invalid("service %s is archived", ss)
 	}
-	repo, branch, dir, err := validGitTarget(req.Repo, req.Branch, req.Dir)
-	if err != nil {
-		return apitypes.GitConnectResult{}, err
-	}
 	old, err := c.store.GetGitConnectionByService(ctx, ss.svc.ID)
 	exists := err == nil
 	if err != nil && !store.IsNotFound(err) {
 		return apitypes.GitConnectResult{}, err
 	}
-	mode, err := c.gitMode(ctx, ss, req.Mode, old, exists)
+	var prev *store.GitConnection
+	if exists {
+		prev = &old
+	}
+	where, err := c.parseGitRepo(req, prev)
 	if err != nil {
 		return apitypes.GitConnectResult{}, err
 	}
+	var repo, branch, dir string
+	if where.provider == apitypes.GitHub {
+		repo, branch, dir, err = validGitTarget(where.repo, req.Branch, req.Dir)
+	} else {
+		repo = where.repo
+		branch, dir, err = validBranchDir(req.Branch, req.Dir)
+	}
+	if err != nil {
+		return apitypes.GitConnectResult{}, err
+	}
+	mode, err := c.gitMode(ctx, ss, req.Mode, old, exists)
+	if where.provider != apitypes.GitHub {
+		if req.Mode == apitypes.GitModeApp {
+			return apitypes.GitConnectResult{}, invalid("the GitHub App reads only GitHub repositories; GitLab and Gitea connect through a webhook")
+		}
+		mode, err = apitypes.GitModeWebhook, nil
+	}
+	if err != nil {
+		return apitypes.GitConnectResult{}, err
+	}
+	// Another host is a new webhook to set up: like a first connection.
+	moved := exists && (old.Provider != string(where.provider) || old.HostUrl != where.host)
 	wasApp := exists && old.InstallationID != 0
 	t := gitTargetChange{token: old.Token, status: old.PostStatus, hookID: old.HookID, secret: old.Secret}
 	if mode == apitypes.GitModeApp {
@@ -233,13 +282,16 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 			err = c.appTarget(ss, req, *pre, &repo, &t, !wasApp)
 		}
 	} else {
-		fresh := !exists || wasApp
+		fresh := !exists || wasApp || moved
 		if !fresh && len(old.Token) > 0 && req.Token == nil && !strings.EqualFold(old.Repo, repo) {
 
-			err = invalid("%s's GitHub token was given for %s, so it isn't used for %s; pass a token for the new repository (--token-stdin), or an empty one to connect without", ss, old.Repo, repo)
+			err = invalid("%s's token was given for %s, so it isn't used for %s; pass a token for the new repository (--token-stdin), or an empty one to connect without", ss, old.Repo, repo)
 		} else {
-			err = c.webhookTarget(ss.svc.ID, req, &t, fresh)
+			err = c.webhookTarget(ss.svc.ID, where.provider, req, &t, fresh)
 		}
+	}
+	if err == nil && len(t.token) > 0 && strings.HasPrefix(where.host, "http://") && !c.cleartextTokens() {
+		err = invalid("a token is sent only over https; use the host's https address, or connect without a token")
 	}
 	if err != nil {
 		return apitypes.GitConnectResult{}, err
@@ -248,12 +300,16 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 	if exists {
 		conn, err = c.store.UpdateGitConnection(ctx, store.UpdateGitConnectionParams{
 			Repo: repo, Branch: branch, Dir: dir, Token: t.token, PostStatus: t.status, HookID: t.hookID, Secret: t.secret,
-			InstallationID: t.installationID, RepoID: t.repoID, ID: old.ID,
+			InstallationID: t.installationID, RepoID: t.repoID, Provider: string(where.provider), HostUrl: where.host, ID: old.ID,
 		})
+		if err == nil && moved && old.PendingSha != "" {
+			_, err = c.store.ClearGitPending(ctx, store.ClearGitPendingParams{ID: old.ID, PendingSha: old.PendingSha})
+		}
 	} else {
 		conn, err = c.store.CreateGitConnection(ctx, store.CreateGitConnectionParams{
 			ServiceID: ss.svc.ID, HookID: t.hookID, Repo: repo, Branch: branch, Dir: dir, Secret: t.secret, Token: t.token,
 			PostStatus: t.status, InstallationID: t.installationID, RepoID: t.repoID, CreatedBy: a.Name,
+			Provider: string(where.provider), HostUrl: where.host,
 		})
 	}
 	if err != nil {
@@ -261,7 +317,7 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 	}
 	action, summary := "git.connect", fmt.Sprintf("connected %s", gitTarget(conn))
 	if exists {
-		action, summary = "git.update", fmt.Sprintf("GitHub source is now %s", gitTarget(conn))
+		action, summary = "git.update", fmt.Sprintf("source is now %s", gitTarget(conn))
 	}
 	summary += "; " + t.change
 	if t.status {
@@ -353,7 +409,7 @@ func (c *Core) appTarget(ss svcScope, req apitypes.GitConnectRequest, target app
 	return nil
 }
 
-func (c *Core) webhookTarget(serviceID int64, req apitypes.GitConnectRequest, t *gitTargetChange, fresh bool) error {
+func (c *Core) webhookTarget(serviceID int64, provider apitypes.GitProvider, req apitypes.GitConnectRequest, t *gitTargetChange, fresh bool) error {
 	t.installationID, t.repoID = 0, 0
 	t.change = "token unchanged"
 	if fresh {
@@ -367,7 +423,7 @@ func (c *Core) webhookTarget(serviceID int64, req apitypes.GitConnectRequest, t 
 		case tok == "":
 			t.token, t.change = nil, "token removed"
 		case len(tok) > 512 || strings.ContainsAny(tok, " \t\r\n"):
-			return invalid("the GitHub token must be a single token with no spaces")
+			return invalid("the token must be a single token with no spaces")
 		default:
 			sealed, err := c.box.Seal([]byte(tok), gitTokenAAD(serviceID))
 			if err != nil {
@@ -380,7 +436,7 @@ func (c *Core) webhookTarget(serviceID int64, req apitypes.GitConnectRequest, t 
 		t.status = *req.Status
 	}
 	if t.status && len(t.token) == 0 {
-		return invalid("commit statuses need a GitHub token with Commit statuses write access; pass one (--token-stdin) or turn statuses off")
+		return invalid("commit statuses need %s; pass one (--token-stdin) or turn statuses off", statusTokenText[provider])
 	}
 	if fresh || req.RotateSecret {
 		t.hookID, t.newSecret = randomHex(16), randomHex(32)
@@ -396,8 +452,17 @@ func (c *Core) webhookTarget(serviceID int64, req apitypes.GitConnectRequest, t 
 	return nil
 }
 
+var statusTokenText = map[apitypes.GitProvider]string{
+	apitypes.GitHub: "a GitHub token with Commit statuses write access",
+	apitypes.GitLab: "a GitLab access token with the api scope",
+	apitypes.Gitea:  "an access token with repository write access",
+}
+
 func gitTarget(conn store.GitConnection) string {
 	s := conn.Repo + "@" + conn.Branch
+	if conn.HostUrl != "" {
+		s = strings.TrimPrefix(strings.TrimPrefix(conn.HostUrl, "https://"), "http://") + "/" + s
+	}
 	if conn.Dir != "" {
 		s += " in " + conn.Dir + "/"
 	}
@@ -413,7 +478,7 @@ func (c *Core) GitDisconnect(ctx context.Context, a Actor, ref ServiceRef) error
 	}
 	conn, err := c.store.GetGitConnectionByService(ctx, ss.svc.ID)
 	if store.IsNotFound(err) {
-		return notFound("service %s has no GitHub source", ss)
+		return notFound("service %s has no repository source", ss)
 	}
 	if err != nil {
 		return err
@@ -446,7 +511,7 @@ func (c *Core) GitDeploy(ctx context.Context, a Actor, ref ServiceRef, req apity
 	}
 	conn, err := c.store.GetGitConnectionByService(ctx, ss.svc.ID)
 	if store.IsNotFound(err) {
-		return apitypes.GitDeployResult{}, notFound("service %s has no GitHub source; connect one with `dock git connect owner/repo --branch main`", ss)
+		return apitypes.GitDeployResult{}, notFound("service %s has no repository source; connect one with `dock git connect owner/repo --branch main`", ss)
 	}
 	if err != nil {
 		return apitypes.GitDeployResult{}, err
@@ -462,7 +527,7 @@ func (c *Core) GitDeploy(ctx context.Context, a Actor, ref ServiceRef, req apity
 	if err != nil {
 		return apitypes.GitDeployResult{}, err
 	}
-	commit, err := c.git.github.commit(ctx, conn.Repo, at, cred)
+	commit, err := c.hostOf(conn).commit(ctx, conn.Repo, at, cred)
 	if err != nil {
 		return apitypes.GitDeployResult{}, err
 	}
@@ -663,7 +728,7 @@ func (c *Core) gitStep(serviceID int64, w *gitWorker) gitStep {
 		return gitAgain
 	}
 	actor := Actor{Kind: "system", Name: conn.PendingBy, Scope: apitypes.ScopeDeploy}
-	open := func() (io.ReadCloser, error) { return c.git.github.tarball(fctx, conn.Repo, sha, cred, conn.Dir) }
+	open := func() (io.ReadCloser, error) { return c.hostOf(conn).tarball(fctx, conn.Repo, sha, cred, conn.Dir) }
 
 	rel, err := caught(c.log, "deploying a push", func() (store.Release, error) {
 		return c.deploySource(fctx, actor, ss, open, int64(c.cfg.MaxUploadMB)<<20, commit)
@@ -806,7 +871,7 @@ func (c *Core) postGitStatus(ss svcScope, conn store.GitConnection, rel store.Re
 		defer cancel()
 		cred, err := c.gitCred(ctx, ss, conn)
 		if err == nil {
-			err = c.git.github.status(ctx, conn.Repo, sha, cred, st)
+			err = c.hostOf(conn).status(ctx, conn.Repo, sha, cred, st)
 		}
 		if err != nil {
 			c.log.Warn("post commit status", "service", ss.String(), "commit", shortSHA(sha), "err", err)

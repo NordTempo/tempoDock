@@ -9933,6 +9933,11 @@
             "maxLength": 255,
             "type": "string"
           },
+          "host": {
+            "description": "The host's address, like https://git.example.com; default the repository address's, else github.com",
+            "maxLength": 300,
+            "type": "string"
+          },
           "mode": {
             "enum": [
               "app",
@@ -9940,9 +9945,18 @@
             ],
             "type": "string"
           },
+          "provider": {
+            "description": "What the host runs; needed for a host Dock doesn't know",
+            "enum": [
+              "github",
+              "gitlab",
+              "gitea"
+            ],
+            "type": "string"
+          },
           "repo": {
-            "description": "owner/name",
-            "maxLength": 140,
+            "description": "owner/name, or the repository's address like https://gitlab.com/acme/shop",
+            "maxLength": 400,
             "minLength": 3,
             "type": "string"
           },
@@ -10002,6 +10016,12 @@
             "description": "Subdirectory used as the build context; empty for the repository root",
             "type": "string"
           },
+          "host": {
+            "examples": [
+              "https://github.com"
+            ],
+            "type": "string"
+          },
           "last_event": {
             "type": "string"
           },
@@ -10019,8 +10039,16 @@
           "pending": {
             "$ref": "#/components/schemas/Commit"
           },
+          "provider": {
+            "enum": [
+              "github",
+              "gitlab",
+              "gitea"
+            ],
+            "type": "string"
+          },
           "repo": {
-            "description": "owner/name",
+            "description": "owner/name; a GitLab project's path may have subgroups",
             "type": "string"
           },
           "status": {
@@ -10035,6 +10063,8 @@
         },
         "required": [
           "mode",
+          "provider",
+          "host",
           "repo",
           "branch",
           "token_set",
@@ -10075,6 +10105,18 @@
             "type": "string"
           },
           "directory": {
+            "type": "string"
+          },
+          "host": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "github",
+              "gitlab",
+              "gitea"
+            ],
             "type": "string"
           },
           "repository": {

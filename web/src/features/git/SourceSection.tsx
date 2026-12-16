@@ -35,13 +35,19 @@ import { OpenValue } from "../settings/OpenValue";
 import {
   commitText,
   type GitConnection,
+  type GitProvider,
   gitPath,
+  providerName,
+  repoAddress,
+  repoText,
+  repoURL,
   useGitHubBranches,
   useGitHubPaths,
   useGitHubRepos,
   useGitSource,
 } from "./api";
 import { PickList, RepoPicker } from "./PickList";
+import { WebhookSteps } from "./WebhookSteps";
 
 type Schemas = components["schemas"];
 type GitSource = Schemas["GitSource"];
@@ -116,8 +122,9 @@ export function SourceSection({
     branch: string,
     dir: string,
     mode?: string,
+    provider?: GitProvider,
   ) =>
-    `dock git connect ${repo || "owner/repo"} --branch ${branch || "main"}${dir ? ` --dir ${dir}` : ""}${mode ? ` --mode ${mode}` : ""} ${flags}`;
+    `dock git connect ${repo || "owner/repo"}${provider ? ` --provider ${provider}` : ""} --branch ${branch || "main"}${dir ? ` --dir ${dir}` : ""}${mode ? ` --mode ${mode}` : ""} ${flags}`;
   const save = (patch: Partial<ConnectRequest>, onDone: () => void) =>
     conn &&
     connect.mutate(
@@ -162,7 +169,7 @@ export function SourceSection({
             value={
               <span className="flex flex-col gap-0.5">
                 <span className="font-mono break-all">
-                  {conn.repo} <span className="text-faint">·</span>{" "}
+                  {repoText(conn)} <span className="text-faint">·</span>{" "}
                   {conn.branch} <span className="text-faint">·</span>{" "}
                   {conn.dir ? `${conn.dir}/` : "/"}
                 </span>
@@ -251,7 +258,12 @@ export function SourceSection({
         {source.data && (
           <PreviewsRow
             serviceRef={ref}
-            branch={conn?.branch}
+            branch={conn?.provider === "github" ? conn.branch : undefined}
+            noBuild={
+              conn
+                ? `${providerName[conn.provider]} merge and pull requests don't build previews yet`
+                : "Connect a repository first"
+            }
             canEdit={canAdmin(session, ref)}
           />
         )}
@@ -304,7 +316,7 @@ export function SourceSection({
             {conn.mode !== "app" && (
               <Row
                 label="Webhook"
-                hint="GitHub sends pushes here."
+                hint={`${providerName[conn.provider]} sends pushes here.`}
                 canEdit={canEdit}
                 value={
                   <span className="flex flex-col gap-1">
@@ -728,7 +740,7 @@ function RepoEdit({
           <input
             aria-label="Repository"
             value={repo}
-            placeholder="owner/repo"
+            placeholder="owner/repo, or another repository's address"
             spellCheck={false}
             onChange={(e) => setRepo(e.target.value)}
             className={`${input} w-full`}
@@ -786,14 +798,14 @@ function TokenEdit({
     >
       <input
         type="password"
-        aria-label="GitHub token"
+        aria-label="Token"
         autoComplete="new-password"
         ref={autofocus}
         value={token}
         placeholder={
           conn.token_set
             ? "a new token; empty removes it"
-            : "fine-grained, Contents read"
+            : tokenHint[conn.provider]
         }
         onChange={(e) => setToken(e.target.value)}
         className={`${input} w-full`}
@@ -891,12 +903,8 @@ function SourceEdit({
         <span>
           connected {ago(conn.created_at)} by {conn.created_by}
         </span>
-        <a
-          href={`https://github.com/${conn.repo}`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          Open on GitHub ↗
+        <a href={repoURL(conn)} target="_blank" rel="noreferrer">
+          Open on {conn.provider === "github" ? "GitHub" : conn.host} ↗
         </a>
         <span className="flex-1" />
         <Button small danger onClick={onDisconnect}>
@@ -946,10 +954,12 @@ export function LastPush({ serviceRef: ref }: { serviceRef: ServiceRef }) {
 function PreviewsRow({
   serviceRef: ref,
   branch,
+  noBuild,
   canEdit,
 }: {
   serviceRef: ServiceRef;
   branch: string | undefined;
+  noBuild: string;
   canEdit: boolean;
 }) {
   const sp = useQuery(previewQueries.service(ref));
@@ -1027,6 +1037,7 @@ function PreviewsRow({
           <PreviewsEdit
             serviceRef={ref}
             branch={branch}
+            noBuild={noBuild}
             current={d}
             onDone={close}
           />
@@ -1094,11 +1105,13 @@ function BaseRows({
 function PreviewsEdit({
   serviceRef: ref,
   branch,
+  noBuild,
   current,
   onDone,
 }: {
   serviceRef: ServiceRef;
   branch: string | undefined;
+  noBuild: string;
   current: ServicePreviews;
   onDone: () => void;
 }) {
@@ -1147,8 +1160,8 @@ function PreviewsEdit({
           )
         }
         checked={build}
-        disabled={!branch}
-        reason="Connect a repository first"
+        disabled={!branch && !build}
+        reason={noBuild}
         onChange={setBuild}
       />
       <Check
@@ -1297,6 +1310,7 @@ function ConnectForm({
     branch: string,
     dir: string,
     mode?: string,
+    provider?: GitProvider,
   ) => string;
   onSubmit: (req: ConnectRequest) => void;
   onCancel: () => void;
@@ -1304,12 +1318,18 @@ function ConnectForm({
   const [mode, setMode] = useState<"app" | "webhook">(
     appReady ? "app" : "webhook",
   );
+  const [speaks, setSpeaks] = useState<"gitlab" | "gitea">("gitlab");
   const repos = useGitHubRepos(mode === "app");
   const [repo, setRepo] = useState<Schemas["GitHubRepo"] | null>(null);
   const [branch, setBranch] = useState("");
   const [typedRepo, setTypedRepo] = useState("");
   const [dir, setDir] = useState("");
   const [token, setToken] = useState("");
+  const address = repoAddress(typedRepo);
+  const unknown = !!address && !address.provider;
+  const provider: GitProvider = address
+    ? (address.provider ?? speaks)
+    : "github";
   return (
     <div className="flex max-w-[760px] flex-col gap-2.5">
       {appReady && (
@@ -1319,7 +1339,7 @@ function ConnectForm({
           value={mode}
           options={[
             ["app", "GitHub App"],
-            ["webhook", "Webhook"],
+            ["webhook", "Webhook, any host"],
           ]}
           onChange={setMode}
         />
@@ -1376,11 +1396,12 @@ function ConnectForm({
           onSubmit={(e) => {
             e.preventDefault();
             onSubmit({
-              mode: appReady ? "webhook" : undefined,
+              mode: appReady && provider === "github" ? "webhook" : undefined,
               repo: typedRepo.trim(),
               branch: branch.trim() || "main",
               dir: dir.trim(),
               ...(token ? { token } : {}),
+              ...(address ? { provider } : {}),
             });
           }}
         >
@@ -1389,11 +1410,37 @@ function ConnectForm({
             aria-label="Repository"
             ref={autofocus}
             value={typedRepo}
-            placeholder="owner/repo"
+            placeholder="owner/repo, or the repository's address on GitLab, Gitea or Forgejo"
             spellCheck={false}
             onChange={(e) => setTypedRepo(e.target.value)}
             className={`${input} w-full`}
           />
+          {address && (
+            <>
+              <span />
+              <span className="text-mut text-xs">
+                {address.provider ? `${providerName[address.provider]}, ` : ""}
+                {address.host},{" "}
+                {provider === "gitlab" ? "project" : "repository"}{" "}
+                <span className="font-mono">{address.path || "?"}</span>
+              </span>
+            </>
+          )}
+          {unknown && (
+            <>
+              <span className="text-mut text-xs">Speaks</span>
+              <Choice
+                label="Speaks"
+                name="git-connect-provider"
+                value={speaks}
+                options={[
+                  ["gitlab", "GitLab"],
+                  ["gitea", "Gitea or Forgejo"],
+                ]}
+                onChange={setSpeaks}
+              />
+            </>
+          )}
           <span className="text-mut text-xs">Branch</span>
           <input
             aria-label="Branch"
@@ -1415,10 +1462,10 @@ function ConnectForm({
           <span className="text-mut text-xs">Token</span>
           <input
             type="password"
-            aria-label="GitHub token"
+            aria-label="Token"
             autoComplete="new-password"
             value={token}
-            placeholder="for a private repository: fine-grained, Contents read"
+            placeholder={`for a private repository: ${tokenHint[provider]}`}
             onChange={(e) => setToken(e.target.value)}
             className={`${input} w-full`}
           />
@@ -1431,7 +1478,8 @@ function ConnectForm({
                 typedRepo.trim(),
                 branch.trim(),
                 dir.trim(),
-                appReady ? "webhook" : undefined,
+                appReady && provider === "github" ? "webhook" : undefined,
+                unknown ? provider : undefined,
               )}
               onCancel={onCancel}
             />
@@ -1456,43 +1504,7 @@ function WebhookSetup({
       role="alert"
       className="mt-2 flex max-w-[860px] flex-col gap-2 rounded-panel bg-panel p-3"
     >
-      <span>
-        On GitHub, open{" "}
-        <a
-          href={`https://github.com/${conn.repo}/settings/hooks/new`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {conn.repo} › Settings › Webhooks › Add webhook
-        </a>{" "}
-        and set:
-      </span>
-      <dl className="props">
-        <dt>Payload URL</dt>
-        <dd>
-          {conn.webhook_url ? (
-            <span className="inline-flex flex-wrap items-baseline gap-2">
-              <span className="font-mono">{conn.webhook_url}</span>
-              <CopyButton text={conn.webhook_url} />
-            </span>
-          ) : (
-            <span className="text-warn">
-              none yet: set Dock's public address first
-            </span>
-          )}
-        </dd>
-        <dt>Content type</dt>
-        <dd className="font-mono">application/json</dd>
-        <dt>Secret</dt>
-        <dd>
-          <span className="inline-flex flex-wrap items-baseline gap-2">
-            <span className="break-all font-mono">{secret}</span>
-            <CopyButton text={secret} />
-          </span>
-        </dd>
-        <dt>Events</dt>
-        <dd>Pushes and pull requests</dd>
-      </dl>
+      <WebhookSteps conn={conn} secret={secret} />
       <span className="flex items-center gap-3">
         <span className="text-warn">The secret is not shown again.</span>
         <Button small onClick={onDone}>
@@ -1502,3 +1514,10 @@ function WebhookSetup({
     </div>
   );
 }
+
+/** What a token needs on each host, for placeholders. */
+const tokenHint: Record<GitProvider, string> = {
+  github: "fine-grained, Contents read",
+  gitlab: "project access token, read_api (api for statuses)",
+  gitea: "access token, repository read (write for statuses)",
+};

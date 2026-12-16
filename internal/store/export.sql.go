@@ -11,7 +11,7 @@ import (
 
 const listProjectGitConnections = `-- name: ListProjectGitConnections :many
 SELECT git_connections.service_id, git_connections.repo, git_connections.branch, git_connections.dir,
-       git_connections.post_status
+       git_connections.post_status, git_connections.provider, git_connections.host_url
 FROM git_connections
 JOIN services ON services.id = git_connections.service_id
 JOIN environments ON environments.id = services.environment_id
@@ -25,6 +25,8 @@ type ListProjectGitConnectionsRow struct {
 	Branch     string
 	Dir        string
 	PostStatus bool
+	Provider   string
+	HostUrl    string
 }
 
 // The non-secret settings of a project's git connections (no webhook
@@ -44,6 +46,8 @@ func (q *Queries) ListProjectGitConnections(ctx context.Context, projectID int64
 			&i.Branch,
 			&i.Dir,
 			&i.PostStatus,
+			&i.Provider,
+			&i.HostUrl,
 		); err != nil {
 			return nil, err
 		}

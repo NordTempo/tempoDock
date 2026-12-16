@@ -33,7 +33,7 @@ running).
 | `[backup] rclone_image` | `rclone/rclone:1.76.0@sha256:7cbe…` | Where backup jobs get the rclone binary that reaches SFTP and WebDAV storage, pinned by digest. Only servers backing up there pull it |
 | `[backup] snapshot_keep`, `snapshot_days` | `5`, `7` | [Volume snapshots](databases.md#snapshots) kept per service, and for how many days at most |
 | `[network] pool` | `10.213.0.0/16` | IPv4 range app networks get their addresses from, a /24 per environment. Keep it clear of your LAN and VPNs |
-| `[network] allow_private` | `[]` | Private CIDRs apps and builds may reach and servers may pull images from, e.g. `["192.168.10.20/32"]` for a NAS. See [App firewall](network.md#app-firewall) |
+| `[network] allow_private` | `[]` | Private CIDRs apps and builds may reach, servers may pull images from, and GitLab or Gitea hosts may be at, e.g. `["192.168.10.20/32"]` for a NAS. See [App firewall](network.md#app-firewall) |
 | `[defaults] memory_mb` | `512` | Memory limit for services that don't set one |
 | `[defaults] cpus` | `1` | CPU limit for services that don't set one |
 | `[defaults] health_check_timeout_seconds` | `60` | Health check timeout for services that don't set one |

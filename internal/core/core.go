@@ -407,6 +407,8 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		c.lookupTXT = net.DefaultResolver.LookupTXT
 	}
 	c.pulls.what, c.pulls.private, c.pulls.allow = "image pulls", true, o.Config.Network.AllowPrivate
+	c.git.hosts.what, c.git.hosts.private, c.git.hosts.allow = "git hosts", true, o.Config.Network.AllowPrivate
+	c.git.hostClient = newHostClient(&c.git.hosts)
 	if c.lookupIP == nil {
 		c.lookupIP = func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)

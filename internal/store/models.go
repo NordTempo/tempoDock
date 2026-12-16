@@ -605,6 +605,8 @@ type GitConnection struct {
 	InstallationID  int64
 	RepoID          int64
 	PendingApproved int64
+	Provider        string
+	HostUrl         string
 }
 
 type GitDelivery struct {

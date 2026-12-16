@@ -10655,9 +10655,16 @@ export interface components {
             branch: string;
             /** @description Subdirectory to build; empty for the repository root */
             dir?: string;
+            /** @description The host's address, like https://git.example.com; default the repository address's, else github.com */
+            host?: string;
             /** @enum {string} */
             mode?: "app" | "webhook";
-            /** @description owner/name */
+            /**
+             * @description What the host runs; needed for a host Dock doesn't know
+             * @enum {string}
+             */
+            provider?: "github" | "gitlab" | "gitea";
+            /** @description owner/name, or the repository's address like https://gitlab.com/acme/shop */
             repo: string;
             rotate_secret?: boolean;
             status?: boolean;
@@ -10676,13 +10683,17 @@ export interface components {
             created_by: string;
             /** @description Subdirectory used as the build context; empty for the repository root */
             dir?: string;
+            /** @example https://github.com */
+            host: string;
             last_event?: string;
             /** Format: date-time */
             last_event_at?: string;
             /** @enum {string} */
             mode: "app" | "webhook";
             pending?: components["schemas"]["Commit"];
-            /** @description owner/name */
+            /** @enum {string} */
+            provider: "github" | "gitlab" | "gitea";
+            /** @description owner/name; a GitLab project's path may have subgroups */
             repo: string;
             status: boolean;
             token_set: boolean;
@@ -10698,6 +10709,9 @@ export interface components {
         GitExport: {
             branch: string;
             directory?: string;
+            host?: string;
+            /** @enum {string} */
+            provider?: "github" | "gitlab" | "gitea";
             repository: string;
             statuses?: boolean;
         };

@@ -53,9 +53,63 @@ export const useGitDeploy = (ref: ServiceRef) =>
     () => [keys.git(ref), ["audit"]],
   );
 
+export type GitProvider = Schemas["GitConnection"]["provider"];
+
+/** What each provider is called, for copy. */
+export const providerName: Record<GitProvider, string> = {
+  github: "GitHub",
+  gitlab: "GitLab",
+  gitea: "Gitea or Forgejo",
+};
+
+const knownHosts: Record<string, GitProvider> = {
+  "github.com": "github",
+  "gitlab.com": "gitlab",
+  "codeberg.org": "gitea",
+  "gitea.com": "gitea",
+};
+
+/**
+ * A typed repository address read the way the server reads it: its host,
+ * its path, and the provider when Dock knows the host. Null for
+ * owner/name.
+ */
+export function repoAddress(
+  typed: string,
+): { host: string; path: string; provider?: GitProvider } | null {
+  if (!typed.includes("://")) return null;
+  try {
+    const u = new URL(typed.trim());
+    return {
+      host: u.host,
+      path: u.pathname.replace(/^\/+|\/+$/g, "").replace(/\.git$/, ""),
+      provider: knownHosts[u.host.toLowerCase()],
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** The repository with its host, unless it is on GitHub: "gitlab.com/acme/shop". */
+export const repoText = (c: GitConnection) =>
+  c.provider === "github"
+    ? c.repo
+    : `${c.host.replace(/^https?:\/\//, "")}/${c.repo}`;
+
+/** The repository's page on its host. */
+export const repoURL = (c: GitConnection) => `${c.host}/${c.repo}`;
+
+/** The branch's (and directory's) files on the repository's host. */
+export function treeURL(c: GitConnection) {
+  const at = `${c.branch}${c.dir ? `/${c.dir}` : ""}`;
+  if (c.provider === "gitlab") return `${repoURL(c)}/-/tree/${at}`;
+  if (c.provider === "gitea") return `${repoURL(c)}/src/branch/${at}`;
+  return `${repoURL(c)}/tree/${at}`;
+}
+
 /** "acme/shop@main in apps/web/". */
 export const targetText = (c: GitConnection) =>
-  `${c.repo}@${c.branch}${c.dir ? ` in ${c.dir}/` : ""}`;
+  `${repoText(c)}@${c.branch}${c.dir ? ` in ${c.dir}/` : ""}`;
 
 export const shortSha = (sha: string) => sha.slice(0, 7);
 
