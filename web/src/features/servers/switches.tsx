@@ -20,13 +20,16 @@ const acceptsField = {
 } as const satisfies Record<EnvironmentKind, keyof Server>;
 
 /**
- * An admin's switches for one server: which kinds it accepts and whether
- * it takes new placements. What it builds and scans is its builder's,
- * on the Builders page (ADR 0113, BuilderLine). Every change asks
- * first (the `confirm` node, which the caller places), naming its effect,
- * as a danger when no other server does that work. A switch that would
+ * An admin's switches for one server: which kinds it accepts, whether it
+ * takes new placements and whether operators may open a root shell on it.
+ * What it builds and scans is its builder's, on the Builders page (ADR
+ * 0113, BuilderLine). Every change but turning the shell off asks first
+ * (the `confirm` node, which the caller places), naming its effect, as a
+ * danger when no other server does that work. A switch that would
  * leave production environments nowhere to run is disabled, with why.
- * Each switch says Saved beside it once its change went through.
+ * Each switch says Saved beside it once its change went through. The
+ * shell switch has its own `shellConfirm` and `shellError` nodes, for its
+ * own section.
  */
 export function useServerSwitches(server: Server) {
   const update = useUpdateServer();
@@ -35,6 +38,10 @@ export function useServerSwitches(server: Server) {
   const { name } = server;
   const apply = (patch: ServerPatch) =>
     update.mutate({ name, patch }, { onSuccess: () => setAsk(null) });
+  const askFirst = (next: Ask) => {
+    update.reset();
+    setAsk(next);
+  };
   const saved = (...fields: (keyof ServerPatch)[]) => (
     <Saved
       ok={
@@ -60,7 +67,7 @@ export function useServerSwitches(server: Server) {
         reason={lastProduction ? "The only production server." : undefined}
         onChange={(on) => {
           if (on)
-            return setAsk({
+            return askFirst({
               patch: { [field]: true },
               action: `Accept ${words}`,
               cli: `dock server update ${name} --${words}`,
@@ -75,7 +82,7 @@ export function useServerSwitches(server: Server) {
                 </>
               ),
             });
-          setAsk({
+          askFirst({
             patch: { [field]: false },
             action: `Stop ${words}`,
             cli: `dock server update ${name} --no-${words}`,
@@ -109,6 +116,24 @@ export function useServerSwitches(server: Server) {
     !server.disabled_for_placement &&
     !servers.some((s) => s.name !== name && !s.disabled_for_placement);
 
+  const forShell = "shell" in (ask?.patch ?? update.variables?.patch ?? {});
+  const confirm = ask && (
+    <Confirm
+      danger={ask.last}
+      action={ask.action}
+      cli={ask.cli}
+      pending={update.isPending}
+      error={update.error}
+      onConfirm={() => apply(ask.patch)}
+      onCancel={() => {
+        update.reset();
+        setAsk(null);
+      }}
+    >
+      {ask.text}
+    </Confirm>
+  );
+
   return {
     accepts: (
       <span className="inline-flex flex-wrap items-center gap-x-3">
@@ -126,7 +151,7 @@ export function useServerSwitches(server: Server) {
           reason={lastPlacement ? "The only open server." : undefined}
           onChange={(on) => {
             if (on)
-              return setAsk({
+              return askFirst({
                 patch: { disabled_for_placement: false },
                 action: "Enable placement",
                 cli: `dock server update ${name} --enable-placement`,
@@ -141,7 +166,7 @@ export function useServerSwitches(server: Server) {
                 ),
               });
             const last = lastPlacement;
-            setAsk({
+            askFirst({
               patch: { disabled_for_placement: true },
               action: "Disable placement",
               cli: `dock server update ${name} --disable-placement`,
@@ -168,22 +193,49 @@ export function useServerSwitches(server: Server) {
         {saved("disabled_for_placement")}
       </span>
     ),
-    confirm: ask && (
-      <Confirm
-        danger={ask.last}
-        action={ask.action}
-        cli={ask.cli}
-        pending={update.isPending}
-        error={update.error}
-        onConfirm={() => apply(ask.patch)}
-        onCancel={() => {
-          update.reset();
-          setAsk(null);
-        }}
-      >
-        {ask.text}
-      </Confirm>
+    shell: (
+      <span className="inline-flex flex-wrap items-center gap-x-3">
+        <Check
+          label={
+            <>
+              Root shell from the console and{" "}
+              <span className="font-mono">dock server shell</span>, for
+              operators
+            </>
+          }
+          checked={server.shell}
+          disabled={update.isPending}
+          onChange={(on) => {
+            if (!on) {
+              setAsk(null);
+              return apply({ shell: false });
+            }
+            askFirst({
+              patch: { shell: true },
+              action: "Turn on",
+              cli: `dock server update ${name} --shell`,
+              text: (
+                <>
+                  Turn on the shell for{" "}
+                  <b className="font-mono font-medium">{name}</b>?{" "}
+                  <span className="text-mut">
+                    Operators can then open a root shell on {name} from the
+                    console and{" "}
+                    <span className="font-mono">dock server shell {name}</span>.
+                    Each session is in the audit log; what is typed isn't kept.
+                    Agents and org tokens can never open one.
+                  </span>
+                </>
+              ),
+            });
+          }}
+        />
+        {saved("shell")}
+      </span>
     ),
-    error: ask ? null : update.error,
+    confirm: !forShell && confirm,
+    error: !forShell && !ask ? update.error : null,
+    shellConfirm: forShell && confirm,
+    shellError: forShell && !ask ? update.error : null,
   };
 }
