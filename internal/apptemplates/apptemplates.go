@@ -61,8 +61,8 @@ type Service struct {
 	Track string `toml:"track,omitempty"`
 }
 
-// Categories are the categories built-in templates use, in the order
-// the picker lists them. Organization templates may name others.
+// Categories are the categories built-in templates use (the picker
+// orders them its own way). Organization templates may name others.
 var Categories = []string{
 	"ai", "analytics", "automation", "chat", "content", "crm", "databases", "dev", "docs",
 	"email", "files", "finance", "internal tools", "media", "monitoring", "personal",

@@ -7,14 +7,14 @@ license = "BSD-3-Clause"
 revision = 1
 main = "app"
 domain = true
-notes = "Sign up with your email; links arrive by email, so set the EMAIL_ variables first, or turn registration off after creating a superuser with `./manage.py createsuperuser` (dock run)."
+notes = "Create your user with `./manage.py createsuperuser` in a shell (dock run), then sign in. Sign-ups and sign-in links need email: set the EMAIL_ variables first."
 
 [[inputs]]
   key = "REGISTRATION_OPEN"
   label = "Sign-ups"
   kind = "choice"
   choices = ["True", "False"]
-  default = "True"
+  default = "False"
 
 [[services]]
   name = "app"
