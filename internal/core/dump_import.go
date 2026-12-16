@@ -64,6 +64,7 @@ func (c *Core) importDump(ctx context.Context, a Actor, ss svcScope, name string
 	} else {
 		safety, err = c.importLive(ctx, a, ss, t, d, name)
 	}
+	err = importFailed(err)
 	res := apitypes.DumpImport{
 		Service: ss.svc.Name, File: name, Format: string(d.Format), Compression: d.Compression,
 		UploadedBytes: d.Uploaded(), DumpBytes: d.Size(), SafetySnapshot: safety, TookMs: now().Sub(started).Milliseconds(),
@@ -101,6 +102,16 @@ func importTemplate(ss svcScope) (dbTemplate, error) {
 		return dbTemplate{}, invalid("%s isn't a database Dock created from a template; a dump imports into a Postgres, MySQL, MariaDB, MongoDB, Redis or Valkey service made with `dock create`", ss)
 	}
 	return t, nil
+}
+
+// importFailed gives an import that couldn't finish a code, so its reason
+// (the snapshot failed, the database refused the dump, the upload was
+// cut, and whether anything changed) reaches the caller.
+func importFailed(err error) error {
+	if err == nil || CodeOf(err) != apitypes.CodeInternal {
+		return err
+	}
+	return conflict("%v", err)
 }
 
 func importErr(err error) error {

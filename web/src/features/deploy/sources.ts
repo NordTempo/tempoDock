@@ -1,4 +1,4 @@
-import { ApiError, currentOrg } from "../../api/client";
+import { type Sent, serviceUrl, upload } from "../../api/upload";
 import type { Release, ServiceRef } from "../../data/types";
 import type { Entry, List } from "./pack";
 
@@ -90,13 +90,9 @@ export function archiveType(file: File) {
   return null;
 }
 
-/** Bytes sent of the whole. */
-export type Sent = { loaded: number; total: number };
-
 /**
  * Uploads a source archive to POST .../releases/source with the session
- * cookie. XMLHttpRequest, not fetch: it reports upload progress and sends
- * a Blob over HTTP/1.1, where browsers can't stream a request body.
+ * cookie, reporting progress.
  */
 export function uploadSource(
   ref: ServiceRef,
@@ -105,47 +101,18 @@ export function uploadSource(
   onProgress: (sent: Sent) => void,
   signal: AbortSignal,
 ): Promise<Release> {
-  const path = [ref.project, ref.environment, ref.service].map(
-    encodeURIComponent,
-  );
-  const url = `/api/v1/projects/${path[0]}/environments/${path[1]}/services/${path[2]}/releases/source`;
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", url);
-    xhr.setRequestHeader("Content-Type", type);
-    const org = currentOrg();
-    if (org) xhr.setRequestHeader("Dock-Org", org);
-    xhr.responseType = "json";
-    xhr.upload.onprogress = (e) =>
-      onProgress({ loaded: e.loaded, total: e.total || archive.size });
-    xhr.onload = () => {
-      const res: unknown = xhr.response;
-      if (xhr.status === 202 && isRelease(res)) return resolve(res);
-      reject(problem(xhr.status, res));
-    };
-    xhr.onerror = () =>
-      reject(
-        new Error(
-          "The upload was cut off. If a deploy is running, wait for it, then try again.",
-        ),
-      );
-    xhr.onabort = () => reject(new DOMException("Cancelled", "AbortError"));
-    signal.addEventListener("abort", () => xhr.abort(), { once: true });
-    xhr.send(archive);
+  return upload({
+    url: serviceUrl(ref, "/releases/source"),
+    body: archive,
+    type,
+    ok: 202,
+    accept: isRelease,
+    cutOff:
+      "The upload was cut off. If a deploy is running, wait for it, then try again.",
+    onProgress,
+    signal,
   });
 }
 
 const isRelease = (v: unknown): v is Release =>
   typeof v === "object" && v !== null && "number" in v && "status" in v;
-
-function problem(status: number, body: unknown) {
-  if (typeof body !== "object" || body === null) {
-    return new ApiError(status, "", `Upload failed (HTTP ${status})`);
-  }
-  const p: { detail?: unknown; code?: unknown } = body;
-  return new ApiError(
-    status,
-    typeof p.code === "string" ? p.code : "",
-    typeof p.detail === "string" ? p.detail : `Upload failed (HTTP ${status})`,
-  );
-}

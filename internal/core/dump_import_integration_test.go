@@ -91,6 +91,9 @@ func TestIntegrationImportPostgres(t *testing.T) {
 	if out := psql("SELECT count(*) FROM pg_tables WHERE tablename = 'old'"); out != "0" {
 		t.Fatal("the import kept a table the dump doesn't hold")
 	}
+	if out := psql("SELECT count(*) FROM pg_extension WHERE extname = 'pg_stat_statements'"); out != "1" {
+		t.Fatal("the import dropped pg_stat_statements")
+	}
 
 	// A cut upload, and a dump the server refuses halfway, change nothing.
 	cut := strings.Replace(pgImportDump, "3\tthird", "3\tthird\n4\tfourth", 1)
@@ -98,7 +101,7 @@ func TestIntegrationImportPostgres(t *testing.T) {
 		t.Fatal("a cut upload imported")
 	}
 	bad := strings.Replace(pgImportDump, "3\tthird", "x\tnot a number", 1)
-	if _, err := c.ImportDump(ctx, testSystem, db, "bad.sql", strings.NewReader(bad)); err == nil || !strings.Contains(err.Error(), "nothing changed") {
+	if _, err := c.ImportDump(ctx, testSystem, db, "bad.sql", strings.NewReader(bad)); err == nil || !strings.Contains(err.Error(), "nothing changed") || CodeOf(err) != apitypes.CodeConflict {
 		t.Fatalf("a refused dump: %v", err)
 	}
 	if out := psql("SELECT count(*) FROM billing.invoices"); out != "3" {

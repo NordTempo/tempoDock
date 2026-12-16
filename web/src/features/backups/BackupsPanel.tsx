@@ -60,12 +60,14 @@ const SwitchDialog = lazy(() => import("./SwitchDialog"));
 const LogDialog = lazy(() => import("./LogDialog"));
 const TimeRestoreDialog = lazy(() => import("./TimeRestoreDialog"));
 const PitrDialog = lazy(() => import("./PitrDialog"));
+const ImportDialog = lazy(() => import("./ImportDialog"));
 
 type Open =
   | { what: "restore" | "log" | "delete"; point: RestorePoint }
   | { what: "switch"; to: string; since?: string }
   | { what: "time"; at?: number }
-  | { what: "pitr"; mode: PitrMode };
+  | { what: "pitr"; mode: PitrMode }
+  | { what: "import" };
 
 const backupKind: Record<ServiceBackups["kind"], string> = {
   postgres: "dump",
@@ -157,6 +159,16 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
       title="Backups"
       actions={
         <>
+          {backups.kind !== "volume" && (
+            <Act
+              cli={`dock db import <file> ${flags}`}
+              disabled={!!why}
+              title={`Replace everything ${ref.service} holds with a dump`}
+              onClick={() => setOpen({ what: "import" })}
+            >
+              Import a dump
+            </Act>
+          )}
           <Act
             cli={`dock volume snapshot ${flags}`}
             disabled={!!why}
@@ -373,6 +385,13 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
             pitr={pitr}
             hour={backups.schedule.enabled ? backups.schedule.hour : undefined}
             mode={open.mode}
+            onClose={close}
+          />
+        )}
+        {open?.what === "import" && backups.kind !== "volume" && (
+          <ImportDialog
+            serviceRef={ref}
+            engine={backups.kind}
             onClose={close}
           />
         )}

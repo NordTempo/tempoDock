@@ -350,18 +350,24 @@ if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
 
 // pgClear empties the database inside the import's transaction: every
 // schema but the system's is dropped, and public made anew as a new
-// database has it (owned by pg_database_owner, usable by all). Nothing
-// is gone unless the import commits.
+// database has it (owned by pg_database_owner, usable by all), with
+// pg_stat_statements again if it was there (the Data panel's query
+// stats read it). Nothing is gone unless the import commits.
 const pgClear = `DO $dock$
-DECLARE s text;
+DECLARE
+  s text;
+  stats boolean := EXISTS (SELECT FROM pg_extension WHERE extname = 'pg_stat_statements');
 BEGIN
   FOR s IN SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname <> 'information_schema' LOOP
     EXECUTE format('DROP SCHEMA %I CASCADE', s);
   END LOOP;
+  CREATE SCHEMA public AUTHORIZATION pg_database_owner;
+  GRANT USAGE ON SCHEMA public TO PUBLIC;
+  IF stats THEN
+    CREATE EXTENSION pg_stat_statements SCHEMA public;
+  END IF;
 END
 $dock$;
-CREATE SCHEMA public AUTHORIZATION pg_database_owner;
-GRANT USAGE ON SCHEMA public TO PUBLIC;
 `
 
 // pgLoad runs the whole import as one transaction: a custom archive is
