@@ -205,10 +205,16 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	ss.svc = svc
 	// Only the write follows the upload's client: stopping, the snapshot,
 	// putting the data back and starting again run to the end.
+	written := false
 	err = c.restoreInPlaceWith(context.WithoutCancel(ctx), ss, safety, safetyVols, back, "write the dump in", func(context.Context) error {
-		return c.loadDump(ctx, ss, t, d, dbimport.Target{DataDir: t.mountPath}, []node.Mount{{Volume: data, Path: t.mountPath}})
+		err := c.loadDump(ctx, ss, t, d, dbimport.Target{DataDir: t.mountPath}, []node.Mount{{Volume: data, Path: t.mountPath}})
+		written = err == nil
+		return err
 	}, nil)
-	if err != nil {
+	switch {
+	case err != nil && written:
+		return safety.ID, fmt.Errorf("%w; the import is written in, so %s starts with it (snapshot %d holds what it held before)", err, ss.svc.Name, safety.ID)
+	case err != nil:
 		return safety.ID, fmt.Errorf("%w (snapshot %d holds what %s held before)", err, safety.ID, ss.svc.Name)
 	}
 	c.pruneSnapshots(context.WithoutCancel(ctx), ss, 0)
