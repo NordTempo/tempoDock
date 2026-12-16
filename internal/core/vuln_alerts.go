@@ -47,8 +47,9 @@ func vulnLevel(setting string) node.Severity {
 		return 0
 	case apitypes.VulnAlertsHigh:
 		return node.SeverityHigh
+	default:
+		return node.SeverityCritical
 	}
-	return node.SeverityCritical
 }
 
 func (c *Core) vulnAlerts(ctx context.Context, scan store.ImageScan, check vulnCheck, fresh map[findingKey]bool, only int64) {
@@ -136,6 +137,7 @@ func (c *Core) alertUses(ctx context.Context, uses []liveUse, check vulnCheck, f
 			if before != nil {
 				isNew = func(f store.ListScanFindingsAtLeastRow) bool { return !before[findingKey{f.VulnID, f.Package}] }
 			}
+		default:
 		}
 		c.raiseVulnAlert(ctx, key, u.scan, u.ListImageScanLiveUsesRow, current, isNew)
 	}
@@ -318,8 +320,8 @@ func (c *Core) VulnAlertSetting(ctx context.Context, a Actor) (apitypes.VulnAler
 	}
 	s, err := c.store.GetOrgVulnAlertStatus(ctx, a.OrgID)
 	return apitypes.VulnAlertStatus{
-		VulnAlertSettings: apitypes.VulnAlertSettings{Alert: apitypes.VulnAlerts(s.VulnAlerts)},
-		HasChannels:       s.HasChannels,
+		Alert:       apitypes.VulnAlerts(s.VulnAlerts),
+		HasChannels: s.HasChannels,
 	}, err
 }
 

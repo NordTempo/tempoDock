@@ -455,6 +455,7 @@ FROM errors WHERE `+w+` GROUP BY v ORDER BY n DESC, v LIMIT `+strconv.Itoa(error
 			d.Devices = append(d.Devices, out...)
 		case analytics.DimRelease:
 			d.Releases = append(d.Releases, out...)
+		default:
 		}
 	}
 

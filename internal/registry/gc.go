@@ -91,7 +91,7 @@ func GarbageCollect(ctx context.Context, docker *client.Client, registry string,
 		HostConfig: &container.HostConfig{
 			VolumesFrom: []string{registry},
 			NetworkMode: network,
-			Resources:   container.Resources{Memory: mem, MemorySwap: mem},
+			Memory:      mem, MemorySwap: mem,
 		},
 	})
 	if err != nil {

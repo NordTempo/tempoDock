@@ -2,6 +2,7 @@ package wire
 
 import (
 	"errors"
+	"slices"
 	"unicode"
 	"unicode/utf8"
 
@@ -18,7 +19,7 @@ import (
 // which no real password holds.
 func saslPrep(s string) (string, error) {
 	ascii := true
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		if s[i] < 0x20 || s[i] > 0x7e {
 			ascii = false
 			break
@@ -65,13 +66,7 @@ func bidiOK(s string) bool {
 		return p.Class() == bidi.R || p.Class() == bidi.AL
 	}
 	runes := []rune(s)
-	hasRTL := false
-	for _, r := range runes {
-		if rtl(r) {
-			hasRTL = true
-			break
-		}
-	}
+	hasRTL := slices.ContainsFunc(runes, rtl)
 	if !hasRTL {
 		return true
 	}

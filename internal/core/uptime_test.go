@@ -82,9 +82,9 @@ func TestUpdateUptimeCheck(t *testing.T) {
 		{apitypes.UpdateUptimeCheckRequest{}, "nothing to change"},
 		{apitypes.UpdateUptimeCheckRequest{IntervalSeconds: new(10)}, "30 seconds to 1 hour"},
 		{apitypes.UpdateUptimeCheckRequest{IntervalSeconds: new(30)}, "shorter than the interval"},
-		{apitypes.UpdateUptimeCheckRequest{CheckSettings: apitypes.CheckSettings{FailuresBeforeDown: 11}}, "1 to 10"},
-		{apitypes.UpdateUptimeCheckRequest{CheckSettings: apitypes.CheckSettings{RetrySeconds: 5}}, "10 to 60 seconds"},
-		{apitypes.UpdateUptimeCheckRequest{CheckSettings: apitypes.CheckSettings{SlowMs: new(30000)}}, "below the timeout"},
+		{apitypes.UpdateUptimeCheckRequest{FailuresBeforeDown: 11}, "1 to 10"},
+		{apitypes.UpdateUptimeCheckRequest{RetrySeconds: 5}, "10 to 60 seconds"},
+		{apitypes.UpdateUptimeCheckRequest{SlowMs: new(30000)}, "below the timeout"},
 	} {
 		if _, err := h.c.UpdateUptimeCheck(h.ctx, testSystem, web, chk.ID, tc.req); CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%+v: %v, want %q", tc.req, err, tc.want)
@@ -101,7 +101,7 @@ func TestUpdateUptimeCheck(t *testing.T) {
 		t.Fatalf("new check's defaults = %+v", chk)
 	}
 	got, err = h.c.UpdateUptimeCheck(h.ctx, testSystem, web, chk.ID, apitypes.UpdateUptimeCheckRequest{TimeoutSeconds: new(5),
-		CheckSettings: apitypes.CheckSettings{FailuresBeforeDown: 5, RetrySeconds: 30, SlowMs: new(1500), ConfirmElsewhere: new(false)}})
+		FailuresBeforeDown: 5, RetrySeconds: 30, SlowMs: new(1500), ConfirmElsewhere: new(false)})
 	if err != nil || got.TimeoutSeconds != 5 || got.FailuresBeforeDown != 5 || got.RetrySeconds != 30 || got.SlowMs != 1500 || got.ConfirmElsewhere || got.IntervalSeconds != 300 {
 		t.Fatalf("updated settings = %+v, %v", got, err)
 	}

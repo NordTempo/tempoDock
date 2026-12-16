@@ -33,6 +33,7 @@ func (t *table) markdown(w io.Writer) {
 			failed++
 		case warn:
 			warned++
+		default:
 		}
 	}
 

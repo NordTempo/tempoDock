@@ -303,7 +303,7 @@ func (e *Engine) Key(ctx context.Context, t data.Target, c data.Call, req apityp
 		if tv.Str == "none" {
 			return apitypes.DataKeyValue{}, fmt.Errorf("%w: no key %q in db %d", data.ErrNoTable, req.Key, req.DB)
 		}
-		out := apitypes.DataKeyValue{DataKeyInfo: apitypes.DataKeyInfo{Type: tv.Str}, Rows: []apitypes.DataRow{}}
+		out := apitypes.DataKeyValue{Type: tv.Str, Rows: []apitypes.DataRow{}}
 		out.Key, out.Hex = keyName(key)
 		cmds := [][]string{{"PTTL", key}, {"MEMORY", "USAGE", key, "SAMPLES", memorySamples}, {"OBJECT", "ENCODING", key}}
 		if l, ok := lengthCmd[tv.Str]; ok {

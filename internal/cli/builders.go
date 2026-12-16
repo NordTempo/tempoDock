@@ -139,7 +139,7 @@ func (f *builderFlags) request(cmd *cobra.Command) (apitypes.UpdateBuilderReques
 	}
 	if changed("builds") {
 		p, np, pv := false, false, false
-		for _, k := range strings.Split(f.builds, ",") {
+		for k := range strings.SplitSeq(f.builds, ",") {
 			switch strings.TrimSpace(k) {
 			case "all":
 				p, np, pv = true, true, true

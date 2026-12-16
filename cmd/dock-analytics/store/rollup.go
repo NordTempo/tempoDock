@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -249,7 +250,7 @@ func (s *Store) setBuiltThrough(t time.Time) {
 	s.rolledTo = t
 }
 
-var rollupDims = append(analytics.Dimensions[:len(analytics.Dimensions):len(analytics.Dimensions)], dimPlace)
+var rollupDims = append(slices.Clip(analytics.Dimensions), dimPlace)
 
 func (s *Store) buildDay(ctx context.Context, d time.Time, sites []int64) error {
 	s.gate.RLock()
@@ -334,6 +335,7 @@ func rollupSQL(d analytics.Dimension, dayP, scope string) string {
 		return head + fmt.Sprintf(`v, count(DISTINCT vis), count(*) FROM (
     SELECT site_id, %s AS v, any_value(visitor_id) AS vis FROM events WHERE %s AND kind = %d GROUP BY site_id, session_id
 ) GROUP BY site_id, v`, exitPage, scope, analytics.KindPageview)
+	default:
 	}
 	c := columns[d]
 	kind := ""

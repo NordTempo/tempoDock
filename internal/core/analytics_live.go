@@ -223,8 +223,9 @@ func kindName(k analytics.Kind) string {
 		return "event"
 	case analytics.KindOutbound:
 		return "outbound"
+	default:
+		return "pageview"
 	}
-	return "pageview"
 }
 
 // SiteLive streams a site's live view: now, and again whenever it

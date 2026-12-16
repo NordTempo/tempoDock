@@ -135,7 +135,7 @@ func (c *Core) cloudflareRecords(ctx context.Context, conns map[int64]*cfConn) e
 	ready := map[int64][]string{}
 	defer c.routeReadyRecords(ctx, ready)
 	for range cfMaxBatches {
-		due, err := c.store.ListDueCloudflareRecords(ctx, store.ListDueCloudflareRecordsParams{Now: ptr(now()), Max: cfBatch})
+		due, err := c.store.ListDueCloudflareRecords(ctx, store.ListDueCloudflareRecordsParams{Now: new(now()), Max: cfBatch})
 		if err != nil {
 			return err
 		}

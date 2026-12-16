@@ -214,7 +214,7 @@ func (d deletion) scope(s store.Service) envScope { return envScope{d.project, d
 func (d deletion) service(id int64) svcScope {
 	i := slices.IndexFunc(d.svcs, func(s store.Service) bool { return s.ID == id })
 	if i < 0 {
-		return svcScope{envScope: envScope{project: d.project}, svc: store.Service{ID: id}}
+		return svcScope{project: d.project, svc: store.Service{ID: id}}
 	}
 	return svcScope{d.scope(d.svcs[i]), d.svcs[i]}
 }
@@ -432,7 +432,7 @@ func (c *Core) readDeletedAccess(ctx context.Context, d deletion) (deletedAccess
 			out.tokens = append(out.tokens, r.Token.ID)
 		}
 	}
-	grants, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: d.project.OrgID, Now: ptr(now().Unix())})
+	grants, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: d.project.OrgID, Now: new(now().Unix())})
 	if err != nil {
 		return out, err
 	}

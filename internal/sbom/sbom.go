@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 )
@@ -108,12 +109,7 @@ func Convert(w io.Writer, r io.Reader, format Format, img Image) error {
 
 // Valid reports whether f is a format Convert writes.
 func Valid(f Format) bool {
-	for _, x := range Formats {
-		if f == x {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(Formats, f)
 }
 
 func formatList() string {

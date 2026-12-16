@@ -212,6 +212,7 @@ func snapshotLine(s apitypes.Snapshot) string {
 		line += fmt.Sprintf(", %.1f MB, paused %s", float64(s.SizeBytes)/(1<<20), time.Duration(s.PausedMS)*time.Millisecond)
 	case apitypes.SnapshotFailed:
 		line += " (" + s.Error + ")"
+	default:
 	}
 	return line
 }

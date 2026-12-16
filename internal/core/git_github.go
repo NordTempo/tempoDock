@@ -269,7 +269,7 @@ func firstLine(msg string) string {
 	return cleanLine(line, 200)
 }
 
-func cleanLine(s string, max int) string {
+func cleanLine(s string, limit int) string {
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1
@@ -277,8 +277,8 @@ func cleanLine(s string, max int) string {
 		return r
 	}, s)
 	s = strings.TrimSpace(s)
-	if r := []rune(s); len(r) > max {
-		return string(r[:max-1]) + "…"
+	if r := []rune(s); len(r) > limit {
+		return string(r[:limit-1]) + "…"
 	}
 	return s
 }

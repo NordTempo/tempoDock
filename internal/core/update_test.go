@@ -79,7 +79,7 @@ func updatePool(t *testing.T) (*pool, *countingReleases) {
 	}
 	p.opts.Updates, p.opts.UpdaterUnit = src, unit
 	p.nodes.add(p.ids["homelab"], p.rts[p.ids["homelab"]], remote.Hello{
-		Version: "v0.9.0", Protocol: remote.UpdateProtocol, Arch: "arm64", Facts: remote.Facts{Ingress: remote.IngressDirect},
+		Version: "v0.9.0", Protocol: remote.UpdateProtocol, Arch: "arm64", Ingress: remote.IngressDirect,
 	})
 	p.restart()
 	return p, src
@@ -303,7 +303,7 @@ func TestUpdateRolledBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := update.WriteJSON(dir, update.ResultFile, update.Result{
-		Request: update.Request{Version: "v1.1.0", RequestedBy: "saile", Servers: true}, From: "v1.0.0",
+		Version: "v1.1.0", RequestedBy: "saile", Servers: true, From: "v1.0.0",
 		Status: update.RolledBack, Error: "dock v1.1.0 isn't healthy", StartedAt: now(), FinishedAt: now(),
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -331,7 +331,7 @@ func TestUpdateNodesOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.nodes.add(old.ID, p.rts[p.ids["homelab"]], remote.Hello{Version: "v0.8.0", Protocol: 3, Facts: remote.Facts{Ingress: remote.IngressDirect}})
+	p.nodes.add(old.ID, p.rts[p.ids["homelab"]], remote.Hello{Version: "v0.8.0", Protocol: 3, Ingress: remote.IngressDirect})
 	p.nodes.updateErr[p.ids["homelab"]] = errors.New("server homelab came back on v0.9.0")
 
 	if _, err := p.c.StartUpdate(p.ctx, testSystem, apitypes.StartUpdateRequest{Version: "v1.1.0"}); err != nil {

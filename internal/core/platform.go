@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -67,12 +68,7 @@ func validPlatformRole(r apitypes.PlatformRole) bool {
 }
 
 func platformCan(role apitypes.PlatformRole, perm PlatformPerm) bool {
-	for _, p := range platformRoles[role] {
-		if p == perm {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(platformRoles[role], perm)
 }
 
 func (a Actor) withPlatform(role apitypes.PlatformRole) Actor {

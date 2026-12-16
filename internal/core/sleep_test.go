@@ -285,7 +285,7 @@ func TestSleepOnAnotherServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	web := ServiceRef{"shop", "staging", "web"}
-	if _, err := p.c.UpdateServer(p.ctx, testSystem, "homelab", apitypes.UpdateServerRequest{BaseDomain: ptr("lab.example.dev")}); err != nil {
+	if _, err := p.c.UpdateServer(p.ctx, testSystem, "homelab", apitypes.UpdateServerRequest{BaseDomain: new("lab.example.dev")}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.c.GenerateDomain(p.ctx, testSystem, web); err != nil {
@@ -317,7 +317,7 @@ func TestSleepOnAnotherServer(t *testing.T) {
 	eventually(t, "homelab's routes to drop the wake check", func() bool { return wakeKey() == "" })
 
 	// An older node gets no sleeping environments.
-	p.nodes.add(lab, rt, remote.Hello{Protocol: remote.SleepProtocol - 1, Facts: remote.Facts{Ingress: remote.IngressDirect}})
+	p.nodes.add(lab, rt, remote.Hello{Protocol: remote.SleepProtocol - 1, Ingress: remote.IngressDirect})
 	if _, err := p.c.SleepEnvironment(p.ctx, testSystem, staging); CodeOf(err) != apitypes.CodeValidation {
 		t.Fatalf("sleep on an older node: %v", err)
 	}

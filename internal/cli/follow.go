@@ -145,6 +145,7 @@ func (w *watcher) follow(ctx context.Context, rels []apitypes.Release) ([]apityp
 			case apitypes.EventLagged:
 				io.Warnf("Fell behind the server and missed some progress output.")
 				refetch()
+			default:
 			}
 		}
 	}
@@ -301,6 +302,7 @@ func (g *globals) finishRelease(ctx context.Context, s *session, r apitypes.Rele
 			g.io.Successf("Release %d of %s went live and has since been superseded", r.Number, r.Service)
 		case apitypes.ReleaseFailed:
 			g.printLastOutput(v)
+		default:
 		}
 		return nil
 	})

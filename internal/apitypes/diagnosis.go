@@ -104,8 +104,9 @@ func (d Diagnosis) Headline() string {
 		return what + " crash looped while live"
 	case DiagnosisUnhealthy:
 		return what + " turned unhealthy while live"
+	default:
+		return what + " failed in " + strings.ReplaceAll(string(d.Failure.Step), "_", " ")
 	}
-	return what + " failed in " + strings.ReplaceAll(string(d.Failure.Step), "_", " ")
 }
 
 // DiagnosisCause is the likely cause: the first rule that matched.

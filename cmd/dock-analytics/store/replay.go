@@ -77,7 +77,7 @@ var (
 
 var gunzipPool sync.Pool
 
-func gunzip(data []byte, max int64) ([]byte, error) {
+func gunzip(data []byte, limit int64) ([]byte, error) {
 	zr, _ := gunzipPool.Get().(*gzip.Reader)
 	var err error
 	if zr == nil {
@@ -89,12 +89,12 @@ func gunzip(data []byte, max int64) ([]byte, error) {
 		return nil, err
 	}
 	defer gunzipPool.Put(zr)
-	out, err := io.ReadAll(io.LimitReader(zr, max+1))
+	out, err := io.ReadAll(io.LimitReader(zr, limit+1))
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(out)) > max {
-		return nil, fmt.Errorf("a replay chunk over %d bytes uncompressed", max)
+	if int64(len(out)) > limit {
+		return nil, fmt.Errorf("a replay chunk over %d bytes uncompressed", limit)
 	}
 	return out, nil
 }
@@ -473,9 +473,9 @@ func (s *Store) Replay(ctx context.Context, q analytics.ReplayQuery) (analytics.
 		return analytics.ReplayDetail{}, badQuery("this site has no replay %s", q.ID)
 	}
 	first, last := session[0], session[len(session)-1]
-	d := analytics.ReplayDetail{Replay: analytics.Replay{ID: groupHex(first.id), Start: first.start.UnixMilli(), Segments: len(session),
+	d := analytics.ReplayDetail{ID: groupHex(first.id), Start: first.start.UnixMilli(), Segments: len(session),
 		EntryPath: first.entry, ExitPath: last.exit, Country: first.country, Browser: first.browser, OS: first.os, Device: first.device,
-		Release: first.release}, SegmentList: []analytics.ReplaySegment{}, Timeline: []analytics.TimelineItem{}}
+		Release: first.release, SegmentList: []analytics.ReplaySegment{}, Timeline: []analytics.TimelineItem{}}
 	end := first.end
 	for _, sg := range session {
 		if sg.end.After(end) {
@@ -512,6 +512,7 @@ func (s *Store) Replay(ctx context.Context, q analytics.ReplayQuery) (analytics.
 			d.Errors++
 		case analytics.KindEvent:
 			d.Events++
+		default:
 		}
 		d.Timeline = append(d.Timeline, it)
 	}

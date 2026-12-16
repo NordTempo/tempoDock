@@ -200,13 +200,13 @@ func (g *graph) changedPackages(files []string) (dirs []string, all bool) {
 				return nil, true
 			}
 		}
-		testdata := strings.Index(f, "/testdata/")
-		if compiled(f) && !strings.HasSuffix(f, ".go") && testdata < 0 {
+		before, _, ok := strings.Cut(f, "/testdata/")
+		if compiled(f) && !strings.HasSuffix(f, ".go") && !ok {
 			if _, ok := g.pkgs[path.Dir(f)]; ok {
 				set[path.Dir(f)] = true
 			}
 		}
-		if strings.HasSuffix(f, ".go") && testdata < 0 {
+		if strings.HasSuffix(f, ".go") && !ok {
 			dir := path.Dir(f)
 			if _, ok := g.pkgs[dir]; ok {
 				set[dir] = true
@@ -228,9 +228,9 @@ func (g *graph) changedPackages(files []string) (dirs []string, all bool) {
 				}
 			}
 		}
-		if testdata >= 0 {
-			if _, ok := g.pkgs[f[:testdata]]; ok {
-				set[f[:testdata]] = true
+		if ok {
+			if _, ok := g.pkgs[before]; ok {
+				set[before] = true
 			}
 		}
 	}

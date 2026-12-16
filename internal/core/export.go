@@ -129,7 +129,7 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 				je.Concurrency = n
 			}
 			if !j.Enabled {
-				je.Enabled = ptr(false)
+				je.Enabled = new(false)
 			}
 			se.Jobs = append(se.Jobs, je)
 		}

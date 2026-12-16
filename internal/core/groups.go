@@ -102,7 +102,7 @@ func (c *Core) seedAccess(ctx context.Context) error {
 				if m.ExpiresAt != nil {
 					// An operator who joined for a while (ADR 0062).
 					if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, UserID: &m.UserID, Role: "full", Kinds: allKinds,
-						ExpiresAt: m.ExpiresAt, Via: ptr("operator"), GrantedBy: "system"}); err != nil {
+						ExpiresAt: m.ExpiresAt, Via: new("operator"), GrantedBy: "system"}); err != nil {
 						return err
 					}
 					continue
@@ -136,12 +136,12 @@ func placeInRoleGroup(ctx context.Context, q *store.Queries, orgID, userID int64
 			return err
 		}
 		for _, r := range sg.roles {
-			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, UserID: &userID, Role: r, Kinds: allKinds, Via: ptr("role"), GrantedBy: by}); err != nil {
+			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, UserID: &userID, Role: r, Kinds: allKinds, Via: new("role"), GrantedBy: by}); err != nil {
 				return err
 			}
 		}
 		if sg.data != "" {
-			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, UserID: &userID, Role: sg.data, Kinds: seedDataKinds, Via: ptr("role"), GrantedBy: by}); err != nil {
+			if _, err := q.CreateGrant(ctx, store.CreateGrantParams{OrgID: orgID, UserID: &userID, Role: sg.data, Kinds: seedDataKinds, Via: new("role"), GrantedBy: by}); err != nil {
 				return err
 			}
 		}
@@ -172,7 +172,7 @@ func (c *Core) leaveOrgMember(ctx context.Context, orgID, userID int64) (invites
 }
 
 func endInvitesBy(ctx context.Context, q *store.Queries, orgID, userID int64) (int64, error) {
-	return q.RevokeOrgInvitesBy(ctx, store.RevokeOrgInvitesByParams{Now: ptr(now()), OrgID: orgID, UserID: userID})
+	return q.RevokeOrgInvitesBy(ctx, store.RevokeOrgInvitesByParams{Now: new(now()), OrgID: orgID, UserID: userID})
 }
 
 func invitesNote(n int64) string {
@@ -210,7 +210,7 @@ func envKind(e store.Environment) uint8 {
 }
 
 func (c *Core) loadAccess(ctx context.Context, a Actor) (Actor, error) {
-	rows, err := c.store.ListUserGrants(ctx, store.ListUserGrantsParams{UserID: &a.UserID, OrgID: a.OrgID, Now: ptr(now().Unix())})
+	rows, err := c.store.ListUserGrants(ctx, store.ListUserGrantsParams{UserID: &a.UserID, OrgID: a.OrgID, Now: new(now().Unix())})
 	if err != nil {
 		return a, err
 	}

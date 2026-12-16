@@ -2,6 +2,7 @@ package apitypes
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -70,12 +71,7 @@ func (p DNSProvider) Title() string {
 
 // Known reports whether Dock speaks to p.
 func (p DNSProvider) Known() bool {
-	for _, k := range DNSProviders {
-		if k == p {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(DNSProviders, p)
 }
 
 // UnknownDNSProvider is the error for a provider Dock doesn't speak to.

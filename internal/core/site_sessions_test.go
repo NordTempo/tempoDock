@@ -31,7 +31,7 @@ func TestSiteSessions(t *testing.T) {
 	h.rt.AppendSpool(ev(1, 0, 1, "/", ""), ev(1, 5_000, 1, "/pricing", ""), ev(1, 9_000, 2, "/pricing", "signup"),
 		ev(2, 20_000, 1, "/", ""))
 	if _, err := h.c.AddSiteGoal(h.ctx, testSystem, "shop", "shop.example.com", apitypes.CreateGoalRequest{Name: "Signup",
-		GoalStep: apitypes.GoalStep{Kind: "event", Match: "signup"}}); err != nil {
+		Kind: "event", Match: "signup"}); err != nil {
 		t.Fatal(err)
 	}
 	q := StatsQuery{From: now().Add(-time.Hour).UnixMilli(), To: now().Add(time.Hour).UnixMilli()}

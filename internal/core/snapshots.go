@@ -298,7 +298,7 @@ func (c *Core) takeClaimed(ctx context.Context, ss svcScope, row store.VolumeSna
 		}
 		end()
 	}
-	fin := store.FinishSnapshotParams{Status: string(apitypes.SnapshotReady), SizeBytes: size, PausedMs: paused.Milliseconds(), FinishedAt: ptr(now()), ID: row.ID}
+	fin := store.FinishSnapshotParams{Status: string(apitypes.SnapshotReady), SizeBytes: size, PausedMs: paused.Milliseconds(), FinishedAt: new(now()), ID: row.ID}
 	if err != nil {
 
 		fin.Status, fin.Error, fin.Log = string(apitypes.SnapshotFailed), err.Error(), runTail(out)
@@ -486,7 +486,7 @@ func (c *Core) serviceSnapshot(ctx context.Context, ss svcScope, id int64) (stor
 
 func snapshotMounts(snap store.VolumeSnapshot, vols []store.Volume, target string) ([]node.Mount, error) {
 	var mounts []node.Mount
-	for _, name := range strings.Fields(snap.Volumes) {
+	for name := range strings.FieldsSeq(snap.Volumes) {
 		i := slices.IndexFunc(vols, func(v store.Volume) bool { return v.Name == name })
 		if i < 0 {
 			return nil, invalid("%s has no volume %s, which snapshot %d holds; add it back first", target, name, snap.ID)
@@ -614,7 +614,7 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 }
 
 func (c *Core) failSafety(ctx context.Context, safety store.VolumeSnapshot, why string) {
-	if err := c.store.FinishSnapshot(ctx, store.FinishSnapshotParams{Status: string(apitypes.SnapshotFailed), Error: why, FinishedAt: ptr(now()), ID: safety.ID}); err != nil {
+	if err := c.store.FinishSnapshot(ctx, store.FinishSnapshotParams{Status: string(apitypes.SnapshotFailed), Error: why, FinishedAt: new(now()), ID: safety.ID}); err != nil {
 		c.log.Error("record snapshot", "snapshot", safety.ID, "err", err)
 	}
 }
@@ -743,7 +743,7 @@ func (c *Core) finishSnapshotRestore(ctx context.Context, ss svcScope, row store
 	if ctx.Err() != nil {
 		return
 	}
-	fin := store.FinishSnapshotRestoreParams{Status: string(apitypes.BackupSucceeded), FinishedAt: ptr(now()), ID: row.ID}
+	fin := store.FinishSnapshotRestoreParams{Status: string(apitypes.BackupSucceeded), FinishedAt: new(now()), ID: row.ID}
 	kept := ""
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
@@ -901,7 +901,7 @@ func (c *Core) pruneExpiredSnapshots(ctx context.Context) {
 }
 
 func (c *Core) failInterruptedSnapshots(ctx context.Context) error {
-	n, err := c.store.FailRunningSnapshots(ctx, store.FailRunningSnapshotsParams{Error: "the daemon restarted while this was running; take it again", FinishedAt: ptr(now())})
+	n, err := c.store.FailRunningSnapshots(ctx, store.FailRunningSnapshotsParams{Error: "the daemon restarted while this was running; take it again", FinishedAt: new(now())})
 	if err != nil {
 		return err
 	}
@@ -917,7 +917,7 @@ func (c *Core) failInterruptedSnapshots(ctx context.Context) error {
 		if r.InPlace {
 			msg = fmt.Sprintf("the daemon restarted during the restore, which may have replaced part of the data and left the service stopped: restore snapshot %d in place again, or snapshot %d (the data it replaced) to undo", deref(r.SnapshotID), deref(r.SafetyID))
 		}
-		if err := c.store.FinishSnapshotRestore(ctx, store.FinishSnapshotRestoreParams{Status: string(apitypes.BackupFailed), Error: msg, FinishedAt: ptr(now()), ID: r.ID}); err != nil {
+		if err := c.store.FinishSnapshotRestore(ctx, store.FinishSnapshotRestoreParams{Status: string(apitypes.BackupFailed), Error: msg, FinishedAt: new(now()), ID: r.ID}); err != nil {
 			return err
 		}
 		if ss, err := c.scopeOf(ctx, r.ServiceID); err == nil {

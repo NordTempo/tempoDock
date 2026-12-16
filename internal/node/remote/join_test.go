@@ -90,17 +90,16 @@ func TestJoinRefusesAnImpostor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go func() { _ = impostor.Serve(ctx, ln) }()
 
-	real, err := ParseJoinToken(h.mint("homelab-2", time.Hour))
+	parsed, err := ParseJoinToken(h.mint("homelab-2", time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	real.Addrs = []string{ln.Addr().String()}
+	parsed.Addrs = []string{ln.Addr().String()}
 	dir := t.TempDir()
-	_, err = Join(context.Background(), real.String(), dir, testFacts)
+	_, err = Join(context.Background(), parsed.String(), dir, testFacts)
 	if err == nil || !strings.Contains(err.Error(), "does not match the pinned") {
 		t.Fatalf("join = %v", err)
 	}
@@ -110,8 +109,8 @@ func TestJoinRefusesAnImpostor(t *testing.T) {
 	}
 	assertNoFiles(t, dir)
 	// The real token is still good.
-	real.Addrs = []string{h.proxy.addr}
-	if _, err := Join(context.Background(), real.String(), t.TempDir(), testFacts); err != nil {
+	parsed.Addrs = []string{h.proxy.addr}
+	if _, err := Join(context.Background(), parsed.String(), t.TempDir(), testFacts); err != nil {
 		t.Fatal(err)
 	}
 }

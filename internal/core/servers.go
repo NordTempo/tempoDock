@@ -716,8 +716,9 @@ func (c *Core) serverStatus(s store.Server) apitypes.ServerStatus {
 		return apitypes.ServerOnline
 	case remote.StatusIncompatible:
 		return apitypes.ServerIncompatible
+	default:
+		return apitypes.ServerOffline
 	}
-	return apitypes.ServerOffline
 }
 
 // serverIngress is how the public reaches a server (ADR 0013 and 0014

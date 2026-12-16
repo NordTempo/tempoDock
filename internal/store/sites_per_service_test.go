@@ -71,7 +71,7 @@ func TestSitesPerServiceMigration(t *testing.T) {
 	// blog's hostname was counted by web's site: blog gets its own, named
 	// after it (site 5, which had the name, is archived by then), with
 	// that site's settings but not its public domain.
-	blog, err := s.LiveSiteOfService(ctx, ptr(int64(2)))
+	blog, err := s.LiveSiteOfService(ctx, new(int64(2)))
 	if err != nil || blog.Name != "blog.example.com" || blog.Settings != `{"event_retention_days":30}` || blog.PublicSlug != nil {
 		t.Errorf("blog's site = %+v, %v", blog, err)
 	}
@@ -80,11 +80,11 @@ func TestSitesPerServiceMigration(t *testing.T) {
 	// Its name is taken by live site 7, and that name with its service's
 	// ID is the hostname odd's new site is named after, so it gets a
 	// random part: the upgrade can't fail on a name.
-	if docs, err := s.LiveSiteOfService(ctx, ptr(int64(6))); err != nil || docs.Settings != `{"consent":"none"}` ||
+	if docs, err := s.LiveSiteOfService(ctx, new(int64(6))); err != nil || docs.Settings != `{"consent":"none"}` ||
 		!strings.HasPrefix(docs.Name, "docs.example.com-6-") || len(docs.Name) != len("docs.example.com-6-")+8 {
 		t.Errorf("docs's site = %+v, %v", docs, err)
 	}
-	if odd, err := s.LiveSiteOfService(ctx, ptr(int64(9))); err != nil || odd.Name != "docs.example.com-6" {
+	if odd, err := s.LiveSiteOfService(ctx, new(int64(9))); err != nil || odd.Name != "docs.example.com-6" {
 		t.Errorf("odd's site = %+v, %v", odd, err)
 	}
 	if hosts, err := s.ListSiteHostnames(ctx, []int64{1}); err != nil || len(hosts) != 0 {

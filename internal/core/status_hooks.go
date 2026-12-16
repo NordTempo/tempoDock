@@ -328,13 +328,13 @@ func hookText(post apitypes.StatusHookPost, slack bool) string {
 }
 
 func (c *Core) hookSent(ctx context.Context, id int64) {
-	if err := c.store.SetStatusHookSent(ctx, store.SetStatusHookSentParams{LastSentAt: ptr(now()), ID: id}); err != nil {
+	if err := c.store.SetStatusHookSent(ctx, store.SetStatusHookSentParams{LastSentAt: new(now()), ID: id}); err != nil {
 		c.log.Error("status pages: record a hook delivery", "err", err)
 	}
 }
 
 func (c *Core) hookFailed(ctx context.Context, id int64, cause error) {
-	if err := c.store.SetStatusHookFailed(ctx, store.SetStatusHookFailedParams{LastError: clip(cause.Error(), 500), LastErrorAt: ptr(now()), ID: id}); err != nil {
+	if err := c.store.SetStatusHookFailed(ctx, store.SetStatusHookFailedParams{LastError: clip(cause.Error(), 500), LastErrorAt: new(now()), ID: id}); err != nil {
 		c.log.Error("status pages: record a hook delivery", "err", err)
 	}
 }

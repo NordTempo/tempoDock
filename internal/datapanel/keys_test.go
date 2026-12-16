@@ -37,7 +37,7 @@ func (keysEngine) ScanKeys(_ context.Context, _ data.Target, c data.Call, req ap
 }
 
 func (keysEngine) Key(_ context.Context, _ data.Target, _ data.Call, req apitypes.DataKeyRequest) (apitypes.DataKeyValue, error) {
-	return apitypes.DataKeyValue{DataKeyInfo: apitypes.DataKeyInfo{Key: req.Key, Type: "string"}}, nil
+	return apitypes.DataKeyValue{Key: req.Key, Type: "string"}, nil
 }
 
 // TestSensitiveKeys: admins mark key patterns (never *); a matching key

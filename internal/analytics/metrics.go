@@ -240,8 +240,9 @@ func Aggs(shape MetricShape) []MetricAgg {
 		return []MetricAgg{AggRate, AggSum}
 	case ShapeHistogram:
 		return []MetricAgg{AggP95, AggP50, AggP99, AggAvg, AggRate}
+	default:
+		return []MetricAgg{AggSum, AggMax, AggMin, AggAvg}
 	}
-	return []MetricAgg{AggSum, AggMax, AggMin, AggAvg}
 }
 
 // AggError says why a metric of shape can't be read with agg ("heap is a

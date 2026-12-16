@@ -57,7 +57,7 @@ func (d *deployment) preDeploy(ctx context.Context) error {
 	// How it ran, for a diagnosis (ADR 0071).
 	d.pre = &apitypes.DiagnosisPreDeploy{Command: cmd, DurationMS: time.Since(start).Milliseconds(), Tail: diagLines(tailLines(res.Output, diagPreDeployLines))}
 	if err == nil {
-		d.pre.ExitCode = ptr(res.ExitCode)
+		d.pre.ExitCode = new(res.ExitCode)
 	}
 	switch {
 	case err != nil && ctx.Err() == nil && errors.Is(jctx.Err(), context.DeadlineExceeded):

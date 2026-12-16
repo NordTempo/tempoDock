@@ -36,7 +36,7 @@ func cfPool(t *testing.T, zones ...string) (*pool, *cloudflaretest.Server) {
 // hostname it runs ("" for none).
 func (p *pool) tunnelMode(tunnelHostname string) {
 	lab := p.ids["homelab"]
-	p.nodes.add(lab, p.rts[lab], remote.Hello{Protocol: remote.Protocol, Facts: remote.Facts{Ingress: remote.IngressCloudflareTunnel, TunnelHostname: tunnelHostname}})
+	p.nodes.add(lab, p.rts[lab], remote.Hello{Protocol: remote.Protocol, Ingress: remote.IngressCloudflareTunnel, TunnelHostname: tunnelHostname})
 	p.c.NodeStatus(p.nodes.State(lab))
 }
 
@@ -283,12 +283,7 @@ func sameRules(a, b []cloudflare.IngressRule) bool {
 
 // hasRule reports whether rules send host to the server's Caddy.
 func hasRule(rules []cloudflare.IngressRule, host string) bool {
-	for _, r := range rules {
-		if r == (cloudflare.IngressRule{Hostname: host, Service: "http://127.0.0.1:80"}) {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(rules, (cloudflare.IngressRule{Hostname: host, Service: "http://127.0.0.1:80"}))
 }
 
 // TestCloudflareDomainRefused refuses a name Cloudflare already has a

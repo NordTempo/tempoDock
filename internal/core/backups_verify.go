@@ -157,7 +157,7 @@ func (c *Core) runCheck(ctx context.Context, t checkTarget, row store.BackupChec
 	if ctx.Err() != nil {
 		return &row
 	}
-	row.Status, row.FinishedAt = string(apitypes.BackupSucceeded), ptr(now())
+	row.Status, row.FinishedAt = string(apitypes.BackupSucceeded), new(now())
 	if err != nil {
 		row.Status, row.Error = string(apitypes.BackupFailed), err.Error()
 		c.audit(ctx, System, "backup.check_failed", nil, nil, "backups", fmt.Sprintf("check of the backups (%s) failed: %v", where, err))
@@ -248,7 +248,7 @@ func (c *Core) withServiceChecks(ctx context.Context, ss svcScope, set store.Bac
 		return err
 	}
 	if last := latest[t]; last != nil {
-		out.Check = ptr(toBackupCheck(*last, "", ""))
+		out.Check = new(toBackupCheck(*last, "", ""))
 	}
 	if out.Restorable {
 		if out.Drill, err = c.latestDrill(ctx, ss); err != nil {

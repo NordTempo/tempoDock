@@ -456,7 +456,7 @@ func (c *Core) SetUserDisabled(ctx context.Context, a Actor, id int64, disabled 
 	var at *time.Time
 	verb, summary := "enable", "enabled user %s"
 	if disabled {
-		at, verb, summary = ptr(now()), "disable", "disabled user %s and ended their sessions"
+		at, verb, summary = new(now()), "disable", "disabled user %s and ended their sessions"
 	}
 	u, err := c.otherUser(ctx, a, id, verb)
 	if err != nil {
@@ -526,7 +526,7 @@ func endUserAccess(ctx context.Context, q *store.Queries, userID, keep int64) (i
 	if err := q.DeleteUserSessions(ctx, userID); err != nil {
 		return 0, err
 	}
-	return q.RevokeUserLoginTokens(ctx, store.RevokeUserLoginTokensParams{Now: ptr(now()), UserID: &userID, Keep: keep})
+	return q.RevokeUserLoginTokens(ctx, store.RevokeUserLoginTokensParams{Now: new(now()), UserID: &userID, Keep: keep})
 }
 
 func revokedNote(n int64) string {
@@ -785,7 +785,7 @@ func toMember(r store.GetOrgMemberRow) apitypes.User {
 	u := toUser(r.User, r.Role)
 	u.Sessions, u.Tokens, u.TwoFactor = int(r.Sessions), int(r.Tokens), r.TwoFactor
 	if r.ExpiresAt != nil {
-		u.ExpiresAt = ptr(time.Unix(*r.ExpiresAt, 0).UTC())
+		u.ExpiresAt = new(time.Unix(*r.ExpiresAt, 0).UTC())
 	}
 	return u
 }
@@ -894,7 +894,7 @@ func (c *Core) ListAccounts(ctx context.Context, a Actor) ([]apitypes.Account, e
 	for _, m := range members {
 		o := apitypes.AccountOrg{Org: m.Slug, Role: apitypes.Scope(m.Role), Owner: m.Owner}
 		if m.ExpiresAt != nil {
-			o.ExpiresAt = ptr(time.Unix(*m.ExpiresAt, 0).UTC())
+			o.ExpiresAt = new(time.Unix(*m.ExpiresAt, 0).UTC())
 		}
 		orgs[m.UserID] = append(orgs[m.UserID], o)
 	}
@@ -991,7 +991,7 @@ func operatorRole(operator bool) *string {
 	if !operator {
 		return nil
 	}
-	return ptr(string(apitypes.PlatformOperator))
+	return new(string(apitypes.PlatformOperator))
 }
 
 func (c *Core) createUser(ctx context.Context, req apitypes.CreateUserRequest, orgID int64) (store.User, error) {

@@ -93,7 +93,7 @@ func TestStatsTickStoresDownsamplesAndPrunes(t *testing.T) {
 		})
 		h.c.statsTick(h.ctx, col, at)
 	}
-	for i := 0; i <= 10; i++ {
+	for i := range 11 {
 		tick(i, base.Add(time.Duration(i)*time.Minute))
 	}
 

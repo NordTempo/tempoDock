@@ -247,9 +247,9 @@ func canCreateUsers(status wire.D) bool {
 		res := asDoc(must(pd.Get("resource")))
 		db, hasDB := res.Get("db")
 		coll, _ := res.Get("collection")
-		any, _ := res.Get("anyResource")
+		anyResource, _ := res.Get("anyResource")
 		onAdmin := hasDB && (db == authDB || db == "") && coll == ""
-		if any != true && !onAdmin {
+		if anyResource != true && !onAdmin {
 			continue
 		}
 		acts, _ := pd.Get("actions")

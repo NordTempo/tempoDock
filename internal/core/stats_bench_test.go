@@ -51,7 +51,7 @@ func BenchmarkStatsTick50(b *testing.B) {
 			b.Fatal(err)
 		}
 		_ = st.SetReleaseContainer(ctx, store.SetReleaseContainerParams{ContainerID: ct.ID, ID: rel.ID})
-		_ = st.ActivateRelease(ctx, store.ActivateReleaseParams{FinishedAt: ptr(now()), ID: rel.ID})
+		_ = st.ActivateRelease(ctx, store.ActivateReleaseParams{FinishedAt: new(now()), ID: rel.ID})
 		ids = append(ids, ct.ID)
 	}
 	col := newCollector()

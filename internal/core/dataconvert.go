@@ -316,7 +316,7 @@ func grantPlan(ctx context.Context, q *store.Queries, orgID int64, envs []convEn
 		} {
 			for _, p := range set.plans {
 				g := who
-				g.Role, g.Kinds, g.Via, g.GrantedBy = set.role(p.value), int64(kc.kinds), ptr("data policy"), "system"
+				g.Role, g.Kinds, g.Via, g.GrantedBy = set.role(p.value), int64(kc.kinds), new("data policy"), "system"
 				if p.project != 0 {
 					g.ProjectID = &p.project
 				}
@@ -356,7 +356,7 @@ func tokenScopeNow(ctx context.Context, q *store.Queries, t store.Token) (apityp
 	if !t.OwnGrants {
 		return apitypes.Scope(t.Scope), nil
 	}
-	rows, err := q.ListTokenGrants(ctx, store.ListTokenGrantsParams{TokenID: &t.ID, Now: ptr(now().Unix())})
+	rows, err := q.ListTokenGrants(ctx, store.ListTokenGrantsParams{TokenID: &t.ID, Now: new(now().Unix())})
 	if err != nil {
 		return "", err
 	}
@@ -386,7 +386,7 @@ func isDataPart(name string) bool {
 // parts of custom roles. It says what it removed.
 func removeInertData(ctx context.Context, q *store.Queries, orgID int64) ([]string, error) {
 	var done []string
-	grants, err := q.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: orgID, Now: ptr(now().Unix())})
+	grants, err := q.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: orgID, Now: new(now().Unix())})
 	if err != nil {
 		return nil, err
 	}

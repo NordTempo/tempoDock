@@ -165,7 +165,7 @@ func TestEmailSettingsAccess(t *testing.T) {
 	}
 	stale := testSystem
 	stale.SessionID, stale.VerifiedAt = 1, time.Now().Add(-time.Hour)
-	req := apitypes.SetEmailRequest{Host: "smtp.example.com", Username: "dock", Password: ptr("hunter22"), From: "Ops <ops@example.com>"}
+	req := apitypes.SetEmailRequest{Host: "smtp.example.com", Username: "dock", Password: new("hunter22"), From: "Ops <ops@example.com>"}
 	if _, err := h.c.SetEmail(h.ctx, stale, req); CodeOf(err) != apitypes.CodeReauthRequired {
 		t.Fatalf("stale set: %v", err)
 	}

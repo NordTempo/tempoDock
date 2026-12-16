@@ -415,7 +415,7 @@ func previousRelease(ctx context.Context, s *session, t target) (int64, error) {
 	}
 
 	origin := func(r apitypes.Release) int64 {
-		for range len(rels) {
+		for range rels {
 			from, ok := byNumber[r.FromRelease]
 			if r.Source != apitypes.SourceRestart && r.Source != apitypes.SourceRollback || !ok {
 				break

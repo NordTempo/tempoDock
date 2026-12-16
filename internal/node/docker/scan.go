@@ -346,10 +346,8 @@ func scanHost(l node.ScanLimits) *container.HostConfig {
 		ReadonlyRootfs: true,
 		CapDrop:        []string{"ALL"},
 		SecurityOpt:    []string{"no-new-privileges"},
-		Resources: container.Resources{
-			CPUShares: scanCPUShares, NanoCPUs: 1e9, Memory: mem, MemorySwap: NoSwap(mem),
-			PidsLimit: &pids, BlkioWeight: 10,
-		},
+		CPUShares:      scanCPUShares, NanoCPUs: 1e9, Memory: mem, MemorySwap: NoSwap(mem),
+		PidsLimit: &pids, BlkioWeight: 10,
 	}
 }
 

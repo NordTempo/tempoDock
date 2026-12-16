@@ -146,6 +146,7 @@ func (c *Core) syncPreview(id int64) {
 			state, desc = "success", "Preview "+out.Environment+" is live"
 		case apitypes.PreviewFailed:
 			state, desc = "failure", "Preview "+out.Environment+" failed to deploy"
+		default:
 		}
 		target := link
 		if len(out.URLs) > 0 && out.URLs[0].Active {
@@ -319,7 +320,7 @@ func (c *Core) previewsToTell(ctx context.Context, d deletion) []previewTell {
 		if err != nil || !ok {
 			continue
 		}
-		cred, err := c.gitCred(ctx, svcScope{envScope: envScope{project: d.project}}, conn)
+		cred, err := c.gitCred(ctx, svcScope{project: d.project}, conn)
 		if err != nil {
 			continue
 		}

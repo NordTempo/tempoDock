@@ -289,12 +289,10 @@ func jobOptions(spec node.JobSpec, pause []string, owner string) client.Containe
 	host := &container.HostConfig{
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
 		LogConfig:     container.LogConfig{Type: "local", Config: map[string]string{"max-size": "10m", "max-file": "2"}},
-		Resources: container.Resources{
-			Memory:     spec.Resources.MemoryBytes,
-			MemorySwap: NoSwap(spec.Resources.MemoryBytes),
-			NanoCPUs:   spec.Resources.NanoCPUs,
-		},
-		SecurityOpt: []string{"no-new-privileges"},
+		Memory:        spec.Resources.MemoryBytes,
+		MemorySwap:    NoSwap(spec.Resources.MemoryBytes),
+		NanoCPUs:      spec.Resources.NanoCPUs,
+		SecurityOpt:   []string{"no-new-privileges"},
 	}
 	if st := spec.Stream; st != nil && st.TTY && st.Size.Cols > 0 && st.Size.Rows > 0 {
 		host.ConsoleSize = [2]uint{uint(st.Size.Rows), uint(st.Size.Cols)}

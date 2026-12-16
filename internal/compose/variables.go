@@ -232,6 +232,7 @@ func (c *converter) templateVariables(s *svc) {
 				c.warn(s, key, "The libsql template sets up its own server: its address, database path and login (a key of its own, with the token in %s), so this isn't used.", ref(s.name, "LIBSQL_AUTH_TOKEN"))
 			}
 		}
+	default:
 	}
 }
 

@@ -183,8 +183,7 @@ func (in *Ingest) serve(w http.ResponseWriter, r *http.Request, tok string, sig 
 	err = in.readBody(buf, r)
 	in.readers.release(claims.Service)
 	if err != nil {
-		var tooBig *tooBigError
-		if errors.As(err, &tooBig) {
+		if _, ok := errors.AsType[*tooBigError](err); ok {
 			http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
 			return
 		}

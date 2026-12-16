@@ -735,7 +735,7 @@ func percent(up, total int64) *float64 {
 	if total <= 0 {
 		return nil
 	}
-	return ptr(100 * float64(up) / float64(total))
+	return new(100 * float64(up) / float64(total))
 }
 
 func (c *Core) audit(ctx context.Context, a Actor, action string, p *store.Project, e *store.Environment, target, summary string) {

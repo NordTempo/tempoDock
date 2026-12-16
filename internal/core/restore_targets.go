@@ -69,8 +69,9 @@ func (c *Core) restoredTarget(ctx context.Context, to svcScope) error {
 		return conflict("%s is still being restored (%s); switch once it finishes (%s shows it)", to, r, r.watch())
 	case apitypes.BackupFailed:
 		return invalid("%s's restore failed (%s), so it doesn't hold the data; restore again and switch to that one", to, r)
+	default:
+		return nil
 	}
-	return nil
 }
 
 func failedTargetName(name string, r restoreInto) string {

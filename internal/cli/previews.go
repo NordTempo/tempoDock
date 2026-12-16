@@ -374,8 +374,9 @@ func previewDatabaseText(d apitypes.PreviewDatabase) string {
 		return fmt.Sprintf("%s: copying from %s, %s", d.Service, d.From, d.Message)
 	case apitypes.PreviewDataCopied:
 		return fmt.Sprintf("%s: %s, %s", d.Service, d.Message, ago(*cmpTime(d.FinishedAt, d.StartedAt)))
+	default:
+		return d.Service + ": " + d.Message
 	}
-	return d.Service + ": " + d.Message
 }
 
 func cmpTime(t *time.Time, def time.Time) *time.Time {

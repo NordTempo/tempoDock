@@ -143,9 +143,10 @@ func requestExit(r apitypes.AccessRequest) error {
 			return &output.Error{Exit: output.ExitNotFound, Code: "request_expired", Message: fmt.Sprintf("access request #%d ended without a decision: %s", r.ID, r.Comment)}
 		}
 		return &output.Error{Exit: output.ExitNotFound, Code: "request_expired", Message: fmt.Sprintf("access request #%d expired without a decision", r.ID)}
+	default:
+		return &output.Error{Exit: output.ExitConflict, Code: "request_pending", Message: fmt.Sprintf("access request #%d is still %s", r.ID, r.Status),
+			Hint: fmt.Sprintf("Wait longer with `dock request wait %d --timeout 2h`.", r.ID)}
 	}
-	return &output.Error{Exit: output.ExitConflict, Code: "request_pending", Message: fmt.Sprintf("access request #%d is still %s", r.ID, r.Status),
-		Hint: fmt.Sprintf("Wait longer with `dock request wait %d --timeout 2h`.", r.ID)}
 }
 
 func requestID(s string) (int64, error) {

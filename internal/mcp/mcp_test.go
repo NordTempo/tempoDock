@@ -660,7 +660,7 @@ func TestAnalyticsTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.core.AddSiteGoal(ctx, sys, "shop", "shop.example.com", apitypes.CreateGoalRequest{Name: "Signup",
-		GoalStep: apitypes.GoalStep{Kind: "event", Match: "signup"}}); err != nil {
+		Kind: "event", Match: "signup"}); err != nil {
 		t.Fatal(err)
 	}
 	// The store starts in the background.

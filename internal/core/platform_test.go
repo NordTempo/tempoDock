@@ -88,7 +88,7 @@ func (h *harness) loginToken(a Actor, platform bool) string {
 	var kind *string
 	prefix := tokenPrefix
 	if platform {
-		kind, prefix = ptr("login"), platformTokenPrefix
+		kind, prefix = new("login"), platformTokenPrefix
 	}
 	secret, hash := newSecret(prefix)
 	if _, err := h.store.CreateCLILoginToken(h.ctx, store.CreateCLILoginTokenParams{

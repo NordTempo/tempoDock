@@ -231,7 +231,7 @@ func TestCrashed(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			st := container.InspectResponse{State: &tc.st, RestartCount: tc.rc, HostConfig: &container.HostConfig{Resources: container.Resources{Memory: 64 << 20}}}
+			st := container.InspectResponse{State: &tc.st, RestartCount: tc.rc, HostConfig: &container.HostConfig{Memory: 64 << 20}}
 			err := crashed(st, 0, tc.oom)
 			got := ""
 			if err != nil {

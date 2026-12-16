@@ -314,9 +314,9 @@ func Prune(root string, p node.LogPrune) (node.PruneResult, error) {
 	return out, errors.Join(errs...)
 }
 
-func enforceTotal(root string, max int64) (node.PruneResult, error) {
+func enforceTotal(root string, limit int64) (node.PruneResult, error) {
 	var out node.PruneResult
-	if max <= 0 {
+	if limit <= 0 {
 		return out, nil
 	}
 	dirs, err := os.ReadDir(root)
@@ -349,7 +349,7 @@ func enforceTotal(root string, max int64) (node.PruneResult, error) {
 	var errs []error
 	for _, f := range files {
 		total += f.size
-		if total <= max {
+		if total <= limit {
 			continue
 		}
 		total -= f.size
@@ -510,11 +510,11 @@ func lineTime(raw []byte) (time.Time, bool) {
 	if !ok {
 		return time.Time{}, false
 	}
-	end := bytes.IndexByte(rest, '"')
-	if end < 0 {
+	before, _, ok := bytes.Cut(rest, []byte{'"'})
+	if !ok {
 		return time.Time{}, false
 	}
-	t, err := time.Parse(time.RFC3339Nano, string(rest[:end]))
+	t, err := time.Parse(time.RFC3339Nano, string(before))
 	return t, err == nil
 }
 

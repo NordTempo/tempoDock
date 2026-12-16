@@ -184,8 +184,8 @@ func (s *Server) addTunnel(name, configSrc string) *Tunnel {
 	id := fmt.Sprintf("%08d-0000-4000-8000-%012d", s.next+1, s.next+1)
 	s.next++
 	t := &Tunnel{
-		Tunnel: cloudflare.Tunnel{ID: id, Name: name, AccountTag: s.Account.ID, ConfigSrc: configSrc, Status: "inactive"},
-		Token:  "tunnel-token-" + id,
+		ID: id, Name: name, AccountTag: s.Account.ID, ConfigSrc: configSrc, Status: "inactive",
+		Token: "tunnel-token-" + id,
 	}
 	s.Tunnels[id] = t
 	return t

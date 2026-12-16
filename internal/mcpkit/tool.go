@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -95,9 +96,7 @@ func addLocatedTool[A, L, In any](s *Server[A], name, title, description string,
 	schema := &huma.Schema{Type: huma.TypeObject, Properties: map[string]*huma.Schema{}, AdditionalProperties: false}
 
 	for _, part := range []*huma.Schema{own, loc} {
-		for k, p := range part.Properties {
-			schema.Properties[k] = p
-		}
+		maps.Copy(schema.Properties, part.Properties)
 		schema.Required = append(schema.Required, part.Required...)
 	}
 	schema.PrecomputeMessages()
@@ -370,13 +369,13 @@ func Invalid(format string, args ...any) error {
 	return datapanel.Errorf(apitypes.CodeValidation, format, args...)
 }
 
-// Limit returns n, or def for 0; out of [1, max] is invalid.
-func Limit(name string, n, def, max int) (int, error) {
+// Limit returns n, or def for 0; out of [1, maxN] is invalid.
+func Limit(name string, n, def, maxN int) (int, error) {
 	switch {
 	case n == 0:
 		return def, nil
-	case n < 0 || n > max:
-		return 0, Invalid("%s must be between 1 and %d", name, max)
+	case n < 0 || n > maxN:
+		return 0, Invalid("%s must be between 1 and %d", name, maxN)
 	}
 	return n, nil
 }

@@ -58,7 +58,7 @@ func (c *Core) StartRecovery(ctx context.Context, a Actor) error {
 		c.recoveryRun.mu.Unlock()
 		return conflict("a recovery is already running; `dock admin recover --report` shows it")
 	}
-	c.recoveryRun.report = apitypes.RecoveryReport{Running: true, StartedAt: ptr(now()), Results: []apitypes.RecoveryResult{}}
+	c.recoveryRun.report = apitypes.RecoveryReport{Running: true, StartedAt: new(now()), Results: []apitypes.RecoveryResult{}}
 	c.recoveryRun.mu.Unlock()
 	c.audit(ctx, a.platform(), "control_plane.recovery", nil, nil, "control plane", fmt.Sprintf("started recovering %d services", len(todo)))
 	orgs := map[int64]string{}
@@ -69,7 +69,7 @@ func (c *Core) StartRecovery(ctx context.Context, a Actor) error {
 		defer func() {
 			c.recoveryRun.mu.Lock()
 			if c.recoveryRun.report.Running {
-				c.recoveryRun.report.Running, c.recoveryRun.report.FinishedAt = false, ptr(now())
+				c.recoveryRun.report.Running, c.recoveryRun.report.FinishedAt = false, new(now())
 			}
 			c.recoveryRun.mu.Unlock()
 		}()
@@ -95,7 +95,7 @@ func (c *Core) StartRecovery(ctx context.Context, a Actor) error {
 			c.recoveryRun.mu.Unlock()
 		}
 		c.recoveryRun.mu.Lock()
-		c.recoveryRun.report.Running, c.recoveryRun.report.FinishedAt = false, ptr(now())
+		c.recoveryRun.report.Running, c.recoveryRun.report.FinishedAt = false, new(now())
 		c.recoveryRun.mu.Unlock()
 		if ctx.Err() != nil {
 			return
@@ -308,7 +308,7 @@ func (c *Core) finishRecoveryRestore(ctx context.Context, r *restore, err error)
 		return
 	}
 	c.keepBackupLog(ctx, r.from.svc.ID, r.row.ID, r.log)
-	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: r.snapshot, FinishedAt: ptr(now()), ID: r.row.ID}
+	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), SnapshotID: r.snapshot, FinishedAt: new(now()), ID: r.row.ID}
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		c.audit(ctx, System, "backup.restore_failed", &r.from.project, &r.from.env, r.from.String(), fmt.Sprintf("recovery: restoring backup %s failed: %v", short(r.snapshot), err))

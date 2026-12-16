@@ -106,7 +106,7 @@ func TestAPIDashboardMatchesItsQueries(t *testing.T) {
 	if err := s.BuildRollups(ctx); err != nil {
 		t.Fatal(err)
 	}
-	q := analytics.DashboardQuery{Query: analytics.Query{Site: 1, From: day.Add(6 * time.Hour).UnixMilli(), To: day.Add(4*24*time.Hour + 6*time.Hour).UnixMilli()},
+	q := analytics.DashboardQuery{Site: 1, From: day.Add(6 * time.Hour).UnixMilli(), To: day.Add(4*24*time.Hour + 6*time.Hour).UnixMilli(),
 		Bucket: analytics.BucketDay, Dimensions: []analytics.Dimension{analytics.DimPage, analytics.DimEntryPage, analytics.DimBrowser}, Limit: 2}
 	for _, fs := range [][]analytics.Filter{nil, {{Dimension: analytics.DimBrowser, Op: analytics.OpIs, Value: "Firefox"}}} {
 		q.Filters = fs

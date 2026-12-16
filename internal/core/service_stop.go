@@ -83,7 +83,7 @@ func (c *Core) StopService(ctx context.Context, a Actor, ref ServiceRef) (apityp
 		if err != nil {
 			return err
 		}
-		n, err := q.StopService(ctx, store.StopServiceParams{StoppedAt: ptr(now()), StoppedBy: a.Name, ID: svc.ID})
+		n, err := q.StopService(ctx, store.StopServiceParams{StoppedAt: new(now()), StoppedBy: a.Name, ID: svc.ID})
 		if err != nil {
 			return err
 		}

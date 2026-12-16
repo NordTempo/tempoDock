@@ -178,6 +178,7 @@ func (e *Engine) Insights(ctx context.Context, t data.Target, c data.Call, req a
 			}
 		case apitypes.InsightKeys:
 			out.Keys, err = e.prefixes(ctx, t, c, in, &h)
+		default:
 		}
 		if err != nil {
 			if ctx.Err() != nil {

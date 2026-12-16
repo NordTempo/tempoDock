@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -350,18 +351,14 @@ func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 		c.log.Warn("stats: store", "err", err)
 	}
 	c.stats.mu.Lock()
-	for id, u := range hosts {
-		c.stats.server[id] = u
-	}
+	maps.Copy(c.stats.server, hosts)
 	clear(c.stats.service)
-	for id, u := range col.latest {
-		c.stats.service[id] = u
-	}
+	maps.Copy(c.stats.service, col.latest)
 	c.stats.mu.Unlock()
 
 	var point *time.Time
 	if err == nil {
-		point = ptr(time.Unix(at, 0).UTC())
+		point = new(time.Unix(at, 0).UTC())
 	}
 	for _, e := range col.events {
 		e.ev.Usage.Point = point

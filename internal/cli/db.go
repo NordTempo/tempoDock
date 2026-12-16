@@ -1334,7 +1334,7 @@ see them; callers with visible reveal them with ` + "`dock db rows TABLE --revea
 		return g.io.Print(cols, func() error { return printColumns(g.io, cols) })
 	})
 
-	var clear, keys bool
+	var clearAll, keys bool
 	set := dbCmd(g, &cobra.Command{
 		Use:   "set [schema.]table.column... | --keys PATTERN... | --clear",
 		Short: "Replace the list of sensitive columns (or, on Redis, key patterns)",
@@ -1360,7 +1360,7 @@ given replace the list: ` + "`dock db sensitive list`" + ` shows the current one
 				return nil
 			})
 		}
-		if len(args) == 0 && !clear {
+		if len(args) == 0 && !clearAll {
 			return usageError("no columns given", "Name columns as table.column or schema.table.column, or pass --clear.")
 		}
 		req := apitypes.SetSensitiveColumnsRequest{Columns: []apitypes.DataColumnRef{}}
@@ -1389,7 +1389,7 @@ given replace the list: ` + "`dock db sensitive list`" + ` shows the current one
 			return printColumns(g.io, cols)
 		})
 	})
-	set.Flags().BoolVar(&clear, "clear", false, "mark no columns sensitive")
+	set.Flags().BoolVar(&clearAll, "clear", false, "mark no columns sensitive")
 	set.Flags().BoolVar(&keys, "keys", false, "the arguments are Redis key patterns (none clears them)")
 	cmd.AddCommand(list, set)
 	return cmd

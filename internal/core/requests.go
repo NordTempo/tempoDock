@@ -662,7 +662,7 @@ func (c *Core) runRequest(r store.AccessRequest, es envScope, by Actor) {
 		}
 	}
 	finished, ferr := c.store.FinishAccessRequest(context.WithoutCancel(ctx), store.FinishAccessRequestParams{
-		Status: string(status), Result: string(result), Error: msg, FinishedAt: ptr(now()), ID: r.ID,
+		Status: string(status), Result: string(result), Error: msg, FinishedAt: new(now()), ID: r.ID,
 	})
 	c.dropUpload(r.Upload)
 	if ferr != nil {
@@ -786,7 +786,7 @@ func (c *Core) replayRequest(ctx context.Context, r store.AccessRequest, es envS
 
 func (c *Core) recoverRequests(ctx context.Context) error {
 	rows, err := c.store.FailRunningAccessRequests(ctx, store.FailRunningAccessRequestsParams{
-		Error: "the daemon restarted while it ran; check the environment, and ask again if it didn't happen", FinishedAt: ptr(now()),
+		Error: "the daemon restarted while it ran; check the environment, and ask again if it didn't happen", FinishedAt: new(now()),
 	})
 	if err != nil {
 		return err
@@ -813,7 +813,7 @@ func (c *Core) expireRequests(ctx context.Context, t time.Time) error {
 const unlockedComment = "the environment was unlocked, so the call needs no approval now: call again"
 
 func (c *Core) endUnlockedRequests(ctx context.Context, envID int64) {
-	rows, err := c.store.EndUnlockedAccessRequests(ctx, store.EndUnlockedAccessRequestsParams{Now: ptr(now()), Comment: unlockedComment, EnvironmentID: envID})
+	rows, err := c.store.EndUnlockedAccessRequests(ctx, store.EndUnlockedAccessRequestsParams{Now: new(now()), Comment: unlockedComment, EnvironmentID: envID})
 	if err != nil {
 		c.log.Error("end an unlocked environment's access requests", "environment", envID, "err", err)
 		return
@@ -822,7 +822,7 @@ func (c *Core) endUnlockedRequests(ctx context.Context, envID int64) {
 }
 
 func (c *Core) endOrphanedRequests(ctx context.Context) {
-	rows, err := c.store.EndOrphanedAccessRequests(ctx, ptr(now()))
+	rows, err := c.store.EndOrphanedAccessRequests(ctx, new(now()))
 	if err != nil {
 		c.log.Error("end orphaned access requests", "err", err)
 		return

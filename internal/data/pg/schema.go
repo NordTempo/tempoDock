@@ -117,7 +117,7 @@ type incomingFK struct {
 func tableKey(schema, name string) string { return schema + "\x00" + name }
 
 func (cat *catalog) table(name string) (*tableMeta, error) {
-	for i := 0; i < len(name); i++ {
+	for i := range len(name) {
 		if name[i] == '.' {
 			if tm, ok := cat.byName[tableKey(name[:i], name[i+1:])]; ok {
 				return tm, nil
@@ -273,6 +273,7 @@ func parseCatalog(doc []byte, readAt time.Time) (*catalog, error) {
 				tm.sysKey = []string{"ctid"}
 			case apitypes.TableKindPartitioned:
 				tm.sysKey = []string{"tableoid", "ctid"}
+			default:
 			}
 		}
 		metas[i] = tm

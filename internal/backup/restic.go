@@ -611,8 +611,9 @@ func dbEnv(src Source) map[string]string {
 		return map[string]string{"CLICKHOUSE_HOST": src.Host, "CLICKHOUSE_USER": src.User, "CLICKHOUSE_PASSWORD": src.Password}
 	case apitypes.BackupLibSQL:
 		return map[string]string{"DOCK_DB_HOST": src.Host, "DOCK_DB_PORT": strconv.Itoa(src.Port), LibSQLToken: src.Password}
+	default:
+		return nil
 	}
-	return nil
 }
 
 // RestoreScript is the job script that restores a snapshot (DOCK_SNAPSHOT)
@@ -654,8 +655,9 @@ chown -R clickhouse:clickhouse "$B"
 ` + dump + RedisFile + ` > ` + dir + `/appendonly.aof.1.base.rdb
 printf 'file appendonly.aof.1.base.rdb seq 1 type b\n' > ` + dir + `/appendonly.aof.manifest
 `, nil
+	default:
+		return "", fmt.Errorf("%s backups can't be restored into a new service", kind)
 	}
-	return "", fmt.Errorf("%s backups can't be restored into a new service", kind)
 }
 
 // VolumeRestoreScript is the job script that restores a volume backup

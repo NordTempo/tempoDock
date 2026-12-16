@@ -55,8 +55,8 @@ func TestBuildTimes(t *testing.T) {
 	signer := registry.NewSigner(key, registry.Config{Service: "dock-test-registry", Realm: "http://127.0.0.1:1/token"})
 	regHost := strings.TrimPrefix(startRegistry(t, docker, name, signer), "http://")
 
-	paths := strings.Fields(cmp.Or(os.Getenv("DOCK_BUILD_PATHS"), "dockerfile dockerfile-cache railpack"))
-	for _, path := range paths {
+	paths := strings.FieldsSeq(cmp.Or(os.Getenv("DOCK_BUILD_PATHS"), "dockerfile dockerfile-cache railpack"))
+	for path := range paths {
 		t.Run(path, func(t *testing.T) {
 			cfg := config.Default().BuildKit
 			cfg.MemoryMB = envInt("DOCK_BUILD_MEMORY_MB", cfg.MemoryMB)

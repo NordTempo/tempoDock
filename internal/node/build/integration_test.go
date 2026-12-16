@@ -188,7 +188,7 @@ func run(t *testing.T, docker *client.Client, name, image string, cmd ...string)
 		},
 		HostConfig: &container.HostConfig{
 			PortBindings: network.PortMap{port: {{HostIP: netip.MustParseAddr("127.0.0.1")}}},
-			Resources:    container.Resources{Memory: 512 << 20, NanoCPUs: 1e9},
+			Memory:       512 << 20, NanoCPUs: 1e9,
 		},
 	})
 	if err != nil {

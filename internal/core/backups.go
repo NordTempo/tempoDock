@@ -616,7 +616,7 @@ func (c *Core) runBackup(ctx context.Context, ss svcScope, row store.Backup) {
 	}
 	c.keepBackupLog(ctx, ss.svc.ID, row.ID, log)
 
-	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), FinishedAt: ptr(now()), ID: row.ID}
+	fin := store.FinishBackupParams{Status: string(apitypes.BackupSucceeded), FinishedAt: new(now()), ID: row.ID}
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		c.audit(ctx, System, "backup.failed", &ss.project, &ss.env, ss.String(), fmt.Sprintf("backup %d failed: %v", row.ID, err))
@@ -749,6 +749,7 @@ func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, for
 		for _, v := range vols {
 			mounts = append(mounts, node.Mount{Volume: v.DockerName, Path: backup.VolumesPath + "/" + v.Name, ReadOnly: true})
 		}
+	default:
 	}
 	script, err := backup.BackupScript(kind)
 	if err != nil {
@@ -968,19 +969,19 @@ func (c *Core) failInterruptedBackups(ctx context.Context) error {
 	}
 
 	const inPlace = "the daemon restarted during the restore, which may have replaced part of the data and left the service stopped: restore in place again, or restore the snapshot taken before it (`dock volume snapshot list`) to undo"
-	if _, err := c.store.FailRunningInPlaceRestores(ctx, store.FailRunningInPlaceRestoresParams{Error: inPlace, FinishedAt: ptr(now())}); err != nil {
+	if _, err := c.store.FailRunningInPlaceRestores(ctx, store.FailRunningInPlaceRestoresParams{Error: inPlace, FinishedAt: new(now())}); err != nil {
 		return err
 	}
-	n, err := c.store.FailRunningBackups(ctx, store.FailRunningBackupsParams{Error: msg, FinishedAt: ptr(now())})
+	n, err := c.store.FailRunningBackups(ctx, store.FailRunningBackupsParams{Error: msg, FinishedAt: new(now())})
 	if err != nil {
 		return err
 	}
-	cp, err := c.store.FailRunningControlPlaneBackup(ctx, store.FailRunningControlPlaneBackupParams{Error: msg, FinishedAt: ptr(now())})
+	cp, err := c.store.FailRunningControlPlaneBackup(ctx, store.FailRunningControlPlaneBackupParams{Error: msg, FinishedAt: new(now())})
 	n += cp
 	if err == nil {
 		// Checks and drills too (ADR 0096): the next day's pass runs them again.
 		var checks int64
-		checks, err = c.store.FailRunningBackupChecks(ctx, store.FailRunningBackupChecksParams{Error: msg, FinishedAt: ptr(now())})
+		checks, err = c.store.FailRunningBackupChecks(ctx, store.FailRunningBackupChecksParams{Error: msg, FinishedAt: new(now())})
 		n += checks
 	}
 	if n > 0 {

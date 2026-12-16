@@ -227,7 +227,7 @@ func (c *Core) issueCLIToken(ctx context.Context, l store.CliLogin) (apitypes.CL
 	// platform role and acts in no org; an org login acts in their orgs.
 	prefix, name, platform := tokenPrefix, cliTokenName(l.Hostname), (*string)(nil)
 	if l.Platform {
-		prefix, name, platform = platformTokenPrefix, name+" (platform)", ptr("login")
+		prefix, name, platform = platformTokenPrefix, name+" (platform)", new("login")
 	}
 	secret, hash := newSecret(prefix)
 	var tok store.Token
@@ -241,7 +241,7 @@ func (c *Core) issueCLIToken(ctx context.Context, l store.CliLogin) (apitypes.CL
 			return errCLILoginExpired
 		}
 		tok, err = q.CreateCLILoginToken(ctx, store.CreateCLILoginTokenParams{
-			Name: name, Hash: hash, Scope: string(apitypes.ScopeAdmin), CreatedBy: u.Email, UserID: &u.ID, ExpiresAt: ptr(now().Add(cliTokenTTL)),
+			Name: name, Hash: hash, Scope: string(apitypes.ScopeAdmin), CreatedBy: u.Email, UserID: &u.ID, ExpiresAt: new(now().Add(cliTokenTTL)),
 			TwoFactor: l.TwoFactor, Platform: platform, Approver: l.Approver,
 		})
 		return err
@@ -365,7 +365,7 @@ func (c *Core) RevokeOwnToken(ctx context.Context, a Actor) error {
 	if a.Kind != "token" {
 		return invalid("only an API token can revoke itself; sign out of the UI instead")
 	}
-	if err := c.store.RevokeToken(ctx, store.RevokeTokenParams{RevokedAt: ptr(now()), ID: a.TokenID}); err != nil {
+	if err := c.store.RevokeToken(ctx, store.RevokeTokenParams{RevokedAt: new(now()), ID: a.TokenID}); err != nil {
 		return err
 	}
 	c.audit(ctx, a, "token.revoke", nil, nil, "token "+a.Name, fmt.Sprintf("token %q (id %d) revoked itself", a.Name, a.TokenID))

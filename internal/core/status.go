@@ -730,7 +730,7 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 	// confirmed downs (ADR 0073, day colours), not from probe counts:
 	// blips never count, and days from before blips were held back
 	// recolour at once.
-	outages, err := c.store.StatusPageOutages(ctx, store.StatusPageOutagesParams{PageID: p.ID, Since: ptr(time.Unix(since, 0))})
+	outages, err := c.store.StatusPageOutages(ctx, store.StatusPageOutagesParams{PageID: p.ID, Since: new(time.Unix(since, 0))})
 	if err != nil {
 		return nil, err
 	}

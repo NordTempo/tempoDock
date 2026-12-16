@@ -164,8 +164,9 @@ func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbTemplat
 			return safety.ID, fmt.Errorf("%w; nothing changed (Postgres imports in one transaction)", err)
 		case dbimport.LibSQLSQL:
 			return safety.ID, fmt.Errorf("%w; nothing changed (libSQL imports in one transaction)", err)
+		default:
+			return safety.ID, fmt.Errorf("%w; part of the dump may be in %s now: restore snapshot %d in place to put back what it held", err, ss.svc.Name, safety.ID)
 		}
-		return safety.ID, fmt.Errorf("%w; part of the dump may be in %s now: restore snapshot %d in place to put back what it held", err, ss.svc.Name, safety.ID)
 	}
 	c.pruneSnapshots(context.WithoutCancel(ctx), ss, 0)
 	return safety.ID, nil
@@ -303,6 +304,7 @@ func (c *Core) importTarget(ctx context.Context, ss svcScope, t dbTemplate) (dbi
 		target.User, target.Password = mongoRoot(env)
 	case apitypes.BackupLibSQL:
 		target.Password = env["LIBSQL_AUTH_TOKEN"]
+	default:
 	}
 	return target, nil
 }
@@ -381,8 +383,7 @@ func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbTemplate, d *dbimp
 		if ctx.Err() != nil {
 			return fmt.Errorf("the upload stopped: %w", ctx.Err())
 		}
-		var p dbimport.Problem
-		if errors.As(werr, &p) {
+		if _, ok := errors.AsType[dbimport.Problem](werr); ok {
 			return importErr(werr)
 		}
 		return fmt.Errorf("read the upload: %w", werr)
@@ -422,16 +423,16 @@ func (c *Core) holdDump(ctx context.Context, a Actor, le *LockedError, ss svcSco
 		return err
 	}
 	held := filepath.Base(f.Name())
-	max := int64(c.cfg.MaxUploadMB) << 20
-	n, err := io.Copy(f, io.LimitReader(body, max+1))
+	limit := int64(c.cfg.MaxUploadMB) << 20
+	n, err := io.Copy(f, io.LimitReader(body, limit+1))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	switch {
 	case errors.Is(err, os.ErrDeadlineExceeded):
 		err = invalid("the upload stopped sending and was cut off; import again")
-	case err == nil && n > max:
-		err = errf(apitypes.CodeTooLarge, "a dump waiting for approval is kept on the control plane, up to the server's limit of %d MB; import a smaller one, or ask an admin to import it", max>>20)
+	case err == nil && n > limit:
+		err = errf(apitypes.CodeTooLarge, "a dump waiting for approval is kept on the control plane, up to the server's limit of %d MB; import a smaller one, or ask an admin to import it", limit>>20)
 	case err == nil:
 		err = checkHeldDump(filepath.Join(c.requestsDir(), held), t)
 	}

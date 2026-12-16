@@ -154,6 +154,7 @@ func printChanges(g *globals, p apitypes.PendingChanges, reveal bool) error {
 				diff = deref(v.New)
 			case apitypes.ChangeRemove:
 				diff = ""
+			default:
 			}
 		}
 		t.Row(changeGlyph[v.Action], where, "variable "+v.Key, diff)

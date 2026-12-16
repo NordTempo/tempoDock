@@ -129,7 +129,7 @@ type dbStats struct {
 
 func (s dbStats) queryStats() apitypes.DataQueryStatsState {
 	loaded := false
-	for _, lib := range strings.Split(s.preload, ",") {
+	for lib := range strings.SplitSeq(s.preload, ",") {
 		if strings.Trim(strings.TrimSpace(lib), `"`) == "pg_stat_statements" {
 			loaded = true
 		}

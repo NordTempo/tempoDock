@@ -77,6 +77,7 @@ func TestStreamRun(t *testing.T) {
 				t.Fatal(err)
 			}
 			done = true
+		default:
 		}
 	}
 	if out.String() != "hello" || run.Status != apitypes.RunSucceeded || run.Command != "cat" {

@@ -458,7 +458,7 @@ func (c *Core) wakeNow(ctx context.Context, es envScope, by string) error {
 		}
 		wg.Wait()
 	}
-	if _, err := c.store.SetEnvironmentAwake(ctx, store.SetEnvironmentAwakeParams{WokeAt: ptr(now()), WokeBy: by, ID: env.ID}); err != nil {
+	if _, err := c.store.SetEnvironmentAwake(ctx, store.SetEnvironmentAwakeParams{WokeAt: new(now()), WokeBy: by, ID: env.ID}); err != nil {
 		return err
 	}
 	if es.env, err = c.store.GetEnvironment(ctx, env.ID); err != nil {
@@ -575,10 +575,10 @@ func (c *Core) envSleep(e store.Environment) *apitypes.EnvironmentSleep {
 			}
 		}
 		if !m.lastRequest.IsZero() {
-			sl.LastRequestAt = ptr(m.lastRequest.UTC())
+			sl.LastRequestAt = new(m.lastRequest.UTC())
 		}
 		if sl.State == apitypes.SleepAwake && m.after > 0 && m.busy == 0 {
-			sl.SleepsAt = ptr(m.lastActive.Add(m.after).Truncate(time.Minute).Add(time.Minute).UTC())
+			sl.SleepsAt = new(m.lastActive.Add(m.after).Truncate(time.Minute).Add(time.Minute).UTC())
 		}
 	}
 	s.mu.Unlock()

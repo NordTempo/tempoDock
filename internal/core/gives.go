@@ -135,7 +135,7 @@ func (c *Core) roleGive(ctx context.Context, a Actor, role apitypes.Scope, take 
 }
 
 func (c *Core) mayGiveGrants(ctx context.Context, a Actor, what string, pick func(store.ListOrgGrantsRow) bool) error {
-	grants, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: a.OrgID, Now: ptr(now().Unix())})
+	grants, err := c.store.ListOrgGrants(ctx, store.ListOrgGrantsParams{OrgID: a.OrgID, Now: new(now().Unix())})
 	if err != nil {
 		return err
 	}

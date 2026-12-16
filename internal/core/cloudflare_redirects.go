@@ -367,7 +367,7 @@ func strandedRedirectReason(conn string) string {
 
 func (c *Core) cloudflareRedirects(ctx context.Context, conns map[int64]*cfConn) error {
 	for range cfMaxBatches {
-		due, err := c.store.ListDueCloudflareRedirects(ctx, store.ListDueCloudflareRedirectsParams{Now: ptr(now()), Max: cfBatch})
+		due, err := c.store.ListDueCloudflareRedirects(ctx, store.ListDueCloudflareRedirectsParams{Now: new(now()), Max: cfBatch})
 		if err != nil {
 			return err
 		}
@@ -554,7 +554,7 @@ func (c *Core) redirectRule(r store.CloudflareRedirect) cloudflare.Rule {
 		Expression:       fmt.Sprintf(`(http.host eq "%s")`, r.Hostname),
 		Action:           "redirect",
 		ActionParameters: &cloudflare.RuleParameters{FromValue: &to},
-		Enabled:          ptr(true),
+		Enabled:          new(true),
 	}
 }
 

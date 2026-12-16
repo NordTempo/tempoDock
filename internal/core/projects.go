@@ -317,7 +317,7 @@ func (c *Core) createEnv(ctx context.Context, q *store.Queries, p store.Project,
 	if err != nil || o.LockProduction == 0 {
 		return e, err
 	}
-	return q.SetEnvironmentLock(ctx, store.SetEnvironmentLockParams{LockedAt: ptr(now()), LockedBy: "organization setting", LockReason: "new production environments start locked", ID: e.ID})
+	return q.SetEnvironmentLock(ctx, store.SetEnvironmentLockParams{LockedAt: new(now()), LockedBy: "organization setting", LockReason: "new production environments start locked", ID: e.ID})
 }
 
 // ListEnvironments returns a project's environments the actor can see,

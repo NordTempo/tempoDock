@@ -421,7 +421,7 @@ func parseRow(pkt []byte, vals [][]byte) error {
 		if !ok {
 			return errors.New("bad row")
 		}
-		vals[i], p = s[:len(s):len(s)], p[n:]
+		vals[i], p = slices.Clip(s), p[n:]
 	}
 	if len(p) != 0 {
 		return errors.New("row longer than its columns")

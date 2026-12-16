@@ -77,7 +77,7 @@ func (c *Core) emailSettings(ctx context.Context) (apitypes.EmailSettings, error
 		out.UpdatedBy, out.UpdatedAt = st.UpdatedBy, &st.UpdatedAt
 		out.Status.LastOKAt, out.Status.LastError, out.Status.LastErrorAt = st.LastOkAt, st.LastError, st.LastErrorAt
 	}
-	n, err := c.store.EmailCounts(ctx, ptr(now().Add(-24*time.Hour).Unix()))
+	n, err := c.store.EmailCounts(ctx, new(now().Add(-24*time.Hour).Unix()))
 	if err != nil {
 		return out, err
 	}
@@ -87,7 +87,7 @@ func (c *Core) emailSettings(ctx context.Context) (apitypes.EmailSettings, error
 		if err != nil {
 			return out, err
 		}
-		out.Status.NextAt = ptr(time.Unix(next, 0).UTC())
+		out.Status.NextAt = new(time.Unix(next, 0).UTC())
 	}
 	return out, nil
 }
@@ -272,13 +272,13 @@ func (c *Core) siteName() string {
 }
 
 func (c *Core) emailServerOK(ctx context.Context) {
-	if err := c.store.SetEmailOK(ctx, ptr(now())); err != nil {
+	if err := c.store.SetEmailOK(ctx, new(now())); err != nil {
 		c.log.Error("email: record the server's status", "err", err)
 	}
 }
 
 func (c *Core) emailServerFailed(ctx context.Context, cause error) {
-	if err := c.store.SetEmailError(ctx, store.SetEmailErrorParams{LastError: oneLine(cause.Error()), LastErrorAt: ptr(now())}); err != nil {
+	if err := c.store.SetEmailError(ctx, store.SetEmailErrorParams{LastError: oneLine(cause.Error()), LastErrorAt: new(now())}); err != nil {
 		c.log.Error("email: record the server's status", "err", err)
 	}
 }

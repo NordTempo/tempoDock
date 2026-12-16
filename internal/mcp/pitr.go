@@ -55,6 +55,7 @@ func (h *handler) addPITRTools(s *mcpkit.Server[core.Actor]) {
 				summary = fmt.Sprintf("Restored %s as of %s into %s; %s is untouched. Check %s, then point references at it.", ref, when, to, ref.Service, to)
 			case apitypes.BackupFailed:
 				summary = fmt.Sprintf("Restoring %s as of %s into %s failed: %s. %s is kept for a look.", ref, when, to, res.Restore.Error, to)
+			default:
 			}
 			return mcpkit.Reply{Summary: summary, Data: res}, nil
 		})

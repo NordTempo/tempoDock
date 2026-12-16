@@ -201,7 +201,7 @@ func (c *Core) failed(ctx context.Context, cc *cfConn, attempts int64, err error
 }
 
 func (c *Core) cloudflareTunnels(ctx context.Context, conns map[int64]*cfConn) error {
-	due, err := c.store.ListDueCloudflareTunnels(ctx, ptr(now()))
+	due, err := c.store.ListDueCloudflareTunnels(ctx, new(now()))
 	if err != nil {
 		return err
 	}

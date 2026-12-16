@@ -48,6 +48,7 @@ func AppendCell(dst, v []byte, k CellKind, full bool) []byte {
 		}
 	case CellMasked:
 		return append(dst, MaskedCell...)
+	default:
 	}
 	if full || len(v) <= apitypes.DataCellMaxBytes {
 		return AppendJSONString(dst, v)

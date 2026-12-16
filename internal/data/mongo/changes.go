@@ -149,8 +149,9 @@ func (o op) text() string {
 		return target + ".updateOne(" + wire.Compact(o.filter) + ", " + wire.Compact(o.update) + `, {"collation":{"locale":"simple"}})`
 	case apitypes.DataChangeInsert:
 		return target + ".insertOne(" + wire.Compact(o.doc) + ")"
+	default:
+		return target + ".deleteOne(" + wire.Compact(o.filter) + `, {"collation":{"locale":"simple"}})`
 	}
-	return target + ".deleteOne(" + wire.Compact(o.filter) + `, {"collation":{"locale":"simple"}})`
 }
 
 // Render checks the change and shows the command a commit would run.

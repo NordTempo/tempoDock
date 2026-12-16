@@ -85,8 +85,8 @@ func TestNoQueryScansAGrowingTable(t *testing.T) {
 				continue
 			}
 			table := m[1]
-			if real, ok := aliases[table]; ok {
-				table = real
+			if aliased, ok := aliases[table]; ok {
+				table = aliased
 			}
 			if growingTables[table] {
 				t.Errorf("%s (queries/%s) reads all of %s (%q), a table that grows for as long as Dock runs. "+

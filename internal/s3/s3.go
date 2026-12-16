@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -154,8 +155,8 @@ func (c *Client) HasPrefix(ctx context.Context, prefix string) (bool, error) {
 	return len(objs) > 0, err
 }
 
-func (c *Client) list(ctx context.Context, prefix, token string, max int) (_ []Object, next string, _ error) {
-	q := url.Values{"list-type": {"2"}, "max-keys": {strconv.Itoa(max)}}
+func (c *Client) list(ctx context.Context, prefix, token string, limit int) (_ []Object, next string, _ error) {
+	q := url.Values{"list-type": {"2"}, "max-keys": {strconv.Itoa(limit)}}
 	if prefix != "" {
 		q.Set("prefix", prefix)
 	}
@@ -267,9 +268,7 @@ func (c *Client) do(ctx context.Context, method, key string, query url.Values, b
 	if err != nil {
 		return nil, err
 	}
-	for k, v := range hdr {
-		req.Header[k] = v
-	}
+	maps.Copy(req.Header, hdr)
 	payload := emptyHash
 	if body != nil {
 		req.ContentLength = body.n
@@ -386,7 +385,7 @@ func canonicalQuery(q url.Values) string {
 
 func escape(s string, keepSlash bool) string {
 	var b strings.Builder
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		ch := s[i]
 		switch {
 		case 'A' <= ch && ch <= 'Z', 'a' <= ch && ch <= 'z', '0' <= ch && ch <= '9', ch == '-', ch == '_', ch == '.', ch == '~':

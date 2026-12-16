@@ -435,7 +435,7 @@ func upstreamTags(values []string) string {
 func splitTags(v string) []string {
 	var out []string
 	start, quoted := 0, false
-	for i := 0; i < len(v); i++ {
+	for i := range len(v) {
 		switch v[i] {
 		case '"':
 			quoted = !quoted

@@ -21,23 +21,23 @@ func TestSiteGoalsAndFunnels(t *testing.T) {
 	dev := h.user("dev@x", apitypes.ScopeDeploy)
 	reader := h.user("reader@x", apitypes.ScopeRead)
 	if _, err := h.c.AddSiteGoal(h.ctx, reader, "shop", "shop.example.com", apitypes.CreateGoalRequest{Name: "Signup",
-		GoalStep: apitypes.GoalStep{Kind: "event", Match: "signup"}}); CodeOf(err) != apitypes.CodeForbidden {
+		Kind: "event", Match: "signup"}); CodeOf(err) != apitypes.CodeForbidden {
 		t.Errorf("a reader added a goal: %v", err)
 	}
 	for _, g := range []apitypes.CreateGoalRequest{
-		{Name: "Signup", GoalStep: apitypes.GoalStep{Kind: "event", Match: "signup"}},
-		{Name: "Pricing", GoalStep: apitypes.GoalStep{Kind: "page", Match: "/pric*"}},
+		{Name: "Signup", Kind: "event", Match: "signup"},
+		{Name: "Pricing", Kind: "page", Match: "/pric*"},
 	} {
 		if _, err := h.c.AddSiteGoal(h.ctx, dev, "shop", "shop.example.com", g); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := h.c.AddSiteGoal(h.ctx, dev, "shop", "shop.example.com", apitypes.CreateGoalRequest{Name: "Signup",
-		GoalStep: apitypes.GoalStep{Kind: "page", Match: "/x"}}); CodeOf(err) != apitypes.CodeConflict {
+		Kind: "page", Match: "/x"}); CodeOf(err) != apitypes.CodeConflict {
 		t.Errorf("a second goal named Signup: %v", err)
 	}
 	if _, err := h.c.AddSiteGoal(h.ctx, dev, "shop", "shop.example.com", apitypes.CreateGoalRequest{Name: "Bad",
-		GoalStep: apitypes.GoalStep{Kind: "page", Match: "pricing"}}); CodeOf(err) != apitypes.CodeValidation {
+		Kind: "page", Match: "pricing"}); CodeOf(err) != apitypes.CodeValidation {
 		t.Errorf("a page goal without a /: %v", err)
 	}
 	goals, err := h.c.SiteGoals(h.ctx, reader, "shop", "shop.example.com", StatsQuery{Range: "24h"})

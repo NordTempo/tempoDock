@@ -154,9 +154,8 @@ func (c *Core) planDrain(ctx context.Context, srv store.Server, req apitypes.Dra
 		if err != nil {
 			return plan, err
 		}
-		it := plannedItem{envID: e.ID, DrainItem: apitypes.DrainItem{
-			Project: e.ProjectName, Org: e.OrgSlug, Environment: e.Name, Kind: kind, Status: apitypes.DrainWaiting,
-		}}
+		it := plannedItem{envID: e.ID,
+			Project: e.ProjectName, Org: e.OrgSlug, Environment: e.Name, Kind: kind, Status: apitypes.DrainWaiting}
 		mem, stateful, err := c.envReserve(ctx, e.ID)
 		if err != nil {
 			return plan, err
@@ -361,7 +360,7 @@ func (c *Core) CancelServerDrain(ctx context.Context, a Actor, name string) (api
 		return apitypes.ServerDrain{}, err
 	}
 	if err := c.store.SetServerDrainStatus(ctx, store.SetServerDrainStatusParams{
-		Status: string(apitypes.DrainCancelled), Error: d.Error, FinishedAt: ptr(now()), ID: d.ID,
+		Status: string(apitypes.DrainCancelled), Error: d.Error, FinishedAt: new(now()), ID: d.ID,
 	}); err != nil {
 		return apitypes.ServerDrain{}, err
 	}
@@ -595,7 +594,7 @@ func (c *Core) pauseServerDrain(ctx context.Context, d store.ServerDrain, it sto
 
 func (c *Core) finishServerDrain(ctx context.Context, d store.ServerDrain, items []store.ListServerDrainItemsRow) error {
 	if err := c.store.SetServerDrainStatus(ctx, store.SetServerDrainStatusParams{
-		Status: string(apitypes.DrainSucceeded), FinishedAt: ptr(now()), ID: d.ID,
+		Status: string(apitypes.DrainSucceeded), FinishedAt: new(now()), ID: d.ID,
 	}); err != nil {
 		return err
 	}
@@ -606,6 +605,7 @@ func (c *Core) finishServerDrain(ctx context.Context, d store.ServerDrain, items
 			moved++
 		case apitypes.DrainSkipped:
 			skipped++
+		default:
 		}
 	}
 	name := c.serverName(ctx, d.ServerID)

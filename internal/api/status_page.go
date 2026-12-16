@@ -211,8 +211,9 @@ func statusRank(s apitypes.ComponentStatus) int {
 		return 2
 	case apitypes.StatusMajorOutage:
 		return 3
+	default:
+		return 0
 	}
-	return 0
 }
 
 func statusWhen(t, now time.Time) string {
@@ -257,7 +258,7 @@ func statusPastDays(p apitypes.PublicStatusPage, now time.Time) []statusPast {
 
 func statusText(s string) template.HTML {
 	var b strings.Builder
-	for _, para := range strings.Split(strings.TrimSpace(s), "\n\n") {
+	for para := range strings.SplitSeq(strings.TrimSpace(s), "\n\n") {
 		para = strings.TrimSpace(para)
 		if para == "" {
 			continue

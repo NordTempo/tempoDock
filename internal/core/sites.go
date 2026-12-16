@@ -330,11 +330,11 @@ func (c *Core) ListOrgSites(ctx context.Context, a Actor, rng string) ([]apitype
 	g.SetLimit(orgSitesQueries)
 	for i, s := range sites {
 		goGroup(g, c.log, "reading a site's numbers", func() error {
-			d, err := cl.Dashboard(gctx, analytics.DashboardQuery{Query: analytics.Query{Site: s.ID, From: from, To: to}, Bucket: bucket})
+			d, err := cl.Dashboard(gctx, analytics.DashboardQuery{Site: s.ID, From: from, To: to, Bucket: bucket})
 			if err != nil {
 				return nil
 			}
-			out[i].Overview, out[i].Previous = ptr(toOverview(d.Overview)), ptr(toOverview(d.Previous))
+			out[i].Overview, out[i].Previous = new(toOverview(d.Overview)), new(toOverview(d.Previous))
 			out[i].Series = denseSeries(d.Series, from, to, step)
 			return nil
 		})

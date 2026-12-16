@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -386,19 +387,14 @@ func setupSQL(specs []roleSpec, existing map[string]existingRole, database strin
 }
 
 func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, s)
 }
 
 func scramVerifier(password string) (string, error) {
 	if password == "" {
 		return "", fmt.Errorf("%w: empty password", data.ErrInvalid)
 	}
-	for i := 0; i < len(password); i++ {
+	for i := range len(password) {
 		if password[i] < 0x21 || password[i] > 0x7e {
 			return "", fmt.Errorf("%w: passwords must be printable ASCII", data.ErrInvalid)
 		}

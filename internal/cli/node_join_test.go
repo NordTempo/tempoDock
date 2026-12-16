@@ -34,8 +34,7 @@ import (
 func TestNodeJoinAndRun(t *testing.T) {
 	setup(t)
 	t.Setenv("DOCK_FAKE_RUNTIME", "1")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	quiet := slog.New(slog.DiscardHandler)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

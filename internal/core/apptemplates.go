@@ -58,7 +58,7 @@ func dbAppTemplate(t dbTemplate) apptemplates.Template {
 	return apptemplates.Template{
 		Name: name, Title: t.title, Summary: t.description, Category: "databases", License: t.license,
 		Revision: 1, Main: name, Mark: apptemplates.Mark(name),
-		Services: []apptemplates.Service{{ServiceExport: apitypes.ServiceExport{Name: name, Template: t.name}}},
+		Services: []apptemplates.Service{{Name: name, Template: t.name}},
 	}
 }
 

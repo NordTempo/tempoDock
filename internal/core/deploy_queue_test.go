@@ -165,7 +165,7 @@ func TestParallelBuilds(t *testing.T) {
 // parallel builds aren't set on it while it's online.
 func TestParallelBuildsNeedNewNode(t *testing.T) {
 	p, lab := labPool(t)
-	p.nodes.add(p.ids["homelab"], lab, remote.Hello{Protocol: remote.ConfigureBuilderProtocol - 1, Version: "v0.76.0", Facts: remote.Facts{Ingress: remote.IngressDirect}})
+	p.nodes.add(p.ids["homelab"], lab, remote.Hello{Protocol: remote.ConfigureBuilderProtocol - 1, Version: "v0.76.0", Ingress: remote.IngressDirect})
 	n := 2
 	_, err := p.c.UpdateServer(p.ctx, testSystem, "homelab", apitypes.UpdateServerRequest{ParallelBuilds: &n})
 	if CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "runs dock v0.76.0, which builds one at a time") {

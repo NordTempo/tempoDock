@@ -311,6 +311,7 @@ to move the control plane with, run ` + "`dock admin backup`" + ` on its server.
 					g.io.Successf("Started backup %d of %s; follow it with `dock backup list %s`", run.ID, t.Service, t.flags())
 				case apitypes.BackupSucceeded:
 					g.io.Successf("Backed up %s: snapshot %s, %s, to %s", t.Service, snapshotID(run.Snapshot), bytesize(run.SizeBytes), run.Repository)
+				default:
 				}
 				return nil
 			})

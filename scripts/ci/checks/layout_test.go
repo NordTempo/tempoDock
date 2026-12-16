@@ -48,7 +48,7 @@ var bigFiles = map[string]int{
 	"internal/apitypes/apitypes.go":             1895,
 	"internal/core/env_move.go":                 1759,
 	"internal/cli/analytics.go":                 1733,
-	"internal/analytics/fakestore/fakestore.go": 1726,
+	"internal/analytics/fakestore/fakestore.go": 1641,
 	"internal/node/runtime.go":                  1554,
 }
 

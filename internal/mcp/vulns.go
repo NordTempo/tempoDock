@@ -23,9 +23,9 @@ func (h *handler) addVulnTools(s *mcpkit.Server[core.Actor]) {
 			MinSeverity    string `json:"min_severity,omitempty" doc:"critical, high (default), medium or low."`
 			FixableOnly    bool   `json:"fixable_only,omitempty"`
 		}) (mcpkit.Reply, error) {
-			min := apitypes.VulnSeverity(in.MinSeverity)
-			if min == "" {
-				min = apitypes.VulnHigh
+			minSeverity := apitypes.VulnSeverity(in.MinSeverity)
+			if minSeverity == "" {
+				minSeverity = apitypes.VulnHigh
 			}
 			if in.Service != "" {
 				if in.ProductionOnly && in.Environment == "" && c.Actor.EnvironmentName == "" {
@@ -46,7 +46,7 @@ func (h *handler) addVulnTools(s *mcpkit.Server[core.Actor]) {
 				}
 				return mcpkit.Reply{Summary: serviceVulnSummary(in.Service, d), Data: d}, nil
 			}
-			r, err := h.core.OrgFindings(ctx, c.Actor, in.ProductionOnly, min)
+			r, err := h.core.OrgFindings(ctx, c.Actor, in.ProductionOnly, minSeverity)
 			if err != nil {
 				return mcpkit.Reply{}, err
 			}

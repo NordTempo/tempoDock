@@ -94,8 +94,9 @@ func (s ssoState) presetIssuer(kind apitypes.SSOKind, w apitypes.SSOWhere) (stri
 			return base + "/realms/" + realm, nil
 		}
 		return base + "/application/o/" + realm + "/", nil
+	default:
+		return "", fmt.Errorf("presetIssuer: %s is not a named kind", kind)
 	}
-	return "", fmt.Errorf("presetIssuer: %s is not a named kind", kind)
 }
 
 func whereWords(kind apitypes.SSOKind) string {
@@ -108,8 +109,9 @@ func whereWords(kind apitypes.SSOKind) string {
 		return "a domain (its base URL) and a realm"
 	case apitypes.SSOAuthentik:
 		return "a domain (its base URL) and a realm (the application's slug)"
+	default:
+		return "only a domain"
 	}
-	return "only a domain"
 }
 
 func (s ssoState) ssoWhere(kind apitypes.SSOKind, issuer string) apitypes.SSOWhere {
@@ -125,8 +127,9 @@ func (s ssoState) ssoWhere(kind apitypes.SSOKind, issuer string) apitypes.SSOWhe
 	case apitypes.SSOAuthentik:
 		base, slug, _ := strings.Cut(issuer, "/application/o/")
 		return apitypes.SSOWhere{Domain: base, Realm: strings.TrimSuffix(slug, "/")}
+	default:
+		return apitypes.SSOWhere{}
 	}
-	return apitypes.SSOWhere{}
 }
 
 func (s ssoState) resolveIssuer(ctx context.Context, log *slog.Logger, kind apitypes.SSOKind, issuer string) (string, error) {
@@ -177,7 +180,7 @@ func validTenant(s string) (string, error) {
 	case isUUID(s):
 		return s, nil
 	}
-	for _, label := range strings.Split(s, ".") {
+	for label := range strings.SplitSeq(s, ".") {
 		if label == "" || strings.Trim(label, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
 			return "", invalid("tenant %q is not a tenant ID or a domain like contoso.onmicrosoft.com", s)
 		}

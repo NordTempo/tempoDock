@@ -2,6 +2,7 @@ package caddy
 
 import (
 	"encoding/base64"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,9 +18,7 @@ import (
 func checkRequest(key []byte, method, uri string, header http.Header) *http.Request {
 	r := httptest.NewRequest(http.MethodGet, "/internal/caddy/access", nil)
 	r.Host = "app.example.com"
-	for k, v := range header {
-		r.Header[k] = v
-	}
+	maps.Copy(r.Header, header)
 	r.Header.Set(accessKeyHeader, base64.RawURLEncoding.EncodeToString(key))
 	r.Header.Set(accessLoginHeader, "https://dock.example.com/access")
 	r.Header.Set(forwardedMethod, method)

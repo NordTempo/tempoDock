@@ -127,9 +127,7 @@ var (
 // a loop that panics at once restarts at most once a minute.
 func (c *Core) goLoop(what string, loop func()) {
 
-	c.wg.Add(1)
-	go func() {
-		defer c.wg.Done()
+	c.wg.Go(func() {
 		wait := loopRestartMin
 		for {
 			started := time.Now()
@@ -149,7 +147,7 @@ func (c *Core) goLoop(what string, loop func()) {
 			wait = min(wait*2, loopRestartMax)
 			c.wg.Add(1)
 		}
-	}()
+	})
 }
 
 // ranLoop runs loop and reports whether it returned; false after a panic.

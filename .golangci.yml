@@ -13,7 +13,20 @@ linters:
     - nolintlint
     - depguard
     - forbidigo
+    - copyloopvar
+    - predeclared
+    - intrange
+    - modernize
+    - exhaustive
   settings:
+    # A switch on an enum lists every value or says default: what to do
+    # with the rest, so a new value can't slip through one unseen.
+    exhaustive:
+      default-signifies-exhaustive: true
+    # A strings.Builder for a few appends reads worse than +=.
+    modernize:
+      disable:
+        - stringsbuilder
     # The package boundaries the architecture rests on. Each desc says
     # where the code belongs instead.
     depguard:

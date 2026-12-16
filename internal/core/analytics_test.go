@@ -155,7 +155,7 @@ func analyticsPool(t *testing.T) (*pool, *fake.Runtime) {
 }
 
 // analyticsHello is a server on this protocol.
-var analyticsHello = remote.Hello{Version: "v0.12.1", Protocol: remote.Protocol, Arch: "arm64", Facts: remote.Facts{Ingress: remote.IngressDirect}}
+var analyticsHello = remote.Hello{Version: "v0.12.1", Protocol: remote.Protocol, Arch: "arm64", Ingress: remote.IngressDirect}
 
 // visitors are the visitor numbers of a fake store's events, sorted.
 func visitors(s *fakestore.Store) []uint64 {

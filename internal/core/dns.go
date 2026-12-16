@@ -587,8 +587,9 @@ func dnsCheckParallel(kind dnsprovider.Kind) int {
 	switch kind {
 	case dnsprovider.Route53, dnsprovider.Porkbun:
 		return 1
+	default:
+		return 8
 	}
-	return 8
 }
 
 // checkDNS signs in with creds, lists the zones and reads one name in

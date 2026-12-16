@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,9 +25,7 @@ func site(t *testing.T, html string, header http.Header, docks bool) string {
 			_, _ = w.Write([]byte("(function(){})()"))
 			return
 		}
-		for k, v := range header {
-			w.Header()[k] = v
-		}
+		maps.Copy(w.Header(), header)
 		if loc := header.Get("Location"); loc != "" {
 			w.WriteHeader(http.StatusMovedPermanently)
 			return

@@ -84,8 +84,9 @@ func (s storageSpec) where() string {
 		return "SFTP server " + s.User + "@" + s.Endpoint
 	case apitypes.StorageWebDAV:
 		return "WebDAV folder " + s.Endpoint
+	default:
+		return "bucket " + s.Bucket + " at " + s.Endpoint
 	}
-	return "bucket " + s.Bucket + " at " + s.Endpoint
 }
 
 // ListStorage returns the storage connections, by name.
@@ -147,7 +148,7 @@ func newStorageSpec(req apitypes.CreateStorageRequest, login bool) (storageSpec,
 	s := storageSpec{
 		Kind: req.Kind, Endpoint: strings.TrimSpace(req.Endpoint),
 		User: strings.TrimSpace(req.User), HostKey: strings.TrimSpace(req.HostKey),
-		storageKeys: storageKeys{Password: req.Password, PrivateKey: strings.TrimSpace(req.PrivateKey)},
+		Password: req.Password, PrivateKey: strings.TrimSpace(req.PrivateKey),
 	}
 	switch s.Kind {
 	case "", apitypes.StorageS3:
@@ -193,6 +194,7 @@ func (s *storageSpec) normalize(login bool) error {
 			return invalid("a WebDAV folder needs a user and a password")
 		}
 		s.HostKey, s.PrivateKey = "", ""
+	default:
 	}
 	return nil
 }

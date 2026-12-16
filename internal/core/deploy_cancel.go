@@ -105,6 +105,7 @@ func (r *deployRun) stop(by string, ss svcScope, number int64) error {
 		return conflict("release %d of %s is already switching traffic, too late to cancel; once it is live, roll back with `dock rollback -s %s -e %s` if needed", number, ss, ss.svc.Name, ss.env.Name)
 	case runFinished:
 		return conflict("release %d of %s already finished; nothing to cancel", number, ss)
+	default:
 	}
 	return nil
 }

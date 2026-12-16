@@ -30,7 +30,7 @@ func BenchmarkClientDashboard(b *testing.B) {
 	if _, err := c.Write(ctx, "server-1", 1, events); err != nil {
 		b.Fatal(err)
 	}
-	q := analytics.DashboardQuery{Query: analytics.Query{Site: 1, From: t.UnixMilli(), To: t.Add(24 * time.Hour).UnixMilli()},
+	q := analytics.DashboardQuery{Site: 1, From: t.UnixMilli(), To: t.Add(24 * time.Hour).UnixMilli(),
 		Bucket: analytics.BucketHour, Limit: 10, Dimensions: []analytics.Dimension{analytics.DimPage, analytics.DimEntryPage, analytics.DimReferrer,
 			analytics.DimChannel, analytics.DimCountry, analytics.DimBrowser, analytics.DimDevice, analytics.DimEvent, analytics.DimService}}
 	for _, old := range []bool{false, true} {

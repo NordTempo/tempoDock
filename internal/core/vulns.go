@@ -173,7 +173,7 @@ func (c *Core) scanWaitReason(ctx context.Context) func(production bool) string 
 }
 
 func (c *Core) scanWaitFor(servers []store.Server) func(production bool) string {
-	any := slices.ContainsFunc(servers, c.canBuild)
+	anyBuilder := slices.ContainsFunc(servers, c.canBuild)
 	prod, nonProd := false, false
 	for s := range c.scanRoles(servers) {
 		prod, nonProd = prod || s.ScansProduction, nonProd || s.ScansNonProduction
@@ -181,7 +181,7 @@ func (c *Core) scanWaitFor(servers []store.Server) func(production bool) string 
 	onlineProd, onlineNonProd := c.scanKinds(servers)
 	return func(production bool) string {
 		switch {
-		case !any:
+		case !anyBuilder:
 			return "No server builds images, and only builders scan; make one a builder with `dock server update NAME --builder`"
 		case production && !prod:
 			return "No builder scans production images; let one with `dock server update NAME --scans all`"
@@ -235,7 +235,7 @@ func (c *Core) imageDetail(ctx context.Context, a Actor, scanID int64, name stri
 	if err != nil {
 		return apitypes.ImageDetail{}, err
 	}
-	ignores, err := c.store.ListVulnIgnores(ctx, store.ListVulnIgnoresParams{OrgID: a.OrgID, Cutoff: ptr(now().Unix())})
+	ignores, err := c.store.ListVulnIgnores(ctx, store.ListVulnIgnoresParams{OrgID: a.OrgID, Cutoff: new(now().Unix())})
 	if err != nil {
 		return apitypes.ImageDetail{}, err
 	}
@@ -481,7 +481,7 @@ func (c *Core) ScanningStatus(ctx context.Context, a Actor) (apitypes.ScanningSt
 		b := apitypes.ScanningServer{Server: s.Name, Production: s.ScansProduction, NonProduction: s.ScansNonProduction, Error: s.ScanError,
 			Imported: out.Imported != "" && s.ScanDbImport == out.Imported}
 		if s.ScanDbBuiltAt != nil {
-			b.DatabaseBuilt = ptr(time.Unix(*s.ScanDbBuiltAt, 0).UTC())
+			b.DatabaseBuilt = new(time.Unix(*s.ScanDbBuiltAt, 0).UTC())
 		}
 		out.Builders = append(out.Builders, b)
 	}
@@ -544,21 +544,21 @@ func toImageScan(s store.ImageScan, name string) apitypes.ImageScan {
 	out := apitypes.ImageScan{
 		ID: s.ID, State: apitypes.ScanState(s.State), Image: name, Built: s.LocalRef != "", Digest: strings.TrimPrefix(s.ImageKey, "local:"),
 		Distro: s.Distro, Packages: int(s.Packages), Truncated: int(s.Truncated), WorstFix: apitypes.FixKind(s.WorstFix), Error: s.Error,
-		VulnCounts: apitypes.VulnCounts{Critical: int(s.Critical), High: int(s.High), Medium: int(s.Medium), Low: int(s.Low), Other: int(s.Other), Fixable: int(s.Fixable), KEV: int(s.Kev)},
+		Critical: int(s.Critical), High: int(s.High), Medium: int(s.Medium), Low: int(s.Low), Other: int(s.Other), Fixable: int(s.Fixable), KEV: int(s.Kev),
 	}
 	if strings.HasPrefix(s.ImageKey, "release:") {
 		out.Digest = ""
 	}
 	if s.MatchedAt != nil {
-		out.ScannedAt = ptr(time.Unix(*s.MatchedAt, 0).UTC())
+		out.ScannedAt = new(time.Unix(*s.MatchedAt, 0).UTC())
 	}
 	if s.DbBuiltAt != nil {
-		out.DatabaseBuilt = ptr(time.Unix(*s.DbBuiltAt, 0).UTC())
+		out.DatabaseBuilt = new(time.Unix(*s.DbBuiltAt, 0).UTC())
 	}
 	if s.BaseImage != "" {
 		out.Base = &apitypes.ImageBase{Image: s.BaseImage, Digest: s.BaseDigest, Moved: s.BaseMoved != 0, Latest: s.BaseLatest, Own: s.BaseDigest == s.ImageKey}
 		if s.BaseCheckedAt != nil {
-			out.Base.CheckedAt = ptr(time.Unix(*s.BaseCheckedAt, 0).UTC())
+			out.Base.CheckedAt = new(time.Unix(*s.BaseCheckedAt, 0).UTC())
 		}
 	}
 	return out
@@ -590,8 +590,9 @@ func severityName(s node.Severity) apitypes.VulnSeverity {
 		return apitypes.VulnLow
 	case node.SeverityNegligible:
 		return apitypes.VulnNegligible
+	default:
+		return apitypes.VulnUnknown
 	}
-	return apitypes.VulnUnknown
 }
 
 func severityLevel(s apitypes.VulnSeverity) node.Severity {

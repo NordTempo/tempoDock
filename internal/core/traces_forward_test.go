@@ -147,7 +147,7 @@ func TestBoundLinesByReleaseAge(t *testing.T) {
 // start, old lines aren't judged by the time they are forwarded at.
 func TestSpoolClock(t *testing.T) {
 	t0 := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	at := func(min int) time.Time { return t0.Add(time.Duration(min) * time.Minute) }
+	at := func(minute int) time.Time { return t0.Add(time.Duration(minute) * time.Minute) }
 	var k spoolClock
 	if got := k.at(at(0)); !got.IsZero() {
 		t.Errorf("before it ever kept up: %v, want no time", got)

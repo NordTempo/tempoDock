@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 )
 
@@ -73,8 +74,7 @@ func (s *sessions) begin() { s.journal = make([]undo, 0, 16) }
 func (s *sessions) commit() { s.journal = nil }
 
 func (s *sessions) rollback() {
-	for i := len(s.journal) - 1; i >= 0; i-- {
-		u := s.journal[i]
+	for _, u := range slices.Backward(s.journal) {
 		if !u.had {
 			delete(s.m, u.key)
 			continue

@@ -489,7 +489,7 @@ func TestFailedReleaseErrorsKeepTheRealOnes(t *testing.T) {
 		t.Fatalf("while release 2 deploys: %d alerts, issues %q; want none", len(events), titles())
 	}
 	h.c.stops.mark(releaseKey{svc, 2}, stop)
-	if err := h.c.store.FailRelease(h.ctx, store.FailReleaseParams{Error: "health check failed", ErrorCode: string(apitypes.CodeHealthCheckFailed), FinishedAt: ptr(at), ID: rel.ID}); err != nil {
+	if err := h.c.store.FailRelease(h.ctx, store.FailReleaseParams{Error: "health check failed", ErrorCode: string(apitypes.CodeHealthCheckFailed), FinishedAt: new(at), ID: rel.ID}); err != nil {
 		t.Fatal(err)
 	}
 	// The held errors went back into the daemon's sink: the app's own

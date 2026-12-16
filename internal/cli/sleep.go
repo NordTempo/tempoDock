@@ -186,6 +186,7 @@ func sleepWords(sl *apitypes.EnvironmentSleep) string {
 		return "waking"
 	case apitypes.SleepGoing:
 		return "going to sleep"
+	default:
 	}
 	switch {
 	case sl.Blocked != "":

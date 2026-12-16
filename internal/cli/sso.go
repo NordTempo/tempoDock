@@ -176,7 +176,7 @@ Register Dock at the provider with the redirect URL ` + "`dock sso list`" + ` sh
 			}
 			p, err := send[apitypes.SSOProvider](cmd.Context(), s, http.MethodPost, apiPrefix+"/platform/sso-providers", apitypes.CreateSSOProviderRequest{
 				Name: args[0], Kind: kind, Label: f.label, Issuer: f.issuer, ClientID: f.clientID, ClientSecret: secret,
-				SSOWhere: apitypes.SSOWhere{Tenant: f.tenant, Domain: f.domain, Realm: f.realm},
+				Tenant: f.tenant, Domain: f.domain, Realm: f.realm,
 			})
 			if err != nil {
 				return err

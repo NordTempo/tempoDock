@@ -580,6 +580,7 @@ func TestMoveWithoutDowntime(t *testing.T) {
 			i := slices.IndexFunc(lab.Routes(), func(r node.Route) bool { return slices.Contains(r.Hostnames, "shop.example.com") })
 			held = i >= 0 && lab.Routes()[i].Hold
 			_, restarted = p.c.Restart(p.ctx, testSystem, web)
+		default:
 		}
 	}
 	if _, err := p.c.MoveEnvironment(p.ctx, testSystem, staging, apitypes.MoveEnvironmentRequest{To: p.ids2name("cp")}); err != nil {
@@ -823,7 +824,7 @@ func TestMoveKeepsOneGeneratedDomainPerServer(t *testing.T) {
 	staging := EnvRef{"shop", "staging"}
 	cp := p.ids2name("cp")
 	for name, base := range map[string]string{"homelab": "lab.example.dev", cp: "cp.example.dev"} {
-		if _, err := p.c.UpdateServer(p.ctx, testSystem, name, apitypes.UpdateServerRequest{BaseDomain: ptr(base)}); err != nil {
+		if _, err := p.c.UpdateServer(p.ctx, testSystem, name, apitypes.UpdateServerRequest{BaseDomain: new(base)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -901,7 +902,7 @@ func TestMoveWithNestedBaseDomains(t *testing.T) {
 	staging := EnvRef{"shop", "staging"}
 	cp := p.ids2name("cp")
 	for name, base := range map[string]string{"homelab": "lab.example.dev", cp: "example.dev"} {
-		if _, err := p.c.UpdateServer(p.ctx, testSystem, name, apitypes.UpdateServerRequest{BaseDomain: ptr(base)}); err != nil {
+		if _, err := p.c.UpdateServer(p.ctx, testSystem, name, apitypes.UpdateServerRequest{BaseDomain: new(base)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -989,7 +990,7 @@ func TestForwardLeavesOutOtherServersNames(t *testing.T) {
 	p, lab, _, web, _ := movePool(t)
 	cp := p.ids2name("cp")
 	for name, base := range map[string]string{"homelab": "lab.example.dev", cp: "cp.example.dev"} {
-		if _, err := p.c.UpdateServer(p.ctx, testSystem, name, apitypes.UpdateServerRequest{BaseDomain: ptr(base)}); err != nil {
+		if _, err := p.c.UpdateServer(p.ctx, testSystem, name, apitypes.UpdateServerRequest{BaseDomain: new(base)}); err != nil {
 			t.Fatal(err)
 		}
 	}

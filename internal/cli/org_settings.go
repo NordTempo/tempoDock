@@ -126,8 +126,9 @@ func inviteMailNote(m apitypes.InviteMail) string {
 		return "Not emailed: Dock has no public address for the link (`dock address set`). Send them the link; " + once
 	case apitypes.InviteMailRefused:
 		return "Not emailed: " + m.Error + ". Send them the link; " + once
+	default:
+		return "Dock's email isn't set up, so send them the link; " + once
 	}
-	return "Dock's email isn't set up, so send them the link; " + once
 }
 
 func inviteMail(m *apitypes.InviteMail) string {

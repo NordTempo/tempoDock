@@ -368,6 +368,7 @@ func (d *deployment) image(ctx context.Context) (string, error) {
 			return "", step(apitypes.CodeBuildFailed, "pull %s: %w", ref, err)
 		}
 		return id, nil
+	default:
 	}
 
 	ok, err := d.rt.HasImage(ctx, ref)
@@ -601,7 +602,7 @@ func (d *deployment) cutover(ctx context.Context) error {
 				return err
 			}
 		}
-		return q.ActivateRelease(ctx, store.ActivateReleaseParams{FinishedAt: ptr(now()), ID: d.rel.ID})
+		return q.ActivateRelease(ctx, store.ActivateReleaseParams{FinishedAt: new(now()), ID: d.rel.ID})
 	})
 	if err != nil {
 		c.setStatus(d.ss, prev)
@@ -761,7 +762,7 @@ const (
 )
 
 func (c *Core) markFailed(rel store.Release, code apitypes.ErrorCode, msg string) {
-	p := store.FailReleaseParams{Error: msg, ErrorCode: string(code), FinishedAt: ptr(now()), ID: rel.ID}
+	p := store.FailReleaseParams{Error: msg, ErrorCode: string(code), FinishedAt: new(now()), ID: rel.ID}
 	delay := failRetryDelay
 	for attempt := 1; ; attempt++ {
 		ctx, cancel := context.WithTimeout(c.ctx, failWriteTimeout)
@@ -1078,8 +1079,6 @@ func (c *Core) freePort(ctx context.Context, releaseID int64) {
 		c.log.Error("free host port", "release", releaseID, "err", err)
 	}
 }
-
-func ptr[T any](v T) *T { return &v }
 
 func (c *Core) buildLogPath(releaseID int64) string {
 	return filepath.Join(c.cfg.DataDir, "builds", strconv.FormatInt(releaseID, 10)+".log")

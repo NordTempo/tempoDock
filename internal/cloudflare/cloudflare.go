@@ -72,12 +72,7 @@ func (e *Error) Error() string {
 
 // Has reports whether Cloudflare named code among the errors.
 func (e *Error) Has(code int) bool {
-	for _, c := range e.Codes {
-		if c == code {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(e.Codes, code)
 }
 
 // Temporary reports whether trying again later may work: Cloudflare
@@ -521,8 +516,7 @@ func (c *Client) call(ctx context.Context, op, method, path string, q url.Values
 			return 0, ctx.Err()
 		}
 
-		var ue *url.Error
-		if errors.As(err, &ue) {
+		if ue, ok := errors.AsType[*url.Error](err); ok {
 			err = ue.Err
 		}
 		return 0, &Error{Op: op, Message: err.Error()}

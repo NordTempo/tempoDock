@@ -241,9 +241,9 @@ func (s *session) refreshLinkedProject(ctx context.Context) error {
 	p, err := get[apitypes.Project](ctx, s, apiPrefix+"/project-ids/"+url.PathEscape(s.link.Project.ID))
 	if err != nil {
 		if e, ok := errors.AsType[*output.Error](err); ok {
-			copy := *e
-			copy.Hint = "Check the project and organization, then link this directory again with `dock link -p <project>`."
-			return &copy
+			dup := *e
+			dup.Hint = "Check the project and organization, then link this directory again with `dock link -p <project>`."
+			return &dup
 		}
 		return err
 	}

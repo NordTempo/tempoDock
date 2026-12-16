@@ -26,7 +26,7 @@ var permByName = func() map[string]Perm {
 
 func partsPerms(parts string) Perms {
 	var s Perms
-	for _, part := range strings.Fields(parts) {
+	for part := range strings.FieldsSeq(parts) {
 		if p, ok := rolePerms(part); ok {
 			s |= p
 		} else if p, ok := permByName[part]; ok {
@@ -90,7 +90,7 @@ func roleName(name string) (string, error) {
 
 func toRole(r store.Role, uses []store.RoleUsesRow) apitypes.Role {
 	out := apitypes.Role{ID: r.ID, Name: r.Name, Description: r.Description, Includes: []string{}, Permissions: []string{}, Holds: []string{}, Groups: []string{}, People: []string{}}
-	for _, part := range strings.Fields(r.Parts) {
+	for part := range strings.FieldsSeq(r.Parts) {
 		if _, ok := rolePerms(part); ok {
 			out.Includes = append(out.Includes, part)
 		} else {

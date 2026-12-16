@@ -75,7 +75,7 @@ func (s *Server) hostShellSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var ticket string
-	for _, p := range strings.Split(r.Header.Get("Sec-WebSocket-Protocol"), ",") {
+	for p := range strings.SplitSeq(r.Header.Get("Sec-WebSocket-Protocol"), ",") {
 		if p = strings.TrimSpace(p); p != apitypes.HostShellProtocol {
 			ticket = p
 		}

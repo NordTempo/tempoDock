@@ -61,8 +61,8 @@ func TestBootstrapsAreOneScript(t *testing.T) {
 		t.Errorf("%s differs from %s by more than its script= line: make it again with the sed in this test's comment", bootstrapCLI, bootstrapServer)
 	}
 	// Every release the script accepts as the latest is a signed one.
-	if min := bootstrapMinimum(t); !IsRelease(min) || !SignatureRequired(min) {
-		t.Errorf("minimum %s must be a release from %s on", min, FirstSignedRelease)
+	if minimum := bootstrapMinimum(t); !IsRelease(minimum) || !SignatureRequired(minimum) {
+		t.Errorf("minimum %s must be a release from %s on", minimum, FirstSignedRelease)
 	}
 }
 

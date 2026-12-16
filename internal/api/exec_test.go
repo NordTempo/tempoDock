@@ -76,6 +76,7 @@ func TestExecSocket(t *testing.T) {
 				t.Fatal(err)
 			}
 			done = true
+		default:
 		}
 	}
 	if out.String() != "hello" || end.ExitCode == nil || *end.ExitCode != 0 {

@@ -137,6 +137,7 @@ func filtered(p *params, q analytics.Query, from, to int64, onAnyKind bool) stri
 			fmt.Fprintf(&b, " AND session_id IN (SELECT session_id FROM events WHERE %s AND kind = %d GROUP BY session_id HAVING %s%s)",
 				scope, analytics.KindPageview, exitPage, cmp)
 			continue
+		default:
 		}
 		c := columns[f.Dimension]
 		if c.kind != 0 && (!onAnyKind || f.Dimension != analytics.DimPage) {
@@ -291,6 +292,7 @@ func breakdownSQL(q analytics.BreakdownQuery, w string) string {
 		return fmt.Sprintf(`SELECT v, %s, count(*) FROM (
     SELECT %s AS v, any_value(visitor_id) AS vis FROM events WHERE %s AND kind = %d GROUP BY session_id
 ) GROUP BY v`, distinct(q.Query, "vis"), exitPage, w, analytics.KindPageview)
+	default:
 	}
 	c := columns[q.Dimension]
 	kind := ""

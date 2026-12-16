@@ -63,9 +63,9 @@ func major(s string) string {
 }
 
 func osVersion(ua, mark string) string {
-	i := strings.Index(ua, mark)
-	if i < 0 {
+	_, after, ok := strings.Cut(ua, mark)
+	if !ok {
 		return ""
 	}
-	return major(ua[i+len(mark):])
+	return major(after)
 }

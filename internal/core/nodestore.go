@@ -77,7 +77,7 @@ func (s nodeStore) NodeKey(ctx context.Context, fingerprint string) (remote.Node
 		return remote.NodeKey{}, false, err
 	}
 	next := srv.NextKeyFingerprint != nil && *srv.NextKeyFingerprint == fingerprint
-	return remote.NodeKey{Server: remote.Server{ID: srv.ID, Name: srv.Name}, Next: next}, true, nil
+	return remote.NodeKey{ID: srv.ID, Name: srv.Name, Next: next}, true, nil
 }
 
 // Join implements remote.Store: in one transaction it consumes the token,

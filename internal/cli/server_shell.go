@@ -82,6 +82,7 @@ func hostShellExit(end apitypes.HostShellEnd) error {
 		e.Exit, e.Hint = output.ExitUnreachable, "`dock server list` shows whether the server is online."
 	case apitypes.CodeForbidden:
 		e.Exit = output.ExitAuth
+	default:
 	}
 	return e
 }

@@ -40,8 +40,9 @@ func (c *Core) hostOf(conn store.GitConnection) gitHost {
 		return gitlabClient{c.forge(conn, "GitLab", "/api/v4", "Bearer ")}
 	case apitypes.Gitea:
 		return giteaClient{c.forge(conn, "Gitea", "/api/v1", "token ")}
+	default:
+		return c.git.github
 	}
-	return c.git.github
 }
 
 func (c *Core) forge(conn store.GitConnection, kind, api, auth string) forgeClient {
@@ -224,6 +225,7 @@ func validHostRepo(t gitRepoTarget) error {
 		if !ok {
 			return invalid("%q is not a repository; use owner/name", t.repo)
 		}
+	default:
 	}
 	return nil
 }

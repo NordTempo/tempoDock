@@ -182,7 +182,7 @@ func (c *Core) usePasskey(ctx context.Context, pu *passkeyUser, cred *webauthn.C
 		return err
 	}
 	f := pu.factors[i]
-	n, err := c.store.UsePasskey(ctx, store.UsePasskeyParams{Secret: sealed, Now: ptr(now()), ID: f.ID, Old: f.Secret})
+	n, err := c.store.UsePasskey(ctx, store.UsePasskeyParams{Secret: sealed, Now: new(now()), ID: f.ID, Old: f.Secret})
 	if err != nil {
 		return err
 	}

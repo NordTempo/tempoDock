@@ -49,7 +49,7 @@ func (c *Core) SiteReplays(ctx context.Context, a Actor, project, name string, q
 		out.StoreError = analyticsOff
 		return out, nil
 	}
-	list, err := cl.Replays(ctx, analytics.ReplaysQuery{Query: analytics.Query{Site: s.site.ID, From: from, To: to, Filters: q.Filters},
+	list, err := cl.Replays(ctx, analytics.ReplaysQuery{Site: s.site.ID, From: from, To: to, Filters: q.Filters,
 		ErrorsOnly: errorsOnly, Limit: min(max(limit, 1), analytics.MaxReplays)})
 	if out.StoreOnline, out.StoreError, err = storeStatus(err); err != nil || !out.StoreOnline {
 		return out, err

@@ -48,7 +48,7 @@ func idLike(seg string) bool {
 		return false
 	}
 	digits, hex, token := 0, true, true
-	for i := 0; i < len(seg); i++ {
+	for i := range len(seg) {
 		c := seg[i]
 		switch {
 		case c >= '0' && c <= '9':

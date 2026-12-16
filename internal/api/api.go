@@ -277,16 +277,16 @@ func statusForCode(code apitypes.ErrorCode) int {
 		return http.StatusGone
 	case apitypes.CodeEnvironmentLocked:
 		return http.StatusLocked
+	default:
+		return http.StatusInternalServerError
 	}
-	return http.StatusInternalServerError
 }
 
 func (s *Server) problem(err error) error {
 	if ae, ok := errors.AsType[*apitypes.Error](err); ok {
 		return ae
 	}
-	var ce *core.Error
-	if errors.As(err, &ce) {
+	if ce, ok := errors.AsType[*core.Error](err); ok {
 		status := statusForCode(ce.Code)
 		e := &apitypes.Error{Status: status, Title: http.StatusText(status), Detail: ce.Msg, Code: ce.Code, Release: ce.Release}
 		e.Refusal = ce.Refusal

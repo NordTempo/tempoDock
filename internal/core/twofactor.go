@@ -245,7 +245,7 @@ func (c *Core) checkFactor(ctx context.Context, purpose string, u store.User, se
 	}
 	switch {
 	case CodeOf(err) == apitypes.CodeUnauthorized:
-		if _, ferr := c.store.FailFactor(ctx, store.FailFactorParams{Now: ptr(now()), ID: u.ID}); ferr != nil {
+		if _, ferr := c.store.FailFactor(ctx, store.FailFactorParams{Now: new(now()), ID: u.ID}); ferr != nil {
 			return "", ferr
 		}
 	case err == nil:
@@ -300,7 +300,7 @@ func (c *Core) checkTOTP(ctx context.Context, u store.User, code string) error {
 		if !ok {
 			break
 		}
-		n, err := c.store.UseTOTPStep(ctx, store.UseTOTPStepParams{Step: step, Now: ptr(now()), ID: f.ID})
+		n, err := c.store.UseTOTPStep(ctx, store.UseTOTPStepParams{Step: step, Now: new(now()), ID: f.ID})
 		if err != nil {
 			return err
 		}
@@ -313,7 +313,7 @@ func (c *Core) checkTOTP(ctx context.Context, u store.User, code string) error {
 }
 
 func (c *Core) useRecoveryCode(ctx context.Context, u store.User, code string) error {
-	n, err := c.store.UseRecoveryCode(ctx, store.UseRecoveryCodeParams{Now: ptr(now()), UserID: u.ID, Hash: hashSecret(normalizeRecoveryCode(code))})
+	n, err := c.store.UseRecoveryCode(ctx, store.UseRecoveryCodeParams{Now: new(now()), UserID: u.ID, Hash: hashSecret(normalizeRecoveryCode(code))})
 	if err != nil {
 		return err
 	}
@@ -422,7 +422,7 @@ func (c *Core) Reauth(ctx context.Context, a Actor, v apitypes.Verification, cli
 	if err != nil {
 		return err
 	}
-	return c.store.SetSessionFactor(ctx, store.SetSessionFactorParams{Factor: cmp.Or(a.Factor, factor), VerifiedAt: ptr(now()), ID: a.SessionID})
+	return c.store.SetSessionFactor(ctx, store.SetSessionFactorParams{Factor: cmp.Or(a.Factor, factor), VerifiedAt: new(now()), ID: a.SessionID})
 }
 
 // TwoFactor returns the caller's second factors.
@@ -517,12 +517,12 @@ func (c *Core) addFactor(ctx context.Context, a Actor, u store.User, p store.Cre
 			return err
 		}
 		if step > 0 {
-			if _, err := q.UseTOTPStep(ctx, store.UseTOTPStepParams{Step: step, Now: ptr(now()), ID: f.ID}); err != nil {
+			if _, err := q.UseTOTPStep(ctx, store.UseTOTPStepParams{Step: step, Now: new(now()), ID: f.ID}); err != nil {
 				return err
 			}
 		}
 		out.Factor = toFactor(f)
-		if err := q.SetSessionFactor(ctx, store.SetSessionFactorParams{Factor: cmp.Or(a.Factor, p.Kind), VerifiedAt: ptr(now()), ID: a.SessionID}); err != nil {
+		if err := q.SetSessionFactor(ctx, store.SetSessionFactorParams{Factor: cmp.Or(a.Factor, p.Kind), VerifiedAt: new(now()), ID: a.SessionID}); err != nil {
 			return err
 		}
 		if n > 0 {

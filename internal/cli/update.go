@@ -195,6 +195,7 @@ func waitUpdate(ctx context.Context, g *globals, s *session, st apitypes.UpdateS
 				g.io.Progressf("Verified; the control plane is updating itself...")
 			case apitypes.UpdateServers:
 				g.io.Progressf("The control plane runs %s; updating the nodes...", st.Version)
+			default:
 			}
 		}
 	}

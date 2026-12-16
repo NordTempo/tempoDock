@@ -133,6 +133,7 @@ func (h *handler) addSnapshotTools(s *mcpkit.Server[core.Actor]) {
 				summary = fmt.Sprintf("Restoring snapshot %d into %s failed: %s. %s is kept for a look.", in.Snapshot, r.To, r.Error, r.To)
 			case apitypes.BackupRunning:
 				summary += " list_snapshots shows when it is done."
+			default:
 			}
 			return mcpkit.Reply{Summary: summary, Data: res}, nil
 		})

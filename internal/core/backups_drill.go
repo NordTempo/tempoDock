@@ -146,7 +146,7 @@ func (c *Core) latestDrill(ctx context.Context, ss svcScope) (*apitypes.BackupCh
 	if err != nil {
 		return nil, err
 	}
-	return ptr(toBackupCheck(r, "", ss.svc.Name)), nil
+	return new(toBackupCheck(r, "", ss.svc.Name)), nil
 }
 
 func shortSnapshot(id string) string { return id[:min(8, len(id))] }
@@ -160,7 +160,7 @@ func (c *Core) runDrill(ctx context.Context, ss svcScope, row store.BackupCheck,
 	if ctx.Err() != nil {
 		return apitypes.BackupRunning
 	}
-	fin := store.FinishBackupCheckParams{Status: string(status), Detail: detail, FinishedAt: ptr(now()), ID: row.ID}
+	fin := store.FinishBackupCheckParams{Status: string(status), Detail: detail, FinishedAt: new(now()), ID: row.ID}
 	short := shortSnapshot(row.SnapshotID)
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()

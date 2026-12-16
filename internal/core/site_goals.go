@@ -57,7 +57,7 @@ func (c *Core) SiteGoals(ctx context.Context, a Actor, project, name string, q S
 	out := apitypes.SiteGoals{Site: s.site.Name, From: query.From, To: query.To, Goals: make([]apitypes.Goal, len(rows))}
 	specs := make([]analytics.GoalSpec, len(rows))
 	for i, r := range rows {
-		out.Goals[i] = apitypes.Goal{Name: r.Name, GoalStep: apitypes.GoalStep{Kind: r.Kind, Match: r.Match}}
+		out.Goals[i] = apitypes.Goal{Name: r.Name, Kind: r.Kind, Match: r.Match}
 		specs[i] = analytics.GoalSpec{Kind: analytics.GoalKind(r.Kind), Match: r.Match}
 	}
 	cl, _ := c.analyticsClient()
@@ -137,7 +137,7 @@ func (c *Core) AddSiteGoal(ctx context.Context, a Actor, project, name string, r
 		return apitypes.Goal{}, err
 	}
 	c.audit(ctx, a, "analytics.goal_add", &s.project, &s.env, s.site.Name, "goal "+row.Name+": "+row.Kind+" "+row.Match)
-	return apitypes.Goal{Name: row.Name, GoalStep: apitypes.GoalStep{Kind: row.Kind, Match: row.Match}}, nil
+	return apitypes.Goal{Name: row.Name, Kind: row.Kind, Match: row.Match}, nil
 }
 
 // RemoveSiteGoal removes a site's goal.
