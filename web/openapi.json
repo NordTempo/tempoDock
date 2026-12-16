@@ -10107,6 +10107,14 @@
           "directory": {
             "type": "string"
           },
+          "provider": {
+            "enum": [
+              "github",
+              "gitlab",
+              "gitea"
+            ],
+            "type": "string"
+          },
           "repository": {
             "type": "string"
           },

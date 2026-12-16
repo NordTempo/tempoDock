@@ -715,13 +715,22 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 				Old: dbSettingText(apitypes.DatabaseSetting(ls.row.Database), ls.row.DatabaseUrlVariable), New: dbSettingText(fs.Database, fs.DatabaseURLVariable),
 				Note: fmt.Sprintf("data settings apply at once and aren't staged; change them with `dock db settings -s %s`", name)}))
 		}
-		if fs.Git != nil && (ls.git == nil || ls.git.Repo != fs.Git.Repository || ls.git.Branch != fs.Git.Branch || ls.git.Dir != fs.Git.Directory || ls.git.PostStatus != fs.Git.Statuses) {
+		var liveRepo string
+		var liveProvider apitypes.GitProvider
+		if ls.git != nil {
+			liveRepo, liveProvider = gitAddress(ls.git.Provider, ls.git.HostUrl, ls.git.Repo)
+		}
+		if fs.Git != nil && (ls.git == nil || liveRepo != fs.Git.Repository || liveProvider != fs.Git.Provider || ls.git.Branch != fs.Git.Branch || ls.git.Dir != fs.Git.Directory || ls.git.PostStatus != fs.Git.Statuses) {
 			old := ""
 			if ls.git != nil {
-				old = gitText(ls.git.Repo, ls.git.Branch, ls.git.Dir)
+				old = gitText(liveRepo, ls.git.Branch, ls.git.Dir)
+			}
+			connect := fs.Git.Repository
+			if fs.Git.Provider != "" && fs.Git.Provider != apitypes.GitHub {
+				connect += " --provider " + string(fs.Git.Provider)
 			}
 			line(&ep.manual, svc(apitypes.PlanChange{Kind: apitypes.PlanGit, Action: apitypes.ChangeUpdate, Name: "git", Old: old, New: gitText(fs.Git.Repository, fs.Git.Branch, fs.Git.Directory),
-				Note: fmt.Sprintf("connect it with `dock git connect %s --branch %s -s %s`", fs.Git.Repository, fs.Git.Branch, name)}))
+				Note: fmt.Sprintf("connect it with `dock git connect %s --branch %s -s %s`", connect, fs.Git.Branch, name)}))
 		}
 	}
 	if stopped := ls.row.StoppedAt != nil; fs.Stopped != stopped && (ls.row.ID != 0 || fs.Stopped) {

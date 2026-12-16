@@ -114,7 +114,8 @@ func (c *Core) ExportProject(ctx context.Context, a Actor, project string) (apit
 	}
 	for _, g := range gits {
 		if se := bySvc[g.ServiceID]; se != nil {
-			se.Git = &apitypes.GitExport{Repository: g.Repo, Branch: g.Branch, Directory: g.Dir, Statuses: g.PostStatus}
+			repo, provider := gitAddress(g.Provider, g.HostUrl, g.Repo)
+			se.Git = &apitypes.GitExport{Repository: repo, Provider: provider, Branch: g.Branch, Directory: g.Dir, Statuses: g.PostStatus}
 		}
 	}
 

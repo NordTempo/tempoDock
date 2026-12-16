@@ -57,12 +57,36 @@ func (c *Core) forge(conn store.GitConnection, kind, api, auth string) forgeClie
 // unless the operator allows them for apps ([network] allow_private),
 // nor this server or cloud metadata (egressGuard).
 func newHostClient(g *egressGuard) *http.Client {
-	return &http.Client{Transport: &http.Transport{
-		Proxy:               nil,
-		DialContext:         (&net.Dialer{Timeout: githubCallTimeout, Control: g.control}).DialContext,
-		TLSHandshakeTimeout: githubCallTimeout,
-		ForceAttemptHTTP2:   true,
-	}}
+	return &http.Client{
+		Transport: &http.Transport{
+			Proxy:               nil,
+			DialContext:         (&net.Dialer{Timeout: githubCallTimeout, Control: g.control}).DialContext,
+			TLSHandshakeTimeout: githubCallTimeout,
+			ForceAttemptHTTP2:   true,
+		},
+		CheckRedirect: keepAuthOnOrigin,
+	}
+}
+
+// keepAuthOnOrigin follows up to 10 redirects and sends the token only
+// to the scheme and host the first request went to.
+func keepAuthOnOrigin(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if first := via[0].URL; req.URL.Scheme != first.Scheme || req.URL.Host != first.Host {
+		req.Header.Del("Authorization")
+	}
+	return nil
+}
+
+// gitAddress is how a project file names a connection's repository:
+// owner/repo on GitHub, else its address and what its host runs.
+func gitAddress(provider, hostURL, repo string) (string, apitypes.GitProvider) {
+	if p := apitypes.GitProvider(provider); p != apitypes.GitHub && p != "" {
+		return strings.TrimRight(hostURL, "/") + "/" + repo, p
+	}
+	return repo, ""
 }
 
 // AllowLoopbackGitHosts lets GitLab and Gitea hosts be this server's own
@@ -197,8 +221,7 @@ type forgeClient struct {
 	name string
 	kind apitypes.GitProvider
 	// api is the API's root URL; auth the Authorization scheme a token
-	// goes with. Authorization (not GitLab's PRIVATE-TOKEN) is dropped on
-	// a redirect to another host.
+	// goes with.
 	api, auth string
 	client    *http.Client
 }

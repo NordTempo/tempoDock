@@ -102,7 +102,7 @@ func (q *Queries) InsertStagedDomain(ctx context.Context, arg InsertStagedDomain
 
 const listEnvironmentGitConnections = `-- name: ListEnvironmentGitConnections :many
 SELECT git_connections.service_id, git_connections.repo, git_connections.branch, git_connections.dir,
-       git_connections.post_status
+       git_connections.post_status, git_connections.provider, git_connections.host_url
 FROM git_connections
 JOIN services ON services.id = git_connections.service_id
 WHERE services.environment_id = +?
@@ -115,6 +115,8 @@ type ListEnvironmentGitConnectionsRow struct {
 	Branch     string
 	Dir        string
 	PostStatus bool
+	Provider   string
+	HostUrl    string
 }
 
 // The non-secret settings of an environment's git connections, by
@@ -134,6 +136,8 @@ func (q *Queries) ListEnvironmentGitConnections(ctx context.Context, environment
 			&i.Branch,
 			&i.Dir,
 			&i.PostStatus,
+			&i.Provider,
+			&i.HostUrl,
 		); err != nil {
 			return nil, err
 		}

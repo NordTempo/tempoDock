@@ -455,6 +455,7 @@ func (c *Core) hostWebhook(ctx context.Context, conn store.GitConnection, d GitD
 		h := sha256.Sum256(d.Body)
 		d.ID = "body-" + hex.EncodeToString(h[:16])
 	}
+	d.ID = d.HookID + "-" + d.ID
 	if seen, err := c.gitDelivery(ctx, d); seen != "" || err != nil {
 		return seen, err
 	}

@@ -177,3 +177,44 @@ func TestGitHostPushesDeploy(t *testing.T) {
 		t.Fatalf("auth: %q", f.auth)
 	}
 }
+
+// GitLab gives every webhook of one push the same UUID: each connection
+// still gets its delivery, and a retry to the same one is caught.
+func TestGitHostDeliveryPerConnection(t *testing.T) {
+	h, _ := gitHarness(t)
+	h.c.AllowLoopbackGitHosts(true)
+	f := newFakeForge(t)
+	body, _ := json.Marshal(map[string]any{"ref": "refs/heads/main", "after": shaA, "project": map[string]any{"id": 9, "path_with_namespace": "acme/platform/shop"}, "total_commits_count": 0})
+	var hooks []GitDelivery
+	for _, name := range []string{"one", "two"} {
+		svc := h.service(name, apitypes.CreateServiceRequest{})
+		res, err := h.c.GitConnect(h.ctx, testSystem, svc, apitypes.GitConnectRequest{Repo: f.URL + "/acme/platform/shop", Provider: apitypes.GitLab, Branch: "main"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hooks = append(hooks, GitDelivery{HookID: path.Base(res.Connection.WebhookURL), Event: "Push Hook", ID: "shared-uuid", Token: res.Secret, Body: body})
+	}
+	for i, d := range append(hooks, hooks[0]) {
+		msg, err := h.c.GitWebhook(h.ctx, d)
+		if want := i < 2; err != nil || (msg == "push aaaaaaa: queued") != want {
+			t.Fatalf("delivery %d: %q, %v", i, msg, err)
+		}
+	}
+}
+
+// A redirect keeps the token only on the scheme and host it was meant for.
+func TestKeepAuthOnOrigin(t *testing.T) {
+	first, _ := http.NewRequest(http.MethodGet, "https://git.example.com/api/v4/x", nil)
+	for target, keep := range map[string]bool{
+		"https://git.example.com/other":       true,
+		"http://git.example.com/other":        false,
+		"https://cdn.git.example.com/archive": false,
+		"https://storage.example.net/archive": false,
+	} {
+		req, _ := http.NewRequest(http.MethodGet, target, nil)
+		req.Header.Set("Authorization", "Bearer t")
+		if err := keepAuthOnOrigin(req, []*http.Request{first}); err != nil || (req.Header.Get("Authorization") != "") != keep {
+			t.Errorf("%s: auth %q, %v", target, req.Header.Get("Authorization"), err)
+		}
+	}
+}
