@@ -9,6 +9,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -98,14 +99,14 @@ func (c *Core) runControlPlaneBackup(ctx context.Context, row store.ControlPlane
 	if err != nil {
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		c.audit(ctx, System, "backup.failed", nil, nil, "control plane", fmt.Sprintf("control plane backup failed: %v", err))
-		c.signalAlert(ctx, alertSignal{
+		c.alerting.Signal(ctx, alerts.Signal{
 			Key: controlPlaneAlertKey, Kind: apitypes.AlertBackupFailed, Severity: apitypes.SeverityWarning,
 			Title:   "Control plane backup failed",
 			Message: fmt.Sprintf("The control plane's backup failed: %s. Without one, losing this server loses the platform's state; run one by hand once the cause is fixed.", err),
 			Command: "dock backup run --control-plane",
 		})
 	} else {
-		c.signalAlert(ctx, alertSignal{Key: controlPlaneAlertKey, Resolve: true})
+		c.alerting.Signal(ctx, alerts.Signal{Key: controlPlaneAlertKey, Resolve: true})
 		fin.SnapshotID, fin.SizeBytes = res.SnapshotID, res.Bytes
 		short := res.SnapshotID[:min(8, len(res.SnapshotID))]
 		c.audit(ctx, System, "backup.succeeded", nil, nil, "control plane",

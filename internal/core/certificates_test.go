@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
@@ -351,9 +352,7 @@ func TestUploadedCertificateExpiry(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	eventually(t, "the expired alert", func() bool {
-		h.c.alerts.mu.Lock()
-		defer h.c.alerts.mu.Unlock()
-		a, ok := h.c.alerts.open[certAlertKey(short.ID)]
+		a, ok := h.c.alerting.Open(certAlertKey(short.ID))
 		return ok && strings.Contains(a.Title, "expired")
 	})
 	if allow, _ := h.c.AllowCertificate(h.ctx, "shop.example.com"); !allow {
@@ -418,7 +417,7 @@ func TestCertificatesNeedTheWholeOrg(t *testing.T) {
 // its raise crossed its removal.
 func TestGoneCertificateAlertResolves(t *testing.T) {
 	h := newHarness(t)
-	h.c.signalAlert(h.ctx, alertSignal{Key: certAlertKey(999), Kind: apitypes.AlertCertificate, Severity: apitypes.SeverityWarning, Title: "Certificate for gone.example.com expires", orgID: 1})
+	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: certAlertKey(999), Kind: apitypes.AlertCertificate, Severity: apitypes.SeverityWarning, Title: "Certificate for gone.example.com expires", OrgID: 1})
 	// The worker's first pass may already have swept it; kicked, the next
 	// pass surely does. Either way it ends resolved.
 	h.c.kickWildcards()

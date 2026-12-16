@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -94,14 +95,14 @@ func (c *Core) loadMaintenance(ctx context.Context) error {
 	return nil
 }
 
-func (c *Core) maintMutedBy(s alertSignal) int64 {
+func (c *Core) maintMutedBy(s alerts.Signal) int64 {
 	m := &c.maint
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.services) == 0 && len(m.checks) == 0 {
 		return 0
 	}
-	if id, ok := m.services[s.serviceID]; ok && s.serviceID != 0 {
+	if id, ok := m.services[s.ServiceID]; ok && s.ServiceID != 0 {
 		return id
 	}
 	if s.Kind == apitypes.AlertUptimeDown {
@@ -205,18 +206,7 @@ func (c *Core) releaseHeld(ctx context.Context, now time.Time) {
 		}
 	}
 	m.mu.Unlock()
-	var held []store.Alert
-	e := c.alerts
-	e.mu.Lock()
-	for key, a := range e.open {
-		if a.MutedBy != nil && !running[*a.MutedBy] {
-			a.MutedBy = nil
-			e.open[key] = a
-			held = append(held, a)
-		}
-	}
-	e.mu.Unlock()
-	for _, a := range held {
+	for _, a := range c.alerting.Unmute(func(window int64) bool { return running[window] }) {
 		if err := c.store.UnmuteAlert(ctx, a.ID); err != nil {
 			c.log.Error("maintenance: send a held alert", "alert", a.Key, "err", err)
 		}

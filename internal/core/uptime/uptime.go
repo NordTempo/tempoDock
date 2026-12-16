@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -85,6 +86,8 @@ type Deps struct {
 	Store *store.Store
 	Log   *slog.Logger
 	Host  Host
+	// Alerts raises and resolves the checks' uptime_down alerts.
+	Alerts *alerts.Service
 	// Local is the control plane's runtime, which probes when another
 	// server can't.
 	Local node.Runtime
@@ -115,17 +118,6 @@ type Host interface {
 	// LookupIP resolves a hostname.
 	LookupIP(ctx context.Context, host string) ([]netip.Addr, error)
 
-	// AlertDown raises a check's uptime_down alert.
-	AlertDown(ctx context.Context, d Down)
-	// ResolveAlert resolves an alert; gone says what it was about is gone.
-	ResolveAlert(ctx context.Context, key string, gone bool)
-	// ResolveAlertNow resolves an alert at once, without settling.
-	ResolveAlertNow(ctx context.Context, key string, at time.Time)
-	// AlertOpen says whether a check's uptime_down alert is open.
-	AlertOpen(checkID int64) bool
-	// OpenDownAlerts are the keys of the open uptime_down alerts.
-	OpenDownAlerts() []string
-
 	// Publish sends a check's live event to those who see it.
 	Publish(chk store.ListUptimeScheduleRow, ev apitypes.Event)
 	// WatchServers signals on changed when a server joins, connects or
@@ -134,12 +126,6 @@ type Host interface {
 	// Go runs fn in a goroutine that shutdown waits for, recovering a
 	// panic in it.
 	Go(what string, fn func())
-}
-
-// Down is a check's uptime_down alert, raised through Host.AlertDown.
-type Down struct {
-	Check          store.ListUptimeScheduleRow
-	Title, Message string
 }
 
 // Target is the service a check belongs to, its caller authorized.
@@ -310,7 +296,7 @@ func (s *Service) Status(checkID int64) (apitypes.UptimeState, *apitypes.UptimeP
 	s.mu.Unlock()
 	if state == "" || state == apitypes.UptimeUnknown {
 		state = apitypes.UptimeUnknown
-		if s.d.Host.AlertOpen(checkID) {
+		if _, open := s.d.Alerts.Open(Key(checkID)); open {
 			state = apitypes.UptimeDown
 		}
 	}

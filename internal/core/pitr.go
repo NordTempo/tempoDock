@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/walarchive"
@@ -152,7 +153,7 @@ func (c *Core) recordPITROff(ctx context.Context, ss svcScope) {
 		}
 	}
 	c.removeArchiver(ctx, ss)
-	c.signalAlert(ctx, alertSignal{Key: pitrAlertKey(ss), Resolve: true})
+	c.alerting.Signal(ctx, alerts.Signal{Key: pitrAlertKey(ss), Resolve: true})
 }
 
 // pitrRestartFailed settles a turn-off whose restart release failed
@@ -500,7 +501,7 @@ func (c *Core) pitrAfterActive(ctx context.Context, ss svcScope, off bool) {
 	row, on, err := c.keepArchiver(ctx, ss)
 	if err != nil {
 		c.log.Warn("start the WAL archiver", "service", ss.String(), "err", err)
-		c.signalAlert(ctx, pitrAlert(ss, "its archiver couldn't start: "+err.Error()))
+		c.alerting.Signal(ctx, pitrAlert(ss, "its archiver couldn't start: "+err.Error()))
 		return
 	}
 	if !on {
@@ -849,10 +850,10 @@ func pitrAlertKey(ss svcScope) string {
 	return "pitr:" + alertServiceKey(ss.svc.ID, ss.project.Name, ss.env.Name, ss.svc.Name)
 }
 
-func pitrAlert(ss svcScope, problem string) alertSignal {
+func pitrAlert(ss svcScope, problem string) alerts.Signal {
 	svc := serviceKey(ss.project.Name, ss.env.Name, ss.svc.Name)
-	return alertSignal{
-		Key: pitrAlertKey(ss), serviceID: ss.svc.ID, projectID: ss.project.ID, Kind: apitypes.AlertBackupFailed, Severity: apitypes.SeverityWarning,
+	return alerts.Signal{
+		Key: pitrAlertKey(ss), ServiceID: ss.svc.ID, ProjectID: ss.project.ID, Kind: apitypes.AlertBackupFailed, Severity: apitypes.SeverityWarning,
 		Title: "Archiving of " + svc + " is behind",
 		Message: fmt.Sprintf("Point-in-time archiving of %s is behind: %s. Postgres keeps every WAL file it couldn't archive, so its disk fills until archiving catches up; "+
 			"fix the backup storage, or turn point-in-time restore off (`dock backup pitr off`), which restarts it without archiving and frees the space.",
@@ -879,7 +880,7 @@ func (c *Core) onArchiverEvent(ctx context.Context, serverID int64, ev node.Cont
 	}
 	switch ev.Health {
 	case node.HealthHealthy:
-		c.signalAlert(ctx, alertSignal{Key: pitrAlertKey(ss), Resolve: true})
+		c.alerting.Signal(ctx, alerts.Signal{Key: pitrAlertKey(ss), Resolve: true})
 	case node.HealthUnhealthy:
 		problem := "its archiver's health check fails"
 		if st, err := c.archiverStatus(ctx, ss); err != nil {
@@ -887,6 +888,6 @@ func (c *Core) onArchiverEvent(ctx context.Context, serverID int64, ev node.Cont
 		} else if st.Problem != "" {
 			problem = st.Problem
 		}
-		c.signalAlert(ctx, pitrAlert(ss, problem))
+		c.alerting.Signal(ctx, pitrAlert(ss, problem))
 	}
 }

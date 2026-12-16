@@ -183,7 +183,7 @@ func (d fileJobsDone) finish(ctx context.Context, c *Core, a Actor, es envScope)
 		parts = append(parts, "set "+names(d.set))
 	}
 	for _, j := range d.removed {
-		c.resolveAlert(ctx, jobAlertKey(j.ss, j.row), now())
+		c.alerting.Resolve(ctx, jobAlertKey(j.ss, j.row), now())
 		c.publish(j.ss, apitypes.Event{Type: apitypes.EventJob, Job: &apitypes.Job{Name: j.row.Name}, Message: "removed"})
 	}
 	if len(d.removed) > 0 {

@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -29,9 +30,9 @@ func (c *Core) connectionFailedIn(ctx context.Context, org int64, key, conn, tit
 	if ctx.Err() != nil {
 		return
 	}
-	c.signalAlert(ctx, alertSignal{
+	c.alerting.Signal(ctx, alerts.Signal{
 		Key: key, Kind: apitypes.AlertConnection, Severity: apitypes.SeverityWarning,
-		Title: title, Message: msg, Command: command, Target: &apitypes.AlertTarget{Connection: conn}, orgID: org,
+		Title: title, Message: msg, Command: command, Target: &apitypes.AlertTarget{Connection: conn}, OrgID: org,
 	})
 }
 
@@ -41,7 +42,7 @@ func (c *Core) cloudflareFailed(ctx context.Context, conn store.CloudflareConnec
 }
 
 func (c *Core) connectionWorks(ctx context.Context, key string) {
-	c.signalAlert(ctx, alertSignal{Key: key, Resolve: true})
+	c.alerting.Signal(ctx, alerts.Signal{Key: key, Resolve: true})
 }
 
 func cloudflareAlertKey(id int64) string { return "cloudflare:" + strconv.FormatInt(id, 10) }

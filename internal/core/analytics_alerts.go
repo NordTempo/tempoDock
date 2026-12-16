@@ -13,6 +13,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -164,7 +165,7 @@ func (c *Core) analyticsWritten(ctx context.Context, res analytics.WriteResult, 
 	aa.mu.Unlock()
 	for _, site := range spiking {
 		n := snapshot[site]
-		c.siteAlert(ctx, site, alertSignal{Key: errorSpikeKey + strconv.FormatInt(site, 10), Kind: apitypes.AlertErrorSpike,
+		c.siteAlert(ctx, site, alerts.Signal{Key: errorSpikeKey + strconv.FormatInt(site, 10), Kind: apitypes.AlertErrorSpike,
 			Severity: apitypes.SeverityWarning, Title: "Errors spiking on %s",
 			Message: fmt.Sprintf("%d errors in the last %d minutes, against about %d usually.", n[0], spikeMinutes, n[1]),
 			Command: "dock analytics errors %s", Target: &apitypes.AlertTarget{}}, t)
@@ -176,16 +177,8 @@ func (c *Core) newErrorAlert(ctx context.Context, ne analytics.NewError, t time.
 		return
 	}
 	prefix := newErrorKey + strconv.FormatInt(ne.Site, 10) + ":"
-	e := c.alerts
-	e.mu.Lock()
-	open := 0
-	for k := range e.open {
-		if strings.HasPrefix(k, prefix) {
-			open++
-		}
-	}
-	e.mu.Unlock()
-	if open >= maxNewErrorAlert {
+	open := c.alerting.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, prefix) })
+	if len(open) >= maxNewErrorAlert {
 		c.log.Info("analytics: a new error group without an alert; the site has enough open", "site", ne.Site, "group", ne.Group)
 		return
 	}
@@ -193,7 +186,7 @@ func (c *Core) newErrorAlert(ctx context.Context, ne analytics.NewError, t time.
 	if labels := c.releaseLabels(ctx, []int64{ne.Release}); labels[ne.Release] != "" {
 		where += " (" + labels[ne.Release] + ")"
 	}
-	c.siteAlert(ctx, ne.Site, alertSignal{Key: prefix + ne.Group, Kind: apitypes.AlertNewError, Severity: apitypes.SeverityWarning,
+	c.siteAlert(ctx, ne.Site, alerts.Signal{Key: prefix + ne.Group, Kind: apitypes.AlertNewError, Severity: apitypes.SeverityWarning,
 		Title:   "New error on %s: " + cutText(ne.Type+": "+ne.Message, 120),
 		Message: "First seen on " + where + ".",
 		Command: "dock analytics errors %s " + ne.Group, Target: &apitypes.AlertTarget{ErrorGroup: ne.Group}}, t)
@@ -219,7 +212,7 @@ func cutText(s string, n int) string {
 	return s
 }
 
-func (c *Core) siteAlert(ctx context.Context, siteID int64, s alertSignal, t time.Time) {
+func (c *Core) siteAlert(ctx context.Context, siteID int64, s alerts.Signal, t time.Time) {
 	site, err := c.store.GetSite(ctx, siteID)
 	if err != nil {
 		if !store.IsNotFound(err) {
@@ -241,8 +234,8 @@ func (c *Core) siteAlert(ctx context.Context, siteID int64, s alertSignal, t tim
 	if s.Target != nil {
 		s.Target.Site = site.Name
 	}
-	s.Project, s.Environment, s.projectID = p.Name, env.Name, p.ID
-	c.raiseAlert(ctx, s, t)
+	s.Project, s.Environment, s.ProjectID = p.Name, env.Name, p.ID
+	c.alerting.Raise(ctx, s, t)
 }
 
 func (c *Core) analyticsServersChanged() {
@@ -269,19 +262,13 @@ func (c *Core) analyticsAlertTick(ctx context.Context, t time.Time) {
 	}
 	aa.mu.Unlock()
 	for _, site := range calm {
-		c.resolveAlert(ctx, errorSpikeKey+strconv.FormatInt(site, 10), t)
+		c.alerting.Resolve(ctx, errorSpikeKey+strconv.FormatInt(site, 10), t)
 	}
-	e := c.alerts
-	var old []string
-	e.mu.Lock()
-	for k, a := range e.open {
-		if strings.HasPrefix(k, newErrorKey) && t.Sub(a.OpenedAt) >= newErrorFor {
-			old = append(old, k)
-		}
-	}
-	e.mu.Unlock()
-	for _, k := range old {
-		c.resolveAlert(ctx, k, t)
+	old := c.alerting.Find(func(a store.Alert) bool {
+		return strings.HasPrefix(a.Key, newErrorKey) && t.Sub(a.OpenedAt) >= newErrorFor
+	})
+	for _, a := range old {
+		c.alerting.Resolve(ctx, a.Key, t)
 	}
 	c.checkTraffic(ctx, t)
 }
@@ -328,15 +315,11 @@ func (c *Core) judgeTraffic(ctx context.Context, rows []analytics.TrafficRow, ho
 		bySite[r.Site][r.DaysAgo] = r.Pageviews
 	}
 
-	c.alerts.mu.Lock()
-	for k := range c.alerts.open {
-		if id, ok := strings.CutPrefix(k, trafficDropKey); ok {
-			if site, err := strconv.ParseInt(id, 10, 64); err == nil && bySite[site] == nil {
-				bySite[site] = &[trafficDays + 1]int64{}
-			}
+	for _, a := range c.alerting.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, trafficDropKey) }) {
+		if site, err := strconv.ParseInt(strings.TrimPrefix(a.Key, trafficDropKey), 10, 64); err == nil && bySite[site] == nil {
+			bySite[site] = &[trafficDays + 1]int64{}
 		}
 	}
-	c.alerts.mu.Unlock()
 	for site, days := range bySite {
 		usual := slices.Clone(days[1:])
 		slices.Sort(usual)
@@ -348,15 +331,15 @@ func (c *Core) judgeTraffic(ctx context.Context, rows []analytics.TrafficRow, ho
 		case dropped && !c.siteServing(ctx, site):
 			// Every service of the site is stopped (ADR 0050): no traffic
 			// is what was asked for.
-			c.resolveAlert(ctx, key, t)
+			c.alerting.Resolve(ctx, key, t)
 		case dropped:
-			c.siteAlert(ctx, site, alertSignal{Key: key, Kind: apitypes.AlertTrafficDrop, Severity: apitypes.SeverityWarning,
+			c.siteAlert(ctx, site, alerts.Signal{Key: key, Kind: apitypes.AlertTrafficDrop, Severity: apitypes.SeverityWarning,
 				Title: "Traffic dropped on %s",
 				Message: fmt.Sprintf("%d page views %s to %s UTC, against usually %d that hour; check that the site and its script load.",
 					now, hour.UTC().Format("15:04"), hour.Add(time.Hour).UTC().Format("15:04"), median),
 				Target: &apitypes.AlertTarget{}}, t)
 		case median < trafficMinUsual || float64(now) >= trafficRecoverShare*float64(median):
-			c.resolveAlert(ctx, key, t)
+			c.alerting.Resolve(ctx, key, t)
 		}
 	}
 }

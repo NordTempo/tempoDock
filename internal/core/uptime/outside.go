@@ -186,7 +186,7 @@ func (s *Service) RemoveOutside(ctx context.Context, org, id int64) (url string,
 	if err := s.d.Store.DeleteUptimeCheck(ctx, id); err != nil {
 		return "", nil, err
 	}
-	s.d.Host.ResolveAlert(ctx, Key(id), true)
+	s.d.Alerts.ResolveNow(ctx, Key(id), time.Now())
 	s.Kick()
 	return row.Url, dropped, nil
 }

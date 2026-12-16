@@ -16,6 +16,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/acmedns"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/cloudflare"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/dnsprovider"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -409,7 +410,7 @@ func (c *Core) issueWildcard(ctx context.Context, r store.WildcardCertificate, s
 	renewed := r.NotAfter != nil
 	c.setWildcard(base, cert.ChainPEM, cert.KeyPEM, cert.NotAfter)
 	c.applyServers(ctx, servers)
-	c.signalAlert(ctx, alertSignal{Key: wildcardAlertKey(base), Resolve: true})
+	c.alerting.Signal(ctx, alerts.Signal{Key: wildcardAlertKey(base), Resolve: true})
 	action, verb := "certificate.issue", "issued"
 	if renewed {
 		action, verb = "certificate.renew", "renewed"
@@ -442,7 +443,7 @@ func (c *Core) wildcardFailed(ctx context.Context, r store.WildcardCertificate, 
 			title = "Certificate for *." + r.BaseDomain + " isn't renewing"
 			msg = fmt.Sprintf("%s. It expires on %s; then its names go back to a certificate each.", reason, r.NotAfter.UTC().Format(time.DateOnly))
 		}
-		c.signalAlert(ctx, alertSignal{
+		c.alerting.Signal(ctx, alerts.Signal{
 			Key: wildcardAlertKey(r.BaseDomain), Kind: apitypes.AlertCertificate, Severity: apitypes.SeverityWarning,
 			Title: title, Message: msg, Command: "dock address",
 		})
@@ -460,7 +461,7 @@ func (c *Core) forgetWildcard(ctx context.Context, base string) {
 		return
 	}
 	c.dropWildcard(base)
-	c.signalAlert(ctx, alertSignal{Key: wildcardAlertKey(base), Resolve: true})
+	c.alerting.Signal(ctx, alerts.Signal{Key: wildcardAlertKey(base), Resolve: true})
 }
 
 func (c *Core) applyServers(ctx context.Context, servers []store.Server) bool {

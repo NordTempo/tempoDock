@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -145,7 +146,7 @@ func (c *Core) jobEnded(ss svcScope, job store.ServiceJob, row store.ServiceRun)
 	key := jobAlertKey(ss, job)
 	switch apitypes.RunStatus(row.Status) {
 	case apitypes.RunSucceeded:
-		c.resolveAlert(ctx, key, now())
+		c.alerting.Resolve(ctx, key, now())
 	case apitypes.RunFailed, apitypes.RunTimedOut:
 		how := row.Error
 		if row.ExitCode != nil {
@@ -156,8 +157,8 @@ func (c *Core) jobEnded(ss svcScope, job store.ServiceJob, row store.ServiceRun)
 		if row.Cause != "" {
 			msg += " Likely cause: " + row.Cause + "."
 		}
-		c.raiseAlert(ctx, alertSignal{
-			Key: key, serviceID: ss.svc.ID, projectID: ss.project.ID, Kind: apitypes.AlertJobFailed, Severity: apitypes.SeverityWarning,
+		c.alerting.Raise(ctx, alerts.Signal{
+			Key: key, ServiceID: ss.svc.ID, ProjectID: ss.project.ID, Kind: apitypes.AlertJobFailed, Severity: apitypes.SeverityWarning,
 			Title:   fmt.Sprintf("Job %s of %s failed", job.Name, svc),
 			Message: msg,
 			Command: fmt.Sprintf("dock job history %s %s", job.Name, svcFlags(ss.project.Name, ss.env.Name, ss.svc.Name)),
@@ -262,7 +263,7 @@ func (c *Core) SetJobEnabled(ctx context.Context, a Actor, ref ServiceRef, name 
 	}
 	c.audit(ctx, a, "job."+strings.TrimSuffix(verb, "d"), &ss.project, &ss.env, ss.String()+"/"+name, verb+" job "+name)
 	if !enabled {
-		c.resolveAlert(ctx, jobAlertKey(ss, job), now())
+		c.alerting.Resolve(ctx, jobAlertKey(ss, job), now())
 	}
 	c.kickJobs()
 	row, err := c.store.GetServiceJobByID(ctx, job.ID)
@@ -289,7 +290,7 @@ func (c *Core) RemoveJob(ctx context.Context, a Actor, ref ServiceRef, name stri
 		return err
 	}
 	c.audit(ctx, a, "job.remove", &ss.project, &ss.env, ss.String()+"/"+name, "removed job "+name)
-	c.resolveAlert(ctx, jobAlertKey(ss, job), now())
+	c.alerting.Resolve(ctx, jobAlertKey(ss, job), now())
 	c.publish(ss, apitypes.Event{Type: apitypes.EventJob, Job: &apitypes.Job{Name: name}, Message: "removed"})
 	c.kickJobs()
 	return nil

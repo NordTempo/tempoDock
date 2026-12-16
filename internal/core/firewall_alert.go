@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 )
 
 // firewallAlertKey names a server's firewall alert.
@@ -37,10 +38,10 @@ func (c *Core) checkLocalFirewall(ctx context.Context) {
 func (c *Core) firewallReported(ctx context.Context, serverID int64, server, unit string, applied *bool) {
 	key := firewallAlertKey(serverID)
 	if applied == nil || *applied {
-		c.signalAlert(ctx, alertSignal{Key: key, Resolve: true})
+		c.alerting.Signal(ctx, alerts.Signal{Key: key, Resolve: true})
 		return
 	}
-	c.signalAlert(ctx, alertSignal{
+	c.alerting.Signal(ctx, alerts.Signal{
 		Key: key, Kind: apitypes.AlertConnection, Severity: apitypes.SeverityWarning,
 		Title: "The app firewall is not installed on server " + server,
 		Message: "Apps and builds on server " + server + " can reach its private networks and the server itself. " +

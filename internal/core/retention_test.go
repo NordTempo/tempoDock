@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -123,9 +124,9 @@ func TestResolvedAlertRetention(t *testing.T) {
 	h := newHarness(t)
 	<-h.c.stats.firstTick // its retention pass is done
 	t0 := time.Now()
-	h.c.raiseAlert(h.ctx, alertSignal{Key: "a", Kind: "test", Severity: apitypes.SeverityWarning, Title: "a"}, t0)
-	h.c.raiseAlert(h.ctx, alertSignal{Key: "b", Kind: "test", Severity: apitypes.SeverityWarning, Title: "b"}, t0)
-	h.c.resolveAlert(h.ctx, "a", t0)
+	h.c.alerting.Raise(h.ctx, alerts.Signal{Key: "a", Kind: "test", Severity: apitypes.SeverityWarning, Title: "a"}, t0)
+	h.c.alerting.Raise(h.ctx, alerts.Signal{Key: "b", Kind: "test", Severity: apitypes.SeverityWarning, Title: "b"}, t0)
+	h.c.alerting.Resolve(h.ctx, "a", t0)
 	if got := h.c.retain(h.ctx, t0.Add(91*24*time.Hour)); got.alerts != 1 {
 		t.Fatalf("pruned %d alerts, want 1", got.alerts)
 	}

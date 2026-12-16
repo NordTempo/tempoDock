@@ -7,6 +7,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -26,10 +27,10 @@ const recoveryAlertKey = "recovery-mode"
 
 func (c *Core) signalRecovery(ctx context.Context) {
 	if !c.Recovering() {
-		c.signalAlert(ctx, alertSignal{Key: recoveryAlertKey, Resolve: true})
+		c.alerting.Signal(ctx, alerts.Signal{Key: recoveryAlertKey, Resolve: true})
 		return
 	}
-	c.signalAlert(ctx, alertSignal{
+	c.alerting.Signal(ctx, alerts.Signal{
 		Key: recoveryAlertKey, Kind: apitypes.AlertBackupFailed, Severity: apitypes.SeverityWarning,
 		Title:   "Recovery mode: scheduled backups and jobs wait",
 		Message: "This control plane was restored onto a server that replaced a lost one. Until recovery mode ends no scheduled backup or job runs, so an empty volume is never backed up over a good one. On the server, bring the apps back, then end it with --done.",
@@ -144,7 +145,7 @@ func (c *Core) EndRecovery(ctx context.Context, a Actor) error {
 		return err
 	}
 	c.recovery.Store(nil)
-	c.signalAlert(ctx, alertSignal{Key: recoveryAlertKey, Resolve: true})
+	c.alerting.Signal(ctx, alerts.Signal{Key: recoveryAlertKey, Resolve: true})
 	c.audit(ctx, a.platform(), "control_plane.recovery_ended", nil, nil, "control plane", "ended recovery mode; scheduled backups run again")
 	c.kickBackups()
 	c.kickJobs()

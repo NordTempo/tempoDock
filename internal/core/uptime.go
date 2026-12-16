@@ -6,7 +6,6 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
@@ -208,49 +207,6 @@ func (h uptimeHost) ProbeKey(serviceID int64, mode apitypes.AccessMode, sealedKe
 		return h.c.box.Open(sealedKey, accessKeyAAD(serviceID))
 	}
 	return h.c.probeKey(serviceID), nil
-}
-
-func (h uptimeHost) AlertDown(ctx context.Context, d uptime.Down) {
-	h.c.signalAlert(ctx, uptimeAlert(d))
-}
-
-func uptimeAlert(d uptime.Down) alertSignal {
-	chk := d.Check
-	s := alertSignal{Key: uptime.Key(chk.ID), Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityCritical, Title: d.Title, Message: d.Message}
-	if chk.ServiceID == 0 {
-		s.orgID = chk.OrgID
-	} else {
-		s.Project, s.Environment, s.Service = chk.Project, chk.Environment, chk.Service
-		s.projectID, s.serviceID = chk.ProjectID, chk.ServiceID
-	}
-	return s
-}
-
-func (h uptimeHost) ResolveAlert(ctx context.Context, key string, gone bool) {
-	h.c.signalAlert(ctx, alertSignal{Key: key, Resolve: true, Gone: gone})
-}
-
-func (h uptimeHost) ResolveAlertNow(ctx context.Context, key string, at time.Time) {
-	h.c.resolveAlertNow(ctx, key, at)
-}
-
-func (h uptimeHost) AlertOpen(checkID int64) bool {
-	h.c.alerts.mu.Lock()
-	defer h.c.alerts.mu.Unlock()
-	_, open := h.c.alerts.open[uptime.Key(checkID)]
-	return open
-}
-
-func (h uptimeHost) OpenDownAlerts() []string {
-	h.c.alerts.mu.Lock()
-	defer h.c.alerts.mu.Unlock()
-	var keys []string
-	for key, a := range h.c.alerts.open {
-		if a.Kind == string(apitypes.AlertUptimeDown) {
-			keys = append(keys, key)
-		}
-	}
-	return keys
 }
 
 func (h uptimeHost) Publish(chk store.ListUptimeScheduleRow, ev apitypes.Event) {

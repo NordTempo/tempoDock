@@ -12,6 +12,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/errparse"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -390,28 +391,20 @@ func errorRelease(ctx context.Context, q *store.Queries, service int64, p *pendi
 func (c *Core) issueAlert(ctx context.Context, ev issueEvent, now time.Time) {
 	t, i := ev.target, ev.issue
 	prefix := errorAlertKey + strconv.FormatInt(i.ServiceID, 10) + ":"
-	e := c.alerts
-	e.mu.Lock()
-	open := 0
-	for k := range e.open {
-		if strings.HasPrefix(k, prefix) {
-			open++
-		}
-	}
-	e.mu.Unlock()
-	if open >= errorAlertsPerService {
+	open := c.alerting.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, prefix) })
+	if len(open) >= errorAlertsPerService {
 		c.log.Info("errors: an issue without an alert; its service has enough open", "issue", i.ID, "service", i.ServiceID)
 		return
 	}
 	where := serviceKey(t.Project, t.Environment, t.Service)
-	s := alertSignal{
+	s := alerts.Signal{
 		Kind: apitypes.AlertNewError, Severity: apitypes.SeverityWarning,
 		Key:     prefix + "new:" + strconv.FormatInt(i.ID, 10),
 		Title:   "New error in " + where + ": " + cutText(i.Title, 120),
 		Message: "First seen " + inRelease(i.FirstRelease) + ".",
 		Command: "dock errors show " + strconv.FormatInt(i.ID, 10),
 		Target:  &apitypes.AlertTarget{ErrorIssue: i.ID, Release: i.FirstRelease},
-		Project: t.Project, Environment: t.Environment, Service: t.Service, projectID: t.ProjectID, serviceID: i.ServiceID,
+		Project: t.Project, Environment: t.Environment, Service: t.Service, ProjectID: t.ProjectID, ServiceID: i.ServiceID,
 	}
 	if ev.regressed {
 		s.Kind, s.Key = apitypes.AlertErrorRegressed, prefix+"regressed:"+strconv.FormatInt(i.ID, 10)
@@ -419,7 +412,7 @@ func (c *Core) issueAlert(ctx context.Context, ev issueEvent, now time.Time) {
 		s.Message = "It was resolved, and was seen again " + inRelease(i.LastRelease) + "."
 		s.Target.Release = i.LastRelease
 	}
-	c.raiseAlert(ctx, s, now)
+	c.alerting.Raise(ctx, s, now)
 }
 
 func inRelease(n int64) string {
@@ -430,17 +423,11 @@ func inRelease(n int64) string {
 }
 
 func (c *Core) expireErrorAlerts(ctx context.Context, now time.Time) {
-	e := c.alerts
-	var old []string
-	e.mu.Lock()
-	for k, a := range e.open {
-		if strings.HasPrefix(k, errorAlertKey) && now.Sub(a.OpenedAt) >= errorNewFor {
-			old = append(old, k)
-		}
-	}
-	e.mu.Unlock()
-	for _, k := range old {
-		c.resolveAlert(ctx, k, now)
+	old := c.alerting.Find(func(a store.Alert) bool {
+		return strings.HasPrefix(a.Key, errorAlertKey) && now.Sub(a.OpenedAt) >= errorNewFor
+	})
+	for _, a := range old {
+		c.alerting.Resolve(ctx, a.Key, now)
 	}
 }
 
@@ -448,23 +435,17 @@ func (c *Core) resolveIssueAlerts(ctx context.Context, i store.ErrorIssue, env s
 	prefix := errorAlertKey + strconv.FormatInt(i.ServiceID, 10) + ":"
 	id := ":" + strconv.FormatInt(i.ID, 10)
 	for _, kind := range []string{"new", "regressed"} {
-		c.resolveAlert(ctx, prefix+kind+id, now)
+		c.alerting.Resolve(ctx, prefix+kind+id, now)
 	}
 	group, ok := strings.CutPrefix(i.Fingerprint, frontendPrefix)
 	if !ok {
 		return
 	}
-	var site []string
-	e := c.alerts
-	e.mu.Lock()
-	for k, a := range e.open {
-		if strings.HasPrefix(k, newErrorKey) && strings.HasSuffix(k, ":"+group) && a.ProjectID != nil && *a.ProjectID == i.ProjectID && a.Environment == env {
-			site = append(site, k)
-		}
-	}
-	e.mu.Unlock()
-	for _, k := range site {
-		c.resolveAlert(ctx, k, now)
+	site := c.alerting.Find(func(a store.Alert) bool {
+		return strings.HasPrefix(a.Key, newErrorKey) && strings.HasSuffix(a.Key, ":"+group) && a.ProjectID != nil && *a.ProjectID == i.ProjectID && a.Environment == env
+	})
+	for _, a := range site {
+		c.alerting.Resolve(ctx, a.Key, now)
 	}
 }
 

@@ -72,9 +72,7 @@ func TestIntegrationUnhealthyAppIsRestarted(t *testing.T) {
 	key := healthAlertKey(ss.svc.ID)
 	status := func() apitypes.ServiceStatus { return c.getStatus(ss.svc.ID) }
 	alert := func() (string, bool) {
-		c.alerts.mu.Lock()
-		defer c.alerts.mu.Unlock()
-		a, ok := c.alerts.open[key]
+		a, ok := c.alerting.Open(key)
 		return a.Severity + " " + a.Message, ok
 	}
 	until := func(what string, d time.Duration, cond func() bool) {

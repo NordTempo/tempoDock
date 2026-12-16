@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"strings"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -166,8 +166,8 @@ func (c *Core) runDrill(ctx context.Context, ss svcScope, row store.BackupCheck,
 		fin.Status, fin.Error = string(apitypes.BackupFailed), err.Error()
 		c.audit(ctx, System, "backup.drill_failed", &ss.project, &ss.env, ss.String(),
 			fmt.Sprintf("restore drill of snapshot %s failed: %v", short, err))
-		c.signalAlert(ctx, alertSignal{
-			Key: drillKey(ss), serviceID: ss.svc.ID, projectID: ss.project.ID,
+		c.alerting.Signal(ctx, alerts.Signal{
+			Key: drillKey(ss), ServiceID: ss.svc.ID, ProjectID: ss.project.ID,
 			Kind: apitypes.AlertBackupFailed, Severity: apitypes.SeverityWarning,
 			Title: "Restore drill of " + serviceKey(ss.project.Name, ss.env.Name, ss.svc.Name) + " failed",
 			Message: fmt.Sprintf("Restoring snapshot %s into a throwaway service failed: %s. Until a drill passes, don't count on this database's backups: run a backup, then the drill again.",
@@ -176,7 +176,7 @@ func (c *Core) runDrill(ctx context.Context, ss svcScope, row store.BackupCheck,
 			Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
 		})
 	} else {
-		c.signalAlert(ctx, alertSignal{Key: drillKey(ss), Resolve: true})
+		c.alerting.Signal(ctx, alerts.Signal{Key: drillKey(ss), Resolve: true})
 		summary := fmt.Sprintf("restore drill of snapshot %s passed: %s", short, detail)
 		if status == apitypes.BackupSkipped {
 			summary = fmt.Sprintf("restore drill of snapshot %s skipped: %s", short, detail)
@@ -424,8 +424,7 @@ var drillDeletes = []struct{ table, where string }{
 }
 
 func (c *Core) deleteDrillRows(ctx context.Context, ds svcScope, restoreID int64) error {
-	c.alerts.writes.Lock()
-	defer c.alerts.writes.Unlock()
+	defer c.alerting.Exclusive()()
 	tx, err := c.store.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
@@ -448,11 +447,9 @@ func (c *Core) deleteDrillRows(ctx context.Context, ds svcScope, restoreID int64
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	c.alerts.mu.Lock()
-	maps.DeleteFunc(c.alerts.open, func(_ string, al store.Alert) bool {
+	c.alerting.Forget(func(al store.Alert) bool {
 		return al.ServiceID != nil && *al.ServiceID == ds.svc.ID
 	})
-	c.alerts.mu.Unlock()
 	c.statusMu.Lock()
 	delete(c.status, ds.svc.ID)
 	c.statusMu.Unlock()

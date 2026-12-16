@@ -127,9 +127,7 @@ func TestControlPlaneBackup(t *testing.T) {
 }
 
 func (h *harness) alertOpen(key string) bool {
-	h.c.alerts.mu.Lock()
-	defer h.c.alerts.mu.Unlock()
-	_, ok := h.c.alerts.open[key]
+	_, ok := h.c.alerting.Open(key)
 	return ok
 }
 

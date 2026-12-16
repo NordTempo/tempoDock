@@ -423,7 +423,7 @@ func (s *Service) Remove(ctx context.Context, t Target, id int64) (string, error
 	if err := s.d.Store.DeleteUptimeCheck(ctx, id); err != nil {
 		return "", err
 	}
-	s.d.Host.ResolveAlert(ctx, Key(id), true)
+	s.d.Alerts.ResolveNow(ctx, Key(id), time.Now())
 	s.Kick()
 	return row.Url, nil
 }
@@ -444,7 +444,7 @@ func (s *Service) DropHost(ctx context.Context, serviceID int64, host string) {
 			s.d.Log.Warn("uptime: drop checks of a removed domain", "check", r.ID, "err", err)
 			continue
 		}
-		s.d.Host.ResolveAlert(ctx, Key(r.ID), true)
+		s.d.Alerts.ResolveNow(ctx, Key(r.ID), time.Now())
 		dropped = true
 	}
 	if dropped {

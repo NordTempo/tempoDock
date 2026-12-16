@@ -207,15 +207,15 @@ func TestRenameProjectPreservesOpenAlerts(t *testing.T) {
 		t.Fatal(err)
 	}
 	signal := deployFailed("shop", "production", "web", 1, "other failure", "", service.ID, true)
-	signal.projectID = project.ID
-	h.c.raiseAlert(h.ctx, signal, time.Now())
+	signal.ProjectID = project.ID
+	h.c.alerting.Raise(h.ctx, signal, time.Now())
 	otherBefore := h.openAlert(signal.Key, true)
 	if _, err := h.c.RenameProject(h.ctx, testSystem, "shop", apitypes.RenameProjectRequest{Name: "storefront"}); err != nil {
 		t.Fatal(err)
 	}
 	stale := deployFailed("shop", "production", "web", 1, "missing image", "", ss.svc.ID, true)
-	stale.projectID = ss.project.ID
-	h.c.raiseAlert(h.ctx, stale, time.Now())
+	stale.ProjectID = ss.project.ID
+	h.c.alerting.Raise(h.ctx, stale, time.Now())
 	after := h.openAlert("deploy:service:1", true)
 	otherAfter := h.openAlert(signal.Key, true)
 	if otherAfter.ID != otherBefore.ID || otherAfter.Project != "shop" || otherAfter.Title != otherBefore.Title {
@@ -242,8 +242,8 @@ func TestRenameProjectQueuedAlertEvent(t *testing.T) {
 	h.service("web", apitypes.CreateServiceRequest{})
 	ss, _ := h.c.serviceFor(h.ctx, testSystem, ServiceRef{"shop", "production", "web"}, apitypes.ScopeRead, "testing")
 	signal := deployFailed("shop", "production", "web", 1, "failure", "", ss.svc.ID, true)
-	signal.projectID = ss.project.ID
-	h.c.raiseAlert(h.ctx, signal, time.Now())
+	signal.ProjectID = ss.project.ID
+	h.c.alerting.Raise(h.ctx, signal, time.Now())
 	row, err := h.store.GetAlert(h.ctx, h.openAlert(signal.Key, true).ID)
 	if err != nil {
 		t.Fatal(err)

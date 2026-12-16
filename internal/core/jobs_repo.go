@@ -72,7 +72,7 @@ func (c *Core) applyRepoJobs(ctx context.Context, ss svcScope, want []repoJob) (
 		if err := c.deleteJob(ctx, j.ID); err != nil {
 			return false, err
 		}
-		c.resolveAlert(ctx, jobAlertKey(ss, j), now())
+		c.alerting.Resolve(ctx, jobAlertKey(ss, j), now())
 		c.publish(ss, apitypes.Event{Type: apitypes.EventJob, Job: &apitypes.Job{Name: j.Name}, Message: "removed"})
 		removed = append(removed, j.Name)
 	}

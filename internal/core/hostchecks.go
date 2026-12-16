@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -233,18 +234,16 @@ func (c *Core) hostAlert(ctx context.Context, srv store.Server, v apitypes.HostC
 		}
 	}
 	if len(open) == 0 {
-		c.signalAlert(ctx, alertSignal{Key: key, Resolve: true})
+		c.alerting.Signal(ctx, alerts.Signal{Key: key, Resolve: true})
 		return
 	}
 	var findings []string
-	c.alerts.mu.Lock()
-	if cur, ok := c.alerts.open[key]; ok && cur.Target != "" {
+	if cur, ok := c.alerting.Open(key); ok && cur.Target != "" {
 		var t apitypes.AlertTarget
 		if json.Unmarshal([]byte(cur.Target), &t) == nil {
 			findings = t.Findings
 		}
 	}
-	c.alerts.mu.Unlock()
 	severity := apitypes.SeverityWarning
 	titles := make([]string, len(open))
 	for i, h := range open {
@@ -262,7 +261,7 @@ func (c *Core) hostAlert(ctx context.Context, srv store.Server, v apitypes.HostC
 		title = fmt.Sprintf("Security finding on server %s: %s", srv.Name, open[0].Title)
 	}
 	msg := strings.Join(titles, ". ") + ". The server's Security section in the console says what to do about each, or dismiss one with a reason there."
-	c.signalAlert(ctx, alertSignal{
+	c.alerting.Signal(ctx, alerts.Signal{
 		Key: key, Kind: apitypes.AlertHostSecurity, Severity: severity, Title: title, Message: msg,
 		Command: "dock server checks " + srv.Name, Server: srv.Name,
 		Target: &apitypes.AlertTarget{Findings: findings},

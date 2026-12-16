@@ -249,8 +249,7 @@ func (c *Core) archiveForDelete(ctx context.Context, d deletion) ([]string, erro
 }
 
 func (c *Core) deleteEnvironmentRows(ctx context.Context, es envScope, d deletion) error {
-	c.alerts.writes.Lock()
-	defer c.alerts.writes.Unlock()
+	defer c.alerting.Exclusive()()
 	ids := make([]int64, 0, len(d.envs))
 	for _, e := range d.envs {
 		ids = append(ids, e.ID)

@@ -941,12 +941,10 @@ func worseStatus(a, b apitypes.ComponentStatus) apitypes.ComponentStatus {
 }
 
 func (c *Core) serviceHealth(serviceID int64) apitypes.ComponentStatus {
-	c.alerts.mu.Lock()
-	defer c.alerts.mu.Unlock()
-	if _, open := c.alerts.open["crash:"+alertServiceKey(serviceID, "", "", "")]; open {
+	if _, open := c.alerting.Open("crash:" + alertServiceKey(serviceID, "", "", "")); open {
 		return apitypes.StatusPartialOutage
 	}
-	if _, open := c.alerts.open[healthAlertKey(serviceID)]; open {
+	if _, open := c.alerting.Open(healthAlertKey(serviceID)); open {
 		return apitypes.StatusDegraded
 	}
 	return ""
