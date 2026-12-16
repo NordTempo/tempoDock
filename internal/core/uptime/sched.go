@@ -62,7 +62,8 @@ func (h *entries) Pop() any {
 // when it is due again is skipped that once. A check whose probe failed
 // and isn't down yet is retried retry_s later (the wake channel hands the
 // time over), on the same timer: retries exist only after a failure, so
-// a healthy install has no more wake-ups than before.
+// a healthy install has no more wake-ups than before. A load that failed
+// is tried again a minute later on that timer too.
 func (s *Service) Run(ctx context.Context) {
 	var changed <-chan struct{}
 	var stop func()
@@ -75,12 +76,14 @@ func (s *Service) Run(ctx context.Context) {
 	timer.Stop()
 	var h entries
 	var servers []store.Server
+	var reloadAt time.Time
 	reload := true
 	for {
-		if reload {
-			reload = false
+		if reload || !reloadAt.IsZero() && !time.Now().Before(reloadAt) {
+			reload, reloadAt = false, time.Time{}
 			if nh, ns, err := s.load(ctx, h, time.Now()); err != nil {
 				s.d.Log.Error("uptime: load checks", "err", err)
+				reloadAt = time.Now().Add(loadRetry)
 			} else {
 				h, servers = nh, ns
 			}
@@ -110,12 +113,18 @@ func (s *Service) Run(ctx context.Context) {
 			stop()
 			changed, stop = nil, nil
 		}
-		var wake <-chan time.Time
+		var next time.Time
 		var serverEvents <-chan struct{}
 		if len(h) > 0 {
-			timer.Reset(time.Until(h[0].next()))
+			next, serverEvents = h[0].next(), changed
+		}
+		if !reloadAt.IsZero() && (next.IsZero() || reloadAt.Before(next)) {
+			next = reloadAt
+		}
+		var wake <-chan time.Time
+		if !next.IsZero() {
+			timer.Reset(time.Until(next))
 			wake = timer.C
-			serverEvents = changed
 		}
 		select {
 		case <-ctx.Done():

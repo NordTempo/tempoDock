@@ -504,13 +504,18 @@ func TestStatusHistoryDays(t *testing.T) {
 		checks[0].ID, before.Unix()-7200, checks[0].ID, before.Unix()-3600, checks[1].ID, before.Unix()-3600); err != nil {
 		t.Fatal(err)
 	}
+	// Days roll up to the midnight of the minute before the tick.
+	tick := at
+	if early := day.Add(2 * time.Minute); tick.Before(early) {
+		tick = early
+	}
 	for range 2 {
 		// A Service of its own rolls up as one does after a restart: from
 		// the last day row in the store.
 		u := uptime.New(uptime.Deps{Store: h.store, Log: h.c.log, Host: uptimeHost{h.c}})
 		u.Seed(checks[0].ID, apitypes.UptimeUnknown)
-		u.Tick(h.ctx, at)
-		if next := u.DayFrom(at); next != day.Unix() {
+		u.Tick(h.ctx, tick)
+		if next := u.DayFrom(tick); next != day.Unix() {
 			t.Fatalf("rolled days to %d; want %d", next, day.Unix())
 		}
 		var n, up, total int64

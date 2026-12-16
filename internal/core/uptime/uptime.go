@@ -75,6 +75,7 @@ const (
 	keepHour = 30 * 24 * 3600
 	keepDay  = apitypes.StatusDays * Day
 
+	loadRetry     = time.Minute
 	lookupTimeout = 10 * time.Second
 	maxProbeError = 200
 )
