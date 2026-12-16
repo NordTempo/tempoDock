@@ -6973,6 +6973,26 @@ export interface paths {
         patch: operations["update-server"];
         trace?: never;
     };
+    "/api/v1/servers/{server}/containers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every container on a server
+         * @description Every container Docker has on the server, running or not: services', Dock's own (BuildKit, the registry, jobs), another Dock install's and every other, with Docker's state, published ports and the running ones' CPU and memory. Services' first, then Dock's, then the rest. One Docker list call and a cgroup read: cheap enough to poll. 503 while the server is offline. Operators only.
+         */
+        get: operations["list-server-containers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/servers/{server}/disk": {
         parameters: {
             query?: never;
@@ -9064,6 +9084,15 @@ export interface components {
             service: string;
             url?: string;
             user?: string;
+        };
+        ContainerPort: {
+            /** Format: int64 */
+            container_port: number;
+            host_ip?: string;
+            /** Format: int64 */
+            host_port: number;
+            /** @example tcp */
+            protocol: string;
         };
         ControlPlaneBackup: {
             latest?: components["schemas"]["ControlPlaneBackupRun"];
@@ -12813,6 +12842,32 @@ export interface components {
             tunnel_port: number;
             usage?: components["schemas"]["ServerUsage"];
             version: string;
+        };
+        ServerContainer: {
+            /** Format: date-time */
+            created_at: string;
+            environment?: string;
+            id: string;
+            image: string;
+            name: string;
+            /** @enum {string} */
+            owner: "service" | "dock" | "another_install" | "none";
+            ports: components["schemas"]["ContainerPort"][] | null;
+            project?: string;
+            /** @example BuildKit */
+            role?: string;
+            service?: string;
+            /** @example running */
+            state: string;
+            /** @example Up 3 hours (healthy) */
+            status: string;
+            usage?: components["schemas"]["ServiceUsage"];
+        };
+        ServerContainers: {
+            containers: components["schemas"]["ServerContainer"][] | null;
+            /** Format: date-time */
+            read_at: string;
+            server: string;
         };
         ServerDetail: {
             placements: components["schemas"]["ServerPlacement"][] | null;
@@ -56003,6 +56058,104 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-server-containers": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Server name */
+                server: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerContainers"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

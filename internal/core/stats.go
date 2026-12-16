@@ -104,12 +104,19 @@ func (s *sampler) hostUsage(serverID int64, h node.HostStats, t time.Time) (u ap
 	return u, true
 }
 
-func (s *sampler) containerUsage(cs node.ContainerStats) (u apitypes.ServiceUsage, ok bool) {
+func (s *sampler) containerUsage(cs node.ContainerStats) (apitypes.ServiceUsage, bool) {
 	s.ctr[cs.ID] = cs
-	u = apitypes.ServiceUsage{Time: cs.Time, MemoryBytes: toInt64(cs.Memory), MemoryLimitBytes: toInt64(cs.MemoryLimit)}
 	prev, ok := s.prev[cs.ID]
+	return usageBetween(prev, cs, ok)
+}
+
+// usageBetween is a container's usage at cs, its rates over the time
+// since prev; without a usable prev (none, or a restart reset the
+// counters) only memory is known and ok is false.
+func usageBetween(prev, cs node.ContainerStats, havePrev bool) (u apitypes.ServiceUsage, ok bool) {
+	u = apitypes.ServiceUsage{Time: cs.Time, MemoryBytes: toInt64(cs.Memory), MemoryLimitBytes: toInt64(cs.MemoryLimit)}
 	elapsed := cs.Time.Sub(prev.Time).Seconds()
-	if !ok || elapsed <= 0 || cs.CPUUsec < prev.CPUUsec {
+	if !havePrev || elapsed <= 0 || cs.CPUUsec < prev.CPUUsec {
 		return u, false
 	}
 	u.CPUPercent = 100 * float64(cs.CPUUsec-prev.CPUUsec) / (elapsed * 1e6)

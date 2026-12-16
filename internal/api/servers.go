@@ -51,6 +51,14 @@ func registerServers(s *Server, a huma.API) {
 		return reply(s.core.ServerDisk(ctx, actor, in.Server))
 	})
 	authed(s, a, huma.Operation{
+		OperationID: "list-server-containers", Method: http.MethodGet, Path: serverPathT + "/containers",
+		Summary: "Every container on a server", Tags: tags,
+		Description: "Every container Docker has on the server, running or not: services', Dock's own (BuildKit, the registry, jobs), another Dock install's and every other, with Docker's state, published ports and the running ones' CPU and memory. Services' first, then Dock's, then the rest. One Docker list call and a cgroup read: cheap enough to poll. 503 while the server is offline. Operators only.",
+		Errors:      withOffline,
+	}, func(ctx context.Context, actor core.Actor, in *ServerPath) (*out[apitypes.ServerContainers], error) {
+		return reply(s.core.ServerContainers(ctx, actor, in.Server))
+	})
+	authed(s, a, huma.Operation{
 		OperationID: "list-host-checks", Method: http.MethodGet, Path: Prefix + "/host-checks",
 		Summary: "Every server's host checks", Tags: tags,
 		Description: "Each server's last read-only security check of its host, by server name, for the console's Security page. Operators and platform viewers only.",

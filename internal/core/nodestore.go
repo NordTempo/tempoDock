@@ -59,6 +59,7 @@ func (c *Core) forgetServer(serverID int64) {
 		st.stop()
 	}
 	delete(c.servers, serverID)
+	c.inventory.forget(serverID)
 }
 
 // NodeStore is the hub's view of the servers and join_tokens tables, for

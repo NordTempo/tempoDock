@@ -52,6 +52,15 @@ func TestHostContainers(t *testing.T) {
 		t.Fatalf("listed as %+v", c)
 	}
 
+	all, err := e.AllContainers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := slices.IndexFunc(all, func(c node.HostContainer) bool { return c.Name == name })
+	if k < 0 || all[k].Managed || all[k].State != "running" || len(all[k].Ports) != 1 || all[k].Ports[0].IP != "127.0.0.1" || all[k].Ports[0].Private != 8080 {
+		t.Fatalf("all containers = %+v", all)
+	}
+
 	res, err := hostcheck.Checker{Root: "/", Containers: e.HostContainers, Apt: func(context.Context) ([]byte, error) { return nil, nil }}.CheckHost(context.Background())
 	if err != nil {
 		t.Fatal(err)

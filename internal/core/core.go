@@ -320,6 +320,7 @@ type Core struct {
 
 	diskReads singleflight.Group
 	disk      diskState
+	inventory inventoryState
 	// hostChecks is when each server last checked its host (ADR 0109).
 	hostChecks hostCheckState
 }

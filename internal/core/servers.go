@@ -5,13 +5,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
+	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
+	"github.com/NordTempo/tempoDock/internal/registry"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/update"
 	"github.com/NordTempo/tempoDock/internal/version"
@@ -849,4 +854,242 @@ func (c *Core) routeGeneratedDomains(ctx context.Context, srv store.Server) (boo
 		c.kickCloudflare()
 	}
 	return saved, nil
+}
+
+// Every container on a server (ADR 2026-12-16-server-containers): one
+// list call and one cgroup read on the server per request, so the
+// console can poll it while the list is open. CPU is a rate: each read
+// is set against the one before it, kept here per server; a container
+// without one is sampled again inventoryResample later.
+
+const inventoryResample = 500 * time.Millisecond
+
+// inventoryStale is how long ago a kept sample may have been read to
+// rate against, by the control plane's clock.
+const inventoryStale = 2 * time.Minute
+
+type inventoryState struct {
+	mu   sync.Mutex
+	last map[int64]map[string]keptSample
+	// forgets counts forget calls, so a read that overlapped one doesn't
+	// put a removed server's samples back.
+	forgets uint64
+}
+
+type keptSample struct {
+	stats node.ContainerStats
+	at    time.Time
+}
+
+// ServerContainers lists every container on a server: services', Dock's
+// own and every other, with usage for the running ones. Operators only,
+// as the server page is.
+func (c *Core) ServerContainers(ctx context.Context, a Actor, name string) (apitypes.ServerContainers, error) {
+	if err := a.requirePlatform(ServersManage, "managing servers"); err != nil {
+		return apitypes.ServerContainers{}, err
+	}
+	srv, err := c.loadServer(ctx, name)
+	if err != nil {
+		return apitypes.ServerContainers{}, err
+	}
+	rt := c.connected(srv.ID)
+	if rt == nil {
+		return apitypes.ServerContainers{}, errf(apitypes.CodeServerOffline, "server %s is offline; its containers can be listed once it is back", srv.Name)
+	}
+	if err := c.nodeTooOld(srv, remote.AllContainersProtocol, "list every container on it"); err != nil {
+		return apitypes.ServerContainers{}, err
+	}
+	hcs, err := rt.AllContainers(ctx)
+	if err != nil {
+		return apitypes.ServerContainers{}, c.nodeErr(srv.ID, err)
+	}
+	rows, err := c.store.ListServerServices(ctx, srv.ID)
+	if err != nil {
+		return apitypes.ServerContainers{}, err
+	}
+	services := make(map[string]int, len(rows))
+	for i, r := range rows {
+		services[strconv.FormatInt(r.ID, 10)] = i
+	}
+	out := apitypes.ServerContainers{Server: srv.Name, Containers: make([]apitypes.ServerContainer, len(hcs)), ReadAt: now()}
+	var running []string
+	for i, h := range hcs {
+		sc := apitypes.ServerContainer{
+			ID: h.ID, Name: h.Name, Image: h.Image, State: h.State, Status: h.Status, CreatedAt: h.Created.UTC(),
+			Ports: make([]apitypes.ContainerPort, len(h.Ports)),
+		}
+		sc.Owner, sc.Role = c.containerOwner(h, srv.Local)
+		if j, ok := services[h.Labels.Service]; ok && sc.Owner == apitypes.OwnerService {
+			sc.Project, sc.Environment, sc.Service = rows[j].ProjectName, rows[j].EnvironmentName, rows[j].Name
+		}
+		for k, p := range h.Ports {
+			sc.Ports[k] = apitypes.ContainerPort{HostIP: p.IP, HostPort: int(p.Public), ContainerPort: int(p.Private), Protocol: p.Proto}
+		}
+		if h.State == string(node.StateRunning) {
+			running = append(running, h.ID)
+		}
+		out.Containers[i] = sc
+	}
+	usage, err := c.inventoryUsage(ctx, srv.ID, rt, running)
+	if err != nil {
+		c.log.Warn("read container usage", "server", srv.Name, "err", err)
+	}
+	for i := range out.Containers {
+		if u, ok := usage[out.Containers[i].ID]; ok {
+			out.Containers[i].Usage = &u
+		}
+	}
+	slices.SortStableFunc(out.Containers, func(a, b apitypes.ServerContainer) int {
+		return cmp.Or(cmp.Compare(ownerOrder[a.Owner], ownerOrder[b.Owner]), cmp.Compare(a.Name, b.Name))
+	})
+	return out, nil
+}
+
+var ownerOrder = map[apitypes.ContainerOwner]int{
+	apitypes.OwnerService: 0, apitypes.OwnerDock: 1, apitypes.OwnerAnotherInstall: 2, apitypes.OwnerNone: 3,
+}
+
+var roleNames = map[string]string{
+	node.RoleBuildKit:    "BuildKit",
+	node.RoleAnalytics:   node.MemoryAnalyticsStore,
+	node.RoleTraces:      node.MemoryTraceStore,
+	node.RoleCloudflared: "cloudflared",
+	node.RoleRegistryGC:  "registry",
+	node.RoleJob:         "job",
+	node.RoleSidecar:     "sidecar",
+}
+
+// containerOwner says whose a container is and, for Dock's own, what.
+// local is whether it runs on the control plane's server, the only one
+// with Dock's registry.
+func (c *Core) containerOwner(h node.HostContainer, local bool) (apitypes.ContainerOwner, string) {
+	switch {
+	case local && !h.Managed && h.Name == registry.ContainerName:
+		return apitypes.OwnerDock, "registry"
+	case !h.Managed:
+		return apitypes.OwnerNone, ""
+	case h.Labels.ControlPlane != "" && h.Labels.ControlPlane != c.install:
+		return apitypes.OwnerAnotherInstall, ""
+	case h.Labels.Service != "" && (h.Role == "" || h.Role == node.RoleSidecar):
+		return apitypes.OwnerService, roleNames[h.Role]
+	}
+	return apitypes.OwnerDock, cmp.Or(roleNames[h.Role], "Dock")
+}
+
+// nodeTooOld refuses a server whose dock predates protocol, the one that
+// lets Dock do what to it.
+func (c *Core) nodeTooOld(srv store.Server, protocol int, what string) error {
+	if srv.Local || c.nodes == nil {
+		return nil
+	}
+	if st := c.nodes.State(srv.ID); st.Hello.Protocol < protocol {
+		return invalid("server %s runs dock %s; upgrade dock on it to %s", srv.Name, cmp.Or(st.Hello.Version, "of an older version"), what)
+	}
+	return nil
+}
+
+// inventoryUsage samples ids, rated against the server's last read. The
+// ones with no sample to rate against (new, or restarted since) are
+// sampled once more after inventoryResample. What it read becomes the
+// server's last read.
+func (c *Core) inventoryUsage(ctx context.Context, serverID int64, rt node.Runtime, ids []string) (map[string]apitypes.ServiceUsage, error) {
+	forgets := c.inventory.forgetCount()
+	if len(ids) == 0 {
+		c.inventory.keep(serverID, nil, forgets)
+		return nil, nil
+	}
+	cur, err := rt.ContainerStats(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	prev := c.inventory.prev(serverID)
+	out := make(map[string]apitypes.ServiceUsage, len(cur))
+	first := map[string]node.ContainerStats{}
+	for _, s := range cur {
+		p, have := prev[s.ID]
+		if u, ok := usageBetween(p, s, have); ok {
+			out[s.ID] = u
+		} else {
+			first[s.ID] = s
+		}
+	}
+	if len(first) > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(inventoryResample):
+		}
+		again, err := rt.ContainerStats(ctx, slices.Collect(maps.Keys(first)))
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range again {
+			if u, ok := usageBetween(first[s.ID], s, true); ok {
+				out[s.ID] = u
+			}
+		}
+		cur = append(cur, again...)
+	}
+	c.inventory.keep(serverID, cur, forgets)
+	return out, nil
+}
+
+// prev returns the server's last read, without samples older than
+// inventoryStale.
+func (s *inventoryState) prev(serverID int64) map[string]node.ContainerStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]node.ContainerStats{}
+	for id, k := range s.last[serverID] {
+		if time.Since(k.at) < inventoryStale {
+			out[id] = k.stats
+		}
+	}
+	return out
+}
+
+func (s *inventoryState) forgetCount() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.forgets
+}
+
+// forget drops a removed server's samples.
+func (s *inventoryState) forget(serverID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.forgets++
+	delete(s.last, serverID)
+}
+
+// keep makes cur the server's last read, unless a server was forgotten
+// since forgets was read. A kept sample newer than cur's for the same
+// container (from a request that overlapped) stays.
+func (s *inventoryState) keep(serverID int64, cur []node.ContainerStats, forgets uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.forgets != forgets {
+		return
+	}
+	if s.last == nil {
+		s.last = map[int64]map[string]keptSample{}
+	}
+	if len(cur) == 0 {
+		delete(s.last, serverID)
+		return
+	}
+	at := time.Now()
+	old := s.last[serverID]
+	m := make(map[string]keptSample, len(cur))
+	for _, st := range cur {
+		k := keptSample{stats: st, at: at}
+		if o, ok := old[st.ID]; ok && o.stats.Time.After(k.stats.Time) {
+			k = o
+		}
+		if p, ok := m[st.ID]; ok && p.stats.Time.After(k.stats.Time) {
+			k = p
+		}
+		m[st.ID] = k
+	}
+	s.last[serverID] = m
 }

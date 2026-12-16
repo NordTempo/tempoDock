@@ -206,6 +206,15 @@ func TestCalls(t *testing.T) {
 		t.Fatalf("container stats = %+v, %v", cs, err)
 	}
 
+	plex := node.HostContainer{
+		ID: "c0ffee", Name: "plex", Image: "plex:latest", State: "running", Status: "Up 2 days",
+		Created: sampled, Ports: []node.HostPort{{Public: 32400, Private: 32400, Proto: "tcp"}},
+	}
+	h.rt.AddOtherContainers(plex)
+	if all, err := h.client.AllContainers(ctx); err != nil || len(all) == 0 || !equalJSON(all[len(all)-1], plex) {
+		t.Fatalf("all containers = %+v, %v", all, err)
+	}
+
 	tr := node.HostTraffic{Host: "web.example.com", Requests: 3, Status: [4]uint64{3}, Duration: time.Second, Paths: []node.PathCount{{Method: "GET", Path: "/", Requests: 3}}}
 	h.rt.AddTraffic(tr)
 	if got, err := h.client.DrainTraffic(ctx); err != nil || len(got) != 1 || !equalJSON(got[0], tr) {
@@ -747,6 +756,10 @@ func TestLimits(t *testing.T) {
 		}
 		if err := json.Unmarshal(many(maxListItems), &r); err != nil || len(r.Containers) != maxListItems {
 			t.Fatalf("at the cap = %v, %d items", err, len(r.Containers))
+		}
+		var all allContainersResult
+		if err := json.Unmarshal(many(maxListItems+1), &all); !errors.Is(err, errTooMany) {
+			t.Fatalf("every container over the cap = %v, %d items", err, len(all.Containers))
 		}
 		var ids idsResult
 		if err := json.Unmarshal([]byte(`{"ids":null}`), &ids); err != nil || ids.IDs != nil {

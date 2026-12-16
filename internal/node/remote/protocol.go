@@ -116,8 +116,10 @@ const (
 	// configure-builder, builder-status, and the file's caps in hello:
 	// builders set from Dock (ADR 0113, BuilderCapsProtocol). 44 adds
 	// host-shell: a root shell on the server (ADR 2026-12-16-host-shell,
-	// HostShellProtocol).
-	Protocol = 44
+	// HostShellProtocol). 45 adds all-containers: every container on the
+	// server, Dock's or not (ADR 2026-12-16-server-containers,
+	// AllContainersProtocol).
+	Protocol = 45
 	// MinProtocol is the oldest minor version this control plane drives.
 	// Older nodes stay connected for hello only (StatusIncompatible).
 	MinProtocol = 1
@@ -213,18 +215,19 @@ const (
 	opRemoveAnalytics    = "remove-analytics-store"
 	opStopAnalytics      = "stop-analytics-store"
 	// Log history (ADR 0046), protocol 14.
-	opArchiveLogs  = "archive-logs"
-	opArchivedLogs = "archived-logs"
-	opPruneLogs    = "prune-logs"
-	opRunJob       = "run-job"
-	opRunJobStream = "run-job-stream"
-	opExec         = "exec"
-	opHostShell    = "host-shell"
-	opProbe        = "probe"
-	opResume       = "resume"
-	opOpenRequests = "open-requests"
-	opRotate       = "rotate"
-	opUpdate       = "update"
+	opArchiveLogs   = "archive-logs"
+	opArchivedLogs  = "archived-logs"
+	opPruneLogs     = "prune-logs"
+	opRunJob        = "run-job"
+	opRunJobStream  = "run-job-stream"
+	opExec          = "exec"
+	opHostShell     = "host-shell"
+	opAllContainers = "all-containers"
+	opProbe         = "probe"
+	opResume        = "resume"
+	opOpenRequests  = "open-requests"
+	opRotate        = "rotate"
+	opUpdate        = "update"
 
 	opJoin   = "join"
 	opJoined = "joined"
