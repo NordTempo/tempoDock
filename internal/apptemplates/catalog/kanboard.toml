@@ -7,7 +7,7 @@ license = "MIT"
 revision = 1
 main = "app"
 domain = true
-notes = "Sign in as admin with the password admin and change it at once (My profile, Change password)."
+notes = "Sign in as admin with the password admin and change it right after the first deploy (My profile, Change password): until then anyone who knows the default can sign in."
 
 [[services]]
   name = "app"
