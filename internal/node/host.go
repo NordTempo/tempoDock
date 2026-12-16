@@ -27,6 +27,18 @@ type Host interface {
 	// usage comes from Stats.ContainerStats. On a remote server since
 	// node protocol 45; an older node's error says to upgrade it.
 	AllContainers(ctx context.Context) ([]HostContainer, error)
+
+	// ControlContainer starts, stops, restarts or removes a container Dock
+	// doesn't manage: one without LabelManaged that isn't the registry
+	// (the server page's actions, ADR 2026-12-16-server-containers).
+	// Any other is ErrNotFound (wrapped). Stop and restart wait up to
+	// req.Timeout for a graceful exit; remove is never forced (a running
+	// container is an error) and never takes volumes. On a remote server
+	// since node protocol 46.
+	ControlContainer(ctx context.Context, req ContainerControl) error
+	// ForeignLogs streams the logs of a container Dock doesn't manage, as
+	// Logs does a managed one's. On a remote server since node protocol 46.
+	ForeignLogs(ctx context.Context, id string, opts LogOptions) (<-chan LogLine, error)
 }
 
 // HostContainer is one container on a server as AllContainers lists it.
@@ -59,4 +71,23 @@ type HostPort struct {
 	Private uint16
 	// Proto is tcp, udp or sctp.
 	Proto string
+}
+
+// ContainerAction is what ControlContainer does to a container.
+type ContainerAction string
+
+// Container actions.
+const (
+	ContainerStart   ContainerAction = "start"
+	ContainerStop    ContainerAction = "stop"
+	ContainerRestart ContainerAction = "restart"
+	ContainerRemove  ContainerAction = "remove"
+)
+
+// ContainerControl is one ControlContainer call: the container's full ID
+// or name, and how long stop and restart wait before killing it.
+type ContainerControl struct {
+	ID      string
+	Action  ContainerAction
+	Timeout time.Duration
 }

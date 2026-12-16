@@ -942,6 +942,11 @@ func (c *Core) ServerContainers(ctx context.Context, a Actor, name string) (apit
 	slices.SortStableFunc(out.Containers, func(a, b apitypes.ServerContainer) int {
 		return cmp.Or(cmp.Compare(ownerOrder[a.Owner], ownerOrder[b.Owner]), cmp.Compare(a.Name, b.Name))
 	})
+	if err := mayActOnContainers(a, srv); err != nil {
+		out.ActionsBlocked = err.Error()
+	} else {
+		out.Actions = true
+	}
 	return out, nil
 }
 
@@ -1092,4 +1097,113 @@ func (s *inventoryState) keep(serverID int64, cur []node.ContainerStats, forgets
 		m[st.ID] = k
 	}
 	s.last[serverID] = m
+}
+
+// Acting on containers Dock doesn't manage: the root shell's rules
+// (mayHostShell, the server's switch), audited as server.container.*.
+
+const actionContainers = "managing containers Dock doesn't manage"
+
+const containerStopTimeout = 10 * time.Second
+
+func mayActOnContainers(a Actor, srv store.Server) error {
+	if err := mayHostShell(a); err != nil {
+		return err
+	}
+	if !srv.Shell {
+		return conflict("containers Dock doesn't manage can be managed from Dock only on a server whose root shell is on; an operator turns it on with `dock server update %s --shell`", srv.Name)
+	}
+	return nil
+}
+
+// ControlServerContainer starts, stops, restarts or removes a container
+// Dock doesn't manage on a server, by name or ID: a person holding
+// servers.shell, recently confirmed, on a server whose root shell is on.
+func (c *Core) ControlServerContainer(ctx context.Context, a Actor, server, container string, action node.ContainerAction) error {
+	srv, rt, h, err := c.foreignContainer(ctx, a, server, container)
+	if err != nil {
+		return err
+	}
+	if err := a.requireRecent(actionContainers); err != nil {
+		return err
+	}
+	if action == node.ContainerRemove && h.State == string(node.StateRunning) {
+		return conflict("container %s is running; stop it first", h.Name)
+	}
+	if err := rt.ControlContainer(ctx, node.ContainerControl{ID: h.ID, Action: action, Timeout: containerStopTimeout}); err != nil {
+		return c.nodeErr(srv.ID, err)
+	}
+	audit := containerAudit[action]
+	c.audit(ctx, a.platform(), audit.action, nil, nil, "server "+srv.Name,
+		fmt.Sprintf("%s container %s (%s) on server %s", audit.verb, h.Name, h.Image, srv.Name))
+	return nil
+}
+
+var containerAudit = map[node.ContainerAction]struct{ action, verb string }{
+	node.ContainerStart:   {"server.container.start", "started"},
+	node.ContainerStop:    {"server.container.stop", "stopped"},
+	node.ContainerRestart: {"server.container.restart", "restarted"},
+	node.ContainerRemove:  {"server.container.remove", "removed"},
+}
+
+// ServerContainerLogs streams the logs of a container Dock doesn't
+// manage, with the same rules as ControlServerContainer, except that
+// reading needs no recent confirmation. Opening it is audited.
+func (c *Core) ServerContainerLogs(ctx context.Context, a Actor, server, container string, q LogQuery) (Stream[apitypes.LogLine], error) {
+	srv, rt, h, err := c.foreignContainer(ctx, a, server, container)
+	if err != nil {
+		return nil, err
+	}
+	c.audit(ctx, a.platform(), "server.container.logs", nil, nil, "server "+srv.Name,
+		fmt.Sprintf("read the logs of container %s (%s) on server %s", h.Name, h.Image, srv.Name))
+	return held(c, a, counted(c, a, func(ctx context.Context, ready func(), send func(...apitypes.LogLine) error) error {
+		lines, err := rt.ForeignLogs(ctx, h.ID, node.LogOptions{Follow: q.Follow, Tail: q.Tail, Since: q.Since})
+		if err != nil {
+			return c.nodeErr(srv.ID, err)
+		}
+		ready()
+		return sendLogs(lines, nil, q, send)
+	})), nil
+}
+
+// foreignContainer finds a container Dock doesn't manage on a server the
+// actor may act on, by name, full ID or an ID prefix of 12 or more.
+func (c *Core) foreignContainer(ctx context.Context, a Actor, server, ref string) (store.Server, node.Runtime, node.HostContainer, error) {
+	if err := mayHostShell(a); err != nil {
+		return store.Server{}, nil, node.HostContainer{}, err
+	}
+	srv, err := c.loadServer(ctx, server)
+	if err != nil {
+		return srv, nil, node.HostContainer{}, err
+	}
+	if err := mayActOnContainers(a, srv); err != nil {
+		return srv, nil, node.HostContainer{}, err
+	}
+	rt := c.connected(srv.ID)
+	if rt == nil {
+		return srv, nil, node.HostContainer{}, errf(apitypes.CodeServerOffline, "server %s is offline", srv.Name)
+	}
+	if err := c.nodeTooOld(srv, remote.ControlContainerProtocol, "act on containers Dock doesn't manage"); err != nil {
+		return srv, nil, node.HostContainer{}, err
+	}
+	all, err := rt.AllContainers(ctx)
+	if err != nil {
+		return srv, nil, node.HostContainer{}, c.nodeErr(srv.ID, err)
+	}
+	i := slices.IndexFunc(all, func(h node.HostContainer) bool {
+		return h.Name == ref || h.ID == ref || len(ref) >= 12 && strings.HasPrefix(h.ID, ref)
+	})
+	if i < 0 {
+		return srv, nil, node.HostContainer{}, notFound("server %s has no container %q", srv.Name, ref)
+	}
+	h := all[i]
+	if owner, _ := c.containerOwner(h, srv.Local); owner != apitypes.OwnerNone {
+		return srv, nil, node.HostContainer{}, conflict("container %s is %s; Dock acts here only on containers it doesn't manage", h.Name, ownerWords[owner])
+	}
+	return srv, rt, h, nil
+}
+
+var ownerWords = map[apitypes.ContainerOwner]string{
+	apitypes.OwnerService: "a service's (manage it from its service)", apitypes.OwnerDock: "Dock's own",
+	apitypes.OwnerAnotherInstall: "another Dock install's", apitypes.OwnerNone: "not Dock's",
 }

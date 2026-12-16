@@ -11,6 +11,16 @@ import (
 // all-containers.
 const AllContainersProtocol = 45
 
+// ControlContainerProtocol is the first node protocol that serves
+// control-container and foreign-logs.
+const ControlContainerProtocol = 46
+
+type controlContainerRequest struct {
+	ID        string `json:"id"`
+	Action    string `json:"action"`
+	TimeoutMS int64  `json:"timeout_ms,omitempty"`
+}
+
 type wireHostContainer struct {
 	ID        string               `json:"id"`
 	Name      string               `json:"name"`
@@ -79,5 +89,32 @@ func serveAllContainers(rt node.Runtime) func(context.Context, empty) (allContai
 			out.Containers[i] = w
 		}
 		return out, err
+	}
+}
+
+// ControlContainer implements node.Host on a remote server.
+func (c *Client) ControlContainer(ctx context.Context, req node.ContainerControl) error {
+	if err := c.needProtocol(ctx, ControlContainerProtocol, "start, stop or remove containers Dock doesn't manage"); err != nil {
+		return err
+	}
+	_, err := unaryCall[empty](ctx, c, opControlContainer, controlContainerRequest{ID: req.ID, Action: string(req.Action), TimeoutMS: req.Timeout.Milliseconds()})
+	return err
+}
+
+// ForeignLogs implements node.Host on a remote server.
+func (c *Client) ForeignLogs(ctx context.Context, id string, opts node.LogOptions) (<-chan node.LogLine, error) {
+	if err := c.needProtocol(ctx, ControlContainerProtocol, "show the logs of containers Dock doesn't manage"); err != nil {
+		return nil, err
+	}
+	s, err := c.session(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return streamOn(ctx, s, opForeignLogs, logsRequest{ID: id, Follow: opts.Follow, Tail: opts.Tail, Since: opts.Since}, wireLogLine.node)
+}
+
+func serveControlContainer(rt node.Runtime) func(context.Context, controlContainerRequest) (empty, error) {
+	return func(ctx context.Context, a controlContainerRequest) (empty, error) {
+		return empty{}, rt.ControlContainer(ctx, node.ContainerControl{ID: a.ID, Action: node.ContainerAction(a.Action), Timeout: ms(a.TimeoutMS)})
 	}
 }

@@ -301,16 +301,27 @@ func registerStreams(s *Server, a huma.API) {
 		Stderr  bool   `query:"stderr" doc:"Only lines written to stderr. Applied after tail, like grep"`
 	}) (core.Stream[apitypes.LogLine], error) {
 		q := core.LogQuery{Release: in.Release, Follow: in.Follow, Tail: in.Tail, Grep: in.Grep, Stderr: in.Stderr}
-		if in.Since != "" {
-			if d, err := time.ParseDuration(in.Since); err == nil {
-				q.Since = time.Now().Add(-d)
-			} else if t, err := time.Parse(time.RFC3339, in.Since); err == nil {
-				q.Since = t
-			} else {
-				return nil, &apitypes.Error{Status: http.StatusBadRequest, Title: "Bad Request", Code: apitypes.CodeValidation,
-					Detail: fmt.Sprintf("since %q must be an RFC 3339 time or a duration like 10m", in.Since)}
-			}
+		since, err := parseSince(in.Since)
+		if err != nil {
+			return nil, err
 		}
+		q.Since = since
 		return s.core.ServiceLogs(ctx, actor, in.ref(), q)
 	})
+}
+
+// parseSince reads a logs query's since: an RFC 3339 time or a duration
+// back from now; empty is the zero time.
+func parseSince(since string) (time.Time, error) {
+	if since == "" {
+		return time.Time{}, nil
+	}
+	if d, err := time.ParseDuration(since); err == nil {
+		return time.Now().Add(-d), nil
+	}
+	if t, err := time.Parse(time.RFC3339, since); err == nil {
+		return t, nil
+	}
+	return time.Time{}, &apitypes.Error{Status: http.StatusBadRequest, Title: "Bad Request", Code: apitypes.CodeValidation,
+		Detail: fmt.Sprintf("since %q must be an RFC 3339 time or a duration like 10m", since)}
 }

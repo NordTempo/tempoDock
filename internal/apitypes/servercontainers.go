@@ -28,6 +28,11 @@ type ServerContainers struct {
 	// name within each.
 	Containers []ServerContainer `json:"containers"`
 	ReadAt     time.Time         `json:"read_at"`
+	// Actions says whether the caller may act on containers Dock doesn't
+	// manage here (logs, start, stop, restart, remove); ActionsBlocked
+	// says why not, when not.
+	Actions        bool   `json:"actions"`
+	ActionsBlocked string `json:"actions_blocked,omitempty"`
 }
 
 // ServerContainer is one container on a server.

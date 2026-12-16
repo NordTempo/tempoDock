@@ -22,6 +22,10 @@ func (r *Runtime) Logs(ctx context.Context, id string, opts node.LogOptions) (<-
 	if _, err := r.inspect(ctx, id); err != nil {
 		return nil, err
 	}
+	return r.streamLogs(ctx, id, opts)
+}
+
+func (r *Runtime) streamLogs(ctx context.Context, id string, opts node.LogOptions) (<-chan node.LogLine, error) {
 	o := client.ContainerLogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
