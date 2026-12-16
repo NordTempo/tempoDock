@@ -43,7 +43,7 @@ const helpAt = {
   "/_app/$org/settings/data-access": "data",
   "/_app/$org/settings/variables": "variables",
   "/_app/$org/settings/analytics": "analytics",
-  "/_app/$org/settings/cloudflare": "domains",
+  "/_app/$org/settings/dns": "domains",
   "/_app/account": "access",
   "/_app/console": "servers",
   "/_app/console/builders": "builders",

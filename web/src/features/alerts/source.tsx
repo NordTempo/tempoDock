@@ -295,12 +295,10 @@ export function AlertLink({
 
 const connectionPages: Record<
   string,
-  | "/console/cloudflare"
-  | "/console/github"
-  | "/console/storage"
-  | "/console/registry"
+  "/console/dns" | "/console/github" | "/console/storage" | "/console/registry"
 > = {
-  cloudflare: "/console/cloudflare",
+  cloudflare: "/console/dns",
+  dns: "/console/dns",
   github: "/console/github",
   storage: "/console/storage",
   registry: "/console/registry",

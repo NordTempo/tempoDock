@@ -361,6 +361,9 @@ func archiveTx(ctx context.Context, q *store.Queries, ss svcScope) (archivedServ
 	if err := q.SetServiceRecordsAbsent(ctx, store.SetServiceRecordsAbsentParams{UpdatedAt: n, ServiceID: ss.svc.ID}); err != nil {
 		return as, false, err
 	}
+	if err := q.SetServiceDNSRecordsAbsent(ctx, store.SetServiceDNSRecordsAbsentParams{UpdatedAt: n, ServiceID: ss.svc.ID}); err != nil {
+		return as, false, err
+	}
 	// Its site stops counting and keeps its history (ADR 0104).
 	sites, err := q.ArchiveServiceSite(ctx, store.ArchiveServiceSiteParams{ArchivedAt: &n, ServiceID: &ss.svc.ID})
 	if err != nil {
@@ -385,6 +388,7 @@ func archiveTx(ctx context.Context, q *store.Queries, ss svcScope) (archivedServ
 func (c *Core) finishArchive(ctx context.Context, done []archivedService) (notes []string, stopped *sync.WaitGroup) {
 	stopped = &sync.WaitGroup{}
 	c.kickCloudflare()
+	c.kickDNS()
 	c.kickUptime()
 	links := map[int64]serverLink{}
 	stopping := map[int64]int{}

@@ -154,6 +154,7 @@ func newAPI(mux *http.ServeMux, s *Server) huma.API {
 	registerRegistry(s, a)
 	registerStorage(s, a)
 	registerCloudflare(s, a)
+	registerDNS(s, a)
 	registerUpdate(s, a)
 	registerAddress(s, a)
 	registerEmail(s, a)

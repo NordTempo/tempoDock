@@ -21,7 +21,7 @@ type Section = {
     | "/$org/settings/registries"
     | "/$org/settings/certificates"
     | "/$org/settings/github"
-    | "/$org/settings/cloudflare"
+    | "/$org/settings/dns"
     | "/$org/settings/data-access"
     | "/$org/settings/analytics"
     | "/$org/settings/alerts"
@@ -65,7 +65,7 @@ export const settingsGroups: { label: string; sections: Section[] }[] = [
     label: "Connections",
     sections: [
       { to: "/$org/settings/github", label: "GitHub", admin: true },
-      { to: "/$org/settings/cloudflare", label: "Cloudflare", admin: true },
+      { to: "/$org/settings/dns", label: "DNS", admin: true },
       { to: "/$org/settings/registries", label: "Registries", admin: true },
       // page says so to anyone else (ADR 0112).
       {
@@ -143,7 +143,8 @@ export function OrgSettingsColumn() {
     "/$org/settings/members": members?.length,
     "/$org/settings/archived": archived?.length || undefined,
     "/$org/settings/tokens": tokens?.filter((t) => !t.revoked_at).length,
-    "/$org/settings/cloudflare": failing("cloudflare") ? "!" : undefined,
+    "/$org/settings/dns":
+      failing("cloudflare") || failing("dns") ? "!" : undefined,
     // An uploaded certificate close to its end or past it (ADR 0112).
     "/$org/settings/certificates": alerts.some(
       (a) => a.kind === "certificate_failed",

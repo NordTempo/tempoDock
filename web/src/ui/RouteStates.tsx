@@ -40,6 +40,7 @@ const settingsTitles: Record<string, string> = {
   alerts: "Alerts",
   github: "GitHub",
   cloudflare: "Cloudflare",
+  dns: "DNS",
   registries: "Registries",
   "data-access": "Data access",
   analytics: "Analytics defaults",

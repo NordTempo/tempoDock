@@ -1,26 +1,11 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { CloudflarePage } from "../features/cloudflare/CloudflarePage";
-import { cloudflareQuery, redirectsQuery } from "../features/cloudflare/data";
-import { ConsoleTabs } from "../features/console/ConsoleTabs";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-// The platform's Cloudflare connections (ADR 0036, 0062): Dock's address,
-// server tunnels, and zones shared with organizations; ?tab=redirects
-// holds the platform's redirects (ADR 0068).
+// The console's old Cloudflare page: the DNS page now.
 export const Route = createFileRoute("/_app/console/cloudflare")({
   validateSearch: (s: Record<string, unknown>): { tab?: "redirects" } => ({
     tab: s.tab === "redirects" ? "redirects" : undefined,
   }),
-  loader: ({ context: { queryClient } }) =>
-    Promise.all([
-      queryClient.ensureQueryData(cloudflareQuery("platform")),
-      queryClient.ensureQueryData(redirectsQuery("platform")),
-    ]),
-  component: function Cloudflare() {
-    const { tab = "connections" } = Route.useSearch();
-    return (
-      <ConsoleTabs>
-        <CloudflarePage scope="platform" tab={tab} />
-      </ConsoleTabs>
-    );
+  beforeLoad: ({ search }) => {
+    throw redirect({ to: "/console/dns", search, replace: true });
   },
 });

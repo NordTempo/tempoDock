@@ -101,6 +101,9 @@ type DomainDNS struct {
 	Reason     string          `json:"reason,omitempty"`
 	// Tunnel is the CNAME target, <tunnel id>.cfargotunnel.com, once known.
 	Tunnel string `json:"tunnel,omitempty"`
+	// Provider is where the zone is: cloudflare (through the tunnel) or
+	// another DNS provider (A/AAAA records to the server's addresses).
+	Provider string `json:"provider" enum:"cloudflare,hetzner,route53,digitalocean,ovh,porkbun"`
 }
 
 // CloudflareRecord is a domain Dock routes through a tunnel, for the

@@ -509,6 +509,6 @@ func (c *Core) domainDNS(r *store.CloudflareRecord) *apitypes.DomainDNS {
 	}
 	return &apitypes.DomainDNS{
 		Connection: c.connectionName(r.ConnectionID), Zone: c.zoneName(r.ZoneID), Status: recordStatus(*r),
-		Reason: r.Reason, Tunnel: r.Content,
+		Reason: r.Reason, Tunnel: r.Content, Provider: "cloudflare",
 	}
 }

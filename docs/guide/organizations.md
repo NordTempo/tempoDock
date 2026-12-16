@@ -93,7 +93,7 @@ stopped. See [Agents](agents.md).
 | Variables | Values every project's services can reference as `${{org.KEY}}` (`dock org env set`) |
 | Alerts | Where the organization's alerts go (`dock alerts channel`) |
 | GitHub | The organization's own GitHub Apps and its installations of the platform's, for deploys on push and previews (`dock github app create`, `dock github install`) |
-| Cloudflare | Connections that create DNS records and redirects (`dock cloudflare add`) |
+| DNS | Connections that create DNS records: Cloudflare (tunnels and redirects too, `dock cloudflare add`) and other providers (`dock dns add`) |
 | Registries | Credentials for private images (`dock registry login`) |
 | Data access | Who can read or change databases' data, from groups and grants (`dock group grant`, `dock grant`) |
 | Activity | Every change, by whom (`dock audit`) |

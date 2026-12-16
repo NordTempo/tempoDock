@@ -3353,6 +3353,88 @@
     "dock discard API_URL --shared"
    ]
   },
+  "dns": {
+   "args": [
+    0
+   ],
+   "flags": {
+    "platform": {
+     "type": "bool",
+     "bare": "true",
+     "persistent": true
+    }
+   }
+  },
+  "dns add": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "credentials-stdin": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "endpoint": {
+     "type": "string"
+    },
+    "provider": {
+     "type": "string"
+    },
+    "shared": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "printf %s \"$HCLOUD_TOKEN\" | dock dns add hetzner --provider hetzner --credentials-stdin",
+    "printf '%s\\n' \"$AWS_ACCESS_KEY_ID\" \"$AWS_SECRET_ACCESS_KEY\" | dock dns add aws --provider route53 --credentials-stdin --platform"
+   ]
+  },
+  "dns refresh": {
+   "args": [
+    1
+   ]
+  },
+  "dns remove": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "yes": {
+     "short": "y",
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "dns retry": {
+   "args": [
+    0
+   ]
+  },
+  "dns set": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "credentials-stdin": {
+     "type": "bool",
+     "bare": "true"
+    },
+    "endpoint": {
+     "type": "string"
+    },
+    "shared": {
+     "type": "bool",
+     "bare": "true"
+    }
+   }
+  },
+  "dns zones": {
+   "args": [
+    0
+   ]
+  },
   "domain": {
    "args": [
     0,
@@ -3381,6 +3463,10 @@
      "type": "bool",
      "bare": "true"
     },
+    "dns": {
+     "type": "bool",
+     "bare": "true"
+    },
     "environment": {
      "short": "e",
      "type": "string"
@@ -3400,9 +3486,16 @@
      "type": "duration"
     }
    },
+   "exclusive": [
+    [
+     "cloudflare",
+     "dns"
+    ]
+   ],
    "examples": [
     "dock domain add shop.example.com -s web",
     "dock domain add shop.tempo.run -s web --cloudflare",
+    "dock domain add shop.example.org -s web --dns",
     "dock domain add '*.tempo.run' -s web"
    ]
   },

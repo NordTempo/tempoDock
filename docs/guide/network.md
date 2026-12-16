@@ -180,7 +180,7 @@ never points DNS at an IP and makes no wildcard record.
 
    Dock only edits records it made (comment `dock:<install id>`) and
    never overwrites one it didn't.
-3. **Connect** it on the control plane (or Console › Cloudflare):
+3. **Connect** it on the control plane (or Console › DNS):
 
    ```sh
    printf %s "$CLOUDFLARE_API_TOKEN" | dock cloudflare add home --token-stdin --platform --shared

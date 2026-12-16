@@ -18,13 +18,15 @@
 A certificate for each generated hostname would publish every one of them
 in [certificate-transparency logs](https://crt.sh), where anyone can list
 them. So when a direct server's base domain is in a zone of one of the
-platform's Cloudflare connections (Console › Cloudflare), Dock gets one
-certificate for `*.<base domain>` and `<base domain>` instead:
+platform's DNS connections, Cloudflare or another provider (Console ›
+DNS), Dock gets one certificate for `*.<base domain>` and `<base domain>`
+instead:
 
 - It asks Let's Encrypt over ACME DNS-01: Dock adds two TXT records at
-  `_acme-challenge.<base domain>`, marked as its own, and deletes them
-  once the CA has checked them. The connection's token needs
-  Zone › DNS › Edit on the zone.
+  `_acme-challenge.<base domain>` and deletes them once the CA has checked
+  them. The connection needs to edit DNS records in the zone (on
+  Cloudflare, Zone › DNS › Edit). Caddy needs no plugin for this: Dock
+  hands it the finished certificate.
 - Every server with that base domain serves it for every name one label
   under the base, deployed or not: an address that isn't deployed gets the
   same 404 page as any other, so the TLS handshake doesn't tell you
@@ -33,8 +35,9 @@ certificate for `*.<base domain>` and `<base domain>` instead:
 - Dock renews it a third of its lifetime before it expires (30 days for
   Let's Encrypt's 90-day certificates). A failed attempt is tried again
   after 5 minutes, doubling to 6 hours; after three failures, or at once
-  when the token lacks the permission, the platform gets a
-  `certificate_failed` alert. `dock cloudflare retry` tries again now.
+  when the credentials lack the permission, the platform gets a
+  `certificate_failed` alert. `dock cloudflare retry` or `dock dns retry`
+  tries again now.
 - Without such a zone, or until the first certificate is issued, generated
   hostnames get a certificate each, as before. A certificate that expires
   without a renewal stops being served, and its names go back to that.

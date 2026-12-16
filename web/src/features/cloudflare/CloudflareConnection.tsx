@@ -1,208 +1,35 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import {
-  createContext,
-  type FormEvent,
-  lazy,
-  Suspense,
-  useContext,
-  useState,
-} from "react";
-import { useOrg } from "../../shell/location";
+import { createContext, type FormEvent, useContext, useState } from "react";
 import { ago } from "../../ui/format";
-import {
-  Act,
-  Button,
-  Confirm,
-  ErrorText,
-  Page,
-  PageBar,
-  Panel,
-  SectionHead,
-  StateText,
-} from "../../ui/kit";
+import { Act, Button, Confirm, ErrorText, StateText } from "../../ui/kit";
 import { useValidation } from "../create/form";
-import { OrgSettingsBar } from "../org/SettingsBar";
+import { useRetryDNS } from "../dns/data";
 import {
   type Cloudflare,
   type CloudflareScope,
   redirectsQuery,
   useAddCloudflare,
-  useCloudflare,
   useRefreshCloudflare,
   useRemoveCloudflare,
   useRetryCloudflare,
   useUpdateCloudflare,
 } from "./data";
 
-// Cloudflare connections (ADR 0036): the API tokens Dock runs tunnels and
-// zones), an org's settings its own (ADR 0062). Each server page shows its
-// Redirects tab (ADR 0068) holds the level's redirects (Redirects.tsx).
+// Cloudflare connections (ADR 0036): rows and the token form of the DNS
+// page (features/dns/DnsPage.tsx), where Cloudflare is one provider.
 
-const Redirects = lazy(() => import("./Redirects"));
-
-/** The page's tabs; connections is the address without ?tab. */
-export type CloudflareTab = "connections" | "redirects";
-
-const Scope = createContext<CloudflareScope>("platform");
+export const Scope = createContext<CloudflareScope>("platform");
 
 const flag = (scope: CloudflareScope) =>
   scope === "platform" ? " --platform" : "";
 
-export function CloudflarePage({
-  scope,
-  tab,
+export const faint = <span className="text-faint">·</span>;
+
+export function ZoneChange({
+  change: c,
 }: {
-  scope: CloudflareScope;
-  tab: CloudflareTab;
+  change: Pick<Cloudflare, "zones_added" | "zones_dropped" | "domains_failed">;
 }) {
-  const connections = useCloudflare(scope);
-  const [adding, setAdding] = useState(false);
-  const [addingRedirect, setAddingRedirect] = useState(false);
-  const [editing, setEditing] = useState<string>();
-  const [saved, setSaved] = useState<Cloudflare>();
-  const edited = connections.find((c) => c.name === editing);
-  const actions =
-    tab === "redirects" ? (
-      <Button primary onClick={() => setAddingRedirect(true)}>
-        Add redirect
-      </Button>
-    ) : (
-      <>
-        {scope === "platform" && connections.length > 0 && <RetryFailed />}
-        {!adding && (
-          <Button
-            primary
-            onClick={() => {
-              setEditing(undefined);
-              setAdding(true);
-            }}
-          >
-            Add connection
-          </Button>
-        )}
-      </>
-    );
-  return (
-    <Scope.Provider value={scope}>
-      {scope === "platform" ? (
-        <PageBar title="Cloudflare" actions={actions} />
-      ) : (
-        <OrgSettingsBar actions={actions} />
-      )}
-      <Tabs />
-      {tab === "redirects" ? (
-        <Suspense>
-          <Redirects
-            scope={scope}
-            adding={addingRedirect}
-            onAdding={setAddingRedirect}
-          />
-        </Suspense>
-      ) : (
-        <Page>
-          <section
-            aria-labelledby="connections"
-            className="flex flex-col gap-2"
-          >
-            <SectionHead id="connections">Connections</SectionHead>
-            {connections.length > 0 ? (
-              <Panel>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Account</th>
-                      <th>Zones</th>
-                      <th>{scope === "platform" ? "Tunnels" : "Used by"}</th>
-                      {scope === "platform" && <th>Shared</th>}
-                      <th>Status</th>
-                      <th>Changed</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {connections.map((c) => (
-                      <ConnectionRow
-                        key={c.name}
-                        connection={c}
-                        saved={saved?.name === c.name ? saved : undefined}
-                        onEdit={() => {
-                          setAdding(false);
-                          setEditing(c.name);
-                        }}
-                      />
-                    ))}
-                  </tbody>
-                </table>
-              </Panel>
-            ) : (
-              !adding && (
-                <p className="max-w-[70ch] py-2 text-mut">
-                  {scope === "platform"
-                    ? "No connection. With a Cloudflare API token, Dock runs each server's tunnel and adds domains from your zones; without one, tunnels and their DNS are set up by hand."
-                    : "No connection of this organization's own. Domains can use the zones the platform shares; to add domains from your own Cloudflare zones, add a token here. It needs to be in the same Cloudflare account as the platform's tunnels."}
-                </p>
-              )
-            )}
-            {adding && <TokenForm onClose={() => setAdding(false)} />}
-            {edited && (
-              <TokenForm
-                key={edited.name}
-                connection={edited}
-                onSaved={setSaved}
-                onClose={() => setEditing(undefined)}
-              />
-            )}
-          </section>
-        </Page>
-      )}
-    </Scope.Provider>
-  );
-}
-
-function Tabs() {
-  const scope = useContext(Scope);
-  const org = useOrg();
-  const tabs = [
-    { label: "Connections", search: { tab: undefined } },
-    { label: "Redirects", search: { tab: "redirects" as const } },
-  ];
-  const active = { includeSearch: true, explicitUndefined: true };
-  return (
-    <nav
-      aria-label="Cloudflare"
-      className="tabs flex gap-0.5 overflow-x-auto border-b border-line px-4 py-2 whitespace-nowrap sm:px-7"
-    >
-      {tabs.map((t) =>
-        scope === "platform" ? (
-          <Link
-            key={t.label}
-            to="/console/cloudflare"
-            search={t.search}
-            activeOptions={active}
-          >
-            {t.label}
-          </Link>
-        ) : (
-          <Link
-            key={t.label}
-            to="/$org/settings/cloudflare"
-            params={{ org }}
-            search={t.search}
-            activeOptions={active}
-          >
-            {t.label}
-          </Link>
-        ),
-      )}
-    </nav>
-  );
-}
-
-const faint = <span className="text-faint">·</span>;
-
-function ZoneChange({ change: c }: { change: Cloudflare }) {
   const added = c.zones_added ?? [];
   const dropped = c.zones_dropped ?? [];
   const failed = c.domains_failed ?? [];
@@ -223,22 +50,27 @@ function ZoneChange({ change: c }: { change: Cloudflare }) {
   );
 }
 
-function RetryFailed() {
-  const retry = useRetryCloudflare();
+export function RetryFailed() {
+  const cloudflare = useRetryCloudflare();
+  const dns = useRetryDNS();
+  const pending = cloudflare.isPending || dns.isPending;
+  const retried =
+    cloudflare.data && dns.data && cloudflare.data.retried + dns.data.retried;
   return (
     <>
-      {retry.data && (
+      {retried !== undefined && (
         <span className="text-mut">
-          {retry.data.retried === 0
-            ? "nothing failed"
-            : `retrying ${retry.data.retried}`}
+          {retried === 0 ? "nothing failed" : `retrying ${retried}`}
         </span>
       )}
-      <ErrorText error={retry.error} />
+      <ErrorText error={cloudflare.error ?? dns.error} />
       <Act
-        cli="dock cloudflare retry"
-        disabled={retry.isPending}
-        onClick={() => retry.mutate(undefined)}
+        cli="dock cloudflare retry && dock dns retry"
+        disabled={pending}
+        onClick={() => {
+          cloudflare.mutate(undefined);
+          dns.mutate(undefined);
+        }}
       >
         Retry failed
       </Act>
@@ -246,7 +78,7 @@ function RetryFailed() {
   );
 }
 
-function ConnectionRow({
+export function ConnectionRow({
   connection: c,
   saved,
   onEdit,
@@ -274,13 +106,14 @@ function ConnectionRow({
   return (
     <tr>
       <td className="py-2 font-mono">{c.name}</td>
+      <td className="py-2">Cloudflare</td>
       <td className="py-2">{c.account_name || c.account_id}</td>
       <td className="py-2 font-mono whitespace-normal">
         {zones.length > 0 ? zones.join(", ") : faint}
         {change && <ZoneChange change={change} />}
       </td>
       <td className="py-2">
-        {tunnels.length > 0 ? tunnels.join(", ") : faint}
+        {tunnels.length > 0 ? `tunnels: ${tunnels.join(", ")}` : faint}
       </td>
       {scope === "platform" && (
         <td className="py-2">
@@ -411,7 +244,7 @@ function ConnectionRow({
   );
 }
 
-function TokenForm({
+export function TokenForm({
   connection,
   onSaved,
   onClose,
@@ -472,7 +305,7 @@ function TokenForm({
       aria-label={
         connection ? `New token for ${connection.name}` : "Add connection"
       }
-      className="flex max-w-[760px] flex-col gap-3.5 border-t border-line pt-3.5"
+      className="flex max-w-[760px] flex-col gap-3.5"
       onKeyDown={(e) => e.key === "Escape" && onClose()}
       onSubmit={submit}
     >

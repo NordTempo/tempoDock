@@ -235,11 +235,15 @@ func (c *Core) NodeStatus(s remote.State) {
 	switch s.Status {
 	case remote.StatusOnline, remote.StatusIncompatible:
 		var srv store.Server
+		prev, _ := c.store.GetServer(ctx, s.ServerID)
 		srv, err = c.store.SetServerHello(ctx, helloParams(s.ServerID, s.Hello, t))
 		if store.IsNotFound(err) {
 			return
 		}
 		if err == nil {
+			if prev.PublicIps != srv.PublicIps || prev.Ingress != srv.Ingress {
+				c.retryServerDNS(ctx, srv.ID)
+			}
 			c.wantWildcard(srv)
 			c.firewallReported(ctx, srv.ID, srv.Name, "dock-node", s.Hello.FirewallApplied)
 		}

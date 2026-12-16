@@ -35,6 +35,7 @@ import { notify } from "../../ui/notice";
 import { SettingsSection } from "../../ui/sections";
 import { domainState } from "../../ui/status";
 import { daysLeft } from "../certificates/data";
+import { providers } from "../dns/data";
 import { AccessLine } from "./AccessLine";
 
 const AddDomainDialog = lazy(() => import("./AddDomainDialog"));
@@ -44,7 +45,9 @@ function addedNotice(d: Domain, service: string) {
   if (d.status === "active")
     return `Added ${d.hostname}: it serves ${service} now`;
   if (d.dns)
-    return `Added ${d.hostname}: Dock is routing it through Cloudflare`;
+    return d.dns.provider === "cloudflare"
+      ? `Added ${d.hostname}: Dock is routing it through Cloudflare`
+      : `Added ${d.hostname}: Dock is adding its records at ${dnsTitle(d.dns)}`;
   if (d.verification)
     return `Added ${d.hostname}: create the TXT record shown below to verify it`;
   if (d.status === "error")
@@ -200,7 +203,24 @@ function AddDomain({
   );
 }
 
+const dnsTitle = (dns: NonNullable<Domain["dns"]>) =>
+  dns.provider === "cloudflare" ? "Cloudflare" : providers[dns.provider].title;
+
 function routedWords(dns: NonNullable<Domain["dns"]>) {
+  if (dns.provider !== "cloudflare") {
+    const at = dnsTitle(dns);
+    switch (dns.status) {
+      case "pending":
+      case "external":
+        return `Dock is adding its A/AAAA records at ${at}.`;
+      case "ready":
+        return `Dock pointed it at the server's addresses at ${at}.`;
+      case "error":
+        return `Dock couldn't change its records at ${at}: ${dns.reason ?? "an operator can retry in Console › DNS"}`;
+      case "deleting":
+        return `Dock is removing its records at ${at}.`;
+    }
+  }
   switch (dns.status) {
     case "pending":
       return "Dock is setting up its route through the server's Cloudflare tunnel.";
@@ -209,7 +229,7 @@ function routedWords(dns: NonNullable<Domain["dns"]>) {
     case "external":
       return "Its CNAME, made outside Dock, already points at the server's tunnel.";
     case "error":
-      return `Dock couldn't route it through the server's tunnel: ${dns.reason ?? "an operator can retry in Console › Cloudflare"}`;
+      return `Dock couldn't route it through the server's tunnel: ${dns.reason ?? "an operator can retry in Console › DNS"}`;
     case "deleting":
       return "Dock is removing its route.";
   }
@@ -389,9 +409,11 @@ function lastCheck(d: Domain) {
 function detail(d: Domain) {
   if (d.dns && d.status !== "active") {
     if (d.dns.status === "error")
-      return `Cloudflare: ${d.dns.reason ?? "error"}`;
+      return `${dnsTitle(d.dns)}: ${d.dns.reason ?? "error"}`;
     if (d.status === "error") return d.status_reason ?? "error";
-    return `through the tunnel · Cloudflare ${d.dns.status}`;
+    return d.dns.provider === "cloudflare"
+      ? `through the tunnel · Cloudflare ${d.dns.status}`
+      : `A/AAAA at ${dnsTitle(d.dns)} · ${d.dns.status}`;
   }
   if (d.verification && d.status !== "error") {
     return `not routed · needs TXT ${d.verification.name}`;

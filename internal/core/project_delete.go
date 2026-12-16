@@ -99,6 +99,7 @@ func (c *Core) DeleteProject(ctx context.Context, a Actor, name string, req apit
 	notes = append(notes, keptBackupNotes(d.backups)...)
 	c.tellPreviewsDeleted(p, previews)
 	c.kickCloudflare()
+	c.kickDNS()
 	c.kickUptime()
 	c.kickJobs()
 	c.kickBackups()

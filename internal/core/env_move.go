@@ -1358,6 +1358,9 @@ func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentM
 		if retargeted, err = q.RetargetCloudflareRecords(ctx, store.RetargetCloudflareRecordsParams{ServerID: &m.ToServerID, UpdatedAt: now(), EnvironmentID: es.env.ID}); err != nil {
 			return err
 		}
+		if err := q.RetryEnvironmentDNSRecords(ctx, store.RetryEnvironmentDNSRecordsParams{UpdatedAt: now(), EnvironmentID: es.env.ID}); err != nil {
+			return err
+		}
 		return q.SetEnvironmentMoveStep(ctx, store.SetEnvironmentMoveStepParams{Step: string(apitypes.MoveCleanup), ID: m.ID})
 	})
 	if err != nil {
@@ -1398,6 +1401,7 @@ func (c *Core) moveSwitch(ctx context.Context, es envScope, m store.EnvironmentM
 	if len(retargeted) > 0 {
 		c.kickCloudflare()
 	}
+	c.kickDNS()
 	c.kickDomains()
 	return nil
 }

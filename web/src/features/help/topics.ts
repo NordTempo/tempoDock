@@ -302,12 +302,12 @@ export const topics: Record<TopicId, Topic> = {
     watch: [
       "Until DNS points at the server, Domains shows the record to create.",
       "Certificates come by themselves once DNS resolves.",
-      "With Cloudflare connected, --cloudflare creates the record for you.",
+      "With a DNS connection, --dns creates the records for you.",
     ],
     related: ["services", "status-pages", "organizations"],
     guide: "domains",
     words:
-      "dns tls https certificate hostname redirect password access cloudflare security headers hsts",
+      "dns tls https certificate hostname redirect password access cloudflare hetzner route53 digitalocean ovh porkbun security headers hsts",
   },
 
   previews: {
@@ -861,6 +861,11 @@ export const topics: Record<TopicId, Topic> = {
       {
         what: "Connect Cloudflare",
         cli: "dock cloudflare add main --token-stdin",
+        at: { o: "cloudflare" },
+      },
+      {
+        what: "Connect another DNS provider",
+        cli: "dock dns add hetzner --provider hetzner --credentials-stdin",
         at: { o: "cloudflare" },
       },
       {

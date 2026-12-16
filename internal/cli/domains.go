@@ -99,9 +99,9 @@ func (f *domainFlags) add(cmd *cobra.Command) {
 func newDomainAddCmd(g *globals) *cobra.Command {
 	var f domainFlags
 	var redirect string
-	var fromCloudflare bool
+	var fromCloudflare, fromDNS bool
 	cmd := &cobra.Command{
-		Use:   "add <hostname> [--cloudflare]",
+		Use:   "add <hostname> [--dns | --cloudflare]",
 		Short: "Add a hostname and wait for DNS and its certificate",
 		Long: `Add any hostname to the service. The exact DNS record to create is printed;
 DNS can be set up before or after. Unless --detach, waits (up to --timeout)
@@ -111,8 +111,8 @@ waiting for its TXT record returns at once with the records to create.
 
 A custom hostname is routed only once a TXT record proves your organization
 controls it; the record to create is printed first, and ` + "`dock domain check`" + `
-looks for it at once. Hostnames under the server's base domain, from
-Cloudflare, or added by an operator need none. A hostname another
+looks for it at once. Hostnames under the server's base domain, from a
+connected zone, or added by an operator need none. A hostname another
 organization has proved is refused.
 
 --cloudflare adds a hostname in a zone connected to Dock (` + "`dock cloudflare zones`" + `)
@@ -121,20 +121,29 @@ server's Cloudflare tunnel (creating or adopting one) and creates its
 proxied CNAME. On a direct server, the tunnel runs next to the public IP and
 serves only such domains. A record Dock didn't make at that name is refused.
 
+--dns adds a hostname from any connected zone (` + "`dock dns zones`" + `): a Cloudflare
+zone's as --cloudflare does, another provider's (Hetzner, Route 53,
+DigitalOcean, OVH, Porkbun) with an A record per IPv4 and an AAAA per IPv6
+address of the server, kept up to date when the server or its addresses
+change. A record at that name that points elsewhere is refused.
+
 A wildcard, *.<zone>, serves every subdomain of a connected zone that no
 other domain names. It is always added from Cloudflare: one proxied
 wildcard CNAME to the tunnel. Quote it so the shell leaves the * alone.`,
 		Example: `  dock domain add shop.example.com -s web
   dock domain add shop.tempo.run -s web --cloudflare
+  dock domain add shop.example.org -s web --dns
   dock domain add '*.tempo.run' -s web`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return g.addDomain(cmd.Context(), f, "/domains", apitypes.AddDomainRequest{Hostname: args[0], RedirectTo: redirect, Cloudflare: fromCloudflare})
+			return g.addDomain(cmd.Context(), f, "/domains", apitypes.AddDomainRequest{Hostname: args[0], RedirectTo: redirect, Cloudflare: fromCloudflare, DNS: fromDNS})
 		},
 	}
 	f.add(cmd)
 	cmd.Flags().StringVar(&redirect, "redirect-to", "", "permanently redirect to this hostname instead of serving the service")
 	cmd.Flags().BoolVar(&fromCloudflare, "cloudflare", false, "add it from a connected Cloudflare zone: Dock routes it through the server's tunnel")
+	cmd.Flags().BoolVar(&fromDNS, "dns", false, "add it from any connected zone: Dock creates its records")
+	cmd.MarkFlagsMutuallyExclusive("cloudflare", "dns")
 	return cmd
 }
 
@@ -189,8 +198,14 @@ func (g *globals) addDomain(ctx context.Context, f domainFlags, path string, bod
 		if r := d.Verification; r != nil {
 			_, _ = fmt.Fprintf(g.io.Out, "Prove control:  %s  %s  →  %s\n", r.Type, r.Name, r.Value)
 		}
-		if d.DNS != nil {
+		viaTunnel := d.DNS != nil && (d.DNS.Provider == "" || d.DNS.Provider == "cloudflare")
+		switch {
+		case viaTunnel:
 			_, _ = fmt.Fprintf(g.io.Out, "DNS: Dock routes it through the server's Cloudflare tunnel (zone %s)\n", d.DNS.Zone)
+		case d.DNS != nil:
+			for _, r := range d.DNSRecords {
+				_, _ = fmt.Fprintf(g.io.Out, "DNS: Dock adds  %s  %s  →  %s  at %s (zone %s)\n", r.Type, r.Name, r.Value, providerTitle(d.DNS.Provider), d.DNS.Zone)
+			}
 		}
 		for i, r := range d.DNSRecords {
 			if d.DNS != nil {
@@ -425,8 +440,17 @@ func redirectsTo(domains []apitypes.Domain, host string) []string {
 // dnsWords describes how Dock routes a domain through its tunnel, for
 // `domain list`.
 func dnsWords(d *apitypes.DomainDNS) string {
+	who := providerTitle(d.Provider)
 	if d.Reason != "" && d.Status == apitypes.DNSError {
-		return "Cloudflare error: " + d.Reason
+		return who + " error: " + d.Reason
 	}
-	return "Cloudflare " + string(d.Status)
+	return who + " " + string(d.Status)
+}
+
+// providerTitle is a DNS provider's name as people write it.
+func providerTitle(p string) string {
+	if p == "" || p == "cloudflare" {
+		return "Cloudflare"
+	}
+	return apitypes.DNSProvider(p).Title()
 }

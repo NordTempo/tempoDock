@@ -1030,6 +1030,10 @@ type AddDomainRequest struct {
 	// proxied CNAME. On a direct server the tunnel serves such domains next
 	// to the public IP (ADR 0036).
 	Cloudflare bool `json:"cloudflare,omitempty"`
+	// DNS adds a hostname from any connected zone (ADR
+	// 2026-12-16-dns-providers): a Cloudflare zone's as Cloudflare does,
+	// another provider's with A/AAAA records to the server's addresses.
+	DNS bool `json:"dns,omitempty"`
 }
 
 // DomainChange is the result of adding a domain. Release is set when the
