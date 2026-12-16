@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/update"
@@ -488,12 +489,12 @@ func (c *Core) UpdateFinished(ctx context.Context) {
 	case update.Succeeded:
 		c.audit(ctx, System, "platform.updated", nil, nil, "dock",
 			fmt.Sprintf("updated dock from %s to %s in %s (asked by %s); backup %s", res.From, res.Version, took, res.RequestedBy, res.Backup))
-		c.signalAlert(ctx, alertSignal{Key: updateAlertKey, Resolve: true})
+		c.alerting.Signal(ctx, alerts.Signal{Key: updateAlertKey, Resolve: true})
 	default:
 		how := strings.ReplaceAll(string(res.Status), "_", " ")
 		c.audit(ctx, System, "platform.update_failed", nil, nil, "dock",
 			fmt.Sprintf("updating dock from %s to %s %s after %s: %s", res.From, res.Version, how, took, res.Error))
-		c.signalAlert(ctx, updateFailed(fmt.Sprintf("Updating the control plane from %s to %s %s: %s.", res.From, res.Version, how, strings.TrimRight(res.Error, ". "))))
+		c.alerting.Signal(ctx, updateFailed(fmt.Sprintf("Updating the control plane from %s to %s %s: %s.", res.From, res.Version, how, strings.TrimRight(res.Error, ". "))))
 	}
 	if res.Status == update.Succeeded && res.Servers && res.Version == version.Version {
 		u.mu.Lock()
@@ -599,7 +600,7 @@ func (c *Core) endUpdate(err error, r update.Request) {
 	if err != nil {
 		c.log.Error("update failed", "version", r.Version, "err", err)
 		c.audit(c.ctx, System, "platform.update_failed", nil, nil, "dock", fmt.Sprintf("updating dock from %s to %s failed: %v", version.Version, r.Version, err))
-		c.signalAlert(c.ctx, updateFailed(fmt.Sprintf("Updating the control plane from %s to %s failed before it changed anything: %v.", version.Version, r.Version, err)))
+		c.alerting.Signal(c.ctx, updateFailed(fmt.Sprintf("Updating the control plane from %s to %s failed before it changed anything: %v.", version.Version, r.Version, err)))
 	}
 	if st, err := c.updateStatus(c.ctx, false); err == nil {
 		c.publishUpdate(st)
@@ -608,8 +609,8 @@ func (c *Core) endUpdate(err error, r update.Request) {
 
 const updateAlertKey = "update:dock"
 
-func updateFailed(msg string) alertSignal {
-	return alertSignal{
+func updateFailed(msg string) alerts.Signal {
+	return alerts.Signal{
 		Key: updateAlertKey, Kind: apitypes.AlertUpdateFailed, Severity: apitypes.SeverityWarning,
 		Title: "Dock update failed", Message: msg + " Dock keeps running the version it had.", Command: "dock update",
 	}
@@ -618,10 +619,10 @@ func updateFailed(msg string) alertSignal {
 func (c *Core) nodeUpdateAlert(ctx context.Context, s store.Server, version, msg string) {
 	key := "update:" + strconv.FormatInt(s.ID, 10)
 	if msg == "" {
-		c.signalAlert(ctx, alertSignal{Key: key, Resolve: true})
+		c.alerting.Signal(ctx, alerts.Signal{Key: key, Resolve: true})
 		return
 	}
-	c.signalAlert(ctx, alertSignal{
+	c.alerting.Signal(ctx, alerts.Signal{
 		Key: key, Kind: apitypes.AlertUpdateFailed, Severity: apitypes.SeverityWarning, Server: s.Name,
 		Title:   "Dock update failed on " + s.Name,
 		Message: fmt.Sprintf("Updating server %s to %s failed: %s. It keeps running its version; the next update tries again.", s.Name, version, strings.TrimRight(msg, ". ")),

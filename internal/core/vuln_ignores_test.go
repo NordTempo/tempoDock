@@ -6,14 +6,13 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // vulnAlert is the open vulnerability alert of ref, if any.
 func (h *harness) vulnAlert(ref ServiceRef) (store.Alert, bool) {
-	h.c.alerts.mu.Lock()
-	defer h.c.alerts.mu.Unlock()
-	a, ok := h.c.alerts.open[vulnAlertKey+alertServiceKey(h.serviceID(ref), "", "", "")]
+	a, ok := h.c.alerting.Open(vulnAlertKey + alertServiceKey(h.serviceID(ref), "", "", ""))
 	return a, ok
 }
 
@@ -67,7 +66,7 @@ func TestScanRefreshAlertsAndIgnores(t *testing.T) {
 	h.c.kickScanRefresh()
 	eventually(t, "the vulnerability alert", func() bool { _, ok := h.vulnAlert(ref); return ok })
 	al, _ := h.vulnAlert(ref)
-	got := toAlert(al)
+	got := alerts.ToAPI(al)
 	if got.Kind != apitypes.AlertNewVulnerability || got.Severity != apitypes.SeverityCritical || got.Target == nil ||
 		got.Target.Image != scan.ID || !slices.Equal(got.Target.Vulnerabilities, []string{"CVE-2026-1"}) {
 		t.Fatalf("alert = %+v", got)
@@ -139,8 +138,8 @@ func TestVulnAlertNewImage(t *testing.T) {
 
 	h.deploy(ref, "next:1")
 	eventually(t, "the vulnerability alert", func() bool { _, ok := h.vulnAlert(ref); return ok })
-	if al, _ := h.vulnAlert(ref); !slices.Equal(toAlert(al).Target.Vulnerabilities, []string{"CVE-2026-1"}) {
-		t.Fatalf("alert = %+v (the high was there before)", toAlert(al))
+	if al, _ := h.vulnAlert(ref); !slices.Equal(alerts.ToAPI(al).Target.Vulnerabilities, []string{"CVE-2026-1"}) {
+		t.Fatalf("alert = %+v (the high was there before)", alerts.ToAPI(al))
 	}
 
 	// Back to the clean image, already scanned: resolved once it is live.

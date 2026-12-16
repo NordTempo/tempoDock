@@ -4,67 +4,43 @@ import (
 	"context"
 	"net/netip"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/store/storetest"
 )
 
-// fakeHost is a Host that keeps open alerts in a map and does the rest
-// in place.
-type fakeHost struct {
-	mu   sync.Mutex
-	open map[string]bool
-}
+// fakeHost is a Host that does everything in place.
+type fakeHost struct{}
 
-func (h *fakeHost) LocalName() string                                   { return "cp" }
-func (h *fakeHost) Runtime(int64) node.Runtime                          { return nil }
-func (h *fakeHost) Protocol(int64) int                                  { return 0 }
-func (h *fakeHost) ServerLabel(name string, _ bool) string              { return name }
-func (h *fakeHost) Asleep(int64) bool                                   { return false }
-func (h *fakeHost) Muted(int64, int64) bool                             { return false }
-func (h *fakeHost) Publish(store.ListUptimeScheduleRow, apitypes.Event) {}
-func (h *fakeHost) Go(_ string, fn func())                              { go fn() }
+func (fakeHost) LocalName() string                                   { return "cp" }
+func (fakeHost) Runtime(int64) node.Runtime                          { return nil }
+func (fakeHost) Protocol(int64) int                                  { return 0 }
+func (fakeHost) ServerLabel(name string, _ bool) string              { return name }
+func (fakeHost) Asleep(int64) bool                                   { return false }
+func (fakeHost) Muted(int64, int64) bool                             { return false }
+func (fakeHost) Publish(store.ListUptimeScheduleRow, apitypes.Event) {}
+func (fakeHost) Go(_ string, fn func())                              { go fn() }
 
-func (h *fakeHost) ProbeKey(int64, apitypes.AccessMode, []byte) ([]byte, error) { return nil, nil }
+func (fakeHost) ProbeKey(int64, apitypes.AccessMode, []byte) ([]byte, error) { return nil, nil }
 
-func (h *fakeHost) LookupIP(context.Context, string) ([]netip.Addr, error) { return nil, nil }
+func (fakeHost) LookupIP(context.Context, string) ([]netip.Addr, error) { return nil, nil }
 
-func (h *fakeHost) WatchServers() (<-chan struct{}, func()) { return nil, func() {} }
+func (fakeHost) WatchServers() (<-chan struct{}, func()) { return nil, func() {} }
 
-func (h *fakeHost) AlertDown(_ context.Context, d Down) { h.set(Key(d.Check.ID), true) }
+// alertHost is an alerts.Host that sends nothing.
+type alertHost struct{}
 
-func (h *fakeHost) ResolveAlert(_ context.Context, key string, _ bool) { h.set(key, false) }
-
-func (h *fakeHost) ResolveAlertNow(_ context.Context, key string, _ time.Time) { h.set(key, false) }
-
-func (h *fakeHost) AlertOpen(checkID int64) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.open[Key(checkID)]
-}
-
-func (h *fakeHost) OpenDownAlerts() []string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	var keys []string
-	for k, open := range h.open {
-		if open {
-			keys = append(keys, k)
-		}
-	}
-	return keys
-}
-
-func (h *fakeHost) set(key string, open bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.open[key] = open
-}
+func (alertHost) ProjectName(_ int64, name string) string                { return name }
+func (alertHost) Muted(alerts.Signal) int64                              { return 0 }
+func (alertHost) Publish(store.Alert)                                    {}
+func (alertHost) Opened(context.Context, store.Alert)                    {}
+func (alertHost) Resolved(context.Context, store.Alert)                  {}
+func (alertHost) Notify(context.Context, store.Alert, string, time.Time) {}
 
 // fixture is a Service on a fresh store with service shop/production/web.
 type fixture struct {
@@ -96,7 +72,8 @@ func newFixture(t testing.TB) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(Deps{Store: st, Log: discard(), Host: &fakeHost{open: map[string]bool{}}})
+	al := alerts.New(alerts.Deps{Store: st, Log: discard(), Host: alertHost{}})
+	s := New(Deps{Store: st, Log: discard(), Host: fakeHost{}, Alerts: al})
 	return &fixture{t: t, ctx: ctx, st: st, s: s, web: Target{Project: p, Env: e, Svc: svc}}
 }
 

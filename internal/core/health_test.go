@@ -115,7 +115,7 @@ func TestUnhealthyServiceIsRestartedWithBackoff(t *testing.T) {
 	h.rt.SetHealth(id, node.HealthHealthy, "")
 	h.openAlert(key, false)
 	h.until("healthy again", func() bool { return h.healthOf(ss.svc.ID).Health == apitypes.HealthHealthy })
-	if _, open := h.c.alerts.open["crash:"+alertServiceKey(ss.svc.ID, "", "", "")]; open {
+	if _, open := h.c.alerting.Open("crash:" + alertServiceKey(ss.svc.ID, "", "", "")); open {
 		t.Fatal("health restarts raised a crash loop alert")
 	}
 }

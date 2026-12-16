@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/mail"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -108,13 +109,13 @@ func (c *Core) notify(ctx context.Context, a store.Alert, event string, now time
 		}
 		to = told
 	} else {
-		channels, err := c.store.ListAlertChannels(ctx, alertOrgID(a))
+		channels, err := c.store.ListAlertChannels(ctx, alerts.OrgOf(a))
 		if err != nil {
 			c.log.Error("alerts: list channels", "err", err)
 			return
 		}
 		for _, ch := range channels {
-			if severityRank(apitypes.AlertSeverity(a.Severity)) < severityRank(apitypes.AlertSeverity(ch.MinSeverity)) {
+			if alerts.SeverityRank(apitypes.AlertSeverity(a.Severity)) < alerts.SeverityRank(apitypes.AlertSeverity(ch.MinSeverity)) {
 				continue
 			}
 			if err := c.store.AddAlertNotice(ctx, store.AddAlertNoticeParams{AlertID: a.ID, ChannelID: ch.ID, NotifiedAt: now.Unix()}); err != nil {
@@ -123,19 +124,18 @@ func (c *Core) notify(ctx context.Context, a store.Alert, event string, now time
 			to = append(to, ch)
 		}
 	}
-	n := apitypes.AlertNotification{Event: event, Alert: toAlert(a), SentAt: now.UTC()}
+	n := apitypes.AlertNotification{Event: event, Alert: alerts.ToAPI(a), SentAt: now.UTC()}
 	for _, ch := range to {
 		c.deliver(ch, n)
 	}
 }
 
 func (c *Core) remind(ctx context.Context, now time.Time) {
-	c.alerts.mu.Lock()
-	byID := make(map[int64]store.Alert, len(c.alerts.open))
-	for _, a := range c.alerts.open {
+	open := c.alerting.Find(nil)
+	byID := make(map[int64]store.Alert, len(open))
+	for _, a := range open {
 		byID[a.ID] = a
 	}
-	c.alerts.mu.Unlock()
 	if len(byID) == 0 {
 		return
 	}
@@ -155,7 +155,7 @@ func (c *Core) remind(ctx context.Context, now time.Time) {
 			c.log.Error("alerts: record notice", "err", err)
 			continue
 		}
-		c.deliver(ch, apitypes.AlertNotification{Event: "reminder", Alert: toAlert(a), SentAt: now.UTC()})
+		c.deliver(ch, apitypes.AlertNotification{Event: "reminder", Alert: alerts.ToAPI(a), SentAt: now.UTC()})
 	}
 }
 

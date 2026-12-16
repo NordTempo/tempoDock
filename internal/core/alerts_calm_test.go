@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 )
 
 // Calmer alerts (ADR 0097): settling, counts, repeats, grouping, and
@@ -82,29 +83,29 @@ func TestFlappingAlertSettles(t *testing.T) {
 	h.settling()
 	k := newReceiver(h)
 	h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "hook", Kind: apitypes.ChannelWebhook, URL: k.srv.URL, Secret: "x"})
-	sig := alertSignal{Key: "server:99", Kind: apitypes.AlertServerOffline, Severity: apitypes.SeverityCritical, Title: "Server edge is offline", Server: "edge"}
+	sig := alerts.Signal{Key: "server:99", Kind: apitypes.AlertServerOffline, Severity: apitypes.SeverityCritical, Title: "Server edge is offline", Server: "edge"}
 	t0 := time.Now()
 	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
 
-	h.c.raiseAlert(h.ctx, sig, t0)
+	h.c.alerting.Raise(h.ctx, sig, t0)
 	k.events(t, 1)
-	h.c.resolveAlert(h.ctx, sig.Key, at(1))
-	if a := h.openAlert(sig.Key, true); a.ClearedAt == nil || a.Count != 1 || toAlert(a).ClearedAt == nil {
+	h.c.alerting.Resolve(h.ctx, sig.Key, at(1))
+	if a := h.openAlert(sig.Key, true); a.ClearedAt == nil || a.Count != 1 || alerts.ToAPI(a).ClearedAt == nil {
 		t.Fatalf("a cleared alert = %+v, want open and cleared", a)
 	}
-	h.c.resolveAlert(h.ctx, sig.Key, at(2)) // clearing again doesn't restart the wait
-	h.c.settleAlerts(h.ctx, at(3))
+	h.c.alerting.Resolve(h.ctx, sig.Key, at(2)) // clearing again doesn't restart the wait
+	h.c.alerting.Settle(h.ctx, at(3))
 	h.openAlert(sig.Key, true)
 
-	h.c.raiseAlert(h.ctx, sig, at(3))
+	h.c.alerting.Raise(h.ctx, sig, at(3))
 	a := h.openAlert(sig.Key, true)
 	if a.ClearedAt != nil || a.Count != 2 {
 		t.Fatalf("the alert after its condition came back = %+v, want count 2 and not cleared", a)
 	}
-	h.c.settleAlerts(h.ctx, at(30))
+	h.c.alerting.Settle(h.ctx, at(30))
 	h.openAlert(sig.Key, true)
 
-	h.c.resolveAlert(h.ctx, sig.Key, at(31))
+	h.c.alerting.Resolve(h.ctx, sig.Key, at(31))
 	// The opening's delivery has come through before the restart: one cut
 	// short by it is sent again after, as it should be.
 	h.outboxSent()
@@ -113,9 +114,9 @@ func TestFlappingAlertSettles(t *testing.T) {
 	if b := h.openAlert(sig.Key, true); b.ID != a.ID || b.ClearedAt == nil || b.Count != 2 {
 		t.Fatalf("the alert after a restart = %+v, want the same one, cleared, count 2", b)
 	}
-	h.c.settleAlerts(h.ctx, at(33))
+	h.c.alerting.Settle(h.ctx, at(33))
 	h.openAlert(sig.Key, true)
-	h.c.settleAlerts(h.ctx, at(34))
+	h.c.alerting.Settle(h.ctx, at(34))
 	h.openAlert(sig.Key, false)
 
 	evs := k.events(t, 2)
@@ -136,18 +137,18 @@ func TestResolveByHandSkipsSettling(t *testing.T) {
 	h := newHarness(t)
 	h.settling()
 	now := time.Now()
-	sig := alertSignal{Key: "uptime:99", Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityCritical, Title: "https://shop.test is down"}
-	h.c.raiseAlert(h.ctx, sig, now)
+	sig := alerts.Signal{Key: "uptime:99", Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityCritical, Title: "https://shop.test is down"}
+	h.c.alerting.Raise(h.ctx, sig, now)
 	got, err := h.c.ResolveAlert(h.ctx, testSystem, h.openAlert(sig.Key, true).ID)
 	if err != nil || got.ResolvedAt == nil {
 		t.Fatalf("resolved by hand = %+v, %v", got, err)
 	}
 	h.openAlert(sig.Key, false)
 
-	h.c.raiseAlert(h.ctx, sig, now)
-	h.c.signalAlert(h.ctx, alertSignal{Key: sig.Key, Resolve: true})
+	h.c.alerting.Raise(h.ctx, sig, now)
+	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: sig.Key, Resolve: true})
 	h.openAlert(sig.Key, true)
-	h.c.signalAlert(h.ctx, alertSignal{Key: sig.Key, Resolve: true, Gone: true})
+	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: sig.Key, Resolve: true, Gone: true})
 	h.openAlert(sig.Key, false)
 }
 
@@ -185,7 +186,7 @@ func TestSlackGroupsQueuedAlerts(t *testing.T) {
 	k := newHeldReceiver(h)
 	h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "ops", Kind: apitypes.ChannelSlack, URL: k.srv.URL})
 	raise := func(key string) {
-		h.c.signalAlert(h.ctx, alertSignal{Key: key, Kind: "test", Severity: apitypes.SeverityWarning, Title: "Broken " + key})
+		h.c.alerting.Signal(h.ctx, alerts.Signal{Key: key, Kind: "test", Severity: apitypes.SeverityWarning, Title: "Broken " + key})
 	}
 	raise("first")
 	<-k.arrived
@@ -233,7 +234,7 @@ func TestStoppingDaemonSendsQueuedAlerts(t *testing.T) {
 		if key == "a" {
 			<-arrived
 		}
-		h.c.signalAlert(h.ctx, alertSignal{Key: key, Kind: "test", Severity: apitypes.SeverityWarning, Title: "Broken " + key})
+		h.c.alerting.Signal(h.ctx, alerts.Signal{Key: key, Kind: "test", Severity: apitypes.SeverityWarning, Title: "Broken " + key})
 	}
 	h.restart()
 	h.outboxSent()
@@ -255,7 +256,7 @@ func TestResolutionSurvivesFullQueue(t *testing.T) {
 	k := newHeldReceiver(h)
 	h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "hook", Kind: apitypes.ChannelWebhook, URL: k.srv.URL, Secret: "x"})
 	raise := func(key string) {
-		h.c.signalAlert(h.ctx, alertSignal{Key: key, Kind: "test", Severity: apitypes.SeverityWarning, Title: "Broken " + key})
+		h.c.alerting.Signal(h.ctx, alerts.Signal{Key: key, Kind: "test", Severity: apitypes.SeverityWarning, Title: "Broken " + key})
 	}
 	raise("first")
 	<-k.arrived
@@ -263,7 +264,7 @@ func TestResolutionSurvivesFullQueue(t *testing.T) {
 	for i := range more {
 		raise("n" + itoa(int64(i)))
 	}
-	h.c.signalAlert(h.ctx, alertSignal{Key: "first", Resolve: true})
+	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: "first", Resolve: true})
 	k.release()
 	h.outboxSent()
 	var opened, resolved int

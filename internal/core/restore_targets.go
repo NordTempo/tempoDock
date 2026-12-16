@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -123,7 +124,7 @@ func (c *Core) restoreTargetFailed(ctx context.Context, from svcScope, toID int6
 		c.finishArchive(ctx, done)
 	}
 	s := restoreFailed(from, r, was, name, cause.Error())
-	c.signalAlert(ctx, s)
+	c.alerting.Signal(ctx, s)
 	return name
 }
 
@@ -182,10 +183,10 @@ func restoreAlertKey(from svcScope) string {
 	return "restore:" + alertServiceKey(from.svc.ID, from.project.Name, from.env.Name, from.svc.Name)
 }
 
-func restoreFailed(from svcScope, r restoreInto, was, kept, reason string) alertSignal {
+func restoreFailed(from svcScope, r restoreInto, was, kept, reason string) alerts.Signal {
 	p, e, s := from.project.Name, from.env.Name, from.svc.Name
-	out := alertSignal{
-		Key: restoreAlertKey(from), serviceID: from.svc.ID, projectID: from.project.ID,
+	out := alerts.Signal{
+		Key: restoreAlertKey(from), ServiceID: from.svc.ID, ProjectID: from.project.ID,
 		Kind: apitypes.AlertBackupFailed, Severity: apitypes.SeverityWarning,
 		Title: "Restore of " + serviceKey(p, e, s) + " failed",
 		Message: fmt.Sprintf("%s into %s failed: %s. %s doesn't hold the data and is archived as %s; restore again.",
@@ -201,7 +202,7 @@ func restoreFailed(from svcScope, r restoreInto, was, kept, reason string) alert
 }
 
 func (c *Core) restoreSucceeded(ctx context.Context, from svcScope) {
-	c.signalAlert(ctx, alertSignal{Key: restoreAlertKey(from), Resolve: true})
+	c.alerting.Signal(ctx, alerts.Signal{Key: restoreAlertKey(from), Resolve: true})
 }
 
 func upperFirst(s string) string {

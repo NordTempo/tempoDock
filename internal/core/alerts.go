@@ -2,81 +2,36 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
 	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
-// Alerts (ADR 0020). The alert engine turns what the daemon already
-// observes into alerts. Events on the bus raise and resolve most of them
-// as they happen (a release failed or went live, a container restarted, a
-// domain's certificate failed, a server came back); the statistics tick
-// adds what needs a clock (disk use, a server offline for minutes, a crash
-// loop that calmed down, reminders). Nothing polls: between events and
-// ticks the engine's goroutine sleeps on its bus subscription.
-//
-// An alert's key names its condition (disk:<server ID>, deploy:<service>);
-// at most one alert per key is open. Raising an open key updates the
-// alert in place, resolving it closes it. Open alerts live in memory and
-// in the DB; each change is written, published as an alert event and
-// handed to the notifier (alerts_notify.go).
-//
-// Alerts are kept calm (ADR 0097). An alert counts how many times its
-// condition occurred while it was open (alerts.count). One of a kind that
-// flaps (settles) doesn't resolve when its condition clears: it is marked
-// cleared and the tick resolves it once it stayed clear for [alerts]
-// settle_minutes; a condition back sooner is the same alert, counted
-// again, and nothing is sent. A deploy or backup failing again while its
-// alert is open counts too and sends "repeated".
-//
-// An alert belongs to an org or to the platform (ADR 0062), decided by
-// what it names when it opens (alertOrg): one about a project or service
-// is that org's, for its members and its channels; one about a server or
-// Dock itself is the platform's, for operators and platform channels.
-
-type alertSignal struct {
-	Key      string
-	Kind     apitypes.AlertKind
-	Severity apitypes.AlertSeverity
-	Title    string
-
-	Message string
-	Command string
-	Target  *apitypes.AlertTarget
-
-	Project, Environment, Service, Server string
-	projectID, serviceID                  int64
-
-	orgID int64
-
-	Resolve bool
-	// Gone, with Resolve, says what the alert was about is gone (a check
-	// removed), so it resolves at once instead of settling (ADR 0097).
-	Gone bool
-}
+// Alerts (ADR 0020): what raises them and where they are sent. The
+// alerts package keeps the open ones (c.alerting); the engine here turns
+// what the daemon already observes into its signals. Events on the bus
+// raise and resolve most of them as they happen (a release failed or went
+// live, a container restarted, a domain's certificate failed, a server
+// came back); the statistics tick adds what needs a clock (disk use, a
+// server offline for minutes, a crash loop that calmed down, reminders).
+// Nothing polls: between events and ticks the engine's goroutine sleeps
+// on its bus subscription. Changes go to the notifier (alerts_notify.go).
 
 type alertEngine struct {
 	mu sync.Mutex
 
 	mailTested map[int64]time.Time
 
-	busy map[string]chan struct{}
-
-	writes sync.RWMutex
-
 	sub *subscription
-
-	open map[string]store.Alert
 
 	restarts map[string]*restartLog
 
@@ -85,13 +40,9 @@ type alertEngine struct {
 	offline map[int64]time.Time
 
 	hot map[string]time.Time
-	// causes are the diagnoses (ADR 0071) of open crash loop and
-	// unhealthy alerts, by alert key: raiseAlert says the cause and points
-	// at it. An entry is kept while its alert is open, so the condition is
-	// diagnosed once per alert; resolveAlert removes it. diagnosing marks
-	// a crash loop whose diagnosis is being captured, before its alert
-	// opens. Both are bounded by services.
-	causes     map[string]alertCause
+	// diagnosing marks a crash loop whose diagnosis (ADR 0071) is being
+	// captured, before its alert opens; c.alerting keeps the cause while
+	// the alert is open. Bounded by services.
 	diagnosing map[string]bool
 
 	started time.Time
@@ -110,24 +61,11 @@ type alertEngine struct {
 	guard, orgGuard   egressGuard
 }
 
-type alertCause struct {
-	release          int64
-	summary, command string
-}
-
-func withCause(s alertSignal, cs alertCause) alertSignal {
-	if cs.summary != "" {
-		s.Message += " Likely cause: " + cs.summary + "."
-	}
-	s.Command, s.Target = cs.command, &apitypes.AlertTarget{Release: cs.release}
-	return s
-}
-
-func (c *Core) diagnosedAlert(s alertSignal, kind apitypes.DiagnosisKind) {
+func (c *Core) diagnosedAlert(s alerts.Signal, kind apitypes.DiagnosisKind) {
 	defer c.wg.Done()
 	ctx := c.ctx
 	var ref *apitypes.DiagnosisRef
-	ss, err := c.scopeOf(ctx, s.serviceID)
+	ss, err := c.scopeOf(ctx, s.ServiceID)
 	if err == nil {
 		ref = c.diagnoseRunning(ctx, ss, kind)
 	}
@@ -137,21 +75,21 @@ func (c *Core) diagnosedAlert(s alertSignal, kind apitypes.DiagnosisKind) {
 
 	still := e.restarts[strings.TrimPrefix(s.Key, "crash:")] != nil
 	if ref != nil && still {
-		e.causes[s.Key] = c.causeOf(ss, ref)
+		c.alerting.SetCause(s.Key, c.causeOf(ss, ref))
 	}
 	e.mu.Unlock()
 	if still && ctx.Err() == nil {
-		c.raiseAlert(ctx, s, time.Now())
+		c.alerting.Raise(ctx, s, time.Now())
 	}
 }
 
-func (c *Core) causeOf(ss svcScope, ref *apitypes.DiagnosisRef) alertCause {
-	cs := alertCause{command: fmt.Sprintf("dock diagnose %s", svcFlags(ss.project.Name, ss.env.Name, ss.svc.Name))}
+func (c *Core) causeOf(ss svcScope, ref *apitypes.DiagnosisRef) alerts.Cause {
+	cs := alerts.Cause{Command: fmt.Sprintf("dock diagnose %s", svcFlags(ss.project.Name, ss.env.Name, ss.svc.Name))}
 	if ref.Rule != "" {
-		cs.summary = ref.Summary
+		cs.Summary = ref.Summary
 	}
 	if rel, err := c.store.GetActiveRelease(c.ctx, ss.svc.ID); err == nil {
-		cs.release = rel.Number
+		cs.Release = rel.Number
 	}
 	return cs
 }
@@ -163,8 +101,8 @@ type restartLog struct {
 
 func newAlertEngine(allow []netip.Prefix) *alertEngine {
 	e := &alertEngine{
-		open: map[string]store.Alert{}, restarts: map[string]*restartLog{}, failed: map[string]int64{}, offline: map[int64]time.Time{}, hot: map[string]time.Time{},
-		causes: map[string]alertCause{}, diagnosing: map[string]bool{}, busy: map[string]chan struct{}{},
+		restarts: map[string]*restartLog{}, failed: map[string]int64{}, offline: map[int64]time.Time{}, hot: map[string]time.Time{},
+		diagnosing:  map[string]bool{},
 		outbox:      outbox{queues: map[int64][]apitypes.AlertNotification{}},
 		pushoverURL: defaultPushoverURL,
 		telegramURL: defaultTelegramURL,
@@ -187,16 +125,12 @@ func (c *Core) startAlerts(ctx context.Context) error {
 	if err := c.copyPlatformChannels(ctx); err != nil {
 		return err
 	}
-	rows, err := c.store.ListOpenAlerts(ctx)
-	if err != nil {
-		return fmt.Errorf("load alerts: %w", err)
+	if err := c.alerting.Load(ctx); err != nil {
+		return err
 	}
 	e := c.alerts
 	e.mu.Lock()
 	e.started = time.Now()
-	for _, r := range rows {
-		e.open[r.Key] = r
-	}
 	e.mu.Unlock()
 	sub := c.bus.subscribe(func(ev busEvent) bool {
 		return ev.alert != nil || alertEventTypes[ev.ev.Type]
@@ -261,45 +195,6 @@ func (c *Core) alertsHandled(ctx context.Context) bool {
 	}
 }
 
-func (e *alertEngine) hold(ctx context.Context, key string) (release func(), ok bool) {
-	for {
-		e.mu.Lock()
-		running, busy := e.busy[key]
-		if !busy {
-			done := make(chan struct{})
-			e.busy[key] = done
-			e.mu.Unlock()
-			return func() {
-				e.mu.Lock()
-				delete(e.busy, key)
-				e.mu.Unlock()
-				close(done)
-			}, true
-		}
-		e.mu.Unlock()
-		select {
-		case <-running:
-		case <-ctx.Done():
-			return nil, false
-		}
-	}
-}
-
-func (c *Core) signalAlert(ctx context.Context, s alertSignal) {
-	c.applySignal(ctx, s, time.Now())
-}
-
-func (c *Core) applySignal(ctx context.Context, s alertSignal, now time.Time) {
-	switch {
-	case s.Resolve && s.Gone:
-		c.resolveAlertNow(ctx, s.Key, now)
-	case s.Resolve:
-		c.resolveAlert(ctx, s.Key, now)
-	default:
-		c.raiseAlert(ctx, s, now)
-	}
-}
-
 func serviceKey(project, env, service string) string { return project + "/" + env + "/" + service }
 
 func alertServiceKey(id int64, project, env, service string) string {
@@ -311,7 +206,7 @@ func alertServiceKey(id int64, project, env, service string) string {
 
 func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 	if s := ev.signal; s != nil {
-		c.applySignal(ctx, *s, now)
+		c.alerting.Apply(ctx, *s, now)
 	}
 	svc := alertServiceKey(ev.serviceID, ev.Project, ev.Environment, ev.Service)
 	switch ev.Type {
@@ -330,8 +225,8 @@ func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 				cause = d.Summary
 			}
 			s := deployFailed(ev.Project, ev.Environment, ev.Service, r.Number, r.Error, cause, ev.serviceID, c.releaseServes(ctx, ev.serviceID))
-			s.projectID = ev.projectID
-			c.raiseAlert(ctx, s, now)
+			s.ProjectID = ev.projectID
+			c.alerting.Raise(ctx, s, now)
 		case apitypes.ReleaseActive:
 
 			c.alerts.mu.Lock()
@@ -341,9 +236,9 @@ func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 			}
 			c.alerts.mu.Unlock()
 			if !stale {
-				c.resolveAlert(ctx, "deploy:"+svc, now)
+				c.alerting.Resolve(ctx, "deploy:"+svc, now)
 			}
-			c.resolveAlert(ctx, "crash:"+svc, now)
+			c.alerting.Resolve(ctx, "crash:"+svc, now)
 
 			c.alerts.mu.Lock()
 			delete(c.alerts.restarts, svc)
@@ -361,11 +256,11 @@ func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 		}
 		switch {
 		case ev.Message == "removed" || d.Status == apitypes.DomainActive:
-			c.resolveAlert(ctx, "domain:"+d.Hostname, now)
+			c.alerting.Resolve(ctx, "domain:"+d.Hostname, now)
 		case d.Status == apitypes.DomainError:
 			s := domainError(ev.Project, ev.Environment, ev.Service, d.Hostname, d.StatusReason)
-			s.projectID, s.serviceID = ev.projectID, ev.serviceID
-			c.raiseAlert(ctx, s, now)
+			s.ProjectID, s.ServiceID = ev.projectID, ev.serviceID
+			c.alerting.Raise(ctx, s, now)
 		}
 	case apitypes.EventServer:
 		s := ev.Server
@@ -375,7 +270,7 @@ func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 		id := strconv.FormatInt(s.ID, 10)
 		if ev.Message == "removed" {
 			for _, k := range []string{"disk:", "memory:", "cpu:", "update:", "firewall:", "hostchecks:"} {
-				c.resolveAlert(ctx, k+id, now)
+				c.alerting.Resolve(ctx, k+id, now)
 			}
 			c.alerts.mu.Lock()
 			delete(c.alerts.hot, "memory:"+id)
@@ -385,9 +280,9 @@ func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 		if ev.Message == "removed" || s.Status == apitypes.ServerOnline || s.Status == apitypes.ServerRevoked {
 
 			if s.Status == apitypes.ServerOnline && ev.Message != "removed" {
-				c.resolveAlert(ctx, "server:"+id, now)
+				c.alerting.Resolve(ctx, "server:"+id, now)
 			} else {
-				c.resolveAlertNow(ctx, "server:"+id, now)
+				c.alerting.ResolveNow(ctx, "server:"+id, now)
 			}
 			c.alerts.mu.Lock()
 			delete(c.alerts.offline, s.ID)
@@ -401,7 +296,7 @@ func (c *Core) onAlertEvent(ctx context.Context, ev LiveEvent, now time.Time) {
 // cause is its diagnosis's likely cause (ADR 0071), empty when none;
 // serving says an earlier release is active, the one a failed deploy
 // leaves serving (releaseServes).
-func deployFailed(project, env, service string, number int64, reason, cause string, serviceID int64, serving bool) alertSignal {
+func deployFailed(project, env, service string, number int64, reason, cause string, serviceID int64, serving bool) alerts.Signal {
 	svc := serviceKey(project, env, service)
 	msg := fmt.Sprintf("Release %d failed: %s. The release before it keeps serving.", number, reason)
 	if !serving {
@@ -412,8 +307,8 @@ func deployFailed(project, env, service string, number int64, reason, cause stri
 		msg += " Likely cause: " + cause + "."
 		cmd = fmt.Sprintf("dock diagnose -r %d %s", number, svcFlags(project, env, service))
 	}
-	return alertSignal{
-		Key: "deploy:" + alertServiceKey(serviceID, project, env, service), serviceID: serviceID, Kind: apitypes.AlertDeployFailed, Severity: apitypes.SeverityWarning,
+	return alerts.Signal{
+		Key: "deploy:" + alertServiceKey(serviceID, project, env, service), ServiceID: serviceID, Kind: apitypes.AlertDeployFailed, Severity: apitypes.SeverityWarning,
 		Title:   "Deploy of " + svc + " failed",
 		Message: msg,
 		Command: cmd,
@@ -430,10 +325,10 @@ func (c *Core) releaseServes(ctx context.Context, serviceID int64) bool {
 	return err == nil
 }
 
-func backupFailed(project, env, service string, id int64, reason string, serviceID int64) alertSignal {
+func backupFailed(project, env, service string, id int64, reason string, serviceID int64) alerts.Signal {
 	svc := serviceKey(project, env, service)
-	return alertSignal{
-		Key: "backup:" + alertServiceKey(serviceID, project, env, service), serviceID: serviceID, Kind: apitypes.AlertBackupFailed, Severity: apitypes.SeverityWarning,
+	return alerts.Signal{
+		Key: "backup:" + alertServiceKey(serviceID, project, env, service), ServiceID: serviceID, Kind: apitypes.AlertBackupFailed, Severity: apitypes.SeverityWarning,
 		Title:   "Backup of " + svc + " failed",
 		Message: fmt.Sprintf("Backup %d failed: %s.", id, strings.TrimRight(strings.TrimSpace(reason), ".:; ")),
 		Command: fmt.Sprintf("dock backup log %d %s", id, svcFlags(project, env, service)),
@@ -442,8 +337,8 @@ func backupFailed(project, env, service string, id int64, reason string, service
 	}
 }
 
-func domainError(project, env, service, hostname, reason string) alertSignal {
-	return alertSignal{
+func domainError(project, env, service, hostname, reason string) alerts.Signal {
+	return alerts.Signal{
 		Key: "domain:" + hostname, Kind: apitypes.AlertDomain, Severity: apitypes.SeverityWarning,
 		Title: "No certificate for " + hostname, Message: reason,
 		Project: project, Environment: env, Service: service,
@@ -463,10 +358,10 @@ func (c *Core) onServiceStatus(ctx context.Context, ev LiveEvent, svc string, st
 		c.alerts.mu.Lock()
 		delete(c.alerts.restarts, svc)
 		c.alerts.mu.Unlock()
-		c.resolveAlertNow(ctx, "crash:"+svc, now)
+		c.alerting.ResolveNow(ctx, "crash:"+svc, now)
 
 		if s := c.getStatus(ev.serviceID).State; ev.serviceID != 0 && noContainer(s) {
-			c.resolveAlertNow(ctx, "health:"+svc, now)
+			c.alerting.ResolveNow(ctx, "health:"+svc, now)
 			c.health.forget(ev.serviceID)
 		}
 		return
@@ -502,16 +397,16 @@ func (c *Core) onServiceStatus(ctx context.Context, ev LiveEvent, svc string, st
 	if st.OOMKilled {
 		msg += fmt.Sprintf(" It was killed for using more than its %d MB memory limit.", st.MemoryLimitMB)
 	}
-	sig := alertSignal{
+	sig := alerts.Signal{
 		Key: "crash:" + svc, Kind: apitypes.AlertCrashLoop, Severity: apitypes.SeverityCritical,
 		Title:     serviceKey(ev.Project, ev.Environment, ev.Service) + " is crash looping",
-		projectID: ev.projectID, serviceID: ev.serviceID, Message: msg,
+		ProjectID: ev.projectID, ServiceID: ev.serviceID, Message: msg,
 		Project: ev.Project, Environment: ev.Environment, Service: ev.Service,
 	}
 	// A new crash loop is diagnosed first (ADR 0071), so its alert says
 	// why; until then later restarts wait for it.
+	_, open := c.alerting.Open(sig.Key)
 	e.mu.Lock()
-	_, open := e.open[sig.Key]
 	waiting := e.diagnosing[sig.Key]
 	diagnose := !open && !waiting && ev.serviceID != 0
 	if diagnose {
@@ -523,7 +418,7 @@ func (c *Core) onServiceStatus(ctx context.Context, ev LiveEvent, svc string, st
 		c.wg.Add(1)
 		c.goCaught("diagnosing a crash loop", func() { c.diagnosedAlert(sig, apitypes.DiagnosisCrashLoop) })
 	case !waiting:
-		c.raiseAlert(ctx, sig, now)
+		c.alerting.Raise(ctx, sig, now)
 	}
 }
 
@@ -541,7 +436,7 @@ func (c *Core) alertTick(ctx context.Context, now time.Time, servers []store.Ser
 		}
 	}
 	c.calmCrashLoops(ctx, now)
-	c.settleAlerts(ctx, now)
+	c.alerting.Settle(ctx, now)
 	c.analyticsAlertTick(ctx, now)
 	c.remind(ctx, now)
 }
@@ -570,7 +465,7 @@ func (c *Core) diskAlert(ctx context.Context, srv store.Server, u apitypes.Serve
 		sev = apitypes.SeverityCritical
 	case pct >= float64(cfg.DiskWarningPercent):
 	case pct < float64(cfg.DiskWarningPercent-diskHysteresis):
-		c.resolveAlert(ctx, key, now)
+		c.alerting.Resolve(ctx, key, now)
 		return
 	default:
 		return
@@ -580,7 +475,7 @@ func (c *Core) diskAlert(ctx context.Context, srv store.Server, u apitypes.Serve
 	if p := c.cfg.Retention.PruneDiskPercent; p > 0 && shown >= p {
 		msg += " Old images and build cache are pruned already; remove volumes or data that aren't needed, or grow the disk."
 	}
-	c.raiseAlert(ctx, alertSignal{
+	c.alerting.Raise(ctx, alerts.Signal{
 		Key: key, Kind: apitypes.AlertDisk, Severity: sev,
 		Title: fmt.Sprintf("Disk %d%% full on %s", shown, srv.Name), Message: msg, Server: srv.Name,
 	}, now)
@@ -600,7 +495,7 @@ func (c *Core) sustained(ctx context.Context, key string, over, under bool, d ti
 	}
 	e.mu.Unlock()
 	if under {
-		c.resolveAlert(ctx, key, now)
+		c.alerting.Resolve(ctx, key, now)
 		return false
 	}
 	return over && now.Sub(since) >= d
@@ -621,7 +516,7 @@ func (c *Core) memoryAlert(ctx context.Context, srv store.Server, u apitypes.Ser
 	if pct >= float64(cfg.MemoryCriticalPercent) {
 		sev = apitypes.SeverityCritical
 	}
-	c.raiseAlert(ctx, alertSignal{
+	c.alerting.Raise(ctx, alerts.Signal{
 		Key: key, Kind: apitypes.AlertMemory, Severity: sev, Server: srv.Name,
 		Title:   fmt.Sprintf("Memory %d%% used on %s", int(math.Floor(pct)), srv.Name),
 		Message: fmt.Sprintf("%s of %s used for over %d minutes. Containers past their limits get killed and new deploys may not fit; lower services' memory or add a server.", gb(u.MemoryUsedBytes), gb(u.MemoryTotalBytes), cfg.MemoryMinutes),
@@ -639,7 +534,7 @@ func (c *Core) cpuAlert(ctx context.Context, srv store.Server, u apitypes.Server
 	if !c.sustained(ctx, key, over, under, time.Duration(cfg.CPUMinutes)*time.Minute, now) {
 		return
 	}
-	c.raiseAlert(ctx, alertSignal{
+	c.alerting.Raise(ctx, alerts.Signal{
 		Key: key, Kind: apitypes.AlertCPU, Severity: apitypes.SeverityWarning, Server: srv.Name,
 		Title:   fmt.Sprintf("CPU %d%% busy on %s", int(math.Floor(u.CPUPercent)), srv.Name),
 		Message: fmt.Sprintf("Its %d CPUs have been over %d%% busy for %d minutes; apps there answer slower. See which services use it, then limit them or move some to another server.", u.CPUs, cfg.CPUPercent, cfg.CPUMinutes),
@@ -658,9 +553,9 @@ func (c *Core) offlineAlert(ctx context.Context, srv store.Server, now time.Time
 		delete(e.offline, srv.ID)
 		e.mu.Unlock()
 		if status == apitypes.ServerRevoked {
-			c.resolveAlertNow(ctx, key, now)
+			c.alerting.ResolveNow(ctx, key, now)
 		} else {
-			c.resolveAlert(ctx, key, now)
+			c.alerting.Resolve(ctx, key, now)
 		}
 		return
 	}
@@ -680,7 +575,7 @@ func (c *Core) offlineAlert(ctx context.Context, srv store.Server, now time.Time
 	if status == apitypes.ServerIncompatible {
 		msg = "Connected, but its dock is too old for this control plane: nothing is deployed there until dock is upgraded on it."
 	}
-	c.raiseAlert(ctx, alertSignal{
+	c.alerting.Raise(ctx, alerts.Signal{
 		Key: key, Kind: apitypes.AlertServerOffline, Severity: apitypes.SeverityCritical,
 		Title: "Server " + srv.Name + " is offline", Message: msg, Server: srv.Name,
 	}, now)
@@ -690,30 +585,33 @@ func (c *Core) calmCrashLoops(ctx context.Context, now time.Time) {
 	window := time.Duration(c.cfg.Alerts.CrashLoopMinutes) * time.Minute
 	e := c.alerts
 	var calm []string
+	loops := map[string]bool{}
+	for _, a := range c.alerting.Find(func(a store.Alert) bool { return a.Kind == string(apitypes.AlertCrashLoop) }) {
+		loops[a.Key] = true
+	}
 	e.mu.Lock()
 	for svc, log := range e.restarts {
 		quiet := len(log.times) == 0 || now.Sub(log.times[len(log.times)-1]) > window
 		if quiet {
 			log.times = log.times[:0]
 		}
-		if _, open := e.open["crash:"+svc]; open && quiet {
+		if loops["crash:"+svc] && quiet {
 			calm = append(calm, "crash:"+svc)
 		}
 	}
-	for key, a := range e.open {
-
-		if a.Kind == string(apitypes.AlertCrashLoop) && e.restarts[strings.TrimPrefix(key, "crash:")] == nil && now.Sub(e.started) > window {
+	for key := range loops {
+		if e.restarts[strings.TrimPrefix(key, "crash:")] == nil && now.Sub(e.started) > window {
 			calm = append(calm, key)
 		}
 	}
 	e.mu.Unlock()
 	for _, key := range calm {
-		c.resolveAlert(ctx, key, now)
+		c.alerting.Resolve(ctx, key, now)
 	}
 }
 
 func (c *Core) reconcileAlerts(ctx context.Context, now time.Time) {
-	want := map[string]alertSignal{}
+	want := map[string]alerts.Signal{}
 	failed, err := c.store.ListFailedLatestReleases(ctx)
 	if err != nil {
 		c.log.Warn("alerts: list failed releases", "err", err)
@@ -721,7 +619,7 @@ func (c *Core) reconcileAlerts(ctx context.Context, now time.Time) {
 	}
 	for _, r := range failed {
 		s := deployFailed(r.Project, r.Environment, r.Service, r.Number, r.Error, r.Cause, r.ServiceID, r.Serving)
-		s.projectID = r.ProjectID
+		s.ProjectID = r.ProjectID
 		want[s.Key] = s
 	}
 	pending, err := c.store.ListPendingDomains(ctx)
@@ -738,159 +636,22 @@ func (c *Core) reconcileAlerts(ctx context.Context, now time.Time) {
 			continue
 		}
 		s := domainError(ss.project.Name, ss.env.Name, ss.svc.Name, d.Hostname, d.StatusReason)
-		s.projectID, s.serviceID = ss.project.ID, ss.svc.ID
+		s.ProjectID, s.ServiceID = ss.project.ID, ss.svc.ID
 		want[s.Key] = s
 	}
 	var stale []string
-	c.alerts.mu.Lock()
-	for key, a := range c.alerts.open {
+	for _, a := range c.alerting.Find(nil) {
 		kind := apitypes.AlertKind(a.Kind)
-		if _, ok := want[key]; !ok && (kind == apitypes.AlertDeployFailed || kind == apitypes.AlertDomain) {
-			stale = append(stale, key)
+		if _, ok := want[a.Key]; !ok && (kind == apitypes.AlertDeployFailed || kind == apitypes.AlertDomain) {
+			stale = append(stale, a.Key)
 		}
 	}
-	c.alerts.mu.Unlock()
 	for _, key := range stale {
-		c.resolveAlert(ctx, key, now)
+		c.alerting.Resolve(ctx, key, now)
 	}
 	for _, s := range want {
-		c.raiseAlert(ctx, s, now)
+		c.alerting.Raise(ctx, s, now)
 	}
-}
-
-// raiseAlert opens an alert for s.Key, or updates the open one when its
-// severity, title or message changed. A new alert, or one whose severity
-// went up, is sent to the channels. An open alert whose condition had
-// cleared (it was settling) is the same alert again: its count goes up
-// and nothing is sent. A deploy or backup alert whose target changed
-// (another release or backup failed) counts too and is sent as
-// "repeated" (ADR 0097).
-func (c *Core) raiseAlert(ctx context.Context, s alertSignal, now time.Time) {
-	t := now.UTC()
-
-	muted := c.maintMutedBy(s)
-	e := c.alerts
-
-	release, ok := e.hold(ctx, s.Key)
-	if !ok {
-		return
-	}
-	defer release()
-	e.writes.RLock()
-	e.mu.Lock()
-	if name := c.bus.projectName(s.projectID, s.Project); name != s.Project {
-		s.Title = strings.Replace(s.Title, s.Project+"/", name+"/", 1)
-		s.Command = strings.Replace(s.Command, "-p "+s.Project+" ", "-p "+name+" ", 1)
-		s.Project = name
-	}
-	if cs, ok := e.causes[s.Key]; ok {
-		s = withCause(s, cs)
-	}
-	cur, ok := e.open[s.Key]
-	e.mu.Unlock()
-	target := alertTargetJSON(s.Target)
-	if ok {
-		back := cur.ClearedAt != nil
-		if !back && cur.Severity == string(s.Severity) && cur.Title == s.Title && cur.Message == s.Message && cur.Project == s.Project &&
-			cur.Command == s.Command && cur.Target == target {
-			e.writes.RUnlock()
-			return
-		}
-		escalated := severityRank(s.Severity) > severityRank(apitypes.AlertSeverity(cur.Severity))
-		repeated := repeats(apitypes.AlertKind(cur.Kind)) && cur.Target != target
-		count := max(cur.Count, 1)
-		if back || repeated {
-			count++
-		}
-		err := c.store.UpdateAlert(ctx, store.UpdateAlertParams{
-			Severity: string(s.Severity), Title: s.Title, Message: s.Message, Project: s.Project, Command: s.Command, Target: target,
-			Count: count, UpdatedAt: t, ID: cur.ID,
-		})
-		if err != nil {
-			e.writes.RUnlock()
-			c.log.Error("update alert", "alert", s.Key, "err", err)
-			return
-		}
-
-		e.mu.Lock()
-		if latest, still := e.open[s.Key]; still {
-			cur = latest
-		}
-		cur.Severity, cur.Title, cur.Message, cur.Project, cur.UpdatedAt = string(s.Severity), s.Title, s.Message, s.Project, t
-		cur.Command, cur.Target, cur.Count, cur.ClearedAt = s.Command, target, count, nil
-		e.open[s.Key] = cur
-		e.mu.Unlock()
-		e.writes.RUnlock()
-		c.publishAlert(cur)
-		switch {
-		case cur.MutedBy != nil:
-		case escalated:
-			c.notify(ctx, cur, "escalated", now)
-		case repeated:
-			c.notify(ctx, cur, "repeated", now)
-		}
-		return
-	}
-	var pid, sid, mid *int64
-	if muted != 0 {
-		mid = &muted
-	}
-	if s.projectID != 0 {
-		pid = &s.projectID
-	}
-	if s.serviceID != 0 {
-		sid = &s.serviceID
-	}
-	row, err := c.store.OpenAlert(ctx, store.OpenAlertParams{
-		Key: s.Key, Kind: string(s.Kind), Severity: string(s.Severity), Title: s.Title, Message: s.Message,
-		Project: s.Project, Environment: s.Environment, Service: s.Service, Server: s.Server, OpenedAt: t, UpdatedAt: t, ProjectID: pid, ServiceID: sid,
-		Command: s.Command, Target: target, OrgID: c.alertOrg(ctx, s), MutedBy: mid,
-	})
-	if err != nil {
-		e.writes.RUnlock()
-		c.log.Error("open alert", "alert", s.Key, "err", err)
-		return
-	}
-	e.mu.Lock()
-	e.open[s.Key] = row
-	e.mu.Unlock()
-	e.writes.RUnlock()
-	c.log.Info("alert opened", "alert", s.Key, "severity", s.Severity, "title", s.Title)
-	c.publishAlert(row)
-	c.statusAlertOpened(ctx, row)
-	if mid != nil {
-		c.log.Info("alert held by maintenance", "alert", s.Key, "window", muted)
-		return
-	}
-	c.notify(ctx, row, "opened", now)
-}
-
-func (c *Core) alertOrg(ctx context.Context, s alertSignal) *int64 {
-	var org int64
-	var err error
-	switch {
-	case s.orgID != 0:
-		return &s.orgID
-	case s.projectID != 0:
-		org, err = c.store.AlertProjectOrg(ctx, s.projectID)
-	case s.serviceID != 0:
-		org, err = c.store.AlertServiceOrg(ctx, s.serviceID)
-	default:
-		return nil
-	}
-	if err != nil {
-
-		c.log.Error("alerts: find the alert's org", "alert", s.Key, "err", err)
-		return nil
-	}
-	return &org
-}
-
-func alertOrgID(a store.Alert) int64 {
-	if a.OrgID == nil {
-		return 0
-	}
-	return *a.OrgID
 }
 
 func (a Actor) seesAlert(r store.Alert) bool {
@@ -901,191 +662,53 @@ func (a Actor) seesAlert(r store.Alert) bool {
 		}
 		env = a.EnvironmentID
 	}
-	return a.canSee(alertOrgID(r), alertProjectID(r), env)
-}
-
-func alertProjectID(a store.Alert) int64 {
-	if a.ProjectID == nil {
-		return 0
-	}
-	return *a.ProjectID
+	return a.canSee(alerts.OrgOf(r), alerts.ProjectOf(r), env)
 }
 
 func (c *Core) resolveServiceAlerts(ctx context.Context, serviceID int64, hostnames []string) {
 	now := time.Now()
 	svc := alertServiceKey(serviceID, "", "", "")
 	for _, kind := range []string{"deploy:", "backup:", "backup-drill:", "restore:", "crash:", "health:", vulnAlertKey} {
-		c.resolveAlertNow(ctx, kind+svc, now)
+		c.alerting.ResolveNow(ctx, kind+svc, now)
 	}
 	for _, h := range hostnames {
-		c.resolveAlertNow(ctx, "domain:"+h, now)
+		c.alerting.ResolveNow(ctx, "domain:"+h, now)
 	}
 	c.health.forget(serviceID)
 }
 
-func settles(kind apitypes.AlertKind) bool {
-	switch kind {
-	case apitypes.AlertUnhealthy, apitypes.AlertUptimeDown, apitypes.AlertCrashLoop, apitypes.AlertServerOffline:
-		return true
-	default:
-		return false
-	}
-}
+// alertsHost is what c.alerting needs from core.
+type alertsHost struct{ c *Core }
 
-// repeats reports whether an open alert of kind whose target changed is
-// another occurrence (ADR 0097): another release or backup failed, or a
-// host check found something new (ADR 0109).
-func repeats(kind apitypes.AlertKind) bool {
-	return kind == apitypes.AlertDeployFailed || kind == apitypes.AlertBackupFailed || kind == apitypes.AlertHostSecurity
-}
+func (h alertsHost) ProjectName(id int64, name string) string { return h.c.bus.projectName(id, name) }
 
-type resolveMode int
+func (h alertsHost) Muted(s alerts.Signal) int64 { return h.c.maintMutedBy(s) }
 
-const (
-	resolveCleared resolveMode = iota
+func (h alertsHost) Publish(a store.Alert) { h.c.publishAlert(a) }
 
-	resolveNow
+func (h alertsHost) Opened(ctx context.Context, a store.Alert) { h.c.statusAlertOpened(ctx, a) }
 
-	resolveSettled
-)
+func (h alertsHost) Resolved(ctx context.Context, a store.Alert) { h.c.statusAlertResolved(ctx, a) }
 
-func (c *Core) resolveAlert(ctx context.Context, key string, now time.Time) {
-	c.resolveAlertID(ctx, key, 0, now, resolveCleared)
-}
-
-func (c *Core) resolveAlertNow(ctx context.Context, key string, now time.Time) {
-	c.resolveAlertID(ctx, key, 0, now, resolveNow)
-}
-
-func (c *Core) settleAlerts(ctx context.Context, now time.Time) {
-	settle := time.Duration(c.cfg.Alerts.SettleMinutes) * time.Minute
-	e := c.alerts
-	var keys []string
-	var ids []int64
-	e.mu.Lock()
-	for key, a := range e.open {
-		if a.ClearedAt != nil && now.Sub(*a.ClearedAt) >= settle {
-			keys, ids = append(keys, key), append(ids, a.ID)
-		}
-	}
-	e.mu.Unlock()
-	for i, key := range keys {
-		c.resolveAlertID(ctx, key, ids[i], now, resolveSettled)
-	}
-}
-
-func (c *Core) resolveAlertID(ctx context.Context, key string, id int64, now time.Time, mode resolveMode) {
-	e := c.alerts
-	release, ok := e.hold(ctx, key)
-	if !ok {
-		return
-	}
-	defer release()
-	e.writes.RLock()
-	e.mu.Lock()
-	a, ok := e.open[key]
-	if id != 0 && ok && a.ID != id {
-		e.mu.Unlock()
-		e.writes.RUnlock()
-		return
-	}
-	clearing := ok && mode == resolveCleared && c.cfg.Alerts.SettleMinutes > 0 && settles(apitypes.AlertKind(a.Kind))
-
-	if !ok || (clearing && a.ClearedAt != nil) || (mode == resolveSettled && a.ClearedAt == nil) {
-		e.mu.Unlock()
-		e.writes.RUnlock()
-		return
-	}
-	if !clearing {
-		delete(e.causes, key)
-	}
-	e.mu.Unlock()
-	t := now.UTC()
-	if clearing {
-		err := c.store.ClearAlert(ctx, store.ClearAlertParams{At: &t, ID: a.ID})
-		if err != nil {
-			e.writes.RUnlock()
-			c.log.Error("clear alert", "alert", key, "err", err)
-			return
-		}
-		e.mu.Lock()
-		if latest, still := e.open[key]; still {
-			a = latest
-		}
-		a.ClearedAt = &t
-		e.open[key] = a
-		e.mu.Unlock()
-		e.writes.RUnlock()
-		c.publishAlert(a)
-		return
-	}
-	if err := c.store.ResolveAlert(ctx, store.ResolveAlertParams{At: &t, ID: a.ID}); err != nil {
-		e.writes.RUnlock()
-		c.log.Error("resolve alert", "alert", key, "err", err)
-		return
-	}
-	e.mu.Lock()
-	if latest, still := e.open[key]; still {
-		a = latest
-	}
-	delete(e.open, key)
-	e.mu.Unlock()
-	e.writes.RUnlock()
-	a.ResolvedAt, a.UpdatedAt = &t, t
-	c.log.Info("alert resolved", "alert", key)
-	c.publishAlert(a)
-	c.statusAlertResolved(ctx, a)
-	c.notify(ctx, a, "resolved", now)
-}
-
-func severityRank(s apitypes.AlertSeverity) int {
-	if s == apitypes.SeverityCritical {
-		return 2
-	}
-	return 1
+func (h alertsHost) Notify(ctx context.Context, a store.Alert, event string, now time.Time) {
+	h.c.notify(ctx, a, event, now)
 }
 
 func (c *Core) publishAlert(a store.Alert) {
-	out := toAlert(a)
+	out := alerts.ToAPI(a)
 	var projectID int64
 	if a.ProjectID != nil && a.ResolvedAt == nil {
 		projectID = *a.ProjectID
 	}
-	org := alertOrgID(a)
+	org := alerts.OrgOf(a)
 	c.bus.publish(busEvent{orgID: org, projectID: projectID, serverStats: org == 0, ev: apitypes.Event{
 		Type: apitypes.EventAlert, Project: a.Project, Environment: a.Environment, Service: a.Service, Alert: &out,
 	}})
 }
 
-func toAlert(a store.Alert) apitypes.Alert {
-	out := apitypes.Alert{
-		ID: a.ID, Kind: apitypes.AlertKind(a.Kind), Severity: apitypes.AlertSeverity(a.Severity), Title: a.Title, Message: a.Message,
-		Project: a.Project, Environment: a.Environment, Service: a.Service, Server: a.Server, Command: a.Command,
-		OpenedAt: a.OpenedAt, UpdatedAt: a.UpdatedAt, ResolvedAt: a.ResolvedAt, Platform: a.OrgID == nil, Count: max(a.Count, 1),
-		ClearedAt: a.ClearedAt,
-	}
-	if a.Target != "" {
-		var t apitypes.AlertTarget
-		if json.Unmarshal([]byte(a.Target), &t) == nil {
-			out.Target = &t
-		}
-	}
-	return out
-}
-
-func alertTargetJSON(t *apitypes.AlertTarget) string {
-	if t == nil {
-		return ""
-	}
-	b, _ := json.Marshal(t)
-	return string(b)
-}
-
 func svcFlags(project, env, service string) string {
 	return "-p " + project + " -e " + env + " -s " + service
 }
-
-const maxAlertList = 500
 
 func alertsIn(a Actor, platform bool, need apitypes.Scope, action string) (int64, error) {
 	if platform {
@@ -1100,7 +723,7 @@ func alertsIn(a Actor, platform bool, need apitypes.Scope, action string) (int64
 
 // ListAlerts returns the open alerts of the actor's org (with platform,
 // the platform's), worst and newest first, or with all every alert there
-// newest first (limit at most maxAlertList, paged with beforeID). A token
+// newest first (limit at most alerts.MaxList, paged with beforeID). A token
 // limited to a project sees that project's alerts.
 func (c *Core) ListAlerts(ctx context.Context, a Actor, platform, all bool, limit int, beforeID int64) ([]apitypes.Alert, error) {
 	org, err := alertsIn(a, platform, apitypes.ScopeRead, "reading alerts")
@@ -1109,76 +732,29 @@ func (c *Core) ListAlerts(ctx context.Context, a Actor, platform, all bool, limi
 	}
 	sees := seesIn(a, org)
 	if !all {
-		c.alerts.mu.Lock()
-		out := make([]apitypes.Alert, 0, len(c.alerts.open))
-		for _, r := range c.alerts.open {
-			if sees(r) {
-				out = append(out, toAlert(r))
-			}
-		}
-		c.alerts.mu.Unlock()
-		sortAlerts(out)
-		return out, nil
+		return c.alerting.Visible(sees), nil
 	}
-	return pageAlerts(limit, beforeID, sees, func(before, n int64) ([]store.Alert, error) {
+	return alerts.Page(limit, beforeID, sees, func(before, n int64) ([]store.Alert, error) {
 		return c.store.ListAlerts(ctx, store.ListAlertsParams{Org: org, BeforeID: before, MaxRows: n})
 	})
 }
 
 // ListResolvedAlerts returns the alerts of the actor's org (with platform,
 // the platform's) resolved at or after since, newest first, limit at most
-// maxAlertList and paged with beforeID like ListAlerts with all.
+// alerts.MaxList and paged with beforeID like ListAlerts with all.
 func (c *Core) ListResolvedAlerts(ctx context.Context, a Actor, platform bool, since time.Time, limit int, beforeID int64) ([]apitypes.Alert, error) {
 	org, err := alertsIn(a, platform, apitypes.ScopeRead, "reading alerts")
 	if err != nil {
 		return nil, err
 	}
 	since = since.UTC()
-	return pageAlerts(limit, beforeID, seesIn(a, org), func(before, n int64) ([]store.Alert, error) {
+	return alerts.Page(limit, beforeID, seesIn(a, org), func(before, n int64) ([]store.Alert, error) {
 		return c.store.ListResolvedAlerts(ctx, store.ListResolvedAlertsParams{ResolvedSince: &since, Org: org, BeforeID: before, MaxRows: n})
 	})
 }
 
-// pageAlerts reads rows newest first, before beforeID, until limit of them
-// are seen or none are left: a page short of limit is the last, however
-// many rows the actor may not see.
-func pageAlerts(limit int, beforeID int64, sees func(store.Alert) bool, read func(before, n int64) ([]store.Alert, error)) ([]apitypes.Alert, error) {
-	if limit <= 0 || limit > maxAlertList {
-		limit = maxAlertList
-	}
-	if beforeID <= 0 {
-		beforeID = math.MaxInt64
-	}
-	out := make([]apitypes.Alert, 0, limit)
-	for len(out) < limit {
-		rows, err := read(beforeID, int64(limit))
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range rows {
-			if sees(r) && len(out) < limit {
-				out = append(out, toAlert(r))
-			}
-		}
-		if len(rows) < limit {
-			break
-		}
-		beforeID = rows[len(rows)-1].ID
-	}
-	return out, nil
-}
-
 func seesIn(a Actor, org int64) func(store.Alert) bool {
-	return func(r store.Alert) bool { return alertOrgID(r) == org && (org == 0 || a.seesAlert(r)) }
-}
-
-func sortAlerts(as []apitypes.Alert) {
-	slices.SortFunc(as, func(x, y apitypes.Alert) int {
-		if d := severityRank(y.Severity) - severityRank(x.Severity); d != 0 {
-			return d
-		}
-		return int(y.ID - x.ID)
-	})
+	return func(r store.Alert) bool { return alerts.OrgOf(r) == org && (org == 0 || a.seesAlert(r)) }
 }
 
 // ResolveAlert closes an open alert by hand, at once (it doesn't settle),
@@ -1195,7 +771,7 @@ func (c *Core) ResolveAlert(ctx context.Context, a Actor, id int64) (apitypes.Al
 	if err != nil {
 		return apitypes.Alert{}, err
 	}
-	org := alertOrgID(row)
+	org := alerts.OrgOf(row)
 	if org == 0 {
 		err = a.requirePlatform(PlatformAlerts, "resolving platform alerts")
 	} else if err = a.require(apitypes.ScopeDeploy, "resolving alerts"); err == nil && !a.seesAlert(row) {
@@ -1222,9 +798,9 @@ func (c *Core) ResolveAlert(ctx context.Context, a Actor, id int64) (apitypes.Al
 		return apitypes.Alert{}, err
 	}
 	if row.ResolvedAt != nil {
-		return toAlert(row), nil
+		return alerts.ToAPI(row), nil
 	}
-	c.resolveAlertNow(ctx, row.Key, time.Now())
+	c.alerting.ResolveNow(ctx, row.Key, time.Now())
 	by := a
 	if org == 0 {
 		by = a.platform()
@@ -1233,5 +809,5 @@ func (c *Core) ResolveAlert(ctx context.Context, a Actor, id int64) (apitypes.Al
 	if row, err = c.store.GetAlert(ctx, id); err != nil {
 		return apitypes.Alert{}, err
 	}
-	return toAlert(row), nil
+	return alerts.ToAPI(row), nil
 }

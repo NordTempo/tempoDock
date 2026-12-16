@@ -489,8 +489,8 @@ func (c *Core) RenameProject(ctx context.Context, a Actor, name string, req apit
 	c.renameMu.Lock()
 	defer c.renameMu.Unlock()
 
-	c.alerts.writes.Lock()
-	var alerts []store.Alert
+	unlock := c.alerting.Exclusive()
+	var renamed []store.Alert
 	err = c.store.Tx(ctx, func(q *store.Queries) error {
 		var err error
 		if p, err = q.GetProject(ctx, p.ID); err != nil {
@@ -505,21 +505,17 @@ func (c *Core) RenameProject(ctx context.Context, a Actor, name string, req apit
 		if p, err = q.RenameProject(ctx, store.RenameProjectParams{Name: req.Name, ID: p.ID}); err != nil {
 			return err
 		}
-		alerts, err = q.RenameProjectAlerts(ctx, store.RenameProjectAlertsParams{Name: req.Name, OldName: &name, ProjectID: &p.ID})
+		renamed, err = q.RenameProjectAlerts(ctx, store.RenameProjectAlertsParams{Name: req.Name, OldName: &name, ProjectID: &p.ID})
 		return err
 	})
 	if err == nil {
-		c.alerts.mu.Lock()
-		for _, row := range alerts {
-			c.alerts.open[row.Key] = row
-		}
-		c.alerts.mu.Unlock()
+		c.alerting.Put(renamed...)
 		if name != p.Name {
 
 			c.bus.renameProject(p.ID, p.Name)
 		}
 	}
-	c.alerts.writes.Unlock()
+	unlock()
 	if store.IsUnique(err) {
 		return apitypes.Project{}, conflict("project %q already exists; pick another name", req.Name)
 	}
@@ -532,7 +528,7 @@ func (c *Core) RenameProject(ctx context.Context, a Actor, name string, req apit
 		ProjectRenamed: &apitypes.ProjectRenamed{PreviousName: name, Project: out},
 	}})
 	c.audit(ctx, a, "project.rename", &p, nil, p.Name, fmt.Sprintf("renamed project %s to %s", name, p.Name))
-	for _, row := range alerts {
+	for _, row := range renamed {
 		c.publishAlert(row)
 	}
 	return out, nil

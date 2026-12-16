@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -89,7 +90,7 @@ func (c *Core) alertUses(ctx context.Context, uses []liveUse, check vulnCheck, f
 		}
 		key := vulnAlertKey + alertServiceKey(u.ServiceID, "", "", "")
 		if level == 0 {
-			c.resolveAlert(ctx, key, time.Now())
+			c.alerting.Resolve(ctx, key, time.Now())
 			continue
 		}
 		if found == nil {
@@ -163,12 +164,10 @@ func (c *Core) previousFindings(ctx context.Context, serviceID, number int64) (m
 }
 
 func (c *Core) raiseVulnAlert(ctx context.Context, key string, scan int64, u store.ListImageScanLiveUsesRow, current []store.ListScanFindingsAtLeastRow, isNew func(store.ListScanFindingsAtLeastRow) bool) {
-	c.alerts.mu.Lock()
-	open, isOpen := c.alerts.open[key]
-	c.alerts.mu.Unlock()
+	open, isOpen := c.alerting.Open(key)
 	var named []string
 	if isOpen {
-		if t := toAlert(open).Target; t != nil {
+		if t := alerts.ToAPI(open).Target; t != nil {
 			named = t.Vulnerabilities
 		}
 	}
@@ -193,16 +192,16 @@ func (c *Core) raiseVulnAlert(ctx context.Context, key string, scan int64, u sto
 	case len(keep) == 0:
 
 		if isOpen {
-			c.resolveAlertID(ctx, key, open.ID, time.Now(), resolveNow)
+			c.alerting.ResolveID(ctx, key, open.ID, time.Now())
 		}
 		return
 	case !isOpen && !added:
 		return
 	}
-	c.raiseAlert(ctx, vulnAlert(key, scan, u, keep), time.Now())
+	c.alerting.Raise(ctx, vulnAlert(key, scan, u, keep), time.Now())
 }
 
-func vulnAlert(key string, scan int64, u store.ListImageScanLiveUsesRow, found []store.ListScanFindingsAtLeastRow) alertSignal {
+func vulnAlert(key string, scan int64, u store.ListImageScanLiveUsesRow, found []store.ListScanFindingsAtLeastRow) alerts.Signal {
 	svc := serviceKey(u.Project, u.Environment, u.Service)
 	slices.SortStableFunc(found, func(x, y store.ListScanFindingsAtLeastRow) int {
 		if x.Severity != y.Severity {
@@ -268,23 +267,21 @@ func vulnAlert(key string, scan int64, u store.ListImageScanLiveUsesRow, found [
 	if kev > 0 {
 		severity = apitypes.SeverityCritical
 	}
-	return alertSignal{
+	return alerts.Signal{
 		Key: key, Kind: apitypes.AlertNewVulnerability, Severity: severity, Title: title, Message: msg,
 		Command: "dock vulns " + svcFlags(u.Project, u.Environment, u.Service),
 		Target:  &apitypes.AlertTarget{Image: scan, Vulnerabilities: ids},
-		Project: u.Project, Environment: u.Environment, Service: u.Service, projectID: u.ProjectID, serviceID: u.ServiceID,
+		Project: u.Project, Environment: u.Environment, Service: u.Service, ProjectID: u.ProjectID, ServiceID: u.ServiceID,
 	}
 }
 
 func (c *Core) recheckVulnAlerts(ctx context.Context, org int64) {
 	var services []int64
-	c.alerts.mu.Lock()
-	for _, a := range c.alerts.open {
-		if a.Kind == string(apitypes.AlertNewVulnerability) && alertOrgID(a) == org && a.ServiceID != nil {
-			services = append(services, *a.ServiceID)
-		}
+	for _, a := range c.alerting.Find(func(a store.Alert) bool {
+		return a.Kind == string(apitypes.AlertNewVulnerability) && alerts.OrgOf(a) == org && a.ServiceID != nil
+	}) {
+		services = append(services, *a.ServiceID)
 	}
-	c.alerts.mu.Unlock()
 	if len(services) == 0 {
 		return
 	}
@@ -306,7 +303,7 @@ func (c *Core) recheckVulnAlerts(ctx context.Context, org int64) {
 	}
 	for _, id := range services {
 		if !live[id] {
-			c.resolveAlert(ctx, vulnAlertKey+alertServiceKey(id, "", "", ""), time.Now())
+			c.alerting.Resolve(ctx, vulnAlertKey+alertServiceKey(id, "", "", ""), time.Now())
 		}
 	}
 	c.alertUses(context.WithoutCancel(ctx), uses, vulnRecheck, nil)

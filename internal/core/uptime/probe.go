@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -82,7 +83,7 @@ func (s *Service) record(ctx context.Context, chk store.ListUptimeScheduleRow, s
 	switch step {
 	case stepUp, stepBlip, stepRecovered:
 
-		s.d.Host.ResolveAlert(ctx, key, false)
+		s.d.Alerts.Resolve(ctx, key, time.Now())
 		switch {
 		case over != nil:
 			if run == 0 {
@@ -99,11 +100,11 @@ func (s *Service) record(ctx context.Context, chk store.ListUptimeScheduleRow, s
 	case stepDown, stepStillDown:
 
 		if !s.runEnded(chk.ID, gen) {
-			s.d.Host.AlertDown(ctx, down(chk, s.d.Host.ServerLabel(server, false), res.Error, since))
+			s.d.Alerts.Signal(ctx, down(chk, s.d.Host.ServerLabel(server, false), res.Error, since))
 		}
 		if s.runEnded(chk.ID, gen) {
 			s.endDowns(ctx, []int64{chk.ID}, at)
-			s.d.Host.ResolveAlertNow(ctx, key, at)
+			s.d.Alerts.ResolveNow(ctx, key, at)
 		}
 	}
 	if state := s.State(chk.ID); state != before || history {
@@ -212,7 +213,8 @@ func (s *Service) publish(chk store.ListUptimeScheduleRow, state apitypes.Uptime
 	s.d.Host.Publish(chk, apitypes.Event{Type: apitypes.EventUptime, Uptime: &apitypes.UptimeUpdate{ID: chk.ID, State: state, LastProbe: &shown, History: history}})
 }
 
-func down(chk store.ListUptimeScheduleRow, server, reason string, since time.Time) Down {
+// down is a check's uptime_down alert.
+func down(chk store.ListUptimeScheduleRow, server, reason string, since time.Time) alerts.Signal {
 	where := chk.Url
 	if u, err := url.Parse(chk.Url); err == nil {
 		where = u.Host
@@ -233,7 +235,14 @@ func down(chk store.ListUptimeScheduleRow, server, reason string, since time.Tim
 	} else {
 		msg += " Check the service's logs and status, and its domain's DNS."
 	}
-	return Down{Check: chk, Title: where + " is down", Message: msg}
+	s := alerts.Signal{Key: Key(chk.ID), Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityCritical, Title: where + " is down", Message: msg}
+	if chk.ServiceID == 0 {
+		s.OrgID = chk.OrgID
+	} else {
+		s.Project, s.Environment, s.Service = chk.Project, chk.Environment, chk.Service
+		s.ProjectID, s.ServiceID = chk.ProjectID, chk.ServiceID
+	}
+	return s
 }
 
 func sanitizeProbeError(s string) string {
@@ -286,7 +295,7 @@ func (s *Service) Slept(ctx context.Context, serviceID int64) {
 	s.mu.Unlock()
 	for i, id := range ids {
 		s.addProbes(ctx, id, helds[i].n, helds[i].n, helds[i].latency)
-		s.d.Host.ResolveAlertNow(ctx, Key(id), t)
+		s.d.Alerts.ResolveNow(ctx, Key(id), t)
 		s.flushDowns(ctx, id)
 	}
 	s.endDowns(ctx, stateless, t)

@@ -365,8 +365,7 @@ func (c *Core) deleteProjectAnalytics(ctx context.Context, sites []int64) []stri
 }
 
 func (c *Core) deleteProjectRows(ctx context.Context, p store.Project, d deletion) error {
-	c.alerts.writes.Lock()
-	defer c.alerts.writes.Unlock()
+	defer c.alerting.Exclusive()()
 	err := c.store.DeleteProject(ctx, p.ID, func(q *store.Queries) error {
 		now, err := q.GetProject(ctx, p.ID)
 		if store.IsNotFound(err) {
@@ -392,11 +391,9 @@ func (c *Core) forgetDeleted(d deletion) {
 	for _, s := range d.svcs {
 		svcs[s.ID] = true
 	}
-	c.alerts.mu.Lock()
-	maps.DeleteFunc(c.alerts.open, func(_ string, al store.Alert) bool {
+	c.alerting.Forget(func(al store.Alert) bool {
 		return d.only == nil && al.ProjectID != nil && *al.ProjectID == d.project.ID || al.ServiceID != nil && svcs[*al.ServiceID]
 	})
-	c.alerts.mu.Unlock()
 	c.checksMu.Lock()
 	for _, dm := range d.domains {
 		delete(c.checks, dm.ID)

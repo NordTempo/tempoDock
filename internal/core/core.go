@@ -29,6 +29,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/acmedns"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/data"
@@ -201,6 +202,7 @@ type Core struct {
 	stats *statsState
 
 	alerts    *alertEngine
+	alerting  *alerts.Service
 	retention *retention
 
 	heartbeat heartbeat
@@ -430,7 +432,8 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		c.drain = o.CutoverDrain
 	}
 	c.scans.quiet = o.ScanQuiet
-	c.uptime = uptime.New(uptime.Deps{Store: c.store, Log: c.log, Host: uptimeHost{c}, Local: c.rt, Second: o.UptimeSecond})
+	c.alerting = alerts.New(alerts.Deps{Store: c.store, Log: c.log, Host: alertsHost{c}, Settle: time.Duration(c.cfg.Alerts.SettleMinutes) * time.Minute})
+	c.uptime = uptime.New(uptime.Deps{Store: c.store, Log: c.log, Host: uptimeHost{c}, Alerts: c.alerting, Local: c.rt, Second: o.UptimeSecond})
 	c.passwordCost = bcrypt.DefaultCost
 	if o.PasswordCost > 0 {
 		c.passwordCost = o.PasswordCost

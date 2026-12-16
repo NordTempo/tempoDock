@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -102,7 +103,7 @@ func (c *Core) onHealth(ss svcScope, containerID string, health string, now time
 	case node.HealthHealthy:
 		h.unhealthy, h.healthyAt, h.since = false, now, time.Time{}
 		w.mu.Unlock()
-		c.resolveAlert(c.ctx, healthAlertKey(ss.svc.ID), now)
+		c.alerting.Resolve(c.ctx, healthAlertKey(ss.svc.ID), now)
 	case node.HealthUnhealthy:
 		if !h.unhealthy {
 			h.unhealthy = true
@@ -218,18 +219,13 @@ func (c *Core) handleUnhealthy(ss svcScope, containerID string, now time.Time) {
 	if streak > 0 {
 		// A restart didn't help: diagnosed once per alert (ADR 0071),
 		// before the next restart, while its output is there.
-		c.alerts.mu.Lock()
-		_, known := c.alerts.causes[sig.Key]
-		c.alerts.mu.Unlock()
-		if !known {
+		if !c.alerting.HasCause(sig.Key) {
 			if ref := c.diagnoseRunning(ctx, ss, apitypes.DiagnosisUnhealthy); ref != nil {
-				c.alerts.mu.Lock()
-				c.alerts.causes[sig.Key] = c.causeOf(ss, ref)
-				c.alerts.mu.Unlock()
+				c.alerting.SetCause(sig.Key, c.causeOf(ss, ref))
 			}
 		}
 	}
-	c.raiseAlert(ctx, sig, now)
+	c.alerting.Raise(ctx, sig, now)
 	if !restart {
 		return
 	}
@@ -281,7 +277,7 @@ func (c *Core) healthDone(serviceID int64, containerID string, restarted bool, n
 }
 
 func (c *Core) adoptHealth(ctx context.Context, ss svcScope, containerID string) {
-	c.resolveAlert(ctx, healthAlertKey(ss.svc.ID), time.Now())
+	c.alerting.Resolve(ctx, healthAlertKey(ss.svc.ID), time.Now())
 	ct, err := c.runtime(ss.env.ServerID).Inspect(ctx, containerID)
 	if err != nil || ct.Health == "" {
 		return
@@ -296,7 +292,7 @@ func healthAlertKey(serviceID int64) string {
 	return "health:" + alertServiceKey(serviceID, "", "", "")
 }
 
-func unhealthyAlert(ss svcScope, output string, since time.Time, streak int, restarting, inflight bool, next time.Time) alertSignal {
+func unhealthyAlert(ss svcScope, output string, since time.Time, streak int, restarting, inflight bool, next time.Time) alerts.Signal {
 	msg := "Its health check keeps failing"
 	if output != "" {
 		msg += " (" + output + ")"
@@ -318,10 +314,10 @@ func unhealthyAlert(ss svcScope, output string, since time.Time, streak int, res
 	if streak > 0 {
 		sev = apitypes.SeverityCritical
 	}
-	return alertSignal{
+	return alerts.Signal{
 		Key: healthAlertKey(ss.svc.ID), Kind: apitypes.AlertUnhealthy, Severity: sev,
 		Title:   serviceKey(ss.project.Name, ss.env.Name, ss.svc.Name) + " is unhealthy",
-		Message: msg, projectID: ss.project.ID, serviceID: ss.svc.ID,
+		Message: msg, ProjectID: ss.project.ID, ServiceID: ss.svc.ID,
 		Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name,
 	}
 }

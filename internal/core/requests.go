@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -204,12 +205,12 @@ func (c *Core) fileRequest(ctx context.Context, a Actor, le *LockedError, call C
 }
 
 func (c *Core) alertRequest(ctx context.Context, r store.AccessRequest, le *LockedError) {
-	c.signalAlert(ctx, alertSignal{
+	c.alerting.Signal(ctx, alerts.Signal{
 		Key: requestAlertKey(r.ID), Kind: apitypes.AlertAccessRequest, Severity: apitypes.SeverityWarning,
 		Title:   fmt.Sprintf("Access request #%d: %s", r.ID, requestSummary(r, le.Project, le.Environment)),
 		Message: "Approve or reject it in Dock, in the Inbox." + reasonSuffix(r.Reason),
 		Command: fmt.Sprintf("dock request show %d", r.ID), Target: &apitypes.AlertTarget{Request: r.ID},
-		Project: le.Project, Environment: le.Environment, projectID: le.ProjectID,
+		Project: le.Project, Environment: le.Environment, ProjectID: le.ProjectID,
 	})
 }
 
@@ -619,7 +620,7 @@ func (c *Core) DecideRequest(ctx context.Context, a Actor, id int64, approve boo
 	}
 	c.audit(ctx, a, "request."+map[bool]string{true: "approve", false: "reject"}[approve], &es.project, &es.env,
 		fmt.Sprintf("request #%d", r.ID), fmt.Sprintf("%s %s%s", what, requestSummary(r, es.project.Name, es.env.Name), commentSuffix(req.Comment)))
-	c.signalAlert(ctx, alertSignal{Key: requestAlertKey(r.ID), Resolve: true})
+	c.alerting.Signal(ctx, alerts.Signal{Key: requestAlertKey(r.ID), Resolve: true})
 	c.publishRequest(decided, es.project.Name, es.env.Name, envKind(es.env))
 	if !approve {
 		c.dropUpload(decided.Upload)
@@ -840,7 +841,7 @@ func (c *Core) endedRequests(ctx context.Context, rows []store.AccessRequest) {
 		return
 	}
 	for _, r := range rows {
-		c.signalAlert(ctx, alertSignal{Key: requestAlertKey(r.ID), Resolve: true})
+		c.alerting.Signal(ctx, alerts.Signal{Key: requestAlertKey(r.ID), Resolve: true})
 		c.dropUpload(r.Upload)
 		if r.Status == string(apitypes.RequestExpired) {
 			c.endHeldPush(ctx, r, cmp.Or(r.Comment, "the request expired"))

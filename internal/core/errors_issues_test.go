@@ -343,9 +343,7 @@ func TestTrafficAndFrontendErrors(t *testing.T) {
 	if fe.Fingerprint != "fe:00000000000000ff" || fe.Count != 2 || fe.Title != "TypeError: x is undefined" || fe.Culprit != "total (/assets/cart.js)" || fe.FirstRelease != 1 {
 		t.Fatalf("frontend issue = %+v (all %+v)", fe, list.Issues)
 	}
-	h.c.alerts.mu.Lock()
-	defer h.c.alerts.mu.Unlock()
-	if _, ok := h.c.alerts.open["errors:"+itoa(h.serviceID(web))+":new:"+itoa(fe.ID)]; ok {
+	if _, ok := h.c.alerting.Open("errors:" + itoa(h.serviceID(web)) + ":new:" + itoa(fe.ID)); ok {
 		t.Fatal("a frontend issue alerted besides analytics' own new-error alert")
 	}
 }
@@ -415,16 +413,9 @@ func TestErrorFloodIsBounded(t *testing.T) {
 		t.Fatalf("facets = %+v, %v; want %d issues", list.Facets, err, maxNewIssues)
 	}
 	prefix := "errors:" + itoa(h.serviceID(web)) + ":"
-	h.c.alerts.mu.Lock()
-	defer h.c.alerts.mu.Unlock()
-	open := 0
-	for k := range h.c.alerts.open {
-		if strings.HasPrefix(k, prefix) {
-			open++
-		}
-	}
-	if open != errorAlertsPerService {
-		t.Fatalf("%d error alerts open, want %d", open, errorAlertsPerService)
+	open := h.c.alerting.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, prefix) })
+	if len(open) != errorAlertsPerService {
+		t.Fatalf("%d error alerts open, want %d", len(open), errorAlertsPerService)
 	}
 }
 

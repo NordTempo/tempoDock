@@ -10,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -161,7 +162,7 @@ func (c *Core) runCheck(ctx context.Context, t checkTarget, row store.BackupChec
 	if err != nil {
 		row.Status, row.Error = string(apitypes.BackupFailed), err.Error()
 		c.audit(ctx, System, "backup.check_failed", nil, nil, "backups", fmt.Sprintf("check of the backups (%s) failed: %v", where, err))
-		c.signalAlert(ctx, alertSignal{
+		c.alerting.Signal(ctx, alerts.Signal{
 			Key: checkAlertKey(t), Kind: apitypes.AlertBackupFailed, Severity: apitypes.SeverityWarning, Server: server,
 			Title:   "Backups in " + where + " failed their check",
 			Message: fmt.Sprintf("The weekly check of the backup repository (%s) failed: %s. Backups there may not restore. Run a backup of what matters now and see the guide's checked backups section for what to repair; the check runs again tomorrow.", where, strings.TrimRight(strings.TrimSpace(err.Error()), ".:; ")),
@@ -170,7 +171,7 @@ func (c *Core) runCheck(ctx context.Context, t checkTarget, row store.BackupChec
 	} else {
 		row.Detail = "structure checked, up to 1 GiB of data read back"
 		c.audit(ctx, System, "backup.checked", nil, nil, "backups", fmt.Sprintf("checked the backups (%s): %s", where, row.Detail))
-		c.signalAlert(ctx, alertSignal{Key: checkAlertKey(t), Resolve: true})
+		c.alerting.Signal(ctx, alerts.Signal{Key: checkAlertKey(t), Resolve: true})
 	}
 	if ferr := c.store.FinishBackupCheck(ctx, store.FinishBackupCheckParams{Status: row.Status, Error: row.Error, Detail: row.Detail, FinishedAt: row.FinishedAt, ID: row.ID}); ferr != nil {
 		c.log.Error("record backup check", "check", row.ID, "err", ferr)
@@ -291,7 +292,7 @@ func (c *Core) UpdateBackupChecks(ctx context.Context, a Actor, req apitypes.Upd
 			return apitypes.BackupSettings{}, err
 		}
 		for t := range latest {
-			c.signalAlert(ctx, alertSignal{Key: checkAlertKey(t), Resolve: true})
+			c.alerting.Signal(ctx, alerts.Signal{Key: checkAlertKey(t), Resolve: true})
 		}
 	}
 	c.audit(ctx, a.platform(), "backup.configure", nil, nil, "backups", summary)

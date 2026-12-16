@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -31,9 +32,7 @@ func (h *harness) openAlert(key string, want bool) store.Alert {
 	h.t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		h.c.alerts.mu.Lock()
-		a, ok := h.c.alerts.open[key]
-		h.c.alerts.mu.Unlock()
+		a, ok := h.c.alerting.Open(key)
 		if ok == want {
 			return a
 		}
@@ -197,7 +196,7 @@ func TestDeployFailureAlertDedupesAndResolves(t *testing.T) {
 		t.Fatalf("alert = %+v", a)
 	}
 	// Its diagnosis named the cause (ADR 0071), so it points there.
-	if out := toAlert(a); out.Target == nil || out.Target.Release != 2 || out.Command != "dock diagnose -r 2 -p shop -e production -s web" ||
+	if out := alerts.ToAPI(a); out.Target == nil || out.Target.Release != 2 || out.Command != "dock diagnose -r 2 -p shop -e production -s web" ||
 		!strings.Contains(out.Message, "Likely cause: The image or its tag doesn't exist in the registry.") {
 		t.Fatalf("target %+v, command %q, message %q", out.Target, out.Command, out.Message)
 	}
@@ -419,7 +418,7 @@ func TestDiscordAndPushoverChannels(t *testing.T) {
 	if created.Channel.Target != "pushover.net" {
 		t.Fatalf("pushover target = %q", created.Channel.Target)
 	}
-	h.c.signalAlert(h.ctx, alertSignal{Key: "k", Kind: "test", Severity: apitypes.SeverityCritical, Title: "Server down", Message: "No answer for 5 minutes."})
+	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: "k", Kind: "test", Severity: apitypes.SeverityCritical, Title: "Server down", Message: "No answer for 5 minutes."})
 	h.outboxSent()
 	mu.Lock()
 	defer mu.Unlock()
@@ -466,7 +465,7 @@ func TestTelegramAndNtfyChannels(t *testing.T) {
 	if tg.Channel.Target != "Telegram chat -1001234" || nt.Channel.Target != srv.URL {
 		t.Fatalf("targets = %q, %q", tg.Channel.Target, nt.Channel.Target)
 	}
-	h.c.signalAlert(h.ctx, alertSignal{Key: "k", Kind: "test", Severity: apitypes.SeverityCritical, Title: "Server down", Message: "No answer for 5 minutes."})
+	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: "k", Kind: "test", Severity: apitypes.SeverityCritical, Title: "Server down", Message: "No answer for 5 minutes."})
 	h.outboxSent()
 	mu.Lock()
 	defer mu.Unlock()
@@ -568,13 +567,13 @@ func TestFinalAnswerMarksChannelBroken(t *testing.T) {
 	}
 	key := channelAlertKey(ch.ID)
 
-	h.c.signalAlert(h.ctx, alertSignal{Key: "x", Kind: "test", Severity: apitypes.SeverityWarning, Title: "Something broke", orgID: 1})
+	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: "x", Kind: "test", Severity: apitypes.SeverityWarning, Title: "Something broke", OrgID: 1})
 	h.openAlert(key, true)
 	// The broken alert is sent to the channel too, and answered 404: its
 	// outcome lands before the next phase's answers.
 	h.channelIdle(ch.ID)
 	a := h.openAlert(key, true)
-	if a.Kind != string(apitypes.AlertConnection) || alertOrgID(a) != 1 || a.Title != "Alert channel team is broken" ||
+	if a.Kind != string(apitypes.AlertConnection) || alerts.OrgOf(a) != 1 || a.Title != "Alert channel team is broken" ||
 		!strings.Contains(a.Message, "Slack says this webhook no longer exists (404 no_service)") || a.Command != "dock alerts channel test team" {
 		t.Fatalf("broken channel alert = %+v", a)
 	}
@@ -591,7 +590,7 @@ func TestFinalAnswerMarksChannelBroken(t *testing.T) {
 	h.channelIdle(ch.ID) // the resolve, sent to it
 
 	answers(http.StatusGone, "channel_is_archived")
-	h.c.signalAlert(h.ctx, alertSignal{Key: "y", Kind: "test", Severity: apitypes.SeverityWarning, Title: "Something else", orgID: 1})
+	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: "y", Kind: "test", Severity: apitypes.SeverityWarning, Title: "Something else", OrgID: 1})
 	h.openAlert(key, true)
 	h.channelIdle(ch.ID)
 	if a := h.openAlert(key, true); !strings.Contains(a.Message, "Slack channel is archived (410 channel_is_archived)") {
@@ -756,7 +755,7 @@ func TestDeliveryRetriesAndRecordsFailures(t *testing.T) {
 	k := newReceiver(h)
 	k.fail = 2
 	h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "flaky", Kind: apitypes.ChannelSlack, URL: k.srv.URL})
-	h.c.signalAlert(h.ctx, alertSignal{Key: "x", Kind: "test", Severity: apitypes.SeverityWarning, Title: "Something broke"})
+	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: "x", Kind: "test", Severity: apitypes.SeverityWarning, Title: "Something broke"})
 	k.events(t, 1)
 	k.mu.Lock()
 	text := k.got[0].Alert.Title
@@ -787,7 +786,7 @@ func TestDeliveryRetriesAndRecordsFailures(t *testing.T) {
 	k.mu.Lock()
 	k.fail = 100
 	k.mu.Unlock()
-	h.c.signalAlert(h.ctx, alertSignal{Key: "y", Kind: "test", Severity: apitypes.SeverityWarning, Title: "Something else"})
+	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: "y", Kind: "test", Severity: apitypes.SeverityWarning, Title: "Something else"})
 	ch := waitChannel("flaky", func(ch apitypes.AlertChannel) bool { return ch.Failures == 1 })
 	if !strings.Contains(ch.LastError, "500") {
 		t.Fatalf("channel = %+v", ch)
@@ -806,8 +805,8 @@ func TestSeverityFilterAndReminders(t *testing.T) {
 	one := 1
 	h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "pager", Kind: apitypes.ChannelWebhook, URL: k.srv.URL, Secret: "x", MinSeverity: apitypes.SeverityCritical, RenotifyMinutes: &one})
 	t0 := time.Now()
-	h.c.raiseAlert(h.ctx, alertSignal{Key: "w", Kind: "test", Severity: apitypes.SeverityWarning, Title: "minor"}, t0)
-	h.c.raiseAlert(h.ctx, alertSignal{Key: "c", Kind: "test", Severity: apitypes.SeverityCritical, Title: "major"}, t0)
+	h.c.alerting.Raise(h.ctx, alerts.Signal{Key: "w", Kind: "test", Severity: apitypes.SeverityWarning, Title: "minor"}, t0)
+	h.c.alerting.Raise(h.ctx, alerts.Signal{Key: "c", Kind: "test", Severity: apitypes.SeverityCritical, Title: "major"}, t0)
 	k.events(t, 1)
 	h.c.remind(h.ctx, t0.Add(30*time.Second))
 	h.c.remind(h.ctx, t0.Add(61*time.Second))

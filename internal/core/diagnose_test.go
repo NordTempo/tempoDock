@@ -264,11 +264,8 @@ func TestCrashLoopDiagnosis(t *testing.T) {
 	if a := h.openAlert(key, true); !strings.Contains(a.Message, "Likely cause") {
 		t.Errorf("after another restart: %q", a.Message)
 	}
-	h.c.resolveAlert(h.ctx, key, time.Now())
-	h.c.alerts.mu.Lock()
-	_, kept := h.c.alerts.causes[key]
-	h.c.alerts.mu.Unlock()
-	if kept {
+	h.c.alerting.Resolve(h.ctx, key, time.Now())
+	if h.c.alerting.HasCause(key) {
 		t.Error("a resolved alert kept its cause")
 	}
 }

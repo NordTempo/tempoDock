@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -529,7 +530,7 @@ func (c *Core) RemoveCertificate(ctx context.Context, a Actor, id int64) error {
 		return notFound("certificate %d not found; see `dock certificate list`", id)
 	}
 	c.ownCertsChanged(ctx)
-	c.signalAlert(ctx, alertSignal{Key: certAlertKey(id), Resolve: true, Gone: true})
+	c.alerting.Signal(ctx, alerts.Signal{Key: certAlertKey(id), Resolve: true, Gone: true})
 	c.audit(ctx, a, "certificate.remove", nil, nil, strings.Fields(row.Names)[0],
 		fmt.Sprintf("removed the certificate for %s from %s", strings.ReplaceAll(row.Names, " ", ", "), row.Issuer))
 	return nil
@@ -728,17 +729,15 @@ func (c *Core) ownCertPass(ctx context.Context) time.Time {
 
 func (c *Core) certAlert(ctx context.Context, r store.CustomCertificate, stage int64, hosts []string) bool {
 	key := certAlertKey(r.ID)
-	var want alertSignal
+	var want alerts.Signal
 	if stage == certFine {
-		c.signalAlert(ctx, alertSignal{Key: key, Resolve: true, Gone: true})
+		c.alerting.Signal(ctx, alerts.Signal{Key: key, Resolve: true, Gone: true})
 	} else {
 		want = certAlertSignal(r, stage, hosts)
-		c.signalAlert(ctx, want)
+		c.alerting.Signal(ctx, want)
 	}
 
-	c.alerts.mu.Lock()
-	cur, open := c.alerts.open[key]
-	c.alerts.mu.Unlock()
+	cur, open := c.alerting.Open(key)
 	took := !open
 	if stage != certFine {
 		took = open && cur.Severity == string(want.Severity) && cur.Title == want.Title
@@ -754,7 +753,7 @@ func (c *Core) certAlert(ctx context.Context, r store.CustomCertificate, stage i
 	}
 	if n == 0 && stage != certFine {
 
-		c.signalAlert(ctx, alertSignal{Key: key, Resolve: true, Gone: true})
+		c.alerting.Signal(ctx, alerts.Signal{Key: key, Resolve: true, Gone: true})
 	}
 	return true
 }
@@ -764,29 +763,20 @@ func (c *Core) resolveGoneCertAlerts(ctx context.Context, rows []store.CustomCer
 	for _, r := range rows {
 		have[certAlertKey(r.ID)] = true
 	}
-	var gone []string
-	c.alerts.mu.Lock()
-	for key := range c.alerts.open {
-		if strings.HasPrefix(key, certAlertPrefix) && !have[key] {
-			gone = append(gone, key)
-		}
+	gone := c.alerting.Find(func(a store.Alert) bool { return strings.HasPrefix(a.Key, certAlertPrefix) && !have[a.Key] })
+	for _, a := range gone {
+		c.alerting.Signal(ctx, alerts.Signal{Key: a.Key, Resolve: true, Gone: true})
 	}
-	c.alerts.mu.Unlock()
-	for _, key := range gone {
-		c.signalAlert(ctx, alertSignal{Key: key, Resolve: true, Gone: true})
-	}
-	c.alerts.mu.Lock()
-	defer c.alerts.mu.Unlock()
-	return !slices.ContainsFunc(gone, func(key string) bool { _, open := c.alerts.open[key]; return open })
+	return !slices.ContainsFunc(gone, func(a store.Alert) bool { _, open := c.alerting.Open(a.Key); return open })
 }
 
-func certAlertSignal(r store.CustomCertificate, stage int64, hosts []string) alertSignal {
+func certAlertSignal(r store.CustomCertificate, stage int64, hosts []string) alerts.Signal {
 	name := strings.Fields(r.Names)[0]
 	end := r.NotAfter.UTC().Format(time.DateOnly)
 	serving := hostList(hosts)
-	sig := alertSignal{
+	sig := alerts.Signal{
 		Key: certAlertKey(r.ID), Kind: apitypes.AlertCertificate, Severity: apitypes.SeverityWarning,
-		Command: "dock certificate list", orgID: r.OrgID,
+		Command: "dock certificate list", OrgID: r.OrgID,
 		Title:   fmt.Sprintf("Certificate for %s expires on %s", name, end),
 		Message: fmt.Sprintf("The certificate from %s that serves %s doesn't renew. Upload its renewal (`dock certificate add`): it takes over at once. Once it expires, Dock stops serving it and asks Let's Encrypt for these domains, which works only for public names.", r.Issuer, serving),
 	}

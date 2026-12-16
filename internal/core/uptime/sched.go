@@ -224,12 +224,12 @@ func (s *Service) load(ctx context.Context, old entries, now time.Time) (entries
 	}
 	s.mu.Unlock()
 
-	for _, key := range s.d.Host.OpenDownAlerts() {
-		id, err := strconv.ParseInt(strings.TrimPrefix(key, "uptime:"), 10, 64)
+	for _, a := range s.d.Alerts.Find(func(a store.Alert) bool { return a.Kind == string(apitypes.AlertUptimeDown) }) {
+		id, err := strconv.ParseInt(strings.TrimPrefix(a.Key, "uptime:"), 10, 64)
 		if err == nil && live[id] {
 			continue
 		}
-		s.d.Host.ResolveAlert(ctx, key, true)
+		s.d.Alerts.ResolveNow(ctx, a.Key, time.Now())
 		if err == nil {
 			gone = append(gone, id)
 		}

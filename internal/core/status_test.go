@@ -99,13 +99,9 @@ func TestStatusComponentStatus(t *testing.T) {
 	if err := h.store.DB.QueryRowContext(h.ctx, `SELECT id, environment_id FROM services WHERE name = 'worker'`).Scan(&svc.ID, &svc.EnvironmentID); err != nil {
 		t.Fatal(err)
 	}
-	h.c.alerts.mu.Lock()
-	h.c.alerts.open[healthAlertKey(svc.ID)] = store.Alert{}
-	h.c.alerts.mu.Unlock()
+	h.c.alerting.Put(store.Alert{Key: healthAlertKey(svc.ID)})
 	want("worker unhealthy", op, op, apitypes.StatusDegraded, op, apitypes.StatusDegraded)
-	h.c.alerts.mu.Lock()
-	h.c.alerts.open["crash:"+alertServiceKey(svc.ID, "", "", "")] = store.Alert{}
-	h.c.alerts.mu.Unlock()
+	h.c.alerting.Put(store.Alert{Key: "crash:" + alertServiceKey(svc.ID, "", "", "")})
 	want("worker crash looping", op, op, part, op, part)
 
 	h.c.sleep.mu.Lock()

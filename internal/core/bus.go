@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 )
 
 type busEvent struct {
@@ -20,7 +21,7 @@ type busEvent struct {
 	noServers   bool
 	ev          apitypes.Event
 
-	alert *alertSignal
+	alert *alerts.Signal
 
 	secrets secretsView
 	// adminsOnly limits the event to those who approve there (admins
@@ -63,7 +64,7 @@ type liveEvent struct {
 	projectID int64
 	serviceID int64
 
-	signal *alertSignal
+	signal *alerts.Signal
 
 	barrier chan struct{}
 	once    sync.Once

@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -132,7 +133,7 @@ func (c *Core) loadIncident(ctx context.Context, row store.StatusIncident) (stat
 		switch a, err := c.store.GetAlert(ctx, *row.AlertID); {
 		case err == nil:
 			out.alert = &apitypes.IncidentAlert{Kind: apitypes.AlertKind(a.Kind), Title: a.Title}
-			out.alertProject = alertProjectID(a)
+			out.alertProject = alerts.ProjectOf(a)
 			if a.Service != "" {
 				out.alert.Service = serviceKey(a.Project, a.Environment, a.Service)
 			}

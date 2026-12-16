@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -91,11 +92,13 @@ func TestStatusMaintenance(t *testing.T) {
 	if err := h.store.DB.QueryRowContext(h.ctx, `SELECT count(*) FROM uptime_stats WHERE check_id = ?`, chk.ID).Scan(&rows); err != nil || rows != 0 {
 		t.Errorf("a muted check wrote %d rows (%v)", rows, err)
 	}
-	h.c.raiseAlert(h.ctx, uptimeAlert(uptime.Down{Check: chk, Title: "shop.example.com is down", Message: "Probes from edge keep failing (connection refused)."}), time.Now())
+	h.c.alerting.Raise(h.ctx, alerts.Signal{
+		Key: uptime.Key(chk.ID), Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityCritical,
+		Title: "shop.example.com is down", Message: "Probes from edge keep failing (connection refused).",
+		Project: chk.Project, Environment: chk.Environment, Service: chk.Service, ProjectID: chk.ProjectID, ServiceID: chk.ServiceID,
+	}, time.Now())
 	h.outboxSent()
-	h.c.alerts.mu.Lock()
-	held := h.c.alerts.open[uptime.Key(chk.ID)]
-	h.c.alerts.mu.Unlock()
+	held, _ := h.c.alerting.Open(uptime.Key(chk.ID))
 	if held.MutedBy == nil {
 		t.Fatalf("the alert isn't held: %+v", held)
 	}
@@ -117,9 +120,7 @@ func TestStatusMaintenance(t *testing.T) {
 	if evs := k.events(t, 1); evs[0] != "opened" {
 		t.Errorf("the held alert at the window's end: %v", evs)
 	}
-	h.c.alerts.mu.Lock()
-	held = h.c.alerts.open[uptime.Key(chk.ID)]
-	h.c.alerts.mu.Unlock()
+	held, _ = h.c.alerting.Open(uptime.Key(chk.ID))
 	if held.MutedBy != nil {
 		t.Error("the alert is still held after the window")
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -185,9 +186,9 @@ func TestStatusIncidentDrafts(t *testing.T) {
 	if err := h.store.DB.QueryRowContext(h.ctx, `SELECT s.id, e.project_id FROM services s JOIN environments e ON e.id = s.environment_id WHERE s.name = 'web'`).Scan(&svc, &project); err != nil {
 		t.Fatal(err)
 	}
-	down := func(chk int64) alertSignal {
-		return alertSignal{Key: uptime.Key(chk), Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityCritical, Title: "shop.example.com is down",
-			Message: "Probes keep failing (secret-token)", Project: "shop", Environment: "production", Service: "web", projectID: project, serviceID: svc}
+	down := func(chk int64) alerts.Signal {
+		return alerts.Signal{Key: uptime.Key(chk), Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityCritical, Title: "shop.example.com is down",
+			Message: "Probes keep failing (secret-token)", Project: "shop", Environment: "production", Service: "web", ProjectID: project, ServiceID: svc}
 	}
 	incidents := func() []apitypes.StatusIncident {
 		t.Helper()
@@ -198,7 +199,7 @@ func TestStatusIncidentDrafts(t *testing.T) {
 		return p.Incidents
 	}
 
-	h.c.raiseAlert(h.ctx, down(checks[0].ID), time.Now())
+	h.c.alerting.Raise(h.ctx, down(checks[0].ID), time.Now())
 	got := incidents()
 	if len(got) != 1 || got[0].State != apitypes.IncidentDraft || got[0].Title != "API unavailable" || got[0].CreatedBy != "Dock" ||
 		got[0].Alert == nil || got[0].Alert.Service != "shop/production/web" || len(got[0].Components) != 1 || got[0].Components[0].Impact != apitypes.StatusMajorOutage ||
@@ -215,22 +216,22 @@ func TestStatusIncidentDrafts(t *testing.T) {
 			t.Errorf("%s sees the draft's alert: %+v %v, want %t", a.ProjectName, p.Incidents, err, want)
 		}
 	}
-	h.c.raiseAlert(h.ctx, down(checks[1].ID), time.Now())
+	h.c.alerting.Raise(h.ctx, down(checks[1].ID), time.Now())
 	if got := incidents(); len(got) != 1 {
 		t.Errorf("a second alert on the same component drafted again: %d incidents", len(got))
 	}
-	h.c.resolveAlert(h.ctx, uptime.Key(checks[1].ID), time.Now())
-	h.c.resolveAlert(h.ctx, uptime.Key(checks[0].ID), time.Now())
+	h.c.alerting.Resolve(h.ctx, uptime.Key(checks[1].ID), time.Now())
+	h.c.alerting.Resolve(h.ctx, uptime.Key(checks[0].ID), time.Now())
 	if got := incidents(); len(got) != 0 {
 		t.Errorf("the draft outlived its alert: %+v", got)
 	}
 
-	h.c.raiseAlert(h.ctx, down(checks[0].ID), time.Now())
+	h.c.alerting.Raise(h.ctx, down(checks[0].ID), time.Now())
 	d := incidents()[0]
 	if _, err := h.c.PostIncidentUpdate(h.ctx, testSystem, d.ID, apitypes.PostIncidentUpdateRequest{State: apitypes.IncidentInvestigating, Message: d.Draft}); err != nil {
 		t.Fatal(err)
 	}
-	h.c.resolveAlert(h.ctx, uptime.Key(checks[0].ID), time.Now())
+	h.c.alerting.Resolve(h.ctx, uptime.Key(checks[0].ID), time.Now())
 	if got := incidents(); len(got) != 1 || got[0].State != apitypes.IncidentInvestigating || got[0].Updates[0].Message != "We are investigating problems with API." {
 		t.Errorf("a published draft after its alert resolved: %+v", got)
 	}
@@ -241,7 +242,7 @@ func TestStatusIncidentDrafts(t *testing.T) {
 	if _, err := h.c.PostIncidentUpdate(h.ctx, testSystem, d.ID, apitypes.PostIncidentUpdateRequest{State: apitypes.IncidentResolved, Message: "Fixed."}); err != nil {
 		t.Fatal(err)
 	}
-	h.c.raiseAlert(h.ctx, down(checks[1].ID), time.Now())
+	h.c.alerting.Raise(h.ctx, down(checks[1].ID), time.Now())
 	if got := incidents(); len(got) != 1 {
 		t.Errorf("a page without drafts got one: %+v", got)
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/s3"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -497,7 +498,7 @@ const registryBucketAlertKey = "registry:bucket"
 // checks it; the gateway calls this on its transitions.
 func (c *Core) RegistryBucketChanged(ctx context.Context, b *apitypes.RegistryBucket) {
 	if b == nil || b.State == "healthy" && b.Refusing == "" {
-		c.signalAlert(ctx, alertSignal{Key: registryBucketAlertKey, Resolve: true})
+		c.alerting.Signal(ctx, alerts.Signal{Key: registryBucketAlertKey, Resolve: true})
 		return
 	}
 	sev, title := apitypes.SeverityWarning, "The registry's bucket is "+b.State
@@ -511,7 +512,7 @@ func (c *Core) RegistryBucketChanged(ctx context.Context, b *apitypes.RegistryBu
 		sev, title = apitypes.SeverityCritical, "The registry refuses pushes: the disk is nearly full"
 		msg = fmt.Sprintf("Less than %d%% of the control plane's disk would stay free, so the registry takes no more pushes; %s of them wait to upload to the bucket. Free space on the disk.", b.DiskMinFreePercent, humanBytes(b.WaitingBytes))
 	}
-	c.signalAlert(ctx, alertSignal{
+	c.alerting.Signal(ctx, alerts.Signal{
 		Key: registryBucketAlertKey, Kind: apitypes.AlertConnection, Severity: sev,
 		Title: title, Message: msg, Command: "dock registry", Target: &apitypes.AlertTarget{Connection: registryBucketAlertKey},
 	})

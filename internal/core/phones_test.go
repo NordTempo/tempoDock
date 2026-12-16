@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -79,10 +80,10 @@ func TestPhonePush(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.c.signalAlert(h.ctx, alertSignal{
+	h.c.alerting.Signal(h.ctx, alerts.Signal{
 		Key: "e", Kind: apitypes.AlertNewError, Severity: apitypes.SeverityCritical,
 		Title: "New error in shop/production/web: password hunter2 rejected", Message: "First seen in release 3.",
-		Command: "dock errors show 1", Project: "shop", Environment: "production", Service: "web", orgID: 1,
+		Command: "dock errors show 1", Project: "shop", Environment: "production", Service: "web", OrgID: 1,
 	})
 	h.outboxSent()
 	msgs := got()
