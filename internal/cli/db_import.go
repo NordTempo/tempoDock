@@ -72,7 +72,7 @@ import. In a locked environment the upload waits as an access request.`,
 			req.ContentLength = st.Size()
 			req.Header.Set("Content-Type", "application/octet-stream")
 			req.Header.Set("Expect", "100-continue")
-			g.io.Progressf("Snapshotting %s, then importing %s", t, name)
+			g.io.Progressf("Uploading %s to %s", name, t)
 			resp, err := s.api.Do(req)
 			if err != nil {
 				return err

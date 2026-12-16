@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/dbimport"
 	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // ImportDump loads an uploaded dump (body; name is the file's name) into
@@ -70,6 +72,11 @@ func (c *Core) importDump(ctx context.Context, a Actor, ss svcScope, name string
 		return res, err
 	}
 	actx := context.WithoutCancel(ctx)
+	// The Data panel's roles are granted what the database held before;
+	// its next use grants them what it holds now.
+	if gerr := c.store.SetDataGrantsSyncedHash(actx, store.SetDataGrantsSyncedHashParams{ServiceID: ss.svc.ID}); gerr != nil {
+		c.log.Warn("reset data grants after an import", "service", ss.svc.ID, "err", gerr)
+	}
 	c.panel.Forget(ss.svc.ID)
 	what := fmt.Sprintf("%s (%s, %s)", name, d.Format.Title(), humanBytes(d.Size()))
 	if err != nil {
@@ -238,7 +245,13 @@ func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbTemplate, d *dbimp
 				_ = pw.CloseWithError(errors.New("reading the upload failed"))
 			}
 		}()
-		_, err := d.WriteTo(pw)
+		// Whole buffers, not the filter's line-sized writes, go to the job:
+		// each write is a frame on a remote server's node link.
+		bw := bufio.NewWriterSize(pw, 256<<10)
+		_, err := d.WriteTo(bw)
+		if err == nil {
+			err = bw.Flush()
+		}
 		if err != nil {
 			cancel()
 			<-ran

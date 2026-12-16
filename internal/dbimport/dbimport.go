@@ -368,9 +368,12 @@ GRANT USAGE ON SCHEMA public TO PUBLIC;
 // turned into SQL by pg_restore (without owners and grants), whose
 // success alone adds the COMMIT; a plain dump comes filtered, its COMMIT
 // sent only once it was read to the end (Dump.WriteTo). psql leaving
-// without a COMMIT (an error, a cut upload) rolls everything back.
+// without a COMMIT (an error, a cut upload) rolls everything back. The
+// session's keepalives end it within about 25 seconds when its client
+// vanishes without closing (a cancelled job), so a cancel never leaves
+// the transaction holding its locks.
 const pgLoad = `{
-  printf 'SET client_min_messages = warning;\nBEGIN;\n'
+  printf 'SET client_min_messages = warning;\nSET tcp_keepalives_idle = 10;\nSET tcp_keepalives_interval = 5;\nSET tcp_keepalives_count = 3;\nBEGIN;\n'
   cat <<'DOCKSQL'
 ` + pgClear + `DOCKSQL
   if [ "$DOCK_FORMAT" = postgres-custom ]; then
