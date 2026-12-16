@@ -51,7 +51,7 @@ commits need --confirm <environment>.`,
 		newDBTablesCmd(g), newDBSchemaCmd(g), newDBRowsCmd(g), newDBKeysCmd(g), newDBKeyCmd(g), newDBQueryCmd(g), newDBHistoryCmd(g),
 		newDBSavedCmd(g), newDBChangesCmd(g), newDBApplyCmd(g),
 		newDBHealthCmd(g), newDBQueriesCmd(g), newDBSessionsCmd(g), newDBStorageCmd(g), newDBCancelCmd(g),
-		newDBPolicyCmd(g), newDBSensitiveCmd(g),
+		newDBPolicyCmd(g), newDBSensitiveCmd(g), newDBImportCmd(g),
 	)
 	return cmd
 }

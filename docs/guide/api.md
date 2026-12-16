@@ -83,7 +83,7 @@ Validation errors add `errors: [{"message", "location"}]`.
 | `conflict` | 409 | Already exists |
 | `deploy_in_progress` | 409 | Another deploy of the service is running |
 | `hostname_taken` | 409 | The hostname belongs to another service |
-| `too_large` | 413 | Source upload over `max_upload_mb` |
+| `too_large` | 413 | Source upload, or a dump kept for approval, over `max_upload_mb` |
 | `rate_limited` | 429 | Too many attempts (logins); wait and retry |
 | `server_offline` | 503 | The server the operation needs isn't connected |
 | `updating` | 503 | Dock is updating itself and takes no changes until the new version runs, in a minute or two; reads work |

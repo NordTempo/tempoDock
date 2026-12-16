@@ -91,16 +91,21 @@ function canText(level: DataLevel, engine: DataEngine) {
  * (Tables, SQL, Schema, Changes) and the caller's access and why, then the
  * tab. Controlled: `view` and `onView` carry everything that belongs in the
  * URL. Edit mode is per mount, off by default, never remembered.
+ * `empty` is what a database with no tables (views alone don't count)
+ * shows until one is picked.
  */
 export function DataPanel({
   view,
   onView,
   className = "h-[calc(100vh-240px)] min-h-[480px]",
+  empty,
 }: {
   view: DataPanelView;
   onView: (next: DataPanelView) => void;
   /** Sizing classes for the panel. */
   className?: string;
+  /** What an empty database shows in place of its first table. */
+  empty?: (engine: DataEngine) => ReactNode;
 }) {
   const { confirmName } = useDataSource();
   const info = useDataInfo();
@@ -166,7 +171,10 @@ export function DataPanel({
   if (!ready) return status(<StatusView info={info.data} />);
 
   const tables = schema.data?.tables ?? [];
-  const selected = tables.find((t) => tableName(t) === view.table) ?? tables[0];
+  const bare = !!empty && tables.every((t) => t.kind === "view");
+  const selected =
+    tables.find((t) => tableName(t) === view.table) ??
+    (bare ? undefined : tables[0]);
   const selectedName = selected && tableName(selected);
   const production = access.confirm_commit;
   const writing = editing && (tab === "tables" || tab === "keys");
@@ -287,7 +295,9 @@ export function DataPanel({
               onSelect={openTable}
             />
           </div>
-          {!selected ? (
+          {!selected && bare ? (
+            empty(info.data.engine)
+          ) : !selected ? (
             <p className="p-5 text-(--g-mut)">
               This database has no tables yet.
             </p>

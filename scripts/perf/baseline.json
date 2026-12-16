@@ -379,6 +379,11 @@
       "bytes_op": 123,
       "allocs_op": 0
     },
+    "dbimport.BenchmarkFilterPostgres": {
+      "ns_op": 1316031.8,
+      "bytes_op": 1154600,
+      "allocs_op": 2008
+    },
     "errparse.BenchmarkAssembler": {
       "ns_op": 83.84,
       "bytes_op": 0,

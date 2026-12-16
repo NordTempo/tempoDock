@@ -719,6 +719,9 @@ function invalidateForAudit(
   // An outside uptime check (no project, ADR 0055) added, changed or
   if (kind === "uptime" && !audit.project) invalidate(statusPagesKey);
   if (kind === "data") return invalidateForData(queryClient, audit);
+  // An import (finished, failed or cut off) replaced what the Data tab shows.
+  if (kind === "database" && audit.project && audit.environment)
+    invalidate(["data", audit.project, audit.environment]);
   if (audit.action === "template.save" || audit.action === "template.remove")
     invalidate(["app-templates"]);
   if (kind === "backup" && !audit.project) {

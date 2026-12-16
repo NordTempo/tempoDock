@@ -103,12 +103,13 @@ which undoes the restore), the snapshot is copied in, and it starts again.
 Deploys wait meanwhile. (`--in-place` also works for a template database,
 for scripts; the console doesn't offer it.)
 
-Two actions take one by themselves, and stop if it fails:
+These take one by themselves, and stop if it fails:
 
 | Before | When | Skip it |
 |---|---|---|
 | A pre-deploy command | the service's `pre_deploy_snapshot` is on (off by default): every deployed stateful service in the environment, since a migration may touch any of them | `dock service update --pre-deploy-snapshot=false` |
 | `dock run` | it mounts the service's volumes with `--volumes write` | `dock run --no-snapshot` |
+| [Importing a dump](restore.md#import-a-dump) | always | can't be skipped |
 
 Snapshots count against the server's disk: a snapshot that would leave
 less than a tenth of the disk free is refused. Change retention with
@@ -122,6 +123,6 @@ operator decides where they go and when.
 | Action | Needs |
 |---|---|
 | See backups, snapshots and settings | read |
-| Back up now, restore; take, restore and delete snapshots | deploy |
+| Back up now, restore, import a dump; take, restore and delete snapshots | deploy |
 | Restore to a time (new service or in place) | deploy |
 | Change a service's schedule, turn point-in-time restore on or off, configure retention, move the backups, reveal the repository password | operator |

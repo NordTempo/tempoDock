@@ -2,6 +2,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type FormEvent, useRef, useState } from "react";
 import { api, body } from "../../api/client";
+import type { Sent } from "../../api/upload";
 import { useBuildLog } from "../../data/live";
 import { serviceWide, useAction } from "../../data/mutations";
 import {
@@ -32,7 +33,6 @@ import {
   type Folder,
   fromDirectoryEntry,
   fromFileList,
-  type Sent,
   uploadSource,
 } from "./sources";
 import type { DeployMode, DeployStart, Dropped } from "./start";

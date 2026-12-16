@@ -421,3 +421,20 @@ type ConfigureBackupRequest struct {
 	KeepMonthly     *int    `json:"keep_monthly,omitempty" minimum:"0" maximum:"240"`
 	Hour            *int    `json:"hour,omitempty" minimum:"0" maximum:"23"`
 }
+
+// DumpImport is a finished import of a dump into a database.
+type DumpImport struct {
+	Service string `json:"service"`
+	// File is the uploaded file's name.
+	File   string `json:"file"`
+	Format string `json:"format" enum:"postgres-sql,postgres-custom,mysql-sql,mongodb-archive,redis-rdb"`
+	// Compression is how the upload was compressed, if it was.
+	Compression   string `json:"compression,omitempty" enum:"gzip"`
+	UploadedBytes int64  `json:"uploaded_bytes"`
+	// DumpBytes is the dump's size after decompressing.
+	DumpBytes int64 `json:"dump_bytes"`
+	// SafetySnapshot is the snapshot taken first: restoring it in place
+	// puts back what the database held.
+	SafetySnapshot int64 `json:"safety_snapshot"`
+	TookMs         int64 `json:"took_ms"`
+}

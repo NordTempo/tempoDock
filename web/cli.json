@@ -2644,6 +2644,33 @@
     }
    }
   },
+  "db import": {
+   "args": [
+    1
+   ],
+   "flags": {
+    "environment": {
+     "short": "e",
+     "type": "string"
+    },
+    "project": {
+     "short": "p",
+     "type": "string"
+    },
+    "service": {
+     "short": "s",
+     "type": "string"
+    },
+    "yes": {
+     "type": "bool",
+     "bare": "true"
+    }
+   },
+   "examples": [
+    "dock db import shop.dump -s db",
+    "dock db import backup.sql.gz -s mysql -e staging --yes"
+   ]
+  },
   "db key": {
    "args": [
     1
