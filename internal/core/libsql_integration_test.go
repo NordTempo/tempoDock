@@ -1,0 +1,133 @@
+//go:build integration
+
+package core
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/backup"
+	"github.com/NordTempo/tempoDock/internal/store"
+)
+
+// The libSQL template on real Docker: the server takes the template's
+// token and refuses requests without it, a backup restores into a new
+// service with its own token and the data byte for byte (a trigger over
+// several lines and text with newlines and quotes included), a restore
+// drill passes, and a preview's database starts with a copy of the
+// base's.
+func TestIntegrationLibSQL(t *testing.T) {
+	t.Parallel()
+	var install string
+	t.Cleanup(func() { removeInstallVolumes(t, install) })
+	c := dockerHarness(t)
+	install = c.install
+	ctx := context.Background()
+	project := fmt.Sprintf("it-%d", time.Now().UnixNano()%1_000_000)
+	if _, err := c.CreateProject(ctx, testSystem, apitypes.CreateProjectRequest{Name: project}); err != nil {
+		t.Fatal(err)
+	}
+	db := ServiceRef{project, "production", "db"}
+	if _, err := c.CreateService(ctx, testSystem, db.Env(), apitypes.CreateServiceRequest{Name: db.Service, Template: apitypes.TemplateLibSQL}); err != nil {
+		t.Fatal(err)
+	}
+	if r := waitRelease(t, c, db, 1); r.Status != apitypes.ReleaseActive {
+		t.Fatalf("db: %s %s", r.Status, r.Error)
+	}
+	// SQL through the HTTP API with the template's token, as an app
+	// sends it: perl in the server's own container, with the backups'
+	// loader, which fails on any error the server answers.
+	run := func(ref ServiceRef, sql string) {
+		t.Helper()
+		execIn(t, c, ref, "sh", "-c", `printf '%s\n' "$0" | DOCK_DB_HOST=localhost DOCK_DB_PORT=8080 DOCK_LIBSQL_TOKEN="$LIBSQL_AUTH_TOKEN" perl -e "$1"`,
+			sql, backup.LibSQLLoad)
+	}
+	dump := func(ref ServiceRef) string {
+		t.Helper()
+		return execIn(t, c, ref, "sh", "-c", `DOCK_DB_HOST=localhost DOCK_DB_PORT=8080 DOCK_LIBSQL_TOKEN="$LIBSQL_AUTH_TOKEN" perl -e "$0"`, backup.LibSQLDump)
+	}
+	run(db, "CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT);\n"+
+		"INSERT INTO notes(body) VALUES('it''s' || char(10) || 'two lines');\n"+
+		"CREATE TABLE log(n INTEGER);\n"+
+		"CREATE TRIGGER count_notes AFTER INSERT ON notes BEGIN\nINSERT INTO log VALUES (new.id);\nEND;\n"+
+		"INSERT INTO notes(body) VALUES('second');")
+	if got := execIn(t, c, db, "sh", "-c", `exec perl -MIO::Socket::INET -e 'my $s = IO::Socket::INET->new("localhost:8080") or die; print $s "GET /dump HTTP/1.0\r\n\r\n"; print scalar <$s>'`); !strings.Contains(got, " 401 ") {
+		t.Errorf("a request without the token: %q", got)
+	}
+	live := dump(db)
+
+	run1, err := c.RunBackup(ctx, testSystem, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitBackupRun(t, c, db, run1.ID)
+	if done.Status != apitypes.BackupSucceeded || done.Kind != apitypes.BackupLibSQL || done.SizeBytes == 0 {
+		t.Fatalf("backup: %+v", done)
+	}
+	res, err := c.RestoreBackup(ctx, testSystem, db, apitypes.RestoreBackupRequest{Snapshot: done.Snapshot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := waitBackupRun(t, c, db, res.Restore.ID); r.Status != apitypes.BackupSucceeded {
+		t.Fatalf("restore: %+v", r)
+	}
+	restored := ServiceRef{project, "production", "db-restored"}
+	if liveVar(t, c, restored, "LIBSQL_AUTH_TOKEN") == liveVar(t, c, db, "LIBSQL_AUTH_TOKEN") {
+		t.Error("the restored libSQL reuses the live token")
+	}
+	if got := dump(restored); got != live {
+		t.Errorf("the restored dump differs:\n%s\nlive:\n%s", got, live)
+	}
+
+	if _, err := c.RunBackupDrill(ctx, testSystem, db); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(200 * time.Millisecond) {
+		b, err := c.ServiceBackups(ctx, testSystem, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := b.Drill; d != nil && d.Status != apitypes.BackupRunning {
+			if d.Status != apitypes.BackupSucceeded {
+				t.Fatalf("drill: %+v", d)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the drill still running")
+		}
+	}
+
+	if _, err := c.CloneEnvironment(ctx, testSystem, db.Env(), apitypes.CloneEnvironmentRequest{Name: "pr-1"}); err != nil {
+		t.Fatal(err)
+	}
+	from, err := c.serviceFor(ctx, testSystem, db, apitypes.ScopeRead, "testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := c.envFor(ctx, testSystem, EnvRef{project, "pr-1"}, apitypes.ScopeRead, "testing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pv, err := c.store.CreatePreview(ctx, store.CreatePreviewParams{
+		ProjectID: dst.project.ID, EnvironmentID: dst.env.ID, BaseEnvironmentID: from.env.ID, Repo: "acme/shop", Number: 1,
+		HeadBranch: "fix", HeadSha: strings.Repeat("a", 40), PrUpdatedAt: time.Now(), CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := previewDataPlan{from: from, set: previewDataSetting{mode: apitypes.PreviewDataCopy}}
+	c.beginPreviewData(ctx, dst, pv.ID, plan, "test")
+	c.fillPreviewDB(ctx, testSystem, dst, pv, plan, false)
+	got, err := c.GetPreview(ctx, testSystem, EnvRef{project, "pr-1"})
+	if err != nil || len(got.Databases) != 1 || got.Databases[0].Status != apitypes.PreviewDataCopied {
+		t.Fatalf("preview %+v, %v", got, err)
+	}
+	if got := dump(ServiceRef{project, "pr-1", "db"}); got != live {
+		t.Errorf("the preview's dump differs:\n%s", got)
+	}
+}

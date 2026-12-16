@@ -76,6 +76,7 @@ const backupKind: Record<ServiceBackups["kind"], string> = {
   redis: "dump",
   mongodb: "dump",
   clickhouse: "dump",
+  libsql: "dump",
   volume: "file backup",
 };
 

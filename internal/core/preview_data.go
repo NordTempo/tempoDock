@@ -54,6 +54,8 @@ func copyEngine(s store.Service) (dbcopy.Engine, bool) {
 		return dbcopy.Redis, true
 	case apitypes.BackupMongoDB:
 		return dbcopy.Mongo, true
+	case apitypes.BackupLibSQL:
+		return dbcopy.LibSQL, true
 	}
 	return "", false
 }
@@ -333,6 +335,8 @@ func (pc *previewCopy) source(ctx context.Context, engine dbcopy.Engine) (dbcopy
 			src.Password = env["REDIS_PASSWORD"]
 		case dbcopy.Mongo:
 			src.User, src.Password = mongoRoot(env)
+		case dbcopy.LibSQL:
+			src.Password = env["LIBSQL_AUTH_TOKEN"]
 		default:
 			src.Password = mysqlRootPassword(env)
 		}
@@ -340,14 +344,14 @@ func (pc *previewCopy) source(ctx context.Context, engine dbcopy.Engine) (dbcopy
 	if pc.set.mode != apitypes.PreviewDataMasked {
 		return src, nil
 	}
-	if engine == dbcopy.Mongo {
-		// Its documents have no columns to mask yet (ADR 0110).
+	if engine == dbcopy.Mongo || engine == dbcopy.LibSQL {
+		// No masking for their copies yet (ADR 0110).
 		marks, err := c.store.ListSensitiveColumns(ctx, pc.from.svc.ID)
 		if err != nil {
 			return src, err
 		}
 		if len(marks) > 0 {
-			return src, conflict("%s has sensitive fields marked, which a masked copy of MongoDB can't replace yet, so it starts empty; copy it unmasked or start it from its newest snapshot", pc.from)
+			return src, conflict("%s has sensitive fields marked, which a masked copy of %s can't replace yet, so it starts empty; copy it unmasked or start it from its newest snapshot", pc.from, pc.from.svc.Template)
 		}
 		return src, nil
 	}
@@ -392,6 +396,9 @@ func (pc *previewCopy) target(ctx context.Context, engine dbcopy.Engine) (dbcopy
 	if engine == dbcopy.Mongo {
 		user, password := mongoRoot(env)
 		return dbcopy.Target{Host: to.svc.Name, Port: t.port, User: user, Password: password}, nil
+	}
+	if engine == dbcopy.LibSQL {
+		return dbcopy.Target{Host: to.svc.Name, Port: t.port, Password: env["LIBSQL_AUTH_TOKEN"]}, nil
 	}
 	return dbcopy.Target{Host: to.svc.Name, Port: t.port, Password: mysqlRootPassword(env)}, nil
 }

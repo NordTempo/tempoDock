@@ -139,6 +139,8 @@ func (r *restore) load(ctx context.Context) error {
 		return r.mongoRestore(ctx)
 	case apitypes.BackupClickHouse:
 		return r.clickHouseRestore(ctx)
+	case apitypes.BackupLibSQL:
+		return r.libSQLRestore(ctx)
 	}
 	return r.pgRestore(ctx)
 }
@@ -185,6 +187,21 @@ func (r *restore) clickHouseRestore(ctx context.Context) error {
 	target := backup.Source{Kind: apitypes.BackupClickHouse, Host: to.svc.Name}
 	target.User, target.Password = clickHouseUser(env)
 	return r.run(ctx, to, target, []node.Mount{{Volume: volumeName(to, templateVolume), Path: r.t.mountPath}})
+}
+
+// libSQLRestore loads the dump into the new, running libSQL server with
+// its own token.
+func (r *restore) libSQLRestore(ctx context.Context) error {
+	to, err := r.c.scopeOf(ctx, r.to.svc.ID)
+	if err != nil {
+		return err
+	}
+	env, err := r.c.activeEnv(ctx, to)
+	if err != nil {
+		return notRunningErr(to, err)
+	}
+	target := backup.Source{Kind: apitypes.BackupLibSQL, Host: to.svc.Name, Port: r.t.port, Password: env["LIBSQL_AUTH_TOKEN"]}
+	return r.run(ctx, to, target, nil)
 }
 
 func mysqlRootPassword(env map[string]string) string {

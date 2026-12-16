@@ -1599,7 +1599,8 @@
               "valkey",
               "pgvector",
               "mongodb",
-              "clickhouse"
+              "clickhouse",
+              "libsql"
             ],
             "type": "string"
           },
@@ -2138,6 +2139,7 @@
               "mysql",
               "mongodb",
               "clickhouse",
+              "libsql",
               "volume",
               "pitr"
             ],
@@ -4598,7 +4600,8 @@
               "valkey",
               "pgvector",
               "mongodb",
-              "clickhouse"
+              "clickhouse",
+              "libsql"
             ],
             "type": "string"
           }
@@ -17415,7 +17418,8 @@
               "valkey",
               "pgvector",
               "mongodb",
-              "clickhouse"
+              "clickhouse",
+              "libsql"
             ],
             "type": "string"
           },
@@ -17475,6 +17479,7 @@
               "mysql",
               "mongodb",
               "clickhouse",
+              "libsql",
               "volume"
             ],
             "type": "string"
@@ -22008,7 +22013,8 @@
               "valkey",
               "pgvector",
               "mongodb",
-              "clickhouse"
+              "clickhouse",
+              "libsql"
             ],
             "type": "string"
           }

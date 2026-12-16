@@ -9,6 +9,7 @@ export const backupWhat: Record<Kind, string> = {
   mysql: "Database dumps",
   mongodb: "Database dumps",
   clickhouse: "Database backups",
+  libsql: "Database dumps",
   volume: "Copies of its volumes' files",
 };
 

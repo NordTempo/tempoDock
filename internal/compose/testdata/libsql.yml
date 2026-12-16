@@ -1,0 +1,21 @@
+# An app on libSQL's server with JWT login, the way its docs set it up: the
+# server's key and the app's token become the template's own, and the URL
+# its LIBSQL_URL. A GitHub token stays as it is.
+services:
+  sqld:
+    image: ghcr.io/tursodatabase/libsql-server:latest
+    environment:
+      SQLD_NODE: primary
+      SQLD_AUTH_JWT_KEY: MCowBQYDK2VwAyEA
+    volumes:
+      - sqld:/var/lib/sqld
+
+  app:
+    image: ghcr.io/example/notes:1.0
+    environment:
+      TURSO_DATABASE_URL: libsql://sqld:8080
+      TURSO_AUTH_TOKEN: eyJhbGciOiJFZERTQSJ9.e30.sig
+      GITHUB_AUTH_TOKEN: ghp_unrelated
+
+volumes:
+  sqld:
