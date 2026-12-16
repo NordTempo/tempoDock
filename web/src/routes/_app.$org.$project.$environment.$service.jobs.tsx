@@ -40,12 +40,12 @@ function JobsTab() {
   const hash = useLocation({ select: (l) => l.hash });
   useLinkedTarget(hash === "run" ? hash : undefined, () =>
     document
-      .querySelector<HTMLElement>("#run input")
+      .querySelector<HTMLElement>("#run textarea")
       ?.focus({ preventScroll: false }),
   );
   return (
     <>
-      <section id="run" aria-label="Run a command">
+      <section id="run">
         <Composer serviceRef={ref} onStarted={setOpenRun} />
       </section>
       {jobs.length > 0 && (

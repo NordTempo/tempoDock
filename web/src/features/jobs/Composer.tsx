@@ -150,11 +150,11 @@ export function Composer({
       }}
     >
       <div className="rounded-ctl border border-field focus-within:border-info">
-        <label className="flex items-center gap-2.5 px-3 py-2.5 font-mono">
+        <label className="flex items-baseline gap-2.5 px-3 py-2.5 font-mono">
           <span aria-hidden className="text-off">
             $
           </span>
-          <input
+          <textarea
             aria-label="Command"
             placeholder={
               scheduled
@@ -164,10 +164,17 @@ export function Composer({
             spellCheck={false}
             autoComplete="off"
             maxLength={16_384}
+            rows={command.includes("\n") ? 4 : 1}
             disabled={!!reason}
             value={command}
             onChange={(e) => setCommand(e.target.value)}
-            className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-off"
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
+                return;
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }}
+            className="min-w-0 flex-1 resize-none bg-transparent outline-none placeholder:text-off"
           />
         </label>
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-t border-line px-3 py-2">
@@ -204,6 +211,7 @@ export function Composer({
                 onChange={(e) => setName(e.target.value)}
                 className="field w-44 font-mono"
               />
+              {nameError && <span className="text-fail">{nameError}</span>}
               <ScheduleFields
                 id="composer-schedule"
                 schedule={schedule}

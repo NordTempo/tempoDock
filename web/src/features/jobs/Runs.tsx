@@ -1,4 +1,4 @@
-import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
+import { useQueries, useSuspenseQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { useCanDeploy } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
@@ -41,9 +41,9 @@ export function Runs({
 }) {
   const canRead = useCanDeploy(ref);
   const once = useSuspenseQuery(runQueries.list(ref)).data;
-  const scheduled = useSuspenseQueries({
+  const scheduled = useQueries({
     queries: jobs.map((j) => jobQueries.runs(ref, j.name)),
-    combine: (results) => results.flatMap((r) => r.data),
+    combine: (results) => results.flatMap((r) => r.data ?? []),
   });
   const runs = [...once, ...scheduled].sort((a, b) => b.id - a.id);
   if (runs.length === 0) return <p className="text-mut">No runs yet.</p>;
