@@ -54,7 +54,8 @@ import { containerState, kindLabel, serverState } from "../ui/status";
 const RenameServer = lazy(() => import("../features/servers/RenameServer"));
 
 // One server: live usage and history, then a row per section (placement,
-// services, memory, disk, network, drain) that opens in place (ADR 0099).
+// services, memory, disk, network, shell, drain) that opens in place
+// (ADR 0099).
 // /console/servers/homelab?range=24h
 export const Route = createFileRoute("/_app/console/servers_/$server")({
   validateSearch: validateRange,

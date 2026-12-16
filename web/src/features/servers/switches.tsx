@@ -20,12 +20,12 @@ const acceptsField = {
 } as const satisfies Record<EnvironmentKind, keyof Server>;
 
 /**
- * An admin's switches for one server: which kinds it accepts and whether
- * it takes new placements, and whether operators may open a root shell on
- * it (on asks first, off applies at once). What it builds and scans is its builder's,
- * on the Builders page (ADR 0113, BuilderLine). Every change asks
- * first (the `confirm` node, which the caller places), naming its effect,
- * as a danger when no other server does that work. A switch that would
+ * An admin's switches for one server: which kinds it accepts, whether it
+ * takes new placements and whether operators may open a root shell on it.
+ * What it builds and scans is its builder's, on the Builders page (ADR
+ * 0113, BuilderLine). Every change but turning the shell off asks first
+ * (the `confirm` node, which the caller places), naming its effect, as a
+ * danger when no other server does that work. A switch that would
  * leave production environments nowhere to run is disabled, with why.
  * Each switch says Saved beside it once its change went through. The
  * shell switch has its own `shellConfirm` and `shellError` nodes, for its
@@ -38,6 +38,10 @@ export function useServerSwitches(server: Server) {
   const { name } = server;
   const apply = (patch: ServerPatch) =>
     update.mutate({ name, patch }, { onSuccess: () => setAsk(null) });
+  const askFirst = (next: Ask) => {
+    update.reset();
+    setAsk(next);
+  };
   const saved = (...fields: (keyof ServerPatch)[]) => (
     <Saved
       ok={
@@ -63,7 +67,7 @@ export function useServerSwitches(server: Server) {
         reason={lastProduction ? "The only production server." : undefined}
         onChange={(on) => {
           if (on)
-            return setAsk({
+            return askFirst({
               patch: { [field]: true },
               action: `Accept ${words}`,
               cli: `dock server update ${name} --${words}`,
@@ -78,7 +82,7 @@ export function useServerSwitches(server: Server) {
                 </>
               ),
             });
-          setAsk({
+          askFirst({
             patch: { [field]: false },
             action: `Stop ${words}`,
             cli: `dock server update ${name} --no-${words}`,
@@ -147,7 +151,7 @@ export function useServerSwitches(server: Server) {
           reason={lastPlacement ? "The only open server." : undefined}
           onChange={(on) => {
             if (on)
-              return setAsk({
+              return askFirst({
                 patch: { disabled_for_placement: false },
                 action: "Enable placement",
                 cli: `dock server update ${name} --enable-placement`,
@@ -162,7 +166,7 @@ export function useServerSwitches(server: Server) {
                 ),
               });
             const last = lastPlacement;
-            setAsk({
+            askFirst({
               patch: { disabled_for_placement: true },
               action: "Disable placement",
               cli: `dock server update ${name} --disable-placement`,
@@ -202,8 +206,11 @@ export function useServerSwitches(server: Server) {
           checked={server.shell}
           disabled={update.isPending}
           onChange={(on) => {
-            if (!on) return apply({ shell: false });
-            setAsk({
+            if (!on) {
+              setAsk(null);
+              return apply({ shell: false });
+            }
+            askFirst({
               patch: { shell: true },
               action: "Turn on",
               cli: `dock server update ${name} --shell`,
