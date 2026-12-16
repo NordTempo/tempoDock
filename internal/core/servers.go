@@ -304,6 +304,9 @@ func (c *Core) UpdateServer(ctx context.Context, a Actor, name string, req apity
 			c.audit(ctx, a.platform(), "server.update", nil, nil, "server "+srv.Name, fmt.Sprintf("server %s %s", srv.Name, strings.Join(changes, ", ")))
 		}
 		c.publishServer(ctx, srv.ID)
+		if srv.Shell && !settings.Shell {
+			c.hostShells.end(srv.ID)
+		}
 		if baseChanged && c.online(srv.ID) {
 			// Its routes carry the new base domain's wildcard, if it has
 			// one, and no longer the old one's (ADR 0090).
@@ -663,6 +666,7 @@ func (c *Core) RemoveServer(ctx context.Context, a Actor, name string) error {
 	}
 	c.setManagedTunnel(srv.ID, "")
 	c.forgetServer(srv.ID)
+	c.hostShells.end(srv.ID)
 	c.audit(ctx, a.platform(), "server.remove", nil, nil, "server "+srv.Name, "removed server "+srv.Name)
 	gone := apitypes.Server{ID: srv.ID, Name: srv.Name}
 	c.bus.publish(busEvent{ev: apitypes.Event{Type: apitypes.EventServer, Server: &gone, Message: "removed"}})

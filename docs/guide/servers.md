@@ -58,6 +58,26 @@ kind is taken from its environments; a project whose environments of one
 kind were already spread over servers keeps them there, and new ones follow
 the most recently created.
 
+## A root shell on a server
+
+An operator can open a root shell on a server without SSH, over the same
+link Dock already uses:
+
+```sh
+dock server update homelab --shell   # every server starts with it off
+dock server shell homelab
+dock server update homelab --no-shell
+```
+
+The shell is the server's own (bash where it has one), as root, in
+`/root`, outside the sandbox the dock service runs in. It needs a
+person: an operator's platform login (`dock login --platform`), never a
+token, so an agent can't open one. Every session is in
+the platform's audit log as `server.shell`; what it shows isn't kept.
+It ends when the shell exits, when you leave, when shells are turned off
+on the server or your access changes, and after 24 hours, and ending it
+stops what it started, except what it handed to systemd.
+
 ## Add a server
 
 A node runs apps and builds for the control plane: Docker, Caddy, BuildKit
