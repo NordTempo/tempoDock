@@ -13,6 +13,7 @@ import (
 	"embed"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -207,6 +208,8 @@ func (t Template) check() error {
 			return fmt.Errorf("service %s: a template can't set git or stopped", s.Name)
 		case len(s.Variables) > 0:
 			return fmt.Errorf("service %s: secrets are inputs (kind secret) or generated, not variables", s.Name)
+		case badExecForm(s.StartCommand):
+			return fmt.Errorf(`service %s: a start command starting with [ is in exec form, a JSON array of strings like ["worker"]; start a shell command with something else (test -f, not [ -f)`, s.Name)
 		}
 		for _, d := range s.DependsOn {
 			if !local[d] || d == s.Name {
@@ -438,4 +441,14 @@ func generate(kind string) (string, error) {
 		return base64.StdEncoding.EncodeToString(b), nil
 	}
 	return "", fmt.Errorf("%q: the kinds are password, uuid, hex:N and base64:N", kind)
+}
+
+// badExecForm reports a start command that starts with [ but isn't the
+// exec form Dock runs it as: a non-empty JSON array of strings.
+func badExecForm(cmd string) bool {
+	if !strings.HasPrefix(strings.TrimSpace(cmd), "[") {
+		return false
+	}
+	var args []string
+	return json.Unmarshal([]byte(cmd), &args) != nil || len(args) == 0
 }
