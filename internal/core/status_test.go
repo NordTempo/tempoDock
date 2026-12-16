@@ -508,7 +508,7 @@ func TestStatusHistoryDays(t *testing.T) {
 	for range 2 {
 		// A Service of its own rolls up as one does after a restart: from
 		// the last day row in the store.
-		u := uptime.New(uptime.Deps{Store: h.store, Log: h.c.log, Host: uptimeHost{h.c}})
+		u := uptime.New(uptime.Deps{Store: h.store, Log: h.c.log, Host: uptimeHost{h.c}, Alerts: h.c.alerting})
 		u.Seed(checks[0].ID, apitypes.UptimeUnknown)
 		u.Tick(h.ctx, tick)
 		if next := u.DayFrom(tick); next != day.Unix() {

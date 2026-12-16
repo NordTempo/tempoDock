@@ -405,8 +405,8 @@ func (c *Core) onServiceStatus(ctx context.Context, ev LiveEvent, svc string, st
 	}
 	// A new crash loop is diagnosed first (ADR 0071), so its alert says
 	// why; until then later restarts wait for it.
-	_, open := c.alerting.Open(sig.Key)
 	e.mu.Lock()
+	_, open := c.alerting.Open(sig.Key)
 	waiting := e.diagnosing[sig.Key]
 	diagnose := !open && !waiting && ev.serviceID != 0
 	if diagnose {
