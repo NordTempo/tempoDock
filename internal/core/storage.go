@@ -109,9 +109,10 @@ func (c *Core) ListStorage(ctx context.Context, a Actor) ([]apitypes.Storage, er
 }
 
 // CheckStorage checks a storage connection without saving it: that its
-// bucket lists, or that its SFTP server or WebDAV folder signs Dock in.
-// For an SFTP server it answers with the host key the server showed, to
-// confirm and send back when adding it.
+// bucket lists or its WebDAV folder signs Dock in. An SFTP server is only
+// asked for its host key (the one req's host key names, else the one it
+// prefers), never signed in to: Dock sends a password or key only to a
+// key someone confirmed, by sending it back when adding the server.
 func (c *Core) CheckStorage(ctx context.Context, a Actor, req apitypes.CreateStorageRequest) (apitypes.StorageCheck, error) {
 	if err := a.requirePlatform(BackupsManage, "checking storage connections"); err != nil {
 		return apitypes.StorageCheck{}, err
@@ -119,6 +120,14 @@ func (c *Core) CheckStorage(ctx context.Context, a Actor, req apitypes.CreateSto
 	s, err := newStorageSpec(req)
 	if err != nil {
 		return apitypes.StorageCheck{}, err
+	}
+	if s.Kind == apitypes.StorageSFTP {
+		ctx, cancel := context.WithTimeout(ctx, storageCheckTimeout)
+		defer cancel()
+		if s.HostKey, err = c.sftpHostKey(ctx, s, ""); err != nil {
+			return apitypes.StorageCheck{}, err
+		}
+		return storageCheckOf(s), nil
 	}
 	if err := c.checkStorage(ctx, &s, "", false); err != nil {
 		return apitypes.StorageCheck{}, err
@@ -187,9 +196,10 @@ func (s *storageSpec) normalize() error {
 	return nil
 }
 
-// checkStorage checks s as CheckStorage does. For an SFTP server it pins
-// the key the server shows when none is pinned yet or trust is set, and
-// refuses another key than the pinned one.
+// checkStorage checks s as CheckStorage does, and signs in to an SFTP
+// server once its host key is pinned: the key or fingerprint s has (none
+// is refused, naming the key the server shows), or with trust the one it
+// shows now.
 func (c *Core) checkStorage(ctx context.Context, s *storageSpec, name string, trust bool) error {
 	if s.Kind == apitypes.StorageS3 {
 		return checkBucket(ctx, s.bucket())
@@ -203,29 +213,57 @@ func (c *Core) checkStorage(ctx context.Context, s *storageSpec, name string, tr
 		}
 		return nil
 	}
-	pinned := s.HostKey
 	if trust {
-		pinned = ""
+		s.HostKey = ""
 	}
-	shown, err := storagecheck.CheckSFTP(ctx, storagecheck.SFTP{
-		Address: s.Endpoint, User: s.User, Password: s.Password, PrivateKey: s.PrivateKey, HostKey: pinned,
-	})
-	if e, ok := errors.AsType[*storagecheck.HostKeyChangedError](err); ok {
-		if name == "" {
-			return conflict("the server shows another host key than the one given: %s. Check that it is the right server, then give its key or leave the key out to be shown it", fingerprintOf(e.Shown))
-		}
-		return conflict("%v. If the server's key was replaced on purpose, trust the new one with `dock storage set %s --trust-host-key`", e, name)
-	}
+	key, err := c.sftpHostKey(ctx, *s, name)
 	if err != nil {
-		return invalid("%v", err)
+		return err
 	}
-	s.HostKey = shown
+	if s.HostKey == "" && !trust {
+		fp := storagecheck.FingerprintOf(key)
+		return invalid("Dock signs in to an SFTP server only once its host key is pinned: it shows %s. Compare it with the one your provider publishes, then give it as the host key (--host-key %s)", fp, storagecheck.ShortFingerprint(fp))
+	}
+	s.HostKey = key
+	_, err = storagecheck.CheckSFTP(ctx, storagecheck.SFTP{
+		Address: s.Endpoint, User: s.User, Password: s.Password, PrivateKey: s.PrivateKey, HostKey: s.HostKey,
+	})
+	if err != nil {
+		return c.hostKeyErr(err, name)
+	}
 	return nil
 }
 
-func fingerprintOf(key string) string {
-	k, _ := storagecheck.ParseHostKey(key)
-	return storagecheck.Fingerprint(k)
+// sftpHostKey asks s's SFTP server for its host key, without signing in:
+// the one s's host key (a key or fingerprint) names, else the one it
+// prefers.
+func (c *Core) sftpHostKey(ctx context.Context, s storageSpec, name string) (string, error) {
+	if s.HostKey == "" {
+		key, err := storagecheck.ServerHostKey(ctx, s.Endpoint, "")
+		if err != nil {
+			return "", invalid("%v", err)
+		}
+		return key, nil
+	}
+	key, err := storagecheck.PinHostKey(ctx, s.Endpoint, s.HostKey, storagecheck.ServerHostKey)
+	if err != nil {
+		return "", c.hostKeyErr(err, name)
+	}
+	return key, nil
+}
+
+// hostKeyErr is an SFTP check's err as the API reports it: another key
+// than the pinned one is a conflict saying what to do, for connection
+// name or (empty) one being added.
+func (c *Core) hostKeyErr(err error, name string) error {
+	e, ok := errors.AsType[*storagecheck.HostKeyChangedError](err)
+	switch {
+	case ok && name == "":
+		return conflict("the server shows another host key than the one given: %s. Check that it is the right server, then give its key", storagecheck.FingerprintOf(e.Shown))
+	case ok:
+		return conflict("%v. If the server's key was replaced on purpose, trust the new one with `dock storage set %s --trust-host-key`", e, name)
+	}
+	return invalid("%v", err)
 }
 
 // AddStorage saves a new storage connection after checking it

@@ -7366,7 +7366,7 @@ export interface paths {
         put?: never;
         /**
          * Add a storage connection
-         * @description An S3-compatible bucket (endpoint, region, bucket, keys and addressing), an SFTP server (host:port, user, password or private key, host key) or a WebDAV folder (URL, user, password); SFTP and WebDAV take backups only. Dock lists the bucket, or signs in, before saving it, so a mistake fails here (400, saying what to check). An SFTP server's key is pinned: the one given, else the one it shows. Operators only.
+         * @description An S3-compatible bucket (endpoint, region, bucket, keys and addressing), an SFTP server (host:port, user, password or private key, host key) or a WebDAV folder (URL, user, password); SFTP and WebDAV take backups only. Dock lists the bucket, or signs in, before saving it, so a mistake fails here (400, saying what to check). An SFTP server needs host_key (its key or SHA256 fingerprint, from check-storage or the provider): Dock pins it before signing in, and refuses without it, naming the key the server shows. Operators only.
          */
         post: operations["create-storage"];
         delete?: never;
@@ -7386,7 +7386,7 @@ export interface paths {
         put?: never;
         /**
          * Check a storage connection without saving it
-         * @description The same check adding it runs. For an SFTP server it answers with the host key the server showed and its fingerprint, to compare with the provider's and send back as host_key when adding it. Operators only.
+         * @description For a bucket or WebDAV folder, the same check adding it runs. An SFTP server is only asked for its host key, without signing in: the answer is the key (the one host_key names, else the one it prefers) and its fingerprint, to compare with the provider's and send back as host_key when adding it. Operators only.
          */
         post: operations["check-storage"];
         delete?: never;
@@ -9136,7 +9136,7 @@ export interface components {
              * @example https://fsn1.your-objectstorage.com
              */
             endpoint: string;
-            /** @description sftp: the server's public key, as in known_hosts without the host; empty trusts the one it shows now */
+            /** @description sftp: the server's key (as in known_hosts without the host) or its SHA256 fingerprint; required to add one: check shows the key the server has */
             host_key?: string;
             /** @enum {string} */
             kind?: "s3" | "sftp" | "webdav";

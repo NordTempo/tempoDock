@@ -71,6 +71,9 @@ func TestIntegrationSFTPWebDAVBackups(t *testing.T) {
 	if err != nil || checked.HostKey == "" {
 		t.Fatalf("check: %+v %v", checked, err)
 	}
+	if _, err := c.AddStorage(ctx, testSystem, sftp); CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), checked.Fingerprint) {
+		t.Errorf("adding without a pinned host key: %v", err)
+	}
 	sftp.HostKey = checked.HostKey
 	if st, err := c.AddStorage(ctx, testSystem, sftp); err != nil || st.HostKey != checked.Fingerprint {
 		t.Fatalf("add: %+v %v", st, err)

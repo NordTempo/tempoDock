@@ -101,7 +101,10 @@ fi
 
 allow_minio
 if [[ $FROM == sftp ]]; then
-	printf %s "$SFTP_PASS" | dk storage add "$STORAGE" --sftp "dock@$SFTP_ADDR" --password-stdin >/dev/null ||
+	# Dock signs in only to a pinned key: ask for it alone first, as the console does.
+	KEY=$(api POST /storage/check "{\"name\":\"$STORAGE\",\"kind\":\"sftp\",\"endpoint\":\"$SFTP_ADDR\",\"user\":\"dock\",\"password\":\"$SFTP_PASS\"}" | jq -r .host_key) ||
+		stop "no host key from the SFTP server"
+	printf %s "$SFTP_PASS" | dk storage add "$STORAGE" --sftp "dock@$SFTP_ADDR" --password-stdin --host-key "$KEY" >/dev/null ||
 		stop "storage connection not added"
 else
 	printf %s "$S3_SECRET" | dk storage add "$STORAGE" --endpoint "$S3_URL" --bucket "$BUCKET" \

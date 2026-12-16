@@ -222,7 +222,8 @@ function StorageForm({
   const inUse = (storage?.used_by?.length ?? 0) > 0;
   const pending = add.isPending || update.isPending || check.isPending;
   const kindChanged = storage !== undefined && kind && kind !== storage.kind;
-  // An SFTP server shows its host key first, for a yes before saving.
+  // An SFTP server shows its host key first, without Dock signing in, for
+  // a yes before saving signs in with it pinned.
   const confirmKey = !storage && kind === "sftp" && !checked;
 
   const fields = (): NewStorage | undefined => {
@@ -313,7 +314,7 @@ function StorageForm({
                 : "--password-stdin"
         }`
     : parsed.kind === "sftp"
-      ? `dock storage add ${name} --sftp ${parsed.user}@${parsed.endpoint} ${v.privateKey.trim() ? "--key-file …" : "--password-stdin"}`
+      ? `dock storage add ${name} --sftp ${parsed.user}@${parsed.endpoint} ${v.privateKey.trim() ? "--key-file …" : "--password-stdin"} --host-key ${checked?.fingerprint ? `SHA256:${checked.fingerprint.split("SHA256:")[1]}` : "…"}`
       : parsed.kind === "webdav"
         ? `dock storage add ${name} --webdav ${parsed.endpoint} --user ${v.user.trim() || "…"} --password-stdin`
         : `dock storage add ${name} --endpoint ${parsed.kind === "s3" ? parsed.endpoint : "<url>"} --bucket ${parsed.kind === "s3" ? parsed.bucket : "<bucket>"}${v.region.trim() ? ` --region ${v.region.trim()}` : ""}${v.pathStyle ? "" : " --path-style=false"} --access-key-id … --secret-access-key-stdin`;
@@ -483,12 +484,11 @@ function StorageForm({
       )}
       {checked?.fingerprint && (
         <p className="flex flex-wrap items-baseline gap-x-2.5 border border-line px-2.5 py-2">
-          <span className="text-ok">Connected.</span>
           <span>Host key</span>
           <span className="font-mono">{checked.fingerprint}</span>
           <span className="text-mut">
-            Saving trusts it; a changed key stops backups until you trust the
-            new one.
+            Compare it with your provider's. Dock signs in only after you trust
+            it; a changed key stops backups until you trust the new one.
           </span>
         </p>
       )}

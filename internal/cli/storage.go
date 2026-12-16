@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -117,7 +118,7 @@ func (l *storageLogin) flags(fs *pflag.FlagSet, adding bool) {
 	fs.StringVar(&l.user, "user", "", "the WebDAV (or SFTP) user")
 	fs.BoolVar(&l.passwordStdin, "password-stdin", false, "read the SFTP or WebDAV password from stdin")
 	fs.StringVar(&l.keyFile, "key-file", "", "sign in to the SFTP server with this private key (unencrypted)")
-	fs.StringVar(&l.hostKey, "host-key", "", `pin the SFTP server's key ("ssh-ed25519 AAAA..."); default: the one it shows now`)
+	fs.StringVar(&l.hostKey, "host-key", "", `pin the SFTP server's key ("ssh-ed25519 AAAA...") or its fingerprint ("SHA256:..."); default: asks about the one it shows`)
 }
 
 func (l *storageLogin) password(g *globals, cmdline string) (string, error) {
@@ -138,6 +139,26 @@ func (l *storageLogin) privateKey() (string, error) {
 	defer func() { _ = f.Close() }()
 	b, err := io.ReadAll(io.LimitReader(f, 64<<10))
 	return string(b), err
+}
+
+// confirmHostKey asks the SFTP server of req for its host key, without
+// signing in, and answers it once a person on the terminal says it is the
+// server's; with no terminal it fails naming the fingerprint to pass.
+func confirmHostKey(ctx context.Context, g *globals, s *session, req apitypes.CreateStorageRequest) (string, error) {
+	check, err := send[apitypes.StorageCheck](ctx, s, http.MethodPost, apiPrefix+"/storage/check", req)
+	if err != nil {
+		return "", err
+	}
+	_, hash, _ := strings.Cut(check.Fingerprint, "SHA256:")
+	short := "SHA256:" + hash
+	if !g.io.Interactive {
+		return "", usageError("the SFTP server shows host key "+check.Fingerprint+"; Dock signs in only once it is pinned",
+			"Compare it with the one your provider publishes, then run it again with --host-key "+short+".")
+	}
+	if err := g.io.Confirm("The SFTP server shows host key "+check.Fingerprint+". Is it the server's (compare it with the one your provider publishes)?", "host-key "+short); err != nil {
+		return "", err
+	}
+	return check.HostKey, nil
 }
 
 func newStorageAddCmd(g *globals) *cobra.Command {
@@ -208,6 +229,11 @@ registry needs a bucket.`,
 			if err != nil {
 				return err
 			}
+			if req.Kind == apitypes.StorageSFTP && req.HostKey == "" {
+				if req.HostKey, err = confirmHostKey(cmd.Context(), g, s, req); err != nil {
+					return err
+				}
+			}
 			st, err := send[apitypes.Storage](cmd.Context(), s, http.MethodPost, apiPrefix+"/storage", req)
 			if err != nil {
 				return err
@@ -216,7 +242,7 @@ registry needs a bucket.`,
 				switch st.Kind {
 				case apitypes.StorageSFTP:
 					g.io.Successf("Added storage %s: SFTP server %s", st.Name, storageAddress(st))
-					g.io.Detail("Pinned its host key " + st.HostKey + "; compare it with the fingerprint your provider publishes.")
+					g.io.Detail("Pinned its host key " + st.HostKey + ".")
 				case apitypes.StorageWebDAV:
 					g.io.Successf("Added storage %s: WebDAV folder %s", st.Name, st.Endpoint)
 				default:

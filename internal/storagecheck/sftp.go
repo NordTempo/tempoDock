@@ -195,6 +195,91 @@ func readPacket(r io.Reader) (byte, []byte, error) {
 
 var errKeyShown = errors.New("host key shown")
 
+// ErrNotHostKey is PinHostKey's error for a value that is neither a host
+// key nor a SHA256 fingerprint.
+var ErrNotHostKey = errors.New(`the host key is the server's key ("ssh-ed25519 AAAA...") or its SHA256 fingerprint ("SHA256:..."), as the provider publishes it`)
+
+// HostKeyProbe answers an SSH server's host key of type keyType without
+// signing in: ServerHostKey, or a stand-in in tests.
+type HostKeyProbe func(ctx context.Context, address, keyType string) (string, error)
+
+// sshKeyTypes are the host key types a fingerprint can be of, by the
+// name providers put before it ("ED25519 SHA256:...").
+var sshKeyTypes = []struct{ name, keyType string }{
+	{"ED25519", ssh.KeyAlgoED25519}, {"ECDSA", ssh.KeyAlgoECDSA256}, {"ECDSA", ssh.KeyAlgoECDSA384},
+	{"ECDSA", ssh.KeyAlgoECDSA521}, {"RSA", ssh.KeyAlgoRSA},
+}
+
+// PinHostKey answers the key to pin for the SSH server at address from
+// given, a key or a fingerprint, after asking the server (without signing
+// in) for its key of that type: the key's, else the type named before the
+// fingerprint ("ED25519 SHA256:...") or each type in turn, since a server
+// shows the type it prefers unless asked. A server whose key differs is a
+// *HostKeyChangedError naming the key it showed.
+func PinHostKey(ctx context.Context, address, given string, probe HostKeyProbe) (string, error) {
+	given = strings.TrimSpace(given)
+	if k, err := ParseHostKey(given); err == nil {
+		want := MarshalHostKey(k)
+		shown, err := probe(ctx, address, k.Type())
+		if err != nil {
+			return "", err
+		}
+		if shown != want {
+			return "", &HostKeyChangedError{Shown: shown}
+		}
+		return want, nil
+	}
+	name, _, found := strings.Cut(given, "SHA256:")
+	if !found {
+		return "", ErrNotHostKey
+	}
+	name = strings.TrimSpace(name)
+	var shown string
+	var lastErr error
+	for _, t := range sshKeyTypes {
+		if name != "" && !strings.EqualFold(name, t.name) {
+			continue
+		}
+		key, err := probe(ctx, address, t.keyType)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if ShortFingerprint(FingerprintOf(key)) == ShortFingerprint(given) {
+			return key, nil
+		}
+		if shown == "" {
+			shown = key
+		}
+	}
+	if shown != "" {
+		return "", &HostKeyChangedError{Shown: shown}
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("%q names no key type an SSH server has", name)
+	}
+	return "", lastErr
+}
+
+// ShortFingerprint is the "SHA256:..." of a fingerprint, without the
+// algorithm's name or base64 padding: the form to compare, and to give
+// back as a host key.
+func ShortFingerprint(fp string) string {
+	_, after, _ := strings.Cut(fp, "SHA256:")
+	after, _, _ = strings.Cut(after, " ")
+	return "SHA256:" + strings.TrimRight(after, "=")
+}
+
+// FingerprintOf is Fingerprint of a key in ParseHostKey's form; a value
+// that isn't one comes back as is.
+func FingerprintOf(key string) string {
+	k, err := ParseHostKey(key)
+	if err != nil {
+		return key
+	}
+	return Fingerprint(k)
+}
+
 // ServerHostKey asks the SSH server at address (host:port) for its host
 // key of type keyType ("ssh-ed25519", "ssh-rsa", ...; empty takes the one
 // it prefers) without signing in, so no password or key reaches a server

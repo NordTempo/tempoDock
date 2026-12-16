@@ -56,7 +56,7 @@ func registerStorage(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "create-storage", Method: http.MethodPost, Path: Prefix + "/storage",
 		Summary: "Add a storage connection", Tags: tags, DefaultStatus: http.StatusCreated,
-		Description: "An S3-compatible bucket (endpoint, region, bucket, keys and addressing), an SFTP server (host:port, user, password or private key, host key) or a WebDAV folder (URL, user, password); SFTP and WebDAV take backups only. Dock lists the bucket, or signs in, before saving it, so a mistake fails here (400, saying what to check). An SFTP server's key is pinned: the one given, else the one it shows. Operators only.",
+		Description: "An S3-compatible bucket (endpoint, region, bucket, keys and addressing), an SFTP server (host:port, user, password or private key, host key) or a WebDAV folder (URL, user, password); SFTP and WebDAV take backups only. Dock lists the bucket, or signs in, before saving it, so a mistake fails here (400, saying what to check). An SFTP server needs host_key (its key or SHA256 fingerprint, from check-storage or the provider): Dock pins it before signing in, and refuses without it, naming the key the server shows. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Body apitypes.CreateStorageRequest
 	}) (*out[apitypes.Storage], error) {
@@ -65,7 +65,7 @@ func registerStorage(s *Server, a huma.API) {
 	authed(s, a, huma.Operation{
 		OperationID: "check-storage", Method: http.MethodPost, Path: Prefix + "/storage/check",
 		Summary: "Check a storage connection without saving it", Tags: tags,
-		Description: "The same check adding it runs. For an SFTP server it answers with the host key the server showed and its fingerprint, to compare with the provider's and send back as host_key when adding it. Operators only.",
+		Description: "For a bucket or WebDAV folder, the same check adding it runs. An SFTP server is only asked for its host key, without signing in: the answer is the key (the one host_key names, else the one it prefers) and its fingerprint, to compare with the provider's and send back as host_key when adding it. Operators only.",
 	}, func(ctx context.Context, actor core.Actor, in *struct {
 		Body apitypes.CreateStorageRequest
 	}) (*out[apitypes.StorageCheck], error) {

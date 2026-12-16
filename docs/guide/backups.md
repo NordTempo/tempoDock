@@ -66,8 +66,11 @@ printf %s "$APP_PASSWORD" | dock storage add nas --webdav https://nas.example.co
 Dock signs in before saving an SFTP server or WebDAV folder, so a wrong
 password fails at once. An SFTP server signs Dock in with a password
 (`--password-stdin`) or a private key without a passphrase (`--key-file`).
-Dock pins the server's host key when adding it and prints its fingerprint:
-compare it with the one your provider publishes. If the server's key is
+Before it sends either, Dock asks the server for its host key alone and
+shows its fingerprint: compare it with the one your provider publishes and
+say yes, or give it as `--host-key SHA256:...` (needed without a terminal,
+as with `--password-stdin`). Dock pins it and signs in only then, so a
+password or key never reaches a server nobody checked. If the server's key is
 ever replaced, backups stop until you trust the new one with
 `dock storage set storagebox --trust-host-key`. Backups go in a folder
 (`dock-backups` unless `--path` says otherwise) under the login directory
