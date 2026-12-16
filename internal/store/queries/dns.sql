@@ -93,7 +93,12 @@ UPDATE dns_records
 SET added = ?, status = ?, reason = ?, attempts = ?, retry_at = ?, updated_at = ?
 WHERE id = +sqlc.arg(id) AND gen = +sqlc.arg(gen);
 
--- name: DeleteDNSRecord :exec
+-- name: SetDNSRecordAdded :exec
+-- The values Dock added at the provider, saved even when the row changed
+-- since the worker loaded it: they are there whatever was asked meanwhile.
+UPDATE dns_records SET added = ? WHERE id = +sqlc.arg(id);
+
+-- name: DeleteDNSRecord :execrows
 -- A removed record's row, unless it was asked for again meanwhile.
 DELETE FROM dns_records WHERE id = +sqlc.arg(id) AND gen = +sqlc.arg(gen);
 

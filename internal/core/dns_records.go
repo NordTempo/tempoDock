@@ -312,12 +312,17 @@ func (c *Core) workDNSRecord(ctx context.Context, conns map[int64]*dnsConn, r st
 	cctx, cancel := context.WithTimeout(ctx, cfCallTimeout)
 	defer cancel()
 	stepErr := c.syncDNSValues(cctx, dc, r, want, added)
+	saveCtx := context.WithoutCancel(ctx)
 	if stepErr == nil {
-		c.connectionWorks(ctx, dnsAlertKey(dc.row.ID))
+		c.connectionWorks(saveCtx, dnsAlertKey(dc.row.ID))
 		if !present {
-			return c.store.DeleteDNSRecord(ctx, store.DeleteDNSRecordParams{ID: r.ID, Gen: r.Gen})
+			n, err := c.store.DeleteDNSRecord(saveCtx, store.DeleteDNSRecordParams{ID: r.ID, Gen: r.Gen})
+			if err == nil && n == 0 {
+				err = c.store.SetDNSRecordAdded(saveCtx, store.SetDNSRecordAddedParams{Added: formatAdded(added), ID: r.ID})
+			}
+			return err
 		}
-		err := c.saveDNSOutcome(ctx, r, formatAdded(added), cfOutcome{status: "ok"})
+		err := c.saveDNSOutcome(saveCtx, r, formatAdded(added), cfOutcome{status: "ok"})
 		if err == nil && r.Status != "ok" {
 			c.routeReady(r.Hostname)
 		}
@@ -325,9 +330,11 @@ func (c *Core) workDNSRecord(ctx context.Context, conns map[int64]*dnsConn, r st
 	}
 	out, err := c.dnsStepFailed(ctx, dc, r.Attempts, stepErr)
 	if out.status != "" {
-		if serr := c.saveDNSOutcome(ctx, r, formatAdded(added), out); serr != nil {
+		if serr := c.saveDNSOutcome(saveCtx, r, formatAdded(added), out); serr != nil {
 			return serr
 		}
+	} else if ctx.Err() != nil {
+		return c.store.SetDNSRecordAdded(saveCtx, store.SetDNSRecordAddedParams{Added: formatAdded(added), ID: r.ID})
 	}
 	return err
 }
@@ -384,7 +391,10 @@ func (c *Core) saveDNSOutcome(ctx context.Context, r store.DnsRecord, added stri
 	n, err := c.store.UpdateDNSRecord(ctx, store.UpdateDNSRecordParams{
 		Added: added, Status: out.status, Reason: out.reason, Attempts: out.attempts, RetryAt: out.retryAt, UpdatedAt: now(), ID: r.ID, Gen: r.Gen,
 	})
-	if err == nil && n > 0 && r.DomainID != nil {
+	if err == nil && n == 0 {
+		return c.store.SetDNSRecordAdded(ctx, store.SetDNSRecordAddedParams{Added: added, ID: r.ID})
+	}
+	if err == nil && r.DomainID != nil {
 		c.publishRecord(ctx, r.Hostname)
 	}
 	return err

@@ -75,7 +75,7 @@ func (q *Queries) DeleteDNSConnection(ctx context.Context, id int64) error {
 	return err
 }
 
-const deleteDNSRecord = `-- name: DeleteDNSRecord :exec
+const deleteDNSRecord = `-- name: DeleteDNSRecord :execrows
 DELETE FROM dns_records WHERE id = +?1 AND gen = +?2
 `
 
@@ -85,9 +85,12 @@ type DeleteDNSRecordParams struct {
 }
 
 // A removed record's row, unless it was asked for again meanwhile.
-func (q *Queries) DeleteDNSRecord(ctx context.Context, arg DeleteDNSRecordParams) error {
-	_, err := q.db.ExecContext(ctx, deleteDNSRecord, arg.ID, arg.Gen)
-	return err
+func (q *Queries) DeleteDNSRecord(ctx context.Context, arg DeleteDNSRecordParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteDNSRecord, arg.ID, arg.Gen)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteDNSZones = `-- name: DeleteDNSZones :exec
@@ -669,6 +672,22 @@ type SetDNSConnectionStatusParams struct {
 
 func (q *Queries) SetDNSConnectionStatus(ctx context.Context, arg SetDNSConnectionStatusParams) error {
 	_, err := q.db.ExecContext(ctx, setDNSConnectionStatus, arg.Status, arg.StatusReason, arg.ID)
+	return err
+}
+
+const setDNSRecordAdded = `-- name: SetDNSRecordAdded :exec
+UPDATE dns_records SET added = ? WHERE id = +?2
+`
+
+type SetDNSRecordAddedParams struct {
+	Added string
+	ID    int64
+}
+
+// The values Dock added at the provider, saved even when the row changed
+// since the worker loaded it: they are there whatever was asked meanwhile.
+func (q *Queries) SetDNSRecordAdded(ctx context.Context, arg SetDNSRecordAddedParams) error {
+	_, err := q.db.ExecContext(ctx, setDNSRecordAdded, arg.Added, arg.ID)
 	return err
 }
 
