@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -117,7 +119,7 @@ func (l *storageLogin) flags(fs *pflag.FlagSet, adding bool) {
 	fs.StringVar(&l.user, "user", "", "the WebDAV (or SFTP) user")
 	fs.BoolVar(&l.passwordStdin, "password-stdin", false, "read the SFTP or WebDAV password from stdin")
 	fs.StringVar(&l.keyFile, "key-file", "", "sign in to the SFTP server with this private key (unencrypted)")
-	fs.StringVar(&l.hostKey, "host-key", "", `pin the SFTP server's key ("ssh-ed25519 AAAA..."); default: the one it shows now`)
+	fs.StringVar(&l.hostKey, "host-key", "", `pin the SFTP server's key ("ssh-ed25519 AAAA...") or its fingerprint ("SHA256:..."); default: asks about the one it shows`)
 }
 
 func (l *storageLogin) password(g *globals, cmdline string) (string, error) {
@@ -140,6 +142,28 @@ func (l *storageLogin) privateKey() (string, error) {
 	return string(b), err
 }
 
+// confirmHostKey asks the SFTP server of req for its host key, without
+// signing in or sending a credential, and answers it once a person on the
+// terminal says it is the server's; with no terminal it fails naming the
+// fingerprint to pass.
+func confirmHostKey(ctx context.Context, g *globals, s *session, req apitypes.CreateStorageRequest) (string, error) {
+	req.Password, req.PrivateKey = "", ""
+	check, err := send[apitypes.StorageCheck](ctx, s, http.MethodPost, apiPrefix+"/storage/check", req)
+	if err != nil {
+		return "", err
+	}
+	_, hash, _ := strings.Cut(check.Fingerprint, "SHA256:")
+	short := "SHA256:" + hash
+	if !g.io.Interactive {
+		return "", usageError("the SFTP server shows host key "+check.Fingerprint+"; Dock signs in only once it is pinned",
+			"Compare it with the one your provider publishes, then run it again with --host-key "+short+".")
+	}
+	if err := g.io.Confirm("The SFTP server shows host key "+check.Fingerprint+". Is it the server's (compare it with the one your provider publishes)?", "host-key "+short); err != nil {
+		return "", err
+	}
+	return check.HostKey, nil
+}
+
 func newStorageAddCmd(g *globals) *cobra.Command {
 	var req apitypes.CreateStorageRequest
 	var login storageLogin
@@ -156,10 +180,11 @@ addressing (https://endpoint/bucket) is the default and works everywhere;
 --path-style=false puts the bucket in the host name.
 
 An SFTP server signs Dock in with a password (--password-stdin) or a key
-without a passphrase (--key-file). Dock pins the server's host key: the
-one --host-key gives, else the one it shows now, printed with its
-fingerprint to compare with your provider's. Backups go in a folder under
-the login directory.
+without a passphrase (--key-file), only once its host key is pinned: the
+one --host-key gives (the key or its fingerprint), else the one it shows,
+asked about on a terminal. Without a terminal (as with --password-stdin)
+it stops and names the fingerprint to compare with your provider's and
+pass. Backups go in a folder under the login directory.
 
 A WebDAV folder takes its URL, --user and --password-stdin; backups go in
 a folder under it. SFTP servers and WebDAV folders hold backups only; the
@@ -208,6 +233,11 @@ registry needs a bucket.`,
 			if err != nil {
 				return err
 			}
+			if req.Kind == apitypes.StorageSFTP && req.HostKey == "" {
+				if req.HostKey, err = confirmHostKey(cmd.Context(), g, s, req); err != nil {
+					return err
+				}
+			}
 			st, err := send[apitypes.Storage](cmd.Context(), s, http.MethodPost, apiPrefix+"/storage", req)
 			if err != nil {
 				return err
@@ -216,7 +246,7 @@ registry needs a bucket.`,
 				switch st.Kind {
 				case apitypes.StorageSFTP:
 					g.io.Successf("Added storage %s: SFTP server %s", st.Name, storageAddress(st))
-					g.io.Detail("Pinned its host key " + st.HostKey + "; compare it with the fingerprint your provider publishes.")
+					g.io.Detail("Pinned its host key " + st.HostKey + ".")
 				case apitypes.StorageWebDAV:
 					g.io.Successf("Added storage %s: WebDAV folder %s", st.Name, st.Endpoint)
 				default:
@@ -260,8 +290,9 @@ keeps data in it, the endpoint, bucket and user stay (move the data with
 ` + "`dock registry migrate`" + ` or ` + "`dock backup move`" + `), and new keys for the
 registry's bucket restart the registry for a second.
 
-When an SFTP server's host key changed on purpose, --trust-host-key pins
-the one it shows now.`,
+When an SFTP server's host key changed on purpose, --trust-host-key shows
+the one it has now and pins it once you say yes (or give it with
+--host-key); Dock signs in only after that.`,
 		Example: `  printf %s "$NEW_SECRET" | dock storage set hetzner --access-key-id "$NEW_KEY_ID" --secret-access-key-stdin
   dock storage set storagebox --key-file ~/.ssh/dock_backups_2
   dock storage set storagebox --trust-host-key`,
@@ -309,6 +340,28 @@ the one it shows now.`,
 			s, err := g.connect()
 			if err != nil {
 				return err
+			}
+			if trust && req.HostKey == nil {
+				list, err := send[[]apitypes.Storage](cmd.Context(), s, http.MethodGet, apiPrefix+"/storage", nil)
+				if err != nil {
+					return err
+				}
+				i := slices.IndexFunc(list, func(st apitypes.Storage) bool { return st.Name == args[0] })
+				if i < 0 || list[i].Kind != apitypes.StorageSFTP {
+					return usageError("--trust-host-key is for an SFTP server", "List the storage connections with `dock storage`.")
+				}
+				ask := apitypes.CreateStorageRequest{Name: args[0], Kind: apitypes.StorageSFTP, Endpoint: list[i].Endpoint, User: list[i].User}
+				if req.Endpoint != nil {
+					ask.Endpoint = *req.Endpoint
+				}
+				if req.User != nil {
+					ask.User = *req.User
+				}
+				key, err := confirmHostKey(cmd.Context(), g, s, ask)
+				if err != nil {
+					return err
+				}
+				req.HostKey = &key
 			}
 			st, err := send[apitypes.Storage](cmd.Context(), s, http.MethodPatch, apiPrefix+"/storage/"+url.PathEscape(args[0]), req)
 			if err != nil {

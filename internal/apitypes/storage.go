@@ -59,9 +59,11 @@ type CreateStorageRequest struct {
 	Password        string      `json:"password,omitempty" doc:"sftp (or private_key) and webdav"`
 	// PrivateKey is an unencrypted OpenSSH or PEM private key.
 	PrivateKey string `json:"private_key,omitempty" doc:"sftp: an unencrypted OpenSSH or PEM key, in place of a password"`
-	// HostKey pins the SFTP server's key ("ssh-ed25519 AAAA..."); empty
-	// trusts the one it shows when Dock first connects.
-	HostKey string `json:"host_key,omitempty" doc:"sftp: the server's public key, as in known_hosts without the host; empty trusts the one it shows now"`
+	// HostKey pins the SFTP server's key: the key ("ssh-ed25519 AAAA...")
+	// or its SHA256 fingerprint. Adding an SFTP server needs it, so Dock
+	// never signs in to a key nobody confirmed; checking without it
+	// answers the one the server shows.
+	HostKey string `json:"host_key,omitempty" doc:"sftp: the server's key (as in known_hosts without the host) or its SHA256 fingerprint; required to add one: check shows the key the server has"`
 }
 
 // UpdateStorageRequest changes a storage connection. Fields that aren't
@@ -81,14 +83,17 @@ type UpdateStorageRequest struct {
 	// server: setting one clears the other.
 	Password   *string `json:"password,omitempty"`
 	PrivateKey *string `json:"private_key,omitempty"`
-	HostKey    *string `json:"host_key,omitempty"`
-	// TrustHostKey pins the key the SFTP server shows now, after it
-	// changed.
+	// HostKey pins another SFTP host key: the key or its fingerprint.
+	HostKey *string `json:"host_key,omitempty"`
+	// TrustHostKey re-pins the SFTP host key after it changed, to
+	// HostKey, which must come with it: the key or its fingerprint, as
+	// POST /storage/check shows it.
 	TrustHostKey bool `json:"trust_host_key,omitempty"`
 }
 
 // StorageCheck is what checking a storage connection found before saving
-// it: an SFTP server's key, to trust when adding it.
+// it: an SFTP server's key, asked of it without signing in, to confirm by
+// sending it back when adding it.
 type StorageCheck struct {
 	// HostKey is the key the SFTP server showed ("ssh-ed25519 AAAA..."),
 	// to send back as the new connection's host_key.

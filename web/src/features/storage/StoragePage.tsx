@@ -222,8 +222,10 @@ function StorageForm({
   const inUse = (storage?.used_by?.length ?? 0) > 0;
   const pending = add.isPending || update.isPending || check.isPending;
   const kindChanged = storage !== undefined && kind && kind !== storage.kind;
-  // An SFTP server shows its host key first, for a yes before saving.
-  const confirmKey = !storage && kind === "sftp" && !checked;
+  // An SFTP server shows its host key first, without Dock signing in, for
+  // a yes before saving signs in with it pinned: when adding it, and when
+  // trusting a new key.
+  const confirmKey = kind === "sftp" && !checked && (!storage || v.trust);
 
   const fields = (): NewStorage | undefined => {
     switch (parsed.kind) {
@@ -263,11 +265,14 @@ function StorageForm({
     e.preventDefault();
     const input = fields();
     if (!input || kindChanged) return;
+    if (confirmKey) {
+      check.mutate(
+        { ...input, ...(storage && { name: storage.name }) },
+        { onSuccess: setChecked },
+      );
+      return;
+    }
     if (!storage) {
-      if (confirmKey) {
-        check.mutate(input, { onSuccess: setChecked });
-        return;
-      }
       add.mutate(
         { ...input, ...(checked?.host_key && { host_key: checked.host_key }) },
         { onSuccess: onClose },
@@ -293,7 +298,11 @@ function StorageForm({
         ...(input.user && input.user !== storage.user && { user: input.user }),
         ...(v.privateKey.trim() && { private_key: v.privateKey }),
         ...(!v.privateKey.trim() && v.password && { password: v.password }),
-        ...(v.trust && { trust_host_key: true }),
+        ...(v.trust &&
+          checked?.host_key && {
+            trust_host_key: true,
+            host_key: checked.host_key,
+          }),
       });
     }
     update.mutate({ name: storage.name, change }, { onSuccess: onClose });
@@ -313,7 +322,7 @@ function StorageForm({
                 : "--password-stdin"
         }`
     : parsed.kind === "sftp"
-      ? `dock storage add ${name} --sftp ${parsed.user}@${parsed.endpoint} ${v.privateKey.trim() ? "--key-file …" : "--password-stdin"}`
+      ? `dock storage add ${name} --sftp ${parsed.user}@${parsed.endpoint} ${v.privateKey.trim() ? "--key-file …" : "--password-stdin"} --host-key ${checked?.fingerprint ? `SHA256:${checked.fingerprint.split("SHA256:")[1]}` : "…"}`
       : parsed.kind === "webdav"
         ? `dock storage add ${name} --webdav ${parsed.endpoint} --user ${v.user.trim() || "…"} --password-stdin`
         : `dock storage add ${name} --endpoint ${parsed.kind === "s3" ? parsed.endpoint : "<url>"} --bucket ${parsed.kind === "s3" ? parsed.bucket : "<bucket>"}${v.region.trim() ? ` --region ${v.region.trim()}` : ""}${v.pathStyle ? "" : " --path-style=false"} --access-key-id … --secret-access-key-stdin`;
@@ -322,10 +331,12 @@ function StorageForm({
     ? kind === "s3"
       ? "Checking the bucket…"
       : "Connecting…"
-    : storage
-      ? "Save"
-      : confirmKey
-        ? "Connect"
+    : confirmKey
+      ? "Connect"
+      : storage
+        ? v.trust && checked?.host_key
+          ? "Trust and save"
+          : "Save"
         : checked?.host_key
           ? "Trust and add"
           : "Add storage";
@@ -483,12 +494,11 @@ function StorageForm({
       )}
       {checked?.fingerprint && (
         <p className="flex flex-wrap items-baseline gap-x-2.5 border border-line px-2.5 py-2">
-          <span className="text-ok">Connected.</span>
           <span>Host key</span>
           <span className="font-mono">{checked.fingerprint}</span>
           <span className="text-mut">
-            Saving trusts it; a changed key stops backups until you trust the
-            new one.
+            Compare it with your provider's. Dock signs in only after you trust
+            it; a changed key stops backups until you trust the new one.
           </span>
         </p>
       )}
@@ -497,7 +507,10 @@ function StorageForm({
           <input
             type="checkbox"
             checked={v.trust}
-            onChange={(e) => setV((s) => ({ ...s, trust: e.target.checked }))}
+            onChange={(e) => {
+              setChecked(undefined);
+              setV((s) => ({ ...s, trust: e.target.checked }));
+            }}
           />
           <span>
             Trust the host key it shows now{" "}

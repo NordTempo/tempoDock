@@ -60,10 +60,6 @@ type rcloneFunc func(ctx context.Context, image string) (volume string, remove f
 // folder.
 type remoteCheck func(ctx context.Context, r backup.Remote) (hostKey string, err error)
 
-// hostKeyProbe answers the host key of type keyType (empty: any) of the
-// SSH server at address, without signing in.
-type hostKeyProbe func(ctx context.Context, address, keyType string) (string, error)
-
 type asker func(label string, secret bool) (string, error)
 
 type fetchBackupOptions struct {
@@ -76,7 +72,7 @@ type fetchBackupOptions struct {
 	restic  resticFunc
 	rclone  rcloneFunc
 	check   remoteCheck
-	hostKey hostKeyProbe
+	hostKey storagecheck.HostKeyProbe
 }
 
 // newAdminFetchBackupCmd is `dock admin fetch-backup`: the newest control
@@ -352,69 +348,39 @@ func remoteRepo(whole string, getenv func(string) (string, bool), ask asker, val
 	return remote.Repo(password), nil
 }
 
-// sshKeyTypes are the host key types a fingerprint can be of, by the
-// name providers put before it ("ED25519 SHA256:..."); a bare one is
-// tried against each in turn.
-var sshKeyTypes = []struct{ name, keyType string }{
-	{"ED25519", "ssh-ed25519"}, {"ECDSA", "ecdsa-sha2-nistp256"}, {"ECDSA", "ecdsa-sha2-nistp384"},
-	{"ECDSA", "ecdsa-sha2-nistp521"}, {"RSA", "ssh-rsa"},
-}
-
 // pinHostKey pins the host key of remote's SFTP server before anything
 // signs in to it: the one DOCK_RESTORE_SFTP_HOST_KEY names (a key, or a
 // fingerprint the server's key of that type must have), else the one it
 // shows if a person says yes on the terminal.
-func pinHostKey(ctx context.Context, stderr io.Writer, remote *backup.Remote, getenv func(string) (string, bool), ask asker, probe hostKeyProbe) error {
+func pinHostKey(ctx context.Context, stderr io.Writer, remote *backup.Remote, getenv func(string) (string, bool), ask asker, probe storagecheck.HostKeyProbe) error {
 	given := strings.TrimSpace(firstEnv(getenv, envRestoreHostKey))
 	unreachable := func(err error) error {
 		return &output.Error{Exit: output.ExitUnreachable, Err: err, Message: err.Error(),
 			Hint: "Check " + envRestoreRepository + " and that this server can reach the SFTP server (DNS, firewall)."}
 	}
 	if given != "" {
-		if k, err := storagecheck.ParseHostKey(given); err == nil {
-			remote.HostKey = storagecheck.MarshalHostKey(k)
-			return nil
+		key, err := storagecheck.PinHostKey(ctx, remote.Address, given, probe)
+		if e, ok := errors.AsType[*storagecheck.HostKeyChangedError](err); ok {
+			return &output.Error{Exit: output.ExitAuth, Message: "the SFTP server at " + remote.Address + " shows host key " + storagecheck.FingerprintOf(e.Shown) + ", not " + given + "; nothing was sent to it",
+				Hint: "Check that it is the right server. If its key changed on purpose, set " + envRestoreHostKey + " to the new one."}
 		}
-		name, _, found := strings.Cut(given, "SHA256:")
-		if !found {
-			return usageError(envRestoreHostKey+" is neither a host key nor a fingerprint", `It is the server's key ("ssh-ed25519 AAAA...") or its SHA256 fingerprint ("SHA256:..."), as the storage provider publishes it.`)
+		if errors.Is(err, storagecheck.ErrNotHostKey) {
+			return usageError(envRestoreHostKey+": "+err.Error(), "Set it to the SFTP server's key or fingerprint.")
 		}
-		name = strings.TrimSpace(name)
-		var shown []string
-		var lastErr error
-		for _, t := range sshKeyTypes {
-			if name != "" && !strings.EqualFold(name, t.name) {
-				continue
-			}
-			key, err := probe(ctx, remote.Address, t.keyType)
-			if err != nil {
-				lastErr = err
-				continue
-			}
-			fp := fingerprintOf(key)
-			if sha256Part(fp) == sha256Part(given) {
-				remote.HostKey = key
-				return nil
-			}
-			shown = append(shown, fp)
+		if err != nil {
+			return unreachable(err)
 		}
-		if len(shown) == 0 {
-			if lastErr == nil {
-				lastErr = fmt.Errorf("the SFTP server at %s has no %s host key", remote.Address, name)
-			}
-			return unreachable(lastErr)
-		}
-		return &output.Error{Exit: output.ExitAuth, Message: "the SFTP server at " + remote.Address + " shows host key " + strings.Join(shown, ", ") + ", not " + given + "; nothing was sent to it",
-			Hint: "Check that it is the right server. If its key changed on purpose, set " + envRestoreHostKey + " to the new one."}
+		remote.HostKey = key
+		return nil
 	}
 	key, err := probe(ctx, remote.Address, "")
 	if err != nil {
 		return unreachable(err)
 	}
-	fp := fingerprintOf(key)
+	fp := storagecheck.FingerprintOf(key)
 	if ask == nil {
 		return usageError("the SFTP server at "+remote.Address+" shows host key "+fp+"; nothing says to trust it, so nothing was sent to it",
-			"Check it against the key the storage provider publishes, then set "+envRestoreHostKey+"="+sha256Part(fp)+", or run it on a terminal to be asked.")
+			"Check it against the key the storage provider publishes, then set "+envRestoreHostKey+"="+storagecheck.ShortFingerprint(fp)+", or run it on a terminal to be asked.")
 	}
 	_, _ = fmt.Fprintf(stderr, "The SFTP server at %s shows host key %s.\n", remote.Address, fp)
 	for {
@@ -442,22 +408,6 @@ func signInError(t fetchTarget, err error) error {
 		return &output.Error{Exit: output.ExitAuth, Err: err, Message: err.Error(), Hint: "Check that it is the right server, then run it again."}
 	}
 	return &output.Error{Exit: output.ExitUnreachable, Err: err, Message: err.Error(), Hint: t.reach}
-}
-
-// sha256Part is the "SHA256:..." of a fingerprint, without the algorithm
-// before it or anything after.
-func sha256Part(fp string) string {
-	_, after, _ := strings.Cut(fp, "SHA256:")
-	after, _, _ = strings.Cut(after, " ")
-	return "SHA256:" + strings.TrimRight(after, "=")
-}
-
-func fingerprintOf(key string) string {
-	k, err := storagecheck.ParseHostKey(key)
-	if err != nil {
-		return key
-	}
-	return storagecheck.Fingerprint(k)
 }
 
 // checkRemote is remoteCheck over the network.
