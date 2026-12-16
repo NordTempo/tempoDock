@@ -8439,7 +8439,8 @@
               "postgres-custom",
               "mysql-sql",
               "mongodb-archive",
-              "redis-rdb"
+              "redis-rdb",
+              "libsql-sql"
             ],
             "type": "string"
           },

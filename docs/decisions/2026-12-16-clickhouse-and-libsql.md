@@ -77,8 +77,11 @@ server. ClickHouse has no single-stream dump that carries a whole
 server: its BACKUP output is a folder of parts, and a per-table dump is
 a format choice the user makes. So ClickHouse refuses imports, the
 console hides Import for it, and data goes in with clickhouse-client.
-A libSQL SQL dump fits the import path through the same loader as
-restores, and joins it with the libSQL template.
+A libSQL SQL dump, or SQLite's own `.dump`, fits the import path
+through the same loader as restores. To replace what the server holds,
+the loader drops every table and view inside the dump's transaction
+(or one it opens), so a failed import changes nothing, as for Postgres.
+A SQLite database file is refused with the command that dumps it.
 
 ## Consequences
 

@@ -108,7 +108,7 @@ func importTemplate(ss svcScope) (dbTemplate, error) {
 	}
 	t, ok := templateOf(ss.svc)
 	if !ok {
-		return dbTemplate{}, invalid("%s isn't a database Dock created from a template; a dump imports into a Postgres, MySQL, MariaDB, MongoDB, Redis or Valkey service made with `dock create`", ss)
+		return dbTemplate{}, invalid("%s isn't a database Dock created from a template; a dump imports into a Postgres, MySQL, MariaDB, MongoDB, Redis, Valkey or libSQL service made with `dock create`", ss)
 	}
 	if t.backup == apitypes.BackupClickHouse {
 		return dbTemplate{}, invalid("%s is ClickHouse, which doesn't take dumps; load data with clickhouse-client or an INSERT from a file", ss)
@@ -158,8 +158,11 @@ func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbTemplat
 		if errors.Is(err, errOutcomeLost) {
 			return safety.ID, fmt.Errorf("%w: check what %s holds; snapshot %d holds what it held before", err, ss.svc.Name, safety.ID)
 		}
-		if d.Format == dbimport.PostgresSQL || d.Format == dbimport.PostgresCustom {
+		switch d.Format {
+		case dbimport.PostgresSQL, dbimport.PostgresCustom:
 			return safety.ID, fmt.Errorf("%w; nothing changed (Postgres imports in one transaction)", err)
+		case dbimport.LibSQLSQL:
+			return safety.ID, fmt.Errorf("%w; nothing changed (libSQL imports in one transaction)", err)
 		}
 		return safety.ID, fmt.Errorf("%w; part of the dump may be in %s now: restore snapshot %d in place to put back what it held", err, ss.svc.Name, safety.ID)
 	}
@@ -279,7 +282,11 @@ func (c *Core) importTarget(ctx context.Context, ss svcScope, t dbTemplate) (dbi
 		}
 		return dbimport.Target{Host: ss.svc.Name, Port: conn.port, User: conn.owner.User, Password: conn.owner.Password, Database: conn.database}, nil
 	}
-	if _, err := c.dbConnection(ctx, ss); err != nil {
+	if t.backup == apitypes.BackupLibSQL {
+		if c.getStatus(ss.svc.ID).State != apitypes.ServiceRunning {
+			return dbimport.Target{}, notRunningErr(ss, errNotRunning)
+		}
+	} else if _, err := c.dbConnection(ctx, ss); err != nil {
 		return dbimport.Target{}, notRunningErr(ss, err)
 	}
 	env, err := c.activeEnv(ctx, ss)
@@ -293,6 +300,8 @@ func (c *Core) importTarget(ctx context.Context, ss svcScope, t dbTemplate) (dbi
 		target.Database = cmp.Or(env["MYSQL_DATABASE"], env["MARIADB_DATABASE"], "app")
 	case apitypes.BackupMongoDB:
 		target.User, target.Password = mongoRoot(env)
+	case apitypes.BackupLibSQL:
+		target.Password = env["LIBSQL_AUTH_TOKEN"]
 	}
 	return target, nil
 }

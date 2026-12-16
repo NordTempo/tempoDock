@@ -10326,7 +10326,7 @@ export interface components {
             dump_bytes: number;
             file: string;
             /** @enum {string} */
-            format: "postgres-sql" | "postgres-custom" | "mysql-sql" | "mongodb-archive" | "redis-rdb";
+            format: "postgres-sql" | "postgres-custom" | "mysql-sql" | "mongodb-archive" | "redis-rdb" | "libsql-sql";
             /** Format: int64 */
             safety_snapshot: number;
             service: string;
