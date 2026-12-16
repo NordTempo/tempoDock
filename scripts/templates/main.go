@@ -19,6 +19,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -239,12 +240,16 @@ func (r *registry) index(ctx context.Context, tag string) (string, error) {
 		return "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
 	var idx struct {
 		Manifests []struct {
 			Platform struct{ OS, Architecture string }
 		}
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&idx); err != nil {
+	if err := json.Unmarshal(body, &idx); err != nil {
 		return "", err
 	}
 	have := map[string]bool{}
@@ -256,11 +261,10 @@ func (r *registry) index(ctx context.Context, tag string) (string, error) {
 			return "", fmt.Errorf("tag %s has no %s image", tag, p)
 		}
 	}
-	d := resp.Header.Get("Docker-Content-Digest")
-	if d == "" {
-		return "", errors.New("the registry sent no digest")
+	if d := resp.Header.Get("Docker-Content-Digest"); d != "" {
+		return d, nil
 	}
-	return d, nil
+	return fmt.Sprintf("sha256:%x", sha256.Sum256(body)), nil
 }
 
 func (r *registry) tags(ctx context.Context) ([]string, error) {
