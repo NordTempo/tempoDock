@@ -10,6 +10,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
+	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -39,9 +40,7 @@ func statusHarness(t *testing.T) (*harness, []apitypes.UptimeCheck) {
 
 // setCheck puts a check's state in memory, as its probes would.
 func (h *harness) setCheck(id int64, state apitypes.UptimeState) {
-	h.c.uptime.mu.Lock()
-	h.c.uptime.checks[id] = &checkState{state: state}
-	h.c.uptime.mu.Unlock()
+	h.c.uptime.Seed(id, state)
 }
 
 // A component's status comes from its checks and its services' health:
@@ -498,7 +497,7 @@ func TestStatusHistoryDays(t *testing.T) {
 	// rows, as the hourly roll-up leaves them.
 	// One statement: the uptime scheduler rolls days up too, and one of
 	// its roll-ups between separate inserts would leave a partial day row
-	// that rollUptimeDays then carries on after.
+	// that the next day roll-up then carries on after.
 	before := day.Add(-24 * time.Hour)
 	if _, err := h.store.DB.ExecContext(h.ctx, `INSERT INTO uptime_stats (check_id, res, at, up, total, latency_ms_sum) VALUES
 		(?, 3600, ?, 1, 2, 0), (?, 3600, ?, 2, 2, 0), (?, 3600, ?, 1, 1, 0)`,
@@ -506,9 +505,13 @@ func TestStatusHistoryDays(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		next, err := h.c.rollUptimeDays(h.ctx, at, day.Unix(), 0)
-		if err != nil || next != day.Unix() {
-			t.Fatalf("rolled days to %d, %v; want %d", next, err, day.Unix())
+		// A Service of its own rolls up as one does after a restart: from
+		// the last day row in the store.
+		u := uptime.New(uptime.Deps{Store: h.store, Log: h.c.log, Host: uptimeHost{h.c}})
+		u.Seed(checks[0].ID, apitypes.UptimeUnknown)
+		u.Tick(h.ctx, at)
+		if next := u.DayFrom(at); next != day.Unix() {
+			t.Fatalf("rolled days to %d; want %d", next, day.Unix())
 		}
 		var n, up, total int64
 		if err := h.store.DB.QueryRowContext(h.ctx, `SELECT count(*), sum(up), sum(total) FROM uptime_stats WHERE res = 86400 AND at = ?`,

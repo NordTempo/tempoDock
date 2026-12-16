@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -163,8 +164,8 @@ func applyIncidents(out []statusComputed, incs []statusIncident, since int64, at
 		if end < since {
 			continue
 		}
-		first := max(0, (inc.row.StartsAt.Unix()-since)/uptimeDay)
-		last := min(apitypes.StatusDays-1, (end-since)/uptimeDay)
+		first := max(0, (inc.row.StartsAt.Unix()-since)/uptime.Day)
+		last := min(apitypes.StatusDays-1, (end-since)/uptime.Day)
 		for _, im := range inc.impacts {
 			i, ok := index[im.component]
 			if !ok {
@@ -195,8 +196,8 @@ func applyIncidents(out []statusComputed, incs []statusIncident, since int64, at
 		if end < since {
 			continue
 		}
-		first := max(0, (w.row.StartsAt.Unix()-since)/uptimeDay)
-		last := min(apitypes.StatusDays-1, (end-since)/uptimeDay)
+		first := max(0, (w.row.StartsAt.Unix()-since)/uptime.Day)
+		last := min(apitypes.StatusDays-1, (end-since)/uptime.Day)
 		for _, im := range w.impacts {
 			i, ok := index[im.component]
 			if !ok {

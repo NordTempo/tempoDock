@@ -499,7 +499,7 @@ func (c *Core) RemoveDomain(ctx context.Context, a Actor, ref ServiceRef, hostna
 		c.log.Error("apply routes after removing domain", "domain", host, "err", err)
 	}
 	c.audit(ctx, a, "domain.remove", &ss.project, &ss.env, ss.String(), "removed domain "+host)
-	c.dropUptimeChecks(ctx, ss, host)
+	c.uptime.DropHost(ctx, ss.svc.ID, host)
 	dom := c.toDomain(ss, d, nil, serverIngress{})
 	c.checksMu.Lock()
 	delete(c.checks, d.ID)

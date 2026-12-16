@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -706,8 +707,8 @@ type statusComputed struct {
 }
 
 func statusSince(at time.Time) int64 {
-	today := at.Unix() - at.Unix()%uptimeDay
-	return today - (apitypes.StatusDays-1)*uptimeDay
+	today := at.Unix() - at.Unix()%uptime.Day
+	return today - (apitypes.StatusDays-1)*uptime.Day
 }
 
 func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, at time.Time, incs []statusIncident) ([]statusComputed, error) {
@@ -721,7 +722,7 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 	}
 	since := statusSince(at)
 	dayRows, err := c.store.StatusPageDays(ctx, store.StatusPageDaysParams{PageID: p.ID, Since: since,
-		DayFrom: c.uptimeDayFrom(at), MinuteFrom: c.uptimeMinuteFrom(at)})
+		DayFrom: c.uptime.DayFrom(at), MinuteFrom: c.uptime.MinuteFrom(at)})
 	if err != nil {
 		return nil, err
 	}
@@ -818,7 +819,7 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 			}
 			t.seen[row.CheckID] = true
 			t.checks++
-			if state, _ := c.checkStatus(row.CheckID); state == apitypes.UptimeDown {
+			if state, _ := c.uptime.Status(row.CheckID); state == apitypes.UptimeDown {
 				t.down++
 			}
 		}
@@ -828,7 +829,7 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 	}
 	dates := make([]string, apitypes.StatusDays)
 	for d := range dates {
-		dates[d] = time.Unix(since+int64(d)*uptimeDay, 0).UTC().Format(time.DateOnly)
+		dates[d] = time.Unix(since+int64(d)*uptime.Day, 0).UTC().Format(time.DateOnly)
 	}
 	for i := range out {
 		t := tallies[i]
@@ -872,12 +873,12 @@ func (c *Core) computeStatus(ctx context.Context, p store.StatusPage, a *Actor, 
 		out[i].days = make([]apitypes.StatusDay, apitypes.StatusDays)
 		var shown, up int64
 		for d := range apitypes.StatusDays {
-			day := since + int64(d)*uptimeDay
+			day := since + int64(d)*uptime.Day
 			out[i].days[d] = apitypes.StatusDay{Date: dates[d]}
 			if days[id][day].total == 0 && down[d] == 0 {
 				continue
 			}
-			length := min(at.Unix()-day, uptimeDay)
+			length := min(at.Unix()-day, uptime.Day)
 			if length <= 0 {
 				continue
 			}
@@ -904,11 +905,11 @@ func dayDowntime(spans []downSpan, since, now int64) []int64 {
 	slices.SortFunc(spans, func(a, b downSpan) int { return cmp.Compare(a.start, b.start) })
 	add := func(sp downSpan) {
 		for t := max(sp.start, since); t < min(sp.end, now); {
-			d := (t - since) / uptimeDay
+			d := (t - since) / uptime.Day
 			if d >= int64(len(out)) {
 				return
 			}
-			next := min(since+(d+1)*uptimeDay, sp.end, now)
+			next := min(since+(d+1)*uptime.Day, sp.end, now)
 			out[d] += next - t
 			t = next
 		}

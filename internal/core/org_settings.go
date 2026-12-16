@@ -129,7 +129,7 @@ func (c *Core) DeleteOrg(ctx context.Context, a Actor) error {
 	}
 	c.accessChanged(accessChange{orgID: a.OrgID, everyone: true})
 	c.ownCertsChanged(ctx)
-	c.kickUptime()
+	c.uptime.Kick()
 	c.audit(ctx, a.platform(), "org.delete", nil, nil, a.OrgSlug, "deleted organization "+a.OrgSlug)
 	return nil
 }

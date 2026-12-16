@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -18,13 +19,11 @@ func BenchmarkStatusPage100(b *testing.B) {
 	bc := newBenchCore(b)
 	checks := benchChecks(b, bc, 100)
 	t := time.Now()
-	today := t.Unix() - t.Unix()%uptimeDay
+	today := t.Unix() - t.Unix()%uptime.Day
 	// As the statistics tick leaves it: days rolled up to today, hours up
 	// to this one.
-	minuteFrom := t.Unix() - t.Unix()%uptimeHour
-	bc.c.uptime.mu.Lock()
-	bc.c.uptime.rolledTo, bc.c.uptime.dayRolledTo = minuteFrom, today
-	bc.c.uptime.mu.Unlock()
+	bc.c.uptime.Tick(bc.ctx, t)
+	minuteFrom := bc.c.uptime.MinuteFrom(t)
 	comps := make([]apitypes.StatusComponentInput, len(checks))
 	for i, chk := range checks {
 		comps[i] = apitypes.StatusComponentInput{Name: fmt.Sprintf("Component %d", i), Group: fmt.Sprintf("Group %d", i/10),

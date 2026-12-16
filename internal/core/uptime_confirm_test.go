@@ -7,44 +7,11 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
-
-// A check is down only at its failures-th failure in a row; failures on
-// the interval are held back until then, retries never count, and a
-// success before then is a blip that releases them as up.
-func TestUptimeStep(t *testing.T) {
-	type probe struct {
-		up, regular bool
-		step        uptimeStep
-		held        int64
-	}
-	for name, probes := range map[string][]probe{
-		"blip": {
-			{false, true, stepFailing, 0},
-			{false, false, stepFailing, 0},
-			{true, true, stepBlip, 1},
-			{true, true, stepUp, 0},
-		},
-		"down and back": {
-			{false, true, stepFailing, 0},
-			{false, false, stepFailing, 0},
-			{false, true, stepDown, 1},
-			{false, true, stepStillDown, 0},
-			{true, true, stepRecovered, 0},
-		},
-	} {
-		st := &checkState{state: apitypes.UptimeUnknown}
-		for i, p := range probes {
-			step, held, _, _ := st.step(p.up, p.regular, time.Now(), 10, 3)
-			if step != p.step || held != p.held {
-				t.Errorf("%s, probe %d: step %d, %d held; want %d, %d held", name, i, step, held, p.step, p.held)
-			}
-		}
-	}
-}
 
 // uptimeEvents are a check's events of kind, oldest first.
 func (h *harness) uptimeEvents(checkID int64, kind string) []store.UptimeEvent {
@@ -87,7 +54,7 @@ func TestUptimeArchiveEndsDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.openAlert(uptimeKey(chk.ID), true)
+	h.openAlert(uptime.Key(chk.ID), true)
 	if _, err := h.c.ArchiveService(h.ctx, testSystem, web); err != nil {
 		t.Fatal(err)
 	}
@@ -95,63 +62,6 @@ func TestUptimeArchiveEndsDown(t *testing.T) {
 		d := h.uptimeEvents(chk.ID, "down")
 		return len(d) == 1 && d[0].EndedAt != nil
 	})
-}
-
-// Putting a service to sleep ends its checks' downs and their runs of
-// failures: after waking, a failure starts a new run, so the time asleep
-// never counts as down.
-func TestUptimeSleepEndsRun(t *testing.T) {
-	h := newHarness(t)
-	web := h.uptimeService()
-	chk, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: "https://shop.example.com/", IntervalSeconds: 3600})
-	if err != nil {
-		t.Fatal(err)
-	}
-	row := h.webCheck(chk)
-	fail := node.ProbeResult{Status: 502, Error: "answered 502, expected 200"}
-	slept := time.Now().Add(-time.Hour)
-	for range row.Failures {
-		h.c.recordProbe(h.ctx, row, "edge", fail, slept, true, nil)
-	}
-	// A probe runs as the environment goes to sleep, and the request that
-	// put it to sleep is gone by the time the checks are seen to.
-	h.c.uptime.mu.Lock()
-	st := h.c.uptime.checks[chk.ID]
-	st.running, st.probeGen = true, st.gen
-	h.c.uptime.mu.Unlock()
-	gone, cancel := context.WithCancel(h.ctx)
-	cancel()
-	h.c.resolveUptimeAlerts(gone, h.serviceID(web))
-	if d := h.uptimeEvents(chk.ID, "down"); len(d) != 1 || d[0].EndedAt == nil {
-		t.Fatalf("downs after sleep = %+v, want one ended", d)
-	}
-	if state, _ := h.c.checkStatus(chk.ID); state != apitypes.UptimeUnknown {
-		t.Fatalf("state asleep = %s, want unknown", state)
-	}
-	// The probe from before the sleep finishes: it counts for nothing.
-	if h.c.recordProbe(h.ctx, row, "edge", fail, slept, true, nil) {
-		t.Fatal("a probe from before the sleep asks for a retry")
-	}
-	h.c.uptime.mu.Lock()
-	st.running = false
-	failures := st.failures
-	h.c.uptime.mu.Unlock()
-	if failures != 0 {
-		t.Fatalf("a probe from before the sleep made %d failures", failures)
-	}
-	// Awake: one failure is the start of a new run, not still down.
-	if !h.c.recordProbe(h.ctx, row, "edge", fail, time.Now(), true, nil) {
-		t.Fatal("a first failure after waking asks for no retry")
-	}
-	if d := h.uptimeEvents(chk.ID, "down"); len(d) != 1 {
-		t.Fatalf("downs after waking = %+v, want the one before", d)
-	}
-	// That failure was held back; sleeping again releases it as up.
-	upBefore, totalBefore := h.uptimeCounted(chk.ID)
-	h.c.resolveUptimeAlerts(h.ctx, h.serviceID(web))
-	if up, total := h.uptimeCounted(chk.ID); up != upBefore+1 || total != totalBefore+1 {
-		t.Fatalf("after a second sleep counted %d of %d, want %d of %d", up, total, upBefore+1, totalBefore+1)
-	}
 }
 
 // A down's start or end that fails to write is written later with its
@@ -186,24 +96,24 @@ func TestUptimeDownWritesRetry(t *testing.T) {
 	// The start fails to write, and so does the end at minute 3; both go
 	// in at minute 10, with their own times.
 	for m := range row.Failures {
-		h.c.recordProbe(broken, row, "edge", fail, at(int(m)), true, nil)
+		h.c.uptime.RecordProbe(broken, row, "edge", fail, at(int(m)), true)
 	}
-	h.c.recordProbe(broken, row, "edge", ok, at(3), true, nil)
+	h.c.uptime.RecordProbe(broken, row, "edge", ok, at(3), true)
 	if s := span(); len(s) != 0 {
 		t.Fatalf("downs written with a broken store: %v", s)
 	}
-	h.c.recordProbe(h.ctx, row, "edge", ok, at(10), true, nil)
+	h.c.uptime.RecordProbe(h.ctx, row, "edge", ok, at(10), true)
 	if s := span(); len(s) != 1 || !s[0][0].Equal(at(0).UTC()) || !s[0][1].Equal(at(3).UTC()) {
 		t.Fatalf("downs = %v, want minute 0 to 3", s)
 	}
 
 	// The next down's end fails; a down after it still gets its own row.
 	for m := range row.Failures {
-		h.c.recordProbe(h.ctx, row, "edge", fail, at(20+int(m)), true, nil)
+		h.c.uptime.RecordProbe(h.ctx, row, "edge", fail, at(20+int(m)), true)
 	}
-	h.c.recordProbe(broken, row, "edge", ok, at(25), true, nil)
+	h.c.uptime.RecordProbe(broken, row, "edge", ok, at(25), true)
 	for m := range row.Failures {
-		h.c.recordProbe(h.ctx, row, "edge", fail, at(30+int(m)), true, nil)
+		h.c.uptime.RecordProbe(h.ctx, row, "edge", fail, at(30+int(m)), true)
 	}
 	if s := span(); len(s) != 3 || !s[1][1].Equal(at(25).UTC()) || !s[2][0].Equal(at(30).UTC()) || !s[2][1].IsZero() {
 		t.Fatalf("downs = %v, want minute 20 to 25 and one open from 30", s)
@@ -226,7 +136,7 @@ func TestUptimeRetriesUntilDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.openAlert(uptimeKey(chk.ID), true)
+	h.openAlert(uptime.Key(chk.ID), true)
 	// However slow the runner, the two retries are the only probes not
 	// counted: the first on the interval and any after the down count,
 	// all as down. Read until the counts and the probes agree.
@@ -264,14 +174,14 @@ func TestUptimeBlipsDontCount(t *testing.T) {
 	row := h.webCheck(chk)
 	fail := node.ProbeResult{Status: 502, Error: "answered 502, expected 200"}
 	ok := node.ProbeResult{Up: true, Status: 200}
-	if !h.c.recordProbe(h.ctx, row, "edge", fail, time.Now(), true, nil) {
+	if !h.c.uptime.RecordProbe(h.ctx, row, "edge", fail, time.Now(), true) {
 		t.Fatal("a first failure asks for no retry")
 	}
 	if _, total := h.uptimeCounted(chk.ID); total != 0 {
 		t.Fatalf("a failure not yet confirmed counted: %d", total)
 	}
-	h.c.recordProbe(h.ctx, row, "edge", fail, time.Now(), false, nil)
-	h.c.recordProbe(h.ctx, row, "edge", ok, time.Now(), true, nil)
+	h.c.uptime.RecordProbe(h.ctx, row, "edge", fail, time.Now(), false)
+	h.c.uptime.RecordProbe(h.ctx, row, "edge", ok, time.Now(), true)
 	if up, total := h.uptimeCounted(chk.ID); up != 2 || total != 2 {
 		t.Fatalf("after a blip: %d of %d up, want 2 of 2", up, total)
 	}
@@ -283,12 +193,12 @@ func TestUptimeBlipsDontCount(t *testing.T) {
 		t.Fatalf("history = %+v, want one blip", hs)
 	}
 	// A second blip soon after is counted into the first.
-	h.c.recordProbe(h.ctx, row, "edge", fail, time.Now(), true, nil)
-	h.c.recordProbe(h.ctx, row, "edge", ok, time.Now(), true, nil)
+	h.c.uptime.RecordProbe(h.ctx, row, "edge", fail, time.Now(), true)
+	h.c.uptime.RecordProbe(h.ctx, row, "edge", ok, time.Now(), true)
 	if b := h.uptimeEvents(chk.ID, "blip"); len(b) != 1 || b[0].Count != 2 {
 		t.Fatalf("blips = %+v, want one counted twice", b)
 	}
-	h.openAlert(uptimeKey(chk.ID), false)
+	h.openAlert(uptime.Key(chk.ID), false)
 }
 
 // With a second server, the failure that would make a check down is
@@ -320,14 +230,14 @@ func TestUptimeConfirmFromAnotherServer(t *testing.T) {
 	if len(p.uptimeEvents(chk.ID, "down")) != 0 || got.Uptime24h == nil || *got.Uptime24h != 100 {
 		t.Fatalf("a probe problem counted as down: %+v", got)
 	}
-	p.openAlert(uptimeKey(chk.ID), false)
+	p.openAlert(uptime.Key(chk.ID), false)
 
 	// Without confirming, the same failure is down.
 	if _, err := p.c.UpdateUptimeCheck(p.ctx, testSystem, web, chk.ID, apitypes.UpdateUptimeCheckRequest{
 		CheckSettings: apitypes.CheckSettings{ConfirmElsewhere: new(false)}}); err != nil {
 		t.Fatal(err)
 	}
-	p.openAlert(uptimeKey(chk.ID), true)
+	p.openAlert(uptime.Key(chk.ID), true)
 }
 
 // A status page colours its days by confirmed downs and counts them for

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -185,7 +186,7 @@ func TestStatusIncidentDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	down := func(chk int64) alertSignal {
-		return alertSignal{Key: uptimeKey(chk), Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityCritical, Title: "shop.example.com is down",
+		return alertSignal{Key: uptime.Key(chk), Kind: apitypes.AlertUptimeDown, Severity: apitypes.SeverityCritical, Title: "shop.example.com is down",
 			Message: "Probes keep failing (secret-token)", Project: "shop", Environment: "production", Service: "web", projectID: project, serviceID: svc}
 	}
 	incidents := func() []apitypes.StatusIncident {
@@ -218,8 +219,8 @@ func TestStatusIncidentDrafts(t *testing.T) {
 	if got := incidents(); len(got) != 1 {
 		t.Errorf("a second alert on the same component drafted again: %d incidents", len(got))
 	}
-	h.c.resolveAlert(h.ctx, uptimeKey(checks[1].ID), time.Now())
-	h.c.resolveAlert(h.ctx, uptimeKey(checks[0].ID), time.Now())
+	h.c.resolveAlert(h.ctx, uptime.Key(checks[1].ID), time.Now())
+	h.c.resolveAlert(h.ctx, uptime.Key(checks[0].ID), time.Now())
 	if got := incidents(); len(got) != 0 {
 		t.Errorf("the draft outlived its alert: %+v", got)
 	}
@@ -229,7 +230,7 @@ func TestStatusIncidentDrafts(t *testing.T) {
 	if _, err := h.c.PostIncidentUpdate(h.ctx, testSystem, d.ID, apitypes.PostIncidentUpdateRequest{State: apitypes.IncidentInvestigating, Message: d.Draft}); err != nil {
 		t.Fatal(err)
 	}
-	h.c.resolveAlert(h.ctx, uptimeKey(checks[0].ID), time.Now())
+	h.c.resolveAlert(h.ctx, uptime.Key(checks[0].ID), time.Now())
 	if got := incidents(); len(got) != 1 || got[0].State != apitypes.IncidentInvestigating || got[0].Updates[0].Message != "We are investigating problems with API." {
 		t.Errorf("a published draft after its alert resolved: %+v", got)
 	}

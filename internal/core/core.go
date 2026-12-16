@@ -29,6 +29,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/acmedns"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
+	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/data"
 	"github.com/NordTempo/tempoDock/internal/data/mongo"
@@ -251,7 +252,7 @@ type Core struct {
 
 	configuring serverHolds
 
-	uptime uptimeState
+	uptime *uptime.Service
 
 	sleep sleepState
 
@@ -382,7 +383,6 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		backups:         newBackupState(),
 		volumes:         newVolumeWriters(),
 		starts:          startHolds{held: map[int64]chan struct{}{}},
-		uptime:          newUptimeState(),
 		runs:            runState{running: map[int64]int{}, oneOff: map[int64]int{}, ended: map[int64]chan struct{}{}},
 		jobs:            newJobState(),
 		scans:           newScanState(),
@@ -429,9 +429,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		c.drain = o.CutoverDrain
 	}
 	c.scans.quiet = o.ScanQuiet
-	if o.UptimeSecond > 0 {
-		c.uptime.second = o.UptimeSecond
-	}
+	c.uptime = uptime.New(uptime.Deps{Store: c.store, Log: c.log, Host: uptimeHost{c}, Local: c.rt, Second: o.UptimeSecond})
 	c.passwordCost = bcrypt.DefaultCost
 	if o.PasswordCost > 0 {
 		c.passwordCost = o.PasswordCost
@@ -624,7 +622,10 @@ func (c *Core) Start(ctx context.Context) error {
 	c.goLoop("checking domains", c.checkDomains)
 	c.goCaught("collecting statistics", func() { c.collectStats() })
 	c.goCaught("scheduling backups", func() { c.scheduleBackups() })
-	c.goLoop("scheduling uptime checks", c.scheduleUptime)
+	c.goLoop("scheduling uptime checks", func() {
+		defer c.wg.Done()
+		c.uptime.Run(c.ctx)
+	})
 
 	c.kickJobs()
 
@@ -728,6 +729,13 @@ func (c *Core) Close() {
 }
 
 func now() time.Time { return time.Now().UTC() }
+
+func percent(up, total int64) *float64 {
+	if total <= 0 {
+		return nil
+	}
+	return ptr(100 * float64(up) / float64(total))
+}
 
 func (c *Core) audit(ctx context.Context, a Actor, action string, p *store.Project, e *store.Environment, target, summary string) {
 	if a.approval != nil {

@@ -145,7 +145,7 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	c.reloadSleep(ctx)
 	c.kickCloudflare()
 	c.kickDNS()
-	c.kickUptime()
+	c.uptime.Kick()
 	c.kickJobs()
 	c.kickBackups()
 	c.maybePruneRegistry()

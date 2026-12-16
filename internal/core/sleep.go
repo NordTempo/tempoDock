@@ -369,7 +369,7 @@ func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep boo
 	wg.Wait()
 	for i, r := range rows {
 
-		c.resolveUptimeAlerts(ctx, r.ServiceID)
+		c.uptime.Slept(ctx, r.ServiceID)
 		ss, err := c.scopeOf(ctx, r.ServiceID)
 		if err != nil {
 			continue
@@ -382,43 +382,6 @@ func (c *Core) sleepNow(ctx context.Context, es envScope, by string) (asleep boo
 	}
 	c.publishSleep(es, apitypes.SleepAsleep)
 	return true, errors.Join(errs...)
-}
-
-func (c *Core) resolveUptimeAlerts(ctx context.Context, serviceID int64) {
-
-	ctx = context.WithoutCancel(ctx)
-	checks, err := c.store.ListServiceUptimeChecks(ctx, serviceID)
-	if err != nil {
-		return
-	}
-	t := time.Now()
-	ids := make([]int64, len(checks))
-	type held struct{ n, latency int64 }
-	helds := make([]held, len(checks))
-	var stateless []int64
-	c.uptime.mu.Lock()
-	for i, chk := range checks {
-		ids[i] = chk.ID
-		if st := c.uptime.checks[chk.ID]; st != nil {
-
-			helds[i] = held{st.held, st.heldLatency}
-
-			st.downs = append(st.downs, downWrite{at: t})
-			st.failures, st.held, st.heldLatency = 0, 0, 0
-			st.state = apitypes.UptimeUnknown
-
-			st.gen++
-		} else {
-			stateless = append(stateless, chk.ID)
-		}
-	}
-	c.uptime.mu.Unlock()
-	for i, id := range ids {
-		c.addUptimeProbes(ctx, id, helds[i].n, helds[i].n, helds[i].latency)
-		c.resolveAlertNow(ctx, uptimeKey(id), t)
-		c.flushDowns(ctx, id)
-	}
-	c.endUptimeDowns(ctx, stateless, t)
 }
 
 func (c *Core) wake(_ context.Context, es envScope, by string) error {

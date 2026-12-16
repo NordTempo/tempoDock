@@ -109,7 +109,7 @@ func (c *Core) SetServiceAccess(ctx context.Context, a Actor, ref ServiceRef, re
 	}
 	c.audit(ctx, a, "service.access", &ss.project, &ss.env, ss.String(), summary)
 
-	c.kickUptime()
+	c.uptime.Kick()
 	if req.Mode == apitypes.AccessPublic {
 		return apitypes.Access{Mode: apitypes.AccessPublic}, nil
 	}
