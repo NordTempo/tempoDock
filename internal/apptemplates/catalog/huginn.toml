@@ -1,0 +1,45 @@
+name = "huginn"
+title = "Huginn"
+summary = "Agents that watch the web and act for you, like a hackable IFTTT"
+category = "automation"
+website = "https://github.com/huginn/huginn"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in with the admin user and password you chose. Others sign up with the INVITATION_CODE variable."
+
+[[inputs]]
+  key = "SEED_USERNAME"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+
+[[inputs]]
+  key = "SEED_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+  help = "at least 8 characters"
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/huginn/huginn:v2026.11.30@sha256:1fe9274ebf5f3d6e20ece08d9ce4dabb8e4e4b4ac39ca2f6ddc3d7bd68614035"
+  track = '^v\d{4}\.\d{2}\.\d{2}$'
+  port = 3000
+  health_check_timeout_seconds = 300
+  memory_mb = 768
+  depends_on = ["db"]
+  generate = { APP_SECRET_TOKEN = "hex:64", INVITATION_CODE = "hex:8" }
+  [services.values]
+    DOMAIN = "${{app.DOCK_PUBLIC_DOMAIN}}"
+    FORCE_SSL = "false"
+    DATABASE_ADAPTER = "postgresql"
+    DATABASE_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    DATABASE_PORT = "5432"
+    DATABASE_NAME = "${{db.POSTGRES_DB}}"
+    DATABASE_USERNAME = "${{db.POSTGRES_USER}}"
+    DATABASE_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+
+[[services]]
+  name = "db"
+  template = "postgres"

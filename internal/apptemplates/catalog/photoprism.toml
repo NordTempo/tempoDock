@@ -1,0 +1,41 @@
+name = "photoprism"
+title = "PhotoPrism"
+summary = "Browse, search and organize your photos, with faces and places"
+category = "media"
+website = "https://www.photoprism.app"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in as admin with the password you chose. Put photos in the originals volume (or upload them) and run an index under Library."
+
+[[inputs]]
+  key = "PHOTOPRISM_ADMIN_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+  help = "at least 8 characters"
+
+[[services]]
+  name = "app"
+  image = "photoprism/photoprism:261029@sha256:9409cf8e5a6ebcbe3170d14537556cbc20997aaa307096d6eeedbfc5eeef6719"
+  track = '^\d{6}$'
+  port = 2342
+  health_check_path = "/api/v1/status"
+  health_check_timeout_seconds = 300
+  memory_mb = 2048
+  depends_on = ["db"]
+  volumes = [{ name = "originals", mount_path = "/photoprism/originals" }, { name = "storage", mount_path = "/photoprism/storage" }]
+  [services.values]
+    PHOTOPRISM_ADMIN_USER = "admin"
+    PHOTOPRISM_AUTH_MODE = "password"
+    PHOTOPRISM_SITE_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}/"
+    PHOTOPRISM_DATABASE_DRIVER = "mysql"
+    PHOTOPRISM_DATABASE_SERVER = "${{db.DOCK_PRIVATE_DOMAIN}}:3306"
+    PHOTOPRISM_DATABASE_NAME = "${{db.MARIADB_DATABASE}}"
+    PHOTOPRISM_DATABASE_USER = "root"
+    PHOTOPRISM_DATABASE_PASSWORD = "${{db.MARIADB_ROOT_PASSWORD}}"
+    PHOTOPRISM_DISABLE_TLS = "true"
+
+[[services]]
+  name = "db"
+  template = "mariadb"
