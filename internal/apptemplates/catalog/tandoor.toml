@@ -1,0 +1,37 @@
+name = "tandoor"
+title = "Tandoor Recipes"
+summary = "Recipes, meal plans and shopping lists"
+category = "personal"
+website = "https://tandoor.dev"
+license = "AGPL-3.0 with Commons Clause"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create the admin user."
+
+[[services]]
+  name = "app"
+  image = "vabene1111/recipes:2.7.9@sha256:a131a8a43fa3811c1e5127f73059c95324c0fd6208564f29f2109fd5b2b84424"
+  track = '^\d+\.\d+\.\d+$'
+  port = 80
+  health_check_timeout_seconds = 300
+  memory_mb = 768
+  depends_on = ["db"]
+  volumes = [{ name = "media", mount_path = "/opt/recipes/mediafiles" }, { name = "static", mount_path = "/opt/recipes/staticfiles" }]
+  generate = { SECRET_KEY = "hex:32" }
+  [services.values]
+    DB_ENGINE = "django.db.backends.postgresql"
+    POSTGRES_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    POSTGRES_PORT = "5432"
+    POSTGRES_DB = "${{db.POSTGRES_DB}}"
+    POSTGRES_USER = "${{db.POSTGRES_USER}}"
+    POSTGRES_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+    ALLOWED_HOSTS = "*"
+    CSRF_TRUSTED_ORIGINS = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    TZ = "UTC"
+    GUNICORN_WORKERS = "2"
+    GUNICORN_THREADS = "2"
+
+[[services]]
+  name = "db"
+  template = "postgres"

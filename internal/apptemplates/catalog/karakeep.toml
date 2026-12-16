@@ -1,0 +1,49 @@
+name = "karakeep"
+title = "Karakeep"
+summary = "Bookmarks, notes and images, archived, searchable and tagged"
+category = "personal"
+website = "https://karakeep.app"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "The first account you sign up with becomes the admin; set DISABLE_SIGNUPS=true after if nobody else should. Automatic tags need an AI provider: set OPENAI_API_KEY or OLLAMA_BASE_URL."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/karakeep-app/karakeep:0.36.0@sha256:b6edd18580d4db13093fcddc6cd1fafc9787524a265c4060352f34c91ca8c9d2"
+  track = '^\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/api/health"
+  health_check_timeout_seconds = 180
+  memory_mb = 768
+  depends_on = ["search", "chrome"]
+  volumes = [{ name = "data", mount_path = "/data" }]
+  generate = { NEXTAUTH_SECRET = "hex:32" }
+  [services.values]
+    DATA_DIR = "/data"
+    NEXTAUTH_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    MEILI_ADDR = "http://${{search.DOCK_PRIVATE_DOMAIN}}:7700"
+    MEILI_MASTER_KEY = "${{search.MEILI_MASTER_KEY}}"
+    BROWSER_WEB_URL = "http://${{chrome.DOCK_PRIVATE_DOMAIN}}:9222"
+
+[[services]]
+  name = "search"
+  image = "getmeili/meilisearch:v1.56.2@sha256:9600db22be3fcbf3d506176d3a73dd70a65c5719d9aa1d2837355b75afb8f4fb"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 7700
+  health_check_path = "/health"
+  memory_mb = 512
+  volumes = [{ name = "data", mount_path = "/meili_data" }]
+  generate = { MEILI_MASTER_KEY = "hex:32" }
+  [services.values]
+    MEILI_ENV = "production"
+    MEILI_NO_ANALYTICS = "true"
+
+[[services]]
+  name = "chrome"
+  image = "ghcr.io/karakeep-app/karakeep-chrome:158.0.8127.88-r2@sha256:c3c6c4c0ec25cc0a843bbf3bc92f51f6c4ba0bbf2bbcbef97854fc83cf88196d"
+  track = '^\d+\.\d+\.\d+\.\d+-r\d+$'
+  port = 9222
+  memory_mb = 768
+  start_command = '["--disable-gpu", "--disable-dev-shm-usage", "--hide-scrollbars", "--disable-blink-features=AutomationControlled", "--window-size=1440,900"]'

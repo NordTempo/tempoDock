@@ -1,0 +1,36 @@
+name = "flowise"
+title = "Flowise"
+summary = "Build AI agents and LLM flows visually"
+category = "ai"
+website = "https://flowiseai.com"
+license = "Apache-2.0 core"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create the admin account."
+
+[[services]]
+  name = "app"
+  image = "flowiseai/flowise:3.1.4@sha256:3922767afb52a5777759fd8b28a3c9eee864daea96018a791f2429eae2a76571"
+  track = '^\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/api/v1/ping"
+  health_check_timeout_seconds = 300
+  memory_mb = 1024
+  depends_on = ["db"]
+  volumes = [{ name = "data", mount_path = "/home/node" }]
+  generate = { FLOWISE_SECRETKEY_OVERWRITE = "hex:32", JWT_AUTH_TOKEN_SECRET = "hex:32", JWT_REFRESH_TOKEN_SECRET = "hex:32", EXPRESS_SESSION_SECRET = "hex:32", TOKEN_HASH_SECRET = "hex:32" }
+  [services.values]
+    DATABASE_TYPE = "postgres"
+    DATABASE_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    DATABASE_PORT = "5432"
+    DATABASE_NAME = "${{db.POSTGRES_DB}}"
+    DATABASE_USER = "${{db.POSTGRES_USER}}"
+    DATABASE_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+    APP_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    SECRETKEY_PATH = "/home/node/.flowise"
+    BLOB_STORAGE_PATH = "/home/node/.flowise/storage"
+
+[[services]]
+  name = "db"
+  template = "postgres"

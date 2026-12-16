@@ -1,0 +1,40 @@
+name = "litellm"
+title = "LiteLLM"
+summary = "One OpenAI-style API for 100+ model providers, with keys and budgets"
+category = "ai"
+website = "https://www.litellm.ai"
+license = "MIT core"
+revision = 1
+main = "app"
+domain = true
+notes = "The admin UI is /ui, as the user and password you chose. The master key is LITELLM_MASTER_KEY: sk- followed by MASTER_SECRET."
+
+[[inputs]]
+  key = "UI_USERNAME"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+
+[[inputs]]
+  key = "UI_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/berriai/litellm:v1.113.5@sha256:929120feb76d45552a9514f1b22a30a18d1ba1fbd0518a70dae63be5dc956759"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 4000
+  health_check_path = "/health/liveliness"
+  health_check_timeout_seconds = 300
+  memory_mb = 1024
+  depends_on = ["db"]
+  generate = { MASTER_SECRET = "hex:24", LITELLM_SALT_KEY = "hex:32" }
+  [services.values]
+    LITELLM_MASTER_KEY = "sk-${{app.MASTER_SECRET}}"
+    DATABASE_URL = "${{db.DATABASE_URL}}"
+    STORE_MODEL_IN_DB = "True"
+
+[[services]]
+  name = "db"
+  template = "postgres"
