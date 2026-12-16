@@ -113,9 +113,10 @@ export async function sniffDump(file: File, engine: Engine): Promise<Sniffed> {
 const isImport = (v: unknown): v is DumpImport =>
   typeof v === "object" && v !== null && "safety_snapshot" in v;
 
-/** Uploads file into ref's database; resolves once the import is done. */
+/** Uploads file into ref's database in org; resolves once the import is done. */
 export const uploadDump = (
   ref: ServiceRef,
+  org: string | undefined,
   file: File,
   onProgress: (sent: Sent) => void,
   signal: AbortSignal,
@@ -130,4 +131,5 @@ export const uploadDump = (
       "The connection was cut off during the import. Check the database before importing again.",
     onProgress,
     signal,
+    org,
   });

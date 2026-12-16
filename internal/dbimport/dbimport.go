@@ -131,7 +131,9 @@ var sqlStarts = []string{"ALTER", "BEGIN", "COMMENT", "COPY", "CREATE", "DELETE"
 // MySQL's /*! is SQL) and then a statement's first word or a psql
 // command. whole says text is the entire upload, so ending inside
 // comments or blanks is an empty script rather than something else.
-func looksLikeSQL(text []byte, whole bool) bool {
+// nested says block comments nest (Postgres) rather than end at the
+// first */ (MySQL).
+func looksLikeSQL(text []byte, whole, nested bool) bool {
 	s := text
 	for {
 		s = bytes.TrimLeft(s, " \t\r\n\ufeff")
@@ -146,11 +148,14 @@ func looksLikeSQL(text []byte, whole bool) bool {
 			s = s[i+1:]
 			continue
 		case bytes.HasPrefix(s, []byte("/*")):
-			i := bytes.Index(s, []byte("*/"))
-			if i < 0 {
+			i := bytes.Index(s, []byte("*/")) + 2
+			if nested {
+				i = blockEnd(s)
+			}
+			if i < 2 {
 				return whole
 			}
-			s = s[i+2:]
+			s = s[i:]
 			continue
 		}
 		break
@@ -181,7 +186,7 @@ func sniff(head, wide []byte, whole bool, engine apitypes.BackupKind) (Format, e
 		found = RedisRDB
 	case len(head) > 262 && bytes.Equal(head[257:262], []byte("ustar")):
 		return "", Problem("the upload is a tar archive; for Postgres, dump with pg_dump -Fc (custom) or as plain SQL")
-	case text && !looksLikeSQL(wide, whole):
+	case text && !looksLikeSQL(wide, whole, engine == apitypes.BackupPostgres):
 		return "", Problem("the upload is text but not SQL (it starts with neither a statement nor a comment); import a dump made by the database's own dump tool")
 	case text && bytes.Contains(head, []byte("PostgreSQL database cluster dump")):
 		return "", Problem("this is a pg_dumpall file of a whole server; import one database's dump (pg_dump), plain or custom (-Fc)")

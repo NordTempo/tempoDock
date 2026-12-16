@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -240,11 +241,15 @@ func (c *Core) checkAOFLayout(ctx context.Context, ss svcScope) error {
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(cmd, "--appendonly yes") || strings.Contains(cmd, "appenddirname") || strings.Contains(cmd, "appendfilename") || strings.Contains(cmd, "--dir ") {
+	if m := appendOnly.FindAllStringSubmatch(cmd, -1); len(m) == 0 || m[len(m)-1][1] != "yes" || strings.Contains(cmd, "appenddirname") || strings.Contains(cmd, "appendfilename") || strings.Contains(cmd, "--dir ") {
 		return invalid("%s's start command changes where it keeps its data (--appendonly, --appenddirname, --appendfilename or --dir), so an import couldn't put the RDB where it reads it", ss)
 	}
 	return nil
 }
+
+// appendOnly finds each --appendonly in a start command; the server
+// takes the last.
+var appendOnly = regexp.MustCompile(`--appendonly\s+(\S+)`)
 
 // runningCommand is the start command ss runs with: its active
 // release's (a dock.toml may set it), or its own setting before a release.

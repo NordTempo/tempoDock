@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useRef, useState } from "react";
+import { currentOrg } from "../../api/client";
 import type { Sent } from "../../api/upload";
 import { keys } from "../../data/queries";
 import type { ServiceBackups, ServiceRef } from "../../data/types";
@@ -65,6 +66,8 @@ export default function ImportDialog({
   const abort = useRef<AbortController>(null);
   const picker = useRef<HTMLInputElement>(null);
   const picked = useRef<File>(undefined);
+  // The organization it opened in: the import goes there or nowhere.
+  const [org] = useState(currentOrg);
 
   const pick = (f: File | undefined) => {
     picked.current = f;
@@ -93,6 +96,7 @@ export default function ImportDialog({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!file || !ready || importing) return;
+    if (currentOrg() !== org) return close();
     const ctl = new AbortController();
     abort.current = ctl;
     const refresh = () => {
@@ -102,6 +106,7 @@ export default function ImportDialog({
     setPhase({ step: "importing", sent: { loaded: 0, total: file.size } });
     uploadDump(
       ref,
+      org,
       file,
       (sent) => setPhase({ step: "importing", sent }),
       ctl.signal,

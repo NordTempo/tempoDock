@@ -202,6 +202,7 @@ func TestOpen(t *testing.T) {
 		{"bare sql after comments", []byte("# notes\n/* more */\n/*!40101 SET NAMES utf8 */;\n"), apitypes.BackupMySQL, MySQLSQL, ""},
 		{"sql after a long comment", []byte("-- " + strings.Repeat("x", 1000) + "\nCREATE TABLE t (id int);\n"), apitypes.BackupPostgres, PostgresSQL, ""},
 		{"only comments", []byte("-- nothing here\n"), apitypes.BackupPostgres, PostgresSQL, ""},
+		{"pg nested comment", []byte("-- PostgreSQL database dump\n/* a /* b */ c */ SELECT 1;\n"), apitypes.BackupPostgres, PostgresSQL, ""},
 		{"mariadb dump", []byte("-- MariaDB dump 10.19\n"), apitypes.BackupMySQL, MySQLSQL, ""},
 		{"mongo archive", mongo, apitypes.BackupMongoDB, MongoArchive, ""},
 		{"mongo --gzip archive", gz(mongo), apitypes.BackupMongoDB, MongoArchive, "gzip"},

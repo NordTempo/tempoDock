@@ -49,7 +49,7 @@ func TestRedisImportRefusesMovedData(t *testing.T) {
 	h := newHarness(t)
 	cache := h.service("cache", apitypes.CreateServiceRequest{Template: apitypes.TemplateRedis})
 	h.wait(cache, 1)
-	for i, flag := range []string{" --appenddirname elsewhere", " --appendfilename cache.aof"} {
+	for i, flag := range []string{" --appenddirname elsewhere", " --appendfilename cache.aof", " --appendonly no"} {
 		moved := templates[apitypes.TemplateRedis].cmd + flag
 		if _, err := h.c.UpdateService(h.ctx, testSystem, cache, apitypes.UpdateServiceRequest{StartCommand: &moved, Apply: true}); err != nil {
 			t.Fatal(err)

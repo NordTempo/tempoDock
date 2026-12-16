@@ -13,7 +13,8 @@ export const serviceUrl = (ref: ServiceRef, rest: string) =>
  * answer when its status is ok and accept takes it. XMLHttpRequest, not
  * fetch: it reports upload progress and sends a Blob over HTTP/1.1, where
  * browsers can't stream a request body. Aborting signal rejects with an
- * AbortError; a cut connection rejects with cutOff.
+ * AbortError; a cut connection rejects with cutOff. org pins the
+ * organization it goes to (default: the current one).
  */
 export function upload<T>({
   url,
@@ -24,6 +25,7 @@ export function upload<T>({
   cutOff,
   onProgress,
   signal,
+  org = currentOrg(),
 }: {
   url: string;
   body: Blob;
@@ -33,12 +35,12 @@ export function upload<T>({
   cutOff: string;
   onProgress: (sent: Sent) => void;
   signal: AbortSignal;
+  org?: string;
 }): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
     xhr.setRequestHeader("Content-Type", type);
-    const org = currentOrg();
     if (org) xhr.setRequestHeader("Dock-Org", org);
     xhr.responseType = "json";
     xhr.upload.onprogress = (e) =>
