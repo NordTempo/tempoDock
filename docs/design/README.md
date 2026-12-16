@@ -162,9 +162,11 @@ it on its own, from when it also shipped as a standalone server.
   activity, and a release opens under it in the shell. Requests' views
   (Traffic, Visitors, Traces) are underlined links under it, each with
   its own URL. The list is `web/src/features/service/tabs.ts`.
-- **Settings**. A service's Settings is one page in one
-  column (860px at most, so a value and its chevron stay close), in
-  sections named after the job: Source, Running, Deploys, Health and
+- **Settings**. A service's Settings is one page, its sections listed
+  on the left (sticky, the one in view marked, a count of what each sets
+  away from defaults) and one column of rows (860px at most, so a value
+  and its chevron stay close), one setting per row, in sections named
+  after the job: Source, Running, Deploys, Health and
   uptime, Domains, Backups, Archive (`SettingsSection` in
   `ui/sections.tsx`). Source is one "Deploys from" row (repository ·
   branch · path) when it has a repository; what pushes did is on
@@ -208,8 +210,7 @@ it on its own, from when it also shipped as a standalone server.
   first. Shared variables, with no service header, keep the review as a
   panel on the page.
 - **Settings rows.** One shape for every row: a label and the value as
-  text, a value left on its default marked "default" in faint text; the
-  whole value opens a small form (with the explanation in it); Save,
+  text, a value left on its default dimmed; the whole value opens a small form (with the explanation in it); Save,
   Cancel, Esc. A row that can't be changed here has no chevron. Links
   and buttons go in the form, not beside the value; Copy, for a value
   people paste elsewhere (a webhook URL), is the one exception, since
@@ -242,8 +243,9 @@ it on its own, from when it also shipped as a standalone server.
 - **Fields** (inputs, selects, checkboxes) have a 3:1 edge on black.
 - **Targets** are at least 24px: buttons, inputs, selects and standalone
   links (by padding taken back with a negative margin).
-- **Defaults** show in place on settings pages, marked "default" (see
-  Settings rows); in tables the value alone, dimmer, with a tooltip.
+- **Defaults** show in place, the value alone and dimmer: on settings
+  pages the editor shows the default as its placeholder and offers Use
+  default; in tables with a tooltip.
 - **Words.** Plain words over product terms ("Going live", "Before it goes
   live", "Checks while running"): replaced (not superseded),
   traffic moved, downtime, waiting to apply, reached at, memory reserved,

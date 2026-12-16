@@ -46,12 +46,15 @@ import { limitText } from "../service/Usage";
 import { HealthOnServer, UptimeChecks } from "../uptime/UptimePanel";
 import { ImageUpdatesRow } from "./ImageUpdates";
 import { OpenValue } from "./OpenValue";
+import { SettingsRail } from "./SettingsRail";
+import { serviceSettingSections } from "./sections";
 import {
   editPlaceholder,
   editText,
   type FlagSettingKey,
   formatSetting,
   isSettingKey,
+  isTextSettingKey,
   parseSetting,
   type SettingKey,
   settingLabel,
@@ -69,11 +72,11 @@ function sectionOf(key: TextSettingKey) {
 }
 
 /**
- * A service's Settings tab: every setting on one page in one narrow
- * column, in sections named after what people come to change
- * (serviceSettingSections; each an anchor, settings#domains, that search
- * links to). Every row has one shape: a label and the value, with
- * defaults marked; the value opens its small editor. Edits are staged
+ * A service's Settings tab: every setting on one page, in sections named
+ * after what people come to change (serviceSettingSections; each an
+ * anchor, settings#domains, that the list beside them and search link
+ * to). One setting per row: a label and the value, dimmed while it is
+ * the default; the value opens its small editor. Edits are staged
  * like variables and go live together with Apply in the header. `edit`
  * opens one setting's editor (a link that points at a fix, ?edit=port).
  */
@@ -100,6 +103,18 @@ export function SettingsPanel({
 
   const change = (key: SettingKey) => changes.find((c) => c.key === key);
   const portFix = usePortFix(ref, service, change("port"));
+  const setHere = Object.keys(settingLabel)
+    .filter(isTextSettingKey)
+    .filter((key) => service[key])
+    .map(sectionOf);
+  const rail = serviceSettingSections
+    .filter((s) => !("stateful" in s) || service.stateful)
+    .map(({ id, label }) => ({
+      id,
+      label,
+      set: setHere.filter((s) => s === id).length,
+      danger: id === "archive",
+    }));
   const hash = useLocation({ select: (l) => l.hash });
   useLinkedTarget(edit ? sectionOf(edit) : hash, (id) =>
     document.getElementById(id)?.scrollIntoView(),
@@ -129,190 +144,196 @@ export function SettingsPanel({
   );
 
   return (
-    <div className="flex max-w-[860px] flex-col gap-10">
-      <SettingsAbove serviceRef={ref} />
-      <SettingsSection id="source" title="Source">
-        <SourceSection
-          serviceRef={ref}
-          image={row(
-            "Image",
-            "What Deploy runs. Empty: it builds from source.",
-            [{ key: "image" }],
-            <ImageNote serviceRef={ref} />,
-          )}
-          imageSet={
-            service.image !== "" || !!change("image") || edit === "image"
-          }
-          build={row("Build", "For deploys from source.", [
-            { key: "dockerfile_path", word: "Dockerfile" },
-            { key: "build_command", word: "build command" },
-          ])}
-        />
-      </SettingsSection>
-
-      <SettingsSection id="running" title="Running">
-        <dl className="props">
-          {row(
-            "Port",
-            "Where the app listens.",
-            [
-              {
-                key: "port",
-                shown: service.port
-                  ? String(service.port)
-                  : `${listenPort(service)} (default)`,
-              },
-            ],
-            <span className="font-mono text-xs text-mut">
-              others reach it at {service.name}:{listenPort(service)}
-            </span>,
-            portFix,
-          )}
-          {row("Start command", "Instead of the image's own.", [
-            { key: "start_command" },
-          ])}
-          {row("Limits", "The most it may use.", [
-            {
-              key: "cpus",
-              word: service.effective_cpus ? undefined : "CPU",
-              shown: limitText(service, "cpu"),
-            },
-            {
-              key: "memory_mb",
-              word: "memory",
-              shown: limitText(service, "memory"),
-            },
-          ])}
-          <VolumesRow serviceRef={ref} volumes={volumes} />
-          {environment.server && (
-            <Item label="Server">
-              <EnvServer environment={environment} />{" "}
-              <span className="text-mut">
-                set by{" "}
-                <Link
-                  to="/$org/$project/settings"
-                  params={{ org, project: ref.project }}
-                  search={{ env: ref.environment }}
-                  hash="server"
-                  className="text-sec"
-                >
-                  {environment.name}
-                </Link>
-              </span>
-            </Item>
-          )}
-        </dl>
-        {(service.data_engine || service.database !== "") && (
-          <DatabaseSettings serviceRef={ref} service={service} />
-        )}
-      </SettingsSection>
-
-      <SettingsSection id="deploys" title="Deploys">
-        <dl className="props">
-          <Item label="Downtime">
-            {service.stateful
-              ? "A few seconds: the old release stops before the new one starts, since only one copy can use the volume at a time."
-              : "None: the new release starts beside the old one, then traffic moves over."}
-          </Item>
-          <ImageUpdatesRow serviceRef={ref} view={view} />
-          {row(
-            "Before it goes live",
-            "Runs with the new image first, like migrations.",
-            [
-              { key: "pre_deploy_command", word: "command" },
-              { key: "pre_deploy_timeout_seconds", word: "timeout" },
-            ],
-            undefined,
-            undefined,
-            {
-              key: "pre_deploy_snapshot",
-              word: "snapshot volumes first",
-              title:
-                "Snapshot the environment's stateful services before the command runs",
-            },
-          )}
-        </dl>
-      </SettingsSection>
-
-      <SettingsSection id="health" title="Health and uptime">
-        <dl className="props">
-          {row(
-            "Health check",
-            "Traffic moves to a new release once this answers.",
-            [
-              { key: "health_check_path", word: "path" },
-              { key: "health_check_timeout_seconds", word: "timeout" },
-            ],
-          )}
-          {row(
-            "Checks while running",
-            "Restarts the service when every try fails.",
-            service.health_check_interval_seconds >= 0
-              ? [
-                  { key: "health_check_interval_seconds", word: "every" },
-                  {
-                    key: "health_check_probe_timeout_seconds",
-                    word: "timeout",
-                  },
-                  { key: "health_check_retries", word: "tries" },
-                  {
-                    key: "health_check_start_period_seconds",
-                    word: "wait after start",
-                  },
-                ]
-              : [{ key: "health_check_interval_seconds", word: "every" }],
-          )}
-        </dl>
-        <HealthOnServer serviceRef={ref} />
-        <UptimeChecks serviceRef={ref} />
-      </SettingsSection>
-
-      <DomainsPanel
-        serviceRef={ref}
-        headers={row(
-          "Security headers",
-          "Added to responses that don't set them: HSTS, nosniff, a referrer policy and SAMEORIGIN framing.",
-          [],
-          undefined,
-          undefined,
-          {
-            key: "security_headers",
-            cli: "--security-headers",
-            word: "add them",
-            title:
-              "Strict-Transport-Security, X-Content-Type-Options, Referrer-Policy and X-Frame-Options; turn off if another site frames the app",
-          },
-        )}
-      />
-
-      <ServiceAnalyticsPanel serviceRef={ref} />
-
-      {service.stateful && <BackupsPanel serviceRef={ref} />}
-
-      <SettingsSection
-        id="archive"
-        title={<span className="text-fail">Archive {ref.service}</span>}
-      >
-        <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sec">
-          <span>
-            Stops it and takes its domains down. Volumes, variables and releases
-            are kept, listed under Archived on the project.
-          </span>
-          {isAdmin ? (
-            <Button danger onClick={() => setArchiving(true)}>
-              Archive {ref.service}…
-            </Button>
-          ) : (
-            <span className="text-mut">An admin can archive it.</span>
-          )}
-        </p>
-        {archiving && (
-          <ArchiveConfirm
+    <div className="grid gap-x-10 gap-y-6 md:grid-cols-[170px_minmax(0,860px)]">
+      <SettingsRail sections={rail} />
+      <div className="flex min-w-0 flex-col gap-10">
+        <SettingsSection id="source" title="Source">
+          <SourceSection
             serviceRef={ref}
-            onCancel={() => setArchiving(false)}
+            image={row(
+              "Image",
+              "What Deploy runs. Empty: it builds from source.",
+              [{ key: "image" }],
+              <ImageNote serviceRef={ref} />,
+            )}
+            imageSet={
+              service.image !== "" || !!change("image") || edit === "image"
+            }
+            build={
+              <>
+                {row(
+                  "Dockerfile",
+                  "The Dockerfile a deploy from source builds.",
+                  [{ key: "dockerfile_path" }],
+                )}
+                {row("Build command", "For deploys from source.", [
+                  { key: "build_command" },
+                ])}
+              </>
+            }
           />
-        )}
-      </SettingsSection>
+        </SettingsSection>
+
+        <SettingsSection id="running" title="Running">
+          <dl className="props">
+            {row(
+              "Port",
+              "Where the app listens.",
+              [
+                {
+                  key: "port",
+                  shown: service.port
+                    ? String(service.port)
+                    : `${listenPort(service)} (default)`,
+                },
+              ],
+              <span className="font-mono text-xs text-mut">
+                others reach it at {service.name}:{listenPort(service)}
+              </span>,
+              portFix,
+            )}
+            {row("Start command", "Instead of the image's own.", [
+              { key: "start_command" },
+            ])}
+            {row("CPU", "The most CPU it may use.", [
+              { key: "cpus", shown: limitText(service, "cpu") },
+            ])}
+            {row("Memory", "The most memory it may use.", [
+              { key: "memory_mb", shown: limitText(service, "memory") },
+            ])}
+            <VolumesRow serviceRef={ref} volumes={volumes} />
+            {environment.server && (
+              <Item label="Server">
+                <EnvServer environment={environment} />{" "}
+                <span className="text-mut">
+                  set by{" "}
+                  <Link
+                    to="/$org/$project/settings"
+                    params={{ org, project: ref.project }}
+                    search={{ env: ref.environment }}
+                    hash="server"
+                    className="text-sec"
+                  >
+                    {environment.name}
+                  </Link>
+                </span>
+              </Item>
+            )}
+          </dl>
+          {(service.data_engine || service.database !== "") && (
+            <DatabaseSettings serviceRef={ref} service={service} />
+          )}
+        </SettingsSection>
+
+        <SettingsSection id="deploys" title="Deploys">
+          <dl className="props">
+            <Item label="Downtime">
+              {service.stateful
+                ? "A few seconds: the old release stops before the new one starts, since only one copy can use the volume at a time."
+                : "None: the new release starts beside the old one, then traffic moves over."}
+            </Item>
+            <ImageUpdatesRow serviceRef={ref} view={view} />
+            {row(
+              "Before it goes live",
+              "Runs with the new image first, like migrations.",
+              [{ key: "pre_deploy_command" }],
+              undefined,
+              undefined,
+              {
+                key: "pre_deploy_snapshot",
+                word: "snapshot volumes first",
+                title:
+                  "Snapshot the environment's stateful services before the command runs",
+              },
+            )}
+            {row("Timeout", "How long that command may run.", [
+              { key: "pre_deploy_timeout_seconds" },
+            ])}
+          </dl>
+        </SettingsSection>
+
+        <SettingsSection id="health" title="Health and uptime">
+          <dl className="props">
+            {row(
+              "Health check",
+              "The path traffic waits on: it moves to a new release once this answers. Empty: a TCP connect.",
+              [{ key: "health_check_path" }],
+            )}
+            {row("Timeout", "How long a new release has to answer.", [
+              { key: "health_check_timeout_seconds" },
+            ])}
+            {row(
+              "Check every",
+              "How often it checks while running, or off. It restarts the service when every try fails.",
+              [{ key: "health_check_interval_seconds" }],
+            )}
+            {service.health_check_interval_seconds >= 0 && (
+              <>
+                {row("Timeout per try", "How long one try may take.", [
+                  { key: "health_check_probe_timeout_seconds" },
+                ])}
+                {row("Tries", "Failed tries in a row before it restarts.", [
+                  { key: "health_check_retries" },
+                ])}
+                {row(
+                  "Wait after start",
+                  "How long after a start failed tries don't count.",
+                  [{ key: "health_check_start_period_seconds" }],
+                )}
+              </>
+            )}
+          </dl>
+          <HealthOnServer serviceRef={ref} />
+          <UptimeChecks serviceRef={ref} />
+        </SettingsSection>
+
+        <DomainsPanel
+          serviceRef={ref}
+          headers={row(
+            "Security headers",
+            "Added to responses that don't set them: HSTS, nosniff, a referrer policy and SAMEORIGIN framing.",
+            [],
+            undefined,
+            undefined,
+            {
+              key: "security_headers",
+              cli: "--security-headers",
+              word: "add them",
+              title:
+                "Strict-Transport-Security, X-Content-Type-Options, Referrer-Policy and X-Frame-Options; turn off if another site frames the app",
+            },
+          )}
+        />
+
+        <ServiceAnalyticsPanel serviceRef={ref} />
+
+        {service.stateful && <BackupsPanel serviceRef={ref} />}
+
+        <SettingsSection
+          id="archive"
+          title={<span className="text-fail">Archive {ref.service}</span>}
+        >
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sec">
+            <span>
+              Stops it and takes its domains down. Volumes, variables and
+              releases are kept, listed under Archived on the project.
+            </span>
+            {isAdmin ? (
+              <Button danger onClick={() => setArchiving(true)}>
+                Archive {ref.service}…
+              </Button>
+            ) : (
+              <span className="text-mut">An admin can archive it.</span>
+            )}
+          </p>
+          {archiving && (
+            <ArchiveConfirm
+              serviceRef={ref}
+              onCancel={() => setArchiving(false)}
+            />
+          )}
+        </SettingsSection>
+      </div>
     </div>
   );
 }
@@ -466,41 +487,6 @@ function VolumesRow({
   );
 }
 
-/**
- * Where a service's settings sit: its project's and its environment's
- * settings, which every service there shares, linked above its own.
- */
-function SettingsAbove({ serviceRef: ref }: { serviceRef: ServiceRef }) {
-  const org = useOrg();
-  return (
-    <nav
-      aria-label={`Settings ${ref.service} shares`}
-      className="-mb-6 flex flex-wrap gap-x-2 text-mut"
-    >
-      <Link
-        to="/$org/$project/settings"
-        params={{ org, project: ref.project }}
-        className="font-mono text-sec"
-      >
-        {ref.project}
-      </Link>
-      <span aria-hidden>›</span>
-      <Link
-        to="/$org/$project/settings"
-        params={{ org, project: ref.project }}
-        search={{ env: ref.environment }}
-        className="font-mono text-sec"
-      >
-        {ref.environment}
-      </Link>
-      <span aria-hidden>›</span>
-      <span className="font-mono text-fg" aria-current="page">
-        {ref.service}
-      </span>
-    </nav>
-  );
-}
-
 function Item({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
@@ -512,14 +498,10 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Shown({ text }: { text: string }) {
-  if (!text.endsWith(" (default)")) return text;
-  return (
-    <>
-      {text.slice(0, -" (default)".length)}{" "}
-      <span className="text-faint">default</span>
-    </>
-  );
+/** A setting's value as shown in its row: dimmed while it is the default. */
+function Shown({ text, isDefault }: { text: string; isDefault: boolean }) {
+  const value = text.replace(/ \(default\)$/, "");
+  return isDefault ? <span className="text-off">{value}</span> : value;
 }
 
 function ImageNote({ serviceRef: ref }: { serviceRef: ServiceRef }) {
@@ -633,6 +615,10 @@ function SettingRow({
     setOpened(null);
   };
   const [error, setError] = useState<Error | null>(null);
+  const [only, ...more] = parts;
+  const name =
+    only && more.length === 0 ? settingLabel[only.key] : label.toLowerCase();
+  const custom = parts.filter(({ key }) => key !== "image" && service[key]);
   const saved: SettingKey[] = [
     ...parts.filter(({ key }) => change(key)).map(({ key }) => key),
     ...(flag && change(flag.key) ? [flag.key] : []),
@@ -671,7 +657,12 @@ function SettingRow({
         </span>
       );
     }
-    return <Shown text={shown ?? formatSetting(key, service[key])} />;
+    return (
+      <Shown
+        text={shown ?? formatSetting(key, service[key])}
+        isDefault={!service[key]}
+      />
+    );
   };
   const suggestion = suggest && (
     <span className="text-xs text-warn-text">
@@ -693,7 +684,7 @@ function SettingRow({
     <Item label={label}>
       {draft ? (
         <form
-          aria-label={`Edit ${label.toLowerCase()}`}
+          aria-label={`Edit ${name}`}
           className="flex flex-col gap-2"
           onSubmit={(e) => {
             e.preventDefault();
@@ -750,6 +741,20 @@ function SettingRow({
               <Button small onClick={cancel}>
                 Cancel
               </Button>
+              {custom.length > 0 && (
+                <Button
+                  small
+                  disabled={stage.isPending}
+                  onClick={() =>
+                    submit({
+                      ...draft,
+                      ...Object.fromEntries(custom.map(({ key }) => [key, ""])),
+                    })
+                  }
+                >
+                  Use default
+                </Button>
+              )}
             </span>
           </span>
           {suggestion}
@@ -763,7 +768,7 @@ function SettingRow({
       ) : (
         <span className="flex flex-col gap-1">
           <OpenValue
-            label={`Edit ${label.toLowerCase()}`}
+            label={`Edit ${name}`}
             onOpen={() => {
               setError(null);
               const text = start();
