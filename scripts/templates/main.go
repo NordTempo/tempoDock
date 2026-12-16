@@ -92,7 +92,7 @@ func main() {
 
 var (
 	imageLine    = regexp.MustCompile(`(?m)^(\s*image\s*=\s*")([^"]+)(")`)
-	trackLine    = regexp.MustCompile(`^\s*track\s*=\s*"([^"]+)"`)
+	trackLine    = regexp.MustCompile(`^\s*track\s*=\s*["']([^"']+)["']`)
 	revisionLine = regexp.MustCompile(`(?m)^revision\s*=\s*(\d+)`)
 )
 

@@ -1,0 +1,51 @@
+name = "immich"
+title = "Immich"
+summary = "Photo and video backup from your phone, with search and faces"
+category = "media"
+website = "https://immich.app"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Open it to create the admin account. It starts behind your Dock sign-in; the phone apps need it open to everyone, so run `dock access public` (or Settings, Domains) once it's set up. Photos live in the data volume; machine learning (search, faces) runs on the CPU."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/immich-app/immich-server:v3.4.3@sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 2283
+  health_check_path = "/api/server/ping"
+  health_check_timeout_seconds = 300
+  memory_mb = 1536
+  depends_on = ["db", "redis", "ml"]
+  volumes = [{ name = "data", mount_path = "/data" }]
+  [services.values]
+    DB_HOSTNAME = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    DB_USERNAME = "${{db.POSTGRES_USER}}"
+    DB_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+    DB_DATABASE_NAME = "${{db.POSTGRES_DB}}"
+    REDIS_HOSTNAME = "${{redis.DOCK_PRIVATE_DOMAIN}}"
+    REDIS_PASSWORD = "${{redis.REDIS_PASSWORD}}"
+    IMMICH_MACHINE_LEARNING_URL = "http://${{ml.DOCK_PRIVATE_DOMAIN}}:3003"
+
+[[services]]
+  name = "ml"
+  image = "ghcr.io/immich-app/immich-machine-learning:v3.4.3@sha256:a8a8c972335745250e80b45d4bbaa5f011c3d66f17729f4ecb0ce9147d07525d"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 3003
+  health_check_path = "/ping"
+  health_check_timeout_seconds = 300
+  memory_mb = 2048
+  volumes = [{ name = "model-cache", mount_path = "/cache" }]
+  [services.values]
+    MACHINE_LEARNING_MODEL_REVISION = "v2"
+
+[[services]]
+  name = "db"
+  template = "pgvector"
+  memory_mb = 2048
+
+[[services]]
+  name = "redis"
+  template = "valkey"
