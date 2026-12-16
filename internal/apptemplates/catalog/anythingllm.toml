@@ -1,0 +1,25 @@
+name = "anythingllm"
+title = "AnythingLLM"
+summary = "Chat with your documents using any language model"
+category = "ai"
+website = "https://anythingllm.com"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it at once to pick a model provider and set a password: until then anyone with the address can use it."
+
+[[services]]
+  name = "app"
+  image = "mintplexlabs/anythingllm:1.21.0@sha256:7e2815041a52827b60144367091d8d1277548e8ecfb5accd88b1b81f70f26f86"
+  track = '^\d+\.\d+\.\d+$'
+  port = 3001
+  health_check_path = "/api/ping"
+  health_check_timeout_seconds = 300
+  memory_mb = 1024
+  volumes = [{ name = "storage", mount_path = "/app/server/storage" }]
+  generate = { JWT_SECRET = "hex:32", SIG_KEY = "hex:32", SIG_SALT = "hex:32" }
+  [services.values]
+    STORAGE_DIR = "/app/server/storage"
+    SERVER_PORT = "3001"
+    DISABLE_TELEMETRY = "true"

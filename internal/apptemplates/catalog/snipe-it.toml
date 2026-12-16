@@ -1,0 +1,38 @@
+name = "snipe-it"
+title = "Snipe-IT"
+summary = "IT asset management: hardware, licences and who has what"
+category = "internal tools"
+website = "https://snipeitapp.com"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to run the short setup and create the admin user."
+
+[[services]]
+  name = "app"
+  image = "snipe/snipe-it:v8.8.6-alpine@sha256:5d465bbb35167134d7c3d5a91c77b4a6d563324c78badcb1d6a4d126a728848a"
+  track = '^v\d+\.\d+\.\d+-alpine$'
+  port = 80
+  health_check_path = "/health"
+  health_check_timeout_seconds = 300
+  memory_mb = 512
+  depends_on = ["db"]
+  volumes = [{ name = "data", mount_path = "/var/lib/snipeit" }]
+  generate = { SNIPE_KEY = "base64:32" }
+  [services.values]
+    APP_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    APP_KEY = "base64:${{app.SNIPE_KEY}}"
+    APP_ENV = "production"
+    APP_DEBUG = "false"
+    APP_TRUSTED_PROXIES = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    DB_CONNECTION = "mysql"
+    DB_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    DB_PORT = "3306"
+    DB_DATABASE = "${{db.MARIADB_DATABASE}}"
+    DB_USERNAME = "root"
+    DB_PASSWORD = "${{db.MARIADB_ROOT_PASSWORD}}"
+
+[[services]]
+  name = "db"
+  template = "mariadb"

@@ -1,0 +1,44 @@
+name = "wallabag"
+title = "wallabag"
+summary = "Save articles to read later, without the clutter"
+category = "personal"
+website = "https://wallabag.org"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in as wallabag with the password wallabag and change it at once (Config, User information)."
+
+[[services]]
+  name = "app"
+  image = "wallabag/wallabag:2.6.19@sha256:957dd984804462367132482c37d7bd1512cabe8a9503ec22e06efddc2872942b"
+  track = '^\d+\.\d+\.\d+$'
+  port = 80
+  health_check_path = "/api/info"
+  health_check_timeout_seconds = 300
+  memory_mb = 384
+  depends_on = ["db", "redis"]
+  volumes = [{ name = "images", mount_path = "/var/www/wallabag/web/assets/images" }]
+  generate = { SYMFONY__ENV__SECRET = "hex:32" }
+  [services.values]
+    SYMFONY__ENV__DOMAIN_NAME = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    SYMFONY__ENV__DATABASE_DRIVER = "pdo_pgsql"
+    SYMFONY__ENV__DATABASE_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    SYMFONY__ENV__DATABASE_PORT = "5432"
+    SYMFONY__ENV__DATABASE_NAME = "${{db.POSTGRES_DB}}"
+    SYMFONY__ENV__DATABASE_USER = "${{db.POSTGRES_USER}}"
+    SYMFONY__ENV__DATABASE_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+    POSTGRES_USER = "${{db.POSTGRES_USER}}"
+    POSTGRES_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+    SYMFONY__ENV__REDIS_HOST = "${{redis.DOCK_PRIVATE_DOMAIN}}"
+    SYMFONY__ENV__REDIS_PASSWORD = "${{redis.REDIS_PASSWORD}}"
+    SYMFONY__ENV__FOSUSER_REGISTRATION = "false"
+    SYMFONY__ENV__FOSUSER_CONFIRMATION = "false"
+
+[[services]]
+  name = "db"
+  template = "postgres"
+
+[[services]]
+  name = "redis"
+  template = "valkey"

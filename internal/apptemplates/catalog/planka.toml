@@ -1,0 +1,46 @@
+name = "planka"
+title = "PLANKA"
+summary = "Kanban boards for projects, with real-time updates"
+category = "productivity"
+website = "https://planka.app"
+license = "PLANKA Community License (source available)"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in with the admin email and password you chose."
+
+[[inputs]]
+  key = "DEFAULT_ADMIN_EMAIL"
+  label = "Admin email"
+  kind = "email"
+
+[[inputs]]
+  key = "DEFAULT_ADMIN_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+
+[[inputs]]
+  key = "DEFAULT_ADMIN_USERNAME"
+  label = "Admin username"
+  kind = "text"
+  default = "admin"
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/plankanban/planka:2.3.1@sha256:f767ab97b878265ea1fff826867718d6ffa95dac04cd979fb5db82489806fb51"
+  track = '^\d+\.\d+\.\d+$'
+  port = 1337
+  health_check_timeout_seconds = 180
+  memory_mb = 384
+  depends_on = ["db"]
+  volumes = [{ name = "data", mount_path = "/app/data" }]
+  generate = { SECRET_KEY = "hex:32" }
+  [services.values]
+    BASE_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    DATABASE_URL = "${{db.DATABASE_URL}}"
+    DEFAULT_ADMIN_NAME = "Admin"
+    TRUST_PROXY = "true"
+
+[[services]]
+  name = "db"
+  template = "postgres"

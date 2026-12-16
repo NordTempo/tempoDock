@@ -1,0 +1,18 @@
+name = "kanboard"
+title = "Kanboard"
+summary = "Minimal Kanban project management"
+category = "productivity"
+website = "https://kanboard.org"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in as admin with the password admin and change it at once (My profile, Change password)."
+
+[[services]]
+  name = "app"
+  image = "kanboard/kanboard:v1.2.59@sha256:1918aaf0ef25336b952ac3278298156aee4c82653a3f39570e134aff601c1d48"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 80
+  memory_mb = 128
+  volumes = [{ name = "data", mount_path = "/var/www/app/data" }, { name = "plugins", mount_path = "/var/www/app/plugins" }]

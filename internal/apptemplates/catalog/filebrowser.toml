@@ -1,0 +1,19 @@
+name = "filebrowser"
+title = "File Browser"
+summary = "Upload, manage and share files from the browser"
+category = "files"
+website = "https://filebrowser.org"
+license = "Apache-2.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in as admin; the password is printed once in the first deploy's logs. Change it at once (Settings, Profile)."
+
+[[services]]
+  name = "app"
+  image = "filebrowser/filebrowser:v2.63.23@sha256:a469ea076d4a1b4b1d86a41d130f2f536cd9da996a2b1fb39c0d7635f9d89b9a"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 80
+  health_check_path = "/health"
+  memory_mb = 128
+  volumes = [{ name = "files", mount_path = "/srv" }, { name = "database", mount_path = "/database" }, { name = "config", mount_path = "/config" }]

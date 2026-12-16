@@ -42,3 +42,6 @@ picker shows if it is slow to open.
 | Vikunja | Its image runs as a non-root user and has no files directory, so a new volume is root's and it can't write there. Any image like that needs Dock to hand a new volume to the image's user first |
 | Node-RED, Adminer, Changedetection | No sign-in, and they run code or fetch from the private network |
 | Excalidraw | Published only as commit tags, which a track can't follow |
+| Mattermost | Team Edition has no arm64 image |
+| MeTube | No sign-in, and it fetches any address it is given from the server |
+| Firefly III and other images on s6-overlay behind an entrypoint script | Dock put Docker's init in front of them; fixed in the node, so they follow in a later batch |

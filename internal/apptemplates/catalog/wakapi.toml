@@ -1,0 +1,32 @@
+name = "wakapi"
+title = "Wakapi"
+summary = "Coding time statistics from your editor's WakaTime plugin"
+category = "dev"
+website = "https://wakapi.dev"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign up, then point the WakaTime plugin at https://YOUR-DOMAIN/api with your Wakapi API key."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/muety/wakapi:2.19.1@sha256:4f2a2d0a3cc299e73a9ec2298f43e2beb7a3ff99892c04983d505a98cb6ae7df"
+  track = '^\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/api/health"
+  memory_mb = 128
+  depends_on = ["db"]
+  generate = { WAKAPI_PASSWORD_SALT = "hex:32" }
+  [services.values]
+    WAKAPI_DB_TYPE = "postgres"
+    WAKAPI_DB_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    WAKAPI_DB_PORT = "5432"
+    WAKAPI_DB_NAME = "${{db.POSTGRES_DB}}"
+    WAKAPI_DB_USER = "${{db.POSTGRES_USER}}"
+    WAKAPI_DB_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+    WAKAPI_PUBLIC_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+
+[[services]]
+  name = "db"
+  template = "postgres"

@@ -1,0 +1,34 @@
+name = "infisical"
+title = "Infisical"
+summary = "Secrets manager for teams, apps and infrastructure"
+category = "security"
+website = "https://infisical.com"
+license = "MIT core"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create the first account, which becomes the instance admin. Keep ENCRYPTION_KEY: without it the stored secrets can't be read."
+
+[[services]]
+  name = "app"
+  image = "infisical/infisical:v0.167.28@sha256:05737a6b2b5893f153bd7c627abf9c3b318da0ab9dbad7352572fa3b838edf7a"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 8080
+  health_check_path = "/api/status"
+  health_check_timeout_seconds = 300
+  memory_mb = 1024
+  depends_on = ["db", "redis"]
+  generate = { ENCRYPTION_KEY = "hex:16", AUTH_SECRET = "base64:32" }
+  [services.values]
+    DB_CONNECTION_URI = "${{db.DATABASE_URL}}"
+    REDIS_URL = "${{redis.REDIS_URL}}"
+    SITE_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    TELEMETRY_ENABLED = "false"
+
+[[services]]
+  name = "db"
+  template = "postgres"
+
+[[services]]
+  name = "redis"
+  template = "valkey"

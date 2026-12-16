@@ -1,0 +1,30 @@
+name = "redmine"
+title = "Redmine"
+summary = "Project management and issue tracking"
+category = "productivity"
+website = "https://www.redmine.org"
+license = "GPL-2.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in as admin with the password admin; Redmine asks for a new one at once."
+
+[[services]]
+  name = "app"
+  image = "redmine:7.0.4-alpine@sha256:ed76935695b5f6ae842c32afaaf94ca0c50217734cdab0c33899bab0ecd0559b"
+  track = '^\d+\.\d+\.\d+-alpine$'
+  port = 3000
+  health_check_timeout_seconds = 300
+  memory_mb = 512
+  depends_on = ["db"]
+  volumes = [{ name = "files", mount_path = "/usr/src/redmine/files" }]
+  generate = { REDMINE_SECRET_KEY_BASE = "hex:64" }
+  [services.values]
+    REDMINE_DB_POSTGRES = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    REDMINE_DB_DATABASE = "${{db.POSTGRES_DB}}"
+    REDMINE_DB_USERNAME = "${{db.POSTGRES_USER}}"
+    REDMINE_DB_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+
+[[services]]
+  name = "db"
+  template = "postgres"

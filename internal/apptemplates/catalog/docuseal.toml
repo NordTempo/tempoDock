@@ -1,0 +1,30 @@
+name = "docuseal"
+title = "DocuSeal"
+summary = "Send documents to sign and fill, with templates and an API"
+category = "internal tools"
+website = "https://www.docuseal.com"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create the admin account. Set SMTP in Settings to email signature requests."
+
+[[services]]
+  name = "app"
+  image = "docuseal/docuseal:3.4.3@sha256:c6c0c3de772b43d11399316b67cfe64c240ac4ca48a84f1e2caf50a833f1beb3"
+  track = '^\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/up"
+  health_check_timeout_seconds = 180
+  memory_mb = 512
+  depends_on = ["db"]
+  volumes = [{ name = "data", mount_path = "/data" }]
+  generate = { SECRET_KEY_BASE = "hex:64" }
+  [services.values]
+    DATABASE_URL = "${{db.DATABASE_URL}}"
+    HOST = "${{app.DOCK_PUBLIC_DOMAIN}}"
+    FORCE_SSL = "false"
+
+[[services]]
+  name = "db"
+  template = "postgres"
