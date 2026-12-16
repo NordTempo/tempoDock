@@ -7,16 +7,12 @@ license = "MIT"
 revision = 1
 main = "app"
 domain = true
-notes = "Add a user before signing in: `s6-setuidgid abc thelounge add NAME` in a shell (dock run)."
+notes = "Add a user before signing in: `dock run -it --volumes write thelounge -- thelounge add NAME`."
 
 [[services]]
   name = "app"
-  image = "ghcr.io/linuxserver/thelounge:v4.5.2-ls238@sha256:934bbd3d6bcc8a7c689e56386982a5c3d525ef855ca4fd7926245fae64227577"
-  track = '^v\d+\.\d+\.\d+-ls\d+$'
+  image = "ghcr.io/thelounge/thelounge:4.5.2@sha256:60d42e314a1d13e37af23f7356e9d1a1aa49aa08a2288161d43fc2dc950b20b2"
+  track = '^\d+\.\d+\.\d+$'
   port = 9000
   memory_mb = 192
-  volumes = [{ name = "config", mount_path = "/config" }]
-  [services.values]
-    PUID = "1000"
-    PGID = "1000"
-    TZ = "Etc/UTC"
+  volumes = [{ name = "home", mount_path = "/var/opt/thelounge" }]

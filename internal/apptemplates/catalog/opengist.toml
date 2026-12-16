@@ -7,7 +7,7 @@ license = "AGPL-3.0"
 revision = 1
 main = "app"
 domain = true
-notes = "The first account you register becomes the admin. Gists clone over HTTPS; SSH isn't available on Dock."
+notes = "The first account you register becomes the admin; turn off sign-ups in its admin settings if nobody else should. Gists clone over HTTPS; SSH isn't available on Dock."
 
 [[services]]
   name = "app"

@@ -7,7 +7,7 @@ license = "AGPL-3.0"
 revision = 1
 main = "app"
 domain = true
-notes = "Open it to create your account."
+notes = "Open it to create your account, then set AUTH_IS_REGISTRATION_ENABLED=false if nobody else should sign up."
 
 [[services]]
   name = "app"
