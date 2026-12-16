@@ -91,8 +91,10 @@ func TestOwnInit(t *testing.T) {
 	}{
 		{nil, nil, []string{"node", "server.js"}, false},
 		{[]string{"docker-entrypoint.sh"}, nil, []string{"node"}, false},
-		{nil, []string{"sh", "-c", "npm start"}, []string{"/init"}, false}, // Dock's command runs, not the image's
-		{[]string{"/init"}, nil, nil, true},                                // s6-overlay must be PID 1
+		{nil, []string{"sh", "-c", "npm start"}, []string{"/init"}, false},             // Dock's command runs, not the image's
+		{[]string{"/init"}, nil, nil, true},                                            // s6-overlay must be PID 1
+		{[]string{"docker-php-serversideup-entrypoint"}, nil, []string{"/init"}, true}, // a wrapper that execs it
+		{[]string{"docker-entrypoint.sh"}, []string{"node", "x.js"}, []string{"/init"}, false},
 		{nil, nil, []string{"/sbin/init"}, true},
 		{[]string{"/sbin/tini", "--"}, nil, []string{"app"}, true},
 		{[]string{"/usr/bin/dumb-init", "--"}, nil, nil, true},
