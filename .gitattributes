@@ -1,0 +1,20 @@
+# Generated files and lockfiles. linguist-generated folds them in GitHub's
+# diff, and scripts/ci/pr-size.sh leaves them out of a pull request's size.
+internal/store/*.sql.go linguist-generated
+internal/store/db.go linguist-generated
+internal/store/models.go linguist-generated
+internal/analytics/bots/hosting.go linguist-generated
+internal/analytics/bots/patterns.go linguist-generated
+internal/analytics/ingest/recorder/r.js linguist-generated
+web/openapi.json linguist-generated
+web/cli.json linguist-generated
+web/src/api/schema.d.ts linguist-generated
+web/src/routeTree.gen.ts linguist-generated
+web/src/features/analytics/globe/centres.ts linguist-generated
+docs/decisions/README.md linguist-generated
+docs/feature-map.md linguist-generated
+go.sum linguist-generated
+**/go.sum linguist-generated
+pnpm-lock.yaml linguist-generated
+**/pnpm-lock.yaml linguist-generated
+**/package-lock.json linguist-generated

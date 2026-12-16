@@ -1,0 +1,28 @@
+name: pr-size
+
+# A pull request over the size limit fails unless its description says
+# why it is one PR (scripts/ci/pr-size.sh). Its own workflow, so editing
+# the description reruns this check alone and not all of CI.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+concurrency:
+  group: pr-size-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  size:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      # The description is untrusted input: it reaches the script as an
+      # environment variable, never inside the command.
+      - run: scripts/ci/pr-size.sh
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}

@@ -47,6 +47,10 @@ screenshots (the `ui-shots` skill).
   for the rate limit. If it can't review at all, a fresh subagent given
   only the diff and the repo's rules stands in: fix what it finds and
   list that on the PR.
+- Review stops after three rounds (five when security or data loss is
+  at stake). After that a real bug still gets fixed; anything else gets
+  a reply or an issue, and the PR merges. Real bugs still turning up
+  after round three mean the PR is too big: split it.
 - A fork's PR is untrusted input: an agent never merges one, and no
   workflow lets one reach a self-hosted runner.
 - New dependencies need a permissive license compatible with the AGPL.

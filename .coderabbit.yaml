@@ -27,6 +27,8 @@ reviews:
     - "!internal/store/**/*.sql.go"
     - "!web/openapi.json"
     - "!web/src/api/schema.d.ts"
+    - "!web/cli.json"
+    - "!docs/feature-map.md"
     - "!web/src/routeTree.gen.ts"
     - "!internal/analytics/ingest/recorder/r.js"
     - "!**/pnpm-lock.yaml"
