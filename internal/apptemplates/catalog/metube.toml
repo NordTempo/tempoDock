@@ -1,0 +1,20 @@
+name = "metube"
+title = "MeTube"
+summary = "Download videos and audio from YouTube and many other sites"
+category = "media"
+website = "https://github.com/alexta69/metube"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "It has no sign-in and fetches any address it is given from the server, so it stays behind your Dock sign-in (Settings, Domains). Downloads land in the downloads volume."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/alexta69/metube:2026.12.14@sha256:cc363cb533d73651ccccd03f80dda4458226ae4708eef6bb9e663cbb6c2dfe8e"
+  track = '^\d{4}\.\d{2}\.\d{2}$'
+  port = 8081
+  health_check_path = "/"
+  memory_mb = 512
+  volumes = [{ name = "downloads", mount_path = "/downloads" }]

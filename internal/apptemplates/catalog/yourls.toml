@@ -1,0 +1,40 @@
+name = "yourls"
+title = "YOURLS"
+summary = "Your own short links, with stats and an API"
+category = "productivity"
+website = "https://yourls.org"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "The admin is /admin, as the user and password you chose; it sets up its tables on the first visit."
+
+[[inputs]]
+  key = "YOURLS_USER"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+
+[[inputs]]
+  key = "YOURLS_PASS"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "yourls:1.10.6-apache@sha256:4cba895921644f6d45cc9c84f062ffb65894aa3cc070c6fe0d2c244c38062dc5"
+  track = '^\d+\.\d+\.\d+-apache$'
+  port = 8080
+  memory_mb = 192
+  depends_on = ["db"]
+  generate = { YOURLS_COOKIEKEY = "hex:32" }
+  [services.values]
+    YOURLS_SITE = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    YOURLS_DB_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    YOURLS_DB_USER = "root"
+    YOURLS_DB_PASS = "${{db.MYSQL_ROOT_PASSWORD}}"
+    YOURLS_DB_NAME = "${{db.MYSQL_DATABASE}}"
+
+[[services]]
+  name = "db"
+  template = "mysql"

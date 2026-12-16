@@ -1,0 +1,29 @@
+name = "grist"
+title = "Grist"
+summary = "Spreadsheets with the structure of a database"
+category = "productivity"
+website = "https://www.getgrist.com"
+license = "Apache-2.0"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Without a sign-in provider, everyone who opens it is the email you chose, so it stays behind your Dock sign-in (Settings, Domains)."
+
+[[inputs]]
+  key = "GRIST_DEFAULT_EMAIL"
+  label = "Your email"
+  kind = "email"
+
+[[services]]
+  name = "app"
+  image = "gristlabs/grist:1.7.23@sha256:5a64d8ab13357582e7846a0fb12b18b23f3273416a62b524d73f174b4353d827"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8484
+  health_check_path = "/status"
+  memory_mb = 512
+  volumes = [{ name = "persist", mount_path = "/persist" }]
+  generate = { GRIST_SESSION_SECRET = "hex:32" }
+  [services.values]
+    APP_HOME_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    GRIST_SINGLE_ORG = "docs"

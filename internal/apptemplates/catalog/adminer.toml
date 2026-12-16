@@ -1,0 +1,19 @@
+name = "adminer"
+title = "Adminer"
+summary = "Manage a database in the browser: tables, queries, import and export"
+category = "databases"
+website = "https://www.adminer.org"
+license = "Apache-2.0 OR GPL-2.0"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Sign in to a database in the project with its service name as the server. It can reach any address the server can, so it stays behind your Dock sign-in (Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "adminer:6.3.2@sha256:95472ae7a11e3e6262103cd150911f59d94baa2b1b426732eb31c5336d11d905"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8080
+  health_check_path = "/"
+  memory_mb = 256

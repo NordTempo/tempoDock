@@ -1,0 +1,20 @@
+name = "dashy"
+title = "Dashy"
+summary = "A dashboard for your apps, with status checks and widgets"
+category = "productivity"
+website = "https://dashy.to"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Edit conf.yml on the user-data volume, or in the browser. It has no sign-in of its own, so it stays behind your Dock sign-in (Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "lissy93/dashy:4.10.4@sha256:81813f4ed4fc18dd57e2e28658c0c7224177dfba976bfcdb276f353f497ee2e3"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8080
+  health_check_path = "/"
+  memory_mb = 256
+  volumes = [{ name = "user-data", mount_path = "/app/user-data" }]

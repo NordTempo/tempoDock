@@ -1,0 +1,21 @@
+name = "shiori"
+title = "Shiori"
+summary = "Bookmarks with archived copies of the pages"
+category = "personal"
+website = "https://github.com/go-shiori/shiori"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Sign in as shiori with the password gopher, create your own account and remove that one. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/go-shiori/shiori:v1.8.0@sha256:d3bdfc1b68b8f267a04cf74d73b8a0e1d99ac71c3a9047375e97202f079eb1f6"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 8080
+  health_check_path = "/system/liveness"
+  memory_mb = 128
+  volumes = [{ name = "data", mount_path = "/shiori" }]
+  generate = { SHIORI_HTTP_SECRET_KEY = "hex:32" }
