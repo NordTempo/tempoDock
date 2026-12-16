@@ -1,0 +1,28 @@
+# Docker Hub pulls for a job that builds or runs images: the runner's
+# Docker daemon tries mirror.gcr.io first and falls back to Docker Hub,
+# so image names stay as written. Docker Hub credentials the runner
+# image ships are dropped, so a stale login can't fail a pull that
+# needs none. GitHub-hosted runners only: a self-hosted runner's daemon
+# is its host's to configure.
+name: Docker Hub mirror
+description: Pull Docker Hub images through mirror.gcr.io, without the runner image's Docker Hub login
+runs:
+  using: composite
+  steps:
+    - if: runner.environment == 'github-hosted'
+      shell: bash
+      run: |
+        set -euo pipefail
+        conf=/etc/docker/daemon.json
+        { sudo cat "$conf" 2>/dev/null || echo '{}'; } |
+          jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' |
+          sudo tee "$conf.new" > /dev/null
+        sudo mv "$conf.new" "$conf"
+        sudo systemctl restart docker
+        cfg="$HOME/.docker/config.json"
+        if [ -f "$cfg" ]; then
+          echo "Docker client config: $(jq -c '{auths: (.auths // {} | keys), credsStore, credHelpers}' "$cfg")"
+          jq 'del(.auths["https://index.docker.io/v1/"], .auths["index.docker.io"], .auths["docker.io"], .auths["registry-1.docker.io"])' "$cfg" > "$cfg.new"
+          mv "$cfg.new" "$cfg"
+        fi
+        docker info --format 'registry mirrors: {{.RegistryConfig.Mirrors}}'
