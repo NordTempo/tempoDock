@@ -66,7 +66,9 @@ function readDrop(data: DataTransfer): Dropped | null {
 
 /**
  * Takes a folder or an archive dropped anywhere on the page while
- * mounted (and enabled). Returns whether files are being dragged over it.
+ * mounted (and enabled), except on an element that takes the drop itself
+ * (its dragover and drop handlers call preventDefault). Returns whether
+ * files are being dragged over it.
  */
 export function useDropTarget(
   enabled: boolean,
@@ -93,6 +95,10 @@ export function useDropTarget(
     "dragover",
     (e) => {
       if (!files(e) || !e.dataTransfer) return;
+      if (e.defaultPrevented) {
+        setOver(false);
+        return;
+      }
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
     },
@@ -113,9 +119,10 @@ export function useDropTarget(
     "drop",
     (e) => {
       if (!files(e) || !e.dataTransfer) return;
-      e.preventDefault();
       depth.current = 0;
       setOver(false);
+      if (e.defaultPrevented) return;
+      e.preventDefault();
       const dropped = readDrop(e.dataTransfer);
       if (dropped) onDrop(dropped);
     },

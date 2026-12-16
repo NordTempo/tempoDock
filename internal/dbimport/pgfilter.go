@@ -73,6 +73,10 @@ func filterPostgres(w io.Writer, r *bufio.Reader) error {
 					// A token that starts near the end may go on in the
 					// next piece: lex it with that piece instead.
 					stop = max(0, len(chunk)-lookahead)
+					if stop > 0 && (chunk[stop] == '\'' || chunk[stop] == '$') {
+						// A quote's meaning hangs on the byte before it (E'', a$b).
+						stop--
+					}
 				}
 				n, ferr := f.feed(chunk, stop)
 				if ferr != nil {
@@ -215,8 +219,8 @@ func (f *pgFilter) hold(p []byte) error {
 	if len(f.stmt) <= maxHeld {
 		return nil
 	}
-	if bytes.HasPrefix(head(f.stmt), []byte("COPY")) {
-		return Problem(fmt.Sprintf("line %d: a COPY statement longer than %d KB", f.line, maxHeld>>10))
+	if h := head(f.stmt); bytes.HasPrefix(h, []byte("COPY")) || leftOutHead(h) || endsTransaction(f.stmt, h) {
+		return Problem(fmt.Sprintf("line %d: a %s statement longer than %d KB", f.line, bytes.Fields(h)[0], maxHeld>>10))
 	}
 	f.stream = true
 	_, err := f.w.Write(f.stmt)
@@ -236,7 +240,7 @@ func (f *pgFilter) end(p []byte) error {
 	if leftOut(h, f.stmt) {
 		return nil
 	}
-	if endsTransaction(h) {
+	if endsTransaction(f.stmt, h) {
 		return Problem(fmt.Sprintf("line %d: the dump ends its transaction itself (%s); an import runs in one transaction of its own, so take that line out", f.line, bytes.TrimRight(h, " ;")))
 	}
 	if bytes.HasPrefix(h, []byte("COPY ")) && copyFromStdin.Match(unquoted(f.stmt)) {
@@ -263,9 +267,13 @@ var (
 	}
 )
 
-// endsTransaction says whether a statement starting with h ends the
+// endsTransaction says whether stmt, starting with h, ends the
 // transaction (ROLLBACK TO a savepoint doesn't).
-func endsTransaction(h []byte) bool {
+func endsTransaction(stmt, h []byte) bool {
+	if !bytes.HasPrefix(h, []byte("END")) && !bytes.HasPrefix(h, []byte("ABORT")) && !bytes.HasPrefix(h, []byte("ROLLBACK")) && !bytes.HasPrefix(h, []byte("PREPARE")) {
+		return false
+	}
+	h = head(unquoted(stmt)) // comments between its words read as spaces
 	for _, p := range []string{"END;", "END ", "ABORT", "PREPARE TRANSACTION", "ROLLBACK;", "ROLLBACK AND", "ROLLBACK PREPARED"} {
 		if bytes.HasPrefix(h, []byte(p)) {
 			return true
@@ -279,8 +287,9 @@ func endsTransaction(h []byte) bool {
 	return false
 }
 
-// unquoted is stmt with every quoted string, identifier, dollar-quoted
-// body and comment replaced by x, for matching its keywords.
+// unquoted is stmt with every quoted string, identifier and
+// dollar-quoted body replaced by x and every comment by a space, for
+// matching its keywords.
 func unquoted(stmt []byte) []byte {
 	out := make([]byte, 0, len(stmt))
 	for i := 0; i < len(stmt); i++ {
@@ -314,22 +323,30 @@ func unquoted(stmt []byte) []byte {
 			out = append(out, c)
 			continue
 		}
-		if end < 0 {
-			return append(out, 'x')
+		mask := byte('x')
+		if c == '-' || c == '/' {
+			mask = ' '
 		}
-		out = append(out, 'x')
+		if end < 0 {
+			return append(out, mask)
+		}
+		out = append(out, mask)
 		i += end
 	}
 	return out
 }
 
 func leftOut(h, stmt []byte) bool {
+	return leftOutHead(h) || bytes.HasPrefix(h, []byte("ALTER ")) && ownerTo.Match(stmt)
+}
+
+func leftOutHead(h []byte) bool {
 	for _, p := range leftOutHeads {
 		if bytes.HasPrefix(h, p) {
 			return true
 		}
 	}
-	return bytes.HasPrefix(h, []byte("ALTER ")) && ownerTo.Match(stmt)
+	return false
 }
 
 // head is the start of a statement without leading whitespace and

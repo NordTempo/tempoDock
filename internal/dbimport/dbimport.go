@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -61,9 +62,6 @@ type Dump struct {
 	Format Format
 	// Compression is how the upload was compressed: "", "gzip" or "zstd".
 	Compression string
-	// InnerGzip is a MongoDB archive whose collections are gzipped
-	// inside it (mongodump --archive --gzip).
-	InnerGzip bool
 
 	raw  *counter
 	out  *counter
@@ -74,12 +72,11 @@ type Dump struct {
 const bufSize = 1 << 20
 
 // Open reads the start of an upload of a dump for a database of kind
-// engine (the template's backup kind) and returns it ready to stream.
-// name is the uploaded file's name: only a MongoDB archive's ".gz"
-// suffix is read from it (mongodump --gzip leaves no other trace at the
-// start). A format that doesn't fit engine, or isn't one Dock imports,
-// is a Problem. Close the Dump when done.
-func Open(r io.Reader, engine apitypes.BackupKind, name string) (*Dump, error) {
+// engine (the template's backup kind) and returns it ready to stream,
+// decompressed (mongodump --archive --gzip gzips the whole archive). A
+// format that doesn't fit engine, or isn't one Dock imports, is a
+// Problem. Close the Dump when done.
+func Open(r io.Reader, engine apitypes.BackupKind) (*Dump, error) {
 	raw := &counter{r: r}
 	in := bufio.NewReaderSize(raw, 64<<10)
 	d := &Dump{raw: raw, end: func() {}}
@@ -125,11 +122,48 @@ func Open(r io.Reader, engine apitypes.BackupKind, name string) (*Dump, error) {
 		return nil, err
 	}
 	d.Format = f
-	if f == MongoArchive && d.Compression == "" {
-		lower := strings.ToLower(name)
-		d.InnerGzip = strings.HasSuffix(lower, ".gz") || strings.HasSuffix(lower, ".gzip")
-	}
 	return d, nil
+}
+
+// sqlStarts are the first words a SQL dump without a tool's header may
+// start with.
+var sqlStarts = []string{"ALTER", "BEGIN", "COMMENT", "COPY", "CREATE", "DELETE", "DELIMITER", "DO", "DROP", "GRANT", "INSERT", "LOCK",
+	"REPLACE", "REVOKE", "SELECT", "SET", "START", "TRUNCATE", "UNLOCK", "UPDATE", "USE", "WITH"}
+
+// looksLikeSQL says whether text starts as SQL: comments (--, #, /* */;
+// MySQL's /*! is SQL) and then a statement's first word or a psql
+// command.
+func looksLikeSQL(head []byte) bool {
+	s := head
+	for {
+		s = bytes.TrimLeft(s, " \t\r\n\ufeff")
+		switch {
+		case bytes.HasPrefix(s, []byte("/*!")), bytes.HasPrefix(s, []byte("\\")):
+			return true
+		case bytes.HasPrefix(s, []byte("--")), bytes.HasPrefix(s, []byte("#")):
+			i := bytes.IndexByte(s, '\n')
+			if i < 0 {
+				return true
+			}
+			s = s[i+1:]
+			continue
+		case bytes.HasPrefix(s, []byte("/*")):
+			i := bytes.Index(s, []byte("*/"))
+			if i < 0 {
+				return true
+			}
+			s = s[i+2:]
+			continue
+		}
+		break
+	}
+	end := bytes.IndexFunc(s, func(r rune) bool { return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') })
+	if end < 0 {
+		// Only comments, or a word cut off by the end of what was read.
+		return true
+	}
+	word := strings.ToUpper(string(s[:end]))
+	return slices.Contains(sqlStarts, word)
 }
 
 func sniff(head []byte, engine apitypes.BackupKind) (Format, error) {
@@ -150,6 +184,8 @@ func sniff(head []byte, engine apitypes.BackupKind) (Format, error) {
 		found = PostgresSQL
 	case text && (bytes.Contains(head, []byte("MySQL dump")) || bytes.Contains(head, []byte("MariaDB dump"))):
 		found = MySQLSQL
+	case text && !looksLikeSQL(head):
+		return "", Problem("the upload is text but not SQL (it starts with neither a statement nor a comment); import a dump made by the database's own dump tool")
 	case text:
 		// SQL without a dump tool's header: the database says which.
 		switch engine {
@@ -317,11 +353,7 @@ func (d *Dump) Env(t Target) map[string]string {
 	case MySQLSQL:
 		return map[string]string{"DOCK_DB_HOST": t.Host, "DOCK_DB_PORT": port, "MYSQL_PWD": t.Password, "DOCK_DB_NAME": t.Database}
 	case MongoArchive:
-		gz := ""
-		if d.InnerGzip {
-			gz = "--gzip"
-		}
-		return map[string]string{"DOCK_DB_HOST": t.Host, "DOCK_DB_PORT": port, "DOCK_DB_USER": t.User, MongoPasswordEnv: t.Password, "DOCK_GZIP": gz}
+		return map[string]string{"DOCK_DB_HOST": t.Host, "DOCK_DB_PORT": port, "DOCK_DB_USER": t.User, MongoPasswordEnv: t.Password}
 	case RedisRDB:
 		return map[string]string{"DOCK_DATA": t.DataDir}
 	}
@@ -425,7 +457,7 @@ const m = new Mongo("mongodb://" + encodeURIComponent(e.DOCK_DB_USER) + ":" + en
 m.getDBNames().filter(n => !["admin", "config", "local"].includes(n)).forEach(n => m.getDB(n).dropDatabase());
 ' >/dev/null
 mongorestore --host="$DOCK_DB_HOST" --port="$DOCK_DB_PORT" --authenticationDatabase=admin --config=/tmp/dock-mongo.yaml --username="$DOCK_DB_USER" \
-  --archive --drop $DOCK_GZIP --nsExclude='admin.*' --nsExclude='config.*' --nsExclude='local.*' --stopOnError --quiet
+  --archive --drop --nsExclude='admin.*' --nsExclude='config.*' --nsExclude='local.*' --stopOnError --quiet
 `
 
 // redisLoad writes the RDB as the AOF base of the stopped server's

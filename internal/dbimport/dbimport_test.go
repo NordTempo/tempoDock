@@ -106,6 +106,8 @@ func TestFilterPostgresRefuses(t *testing.T) {
 		"rollback":              "CREATE TABLE t (id int);\nROLLBACK;\nCREATE TABLE u (id int);\n",
 		"end":                   "END TRANSACTION;\n",
 		"stdin in a literal":    "COPY (SELECT 'FROM stdin') TO STDOUT;\n\\! id\n\\.\n",
+		"end with a comment":    "END/* x */;\n",
+		"long grant":            "GRANT ALL ON t TO\n" + strings.Repeat("  \n", maxHeld/3+1) + "eve;\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := filter(t, in)
@@ -113,6 +115,27 @@ func TestFilterPostgresRefuses(t *testing.T) {
 				t.Fatalf("err = %v, want a Problem", err)
 			}
 		})
+	}
+}
+
+func TestFilterPostgresEdges(t *testing.T) {
+	for name, in := range map[string]string{
+		"comment before COPY":    "/* rows */ COPY t (id, note) FROM stdin;\n1\t\\N\n\\.\n",
+		"rollback to, commented": "SAVEPOINT a;\nROLLBACK /* x */ TO SAVEPOINT a;\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := filter(t, in)
+			if err != nil || out != in && out != strings.TrimSuffix(in, "\n") {
+				t.Fatalf("got %q, %v; want it kept whole", out, err)
+			}
+		})
+	}
+	// An E'' string whose E and quote fall on two sides of the filter's
+	// read boundary (a 256-byte buffer lexes up to byte 128 first).
+	in := "SELECT " + strings.Repeat(" ", 120) + "E'it\\'s; GRANT x TO y; '" + strings.Repeat(" ", 200) + ";\n"
+	var out bytes.Buffer
+	if err := filterPostgres(&out, bufio.NewReaderSize(strings.NewReader(in), 256)); err != nil || out.String() != strings.TrimSuffix(in, "\n") {
+		t.Fatalf("E'' across the boundary: %v\n%q", err, out.String())
 	}
 }
 
@@ -144,30 +167,29 @@ func TestOpen(t *testing.T) {
 	mongo := append([]byte{0x6d, 0xe2, 0x99, 0x81}, "prelude"...)
 	for _, c := range []struct {
 		name   string
-		file   string
 		body   []byte
 		engine apitypes.BackupKind
 		want   Format
 		comp   string
-		inner  bool
 	}{
-		{"pg plain", "x.sql", []byte(pgDump), apitypes.BackupPostgres, PostgresSQL, "", false},
-		{"pg plain gzip", "x.sql.gz", gz([]byte(pgDump)), apitypes.BackupPostgres, PostgresSQL, "gzip", false},
-		{"pg custom zstd", "x.dump.zst", zst([]byte("PGDMP\x01\x10")), apitypes.BackupPostgres, PostgresCustom, "zstd", false},
-		{"bare sql into mysql", "x.sql", []byte("CREATE TABLE t (id int);\n"), apitypes.BackupMySQL, MySQLSQL, "", false},
-		{"mariadb dump", "x.sql", []byte("-- MariaDB dump 10.19\n"), apitypes.BackupMySQL, MySQLSQL, "", false},
-		{"mongo --gzip archive", "x.archive.gz", mongo, apitypes.BackupMongoDB, MongoArchive, "", true},
-		{"mongo archive gzipped whole", "x.archive.gz", gz(mongo), apitypes.BackupMongoDB, MongoArchive, "gzip", false},
-		{"rdb", "dump.rdb", []byte("REDIS0012\xfa"), apitypes.BackupRedis, RedisRDB, "", false},
+		{"pg plain", []byte(pgDump), apitypes.BackupPostgres, PostgresSQL, ""},
+		{"pg plain gzip", gz([]byte(pgDump)), apitypes.BackupPostgres, PostgresSQL, "gzip"},
+		{"pg custom zstd", zst([]byte("PGDMP\x01\x10")), apitypes.BackupPostgres, PostgresCustom, "zstd"},
+		{"bare sql into mysql", []byte("CREATE TABLE t (id int);\n"), apitypes.BackupMySQL, MySQLSQL, ""},
+		{"bare sql after comments", []byte("# notes\n/* more */\n/*!40101 SET NAMES utf8 */;\n"), apitypes.BackupMySQL, MySQLSQL, ""},
+		{"mariadb dump", []byte("-- MariaDB dump 10.19\n"), apitypes.BackupMySQL, MySQLSQL, ""},
+		{"mongo archive", mongo, apitypes.BackupMongoDB, MongoArchive, ""},
+		{"mongo --gzip archive", gz(mongo), apitypes.BackupMongoDB, MongoArchive, "gzip"},
+		{"rdb", []byte("REDIS0012\xfa"), apitypes.BackupRedis, RedisRDB, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			d, err := Open(bytes.NewReader(c.body), c.engine, c.file)
+			d, err := Open(bytes.NewReader(c.body), c.engine)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer d.Close()
-			if d.Format != c.want || d.Compression != c.comp || d.InnerGzip != c.inner {
-				t.Fatalf("got %s %q inner=%v, want %s %q inner=%v", d.Format, d.Compression, d.InnerGzip, c.want, c.comp, c.inner)
+			if d.Format != c.want || d.Compression != c.comp {
+				t.Fatalf("got %s %q, want %s %q", d.Format, d.Compression, c.want, c.comp)
 			}
 			if _, err := d.WriteTo(io.Discard); err != nil {
 				t.Fatal(err)
@@ -195,10 +217,12 @@ func TestOpenRefuses(t *testing.T) {
 		{"cluster dump", []byte("--\n-- PostgreSQL database cluster dump\n--\n"), apitypes.BackupPostgres, "pg_dumpall"},
 		{"pg tar", tar, apitypes.BackupPostgres, "tar archive"},
 		{"zip", []byte("PK\x03\x04rest"), apitypes.BackupPostgres, "zip"},
+		{"json into mysql", []byte(`[{"id": 1}]`), apitypes.BackupMySQL, "not SQL"},
+		{"csv into postgres", []byte("id,name\n1,ada\n"), apitypes.BackupPostgres, "not SQL"},
 		{"bad gzip", append([]byte{0x1f, 0x8b}, "nope"...), apitypes.BackupPostgres, "gzip"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := Open(bytes.NewReader(c.body), c.engine, "f")
+			_, err := Open(bytes.NewReader(c.body), c.engine)
 			p, ok := errors.AsType[Problem](err)
 			if !ok || !strings.Contains(string(p), c.says) {
 				t.Fatalf("err = %v, want a Problem saying %q", err, c.says)
@@ -209,7 +233,7 @@ func TestOpenRefuses(t *testing.T) {
 
 func TestCutGzip(t *testing.T) {
 	z := gz([]byte(strings.Repeat("COPY t FROM stdin;\n1\n\\.\n", 1000)))
-	d, err := Open(bytes.NewReader(z[:len(z)/2]), apitypes.BackupPostgres, "x.sql.gz")
+	d, err := Open(bytes.NewReader(z[:len(z)/2]), apitypes.BackupPostgres)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +245,7 @@ func TestCutGzip(t *testing.T) {
 }
 
 func TestMySQLRefusesSystemDatabase(t *testing.T) {
-	d, err := Open(strings.NewReader("-- MySQL dump 10.13\nCREATE DATABASE `app`;\nUSE `app`;\nUSE `mysql`;\n"), apitypes.BackupMySQL, "all.sql")
+	d, err := Open(strings.NewReader("-- MySQL dump 10.13\nCREATE DATABASE `app`;\nUSE `app`;\nUSE `mysql`;\n"), apitypes.BackupMySQL)
 	if err != nil {
 		t.Fatal(err)
 	}

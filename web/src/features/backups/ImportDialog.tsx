@@ -64,12 +64,18 @@ export default function ImportDialog({
   const [over, setOver] = useState(false);
   const abort = useRef<AbortController>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const picked = useRef<File>(undefined);
 
   const pick = (f: File | undefined) => {
+    picked.current = f;
     setFile(f);
     setSniffed(undefined);
     setPhase({ step: "choose" });
-    if (f) sniffDump(f, engine).then(setSniffed, () => setSniffed({}));
+    if (!f) return;
+    const settle = (s: Sniffed) => {
+      if (picked.current === f) setSniffed(s);
+    };
+    sniffDump(f, engine).then(settle, () => settle({}));
   };
   useMountEffect(() => {
     if (dropped) pick(dropped);

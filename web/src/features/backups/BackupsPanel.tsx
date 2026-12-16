@@ -390,6 +390,7 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         )}
         {open?.what === "import" && backups.kind !== "volume" && (
           <ImportDialog
+            key={`${ref.project}/${ref.environment}/${ref.service}`}
             serviceRef={ref}
             engine={backups.kind}
             onClose={close}

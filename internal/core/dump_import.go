@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
@@ -37,6 +38,11 @@ func (c *Core) ImportDump(ctx context.Context, a Actor, ref ServiceRef, name str
 	if err != nil {
 		return apitypes.DumpImport{}, err
 	}
+	done, err := c.beginUpload(ss)
+	if err != nil {
+		return apitypes.DumpImport{}, err
+	}
+	defer done()
 	return c.importDump(ctx, a, ss, name, body)
 }
 
@@ -52,7 +58,7 @@ func (c *Core) importDump(ctx context.Context, a Actor, ss svcScope, name string
 	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
 		return apitypes.DumpImport{}, err
 	}
-	d, err := dbimport.Open(body, t.backup, name)
+	d, err := dbimport.Open(body, t.backup)
 	if err != nil {
 		return apitypes.DumpImport{}, importErr(err)
 	}
@@ -167,6 +173,11 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	if data == "" {
 		return 0, invalid("%s has no %s volume to import into", ss, templateVolume)
 	}
+	// The RDB goes in as the base of the AOF in appendonlydir under the
+	// data directory: a server started otherwise wouldn't read it.
+	if cmd := ss.svc.StartCommand; !strings.Contains(cmd, "--appendonly yes") || strings.Contains(cmd, "appenddirname") || strings.Contains(cmd, "--dir ") {
+		return 0, invalid("%s's start command changes where it keeps its data (--appendonly, --appenddirname or --dir), so an import couldn't put the RDB where it reads it", ss)
+	}
 	safety, safetyVols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, "before importing "+name, 0)
 	if err != nil {
 		return 0, err
@@ -174,17 +185,17 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	defer c.releaseService(ss.svc.ID)
 	back, err := snapshotMounts(safety, vols, ss.String())
 	if err != nil {
-		c.failSafety(ctx, safety, "the service's volumes changed, so nothing was imported")
+		c.failSafety(context.WithoutCancel(ctx), safety, "the service's volumes changed, so nothing was imported")
 		return 0, err
 	}
 	if err := c.lockForRestore(ctx, ss, volumeRestore{what: "the import of " + name, watch: "the import"}); err != nil {
-		c.failSafety(ctx, safety, "something else writes the volumes, so nothing was imported")
+		c.failSafety(context.WithoutCancel(ctx), safety, "something else writes the volumes, so nothing was imported")
 		return 0, err
 	}
 	defer c.unlockVolumes(ss.svc.ID)
 	svc, err := c.store.GetService(ctx, ss.svc.ID)
 	if err != nil {
-		c.failSafety(ctx, safety, "the service couldn't be read")
+		c.failSafety(context.WithoutCancel(ctx), safety, "the service couldn't be read")
 		return 0, err
 	}
 	ss.svc = svc
@@ -193,10 +204,11 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	err = c.restoreInPlaceWith(context.WithoutCancel(ctx), ss, safety, safetyVols, back, "write the dump in", func(context.Context) error {
 		return c.loadDump(ctx, ss, t, d, dbimport.Target{DataDir: t.mountPath}, []node.Mount{{Volume: data, Path: t.mountPath}})
 	}, nil)
-	if err == nil {
-		c.pruneSnapshots(context.WithoutCancel(ctx), ss, 0)
+	if err != nil {
+		return safety.ID, fmt.Errorf("%w (snapshot %d holds what %s held before)", err, safety.ID, ss.svc.Name)
 	}
-	return safety.ID, err
+	c.pruneSnapshots(context.WithoutCancel(ctx), ss, 0)
+	return safety.ID, nil
 }
 
 func (c *Core) importTarget(ctx context.Context, ss svcScope, t dbTemplate) (dbimport.Target, error) {
@@ -268,8 +280,14 @@ func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbTemplate, d *dbimp
 			err = bw.Flush()
 		}
 		if err != nil {
-			cancel()
-			<-ran
+			select {
+			case <-ran:
+				// The job ended first: its outcome is the import's.
+				err = errImportEnded
+			default:
+				cancel()
+				<-ran
+			}
 		}
 		ended = true
 		_ = pw.CloseWithError(err)
@@ -343,13 +361,13 @@ func (c *Core) holdDump(ctx context.Context, a Actor, le *LockedError, ref Servi
 	case err == nil && n > max:
 		err = errf(apitypes.CodeTooLarge, "a dump waiting for approval is kept on the control plane, up to the server's limit of %d MB; import a smaller one, or ask an admin to import it", max>>20)
 	case err == nil:
-		err = checkHeldDump(filepath.Join(c.requestsDir(), held), t, name)
+		err = checkHeldDump(filepath.Join(c.requestsDir(), held), t)
 	}
 	if err != nil {
 		c.dropUpload(held)
 		return err
 	}
-	args, err := json.Marshal(heldDump{Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name, File: name, Upload: held, Bytes: n})
+	args, err := json.Marshal(heldDump{ServiceID: ss.svc.ID, Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name, File: name, Upload: held, Bytes: n})
 	if err != nil {
 		c.dropUpload(held)
 		return err
@@ -363,13 +381,13 @@ func (c *Core) holdDump(ctx context.Context, a Actor, le *LockedError, ref Servi
 	return le.withRequest(r.ID)
 }
 
-func checkHeldDump(path string, t dbTemplate, name string) error {
+func checkHeldDump(path string, t dbTemplate) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	d, err := dbimport.Open(f, t.backup, name)
+	d, err := dbimport.Open(f, t.backup)
 	if err != nil {
 		return importErr(err)
 	}
@@ -378,6 +396,7 @@ func checkHeldDump(path string, t dbTemplate, name string) error {
 }
 
 type heldDump struct {
+	ServiceID   int64  `json:"service_id"`
 	Project     string `json:"project"`
 	Environment string `json:"environment"`
 	Service     string `json:"service"`
@@ -394,6 +413,9 @@ func (c *Core) replayDump(ctx context.Context, a Actor, _ string, raw json.RawMe
 	ss, err := c.serviceFor(ctx, a, ServiceRef{h.Project, h.Environment, h.Service}, apitypes.ScopeDeploy, "importing a dump")
 	if err != nil {
 		return nil, err
+	}
+	if ss.svc.ID != h.ServiceID {
+		return nil, conflict("%s is no longer the database this import was approved for (it was removed or renamed); nothing was imported", ss)
 	}
 	f, err := os.Open(filepath.Join(c.requestsDir(), filepath.Base(h.Upload)))
 	if err != nil {

@@ -38,7 +38,14 @@ function DataTab() {
     [project, environment, service],
   );
   const source = useMemo(() => serviceSource(ref), [ref]);
-  const [dropped, setDropped] = useState<{ file: File; engine: DataEngine }>();
+  // A dropped file belongs to the service it was dropped on: moving to
+  // another one forgets it.
+  const target = `${project}/${environment}/${service}`;
+  const [dropped, setDropped] = useState<{
+    file: File;
+    engine: DataEngine;
+    target: string;
+  }>();
   const template = !!useService(ref).service.template;
   return (
     <div className="dock-g flex flex-col gap-3">
@@ -54,16 +61,17 @@ function DataTab() {
                   <ImportDrop
                     serviceRef={ref}
                     engine={engine}
-                    onFile={(file) => setDropped({ file, engine })}
+                    onFile={(file) => setDropped({ file, engine, target })}
                   />
                 )
               : undefined
           }
         />
       </DataSourceContext>
-      {dropped && (
+      {dropped?.target === target && (
         <Suspense fallback={null}>
           <ImportDialog
+            key={target}
             serviceRef={ref}
             engine={dropped.engine}
             file={dropped.file}

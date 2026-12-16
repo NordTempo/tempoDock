@@ -84,7 +84,11 @@ import. In a locked environment the upload waits as an access request.`,
 			}
 			return g.io.Print(res, func() error {
 				g.io.Successf("Imported %s into %s: %s in %s", res.File, t, bytesize(res.DumpBytes), (time.Duration(res.TookMs) * time.Millisecond).Round(time.Second))
-				g.io.Detail(fmt.Sprintf("Snapshot %d holds what it held before: dock volume snapshot restore %d --in-place %s", res.SafetySnapshot, res.SafetySnapshot, t.flags()))
+				flags := t.flags()
+				if g.org != "" {
+					flags += " --org " + g.org
+				}
+				g.io.Detail(fmt.Sprintf("Snapshot %d holds what it held before: dock volume snapshot restore %d --in-place %s", res.SafetySnapshot, res.SafetySnapshot, flags))
 				return nil
 			})
 		},
