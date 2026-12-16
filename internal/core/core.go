@@ -470,6 +470,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	}
 
 	c.SetReplayer("source", c.replaySource)
+	c.SetReplayer("dump", c.replayDump)
 	c.SetReplayer("git", c.replayGit)
 	c.SetReplayer("image", c.replayImage)
 	c.recovery.Store(o.Recovery)

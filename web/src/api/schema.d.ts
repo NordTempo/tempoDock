@@ -5001,6 +5001,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project}/environments/{environment}/services/{service}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a dump into a database
+         * @description Upload a dump as the raw body and load it into a template database in place, replacing everything it holds: Postgres plain SQL or custom format (pg_dump -Fc), MySQL or MariaDB SQL (mysqldump), a MongoDB archive (mongodump --archive) or a Redis RDB, any of them gzipped or zstd-compressed. The format is read from the file's first bytes. A snapshot of the database's volume is taken first; restoring it in place undoes the import. Postgres loads in one transaction (a failure changes nothing) without the dump's owners and grants; MySQL and MongoDB load into the running server; Redis and Valkey stop while the RDB is written into their volume. The body streams to the database as it arrives and the answer comes when the import is done: ending the request cancels it. In a locked environment a token's upload is kept and waits as an access request. Scope: deploy.
+         */
+        post: operations["import-dump"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project}/environments/{environment}/services/{service}/jobs": {
         parameters: {
             query?: never;
@@ -10298,6 +10318,22 @@ export interface components {
         DrainTarget: {
             project: string;
             to: string;
+        };
+        DumpImport: {
+            /** @enum {string} */
+            compression?: "gzip" | "zstd";
+            /** Format: int64 */
+            dump_bytes: number;
+            file: string;
+            /** @enum {string} */
+            format: "postgres-sql" | "postgres-custom" | "mysql-sql" | "mongodb-archive" | "redis-rdb";
+            /** Format: int64 */
+            safety_snapshot: number;
+            service: string;
+            /** Format: int64 */
+            took_ms: number;
+            /** Format: int64 */
+            uploaded_bytes: number;
         };
         EditIncidentUpdateRequest: {
             message: string;
@@ -44719,6 +44755,125 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "import-dump": {
+        parameters: {
+            query?: {
+                /** @description Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization. */
+                org?: string;
+                file?: string;
+            };
+            header?: {
+                /** @description Expected project identity for linked clients */
+                "Dock-Project-ID"?: number;
+            };
+            path: {
+                /** @description Project name */
+                project: string;
+                /** @description Environment name */
+                environment: string;
+                /** @description Service name */
+                service: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DumpImport"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"io"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core"
@@ -134,4 +136,34 @@ func registerBackups(s *Server, a huma.API) {
 		}
 		return reply(s.core.RestoreBackup(ctx, actor, in.ref(), in.Body))
 	})
+	authed(s, a, huma.Operation{
+		OperationID: "import-dump", Method: http.MethodPost, Path: servicePathT + "/import",
+
+		Metadata: map[string]any{"replay": false},
+		Summary:  "Import a dump into a database", Tags: tags,
+		Description: "Upload a dump as the raw body and load it into a template database in place, replacing everything it holds: Postgres plain SQL or custom format (pg_dump -Fc), MySQL or MariaDB SQL (mysqldump), a MongoDB archive (mongodump --archive) or a Redis RDB, any of them gzipped or zstd-compressed. The format is read from the file's first bytes. A snapshot of the database's volume is taken first; restoring it in place undoes the import. Postgres loads in one transaction (a failure changes nothing) without the dump's owners and grants; MySQL and MongoDB load into the running server; Redis and Valkey stop while the RDB is written into their volume. The body streams to the database as it arrives and the answer comes when the import is done: ending the request cancels it. In a locked environment a token's upload is kept and waits as an access request. Scope: deploy.",
+		Errors:      []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusRequestEntityTooLarge, http.StatusLocked},
+		RequestBody: &huma.RequestBody{
+			Required: true,
+			Content:  map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}},
+		},
+	}, func(ctx context.Context, actor core.Actor, in *dumpInput) (*out[apitypes.DumpImport], error) {
+		return reply(s.core.ImportDump(ctx, actor, in.ref(), in.File, in.body))
+	})
+}
+
+type dumpInput struct {
+	ServicePath
+	// File is the uploaded file's name, for the audit log and to tell a
+	// MongoDB archive written with --gzip.
+	File string `query:"file" maxLength:"255"`
+	body io.Reader
+}
+
+// Resolve captures the raw request body, read with uploadIdle between
+// its bytes at most.
+func (in *dumpInput) Resolve(ctx huma.Context) []error {
+	_, w := humago.Unwrap(ctx)
+	in.body = &idleBody{r: ctx.BodyReader(), rc: http.NewResponseController(w)}
+	return nil
 }

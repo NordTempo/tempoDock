@@ -1,0 +1,380 @@
+package core
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/dbimport"
+	"github.com/NordTempo/tempoDock/internal/node"
+)
+
+// ImportDump loads an uploaded dump (body; name is the file's name) into
+// a template database in place, replacing what it holds (ADR
+// 2026-12-16-import-a-dump). A snapshot of its volume is taken first,
+// the import's undo. The dump streams from body into a job on the
+// database's server as it arrives: Postgres loads it in one transaction
+// into the running server, MySQL and MongoDB load it into the running
+// server, and Redis is stopped while the RDB is written into its volume.
+// The answer comes when it is done; ending the call cancels it. In a
+// locked environment a token's upload is kept and the import waits as
+// an access request (holdDump). Scope: deploy.
+func (c *Core) ImportDump(ctx context.Context, a Actor, ref ServiceRef, name string, body io.Reader) (apitypes.DumpImport, error) {
+	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeDeploy, "importing a dump")
+	if le, ok := errors.AsType[*LockedError](err); ok && a.Kind == "token" && a.TokenID != 0 {
+		return apitypes.DumpImport{}, c.holdDump(ctx, a, le, ref, name, body)
+	}
+	if err != nil {
+		return apitypes.DumpImport{}, err
+	}
+	return c.importDump(ctx, a, ss, name, body)
+}
+
+func (c *Core) importDump(ctx context.Context, a Actor, ss svcScope, name string, body io.Reader) (apitypes.DumpImport, error) {
+	name = cleanLine(filepath.Base(name), 200)
+	if name == "" || name == "." {
+		name = "the dump"
+	}
+	t, err := importTemplate(ss)
+	if err != nil {
+		return apitypes.DumpImport{}, err
+	}
+	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
+		return apitypes.DumpImport{}, err
+	}
+	d, err := dbimport.Open(body, t.backup, name)
+	if err != nil {
+		return apitypes.DumpImport{}, importErr(err)
+	}
+	defer d.Close()
+	started := now()
+	var safety int64
+	if t.backup == apitypes.BackupRedis {
+		safety, err = c.importStopped(ctx, a, ss, t, d, name)
+	} else {
+		safety, err = c.importLive(ctx, a, ss, t, d, name)
+	}
+	res := apitypes.DumpImport{
+		Service: ss.svc.Name, File: name, Format: string(d.Format), Compression: d.Compression,
+		UploadedBytes: d.Uploaded(), DumpBytes: d.Size(), SafetySnapshot: safety, TookMs: now().Sub(started).Milliseconds(),
+	}
+	if safety == 0 {
+		return res, err
+	}
+	actx := context.WithoutCancel(ctx)
+	c.panel.Forget(ss.svc.ID)
+	what := fmt.Sprintf("%s (%s, %s)", name, d.Format.Title(), humanBytes(d.Size()))
+	if err != nil {
+		c.audit(actx, System, "database.import_failed", &ss.project, &ss.env, ss.String(),
+			fmt.Sprintf("import of %s failed: %v; snapshot %d holds what it held before", what, err, safety))
+		return res, err
+	}
+	c.audit(actx, a, "database.import", &ss.project, &ss.env, ss.String(),
+		fmt.Sprintf("imported %s, replacing what it held; snapshot %d holds what it held before", what, safety))
+	return res, nil
+}
+
+func importTemplate(ss svcScope) (dbTemplate, error) {
+	if err := notArchived(ss.project); err != nil {
+		return dbTemplate{}, err
+	}
+	if ss.svc.ArchivedAt != nil {
+		return dbTemplate{}, invalid("service %s is archived", ss)
+	}
+	t, ok := templateOf(ss.svc)
+	if !ok {
+		return dbTemplate{}, invalid("%s isn't a database Dock created from a template; a dump imports into a Postgres, MySQL, MariaDB, MongoDB, Redis or Valkey service made with `dock create`", ss)
+	}
+	return t, nil
+}
+
+func importErr(err error) error {
+	if p, ok := errors.AsType[dbimport.Problem](err); ok {
+		return invalid("%s", string(p))
+	}
+	return err
+}
+
+// importLive snapshots ss and loads d into its running server. The
+// claim on ss (no backup, snapshot or restore beside it) is held from
+// the snapshot to the end of the load.
+func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbTemplate, d *dbimport.Dump, name string) (int64, error) {
+	target, err := c.importTarget(ctx, ss, t)
+	if err != nil {
+		return 0, err
+	}
+	safety, vols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, "before importing "+name, 0)
+	if err != nil {
+		return 0, err
+	}
+	defer c.releaseService(ss.svc.ID)
+	if _, err := c.takeClaimed(ctx, ss, safety, vols, nil); err != nil {
+		return 0, fmt.Errorf("the snapshot before the import failed, so nothing was imported: %w", err)
+	}
+	if err := c.loadDump(ctx, ss, t, d, target, nil); err != nil {
+		if d.Format == dbimport.PostgresSQL || d.Format == dbimport.PostgresCustom {
+			return safety.ID, fmt.Errorf("%w; nothing changed (Postgres imports in one transaction)", err)
+		}
+		return safety.ID, fmt.Errorf("%w; part of the dump may be in %s now: restore snapshot %d in place to put back what it held", err, ss.svc.Name, safety.ID)
+	}
+	c.pruneSnapshots(context.WithoutCancel(ctx), ss, 0)
+	return safety.ID, nil
+}
+
+// importStopped imports an RDB into a Redis or Valkey: it stops, a
+// snapshot keeps what it holds, the RDB is written into its volume and
+// it starts again. A failed write puts the snapshot back
+// (restoreInPlaceWith).
+func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemplate, d *dbimport.Dump, name string) (int64, error) {
+	vols, err := c.appliedVolumes(ctx, ss)
+	if err != nil {
+		return 0, err
+	}
+	var data string
+	for _, v := range vols {
+		if v.Name == templateVolume {
+			data = v.DockerName
+		}
+	}
+	if data == "" {
+		return 0, invalid("%s has no %s volume to import into", ss, templateVolume)
+	}
+	safety, safetyVols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, "before importing "+name, 0)
+	if err != nil {
+		return 0, err
+	}
+	defer c.releaseService(ss.svc.ID)
+	back, err := snapshotMounts(safety, vols, ss.String())
+	if err != nil {
+		c.failSafety(ctx, safety, "the service's volumes changed, so nothing was imported")
+		return 0, err
+	}
+	if err := c.lockForRestore(ctx, ss, volumeRestore{what: "the import of " + name, watch: "the import"}); err != nil {
+		c.failSafety(ctx, safety, "something else writes the volumes, so nothing was imported")
+		return 0, err
+	}
+	defer c.unlockVolumes(ss.svc.ID)
+	svc, err := c.store.GetService(ctx, ss.svc.ID)
+	if err != nil {
+		c.failSafety(ctx, safety, "the service couldn't be read")
+		return 0, err
+	}
+	ss.svc = svc
+	err = c.restoreInPlaceWith(ctx, ss, safety, safetyVols, back, "write the dump in", func(ctx context.Context) error {
+		return c.loadDump(ctx, ss, t, d, dbimport.Target{DataDir: t.mountPath}, []node.Mount{{Volume: data, Path: t.mountPath}})
+	}, nil)
+	if err == nil {
+		c.pruneSnapshots(context.WithoutCancel(ctx), ss, 0)
+	}
+	return safety.ID, err
+}
+
+func (c *Core) importTarget(ctx context.Context, ss svcScope, t dbTemplate) (dbimport.Target, error) {
+	if t.backup == apitypes.BackupPostgres {
+		conn, err := c.dbConnection(ctx, ss)
+		if err != nil {
+			return dbimport.Target{}, notRunningErr(ss, err)
+		}
+		return dbimport.Target{Host: ss.svc.Name, Port: conn.port, User: conn.owner.User, Password: conn.owner.Password, Database: conn.database}, nil
+	}
+	if _, err := c.dbConnection(ctx, ss); err != nil {
+		return dbimport.Target{}, notRunningErr(ss, err)
+	}
+	env, err := c.activeEnv(ctx, ss)
+	if err != nil {
+		return dbimport.Target{}, err
+	}
+	target := dbimport.Target{Host: ss.svc.Name, Port: t.port}
+	switch t.backup {
+	case apitypes.BackupMySQL:
+		target.Password = mysqlRootPassword(env)
+		target.Database = cmp.Or(env["MYSQL_DATABASE"], env["MARIADB_DATABASE"], "app")
+	case apitypes.BackupMongoDB:
+		target.User, target.Password = mongoRoot(env)
+	}
+	return target, nil
+}
+
+var errImportEnded = errors.New("the import job ended before reading the whole dump")
+
+// loadDump runs d's load job on ss's server, streaming d into its
+// standard input. A dump that can't be read to its end (a cut upload, a
+// damaged file) stops the job before its input closes, so the job never
+// takes part of a dump for the whole.
+func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbTemplate, d *dbimport.Dump, target dbimport.Target, mounts []node.Mount) error {
+	rt, err := c.runtimeFor(ss.env.ServerID)
+	if err != nil {
+		return err
+	}
+	if err := c.ensureImage(ctx, ss.env.ServerID, rt, t.image); err != nil {
+		return err
+	}
+	network := ""
+	if mounts == nil {
+		network = networkName(ss.envScope)
+	}
+	jctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	pr, pw := io.Pipe()
+	ran := make(chan struct{})
+	var (
+		wg   sync.WaitGroup
+		werr error
+	)
+	goErr(&wg, c.log, "streaming a dump into its import", &werr, func() error {
+		ended := false
+		defer func() {
+			if !ended {
+				cancel()
+				<-ran
+				_ = pw.CloseWithError(errors.New("reading the upload failed"))
+			}
+		}()
+		_, err := d.WriteTo(pw)
+		if err != nil {
+			cancel()
+			<-ran
+		}
+		ended = true
+		_ = pw.CloseWithError(err)
+		return err
+	})
+	var out tail
+	res, err := rt.RunJob(jctx, node.JobSpec{
+		Name:  fmt.Sprintf("dock_p%d_e%d_s%d_import_%d", ss.project.ID, ss.env.ID, ss.svc.ID, now().UnixNano()),
+		Image: t.image, Labels: c.labels(ss, 0), Env: d.Env(target), Script: d.Script(), Network: network, Mounts: mounts,
+		Resources: node.Resources{MemoryBytes: jobMemoryMB << 20, NanoCPUs: 1e9},
+		Stream:    &node.JobStream{Stdin: pr, Stdout: &out, Stderr: &out},
+	})
+	close(ran)
+	_ = pr.CloseWithError(errImportEnded)
+	wg.Wait()
+	switch {
+	case werr != nil && !errors.Is(werr, errImportEnded):
+		if ctx.Err() != nil {
+			return fmt.Errorf("the upload stopped: %w", ctx.Err())
+		}
+		var p dbimport.Problem
+		if errors.As(werr, &p) {
+			return importErr(werr)
+		}
+		return fmt.Errorf("read the upload: %w", werr)
+	case err != nil:
+		return c.nodeErr(ss.env.ServerID, err)
+	case res.ExitCode != 0:
+		return fmt.Errorf("the database refused the dump (exit code %d)%s", res.ExitCode, withOutput(cmp.Or(out.String(), res.Output)))
+	case werr != nil:
+		return werr
+	}
+	return nil
+}
+
+// holdDump keeps a token's upload into a locked environment in the
+// requests directory and files the import as an access request;
+// approving runs it (replayDump). The upload is checked first, so a
+// dump the database wouldn't take never waits for an admin.
+func (c *Core) holdDump(ctx context.Context, a Actor, le *LockedError, ref ServiceRef, name string, body io.Reader) error {
+	ss, err := c.loadService(ctx, a.OrgID, ref)
+	if err != nil {
+		return err
+	}
+	t, err := importTemplate(ss)
+	if err != nil {
+		// Nothing an admin could approve: the lock answers.
+		return le
+	}
+	done, err := c.beginUpload(ss)
+	if err != nil {
+		return err
+	}
+	defer done()
+	if err := os.MkdirAll(c.requestsDir(), 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(c.requestsDir(), "dump-*")
+	if err != nil {
+		return err
+	}
+	held := filepath.Base(f.Name())
+	max := int64(c.cfg.MaxUploadMB) << 20
+	n, err := io.Copy(f, io.LimitReader(body, max+1))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	switch {
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		err = invalid("the upload stopped sending and was cut off; import again")
+	case err == nil && n > max:
+		err = errf(apitypes.CodeTooLarge, "a dump waiting for approval is kept on the control plane, up to the server's limit of %d MB; import a smaller one, or ask an admin to import it", max>>20)
+	case err == nil:
+		err = checkHeldDump(filepath.Join(c.requestsDir(), held), t, name)
+	}
+	if err != nil {
+		c.dropUpload(held)
+		return err
+	}
+	args, err := json.Marshal(heldDump{Project: ss.project.Name, Environment: ss.env.Name, Service: ss.svc.Name, File: name, Upload: held, Bytes: n})
+	if err != nil {
+		c.dropUpload(held)
+		return err
+	}
+	r, err := c.fileRequest(ctx, a, le, Call{Via: "dump", Op: "import-dump", Title: "Import a dump", Args: args,
+		Reason: reasonOf(ctx), Key: "import " + strconv.FormatInt(ss.svc.ID, 10), Upload: held})
+	if err != nil {
+		c.dropUpload(held)
+		return err
+	}
+	return le.withRequest(r.ID)
+}
+
+func checkHeldDump(path string, t dbTemplate, name string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	d, err := dbimport.Open(f, t.backup, name)
+	if err != nil {
+		return importErr(err)
+	}
+	d.Close()
+	return nil
+}
+
+type heldDump struct {
+	Project     string `json:"project"`
+	Environment string `json:"environment"`
+	Service     string `json:"service"`
+	File        string `json:"file"`
+	Upload      string `json:"upload"`
+	Bytes       int64  `json:"bytes"`
+}
+
+func (c *Core) replayDump(ctx context.Context, a Actor, _ string, raw json.RawMessage) (json.RawMessage, error) {
+	var h heldDump
+	if err := json.Unmarshal(raw, &h); err != nil {
+		return nil, err
+	}
+	ss, err := c.serviceFor(ctx, a, ServiceRef{h.Project, h.Environment, h.Service}, apitypes.ScopeDeploy, "importing a dump")
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(filepath.Join(c.requestsDir(), filepath.Base(h.Upload)))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	res, err := c.importDump(ctx, a, ss, h.File, f)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(res)
+}

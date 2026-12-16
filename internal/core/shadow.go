@@ -63,6 +63,7 @@ var actionPerms = map[actionKey]Perm{
 	{apitypes.ScopeRead, "ignoring a vulnerability"}:                            PermEnvView,
 	{apitypes.ScopeAdmin, "ignoring a vulnerability in the whole organization"}: PermOrgSettings,
 	{apitypes.ScopeAdmin, "installing the GitHub App"}:                          PermConnectionsManage,
+	{apitypes.ScopeDeploy, "importing a dump"}:                                  PermConfigWrite,
 	{apitypes.ScopeAdmin, "creating a GitHub App"}:                              PermConnectionsManage,
 	{apitypes.ScopeAdmin, "removing a GitHub App"}:                              PermConnectionsManage,
 	{apitypes.ScopeAdmin, "setting a GitHub App's client secret"}:               PermConnectionsManage,

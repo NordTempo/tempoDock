@@ -166,6 +166,7 @@ decided.
 | [2026-12-15-sftp-webdav-backups](2026-12-15-sftp-webdav-backups.md) | Backups to SFTP and WebDAV | accepted |
 | [2026-12-15-telegram-ntfy-channels](2026-12-15-telegram-ntfy-channels.md) | Telegram and ntfy alert channels | accepted |
 | [2026-12-16-dns-providers](2026-12-16-dns-providers.md) | DNS providers besides Cloudflare | accepted |
+| [2026-12-16-import-a-dump](2026-12-16-import-a-dump.md) | Import a dump into a database | accepted |
 | [2026-12-16-recover-from-sftp-webdav](2026-12-16-recover-from-sftp-webdav.md) | Recover a lost server from SFTP and WebDAV backups | accepted |
 
 ## Template
