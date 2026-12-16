@@ -219,7 +219,7 @@ func (f *pgFilter) hold(p []byte) error {
 	if len(f.stmt) <= maxHeld {
 		return nil
 	}
-	if h := head(f.stmt); bytes.HasPrefix(h, []byte("COPY")) || leftOutHead(h) || endsTransaction(f.stmt, h) {
+	if h := head(f.stmt); bytes.HasPrefix(h, []byte("COPY")) || bytes.HasPrefix(h, []byte("ALTER ")) || leftOutHead(h) || endsTransaction(f.stmt, h) {
 		return Problem(fmt.Sprintf("line %d: a %s statement longer than %d KB", f.line, bytes.Fields(h)[0], maxHeld>>10))
 	}
 	f.stream = true
@@ -273,7 +273,9 @@ func endsTransaction(stmt, h []byte) bool {
 	if !bytes.HasPrefix(h, []byte("END")) && !bytes.HasPrefix(h, []byte("ABORT")) && !bytes.HasPrefix(h, []byte("ROLLBACK")) && !bytes.HasPrefix(h, []byte("PREPARE")) {
 		return false
 	}
-	h = head(unquoted(stmt)) // comments between its words read as spaces
+	// Comments between its words read as spaces; a space at the end
+	// stands for whatever (more comment, or nothing) comes next.
+	h = append(head(unquoted(stmt)), ' ')
 	for _, p := range []string{"END;", "END ", "ABORT", "PREPARE TRANSACTION", "ROLLBACK;", "ROLLBACK AND", "ROLLBACK PREPARED"} {
 		if bytes.HasPrefix(h, []byte(p)) {
 			return true

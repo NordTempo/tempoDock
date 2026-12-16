@@ -208,7 +208,7 @@ export default function ImportDialog({
         )}
         {!file && (
           <p className="text-xs text-mut">
-            {db} takes {takes[engine]}, gzip or zstd fine.
+            {db} takes {takes[engine]}, gzipped or not.
           </p>
         )}
         {file && !importing && (

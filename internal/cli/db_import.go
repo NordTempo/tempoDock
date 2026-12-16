@@ -31,7 +31,7 @@ replacing everything it holds:
   MongoDB          mongodump --archive (with or without --gzip)
   Redis, Valkey    an RDB file (dump.rdb)
 
-gzip or zstd around any of them is fine. A snapshot of the database's
+Any of them may be gzipped. A snapshot of the database's
 volume is taken first: restore it in place to undo the import
 (dock volume snapshot restore <id> --in-place). Postgres loads in one
 transaction, so a failure changes nothing, and leaves out the dump's

@@ -99,9 +99,9 @@ import's, and closing the page or pressing Ctrl-C cancels it.
 | MongoDB | `mongodump --archive`, with or without `--gzip` | into the running server, after every database but `admin`, `config` and `local` is dropped. Not one transaction |
 | Redis, Valkey | an RDB file (`dump.rdb`, `redis-cli --rdb`) | the database stops, the file goes into its volume once the server's checker read it whole (a cut file, or one from a newer version, is refused), and it starts again |
 
-Any of them may be gzipped or zstd-compressed; the format is read from
-the file itself. Not taken: `pg_dumpall` files, pg_dump's tar and
-directory formats, zip, bzip2 and xz. A plain Postgres dump made with
+Any of them may be gzipped; the format is read from the file itself.
+Not taken: `pg_dumpall` files, pg_dump's tar and directory formats,
+zip, zstd, bzip2 and xz. A plain Postgres dump made with
 `--clean` needs `--if-exists` too.
 
 The import doesn't stop the apps that use the database: stop or lock

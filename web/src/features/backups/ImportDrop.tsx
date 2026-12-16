@@ -52,7 +52,7 @@ export function ImportDrop({
           </Button>
         </span>
         <span className="text-xs text-mut">
-          {takes[engine]}, gzip or zstd fine
+          {takes[engine]}, gzipped or not
         </span>
         <input
           ref={picker}

@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/klauspost/compress/zstd"
-
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
@@ -98,16 +96,18 @@ func TestFilterPostgres(t *testing.T) {
 
 func TestFilterPostgresRefuses(t *testing.T) {
 	for name, in := range map[string]string{
-		"cut in a statement":    "CREATE TABLE t (\n  id int",
-		"cut in COPY":           "COPY t (id) FROM stdin;\n1\n2\n",
-		"cut in a body":         "CREATE FUNCTION f() AS $$ SELECT 1; ",
-		"shell command":         "SELECT 1;\n\\! rm -rf /\n",
-		"command mid-statement": "SELECT 1 \\gexec\n",
-		"rollback":              "CREATE TABLE t (id int);\nROLLBACK;\nCREATE TABLE u (id int);\n",
-		"end":                   "END TRANSACTION;\n",
-		"stdin in a literal":    "COPY (SELECT 'FROM stdin') TO STDOUT;\n\\! id\n\\.\n",
-		"end with a comment":    "END/* x */;\n",
-		"long grant":            "GRANT ALL ON t TO\n" + strings.Repeat("  \n", maxHeld/3+1) + "eve;\n",
+		"cut in a statement":       "CREATE TABLE t (\n  id int",
+		"cut in COPY":              "COPY t (id) FROM stdin;\n1\n2\n",
+		"cut in a body":            "CREATE FUNCTION f() AS $$ SELECT 1; ",
+		"shell command":            "SELECT 1;\n\\! rm -rf /\n",
+		"command mid-statement":    "SELECT 1 \\gexec\n",
+		"rollback":                 "CREATE TABLE t (id int);\nROLLBACK;\nCREATE TABLE u (id int);\n",
+		"end":                      "END TRANSACTION;\n",
+		"stdin in a literal":       "COPY (SELECT 'FROM stdin') TO STDOUT;\n\\! id\n\\.\n",
+		"end with a comment":       "END/* x */;\n",
+		"long grant":               "GRANT ALL ON t TO\n" + strings.Repeat("  \n", maxHeld/3+1) + "eve;\n",
+		"end, then a long comment": "END /*\n" + strings.Repeat("  \n", maxHeld/3+1) + "*/;\n",
+		"long alter":               "ALTER TABLE t\n" + strings.Repeat("  \n", maxHeld/3+1) + "OWNER TO eve;\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := filter(t, in)
@@ -158,11 +158,6 @@ func gz(b []byte) []byte {
 	return out.Bytes()
 }
 
-func zst(b []byte) []byte {
-	w, _ := zstd.NewWriter(nil)
-	return w.EncodeAll(b, nil)
-}
-
 func TestOpen(t *testing.T) {
 	mongo := append([]byte{0x6d, 0xe2, 0x99, 0x81}, "prelude"...)
 	for _, c := range []struct {
@@ -174,9 +169,11 @@ func TestOpen(t *testing.T) {
 	}{
 		{"pg plain", []byte(pgDump), apitypes.BackupPostgres, PostgresSQL, ""},
 		{"pg plain gzip", gz([]byte(pgDump)), apitypes.BackupPostgres, PostgresSQL, "gzip"},
-		{"pg custom zstd", zst([]byte("PGDMP\x01\x10")), apitypes.BackupPostgres, PostgresCustom, "zstd"},
+		{"pg custom gzip", gz([]byte("PGDMP\x01\x10")), apitypes.BackupPostgres, PostgresCustom, "gzip"},
 		{"bare sql into mysql", []byte("CREATE TABLE t (id int);\n"), apitypes.BackupMySQL, MySQLSQL, ""},
 		{"bare sql after comments", []byte("# notes\n/* more */\n/*!40101 SET NAMES utf8 */;\n"), apitypes.BackupMySQL, MySQLSQL, ""},
+		{"sql after a long comment", []byte("-- " + strings.Repeat("x", 1000) + "\nCREATE TABLE t (id int);\n"), apitypes.BackupPostgres, PostgresSQL, ""},
+		{"only comments", []byte("-- nothing here\n"), apitypes.BackupPostgres, PostgresSQL, ""},
 		{"mariadb dump", []byte("-- MariaDB dump 10.19\n"), apitypes.BackupMySQL, MySQLSQL, ""},
 		{"mongo archive", mongo, apitypes.BackupMongoDB, MongoArchive, ""},
 		{"mongo --gzip archive", gz(mongo), apitypes.BackupMongoDB, MongoArchive, "gzip"},
@@ -217,8 +214,11 @@ func TestOpenRefuses(t *testing.T) {
 		{"cluster dump", []byte("--\n-- PostgreSQL database cluster dump\n--\n"), apitypes.BackupPostgres, "pg_dumpall"},
 		{"pg tar", tar, apitypes.BackupPostgres, "tar archive"},
 		{"zip", []byte("PK\x03\x04rest"), apitypes.BackupPostgres, "zip"},
+		{"zstd", []byte{0x28, 0xb5, 0x2f, 0xfd, 0}, apitypes.BackupPostgres, "zstd"},
 		{"json into mysql", []byte(`[{"id": 1}]`), apitypes.BackupMySQL, "not SQL"},
 		{"csv into postgres", []byte("id,name\n1,ada\n"), apitypes.BackupPostgres, "not SQL"},
+		{"json after blanks", []byte(strings.Repeat(" ", 1000) + `{"id": 1}`), apitypes.BackupPostgres, "not SQL"},
+		{"json after a comment", []byte("/*" + strings.Repeat(" ", 1000) + `*/ {"id": 1}`), apitypes.BackupPostgres, "not SQL"},
 		{"bad gzip", append([]byte{0x1f, 0x8b}, "nope"...), apitypes.BackupPostgres, "gzip"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

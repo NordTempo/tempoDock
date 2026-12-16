@@ -18,8 +18,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/klauspost/compress/zstd"
-
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 )
 
@@ -60,7 +58,7 @@ func (p Problem) Error() string { return string(p) }
 // Dump is an opened upload.
 type Dump struct {
 	Format Format
-	// Compression is how the upload was compressed: "", "gzip" or "zstd".
+	// Compression is how the upload was compressed: "" or "gzip".
 	Compression string
 
 	raw  *counter
@@ -96,15 +94,11 @@ func Open(r io.Reader, engine apitypes.BackupKind) (*Dump, error) {
 		}
 		d.Compression, body, d.end = "gzip", zr, func() { _ = zr.Close() }
 	case bytes.HasPrefix(magic, []byte{0x28, 0xb5, 0x2f, 0xfd}):
-		zr, err := zstd.NewReader(in, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(128<<20))
-		if err != nil {
-			return nil, err
-		}
-		d.Compression, body, d.end = "zstd", zr, zr.Close
+		return nil, Problem("the upload is compressed with zstd; upload it uncompressed, or gzipped")
 	case bytes.HasPrefix(magic, []byte("PK\x03\x04")):
-		return nil, Problem("the upload is a zip file; unzip it and upload the dump inside (gzip or zstd may stay)")
+		return nil, Problem("the upload is a zip file; unzip it and upload the dump inside (gzipped is fine)")
 	case bytes.HasPrefix(magic, []byte("BZh")), bytes.HasPrefix(magic, []byte{0xfd, '7', 'z', 'X', 'Z'}):
-		return nil, Problem("the upload is compressed with bzip2 or xz; upload it uncompressed, or as gzip or zstd")
+		return nil, Problem("the upload is compressed with bzip2 or xz; upload it uncompressed, or gzipped")
 	}
 	d.out = &counter{r: body}
 	d.body = bufio.NewReaderSize(d.out, bufSize)
@@ -116,7 +110,10 @@ func Open(r io.Reader, engine apitypes.BackupKind) (*Dump, error) {
 		}
 		return nil, readProblem(err)
 	}
-	f, err := sniff(head, engine)
+	// SQL may open with a long comment; the wider look finds its first
+	// statement.
+	wide, err := d.body.Peek(64 << 10)
+	f, err := sniff(head, wide, err != nil, engine)
 	if err != nil {
 		d.Close()
 		return nil, err
@@ -132,9 +129,10 @@ var sqlStarts = []string{"ALTER", "BEGIN", "COMMENT", "COPY", "CREATE", "DELETE"
 
 // looksLikeSQL says whether text starts as SQL: comments (--, #, /* */;
 // MySQL's /*! is SQL) and then a statement's first word or a psql
-// command.
-func looksLikeSQL(head []byte) bool {
-	s := head
+// command. whole says text is the entire upload, so ending inside
+// comments or blanks is an empty script rather than something else.
+func looksLikeSQL(text []byte, whole bool) bool {
+	s := text
 	for {
 		s = bytes.TrimLeft(s, " \t\r\n\ufeff")
 		switch {
@@ -143,30 +141,32 @@ func looksLikeSQL(head []byte) bool {
 		case bytes.HasPrefix(s, []byte("--")), bytes.HasPrefix(s, []byte("#")):
 			i := bytes.IndexByte(s, '\n')
 			if i < 0 {
-				return true
+				return whole
 			}
 			s = s[i+1:]
 			continue
 		case bytes.HasPrefix(s, []byte("/*")):
 			i := bytes.Index(s, []byte("*/"))
 			if i < 0 {
-				return true
+				return whole
 			}
 			s = s[i+2:]
 			continue
 		}
 		break
 	}
+	if len(s) == 0 {
+		return whole
+	}
 	end := bytes.IndexFunc(s, func(r rune) bool { return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') })
 	if end < 0 {
-		// Only comments, or a word cut off by the end of what was read.
-		return true
+		return true // a word cut off by the end of what was read
 	}
 	word := strings.ToUpper(string(s[:end]))
 	return slices.Contains(sqlStarts, word)
 }
 
-func sniff(head []byte, engine apitypes.BackupKind) (Format, error) {
+func sniff(head, wide []byte, whole bool, engine apitypes.BackupKind) (Format, error) {
 	text := !bytes.ContainsRune(head, 0)
 	var found Format
 	switch {
@@ -184,7 +184,7 @@ func sniff(head []byte, engine apitypes.BackupKind) (Format, error) {
 		found = PostgresSQL
 	case text && (bytes.Contains(head, []byte("MySQL dump")) || bytes.Contains(head, []byte("MariaDB dump"))):
 		found = MySQLSQL
-	case text && !looksLikeSQL(head):
+	case text && !looksLikeSQL(wide, whole):
 		return "", Problem("the upload is text but not SQL (it starts with neither a statement nor a comment); import a dump made by the database's own dump tool")
 	case text:
 		// SQL without a dump tool's header: the database says which.
@@ -294,10 +294,8 @@ func readProblem(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, gzip.ErrChecksum), errors.Is(err, gzip.ErrHeader), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, zstd.ErrMagicMismatch):
+	case errors.Is(err, gzip.ErrChecksum), errors.Is(err, gzip.ErrHeader), errors.Is(err, io.ErrUnexpectedEOF):
 		return Problem("the upload is damaged or cut short: " + err.Error())
-	case errors.Is(err, zstd.ErrWindowSizeExceeded):
-		return Problem("the zstd upload needs more than 128 MB of memory to decompress (zstd --long); compress it without --long")
 	}
 	return err
 }

@@ -41,3 +41,25 @@ func TestHeldDumpImport(t *testing.T) {
 		t.Fatalf("approve: %+v %v, files %v", out, err, h.heldFiles())
 	}
 }
+
+// TestRedisImportRefusesMovedData: a Redis whose running release keeps
+// its AOF elsewhere is refused before it stops, so it keeps running on
+// its own data.
+func TestRedisImportRefusesMovedData(t *testing.T) {
+	h := newHarness(t)
+	cache := h.service("cache", apitypes.CreateServiceRequest{Template: apitypes.TemplateRedis})
+	h.wait(cache, 1)
+	moved := templates[apitypes.TemplateRedis].cmd + " --appenddirname elsewhere"
+	if _, err := h.c.UpdateService(h.ctx, testSystem, cache, apitypes.UpdateServiceRequest{StartCommand: &moved, Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(cache, 2, apitypes.ReleaseActive)
+	_, err := h.c.ImportDump(h.ctx, testSystem, cache, "dump.rdb", strings.NewReader("REDIS0012\xfa"))
+	if CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "changes where it keeps its data") {
+		t.Fatalf("import into a moved AOF: %v", err)
+	}
+	snaps, err := h.c.ServiceSnapshots(h.ctx, testSystem, cache)
+	if err != nil || len(snaps.Snapshots) != 0 {
+		t.Fatalf("snapshots %+v %v, want none", snaps, err)
+	}
+}

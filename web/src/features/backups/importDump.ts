@@ -31,8 +31,7 @@ const fits: Record<Engine, Format[]> = {
 
 /** What the first bytes of a picked file say, as the server reads them. */
 export type Sniffed = {
-  compression?: "gzip" | "zstd";
-  /** Unknown for zstd, which the browser can't decompress: read on upload. */
+  compression?: "gzip";
   format?: Format;
   /** Why the database won't take it. */
   problem?: string;
@@ -68,7 +67,10 @@ async function head(file: File): Promise<{ bytes: Uint8Array; gz: boolean }> {
  */
 export async function sniffDump(file: File, engine: Engine): Promise<Sniffed> {
   const first = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-  if (starts(first, [0x28, 0xb5, 0x2f, 0xfd])) return { compression: "zstd" };
+  if (starts(first, [0x28, 0xb5, 0x2f, 0xfd]))
+    return {
+      problem: "It's compressed with zstd: choose it uncompressed, or gzipped.",
+    };
   if (starts(first, "PK\u0003\u0004"))
     return { problem: "It's a zip file: unzip it and choose the dump inside." };
   const { bytes, gz } = await head(file);

@@ -46,6 +46,7 @@ function DataTab() {
     engine: DataEngine;
     target: string;
   }>();
+  if (dropped && dropped.target !== target) setDropped(undefined);
   const template = !!useService(ref).service.template;
   return (
     <div className="dock-g flex flex-col gap-3">
@@ -68,7 +69,7 @@ function DataTab() {
           }
         />
       </DataSourceContext>
-      {dropped?.target === target && (
+      {dropped && (
         <Suspense fallback={null}>
           <ImportDialog
             key={target}

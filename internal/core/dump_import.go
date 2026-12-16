@@ -175,7 +175,11 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	}
 	// The RDB goes in as the base of the AOF in appendonlydir under the
 	// data directory: a server started otherwise wouldn't read it.
-	if cmd := ss.svc.StartCommand; !strings.Contains(cmd, "--appendonly yes") || strings.Contains(cmd, "appenddirname") || strings.Contains(cmd, "--dir ") {
+	cmd, err := c.runningCommand(ctx, ss)
+	if err != nil {
+		return 0, err
+	}
+	if !strings.Contains(cmd, "--appendonly yes") || strings.Contains(cmd, "appenddirname") || strings.Contains(cmd, "--dir ") {
 		return 0, invalid("%s's start command changes where it keeps its data (--appendonly, --appenddirname or --dir), so an import couldn't put the RDB where it reads it", ss)
 	}
 	safety, safetyVols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, "before importing "+name, 0)
@@ -209,6 +213,23 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	}
 	c.pruneSnapshots(context.WithoutCancel(ctx), ss, 0)
 	return safety.ID, nil
+}
+
+// runningCommand is the start command ss runs with: its active
+// release's (a dock.toml may set it), or its own setting before a release.
+func (c *Core) runningCommand(ctx context.Context, ss svcScope) (string, error) {
+	active, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
+	if store.IsNotFound(err) {
+		return ss.svc.StartCommand, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	cfg, err := c.openConfig(active)
+	if err != nil {
+		return "", err
+	}
+	return cfg.Cmd, nil
 }
 
 func (c *Core) importTarget(ctx context.Context, ss svcScope, t dbTemplate) (dbimport.Target, error) {
