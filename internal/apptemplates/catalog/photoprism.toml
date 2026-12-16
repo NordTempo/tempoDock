@@ -22,7 +22,7 @@ notes = "Sign in as admin with the password you chose. Put photos in the origina
   port = 2342
   health_check_path = "/api/v1/status"
   health_check_timeout_seconds = 300
-  memory_mb = 2048
+  memory_mb = 3072
   depends_on = ["db"]
   volumes = [{ name = "originals", mount_path = "/photoprism/originals" }, { name = "storage", mount_path = "/photoprism/storage" }]
   [services.values]
@@ -35,6 +35,7 @@ notes = "Sign in as admin with the password you chose. Put photos in the origina
     PHOTOPRISM_DATABASE_USER = "root"
     PHOTOPRISM_DATABASE_PASSWORD = "${{db.MARIADB_ROOT_PASSWORD}}"
     PHOTOPRISM_DISABLE_TLS = "true"
+    PHOTOPRISM_WORKERS = "1"
 
 [[services]]
   name = "db"

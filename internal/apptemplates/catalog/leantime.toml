@@ -15,7 +15,7 @@ notes = "Open it to run the short installer, which creates the admin. It starts 
   image = "leantime/leantime:3.18.0@sha256:7cb1bffb6e1e7fc28114a75fd05b647d5c9e136bc315dd9a54b446354fff32be"
   track = '^\d+\.\d+\.\d+$'
   port = 8080
-  memory_mb = 384
+  memory_mb = 512
   depends_on = ["db"]
   volumes = [{ name = "public-userfiles", mount_path = "/var/www/html/public/userfiles" }, { name = "userfiles", mount_path = "/var/www/html/userfiles" }, { name = "plugins", mount_path = "/var/www/html/app/Plugins" }]
   generate = { LEAN_SESSION_PASSWORD = "hex:32" }
@@ -26,6 +26,7 @@ notes = "Open it to run the short installer, which creates the admin. It starts 
     LEAN_DB_PASSWORD = "${{db.MYSQL_ROOT_PASSWORD}}"
     LEAN_DB_DATABASE = "${{db.MYSQL_DATABASE}}"
     LEAN_DB_PORT = "3306"
+    LEAN_SESSION_SECURE = "true"
 
 [[services]]
   name = "db"
