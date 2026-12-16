@@ -1,0 +1,26 @@
+name = "piwigo"
+title = "Piwigo"
+summary = "Photo gallery with albums, tags and who sees what"
+category = "media"
+website = "https://piwigo.org"
+license = "GPL-2.0"
+revision = 2
+main = "app"
+domain = true
+private = true
+notes = "Open it to run the installer, which creates the admin. For the database, enter your service's name followed by -db as the host (piwigo-db), root as the user, the db service's MARIADB_ROOT_PASSWORD variable as the password and app as the database name. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "piwigo/piwigo:16.5.0b@sha256:ab7d95dbdf8a3555332f938e6a3cf8895a37fa25391d81ed1c0edd9069cc81ae"
+  track = '^\d+\.\d+\.\d+[a-z]?$'
+  port = 80
+  memory_mb = 512
+  depends_on = ["db"]
+  volumes = [{ name = "piwigo", mount_path = "/var/www/html/piwigo" }]
+  [services.values]
+    TZ = "UTC"
+
+[[services]]
+  name = "db"
+  template = "mariadb"

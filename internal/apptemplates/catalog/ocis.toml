@@ -1,0 +1,34 @@
+name = "ocis"
+title = "ownCloud Infinite Scale"
+summary = "File sync and sharing with spaces, and desktop and mobile apps"
+category = "files"
+website = "https://owncloud.com/infinite-scale/"
+license = "Apache-2.0"
+revision = 2
+main = "app"
+domain = true
+notes = "Sign in as admin with the password you chose; it is set on the first start only, so change it later in the web interface. Add people under Users in the admin settings."
+
+[[inputs]]
+  key = "IDM_ADMIN_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "owncloud/ocis:8.2.4@sha256:18142e94959e76244301b8705bdffbbd1830a6cc8e605dc6fc560bd45bb80b2e"
+  track = '^\d+\.\d+\.\d+$'
+  port = 9200
+  health_check_path = "/status.php"
+  health_check_timeout_seconds = 180
+  memory_mb = 1024
+  volumes = [{ name = "data", mount_path = "/var/lib/ocis" }]
+  generate = { OCIS_JWT_SECRET = "hex:32", OCIS_MACHINE_AUTH_API_KEY = "hex:32", OCIS_SYSTEM_USER_API_KEY = "hex:32", OCIS_TRANSFER_SECRET = "hex:32", THUMBNAILS_TRANSFER_TOKEN = "hex:32", COLLABORATION_WOPI_SECRET = "hex:32", OCIS_SERVICE_ACCOUNT_SECRET = "hex:32", OCIS_LDAP_BIND_PASSWORD = "hex:24", OCIS_SYSTEM_USER_ID = "uuid", OCIS_ADMIN_USER_ID = "uuid", OCIS_SERVICE_ACCOUNT_ID = "uuid", GRAPH_APPLICATION_ID = "uuid", STORAGE_USERS_MOUNT_ID = "uuid" }
+  [services.values]
+    OCIS_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    OCIS_INSECURE = "false"
+    PROXY_TLS = "false"
+    GATEWAY_STORAGE_USERS_MOUNT_ID = "${{app.STORAGE_USERS_MOUNT_ID}}"
+    IDM_SVC_PASSWORD = "${{app.OCIS_LDAP_BIND_PASSWORD}}"
+    IDM_REVASVC_PASSWORD = "${{app.OCIS_LDAP_BIND_PASSWORD}}"
+    IDM_IDPSVC_PASSWORD = "${{app.OCIS_LDAP_BIND_PASSWORD}}"

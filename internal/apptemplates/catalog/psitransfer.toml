@@ -1,0 +1,32 @@
+name = "psitransfer"
+title = "PsiTransfer"
+summary = "Share files by link, with expiry, passwords and one-time downloads"
+category = "files"
+website = "https://github.com/psi-4ward/psitransfer"
+license = "BSD-2-Clause"
+revision = 2
+main = "app"
+domain = true
+notes = "Uploading asks for the upload password you chose; anyone with a share link can download until it expires. With an admin password, /admin lists every upload."
+
+[[inputs]]
+  key = "PSITRANSFER_UPLOAD_PASS"
+  label = "Upload password"
+  kind = "secret"
+  help = "Needed to upload; downloads only need the link"
+
+[[inputs]]
+  key = "PSITRANSFER_ADMIN_PASS"
+  label = "Admin password"
+  kind = "secret"
+  optional = true
+  help = "Opens /admin, which lists every upload"
+
+[[services]]
+  name = "app"
+  image = "psitrax/psitransfer:v2.4.6@sha256:382ec8700be82dc348f47d2a20da7557ff106cdcb7614a234eafb2ee301c3efe"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/"
+  memory_mb = 256
+  volumes = [{ name = "data", mount_path = "/data" }]

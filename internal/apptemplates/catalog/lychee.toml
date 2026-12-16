@@ -1,0 +1,40 @@
+name = "lychee"
+title = "Lychee"
+summary = "Photo gallery: upload, sort into albums and share"
+category = "media"
+website = "https://lycheeorg.dev"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Open it to create the admin account. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/lycheeorg/lychee:v7.13.1@sha256:836e3bb22f02295180b92d382191954845df9993bb73f81e71d394bf0dd0ece1"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 8000
+  health_check_path = "/up"
+  health_check_timeout_seconds = 300
+  memory_mb = 1024
+  depends_on = ["db"]
+  volumes = [{ name = "uploads", mount_path = "/app/public/uploads" }, { name = "logs", mount_path = "/app/storage/logs" }, { name = "dist", mount_path = "/app/public/dist" }]
+  generate = { LYCHEE_KEY = "base64:32" }
+  [services.values]
+    APP_KEY = "base64:${{app.LYCHEE_KEY}}"
+    APP_ENV = "production"
+    APP_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    APP_FORCE_HTTPS = "true"
+    TRUSTED_PROXIES = "*"
+    DB_CONNECTION = "mysql"
+    DB_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    DB_PORT = "3306"
+    DB_DATABASE = "${{db.MARIADB_DATABASE}}"
+    DB_USERNAME = "root"
+    DB_PASSWORD = "${{db.MARIADB_ROOT_PASSWORD}}"
+    AI_VISION_ENABLED = "false"
+
+[[services]]
+  name = "db"
+  template = "mariadb"

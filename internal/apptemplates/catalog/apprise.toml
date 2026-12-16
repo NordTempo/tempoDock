@@ -1,0 +1,35 @@
+name = "apprise"
+title = "Apprise API"
+summary = "One API that sends notifications to over a hundred services"
+category = "monitoring"
+website = "https://github.com/caronc/apprise-api"
+license = "MIT"
+revision = 2
+main = "app"
+domain = true
+notes = "Sign in with the admin user and password you chose, and save the services to notify under a configuration ID. Other apps post to /notify/ID with that login (Basic Auth), or with a login you give the configuration under Authentication."
+
+[[inputs]]
+  key = "APPRISE_USER"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+  help = "No colons"
+
+[[inputs]]
+  key = "APPRISE_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "caronc/apprise:2.4.0@sha256:f45f635d939ec647b5f99a410020ee8fc17eea122290137072d3b5825af0703f"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8000
+  memory_mb = 512
+  volumes = [{ name = "config", mount_path = "/config" }, { name = "attach", mount_path = "/attach" }]
+  [services.values]
+    APPRISE_AUTH_REQUIRED = "yes"
+    APPRISE_STATEFUL_MODE = "simple"
+    APPRISE_WORKER_COUNT = "1"
+    APPRISE_TRUSTED_ORIGINS = "https://${{app.DOCK_PUBLIC_DOMAIN}}"

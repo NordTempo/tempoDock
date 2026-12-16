@@ -1,0 +1,46 @@
+name = "zitadel"
+title = "ZITADEL"
+summary = "Identity and access management: SSO with OIDC, SAML and passkeys"
+category = "security"
+website = "https://zitadel.com"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in at /ui/console with the admin email and password you chose. Its domain is set when it first starts: to move it to another domain later, add that domain to the instance first."
+
+[[inputs]]
+  key = "ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME"
+  label = "Admin email"
+  kind = "email"
+
+[[inputs]]
+  key = "ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+  help = "At least 8 characters, with an upper and a lower case letter, a digit and a symbol"
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/zitadel/zitadel:v4.22.1@sha256:51439038cac3dfeaf866581875ef38152538cc9068f66eed8066581f303cb228"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 8080
+  health_check_path = "/debug/healthz"
+  health_check_timeout_seconds = 300
+  memory_mb = 768
+  depends_on = ["db"]
+  start_command = '["start-from-init", "--masterkeyFromEnv", "--tlsMode", "external"]'
+  generate = { ZITADEL_MASTERKEY = "hex:16" }
+  [services.values]
+    ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_ALLOWREGISTER = "false"
+    ZITADEL_DATABASE_POSTGRES_DSN = "${{db.DATABASE_URL}}?sslmode=disable"
+    ZITADEL_EXTERNALDOMAIN = "${{app.DOCK_PUBLIC_DOMAIN}}"
+    ZITADEL_EXTERNALPORT = "443"
+    ZITADEL_EXTERNALSECURE = "true"
+    ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED = "false"
+    ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED = "false"
+    ZITADEL_SERVICEPING_ENABLED = "false"
+
+[[services]]
+  name = "db"
+  template = "postgres"
