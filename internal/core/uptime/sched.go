@@ -53,9 +53,10 @@ func (h *entries) Pop() any {
 // Run is the scheduler until ctx ends: one goroutine and one timer, armed
 // for the next due check only while checks exist. With none it waits on
 // its kick channel, without a timer or a server watch, so an install
-// without checks has no wake-ups (unless a load failed: see below). A kick (a check added or removed, a
-// service archived) or a server event (one joined, connected, left)
-// reloads the checks and servers. A due check is probed in its own
+// without checks has no wake-ups unless a load failed (see below). A
+// kick (a check added or removed, a service archived) or a server event
+// (one joined, connected, left) reloads the checks and servers. A due
+// check is probed in its own
 // goroutine (at most 8 at once and 2 per organization; past that it is
 // skipped that round) and is next due an interval after it was due, so a
 // slow probe doesn't drift its schedule; a check whose probe still runs
