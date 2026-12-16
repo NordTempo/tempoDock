@@ -58,6 +58,17 @@ kind is taken from its environments; a project whose environments of one
 kind were already spread over servers keeps them there, and new ones follow
 the most recently created.
 
+## Every container on a server
+
+A server's page lists every container Docker has there, not only Dock's:
+your services' (linked to them), Dock's own (BuildKit, the registry,
+jobs), and anything else running on the machine, with its image, status,
+published ports, CPU and memory. The list refreshes while it is open.
+
+```sh
+dock server containers homelab
+```
+
 ## A root shell on a server
 
 An operator can open a root shell on a server without SSH, over the same

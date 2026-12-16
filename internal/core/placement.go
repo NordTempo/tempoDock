@@ -319,6 +319,9 @@ func (o offlineRuntime) Inspect(context.Context, string) (node.Container, error)
 	return node.Container{}, o.err
 }
 func (o offlineRuntime) List(context.Context) ([]node.Container, error) { return nil, o.err }
+func (o offlineRuntime) AllContainers(context.Context) ([]node.HostContainer, error) {
+	return nil, o.err
+}
 func (o offlineRuntime) ReleaseContainers(context.Context, node.Labels) ([]string, error) {
 	return nil, o.err
 }

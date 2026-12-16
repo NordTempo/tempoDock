@@ -97,6 +97,7 @@ type Runtime struct {
 	host       node.HostStats
 	hostSet    bool
 	ctrStats   map[string]node.ContainerStats
+	others     map[string]*otherContainer
 	statsCalls atomic.Int64
 
 	analytics fakeAnalytics
@@ -1730,34 +1731,6 @@ func (r *Runtime) fakeMemoryParts() (parts []node.MemoryPart, used uint64) {
 	}
 	slices.SortStableFunc(parts, func(a, b node.MemoryPart) int { return cmp.Compare(b.Bytes, a.Bytes) })
 	return parts, used
-}
-
-// ContainerStats implements node.Stats.
-func (r *Runtime) ContainerStats(_ context.Context, ids []string) ([]node.ContainerStats, error) {
-	r.statsCalls.Add(1)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var out []node.ContainerStats
-	now := time.Now()
-	for _, id := range ids {
-		c, ok := r.containers[id]
-		if !ok {
-			continue
-		}
-		if s, ok := r.ctrStats[id]; ok {
-			out = append(out, s)
-			continue
-		}
-		if c.State != node.StateRunning {
-			continue
-		}
-		s := node.ContainerStats{
-			ID: id, Time: now, CPUUsec: uint64(now.Sub(c.StartedAt).Microseconds() / 4), //nolint:gosec // started in the past
-			Memory: 64 << 20, MemoryLimit: uint64(r.specs[id].Resources.MemoryBytes), //nolint:gosec // limits are positive
-		}
-		out = append(out, s)
-	}
-	return out, nil
 }
 
 var demoLogLines = sync.OnceValue(func() []string {

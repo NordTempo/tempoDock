@@ -171,6 +171,7 @@ decided.
 | [2026-12-16-import-a-dump](2026-12-16-import-a-dump.md) | Import a dump into a database | accepted |
 | [2026-12-16-larger-app-catalog](2026-12-16-larger-app-catalog.md) | A larger app catalog | accepted |
 | [2026-12-16-recover-from-sftp-webdav](2026-12-16-recover-from-sftp-webdav.md) | Recover a lost server from SFTP and WebDAV backups | accepted |
+| [2026-12-16-server-containers](2026-12-16-server-containers.md) | Every container on a server (`dock server containers`) | accepted |
 | [2026-12-16-watch-paths](2026-12-16-watch-paths.md) | Watch paths | accepted |
 
 ## Template

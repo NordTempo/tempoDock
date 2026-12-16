@@ -3937,6 +3937,34 @@
         ],
         "type": "object"
       },
+      "ContainerPort": {
+        "additionalProperties": false,
+        "properties": {
+          "container_port": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "host_ip": {
+            "type": "string"
+          },
+          "host_port": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "protocol": {
+            "examples": [
+              "tcp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "host_port",
+          "container_port",
+          "protocol"
+        ],
+        "type": "object"
+      },
       "ControlPlaneBackup": {
         "additionalProperties": false,
         "properties": {
@@ -16692,6 +16720,110 @@
           "projects",
           "environments",
           "tunnel_port"
+        ],
+        "type": "object"
+      },
+      "ServerContainer": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "enum": [
+              "service",
+              "dock",
+              "another_install",
+              "none"
+            ],
+            "type": "string"
+          },
+          "ports": {
+            "items": {
+              "$ref": "#/components/schemas/ContainerPort"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "project": {
+            "type": "string"
+          },
+          "role": {
+            "examples": [
+              "BuildKit"
+            ],
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "state": {
+            "examples": [
+              "running"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "examples": [
+              "Up 3 hours (healthy)"
+            ],
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/ServiceUsage"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "image",
+          "state",
+          "status",
+          "created_at",
+          "ports",
+          "owner"
+        ],
+        "type": "object"
+      },
+      "ServerContainers": {
+        "additionalProperties": false,
+        "properties": {
+          "containers": {
+            "items": {
+              "$ref": "#/components/schemas/ServerContainer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "containers",
+          "read_at"
         ],
         "type": "object"
       },
@@ -84904,6 +85036,136 @@
           }
         ],
         "summary": "Update a server",
+        "tags": [
+          "servers"
+        ]
+      }
+    },
+    "/api/v1/servers/{server}/containers": {
+      "get": {
+        "description": "Every container Docker has on the server, running or not: services', Dock's own (BuildKit, the registry, jobs), another Dock install's and every other, with Docker's state, published ports and the running ones' CPU and memory. Services' first, then Dock's, then the rest. One Docker list call and a cgroup read: cheap enough to poll. 503 while the server is offline. Operators only.",
+        "operationId": "list-server-containers",
+        "parameters": [
+          {
+            "description": "Organization slug to act in (or the Dock-Org header). Optional for a token, which belongs to one, and for a user with one organization.",
+            "in": "query",
+            "name": "org",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Server name",
+            "in": "path",
+            "name": "server",
+            "required": true,
+            "schema": {
+              "description": "Server name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerContainers"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session": []
+          }
+        ],
+        "summary": "Every container on a server",
         "tags": [
           "servers"
         ]

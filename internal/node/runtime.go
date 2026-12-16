@@ -116,8 +116,9 @@ type TunnelSpec struct {
 
 // Containers manages platform-owned containers, networks and volumes.
 // Implementations must only ever see or touch resources carrying the
-// LabelManaged label.
+// LabelManaged label, except through Host.
 type Containers interface {
+	Host
 	// Pull makes an image available locally, writing progress to logs.
 	// It returns the image's content-addressed ID (sha256:...). At most one
 	// PullOptions is used; none pulls anonymously.
@@ -270,17 +271,6 @@ type Containers interface {
 	// once the caller's end of the stream frees it. On a remote server
 	// since node protocol 39; an older node's error says to upgrade it.
 	Exec(ctx context.Context, req ExecRequest) (int, error)
-
-	// HostShell runs a root login shell on the server itself (`dock
-	// server shell`), connected to its caller through req.Stream, and
-	// returns its exit code once it ended. It runs in a privileged
-	// container of req.Image (which needs busybox's nsenter) in the
-	// host's namespaces, labeled a job of req.Labels' control plane;
-	// removing that container when the shell exits or ctx ends kills
-	// everything the session started that systemd doesn't own. Nothing
-	// it shows is logged. On a remote server since node protocol 44; an
-	// older node's error says to upgrade it.
-	HostShell(ctx context.Context, req HostShellRequest) (int, error)
 
 	// EnsureSidecar runs a container Dock owns next to a service (ADR
 	// 0093: a Postgres database's WAL archiver): spec's image and
