@@ -4,10 +4,11 @@ summary = "Collaborative Markdown notes, edited live together"
 category = "docs"
 website = "https://hedgedoc.org"
 license = "AGPL-3.0"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Register with email and password. CMD_ALLOW_ANONYMOUS=false keeps people without an account out."
+private = true
+notes = "Register with email and password. CMD_ALLOW_ANONYMOUS=false keeps people without an account out. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

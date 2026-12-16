@@ -4,10 +4,11 @@ summary = "Catches outgoing email for testing"
 category = "dev"
 website = "https://mailpit.axllent.org"
 license = "MIT"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Other services send mail to this service on port 1025, without TLS. Turn on access protection for the inbox (Settings, Domains)."
+private = true
+notes = "Other services send mail to this service on port 1025, without TLS. The inbox has no sign-in of its own, so it stays behind your Dock sign-in (Settings, Domains)."
 
 [[services]]
   name = "app"

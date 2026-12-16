@@ -4,10 +4,11 @@ summary = "Coding time statistics from your editor's WakaTime plugin"
 category = "dev"
 website = "https://wakapi.dev"
 license = "MIT"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Sign up, then point the WakaTime plugin at https://YOUR-DOMAIN/api with your Wakapi API key."
+private = true
+notes = "Sign up, then point the WakaTime plugin at https://YOUR-DOMAIN/api with your Wakapi API key. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

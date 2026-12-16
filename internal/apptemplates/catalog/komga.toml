@@ -4,10 +4,11 @@ summary = "Media server for comics, manga and e-books"
 category = "media"
 website = "https://komga.org"
 license = "MIT"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Open it to create the admin account, then add libraries from /data."
+private = true
+notes = "Open it to create the admin account, then add libraries from /data. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

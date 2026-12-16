@@ -4,10 +4,11 @@ summary = "Bookmarks, notes and images, archived, searchable and tagged"
 category = "personal"
 website = "https://karakeep.app"
 license = "AGPL-3.0"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "The first account you sign up with becomes the admin; set DISABLE_SIGNUPS=true after if nobody else should. Automatic tags need an AI provider: set OPENAI_API_KEY or OLLAMA_BASE_URL."
+private = true
+notes = "The first account you sign up with becomes the admin; set DISABLE_SIGNUPS=true after if nobody else should. Automatic tags need an AI provider: set OPENAI_API_KEY or OLLAMA_BASE_URL. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

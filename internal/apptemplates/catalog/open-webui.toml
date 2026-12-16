@@ -4,10 +4,11 @@ summary = "Chat interface for any OpenAI-compatible API"
 category = "ai"
 website = "https://openwebui.com"
 license = "BSD-3-Clause with a branding clause"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "The first account you register becomes the admin."
+private = true
+notes = "The first account you register becomes the admin. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[inputs]]
   key = "OPENAI_API_BASE_URL"

@@ -4,10 +4,11 @@ summary = "Password manager compatible with Bitwarden apps"
 category = "security"
 website = "https://github.com/dani-garcia/vaultwarden"
 license = "AGPL-3.0"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Create your account, then turn sign-ups off (SIGNUPS_ALLOWED=false). The admin page is /admin with the ADMIN_TOKEN variable."
+private = true
+notes = "Create your account, then turn sign-ups off (SIGNUPS_ALLOWED=false). The admin page is /admin with the ADMIN_TOKEN variable. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[inputs]]
   key = "SIGNUPS_ALLOWED"

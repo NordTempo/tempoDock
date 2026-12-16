@@ -4,10 +4,11 @@ summary = "Home inventory: what you own, where it is, warranties"
 category = "personal"
 website = "https://homebox.software"
 license = "AGPL-3.0"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Register your account, then set HBOX_OPTIONS_ALLOW_REGISTRATION=false if nobody else should."
+private = true
+notes = "Register your account, then set HBOX_OPTIONS_ALLOW_REGISTRATION=false if nobody else should. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

@@ -4,10 +4,11 @@ summary = "Recipes, meal plans and shopping lists"
 category = "personal"
 website = "https://tandoor.dev"
 license = "AGPL-3.0 with Commons Clause"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Open it to create the admin user."
+private = true
+notes = "Open it to create the admin user. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

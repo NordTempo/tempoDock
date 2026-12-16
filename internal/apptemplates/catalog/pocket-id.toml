@@ -4,10 +4,11 @@ summary = "OIDC provider that signs in with passkeys"
 category = "security"
 website = "https://pocket-id.org"
 license = "BSD-2-Clause"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Open /setup to create the admin account and its passkey."
+private = true
+notes = "Open /setup to create the admin account and its passkey. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

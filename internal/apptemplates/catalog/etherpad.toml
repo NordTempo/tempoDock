@@ -4,10 +4,11 @@ summary = "Real-time collaborative text editor"
 category = "docs"
 website = "https://etherpad.org"
 license = "Apache-2.0"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Anyone who opens it can create and edit pads; to require a sign-in, set REQUIRE_AUTHENTICATION=true and USER_PASSWORD (user: user). The admin page is /admin, as admin with the password you chose; settings changed there are lost on redeploy, so set them as variables."
+private = true
+notes = "It starts behind your Dock sign-in. Before opening it to everyone with `dock access public`, set REQUIRE_AUTHENTICATION=true and USER_PASSWORD (user: user), or anyone can create and edit pads. The admin page is /admin, as admin with the password you chose; settings changed there are lost on redeploy, so set them as variables."
 
 [[inputs]]
   key = "ADMIN_PASSWORD"

@@ -4,10 +4,11 @@ summary = "Dashboards and questions over your databases"
 category = "internal tools"
 website = "https://www.metabase.com"
 license = "AGPL-3.0"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Open it and create the admin account. Its first start takes a minute or two."
+private = true
+notes = "Open it and create the admin account. Its first start takes a minute or two. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

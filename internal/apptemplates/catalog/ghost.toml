@@ -4,10 +4,11 @@ summary = "Publishing platform for blogs and newsletters"
 category = "content"
 website = "https://ghost.org"
 license = "MIT"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Open /ghost to create the owner account. Set up email (mail__ variables) before sending newsletters."
+private = true
+notes = "Open /ghost to create the owner account. Set up email (mail__ variables) before sending newsletters. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

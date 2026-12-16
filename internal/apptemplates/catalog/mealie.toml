@@ -4,10 +4,11 @@ summary = "Recipes, meal plans and shopping lists"
 category = "personal"
 website = "https://mealie.io"
 license = "AGPL-3.0"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Sign in as changeme@example.com with the password MyPassword and change both at once."
+private = true
+notes = "Sign in as changeme@example.com with the password MyPassword and change both at once. It starts behind your Dock sign-in; once you've changed the password, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

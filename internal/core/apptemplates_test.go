@@ -271,3 +271,51 @@ func TestOrgTemplates(t *testing.T) {
 		t.Fatalf("removed: %v", err)
 	}
 }
+
+// A private template's main service starts behind a Dock login, already
+// on its first route, and opens to everyone like any other service.
+func TestUseAppTemplatePrivate(t *testing.T) {
+	h := newHarness(t)
+	h.service("web", apitypes.CreateServiceRequest{Image: "web:1"})
+	file := `name = "notes"
+title = "Notes"
+summary = "Notes"
+category = "docs"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+private = true
+
+[[services]]
+  name = "app"
+  image = "notes:1"
+  port = 3000
+`
+	if _, err := h.c.SaveAppTemplate(h.ctx, testSystem, apitypes.SaveTemplateRequest{File: file}); err != nil {
+		t.Fatal(err)
+	}
+	// A project file can't carry the login, so it says how to set it.
+	plan, err := h.c.UseAppTemplate(h.ctx, testSystem, EnvRef{"shop", "production"}, "notes", apitypes.UseTemplateRequest{Plan: true, Domain: "notes.example.com"})
+	if err != nil || !strings.Contains(plan.File, "dock access login -s notes") {
+		t.Fatalf("plan file: %v\n%s", err, plan.File)
+	}
+	res, err := h.c.UseAppTemplate(h.ctx, testSystem, EnvRef{"shop", "production"}, "notes", apitypes.UseTemplateRequest{Domain: "notes.example.com"})
+	if err != nil || len(res.Failed) != 0 {
+		t.Fatalf("use: %v %+v", err, res.Failed)
+	}
+	app := ServiceRef{"shop", "production", "notes"}
+	h.wait(app, 1)
+	if a, err := h.c.ServiceAccess(h.ctx, testSystem, app); err != nil || a.Mode != apitypes.AccessLogin {
+		t.Fatalf("access: %+v %v", a, err)
+	}
+	if r := h.routeOf("notes.example.com"); r.Access == nil || len(r.Access.Key) == 0 {
+		t.Fatalf("route: %+v", r.Access)
+	}
+	if _, err := h.c.SetServiceAccess(h.ctx, testSystem, app, apitypes.SetAccessRequest{Mode: apitypes.AccessPublic}); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.routeOf("notes.example.com"); r.Access != nil {
+		t.Fatalf("opened route: %+v", r.Access)
+	}
+}

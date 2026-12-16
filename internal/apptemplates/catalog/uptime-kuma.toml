@@ -4,10 +4,11 @@ summary = "Uptime monitoring with notifications and status pages"
 category = "monitoring"
 website = "https://uptime.kuma.pet"
 license = "MIT"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Open it and create the admin account on the first screen; pick SQLite as the database."
+private = true
+notes = "Open it and create the admin account on the first screen; pick SQLite as the database. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

@@ -4,10 +4,11 @@ summary = "Quick notes with Markdown, like a private timeline"
 category = "docs"
 website = "https://usememos.com"
 license = "MIT"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "The first account you register becomes the admin."
+private = true
+notes = "The first account you register becomes the admin. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

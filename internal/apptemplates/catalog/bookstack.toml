@@ -4,10 +4,11 @@ summary = "Wiki organised as shelves, books and pages"
 category = "docs"
 website = "https://www.bookstackapp.com"
 license = "MIT"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Sign in as admin@admin.com with the password password and change both at once."
+private = true
+notes = "Sign in as admin@admin.com with the password password and change both at once. It starts behind your Dock sign-in; once you've changed the password, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

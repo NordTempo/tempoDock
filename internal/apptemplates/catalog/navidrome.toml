@@ -4,10 +4,11 @@ summary = "Music server and streamer that works with Subsonic apps"
 category = "media"
 website = "https://www.navidrome.org"
 license = "GPL-3.0"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Open it to create the admin user. Music goes in the music volume."
+private = true
+notes = "Open it to create the admin user. Music goes in the music volume. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"
