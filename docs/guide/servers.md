@@ -61,7 +61,9 @@ the most recently created.
 ## A root shell on a server
 
 An operator can open a root shell on a server without SSH, over the same
-link Dock already uses:
+link Dock already uses. In the console, turn it on in the server's
+Shell section, then press Shell in the server's bar: the terminal gets its
+own page, which you can keep open in a second tab. From the CLI:
 
 ```sh
 dock server update homelab --shell   # every server starts with it off
@@ -71,8 +73,10 @@ dock server update homelab --no-shell
 
 The shell is the server's own (bash where it has one), as root, in
 `/root`, outside the sandbox the dock service runs in. It needs a
-person: an operator's platform login (`dock login --platform`), never a
-token, so an agent can't open one. Every session is in
+person: an operator signed in to the console, or with a platform login
+(`dock login --platform`), never a token, so an agent can't open one.
+The console asks you to confirm who you are first when you signed in more
+than 15 minutes ago. Every session is in
 the platform's audit log as `server.shell`; what it shows isn't kept.
 It ends when the shell exits, when you leave, when shells are turned off
 on the server or your access changes, and after 24 hours, and ending it

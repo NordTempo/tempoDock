@@ -97,6 +97,7 @@ factor) and then carries on. Sensitive means:
 - Operators creating, resetting, disabling or deleting accounts.
 - Changing the organization's or the platform's sign-in policy.
 - Adding or removing factors and recovery codes.
+- Opening a root shell on a server.
 
 Tokens never ask: a token is its own credential, and creating it was the
 check.

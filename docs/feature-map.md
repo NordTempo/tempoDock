@@ -100,6 +100,7 @@ parameter a real value, as in
 | Servers › Security | `/console/security` | console | Servers | routes/_app.console.security.tsx, features/console, features/security |  |
 | Servers | `/console/servers` | console | Servers | routes/_app.console.servers.tsx, features/console, features/servers |  |
 | console › servers › one | `/console/servers/$server` | console | Servers | routes/_app.console.servers_.$server.tsx, features/builders, features/servers, features/service, features/stats |  |
+| servers › shell | `/console/servers/$server/shell` | console | Servers | routes/_app.console.servers_.$server_.shell.tsx, features/shell |  |
 | People and access › Sign-in | `/console/sign-in` | console | Servers | routes/_app.console.sign-in.tsx, features/console |  |
 | Backups and storage › Storage | `/console/storage` | console | Servers | routes/_app.console.storage.tsx, features/console, features/storage |  |
 | People and access › Tokens | `/console/tokens` | console | Servers | routes/_app.console.tokens.tsx, features/console |  |

@@ -92,6 +92,7 @@ import { Route as AppOrgProjectSettingsLogDrainsRouteImport } from './routes/_ap
 import { Route as AppOrgProjectSettingsPreviewsRouteImport } from './routes/_app.$org.$project.settings.previews'
 import { Route as AppOrgAnalyticsProjectSiteRouteImport } from './routes/_app.$org.analytics.$project.$site'
 import { Route as AppOrgHelpGuidePageRouteImport } from './routes/_app.$org.help.guide.$page'
+import { Route as AppConsoleServersServerShellRouteImport } from './routes/_app.console.servers_.$server_.shell'
 import { Route as AppOrgProjectEnvironmentServiceIndexRouteImport } from './routes/_app.$org.$project.$environment.$service.index'
 import { Route as AppOrgProjectEnvironmentServiceAnalyticsRouteImport } from './routes/_app.$org.$project.$environment.$service.analytics'
 import { Route as AppOrgProjectEnvironmentServiceAuditRouteImport } from './routes/_app.$org.$project.$environment.$service.audit'
@@ -568,6 +569,12 @@ const AppOrgHelpGuidePageRoute = AppOrgHelpGuidePageRouteImport.update({
   path: '/guide/$page',
   getParentRoute: () => AppOrgHelpRoute,
 } as any)
+const AppConsoleServersServerShellRoute =
+  AppConsoleServersServerShellRouteImport.update({
+    id: '/servers_/$server_/shell',
+    path: '/servers/$server/shell',
+    getParentRoute: () => AppConsoleRoute,
+  } as any)
 const AppOrgProjectEnvironmentServiceIndexRoute =
   AppOrgProjectEnvironmentServiceIndexRouteImport.update({
     id: '/',
@@ -944,6 +951,7 @@ export interface FileRoutesByFullPath {
   '/$org/$project/settings/previews': typeof AppOrgProjectSettingsPreviewsRoute
   '/$org/analytics/$project/$site': typeof AppOrgAnalyticsProjectSiteRouteWithChildren
   '/$org/help/guide/$page': typeof AppOrgHelpGuidePageRoute
+  '/console/servers/$server/shell': typeof AppConsoleServersServerShellRoute
   '/$org/$project/$environment/': typeof AppOrgProjectEnvironmentIndexRoute
   '/$org/$project/settings/': typeof AppOrgProjectSettingsIndexRoute
   '/$org/$project/$environment/$service/analytics': typeof AppOrgProjectEnvironmentServiceAnalyticsRoute
@@ -1070,6 +1078,7 @@ export interface FileRoutesByTo {
   '/$org/$project/settings/log-drains': typeof AppOrgProjectSettingsLogDrainsRoute
   '/$org/$project/settings/previews': typeof AppOrgProjectSettingsPreviewsRoute
   '/$org/help/guide/$page': typeof AppOrgHelpGuidePageRoute
+  '/console/servers/$server/shell': typeof AppConsoleServersServerShellRoute
   '/$org/$project/$environment': typeof AppOrgProjectEnvironmentIndexRoute
   '/$org/$project/settings': typeof AppOrgProjectSettingsIndexRoute
   '/$org/$project/$environment/$service/analytics': typeof AppOrgProjectEnvironmentServiceAnalyticsRoute
@@ -1203,6 +1212,7 @@ export interface FileRoutesById {
   '/_app/$org/$project/settings/previews': typeof AppOrgProjectSettingsPreviewsRoute
   '/_app/$org/analytics/$project/$site': typeof AppOrgAnalyticsProjectSiteRouteWithChildren
   '/_app/$org/help/guide/$page': typeof AppOrgHelpGuidePageRoute
+  '/_app/console/servers_/$server_/shell': typeof AppConsoleServersServerShellRoute
   '/_app/$org/$project/$environment/': typeof AppOrgProjectEnvironmentIndexRoute
   '/_app/$org/$project/settings/': typeof AppOrgProjectSettingsIndexRoute
   '/_app/$org/$project/$environment/$service/analytics': typeof AppOrgProjectEnvironmentServiceAnalyticsRoute
@@ -1338,6 +1348,7 @@ export interface FileRouteTypes {
     | '/$org/$project/settings/previews'
     | '/$org/analytics/$project/$site'
     | '/$org/help/guide/$page'
+    | '/console/servers/$server/shell'
     | '/$org/$project/$environment/'
     | '/$org/$project/settings/'
     | '/$org/$project/$environment/$service/analytics'
@@ -1464,6 +1475,7 @@ export interface FileRouteTypes {
     | '/$org/$project/settings/log-drains'
     | '/$org/$project/settings/previews'
     | '/$org/help/guide/$page'
+    | '/console/servers/$server/shell'
     | '/$org/$project/$environment'
     | '/$org/$project/settings'
     | '/$org/$project/$environment/$service/analytics'
@@ -1596,6 +1608,7 @@ export interface FileRouteTypes {
     | '/_app/$org/$project/settings/previews'
     | '/_app/$org/analytics/$project/$site'
     | '/_app/$org/help/guide/$page'
+    | '/_app/console/servers_/$server_/shell'
     | '/_app/$org/$project/$environment/'
     | '/_app/$org/$project/settings/'
     | '/_app/$org/$project/$environment/$service/analytics'
@@ -2242,6 +2255,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/$org/help/guide/$page'
       preLoaderRoute: typeof AppOrgHelpGuidePageRouteImport
       parentRoute: typeof AppOrgHelpRoute
+    }
+    '/_app/console/servers_/$server_/shell': {
+      id: '/_app/console/servers_/$server_/shell'
+      path: '/servers/$server/shell'
+      fullPath: '/console/servers/$server/shell'
+      preLoaderRoute: typeof AppConsoleServersServerShellRouteImport
+      parentRoute: typeof AppConsoleRoute
     }
     '/_app/$org/$project/$environment/$service/': {
       id: '/_app/$org/$project/$environment/$service/'
@@ -2939,6 +2959,7 @@ interface AppConsoleRouteChildren {
   AppConsoleIndexRoute: typeof AppConsoleIndexRoute
   AppConsoleBuildersServerRoute: typeof AppConsoleBuildersServerRoute
   AppConsoleServersServerRoute: typeof AppConsoleServersServerRoute
+  AppConsoleServersServerShellRoute: typeof AppConsoleServersServerShellRoute
 }
 
 const AppConsoleRouteChildren: AppConsoleRouteChildren = {
@@ -2966,6 +2987,7 @@ const AppConsoleRouteChildren: AppConsoleRouteChildren = {
   AppConsoleIndexRoute: AppConsoleIndexRoute,
   AppConsoleBuildersServerRoute: AppConsoleBuildersServerRoute,
   AppConsoleServersServerRoute: AppConsoleServersServerRoute,
+  AppConsoleServersServerShellRoute: AppConsoleServersServerShellRoute,
 }
 
 const AppConsoleRouteWithChildren = AppConsoleRoute._addFileChildren(

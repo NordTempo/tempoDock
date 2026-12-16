@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { lazy, memo, Suspense, useMemo, useState } from "react";
 import { ApiError } from "../api/client";
-import { queries, useServer, useServers } from "../data/queries";
+import { queries, useIsOperator, useServer, useServers } from "../data/queries";
 import type {
   Server,
   ServerDetail,
@@ -36,6 +36,7 @@ import {
   validateRange,
 } from "../features/stats/series";
 import { useOrg } from "../shell/location";
+import { CliHint } from "../ui/CliHint";
 import { ago, bytes, pct, plural, size } from "../ui/format";
 import {
   Act,
@@ -108,6 +109,8 @@ function ServerNotFound() {
  * usage with the range's lines, then one row per section that says its
  * state and opens in place. Drain is a button in the bar, since moving
  * everything off a server is the big thing done here; Rename is in "···".
+ * Shell opens a root shell on its own page, for operators, once the
+ * Shell section turned it on.
  */
 function ServerPage() {
   const { server: name } = Route.useParams();
@@ -116,7 +119,9 @@ function ServerPage() {
   const detail = useServer(name);
   const { server } = detail;
   const live = useLiveServer(name);
-  const { accepts, placement, confirm, error } = useServerSwitches(server);
+  const switches = useServerSwitches(server);
+  const { accepts, placement, confirm, error } = switches;
+  const operator = useIsOperator();
   const [renaming, setRenaming] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (id: string) =>
@@ -162,6 +167,7 @@ function ServerPage() {
         after={<StateText state={serverState(server.status)} />}
         actions={
           <>
+            {operator && <ShellButton server={server} />}
             {canDrain && (
               <Act
                 cli={`dock server drain ${name}`}
@@ -291,6 +297,27 @@ function ServerPage() {
               <TunnelSection server={server} />
             )}
           </Fold>
+          <Fold
+            id="shell"
+            label="Shell"
+            summary={
+              server.shell
+                ? "on for operators"
+                : "off: no root shell on this server from Dock"
+            }
+            open={open.has("shell")}
+            onToggle={() => toggle("shell")}
+          >
+            {switches.shell}
+            <p className="text-mut">
+              {server.shell && `Off ends every open shell on ${name}. `}
+              <span className="font-mono">
+                dock server update {name} --{server.shell ? "no-" : ""}shell
+              </span>
+            </p>
+            {switches.shellConfirm}
+            <ErrorText error={switches.shellError} />
+          </Fold>
           {canDrain && (
             <Fold
               id="drain"
@@ -309,6 +336,36 @@ function ServerPage() {
         </div>
       </Page>
     </>
+  );
+}
+
+/**
+ * The bar's Shell: a link to the server's terminal page, so it opens in a
+ * second tab too, or a disabled button saying why while it can't open.
+ */
+function ShellButton({ server }: { server: Server }) {
+  const cli = `dock server shell ${server.name}`;
+  const why = !server.shell
+    ? "Turn the shell on first."
+    : server.status !== "online"
+      ? `${server.name} is ${server.status}.`
+      : undefined;
+  if (why)
+    return (
+      <Act cli={cli} disabled reason={why}>
+        Shell
+      </Act>
+    );
+  return (
+    <CliHint cli={cli} className="act">
+      <Link
+        className="btn"
+        to="/console/servers/$server/shell"
+        params={{ server: server.name }}
+      >
+        Shell
+      </Link>
+    </CliHint>
   );
 }
 
