@@ -645,12 +645,23 @@ type GitConnection struct {
 	PendingApproved int64
 	Provider        string
 	HostUrl         string
+	Watch           string
 }
 
 type GitDelivery struct {
 	DeliveryID string
 	CreatedAt  time.Time
 	BodyHash   []byte
+}
+
+type GitSkip struct {
+	ID           int64
+	ConnectionID int64
+	Sha          string
+	Message      string
+	Author       string
+	Reason       string
+	CreatedAt    time.Time
 }
 
 type GithubApp struct {

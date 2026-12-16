@@ -4551,6 +4551,10 @@
     "mode": {
      "type": "string"
     },
+    "no-watch": {
+     "type": "bool",
+     "bare": "true"
+    },
     "project": {
      "short": "p",
      "type": "string"
@@ -4577,11 +4581,15 @@
     "token-stdin": {
      "type": "bool",
      "bare": "true"
+    },
+    "watch": {
+     "type": "stringArray"
     }
    },
    "examples": [
     "dock git connect acme/shop --branch main",
     "dock git connect acme/monorepo --branch main --dir apps/web",
+    "dock git connect acme/monorepo --dir apps/web --watch 'apps/web/**' --watch 'packages/ui/**' --watch '!**/*.md'",
     "dock git connect acme/shop --mode webhook",
     "printf %s \"$GITHUB_TOKEN\" | dock git connect acme/shop --mode webhook --token-stdin --status",
     "dock git connect https://gitlab.com/acme/platform/shop --branch main",

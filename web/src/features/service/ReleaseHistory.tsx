@@ -5,6 +5,7 @@ import { queries, useReleases } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
 import { Act, ErrorText, SectionHead } from "../../ui/kit";
+import { useGitSource } from "../git/api";
 import { ReleasesTable } from "./ReleasesTable";
 
 const MAX = 100;
@@ -30,6 +31,11 @@ export function ReleaseHistory({
   const all = useQuery({ ...queries.releases(ref, MAX), enabled: shown > 20 });
   const releases = (all.data ?? newest).slice(0, shown);
   const more = shown < newest.length || (!all.data && newest.length === 20);
+  const skipped = useGitSource(ref, !short).data?.skipped ?? [];
+  const oldest = more ? releases.at(-1) : undefined;
+  const skips = oldest
+    ? skipped.filter((s) => Date.parse(s.at) >= Date.parse(oldest.created_at))
+    : skipped;
   if (short && newest.length === 0) return null;
   return (
     <section aria-labelledby="releases">
@@ -53,6 +59,7 @@ export function ReleaseHistory({
       <ReleasesTable
         serviceRef={ref}
         releases={releases}
+        skipped={short ? [] : skips}
         deploying={deploying}
         quiet={short}
       />

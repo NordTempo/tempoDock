@@ -21,16 +21,17 @@ func newGitCmd(g *globals) *cobra.Command {
 func newGitConnectCmd(g *globals) *cobra.Command {
 	var f targetFlags
 	var req apitypes.GitConnectRequest
-	var tokenStdin, removeToken, status bool
+	var tokenStdin, removeToken, status, noWatch bool
 	var mode, provider string
+	var watch []string
 	cmd := &cobra.Command{
 		Use:   "connect <owner/repo | repository address>",
 		Short: "Connect a repository on GitHub, GitLab, Gitea or Forgejo: pushes to the branch deploy the service",
 		Long: `Connect the service to a repository and branch. Every push to the
 branch then deploys the service from source, exactly like ` + "`dock deploy`" + ` of the
 repository (or of --dir in it): same build, same dock.toml. Pushes to other
-branches, tags, and (with --dir) pushes that change nothing in the directory
-are ignored. A push that arrives while a deploy runs waits; a newer push
+branches and tags are ignored, and so are pushes that change nothing the
+service watches: --dir by default, or the --watch paths. A push that arrives while a deploy runs waits; a newer push
 replaces it.
 
 When Dock's GitHub App is installed for the org (` + "`dock github`" + `), the
@@ -39,6 +40,12 @@ repositories work, and commit statuses are on. Otherwise (or with
 --mode webhook) it prints a webhook to add on GitHub, with its secret: shown
 only now. Run it again to change the branch, directory, token or statuses;
 the webhook stays the same unless --rotate-secret.
+
+--watch takes a path or glob from the repository root, once per path:
+apps/web/** or packages/ui/** to deploy when they change, !**/*.md to
+leave files out. Skipped pushes are listed by ` + "`dock git status`" + `;
+` + "`dock git deploy --ref <sha>`" + ` deploys one anyway. --no-watch goes back to
+watching --dir.
 
 With a webhook, private repositories need a fine-grained token with
 Contents read access (and Commit statuses read and write for --status),
@@ -52,6 +59,7 @@ GitLab a project access token with read_api (api for --status), on Gitea
 and Forgejo one with repository read (write for --status).`,
 		Example: `  dock git connect acme/shop --branch main
   dock git connect acme/monorepo --branch main --dir apps/web
+  dock git connect acme/monorepo --dir apps/web --watch 'apps/web/**' --watch 'packages/ui/**' --watch '!**/*.md'
   dock git connect acme/shop --mode webhook
   printf %s "$GITHUB_TOKEN" | dock git connect acme/shop --mode webhook --token-stdin --status
   dock git connect https://gitlab.com/acme/platform/shop --branch main
@@ -73,6 +81,14 @@ and Forgejo one with repository read (write for --status).`,
 			}
 			if cmd.Flags().Changed("status") {
 				req.Status = &status
+			}
+			switch {
+			case noWatch && len(watch) > 0:
+				return usageError("pass --watch or --no-watch, not both", "")
+			case noWatch:
+				req.Watch = &[]string{}
+			case len(watch) > 0:
+				req.Watch = &watch
 			}
 			s, t, err := g.open(f, needService)
 			if err != nil {
@@ -132,6 +148,8 @@ and Forgejo one with repository read (write for --status).`,
 	fl.StringVar(&req.Host, "host", "", "the host's address, for one served under a path, like https://example.com/git")
 	fl.StringVar(&req.Branch, "branch", "main", "the branch whose pushes deploy")
 	fl.StringVar(&req.Dir, "dir", "", "subdirectory to build, for monorepos (default: the repository root)")
+	fl.StringArrayVar(&watch, "watch", nil, "path or glob from the repository root a push must change to deploy, repeatable; ! in front excludes (default: --dir)")
+	fl.BoolVar(&noWatch, "no-watch", false, "remove the --watch paths: watch --dir again")
 	fl.BoolVar(&tokenStdin, "token-stdin", false, "read an access token from stdin (private repositories, statuses)")
 	fl.BoolVar(&removeToken, "remove-token", false, "remove the stored token")
 	fl.BoolVar(&status, "status", false, "post commit statuses (pending, success, failure) to the repository; needs a token")
@@ -187,12 +205,20 @@ func newGitStatusCmd(g *globals) *cobra.Command {
 				if conn.Mode == apitypes.GitModeApp {
 					through = []string{"through", "the GitHub App"}
 				}
-				return g.io.Fields(append(append([]string{"source", gitTargetText(*conn)}, through...),
+				if err := g.io.Fields(append(append([]string{"source", gitTargetText(*conn)}, through...),
+					"watches", watchText(*conn),
 					"statuses", onOff(conn.Status),
 					"queued", queued,
 					"last push", dash(last),
 					"connected", ago(conn.CreatedAt)+" by "+conn.CreatedBy,
-				)...)
+				)...); err != nil || len(src.Skipped) == 0 {
+					return err
+				}
+				_, _ = fmt.Fprintln(g.io.Out, "\nSkipped pushes, nothing watched changed (`dock git deploy --ref <sha>` deploys one):")
+				for _, sk := range src.Skipped[:min(5, len(src.Skipped))] {
+					_, _ = fmt.Fprintf(g.io.Out, "  %s  %s: %s\n", ago(sk.At), commitText(sk.Commit), sk.Reason)
+				}
+				return nil
 			})
 		},
 	}
@@ -272,7 +298,20 @@ func gitTargetText(c apitypes.GitConnection) string {
 	if c.Dir != "" {
 		s += " in " + c.Dir + "/"
 	}
+	if len(c.Watch) > 0 {
+		s += " watching " + strings.Join(c.Watch, " ")
+	}
 	return s
+}
+
+func watchText(c apitypes.GitConnection) string {
+	switch {
+	case len(c.Watch) > 0:
+		return strings.Join(c.Watch, " ")
+	case c.Dir != "":
+		return c.Dir + "/ (the build directory)"
+	}
+	return "the whole repository"
 }
 
 func commitText(c apitypes.Commit) string {

@@ -27,6 +27,17 @@ type GitSource struct {
 	// the same repository, by name, with the directory they build: one
 	// monorepo, several services.
 	SameRepo []GitSibling `json:"same_repo"`
+	// Skipped are the newest pushes (at most 20) that changed nothing the
+	// connection watches, newest first.
+	Skipped []GitSkip `json:"skipped"`
+}
+
+// GitSkip is a push to the connected branch that deployed nothing because
+// it changed no watched path. Deploying its commit by hand removes it.
+type GitSkip struct {
+	Commit Commit    `json:"commit"`
+	Reason string    `json:"reason" example:"changed README.md and docs/setup.md, none watched"`
+	At     time.Time `json:"at"`
 }
 
 // GitSibling is another service deploying from the same repository.
@@ -72,6 +83,10 @@ type GitConnection struct {
 	Repo     string      `json:"repo" doc:"owner/name; a GitLab project's path may have subgroups"`
 	Branch   string      `json:"branch"`
 	Dir      string      `json:"dir,omitempty" doc:"Subdirectory used as the build context; empty for the repository root"`
+	// Watch are the paths a push must change to deploy: globs from the
+	// repository root, "!" in front to exclude. Empty watches Dir (the
+	// whole repository without one).
+	Watch []string `json:"watch" example:"[\"apps/web/**\",\"packages/ui/**\",\"!**/*.md\"]"`
 	// TokenSet says whether a GitHub token is stored (it never leaves the
 	// server).
 	TokenSet bool `json:"token_set"`
@@ -110,6 +125,9 @@ type GitConnectRequest struct {
 	Host   string `json:"host,omitempty" maxLength:"300" doc:"The host's address, like https://git.example.com; default the repository address's, else github.com"`
 	Branch string `json:"branch" minLength:"1" maxLength:"255"`
 	Dir    string `json:"dir,omitempty" maxLength:"255" doc:"Subdirectory to build; empty for the repository root"`
+	// Watch replaces the watch paths; omitted keeps them, empty goes
+	// back to watching Dir.
+	Watch *[]string `json:"watch,omitempty" maxItems:"50" doc:"Paths a push must change to deploy: globs from the repository root like apps/web/** or packages/ui/**, ! in front to exclude like !**/*.md; empty watches dir"`
 	// Token sets a webhook connection's token: omitted keeps the stored
 	// one, "" removes it. On GitHub a fine-grained token with Contents
 	// read (and Commit statuses write for Status); on GitLab an access

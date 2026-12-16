@@ -341,6 +341,9 @@ func (c *Core) queuePush(ctx context.Context, conn store.GitConnection, ss *svcS
 		c.gitEventIn(ss, conn.ID, ignored)
 		return ignored, nil
 	}
+	if why := skipReason(p.Commits, watchOf(conn)); why != "" {
+		return c.skipPush(ctx, ss, conn, commit, why)
+	}
 	if r, err := c.store.GetInFlightRelease(ctx, conn.ServiceID); err == nil && r.CommitSha == commit.SHA {
 		msg := fmt.Sprintf("push %s: ignored, release %d is deploying it", shortSHA(commit.SHA), r.Number)
 		c.gitEventIn(ss, conn.ID, msg)
@@ -396,9 +399,6 @@ func pushDecision(conn store.GitConnection, p pushPayload) (apitypes.Commit, str
 	if !shaRe.MatchString(p.After) {
 		return apitypes.Commit{}, "ignored: push has no valid commit SHA"
 	}
-	if conn.Dir != "" && !touches(p.Commits, conn.Dir) {
-		return apitypes.Commit{}, fmt.Sprintf("push %s: ignored, nothing changed in %s/", shortSHA(p.After), conn.Dir)
-	}
 	commit := apitypes.Commit{SHA: p.After}
 	if h := p.HeadCommit; h != nil && h.ID == p.After {
 		commit.Message = firstLine(h.Message)
@@ -408,22 +408,6 @@ func pushDecision(conn store.GitConnection, p pushPayload) (apitypes.Commit, str
 		}
 	}
 	return commit, ""
-}
-
-func touches(commits []pushCommit, dir string) bool {
-	if len(commits) == 0 || len(commits) >= gitMaxPushCommits {
-		return true
-	}
-	for _, c := range commits {
-		for _, files := range [][]string{c.Added, c.Removed, c.Modified} {
-			for _, f := range files {
-				if _, ok := within(f, dir); ok {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 func loginOf(name string) string {

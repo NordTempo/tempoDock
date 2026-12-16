@@ -10187,6 +10187,14 @@
           "token": {
             "maxLength": 512,
             "type": "string"
+          },
+          "watch": {
+            "description": "Paths a push must change to deploy: globs from the repository root like apps/web/** or packages/ui/**, ! in front to exclude like !**/*.md; empty watches dir",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
           }
         },
         "required": [
@@ -10275,6 +10283,22 @@
           "token_set": {
             "type": "boolean"
           },
+          "watch": {
+            "examples": [
+              [
+                "apps/web/**",
+                "packages/ui/**",
+                "!**/*.md"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "webhook_url": {
             "type": "string"
           }
@@ -10285,6 +10309,7 @@
           "host",
           "repo",
           "branch",
+          "watch",
           "token_set",
           "status",
           "webhook_url",
@@ -10342,6 +10367,16 @@
           },
           "statuses": {
             "type": "boolean"
+          },
+          "watch": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -10831,6 +10866,30 @@
         ],
         "type": "object"
       },
+      "GitSkip": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "commit": {
+            "$ref": "#/components/schemas/Commit"
+          },
+          "reason": {
+            "examples": [
+              "changed README.md and docs/setup.md, none watched"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "reason",
+          "at"
+        ],
+        "type": "object"
+      },
       "GitSource": {
         "additionalProperties": false,
         "properties": {
@@ -10854,12 +10913,22 @@
               "array",
               "null"
             ]
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/GitSkip"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "hooks_ready",
           "app_ready",
-          "same_repo"
+          "same_repo",
+          "skipped"
         ],
         "type": "object"
       },

@@ -720,7 +720,7 @@ func (c *Core) planService(ep *envPlan, line func(*[]apitypes.PlanChange, apityp
 		if ls.git != nil {
 			liveRepo, liveProvider, liveHost = gitAddress(ls.git.Provider, ls.git.HostUrl, ls.git.Repo)
 		}
-		if fs.Git != nil && (ls.git == nil || liveRepo != fs.Git.Repository || liveProvider != fileProvider(fs.Git.Provider) || liveHost != strings.TrimRight(fs.Git.Host, "/") || ls.git.Branch != fs.Git.Branch || ls.git.Dir != fs.Git.Directory || ls.git.PostStatus != fs.Git.Statuses) {
+		if fs.Git != nil && (ls.git == nil || liveRepo != fs.Git.Repository || liveProvider != fileProvider(fs.Git.Provider) || liveHost != strings.TrimRight(fs.Git.Host, "/") || ls.git.Branch != fs.Git.Branch || ls.git.Dir != fs.Git.Directory || ls.git.PostStatus != fs.Git.Statuses || !slices.Equal(watchList(ls.git.Watch), fileWatch(fs.Git))) {
 			old := ""
 			if ls.git != nil {
 				old = gitText(liveRepo, ls.git.Branch, ls.git.Dir)
@@ -1076,7 +1076,20 @@ func connectArgs(g *apitypes.GitExport) string {
 	if g.Host != "" {
 		s += " --host " + g.Host
 	}
+	if g.Directory != "" {
+		s += " --dir " + g.Directory
+	}
+	for _, w := range g.Watch {
+		s += " --watch '" + w + "'"
+	}
 	return s
+}
+
+func fileWatch(g *apitypes.GitExport) []string {
+	if g.Watch == nil {
+		return []string{}
+	}
+	return g.Watch
 }
 
 func gitText(repo, branch, dir string) string {

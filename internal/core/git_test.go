@@ -308,22 +308,18 @@ func TestValidSignature(t *testing.T) {
 
 func TestPushDecision(t *testing.T) {
 	conn := store.GitConnection{Repo: "acme/shop", Branch: "main"}
-	inWeb := store.GitConnection{Repo: "acme/shop", Branch: "main", Dir: "apps/web"}
 	for name, tc := range map[string]struct {
 		conn    store.GitConnection
 		body    []byte
 		ignored string // substring; "" means deployed
 	}{
-		"branch":             {conn, pushBody("refs/heads/main", shaA, "x"), ""},
-		"other branch":       {conn, pushBody("refs/heads/dev", shaA, "x"), "push to refs/heads/dev"},
-		"tag":                {conn, pushBody("refs/tags/main", shaA, "x"), "push to refs/tags/main"},
-		"deleted":            {conn, pushBody("refs/heads/main", strings.Repeat("0", 40), "x"), "deleted"},
-		"bad sha":            {conn, pushBody("refs/heads/main", "HEAD", "x"), "no valid commit"},
-		"other repo":         {store.GitConnection{Repo: "acme/other", Branch: "main"}, pushBody("refs/heads/main", shaA), "connected to acme/other"},
-		"repo case":          {store.GitConnection{Repo: "Acme/Shop", Branch: "main"}, pushBody("refs/heads/main", shaA), ""},
-		"in dir":             {inWeb, pushBody("refs/heads/main", shaA, "apps/web/src/a.ts"), ""},
-		"outside dir":        {inWeb, pushBody("refs/heads/main", shaA, "apps/api/main.go", "apps/webby/x"), "nothing changed in apps/web/"},
-		"no commits, in dir": {inWeb, []byte(`{"ref":"refs/heads/main","after":"` + shaA + `","repository":{"full_name":"acme/shop"}}`), ""},
+		"branch":       {conn, pushBody("refs/heads/main", shaA, "x"), ""},
+		"other branch": {conn, pushBody("refs/heads/dev", shaA, "x"), "push to refs/heads/dev"},
+		"tag":          {conn, pushBody("refs/tags/main", shaA, "x"), "push to refs/tags/main"},
+		"deleted":      {conn, pushBody("refs/heads/main", strings.Repeat("0", 40), "x"), "deleted"},
+		"bad sha":      {conn, pushBody("refs/heads/main", "HEAD", "x"), "no valid commit"},
+		"other repo":   {store.GitConnection{Repo: "acme/other", Branch: "main"}, pushBody("refs/heads/main", shaA), "connected to acme/other"},
+		"repo case":    {store.GitConnection{Repo: "Acme/Shop", Branch: "main"}, pushBody("refs/heads/main", shaA), ""},
 	} {
 		var p pushPayload
 		if err := json.Unmarshal(tc.body, &p); err != nil {

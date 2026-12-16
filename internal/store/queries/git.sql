@@ -33,8 +33,8 @@ WHERE git_connections.repo_id = +sqlc.arg(repo_id)
                                               WHERE github_installations.installation_id = +sqlc.arg(installation_id)));
 
 -- name: CreateGitConnection :one
-INSERT INTO git_connections (service_id, hook_id, repo, branch, dir, secret, token, post_status, installation_id, repo_id, created_by, provider, host_url)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO git_connections (service_id, hook_id, repo, branch, dir, secret, token, post_status, installation_id, repo_id, created_by, provider, host_url, watch)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: UpdateGitConnection :one
@@ -42,7 +42,7 @@ RETURNING *;
 -- the secret is rotated (the caller passes the old ones otherwise);
 -- installation_id and repo_id are 0 for a webhook connection.
 UPDATE git_connections
-SET repo = ?, branch = ?, dir = ?, token = ?, post_status = ?, hook_id = ?, secret = ?, installation_id = ?, repo_id = ?, provider = ?, host_url = ?
+SET repo = ?, branch = ?, dir = ?, token = ?, post_status = ?, hook_id = ?, secret = ?, installation_id = ?, repo_id = ?, provider = ?, host_url = ?, watch = ?
 WHERE id = +?
 RETURNING *;
 
@@ -65,6 +65,26 @@ WHERE id = +sqlc.arg(id) AND pending_sha = CAST(sqlc.arg(pending_sha) AS TEXT);
 -- name: SetGitLastEvent :one
 UPDATE git_connections SET last_event = ?, last_event_at = ? WHERE id = +?
 RETURNING *;
+
+-- name: SetGitWatch :one
+UPDATE git_connections SET watch = ? WHERE id = +?
+RETURNING *;
+
+-- name: AddGitSkip :exec
+-- Records a push that changed nothing watched and keeps the newest 20.
+INSERT INTO git_skips (connection_id, sha, message, author, reason, created_at) VALUES (?, ?, ?, ?, ?, ?);
+
+-- name: PruneGitSkips :exec
+DELETE FROM git_skips
+WHERE git_skips.connection_id = +sqlc.arg(connection_id)
+  AND git_skips.id <= (SELECT id FROM git_skips g WHERE g.connection_id = +sqlc.arg(connection_id) ORDER BY g.id DESC LIMIT 1 OFFSET 20);
+
+-- name: ListGitSkips :many
+SELECT * FROM git_skips WHERE connection_id = +? ORDER BY id DESC;
+
+-- name: DeleteGitSkip :exec
+-- A skipped push deployed by hand.
+DELETE FROM git_skips WHERE connection_id = +? AND sha = ?;
 
 -- name: ListGitPendingServices :many
 SELECT service_id FROM git_connections WHERE pending_sha > '';

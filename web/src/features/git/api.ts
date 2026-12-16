@@ -10,6 +10,7 @@ import type { ServiceRef } from "../../data/types";
 type Schemas = components["schemas"];
 export type GitConnection = Schemas["GitConnection"];
 export type Commit = Schemas["Commit"];
+export type GitSkip = Schemas["GitSkip"];
 
 export const gitPath =
   "/api/v1/projects/{project}/environments/{environment}/services/{service}/git";

@@ -387,6 +387,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent) {
         keys.git(ref),
         (old) => old && { ...old, connection },
       );
+      void queryClient.invalidateQueries({ queryKey: keys.git(ref) });
       applyQueueEvent(queryClient);
       return;
     }

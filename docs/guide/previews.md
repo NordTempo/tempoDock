@@ -27,8 +27,8 @@ of that environment shares) and its open previews. Changing them needs
 admin on the environment: a preview runs a pull request's code.
 
 A pull request gets a preview when it goes into the branch a service with
-previews on deploys, and changes something in that service's directory
-(as a push does). In a monorepo, `web` (`apps/web`) and `api`
+previews on deploys, and changes something that service watches: its directory, or its
+[watch paths](git-push.md#monorepos-watch-paths) (as a push does). In a monorepo, `web` (`apps/web`) and `api`
 (`apps/api`) can both have previews on: a pull request changing both gets
 one preview where both build its code; one changing only the docs gets
 none. One repository and branch previews from one environment of a

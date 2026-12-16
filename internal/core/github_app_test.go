@@ -486,7 +486,7 @@ func TestGitAppConnectAndPush(t *testing.T) {
 		return msg
 	}
 	msg := push("p1", "apps/web/index.html")
-	if !strings.Contains(msg, "shop/production/web: push aaaaaaa: queued") || !strings.Contains(msg, "shop/production/api: push aaaaaaa: ignored, nothing changed in apps/api/") {
+	if !strings.Contains(msg, "shop/production/web: push aaaaaaa: queued") || !strings.Contains(msg, "shop/production/api: push aaaaaaa: skipped, changed apps/web/index.html, not watched") {
 		t.Fatalf("delivery answer: %q", msg)
 	}
 	rels := h.waitReleases(web, 1)

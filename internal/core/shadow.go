@@ -150,6 +150,7 @@ var actionPerms = map[actionKey]Perm{
 	{apitypes.ScopeDeploy, "closing a preview"}:                                          PermDeploy,
 	{apitypes.ScopeDeploy, "refreshing a preview's data"}:                                PermDeploy,
 	{apitypes.ScopeDeploy, "connecting a GitHub repository"}:                             PermConfigWrite,
+	{apitypes.ScopeDeploy, "changing watch paths"}:                                       PermConfigWrite,
 	{apitypes.ScopeDeploy, "following a Compose file"}:                                   PermConfigWrite,
 	{apitypes.ScopeAdmin, "staging archives for services a followed Compose file drops"}: PermEnvManage,
 	{apitypes.ScopeRead, "connecting to a service"}:                                      PermEnvView,

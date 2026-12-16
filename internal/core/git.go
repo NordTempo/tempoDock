@@ -132,7 +132,7 @@ func (c *Core) GitStatus(ctx context.Context, a Actor, ref ServiceRef) (apitypes
 	if err != nil {
 		return apitypes.GitSource{}, err
 	}
-	out := apitypes.GitSource{HooksReady: c.hooksHost() != "", SameRepo: []apitypes.GitSibling{}}
+	out := apitypes.GitSource{HooksReady: c.hooksHost() != "", SameRepo: []apitypes.GitSibling{}, Skipped: []apitypes.GitSkip{}}
 	insts, err := c.store.ListOrgGitHubInstallations(ctx, ss.project.OrgID)
 	if err != nil {
 		return out, err
@@ -147,6 +147,11 @@ func (c *Core) GitStatus(ctx context.Context, a Actor, ref ServiceRef) (apitypes
 	}
 	gc := c.toGitConnection(conn)
 	out.Connection = &gc
+	skips, err := c.store.ListGitSkips(ctx, conn.ID)
+	if err != nil {
+		return out, err
+	}
+	out.Skipped = toGitSkips(skips)
 
 	out.HooksHint = c.hooksHint()
 	conns, err := c.store.ListEnvGitConnections(ctx, ss.env.ID)
@@ -177,7 +182,7 @@ func (c *Core) hooksHint() string {
 
 func (c *Core) toGitConnection(conn store.GitConnection) apitypes.GitConnection {
 	out := apitypes.GitConnection{
-		Mode: apitypes.GitModeWebhook, Provider: apitypes.GitProvider(conn.Provider), Host: cmp.Or(conn.HostUrl, "https://github.com"), Repo: conn.Repo, Branch: conn.Branch, Dir: conn.Dir, TokenSet: len(conn.Token) > 0, Status: conn.PostStatus,
+		Mode: apitypes.GitModeWebhook, Provider: apitypes.GitProvider(conn.Provider), Host: cmp.Or(conn.HostUrl, "https://github.com"), Repo: conn.Repo, Branch: conn.Branch, Dir: conn.Dir, Watch: watchList(conn.Watch), TokenSet: len(conn.Token) > 0, Status: conn.PostStatus,
 		WebhookURL: c.connHookURL(conn), LastEvent: conn.LastEvent, LastEventAt: conn.LastEventAt,
 		CreatedBy: conn.CreatedBy, CreatedAt: conn.CreatedAt,
 	}
@@ -257,6 +262,14 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 	if err != nil {
 		return apitypes.GitConnectResult{}, err
 	}
+	watch := old.Watch
+	if req.Watch != nil {
+		w, err := validWatch(*req.Watch)
+		if err != nil {
+			return apitypes.GitConnectResult{}, err
+		}
+		watch = strings.Join(w, "\n")
+	}
 	mode, err := c.gitMode(ctx, ss, req.Mode, old, exists)
 	if where.provider != apitypes.GitHub {
 		if req.Mode == apitypes.GitModeApp {
@@ -300,7 +313,7 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 	if exists {
 		conn, err = c.store.UpdateGitConnection(ctx, store.UpdateGitConnectionParams{
 			Repo: repo, Branch: branch, Dir: dir, Token: t.token, PostStatus: t.status, HookID: t.hookID, Secret: t.secret,
-			InstallationID: t.installationID, RepoID: t.repoID, Provider: string(where.provider), HostUrl: where.host, ID: old.ID,
+			InstallationID: t.installationID, RepoID: t.repoID, Provider: string(where.provider), HostUrl: where.host, Watch: watch, ID: old.ID,
 		})
 		if err == nil && moved && old.PendingSha != "" {
 			_, err = c.store.ClearGitPending(ctx, store.ClearGitPendingParams{ID: old.ID, PendingSha: old.PendingSha})
@@ -309,7 +322,7 @@ func (c *Core) connectGit(ctx context.Context, a Actor, ss svcScope, req apitype
 		conn, err = c.store.CreateGitConnection(ctx, store.CreateGitConnectionParams{
 			ServiceID: ss.svc.ID, HookID: t.hookID, Repo: repo, Branch: branch, Dir: dir, Secret: t.secret, Token: t.token,
 			PostStatus: t.status, InstallationID: t.installationID, RepoID: t.repoID, CreatedBy: a.Name,
-			Provider: string(where.provider), HostUrl: where.host,
+			Provider: string(where.provider), HostUrl: where.host, Watch: watch,
 		})
 	}
 	if err != nil {
@@ -466,6 +479,9 @@ func gitTarget(conn store.GitConnection) string {
 	if conn.Dir != "" {
 		s += " in " + conn.Dir + "/"
 	}
+	if conn.Watch != "" {
+		s += " watching " + watchText(conn)
+	}
 	return s
 }
 
@@ -535,6 +551,9 @@ func (c *Core) GitDeploy(ctx context.Context, a Actor, ref ServiceRef, req apity
 
 		PendingSha: commit.SHA, PendingMessage: commit.Message, PendingAuthor: commit.Author, PendingBy: a.Name, PendingForce: true, PendingApproved: 1, ID: conn.ID,
 	}); err != nil {
+		return apitypes.GitDeployResult{}, err
+	}
+	if err := c.store.DeleteGitSkip(ctx, store.DeleteGitSkipParams{ConnectionID: conn.ID, Sha: commit.SHA}); err != nil {
 		return apitypes.GitDeployResult{}, err
 	}
 	c.gitEvent(conn.ID, fmt.Sprintf("deploy %s by %s: queued", shortSHA(commit.SHA), a.Name))

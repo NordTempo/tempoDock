@@ -9,11 +9,45 @@ your workflow instead ([GitHub Actions](github-actions.md)).
 ```sh
 dock git connect acme/shop --branch main
 dock git connect acme/monorepo --branch main --dir apps/web
+dock git connect acme/monorepo --watch 'apps/web/**' --watch 'packages/ui/**'
 dock git connect https://gitlab.com/acme/platform/shop --branch main
-dock git status                                           # source, queued push, last delivery
+dock git status                                           # source, queued push, last delivery, skipped pushes
 dock git deploy                                           # the branch's head now (or --ref <sha>)
 dock git disconnect
 ```
+
+## Monorepos: watch paths
+
+A service deploys only on pushes that change a file it watches. By
+default that is its directory (`--dir`), or the whole repository
+without one. To watch other paths, like a shared package, list them,
+once per `--watch`:
+
+```sh
+dock git connect acme/monorepo --dir apps/web --watch 'apps/web/**' --watch 'packages/ui/**' --watch '!**/*.md'
+dock git connect acme/monorepo --dir apps/web --no-watch    # back to apps/web/
+```
+
+| Pattern | Matches |
+|---|---|
+| `packages/ui` | That file, or everything under that directory |
+| `apps/web/**` | Everything under `apps/web/` |
+| `*.json` | `*` and `?` stay inside one directory level: only the repository root's JSON files |
+| `**/*.md` | Markdown files anywhere |
+| `!**/*.md` | Leaves those out, even when another pattern matches |
+
+Paths start at the repository root, not at `--dir`. Watch paths replace
+the directory, so name it too if it should still count; only `!`
+patterns keep the directory and leave files out of it. A push is
+compared by the files its commits list. When the host doesn't list them
+all (more commits than it sends, or a push of only an empty commit), it
+deploys.
+
+A skipped push is listed under the service's **History**, with which
+files it changed, and in `dock git status`; the latest delivery says
+`skipped` too. **Deploy** on one, or `dock git deploy --ref <sha>`,
+deploys it anyway. Watch paths are set under **Settings › Source** too,
+and pull requests' [previews](previews.md) follow them.
 
 ## Into a locked environment
 
@@ -31,7 +65,7 @@ the UI or `dock git deploy` by a person isn't held.
 With a GitHub App installed for the org, connecting needs nothing
 on GitHub: no webhook, no token, private repositories included, and
 commit statuses are on. One push deploys every service of the repository
-whose branch and directory it touches.
+whose branch it goes to and whose watched files it changes.
 
 An App is the platform's, made by an operator for every org, or an
 org's own, made by its admins:
@@ -57,7 +91,7 @@ push first), then the directories of one that look like an app (a
 `Dockerfile`, `package.json`, `go.mod` and the like) at a branch. Tick
 one or several: each becomes a service connected to its directory, and
 the branch's head deploys at once. In a monorepo, pushes that change
-nothing in a service's directory don't deploy it.
+nothing in a service's directory don't deploy it ([watch paths](#monorepos-watch-paths)).
 
 ```sh
 dock github paths acme/shop                       # directories that look like an app
@@ -127,7 +161,7 @@ to go on without.
 | A push to the branch | Queued, then deployed as a source release with the commit SHA, subject and author on it (`deploy abc1234 fix checkout`) |
 | A push while a deploy of the service runs | Waits for it; a newer push replaces it. A push never cancels a running deploy; you can ([Cancel a deploy](releases.md#cancel-a-deploy)) |
 | Other branches, tags, deleted branches | Ignored |
-| With `--dir`: a push changing nothing in the directory | Ignored |
+| A push changing nothing the service watches (its `--dir`, or its `--watch` paths) | Skipped, listed in History and `dock git status` |
 | The commit already live | Ignored (`dock git deploy` deploys it anyway) |
 | A bad or missing signature, an unknown webhook | Refused (401, 404) |
 | A delivery ID seen in the last 7 days (a replay or a GitHub redelivery) | Answered, nothing deployed; use `dock git deploy` instead |

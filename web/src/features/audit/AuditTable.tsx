@@ -171,6 +171,10 @@ const words: Record<string, readonly [label: string, past: string]> = {
   "git.connect": ["connect repository", "connected a repository to"],
   "git.deploy": ["queue deploy from git", "queued a deploy of"],
   "git.disconnect": ["disconnect repository", "disconnected the repository of"],
+  "git.update": [
+    "change repository source",
+    "changed the repository source of",
+  ],
   "github.app_client": ["set GitHub App secret", "set the client secret of"],
   "github.app_create": ["create GitHub App", "created GitHub App"],
   "github.app_remove": ["remove GitHub App", "removed GitHub App"],
