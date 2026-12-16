@@ -21,7 +21,7 @@ import (
 // deliveryBackoff is the wait before each attempt to deliver to an alert
 // channel or a status page's hook; groupWindow how long a channel's
 // sender waits to send alerts raised together as one. Variables for
-// tests.
+// tests, which set them before New: the channels copy them there.
 var (
 	deliveryBackoff = []time.Duration{0, 10 * time.Second, time.Minute, 5 * time.Minute, 15 * time.Minute}
 	groupWindow     = 10 * time.Second
