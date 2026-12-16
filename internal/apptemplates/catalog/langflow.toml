@@ -1,0 +1,45 @@
+name = "langflow"
+title = "Langflow"
+summary = "Build AI agents and workflows visually, then serve them as APIs"
+category = "ai"
+website = "https://www.langflow.org"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in with the superuser and password you chose, and add other users under Admin Page. Add provider keys under Settings, Global Variables. Flows run code on the server, so keep accounts to people you trust."
+
+[[inputs]]
+  key = "LANGFLOW_SUPERUSER"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+
+[[inputs]]
+  key = "LANGFLOW_SUPERUSER_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "langflowai/langflow:1.14.1@sha256:dc6cfd3439a5996644bfccc0a4ef6cc14c6a1006378a8ebb6a6b4d3353ae1f33"
+  track = '^\d+\.\d+\.\d+$'
+  port = 7860
+  health_check_path = "/health_check"
+  health_check_timeout_seconds = 600
+  memory_mb = 2048
+  depends_on = ["db"]
+  volumes = [{ name = "data", mount_path = "/app/langflow" }]
+  generate = { LANGFLOW_SECRET_KEY = "base64:32" }
+  [services.values]
+    LANGFLOW_DATABASE_URL = "${{db.DATABASE_URL}}"
+    LANGFLOW_CONFIG_DIR = "/app/langflow"
+    LANGFLOW_AUTO_LOGIN = "false"
+    LANGFLOW_ENABLE_SIGNUP = "false"
+    LANGFLOW_HOST = "0.0.0.0"
+    LANGFLOW_PORT = "7860"
+    DO_NOT_TRACK = "true"
+
+[[services]]
+  name = "db"
+  template = "postgres"

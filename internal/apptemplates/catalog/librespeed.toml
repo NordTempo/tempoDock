@@ -1,0 +1,22 @@
+name = "librespeed"
+title = "LibreSpeed"
+summary = "Speed test in the browser: download, upload, ping and jitter to your server"
+category = "monitoring"
+website = "https://librespeed.org"
+license = "LGPL-3.0"
+revision = 2
+main = "app"
+domain = true
+notes = "Results aren't kept; the test measures the connection between the browser and this server."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/librespeed/speedtest:6.3.3@sha256:01c83d98e8226823b016f14212bfe477aafe9d185af4d75724833f0ce6b268a7"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8080
+  health_check_path = "/backend/empty.php"
+  memory_mb = 256
+  [services.values]
+    MODE = "standalone"
+    WEBPORT = "8080"
+    TELEMETRY = "false"

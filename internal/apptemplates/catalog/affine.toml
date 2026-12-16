@@ -1,0 +1,40 @@
+name = "affine"
+title = "AFFiNE"
+summary = "Docs, whiteboards and databases in one workspace"
+category = "docs"
+website = "https://affine.pro"
+license = "MIT and MPL-2.0 core"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Open it and go to /admin to create the admin account. Each start runs the database migrations before the server, so a first deploy takes a few minutes. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/toeverything/affine:0.27.4@sha256:b649f5ce2384ffdf13c23bccf81d759e15973d59d0b0058af65d895a84373099"
+  track = '^\d+\.\d+\.\d+$'
+  port = 3010
+  start_command = "node ./scripts/self-host-predeploy.js && exec node ./dist/main.js"
+  health_check_path = "/info"
+  health_check_timeout_seconds = 600
+  memory_mb = 2048
+  depends_on = ["db", "redis"]
+  volumes = [{ name = "storage", mount_path = "/root/.affine/storage" }, { name = "config", mount_path = "/root/.affine/config" }]
+  [services.values]
+    DATABASE_URL = "${{db.DATABASE_URL}}"
+    REDIS_SERVER_HOST = "${{redis.DOCK_PRIVATE_DOMAIN}}"
+    REDIS_SERVER_PORT = "6379"
+    REDIS_SERVER_PASSWORD = "${{redis.REDIS_PASSWORD}}"
+    AFFINE_SERVER_EXTERNAL_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    AFFINE_SERVER_HOST = "${{app.DOCK_PUBLIC_DOMAIN}}"
+    AFFINE_SERVER_HTTPS = "true"
+    AFFINE_INDEXER_ENABLED = "false"
+
+[[services]]
+  name = "db"
+  template = "pgvector"
+
+[[services]]
+  name = "redis"
+  template = "valkey"

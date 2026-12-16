@@ -1,0 +1,46 @@
+name = "dolibarr"
+title = "Dolibarr"
+summary = "ERP and CRM for small businesses: customers, invoices, stock, projects and HR"
+category = "crm"
+website = "https://www.dolibarr.org"
+license = "GPL-3.0"
+revision = 2
+main = "app"
+domain = true
+notes = "Sign in with the admin user and password you chose, then fill in your company and turn on the modules you need. Installs and upgrades of the database run on start, so the first start takes a minute or two."
+
+[[inputs]]
+  key = "DOLI_ADMIN_LOGIN"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+
+[[inputs]]
+  key = "DOLI_ADMIN_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+  help = "No spaces"
+
+[[services]]
+  name = "app"
+  image = "dolibarr/dolibarr:24.0.4@sha256:4aefb7907aa6535e3654839975c27264984be905a5f73627cf573aafb1d6ceb2"
+  track = '^\d+\.\d+\.\d+$'
+  port = 80
+  health_check_path = "/"
+  health_check_timeout_seconds = 300
+  memory_mb = 512
+  depends_on = ["db"]
+  volumes = [{ name = "documents", mount_path = "/var/www/documents" }, { name = "custom", mount_path = "/var/www/html/custom" }]
+  generate = { DOLI_INSTANCE_UNIQUE_ID = "hex:32" }
+  [services.values]
+    DOLI_DB_TYPE = "mysqli"
+    DOLI_DB_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    DOLI_DB_HOST_PORT = "3306"
+    DOLI_DB_NAME = "${{db.MARIADB_DATABASE}}"
+    DOLI_DB_USER = "root"
+    DOLI_DB_PASSWORD = "${{db.MARIADB_ROOT_PASSWORD}}"
+    DOLI_URL_ROOT = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+
+[[services]]
+  name = "db"
+  template = "mariadb"

@@ -1,0 +1,18 @@
+name = "super-productivity"
+title = "Super Productivity"
+summary = "To-do list with time tracking, Pomodoro timer and issue imports"
+category = "productivity"
+website = "https://super-productivity.com"
+license = "MIT"
+revision = 2
+main = "app"
+domain = true
+notes = "Tasks are kept in each browser; the service only serves the page. To use it on more than one device, set up WebDAV sync in its settings."
+
+[[services]]
+  name = "app"
+  image = "johannesjo/super-productivity:v20.3.2@sha256:315030b85d5b9e48e4df050c1bb8f36f99dcf5f623bb96dfc9cf3eded9dde88c"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 80
+  health_check_path = "/"
+  memory_mb = 128

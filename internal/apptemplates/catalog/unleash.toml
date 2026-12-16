@@ -1,0 +1,41 @@
+name = "unleash"
+title = "Unleash"
+summary = "Feature flags with gradual rollouts, targeting and SDKs for most languages"
+category = "dev"
+website = "https://www.getunleash.io"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in with the admin user and password you chose. Create API tokens for your apps under Admin, API access."
+
+[[inputs]]
+  key = "UNLEASH_DEFAULT_ADMIN_USERNAME"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+
+[[inputs]]
+  key = "UNLEASH_DEFAULT_ADMIN_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "unleashorg/unleash-server:8.4.0@sha256:f618b247ef7d85ba7fc3ea93ae0dd34ef44bf6cb574c7e3e7e58c6c975781b5e"
+  track = '^\d+\.\d+\.\d+$'
+  port = 4242
+  health_check_path = "/health"
+  health_check_timeout_seconds = 300
+  memory_mb = 512
+  depends_on = ["db"]
+  generate = { UNLEASH_SECRET = "hex:32" }
+  [services.values]
+    DATABASE_URL = "${{db.DATABASE_URL}}"
+    DATABASE_SSL = "false"
+    UNLEASH_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    LOG_LEVEL = "warn"
+
+[[services]]
+  name = "db"
+  template = "postgres"
