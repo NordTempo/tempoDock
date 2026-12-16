@@ -556,6 +556,7 @@ func (c *Core) Logout(ctx context.Context, secret string) (endSession string, er
 		return "", err
 	}
 	s := row.Session
+	c.accessChanged(accessChange{sessionID: s.ID})
 	if s.Pending || s.SsoProviderID == nil {
 		return "", nil
 	}

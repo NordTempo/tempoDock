@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -58,7 +59,9 @@ func (r *Runtime) HostShell(ctx context.Context, req node.HostShellRequest) (int
 	defer func() {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
-		_, _ = r.cli.ContainerRemove(cctx, created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+		if _, err := r.cli.ContainerRemove(cctx, created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil {
+			slog.Error("remove a host shell's container; it and what it started run until dock starts again", "container", created.ID, "err", err)
+		}
 	}()
 	res, err := r.streamJob(ctx, created.ID, name, st)
 	return res.ExitCode, err

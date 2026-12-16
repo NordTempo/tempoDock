@@ -122,3 +122,26 @@ func TestHostShellTicket(t *testing.T) {
 		t.Fatalf("a second redeem: %v", err)
 	}
 }
+
+// Signing out ends the shells the browser session opened.
+func TestHostShellEndsWithSignOut(t *testing.T) {
+	h := newHarness(t)
+	srv := h.shellServer()
+	console := operatorSession(t, h)
+	sh, err := h.c.OpenHostShell(h.ctx, console.a, srv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := io.Pipe() // never closed: the shell waits for input
+	ended := make(chan apitypes.HostShellEnd, 1)
+	go func() { ended <- sh.Wait(h.ctx, &node.JobStream{Stdout: io.Discard, Stdin: in, TTY: true}) }()
+	eventually(t, "the shell runs", func() bool {
+		return slices.ContainsFunc(h.rt.Ops(), func(op string) bool { return strings.HasPrefix(op, "host-shell ") })
+	})
+	if _, err := h.c.Logout(h.ctx, console.secret); err != nil {
+		t.Fatal(err)
+	}
+	if end := <-ended; end.ExitCode != nil || end.Code != apitypes.CodeForbidden {
+		t.Fatalf("signed out while open: %+v", end)
+	}
+}
