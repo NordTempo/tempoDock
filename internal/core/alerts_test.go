@@ -16,10 +16,10 @@ import (
 	"sync"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -46,7 +46,7 @@ func (h *harness) openAlert(key string, want bool) store.Alert {
 func (h *harness) channelIdle(id int64) {
 	h.t.Helper()
 	eventually(h.t, "the channel's queue to empty", func() bool {
-		return !h.c.alerts.outbox.Busy(id)
+		return !h.c.channels.Busy(id)
 	})
 }
 
@@ -82,7 +82,7 @@ func newReceiver(h *harness) *receiver {
 			n.Alert.Title = s.Text
 		}
 		k.got = append(k.got, n)
-		k.sigs = append(k.sigs, r.Header.Get(SignatureHeader)+"|"+string(body))
+		k.sigs = append(k.sigs, r.Header.Get(channels.SignatureHeader)+"|"+string(body))
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(k.srv.Close)
@@ -118,7 +118,7 @@ func (k *receiver) events(t *testing.T, n int) []string {
 func (h *harness) outboxSent() {
 	h.t.Helper()
 	eventually(h.t, "the alert outbox and the status hooks' queue to empty", func() bool {
-		return h.c.alerts.outbox.Empty() && h.c.alerts.hooks.Empty()
+		return h.c.channels.Idle() && h.c.alerts.hooks.Empty()
 	})
 }
 
@@ -328,7 +328,7 @@ func TestWebhookSignedAtAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := time.Now().Add(-time.Hour)
-	if err := h.c.send(h.ctx, ch, apitypes.AlertNotification{Event: "opened", SentAt: old, Alert: apitypes.Alert{Title: "x"}}); err != nil {
+	if err := h.c.channels.Send(h.ctx, ch, apitypes.AlertNotification{Event: "opened", SentAt: old, Alert: apitypes.Alert{Title: "x"}}); err != nil {
 		t.Fatal(err)
 	}
 	k.mu.Lock()
@@ -336,192 +336,8 @@ func TestWebhookSignedAtAttempt(t *testing.T) {
 	k.mu.Unlock()
 	ts, _, _ := strings.Cut(strings.TrimPrefix(header, "t="), ",")
 	sec, _ := strconv.ParseInt(ts, 10, 64)
-	if time.Since(time.Unix(sec, 0)) > time.Minute || header != signWebhook(created.Secret, time.Unix(sec, 0), []byte(body)) {
+	if time.Since(time.Unix(sec, 0)) > time.Minute || header != channels.SignWebhook(created.Secret, time.Unix(sec, 0), []byte(body)) {
 		t.Fatalf("signature %q for a retry of an alert sent at %s", header, old)
-	}
-}
-
-// Alert text can quote build output; Slack must show it, not act on it.
-// The one link is Dock's own, to the UI.
-func TestSlackTextIsEscaped(t *testing.T) {
-	got := slackText(apitypes.AlertNotification{Event: "opened", Alert: apitypes.Alert{
-		Severity: apitypes.SeverityWarning, Title: "Deploy of a/b/c failed", Message: "<!channel> <https://evil.example|log in> & retry",
-	}}, "https://dock.example.com/a&b")
-	if want := "[warning] Deploy of a/b/c failed\n&lt;!channel&gt; &lt;https://evil.example|log in&gt; &amp; retry\n<https://dock.example.com/a&amp;b|Open in Dock>"; got != want {
-		t.Fatalf("slack text = %q", got)
-	}
-}
-
-// Discord text can't format, link or mention: only Dock's own command and
-// link are markdown.
-func TestDiscordTextIsEscaped(t *testing.T) {
-	got := discordText(apitypes.AlertNotification{Event: "opened", Alert: apitypes.Alert{
-		Severity: apitypes.SeverityWarning, Title: "Deploy of a/b/c failed", Message: "@everyone [log in](https://evil.example) **now**",
-		Command: "dock logs web",
-	}}, "https://dock.example.com/a")
-	want := "\\[warning\\] Deploy of a/b/c failed\n@\u200beveryone \\[log in\\](https://evil.example) \\*\\*now\\*\\*\n`dock logs web`\n[Open in Dock](<https://dock.example.com/a>)"
-	if got != want {
-		t.Fatalf("discord text = %q, want %q", got, want)
-	}
-}
-
-// A group too long for one message keeps whole alerts and counts the rest.
-func TestJoinFitting(t *testing.T) {
-	if got := joinFitting([]string{"aaaa", "bbbb", "cccc"}, "\n", 30); got != "aaaa\nbbbb\ncccc" {
-		t.Fatalf("fits = %q", got)
-	}
-	a, b, c := strings.Repeat("a", 20), strings.Repeat("b", 20), strings.Repeat("c", 20)
-	if got := joinFitting([]string{a, b, c}, "\n", 55); got != a+"\n"+b+"\nand 1 more" {
-		t.Fatalf("cut = %q", got)
-	}
-	if got := joinFitting([]string{strings.Repeat("x", 20)}, "\n", 10); utf8.RuneCountInString(got) != 10 {
-		t.Fatalf("one long text = %q, want 10 characters", got)
-	}
-	if got := joinFitting([]string{strings.Repeat("x", 40), "y"}, "\n", 30); utf8.RuneCountInString(got) != 30 || !strings.HasSuffix(got, "…\nand 1 more") {
-		t.Fatalf("a long first text = %q, want it cut to 30 characters saying 1 more", got)
-	}
-}
-
-// Discord and Pushover channels get their own bodies: Discord's content
-// with mentions off, Pushover's keys, the alert as title and message, and
-// high priority while a critical alert is open.
-func TestDiscordAndPushoverChannels(t *testing.T) {
-	h := newHarness(t)
-	h.c.AllowLoopbackAlertChannels(true)
-	var mu sync.Mutex
-	bodies := map[string][]string{}
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		bodies[r.URL.RequestURI()] = append(bodies[r.URL.RequestURI()], string(body))
-		mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	t.Cleanup(srv.Close)
-	// Discord's URL must be https: trust the receiver's certificate.
-	h.c.alerts.client.Transport.(*http.Transport).TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig
-	h.c.alerts.pushoverURL = srv.URL + "/pushover"
-	user, token := strings.Repeat("u", 30), strings.Repeat("t", 30)
-	h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "discord", Kind: apitypes.ChannelDiscord, URL: srv.URL + "/discord?thread_id=9"})
-	created := h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "push", Kind: apitypes.ChannelPushover, User: user, Token: token})
-	if created.Channel.Target != "pushover.net" {
-		t.Fatalf("pushover target = %q", created.Channel.Target)
-	}
-	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: "k", Kind: "test", Severity: apitypes.SeverityCritical, Title: "Server down", Message: "No answer for 5 minutes."})
-	h.outboxSent()
-	mu.Lock()
-	defer mu.Unlock()
-
-	var d discordMessage
-	// wait=true: Discord answers once the message is saved.
-	discord := bodies["/discord?thread_id=9&wait=true"]
-	if len(discord) != 1 || json.Unmarshal([]byte(discord[0]), &d) != nil {
-		t.Fatalf("discord got %q", bodies)
-	}
-	if d.Content != "\\[critical\\] Server down\nNo answer for 5 minutes." || d.AllowedMentions.Parse == nil || len(d.AllowedMentions.Parse) != 0 {
-		t.Fatalf("discord message = %+v", d)
-	}
-	var p pushoverMessage
-	if len(bodies["/pushover"]) != 1 || json.Unmarshal([]byte(bodies["/pushover"][0]), &p) != nil {
-		t.Fatalf("pushover got %q", bodies["/pushover"])
-	}
-	if want := (pushoverMessage{Token: token, User: user, Title: "[critical] Server down", Message: "No answer for 5 minutes.", Priority: 1}); p != want {
-		t.Fatalf("pushover message = %+v, want %+v", p, want)
-	}
-}
-
-// Telegram and ntfy channels get their own bodies: Telegram's bot path
-// and chat, silent for resolutions; ntfy's topic at the server's root,
-// the access token as a bearer, and high priority while a critical alert
-// is open.
-func TestTelegramAndNtfyChannels(t *testing.T) {
-	h := newHarness(t)
-	h.c.AllowLoopbackAlertChannels(true)
-	var mu sync.Mutex
-	bodies, auth := map[string][]string{}, map[string]string{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		bodies[r.URL.Path] = append(bodies[r.URL.Path], string(body))
-		auth[r.URL.Path] = r.Header.Get("Authorization")
-		mu.Unlock()
-	}))
-	t.Cleanup(srv.Close)
-	h.c.alerts.telegramURL = srv.URL
-	bot := "123456:" + strings.Repeat("A", 35)
-	tg := h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "tg", Kind: apitypes.ChannelTelegram, Token: bot, Chat: "-1001234"})
-	nt := h.platformChannel(apitypes.CreateAlertChannelRequest{Name: "nt", Kind: apitypes.ChannelNtfy, URL: srv.URL + "/ntfy/dock-alerts", Token: "tk_secret"})
-	if tg.Channel.Target != "Telegram chat -1001234" || nt.Channel.Target != srv.URL {
-		t.Fatalf("targets = %q, %q", tg.Channel.Target, nt.Channel.Target)
-	}
-	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: "k", Kind: "test", Severity: apitypes.SeverityCritical, Title: "Server down", Message: "No answer for 5 minutes."})
-	h.outboxSent()
-	mu.Lock()
-	defer mu.Unlock()
-
-	var m telegramMessage
-	sent := bodies["/bot"+bot+"/sendMessage"]
-	if len(sent) != 1 || json.Unmarshal([]byte(sent[0]), &m) != nil {
-		t.Fatalf("telegram got %q", bodies)
-	}
-	if m.ChatID != "-1001234" || m.Text != "[critical] Server down\nNo answer for 5 minutes." || m.DisableNotification || !m.LinkPreview.Disabled {
-		t.Fatalf("telegram message = %+v", m)
-	}
-	var n ntfyMessage
-	if len(bodies["/ntfy/"]) != 1 || json.Unmarshal([]byte(bodies["/ntfy/"][0]), &n) != nil {
-		t.Fatalf("ntfy got %q", bodies)
-	}
-	if n.Topic != "dock-alerts" || n.Title != "[critical] Server down" || n.Message != "No answer for 5 minutes." || n.Priority != 4 || auth["/ntfy/"] != "Bearer tk_secret" {
-		t.Fatalf("ntfy message = %+v, auth %q", n, auth["/ntfy/"])
-	}
-	if root, topic, err := splitNtfyURL("https://ntfy.example/base%23x/alerts"); err != nil || root != "https://ntfy.example/base%23x/" || topic != "alerts" {
-		t.Fatalf("escaped path: %q %q %v", root, topic, err)
-	}
-	for _, bad := range []apitypes.CreateAlertChannelRequest{
-		{Name: "a", Kind: apitypes.ChannelTelegram, Token: "not-a-token", Chat: "1"},
-		{Name: "b", Kind: apitypes.ChannelTelegram, Token: bot, Chat: "my chat"},
-		{Name: "c", Kind: apitypes.ChannelNtfy, URL: "https://ntfy.sh/"},
-		{Name: "d", Kind: apitypes.ChannelNtfy, URL: "https://ntfy.sh/a?b=c"},
-		{Name: "e", Kind: apitypes.ChannelSlack, URL: "https://x", Token: "t"},
-		{Name: "f", Kind: apitypes.ChannelNtfy, URL: "http://192.168.1.5/alerts"},
-	} {
-		if _, err := h.c.CreateAlertChannel(h.ctx, testSystem, false, bad); err == nil {
-			t.Fatalf("channel %+v was accepted", bad)
-		}
-	}
-}
-
-// Slack alerts link to the page that shows them, once Dock knows its UI's
-// address: the release a deploy alert names, a platform alert's server,
-// else the alerts page.
-func TestAlertLinks(t *testing.T) {
-	h := newHarness(t)
-	org := int64(1)
-	deploy := apitypes.Alert{Project: "shop", Environment: "production", Service: "web", Target: &apitypes.AlertTarget{Release: 7}}
-	if got := h.c.alertLinks(h.ctx, &org)(deploy); got != "" {
-		t.Fatalf("link without a UI address = %q", got)
-	}
-	h.opts.Config.Hooks.UIURL = "https://dock.example.com"
-	h.restart()
-	o, err := h.store.GetOrg(h.ctx, org)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ui := "https://dock.example.com"
-	for _, tc := range []struct {
-		org  *int64
-		a    apitypes.Alert
-		want string
-	}{
-		{&org, deploy, ui + "/" + o.Slug + "/shop/production/web/releases/7"},
-		{&org, apitypes.Alert{Project: "shop", Environment: "production", Service: "web"}, ui + "/" + o.Slug + "/shop/production/web"},
-		{&org, apitypes.Alert{Title: "Cloudflare connection cf is failing"}, ui + "/" + o.Slug + "/alerts"},
-		{nil, apitypes.Alert{Server: "edge"}, ui + "/console/servers/edge"},
-		{nil, apitypes.Alert{Title: "Registry push failing"}, ui + "/console/alerts"},
-	} {
-		if got := h.c.alertLinks(h.ctx, tc.org)(tc.a); got != tc.want {
-			t.Errorf("link for %+v = %q, want %q", tc.a, got, tc.want)
-		}
 	}
 }
 
@@ -554,7 +370,7 @@ func TestFinalAnswerMarksChannelBroken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := channelAlertKey(ch.ID)
+	key := channels.AlertKey(ch.ID)
 
 	h.c.alerting.Signal(h.ctx, alerts.Signal{Key: "x", Kind: "test", Severity: apitypes.SeverityWarning, Title: "Something broke", OrgID: 1})
 	h.openAlert(key, true)
@@ -619,7 +435,8 @@ func TestChannelsNeverReachTheServer(t *testing.T) {
 		}
 	}
 	allowed := newAlertEngine([]netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")})
-	if _, _, _, err := allowed.channelSettings(apitypes.CreateAlertChannelRequest{Name: "lan", Kind: apitypes.ChannelSlack, URL: "http://192.168.1.20/hooks/dock"}, true); err != nil {
+	orgChannels := channels.New(channels.Deps{Org: channels.Egress{Guard: &allowed.orgGuard}})
+	if _, _, _, err := orgChannels.Settings(apitypes.CreateAlertChannelRequest{Name: "lan", Kind: apitypes.ChannelSlack, URL: "http://192.168.1.20/hooks/dock"}, true); err != nil {
 		t.Errorf("an org channel in [network] allow_private: %v", err)
 	}
 
@@ -755,8 +572,8 @@ func TestSeverityFilterAndReminders(t *testing.T) {
 	h.c.alerting.Raise(h.ctx, alerts.Signal{Key: "w", Kind: "test", Severity: apitypes.SeverityWarning, Title: "minor"}, t0)
 	h.c.alerting.Raise(h.ctx, alerts.Signal{Key: "c", Kind: "test", Severity: apitypes.SeverityCritical, Title: "major"}, t0)
 	k.events(t, 1)
-	h.c.remind(h.ctx, t0.Add(30*time.Second))
-	h.c.remind(h.ctx, t0.Add(61*time.Second))
+	h.c.channels.Remind(h.ctx, t0.Add(30*time.Second))
+	h.c.channels.Remind(h.ctx, t0.Add(61*time.Second))
 	evs := k.events(t, 2)
 	h.outboxSent()
 	k.mu.Lock()
