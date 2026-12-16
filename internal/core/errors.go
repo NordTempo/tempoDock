@@ -5,6 +5,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/datapanel"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 )
 
@@ -34,7 +35,7 @@ func conflict(format string, args ...any) error {
 func CodeOf(err error) apitypes.ErrorCode { return datapanel.CodeOf(err) }
 
 func (c *Core) errorLine(err error) string {
-	if r, ok := errors.AsType[egressRefused](err); ok {
+	if r, ok := errors.AsType[egress.Refused](err); ok {
 		return string(r)
 	}
 	if CodeOf(err) != apitypes.CodeInternal {

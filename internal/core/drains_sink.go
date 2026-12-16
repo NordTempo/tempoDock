@@ -318,7 +318,7 @@ func (m *drainManager) sendSyslog(ctx context.Context, d *drain, batch []drainRe
 }
 
 func (m *drainManager) dialSyslog(ctx context.Context, u *url.URL) (net.Conn, error) {
-	d := &net.Dialer{Timeout: drainSendTimeout, Control: m.guard.control}
+	d := &net.Dialer{Timeout: drainSendTimeout, Control: m.guard.Control}
 	var conn net.Conn
 	var err error
 	switch u.Scheme {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -198,7 +199,7 @@ func TestImageRefValidation(t *testing.T) {
 		// The operator's allow_private lets pulls reach the LAN too.
 		"192.168.50.2:5000/app": true, "[fd00::ec2:254]/app": false,
 	} {
-		g := &egressGuard{private: true, allow: []netip.Prefix{netip.MustParsePrefix("192.168.50.0/24")}}
+		g := &egress.Guard{Private: true, Allow: []netip.Prefix{netip.MustParsePrefix("192.168.50.0/24")}}
 		if err := validateImageRef(ref, "registry.example.org", g); (err == nil) != ok {
 			t.Errorf("validateImageRef(%q) err = %v, want ok %v", ref, err, ok)
 		}

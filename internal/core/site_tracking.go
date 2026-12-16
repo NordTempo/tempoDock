@@ -18,6 +18,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/analytics"
 	"github.com/NordTempo/tempoDock/internal/analytics/ingest"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/version"
 )
 
@@ -43,7 +44,7 @@ type siteChecks struct {
 	scheme string
 	mu     sync.Mutex
 	byID   map[int64]apitypes.SiteCheck
-	guard  egressGuard
+	guard  egress.Guard
 	client *http.Client
 
 	assets chan struct{}
@@ -51,12 +52,12 @@ type siteChecks struct {
 
 func newSiteChecks(allow []netip.Prefix) *siteChecks {
 	s := &siteChecks{scheme: "https", byID: map[int64]apitypes.SiteCheck{}, assets: make(chan struct{}, siteAssetsAtOnce)}
-	s.guard.what, s.guard.private, s.guard.allow = "tracking checks", true, allow
+	s.guard.What, s.guard.Private, s.guard.Allow = "tracking checks", true, allow
 	s.client = &http.Client{
 		Timeout:       siteCheckTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
-			DialContext:         (&net.Dialer{Timeout: siteCheckTimeout, Control: s.guard.control}).DialContext,
+			DialContext:         (&net.Dialer{Timeout: siteCheckTimeout, Control: s.guard.Control}).DialContext,
 			TLSHandshakeTimeout: siteCheckTimeout,
 			DisableKeepAlives:   true,
 		},
@@ -67,7 +68,7 @@ func newSiteChecks(allow []netip.Prefix) *siteChecks {
 // AllowLoopbackSiteChecks lets checks fetch this server's own addresses,
 // which they never may in production. For tests whose sites listen on
 // 127.0.0.1.
-func (c *Core) AllowLoopbackSiteChecks(allow bool) { c.tracking.guard.loopback.Store(allow) }
+func (c *Core) AllowLoopbackSiteChecks(allow bool) { c.tracking.guard.AllowLoopback(allow) }
 
 func (s *siteChecks) get(site int64) (apitypes.SiteCheck, bool) {
 	s.mu.Lock()

@@ -14,6 +14,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/egress"
 )
 
 // Calmer alerts (ADR 0097): settling, counts, repeats, grouping, and
@@ -260,7 +261,7 @@ func TestResolutionSurvivesFullQueue(t *testing.T) {
 	}
 	raise("first")
 	<-k.arrived
-	const more = maxQueued + 5
+	const more = egress.MaxQueued + 5
 	for i := range more {
 		raise("n" + itoa(int64(i)))
 	}
@@ -281,7 +282,7 @@ func TestResolutionSurvivesFullQueue(t *testing.T) {
 		}
 	}
 	// The first is still queued while it is being sent, so one fewer fits.
-	if opened != maxQueued || resolved != 1 {
-		t.Fatalf("got %d opened and %d resolved, want %d (the rest dropped) and the resolution", opened, resolved, maxQueued)
+	if opened != egress.MaxQueued || resolved != 1 {
+		t.Fatalf("got %d opened and %d resolved, want %d (the rest dropped) and the resolution", opened, resolved, egress.MaxQueued)
 	}
 }

@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -10,23 +9,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/mail"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
-	"github.com/NordTempo/tempoDock/internal/version"
 )
 
 // Notification channels (ADR 0020). An org's admins add channels for its
@@ -41,7 +38,7 @@ import (
 // every alert, a phone channel one push per phone (grouped), a webhook one POST per notification as before. Each delivery is retried with
 // backoff (deliveryBackoff, longer when the receiver asks with
 // Retry-After; never after an answer retrying can't change,
-// deliveryError.final); the outcome is kept on the channel, so failures
+// egress.Error.Final); the outcome is kept on the channel, so failures
 // show in `dock alerts channel list` and the UI. Queues live in memory
 // only: a daemon that stops gives what a channel still has queued one
 // last attempt (flushGroup), so a restart or an update inside the grouping
@@ -51,15 +48,11 @@ import (
 
 var deliveryBackoff = []time.Duration{0, 10 * time.Second, time.Minute, 5 * time.Minute, 15 * time.Minute}
 
-const maxRetryAfter = 15 * time.Minute
-
 var groupWindow = 10 * time.Second
 
 const closeFlush = 5 * time.Second
 
 const (
-	maxQueued = 32
-
 	deliveryTimeout = 15 * time.Second
 
 	defaultRenotify = 240
@@ -159,109 +152,8 @@ func (c *Core) remind(ctx context.Context, now time.Time) {
 	}
 }
 
-type deliveryQueue[T any] struct {
-	mu     sync.Mutex
-	queues map[int64][]T
-}
-
-type outbox = deliveryQueue[apitypes.AlertNotification]
-
-func (q *deliveryQueue[T]) add(id int64, item T, keep bool) (start, full bool) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.queues == nil {
-		q.queues = map[int64][]T{}
-	}
-	cur, running := q.queues[id]
-	if len(cur) >= maxQueued && !keep {
-		return false, true
-	}
-	q.queues[id] = append(cur, item)
-	return !running, false
-}
-
-func (q *deliveryQueue[T]) sendAll(ctx context.Context, id int64, send func(T)) {
-	for {
-		q.mu.Lock()
-		cur := q.queues[id]
-		if len(cur) == 0 || ctx.Err() != nil {
-			delete(q.queues, id)
-			q.mu.Unlock()
-			return
-		}
-		item := cur[0]
-		q.mu.Unlock()
-		send(item)
-		q.mu.Lock()
-		q.queues[id] = q.queues[id][1:]
-		q.mu.Unlock()
-	}
-}
-
-func (q *deliveryQueue[T]) sendGroups(ctx context.Context, id int64, send func([]T) (done int)) (left []T) {
-	for {
-		q.mu.Lock()
-		cur := q.queues[id]
-		if len(cur) == 0 || ctx.Err() != nil {
-			delete(q.queues, id)
-			q.mu.Unlock()
-			return cur
-		}
-		group := append([]T(nil), cur...)
-		q.mu.Unlock()
-		done := send(group)
-		q.mu.Lock()
-		q.queues[id] = q.queues[id][done:]
-		q.mu.Unlock()
-	}
-}
-
-var errGone = errors.New("removed meanwhile")
-
-func (c *Core) withRetries(attempt func() error) error {
-	var err error
-	var after time.Duration
-	for _, wait := range deliveryBackoff {
-		if wait > 0 {
-			wait = max(wait, after)
-			t := time.NewTimer(wait)
-			select {
-			case <-c.ctx.Done():
-				t.Stop()
-				return c.ctx.Err()
-			case <-t.C:
-			}
-		}
-		if err = attempt(); err == nil || errors.Is(err, errGone) || c.ctx.Err() != nil {
-			return err
-		}
-		after = 0
-		if de, ok := errors.AsType[*deliveryError](err); ok {
-			if de.final() {
-				return err
-			}
-			after = min(de.retryAfter, maxRetryAfter)
-		}
-	}
-	return err
-}
-
-type deliveryError struct {
-	status int
-
-	retryAfter time.Duration
-
-	answer, msg string
-}
-
-func (e *deliveryError) Error() string { return e.msg }
-
-func (e *deliveryError) final() bool {
-	return e.status/100 == 4 && e.status != http.StatusRequestTimeout && e.status != http.StatusTooManyRequests
-}
-
 // deliver queues n for ch and starts the channel's sender if it isn't
-// running. A channel with maxQueued notifications waiting (it has been
+// running. A channel with egress.MaxQueued notifications waiting (it has been
 // failing for a while) drops new ones and records that, except a
 // resolution: the channel would show the alert open for good, and
 // resolutions are bounded by the alerts it was told about (ADR 0097).
@@ -274,7 +166,7 @@ func (c *Core) deliver(ch store.AlertChannel, n apitypes.AlertNotification) {
 		c.mailChannel(c.ctx, ch, n)
 		return
 	}
-	start, full := c.alerts.outbox.add(ch.ID, n, n.Event == "resolved")
+	start, full := c.alerts.outbox.Add(ch.ID, n, n.Event == "resolved")
 	if full {
 		c.channelFailed(c.ctx, ch.ID, errors.New("too many notifications waiting to be sent; this one was dropped"))
 		return
@@ -295,7 +187,7 @@ func (c *Core) deliver(ch store.AlertChannel, n apitypes.AlertNotification) {
 			}
 		}
 
-		left := c.alerts.outbox.sendGroups(c.ctx, ch.ID, func(group []apitypes.AlertNotification) int {
+		left := c.alerts.outbox.SendGroups(c.ctx, ch.ID, func(group []apitypes.AlertNotification) int {
 
 			done := len(group)
 			c.safely("sending alert notifications", func() { done = c.sendGroup(ch, group) })
@@ -350,10 +242,10 @@ func (c *Core) sendGroup(ch store.AlertChannel, group []apitypes.AlertNotificati
 		}
 		return len(group)
 	}
-	err := c.withRetries(func() error {
+	err := egress.Retry(c.ctx, deliveryBackoff, func() error {
 		cur, err := c.store.GetAlertChannelByID(c.ctx, ch.ID)
 		if err != nil {
-			return errGone
+			return egress.ErrGone
 		}
 		cfg, err := c.openChannel(cur)
 		if err != nil {
@@ -373,10 +265,10 @@ func (c *Core) sendGroup(ch store.AlertChannel, group []apitypes.AlertNotificati
 func (c *Core) unsent(err error) bool { return err != nil && c.ctx.Err() != nil }
 
 func (c *Core) sendWithRetries(id int64, n apitypes.AlertNotification) error {
-	err := c.withRetries(func() error {
+	err := egress.Retry(c.ctx, deliveryBackoff, func() error {
 		ch, err := c.store.GetAlertChannelByID(c.ctx, id)
 		if err != nil {
-			return errGone
+			return egress.ErrGone
 		}
 		return c.send(c.ctx, ch, n)
 	})
@@ -388,7 +280,7 @@ func (c *Core) recordDelivery(id int64, title string, err error) {
 	switch {
 	case err == nil:
 		c.channelSent(c.ctx, id)
-	case errors.Is(err, errGone) || c.ctx.Err() != nil:
+	case errors.Is(err, egress.ErrGone) || c.ctx.Err() != nil:
 	default:
 		c.log.Warn("alerts: delivery failed", "channel", id, "alert", title, "err", err)
 		c.channelFailed(c.ctx, id, err)
@@ -404,8 +296,8 @@ func (c *Core) channelSent(ctx context.Context, id int64) {
 
 func (c *Core) channelFailed(ctx context.Context, id int64, cause error) {
 	msg := cause.Error()
-	de, final := errors.AsType[*deliveryError](cause)
-	final = final && de.final()
+	de, final := errors.AsType[*egress.Error](cause)
+	final = final && de.Final()
 	var ch store.AlertChannel
 	if final {
 		var err error
@@ -441,27 +333,27 @@ func channelOrg(ch store.AlertChannel) int64 {
 	return *ch.OrgID
 }
 
-func brokenText(kind apitypes.AlertChannelKind, de *deliveryError) string {
+func brokenText(kind apitypes.AlertChannelKind, de *egress.Error) string {
 	switch {
-	case kind == apitypes.ChannelDiscord && de.status == http.StatusNotFound:
-		return fmt.Sprintf("Discord says this webhook no longer exists (404 %s). Nothing reaches the channel: remove it and add it again with a new webhook URL.", de.answer)
+	case kind == apitypes.ChannelDiscord && de.Status == http.StatusNotFound:
+		return fmt.Sprintf("Discord says this webhook no longer exists (404 %s). Nothing reaches the channel: remove it and add it again with a new webhook URL.", de.Answer)
 	case kind == apitypes.ChannelPhone:
-		return fmt.Sprintf("Expo's push service refused the pushes (%d %s). Nothing reaches the phones until it accepts them again.", de.status, de.answer)
-	case kind == apitypes.ChannelTelegram && de.status == http.StatusUnauthorized:
-		return fmt.Sprintf("Telegram refused the bot's token (401 %s). Nothing reaches the channel: remove it and add it again with the bot's current token from @BotFather.", de.answer)
+		return fmt.Sprintf("Expo's push service refused the pushes (%d %s). Nothing reaches the phones until it accepts them again.", de.Status, de.Answer)
+	case kind == apitypes.ChannelTelegram && de.Status == http.StatusUnauthorized:
+		return fmt.Sprintf("Telegram refused the bot's token (401 %s). Nothing reaches the channel: remove it and add it again with the bot's current token from @BotFather.", de.Answer)
 	case kind == apitypes.ChannelTelegram:
-		return fmt.Sprintf("Telegram refused the message (%d %s). Nothing reaches the channel: check that the chat ID is right and the bot is still in the chat, then remove the channel and add it again.", de.status, de.answer)
-	case kind == apitypes.ChannelNtfy && (de.status == http.StatusUnauthorized || de.status == http.StatusForbidden):
-		return fmt.Sprintf("The ntfy server refused to publish to the topic (%d %s). Nothing reaches the channel: remove it and add it again with an access token that may write to the topic.", de.status, de.answer)
+		return fmt.Sprintf("Telegram refused the message (%d %s). Nothing reaches the channel: check that the chat ID is right and the bot is still in the chat, then remove the channel and add it again.", de.Status, de.Answer)
+	case kind == apitypes.ChannelNtfy && (de.Status == http.StatusUnauthorized || de.Status == http.StatusForbidden):
+		return fmt.Sprintf("The ntfy server refused to publish to the topic (%d %s). Nothing reaches the channel: remove it and add it again with an access token that may write to the topic.", de.Status, de.Answer)
 	case kind == apitypes.ChannelPushover:
-		return fmt.Sprintf("Pushover refused the channel's keys (%d %s). Nothing reaches the channel: remove it and add it again with the right user key and application token.", de.status, de.answer)
-	case kind == apitypes.ChannelSlack && de.status == http.StatusNotFound:
-		return fmt.Sprintf("Slack says this webhook no longer exists (404 %s). Nothing reaches the channel: remove it and add it again with a new webhook URL.", de.answer)
-	case kind == apitypes.ChannelSlack && de.status == http.StatusGone:
-		return fmt.Sprintf("Slack says the webhook's Slack channel is archived (410 %s). Nothing reaches the channel: unarchive it in Slack, or remove the channel and add it again with a new webhook URL.", de.answer)
+		return fmt.Sprintf("Pushover refused the channel's keys (%d %s). Nothing reaches the channel: remove it and add it again with the right user key and application token.", de.Status, de.Answer)
+	case kind == apitypes.ChannelSlack && de.Status == http.StatusNotFound:
+		return fmt.Sprintf("Slack says this webhook no longer exists (404 %s). Nothing reaches the channel: remove it and add it again with a new webhook URL.", de.Answer)
+	case kind == apitypes.ChannelSlack && de.Status == http.StatusGone:
+		return fmt.Sprintf("Slack says the webhook's Slack channel is archived (410 %s). Nothing reaches the channel: unarchive it in Slack, or remove the channel and add it again with a new webhook URL.", de.Answer)
 	}
 	return fmt.Sprintf("The channel's URL answered %d %s: %s. Sending again can't change that, so nothing reaches the channel: fix the receiver, or remove the channel and add it again with the right URL.",
-		de.status, http.StatusText(de.status), de.answer)
+		de.Status, http.StatusText(de.Status), de.Answer)
 }
 
 func (c *Core) send(ctx context.Context, ch store.AlertChannel, n apitypes.AlertNotification) error {
@@ -670,13 +562,13 @@ func signWebhook(secret string, at time.Time, body []byte) string {
 	return "t=" + t + ",v1=" + hex.EncodeToString(mac.Sum(nil))
 }
 
-func newChannelClient(g *egressGuard) *http.Client {
+func newChannelClient(g *egress.Guard) *http.Client {
 	return &http.Client{
 		Timeout:       deliveryTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
 			Proxy:               nil,
-			DialContext:         (&net.Dialer{Timeout: deliveryTimeout, Control: g.control}).DialContext,
+			DialContext:         (&net.Dialer{Timeout: deliveryTimeout, Control: g.Control}).DialContext,
 			TLSHandshakeTimeout: deliveryTimeout,
 			DisableKeepAlives:   true,
 		},
@@ -684,18 +576,18 @@ func newChannelClient(g *egressGuard) *http.Client {
 }
 
 // AllowLoopbackAlertChannels lets alert channels deliver to this server's
-// own addresses, which they never may in production (egressGuard.addrErr).
+// own addresses, which they never may in production (egress.Guard.AddrErr).
 // For tests whose receivers listen on 127.0.0.1.
 func (c *Core) AllowLoopbackAlertChannels(allow bool) {
-	c.alerts.guard.loopback.Store(allow)
-	c.alerts.orgGuard.loopback.Store(allow)
+	c.alerts.guard.AllowLoopback(allow)
+	c.alerts.orgGuard.AllowLoopback(allow)
 }
 
 // guardFor is the guard of an org's channels or hooks (org) or the
 // platform's: only the operator's may reach private addresses, where a
 // homelab's ntfy lives (ADR 0020); an org admin's would reach the LAN and
 // other orgs' containers past the app firewall.
-func (e *alertEngine) guardFor(org bool) (*egressGuard, *http.Client) {
+func (e *alertEngine) guardFor(org bool) (*egress.Guard, *http.Client) {
 	if org {
 		return &e.orgGuard, e.orgClient
 	}
@@ -703,46 +595,8 @@ func (e *alertEngine) guardFor(org bool) (*egressGuard, *http.Client) {
 }
 
 func (e *alertEngine) post(ctx context.Context, org bool, target string, body []byte, headers map[string]string) error {
-	return e.postFor(ctx, org, target, body, headers, nil)
-}
-
-// postFor is post that decodes a JSON answer into answer, unless nil.
-func (e *alertEngine) postFor(ctx context.Context, org bool, target string, body []byte, headers map[string]string, answer any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "dock/"+version.Version)
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
 	_, client := e.guardFor(org)
-	resp, err := client.Do(req)
-	if err != nil {
-		if ue, ok := errors.AsType[*url.Error](err); ok {
-			err = ue.Err
-		}
-		return fmt.Errorf("POST to the channel's URL: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode/100 != 2 {
-		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
-		answer := strings.TrimSpace(string(snippet))
-		de := &deliveryError{status: resp.StatusCode, answer: answer, msg: fmt.Sprintf("the channel's URL answered %s: %s", resp.Status, answer)}
-		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
-			de.retryAfter = time.Duration(s) * time.Second
-		}
-		return de
-	}
-	if answer != nil {
-		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(answer); err != nil {
-			return fmt.Errorf("read the channel's answer: %w", err)
-		}
-		return nil
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-	return nil
+	return egress.Post(ctx, client, target, body, headers, nil)
 }
 
 // headline is a notification's one-line summary. An alert whose
@@ -984,7 +838,7 @@ func (e *alertEngine) channelSettings(req apitypes.CreateAlertChannelRequest, or
 			return cfg, "", "", invalid("recipients are for email channels")
 		}
 
-		if err := guard.hostErr(u.Hostname()); err != nil {
+		if err := guard.HostErr(u.Hostname()); err != nil {
 			return cfg, "", "", invalid("%v", err)
 		}
 		cfg.URL, target = req.URL, u.Scheme+"://"+u.Host
@@ -1032,7 +886,7 @@ func (e *alertEngine) channelSettings(req apitypes.CreateAlertChannelRequest, or
 			return cfg, "", "", invalid("ntfy channels take a topic URL and an optional token, not a secret or recipients")
 		}
 		u, _ := url.Parse(root)
-		if err := guard.hostErr(u.Hostname()); err != nil {
+		if err := guard.HostErr(u.Hostname()); err != nil {
 			return cfg, "", "", invalid("%v", err)
 		}
 		cfg.URL, cfg.Token = req.URL, req.Token

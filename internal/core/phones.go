@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -191,7 +192,7 @@ func (c *Core) postPhones(ctx context.Context, ch store.AlertChannel, group []ap
 	for start := 0; start < len(msgs); start += expoBatch {
 		end := min(start+expoBatch, len(msgs))
 		n, err := c.pushExpo(ctx, msgs[start:end], to[start:end])
-		if de, ok := errors.AsType[*deliveryError](err); ok && de.final() && end-start > 1 {
+		if de, ok := errors.AsType[*egress.Error](err); ok && de.Final() && end-start > 1 {
 			// Expo refuses a whole request for one bad phone (one from
 			// another Expo project): send each on its own.
 			for i := start; i < end; i++ {
@@ -252,7 +253,7 @@ func (c *Core) pushExpo(ctx context.Context, msgs []expoMessage, to []store.Phon
 	var answer struct {
 		Data []expoTicket `json:"data"`
 	}
-	if err := c.alerts.postFor(ctx, true, c.alerts.expoURL, body, map[string]string{"Accept": "application/json"}, &answer); err != nil {
+	if err := egress.Post(ctx, c.alerts.orgClient, c.alerts.expoURL, body, map[string]string{"Accept": "application/json"}, &answer); err != nil {
 		return 0, err
 	}
 	ok, refused := 0, ""

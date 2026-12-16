@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -51,7 +52,7 @@ const (
 var drainBatchWait = time.Second
 
 type drainManager struct {
-	guard  egressGuard
+	guard  egress.Guard
 	client *http.Client
 
 	mu sync.Mutex
@@ -173,18 +174,18 @@ func newDrainManager(allow []netip.Prefix) *drainManager {
 		follows: map[string]*follower{}, perServer: map[int64]int{}, last: map[string]time.Time{},
 		restart: map[string]drainRestart{},
 	}
-	m.guard.what, m.guard.private, m.guard.allow = "logs", true, allow
+	m.guard.What, m.guard.Private, m.guard.Allow = "logs", true, allow
 	m.client = newDrainClient(&m.guard)
 	return m
 }
 
-func newDrainClient(g *egressGuard) *http.Client {
+func newDrainClient(g *egress.Guard) *http.Client {
 	return &http.Client{
 		Timeout:       drainSendTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
 			Proxy:               nil,
-			DialContext:         (&net.Dialer{Timeout: drainSendTimeout, Control: g.control}).DialContext,
+			DialContext:         (&net.Dialer{Timeout: drainSendTimeout, Control: g.Control}).DialContext,
 			TLSHandshakeTimeout: drainSendTimeout,
 			MaxIdleConnsPerHost: 1,
 			IdleConnTimeout:     90 * time.Second,
@@ -194,9 +195,9 @@ func newDrainClient(g *egressGuard) *http.Client {
 }
 
 // AllowLoopbackLogDrains lets log drains deliver to this server's own
-// addresses, which they never may in production (egressGuard.addrErr).
+// addresses, which they never may in production (egress.Guard.AddrErr).
 // For tests whose receivers listen on 127.0.0.1.
-func (c *Core) AllowLoopbackLogDrains(allow bool) { c.logDrains.guard.loopback.Store(allow) }
+func (c *Core) AllowLoopbackLogDrains(allow bool) { c.logDrains.guard.AllowLoopback(allow) }
 
 func (m *drainManager) get(id int64) *drain {
 	m.mu.Lock()
