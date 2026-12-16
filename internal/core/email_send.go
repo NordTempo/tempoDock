@@ -292,9 +292,9 @@ func (c *Core) emailDone(ctx context.Context, r store.EmailOutbox, status apityp
 	if id, ok := strings.CutPrefix(r.Ref, "channel:"); ok {
 		if ch, err := strconv.ParseInt(id, 10, 64); err == nil {
 			if status == apitypes.EmailSent {
-				c.channelSent(ctx, ch)
+				c.channels.Sent(ctx, ch)
 			} else {
-				c.channelFailed(ctx, ch, errors.New(msg))
+				c.channels.Failed(ctx, ch, errors.New(msg))
 			}
 		}
 	}

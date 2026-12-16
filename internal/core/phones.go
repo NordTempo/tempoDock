@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
 	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -30,7 +31,6 @@ const (
 	phonesChannel = "phones"
 	// approvalCategory is the app's category with Approve and Deny.
 	approvalCategory = "approval"
-	phonesTarget     = "the members' phones"
 
 	expoBatch      = 100
 	pushTitleLimit = 100
@@ -295,7 +295,7 @@ func phonePush(d store.PhoneDevice, group []apitypes.AlertNotification) expoMess
 		return m
 	}
 	m.Title = strconv.Itoa(len(group)) + " alerts"
-	m.Body = joinFitting(titles, "; ", pushBodyLimit)
+	m.Body = channels.JoinFitting(titles, "; ", pushBodyLimit)
 	return m
 }
 

@@ -166,8 +166,7 @@ func (e *alertEngine) get(ctx context.Context, target string) error {
 		return errors.New("the heartbeat URL is not a valid URL")
 	}
 	req.Header.Set("User-Agent", "dock/"+version.Version)
-	_, client := e.guardFor(false)
-	resp, err := client.Do(req)
+	resp, err := e.client.Do(req)
 	if err != nil {
 		return heartbeatSendErr(err)
 	}

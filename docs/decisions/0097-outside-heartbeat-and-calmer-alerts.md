@@ -125,7 +125,7 @@ parts land.
 
 ### Calmer alerts
 
-Built, in `internal/core/alerts.go` and `alerts_notify.go`:
+Built, in `internal/core/alerts.go` and `internal/core/alerts/channels`:
 
 - **Count.** `alerts.count` is in the API (`count`), in webhook bodies
   and in the Slack and email text ("(3 times)"; a resolution says

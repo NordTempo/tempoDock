@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
 	"github.com/NordTempo/tempoDock/internal/mail/mailtest"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -101,8 +101,7 @@ func TestEmailChannelsUseDocksServer(t *testing.T) {
 	if _, err := h.c.RemoveEmail(h.ctx, testSystem); err != nil {
 		t.Fatal(err)
 	}
-	old, _ := json.Marshal(channelConfig{SMTP: &legacySMTP{Host: srv.Host, Port: srv.Port, From: "Dock <dock@example.com>", To: []string{"oncall@example.com"}}})
-	sealed, err := h.c.box.Seal(old, channelAAD(nil, "pager"))
+	sealed, err := h.c.channels.Seal(nil, "pager", channels.Config{SMTP: &channels.LegacySMTP{Host: srv.Host, Port: srv.Port, From: "Dock <dock@example.com>", To: []string{"oncall@example.com"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +117,7 @@ func TestEmailChannelsUseDocksServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := h.c.openChannel(ch)
+	cfg, err := h.c.channels.Open(ch)
 	if err != nil || cfg.SMTP != nil || len(cfg.To) != 1 || cfg.To[0] != "oncall@example.com" {
 		t.Fatalf("moved config = %+v, %v", cfg, err)
 	}
@@ -284,7 +283,7 @@ func TestEmailChannelTestsAreLimited(t *testing.T) {
 	}
 
 	var many []string
-	for i := range maxChannelRecipients + 1 {
+	for i := range channels.MaxRecipients + 1 {
 		many = append(many, fmt.Sprintf("p%d@example.com", i))
 	}
 	if _, err := h.c.CreateAlertChannel(h.ctx, testSystem, false, apitypes.CreateAlertChannelRequest{Name: "crowd", Kind: apitypes.ChannelEmail, To: many}); CodeOf(err) != apitypes.CodeValidation {

@@ -18,7 +18,7 @@ import (
 //
 // Keys: cloudflare:<connection ID>, github:app:<App ID>, storage:<repository URL>,
 // registry:prune, registry:push and registry:bucket (RegistryBucketChanged),
-// and alert_channel:<channel ID> for a broken alert channel (channelFailed).
+// and alert_channel:<channel ID> for a broken alert channel (channels.Service.Failed).
 // firewall:<server ID> is the same kind of alert, for a server without its
 // app firewall (firewall_alert.go).
 

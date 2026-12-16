@@ -127,9 +127,6 @@ func TestFlappingAlertSettles(t *testing.T) {
 	if len(k.got) != 2 || strings.Join(evs, ",") != "opened,resolved" || k.got[1].Alert.Count != 2 {
 		t.Fatalf("deliveries = %+v, want one opened and one resolved with count 2", k.got)
 	}
-	if got := headline(k.got[1]); got != "[resolved] Server edge is offline (happened 2 times)" {
-		t.Fatalf("resolution's headline = %q", got)
-	}
 }
 
 // Resolving by hand, and a signal that says the thing is gone, close a
@@ -175,9 +172,6 @@ func TestRepeatedDeployFailureNotifies(t *testing.T) {
 	n := k.got[1]
 	if n.Alert.ID != k.got[0].Alert.ID || n.Alert.Count != 2 || n.Alert.Target == nil || n.Alert.Target.Release != 3 {
 		t.Fatalf("repeated = %+v, want the same alert with count 2 about release 3", n.Alert)
-	}
-	if got := headline(n); got != "[warning, again] Deploy of shop/production/web failed (2 times)" {
-		t.Fatalf("headline = %q", got)
 	}
 }
 

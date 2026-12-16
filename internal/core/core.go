@@ -30,6 +30,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/config"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
 	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/data"
@@ -204,6 +205,7 @@ type Core struct {
 
 	alerts    *alertEngine
 	alerting  *alerts.Service
+	channels  *channels.Service
 	retention *retention
 
 	heartbeat heartbeat
@@ -440,6 +442,12 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		c.passwordCost = o.PasswordCost
 	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
+	c.channels = channels.New(channels.Deps{
+		Store: c.store, Log: c.log, Host: channelsHost{c}, Alerts: c.alerting, Box: c.box, Sealed: sealedAlertChannel,
+		Platform: channels.Egress{Guard: &c.alerts.guard, Client: c.alerts.client},
+		Org:      channels.Egress{Guard: &c.alerts.orgGuard, Client: c.alerts.orgClient},
+		Ctx:      c.ctx, Go: c.goCounted, Safely: c.safely, Backoff: deliveryBackoff, GroupWindow: groupWindow,
+	})
 	var err error
 	if c.install, err = c.store.GetInstallID(ctx); err != nil {
 		return nil, fmt.Errorf("read install ID: %w", err)

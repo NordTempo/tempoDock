@@ -3,12 +3,12 @@ package core
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
 	"github.com/NordTempo/tempoDock/internal/mail"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -19,15 +19,15 @@ import (
 // mails' (emailDone).
 
 func (c *Core) mailChannel(ctx context.Context, ch store.AlertChannel, n apitypes.AlertNotification) {
-	cfg, err := c.openChannel(ch)
+	cfg, err := c.channels.Open(ch)
 	if err == nil && len(cfg.To) == 0 {
 		err = fmt.Errorf("alert channel %s has no recipients; remove it and add it again", ch.Name)
 	}
 	if err != nil {
-		c.channelFailed(ctx, ch.ID, err)
+		c.channels.Failed(ctx, ch.ID, err)
 		return
 	}
-	subject, text := emailText(n)
+	subject, text := channels.EmailText(n)
 	var org int64
 	if ch.OrgID != nil {
 		org = *ch.OrgID
@@ -35,7 +35,7 @@ func (c *Core) mailChannel(ctx context.Context, ch store.AlertChannel, n apitype
 	for _, to := range cfg.To {
 		m := outgoing{kind: apitypes.EmailAlert, orgID: org, ref: "channel:" + strconv.FormatInt(ch.ID, 10), to: to, content: mail.Content{Subject: subject, Text: text}}
 		if _, err := c.queueNow(ctx, m); err != nil {
-			c.channelFailed(ctx, ch.ID, err)
+			c.channels.Failed(ctx, ch.ID, err)
 			return
 		}
 	}
@@ -61,7 +61,7 @@ func (c *Core) moveEmailChannels(ctx context.Context) error {
 		return err
 	}
 	for _, ch := range rows {
-		cfg, err := c.openChannel(ch)
+		cfg, err := c.channels.Open(ch)
 		if err != nil {
 			c.log.Warn("email channels: open a channel", "channel", ch.Name, "err", err)
 			continue
@@ -82,11 +82,7 @@ func (c *Core) moveEmailChannels(ctx context.Context) error {
 				}
 			}
 		}
-		plain, err := json.Marshal(channelConfig{To: old.To})
-		if err != nil {
-			return err
-		}
-		sealed, err := c.box.Seal(plain, channelAAD(ch.OrgID, ch.Name))
+		sealed, err := c.channels.Seal(ch.OrgID, ch.Name, channels.Config{To: old.To})
 		if err != nil {
 			return err
 		}
@@ -106,7 +102,7 @@ func (c *Core) moveEmailChannels(ctx context.Context) error {
 	return nil
 }
 
-func (c *Core) adoptChannelServer(ctx context.Context, s legacySMTP) error {
+func (c *Core) adoptChannelServer(ctx context.Context, s channels.LegacySMTP) error {
 	from, err := mail.ParseAddress(s.From)
 	if err != nil {
 		return err

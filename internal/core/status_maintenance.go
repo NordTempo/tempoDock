@@ -211,7 +211,7 @@ func (c *Core) releaseHeld(ctx context.Context, now time.Time) {
 			c.log.Error("maintenance: send a held alert", "alert", a.Key, "err", err)
 		}
 		c.publishAlert(a)
-		c.notify(ctx, a, "opened", now)
+		c.channels.Notify(ctx, a, "opened", now)
 	}
 }
 

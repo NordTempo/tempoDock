@@ -14,6 +14,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/egress"
+	"github.com/NordTempo/tempoDock/internal/mail"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -25,7 +26,7 @@ import (
 // came back); the statistics tick adds what needs a clock (disk use, a
 // server offline for minutes, a crash loop that calmed down, reminders).
 // Nothing polls: between events and ticks the engine's goroutine sleeps
-// on its bus subscription. Changes go to the notifier (alerts_notify.go).
+// on its bus subscription. Changes go to the channels (c.channels).
 
 type alertEngine struct {
 	mu sync.Mutex
@@ -48,12 +49,9 @@ type alertEngine struct {
 
 	started time.Time
 
-	outbox egress.Queue[apitypes.AlertNotification]
-	hooks  egress.Queue[hookDelivery]
+	hooks egress.Queue[hookDelivery]
 
-	pushoverURL string
-	telegramURL string
-	expoURL     string
+	expoURL string
 	// client posts to the platform's channels (newChannelClient), never
 	// to addresses guard refuses; orgClient to orgs' channels and status
 	// page hooks, never to what orgGuard refuses, which also keeps
@@ -103,10 +101,8 @@ type restartLog struct {
 func newAlertEngine(allow []netip.Prefix) *alertEngine {
 	e := &alertEngine{
 		restarts: map[string]*restartLog{}, failed: map[string]int64{}, offline: map[int64]time.Time{}, hot: map[string]time.Time{},
-		diagnosing:  map[string]bool{},
-		pushoverURL: defaultPushoverURL,
-		telegramURL: defaultTelegramURL,
-		expoURL:     defaultExpoURL,
+		diagnosing: map[string]bool{},
+		expoURL:    defaultExpoURL,
 	}
 	e.guard.What = "alerts"
 	e.orgGuard.What, e.orgGuard.Private, e.orgGuard.Allow = "alerts", true, allow
@@ -438,7 +434,7 @@ func (c *Core) alertTick(ctx context.Context, now time.Time, servers []store.Ser
 	c.calmCrashLoops(ctx, now)
 	c.alerting.Settle(ctx, now)
 	c.analyticsAlertTick(ctx, now)
-	c.remind(ctx, now)
+	c.channels.Remind(ctx, now)
 }
 
 func diskPercent(u apitypes.ServerUsage) (pct float64, disk apitypes.DiskUsage) {
@@ -691,8 +687,25 @@ func (h alertsHost) Opened(ctx context.Context, a store.Alert) { h.c.statusAlert
 func (h alertsHost) Resolved(ctx context.Context, a store.Alert) { h.c.statusAlertResolved(ctx, a) }
 
 func (h alertsHost) Notify(ctx context.Context, a store.Alert, event string, now time.Time) {
-	h.c.notify(ctx, a, event, now)
+	h.c.channels.Notify(ctx, a, event, now)
 }
+
+// channelsHost is what c.channels needs from core.
+type channelsHost struct{ c *Core }
+
+func (h channelsHost) MailChannel(ctx context.Context, ch store.AlertChannel, n apitypes.AlertNotification) {
+	h.c.mailChannel(ctx, ch, n)
+}
+
+func (h channelsHost) SendMail(ctx context.Context, to []string, subject, text string) error {
+	return h.c.sendNow(ctx, mailAddresses(to), mail.Content{Subject: subject, Text: text})
+}
+
+func (h channelsHost) PostPhones(ctx context.Context, ch store.AlertChannel, group []apitypes.AlertNotification) error {
+	return h.c.postPhones(ctx, ch, group)
+}
+
+func (h channelsHost) UIURL() string { return h.c.uiURL() }
 
 func (c *Core) publishAlert(a store.Alert) {
 	out := alerts.ToAPI(a)

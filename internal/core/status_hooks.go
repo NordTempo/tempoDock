@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/alerts/channels"
 	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -276,20 +277,20 @@ func (c *Core) sendHook(ctx context.Context, h store.StatusHook, post apitypes.S
 		if err != nil {
 			return err
 		}
-		return c.alerts.post(ctx, true, cfg.URL, body, map[string]string{SignatureHeader: signWebhook(cfg.Secret, time.Now(), body), "Dock-Event": "status." + post.Event})
+		return egress.Post(ctx, c.alerts.orgClient, cfg.URL, body, map[string]string{channels.SignatureHeader: channels.SignWebhook(cfg.Secret, time.Now(), body), "Dock-Event": "status." + post.Event}, nil)
 	case apitypes.HookSlack:
 		body, err := json.Marshal(map[string]string{"text": hookText(post, true)})
 		if err != nil {
 			return err
 		}
-		return c.alerts.post(ctx, true, cfg.URL, body, nil)
+		return egress.Post(ctx, c.alerts.orgClient, cfg.URL, body, nil, nil)
 	case apitypes.HookDiscord:
 
 		body, err := json.Marshal(map[string]any{"content": clip(hookText(post, false), 1990), "allowed_mentions": map[string][]string{"parse": {}}})
 		if err != nil {
 			return err
 		}
-		return c.alerts.post(ctx, true, cfg.URL, body, nil)
+		return egress.Post(ctx, c.alerts.orgClient, cfg.URL, body, nil, nil)
 	}
 	return fmt.Errorf("unknown hook kind %q", h.Kind)
 }
