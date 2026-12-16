@@ -28,8 +28,8 @@ notes = "Sign in with the admin user and password you chose. Scheduled jobs (ema
   health_check_timeout_seconds = 300
   memory_mb = 512
   depends_on = ["db"]
-  volumes = [{ name = "data", mount_path = "/var/www/html" }]
-  start_command = "(until su -s /bin/bash www-data -c 'php /var/www/html/daemon.php'; do sleep 60; done) & exec apache2-foreground"
+  volumes = [{ name = "data", mount_path = "/var/www/html/data" }, { name = "custom", mount_path = "/var/www/html/custom" }, { name = "client-custom", mount_path = "/var/www/html/client/custom" }]
+  start_command = "(while :; do su -s /bin/bash www-data -c docker-daemon.sh; sleep 60; done) & exec docker-entrypoint.sh apache2-foreground"
   [services.values]
     ESPOCRM_DATABASE_PLATFORM = "Mysql"
     ESPOCRM_DATABASE_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"

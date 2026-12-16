@@ -3,7 +3,7 @@ title = "Manyfold"
 summary = "Library for your 3D printing models, with previews"
 category = "media"
 website = "https://manyfold.app"
-license = "MIT"
+license = "AGPL-3.0"
 revision = 1
 main = "app"
 domain = true
@@ -23,8 +23,6 @@ notes = "Open it to create the admin account, then add a library at /libraries."
   [services.values]
     DATABASE_URL = "${{db.DATABASE_URL}}"
     REDIS_URL = "${{redis.REDIS_URL}}"
-    PUID = "1000"
-    PGID = "1000"
 
 [[services]]
   name = "db"

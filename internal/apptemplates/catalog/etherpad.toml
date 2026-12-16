@@ -7,7 +7,7 @@ license = "Apache-2.0"
 revision = 1
 main = "app"
 domain = true
-notes = "Anyone with a pad's link can edit it. The admin page is /admin, as admin with the password you chose."
+notes = "Anyone who opens it can create and edit pads; to require a sign-in, set REQUIRE_AUTHENTICATION=true and USER_PASSWORD (user: user). The admin page is /admin, as admin with the password you chose; settings changed there are lost on redeploy, so set them as variables."
 
 [[inputs]]
   key = "ADMIN_PASSWORD"

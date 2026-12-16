@@ -21,6 +21,7 @@ notes = "Register your account, then set ALLOW_REGISTRATION=false if nobody else
   volumes = [{ name = "uploads", mount_path = "/app/uploads" }, { name = "images", mount_path = "/app/client/public/images" }, { name = "logs", mount_path = "/app/logs" }]
   generate = { CREDS_KEY = "hex:32", CREDS_IV = "hex:16", JWT_SECRET = "hex:32", JWT_REFRESH_SECRET = "hex:32" }
   [services.values]
+    SEARCH = "true"
     HOST = "0.0.0.0"
     MONGO_URI = "${{db.MONGODB_URI}}"
     MEILI_HOST = "http://${{search.DOCK_PRIVATE_DOMAIN}}:7700"

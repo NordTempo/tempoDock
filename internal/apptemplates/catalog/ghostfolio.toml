@@ -7,7 +7,7 @@ license = "AGPL-3.0"
 revision = 1
 main = "app"
 domain = true
-notes = "Open it and create the first user, who becomes the admin. Keep the security token it shows: it is how you sign in."
+notes = "Open it and create the first user, who becomes the admin. Keep the security token it shows: it is how you sign in. Anyone can sign up until you turn off User Signup under Admin Control, Settings."
 
 [[services]]
   name = "app"

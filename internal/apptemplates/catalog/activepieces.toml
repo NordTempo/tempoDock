@@ -31,7 +31,7 @@ notes = "Open it to create the first account, which becomes the admin."
 
 [[services]]
   name = "db"
-  template = "postgres"
+  template = "pgvector"
 
 [[services]]
   name = "redis"
