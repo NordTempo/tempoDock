@@ -6,7 +6,7 @@
 # commit CI builds): there is no copy of the guide under site/. BuildKit
 # fetches the archive again when the ref has moved.
 # Bases are pinned by digest; the tag is for humans (Dependabot moves both).
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS build
+FROM mirror.gcr.io/library/node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS build
 ARG GUIDE_REF=main
 ADD https://github.com/NordTempo/tempoDock/archive/${GUIDE_REF}.tar.gz /tmp/repo.tar.gz
 RUN tar -xzf /tmp/repo.tar.gz -C / --strip-components=1 "tempoDock-${GUIDE_REF}/docs/guide" && rm /tmp/repo.tar.gz
@@ -22,7 +22,7 @@ COPY public ./public
 COPY src ./src
 RUN pnpm build
 
-FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+FROM mirror.gcr.io/library/caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /site/dist /srv
 EXPOSE 8080
