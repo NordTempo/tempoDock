@@ -1,6 +1,6 @@
 name = "huginn"
 title = "Huginn"
-summary = "Agents that watch the web and act for you, like a hackable IFTTT"
+summary = "Agents that watch the web and act for you"
 category = "automation"
 website = "https://github.com/huginn/huginn"
 license = "MIT"

@@ -1,6 +1,6 @@
 name = "matomo"
 title = "Matomo"
-summary = "Web analytics you host, a Google Analytics alternative"
+summary = "Web analytics you host: visits, goals and campaigns"
 category = "analytics"
 website = "https://matomo.org"
 license = "GPL-3.0"
