@@ -161,6 +161,17 @@ jobs:
           sudo install -m 0755 bin/dock-caddy /usr/local/bin/caddy
       # The analytics store's container test runs its binary (ADR 0037).
       - run: make analytics-binary VERSION=dev
+      # The tests' containers (postgres, mysql, redis, mongo, ...) come from
+      # Docker Hub: on GitHub's runners their daemon pulls them through
+      # mirror.gcr.io, without the runner's Docker Hub login.
+      - name: Docker Hub through mirror.gcr.io
+        if: runner.environment == 'github-hosted'
+        run: |
+          docker logout || true
+          conf=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
+          echo "$conf" | jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          docker info --format '{{.RegistryConfig.Mirrors}}'
       # Temp dirs under the job's workspace: the tests bind-mount them into
       # containers, and a runner's Docker daemon (a dind sidecar on Zoomies)
       # shares the workspace with the job but not its /tmp.
