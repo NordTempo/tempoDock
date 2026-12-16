@@ -302,7 +302,7 @@ func (c *converter) rewrite(key string, v *variable) (string, string) {
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(upper, w) })
 	}
 
-	if mentions("DB", "PG", "POSTGRES", "DATABASE") && !mentions("MONGO", "REDIS") {
+	if mentions("DB", "PG", "POSTGRES", "DATABASE") && !mentions("MONGO", "REDIS", "CLICKHOUSE") {
 		field := ""
 		switch {
 		case mentions("PASS"):
@@ -336,10 +336,11 @@ func (c *converter) rewrite(key string, v *variable) (string, string) {
 			return r, fmt.Sprintf("matches %s's %s in the Compose file, so it now references %s.", match[0].compose, field, r)
 		}
 	}
-	if mentions("REDIS", "MONGO") && mentions("PASS") {
+	if mentions("REDIS", "MONGO", "CLICKHOUSE") && mentions("PASS") {
 		// A REDIS_ key matches only a Redis template, a MONGO_ key only a
-		// MongoDB one; as for Postgres, only one service may match, or
-		// the value stays as it is.
+		// MongoDB one, a CLICKHOUSE_ key only a ClickHouse one; as for
+		// Postgres, only one service may match, or the value stays as it
+		// is.
 		var match []*svc
 		for _, t := range c.services {
 			pw, ok := templatePasswords[t.out.Template]

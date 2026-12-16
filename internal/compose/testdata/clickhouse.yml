@@ -1,0 +1,23 @@
+# An events service on ClickHouse next to Postgres, sharing one password as
+# quick setups do: the app's CLICKHOUSE_ keys must follow ClickHouse, never
+# Postgres, and its URL takes the template's user and password.
+services:
+  events:
+    image: clickhouse/clickhouse-server:26.8
+    environment:
+      CLICKHOUSE_USER: analytics
+      CLICKHOUSE_PASSWORD: s3cret-shared
+      CLICKHOUSE_DB: events
+
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: s3cret-shared
+
+  app:
+    image: ghcr.io/example/tracker:1.0
+    environment:
+      CLICKHOUSE_URL: clickhouse://analytics:s3cret-shared@events:9000/events
+      CLICKHOUSE_PASSWORD: s3cret-shared
+      CLICKHOUSE_DB_PASSWORD: s3cret-shared
+      DATABASE_PASSWORD: s3cret-shared

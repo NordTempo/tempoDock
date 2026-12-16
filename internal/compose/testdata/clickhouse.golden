@@ -1,0 +1,46 @@
+# Tempo Dock project app, exported with `dock project export`.
+# Settings as they are live. Secrets are names only (variables); values holds only references.
+# Apply it with `dock apply FILE --plan`, then without --plan to stage it.
+
+version = 1
+project = 'app'
+
+[[environments]]
+  name = 'production'
+  kind = 'production'
+
+  [[environments.services]]
+    name = 'app'
+    image = 'ghcr.io/example/tracker:1.0'
+
+    [environments.services.values]
+      CLICKHOUSE_DB_PASSWORD = '${{events.CLICKHOUSE_PASSWORD}}'
+      CLICKHOUSE_PASSWORD = '${{events.CLICKHOUSE_PASSWORD}}'
+      CLICKHOUSE_URL = 'clickhouse://${{events.CLICKHOUSE_USER}}:${{events.CLICKHOUSE_PASSWORD}}@events:9000/events'
+      DATABASE_PASSWORD = '${{db.POSTGRES_PASSWORD}}'
+
+  [[environments.services]]
+    name = 'db'
+    template = 'postgres'
+
+  [[environments.services]]
+    name = 'events'
+    template = 'clickhouse'
+
+    [environments.services.values]
+      CLICKHOUSE_DB = 'events'
+      CLICKHOUSE_USER = 'analytics'
+
+# warnings
+app | CLICKHOUSE_DB_PASSWORD | CLICKHOUSE_DB_PASSWORD matches events's password in the Compose file, so it now references ${{events.CLICKHOUSE_PASSWORD}}.
+app | CLICKHOUSE_PASSWORD | CLICKHOUSE_PASSWORD matches events's password in the Compose file, so it now references ${{events.CLICKHOUSE_PASSWORD}}.
+app | CLICKHOUSE_URL | CLICKHOUSE_URL points at events, so it now uses the clickhouse template's credentials: clickhouse://${{events.CLICKHOUSE_USER}}:${{events.CLICKHOUSE_PASSWORD}}@events:9000/events.
+app | DATABASE_PASSWORD | DATABASE_PASSWORD matches db's POSTGRES_PASSWORD in the Compose file, so it now references ${{db.POSTGRES_PASSWORD}}.
+db | POSTGRES_PASSWORD | The postgres template generates its own password, so this value isn't used. Other services' variables that held it now reference ${{db.POSTGRES_PASSWORD}}.
+db | image | postgres:17 becomes Dock's postgres template, which brings its own volume, port, health check and backups, so the service's ports, volumes, health check and command aren't used. Data in the Compose volumes isn't moved: the new database starts empty.
+events | CLICKHOUSE_PASSWORD | The clickhouse template generates its own password, so this value isn't used. Other services' variables that held it now reference ${{events.CLICKHOUSE_PASSWORD}}, unless another service had the same one.
+events | image | clickhouse/clickhouse-server:26.8 becomes Dock's clickhouse template, which brings its own volume, port, health check, configuration and backups, so the service's ports, volumes, health check and command aren't used. Data in the Compose volumes isn't moved: the new database starts empty.
+
+# secrets
+
+# builds
