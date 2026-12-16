@@ -35,6 +35,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data/mysql"
 	"github.com/NordTempo/tempoDock/internal/data/pg"
 	"github.com/NordTempo/tempoDock/internal/data/redis"
+	"github.com/NordTempo/tempoDock/internal/dnsprovider"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/secrets"
@@ -89,6 +90,11 @@ type Options struct {
 	// CloudflareAPI overrides Cloudflare's API base URL (ADR 0036); tests
 	// point it at a fake.
 	CloudflareAPI string
+	// DNSProviderAPI overrides every DNS provider's API base URL, and
+	// NewDNSProvider how one is made (ADR 2026-12-16-dns-providers);
+	// tests point them at fakes.
+	DNSProviderAPI string
+	NewDNSProvider func(dnsprovider.Kind, dnsprovider.Credentials) (dnsprovider.Provider, error)
 	// FirewallApplied reports whether the app firewall's rules are in on
 	// the control plane's own server (firewall.Applied); Start asks once
 	// and raises an alert when they aren't. Nil where no firewall is
@@ -291,6 +297,8 @@ type Core struct {
 
 	cf cfState
 
+	dns dnsState
+
 	wild wildState
 
 	own ownCerts
@@ -389,6 +397,7 @@ func New(ctx context.Context, o Options) (*Core, error) {
 		tracking:        newSiteChecks(o.Config.Network.AllowPrivate),
 		updates:         newUpdates(o),
 		cf:              newCFState(o.CloudflareAPI),
+		dns:             newDNSState(o.DNSProviderAPI, o.NewDNSProvider),
 		wild:            newWildState(),
 		obtain:          o.ObtainCertificate,
 		waitTXT:         o.WaitTXT,
@@ -449,6 +458,9 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	}
 	if err := c.loadCloudflare(ctx); err != nil {
 		return nil, fmt.Errorf("load Cloudflare state: %w", err)
+	}
+	if err := c.loadDNSZones(ctx); err != nil {
+		return nil, fmt.Errorf("load DNS zones: %w", err)
 	}
 	if err := c.loadWildcards(ctx); err != nil {
 		return nil, err
@@ -606,7 +618,7 @@ func (c *Core) Start(ctx context.Context) error {
 			c.log.Error("apply routes with edge traces on start", "err", err)
 		}
 	}
-	c.wg.Add(8)
+	c.wg.Add(9)
 	c.goCaught("watching containers", func() { c.watchRuntime(events) })
 	c.goLoop("checking domains", c.checkDomains)
 	c.goCaught("collecting statistics", func() { c.collectStats() })
@@ -626,6 +638,10 @@ func (c *Core) Start(ctx context.Context) error {
 	c.email.mu.Unlock()
 	c.kickEmail()
 	c.goCaught("working on Cloudflare", func() { c.runCloudflare() })
+	// The control plane's address comes from its config, which may have
+	// changed since the last start.
+	c.retryServerDNS(c.ctx, c.localID)
+	c.goCaught("working on DNS records", func() { c.runDNS() })
 	c.goCaught("keeping wildcard certificates", func() { c.runWildcards() })
 
 	c.goCaught("running the control plane's tunnel", func() {

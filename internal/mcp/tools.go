@@ -911,6 +911,7 @@ func (h *handler) addConfigTools(s *mcpkit.Server[core.Actor]) {
 			ServiceInput
 			Hostname   string `json:"hostname,omitempty"`
 			RedirectTo string `json:"redirect_to,omitempty" doc:"Redirect to this hostname instead of serving."`
+			DNS        bool   `json:"dns,omitempty" doc:"Hostname is in a connected zone: Dock creates its DNS records."`
 		}) (mcpkit.Reply, error) {
 			ref, err := serviceOf(c, in.ServiceInput)
 			if err != nil {
@@ -923,7 +924,7 @@ func (h *handler) addConfigTools(s *mcpkit.Server[core.Actor]) {
 				}
 				dc, err = h.core.GenerateDomain(ctx, c.Actor, ref)
 			} else {
-				dc, err = h.core.AddDomain(ctx, c.Actor, ref, apitypes.AddDomainRequest{Hostname: in.Hostname, RedirectTo: in.RedirectTo})
+				dc, err = h.core.AddDomain(ctx, c.Actor, ref, apitypes.AddDomainRequest{Hostname: in.Hostname, RedirectTo: in.RedirectTo, DNS: in.DNS})
 			}
 			if err != nil {
 				return mcpkit.Reply{}, err
@@ -955,7 +956,9 @@ func (h *handler) domainReply(ctx context.Context, c *call, ref core.ServiceRef,
 	if r := dc.Domain.Verification; r != nil {
 		summary += fmt.Sprintf(". It routes once this TXT record proves control: %s %s %s", r.Type, r.Name, r.Value)
 	}
-	if len(dc.Domain.DNSRecords) > 0 && dc.Domain.Status != apitypes.DomainActive {
+	if d := dc.Domain.DNS; d != nil {
+		summary += fmt.Sprintf(". Dock creates its DNS records in zone %s (%s)", d.Zone, d.Provider)
+	} else if len(dc.Domain.DNSRecords) > 0 && dc.Domain.Status != apitypes.DomainActive {
 		recs := make([]string, len(dc.Domain.DNSRecords))
 		for i, r := range dc.Domain.DNSRecords {
 			recs[i] = fmt.Sprintf("%s %s %s", r.Type, r.Name, r.Value)

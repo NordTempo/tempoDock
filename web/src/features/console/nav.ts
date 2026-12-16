@@ -22,7 +22,7 @@ export type ConsolePage = {
     | "/console/tokens"
     | "/console/sign-in"
     | "/console/github"
-    | "/console/cloudflare"
+    | "/console/dns"
     | "/console/email"
     | "/console/analytics"
     | "/console/address"
@@ -87,7 +87,7 @@ export const consoleNav: ConsoleEntry[] = [
     icon: "cloud",
     pages: [
       { to: "/console/github", label: "GitHub" },
-      { to: "/console/cloudflare", label: "Cloudflare" },
+      { to: "/console/dns", label: "DNS" },
       { to: "/console/email", label: "Email" },
       { to: "/console/analytics", label: "Analytics" },
       { to: "/console/address", label: "Dock's address" },

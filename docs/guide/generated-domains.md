@@ -30,7 +30,7 @@ the command fails with a hint to add your own domain.
 
 ## Domains from Cloudflare
 
-With a Cloudflare connection (`dock cloudflare add`, Settings › Cloudflare
+With a Cloudflare connection (`dock cloudflare add`, Settings › DNS
 or the console), a
 hostname in one of its zones needs no DNS work:
 
@@ -44,6 +44,26 @@ or adopting one, also on a server with a public IP) and creates its
 proxied CNAME; both go when the domain is removed. A record Dock didn't
 make at that name is refused. Setup and tokens: [Tunnels managed by
 Dock](network.md#tunnels-managed-by-dock).
+
+## Domains from another DNS provider
+
+With a connection to Hetzner, Route 53, DigitalOcean, OVH or Porkbun
+(`dock dns add`, Settings › DNS or the console), a hostname in one of its
+zones needs no DNS work either, on a server with a public address:
+
+```sh
+dock dns zones                                     # every zone domains can come from
+dock domain add shop.example.org -s web --dns
+```
+
+Dock adds an `A` record per IPv4 and an `AAAA` per IPv6 address of the
+server, needs no TXT proof, and follows the server when its addresses
+change or the environment moves. It adds and removes only the values it
+made: a TXT record at the name stays, and a record pointing somewhere else
+is refused. Removing the domain removes Dock's values. `--dns` works for
+Cloudflare zones too (the longest matching zone wins, Cloudflare on a
+tie). Servers behind a tunnel, wildcard domains and redirects need a
+Cloudflare zone.
 
 ### Wildcard domains
 

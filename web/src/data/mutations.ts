@@ -176,6 +176,7 @@ export const useAddDomain = () =>
       hostname: string;
       redirect_to?: string;
       cloudflare?: boolean;
+      dns?: boolean;
       analytics?: "keep" | "new";
     }) =>
       body(

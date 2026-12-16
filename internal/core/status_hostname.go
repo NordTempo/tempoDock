@@ -102,7 +102,7 @@ func (c *Core) setStatusHostname(ctx context.Context, a Actor, p store.StatusPag
 			return err
 		}
 		params := store.SetStatusPageHostnameParams{Hostname: &host, VerifyToken: token, ID: p.ID}
-		if !needsProof(a, host, false, zone, ing) {
+		if !needsProof(a, host, false, zone != nil, ing) {
 			params.VerifiedAt, verified = &t, true
 		}
 		if _, err := q.SetStatusPageHostname(ctx, params); err != nil {

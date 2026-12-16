@@ -278,7 +278,7 @@ function Connections({ alerts }: { alerts: Alert[] }) {
         cf.status_reason ||
         alert?.message ||
         `${plural(cf.zones?.length ?? 0, "zone")}, used by ${(cf.used_by ?? []).length || "nothing"}`,
-      to: <Link to="/console/cloudflare">Cloudflare</Link>,
+      to: <Link to="/console/dns">DNS</Link>,
     });
   }
   for (const { app, installations } of github?.apps ?? []) {

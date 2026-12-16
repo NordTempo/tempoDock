@@ -38,6 +38,7 @@ import { Route as AppConsoleAuditRouteImport } from './routes/_app.console.audit
 import { Route as AppConsoleBackupsRouteImport } from './routes/_app.console.backups'
 import { Route as AppConsoleBuildersRouteImport } from './routes/_app.console.builders'
 import { Route as AppConsoleCloudflareRouteImport } from './routes/_app.console.cloudflare'
+import { Route as AppConsoleDnsRouteImport } from './routes/_app.console.dns'
 import { Route as AppConsoleEmailRouteImport } from './routes/_app.console.email'
 import { Route as AppConsoleFeaturesRouteImport } from './routes/_app.console.features'
 import { Route as AppConsoleGithubRouteImport } from './routes/_app.console.github'
@@ -69,6 +70,7 @@ import { Route as AppOrgSettingsArchivedRouteImport } from './routes/_app.$org.s
 import { Route as AppOrgSettingsCertificatesRouteImport } from './routes/_app.$org.settings.certificates'
 import { Route as AppOrgSettingsCloudflareRouteImport } from './routes/_app.$org.settings.cloudflare'
 import { Route as AppOrgSettingsDataAccessRouteImport } from './routes/_app.$org.settings.data-access'
+import { Route as AppOrgSettingsDnsRouteImport } from './routes/_app.$org.settings.dns'
 import { Route as AppOrgSettingsGeneralRouteImport } from './routes/_app.$org.settings.general'
 import { Route as AppOrgSettingsGithubRouteImport } from './routes/_app.$org.settings.github'
 import { Route as AppOrgSettingsGroupsRouteImport } from './routes/_app.$org.settings.groups'
@@ -284,6 +286,11 @@ const AppConsoleCloudflareRoute = AppConsoleCloudflareRouteImport.update({
   path: '/cloudflare',
   getParentRoute: () => AppConsoleRoute,
 } as any)
+const AppConsoleDnsRoute = AppConsoleDnsRouteImport.update({
+  id: '/dns',
+  path: '/dns',
+  getParentRoute: () => AppConsoleRoute,
+} as any)
 const AppConsoleEmailRoute = AppConsoleEmailRouteImport.update({
   id: '/email',
   path: '/email',
@@ -443,6 +450,11 @@ const AppOrgSettingsDataAccessRoute =
     path: '/data-access',
     getParentRoute: () => AppOrgSettingsRoute,
   } as any)
+const AppOrgSettingsDnsRoute = AppOrgSettingsDnsRouteImport.update({
+  id: '/dns',
+  path: '/dns',
+  getParentRoute: () => AppOrgSettingsRoute,
+} as any)
 const AppOrgSettingsGeneralRoute = AppOrgSettingsGeneralRouteImport.update({
   id: '/general',
   path: '/general',
@@ -878,6 +890,7 @@ export interface FileRoutesByFullPath {
   '/console/backups': typeof AppConsoleBackupsRoute
   '/console/builders': typeof AppConsoleBuildersRoute
   '/console/cloudflare': typeof AppConsoleCloudflareRoute
+  '/console/dns': typeof AppConsoleDnsRoute
   '/console/email': typeof AppConsoleEmailRoute
   '/console/features': typeof AppConsoleFeaturesRoute
   '/console/github': typeof AppConsoleGithubRoute
@@ -906,6 +919,7 @@ export interface FileRoutesByFullPath {
   '/$org/settings/certificates': typeof AppOrgSettingsCertificatesRoute
   '/$org/settings/cloudflare': typeof AppOrgSettingsCloudflareRoute
   '/$org/settings/data-access': typeof AppOrgSettingsDataAccessRoute
+  '/$org/settings/dns': typeof AppOrgSettingsDnsRoute
   '/$org/settings/general': typeof AppOrgSettingsGeneralRoute
   '/$org/settings/github': typeof AppOrgSettingsGithubRoute
   '/$org/settings/groups': typeof AppOrgSettingsGroupsRoute
@@ -1005,6 +1019,7 @@ export interface FileRoutesByTo {
   '/console/backups': typeof AppConsoleBackupsRoute
   '/console/builders': typeof AppConsoleBuildersRoute
   '/console/cloudflare': typeof AppConsoleCloudflareRoute
+  '/console/dns': typeof AppConsoleDnsRoute
   '/console/email': typeof AppConsoleEmailRoute
   '/console/features': typeof AppConsoleFeaturesRoute
   '/console/github': typeof AppConsoleGithubRoute
@@ -1032,6 +1047,7 @@ export interface FileRoutesByTo {
   '/$org/settings/certificates': typeof AppOrgSettingsCertificatesRoute
   '/$org/settings/cloudflare': typeof AppOrgSettingsCloudflareRoute
   '/$org/settings/data-access': typeof AppOrgSettingsDataAccessRoute
+  '/$org/settings/dns': typeof AppOrgSettingsDnsRoute
   '/$org/settings/general': typeof AppOrgSettingsGeneralRoute
   '/$org/settings/github': typeof AppOrgSettingsGithubRoute
   '/$org/settings/groups': typeof AppOrgSettingsGroupsRoute
@@ -1133,6 +1149,7 @@ export interface FileRoutesById {
   '/_app/console/backups': typeof AppConsoleBackupsRoute
   '/_app/console/builders': typeof AppConsoleBuildersRoute
   '/_app/console/cloudflare': typeof AppConsoleCloudflareRoute
+  '/_app/console/dns': typeof AppConsoleDnsRoute
   '/_app/console/email': typeof AppConsoleEmailRoute
   '/_app/console/features': typeof AppConsoleFeaturesRoute
   '/_app/console/github': typeof AppConsoleGithubRoute
@@ -1161,6 +1178,7 @@ export interface FileRoutesById {
   '/_app/$org/settings/certificates': typeof AppOrgSettingsCertificatesRoute
   '/_app/$org/settings/cloudflare': typeof AppOrgSettingsCloudflareRoute
   '/_app/$org/settings/data-access': typeof AppOrgSettingsDataAccessRoute
+  '/_app/$org/settings/dns': typeof AppOrgSettingsDnsRoute
   '/_app/$org/settings/general': typeof AppOrgSettingsGeneralRoute
   '/_app/$org/settings/github': typeof AppOrgSettingsGithubRoute
   '/_app/$org/settings/groups': typeof AppOrgSettingsGroupsRoute
@@ -1266,6 +1284,7 @@ export interface FileRouteTypes {
     | '/console/backups'
     | '/console/builders'
     | '/console/cloudflare'
+    | '/console/dns'
     | '/console/email'
     | '/console/features'
     | '/console/github'
@@ -1294,6 +1313,7 @@ export interface FileRouteTypes {
     | '/$org/settings/certificates'
     | '/$org/settings/cloudflare'
     | '/$org/settings/data-access'
+    | '/$org/settings/dns'
     | '/$org/settings/general'
     | '/$org/settings/github'
     | '/$org/settings/groups'
@@ -1393,6 +1413,7 @@ export interface FileRouteTypes {
     | '/console/backups'
     | '/console/builders'
     | '/console/cloudflare'
+    | '/console/dns'
     | '/console/email'
     | '/console/features'
     | '/console/github'
@@ -1420,6 +1441,7 @@ export interface FileRouteTypes {
     | '/$org/settings/certificates'
     | '/$org/settings/cloudflare'
     | '/$org/settings/data-access'
+    | '/$org/settings/dns'
     | '/$org/settings/general'
     | '/$org/settings/github'
     | '/$org/settings/groups'
@@ -1520,6 +1542,7 @@ export interface FileRouteTypes {
     | '/_app/console/backups'
     | '/_app/console/builders'
     | '/_app/console/cloudflare'
+    | '/_app/console/dns'
     | '/_app/console/email'
     | '/_app/console/features'
     | '/_app/console/github'
@@ -1548,6 +1571,7 @@ export interface FileRouteTypes {
     | '/_app/$org/settings/certificates'
     | '/_app/$org/settings/cloudflare'
     | '/_app/$org/settings/data-access'
+    | '/_app/$org/settings/dns'
     | '/_app/$org/settings/general'
     | '/_app/$org/settings/github'
     | '/_app/$org/settings/groups'
@@ -1841,6 +1865,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppConsoleCloudflareRouteImport
       parentRoute: typeof AppConsoleRoute
     }
+    '/_app/console/dns': {
+      id: '/_app/console/dns'
+      path: '/dns'
+      fullPath: '/console/dns'
+      preLoaderRoute: typeof AppConsoleDnsRouteImport
+      parentRoute: typeof AppConsoleRoute
+    }
     '/_app/console/email': {
       id: '/_app/console/email'
       path: '/email'
@@ -2056,6 +2087,13 @@ declare module '@tanstack/react-router' {
       path: '/data-access'
       fullPath: '/$org/settings/data-access'
       preLoaderRoute: typeof AppOrgSettingsDataAccessRouteImport
+      parentRoute: typeof AppOrgSettingsRoute
+    }
+    '/_app/$org/settings/dns': {
+      id: '/_app/$org/settings/dns'
+      path: '/dns'
+      fullPath: '/$org/settings/dns'
+      preLoaderRoute: typeof AppOrgSettingsDnsRouteImport
       parentRoute: typeof AppOrgSettingsRoute
     }
     '/_app/$org/settings/general': {
@@ -2576,6 +2614,7 @@ interface AppOrgSettingsRouteChildren {
   AppOrgSettingsCertificatesRoute: typeof AppOrgSettingsCertificatesRoute
   AppOrgSettingsCloudflareRoute: typeof AppOrgSettingsCloudflareRoute
   AppOrgSettingsDataAccessRoute: typeof AppOrgSettingsDataAccessRoute
+  AppOrgSettingsDnsRoute: typeof AppOrgSettingsDnsRoute
   AppOrgSettingsGeneralRoute: typeof AppOrgSettingsGeneralRoute
   AppOrgSettingsGithubRoute: typeof AppOrgSettingsGithubRoute
   AppOrgSettingsGroupsRoute: typeof AppOrgSettingsGroupsRoute
@@ -2596,6 +2635,7 @@ const AppOrgSettingsRouteChildren: AppOrgSettingsRouteChildren = {
   AppOrgSettingsCertificatesRoute: AppOrgSettingsCertificatesRoute,
   AppOrgSettingsCloudflareRoute: AppOrgSettingsCloudflareRoute,
   AppOrgSettingsDataAccessRoute: AppOrgSettingsDataAccessRoute,
+  AppOrgSettingsDnsRoute: AppOrgSettingsDnsRoute,
   AppOrgSettingsGeneralRoute: AppOrgSettingsGeneralRoute,
   AppOrgSettingsGithubRoute: AppOrgSettingsGithubRoute,
   AppOrgSettingsGroupsRoute: AppOrgSettingsGroupsRoute,
@@ -2883,6 +2923,7 @@ interface AppConsoleRouteChildren {
   AppConsoleBackupsRoute: typeof AppConsoleBackupsRoute
   AppConsoleBuildersRoute: typeof AppConsoleBuildersRoute
   AppConsoleCloudflareRoute: typeof AppConsoleCloudflareRoute
+  AppConsoleDnsRoute: typeof AppConsoleDnsRoute
   AppConsoleEmailRoute: typeof AppConsoleEmailRoute
   AppConsoleFeaturesRoute: typeof AppConsoleFeaturesRoute
   AppConsoleGithubRoute: typeof AppConsoleGithubRoute
@@ -2909,6 +2950,7 @@ const AppConsoleRouteChildren: AppConsoleRouteChildren = {
   AppConsoleBackupsRoute: AppConsoleBackupsRoute,
   AppConsoleBuildersRoute: AppConsoleBuildersRoute,
   AppConsoleCloudflareRoute: AppConsoleCloudflareRoute,
+  AppConsoleDnsRoute: AppConsoleDnsRoute,
   AppConsoleEmailRoute: AppConsoleEmailRoute,
   AppConsoleFeaturesRoute: AppConsoleFeaturesRoute,
   AppConsoleGithubRoute: AppConsoleGithubRoute,

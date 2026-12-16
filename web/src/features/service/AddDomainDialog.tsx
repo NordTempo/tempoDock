@@ -5,14 +5,15 @@ import { queries } from "../../data/queries";
 import type { Domain, ServiceRef } from "../../data/types";
 import { Dialog } from "../../ui/Dialog";
 import { shellArg } from "../../ui/format";
-import { useCloudflareZones } from "../cloudflare/data";
 import { Footer, invalid, useValidation } from "../create/form";
+import { providers, useDNSZones } from "../dns/data";
 import { defaultName, defaultZone, takenBy } from "./defaultZone";
 
 /**
  * Adds a hostname: your own (you create its DNS record), or from a zone
- * connected to Dock, which Dock routes through the server's Cloudflare
- * tunnel (ADR 0036). The Cloudflare choice only shows once a zone is
+ * connected to Dock, whose records Dock creates: through the server's
+ * tunnel in a Cloudflare zone (ADR 0036), A/AAAA records to its addresses
+ * in another provider's. The zone choice only shows once a zone is
  * connected. onAdded gets the new domain once it is added.
  */
 export default function AddDomainDialog({
@@ -25,8 +26,8 @@ export default function AddDomainDialog({
   onAdded: (domain: Domain) => void;
 }) {
   const add = useAddDomain();
-  const zones = useCloudflareZones().data ?? [];
-  const [mode, setMode] = useState<"own" | "cloudflare">("own");
+  const zones = useDNSZones().data ?? [];
+  const [mode, setMode] = useState<"own" | "zone">("own");
   const [hostname, setHostname] = useState("");
   const [redirect, setRedirect] = useState("");
   const { domains, environment } = useSuspenseQuery({
@@ -53,14 +54,12 @@ export default function AddDomainDialog({
     .trim()
     .replace(/\.$/, "")
     .replace(new RegExp(`(^|\\.)${picked.replaceAll(".", "\\.")}$`), "");
-  const canCloudflare = zones.length > 0;
-  const fromCloudflare = canCloudflare && mode === "cloudflare";
-  const host = fromCloudflare
-    ? sub
-      ? `${sub}.${picked}`
-      : picked
-    : hostname.trim();
-  const target = fromCloudflare ? "" : redirect.trim();
+  const canZone = zones.length > 0;
+  const fromZone = canZone && mode === "zone";
+  const provider = zones.find((z) => z.name === picked)?.provider;
+  const viaTunnel = provider === "cloudflare";
+  const host = fromZone ? (sub ? `${sub}.${picked}` : picked) : hostname.trim();
+  const target = fromZone ? "" : redirect.trim();
   const flags = `-s ${ref.service} -e ${ref.environment}`;
   const v = useValidation();
   const hostError =
@@ -80,7 +79,7 @@ export default function AddDomainDialog({
               ref,
               hostname: host,
               ...(target && { redirect_to: target }),
-              ...(fromCloudflare && { cloudflare: true }),
+              ...(fromZone && { dns: true }),
             },
             {
               onSuccess: (added) => {
@@ -91,12 +90,12 @@ export default function AddDomainDialog({
           );
         }}
       >
-        <label className={canCloudflare ? option(!fromCloudflare) : "flex"}>
+        <label className={canZone ? option(!fromZone) : "flex"}>
           <input
             type="radio"
             name="mode"
-            hidden={!canCloudflare}
-            checked={!fromCloudflare}
+            hidden={!canZone}
+            checked={!fromZone}
             onChange={() => setMode("own")}
           />
           <span className="flex min-w-0 flex-1 flex-col gap-2">
@@ -107,7 +106,7 @@ export default function AddDomainDialog({
                 record.
               </span>
             </span>
-            {!fromCloudflare && (
+            {!fromZone && (
               <span className="flex flex-wrap gap-2">
                 <input
                   aria-label="Hostname"
@@ -137,23 +136,23 @@ export default function AddDomainDialog({
             )}
           </span>
         </label>
-        {canCloudflare && (
-          <label className={option(fromCloudflare)}>
+        {canZone && (
+          <label className={option(fromZone)}>
             <input
               type="radio"
               name="mode"
-              checked={fromCloudflare}
-              onChange={() => setMode("cloudflare")}
+              checked={fromZone}
+              onChange={() => setMode("zone")}
             />
             <span className="flex min-w-0 flex-1 flex-col gap-2">
               <span>
-                From Cloudflare
+                From a connected zone
                 <span className="block text-mut">
-                  Dock creates the record and routes it through the server's
-                  tunnel.
+                  Dock creates the record: through the server's tunnel in a
+                  Cloudflare zone, an A/AAAA to its addresses in another.
                 </span>
               </span>
-              {fromCloudflare && (
+              {fromZone && (
                 <>
                   <span className="flex flex-wrap items-center gap-2">
                     <input
@@ -162,7 +161,11 @@ export default function AddDomainDialog({
                       data-autofocus
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="shop, * for every subdomain, or empty for the zone"
+                      placeholder={
+                        viaTunnel
+                          ? "shop, * for every subdomain, or empty for the zone"
+                          : "shop, or empty for the zone"
+                      }
                       className={`field min-w-0 flex-[1_1_180px] font-mono ${invalid(hostError)}`}
                     />
                     <span className="text-mut">.</span>
@@ -174,7 +177,10 @@ export default function AddDomainDialog({
                     >
                       {zones.map((z) => (
                         <option key={z.name} value={z.name}>
-                          {z.name}
+                          {z.name} ·{" "}
+                          {z.provider === "cloudflare"
+                            ? "Cloudflare"
+                            : providers[z.provider].title}
                         </option>
                       ))}
                     </select>
@@ -188,11 +194,9 @@ export default function AddDomainDialog({
                     )}
                   </span>
                   <span className="text-mut">
-                    {zones.length} connected{" "}
-                    {zones.length === 1 ? "zone" : "zones"}:{" "}
-                    <span className="font-mono">
-                      {zones.map((z) => z.name).join(", ")}
-                    </span>
+                    {viaTunnel
+                      ? "Through the server's Cloudflare tunnel."
+                      : `An A/AAAA record to the server's public addresses, at ${provider ? providers[provider].title : "the provider"}.`}
                   </span>
                 </>
               )}
@@ -203,7 +207,7 @@ export default function AddDomainDialog({
           className="mt-1"
           submit={
             add.isPending
-              ? fromCloudflare
+              ? fromZone
                 ? "Setting up…"
                 : "Adding…"
               : `Add ${host || "domain"}`
@@ -212,7 +216,7 @@ export default function AddDomainDialog({
           problem={v.problem([!host && "a hostname"], !!hostError)}
           error={add.error}
           cli={[
-            `dock domain add ${host ? shellArg(host) : "<host>"}${target ? ` --redirect-to ${target}` : ""}${fromCloudflare ? " --cloudflare" : ""} ${flags}`,
+            `dock domain add ${host ? shellArg(host) : "<host>"}${target ? ` --redirect-to ${target}` : ""}${fromZone ? " --dns" : ""} ${flags}`,
           ]}
           onClose={onClose}
         />

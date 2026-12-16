@@ -106,10 +106,21 @@ func (c *Core) domainsOf(ctx context.Context, ss svcScope) ([]apitypes.Domain, e
 			byDomain[*r.DomainID] = &records[i]
 		}
 	}
+	dnsRecords, err := c.store.ListServiceDNSRecords(ctx, ss.svc.ID)
+	if err != nil {
+		return nil, err
+	}
+	dnsByDomain := make(map[int64]*store.DnsRecord, len(dnsRecords))
+	for i, r := range dnsRecords {
+		if r.DomainID != nil {
+			dnsByDomain[*r.DomainID] = &dnsRecords[i]
+		}
+	}
 	out := make([]apitypes.Domain, 0, len(rows))
 	for _, d := range rows {
 		dom := c.toDomain(ss, d, rows, ing)
 		c.withRoute(&dom, byDomain[d.ID])
+		c.withDNSRecord(&dom, dnsByDomain[d.ID], ing)
 		out = append(out, dom)
 	}
 	return out, nil
@@ -177,12 +188,34 @@ func (c *Core) AddDomain(ctx context.Context, a Actor, ref ServiceRef, req apity
 		}
 	}
 	var zone *store.CloudflareZone
+	var dz *dnsZone
+	if req.DNS && !req.Cloudflare {
+		org := ss.project.OrgID
+		srv, err := c.store.GetServer(ctx, ss.env.ServerID)
+		if err != nil {
+			return apitypes.DomainChange{}, err
+		}
+		if atOrUnderBase(host, c.ingressOf(srv).baseDomain) {
+			org = 0
+		}
+		cf, d := c.managedZone(org, host)
+		switch {
+		case cf != nil:
+			req.Cloudflare = true
+		case d != nil:
+			if dz, err = c.dnsZoneForDomain(ctx, ss, host); err != nil {
+				return apitypes.DomainChange{}, err
+			}
+		default:
+			return apitypes.DomainChange{}, c.noManagedZone(org, host)
+		}
+	}
 	if req.Cloudflare {
 		if zone, err = c.cloudflareZoneFor(ctx, a, ss, host); err != nil {
 			return apitypes.DomainChange{}, err
 		}
 	}
-	return c.addDomain(ctx, a, ss, host, redirect, false, zone)
+	return c.addDomain(ctx, a, ss, host, redirect, false, zone, dz)
 }
 
 func (c *Core) cloudflareZoneFor(ctx context.Context, a Actor, ss svcScope, host string) (*store.CloudflareZone, error) {
@@ -270,7 +303,7 @@ func (c *Core) GenerateDomain(ctx context.Context, a Actor, ref ServiceRef) (api
 				return apitypes.DomainChange{}, err
 			}
 		}
-		return c.addDomain(ctx, a, ss, host, "", true, zone)
+		return c.addDomain(ctx, a, ss, host, "", true, zone, nil)
 	}
 	return apitypes.DomainChange{}, conflict("no free generated hostname under %s after %d tries; try again", base, hostKeyTries)
 }
@@ -304,7 +337,7 @@ func (c *Core) checkOwnHost(host string) error {
 // claim that needs no proof (needsProof) is verified at once, and other
 // orgs' unverified claims on host lose; any other waits for its TXT
 // record (proveDomain).
-func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redirect string, generated bool, zone *store.CloudflareZone) (apitypes.DomainChange, error) {
+func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redirect string, generated bool, zone *store.CloudflareZone, dz *dnsZone) (apitypes.DomainChange, error) {
 	if err := c.checkNewDomain(ss, host); err != nil {
 		return apitypes.DomainChange{}, err
 	}
@@ -318,7 +351,7 @@ func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redire
 		}
 	}
 	params := store.CreateDomainParams{Hostname: host, ServiceID: ss.svc.ID, Generated: generated, RedirectTo: redirect}
-	if needsProof(a, host, generated, zone, ing) {
+	if needsProof(a, host, generated, zone != nil || dz != nil, ing) {
 		params.VerifyToken = newVerifyToken()
 	} else {
 		t := now()
@@ -347,6 +380,17 @@ func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redire
 				return err
 			}
 		}
+		if dz != nil {
+			// Dock points it at the server's addresses (ADR
+			// 2026-12-16-dns-providers).
+			saved, err := q.SaveDNSRecord(ctx, store.SaveDNSRecordParams{
+				Hostname: host, DomainID: &d.ID, ConnectionID: dz.ConnectionID, ZoneID: dz.ZoneID, ZoneName: dz.Name, UpdatedAt: now(),
+			})
+			if err == nil && saved == 0 {
+				return errf(apitypes.CodeHostnameTaken, "Dock keeps the records of %s for another domain already; use another hostname", host)
+			}
+			return err
+		}
 		if zone == nil {
 			return nil
 		}
@@ -372,6 +416,9 @@ func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redire
 	c.tellLosers(ctx, host, lost)
 	if zone != nil {
 		c.kickCloudflare()
+	}
+	if dz != nil {
+		c.kickDNS()
 	}
 
 	var out apitypes.DomainChange
@@ -408,6 +455,9 @@ func (c *Core) addDomain(ctx context.Context, a Actor, ss svcScope, host, redire
 	if r, err := c.store.GetCloudflareRecord(ctx, host); err == nil {
 		c.withRoute(&out.Domain, &r)
 	}
+	if r, err := c.store.GetDNSRecord(ctx, host); err == nil {
+		c.withDNSRecord(&out.Domain, &r, ing)
+	}
 	c.publish(ss, apitypes.Event{Type: apitypes.EventDomain, Domain: &out.Domain})
 	return out, nil
 }
@@ -435,12 +485,16 @@ func (c *Core) RemoveDomain(ctx context.Context, a Actor, ref ServiceRef, hostna
 		if err := q.SetDomainRecordAbsent(ctx, store.SetDomainRecordAbsentParams{UpdatedAt: now(), DomainID: &d.ID}); err != nil {
 			return err
 		}
+		if err := q.SetDomainDNSRecordAbsent(ctx, store.SetDomainDNSRecordAbsentParams{UpdatedAt: now(), DomainID: &d.ID}); err != nil {
+			return err
+		}
 		return q.DeleteDomain(ctx, d.ID)
 	})
 	if err != nil {
 		return err
 	}
 	c.kickCloudflare()
+	c.kickDNS()
 	if err := c.applyRoutes(ctx, ss.env.ServerID); err != nil {
 		c.log.Error("apply routes after removing domain", "domain", host, "err", err)
 	}
@@ -758,6 +812,26 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 		}
 		zone = c.zoneName(route.ZoneID)
 	}
+	// A domain whose records Dock keeps at another DNS provider (ADR
+	// 2026-12-16-dns-providers): checked once they are in, at the zone.
+	var records *store.DnsRecord
+	if route == nil {
+		if r, rerr := c.store.GetDNSRecord(ctx, d.Hostname); rerr == nil && r.Want == cfPresent {
+			records = &r
+		}
+	}
+	if records != nil {
+		if records.Status != "ok" {
+			*dnsOK = time.Time{}
+			reason := "Dock is adding its DNS records"
+			if records.Status == "error" {
+				reason = "Dock couldn't add its DNS records: " + records.Reason
+			}
+			c.saveDomainStatus(ctx, ss, ing, d, apitypes.DomainWaitingForDNS, reason, nil)
+			return
+		}
+		zone = records.ZoneName
+	}
 	check, err := c.runtime(ss.env.ServerID).CheckDomain(ctx, probeName(d.Hostname), zone)
 	status := apitypes.DomainStatus(d.Status)
 	var reason string
@@ -774,6 +848,8 @@ func (c *Core) checkDomain(ctx context.Context, d store.Domain, dnsOK *time.Time
 		case route != nil:
 
 			reason = fmt.Sprintf("%s doesn't reach this server through its Cloudflare tunnel yet; DNS can take a minute, else check that dock-cloudflared runs on it", d.Hostname)
+		case records != nil:
+			reason = fmt.Sprintf("%s doesn't resolve to this server at its zone's name servers yet; the provider can take a few minutes to serve the records Dock added", d.Hostname)
 		case len(check.ResolvedIPs) == 0 && underBase(d.Hostname, ing.baseDomain):
 
 			reason = fmt.Sprintf("%s has no DNS records yet; add the wildcard record %s, which covers every generated domain on this server", d.Hostname, wildcardRecords(ing))
@@ -832,6 +908,11 @@ func (c *Core) saveDomainStatus(ctx context.Context, ss svcScope, ing serverIngr
 	siblings, _ := c.store.ListDomainsByService(ctx, d.ServiceID)
 	dom := c.toDomain(ss, d, siblings, ing)
 	c.withRoute(&dom, route)
+	if route == nil {
+		if r, err := c.store.GetDNSRecord(ctx, d.Hostname); err == nil {
+			c.withDNSRecord(&dom, &r, ing)
+		}
+	}
 	c.publish(ss, apitypes.Event{Type: apitypes.EventDomain, Domain: &dom})
 }
 

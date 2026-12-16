@@ -16,6 +16,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/acmedns"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/cloudflare"
+	"github.com/NordTempo/tempoDock/internal/dnsprovider"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -25,8 +26,8 @@ import (
 // hostname, each one is published in certificate-transparency logs, so
 // anyone can list them. Instead Dock obtains one certificate for
 // *.<base> and <base> over ACME DNS-01, writing the challenge records
-// through the platform's Cloudflare connection whose zone holds the base,
-// keeps it sealed in wildcard_certificates and hands it to the base's
+// through the platform's Cloudflare or other DNS connection whose zone
+// holds the base, keeps it sealed in wildcard_certificates and hands it to the base's
 // servers with their routes. Caddy then serves it for every name one
 // label under the base, routed or not, and issues nothing on demand
 // there. Without such a zone, or before the first certificate, those
@@ -235,7 +236,7 @@ func (c *Core) wildcardPass(ctx context.Context, kicked bool) time.Time {
 	}
 	for _, r := range rows {
 		_, used := bases[r.BaseDomain]
-		_, zoned := c.zoneFor(0, r.BaseDomain)
+		zoned := c.wildcardZoned(r.BaseDomain)
 		if !used || !zoned && r.NotAfter == nil {
 
 			c.forgetWildcard(ctx, r.BaseDomain)
@@ -255,7 +256,7 @@ func (c *Core) wildcardPass(ctx context.Context, kicked bool) time.Time {
 		}
 		r, ok := byBase[base]
 		if !ok {
-			if _, zoned := c.zoneFor(0, base); !zoned {
+			if !c.wildcardZoned(base) {
 				continue
 			}
 			r = store.WildcardCertificate{BaseDomain: base}
@@ -306,25 +307,66 @@ func wildcardNext(r store.WildcardCertificate, at time.Time) time.Time {
 	return next
 }
 
+// wildcardZoned reports whether a zone of the platform's connections,
+// Cloudflare's or another DNS provider's, holds base.
+func (c *Core) wildcardZoned(base string) bool {
+	_, cf := c.zoneFor(0, base)
+	_, other := c.dnsZoneFor(0, base)
+	return cf || other
+}
+
 func (c *Core) issueWildcard(ctx context.Context, r store.WildcardCertificate, servers []store.Server) store.WildcardCertificate {
 	base := r.BaseDomain
-	zone, ok := c.zoneFor(0, base)
-	if !ok {
-		return c.wildcardFailed(ctx, r, true, fmt.Sprintf("%s isn't in a zone of the platform's Cloudflare connections, so its certificate can't be renewed; add the zone, or its names go back to a certificate each when it expires", base))
-	}
-	c.cf.mu.Lock()
-	pause := c.cf.pauseUntil
-	c.cf.mu.Unlock()
-	if now().Before(pause) {
-		r.RetryAt = &pause
-		return r
-	}
-	cc, err := c.conn(ctx, map[int64]*cfConn{}, zone.ConnectionID)
-	if err != nil {
-		return c.wildcardFailed(ctx, r, false, "read the Cloudflare connection: "+err.Error())
-	}
-	if cc.row.Status == string(apitypes.CloudflareInvalid) {
-		return c.wildcardFailed(ctx, r, true, fmt.Sprintf("Cloudflare connection %s has no working token: %s", cc.row.Name, cc.row.StatusReason))
+	var dns acmedns.DNS
+	var failure func(error) store.WildcardCertificate
+	switch cfz, dz := c.managedZone(0, base); {
+	case cfz != nil:
+		c.cf.mu.Lock()
+		pause := c.cf.pauseUntil
+		c.cf.mu.Unlock()
+		if now().Before(pause) {
+			r.RetryAt = &pause
+			return r
+		}
+		cc, err := c.conn(ctx, map[int64]*cfConn{}, cfz.ConnectionID)
+		if err != nil {
+			return c.wildcardFailed(ctx, r, false, "read the Cloudflare connection: "+err.Error())
+		}
+		if cc.row.Status == string(apitypes.CloudflareInvalid) {
+			return c.wildcardFailed(ctx, r, true, fmt.Sprintf("Cloudflare connection %s has no working token: %s", cc.row.Name, cc.row.StatusReason))
+		}
+		dns = &cfDNS{c: c, cc: cc, zone: *cfz}
+		failure = func(err error) store.WildcardCertificate {
+			if _, isCF := cloudflare.AsError(err); !isCF {
+				return c.wildcardFailed(ctx, r, false, err.Error())
+			}
+			out, ferr := c.failed(ctx, cc, r.Attempts, err, dnsEditPerm)
+			if ferr != nil && !errors.Is(ferr, errRateLimited) {
+				return c.wildcardFailed(ctx, r, false, err.Error())
+			}
+			return c.wildcardFailed(ctx, r, out.retryAt == nil, "Cloudflare: "+out.reason)
+		}
+	case dz != nil:
+		dc, err := c.dnsConnFor(ctx, map[int64]*dnsConn{}, dz.ConnectionID)
+		if err != nil {
+			return c.wildcardFailed(ctx, r, false, "read the DNS connection: "+err.Error())
+		}
+		if dc.row.Status == string(apitypes.CloudflareInvalid) {
+			return c.wildcardFailed(ctx, r, true, fmt.Sprintf("DNS connection %s has no working credentials: %s", dc.row.Name, dc.row.StatusReason))
+		}
+		dns = &providerDNS{c: c, p: dc.p, zone: dz.zone()}
+		failure = func(err error) store.WildcardCertificate {
+			if _, isDNS := dnsprovider.AsError(err); !isDNS {
+				return c.wildcardFailed(ctx, r, false, err.Error())
+			}
+			out, ferr := c.dnsStepFailed(ctx, dc, r.Attempts, err)
+			if ferr != nil {
+				return c.wildcardFailed(ctx, r, false, err.Error())
+			}
+			return c.wildcardFailed(ctx, r, out.retryAt == nil, dz.provider.Title()+": "+out.reason)
+		}
+	default:
+		return c.wildcardFailed(ctx, r, true, fmt.Sprintf("%s isn't in a zone of the platform's DNS connections, so its certificate can't be renewed; add the zone, or its names go back to a certificate each when it expires", base))
 	}
 	key, err := c.acmeAccount(ctx)
 	if err != nil {
@@ -333,8 +375,6 @@ func (c *Core) issueWildcard(ctx context.Context, r store.WildcardCertificate, s
 
 	ictx, cancel := context.WithTimeout(ctx, wildcardTimeout)
 	defer cancel()
-	dns := &cfDNS{c: c, cc: cc, zone: zone}
-
 	err = dns.CleanUp(ictx, acmedns.ChallengeName(base))
 	var cert acmedns.Certificate
 	if err == nil {
@@ -352,14 +392,7 @@ func (c *Core) issueWildcard(ctx context.Context, r store.WildcardCertificate, s
 		if ctx.Err() != nil {
 			return r
 		}
-		if _, isCF := cloudflare.AsError(err); isCF {
-			out, ferr := c.failed(ctx, cc, r.Attempts, err, dnsEditPerm)
-			if ferr != nil && !errors.Is(ferr, errRateLimited) {
-				return c.wildcardFailed(ctx, r, false, err.Error())
-			}
-			return c.wildcardFailed(ctx, r, out.retryAt == nil, "Cloudflare: "+out.reason)
-		}
-		return c.wildcardFailed(ctx, r, false, err.Error())
+		return failure(err)
 	}
 
 	sealed, err := c.box.Seal(cert.KeyPEM, sealedWildcardKey.AAD(base))
@@ -477,6 +510,44 @@ type cfDNS struct {
 	zone store.CloudflareZone
 }
 
+// providerDNS writes DNS-01 records through another provider (ADR
+// 2026-12-16-dns-providers). Providers keep no comment Dock could mark
+// its values with, so CleanUp removes only the values Present added in
+// this attempt; one a crash left behind is harmless to the CA and stays.
+type providerDNS struct {
+	c     *Core
+	p     dnsprovider.Provider
+	zone  dnsprovider.Zone
+	added map[string][]string
+}
+
+func (d *providerDNS) Present(ctx context.Context, name, value string) error {
+	if err := d.p.Add(ctx, d.zone, name, "TXT", []string{value}); err != nil {
+		return err
+	}
+	if d.added == nil {
+		d.added = map[string][]string{}
+	}
+	d.added[name] = append(d.added[name], value)
+	return nil
+}
+
+func (d *providerDNS) Wait(ctx context.Context, name string, values []string) error {
+	return d.c.waitTXT(ctx, d.zone.Name, name, values)
+}
+
+func (d *providerDNS) CleanUp(ctx context.Context, name string) error {
+	vals := d.added[name]
+	if len(vals) == 0 {
+		return nil
+	}
+	if err := d.p.Remove(ctx, d.zone, name, "TXT", vals); err != nil {
+		return err
+	}
+	delete(d.added, name)
+	return nil
+}
+
 func (d *cfDNS) Present(ctx context.Context, name, value string) error {
 	_, err := d.cc.client.CreateRecord(ctx, d.zone.ZoneID, cloudflare.Record{Type: "TXT", Name: name, Content: value, TTL: 60, Comment: d.c.recordComment()})
 	return err
@@ -521,7 +592,7 @@ func (c *Core) wildcards(ctx context.Context) ([]apitypes.Wildcard, error) {
 			w.Servers = append(w.Servers, s.Name)
 		}
 		r, ok := byBase[base]
-		_, zoned := c.zoneFor(0, base)
+		zoned := c.wildcardZoned(base)
 		valid := ok && r.NotAfter != nil && now().Before(*r.NotAfter)
 		switch {
 		case valid:
@@ -530,7 +601,7 @@ func (c *Core) wildcards(ctx context.Context) ([]apitypes.Wildcard, error) {
 			w.RenewAt = &at
 		case !zoned:
 			w.Status = apitypes.WildcardUnavailable
-			w.Reason = base + " isn't in a zone of the platform's Cloudflare connections; add one whose token has " + dnsEditPerm + " to get a wildcard"
+			w.Reason = base + " isn't in a zone of the platform's DNS connections; add a Cloudflare connection whose token has " + dnsEditPerm + ", or another DNS provider's (`dock dns add`), to get a wildcard"
 		case ok && r.Error != "":
 			w.Status, w.Reason = apitypes.WildcardFailed, r.Error
 		default:

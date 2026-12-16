@@ -27,7 +27,7 @@ proves your organization controls it: create
 `_dock-challenge.<hostname>` with the value `dock domain add` printed (also in
 `verification` in the API, and in the UI). Until it is there the domain is
 `waiting_for_dns` and the reason says which record is missing. Hostnames
-under the server's base domain, generated ones, domains from Cloudflare and
+under the server's base domain, generated ones, domains from a connected zone and
 domains an operator adds need no proof (`verified` is `true` at once).
 
 Several organizations may claim a hostname nobody proved yet; the first to

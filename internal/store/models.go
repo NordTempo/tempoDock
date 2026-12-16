@@ -438,6 +438,44 @@ type Diagnosis struct {
 	CreatedAt int64
 }
 
+type DnsConnection struct {
+	ID           int64
+	OrgID        *int64
+	Name         string
+	Provider     string
+	Shared       bool
+	Credentials  []byte
+	Status       string
+	StatusReason string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	UpdatedBy    string
+}
+
+type DnsRecord struct {
+	ID           int64
+	Hostname     string
+	DomainID     *int64
+	ConnectionID int64
+	ZoneID       string
+	ZoneName     string
+	Added        string
+	Want         string
+	Status       string
+	Reason       string
+	Attempts     int64
+	RetryAt      *time.Time
+	Gen          int64
+	UpdatedAt    time.Time
+}
+
+type DnsZone struct {
+	ID           int64
+	ConnectionID int64
+	ZoneID       string
+	Name         string
+}
+
 type Domain struct {
 	ID           int64
 	Hostname     string

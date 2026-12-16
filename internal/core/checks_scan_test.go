@@ -363,6 +363,7 @@ var orgChecksOfEnvPerms = map[string]string{
 	"EditIncidentUpdate":  "status pages are the org's; checkIncidentScope holds each component to where the caller posts",
 	"ScheduleMaintenance": "status pages are the org's; checkIncidentScope holds each component to where the caller posts",
 	"ListCloudflareZones": "lists the org's zones to add a domain to; adding one is checked where its service is",
+	"ListDNSZones":        "lists the org's zones to add a domain to; adding one is checked where its service is",
 	"GitHubRepos":         "lists repositories to connect; connecting one is checked where its service is",
 	"GitHubBranches":      "lists branches to connect; connecting one is checked where its service is",
 	"GitHubPaths":         "lists directories to connect; connecting one is checked where its service is",

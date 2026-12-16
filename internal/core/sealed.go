@@ -37,6 +37,7 @@ var (
 	sealedAccessKey       = secrets.Column{Table: "service_access", Name: "key", Key: []string{"service_id"}}
 	sealedStorageKeys     = secrets.Column{Table: "storage_connections", Name: "credentials", Key: []string{"name"}}
 	sealedCloudflareToken = secrets.Column{Table: "cloudflare_connections", Name: "token", Key: []string{"ifnull(org_id || '/', '') || name"}}
+	sealedDNSCredentials  = secrets.Column{Table: "dns_connections", Name: "credentials", Key: []string{"ifnull(org_id || '/', '') || name"}} // ADR 2026-12-16-dns-providers
 	sealedTunnelToken     = secrets.Column{Table: "cloudflare_tunnels", Name: "token", Key: []string{"tunnel_id"}}
 	sealedWildcardKey     = secrets.Column{Table: "wildcard_certificates", Name: "key", Key: []string{"base_domain"}} // ADR 0090
 	sealedACMEKey         = secrets.Column{Table: "acme_accounts", Name: "key", Key: []string{"directory"}}
@@ -75,7 +76,7 @@ var (
 		sealedBackupPassword, sealedAnalyticsToken, sealedAppKey, sealedAppWebhookSecret, sealedAppClientSecret,
 		sealedDataReader, sealedDataWriter, sealedRequestArgs, sealedLogDrain, sealedRegistrySecret, sealedUserFactor,
 		sealedSSOSecret, sealedSessionIDToken, sealedStatusHook, sealedEmailPassword, sealedEmailBody, sealedWildcardKey, sealedACMEKey,
-		sealedHeartbeatURL, sealedCertificateKey, sealedYearSalt,
+		sealedHeartbeatURL, sealedCertificateKey, sealedYearSalt, sealedDNSCredentials,
 	}
 )
 

@@ -561,7 +561,7 @@ const consoleCli: Partial<Record<ConsolePage["to"], string>> = {
   "/console/alerts": "dock alerts --platform",
   "/console/audit": "dock audit",
   "/console/github": "dock github",
-  "/console/cloudflare": "dock cloudflare",
+  "/console/dns": "dock dns",
   "/console/address": "dock address",
   "/console/updates": "dock update",
   "/console/analytics": "dock analytics",
@@ -645,11 +645,12 @@ const orgSettingSections = [
     words: "repository git app install",
   },
   {
-    to: "/$org/settings/cloudflare",
-    label: "Cloudflare",
+    to: "/$org/settings/dns",
+    label: "DNS",
     admin: true,
-    cli: "dock cloudflare",
-    words: "dns domains tunnel zone",
+    cli: "dock dns",
+    words:
+      "cloudflare hetzner route53 digitalocean ovh porkbun domains tunnel zone",
   },
   {
     to: "/$org/settings/registries",
