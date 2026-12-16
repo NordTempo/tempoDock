@@ -608,11 +608,11 @@ func NoSwap(memory int64) int64 {
 // ownInit reports whether a container's PID 1 is an init system of the
 // image's own, so it runs without Docker's init (HostConfig.Init): one
 // that must be PID 1 (s6-overlay's /init, systemd) or that already passes
-// signals on (tini, dumb-init). PID 1 is the entrypoint's first word, or
-// the command's (cmd as Dock runs it, else the image's) when there is no
-// entrypoint or the entrypoint is a script that execs into an init named
-// by the command, as images built on s6-overlay often are
-// (`docker-php-serversideup-entrypoint` with the command `/init`).
+// signals on (tini, dumb-init). Either the entrypoint's first word or the
+// command's (cmd as Dock runs it, else the image's) may name it: an
+// entrypoint script ends by exec'ing the command, as images built on
+// s6-overlay often do (`docker-php-serversideup-entrypoint` with the
+// command `/init`).
 //
 // Every other app container runs under Docker's init, so a stop's SIGTERM
 // reaches the app: an app that is PID 1 itself (node, a shell's start
