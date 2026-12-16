@@ -1,0 +1,23 @@
+name = "readeck"
+title = "Readeck"
+summary = "Save web pages to read later, with highlights and e-books"
+category = "personal"
+website = "https://readeck.org"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create the first user."
+
+[[services]]
+  name = "app"
+  image = "codeberg.org/readeck/readeck:0.23.6@sha256:1bc8b0ad2c43fff8bababce4b586e5eaa1a0ad835abdbfadeeaef3330956d90d"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8000
+  health_check_path = "/api/info"
+  memory_mb = 256
+  volumes = [{ name = "data", mount_path = "/readeck" }]
+  [services.values]
+    READECK_SERVER_HOST = "0.0.0.0"
+    READECK_SERVER_PORT = "8000"
+    READECK_ALLOWED_HOSTS = "${{app.DOCK_PUBLIC_DOMAIN}}"

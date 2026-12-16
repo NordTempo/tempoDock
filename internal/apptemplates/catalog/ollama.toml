@@ -1,0 +1,19 @@
+name = "ollama"
+title = "Ollama"
+summary = "Runs open language models on your server, private to the project"
+category = "ai"
+website = "https://ollama.com"
+license = "MIT"
+revision = 1
+main = "app"
+notes = "It has no sign-in, so it gets no domain: services in the project reach it at http://NAME:11434. Pull a model with `ollama pull` in a shell (dock run). Runs on the CPU; give it memory for the models you use."
+
+[[services]]
+  name = "app"
+  image = "ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06"
+  track = '^\d+\.\d+\.\d+$'
+  port = 11434
+  memory_mb = 4096
+  volumes = [{ name = "models", mount_path = "/root/.ollama" }]
+  [services.values]
+    OLLAMA_HOST = "0.0.0.0:11434"

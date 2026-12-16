@@ -1,0 +1,41 @@
+name = "lldap"
+title = "LLDAP"
+summary = "Light LDAP server for user accounts, with a web UI"
+category = "security"
+website = "https://github.com/lldap/lldap"
+license = "GPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in to the web UI as admin with the password you chose. Apps in the project reach LDAP at ldap://NAME:3890; it isn't reachable from outside."
+
+[[inputs]]
+  key = "LLDAP_LDAP_USER_PASS"
+  label = "Admin password"
+  kind = "secret"
+  help = "At least 8 characters"
+
+[[inputs]]
+  key = "LLDAP_LDAP_BASE_DN"
+  label = "Base DN"
+  kind = "text"
+  default = "dc=example,dc=com"
+
+[[services]]
+  name = "app"
+  image = "lldap/lldap:v0.6.4-alpine@sha256:e788c81d3533c9af927d0ec077103f36c298b542223366da965d39ad3af89703"
+  track = '^v\d+\.\d+\.\d+-alpine$'
+  port = 17170
+  health_check_path = "/health"
+  memory_mb = 128
+  depends_on = ["db"]
+  volumes = [{ name = "data", mount_path = "/data" }]
+  generate = { LLDAP_JWT_SECRET = "hex:32", LLDAP_KEY_SEED = "hex:32" }
+  [services.values]
+    LLDAP_DATABASE_URL = "${{db.DATABASE_URL}}"
+    LLDAP_HTTP_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    TZ = "UTC"
+
+[[services]]
+  name = "db"
+  template = "postgres"

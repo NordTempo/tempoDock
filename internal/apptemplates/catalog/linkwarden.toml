@@ -1,0 +1,28 @@
+name = "linkwarden"
+title = "Linkwarden"
+summary = "Bookmarks with full-page archives, shared in collections"
+category = "personal"
+website = "https://linkwarden.app"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Register your account, then set NEXT_PUBLIC_DISABLE_REGISTRATION=true if nobody else should."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/linkwarden/linkwarden:v2.17.0@sha256:7c11fde57d1a0c819b6de0079966eba3a33584d718464af7dacde22bd470ae46"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_timeout_seconds = 300
+  memory_mb = 1024
+  depends_on = ["db"]
+  volumes = [{ name = "data", mount_path = "/data/data" }]
+  generate = { NEXTAUTH_SECRET = "hex:32" }
+  [services.values]
+    DATABASE_URL = "${{db.DATABASE_URL}}"
+    NEXTAUTH_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}/api/v1/auth"
+
+[[services]]
+  name = "db"
+  template = "postgres"

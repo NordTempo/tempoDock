@@ -1,0 +1,32 @@
+name = "zipline"
+title = "Zipline"
+summary = "File and screenshot host with short links, for ShareX and more"
+category = "files"
+website = "https://zipline.diced.sh"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create the super admin."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/diced/zipline:4.8.4@sha256:9fef0ad6ed0c176c737a8016abccf6f098d26f2f84f6931f39fcbb1d2004499d"
+  track = '^\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/api/healthcheck"
+  health_check_timeout_seconds = 180
+  memory_mb = 512
+  depends_on = ["db"]
+  volumes = [{ name = "uploads", mount_path = "/zipline/uploads" }, { name = "public", mount_path = "/zipline/public" }]
+  generate = { CORE_SECRET = "hex:32" }
+  [services.values]
+    DATABASE_URL = "${{db.DATABASE_URL}}"
+    CORE_PORT = "3000"
+    CORE_HOSTNAME = "0.0.0.0"
+    DATASOURCE_TYPE = "local"
+    DATASOURCE_LOCAL_DIRECTORY = "/zipline/uploads"
+
+[[services]]
+  name = "db"
+  template = "postgres"

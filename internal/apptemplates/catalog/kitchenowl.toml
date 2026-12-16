@@ -1,0 +1,21 @@
+name = "kitchenowl"
+title = "KitchenOwl"
+summary = "Shared grocery lists, recipes and meal plans for a household"
+category = "personal"
+website = "https://kitchenowl.org"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create the first user, who becomes the admin. The KitchenOwl apps connect to this address."
+
+[[services]]
+  name = "app"
+  image = "tombursch/kitchenowl:v0.9.1@sha256:e7526a4df44c779dfd70da6e46d9ec77b2d934fbafd1e7ebbcab75e4d49d8ac1"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 8080
+  memory_mb = 256
+  volumes = [{ name = "data", mount_path = "/data" }]
+  generate = { JWT_SECRET_KEY = "hex:32" }
+  [services.values]
+    FRONT_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"

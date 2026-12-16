@@ -1,0 +1,23 @@
+name = "convertx"
+title = "ConvertX"
+summary = "Converts files between hundreds of formats"
+category = "files"
+website = "https://github.com/C4illin/ConvertX"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create your account; after the first, nobody else can register unless ACCOUNT_REGISTRATION is true."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/c4illin/convertx:v0.20.0@sha256:6259e0c1e063120b1ddbc6937372a83be58182b2c9dc82264f58e100907b3e51"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/healthcheck"
+  memory_mb = 1024
+  volumes = [{ name = "data", mount_path = "/app/data" }]
+  generate = { JWT_SECRET = "hex:32" }
+  [services.values]
+    ACCOUNT_REGISTRATION = "false"
+    AUTO_DELETE_EVERY_N_HOURS = "24"
