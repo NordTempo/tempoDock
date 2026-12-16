@@ -1,0 +1,23 @@
+name = "dokuwiki"
+title = "DokuWiki"
+summary = "A wiki that keeps its pages as plain text files"
+category = "docs"
+website = "https://www.dokuwiki.org"
+license = "GPL-2.0"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "Open /install.php to create the admin and pick who may read and edit. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "lscr.io/linuxserver/dokuwiki:2026-07-14d-ls340@sha256:9639cb6a9ee2a739933e0c24a4b0201ca2b70971ca34938aa766aa94c901023b"
+  track = '^\d{4}-\d{2}-\d{2}[a-z]?-ls\d+$'
+  port = 80
+  memory_mb = 192
+  volumes = [{ name = "config", mount_path = "/config" }]
+  [services.values]
+    PUID = "1000"
+    PGID = "1000"
+    TZ = "Etc/UTC"

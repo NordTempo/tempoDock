@@ -1,0 +1,24 @@
+name = "heimdall"
+title = "Heimdall"
+summary = "A start page with links to your apps"
+category = "productivity"
+website = "https://heimdall.site"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "It has no sign-in until you add a password to its user, so it starts behind your Dock sign-in; after that, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "lscr.io/linuxserver/heimdall:v2.8.5-ls377@sha256:05814ef2ee0ad03643050133f447983b31a9f9ac87cfed1bff8ec8e21415ac88"
+  track = '^v\d+\.\d+\.\d+-ls\d+$'
+  port = 80
+  health_check_path = "/"
+  memory_mb = 192
+  volumes = [{ name = "config", mount_path = "/config" }]
+  [services.values]
+    PUID = "1000"
+    PGID = "1000"
+    TZ = "Etc/UTC"

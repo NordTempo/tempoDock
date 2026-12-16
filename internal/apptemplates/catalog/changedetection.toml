@@ -1,0 +1,23 @@
+name = "changedetection"
+title = "changedetection.io"
+summary = "Watch web pages for changes and get notified"
+category = "monitoring"
+website = "https://changedetection.io"
+license = "Apache-2.0"
+revision = 1
+main = "app"
+domain = true
+private = true
+notes = "It fetches any address you give it from the server, so it stays behind your Dock sign-in (Settings, Domains); it can also set its own password under Settings."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/dgtlmoon/changedetection.io:0.71.3@sha256:0f930879aec40b9b9d1d39b07136962393972c434f6b10b9e25046103c522480"
+  track = '^\d+\.\d+(\.\d+)?$'
+  port = 5000
+  health_check_path = "/"
+  memory_mb = 256
+  volumes = [{ name = "datastore", mount_path = "/datastore" }]
+  [services.values]
+    BASE_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    USE_X_SETTINGS = "1"

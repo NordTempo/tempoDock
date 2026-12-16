@@ -1,0 +1,28 @@
+name = "gotosocial"
+title = "GoToSocial"
+summary = "A small fediverse server for you and a few friends"
+category = "chat"
+website = "https://gotosocial.org"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Create your account with `dock run --volumes write gotosocial -- /gotosocial/gotosocial admin account create --username NAME --email EMAIL --password PASSWORD`, then `... admin account promote --username NAME` to make it the admin (with your service's name if you renamed it). Sign-ups are closed. The domain becomes part of every account's address, so choose it first."
+
+[[services]]
+  name = "app"
+  image = "superseriousbusiness/gotosocial:0.22.6@sha256:6bf55df3624400b791f33a18eceb4aa6405cefc1f2fdadd1b0092653fdc55aea"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8080
+  health_check_path = "/readyz"
+  memory_mb = 512
+  volumes = [{ name = "storage", mount_path = "/gotosocial/storage" }]
+  [services.values]
+    GTS_HOST = "${{app.DOCK_PUBLIC_DOMAIN}}"
+    GTS_PROTOCOL = "https"
+    GTS_PORT = "8080"
+    GTS_DB_TYPE = "sqlite"
+    GTS_DB_ADDRESS = "/gotosocial/storage/sqlite.db"
+    GTS_STORAGE_LOCAL_BASE_PATH = "/gotosocial/storage"
+    GTS_LETSENCRYPT_ENABLED = "false"
+    GTS_TRUSTED_PROXIES = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
