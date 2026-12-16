@@ -520,7 +520,7 @@ func (c *Core) OperatorDeleteOrg(ctx context.Context, a Actor, slug, confirm str
 	}
 	c.accessChanged(accessChange{orgID: o.ID, everyone: true})
 	c.ownCertsChanged(ctx)
-	c.kickUptime()
+	c.uptime.Kick()
 	c.auditBoth(ctx, a, o, "org.delete", fmt.Sprintf("the platform's operator deleted the organization: its %d projects are archived and kept for their history", len(projects)))
 	return nil
 }

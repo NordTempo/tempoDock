@@ -1,0 +1,325 @@
+package uptime
+
+import (
+	"context"
+	"net/netip"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/node"
+	"github.com/NordTempo/tempoDock/internal/store"
+	"github.com/NordTempo/tempoDock/internal/store/storetest"
+)
+
+// fakeHost is a Host that keeps open alerts in a map and does the rest
+// in place.
+type fakeHost struct {
+	mu   sync.Mutex
+	open map[string]bool
+}
+
+func (h *fakeHost) LocalName() string                                   { return "cp" }
+func (h *fakeHost) Runtime(int64) node.Runtime                          { return nil }
+func (h *fakeHost) Protocol(int64) int                                  { return 0 }
+func (h *fakeHost) ServerLabel(name string, _ bool) string              { return name }
+func (h *fakeHost) Asleep(int64) bool                                   { return false }
+func (h *fakeHost) Muted(int64, int64) bool                             { return false }
+func (h *fakeHost) Publish(store.ListUptimeScheduleRow, apitypes.Event) {}
+func (h *fakeHost) Go(_ string, fn func())                              { go fn() }
+
+func (h *fakeHost) ProbeKey(int64, apitypes.AccessMode, []byte) ([]byte, error) { return nil, nil }
+
+func (h *fakeHost) LookupIP(context.Context, string) ([]netip.Addr, error) { return nil, nil }
+
+func (h *fakeHost) WatchServers() (<-chan struct{}, func()) { return nil, func() {} }
+
+func (h *fakeHost) AlertDown(_ context.Context, d Down) { h.set(Key(d.Check.ID), true) }
+
+func (h *fakeHost) ResolveAlert(_ context.Context, key string, _ bool) { h.set(key, false) }
+
+func (h *fakeHost) ResolveAlertNow(_ context.Context, key string, _ time.Time) { h.set(key, false) }
+
+func (h *fakeHost) AlertOpen(checkID int64) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.open[Key(checkID)]
+}
+
+func (h *fakeHost) OpenDownAlerts() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var keys []string
+	for k, open := range h.open {
+		if open {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
+func (h *fakeHost) set(key string, open bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.open[key] = open
+}
+
+// fixture is a Service on a fresh store with service shop/production/web.
+type fixture struct {
+	t   testing.TB
+	ctx context.Context
+	st  *store.Store
+	s   *Service
+	web Target
+}
+
+func newFixture(t testing.TB) *fixture {
+	t.Helper()
+	st := storetest.Open(t, filepath.Join(t.TempDir(), "dock.db"))
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := context.Background()
+	srv, err := st.CreateServer(ctx, store.CreateServerParams{Name: "cp", Local: true, AcceptsProduction: true, AcceptsNonProduction: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := st.CreateProject(ctx, store.CreateProjectParams{OrgID: 1, Name: "shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := st.CreateEnvironment(ctx, store.CreateEnvironmentParams{ProjectID: p.ID, Name: "production", Kind: "production", ServerID: srv.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := st.CreateService(ctx, store.CreateServiceParams{EnvironmentID: e.ID, Name: "web", Image: "web", Port: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(Deps{Store: st, Log: discard(), Host: &fakeHost{open: map[string]bool{}}})
+	return &fixture{t: t, ctx: ctx, st: st, s: s, web: Target{Project: p, Env: e, Svc: svc}}
+}
+
+// check adds a check of web straight to the store, with the state the
+// scheduler would give it, and returns its schedule row.
+func (f *fixture) check() store.ListUptimeScheduleRow {
+	f.t.Helper()
+	r, err := f.st.CreateUptimeCheck(f.ctx, store.CreateUptimeCheckParams{
+		ServiceID: &f.web.Svc.ID, Url: "https://shop.example.com/", ExpectStatus: 200, IntervalS: 3600, TimeoutMs: 10000,
+		Failures: DefaultFailures, RetryS: int64(DefaultRetry / time.Second), CreatedAt: now(), CreatedBy: "test",
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.s.Seed(r.ID, apitypes.UptimeUnknown)
+	return store.ListUptimeScheduleRow{
+		ID: r.ID, ServiceID: f.web.Svc.ID, Url: r.Url, ExpectStatus: r.ExpectStatus, IntervalS: r.IntervalS, TimeoutMs: r.TimeoutMs,
+		Failures: r.Failures, RetryS: r.RetryS, SlowMs: r.SlowMs, Confirm: r.Confirm,
+		ServerID: f.web.Env.ServerID, EnvironmentID: f.web.Env.ID, ProjectID: f.web.Project.ID, OrgID: f.web.Project.OrgID,
+		Project: f.web.Project.Name, Environment: f.web.Env.Name, Service: f.web.Svc.Name,
+	}
+}
+
+// downs are a check's down events, oldest first.
+func (f *fixture) downs(checkID int64) []store.UptimeEvent {
+	f.t.Helper()
+	rows, err := f.st.DB.QueryContext(f.ctx, `SELECT id, started_at, ended_at FROM uptime_events WHERE check_id = ? AND kind = 'down' ORDER BY id`, checkID)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []store.UptimeEvent
+	for rows.Next() {
+		e := store.UptimeEvent{CheckID: checkID, Kind: "down"}
+		if err := rows.Scan(&e.ID, &e.StartedAt, &e.EndedAt); err != nil {
+			f.t.Fatal(err)
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// counted is a check's probes in its minute rows: up and total.
+func (f *fixture) counted(checkID int64) (up, total int64) {
+	f.t.Helper()
+	if err := f.st.DB.QueryRowContext(f.ctx, `SELECT coalesce(sum(up), 0), coalesce(sum(total), 0) FROM uptime_stats WHERE check_id = ? AND res = 60`, checkID).
+		Scan(&up, &total); err != nil {
+		f.t.Fatal(err)
+	}
+	return up, total
+}
+
+// A check is down only at its failures-th failure in a row; failures on
+// the interval are held back until then, retries never count, and a
+// success before then is a blip that releases them as up.
+func TestStep(t *testing.T) {
+	type probe struct {
+		up, regular bool
+		step        uptimeStep
+		held        int64
+	}
+	for name, probes := range map[string][]probe{
+		"blip": {
+			{false, true, stepFailing, 0},
+			{false, false, stepFailing, 0},
+			{true, true, stepBlip, 1},
+			{true, true, stepUp, 0},
+		},
+		"down and back": {
+			{false, true, stepFailing, 0},
+			{false, false, stepFailing, 0},
+			{false, true, stepDown, 1},
+			{false, true, stepStillDown, 0},
+			{true, true, stepRecovered, 0},
+		},
+	} {
+		st := &checkState{state: apitypes.UptimeUnknown}
+		for i, p := range probes {
+			step, held, _, _ := st.step(p.up, p.regular, time.Now(), 10, 3)
+			if step != p.step || held != p.held {
+				t.Errorf("%s, probe %d: step %d, %d held; want %d, %d held", name, i, step, held, p.step, p.held)
+			}
+		}
+	}
+}
+
+// A wildcard domain names no page to check, so it gets no auto check.
+func TestDomainChecksSkipWildcards(t *testing.T) {
+	at := time.Now()
+	if got := domainChecks(Target{}, []store.Domain{{Hostname: "*.tempo.run", VerifiedAt: &at}}, nil, "test"); len(got) != 0 {
+		t.Errorf("uptime checks of a wildcard: %+v", got)
+	}
+}
+
+// Putting a service to sleep ends its checks' downs and their runs of
+// failures: after waking, a failure starts a new run, so the time asleep
+// never counts as down.
+func TestSleepEndsRun(t *testing.T) {
+	f := newFixture(t)
+	row := f.check()
+	fail := node.ProbeResult{Status: 502, Error: "answered 502, expected 200"}
+	slept := time.Now().Add(-time.Hour)
+	for range row.Failures {
+		f.s.RecordProbe(f.ctx, row, "edge", fail, slept, true)
+	}
+	// A probe runs as the environment goes to sleep, and the request that
+	// put it to sleep is gone by the time the checks are seen to.
+	f.s.mu.Lock()
+	st := f.s.checks[row.ID]
+	st.running, st.probeGen = true, st.gen
+	f.s.mu.Unlock()
+	gone, cancel := context.WithCancel(f.ctx)
+	cancel()
+	f.s.Slept(gone, f.web.Svc.ID)
+	if d := f.downs(row.ID); len(d) != 1 || d[0].EndedAt == nil {
+		t.Fatalf("downs after sleep = %+v, want one ended", d)
+	}
+	if state, _ := f.s.Status(row.ID); state != apitypes.UptimeUnknown {
+		t.Fatalf("state asleep = %s, want unknown", state)
+	}
+	// The probe from before the sleep finishes: it counts for nothing.
+	if f.s.RecordProbe(f.ctx, row, "edge", fail, slept, true) {
+		t.Fatal("a probe from before the sleep asks for a retry")
+	}
+	f.s.mu.Lock()
+	st.running = false
+	failures := st.failures
+	f.s.mu.Unlock()
+	if failures != 0 {
+		t.Fatalf("a probe from before the sleep made %d failures", failures)
+	}
+	// Awake: one failure is the start of a new run, not still down.
+	if !f.s.RecordProbe(f.ctx, row, "edge", fail, time.Now(), true) {
+		t.Fatal("a first failure after waking asks for no retry")
+	}
+	if d := f.downs(row.ID); len(d) != 1 {
+		t.Fatalf("downs after waking = %+v, want the one before", d)
+	}
+	// That failure was held back; sleeping again releases it as up.
+	upBefore, totalBefore := f.counted(row.ID)
+	f.s.Slept(f.ctx, f.web.Svc.ID)
+	if up, total := f.counted(row.ID); up != upBefore+1 || total != totalBefore+1 {
+		t.Fatalf("after a second sleep counted %d of %d, want %d of %d", up, total, upBefore+1, totalBefore+1)
+	}
+}
+
+func TestRollsUpHoursAndTrims(t *testing.T) {
+	f := newFixture(t)
+	chk := f.check()
+
+	// now is 00:00:30 on day 40. The hour before last had 3 of 4 probes
+	// up over two minutes, the last hour 1 of 1; minute rows from a day
+	// ago and hour rows from 31 days ago are past their retention.
+	day := int64(40 * 24 * 3600)
+	now := time.Unix(day+30, 0)
+	probe := func(at int64, up int64) {
+		if err := f.st.AddUptimeProbe(f.ctx, store.AddUptimeProbeParams{CheckID: chk.ID, At: at, Up: up, Total: 1, LatencyMsSum: 100}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	probe(day-7200, 1)
+	probe(day-7200, 1)
+	probe(day-7200+60, 1)
+	probe(day-7200+60, 0)
+	probe(day-60, 1)
+	probe(day-KeepMinute-60, 1)
+	if _, err := f.st.DB.Exec("INSERT INTO uptime_stats (check_id, res, at, up, total, latency_ms_sum) VALUES (?, 3600, ?, 1, 1, 1)", chk.ID, day-31*24*3600); err != nil {
+		t.Fatal(err)
+	}
+	// Events: a blip past its 7 days goes, a down of the same age stays
+	// (status pages show 90 days), and one past 90 days goes.
+	for _, e := range []struct {
+		kind string
+		age  time.Duration
+	}{{"blip", 8 * 24 * time.Hour}, {"blip", time.Hour}, {"down", 8 * 24 * time.Hour}, {"down", 91 * 24 * time.Hour}} {
+		at := now.Add(-e.age).UTC()
+		if _, err := f.st.DB.Exec("INSERT INTO uptime_events (check_id, kind, started_at, ended_at) VALUES (?, ?, ?, ?)", chk.ID, e.kind, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := func(res int64) map[int64][2]int64 {
+		t.Helper()
+		r, err := f.st.DB.Query("SELECT at, up, total FROM uptime_stats WHERE check_id = ? AND res = ?", chk.ID, res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = r.Close() }()
+		out := map[int64][2]int64{}
+		for r.Next() {
+			var at, up, total int64
+			if err := r.Scan(&at, &up, &total); err != nil {
+				t.Fatal(err)
+			}
+			out[at] = [2]int64{up, total}
+		}
+		return out
+	}
+
+	// At 00:00:30 the last hour isn't a minute past its end: only the one
+	// before is rolled up.
+	end, err := f.s.rollUp(f.ctx, now, 0)
+	if err != nil || end != day-3600 {
+		t.Fatalf("rolled up to %d, %v; want %d", end, err, day-3600)
+	}
+	hours := rows(Hour)
+	if len(hours) != 1 || hours[day-7200] != [2]int64{3, 4} {
+		t.Fatalf("hour rows at 00:00:30 = %v", hours)
+	}
+	if minutes := rows(Minute); len(minutes) != 3 {
+		t.Fatalf("minute rows after the trim = %v", minutes)
+	}
+	var blips, downs int
+	if err := f.st.DB.QueryRow("SELECT count(*) FILTER (WHERE kind = 'blip'), count(*) FILTER (WHERE kind = 'down') FROM uptime_events WHERE check_id = ?", chk.ID).Scan(&blips, &downs); err != nil || blips != 1 || downs != 1 {
+		t.Fatalf("events after the trim: %d blips, %d downs, %v; want 1 and 1", blips, downs, err)
+	}
+	if again, err := f.s.rollUp(f.ctx, now.Add(20*time.Second), end); err != nil || again != 0 {
+		t.Fatalf("a second roll-up in the same minute: %d, %v", again, err)
+	}
+	// At 00:01:30 the last hour is rolled up too.
+	if end, err := f.s.rollUp(f.ctx, now.Add(time.Minute), end); err != nil || end != day {
+		t.Fatalf("rolled up to %d, %v; want %d", end, err, day)
+	}
+	if hours := rows(Hour); len(hours) != 2 || hours[day-3600] != [2]int64{1, 1} {
+		t.Fatalf("hour rows at 00:01:30 = %v", hours)
+	}
+}

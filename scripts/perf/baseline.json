@@ -354,12 +354,12 @@
       "bytes_op": 4121500,
       "allocs_op": 39490
     },
-    "core.BenchmarkUptimeRecord/io=sqlite": {
+    "core/uptime.BenchmarkUptimeRecord/io=sqlite": {
       "ns_op": 34700,
       "bytes_op": 392,
       "allocs_op": 9
     },
-    "core.BenchmarkUptimeRollup": {
+    "core/uptime.BenchmarkUptimeRollup": {
       "ns_op": 2518515,
       "bytes_op": 2501,
       "allocs_op": 67

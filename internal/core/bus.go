@@ -94,8 +94,9 @@ type bus struct {
 }
 
 type subscription struct {
-	ch    chan LiveEvent
-	match func(busEvent) bool
+	ch     chan LiveEvent
+	notify chan struct{}
+	match  func(busEvent) bool
 
 	reveal func(busEvent) bool
 	lagged atomic.Bool
@@ -123,6 +124,17 @@ func (b *bus) subscribeAs(reveal func(busEvent) bool, match func(busEvent) bool)
 	return s
 }
 
+// notifyOn is a subscription that signals on its notify channel (one
+// pending signal at most) instead of carrying events, for a loop that
+// only needs to know that a matching event happened.
+func (b *bus) notifyOn(match func(busEvent) bool) *subscription {
+	s := &subscription{notify: make(chan struct{}, 1), match: match, bus: b}
+	b.mu.Lock()
+	b.subs[s] = struct{}{}
+	b.mu.Unlock()
+	return s
+}
+
 func (b *bus) publish(e busEvent) {
 	if e.ev.Time.IsZero() {
 		e.ev.Time = time.Now().UTC()
@@ -138,6 +150,13 @@ func (b *bus) publish(e busEvent) {
 	live.signal, live.projectID, live.serviceID = e.alert, e.projectID, e.serviceID
 	for s := range b.subs {
 		if e.secrets != secretsNone && (e.secrets == secretsRevealed) != s.reveals(e) || !s.match(e) {
+			continue
+		}
+		if s.notify != nil {
+			select {
+			case s.notify <- struct{}{}:
+			default:
+			}
 			continue
 		}
 		select {

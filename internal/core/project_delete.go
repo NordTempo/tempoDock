@@ -100,7 +100,7 @@ func (c *Core) DeleteProject(ctx context.Context, a Actor, name string, req apit
 	c.tellPreviewsDeleted(p, previews)
 	c.kickCloudflare()
 	c.kickDNS()
-	c.kickUptime()
+	c.uptime.Kick()
 	c.kickJobs()
 	c.kickBackups()
 	c.maybePruneRegistry()

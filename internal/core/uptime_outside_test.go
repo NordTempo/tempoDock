@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -106,7 +107,7 @@ func TestOutsideUptimeCheckOnAStatusPage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := h.openAlert(uptimeKey(chk.ID), true)
+	a := h.openAlert(uptime.Key(chk.ID), true)
 	if a.Kind != string(apitypes.AlertUptimeDown) || a.OrgID == nil || *a.OrgID != 1 || a.ServiceID != nil || a.Title != "status.vendor.example is down" {
 		t.Fatalf("alert = %+v", a)
 	}
@@ -127,7 +128,7 @@ func TestOutsideUptimeCheckOnAStatusPage(t *testing.T) {
 	if err := h.c.RemoveOutsideUptimeCheck(h.ctx, testSystem, chk.ID); err != nil {
 		t.Fatal(err)
 	}
-	h.openAlert(uptimeKey(chk.ID), false)
+	h.openAlert(uptime.Key(chk.ID), false)
 	p, err := h.c.GetStatusPage(h.ctx, testSystem, "acme")
 	if err != nil || len(p.Components[0].Sources) != 0 {
 		t.Fatalf("page after removing = %+v, %v", p, err)
@@ -165,15 +166,15 @@ func (h *harness) eventuallyStatus(slug string, want apitypes.ComponentStatus) a
 // Downs are counted per day: split at midnight, overlapping ones once,
 // an open one until now.
 func TestDayDowntime(t *testing.T) {
-	since := int64(40 * uptimeDay)
-	now := since + 3*uptimeDay + 3600
-	at := func(d int, sec int64) int64 { return since + int64(d)*uptimeDay + sec }
+	since := int64(40 * uptime.Day)
+	now := since + 3*uptime.Day + 3600
+	at := func(d int, sec int64) int64 { return since + int64(d)*uptime.Day + sec }
 	for _, tc := range []struct {
 		spans []downSpan
 		want  []int64
 	}{
 		{[]downSpan{{at(1, 600), at(1, 900)}}, []int64{0, 300, 0, 0}},
-		{[]downSpan{{at(0, uptimeDay-60), at(1, 60)}}, []int64{60, 60, 0, 0}},
+		{[]downSpan{{at(0, uptime.Day-60), at(1, 60)}}, []int64{60, 60, 0, 0}},
 		// Two checks down together count once.
 		{[]downSpan{{at(2, 0), at(2, 600)}, {at(2, 300), at(2, 900)}, {at(2, 1000), at(2, 1060)}}, []int64{0, 0, 960, 0}},
 		// Still down: until now.

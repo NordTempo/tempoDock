@@ -76,7 +76,7 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 	if err != nil {
 		return out, err
 	}
-	uptimes, err := c.serviceUptimes(ctx, p.ID)
+	uptimes, err := c.uptime.ServiceUptimes(ctx, p.ID)
 	if err != nil {
 		return out, err
 	}

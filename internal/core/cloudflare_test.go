@@ -14,7 +14,6 @@ import (
 	"github.com/NordTempo/tempoDock/internal/cloudflare/cloudflaretest"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
-	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // cfPool is labPool with a fake Cloudflare holding zones and a connection
@@ -718,10 +717,6 @@ func TestWildcardDomain(t *testing.T) {
 		doms, err := p.c.ListDomains(p.ctx, testSystem, web)
 		return err == nil && len(doms) == 1 && doms[0].Status == apitypes.DomainActive
 	})
-	at := time.Now()
-	if got := domainChecks(svcScope{}, []store.Domain{{Hostname: "*.tempo.run", VerifiedAt: &at}}, nil, "test"); len(got) != 0 {
-		t.Errorf("uptime checks of a wildcard: %+v", got)
-	}
 	checks := lab.DomainChecks()
 	if len(checks) == 0 || !strings.HasPrefix(checks[0], "dock-check-") || !strings.HasSuffix(checks[0], ".tempo.run zone=tempo.run") {
 		t.Fatalf("checks = %v; want a random name under tempo.run", checks)

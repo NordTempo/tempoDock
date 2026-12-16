@@ -8,6 +8,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/access"
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
 	"github.com/NordTempo/tempoDock/internal/store"
@@ -57,7 +58,7 @@ func TestAddUptimeCheckValidates(t *testing.T) {
 		chk.State != apitypes.UptimeUnknown || chk.Server != h.c.localName() || len(chk.Series) != 48 {
 		t.Fatalf("check = %+v", chk)
 	}
-	for range uptimeMaxChecks - 1 {
+	for range uptime.MaxChecks - 1 {
 		if _, err := h.c.AddUptimeCheck(h.ctx, testSystem, web, apitypes.AddUptimeCheckRequest{URL: "https://shop.example.com/"}); err != nil {
 			t.Fatal(err)
 		}
@@ -206,7 +207,7 @@ func TestUptimeDownOpensAnAlertAndRecoveryResolvesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := h.openAlert(uptimeKey(chk.ID), true)
+	a := h.openAlert(uptime.Key(chk.ID), true)
 	if a.Kind != string(apitypes.AlertUptimeDown) || a.Severity != string(apitypes.SeverityCritical) || a.Title != "shop.example.com/health is down" ||
 		!strings.HasPrefix(a.Message, "Probes from the control plane keep failing (answered 502, expected 200) since ") || a.Service != "web" {
 		t.Fatalf("alert = %+v", a)
@@ -221,7 +222,7 @@ func TestUptimeDownOpensAnAlertAndRecoveryResolvesIt(t *testing.T) {
 	}
 
 	h.rt.SetProbe(url, node.ProbeResult{Up: true, Status: 200, Latency: 20 * time.Millisecond})
-	h.openAlert(uptimeKey(chk.ID), false)
+	h.openAlert(uptime.Key(chk.ID), false)
 	up := h.waitState(web, chk.ID, apitypes.UptimeUp)
 	if len(up.Incidents) != 1 || up.Incidents[0].ResolvedAt == nil || up.Uptime24h == nil || *up.Uptime24h <= 0 || *up.Uptime24h >= 100 {
 		t.Fatalf("recovered check = %+v", up)
@@ -312,95 +313,6 @@ func TestUptimeProbesFromAnotherServer(t *testing.T) {
 	waitProbed("cp", 2)
 	if got := p.waitState(web, chk.ID, apitypes.UptimeUp); got.Server != p.c.localName() {
 		t.Fatalf("probed from %q with edge offline, want the control plane", got.Server)
-	}
-}
-
-func TestUptimeRollsUpHoursAndTrims(t *testing.T) {
-	h := newHarness(t)
-	web := h.uptimeService()
-	// Straight into the store: the scheduler and the statistics tick
-	// don't know it, so only this test rolls its rows up.
-	chk, err := h.store.CreateUptimeCheck(h.ctx, store.CreateUptimeCheckParams{
-		ServiceID: ptr(h.serviceID(web)), Url: "https://shop.example.com/", ExpectStatus: 200, IntervalS: 60, TimeoutMs: 1000, CreatedAt: now(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// now is 00:00:30 on day 40. The hour before last had 3 of 4 probes
-	// up over two minutes, the last hour 1 of 1; minute rows from a day
-	// ago and hour rows from 31 days ago are past their retention.
-	day := int64(40 * 24 * 3600)
-	now := time.Unix(day+30, 0)
-	probe := func(at int64, up int64) {
-		if err := h.store.AddUptimeProbe(h.ctx, store.AddUptimeProbeParams{CheckID: chk.ID, At: at, Up: up, Total: 1, LatencyMsSum: 100}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	probe(day-7200, 1)
-	probe(day-7200, 1)
-	probe(day-7200+60, 1)
-	probe(day-7200+60, 0)
-	probe(day-60, 1)
-	probe(day-uptimeKeepMinute-60, 1)
-	if _, err := h.store.DB.Exec("INSERT INTO uptime_stats (check_id, res, at, up, total, latency_ms_sum) VALUES (?, 3600, ?, 1, 1, 1)", chk.ID, day-31*24*3600); err != nil {
-		t.Fatal(err)
-	}
-	// Events: a blip past its 7 days goes, a down of the same age stays
-	// (status pages show 90 days), and one past 90 days goes.
-	for _, e := range []struct {
-		kind string
-		age  time.Duration
-	}{{"blip", 8 * 24 * time.Hour}, {"blip", time.Hour}, {"down", 8 * 24 * time.Hour}, {"down", 91 * 24 * time.Hour}} {
-		at := now.Add(-e.age).UTC()
-		if _, err := h.store.DB.Exec("INSERT INTO uptime_events (check_id, kind, started_at, ended_at) VALUES (?, ?, ?, ?)", chk.ID, e.kind, at, at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rows := func(res int64) map[int64][2]int64 {
-		t.Helper()
-		r, err := h.store.DB.Query("SELECT at, up, total FROM uptime_stats WHERE check_id = ? AND res = ?", chk.ID, res)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = r.Close() }()
-		out := map[int64][2]int64{}
-		for r.Next() {
-			var at, up, total int64
-			if err := r.Scan(&at, &up, &total); err != nil {
-				t.Fatal(err)
-			}
-			out[at] = [2]int64{up, total}
-		}
-		return out
-	}
-
-	// At 00:00:30 the last hour isn't a minute past its end: only the one
-	// before is rolled up.
-	end, err := h.c.rollUptime(h.ctx, now, 0)
-	if err != nil || end != day-3600 {
-		t.Fatalf("rolled up to %d, %v; want %d", end, err, day-3600)
-	}
-	hours := rows(uptimeHour)
-	if len(hours) != 1 || hours[day-7200] != [2]int64{3, 4} {
-		t.Fatalf("hour rows at 00:00:30 = %v", hours)
-	}
-	if minutes := rows(uptimeMinute); len(minutes) != 3 {
-		t.Fatalf("minute rows after the trim = %v", minutes)
-	}
-	var blips, downs int
-	if err := h.store.DB.QueryRow("SELECT count(*) FILTER (WHERE kind = 'blip'), count(*) FILTER (WHERE kind = 'down') FROM uptime_events WHERE check_id = ?", chk.ID).Scan(&blips, &downs); err != nil || blips != 1 || downs != 1 {
-		t.Fatalf("events after the trim: %d blips, %d downs, %v; want 1 and 1", blips, downs, err)
-	}
-	if again, err := h.c.rollUptime(h.ctx, now.Add(20*time.Second), end); err != nil || again != 0 {
-		t.Fatalf("a second roll-up in the same minute: %d, %v", again, err)
-	}
-	// At 00:01:30 the last hour is rolled up too.
-	if end, err := h.c.rollUptime(h.ctx, now.Add(time.Minute), end); err != nil || end != day {
-		t.Fatalf("rolled up to %d, %v; want %d", end, err, day)
-	}
-	if hours := rows(uptimeHour); len(hours) != 2 || hours[day-3600] != [2]int64{1, 1} {
-		t.Fatalf("hour rows at 00:01:30 = %v", hours)
 	}
 }
 

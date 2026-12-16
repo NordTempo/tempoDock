@@ -381,7 +381,7 @@ func (c *Core) statsTick(ctx context.Context, col *collector, now time.Time) {
 	c.alertTick(ctx, now, servers, hosts)
 	c.healthTick(ctx, now)
 	c.retentionTick(ctx, now, servers, hosts)
-	c.uptimeTick(ctx, now)
+	c.uptime.Tick(ctx, now)
 	// Host checks are due once a day per server (ADR 0109).
 	c.hostCheckTick(now, servers)
 	// The outside heartbeat goes last, from a tick that got this far (ADR 0097).

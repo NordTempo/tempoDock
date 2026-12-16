@@ -389,7 +389,7 @@ func (c *Core) finishArchive(ctx context.Context, done []archivedService) (notes
 	stopped = &sync.WaitGroup{}
 	c.kickCloudflare()
 	c.kickDNS()
-	c.kickUptime()
+	c.uptime.Kick()
 	links := map[int64]serverLink{}
 	stopping := map[int64]int{}
 	if slices.ContainsFunc(done, func(as archivedService) bool { return as.siteArchived }) {

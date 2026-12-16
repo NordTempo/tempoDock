@@ -5,20 +5,19 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/core/uptime"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
 // webCheck is the schedule row of web's uptime check chk, as the
-// scheduler hands it to recordProbe: once the scheduler has loaded chk
-// (loadUptime runs after AddUptimeCheck's kick, in the background).
+// scheduler hands it to RecordProbe: once the scheduler has loaded chk
+// (it loads after AddUptimeCheck's kick, in the background).
 func (h *harness) webCheck(chk apitypes.UptimeCheck) store.ListUptimeScheduleRow {
 	h.t.Helper()
 	if chk.ID != 0 {
 		eventually(h.t, "the scheduler to load the check", func() bool {
-			h.c.uptime.mu.Lock()
-			defer h.c.uptime.mu.Unlock()
-			return h.c.uptime.checks[chk.ID] != nil
+			return h.c.uptime.State(chk.ID) != ""
 		})
 	}
 	var r store.ListUptimeScheduleRow
@@ -27,7 +26,7 @@ func (h *harness) webCheck(chk apitypes.UptimeCheck) store.ListUptimeScheduleRow
 		h.t.Fatal(err)
 	}
 	r.ID, r.Url, r.OrgID, r.Project, r.Environment, r.Service = chk.ID, chk.URL, 1, "shop", "production", "web"
-	r.Failures, r.RetryS = uptimeDefaultFailures, int64(uptimeDefaultRetry/time.Second)
+	r.Failures, r.RetryS = uptime.DefaultFailures, int64(uptime.DefaultRetry/time.Second)
 	return r
 }
 
@@ -83,19 +82,19 @@ func TestStatusMaintenance(t *testing.T) {
 
 	chk := h.webCheck(checks[0])
 	for range chk.Failures + 1 {
-		h.c.recordProbe(h.ctx, chk, "edge", node.ProbeResult{Error: "connection refused"}, time.Now(), true, nil)
+		h.c.uptime.RecordProbe(h.ctx, chk, "edge", node.ProbeResult{Error: "connection refused"}, time.Now(), true)
 	}
-	if state, last := h.c.checkStatus(chk.ID); state == apitypes.UptimeDown || last == nil {
+	if state, last := h.c.uptime.Status(chk.ID); state == apitypes.UptimeDown || last == nil {
 		t.Errorf("a muted check: %s, last probe %v", state, last)
 	}
 	var rows int
 	if err := h.store.DB.QueryRowContext(h.ctx, `SELECT count(*) FROM uptime_stats WHERE check_id = ?`, chk.ID).Scan(&rows); err != nil || rows != 0 {
 		t.Errorf("a muted check wrote %d rows (%v)", rows, err)
 	}
-	h.c.raiseAlert(h.ctx, uptimeDown(chk, "edge", "connection refused", time.Now()), time.Now())
+	h.c.raiseAlert(h.ctx, uptimeAlert(uptime.Down{Check: chk, Title: "shop.example.com is down", Message: "Probes from edge keep failing (connection refused)."}), time.Now())
 	h.outboxSent()
 	h.c.alerts.mu.Lock()
-	held := h.c.alerts.open[uptimeKey(chk.ID)]
+	held := h.c.alerts.open[uptime.Key(chk.ID)]
 	h.c.alerts.mu.Unlock()
 	if held.MutedBy == nil {
 		t.Fatalf("the alert isn't held: %+v", held)
@@ -119,7 +118,7 @@ func TestStatusMaintenance(t *testing.T) {
 		t.Errorf("the held alert at the window's end: %v", evs)
 	}
 	h.c.alerts.mu.Lock()
-	held = h.c.alerts.open[uptimeKey(chk.ID)]
+	held = h.c.alerts.open[uptime.Key(chk.ID)]
 	h.c.alerts.mu.Unlock()
 	if held.MutedBy != nil {
 		t.Error("the alert is still held after the window")
