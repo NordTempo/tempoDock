@@ -1139,6 +1139,7 @@ type Server struct {
 	BuildFromFile        bool
 	BuildsPreviews       bool
 	BuildsLimited        bool
+	Shell                bool
 }
 
 type ServerDrain struct {

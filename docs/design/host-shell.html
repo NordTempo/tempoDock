@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Host shell mocks</title>
+<style>
+  :root {
+    --bg: #000; --panel: #0b0b0c; --hover: #141416; --sel: #1c1c1f;
+    --line: #1f1f22; --soft: #161618; --ctl: #2c2c30;
+    --fg: #fafafa; --sec: #e4e4e7; --mut: #b9b9c1; --dis: #8b8b94;
+    --ok: #4ade80; --warn: #fbbf24; --warn-text: #fcd77a; --warn-tint: #17140b; --warn-line: #3a2f12;
+    --fail: #f87171; --info: #93c5fd;
+  }
+  * { box-sizing: border-box; }
+  html, body { background: var(--bg); }
+  body { margin: 0; color: var(--fg); font: 14px/1.5 Inter, ui-sans-serif, system-ui, sans-serif; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; }
+  main { max-width: 1400px; margin: 0 auto; padding: 28px 16px 80px; }
+  h1 { font-size: 24px; font-weight: 600; margin: 0 0 6px; }
+  h2 { font-size: 16px; font-weight: 600; margin: 48px 0 6px; }
+  h3 { font-size: 13px; font-weight: 600; margin: 18px 0 6px; color: var(--sec); }
+  p.note { color: var(--mut); margin: 0 0 12px; max-width: 900px; }
+  .board { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); }
+  .top { display: flex; align-items: center; gap: 18px; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--mut); }
+  .top b { color: var(--fg); font-weight: 600; }
+  .top .grow { flex: 1; }
+  .shell { display: grid; grid-template-columns: 168px minmax(0, 1fr); }
+  .side { border-right: 1px solid var(--line); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--mut); }
+  .side span { padding: 4px 8px; border-radius: 6px; }
+  .side span.on { background: var(--sel); color: var(--fg); }
+  .page { min-width: 0; }
+  .hdr { display: flex; align-items: center; gap: 12px; padding: 18px 28px 12px; flex-wrap: wrap; }
+  .hdr .crumb { color: var(--mut); font-size: 13px; width: 100%; }
+  .hdr .name { font-size: 24px; font-weight: 600; }
+  .state { color: var(--ok); font-size: 14px; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; vertical-align: 1px; margin-right: 5px; }
+  .hdr .grow { flex: 1; }
+  .btn { border: 1px solid var(--ctl); background: transparent; color: var(--fg); border-radius: 6px; padding: 5px 11px; font: 500 13px/1.4 Inter, ui-sans-serif, system-ui, sans-serif; white-space: nowrap; }
+  .btn.primary { background: var(--fg); color: #0a0a0b; border-color: var(--fg); font-weight: 600; }
+  .btn.sm { padding: 2px 8px; font-size: 12px; }
+  .btn.danger { color: var(--fail); }
+  .btn[disabled] { color: var(--dis); }
+  .body { padding: 8px 28px 24px; display: flex; flex-direction: column; gap: 10px; }
+  .facts { color: var(--mut); }
+  .fold { border-top: 1px solid var(--line); }
+  .fold:last-child { border-bottom: 1px solid var(--line); }
+  .fold .h { display: flex; gap: 12px; padding: 9px 0; font-size: 14px; align-items: baseline; }
+  .fold .h b { font-weight: 500; width: 110px; }
+  .fold .h .s { color: var(--mut); font-size: 13px; }
+  .fold .h .grow { flex: 1; }
+  .fold .in { padding: 0 0 14px; display: flex; flex-direction: column; gap: 10px; }
+  .strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--mut); }
+  .strip .v { color: var(--sec); }
+  .strip .grow { flex: 1; }
+  .term { background: #000; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: 13px/1.5 "JetBrains Mono", ui-monospace, Menlo, monospace; color: var(--sec); white-space: pre; overflow: hidden; }
+  .term .p { color: var(--fail); }
+  .term .d { color: var(--info); }
+  .term .cur { background: var(--sec); color: #000; }
+  .foot { font-size: 12px; color: var(--mut); display: flex; gap: 16px; flex-wrap: wrap; }
+  .warn { border: 1px solid var(--warn-line); background: var(--warn-tint); color: var(--warn-text); border-radius: 6px; padding: 6px 10px; font-size: 13px; }
+  .sw { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--sec); }
+  .sw i { width: 28px; height: 16px; border-radius: 8px; background: var(--ctl); position: relative; display: inline-block; }
+  .sw i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--mut); }
+  .sw.on i { background: var(--fg); }
+  .sw.on i::after { left: 14px; background: #000; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th { text-align: left; color: var(--mut); font-weight: 500; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line); color: var(--sec); vertical-align: top; }
+  td .sub { color: var(--mut); font-size: 12px; }
+  .r { text-align: right; }
+  .drawer { border-top: 1px solid var(--ctl); background: #000; }
+  .dtabs { display: flex; align-items: center; gap: 4px; padding: 0 12px; height: 34px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--mut); }
+  .dtabs .t { padding: 3px 9px; border-radius: 6px; }
+  .dtabs .t.on { background: var(--sel); color: var(--fg); }
+  .dtabs .grow { flex: 1; }
+  .dlg { max-width: 460px; margin: 18px 28px; background: var(--panel); border: 1px solid var(--ctl); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--sec); }
+  .dlg b { color: var(--fg); font-size: 15px; }
+  .dlg .row { display: flex; gap: 8px; justify-content: flex-end; }
+  ul.pros { margin: 6px 0 0; padding-left: 18px; color: var(--mut); font-size: 13px; max-width: 900px; }
+  .chart { height: 70px; border: 1px solid var(--line); border-radius: 6px; background: linear-gradient(180deg, transparent 60%, #0f1a12 60%); }
+  @media (max-width: 760px) { .shell { grid-template-columns: minmax(0, 1fr); } .side { display: none; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Host shell</h1>
+<p class="note">A root shell on the server itself, from the console's server page and <span class="mono">dock server shell &lt;server&gt;</span>. Same for every mock: platform operators only, signed in as a person (a browser session or <span class="mono">dock login --platform</span>; never an org token, an operator-made platform token or an agent), off on every server until an operator turns it on for that server, every session in the platform audit log as <span class="mono">server.shell</span>. The terminal is the Shell tab's (xterm.js, loaded on open, cursor not blinking). Nothing connects before Connect. Server <span class="mono">hel-1</span>, shell on.</p>
+
+<!-- ============================== A ============================== -->
+<h2>A. Shell button in the page bar, its own page</h2>
+<p class="note">The server page gets a <b>Shell</b> button next to Drain (shown to operators; disabled with a reason while the server's shell is off). It opens <span class="mono">/console/servers/hel-1/shell</span>: one line of where you are, then the terminal to the bottom of the window. The switch lives in a <b>Shell</b> fold on the server page, with Placement, Network and Drain.</p>
+<div class="board">
+  <div class="top"><b>Console</b><span class="grow"></span><span>Inbox</span><span>Saile</span></div>
+  <div class="shell">
+    <div class="side"><span>Overview</span><span class="on">Servers</span><span>Organizations</span><span>Features</span><span>Backups</span><span>Registry</span><span>Users</span><span>Settings</span><span>Alerts</span><span>Updates</span></div>
+    <div class="page">
+      <div class="hdr"><span class="crumb">Servers / <span class="mono">hel-1</span></span><span class="name mono">shell</span><span class="state"><span class="dot"></span>connected</span><span class="grow"></span><span class="mono" style="color:var(--mut);font-size:12px">dock server shell hel-1</span><button class="btn danger">Disconnect</button></div>
+      <div class="body">
+        <div class="strip"><span>root on <span class="v mono">hel-1</span></span><span>Debian 13, 4 GB</span><span>dock <span class="v mono">v0.84.1</span></span><span class="grow"></span><span>outside the dock service's sandbox</span></div>
+<div class="term" style="height:330px"><span class="p">root@hel-1</span>:<span class="d">~</span># df -h /
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1        38G   29G  7.6G  80% /
+<span class="p">root@hel-1</span>:<span class="d">~</span># journalctl -u docker --since -10m | tail -2
+Dec 16 10:41:07 hel-1 dockerd[812]: level=info msg="ignoring event" container=3f9a2c1b
+Dec 16 10:41:09 hel-1 dockerd[812]: level=info msg="loading plugin"
+<span class="p">root@hel-1</span>:<span class="d">~</span># <span class="cur"> </span></div>
+        <div class="foot"><span>Connected 3 min, as you, audited</span><span>Ends when you leave this page, after 24 hours or when the shell is turned off</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<h3>Server page, shell off</h3>
+<div class="board">
+  <div class="shell">
+    <div class="side"><span>Overview</span><span class="on">Servers</span><span>Features</span></div>
+    <div class="page">
+      <div class="hdr"><span class="crumb">Servers</span><span class="name mono">hel-1</span><span class="state"><span class="dot"></span>online</span><span class="grow"></span><button class="btn" disabled title="Turn the shell on for hel-1 first">Shell</button><button class="btn">Drain</button><button class="btn">···</button></div>
+      <div class="body">
+        <span class="facts">Debian 13 · 2 CPUs · 4 GB · 38 GB · dock v0.84.1 · control plane</span>
+        <div class="chart"></div>
+        <div>
+          <div class="fold"><div class="h"><b>Placement</b><span class="s">accepts every environment, builds</span></div></div>
+          <div class="fold"><div class="h"><b>Services</b><span class="s">14 running</span></div></div>
+          <div class="fold"><div class="h"><b>Network</b><span class="s">Tailscale 100.64.0.2</span></div></div>
+          <div class="fold"><div class="h"><b>Shell</b><span class="s">off: no root shell on this server from Dock</span></div>
+            <div class="in">
+              <span class="sw"><i></i>Root shell from the console and <span class="mono">dock server shell</span>, for operators</span>
+              <span class="foot">Off ends every open shell on hel-1. <span class="mono">dock server update hel-1 --shell</span></span>
+            </div>
+          </div>
+          <div class="fold"><div class="h"><b>Drain</b><span class="s">move everything off this server without downtime</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<ul class="pros"><li>The terminal gets the whole window; the server page stays a page about the server.</li><li>A link you can open in a second tab beside the server's stats.</li><li>One more route; the Shell button is the only way in besides the palette.</li></ul>
+
+<!-- ============================== B ============================== -->
+<h2>B. A Shell fold on the server page, terminal inside it</h2>
+<p class="note">No new page or button. The <b>Shell</b> fold holds the switch, Connect and, once connected, the terminal (fixed height, drag to grow). Stats stay above it, so a disk that fills or memory that climbs is in view while you work.</p>
+<div class="board">
+  <div class="top"><b>Console</b><span class="grow"></span><span>Inbox</span><span>Saile</span></div>
+  <div class="shell">
+    <div class="side"><span>Overview</span><span class="on">Servers</span><span>Organizations</span><span>Features</span><span>Backups</span><span>Registry</span><span>Users</span><span>Settings</span><span>Alerts</span><span>Updates</span></div>
+    <div class="page">
+      <div class="hdr"><span class="crumb">Servers</span><span class="name mono">hel-1</span><span class="state"><span class="dot"></span>online</span><span class="grow"></span><button class="btn">Drain</button><button class="btn">···</button></div>
+      <div class="body">
+        <span class="facts">Debian 13 · 2 CPUs · 4 GB · 38 GB · dock v0.84.1 · control plane</span>
+        <div class="chart"></div>
+        <div>
+          <div class="fold"><div class="h"><b>Placement</b><span class="s">accepts every environment, builds</span></div></div>
+          <div class="fold"><div class="h"><b>Services</b><span class="s">14 running</span></div></div>
+          <div class="fold"><div class="h"><b>Shell</b><span class="s" style="color:var(--ok)">connected 3 min</span><span class="grow"></span><span class="sw on"><i></i>on</span></div>
+            <div class="in">
+              <div class="strip"><span>root on <span class="v mono">hel-1</span>, outside the dock service's sandbox, audited</span><span class="grow"></span><span class="mono">dock server shell hel-1</span><button class="btn danger sm">Disconnect</button></div>
+<div class="term" style="height:260px"><span class="p">root@hel-1</span>:<span class="d">~</span># systemctl status dock --no-pager | head -3
+● dock.service - Tempo Dock daemon (API, UI, deploys)
+     Loaded: loaded (/etc/systemd/system/dock.service; enabled)
+     Active: active (running) since Mon 2026-12-15 08:27:03 UTC
+<span class="p">root@hel-1</span>:<span class="d">~</span># free -m
+               total   used   free  shared  buff/cache  available
+Mem:            3814   2410    212      18        1191       1404
+<span class="p">root@hel-1</span>:<span class="d">~</span># <span class="cur"> </span></div>
+              <span class="foot">Ends when you leave this page or fold it, after 24 hours or when the shell is turned off</span>
+            </div>
+          </div>
+          <div class="fold"><div class="h"><b>Network</b><span class="s">Tailscale 100.64.0.2</span></div></div>
+          <div class="fold"><div class="h"><b>Drain</b><span class="s">move everything off this server without downtime</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<h3>Shell fold, on and not connected</h3>
+<div class="board"><div class="body" style="padding-top:12px">
+  <div class="fold"><div class="h"><b>Shell</b><span class="s">on for operators, 2 sessions this week</span><span class="grow"></span><span class="sw on"><i></i>on</span></div>
+    <div class="in"><div class="strip"><button class="btn primary">Connect</button><span>A root shell on hel-1. Everything you type runs as root on the host.</span></div></div>
+  </div>
+</div></div>
+<ul class="pros"><li>Everything about the server in one place, nothing new to find.</li><li>The terminal is smaller, and folding the section ends the session.</li></ul>
+
+<!-- ============================== C ============================== -->
+<h2>C. A console drawer that stays while you move, switches on Features</h2>
+<p class="note">Shell in the server page's bar opens a drawer at the bottom of the console. It stays open while you go to Services, Disk or another server's page, and can hold one tab per server. Turning shells on happens on the <b>Features</b> page: a Host shell row with a checkbox per server.</p>
+<div class="board">
+  <div class="top"><b>Console</b><span class="grow"></span><span>Inbox</span><span>Saile</span></div>
+  <div class="shell">
+    <div class="side"><span>Overview</span><span class="on">Servers</span><span>Organizations</span><span>Features</span><span>Backups</span><span>Registry</span><span>Users</span><span>Settings</span><span>Alerts</span><span>Updates</span></div>
+    <div class="page">
+      <div class="hdr"><span class="crumb">Servers</span><span class="name mono">hel-1</span><span class="state"><span class="dot"></span>online</span><span class="grow"></span><button class="btn">Shell</button><button class="btn">Drain</button><button class="btn">···</button></div>
+      <div class="body">
+        <span class="facts">Debian 13 · 2 CPUs · 4 GB · 38 GB · dock v0.84.1 · control plane</span>
+        <div class="chart"></div>
+      </div>
+      <div class="drawer">
+        <div class="dtabs"><span class="t on mono">hel-1</span><span class="t mono">homelab</span><span class="grow"></span><span>root, audited</span><button class="btn sm">Disconnect</button><button class="btn sm">Hide</button></div>
+<div class="term" style="height:200px;border:0;border-radius:0"><span class="p">root@hel-1</span>:<span class="d">~</span># docker ps --format '{{.Names}}' | wc -l
+23
+<span class="p">root@hel-1</span>:<span class="d">~</span># ls /var/lib/dock
+dock.db  dock.db-wal  railpack  registry  snapshots
+<span class="p">root@hel-1</span>:<span class="d">~</span># <span class="cur"> </span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<h3>Features page</h3>
+<div class="board"><div class="body" style="padding-top:12px">
+  <table>
+    <thead><tr><th>Feature</th><th>Runs on</th><th class="r">Memory</th><th class="r">Disk</th><th></th></tr></thead>
+    <tbody>
+      <tr><td>Vulnerability scanning<div class="sub">jobs only while nothing deploys</div></td><td class="mono">hel-1</td><td class="r">up to 2 GB</td><td class="r">3.4 GB</td><td class="r"><span class="sw on"><i></i></span></td></tr>
+      <tr><td>Analytics<div class="sub">the store for sites' page views and errors</div></td><td class="mono">hel-1</td><td class="r">188 MB</td><td class="r">1.1 GB</td><td class="r"><span class="sw on"><i></i></span></td></tr>
+      <tr><td>Host shell<div class="sub">root shells on servers, for operators, audited</div></td><td><label class="sw"><input type="checkbox" checked> <span class="mono">hel-1</span></label><br><label class="sw"><input type="checkbox"> <span class="mono">homelab</span></label></td><td class="r">none</td><td class="r">none</td><td class="r"><span class="sw on"><i></i></span></td></tr>
+    </tbody>
+  </table>
+</div></div>
+<ul class="pros"><li>Type in one server while watching another page; several servers at once.</li><li>The most to build: a drawer that outlives page changes, in a console that has none today.</li><li>Every on/off switch for the platform stays on one page.</li></ul>
+
+<h2>Turning it on, every mock</h2>
+<p class="note">On asks once; off doesn't, and ends every open shell on that server. Opening a session in the browser asks for a fresh confirmation (passkey or password) when the sign-in is older than the usual window, as other sensitive actions do.</p>
+<div class="dlg"><b>Turn on the shell for hel-1?</b><span>Operators can then open a root shell on hel-1 from the console and <span class="mono">dock server shell hel-1</span>. Each session is in the audit log; what is typed isn't kept. Agents and tokens can never open one.</span><div class="row"><button class="btn">Cancel</button><button class="btn primary">Turn on</button></div></div>
+</main>
+</body>
+</html>

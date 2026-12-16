@@ -167,6 +167,7 @@ decided.
 | [2026-12-15-telegram-ntfy-channels](2026-12-15-telegram-ntfy-channels.md) | Telegram and ntfy alert channels | accepted |
 | [2026-12-16-clickhouse-and-libsql](2026-12-16-clickhouse-and-libsql.md) | ClickHouse and libSQL as database templates | accepted |
 | [2026-12-16-dns-providers](2026-12-16-dns-providers.md) | DNS providers besides Cloudflare | accepted |
+| [2026-12-16-host-shell](2026-12-16-host-shell.md) | A root shell on a server (`dock server shell`) | accepted |
 | [2026-12-16-import-a-dump](2026-12-16-import-a-dump.md) | Import a dump into a database | accepted |
 | [2026-12-16-larger-app-catalog](2026-12-16-larger-app-catalog.md) | A larger app catalog | accepted |
 | [2026-12-16-recover-from-sftp-webdav](2026-12-16-recover-from-sftp-webdav.md) | Recover a lost server from SFTP and WebDAV backups | accepted |

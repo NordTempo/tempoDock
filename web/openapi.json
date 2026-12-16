@@ -16613,6 +16613,9 @@
           "scans_production": {
             "type": "boolean"
           },
+          "shell": {
+            "type": "boolean"
+          },
           "status": {
             "enum": [
               "online",
@@ -16663,6 +16666,7 @@
           "scans_production",
           "scans_non_production",
           "parallel_builds",
+          "shell",
           "memory_bytes",
           "reserved_memory_bytes",
           "projects",
@@ -23230,6 +23234,9 @@
             "type": "boolean"
           },
           "scans_production": {
+            "type": "boolean"
+          },
+          "shell": {
             "type": "boolean"
           },
           "tunnel": {

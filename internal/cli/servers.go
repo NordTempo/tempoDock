@@ -439,12 +439,12 @@ func newServerShowCmd(g *globals) *cobra.Command {
 }
 
 func newServerUpdateCmd(g *globals) *cobra.Command {
-	var prod, noProd, nonProd, noNonProd, disable, enable, builder, noBuilder, tunnel, noTunnel bool
+	var prod, noProd, nonProd, noNonProd, disable, enable, builder, noBuilder, tunnel, noTunnel, shell, noShell bool
 	var baseDomain, buildKinds, scanKinds string
 	var parallel int
 	cmd := &cobra.Command{
 		Use:   "update <name>",
-		Short: "Change what a server accepts, builds and scans, its base domain and ingress (admin)",
+		Short: "Change what a server accepts, builds and scans, its base domain, ingress and shell (admin)",
 		Long: `Change which environment kinds a server accepts, whether it takes new
 placements, whether it builds images and for which kinds, which kinds'
 images it scans for vulnerabilities, how many builds it runs at once,
@@ -475,12 +475,17 @@ runs for it (` + "`dock server tunnel create`" + `), with no new install: its ge
 hostnames get their own records to the tunnel, so servers can share one base
 domain and need no wildcard DNS, and new domains are told to point at the
 tunnel. Domains whose DNS Dock doesn't manage keep working on its public IP
-until they point there too. --no-tunnel goes back.`,
+until they point there too. --no-tunnel goes back.
+
+--shell lets operators open a root shell on the server from the console and
+with ` + "`dock server shell`" + `; every server starts with it off. --no-shell
+turns it off again and ends the shells open there.`,
 		Example: `  dock server update homelab --non-production --no-production
   dock server update homelab --builds all --base-domain example-apps.dev
   dock server update homelab --scans all
   dock server update homelab --parallel-builds 3
   dock server update homelab --tunnel
+  dock server update homelab --shell
   dock server update vps-2 --disable-placement`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -499,6 +504,9 @@ until they point there too. --no-tunnel goes back.`,
 				return err
 			}
 			if req.Tunnel, err = switchFlag(tunnel, noTunnel, "tunnel"); err != nil {
+				return err
+			}
+			if req.Shell, err = switchFlag(shell, noShell, "shell"); err != nil {
 				return err
 			}
 			if cmd.Flags().Changed("builds") {
@@ -529,7 +537,7 @@ until they point there too. --no-tunnel goes back.`,
 				req.ParallelBuilds = &parallel
 			}
 			if req == (apitypes.UpdateServerRequest{}) {
-				return usageError("nothing to change", "Pass --production, --no-production, --non-production, --no-non-production, --disable-placement, --enable-placement, --builder, --no-builder, --builds, --parallel-builds, --scans, --base-domain, --tunnel or --no-tunnel.")
+				return usageError("nothing to change", "Pass --production, --no-production, --non-production, --no-non-production, --disable-placement, --enable-placement, --builder, --no-builder, --builds, --parallel-builds, --scans, --base-domain, --tunnel, --no-tunnel, --shell or --no-shell.")
 			}
 			s, err := g.connect()
 			if err != nil {
@@ -547,7 +555,11 @@ until they point there too. --no-tunnel goes back.`,
 				if sv.BaseDomain != "" {
 					base = "base domain " + sv.BaseDomain
 				}
-				g.io.Successf("Server %s accepts %s; %s; %s; %s ingress", sv.Name, accepts(sv), built, base, ingressWords(sv.Ingress))
+				shell := "no shell"
+				if sv.Shell {
+					shell = "root shell on"
+				}
+				g.io.Successf("Server %s accepts %s; %s; %s; %s ingress; %s", sv.Name, accepts(sv), built, base, ingressWords(sv.Ingress), shell)
 				return nil
 			})
 		},
@@ -567,6 +579,8 @@ until they point there too. --no-tunnel goes back.`,
 	f.StringVar(&baseDomain, "base-domain", "", "base of generated hostnames, <service>-<project>[-<env>]-<random>.<base>; needs wildcard DNS to this server, or a tunnel")
 	f.BoolVar(&tunnel, "tunnel", false, "send everything through the Cloudflare tunnel Dock runs for it")
 	f.BoolVar(&noTunnel, "no-tunnel", false, "serve on its public IP again (domains added from Cloudflare stay on the tunnel)")
+	f.BoolVar(&shell, "shell", false, "let operators open a root shell here (dock server shell)")
+	f.BoolVar(&noShell, "no-shell", false, "stop root shells here, ending the open ones")
 	return cmd
 }
 
