@@ -4,10 +4,11 @@ summary = "Automations without code, with hundreds of integrations"
 category = "automation"
 website = "https://www.activepieces.com"
 license = "MIT core"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Open it to create the first account, which becomes the admin."
+private = true
+notes = "Open it to create the first account, which becomes the admin. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

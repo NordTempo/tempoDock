@@ -4,10 +4,11 @@ summary = "Notes as Markdown files, scriptable, in the browser"
 category = "docs"
 website = "https://silverbullet.md"
 license = "MIT"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Open it at once and finish setup: until you do, anyone who finds the domain can. Notes are Markdown files in the data volume."
+private = true
+notes = "Open it and finish setup, which creates the admin. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains). Notes are Markdown files in the data volume."
 
 [[services]]
   name = "app"

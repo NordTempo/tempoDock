@@ -4,10 +4,11 @@ summary = "Start page for your services, bookmarks and widgets"
 category = "personal"
 website = "https://gethomepage.dev"
 license = "GPL-3.0"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Edit the YAML files on the config volume (services.yaml, bookmarks.yaml, widgets.yaml); it has no sign-in, so list nothing private."
+private = true
+notes = "Edit the YAML files on the config volume (services.yaml, bookmarks.yaml, widgets.yaml). It has no sign-in of its own, so it stays behind your Dock sign-in (Settings, Domains)."
 
 [[services]]
   name = "app"

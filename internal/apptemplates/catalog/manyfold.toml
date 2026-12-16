@@ -4,10 +4,11 @@ summary = "Library for your 3D printing models, with previews"
 category = "media"
 website = "https://manyfold.app"
 license = "AGPL-3.0"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Open it to create the admin account, then add a library at /libraries."
+private = true
+notes = "Open it to create the admin account, then add a library at /libraries. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

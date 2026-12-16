@@ -4,10 +4,11 @@ summary = "Privacy-friendly web analytics"
 category = "analytics"
 website = "https://plausible.io"
 license = "AGPL-3.0"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Open it and register the first account, then add your site."
+private = true
+notes = "Open it and register the first account, then add your site. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[inputs]]
   key = "DISABLE_REGISTRATION"

@@ -4,10 +4,11 @@ summary = "Converts files between hundreds of formats"
 category = "files"
 website = "https://github.com/C4illin/ConvertX"
 license = "AGPL-3.0"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Open it to create your account; after the first, nobody else can register unless ACCOUNT_REGISTRATION is true."
+private = true
+notes = "Open it to create your account; after the first, nobody else can register unless ACCOUNT_REGISTRATION is true. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

@@ -4,10 +4,11 @@ summary = "Save articles to read later, without the clutter"
 category = "personal"
 website = "https://wallabag.org"
 license = "MIT"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Sign in as wallabag with the password wallabag and change it right after the first deploy (Config, User information): until then anyone who knows the default can sign in."
+private = true
+notes = "Sign in as wallabag with the password wallabag and change it at once (Config, User information). It starts behind your Dock sign-in; once you've changed the password, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

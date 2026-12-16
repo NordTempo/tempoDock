@@ -8387,6 +8387,7 @@ export interface components {
             name: string;
             notes?: string;
             org?: boolean;
+            private?: boolean;
             /** Format: int64 */
             revision: number;
             services: components["schemas"]["AppTemplateService"][] | null;

@@ -4,10 +4,11 @@ summary = "Server monitoring hub: resources, Docker stats and alerts"
 category = "monitoring"
 website = "https://beszel.dev"
 license = "MIT"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Open it to create the admin user, then add systems; each runs the Beszel agent, which the hub reaches on its port 45876."
+private = true
+notes = "Open it to create the admin user, then add systems; each runs the Beszel agent, which the hub reaches on its port 45876. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

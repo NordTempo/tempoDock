@@ -4,10 +4,11 @@ summary = "Git hosting with issues, pull requests, packages and CI"
 category = "dev"
 website = "https://about.gitea.com"
 license = "MIT"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "The first account you register becomes the admin. Git works over HTTPS; SSH isn't available on Dock."
+private = true
+notes = "The first account you register becomes the admin. Git works over HTTPS; SSH isn't available on Dock. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

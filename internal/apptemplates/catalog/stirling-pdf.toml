@@ -4,10 +4,11 @@ summary = "Merge, split, convert and sign PDFs in the browser"
 category = "personal"
 website = "https://www.stirlingpdf.com"
 license = "MIT core"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "It has no sign-in by default; turn on access protection for its domain (Settings, Domains)."
+private = true
+notes = "It has no sign-in of its own, so it stays behind your Dock sign-in (Settings, Domains)."
 
 [[services]]
   name = "app"

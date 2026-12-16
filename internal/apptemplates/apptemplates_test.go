@@ -163,6 +163,7 @@ func TestParseRefuses(t *testing.T) {
 		"the kinds are":         "[[services]]\nname = \"app\"\nimage = \"a\"\ngenerate = { K = \"words\" }\n",
 		"domains come from":     "[[services]]\nname = \"app\"\nimage = \"a\"\ndomains = [{ hostname = \"a.b\" }]\n",
 		"needs an image":        "[[services]]\nname = \"app\"\n",
+		"private needs domain":  "private = true\n[[services]]\nname = \"app\"\nimage = \"a\"\n",
 		"isn't in the template": "[[inputs]]\nkey = \"K\"\nlabel = \"K\"\nkind = \"text\"\nservice = \"db\"\n[[services]]\nname = \"app\"\nimage = \"a\"\n",
 	} {
 		if _, err := Parse([]byte(head + body)); err == nil || !strings.Contains(err.Error(), want) {

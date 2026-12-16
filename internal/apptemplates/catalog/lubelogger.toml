@@ -4,10 +4,11 @@ summary = "Vehicle maintenance and fuel log"
 category = "personal"
 website = "https://lubelogger.com"
 license = "MIT"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "It starts without a sign-in: open Settings at once and turn on authentication."
+private = true
+notes = "It has no sign-in until you turn on authentication in Settings, so it starts behind your Dock sign-in; after that, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

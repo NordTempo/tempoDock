@@ -42,7 +42,10 @@ type Template struct {
 	Main string `toml:"main"`
 	// Domain gives the main service a domain: the one given, or a
 	// generated one.
-	Domain   bool                     `toml:"domain,omitempty"`
+	Domain bool `toml:"domain,omitempty"`
+	// Private starts the main service behind a Dock login, for apps whose
+	// first visitor sets them up or that come with a default sign-in.
+	Private  bool                     `toml:"private,omitempty"`
 	Notes    string                   `toml:"notes,omitempty"`
 	Inputs   []apitypes.TemplateInput `toml:"inputs,omitempty"`
 	Services []Service                `toml:"services"`
@@ -191,6 +194,9 @@ func (t Template) check() error {
 	if !local[t.Main] {
 		return fmt.Errorf("main is %q, which isn't one of the template's services", t.Main)
 	}
+	if t.Private && !t.Domain {
+		return fmt.Errorf("private needs domain: only a domain can be behind a Dock login")
+	}
 	for _, s := range t.Services {
 		switch {
 		case s.Image == "" && s.Template == apitypes.TemplateNone:
@@ -257,7 +263,7 @@ var refRe = regexp.MustCompile(`\$\{\{\s*([a-z0-9-]+)\.([A-Za-z_][A-Za-z0-9_]*)\
 func (t Template) Info() apitypes.AppTemplate {
 	out := apitypes.AppTemplate{
 		Name: t.Name, Title: t.Title, Summary: t.Summary, Category: t.Category, Website: t.Website,
-		License: t.License, Revision: t.Revision, Mark: t.Mark, Domain: t.Domain, Notes: t.Notes,
+		License: t.License, Revision: t.Revision, Mark: t.Mark, Domain: t.Domain, Private: t.Private, Notes: t.Notes,
 		Inputs: slices.Clone(t.Inputs), Services: []apitypes.AppTemplateService{},
 	}
 	if out.Inputs == nil {

@@ -4,10 +4,11 @@ summary = "Scripts into workflows, schedules and internal apps"
 category = "automation"
 website = "https://www.windmill.dev"
 license = "AGPL-3.0 core"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Sign in as admin@windmill.dev with the password changeme, then change both at once. Scripts run on the worker service."
+private = true
+notes = "Sign in as admin@windmill.dev with the password changeme, then change both at once. Scripts run on the worker service. It starts behind your Dock sign-in; once you've changed the password, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

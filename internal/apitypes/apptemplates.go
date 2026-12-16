@@ -47,7 +47,10 @@ type AppTemplate struct {
 	MemoryMB int `json:"memory_mb"`
 	// Domain is whether the main service is reachable from outside (it
 	// gets a domain: one given, or a generated one).
-	Domain   bool                 `json:"domain"`
+	Domain bool `json:"domain"`
+	// Private is whether the main service starts behind a Dock login, to
+	// be opened to everyone once it is set up.
+	Private  bool                 `json:"private,omitempty"`
 	Services []AppTemplateService `json:"services"`
 	Inputs   []TemplateInput      `json:"inputs"`
 	// Notes say what to do once it runs (the first sign-in, say).

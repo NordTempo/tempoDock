@@ -4,10 +4,11 @@ summary = "Groceries and household: stock, shopping lists, chores"
 category = "personal"
 website = "https://grocy.info"
 license = "MIT"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Sign in as admin with the password admin and change it right after the first deploy (user menu, Change password): until then anyone who knows the default can sign in."
+private = true
+notes = "Sign in as admin with the password admin and change it at once (user menu, Change password). It starts behind your Dock sign-in; once you've changed the password, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "app"

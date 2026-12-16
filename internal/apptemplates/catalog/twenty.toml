@@ -4,10 +4,11 @@ summary = "CRM for contacts, companies and deals"
 category = "crm"
 website = "https://twenty.com"
 license = "AGPL-3.0"
-revision = 1
+revision = 2
 main = "server"
 domain = true
-notes = "Open it and create the workspace and its first user."
+private = true
+notes = "Open it and create the workspace and its first user. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
 
 [[services]]
   name = "server"
