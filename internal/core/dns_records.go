@@ -312,12 +312,21 @@ func (c *Core) workDNSRecord(ctx context.Context, conns map[int64]*dnsConn, r st
 	cctx, cancel := context.WithTimeout(ctx, cfCallTimeout)
 	defer cancel()
 	stepErr := c.syncDNSValues(cctx, dc, r, want, added)
-	if stepErr == nil {
-		c.connectionWorks(ctx, dnsAlertKey(dc.row.ID))
-		if !present {
-			return c.store.DeleteDNSRecord(ctx, store.DeleteDNSRecordParams{ID: r.ID, Gen: r.Gen})
+	// What the provider holds now is saved even when the daemon is
+	// stopping or the row changed meanwhile (the outcome is then dropped):
+	// a value Dock added and forgot would never be taken away.
+	sctx := context.WithoutCancel(ctx)
+	if held := formatAdded(added); held != r.Added {
+		if err := c.store.SetDNSRecordAdded(sctx, store.SetDNSRecordAddedParams{Added: held, ID: r.ID, Hostname: r.Hostname, ConnectionID: r.ConnectionID, Loaded: r.Added}); err != nil {
+			return err
 		}
-		err := c.saveDNSOutcome(ctx, r, formatAdded(added), cfOutcome{status: "ok"})
+	}
+	if stepErr == nil {
+		c.connectionWorks(sctx, dnsAlertKey(dc.row.ID))
+		if !present {
+			return c.store.DeleteDNSRecord(sctx, store.DeleteDNSRecordParams{ID: r.ID, Gen: r.Gen})
+		}
+		err := c.saveDNSOutcome(sctx, r, formatAdded(added), cfOutcome{status: "ok"})
 		if err == nil && r.Status != "ok" {
 			c.routeReady(r.Hostname)
 		}
