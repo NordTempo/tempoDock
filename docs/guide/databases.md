@@ -1,6 +1,6 @@
 # Databases
 
-Postgres, MySQL, MariaDB, Redis, Valkey, MongoDB and ClickHouse come as templates: a regular service with a pinned
+Postgres, MySQL, MariaDB, Redis, Valkey, MongoDB, ClickHouse and libSQL come as templates: a regular service with a pinned
 image, a volume, generated credentials and defaults tuned for a small
 server. Every service with a volume is backed up daily with restic, and a
 database restores into a new service by default, not over the live one;
@@ -11,7 +11,7 @@ and [Restore a database](restore.md).
 ## Add a database
 
 ```sh
-dock service create db --template postgres     # or pgvector, mysql, mariadb, redis, valkey, mongodb, clickhouse
+dock service create db --template postgres     # or pgvector, mysql, mariadb, redis, valkey, mongodb, clickhouse, libsql
 dock env set -s api DATABASE_URL='${{db.DATABASE_URL}}' --deploy
 ```
 
@@ -35,6 +35,7 @@ The others follow the same pattern:
 | `valkey` | Valkey 9, the BSD fork of Redis | as Redis | 256 MB | as Redis |
 | `mongodb` | MongoDB 8.0 (SSPL) | `MONGO_INITDB_ROOT_USERNAME` (`root`), `MONGO_INITDB_ROOT_PASSWORD` (generated), `MONGODB_URI` (`mongodb://root:...@db:27017/app?authSource=admin`) | 512 MB (WiredTiger cache 256 MB) | `mongodump` of every database; restores leave out `admin` and `config` |
 | `clickhouse` | ClickHouse 26.8 LTS | `CLICKHOUSE_USER` (`default`), `CLICKHOUSE_PASSWORD` (generated), `CLICKHOUSE_DB` (`app`), `CLICKHOUSE_URL` (`http://default:...@db:8123/app`) | 1 GB | ClickHouse's own `BACKUP` of every database, its files stored as they are |
+| `libsql` | libSQL server 0.24 (SQLite over HTTP) | `LIBSQL_URL` (`http://db:8080`), `LIBSQL_AUTH_TOKEN` (generated), `SQLD_AUTH_JWT_KEY` (the server's half of the key) | 256 MB | The server's SQL dump, read in one transaction |
 
 - Creating a template service deploys it at once. Afterwards it is an
   ordinary service: change its memory or start command, roll it back, and
@@ -73,6 +74,9 @@ The others follow the same pattern:
   Its metric, trace and text log tables are turned off, and `query_log`
   keeps a week, so a quiet server doesn't fill its disk on its own. It
   has no Data tab.
+- libSQL clients take two values: `url` from `LIBSQL_URL` and
+  `authToken` from `LIBSQL_AUTH_TOKEN`. The token has full access and no
+  expiry; a restored copy gets its own. It has no Data tab yet.
 
 ## Snapshots
 

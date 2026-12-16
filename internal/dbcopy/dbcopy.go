@@ -6,8 +6,9 @@
 // so their values never reach the scratch volume or the preview.
 //
 // The scripts run in the template's pinned image (pg_dump, mysqldump,
-// redis-cli, mongodump), never the service's own. MongoDB copies aren't
-// masked (ADR 0110): core refuses a masked copy of one with marks. Core
+// redis-cli, mongodump, perl for libSQL's HTTP API), never the service's
+// own. MongoDB and libSQL copies aren't masked (ADR 0110): core refuses a
+// masked copy of one with marks. Core
 // runs them; this package only says what to run and reads what they
 // print.
 package dbcopy
@@ -18,6 +19,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/NordTempo/tempoDock/internal/backup"
 )
 
 // Engine is a database engine copies support.
@@ -28,6 +31,7 @@ const (
 	MySQL    Engine = "mysql"
 	Redis    Engine = "redis"
 	Mongo    Engine = "mongodb"
+	LibSQL   Engine = "libsql"
 )
 
 // Path is where the scratch volume is mounted in both jobs.
@@ -84,6 +88,8 @@ func DumpScript(e Engine) (string, error) {
 		return prelude + room + redisDump, nil
 	case Mongo:
 		return prelude + mongoAuth + room + mongoDump, nil
+	case LibSQL:
+		return prelude + libSQLScript("dump", backup.LibSQLDump) + room + libSQLDump, nil
 	}
 	return "", fmt.Errorf("no copies of %s databases", e)
 }
@@ -99,6 +105,9 @@ func LoadScript(e Engine) (string, error) {
 		return prelude + redisLoad, nil
 	case Mongo:
 		return prelude + mongoAuth + mongoLoad, nil
+	case LibSQL:
+		return prelude + libSQLScript("load", backup.LibSQLLoad) + `perl /tmp/dock-libsql-load.pl <"$D/dump.sql"
+`, nil
 	}
 	return "", fmt.Errorf("no copies of %s databases", e)
 }
@@ -126,6 +135,8 @@ func DumpEnv(e Engine, src Source) map[string]string {
 		env["DOCK_DB_HOST"], env["DOCK_DB_PORT"], env["REDISCLI_AUTH"] = src.Host, strconv.Itoa(src.Port), src.Password
 	case Mongo:
 		env["DOCK_DB_HOST"], env["DOCK_DB_PORT"], env["DOCK_DB_USER"], env[MongoPassword] = src.Host, strconv.Itoa(src.Port), src.User, src.Password
+	case LibSQL:
+		env["DOCK_DB_HOST"], env["DOCK_DB_PORT"], env[backup.LibSQLToken] = src.Host, strconv.Itoa(src.Port), src.Password
 	}
 	return env
 }
@@ -141,6 +152,8 @@ func LoadEnv(e Engine, to Target) map[string]string {
 		return map[string]string{"DOCK_DATA": to.DataDir}
 	case Mongo:
 		return map[string]string{"DOCK_DB_HOST": to.Host, "DOCK_DB_PORT": strconv.Itoa(to.Port), "DOCK_DB_USER": to.User, MongoPassword: to.Password}
+	case LibSQL:
+		return map[string]string{"DOCK_DB_HOST": to.Host, "DOCK_DB_PORT": strconv.Itoa(to.Port), backup.LibSQLToken: to.Password}
 	}
 	return nil
 }
@@ -151,7 +164,7 @@ func LoadEnv(e Engine, to Target) map[string]string {
 const MongoPassword = "DOCK_MONGO_PASSWORD"
 
 // Secrets are the environment keys a job's log must not show.
-var Secrets = []string{"PGPASSWORD", "MYSQL_PWD", "REDISCLI_AUTH", MongoPassword}
+var Secrets = []string{"PGPASSWORD", "MYSQL_PWD", "REDISCLI_AUTH", MongoPassword, backup.LibSQLToken}
 
 // Stats is what a dump job reports: the database's size, and how many
 // tables and columns it masked.
@@ -443,4 +456,21 @@ until mongosh --quiet --host "$DOCK_DB_HOST" --port "$DOCK_DB_PORT" --eval 'db.r
   sleep 1
 done
 mongorestore $AT --username="$DOCK_DB_USER" --archive="$D/db.archive" --nsExclude='admin.*' --nsExclude='config.*' --stopOnError
+`
+
+func libSQLScript(name, perl string) string {
+	return "cat > /tmp/dock-libsql-" + name + ".pl <<'PERL'\n" + perl + "PERL\n"
+}
+
+// libSQLDump asks the server for its size (its pages) before the dump.
+const libSQLDump = `size=$(perl -MIO::Socket::INET -e '
+my $b = q({"requests":[{"type":"execute","stmt":{"sql":"SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()"}},{"type":"close"}]});
+my $s = IO::Socket::INET->new(PeerAddr => $ENV{DOCK_DB_HOST}, PeerPort => $ENV{DOCK_DB_PORT}, Timeout => 30) or die "dock: cannot reach the database: $!\n";
+print $s "POST /v2/pipeline HTTP/1.0\r\nHost: db\r\nAuthorization: Bearer $ENV{` + backup.LibSQLToken + `}\r\nContent-Type: application/json\r\nContent-Length: " . length($b) . "\r\n\r\n$b";
+local $/; my $r = <$s> // "";
+$r =~ /"value":"(\d+)"/ or die "dock: the database did not say its size\n";
+print $1')
+room
+perl /tmp/dock-libsql-dump.pl >"$D/dump.sql"
+echo "` + statsMarker + ` bytes=$size tables=0 columns=0"
 `

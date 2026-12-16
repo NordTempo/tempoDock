@@ -105,6 +105,7 @@ var backupMethod = map[apitypes.BackupKind]string{
 	apitypes.BackupMySQL:      "mysqldump",
 	apitypes.BackupMongoDB:    "mongodump",
 	apitypes.BackupClickHouse: "ClickHouse BACKUP",
+	apitypes.BackupLibSQL:     "libSQL dump",
 	apitypes.BackupVolume:     "volume files",
 }
 

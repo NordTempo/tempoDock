@@ -164,6 +164,9 @@ func (c *converter) source(s *svc) apitypes.Template {
 		if ref.tag != "26.8" && !strings.HasPrefix(ref.tag, "26.8.") && !strings.HasPrefix(ref.tag, "26.8-") {
 			c.warn(s, "image", "The clickhouse template runs ClickHouse 26.8, and the Compose file uses %s. To move data from the old database, BACKUP it and RESTORE it into the new one.", image)
 		}
+	case "ghcr.io/tursodatabase/libsql-server":
+		s.out.Template = apitypes.TemplateLibSQL
+		c.warn(s, "image", "%s becomes Dock's libsql template, which brings its own volume, port, health check, login and backups, so the service's ports, volumes, health check and command aren't used. Data in the Compose volumes isn't moved: the new database starts empty.", image)
 	default:
 		s.out.Image = image
 		c.databaseImage(s, ref)

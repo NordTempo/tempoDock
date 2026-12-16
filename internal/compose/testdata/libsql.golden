@@ -1,0 +1,36 @@
+# Tempo Dock project app, exported with `dock project export`.
+# Settings as they are live. Secrets are names only (variables); values holds only references.
+# Apply it with `dock apply FILE --plan`, then without --plan to stage it.
+
+version = 1
+project = 'app'
+
+[[environments]]
+  name = 'production'
+  kind = 'production'
+
+  [[environments.services]]
+    name = 'app'
+    image = 'ghcr.io/example/notes:1.0'
+    variables = ['GITHUB_AUTH_TOKEN', 'INFLUXDB_AUTH_TOKEN']
+
+    [environments.services.values]
+      TURSO_AUTH_TOKEN = '${{sqld.LIBSQL_AUTH_TOKEN}}'
+      TURSO_DATABASE_URL = '${{sqld.LIBSQL_URL}}'
+
+  [[environments.services]]
+    name = 'sqld'
+    template = 'libsql'
+
+# warnings
+app | TURSO_AUTH_TOKEN | TURSO_AUTH_TOKEN is a database token, and sqld is the one libsql template, which logs in with its own: ${{sqld.LIBSQL_AUTH_TOKEN}}.
+app | TURSO_DATABASE_URL | TURSO_DATABASE_URL points at sqld, so it now uses the libsql template's LIBSQL_URL: ${{sqld.LIBSQL_URL}}. Clients log in with ${{sqld.LIBSQL_AUTH_TOKEN}}.
+sqld | SQLD_AUTH_JWT_KEY | The libsql template sets up its own server: its address, database path and login (a key of its own, with the token in ${{sqld.LIBSQL_AUTH_TOKEN}}), so this isn't used.
+sqld | SQLD_NODE | The libsql template sets up its own server: its address, database path and login (a key of its own, with the token in ${{sqld.LIBSQL_AUTH_TOKEN}}), so this isn't used.
+sqld | image | ghcr.io/tursodatabase/libsql-server:latest becomes Dock's libsql template, which brings its own volume, port, health check, login and backups, so the service's ports, volumes, health check and command aren't used. Data in the Compose volumes isn't moved: the new database starts empty.
+
+# secrets
+app GITHUB_AUTH_TOKEN (value set)
+app INFLUXDB_AUTH_TOKEN (value set)
+
+# builds

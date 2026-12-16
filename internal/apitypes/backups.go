@@ -19,11 +19,13 @@ const (
 	TemplateMongoDB Template = "mongodb"
 	// TemplateClickHouse is ClickHouse, the column store for analytics.
 	TemplateClickHouse Template = "clickhouse"
+	// TemplateLibSQL is libSQL's server: SQLite over HTTP.
+	TemplateLibSQL Template = "libsql"
 )
 
 // TemplateInfo describes a template for the UI and CLI.
 type TemplateInfo struct {
-	Name        Template `json:"name" enum:"postgres,redis,mysql,mariadb,valkey,pgvector,mongodb,clickhouse"`
+	Name        Template `json:"name" enum:"postgres,redis,mysql,mariadb,valkey,pgvector,mongodb,clickhouse,libsql"`
 	Description string   `json:"description"`
 	Image       string   `json:"image"`
 	MemoryMB    int      `json:"memory_mb"`
@@ -34,7 +36,8 @@ type TemplateInfo struct {
 }
 
 // BackupKind is how a service is backed up: with the database's own tool
-// (postgres, redis, mysql, mongodb, clickhouse) or file by file (volume).
+// (postgres, redis, mysql, mongodb, clickhouse, libsql) or file by file
+// (volume).
 type BackupKind string
 
 const (
@@ -45,7 +48,9 @@ const (
 	// BackupClickHouse is ClickHouse's own BACKUP of every database, its
 	// files stored as they are.
 	BackupClickHouse BackupKind = "clickhouse"
-	BackupVolume     BackupKind = "volume"
+	// BackupLibSQL is a libSQL server's own SQL dump.
+	BackupLibSQL BackupKind = "libsql"
+	BackupVolume BackupKind = "volume"
 	// BackupPITR is a Postgres database's base backup for point-in-time
 	// restore, and a restore to a time (ADR 0093).
 	BackupPITR BackupKind = "pitr"
@@ -65,7 +70,7 @@ type BackupRun struct {
 	ID        int64        `json:"id"`
 	Service   string       `json:"service"`
 	Operation string       `json:"operation" enum:"backup,restore"`
-	Kind      BackupKind   `json:"kind" enum:"postgres,redis,mysql,mongodb,clickhouse,volume,pitr"`
+	Kind      BackupKind   `json:"kind" enum:"postgres,redis,mysql,mongodb,clickhouse,libsql,volume,pitr"`
 	Trigger   string       `json:"trigger" enum:"schedule,manual"`
 	Status    BackupStatus `json:"status" enum:"running,succeeded,failed"`
 	// Snapshot is the restic snapshot ID: written by a backup, read by a
@@ -123,7 +128,7 @@ type BackupSchedule struct {
 // ServiceBackups is a stateful service's backups: how, when, and the runs.
 type ServiceBackups struct {
 	Service string     `json:"service"`
-	Kind    BackupKind `json:"kind" enum:"postgres,redis,mysql,mongodb,clickhouse,volume"`
+	Kind    BackupKind `json:"kind" enum:"postgres,redis,mysql,mongodb,clickhouse,libsql,volume"`
 	// Warning explains the limits of file-level volume backups.
 	Warning string `json:"warning,omitempty"`
 	// Restorable says backups can be restored into a new service (template

@@ -257,7 +257,7 @@ func (c *Core) drillResult(ctx context.Context, from, to svcScope, restoreErr er
 
 func (c *Core) drillQuery(ctx context.Context, from, to svcScope) (string, error) {
 	if t, _ := templateOf(to.svc); t.database == "" {
-		// No Data panel for its engine (ClickHouse): the restore loaded
+		// No Data panel for its engine (ClickHouse, libSQL): the restore loaded
 		// the backup without an error and the copy runs.
 		return "restored and running", nil
 	}

@@ -225,6 +225,13 @@ func (c *converter) templateVariables(s *svc) {
 				c.warn(s, key, "%q has characters a URL can't hold as they are, so the template's %s is used instead.", v, def)
 			}
 		}
+	case apitypes.TemplateLibSQL:
+		for _, key := range slices.Sorted(maps.Keys(s.vars)) {
+			if strings.HasPrefix(key, "SQLD_") {
+				delete(s.vars, key)
+				c.warn(s, key, "The libsql template sets up its own server: its address, database path and login (a key of its own, with the token in %s), so this isn't used.", ref(s.name, "LIBSQL_AUTH_TOKEN"))
+			}
+		}
 	}
 }
 
@@ -302,6 +309,12 @@ func (c *converter) rewrite(key string, v *variable) (string, string) {
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(upper, w) })
 	}
 
+	if mentions("AUTH_TOKEN") && (mentions("LIBSQL", "TURSO", "SQLD") || upper == "DATABASE_AUTH_TOKEN" || upper == "DB_AUTH_TOKEN") {
+		if t := c.only(apitypes.TemplateLibSQL); t != nil {
+			r := ref(t.name, "LIBSQL_AUTH_TOKEN")
+			return r, fmt.Sprintf("is a database token, and %s is the one libsql template, which logs in with its own: %s.", t.compose, r)
+		}
+	}
 	if mentions("DB", "PG", "POSTGRES", "DATABASE") && !mentions("MONGO", "REDIS", "CLICKHOUSE") {
 		field := ""
 		switch {
@@ -421,10 +434,28 @@ func (c *converter) rewriteURL(value string, u urlParts) (string, string) {
 		}
 		r := fmt.Sprintf("%s://%s:%s@%s:%s%s", u.scheme, ref(t.name, "CLICKHOUSE_USER"), ref(t.name, "CLICKHOUSE_PASSWORD"), t.name, port, u.rest)
 		return r, fmt.Sprintf("points at %s, so it now uses the clickhouse template's credentials: %s.", t.compose, r)
+	case t.out.Template == apitypes.TemplateLibSQL:
+		r := ref(t.name, "LIBSQL_URL")
+		return r, fmt.Sprintf("points at %s, so it now uses the libsql template's LIBSQL_URL: %s. Clients log in with %s.", t.compose, r, ref(t.name, "LIBSQL_AUTH_TOKEN"))
 	case t.name != t.compose && strings.EqualFold(u.host, t.compose):
 		return replaceHost(value, t.name), fmt.Sprintf("points at %s, which is named %s in Dock, so the URL now uses that name.", t.compose, t.name)
 	}
 	return "", ""
+}
+
+// only is the one service from template t, or nil when there are none
+// or several.
+func (c *converter) only(t apitypes.Template) *svc {
+	var found *svc
+	for _, s := range c.services {
+		if s.out.Template == t {
+			if found != nil {
+				return nil
+			}
+			found = s
+		}
+	}
+	return found
 }
 
 // byHost finds the service a hostname names: its Compose name, else its

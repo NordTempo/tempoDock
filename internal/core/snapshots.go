@@ -707,11 +707,11 @@ func (c *Core) templateLiterals(ctx context.Context, ss svcScope, t dbTemplate) 
 	if err != nil {
 		return nil, err
 	}
-	gen := t.vars(ss.svc.Name, "")
+	gen, renamed := t.vars(ss.svc.Name, ""), t.vars(ss.svc.Name+"-x", "")
 	keep := map[string]string{}
 	for _, v := range vars {
 		g, ok := gen[v.Key]
-		if v.ServiceID == nil || *v.ServiceID != ss.svc.ID || !ok || strings.Contains(g, "${{") || v.Value == nil {
+		if v.ServiceID == nil || *v.ServiceID != ss.svc.ID || !ok || strings.Contains(g, "${{") || g != renamed[v.Key] || v.Value == nil {
 			continue
 		}
 		val, err := c.openValue(v.Value, variableAAD(v.EnvironmentID, v.ServiceID, v.Key), v.Key)

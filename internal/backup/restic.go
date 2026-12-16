@@ -45,7 +45,94 @@ const (
 	RedisFile    = "/redis.rdb"
 	MySQLFile    = "/mysql.sql"
 	MongoFile    = "/mongodb.archive"
+	LibSQLFile   = "/libsql.sql"
 )
+
+// LibSQLToken is the job environment's key for a libSQL server's token,
+// which the scripts send as a bearer token over its HTTP API.
+const LibSQLToken = "DOCK_LIBSQL_TOKEN"
+
+// LibSQLDump is a perl script that prints a libSQL server's SQL dump
+// (GET /dump, read in one transaction, rowids kept) from
+// DOCK_DB_HOST:DOCK_DB_PORT. It fails unless the server answers 200 and
+// the dump ends with its COMMIT, which a cut connection loses. The
+// server's image has perl, not curl.
+const LibSQLDump = `use strict;
+use IO::Socket::INET;
+my $s = IO::Socket::INET->new(PeerAddr => $ENV{DOCK_DB_HOST}, PeerPort => $ENV{DOCK_DB_PORT}, Timeout => 30)
+  or die "dock: can't reach the database: $!\n";
+print $s "GET /dump?preserve_row_ids=true HTTP/1.0\r\nHost: db\r\nAuthorization: Bearer $ENV{` + LibSQLToken + `}\r\n\r\n";
+my $head = '';
+while (<$s>) { last if $_ eq "\r\n"; $head .= $_ }
+if ($head !~ m{^HTTP/1\.\d 200 }) {
+  local $/; my $body = <$s> // '';
+  die "dock: the database refused the dump: " . ($head =~ m{^(HTTP\S* \d+)} ? $1 : 'no answer') . " " . substr($body, 0, 200) . "\n";
+}
+binmode $s; binmode STDOUT;
+my ($buf, $tail) = ('', '');
+while (read($s, $buf, 65536)) { print $buf; $tail = substr($tail . $buf, -16) }
+$tail =~ /COMMIT;\n\z/ or die "dock: the dump ended early\n";
+`
+
+// LibSQLLoad is a perl script that loads a libSQL SQL dump from stdin into
+// the server at DOCK_DB_HOST:DOCK_DB_PORT, through its HTTP API: about
+// 4 MB at a time as sequence requests in one stream, so the dump's own
+// BEGIN and COMMIT hold the whole load in one transaction. It cuts only
+// between row inserts, which the dump writes one per line, before the
+// indexes, triggers and views that may span lines. While the dump is
+// slow to come (a slow upload or bucket) it keeps the stream, which the
+// server ends after 10 idle seconds, open with a SELECT 1.
+const LibSQLLoad = `use strict;
+use IO::Select;
+use IO::Socket::INET;
+my $baton;
+sub call {
+  my $body = '{"baton":' . (defined $baton ? "\"$baton\"" : 'null') . ',"requests":[' . $_[0] . ']}';
+  my $s = IO::Socket::INET->new(PeerAddr => $ENV{DOCK_DB_HOST}, PeerPort => $ENV{DOCK_DB_PORT}, Timeout => 30)
+    or die "dock: can't reach the database: $!\n";
+  binmode $s;
+  print $s "POST /v2/pipeline HTTP/1.0\r\nHost: db\r\nAuthorization: Bearer $ENV{` + LibSQLToken + `}\r\nContent-Type: application/json\r\nContent-Length: " . length($body) . "\r\n\r\n" . $body;
+  local $/; my $resp = <$s> // '';
+  my ($status, $json) = $resp =~ m{^HTTP/1\.\d (\d+).*?\r\n\r\n(.*)\z}s or die "dock: no answer from the database\n";
+  if ($json !~ /^\{"baton":(?:null|"[^"]*"),"base_url":[^,]*,"results":\[\{"type":"ok"/) {
+    die "dock: loading the dump failed: " . ($json =~ /"message":"((?:[^"\\]|\\.)*)"/ ? $1 : "HTTP $status") . "\n";
+  }
+  ($baton) = $json =~ /^\{"baton":"([^"]+)"/;
+}
+sub seq {
+  (my $sql = $_[0]) =~ s/([\\"])/\\$1/g;
+  $sql =~ s/([\x00-\x1f])/sprintf('\\u%04x', ord $1)/ge;
+  call("{\"type\":\"sequence\",\"sql\":\"$sql\"}");
+}
+my ($in, $from, $eof, $sel) = ('', 0, 0, IO::Select->new(\*STDIN));
+sub line {
+  while (1) {
+    my $i = index($in, "\n", $from);
+    if ($i >= 0) { $from = 0; return substr($in, 0, $i + 1, '') }
+    $from = length $in;
+    if ($eof) { $from = 0; return length($in) ? substr($in, 0, length($in), '') : undef }
+    if (defined $baton && !$sel->can_read(5)) { call('{"type":"execute","stmt":{"sql":"SELECT 1"}}'); next }
+    my $n = sysread(STDIN, $in, 1048576, length $in);
+    defined $n or die "dock: reading the dump failed: $!\n";
+    $eof = 1 if $n == 0;
+  }
+}
+my ($buf, $data) = ('', 1);
+while (defined(my $line = line())) {
+  $data = 0 if $line =~ /^CREATE (?:UNIQUE INDEX|INDEX|TRIGGER|VIEW) /;
+  if ($data && length($buf) >= 4194304 && $line =~ /^INSERT INTO / && $buf =~ /\);\n\z/) { seq($buf); $buf = '' }
+  $buf .= $line;
+}
+seq($buf) if length $buf;
+call('{"type":"close"}');
+`
+
+// libSQLScripts writes LibSQLDump and LibSQLLoad where the job runs them.
+const libSQLScripts = `cat > /tmp/dock-libsql-dump.pl <<'PERL'
+` + LibSQLDump + `PERL
+cat > /tmp/dock-libsql-load.pl <<'PERL'
+` + LibSQLLoad + `PERL
+`
 
 // ClickHouseBackups is where a ClickHouse writes its BACKUPs and reads
 // what it RESTOREs: inside its data volume, which the job mounts at the
@@ -414,6 +501,9 @@ cd "$B/dock"
 $R backup ` + backupFlags + ` .
 cd / && rm -rf "$B/dock"
 `
+	case apitypes.BackupLibSQL:
+		run = libSQLScripts + `$R backup ` + backupFlags + ` --stdin-filename ` + strings.TrimPrefix(LibSQLFile, "/") + ` --stdin-from-command -- perl /tmp/dock-libsql-dump.pl
+`
 	case apitypes.BackupVolume:
 		run = `cd ` + VolumesPath + `
 $R backup ` + backupFlags + ` .
@@ -485,6 +575,8 @@ func dbEnv(src Source) map[string]string {
 		return map[string]string{"DOCK_DB_HOST": src.Host, "DOCK_DB_PORT": strconv.Itoa(src.Port), "DOCK_DB_USER": src.User, MongoPassword: src.Password}
 	case apitypes.BackupClickHouse:
 		return map[string]string{"CLICKHOUSE_HOST": src.Host, "CLICKHOUSE_USER": src.User, "CLICKHOUSE_PASSWORD": src.Password}
+	case apitypes.BackupLibSQL:
+		return map[string]string{"DOCK_DB_HOST": src.Host, "DOCK_DB_PORT": strconv.Itoa(src.Port), LibSQLToken: src.Password}
 	}
 	return nil
 }
@@ -495,7 +587,8 @@ func dbEnv(src Source) map[string]string {
 // MongoDB (every database but admin and config, whose users and settings
 // are the new server's own), the files of a ClickHouse BACKUP into the
 // new, running ClickHouse's volume (mounted at its own path), which then
-// RESTOREs them, or the
+// RESTOREs them, the SQL dump into the new, running libSQL server, or
+// the
 // RDB as the AOF base of the new Redis's volume, mounted at dataDir, before
 // it first starts (Redis with appendonly ignores a plain dump.rdb then).
 func RestoreScript(kind apitypes.BackupKind, dataDir string) (string, error) {
@@ -517,6 +610,9 @@ mkdir -p "$B/dock-restore"
 $R restore --retry-lock ` + RetryLock + ` "$DOCK_SNAPSHOT" --target "$B/dock-restore" >/dev/null
 chown -R clickhouse:clickhouse "$B"
 ` + clickHouseReady + clickHouseClient + ` "RESTORE ` + clickHouseAll + ` FROM File('dock-restore/')" >/dev/null
+`, nil
+	case apitypes.BackupLibSQL:
+		return prelude + libSQLScripts + dump + LibSQLFile + ` | perl /tmp/dock-libsql-load.pl
 `, nil
 	case apitypes.BackupRedis:
 		dir := dataDir + "/appendonlydir"

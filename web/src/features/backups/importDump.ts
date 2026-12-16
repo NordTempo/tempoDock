@@ -4,8 +4,11 @@ import type { ServiceBackups, ServiceRef } from "../../data/types";
 
 export type DumpImport = components["schemas"]["DumpImport"];
 type Format = DumpImport["format"];
-/** A database kind that takes a dump: every template database but ClickHouse. */
-export type Engine = Exclude<ServiceBackups["kind"], "volume" | "clickhouse">;
+/** A database kind that takes a dump: every template database but ClickHouse and libSQL. */
+export type Engine = Exclude<
+  ServiceBackups["kind"],
+  "volume" | "clickhouse" | "libsql"
+>;
 
 export const formatTitle: Record<Format, string> = {
   "postgres-sql": "Postgres plain SQL",
