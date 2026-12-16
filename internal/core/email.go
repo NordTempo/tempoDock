@@ -106,7 +106,7 @@ func (c *Core) SetEmail(ctx context.Context, a Actor, req apitypes.SetEmailReque
 	if host == "" || strings.ContainsAny(host, " \t\r\n/:@") && net.ParseIP(host) == nil {
 		return apitypes.EmailSettings{}, invalid("SMTP host %q isn't a hostname or an IP address", req.Host)
 	}
-	if err := c.email.guard.hostErr(host); err != nil {
+	if err := c.email.guard.HostErr(host); err != nil {
 		return apitypes.EmailSettings{}, invalid("%s", err.Error())
 	}
 	sec := req.Security

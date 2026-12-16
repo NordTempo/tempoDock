@@ -120,7 +120,7 @@ func embed(outer, v4 netip.Prefix) netip.Prefix {
 // Blocked reports whether ip is one of the private destinations app
 // traffic may not reach (the LAN, the tailnet, link-local, and the IPv6
 // addresses that carry one of those). Log drains
-// refuse the same addresses (core's egressGuard), since the control plane
+// refuse the same addresses (egress.Guard), since the control plane
 // sends to them from the host, where these rules don't apply.
 func Blocked(ip netip.Addr) bool {
 	ip = ip.Unmap()

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -41,7 +42,7 @@ func pendingSettings(s store.Service) (*apitypes.ServiceSettings, error) {
 	return &p, nil
 }
 
-func validateSettings(s apitypes.ServiceSettings, registry string, pulls *egressGuard) error {
+func validateSettings(s apitypes.ServiceSettings, registry string, pulls *egress.Guard) error {
 	if err := validateImageRef(s.Image, registry, pulls); err != nil {
 		return err
 	}

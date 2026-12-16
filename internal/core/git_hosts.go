@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/store"
 	"github.com/NordTempo/tempoDock/internal/version"
 )
@@ -57,12 +58,12 @@ func (c *Core) forge(conn store.GitConnection, kind, api, auth string) forgeClie
 // newHostClient reads from GitLab and Gitea hosts. A host's address is
 // what an org's member typed, so it never reaches private addresses
 // unless the operator allows them for apps ([network] allow_private),
-// nor this server or cloud metadata (egressGuard).
-func newHostClient(g *egressGuard) *http.Client {
+// nor this server or cloud metadata (egress.Guard).
+func newHostClient(g *egress.Guard) *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
 			Proxy:               nil,
-			DialContext:         (&net.Dialer{Timeout: githubCallTimeout, Control: g.control}).DialContext,
+			DialContext:         (&net.Dialer{Timeout: githubCallTimeout, Control: g.Control}).DialContext,
 			TLSHandshakeTimeout: githubCallTimeout,
 			ForceAttemptHTTP2:   true,
 			MaxIdleConns:        16,
@@ -101,13 +102,13 @@ func gitAddress(provider, hostURL, repo string) (address string, p apitypes.GitP
 // cleartextTokens says whether a token may go to an http:// host: only
 // where the operator lets Dock reach private addresses (a homelab's LAN).
 func (c *Core) cleartextTokens() bool {
-	return len(c.git.hosts.allow) > 0 || c.git.hosts.loopback.Load()
+	return len(c.git.hosts.Allow) > 0 || c.git.hosts.Loopback()
 }
 
 // AllowLoopbackGitHosts lets GitLab and Gitea hosts be this server's own
 // addresses, which they never may in production. For tests whose fake
 // hosts listen on 127.0.0.1.
-func (c *Core) AllowLoopbackGitHosts(allow bool) { c.git.hosts.loopback.Store(allow) }
+func (c *Core) AllowLoopbackGitHosts(allow bool) { c.git.hosts.AllowLoopback(allow) }
 
 // gitRepoTarget is where a connection's repository lives.
 type gitRepoTarget struct {
@@ -181,7 +182,7 @@ func (c *Core) parseGitRepo(req apitypes.GitConnectRequest, old *store.GitConnec
 		case t.provider == "":
 			return gitRepoTarget{}, invalid("Dock can't tell what %s runs; pass the provider: gitlab, or gitea for Gitea and Forgejo", u.Host)
 		}
-		if err := c.git.hosts.hostErr(u.Hostname()); err != nil {
+		if err := c.git.hosts.HostErr(u.Hostname()); err != nil {
 			return gitRepoTarget{}, invalid("%v", err)
 		}
 	}
@@ -268,7 +269,7 @@ func (f forgeClient) do(ctx context.Context, method, path string, cred githubCre
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if _, refused := errors.AsType[egressRefused](err); refused {
+		if _, refused := errors.AsType[egress.Refused](err); refused {
 			return nil, invalid("%s: %v", f.name, err)
 		}
 		return nil, errf(apitypes.CodeConflict, "could not reach %s: %v; try again", f.name, redactURL(err))

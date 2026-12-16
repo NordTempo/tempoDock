@@ -13,6 +13,7 @@ import (
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
 
@@ -47,8 +48,8 @@ type alertEngine struct {
 
 	started time.Time
 
-	outbox outbox
-	hooks  deliveryQueue[hookDelivery]
+	outbox egress.Queue[apitypes.AlertNotification]
+	hooks  egress.Queue[hookDelivery]
 
 	pushoverURL string
 	telegramURL string
@@ -58,7 +59,7 @@ type alertEngine struct {
 	// page hooks, never to what orgGuard refuses, which also keeps
 	// private addresses out (ADR 0062).
 	client, orgClient *http.Client
-	guard, orgGuard   egressGuard
+	guard, orgGuard   egress.Guard
 }
 
 func (c *Core) diagnosedAlert(s alerts.Signal, kind apitypes.DiagnosisKind) {
@@ -103,13 +104,12 @@ func newAlertEngine(allow []netip.Prefix) *alertEngine {
 	e := &alertEngine{
 		restarts: map[string]*restartLog{}, failed: map[string]int64{}, offline: map[int64]time.Time{}, hot: map[string]time.Time{},
 		diagnosing:  map[string]bool{},
-		outbox:      outbox{queues: map[int64][]apitypes.AlertNotification{}},
 		pushoverURL: defaultPushoverURL,
 		telegramURL: defaultTelegramURL,
 		expoURL:     defaultExpoURL,
 	}
-	e.guard.what = "alerts"
-	e.orgGuard.what, e.orgGuard.private, e.orgGuard.allow = "alerts", true, allow
+	e.guard.What = "alerts"
+	e.orgGuard.What, e.orgGuard.Private, e.orgGuard.Allow = "alerts", true, allow
 	e.client, e.orgClient = newChannelClient(&e.guard), newChannelClient(&e.orgGuard)
 	return e
 }

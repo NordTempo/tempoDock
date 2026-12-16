@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -54,7 +55,7 @@ type gitState struct {
 	github   githubClient
 	app      githubAppState
 	// hosts guards hostClient, which reads GitLab and Gitea hosts.
-	hosts      egressGuard
+	hosts      egress.Guard
 	hostClient *http.Client
 
 	statusMu   sync.Mutex

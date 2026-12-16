@@ -38,6 +38,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/data/pg"
 	"github.com/NordTempo/tempoDock/internal/data/redis"
 	"github.com/NordTempo/tempoDock/internal/dnsprovider"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/secrets"
@@ -180,7 +181,7 @@ type Core struct {
 
 	lookupIP func(ctx context.Context, host string) ([]netip.Addr, error)
 
-	pulls egressGuard
+	pulls egress.Guard
 
 	routesMu sync.Mutex
 
@@ -418,8 +419,8 @@ func New(ctx context.Context, o Options) (*Core, error) {
 	if c.lookupTXT == nil {
 		c.lookupTXT = net.DefaultResolver.LookupTXT
 	}
-	c.pulls.what, c.pulls.private, c.pulls.allow = "image pulls", true, o.Config.Network.AllowPrivate
-	c.git.hosts.what, c.git.hosts.private, c.git.hosts.allow = "git hosts", true, o.Config.Network.AllowPrivate
+	c.pulls.What, c.pulls.Private, c.pulls.Allow = "image pulls", true, o.Config.Network.AllowPrivate
+	c.git.hosts.What, c.git.hosts.Private, c.git.hosts.Allow = "git hosts", true, o.Config.Network.AllowPrivate
 	c.git.hostClient = newHostClient(&c.git.hosts)
 	if c.lookupIP == nil {
 		c.lookupIP = func(ctx context.Context, host string) ([]netip.Addr, error) {

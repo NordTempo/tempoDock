@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/secrets"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -81,7 +82,7 @@ func (c *Core) AddStatusHook(ctx context.Context, a Actor, slug string, req apit
 		return apitypes.CreatedStatusHook{}, invalid("a hook needs an https:// URL: the %s incoming webhook's address", req.Kind)
 	}
 
-	if err := c.alerts.orgGuard.hostErr(u.Hostname()); err != nil {
+	if err := c.alerts.orgGuard.HostErr(u.Hostname()); err != nil {
 		return apitypes.CreatedStatusHook{}, invalid("%v", err)
 	}
 	cfg := hookConfig{URL: req.URL}
@@ -222,7 +223,7 @@ func (c *Core) statusUpdatePosted(ctx context.Context, p store.StatusPage, inc s
 }
 
 func (c *Core) queueHook(id int64, post apitypes.StatusHookPost) {
-	start, full := c.alerts.hooks.add(id, hookDelivery{post: post}, false)
+	start, full := c.alerts.hooks.Add(id, hookDelivery{post: post}, false)
 	if full {
 		c.hookFailed(c.ctx, id, errors.New("too many updates waiting to be posted; this one was dropped"))
 		return
@@ -233,7 +234,7 @@ func (c *Core) queueHook(id int64, post apitypes.StatusHookPost) {
 	c.wg.Add(1)
 	c.goCaught("posting to a status hook", func() {
 		defer c.wg.Done()
-		c.alerts.hooks.sendAll(c.ctx, id, func(d hookDelivery) {
+		c.alerts.hooks.SendAll(c.ctx, id, func(d hookDelivery) {
 
 			c.safely("posting to a status hook", func() { c.postWithRetries(id, d.post) })
 		})
@@ -241,17 +242,17 @@ func (c *Core) queueHook(id int64, post apitypes.StatusHookPost) {
 }
 
 func (c *Core) postWithRetries(id int64, post apitypes.StatusHookPost) {
-	err := c.withRetries(func() error {
+	err := egress.Retry(c.ctx, deliveryBackoff, func() error {
 		h, err := c.store.GetStatusHookByID(c.ctx, id)
 		if err != nil {
-			return errGone
+			return egress.ErrGone
 		}
 		return c.sendHook(c.ctx, h, post)
 	})
 	switch {
 	case err == nil:
 		c.hookSent(c.ctx, id)
-	case errors.Is(err, errGone) || c.ctx.Err() != nil:
+	case errors.Is(err, egress.ErrGone) || c.ctx.Err() != nil:
 	default:
 		c.log.Warn("status pages: hook delivery failed", "hook", id, "err", err)
 		c.hookFailed(c.ctx, id, err)

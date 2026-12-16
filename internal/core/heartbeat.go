@@ -217,7 +217,7 @@ func (c *Core) SetHeartbeat(ctx context.Context, a Actor, req apitypes.SetHeartb
 		return apitypes.Heartbeat{}, invalid("the heartbeat needs an http:// or https:// URL of at most %d characters", maxHeartbeatURL)
 	}
 
-	if err := c.alerts.guard.hostErr(u.Hostname()); err != nil {
+	if err := c.alerts.guard.HostErr(u.Hostname()); err != nil {
 		return apitypes.Heartbeat{}, invalid("%v", err)
 	}
 	minutes := int64(req.Minutes)

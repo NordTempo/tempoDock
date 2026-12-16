@@ -216,7 +216,7 @@ func (m *drainManager) settings(req apitypes.AddLogDrainRequest) (drainConfig, s
 	default:
 		return cfg, "", invalid("log drain kind must be http, syslog or loki")
 	}
-	if err := m.guard.hostErr(u.Hostname()); err != nil {
+	if err := m.guard.HostErr(u.Hostname()); err != nil {
 		return cfg, "", invalid("%v", err)
 	}
 	return cfg, u.Scheme + "://" + u.Host, nil

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/mail"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -51,17 +52,17 @@ type emailState struct {
 
 	recent []time.Time
 
-	guard *egressGuard
+	guard *egress.Guard
 	dial  mail.Dialer
 }
 
 func newEmailState() emailState {
-	g := &egressGuard{what: "email"}
-	g.loopback.Store(true)
+	g := &egress.Guard{What: "email"}
+	g.AllowLoopback(true)
 	return emailState{
 		kick:  make(chan struct{}, 1),
 		guard: g,
-		dial:  (&net.Dialer{Control: g.control, Timeout: 15 * time.Second}).DialContext,
+		dial:  (&net.Dialer{Control: g.Control, Timeout: 15 * time.Second}).DialContext,
 	}
 }
 

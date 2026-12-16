@@ -15,6 +15,7 @@ import (
 	"github.com/distribution/reference"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/egress"
 	"github.com/NordTempo/tempoDock/internal/httpkit"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/node/remote"
@@ -461,7 +462,7 @@ func skippedSummary(skipped []error) string {
 
 func (c *Core) keepReleases() int { return max(c.cfg.Defaults.KeepReleases, 1) }
 
-func validateImageRef(ref, registry string, g *egressGuard) error {
+func validateImageRef(ref, registry string, g *egress.Guard) error {
 	if _, ok := buildTagProject(ref); ok {
 		return invalid("image %q is a name Dock gives the images it builds, which are deployed by their service, not by name; deploy from source, or use an image's name on its own registry", ref)
 	}
@@ -492,8 +493,8 @@ func registryAddr(host string) string {
 	return strings.ToLower(strings.Trim(host, "[]"))
 }
 
-func imageAddrErr(g *egressGuard, ref string, ip netip.Addr) error {
-	if g.addrErr(ip) == nil {
+func imageAddrErr(g *egress.Guard, ref string, ip netip.Addr) error {
+	if g.AddrErr(ip) == nil {
 		return nil
 	}
 	if ip = ip.Unmap(); httpkit.IsSelfAddr(ip) || httpkit.IsInternalAddr(ip) {
