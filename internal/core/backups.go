@@ -505,7 +505,7 @@ func jobLog(env map[string]string, out string) string {
 		return ""
 	}
 	secrets := map[string]string{}
-	for _, k := range append([]string{"RESTIC_PASSWORD", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD", "REDISCLI_AUTH", "MYSQL_PWD", backup.MongoPassword}, slices.Concat(walarchive.Secrets, backup.RemoteSecrets)...) {
+	for _, k := range append([]string{"RESTIC_PASSWORD", "AWS_SECRET_ACCESS_KEY", "PGPASSWORD", "REDISCLI_AUTH", "MYSQL_PWD", backup.MongoPassword, "CLICKHOUSE_PASSWORD"}, slices.Concat(walarchive.Secrets, backup.RemoteSecrets)...) {
 		if v := env[k]; v != "" {
 			secrets[k] = v
 		}
@@ -723,6 +723,21 @@ func (c *Core) backupJob(ctx context.Context, ss svcScope, row store.Backup, for
 		t, _ := templateOf(ss.svc)
 		src.User, src.Password = mongoRoot(env)
 		src.Port, image = t.port, jobImage(ss)
+	case apitypes.BackupClickHouse:
+		env, err := c.activeEnv(ctx, ss)
+		if err != nil {
+			return backup.Result{}, "", err
+		}
+		t, _ := templateOf(ss.svc)
+		src.User, src.Password = clickHouseUser(env)
+		image = jobImage(ss)
+		// The server writes its BACKUP into its volume, which the job
+		// reads at the same path.
+		for _, v := range vols {
+			if v.Name == templateVolume {
+				mounts = append(mounts, node.Mount{Volume: v.DockerName, Path: t.mountPath})
+			}
+		}
 	case apitypes.BackupVolume:
 		for _, v := range vols {
 			mounts = append(mounts, node.Mount{Volume: v.DockerName, Path: backup.VolumesPath + "/" + v.Name, ReadOnly: true})

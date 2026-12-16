@@ -137,6 +137,8 @@ func (r *restore) load(ctx context.Context) error {
 		return r.mysqlRestore(ctx)
 	case apitypes.BackupMongoDB:
 		return r.mongoRestore(ctx)
+	case apitypes.BackupClickHouse:
+		return r.clickHouseRestore(ctx)
 	}
 	return r.pgRestore(ctx)
 }
@@ -166,6 +168,23 @@ func (r *restore) mongoRestore(ctx context.Context) error {
 	target := backup.Source{Kind: apitypes.BackupMongoDB, Host: to.svc.Name, Port: r.t.port}
 	target.User, target.Password = mongoRoot(env)
 	return r.run(ctx, to, target, nil)
+}
+
+// clickHouseRestore puts the backup's files into the new, running
+// ClickHouse's volume and has it RESTORE them, as the user it was created
+// with.
+func (r *restore) clickHouseRestore(ctx context.Context) error {
+	to, err := r.c.scopeOf(ctx, r.to.svc.ID)
+	if err != nil {
+		return err
+	}
+	env, err := r.c.activeEnv(ctx, to)
+	if err != nil {
+		return notRunningErr(to, err)
+	}
+	target := backup.Source{Kind: apitypes.BackupClickHouse, Host: to.svc.Name}
+	target.User, target.Password = clickHouseUser(env)
+	return r.run(ctx, to, target, []node.Mount{{Volume: volumeName(to, templateVolume), Path: r.t.mountPath}})
 }
 
 func mysqlRootPassword(env map[string]string) string {

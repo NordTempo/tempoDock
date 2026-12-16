@@ -197,10 +197,39 @@ func (c *converter) templateVariables(s *svc) {
 				c.warn(s, "MONGO_INITDB_ROOT_USERNAME", "The user %q has characters a mongodb:// URL can't hold as they are, so the template's root user is used instead.", v)
 			}
 		}
+	case apitypes.TemplateClickHouse:
+		if _, ok := s.vars["CLICKHOUSE_PASSWORD"]; ok {
+			s.password, _ = get("CLICKHOUSE_PASSWORD")
+			delete(s.vars, "CLICKHOUSE_PASSWORD")
+			c.warn(s, "CLICKHOUSE_PASSWORD", "The clickhouse template generates its own password, so this value isn't used. Other services' variables that held it now reference %s, unless another service had the same one.", ref(s.name, "CLICKHOUSE_PASSWORD"))
+		}
+		if _, ok := s.vars["CLICKHOUSE_SKIP_USER_SETUP"]; ok {
+			delete(s.vars, "CLICKHOUSE_SKIP_USER_SETUP")
+			c.warn(s, "CLICKHOUSE_SKIP_USER_SETUP", "The clickhouse template always sets its user's password, so this isn't used. URLs other services use to reach it now carry the user and password.")
+		}
+		// A user or database CLICKHOUSE_URL can't hold as they are falls
+		// back to the template's, as for MongoDB.
+		for _, kd := range [][2]string{{"CLICKHOUSE_USER", "default"}, {"CLICKHOUSE_DB", "app"}} {
+			key, def := kd[0], kd[1]
+			if _, set := s.vars[key]; !set {
+				continue
+			}
+			switch v, ok := get(key); {
+			case ok && v == def:
+				delete(s.vars, key)
+			case !ok:
+				delete(s.vars, key)
+				c.warn(s, key, "It has no value in the Compose file or .env, so the template's %s is used instead.", def)
+			case !mongoUserRe.MatchString(v):
+				delete(s.vars, key)
+				c.warn(s, key, "%q has characters a URL can't hold as they are, so the template's %s is used instead.", v, def)
+			}
+		}
 	}
 }
 
-// mongoUserRe is a MongoDB user that a connection string holds as it is.
+// mongoUserRe is a MongoDB user (or a ClickHouse user or database) that a
+// connection string holds as it is.
 var mongoUserRe = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
 
 // portVariable uses a PORT variable as the service's port when nothing
@@ -342,8 +371,9 @@ func (c *converter) rewrite(key string, v *variable) (string, string) {
 // templatePasswords are the templates whose password other services'
 // variables may hold: the variable it is, and the word a key names it by.
 var templatePasswords = map[apitypes.Template]struct{ field, engine string }{
-	apitypes.TemplateRedis:   {"REDIS_PASSWORD", "REDIS"},
-	apitypes.TemplateMongoDB: {"MONGO_INITDB_ROOT_PASSWORD", "MONGO"},
+	apitypes.TemplateRedis:      {"REDIS_PASSWORD", "REDIS"},
+	apitypes.TemplateMongoDB:    {"MONGO_INITDB_ROOT_PASSWORD", "MONGO"},
+	apitypes.TemplateClickHouse: {"CLICKHOUSE_PASSWORD", "CLICKHOUSE"},
 }
 
 // rewriteURL rewrites a URL whose host is a template service into its
@@ -383,6 +413,13 @@ func (c *converter) rewriteURL(value string, u urlParts) (string, string) {
 		}
 		r := fmt.Sprintf("mongodb://%s:%s@%s:27017%s?%s", ref(t.name, "MONGO_INITDB_ROOT_USERNAME"), ref(t.name, "MONGO_INITDB_ROOT_PASSWORD"), t.name, path, query)
 		return r, fmt.Sprintf("points at %s, so it now uses the mongodb template's credentials: %s.", t.compose, r)
+	case t.out.Template == apitypes.TemplateClickHouse && (u.scheme == "http" || u.scheme == "clickhouse"):
+		port := "8123"
+		if u.scheme == "clickhouse" {
+			port = "9000"
+		}
+		r := fmt.Sprintf("%s://%s:%s@%s:%s%s", u.scheme, ref(t.name, "CLICKHOUSE_USER"), ref(t.name, "CLICKHOUSE_PASSWORD"), t.name, port, u.rest)
+		return r, fmt.Sprintf("points at %s, so it now uses the clickhouse template's credentials: %s.", t.compose, r)
 	case t.name != t.compose && strings.EqualFold(u.host, t.compose):
 		return replaceHost(value, t.name), fmt.Sprintf("points at %s, which is named %s in Dock, so the URL now uses that name.", t.compose, t.name)
 	}

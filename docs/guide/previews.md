@@ -83,7 +83,8 @@ Previews, Data in previews):
 | `snapshot` | The base service's newest volume snapshot on the same server (`dock volume snapshot -s db`), as it is; any service with a volume. It keeps the base's credentials, which the data files need |
 
 `copy` and `masked` are for template databases (Postgres, MySQL,
-MariaDB, Redis, Valkey, MongoDB). The base keeps running and is only read:
+MariaDB, Redis, Valkey, MongoDB; a ClickHouse starts from a `snapshot`).
+The base keeps running and is only read:
 Postgres and MySQL are dumped from a consistent snapshot, without locks.
 A preview with data to copy deploys its databases first, and the pull
 request's code builds and starts only once they are filled.

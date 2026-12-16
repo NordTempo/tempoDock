@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
+	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/node"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -67,6 +68,8 @@ var templates = map[apitypes.Template]dbTemplate{
 	apitypes.TemplateMariaDB: mysqlTemplate(apitypes.TemplateMariaDB, "MariaDB", "GPL-2.0", "MariaDB 11.8 LTS, tuned for 512 MB",
 		"mariadb:11.8@sha256:e1d5495f445654134f226f55a41ce0da227116f6f27f283101f405c794d841fc", "mariadbd", "MARIADB", 512),
 	apitypes.TemplateMongoDB: mongoTemplate("mongo:8.0@sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01"),
+	apitypes.TemplateClickHouse: clickHouseTemplate(
+		"clickhouse/clickhouse-server:26.8-alpine@sha256:4407ee257afa2602534d75536d29765f79e03297ce428d119ad0bbd8a87bdcfc"),
 }
 
 func postgresTemplate(name apitypes.Template, title, description, image string) dbTemplate {
@@ -172,6 +175,55 @@ func mongoTemplate(image string) dbTemplate {
 
 func mongoRoot(env map[string]string) (user, password string) {
 	return cmp.Or(env["MONGO_INITDB_ROOT_USERNAME"], "root"), env["MONGO_INITDB_ROOT_PASSWORD"]
+}
+
+const clickHousePort = 8123
+
+// clickHouseConfig is what the ClickHouse template adds to the image's
+// configuration: logs on the console only, none of the system log tables
+// that fill the disk on their own (metrics, traces, text logs; query_log
+// stays, for a week), and BACKUP allowed into backup.ClickHouseBackups.
+const clickHouseConfig = `<clickhouse>` +
+	`<logger><level>warning</level><log remove="1"/><errorlog remove="1"/><console>1</console></logger>` +
+	`<trace_log remove="1"/><metric_log remove="1"/><asynchronous_metric_log remove="1"/><text_log remove="1"/>` +
+	`<processors_profile_log remove="1"/><background_schedule_pool_log remove="1"/><error_log remove="1"/>` +
+	`<part_log remove="1"/><query_metric_log remove="1"/><latency_log remove="1"/>` +
+	`<query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log>` +
+	`<backups><allowed_path>` + backup.ClickHouseBackups + `/</allowed_path></backups>` +
+	`</clickhouse>`
+
+// clickHouseTemplate is the ClickHouse template running image, the
+// vendor's: its entrypoint sets the password of CLICKHOUSE_USER and
+// creates CLICKHOUSE_DB on a new volume, and with access management on
+// that user can create users and grants. The start command writes
+// clickHouseConfig next to the image's configuration. Apps connect over
+// HTTP (8123), which every ClickHouse client speaks; backups and restores
+// use the native port. Idle, a new server holds about 170 MB.
+func clickHouseTemplate(image string) dbTemplate {
+	return dbTemplate{
+		name: apitypes.TemplateClickHouse, title: "ClickHouse", license: "Apache-2.0", image: image,
+		description: "ClickHouse 26.8 LTS, the column store for analytics, tuned for 1 GB",
+		port:        clickHousePort,
+		mountPath:   "/var/lib/clickhouse",
+		memoryMB:    1024,
+		cmd:         `printf '%s' '` + clickHouseConfig + `' > /etc/clickhouse-server/config.d/dock.xml && exec /entrypoint.sh`,
+		backup:      apitypes.BackupClickHouse,
+		vars: func(svc, password string) map[string]string {
+			return map[string]string{
+				"CLICKHOUSE_USER":                      "default",
+				"CLICKHOUSE_PASSWORD":                  password,
+				"CLICKHOUSE_DB":                        "app",
+				"CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT": "1",
+				"CLICKHOUSE_URL": fmt.Sprintf("http://${{%[1]s.CLICKHOUSE_USER}}:${{%[1]s.CLICKHOUSE_PASSWORD}}@%[1]s:%[2]d/${{%[1]s.CLICKHOUSE_DB}}",
+					svc, clickHousePort),
+			}
+		},
+		exports: []string{"CLICKHOUSE_URL"},
+	}
+}
+
+func clickHouseUser(env map[string]string) (user, password string) {
+	return cmp.Or(env["CLICKHOUSE_USER"], "default"), env["CLICKHOUSE_PASSWORD"]
 }
 
 func templateOf(s store.Service) (dbTemplate, bool) {

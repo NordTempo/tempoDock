@@ -1,6 +1,6 @@
 # Databases
 
-Postgres, MySQL, MariaDB, Redis, Valkey and MongoDB come as templates: a regular service with a pinned
+Postgres, MySQL, MariaDB, Redis, Valkey, MongoDB and ClickHouse come as templates: a regular service with a pinned
 image, a volume, generated credentials and defaults tuned for a small
 server. Every service with a volume is backed up daily with restic, and a
 database restores into a new service by default, not over the live one;
@@ -11,7 +11,7 @@ and [Restore a database](restore.md).
 ## Add a database
 
 ```sh
-dock service create db --template postgres     # or pgvector, mysql, mariadb, redis, valkey, mongodb
+dock service create db --template postgres     # or pgvector, mysql, mariadb, redis, valkey, mongodb, clickhouse
 dock env set -s api DATABASE_URL='${{db.DATABASE_URL}}' --deploy
 ```
 
@@ -34,6 +34,7 @@ The others follow the same pattern:
 | `mariadb` | MariaDB 11.8 LTS | `MARIADB_ROOT_PASSWORD`, `MARIADB_DATABASE`, `DATABASE_URL` | 512 MB | `mariadb-dump`, as MySQL |
 | `valkey` | Valkey 9, the BSD fork of Redis | as Redis | 256 MB | as Redis |
 | `mongodb` | MongoDB 8.0 (SSPL) | `MONGO_INITDB_ROOT_USERNAME` (`root`), `MONGO_INITDB_ROOT_PASSWORD` (generated), `MONGODB_URI` (`mongodb://root:...@db:27017/app?authSource=admin`) | 512 MB (WiredTiger cache 256 MB) | `mongodump` of every database; restores leave out `admin` and `config` |
+| `clickhouse` | ClickHouse 26.8 LTS | `CLICKHOUSE_USER` (`default`), `CLICKHOUSE_PASSWORD` (generated), `CLICKHOUSE_DB` (`app`), `CLICKHOUSE_URL` (`http://default:...@db:8123/app`) | 1 GB | ClickHouse's own `BACKUP` of every database, its files stored as they are |
 
 - Creating a template service deploys it at once. Afterwards it is an
   ordinary service: change its memory or start command, roll it back, and
@@ -65,7 +66,13 @@ The others follow the same pattern:
 - A MongoDB restore, like a MySQL one, brings the databases' data and
   indexes, not the server's users: users the app created
   (`db.createUser`) live in `admin` and are created again by the app or
-  by hand.
+  by hand. A ClickHouse restore is the same: tables, views and their
+  data, not users created with `CREATE USER`.
+- ClickHouse answers apps over HTTP on port 8123, which every ClickHouse
+  client speaks; `CLICKHOUSE_URL` holds the user, password and database.
+  Its metric, trace and text log tables are turned off, and `query_log`
+  keeps a week, so a quiet server doesn't fill its disk on its own. It
+  has no Data tab.
 
 ## Snapshots
 
