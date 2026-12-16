@@ -178,14 +178,14 @@ func sniff(head, wide []byte, whole bool, engine apitypes.BackupKind) (Format, e
 		found = RedisRDB
 	case len(head) > 262 && bytes.Equal(head[257:262], []byte("ustar")):
 		return "", Problem("the upload is a tar archive; for Postgres, dump with pg_dump -Fc (custom) or as plain SQL")
+	case text && !looksLikeSQL(wide, whole):
+		return "", Problem("the upload is text but not SQL (it starts with neither a statement nor a comment); import a dump made by the database's own dump tool")
 	case text && bytes.Contains(head, []byte("PostgreSQL database cluster dump")):
 		return "", Problem("this is a pg_dumpall file of a whole server; import one database's dump (pg_dump), plain or custom (-Fc)")
 	case text && bytes.Contains(head, []byte("PostgreSQL database dump")):
 		found = PostgresSQL
 	case text && (bytes.Contains(head, []byte("MySQL dump")) || bytes.Contains(head, []byte("MariaDB dump"))):
 		found = MySQLSQL
-	case text && !looksLikeSQL(wide, whole):
-		return "", Problem("the upload is text but not SQL (it starts with neither a statement nor a comment); import a dump made by the database's own dump tool")
 	case text:
 		// SQL without a dump tool's header: the database says which.
 		switch engine {

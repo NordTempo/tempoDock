@@ -30,7 +30,7 @@ export const Route = createFileRoute(
 });
 
 function DataTab() {
-  const { project, environment, service } = Route.useParams();
+  const { org, project, environment, service } = Route.useParams();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const ref = useMemo(
@@ -40,7 +40,7 @@ function DataTab() {
   const source = useMemo(() => serviceSource(ref), [ref]);
   // A dropped file belongs to the service it was dropped on: moving to
   // another one forgets it.
-  const target = `${project}/${environment}/${service}`;
+  const target = `${org}/${project}/${environment}/${service}`;
   const [dropped, setDropped] = useState<{
     file: File;
     engine: DataEngine;

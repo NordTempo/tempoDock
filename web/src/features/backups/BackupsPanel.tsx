@@ -97,6 +97,7 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
   const canDeploy = useCanDeploy(ref);
   const run = useRunBackup();
   const [open, setOpen] = useState<Open | null>(null);
+  const org = useOrg();
   const [askSnapshot, setAskSnapshot] = useState(false);
   const { environment } = useEnvironment(ref);
   const close = () => setOpen(null);
@@ -390,7 +391,7 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
         )}
         {open?.what === "import" && backups.kind !== "volume" && (
           <ImportDialog
-            key={`${ref.project}/${ref.environment}/${ref.service}`}
+            key={`${org}/${ref.project}/${ref.environment}/${ref.service}`}
             serviceRef={ref}
             engine={backups.kind}
             onClose={close}

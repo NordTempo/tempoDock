@@ -108,6 +108,8 @@ func TestFilterPostgresRefuses(t *testing.T) {
 		"long grant":               "GRANT ALL ON t TO\n" + strings.Repeat("  \n", maxHeld/3+1) + "eve;\n",
 		"end, then a long comment": "END /*\n" + strings.Repeat("  \n", maxHeld/3+1) + "*/;\n",
 		"long alter":               "ALTER TABLE t\n" + strings.Repeat("  \n", maxHeld/3+1) + "OWNER TO eve;\n",
+		"cut in a comment":         "CREATE TABLE t (id int);\n/* unfinished",
+		"cut in an atomic body":    "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1;\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := filter(t, in)
@@ -122,6 +124,8 @@ func TestFilterPostgresEdges(t *testing.T) {
 	for name, in := range map[string]string{
 		"comment before COPY":    "/* rows */ COPY t (id, note) FROM stdin;\n1\t\\N\n\\.\n",
 		"rollback to, commented": "SAVEPOINT a;\nROLLBACK /* x */ TO SAVEPOINT a;\n",
+		"atomic body":            "CREATE FUNCTION public.f(a int) RETURNS int\n    LANGUAGE sql\n    BEGIN ATOMIC\n SELECT CASE WHEN a > 0 THEN 1 END;\n SELECT 2;\nEND;\n",
+		"empty atomic body":      "CREATE PROCEDURE public.p()\n    LANGUAGE sql\n    BEGIN ATOMIC\nEND;\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := filter(t, in)
@@ -217,6 +221,7 @@ func TestOpenRefuses(t *testing.T) {
 		{"zstd", []byte{0x28, 0xb5, 0x2f, 0xfd, 0}, apitypes.BackupPostgres, "zstd"},
 		{"json into mysql", []byte(`[{"id": 1}]`), apitypes.BackupMySQL, "not SQL"},
 		{"csv into postgres", []byte("id,name\n1,ada\n"), apitypes.BackupPostgres, "not SQL"},
+		{"json naming a dump", []byte(`{"note": "Export before MySQL dump migration"}`), apitypes.BackupMySQL, "not SQL"},
 		{"json after blanks", []byte(strings.Repeat(" ", 1000) + `{"id": 1}`), apitypes.BackupPostgres, "not SQL"},
 		{"json after a comment", []byte("/*" + strings.Repeat(" ", 1000) + `*/ {"id": 1}`), apitypes.BackupPostgres, "not SQL"},
 		{"bad gzip", append([]byte{0x1f, 0x8b}, "nope"...), apitypes.BackupPostgres, "gzip"},

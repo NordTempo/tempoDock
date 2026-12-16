@@ -566,6 +566,7 @@ func (c *Core) restoreInPlaceWith(ctx context.Context, ss svcScope, safety store
 	what string, fill func(context.Context) error, beforeStart func(context.Context)) error {
 	active, err := c.store.GetActiveRelease(ctx, ss.svc.ID)
 	if err != nil && !store.IsNotFound(err) {
+		c.failSafety(ctx, safety, "the service's release couldn't be read")
 		return err
 	}
 	// A service stopped on purpose (ADR 0050) has no container to stop and

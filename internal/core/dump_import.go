@@ -87,8 +87,10 @@ func (c *Core) importDump(ctx context.Context, a Actor, ss svcScope, name string
 	c.panel.Forget(ss.svc.ID)
 	what := fmt.Sprintf("%s (%s, %s)", name, d.Format.Title(), humanBytes(d.Size()))
 	if err != nil {
+		// The reason can quote the dump's data, which audit readers may not
+		// see; the importer got it in the reply.
 		c.audit(actx, System, "database.import_failed", &ss.project, &ss.env, ss.String(),
-			fmt.Sprintf("import of %s failed: %v; snapshot %d holds what it held before", what, err, safety))
+			fmt.Sprintf("import of %s failed; snapshot %d holds what it held before", what, safety))
 		return res, err
 	}
 	c.audit(actx, a, "database.import", &ss.project, &ss.env, ss.String(),
@@ -124,6 +126,9 @@ func importErr(err error) error {
 	if p, ok := errors.AsType[dbimport.Problem](err); ok {
 		return invalid("%s", string(p))
 	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return invalid("the upload stopped sending and was cut off; import again")
+	}
 	return err
 }
 
@@ -146,6 +151,9 @@ func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbTemplat
 		return 0, fmt.Errorf("the snapshot before the import failed, so nothing was imported: %w", err)
 	}
 	if err := c.loadDump(ctx, ss, t, d, target, nil); err != nil {
+		if errors.Is(err, errOutcomeLost) {
+			return safety.ID, fmt.Errorf("%w: check what %s holds; snapshot %d holds what it held before", err, ss.svc.Name, safety.ID)
+		}
 		if d.Format == dbimport.PostgresSQL || d.Format == dbimport.PostgresCustom {
 			return safety.ID, fmt.Errorf("%w; nothing changed (Postgres imports in one transaction)", err)
 		}
@@ -173,14 +181,8 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	if data == "" {
 		return 0, invalid("%s has no %s volume to import into", ss, templateVolume)
 	}
-	// The RDB goes in as the base of the AOF in appendonlydir under the
-	// data directory: a server started otherwise wouldn't read it.
-	cmd, err := c.runningCommand(ctx, ss)
-	if err != nil {
+	if err := c.checkAOFLayout(ctx, ss); err != nil {
 		return 0, err
-	}
-	if !strings.Contains(cmd, "--appendonly yes") || strings.Contains(cmd, "appenddirname") || strings.Contains(cmd, "--dir ") {
-		return 0, invalid("%s's start command changes where it keeps its data (--appendonly, --appenddirname or --dir), so an import couldn't put the RDB where it reads it", ss)
 	}
 	safety, safetyVols, err := c.startSnapshot(ctx, a, ss, apitypes.SnapshotBeforeRestore, "before importing "+name, 0)
 	if err != nil {
@@ -203,15 +205,23 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemp
 		return 0, err
 	}
 	ss.svc = svc
+	// A deploy may have changed the command before the lock was taken.
+	if err := c.checkAOFLayout(ctx, ss); err != nil {
+		c.failSafety(context.WithoutCancel(ctx), safety, "the start command changed, so nothing was imported")
+		return 0, err
+	}
 	// Only the write follows the upload's client: stopping, the snapshot,
 	// putting the data back and starting again run to the end.
-	written := false
+	captured, written := false, false
 	err = c.restoreInPlaceWith(context.WithoutCancel(ctx), ss, safety, safetyVols, back, "write the dump in", func(context.Context) error {
+		captured = true
 		err := c.loadDump(ctx, ss, t, d, dbimport.Target{DataDir: t.mountPath}, []node.Mount{{Volume: data, Path: t.mountPath}})
 		written = err == nil
 		return err
 	}, nil)
 	switch {
+	case err != nil && !captured:
+		return 0, fmt.Errorf("%w; nothing was imported", err)
 	case err != nil && written:
 		return safety.ID, fmt.Errorf("%w; the import is written in, so %s starts with it (snapshot %d holds what it held before)", err, ss.svc.Name, safety.ID)
 	case err != nil:
@@ -219,6 +229,21 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	}
 	c.pruneSnapshots(context.WithoutCancel(ctx), ss, 0)
 	return safety.ID, nil
+}
+
+// checkAOFLayout refuses a Redis or Valkey whose running command keeps
+// its data other than where an import writes it: the RDB goes in as the
+// base of the AOF in appendonlydir under the data directory, under the
+// default file name.
+func (c *Core) checkAOFLayout(ctx context.Context, ss svcScope) error {
+	cmd, err := c.runningCommand(ctx, ss)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(cmd, "--appendonly yes") || strings.Contains(cmd, "appenddirname") || strings.Contains(cmd, "appendfilename") || strings.Contains(cmd, "--dir ") {
+		return invalid("%s's start command changes where it keeps its data (--appendonly, --appenddirname, --appendfilename or --dir), so an import couldn't put the RDB where it reads it", ss)
+	}
+	return nil
 }
 
 // runningCommand is the start command ss runs with: its active
@@ -264,7 +289,10 @@ func (c *Core) importTarget(ctx context.Context, ss svcScope, t dbTemplate) (dbi
 	return target, nil
 }
 
-var errImportEnded = errors.New("the import job ended before reading the whole dump")
+var (
+	errImportEnded = errors.New("the import job ended before reading the whole dump")
+	errOutcomeLost = errors.New("the whole dump went in, but the import job's end was lost, so whether it took is unknown")
+)
 
 // loadDump runs d's load job on ss's server, streaming d into its
 // standard input. A dump that can't be read to its end (a cut upload, a
@@ -340,6 +368,8 @@ func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbTemplate, d *dbimp
 			return importErr(werr)
 		}
 		return fmt.Errorf("read the upload: %w", werr)
+	case err != nil && werr == nil:
+		return fmt.Errorf("%w (%w)", errOutcomeLost, c.nodeErr(ss.env.ServerID, err))
 	case err != nil:
 		return c.nodeErr(ss.env.ServerID, err)
 	case res.ExitCode != 0:

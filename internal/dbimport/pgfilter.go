@@ -41,6 +41,8 @@ type pgFilter struct {
 	depth   int // block comment nesting
 	tag     []byte
 	copying bool // the statement just ended was COPY ... FROM stdin
+	atomic  bool // stmt is a routine inside its BEGIN ATOMIC body
+	seg     int  // where in stmt the body's current statement starts
 	line    int
 }
 
@@ -100,7 +102,7 @@ func filterPostgres(w io.Writer, r *bufio.Reader) error {
 			if inCopy {
 				return Problem("the dump ends inside the data of a table (COPY without its closing \\.): it was cut short")
 			}
-			if !f.blank || f.stream {
+			if !f.blank || f.stream || f.state == lexBlock {
 				return Problem(fmt.Sprintf("the dump ends inside a statement (line %d): it was cut short", f.line))
 			}
 			return nil
@@ -219,7 +221,7 @@ func (f *pgFilter) hold(p []byte) error {
 	if len(f.stmt) <= maxHeld {
 		return nil
 	}
-	if h := head(f.stmt); bytes.HasPrefix(h, []byte("COPY")) || bytes.HasPrefix(h, []byte("ALTER ")) || leftOutHead(h) || endsTransaction(f.stmt, h) {
+	if h := head(f.stmt); f.atomic || bytes.HasPrefix(h, []byte("COPY")) || bytes.HasPrefix(h, []byte("ALTER ")) || leftOutHead(h) || endsTransaction(f.stmt, h) {
 		return Problem(fmt.Sprintf("line %d: a %s statement longer than %d KB", f.line, bytes.Fields(h)[0], maxHeld>>10))
 	}
 	f.stream = true
@@ -230,13 +232,28 @@ func (f *pgFilter) hold(p []byte) error {
 
 // end finishes the statement whose last piece (up to its ;) is p.
 func (f *pgFilter) end(p []byte) error {
-	defer func() { f.stmt, f.blank, f.stream = f.stmt[:0], true, false }()
 	if f.stream {
+		f.stmt, f.blank, f.stream = f.stmt[:0], true, false
 		_, err := f.w.Write(p)
 		return err
 	}
 	f.stmt = append(f.stmt, p...)
 	h := head(f.stmt)
+	// A SQL-standard routine body (BEGIN ATOMIC ... END) holds
+	// statements of its own: the routine ends at the ; after its END.
+	switch {
+	case f.atomic && !atomicEnd.Match(unquoted(f.stmt[f.seg:])):
+		f.seg = len(f.stmt)
+		return nil
+	case f.atomic:
+		f.atomic = false
+	case isRoutine(h):
+		if u := unquoted(f.stmt); beginAtomic.Match(u) && !emptyAtomic.Match(u) {
+			f.atomic, f.seg = true, len(f.stmt)
+			return nil
+		}
+	}
+	defer func() { f.stmt, f.blank = f.stmt[:0], true }()
 	if leftOut(h, f.stmt) {
 		return nil
 	}
@@ -254,6 +271,9 @@ var (
 	// copyFromStdin is COPY's one form that reads data from the dump:
 	// a table, its columns, FROM STDIN (quoted text taken out first).
 	copyFromStdin = regexp.MustCompile(`(?is)^\s*COPY\s+[^()]*?(\([^()]*\))?\s*FROM\s+STDIN\b`)
+	beginAtomic   = regexp.MustCompile(`(?i)\bBEGIN\s+ATOMIC\b`)
+	emptyAtomic   = regexp.MustCompile(`(?i)\bBEGIN\s+ATOMIC\s+END\s*;\s*$`)
+	atomicEnd     = regexp.MustCompile(`(?i)^\s*END\s*;\s*$`)
 	ownerTo       = regexp.MustCompile(`(?is)\sOWNER\s+TO\s+("(?:[^"]|"")+"|[a-z_][a-z0-9_$]*)\s*;\s*$`)
 	// leftOutHeads are the statements the import leaves out, by their
 	// first words (upper case, single spaces).
@@ -336,6 +356,12 @@ func unquoted(stmt []byte) []byte {
 		i += end
 	}
 	return out
+}
+
+func isRoutine(h []byte) bool {
+	h = bytes.TrimPrefix(h, []byte("CREATE OR REPLACE "))
+	return bytes.HasPrefix(h, []byte("CREATE FUNCTION ")) || bytes.HasPrefix(h, []byte("CREATE PROCEDURE ")) ||
+		bytes.HasPrefix(h, []byte("FUNCTION ")) || bytes.HasPrefix(h, []byte("PROCEDURE "))
 }
 
 func leftOut(h, stmt []byte) bool {

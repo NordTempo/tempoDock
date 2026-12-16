@@ -127,6 +127,17 @@ func TestIntegrationImportPostgres(t *testing.T) {
 	if out := psql("SELECT convert_from(lo_get(4242), 'UTF8')"); out != "blob" {
 		t.Fatalf("large object after the import: %q", out)
 	}
+
+	// So does its plain dump, with a SQL-standard routine body.
+	psql("CREATE FUNCTION billing.sign(a int) RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT CASE WHEN a > 0 THEN 1 ELSE 0 END; END")
+	plain := execIn(t, c, db, "pg_dump", "-U", "postgres", "app")
+	psql("DROP SCHEMA billing CASCADE")
+	if _, err = c.ImportDump(ctx, testSystem, db, "app.sql", strings.NewReader(plain)); err != nil {
+		t.Fatal(err)
+	}
+	if out := psql("SELECT billing.sign(5) + count(*) FROM billing.invoices"); out != "5" {
+		t.Fatalf("plain import: %q", out)
+	}
 }
 
 func TestIntegrationImportOthers(t *testing.T) {
