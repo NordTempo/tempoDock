@@ -317,7 +317,7 @@ func (c *Core) workDNSRecord(ctx context.Context, conns map[int64]*dnsConn, r st
 	// a value Dock added and forgot would never be taken away.
 	sctx := context.WithoutCancel(ctx)
 	if held := formatAdded(added); held != r.Added {
-		if err := c.store.SetDNSRecordAdded(sctx, store.SetDNSRecordAddedParams{Added: held, ID: r.ID, ConnectionID: r.ConnectionID}); err != nil {
+		if err := c.store.SetDNSRecordAdded(sctx, store.SetDNSRecordAddedParams{Added: held, ID: r.ID, Hostname: r.Hostname, ConnectionID: r.ConnectionID, Loaded: r.Added}); err != nil {
 			return err
 		}
 	}

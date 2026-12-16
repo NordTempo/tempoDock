@@ -673,20 +673,31 @@ func (q *Queries) SetDNSConnectionStatus(ctx context.Context, arg SetDNSConnecti
 }
 
 const setDNSRecordAdded = `-- name: SetDNSRecordAdded :exec
-UPDATE dns_records SET added = ? WHERE id = +?2 AND connection_id = +?3
+UPDATE dns_records SET added = ?
+WHERE id = +?2 AND hostname = +?3
+  AND (connection_id = +?4 OR added = +?5)
 `
 
 type SetDNSRecordAddedParams struct {
 	Added        string
 	ID           int64
+	Hostname     string
 	ConnectionID int64
+	Loaded       string
 }
 
-// What Dock added through a record's connection, kept even when the row
-// changed since the worker loaded it: the values are in the provider
-// either way.
+// What Dock added for a hostname, kept even when the row changed since
+// the worker loaded it: the values are in the provider either way. A row
+// moved to another connection of the zone keeps them (its added is as
+// loaded); one taken over through another connection had them cleared.
 func (q *Queries) SetDNSRecordAdded(ctx context.Context, arg SetDNSRecordAddedParams) error {
-	_, err := q.db.ExecContext(ctx, setDNSRecordAdded, arg.Added, arg.ID, arg.ConnectionID)
+	_, err := q.db.ExecContext(ctx, setDNSRecordAdded,
+		arg.Added,
+		arg.ID,
+		arg.Hostname,
+		arg.ConnectionID,
+		arg.Loaded,
+	)
 	return err
 }
 
