@@ -1,0 +1,30 @@
+name = "dbgate"
+title = "DbGate"
+summary = "Browse, query and edit SQL and NoSQL databases in the browser"
+category = "databases"
+website = "https://dbgate.io"
+license = "GPL-3.0"
+revision = 2
+main = "app"
+domain = true
+notes = "Sign in with the user and password you chose. Connect to a database in the project with its service name as the host. It can reach any address the server can, so keep the password strong."
+
+[[inputs]]
+  key = "LOGIN"
+  label = "User"
+  kind = "text"
+  default = "admin"
+
+[[inputs]]
+  key = "PASSWORD"
+  label = "Password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "dbgate/dbgate:7.3.7@sha256:098af65d331385ccb4df54b328284a12f0b8083c2594e3dd041a6b27b699875f"
+  track = '^\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/"
+  memory_mb = 512
+  volumes = [{ name = "data", mount_path = "/root/.dbgate" }]

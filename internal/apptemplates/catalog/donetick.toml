@@ -1,0 +1,25 @@
+name = "donetick"
+title = "Donetick"
+summary = "Chores and tasks for a household, with schedules, points and reminders"
+category = "personal"
+website = "https://donetick.com"
+license = "AGPL-3.0"
+revision = 2
+main = "app"
+domain = true
+private = true
+notes = "Sign up, invite your household to your circle, then set DT_IS_USER_CREATION_DISABLED=true if nobody else should sign up. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "donetick/donetick:v0.1.91@sha256:2a9bc9ef5e874d74351b8711d2950bb4cd7df83ab24cf6cbab5f97b1450a5673"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 2021
+  health_check_path = "/api/v1/health"
+  memory_mb = 256
+  volumes = [{ name = "data", mount_path = "/donetick-data" }]
+  generate = { DT_JWT_SECRET = "hex:32" }
+  [services.values]
+    DT_ENV = "selfhosted"
+    DT_SQLITE_PATH = "/donetick-data/donetick.db"
+    DT_SERVER_PUBLIC_HOST = "https://${{app.DOCK_PUBLIC_DOMAIN}}"

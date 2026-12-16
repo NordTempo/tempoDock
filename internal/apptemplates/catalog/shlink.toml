@@ -1,0 +1,35 @@
+name = "shlink"
+title = "Shlink"
+summary = "Short URLs on your own domain, with visit stats and a REST API"
+category = "productivity"
+website = "https://shlink.io"
+license = "MIT"
+revision = 2
+main = "app"
+domain = true
+notes = "Shlink is an API without pages of its own. Open app.shlink.io, Shlink's web client that runs in your browser, and add a server with your service's address and its INITIAL_API_KEY variable as the API key. Short links use this service's domain."
+
+[[services]]
+  name = "app"
+  image = "shlinkio/shlink:5.2.0@sha256:1e5a53b911e94bb2d9d54e0646b49ef2b26ed32d6a720aabf1fbd710f299d584"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8080
+  health_check_path = "/rest/health"
+  memory_mb = 512
+  depends_on = ["db"]
+  generate = { INITIAL_API_KEY = "uuid" }
+  [services.values]
+    DEFAULT_DOMAIN = "${{app.DOCK_PUBLIC_DOMAIN}}"
+    IS_HTTPS_ENABLED = "true"
+    DB_DRIVER = "postgres"
+    DB_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    DB_PORT = "5432"
+    DB_NAME = "${{db.POSTGRES_DB}}"
+    DB_USER = "${{db.POSTGRES_USER}}"
+    DB_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+    WEB_WORKER_NUM = "4"
+    TASK_WORKER_NUM = "4"
+
+[[services]]
+  name = "db"
+  template = "postgres"
