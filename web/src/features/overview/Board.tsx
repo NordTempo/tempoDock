@@ -212,7 +212,7 @@ function Cell({
         </div>
       )}
       <div className="mt-auto flex items-end gap-2.5 pt-1 text-xs text-mut">
-        <span>
+        <span className="shrink-0 whitespace-nowrap">
           {p.deploying ? (
             <span className="text-prog">deploying</span>
           ) : p.last ? (
@@ -225,12 +225,15 @@ function Cell({
         </span>
         {total > 0 && hours && (
           <>
-            <span title="Requests in the last 24 hours">
-              {compact.format(total)}/day
+            <span
+              title="Requests in the last 24 hours"
+              className="shrink-0 whitespace-nowrap"
+            >
+              {compact.format(total)} requests
             </span>
             <Spark
               values={lineOf(hours, since)}
-              className="ml-auto h-[26px] w-[92px]"
+              className="ml-auto h-[26px] w-[92px] min-w-0 shrink"
             />
           </>
         )}
