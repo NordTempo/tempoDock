@@ -7,7 +7,7 @@ license = "Apache-2.0 OR GPL-2.0"
 revision = 1
 main = "app"
 domain = true
-notes = "Anyone who knows a topic name can publish and subscribe to it unless you set Access to deny-all; add users with `ntfy user add` in a shell (dock run)."
+notes = "Anyone who knows a topic name can publish and subscribe to it unless you set Access to deny-all; add users with `dock run -it --volumes write ntfy -- ntfy user add NAME`, with your service's name if you renamed it."
 
 [[inputs]]
   key = "NTFY_AUTH_DEFAULT_ACCESS"

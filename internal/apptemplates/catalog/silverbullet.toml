@@ -1,0 +1,19 @@
+name = "silverbullet"
+title = "SilverBullet"
+summary = "Notes as Markdown files, scriptable, in the browser"
+category = "docs"
+website = "https://silverbullet.md"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it at once and finish setup: until you do, anyone who finds the domain can. Notes are Markdown files in the data volume."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/silverbulletmd/silverbullet:3.0.1@sha256:c6604f0daef79a842bbee366abb843f88723c4b0504549078da56778a9d854b4"
+  track = '^\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/.instance"
+  memory_mb = 192
+  volumes = [{ name = "data", mount_path = "/data" }]

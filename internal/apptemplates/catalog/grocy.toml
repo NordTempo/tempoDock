@@ -1,0 +1,22 @@
+name = "grocy"
+title = "Grocy"
+summary = "Groceries and household: stock, shopping lists, chores"
+category = "personal"
+website = "https://grocy.info"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in as admin with the password admin and change it right after the first deploy (user menu, Change password): until then anyone who knows the default can sign in."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/linuxserver/grocy:v4.7.1-ls354@sha256:93975fb6e86b4580ed0306160e604ef32e05779ad4462175bbc28d6da88bef81"
+  track = '^v\d+\.\d+\.\d+-ls\d+$'
+  port = 80
+  memory_mb = 192
+  volumes = [{ name = "config", mount_path = "/config" }]
+  [services.values]
+    PUID = "1000"
+    PGID = "1000"
+    TZ = "Etc/UTC"

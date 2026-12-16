@@ -1,0 +1,18 @@
+name = "lubelogger"
+title = "LubeLogger"
+summary = "Vehicle maintenance and fuel log"
+category = "personal"
+website = "https://lubelogger.com"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "It starts without a sign-in: open Settings at once and turn on authentication."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/hargata/lubelogger:v1.7.5@sha256:cdfd841eea84b652cca5401dc7edfca9f400970ab472025246f92323b2ce36e1"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 8080
+  memory_mb = 256
+  volumes = [{ name = "data", mount_path = "/App/data" }, { name = "keys", mount_path = "/root/.aspnet/DataProtection-Keys" }]

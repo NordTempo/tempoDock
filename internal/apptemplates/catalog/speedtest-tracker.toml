@@ -1,0 +1,44 @@
+name = "speedtest-tracker"
+title = "Speedtest Tracker"
+summary = "Runs internet speed tests on a schedule and charts them"
+category = "monitoring"
+website = "https://docs.speedtest-tracker.dev"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in with the admin email and password you chose. Tests measure the server's connection, not yours."
+
+[[inputs]]
+  key = "ADMIN_EMAIL"
+  label = "Admin email"
+  kind = "email"
+
+[[inputs]]
+  key = "ADMIN_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+
+[[inputs]]
+  key = "SPEEDTEST_SCHEDULE"
+  label = "Schedule"
+  kind = "text"
+  default = "0 */6 * * *"
+  help = "Cron expression: every six hours by default"
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/linuxserver/speedtest-tracker:v1.15.3-ls187@sha256:a62b3c8c14a34be43512085dae5a40b1193bdaa92ed7e73486c22a557802bf7c"
+  track = '^v\d+\.\d+\.\d+-ls\d+$'
+  port = 80
+  health_check_timeout_seconds = 180
+  memory_mb = 384
+  volumes = [{ name = "config", mount_path = "/config" }]
+  generate = { APP_SECRET = "base64:32" }
+  [services.values]
+    APP_KEY = "base64:${{app.APP_SECRET}}"
+    APP_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    DB_CONNECTION = "sqlite"
+    PUID = "1000"
+    PGID = "1000"
+    TZ = "Etc/UTC"

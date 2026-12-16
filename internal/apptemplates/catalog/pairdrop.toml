@@ -1,0 +1,22 @@
+name = "pairdrop"
+title = "PairDrop"
+summary = "Send files between devices in the browser, peer to peer"
+category = "files"
+website = "https://pairdrop.net"
+license = "GPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Files go from browser to browser; the server only introduces the devices."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/linuxserver/pairdrop:v1.11.3-ls152@sha256:3d885e7988e5b8ea2b0b13593e5ccce3a3d904f9d94bc65b049eb706936d84bf"
+  track = '^v\d+\.\d+\.\d+-ls\d+$'
+  port = 3000
+  memory_mb = 128
+  [services.values]
+    PUID = "1000"
+    PGID = "1000"
+    TZ = "Etc/UTC"
+    RATE_LIMIT = "true"

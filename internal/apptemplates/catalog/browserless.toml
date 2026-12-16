@@ -1,0 +1,21 @@
+name = "browserless"
+title = "Browserless"
+summary = "Headless Chrome as a service for scraping, PDFs and automation"
+category = "automation"
+website = "https://www.browserless.io"
+license = "SSPL-1.0 (source available)"
+revision = 1
+main = "app"
+domain = true
+notes = "Every call needs ?token= with the TOKEN variable. Services in the project reach it at ws://NAME:3000."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/browserless/chromium:v2.66.0@sha256:8682b53d1709109055daa0a9f55e3d9253210c902749d696469ed90fcf357429"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 3000
+  memory_mb = 1536
+  generate = { TOKEN = "hex:24" }
+  [services.values]
+    CONCURRENT = "5"
+    TIMEOUT = "60000"

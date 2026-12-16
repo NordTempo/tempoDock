@@ -1,0 +1,22 @@
+name = "bytestash"
+title = "ByteStash"
+summary = "Store, organize and share your code snippets"
+category = "dev"
+website = "https://github.com/jordan-dalby/ByteStash"
+license = "GPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Register your account, then set ALLOW_NEW_ACCOUNTS=false if nobody else should."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/jordan-dalby/bytestash:1.6.2@sha256:86d5726ef9a417775cc05120eed04c36915cbc41aea83c5799fc6b8d3ad77db5"
+  track = '^\d+\.\d+\.\d+$'
+  port = 5000
+  memory_mb = 128
+  volumes = [{ name = "data", mount_path = "/data/snippets" }]
+  generate = { JWT_SECRET = "hex:32" }
+  [services.values]
+    ALLOW_NEW_ACCOUNTS = "true"
+    TOKEN_EXPIRY = "24h"

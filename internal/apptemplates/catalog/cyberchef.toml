@@ -1,0 +1,17 @@
+name = "cyberchef"
+title = "CyberChef"
+summary = "Encoding, encryption, compression and data analysis in the browser"
+category = "dev"
+website = "https://gchq.github.io/CyberChef"
+license = "Apache-2.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Everything runs in the browser; the service only serves the page."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/gchq/cyberchef:11.7.0@sha256:a9a35401a497fa2319d920e06b9e9bfeecb19b99fc9331ce21a5eefc61256c87"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8080
+  memory_mb = 64

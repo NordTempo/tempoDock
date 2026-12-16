@@ -7,7 +7,7 @@ license = "BSD-3-Clause"
 revision = 1
 main = "app"
 domain = true
-notes = "Create your user with `./manage.py createsuperuser` in a shell (dock run), then sign in. Sign-ups and sign-in links need email: set the EMAIL_ variables first."
+notes = "Create your user with `dock run -it healthchecks -- ./manage.py createsuperuser` (with your service's name if you renamed it), then sign in. Sign-ups and sign-in links need email: set the EMAIL_ variables first."
 
 [[inputs]]
   key = "REGISTRATION_OPEN"
