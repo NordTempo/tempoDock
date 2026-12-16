@@ -11,7 +11,7 @@
 #
 # The release builds one per platform, each on its own runner.
 
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS build
+FROM mirror.gcr.io/library/golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS build
 WORKDIR /src
 # The module replaces the main module with ../.., which needs its go.mod.
 COPY go.mod go.sum ./

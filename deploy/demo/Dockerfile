@@ -10,7 +10,7 @@
 # /api/v1/auth/demo, which answers once the demo is seeded.
 
 # dock-demo, cross-compiled on the build machine's platform: no emulation.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS build
+FROM --platform=$BUILDPLATFORM mirror.gcr.io/library/golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd/dock-demo cmd/dock-demo
