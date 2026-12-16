@@ -98,3 +98,25 @@ func TestCopyEnvBucketToWebDAV(t *testing.T) {
 		t.Errorf("remote to remote: %v", env)
 	}
 }
+
+// The names `dock backup status` shows read back as the remote they name.
+func TestParseRemoteURL(t *testing.T) {
+	for _, r := range []Remote{
+		{Kind: apitypes.StorageSFTP, Address: "box.example.com:23", User: "u1", Path: "dock/prod"},
+		{Kind: apitypes.StorageSFTP, Address: "[2001:db8::1]:22", User: "u1", Path: "dock"},
+		{Kind: apitypes.StorageWebDAV, Address: "https://dav.example.com/remote.php/files/dock", Path: "dock-backups"},
+	} {
+		got, err := ParseRemoteURL(r.URL())
+		if err != nil || got.URL() != r.URL() || got.Kind != r.Kind || got.User != r.User || got.Path != r.Path {
+			t.Errorf("%s: %+v, %v", r.URL(), got, err)
+		}
+	}
+	if r, err := ParseRemoteURL("sftp://u@box.example.com/dock"); err != nil || r.Address != "box.example.com:22" {
+		t.Errorf("default port: %+v, %v", r, err)
+	}
+	for _, bad := range []string{"sftp://box.example.com/dock", "sftp://u:pw@box.example.com/dock", "webdav:ftp://x/y", "webdav:https://u@x/y", "s3:https://x/b"} {
+		if _, err := ParseRemoteURL(bad); err == nil {
+			t.Errorf("%s parsed", bad)
+		}
+	}
+}

@@ -216,6 +216,9 @@
      "short": "o",
      "type": "string"
     },
+    "rclone-image": {
+     "type": "string"
+    },
     "restic-image": {
      "type": "string"
     }

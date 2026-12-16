@@ -139,7 +139,8 @@ else (no terminal is a no). `--uninstall` and `--purge`: see
 [Uninstalling](#uninstalling). `--node` installs a [node](servers.md#add-a-server) instead of a control plane.
 `--restore ARCHIVE` (with `--old-server-becomes-node`) installs a control
 plane from a backup: see [Moving the control plane](move-control-plane.md).
-`--restore-from-bucket` fetches that backup from the backup bucket first,
+`--restore-from-bucket` fetches that backup from backup storage first (a
+bucket, SFTP server or WebDAV folder),
 for a server that is lost: see [The server is gone](recover.md).
 The rest are environment variables. `PUBLIC_IP`, `LISTEN`, `BASE_DOMAIN` and
 `DISABLE_TLS` are only used when `/etc/dock/config.toml` doesn't exist yet;

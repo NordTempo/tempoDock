@@ -44,14 +44,15 @@ Not in it:
 - The Cloudflare Tunnel token: in `/etc/dock/cloudflared.env` and the
   Cloudflare dashboard.
 
-To get the latest control plane backup out of an S3 repository as a file,
+To get the latest control plane backup out of a bucket, SFTP server or
+WebDAV folder as a file,
 on any machine with Docker and the `dock` server binary:
 
 ```sh
 sudo dock admin fetch-backup -o /root/dock.tar
 ```
 
-It asks for the bucket, its keys and the repository password (or reads
+It asks where the backups are, how to sign in and the repository password (or reads
 them from `DOCK_RESTORE_*`, see [The server is gone](recover.md)),
 finds the newest control plane snapshot, streams it to the file and checks
 it from start to end before giving it its name. Restore it as in

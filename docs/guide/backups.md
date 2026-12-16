@@ -73,8 +73,8 @@ ever replaced, backups stop until you trust the new one with
 (`dock-backups` unless `--path` says otherwise) under the login directory
 or the WebDAV URL. Jobs reach both through rclone, which a server pulls the
 first time it backs up there. Point-in-time restore keeps its WAL in a
-bucket, so it needs backups in one, and so does bringing back a lost
-control plane in one command ([Recover a lost server](recover.md)).
+bucket, so it needs backups in one. A lost control plane comes back from
+any of the three ([Recover a lost server](recover.md)).
 
 The console has the same: the Storage page (one address field:
 `s3://host/bucket`, `sftp://user@host:port` or a WebDAV `https://` URL),
