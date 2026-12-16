@@ -48,10 +48,13 @@ const loads: Record<Engine, (db: string) => string> = {
 export default function ImportDialog({
   serviceRef: ref,
   engine,
+  org,
   file: dropped,
   onClose,
 }: {
   serviceRef: ServiceRef;
+  /** The organization of the page it opens on: the import goes there or nowhere. */
+  org: string;
   engine: Engine;
   file?: File;
   onClose: () => void;
@@ -66,8 +69,6 @@ export default function ImportDialog({
   const abort = useRef<AbortController>(null);
   const picker = useRef<HTMLInputElement>(null);
   const picked = useRef<File>(undefined);
-  // The organization it opened in: the import goes there or nowhere.
-  const [org] = useState(currentOrg);
 
   const pick = (f: File | undefined) => {
     picked.current = f;

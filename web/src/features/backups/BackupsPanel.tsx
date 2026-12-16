@@ -393,6 +393,7 @@ export function BackupsPanel({ serviceRef: ref }: { serviceRef: ServiceRef }) {
           <ImportDialog
             key={`${org}/${ref.project}/${ref.environment}/${ref.service}`}
             serviceRef={ref}
+            org={org}
             engine={backups.kind}
             onClose={close}
           />

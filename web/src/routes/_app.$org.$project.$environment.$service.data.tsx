@@ -74,6 +74,7 @@ function DataTab() {
           <ImportDialog
             key={target}
             serviceRef={ref}
+            org={org}
             engine={dropped.engine}
             file={dropped.file}
             onClose={() => setDropped(undefined)}
