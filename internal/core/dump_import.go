@@ -33,7 +33,7 @@ import (
 func (c *Core) ImportDump(ctx context.Context, a Actor, ref ServiceRef, name string, body io.Reader) (apitypes.DumpImport, error) {
 	ss, err := c.serviceFor(ctx, a, ref, apitypes.ScopeDeploy, "importing a dump")
 	if le, ok := errors.AsType[*LockedError](err); ok && a.Kind == "token" && a.TokenID != 0 {
-		return apitypes.DumpImport{}, c.holdDump(ctx, a, le, ref, name, body)
+		return apitypes.DumpImport{}, c.holdDump(ctx, a, le, ss, name, body)
 	}
 	if err != nil {
 		return apitypes.DumpImport{}, err
@@ -383,12 +383,9 @@ func (c *Core) loadDump(ctx context.Context, ss svcScope, t dbTemplate, d *dbimp
 // holdDump keeps a token's upload into a locked environment in the
 // requests directory and files the import as an access request;
 // approving runs it (replayDump). The upload is checked first, so a
-// dump the database wouldn't take never waits for an admin.
-func (c *Core) holdDump(ctx context.Context, a Actor, le *LockedError, ref ServiceRef, name string, body io.Reader) error {
-	ss, err := c.loadService(ctx, a.OrgID, ref)
-	if err != nil {
-		return err
-	}
+// dump the database wouldn't take never waits for an admin. ss is the
+// service the lock was decided on.
+func (c *Core) holdDump(ctx context.Context, a Actor, le *LockedError, ss svcScope, name string, body io.Reader) error {
 	t, err := importTemplate(ss)
 	if err != nil {
 		// Nothing an admin could approve: the lock answers.
