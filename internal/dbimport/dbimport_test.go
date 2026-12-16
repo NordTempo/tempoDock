@@ -242,6 +242,7 @@ func TestOpenRefuses(t *testing.T) {
 		{"custom into mysql", []byte("PGDMP\x01"), apitypes.BackupMySQL, "Postgres custom format"},
 		{"sqlite file into libsql", []byte("SQLite format 3\x00\x10\x00"), apitypes.BackupLibSQL, "sqlite3 app.db .dump"},
 		{"mysql into libsql", []byte("-- MySQL dump 10.13\n"), apitypes.BackupLibSQL, "is a MySQL SQL dump"},
+		{"sqlite dump into mysql", []byte("PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\n"), apitypes.BackupMySQL, "is a SQLite SQL dump"},
 		{"sql into mongo", []byte("CREATE TABLE t (id int);"), apitypes.BackupMongoDB, "takes (MongoDB archive)"},
 		{"cluster dump", []byte("--\n-- PostgreSQL database cluster dump\n--\n"), apitypes.BackupPostgres, "pg_dumpall"},
 		{"pg tar", tar, apitypes.BackupPostgres, "tar archive"},

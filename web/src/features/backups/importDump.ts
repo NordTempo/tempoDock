@@ -111,6 +111,7 @@ export async function sniffDump(file: File, engine: Engine): Promise<Sniffed> {
     if (text.includes("PostgreSQL database dump")) format = "postgres-sql";
     else if (text.includes("MySQL dump") || text.includes("MariaDB dump"))
       format = "mysql-sql";
+    else if (/^\uFEFF?\s*PRAGMA\b/i.test(text)) format = "libsql-sql";
     else if (engine === "postgres") format = "postgres-sql";
     else if (engine === "mysql") format = "mysql-sql";
     else if (engine === "libsql") format = "libsql-sql";

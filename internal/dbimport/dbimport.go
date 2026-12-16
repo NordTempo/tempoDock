@@ -131,23 +131,24 @@ func Open(r io.Reader, engine apitypes.BackupKind) (*Dump, error) {
 var sqlStarts = []string{"ALTER", "BEGIN", "COMMENT", "COPY", "CREATE", "DELETE", "DELIMITER", "DO", "DROP", "GRANT", "INSERT", "LOCK",
 	"PRAGMA", "REPLACE", "REVOKE", "SELECT", "SET", "START", "TRUNCATE", "UNLOCK", "UPDATE", "USE", "WITH"}
 
-// looksLikeSQL says whether text starts as SQL: comments (--, #, /* */;
+// sqlStart says whether text starts as SQL: comments (--, #, /* */;
 // MySQL's /*! is SQL) and then a statement's first word or a psql
-// command. whole says text is the entire upload, so ending inside
-// comments or blanks is an empty script rather than something else.
-// nested says block comments nest (Postgres) rather than end at the
-// first */ (MySQL).
-func looksLikeSQL(text []byte, whole, nested bool) bool {
+// command. word is that first word, upper case, when there is one.
+// whole says text is the entire upload, so ending inside comments or
+// blanks is an empty script rather than something else. nested says
+// block comments nest (Postgres) rather than end at the first */
+// (MySQL).
+func sqlStart(text []byte, whole, nested bool) (word string, ok bool) {
 	s := text
 	for {
 		s = bytes.TrimLeft(s, " \t\r\n\ufeff")
 		switch {
 		case bytes.HasPrefix(s, []byte("/*!")), bytes.HasPrefix(s, []byte("\\")):
-			return true
+			return "", true
 		case bytes.HasPrefix(s, []byte("--")), bytes.HasPrefix(s, []byte("#")):
 			i := bytes.IndexByte(s, '\n')
 			if i < 0 {
-				return whole
+				return "", whole
 			}
 			s = s[i+1:]
 			continue
@@ -157,7 +158,7 @@ func looksLikeSQL(text []byte, whole, nested bool) bool {
 				i = blockEnd(s)
 			}
 			if i < 2 {
-				return whole
+				return "", whole
 			}
 			s = s[i:]
 			continue
@@ -165,21 +166,22 @@ func looksLikeSQL(text []byte, whole, nested bool) bool {
 		break
 	}
 	if len(s) == 0 {
-		return whole
+		return "", whole
 	}
 	end := bytes.IndexFunc(s, func(r rune) bool { return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') })
 	if end < 0 {
 		if !whole {
-			return false // a word cut off by the end of what was read
+			return "", false // a word cut off by the end of what was read
 		}
 		end = len(s)
 	}
-	word := strings.ToUpper(string(s[:end]))
-	return slices.Contains(sqlStarts, word)
+	word = strings.ToUpper(string(s[:end]))
+	return word, slices.Contains(sqlStarts, word)
 }
 
 func sniff(head, wide []byte, whole bool, engine apitypes.BackupKind) (Format, error) {
 	text := !bytes.ContainsRune(head, 0)
+	word, sql := sqlStart(wide, whole, engine == apitypes.BackupPostgres)
 	var found Format
 	switch {
 	case bytes.HasPrefix(head, []byte("PGDMP")):
@@ -192,7 +194,7 @@ func sniff(head, wide []byte, whole bool, engine apitypes.BackupKind) (Format, e
 		return "", Problem("the upload is a SQLite database file, not a dump; dump it with `sqlite3 app.db .dump > app.sql` and import that")
 	case len(head) > 262 && bytes.Equal(head[257:262], []byte("ustar")):
 		return "", Problem("the upload is a tar archive; for Postgres, dump with pg_dump -Fc (custom) or as plain SQL")
-	case text && !looksLikeSQL(wide, whole, engine == apitypes.BackupPostgres):
+	case text && !sql:
 		return "", Problem("the upload is text but not SQL (it starts with neither a statement nor a comment); import a dump made by the database's own dump tool")
 	case text && bytes.Contains(head, []byte("PostgreSQL database cluster dump")):
 		return "", Problem("this is a pg_dumpall file of a whole server; import one database's dump (pg_dump), plain or custom (-Fc)")
@@ -200,6 +202,8 @@ func sniff(head, wide []byte, whole bool, engine apitypes.BackupKind) (Format, e
 		found = PostgresSQL
 	case text && (bytes.Contains(head, []byte("MySQL dump")) || bytes.Contains(head, []byte("MariaDB dump"))):
 		found = MySQLSQL
+	case text && word == "PRAGMA":
+		found = LibSQLSQL
 	case text:
 		// SQL without a dump tool's header: the database says which.
 		switch engine {

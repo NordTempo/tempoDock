@@ -152,6 +152,10 @@ func TestIntegrationLibSQL(t *testing.T) {
 	if _, err := c.ImportDump(ctx, testSystem, db, "bad.sql", strings.NewReader("CREATE TABLE b(n);\nINSERT INTO b VALUES(1);\nNOT SQL;\n")); err == nil || !strings.Contains(err.Error(), "nothing changed") {
 		t.Fatalf("a failing import: %v", err)
 	}
+	cut := sqliteDump[:strings.Index(sqliteDump, "COMMIT;")]
+	if _, err := c.ImportDump(ctx, testSystem, db, "cut.sql", strings.NewReader(cut)); err == nil || !strings.Contains(err.Error(), "without its COMMIT") {
+		t.Fatalf("a dump cut short: %v", err)
+	}
 	if got := dump(db); got != imported {
 		t.Errorf("a failed import changed the database:\n%s", got)
 	}

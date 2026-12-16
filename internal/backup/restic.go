@@ -88,7 +88,8 @@ $tail =~ /COMMIT;\n\z/ or die "dock: the dump ended early\n";
 // server ends after 10 idle seconds, open with a SELECT 1. With
 // LibSQLReplace set it first drops every table and view the server holds,
 // inside the dump's transaction (or one it opens, for a dump without
-// BEGIN).
+// BEGIN), sends the COMMIT itself once the dump ended, and refuses a dump
+// that ends without one, in ROLLBACK, or goes on after it.
 const LibSQLLoad = `use strict;
 use IO::Select;
 use IO::Socket::INET;
@@ -125,25 +126,37 @@ sub line {
     $eof = 1 if $n == 0;
   }
 }
-my ($buf, $data, $end) = ('', 1, '');
-if ($ENV{` + LibSQLReplace + `}) {
-  my ($head, $line) = ('');
-  $head .= $line while defined($line = line()) && $line =~ /^(?:PRAGMA |--|\s*$)/;
-  my $begun = defined $line && $line =~ /^BEGIN(?: TRANSACTION)?;\s*$/;
+my ($buf, $data, $replace, $begun, $done) = ('', 1, $ENV{` + LibSQLReplace + `}, 0, 0);
+my %esc = (n => "\n", t => "\t", r => "\r", b => "\b", f => "\f");
+sub dumped {
+  my $line = $_[0];
+  if ($replace) {
+    if ($done) { return if $line =~ /^\s*(?:--.*)?$/; die "dock: the dump goes on after its COMMIT; import one dump at a time\n" }
+    if ($line =~ /^(?:COMMIT|END)(?:\s+TRANSACTION)?\s*;\s*$/i) { $done = 1; return }
+    die "dock: the dump ends in ROLLBACK, as sqlite3 writes a dump it hit errors in; nothing was imported\n" if $line =~ /^ROLLBACK\b/i;
+  }
+  $data = 0 if $line =~ /^CREATE (?:UNIQUE INDEX|INDEX|TRIGGER|VIEW) /;
+  if ($data && length($buf) >= 4194304 && $line =~ /^INSERT INTO / && $buf =~ /\);\r?\n\z/) { seq($buf); $buf = '' }
+  $buf .= $line;
+}
+if ($replace) {
+  my ($head, $line) = ('', line());
+  $line =~ s/^\xEF\xBB\xBF// if defined $line;
+  while (defined $line && $line =~ /^(?:PRAGMA |--|\s*$)/i) { $head .= $line; $line = line() }
+  $begun = defined $line && $line =~ /^BEGIN(?:\s+(?:DEFERRED|IMMEDIATE|EXCLUSIVE))?(?:\s+TRANSACTION)?\s*;\s*$/i;
   seq($head . ($begun ? $line : "BEGIN;\n"));
   my $drops = call('{"type":"execute","stmt":{"sql":"' . q{SELECT group_concat('DROP ' || type || ' IF EXISTS ' || char(34) || replace(name, char(34), char(34) || char(34)) || char(34) || ';', '') AS drops FROM (SELECT type, name FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY type = 'table')} . '"}}');
   if ($drops =~ /"value":"((?:[^"\\]|\\.)*)"/) {
-    (my $sql = $1) =~ s/\\(u[0-9a-fA-F]{4}|.)/length($1) > 1 ? chr(hex(substr($1, 1))) : $1 eq 'n' ? "\n" : $1 eq 't' ? "\t" : $1 eq 'r' ? "\r" : $1/ge;
+    (my $sql = $1) =~ s{\\(u[0-9a-fA-F]{4}|.)}{length($1) > 1 ? chr(hex(substr($1, 1))) : $esc{$1} // $1}ge;
     seq($sql);
   }
-  ($buf, $end) = ($line // '', "COMMIT;\n") unless $begun;
+  dumped($line) if defined $line && !$begun;
 }
-while (defined(my $line = line())) {
-  $data = 0 if $line =~ /^CREATE (?:UNIQUE INDEX|INDEX|TRIGGER|VIEW) /;
-  if ($data && length($buf) >= 4194304 && $line =~ /^INSERT INTO / && $buf =~ /\);\n\z/) { seq($buf); $buf = '' }
-  $buf .= $line;
+while (defined(my $line = line())) { dumped($line) }
+if ($replace) {
+  die "dock: the dump ends without its COMMIT (it was cut short), so nothing was imported\n" if $begun && !$done;
+  $buf .= "COMMIT;\n";
 }
-$buf .= $end;
 seq($buf) if length $buf;
 call('{"type":"close"}');
 `

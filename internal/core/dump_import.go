@@ -25,9 +25,10 @@ import (
 // a template database in place, replacing what it holds (ADR
 // 2026-12-16-import-a-dump). A snapshot of its volume is taken first,
 // the import's undo. The dump streams from body into a job on the
-// database's server as it arrives: Postgres loads it in one transaction
-// into the running server, MySQL and MongoDB load it into the running
-// server, and Redis is stopped while the RDB is written into its volume.
+// database's server as it arrives: Postgres and libSQL load it in one
+// transaction into the running server, MySQL and MongoDB load it into
+// the running server, and Redis is stopped while the RDB is written into
+// its volume.
 // The answer comes when it is done; ending the call cancels it. In a
 // locked environment a token's upload is kept and the import waits as
 // an access request (holdDump). Scope: deploy.

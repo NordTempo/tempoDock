@@ -98,7 +98,7 @@ import's, and closing the page or pressing Ctrl-C cancels it.
 | MySQL, MariaDB | `mysqldump` SQL, of named databases (`--databases a b`) or one database's tables (they go into the database it was created with: `MYSQL_DATABASE` or `MARIADB_DATABASE`, `app` by default) | into the running server, after every database but the server's own is dropped. Not one transaction: if it fails, restore the snapshot. Dumps of the server's own `mysql` database (`--all-databases`) are refused |
 | MongoDB | `mongodump --archive`, with or without `--gzip` | into the running server, after every database but `admin`, `config` and `local` is dropped. Not one transaction |
 | Redis, Valkey | an RDB file (`dump.rdb`, `redis-cli --rdb`) | the database stops, the file goes into its volume once the server's checker read it whole (a cut file, or one from a newer version, is refused), and it starts again. One you stopped stays stopped and has the import when you start it. A start command that moves its data (`--appenddirname`, `--appendfilename`, `--dir`) is refused |
-| libSQL | SQL from `sqlite3 app.db .dump` or a libSQL dump | in one transaction, after every table and view is dropped: if anything fails nothing changes. A SQLite database file itself is refused: dump it first |
+| libSQL | SQL from `sqlite3 app.db .dump` or a libSQL dump | in one transaction, after every table and view is dropped: if anything fails nothing changes. Refused: a SQLite database file itself (dump it first), a dump cut short or ending in `ROLLBACK` (sqlite3 writes one when it hit errors), and several dumps one after another |
 
 Any of them may be gzipped; the format is read from the file itself.
 Not taken: `pg_dumpall` files, pg_dump's tar and directory formats,
