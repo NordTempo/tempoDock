@@ -94,10 +94,10 @@ import's, and closing the page or pressing Ctrl-C cancels it.
 
 | Database | Takes | How it loads |
 |---|---|---|
-| Postgres, pgvector | `pg_dump` plain SQL or custom format (`-Fc`) | in one transaction: if anything fails nothing changes, and apps read the old data until it commits. The dump's owners and grants are left out; everything belongs to the database's owner |
+| Postgres, pgvector | `pg_dump` plain SQL or custom format (`-Fc`) | in one transaction: if anything fails nothing changes. Apps wait for it to finish, and an import that waits more than 10 seconds for an app's open transaction gives up. The dump's owners and grants are left out; everything belongs to the database's owner |
 | MySQL, MariaDB | `mysqldump` SQL, of named databases (`--databases a b`) or one database's tables (they go into `app`) | into the running server, after every database but the server's own is dropped. Not one transaction: if it fails, restore the snapshot. Dumps of the server's own `mysql` database (`--all-databases`) are refused |
 | MongoDB | `mongodump --archive`, with or without `--gzip` (keep `.gz` in the file name for `--gzip`) | into the running server, after every database but `admin`, `config` and `local` is dropped. Not one transaction |
-| Redis, Valkey | an RDB file (`dump.rdb`, `redis-cli --rdb`) | the database stops, the file goes into its volume, and it starts again |
+| Redis, Valkey | an RDB file (`dump.rdb`, `redis-cli --rdb`) | the database stops, the file goes into its volume once the server's checker read it whole (a cut file, or one from a newer version, is refused), and it starts again |
 
 Any of them may be gzipped or zstd-compressed; the format is read from
 the file itself. Not taken: `pg_dumpall` files, pg_dump's tar and

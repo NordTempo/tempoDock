@@ -763,7 +763,7 @@ func withOutput(out string) string {
 
 func notRunningErr(ss svcScope, err error) error {
 	if errors.Is(err, errNotRunning) {
-		return fmt.Errorf("%s isn't running; start it (deploy or restart) and run the backup again", ss.svc.Name)
+		return fmt.Errorf("%s isn't running; start it (deploy or restart) and try again", ss.svc.Name)
 	}
 	return err
 }

@@ -26,7 +26,7 @@ type Phase =
 
 const loads: Record<Engine, (db: string) => string> = {
   postgres: () =>
-    "Postgres loads it in one transaction: if anything fails, nothing changes, and apps read the old data until it commits. The dump's owners and grants are left out.",
+    "Postgres loads it in one transaction: if anything fails, nothing changes. Apps wait for it to finish. The dump's owners and grants are left out.",
   mysql: (db) =>
     `It loads into the running server. If it fails partway, restore the snapshot to put back what ${db} held.`,
   mongodb: (db) =>
@@ -254,11 +254,9 @@ function Progress({ db, sent }: { db: string; sent: Sent }) {
   const { loaded, total } = sent;
   const pct = total ? Math.floor((loaded / total) * 100) : 0;
   const line =
-    loaded === 0
-      ? `Taking a snapshot of ${db}`
-      : loaded < total
-        ? `Importing ${size(loaded)} of ${size(total)} (${pct}%)`
-        : "Finishing the import";
+    loaded < total
+      ? `Importing ${size(loaded)} of ${size(total)} (${pct}%)`
+      : "Finishing the import";
   return (
     <div className="flex flex-col gap-1.5" aria-live="polite">
       <p className="font-mono text-xs">{line}</p>
@@ -271,7 +269,7 @@ function Progress({ db, sent }: { db: string; sent: Sent }) {
         <div className="h-full bg-prog" style={{ width: `${pct}%` }} />
       </div>
       <p className="text-xs text-mut">
-        Closing this window cancels the import.
+        A snapshot of {db} comes first. Closing this window cancels the import.
       </p>
     </div>
   );

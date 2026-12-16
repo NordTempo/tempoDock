@@ -134,7 +134,9 @@ func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbTemplat
 		return 0, err
 	}
 	defer c.releaseService(ss.svc.ID)
-	if _, err := c.takeClaimed(ctx, ss, safety, vols, nil); err != nil {
+	// The snapshot finishes even if the upload's client goes away, so its
+	// row never stays running.
+	if _, err := c.takeClaimed(context.WithoutCancel(ctx), ss, safety, vols, nil); err != nil {
 		return 0, fmt.Errorf("the snapshot before the import failed, so nothing was imported: %w", err)
 	}
 	if err := c.loadDump(ctx, ss, t, d, target, nil); err != nil {
@@ -186,7 +188,9 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemp
 		return 0, err
 	}
 	ss.svc = svc
-	err = c.restoreInPlaceWith(ctx, ss, safety, safetyVols, back, "write the dump in", func(ctx context.Context) error {
+	// Only the write follows the upload's client: stopping, the snapshot,
+	// putting the data back and starting again run to the end.
+	err = c.restoreInPlaceWith(context.WithoutCancel(ctx), ss, safety, safetyVols, back, "write the dump in", func(context.Context) error {
 		return c.loadDump(ctx, ss, t, d, dbimport.Target{DataDir: t.mountPath}, []node.Mount{{Volume: data, Path: t.mountPath}})
 	}, nil)
 	if err == nil {

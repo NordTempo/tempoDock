@@ -348,8 +348,9 @@ const shell = `set -eu
 if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
 `
 
-// pgClear empties the database inside the import's transaction: every
-// schema but the system's is dropped, and public made anew as a new
+// pgClear empties the database inside the import's transaction: its
+// large objects, publications and every schema but the system's are
+// dropped, and public made anew as a new
 // database has it (owned by pg_database_owner, usable by all), with
 // pg_stat_statements again if it was there (the Data panel's query
 // stats read it). Nothing is gone unless the import commits.
@@ -358,6 +359,10 @@ DECLARE
   s text;
   stats boolean := EXISTS (SELECT FROM pg_extension WHERE extname = 'pg_stat_statements');
 BEGIN
+  PERFORM lo_unlink(oid) FROM pg_largeobject_metadata;
+  FOR s IN SELECT pubname FROM pg_publication LOOP
+    EXECUTE format('DROP PUBLICATION %I', s);
+  END LOOP;
   FOR s IN SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname <> 'information_schema' LOOP
     EXECUTE format('DROP SCHEMA %I CASCADE', s);
   END LOOP;
@@ -377,9 +382,12 @@ $dock$;
 // without a COMMIT (an error, a cut upload) rolls everything back. The
 // session's keepalives end it within about 25 seconds when its client
 // vanishes without closing (a cancelled job), so a cancel never leaves
-// the transaction holding its locks.
+// the transaction holding its locks. The clear locks every table until
+// the commit, so apps wait for the import; its lock timeout makes it
+// give up, rather than queue every app query behind it, when an app
+// holds a table in a long transaction.
 const pgLoad = `{
-  printf 'SET client_min_messages = warning;\nSET tcp_keepalives_idle = 10;\nSET tcp_keepalives_interval = 5;\nSET tcp_keepalives_count = 3;\nBEGIN;\n'
+  printf 'SET client_min_messages = warning;\nSET tcp_keepalives_idle = 10;\nSET tcp_keepalives_interval = 5;\nSET tcp_keepalives_count = 3;\nSET lock_timeout = '"'"'10s'"'"';\nBEGIN;\n'
   cat <<'DOCKSQL'
 ` + pgClear + `DOCKSQL
   if [ "$DOCK_FORMAT" = postgres-custom ]; then
@@ -422,11 +430,17 @@ mongorestore --host="$DOCK_DB_HOST" --port="$DOCK_DB_PORT" --authenticationDatab
 
 // redisLoad writes the RDB as the AOF base of the stopped server's
 // volume (Redis with appendonly reads its AOF, not a plain dump.rdb),
-// replacing what was there.
+// replacing what was there once the server's own checker read it whole.
 const redisLoad = `cd "$DOCK_DATA"
 rm -rf appendonlydir.new
 mkdir appendonlydir.new
 cat > appendonlydir.new/appendonly.aof.1.base.rdb
+if ! "$(command -v valkey-check-rdb || command -v redis-check-rdb)" appendonlydir.new/appendonly.aof.1.base.rdb > /tmp/dock-check.out 2>&1; then
+  rm -rf appendonlydir.new
+  tail -n 4 /tmp/dock-check.out >&2
+  echo "the server can't load this RDB (cut short, or from a newer version)" >&2
+  exit 1
+fi
 printf 'file appendonly.aof.1.base.rdb seq 1 type b\n' > appendonlydir.new/appendonly.aof.manifest
 rm -rf appendonlydir dump.rdb
 mv appendonlydir.new appendonlydir

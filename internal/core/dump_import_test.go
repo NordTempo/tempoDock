@@ -35,7 +35,9 @@ func TestHeldDumpImport(t *testing.T) {
 		t.Fatalf("request: %+v %+v", r, args)
 	}
 	out, err := h.c.DecideRequest(h.ctx, h.admin, le.Request, true, apitypes.DecideAccessRequest{})
-	if err != nil || (out.Status != apitypes.RequestDone && out.Status != apitypes.RequestFailed) || len(h.heldFiles()) != 0 {
+	// The fake runtime runs no database: the import got as far as finding
+	// it not running, so it read the kept file.
+	if err != nil || out.Status != apitypes.RequestFailed || !strings.Contains(out.Error, "db isn't running") || len(h.heldFiles()) != 0 {
 		t.Fatalf("approve: %+v %v, files %v", out, err, h.heldFiles())
 	}
 }

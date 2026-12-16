@@ -945,11 +945,11 @@ func (c *Core) beginUpload(ss svcScope) (done func(), err error) {
 	_, busy := c.uploads[ss.svc.ID]
 	switch {
 	case busy:
-		return nil, errf(apitypes.CodeDeployInProgress, "a source upload for %s is already in progress; wait for it to finish", ss)
+		return nil, errf(apitypes.CodeDeployInProgress, "an upload to %s is already in progress; wait for it to finish", ss)
 	case own >= maxOrgUploads:
-		return nil, errf(apitypes.CodeConflict, "%d source uploads of this organization are already in progress; try again when one has finished", own)
+		return nil, errf(apitypes.CodeConflict, "%d uploads of this organization are already in progress; try again when one has finished", own)
 	case len(c.uploads) >= maxConcurrentUploads:
-		return nil, errf(apitypes.CodeConflict, "%d source uploads are already in progress on this server; try again in a moment", len(c.uploads))
+		return nil, errf(apitypes.CodeConflict, "%d uploads are already in progress on this server; try again in a moment", len(c.uploads))
 	}
 	c.uploads[ss.svc.ID] = org
 	return func() {

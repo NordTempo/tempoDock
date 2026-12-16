@@ -21,6 +21,8 @@ const pgDump = `--
 \restrict AbC123
 
 SET statement_timeout = 0;
+SAVEPOINT a;
+ROLLBACK TO SAVEPOINT a;
 SELECT pg_catalog.set_config('search_path', '', false);
 
 --
@@ -77,6 +79,7 @@ func TestFilterPostgres(t *testing.T) {
 	}
 	for _, kept := range []string{
 		"SET statement_timeout = 0;",
+		"ROLLBACK TO SAVEPOINT a;",
 		"GRANT SELECT ON t TO x; -- inside a body: kept",
 		"RETURN 'it''s; fine';",
 		"note text DEFAULT E'a\\'; GRANT x' /* ; */",
@@ -100,6 +103,9 @@ func TestFilterPostgresRefuses(t *testing.T) {
 		"cut in a body":         "CREATE FUNCTION f() AS $$ SELECT 1; ",
 		"shell command":         "SELECT 1;\n\\! rm -rf /\n",
 		"command mid-statement": "SELECT 1 \\gexec\n",
+		"rollback":              "CREATE TABLE t (id int);\nROLLBACK;\nCREATE TABLE u (id int);\n",
+		"end":                   "END TRANSACTION;\n",
+		"stdin in a literal":    "COPY (SELECT 'FROM stdin') TO STDOUT;\n\\! id\n\\.\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := filter(t, in)

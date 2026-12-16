@@ -236,7 +236,10 @@ func (f *pgFilter) end(p []byte) error {
 	if leftOut(h, f.stmt) {
 		return nil
 	}
-	if bytes.HasPrefix(h, []byte("COPY ")) && copyFromStdin.Match(f.stmt) {
+	if endsTransaction(h) {
+		return Problem(fmt.Sprintf("line %d: the dump ends its transaction itself (%s); an import runs in one transaction of its own, so take that line out", f.line, bytes.TrimRight(h, " ;")))
+	}
+	if bytes.HasPrefix(h, []byte("COPY ")) && copyFromStdin.Match(unquoted(f.stmt)) {
 		f.copying = true
 	}
 	_, err := f.w.Write(f.stmt)
@@ -244,7 +247,9 @@ func (f *pgFilter) end(p []byte) error {
 }
 
 var (
-	copyFromStdin = regexp.MustCompile(`(?is)\bFROM\s+STDIN\b`)
+	// copyFromStdin is COPY's one form that reads data from the dump:
+	// a table, its columns, FROM STDIN (quoted text taken out first).
+	copyFromStdin = regexp.MustCompile(`(?is)^\s*COPY\s+[^()]*?(\([^()]*\))?\s*FROM\s+STDIN\b`)
 	ownerTo       = regexp.MustCompile(`(?is)\sOWNER\s+TO\s+("(?:[^"]|"")+"|[a-z_][a-z0-9_$]*)\s*;\s*$`)
 	// leftOutHeads are the statements the import leaves out, by their
 	// first words (upper case, single spaces).
@@ -257,6 +262,66 @@ var (
 		[]byte("BEGIN;"), []byte("BEGIN TRANSACTION"), []byte("BEGIN WORK"), []byte("START TRANSACTION"), []byte("COMMIT"),
 	}
 )
+
+// endsTransaction says whether a statement starting with h ends the
+// transaction (ROLLBACK TO a savepoint doesn't).
+func endsTransaction(h []byte) bool {
+	for _, p := range []string{"END;", "END ", "ABORT", "PREPARE TRANSACTION", "ROLLBACK;", "ROLLBACK AND", "ROLLBACK PREPARED"} {
+		if bytes.HasPrefix(h, []byte(p)) {
+			return true
+		}
+	}
+	for _, p := range []string{"ROLLBACK ", "ROLLBACK WORK ", "ROLLBACK TRANSACTION "} {
+		if rest, ok := bytes.CutPrefix(h, []byte(p)); ok && !bytes.HasPrefix(rest, []byte("TO ")) && !bytes.HasPrefix(rest, []byte("WORK ")) && !bytes.HasPrefix(rest, []byte("TRANSACTION ")) {
+			return true
+		}
+	}
+	return false
+}
+
+// unquoted is stmt with every quoted string, identifier, dollar-quoted
+// body and comment replaced by x, for matching its keywords.
+func unquoted(stmt []byte) []byte {
+	out := make([]byte, 0, len(stmt))
+	for i := 0; i < len(stmt); i++ {
+		c := stmt[i]
+		end := -1
+		switch {
+		case c == '-' && i+1 < len(stmt) && stmt[i+1] == '-':
+			end = bytes.IndexByte(stmt[i:], '\n')
+		case c == '/' && i+1 < len(stmt) && stmt[i+1] == '*':
+			if j := bytes.Index(stmt[i+2:], []byte("*/")); j >= 0 {
+				end = j + 3
+			}
+		case c == '\'' || c == '"':
+			escape := c == '\'' && i > 0 && (stmt[i-1] == 'E' || stmt[i-1] == 'e')
+			for j := i + 1; j < len(stmt); j++ {
+				if escape && stmt[j] == '\\' {
+					j++
+				} else if stmt[j] == c {
+					end = j - i
+					break
+				}
+			}
+		case c == '$' && (i == 0 || !identChar(stmt[i-1])):
+			if tag, ok := dollarTag(stmt[i+1:]); ok {
+				closing := append(append([]byte{'$'}, tag...), '$')
+				if j := bytes.Index(stmt[i+len(closing):], closing); j >= 0 {
+					end = j + 2*len(closing) - 1
+				}
+			}
+		default:
+			out = append(out, c)
+			continue
+		}
+		if end < 0 {
+			return append(out, 'x')
+		}
+		out = append(out, 'x')
+		i += end
+	}
+	return out
+}
 
 func leftOut(h, stmt []byte) bool {
 	for _, p := range leftOutHeads {

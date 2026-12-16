@@ -109,7 +109,7 @@ func TestIntegrationImportPostgres(t *testing.T) {
 	}
 
 	// A custom-format dump of the database itself goes back in.
-	psql("INSERT INTO billing.invoices VALUES (9, 'nine')")
+	psql("INSERT INTO billing.invoices VALUES (9, 'nine'); SELECT lo_from_bytea(4242, 'blob');")
 	custom, err := base64.StdEncoding.DecodeString(execIn(t, c, db, "sh", "-c", "pg_dump -Fc -U postgres app | base64 | tr -d '\\n'"))
 	if err != nil {
 		t.Fatal(err)
@@ -123,6 +123,9 @@ func TestIntegrationImportPostgres(t *testing.T) {
 	}
 	if out := psql("SELECT count(*) FROM billing.invoices"); out != "4" {
 		t.Fatalf("custom import: %s rows", out)
+	}
+	if out := psql("SELECT convert_from(lo_get(4242), 'UTF8')"); out != "blob" {
+		t.Fatalf("large object after the import: %q", out)
 	}
 }
 
@@ -197,13 +200,22 @@ func TestIntegrationImportOthers(t *testing.T) {
 		if res.Format != "redis-rdb" {
 			t.Fatalf("format %s", res.Format)
 		}
-		for start := time.Now(); ; time.Sleep(500 * time.Millisecond) {
-			if out := cli("GET", "greeting"); out == "hello" {
-				break
-			} else if time.Since(start) > time.Minute {
-				t.Fatalf("after the import: %q", out)
+		waitGreeting := func(when string) {
+			for start := time.Now(); ; time.Sleep(500 * time.Millisecond) {
+				if out := cli("GET", "greeting"); out == "hello" {
+					return
+				} else if time.Since(start) > time.Minute {
+					t.Fatalf("%s: %q", when, out)
+				}
 			}
 		}
+		waitGreeting("after the import")
+
+		// A cut RDB is refused before it replaces anything.
+		if _, err := c.ImportDump(ctx, testSystem, db, "cut.rdb", strings.NewReader(string(rdb[:len(rdb)-12]))); err == nil || !strings.Contains(err.Error(), "can't load this RDB") {
+			t.Fatalf("a cut RDB: %v", err)
+		}
+		waitGreeting("after a refused import")
 	})
 }
 

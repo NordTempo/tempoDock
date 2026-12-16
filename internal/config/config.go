@@ -53,7 +53,8 @@ type Config struct {
 	// (<service>-<project>[-<env>]-<random>.<base>, ADR 0087).
 	// Requires a wildcard DNS record pointing at PublicIP.
 	BaseDomain string `toml:"base_domain"`
-	// MaxUploadMB caps source uploads (`dock deploy` tarballs).
+	// MaxUploadMB caps source uploads (`dock deploy` tarballs) and dumps
+	// kept for a locked environment's approval.
 	MaxUploadMB int `toml:"max_upload_mb"`
 	// HostPorts is the range of 127.0.0.1 ports published app containers are
 	// bound to. Each release gets a fixed port so routes survive container

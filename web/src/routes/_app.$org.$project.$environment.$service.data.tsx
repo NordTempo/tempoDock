@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense, useMemo, useState } from "react";
+import { useService } from "../data/queries";
 import { ImportDrop } from "../features/backups/ImportDrop";
 import { ConnectHint } from "../features/connect/ConnectHint";
 import { DataSourceContext } from "../features/data/api";
@@ -19,7 +20,7 @@ const ImportDialog = lazy(() => import("../features/backups/ImportDialog"));
 // SQL tab. Everything the panel shows is in the URL:
 // /shop/staging/postgres/data?table=public.orders&order=-total&filter=[...]
 // A line above the panel shows `dock connect` for the service; an empty
-// database takes a dropped dump.
+// template database takes a dropped dump.
 
 export const Route = createFileRoute(
   "/_app/$org/$project/$environment/$service/data",
@@ -38,6 +39,7 @@ function DataTab() {
   );
   const source = useMemo(() => serviceSource(ref), [ref]);
   const [dropped, setDropped] = useState<{ file: File; engine: DataEngine }>();
+  const template = !!useService(ref).service.template;
   return (
     <div className="dock-g flex flex-col gap-3">
       <ConnectHint serviceRef={ref} />
@@ -46,13 +48,17 @@ function DataTab() {
           view={searchView(search)}
           onView={(next) => navigate({ search: viewSearch(next) })}
           className="h-[calc(100vh-276px)] min-h-[480px]"
-          empty={(engine) => (
-            <ImportDrop
-              serviceRef={ref}
-              engine={engine}
-              onFile={(file) => setDropped({ file, engine })}
-            />
-          )}
+          empty={
+            template
+              ? (engine) => (
+                  <ImportDrop
+                    serviceRef={ref}
+                    engine={engine}
+                    onFile={(file) => setDropped({ file, engine })}
+                  />
+                )
+              : undefined
+          }
         />
       </DataSourceContext>
       {dropped && (
