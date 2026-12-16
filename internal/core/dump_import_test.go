@@ -15,8 +15,8 @@ import (
 // which goes with the request.
 func TestHeldDumpImport(t *testing.T) {
 	h := newRequestHarness(t)
-	h.service("db", apitypes.CreateServiceRequest{Template: apitypes.TemplatePostgres})
-	db := ServiceRef{"shop", "production", "db"}
+	db := h.service("db", apitypes.CreateServiceRequest{Template: apitypes.TemplatePostgres})
+	h.waitStatus(db, 1, apitypes.ReleaseActive)
 
 	_, err := h.c.ImportDump(h.ctx, h.agent, db, "shop.archive", strings.NewReader("\x6d\xe2\x99\x81mongo"))
 	if CodeOf(err) != apitypes.CodeValidation || len(h.heldFiles()) != 0 {
@@ -35,9 +35,9 @@ func TestHeldDumpImport(t *testing.T) {
 		t.Fatalf("request: %+v %+v", r, args)
 	}
 	out, err := h.c.DecideRequest(h.ctx, h.admin, le.Request, true, apitypes.DecideAccessRequest{})
-	// The fake runtime runs no database: the import got as far as finding
-	// it not running, so it read the kept file.
-	if err != nil || out.Status != apitypes.RequestFailed || !strings.Contains(out.Error, "db isn't running") || len(h.heldFiles()) != 0 {
+	var res apitypes.DumpImport
+	_ = json.Unmarshal(out.Result, &res)
+	if err != nil || out.Status != apitypes.RequestDone || res.Format != "postgres-sql" || res.DumpBytes != 25 || len(h.heldFiles()) != 0 {
 		t.Fatalf("approve: %+v %v, files %v", out, err, h.heldFiles())
 	}
 }
