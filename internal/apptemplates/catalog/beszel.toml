@@ -1,0 +1,21 @@
+name = "beszel"
+title = "Beszel"
+summary = "Server monitoring hub: resources, Docker stats and alerts"
+category = "monitoring"
+website = "https://beszel.dev"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create the admin user, then add systems; each runs the Beszel agent, which the hub reaches on its port 45876."
+
+[[services]]
+  name = "app"
+  image = "henrygd/beszel:0.21.2@sha256:b0be90bd4aee2993fde763032a5098ce4386fba43cfe5031ec017b8d9e8c97a2"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8090
+  health_check_path = "/api/health"
+  memory_mb = 128
+  volumes = [{ name = "data", mount_path = "/beszel_data" }]
+  [services.values]
+    APP_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"

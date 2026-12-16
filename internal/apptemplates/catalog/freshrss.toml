@@ -1,0 +1,36 @@
+name = "freshrss"
+title = "FreshRSS"
+summary = "Feed reader with apps, filters and many users"
+category = "personal"
+website = "https://freshrss.org"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in with the admin user and password you chose. Mobile apps use the API password, set under Profile."
+
+[[inputs]]
+  key = "ADMIN_USER"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+
+[[inputs]]
+  key = "ADMIN_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "freshrss/freshrss:1.31.0-alpine@sha256:2cf8cb46b968cd39f0690938c66c3bf6604404b5125904a35d439c68c006991e"
+  track = '^\d+\.\d+\.\d+-alpine$'
+  port = 80
+  health_check_path = "/i/"
+  memory_mb = 256
+  volumes = [{ name = "data", mount_path = "/var/www/FreshRSS/data" }, { name = "extensions", mount_path = "/var/www/FreshRSS/extensions" }]
+  [services.values]
+    CRON_MIN = "3,33"
+    TZ = "UTC"
+    TRUSTED_PROXY = "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+    FRESHRSS_INSTALL = "--api-enabled --base-url https://${{app.DOCK_PUBLIC_DOMAIN}} --db-type sqlite --default-user ${{app.ADMIN_USER}} --language en"
+    FRESHRSS_USER = "--api-password ${{app.ADMIN_PASSWORD}} --language en --password ${{app.ADMIN_PASSWORD}} --user ${{app.ADMIN_USER}}"

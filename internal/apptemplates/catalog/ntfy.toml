@@ -1,0 +1,35 @@
+name = "ntfy"
+title = "ntfy"
+summary = "Push notifications over HTTP to your phone and desktop"
+category = "monitoring"
+website = "https://ntfy.sh"
+license = "Apache-2.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Anyone who knows a topic name can publish and subscribe to it unless you set Access to deny-all; add users with `ntfy user add` in a shell (dock run)."
+
+[[inputs]]
+  key = "NTFY_AUTH_DEFAULT_ACCESS"
+  label = "Access"
+  kind = "choice"
+  choices = ["read-write", "read-only", "write-only", "deny-all"]
+  default = "read-write"
+  help = "What people without an account may do"
+
+[[services]]
+  name = "app"
+  image = "binwiederhier/ntfy:v2.38.4@sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 80
+  health_check_path = "/v1/health"
+  memory_mb = 64
+  start_command = '["serve"]'
+  volumes = [{ name = "data", mount_path = "/var/lib/ntfy" }]
+  [services.values]
+    NTFY_BASE_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    NTFY_LISTEN_HTTP = ":80"
+    NTFY_BEHIND_PROXY = "true"
+    NTFY_CACHE_FILE = "/var/lib/ntfy/cache.db"
+    NTFY_AUTH_FILE = "/var/lib/ntfy/user.db"
+    NTFY_ATTACHMENT_CACHE_DIR = "/var/lib/ntfy/attachments"

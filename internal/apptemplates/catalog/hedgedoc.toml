@@ -1,0 +1,31 @@
+name = "hedgedoc"
+title = "HedgeDoc"
+summary = "Collaborative Markdown notes, edited live together"
+category = "docs"
+website = "https://hedgedoc.org"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Register with email and password. CMD_ALLOW_ANONYMOUS=false keeps people without an account out."
+
+[[services]]
+  name = "app"
+  image = "quay.io/hedgedoc/hedgedoc:1.12.3-alpine@sha256:535ae0664a88bdf9017ab2bb4a1b35808509d1be64c75f1b843f4242f3d96a8d"
+  track = '^\d+\.\d+\.\d+-alpine$'
+  port = 3000
+  health_check_path = "/_health"
+  memory_mb = 256
+  depends_on = ["db"]
+  volumes = [{ name = "uploads", mount_path = "/hedgedoc/public/uploads" }]
+  generate = { CMD_SESSION_SECRET = "hex:32" }
+  [services.values]
+    CMD_DB_URL = "${{db.DATABASE_URL}}"
+    CMD_DOMAIN = "${{app.DOCK_PUBLIC_DOMAIN}}"
+    CMD_PROTOCOL_USESSL = "true"
+    CMD_URL_ADDPORT = "false"
+    CMD_PORT = "3000"
+
+[[services]]
+  name = "db"
+  template = "postgres"

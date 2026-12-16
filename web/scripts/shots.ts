@@ -87,6 +87,9 @@ phone (390x844) width, dark mode, into --out as <route>.desktop.png and
   --video           also flow.webm: the routes one after another, desktop
   --hold            keep everything running after the shots, until Ctrl-C
   --wait MS         extra time after a page settles (default 300)
+  --run JS          a script run on each page after it settles, before
+                    the shot (open a dialog, type a search); it may
+                    return a promise
 
 With no route it takes the projects page, a project, a service and its
 logs. Needs Go, pnpm install in web/ and a Chrome or Chromium (CHROME,
@@ -105,6 +108,7 @@ const { values: flags, positionals } = parseArgs({
     video: { type: "boolean", default: false },
     hold: { type: "boolean", default: false },
     wait: { type: "string", default: "300" },
+    run: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
 });
@@ -307,6 +311,10 @@ async function shoot(page: Page) {
     for (const route of routes) {
       try {
         await page.open(base + route, wait);
+        if (flags.run) {
+          await evaluate(page.cdp, flags.run);
+          await sleep(wait);
+        }
       } catch (e) {
         console.log(`shots: ${route}: ${e instanceof Error ? e.message : e}`);
         missing++;

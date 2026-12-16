@@ -61,6 +61,14 @@ type Service struct {
 	Track string `toml:"track,omitempty"`
 }
 
+// Categories are the categories built-in templates use, in the order
+// the picker lists them. Organization templates may name others.
+var Categories = []string{
+	"ai", "analytics", "automation", "chat", "content", "crm", "databases", "dev", "docs",
+	"email", "files", "finance", "internal tools", "media", "monitoring", "personal",
+	"productivity", "security",
+}
+
 //go:embed catalog/*.toml catalog/marks/*.svg
 var files embed.FS
 

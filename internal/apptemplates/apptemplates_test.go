@@ -2,6 +2,7 @@ package apptemplates
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,6 +21,9 @@ func TestCatalog(t *testing.T) {
 		t.Fatalf("catalog has %d templates", len(cat))
 	}
 	for name, tm := range cat {
+		if !slices.Contains(Categories, tm.Category) {
+			t.Errorf("%s: category %q isn't one of %v", name, tm.Category, Categories)
+		}
 		for _, s := range tm.Services {
 			if s.Image != "" && (!strings.Contains(s.Image, "@sha256:") || s.Track == "") {
 				t.Errorf("%s/%s: image %s isn't pinned with a track; run go run ./scripts/templates pin %s", name, s.Name, s.Image, name)

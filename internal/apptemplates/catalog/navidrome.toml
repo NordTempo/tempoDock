@@ -1,0 +1,22 @@
+name = "navidrome"
+title = "Navidrome"
+summary = "Music server and streamer that works with Subsonic apps"
+category = "media"
+website = "https://www.navidrome.org"
+license = "GPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create the admin user. Music goes in the music volume."
+
+[[services]]
+  name = "app"
+  image = "deluan/navidrome:0.65.0@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4"
+  track = '^\d+\.\d+\.\d+$'
+  port = 4533
+  health_check_path = "/ping"
+  memory_mb = 256
+  volumes = [{ name = "data", mount_path = "/data" }, { name = "music", mount_path = "/music" }]
+  [services.values]
+    ND_MUSICFOLDER = "/music"
+    ND_BASEURL = ""

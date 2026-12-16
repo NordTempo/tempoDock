@@ -1,0 +1,35 @@
+name = "gitea"
+title = "Gitea"
+summary = "Git hosting with issues, pull requests, packages and CI"
+category = "dev"
+website = "https://about.gitea.com"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "The first account you register becomes the admin. Git works over HTTPS; SSH isn't available on Dock."
+
+[[services]]
+  name = "app"
+  image = "gitea/gitea:28.4.0@sha256:aa90e8f00b755b0d665214ab9c14447ea44d3190dbe6b6d0cb46cd9c4f55d309"
+  track = '^\d+\.\d+\.\d+$'
+  port = 3000
+  health_check_path = "/api/healthz"
+  memory_mb = 512
+  depends_on = ["db"]
+  volumes = [{ name = "data", mount_path = "/data" }]
+  generate = { GITEA__security__SECRET_KEY = "hex:32", GITEA__security__INTERNAL_TOKEN = "hex:48" }
+  [services.values]
+    GITEA__database__DB_TYPE = "postgres"
+    GITEA__database__HOST = "${{db.DOCK_PRIVATE_DOMAIN}}:5432"
+    GITEA__database__NAME = "${{db.POSTGRES_DB}}"
+    GITEA__database__USER = "${{db.POSTGRES_USER}}"
+    GITEA__database__PASSWD = "${{db.POSTGRES_PASSWORD}}"
+    GITEA__server__DOMAIN = "${{app.DOCK_PUBLIC_DOMAIN}}"
+    GITEA__server__ROOT_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}/"
+    GITEA__server__DISABLE_SSH = "true"
+    GITEA__security__INSTALL_LOCK = "true"
+
+[[services]]
+  name = "db"
+  template = "postgres"

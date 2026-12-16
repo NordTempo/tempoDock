@@ -1,0 +1,19 @@
+name = "trilium"
+title = "Trilium Notes"
+summary = "Hierarchical notes and a personal knowledge base"
+category = "docs"
+website = "https://triliumnotes.org"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to set the password. The desktop app can sync with it."
+
+[[services]]
+  name = "app"
+  image = "triliumnext/trilium:v0.108.1@sha256:a023f1a6ffec527b0c4bff509f2f9a910aabeed7ec9be7858067646b99487bce"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 8080
+  health_check_path = "/api/health-check"
+  memory_mb = 512
+  volumes = [{ name = "data", mount_path = "/home/node/trilium-data" }]

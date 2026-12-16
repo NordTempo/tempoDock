@@ -1,0 +1,33 @@
+name = "pgadmin"
+title = "pgAdmin"
+summary = "Manage Postgres databases in the browser"
+category = "dev"
+website = "https://www.pgadmin.org"
+license = "PostgreSQL"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in with the email and password you chose. Reach a database in the project by its service name on port 5432."
+
+[[inputs]]
+  key = "PGADMIN_DEFAULT_EMAIL"
+  label = "Email"
+  kind = "email"
+
+[[inputs]]
+  key = "PGADMIN_DEFAULT_PASSWORD"
+  label = "Password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "dpage/pgadmin4:9.20@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077"
+  track = '^\d+\.\d+$'
+  port = 8080
+  health_check_path = "/misc/ping"
+  health_check_timeout_seconds = 180
+  memory_mb = 384
+  volumes = [{ name = "data", mount_path = "/var/lib/pgadmin" }]
+  [services.values]
+    PGADMIN_LISTEN_PORT = "8080"
+    PGADMIN_CONFIG_ENHANCED_COOKIE_PROTECTION = "False"

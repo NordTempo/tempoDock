@@ -1,0 +1,20 @@
+name = "homebox"
+title = "Homebox"
+summary = "Home inventory: what you own, where it is, warranties"
+category = "personal"
+website = "https://homebox.software"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Register your account, then set HBOX_OPTIONS_ALLOW_REGISTRATION=false if nobody else should."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/sysadminsmedia/homebox:0.27.1@sha256:9d0b64776c694f018c0ca06faf52105a33ca376024f46bb58e6ab0e2b728bb61"
+  track = '^\d+\.\d+\.\d+$'
+  port = 7745
+  health_check_path = "/api/v1/status"
+  memory_mb = 128
+  volumes = [{ name = "data", mount_path = "/data" }]
+  generate = { HBOX_AUTH_API_KEY_PEPPER = "hex:32" }
