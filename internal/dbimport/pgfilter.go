@@ -222,7 +222,7 @@ func (f *pgFilter) hold(p []byte) error {
 		return nil
 	}
 	h := head(f.stmt)
-	if len(h) == 0 {
+	if f.blank {
 		// Blanks and comments before a statement: whole ones go on ahead
 		// of it; one this long that is still open hides what follows.
 		if f.state != lexNormal {
@@ -335,8 +335,8 @@ func unquoted(stmt []byte) []byte {
 		case c == '-' && i+1 < len(stmt) && stmt[i+1] == '-':
 			end = bytes.IndexByte(stmt[i:], '\n')
 		case c == '/' && i+1 < len(stmt) && stmt[i+1] == '*':
-			if j := bytes.Index(stmt[i+2:], []byte("*/")); j >= 0 {
-				end = j + 3
+			if j := blockEnd(stmt[i:]); j >= 0 {
+				end = j - 1
 			}
 		case c == '\'' || c == '"':
 			escape := c == '\'' && i > 0 && (stmt[i-1] == 'E' || stmt[i-1] == 'e')
@@ -391,6 +391,25 @@ func leftOutHead(h []byte) bool {
 	return false
 }
 
+// blockEnd is the length of the block comment s starts with, nested
+// ones inside it included, or -1 when it doesn't end in s.
+func blockEnd(s []byte) int {
+	depth := 0
+	for i := 0; i+1 < len(s); i++ {
+		switch {
+		case s[i] == '/' && s[i+1] == '*':
+			depth++
+			i++
+		case s[i] == '*' && s[i+1] == '/':
+			i++
+			if depth--; depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return -1
+}
+
 // head is the start of a statement without leading whitespace and
 // comments, its words upper-cased and separated by single spaces.
 func head(stmt []byte) []byte {
@@ -406,11 +425,11 @@ func head(stmt []byte) []byte {
 			s = s[i+1:]
 			continue
 		case bytes.HasPrefix(s, []byte("/*")):
-			i := bytes.Index(s, []byte("*/"))
+			i := blockEnd(s)
 			if i < 0 {
 				return nil
 			}
-			s = s[i+2:]
+			s = s[i:]
 			continue
 		}
 		break

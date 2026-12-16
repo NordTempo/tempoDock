@@ -110,6 +110,7 @@ func TestFilterPostgresRefuses(t *testing.T) {
 		"long alter":                      "ALTER TABLE t\n" + strings.Repeat("  \n", maxHeld/3+1) + "OWNER TO eve;\n",
 		"long open comment, then a grant": "/*" + strings.Repeat("  \n", maxHeld/3+1) + "*/ GRANT ALL ON t TO eve;\n",
 		"long open comment, then end":     "/*" + strings.Repeat("  \n", maxHeld/3+1) + "*/ END;\n",
+		"long nested comment, then end":   "/* outer /* inner */\n" + strings.Repeat("x\n", maxHeld/2+1) + "*/ END;\nSELECT 1;\n",
 		"cut in a comment":                "CREATE TABLE t (id int);\n/* unfinished",
 		"cut in an atomic body":           "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1;\n",
 	} {
@@ -142,6 +143,13 @@ func TestFilterPostgresEdges(t *testing.T) {
 	var out bytes.Buffer
 	if err := filterPostgres(&out, bufio.NewReaderSize(strings.NewReader(in), 256)); err != nil || out.String() != strings.TrimSuffix(in, "\n") {
 		t.Fatalf("E'' across the boundary: %v\n%q", err, out.String())
+	}
+}
+
+func TestFilterPostgresNestedComment(t *testing.T) {
+	out, err := filter(t, "/* a /* b */ c */ GRANT ALL ON t TO eve;\nSELECT 1;\n")
+	if err != nil || strings.Contains(out, "GRANT") || !strings.HasSuffix(out, "SELECT 1;") {
+		t.Fatalf("%v: %q", err, out)
 	}
 }
 
