@@ -1,0 +1,40 @@
+name = "healthchecks"
+title = "Healthchecks"
+summary = "Cron job monitoring: alerts when a job doesn't check in"
+category = "monitoring"
+website = "https://healthchecks.io"
+license = "BSD-3-Clause"
+revision = 1
+main = "app"
+domain = true
+notes = "Create your user with `./manage.py createsuperuser` in a shell (dock run), then sign in. Sign-ups and sign-in links need email: set the EMAIL_ variables first."
+
+[[inputs]]
+  key = "REGISTRATION_OPEN"
+  label = "Sign-ups"
+  kind = "choice"
+  choices = ["True", "False"]
+  default = "False"
+
+[[services]]
+  name = "app"
+  image = "healthchecks/healthchecks:v5.1@sha256:b9bbb91f605a57715808cb0c356e7e426727cd0223cc4138d1d2ef07b073f09b"
+  track = '^v\d+\.\d+(\.\d+)?$'
+  port = 8000
+  health_check_path = "/api/v3/status/"
+  memory_mb = 512
+  depends_on = ["db"]
+  generate = { SECRET_KEY = "hex:32" }
+  [services.values]
+    DB = "postgres"
+    DB_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    DB_NAME = "${{db.POSTGRES_DB}}"
+    DB_USER = "${{db.POSTGRES_USER}}"
+    DB_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+    SITE_ROOT = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    ALLOWED_HOSTS = "*"
+    DEBUG = "False"
+
+[[services]]
+  name = "db"
+  template = "postgres"

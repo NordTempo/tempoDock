@@ -1,0 +1,19 @@
+name = "audiobookshelf"
+title = "Audiobookshelf"
+summary = "Audiobook and podcast server with apps and progress sync"
+category = "media"
+website = "https://www.audiobookshelf.org"
+license = "GPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create the root user. Add books to the audiobooks volume, or let it download podcasts."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/advplyr/audiobookshelf:2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed"
+  track = '^\d+\.\d+\.\d+$'
+  port = 80
+  health_check_path = "/healthcheck"
+  memory_mb = 256
+  volumes = [{ name = "config", mount_path = "/config" }, { name = "metadata", mount_path = "/metadata" }, { name = "audiobooks", mount_path = "/audiobooks" }, { name = "podcasts", mount_path = "/podcasts" }]

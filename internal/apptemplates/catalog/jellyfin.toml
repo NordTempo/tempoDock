@@ -1,0 +1,22 @@
+name = "jellyfin"
+title = "Jellyfin"
+summary = "Media server for your films, shows and music"
+category = "media"
+website = "https://jellyfin.org"
+license = "GPL-2.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create the admin user and add libraries from /media. Transcoding runs on the CPU."
+
+[[services]]
+  name = "app"
+  image = "jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"
+  track = '^\d+\.\d+$'
+  port = 8096
+  health_check_path = "/health"
+  health_check_timeout_seconds = 180
+  memory_mb = 1024
+  volumes = [{ name = "config", mount_path = "/config" }, { name = "cache", mount_path = "/cache" }, { name = "media", mount_path = "/media" }]
+  [services.values]
+    JELLYFIN_PublishedServerUrl = "https://${{app.DOCK_PUBLIC_DOMAIN}}"

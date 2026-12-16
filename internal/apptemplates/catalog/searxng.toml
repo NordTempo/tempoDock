@@ -1,0 +1,22 @@
+name = "searxng"
+title = "SearXNG"
+summary = "Metasearch engine that keeps your searches private"
+category = "personal"
+website = "https://docs.searxng.org"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Settings are in /etc/searxng/settings.yml on the config volume, written on first start."
+
+[[services]]
+  name = "app"
+  image = "searxng/searxng:2026.12.12-782b59810@sha256:d48dcf140e2ab93a253f4ecf68dde0eff4b358e7ca411b255827a5b3063b3fb2"
+  track = '^\d{4}\.\d+\.\d+-[0-9a-f]+$'
+  port = 8080
+  health_check_path = "/healthz"
+  memory_mb = 256
+  volumes = [{ name = "config", mount_path = "/etc/searxng" }, { name = "cache", mount_path = "/var/cache/searxng" }]
+  generate = { SEARXNG_SECRET = "hex:32" }
+  [services.values]
+    SEARXNG_BASE_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}/"

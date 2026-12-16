@@ -1,0 +1,24 @@
+name = "code-server"
+title = "code-server"
+summary = "VS Code in the browser"
+category = "dev"
+website = "https://coder.com/docs/code-server"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in with the password you chose. Your files and extensions live in the home volume."
+
+[[inputs]]
+  key = "PASSWORD"
+  label = "Password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "codercom/code-server:4.150.0@sha256:7d9dc40e24bc3629179e3faf6902b3878b2947897e1c0ffa57e4f9b4fe201ceb"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8080
+  health_check_path = "/healthz"
+  memory_mb = 1024
+  volumes = [{ name = "home", mount_path = "/home/coder" }]

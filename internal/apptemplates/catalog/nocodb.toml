@@ -1,0 +1,30 @@
+name = "nocodb"
+title = "NocoDB"
+summary = "Spreadsheet-style databases with forms, views and an API"
+category = "internal tools"
+website = "https://nocodb.com"
+license = "Sustainable Use License (source available)"
+revision = 1
+main = "app"
+domain = true
+notes = "The first account you sign up with becomes the super admin."
+
+[[services]]
+  name = "app"
+  image = "nocodb/nocodb:2026.11.0@sha256:f843d5aa8daa3bf6556a2e5ef210658af1b3c2103fba59010fb000cbdb770759"
+  track = '^\d{4}\.\d+\.\d+$'
+  port = 8080
+  health_check_path = "/api/v1/health"
+  health_check_timeout_seconds = 180
+  memory_mb = 1024
+  depends_on = ["db"]
+  volumes = [{ name = "data", mount_path = "/usr/app/data" }]
+  generate = { NC_AUTH_JWT_SECRET = "hex:32" }
+  [services.values]
+    NC_DB = "pg://${{db.DOCK_PRIVATE_DOMAIN}}:5432?u=${{db.POSTGRES_USER}}&p=${{db.POSTGRES_PASSWORD}}&d=${{db.POSTGRES_DB}}"
+    NC_PUBLIC_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    NC_DISABLE_TELE = "true"
+
+[[services]]
+  name = "db"
+  template = "postgres"

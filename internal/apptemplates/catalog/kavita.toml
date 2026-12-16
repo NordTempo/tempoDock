@@ -1,0 +1,19 @@
+name = "kavita"
+title = "Kavita"
+summary = "Reading server for manga, comics and books"
+category = "media"
+website = "https://www.kavitareader.com"
+license = "GPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create the admin user, then add libraries from /library."
+
+[[services]]
+  name = "app"
+  image = "jvmilazz0/kavita:0.9.1@sha256:31181a32f0dda73cae68721867028a7253d57881b58bea5754cd9e578e75421a"
+  track = '^\d+\.\d+\.\d+$'
+  port = 5000
+  health_check_path = "/api/health"
+  memory_mb = 512
+  volumes = [{ name = "config", mount_path = "/kavita/config" }, { name = "library", mount_path = "/library" }]

@@ -1,0 +1,18 @@
+name = "drawio"
+title = "draw.io"
+summary = "Diagram editor for flowcharts, architecture and whiteboards"
+category = "productivity"
+website = "https://www.drawio.com"
+license = "Apache-2.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Diagrams are saved in the browser or to your device; the service only serves the editor."
+
+[[services]]
+  name = "app"
+  image = "jgraph/drawio:32.8.8@sha256:2501a8a47aa0e4900dffb47803baccc2695d10d62d6ebc1180a6f8c18c0d3eb8"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8080
+  health_check_timeout_seconds = 120
+  memory_mb = 512

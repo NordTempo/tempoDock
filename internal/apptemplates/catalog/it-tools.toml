@@ -1,0 +1,17 @@
+name = "it-tools"
+title = "IT Tools"
+summary = "Handy tools for developers: encoders, converters, generators"
+category = "dev"
+website = "https://it-tools.tech"
+license = "GPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Everything runs in the browser; the service only serves the page."
+
+[[services]]
+  name = "app"
+  image = "corentinth/it-tools:2024.10.22-7ca5933@sha256:8b8128748339583ca951af03dfe02a9a4d7363f61a216226fc28030731a5a61f"
+  track = '^\d{4}\.\d+\.\d+-[0-9a-f]+$'
+  port = 80
+  memory_mb = 64

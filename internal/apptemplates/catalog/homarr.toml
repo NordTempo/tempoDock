@@ -1,0 +1,21 @@
+name = "homarr"
+title = "Homarr"
+summary = "Dashboard for your services with widgets and integrations"
+category = "personal"
+website = "https://homarr.dev"
+license = "Apache-2.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to create the admin user during onboarding."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 7575
+  health_check_timeout_seconds = 180
+  memory_mb = 512
+  start_command = "PORT=3000 exec /app/entrypoint.sh sh run.sh"
+  volumes = [{ name = "data", mount_path = "/appdata" }]
+  generate = { SECRET_ENCRYPTION_KEY = "hex:32" }

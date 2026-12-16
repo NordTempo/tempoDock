@@ -168,6 +168,7 @@ decided.
 | [2026-12-16-clickhouse-and-libsql](2026-12-16-clickhouse-and-libsql.md) | ClickHouse and libSQL as database templates | accepted |
 | [2026-12-16-dns-providers](2026-12-16-dns-providers.md) | DNS providers besides Cloudflare | accepted |
 | [2026-12-16-import-a-dump](2026-12-16-import-a-dump.md) | Import a dump into a database | accepted |
+| [2026-12-16-larger-app-catalog](2026-12-16-larger-app-catalog.md) | A larger app catalog | accepted |
 | [2026-12-16-recover-from-sftp-webdav](2026-12-16-recover-from-sftp-webdav.md) | Recover a lost server from SFTP and WebDAV backups | accepted |
 | [2026-12-16-watch-paths](2026-12-16-watch-paths.md) | Watch paths | accepted |
 

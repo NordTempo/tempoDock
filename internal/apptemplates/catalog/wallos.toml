@@ -1,0 +1,20 @@
+name = "wallos"
+title = "Wallos"
+summary = "Tracks your subscriptions and what they cost"
+category = "personal"
+website = "https://wallosapp.com"
+license = "GPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Open it to register the first user, who becomes the admin."
+
+[[services]]
+  name = "app"
+  image = "bellamy/wallos:6.2.0@sha256:2bafb54e0068af7a7841a4d88769c485ae6d155c4b7fcfcf3f1086dfb6621842"
+  track = '^\d+\.\d+\.\d+$'
+  port = 80
+  memory_mb = 128
+  volumes = [{ name = "db", mount_path = "/var/www/html/db" }, { name = "logos", mount_path = "/var/www/html/images/uploads/logos" }]
+  [services.values]
+    TZ = "UTC"

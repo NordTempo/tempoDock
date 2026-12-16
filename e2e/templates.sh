@@ -28,6 +28,9 @@ inputs() {
 		else "--set=\(.key)=e2e" end'
 }
 
+errf=$(mktemp)
+trap 'rm -f "$errf"' EXIT
+
 for name in "${names[@]}"; do
 	P="tpl-$name"
 	P=${P:0:32}
@@ -35,8 +38,10 @@ for name in "${names[@]}"; do
 	dk project create "$P" >/dev/null 2>&1
 	mapfile -t sets < <(inputs "$name")
 	start=$(date +%s)
-	if ! out=$(dk template use "$name" -p "$P" -e production "${sets[@]}" --json 2>&1); then
-		fail "$name: template use: $(tail -3 <<<"$out")"
+	if ! out=$(dk template use "$name" -p "$P" -e production "${sets[@]}" --json 2>"$errf"); then
+		fail "$name: template use: $(tail -3 "$errf")"
+	elif ! jq -e .services <<<"$out" >/dev/null 2>&1; then
+		fail "$name: template use printed no JSON result: $(head -c 300 <<<"$out")"
 	else
 		took=$(($(date +%s) - start))
 		bad=$(jq -r '.releases[] | select(.status != "active") | "\(.service) r\(.number) \(.status): \(.error // "")"' <<<"$out")

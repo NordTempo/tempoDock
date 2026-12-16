@@ -1,0 +1,46 @@
+name = "influxdb"
+title = "InfluxDB"
+summary = "Time series database for metrics, events and sensors"
+category = "databases"
+website = "https://www.influxdata.com"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in with the user and password you chose. The API token is the DOCKER_INFLUXDB_INIT_ADMIN_TOKEN variable."
+
+[[inputs]]
+  key = "DOCKER_INFLUXDB_INIT_USERNAME"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+
+[[inputs]]
+  key = "DOCKER_INFLUXDB_INIT_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+  help = "At least 8 characters"
+
+[[inputs]]
+  key = "DOCKER_INFLUXDB_INIT_ORG"
+  label = "Organization"
+  kind = "text"
+  default = "main"
+
+[[inputs]]
+  key = "DOCKER_INFLUXDB_INIT_BUCKET"
+  label = "First bucket"
+  kind = "text"
+  default = "default"
+
+[[services]]
+  name = "app"
+  image = "influxdb:2.10.3-alpine@sha256:cc97594eb3ee5543f1d3a7cd86f77cb3e9eac03247d4f1ef4d9a150a65bcaf38"
+  track = '^2\.\d+\.\d+-alpine$'
+  port = 8086
+  health_check_path = "/health"
+  memory_mb = 512
+  volumes = [{ name = "data", mount_path = "/var/lib/influxdb2" }, { name = "config", mount_path = "/etc/influxdb2" }]
+  generate = { DOCKER_INFLUXDB_INIT_ADMIN_TOKEN = "hex:32" }
+  [services.values]
+    DOCKER_INFLUXDB_INIT_MODE = "setup"

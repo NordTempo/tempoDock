@@ -1,0 +1,30 @@
+name = "gotify"
+title = "Gotify"
+summary = "Push notifications from your scripts to your phone"
+category = "monitoring"
+website = "https://gotify.net"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in with the admin user and password you chose, then create an application for each sender."
+
+[[inputs]]
+  key = "GOTIFY_DEFAULTUSER_NAME"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+
+[[inputs]]
+  key = "GOTIFY_DEFAULTUSER_PASS"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "gotify/server:3.2.0@sha256:0d136716127ca81f2ffd451b9aaf98c3e9e335e50c0c16d5a49180b5a40468eb"
+  track = '^\d+\.\d+\.\d+$'
+  port = 80
+  health_check_path = "/health"
+  memory_mb = 64
+  volumes = [{ name = "data", mount_path = "/app/data" }]
