@@ -40,7 +40,14 @@ while IFS= read -r path; do
 		printf '%s\t%s\n' "$(grep -cI '' "$path" || true)" "$path"
 	fi
 done <"$list.raw" >>"$list"
-cut -f2 "$list" | git -c core.quotePath=false check-attr --stdin linguist-generated >"$list.attr"
+# In a pull request, generated means marked so in the base, so a pull
+# request can't exempt its own files.
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
+	set -- --source="$base"
+else
+	set --
+fi
+cut -f2 "$list" | git -c core.quotePath=false check-attr "$@" --stdin linguist-generated >"$list.attr"
 sed -n -e 's/: linguist-generated: set$//p' -e 's/: linguist-generated: true$//p' "$list.attr" >"$list.gen"
 
 added=$(awk -F'\t' '
