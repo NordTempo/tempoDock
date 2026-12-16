@@ -14,7 +14,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/node"
 )
 
-// AllContainers implements node.Containers: every container on the
+// AllContainers implements node.Host: every container on the
 // host, from one list call.
 func (r *Runtime) AllContainers(ctx context.Context) ([]node.HostContainer, error) {
 	res, err := r.cli.ContainerList(ctx, client.ContainerListOptions{All: true})

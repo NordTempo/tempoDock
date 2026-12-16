@@ -757,6 +757,10 @@ func TestLimits(t *testing.T) {
 		if err := json.Unmarshal(many(maxListItems), &r); err != nil || len(r.Containers) != maxListItems {
 			t.Fatalf("at the cap = %v, %d items", err, len(r.Containers))
 		}
+		var all allContainersResult
+		if err := json.Unmarshal(many(maxListItems+1), &all); !errors.Is(err, errTooMany) {
+			t.Fatalf("every container over the cap = %v, %d items", err, len(all.Containers))
+		}
 		var ids idsResult
 		if err := json.Unmarshal([]byte(`{"ids":null}`), &ids); err != nil || ids.IDs != nil {
 			t.Fatalf("null list = %v, %v", ids.IDs, err)

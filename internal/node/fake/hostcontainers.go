@@ -31,7 +31,7 @@ type otherContainer struct {
 	cpu uint64
 }
 
-// AllContainers implements node.Containers: the managed containers, then
+// AllContainers implements node.Host: the managed containers, then
 // what AddOtherContainers added, each sorted by ID.
 func (r *Runtime) AllContainers(context.Context) ([]node.HostContainer, error) {
 	r.mu.Lock()
