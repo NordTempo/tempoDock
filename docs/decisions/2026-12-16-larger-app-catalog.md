@@ -45,4 +45,3 @@ picker shows if it is slow to open.
 | Mattermost | Team Edition has no arm64 image |
 | AnythingLLM | It keeps the settings chosen in its UI (provider, keys, password) in a file outside its storage directory, and its entrypoint ignores a start command, so a template can't move that file onto a volume: every redeploy would reset it |
 | MeTube | No sign-in, and it fetches any address it is given from the server |
-| Firefly III and other images on s6-overlay behind an entrypoint script | Dock put Docker's init in front of them; fixed in the node, so they follow in a later batch |

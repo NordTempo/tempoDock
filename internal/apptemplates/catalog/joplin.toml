@@ -1,0 +1,32 @@
+name = "joplin"
+title = "Joplin Server"
+summary = "Sync and share for Joplin notes"
+category = "docs"
+website = "https://joplinapp.org"
+license = "Joplin Server Personal Use License (source available)"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in as admin@localhost with the password admin and change both at once. Point the Joplin apps at this address under Synchronisation."
+
+[[services]]
+  name = "app"
+  image = "joplin/server:3.7.6@sha256:1cd9097ec3f788ba9813b7907dd8d525c834b93c725da1add189bfd08f746cf0"
+  track = '^\d+\.\d+\.\d+$'
+  port = 22300
+  health_check_timeout_seconds = 180
+  memory_mb = 384
+  depends_on = ["db"]
+  [services.values]
+    APP_BASE_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    APP_PORT = "22300"
+    DB_CLIENT = "pg"
+    POSTGRES_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    POSTGRES_PORT = "5432"
+    POSTGRES_DATABASE = "${{db.POSTGRES_DB}}"
+    POSTGRES_USER = "${{db.POSTGRES_USER}}"
+    POSTGRES_PASSWORD = "${{db.POSTGRES_PASSWORD}}"
+
+[[services]]
+  name = "db"
+  template = "postgres"

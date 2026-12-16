@@ -1,0 +1,40 @@
+name = "windmill"
+title = "Windmill"
+summary = "Scripts into workflows, schedules and internal apps"
+category = "automation"
+website = "https://www.windmill.dev"
+license = "AGPL-3.0 core"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in as admin@windmill.dev with the password changeme, then change both at once. Scripts run on the worker service."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/windmill-labs/windmill:1.910.1@sha256:9fa9cfe5ca1fbfa31218dc8f1c323dfda63bba690d088e0a3f1457251fe3851e"
+  track = '^\d+\.\d+\.\d+$'
+  port = 8000
+  health_check_path = "/api/version"
+  health_check_timeout_seconds = 180
+  memory_mb = 512
+  depends_on = ["db"]
+  [services.values]
+    MODE = "server"
+    DATABASE_URL = "${{db.DATABASE_URL}}?sslmode=disable"
+    BASE_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+
+[[services]]
+  name = "worker"
+  image = "ghcr.io/windmill-labs/windmill:1.910.1@sha256:9fa9cfe5ca1fbfa31218dc8f1c323dfda63bba690d088e0a3f1457251fe3851e"
+  track = '^\d+\.\d+\.\d+$'
+  memory_mb = 1024
+  depends_on = ["app"]
+  volumes = [{ name = "cache", mount_path = "/tmp/windmill/cache" }]
+  [services.values]
+    MODE = "worker"
+    WORKER_GROUP = "default"
+    DATABASE_URL = "${{db.DATABASE_URL}}?sslmode=disable"
+
+[[services]]
+  name = "db"
+  template = "postgres"

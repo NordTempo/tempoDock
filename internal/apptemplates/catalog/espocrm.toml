@@ -1,0 +1,43 @@
+name = "espocrm"
+title = "EspoCRM"
+summary = "CRM for contacts, deals, cases and email"
+category = "crm"
+website = "https://www.espocrm.com"
+license = "AGPL-3.0"
+revision = 1
+main = "app"
+domain = true
+notes = "Sign in with the admin user and password you chose. Scheduled jobs (email fetching, reminders) run from EspoCRM's daemon, which the start command runs beside the web server."
+
+[[inputs]]
+  key = "ESPOCRM_ADMIN_USERNAME"
+  label = "Admin user"
+  kind = "text"
+  default = "admin"
+
+[[inputs]]
+  key = "ESPOCRM_ADMIN_PASSWORD"
+  label = "Admin password"
+  kind = "secret"
+
+[[services]]
+  name = "app"
+  image = "espocrm/espocrm:10.1.7-apache@sha256:cd19c890e9792ccccbd9e8d48222c5d9613d5ded0531e7859e6460a325f18df0"
+  track = '^\d+\.\d+\.\d+-apache$'
+  port = 80
+  health_check_timeout_seconds = 300
+  memory_mb = 512
+  depends_on = ["db"]
+  volumes = [{ name = "data", mount_path = "/var/www/html/data" }, { name = "custom", mount_path = "/var/www/html/custom" }, { name = "client-custom", mount_path = "/var/www/html/client/custom" }]
+  start_command = "(while :; do su -s /bin/bash www-data -c docker-daemon.sh; sleep 60; done) & exec docker-entrypoint.sh apache2-foreground"
+  [services.values]
+    ESPOCRM_DATABASE_PLATFORM = "Mysql"
+    ESPOCRM_DATABASE_HOST = "${{db.DOCK_PRIVATE_DOMAIN}}"
+    ESPOCRM_DATABASE_NAME = "${{db.MARIADB_DATABASE}}"
+    ESPOCRM_DATABASE_USER = "root"
+    ESPOCRM_DATABASE_PASSWORD = "${{db.MARIADB_ROOT_PASSWORD}}"
+    ESPOCRM_SITE_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+
+[[services]]
+  name = "db"
+  template = "mariadb"

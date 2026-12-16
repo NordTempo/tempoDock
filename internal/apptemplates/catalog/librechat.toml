@@ -1,0 +1,50 @@
+name = "librechat"
+title = "LibreChat"
+summary = "Chat with many AI providers in one interface, with agents and files"
+category = "ai"
+website = "https://www.librechat.ai"
+license = "MIT"
+revision = 1
+main = "app"
+domain = true
+notes = "Register your account, then set ALLOW_REGISTRATION=false if nobody else should. Add provider keys as variables (OPENAI_API_KEY, ANTHROPIC_API_KEY) or let users enter their own."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/danny-avila/librechat:v0.8.7@sha256:c5db3331b845e1f289f8d04c0c77936c4bbe372f76730a804abc1c37e44d23a9"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 3080
+  health_check_path = "/health"
+  health_check_timeout_seconds = 180
+  memory_mb = 768
+  depends_on = ["db", "search"]
+  volumes = [{ name = "uploads", mount_path = "/app/uploads" }, { name = "images", mount_path = "/app/client/public/images" }, { name = "logs", mount_path = "/app/logs" }]
+  generate = { CREDS_KEY = "hex:32", CREDS_IV = "hex:16", JWT_SECRET = "hex:32", JWT_REFRESH_SECRET = "hex:32" }
+  [services.values]
+    SEARCH = "true"
+    HOST = "0.0.0.0"
+    MONGO_URI = "${{db.MONGODB_URI}}"
+    MEILI_HOST = "http://${{search.DOCK_PRIVATE_DOMAIN}}:7700"
+    MEILI_MASTER_KEY = "${{search.MEILI_MASTER_KEY}}"
+    DOMAIN_CLIENT = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    DOMAIN_SERVER = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    ALLOW_REGISTRATION = "true"
+    ALLOW_EMAIL_LOGIN = "true"
+    NO_INDEX = "true"
+
+[[services]]
+  name = "search"
+  image = "getmeili/meilisearch:v1.56.2@sha256:9600db22be3fcbf3d506176d3a73dd70a65c5719d9aa1d2837355b75afb8f4fb"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 7700
+  health_check_path = "/health"
+  memory_mb = 512
+  volumes = [{ name = "data", mount_path = "/meili_data" }]
+  generate = { MEILI_MASTER_KEY = "hex:32" }
+  [services.values]
+    MEILI_ENV = "production"
+    MEILI_NO_ANALYTICS = "true"
+
+[[services]]
+  name = "db"
+  template = "mongodb"
