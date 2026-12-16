@@ -101,7 +101,8 @@ func TestPinHostKey(t *testing.T) {
 	}
 	ed := keys[ssh.KeyAlgoED25519]
 	edFP := FingerprintOf(ed)
-	for _, given := range []string{ed, ed + " comment@host", edFP, ShortFingerprint(edFP), ShortFingerprint(edFP) + "="} {
+	short := ShortFingerprint(edFP)
+	for _, given := range []string{ed, ed + " comment@host", edFP, short, short + "=", "ssh-ed25519 " + short, "256 " + short + " root@box (ED25519)"} {
 		if got, err := PinHostKey(t.Context(), "box:22", given, probe); err != nil || got != ed {
 			t.Errorf("%q: %q, %v", given, got, err)
 		}

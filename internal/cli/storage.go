@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -177,10 +178,11 @@ addressing (https://endpoint/bucket) is the default and works everywhere;
 --path-style=false puts the bucket in the host name.
 
 An SFTP server signs Dock in with a password (--password-stdin) or a key
-without a passphrase (--key-file). Dock pins the server's host key: the
-one --host-key gives, else the one it shows now, printed with its
-fingerprint to compare with your provider's. Backups go in a folder under
-the login directory.
+without a passphrase (--key-file), only once its host key is pinned: the
+one --host-key gives (the key or its fingerprint), else the one it shows,
+asked about on a terminal. Without a terminal (as with --password-stdin)
+it stops and names the fingerprint to compare with your provider's and
+pass. Backups go in a folder under the login directory.
 
 A WebDAV folder takes its URL, --user and --password-stdin; backups go in
 a folder under it. SFTP servers and WebDAV folders hold backups only; the
@@ -286,8 +288,9 @@ keeps data in it, the endpoint, bucket and user stay (move the data with
 ` + "`dock registry migrate`" + ` or ` + "`dock backup move`" + `), and new keys for the
 registry's bucket restart the registry for a second.
 
-When an SFTP server's host key changed on purpose, --trust-host-key pins
-the one it shows now.`,
+When an SFTP server's host key changed on purpose, --trust-host-key shows
+the one it has now and pins it once you say yes (or give it with
+--host-key); Dock signs in only after that.`,
 		Example: `  printf %s "$NEW_SECRET" | dock storage set hetzner --access-key-id "$NEW_KEY_ID" --secret-access-key-stdin
   dock storage set storagebox --key-file ~/.ssh/dock_backups_2
   dock storage set storagebox --trust-host-key`,
@@ -335,6 +338,28 @@ the one it shows now.`,
 			s, err := g.connect()
 			if err != nil {
 				return err
+			}
+			if trust && req.HostKey == nil {
+				list, err := send[[]apitypes.Storage](cmd.Context(), s, http.MethodGet, apiPrefix+"/storage", nil)
+				if err != nil {
+					return err
+				}
+				i := slices.IndexFunc(list, func(st apitypes.Storage) bool { return st.Name == args[0] })
+				if i < 0 || list[i].Kind != apitypes.StorageSFTP {
+					return usageError("--trust-host-key is for an SFTP server", "List the storage connections with `dock storage`.")
+				}
+				ask := apitypes.CreateStorageRequest{Name: args[0], Kind: apitypes.StorageSFTP, Endpoint: list[i].Endpoint, User: list[i].User}
+				if req.Endpoint != nil {
+					ask.Endpoint = *req.Endpoint
+				}
+				if req.User != nil {
+					ask.User = *req.User
+				}
+				key, err := confirmHostKey(cmd.Context(), g, s, ask)
+				if err != nil {
+					return err
+				}
+				req.HostKey = &key
 			}
 			st, err := send[apitypes.Storage](cmd.Context(), s, http.MethodPatch, apiPrefix+"/storage/"+url.PathEscape(args[0]), req)
 			if err != nil {

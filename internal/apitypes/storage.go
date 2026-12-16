@@ -85,8 +85,9 @@ type UpdateStorageRequest struct {
 	PrivateKey *string `json:"private_key,omitempty"`
 	// HostKey pins another SFTP host key: the key or its fingerprint.
 	HostKey *string `json:"host_key,omitempty"`
-	// TrustHostKey pins the key the SFTP server shows now, after it
-	// changed.
+	// TrustHostKey re-pins the SFTP host key after it changed, to
+	// HostKey, which must come with it: the key or its fingerprint, as
+	// POST /storage/check shows it.
 	TrustHostKey bool `json:"trust_host_key,omitempty"`
 }
 

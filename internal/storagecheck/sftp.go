@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 
 	"golang.org/x/crypto/ssh"
@@ -212,10 +213,11 @@ var sshKeyTypes = []struct{ name, keyType string }{
 
 // PinHostKey answers the key to pin for the SSH server at address from
 // given, a key or a fingerprint, after asking the server (without signing
-// in) for its key of that type: the key's, else the type named before the
-// fingerprint ("ED25519 SHA256:...") or each type in turn, since a server
-// shows the type it prefers unless asked. A server whose key differs is a
-// *HostKeyChangedError naming the key it showed.
+// in) for its key of that type: the key's, the one named before the
+// fingerprint ("ED25519 SHA256:..." or "ssh-ed25519 SHA256:..."), else
+// each type in turn, since a server shows the type it prefers unless
+// asked. A server whose key differs is a *HostKeyChangedError naming the
+// key it showed.
 func PinHostKey(ctx context.Context, address, given string, probe HostKeyProbe) (string, error) {
 	given = strings.TrimSpace(given)
 	if k, err := ParseHostKey(given); err == nil {
@@ -234,10 +236,16 @@ func PinHostKey(ctx context.Context, address, given string, probe HostKeyProbe) 
 		return "", ErrNotHostKey
 	}
 	name = strings.TrimSpace(name)
+	named := func(t struct{ name, keyType string }) bool {
+		return strings.EqualFold(name, t.name) || strings.EqualFold(name, t.keyType)
+	}
+	if !slices.ContainsFunc(sshKeyTypes, named) {
+		name = ""
+	}
 	var shown string
 	var lastErr error
 	for _, t := range sshKeyTypes {
-		if name != "" && !strings.EqualFold(name, t.name) {
+		if name != "" && !named(t) {
 			continue
 		}
 		key, err := probe(ctx, address, t.keyType)
@@ -256,7 +264,7 @@ func PinHostKey(ctx context.Context, address, given string, probe HostKeyProbe) 
 		return "", &HostKeyChangedError{Shown: shown}
 	}
 	if lastErr == nil {
-		lastErr = fmt.Errorf("%q names no key type an SSH server has", name)
+		lastErr = fmt.Errorf("%s has no %s host key", address, name)
 	}
 	return "", lastErr
 }

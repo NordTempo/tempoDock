@@ -78,6 +78,14 @@ func TestIntegrationSFTPWebDAVBackups(t *testing.T) {
 	if st, err := c.AddStorage(ctx, testSystem, sftp); err != nil || st.HostKey != checked.Fingerprint {
 		t.Fatalf("add: %+v %v", st, err)
 	}
+	// Trusting a new key takes the key itself, here as its fingerprint.
+	if _, err := c.UpdateStorage(ctx, testSystem, "box", apitypes.UpdateStorageRequest{TrustHostKey: true}); CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), checked.Fingerprint) {
+		t.Errorf("trusting without the key: %v", err)
+	}
+	fp := checked.Fingerprint[strings.Index(checked.Fingerprint, "SHA256:"):]
+	if _, err := c.UpdateStorage(ctx, testSystem, "box", apitypes.UpdateStorageRequest{TrustHostKey: true, HostKey: &fp}); err != nil {
+		t.Errorf("trusting its fingerprint: %v", err)
+	}
 	wrong := sftp
 	wrong.HostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 	if _, err := c.CheckStorage(ctx, testSystem, wrong); CodeOf(err) != apitypes.CodeConflict {

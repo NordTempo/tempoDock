@@ -117,7 +117,7 @@ func (c *Core) CheckStorage(ctx context.Context, a Actor, req apitypes.CreateSto
 	if err := a.requirePlatform(BackupsManage, "checking storage connections"); err != nil {
 		return apitypes.StorageCheck{}, err
 	}
-	s, err := newStorageSpec(req)
+	s, err := newStorageSpec(req, req.Kind != apitypes.StorageSFTP)
 	if err != nil {
 		return apitypes.StorageCheck{}, err
 	}
@@ -129,7 +129,7 @@ func (c *Core) CheckStorage(ctx context.Context, a Actor, req apitypes.CreateSto
 		}
 		return storageCheckOf(s), nil
 	}
-	if err := c.checkStorage(ctx, &s, "", false); err != nil {
+	if err := c.checkStorage(ctx, &s, ""); err != nil {
 		return apitypes.StorageCheck{}, err
 	}
 	return storageCheckOf(s), nil
@@ -143,7 +143,7 @@ func storageCheckOf(s storageSpec) apitypes.StorageCheck {
 	return apitypes.StorageCheck{HostKey: s.HostKey, Fingerprint: storagecheck.Fingerprint(k)}
 }
 
-func newStorageSpec(req apitypes.CreateStorageRequest) (storageSpec, error) {
+func newStorageSpec(req apitypes.CreateStorageRequest, login bool) (storageSpec, error) {
 	s := storageSpec{
 		Kind: req.Kind, Endpoint: strings.TrimSpace(req.Endpoint),
 		User: strings.TrimSpace(req.User), HostKey: strings.TrimSpace(req.HostKey),
@@ -161,12 +161,13 @@ func newStorageSpec(req apitypes.CreateStorageRequest) (storageSpec, error) {
 	default:
 		return s, invalid("kind must be s3, sftp or webdav")
 	}
-	return s, s.normalize()
+	return s, s.normalize(login)
 }
 
 // normalize checks s's fields for its kind and writes an SFTP address as
-// host:port.
-func (s *storageSpec) normalize() error {
+// host:port. Without login an SFTP server may lack a password or key, as
+// asking it for its host key needs neither.
+func (s *storageSpec) normalize(login bool) error {
 	switch s.Kind {
 	case apitypes.StorageSFTP:
 		host, port, err := net.SplitHostPort(s.Endpoint)
@@ -180,7 +181,7 @@ func (s *storageSpec) normalize() error {
 		if s.User == "" {
 			return invalid("an SFTP server needs a user")
 		}
-		if (s.Password == "") == (s.PrivateKey == "") {
+		if (s.Password != "" && s.PrivateKey != "") || (login && s.Password == "" && s.PrivateKey == "") {
 			return invalid("an SFTP server needs a password or a private key, one of the two")
 		}
 	case apitypes.StorageWebDAV:
@@ -197,10 +198,9 @@ func (s *storageSpec) normalize() error {
 }
 
 // checkStorage checks s as CheckStorage does, and signs in to an SFTP
-// server once its host key is pinned: the key or fingerprint s has (none
-// is refused, naming the key the server shows), or with trust the one it
-// shows now.
-func (c *Core) checkStorage(ctx context.Context, s *storageSpec, name string, trust bool) error {
+// server once the host key s has (a key or fingerprint) is pinned; none
+// is refused, naming the key the server shows.
+func (c *Core) checkStorage(ctx context.Context, s *storageSpec, name string) error {
 	if s.Kind == apitypes.StorageS3 {
 		return checkBucket(ctx, s.bucket())
 	}
@@ -213,14 +213,11 @@ func (c *Core) checkStorage(ctx context.Context, s *storageSpec, name string, tr
 		}
 		return nil
 	}
-	if trust {
-		s.HostKey = ""
-	}
 	key, err := c.sftpHostKey(ctx, *s, name)
 	if err != nil {
 		return err
 	}
-	if s.HostKey == "" && !trust {
+	if s.HostKey == "" {
 		fp := storagecheck.FingerprintOf(key)
 		return invalid("Dock signs in to an SFTP server only once its host key is pinned: it shows %s. Compare it with the one your provider publishes, then give it as the host key (--host-key %s)", fp, storagecheck.ShortFingerprint(fp))
 	}
@@ -275,7 +272,7 @@ func (c *Core) AddStorage(ctx context.Context, a Actor, req apitypes.CreateStora
 	if err := validName("storage connection", req.Name); err != nil {
 		return apitypes.Storage{}, err
 	}
-	s, err := newStorageSpec(req)
+	s, err := newStorageSpec(req, true)
 	if err != nil {
 		return apitypes.Storage{}, err
 	}
@@ -284,7 +281,7 @@ func (c *Core) AddStorage(ctx context.Context, a Actor, req apitypes.CreateStora
 	} else if !store.IsNotFound(err) {
 		return apitypes.Storage{}, err
 	}
-	if err := c.checkStorage(ctx, &s, "", false); err != nil {
+	if err := c.checkStorage(ctx, &s, ""); err != nil {
 		return apitypes.Storage{}, err
 	}
 	keys, err := c.sealKeys(s.storageKeys, req.Name)
@@ -355,8 +352,20 @@ func (c *Core) UpdateStorage(ctx context.Context, a Actor, name string, req apit
 	case req.PrivateKey != nil && s.Kind == apitypes.StorageSFTP:
 		s.Password, s.PrivateKey = "", strings.TrimSpace(*req.PrivateKey)
 	}
-	if err := s.normalize(); err != nil {
+	if err := s.normalize(true); err != nil {
 		return apitypes.Storage{}, err
+	}
+	if req.TrustHostKey && req.HostKey == nil && s.Kind == apitypes.StorageSFTP {
+		ctx, cancel := context.WithTimeout(ctx, storageCheckTimeout)
+		defer cancel()
+		ask := s
+		ask.HostKey = ""
+		key, err := c.sftpHostKey(ctx, ask, name)
+		if err != nil {
+			return apitypes.Storage{}, err
+		}
+		fp := storagecheck.FingerprintOf(key)
+		return apitypes.Storage{}, invalid("trusting a new host key takes the key itself, so Dock never signs in to one nobody saw: the server shows %s. Compare it with your provider's, then give it as the host key (--host-key %s)", fp, storagecheck.ShortFingerprint(fp))
 	}
 	if len(usedBy) > 0 && (s.Endpoint != strings.TrimRight(old.Endpoint, "/") || s.Bucket != old.Bucket || s.User != old.User) {
 		return apitypes.Storage{}, conflict("%s keeps its data in %s; move it elsewhere (`dock registry migrate`, `dock backup move`) before pointing it at another place", strings.Join(usedBy, " and "), name)
@@ -378,7 +387,7 @@ func (c *Core) UpdateStorage(ctx context.Context, a Actor, name string, req apit
 		return c.toStorage(row, uses), nil
 	}
 	if changed {
-		if err := c.checkStorage(ctx, &s, name, req.TrustHostKey); err != nil {
+		if err := c.checkStorage(ctx, &s, name); err != nil {
 			return apitypes.Storage{}, err
 		}
 		if inUse {
