@@ -672,6 +672,24 @@ func (q *Queries) SetDNSConnectionStatus(ctx context.Context, arg SetDNSConnecti
 	return err
 }
 
+const setDNSRecordAdded = `-- name: SetDNSRecordAdded :exec
+UPDATE dns_records SET added = ? WHERE id = +?2 AND connection_id = +?3
+`
+
+type SetDNSRecordAddedParams struct {
+	Added        string
+	ID           int64
+	ConnectionID int64
+}
+
+// What Dock added through a record's connection, kept even when the row
+// changed since the worker loaded it: the values are in the provider
+// either way.
+func (q *Queries) SetDNSRecordAdded(ctx context.Context, arg SetDNSRecordAddedParams) error {
+	_, err := q.db.ExecContext(ctx, setDNSRecordAdded, arg.Added, arg.ID, arg.ConnectionID)
+	return err
+}
+
 const setDomainDNSRecordAbsent = `-- name: SetDomainDNSRecordAbsent :exec
 UPDATE dns_records SET want = 'absent', status = 'pending', reason = '', attempts = 0, retry_at = NULL, gen = gen + 1, updated_at = ?
 WHERE domain_id = +?

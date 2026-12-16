@@ -26,6 +26,8 @@ type memDNS struct {
 	// failAfterAdd makes the next Add store its values, then fail as a
 	// call whose answer never came back does.
 	failAfterAdd bool
+	// duringAdd runs once inside the next Add, after it stored its values.
+	duringAdd func()
 }
 
 func newMemDNS(zones ...string) *memDNS {
@@ -69,6 +71,10 @@ func (m *memDNS) Add(_ context.Context, _ dnsprovider.Zone, name, typ string, va
 		m.records[name] = map[string][]string{}
 	}
 	m.records[name][typ] = append(m.records[name][typ], values...)
+	if f := m.duringAdd; f != nil {
+		m.duringAdd = nil
+		f()
+	}
 	if m.failAfterAdd {
 		m.failAfterAdd = false
 		return &dnsprovider.Error{Kind: dnsprovider.Hetzner, Op: "add records", Status: http.StatusBadGateway, Message: "bad gateway"}
@@ -201,6 +207,37 @@ func TestDNSProviderAddFailedAfterWriting(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.until("the stored value removed", func() bool { return len(m.at("shop.example.com", "A")) == 0 })
+}
+
+// TestDNSProviderAddOutlivesItsPass: a value the provider took while the
+// daemon was stopping, or while the record was asked for again, is still
+// Dock's afterwards and goes with the domain.
+func TestDNSProviderAddOutlivesItsPass(t *testing.T) {
+	for name, during := range map[string]func(h *harness) func(){
+		"daemon stops": func(h *harness) func() { return h.c.cancel },
+		"record asked again": func(h *harness) func() {
+			c := h.c
+			return func() { c.retryServerDNS(context.Background(), c.localID) }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMemDNS("example.com")
+			h := dnsHarness(t, m)
+			web := h.service("web", apitypes.CreateServiceRequest{Image: "app:1"})
+			m.mu.Lock()
+			m.duringAdd = during(h)
+			m.mu.Unlock()
+			if _, err := h.c.AddDomain(h.ctx, testSystem, web, apitypes.AddDomainRequest{Hostname: "shop.example.com", DNS: true}); err != nil {
+				t.Fatal(err)
+			}
+			h.until("the value added", func() bool { return len(m.at("shop.example.com", "A")) == 1 })
+			h.restart()
+			if err := h.c.RemoveDomain(h.ctx, testSystem, web, "shop.example.com"); err != nil {
+				t.Fatal(err)
+			}
+			h.until("the value removed", func() bool { return len(m.at("shop.example.com", "A")) == 0 })
+		})
+	}
 }
 
 // TestDNSProviderDenied: once the provider refuses the credentials the
