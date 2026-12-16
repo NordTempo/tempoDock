@@ -60,10 +60,9 @@ the most recently created.
 
 ## Every container on a server
 
-A server's page lists every container Docker has there, not only Dock's:
-your services' (linked to them), Dock's own (BuildKit, the registry,
-jobs), and anything else running on the machine, with its image, status,
-published ports, CPU and memory. The list refreshes while it is open.
+Every container Docker has on a server, not only Dock's: your services',
+Dock's own (BuildKit, the registry, jobs), and anything else running on
+the machine, with its image, status, published ports, CPU and memory.
 
 ```sh
 dock server containers homelab

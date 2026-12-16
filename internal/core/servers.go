@@ -929,7 +929,7 @@ func (c *Core) ServerContainers(ctx context.Context, a Actor, name string) (apit
 	}
 	usage, err := c.inventoryUsage(ctx, srv.ID, rt, running)
 	if err != nil {
-		return out, c.nodeErr(srv.ID, err)
+		c.log.Warn("read container usage", "server", srv.Name, "err", err)
 	}
 	for i := range out.Containers {
 		if u, ok := usage[out.Containers[i].ID]; ok {
@@ -970,7 +970,7 @@ func (c *Core) containerOwner(h node.HostContainer, local bool) (apitypes.Contai
 	case h.Labels.Service != "" && (h.Role == "" || h.Role == node.RoleSidecar):
 		return apitypes.OwnerService, roleNames[h.Role]
 	}
-	return apitypes.OwnerDock, cmp.Or(roleNames[h.Role], h.Role, "Dock")
+	return apitypes.OwnerDock, cmp.Or(roleNames[h.Role], "Dock")
 }
 
 // nodeTooOld refuses a server whose dock predates protocol, the one that
@@ -1020,7 +1020,9 @@ func (c *Core) inventoryUsage(ctx context.Context, serverID int64, rt node.Runti
 			return nil, err
 		}
 		for _, s := range again {
-			out[s.ID], _ = usageBetween(first[s.ID], s, true)
+			if u, ok := usageBetween(first[s.ID], s, true); ok {
+				out[s.ID] = u
+			}
 		}
 		cur = append(cur, again...)
 	}
@@ -1042,8 +1044,8 @@ func (s *inventoryState) prev(serverID int64) map[string]node.ContainerStats {
 	return out
 }
 
-// keep makes cur the server's last read; a later sample of the same
-// container wins.
+// keep makes cur the server's last read. A kept sample newer than cur's
+// for the same container (from a request that overlapped) stays.
 func (s *inventoryState) keep(serverID int64, cur []node.ContainerStats) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1055,9 +1057,17 @@ func (s *inventoryState) keep(serverID int64, cur []node.ContainerStats) {
 		return
 	}
 	at := time.Now()
+	old := s.last[serverID]
 	m := make(map[string]keptSample, len(cur))
 	for _, st := range cur {
-		m[st.ID] = keptSample{stats: st, at: at}
+		k := keptSample{stats: st, at: at}
+		if o, ok := old[st.ID]; ok && o.stats.Time.After(k.stats.Time) {
+			k = o
+		}
+		if p, ok := m[st.ID]; ok && p.stats.Time.After(k.stats.Time) {
+			k = p
+		}
+		m[st.ID] = k
 	}
 	s.last[serverID] = m
 }
