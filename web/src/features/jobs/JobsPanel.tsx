@@ -1,5 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-import { Fragment, type ReactNode, useMemo, useState } from "react";
+import { Fragment, useState } from "react";
 import {
   useCanDeploy,
   useDeployBlock,
@@ -7,152 +6,40 @@ import {
   useWhyNot,
 } from "../../data/queries";
 import type { ServiceRef } from "../../data/types";
-import { ago, clock, day } from "../../ui/format";
-import {
-  Act,
-  Actor,
-  actorKind,
-  actorLabel,
-  Confirm,
-  ErrorText,
-  Panel,
-  StateText,
-} from "../../ui/kit";
-import { type CommandRun, isRunning, runQueries } from "../runs/data";
-import { Output, quote, runStates, timeouts, took } from "../runs/RunPanel";
+import { clock, day } from "../../ui/format";
+import { Act, actorLabel, Confirm, ErrorText, Panel } from "../../ui/kit";
+import { DEFAULT_TIMEOUT, quote, timeouts } from "../runs/RunDetail";
 import { describeCron, knownZone, nextTimes, parseCron } from "./cron";
 import {
   type Job,
-  jobQueries,
-  type SetJobRequest,
   useRemoveJob,
   useRunJob,
   useSetJob,
   useSetJobEnabled,
 } from "./data";
-
-type Selection = { job: string; run: number | null } | "new" | "closed" | null;
+import {
+  localZone,
+  ScheduleFields,
+  scheduleOk,
+  useSchedulePreview,
+  zoned,
+} from "./Schedule";
 
 /**
- * A service's Jobs tab (ADR 0054): every job in a table with Run now,
- * and the selected one opened in place under its row: who set it, its
- * schedule editor and its history. A new job's editor goes under the table.
- * Job and run events keep both current; nothing polls.
+ * A service's scheduled jobs (ADR 0054) in a table with Enable and Run
+ * now; a job opened under its row shows who set it and its editor. Run
+ * now hands the new run to onRan. Job events keep it current.
  */
 export function JobsPanel({
   serviceRef: ref,
   jobs,
+  onRan,
 }: {
   serviceRef: ServiceRef;
   jobs: Job[];
+  onRan: (id: number) => void;
 }) {
-  const [picked, setPicked] = useState<Selection>(null);
-  const selection: Selection =
-    picked === "new" ||
-    picked === "closed" ||
-    (picked && jobs.some((j) => j.name === picked.job))
-      ? picked
-      : jobs[0]
-        ? { job: jobs[0].name, run: null }
-        : null;
-  const job =
-    selection && typeof selection === "object"
-      ? jobs.find((j) => j.name === selection.job)
-      : undefined;
-  const canDeploy = useCanDeploy(ref);
-  const { service } = useService(ref);
-  return (
-    <>
-      {jobs.length === 0 ? (
-        <p className="text-mut">
-          No jobs yet. Add one here or under <code>[[jobs]]</code> in dock.toml.
-        </p>
-      ) : (
-        <JobsTable
-          serviceRef={ref}
-          jobs={jobs}
-          selected={job?.name}
-          onSelect={(name, run) =>
-            setPicked(
-              name === job?.name && run === undefined
-                ? "closed"
-                : { job: name, run: run ?? null },
-            )
-          }
-          detail={
-            job &&
-            typeof selection === "object" &&
-            selection && (
-              <JobDetail
-                key={job.name}
-                serviceRef={ref}
-                job={job}
-                openRun={selection.run}
-                onOpenRun={(run) => setPicked({ job: job.name, run })}
-              />
-            )
-          }
-        />
-      )}
-      {!service.active_release && jobs.length > 0 && (
-        <p className="text-mut">
-          Deploy first: jobs run in the active release's image, and are skipped
-          until there is one.
-        </p>
-      )}
-      {selection !== "new" && canDeploy && (
-        <div>
-          <Act
-            cli={`dock job set NAME -s ${ref.service} -e ${ref.environment} --schedule '0 3 * * *' -- <command>`}
-            onClick={() => setPicked("new")}
-          >
-            New job
-          </Act>
-        </div>
-      )}
-      {selection === "new" && (
-        <section aria-label="New job" className="flex flex-col gap-3">
-          <h2 className="text-md font-semibold">New job</h2>
-          <Editor
-            serviceRef={ref}
-            onSaved={(name) => setPicked({ job: name, run: null })}
-            onCancel={() => setPicked(null)}
-          />
-        </section>
-      )}
-    </>
-  );
-}
-
-const when = (iso: string) =>
-  new Date(iso).toDateString() === new Date().toDateString()
-    ? clock(iso)
-    : `${day(iso)} ${clock(iso)}`;
-
-function nextOf(job: Job) {
-  if (!job.enabled) return undefined;
-  const now = Date.now();
-  if (job.next_at && Date.parse(job.next_at) > now) return job.next_at;
-  const parsed = parseCron(job.schedule);
-  if ("error" in parsed || !knownZone(job.timezone)) return job.next_at;
-  return nextTimes(parsed.schedule, job.timezone, now, 1)[0]?.toISOString();
-}
-
-const target = (ref: ServiceRef) => `-s ${ref.service} -e ${ref.environment}`;
-
-function JobsTable({
-  serviceRef: ref,
-  jobs,
-  selected,
-  onSelect,
-  detail,
-}: {
-  serviceRef: ServiceRef;
-  jobs: Job[];
-  selected: string | undefined;
-  onSelect: (name: string, run?: number) => void;
-  detail: ReactNode;
-}) {
+  const [opened, setOpened] = useState<string | null>(null);
   const denied = useWhyNot("deploy", ref);
   const canDeploy = denied === undefined;
   const blocked = useDeployBlock(ref);
@@ -173,17 +60,15 @@ function JobsTable({
               <th>Job</th>
               <th>Schedule</th>
               <th>Next</th>
-              <th>Last run</th>
               <th>Source</th>
               <th />
             </tr>
           </thead>
           <tbody>
             {jobs.map((j) => {
-              const open = j.name === selected;
+              const open = j.name === opened;
               const words = describeCron(j.schedule);
               const next = nextOf(j);
-              const last = j.last_run;
               const pending = (m: {
                 isPending: boolean;
                 variables?: { name: string };
@@ -198,7 +83,7 @@ function JobsTable({
                         type="button"
                         aria-expanded={open}
                         className={`font-mono hover:text-fg ${open ? "text-fg" : ""}`}
-                        onClick={() => onSelect(j.name)}
+                        onClick={() => setOpened(open ? null : j.name)}
                       >
                         <span aria-hidden className="text-faint">
                           {open ? "▾" : "▸"}
@@ -206,7 +91,7 @@ function JobsTable({
                         {j.name}
                       </button>
                     </td>
-                    <td>
+                    <td className="w-full">
                       {words && <span className="mr-2">{words}</span>}
                       <span className="font-mono text-faint">
                         {j.schedule} · {j.timezone}
@@ -223,20 +108,6 @@ function JobsTable({
                           ? `${zoned(new Date(next), j.timezone)} ${j.timezone}`
                           : ""
                         : "off"}
-                    </td>
-                    <td>
-                      {last && (
-                        <>
-                          <StateText state={runStates[last.status]} />{" "}
-                          <span
-                            className="font-mono text-faint"
-                            title={`${when(last.started_at)} in your time`}
-                          >
-                            {last.exit_code ? `exit ${last.exit_code} · ` : ""}
-                            {ago(last.started_at)}
-                          </span>
-                        </>
-                      )}
                     </td>
                     <td>{j.source === "repo" ? "dock.toml" : "api"}</td>
                     <td className="text-right">
@@ -265,7 +136,7 @@ function JobsTable({
                           onClick={() =>
                             run.mutate(
                               { ref, name: j.name },
-                              { onSuccess: (r) => onSelect(j.name, r.id) },
+                              { onSuccess: (r) => onRan(r.id) },
                             )
                           }
                         >
@@ -274,10 +145,10 @@ function JobsTable({
                       </span>
                     </td>
                   </tr>
-                  {open && detail && (
+                  {open && (
                     <tr>
-                      <td colSpan={6} className="pt-3 pb-5">
-                        {detail}
+                      <td colSpan={5} className="pt-3 pb-5">
+                        <JobDetail key={j.name} serviceRef={ref} job={j} />
                       </td>
                     </tr>
                   )}
@@ -287,21 +158,39 @@ function JobsTable({
           </tbody>
         </table>
       </Panel>
+      {!service.active_release && (
+        <p className="text-mut">
+          Deploy first: jobs run in the active release's image, and are skipped
+          until there is one.
+        </p>
+      )}
       <ErrorText error={run.error ?? enable.error} />
     </div>
   );
 }
 
+const when = (iso: string) =>
+  new Date(iso).toDateString() === new Date().toDateString()
+    ? clock(iso)
+    : `${day(iso)} ${clock(iso)}`;
+
+function nextOf(job: Job) {
+  if (!job.enabled) return undefined;
+  const now = Date.now();
+  if (job.next_at && Date.parse(job.next_at) > now) return job.next_at;
+  const parsed = parseCron(job.schedule);
+  if ("error" in parsed || !knownZone(job.timezone)) return job.next_at;
+  return nextTimes(parsed.schedule, job.timezone, now, 1)[0]?.toISOString();
+}
+
+const target = (ref: ServiceRef) => `-s ${ref.service} -e ${ref.environment}`;
+
 function JobDetail({
   serviceRef: ref,
   job,
-  openRun,
-  onOpenRun,
 }: {
   serviceRef: ServiceRef;
   job: Job;
-  openRun: number | null;
-  onOpenRun: (id: number | null) => void;
 }) {
   const canDeploy = useCanDeploy(ref);
   const remove = useRemoveJob();
@@ -337,28 +226,9 @@ function JobDetail({
         </Confirm>
       )}
       <Editor key={job.updated_at} serviceRef={ref} job={job} />
-      <History
-        serviceRef={ref}
-        job={job.name}
-        open={openRun}
-        onOpen={onOpenRun}
-        canRead={canDeploy}
-      />
     </section>
   );
 }
-
-let zones: string[] | undefined;
-const allZones = () => {
-  zones ??= [
-    "UTC",
-    ...Intl.supportedValuesOf("timeZone").filter((z) => z !== "UTC"),
-  ];
-  return zones;
-};
-
-const localZone = () =>
-  Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 function duration(seconds: number) {
   const h = Math.floor(seconds / 3600);
@@ -367,94 +237,48 @@ function duration(seconds: number) {
   return `${h ? `${h}h` : ""}${m ? `${m}m` : ""}${s || seconds === 0 ? `${s}s` : ""}`;
 }
 
-function zoned(at: Date, tz: string, weekday = false) {
-  const parts = new Intl.DateTimeFormat("en", {
-    timeZone: knownZone(tz) ? tz : "UTC",
-    ...(weekday && { weekday: "short" }),
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(at);
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((p) => p.type === type)?.value ?? "";
-  return [
-    weekday && part("weekday"),
-    part("month"),
-    part("day"),
-    `${part("hour")}:${part("minute")}`,
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
-const DEFAULT_TIMEOUT = 3600;
-
 const ALLOW_DEFAULT = 4;
 const CONCURRENCY = Array.from({ length: 15 }, (_, i) => i + 2);
 
 function Editor({
   serviceRef: ref,
   job,
-  onSaved,
-  onCancel,
 }: {
   serviceRef: ServiceRef;
-  job?: Job;
-  onSaved?: (name: string) => void;
-  onCancel?: () => void;
+  job: Job;
 }) {
   const canDeploy = useCanDeploy(ref);
   const set = useSetJob();
-  const [name, setName] = useState(job?.name ?? "");
-  const [schedule, setSchedule] = useState(job?.schedule ?? "");
-  const [timezone, setTimezone] = useState(job?.timezone ?? localZone());
-  const [command, setCommand] = useState(job?.command ?? "");
-  const [timeout, setTimeoutSeconds] = useState(
-    job?.timeout_seconds ?? DEFAULT_TIMEOUT,
-  );
-  const [overlap, setOverlap] = useState<Job["overlap"]>(
-    job?.overlap ?? "skip",
-  );
-  const [concurrency, setConcurrency] = useState(job?.concurrency ?? 1);
+  const [schedule, setSchedule] = useState(job.schedule);
+  const [timezone, setTimezone] = useState(job.timezone);
+  const [command, setCommand] = useState(job.command);
+  const [timeout, setTimeoutSeconds] = useState(job.timeout_seconds);
+  const [overlap, setOverlap] = useState(job.overlap);
+  const [concurrency, setConcurrency] = useState(job.concurrency);
 
-  const fromFile = job?.source === "repo";
+  const fromFile = job.source === "repo";
   const readOnly = fromFile || !canDeploy;
   const tz = timezone.trim() || "UTC";
   const trimmed = command.trim();
-  const preview = useMemo(() => {
-    if (!schedule.trim()) return undefined;
-    const parsed = parseCron(schedule);
-    if ("error" in parsed) return { error: parsed.error };
-    if (!knownZone(tz)) return { error: `unknown timezone ${tz}` };
-    return {
-      words: describeCron(schedule),
-      times: nextTimes(parsed.schedule, tz, Date.now(), 3),
-    };
-  }, [schedule, tz]);
-  const nameError =
-    !job && name && !/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(name)
-      ? "lower-case letters, digits and dashes, at most 40"
-      : undefined;
+  const preview = useSchedulePreview(schedule, tz);
   const changed =
-    !job ||
     schedule !== job.schedule ||
     tz !== job.timezone ||
     trimmed !== job.command ||
     timeout !== job.timeout_seconds ||
     overlap !== job.overlap ||
     concurrency !== job.concurrency;
-  const valid =
-    !!name && !nameError && !!trimmed && !!preview && !("error" in preview);
+  const valid = !!trimmed && scheduleOk(preview);
 
-  const offered: readonly (readonly [number, string])[] = timeouts.some(
-    ([s]) => (s || DEFAULT_TIMEOUT) === timeout,
+  const offered: (readonly [number, string])[] = timeouts.some(
+    ([s]) => s === timeout,
   )
-    ? timeouts
-    : [...timeouts, [timeout, duration(timeout)]];
+    ? [...timeouts]
+    : [...timeouts, [timeout, duration(timeout)] as const].sort(
+        ([a], [b]) => a - b,
+      );
   const cli = [
-    `dock job set ${name || "NAME"} ${target(ref)}`,
+    `dock job set ${job.name} ${target(ref)}`,
     `--schedule ${schedule.trim() ? quote(schedule.trim()) : "'0 3 * * *'"}`,
     tz !== "UTC" && `--timezone ${tz}`,
     timeout !== DEFAULT_TIMEOUT && `--timeout ${duration(timeout)}`,
@@ -470,88 +294,38 @@ function Editor({
   const label = "text-faint";
   return (
     <form
-      aria-label={job ? `Schedule of ${job.name}` : "New job"}
+      aria-label={`Schedule of ${job.name}`}
       className="grid grid-cols-[100px_minmax(0,1fr)] items-center gap-x-3 gap-y-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (readOnly || !valid || !changed) return;
-        const req: SetJobRequest = {
-          schedule: schedule.trim(),
-          timezone: tz,
-          command: trimmed,
-          timeout_seconds: timeout,
-          overlap,
-          concurrency,
-          ...(job && { enabled: job.enabled }),
-        };
-        set.mutate({ ref, name, req }, { onSuccess: () => onSaved?.(name) });
+        set.mutate({
+          ref,
+          name: job.name,
+          req: {
+            schedule: schedule.trim(),
+            timezone: tz,
+            command: trimmed,
+            timeout_seconds: timeout,
+            overlap,
+            concurrency,
+            enabled: job.enabled,
+          },
+        });
       }}
     >
-      {!job && (
-        <>
-          <label htmlFor="job-name" className={label}>
-            Name
-          </label>
-          <span className="flex flex-wrap items-center gap-2.5">
-            <input
-              id="job-name"
-              placeholder="nightly-cleanup"
-              spellCheck={false}
-              autoComplete="off"
-              maxLength={40}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="field w-56 font-mono"
-            />
-            {nameError && <span className="text-fail">{nameError}</span>}
-          </span>
-        </>
-      )}
       <label htmlFor="job-schedule" className={label}>
         Schedule
       </label>
-      <span className="flex flex-wrap items-center gap-2.5">
-        <input
-          id="job-schedule"
-          placeholder="0 3 * * *"
-          spellCheck={false}
-          autoComplete="off"
-          maxLength={200}
-          readOnly={readOnly}
-          value={schedule}
-          onChange={(e) => setSchedule(e.target.value)}
-          className="field w-44 font-mono"
-        />
-        <input
-          aria-label="Timezone"
-          list={readOnly ? undefined : "job-zones"}
-          spellCheck={false}
-          autoComplete="off"
-          maxLength={64}
-          readOnly={readOnly}
-          value={timezone}
-          onChange={(e) => setTimezone(e.target.value)}
-          className="field w-44 font-mono"
-        />
-        {!readOnly && (
-          <datalist id="job-zones">
-            {allZones().map((z) => (
-              <option key={z} value={z} />
-            ))}
-          </datalist>
-        )}
-        {preview &&
-          ("error" in preview ? (
-            <span className="text-fail">{preview.error}</span>
-          ) : (
-            <>
-              {preview.words && <span>{preview.words}</span>}
-              <span className="font-mono text-faint">
-                {preview.times.map((t) => zoned(t, tz, true)).join(" · ")} {tz}
-              </span>
-            </>
-          ))}
-      </span>
+      <ScheduleFields
+        id="job-schedule"
+        schedule={schedule}
+        timezone={timezone}
+        onSchedule={setSchedule}
+        onTimezone={setTimezone}
+        preview={preview}
+        readOnly={readOnly}
+      />
       <label htmlFor="job-command" className={label}>
         Command
       </label>
@@ -568,7 +342,7 @@ function Editor({
         className="field resize-y font-mono"
       />
       <label htmlFor="job-timeout" className={label}>
-        Timeout
+        Stop after
       </label>
       <span className="flex flex-wrap items-center gap-2.5">
         <select
@@ -579,7 +353,7 @@ function Editor({
           onChange={(e) => setTimeoutSeconds(Number(e.target.value))}
         >
           {offered.map(([seconds, text]) => (
-            <option key={seconds} value={seconds || DEFAULT_TIMEOUT}>
+            <option key={seconds} value={seconds}>
               {text}
             </option>
           ))}
@@ -636,161 +410,21 @@ function Editor({
               cli={cli}
               disabled={!valid || !changed || set.isPending}
               reason={
-                !name || nameError
-                  ? "name the job first"
-                  : !trimmed
-                    ? "type a command first"
-                    : !preview || "error" in preview
-                      ? "fix the schedule first"
-                      : !changed
-                        ? "nothing changed yet"
-                        : undefined
+                !trimmed
+                  ? "type a command first"
+                  : !valid
+                    ? "fix the schedule first"
+                    : !changed
+                      ? "nothing changed yet"
+                      : undefined
               }
             >
-              {job ? "Save" : "Add job"}
+              Save
             </Act>
-            {onCancel && (
-              <Act type="button" onClick={onCancel}>
-                Cancel
-              </Act>
-            )}
             <ErrorText error={set.error} />
           </>
         )}
       </span>
     </form>
-  );
-}
-
-function Trigger({ run }: { run: CommandRun }) {
-  if (run.trigger === "schedule")
-    return <span className="text-mut">schedule</span>;
-  return (
-    <span>
-      run now by{" "}
-      <Actor name={run.created_by} kind={actorKind(run.created_by)} />
-    </span>
-  );
-}
-
-function History({
-  serviceRef: ref,
-  job,
-  open,
-  onOpen,
-  canRead,
-}: {
-  serviceRef: ServiceRef;
-  job: string;
-  open: number | null;
-  onOpen: (id: number | null) => void;
-  canRead: boolean;
-}) {
-  const runs = useQuery(jobQueries.runs(ref, job));
-  if (runs.error) return <ErrorText error={runs.error} />;
-  if (!runs.data) return <p className="text-mut">Loading history.</p>;
-  if (runs.data.length === 0) return <p className="text-mut">No runs yet.</p>;
-  return (
-    <Panel>
-      <table>
-        <thead>
-          <tr>
-            <th>Status</th>
-            <th>Exit</th>
-            <th>Trigger</th>
-            <th>Started</th>
-            <th className="text-right">Took</th>
-            <th>Release</th>
-          </tr>
-        </thead>
-        <tbody>
-          {runs.data.map((r) => {
-            const opened = open === r.id;
-            return (
-              <Fragment key={r.id}>
-                <tr className={opened ? "bg-sel" : undefined}>
-                  <td>
-                    <button
-                      type="button"
-                      aria-expanded={opened}
-                      className="hover:text-fg"
-                      onClick={() => onOpen(opened ? null : r.id)}
-                    >
-                      <span aria-hidden className="text-faint">
-                        {opened ? "▾" : "▸"}
-                      </span>{" "}
-                      <StateText state={runStates[r.status]} />
-                    </button>
-                  </td>
-                  <td className="font-mono">{r.exit_code ?? ""}</td>
-                  <td className="w-full">
-                    <Trigger run={r} />
-                  </td>
-                  <td className="font-mono" title={ago(r.started_at)}>
-                    {day(r.started_at)} {clock(r.started_at)}
-                  </td>
-                  <td className="text-right font-mono">
-                    {r.status === "skipped" ? "" : took(r)}
-                  </td>
-                  <td className="font-mono">
-                    {r.release ? `r${r.release}` : ""}
-                  </td>
-                </tr>
-                {opened && (
-                  <tr>
-                    <td colSpan={6} className="pb-3 whitespace-normal">
-                      <RunOutput serviceRef={ref} run={r} canRead={canRead} />
-                    </td>
-                  </tr>
-                )}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
-    </Panel>
-  );
-}
-
-function RunOutput({
-  serviceRef: ref,
-  run: r,
-  canRead,
-}: {
-  serviceRef: ServiceRef;
-  run: CommandRun;
-  canRead: boolean;
-}) {
-  const ended = !isRunning(r);
-  const skipped = r.status === "skipped";
-  const full = useQuery({
-    ...runQueries.one(ref, r.id),
-    enabled: ended && canRead && !skipped,
-  });
-  return (
-    <div className="flex flex-col gap-2">
-      {r.error && (
-        <p className={skipped ? "text-mut" : "text-fail"}>{r.error}</p>
-      )}
-      {r.cause && (
-        // The deploy diagnosis's rules over its exit and output (ADR 0071).
-        <p>
-          <span className="text-mut">Likely cause:</span> {r.cause}
-        </p>
-      )}
-      {skipped ? null : !ended ? (
-        <p className="text-mut">Output appears when it ends.</p>
-      ) : !canRead ? (
-        <p className="text-mut">Reading output needs deploy access.</p>
-      ) : full.error ? (
-        <ErrorText error={full.error} />
-      ) : !full.data ? (
-        <p className="text-mut">Loading output.</p>
-      ) : full.data.output ? (
-        <Output text={full.data.output} />
-      ) : (
-        <p className="text-mut">No output.</p>
-      )}
-    </div>
   );
 }
