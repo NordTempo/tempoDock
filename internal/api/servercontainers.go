@@ -29,6 +29,15 @@ func registerServerContainers(s *Server, a huma.API, tags []string) {
 	}, func(ctx context.Context, actor core.Actor, in *ServerPath) (*out[apitypes.ServerContainers], error) {
 		return reply(s.core.ServerContainers(ctx, actor, in.Server))
 	})
+	sse(s, a, huma.Operation{
+		OperationID: "server-containers-live", Method: http.MethodGet, Path: serverPathT + "/containers/live",
+		Summary: "Every container on a server, live", Tags: tags, Errors: withOffline,
+		Description: "A `containers` event with the list (as list-server-containers answers) now and every 10 seconds while connected; a failed read ends the stream. Operators only.",
+	}, []string{"containers"}, sseFormat[apitypes.ServerContainers]{
+		name: func(apitypes.ServerContainers) string { return "containers" },
+	}, func(ctx context.Context, actor core.Actor, in *ServerPath) (core.Stream[apitypes.ServerContainers], error) {
+		return s.core.ServerContainersLive(ctx, actor, in.Server)
+	})
 	for _, act := range []node.ContainerAction{node.ContainerStart, node.ContainerStop, node.ContainerRestart} {
 		authed(s, a, huma.Operation{
 			OperationID: string(act) + "-server-container", Method: http.MethodPost, Path: serverPathT + "/containers/{container}/" + string(act),

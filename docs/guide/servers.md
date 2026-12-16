@@ -63,6 +63,8 @@ the most recently created.
 Every container Docker has on a server, not only Dock's: your services',
 Dock's own (BuildKit, the registry, jobs), and anything else running on
 the machine, with its image, status, published ports, CPU and memory.
+The server's page shows them in three groups (services, Dock's own, the
+rest), kept current while the section is open.
 
 ```sh
 dock server containers homelab

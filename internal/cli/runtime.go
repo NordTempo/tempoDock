@@ -49,6 +49,7 @@ func newRuntime(ctx context.Context, cfg config.Config, marker string, log *slog
 	if os.Getenv("DOCK_FAKE_RUNTIME") == "1" {
 		rt := fake.New()
 		rt.PassHealthAfter(time.Second)
+		rt.AddDemoContainers()
 		if addr := os.Getenv("DOCK_FAKE_DIAL"); addr != "" {
 			rt.DialTo(addr)
 		}

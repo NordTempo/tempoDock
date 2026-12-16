@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -210,5 +211,25 @@ func TestFindContainer(t *testing.T) {
 	}
 	if _, err := findContainer("s", all, "aaaaaaaaaaaa"); CodeOf(err) != apitypes.CodeValidation {
 		t.Errorf("an ambiguous prefix = %v", err)
+	}
+}
+
+func TestServerContainersLive(t *testing.T) {
+	h := newHarness(t)
+	h.rt.AddOtherContainers(node.HostContainer{ID: "o1", Name: "plex", State: "exited"})
+	stream, err := h.c.ServerContainersLive(h.ctx, testSystem, h.c.localName())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(h.ctx)
+	defer cancel()
+	var got []apitypes.ServerContainers
+	err = stream(ctx, func() {}, func(ls ...apitypes.ServerContainers) error {
+		got = append(got, ls...)
+		cancel()
+		return nil
+	})
+	if err != nil || len(got) != 1 || len(got[0].Containers) != 1 || got[0].Containers[0].Name != "plex" {
+		t.Fatalf("live = %+v, %v", got, err)
 	}
 }
