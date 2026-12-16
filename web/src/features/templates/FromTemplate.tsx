@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useIsAdmin } from "../../data/queries";
 import type { EnvRef } from "../../data/types";
 import { useOrg } from "../../shell/location";
@@ -58,7 +58,8 @@ const shortImage = (image: string) =>
 
 /**
  * The Template source of New service and New project (ADR 0083, mock A):
- * the catalog on the left with search, the picked template on the right
+ * the categories as a line of words, the catalog below them on the left
+ * with search over every template, the picked template on the right
  * with its name, domain and inputs, and the services it creates. Using it
  * is `dock template use`; it opens the main service, or lists what didn't
  * work (a domain, a first deploy). `head` is the dialog's fields above
@@ -94,6 +95,8 @@ export function FromTemplate({
   const isAdmin = useIsAdmin();
   const v = useValidation();
   const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const list = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState(initial ?? "");
   const [typed, setTyped] = useState<string | null>(null);
   const [domain, setDomain] = useState("");
@@ -106,12 +109,12 @@ export function FromTemplate({
   const all = catalog.data ?? [];
   const q = search.trim().toLowerCase();
   const shown = all
-    .filter(
-      (t) =>
-        !q ||
-        `${t.name} ${t.title} ${t.summary} ${t.category}`
-          .toLowerCase()
-          .includes(q),
+    .filter((t) =>
+      q
+        ? `${t.name} ${t.title} ${t.summary} ${t.category}`
+            .toLowerCase()
+            .includes(q)
+        : !category || group(t) === category,
     )
     .sort(
       (a, b) =>
@@ -123,6 +126,11 @@ export function FromTemplate({
     shown.find((x) => x.name === picked) ??
     shown[0] ??
     all.find((x) => x.name === picked);
+  if (t && t.name !== picked) {
+    setPicked(t.name);
+    setTyped(null);
+    setInputs({});
+  }
 
   function pick(next: AppTemplate | undefined) {
     if (!next || next.name === t?.name) return;
@@ -234,6 +242,15 @@ export function FromTemplate({
     onClose();
   }
 
+  const counts = new Map<string, number>();
+  for (const x of all) counts.set(group(x), (counts.get(group(x)) ?? 0) + 1);
+  const categories = [
+    ...(counts.has(orgGroup) ? [orgGroup] : []),
+    ...order.filter((c) => counts.has(c)),
+    ...[...counts.keys()].filter((c) => c !== orgGroup && !order.includes(c)),
+  ];
+  const headers = !category || !!q;
+
   let lastCategory = "";
   return (
     <form
@@ -245,8 +262,38 @@ export function FromTemplate({
       }}
     >
       {head}
-      <div className="mt-3 grid min-h-[420px] grid-cols-[280px_minmax(0,1fr)] border-t border-line">
-        <div className="flex max-h-[460px] flex-col border-r border-line py-2.5 pr-2.5">
+      {all.length > 0 && (
+        <fieldset
+          aria-label="Categories"
+          className="mt-3 flex min-w-0 gap-x-3.5 gap-y-0.5 overflow-x-auto border-t border-line pt-2.5 pb-2 whitespace-nowrap sm:flex-wrap"
+        >
+          {["", ...categories].map((c) => {
+            const on = !q && category === c;
+            return (
+              <button
+                key={c || "all"}
+                type="button"
+                aria-pressed={on}
+                onClick={() => {
+                  setCategory(c);
+                  setSearch("");
+                  list.current?.scrollTo({ top: 0 });
+                }}
+                className={`flex-none border-b py-px ${on ? "border-fg text-fg" : "border-transparent text-mut hover:text-fg"}`}
+              >
+                {c ? label(c) : "All"}
+                <span className="ml-1 text-tag text-faint">
+                  {c ? counts.get(c) : all.length}
+                </span>
+              </button>
+            );
+          })}
+        </fieldset>
+      )}
+      <div
+        className={`grid min-h-[420px] grid-cols-1 border-t border-line sm:grid-cols-[280px_minmax(0,1fr)] ${all.length > 0 ? "" : "mt-3"}`}
+      >
+        <div className="flex max-h-[460px] flex-col border-line py-2.5 sm:border-r sm:pr-2.5">
           <input
             ref={initial ? undefined : autofocus}
             value={search}
@@ -264,19 +311,20 @@ export function FromTemplate({
             className={`${input} w-full font-sans`}
           />
           <div
+            ref={list}
             role="listbox"
             aria-label="Templates"
             className="mt-1.5 min-h-0 flex-1 overflow-y-auto"
           >
             {catalog.error && <ErrorText error={catalog.error} />}
             {shown.map((x) => {
-              const header = group(x) !== lastCategory && group(x);
+              const header = headers && group(x) !== lastCategory && group(x);
               lastCategory = group(x);
               return (
                 <div key={x.name}>
                   {header && (
-                    <div className="px-2.5 pt-2.5 pb-1 text-xs text-mut capitalize">
-                      {header}
+                    <div className="px-2.5 pt-2.5 pb-1 text-xs text-mut">
+                      {label(header)}
                     </div>
                   )}
                   <button
@@ -306,7 +354,7 @@ export function FromTemplate({
           </div>
         </div>
         {t && (
-          <div className="min-w-0 py-4 pl-4">
+          <div className="min-w-0 border-t border-line py-4 sm:border-t-0 sm:pl-4">
             <div className="flex items-center gap-2.5">
               <Mark path={t.mark} title={t.title} large />
               <div className="min-w-0">
@@ -465,7 +513,13 @@ export function FromTemplate({
   );
 }
 
-const group = (t: AppTemplate) => (t.org ? "this organization" : t.category);
+const orgGroup = "this organization";
+
+const label = (category: string) =>
+  ({ ai: "AI", crm: "CRM" })[category] ??
+  category.charAt(0).toUpperCase() + category.slice(1);
+
+const group = (t: AppTemplate) => (t.org ? orgGroup : t.category);
 
 const rank = (t: AppTemplate) => {
   if (t.org) return -1;

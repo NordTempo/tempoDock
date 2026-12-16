@@ -43,3 +43,16 @@ picker shows if it is slow to open.
 | Excalidraw | Published only as commit tags, which a track can't follow |
 | Mattermost | Team Edition has no arm64 image |
 | AnythingLLM | It keeps the settings chosen in its UI (provider, keys, password) in a file outside its storage directory, and its entrypoint ignores a start command, so a template can't move that file onto a volume: every redeploy would reset it |
+
+## Picker
+
+At a hundred templates the picker's one scrolling list got long. Of
+three mocks (a category rail, category words above the list, browse
+first), Saile picked the words. The 18 categories, with counts, sit in
+one line of words above the picker's two columns; "this organization"
+comes first when the org has templates. A word shows only that
+category. Search still covers every template, grouped by category, and
+picking a word clears it. On a phone the words scroll sideways, and
+the form sits below the list. At 126 templates `GET /app-templates`
+is 173 KB, fetched when the picker opens; that is small enough to
+keep loading the whole list.
