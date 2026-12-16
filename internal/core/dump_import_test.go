@@ -55,6 +55,8 @@ func TestRedisImportRefusesMovedData(t *testing.T) {
 			t.Fatal(err)
 		}
 		h.waitStatus(cache, int64(i+2), apitypes.ReleaseActive)
+		// Only the running release moves its data; the setting doesn't.
+		h.exec("UPDATE services SET start_command = ? WHERE name = 'cache'", templates[apitypes.TemplateRedis].cmd)
 		_, err := h.c.ImportDump(h.ctx, testSystem, cache, "dump.rdb", strings.NewReader("REDIS0012\xfa"))
 		if CodeOf(err) != apitypes.CodeValidation || !strings.Contains(err.Error(), "changes where it keeps its data") {
 			t.Fatalf("import with%s: %v", flag, err)

@@ -160,7 +160,10 @@ func looksLikeSQL(text []byte, whole bool) bool {
 	}
 	end := bytes.IndexFunc(s, func(r rune) bool { return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') })
 	if end < 0 {
-		return true // a word cut off by the end of what was read
+		if !whole {
+			return false // a word cut off by the end of what was read
+		}
+		end = len(s)
 	}
 	word := strings.ToUpper(string(s[:end]))
 	return slices.Contains(sqlStarts, word)

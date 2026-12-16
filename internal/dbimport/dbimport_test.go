@@ -96,20 +96,22 @@ func TestFilterPostgres(t *testing.T) {
 
 func TestFilterPostgresRefuses(t *testing.T) {
 	for name, in := range map[string]string{
-		"cut in a statement":       "CREATE TABLE t (\n  id int",
-		"cut in COPY":              "COPY t (id) FROM stdin;\n1\n2\n",
-		"cut in a body":            "CREATE FUNCTION f() AS $$ SELECT 1; ",
-		"shell command":            "SELECT 1;\n\\! rm -rf /\n",
-		"command mid-statement":    "SELECT 1 \\gexec\n",
-		"rollback":                 "CREATE TABLE t (id int);\nROLLBACK;\nCREATE TABLE u (id int);\n",
-		"end":                      "END TRANSACTION;\n",
-		"stdin in a literal":       "COPY (SELECT 'FROM stdin') TO STDOUT;\n\\! id\n\\.\n",
-		"end with a comment":       "END/* x */;\n",
-		"long grant":               "GRANT ALL ON t TO\n" + strings.Repeat("  \n", maxHeld/3+1) + "eve;\n",
-		"end, then a long comment": "END /*\n" + strings.Repeat("  \n", maxHeld/3+1) + "*/;\n",
-		"long alter":               "ALTER TABLE t\n" + strings.Repeat("  \n", maxHeld/3+1) + "OWNER TO eve;\n",
-		"cut in a comment":         "CREATE TABLE t (id int);\n/* unfinished",
-		"cut in an atomic body":    "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1;\n",
+		"cut in a statement":              "CREATE TABLE t (\n  id int",
+		"cut in COPY":                     "COPY t (id) FROM stdin;\n1\n2\n",
+		"cut in a body":                   "CREATE FUNCTION f() AS $$ SELECT 1; ",
+		"shell command":                   "SELECT 1;\n\\! rm -rf /\n",
+		"command mid-statement":           "SELECT 1 \\gexec\n",
+		"rollback":                        "CREATE TABLE t (id int);\nROLLBACK;\nCREATE TABLE u (id int);\n",
+		"end":                             "END TRANSACTION;\n",
+		"stdin in a literal":              "COPY (SELECT 'FROM stdin') TO STDOUT;\n\\! id\n\\.\n",
+		"end with a comment":              "END/* x */;\n",
+		"long grant":                      "GRANT ALL ON t TO\n" + strings.Repeat("  \n", maxHeld/3+1) + "eve;\n",
+		"end, then a long comment":        "END /*\n" + strings.Repeat("  \n", maxHeld/3+1) + "*/;\n",
+		"long alter":                      "ALTER TABLE t\n" + strings.Repeat("  \n", maxHeld/3+1) + "OWNER TO eve;\n",
+		"long open comment, then a grant": "/*" + strings.Repeat("  \n", maxHeld/3+1) + "*/ GRANT ALL ON t TO eve;\n",
+		"long open comment, then end":     "/*" + strings.Repeat("  \n", maxHeld/3+1) + "*/ END;\n",
+		"cut in a comment":                "CREATE TABLE t (id int);\n/* unfinished",
+		"cut in an atomic body":           "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1;\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := filter(t, in)
@@ -140,6 +142,13 @@ func TestFilterPostgresEdges(t *testing.T) {
 	var out bytes.Buffer
 	if err := filterPostgres(&out, bufio.NewReaderSize(strings.NewReader(in), 256)); err != nil || out.String() != strings.TrimSuffix(in, "\n") {
 		t.Fatalf("E'' across the boundary: %v\n%q", err, out.String())
+	}
+}
+
+func TestFilterPostgresLongComments(t *testing.T) {
+	out, err := filter(t, strings.Repeat("-- notes\n", maxHeld/8)+"GRANT ALL ON t TO eve;\nSELECT 1;\n")
+	if err != nil || strings.Contains(out, "GRANT") || !strings.HasSuffix(out, "SELECT 1;") {
+		t.Fatalf("%v; tail %q", err, out[max(0, len(out)-60):])
 	}
 }
 
@@ -223,6 +232,7 @@ func TestOpenRefuses(t *testing.T) {
 		{"csv into postgres", []byte("id,name\n1,ada\n"), apitypes.BackupPostgres, "not SQL"},
 		{"json naming a dump", []byte(`{"note": "Export before MySQL dump migration"}`), apitypes.BackupMySQL, "not SQL"},
 		{"json after blanks", []byte(strings.Repeat(" ", 1000) + `{"id": 1}`), apitypes.BackupPostgres, "not SQL"},
+		{"csv cut at the window", []byte(strings.Repeat(" ", 64<<10-1) + "x,1\n"), apitypes.BackupMySQL, "not SQL"},
 		{"json after a comment", []byte("/*" + strings.Repeat(" ", 1000) + `*/ {"id": 1}`), apitypes.BackupPostgres, "not SQL"},
 		{"bad gzip", append([]byte{0x1f, 0x8b}, "nope"...), apitypes.BackupPostgres, "gzip"},
 	} {

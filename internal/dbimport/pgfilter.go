@@ -221,7 +221,18 @@ func (f *pgFilter) hold(p []byte) error {
 	if len(f.stmt) <= maxHeld {
 		return nil
 	}
-	if h := head(f.stmt); f.atomic || bytes.HasPrefix(h, []byte("COPY")) || bytes.HasPrefix(h, []byte("ALTER ")) || leftOutHead(h) || endsTransaction(f.stmt, h) {
+	h := head(f.stmt)
+	if len(h) == 0 {
+		// Blanks and comments before a statement: whole ones go on ahead
+		// of it; one this long that is still open hides what follows.
+		if f.state != lexNormal {
+			return Problem(fmt.Sprintf("line %d: a comment longer than %d KB", f.line, maxHeld>>10))
+		}
+		_, err := f.w.Write(f.stmt)
+		f.stmt = f.stmt[:0]
+		return err
+	}
+	if f.atomic || bytes.HasPrefix(h, []byte("COPY")) || bytes.HasPrefix(h, []byte("ALTER ")) || leftOutHead(h) || endsTransaction(f.stmt, h) {
 		return Problem(fmt.Sprintf("line %d: a %s statement longer than %d KB", f.line, bytes.Fields(h)[0], maxHeld>>10))
 	}
 	f.stream = true
