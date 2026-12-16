@@ -12,7 +12,7 @@ project = 'app'
   [[environments.services]]
     name = 'app'
     image = 'ghcr.io/example/notes:1.0'
-    variables = ['GITHUB_AUTH_TOKEN']
+    variables = ['GITHUB_AUTH_TOKEN', 'INFLUXDB_AUTH_TOKEN']
 
     [environments.services.values]
       TURSO_AUTH_TOKEN = '${{sqld.LIBSQL_AUTH_TOKEN}}'
@@ -31,5 +31,6 @@ sqld | image | ghcr.io/tursodatabase/libsql-server:latest becomes Dock's libsql 
 
 # secrets
 app GITHUB_AUTH_TOKEN (value set)
+app INFLUXDB_AUTH_TOKEN (value set)
 
 # builds

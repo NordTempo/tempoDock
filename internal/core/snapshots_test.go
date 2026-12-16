@@ -305,6 +305,23 @@ func TestSnapshotRestoreIntoNewService(t *testing.T) {
 	}
 }
 
+// A value built from the service's name, like libSQL's URL, names the
+// copy rather than the source.
+func TestSnapshotRestoreRenamesNamedValues(t *testing.T) {
+	h := newHarness(t)
+	h.snapshotJobs(nil)
+	db := h.templateDB("db", apitypes.TemplateLibSQL)
+	token := h.revealed(db)["LIBSQL_AUTH_TOKEN"]
+	res := h.restoreSnapshot(db, h.snapshot(db).ID, apitypes.RestoreSnapshotRequest{})
+	if r := h.waitRestore(db, res.Restore.ID); r.Status != apitypes.BackupSucceeded {
+		t.Fatalf("restore = %+v", r)
+	}
+	vars := h.revealed(ServiceRef{db.Project, db.Environment, "db-restored"})
+	if vars["LIBSQL_URL"] != "http://db-restored:8080" || vars["LIBSQL_AUTH_TOKEN"] != token {
+		t.Errorf("the copy's variables = %v", vars)
+	}
+}
+
 func TestSnapshotRestoreInPlace(t *testing.T) {
 	h := newHarness(t)
 	h.snapshotJobs(nil)

@@ -17,9 +17,9 @@ import (
 // The libSQL template on real Docker: the server takes the template's
 // token and refuses requests without it, a backup restores into a new
 // service with its own token and the data byte for byte (a trigger over
-// several lines and text with newlines and quotes included), a restore
-// drill passes, and a preview's database starts with a copy of the
-// base's.
+// several lines and text with newlines and quotes included), a slow dump
+// of several requests loads whole, a restore drill passes, and a
+// preview's database starts with a copy of the base's.
 func TestIntegrationLibSQL(t *testing.T) {
 	t.Parallel()
 	var install string
@@ -81,6 +81,12 @@ func TestIntegrationLibSQL(t *testing.T) {
 	}
 	if got := dump(restored); got != live {
 		t.Errorf("the restored dump differs:\n%s\nlive:\n%s", got, live)
+	}
+	// A dump of several requests whose end comes later than the server
+	// keeps an idle stream still loads in one transaction.
+	execIn(t, c, restored, "sh", "-c", `perl -e '$| = 0; print "BEGIN;\nCREATE TABLE big(v TEXT);\n"; print "INSERT INTO big VALUES(\x27", "x" x 1000, "\x27);\n" for 1..5000; $| = 1; sleep 12; print "COMMIT;\n"' | DOCK_DB_HOST=localhost DOCK_DB_PORT=8080 DOCK_LIBSQL_TOKEN="$LIBSQL_AUTH_TOKEN" perl -e "$0"`, backup.LibSQLLoad)
+	if n := strings.Count(dump(restored), "INSERT INTO big"); n != 5000 {
+		t.Errorf("%d of 5000 rows loaded", n)
 	}
 
 	if _, err := c.RunBackupDrill(ctx, testSystem, db); err != nil {

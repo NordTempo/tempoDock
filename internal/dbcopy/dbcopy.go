@@ -462,12 +462,15 @@ func libSQLScript(name, perl string) string {
 	return "cat > /tmp/dock-libsql-" + name + ".pl <<'PERL'\n" + perl + "PERL\n"
 }
 
-// libSQLDump checks the dump's size once it is written, and removes a
-// dump past the limit.
-const libSQLDump = `perl /tmp/dock-libsql-dump.pl >"$D/dump.sql"
-size=$(wc -c <"$D/dump.sql")
-trap 'rm -f "$D/dump.sql"' EXIT
+// libSQLDump asks the server for its size (its pages) before the dump.
+const libSQLDump = `size=$(perl -MIO::Socket::INET -e '
+my $b = q({"requests":[{"type":"execute","stmt":{"sql":"SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()"}},{"type":"close"}]});
+my $s = IO::Socket::INET->new(PeerAddr => $ENV{DOCK_DB_HOST}, PeerPort => $ENV{DOCK_DB_PORT}, Timeout => 30) or die "dock: cannot reach the database: $!\n";
+print $s "POST /v2/pipeline HTTP/1.0\r\nHost: db\r\nAuthorization: Bearer $ENV{` + backup.LibSQLToken + `}\r\nContent-Type: application/json\r\nContent-Length: " . length($b) . "\r\n\r\n$b";
+local $/; my $r = <$s> // "";
+$r =~ /"value":"(\d+)"/ or die "dock: the database did not say its size\n";
+print $1')
 room
-trap - EXIT
+perl /tmp/dock-libsql-dump.pl >"$D/dump.sql"
 echo "` + statsMarker + ` bytes=$size tables=0 columns=0"
 `

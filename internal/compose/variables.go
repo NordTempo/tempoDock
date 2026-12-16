@@ -309,7 +309,7 @@ func (c *converter) rewrite(key string, v *variable) (string, string) {
 		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(upper, w) })
 	}
 
-	if mentions("AUTH_TOKEN") && mentions("LIBSQL", "TURSO", "SQLD", "DATABASE", "DB") {
+	if mentions("AUTH_TOKEN") && (mentions("LIBSQL", "TURSO", "SQLD") || upper == "DATABASE_AUTH_TOKEN" || upper == "DB_AUTH_TOKEN") {
 		if t := c.only(apitypes.TemplateLibSQL); t != nil {
 			r := ref(t.name, "LIBSQL_AUTH_TOKEN")
 			return r, fmt.Sprintf("is a database token, and %s is the one libsql template, which logs in with its own: %s.", t.compose, r)

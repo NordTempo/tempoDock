@@ -16,6 +16,7 @@ services:
       TURSO_DATABASE_URL: libsql://sqld:8080
       TURSO_AUTH_TOKEN: eyJhbGciOiJFZERTQSJ9.e30.sig
       GITHUB_AUTH_TOKEN: ghp_unrelated
+      INFLUXDB_AUTH_TOKEN: influx-unrelated
 
 volumes:
   sqld:

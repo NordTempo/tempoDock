@@ -53,14 +53,15 @@ const (
 const LibSQLToken = "DOCK_LIBSQL_TOKEN"
 
 // LibSQLDump is a perl script that prints a libSQL server's SQL dump
-// (GET /dump, read in one transaction) from DOCK_DB_HOST:DOCK_DB_PORT. It
-// fails unless the server answers 200 and the dump ends with its COMMIT,
-// which a cut connection loses. The server's image has perl, not curl.
+// (GET /dump, read in one transaction, rowids kept) from
+// DOCK_DB_HOST:DOCK_DB_PORT. It fails unless the server answers 200 and
+// the dump ends with its COMMIT, which a cut connection loses. The
+// server's image has perl, not curl.
 const LibSQLDump = `use strict;
 use IO::Socket::INET;
 my $s = IO::Socket::INET->new(PeerAddr => $ENV{DOCK_DB_HOST}, PeerPort => $ENV{DOCK_DB_PORT}, Timeout => 30)
   or die "dock: can't reach the database: $!\n";
-print $s "GET /dump HTTP/1.0\r\nHost: db\r\nAuthorization: Bearer $ENV{` + LibSQLToken + `}\r\n\r\n";
+print $s "GET /dump?preserve_row_ids=true HTTP/1.0\r\nHost: db\r\nAuthorization: Bearer $ENV{` + LibSQLToken + `}\r\n\r\n";
 my $head = '';
 while (<$s>) { last if $_ eq "\r\n"; $head .= $_ }
 if ($head !~ m{^HTTP/1\.\d 200 }) {
@@ -78,8 +79,11 @@ $tail =~ /COMMIT;\n\z/ or die "dock: the dump ended early\n";
 // 4 MB at a time as sequence requests in one stream, so the dump's own
 // BEGIN and COMMIT hold the whole load in one transaction. It cuts only
 // between row inserts, which the dump writes one per line, before the
-// indexes, triggers and views that may span lines.
+// indexes, triggers and views that may span lines. While the dump is
+// slow to come (a slow upload or bucket) it keeps the stream, which the
+// server ends after 10 idle seconds, open with a SELECT 1.
 const LibSQLLoad = `use strict;
+use IO::Select;
 use IO::Socket::INET;
 my $baton;
 sub call {
@@ -100,9 +104,21 @@ sub seq {
   $sql =~ s/([\x00-\x1f])/sprintf('\\u%04x', ord $1)/ge;
   call("{\"type\":\"sequence\",\"sql\":\"$sql\"}");
 }
-binmode STDIN;
+my ($in, $from, $eof, $sel) = ('', 0, 0, IO::Select->new(\*STDIN));
+sub line {
+  while (1) {
+    my $i = index($in, "\n", $from);
+    if ($i >= 0) { $from = 0; return substr($in, 0, $i + 1, '') }
+    $from = length $in;
+    if ($eof) { $from = 0; return length($in) ? substr($in, 0, length($in), '') : undef }
+    if (defined $baton && !$sel->can_read(5)) { call('{"type":"execute","stmt":{"sql":"SELECT 1"}}'); next }
+    my $n = sysread(STDIN, $in, 1048576, length $in);
+    defined $n or die "dock: reading the dump failed: $!\n";
+    $eof = 1 if $n == 0;
+  }
+}
 my ($buf, $data) = ('', 1);
-while (my $line = <STDIN>) {
+while (defined(my $line = line())) {
   $data = 0 if $line =~ /^CREATE (?:UNIQUE INDEX|INDEX|TRIGGER|VIEW) /;
   if ($data && length($buf) >= 4194304 && $line =~ /^INSERT INTO / && $buf =~ /\);\n\z/) { seq($buf); $buf = '' }
   $buf .= $line;
