@@ -4,10 +4,11 @@ summary = "Metasearch engine that keeps your searches private"
 category = "personal"
 website = "https://docs.searxng.org"
 license = "AGPL-3.0"
-revision = 1
+revision = 2
 main = "app"
 domain = true
-notes = "Settings are in /etc/searxng/settings.yml on the config volume, written on first start."
+private = true
+notes = "Settings are in /etc/searxng/settings.yml on the config volume, written on first start. It has no sign-in of its own, so it stays behind your Dock sign-in (Settings, Domains)."
 
 [[services]]
   name = "app"

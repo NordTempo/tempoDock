@@ -295,6 +295,11 @@ private = true
 	if _, err := h.c.SaveAppTemplate(h.ctx, testSystem, apitypes.SaveTemplateRequest{File: file}); err != nil {
 		t.Fatal(err)
 	}
+	// A project file can't carry the login, so it says how to set it.
+	plan, err := h.c.UseAppTemplate(h.ctx, testSystem, EnvRef{"shop", "production"}, "notes", apitypes.UseTemplateRequest{Plan: true, Domain: "notes.example.com"})
+	if err != nil || !strings.Contains(plan.File, "dock access login -s notes") {
+		t.Fatalf("plan file: %v\n%s", err, plan.File)
+	}
 	res, err := h.c.UseAppTemplate(h.ctx, testSystem, EnvRef{"shop", "production"}, "notes", apitypes.UseTemplateRequest{Domain: "notes.example.com"})
 	if err != nil || len(res.Failed) != 0 {
 		t.Fatalf("use: %v %+v", err, res.Failed)

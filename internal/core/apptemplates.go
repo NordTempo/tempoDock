@@ -194,10 +194,13 @@ func (c *Core) UseAppTemplate(ctx context.Context, a Actor, ref EnvRef, name str
 			return out, err
 		}
 		addPlan(&out.Plan, ep)
+		header := fmt.Sprintf("The %s template (revision %d) for %s, as a project file.\n", t.Title, t.Revision, es) +
+			"Its generated secrets are listed in variables without values: set them before deploying.\n"
+		if t.Private {
+			header += fmt.Sprintf("The template starts %s behind a Dock login, which a project file can't: run `dock access login -s %s` right after applying it.\n", ex.Main, ex.Main)
+		}
 		file, err := apitypes.ProjectExport{Version: apitypes.ExportVersion, Project: ref.Project, Environments: []apitypes.EnvironmentExport{fe}}.TOMLWith(
-			fmt.Sprintf("The %s template (revision %d) for %s, as a project file.\n", t.Title, t.Revision, es) +
-				"Its generated secrets are listed in variables without values: set them before deploying.\n" +
-				"Plan it with `dock apply FILE --plan`.\n")
+			header + "Plan it with `dock apply FILE --plan`.\n")
 		out.File = string(file)
 		return out, err
 	}

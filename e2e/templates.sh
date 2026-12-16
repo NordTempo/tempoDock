@@ -52,6 +52,10 @@ for name in "${names[@]}"; do
 			dk logs -p "$P" -e production -s "$main" --since 10m 2>/dev/null | tail -20 >&2
 		else
 			host=$(api GET "$(svc_path "$P" "$main")/domains" | jq -r '.[0].hostname // empty')
+			# A private template's domain answers Dock's login; open it to reach the app.
+			if dk template show "$name" --json | jq -e .private >/dev/null; then
+				dk access public -p "$P" -e production -s "$main" >/dev/null 2>&1 || fail "$name: opening its domain"
+			fi
 			use_proxy_of "$P"
 			code=000
 			if [[ -n $host ]]; then

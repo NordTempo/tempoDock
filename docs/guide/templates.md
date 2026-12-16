@@ -35,6 +35,12 @@ template made it (`dock service show`), and a newer template never changes
 it. Each template's notes say what to do first, such as creating the
 admin account.
 
+Apps whose first visitor becomes the admin, that come with a default
+password, or that have no sign-in of their own start behind your Dock
+sign-in: only your organization's members can open them. Set the app up,
+then open it to everyone with `dock access public` (or Settings,
+Domains), or keep it private.
+
 ## Edit before creating
 
 ```sh
@@ -46,6 +52,8 @@ dock apply n8n.toml --plan
 `--file` prints the project file a template expands to. Its generated
 secrets are names without values there: set them with `dock env set`
 before deploying, or apply the file and set them on the staged services.
+A project file can't start an app behind your Dock sign-in: for those
+apps, run `dock access login` on the service right after applying it.
 
 ## Your organization's templates
 
