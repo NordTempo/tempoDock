@@ -1,0 +1,29 @@
+name = "gramps-web"
+title = "Gramps Web"
+summary = "Family trees to research and share, with media, maps and charts"
+category = "personal"
+website = "https://www.grampsweb.org"
+license = "AGPL-3.0"
+revision = 2
+main = "app"
+domain = true
+private = true
+notes = "Open it to create the owner account, then build the tree or import one. Sign-ups are off; add users in its admin settings. It starts behind your Dock sign-in; once it's set up, open it to everyone with `dock access public` (or Settings, Domains)."
+
+[[services]]
+  name = "app"
+  image = "ghcr.io/gramps-project/grampsweb:26.12.0@sha256:7fe9ca7ea7d21bbc0c59c7a20a4317c371522aae7713c6bcad5eee8d9c706b62"
+  track = '^\d+\.\d+\.\d+$'
+  port = 5000
+  health_check_path = "/ready"
+  health_check_timeout_seconds = 300
+  memory_mb = 1024
+  volumes = [{ name = "users", mount_path = "/app/users" }, { name = "index", mount_path = "/app/indexdir" }, { name = "thumbnails", mount_path = "/app/thumbnail_cache" }, { name = "cache", mount_path = "/app/cache" }, { name = "db", mount_path = "/root/.gramps/grampsdb" }, { name = "media", mount_path = "/app/media" }]
+  generate = { GRAMPSWEB_SECRET_KEY = "hex:32" }
+  [services.values]
+    GRAMPSWEB_PROXY_FIX_X_FOR = "1"
+    GRAMPSWEB_TREE = "Gramps Web"
+    GRAMPSWEB_BASE_URL = "https://${{app.DOCK_PUBLIC_DOMAIN}}"
+    GRAMPSWEB_REGISTRATION_DISABLED = "true"
+    GUNICORN_NUM_WORKERS = "2"
+    GUNICORN_TIMEOUT = "600"

@@ -1,0 +1,19 @@
+name = "rss-bridge"
+title = "RSS-Bridge"
+summary = "Feeds for websites that don't have one"
+category = "personal"
+website = "https://rss-bridge.github.io/rss-bridge/"
+license = "Unlicense"
+revision = 2
+main = "app"
+domain = true
+notes = "Every page and feed needs the token in the variable RSSBRIDGE_authentication_token: the front page asks for it once, and the feed links it makes carry it as ?token=."
+
+[[services]]
+  name = "app"
+  image = "rssbridge/rss-bridge:2026-09-30@sha256:fbb324d75613b90dad7394c385cee361a31f38e04f1ee9089a4758795b1104c3"
+  track = '^\d{4}-\d{2}-\d{2}$'
+  port = 80
+  memory_mb = 256
+  volumes = [{ name = "cache", mount_path = "/app/cache" }]
+  generate = { RSSBRIDGE_authentication_token = "hex:16" }

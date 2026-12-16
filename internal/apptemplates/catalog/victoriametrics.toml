@@ -1,0 +1,25 @@
+name = "victoriametrics"
+title = "VictoriaMetrics"
+summary = "Time series database for metrics, with Prometheus queries and remote write"
+category = "databases"
+website = "https://victoriametrics.com"
+license = "Apache-2.0"
+revision = 2
+main = "app"
+domain = true
+notes = "Every request needs basic auth: user admin and the httpAuth_password variable. Send Prometheus remote write to https://YOUR-DOMAIN/api/v1/write and query in /vmui. Any command-line flag can be set as a variable with dots as underscores; it keeps data for retentionPeriod (1y)."
+
+[[services]]
+  name = "app"
+  image = "victoriametrics/victoria-metrics:v1.158.0@sha256:ba4d76cc1259e3cd11333778b303a9ba3e0929c7d6331888596abb056b31e4af"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 8428
+  health_check_path = "/health"
+  start_command = '["-envflag.enable"]'
+  memory_mb = 512
+  volumes = [{ name = "storage", mount_path = "/storage" }]
+  generate = { httpAuth_password = "password" }
+  [services.values]
+    storageDataPath = "/storage"
+    retentionPeriod = "1y"
+    httpAuth_username = "admin"

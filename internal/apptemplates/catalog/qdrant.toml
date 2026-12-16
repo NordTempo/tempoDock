@@ -1,0 +1,22 @@
+name = "qdrant"
+title = "Qdrant"
+summary = "Vector database for similarity search, with filters and a dashboard"
+category = "databases"
+website = "https://qdrant.tech"
+license = "Apache-2.0"
+revision = 2
+main = "app"
+domain = true
+notes = "Every request needs the API key in the api-key header; it is the variable QDRANT__SERVICE__API_KEY. The dashboard is at /dashboard and asks for the same key. Services in the project can use gRPC at NAME:6334."
+
+[[services]]
+  name = "app"
+  image = "qdrant/qdrant:v1.20.4@sha256:82ffd84c4e2fff9634e7d2ef1e48c17f397585e0f96e6d90362b95c89d8e6439"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 6333
+  health_check_path = "/readyz"
+  memory_mb = 1024
+  volumes = [{ name = "storage", mount_path = "/qdrant/storage" }, { name = "snapshots", mount_path = "/qdrant/snapshots" }]
+  generate = { QDRANT__SERVICE__API_KEY = "hex:32" }
+  [services.values]
+    QDRANT__TELEMETRY_DISABLED = "true"

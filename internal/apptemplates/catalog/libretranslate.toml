@@ -1,0 +1,32 @@
+name = "libretranslate"
+title = "LibreTranslate"
+summary = "Machine translation that runs on your server, with a web page and an API"
+category = "ai"
+website = "https://libretranslate.com"
+license = "AGPL-3.0"
+revision = 2
+main = "app"
+domain = true
+private = true
+notes = "The first start downloads the models for your languages, which takes a few minutes. It has no sign-in, so it stays behind your Dock sign-in (Settings, Domains); services in the project call its API at http://NAME:5000."
+
+[[inputs]]
+  key = "LT_LOAD_ONLY"
+  label = "Languages"
+  kind = "choice"
+  choices = ["en,es,fr,de", "en,es", "en,fr", "en,de", "en,it", "en,pt", "en,nl", "en,ru"]
+  default = "en,es,fr,de"
+  help = "Each language takes about 250 MB of memory. Change the LT_LOAD_ONLY variable later for others: codes with commas and no spaces"
+
+[[services]]
+  name = "app"
+  image = "libretranslate/libretranslate:v1.11.0@sha256:0fc2e45e252c94adb64046e8f21a6635f860bdeceeff1a15283434a7b7f98c30"
+  track = '^v\d+\.\d+\.\d+$'
+  port = 5000
+  health_check_path = "/health"
+  health_check_timeout_seconds = 600
+  memory_mb = 2048
+  volumes = [{ name = "models", mount_path = "/home/libretranslate/.local" }]
+  [services.values]
+    LT_UPDATE_MODELS = "true"
+    LT_THREADS = "2"
