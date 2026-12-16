@@ -143,9 +143,11 @@ func (l *storageLogin) privateKey() (string, error) {
 }
 
 // confirmHostKey asks the SFTP server of req for its host key, without
-// signing in, and answers it once a person on the terminal says it is the
-// server's; with no terminal it fails naming the fingerprint to pass.
+// signing in or sending a credential, and answers it once a person on the
+// terminal says it is the server's; with no terminal it fails naming the
+// fingerprint to pass.
 func confirmHostKey(ctx context.Context, g *globals, s *session, req apitypes.CreateStorageRequest) (string, error) {
+	req.Password, req.PrivateKey = "", ""
 	check, err := send[apitypes.StorageCheck](ctx, s, http.MethodPost, apiPrefix+"/storage/check", req)
 	if err != nil {
 		return "", err
