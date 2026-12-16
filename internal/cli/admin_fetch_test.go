@@ -204,14 +204,18 @@ func TestFetchBackupFailures(t *testing.T) {
 	}
 }
 
-// hostKey is an SFTP server's key and its fingerprint.
+// hostKey and otherHostKey are an SFTP server's ED25519 and ECDSA keys
+// and their fingerprints.
 const (
-	hostKey            = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
-	hostKeyFingerprint = "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"
+	hostKey                 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	hostKeyFingerprint      = "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"
+	otherHostKey            = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEBIp5A97hB/AuhTSzoN7Z6TIRzL13QJZGlv5p1z/3FYrP/LCzi9Hwiz4tTkbF23cNPNmXhP50zHEbDmZWYwwk8="
+	otherHostKeyFingerprint = "SHA256:DC+EJ/VRSPqOPJ5lTK++0tYI9NP3xSNtlBubYj6chX4"
 )
 
 // An SFTP repository is named as dock backup status shows it; its host
-// key is pinned before restic runs, from the environment or a yes on the
+// key is pinned before anything signs in, from the environment (a key, or
+// a fingerprint of any of the server's key types) or a yes on the
 // terminal, never taken unasked. restic gets rclone in a volume.
 func TestFetchBackupFromSFTP(t *testing.T) {
 	env := map[string]string{
@@ -222,7 +226,26 @@ func TestFetchBackupFromSFTP(t *testing.T) {
 	var checked backup.Remote
 	o := fetchBackupOptions{
 		out: filepath.Join(t.TempDir(), "dock.tar"), image: "restic:test", rcloneImage: "rclone:test", getenv: envFrom(env),
-		check: func(_ context.Context, r backup.Remote) (string, error) { checked = r; return hostKey, nil },
+		check: func(_ context.Context, r backup.Remote) (string, error) {
+			if r.HostKey == "" {
+				t.Error("signed in before the host key was pinned")
+			}
+			checked = r
+			return hostKey, nil
+		},
+		// The server prefers its ECDSA key; the ED25519 one is shown when asked for.
+		hostKey: func(_ context.Context, address, keyType string) (string, error) {
+			if address != "box.example.com:23" {
+				t.Errorf("asked %s for its key", address)
+			}
+			switch keyType {
+			case "", "ecdsa-sha2-nistp256":
+				return otherHostKey, nil
+			case "ssh-ed25519":
+				return hostKey, nil
+			}
+			return "", errors.New("no common algorithm")
+		},
 		rclone: func(_ context.Context, image string) (string, func(), error) {
 			if image != "rclone:test" {
 				t.Errorf("rclone image %s", image)
@@ -245,11 +268,8 @@ func TestFetchBackupFromSFTP(t *testing.T) {
 
 	// No key given and no terminal: refused, naming the fingerprint to check.
 	err := fetchBackup(context.Background(), io.Discard, o)
-	if oe, ok := errors.AsType[*output.Error](err); !ok || oe.Exit != output.ExitUsage || !strings.Contains(oe.Message, hostKeyFingerprint) || !strings.Contains(oe.Hint, envRestoreHostKey+"="+hostKeyFingerprint) {
+	if oe, ok := errors.AsType[*output.Error](err); !ok || oe.Exit != output.ExitUsage || !strings.Contains(oe.Message, otherHostKeyFingerprint) || !strings.Contains(oe.Hint, envRestoreHostKey+"="+otherHostKeyFingerprint) {
 		t.Fatalf("an unpinned key: %v", err)
-	}
-	if checked.Address != "box.example.com:23" || checked.User != "u1" || checked.Password != "sftp-secret-value" {
-		t.Errorf("signed in with %+v", checked)
 	}
 
 	// Another fingerprint: refused.
@@ -258,10 +278,17 @@ func TestFetchBackupFromSFTP(t *testing.T) {
 		t.Fatalf("another key: %v", err)
 	}
 
-	// The fingerprint, as a provider publishes it (padding and all).
-	env[envRestoreHostKey] = hostKeyFingerprint + "="
-	if err := fetchBackup(context.Background(), io.Discard, o); err != nil {
-		t.Fatal(err)
+	// The ED25519 fingerprint, as a provider publishes it (padding and
+	// all), bare or with its type, though the server prefers ECDSA.
+	for _, fp := range []string{hostKeyFingerprint + "=", "ED25519 " + hostKeyFingerprint} {
+		env[envRestoreHostKey] = fp
+		o.out = filepath.Join(t.TempDir(), "dock.tar")
+		if err := fetchBackup(context.Background(), io.Discard, o); err != nil {
+			t.Fatalf("%s: %v", fp, err)
+		}
+	}
+	if checked.Address != "box.example.com:23" || checked.User != "u1" || checked.Password != "sftp-secret-value" || checked.HostKey != hostKey {
+		t.Errorf("signed in with %+v", checked)
 	}
 	line := strings.Join(argv, " ")
 	for _, want := range []string{"-v rclone-vol:/dock-rclone:ro", "restic:test -o rclone.program=/dock-rclone/rclone --no-lock snapshots"} {

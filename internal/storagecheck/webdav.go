@@ -46,7 +46,7 @@ func CheckWebDAV(ctx context.Context, client *http.Client, w WebDAV) error {
 	case http.StatusMultiStatus:
 		return nil
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fmt.Errorf("%s refused user %s with that password (%s)", w.URL, w.User, res.Status)
+		return &RefusedError{fmt.Sprintf("%s refused user %s with that password (%s)", w.URL, w.User, res.Status)}
 	case http.StatusNotFound:
 		return fmt.Errorf("there is no folder at %s; create it first", w.URL)
 	case http.StatusMethodNotAllowed:

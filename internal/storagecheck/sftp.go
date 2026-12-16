@@ -29,6 +29,12 @@ type SFTP struct {
 	HostKey string
 }
 
+// RefusedError is a check's error when the server refused the user,
+// password or key, so the place is right and the sign-in is not.
+type RefusedError struct{ Msg string }
+
+func (e *RefusedError) Error() string { return e.Msg }
+
 // HostKeyChangedError is CheckSFTP's error when the server showed another
 // key than the pinned one.
 type HostKeyChangedError struct {
@@ -49,7 +55,7 @@ func CheckSFTP(ctx context.Context, s SFTP) (hostKey string, err error) {
 	if s.PrivateKey != "" {
 		signer, err := ssh.ParsePrivateKey([]byte(s.PrivateKey))
 		if errors.As(err, new(*ssh.PassphraseMissingError)) {
-			return "", errors.New("the private key has a passphrase; Dock needs one without (make a key for Dock alone)")
+			return "", &RefusedError{"the private key has a passphrase; Dock needs one without (make a key for Dock alone)"}
 		}
 		if err != nil {
 			return "", fmt.Errorf("read the private key: %w", err)
@@ -99,7 +105,7 @@ func CheckSFTP(ctx context.Context, s SFTP) (hostKey string, err error) {
 			return "", fmt.Errorf("%s didn't answer in time", s.Address)
 		}
 		if strings.Contains(err.Error(), "unable to authenticate") {
-			return "", fmt.Errorf("%s refused user %s with that password or key", s.Address, s.User)
+			return "", &RefusedError{fmt.Sprintf("%s refused user %s with that password or key", s.Address, s.User)}
 		}
 		return "", fmt.Errorf("SSH to %s: %w", s.Address, err)
 	}
@@ -185,6 +191,37 @@ func readPacket(r io.Reader) (byte, []byte, error) {
 		return 0, nil, err
 	}
 	return head[4], body, nil
+}
+
+var errKeyShown = errors.New("host key shown")
+
+// ServerHostKey asks the SSH server at address (host:port) for its host
+// key of type keyType ("ssh-ed25519", "ssh-rsa", ...; empty takes the one
+// it prefers) without signing in, so no password or key reaches a server
+// before its key is checked. ctx bounds it.
+func ServerHostKey(ctx context.Context, address, keyType string) (string, error) {
+	var shown ssh.PublicKey
+	cfg := &ssh.ClientConfig{User: "dock", HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+		shown = key
+		return errKeyShown
+	}}
+	if keyType != "" {
+		cfg.HostKeyAlgorithms = hostKeyAlgorithms(keyType)
+	}
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	if err != nil {
+		return "", fmt.Errorf("can't connect to %s: %w", address, err)
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	defer func() { _ = conn.Close() }()
+	if _, _, _, err := ssh.NewClientConn(conn, address, cfg); shown == nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("%s didn't answer in time", address)
+		}
+		return "", fmt.Errorf("SSH to %s: %w", address, err)
+	}
+	return MarshalHostKey(shown), nil
 }
 
 func hostKeyAlgorithms(keyType string) []string {

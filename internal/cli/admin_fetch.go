@@ -56,9 +56,13 @@ type resticFunc func(ctx context.Context, image string, env map[string]string, v
 // to mount at backup.RcloneDir, and answers it and how to remove it.
 type rcloneFunc func(ctx context.Context, image string) (volume string, remove func(), err error)
 
-// remoteCheck signs in to an SFTP server or WebDAV folder, and answers the
-// key an SFTP server showed.
+// remoteCheck signs in to an SFTP server (its host key pinned) or WebDAV
+// folder.
 type remoteCheck func(ctx context.Context, r backup.Remote) (hostKey string, err error)
+
+// hostKeyProbe answers the host key of type keyType (empty: any) of the
+// SSH server at address, without signing in.
+type hostKeyProbe func(ctx context.Context, address, keyType string) (string, error)
 
 type asker func(label string, secret bool) (string, error)
 
@@ -67,11 +71,12 @@ type fetchBackupOptions struct {
 	image       string
 	rcloneImage string
 
-	getenv func(string) (string, bool)
-	ask    asker
-	restic resticFunc
-	rclone rcloneFunc
-	check  remoteCheck
+	getenv  func(string) (string, bool)
+	ask     asker
+	restic  resticFunc
+	rclone  rcloneFunc
+	check   remoteCheck
+	hostKey hostKeyProbe
 }
 
 // newAdminFetchBackupCmd is `dock admin fetch-backup`: the newest control
@@ -81,7 +86,7 @@ type fetchBackupOptions struct {
 func newAdminFetchBackupCmd() *cobra.Command {
 	o := fetchBackupOptions{
 		image: config.Default().Backup.ResticImage, rcloneImage: config.Default().Backup.RcloneImage,
-		getenv: os.LookupEnv, restic: dockerRestic, rclone: dockerRclone, check: checkRemote,
+		getenv: os.LookupEnv, restic: dockerRestic, rclone: dockerRclone, check: checkRemote, hostKey: probeHostKey,
 	}
 	cmd := &cobra.Command{
 		Use:   "fetch-backup",
@@ -347,59 +352,96 @@ func remoteRepo(whole string, getenv func(string) (string, bool), ask asker, val
 	return remote.Repo(password), nil
 }
 
-// pinHostKey signs in to the SFTP server of remote and pins the key it
-// shows: the one DOCK_RESTORE_SFTP_HOST_KEY names (a key or its
-// fingerprint), else one a person said yes to on the terminal.
-func pinHostKey(ctx context.Context, stderr io.Writer, remote *backup.Remote, getenv func(string) (string, bool), ask asker, check remoteCheck) error {
+// sshKeyTypes are the host key types a fingerprint can be of, by the
+// name providers put before it ("ED25519 SHA256:..."); a bare one is
+// tried against each in turn.
+var sshKeyTypes = []struct{ name, keyType string }{
+	{"ED25519", "ssh-ed25519"}, {"ECDSA", "ecdsa-sha2-nistp256"}, {"ECDSA", "ecdsa-sha2-nistp384"},
+	{"ECDSA", "ecdsa-sha2-nistp521"}, {"RSA", "ssh-rsa"},
+}
+
+// pinHostKey pins the host key of remote's SFTP server before anything
+// signs in to it: the one DOCK_RESTORE_SFTP_HOST_KEY names (a key, or a
+// fingerprint the server's key of that type must have), else the one it
+// shows if a person says yes on the terminal.
+func pinHostKey(ctx context.Context, stderr io.Writer, remote *backup.Remote, getenv func(string) (string, bool), ask asker, probe hostKeyProbe) error {
 	given := strings.TrimSpace(firstEnv(getenv, envRestoreHostKey))
+	unreachable := func(err error) error {
+		return &output.Error{Exit: output.ExitUnreachable, Err: err, Message: err.Error(),
+			Hint: "Check " + envRestoreRepository + " and that this server can reach the SFTP server (DNS, firewall)."}
+	}
 	if given != "" {
-		if _, err := storagecheck.ParseHostKey(given); err == nil {
-			remote.HostKey = given
-		} else if !strings.Contains(given, "SHA256:") {
+		if k, err := storagecheck.ParseHostKey(given); err == nil {
+			remote.HostKey = storagecheck.MarshalHostKey(k)
+			return nil
+		}
+		name, _, found := strings.Cut(given, "SHA256:")
+		if !found {
 			return usageError(envRestoreHostKey+" is neither a host key nor a fingerprint", `It is the server's key ("ssh-ed25519 AAAA...") or its SHA256 fingerprint ("SHA256:..."), as the storage provider publishes it.`)
 		}
-	}
-	shown, err := check(ctx, *remote)
-	if e, ok := errors.AsType[*storagecheck.HostKeyChangedError](err); ok {
-		return &output.Error{Exit: output.ExitAuth, Err: err, Message: "the SFTP server at " + remote.Address + " shows another host key than " + envRestoreHostKey + ": " + fingerprintOf(e.Shown),
-			Hint: "Check that it is the right server. If its key changed on purpose, set " + envRestoreHostKey + " to the new one."}
-	}
-	if err != nil {
-		return &output.Error{Exit: output.ExitUnreachable, Err: err, Message: err.Error(),
-			Hint: "Check " + envRestoreRepository + ", the password or key, and that this server can reach the SFTP server."}
-	}
-	fp := fingerprintOf(shown)
-	switch {
-	case remote.HostKey != "":
-		return nil
-	case given != "":
-		if sha256Part(fp) != sha256Part(given) {
-			return &output.Error{Exit: output.ExitAuth, Message: "the SFTP server at " + remote.Address + " shows host key " + fp + ", not " + given,
-				Hint: "Check that it is the right server. If its key changed on purpose, set " + envRestoreHostKey + " to the new one."}
-		}
-	case ask == nil:
-		return usageError("the SFTP server at "+remote.Address+" shows host key "+fp+"; nothing says to trust it",
-			"Check it against the key the storage provider publishes, then set "+envRestoreHostKey+"="+sha256Part(fp)+", or run it on a terminal to be asked.")
-	default:
-		_, _ = fmt.Fprintf(stderr, "The SFTP server at %s shows host key %s.\n", remote.Address, fp)
-		for {
-			yes, err := ask("Is it the server's? Trust it (yes/no)", false)
-			if err != nil {
-				return fmt.Errorf("read the answer from the terminal: %w", err)
-			}
-			switch strings.ToLower(yes) {
-			case "yes", "y":
-			case "no", "n":
-				return &output.Error{Exit: output.ExitAuth, Message: "the SFTP server's host key wasn't trusted; nothing was fetched",
-					Hint: "Check the key against the one the storage provider publishes, and " + envRestoreRepository + "."}
-			default:
+		name = strings.TrimSpace(name)
+		var shown []string
+		var lastErr error
+		for _, t := range sshKeyTypes {
+			if name != "" && !strings.EqualFold(name, t.name) {
 				continue
 			}
-			break
+			key, err := probe(ctx, remote.Address, t.keyType)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			fp := fingerprintOf(key)
+			if sha256Part(fp) == sha256Part(given) {
+				remote.HostKey = key
+				return nil
+			}
+			shown = append(shown, fp)
+		}
+		if len(shown) == 0 {
+			if lastErr == nil {
+				lastErr = fmt.Errorf("the SFTP server at %s has no %s host key", remote.Address, name)
+			}
+			return unreachable(lastErr)
+		}
+		return &output.Error{Exit: output.ExitAuth, Message: "the SFTP server at " + remote.Address + " shows host key " + strings.Join(shown, ", ") + ", not " + given + "; nothing was sent to it",
+			Hint: "Check that it is the right server. If its key changed on purpose, set " + envRestoreHostKey + " to the new one."}
+	}
+	key, err := probe(ctx, remote.Address, "")
+	if err != nil {
+		return unreachable(err)
+	}
+	fp := fingerprintOf(key)
+	if ask == nil {
+		return usageError("the SFTP server at "+remote.Address+" shows host key "+fp+"; nothing says to trust it, so nothing was sent to it",
+			"Check it against the key the storage provider publishes, then set "+envRestoreHostKey+"="+sha256Part(fp)+", or run it on a terminal to be asked.")
+	}
+	_, _ = fmt.Fprintf(stderr, "The SFTP server at %s shows host key %s.\n", remote.Address, fp)
+	for {
+		yes, err := ask("Is it the server's? Trust it (yes/no)", false)
+		if err != nil {
+			return fmt.Errorf("read the answer from the terminal: %w", err)
+		}
+		switch strings.ToLower(yes) {
+		case "yes", "y":
+			remote.HostKey = key
+			return nil
+		case "no", "n":
+			return &output.Error{Exit: output.ExitAuth, Message: "the SFTP server's host key wasn't trusted; nothing was fetched",
+				Hint: "Check the key against the one the storage provider publishes, and " + envRestoreRepository + "."}
 		}
 	}
-	remote.HostKey = shown
-	return nil
+}
+
+// signInError is a remote check's err as the fetch reports it.
+func signInError(t fetchTarget, err error) error {
+	if _, ok := errors.AsType[*storagecheck.RefusedError](err); ok {
+		return &output.Error{Exit: output.ExitAuth, Err: err, Message: err.Error(), Hint: t.keys}
+	}
+	if _, ok := errors.AsType[*storagecheck.HostKeyChangedError](err); ok {
+		return &output.Error{Exit: output.ExitAuth, Err: err, Message: err.Error(), Hint: "Check that it is the right server, then run it again."}
+	}
+	return &output.Error{Exit: output.ExitUnreachable, Err: err, Message: err.Error(), Hint: t.reach}
 }
 
 // sha256Part is the "SHA256:..." of a fingerprint, without the algorithm
@@ -428,6 +470,12 @@ func checkRemote(ctx context.Context, r backup.Remote) (string, error) {
 	return "", storagecheck.CheckWebDAV(ctx, http.DefaultClient, storagecheck.WebDAV{URL: r.Address, User: r.User, Password: r.Password})
 }
 
+func probeHostKey(ctx context.Context, address, keyType string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return storagecheck.ServerHostKey(ctx, address, keyType)
+}
+
 type resticSnapshot struct {
 	ID      string    `json:"id"`
 	ShortID string    `json:"short_id"`
@@ -451,12 +499,12 @@ func fetchBackup(ctx context.Context, stderr io.Writer, o fetchBackupOptions) er
 	if repo.Remote != nil {
 		_, _ = fmt.Fprintf(stderr, "Signing in to the %s at %s...\n", t.noun, repo.Remote.Address)
 		if repo.Remote.Kind == apitypes.StorageSFTP {
-			err = pinHostKey(ctx, stderr, repo.Remote, o.getenv, o.ask, o.check)
-		} else if _, cerr := o.check(ctx, *repo.Remote); cerr != nil {
-			err = &output.Error{Exit: output.ExitUnreachable, Err: cerr, Message: cerr.Error(), Hint: t.reach}
+			if err := pinHostKey(ctx, stderr, repo.Remote, o.getenv, o.ask, o.hostKey); err != nil {
+				return err
+			}
 		}
-		if err != nil {
-			return err
+		if _, err := o.check(ctx, *repo.Remote); err != nil {
+			return signInError(t, err)
 		}
 		vol, remove, err := o.rclone(ctx, o.rcloneImage)
 		if err != nil {
