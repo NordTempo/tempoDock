@@ -11,8 +11,9 @@ cd "$repo"
 git init -q -b main
 git config user.email ci@example.com
 git config user.name ci
-printf 'gen.json linguist-generated\n' >.gitattributes
-git add .gitattributes
+printf 'gen.json linguist-generated\ngen2.json linguist-generated=true\n' >.gitattributes
+seq 2000 >old.go
+git add .gitattributes old.go
 git commit -q -m base
 
 failures=0
@@ -45,6 +46,8 @@ lines 1501 main.go && expect pass "over the limit with a reason" "Adds X.
 A new directory."
 lines 1501 main.go && expect fail "a reason in passing isn't a section" "Why one PR: it is big"
 lines 5000 gen.json && expect pass "a generated file"
+lines 5000 gen2.json && expect pass "a generated file marked =true"
+lines 5000 a_test.sh && expect pass "a shell test"
 lines 5000 main_test.go && lines 5000 web/a.test.ts && lines 5000 web/b.unit.test.tsx && expect pass "tests"
 lines 5000 internal/x/testdata/big.txt && lines 5000 e2e/apps/a/index.js && expect pass "test data and e2e"
 
@@ -55,6 +58,21 @@ if ! GITHUB_EVENT_NAME= "$script" HEAD^1 >/dev/null 2>&1; then
 	failures=$((failures + 1))
 fi
 git reset -q --hard HEAD^1
+
+if GITHUB_EVENT_NAME=pull_request "$script" no-such-rev >/dev/null 2>&1; then
+	echo "FAIL: a base git can't read fails the check" >&2
+	failures=$((failures + 1))
+fi
+
+git checkout -q -b feature
+lines 10 f.go && git add f.go && git commit -q -m feature
+git checkout -q main && git rm -q old.go && git commit -q -m "main moves on"
+git checkout -q feature
+if [ "$(GITHUB_EVENT_NAME= "$script" main)" != "pr size: 10 lines added to hand-written files (limit 1500)" ]; then
+	echo "FAIL: main's newer commits don't count against the branch" >&2
+	failures=$((failures + 1))
+fi
+git checkout -q main && git reset -q --hard HEAD^1 && git branch -q -D feature
 
 { printf '\000'; seq 5000; } >tool
 if [ "$(GITHUB_EVENT_NAME= "$script" HEAD)" != "pr size: 0 lines added to hand-written files (limit 1500)" ]; then

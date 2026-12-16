@@ -23,23 +23,30 @@ if [ -z "$base" ]; then
 	*) echo "pr-size: pass the base revision" >&2; exit 2 ;;
 	esac
 fi
+cd "$(git rev-parse --show-toplevel)"
+base=$(git merge-base "$base" HEAD)
 
 # Added lines per file against the working tree, which is HEAD in CI;
 # locally (make check) that takes in uncommitted and untracked files.
 # A binary file counts as nothing: numstat prints "-" for it, and grep -I
 # finds no line in an untracked one.
 list="${TMPDIR:-/tmp}/pr-size.$$"
-trap 'rm -f "$list" "$list.gen"' EXIT
-git -c core.quotePath=false diff --numstat --no-renames "$base" | cut -f1,3 >"$list"
-git -c core.quotePath=false ls-files --others --exclude-standard | while IFS= read -r path; do
-	[ -f "$path" ] && printf '%s\t%s\n' "$(grep -cI '' "$path" || true)" "$path"
-done >>"$list"
-cut -f2 "$list" | git check-attr --stdin linguist-generated | sed -n 's/: linguist-generated: set$//p' >"$list.gen"
+trap 'rm -f "$list" "$list.raw" "$list.attr" "$list.gen"' EXIT
+git -c core.quotePath=false diff --numstat --no-renames "$base" -- >"$list.raw"
+cut -f1,3 "$list.raw" >"$list"
+git -c core.quotePath=false ls-files --others --exclude-standard >"$list.raw"
+while IFS= read -r path; do
+	if [ -f "$path" ]; then
+		printf '%s\t%s\n' "$(grep -cI '' "$path" || true)" "$path"
+	fi
+done <"$list.raw" >>"$list"
+cut -f2 "$list" | git -c core.quotePath=false check-attr --stdin linguist-generated >"$list.attr"
+sed -n -e 's/: linguist-generated: set$//p' -e 's/: linguist-generated: true$//p' "$list.attr" >"$list.gen"
 
 added=$(awk -F'\t' '
 	FILENAME == ARGV[1] { generated[$0] = 1; next }
 	$1 == "-" || ($2 in generated) { next }
-	$2 ~ /_test\.go$|\.test\.tsx?$|(^|\/)testdata\/|^e2e\// { next }
+	$2 ~ /_test\.(go|sh)$|\.test\.tsx?$|(^|\/)testdata\/|^e2e\// { next }
 	{ sum += $1 }
 	END { print sum + 0 }
 ' "$list.gen" "$list")

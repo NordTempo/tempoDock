@@ -403,15 +403,20 @@ func (c *checker) static(p plan) {
 		c.step("pr size", func(l *bytes.Buffer) (string, error) {
 			cmd := exec.Command("sh", "scripts/ci/pr-size.sh", p.base)
 			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=")
-			out, err := cmd.CombinedOutput()
+			cmd.Stderr = l
+			out, err := cmd.Output()
 			if err != nil {
 				l.Write(out)
 				return "", err
 			}
-			report, over, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-			report = strings.TrimPrefix(report, "pr size: ")
-			if over != "" {
-				report += "; over it, split the PR or add a '## Why one PR' section to its description"
+			var report string
+			for line := range strings.Lines(string(out)) {
+				if r, ok := strings.CutPrefix(strings.TrimSpace(line), "pr size: "); ok {
+					report = r
+				}
+				if strings.HasPrefix(line, "pr-size: over the limit") {
+					report += "; over it, split the PR or add a '## Why one PR' section to its description"
+				}
 			}
 			return report, nil
 		})
