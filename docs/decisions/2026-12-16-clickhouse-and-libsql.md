@@ -72,10 +72,13 @@ the engine masks itself (`data.MasksItself`), as MongoDB's does.
 
 ### Dump import
 
-A user's own dump (`dock db import`, its own decision) covers Postgres
-first. ClickHouse and libSQL dumps join it where the import path takes
-a stream into a running server: a libSQL SQL dump does, through the same
-loader as restores.
+`dock db import` (its own decision) streams a dump into a running
+server. ClickHouse has no single-stream dump that carries a whole
+server: its BACKUP output is a folder of parts, and a per-table dump is
+a format choice the user makes. So ClickHouse refuses imports, the
+console hides Import for it, and data goes in with clickhouse-client.
+A libSQL SQL dump fits the import path through the same loader as
+restores, and joins it with the libSQL template.
 
 ## Consequences
 

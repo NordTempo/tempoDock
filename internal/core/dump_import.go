@@ -110,6 +110,9 @@ func importTemplate(ss svcScope) (dbTemplate, error) {
 	if !ok {
 		return dbTemplate{}, invalid("%s isn't a database Dock created from a template; a dump imports into a Postgres, MySQL, MariaDB, MongoDB, Redis or Valkey service made with `dock create`", ss)
 	}
+	if t.backup == apitypes.BackupClickHouse {
+		return dbTemplate{}, invalid("%s is ClickHouse, which doesn't take dumps; load data with clickhouse-client or an INSERT from a file", ss)
+	}
 	return t, nil
 }
 

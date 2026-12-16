@@ -3,21 +3,20 @@ import { type FormEvent, useRef, useState } from "react";
 import { currentOrg } from "../../api/client";
 import type { Sent } from "../../api/upload";
 import { keys } from "../../data/queries";
-import type { ServiceBackups, ServiceRef } from "../../data/types";
+import type { ServiceRef } from "../../data/types";
 import { Dialog } from "../../ui/Dialog";
 import { size } from "../../ui/format";
 import { useMountEffect } from "../../ui/hooks";
 import { Button, DialogFoot, ErrorText } from "../../ui/kit";
 import {
   type DumpImport,
+  type Engine,
   formatTitle,
   type Sniffed,
   sniffDump,
   takes,
   uploadDump,
 } from "./importDump";
-
-type Engine = Exclude<ServiceBackups["kind"], "volume">;
 
 type Phase =
   | { step: "choose" }

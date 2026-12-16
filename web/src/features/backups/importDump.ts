@@ -4,7 +4,8 @@ import type { ServiceBackups, ServiceRef } from "../../data/types";
 
 export type DumpImport = components["schemas"]["DumpImport"];
 type Format = DumpImport["format"];
-type Engine = Exclude<ServiceBackups["kind"], "volume">;
+/** A database kind that takes a dump: every template database but ClickHouse. */
+export type Engine = Exclude<ServiceBackups["kind"], "volume" | "clickhouse">;
 
 export const formatTitle: Record<Format, string> = {
   "postgres-sql": "Postgres plain SQL",
@@ -21,6 +22,10 @@ export const takes: Record<Engine, string> = {
   mongodb: "mongodump --archive",
   redis: "an RDB file (dump.rdb)",
 };
+
+/** Whether a database of kind takes a dump. */
+export const takesDumps = (kind: ServiceBackups["kind"]): kind is Engine =>
+  kind in takes;
 
 const fits: Record<Engine, Format[]> = {
   postgres: ["postgres-sql", "postgres-custom"],
