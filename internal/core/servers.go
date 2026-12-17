@@ -886,13 +886,62 @@ type keptSample struct {
 // own and every other, with usage for the running ones. Operators only,
 // as the server page is.
 func (c *Core) ServerContainers(ctx context.Context, a Actor, name string) (apitypes.ServerContainers, error) {
-	if err := a.requirePlatform(ServersManage, "managing servers"); err != nil {
-		return apitypes.ServerContainers{}, err
-	}
-	srv, err := c.loadServer(ctx, name)
+	srv, err := c.containersServer(ctx, a, name)
 	if err != nil {
 		return apitypes.ServerContainers{}, err
 	}
+	return c.readContainers(ctx, a, srv)
+}
+
+// inventoryEvery is how often ServerContainersLive reads the list again.
+const inventoryEvery = 10 * time.Second
+
+// ServerContainersLive streams ServerContainers' list now and every
+// inventoryEvery while the client watches, with the server read again
+// each time so a change to its shell shows. A read that fails ends it;
+// the first one fails the request.
+func (c *Core) ServerContainersLive(ctx context.Context, a Actor, name string) (Stream[apitypes.ServerContainers], error) {
+	srv, err := c.containersServer(ctx, a, name)
+	if err != nil {
+		return nil, err
+	}
+	return held(c, a, counted(c, a, func(ctx context.Context, ready func(), send func(...apitypes.ServerContainers) error) error {
+		tick := time.NewTicker(inventoryEvery)
+		defer tick.Stop()
+		for first := true; ; first = false {
+			cur, err := c.store.GetServer(ctx, srv.ID)
+			if err != nil {
+				return err
+			}
+			l, err := c.readContainers(ctx, a, cur)
+			if err != nil {
+				return err
+			}
+			if first {
+				ready()
+			}
+			if err := send(l); err != nil {
+				return err
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-c.ctx.Done():
+				return nil
+			case <-tick.C:
+			}
+		}
+	})), nil
+}
+
+func (c *Core) containersServer(ctx context.Context, a Actor, name string) (store.Server, error) {
+	if err := a.requirePlatform(ServersManage, "managing servers"); err != nil {
+		return store.Server{}, err
+	}
+	return c.loadServer(ctx, name)
+}
+
+func (c *Core) readContainers(ctx context.Context, a Actor, srv store.Server) (apitypes.ServerContainers, error) {
 	rt := c.connected(srv.ID)
 	if rt == nil {
 		return apitypes.ServerContainers{}, errf(apitypes.CodeServerOffline, "server %s is offline; its containers can be listed once it is back", srv.Name)
@@ -1112,7 +1161,7 @@ func mayActOnContainers(a Actor, srv store.Server) error {
 		return err
 	}
 	if !srv.Shell {
-		return conflict("containers Dock doesn't manage can be managed from Dock only on a server whose root shell is on; an operator turns it on with `dock server update %s --shell`", srv.Name)
+		return conflict("the root shell is off; an operator turns it on to act on containers Dock doesn't manage: dock server update %s --shell", srv.Name)
 	}
 	return nil
 }

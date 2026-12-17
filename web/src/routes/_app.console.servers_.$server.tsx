@@ -1,11 +1,11 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import {
   createFileRoute,
   Link,
   Navigate,
   notFound,
 } from "@tanstack/react-router";
-import { lazy, memo, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { ApiError } from "../api/client";
 import { queries, useIsOperator, useServer, useServers } from "../data/queries";
 import type {
@@ -20,11 +20,15 @@ import { DiskBreakdown, DiskSummary } from "../features/servers/DiskBreakdown";
 import { DrainSection } from "../features/servers/DrainSection";
 import { drainQuery } from "../features/servers/drain";
 import { Fold } from "../features/servers/Fold";
+import {
+  containersQuery,
+  groupOf,
+  type ServerContainers,
+} from "../features/servers/inventory";
 import { LinkSection } from "../features/servers/LinkSection";
 import { MemoryBreakdown } from "../features/servers/MemoryBreakdown";
 import { useServerSwitches } from "../features/servers/switches";
 import { TunnelSection } from "../features/servers/TunnelSection";
-import { CpuUsage, MemoryUsage } from "../features/service/Usage";
 import { LineChart } from "../features/stats/LineChart";
 import { useLiveServer } from "../features/stats/live";
 import { LiveNote, RangeSwitch, Stat } from "../features/stats/parts";
@@ -52,6 +56,7 @@ import {
 import { containerState, kindLabel, serverState } from "../ui/status";
 
 const RenameServer = lazy(() => import("../features/servers/RenameServer"));
+const Containers = lazy(() => import("../features/servers/Containers"));
 
 // One server: live usage and history, then a row per section (placement,
 // services, memory, disk, network, shell, drain) that opens in place
@@ -250,15 +255,11 @@ function ServerPage() {
             <ErrorText error={error} />
             <Placements detail={detail} />
           </Fold>
-          <Fold
-            id="services"
-            label="Services"
-            summary={servicesSummary(detail.services)}
-            open={open.has("services")}
-            onToggle={() => toggle("services")}
-          >
-            <Services services={detail.services} />
-          </Fold>
+          <ContainersFold
+            detail={detail}
+            open={open.has("containers")}
+            onToggle={() => toggle("containers")}
+          />
           <Fold
             id="memory"
             label="Memory"
@@ -303,8 +304,8 @@ function ServerPage() {
             label="Shell"
             summary={
               server.shell
-                ? "on for operators"
-                : "off: no root shell on this server from Dock"
+                ? "on for operators: root shell and containers Dock doesn't manage"
+                : "off: no root shell or container actions from Dock"
             }
             open={open.has("shell")}
             onToggle={() => toggle("shell")}
@@ -389,13 +390,13 @@ function placementSummary({ server: s, placements }: ServerDetail) {
 }
 
 function servicesSummary(services: ServerService[]) {
-  if (services.length === 0) return "none run here";
+  if (services.length === 0) return "no services";
   const counts = new Map<string, number>();
   for (const s of services) {
     const label = containerState(s).label;
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
-  return `${services.length}: ${[...counts].map(([l, n]) => `${n} ${l}`).join(", ")}`;
+  return `${plural(services.length, "service")}: ${[...counts].map(([l, n]) => `${n} ${l}`).join(", ")}`;
 }
 
 function memorySummary(s: Server) {
@@ -639,74 +640,53 @@ function Placements({ detail }: { detail: ServerDetail }) {
   );
 }
 
-const memoryOf = (s: ServerService) => s.usage?.memory_bytes ?? -1;
-
-function Services({ services: all }: { services: ServerService[] }) {
-  const services = useMemo(
-    () => all.toSorted((a, b) => memoryOf(b) - memoryOf(a)),
-    [all],
-  );
-  if (services.length === 0) {
-    return <p className="text-mut">No services run here.</p>;
-  }
+/**
+ * The Containers section: every container on the server, read with the
+ * page and kept live while open. Closed, it counts them; the table
+ * loads when it opens.
+ */
+function ContainersFold({
+  detail: { server, services },
+  open,
+  onToggle,
+}: {
+  detail: ServerDetail;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const online = server.status === "online";
+  const { data, error } = useQuery({
+    ...containersQuery(server.name),
+    enabled: online,
+  });
   return (
-    <Panel>
-      <table>
-        <thead>
-          <tr>
-            <th>Service</th>
-            <th>Environment</th>
-            <th>State</th>
-            <th>Memory</th>
-            <th>CPU</th>
-          </tr>
-        </thead>
-        <tbody>
-          {services.map((s) => (
-            <ServiceRow
-              key={`${s.project}/${s.environment}/${s.name}`}
-              service={s}
-            />
-          ))}
-        </tbody>
-      </table>
-    </Panel>
+    <Fold
+      id="containers"
+      label="Containers"
+      summary={containersSummary(services, data)}
+      open={open}
+      onToggle={onToggle}
+    >
+      <Suspense fallback={<p className="text-mut">Loading…</p>}>
+        <Containers
+          server={server}
+          services={services}
+          list={online ? data : undefined}
+          error={error}
+        />
+      </Suspense>
+    </Fold>
   );
 }
 
-const ServiceRow = memo(function ServiceRow({
-  service: s,
-}: {
-  service: ServerService;
-}) {
-  const org = useOrg();
-  const ref = {
-    project: s.project,
-    environment: s.environment,
-    service: s.name,
-  };
-  return (
-    <tr>
-      <td>
-        <Link
-          to="/$org/$project/$environment/$service/metrics"
-          params={{ org, ...ref }}
-        >
-          {ref.service}
-        </Link>
-      </td>
-      <td className="font-mono">
-        {ref.project}/{ref.environment}
-      </td>
-      <td>
-        <StateText state={containerState(s)} />
-      </td>
-      <td className="font-mono">
-        <MemoryUsage service={s} />
-      </td>
-      <td className="w-full font-mono">
-        <CpuUsage service={s} />
-      </td>
-    </tr>
-  );
-});
+function containersSummary(
+  services: ServerService[],
+  list: ServerContainers | undefined,
+) {
+  const counts = { services: 0, dock: 0, other: 0 };
+  for (const c of list?.containers ?? []) counts[groupOf(c)]++;
+  const parts = [servicesSummary(services)];
+  if (list)
+    parts.push(`${counts.dock} Dock's own`, `${counts.other} not Dock's`);
+  return parts.join(" · ");
+}

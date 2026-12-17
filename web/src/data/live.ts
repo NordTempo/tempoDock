@@ -989,7 +989,7 @@ const fresh = (url: string | null): StreamState => ({
   error: null,
 });
 
-function useLineStream<T>(
+export function useLineStream<T>(
   url: string | null,
   toLine: (data: T, n: number) => LogLine,
 ): LogStream {

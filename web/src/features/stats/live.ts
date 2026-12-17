@@ -25,12 +25,20 @@ export const usePageVisible = () =>
 /** "live", "paused" (tab hidden) or "lost" (the stream failed). */
 export type LiveState = "live" | "paused" | "lost";
 
-function useLiveStream<T>(url: string, onSample: (sample: T) => void) {
+/**
+ * Follows an SSE stream of `event` (default "sample") while the tab is
+ * visible and `url` is set, and says whether it is live, paused or lost.
+ */
+export function useLiveStream<T>(
+  url: string | null,
+  onSample: (sample: T) => void,
+  event = "sample",
+) {
   const visible = usePageVisible();
   const [lost, setLost] = useState<string | null>(null);
   useEventStream<T>(
-    visible && !lost ? url : null,
-    ["sample"],
+    url && visible && !lost ? url : null,
+    [event],
     (_, sample) => onSample(sample),
     { onClose: (error) => setLost(error ?? "stream ended") },
   );

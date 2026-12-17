@@ -25,6 +25,20 @@ func (r *Runtime) AddOtherContainers(cs ...node.HostContainer) {
 	}
 }
 
+// AddDemoContainers puts a few containers someone started by hand on the
+// fake server, as `dock serve` with DOCK_FAKE_RUNTIME=1 shows them.
+func (r *Runtime) AddDemoContainers() {
+	up := time.Now().Add(-12 * 24 * time.Hour)
+	r.AddOtherContainers(
+		node.HostContainer{ID: "demo-plex", Name: "plex", Image: "linuxserver/plex:latest", State: "running", Status: "Up 12 days", Created: up,
+			Ports: []node.HostPort{{Public: 32400, Private: 32400, Proto: "tcp"}}},
+		node.HostContainer{ID: "demo-pihole", Name: "pihole", Image: "pihole/pihole:2025.11", State: "running", Status: "Up 12 days (healthy)", Created: up,
+			Ports: []node.HostPort{{Public: 53, Private: 53, Proto: "udp"}, {Public: 8081, Private: 80, Proto: "tcp"}}},
+		node.HostContainer{ID: "demo-watchtower", Name: "watchtower", Image: "containrrr/watchtower", State: "exited", Status: "Exited (0) 3 weeks ago", Created: up},
+		node.HostContainer{ID: "demo-old-nginx", Name: "old-nginx", Image: "nginx:1.25", State: "created", Status: "Created", Created: up},
+	)
+}
+
 // otherContainer is a container AddOtherContainers added; cpu is its CPU
 // time so far, which every sample moves on by 5ms.
 type otherContainer struct {

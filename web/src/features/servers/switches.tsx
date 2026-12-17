@@ -221,9 +221,11 @@ export function useServerSwitches(server: Server) {
                   <span className="text-mut">
                     Operators can then open a root shell on {name} from the
                     console and{" "}
-                    <span className="font-mono">dock server shell {name}</span>.
-                    Each session is in the audit log; what is typed isn't kept.
-                    Agents and org tokens can never open one.
+                    <span className="font-mono">dock server shell {name}</span>,
+                    and start, stop, remove and read the logs of containers Dock
+                    doesn't manage. Each session and action is in the audit log;
+                    what is typed isn't kept. Agents and org tokens can never
+                    open one.
                   </span>
                 </>
               ),
