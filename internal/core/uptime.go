@@ -191,7 +191,7 @@ func (h uptimeHost) LocalName() string                   { return h.c.localName(
 func (h uptimeHost) Runtime(serverID int64) node.Runtime { return h.c.connected(serverID) }
 func (h uptimeHost) Protocol(serverID int64) int         { return h.c.nodes.State(serverID).Hello.Protocol }
 func (h uptimeHost) Asleep(envID int64) bool             { return h.c.isAsleep(envID) }
-func (h uptimeHost) Muted(checkID, serviceID int64) bool { return h.c.checkMuted(checkID, serviceID) }
+func (h uptimeHost) Muted(checkID, serviceID int64) bool { return h.c.maint.Muted(checkID, serviceID) }
 func (h uptimeHost) Go(what string, fn func())           { h.c.goCounted(what, fn) }
 
 func (h uptimeHost) ServerLabel(name string, operator bool) string {

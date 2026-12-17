@@ -302,7 +302,7 @@ type Core struct {
 
 	statusPages statusState
 	// maint is the status pages' maintenance windows (ADR 0073).
-	maint maintState
+	maint status.Maintenance
 
 	updates updates
 
@@ -614,7 +614,7 @@ func (c *Core) Start(ctx context.Context) error {
 		return fmt.Errorf("runtime events: %w", err)
 	}
 
-	if err := c.loadMaintenance(ctx); err != nil {
+	if err := c.maint.Load(ctx, c.store); err != nil {
 		c.log.Error("maintenance: read the windows; none is applied until one changes", "err", err)
 	}
 	if err := c.startAlerts(ctx); err != nil {

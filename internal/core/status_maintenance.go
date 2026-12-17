@@ -4,11 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/NordTempo/tempoDock/internal/apitypes"
-	"github.com/NordTempo/tempoDock/internal/core/alerts"
 	"github.com/NordTempo/tempoDock/internal/core/status"
 	"github.com/NordTempo/tempoDock/internal/store"
 )
@@ -35,115 +33,11 @@ const (
 	maintCompleted = "Maintenance completed."
 )
 
-type maintState struct {
-	mu      sync.Mutex
-	windows []maintWindow
-
-	next time.Time
-
-	services, checks map[int64]int64
-}
-
-type maintWindow struct {
-	id, page         int64
-	state            apitypes.IncidentState
-	start, end       time.Time
-	services, checks []int64
-}
-
-func (c *Core) loadMaintenance(ctx context.Context) error {
-	rows, err := c.store.ListMaintenanceWindows(ctx)
-	if err != nil {
-		return err
-	}
-	var windows []maintWindow
-	for _, r := range rows {
-		if n := len(windows); n == 0 || windows[n-1].id != r.ID {
-			end := r.StartsAt
-			if r.EndsAt != nil {
-				end = *r.EndsAt
-			}
-			windows = append(windows, maintWindow{id: r.ID, page: r.PageID, state: apitypes.IncidentState(r.State), start: r.StartsAt, end: end})
-		}
-		w := &windows[len(windows)-1]
-		if r.ServiceID != nil {
-			w.services = append(w.services, *r.ServiceID)
-		}
-		if r.CheckID != nil {
-			w.checks = append(w.checks, *r.CheckID)
-		}
-	}
-	m := &c.maint
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.windows, m.next = windows, time.Time{}
-	m.services, m.checks = map[int64]int64{}, map[int64]int64{}
-	for _, w := range windows {
-		at := w.start
-		if w.state == apitypes.MaintenanceInProgress {
-			at = w.end
-			for _, id := range w.services {
-				m.services[id] = w.id
-			}
-			for _, id := range w.checks {
-				m.checks[id] = w.id
-			}
-		}
-		if m.next.IsZero() || at.Before(m.next) {
-			m.next = at
-		}
-	}
-	return nil
-}
-
-func (c *Core) maintMutedBy(s alerts.Signal) int64 {
-	m := &c.maint
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if len(m.services) == 0 && len(m.checks) == 0 {
-		return 0
-	}
-	if id, ok := m.services[s.ServiceID]; ok && s.ServiceID != 0 {
-		return id
-	}
-	if s.Kind == apitypes.AlertUptimeDown {
-		var check int64
-		if _, err := fmt.Sscanf(s.Key, "uptime:%d", &check); err == nil {
-			return m.checks[check]
-		}
-	}
-	return 0
-}
-
-func (c *Core) checkMuted(check, service int64) bool {
-	m := &c.maint
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if len(m.services) == 0 && len(m.checks) == 0 {
-		return false
-	}
-	_, byCheck := m.checks[check]
-	_, byService := m.services[service]
-	return byCheck || byService
-}
-
 func (c *Core) maintenanceTick(ctx context.Context, now time.Time) {
-	m := &c.maint
-	m.mu.Lock()
-	if m.next.IsZero() || now.Before(m.next) {
-		m.mu.Unlock()
+	start, end, due := c.maint.Due(now)
+	if !due {
 		return
 	}
-	var start, end []int64
-	for _, w := range m.windows {
-		switch {
-		case w.state == apitypes.MaintenanceScheduled && !now.Before(w.start):
-			start = append(start, w.id)
-		case w.state == apitypes.MaintenanceInProgress && !now.Before(w.end):
-			end = append(end, w.id)
-		}
-	}
-	m.mu.Unlock()
 	for _, id := range start {
 		c.moveWindow(ctx, id, apitypes.MaintenanceInProgress, maintStarted, now)
 	}
@@ -189,7 +83,7 @@ func (c *Core) moveWindow(ctx context.Context, id int64, to apitypes.IncidentSta
 }
 
 func (c *Core) maintenanceChanged(ctx context.Context) {
-	if err := c.loadMaintenance(ctx); err != nil {
+	if err := c.maint.Load(ctx, c.store); err != nil {
 		c.log.Error("maintenance: read the windows", "err", err)
 		return
 	}
@@ -198,16 +92,7 @@ func (c *Core) maintenanceChanged(ctx context.Context) {
 }
 
 func (c *Core) releaseHeld(ctx context.Context, now time.Time) {
-	m := &c.maint
-	m.mu.Lock()
-	running := map[int64]bool{}
-	for _, w := range m.windows {
-		if w.state == apitypes.MaintenanceInProgress {
-			running[w.id] = true
-		}
-	}
-	m.mu.Unlock()
-	for _, a := range c.alerting.Unmute(func(window int64) bool { return running[window] }) {
+	for _, a := range c.alerting.Unmute(c.maint.Running()) {
 		if err := c.store.UnmuteAlert(ctx, a.ID); err != nil {
 			c.log.Error("maintenance: send a held alert", "alert", a.Key, "err", err)
 		}
