@@ -109,11 +109,8 @@ export function Export({
   );
 }
 
-/**
- * The confirmation that archives the whole project, from its Settings or
- * its header's "···" menu; home once it's done.
- */
-export function ArchiveConfirm({
+/** The confirmation that archives the whole project; home once it's done. */
+function ArchiveConfirm({
   project,
   onClose,
 }: {
