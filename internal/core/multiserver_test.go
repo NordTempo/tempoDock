@@ -243,7 +243,8 @@ func TestRemoteDeployAndOffline(t *testing.T) {
 }
 
 // While a service's server can't be reached, reads keep its last known
-// state and say which server is offline or revoked.
+// state and say which server is offline or revoked, and whether it is
+// offline for its update.
 func TestStatusOnOfflineServer(t *testing.T) {
 	p, _ := labPool(t)
 	web := p.createService("staging", "web", apitypes.CreateServiceRequest{})
@@ -282,6 +283,25 @@ func TestStatusOnOfflineServer(t *testing.T) {
 	want := apitypes.ServiceStatus{State: apitypes.ServiceRunning, ServerOffline: true, Server: "homelab", ServerStatus: apitypes.ServerOffline}
 	if s := status(); s != want {
 		t.Fatalf("offline: %+v", s)
+	}
+	lab, err := p.store.GetServerByName(p.ctx, "homelab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.c.setNode(lab.ID, nodeUpdating, "")
+	p.c.nodeApplying(lab.ID, time.Now().Add(time.Minute))
+	want.ServerUpdating = true
+	if s := status(); s != want {
+		t.Fatalf("updating: %+v", s)
+	}
+	o, err := p.c.Overview(p.ctx, testSystem, "shop")
+	if i := slices.IndexFunc(o.Environments, func(e apitypes.EnvironmentOverview) bool { return e.Environment.Name == "staging" }); err != nil || !o.Environments[i].Environment.ServerUpdating {
+		t.Fatalf("overview while updating: %+v, %v", o.Environments, err)
+	}
+	p.c.setNode(lab.ID, nodeFailed, "didn't come back")
+	want.ServerUpdating = false
+	if s := status(); s != want {
+		t.Fatalf("update failed: %+v", s)
 	}
 	if _, err := p.c.RevokeServer(p.ctx, testSystem, "homelab"); err != nil {
 		t.Fatal(err)

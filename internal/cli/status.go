@@ -101,9 +101,16 @@ func serverNote(svc apitypes.Service) string {
 		return ""
 	}
 	if s.UpdatedAt == nil {
-		return fmt.Sprintf("%s is %s: its state is unknown until it reconnects", serverWords(s.Server), s.ServerStatus)
+		return fmt.Sprintf("%s is %s: its state is unknown until it reconnects", serverWords(s.Server), linkWords(s))
 	}
-	return fmt.Sprintf("%s is %s: last known %s", serverWords(s.Server), s.ServerStatus, runState(s))
+	return fmt.Sprintf("%s is %s: last known %s", serverWords(s.Server), linkWords(s), runState(s))
+}
+
+func linkWords(s apitypes.ServiceStatus) string {
+	if s.ServerUpdating {
+		return "updating"
+	}
+	return string(s.ServerStatus)
 }
 
 func serverWords(name string) string {
@@ -154,7 +161,7 @@ func printEnvironment(g *globals, env apitypes.EnvironmentOverview) error {
 	}
 	if i := slices.IndexFunc(env.Services, func(so apitypes.ServiceOverview) bool { return so.Service.Status.ServerOffline }); i >= 0 {
 		s := env.Services[i].Service.Status
-		header += fmt.Sprintf("; %s is %s, states are the last known", serverWords(s.Server), s.ServerStatus)
+		header += fmt.Sprintf("; %s is %s, states are the last known", serverWords(s.Server), linkWords(s))
 	}
 	_, _ = fmt.Fprintln(g.io.Out, header)
 	if len(env.Services) == 0 {

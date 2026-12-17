@@ -79,7 +79,10 @@ type updates struct {
 	nodes map[int64]nodeUpdate
 }
 
-type nodeUpdate struct{ state, err string }
+type nodeUpdate struct {
+	state, err string
+	until      time.Time
+}
 
 func newUpdates(o Options) updates {
 	src := o.Updates
@@ -572,6 +575,7 @@ func (c *Core) updateNodes(r update.Request) {
 				return
 			}
 		}
+		c.nodeApplying(s.ID, now().Add(nodeUpdateTimeout))
 		uctx, cancel := context.WithTimeout(ctx, nodeUpdateTimeout)
 		_, err = c.nodes.UpdateNode(uctx, s.ID, remote.NodeUpdate{
 			Version: r.Version, RequestedBy: r.RequestedBy, Dir: update.ReleaseDir(c.cfg.DataDir, r.Version), Sums: sums,
@@ -633,11 +637,36 @@ func (c *Core) nodeUpdateAlert(ctx context.Context, s store.Server, version, msg
 func (c *Core) setNode(id int64, state, msg string) {
 	u := &c.updates
 	u.mu.Lock()
+	was := u.nodes[id].until
 	u.nodes[id] = nodeUpdate{state: state, err: msg}
 	u.mu.Unlock()
 	if st, err := c.updateStatus(c.ctx, false); err == nil {
 		c.publishUpdate(st)
 	}
+	if !was.IsZero() {
+		c.serverLinkChanged(c.ctx, id)
+	}
+}
+
+func (c *Core) nodeApplying(id int64, until time.Time) {
+	u := &c.updates
+	u.mu.Lock()
+	n := u.nodes[id]
+	n.until = until
+	u.nodes[id] = n
+	u.mu.Unlock()
+	c.serverLinkChanged(c.ctx, id)
+}
+
+// serverUpdating reports whether the control plane is updating a server
+// and its update is still within nodeUpdateTimeout: its link may drop
+// while the node restarts, and that is planned, not an outage.
+func (c *Core) serverUpdating(id int64) bool {
+	u := &c.updates
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	n := u.nodes[id]
+	return n.state == nodeUpdating && now().Before(n.until)
 }
 
 func (c *Core) publishUpdate(st apitypes.UpdateStatus) {

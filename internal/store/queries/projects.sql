@@ -79,7 +79,8 @@ ON CONFLICT (project_id, kind) DO UPDATE SET server_id = excluded.server_id, pin
 SELECT count(*) FROM environments WHERE project_id = +? AND kind = +? AND archived_at IS NULL;
 
 -- name: ListServerEnvironments :many
-SELECT environments.project_id, environments.name, environments.kind
+SELECT environments.id, environments.project_id, environments.name, environments.kind,
+    projects.org_id, projects.name AS project_name
 FROM environments JOIN projects ON projects.id = environments.project_id
 WHERE environments.server_id = +? AND projects.archived_at IS NULL AND environments.archived_at IS NULL
 ORDER BY environments.project_id, environments.name;

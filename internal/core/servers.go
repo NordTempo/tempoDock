@@ -119,7 +119,7 @@ func (c *Core) GetServer(ctx context.Context, a Actor, name string) (apitypes.Se
 
 		d.Server.Tunnel.Connectors = c.tunnelConnectors(ctx, srv.ID)
 	}
-	if d.Services, err = c.serverServices(ctx, srv.ID, serverLink{name: srv.Name, status: srv.Status}); err != nil {
+	if d.Services, err = c.serverServices(ctx, srv.ID, serverLink{name: srv.Name, status: srv.Status, updating: c.serverUpdating(srv.ID)}); err != nil {
 		return d, err
 	}
 	pls, err := c.store.ListServerPlacements(ctx, srv.ID)

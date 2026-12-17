@@ -224,7 +224,8 @@ func helloParams(serverID int64, h remote.Hello, t time.Time) store.SetServerHel
 
 // NodeStatus is remote.HubOptions.OnStatus: it records a remote server's
 // link coming up (with its hello facts) or going down, publishes the
-// change, and on every connect has the server's watcher reconcile it.
+// change, and on every connect has the server's watcher reconcile it
+// (which tells members it is back).
 func (c *Core) NodeStatus(s remote.State) {
 	if c.ctx.Err() != nil || s.Status != remote.StatusOffline && c.isRevoked(s.ServerID) {
 		return
@@ -257,6 +258,8 @@ func (c *Core) NodeStatus(s remote.State) {
 	c.publishServer(ctx, s.ServerID)
 	if s.Status == remote.StatusOnline {
 		c.kickServer(s.ServerID)
+	} else {
+		c.serverLinkChanged(ctx, s.ServerID)
 	}
 	c.analyticsServerChanged(s.ServerID, s.Status == remote.StatusOnline)
 }
@@ -320,8 +323,9 @@ func (c *Core) resyncServer(ctx context.Context, serverID int64) {
 // reconnected brings a server that just connected in line with the
 // database (ADR 0014 section 5): containers of failed and superseded
 // releases are removed, stateful releases cut short while it was away are
-// started again, service statuses are read, its routes are applied again
-// (the control plane is the source of truth), it runs the Cloudflare
+// started again, service statuses are read before members hear it is back
+// (so no page shows it online with no statuses), its routes are applied
+// again (the control plane is the source of truth), it runs the Cloudflare
 // tunnel Dock runs for it, its domains in Cloudflare follow, and its
 // containers are followed again for errors and log drains.
 func (c *Core) reconnected(ctx context.Context, serverID int64) {
@@ -335,6 +339,7 @@ func (c *Core) reconnected(ctx context.Context, serverID int64) {
 	if err := c.reconcileServer(ctx, serverID, rt, true); err != nil {
 		c.log.Warn("server reconnected: reconcile", "server", serverID, "err", err)
 	}
+	c.serverLinkChanged(ctx, serverID)
 	// Its asleep environments' containers stay stopped (ADR 0070).
 	c.settleSleep(ctx, serverID)
 	if err := c.applyRoutes(ctx, serverID); err != nil {

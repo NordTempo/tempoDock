@@ -232,4 +232,9 @@ node non-production only, plain HTTP): joining takes about 20 ms; a source
 deploy to the node (build on the control plane, push, pull by digest over
 the link, health check) 5 s with a warm build cache. Upgrading the control plane drops node links for about a
 second. A stopped node turns `offline` at once, deploys to it fail
-immediately with `server_offline`, and its apps keep serving.
+immediately with `server_offline`, and its apps keep serving. While a
+server can't be reached its services' state is unknown, not failed:
+`dock status` shows what it last reported. While the control plane
+updates a node it says the server is updating, and holds the offline
+alert for up to 6 minutes; a node still away after that is reported
+offline as usual.

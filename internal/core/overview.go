@@ -112,7 +112,7 @@ func (c *Core) Overview(ctx context.Context, a Actor, project string) (apitypes.
 		es := envScope{p, e}
 		srv := servers[e.ServerID]
 		ing := c.ingressOf(srv)
-		link := serverLink{name: a.serverName(srv.Name), status: c.serverStatus(srv)}
+		link := c.linkOfServer(a, srv)
 		pending, _, _, err := c.stagedChanges(ctx, c.store.Queries, es, false)
 		if err != nil {
 			return out, err

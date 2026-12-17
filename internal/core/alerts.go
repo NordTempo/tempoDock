@@ -562,7 +562,7 @@ func (c *Core) offlineAlert(ctx context.Context, srv store.Server, now time.Time
 		e.offline[srv.ID] = since
 	}
 	e.mu.Unlock()
-	if now.Sub(since) < time.Duration(c.cfg.Alerts.ServerOfflineMinutes)*time.Minute {
+	if now.Sub(since) < time.Duration(c.cfg.Alerts.ServerOfflineMinutes)*time.Minute || c.serverUpdating(srv.ID) {
 		return
 	}
 	msg := fmt.Sprintf("Unreachable since %s. Its apps keep running, but nothing can be deployed there or watched until it is back.", since.UTC().Format("2006-01-02 15:04 MST"))
