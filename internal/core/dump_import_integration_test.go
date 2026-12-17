@@ -76,6 +76,14 @@ func TestIntegrationImportPostgres(t *testing.T) {
 	psql := func(sql string) string {
 		return execIn(t, c, db, "psql", "-U", "postgres", "-d", "app", "-tAc", sql)
 	}
+	// The template's setup creates pg_stat_statements after data access,
+	// and the import must keep it.
+	const stats = "SELECT count(*) FROM pg_extension WHERE extname = 'pg_stat_statements'"
+	for start := time.Now(); psql(stats) != "1"; time.Sleep(100 * time.Millisecond) {
+		if time.Since(start) > time.Minute {
+			t.Fatal("the template's setup created no pg_stat_statements")
+		}
+	}
 	psql("CREATE TABLE old (id int); INSERT INTO old VALUES (1);")
 
 	res, err := c.ImportDump(ctx, testSystem, db, "shop.sql", strings.NewReader(pgImportDump))
@@ -91,7 +99,7 @@ func TestIntegrationImportPostgres(t *testing.T) {
 	if out := psql("SELECT count(*) FROM pg_tables WHERE tablename = 'old'"); out != "0" {
 		t.Fatal("the import kept a table the dump doesn't hold")
 	}
-	if out := psql("SELECT count(*) FROM pg_extension WHERE extname = 'pg_stat_statements'"); out != "1" {
+	if out := psql(stats); out != "1" {
 		t.Fatal("the import dropped pg_stat_statements")
 	}
 
