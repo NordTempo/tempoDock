@@ -93,8 +93,11 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 		return apitypes.BackupSettings{}, err
 	}
 
+	c.backups.mu.Lock()
 	if !c.claims.StartMove() {
-		if c.claims.Moving() {
+		moving := c.claims.Moving()
+		c.backups.mu.Unlock()
+		if moving {
 			return apitypes.BackupSettings{}, conflict("backups are moving already; wait for that to finish")
 		}
 		return apitypes.BackupSettings{}, conflict("backups or restores are running; move once they finish")
@@ -108,7 +111,6 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 		}
 		move.Sources = append(move.Sources, apitypes.BackupMoveSource{Repository: repoLabel(s.label), Server: server, Status: "waiting"})
 	}
-	c.backups.mu.Lock()
 	c.backups.move = move
 	c.backups.moveTo = conn.ID
 	c.backups.mu.Unlock()
@@ -192,8 +194,8 @@ func (c *Core) runMove(ctx context.Context, a Actor, sources []moveSource, targe
 	if err != nil {
 		m.Error = err.Error()
 	}
-	c.backups.mu.Unlock()
 	c.claims.EndMove()
+	c.backups.mu.Unlock()
 	c.kickBackups()
 	if err != nil {
 		c.log.Warn("backups: move failed", "to", target.URL, "err", err)
@@ -396,12 +398,12 @@ func (c *Core) setMoveStatus(i int, status, msg string) {
 }
 
 func (c *Core) backupsMovingTo(id int64) bool {
-	if !c.claims.Moving() {
+	c.backups.mu.Lock()
+	moving, to := c.claims.Moving(), c.backups.moveTo
+	c.backups.mu.Unlock()
+	if !moving {
 		return false
 	}
-	c.backups.mu.Lock()
-	to := c.backups.moveTo
-	c.backups.mu.Unlock()
 	if to == id {
 		return true
 	}
