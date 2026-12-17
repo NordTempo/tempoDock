@@ -96,8 +96,8 @@ func (c *Core) verifyPass(ctx context.Context) (time.Time, error) {
 	c.backups.mu.Lock()
 	queued := c.backups.checkQueue
 	c.backups.checkQueue = nil
-	moving := c.backups.moving()
 	c.backups.mu.Unlock()
+	moving := c.claims.Moving()
 	for _, row := range queued {
 		c.runCheck(ctx, checkTarget{serverID: row.ServerID, repository: row.Repository}, row)
 	}
@@ -310,7 +310,7 @@ func (c *Core) RunBackupChecks(ctx context.Context, a Actor) (apitypes.BackupSet
 	if err := a.requirePlatform(BackupsManage, "checking the backups"); err != nil {
 		return apitypes.BackupSettings{}, err
 	}
-	if c.backupsMoving() {
+	if c.claims.Moving() {
 		return apitypes.BackupSettings{}, conflict("the backups are moving to other storage; check them once the move finishes")
 	}
 	set, err := c.backupSettings(ctx)

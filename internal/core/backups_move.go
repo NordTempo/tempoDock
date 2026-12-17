@@ -93,14 +93,10 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 		return apitypes.BackupSettings{}, err
 	}
 
-	st := &c.backups
-	st.mu.Lock()
-	switch {
-	case st.moving():
-		st.mu.Unlock()
-		return apitypes.BackupSettings{}, conflict("backups are moving already; wait for that to finish")
-	case len(st.running) > 0 || st.controlPlane:
-		st.mu.Unlock()
+	if !c.claims.StartMove() {
+		if c.claims.Moving() {
+			return apitypes.BackupSettings{}, conflict("backups are moving already; wait for that to finish")
+		}
 		return apitypes.BackupSettings{}, conflict("backups or restores are running; move once they finish")
 	}
 	move := &apitypes.BackupMove{To: conn.Name, Path: path, Running: true, StartedAt: now().UTC().Truncate(time.Second), Sources: []apitypes.BackupMoveSource{}}
@@ -112,9 +108,10 @@ func (c *Core) MoveBackups(ctx context.Context, a Actor, req apitypes.MoveBackup
 		}
 		move.Sources = append(move.Sources, apitypes.BackupMoveSource{Repository: repoLabel(s.label), Server: server, Status: "waiting"})
 	}
-	st.move = move
-	st.moveTo = conn.ID
-	st.mu.Unlock()
+	c.backups.mu.Lock()
+	c.backups.move = move
+	c.backups.moveTo = conn.ID
+	c.backups.mu.Unlock()
 	c.audit(ctx, a.platform(), "backup.move", nil, nil, "backups", fmt.Sprintf("started moving the backups from %s to %s", repoLabel(set.Repository), targetURL))
 	c.wg.Add(1)
 	c.goCaught("moving the backups", func() {
@@ -187,16 +184,16 @@ func nested(a, b string) bool {
 
 func (c *Core) runMove(ctx context.Context, a Actor, sources []moveSource, target backup.Repo, connID int64, path string) {
 	moved, gone, cleanup, err := c.move(ctx, sources, target, connID, path)
-	st := &c.backups
-	st.mu.Lock()
-	m := st.move
+	c.backups.mu.Lock()
+	m := c.backups.move
 	m.Running, m.Moved, m.Gone = false, moved, gone
 	t := now().UTC().Truncate(time.Second)
 	m.FinishedAt = &t
 	if err != nil {
 		m.Error = err.Error()
 	}
-	st.mu.Unlock()
+	c.backups.mu.Unlock()
+	c.claims.EndMove()
 	c.kickBackups()
 	if err != nil {
 		c.log.Warn("backups: move failed", "to", target.URL, "err", err)
@@ -399,12 +396,12 @@ func (c *Core) setMoveStatus(i int, status, msg string) {
 }
 
 func (c *Core) backupsMovingTo(id int64) bool {
-	c.backups.mu.Lock()
-	moving, to := c.backups.moving(), c.backups.moveTo
-	c.backups.mu.Unlock()
-	if !moving {
+	if !c.claims.Moving() {
 		return false
 	}
+	c.backups.mu.Lock()
+	to := c.backups.moveTo
+	c.backups.mu.Unlock()
 	if to == id {
 		return true
 	}

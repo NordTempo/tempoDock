@@ -180,7 +180,7 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	if _, err := c.runtimeFor(ss.env.ServerID); err != nil {
 		return apitypes.RestoreResult{}, err
 	}
-	if c.backupsMoving() {
+	if c.claims.Moving() {
 		return apitypes.RestoreResult{}, conflict("the backups are moving to other storage; restore once the move finishes")
 	}
 	if err := c.notMoving(ctx, ss.envScope, "restore"); err != nil {
@@ -207,11 +207,11 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbTemp
 
 	to, err := c.createFromTemplate(ctx, a, ss.envScope, name, t, templateOptions{noDeploy: true, image: ss.svc.Image, keep: keep, marksFrom: ss.svc.ID})
 	if err != nil {
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
 	if err := c.lockForRestore(ctx, to, timeRestore(plan.target)); err != nil {
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
 	row, err := c.store.CreatePITRRestore(ctx, store.CreatePITRRestoreParams{
@@ -220,7 +220,7 @@ func (c *Core) restoreToTime(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	})
 	if err != nil {
 		c.unlockVolumes(to.svc.ID)
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
 	at := plan.target.UTC().Format(time.RFC3339)
@@ -293,7 +293,7 @@ func (c *Core) restoreToTimeInPlace(ctx context.Context, a Actor, ss svcScope, t
 	}
 	fail := func(why string, err error) (apitypes.RestoreResult, error) {
 		c.failSafety(ctx, safety, why)
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.RestoreResult{}, err
 	}
 	mounts, err := snapshotMounts(safety, safetyVols, ss.String())
@@ -363,7 +363,7 @@ func (c *Core) pitrNewGeneration(ctx context.Context, ss svcScope) {
 }
 
 func (c *Core) finishToTime(ctx context.Context, from svcScope, to string, row store.Backup, log string, err error) {
-	c.releaseService(from.svc.ID)
+	c.claims.Release(from.svc.ID)
 	c.panel.Forget(from.svc.ID)
 	if row.RestoredTo != nil {
 		c.panel.Forget(*row.RestoredTo)

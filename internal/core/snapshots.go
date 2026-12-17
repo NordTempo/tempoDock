@@ -164,7 +164,7 @@ func (c *Core) CreateSnapshot(ctx context.Context, a Actor, ref ServiceRef, req 
 	}
 	c.audit(ctx, a, "snapshot.create", &ss.project, &ss.env, ss.String(), fmt.Sprintf("taking snapshot %d of %s", row.ID, strings.Join(volumeNames(vols), ", ")))
 	c.goCounted("taking a snapshot", func() {
-		_, _ = c.takeClaimed(c.ctx, ss, row, vols, func() { c.releaseService(ss.svc.ID) })
+		_, _ = c.takeClaimed(c.ctx, ss, row, vols, func() { c.claims.Release(ss.svc.ID) })
 	})
 	names, err := c.serverNamesFor(ctx, a)
 	return toSnapshot(row, ss.svc.Name, names), err
@@ -190,7 +190,7 @@ func (c *Core) SnapshotBefore(ctx context.Context, a Actor, ss svcScope, trigger
 	if err != nil {
 		return nil, err
 	}
-	row, err = c.takeClaimed(ctx, ss, row, vols, func() { c.releaseService(ss.svc.ID) })
+	row, err = c.takeClaimed(ctx, ss, row, vols, func() { c.claims.Release(ss.svc.ID) })
 	if err != nil {
 		return nil, err
 	}
@@ -261,19 +261,10 @@ func (c *Core) startSnapshot(ctx context.Context, a Actor, ss svcScope, trigger 
 		Note: note, CreatedBy: a.Name, StartedAt: now(),
 	})
 	if err != nil {
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return store.VolumeSnapshot{}, nil, err
 	}
 	return row, vols, nil
-}
-
-func (c *Core) claimWithin(ctx context.Context, serviceID int64, wait time.Duration) bool {
-	if wait == 0 {
-		return c.claimService(serviceID)
-	}
-	wctx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
-	return c.claimServiceWait(wctx, serviceID)
 }
 
 func (c *Core) takeClaimed(ctx context.Context, ss svcScope, row store.VolumeSnapshot, vols []store.Volume, end func()) (store.VolumeSnapshot, error) {
@@ -538,7 +529,7 @@ func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap st
 
 	if err := c.lockForRestore(ctx, ss, snapshotRestore(snap.ID)); err != nil {
 		c.failSafety(ctx, safety, "something else writes the volumes, so nothing was restored")
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.SnapshotRestoreResult{}, err
 	}
 
@@ -546,7 +537,7 @@ func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap st
 	if err != nil {
 		c.unlockVolumes(ss.svc.ID)
 		c.failSafety(ctx, safety, "the service couldn't be read")
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.SnapshotRestoreResult{}, err
 	}
 	ss.svc = svc
@@ -556,7 +547,7 @@ func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap st
 	})
 	if err != nil {
 		c.unlockVolumes(ss.svc.ID)
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.SnapshotRestoreResult{}, err
 	}
 	c.audit(ctx, a, "snapshot.restore", &ss.project, &ss.env, ss.String(),
@@ -571,7 +562,7 @@ func (c *Core) restoreInPlace(ctx context.Context, a Actor, ss svcScope, snap st
 		}
 
 		c.unlockVolumes(ss.svc.ID)
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		c.finishSnapshotRestore(c.ctx, ss, row, ss.svc.Name, err)
 	})
 	return apitypes.SnapshotRestoreResult{Restore: toSnapshotRestore(row, map[int64]string{ss.svc.ID: ss.svc.Name})}, nil
@@ -681,12 +672,12 @@ func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbTem
 	}
 	to, err := c.createFromTemplate(ctx, a, ss.envScope, name, t, templateOptions{noDeploy: true, image: ss.svc.Image, keep: keep, marksFrom: ss.svc.ID})
 	if err != nil {
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.SnapshotRestoreResult{}, err
 	}
 
 	if err := c.lockForRestore(ctx, to, snapshotRestore(snap.ID)); err != nil {
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.SnapshotRestoreResult{}, err
 	}
 	row, err := c.store.CreateSnapshotRestore(ctx, store.CreateSnapshotRestoreParams{
@@ -694,7 +685,7 @@ func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbTem
 	})
 	if err != nil {
 		c.unlockVolumes(to.svc.ID)
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return apitypes.SnapshotRestoreResult{}, err
 	}
 	c.audit(ctx, a, "snapshot.restore", &ss.project, &ss.env, ss.String(), fmt.Sprintf("restoring snapshot %d into new service %s", snap.ID, name))
@@ -703,7 +694,7 @@ func (c *Core) restoreIntoNew(ctx context.Context, a Actor, ss svcScope, t dbTem
 		err := caughtErr(c.log, "restoring a snapshot into a new service", func() error { return c.fillFromSnapshot(c.ctx, to, snap) })
 
 		c.unlockVolumes(to.svc.ID)
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		if err != nil {
 			c.finishSnapshotRestore(c.ctx, ss, row, name, err)
 			return
@@ -813,10 +804,10 @@ func (c *Core) DeleteSnapshot(ctx context.Context, a Actor, ref ServiceRef, id i
 	if err := c.notMoving(ctx, ss.envScope, "delete a snapshot"); err != nil {
 		return err
 	}
-	if !c.claimService(ss.svc.ID) {
+	if !c.claims.Claim(ss.svc.ID) {
 		return conflict("a backup, snapshot or restore of %s is running; delete the snapshot once it finishes", ss)
 	}
-	defer c.releaseService(ss.svc.ID)
+	defer c.claims.Release(ss.svc.ID)
 	if err := c.deleteSnapshots(ctx, snap.ServerID, []store.VolumeSnapshot{snap}); err != nil {
 		return err
 	}
@@ -913,11 +904,11 @@ func (c *Core) pruneExpiredSnapshots(ctx context.Context) {
 			c.log.Warn("prune snapshots", "service", r.ServiceID, "err", err)
 			continue
 		}
-		if !c.claimService(ss.svc.ID) {
+		if !c.claims.Claim(ss.svc.ID) {
 			continue
 		}
 		c.pruneSnapshots(ctx, ss, 0)
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 	}
 }
 

@@ -31,7 +31,7 @@ func (c *Core) startBase(ctx context.Context, a Actor, ss svcScope, trigger stri
 	if set.StorageID == nil {
 		return store.Backup{}, invalid("point-in-time restore needs backups on a storage connection")
 	}
-	if c.backupsMoving() {
+	if c.claims.Moving() {
 		return store.Backup{}, conflict("the backups are moving to other storage; back up %s once the move finishes", ss)
 	}
 	if err := c.notMoving(ctx, ss.envScope, "back it up"); err != nil {
@@ -45,7 +45,7 @@ func (c *Core) startBase(ctx context.Context, a Actor, ss svcScope, trigger stri
 		Repository: set.Repository, CreatedBy: a.Name, StartedAt: now(),
 	})
 	if err != nil {
-		c.releaseService(ss.svc.ID)
+		c.claims.Release(ss.svc.ID)
 		return store.Backup{}, err
 	}
 	return row, nil
@@ -92,7 +92,7 @@ func (c *Core) runBase(ctx context.Context, ss svcScope, row store.Backup) {
 	defer c.kickBackups()
 	forget, pitr := c.baseForget(ctx, ss)
 	base, res, log, err := c.baseJob(ctx, ss, row, pitr, forget)
-	c.releaseService(ss.svc.ID)
+	c.claims.Release(ss.svc.ID)
 	if ctx.Err() != nil {
 		return
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/NordTempo/tempoDock/internal/apitypes"
 	"github.com/NordTempo/tempoDock/internal/backup"
 	"github.com/NordTempo/tempoDock/internal/core/alerts"
+	"github.com/NordTempo/tempoDock/internal/core/claims"
 	"github.com/NordTempo/tempoDock/internal/core/jobrun"
 	"github.com/NordTempo/tempoDock/internal/cpbackup"
 	"github.com/NordTempo/tempoDock/internal/node"
@@ -52,16 +53,10 @@ func (c *Core) startControlPlaneBackup(ctx context.Context, a Actor, trigger str
 	if err != nil {
 		return store.ControlPlaneBackup{}, err
 	}
-	c.backups.mu.Lock()
-	busy, moving := c.backups.controlPlane, c.backups.moving()
-	if !busy && !moving {
-		c.backups.controlPlane = true
-	}
-	c.backups.mu.Unlock()
-	if moving {
-		return store.ControlPlaneBackup{}, conflict("the backups are moving to other storage; back up the control plane once the move finishes")
-	}
-	if busy {
+	if !c.claims.Claim(claims.ControlPlane) {
+		if c.claims.Moving() {
+			return store.ControlPlaneBackup{}, conflict("the backups are moving to other storage; back up the control plane once the move finishes")
+		}
 		return store.ControlPlaneBackup{}, conflict("a control plane backup is already running; wait for it to finish")
 	}
 	t := now()
@@ -71,28 +66,16 @@ func (c *Core) startControlPlaneBackup(ctx context.Context, a Actor, trigger str
 	}
 	row, err := c.store.StartControlPlaneBackup(ctx, params)
 	if err != nil {
-		c.releaseControlPlane()
+		c.claims.Release(claims.ControlPlane)
 		return store.ControlPlaneBackup{}, err
 	}
 	return row, nil
 }
 
-func (c *Core) releaseControlPlane() {
-	c.backups.mu.Lock()
-	c.backups.controlPlane = false
-	c.backups.mu.Unlock()
-}
-
-func (c *Core) controlPlaneBusy() bool {
-	c.backups.mu.Lock()
-	defer c.backups.mu.Unlock()
-	return c.backups.controlPlane || c.backups.moving()
-}
-
 func (c *Core) runControlPlaneBackup(ctx context.Context, row store.ControlPlaneBackup) {
 	defer c.kickBackups()
 	res, err := c.controlPlaneJob(ctx, row)
-	c.releaseControlPlane()
+	c.claims.Release(claims.ControlPlane)
 	if ctx.Err() != nil {
 		return
 	}
@@ -192,7 +175,7 @@ func (c *Core) controlPlaneBackupPass(ctx context.Context) (time.Time, error) {
 	if err != nil || at.After(now()) {
 		return at, err
 	}
-	if c.controlPlaneBusy() {
+	if c.claims.Busy(claims.ControlPlane) {
 		return time.Time{}, nil
 	}
 	row, err := c.startControlPlaneBackup(ctx, System, "schedule")

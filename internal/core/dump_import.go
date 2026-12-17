@@ -150,7 +150,7 @@ func (c *Core) importLive(ctx context.Context, a Actor, ss svcScope, t dbTemplat
 	if err != nil {
 		return 0, err
 	}
-	defer c.releaseService(ss.svc.ID)
+	defer c.claims.Release(ss.svc.ID)
 	// The snapshot finishes even if the upload's client goes away, so its
 	// row never stays running.
 	if _, err := c.takeClaimed(context.WithoutCancel(ctx), ss, safety, vols, nil); err != nil {
@@ -198,7 +198,7 @@ func (c *Core) importStopped(ctx context.Context, a Actor, ss svcScope, t dbTemp
 	if err != nil {
 		return 0, err
 	}
-	defer c.releaseService(ss.svc.ID)
+	defer c.claims.Release(ss.svc.ID)
 	back, err := snapshotMounts(safety, vols, ss.String())
 	if err != nil {
 		c.failSafety(context.WithoutCancel(ctx), safety, "the service's volumes changed, so nothing was imported")

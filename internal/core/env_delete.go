@@ -92,11 +92,11 @@ func (c *Core) DeleteEnvironment(ctx context.Context, a Actor, ref EnvRef, req a
 	var claimed []int64
 	defer func() {
 		for _, id := range claimed {
-			c.releaseService(id)
+			c.claims.Release(id)
 		}
 	}()
 	for _, s := range d.svcs {
-		if !c.claimService(s.ID) {
+		if !c.claims.Claim(s.ID) {
 			return apitypes.EnvironmentDeleted{}, conflict("a backup, snapshot or restore of %s/%s is running; delete the environment once it finishes", d.scope(s), s.Name)
 		}
 		claimed = append(claimed, s.ID)

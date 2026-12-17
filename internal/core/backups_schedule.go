@@ -231,7 +231,7 @@ func (c *Core) dueBackups(ctx context.Context) (due []int64, next time.Time, err
 			continue
 		}
 
-		if c.online(cand.ServerID) && !c.serviceBusy(cand.ID) {
+		if c.online(cand.ServerID) && !c.claims.Busy(cand.ID) {
 			due = append(due, cand.ID)
 		}
 	}
@@ -243,13 +243,6 @@ func later(a, b time.Time) time.Time {
 		return b
 	}
 	return a
-}
-
-func (c *Core) serviceBusy(serviceID int64) bool {
-	c.backups.mu.Lock()
-	defer c.backups.mu.Unlock()
-
-	return c.backups.running[serviceID] || c.backups.moving()
 }
 
 func (c *Core) scheduledBackup(ctx context.Context, serviceID int64) {
